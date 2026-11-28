@@ -11,12 +11,11 @@ import shutil
 import sys
 import tempfile
 import tomllib
-from urllib.error import HTTPError
 from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 import desktop_release as desktop  # noqa: E402
-from github_desktop import API, REPO, GitHub  # noqa: E402
+from github_desktop import API, LOCKED_CLI_ASSET, REPO, GitHub  # noqa: E402
 import release as cli  # noqa: E402
 
 PREFIX = f"/repos/{REPO}"
@@ -117,8 +116,8 @@ def published_release(github, tag):
     return release
 
 
-def released_cli(github, tag, directory):
-    published_release(github, tag)
+def recorded_cli(github, tag, directory):
+    # A staged GitHub record can hold the exact build before npm is available.
     release_assets(tag, directory, "release-manifest.json")
     path = directory / "release-manifest.json"
     manifest = cli.validate_manifest(path)
@@ -128,7 +127,7 @@ def released_cli(github, tag, directory):
     return path, manifest
 
 
-def compatible_cli(github, version, releases, targets, directory, npm_build):
+def compatible_cli(github, version, releases, targets, directory):
     latest = max(
         (
             product_build(r["tag_name"], "cli", version)
@@ -137,9 +136,9 @@ def compatible_cli(github, version, releases, targets, directory, npm_build):
         ),
         default=0,
     )
-    if not latest or latest < npm_build:
+    if not latest:
         return None
-    path, manifest = released_cli(github, f"cli/v{version}-build.{latest}", directory)
+    path, manifest = recorded_cli(github, f"cli/v{version}-build.{latest}", directory)
     if set(manifest["targets"]) != set(targets):
         raise ValueError("released CLI target set disagrees with Desktop")
     for target in targets:
@@ -152,7 +151,6 @@ def compatible_cli(github, version, releases, targets, directory, npm_build):
             return None
         if target.startswith("darwin-") and native.get("signed") is not True:
             raise ValueError("released CLI lacks required macOS signing")
-    desktop.verify_cli({"cli_manifest_sha256": cli.digest(path)}, path, NPM)
     return {"build_number": latest, "manifest_sha256": cli.digest(path)}
 
 
@@ -211,23 +209,7 @@ def build_plan(github, source, version, run_id, config, directory):
     inventory = product_refs + [item["tag_name"] for item in releases]
 
     targets = cli.metadata(config, "desktop")["targets"]
-    names = ["@uniclipboard/cli", *[cli.package_name(target) for target in targets]]
-    with ThreadPoolExecutor(max_workers=4) as executor:
-        published_npm = list(
-            executor.map(lambda name: cli.registry_get(NPM, name), names)
-        )
-    npm_build = max(
-        (
-            product_build("cli/v" + identity, "cli", version)
-            for npm in published_npm
-            for identity in npm["versions"]
-        ),
-        default=0,
-    )
-    for npm in published_npm:
-        channel = npm.get("dist-tags", {}).get("alpha")
-        if channel and cli.channel_downgrade(channel, f"{version}-build.999999999"):
-            raise ValueError("joint release cannot downgrade npm alpha")
+    candidate = compatible_cli(github, version, releases, targets, directory)
 
     def allocate(product, reserved):
         record = cli.metadata(config, product)
@@ -240,13 +222,23 @@ def build_plan(github, source, version, run_id, config, directory):
             raise ValueError(f"{product} build numbers exhausted")
         return number
 
-    candidate = compatible_cli(github, version, releases, targets, directory, npm_build)
     desktop_build = allocate("desktop", [item[3] for item in reservations])
-    reserved_cli = (
-        0
-        if candidate
-        else allocate("cli", [npm_build, *[item[2] for item in reservations]])
-    )
+    reserved_cli = 0
+    if not candidate:
+        names = ["@uniclipboard/cli", *[cli.package_name(target) for target in targets]]
+        with ThreadPoolExecutor(max_workers=4) as executor:
+            published_npm = list(
+                executor.map(lambda name: cli.registry_get(NPM, name), names)
+            )
+        npm_build = max(
+            (
+                product_build("cli/v" + identity, "cli", version)
+                for npm in published_npm
+                for identity in npm["versions"]
+            ),
+            default=0,
+        )
+        reserved_cli = allocate("cli", [npm_build, *[item[2] for item in reservations]])
     plan = {
         "schema": 1,
         "source_sha": source,
@@ -299,6 +291,25 @@ def marked_alpha(args, github):
     write_record(github, f"{RECORDS}/published/v{name}", candidate)
 
 
+def accepted_cli_manifest(github, candidate, release, directory):
+    if any(asset["name"] == LOCKED_CLI_ASSET for asset in release["assets"]):
+        release_assets(release["tag_name"], directory, LOCKED_CLI_ASSET)
+        path = directory / LOCKED_CLI_ASSET
+    else:
+        path, _ = recorded_cli(
+            github,
+            f"cli/v{candidate['version']}-build.{candidate['cli_build']}",
+            directory,
+        )
+    locked = desktop.verify_cli_lock(candidate, path)
+    if (locked["version"], locked["build_number"]) != (
+        candidate["version"],
+        candidate["cli_build"],
+    ):
+        raise ValueError("selected Alpha CLI identity mismatch")
+    return path
+
+
 def verify_alpha(github, candidate, directory):
     name = cli.identity(candidate)
     manifest_dir = directory / "desktop"
@@ -306,11 +317,7 @@ def verify_alpha(github, candidate, directory):
     release = published_release(github, tag)
     release_assets(tag, manifest_dir, "release-manifest.json")
     path = manifest_dir / "release-manifest.json"
-    cli_path, _ = released_cli(
-        github,
-        f"cli/v{candidate['version']}-build.{candidate['cli_build']}",
-        directory / "cli",
-    )
+    cli_path = accepted_cli_manifest(github, candidate, release, directory / "cli")
     if alpha_candidate(path, cli_path) != candidate:
         raise ValueError("public Alpha assets disagree with the accepted identity")
     check_product_ref(github, tag, candidate["source_sha"])
@@ -343,13 +350,12 @@ def verify_alpha(github, candidate, directory):
     for file in ("desktop-notes.json", "release-page.json", "SHA256SUMS.txt"):
         if file not in assets:
             raise ValueError(f"published Alpha release asset missing: {file}")
-    desktop.verify_cli(manifest, cli_path, NPM)
-    return path, manifest, cli_path
+    return path, manifest
 
 
 def recover_current_alpha(github, identity, version, directory):
     tag = f"desktop/v{identity}"
-    published_release(github, tag)
+    release = published_release(github, tag)
     release_assets(tag, directory, "release-manifest.json")
     path = directory / "release-manifest.json"
     manifest = cli.read_json(path)
@@ -358,11 +364,16 @@ def recover_current_alpha(github, identity, version, directory):
     desktop.verify_channel_feed(
         desktop.request(PUBLIC, "/v1/desktop/alpha.json"), manifest
     )
+    if any(asset["name"] == LOCKED_CLI_ASSET for asset in release["assets"]):
+        release_assets(tag, directory, LOCKED_CLI_ASSET)
+        return alpha_candidate(path, directory / LOCKED_CLI_ASSET)
     for release in github_pages(f"{PREFIX}/releases?per_page=100"):
         cli_tag = release["tag_name"]
-        if release["draft"] or not product_build(cli_tag, "cli", version):
+        if not product_build(cli_tag, "cli", version):
             continue
-        cli_path, _ = released_cli(github, cli_tag, directory / cli_tag)
+        if not any(a["name"] == "release-manifest.json" for a in release["assets"]):
+            continue
+        cli_path, _ = recorded_cli(github, cli_tag, directory / cli_tag)
         if cli.digest(cli_path) == manifest["cli_manifest_sha256"]:
             return alpha_candidate(path, cli_path)
     raise ValueError("published Alpha has no matching CLI build record")
@@ -384,7 +395,7 @@ def register_acceptance(args, github):
             )
         if cli.identity(candidate) != args.build:
             raise ValueError("matching verified Alpha publication is required")
-        path, manifest, _ = verify_alpha(github, candidate, work)
+        path, manifest = verify_alpha(github, candidate, work)
         desktop.verify_stable_acceptance(path, manifest, args.acceptance)
     write_record(github, alpha_record, candidate)
     write_record(
@@ -430,24 +441,12 @@ def stable_plan(github, source, version, run_id, output):
         raise ValueError("saved Stable plan identity conflict")
     accepted = dict(plan["accepted"])
     receipts = accepted.pop("acceptance")
+    tag = "desktop/v" + cli.identity(accepted)
     with tempfile.TemporaryDirectory(prefix="unic-stable-") as work:
-        path, manifest, cli_path = verify_alpha(github, accepted, Path(work))
+        release = published_release(github, tag)
+        cli_path = accepted_cli_manifest(github, accepted, release, Path(work))
         cli.save(output / "stable-acceptance.json", receipts)
-        desktop.verify_stable_acceptance(
-            path, manifest, output / "stable-acceptance.json"
-        )
         (output / "cli-manifest.json").write_bytes(cli_path.read_bytes())
-    try:
-        state = desktop.request(PUBLIC, "/v1/desktop/stable.json")
-    except HTTPError as error:
-        if error.code != 404:
-            raise
-    else:
-        current = state["version"]
-        if state.get("buildNumber"):
-            current += "-build." + str(state["buildNumber"])
-        if cli.channel_downgrade(current, cli.identity(accepted)):
-            raise ValueError("joint release cannot downgrade the Desktop channel")
     write_record(github, name, plan)
     return plan
 
@@ -542,6 +541,7 @@ def fetch_stable(args, github):
     accepted = dict(plan["accepted"])
     receipts = accepted.pop("acceptance")
     tag = "desktop/v" + cli.identity(accepted)
+    published_release(github, tag)
     release_assets(tag, args.output, "*")
     manifest = args.output / "release-manifest.json"
     if alpha_candidate(manifest, args.cli_manifest) != accepted:

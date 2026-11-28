@@ -23,13 +23,15 @@ permissions:
   contents: write
   actions: read
   id-token: write
-concurrency:
-  group: release-cli
-  cancel-in-progress: false
 jobs:
   plan:
     name: Select product builds
     runs-on: ubuntu-24.04
+    concurrency:
+      group: joint-release-plan-${{ inputs.version || github.run_id }}
+      cancel-in-progress: false
+    env:
+      UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
       desktop_build: ${{ steps.plan.outputs.desktop_build }}
@@ -91,6 +93,13 @@ jobs:
         with:
           ref: ${{ steps.source.outputs.source_sha }}
           persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.version != '' && steps.source.outputs.source_sha != github.sha
+        with:
+          ref: ${{ github.sha }}
+          path: .release-tools
+          sparse-checkout: tools
+          persist-credentials: false
       - uses: actions/setup-go@v6
         if: inputs.version != '' && inputs.channel == 'alpha'
         with:
@@ -103,13 +112,14 @@ jobs:
           CHANNEL: ${{ inputs.channel }}
           SOURCE_SHA: ${{ steps.source.outputs.source_sha }}
           CLI_CANDIDATE: ${{ inputs.candidate_run_id }}
+          RELEASE_TOOLS: ${{ steps.source.outputs.source_sha != github.sha && '.release-tools/tools' || 'tools' }}
         run: |
           if [[ -n "$CLI_CANDIDATE" ]]; then
             echo "candidate_run_id cannot be combined with joint version" >&2
             exit 1
           fi
           test "$SOURCE_SHA" = "$(git rev-parse HEAD)"
-          python3 tools/release/joint_plan.py plan --channel "$CHANNEL" --version "$VERSION" \
+          python3 "$RELEASE_TOOLS/release/joint_plan.py" plan --channel "$CHANNEL" --version "$VERSION" \
             --run-id "$GITHUB_RUN_ID" --source "$SOURCE_SHA" --output dist/joint-plan --github-output "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         if: inputs.version != ''
@@ -173,21 +183,84 @@ jobs:
       POSTHOG_PROJECT_KEY: ${{ secrets.POSTHOG_PROJECT_KEY }}
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
-  publish:
-    name: Publish CLI to npm
-    needs: [plan, resolve, build, desktop_build]
+  stage_cli:
+    name: Stage immutable CLI build record
+    needs: [plan, resolve, build]
     if: >-
       ${{ !cancelled() && needs.plan.result == 'success' &&
-      ((inputs.version != '' && inputs.channel == 'stable')
-      || (inputs.version != '' && needs.desktop_build.result == 'success')
-      || (inputs.version == '' && (inputs.candidate_run_id != ''
-      || (needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.resolve.outputs.staged == 'true'))))) }}
+      (inputs.version == '' || inputs.channel == 'alpha') &&
+      (inputs.candidate_run_id != ''
+      || (needs.resolve.result == 'success' && (needs.build.result == 'success' || needs.resolve.outputs.staged == 'true'))) }}
+    concurrency:
+      group: release-cli-record
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      manifest_sha256: ${{ steps.record.outputs.manifest_sha256 }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        if: inputs.candidate_run_id != '' && needs.plan.outputs.source_sha != github.sha
+        with:
+          ref: ${{ needs.plan.outputs.source_sha }}
+          path: .release-product-source
+          sparse-checkout: release
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: inputs.candidate_run_id == ''
+        with:
+          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
+          path: dist/npm
+      - name: Acquire the selected immutable CLI candidate
+        if: inputs.candidate_run_id != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
+          PRODUCT_METADATA: ${{ needs.plan.outputs.source_sha != github.sha && '.release-product-source/release/products.toml' || 'release/products.toml' }}
+        run: python3 tools/release/cli_candidate.py --run-id "$CANDIDATE_RUN" --metadata "$PRODUCT_METADATA" --output dist/npm --require-macos-signing
+      - name: Stage and bind the exact CLI manifest
+        id: record
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EXPECTED_DIGEST: ${{ inputs.candidate_manifest_sha256 }}
+        run: |
+          manifest=dist/npm/release-manifest.json
+          actual=$(sha256sum "$manifest")
+          digest=${actual%% *}
+          if [[ -n "$EXPECTED_DIGEST" ]]; then
+            test "$digest" = "$EXPECTED_DIGEST"
+          fi
+          python3 tools/release/release.py record --manifest "$manifest"
+          echo "manifest_sha256=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: inputs.candidate_run_id != ''
+        with:
+          name: cli-npm-selected
+          path: dist/npm/
+          overwrite: true
+          if-no-files-found: error
+  publish:
+    name: Publish CLI to npm
+    needs: [plan, resolve, stage_cli]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' &&
+      ((inputs.version != '' && inputs.channel == 'stable') || needs.stage_cli.result == 'success') }}
+    concurrency:
+      group: release-cli
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.plan.outputs.source_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@v6
         with:
@@ -210,30 +283,18 @@ jobs:
           name: joint-release-plan
           path: dist/joint-plan
       - uses: actions/download-artifact@v4
-        if: inputs.candidate_run_id == '' && (inputs.version == '' || inputs.channel == 'alpha')
+        if: inputs.version == '' || inputs.channel == 'alpha'
         with:
-          name: ${{ needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
+          name: ${{ inputs.candidate_run_id != '' && 'cli-npm-selected' || needs.resolve.outputs.staged == 'true' && 'cli-npm-resumed' || 'cli-npm-candidate' }}
           path: dist/npm
-      - name: Acquire the selected immutable CLI candidate
-        if: inputs.candidate_run_id != ''
+      - name: Verify the recorded CLI manifest
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
-        run: python3 tools/release/cli_candidate.py --run-id "$CANDIDATE_RUN" --output dist/npm --require-macos-signing
-      - name: Verify the Desktop CLI lock
-        if: inputs.candidate_manifest_sha256 != '' || needs.plan.outputs.cli_manifest_sha256 != ''
-        env:
-          EXPECTED_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || inputs.candidate_manifest_sha256 }}
+          EXPECTED_DIGEST: ${{ needs.plan.outputs.cli_manifest_sha256 || needs.stage_cli.outputs.manifest_sha256 }}
         run: |
           manifest=dist/npm/release-manifest.json
           if [[ -f dist/joint-plan/cli-manifest.json ]]; then manifest=dist/joint-plan/cli-manifest.json; fi
           actual=$(sha256sum "$manifest")
           test "${actual%% *}" = "$EXPECTED_DIGEST"
-      - name: Stage durable immutable build record
-        if: inputs.version == '' || inputs.channel == 'alpha'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/release/release.py record --manifest dist/npm/release-manifest.json
       - name: Publish and read back exact npm packages
         if: inputs.version == '' || inputs.channel == 'alpha'
         env:
@@ -293,8 +354,8 @@ jobs:
     secrets: inherit
   desktop_publish:
     name: Publish Desktop
-    needs: [plan, publish, desktop_build]
-    if: ${{ !cancelled() && inputs.version != '' && inputs.channel == 'alpha' && needs.publish.result == 'success' && needs.desktop_build.result == 'success' }}
+    needs: [plan, stage_cli, desktop_build]
+    if: ${{ !cancelled() && inputs.version != '' && inputs.channel == 'alpha' && needs.plan.result == 'success' && needs.stage_cli.result == 'success' && needs.desktop_build.result == 'success' }}
     # GitHub validates permissions for the standalone mirror job even when joint mode skips it.
     permissions:
       contents: write
@@ -306,6 +367,7 @@ jobs:
       candidate_run_id: ${{ github.run_id }}
       joint: true
       source_sha: ${{ needs.plan.outputs.source_sha }}
+      accepted_cli_sha256: ${{ needs.stage_cli.outputs.manifest_sha256 }}
     secrets: inherit
   legacy_alpha:
     name: Verify and stage legacy upgrades
@@ -320,8 +382,8 @@ jobs:
     secrets: inherit
   desktop_promote:
     name: Advance and verify Desktop channel
-    needs: [plan, publish, legacy_alpha]
-    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && needs.publish.result == 'success' && (inputs.channel == 'stable' || needs.legacy_alpha.result == 'success') }}
+    needs: [plan, stage_cli, legacy_alpha]
+    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && (inputs.channel == 'stable' || needs.legacy_alpha.result == 'success') }}
     permissions:
       contents: write
       actions: write
@@ -333,7 +395,46 @@ jobs:
       expected_revision: ${{ inputs.channel == 'stable' && 'auto' || needs.legacy_alpha.outputs.expected_revision }}
       joint: true
       source_sha: ${{ needs.plan.outputs.source_sha }}
+      accepted_cli_sha256: ${{ needs.stage_cli.outputs.manifest_sha256 }}
     secrets: inherit
+  dispatch_desktop:
+    name: Dispatch Desktop packages and mirror
+    needs: desktop_promote
+    if: >-
+      github.repository == 'UniClipboard/UniClipboard' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run dispatch-package-releases.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" -f release_run_id="$GITHUB_RUN_ID" \
+            -f release_run_attempt="$GITHUB_RUN_ATTEMPT"
+
+  dispatch_cli_formula:
+    name: Dispatch CLI Homebrew Formula
+    needs: publish
+    if: >-
+      inputs.version != '' && github.repository == 'UniClipboard/UniClipboard' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    timeout-minutes: 5
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          gh workflow run release-homebrew-tap.yml --repo "$GITHUB_REPOSITORY" \
+            --ref "$DEFAULT_BRANCH" -f release_run_id="$GITHUB_RUN_ID" \
+            -f release_run_attempt="$GITHUB_RUN_ATTEMPT" -f product=cli -f publish=true
+
   verify_joint_release:
     name: Verify both release results
     needs: [publish, desktop_promote]

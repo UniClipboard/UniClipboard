@@ -24,7 +24,9 @@ from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 import zipfile
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(
+    os.environ.get("UNIC_RELEASE_SOURCE_ROOT", Path(__file__).resolve().parents[2])
+).resolve()
 SEMVER = re.compile(r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\Z")
 NPM_BUILD = re.compile(r"(\d+)\.(\d+)\.(\d+)-build\.([1-9][0-9]*)\Z")
 LEGACY_V1 = re.compile(
@@ -768,6 +770,9 @@ def github_record(args):
     repository = args.repository
     if repository != "UniClipboard/UniClipboard":
         raise ValueError("unexpected release repository")
+    directory = Path(args.manifest).resolve().parent
+    for package in manifest["packages"]:
+        checked_file(directory, package["file"], package["sha256"])
     if find_github_release(repository, tag) is None:
         if args.finish:
             raise ValueError("staged build record missing")
@@ -826,7 +831,6 @@ def github_record(args):
     )["object"]
     if ref["type"] != "commit" or ref["sha"] != manifest["source_sha"]:
         raise ValueError("existing build tag source conflict")
-    directory = Path(args.manifest).resolve().parent
     names = ["release-manifest.json"] + [p["file"] for p in manifest["packages"]]
     existing = json.loads(
         run(["gh", "release", "view", tag, "--repo", repository, "--json", "assets"])

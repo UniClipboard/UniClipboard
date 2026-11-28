@@ -23,6 +23,8 @@ WEB = "https://github.com/" + REPO
 API = "https://api.github.com"
 TEMPLATE = release.ROOT / ".github/release-notes/desktop.md.tmpl"
 NEW_TEMPLATE_TOKEN = "{{CHANGELOG_FILES_SECTION}}"
+BUNDLED_CLI_TOKEN = "{{BUNDLED_CLI_SECTION}}"
+LOCKED_CLI_ASSET = "desktop-cli-manifest.json"
 LEGACY_TEMPLATE = (
     "{{CHANGELOG_SECTION}}\n\n"
     "{{SOURCE_SECTION}}\n\n"
@@ -352,6 +354,12 @@ def page(m, cli, notes, channel, previous, generated, template, changelog=None):
         "WARNINGS": "\n\n".join(warnings),
         "INSTALLER_TABLE": "\n".join(rows),
         "CLI_INSTALLER_TABLE": "\n".join(cli_rows),
+        "BUNDLED_CLI_SECTION": (
+            f"Desktop includes CLI build `{cli['npm_version']}` and its service. "
+            f"See the [locked CLI manifest]({download + LOCKED_CLI_ASSET}).\n\n"
+            "Standalone CLI releases are published independently. "
+            "See the [CLI package on npm](https://www.npmjs.com/package/@uniclipboard/cli)."
+        ),
         "SOURCE_SHA": m["source_sha"],
         "CLI_SHA256": m["cli_manifest_sha256"],
         "NEW_CONTRIBUTORS_SECTION": contributors,
@@ -429,6 +437,21 @@ def bundle(args, force_template=None):
         if force_template is not None
         else args.template.read_text(encoding="utf-8")
     )
+    if (
+        force_template is None
+        and args.template.resolve() == TEMPLATE
+        and not (args.fixture or args.development)
+    ):
+        source_template = read_source_file(
+            args.source_root, m["source_sha"], ".github/release-notes/desktop.md.tmpl"
+        )
+        template = source_template if source_template is not None else template
+    if args.operation == "update-body" and BUNDLED_CLI_TOKEN in template:
+        # Backfill only changes the historical prose and preserves its attachments.
+        template = LEGACY_BACKFILL_TEMPLATE
+    if BUNDLED_CLI_TOKEN in template:
+        (output / LOCKED_CLI_ASSET).write_bytes(cli_bytes)
+        files[LOCKED_CLI_ASSET] = output / LOCKED_CLI_ASSET
     if NEW_TEMPLATE_TOKEN in template:
         bodies = {
             c: page(
@@ -491,7 +514,7 @@ def bundle(args, force_template=None):
 
 def restore_page_context(gh, prefix, existing, files, args, receipt):
     items = gh.api("GET", prefix + f"/releases/{existing['id']}/assets?per_page=100")
-    # GitHub Release currently has 32 assets; 100 entries also exposes foreign assets.
+    # Read the full asset set, including foreign attachments that must be rejected.
     if len(items) >= 100 or len({a["name"] for a in items}) != len(items):
         raise ValueError("ambiguous Release asset catalogue")
     assets = {a["name"]: a for a in items}

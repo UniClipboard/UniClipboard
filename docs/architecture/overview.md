@@ -235,11 +235,11 @@ actions and streaming file commits. When the native `UnicEngine` module is not
 loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
 and retains the in-memory `src/shell` presentation with explicit unavailable notices.
 
-The iOS Keyboard Extension places its dismiss button at the trailing edge of
-the bottom action row, including when history is empty or Full Access is off.
-The globe button appears at the leading edge when iOS requires it. The edit
-row uses an icon-only undo key with the same width as the category sidebar.
-The space key fills the remaining width and narrows as the keyboard narrows.
+The iOS Keyboard Extension places its dismiss button immediately after Delete
+in the edit row. The dismiss button remains visible when history is empty or
+Full Access is off. The edit row uses an icon-only undo key with the same width
+as the category sidebar. The space key fills the remaining width and narrows
+as the keyboard narrows. A separate globe row appears only when iOS requires it.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

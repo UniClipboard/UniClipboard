@@ -11,16 +11,16 @@ enum KeyboardLayoutMetrics {
   static let railWidth: CGFloat = 48
   static let railButtonSize = CGSize(width: 40, height: 39)
   static let editBarHeight: CGFloat = 38
-  static let keyboardActionsRowHeight: CGFloat = isPad ? 38 : 34
+  static let globeStripHeight: CGFloat = isPad ? 38 : 34
 
   /// Primary C1 keyboard content height (matches finalized C1 prototype: 302pt).
   static let normalContentHeight: CGFloat = isPad ? 326 : 302
   /// Compact height when Full Access has not been granted yet.
   static let restrictedContentHeight: CGFloat = 228
 
-  static func targetHeight(hasFullAccess: Bool) -> CGFloat {
+  static func targetHeight(hasFullAccess: Bool, needsInputModeSwitchKey: Bool) -> CGFloat {
     let base = hasFullAccess ? normalContentHeight : restrictedContentHeight
-    return base + keyboardActionsRowHeight
+    return base + (needsInputModeSwitchKey ? globeStripHeight : 0)
   }
 }
 

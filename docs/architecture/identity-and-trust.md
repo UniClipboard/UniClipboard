@@ -36,7 +36,7 @@ paths:
   - internal/session/probe.go
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
-verified: 5581c52d46bc1ba9b97f0428e7ebb5b36d569035
+verified: 9bbc9cb3ecd0aca256b227c9ea8f8e43e9cfe134
 ---
 # 设备身份、信任与配对
 

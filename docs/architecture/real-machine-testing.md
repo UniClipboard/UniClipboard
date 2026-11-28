@@ -4,7 +4,7 @@ paths:
   - e2e/twohost/README.md
   - Makefile
   - tools/docscheck
-verified: ea95bb0259c8cb06cfe7216b47a56235ae2b814d
+verified: df9384def6da96905a7f96633b70d8b3fe4aa310
 ---
 # Real-machine CLI testing
 

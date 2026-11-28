@@ -8,18 +8,23 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 )
 
 // Configure preserves native resize edges while selecting the title-bar policy.
 // The preference is captured once for each main-window creation.
 func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 	opts.TitleBarStyle = mygo.TitleBarHidden
-	opts.HideWindowButtons = platform == "windows" && !system
+	opts.HideWindowButtons = (platform == "windows" || platform == "linux") && !system
 	if system {
 		opts.TitleBarStyle = mygo.TitleBarDefault
 	} else if platform == "darwin" {
 		opts.TrafficLightPosition = &mygo.Point{X: 14, Y: 18}
+	} else if platform == "linux" && DetectDisplay(platform) == DisplayX11 && LinuxX11Composited() {
+		// On composited X11 with GTK CSD (enabled in ConfigureLinuxWindow), an ARGB
+		// transparent surface lets GTK draw rounded corners and drop shadows cleanly
+		// over the compositor/wallpaper. Non-composited X11 keeps an opaque visual
+		// and relies on XShape or straight corners.
+		opts.Transparent = true
 	}
 }
 
@@ -52,47 +57,7 @@ func NativeView(c *ui.Context, body func()) {
 
 // Controls supplies the trailing slot of an existing application toolbar.
 func Controls(c *ui.Context, actions Actions, language string) {
-	k := desktopkit.For(c.Theme().Dark)
-	tr := func(s string) string { return i18n.Translate(language, s) }
-	ui.Row(c.Key("window-controls")).Gap(2).Shrink(0).AlignItems(ui.Center).Children(func() {
-		button := func(id, label string, icon desktopkit.IconName, action func()) ui.Element {
-			name := tr(label)
-			b := ui.ButtonBase(c.Key(id)).Size(42, 32).Shrink(0).Radius(5).
-				AlignItems(ui.Center).Justify(ui.Center).Label(name).Tooltip(name).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(0)
-			ink := k.Color("foreground-icon-secondary")
-			pressed := b.Pressed() || (b.Focused() && c.KeyDown(ui.KeySpace))
-			if pressed || b.Hovered() {
-				ink = k.Color("foreground-icon-primary")
-				fill := ink.Alpha(.08)
-				if pressed {
-					fill = ink.Alpha(.14)
-				}
-				if id == "close" {
-					ink = k.Color("text-on-danger")
-					fill = k.Color("gradient-button-danger-default-to")
-					if pressed {
-						fill = k.Color("gradient-button-danger-active-to")
-					}
-				}
-				b.Background(fill)
-			}
-			b.Children(func() {
-				k.Icon(c.Key("glyph"), icon, 14).TextColor(ink)
-			})
-			if b.Clicked() && action != nil {
-				action()
-			}
-			return b
-		}
-		button("minimize", "最小化", desktopkit.IconRemove, actions.Minimize)
-		label, icon := "最大化", desktopkit.IconMaximize
-		if actions.IsMaximized != nil && actions.IsMaximized() {
-			label, icon = "还原", desktopkit.IconCopy
-		}
-		button("maximize", label, icon, actions.ToggleMaximize).MaximizeButton()
-		button("close", "关闭", desktopkit.IconDismiss, actions.Close)
-	})
+	ControlsForSide(c, ControlsTrailing, actions, language, []string{"minimize", "maximize", "close"})
 }
 
 // View supplies a minimal fallback only for pages without an application toolbar.
@@ -107,4 +72,27 @@ func View(c *ui.Context, actions Actions, language string, body func()) {
 			ui.Column(c.Key("window-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(body)
 		})
 	})
+}
+
+// ViewWithLayout renders a minimal padded fallback band on Linux respecting start/end caption buttons and frame clipping.
+func ViewWithLayout(c *ui.Context, actions Actions, language string, startButtons, endButtons []string, decorateRoot func(*ui.Context, ui.Element), body func()) {
+	k := desktopkit.For(c.Theme().Dark)
+	root := k.UiRoot(c, func() {
+		ui.Column(c).Fill().Gap(0).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c.Key("caption")).Height(48).Padding(0, 12, 0, 16).Gap(8).Shrink(0).AlignItems(ui.Center).DragWindow().Children(func() {
+				if len(FilterCaptionButtons(startButtons)) > 0 {
+					ControlsForSide(c, ControlsLeading, actions, language, startButtons)
+				}
+				k.Text(c, "Unic", desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true})
+				ui.Spacer(c)
+				if len(FilterCaptionButtons(endButtons)) > 0 {
+					ControlsForSide(c, ControlsTrailing, actions, language, endButtons)
+				}
+			})
+			ui.Column(c.Key("window-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(body)
+		})
+	})
+	if decorateRoot != nil {
+		decorateRoot(c, root)
+	}
 }

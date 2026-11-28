@@ -334,7 +334,7 @@ func (d *viewState) runBackupAction(export bool) {
 // Preview labels describe the user preference rather than exposing config keys.
 var portableSettingLabels = map[string]string{
 	"desktop.language": "界面语言", "desktop.color_mode": "颜色模式", "desktop.tray_icon": "托盘图标", "desktop.update_channel": "更新渠道",
-	"desktop.system_window_frame": "使用系统边框", "desktop.mode": "运行模式", "desktop.start_in_background": "后台启动",
+	"desktop.system_window_frame": "使用系统原生边框", "desktop.mode": "运行模式", "desktop.start_in_background": "后台启动",
 	"logging.level": "本机日志等级", "telemetry.enabled": "发送使用数据与诊断", "telemetry.logs.enabled": "上传诊断日志", "telemetry.logs.level": "上传日志等级",
 	"telemetry.metrics.enabled": "上传性能指标", "telemetry.traces.enabled": "上传采样追踪", "telemetry.analytics.enabled": "上传匿名使用事件",
 	"sync.enabled": "启用同步", "sync.automatic": "自动同步", "sync.on_restore": "使用历史时同步", "sync.files": "同步文件", "sync.directories.automatic": "自动同步目录",

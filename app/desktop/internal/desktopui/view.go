@@ -173,7 +173,11 @@ type deviceCandidate struct {
 
 type viewState struct {
 	colors          *boardui.ColorTheme
+	toolbarLeading  func(*ui.Context)
 	toolbarTrailing func(*ui.Context)
+	hostLeadingW    float32
+	hostTrailingW   float32
+	decorateRoot    func(*ui.Context, ui.Element, float32, bool)
 	windowFrame     *bool
 	pluginSettings  builtinPluginSettings
 	about           aboutState
@@ -264,7 +268,7 @@ func (d *viewState) view(c *ui.Context) {
 	k := desktopkit.Kit{Dark: dark, Colors: d.colors}
 	k.Apply(c)
 	scale := zoomScale(d.zoomStep)
-	k.ScaledUiRoot(c, scale, func() {
+	root := k.ScaledUiRoot(c, scale, func() {
 		w, _ := c.Size()
 		// Collapse the sidebar into an overlay below SidebarOverlayWidth (900 DIP)
 		// so three-column browsing and inline toolbar search remain comfortable.
@@ -313,6 +317,9 @@ func (d *viewState) view(c *ui.Context) {
 		d.announcementDetailSheet(c.Key("announcement-detail"), k)
 		d.toasterOverlay(c, k)
 	})
+	if d.decorateRoot != nil {
+		d.decorateRoot(c, root, scale, dark)
+	}
 }
 
 func (d *viewState) sourceName(id string) string {

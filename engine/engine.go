@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"reflect"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
@@ -39,7 +41,7 @@ type Engine struct {
 	log            *slog.Logger
 
 	lock      *dirLock
-	ident     *identity.Identity // unified device identity (identity protocol v1)
+	ident     *identity.Identity // unified device identity
 	st        *store.Store
 	instLocks []*dirLock // runtime.lock of each backend instance
 	defName   string
@@ -47,6 +49,10 @@ type Engine struct {
 	use           sync.RWMutex  // held (read) by every call; Close takes it to free the store
 	ctl           chan struct{} // serializes suspend/resume
 	pluginStartMu sync.Mutex    // serializes runtime plugin activation
+
+	// Published under mu, read by the session authority without taking mu
+	// while it holds its own lock. Zero means inactive or v1 fallback.
+	runtimeGeneration atomic.Uint64
 
 	mu                  sync.Mutex // guards everything below
 	life                Lifecycle
@@ -296,6 +302,8 @@ func (e *Engine) logf(level slog.Level, msg string, args ...any) {
 			msg = "engine.stopped"
 		case "engine closed":
 			msg = "engine.closed"
+		case "peer runtime generation unavailable":
+			msg = "sync.runtime_generation_unavailable"
 		default:
 			msg = "pipeline.failed"
 		}
@@ -449,13 +457,22 @@ func (e *Engine) startRun(ctx context.Context) error {
 		e.mu.Unlock()
 		return newErr(CodeInvalidState, "the engine cannot run now")
 	}
+	var generation uint64
+	var generationErr error
+	if slices.ContainsFunc(e.peerProcs, func(b *peerProcBackend) bool { return b.supportsRuntimeGeneration }) {
+		generation, generationErr = advancePeerRuntimeGeneration(ctx, e.st)
+	}
 	rctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	e.runCtx, e.runCancel, e.runDone = rctx, cancel, done
 	e.resetSendCtxLocked()
+	e.runtimeGeneration.Store(generation)
 	e.netUp = true
 	runCtx := e.runCtx
 	e.mu.Unlock()
+	if generationErr != nil {
+		e.logf(slog.LevelWarn, "peer runtime generation unavailable")
+	}
 	e.enrich.start(runCtx)
 	close(done) // the backends own their goroutines; the run context only bounds engine work
 	e.syncPeerStates()
@@ -463,11 +480,40 @@ func (e *Engine) startRun(ctx context.Context) error {
 	return nil
 }
 
+// advancePeerRuntimeGeneration runs under the exclusive data-directory lock
+// and Engine.mu. A generation is used only after the new value is stored.
+func advancePeerRuntimeGeneration(ctx context.Context, st *store.Store) (uint64, error) {
+	const key = "identity.runtime_generation"
+	raw, err := st.Meta(key)
+	if err != nil {
+		return 0, err
+	}
+	generation := uint64(1)
+	if raw != nil {
+		if len(raw) != 8 {
+			return 0, errors.New("invalid stored runtime generation")
+		}
+		generation = binary.BigEndian.Uint64(raw)
+		if generation == 0 {
+			return 0, errors.New("invalid stored runtime generation")
+		}
+		generation++
+		if generation == 0 {
+			return 0, errors.New("runtime generation exhausted")
+		}
+	}
+	if err := st.SetMetaDurable(ctx, key, binary.BigEndian.AppendUint64(nil, generation)); err != nil {
+		return 0, err
+	}
+	return generation, nil
+}
+
 // stopRun stops the session layer and waits for it.
 func (e *Engine) stopRun(ctx context.Context) error {
 	e.mu.Lock()
 	cancel, done := e.runCancel, e.runDone
 	e.runCancel = nil
+	e.runtimeGeneration.Store(0)
 	e.netUp = false
 	e.mu.Unlock()
 	if cancel != nil {

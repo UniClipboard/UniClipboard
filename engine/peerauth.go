@@ -50,9 +50,12 @@ type handshake struct {
 	mine    identity.Hello
 	mineEnc []byte
 	peer    identity.Hello
+	version byte
 	t       [32]byte
 	proved  bool
 	started time.Time
+
+	localRuntimeGeneration uint64
 }
 
 // session is a connection the Engine allowed. Step 3 validates connection
@@ -68,6 +71,9 @@ type session struct {
 	state     string // state reported at seq
 	connected bool
 	ended     time.Time // set once disconnected, replaced or revoked
+
+	localRuntimeGeneration uint64
+	peerRuntimeGeneration  uint64
 }
 
 const endedMemory = 2 * time.Minute
@@ -123,7 +129,25 @@ func rpcErr(code string) error { return rpc.NewError(code) }
 
 // IdentityHello starts the handshake of one connection.
 func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
-	e := b.e
+	return b.identityHello(r, 0)
+}
+
+// IdentityHelloWithRuntime is the in-process handshake extension. The RPC
+// entry point above keeps identity v1 and its DTOs.
+func (b *peerProcBackend) IdentityHelloWithRuntime(_ context.Context, r rpc.IdentityHello) (rpc.IdentityHelloResult, error) {
+	if !b.supportsRuntimeGeneration {
+		return b.identityHello(r, 0)
+	}
+	b.e.mu.Lock()
+	up, generation := b.e.netUp, b.e.runtimeGeneration.Load()
+	b.e.mu.Unlock()
+	if !up {
+		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeUnavailable)
+	}
+	return b.identityHello(r, generation)
+}
+
+func (b *peerProcBackend) identityHello(r rpc.IdentityHello, generation uint64) (rpc.IdentityHelloResult, error) {
 	binding, derr := b64.DecodeString(r.ContextBinding)
 	if derr != nil {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeInvalidArgument)
@@ -151,7 +175,7 @@ func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) 
 		}
 		att.conn = r.ConnectionID
 	}
-	hello, err := identity.NewHello(e.ident.Public())
+	hello, err := identity.NewRuntimeHello(b.e.ident.Public(), generation)
 	if err != nil {
 		return rpc.IdentityHelloResult{}, rpcErr(rpc.CodeInternal)
 	}
@@ -159,7 +183,11 @@ func (b *peerProcBackend) IdentityHello(_ context.Context, r rpc.IdentityHello) 
 	if b.hs == nil {
 		b.hs = map[string]*handshake{}
 	}
-	b.hs[r.ConnectionID] = &handshake{conn: r.ConnectionID, dir: r.Direction, attempt: att, binding: binding, mine: hello, mineEnc: enc, started: now}
+	b.hs[r.ConnectionID] = &handshake{
+		conn: r.ConnectionID, dir: r.Direction, attempt: att,
+		binding: binding, mine: hello, mineEnc: enc, started: now,
+		localRuntimeGeneration: generation,
+	}
 	return rpc.IdentityHelloResult{Hello: b64.EncodeToString(enc)}, nil
 }
 
@@ -201,7 +229,8 @@ func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) 
 	if perr != nil {
 		return rpc.IdentityProveResult{}, b.failLocked(h, rpc.CodeInvalidArgument)
 	}
-	if _, verr := identity.SelectVersion(h.mine, peer); verr != nil {
+	version, verr := identity.SelectVersion(h.mine, peer)
+	if verr != nil {
 		return rpc.IdentityProveResult{}, b.failLocked(h, "protocol_mismatch")
 	}
 	if bytes.Equal(peer.PK, b.e.ident.Public()) {
@@ -229,7 +258,7 @@ func (b *peerProcBackend) IdentityProve(_ context.Context, r rpc.IdentityProve) 
 		b.nonces = map[string]time.Time{}
 	}
 	b.nonces[key] = now
-	h.peer, h.t, h.proved = peer, t, true
+	h.peer, h.version, h.t, h.proved = peer, version, t, true
 	out := rpc.IdentityProveResult{Proof: b64.EncodeToString(b.e.ident.Prove(role, t))}
 	if h.dir == "outgoing" && h.attempt != nil && len(h.attempt.tok) > 0 {
 		pp := b64.EncodeToString(identity.PairProof(h.attempt.tok, t))
@@ -248,6 +277,18 @@ func sameAttempt(a *attempt, id *string) bool {
 // CheckPeer verifies the peer's proof and decides. The handshake ends here,
 // whatever the outcome.
 func (b *peerProcBackend) CheckPeer(_ context.Context, r rpc.CheckPeer) (rpc.PeerDecision, error) {
+	return b.checkPeer(r, nil)
+}
+
+// CheckPeerWithRuntime returns a negotiated generation only for an allowed
+// session. It is never sent over the external plugin RPC boundary.
+func (b *peerProcBackend) CheckPeerWithRuntime(_ context.Context, r rpc.CheckPeer) (rpc.PeerDecision, uint64, error) {
+	var generation uint64
+	decision, err := b.checkPeer(r, &generation)
+	return decision, generation, err
+}
+
+func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.PeerDecision, error) {
 	e := b.e
 	proof, e1 := b64.DecodeString(r.PeerProof)
 	var pair []byte
@@ -283,6 +324,17 @@ func (b *peerProcBackend) CheckPeer(_ context.Context, r rpc.CheckPeer) (rpc.Pee
 	if identity.VerifyProof(h.peer.PK, peerRole, h.t, proof) != nil {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeBadProof)
 	}
+	peerGeneration := h.peer.RuntimeGeneration(h.version)
+	if h.version == identity.RuntimeGenerationVersion && peerGeneration == 0 {
+		return rpc.PeerDecision{}, rpcErr(rpc.CodeBadProof)
+	}
+	id := identity.DeviceID(h.peer.PK)
+	b.am.Lock()
+	olderGeneration := identity.CompareRuntimeGeneration(peerGeneration, b.peerRuntimeGenerations[id]) < 0
+	b.am.Unlock()
+	if olderGeneration || (h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.runtimeGeneration.Load()) {
+		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
+	}
 	ticket := false
 	if pair != nil {
 		// Only the initiator proves a ticket, and only a live local one counts.
@@ -291,7 +343,6 @@ func (b *peerProcBackend) CheckPeer(_ context.Context, r rpc.CheckPeer) (rpc.Pee
 		}
 		ticket = true
 	}
-	id := identity.DeviceID(h.peer.PK)
 	prev, perr := e.st.Device(id)
 	wasRevoked := perr == nil && prev.Trust == store.TrustRevoked
 	v := peerbackend.Verified{PublicKey: h.peer.PK, Name: r.Hello.Name, Addr: r.Hello.Address, Context: []byte{}, Ticket: ticket}
@@ -317,13 +368,23 @@ func (b *peerProcBackend) CheckPeer(_ context.Context, r rpc.CheckPeer) (rpc.Pee
 	e.mu.Unlock()
 	b.am.Lock()
 	defer b.am.Unlock()
+	if identity.CompareRuntimeGeneration(peerGeneration, b.peerRuntimeGenerations[id]) < 0 ||
+		(h.localRuntimeGeneration != 0 && h.localRuntimeGeneration != e.runtimeGeneration.Load()) {
+		return rpc.PeerDecision{}, rpcErr(rpc.CodeInvalidState)
+	}
 	if len(b.sess) >= maxSessions {
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeExhausted)
 	}
 	if b.sess == nil {
 		b.sess = map[string]*session{}
 	}
-	b.sess[h.conn] = &session{conn: h.conn, peerID: id, token: tok, outgoing: h.dir == "outgoing", trustRev: rev, gen: gen}
+	b.sess[h.conn] = &session{
+		conn: h.conn, peerID: id, token: tok, outgoing: h.dir == "outgoing",
+		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
+	}
+	if generation != nil {
+		*generation = peerGeneration
+	}
 	return rpc.PeerDecision{PeerID: id, Decision: "allow", SessionToken: &tok, TrustRevision: rpc.U64(rev)}, nil
 }
 
@@ -356,9 +417,8 @@ func (b *peerProcBackend) bindingPolicy(peerID string) BindingSyncPolicy {
 	return fromStoreBindingPolicy(bd.Policy)
 }
 
-// dialer is the device that opened the connection; of two simultaneous
-// connections to one peer the one dialed by the smaller device ID survives,
-// the rule the tailcat session layer uses (both ends agree without talking).
+// dialer is the device that opened the connection. With equal or unknown
+// generations, the connection dialed by the smaller device ID survives.
 func (b *peerProcBackend) dialer(s *session) string {
 	if s.outgoing {
 		return b.e.ident.DeviceID()
@@ -417,7 +477,8 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 			s.ended = time.Now()
 			b.am.Unlock()
 			return rpcErr(rpc.CodePermission)
-		case gen != s.gen:
+		case gen != s.gen, s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != b.e.runtimeGeneration.Load(),
+			identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.peerRuntimeGenerations[s.peerID]) < 0:
 			s.ended = time.Now()
 			b.am.Unlock()
 			return rpcErr(rpc.CodeInvalidState)
@@ -426,7 +487,8 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 			if o == s || o.peerID != s.peerID || !o.connected {
 				continue
 			}
-			if b.dialer(o) <= b.dialer(s) {
+			order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, o.peerRuntimeGeneration)
+			if order < 0 || (order == 0 && b.dialer(o) <= b.dialer(s)) {
 				s.ended = time.Now()
 				b.am.Unlock()
 				return rpcErr(rpc.CodeConflict) // the other connection wins
@@ -434,6 +496,21 @@ func (b *peerProcBackend) PeerEvent(_ context.Context, r rpc.PeerEvent) error {
 			o.connected, o.ended = false, time.Now() // replaced; its reports no longer matter
 		}
 		s.seq, s.state, changed, s.connected = seq, r.State, !s.connected, true
+		if s.peerRuntimeGeneration > b.peerRuntimeGenerations[s.peerID] {
+			if b.peerRuntimeGenerations == nil {
+				b.peerRuntimeGenerations = make(map[string]uint64)
+			}
+			b.peerRuntimeGenerations[s.peerID] = s.peerRuntimeGeneration
+			// Handshakes that already received an old token must not admit
+			// work after the new generation has been published.
+			now := time.Now()
+			for _, old := range b.sess {
+				if old.peerID == s.peerID && old.ended.IsZero() &&
+					identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, old.peerRuntimeGeneration) > 0 {
+					old.ended = now
+				}
+			}
+		}
 	}
 	peer := s.peerID
 	b.am.Unlock()
@@ -469,6 +546,11 @@ func (b *peerProcBackend) pruneSessions(st rpc.SyncState) {
 	}
 	var gone []string
 	b.am.Lock()
+	for id := range b.peerRuntimeGenerations {
+		if _, ok := live[id]; !ok {
+			delete(b.peerRuntimeGenerations, id)
+		}
+	}
 	for _, s := range b.sess {
 		if rev, ok := live[s.peerID]; (!ok || rev != s.trustRev) && s.ended.IsZero() {
 			s.ended = time.Now()

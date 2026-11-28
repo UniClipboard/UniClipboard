@@ -5,6 +5,8 @@
 - 依据：[身份与信任](../architecture/identity-and-trust.md)、[设备契约](device-contract.md) §2–3。
 - 向量：[`vectors/identity-v1.json`](vectors/identity-v1.json)，由独立脚本按本文规则生成；实现必须逐字节复现。
 
+The built-in peer-session backend also supports the [authenticated runtime generation extension](#authenticated-runtime-generation). The v1 encoding and vector remain valid.
+
 ## 1. 目标与非目标
 
 目标：(1) 设备身份独立于任何传输；(2) 远端必须证明持有登记的身份私钥，并把证明绑定到本次连接/仓库；(3) 重放、跨连接复用、降级、同 ID 异钥都被拒绝；(4) 用户可以靠一个与传输无关的指纹核对对端。
@@ -59,6 +61,16 @@ PairProof = HMAC-SHA256(tok, "unic/pair-token/v1\0" || T)
 ```
 
 出码方用本地保存的 `tok` 验证后立即作废该码（并通知 rendezvous consume）。这样窃听或恶意传输中继拿不到可重用的令牌，且证明绑定了本次转录。`PairProof` 只证明对方拿到过这张票，**不授信**：通过配对码进入的设备始终等待出码方用户批准（配对码与统一身份的原则不变）。
+
+### 4.5 Authenticated runtime generation
+
+The built-in backend can advertise identity versions `[1, 2]`. Identity version 2 keeps the existing Hello layout, 32-byte nonce size, and transcript construction. The nonce contains 24 fresh CSPRNG bytes followed by the nonzero runtime generation as an unsigned 64-bit big-endian integer. Both identity signatures and the pairing token proof cover these bytes through the existing transcript.
+
+Peers use the generation only after they negotiate identity version 2 and Engine verifies the peer signature. A version 1 implementation parses the same Hello layout and treats the entire nonce as opaque. The peer-session wire version remains 1. The extension uses the in-process authority path and leaves external plugin RPC messages unchanged.
+
+Engine advances the generation before each active runtime, under the exclusive data-directory lock. The counter survives Engine and process restart. It starts at one and uses an eight-byte big-endian value in profile metadata. Engine commits the counter with SQLite FULL synchronous mode or stronger before advertising it. Suspension followed by activation advances it. A network change within one active runtime preserves it. If Engine cannot allocate a durable generation, it advertises version 1 and uses the existing liveness probe.
+
+For one authenticated device and authorized backend binding, a higher verified generation supersedes a lower active generation. Engine remembers the highest published generation for the binding while the local Engine instance runs. A lower verified generation cannot revive an older connection. The watermark advances only when Engine accepts an authenticated, authorized connection as connected. Equal or unavailable generations use the existing session election and liveness probe. Generation values stay out of public APIs and logs.
 
 ## 5. 指纹（人工核对）
 

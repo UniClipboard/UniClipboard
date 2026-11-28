@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -676,6 +677,13 @@ type hsResult struct {
 	sess     *session // set when both allow
 }
 
+// runtimeAuthority is the optional in-process identity extension. The session
+// layer uses only generations that the authority verified in the transcript.
+type runtimeAuthority interface {
+	IdentityHelloWithRuntime(context.Context, rpc.IdentityHello) (rpc.IdentityHelloResult, error)
+	CheckPeerWithRuntime(context.Context, rpc.CheckPeer) (rpc.PeerDecision, uint64, error)
+}
+
 // handshake exchanges hellos, then identity proofs, then verdicts, with the
 // Engine's authority doing every check. expect is the DeviceID the peer must
 // prove ("" accepts any); attempt is the Engine's explicit attempt, if any.
@@ -715,7 +723,12 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		return nil, fmt.Errorf("handshake: %w", err)
 	}
 	connID := randHex(16)
-	hr, err := auth.IdentityHello(ctx, rpc.IdentityHello{ConnectionID: connID, Direction: dir, AttemptID: attempt, ContextBinding: b64.EncodeToString(binding)})
+	hello := auth.IdentityHello
+	runAuth, hasRuntime := auth.(runtimeAuthority)
+	if hasRuntime {
+		hello = runAuth.IdentityHelloWithRuntime
+	}
+	hr, err := hello(ctx, rpc.IdentityHello{ConnectionID: connID, Direction: dir, AttemptID: attempt, ContextBinding: b64.EncodeToString(binding)})
 	if err != nil {
 		return nil, err
 	}
@@ -789,7 +802,13 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		pp := b64.EncodeToString(p.Pair)
 		cp.PeerPairProof = &pp
 	}
-	dec, err := auth.CheckPeer(ctx, cp)
+	var dec rpc.PeerDecision
+	var peerGeneration uint64
+	if hasRuntime {
+		dec, peerGeneration, err = runAuth.CheckPeerWithRuntime(ctx, cp)
+	} else {
+		dec, err = auth.CheckPeer(ctx, cp)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -808,7 +827,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		relayHandoffCap := hasHandoff && slices.Contains(h.Caps, wire.CapRelayHandoff)
 		s = &session{
 			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
-			trustRev: uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
+			peerRuntimeGeneration: peerGeneration,
+			trustRev:              uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
 			clipAckCap: clipAckCap, ackQueue: make(chan wire.ClipAck, 32),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
@@ -915,6 +935,8 @@ type session struct {
 	trustRev    uint64
 	introWake   chan struct{}
 
+	peerRuntimeGeneration uint64
+
 	wlock           chan struct{} // buffered(1), serializes wire writes with cancellation support
 	bodyActive      atomic.Bool
 	lastRxUnixNs    atomic.Int64
@@ -973,9 +995,8 @@ func (s *session) abort() {
 	close(s.exited)
 }
 
-// dialerOf is the device that opened the connection; of two simultaneous
-// connections to one peer the one dialed by the smaller device ID survives,
-// the rule the Engine applies too (both ends agree without talking).
+// dialerOf is the device that opened the connection. With equal or unknown
+// generations, the connection dialed by the smaller device ID survives.
 func (b *Backend) dialerOf(s *session) string {
 	if s.outgoing {
 		return b.self
@@ -1001,10 +1022,14 @@ func (b *Backend) establish(r *runState, s *session) bool {
 			s.abort()
 			return false
 		}
-		if old == nil || b.dialerOf(old) > b.dialerOf(s) {
+		if old == nil {
 			break
 		}
-		if old.reconnectProbe || (old == probed && !old.isDone()) {
+		order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, old.peerRuntimeGeneration)
+		if order > 0 || (order == 0 && b.dialerOf(old) > b.dialerOf(s)) {
+			break
+		}
+		if order < 0 || old.reconnectProbe || (old == probed && !old.isDone()) {
 			b.publication.Unlock()
 			b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
 			s.abort()

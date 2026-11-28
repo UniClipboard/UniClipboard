@@ -16,6 +16,7 @@ paths:
   - internal/identity
   - internal/rendezvous
   - internal/store/devices.go
+  - internal/store/store.go
   - internal/store/candidates.go
   - app/service/internal/host/node.go
   - internal/localapi/api.go
@@ -121,6 +122,12 @@ A handshake that revives a revoked device records it as pending and queues a coa
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-contract.md#device-connection-refresh).
+
+## Automatic peer reconnection
+
+Engine allocates a durable runtime generation before starting built-in peer sessions. A new Engine instance or an Engine resume advances it. An interface change within an active runtime preserves it.
+
+The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
 
 ## External backend host workflow
 

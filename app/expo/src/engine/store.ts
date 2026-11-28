@@ -113,7 +113,7 @@ interface EngineStoreState {
   loadMoreItems: () => Promise<void>;
   refreshReceived: () => Promise<void>;
   refreshDevicesAndCandidates: () => Promise<void>;
-  refreshAll: () => Promise<void>;
+  refreshAll: (reason?: "reopened") => Promise<void>;
   clearError: () => void;
   setAutoApplyReceived: (enabled: boolean) => Promise<void>;
   setAutomaticCapture: (enabled: boolean) => Promise<void>;
@@ -121,7 +121,7 @@ interface EngineStoreState {
     mutator: (settings: EngineSettings) => EngineSettings,
     options?: { relayAccessKey?: string },
   ) => Promise<void>;
-  refreshSnapshot: () => Promise<void>;
+  refreshSnapshot: (reason?: "reopened") => Promise<boolean>;
   refreshFileCache: () => Promise<void>;
   clearPreviews: () => Promise<void>;
   dismissClipboardHint: () => void;
@@ -191,6 +191,8 @@ let settingsQueue = Promise.resolve();
 let unsubscribeFns: Array<() => void> = [];
 let coalesceTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRequestSeq = 0;
+let deviceRequestSeq = 0;
+let reopenRequestSeq = 0;
 
 function clearNativeListeners() {
   if (coalesceTimer !== null) {
@@ -207,6 +209,8 @@ function clearNativeListeners() {
   unsubscribeFns = [];
   pendingEvents.clear();
   historyRequestSeq++;
+  deviceRequestSeq++;
+  reopenRequestSeq++;
   textPreviewCache.clear();
   imagePreviewCache.clear();
   fileMetadataCache.clear();
@@ -445,8 +449,8 @@ async function startLiveEngineAndSubscribe(
       }
     }, 120);
   });
-  const subResync = unicEngineNative.addResyncListener(() => {
-    void get().refreshAll();
+  const subResync = unicEngineNative.addResyncListener((reason) => {
+    void get().refreshAll(reason === "reopened" ? reason : undefined);
   });
   const subAppState = AppState.addEventListener("change", (state) => {
     if (state === "active") void get().refreshAll();
@@ -973,43 +977,68 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   refreshDevicesAndCandidates: async () => {
     const state = get();
     if (state.mode !== "live" || (state.bootStage !== "main" && state.snapshot === null)) return;
+    const reqSeq = ++deviceRequestSeq;
     try {
       const [devices, candidates, pairingCode] = await Promise.all([
         unicEngineNative.listDevices(),
         unicEngineNative.listCandidates(),
         unicEngineNative.getPairingCode(),
       ]);
+      if (reqSeq !== deviceRequestSeq) return;
       set({ devices: devices ?? [], candidates: candidates ?? [], pairingCode });
     } catch (err) {
+      if (reqSeq !== deviceRequestSeq) return;
       set({ lastError: parseEngineError(err) });
     }
   },
 
-  refreshSnapshot: async () => {
+  refreshSnapshot: async (reason) => {
     const state = get();
-    if (state.mode !== "live" || (state.bootStage !== "main" && state.snapshot === null)) return;
+    if (state.mode !== "live" || (state.bootStage !== "main" && state.snapshot === null)) return false;
+    const reqSeq = reason === "reopened" ? ++reopenRequestSeq : reopenRequestSeq;
     try {
       const snapshot = await unicEngineNative.getState();
-      set((prev) => {
-        if (prev.snapshot?.instance_id !== snapshot.instance_id ||
-            BigInt(prev.snapshot.revision) > BigInt(snapshot.revision)) return prev;
-        if (BigInt(prev.snapshot.settings.revision) > BigInt(snapshot.settings.revision)) return prev;
-        return { snapshot, capabilities: snapshot.capabilities };
-      });
+      if (reqSeq !== reopenRequestSeq) return false;
+      const current = get().snapshot;
+      if (current?.instance_id !== snapshot.instance_id) {
+        if (reason !== "reopened") return false;
+        // Device lists and history cursors from the old instance cannot be reused.
+        deviceRequestSeq++;
+        historyRequestSeq++;
+        set({
+          snapshot,
+          capabilities: snapshot.capabilities,
+          devices: snapshot.devices ?? [],
+          nextCursor: null,
+          hasMore: false,
+          loadingMore: false,
+          historyRevision: null,
+        });
+      } else if (BigInt(current.revision) <= BigInt(snapshot.revision) &&
+                 BigInt(current.settings.revision) <= BigInt(snapshot.settings.revision)) {
+        set({ snapshot, capabilities: snapshot.capabilities });
+      }
+      return true;
     } catch (err) {
-      set({ lastError: parseEngineError(err) });
+      if (reqSeq === reopenRequestSeq && get().snapshot?.instance_id === state.snapshot?.instance_id) {
+        set({ lastError: parseEngineError(err) });
+      }
+      return false;
     }
   },
 
-  refreshAll: async () => {
+  refreshAll: async (reason) => {
     const state = get();
     if (state.mode !== "live" || (state.bootStage !== "main" && state.snapshot === null)) return;
-    if (state.bootStage !== "main") {
-      await Promise.all([get().refreshSnapshot(), get().refreshDevicesAndCandidates()]);
+    const snapshotRefresh = get().refreshSnapshot(reason);
+    // Read collections after accepting the new instance to cover events sent during reopening.
+    if (reason === "reopened" && !(await snapshotRefresh)) return;
+    if (get().bootStage !== "main") {
+      await Promise.all([snapshotRefresh, get().refreshDevicesAndCandidates()]);
       return;
     }
     await Promise.all([
-      get().refreshSnapshot(),
+      snapshotRefresh,
       get().refreshDevicesAndCandidates(),
       unicEngineNative.listActions().then((actions) => set({ actions: actions ?? [] }))
         .catch((err) => set({ lastError: parseEngineError(err) })),

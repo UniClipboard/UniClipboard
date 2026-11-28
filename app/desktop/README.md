@@ -36,8 +36,15 @@ Run the development desktop from the repository root:
 make run-desktop
 ```
 
-The command rebuilds `unic`, `unicd` and `unic-desktop` in `dist/`, then starts normal desktop mode.
-It stores development data in `.cache/desktop-dev` and clears any inherited `UNIC_SOCK` override.
+The command rebuilds `unic`, `unicd` and `unic-desktop` in `dist/`, then starts normal desktop mode
+through `tools/dev/run-desktop.sh`.
+It keeps development data in `.cache/desktop-dev`, ignores any inherited `UNIC_SOCK` and binds the
+control socket on a short path in `$TMPDIR` instead (macOS accepts Unix socket paths of at most 103
+bytes, and `.cache/desktop-dev/unic.sock` exceeds that in a deep checkout).
+The daemon, tray, GUI, Quick Panel and structured event logs stream into the terminal, and the
+script prints the `UNIC_HOME`/`UNIC_SOCK` pair to export when using `unic` from another shell.
+Ctrl-C stops the session: GUI, Quick Panel, tray and the unicd generation the tray owns; an
+independently started `unicd` keeps running.
 The development profile persists across runs and stays separate from the default profile.
 Run the command again after changing code.
 

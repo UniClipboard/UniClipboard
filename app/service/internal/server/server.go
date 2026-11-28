@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -750,9 +751,27 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 	})
 }
 
+// unixSocketPathLimit is the usable length of the OS sockaddr_un path. The
+// kernel reports an overlong path as a bare "bind: invalid argument" on macOS,
+// so the daemon checks the limit first. Zero means the platform has no fixed
+// limit we can check.
+func unixSocketPathLimit() int {
+	switch runtime.GOOS {
+	case "darwin", "ios", "freebsd", "openbsd", "netbsd", "dragonfly":
+		return 103 // sun_path[104] keeps one byte for the trailing NUL
+	case "linux", "android":
+		return 107 // sun_path[108] keeps one byte for the trailing NUL
+	default:
+		return 0
+	}
+}
+
 // Listen creates the socket with owner-only permissions. A stale socket file
 // from a crashed daemon is removed, but a live daemon is never displaced.
 func Listen(path string) (net.Listener, error) {
+	if limit := unixSocketPathLimit(); limit > 0 && len(path) > limit {
+		return nil, fmt.Errorf("control socket path is %d bytes and this system accepts at most %d: %s; use a shorter UNIC_HOME or set UNIC_SOCK to a short path", len(path), limit, path)
+	}
 	if c, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		_ = c.Close()
 		return nil, fmt.Errorf("another unic daemon is already running (%s)", path)

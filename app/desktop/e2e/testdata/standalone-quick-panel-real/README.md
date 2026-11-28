@@ -13,6 +13,8 @@ Checked-in end-to-end verification drivers for Decision `0033` (Standalone Quick
 
 N03 and the full N04 run also open Quick Panel through the tray's registered global shortcut while the external editor is foreground. Enter must dismiss the panel, restore the original target, and insert the expected text exactly once. A second case uses Ctrl+2 on Windows and Cmd+2 on macOS. It gives the first two rows different text and checks that the second row reaches the original editor and the system clipboard. The `global_hotkey` and `global_hotkey_number` receipts record the trigger, target, and inserted text hash. Use the release executables to verify a release. The macOS driver checks that the panel has keyboard focus while the original editor remains frontmost.
 
+N03 also saves the Win+V preset through the service configuration API while the tray is running. It verifies foreground activation, repeat suppression, Enter paste into the original editor, the right Win key, the dismiss action, rejection of Win+Shift+V, and live replacement with Ctrl+Alt+V. The short Win+V press separates key-down and key-up batches by 90 ms. The receipt includes `global_hotkey_win_v` and `global_hotkey_after_win_v`. For physical-key and shell verification, enable Windows clipboard history in the isolated guest. Select Win+V in Desktop Settings > Quick Panel and verify that only Quick Panel opens, including after a long press. Switch the preset or quit Unic and verify that the Windows clipboard panel opens on Win+V.
+
 ## Invocation Examples
 
 ### N01 (Linux Wayland, inside Linux VM)
@@ -54,6 +56,6 @@ GOOS=darwin GOARCH=arm64 go build -o macos-e2e ./app/desktop/e2e/testdata/standa
 ./macos-e2e --require-accessibility --bin-dir /tmp/unic-0032/bin --out-dir /tmp/unic-0032/out --work-dir /tmp/unic-0032/w
 ```
 
-For a single global shortcut case, append `-HotkeyCase enter` or `-HotkeyCase number` to the Windows command. Append `--hotkey-case enter` or `--hotkey-case number` to the macOS command. Each selection uses its own run and receipt. It skips the standalone paste assertions so an Enter failure cannot block the numbered case.
+For a single global shortcut case, append `-HotkeyCase enter`, `-HotkeyCase number`, or `-HotkeyCase win-v` to the Windows command. Append `--hotkey-case enter` or `--hotkey-case number` to the macOS command. Each selection uses its own run and receipt. It skips the standalone paste assertions so a failure in those assertions cannot block a global shortcut case.
 
 > **macOS Accessibility note**: On macOS 15/26, TCC hard-denies `kTCCServiceAccessibility` for remote SSH sessions (`responsible=/usr/libexec/sshd-keygen-wrapper`, `Auth Right: Denied (System Set)`). Without `--require-accessibility`, `macos-e2e` verifies real `NSPasteboard` on-demand activation, text/PNG/file readback, F13 lease release, and tray coexistence directly over SSH. To also run physical `CGEvent` cross-app `Cmd+V` auto-paste into `TextEdit.app` (`--require-accessibility`) without re-authorizing ad-hoc rebuilds, grant Accessibility once to Apple-signed `/System/Applications/Utilities/Terminal.app` inside the VM and launch the runner via `open -a Terminal <script.command>`.

@@ -70,6 +70,7 @@ func verifyArchive(m *mobile.Engine, profile, cacheDir string) {
 	check(json.Unmarshal([]byte(levelJSON), &levelState))
 	require(levelState.Local.Effective == "debug" && levelState.Local.Source == "override" && levelState.Local.Expires != nil,
 		"local debug capture override did not activate")
+	check(m.NotifyNetworkChanged())
 
 	archiveJSON := must(m.ExportDiagnosticArchive(`{"app_version":"2.0.0","app_build":"1","bundle_id":"app.uniclipboard.shell","platform":"mobile","os_version":"test"}`))
 	var archive struct {
@@ -115,6 +116,7 @@ func verifyArchive(m *mobile.Engine, profile, cacheDir string) {
 	require(manifest.FormatVersion == 1 && manifest.EngineLogs.Status == "included" && len(manifest.Files) >= 1,
 		"diagnostic archive manifest incomplete")
 	foundStarted := false
+	foundConnectionLog := false
 	for _, entry := range manifest.Files {
 		body, exists := entries[entry.Name]
 		require(exists, "manifest file missing from zip")
@@ -125,9 +127,19 @@ func verifyArchive(m *mobile.Engine, profile, cacheDir string) {
 		}
 		for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
 			require(json.Valid([]byte(line)), "diagnostic log entry must contain complete JSON lines")
+			var log struct {
+				Message string `json:"msg"`
+				Level   string `json:"level"`
+				Phase   string `json:"phase"`
+			}
+			check(json.Unmarshal([]byte(line), &log))
+			if log.Message == "sync.connection" && log.Level == "DEBUG" && log.Phase == "network_changed" {
+				foundConnectionLog = true
+			}
 		}
 	}
 	require(foundStarted, "diagnostic archive missing engine.started record")
+	require(foundConnectionLog, "diagnostic archive missing local connection record")
 
 	resetJSON := must(m.SetLocalLogLevelOverride("", 0, true))
 	check(json.Unmarshal([]byte(resetJSON), &levelState))
@@ -662,6 +674,7 @@ func buildMetricsSummary(mets []*collectmetrics.ExportMetricsServiceRequest) map
 		"disable_persisted":             true,
 		"reenabled":                     true,
 		"local_log_export":              "zip_bundle",
+		"local_connection_log":          "network_changed",
 		"debug_capture_override":        true,
 		"otlp_resource_power_verified":  true,
 		"disable_barrier_no_replay":     true,

@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: ddda03a9ccfd929eccea87176e1c003b0b1d75c8
+verified: 8a17d209fe5e066188156b7fa3ec4c0f0ee5f708
 ---
 # 仓库布局与依赖边界
 

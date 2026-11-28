@@ -511,7 +511,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 					}
 				}
 			}
-			if !integratedCaption && !(p.ToolbarLeadingControls != nil && p.Sidebar != nil && !hidden && !overlay) {
+			if !integratedCaption && !dockedLeading {
 				toggle()
 			}
 			if p.TitleLeading != nil {

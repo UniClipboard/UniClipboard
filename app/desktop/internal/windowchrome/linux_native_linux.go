@@ -47,12 +47,12 @@ var (
 	gtkStyleContextRemoveClass  func(ctx uintptr, name *byte)
 	gtkStyleContextHasClass     func(ctx uintptr, name *byte) bool
 	gtkContainerGetType         func() uintptr
-	gtkContainerGetChildren     func(container uintptr) uintptr
+	gtkContainerGetChildren     func(container uintptr) *gListNode
 	gtkBinGetChild              func(bin uintptr) uintptr
 	gtkWidgetGetAllocatedWidth  func(w uintptr) int32
 	gtkWidgetGetAllocatedHeight func(w uintptr) int32
 	gtkWidgetQueueDraw          func(w uintptr)
-	gListFree                   func(list uintptr)
+	gListFree                   func(list *gListNode)
 	gtkBoxNew                   func(orientation, spacing int32) uintptr
 	gtkWindowSetDecorated       func(win uintptr, setting bool)
 	gtkWindowSetTitlebar        func(win, titlebar uintptr)
@@ -103,9 +103,10 @@ var (
 	shapeCache   = map[uintptr]shapeKey{}
 )
 
+// gValue preserves the layout of GObject's GValue on 64-bit Linux.
 type gValue struct {
-	gtype uintptr
-	data  [2]uint64
+	_ uintptr
+	_ [2]uint64
 }
 
 type boxClipState struct {
@@ -304,10 +305,11 @@ func loadGTK() bool {
 	return gtkOK
 }
 
+// gListNode mirrors GLib's public GList layout.
 type gListNode struct {
 	data uintptr
-	next uintptr
-	prev uintptr
+	next *gListNode
+	_    *gListNode
 }
 
 func findWidgetChild(root uintptr, match func(uintptr) bool) uintptr {
@@ -319,14 +321,12 @@ func findWidgetChild(root uintptr, match func(uintptr) bool) uintptr {
 	}
 	if gTypeCheckInstanceIsA(root, gtkContainerGetType()) {
 		list := gtkContainerGetChildren(root)
-		if list != 0 {
+		if list != nil {
 			defer gListFree(list)
-			for cur := list; cur != 0; {
-				node := (*gListNode)(unsafe.Pointer(cur))
+			for node := list; node != nil; node = node.next {
 				if found := findWidgetChild(node.data, match); found != 0 {
 					return found
 				}
-				cur = node.next
 			}
 		}
 	}

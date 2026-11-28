@@ -639,8 +639,8 @@ func (b *Backend) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult
 	if !ok {
 		return rpc.ConnectResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
+	defer untrack()
 	res, err := b.handshake(ctx, r, conn, true, c.Address, c.ExpectedPeerID, &c.AttemptID)
-	untrack()
 	if err != nil {
 		_ = conn.Close()
 		return rpc.ConnectResult{}, asRPC(err)
@@ -879,8 +879,8 @@ func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
 			return
 		}
 		if !b.spawn(r, func() {
+			defer untrack()
 			res, err := b.handshake(r.ctx, r, conn, false, "", "", nil)
-			untrack()
 			if err != nil || res.sess == nil {
 				_ = conn.Close() // failed, pending, rejected or not accepted by the peer
 				return
@@ -919,6 +919,7 @@ type session struct {
 	bodyActive      atomic.Bool
 	lastRxUnixNs    atomic.Int64
 	lastTxUnixNs    atomic.Int64
+	reconnectProbe  bool // protected by b.publication
 	probeMu         sync.Mutex
 	probes          map[string]chan struct{}
 	pongSem         chan struct{}
@@ -987,18 +988,51 @@ func (b *Backend) dialerOf(s *session) string {
 func (b *Backend) establish(r *runState, s *session) bool {
 	start := time.Now()
 	direction := connectionDirection(s.outgoing)
-	b.publication.Lock()
+	var probed *session
+	for {
+		b.publication.Lock()
+		b.mu.Lock()
+		old := b.sessions[s.peerID]
+		active := b.run == r && r.ctx.Err() == nil
+		b.mu.Unlock()
+		if !active {
+			b.publication.Unlock()
+			b.logConnection("session_publish", direction, "cancelled", "cancellation", time.Since(start))
+			s.abort()
+			return false
+		}
+		if old == nil || b.dialerOf(old) > b.dialerOf(s) {
+			break
+		}
+		if old.reconnectProbe || (old == probed && !old.isDone()) {
+			b.publication.Unlock()
+			b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
+			s.abort()
+			return false
+		}
+
+		// The old session would win the tie-break. Check it without blocking
+		// other peers' publications or sends.
+		old.reconnectProbe = true
+		b.publication.Unlock()
+		if !old.isDone() {
+			_, _ = old.ping(r.ctx)
+		}
+		if old.isDone() {
+			// The Engine still prefers the old session until its disconnect
+			// event arrives. Wait before attempting to publish the candidate.
+			select {
+			case <-old.exited:
+			case <-r.ctx.Done():
+			}
+		}
+		b.publication.Lock()
+		old.reconnectProbe = false
+		b.publication.Unlock()
+		probed = old
+	}
 	defer b.publication.Unlock()
 	epoch := b.epoch()
-	b.mu.Lock()
-	old := b.sessions[s.peerID]
-	if old != nil && !old.isDone() && b.dialerOf(old) <= b.dialerOf(s) {
-		b.mu.Unlock()
-		b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
-		s.abort()
-		return false
-	}
-	b.mu.Unlock()
 	if err := s.event("connected"); err != nil {
 		b.logConnection("session_publish", direction, "failed", reason(err), time.Since(start))
 		s.close()
@@ -2162,8 +2196,8 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 	if !ok {
 		return false
 	}
+	defer untrack()
 	res, err := b.handshake(ctx, r, conn, true, p.Address, p.ID, nil)
-	untrack()
 	if err != nil || res.sess == nil {
 		_ = conn.Close()
 		return false

@@ -281,8 +281,13 @@ entries from the stored snapshot or the direct children of a live reference.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
-collections. Image previews use a private cache limited to 120 files and
-100 MiB. Reconciliation removes previews for deleted or expired history.
+collections. When the iOS host reports that it reopened the Engine, the client
+adopts the current Engine snapshot before reading the collections again. The
+device list refresh includes connection changes made during the transition, and
+subsequent device events use the new instance ID. The client discards device
+reads superseded by a newer request or an Engine instance change.
+Image previews use a private cache limited to 120 files and 100 MiB.
+Reconciliation removes previews for deleted or expired history.
 See the [mobile settings and media receipt](../exec/0031-mobile-m2-receipt.md).
 
 The device screen reads pairing operations on Engine operation events,

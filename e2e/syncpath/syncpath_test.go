@@ -271,18 +271,19 @@ func runPath(t *testing.T, bin, mode, cloudVersion string) {
 	for n := 0; ; n++ {
 		submit(n)
 		mu.Lock()
-		known := false
+		known, unknown := false, false
 		for _, p := range paths {
-			if p["path"] == mode {
-				known = true
-			}
+			known = known || p["path"] == mode
+			unknown = unknown || p["path"] == "unknown"
 		}
 		mu.Unlock()
-		if known {
+		// The two services export independently, so the first batch may
+		// contain only the incoming peer's known path.
+		if known && unknown {
 			break
 		}
 		if ctx.Err() != nil {
-			t.Fatal("path sample missing")
+			t.Fatalf("path samples missing: known=%t unknown=%t", known, unknown)
 		}
 		time.Sleep(2 * time.Second)
 	}

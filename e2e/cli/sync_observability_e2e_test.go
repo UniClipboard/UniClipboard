@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,6 +15,142 @@ import (
 	collectmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	"google.golang.org/protobuf/proto"
 )
+
+func TestSyncConnectionLogs(t *testing.T) {
+	if os.Getenv("UNIC_E2E") == "" {
+		t.Skip("set UNIC_E2E=1")
+	}
+	a, b := newObservabilityRun(t), newObservabilityRun(t)
+	a.artifactName, b.artifactName = "connection-logs-local", "connection-logs-remote"
+	b.posthog = true
+	configs := map[*observabilityRun]string{
+		a: "[logging]\nlevel=\"debug\"\n[telemetry]\nenabled=false\n",
+		b: fmt.Sprintf("[logging]\nlevel=\"info\"\n[telemetry]\nendpoint=%q\n[telemetry.logs]\nlevel=\"debug\"\n", b.server.URL),
+	}
+	for _, h := range []*observabilityRun{a, b} {
+		h.startConfig(t, configs[h])
+	}
+
+	records := func(h *observabilityRun) []map[string]any {
+		t.Helper()
+		paths, err := filepath.Glob(filepath.Join(h.home, "logs", "segment-*.jsonl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var found []map[string]any
+		for _, path := range paths {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, line := range bytes.Split(raw, []byte{'\n'}) {
+				var record map[string]any
+				if json.Unmarshal(line, &record) == nil && record["msg"] == "sync.connection" {
+					found = append(found, record)
+				}
+			}
+		}
+		return found
+	}
+	waitLog := func(h *observabilityRun, phase, direction, result, reason string) {
+		t.Helper()
+		h.eventually(t, func() bool {
+			for _, r := range records(h) {
+				if r["phase"] == phase && r["direction"] == direction && r["result"] == result && (reason == "" || r["reason"] == reason) {
+					return true
+				}
+			}
+			return false
+		})
+	}
+	a.run(t, "local-debug-with-telemetry-disabled", func(t *testing.T) {
+		pairSyncServices(t, a, b)
+		waitLog(a, "network_start", "none", "succeeded", "")
+		waitLog(a, "listener_start", "incoming", "succeeded", "")
+		waitLog(a, "identity_handshake", "incoming", "started", "")
+		if len(records(b)) != 0 {
+			t.Fatal("connection diagnostics escaped the local INFO filter")
+		}
+		b.cli(t, "dev", "logs", "level", "debug", "--for", "5m")
+	})
+	a.run(t, "manual-and-automatic-recovery", func(t *testing.T) {
+		if code, _ := a.request(t, "POST", "/v1/devices/refresh", "{}"); code != 200 {
+			t.Fatalf("manual refresh returned %d", code)
+		}
+		if code, _ := a.request(t, "POST", "/v1/network/changed", ""); code != 200 {
+			t.Fatalf("network change returned %d", code)
+		}
+		waitLog(a, "network_changed", "none", "started", "")
+		for _, h := range []*observabilityRun{a, b} {
+			syncControl(t, h, "dial-timeout")
+		}
+		syncControl(t, a, "disconnect")
+		waitLog(a, "dial", "outgoing", "started", "")
+		waitLog(a, "dial", "outgoing", "failed", "timeout")
+		for _, h := range []*observabilityRun{a, b} {
+			syncControl(t, h, "dial-normal")
+		}
+		for _, h := range []*observabilityRun{a, b} {
+			h.eventually(t, func() bool { return strings.Contains(string(h.get(t, "/v1/status")), `"connected":true`) })
+		}
+		for _, peers := range [][2]*observabilityRun{{a, b}, {b, a}} {
+			payload := "connection-recovery-" + peers[0].artifactName
+			peers[0].cli(t, "dev", "copy", payload)
+			peers[1].eventually(t, func() bool {
+				code, body := peers[1].request(t, "GET", "/v1/clipboard", "")
+				return code == 200 && strings.Contains(string(body), payload)
+			})
+		}
+	})
+	a.run(t, "privacy-and-remote-exclusion", func(t *testing.T) {
+		observed := map[string]bool{}
+		for _, h := range []*observabilityRun{a, b} {
+			for _, r := range records(h) {
+				for key := range r {
+					switch key {
+					case "time", "level", "msg", "phase", "direction", "result", "reason", "duration_ms", "path":
+					default:
+						t.Fatal("unexpected key in local connection diagnostics")
+					}
+				}
+				if r["level"] != "DEBUG" {
+					t.Fatal("incorrect connection log level")
+				}
+				if d, ok := r["duration_ms"].(float64); !ok || d < 0 {
+					t.Fatal("invalid connection duration")
+				}
+				phase, _ := r["phase"].(string)
+				observed[phase] = true
+			}
+		}
+		for _, phase := range []string{"manual_check", "session_publish", "session_end"} {
+			if !observed[phase] {
+				t.Fatalf("missing local connection phase %s", phase)
+			}
+		}
+		mark := time.Now()
+		if code, _ := b.request(t, "POST", "/test/logs", ""); code != 200 {
+			t.Fatalf("log fixture returned %d", code)
+		}
+		b.eventually(t, func() bool { return b.hasLogSince("pipeline.completed", mark) })
+		if b.hasLogSince("sync.connection", time.Time{}) {
+			t.Fatal("local connection diagnostics reached the remote collector")
+		}
+	})
+	a.run(t, "either-peer-restarts-without-manual-refresh", func(t *testing.T) {
+		for _, peers := range [][2]*observabilityRun{{a, b}, {b, a}} {
+			restarting, other := peers[0], peers[1]
+			restarting.stop(t)
+			other.eventually(t, func() bool {
+				return strings.Contains(string(other.get(t, "/v1/status")), `"connected":false`)
+			})
+			restarting.startConfig(t, configs[restarting])
+			for _, h := range peers {
+				h.eventually(t, func() bool { return strings.Contains(string(h.get(t, "/v1/status")), `"connected":true`) })
+			}
+		}
+	})
+}
 
 // Defined before runtime instrumentation. Real services exercise identity, session,
 // wire, Engine, host application reports and TLS export. Fake path controls prove

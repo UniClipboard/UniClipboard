@@ -47,14 +47,17 @@ func (p *Plugin) Init(context.Context, plugin.Host, plugin.Config) error {
 	if p.tr == nil {
 		t, err := tcnet.New(p.dir, func(string, ...any) {}) // tailcat's logs may name addresses
 		if err != nil {
+			why := "unavailable"
+			if errors.Is(err, tcnet.ErrBadCredentials) {
+				why = "unusable_credentials"
+			}
+			record := syncdiag.Record{Kind: "connection", Phase: "network_start", Direction: "none", Result: "failed", Reason: why}
+			syncdiag.LogConnection(p.observer, record)
 			if p.observer != nil {
 				func() {
 					defer func() { _ = recover() }()
-					reason := "unavailable"
-					if errors.Is(err, tcnet.ErrBadCredentials) {
-						reason = "unusable_credentials"
-					}
-					p.observer.RecordSync(syncdiag.Record{Epoch: p.observer.SyncEpoch(), Kind: "connection", Phase: "network_start", Direction: "none", Result: "failed", Reason: reason})
+					record.Epoch = p.observer.SyncEpoch()
+					p.observer.RecordSync(record)
 				}()
 			}
 			if errors.Is(err, tcnet.ErrBadCredentials) {

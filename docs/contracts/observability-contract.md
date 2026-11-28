@@ -173,6 +173,16 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 本机允许相同字段及日志等级状态，不记录正文、地址、票据、身份、路径或原始错误。
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
+The built-in peer-session backend emits `sync.connection` at local DEBUG level.
+It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
+Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.
+The phase is `network_start`, `listener_start`, `listener_end`, `dial`, `identity_handshake`, `session_publish`, `session_end`, `manual_check`, or `network_changed`.
+The direction is `none`, `incoming`, or `outgoing`. The result is `started`, `succeeded`, `failed`, `cancelled`, `pending`, `rejected`, `superseded`, or `closed`.
+The reason uses the finite connection error and session end categories in [`internal/syncdiag`](../../internal/syncdiag/record.go).
+Trigger entries have zero duration. Session end duration measures elapsed time since publication.
+A successful manual check can report the transport category in the optional `path` field. Its values are `direct`, `derp`, `peer_relay`, and `unknown`.
+The event includes no identifiers, endpoints, keys, tickets, or raw errors.
+
 `WithAttrs`、`WithGroup` 和每条 Record 的属性必须经过同一筛选。
 分组属性不得绕过白名单。只按规定的平面字段导出，未知分组或字段直接丢弃。
 在调用任意 `LogValuer`、字符串转换或编码前拒绝未允许的类型。允许的值只限已校验的枚举及固定状态值。

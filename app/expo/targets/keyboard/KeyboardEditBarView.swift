@@ -8,13 +8,16 @@ final class KeyboardEditBarView: UIView {
   var onReturn: (() -> Void)?
   var onDeleteBackward: ((Bool) -> Void)?
   var onAdvanceInputMode: (() -> Void)?
+  var onDismissKeyboard: (() -> Void)?
 
   private let rootStack = UIStackView()
-  private let editRow = UIStackView()
+  private let editRow = UIView()
+  private let editingKeys = UIStackView()
   private let undoButton = KeycapButton()
   private let spaceButton = KeycapButton()
   private let returnButton = KeycapButton()
   private let deleteButton = RepeatKeycapButton()
+  private let dismissButton = KeycapButton()
   private let globeBand = UIView()
   private let globeButton = UIButton(type: .system)
 
@@ -38,19 +41,15 @@ final class KeyboardEditBarView: UIView {
   func configure(
     canUndo: Bool,
     returnTitle: String,
-    showsEditRow: Bool,
-    showsGlobeBand: Bool,
+    showsEditingKeys: Bool,
+    showsGlobeButton: Bool,
     strings: KeyboardStrings
   ) {
     currentStrings = strings
-    editRow.isHidden = !showsEditRow
-    globeBand.isHidden = !showsGlobeBand
+    editingKeys.isHidden = !showsEditingKeys
+    globeBand.isHidden = !showsGlobeButton
 
-    undoButton.setTitle(" \(strings.undo)", for: .normal)
-    undoButton.setImage(
-      UIImage(systemName: "arrow.uturn.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
-      for: .normal
-    )
+    undoButton.accessibilityLabel = strings.undoLabel
     if canUndo {
       undoButton.style = .undoReady
     } else {
@@ -67,6 +66,7 @@ final class KeyboardEditBarView: UIView {
 
     deleteButton.accessibilityLabel = strings.deleteLabel
     globeButton.accessibilityLabel = strings.globeLabel
+    dismissButton.accessibilityLabel = strings.dismissKeyboardLabel
   }
 
   private func buildHierarchy() {
@@ -77,12 +77,16 @@ final class KeyboardEditBarView: UIView {
     rootStack.translatesAutoresizingMaskIntoConstraints = false
     addSubview(rootStack)
 
-    editRow.axis = .horizontal
-    editRow.spacing = 6
     editRow.translatesAutoresizingMaskIntoConstraints = false
+    editingKeys.axis = .horizontal
+    editingKeys.spacing = 6
+    editingKeys.translatesAutoresizingMaskIntoConstraints = false
 
     undoButton.style = .mutedDisabled
-    undoButton.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+    undoButton.setImage(
+      UIImage(systemName: "arrow.uturn.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
+      for: .normal
+    )
     undoButton.addTarget(self, action: #selector(handleUndo), for: .touchUpInside)
 
     spaceButton.style = .standard
@@ -106,10 +110,19 @@ final class KeyboardEditBarView: UIView {
     deleteButton.onTouchDown = { [weak self] in self?.startDeleting() }
     deleteButton.onTouchUp = { [weak self] in self?.stopDeleting() }
 
-    editRow.addArrangedSubview(undoButton)
-    editRow.addArrangedSubview(spaceButton)
-    editRow.addArrangedSubview(returnButton)
-    editRow.addArrangedSubview(deleteButton)
+    editingKeys.addArrangedSubview(undoButton)
+    editingKeys.addArrangedSubview(spaceButton)
+    editingKeys.addArrangedSubview(returnButton)
+    editingKeys.addArrangedSubview(deleteButton)
+    editRow.addSubview(editingKeys)
+
+    dismissButton.style = .muted
+    dismissButton.setImage(
+      UIImage(systemName: "keyboard.chevron.compact.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .medium)),
+      for: .normal
+    )
+    dismissButton.addTarget(self, action: #selector(handleDismissKeyboard), for: .touchUpInside)
+    editRow.addSubview(dismissButton)
 
     globeBand.translatesAutoresizingMaskIntoConstraints = false
     globeButton.translatesAutoresizingMaskIntoConstraints = false
@@ -124,6 +137,9 @@ final class KeyboardEditBarView: UIView {
     rootStack.addArrangedSubview(editRow)
     rootStack.addArrangedSubview(globeBand)
 
+    let globeBandHeight = globeBand.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.globeStripHeight)
+    globeBandHeight.priority = .required - 1
+
     NSLayoutConstraint.activate([
       rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
       rootStack.trailingAnchor.constraint(equalTo: trailingAnchor),
@@ -131,11 +147,19 @@ final class KeyboardEditBarView: UIView {
       rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
 
       editRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.editBarHeight),
-      undoButton.widthAnchor.constraint(equalToConstant: 68),
+      editingKeys.leadingAnchor.constraint(equalTo: editRow.leadingAnchor),
+      editingKeys.trailingAnchor.constraint(equalTo: dismissButton.leadingAnchor, constant: -editingKeys.spacing),
+      editingKeys.topAnchor.constraint(equalTo: editRow.topAnchor),
+      editingKeys.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
+      undoButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
       returnButton.widthAnchor.constraint(equalToConstant: 72),
       deleteButton.widthAnchor.constraint(equalToConstant: 54),
+      dismissButton.trailingAnchor.constraint(equalTo: editRow.trailingAnchor),
+      dismissButton.topAnchor.constraint(equalTo: editRow.topAnchor),
+      dismissButton.bottomAnchor.constraint(equalTo: editRow.bottomAnchor),
+      dismissButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
 
-      globeBand.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.globeStripHeight),
+      globeBandHeight,
       globeButton.leadingAnchor.constraint(equalTo: globeBand.leadingAnchor, constant: 4),
       globeButton.centerYAnchor.constraint(equalTo: globeBand.centerYAnchor),
       globeButton.widthAnchor.constraint(equalToConstant: 34),
@@ -150,6 +174,7 @@ final class KeyboardEditBarView: UIView {
   }
   @objc private func handleReturn() { onReturn?() }
   @objc private func handleGlobe() { onAdvanceInputMode?() }
+  @objc private func handleDismissKeyboard() { onDismissKeyboard?() }
 
   @objc private func handleSpaceScrub(_ gesture: UILongPressGestureRecognizer) {
     let x = gesture.location(in: self).x

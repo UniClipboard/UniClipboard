@@ -89,20 +89,38 @@ func reason(err error) string {
 	}
 	return "unknown"
 }
+
+func connectionDirection(outgoing bool) string {
+	if outgoing {
+		return "outgoing"
+	}
+	return "incoming"
+}
+
+func (b *Backend) logConnection(phase, direction, result, why string, duration time.Duration) {
+	syncdiag.LogConnection(b.cfg.Observer, syncdiag.Record{
+		Phase: phase, Direction: direction, Result: result, Reason: why, Duration: duration,
+	})
+}
+
 func (b *Backend) attempt(epoch uint64, phase, dir string, start time.Time, err error, result string) {
+	why := reason(err)
 	if result == "" {
 		result = "succeeded"
 		if err != nil {
 			result = "failed"
-			if reason(err) == "cancellation" {
+			if why == "cancellation" {
 				result = "cancelled"
 			}
 		}
 	}
-	b.emit(syncdiag.Record{Epoch: epoch, Kind: "connection", Phase: phase, Direction: dir, Result: result, Reason: reason(err), Duration: time.Since(start)})
+	r := syncdiag.Record{Epoch: epoch, Kind: "connection", Phase: phase, Direction: dir, Result: result, Reason: why, Duration: time.Since(start)}
+	syncdiag.LogConnection(b.cfg.Observer, r)
+	b.emit(r)
 }
 func (b *Backend) dial(ctx context.Context, addr string) (net.Conn, error) {
 	epoch, start := b.epoch(), time.Now()
+	b.logConnection("dial", "outgoing", "started", "unknown", 0)
 	c, err := b.cfg.Transport.Dial(ctx, addr)
 	b.attempt(epoch, "dial", "outgoing", start, err, "")
 	return c, err
@@ -267,6 +285,7 @@ func (b *Backend) endObservation(s *session) {
 		}
 	}
 	b.mu.Unlock()
+	b.logConnection("session_end", connectionDirection(s.outgoing), "closed", why, now.Sub(s.publishedAt))
 	if epoch == 0 || epoch != currentEpoch {
 		return
 	}

@@ -29,6 +29,34 @@ type Record struct {
 	Bytes       int64
 }
 
+// LogConnection delivers a local connection record when the observer supports
+// local logs. Its delivery is independent of the metrics epoch.
+func LogConnection(o Observer, r Record) {
+	if logger, ok := o.(interface{ LogSyncConnection(Record) }); ok {
+		defer func() { _ = recover() }()
+		logger.LogSyncConnection(r)
+	}
+}
+
+func (r Record) ValidConnectionLog() bool {
+	if r.Duration < 0 || !Reason(r.Reason) || (r.Direction != "incoming" && r.Direction != "outgoing" && r.Direction != "none") {
+		return false
+	}
+	if r.Path != "" && (r.Phase != "manual_check" || r.Result != "succeeded" || !Path(r.Path)) {
+		return false
+	}
+	switch r.Phase {
+	case "network_start", "listener_start", "listener_end", "dial", "identity_handshake", "session_publish", "session_end", "manual_check", "network_changed":
+	default:
+		return false
+	}
+	switch r.Result {
+	case "started", "succeeded", "failed", "cancelled", "pending", "rejected", "superseded", "closed":
+		return true
+	}
+	return false
+}
+
 func SizeClass(n int64) string {
 	switch {
 	case n < 0:

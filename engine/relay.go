@@ -181,6 +181,7 @@ func (r *relayCoordinator) reconcile() {
 		}
 		rcfg := relayclient.Config{
 			BaseURL: normOrigin,
+			Logger:  r.e.log,
 		}
 		if auth := r.e.opts.RelayAuth; auth != nil {
 			// Host provider owns live key/admission decisions; keep snapshot AccessKey empty.

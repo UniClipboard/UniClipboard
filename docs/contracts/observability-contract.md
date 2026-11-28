@@ -183,6 +183,12 @@ Trigger entries have zero duration. Session end duration measures elapsed time s
 A successful manual check can report the transport category in the optional `path` field. Its values are `direct`, `derp`, `peer_relay`, and `unknown`.
 The event includes no identifiers, endpoints, keys, tickets, or raw errors.
 
+The shared HTTP relay client emits `sync.relay_send` only to local logs. It records failures at `WARN` and successes or cancellations at `DEBUG`. Successful chunk-level steps are recorded for the first chunk only. The bounded local queue controls retention independently of telemetry.
+
+- `relay_step` is `transfer_create`, `upload_grant`, `storage_url`, `object_put`, `chunk_commit`, or `transfer_cleanup`. The `upload_grant` step covers inline grants and grants requested from Relay. The `storage_url` step checks the grant method and URL before `object_put` performs the request. The `chunk_commit` step reports the separate Relay call made after an accepted PUT.
+- `result` is `succeeded`, `failed`, or `cancelled`. A failure or cancellation can carry a `relay_code`. The allowed codes are `invalid_argument`, `permission_denied`, `not_found`, `conflict`, `limit_exceeded`, `resource_exhausted`, `unavailable`, `invalid_storage_url`, `dns`, `timeout`, `tls`, `address_blocked`, `redirect_blocked`, `cancelled`, `auth_unavailable`, and `invalid_response`.
+- `http_status` is an optional decimal string from `100` to `599` for a failed HTTP response. The event includes no identifiers, URLs, addresses, keys, tickets, content, response bodies, or raw errors.
+
 `WithAttrs`、`WithGroup` 和每条 Record 的属性必须经过同一筛选。
 分组属性不得绕过白名单。只按规定的平面字段导出，未知分组或字段直接丢弃。
 在调用任意 `LogValuer`、字符串转换或编码前拒绝未允许的类型。允许的值只限已校验的枚举及固定状态值。

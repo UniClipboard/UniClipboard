@@ -19,6 +19,33 @@ import (
 var events = map[string]bool{"engine.created": true, "engine.started": true, "engine.stopped": true, "engine.closed": true, "pipeline.completed": true, "pipeline.failed": true, "host.failed": true, "config.reloaded": true, "config.rejected": true, "diagnostics.changed": true, "telemetry.degraded": true}
 var results = map[string]bool{"accepted": true, "baseline": true, "loop_prevented": true, "policy_filtered": true, "failed": true, "succeeded": true, "cancelled": true, "started": true, "superseded": true, "duplicate": true, "rejected": true, "deferred": true}
 
+func safeRelaySendAttr(a slog.Attr) (slog.Attr, bool) {
+	if a.Value.Kind() != slog.KindString {
+		return slog.Attr{}, false
+	}
+	v := a.Value.String()
+	switch a.Key {
+	case "relay_step":
+		switch v {
+		case "transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit", "transfer_cleanup":
+			return a, true
+		}
+	case "result":
+		return a, v == "succeeded" || v == "failed" || v == "cancelled"
+	case "relay_code":
+		switch v {
+		case "invalid_argument", "permission_denied", "not_found", "conflict", "limit_exceeded", "resource_exhausted",
+			"unavailable", "invalid_storage_url", "dns", "timeout", "tls", "address_blocked", "redirect_blocked",
+			"cancelled", "auth_unavailable", "invalid_response":
+			return a, true
+		}
+	case "http_status":
+		status, err := strconv.Atoi(v)
+		return a, err == nil && len(v) == 3 && status >= 100 && status <= 599
+	}
+	return slog.Attr{}, false
+}
+
 func safeAttr(a slog.Attr) (slog.Attr, bool) {
 	if a.Value.Kind() != slog.KindString {
 		return slog.Attr{}, false
@@ -89,16 +116,23 @@ func (h *handler) WithGroup(name string) slog.Handler {
 	return &n
 }
 func (h *handler) Handle(_ context.Context, r slog.Record) error {
-	if !events[r.Message] {
+	localOnly := r.Message == "sync.relay_send"
+	if !localOnly && !events[r.Message] {
 		return nil
+	}
+	validate := safeAttr
+	if localOnly {
+		validate = safeRelaySendAttr
 	}
 	fields := make(map[string]string, 7)
 	for _, a := range h.attrs {
-		fields[a.Key] = a.Value.String()
+		if a, ok := validate(a); ok {
+			fields[a.Key] = a.Value.String()
+		}
 	}
 	if !h.grouped {
 		r.Attrs(func(a slog.Attr) bool {
-			if a, ok := safeAttr(a); ok {
+			if a, ok := validate(a); ok {
 				fields[a.Key] = a.Value.String()
 			}
 			return true
@@ -140,7 +174,7 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	if expired {
 		c.changed()
 	}
-	if g != nil && r.Level >= remote {
+	if !localOnly && g != nil && r.Level >= remote {
 		if len(encoded) > 8192 {
 			c.drop(1, 1, 1)
 		} else {

@@ -30,10 +30,11 @@ const (
 	// DefaultURL is the production official relay endpoint; UNIC_RELAY_URL or settings override it.
 	DefaultURL = "https://relay.uniclipboard.app"
 
-	defaultRequestTimeout = 30 * time.Second
-	defaultStorageTimeout = 60 * time.Second
-	presignRefreshSkew    = 10 * time.Second
-	maxStorageRedirects   = 3
+	defaultRequestTimeout       = 30 * time.Second
+	defaultStorageTimeout       = 60 * time.Second
+	presignRefreshSkew          = 10 * time.Second
+	maxStorageRedirects         = 3
+	maxInlineDownloadGrantBytes = 8 << 10
 )
 
 // Error is a redacted HTTP relay failure mapped to a stable class.
@@ -280,7 +281,8 @@ type CreateTransferResponse struct {
 	UploadURLs    []ChunkUploadGrant `json:"upload_urls,omitempty"`
 }
 
-// PresignedDownload is returned by GET .../transfers/{id}/chunks/{index}.
+// PresignedDownload is returned by GET .../transfers/{id}/chunks/{index}
+// or attached to an authenticated chunk-ready event.
 // Callers must never log URL because it carries temporary bearer signatures.
 type PresignedDownload struct {
 	Method      string            `json:"method"`
@@ -307,6 +309,8 @@ type SSEEvent struct {
 	ChunkIndex      *int                  `json:"chunk_index,omitempty"`
 	AvailableBitmap string                `json:"available_bitmap,omitempty"`
 	ExpiresAtMs     int64                 `json:"expires_at_ms,omitempty"`
+	// DownloadGrant is an optional in-memory credential from the event stream.
+	DownloadGrant *PresignedDownload `json:"-"`
 }
 
 func (c *Client) resolveAccessKey() (string, bool) {
@@ -969,6 +973,36 @@ func (c *Client) DownloadChunk(ctx context.Context, owner relaycrypto.Signer, ma
 	if pd.Size > maxBytes {
 		return nil, &Error{Code: "limit_exceeded"}
 	}
+	return c.downloadPresignedChunk(ctx, &pd, maxBytes)
+}
+
+func (c *Client) usableDownloadGrant(grant *PresignedDownload) bool {
+	return grant != nil &&
+		strings.EqualFold(strings.TrimSpace(grant.Method), http.MethodGet) &&
+		strings.TrimSpace(grant.URL) != "" &&
+		grant.ExpiresAtMs > 0 && grant.ExpiresAtMs > c.now().UnixMilli() &&
+		grant.Size > 0
+}
+
+// DownloadGrantedChunk downloads ciphertext directly using a live event grant.
+func (c *Client) DownloadGrantedChunk(ctx context.Context, grant *PresignedDownload, maxBytes int64) ([]byte, error) {
+	if !c.usableDownloadGrant(grant) {
+		return nil, &Error{Code: "invalid_storage_url"}
+	}
+	if maxBytes <= 0 || grant.Size > maxBytes {
+		return nil, &Error{Code: "limit_exceeded"}
+	}
+	data, err := c.downloadPresignedChunk(ctx, grant, grant.Size)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != grant.Size {
+		return nil, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	return data, nil
+}
+
+func (c *Client) downloadPresignedChunk(ctx context.Context, pd *PresignedDownload, maxBytes int64) ([]byte, error) {
 	parsed, err := c.validateStorageURL(pd.URL)
 	if err != nil {
 		return nil, err
@@ -1152,18 +1186,30 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			curID, curEvent = "", ""
 			return nil
 		}
-		var ev SSEEvent
-		if err := json.Unmarshal(dataBuf.Bytes(), &ev); err != nil {
+		var wireEvent struct {
+			SSEEvent
+			DownloadGrant json.RawMessage `json:"download_grant"`
+		}
+		if err := json.Unmarshal(dataBuf.Bytes(), &wireEvent); err != nil {
 			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
 			dataBuf.Reset()
 			curID, curEvent = "", ""
 			return nil
 		}
+		ev := wireEvent.SSEEvent
 		if ev.ID == "" {
 			ev.ID = curID
 		}
 		if ev.Event == "" {
 			ev.Event = curEvent
+		}
+		rawGrant := wireEvent.DownloadGrant
+		if ev.Event == "chunk_ready" && ev.ChunkIndex != nil && *ev.ChunkIndex == 0 &&
+			len(rawGrant) > 0 && len(rawGrant) <= maxInlineDownloadGrantBytes {
+			var grant PresignedDownload
+			if json.Unmarshal(rawGrant, &grant) == nil && c.usableDownloadGrant(&grant) {
+				ev.DownloadGrant = &grant
+			}
 		}
 		dataBuf.Reset()
 		curID, curEvent = "", ""

@@ -79,19 +79,20 @@ type relayAssembly struct {
 	cancel    context.CancelFunc
 	discarded atomic.Bool
 
-	mu           sync.Mutex
-	stageFile    *os.File // nil when TotalChunks == 1
-	stagePath    string
-	memSingle    []byte // used when TotalChunks == 1
-	have         []byte // verified & written chunks
-	haveCount    int
-	plainBytes   int64
-	available    []byte // chunks known available on HTTP relay
-	p2pWanted    []byte // chunks currently requested over P2P
-	httpInflight map[int]bool
-	p2pUsed      bool
-	closed       bool
-	chunkWake    chan struct{}
+	mu            sync.Mutex
+	stageFile     *os.File // nil when TotalChunks == 1
+	stagePath     string
+	memSingle     []byte // used when TotalChunks == 1
+	have          []byte // verified & written chunks
+	haveCount     int
+	plainBytes    int64
+	available     []byte // chunks known available on HTTP relay
+	p2pWanted     []byte // chunks currently requested over P2P
+	httpInflight  map[int]bool
+	downloadGrant *relayclient.PresignedDownload // single-chunk live authorization, consumed once
+	p2pUsed       bool
+	closed        bool
+	chunkWake     chan struct{}
 }
 
 type relaySendResult struct {
@@ -579,7 +580,14 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		}
 		asm.mu.Lock()
 		if ev.ChunkIndex != nil {
-			relaycrypto.SetBit(asm.available, *ev.ChunkIndex)
+			index := *ev.ChunkIndex
+			relaycrypto.SetBit(asm.available, index)
+			env := asm.ve.Envelope
+			if grant := ev.DownloadGrant; grant != nil && env.TotalChunks == 1 && index == 0 &&
+				grant.Size == env.TotalCiphertextBytes && !asm.closed && !asm.discarded.Load() &&
+				!relaycrypto.HasBit(asm.have, index) && !asm.httpInflight[index] {
+				asm.downloadGrant = grant
+			}
 		}
 		asm.mu.Unlock()
 		asm.wake()
@@ -1079,6 +1087,7 @@ func (r *relayCoordinator) runAssembly(
 		asm.mu.Lock()
 		allDone := asm.haveCount == env.TotalChunks
 		nextHTTP := -1
+		var grant *relayclient.PresignedDownload
 		if !allDone {
 			for i := 0; i < env.TotalChunks; i++ {
 				if !relaycrypto.HasBit(asm.have, i) &&
@@ -1087,6 +1096,7 @@ func (r *relayCoordinator) runAssembly(
 					!asm.httpInflight[i] {
 					nextHTTP = i
 					asm.httpInflight[i] = true
+					grant, asm.downloadGrant = asm.downloadGrant, nil
 					break
 				}
 			}
@@ -1101,7 +1111,19 @@ func (r *relayCoordinator) runAssembly(
 			if firstDownload {
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "started", nil)
 			}
-			ct, derr := cli.DownloadChunk(ctx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+			var ct []byte
+			var derr error
+			if grant != nil {
+				ct, derr = cli.DownloadGrantedChunk(ctx, grant, maxChunkCT)
+				if derr == nil {
+					_, _, derr = asm.writeChunk(nextHTTP, ct)
+				}
+				relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", derr)
+			}
+			wroteInline := grant != nil && derr == nil
+			if grant == nil || !wroteInline && ctx.Err() == nil && !asm.discarded.Load() {
+				ct, derr = cli.DownloadChunk(ctx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+			}
 			if firstDownload || derr != nil {
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "", derr)
 				firstDownload = false
@@ -1123,9 +1145,11 @@ func (r *relayCoordinator) runAssembly(
 				r.handleAssemblyAbort(asm, cli, mailboxID, derr)
 				return
 			}
-			if _, _, werr := asm.writeChunk(nextHTTP, ct); werr != nil {
-				r.handleAssemblyAbort(asm, cli, mailboxID, werr)
-				return
+			if !wroteInline {
+				if _, _, werr := asm.writeChunk(nextHTTP, ct); werr != nil {
+					r.handleAssemblyAbort(asm, cli, mailboxID, werr)
+					return
+				}
 			}
 			continue
 		}
@@ -1175,6 +1199,7 @@ func (r *relayCoordinator) runAssembly(
 
 	asm.mu.Lock()
 	asm.closed = true
+	asm.downloadGrant = nil
 	p2pUsed := asm.p2pUsed
 	plainTotal := asm.plainBytes
 	sf := asm.stageFile

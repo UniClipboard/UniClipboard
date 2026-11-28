@@ -30,7 +30,7 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 		case "transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit", "transfer_cleanup":
 			return a, !receive
 		case "sse_connect", "sse_heartbeat", "sse_disconnect", "sse_decode", "transfer_announced", "transfer_single_ready",
-			"chunk_ready", "mailbox_poll", "assembly_admit", "download_chunk":
+			"chunk_ready", "mailbox_poll", "assembly_admit", "download_chunk", "download_inline":
 			return a, receive
 		}
 	case "result":

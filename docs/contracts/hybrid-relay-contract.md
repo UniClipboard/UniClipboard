@@ -204,6 +204,10 @@ sig          = Ed25519.Sign(sk_sender, "unic/relay-envelope-sig/v1\0" || envelop
 | `POST /v1/relay/mailboxes/{mailbox_id}/transfers/{transfer_id}/ack` | Owner Auth | 接收方确认已完整接收（或已通过 P2P 接力完成），服务端立即 `DeleteObject` 删除对象存储中的全部分块与元数据 |
 | `DELETE /v1/relay/mailboxes/{mailbox_id}/transfers/{transfer_id}` | Owner Auth 或对应 `delivery_token` | 发送方取消未完成上传或接收方主动拒绝/清理，服务端立即 `DeleteObject` 清理全部对象 |
 
+**Optional live download authorization.** For a committed single-chunk transfer, an owner-authenticated live `chunk_ready` event with `chunk_index: 0` can carry `download_grant`. It has the same `method`, `url`, `expires_at_ms`, `size`, and optional `headers` fields as the chunk download endpoint. The method is `GET`, the expiry is required, and the size equals the signed envelope's total ciphertext length. A Relay that supplies this field issues it only on the live owner stream and excludes it from stored or replayed events. Relay support is required to activate the optimization.
+
+The client accepts at most 8 KiB of grant JSON and retains one grant in memory for a verified single-chunk assembly. It consumes the grant once and uses the existing object-storage restrictions and ciphertext verification. A missing, malformed, expired, rejected, or unusable grant falls back to the authenticated chunk download endpoint. A failed inline attempt can retry through that endpoint while the assembly remains active. Mailbox catch-up and multi-chunk transfers use the authenticated endpoint. The grant is omitted from Engine events, logs, status, and history.
+
 #### Direct-to-S3 客户端强制安全约束
 
 1. **严格剥离中转凭据**：请求预签名对象存储 URL 时，绝不发送 `Authorization`、`X-Unic-Relay-Key` 或任何 `X-Unic-*` Header；重定向目标同样剥离敏感 Header。

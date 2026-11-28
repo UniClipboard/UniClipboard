@@ -108,6 +108,22 @@ type Desktop struct {
 	Notifications       DesktopNotifications `toml:"notifications" json:"notifications"`
 }
 
+// QuickPanelShortcutForPlatform resolves the stored preset for the current OS.
+// A profile copied from Windows retains its Win+V preset in storage.
+func (d Desktop) QuickPanelShortcutForPlatform() string {
+	if d.QuickPanelShortcut == "Win+V" && runtime.GOOS != "windows" {
+		return defaultQuickPanelShortcut()
+	}
+	return d.QuickPanelShortcut
+}
+
+func defaultQuickPanelShortcut() string {
+	if runtime.GOOS == "darwin" {
+		return "Cmd+Ctrl+V"
+	}
+	return "Ctrl+Alt+V"
+}
+
 // QuickPanelPositionOrDefault returns the configured Quick Panel placement mode,
 // defaulting to "center" when unset.
 func (d Desktop) QuickPanelPositionOrDefault() string {
@@ -329,13 +345,9 @@ func (b BackendSync) policy() engine.BackendSyncPolicy {
 
 // Default returns the configuration used for keys the file leaves out.
 func Default() Config {
-	shortcut := "Ctrl+Alt+V"
-	if runtime.GOOS == "darwin" {
-		shortcut = "Cmd+Ctrl+V"
-	}
 	cleanup := engine.DefaultSettings().History
 	return Config{
-		Desktop: Desktop{ColorMode: "system", TrayIcon: "glyph", UpdateChannel: "stable", Language: "zh-CN", Mode: "normal", QuickPanelShortcut: shortcut},
+		Desktop: Desktop{ColorMode: "system", TrayIcon: "glyph", UpdateChannel: "stable", Language: "zh-CN", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
 		Limits: Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: HardMaxTotal},
 		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
@@ -460,11 +472,11 @@ func (c Config) Validate() error {
 	default:
 		return errors.New("desktop.quick_panel_double_tap: unsupported modifier")
 	}
-	if err := desktopkeys.Validate(c.Desktop.Shortcuts, c.Desktop.QuickPanelShortcut); err != nil {
+	if err := desktopkeys.Validate(c.Desktop.Shortcuts, c.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		return fmt.Errorf("desktop.shortcuts: %w", err)
 	}
 	switch c.Desktop.QuickPanelShortcut {
-	case "", "Ctrl+`", "CmdOrCtrl+Shift+Space", "Ctrl+Alt+V", "Cmd+Ctrl+V":
+	case "", "Ctrl+`", "CmdOrCtrl+Shift+Space", "Ctrl+Alt+V", "Cmd+Ctrl+V", "Win+V":
 	default:
 		return errors.New("desktop.quick_panel_shortcut: unsupported shortcut")
 	}
@@ -611,6 +623,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # system_window_frame = false  # native title bar on all platforms; close and reopen GUI to apply
 # tray_icon = "glyph"  # "glyph" or "cat"; applies immediately
 # quick_panel_shortcut = "Ctrl+Alt+V"
+# Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
 # quick_panel_position = "center"  # "center", "cursor", or "caret" (Windows)

@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutDir,
     [Parameter(Mandatory=$true)][string]$WorkDir,
     [string]$GuestId = '',
-    [ValidateSet('', 'enter', 'number')][string]$HotkeyCase = ''
+    [ValidateSet('', 'enter', 'number', 'win-v')][string]$HotkeyCase = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -52,6 +52,14 @@ public static class UnicN03Win32 {
     }
 
     public static void SendKey(ushort vk, bool ctrl, bool shift, bool alt) {
+        SendChord(vk, ctrl, shift, alt, 0, false);
+    }
+
+    public static void SendWinV(ushort win, bool shift, bool repeat) {
+        SendChord(0x56, false, shift, false, win, repeat);
+    }
+
+    static void SendChord(ushort vk, bool ctrl, bool shift, bool alt, ushort win, bool repeat) {
         var list = new System.Collections.Generic.List<INPUT>();
         Action<ushort, uint> add = (k, flags) => {
             INPUT inp = new INPUT();
@@ -63,12 +71,41 @@ public static class UnicN03Win32 {
         if (ctrl) add(0x11, 0);
         if (shift) add(0x10, 0);
         if (alt) add(0x12, 0);
+        if (win != 0) add(win, 1); // KEYEVENTF_EXTENDEDKEY
         add(vk, 0);
+        if (repeat) {
+            try {
+                Inject(list.ToArray());
+                for (int i = 0; i < 6; i++) {
+                    System.Threading.Thread.Sleep(100);
+                    list.Clear();
+                    add(vk, 0);
+                    Inject(list.ToArray());
+                }
+            } finally {
+                list.Clear();
+                add(win, 3); // Release Win before V.
+                add(vk, 0); // A final V repeat with Win released must stay suppressed.
+                add(vk, 2);
+                Inject(list.ToArray());
+            }
+            return;
+        }
+        if (win != 0) {
+            // Model a short press with separate key-down and key-up batches.
+            Inject(list.ToArray());
+            System.Threading.Thread.Sleep(90);
+            list.Clear();
+        }
         add(vk, 2);
+        if (win != 0) add(win, 3);
         if (alt) add(0x12, 2);
         if (shift) add(0x10, 2);
         if (ctrl) add(0x11, 2);
-        INPUT[] arr = list.ToArray();
+        Inject(list.ToArray());
+    }
+
+    static void Inject(INPUT[] arr) {
         uint sent = SendInput((uint)arr.Length, arr, Marshal.SizeOf(typeof(INPUT)));
         if (sent != (uint)arr.Length) {
             throw new Exception("SendInput sent " + sent + "/" + arr.Length);
@@ -549,18 +586,35 @@ try {
     if (-not [UnicN03Win32]::IsZoomed($TargetHwnd)) { throw 'Expected external target to start maximized' }
     Log-Step 'external_target_ready' $TState
 
+    function Wait-Hotkey([string]$Binding) {
+        [void](Wait-Until "tray registered $Binding" {
+            $shortcut = (Role-Cmd $MainProf 'tray' 'status').shortcut
+            return ($shortcut.requested -eq $Binding) -and ($shortcut.effective -eq $Binding) -and (-not $shortcut.error)
+        } 10)
+    }
+
+    function Save-Hotkey([string]$Binding) {
+        $state = Api-Req $MainProf 'GET' '/v1/config'
+        $config = [IO.File]::ReadAllText($state.path)
+        $updated = $config -replace '(?m)^quick_panel_shortcut[^\r\n]*', "quick_panel_shortcut = '$Binding'"
+        if ($updated -ceq $config) { throw "Could not replace the shortcut preset with $Binding" }
+        [void](Api-Req $MainProf 'PUT' '/v1/config' @{ revision = $state.revision; toml = $updated })
+        if ((Api-Req $MainProf 'GET' '/v1/config').config.desktop.quick_panel_shortcut -cne $Binding) {
+            throw "The service did not save the shortcut preset $Binding"
+        }
+        Wait-Hotkey $Binding
+    }
+
     function Invoke-GlobalHotkeyCases([string]$Selection, [int]$ExpectedPanelPid) {
         # Exercise the tray's registered shortcut while an external target has focus.
-        Wait-Until 'tray registered Ctrl+Alt+V' {
-            $shortcut = (Role-Cmd $MainProf 'tray' 'status').shortcut
-            return ($shortcut.effective -eq 'Ctrl+Alt+V') -and (-not $shortcut.error)
-        } 10
+        Wait-Hotkey 'Ctrl+Alt+V'
+        $OpenPanel = { [UnicN03Win32]::SendKey(0x56, $true, $false, $true) }
         function Assert-GlobalHotkeyPaste([string]$Case, [string]$Trigger, [UInt16]$Key, [bool]$Ctrl, [string]$ExpectedText) {
             [IO.File]::WriteAllText($TargetCmd, 'clear', (New-Object Text.UTF8Encoding($false)))
             Wait-Until 'external target cleared for hotkey paste' { (Read-TargetState).text -eq '' } 8
             [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
             Wait-Until 'exact target foreground before hotkey' { [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd } 8
-            [UnicN03Win32]::SendKey(0x56, $true, $false, $true) # Ctrl+Alt+V
+            & $OpenPanel
             Wait-Until 'panel foreground via global hotkey' {
                 $panel = Role-Probe $MainProf 'quick-panel'
                 return ($null -ne $panel) -and ($ExpectedPanelPid -eq 0 -or $panel.pid -eq $ExpectedPanelPid) -and
@@ -595,6 +649,40 @@ try {
                 single_insertion_verified = $true
             }
         }
+        if ($Selection -eq 'win-v') {
+            Save-Hotkey 'Win+V'
+            $OpenPanel = { [UnicN03Win32]::SendWinV(0x5B, $false, $true) }
+            Assert-GlobalHotkeyPaste 'global_hotkey_win_v' 'Left Win+V (repeat), Enter' 0x0D $false $TextPayload
+
+            [UnicN03Win32]::SendWinV(0x5C, $false, $false)
+            [void](Wait-Until 'right Win+V opens and focuses Quick Panel' {
+                $panel = Role-Probe $MainProf 'quick-panel'
+                return ($null -ne $panel) -and ([UnicN03Win32]::Owner([UnicN03Win32]::GetForegroundWindow()) -eq $panel.pid)
+            } 8)
+            [UnicN03Win32]::SendWinV(0x5C, $false, $false)
+            [void](Wait-Until 'second right Win+V dismisses Quick Panel' { -not (Role-Cmd $MainProf 'quick-panel' 'status').visible } 8)
+            [void]$Manifest.checks.Add('win11-win-v-both-logo-keys-toggle-and-repeat-pastes-once')
+
+            [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
+            [void](Wait-Until 'external editor foreground before modified chord' { [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd } 8)
+            [UnicN03Win32]::SendWinV(0x5B, $true, $false)
+            Start-Sleep -Milliseconds 500
+            if ((Role-Cmd $MainProf 'quick-panel' 'status').visible) { throw 'Win+Shift+V opened Quick Panel' }
+            [void]$Manifest.checks.Add('win11-win-shift-v-does-not-open-quick-panel')
+
+            Save-Hotkey 'Ctrl+Alt+V'
+            [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
+            [void](Wait-Until 'external editor foreground before released chord' { [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd } 8)
+            [UnicN03Win32]::SendWinV(0x5B, $false, $false)
+            Start-Sleep -Milliseconds 500
+            if ((Role-Cmd $MainProf 'quick-panel' 'status').visible) { throw 'Win+V opened Quick Panel after changing the binding' }
+            [UnicN03Win32]::SendKey(0x1B, $false, $false) # Dismiss the Windows input panel if it opened.
+            $OpenPanel = { [UnicN03Win32]::SendKey(0x56, $true, $false, $true) }
+            Assert-GlobalHotkeyPaste 'global_hotkey_after_win_v' 'Ctrl+Alt+V, Enter' 0x0D $false $TextPayload
+            [void]$Manifest.checks.Add('win11-win-v-replacement-releases-quick-panel-binding')
+            return
+        }
+
         if ($Selection -ne 'number') {
             Assert-GlobalHotkeyPaste 'global_hotkey' 'Enter' 0x0D $false $TextPayload
             [void]$Manifest.checks.Add('win11-global-hotkey-enter-restores-exact-window-and-pastes-once')
@@ -835,6 +923,7 @@ try {
     Log-Step 'tray_coexistence_zero_echo' @{ history_count = $HistAfter }
 
     Invoke-GlobalHotkeyCases '' $PanelPid
+    Invoke-GlobalHotkeyCases 'win-v' $PanelPid
 
     # Standalone tray process exit (distinct from full-app `quit` command) preserves standalone unicd & quick-panel
     try { $TrayProc.proc.Kill() } catch {}

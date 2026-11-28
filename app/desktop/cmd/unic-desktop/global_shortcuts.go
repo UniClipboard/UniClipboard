@@ -1,11 +1,13 @@
 package main
 
 import (
+	"runtime"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -18,22 +20,23 @@ type globalCommand struct {
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
 	commands []globalCommand
-	keys     map[string]bool
+	keys     map[string]func()
 	leader   string
 	deadline time.Time
 }
 
 func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers map[string]func()) error {
 	var commands []globalCommand
-	keys := map[string]bool{}
+	keys := map[string]func(){}
 	if !paused {
+		panelPreset := desktop.QuickPanelShortcutForPlatform()
 		for _, action := range desktopkeys.ActionsForPlatform() {
 			if action.Scope != desktopkeys.Global {
 				continue
 			}
 			values := desktopkeys.Bindings(desktop.Shortcuts, action)
-			if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && desktop.QuickPanelShortcut != "" {
-				values = []string{desktop.QuickPanelShortcut}
+			if _, ok := desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
+				values = []string{panelPreset}
 			}
 			for _, value := range values {
 				normalized, err := desktopkeys.Normalize(value)
@@ -42,32 +45,47 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 				}
 				first, second, _ := strings.Cut(desktopkeys.Physical(normalized), " ")
 				commands = append(commands, globalCommand{first, second, handlers[action.ID]})
-				keys[first] = true
+				keys[first] = nil
 				if second != "" {
-					keys[second] = true
+					keys[second] = nil
 				}
 			}
 		}
 	}
-	var added []string
+	var added []func()
 	for key := range keys {
-		if !g.keys[key] {
-			if err := mygo.GlobalShortcut.Register(desktopkeys.Accelerator(key), func() { g.press(key) }); err != nil {
-				for _, registered := range added {
-					mygo.GlobalShortcut.Unregister(desktopkeys.Accelerator(registered))
-				}
-				return err
-			}
-			added = append(added, key)
+		if unregister := g.keys[key]; unregister != nil {
+			keys[key] = unregister
+			continue
 		}
+		unregister, err := registerGlobalKey(key, func() { g.press(key) })
+		if err != nil {
+			for _, undo := range added {
+				undo()
+			}
+			return err
+		}
+		keys[key] = unregister
+		added = append(added, unregister)
 	}
-	for key := range g.keys {
-		if !keys[key] {
-			mygo.GlobalShortcut.Unregister(desktopkeys.Accelerator(key))
+	for key, unregister := range g.keys {
+		if _, keep := keys[key]; !keep {
+			unregister()
 		}
 	}
 	g.keys, g.commands, g.leader = keys, commands, ""
 	return nil
+}
+
+func registerGlobalKey(key string, press func()) (func(), error) {
+	if runtime.GOOS == "windows" && key == "super+v" {
+		return quickpanel.RegisterWinV(press)
+	}
+	accelerator := desktopkeys.Accelerator(key)
+	if err := mygo.GlobalShortcut.Register(accelerator, press); err != nil {
+		return nil, err
+	}
+	return func() { mygo.GlobalShortcut.Unregister(accelerator) }, nil
 }
 
 func (g *globalShortcuts) press(key string) {

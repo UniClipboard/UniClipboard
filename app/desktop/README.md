@@ -230,6 +230,8 @@ This process acceptance does not start a native app, offscreen renderer or syste
 
 The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux by default. Change or disable it in Settings > Quick Panel. A conflicting replacement preserves the previous working registration and offers retry. The tray also opens the panel. The tray owns this shortcut. In normal mode the GUI need not be open. Lightweight GUI close also stops the tray and shortcut; open the application icon to return.
 
+On Windows, choose Win+V in Settings > Quick Panel to use the Windows clipboard shortcut for Quick Panel while the tray runs. If a custom binding is active, reset the Open Quick Panel action in Settings > Shortcuts to return to the preset selector. Changing away from Win+V or stopping the tray returns the shortcut to Windows.
+
 Open the panel from another application to capture its target. Enter applies history and sends paste to that target. Shift+Enter applies the existing plain-text Action first. Command/Ctrl+Enter sends paste and reopens the panel. Command/Ctrl+C copies without input injection. macOS requires Accessibility permission. On Linux Wayland, automatic paste uses compositor-managed focus return with `zwp_virtual_keyboard_v1` (Niri/Hyprland/Sway) or the user-consented `org.freedesktop.portal.RemoteDesktop` portal (GNOME/KDE, storing a persistent `restore_token` in the profile), and falls back cleanly to Copy when neither is available or consent is declined.
 
 The [system contract](../../docs/contracts/desktop-quick-panel-contract.md) defines cancellation, clipboard ownership and platform limits. The [execution receipt](../../docs/exec/desktop-quick-panel-system.md) distinguishes process evidence from native acceptance.

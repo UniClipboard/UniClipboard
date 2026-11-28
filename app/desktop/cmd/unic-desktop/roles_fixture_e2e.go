@@ -68,7 +68,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		}
 		go func() { _ = settings.Watch(ctx) }()
 		r.mu.Lock()
-		r.state.Shortcut = shortcutStatus{Requested: settings.Current().Desktop.QuickPanelShortcut}
+		r.state.Shortcut = shortcutStatus{Requested: settings.Current().Desktop.QuickPanelShortcutForPlatform()}
 		r.mu.Unlock()
 		flow, err := setupflow.Open(dir)
 		if err != nil {

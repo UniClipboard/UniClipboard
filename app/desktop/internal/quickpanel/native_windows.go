@@ -20,6 +20,29 @@ var sendInput = user32.NewProc("SendInput")
 var isWindow = user32.NewProc("IsWindow")
 var isIconic = user32.NewProc("IsIconic")
 
+const (
+	keyboardInputKind = 1          // INPUT_KEYBOARD
+	keyboardKeyUp     = 2          // KEYEVENTF_KEYUP
+	panelPasteTag     = 0x554e4950 // Marks Quick Panel's own SendInput events.
+)
+
+type keyboardInput struct {
+	kind uint32
+	keyboardInputData
+}
+
+type keyboardInputData struct {
+	key, scanCode uint16
+	flags, time   uint32
+	extraInfo     uintptr
+	_             [2]uint32 // INPUT's union is sized for MOUSEINPUT.
+}
+
+func sendKeyboardInputs(inputs []keyboardInput) uintptr {
+	sent, _, _ := sendInput.Call(uintptr(len(inputs)), uintptr(unsafe.Pointer(&inputs[0])), unsafe.Sizeof(inputs[0]))
+	return sent
+}
+
 type windowsPlatform struct {
 	uiaMu  sync.Mutex
 	uia    *uiaWorker
@@ -122,25 +145,18 @@ func (p *windowsPlatform) Paste(t Target) error {
 	if !ready {
 		return ErrFocus
 	}
-	// INPUT is DWORD type + an architecture-aligned 32/24-byte union.
-	size, offset := 40, 8
-	if unsafe.Sizeof(uintptr(0)) == 4 {
-		size, offset = 28, 4
-	}
-	input := make([]byte, size*4)
-	for i, key := range []uint16{0x11, 0x56, 0x56, 0x11} {
-		base := unsafe.Pointer(&input[i*size])
-		*(*uint32)(base) = 1
-		*(*uint16)(unsafe.Add(base, offset)) = key
+	var inputs [4]keyboardInput
+	for i, key := range [4]uint16{windows.VK_CONTROL, 'V', 'V', windows.VK_CONTROL} {
+		inputs[i].kind = keyboardInputKind
+		inputs[i].key = key
+		inputs[i].extraInfo = panelPasteTag
 		if i >= 2 {
-			*(*uint32)(unsafe.Add(base, offset+4)) = 2
+			inputs[i].flags = keyboardKeyUp
 		}
 	}
-	sent, _, _ := sendInput.Call(4, uintptr(unsafe.Pointer(&input[0])), uintptr(size))
-	if sent != 4 {
+	if sendKeyboardInputs(inputs[:]) != 4 {
 		// Release only keys from the submitted chord. Never repeat key-down input.
-		releases := input[size*2:]
-		_, _, _ = sendInput.Call(2, uintptr(unsafe.Pointer(&releases[0])), uintptr(size))
+		sendKeyboardInputs(inputs[2:])
 		return ErrInput
 	}
 	return nil
@@ -157,6 +173,7 @@ func (*windowsPlatform) modifierSnapshot(modifier string) func() (bool, bool) {
 	for _, key := range keys {
 		selected[key] = true
 	}
+	winVCount := winVPressCount.Load()
 	return func() (down, other bool) {
 		for key := uintptr(7); key <= 0xfe; key++ {
 			state, _, _ := getKeyState.Call(key)
@@ -168,6 +185,13 @@ func (*windowsPlatform) modifierSnapshot(modifier string) func() (bool, bool) {
 			} else {
 				other = true
 			}
+		}
+		if modifier == "meta" {
+			// The hook consumes V before Windows updates its key state.
+			// Count it as a combination even if the tap falls between samples.
+			count := winVPressCount.Load()
+			other = other || count != winVCount
+			winVCount = count
 		}
 		return
 	}

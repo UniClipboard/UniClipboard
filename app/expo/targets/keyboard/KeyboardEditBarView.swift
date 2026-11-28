@@ -8,6 +8,7 @@ final class KeyboardEditBarView: UIView {
   var onReturn: (() -> Void)?
   var onDeleteBackward: ((Bool) -> Void)?
   var onAdvanceInputMode: (() -> Void)?
+  var onDismissKeyboard: (() -> Void)?
 
   private let rootStack = UIStackView()
   private let editRow = UIStackView()
@@ -15,8 +16,9 @@ final class KeyboardEditBarView: UIView {
   private let spaceButton = KeycapButton()
   private let returnButton = KeycapButton()
   private let deleteButton = RepeatKeycapButton()
-  private let globeBand = UIView()
+  private let keyboardActionsRow = UIView()
   private let globeButton = UIButton(type: .system)
+  private let dismissButton = UIButton(type: .system)
 
   private var deleteRepeatTask: Task<Void, Never>?
   private var isScrubbing = false
@@ -39,18 +41,14 @@ final class KeyboardEditBarView: UIView {
     canUndo: Bool,
     returnTitle: String,
     showsEditRow: Bool,
-    showsGlobeBand: Bool,
+    showsGlobeButton: Bool,
     strings: KeyboardStrings
   ) {
     currentStrings = strings
     editRow.isHidden = !showsEditRow
-    globeBand.isHidden = !showsGlobeBand
+    globeButton.isHidden = !showsGlobeButton
 
-    undoButton.setTitle(" \(strings.undo)", for: .normal)
-    undoButton.setImage(
-      UIImage(systemName: "arrow.uturn.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12, weight: .semibold)),
-      for: .normal
-    )
+    undoButton.accessibilityLabel = strings.undoLabel
     if canUndo {
       undoButton.style = .undoReady
     } else {
@@ -67,6 +65,7 @@ final class KeyboardEditBarView: UIView {
 
     deleteButton.accessibilityLabel = strings.deleteLabel
     globeButton.accessibilityLabel = strings.globeLabel
+    dismissButton.accessibilityLabel = strings.dismissKeyboardLabel
   }
 
   private func buildHierarchy() {
@@ -82,7 +81,10 @@ final class KeyboardEditBarView: UIView {
     editRow.translatesAutoresizingMaskIntoConstraints = false
 
     undoButton.style = .mutedDisabled
-    undoButton.titleLabel?.font = .systemFont(ofSize: 12.5, weight: .semibold)
+    undoButton.setImage(
+      UIImage(systemName: "arrow.uturn.backward", withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)),
+      for: .normal
+    )
     undoButton.addTarget(self, action: #selector(handleUndo), for: .touchUpInside)
 
     spaceButton.style = .standard
@@ -111,7 +113,7 @@ final class KeyboardEditBarView: UIView {
     editRow.addArrangedSubview(returnButton)
     editRow.addArrangedSubview(deleteButton)
 
-    globeBand.translatesAutoresizingMaskIntoConstraints = false
+    keyboardActionsRow.translatesAutoresizingMaskIntoConstraints = false
     globeButton.translatesAutoresizingMaskIntoConstraints = false
     globeButton.setImage(
       UIImage(systemName: "globe", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)),
@@ -119,10 +121,23 @@ final class KeyboardEditBarView: UIView {
     )
     globeButton.tintColor = .secondaryLabel
     globeButton.addTarget(self, action: #selector(handleGlobe), for: .touchUpInside)
-    globeBand.addSubview(globeButton)
+    keyboardActionsRow.addSubview(globeButton)
+
+    dismissButton.translatesAutoresizingMaskIntoConstraints = false
+    dismissButton.setImage(
+      UIImage(systemName: "keyboard.chevron.compact.down", withConfiguration: UIImage.SymbolConfiguration(pointSize: 17, weight: .medium)),
+      for: .normal
+    )
+    dismissButton.tintColor = .secondaryLabel
+    dismissButton.addTarget(self, action: #selector(handleDismissKeyboard), for: .touchUpInside)
+    keyboardActionsRow.addSubview(dismissButton)
 
     rootStack.addArrangedSubview(editRow)
-    rootStack.addArrangedSubview(globeBand)
+    rootStack.addArrangedSubview(keyboardActionsRow)
+
+    let editRowHeight = editRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.editBarHeight)
+    // Allow the stack to collapse the edit row when Full Access is off.
+    editRowHeight.priority = .required - 1
 
     NSLayoutConstraint.activate([
       rootStack.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -130,16 +145,20 @@ final class KeyboardEditBarView: UIView {
       rootStack.topAnchor.constraint(equalTo: topAnchor),
       rootStack.bottomAnchor.constraint(equalTo: bottomAnchor),
 
-      editRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.editBarHeight),
-      undoButton.widthAnchor.constraint(equalToConstant: 68),
+      editRowHeight,
+      undoButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
       returnButton.widthAnchor.constraint(equalToConstant: 72),
       deleteButton.widthAnchor.constraint(equalToConstant: 54),
 
-      globeBand.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.globeStripHeight),
-      globeButton.leadingAnchor.constraint(equalTo: globeBand.leadingAnchor, constant: 4),
-      globeButton.centerYAnchor.constraint(equalTo: globeBand.centerYAnchor),
+      keyboardActionsRow.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.keyboardActionsRowHeight),
+      globeButton.leadingAnchor.constraint(equalTo: keyboardActionsRow.leadingAnchor, constant: 4),
+      globeButton.centerYAnchor.constraint(equalTo: keyboardActionsRow.centerYAnchor),
       globeButton.widthAnchor.constraint(equalToConstant: 34),
       globeButton.heightAnchor.constraint(equalToConstant: 30),
+      dismissButton.trailingAnchor.constraint(equalTo: keyboardActionsRow.trailingAnchor),
+      dismissButton.topAnchor.constraint(equalTo: keyboardActionsRow.topAnchor),
+      dismissButton.bottomAnchor.constraint(equalTo: keyboardActionsRow.bottomAnchor),
+      dismissButton.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
     ])
   }
 
@@ -150,6 +169,7 @@ final class KeyboardEditBarView: UIView {
   }
   @objc private func handleReturn() { onReturn?() }
   @objc private func handleGlobe() { onAdvanceInputMode?() }
+  @objc private func handleDismissKeyboard() { onDismissKeyboard?() }
 
   @objc private func handleSpaceScrub(_ gesture: UILongPressGestureRecognizer) {
     let x = gesture.location(in: self).x

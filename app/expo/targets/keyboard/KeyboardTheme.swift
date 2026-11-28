@@ -11,16 +11,16 @@ enum KeyboardLayoutMetrics {
   static let railWidth: CGFloat = 48
   static let railButtonSize = CGSize(width: 40, height: 39)
   static let editBarHeight: CGFloat = 38
-  static let globeStripHeight: CGFloat = isPad ? 38 : 34
+  static let keyboardActionsRowHeight: CGFloat = isPad ? 38 : 34
 
   /// Primary C1 keyboard content height (matches finalized C1 prototype: 302pt).
   static let normalContentHeight: CGFloat = isPad ? 326 : 302
   /// Compact height when Full Access has not been granted yet.
   static let restrictedContentHeight: CGFloat = 228
 
-  static func targetHeight(hasFullAccess: Bool, needsInputModeSwitchKey: Bool) -> CGFloat {
+  static func targetHeight(hasFullAccess: Bool) -> CGFloat {
     let base = hasFullAccess ? normalContentHeight : restrictedContentHeight
-    return base + (needsInputModeSwitchKey ? globeStripHeight : 0)
+    return base + keyboardActionsRowHeight
   }
 }
 
@@ -156,11 +156,12 @@ struct KeyboardStrings {
   var copiedBadge: String { isChinese ? "已复制" : "Copied" }
   var imageCopyHint: String { isChinese ? "点按复制图片" : "Tap to copy image" }
 
-  var undo: String { isChinese ? "撤销" : "Undo" }
+  var undoLabel: String { isChinese ? "撤销" : "Undo" }
   var space: String { isChinese ? "空格" : "space" }
   var spaceScrubbing: String { isChinese ? "← 移动光标 →" : "← Move Cursor →" }
   var deleteLabel: String { isChinese ? "退格删除" : "Delete" }
   var globeLabel: String { isChinese ? "切换键盘" : "Next Keyboard" }
+  var dismissKeyboardLabel: String { isChinese ? "收起键盘" : "Dismiss Keyboard" }
 
   var pin: String { isChinese ? "置顶" : "Pin" }
   var unpin: String { isChinese ? "取消置顶" : "Unpin" }

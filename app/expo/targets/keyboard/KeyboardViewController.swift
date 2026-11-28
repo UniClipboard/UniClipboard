@@ -222,10 +222,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func updateHeightConstraint() {
-    let target = KeyboardLayoutMetrics.targetHeight(
-      hasFullAccess: hasFullAccess,
-      needsInputModeSwitchKey: needsInputModeSwitchKey
-    )
+    let target = KeyboardLayoutMetrics.targetHeight(hasFullAccess: hasFullAccess)
     if let existing = heightConstraint {
       existing.constant = target
     } else {
@@ -325,6 +322,10 @@ final class KeyboardViewController: UIInputViewController {
 
     editBarView.onAdvanceInputMode = { [weak self] in
       self?.advanceToNextInputMode()
+    }
+
+    editBarView.onDismissKeyboard = { [weak self] in
+      self?.dismissKeyboard()
     }
 
     previewOverlay.onClose = { [weak self] in
@@ -474,7 +475,7 @@ final class KeyboardViewController: UIInputViewController {
       canUndo: !undoStack.isEmpty,
       returnTitle: strings.returnTitle(for: returnType),
       showsEditRow: hasFullAccess,
-      showsGlobeBand: needsInputModeSwitchKey,
+      showsGlobeButton: needsInputModeSwitchKey,
       strings: strings
     )
   }

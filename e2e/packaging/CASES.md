@@ -35,7 +35,8 @@ Public destinations, native windows and system clipboard acceptance are separate
 - Mixed Desktop sources, missing formats, absent lifecycle/signing receipts or an untrusted updater key must fail final assembly.
 - A destination object with different bytes must never be overwritten; retry of identical bytes must resume; partial upload must not move a channel.
 - A conditional write conflict must preserve the conflicting object and block registration and the availability receipt, even when other independent uploads succeeded.
-- A live FlareRelease contract mismatch, stale revision or missing stable CLI must prevent channel mutation.
+- A live FlareRelease contract mismatch, stale revision or mismatched locked CLI manifest must prevent Desktop channel mutation.
+- The Desktop dispatcher must accept a verified promotion while npm is pending or failed. The CLI Formula must follow its own successful publication job. A copied rerun job must resolve the artifact from its original execution attempt. Run `python3 e2e/packaging/product_dispatch.py` and verify `.cache/product-dispatch-e2e/SHA256SUMS`.
 - The updater must reject corrupt signatures, oversized responses, wrong format/target and downgrades; package-managed/Scoop/portable installs must not replace manager-owned files.
 - Reuse mygo's native updater and authenticated extraction/swap implementation. Its raw Ed25519/SHA256 protocol must not be confused with Minisign.
 

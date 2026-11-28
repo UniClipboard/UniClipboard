@@ -134,8 +134,19 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 	if d.sidebarHidden || d.compact {
 		dockedSidebarW = 0
 	}
+	leading := d.leadingToolbar(c)
 	trailing := d.trailingToolbar(c)
-	tm := desktopkit.ToolbarLayout(c, zoomScale(d.zoomStep), dockedSidebarW, trailing != nil)
+	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
+	if trailing != nil && hostTrailingW <= 0 {
+		hostTrailingW = 144
+	}
+	if leading != nil && hostLeadingW <= 0 {
+		hostLeadingW = 144
+	}
+	if leading != nil && !d.sidebarHidden && !d.compact {
+		hostLeadingW = 0
+	}
+	tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), dockedSidebarW, hostLeadingW, hostTrailingW)
 	if tm.Narrow && !d.wasNarrow {
 		if d.search.wasFocused || d.filterOpen {
 			d.narrowSearchOpen = true
@@ -169,7 +180,9 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		crit := desktopkit.StatusCritical
 		sidebarBadge = &crit
 	}
-	k.SplitView(c, desktopkit.SplitViewProps{ContentScale: zoomScale(d.zoomStep), ToolbarTrailing: trailing,
+	k.SplitView(c, desktopkit.SplitViewProps{ContentScale: zoomScale(d.zoomStep),
+		ToolbarLeadingControls: leading, ToolbarTrailing: trailing,
+		HostLeadingWidth: d.hostLeadingW, HostTrailingWidth: d.hostTrailingW,
 		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
 		ToolbarLoading: d.live != nil && d.live.showForegroundLoading(),
 		Sidebar:        func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,

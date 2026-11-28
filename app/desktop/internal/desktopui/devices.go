@@ -814,11 +814,22 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 	}
 
 	ui.Column(c.Key("devices-page")).Grow(1).MinHeight(0).AlignSelf(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
-		// Unified 52-DIP top band aligned with macOS traffic lights.
+		// Unified 52-DIP top band aligned with macOS traffic lights and Linux/Windows host controls.
+		leading := d.leadingToolbar(c)
 		trailing := d.trailingToolbar(c)
-		tm := desktopkit.ToolbarLayout(c, zoomScale(d.zoomStep), 0, trailing != nil)
+		hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
+		if trailing != nil && hostTrailingW <= 0 {
+			hostTrailingW = 144
+		}
+		if leading != nil && hostLeadingW <= 0 {
+			hostLeadingW = 144
+		}
+		tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), 0, hostLeadingW, hostTrailingW)
 		padLeft := float32(16)
 		padRight := float32(18)
+		if leading != nil {
+			padLeft = 8
+		}
 		if trailing != nil {
 			padRight = 8
 		}
@@ -834,6 +845,10 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 			Background(deviceToolbarBg(k)).
 			InsetShadow(0, -1, 0, 0, k.Color("separator-border")).DragWindow()
 		bar.Children(func() {
+			if leading != nil {
+				leading()
+				ui.Box(c.Key("host-leading-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
+			}
 			if singlePane && d.deviceDetailOpen {
 				backLabel := d.tr("设备")
 				back := ui.ButtonBase(c.Key("back-overview")).Label(backLabel).Tooltip(backLabel).KeyShortcuts(0, ui.KeyEscape).Height(28).Radius(7).

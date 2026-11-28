@@ -21,7 +21,7 @@ A later source change requires its own accepted candidate. Publication and promo
 2. Check approved durable custody for an existing compatible raw Ed25519 updater key before generating anything. Configure one matching durable pair; do not rotate or replace an existing key implicitly. Keep the private key in `UNIC_UPDATE_PRIVATE_KEY` and put the corresponding base64 public key in `products.desktop.update_public_key`. Use `go run ./tools/release/update-sign -keygen <private-directory>` to generate a protected directory. Upload the private key through GitHub's secret interface. Never commit it or substitute Minisign/Tauri key encodings.
 3. Set `FLARE_RELEASE_ADMIN_URL` and `R2_RELEASE_ENDPOINT` in the Production environment. Reuse the organization-shared `FLARE_RELEASE_ACCESS_CLIENT_ID` and `FLARE_RELEASE_ACCESS_CLIENT_SECRET`. The controller uses a complete `R2_RELEASE_ACCESS_KEY_ID` / `R2_RELEASE_SECRET_ACCESS_KEY` pair when configured. Otherwise it uses the existing repository `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` to derive S3 credentials in process memory. Token reuse requires the default-jurisdiction S3 endpoint for the configured account.
 4. Run `Release Desktop` with `operation=preflight`. It performs a read-only authenticated R2 GET and checks both FlareRelease contracts. A successful read establishes read access. The create-only upload and full-byte verification still run during publication.
-5. Publish the exact locked CLI npm candidate through the existing CLI release gates. Configure trusted npm publishing and verify every selected platform package. Matching product version strings are insufficient.
+5. Lock the exact signed CLI candidate for Desktop construction and delivery. Configure trusted npm publishing and verify all selected packages in the independent CLI delivery path.
 6. Complete native installer, sandbox, update-window and real-OS integration acceptance. The current native-window case uses a directory clipboard. Stable promotion requires the additional package-specific evidence recorded in the package-channel plan.
 
 ## Nonpublishing construction and acceptance
@@ -70,7 +70,7 @@ Each process fixture emits a report and SHA256SUMS. The canonical native-window 
 
 1. Review `release/desktop-notes.json`. Accept the final candidate run, source SHA, CLI lock and update public key.
 2. Run `Release CLI` with `candidate_run_id=<final-locked-cli-run-id>` to preserve the locked bytes. The current Desktop lock selects run `45030337326`. Select a new compatible source candidate when shared configuration/API has changed. Select the intended npm channel. Do not rebuild the candidate at a later source SHA.
-3. Run `Release Desktop` with `operation=publish` and the accepted Desktop run ID. It validates the complete 22-artifact catalogue, both deployed contracts, all signatures and locked CLI npm availability before writes. It conditionally creates immutable objects, reads every object back, registers six updater archives and stores the immutable publication receipt. It does not change a Desktop channel. The workflow first stages/verifies the GitHub draft and downloads every attachment for hash verification. After origin availability passes, alpha publishes a prerelease page without selecting GitHub latest. Stable keeps the page in draft.
+3. Run `Release Desktop` with `operation=publish` and the accepted Desktop run ID. It validates the complete 22-artifact catalogue, both deployed contracts, all signatures and the exact locked CLI manifest before writes. It conditionally creates immutable objects, reads every object back, registers six updater archives and stores the immutable publication receipt. It does not change a Desktop channel. The workflow first stages/verifies the GitHub draft and downloads every attachment for hash verification. After origin availability passes, alpha publishes a prerelease page without selecting GitHub latest. Stable keeps the page in draft.
 4. Read the current `desktop/alpha` or `desktop/stable` channel revision through the admin API. Review the selected build and availability receipt.
 5. Run `Release Desktop` with `operation=promote`, the same candidate run ID, the intended channel and that exact revision. It uses the API's compare-and-swap operation and checks the public numbered identity and updater hashes. A concurrent change fails. Stable fails if lifecycle/native-GUI evidence is incomplete. After verified stable promotion, the workflow publishes the GitHub page as stable/latest. Page staging is verified before channel mutation. Omitted comparison/contributor input is restored from `release-page.json`.
 6. Submit package-manager definitions only after origin availability passes. Submission, approval and public index read-back are separate channel states. Existing renderer output does not submit to any package manager.
@@ -92,7 +92,7 @@ The input is a JSON object with exactly three top-level keys, `darwin`, `linux` 
 | `artifacts[].sha256` | Exact catalogue artifact SHA-256 |
 | `artifacts[].package_lifecycle`, `artifacts[].native_gui` | `passed` after both checks pass for this artifact |
 
-The release operator reviews the linked evidence before dispatch. The controller checks results, digests, uniqueness and completeness. It records the submitted receipts in the Actions delivery artifact. Promote the locked CLI set to npm `latest` before Desktop stable promotion. The Desktop controller reads back `latest` and integrity for all seven packages before mutating the Desktop channel.
+The release operator reviews the linked evidence before dispatch. The controller checks results, digests, uniqueness and completeness. It records the submitted receipts in the Actions delivery artifact. Promote the locked CLI set to npm `latest` independently. The CLI controller reads back `latest` and integrity for all seven packages. The Desktop controller uses its own origin, native acceptance and channel evidence.
 
 ```sh
 jq -n --slurpfile darwin darwin.json --slurpfile linux linux.json --slurpfile windows windows.json \
@@ -135,13 +135,10 @@ Replay nonpublishing process acceptance with `python3 e2e/packaging/github_relea
 
 ## Package-manager distribution
 
-On the default branch, a completed and successful joint release starts
-**Dispatch package-manager releases**. Each destination has its own Actions
-run. Alpha prepares preview definitions and packages. COPR Alpha submits to
-`uniclipboard-alpha`. Stable requests
-publication or upstream submission. npm remains part of the joint release.
+On the default branch, successful Desktop promotion starts
+**Dispatch package-manager releases** and the GitCode mirror. Each destination has its own Actions run. Alpha prepares preview definitions and packages. COPR Alpha submits to `uniclipboard-alpha`. Stable requests publication or upstream submission. Successful CLI publication starts the Homebrew Tap Formula in its own run.
 
-Retry one destination with the original joint run ID and attempt:
+Retry one destination with the original release run ID and attempt:
 
 ```sh
 gh workflow run release-homebrew-tap.yml --ref main \
@@ -154,7 +151,7 @@ completes. An older Stable selection cannot overwrite the current selection.
 
 | Workflow | Destination and credentials |
 |---|---|
-| `release-homebrew-tap.yml` | Update the Cask and locked CLI Formula together in `UniClipboard/homebrew-tap`. `HOMEBREW_TAP_TOKEN` needs Contents write on the Tap. |
+| `release-homebrew-tap.yml` | Update the Desktop Cask or CLI Formula in `UniClipboard/homebrew-tap`. Select `product=desktop` for the Cask or `product=cli` for the Formula. `HOMEBREW_TAP_TOKEN` needs Contents write on the Tap. |
 | `release-homebrew-cask.yml` | Submit a Cask update from `UniClipboard/homebrew-cask`. Use `HOMEBREW_CASK_TOKEN` with access to that fork and upstream PRs. Configure required reviewers on `homebrew-cask-production`. Approve after reviewing the rendered Cask and its `zap` paths. The approver is recorded as a co-author and handles upstream replies. |
 | `release-scoop.yml` | Submit to Scoop Extras. Set `SCOOP_FORK` to an existing pushable fork and configure `SCOOP_TOKEN`. After the migration, Scoop can also track numbered Stable tags through its manifest. |
 | `release-winget.yml` | Validate and submit both architectures through WinGetCreate. Configure `WINGET_TOKEN`. |
@@ -178,7 +175,7 @@ submission. Check the destination index to confirm the package is publicly
 installable. The joint release and its dispatch do not wait for external
 moderation.
 
-Replay read-only preparation for an existing successful joint run:
+Replay read-only preparation for a run with a verified Desktop promotion:
 
 ```sh
 python3 e2e/packaging/channel_release.py --run-id 45712164931 --attempt 1

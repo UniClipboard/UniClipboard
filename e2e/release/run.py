@@ -631,6 +631,17 @@ try:
             staged_manifest.read_bytes()
             == (fixture / "assets/release-manifest.json").read_bytes(),
         )
+        competing = temp / "competing"
+        shutil.copytree(staged, competing)
+        competing_manifest = competing / "release-manifest.json"
+        competing_manifest.write_text(json.dumps({**value, "metadata_sha256": "0" * 64}))
+        conflict = execute([*record[:-1], competing_manifest], 1)
+        check(
+            "a different CLI manifest cannot claim the same source and build record",
+            "durable build asset conflict: release-manifest.json" in conflict.stderr
+            and (fixture / "assets/release-manifest.json").read_bytes()
+            == staged_manifest.read_bytes(),
+        )
         execute(resume)
         check(
             "release retry restores exact staged package bytes",

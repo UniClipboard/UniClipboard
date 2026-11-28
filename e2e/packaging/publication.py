@@ -44,10 +44,31 @@ try:
         temp = Path(temporary)
         records = temp / "records"
         records.mkdir()
+        cli_path = temp / "cli.json"
+        release.save(
+            cli_path,
+            {
+                "schema": 1,
+                "product": "cli",
+                "version": "2.0.0",
+                "build_number": 1,
+                "npm_version": "2.0.0-build.1",
+                "source_clean": True,
+                "targets": release.TARGETS,
+                "packages": [
+                    {"name": name, "version": "2.0.0-build.1"}
+                    for name in [
+                        *(release.package.cli.package_name(t) for t in release.TARGETS),
+                        "@uniclipboard/cli",
+                    ]
+                ],
+            },
+        )
+        cli_sha256 = release.package.sha(cli_path)
         metadata = temp / "products.toml"
         metadata.write_text(
             'schema=1\n[products.desktop]\nversion="2.0.0"\nbuild_number=1\ncli_manifest_sha256="'
-            + "b" * 64
+            + cli_sha256
             + '"\ntargets='
             + json.dumps(release.TARGETS)
             + "\n"
@@ -69,7 +90,7 @@ try:
                         "source_sha": "a" * 40,
                         "source_clean": False,
                         "development": True,
-                        "cli": {"manifest_sha256": "b" * 64},
+                        "cli": {"manifest_sha256": cli_sha256},
                         "target": target,
                         "acceptance": {"native": True, "version_smoke": True},
                         "artifacts": [
@@ -88,8 +109,6 @@ try:
         channel_build = None
         contract = "product-version-build-v1"
         inject = None
-        npm_tag = "alpha"
-        npm_packages = {}
 
         class Server(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -117,19 +136,6 @@ try:
                 if path in ("/api/contract", "/contract"):
                     return self.send(
                         200, {"buildIdentity": contract, "products": ["desktop"]}
-                    )
-                if path[1:] in npm_packages:
-                    item = npm_packages[path[1:]]
-                    return self.send(
-                        200,
-                        {
-                            "versions": {
-                                item["version"]: {
-                                    "dist": {"integrity": item["integrity"]}
-                                }
-                            },
-                            "dist-tags": {npm_tag: item["version"]},
-                        },
                     )
                 if path in (
                     "/api/channels/desktop/alpha",
@@ -270,6 +276,8 @@ try:
             base,
             "--bucket",
             "bucket",
+            "--cli-manifest",
+            cli_path,
             "--notes",
             notes,
             "--published-at",
@@ -285,6 +293,13 @@ try:
         report["checks"].append(
             "development candidate rejected before production writes"
         )
+        wrong_lock = temp / "wrong-cli.json"
+        wrong_lock.write_bytes(cli_path.read_bytes() + b" ")
+        mismatched = command.copy()
+        mismatched[mismatched.index("--cli-manifest") + 1] = wrong_lock
+        run(mismatched, passed=False, error="exact locked CLI manifest is required")
+        assert not writes and not registrations
+        report["checks"].append("Desktop publication rejects the wrong CLI lock")
         contract = "legacy"
         run(command, passed=False)
         assert not writes
@@ -340,34 +355,8 @@ try:
         run(promote, passed=False)
         assert revision == 1
         report["checks"].append("stale revision rejected")
-        cli_path = temp / "cli.json"
-        cli = {
-            "schema": 1,
-            "product": "cli",
-            "version": "2.0.0",
-            "build_number": 1,
-            "npm_version": "2.0.0-build.1",
-            "targets": release.TARGETS,
-            "packages": [
-                {
-                    "name": name,
-                    "version": "2.0.0-build.1",
-                    "integrity": "sha512-fixture",
-                }
-                for name in [
-                    *(release.package.cli.package_name(t) for t in release.TARGETS),
-                    "@uniclipboard/cli",
-                ]
-            ],
-        }
-        release.save(cli_path, cli)
-        npm_packages.update((a["name"], a) for a in cli["packages"])
         catalogue_json = release.package.cli.read_json(manifest)
-        catalogue_json["cli_manifest_sha256"] = release.package.sha(cli_path)
-        release.save(manifest, catalogue_json)
         availability = release.package.cli.read_json(publication)
-        availability["manifest_sha256"] = release.package.sha(manifest)
-        release.save(publication, availability)
         acceptance_path = temp / "acceptance.json"
         acceptance = {
             platform: {
@@ -397,8 +386,6 @@ try:
         stable += [
             "--cli-manifest",
             cli_path,
-            "--registry",
-            base,
             "--acceptance",
             acceptance_path,
         ]
@@ -407,12 +394,9 @@ try:
         )
         run(stable, passed=False, error="stable requires one receipt each")
         release.save(acceptance_path, acceptance)
-        run(
-            stable,
-            passed=False,
-            error="npm latest does not select the locked CLI package",
-        )
-        npm_tag = "latest"
+        mismatched = stable.copy()
+        mismatched[mismatched.index("--cli-manifest") + 1] = wrong_lock
+        run(mismatched, passed=False, error="exact locked CLI manifest is required")
         acceptance["linux"]["artifacts"][0]["sha256"] = "0" * 64
         release.save(acceptance_path, acceptance)
         run(stable, passed=False, error="invalid stable acceptance artifact")
@@ -426,7 +410,7 @@ try:
         run(stable)
         assert revision == 2
         report["checks"].append(
-            "stable requires exact receipts for all platforms and latest on all locked CLI packages"
+            "Stable verifies the exact CLI lock and all native receipts without an npm registry"
         )
         joint = stable + ["--forward-only"]
         joint[joint.index("--expected-revision") + 1] = "auto"

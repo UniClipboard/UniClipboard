@@ -674,7 +674,7 @@ func buildMetricsSummary(mets []*collectmetrics.ExportMetricsServiceRequest) map
 		"disable_persisted":             true,
 		"reenabled":                     true,
 		"local_log_export":              "zip_bundle",
-		"local_connection_log":           "network_changed",
+		"local_connection_log":          "network_changed",
 		"debug_capture_override":        true,
 		"otlp_resource_power_verified":  true,
 		"disable_barrier_no_replay":     true,

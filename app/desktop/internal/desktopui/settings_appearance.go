@@ -102,11 +102,11 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 			}
 		}
 		k.SettingsRow(c.Key("system-window-frame"), desktopkit.SettingsRowProps{
-			Label:       d.tr("使用系统边框"),
+			Label:       d.tr("使用系统原生边框"),
 			Description: d.tr("关闭并重新打开主窗口后生效。"),
 		}, extra, func() {
 			if k.Switch(c, &cfg.Desktop.SystemWindowFrame, desktopkit.SwitchProps{
-				Label:    d.tr("使用系统边框"),
+				Label:    d.tr("使用系统原生边框"),
 				Disabled: busy,
 			}).Changed() && !logicBusy {
 				changed = true

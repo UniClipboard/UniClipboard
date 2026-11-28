@@ -52,11 +52,53 @@ func Run(args []string) error {
 	mygo.App.SetName("unic UI Demo")
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: 1100, Height: 720, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
-		if runtime.GOOS == "darwin" {
+		var win *mygo.Window
+		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
 			windowchrome.Configure(&opts, runtime.GOOS, false)
-
 		}
-		mygo.NewWindow(opts)
+		if runtime.GOOS == "linux" {
+			actions := windowchrome.Actions{
+				Minimize: func() { win.Minimize() },
+				ToggleMaximize: func() {
+					if win.IsMaximized() {
+						win.Unmaximize()
+					} else {
+						win.Maximize()
+					}
+					win.Invalidate()
+				},
+				IsMaximized: func() bool { return win != nil && win.IsMaximized() },
+				Close:       func() { win.Close() },
+			}
+			caps := windowchrome.DetectCurrentSessionCaps(false)
+			var leading, trailing func(*ui.Context)
+			if len(caps.StartButtons) > 0 {
+				sb := slices.Clone(caps.StartButtons)
+				leading = func(c *ui.Context) { windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb) }
+			}
+			if len(caps.EndButtons) > 0 {
+				eb := slices.Clone(caps.EndButtons)
+				trailing = func(c *ui.Context) { windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb) }
+			}
+			screen.SetWindowToolbar(false, trailing)
+			screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(c *ui.Context, root ui.Element, scale float32, dark bool) {
+				windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
+			})
+		}
+		var offCreated func()
+		if runtime.GOOS == "linux" {
+			offCreated = mygo.App.OnWindowCreated(func(w *mygo.Window) {
+				if offCreated != nil {
+					offCreated()
+					offCreated = nil
+				}
+				windowchrome.ConfigureLinuxWindow(w, false)
+			})
+		}
+		win = mygo.NewWindow(opts)
+		if offCreated != nil {
+			offCreated()
+		}
 		var quick *desktopui.QuickPreview
 		screen.SetQuickPanelOpener(func(theme string) {
 			if quick == nil {

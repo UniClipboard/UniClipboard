@@ -18,6 +18,8 @@ type Model struct {
 	Colors                                                  *boardui.ColorTheme
 	Toasts                                                  *desktopkit.ToastStore
 	WindowControls                                          func(*ui.Context)
+	LeadingWindowControls                                   func(*ui.Context)
+	DecorateRoot                                            func(*ui.Context, ui.Element)
 	Stage, Source, Error, Language                          string
 	Detecting, Found, PendingStart, Entering, MigrationOnly bool
 	Progress                                                v1migration.Progress
@@ -51,17 +53,29 @@ func Render(c *ui.Context, m Model, fields *Fields, a Actions) {
 	w, _ := c.Size()
 	compact := w > 0 && w < compactBreakpoint
 	topBand := macCaptionBand(c)
-	if m.WindowControls != nil {
+	if m.LeadingWindowControls != nil {
+		topBand = max(topBand, 40)
+	} else if m.WindowControls != nil {
 		topBand = 40
 	}
 
-	k.UiRoot(c, func() {
+	root := k.UiRoot(c, func() {
 		if m.Stage == "welcome" {
 			renderWelcome(c, k, m, a, tr, compact, topBand)
 		} else {
 			renderMigration(c, k, m, fields, a, tr, compact, topBand)
 		}
-		if m.WindowControls != nil {
+		if m.LeadingWindowControls != nil {
+			capRow := ui.Row(c.Key("setup-caption")).Absolute().Top(0).Left(0).Right(0).
+				Height(topBand).Padding(0, 0, 0, 8).AlignItems(ui.Center).DragWindow()
+			capRow.Children(func() {
+				m.LeadingWindowControls(c)
+				ui.Spacer(c)
+				if m.WindowControls != nil {
+					m.WindowControls(c)
+				}
+			})
+		} else if m.WindowControls != nil {
 			ui.Row(c.Key("setup-caption")).Absolute().Top(0).Left(0).Right(0).
 				Height(topBand).AlignItems(ui.Center).Justify(ui.End).DragWindow().
 				Children(func() { m.WindowControls(c) })
@@ -74,6 +88,9 @@ func Render(c *ui.Context, m Model, fields *Fields, a Actions) {
 			})
 		}
 	})
+	if m.DecorateRoot != nil {
+		m.DecorateRoot(c, root)
+	}
 }
 
 type setupColors struct {

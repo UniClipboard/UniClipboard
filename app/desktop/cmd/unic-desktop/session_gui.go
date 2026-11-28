@@ -16,6 +16,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -28,20 +29,23 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
-	windowFrame       bool
-	windowControls    func(*ui.Context)
-	g                 *gui
-	ctx               context.Context
-	settings          *config.Manager
-	flow              *setupflow.Flow
-	dir               string
-	setup             *setupui.Screen
-	runtime           *desktopRuntime
-	starting, closing bool
-	message           string
-	toasts            desktopkit.ToastStore
-	pendingAction     string
-	workers           sync.WaitGroup
+	windowFrame           bool
+	windowControls        func(*ui.Context)
+	leadingWindowControls func(*ui.Context)
+	hostLeadingW          float32
+	hostTrailingW         float32
+	g                     *gui
+	ctx                   context.Context
+	settings              *config.Manager
+	flow                  *setupflow.Flow
+	dir                   string
+	setup                 *setupui.Screen
+	runtime               *desktopRuntime
+	starting, closing     bool
+	message               string
+	toasts                desktopkit.ToastStore
+	pendingAction         string
+	workers               sync.WaitGroup
 }
 
 const (
@@ -49,8 +53,18 @@ const (
 	setupWindowHeight = 540
 )
 
+func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale float32, dark bool) {
+	if runtime.GOOS != "linux" || s.windowFrame || s.g == nil || s.g.win == nil {
+		return
+	}
+	windowchrome.DecorateWindowRoot(s.g.win, s.windowFrame, c, root, scale, dark)
+}
+
 func (s *desktopSession) showSetup(migrationOnly bool) {
 	s.setup = setupui.New(s.flow, s.settings.Current().Desktop.Language, migrationOnly, s.start)
+	s.setup.SetWindowChrome(s.leadingWindowControls, func(c *ui.Context, root ui.Element) {
+		s.decorateRoot(c, root, 1, c.Theme().Dark)
+	})
 	s.g.win.SetMinimumSize(600, 480)
 	resizeContentCentered(s.g.win, setupWindowWidth, setupWindowHeight)
 	s.g.win.Show()
@@ -125,6 +139,7 @@ func (s *desktopSession) start() {
 			bindDesktopNotifications(screen, s.dir)
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
 			screen.SetWindowToolbar(s.windowFrame, s.windowControls)
+			screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)
 			r := &desktopRuntime{screen: screen, cancel: cancel}
 			s.runtime = r
 			s.navigate(s.pendingAction)

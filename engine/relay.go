@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -441,15 +442,17 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 
 	var lastEventID string
 	backoff := relayReconnectMinBackoff
+	trigger := "startup"
 	for ctx.Err() == nil {
 		// Catch up any transfers uploaded while offline/reconnecting.
-		r.pollPending(ctx, cli, mailboxID, origin)
+		r.pollPending(ctx, cli, mailboxID, origin, trigger)
+		trigger = "reconnect"
 		if ctx.Err() != nil {
 			return
 		}
 
 		connectedAt := time.Now()
-		err := cli.SubscribeEvents(ctx, r.e.ident, mailboxID, lastEventID, func(ev relayclient.SSEEvent) error {
+		cli.SubscribeEvents(ctx, r.e.ident, mailboxID, lastEventID, func(ev relayclient.SSEEvent) error {
 			if ev.ID != "" {
 				lastEventID = ev.ID
 			}
@@ -462,7 +465,6 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 		if time.Since(connectedAt) > 10*time.Second {
 			backoff = relayReconnectMinBackoff
 		}
-		_ = err
 		t := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
@@ -513,13 +515,18 @@ func (r *relayCoordinator) ensureRegisteredTokens(ctx context.Context, cli *rela
 	}
 }
 
-func (r *relayCoordinator) pollPending(ctx context.Context, cli *relayclient.Client, mailboxID, origin string) {
+func (r *relayCoordinator) pollPending(ctx context.Context, cli *relayclient.Client, mailboxID, origin, trigger string) {
+	triggerAttr := slog.String("relay_trigger", trigger)
+	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "started", nil, triggerAttr)
 	listCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	summaries, err := cli.ListTransfers(listCtx, r.e.ident, mailboxID)
 	cancel()
 	if err != nil {
+		relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "", err, triggerAttr)
 		return
 	}
+	relayclient.LogReceiveStep(ctx, r.e.log, "mailbox_poll", "succeeded", nil,
+		triggerAttr, slog.String("transfer_count", strconv.Itoa(len(summaries))))
 	for _, sum := range summaries {
 		if ctx.Err() != nil {
 			return
@@ -536,8 +543,10 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 	switch ev.Event {
 	case "transfer_single_ready", "transfer_announced":
 		if ev.Envelope == nil {
+			relayclient.LogReceiveStep(ctx, r.e.log, ev.Event, "ignored", nil, slog.String("relay_code", "invalid_response"))
 			return
 		}
+		relayclient.LogReceiveStep(ctx, r.e.log, ev.Event, "succeeded", nil)
 		bm, err := relaycrypto.DecodeBitmap(ev.AvailableBitmap, ev.Envelope.TotalChunks)
 		if err != nil {
 			bm, _ = relaycrypto.NewBitmap(ev.Envelope.TotalChunks)
@@ -545,6 +554,7 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		r.admitAssembly(ctx, cli, mailboxID, origin, *ev.Envelope, bm)
 	case "chunk_ready":
 		if ev.TransferID == "" {
+			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
 			return
 		}
 		r.mu.Lock()
@@ -558,8 +568,14 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		r.mu.Unlock()
 		if asm == nil {
 			// Announced before we connected; poll to pick up envelope.
-			go r.pollPending(ctx, cli, mailboxID, origin)
+			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "catch_up", nil)
+			go r.pollPending(ctx, cli, mailboxID, origin, "chunk_ready")
 			return
+		}
+		if ev.ChunkIndex == nil {
+			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
+		} else if *ev.ChunkIndex == 0 {
+			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "succeeded", nil)
 		}
 		asm.mu.Lock()
 		if ev.ChunkIndex != nil {
@@ -854,9 +870,15 @@ func (a *relayAssembly) writeChunk(idx int, ct []byte) (accepted bool, allDone b
 }
 
 func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM []byte) {
-	_, alreadyDone, _ := r.admitOrGetAssembly(parentCtx, cli, mailboxID, origin, env, initialBM, false)
-	if alreadyDone {
+	_, alreadyDone, reason := r.admitOrGetAssembly(parentCtx, cli, mailboxID, origin, env, initialBM, false)
+	switch {
+	case alreadyDone:
+		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "duplicate", nil)
 		r.bestEffortAck(cli, mailboxID, env.TransferID)
+	case reason != "":
+		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "rejected", nil, slog.String("relay_code", reason))
+	default:
+		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "accepted", nil)
 	}
 }
 
@@ -1047,6 +1069,7 @@ func (r *relayCoordinator) runAssembly(
 ) {
 	env := asm.ve.Envelope
 	maxChunkCT := int64(env.ChunkSize) + relaycrypto.GCMTagSize
+	firstDownload := true
 
 	for {
 		if asm.discarded.Load() {
@@ -1075,7 +1098,14 @@ func (r *relayCoordinator) runAssembly(
 			break
 		}
 		if nextHTTP >= 0 {
+			if firstDownload {
+				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "started", nil)
+			}
 			ct, derr := cli.DownloadChunk(ctx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+			if firstDownload || derr != nil {
+				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "", derr)
+				firstDownload = false
+			}
 			asm.mu.Lock()
 			delete(asm.httpInflight, nextHTTP)
 			usedP2PNow := asm.p2pUsed

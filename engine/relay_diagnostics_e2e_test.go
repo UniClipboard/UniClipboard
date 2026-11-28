@@ -5,10 +5,13 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,37 +98,9 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		return len(devices) == 1 && devices[0].Bindings[0].Connection != engine.Connected
 	})
 
-	send := func(label string, want engine.TargetState) {
-		t.Helper()
-		body := privateContent + "-" + label
-		lease, err := phone.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
-			MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
-		}}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		result, err := phone.CommitContent(ctx, engine.CommitRequest{
-			RequestID: engine.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(macID)},
-		})
-		if err != nil || result.SyncDisposition != engine.SyncQueued {
-			t.Fatalf("submit %s: %v, disposition %s", label, err, result.SyncDisposition)
-		}
-		var op engine.Operation
-		waitUntil(t, 5*time.Second, "relay send "+label, func() bool {
-			op, err = phone.GetOperation(ctx, result.OperationID)
-			return err == nil && op.Done() && len(op.Targets) == 1
-		})
-		if op.Targets[0].State != want {
-			t.Fatalf("send %s state = %s, want %s", label, op.Targets[0].State, want)
-		}
-		if want == engine.TargetSent && op.Targets[0].ReceiptStage != engine.ReceiptStageRelayStored {
-			t.Fatalf("send %s receipt = %s", label, op.Targets[0].ReceiptStage)
-		}
-	}
-
 	for i, step := range []string{"transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
 		fault.Store(&step)
-		send(step, engine.TargetFailed)
+		sendRelayDiagnosticText(t, ctx, phone, macID, step, privateContent+"-"+step, engine.TargetFailed)
 		if relay.ActiveTransferCount() != 0 || relay.StoredObjectCount() != 0 {
 			t.Fatalf("relay retained a failed %s transfer", step)
 		}
@@ -140,7 +115,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		t.Fatalf("failed transfers produced receiver history: count=%d err=%v", len(page.Items), err)
 	}
 	fault.Store(nil)
-	send("success", engine.TargetSent)
+	sendRelayDiagnosticText(t, ctx, phone, macID, "success", privateContent+"-success", engine.TargetSent)
 	waitUntil(t, 5*time.Second, "successful receive", func() bool {
 		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
@@ -156,7 +131,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("diagnostic artifact: %s", archivePath)
-	records := readRelayDiagnosticArchive(t, archivePath, privateContent, privateURL, privateResponse, macID)
+	records := readRelayDiagnosticArchive(t, archivePath, "sync.relay_send", privateContent, privateURL, privateResponse, macID)
 	for _, step := range []string{"transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
 		code, status := "unavailable", "503"
 		if step == "storage_url" {
@@ -173,7 +148,204 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 	}
 }
 
-func readRelayDiagnosticArchive(t *testing.T, path string, privateMarkers ...string) []map[string]string {
+func TestRelayReceiveDiagnosticsE2E(t *testing.T) {
+	const clipboard = "private-receive-clipboard"
+	const rawError = "private-receive-response"
+	const malformedEvent = "private-receive-event"
+	const eventID = "private-receive-event-id"
+
+	ctx := context.Background()
+	relay := relayserver.New(relayserver.Config{})
+	var failedOpen, privateRequestValues sync.Map
+	var mutedStreams, liveStreams atomic.Int32
+	release := make(chan struct{})
+	releaseMutedStreams := sync.OnceFunc(func() { close(release) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/") {
+			parts := strings.Split(r.URL.Path, "/")
+			privateRequestValues.Store(parts[4], struct{}{})
+			if len(parts) > 6 && parts[5] == "transfers" {
+				privateRequestValues.Store(parts[6], struct{}{})
+			}
+			if token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && token != "" {
+				privateRequestValues.Store(token, struct{}{})
+			}
+		}
+		if !strings.HasSuffix(r.URL.Path, "/events") {
+			relay.ServeHTTP(w, r)
+			return
+		}
+		select {
+		case <-release:
+			relay.ServeHTTP(&relayDiagnosticStreamWriter{ResponseWriter: w, opened: &liveStreams}, r)
+		default:
+			if _, seen := failedOpen.LoadOrStore(r.URL.Path, struct{}{}); !seen {
+				http.Error(w, rawError, http.StatusServiceUnavailable)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, ": connected\n\n: keepalive\n\nid: "+eventID+"\ndata: "+malformedEvent+"\n\n")
+			w.(http.Flusher).Flush()
+			mutedStreams.Add(1)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(relay.Close)
+	t.Cleanup(releaseMutedStreams)
+
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := observability.Default()
+	cfg.Logging.Level = "debug"
+	cfg.Telemetry.Enabled = false
+	diagnostics := observability.New(observability.Options{Dir: dir, Config: cfg, ServiceName: "unicd"})
+	t.Cleanup(func() { diagnostics.Close(ctx) })
+	phoneTransport, macTransport := newToggleTransport(), newToggleTransport()
+	phone := startRelayTestEngine(t, "Phone", server.URL, true, 10<<20, phoneTransport)
+	mac := startRelayTestEngineWithPlugin(t, "Mac", server.URL, true, 10<<20, tailcat.NewOn(macTransport), engine.Options{
+		DataDir: dir,
+		Logger:  diagnostics.Logger(),
+	})
+	phoneID, macID := pairAndConnect(t, phone, mac)
+	waitUntil(t, 5*time.Second, "relay delivery route and muted subscriptions", func() bool {
+		devices, _ := phone.ListDevices(ctx)
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 &&
+			devices[0].Bindings[0].RelayRouteReady && mutedStreams.Load() >= 2
+	})
+	phoneTransport.SetBlocked(true)
+	macTransport.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "P2P disconnected", func() bool {
+		devices, _ := phone.ListDevices(ctx)
+		return len(devices) == 1 && len(devices[0].Bindings) > 0 && devices[0].Bindings[0].Connection != engine.Connected
+	})
+
+	sendRelayDiagnosticText(t, ctx, phone, macID, "waiting", clipboard+"-waiting", engine.TargetSent)
+	page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+	if err != nil || len(page.Items) != 0 || relay.ActiveTransferCount() != 1 {
+		t.Fatalf("muted stream: receiver history %d, relay pending %d, error %v", len(page.Items), relay.ActiveTransferCount(), err)
+	}
+	releaseMutedStreams()
+	waitUntil(t, 5*time.Second, "reconnect catch-up commits history", func() bool {
+		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		return err == nil && len(page.Items) == 1
+	})
+	waitUntil(t, 5*time.Second, "live subscriptions", func() bool { return liveStreams.Load() >= 2 })
+
+	sendRelayDiagnosticText(t, ctx, phone, macID, "live", clipboard+"-live", engine.TargetSent)
+	waitUntil(t, 5*time.Second, "live notification commits history", func() bool {
+		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		return err == nil && len(page.Items) == 2
+	})
+
+	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	if !diagnostics.FlushLocal(flushCtx) {
+		t.Fatal("local log flush timed out")
+	}
+	path, err := logarchive.Export(ctx, dir, filepath.Join(t.ArtifactDir(), "relay-receive-diagnostics.zip"), "unicd", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("diagnostic artifact: %s", path)
+	privateValues := []string{clipboard, rawError, malformedEvent, eventID, phoneID, macID, server.URL}
+	privateRequestValues.Range(func(key, _ any) bool {
+		privateValues = append(privateValues, key.(string))
+		return true
+	})
+	records := readRelayDiagnosticArchive(t, path, "sync.relay_receive", privateValues...)
+	for _, record := range []struct{ step, result, level, code, status string }{
+		{"sse_connect", "started", "DEBUG", "", ""},
+		{"sse_connect", "failed", "WARN", "unavailable", "503"},
+		{"sse_connect", "succeeded", "DEBUG", "", ""},
+		{"sse_heartbeat", "succeeded", "DEBUG", "", ""},
+		{"sse_disconnect", "closed", "DEBUG", "eof", ""},
+		{"sse_decode", "failed", "WARN", "invalid_response", ""},
+		{"transfer_announced", "succeeded", "DEBUG", "", ""},
+		{"assembly_admit", "accepted", "DEBUG", "", ""},
+		{"download_chunk", "started", "DEBUG", "", ""},
+		{"download_chunk", "succeeded", "DEBUG", "", ""},
+	} {
+		if !hasRelayDiagnostic(records, record.step, record.result, record.level, record.code, record.status) {
+			t.Errorf("missing %v diagnostic", record)
+		}
+	}
+	disconnect, catchUp, download := -1, -1, -1
+	sawChunkReady := false
+	for i, record := range records {
+		switch record["relay_step"] {
+		case "sse_disconnect":
+			age, err := strconv.ParseInt(record["heartbeat_age_ms"], 10, 64)
+			if record["result"] == "closed" && record["relay_code"] == "eof" && err == nil && age >= 0 {
+				disconnect = i
+			}
+		case "mailbox_poll":
+			if record["result"] == "succeeded" && record["relay_trigger"] == "reconnect" && record["transfer_count"] == "1" {
+				catchUp = i
+			}
+		case "download_chunk":
+			if download < 0 && record["result"] == "started" {
+				download = i
+			}
+		case "chunk_ready":
+			sawChunkReady = true
+		}
+	}
+	if disconnect < 0 || catchUp <= disconnect || download <= catchUp {
+		t.Errorf("want EOF with heartbeat age, reconnect poll and first download in order, got %d %d %d", disconnect, catchUp, download)
+	}
+	if !sawChunkReady {
+		t.Error("missing live chunk-ready notification diagnostic")
+	}
+}
+
+type relayDiagnosticStreamWriter struct {
+	http.ResponseWriter
+	opened *atomic.Int32
+	seen   bool
+}
+
+func (w *relayDiagnosticStreamWriter) Flush() {
+	w.ResponseWriter.(http.Flusher).Flush()
+	if !w.seen {
+		w.seen = true
+		w.opened.Add(1)
+	}
+}
+
+func sendRelayDiagnosticText(t *testing.T, ctx context.Context, sender *engine.Engine, deviceID, label, body string, want engine.TargetState) {
+	t.Helper()
+	lease, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
+		MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := sender.CommitContent(ctx, engine.CommitRequest{
+		RequestID: engine.RequestID(label), LeaseID: lease.LeaseID, DeviceIDs: []engine.DeviceID{engine.DeviceID(deviceID)},
+	})
+	if err != nil || result.SyncDisposition != engine.SyncQueued {
+		t.Fatalf("submit %s: %v, disposition %s", label, err, result.SyncDisposition)
+	}
+	var op engine.Operation
+	waitUntil(t, 5*time.Second, "relay send "+label, func() bool {
+		op, err = sender.GetOperation(ctx, result.OperationID)
+		return err == nil && op.Done() && len(op.Targets) == 1
+	})
+	if op.Targets[0].State != want {
+		t.Fatalf("send %s state = %s, want %s", label, op.Targets[0].State, want)
+	}
+	if want == engine.TargetSent && op.Targets[0].ReceiptStage != engine.ReceiptStageRelayStored {
+		t.Fatalf("send %s receipt = %s", label, op.Targets[0].ReceiptStage)
+	}
+}
+
+func readRelayDiagnosticArchive(t *testing.T, path, event string, privateMarkers ...string) []map[string]string {
 	t.Helper()
 	archive, err := zip.OpenReader(path)
 	if err != nil {
@@ -202,7 +374,7 @@ func readRelayDiagnosticArchive(t *testing.T, path string, privateMarkers ...str
 				_ = contents.Close()
 				t.Fatal(err)
 			}
-			if record["msg"] == "sync.relay_send" {
+			if record["msg"] == event {
 				records = append(records, record)
 			}
 		}

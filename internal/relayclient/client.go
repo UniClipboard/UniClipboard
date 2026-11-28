@@ -369,35 +369,60 @@ func networkDiagnosticCode(err error) string {
 }
 
 func (c *Client) logSendStep(ctx context.Context, step string, logSuccess bool, err error) {
-	if c.logger == nil || (err == nil && !logSuccess) {
+	if err == nil && !logSuccess {
 		return
 	}
-	level, result, code := slog.LevelDebug, "succeeded", ""
+	logRelayStep(ctx, c.logger, "sync.relay_send", step, "", err)
+}
+
+// LogReceiveStep writes a categorical receive diagnostic. Callers pass only
+// fixed step and result values and allowlisted attributes, never request data.
+// An empty result is inferred from err.
+func LogReceiveStep(ctx context.Context, logger *slog.Logger, step, result string, err error, attrs ...slog.Attr) {
+	logRelayStep(ctx, logger, "sync.relay_receive", step, result, err, attrs...)
+}
+
+func logRelayStep(ctx context.Context, logger *slog.Logger, event, step, result string, err error, extra ...slog.Attr) {
+	if logger == nil {
+		return
+	}
+	code := ""
+	inferred := "succeeded"
 	var relayErr *Error
 	if err != nil {
+		inferred = "failed"
 		switch {
 		case errors.Is(err, context.Canceled):
-			result, code = "cancelled", "cancelled"
+			inferred, code = "cancelled", "cancelled"
 		case errors.As(err, &relayErr) && relayErr != nil:
-			level, result, code = slog.LevelWarn, "failed", relayErr.diagnosticCode
+			code = relayErr.diagnosticCode
 			if code == "" {
 				code = relayErr.Code
 			}
 		default:
-			level, result, code = slog.LevelWarn, "failed", networkDiagnosticCode(err)
+			code = networkDiagnosticCode(err)
 		}
 		if code == "" {
 			code = "unavailable"
 		}
 	}
-	attrs := []slog.Attr{slog.String("relay_step", step), slog.String("result", result)}
+	if result == "" {
+		result = inferred
+	}
+	level := slog.LevelDebug
+	if result == "failed" {
+		level = slog.LevelWarn
+	}
+	attrs := make([]slog.Attr, 0, len(extra)+4)
+	attrs = append(attrs, extra...)
+	attrs = append(attrs, slog.String("relay_step", step), slog.String("result", result))
 	if code != "" {
 		attrs = append(attrs, slog.String("relay_code", code))
 	}
 	if relayErr != nil && relayErr.Status >= 100 && relayErr.Status <= 599 {
 		attrs = append(attrs, slog.String("http_status", strconv.Itoa(relayErr.Status)))
 	}
-	c.logger.LogAttrs(ctx, level, "sync.relay_send", attrs...)
+	logger.LogAttrs(ctx, level, event, attrs...)
 }
 
 func (c *Client) mapControlSendError(ctx context.Context, err error) error {
@@ -1043,7 +1068,26 @@ func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, delivery
 
 // SubscribeEvents streams SSE mailbox events until ctx is cancelled, the stream
 // ends, or onEvent returns a non-nil error.
-func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) error {
+func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) (err error) {
+	var connected, closed bool
+	var lastHeartbeat time.Time
+	LogReceiveStep(ctx, c.logger, "sse_connect", "started", nil)
+	defer func() {
+		if !connected {
+			LogReceiveStep(ctx, c.logger, "sse_connect", "", err)
+			return
+		}
+		var attrs []slog.Attr
+		if !lastHeartbeat.IsZero() {
+			attrs = append(attrs, slog.String("heartbeat_age_ms", strconv.FormatInt(time.Since(lastHeartbeat).Milliseconds(), 10)))
+		}
+		if closed {
+			attrs = append(attrs, slog.String("relay_code", "eof"))
+			LogReceiveStep(ctx, c.logger, "sse_disconnect", "closed", nil, attrs...)
+			return
+		}
+		LogReceiveStep(ctx, c.logger, "sse_disconnect", "", err, attrs...)
+	}()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/events", mailboxID)
 	openStream := func(attempt *controlAttemptState) (*http.Response, error) {
 		attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
@@ -1078,7 +1122,7 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		rotated := c.onAuthFailure(ctx, attempt.presented)
 		if !rotated {
 			if _, allow := c.resolveAccessKey(); !allow {
-				return &Error{Code: "unavailable"}
+				return &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
 			}
 			return mapHTTPStatus(http.StatusUnauthorized)
 		}
@@ -1096,6 +1140,8 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return mapHTTPStatus(resp.StatusCode)
 	}
+	connected = true
+	LogReceiveStep(ctx, c.logger, "sse_connect", "", nil)
 
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -1108,6 +1154,7 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		}
 		var ev SSEEvent
 		if err := json.Unmarshal(dataBuf.Bytes(), &ev); err != nil {
+			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
 			dataBuf.Reset()
 			curID, curEvent = "", ""
 			return nil
@@ -1135,6 +1182,10 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			continue
 		}
 		if strings.HasPrefix(line, ":") {
+			if c.logger != nil && strings.TrimSpace(line[1:]) == "keepalive" {
+				lastHeartbeat = time.Now()
+				LogReceiveStep(ctx, c.logger, "sse_heartbeat", "", nil)
+			}
 			continue
 		}
 		if strings.HasPrefix(line, "id:") {
@@ -1152,7 +1203,11 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Code: "unavailable"}
+		code := networkDiagnosticCode(err)
+		if code == "" {
+			code = "stream_read"
+		}
+		return &Error{Code: "unavailable", diagnosticCode: code}
 	}
 	if err := flush(); err != nil {
 		return err
@@ -1160,5 +1215,6 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	closed = true
 	return errors.New("relay: event stream ended")
 }

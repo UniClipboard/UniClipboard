@@ -189,6 +189,12 @@ The shared HTTP relay client emits `sync.relay_send` only to local logs. It reco
 - `result` is `succeeded`, `failed`, or `cancelled`. A failure or cancellation can carry a `relay_code`. The allowed codes are `invalid_argument`, `permission_denied`, `not_found`, `conflict`, `limit_exceeded`, `resource_exhausted`, `unavailable`, `invalid_storage_url`, `dns`, `timeout`, `tls`, `address_blocked`, `redirect_blocked`, `cancelled`, `auth_unavailable`, and `invalid_response`.
 - `http_status` is an optional decimal string from `100` to `599` for a failed HTTP response. The event includes no identifiers, URLs, addresses, keys, tickets, content, response bodies, or raw errors.
 
+The shared HTTP relay client and Engine emit `sync.relay_receive` only to local logs. Failures use `WARN`. Other outcomes use `DEBUG`.
+
+- `relay_step` is `sse_connect`, `sse_heartbeat`, `sse_disconnect`, `sse_decode`, `transfer_announced`, `transfer_single_ready`, `chunk_ready`, `mailbox_poll`, `assembly_admit`, or `download_chunk`. The client records receipt of `: keepalive` comments and reports the elapsed time since the last heartbeat on stream end, when available. For a download, the first attempt has start and outcome records. Later attempts record failures and cancellations.
+- `result` is `started`, `succeeded`, `failed`, `cancelled`, `closed`, `accepted`, `rejected`, `duplicate`, `ignored`, or `catch_up`. The `chunk_ready` step records notifications for the first chunk, notifications that require a mailbox poll, and notifications with missing fields. `relay_code` accepts the send codes and the receive-specific codes `eof`, `stream_read`, and `policy`.
+- `relay_trigger` is `startup`, `reconnect`, or `chunk_ready`. A successful mailbox poll can include `transfer_count` as a decimal string in the range `0` to `65535`. A disconnect can include `heartbeat_age_ms` as a non-negative decimal string. The HTTP status and privacy rules are the same as for `sync.relay_send`.
+
 `WithAttrs`、`WithGroup` 和每条 Record 的属性必须经过同一筛选。
 分组属性不得绕过白名单。只按规定的平面字段导出，未知分组或字段直接丢弃。
 在调用任意 `LogValuer`、字符串转换或编码前拒绝未允许的类型。允许的值只限已校验的枚举及固定状态值。

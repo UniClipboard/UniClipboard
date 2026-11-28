@@ -29,6 +29,55 @@ CHANNELS = [
 ]
 
 
+def homebrew_formula(manifest_path):
+    manifest = cli.validate_manifest(manifest_path)
+    cli_base = (
+        "https://github.com/UniClipboard/UniClipboard/releases/download/"
+        + quote("cli/v" + manifest["npm_version"], safe="")
+        + "/"
+    )
+    binaries = {}
+    for arch in ("arm64", "amd64"):
+        package = next(
+            p for p in manifest["packages"] if p.get("target") == "darwin-" + arch
+        )
+        cli.checked_file(
+            Path(manifest_path).parent,
+            package["file"],
+            package["sha256"],
+        )
+        binaries[arch] = package
+    return f'''class Uniclipboard < Formula
+  desc "Cross-device clipboard CLI"
+  homepage "https://uniclipboard.app/"
+  version "{manifest["npm_version"]}"
+  if Hardware::CPU.arm?
+    url "{cli_base + binaries["arm64"]["file"]}"
+    sha256 "{binaries["arm64"]["sha256"]}"
+  else
+    url "{cli_base + binaries["amd64"]["file"]}"
+    sha256 "{binaries["amd64"]["sha256"]}"
+  end
+  license "AGPL-3.0-only"
+
+  depends_on :macos
+
+  def install
+    libexec.install "bin"
+    bin.install_symlink libexec/"bin/unic"
+    bin.install_symlink libexec/"bin/unicd"
+    bin.install_symlink libexec/"bin/unic" => "uniclip"
+  end
+
+  test do
+    system bin/"unic", "--version"
+    system bin/"unicd", "--version"
+    system bin/"uniclip", "--version"
+  end
+end
+'''
+
+
 def render(args):
     base = urlparse(args.base_url)
     if (
@@ -102,61 +151,14 @@ def render(args):
         if channel in ["homebrew-tap", "homebrew-cask"]:
             arm = asset("darwin-arm64", "dmg")
             intel = asset("darwin-amd64", "dmg")
-            if channel == "homebrew-tap":
-                if not args.cli_manifest or sha(args.cli_manifest) != lock:
+            if channel == "homebrew-tap" and args.cli_manifest:
+                if sha(args.cli_manifest) != lock:
                     raise ValueError(
                         "Tap Formula requires the exact locked CLI manifest"
                     )
-                manifest = cli.validate_manifest(args.cli_manifest)
-                cli_base = (
-                    "https://github.com/UniClipboard/UniClipboard/releases/download/"
-                    + quote("cli/v" + manifest["npm_version"], safe="")
-                    + "/"
-                )
-                binaries = {}
-                for arch in ("arm64", "amd64"):
-                    package = next(
-                        p
-                        for p in manifest["packages"]
-                        if p.get("target") == "darwin-" + arch
-                    )
-                    cli.checked_file(
-                        Path(args.cli_manifest).parent,
-                        package["file"],
-                        package["sha256"],
-                    )
-                    binaries[arch] = package
                 put(
                     "homebrew-tap/Formula/uniclipboard.rb",
-                    f'''class Uniclipboard < Formula
-  desc "Cross-device clipboard CLI"
-  homepage "https://uniclipboard.app/"
-  version "{manifest["npm_version"]}"
-  if Hardware::CPU.arm?
-    url "{cli_base + binaries["arm64"]["file"]}"
-    sha256 "{binaries["arm64"]["sha256"]}"
-  else
-    url "{cli_base + binaries["amd64"]["file"]}"
-    sha256 "{binaries["amd64"]["sha256"]}"
-  end
-  license "AGPL-3.0-only"
-
-  depends_on :macos
-
-  def install
-    libexec.install "bin"
-    bin.install_symlink libexec/"bin/unic"
-    bin.install_symlink libexec/"bin/unicd"
-    bin.install_symlink libexec/"bin/unic" => "uniclip"
-  end
-
-  test do
-    system bin/"unic", "--version"
-    system bin/"unicd", "--version"
-    system bin/"uniclip", "--version"
-  end
-end
-''',
+                    homebrew_formula(args.cli_manifest),
                 )
             put(
                 channel + "/uniclipboard.rb",

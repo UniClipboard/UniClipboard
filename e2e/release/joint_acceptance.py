@@ -150,6 +150,7 @@ def acceptance(work, report):
     state_path = work / "github.json"
     write_json(state_path, {"refs": {}, "annotations": {}, "releases": {}})
     npm, origin = {}, {}
+    service_calls = []
     output = work / "outputs"
     output.mkdir()
     gh = work / "gh"
@@ -168,6 +169,7 @@ def acceptance(work, report):
 
         def do_GET(self):
             path = unquote(urlsplit(self.path).path)
+            service_calls.append(path)
             value = npm.get(path[1:], origin.get(path))
             data = json.dumps(value).encode()
             self.send_response(200 if value is not None else 404)
@@ -178,12 +180,23 @@ def acceptance(work, report):
     with ThreadingHTTPServer(("127.0.0.1", 0), Services) as server:
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
+        control = work / "workflow-control" / "tools"
+        for name in ("release", "package"):
+            shutil.copytree(
+                ROOT / "tools" / name,
+                control / name,
+                ignore=shutil.ignore_patterns("__pycache__"),
+            )
         launcher = (
             "import sys; sys.dont_write_bytecode = True; "
-            "sys.path.insert(0, 'tools/release'); import joint_plan as p; "
+            f"sys.path.insert(0, {str(control / 'release')!r}); import joint_plan as p; "
             f"p.PUBLIC = p.NPM = {base!r}; p.main()"
         )
-        env = dict(os.environ, JOINT_GITHUB_FIXTURE=str(state_path))
+        env = dict(
+            os.environ,
+            JOINT_GITHUB_FIXTURE=str(state_path),
+            UNIC_RELEASE_SOURCE_ROOT=str(ROOT),
+        )
         env["PATH"] = str(work) + os.pathsep + env["PATH"]
         env.pop("GH_TOKEN", None)
         env.pop("GITHUB_TOKEN", None)
@@ -240,8 +253,7 @@ def acceptance(work, report):
 
         def save_release(tag, directory, draft=False, ref_sha=None):
             state = json.loads(state_path.read_text())
-            if not draft:
-                state["refs"][tag] = {"type": "commit", "sha": ref_sha or source}
+            state["refs"][tag] = {"type": "commit", "sha": ref_sha or source}
             state["releases"][tag] = {
                 "tag_name": tag,
                 "draft": draft,
@@ -320,7 +332,9 @@ def acceptance(work, report):
             save_release(f"cli/v{version}", directory, draft)
             return manifest
 
-        def publish_desktop(build, cli_manifest, recorded=True, source_sha=None):
+        def publish_desktop(
+            build, cli_manifest, recorded=True, source_sha=None, locked_asset=False
+        ):
             effective_sha = source_sha or source
             directory = work / f"desktop-{build}"
             directory.mkdir()
@@ -359,6 +373,8 @@ def acceptance(work, report):
                 },
             )
             manifest_sha = digest(manifest.read_bytes())
+            if locked_asset:
+                shutil.copyfile(cli_manifest, directory / "desktop-cli-manifest.json")
             origin[f"/artifacts/desktop/{VERSION}/build.{build}/publication.json"] = {
                 "status": "available",
                 "product": "desktop",
@@ -437,7 +453,12 @@ def acceptance(work, report):
         old_cli = publish_cli(10)
         publish_cli(13, draft=True)
         evidence_20 = publish_desktop(20, old_cli, recorded=False)
-        first = plan("reuse compatible CLI and allocate the next Desktop identity", 200)
+        service_calls.clear()
+        first = plan(
+            "separate control scripts use the pinned product source for CLI reuse and planning",
+            200,
+        )
+        assert not service_calls
         assert (planned(first)["cli_build"], planned(first)["desktop_build"]) == (
             10,
             21,
@@ -492,7 +513,8 @@ def acceptance(work, report):
             "--acceptance",
             evidence_20,
         )
-        evidence_24 = publish_desktop(24, old_cli)
+        new_cli = publish_cli(12, draft=True)
+        evidence_24 = publish_desktop(24, new_cli, locked_asset=True)
         selected = plan(
             "Stable selects accepted Alpha and ignores newer unaccepted Alpha",
             301,
@@ -500,14 +522,16 @@ def acceptance(work, report):
         )
         assert planned(selected)["accepted"]["build_number"] == 20
 
+        service_calls.clear()
         invoke(
-            "record acceptance for the newer Alpha",
+            "accept a Desktop Alpha whose locked CLI is absent from npm",
             "accept",
             "--build",
             f"{VERSION}-build.24",
             "--acceptance",
             evidence_24,
         )
+        assert all(not path.startswith("/@uniclipboard/") for path in service_calls)
         retry = plan(
             "Stable retry keeps the original Alpha after new acceptance", 301, "stable"
         )
@@ -516,6 +540,7 @@ def acceptance(work, report):
         ).read_bytes()
         latest = plan("new Stable run selects newest accepted Alpha", 302, "stable")
         assert planned(latest)["accepted"]["build_number"] == 24
+        assert (latest / "cli-manifest.json").read_bytes() == new_cli.read_bytes()
         destination = work / "stable-assets"
         invoke(
             "Stable fetches the original catalogue and notes",
@@ -539,12 +564,37 @@ def acceptance(work, report):
         assert (destination / "source").is_dir()
 
         origin["/v1/desktop/stable.json"] = {"version": VERSION, "buildNumber": "25"}
-        plan(
-            "Stable rejects a Desktop downgrade before npm promotion",
+        service_calls.clear()
+        selected = plan(
+            "joint Stable selection reads neither product's destination",
             303,
             "stable",
-            error="joint release cannot downgrade the Desktop channel",
         )
+        assert planned(selected)["accepted"]["build_number"] == 24
+        assert not service_calls
+        sidecar = work / "desktop-24/desktop-cli-manifest.json"
+        sidecar.write_bytes(old_cli.read_bytes())
+        plan(
+            "joint Stable selection rejects a changed Desktop CLI manifest",
+            304,
+            "stable",
+            error="exact locked CLI manifest is required",
+        )
+        sidecar.write_bytes(new_cli.read_bytes())
+
+        evidence_26 = publish_desktop(26, new_cli, recorded=False)
+        invoke(
+            "a historical Desktop page can recover its locked CLI from an exact staged draft",
+            "accept",
+            "--build",
+            f"{VERSION}-build.26",
+            "--acceptance",
+            evidence_26,
+        )
+        historical = plan(
+            "Stable reuses the draft lock for the historical Desktop page", 305, "stable"
+        )
+        assert (historical / "cli-manifest.json").read_bytes() == new_cli.read_bytes()
 
         # Verify fetch-stable atomic source export across first candidate, same-candidate
         # rerun, candidate switch with 404 on newer build, and transient failure + rerun.

@@ -21,9 +21,10 @@ from urllib.parse import quote
 from urllib.request import urlopen
 
 sys.dont_write_bytecode = True
-ROOT = Path(__file__).resolve().parents[2]
+TOOLS_ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("UNIC_RELEASE_SOURCE_ROOT", TOOLS_ROOT)).resolve()
 spec = importlib.util.spec_from_file_location(
-    "cli_release", ROOT / "tools/release/release.py"
+    "cli_release", TOOLS_ROOT / "tools/release/release.py"
 )
 cli = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cli)

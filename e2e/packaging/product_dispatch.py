@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Exercise independent package dispatch through package_channel and a disposable gh."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from urllib.parse import unquote
+
+ROOT = Path(__file__).resolve().parents[2]
+REPO = "UniClipboard/UniClipboard"
+PREFIX = "repos/" + REPO
+SOURCE = "a" * 40
+DESKTOP = "Advance and verify Desktop channel / deliver"
+CLI = "Publish CLI to npm"
+
+
+def save(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(value, indent=2) + "\n")
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def gh(args):
+    work = Path(os.environ["PRODUCT_DISPATCH_FIXTURE"])
+    scenario = json.loads((work / "scenario.json").read_text())
+    if args[0] == "api":
+        route = (args[-1] if "--slurp" in args else args[1]).removeprefix(
+            "https://api.github.com/"
+        )
+        if "/attempts/" in route:
+            result = {
+                "path": ".github/workflows/release-cli.yml@main",
+                "event": "workflow_dispatch",
+                "head_repository": {"full_name": REPO},
+                "head_branch": scenario["branch"],
+                "status": "in_progress",
+                "conclusion": None,
+            }
+        elif "/jobs?filter=all" in route:
+            result = [{"jobs": scenario["jobs"]}]
+        elif "/git/ref/tags/" in route:
+            result = {"object": {"type": "commit", "sha": SOURCE}}
+        elif "/releases/tags/" in route:
+            tag = unquote(route.split("/releases/tags/", 1)[1])
+            [result] = [
+                release
+                for release in json.loads((work / "releases.json").read_text())
+                if release["tag_name"] == tag
+            ]
+        elif route == PREFIX:
+            result = {"default_branch": "main"}
+        else:
+            raise ValueError("unexpected fixture API route: " + route)
+        print(json.dumps(result))
+        return
+    destination = Path(args[args.index("--dir") + 1])
+    destination.mkdir(parents=True, exist_ok=True)
+    if args[:2] == ["run", "download"]:
+        name = args[args.index("--name") + 1]
+        shutil.copytree(work / name, destination, dirs_exist_ok=True)
+    elif args[:2] == ["release", "download"]:
+        name = args[args.index("--pattern") + 1]
+        shutil.copyfile(work / "cli" / name, destination / name)
+    else:
+        raise ValueError("unexpected fixture command: " + str(args))
+
+
+def job(name, attempt, conclusion, execution):
+    return {
+        "name": name,
+        "run_attempt": attempt,
+        "conclusion": conclusion,
+        "started_at": f"2026-01-01T00:{execution:02d}:00Z",
+        "completed_at": f"2026-01-01T00:{execution:02d}:30Z",
+    }
+
+
+def assets(work):
+    target_dir = work / "desktop-delivery-promote-1/catalogue"
+    digest = save(
+        target_dir / "release-manifest.json",
+        dict(
+            product="desktop",
+            version="2.0.0",
+            build_number=6,
+            source_sha=SOURCE,
+            development=False,
+            source_clean=True,
+        ),
+    )
+    save(
+        target_dir.parent / "promotion.json",
+        dict(
+            channel="desktop/alpha",
+            status="promoted",
+            fixture=False,
+            manifest_sha256=digest,
+        ),
+    )
+    cli_dir = work / "cli"
+    cli_dir.mkdir()
+    targets = ["darwin-arm64", "darwin-amd64"]
+    packages = []
+    for target, suffix in zip(targets, ("darwin-arm64", "darwin-x64"), strict=True):
+        file = cli_dir / f"cli-{suffix}.tgz"
+        file.write_bytes(target.encode())
+        packages.append(
+            dict(
+                name="@uniclipboard/cli-" + suffix,
+                target=target,
+                file=file.name,
+                sha256=hashlib.sha256(file.read_bytes()).hexdigest(),
+                version="2.0.0-build.5",
+            )
+        )
+    packages.append(dict(name="@uniclipboard/cli", version="2.0.0-build.5"))
+    cli_digest = save(
+        cli_dir / "release-manifest.json",
+        dict(
+            schema=1,
+            product="cli",
+            version="2.0.0",
+            build_number=5,
+            npm_version="2.0.0-build.5",
+            source_sha=SOURCE,
+            source_clean=True,
+            targets=targets,
+            packages=packages,
+        ),
+    )
+    save(
+        work / "cli-publication-receipt-1/publication.json",
+        dict(
+            product="cli",
+            version="2.0.0",
+            build_number=5,
+            channel="alpha",
+            status="available",
+            manifest_sha256=cli_digest,
+            fixture=False,
+        ),
+    )
+    save(
+        work / "releases.json",
+        [
+            {
+                "tag_name": tag,
+                "draft": False,
+                "prerelease": True,
+                "assets": [
+                    dict(
+                        name=file.name,
+                        size=file.stat().st_size,
+                        digest="sha256:"
+                        + hashlib.sha256(file.read_bytes()).hexdigest(),
+                    )
+                    for file in directory.iterdir()
+                ],
+            }
+            for tag, directory in (
+                ("desktop/v2.0.0-build.6", target_dir),
+                ("cli/v2.0.0-build.5", cli_dir),
+            )
+        ],
+    )
+
+
+def main():
+    output = ROOT / ".cache/product-dispatch-e2e"
+    output.mkdir(parents=True, exist_ok=True)
+    results = []
+    with TemporaryDirectory(prefix="unic-product-dispatch-") as temp:
+        work = Path(temp)
+        fake_gh = work / "gh"
+        shutil.copyfile(__file__, fake_gh)
+        fake_gh.chmod(0o755)
+        assets(work)
+        env = dict(
+            os.environ,
+            PRODUCT_DISPATCH_FIXTURE=temp,
+            GH_TOKEN="fixture-only",
+            PATH=temp + os.pathsep + os.environ["PATH"],
+        )
+        desktop = job(DESKTOP, 1, "success", 1)
+        cli = job(CLI, 1, "success", 2)
+        for name, operation, branch, jobs, expected in (
+            (
+                "desktop while npm is pending",
+                "select",
+                "main",
+                [desktop, job(CLI, 2, None, 4)],
+                "tag=desktop/v2.0.0-build.6",
+            ),
+            (
+                "desktop while npm failed with copied rerun job",
+                "select",
+                "main",
+                [desktop, dict(desktop, run_attempt=2), job(CLI, 2, "failure", 4)],
+                "tag=desktop/v2.0.0-build.6",
+            ),
+            (
+                "formula while desktop failed with copied rerun job",
+                "prepare-formula",
+                "main",
+                [cli, dict(cli, run_attempt=2), job(DESKTOP, 2, "failure", 4)],
+                "tag=cli/v2.0.0-build.5",
+            ),
+            (
+                "reject a failed newer desktop attempt",
+                "select",
+                "main",
+                [desktop, job(DESKTOP, 2, "failure", 4)],
+                "joint=false",
+            ),
+            ("reject unexpected source branch", "select", "topic", [desktop], None),
+        ):
+            save(work / "scenario.json", dict(branch=branch, jobs=jobs))
+            result_path = work / "result.env"
+            result_path.unlink(missing_ok=True)
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "tools/release/package_channel.py"),
+                    operation,
+                    "--run-id",
+                    "321",
+                    "--attempt",
+                    "2",
+                    "--github-output",
+                    str(result_path),
+                    "--output",
+                    str(work / "formula"),
+                ],
+                env=env,
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            value = result_path.read_text() if result_path.exists() else ""
+            passed = (
+                result.returncode != 0 and "default branch" in result.stderr
+                if expected is None
+                else result.returncode == 0 and expected in value
+            )
+            results.append(
+                dict(case=name, passed=passed, output=value, stderr=result.stderr)
+            )
+        # Stop before any remote write and record which preflight the publish
+        # script actually invoked for each product.
+        fake_python = work / "python3"
+        fake_python.write_text('#!/bin/sh\nprintf "%s\\n" "$2"\nexit 75\n')
+        fake_python.chmod(0o755)
+        for product, expected in (
+            ("desktop", "check-current"),
+            ("cli", "check-cli-current"),
+        ):
+            result = subprocess.run(
+                [
+                    "bash",
+                    "tools/release/package-github.sh",
+                    "push",
+                    "UniClipboard/homebrew-tap",
+                    "Fixture",
+                ],
+                env=dict(env, PACKAGE_PRODUCT=product),
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            results.append(
+                dict(
+                    case=f"{product} tap push selects its own preflight",
+                    passed=result.returncode == 75
+                    and result.stdout.strip() == expected,
+                    output=result.stdout,
+                    stderr=result.stderr,
+                )
+            )
+    passed = all(result["passed"] for result in results)
+    report = output / "report.json"
+    digest = save(
+        report,
+        dict(
+            scope="disposable project release and artifact processes",
+            passed=passed,
+            cases=results,
+        ),
+    )
+    (output / "SHA256SUMS").write_text(f"{digest}  {report.name}\n")
+    print(report)
+    return 0 if passed else 1
+
+
+if __name__ == "__main__":
+    if Path(sys.argv[0]).name == "gh":
+        gh(sys.argv[1:])
+    else:
+        raise SystemExit(main())

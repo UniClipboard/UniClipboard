@@ -422,23 +422,15 @@ def preflight(args):
     print("FlareRelease admin and public numbered contracts passed")
 
 
-def verify_cli(desktop, path, registry, stable=False):
+def verify_cli_lock(desktop, path):
     if not path or package.sha(path) != desktop["cli_manifest_sha256"]:
         raise ValueError("exact locked CLI manifest is required for Desktop delivery")
     cli = package.cli.validate_manifest(path)
-    if set(cli["targets"]) != set(TARGETS):
+    if not cli["source_clean"]:
+        raise ValueError("locked CLI manifest must have clean source")
+    if sorted(cli["targets"]) != TARGETS:
         raise ValueError("locked CLI manifest must cover all Desktop targets")
-    for item in cli["packages"]:
-        data = package.cli.registry_get(registry, item["name"])
-        remote = data.get("versions", {}).get(item["version"], {})
-        if remote.get("dist", {}).get("integrity") != item["integrity"]:
-            raise ValueError(
-                "locked CLI npm integrity is not verified: " + item["name"]
-            )
-        if stable and data.get("dist-tags", {}).get("latest") != item["version"]:
-            raise ValueError(
-                "npm latest does not select the locked CLI package: " + item["name"]
-            )
+    return cli
 
 
 def verify_stable_acceptance(manifest, desktop, path):
@@ -551,8 +543,8 @@ def publish(args):
     date = datetime.fromisoformat(published_at.replace("Z", "+00:00"))
     if date.tzinfo is None:
         raise ValueError("published-at must include a timezone")
-    if not args.fixture:
-        verify_cli(m, args.cli_manifest, "https://registry.npmjs.org")
+    if not args.fixture or args.cli_manifest:
+        verify_cli_lock(m, args.cli_manifest)
     body = registration(m, public, notes, published_at)
     check_contract(admin, public)
     client = storage(args.endpoint, args.fixture)
@@ -680,10 +672,7 @@ def promote(args):
         raise ValueError("matching publication read-back receipt is required")
     if args.channel == "stable":
         verify_stable_acceptance(manifest, m, args.acceptance)
-        registry, fixture_registry = package.cli.registry_url(args.registry)
-        if fixture_registry != args.fixture:
-            raise ValueError("a fixture must use an isolated npm registry")
-        verify_cli(m, args.cli_manifest, registry, stable=True)
+        verify_cli_lock(m, args.cli_manifest)
     admin, public = (
         safe_base(args.admin, args.fixture),
         safe_base(args.public, args.fixture),
@@ -772,7 +761,6 @@ def main():
             s.add_argument("--publication", required=True)
             s.add_argument("--acceptance")
             s.add_argument("--cli-manifest")
-            s.add_argument("--registry", default="https://registry.npmjs.org")
             s.add_argument("--channel", choices=["alpha", "stable"], required=True)
             s.add_argument("--expected-revision", required=True)
             s.add_argument("--forward-only", action="store_true")

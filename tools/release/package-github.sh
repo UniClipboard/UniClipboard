@@ -6,6 +6,16 @@ operation=$1
 remote=$2
 title=$3
 shift 3
+case "${PACKAGE_PRODUCT:-desktop}" in
+    desktop) check=check-current ;;
+    cli)
+        [[ "$operation" == push && "$remote" == UniClipboard/homebrew-tap ]]
+        check=check-cli-current
+        ;;
+    *) exit 1 ;;
+esac
+python3 tools/release/package_channel.py "$check" --manifest dist/channel/release-manifest.json
+
 root=$PWD
 identity="$PRODUCT_VERSION-build.$PRODUCT_BUILD"
 branch="uniclipboard-$identity"
@@ -14,7 +24,6 @@ base="$default"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-python3 tools/release/package_channel.py check-current --manifest dist/channel/release-manifest.json
 gh auth setup-git --hostname github.com
 git -C "$work" init -q
 git -C "$work" config user.name "UniClipboard Release"

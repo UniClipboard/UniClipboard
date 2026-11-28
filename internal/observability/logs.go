@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
 var events = map[string]bool{"engine.created": true, "engine.started": true, "engine.stopped": true, "engine.closed": true, "pipeline.completed": true, "pipeline.failed": true, "host.failed": true, "config.reloaded": true, "config.rejected": true, "diagnostics.changed": true, "telemetry.degraded": true}
@@ -132,17 +134,7 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	remote, _ := Level(c.levelLocked(1).Effective)
 	g := c.logs
 	if r.Level >= local {
-		if len(encoded) > 8192 {
-			c.states[0].Dropped++
-			c.drops[0][1]++
-		} else {
-			select {
-			case c.local <- encoded:
-			default:
-				c.states[0].Dropped++
-				c.drops[0][0]++
-			}
-		}
+		c.enqueueLocalLogLocked(encoded)
 	}
 	c.mu.Unlock()
 	if expired {
@@ -157,6 +149,51 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	}
 	return nil
 }
+
+// LogSyncConnection accepts only finite, local connection diagnostics. It
+// bypasses the remote log bridge and respects the local debug override.
+func (c *Controller) LogSyncConnection(r syncdiag.Record) {
+	if !r.ValidConnectionLog() {
+		return
+	}
+	c.mu.Lock()
+	expired := c.expireLevelsLocked()
+	defer func() {
+		if expired {
+			c.changed()
+		}
+	}()
+	defer c.mu.Unlock()
+	if c.closed || c.levelLocked(0).Effective != "debug" {
+		return
+	}
+	obj := map[string]any{
+		"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "DEBUG", "msg": "sync.connection",
+		"phase": r.Phase, "direction": r.Direction, "result": r.Result, "reason": r.Reason, "duration_ms": r.Duration.Milliseconds(),
+	}
+	if r.Path != "" {
+		obj["path"] = r.Path
+	}
+	encoded, err := json.Marshal(obj)
+	if err == nil {
+		c.enqueueLocalLogLocked(append(encoded, '\n'))
+	}
+}
+
+func (c *Controller) enqueueLocalLogLocked(encoded []byte) {
+	if len(encoded) > 8192 {
+		c.states[0].Dropped++
+		c.drops[0][1]++
+		return
+	}
+	select {
+	case c.local <- encoded:
+	default:
+		c.states[0].Dropped++
+		c.drops[0][0]++
+	}
+}
+
 func (c *Controller) localDegraded(code string) {
 	// Called only on state transitions. A remote exporter never receives this.
 	obj := map[string]string{"time": time.Now().UTC().Format(time.RFC3339Nano), "level": "WARN", "msg": "telemetry.degraded", "code": code}

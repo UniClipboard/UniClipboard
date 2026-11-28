@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -349,6 +350,7 @@ func (b *Backend) ProbePeers(ctx context.Context, peerIDs []string) ([]rpc.PeerL
 }
 
 func (b *Backend) probeOnePeer(ctx context.Context, peerID string) rpc.PeerLinkStatus {
+	start := time.Now()
 	b.mu.Lock()
 	s := b.sessions[peerID]
 	b.mu.Unlock()
@@ -371,6 +373,10 @@ func (b *Backend) probeOnePeer(ctx context.Context, peerID string) rpc.PeerLinkS
 				}
 			}
 			b.mu.Unlock()
+			syncdiag.LogConnection(b.cfg.Observer, syncdiag.Record{
+				Phase: "manual_check", Direction: connectionDirection(s.outgoing), Result: "succeeded",
+				Reason: "unknown", Duration: time.Since(start), Path: path,
+			})
 			b.notifyLinkChanged(peerID)
 			return rpc.PeerLinkStatus{
 				PeerID:        peerID,
@@ -381,8 +387,10 @@ func (b *Backend) probeOnePeer(ctx context.Context, peerID string) rpc.PeerLinkS
 			}
 		}
 		if errors.Is(err, context.Canceled) && ctx.Err() != nil {
+			b.logConnection("manual_check", connectionDirection(s.outgoing), "cancelled", "cancellation", time.Since(start))
 			return b.peerStatus(peerID)
 		}
+		b.logConnection("manual_check", connectionDirection(s.outgoing), "failed", reason(err), time.Since(start))
 	}
 
 	// Peer is disconnected or its stale session just closed: reset backoff and dial now.
@@ -419,6 +427,7 @@ func (b *Backend) resetDialAndKick(peerID string, checkedMs int64) {
 				d.cancel()
 				delete(b.dialers, peerID)
 				b.mu.Unlock()
+				b.logConnection("manual_check", "outgoing", "started", "unknown", 0)
 				b.keepDialing(r, p)
 				b.notifyLinkChanged(peerID)
 				return

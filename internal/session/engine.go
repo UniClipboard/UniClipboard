@@ -398,6 +398,7 @@ func (b *Backend) up(_ context.Context) error {
 
 func (b *Backend) startTransport(done chan struct{}) {
 	epoch, start := b.epoch(), time.Now()
+	b.logConnection("network_start", "none", "started", "unknown", 0)
 	err := b.cfg.Transport.Start()
 	b.attempt(epoch, "network_start", "none", start, err, "")
 	b.mu.Lock()
@@ -448,8 +449,10 @@ func (b *Backend) serveRun(r *runState) {
 			}
 			return
 		}
+		start := time.Now()
 		ln, err := b.cfg.Transport.Listen(r.ctx)
 		if err != nil {
+			b.logConnection("listener_start", "incoming", "failed", reason(err), time.Since(start))
 			b.mu.Lock()
 			if b.run == r {
 				r.serving = false
@@ -470,6 +473,7 @@ func (b *Backend) serveRun(r *runState) {
 		}
 		r.ln = ln
 		r.mu.Unlock()
+		b.logConnection("listener_start", "incoming", "succeeded", "unknown", time.Since(start))
 		b.acceptLoop(r, ln)
 		b.mu.Lock()
 		if b.run == r {
@@ -677,11 +681,9 @@ type hsResult struct {
 // prove ("" accepts any); attempt is the Engine's explicit attempt, if any.
 func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, outgoing bool, dialed, expect string, attempt *string) (result *hsResult, failure error) {
 	epoch, start := b.epoch(), time.Now()
+	direction := connectionDirection(outgoing)
+	b.logConnection("identity_handshake", direction, "started", "unknown", 0)
 	defer func() {
-		dir := "incoming"
-		if outgoing {
-			dir = "outgoing"
-		}
 		status := ""
 		if failure == nil && result != nil && result.sess == nil {
 			status = "pending"
@@ -689,7 +691,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 				status = "rejected"
 			}
 		}
-		b.attempt(epoch, "identity_handshake", dir, start, failure, status)
+		b.attempt(epoch, "identity_handshake", direction, start, failure, status)
 	}()
 
 	auth := b.authority()
@@ -862,10 +864,12 @@ func randHex(n int) string {
 }
 
 func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
+	start := time.Now()
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			if r.ctx.Err() == nil {
+				b.logConnection("listener_end", "incoming", "failed", reason(err), time.Since(start))
 				b.logf("accept: %v", err)
 			}
 			return
@@ -894,6 +898,7 @@ func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
 
 type session struct {
 	observation sessionObservation // protected by b.mu
+	publishedAt time.Time          // set before the session is published
 	endMu       sync.Mutex
 	endReason   string
 	endEpoch    uint64
@@ -980,6 +985,8 @@ func (b *Backend) dialerOf(s *session) string {
 // establish makes s the session of its peer, unless a better one exists, and
 // reports the connection to the Engine. It reports false when s was dropped.
 func (b *Backend) establish(r *runState, s *session) bool {
+	start := time.Now()
+	direction := connectionDirection(s.outgoing)
 	b.publication.Lock()
 	defer b.publication.Unlock()
 	epoch := b.epoch()
@@ -987,11 +994,13 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	old := b.sessions[s.peerID]
 	if old != nil && !old.isDone() && b.dialerOf(old) <= b.dialerOf(s) {
 		b.mu.Unlock()
+		b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
 		s.abort()
 		return false
 	}
 	b.mu.Unlock()
 	if err := s.event("connected"); err != nil {
+		b.logConnection("session_publish", direction, "failed", reason(err), time.Since(start))
 		s.close()
 		close(s.exited)
 		return false
@@ -999,6 +1008,7 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	b.mu.Lock()
 	if b.run != r || r.ctx.Err() != nil {
 		b.mu.Unlock()
+		b.logConnection("session_publish", direction, "cancelled", "cancellation", time.Since(start))
 		s.close()
 		_ = s.event("disconnected")
 		close(s.exited)
@@ -1007,6 +1017,7 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	now := time.Now()
 	replaced := b.sessions[s.peerID]
 	s.introWake = make(chan struct{}, 1)
+	s.publishedAt = now
 	b.sessions[s.peerID] = s
 	delete(b.dialing, s.peerID)
 	s.observation = sessionObservation{epoch: epoch, started: now, observed: now}
@@ -1014,6 +1025,7 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	delete(b.recoveries, s.peerID)
 	r.wg.Add(1)
 	b.mu.Unlock()
+	b.logConnection("session_publish", direction, "succeeded", "unknown", time.Since(start))
 	if recovered && epoch != 0 {
 		result := "recovered"
 		duration := now.Sub(recovery.started)
@@ -2023,6 +2035,9 @@ func (b *Backend) reconcile() {
 		}
 	}
 	b.mu.Unlock()
+	if genChanged {
+		b.logConnection("network_changed", "none", "started", "unknown", 0)
+	}
 	for _, id := range expiredNotify {
 		b.notifyLinkChanged(id)
 	}

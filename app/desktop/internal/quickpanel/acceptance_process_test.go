@@ -493,7 +493,7 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatalf("default shortcut: got %q, want %q", st.Config.Desktop.QuickPanelShortcut, defaultKey)
 	}
 	checks = append(checks, "platform default shortcut matches macOS Command+Ctrl+V or Windows/Linux Ctrl+Alt+V")
-	st.Config.Desktop.QuickPanelShortcut = "Ctrl+Alt+V"
+	st.Config.Desktop.QuickPanelShortcut = "Win+V"
 	raw, e := toml.Marshal(st.Config)
 	if e != nil {
 		t.Fatal(e)
@@ -503,9 +503,17 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatal(e)
 	}
 	st, e = client.Config(ctx)
-	if e != nil || st.Config.Desktop.QuickPanelShortcut != "Ctrl+Alt+V" {
-		t.Fatal("shortcut config not persisted")
+	if e != nil || st.Config.Desktop.QuickPanelShortcut != "Win+V" {
+		t.Fatal("Windows shortcut preset not persisted")
 	}
+	platformPreset := defaultKey
+	if runtime.GOOS == "windows" {
+		platformPreset = "Win+V"
+	}
+	if got := st.Config.Desktop.QuickPanelShortcutForPlatform(); got != platformPreset {
+		t.Fatalf("Windows shortcut preset on %s: got %q, want %q", runtime.GOOS, got, platformPreset)
+	}
+	checks = append(checks, "Win+V survives service config persistence and uses the local default outside Windows")
 	oldRevision := st.Revision
 	st.Config.Desktop.QuickPanelShortcut = "Ctrl+unsupported"
 	raw, e = toml.Marshal(st.Config)

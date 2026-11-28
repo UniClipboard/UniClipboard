@@ -240,18 +240,24 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					}
 					return
 				}
+				items := []desktopkit.SelectItem{
+					{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
+					{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
+					{Value: "Ctrl+`", Label: "Ctrl+`"},
+					{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
+				}
+				if runtime.GOOS == "windows" {
+					items = append(items, desktopkit.SelectItem{Value: "Win+V", Label: "Win+V"})
+				}
+				items = append(items, desktopkit.SelectItem{Value: "", Label: d.tr("关闭")})
+				preset := cfg.Desktop.QuickPanelShortcutForPlatform()
 				if k.Select(c, desktopkit.SelectProps{
 					Label:    d.tr("全局快捷键"),
-					Value:    &cfg.Desktop.QuickPanelShortcut,
+					Value:    &preset,
 					Disabled: l.showBusy(),
-					Items: []desktopkit.SelectItem{
-						{Value: "Ctrl+Alt+V", Label: "Ctrl+Alt+V"},
-						{Value: "Cmd+Ctrl+V", Label: "Command+Ctrl+V"},
-						{Value: "Ctrl+`", Label: "Ctrl+`"},
-						{Value: "CmdOrCtrl+Shift+Space", Label: "Command/Ctrl+Shift+Space"},
-						{Value: "", Label: d.tr("关闭")},
-					},
+					Items:    items,
 				}).Changed && !l.busy {
+					cfg.Desktop.QuickPanelShortcut = preset
 					changed = true
 				}
 			})

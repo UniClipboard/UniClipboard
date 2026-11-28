@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"maps"
+	"runtime"
 	"strings"
 	"time"
 
@@ -133,6 +134,8 @@ func formatShortcutBindings(values []string) string {
 			super := "Super+"
 			if ui.Cmd == ui.Super {
 				super = "⌘"
+			} else if runtime.GOOS == "windows" {
+				super = "Win+"
 			}
 			stroke = strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+", "super+", super).Replace(stroke)
 			if last := stroke[len(stroke)-1:]; last >= "a" && last <= "z" && (len(stroke) == 1 || strings.HasSuffix(stroke[:len(stroke)-1], "+") || strings.HasSuffix(stroke[:len(stroke)-1], "⌘")) {
@@ -267,6 +270,7 @@ type shortcutEditor struct {
 
 func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localconfig.Config) bool {
 	editor := &d.shortcutEditor
+	panelPreset := cfg.Desktop.QuickPanelShortcutForPlatform()
 	changed := false
 	for _, scope := range []struct{ id, title string }{
 		{desktopkeys.Global, "全局快捷键"}, {desktopkeys.Window, "主窗口"}, {desktopkeys.History, "历史记录"}, {desktopkeys.Panel, "快捷面板"},
@@ -277,8 +281,8 @@ func (d *viewState) editShortcuts(c *ui.Context, k desktopkit.Kit, cfg *localcon
 					continue
 				}
 				keys := desktopkeys.Bindings(cfg.Desktop.Shortcuts, action)
-				if _, ok := cfg.Desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && cfg.Desktop.QuickPanelShortcut != "" {
-					keys = []string{cfg.Desktop.QuickPanelShortcut}
+				if _, ok := cfg.Desktop.Shortcuts[action.ID]; !ok && action.ID == desktopkeys.TogglePanel && panelPreset != "" {
+					keys = []string{panelPreset}
 				}
 				k.SettingsRow(c.Key(action.ID), desktopkit.SettingsRowProps{Label: d.tr(action.Label)}, nil, func() {
 					caption := formatShortcutBindings(keys)
@@ -410,7 +414,7 @@ func (d *viewState) applyShortcut(cfg *localconfig.Config, id string, keys []str
 	} else {
 		next[id] = keys
 	}
-	if err := desktopkeys.Validate(next, cfg.Desktop.QuickPanelShortcut); err != nil {
+	if err := desktopkeys.Validate(next, cfg.Desktop.QuickPanelShortcutForPlatform()); err != nil {
 		message := d.tr("此快捷键与现有绑定冲突。")
 		if d.shortcutEditor.id == id {
 			d.shortcutEditor.error = message

@@ -190,7 +190,7 @@ func runTray(settings *config.Manager) error {
 			done := make(chan shortcutStatus, 1)
 			mygo.RunOnMain(func() {
 				desktop := settings.Current().Desktop
-				requested := desktop.QuickPanelShortcut
+				requested := desktop.QuickPanelShortcutForPlatform()
 				if values, ok := desktop.Shortcuts[desktopkeys.TogglePanel]; ok {
 					requested = strings.Join(values, " / ")
 				}

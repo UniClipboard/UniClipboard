@@ -34,12 +34,21 @@ Cancellation, external blur, a newer session, shutdown, failed apply, uncertain 
 
 ## Shortcut preference
 
-The tray registers system-wide shortcuts with mygo.GlobalShortcut while Desktop
-integration runs. The default panel binding is Command+Ctrl+V on macOS and
-Ctrl+Alt+V on Windows/Linux. The optional Show Main Window and Open Favorites
+The tray owns system-wide shortcuts while Desktop integration runs. It uses
+`mygo.GlobalShortcut` for regular bindings. The default panel binding is
+Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/Linux. The optional Show Main Window and Open Favorites
 in Quick Panel actions are unbound by default. Opening favorites on a visible
 panel changes its filter without recapturing the target. The normal panel
 shortcut still dismisses an already visible panel.
+
+On Windows, Settings > Quick Panel offers an opt-in Win+V preset. The tray
+uses a session-local low-level keyboard hook for the exact Win+V combination.
+Either Windows key works. The hook passes combinations that include Ctrl, Alt,
+or Shift through to Windows. Holding V triggers the shortcut once per press.
+The tray releases the hook with its other registrations so Windows resumes
+handling Win+V. Windows clipboard history settings stay under system control.
+Other platforms use their default shortcut when the stored preset is Win+V.
+The stored value remains available when the profile returns to Windows.
 
 Settings stores recorded alternatives in `desktop.shortcuts`. Each binding
 contains one or two space-separated key combinations. A two-step sequence
@@ -109,6 +118,7 @@ Process receipts must bind source and production-service binary hashes, exact di
 
 - [Apple Accessibility trust](https://developer.apple.com/documentation/applicationservices/1460720-axisprocesstrusted) and [CoreGraphics event dispatch](https://developer.apple.com/documentation/coregraphics/cgevent).
 - [Windows foreground activation](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-setforegroundwindow) and [SendInput](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-sendinput).
+- [Windows system-wide shortcut registration](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-registerhotkey) and [low-level keyboard hooks](https://learn.microsoft.com/en-us/windows/win32/winmsg/lowlevelkeyboardproc).
 - [XTest protocol](https://www.x.org/docs/Xext/xtest.pdf) and [XGB XTest bindings](https://pkg.go.dev/github.com/jezek/xgb/xtest).
 
 Focus/clipboard verification immediately precedes input dispatch. The operating system offers no atomic focus-and-paste transaction. The keep-open interval reduces queue/focus interference; it does not acknowledge content insertion. Verify actual receiving applications and keyboard layouts through native acceptance.

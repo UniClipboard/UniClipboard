@@ -1,0 +1,119 @@
+package windowchrome
+
+import (
+	"image/color"
+	"math"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestClampCornerRadii(t *testing.T) {
+	cases := []struct {
+		name  string
+		radii [4]float32
+		w, h  float64
+		want  [4]float64
+	}{
+		{
+			name:  "zero-radii",
+			radii: [4]float32{0, 0, 0, 0},
+			w:     800,
+			h:     600,
+			want:  [4]float64{0, 0, 0, 0},
+		},
+		{
+			name:  "floating-uniform",
+			radii: [4]float32{12, 12, 12, 12},
+			w:     800,
+			h:     600,
+			want:  [4]float64{12, 12, 12, 12},
+		},
+		{
+			name:  "clamped-to-half-min-dimension",
+			radii: [4]float32{24, 12, 30, 8},
+			w:     20,
+			h:     40,
+			want:  [4]float64{10, 10, 10, 8},
+		},
+		{
+			name:  "zero-or-negative-size",
+			radii: [4]float32{12, 12, 12, 12},
+			w:     0,
+			h:     600,
+			want:  [4]float64{0, 0, 0, 0},
+		},
+		{
+			name:  "nan-and-negative-radii",
+			radii: [4]float32{-4, float32(math.NaN()), float32(math.Inf(1)), 6},
+			w:     100,
+			h:     100,
+			want:  [4]float64{0, 0, 0, 6},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := clampCornerRadii(tc.radii, tc.w, tc.h); got != tc.want {
+				t.Fatalf("clampCornerRadii(%v, %v, %v) = %v, want %v", tc.radii, tc.w, tc.h, got, tc.want)
+			}
+		})
+	}
+
+	// Verify all 16 combinations of tiled/non-tiled corners produce non-overlapping clamped radii.
+	for mask := 0; mask < 16; mask++ {
+		tiled := EdgeFlags{
+			Top:    mask&1 != 0,
+			Right:  mask&2 != 0,
+			Bottom: mask&4 != 0,
+			Left:   mask&8 != 0,
+		}
+		radii := ResolveCornerRadii(false, false, tiled, 12)
+		got := clampCornerRadii(radii, 200, 100)
+		for i := range 4 {
+			if radii[i] == 0 && got[i] != 0 {
+				t.Fatalf("mask=%d corner %d expected 0, got %v", mask, i, got[i])
+			}
+			if radii[i] > 0 && got[i] != 12 {
+				t.Fatalf("mask=%d corner %d expected 12, got %v", mask, i, got[i])
+			}
+		}
+	}
+}
+
+func TestApplyRootFrameClippingModes(t *testing.T) {
+	renderCornerAlpha := func(transparent, boxClip bool, radii [4]float32, drawBorder bool) (cornerA uint8, edgePixel color.RGBA) {
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			c.Theme().Background = ui.RGB(255, 255, 255)
+			root := ui.Column(c).Fill().Background(ui.RGB(255, 255, 255))
+			applyRootFrame(c, root, 1, radii, drawBorder, transparent, false, boxClip)
+		}, 120, 80, ui.TesterOptions{})
+		img := tt.Image()
+		corner := img.RGBAAt(0, 0)
+		midTop := img.RGBAAt(60, 0)
+		return corner.A, midTop
+	}
+
+	// GPU / legacy transparent UI-root clip: corner is transparent (alpha == 0) while top edge has border.
+	cornerA, midTop := renderCornerAlpha(true, false, [4]float32{12, 12, 12, 12}, true)
+	if cornerA != 0 {
+		t.Fatalf("expected transparent corner alpha=0 when boxClip=false, got %d", cornerA)
+	}
+	if midTop.R == 255 && midTop.G == 255 && midTop.B == 255 {
+		t.Fatalf("expected 1px border tint on top edge, got pure white %+v", midTop)
+	}
+
+	// CPU/Cairo GtkBox clip mode: root stays opaque (alpha == 255) so CAIRO_OPERATOR_SOURCE + GtkBox clip avoids double-AA halo, while border still renders.
+	cornerA, midTop = renderCornerAlpha(true, true, [4]float32{12, 12, 12, 12}, true)
+	if cornerA != 255 {
+		t.Fatalf("expected opaque corner alpha=255 when boxClip=true, got %d", cornerA)
+	}
+	if midTop.R == 255 && midTop.G == 255 && midTop.B == 255 {
+		t.Fatalf("expected 1px border tint on top edge when boxClip=true, got pure white %+v", midTop)
+	}
+
+	// Non-transparent / XShape mode: corner stays opaque.
+	cornerA, _ = renderCornerAlpha(false, false, [4]float32{12, 12, 12, 12}, true)
+	if cornerA != 255 {
+		t.Fatalf("expected opaque corner alpha=255 when transparent=false, got %d", cornerA)
+	}
+}

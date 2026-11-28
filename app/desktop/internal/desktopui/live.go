@@ -52,6 +52,22 @@ func (s *Desktop) SetWindowToolbar(systemFrame bool, trailing func(*ui.Context))
 	s.d.toolbarTrailing = trailing
 }
 
+// SetWindowChrome configures dynamic leading/trailing host caption controls, exact toolbar
+// width budgets, and root window corner/border framing.
+func (s *Desktop) SetWindowChrome(leading func(*ui.Context), leadingWidth, trailingWidth float32, decorate func(*ui.Context, ui.Element, float32, bool)) {
+	s.d.toolbarLeading = leading
+	s.d.hostLeadingW = leadingWidth
+	s.d.hostTrailingW = trailingWidth
+	s.d.decorateRoot = decorate
+}
+
+func (d *viewState) leadingToolbar(c *ui.Context) func() {
+	if d.toolbarLeading == nil {
+		return nil
+	}
+	return func() { d.toolbarLeading(c) }
+}
+
 func (d *viewState) trailingToolbar(c *ui.Context) func() {
 	if d.toolbarTrailing == nil {
 		return nil

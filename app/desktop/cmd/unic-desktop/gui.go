@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -242,20 +243,55 @@ func runGUI(settings *config.Manager) error {
 		}
 		session.windowFrame = settings.Current().Desktop.SystemWindowFrame
 		view := session.view
-		if runtime.GOOS == "windows" && !session.windowFrame {
-			actions := windowchrome.Actions{
-				Minimize: func() { g.win.Minimize() },
-				ToggleMaximize: func() {
-					if g.win.IsMaximized() {
-						g.win.Unmaximize()
-					} else {
-						g.win.Maximize()
-					}
-					g.win.Invalidate()
-				},
-				IsMaximized: func() bool { return g.win != nil && g.win.IsMaximized() },
-				Close:       func() { g.win.Close() },
+		actions := windowchrome.Actions{
+			Minimize: func() { g.win.Minimize() },
+			ToggleMaximize: func() {
+				if g.win.IsMaximized() {
+					g.win.Unmaximize()
+				} else {
+					g.win.Maximize()
+				}
+				g.win.Invalidate()
+			},
+			IsMaximized: func() bool { return g.win != nil && g.win.IsMaximized() },
+			Close:       func() { g.win.Close() },
+		}
+		refreshChrome := func() {
+			if runtime.GOOS != "linux" || session.windowFrame {
+				return
 			}
+			caps := windowchrome.DetectCurrentSessionCaps(session.windowFrame)
+			if len(caps.StartButtons) > 0 {
+				startButtons := slices.Clone(caps.StartButtons)
+				session.leadingWindowControls = func(c *ui.Context) {
+					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, settings.Current().Desktop.Language, startButtons)
+				}
+				session.hostLeadingW = windowchrome.SideControlsWidth(startButtons)
+			} else {
+				session.leadingWindowControls = nil
+				session.hostLeadingW = 0
+			}
+			if len(caps.EndButtons) > 0 {
+				endButtons := slices.Clone(caps.EndButtons)
+				session.windowControls = func(c *ui.Context) {
+					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, settings.Current().Desktop.Language, endButtons)
+				}
+				session.hostTrailingW = windowchrome.SideControlsWidth(endButtons)
+			} else {
+				session.windowControls = nil
+				session.hostTrailingW = 0
+			}
+			if session.setup != nil {
+				session.setup.SetWindowChrome(session.leadingWindowControls, func(c *ui.Context, root ui.Element) {
+					session.decorateRoot(c, root, 1, c.Theme().Dark)
+				})
+			}
+			if session.runtime != nil {
+				session.runtime.screen.SetWindowToolbar(session.windowFrame, session.windowControls)
+				session.runtime.screen.SetWindowChrome(session.leadingWindowControls, session.hostLeadingW, session.hostTrailingW, session.decorateRoot)
+			}
+		}
+		if runtime.GOOS == "windows" && !session.windowFrame {
 			session.windowControls = func(c *ui.Context) {
 				windowchrome.Controls(c, actions, settings.Current().Desktop.Language)
 			}
@@ -266,14 +302,29 @@ func runGUI(settings *config.Manager) error {
 				}
 				windowchrome.View(c, actions, settings.Current().Desktop.Language, func() { session.view(c) })
 			}
-		} else if (runtime.GOOS == "linux" || runtime.GOOS == "darwin") && !session.windowFrame {
+		} else if runtime.GOOS == "linux" && !session.windowFrame {
+			refreshChrome()
 			view = func(c *ui.Context) {
-				if runtime.GOOS == "darwin" && (session.setup != nil || (session.runtime != nil && session.message == "")) {
+				if session.setup != nil || session.runtime != nil {
+					session.view(c)
+					return
+				}
+				caps := windowchrome.DetectCurrentSessionCaps(session.windowFrame)
+				windowchrome.ViewWithLayout(c, actions, settings.Current().Desktop.Language,
+					caps.StartButtons, caps.EndButtons,
+					func(ctx *ui.Context, root ui.Element) {
+						session.decorateRoot(ctx, root, 1, ctx.Theme().Dark)
+					},
+					func() { session.view(c) })
+			}
+		} else if runtime.GOOS == "darwin" && !session.windowFrame {
+			view = func(c *ui.Context) {
+				if session.setup != nil || (session.runtime != nil && session.message == "") {
 					// Normal macOS pages and setup own the window top, as the v1 SplitView did.
 					session.view(c)
 					return
 				}
-				// Startup and Linux fallback still need their own draggable safe-area row.
+				// macOS startup/error fallback retains its draggable safe-area row.
 				windowchrome.NativeView(c, func() { session.view(c) })
 			}
 		}
@@ -286,7 +337,20 @@ func runGUI(settings *config.Manager) error {
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}
+		var offCreated func()
+		if runtime.GOOS == "linux" {
+			offCreated = mygo.App.OnWindowCreated(func(w *mygo.Window) {
+				if offCreated != nil {
+					offCreated()
+					offCreated = nil
+				}
+				windowchrome.ConfigureLinuxWindow(w, session.windowFrame)
+			})
+		}
 		g.win = mygo.NewWindow(opts)
+		if offCreated != nil {
+			offCreated()
+		}
 		g.win.OnShow(func() { reporter.SetAppState("foreground") })
 		g.win.OnHide(func() { reporter.SetAppState("background") })
 		switch runtime.GOOS {
@@ -303,12 +367,23 @@ func runGUI(settings *config.Manager) error {
 			closeOnly = true
 			mygo.App.Quit()
 		})
+		g.win.OnClosed(func() {
+			if runtime.GOOS == "linux" {
+				windowchrome.ClearLinuxWindowShapeCache(g.win)
+			}
+		})
 		if flow.Required() {
 			session.showSetup(false)
 		} else {
 			session.start()
 		}
 		close(ready)
+		offTheme := mygo.Theme.OnUpdated(func() {
+			refreshChrome()
+			if g.win != nil {
+				g.win.Invalidate()
+			}
+		})
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {
 				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
@@ -317,12 +392,13 @@ func runGUI(settings *config.Manager) error {
 					if session.setup != nil {
 						session.setup.SetLanguage(current.Desktop.Language)
 					}
+					refreshChrome()
 					g.win.Invalidate()
 				})
 			}
 		}
 		go func() { _ = settings.Watch(ctx) }()
-		go func() { <-ctx.Done(); mygo.App.Quit() }()
+		go func() { <-ctx.Done(); mygo.RunOnMain(offTheme); mygo.App.Quit() }()
 	})
 	return mygo.App.Run()
 }

@@ -111,9 +111,48 @@ heading leads its toolbar, and view/search/actions trail. Collapsed/overlay
 layouts continuously clear the native control area reported by mygo. Traffic
 lights use a (14,18)-DIP native inset; no replacement buttons are drawn.
 Setup extends its panel backgrounds behind the traffic lights and reserves a
-draggable area. Startup uses a separate draggable safe-area wrapper. Linux
-reserves GTK's reported caption-control area above the application content. With
-the preference on, all three platforms use the normal native title bar and buttons.
+draggable area. Startup uses a separate draggable safe-area wrapper.
+
+Linux custom mode (`desktop.system_window_frame = false`) removes the separate
+`NativeView` white strip and shares the same unified 52-DIP Unic application
+toolbar across History, Settings, Devices, and full-bleed Setup (`Settings >
+Appearance` labels this switch `"使用系统原生边框"`). `windowchrome` probes runtime
+`SessionCaps` (`DisplayServer`, `DecorationMode`, `StartButtons`, `EndButtons`,
+rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
+- Ordinary floating main windows clip root content (`ScaledUiRoot`, Setup, and
+  startup/fallback views) to 12-DIP rounded corners with theme-coordinated frame
+  treatment (Wayland keeps GTK CSD drop shadows and resize borders with
+  RGBA-enabled `GtkGLArea` and CSS `window.unic-csd`; composited X11 attaches an
+  unshown empty `GtkWindow` titlebar before realization so GTK3 provides native
+  CSD drop shadows, `_GTK_FRAME_EXTENTS`, input shaping, and resize margins over
+  an ARGB transparent surface with a 1-DIP hairline rim). On the CPU/Cairo
+  software rendering path (`GtkDrawingArea`, or a `GtkGLArea` that fell back
+  after a GL error), `windowchrome` installs a `GtkWidget::draw` emission hook
+  that clips the rendering area's Cairo context with per-corner rounded-rectangle
+  paths before `mygo`'s `draw` handler paints while keeping the mygo UI
+  root opaque so `CAIRO_OPERATOR_SOURCE` never erases GTK CSD corner shadows
+  or produces double-antialiased dark halos; error-free `GtkGLArea` paths keep
+  RGBA transparency and UI root corner clipping. When maximized,
+  full-screen, or edge-tiled (`GDK_WINDOW_STATE_{TOP,RIGHT,BOTTOM,LEFT}_TILED`
+  or tiled resizability edges), every screen-contact corner straightens to `0`
+  radius and CSD shadow margins drop cleanly.
+- Window buttons (`minimize`, `maximize`, `close`) bind dynamically to
+  `mygo.Theme.WindowButtons()` (`Start` before toolbar heading/sidebar controls,
+  `End` after trailing toolbar actions, updated live on `mygo.Theme.OnUpdated`).
+- **Capability fallback matrix** (design targets vs runtime probes; real-DE visual acceptance remains gated per environment):
+  - GNOME X11 / XFCE / Openbox (composited X11): live `gdk_display_get_default` X11 detection + `gdk_screen_is_composited` enables `Transparent = true` ARGB rendering, GTK CSD `decoration` shadows/`_GTK_FRAME_EXTENTS` (with an unshown zero-height titlebar widget so no second title bar appears), `ApplyRootFrame` 12-DIP rounded corners (skipping `XShape` masks on RGBA composited screens), inner + CSD edge resize, and GTK button layout via `mygo.Theme.WindowButtons()` (`appmenu:close` -> right-side close button only, or user's configured layout).
+  - GNOME Wayland (`xdg-decoration` absent): Wayland GTK CSD shadows/resize edges + RGBA `GtkGLArea` + `Theme.WindowButtons()`.
+  - KDE Plasma / KWin (`gdk_wayland_display_prefers_ssd` + empty `WindowButtons`): `ResolveSessionCapsWithProbe` detects both `CompositorPrefersSSD` and empty `mygo.Theme.WindowButtons()`, resolving `DecorationCompositorSSD` and omitting duplicate toolbar caption controls and CSD corner rounding.
+  - Tiling / buttonless compositors (Sway, Hyprland, Niri, i3, or GNOME with empty `gtk-decoration-layout`): when `WindowButtons` is empty without compositor SSD preference, `ResolveSessionCapsWithProbe` resolves `DecorationTilingMinimal` rather than assuming a compositor-drawn title bar, omits caption buttons, and straightens screen-contact edges.
+  - Non-composited X11 (`!gdk_screen_is_composited`) or non-RGBA X11 visual fallback: `windowchrome.Configure` keeps `Transparent = false` (opaque visual, no transparent root clear), retains a 1-DIP hairline border, and applies direct X11 XShape (`XShapeCombineRectangles`/`XShapeCombineMask`) rounded corners when available or crisp `0`-radius corners when `XShape` is absent.
+- **DE / Compositor extension checklist** for adding new Linux environments:
+  1. Verify display server & decoration mode detection in `app/desktop/internal/windowchrome/session.go` (`SessionCaps`).
+  2. Verify `gtk-decoration-layout` / `mygo.Theme.WindowButtons()` mapping for Start/End button slots and RTL/LTR sidebar placement.
+  3. Verify `GDK_WINDOW_STATE_*_TILED` / workarea snapping flags for edge-straightening in `ResolveCornerRadii` / `LinuxWindowEdges`.
+
+With the preference on (`desktop.system_window_frame = true`), Windows, Linux
+and macOS use the single normal native/WM title bar with matching theme styling,
+omitting duplicate in-toolbar caption controls and fallback bands.
 
 Windows custom mode disables native caption buttons. The existing SplitView
 provides a trailing toolbar slot. The host supplies Minimize, Maximize/Restore

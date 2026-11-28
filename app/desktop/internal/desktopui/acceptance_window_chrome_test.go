@@ -42,7 +42,7 @@ func scenarioWindowChrome(t *testing.T) {
 			if !system && opts.TitleBarStyle != mygo.TitleBarHidden {
 				t.Error("hidden title bar missing", platform)
 			}
-			if opts.HideWindowButtons != (platform == "windows" && !system) {
+			if opts.HideWindowButtons != ((platform == "windows" || platform == "linux") && !system) {
 				t.Error("incorrect native buttons", platform, system)
 			}
 			if platform == "darwin" && !system {
@@ -263,5 +263,75 @@ func scenarioWindowChrome(t *testing.T) {
 			})
 		}
 	}
+
+	t.Run("dual-sided-layout", func(t *testing.T) {
+		assertDual := func(tt *ui.Tester, width float32, maxBottom float32, minimized, closed *int, maximized *bool) {
+			t.Helper()
+			closeBtn, ok := tt.AccessByRole(ui.RoleButton, "关闭")
+			if !ok || closeBtn.Bounds.X+closeBtn.Bounds.W > width*0.35 || closeBtn.Bounds.Y+closeBtn.Bounds.H > maxBottom {
+				t.Fatalf("leading close button out of leading band: ok=%v bounds=%+v", ok, closeBtn.Bounds)
+			}
+			minBtn, ok := tt.AccessByRole(ui.RoleButton, "最小化")
+			if !ok || minBtn.Bounds.X < width*0.65 || minBtn.Bounds.Y+minBtn.Bounds.H > maxBottom {
+				t.Fatalf("trailing minimize button out of trailing band: ok=%v bounds=%+v", ok, minBtn.Bounds)
+			}
+			maxBtn, ok := tt.AccessByRole(ui.RoleButton, "最大化")
+			if !ok || maxBtn.Bounds.X <= minBtn.Bounds.X+minBtn.Bounds.W-0.1 || maxBtn.Bounds.Y+maxBtn.Bounds.H > maxBottom {
+				t.Fatalf("trailing maximize button out of trailing band: ok=%v bounds=%+v", ok, maxBtn.Bounds)
+			}
+			prevMin, prevClosed, prevMax := *minimized, *closed, *maximized
+			for _, label := range []string{"关闭", "最小化", "最大化", "还原"} {
+				if err := tt.Click(label); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+			}
+			if *closed != prevClosed+1 || *minimized != prevMin+1 || *maximized != prevMax {
+				t.Fatalf("dual-sided caption actions misfired: closed=%d minimized=%d maximized=%v", *closed, *minimized, *maximized)
+			}
+		}
+
+		for _, page := range []string{"history", "devices", "settings"} {
+			minimized, closed, maximized := 0, 0, false
+			actions := windowchrome.Actions{
+				Minimize: func() { minimized++ }, Close: func() { closed++ },
+				ToggleMaximize: func() { maximized = !maximized }, IsMaximized: func() bool { return maximized },
+			}
+			d := newDemo(page, "light")
+			d.toolbarLeading = func(c *ui.Context) {
+				windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
+			}
+			d.toolbarTrailing = func(c *ui.Context) {
+				windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
+			}
+			d.hostLeadingW = windowchrome.SideControlsWidth([]string{"close"})
+			d.hostTrailingW = windowchrome.SideControlsWidth([]string{"minimize", "maximize"})
+			tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+			assertDual(tt, 1100, 52.1, &minimized, &closed, &maximized)
+		}
+
+		minimized, closed, maximized := 0, 0, false
+		actions := windowchrome.Actions{
+			Minimize: func() { minimized++ }, Close: func() { closed++ },
+			ToggleMaximize: func() { maximized = !maximized }, IsMaximized: func() bool { return maximized },
+		}
+		fields := setupui.Fields{}
+		model := setupui.Model{Stage: "welcome"}
+		model.LeadingWindowControls = func(c *ui.Context) {
+			windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", []string{"close"})
+		}
+		model.WindowControls = func(c *ui.Context) {
+			windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", []string{"minimize", "maximize"})
+		}
+		ttSetup := ui.NewTesterWith(func(c *ui.Context) {
+			setupui.Render(c, model, &fields, setupui.Actions{})
+		}, 780, 560, ui.TesterOptions{})
+		assertDual(ttSetup, 780, 40.1, &minimized, &closed, &maximized)
+
+		ttFallback := ui.NewTesterWith(func(c *ui.Context) {
+			windowchrome.ViewWithLayout(c, actions, "zh-CN", []string{"close"}, []string{"minimize", "maximize"}, nil, func() {})
+		}, 780, 560, ui.TesterOptions{})
+		assertDual(ttFallback, 780, 48.1, &minimized, &closed, &maximized)
+	})
 
 }

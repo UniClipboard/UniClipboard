@@ -37,7 +37,7 @@ func renderMigration(c *ui.Context, k desktopkit.Kit, m Model, fields *Fields, a
 	}
 	// Both headers end at the same height so their dividers meet at the seam.
 	headerHeight, railTop, workspaceTop := float32(74), float32(0), float32(0)
-	if m.WindowControls != nil {
+	if m.WindowControls != nil || m.LeadingWindowControls != nil {
 		headerHeight += topBand
 		railTop, workspaceTop = topBand, topBand
 	} else if topBand > 0 {

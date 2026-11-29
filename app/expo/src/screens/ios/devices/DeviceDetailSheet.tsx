@@ -24,13 +24,13 @@ import { useTranslation } from 'react-i18next';
 
 import { IosBottomSheet, IosSheetForm, IosSheetPage, SheetCircleButton } from '@/components/ui';
 import type { DeviceBinding, EngineDevice } from '@/engine/types';
-import { formatFingerprintLines } from '@/screens/pairing/pairingUtils';
 import {
   IconToggleRow,
   SettingsNavRow,
   settingsTileColors,
 } from '@/screens/settings/ios/common';
 import { deviceDisplayName, engineDeviceStatus } from './deviceRows';
+import { IosFingerprintSection } from './IosFingerprintSection';
 
 export interface DeviceDetailSheetProps {
   device: EngineDevice | null;
@@ -163,22 +163,11 @@ export function DeviceDetailSheet({
               />
             </Section>
 
-            <Section header={<SwiftUIText>{pair('fingerprintLabel')}</SwiftUIText>}>
-              <VStack
-                alignment="center"
-                modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 4 })]}
-              >
-                <SwiftUIText
-                  modifiers={[
-                    font({ size: 15, weight: 'medium', design: 'monospaced' }),
-                    foregroundStyle('secondary'),
-                    multilineTextAlignment('center'),
-                  ]}
-                >
-                  {formatFingerprintLines(device.fingerprint)}
-                </SwiftUIText>
-              </VStack>
-            </Section>
+            <IosFingerprintSection
+              fingerprint={device.fingerprint}
+              snapshotKey={device.id}
+              mode="trusted"
+            />
 
             <Section footer={<SwiftUIText>{pair('unpairEffect')}</SwiftUIText>}>
               <Alert

@@ -461,15 +461,55 @@ func printPeers(ps []api.PeerStatus) {
 		return
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tLAST SEEN")
+	_, _ = fmt.Fprintln(w, "ID\tNAME\tSTATE\tDEVICE\tLAST SEEN")
 	for _, p := range ps {
 		state, seen := peerStateSummary(p), "never"
 		if p.LastSeen > 0 {
 			seen = time.Since(time.Unix(p.LastSeen, 0)).Round(time.Second).String() + " ago"
 		}
-		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.ID, p.Name, state, seen)
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", p.ID, p.Name, state, peerDeviceSummary(p), seen)
 	}
 	_ = w.Flush()
+}
+
+func peerDeviceSummary(p api.PeerStatus) string {
+	if p.Kind == "external" {
+		return "-"
+	}
+	if p.DeviceInfo == nil {
+		return "Unknown · Unknown"
+	}
+	return formatDeviceKind(p.DeviceInfo.Kind) + " · " + formatDeviceOS(p.DeviceInfo.OS)
+}
+
+func formatDeviceKind(k engine.DeviceKind) string {
+	switch k {
+	case engine.DeviceKindComputer:
+		return "Computer"
+	case engine.DeviceKindPhone:
+		return "Phone"
+	case engine.DeviceKindTablet:
+		return "Tablet"
+	default:
+		return "Unknown"
+	}
+}
+
+func formatDeviceOS(o engine.DeviceOS) string {
+	switch o {
+	case engine.DeviceOSWindows:
+		return "Windows"
+	case engine.DeviceOSMacOS:
+		return "macOS"
+	case engine.DeviceOSLinux:
+		return "Linux"
+	case engine.DeviceOSiOS:
+		return "iOS"
+	case engine.DeviceOSAndroid:
+		return "Android"
+	default:
+		return "Unknown"
+	}
 }
 
 func peerStateSummary(p api.PeerStatus) string {

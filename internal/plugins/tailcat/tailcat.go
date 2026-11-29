@@ -171,6 +171,14 @@ func (p *Plugin) SendRelayClipAck(peerID, transferID, status string) bool {
 	}
 	return p.b.SendRelayClipAck(peerID, transferID, status)
 }
+func (p *Plugin) SetDeviceInfoCallbacks(
+	provide func() plugin.DeviceInfo,
+	onPeerDeviceInfo func(connID, sessionToken string, info plugin.DeviceInfo),
+) {
+	if p.b != nil {
+		p.b.SetDeviceInfoCallbacks(provide, onPeerDeviceInfo)
+	}
+}
 func (p *Plugin) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	if p.b == nil {
 		return nil

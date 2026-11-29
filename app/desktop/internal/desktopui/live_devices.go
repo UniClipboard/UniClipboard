@@ -171,6 +171,11 @@ func (d *viewState) applyLivePeerRename(updated api.PeerStatus) {
 	if updated.Revision > 0 {
 		dev.revision = updated.Revision
 	}
+	if updated.DeviceInfo != nil {
+		norm := engine.NormalizeDeviceInfo(*updated.DeviceInfo)
+		dev.deviceInfo = &norm
+		dev.icon = deviceKindIcon(dev.deviceInfo)
+	}
 }
 
 func (d *viewState) renameLivePeer(id string, rev int64, name string) {

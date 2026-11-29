@@ -92,6 +92,7 @@ func assertNoSecretsInStatusJSON(t *testing.T, raw string, extraSecrets ...strin
 		"user_name":         true,
 		"reported_name":     true,
 		"fingerprint":       true,
+		"device_info":       true,
 		"connected":         true,
 		"last_seen":         true,
 		"kind":              true,

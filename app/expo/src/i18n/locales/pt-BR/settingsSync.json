@@ -529,6 +529,20 @@
     "demoPhone": "Celular de demonstração",
     "thisDevice": "Este dispositivo",
     "deviceID": "ID do dispositivo: {{id}}",
+    "deviceKind": {
+      "computer": "Computador",
+      "phone": "Celular",
+      "tablet": "Tablet",
+      "unknown": "Dispositivo desconhecido"
+    },
+    "deviceOS": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "ios": "iOS",
+      "android": "Android",
+      "unknown": "Sistema desconhecido"
+    },
     "newDevice": "Parear novo dispositivo",
     "codeInstructions": "Digite este código no outro dispositivo e compare as impressões digitais de pareamento.",
     "instructions": "Use um código ou convite de pareamento. Aprove o pareamento nos dois dispositivos.",

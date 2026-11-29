@@ -15,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/identity"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -755,6 +756,169 @@ func (d *viewState) deviceIconTile(c *ui.Context, k desktopkit.Kit, icon desktop
 	tile.Children(func() { k.Icon(c, icon, iconSize).TextColor(k.Color("text-primary")) })
 }
 
+func deviceCategoryAndOS(v device) (engine.DeviceKind, engine.DeviceOS) {
+	if v.deviceInfo != nil {
+		norm := engine.NormalizeDeviceInfo(*v.deviceInfo)
+		return norm.Kind, norm.OS
+	}
+	if v.id == "local" {
+		li := localDeviceInfo()
+		return li.Kind, li.OS
+	}
+	return engine.DeviceKindUnknown, engine.DeviceOSUnknown
+}
+
+func (d *viewState) deviceCategoryLabel(kind engine.DeviceKind) string {
+	switch kind {
+	case engine.DeviceKindComputer:
+		return d.tr("电脑")
+	case engine.DeviceKindPhone:
+		return d.tr("手机")
+	case engine.DeviceKindTablet:
+		return d.tr("平板")
+	default:
+		return d.tr("未知设备")
+	}
+}
+
+func (d *viewState) deviceOSLabel(osKind engine.DeviceOS) string {
+	switch osKind {
+	case engine.DeviceOSWindows:
+		return "Windows"
+	case engine.DeviceOSMacOS:
+		return "macOS"
+	case engine.DeviceOSLinux:
+		return "Linux"
+	case engine.DeviceOSiOS:
+		return "iOS"
+	case engine.DeviceOSAndroid:
+		return "Android"
+	default:
+		return d.tr("未知系统")
+	}
+}
+
+func deviceCategoryIcon(kind engine.DeviceKind) desktopkit.IconName {
+	switch kind {
+	case engine.DeviceKindComputer:
+		return desktopkit.IconDesktop
+	case engine.DeviceKindPhone:
+		return desktopkit.IconPhone
+	case engine.DeviceKindTablet:
+		return desktopkit.IconTablet
+	default:
+		return desktopkit.IconUnknown
+	}
+}
+
+func deviceOSIcon(osKind engine.DeviceOS) desktopkit.IconName {
+	switch osKind {
+	case engine.DeviceOSWindows:
+		return desktopkit.IconOSWindows
+	case engine.DeviceOSMacOS:
+		return desktopkit.IconOSMacOS
+	case engine.DeviceOSLinux:
+		return desktopkit.IconOSLinux
+	case engine.DeviceOSiOS:
+		return desktopkit.IconOSiOS
+	case engine.DeviceOSAndroid:
+		return desktopkit.IconOSAndroid
+	default:
+		return desktopkit.IconUnknown
+	}
+}
+
+func (d *viewState) renderDeviceAvatar(c *ui.Context, k desktopkit.Kit, v device, size float32, ringColor ui.Color) {
+	if v.id == "local" {
+		f, ok := localAvatarCatFeatures(v.deviceID, v.fingerprint)
+		if !ok {
+			f, _ = localAvatarCatFeatures("local", "")
+		}
+		info := v.deviceInfo
+		if info == nil {
+			li := localDeviceInfo()
+			info = &li
+		}
+		deviceCatAvatar(c, k, f, d.tr("本机头像"), info, true, size, false, ringColor)
+		return
+	}
+	if f, err := identity.CatFeaturesFromFingerprint(v.fingerprint); err == nil {
+		deviceCatAvatar(c, k, f, d.catAccessibilityLabel(f), v.deviceInfo, true, size, false, ringColor)
+		return
+	}
+	kind, _ := deviceCategoryAndOS(v)
+	icon := deviceCategoryIcon(kind)
+	if icon == desktopkit.IconUnknown {
+		icon = v.icon
+		if icon == "" {
+			icon = desktopkit.IconDesktop
+		}
+	}
+	d.deviceIconTile(c, k, icon, size, false, size >= 48)
+}
+
+func (d *viewState) renderPendingAvatar(c *ui.Context, k desktopkit.Kit, p pendingDevice, size float32) {
+	if f, err := identity.CatFeaturesFromFingerprint(p.fingerprint); err == nil {
+		deviceCatAvatar(c, k, f, d.catAccessibilityLabel(f), nil, false, size, true, ui.Transparent)
+		return
+	}
+	d.deviceIconTile(c, k, p.icon, size, true, size >= 48)
+}
+
+func (d *viewState) osChip(c *ui.Context, k desktopkit.Kit, osKind engine.DeviceOS, inInspector bool) {
+	unknown := osKind == "" || osKind == engine.DeviceOSUnknown
+	label := d.deviceOSLabel(osKind)
+	fg := k.Color("text-primary")
+	if unknown {
+		fg = k.Color("text-tertiary")
+	}
+	chip := ui.Row(c).Height(18).Padding(0, 5.5).Radius(5).Gap(3.5).
+		AlignItems(ui.Center).Shrink(0).Background(deviceInsetBg(k, inInspector))
+	if unknown {
+		chip.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+			pt.StrokeDashed(rc, k.Color("border-button-hover"), 5, 1)
+		})
+	} else {
+		chip.Border(1, deviceCardBorder(k))
+	}
+	chip.Children(func() {
+		k.Icon(c.Key("ic"), deviceOSIcon(osKind), 11).TextColor(fg).AccessHidden(true)
+		ui.Text(c.Key("lbl"), label).FontSize(11).FontWeight(500).TextColor(fg).SingleLine()
+	})
+}
+
+func (d *viewState) heroDeviceSpecs(c *ui.Context, k desktopkit.Kit, v device) {
+	kind, osKind := deviceCategoryAndOS(v)
+	renderPill := func(key string, icon desktopkit.IconName, prefix, value string, unknown bool) {
+		prefixFg := k.Color("text-secondary")
+		valueFg := k.Color("text-primary")
+		valueWeight := 500
+		if unknown {
+			prefixFg = k.Color("text-tertiary")
+			valueFg = k.Color("text-tertiary")
+			valueWeight = 400
+		}
+		pill := ui.Row(c.Key(key)).Height(20).Padding(0, 7).Radius(6).Gap(4).
+			AlignItems(ui.Center).Shrink(0).Background(deviceInsetBg(k, true))
+		if unknown {
+			pill.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+				pt.StrokeDashed(rc, k.Color("border-button-hover"), 6, 1)
+			})
+		} else {
+			pill.Border(1, deviceCardBorder(k))
+		}
+		pill.Children(func() {
+			k.Icon(c.Key("ic"), icon, 11).TextColor(prefixFg).AccessHidden(true)
+			ui.Text(c.Key("k"), prefix).FontSize(11).FontWeight(500).TextColor(prefixFg).SingleLine()
+			ui.Text(c.Key("v"), value).FontSize(11).FontWeight(valueWeight).TextColor(valueFg).SingleLine()
+		})
+	}
+	ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+		renderPill("cat", deviceCategoryIcon(kind), d.tr("类别"), d.deviceCategoryLabel(kind), kind == "" || kind == engine.DeviceKindUnknown)
+		renderPill("os", deviceOSIcon(osKind), d.tr("系统"), d.deviceOSLabel(osKind), osKind == "" || osKind == engine.DeviceOSUnknown)
+	})
+}
+
 func (d *viewState) fingerprintGrid(c *ui.Context, k desktopkit.Kit, fp string, inInspector bool) {
 	groups := strings.Fields(fp)
 	if len(groups) == 0 {
@@ -1140,7 +1304,7 @@ func (d *viewState) deviceOverviewCanvas(c *ui.Context, k desktopkit.Kit, winWid
 						Background(bg).Border(1.5, edge).Role(ui.RoleListItem).Label(p.name)
 					card.AccessSelected(selected)
 					card.Children(func() {
-						d.deviceIconTile(c.Key("ic"), k, p.icon, 34, true, false)
+						d.renderPendingAvatar(c.Key("ic"), k, p, 40)
 						ui.Column(c.Key("meta")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 							k.Text(c, title, desktopkit.TextProps{Emphasized: true, Truncate: true})
 							ui.Row(c.Key("sub")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
@@ -1193,14 +1357,19 @@ func (d *viewState) deviceOverviewCanvas(c *ui.Context, k desktopkit.Kit, winWid
 				}
 				card.Children(func() {
 					ui.Row(c.Key("top")).Gap(10).AlignItems(ui.Center).Children(func() {
-						d.deviceIconTile(c.Key("ic"), k, v.icon, 34, false, false)
-						ui.Column(c.Key("info")).Gap(2).Grow(1).MinWidth(0).Children(func() {
+						d.renderDeviceAvatar(c.Key("ic"), k, v, 40, deviceCardBg(k))
+						ui.Column(c.Key("info")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 							k.Text(c, v.displayName(), desktopkit.TextProps{Emphasized: true, Truncate: true})
 							sub := d.tr("当前设备")
 							if v.id != "local" {
 								sub = d.deviceSubtitle(v)
 							}
-							k.Text(c, sub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true})
+							_, osKind := deviceCategoryAndOS(v)
+							ui.Row(c.Key("meta-line")).Gap(5).AlignItems(ui.Center).MinWidth(0).Children(func() {
+								d.osChip(c.Key("os"), k, osKind, false)
+								k.Text(c.Key("dot"), "·", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary}).Shrink(0)
+								k.Text(c.Key("sub"), sub, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true}).Grow(1).MinWidth(0)
+							})
 						})
 						d.statusPill(c.Key("st"), k, statusText, tone)
 					})
@@ -1425,7 +1594,7 @@ func (d *viewState) localDeviceDetail(c *ui.Context, k desktopkit.Kit, v *device
 		// Hero Card
 		ui.Row(c.Key("hero")).Padding(13, 14).Radius(12).Gap(12).AlignItems(ui.Center).
 			Background(deviceInspectorCardBg(k)).Border(1, deviceCardBorder(k)).Children(func() {
-			d.deviceIconTile(c.Key("ic"), k, v.icon, 42, false, true)
+			d.renderDeviceAvatar(c.Key("ic"), k, *v, 50, deviceInspectorCardBg(k))
 			ui.Column(c.Key("meta")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c.Key("name-row")).Gap(6).AlignItems(ui.Center).Children(func() {
 					k.Text(c.Key("name"), v.displayName(), desktopkit.TextProps{Emphasized: true, Truncate: true}).MinWidth(0)
@@ -1439,8 +1608,11 @@ func (d *viewState) localDeviceDetail(c *ui.Context, k desktopkit.Kit, v *device
 						d.renaming, d.renameValue = true, v.displayName()
 					}
 				})
-				k.Text(c.Key("sub"), d.tr("当前设备"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				d.statusPill(c.Key("st"), k, d.tr("本机"), desktopkit.StatusPositive).AlignSelf(ui.Start)
+				ui.Row(c.Key("st-row")).Gap(8).AlignItems(ui.Center).Children(func() {
+					d.statusPill(c.Key("st"), k, d.tr("本机"), desktopkit.StatusPositive)
+					k.Text(c.Key("sub"), d.tr("当前设备"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+				})
+				d.heroDeviceSpecs(c.Key("specs"), k, *v)
 			})
 		})
 
@@ -1541,7 +1713,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 		// 1. Hero Card
 		ui.Row(c.Key("hero")).Padding(13, 14).Radius(12).Gap(12).AlignItems(ui.Center).
 			Background(deviceInspectorCardBg(k)).Border(1, deviceCardBorder(k)).Children(func() {
-			d.deviceIconTile(c.Key("ic"), k, v.icon, 42, false, true)
+			d.renderDeviceAvatar(c.Key("ic"), k, *v, 50, deviceInspectorCardBg(k))
 			ui.Column(c.Key("meta")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c.Key("name-row")).Gap(6).AlignItems(ui.Center).Children(func() {
 					k.Text(c.Key("name"), v.displayName(), desktopkit.TextProps{Emphasized: true, Truncate: true}).MinWidth(0)
@@ -1569,6 +1741,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 						k.Text(c.Key("seen"), d.tr("最近活动 ")+seen, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Truncate: true})
 					}
 				})
+				d.heroDeviceSpecs(c.Key("specs"), k, *v)
 			})
 		})
 
@@ -2225,7 +2398,7 @@ func (d *viewState) pendingDetail(c *ui.Context, k desktopkit.Kit, id string) {
 	ui.Column(c.Key("pending-detail")).Gap(14).Children(func() {
 		bg, edge := deviceAccentSurface(k)
 		ui.Row(c.Key("p-hero")).Padding(13, 14).Radius(12).Gap(12).AlignItems(ui.Center).Background(bg).Border(1, edge).Children(func() {
-			d.deviceIconTile(c.Key("ic"), k, p.icon, 42, true, true)
+			d.renderPendingAvatar(c.Key("ic"), k, p, 50)
 			ui.Column(c.Key("meta")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 				k.Text(c, p.name, desktopkit.TextProps{Emphasized: true, Truncate: true})
 				viaText := p.via

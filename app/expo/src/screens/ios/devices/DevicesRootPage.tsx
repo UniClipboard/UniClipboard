@@ -27,7 +27,9 @@ import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { iosProminentButtonModifiers } from '@/components/ui/iosButtonStyles.ios';
 import type { EngineCandidate, EngineDevice, PairingCode } from '@/engine/types';
 import {
+  deviceCategory,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
@@ -45,6 +47,7 @@ import {
   LocalDeviceRow,
   OFFLINE_DOT,
   engineDeviceStatus,
+  iosDeviceCategoryIcon,
 } from './deviceRows';
 
 const capsuleButton = (prominent: boolean, size: 'regular' | 'large' = 'regular') => [
@@ -340,11 +343,14 @@ export function DevicesRootPage({
           >
             {trustedDevices.map((device) => {
               const status = engineDeviceStatus(device, pair);
+              const infoLabel = formatDeviceInfoLabel(device, pair);
               return (
                 <EngineDeviceRow
                   key={device.id}
                   testID={`device-${device.id}`}
                   device={device}
+                  icon={iosDeviceCategoryIcon(deviceCategory(device))}
+                  subtitle={infoLabel ? `${infoLabel} · ${status.label}` : status.label}
                   statusLabel={status.label}
                   dotColor={status.dot}
                   onPress={() => onSelectDevice(device)}

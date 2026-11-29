@@ -161,8 +161,8 @@ func TestDeliveryTargetMetaIconsExternalChannelAndRetryability(t *testing.T) {
 	d := &viewState{
 		language: "zh-CN",
 		devices: []device{
-			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop},
-			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop},
+			{id: "dev-iphone", deviceID: "dev-iphone", name: "iPhone", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSiOS}},
+			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}},
 		},
 		channels: []externalChannel{
 			{id: "ch-wetype", name: "WeType"},

@@ -17,6 +17,10 @@ func (s State) clone() State {
 	c.Devices = make([]Device, len(s.Devices))
 	for i, d := range s.Devices {
 		d.Bindings = append([]DeviceBinding(nil), d.Bindings...)
+		if d.Info != nil {
+			info := *d.Info
+			d.Info = &info
+		}
 		c.Devices[i] = d
 	}
 	if s.ActiveApply != nil {

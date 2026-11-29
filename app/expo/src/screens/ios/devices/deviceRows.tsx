@@ -24,11 +24,24 @@ import { PlatformColor } from 'react-native';
 import type { SFSymbol } from 'sf-symbols-typescript';
 import { useTranslation } from 'react-i18next';
 
-import type { EngineDevice } from '@/engine/types';
+import type { DeviceKind, EngineDevice } from '@/engine/types';
 import { iosColors } from '@/theme/iosDesignTokens';
 import { chevronColor, settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 
 export const OFFLINE_DOT = '#C7C7CC';
+
+export function iosDeviceCategoryIcon(kind: DeviceKind): SFSymbol {
+  switch (kind) {
+    case 'computer':
+      return 'laptopcomputer';
+    case 'phone':
+      return 'iphone';
+    case 'tablet':
+      return 'ipad';
+    default:
+      return 'laptopcomputer.and.iphone';
+  }
+}
 
 export function deviceDisplayName(device: EngineDevice): string {
   return device.name || device.reported_name || device.id.slice(0, 8);

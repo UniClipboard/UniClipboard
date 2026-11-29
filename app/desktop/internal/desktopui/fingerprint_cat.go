@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"crypto/sha256"
 	"image"
 	"image/color"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/identity"
 )
 
@@ -296,6 +298,108 @@ func (d *viewState) fingerprintVisualPanel(c *ui.Context, k desktopkit.Kit, stat
 
 		if showHex {
 			d.fingerprintGrid(c.Key("hex-grid"), k, fp, inInspector)
+		}
+	})
+}
+
+const localAvatarCatDomainPrefix = "unic/local-device-avatar-cat/v1\x00"
+
+// localAvatarCatFeatures derives a deterministic pixel-cat avatar for the local
+// device from its stable DeviceID using a domain-separated digest. It never
+// uses a pairing fingerprint and must never be presented as a security check.
+func localAvatarCatFeatures(deviceID, fallbackFP string) (identity.CatFeatures, bool) {
+	if id := strings.TrimSpace(deviceID); id != "" {
+		buf := make([]byte, len(localAvatarCatDomainPrefix)+len(id))
+		copy(buf, localAvatarCatDomainPrefix)
+		copy(buf[len(localAvatarCatDomainPrefix):], id)
+		sum := sha256.Sum256(buf)
+		return identity.CatFeatures{
+			Ears:      (sum[0] >> 6) & 3,
+			Eyes:      (sum[0] >> 4) & 3,
+			Mouth:     (sum[0] >> 2) & 3,
+			Tail:      sum[0] & 3,
+			Accessory: (sum[1] >> 6) & 3,
+		}, true
+	}
+	if fp := strings.TrimSpace(fallbackFP); fp != "" {
+		if f, err := identity.CatFeaturesFromFingerprint(fp); err == nil {
+			return f, true
+		}
+	}
+	return identity.CatFeatures{}, false
+}
+
+func deviceCatTileSurface(k desktopkit.Kit) (bg, border ui.Color) {
+	if k.Dark {
+		return ui.RGB(0x26, 0x22, 0x1E), ui.RGBA(232, 164, 92, 0.18)
+	}
+	return ui.RGB(0xF7, 0xF4, 0xEF), ui.RGBA(180, 140, 95, 0.20)
+}
+
+func deviceCategoryBadgeStyle(k desktopkit.Kit, kind engine.DeviceKind) (icon desktopkit.IconName, bg, fg, border ui.Color, dashed bool) {
+	switch kind {
+	case engine.DeviceKindComputer:
+		bg, fg = k.TagTint("blue")
+		return desktopkit.IconDesktop, bg, fg, fg.Alpha(0.35), false
+	case engine.DeviceKindPhone:
+		bg, fg = k.TagTint("green")
+		return desktopkit.IconPhone, bg, fg, fg.Alpha(0.35), false
+	case engine.DeviceKindTablet:
+		bg, fg = k.TagTint("purple")
+		return desktopkit.IconTablet, bg, fg, fg.Alpha(0.35), false
+	default:
+		return desktopkit.IconUnknown, deviceCardBg(k), k.Color("text-secondary"), k.Color("border-button-hover"), true
+	}
+}
+
+func deviceCatAvatar(c *ui.Context, k desktopkit.Kit, f identity.CatFeatures, accessLabel string, info *engine.DeviceInfo, showBadge bool, size float32, accent bool, ringColor ui.Color) {
+	tileRadius := float32(11)
+	badgeSize := float32(19)
+	iconSize := float32(11)
+	if size >= 48 {
+		tileRadius = 13
+		badgeSize = 22
+		iconSize = 12
+	}
+	tileBg, tileBorder := deviceCatTileSurface(k)
+	borderWidth := float32(1)
+	if accent {
+		tileBorder = k.Color("accent-400")
+		borderWidth = 1.5
+	}
+	catW := size * 0.8
+	catH := catW * 20 / 22
+
+	ui.Box(c).Size(size, size).Shrink(0).Children(func() {
+		ui.Box(c.Key("tile")).Fill().Radius(tileRadius).Center().Clip().
+			Background(tileBg).Border(borderWidth, tileBorder).Children(func() {
+			ui.Image(c.Key("cat-img"), catBitmap(f)).Size(catW, catH).Fit(ui.Contain).
+				Role(ui.RoleImage).Label(accessLabel)
+		})
+		if showBadge {
+			kind := engine.DeviceKindUnknown
+			if info != nil {
+				kind = engine.NormalizeDeviceInfo(*info).Kind
+			}
+			badgeIcon, badgeBg, badgeFg, badgeBorder, dashed := deviceCategoryBadgeStyle(k, kind)
+			const ringPad = float32(2)
+			ringSize := badgeSize + ringPad*2
+			ui.Box(c.Key("badge-ring")).Absolute().Right(-4-ringPad).Bottom(-4-ringPad).
+				Size(ringSize, ringSize).Radius(ringSize/2).Padding(ringPad).
+				Background(ringColor).PassThrough().AccessHidden(true).Children(func() {
+				badge := ui.Row(c.Key("badge")).Fill().Radius(badgeSize/2).
+					Justify(ui.Center).AlignItems(ui.Center).Background(badgeBg)
+				if dashed {
+					badge.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+						pt.StrokeDashed(rc, badgeBorder, rc.H/2, 1)
+					})
+				} else {
+					badge.Border(1, badgeBorder)
+				}
+				badge.Children(func() {
+					k.Icon(c.Key("ic"), badgeIcon, iconSize).TextColor(badgeFg).AccessHidden(true)
+				})
+			})
 		}
 	})
 }

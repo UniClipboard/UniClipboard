@@ -29,7 +29,8 @@ import {
   SettingsNavRow,
   settingsTileColors,
 } from '@/screens/settings/ios/common';
-import { deviceDisplayName, engineDeviceStatus } from './deviceRows';
+import { deviceCategory, formatDeviceInfoLabel } from '@/screens/pairing/pairingUtils';
+import { deviceDisplayName, engineDeviceStatus, iosDeviceCategoryIcon } from './deviceRows';
 import { IosFingerprintSection } from './IosFingerprintSection';
 
 export interface DeviceDetailSheetProps {
@@ -69,6 +70,8 @@ export function DeviceDetailSheet({
   }, [device, nameState]);
 
   const status = device ? engineDeviceStatus(device, pair) : null;
+  const infoLabel = device ? formatDeviceInfoLabel(device, pair) : '';
+  const iconName = iosDeviceCategoryIcon(deviceCategory(device));
   const trimmedName = name.trim();
   const canSaveName = Boolean(device && trimmedName && trimmedName !== device.name && !saving);
 
@@ -106,7 +109,7 @@ export function DeviceDetailSheet({
                 modifiers={[frame({ maxWidth: Infinity })]}
               >
                 <Image
-                  systemName="laptopcomputer"
+                  systemName={iconName}
                   size={30}
                   color={settingsTileColors.indigo}
                   modifiers={[frame({ width: 42, height: 42 })]}
@@ -115,6 +118,11 @@ export function DeviceDetailSheet({
                   <SwiftUIText modifiers={[font({ size: 17, weight: 'semibold' })]}>
                     {deviceDisplayName(device)}
                   </SwiftUIText>
+                  {infoLabel ? (
+                    <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+                      {infoLabel}
+                    </SwiftUIText>
+                  ) : null}
                   <HStack spacing={6} alignment="center">
                     {status?.dot ? (
                       <Image systemName="circle.fill" size={8} color={status.dot} />

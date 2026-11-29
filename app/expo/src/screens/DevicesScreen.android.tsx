@@ -40,7 +40,7 @@ import {
   weight,
   width as widthModifier,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { Laptop, ShieldCheck } from 'lucide-react-native';
+import { Laptop, MonitorSmartphone, ShieldCheck, Smartphone, Tablet } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -49,15 +49,17 @@ import { M3IconButton } from '@/components/android/M3IconButton';
 import { AppAlertDialog, AppBottomSheet, AppButton, AppHost, AppSwitch } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import type { EngineCandidate, EngineDevice } from '@/engine/types';
+import type { DeviceKind, EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
+  deviceCategory,
   deviceDisplayName,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
@@ -89,13 +91,41 @@ const ICONS = {
   alert: require('../assets/icons/info.xml'),
   check: require('../assets/icons/check.xml'),
   chevron: require('../assets/icons/chevron_right.xml'),
+  computer: require('../assets/icons/laptop.xml'),
   copy: require('../assets/icons/content_copy.xml'),
   device: require('../assets/icons/devices.xml'),
   join: require('../assets/icons/account_circle.xml'),
   phone: require('../assets/icons/smartphone.xml'),
   qr: require('../assets/icons/qr_code_scanner.xml'),
   status: require('../assets/icons/circle.xml'),
+  tablet: require('../assets/icons/tablet.xml'),
 };
+
+function androidCategoryLeadingIcon(category: DeviceKind): number {
+  switch (category) {
+    case 'computer':
+      return ICONS.computer;
+    case 'phone':
+      return ICONS.phone;
+    case 'tablet':
+      return ICONS.tablet;
+    default:
+      return ICONS.device;
+  }
+}
+
+function androidDetailCategoryIcon(category: DeviceKind) {
+  switch (category) {
+    case 'computer':
+      return Laptop;
+    case 'phone':
+      return Smartphone;
+    case 'tablet':
+      return Tablet;
+    default:
+      return MonitorSmartphone;
+  }
+}
 
 function LocalDeviceRow({
   name,
@@ -143,16 +173,19 @@ function LocalDeviceRow({
 function TrustedDeviceRow({
   device,
   statusText,
+  infoLabel,
   onSelect,
 }: {
   device: EngineDevice;
   statusText: string;
+  infoLabel: string;
   onSelect: () => void;
 }) {
   const colors = useMaterialColors();
   const rowColors = useSettingsSectionRowColors();
   const { theme } = useTheme();
   const kind = deviceStatusKind(device);
+  const category = deviceCategory(device);
   const connected = kind === 'connected';
   const statusColor = connected
     ? (theme.colors.success as string)
@@ -167,7 +200,7 @@ function TrustedDeviceRow({
       modifiers={[testID(`device-${device.id}`), clickable(onSelect)]}
     >
       <ListItem.LeadingContent>
-        <SettingsLeadingIcon source={ICONS.device} tone={iconTone} />
+        <SettingsLeadingIcon source={androidCategoryLeadingIcon(category)} tone={iconTone} />
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <ComposeText>{deviceDisplayName(device)}</ComposeText>
@@ -177,6 +210,12 @@ function TrustedDeviceRow({
           <Icon source={ICONS.status} size={8} tint={statusColor} />
           <Spacer modifiers={[widthModifier(6)]} />
           <ComposeText color={statusColor}>{statusText}</ComposeText>
+          {infoLabel ? (
+            <>
+              <Spacer modifiers={[widthModifier(6)]} />
+              <ComposeText color={colors.onSurfaceVariant}>{`· ${infoLabel}`}</ComposeText>
+            </>
+          ) : null}
         </Row>
       </ListItem.SupportingContent>
       <ListItem.TrailingContent>
@@ -501,6 +540,8 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
   const offlineCount = trustedDevices.length - onlineCount;
   const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const DetailCategoryIcon = androidDetailCategoryIcon(deviceCategory(trusted));
+  const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
 
   return (
     <SafeAreaView
@@ -556,6 +597,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   key={device.id}
                   device={device}
                   statusText={pair(deviceStatusKind(device))}
+                  infoLabel={formatDeviceInfoLabel(device, pair)}
                   onSelect={() => {
                     setName(device.name || device.reported_name || '');
                     setSelectedDeviceID(device.id);
@@ -725,11 +767,14 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
               <View style={[styles.detailIcon, { backgroundColor: c.accentContainer }]}>
-                <Laptop size={22} color={c.onAccentContainer as string} />
+                <DetailCategoryIcon size={22} color={c.onAccentContainer as string} />
               </View>
               <View style={styles.flex1}>
                 <Text style={[styles.sheetTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {deviceDisplayName(trusted)}
+                </Text>
+                <Text style={[styles.detailSub, { color: c.textSecondary }]}>
+                  {trustedInfoLabel}
                 </Text>
                 <Text style={[styles.detailSub, { color: c.textSecondary }]}>
                   {pair(deviceStatusKind(trusted))}

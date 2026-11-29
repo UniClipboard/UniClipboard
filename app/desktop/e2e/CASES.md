@@ -34,6 +34,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [incremental-browsing](#incremental-browsing) | process | Multi-page production browsing, idle request timeline, coalescing, selection and cancellation. |
 | [interaction-motion](#interaction-motion) | view | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [pairing-inline-approval](#pairing-inline-approval) | native | Approve an incoming device from the invitation page of the real Desktop. |
+| [peer-device-info](#peer-device-info) | view | Verify local pixel-cat computer badge, paired device category badges and OS chips/specs, unknown fallbacks, pending/external omission, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
 | [production-boundary](#production-boundary) | process | Build independent production and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](#quick-panel-contract) | process | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
@@ -851,6 +852,20 @@ ui-wait button 返回历史
 ui-click button 返回历史
 ui-absent dialog 添加设备
 stop-policy-peer
+```
+
+## peer-device-info
+
+Peer device information presentation
+
+Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
+
+Expected: Local uses a domain-separated DeviceID pixel-cat avatar with a computer badge and host OS without claiming to be a pairing fingerprint; paired devices render category badges, OS chips, and hero specs from DeviceInfo without name guessing; omitted/unknown falls back to unknown labels; pending and external channels omit category badges and OS; live peers events update device_info in place.
+
+Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
+
+```text
+acceptance desktopui peer-device-info
 ```
 
 ## production-boundary

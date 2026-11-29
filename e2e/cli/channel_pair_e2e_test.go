@@ -40,7 +40,7 @@ func TestExternalChannelPairing(t *testing.T) {
 				t.Fatalf("pair channel: %v, %s", err, out)
 			}
 			var peer api.PeerStatus
-			if json.Unmarshal(out, &peer) != nil || peer.ID == "" || peer.Kind != "external" || !peer.Enabled || peer.RemoteRevocation || strings.Contains(string(out), "012345") {
+			if json.Unmarshal(out, &peer) != nil || peer.ID == "" || peer.Kind != "external" || !peer.Enabled || peer.RemoteRevocation || strings.Contains(string(out), "012345") || strings.Contains(string(out), `"device_info"`) {
 				t.Fatal("invalid or sensitive channel projection")
 			}
 			if firstID != "" && firstID != peer.ID {
@@ -48,9 +48,12 @@ func TestExternalChannelPairing(t *testing.T) {
 			}
 			firstID = peer.ID
 		}
+		if code, body := h.request(t, "GET", "/v1/status", ""); code != 200 || !strings.Contains(string(body), firstID) || strings.Contains(string(body), `"device_info"`) {
+			t.Fatal("status did not keep the external channel free of device information")
+		}
 		if code, _ := h.request(t, "POST", "/test/followup/external", ""); code != 200 {
 			t.Fatal("paired channel did not accept external content")
 		}
-		h.assertions = append(h.assertions, map[string]any{"scenario": "external-channel-pairing", "pair_retry_same_channel": true, "secret_redaction": true, "external_receive": true})
+		h.assertions = append(h.assertions, map[string]any{"scenario": "external-channel-pairing", "pair_retry_same_channel": true, "secret_redaction": true, "external_receive": true, "device_info_omitted": true})
 	})
 }

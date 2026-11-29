@@ -1,6 +1,42 @@
-import type { EngineDevice } from '@/engine/types';
+import type { DeviceKind, DeviceOS, EngineDevice } from '@/engine/types';
 
 export type DeviceStatusKind = 'connected' | 'paused' | 'connecting' | 'offline' | 'noBinding';
+
+export function deviceCategory(device: EngineDevice | null | undefined): DeviceKind {
+  if (!device || device.trust !== 'trusted' || !device.device_info) return 'unknown';
+  switch (device.device_info.kind) {
+    case 'computer':
+    case 'phone':
+    case 'tablet':
+      return device.device_info.kind;
+    default:
+      return 'unknown';
+  }
+}
+
+export function deviceOS(device: EngineDevice | null | undefined): DeviceOS {
+  if (!device || device.trust !== 'trusted' || !device.device_info) return 'unknown';
+  switch (device.device_info.os) {
+    case 'windows':
+    case 'macos':
+    case 'linux':
+    case 'ios':
+    case 'android':
+      return device.device_info.os;
+    default:
+      return 'unknown';
+  }
+}
+
+export function formatDeviceInfoLabel(
+  device: EngineDevice | null | undefined,
+  pair: (key: string) => string,
+): string {
+  if (!device || device.trust !== 'trusted') return '';
+  const kind = deviceCategory(device);
+  const os = deviceOS(device);
+  return `${pair(`deviceKind.${kind}`)} · ${pair(`deviceOS.${os}`)}`;
+}
 
 export function deviceDisplayName(device: EngineDevice | null | undefined): string {
   if (!device) return '';

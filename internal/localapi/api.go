@@ -31,6 +31,7 @@ type PeerStatus struct {
 	UserName     string                 `json:"user_name,omitempty"`
 	ReportedName string                 `json:"reported_name,omitempty"`
 	Fingerprint  string                 `json:"fingerprint,omitempty"`
+	DeviceInfo   *engine.DeviceInfo     `json:"device_info,omitempty"`
 	Connected    bool                   `json:"connected"`
 	LastSeen     int64                  `json:"last_seen,omitempty"`
 	// Kind is "device" (omitted) or "external": a channel of a backend whose

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -151,6 +152,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		DeferFileCleanup:       false,
 		Settings:               toSettings(c),
 		RelayAuth:              n.cloudRelay,
+		LocalDeviceInfo:        localDeviceInfo(),
 		HostCapabilities: engine.HostCapabilities{
 			Observe: engine.AbilityUnavailable, Apply: engine.AbilityUnavailable,
 		},
@@ -478,12 +480,30 @@ func devicePending(d engine.Device) bool {
 	return false
 }
 
+func localDeviceInfo() engine.DeviceInfo {
+	switch runtime.GOOS {
+	case "windows":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}
+	case "darwin":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}
+	case "linux":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}
+	default:
+		return engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}
+	}
+}
+
 func apiPeer(d engine.Device) api.PeerStatus {
 	var last int64
 	for _, b := range d.Bindings {
 		if b.LastActiveMs > last {
 			last = b.LastActiveMs
 		}
+	}
+	var info *engine.DeviceInfo
+	if d.Info != nil {
+		cp := *d.Info
+		info = &cp
 	}
 	return api.PeerStatus{
 		Bindings:     slices.Clone(d.Bindings),
@@ -492,6 +512,7 @@ func apiPeer(d engine.Device) api.PeerStatus {
 		UserName:     d.Name,
 		ReportedName: d.ReportedName,
 		Fingerprint:  d.Fingerprint,
+		DeviceInfo:   info,
 		Connected:    deviceConnected(d),
 		LastSeen:     last / 1000,
 		Revision:     d.Revision,

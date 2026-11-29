@@ -15,6 +15,7 @@ import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
   deviceDisplayName,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintLines,
   formatFingerprintShort,
   needsDeviceApproval,
@@ -152,6 +153,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   rows: trustedDevices.map((device) => ({
                     id: `device-${device.id}`,
                     title: deviceDisplayName(device),
+                    description: formatDeviceInfoLabel(device, pair),
                     value: pair(deviceStatusKind(device)),
                     onPress: () => {
                       setName(device.name || device.reported_name || '');
@@ -286,6 +288,9 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         {trusted ? (
           <View style={{ padding: 16, gap: 12 }}>
             <Text style={titleStyle}>{deviceDisplayName(trusted)}</Text>
+            <Text style={{ color: theme.colors.textSecondary }}>
+              {formatDeviceInfoLabel(trusted, pair)}
+            </Text>
             <Text style={{ color: theme.colors.textSecondary }}>
               {formatFingerprintLines(trusted.fingerprint)}
             </Text>

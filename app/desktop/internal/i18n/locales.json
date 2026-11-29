@@ -10452,5 +10452,47 @@
     "ja": "この環境ではアプリ内アップデートを利用できません。",
     "pt-BR": "As atualizações pelo aplicativo não estão disponíveis para esta instalação.",
     "ru": "Для этой установки обновление из приложения недоступно."
+  },
+  "电脑": {
+    "en": "Computer",
+    "ja": "コンピュータ",
+    "pt-BR": "Computador",
+    "ru": "Компьютер"
+  },
+  "手机": {
+    "en": "Phone",
+    "ja": "スマートフォン",
+    "pt-BR": "Celular",
+    "ru": "Телефон"
+  },
+  "平板": {
+    "en": "Tablet",
+    "ja": "タブレット",
+    "pt-BR": "Tablet",
+    "ru": "Планшет"
+  },
+  "未知设备": {
+    "en": "Unknown device",
+    "ja": "不明なデバイス",
+    "pt-BR": "Dispositivo desconhecido",
+    "ru": "Неизвестное устройство"
+  },
+  "未知系统": {
+    "en": "Unknown OS",
+    "ja": "不明な OS",
+    "pt-BR": "Sistema desconhecido",
+    "ru": "Неизвестная ОС"
+  },
+  "类别": {
+    "en": "Category",
+    "ja": "種別",
+    "pt-BR": "Categoria",
+    "ru": "Категория"
+  },
+  "本机头像": {
+    "en": "This device avatar",
+    "ja": "このデバイスのアバター",
+    "pt-BR": "Avatar deste dispositivo",
+    "ru": "Аватар этого устройства"
   }
 }

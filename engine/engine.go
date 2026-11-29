@@ -40,11 +40,12 @@ type Engine struct {
 	res            ResourcePolicy
 	log            *slog.Logger
 
-	lock      *dirLock
-	ident     *identity.Identity // unified device identity
-	st        *store.Store
-	instLocks []*dirLock // runtime.lock of each backend instance
-	defName   string
+	lock            *dirLock
+	ident           *identity.Identity // unified device identity
+	st              *store.Store
+	instLocks       []*dirLock // runtime.lock of each backend instance
+	defName         string
+	localDeviceInfo DeviceInfo
 
 	use           sync.RWMutex  // held (read) by every call; Close takes it to free the store
 	ctl           chan struct{} // serializes suspend/resume
@@ -244,7 +245,8 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	e := &Engine{
 		instance: InstanceID(randHex(8)), opts: opts, res: res, log: opts.Logger,
 		lock: lock, st: st, ident: ident, defName: defName,
-		ctl:      make(chan struct{}, 1),
+		localDeviceInfo: NormalizeDeviceInfo(opts.LocalDeviceInfo),
+		ctl:             make(chan struct{}, 1),
 		life:     LifecycleCreated,
 		runtime:  RuntimeActive,
 		settings: SettingsState{Revision: 1, Value: opts.Settings},

@@ -115,6 +115,7 @@ type device struct {
 	reportedName string
 	deviceID     string
 	icon         desktopkit.IconName
+	deviceInfo   *engine.DeviceInfo
 	online       bool
 	lastSeen     string
 	fingerprint  string

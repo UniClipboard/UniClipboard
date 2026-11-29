@@ -11,6 +11,7 @@
 package session
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
@@ -112,6 +113,8 @@ type Backend struct {
 	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck
 	onHandoffPeerUp   func(peerID string, handoffCap, clipAckCap bool)
 	onHandoffPeerDown func(peerID string)
+	deviceInfoProvide func() plugin.DeviceInfo
+	onPeerDeviceInfo  func(connID, sessionToken string, info plugin.DeviceInfo)
 	gen               uint64
 }
 
@@ -144,6 +147,16 @@ func (b *Backend) logf(f string, a ...any) { b.cfg.Logf(f, a...) }
 
 func (b *Backend) SetPeerAuthority(a plugin.PeerAuthority) { b.mu.Lock(); b.auth = a; b.mu.Unlock() }
 func (b *Backend) SetPeerReceiver(r plugin.PeerReceiver)   { b.mu.Lock(); b.recv = r; b.mu.Unlock() }
+
+func (b *Backend) SetDeviceInfoCallbacks(
+	provide func() plugin.DeviceInfo,
+	onPeerDeviceInfo func(connID, sessionToken string, info plugin.DeviceInfo),
+) {
+	b.mu.Lock()
+	b.deviceInfoProvide = provide
+	b.onPeerDeviceInfo = onPeerDeviceInfo
+	b.mu.Unlock()
+}
 
 func (b *Backend) SetRelayCallbacks(
 	provide func(peerID string) (plugin.RelayProfile, bool),
@@ -757,6 +770,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	b.mu.Lock()
 	hasRelay := b.relayProvide != nil || b.onRelayPeer != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
+	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
 	b.mu.Unlock()
 	if hasRelay {
 		localCaps = append(localCaps, wire.CapRelayProfile)
@@ -766,6 +780,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		if !b.cfg.DisableRelayChunkAck {
 			localCaps = append(localCaps, wire.CapRelayChunkAck)
 		}
+	}
+	if hasDeviceInfo {
+		localCaps = append(localCaps, wire.CapDeviceInfo)
 	}
 	werr := make(chan error, 1)
 	go func() {
@@ -841,6 +858,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		relayProfileCap := hasRelay && slices.Contains(h.Caps, wire.CapRelayProfile)
 		relayHandoffCap := hasHandoff && slices.Contains(h.Caps, wire.CapRelayHandoff)
 		relayChunkAckCap := relayHandoffCap && !b.cfg.DisableRelayChunkAck && slices.Contains(h.Caps, wire.CapRelayChunkAck)
+		deviceInfoCap := hasDeviceInfo && slices.Contains(h.Caps, wire.CapDeviceInfo)
 		s = &session{
 			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
 			peerRuntimeGeneration: peerGeneration,
@@ -849,6 +867,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
+			deviceInfoCap: deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
 			done: make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -954,37 +973,40 @@ type session struct {
 
 	peerRuntimeGeneration uint64
 
-	wlock            chan struct{} // buffered(1), serializes wire writes with cancellation support
-	bodyActive       atomic.Bool
-	lastRxUnixNs     atomic.Int64
-	lastTxUnixNs     atomic.Int64
-	reconnectProbe   bool // protected by b.publication
-	probeMu          sync.Mutex
-	probes           map[string]chan struct{}
-	pongSem          chan struct{}
-	pongWG           sync.WaitGroup
-	clipAckCap       bool
-	ackMu            sync.Mutex
-	ackWaiters       map[string]chan string
-	ackPending       map[string]chan string
-	earlyAcks        map[string]earlyAckEntry
-	ackQueue         chan wire.ClipAck
-	relayProfileCap  bool
-	relayWake        chan struct{}
-	relayHandoffCap  bool
-	handoffMu        sync.Mutex
-	handoffWaiters   map[string]chan plugin.RelayHandoffAck
-	handoffAckQueue  chan wire.RelayHandoffAck
-	handoffWG        sync.WaitGroup
-	relayChunkAckCap bool
-	chunkAckMu       sync.Mutex
-	chunkAckWaiters  map[string]chan plugin.RelayChunkAck
-	chunkAckQueue    chan wire.RelayChunkAck
-	link             peerLinkCache // guarded by b.mu
-	done             chan struct{}
-	exited           chan struct{} // closed when serving ended and the Engine was told
-	once             sync.Once
-	seq              uint64 // last event sequence sent
+	wlock              chan struct{} // buffered(1), serializes wire writes with cancellation support
+	bodyActive         atomic.Bool
+	lastRxUnixNs       atomic.Int64
+	lastTxUnixNs       atomic.Int64
+	reconnectProbe     bool // protected by b.publication
+	probeMu            sync.Mutex
+	probes             map[string]chan struct{}
+	pongSem            chan struct{}
+	pongWG             sync.WaitGroup
+	clipAckCap         bool
+	ackMu              sync.Mutex
+	ackWaiters         map[string]chan string
+	ackPending         map[string]chan string
+	earlyAcks          map[string]earlyAckEntry
+	ackQueue           chan wire.ClipAck
+	relayProfileCap    bool
+	relayWake          chan struct{}
+	relayHandoffCap    bool
+	handoffMu          sync.Mutex
+	handoffWaiters     map[string]chan plugin.RelayHandoffAck
+	handoffAckQueue    chan wire.RelayHandoffAck
+	handoffWG          sync.WaitGroup
+	relayChunkAckCap   bool
+	chunkAckMu         sync.Mutex
+	chunkAckWaiters    map[string]chan plugin.RelayChunkAck
+	chunkAckQueue      chan wire.RelayChunkAck
+	deviceInfoCap      bool
+	deviceInfoWake     chan struct{}
+	deviceInfoAccepted bool
+	link               peerLinkCache // guarded by b.mu
+	done               chan struct{}
+	exited             chan struct{} // closed when serving ended and the Engine was told
+	once               sync.Once
+	seq                uint64 // last event sequence sent
 }
 
 func (s *session) isDone() bool {
@@ -1121,6 +1143,9 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	}
 	if s.relayProfileCap {
 		s.wakeRelayProfile()
+	}
+	if s.deviceInfoCap {
+		s.wakeDeviceInfo()
 	}
 	b.mu.Lock()
 	peerUp := b.onHandoffPeerUp
@@ -1640,8 +1665,113 @@ func (s *session) handleRelayChunkAck(raw []byte) {
 	}
 }
 
+func (s *session) wakeDeviceInfo() {
+	if !s.deviceInfoCap || s.deviceInfoWake == nil {
+		return
+	}
+	select {
+	case s.deviceInfoWake <- struct{}{}:
+	default:
+	}
+}
+
+func (s *session) sendDeviceInfo() error {
+	s.b.mu.Lock()
+	provide := s.b.deviceInfoProvide
+	s.b.mu.Unlock()
+	if provide == nil || !s.deviceInfoCap {
+		return nil
+	}
+	info := provide()
+	msg := wire.DeviceInfo{T: "device_info", Kind: info.Kind, OS: info.OS}
+	raw, err := json.Marshal(msg)
+	if err != nil || len(raw) > wire.MaxDeviceInfoControl {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
+	defer cancel()
+	if !s.acquireWrite(ctx) {
+		return nil
+	}
+	defer s.releaseWrite()
+	s.b.mu.Lock()
+	alive := s.b.sessions[s.peerID] == s && !s.isDone()
+	s.b.mu.Unlock()
+	if !alive || ctx.Err() != nil {
+		return nil
+	}
+	_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
+	err = s.w.WriteJSON(msg)
+	_ = s.conn.SetWriteDeadline(time.Time{})
+	if err != nil {
+		return err
+	}
+	s.markTx()
+	return nil
+}
+
+func (s *session) handleDeviceInfo(raw []byte) {
+	if !s.deviceInfoCap || s.deviceInfoAccepted || len(raw) > wire.MaxDeviceInfoControl {
+		return
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return
+	}
+	var info plugin.DeviceInfo
+	if rawKind, ok := fields["kind"]; ok {
+		trimmed := bytes.TrimSpace(rawKind)
+		if len(trimmed) == 0 || trimmed[0] != '"' {
+			return
+		}
+		if err := json.Unmarshal(trimmed, &info.Kind); err != nil {
+			return
+		}
+	}
+	if rawOS, ok := fields["os"]; ok {
+		trimmed := bytes.TrimSpace(rawOS)
+		if len(trimmed) == 0 || trimmed[0] != '"' {
+			return
+		}
+		if err := json.Unmarshal(trimmed, &info.OS); err != nil {
+			return
+		}
+	}
+	s.b.mu.Lock()
+	cb := s.b.onPeerDeviceInfo
+	s.b.mu.Unlock()
+	s.deviceInfoAccepted = true
+	if cb != nil {
+		cb(s.connID, s.token, info)
+	}
+}
+
+// hasDeviceInfoTag recognizes an optional report even if its remaining JSON
+// is malformed. The caller has already read the full length-delimited frame.
+func hasDeviceInfoTag(raw []byte) bool {
+	decoder := json.NewDecoder(bytes.NewReader(raw[:min(len(raw), wire.MaxDeviceInfoControl)]))
+	if start, err := decoder.Token(); err != nil || start != json.Delim('{') {
+		return false
+	}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return false
+		}
+		if key == "t" {
+			var typ string
+			return decoder.Decode(&typ) == nil && typ == wire.CapDeviceInfo
+		}
+		var field json.RawMessage
+		if decoder.Decode(&field) != nil {
+			return false
+		}
+	}
+	return false
+}
+
 func (s *session) ackLoop() {
-	if s.ackQueue == nil && s.relayWake == nil && s.handoffAckQueue == nil && s.chunkAckQueue == nil {
+	if s.ackQueue == nil && s.relayWake == nil && s.handoffAckQueue == nil && s.chunkAckQueue == nil && s.deviceInfoWake == nil {
 		return
 	}
 	for {
@@ -1707,6 +1837,11 @@ func (s *session) ackLoop() {
 			s.markTx()
 		case <-s.relayWake:
 			if err := s.sendRelayProfile(); err != nil {
+				s.closeWith(reason(err))
+				return
+			}
+		case <-s.deviceInfoWake:
+			if err := s.sendDeviceInfo(); err != nil {
 				s.closeWith(reason(err))
 				return
 			}
@@ -1871,6 +2006,9 @@ func (b *Backend) recvLoop(s *session) error {
 	for {
 		typ, raw, err := s.w.ReadRaw()
 		if err != nil {
+			if len(raw) != 0 && hasDeviceInfoTag(raw) {
+				continue
+			}
 			return err
 		}
 		s.markRx()
@@ -1906,6 +2044,10 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == "relay_chunk_ack" {
 			s.handleRelayChunkAck(raw)
+			continue
+		}
+		if typ == "device_info" {
+			s.handleDeviceInfo(raw)
 			continue
 		}
 		if typ == "introduce" {

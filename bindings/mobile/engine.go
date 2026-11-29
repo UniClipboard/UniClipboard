@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"runtime/debug"
 	"strconv"
 	"strings"
@@ -67,6 +68,7 @@ type engineConfigDTO struct {
 	DataDir          string                   `json:"data_dir"`
 	CacheDir         string                   `json:"cache_dir,omitempty"`
 	DeviceName       string                   `json:"device_name,omitempty"`
+	DeviceInfo       *engine.DeviceInfo       `json:"device_info,omitempty"`
 	RendezvousURL    string                   `json:"rendezvous_url,omitempty"`
 	RelayEnabled     *bool                    `json:"relay_enabled,omitempty"`
 	RelayURL         string                   `json:"relay_url,omitempty"`
@@ -74,6 +76,34 @@ type engineConfigDTO struct {
 	RelayMaxBytes    int64                    `json:"relay_max_bytes,omitempty"`
 	HostCapabilities *engine.HostCapabilities `json:"host_capabilities,omitempty"`
 	ExtensionMode    bool                     `json:"extension_mode,omitempty"`
+}
+
+func defaultMobileDeviceOS() engine.DeviceOS {
+	switch runtime.GOOS {
+	case "ios":
+		return engine.DeviceOS("ios")
+	case "android":
+		return engine.DeviceOS("android")
+	default:
+		return engine.DeviceOS("unknown")
+	}
+}
+
+func resolveMobileDeviceInfo(in *engine.DeviceInfo) engine.DeviceInfo {
+	out := engine.DeviceInfo{
+		Kind: engine.DeviceKind("unknown"),
+		OS:   defaultMobileDeviceOS(),
+	}
+	if in == nil {
+		return out
+	}
+	if kind := strings.TrimSpace(string(in.Kind)); kind != "" {
+		out.Kind = engine.DeviceKind(kind)
+	}
+	if osName := strings.TrimSpace(string(in.OS)); osName != "" {
+		out.OS = engine.DeviceOS(osName)
+	}
+	return out
 }
 
 // ConfigureRuntimeMemory tunes the Go GC target and soft memory limit for
@@ -460,6 +490,7 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 		DataDir:          dataDir,
 		CacheDir:         cacheDir,
 		Settings:         guardedSettings,
+		LocalDeviceInfo:  resolveMobileDeviceInfo(cfg.DeviceInfo),
 		HostCapabilities: caps,
 		Logger:           diagnostics.controller.Logger(),
 		Diagnostics:      diagnostics.controller.Record,

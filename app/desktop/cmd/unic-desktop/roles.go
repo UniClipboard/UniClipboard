@@ -126,6 +126,7 @@ type trayRuntime struct {
 	login                   func(bool) (bool, string)
 	checkUpdates            func()
 	updatePrefs             func(updatePrefsRequest) updateStatus
+	updateIdentity          *api.DesktopUpdateRequest
 	testNotification        func(context.Context) error
 	quit                    func()
 	opening                 sync.Mutex
@@ -164,6 +165,9 @@ func (r *trayRuntime) status() roleStatus {
 	defer cancel()
 	if v, err := api.NewClient(r.socket).Service(ctx); err == nil && v.Directory == r.dir {
 		state.ServicePID = v.PID
+		if state.Updates.Supported {
+			state.Updates = desktopUpdateStatus(ctx, r.socket, state.Updates)
+		}
 	}
 	return state
 }
@@ -246,6 +250,9 @@ func (r *trayRuntime) start(ctx context.Context, entering bool) error {
 	if useDaemonNotifications {
 		// The running tray owns macOS notifications and click-to-navigate.
 		_ = api.NewClient(r.socket).DisableDesktopNotifications(ctx)
+	}
+	if r.updateIdentity != nil {
+		registerDesktopUpdate(ctx, r.socket, *r.updateIdentity)
 	}
 	if runTrayClipboardFixture == nil {
 		close(r.adapterDone)
@@ -614,8 +621,6 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		// Reload config so a just-saved update_channel is seen before checking.
-		_ = r.settings.Reload()
 		if r.checkUpdates != nil {
 			r.checkUpdates()
 		}
@@ -641,6 +646,30 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		st := r.state.Updates
 		r.mu.Unlock()
 		return st, nil
+	case "prepare-update":
+		select {
+		case <-r.nativeReady:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		if r.updateIdentity == nil {
+			return nil, errors.ErrUnsupported
+		}
+		prepareCtx, done := context.WithTimeout(ctx, 8*time.Second)
+		defer done()
+		if err := r.prepareUpdate(prepareCtx); err != nil {
+			return nil, err
+		}
+		return desktopprocess.ReplyWithCompletion(nil, func(written bool) {
+			if !written {
+				r.recoverUpdatePreparation()
+				return
+			}
+			r.cancel()
+			if r.quit != nil {
+				r.quit()
+			}
+		}), nil
 	case "test-notification":
 		select {
 		case <-r.nativeReady:
@@ -663,6 +692,9 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		r.mu.Unlock()
 		r.opening.Unlock()
 		return desktopprocess.ReplyAfter(nil, func() {
+			closeCtx, done := context.WithTimeout(r.ctx, 3*time.Second)
+			_ = r.closeViews(closeCtx, desktopprocess.Update)
+			done()
 			r.cancel()
 			if r.quit != nil {
 				r.quit()
@@ -855,7 +887,7 @@ func launchDesktopRole(ctx context.Context, dir, socket string, role desktopproc
 func launchDesktopRoleWithEnv(ctx context.Context, dir, socket string, role desktopprocess.Role, extraEnv []string, args ...string) (desktopprocess.Info, error) {
 	env := roleEnvironment(role, append(os.Environ(), extraEnv...))
 	info, err := desktopprocess.LaunchEnv(ctx, dir, socket, role, env, args...)
-	if errors.Is(err, desktopprocess.ErrStaleBuild) && (role == desktopprocess.QuickPanel || role == desktopprocess.GUI) {
+	if errors.Is(err, desktopprocess.ErrStaleBuild) && (role == desktopprocess.QuickPanel || role == desktopprocess.GUI || role == desktopprocess.Update) {
 		if retired, rerr := desktopprocess.RetireStale(ctx, dir, role); rerr == nil && retired {
 			return desktopprocess.LaunchEnv(ctx, dir, socket, role, env, args...)
 		}

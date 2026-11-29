@@ -48,7 +48,9 @@ go test -race ./e2e/headless -run '^TestMacOSDaemonUpdate$' -count=1 -v
 ```
 
 The runner starts a real daemon and an isolated loopback release feed with an
-ephemeral signing key. It checks numbered selection, localized notes, tamper
-rejection and the verified transfer across daemon exit. It does not modify the
-running application or install an update. The receipt binds source and binary
-hashes.
+ephemeral signing key. It checks scheduling without Desktop, overlapping manual
+and automatic checks, cached selection, preference persistence, and the sibling
+Update role handoff through a process fixture. It also checks numbered selection,
+localized notes, tamper rejection, and verified transfer across daemon exit.
+The receipt binds source and binary hashes. Native window behavior and
+installation require separate acceptance.

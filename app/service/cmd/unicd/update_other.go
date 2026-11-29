@@ -1,12 +1,11 @@
-//go:build !darwin
+//go:build !darwin && !windows
 
 package main
 
-import (
-	"net/http"
+import "os"
 
-	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/internal/servicelifecycle"
-)
+func desktopUpdateAllowed() bool { return true }
 
-func registerDesktopUpdate(*http.ServeMux, *config.Manager, *servicelifecycle.Service) {}
+func desktopUpdateCanPresent() bool {
+	return os.Getenv("DISPLAY") != "" || os.Getenv("WAYLAND_DISPLAY") != ""
+}

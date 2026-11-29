@@ -10392,5 +10392,65 @@
     "ja": "テスト通知を送信して配信を確認するか、初回のシステム許可ダイアログを表示します。",
     "pt-BR": "Envie uma notificação de teste para verificar a entrega ou acionar a permissão inicial do sistema.",
     "ru": "Отправьте тестовое уведомление, чтобы проверить доставку или вызвать системный запрос разрешения."
+  },
+  "软件更新": {
+    "en": "Software Update",
+    "ja": "ソフトウェアアップデート",
+    "pt-BR": "Atualização de software",
+    "ru": "Обновление ПО"
+  },
+  "正在检查更新…": {
+    "en": "Checking for updates…",
+    "ja": "アップデートを確認中…",
+    "pt-BR": "Verificando atualizações…",
+    "ru": "Проверка обновлений…"
+  },
+  "无法完成更新。请重试。": {
+    "en": "Could not complete the update. Try again.",
+    "ja": "アップデートを完了できませんでした。もう一度お試しください。",
+    "pt-BR": "Não foi possível concluir a atualização. Tente novamente.",
+    "ru": "Не удалось завершить обновление. Повторите попытку."
+  },
+  "新版本 %s 可用": {
+    "en": "Version %s is available",
+    "ja": "バージョン %s を利用できます",
+    "pt-BR": "A versão %s está disponível",
+    "ru": "Доступна версия %s"
+  },
+  "版本说明": {
+    "en": "Release notes",
+    "ja": "リリースノート",
+    "pt-BR": "Notas da versão",
+    "ru": "Примечания к выпуску"
+  },
+  "稍后": {
+    "en": "Later",
+    "ja": "あとで",
+    "pt-BR": "Mais tarde",
+    "ru": "Позже"
+  },
+  "跳过此版本": {
+    "en": "Skip this version",
+    "ja": "このバージョンをスキップ",
+    "pt-BR": "Ignorar esta versão",
+    "ru": "Пропустить эту версию"
+  },
+  "正在下载更新…": {
+    "en": "Downloading update…",
+    "ja": "アップデートをダウンロード中…",
+    "pt-BR": "Baixando a atualização…",
+    "ru": "Загрузка обновления…"
+  },
+  "更新将在重启后生效。": {
+    "en": "Restart Unic to apply the update.",
+    "ja": "Unic を再起動するとアップデートが適用されます。",
+    "pt-BR": "Reinicie o Unic para aplicar a atualização.",
+    "ru": "Перезапустите Unic, чтобы применить обновление."
+  },
+  "此安装无法使用应用内更新。": {
+    "en": "In-app updates are unavailable for this installation.",
+    "ja": "この環境ではアプリ内アップデートを利用できません。",
+    "pt-BR": "As atualizações pelo aplicativo não estão disponíveis para esta instalação.",
+    "ru": "Для этой установки обновление из приложения недоступно."
   }
 }

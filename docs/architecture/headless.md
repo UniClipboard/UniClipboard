@@ -27,7 +27,7 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: 215d6f699872331a6c94e200e71f534abb4abba0
+verified: 89e8496d79c3a34d6a6c6f7815035fe7bad7b257
 ---
 # Headless service and desktop integration
 
@@ -37,7 +37,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-`unic-desktop` provides three independent OS processes from one executable: tray, GUI and quick panel. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI and quick panel own their respective views. `unicd` remains a fourth process without a UI toolkit.
+`unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -50,9 +50,11 @@ Neither headless program imports the desktop application or a UI toolkit, direct
 ```text
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter
+                                          +-- Desktop update checks and selection
 unic-desktop --role tray -- local IPC --+
       +-- shortcut / menu / notifications
 unic-desktop --role gui --- local IPC --+
+unic-desktop --role update -- local IPC -+
 unic-desktop --quick-panel / --role quick-panel --+
       +-- target checks / focus / paste
 ```
@@ -71,7 +73,7 @@ A missing adapter is normal. Observe and Apply are `unavailable` until an adapte
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.
 A local launch key suppresses duplicate startup analytics across ready retries and reconnects. It is not an adapter credential and never enters telemetry.
-A manual no-argument Desktop launch always opens or activates the GUI. In normal mode, closing it terminates only the GUI process and keeps tray integration running. In lightweight mode, closing it also retires tray and quick-panel processes; only unicd remains. An enabled native adapter continues running. Explicit application Quit stops UI roles and only a tray-owned service. A borrowed standalone service survives Quit.
+A manual no-argument Desktop launch always opens or activates the GUI. In normal mode, closing it terminates only the GUI process and keeps tray integration running. In lightweight mode, closing it also retires tray and Quick Panel and retains unicd. An open Update window continues running in either mode. An enabled native adapter continues running. Explicit application Quit stops UI roles and only a tray-owned service. A borrowed standalone service survives Quit.
 
 ### Network change and device refresh
 
@@ -159,7 +161,7 @@ configuration, credentials, databases or history. See section 12 of the
 - One state directory has one service, one Engine identity and one history database.
 - A tray adopts an existing standalone service without stopping or owning it.
 - A tray starts a desktop-owned service only when no service owns the profile. Tray exit or abrupt death closes that service owner pipe.
-- Manual launch opens the GUI in either mode. Normal GUI close retains tray and service; lightweight GUI close retires all Desktop roles and retains only the service.
+- Manual launch opens the GUI in either mode. Normal GUI close retains tray and service. Lightweight GUI close retires tray and Quick Panel and retains the service. An open Update window survives either close.
 - Explicit background entry retains tray/service in normal mode and only the service in lightweight mode, after setup admission. Normal login startup uses its saved background preference; lightweight login keeps only the service.
 - GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel uses macOS daemon on-demand opt-in or bounded `/v1/desktop/panel-apply/*` service coordination on Windows and Linux.
 - `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts and its background observer without terminating an independent Quick Panel.
@@ -245,9 +247,9 @@ The shared `config.toml` has a `[desktop]` section. Engine does not consume it.
 `language = "zh-CN"` selects the default desktop language. Supported alternatives are `en`, `ja`, `pt-BR` and `ru`. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
 `mode = "normal"` is the default. A manual no-argument launch always opens or activates the GUI in either mode. `unic-desktop --background` selects the background entry. Normal mode retains tray, the windowless quick-panel role and unicd. Lightweight mode retains only unicd. At login, normal mode uses `desktop.start_in_background`. True omits the GUI, while false opens it. Lightweight login startup always keeps only unicd. Fresh or pending setup always opens the GUI first and cannot be bypassed by mode or background entry. `desktop.start_in_background` applies only to normal-mode login startup and never suppresses manual activation. Explicit `--background` always overrides it for that launch.
 
-The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and quick-panel processes and leaves only the service. The normal tray prepares the quick-panel process asynchronously. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
+The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and Quick Panel processes and retains the service. The Update role can keep its window open across either GUI close. The normal tray prepares the Quick Panel process asynchronously. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
 
-`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel` entries use the same executable. `unic-desktop-demo` remains an independent fixture and manages no service.
+`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
 The launcher resolves `unicd` beside its executable. A profile transition lock serializes service acquisition. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service, the tray starts `unicd --desktop-owned`, verifies PID, directory and ownership mode, and retains the exclusive stdin lifetime pipe. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 

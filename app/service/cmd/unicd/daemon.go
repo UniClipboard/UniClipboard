@@ -96,7 +96,7 @@ func runDaemon(mode servicelifecycle.Mode) error {
 	mux.Handle("/", server.Handler(n, settings))
 	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle)
 	registerDesktopNotifications(ctx, mux, n, settings, lifecycle)
-	registerDesktopUpdate(mux, settings, lifecycle)
+	registerDesktopUpdate(ctx, mux, settings, lifecycle, dir, sock)
 	defer func() {
 		cancel()
 		waitClipboard()

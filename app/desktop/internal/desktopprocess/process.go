@@ -27,6 +27,7 @@ const (
 	Tray       Role = "tray"
 	GUI        Role = "gui"
 	QuickPanel Role = "quick-panel"
+	Update     Role = "update"
 )
 
 var ErrRunning = errors.New("desktop role already running")
@@ -45,7 +46,7 @@ type Handler func(context.Context, string, json.RawMessage) (any, error)
 
 type afterReply struct {
 	value any
-	after func()
+	after func(written bool)
 }
 
 // ReplyAfter schedules after only when the response has been encoded and fully
@@ -53,7 +54,18 @@ type afterReply struct {
 // The callback runs in a separate goroutine so it may close the role owner.
 // A completed write acknowledges the command; it does not acknowledge that the
 // callback has finished. Callers that need completion must probe the role.
-func ReplyAfter(value any, after func()) any { return afterReply{value: value, after: after} }
+func ReplyAfter(value any, after func()) any {
+	return ReplyWithCompletion(value, func(written bool) {
+		if written {
+			after()
+		}
+	})
+}
+
+// ReplyWithCompletion reports whether writing the response succeeded.
+func ReplyWithCompletion(value any, after func(written bool)) any {
+	return afterReply{value: value, after: after}
+}
 
 type request struct {
 	Identity Info            `json:"identity"`
@@ -78,7 +90,9 @@ type Owner struct {
 	workers      sync.WaitGroup
 }
 
-func validRole(role Role) bool { return role == Tray || role == GUI || role == QuickPanel }
+func validRole(role Role) bool {
+	return role == Tray || role == GUI || role == QuickPanel || role == Update
+}
 
 func identity(dir string, role Role) (Info, error) {
 	if !validRole(role) {
@@ -294,6 +308,24 @@ func runtimeDir(profile string) (string, error) {
 	return path, nil
 }
 
+// HoldUpdateInstallation serializes an executable swap with Desktop startup.
+func HoldUpdateInstallation(ctx context.Context, dir string) (func(), error) {
+	root, err := runtimeDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	var unlock func()
+	err = servicelaunch.Wait(ctx, func() (bool, error) {
+		release, lockErr := lock(filepath.Join(root, "install.lock"))
+		if errors.Is(lockErr, ErrRunning) {
+			return false, nil
+		}
+		unlock = release
+		return lockErr == nil, lockErr
+	})
+	return unlock, err
+}
+
 // Acquire holds a kernel lock for the entire role lifetime. It never trusts a PID file.
 // ErrRunning is returned only after the existing endpoint passes identity checks.
 func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owner, error) {
@@ -365,7 +397,7 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 					return
 				}
 				reply := response{Identity: info}
-				var after func()
+				var after func(bool)
 				if !sameIdentity(req.Identity, info) || req.Identity.PID != peerPID {
 					reply.Error = "desktop IPC identity mismatch"
 				} else if req.Command == "__probe" {
@@ -389,8 +421,8 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 						}
 					}
 				}
-				if err := json.NewEncoder(conn).Encode(reply); err == nil && reply.Error == "" && after != nil {
-					go after()
+				if err := json.NewEncoder(conn).Encode(reply); after != nil {
+					go after(err == nil && reply.Error == "")
 				}
 			}()
 		}
@@ -511,7 +543,7 @@ func Probe(ctx context.Context, dir string, role Role) (Info, error) {
 // this profile's private IPC endpoint after an executable replacement. It
 // refuses unrecognized executables and never touches a live current-build role.
 func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
-	if role != GUI && role != QuickPanel {
+	if role != GUI && role != QuickPanel && role != Update {
 		return false, errors.New("stale retirement is limited to view roles")
 	}
 	info, err := identity(dir, role)
@@ -559,6 +591,19 @@ func LaunchEnv(ctx context.Context, dir, socket string, role Role, environment [
 		return existing, nil
 	} else if !errors.Is(err, ErrUnavailable) {
 		return Info{}, err
+	}
+	if role == Tray {
+		unlock, err := HoldUpdateInstallation(ctx, dir)
+		if err != nil {
+			return Info{}, err
+		}
+		defer unlock()
+		// Another launcher can create the tray while we wait for the lock.
+		if existing, err := Probe(ctx, dir, role); err == nil {
+			return existing, nil
+		} else if !errors.Is(err, ErrUnavailable) {
+			return Info{}, err
+		}
 	}
 	program, err := os.Executable()
 	if err != nil {

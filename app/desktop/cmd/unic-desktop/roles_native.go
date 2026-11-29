@@ -11,10 +11,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	"github.com/egoist/mygo/plugins/updater"
-	"github.com/egoist/mygo/plugins/updater/native"
 
-	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
@@ -22,7 +19,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
-	"github.com/uniclipboard/unic/internal/desktopupdate"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -57,6 +53,8 @@ func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
 		return runGUI(settings)
 	case desktopprocess.QuickPanel:
 		return runPanel(settings)
+	case desktopprocess.Update:
+		return runUpdate(settings)
 	default:
 		return errors.New("unknown desktop role")
 	}
@@ -83,54 +81,36 @@ func runTray(settings *config.Manager) error {
 	reporter := startRoleResourceReporter(ctx, "tray", r.socket, settings, "background")
 	defer reporter.Close()
 	configureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
-	program, err := os.Executable()
-	if err != nil {
-		return err
-	}
-	updateOwner := appupdates.Owner(program)
-	updatesSupported := appupdates.PublicKey != "" && updateOwner == "direct"
+	updateOwner, updateIdentity := installedDesktopUpdate()
 	r.mu.Lock()
-	r.state.Updates = updateStatus{Supported: updatesSupported, Owner: updateOwner}
+	r.state.Updates = updateStatus{Supported: updateIdentity != nil, Owner: updateOwner}
 	r.mu.Unlock()
-	if updatesSupported {
-		var source mygo.UpdateSource = &appupdates.Source{
-			Base:           appupdates.FeedBase,
-			Target:         runtime.GOOS + "-" + runtime.GOARCH,
-			Key:            appupdates.PublicKey,
-			CurrentVersion: mygo.App.Version(),
-			Channel:        func() string { return settings.Current().Desktop.UpdateChannel },
-			Language:       func() string { return settings.Current().Desktop.Language },
+	r.updateIdentity = updateIdentity
+	if updateIdentity != nil {
+		r.checkUpdates = func() {
+			nativeAsync(func(ctx context.Context) error { return openDesktopUpdate(ctx, r.dir, r.socket) })
 		}
-		if runtime.GOOS == "darwin" {
-			source = &desktopupdate.DaemonSource{Client: api.NewClient(r.socket), CurrentVersion: mygo.App.Version(), Key: appupdates.PublicKey}
-		}
-		mygo.Updater.SetSource(&desktopUpdateSource{runtime: r, UpdateSource: source})
-		mygo.Use(native.Plugin)
-		checkDesktopUpdates = updater.CheckForUpdates
-		readUpdateStatus := func() updateStatus {
-			return updateStatus{
-				Supported:          true,
-				Owner:              updateOwner,
-				AutoCheckUpdate:    updater.AutomaticChecks(),
-				AutoDownloadUpdate: updater.AutomaticDownloads(),
-				AvailableVersion:   updater.AvailableVersion(),
-			}
-		}
-		r.checkUpdates = updater.CheckForUpdates
+		checkDesktopUpdates = r.checkUpdates
 		r.updatePrefs = func(req updatePrefsRequest) updateStatus {
-			if req.AutoCheckUpdate != nil {
-				updater.SetAutomaticChecks(*req.AutoCheckUpdate)
+			ctx, cancel := context.WithTimeout(r.ctx, time.Second)
+			defer cancel()
+			base := updateStatus{Supported: true, Owner: updateOwner}
+			prefs, err := api.NewClient(r.socket).SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{
+				AutoCheckUpdate: req.AutoCheckUpdate, AutoDownloadUpdate: req.AutoDownloadUpdate,
+			})
+			if err != nil {
+				return desktopUpdateStatus(ctx, r.socket, base)
 			}
-			if req.AutoDownloadUpdate != nil {
-				updater.SetAutomaticDownloads(*req.AutoDownloadUpdate)
-			}
-			return readUpdateStatus()
+			return withDesktopUpdateStatus(base, prefs)
 		}
 	}
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 		if ctx.Err() == nil {
 			r.markCloseAllViews()
+			closeCtx, done := context.WithTimeout(ctx, 3*time.Second)
+			_ = r.closeViews(closeCtx, desktopprocess.Update)
+			done()
 		}
 		cancel()
 	})
@@ -257,32 +237,12 @@ func runTray(settings *config.Manager) error {
 				return false, ""
 			}
 		}
-		var stopUpdateChange func()
-		if updatesSupported {
-			syncUpdates := func() {
-				st := updateStatus{
-					Supported:          true,
-					Owner:              updateOwner,
-					AutoCheckUpdate:    updater.AutomaticChecks(),
-					AutoDownloadUpdate: updater.AutomaticDownloads(),
-					AvailableVersion:   updater.AvailableVersion(),
-				}
-				r.mu.Lock()
-				r.state.Updates = st
-				r.mu.Unlock()
-			}
-			syncUpdates()
-			stopUpdateChange = updater.OnChange(syncUpdates)
-		}
 		close(r.nativeReady)
 		trayCtrl := setupTray(ctx, settings.Current().Desktop)
 		stopWake := watchSystemWake(ctx, r.socket)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			if stopWake != nil {
 				stopWake()
-			}
-			if stopUpdateChange != nil {
-				stopUpdateChange()
 			}
 			if stopModifier != nil {
 				stopModifier()

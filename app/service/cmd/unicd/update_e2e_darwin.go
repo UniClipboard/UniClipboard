@@ -5,6 +5,7 @@ package main
 import (
 	"net/url"
 	"os"
+	"time"
 )
 
 func init() {
@@ -14,5 +15,6 @@ func init() {
 			panic("the desktop update fixture requires a loopback feed")
 		}
 		desktopUpdateFeed = feed
+		desktopUpdateInitialDelay = 250 * time.Millisecond
 	}
 }

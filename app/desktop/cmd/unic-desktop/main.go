@@ -66,7 +66,7 @@ func runDesktop(args []string) error {
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
-	role := flags.String("role", "", "tray, gui or quick-panel")
+	role := flags.String("role", "", "tray, gui, quick-panel or update")
 	command := flags.String("command", "", "send a private desktop role command")
 	payload := flags.String("payload", "null", "JSON command payload")
 	if err := flags.Parse(args); err != nil {
@@ -149,6 +149,11 @@ func runDesktop(args []string) error {
 		return err
 	}
 	if backgroundLaunch && selected == "lightweight" && !flow.Required() {
+		unlock, err := desktopprocess.HoldUpdateInstallation(ctx, dir)
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		// A duplicate login/background request must not close an active UI.
 		if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Tray); err == nil {
 			return nil
@@ -174,6 +179,9 @@ func runDesktop(args []string) error {
 		}
 		if useDaemonNotifications {
 			_, _ = api.NewClient(socket).EnableDesktopNotifications(ctx)
+		}
+		if _, identity := installedDesktopUpdate(); identity != nil {
+			registerDesktopUpdate(ctx, socket, *identity)
 		}
 		if owned != nil {
 			return owned.Detach(ctx)

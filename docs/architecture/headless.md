@@ -27,7 +27,7 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: 3520f3a435ad1119604a5fce25d9a380cdc8d429
+verified: 959f68cceb6ab4a48a9ab1e3ef0aab7d5f5e5c19
 ---
 # Headless service and desktop integration
 
@@ -167,7 +167,7 @@ configuration, credentials, databases or history. See section 12 of the
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
-- Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux uses native X11 selection and INCR transfers or Wayland data control. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
+- Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
 - Reconnect establishes a baseline and does not apply disconnected backlog.
 - A lost write result is uncertain and is never automatically retried.

@@ -22,19 +22,6 @@ type Board struct {
 	write func(clip.Snapshot) error
 }
 
-func New() (*Board, error) {
-	if err := checkDesktopSession(); err != nil {
-		return nil, err
-	}
-	if b := platformClipboard(); b != nil {
-		return b, nil
-	}
-	if err := clipboard.Init(); err != nil {
-		return nil, ErrDesktopClipboardUnsupported
-	}
-	return &Board{}, nil
-}
-
 func (b *Board) Read() (clip.Snapshot, error) {
 	if b.read != nil {
 		return b.read()

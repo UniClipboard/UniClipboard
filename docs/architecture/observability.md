@@ -69,7 +69,7 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: d2990068d6501c62c90687f9afdcc1426421174f
+verified: 8819459b9fa699d6dbde1bd5dcb8d2b675b6ab43
 ---
 # Client logs, metrics, traces and product analytics
 
@@ -110,7 +110,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
 - Desktop and mobile diagnostic archives include retained `DEBUG` `sync.connection` records when local debug logging is active. These records cover Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, and network-change handling. They use the local log queue independently of telemetry. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
-- The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. Each record contains only allowlisted categories and the HTTP status when available. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - Local `sync.relay_receive` records show when the HTTP event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - The `download_inline` step records the outcome of a direct object download using an optional authorized live event, as specified by the [hybrid relay contract](../contracts/hybrid-relay-contract.md#33-http-apidirect-to-s3-控制面--区域路由对象存储直传数据面).
 - Idempotent submission waits do not create another commit metric. A send result does not prove receive or apply success.
@@ -121,7 +121,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - The remote log queue is the only asynchronous log SDK queue. A custom processor uses public `sdk/log.Processor` methods, clones accepted records, and batches at most 128 records for the official HTTP exporter.
 - Metrics use the official SDK and a ManualReader. The host worker controls collection and export every 60 seconds. PostHog `/i` endpoints use delta temporality; pathless Collector endpoints retain cumulative temporality. Histograms have fixed second-based boundaries; cardinality is capped at 1024 sets per instrument, and exemplars are disabled.
 - Export attempts have a three-second HTTP timeout and no exporter retries. Logs, metrics, traces and analytics share one two-second shutdown flush budget.
-- All log fields pass an enum allowlist before encoding. Unapproved LogValuer values are never resolved. The log bridge receives a clean background context.
+- Each log event validates its allowlisted fields before encoding. Unapproved LogValuer values are never resolved. The log bridge receives a clean background context.
 - OTel v1.47 merges environment Resource attributes even with `WithResource`. Metrics replace Resource before export. The private logs HTTP transport replaces Resource using the standard OTLP protobuf before sending. Both keep only service name/version, OS type, and architecture.
 - Export failures update local counters and finite error categories. Exporter degradation messages only enter the bounded local path and respect the local level. They are rate-limited and never feed the failing exporter.
 

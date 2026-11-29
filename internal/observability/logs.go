@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"net/netip"
 	"os"
 	"runtime"
 	"sort"
@@ -52,6 +53,11 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 	case "http_status":
 		status, err := strconv.Atoi(v)
 		return a, err == nil && len(v) == 3 && status >= 100 && status <= 599
+	case "blocked_ip":
+		if len(v) <= 39 {
+			ip, err := netip.ParseAddr(v)
+			return a, err == nil && ip.Zone() == "" && ip.Unmap().String() == v
+		}
 	case "relay_trigger":
 		return a, receive && (v == "startup" || v == "reconnect" || v == "chunk_ready")
 	case "transfer_count":
@@ -156,6 +162,9 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			}
 			return true
 		})
+	}
+	if localOnly && (fields["relay_code"] != "address_blocked" || fields["result"] != "failed") {
+		delete(fields, "blocked_ip")
 	}
 	when := r.Time
 	if when.IsZero() {

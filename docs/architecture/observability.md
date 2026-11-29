@@ -17,10 +17,12 @@ paths:
   - engine/submission.go
   - engine/pipeline.go
   - engine/peersend.go
+  - engine/relay.go
   - engine/transfer.go
   - engine/receive.go
   - engine/clipboard.go
   - internal/observability
+  - internal/relayclient
   - internal/procmetrics
   - internal/syncdiag
   - internal/session
@@ -67,7 +69,7 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: 8c32f7731cf21b7c65f27786230bd72d94639743
+verified: c43e97ae2e4bb34b8f6cc81fdc2207d54ee03faa
 ---
 # Client logs, metrics, traces and product analytics
 
@@ -108,6 +110,9 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
 - Desktop and mobile diagnostic archives include retained `DEBUG` `sync.connection` records when local debug logging is active. These records cover Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, and network-change handling. They use the local log queue independently of telemetry. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. Each record contains only allowlisted categories and the HTTP status when available. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- Local `sync.relay_receive` records show when the HTTP event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- The `download_inline` step records the outcome of a direct object download using an optional authorized live event, as specified by the [hybrid relay contract](../contracts/hybrid-relay-contract.md#33-http-apidirect-to-s3-控制面--区域路由对象存储直传数据面).
 - Idempotent submission waits do not create another commit metric. A send result does not prove receive or apply success.
 - Local logs use an asynchronous 1024-record queue, JSON Lines, private files, 4 MiB segments, a 20 MiB combined bound, and seven-day retention. Filesystem operations use `os.Root` under the profile directory.
 - Local and remote log levels are independent. The socket API and CLI support a per-target override lasting 1..3600 whole seconds. Overrides do not survive restart and do not enable uploads. The CLI command is `unic dev logs level`. When the service is a CLI-temporary `unicd` (`--cli-temporary`), setting an override holds the CLI usage lease until expiry, cancellation, reset, replacement or a failed level query. Query and reset return after their response. `unic dev diagnostics telemetry` reads signal state and dropped-record counters.

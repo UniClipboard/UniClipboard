@@ -163,7 +163,7 @@ func (t *toggleTransport) SetBlocked(on bool) {
 	}
 }
 
-func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEnabled bool, relayMaxBytes int64, p plugin.Plugin) *engine.Engine {
+func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEnabled bool, relayMaxBytes int64, p plugin.Plugin, opts engine.Options) *engine.Engine {
 	t.Helper()
 	settings := engine.DefaultSettings()
 	settings.DeviceName = name
@@ -172,17 +172,16 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 		URL:      relayURL,
 		MaxBytes: relayMaxBytes,
 	}
-	dir, err := filepath.EvalSymlinks(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
+	if opts.DataDir == "" {
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		opts.DataDir = dir
 	}
-	eng, err := engine.New(context.Background(), engine.Options{
-		DataDir:  dir,
-		Settings: settings,
-		Plugins: []engine.PluginInstance{
-			{Plugin: p, Builtin: true},
-		},
-	})
+	opts.Settings = settings
+	opts.Plugins = []engine.PluginInstance{{Plugin: p, Builtin: true}}
+	eng, err := engine.New(context.Background(), opts)
 	if err != nil {
 		t.Fatalf("engine.New(%s): %v", name, err)
 	}
@@ -196,7 +195,7 @@ func startRelayTestEngineWithPlugin(t *testing.T, name, relayURL string, relayEn
 
 func startRelayTestEngine(t *testing.T, name, relayURL string, relayEnabled bool, relayMaxBytes int64, tr *toggleTransport) *engine.Engine {
 	t.Helper()
-	return startRelayTestEngineWithPlugin(t, name, relayURL, relayEnabled, relayMaxBytes, tailcat.NewOn(tr))
+	return startRelayTestEngineWithPlugin(t, name, relayURL, relayEnabled, relayMaxBytes, tailcat.NewOn(tr), engine.Options{})
 }
 
 func waitUntil(t *testing.T, timeout time.Duration, desc string, cond func() bool) {
@@ -1297,7 +1296,7 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 		Plugin:           tailcat.NewOn(trA),
 		replacementDelay: 15 * time.Millisecond,
 	}
-	a := startRelayTestEngineWithPlugin(t, "PhoneOfferFlap", ts.URL, true, 20<<20, flapA)
+	a := startRelayTestEngineWithPlugin(t, "PhoneOfferFlap", ts.URL, true, 20<<20, flapA, engine.Options{})
 	b := startRelayTestEngine(t, "MacOfferFlap", ts.URL, true, 20<<20, trB)
 	aID, bID := pairAndConnect(t, a, b)
 

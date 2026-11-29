@@ -9,14 +9,17 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,10 +30,11 @@ const (
 	// DefaultURL is the production official relay endpoint; UNIC_RELAY_URL or settings override it.
 	DefaultURL = "https://relay.uniclipboard.app"
 
-	defaultRequestTimeout = 30 * time.Second
-	defaultStorageTimeout = 60 * time.Second
-	presignRefreshSkew    = 10 * time.Second
-	maxStorageRedirects   = 3
+	defaultRequestTimeout       = 30 * time.Second
+	defaultStorageTimeout       = 60 * time.Second
+	presignRefreshSkew          = 10 * time.Second
+	maxStorageRedirects         = 3
+	maxInlineDownloadGrantBytes = 8 << 10
 )
 
 // Error is a redacted HTTP relay failure mapped to a stable class.
@@ -38,6 +42,9 @@ const (
 type Error struct {
 	Status int
 	Code   string
+
+	// diagnosticCode refines the stable caller-facing Code for local logs.
+	diagnosticCode string
 }
 
 func (e *Error) Error() string {
@@ -64,6 +71,7 @@ type Config struct {
 	HTTPClient           *http.Client
 	SSEClient            *http.Client
 	StorageClient        *http.Client
+	Logger               *slog.Logger
 	AllowLoopbackStorage bool
 	Now                  func() time.Time
 }
@@ -80,6 +88,7 @@ type Client struct {
 	storageOverride   *http.Client
 	directStorageCli  *http.Client
 	proxiedStorageCli *http.Client
+	logger            *slog.Logger
 	now               func() time.Time
 }
 
@@ -114,6 +123,7 @@ func New(cfg Config) (*Client, error) {
 		onAuthFailure:     cfg.OnAuthFailure,
 		allowLoopback:     allowLoopback,
 		storageOverride:   cfg.StorageClient,
+		logger:            cfg.Logger,
 		now:               now,
 	}
 	c.httpCli = c.withControlRedirectGuard(httpCli, defaultRequestTimeout)
@@ -271,7 +281,8 @@ type CreateTransferResponse struct {
 	UploadURLs    []ChunkUploadGrant `json:"upload_urls,omitempty"`
 }
 
-// PresignedDownload is returned by GET .../transfers/{id}/chunks/{index}.
+// PresignedDownload is returned by GET .../transfers/{id}/chunks/{index}
+// or attached to an authenticated chunk-ready event.
 // Callers must never log URL because it carries temporary bearer signatures.
 type PresignedDownload struct {
 	Method      string            `json:"method"`
@@ -298,6 +309,8 @@ type SSEEvent struct {
 	ChunkIndex      *int                  `json:"chunk_index,omitempty"`
 	AvailableBitmap string                `json:"available_bitmap,omitempty"`
 	ExpiresAtMs     int64                 `json:"expires_at_ms,omitempty"`
+	// DownloadGrant is an optional in-memory credential from the event stream.
+	DownloadGrant *PresignedDownload `json:"-"`
 }
 
 func (c *Client) resolveAccessKey() (string, bool) {
@@ -342,9 +355,83 @@ func mapHTTPStatus(status int) error {
 	}
 }
 
+func networkDiagnosticCode(err error) string {
+	var dns *net.DNSError
+	var network net.Error
+	var certificate *tls.CertificateVerificationError
+	var record tls.RecordHeaderError
+	switch {
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &network) && network.Timeout():
+		return "timeout"
+	case errors.As(err, &dns):
+		return "dns"
+	case errors.As(err, &certificate), errors.As(err, &record):
+		return "tls"
+	default:
+		return ""
+	}
+}
+
+func (c *Client) logSendStep(ctx context.Context, step string, logSuccess bool, err error) {
+	if err == nil && !logSuccess {
+		return
+	}
+	logRelayStep(ctx, c.logger, "sync.relay_send", step, "", err)
+}
+
+// LogReceiveStep writes a categorical receive diagnostic. Callers pass only
+// fixed step and result values and allowlisted attributes, never request data.
+// An empty result is inferred from err.
+func LogReceiveStep(ctx context.Context, logger *slog.Logger, step, result string, err error, attrs ...slog.Attr) {
+	logRelayStep(ctx, logger, "sync.relay_receive", step, result, err, attrs...)
+}
+
+func logRelayStep(ctx context.Context, logger *slog.Logger, event, step, result string, err error, extra ...slog.Attr) {
+	if logger == nil {
+		return
+	}
+	code := ""
+	inferred := "succeeded"
+	var relayErr *Error
+	if err != nil {
+		inferred = "failed"
+		switch {
+		case errors.Is(err, context.Canceled):
+			inferred, code = "cancelled", "cancelled"
+		case errors.As(err, &relayErr) && relayErr != nil:
+			code = relayErr.diagnosticCode
+			if code == "" {
+				code = relayErr.Code
+			}
+		default:
+			code = networkDiagnosticCode(err)
+		}
+		if code == "" {
+			code = "unavailable"
+		}
+	}
+	if result == "" {
+		result = inferred
+	}
+	level := slog.LevelDebug
+	if result == "failed" {
+		level = slog.LevelWarn
+	}
+	attrs := make([]slog.Attr, 0, len(extra)+4)
+	attrs = append(attrs, extra...)
+	attrs = append(attrs, slog.String("relay_step", step), slog.String("result", result))
+	if code != "" {
+		attrs = append(attrs, slog.String("relay_code", code))
+	}
+	if relayErr != nil && relayErr.Status >= 100 && relayErr.Status <= 599 {
+		attrs = append(attrs, slog.String("http_status", strconv.Itoa(relayErr.Status)))
+	}
+	logger.LogAttrs(ctx, level, event, attrs...)
+}
+
 func (c *Client) mapControlSendError(ctx context.Context, err error) error {
 	if errors.Is(err, errAdmissionDenied) {
-		return &Error{Code: "unavailable"}
+		return &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
 	}
 	var re *Error
 	if errors.As(err, &re) {
@@ -353,7 +440,7 @@ func (c *Client) mapControlSendError(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	return &Error{Code: "unavailable"}
+	return &Error{Code: "unavailable", diagnosticCode: networkDiagnosticCode(err)}
 }
 
 func (c *Client) do(req *http.Request) (*http.Response, error) {
@@ -369,7 +456,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 			if _, allow := c.resolveAccessKey(); !allow {
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 				_ = resp.Body.Close()
-				return nil, &Error{Code: "unavailable"}
+				return nil, &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
 			}
 			return resp, nil
 		}
@@ -385,7 +472,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 		retryReq, rerr := cloneRequestForRetry(req.WithContext(retryCtx))
 		if rerr != nil {
 			if _, allow := c.resolveAccessKey(); !allow {
-				return nil, &Error{Code: "unavailable"}
+				return nil, &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
 			}
 			return resp, nil
 		}
@@ -504,18 +591,22 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 		}
 		if ip, perr := netip.ParseAddr(host); perr == nil {
 			if !isAllowedStorageIP(ip, allowLoopback) {
-				return nil, &Error{Code: "invalid_storage_url"}
+				return nil, &Error{Code: "invalid_storage_url", diagnosticCode: "address_blocked"}
 			}
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
 		}
 		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
-			return nil, &Error{Code: "unavailable"}
+			code := networkDiagnosticCode(err)
+			if code == "" {
+				code = "dns"
+			}
+			return nil, &Error{Code: "unavailable", diagnosticCode: code}
 		}
 		var allowed []netip.Addr
 		for _, ip := range ips {
 			if !isAllowedStorageIP(ip, allowLoopback) {
-				return nil, &Error{Code: "invalid_storage_url"}
+				return nil, &Error{Code: "invalid_storage_url", diagnosticCode: "address_blocked"}
 			}
 			allowed = append(allowed, ip.Unmap())
 		}
@@ -567,11 +658,11 @@ func (c *Client) newStorageHTTPClient(useProxy bool) *http.Client {
 		Transport: tr,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
 			if len(via) >= maxStorageRedirects {
-				return &Error{Code: "unavailable"}
+				return &Error{Code: "unavailable", diagnosticCode: "redirect_blocked"}
 			}
 			// Never follow redirects on PUT uploads.
 			if len(via) > 0 && via[0].Method != http.MethodGet && via[0].Method != http.MethodHead {
-				return &Error{Code: "invalid_storage_url"}
+				return &Error{Code: "invalid_storage_url", diagnosticCode: "redirect_blocked"}
 			}
 			if _, err := c.validateStorageURL(req.URL.String()); err != nil {
 				return err
@@ -599,7 +690,7 @@ func (c *Client) doStorage(req *http.Request) (*http.Response, error) {
 		if errors.As(err, &re) {
 			return nil, re
 		}
-		return nil, &Error{Code: "unavailable"}
+		return nil, &Error{Code: "unavailable", diagnosticCode: networkDiagnosticCode(err)}
 	}
 	return resp, nil
 }
@@ -659,7 +750,8 @@ func (c *Client) RevokeSender(ctx context.Context, owner relaycrypto.Signer, mai
 
 // CreateTransfer announces a transfer (single-chunk or multi-chunk) with its
 // signed outer envelope and receives inline presigned PUT grants.
-func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope) (CreateTransferResponse, error) {
+func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope) (_ CreateTransferResponse, err error) {
+	defer func() { c.logSendStep(ctx, "transfer_create", true, err) }()
 	body, err := json.Marshal(env)
 	if err != nil {
 		return CreateTransferResponse{}, err
@@ -682,16 +774,17 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	}
 	var out CreateTransferResponse
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&out); err != nil {
-		return CreateTransferResponse{}, &Error{Code: "unavailable"}
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	if out.UploadMode != "presigned" {
-		return CreateTransferResponse{}, &Error{Code: "unavailable"}
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	return out, nil
 }
 
 // RequestChunkUploadURL issues or refreshes a short-lived presigned PUT URL for chunk index.
-func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (ChunkUploadGrant, error) {
+func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (_ ChunkUploadGrant, err error) {
+	defer func() { c.logSendStep(ctx, "upload_grant", index == 0, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/upload-url", mailboxID, transferID, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
@@ -709,7 +802,7 @@ func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryT
 	}
 	var grant ChunkUploadGrant
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&grant); err != nil {
-		return ChunkUploadGrant{}, &Error{Code: "unavailable"}
+		return ChunkUploadGrant{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	grant.Index = index
 	if grant.URL == "" {
@@ -719,7 +812,8 @@ func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryT
 }
 
 // CommitChunk notifies the relay control plane that chunk index was uploaded to S3.
-func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) error {
+func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (err error) {
+	defer func() { c.logSendStep(ctx, "chunk_commit", index == 0, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/commit", mailboxID, transferID, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
@@ -738,7 +832,9 @@ func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, tran
 	return nil
 }
 
-func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGrant, ciphertext []byte) error {
+func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGrant, ciphertext []byte, logSuccess bool) (err error) {
+	step := "storage_url"
+	defer func() { c.logSendStep(ctx, step, logSuccess, err) }()
 	method := strings.ToUpper(strings.TrimSpace(grant.Method))
 	if method == "" {
 		method = http.MethodPut
@@ -754,6 +850,8 @@ func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGran
 	if err != nil {
 		return &Error{Code: "invalid_storage_url"}
 	}
+	c.logSendStep(ctx, step, logSuccess, nil)
+	step = "object_put"
 	req.ContentLength = int64(len(ciphertext))
 	applySafeStorageHeaders(req.Header, grant.Headers)
 
@@ -787,6 +885,7 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 	var effective ChunkUploadGrant
 	if usedCached {
 		effective = *grant
+		c.logSendStep(ctx, "upload_grant", index == 0, nil)
 	} else {
 		var err error
 		effective, err = c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
@@ -795,14 +894,14 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 		}
 	}
 
-	if err := c.uploadToPresignedURL(ctx, effective, ciphertext); err != nil {
+	if err := c.uploadToPresignedURL(ctx, effective, ciphertext, index == 0); err != nil {
 		var re *Error
 		if usedCached && errors.As(err, &re) && (re.Status == http.StatusForbidden || re.Status == http.StatusUnauthorized) {
 			fresh, rerr := c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
 			if rerr != nil {
 				return rerr
 			}
-			if err = c.uploadToPresignedURL(ctx, fresh, ciphertext); err != nil {
+			if err = c.uploadToPresignedURL(ctx, fresh, ciphertext, index == 0); err != nil {
 				return err
 			}
 		} else {
@@ -874,6 +973,36 @@ func (c *Client) DownloadChunk(ctx context.Context, owner relaycrypto.Signer, ma
 	if pd.Size > maxBytes {
 		return nil, &Error{Code: "limit_exceeded"}
 	}
+	return c.downloadPresignedChunk(ctx, &pd, maxBytes)
+}
+
+func (c *Client) usableDownloadGrant(grant *PresignedDownload) bool {
+	return grant != nil &&
+		strings.EqualFold(strings.TrimSpace(grant.Method), http.MethodGet) &&
+		strings.TrimSpace(grant.URL) != "" &&
+		grant.ExpiresAtMs > 0 && grant.ExpiresAtMs > c.now().UnixMilli() &&
+		grant.Size > 0
+}
+
+// DownloadGrantedChunk downloads ciphertext directly using a live event grant.
+func (c *Client) DownloadGrantedChunk(ctx context.Context, grant *PresignedDownload, maxBytes int64) ([]byte, error) {
+	if !c.usableDownloadGrant(grant) {
+		return nil, &Error{Code: "invalid_storage_url"}
+	}
+	if maxBytes <= 0 || grant.Size > maxBytes {
+		return nil, &Error{Code: "limit_exceeded"}
+	}
+	data, err := c.downloadPresignedChunk(ctx, grant, grant.Size)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) != grant.Size {
+		return nil, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	return data, nil
+}
+
+func (c *Client) downloadPresignedChunk(ctx context.Context, pd *PresignedDownload, maxBytes int64) ([]byte, error) {
 	parsed, err := c.validateStorageURL(pd.URL)
 	if err != nil {
 		return nil, err
@@ -951,7 +1080,8 @@ func (c *Client) DeleteTransferAsOwner(ctx context.Context, owner relaycrypto.Si
 }
 
 // DeleteTransferAsSender cancels and cleans up an in-flight upload on behalf of the sender.
-func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
+func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) (err error) {
+	defer func() { c.logSendStep(ctx, "transfer_cleanup", true, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.origin+path, nil)
 	if err != nil {
@@ -972,7 +1102,26 @@ func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, delivery
 
 // SubscribeEvents streams SSE mailbox events until ctx is cancelled, the stream
 // ends, or onEvent returns a non-nil error.
-func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) error {
+func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) (err error) {
+	var connected, closed bool
+	var lastHeartbeat time.Time
+	LogReceiveStep(ctx, c.logger, "sse_connect", "started", nil)
+	defer func() {
+		if !connected {
+			LogReceiveStep(ctx, c.logger, "sse_connect", "", err)
+			return
+		}
+		var attrs []slog.Attr
+		if !lastHeartbeat.IsZero() {
+			attrs = append(attrs, slog.String("heartbeat_age_ms", strconv.FormatInt(time.Since(lastHeartbeat).Milliseconds(), 10)))
+		}
+		if closed {
+			attrs = append(attrs, slog.String("relay_code", "eof"))
+			LogReceiveStep(ctx, c.logger, "sse_disconnect", "closed", nil, attrs...)
+			return
+		}
+		LogReceiveStep(ctx, c.logger, "sse_disconnect", "", err, attrs...)
+	}()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/events", mailboxID)
 	openStream := func(attempt *controlAttemptState) (*http.Response, error) {
 		attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
@@ -1007,7 +1156,7 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		rotated := c.onAuthFailure(ctx, attempt.presented)
 		if !rotated {
 			if _, allow := c.resolveAccessKey(); !allow {
-				return &Error{Code: "unavailable"}
+				return &Error{Code: "unavailable", diagnosticCode: "auth_unavailable"}
 			}
 			return mapHTTPStatus(http.StatusUnauthorized)
 		}
@@ -1025,6 +1174,8 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return mapHTTPStatus(resp.StatusCode)
 	}
+	connected = true
+	LogReceiveStep(ctx, c.logger, "sse_connect", "", nil)
 
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
@@ -1035,17 +1186,30 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			curID, curEvent = "", ""
 			return nil
 		}
-		var ev SSEEvent
-		if err := json.Unmarshal(dataBuf.Bytes(), &ev); err != nil {
+		var wireEvent struct {
+			SSEEvent
+			DownloadGrant json.RawMessage `json:"download_grant"`
+		}
+		if err := json.Unmarshal(dataBuf.Bytes(), &wireEvent); err != nil {
+			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
 			dataBuf.Reset()
 			curID, curEvent = "", ""
 			return nil
 		}
+		ev := wireEvent.SSEEvent
 		if ev.ID == "" {
 			ev.ID = curID
 		}
 		if ev.Event == "" {
 			ev.Event = curEvent
+		}
+		rawGrant := wireEvent.DownloadGrant
+		if ev.Event == "chunk_ready" && ev.ChunkIndex != nil && *ev.ChunkIndex == 0 &&
+			len(rawGrant) > 0 && len(rawGrant) <= maxInlineDownloadGrantBytes {
+			var grant PresignedDownload
+			if json.Unmarshal(rawGrant, &grant) == nil && c.usableDownloadGrant(&grant) {
+				ev.DownloadGrant = &grant
+			}
 		}
 		dataBuf.Reset()
 		curID, curEvent = "", ""
@@ -1064,6 +1228,10 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			continue
 		}
 		if strings.HasPrefix(line, ":") {
+			if c.logger != nil && strings.TrimSpace(line[1:]) == "keepalive" {
+				lastHeartbeat = time.Now()
+				LogReceiveStep(ctx, c.logger, "sse_heartbeat", "", nil)
+			}
 			continue
 		}
 		if strings.HasPrefix(line, "id:") {
@@ -1081,7 +1249,11 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return &Error{Code: "unavailable"}
+		code := networkDiagnosticCode(err)
+		if code == "" {
+			code = "stream_read"
+		}
+		return &Error{Code: "unavailable", diagnosticCode: code}
 	}
 	if err := flush(); err != nil {
 		return err
@@ -1089,5 +1261,6 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	closed = true
 	return errors.New("relay: event stream ended")
 }

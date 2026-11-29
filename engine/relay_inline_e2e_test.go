@@ -41,7 +41,6 @@ type inlineE2EProxy struct {
 	rejectInlineAsLegacy    bool
 	rejectInlineStatus      int
 	rejectInlineBody        string
-	stripReceiverInlineSSE  bool
 	dropNextAnnounceSSE     bool
 	corruptNextInlineSSE    bool
 	raceCatchUpWithAnnounce bool
@@ -90,7 +89,6 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rejectLegacy := p.rejectInlineAsLegacy
 	rejectStatus := p.rejectInlineStatus
 	rejectBody := p.rejectInlineBody
-	stripSSE := p.stripReceiverInlineSSE
 	dropSSE := p.dropNextAnnounceSSE
 	corruptSSE := p.corruptNextInlineSSE
 	chunkDelay := p.chunkGetDelay
@@ -145,12 +143,6 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if isEvents {
-		if stripSSE && r.URL.Query().Get("inline") == "1" {
-			// Simulate legacy receiver: remove ?inline=1 on the wire while keeping server verifyOwner aligned
-			// only when proxy isn't changing signed path; instead open a companion legacy SSE or reject?
-			// Wait: OwnerAuth signs r.URL.RequestURI()! Rewriting URL breaks OwnerAuth signature!
-			// So legacy receiver is simulated via a dedicated raw subscriber or relayserver test hook.
-		}
 		iw := &inlineSSEInterceptWriter{
 			ResponseWriter: w,
 			proxy:          p,
@@ -838,8 +830,9 @@ func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 	if err := legacyRecvCli.AckTransfer(ctx, recipientID, mb, tid); err != nil {
 		t.Fatal(err)
 	}
-	if proxy.s3Puts.Load() != 1 || proxy.s3Gets.Load() != 1 || proxy.s3Deletes.Load() != 0 {
-		// Note: srv.deleteTransferObjectsLocked deletes from in-memory map without HTTP /_s3/ DELETE.
+	// The reference server removes stored objects from its in-memory map.
+	if puts, gets, deletes := proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(); puts != 1 || gets != 1 || deletes != 0 {
+		t.Fatalf("legacy receiver object requests: PUT=%d GET=%d DELETE=%d, want 1, 1, 0", puts, gets, deletes)
 	}
 
 	// 2. Server with InlineMaxBytes: 0 downgrades Engine short text cleanly to presigned S3.

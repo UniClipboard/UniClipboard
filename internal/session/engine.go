@@ -52,9 +52,9 @@ type Transport interface {
 }
 
 type Config struct {
-	Observer       syncdiag.Observer
-	Transport      Transport
-	Logf           func(format string, args ...any)
+	Observer             syncdiag.Observer
+	Transport            Transport
+	Logf                 func(format string, args ...any)
 	ProbeTimeout         time.Duration // optional override for ping liveness timeout (defaults to 4s)
 	AckTimeout           time.Duration // optional override for clip_ack wait timeout (defaults to 30s)
 	DisableClipAck       bool          // test-only: omit "clip_ack" from wire.Hello.Caps to exercise legacy peers
@@ -954,23 +954,23 @@ type session struct {
 
 	peerRuntimeGeneration uint64
 
-	wlock           chan struct{} // buffered(1), serializes wire writes with cancellation support
-	bodyActive      atomic.Bool
-	lastRxUnixNs    atomic.Int64
-	lastTxUnixNs    atomic.Int64
-	reconnectProbe  bool // protected by b.publication
-	probeMu         sync.Mutex
-	probes          map[string]chan struct{}
-	pongSem         chan struct{}
-	pongWG          sync.WaitGroup
-	clipAckCap      bool
-	ackMu           sync.Mutex
-	ackWaiters      map[string]chan string
-	ackPending      map[string]chan string
-	earlyAcks       map[string]earlyAckEntry
-	ackQueue        chan wire.ClipAck
-	relayProfileCap bool
-	relayWake       chan struct{}
+	wlock            chan struct{} // buffered(1), serializes wire writes with cancellation support
+	bodyActive       atomic.Bool
+	lastRxUnixNs     atomic.Int64
+	lastTxUnixNs     atomic.Int64
+	reconnectProbe   bool // protected by b.publication
+	probeMu          sync.Mutex
+	probes           map[string]chan struct{}
+	pongSem          chan struct{}
+	pongWG           sync.WaitGroup
+	clipAckCap       bool
+	ackMu            sync.Mutex
+	ackWaiters       map[string]chan string
+	ackPending       map[string]chan string
+	earlyAcks        map[string]earlyAckEntry
+	ackQueue         chan wire.ClipAck
+	relayProfileCap  bool
+	relayWake        chan struct{}
 	relayHandoffCap  bool
 	handoffMu        sync.Mutex
 	handoffWaiters   map[string]chan plugin.RelayHandoffAck
@@ -980,11 +980,11 @@ type session struct {
 	chunkAckMu       sync.Mutex
 	chunkAckWaiters  map[string]chan plugin.RelayChunkAck
 	chunkAckQueue    chan wire.RelayChunkAck
-	link            peerLinkCache // guarded by b.mu
-	done            chan struct{}
-	exited          chan struct{} // closed when serving ended and the Engine was told
-	once            sync.Once
-	seq             uint64 // last event sequence sent
+	link             peerLinkCache // guarded by b.mu
+	done             chan struct{}
+	exited           chan struct{} // closed when serving ended and the Engine was told
+	once             sync.Once
+	seq              uint64 // last event sequence sent
 }
 
 func (s *session) isDone() bool {

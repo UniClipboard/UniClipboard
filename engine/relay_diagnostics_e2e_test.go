@@ -166,6 +166,32 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			t.Errorf("missing successful %s diagnostic", step)
 		}
 	}
+	var prepared, httpMeasured bool
+	for _, record := range records {
+		if record["result"] != "succeeded" || record["level"] != "DEBUG" {
+			continue
+		}
+		var fields []string
+		switch record["relay_step"] {
+		case "transfer_create":
+			fields = []string{"queue_us", "prepare_checks_us", "prepare_open_us", "prepare_encrypt_us", "request_build_us", "request_http_us", "response_decode_us", "duration_us"}
+			prepared = true
+		case "transfer_create_http":
+			fields = []string{"duration_us", "get_conn_us", "request_write_us", "response_wait_us", "response_headers_us"}
+			httpMeasured = true
+			if record["http_attempt"] != "1" || record["http_status"] != "200" {
+				t.Errorf("unexpected create HTTP attempt: %v", record)
+			}
+		}
+		for _, field := range fields {
+			if _, err := strconv.ParseUint(record[field], 10, 63); err != nil {
+				t.Errorf("missing or invalid %s on %s: %q", field, record["relay_step"], record[field])
+			}
+		}
+	}
+	if !prepared || !httpMeasured {
+		t.Errorf("missing local prepare or HTTP timing: prepared=%t http=%t", prepared, httpMeasured)
+	}
 }
 
 func TestRelayReceiveDiagnosticsE2E(t *testing.T) {

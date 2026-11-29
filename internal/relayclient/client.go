@@ -450,14 +450,22 @@ func (c *Client) mapControlSendError(ctx context.Context, err error) error {
 }
 
 func (c *Client) do(req *http.Request) (*http.Response, error) {
+	return c.doControl(req, nil)
+}
+
+func (c *Client) doControl(req *http.Request, timing *createTiming) (*http.Response, error) {
 	attempt := &controlAttemptState{}
 	req = req.WithContext(context.WithValue(req.Context(), controlAttemptCtxKey{}, attempt))
-	resp, err := c.httpCli.Do(req)
+	resp, err := c.doControlAttempt(req, timing, "1")
 	if err != nil {
 		return nil, c.mapControlSendError(req.Context(), err)
 	}
 	if resp.StatusCode == http.StatusUnauthorized && c.onAuthFailure != nil && (req.Body == nil || req.GetBody != nil) {
+		refreshStarted := time.Now()
 		rotated := c.onAuthFailure(req.Context(), attempt.presented)
+		if timing != nil {
+			timing.attrs = append(timing.attrs, durationAttr("auth_refresh_us", time.Since(refreshStarted)))
+		}
 		if !rotated {
 			if _, allow := c.resolveAccessKey(); !allow {
 				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
@@ -482,7 +490,7 @@ func (c *Client) do(req *http.Request) (*http.Response, error) {
 			}
 			return resp, nil
 		}
-		resp2, err2 := c.httpCli.Do(retryReq)
+		resp2, err2 := c.doControlAttempt(retryReq, timing, "2")
 		if err2 != nil {
 			if errors.Is(err2, errRetryNotEligible) {
 				return resp, nil
@@ -764,8 +772,19 @@ func (c *Client) RevokeSender(ctx context.Context, owner relaycrypto.Signer, mai
 
 // CreateTransfer announces a transfer (single-chunk or multi-chunk) with its
 // signed outer envelope and receives inline presigned PUT grants.
-func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope) (_ CreateTransferResponse, err error) {
-	defer func() { c.logSendStep(ctx, "transfer_create", true, err) }()
+func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
+	var timing *createTiming
+	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
+		timing = newCreateTiming(prepare)
+	}
+	defer func() {
+		if timing != nil {
+			timing.attrs = append(timing.attrs, durationAttr("duration_us", time.Since(timing.started)))
+			logRelayStep(ctx, c.logger, "sync.relay_send", "transfer_create", "", err, timing.attrs...)
+			return
+		}
+		c.logSendStep(ctx, "transfer_create", true, err)
+	}()
 	body, err := json.Marshal(env)
 	if err != nil {
 		return CreateTransferResponse{}, err
@@ -777,9 +796,20 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Authorization", "Bearer "+deliveryToken)
-	resp, err := c.do(req)
+	httpStarted := time.Now()
+	resp, err := c.doControl(req, timing)
+	if timing != nil {
+		timing.attrs = append(timing.attrs,
+			durationAttr("request_build_us", httpStarted.Sub(timing.started)),
+			durationAttr("request_http_us", time.Since(httpStarted)))
+	}
 	if err != nil {
 		return CreateTransferResponse{}, err
+	}
+	if timing != nil {
+		if ray := c.responseRay(resp); ray != "" {
+			timing.attrs = append(timing.attrs, slog.String("relay_ray", ray))
+		}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
@@ -787,7 +817,12 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 		return CreateTransferResponse{}, mapHTTPStatus(resp.StatusCode)
 	}
 	var out CreateTransferResponse
-	if err := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&out); err != nil {
+	decodeStarted := time.Now()
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&out)
+	if timing != nil {
+		timing.attrs = append(timing.attrs, durationAttr("response_decode_us", time.Since(decodeStarted)))
+	}
+	if decodeErr != nil {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	if out.UploadMode != "presigned" {

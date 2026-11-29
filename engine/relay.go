@@ -1612,7 +1612,8 @@ func (b *peerProcBackend) wakePeer(peerID string) {
 	}
 }
 
-func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost) (relaySendResult, error) {
+func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
+	started := time.Now()
 	e := b.e
 	cli, _, _, ok := e.relay.snapshotClient()
 	if !ok {
@@ -1639,6 +1640,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	if lerr := checkLimits(plan.view.set, lim); lerr != nil {
 		return relaySendResult{}, lerr
 	}
+	checked := time.Now()
 
 	// Open all parts upfront so source_changed is detected before upload starts.
 	hs := make([]io.ReadCloser, len(plan.view.set.parts))
@@ -1663,6 +1665,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		}
 		hs[i] = rc
 	}
+	opened := time.Now()
 
 	hdrBytes, err := relaycrypto.EncodePlaintextHeader(plan.clip)
 	if err != nil {
@@ -1737,7 +1740,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 
 	// Direct-to-S3 unified creation: announce envelope and receive inline presigned PUT grants.
-	createResp, err := cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env)
+	createResp, err := cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, &relayclient.CreatePreparation{
+		Queue: started.Sub(queued), Checks: checked.Sub(started), Open: opened.Sub(checked), Encrypt: time.Since(opened),
+	})
 	if err != nil {
 		return relaySendResult{}, err
 	}

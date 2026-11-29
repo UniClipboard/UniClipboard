@@ -299,22 +299,23 @@ image file. The field is optional and defaults to false. See the
 
 ### Marketplace catalog
 
-The Desktop marketplace reads a version-1 static JSON catalog from
-`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
-`UNIC_PLUGIN_REGISTRY_URL` overrides this URL. An empty value, `off` or `none`
-selects the bundled catalog without network access. Remote URLs require HTTPS;
-HTTP is accepted only for loopback test servers.
+The Desktop marketplace and CLI installer default to the official mirror
+`https://plugins.uniclipboard.app` (deployed from
+`UniClipboard/unic-plugins/mirror/`). Set `plugins.mirror_url` in `config.toml`
+to a custom mirror or explicitly set it to an empty string for direct GitHub
+access. Changes apply without a service restart. `UNIC_PLUGIN_MIRROR_URL`
+overrides the config. An empty value, `off` or `none` disables the mirror.
+Mirror URLs require HTTPS without userinfo, a query or a fragment. HTTP is
+accepted only for loopback test servers.
 
-An optional mirror base URL may be configured via `plugins.mirror_url` in
-`config.toml` or overridden by `UNIC_PLUGIN_MIRROR_URL` (`off` or `none`
-disables a configured mirror and forces direct GitHub access). The official
-mirror preset is `https://plugins.uniclipboard.app` (deployed from
-`UniClipboard/unic-plugins/mirror/`). Mirror URLs require HTTPS (HTTP is
-accepted only for loopback test servers) with no userinfo, query or fragment,
-and apply immediately without restarting the service. When `UNIC_PLUGIN_REGISTRY_URL`
-is unset and a mirror is configured, the service requests `<mirror>/registry.json`
-first and falls back to the default GitHub registry URL on failure before
-falling back to cache or the bundled catalog.
+The Desktop marketplace requests the version-1 catalog at
+`<mirror>/registry.json` when a mirror is active. On failure, or when the mirror
+is disabled, it uses the GitHub registry at
+`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
+If both remote sources are unavailable, it uses the cache or bundled catalog.
+`UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
+`off` or `none` selects the bundled catalog without network access. Remote
+catalog URLs require HTTPS. HTTP is accepted only for loopback test servers.
 
 For plugin installation (`unic plugin install` and `/v1/plugins/install`), an
 active mirror routes `api.github.com`, `codeload.github.com` and `github.com`

@@ -18,11 +18,7 @@ import (
 	"time"
 )
 
-const (
-	archiveLimit = 128 << 20
-	// DefaultMirrorURL is the official static plugin marketplace mirror.
-	DefaultMirrorURL = "https://plugins.uniclipboard.app"
-)
+const archiveLimit = 128 << 20
 
 var githubPath = regexp.MustCompile(`^/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
 var errAssetMissing = errors.New("GitHub asset not found")

@@ -515,15 +515,15 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	}
 	tt.Scroll(640, 420, 0, 600)
 	tt.Advance(100 * time.Millisecond)
-	if err := tt.Click("直连 GitHub"); err != nil {
-		t.Fatalf("click 直连 GitHub: %v", err)
+	if err := tt.Click("官方镜像"); err != nil {
+		t.Fatalf("open default official mirror selector: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	saveShot("02-mirror-source-dropdown.png")
 
-	// Step 3: Select Official mirror and confirm config persistence.
-	if err := tt.Click("官方镜像"); err != nil {
-		t.Fatalf("select official mirror: %v", err)
+	// Step 3: Select direct GitHub and confirm config persistence.
+	if err := tt.Click("直连 GitHub"); err != nil {
+		t.Fatalf("select direct GitHub: %v", err)
 	}
 	saveDeadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(saveDeadline) {
@@ -532,7 +532,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 		mu.Lock()
 		saved := cfgState.Config.Plugins.MirrorURL
 		mu.Unlock()
-		if saved == officialPluginMirrorURL && !d.live.busy {
+		if saved == "" && !d.live.busy {
 			break
 		}
 		time.Sleep(15 * time.Millisecond)
@@ -540,11 +540,11 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	mu.Lock()
 	gotMirror := cfgState.Config.Plugins.MirrorURL
 	mu.Unlock()
-	if gotMirror != officialPluginMirrorURL {
-		t.Fatalf("saved mirror_url = %q, want %q", gotMirror, officialPluginMirrorURL)
+	if gotMirror != "" {
+		t.Fatalf("saved mirror_url = %q, want empty for direct GitHub", gotMirror)
 	}
 	tt.Advance(250 * time.Millisecond)
-	saveShot("03-mirror-selected-official.png")
+	saveShot("03-mirror-selected-direct.png")
 }
 
 func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {

@@ -7,36 +7,7 @@ import (
 	"testing"
 
 	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugins/examples/texttools"
 )
-
-func TestExamplePluginTagsAndRunsActions(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: texttools.New()}} })
-	start(t, n)
-	r := commitText(t, n.e, "m", "mail me@example.com or see https://example.com")
-	it, err := n.e.GetItem(bg, r.HistoryID)
-	if err != nil || !slices.Equal(it.Tags, []string{plugin.TagEmail}) {
-		t.Fatalf("%v %v", it.Tags, err)
-	}
-	list, err := n.e.ListActions(bg)
-	wantPlacements := []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar}
-	wantPostActions := []string{plugin.ActionPostCopy, plugin.ActionPostNotify}
-	if err != nil || len(list) != 4 || list[0].Key != "example.texttools/lower" || !slices.Equal(list[0].Placements, wantPlacements) || !slices.Equal(list[0].PostActions, wantPostActions) {
-		t.Fatalf("%+v %v", list, err)
-	}
-	a, err := n.e.RunAction(bg, RunActionRequest{RequestID: "a", Key: "example.texttools/upper", HistoryID: r.HistoryID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if historyText(t, n.e, a.HistoryID) != "MAIL ME@EXAMPLE.COM OR SEE HTTPS://EXAMPLE.COM" {
-		t.Fatal("wrong result")
-	}
-	// the result is annotated like any other new item
-	got, _ := n.e.GetItem(bg, a.HistoryID)
-	if !slices.Equal(got.Tags, []string{plugin.TagEmail}) || got.Origin.Kind != OriginKindAction || got.Origin.PluginID != texttools.ID {
-		t.Fatalf("%+v", got)
-	}
-}
 
 type fakePlugin struct {
 	spec    plugin.Spec

@@ -133,7 +133,7 @@ Text tools and content classification expose enablement and processor failure po
 
 In Settings > Plugins > Content classification, select Add rule. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
 
-Under Default regular expression rules, use the individual switches for Color, Version number, UUID and IPv4 address. These rules start enabled. Each matches the entire text after trimming surrounding whitespace. Restart the service to apply switch changes.
+Under Default regular expression rules, use the individual switches for Color, Version number, UUID, IPv4 address and File path. These rules start enabled. Each matches the entire text after trimming surrounding whitespace. Restart the service to apply switch changes.
 
 For Lua rules, copy the [Lua tagging example](../../plugins/examples/lua/emailtag) into `$UNIC_HOME/plugins/lua/<plugin-id>/` as `spec.toml` and `main.lua`. Give the manifest and script the same unique plugin ID. Change the script's `process` function to check `ctx.item` and call `ctx:add_tag("your-label")` when it matches. Add the ID to the `[plugins]` section's `lua` list in `config.toml` and restart the service. Subsequent script edits take effect through the local Lua watcher. See the [Lua processor interface](../../docs/contracts/plugin-contract.md#4-处理上下文).
 

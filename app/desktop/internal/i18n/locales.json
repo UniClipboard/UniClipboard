@@ -611,6 +611,12 @@
     "pt-BR": "Endereço IPv4",
     "ru": "Адрес IPv4"
   },
+  "文件路径": {
+    "en": "File path",
+    "ja": "ファイルパス",
+    "pt-BR": "Caminho do arquivo",
+    "ru": "Путь к файлу"
+  },
   "正则规则": {
     "en": "Regular expression rules",
     "ja": "正規表現ルール",

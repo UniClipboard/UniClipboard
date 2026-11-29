@@ -40,6 +40,7 @@ func builtinTags() []historyTag {
 		{id: plugin.TagVersion, name: "版本号", color: "gray", builtin: true},
 		{id: plugin.TagUUID, name: "UUID", color: "gray", builtin: true},
 		{id: plugin.TagIPv4, name: "IPv4 地址", color: "gray", builtin: true},
+		{id: plugin.TagPath, name: "文件路径", color: "gray", builtin: true},
 	}
 }
 func (d *viewState) projectTags(ids []string) {

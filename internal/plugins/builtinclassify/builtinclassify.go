@@ -31,11 +31,26 @@ type compiledRule struct {
 	tag     string
 }
 
+// Match path syntax independently of the host OS. Quotes can wrap the entire
+// path, as in Windows Explorer's Copy as path output.
+const (
+	unixPathPart = `[^/"\p{Cc}\p{Zl}\p{Zp}]+`
+	unixPath     = `(?:/|\.{1,2}/|~/)(?:` + unixPathPart + `(?:/` + unixPathPart + `)*/?)?`
+
+	windowsPathPart = `[^/\\:"<>|?*\p{Cc}\p{Zl}\p{Zp}]+`
+	windowsPathTail = windowsPathPart + `(?:[/\\]` + windowsPathPart + `)*[/\\]?`
+	windowsLocal    = `(?:[A-Za-z]:[/\\]|\.{1,2}\\)(?:` + windowsPathTail + `)?`
+	windowsUNC      = `(?:\\\\|//)[\p{L}\p{N}_-][\p{L}\p{N}_.-]*[/\\]` + windowsPathTail
+
+	filePath = `(?:` + unixPath + `|` + windowsLocal + `|` + windowsUNC + `)`
+)
+
 var defaultRules = [...]compiledRule{
 	{tag: plugin.TagColor, pattern: regexp.MustCompile(`(?i)^#[0-9a-f]{6}([0-9a-f]{2})?$`)},
 	{tag: plugin.TagVersion, pattern: regexp.MustCompile(`^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$`)},
 	{tag: plugin.TagUUID, pattern: regexp.MustCompile(`(?i)^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)},
 	{tag: plugin.TagIPv4, pattern: regexp.MustCompile(`^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$`)},
+	{tag: plugin.TagPath, pattern: regexp.MustCompile(`^(?:` + filePath + `|"` + filePath + `")$`)},
 }
 
 // DefaultTags returns the tag IDs of the individually switchable rules.

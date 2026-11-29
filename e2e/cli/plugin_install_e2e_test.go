@@ -261,6 +261,7 @@ sha256 = "%x"
 	}))
 	defer server.Close()
 	t.Setenv("UNIC_E2E_GITHUB", server.URL)
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
 	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "node.sock")}
 	// Use a synthetic source and the production migration path. Never probe or
 	// import the developer's default history when preparing this isolated profile.

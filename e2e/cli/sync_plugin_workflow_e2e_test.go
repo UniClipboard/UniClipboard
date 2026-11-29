@@ -104,6 +104,7 @@ sha256="%x"
 	}))
 	defer github.Close()
 	t.Setenv("UNIC_E2E_GITHUB", github.URL)
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
 	programHashes := map[string]string{"plugin": fmt.Sprintf("%x", sha256.Sum256(binary))}
 	for _, name := range []string{"unic", "unicd"} {
 		data, err := os.ReadFile(filepath.Join(binDir, name))

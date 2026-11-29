@@ -33,12 +33,13 @@ The Plugin Marketplace is currently available only on desktop; mobile is not sup
 
 ### Where the Marketplace Registry Comes From
 
-The marketplace reads a static registry file:
+The marketplace reads the static registry from the official mirror by default.
 
 ```text
-https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json
+https://plugins.uniclipboard.app/registry.json
 ```
 
+- The marketplace falls back to GitHub if the mirror request fails. Use **Settings > Plugins > More > Execution Order and Advanced Settings > Download Source** to select direct GitHub or a custom mirror.
 - Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.
 - When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. The UI indicates the current source (Remote, Cached, or Built-in).
 - The `UNIC_PLUGIN_REGISTRY_URL` environment variable overrides the registry URL; setting it to empty, `off`, or `none` disables network requests and uses only the built-in registry. Remote URLs must use HTTPS (HTTP is allowed only for local loopback test servers).
@@ -47,7 +48,7 @@ Marketplace entries are recommendations only and **never** bypass any installer 
 
 ## Installation and Activation Rules
 
-Both the marketplace and the CLI use the same installer:
+Both the marketplace and the CLI use the same installer. The installer downloads from the official mirror by default and can fall back to GitHub.
 
 1. During installation, the repository branch or tag is pinned to a specific commit, and `spec.toml` is read from that commit.
 2. Lua plugins download the script directly and check its syntax.

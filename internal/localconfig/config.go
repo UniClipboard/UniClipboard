@@ -198,6 +198,9 @@ type Sync struct {
 	Introductions bool `toml:"introductions" json:"introductions"`
 }
 
+// OfficialPluginMirrorURL is the default plugin download source.
+const OfficialPluginMirrorURL = "https://plugins.uniclipboard.app"
+
 // Plugins holds per-plugin-instance settings for the plugins this build
 // ships: builtin.tailcat sync policy and built-in processor switches.
 type Plugins struct {
@@ -211,8 +214,8 @@ type Plugins struct {
 	// OnError is what a failed processor means for syncing, for every plugin
 	// that does not set its own: "continue" (default) or "block_sync".
 	OnError string `toml:"on_error" json:"on_error,omitempty"`
-	// MirrorURL is an optional HTTPS base URL for the plugin marketplace and
-	// GitHub plugin downloads (for example "https://plugins.uniclipboard.app").
+	// MirrorURL is the HTTPS base URL for the plugin marketplace and GitHub
+	// plugin downloads. An empty value selects direct GitHub access.
 	// Changes apply immediately without restarting the service.
 	MirrorURL string `toml:"mirror_url" json:"mirror_url,omitempty"`
 }
@@ -378,6 +381,7 @@ func Default() Config {
 			MaxBytes: 4 << 30, ExcludedTags: cleanup.ExcludedTags,
 		},
 		FileCache: FileCache{MaxBytes: 500 << 20},
+		Plugins:   Plugins{MirrorURL: OfficialPluginMirrorURL},
 	}
 }
 
@@ -785,7 +789,8 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # and its script), run in this order. Saving a script applies it at once;
 # changing this list needs a restart of unicd.
 # [plugins]
-# mirror_url = "https://plugins.uniclipboard.app"  # optional mirror for marketplace & GitHub downloads; falls back to GitHub
+# Plugin downloads default to the official mirror and fall back to GitHub.
+# mirror_url = ""  # uncomment to use GitHub directly
 # lua = ["example.lua-urltag"]
 #
 # What happens to a copy when a plugin fails (error, timeout, crash):

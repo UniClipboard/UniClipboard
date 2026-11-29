@@ -351,7 +351,7 @@ The actual paste owner retains its existing permission checks. See the
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
 | `history.max_bytes` | `"4GiB"` | Startup history storage budget; a change requires restart. |
-| `plugins.mirror_url` | Empty | Optional HTTPS mirror base URL (e.g. `https://plugins.uniclipboard.app`) for marketplace catalog and GitHub plugin downloads with automatic direct-GitHub fallback; applies immediately without restart. |
+| `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The cache-quota control remains enabled. Reenabling cleanup makes the retained rules editable again.
 
@@ -638,8 +638,9 @@ Action declaration's execution deadline.
 
 Settings > Plugins opens with an Obsidian-style Plugin Marketplace card above
 the installed third-party plugins and built-in features. `GET /v1/plugins/marketplace`
-reads a static JSON registry (`UNIC_PLUGIN_REGISTRY_URL`, defaulting to the
-official `registry.json` and accepting `off` for offline bundled mode), caches
+reads a static JSON registry from the official mirror by default and falls back
+to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
+for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
 and falls back to the cached or bundled official catalog when offline. The
 bundled catalog includes the zero-configuration [Wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)

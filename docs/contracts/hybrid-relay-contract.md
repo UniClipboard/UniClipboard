@@ -1,8 +1,8 @@
 # 混合中转同步与分块接力契约（Direct-to-S3）
 
-- 状态：Phase 0、Phase 1、Phase 2 与 0039 核心实现均已完成并经 `-race` 端到端验证（`internal/relaycrypto`、确定性向量、`internal/relayserver`、`cmd/unic-relay`、`internal/relayclient`、`wire.RelayProfile`/`RelayHandoffOffer`/`Ack`/`RelayChunkData`/`RelayChunkAck`、`engine` 混合路由/共享 `TransferAssembly`/Level 3 P2P 探测验证与接力续传/先回执后清理/断线反向回落/接收放弃/吊销、配置与桌面/移动端适配）；中转数据面已切换为 **Direct-to-S3 预签名对象存储直传**（对齐 `UniClipboard/relay` Hyper Relay API v2）；Phase 3（官方托管上线与移动端后台真机实测）及 0039 真机对比测时待实施
+- 状态：Phase 0、Phase 1、Phase 2 与 0040 核心实现均已完成并经 `-race` 端到端验证（`internal/relaycrypto`、确定性向量、`internal/relayserver`、`cmd/unic-relay`、`internal/relayclient`、`wire.RelayProfile`/`RelayHandoffOffer`/`Ack`/`RelayChunkData`/`RelayChunkAck`、`engine` 混合路由/共享 `TransferAssembly`/Level 3 P2P 探测验证与接力续传/先回执后清理/断线反向回落/接收放弃/吊销、配置与桌面/移动端适配）；中转数据面已切换为 **Direct-to-S3 预签名对象存储直传**（对齐 `UniClipboard/relay` Hyper Relay API v2）；Phase 3（官方托管上线与移动端后台真机实测）及 0040 真机对比测时待实施
 - 日期：2026-11-29
-- 依据：[身份与信任](../architecture/identity-and-trust.md)、[流水线与本机历史](../architecture/pipeline.md)、[统一身份协议](identity-protocol.md)、[设备契约](device-contract.md)、[流水线提交契约](pipeline-contract.md)、[同步后端业务契约](sync-backend-contract.md)、[Engine 公共契约](engine-contract.md)、[0034 同步发送进度与接收回执](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md)、[0039 混合接力验证与回执延迟](../decisions/proposed/0039-hybrid-handoff-and-receipt-latency.md)
+- 依据：[身份与信任](../architecture/identity-and-trust.md)、[流水线与本机历史](../architecture/pipeline.md)、[统一身份协议](identity-protocol.md)、[设备契约](device-contract.md)、[流水线提交契约](pipeline-contract.md)、[同步后端业务契约](sync-backend-contract.md)、[Engine 公共契约](engine-contract.md)、[0034 同步发送进度与接收回执](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md)、[0040 混合接力验证与回执延迟](../decisions/proposed/0040-hybrid-handoff-and-receipt-latency.md)
 
 本文定义 `unic` 混合同步传输（P2P 在线直连优先 + E2EE 临时中转 Direct-to-S3 0 等待回退 + 大载荷统一分块 P2P 接力续传）的密码学格式、Hyper Relay Direct-to-S3 控制/数据面 API、P2P 接力控制帧、Engine 调度与资源边界。
 
@@ -257,7 +257,7 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 
 本节定义大载荷（`total_chunks > 1`）在 HTTP 上传中途、目标 P2P 会话变为 `connected` 时的无缝接力流程。
 
-### 5.1 切换触发条件与 P2P 探测验证（0039）
+### 5.1 切换触发条件与 P2P 探测验证（0040）
 
 当目标处于健康推进中的 `relay_uploading` 状态时，建立或恢复 P2P 会话仅使该会话具备**评估资格**，**不得**在未获得接收端送达实证前直接中断在途 HTTP 上传批次。
 
@@ -285,7 +285,7 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 保持 `wire.Version == 1`，沿用 [0034](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md) 的 `wire.Hello.Caps` 机制定义三项混合传输可选能力：
 - `CapRelayProfile = "relay_profile"`（Phase 1）：启用会话上的 `relay_profile` 路由与投递令牌交换；
 - `CapRelayHandoff = "relay_handoff"`（Phase 2）：启用 `relay_handoff_offer`、`relay_handoff_ack` 与 `relay_chunk_data` 分块接力帧；
-- `CapRelayChunkAck = "relay_chunk_ack"`（0039）：启用接收端单块校验落盘回执帧 `relay_chunk_ack`，为发送端提供 P2P 探测与接力进度实证。
+- `CapRelayChunkAck = "relay_chunk_ack"`（0040）：启用接收端单块校验落盘回执帧 `relay_chunk_ack`，为发送端提供 P2P 探测与接力进度实证。
 
 对端未声明对应能力时，发送端与接收端均不得发出对应控制帧：未协商 `relay_handoff` 时保持纯 HTTP 或普通 P2P 平滑降级；已协商 `relay_handoff` 但未协商 `relay_chunk_ack` 时，发送端不得因 P2P 建连而主动中断健康运行中的 Relay 传输（仅可在 Relay 终态失败时走恢复路径）。`relay_profile`、`relay_handoff_offer`、`relay_handoff_ack` 与 `relay_chunk_ack` 均经 `internal/session` 的有界异步控制写队列发送，严禁在 `recvLoop` 内持锁阻塞写连接。
 
@@ -362,7 +362,7 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 
 - **单份资源记账**：同一个 `(sender_id, transfer_id)` 无论同时有多少块来自 HTTP、多少块来自 P2P，只占用**一份** `total_plaintext_bytes` 的接收预留与一个有界暂存目录（位于 `InboxDir/unic-recv` 下，受启动清理与 `MaxStoredBytes` 约束）。
 - **逐块写入与校验**：每收到一块 `C[i]`（来自 HTTP 或 P2P），先校验 `SHA256(C[i]) == chunk_hashes[i]`，再用 `CEK` 解密，按块序落盘并置位 `have_bitmap[i]`；重复块幂等忽略。若该块经由已协商 `CapRelayChunkAck` 的 P2P 会话送达，按 §5.2 立即回报对应 `relay_chunk_ack`。
-- **统一提交、先回执后清理（0039）**：当 `have_bitmap` 全部 `0..N-1` 置位后，按序解析 `PlaintextStream` 中的 `wire.Clip` 元数据与各个 `part`，校验 `clip.Snapshot.Hash`，再走既有 `admitReceive` → `received` 处理器 → 历史与 `Received` 原子发布 + 持久化跨后端去重记录。
+- **统一提交、先回执后清理（0040）**：当 `have_bitmap` 全部 `0..N-1` 置位后，按序解析 `PlaintextStream` 中的 `wire.Clip` 元数据与各个 `part`，校验 `clip.Snapshot.Hash`，再走既有 `admitReceive` → `received` 处理器 → 历史与 `Received` 原子发布 + 持久化跨后端去重记录。
   - 提交成功后，若本笔传输经由已协商 `clip_ack` 的 P2P 会话完成接力，接收端**立即**通过异步控制写队列入队 `clip_ack{id: transfer_id, status: "received"}`；**随后**再在现有接收 worker 内以有界超时向中转发起 `POST .../ack` 清理已上传分块。
   - 中转 HTTP 清理请求的耗时、失败或取消不影响接收结果或回执资格；清理失败时沿用中转对象 TTL 自动过期兜底。
   - 保留既有失败与放弃语义：仅在 Engine 提交成功后才发送 `clip_ack(received)`；接收失败绝不发送成功回执（沿用 `clip_ack(failed)` / `clip_ack(discarded)` 以及 `relay_stored` 与 `remote_received` 区分；回执仅确认 Engine 接收提交，系统剪贴板写入仍归宿主所有）。
@@ -384,7 +384,7 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 | `RELAY_OBJECT_TTL` | `10 min` | 服务端硬上限 `30 min`；消费 ACK 即删 |
 | `RELAY_UPLOAD_CONCURRENCY` | `3` | 单笔大传输并发上传分块数 |
 | `HANDOFF_MIN_REMAINING_BYTES` | `2 MiB` | 低于此门槛不触发中途接力，直接 HTTP 收尾 |
-| `HANDOFF_PROBE_TIMEOUT` | `3s` | 0039 主动接力单块探测截止时间；每笔 `(transfer_id, peer_id)` 最多 1 次探测、重复开销上限 1 块 |
+| `HANDOFF_PROBE_TIMEOUT` | `3s` | 0040 主动接力单块探测截止时间；每笔 `(transfer_id, peer_id)` 最多 1 次探测、重复开销上限 1 块 |
 | `MAX_ACTIVE_ASSEMBLIES` | `16` | 单实例并发未完成接收组装上限，超出按 `resource_exhausted` 拒绝新入站 |
 | `ASSEMBLY_IDLE_TTL` | `10 min` | 超过过期时间或空闲超时立即回收暂存文件与配额 |
 
@@ -400,6 +400,6 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 6. **Level 3 中途结算与续传验收（Phase 2）**：限速 HTTP 上传 10 MiB 文件，上传至约 30% 时恢复 P2P 连接（已协商 `relay_handoff` 与 `clip_ack`），断言触发 `relay_handoff_offer`/`ack`、已传分块不重传、剩余分块经 P2P 补齐、接收端单次入库且文件 SHA-256 逐字节一致、中转临时分块被清理、发送端经 `clip_ack` 升级至 `ReceiptStage="remote_received"` 且 `TransportRoute="hybrid"`。
 7. **P2P 接力中途断线反向回落与接收放弃验收（Phase 2）**：(a) 在 P2P 续传进行到 70% 时主动切断 P2P 连接，验证剩余 30% 自动回落 HTTP 补齐并完整提交，无重复记录、无暂存泄漏；(b) 在纯中转拉取及 P2P 接力中途分别调用 `DiscardReceive`，验证暂存与配额即时释放、中转分块被清理，且接力场景发送端收到 `discarded` 及时停传并落入 `TargetDiscarded`（`ReceiptStage="remote_discarded"`）。
 8. **Cloud API Key scopes, managed credential lifecycle, and UI/persistence isolation**: Verify fail-closed `scopes` enforcement on `/api/relay/v2/keys/verify` (`NULL`/`""`/`[]`/malformed/insufficient scopes, expiry, and family revocation), 5-minute overlap rotation under cross-process `cloud-session.lock`, non-blocking `Options.RelayAuth` send-time admission and `401` single-retry guard, origin-switch credential clearing (`localconfig.Manager.Replace` and mobile target-bound `mobile-relay-secret` startup recovery from preset states), and sanitized `env_access_key_set` projection. Keep Cloud web UI/route checks (`/account/api-keys` and `/account/devices`) separate from native client key-control visibility checks (hidden access-key controls in official mode vs visible key entry in self-hosted mode across Desktop software views and Android/iOS simulators). After the production D1 migration and Worker deployment, two isolated CLI profiles on one Mac completed browser authorization and exchanged 51 bytes through the official Relay with matching SHA-256 digests. In one logout run, the Relay accepted the revoked credential at 52.632 seconds and first rejected it at 58.009 seconds after logout completed. The other profile remained authorized. Mobile browser-to-native PKCE redirects, live mid-write `SIGKILL` crash injection, signed iOS App Group handoff, Android background renewal, and physical-device sync remain outside local verification (`NOT_RUN`).
-9. **P2P 接管前探测验证与先回执后清理验收（0039）**：
+9. **P2P 接管前探测验证与先回执后清理验收（0040）**：
    - 使用相同字节样本覆盖五类接力场景：(a) 快速 P2P（探测返回 `relay_chunk_ack{status:"recorded"}` 且预计更快 → 切换剩余分块）；(b) 慢速或停滞 P2P（探测超时或预计更慢 → 保持 Relay 完成）；(c) Relay 率先送达探测块（返回 `duplicate` → 放弃探测保持 Relay）；(d) 对端未协商 `CapRelayChunkAck`（不中断 Relay 主动切换）；(e) Relay 终态失败恢复与 P2P 切换后断线反向回落至已验证 `have_bitmap`。均需断言单条历史记录、原始字节哈希一致且探测重复开销不超过 1 块。
    - 在接收提交后人为挂起 Relay `POST .../ack` 响应，验证发送端在 HTTP 响应释放前即收到 `clip_ack(received)`；重复验证清理超时与接收失败场景，断言接收失败绝不发出成功回执。

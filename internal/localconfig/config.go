@@ -343,11 +343,34 @@ func (b BackendSync) policy() engine.BackendSyncPolicy {
 	return engine.BackendSyncPolicy{Text: on(b.Text), Images: on(b.Images), Files: on(b.Files), AutoFileMaxBytes: int64(b.AutoFileMaxBytes)}
 }
 
+// DefaultTrayIcon is the tray style used when no preference is saved.
+const DefaultTrayIcon = "cat"
+
+// ValidTrayIcons lists every supported desktop.tray_icon value in display order.
+var ValidTrayIcons = []string{
+	"cat",
+	"amber-tabby",
+	"tuxedo-one-bit",
+	"pastel-calico",
+	"voxel-siamese",
+	"mint-lcd",
+	"violet-arcade",
+	"moon-dither",
+	"tin-robot",
+	"golden-shaded",
+	"glyph",
+}
+
+// IsValidTrayIcon reports whether style is a supported desktop.tray_icon value.
+func IsValidTrayIcon(style string) bool {
+	return slices.Contains(ValidTrayIcons, style)
+}
+
 // Default returns the configuration used for keys the file leaves out.
 func Default() Config {
 	cleanup := engine.DefaultSettings().History
 	return Config{
-		Desktop: Desktop{ColorMode: "system", TrayIcon: "glyph", UpdateChannel: "stable", Language: "zh-CN", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
+		Desktop: Desktop{ColorMode: "system", TrayIcon: DefaultTrayIcon, UpdateChannel: "stable", Language: "zh-CN", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
 		Limits: Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: HardMaxTotal},
 		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
@@ -485,8 +508,8 @@ func (c Config) Validate() error {
 	default:
 		return errors.New(`desktop.quick_panel_position: must be "center", "cursor" or "caret"`)
 	}
-	if c.Desktop.TrayIcon != "glyph" && c.Desktop.TrayIcon != "cat" {
-		return errors.New(`desktop.tray_icon: must be "glyph" or "cat"`)
+	if !IsValidTrayIcon(c.Desktop.TrayIcon) {
+		return fmt.Errorf("desktop.tray_icon: unsupported style %q", c.Desktop.TrayIcon)
 	}
 	if c.Desktop.UpdateChannel != "stable" && c.Desktop.UpdateChannel != "alpha" {
 		return errors.New(`desktop.update_channel: must be "stable" or "alpha"`)
@@ -621,7 +644,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # launch_at_login = false
 # start_in_background = false
 # system_window_frame = false  # native title bar on all platforms; close and reopen GUI to apply
-# tray_icon = "glyph"  # "glyph" or "cat"; applies immediately
+# tray_icon = "` + DefaultTrayIcon + `"  # "cat", "amber-tabby", "tuxedo-one-bit", "pastel-calico", "voxel-siamese", "mint-lcd", "violet-arcade", "moon-dither", "tin-robot", "golden-shaded", or "glyph"; applies immediately
 # quick_panel_shortcut = "Ctrl+Alt+V"
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"

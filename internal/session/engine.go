@@ -58,7 +58,7 @@ type Config struct {
 	ProbeTimeout         time.Duration // optional override for ping liveness timeout (defaults to 4s)
 	AckTimeout           time.Duration // optional override for clip_ack wait timeout (defaults to 30s)
 	DisableClipAck       bool          // test-only: omit "clip_ack" from wire.Hello.Caps to exercise legacy peers
-	DisableRelayChunkAck bool          // test-only: omit "relay_chunk_ack" from wire.Hello.Caps to exercise peers without 0039 feedback
+	DisableRelayChunkAck bool          // test-only: omit "relay_chunk_ack" from wire.Hello.Caps to exercise peers without 0040 feedback
 }
 
 var (

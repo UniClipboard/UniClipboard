@@ -4,7 +4,8 @@ import { useEngineStore } from "@/engine/store";
 import type { ClipboardItem } from "@/types/clipboard";
 
 export function useHistoryImagePreview(item: ClipboardItem | null, loadMissing = false) {
-  const id = item?.type === "Image" && item.isLocalFileReady ? item.profileHash : undefined;
+  const hasPreview = item?.type === "Image" || (item?.type === "File" && item.fileUri);
+  const id = hasPreview && item?.isLocalFileReady ? item.profileHash : undefined;
   const initial = id ? item?.fileUri : undefined;
   const key = JSON.stringify([id, initial]);
   const active = useRef("");

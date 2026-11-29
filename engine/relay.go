@@ -798,7 +798,7 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 		}
 		// Any chunk not yet on relay MUST be requested via P2P. Chunks already
 		// uploaded to relay stay eligible for concurrent HTTP download so a
-		// failed or abandoned P2P probe never stalls HTTP assembly (0039).
+		// failed or abandoned P2P probe never stalls HTTP assembly (0040).
 		if !relaycrypto.HasBit(relayUploadedBM, i) {
 			relaycrypto.SetBit(wantBM, i)
 		}
@@ -817,7 +817,7 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 
 // onHandoffChunk ingests one encrypted chunk pushed over P2P into the shared
 // TransferAssembly (idempotent with HTTP downloads) and returns the verified
-// single-chunk acknowledgment for CapRelayChunkAck peers (0039).
+// single-chunk acknowledgment for CapRelayChunkAck peers (0040).
 func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
 	if r.isCompleted(peerID, transferID) {
 		return plugin.RelayChunkAck{
@@ -1923,7 +1923,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 			return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRelayStored, route: routeOf()}, nil
 		}
 
-		// Branch A: Execute P2P handoff settlement either after a qualified 0039
+		// Branch A: Execute P2P handoff settlement either after a qualified 0040
 		// single-chunk probe or as bounded recovery from a terminal Relay failure.
 		if pendingHandoff != nil || relayFailedRecovery {
 			var (
@@ -2155,7 +2155,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		// Branch B: Concurrent HTTP chunk upload batch. Establishing a P2P session
 		// runs at most one bounded single-chunk probe concurrently without
 		// interrupting active HTTP uploads unless verified P2P progress predicts
-		// a shorter completion time (0039).
+		// a shorter completion time (0040).
 		httpCtx, httpCancel := context.WithCancel(ctx)
 		var (
 			probeCancelledHTTP atomic.Bool
@@ -2614,7 +2614,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 
 // shouldSwitchToP2P compares verified single-chunk P2P probe timing against
 // receiver-verified Relay progress and active stall duration, returning true
-// only when remaining chunks have a shorter estimated completion time over P2P (0039).
+// only when remaining chunks have a shorter estimated completion time over P2P (0040).
 func shouldSwitchToP2P(
 	probeDur time.Duration,
 	probeBytes int64,

@@ -76,7 +76,7 @@ type RelayHandoffAck struct {
 }
 
 // RelayChunkAck reports the receiver's verified processing outcome for a
-// single relay chunk pushed over P2P (0039).
+// single relay chunk pushed over P2P (0040).
 type RelayChunkAck struct {
 	TransferID string
 	Index      int
@@ -86,7 +86,7 @@ type RelayChunkAck struct {
 
 // PeerRelayHandoffBridge is an optional in-process hook allowing built-in
 // peer_sessions backends to carry Level 3 chunked handoff control/data frames
-// and clip_ack coordination for Engine's hybrid relay coordinator (0036 Phase 2, 0039).
+// and clip_ack coordination for Engine's hybrid relay coordinator (0036 Phase 2, 0040).
 type PeerRelayHandoffBridge interface {
 	SetRelayHandoffCallbacks(
 		onOffer func(peerID string, offer RelayHandoffOffer) RelayHandoffAck,

@@ -1,4 +1,4 @@
-# 0039 Hybrid handoff and receipt latency
+# 0040 Hybrid handoff and receipt latency
 
 - Status: Implemented (core `-race` tests passed; real-machine timing acceptance pending)
 - Date: 2026-11-29
@@ -6,7 +6,7 @@
 
 ## Context
 
-P2P is available. The existing policy uses an eligible active Tailcat session when a send begins. When a send starts over Relay, establishing a P2P session can interrupt the active HTTP batch. The current gate checks connection state, negotiated capability, remaining bytes and chunks, and the switch budget. It has no evidence that P2P will deliver the remaining chunks sooner. [Current handoff contract](../../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0039) · [Sender implementation](../../../engine/relay.go#L2060-L2079)
+P2P is available. The existing policy uses an eligible active Tailcat session when a send begins. When a send starts over Relay, establishing a P2P session can interrupt the active HTTP batch. The current gate checks connection state, negotiated capability, remaining bytes and chunks, and the switch budget. It has no evidence that P2P will deliver the remaining chunks sooner. [Current handoff contract](../../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040) · [Sender implementation](../../../engine/relay.go#L2060-L2079)
 
 On 2026-11-29, a 2,343,997-byte PNG took 26.025 seconds from Mac receive-operation creation to completion. The Mac receive and iPhone send completion timestamps were 2.232 seconds apart. Cloudflare recorded 35 mailbox polls with HTTP 200 and a median Worker processing time of 15 ms. The matched mailbox logs contained no HTTP chunk commit or download authorization. That pattern is consistent with P2P handoff. It leaves the exact chunk timings, the direct or DERP route, and the Relay-only completion time unknown.
 

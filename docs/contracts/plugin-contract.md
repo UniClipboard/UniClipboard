@@ -493,7 +493,7 @@ Processor `Item.Type` additionally accepts `directory_reference` and `directory`
 | `directory`, `directory_reference` | `builtin:folder` |
 | Text containing an HTTP(S) URL in the first 64 KiB | `builtin:link`, in addition to `builtin:text` |
 
-Four built-in regular expressions are enabled by default. They match the entire plain-text value after trimming surrounding whitespace. The entire value must fit within 64 KiB.
+Five built-in regular expressions are enabled by default. They match the entire plain-text value after trimming surrounding whitespace. The entire value must fit within 64 KiB.
 
 | Full-text match | Stable tag ID |
 |---|---|
@@ -501,8 +501,11 @@ Four built-in regular expressions are enabled by default. They match the entire 
 | Lowercase `v` followed by three decimal version components and an optional dot-separated prerelease suffix | `builtin:version` |
 | Hexadecimal UUID in 8-4-4-4-12 form | `builtin:uuid` |
 | Four decimal IPv4 octets from 0 to 255 with no leading zeros | `builtin:ipv4` |
+| One Unix or Windows file or directory path | `builtin:path` |
 
-List any of these four IDs in `disabled_default_tags` to disable their default rules. The list rejects unknown and duplicate IDs. The omitted or empty list enables all four. This setting is independent of custom rules.
+The path rule accepts Unix paths starting with `/`, `~/`, `./` or `../`. It also accepts Windows drive-rooted paths, UNC server/share paths, and explicit relative paths such as `..\report.txt`. A pair of double quotes may wrap the path. Components can contain spaces and Unicode characters. The rule rejects scheme-qualified URLs, bare relative paths such as `src/main.go`, and multiline path lists. Both path formats work on every host OS. The rule checks text syntax without resolving the path, checking whether it exists, or opening any file. Matching items keep their text type and also receive `builtin:text`.
+
+List any of these IDs in `disabled_default_tags` to disable their default rules. The list rejects unknown and duplicate IDs. The omitted or empty list enables all five. This setting is independent of custom rules.
 
 The service accepts up to 16 custom rules under `plugins.instances."builtin.classify".rules`. Each rule requires a nonempty Go regular expression of up to 1024 bytes and a nonblank tag of up to 64 UTF-8 bytes. Invalid rules reject the configuration before it is saved. The service compiles rules at startup. Each matching rule adds its tag to new text, based on the first 64 KiB. Repeated tags collapse to one membership through the Engine. The processor follows the existing per-instance error policy and stops running when the classifier is disabled.
 

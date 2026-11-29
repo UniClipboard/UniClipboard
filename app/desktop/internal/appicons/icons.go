@@ -23,6 +23,61 @@ var WindowsPNG []byte
 //go:embed tray-cat@2x.png
 var TrayPNG []byte
 
+//go:embed tray-cat-amber-tabby@2x.png
+var trayCatAmberTabbyPNG []byte
+
+//go:embed tray-cat-tuxedo-one-bit@2x.png
+var trayCatTuxedoOneBitPNG []byte
+
+//go:embed tray-cat-pastel-calico@2x.png
+var trayCatPastelCalicoPNG []byte
+
+//go:embed tray-cat-voxel-siamese@2x.png
+var trayCatVoxelSiamesePNG []byte
+
+//go:embed tray-cat-mint-lcd@2x.png
+var trayCatMintLCDPNG []byte
+
+//go:embed tray-cat-violet-arcade@2x.png
+var trayCatVioletArcadePNG []byte
+
+//go:embed tray-cat-moon-dither@2x.png
+var trayCatMoonDitherPNG []byte
+
+//go:embed tray-cat-tin-robot@2x.png
+var trayCatTinRobotPNG []byte
+
+//go:embed tray-cat-golden-shaded@2x.png
+var trayCatGoldenShadedPNG []byte
+
+// TrayCatPNG returns the embedded 64x64 RGBA PNG for a pixel-cat tray style.
+func TrayCatPNG(style string) ([]byte, bool) {
+	switch style {
+	case "cat":
+		return TrayPNG, true
+	case "amber-tabby":
+		return trayCatAmberTabbyPNG, true
+	case "tuxedo-one-bit":
+		return trayCatTuxedoOneBitPNG, true
+	case "pastel-calico":
+		return trayCatPastelCalicoPNG, true
+	case "voxel-siamese":
+		return trayCatVoxelSiamesePNG, true
+	case "mint-lcd":
+		return trayCatMintLCDPNG, true
+	case "violet-arcade":
+		return trayCatVioletArcadePNG, true
+	case "moon-dither":
+		return trayCatMoonDitherPNG, true
+	case "tin-robot":
+		return trayCatTinRobotPNG, true
+	case "golden-shaded":
+		return trayCatGoldenShadedPNG, true
+	default:
+		return nil, false
+	}
+}
+
 // TrayGlyphSVG retains the exact v1 glyph geometry on its 24-unit grid.
 //
 //go:embed tray-glyph.svg

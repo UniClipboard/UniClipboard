@@ -898,7 +898,7 @@ function createState() {
       startInBackground: false,
       loginApplied: true,
       loginErr: '',
-      trayIcon: 'glyph',
+      trayIcon: 'cat',
       colorMode: 'system',
       systemWindowFrame: false,
       initialWindowFrame: false,
@@ -1260,8 +1260,8 @@ function renderWindowTrayGroup() {
           </div>
           <div class="s-row-ctl">
             <div class="tray-seg">
-              <button class="tray-opt ${c.trayIcon==='glyph'?'on':''}" onclick="setCfg('trayIcon','glyph','已切换为默认托盘图标')">${IC.glyph} 默认</button>
               <button class="tray-opt ${c.trayIcon==='cat'?'on':''}" onclick="setCfg('trayIcon','cat','已切换为经典猫头图标')">${IC.cat} 经典猫头</button>
+              <button class="tray-opt ${c.trayIcon==='glyph'?'on':''}" onclick="setCfg('trayIcon','glyph','已切换为双卡片图标')">${IC.glyph} 双卡片</button>
             </div>
           </div>
         </div>

@@ -1,0 +1,129 @@
+# 用例: File path classification
+# 目的: Verify Unix and Windows path syntax through clipboard capture and history.
+# 流程:
+#   1. Copy Unix and Windows paths, then copy similar text and URLs.
+#   2. Disable the path rule and copy new paths before and after restarting the service.
+# 期望:
+#   - Paths receive builtin:path alongside builtin:text and can be filtered by tag.
+#   - The setting takes effect after restart. Existing tags and other default rules remain active.
+# 不应:
+#   - Tag URLs, MIME types, incomplete UNC paths, unclosed quotes, text containing paths, or multiple lines as a path.
+
+node-start alpha
+until alpha '^startup-probe$' dev paste
+
+board-set alpha text unix.txt
+until alpha '"total_bytes":37[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text home.txt
+until alpha '"total_bytes":21[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unix-relative.txt
+until alpha '"total_bytes":16[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-relative.txt
+until alpha '"total_bytes":19[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-quoted.txt
+until alpha '"total_bytes":33[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-slash.txt
+until alpha '"total_bytes":21[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unc.txt
+until alpha '"total_bytes":36[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unc-slash.txt
+until alpha '"total_bytes":15[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+
+board-set alpha text url.txt
+until alpha '"total_bytes":32[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:link","builtin:text"\]'
+board-set alpha text file-uri.txt
+until alpha '"total_bytes":23[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text prose.txt
+until alpha '"total_bytes":24[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text mime-type.txt
+until alpha '"total_bytes":11[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text incomplete-unc.txt
+until alpha '"total_bytes":9[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text two-paths.txt
+until alpha '"total_bytes":18[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text unclosed-quote.txt
+until alpha '"total_bytes":22[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+
+u alpha config apply $WORK/disabled.toml
+board-set alpha text before-restart.txt
+until alpha '"total_bytes":23[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+node-stop alpha
+node-start alpha
+board-set alpha text after-restart.txt
+until alpha '"total_bytes":26[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text version.txt
+until alpha '"total_bytes":7[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text","builtin:version"\]'
+u alpha h list --tag builtin:path -n 1 --json
+stdout '"total_bytes":23[,}]'
+stdout '"tags":\["builtin:path","builtin:text"\]'
+
+-- alpha/config.toml --
+device_name = "alpha"
+
+[telemetry]
+enabled = false
+-- alpha/board/text --
+startup-probe
+-- disabled.toml --
+device_name = "alpha"
+
+[plugins.instances."builtin.classify"]
+disabled_default_tags = ["builtin:path"]
+
+[telemetry]
+enabled = false
+-- unix.txt --
+  /Users/alice/测试 reports/Q4.pdf
+-- home.txt --
+~/Documents/notes.md
+-- unix-relative.txt --
+./src/config.go
+-- windows-relative.txt --
+..\assets\icon.svg
+-- windows-quoted.txt --
+"C:\Program Files\Unic\unic.exe"
+-- windows-slash.txt --
+d:/shared/report.txt
+-- unc.txt --
+\\fileserver\Shared Docs\report.txt
+-- unc-slash.txt --
+//server/share
+-- url.txt --
+https://example.test/report.txt
+-- file-uri.txt --
+file:///tmp/report.txt
+-- prose.txt --
+Copied: /tmp/report.txt
+-- mime-type.txt --
+text/plain
+-- incomplete-unc.txt --
+\\server
+-- two-paths.txt --
+/tmp/foo
+/tmp/bar
+-- unclosed-quote.txt --
+"C:\Temp\unclosed.txt
+-- before-restart.txt --
+/tmp/before-restart.go
+-- after-restart.txt --
+C:\Temp\after-restart.txt
+-- version.txt --
+v3.4.5

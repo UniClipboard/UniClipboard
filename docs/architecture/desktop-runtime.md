@@ -50,7 +50,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 45020ab3ddde1ae798528a0d3282c33fc24eb508
+verified: afb54c979a62b2f2346eed6208bc8f26ea12be80
 ---
 # Desktop configuration and received files
 
@@ -73,7 +73,7 @@ Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes`
 
 Text tools and classification expose enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Both plugins' enablement changes participate in restart reporting; reverting to the startup settings clears the notice. Existing history is not reprocessed.
 
-Content classification provides an independent switch for each default regular expression. Users can add, edit and delete custom rules that pair a pattern with a target tag. The form validates the draft before saving it through the same revision-checked configuration API. A valid save that changes the active rules appears in the service restart notice. See [classifier settings](../contracts/plugin-contract.md#built-in-content-classification).
+Content classification provides an independent switch for each default regular expression, including File path. Users can add, edit and delete custom rules that pair a pattern with a target tag. The form validates the draft before saving it through the same revision-checked configuration API. A valid save that changes the active rules appears in the service restart notice. See [classifier settings](../contracts/plugin-contract.md#built-in-content-classification).
 
 The three built-in plugins have no plugin-specific Schema fields. See the [execution receipt](../exec/desktop-builtin-plugin-settings.md) for built-in management evidence.
 
@@ -315,7 +315,7 @@ The actual paste owner retains its existing permission checks. See the
 | `desktop.color_mode` | `"system"` | Select the shared system/light/dark scheme for native Desktop roles; apply saved changes without a restart. |
 | `desktop.mode` | `"normal"` | Manual activation always opens the GUI. Normal GUI close keeps tray/service; lightweight GUI close leaves only unicd. Explicit background entry omits the GUI after setup. Lightweight login is service-only; normal login uses its background preference. |
 | `desktop.launch_at_login` | `false` | The running tray applies login registration; actual OS status is displayed separately. |
-| `desktop.tray_icon` | `"glyph"` | Immediately select `glyph` or `cat`; no restart required. |
+| `desktop.tray_icon` | `"cat"` | Immediately select one of the ten pixel-cat styles (`cat`, `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, `golden-shaded`) or legacy `glyph`; no restart required. |
 | `desktop.start_in_background` | `false` | Normal login startup only: true omits the GUI, false opens it. Manual activation always opens the GUI; explicit `--background` always omits it after setup. |
 | `desktop.notifications.enabled` | `true` | Master switch for native Desktop system notifications; applies immediately without a restart. In-app badges and prompts remain visible. |
 | `desktop.notifications.device_pairing` | `true` | Send system notifications when a device requests to join or add a sync path; applies immediately without a restart. |
@@ -562,7 +562,7 @@ Desktop generates its launch artwork from the supplied Unic logo. The packaged m
 
 The tray tooltip displays `Unic` and appends a localized count when device requests await approval.
 
-Settings > General > Tray icon selects `glyph` (the v1 default, two offset rounded cards) or `cat` (the full-color white pixel-cat with dark outline and eyes). The revision-checked configuration API persists `desktop.tray_icon`. The existing Desktop file watcher applies the saved preference immediately. `unic config set desktop.tray_icon '"cat"'` and direct TOML edits use the same validation and update path. Invalid values retain the previous valid configuration. The tray applies this preference while it runs. Normal GUI close retains the tray; lightweight GUI close removes it.
+Settings > Appearance > Tray icon presents a visual icon grid offering ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`). The Desktop demo shares the Appearance picker and keeps its selection in demo state. Legacy `glyph` remains accepted via CLI and TOML. The revision-checked configuration API persists `desktop.tray_icon`. The Desktop file watcher applies the saved preference immediately. `unic config set desktop.tray_icon '"cat"'` and direct TOML edits use the same validation and update path. Invalid values retain the previous valid configuration. The tray applies this preference while it runs. Normal GUI close retains the tray. Lightweight GUI close removes it.
 
 `app/desktop/internal/trayicon` owns geometry, platform palettes and image publication. It uses mygo's existing SVG renderer for the v1 glyph paths and x/image for cat scaling. macOS uses a 44-pixel canvas with a centered 36-pixel template glyph or a 38-pixel full-color non-template cat. Windows uses the system small-icon metric with mygo template contrast for `glyph` and full-color non-template rendering for `cat`. Linux uses 22 pixels, explicit light/dark foreground colors and the v1 KDE/gsettings palette selection for `glyph`, and full-color rendering for `cat`. Theme changes repaint the currently selected style; Linux also checks KDE configuration changes once per second until Desktop shutdown.
 

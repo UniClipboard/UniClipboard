@@ -22,7 +22,7 @@ import (
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// handoffProbeTestPlugin wraps tailcat.Plugin to inspect and control 0039
+// handoffProbeTestPlugin wraps tailcat.Plugin to inspect and control 0040
 // P2P handoff probe behavior (slow/stalled P2P, missing CapRelayChunkAck,
 // duplicate chunk acks, and chunk count bounds).
 type handoffProbeTestPlugin struct {
@@ -131,7 +131,7 @@ func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.
 
 func send8MiBRelayFile(t *testing.T, ctx context.Context, a *engine.Engine, bID, reqID, name string) (engine.OperationID, [32]byte) {
 	t.Helper()
-	payload := bytes.Repeat([]byte("0039-qualified-handoff-payload-012345678"), (8<<20)/40)
+	payload := bytes.Repeat([]byte("0040-qualified-handoff-payload-012345678"), (8<<20)/40)
 	wantHash := sha256.Sum256(payload)
 	tmpFile := filepath.Join(t.TempDir(), name)
 	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
@@ -154,10 +154,10 @@ func send8MiBRelayFile(t *testing.T, ctx context.Context, a *engine.Engine, bID,
 	return res.OperationID, wantHash
 }
 
-// TestHybridRelay0039SlowP2PProbeKeepsRelay verifies that when P2P connects
+// TestHybridRelay0040SlowP2PProbeKeepsRelay verifies that when P2P connects
 // mid-transfer but the single-chunk probe is slower than Relay, the sender
 // keeps Relay running, caps probe work at 1 chunk, and commits once.
-func TestHybridRelay0039SlowP2PProbeKeepsRelay(t *testing.T) {
+func TestHybridRelay0040SlowP2PProbeKeepsRelay(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
@@ -211,7 +211,7 @@ func TestHybridRelay0039SlowP2PProbeKeepsRelay(t *testing.T) {
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-slow-p2p", "slowp2p8m.bin")
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-slow-p2p", "slowp2p8m.bin")
 
 	select {
 	case <-chunk2Reached:
@@ -240,10 +240,10 @@ func TestHybridRelay0039SlowP2PProbeKeepsRelay(t *testing.T) {
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
 }
 
-// TestHybridRelay0039DuplicateProbeAckAbandonsProbe verifies that when Relay
+// TestHybridRelay0040DuplicateProbeAckAbandonsProbe verifies that when Relay
 // delivers the probed chunk first (relay_chunk_ack status="duplicate"), the
 // sender abandons the probe and finishes over Relay with at most 1 probe chunk.
-func TestHybridRelay0039DuplicateProbeAckAbandonsProbe(t *testing.T) {
+func TestHybridRelay0040DuplicateProbeAckAbandonsProbe(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
@@ -291,7 +291,7 @@ func TestHybridRelay0039DuplicateProbeAckAbandonsProbe(t *testing.T) {
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-dup-probe", "dupprobe8m.bin")
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-dup-probe", "dupprobe8m.bin")
 
 	select {
 	case <-chunk1Reached:
@@ -319,10 +319,10 @@ func TestHybridRelay0039DuplicateProbeAckAbandonsProbe(t *testing.T) {
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
 }
 
-// TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay verifies that when a peer
+// TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay verifies that when a peer
 // has CapRelayHandoff but lacks CapRelayChunkAck, P2P reconnection does not
 // interrupt an active Relay transfer.
-func TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
+func TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
@@ -370,7 +370,7 @@ func TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-no-cap", "nocap8m.bin")
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-no-cap", "nocap8m.bin")
 
 	select {
 	case <-chunk1Reached:
@@ -403,10 +403,10 @@ func TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
 }
 
-// TestHybridRelay0039TerminalRelayFailureRecoversViaP2P verifies that a terminal
+// TestHybridRelay0040TerminalRelayFailureRecoversViaP2P verifies that a terminal
 // Relay failure can still recover over an authorized P2P session with
 // CapRelayHandoff even without CapRelayChunkAck.
-func TestHybridRelay0039TerminalRelayFailureRecoversViaP2P(t *testing.T) {
+func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
@@ -460,7 +460,7 @@ func TestHybridRelay0039TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-relay-fail", "relayfail8m.bin")
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-relay-fail", "relayfail8m.bin")
 
 	select {
 	case <-chunk2Reached:
@@ -493,11 +493,11 @@ func TestHybridRelay0039TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
 }
 
-// TestHybridRelay0039ReceiptBeforeRelayCleanup verifies that after Engine
+// TestHybridRelay0040ReceiptBeforeRelayCleanup verifies that after Engine
 // commits a hybrid receive, clip_ack(received) is queued and delivered to the
 // sender BEFORE the Relay HTTP POST .../ack cleanup response returns (and also
 // when cleanup times out).
-func TestHybridRelay0039ReceiptBeforeRelayCleanup(t *testing.T) {
+func TestHybridRelay0040ReceiptBeforeRelayCleanup(t *testing.T) {
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
@@ -566,7 +566,7 @@ func TestHybridRelay0039ReceiptBeforeRelayCleanup(t *testing.T) {
 		return false
 	})
 
-	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-ack-order", "ackorder8m.bin")
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0040-ack-order", "ackorder8m.bin")
 
 	select {
 	case <-chunk2Reached:

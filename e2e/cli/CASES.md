@@ -32,6 +32,7 @@
 | [file-cache-boundary](#file-cache-boundary) | Cache cleanup cannot escape the managed directory |
 | [file-cache-retention](#file-cache-retention) | Unified cleanup deletes managed files with history |
 | [file-cache-scope](#file-cache-scope) | File cache ownership and quota |
+| [file-path-tags](#file-path-tags) | File path classification |
 | [file-size-policy](#file-size-policy) | Default 100 MB file boundary |
 | [history-auto-cleanup](#history-auto-cleanup) | Unified history cleanup and tag exclusions |
 | [history-cache-quota](#history-cache-quota) | Unified cleanup preserves the per-device cache quota |
@@ -1741,6 +1742,103 @@ node-start beta
 cmp $CUSTOM custom.bin
 u beta config --json
 stdout '"scope":"default_directory_only"'
+```
+
+</details>
+
+## file-path-tags
+
+**File path classification**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/file-path-tags' -v`
+
+**目的**
+
+Verify Unix and Windows path syntax through clipboard capture and history.
+
+
+**流程**
+
+1. Copy Unix and Windows paths, then copy similar text and URLs.
+2. Disable the path rule and copy new paths before and after restarting the service.
+
+**期望**
+
+- Paths receive builtin:path alongside builtin:text and can be filtered by tag.
+- The setting takes effect after restart. Existing tags and other default rules remain active.
+
+**不应**
+
+- Tag URLs, MIME types, incomplete UNC paths, unclosed quotes, text containing paths, or multiple lines as a path.
+
+<details><summary>脚本 testdata/file-path-tags.txtar</summary>
+
+```
+node-start alpha
+until alpha '^startup-probe$' dev paste
+
+board-set alpha text unix.txt
+until alpha '"total_bytes":37[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text home.txt
+until alpha '"total_bytes":21[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unix-relative.txt
+until alpha '"total_bytes":16[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-relative.txt
+until alpha '"total_bytes":19[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-quoted.txt
+until alpha '"total_bytes":33[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text windows-slash.txt
+until alpha '"total_bytes":21[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unc.txt
+until alpha '"total_bytes":36[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+board-set alpha text unc-slash.txt
+until alpha '"total_bytes":15[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+
+board-set alpha text url.txt
+until alpha '"total_bytes":32[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:link","builtin:text"\]'
+board-set alpha text file-uri.txt
+until alpha '"total_bytes":23[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text prose.txt
+until alpha '"total_bytes":24[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text mime-type.txt
+until alpha '"total_bytes":11[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text incomplete-unc.txt
+until alpha '"total_bytes":9[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text two-paths.txt
+until alpha '"total_bytes":18[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text unclosed-quote.txt
+until alpha '"total_bytes":22[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+
+u alpha config apply $WORK/disabled.toml
+board-set alpha text before-restart.txt
+until alpha '"total_bytes":23[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:path","builtin:text"\]'
+node-stop alpha
+node-start alpha
+board-set alpha text after-restart.txt
+until alpha '"total_bytes":26[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text"\]'
+board-set alpha text version.txt
+until alpha '"total_bytes":7[,}]' h list -n 1 --json
+stdout '"tags":\["builtin:text","builtin:version"\]'
+u alpha h list --tag builtin:path -n 1 --json
+stdout '"total_bytes":23[,}]'
+stdout '"tags":\["builtin:path","builtin:text"\]'
 ```
 
 </details>

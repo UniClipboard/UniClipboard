@@ -43,15 +43,18 @@ final class KeyboardEngineSession {
 
   private struct PendingFlush {
     let historyID: String
-    var sentDeviceIDs: Set<String>
+    var dispatchedDeviceIDs: Set<String>
   }
 
   private struct ActiveSendBatch {
     let historyID: String
     let clipTitle: String
+    let initialOperationID: String?
     var operationIDs: [String]
     var deviceOrder: [String]
     var deviceStates: [String: KeyboardSendDeviceState]
+    var failedRelayDeviceIDs: Set<String>
+    var retriedDeviceIDs = Set<String>()
     var lastHighlightText: String?
     var graceExpired: Bool
   }
@@ -220,8 +223,8 @@ final class KeyboardEngineSession {
           self?.queue.async { [weak self] in
             guard let self, self.activeGeneration == gen else { return }
             self.scheduleHistoryRefresh(delay: 0.1)
-            self.refreshPeersAndFlush()
             self.pollActiveSendOperationsLocked()
+            self.refreshPeersAndFlush()
           }
         }
       )
@@ -297,11 +300,10 @@ final class KeyboardEngineSession {
     queue.async { [weak self] in
       guard let self, let eng = self.engine else { return }
       guard var batch = self.activeSendBatch, batch.historyID == historyID else { return }
+      guard batch.deviceStates[deviceID] == .failed || batch.deviceStates[deviceID] == .offline else { return }
 
       try? eng.notifyNetworkChanged()
-      if !batch.deviceOrder.contains(deviceID) {
-        batch.deviceOrder.append(deviceID)
-      }
+      batch.retriedDeviceIDs.insert(deviceID)
       batch.deviceStates[deviceID] = .sending(progressPercent: nil)
       self.activeSendBatch = batch
       self.emitActiveSendBatchLocked()
@@ -577,11 +579,10 @@ final class KeyboardEngineSession {
   private func handleEngineEvent(_ eventJSON: String, generation: UInt64) {
     queue.async { [weak self] in
       guard let self, self.activeGeneration == generation, self.engine != nil else { return }
-      if eventJSON.contains("\"devices\"") {
+      let devicesChanged = eventJSON.contains("\"devices\"")
+      let relayFailed = eventJSON.contains("\"operations\"") && self.pollActiveSendOperationsLocked()
+      if devicesChanged || relayFailed {
         self.refreshPeersAndFlush()
-      }
-      if eventJSON.contains("\"operations\"") {
-        self.pollActiveSendOperationsLocked()
       }
       if eventJSON.contains("\"received\"") {
         self.handleIncomingReceivedLocked()
@@ -603,16 +604,17 @@ final class KeyboardEngineSession {
       states[devID] = .waiting
     }
     var opIDs: [String] = []
-    var alreadySent = Set<String>()
+    var dispatchedDeviceIDs = Set<String>()
+    var failedRelayDeviceIDs = Set<String>()
 
     if let opID = initialOperationID, !opID.isEmpty {
       opIDs.append(opID)
       if let eng = self.engine {
-        let seeded = parseOperationTargets(eng: eng, opID: opID)
-        for (devID, st) in seeded {
+        for (devID, state, retryableRelayFailure) in parseOperationTargets(eng: eng, opID: opID) {
           if !order.contains(devID) { order.append(devID) }
-          states[devID] = st
-          alreadySent.insert(devID)
+          states[devID] = state
+          dispatchedDeviceIDs.insert(devID)
+          if retryableRelayFailure { failedRelayDeviceIDs.insert(devID) }
         }
       }
     }
@@ -620,7 +622,7 @@ final class KeyboardEngineSession {
     // Track in pendingFlushes so any trusted peers that connect a moment later also receive
     // this item and fold into the exact same aggregated send pill.
     pendingFlushes.removeAll { $0.historyID == historyID }
-    pendingFlushes.append(PendingFlush(historyID: historyID, sentDeviceIDs: alreadySent))
+    pendingFlushes.append(PendingFlush(historyID: historyID, dispatchedDeviceIDs: dispatchedDeviceIDs))
     if pendingFlushes.count > Self.maxPendingFlushItems {
       pendingFlushes.removeFirst(pendingFlushes.count - Self.maxPendingFlushItems)
     }
@@ -628,9 +630,11 @@ final class KeyboardEngineSession {
     activeSendBatch = ActiveSendBatch(
       historyID: historyID,
       clipTitle: clipTitle,
+      initialOperationID: initialOperationID,
       operationIDs: opIDs,
       deviceOrder: order,
       deviceStates: states,
+      failedRelayDeviceIDs: failedRelayDeviceIDs,
       lastHighlightText: nil,
       graceExpired: false
     )
@@ -661,12 +665,18 @@ final class KeyboardEngineSession {
     queue.asyncAfter(deadline: .now() + Self.sendOfflineGraceSeconds, execute: work)
   }
 
-  private func pollActiveSendOperationsLocked() {
-    guard let eng = self.engine, var batch = self.activeSendBatch, !batch.operationIDs.isEmpty else { return }
+  @discardableResult
+  private func pollActiveSendOperationsLocked() -> Bool {
+    guard let eng = self.engine, var batch = self.activeSendBatch, !batch.operationIDs.isEmpty else { return false }
     var changed = false
+    var newRelayFailure = false
     for opID in batch.operationIDs {
       let targets = parseOperationTargets(eng: eng, opID: opID)
-      for (devID, newState) in targets {
+      for (devID, newState, retryableRelayFailure) in targets {
+        if opID == batch.initialOperationID && retryableRelayFailure &&
+            !batch.retriedDeviceIDs.contains(devID) && batch.failedRelayDeviceIDs.insert(devID).inserted {
+          newRelayFailure = true
+        }
         if !batch.deviceOrder.contains(devID) {
           batch.deviceOrder.append(devID)
           changed = true
@@ -686,13 +696,18 @@ final class KeyboardEngineSession {
         }
       }
     }
-    if changed {
+    if changed || newRelayFailure {
       self.activeSendBatch = batch
+    }
+    if changed {
       self.emitActiveSendBatchLocked()
     }
+    return newRelayFailure
   }
 
-  private func parseOperationTargets(eng: MobileEngine, opID: String) -> [(String, KeyboardSendDeviceState)] {
+  private typealias OperationTarget = (deviceID: String, state: KeyboardSendDeviceState, retryableRelayFailure: Bool)
+
+  private func parseOperationTargets(eng: MobileEngine, opID: String) -> [OperationTarget] {
     var err: NSError?
     let raw = eng.getOperation(opID, error: &err)
     guard err == nil,
@@ -700,7 +715,7 @@ final class KeyboardEngineSession {
           let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
           let targets = obj["targets"] as? [[String: Any]] else { return [] }
 
-    var result: [(String, KeyboardSendDeviceState)] = []
+    var result: [OperationTarget] = []
     for t in targets {
       let devID = (t["target_id"] as? String).flatMap { $0.isEmpty ? nil : $0 }
         ?? (t["peer_id"] as? String)
@@ -708,7 +723,7 @@ final class KeyboardEngineSession {
       let rawState = (t["state"] as? String) ?? ""
       switch rawState {
       case "queued":
-        result.append((devID, .sending(progressPercent: nil)))
+        result.append((devID, .sending(progressPercent: nil), false))
       case "sending":
         var pct: Int? = nil
         if let prog = t["progress"] as? [String: Any],
@@ -717,11 +732,13 @@ final class KeyboardEngineSession {
            total > 0 {
           pct = max(1, min(99, Int((Double(sent) / Double(total)) * 100.0)))
         }
-        result.append((devID, .sending(progressPercent: pct)))
+        result.append((devID, .sending(progressPercent: pct), false))
       case "sent", "discarded":
-        result.append((devID, .delivered))
+        result.append((devID, .delivered, false))
       case "failed":
-        result.append((devID, .failed))
+        let error = t["error"] as? [String: Any]
+        let retryableRelayFailure = (t["transport_route"] as? String) == "relay" && error?["retryable"] as? Bool == true
+        result.append((devID, .failed, retryableRelayFailure))
       default:
         break
       }
@@ -813,43 +830,43 @@ final class KeyboardEngineSession {
     let connectedSet = Set(connectedIDs)
     var updatedActiveBatch = false
     for idx in pendingFlushes.indices {
-      let unsent = Array(connectedSet.subtracting(pendingFlushes[idx].sentDeviceIDs))
-      guard !unsent.isEmpty else { continue }
       let historyID = pendingFlushes[idx].historyID
+      var unsent = connectedSet.subtracting(pendingFlushes[idx].dispatchedDeviceIDs)
+      if autoSyncEnabled, var batch = activeSendBatch, batch.historyID == historyID {
+        // A relay job can fail before the peer finishes connecting. Give the
+        // current capture one more attempt once that peer has a live session.
+        let recovery = connectedSet.intersection(batch.failedRelayDeviceIDs)
+          .subtracting(batch.retriedDeviceIDs)
+          .filter { batch.deviceStates[$0] == .failed }
+        unsent.formUnion(recovery)
+        batch.retriedDeviceIDs.formUnion(recovery)
+        activeSendBatch = batch
+      }
+      guard !unsent.isEmpty else { continue }
       let req: [String: Any] = [
         "request_id": "ios-kb-flush-\(UUID().uuidString)",
         "history_id": historyID,
-        "device_ids": unsent,
+        "device_ids": unsent.sorted(),
       ]
       guard let reqData = try? JSONSerialization.data(withJSONObject: req),
             let reqJSON = String(data: reqData, encoding: .utf8) else { continue }
       var sendErr: NSError?
       let resJSON = eng.resendHistoryItem(nil, reqJSON: reqJSON, error: &sendErr)
-      if sendErr == nil {
-        pendingFlushes[idx].sentDeviceIDs.formUnion(unsent)
-        if var batch = self.activeSendBatch, batch.historyID == historyID {
-          var opID = ""
-          if let data = resJSON.data(using: .utf8),
-             let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-            opID = (obj["operation_id"] as? String) ?? ""
-          }
-          if !opID.isEmpty && !batch.operationIDs.contains(opID) {
-            batch.operationIDs.append(opID)
-          }
-          for devID in unsent {
-            if !batch.deviceOrder.contains(devID) { batch.deviceOrder.append(devID) }
-            if batch.deviceStates[devID] != .delivered {
-              batch.deviceStates[devID] = .sending(progressPercent: nil)
-            }
-          }
-          self.activeSendBatch = batch
-          updatedActiveBatch = true
+      guard sendErr == nil,
+            let data = resJSON.data(using: .utf8),
+            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            let opID = obj["operation_id"] as? String, !opID.isEmpty else { continue }
+      pendingFlushes[idx].dispatchedDeviceIDs.formUnion(unsent)
+      if var batch = self.activeSendBatch, batch.historyID == historyID {
+        if !batch.operationIDs.contains(opID) {
+          batch.operationIDs.append(opID)
         }
+        self.activeSendBatch = batch
+        updatedActiveBatch = true
       }
     }
     if updatedActiveBatch {
       pollActiveSendOperationsLocked()
-      emitActiveSendBatchLocked()
     }
   }
 
@@ -988,9 +1005,8 @@ final class KeyboardEngineSession {
       }
     }
 
-    let recentReq = "{\"limit\":\(Self.maxItems),\"filter\":{\"kinds\":[\"text\",\"image\"]}}"
     var listErr: NSError?
-    let recentJSON = eng.listHistory(recentReq, error: &listErr)
+    let recentJSON = eng.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
     guard listErr == nil,
           let recentData = recentJSON.data(using: .utf8),
           let recentObj = try? JSONSerialization.jsonObject(with: recentData) as? [String: Any] else { return }
@@ -998,9 +1014,8 @@ final class KeyboardEngineSession {
     let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
     let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
 
-    let pinnedReq = "{\"limit\":25,\"filter\":{\"kinds\":[\"text\",\"image\"],\"tags\":[\"pinned\"]}}"
     var pinErr: NSError?
-    let pinnedJSON = eng.listHistory(pinnedReq, error: &pinErr)
+    let pinnedJSON = eng.listKeyboardHistory(25, pinned: true, error: &pinErr)
     let pinnedItems: [[String: Any]] = {
       guard pinErr == nil,
             let d = pinnedJSON.data(using: .utf8),
@@ -1046,7 +1061,7 @@ final class KeyboardEngineSession {
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw)
 
-      if kind == "image" {
+      if kind == "image" || kind == "files" {
         guard imageCount < Self.maxImages else { continue }
         var expErr: NSError?
         let expJSON = eng.exportHistoryImagePreview(id, error: &expErr)

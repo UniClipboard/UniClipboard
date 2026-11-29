@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 8a17d209fe5e066188156b7fa3ec4c0f0ee5f708
+verified: 3520f3a435ad1119604a5fce25d9a380cdc8d429
 ---
 # 仓库布局与依赖边界
 
@@ -241,6 +241,14 @@ Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
 
+The iOS Keyboard Extension sends captures through the Engine and keeps a
+bounded send queue while it is open. For the current capture, the keyboard
+resends the existing history item once to each peer whose initial relay send
+failed with a retryable error and whose peer session is now connected. It
+checks both operation and device events, so either event can arrive first.
+A manual retry uses up that peer's automatic retry. Closing the keyboard clears
+the queue.
+
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual
 self-hosted relay keys separately in owner-only `mobile-relay-secret` (mode
@@ -280,7 +288,15 @@ detecting a change. Storage settings report Engine file-cache usage and clear
 only the host's image previews.
 
 The history views obtain file names through short-lived content leases. The
-native hosts import camera and photo selections as PNG representations. The
+Android and iOS history views display single PNG and JPEG files with image
+previews. Copy, export, and send continue to use the original file. The mobile
+binding checks the image header against the file extension and limits each
+file preview to 32 MiB and 16 million pixels. File records without an
+eligible preview use the file presentation. The iOS Keyboard Extension
+includes eligible image files in both live history and the shared snapshot.
+It uses the same thumbnail and image-copy limits as other keyboard images.
+
+The native hosts import camera and photo selections as PNG representations. The
 photo and document exporters stream the saved parts with their original bytes.
 System sharing uses native share sheets. Directory details show up to 200
 entries from the stored snapshot or the direct children of a live reference.

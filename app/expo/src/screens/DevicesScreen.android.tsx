@@ -52,12 +52,12 @@ import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
+import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
   deviceDisplayName,
   deviceStatusKind,
-  formatFingerprintLines,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
@@ -783,17 +783,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               </AppHost>
             </View>
 
-            <View style={[styles.detailCard, { backgroundColor: c.surfaceMid }]}>
-              <View style={styles.fpLabelRow}>
-                <ShieldCheck size={14} color={c.accent as string} />
-                <Text style={[styles.fieldLabel, { color: c.textSecondary }]}>
-                  {pair('fingerprintLabel')}
-                </Text>
-              </View>
-              <Text selectable style={[styles.fpText, { color: c.textPrimary }]}>
-                {formatFingerprintLines(trusted.fingerprint)}
-              </Text>
-            </View>
+            <FingerprintVerifyPanel
+              fingerprint={trusted.fingerprint}
+              snapshotKey={trusted.id}
+              mode="trusted"
+              surfaceColor={c.surfaceMid}
+            />
 
             <AppHost matchContents={{ vertical: true }}>
               <AppButton

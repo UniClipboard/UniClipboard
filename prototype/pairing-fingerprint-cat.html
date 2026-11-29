@@ -1,0 +1,427 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>UniClipboard · 配对小猫核对 · 图形化原型 v2（0039）</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{
+  --outer:#e9e9ee;--canvas:#f5f5f7;--card:#fff;--insp:#fff;--inset:#f2f2f5;--sub:#f7f7f9;
+  --sep:#e6e6e9;--border:#dfdfe4;--t1:#0a0a0a;--t2:#6b6b70;--t3:#a1a1a8;
+  --accent:#2b7fff;--accent-soft:#e8f1ff;--ok:#3fa34d;--ok-soft:#e6f6e1;--err:#e5484d;--err-soft:#ffe9ea;--warn:#e9a23b;--warn-soft:#fff4e0;
+  --stage1:#fff6ea;--stage2:#ffe9cf;
+  --shadow:0 24px 64px rgba(0,0,0,.13),0 0 0 1px rgba(0,0,0,.06);--scrim:rgba(0,0,0,.34);
+}
+[data-theme=dark]{
+  --outer:#09090b;--canvas:#141416;--card:#222226;--insp:#1b1b1e;--inset:#19191c;--sub:#26262a;
+  --sep:#2c2c31;--border:#36363c;--t1:#f4f4f5;--t2:#a1a1aa;--t3:#6b6b73;
+  --accent:#3b8cff;--accent-soft:#16233a;--ok:#5cc46a;--ok-soft:#16281a;--err:#ff6369;--err-soft:#3a1519;--warn:#f0b450;--warn-soft:#30240f;
+  --stage1:#2e2519;--stage2:#3a2c19;
+  --shadow:0 24px 64px rgba(0,0,0,.55),0 0 0 1px rgba(255,255,255,.06);--scrim:rgba(0,0,0,.6);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--outer);color:var(--t1);font:14px/1.5 -apple-system,"SF Pro Text","PingFang SC","Segoe UI",sans-serif}
+.page{max-width:1280px;margin:0 auto;padding:28px 24px 90px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:46px 0 6px}
+.lead{color:var(--t2);margin:0 0 14px;max-width:860px}
+.top{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.ic{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+/* buttons */
+.btn{font:inherit;font-weight:600;border:1px solid var(--border);background:var(--card);color:var(--t1);border-radius:12px;padding:10px 14px;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:7px}
+.btn:hover{filter:brightness(.97)}
+.btn.yes{background:var(--ok);border-color:var(--ok);color:#fff}
+.btn.no{color:var(--err);border-color:color-mix(in srgb,var(--err) 35%,var(--border))}
+.btn.pri{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.big{padding:13px 16px;font-size:15px;border-radius:14px}
+.btn:disabled{opacity:.35;cursor:not-allowed}
+.icobtn{width:36px;height:36px;border-radius:50%;border:1px solid var(--border);background:var(--card);color:var(--t2);display:inline-grid;place-items:center;cursor:pointer;padding:0}
+.icobtn:hover{color:var(--t1);background:var(--inset)}
+.icobtn.lg{width:46px;height:46px}
+.android .btn{border-radius:99px}.android .icobtn{border-radius:14px}
+.row-btn{display:flex;gap:10px;width:100%}.row-btn .btn{flex:1}
+.toolrow{display:flex;gap:10px;justify-content:center}
+.seg{display:inline-flex;background:var(--card);border-radius:10px;padding:3px;gap:2px;box-shadow:0 0 0 1px var(--sep)}
+.seg button{font:inherit;font-size:12px;border:0;background:transparent;color:var(--t2);padding:4px 10px;border-radius:7px;cursor:pointer;display:inline-flex;gap:5px;align-items:center}
+.seg button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.seg .ic{width:14px;height:14px}
+/* cat */
+.cat{display:block}
+.stage{position:relative;border-radius:50%;background:radial-gradient(circle at 50% 40%,var(--stage1),var(--stage2));display:grid;place-items:center;flex:none}
+.stage.dim .cat{filter:grayscale(1);opacity:.45}
+.badge{position:absolute;right:2%;bottom:4%;width:32%;height:32%;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 0 0 4px var(--card)}
+.badge .ic{width:56%;height:56%;stroke-width:3}
+.badge.ok{background:var(--ok)}.badge.err{background:var(--err)}
+.pulse{animation:pl 1.6s ease-in-out infinite}@keyframes pl{50%{opacity:.25}}
+/* approval card */
+.ap{display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.who{display:flex;align-items:center;gap:10px;color:var(--t2)}
+.who .av{width:38px;height:38px;border-radius:12px;background:var(--inset);display:grid;place-items:center;color:var(--t1)}
+.who .ln{width:26px;border-top:2px dashed var(--border)}
+.who .name{font-weight:600;color:var(--t1);font-size:14px}
+.q{font-size:20px;font-weight:700;margin:-2px 0}
+.steps{display:flex;align-items:center;gap:6px}
+.steps i{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--inset);color:var(--t3)}
+.steps i .ic{width:15px;height:15px}
+.steps i.on{background:var(--accent);color:#fff;box-shadow:0 0 0 4px var(--accent-soft)}
+.steps i.done{background:var(--ok);color:#fff}
+.steps i.bad{background:var(--err);color:#fff}
+.steps b{width:18px;height:2px;background:var(--sep);border-radius:2px}
+.steps b.done{background:var(--ok)}
+.tiny{font-size:12px;color:var(--t3)}
+/* finder */
+.finder{width:100%;max-width:300px;aspect-ratio:1/0.85;border-radius:20px;background:radial-gradient(circle at 50% 45%,#2c3340,#12151b);position:relative;overflow:hidden;display:grid;place-items:center}
+.finder .corner{position:absolute;width:30px;height:30px;border:3px solid #fff;opacity:.9}
+.finder .c1{left:22px;top:22px;border-right:0;border-bottom:0;border-radius:10px 0 0 0}
+.finder .c2{right:22px;top:22px;border-left:0;border-bottom:0;border-radius:0 10px 0 0}
+.finder .c3{left:22px;bottom:22px;border-right:0;border-top:0;border-radius:0 0 0 10px}
+.finder .c4{right:22px;bottom:22px;border-left:0;border-top:0;border-radius:0 0 10px 0}
+.finder .ln{position:absolute;left:28px;right:28px;height:2px;background:var(--accent);box-shadow:0 0 14px var(--accent);animation:sc 2.2s ease-in-out infinite}
+@keyframes sc{0%,100%{top:28px}50%{top:calc(100% - 30px)}}
+.finder .ghost{opacity:.35}
+.qr{background:#fff;border-radius:14px;padding:9px;line-height:0;position:relative;display:inline-block}
+.qr .mid{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:#fff;border-radius:10px;padding:3px}
+.qrpair{display:flex;align-items:center;gap:16px}
+.qrpair .it{position:relative}
+.qrpair .mark{position:absolute;right:-8px;bottom:-8px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;color:#fff;box-shadow:0 0 0 3px var(--card)}
+.qrpair .mark .ic{width:16px;height:16px;stroke-width:3}
+/* manual grid */
+.mg{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;width:100%}
+.mg button{font:600 13px ui-monospace,Menlo,monospace;color:var(--t1);background:var(--sub);border:1.5px solid var(--sep);border-radius:10px;padding:9px 0;cursor:pointer;position:relative}
+.mg button.ok{border-color:var(--ok);background:var(--ok-soft);color:var(--ok)}
+.mg button.ok::after{content:"";position:absolute;right:4px;top:4px;width:7px;height:7px;border-radius:50%;background:var(--ok)}
+.ring{--p:0;width:40px;height:40px;border-radius:50%;background:conic-gradient(var(--ok) calc(var(--p)*1%),var(--inset) 0);display:grid;place-items:center}
+.ring::before{content:"";width:30px;height:30px;border-radius:50%;background:var(--card);grid-area:1/1}
+.ring span{grid-area:1/1;font-size:11px;font-weight:700;color:var(--t2)}
+/* desktop frame */
+.scene{margin-top:22px}
+.shead{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.shead h3{font-size:13px;margin:0;color:var(--t2)}
+.win{width:840px;max-width:100%;border-radius:12px;background:var(--canvas);box-shadow:var(--shadow);overflow:hidden}
+.win .bar{height:38px;background:var(--card);border-bottom:1px solid var(--sep);display:flex;align-items:center;padding:0 14px;gap:7px}
+.dot{width:11px;height:11px;border-radius:50%;background:#ff5f57}.dot:nth-child(2){background:#febc2e}.dot:nth-child(3){background:#28c840}
+.win .body{display:flex;min-height:560px;position:relative}
+.win .list{flex:1;padding:16px;display:flex;flex-direction:column;gap:8px}
+.win .insp{width:380px;background:var(--insp);border-left:1px solid var(--sep);padding:22px 20px;display:flex;flex-direction:column}
+.dev{background:var(--card);border:1px solid var(--sep);border-radius:14px;padding:10px 12px;display:flex;gap:11px;align-items:center}
+.dev.sel{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.dev .tile{width:36px;height:36px;border-radius:10px;background:var(--inset);display:grid;place-items:center;flex:none;overflow:hidden}
+.dev .nm{flex:1;font-weight:600}
+.dot-s{width:9px;height:9px;border-radius:50%;background:var(--ok)}
+.dot-s.wait{background:var(--warn);box-shadow:0 0 0 4px var(--warn-soft)}
+.scrim{position:absolute;inset:0;background:var(--scrim);display:grid;place-items:center;padding:20px}
+.dlg{width:420px;background:var(--card);border-radius:20px;box-shadow:var(--shadow);padding:24px 22px}
+/* phone */
+.prow{display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start}
+.prow .scene{width:370px}.prow .seg{flex-wrap:wrap}.prow .shead{min-height:62px;align-items:flex-start}
+.phone{width:350px;height:740px;border-radius:46px;background:#111;padding:10px;box-shadow:var(--shadow);flex:none}
+.screen{width:100%;height:100%;border-radius:36px;background:var(--canvas);overflow:hidden;position:relative;display:flex;flex-direction:column}
+.sb{height:36px;display:flex;justify-content:space-between;align-items:center;padding:8px 24px 0;font-size:12px;font-weight:600}
+.nav{display:flex;align-items:center;gap:8px;font-weight:600;padding:6px 16px 10px}
+.bgdim{flex:1;padding:0 16px;opacity:.45}
+.sheet{margin-top:auto;background:var(--card);border-radius:26px 26px 0 0;padding:10px 20px 26px;box-shadow:0 -8px 30px rgba(0,0,0,.18)}
+.grab{width:38px;height:5px;border-radius:3px;background:var(--border);margin:0 auto 14px}
+.android .sheet{border-radius:30px 30px 0 0}
+.pm{padding:4px 20px 20px;flex:1;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.card{background:var(--card);border-radius:16px;padding:14px;width:100%}
+.listrow{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--sep);text-align:left}
+.listrow:last-child{border:0}
+.dots{display:flex;gap:6px}.dots i{width:7px;height:7px;border-radius:50%;background:var(--border)}.dots i.on{width:20px;border-radius:4px;background:var(--accent)}
+/* spec sections */
+.gal{background:var(--card);border-radius:16px;padding:18px;display:grid;grid-template-columns:repeat(4,auto);gap:14px 22px;width:fit-content}
+.gal-wrap{display:flex;gap:30px;flex-wrap:wrap;align-items:flex-start}
+.cmp{display:flex;gap:26px;align-items:center;background:var(--card);border-radius:16px;padding:20px;width:fit-content}
+.vs{font-size:26px;color:var(--t3);font-weight:300}
+.sizes{display:flex;gap:18px;align-items:flex-end;background:var(--card);padding:18px;border-radius:16px;width:fit-content}
+.principles{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px;margin-top:6px}
+.principles div{background:var(--card);border-radius:14px;padding:14px;display:flex;gap:10px}
+.principles .ic{color:var(--accent);width:22px;height:22px}
+.principles b{display:block}.principles span{font-size:12.5px;color:var(--t2)}
+details.inv{background:var(--card);border-radius:14px;padding:12px 16px;margin-top:10px;font-size:13px}
+details.inv summary{cursor:pointer;font-weight:600}
+details.inv table{width:100%;border-collapse:collapse;margin-top:8px}
+details.inv td{padding:6px 8px;border-top:1px solid var(--sep);vertical-align:top}
+details.inv code,code{background:var(--inset);padding:1px 5px;border-radius:5px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="page">
+<div class="top">
+  <div>
+    <h1>配对小猫核对 · 图形化 v2</h1>
+    <p class="lead">面向小白用户的重设计：不显示部位名称，不读字，只看猫。三步全用图标表达：<b>看猫 → 扫码 → 放行</b>。完整文本指纹收进 <span style="display:inline-flex;vertical-align:middle" id="hashIc"></span> 按钮，需要时才展开。</p>
+  </div>
+  <button class="icobtn lg" id="themeBtn" title="切换深浅色"></button>
+</div>
+
+<div class="principles" id="principles"></div>
+
+<details class="inv"><summary>指纹出现的位置（代码盘点，对应下方场景）</summary>
+<table>
+<tr><td>A</td><td>桌面 · 设备管理待批准（含新增同步路径）</td><td><code>desktopui/devices.go</code> fingerprintGrid ~1607 / ~2271</td></tr>
+<tr><td>B</td><td>桌面 · 配对任务内联审批</td><td>approvalTask ~2853</td></tr>
+<tr><td>C</td><td>桌面 · 发起端等待对方批准</td><td>join ~2806</td></tr>
+<tr><td>D</td><td>桌面 · 已信任设备详情</td><td>~1829</td></tr>
+<tr><td>E / F</td><td>iOS / Android 配对审批 Sheet</td><td><code>PairingApprovalSheet(.ios).tsx</code>、<code>PairingSheets.tsx</code>、<code>PairingFlowModal.tsx</code></td></tr>
+<tr><td>G</td><td>移动 · 首次引导强制核对</td><td><code>OnboardingScreen.tsx</code> step 2d</td></tr>
+<tr><td>H</td><td>移动 · 设备详情 / 列表</td><td><code>DeviceDetailSheet.tsx</code>、<code>DevicesScreen.android.tsx</code></td></tr>
+<tr><td>I</td><td>移动 · 相机不可用</td><td>新增兜底</td></tr>
+<tr><td>—</td><td>mac SwiftUI 设置、CLI</td><td>无同版本映射 → 仍显示文本</td></tr>
+</table></details>
+
+<h2>一、猫的变化一眼可见</h2>
+<p class="lead">每行只改变一处（虚线圈出）。界面上不出现任何部位名称；部位名称只留给读屏软件（<code>aria-label</code>）。</p>
+<div class="gal-wrap">
+  <div class="gal" id="gallery"></div>
+  <div style="display:flex;flex-direction:column;gap:16px">
+    <div class="cmp" id="cmp"></div>
+    <div class="sizes" id="sizes"></div>
+  </div>
+</div>
+
+<h2>二、桌面端</h2>
+<div class="scene" id="A"></div>
+<div class="scene" id="B"></div>
+<div class="scene" id="C"></div>
+<div class="scene" id="D"></div>
+
+<h2>三、移动端</h2>
+<div class="prow"><div class="scene" id="E"></div><div class="scene" id="F"></div></div>
+<div class="prow" style="margin-top:34px"><div class="scene" id="G"></div><div class="scene" id="H"></div><div class="scene" id="I"></div></div>
+</div>
+
+<script>
+/* ================= icons ================= */
+const P={
+ check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ scan:'<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2M7 12h10"/>',
+ qr:'<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18h2M18 14h2"/>',
+ hash:'<path d="M5 9h14M5 15h14M10 4L8 20M16 4l-2 16"/>',
+ copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+ laptop:'<rect x="5" y="5" width="14" height="10" rx="1.5"/><path d="M3 19h18"/>',
+ phone:'<rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M11 18h2"/>',
+ desktop:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+ shield:'<path d="M12 3l8 3v6c0 4.5-3.4 8-8 9-4.6-1-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/>',
+ back:'<path d="M15 5l-7 7 7 7"/>',
+ retry:'<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/>',
+ camoff:'<path d="M3 3l18 18M9 5h6l2 2h2a2 2 0 0 1 2 2v8M21 19H5a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2h2"/><circle cx="12" cy="13" r="3"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>',
+ eye:'<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+ sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/>',
+ moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+ ticket:'<path d="M3 8a2 2 0 0 0 2-2h14a2 2 0 0 0 2 2v2a2 2 0 0 0 0 4v2a2 2 0 0 0-2 2H5a2 2 0 0 0-2-2v-2a2 2 0 0 0 0-4z"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ swap:'<path d="M7 7h12l-3-3M17 17H5l3 3"/>',
+ hand:'<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v8a7 7 0 0 1-7 7h-.5a6 6 0 0 1-5-2.7L3 15.5a1.6 1.6 0 0 1 2.6-1.9L8 16"/>',
+};
+const I=(n,cls='')=>`<svg class="ic ${cls}" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+/* ================= sha256 + mapping (prototype only) ================= */
+function sha256(bytes){
+  const Pr=[];for(let n=2;Pr.length<64;n++){if(Pr.every(p=>n%p))Pr.push(n)}
+  const fr=x=>Math.floor((x-Math.floor(x))*4294967296);
+  const K=Pr.map(p=>fr(Math.cbrt(p))),H=Pr.slice(0,8).map(p=>fr(Math.sqrt(p)));
+  const l=bytes.length,pad=new Uint8Array(((l+9+63)>>6)<<6);pad.set(bytes);pad[l]=0x80;
+  const dv=new DataView(pad.buffer);dv.setUint32(pad.length-4,l*8>>>0);dv.setUint32(pad.length-8,Math.floor(l*8/4294967296));
+  const r=(x,n)=>(x>>>n)|(x<<(32-n));
+  for(let o=0;o<pad.length;o+=64){
+    const w=new Uint32Array(64);for(let i=0;i<16;i++)w[i]=dv.getUint32(o+i*4);
+    for(let i=16;i<64;i++){const a=r(w[i-15],7)^r(w[i-15],18)^(w[i-15]>>>3),b=r(w[i-2],17)^r(w[i-2],19)^(w[i-2]>>>10);w[i]=(w[i-16]+a+w[i-7]+b)>>>0}
+    let [a,b,c,d,e,f,g,h]=H;
+    for(let i=0;i<64;i++){const S1=r(e,6)^r(e,11)^r(e,25),ch=(e&f)^(~e&g),t1=(h+S1+ch+K[i]+w[i])>>>0,S0=r(a,2)^r(a,13)^r(a,22),mj=(a&b)^(a&c)^(b&c),t2=(S0+mj)>>>0;h=g;g=f;f=e;e=(d+t1)>>>0;d=c;c=b;b=a;a=(t1+t2)>>>0}
+    [a,b,c,d,e,f,g,h].forEach((v,i)=>H[i]=(H[i]+v)>>>0);
+  }
+  const out=new Uint8Array(32);H.forEach((v,i)=>new DataView(out.buffer).setUint32(i*4,v));return out;
+}
+function featuresOf(fp){
+  const hex=fp.replace(/\s+/g,'');const b=[];for(let i=0;i<32;i+=2)b.push(parseInt(hex.substr(i,2),16));
+  const pre=new TextEncoder().encode('unic/fingerprint-cat/v1');
+  const inp=new Uint8Array(pre.length+1+16);inp.set(pre);inp.set(b,pre.length+1);
+  const d=sha256(inp);return [d[0]>>6&3,d[0]>>4&3,d[0]>>2&3,d[0]&3,d[1]>>6&3];
+}
+/* screen-reader only names */
+const SR=[['尖耳','圆耳','折耳','缺口耳'],['睁眼','眯眼','闭眼','眨眼'],['微笑','张嘴','吐舌','直线嘴'],['竖尾','平尾','卷尾','短尾'],['无配饰','铃铛','围巾','领结']];
+
+/* ================= pixel cat ================= */
+const COL={c:'#e8a45c',d:'#c9803a',i:'#2a2330',p:'#f4a6b7',w:'#ffffff',y:'#f5c518',r:'#e5484d',b:'#3e7bfa',v:'#8e4ec6'};
+const HL=[[10,1.6,9.5,2.9],[10,7.2,6.8,2.3],[10,10.4,3.6,2.1],[17.6,11,3,7.2],[10,13.4,6.4,2.3]];
+function catSVG(f,size=120,o={}){
+  const W=20,Hh=18,g=Array.from({length:Hh},()=>Array(W).fill(null));
+  const px=(x,y,c)=>{if(x>=0&&x<W&&y>=0&&y<Hh)g[y][x]=c};
+  const R=(x,y,w,h,c)=>{for(let j=0;j<h;j++)for(let i=0;i<w;i++)px(x+i,y+j,c)};
+  const M=(x,y,w,h,c)=>{R(x,y,w,h,c);R(W-x-w,y,w,h,c)};
+  [()=>{R(16,5,2,12,'c');R(15,15,1,2,'c')},()=>{R(15,14,5,2,'c')},()=>{R(15,15,4,2,'c');R(18,11,2,5,'c');R(16,11,3,2,'c')},()=>{R(15,15,2,2,'c')}][f[3]]();
+  R(5,12,10,6,'c');R(5,17,10,1,'d');R(4,4,12,8,'c');
+  [()=>{M(4,3,4,1,'c');M(4,2,3,1,'c');M(4,1,2,1,'c');M(4,0,1,1,'c');M(5,2,1,2,'p')},
+   ()=>{M(5,0,2,1,'c');M(4,1,4,3,'c');M(5,2,2,1,'p')},
+   ()=>{M(4,3,4,1,'c');M(3,2,5,1,'c');M(2,1,3,1,'c');M(2,2,1,1,'c');M(5,2,1,1,'p')},
+   ()=>{M(4,0,1,1,'c');M(6,0,1,1,'c');M(4,1,4,3,'c');M(5,2,2,1,'p')}][f[0]]();
+  const eo=x=>{R(x,6,2,3,'i');px(x,6,'w')},ec=x=>{px(x-1,6,'i');px(x,7,'i');px(x+1,7,'i');px(x+2,6,'i')};
+  [()=>{eo(6);eo(12)},()=>{R(5,7,4,1,'i');R(11,7,4,1,'i')},()=>{ec(6);ec(12)},()=>{eo(6);ec(12)}][f[1]]();
+  R(9,8,2,1,'p');
+  [()=>{px(7,9,'i');px(12,9,'i');R(8,10,4,1,'i')},()=>{R(8,9,4,3,'i');R(9,11,2,1,'p')},()=>{px(7,9,'i');px(12,9,'i');R(8,10,4,1,'i');R(9,11,2,1,'p')},()=>{R(8,10,4,1,'i')}][f[2]]();
+  [()=>{},()=>{R(6,12,8,1,'r');R(9,13,2,2,'y');px(9,13,'w')},()=>{R(5,12,10,2,'b');R(12,14,2,3,'b')},()=>{R(7,12,2,2,'v');R(11,12,2,2,'v');R(9,12,2,2,'r')}][f[4]]();
+  let s='';for(let y=0;y<Hh;y++)for(let x=0;x<W;x++){const c=g[y][x];if(c)s+=`<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${COL[c]}"/>`}
+  if(o.hl!=null){const [cx,cy,rx,ry]=HL[o.hl];s+=`<ellipse class="${o.pulse?'pulse':''}" cx="${cx+.5}" cy="${cy+.5}" rx="${rx}" ry="${ry}" fill="none" stroke="${o.hlColor||'var(--err)'}" stroke-width=".45" stroke-dasharray="1 .7"/>`}
+  const alt='配对小猫：'+SR.map((v,i)=>v[f[i]]).join('，');
+  return `<svg class="cat" role="img" aria-label="${alt}" width="${size}" height="${Math.round(size*21/23)}" viewBox="-1.5 -1.5 23 21" shape-rendering="crispEdges">${s}</svg>`;
+}
+const stage=(f,size,o={})=>`<div class="stage ${o.dim?'dim':''}" style="width:${size}px;height:${size}px">${catSVG(f,size*.72,o)}${o.badge?`<span class="badge ${o.badge}">${I(o.badge==='ok'?'check':'x')}</span>`:''}</div>`;
+
+function qrSVG(seed,size=150,withCat=true){
+  const n=25;let s=0;for(const ch of seed)s=(s*131+ch.charCodeAt(0))>>>0;
+  const rnd=()=>{s^=s<<13;s>>>=0;s^=s>>>17;s^=s<<5;s>>>=0;return s/4294967296};
+  let r='';for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+    const fx=x<7?x:x>=n-7?x-(n-7):-1,fy=y<7?y:y>=n-7?y-(n-7):-1;let on;
+    if(fx>=0&&fy>=0&&!(x>=n-7&&y>=n-7)){on=fx==0||fx==6||fy==0||fy==6||(fx>=2&&fx<=4&&fy>=2&&fy<=4)}
+    else if((x==7||y==7||x==n-8||y==n-8)&&(x<8||y<8))on=false;
+    else if(withCat&&x>=9&&x<=15&&y>=9&&y<=15)on=false;else on=rnd()>.52;
+    if(on)r+=`<rect x="${x}" y="${y}" width="1" height="1"/>`}
+  const mid=withCat?`<span class="mid">${catSVG(featuresOf(seed),size*.26)}</span>`:'';
+  return `<span class="qr"><svg width="${size}" height="${size}" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" fill="#111">${r}</svg>${mid}</span>`;
+}
+
+/* ================= data ================= */
+const FP_MAC='4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D';
+const FP_PHONE='C2D4 7A19 0E5B 86F3 91AA 3D07 B5E2 6C48';
+const FP_WIN='9E15 B3D0 62A7 F18C 04E9 AB57 3C86 D1F2';
+const F=featuresOf;
+
+/* ================= shared approval flow ================= */
+// stages: 0 look  1 scan  2 pass  3 mismatch  4 wrong code  5 my code  6 manual
+function steps(st){
+  const s=[['eye',0],['scan',1],['shield',2]];
+  const state=i=>{
+    if(st===3)return i<1?'done':i===1?'bad':'';
+    if(st===2)return 'done';
+    const cur=st===0||st===6?0:1;return i<cur?'done':i===cur?'on':'';
+  };
+  return `<div class="steps">${s.map(([ic,i])=>`${i?`<b class="${state(i-1)==='done'?'done':''}"></b>`:''}<i class="${state(i)}">${I(ic)}</i>`).join('')}</div>`;
+}
+function who(o){return `<div class="who"><span class="av">${I(o.self||'laptop')}</span><span class="ln"></span><span class="av">${I(o.icon)}</span><span class="name">${o.name}</span></div>`}
+function manualGrid(fp){return `<div class="mg" data-mg>${fp.split(' ').map(g=>`<button data-cell>${g}</button>`).join('')}</div>`}
+function flow(st,o){
+  const f=F(o.fp),S=o.size||170;let h=`<div class="ap">${o.noSteps?'':steps(st)}${who(o)}`;
+  if(st===0){
+    h+=`${stage(f,S)}
+      <div class="q">${o.q||'和对方屏幕上的猫一样吗？'}</div>
+      <div class="row-btn"><button class="btn no big" data-go="3">${I('x')}不一样</button><button class="btn yes big" data-go="1">${I('check')}一样</button></div>
+      <div class="toolrow"><button class="icobtn" title="对方需要扫我的码" data-go="5">${I('qr')}</button><button class="icobtn" title="逐组核对指纹（无法扫码时）" data-go="6">${I('hash')}</button></div>`;
+  }else if(st===1){
+    h+=`<div class="finder"><span class="corner c1"></span><span class="corner c2"></span><span class="corner c3"></span><span class="corner c4"></span><span class="ghost">${qrSVG('ghost',120)}</span><span class="ln"></span></div>
+      <div class="q" style="font-size:17px">扫一下对方的猫码</div>
+      <div class="toolrow"><button class="icobtn" data-go="0" title="返回">${I('back')}</button><button class="icobtn" data-go="5" title="显示我的猫码">${I('qr')}</button><button class="icobtn" data-go="6" title="逐组核对">${I('hash')}</button></div>`;
+  }else if(st===2){
+    h+=`${stage(f,S,{badge:'ok'})}
+      <div class="q" style="color:var(--ok)">是同一对设备</div>
+      <button class="btn yes big" style="width:100%">${I('check')}允许连接</button>
+      <button class="icobtn" title="拒绝">${I('x')}</button>`;
+  }else if(st===3){
+    h+=`${stage(f,S,{badge:'err',dim:1})}
+      <div class="q" style="color:var(--err)">不是对方设备</div>
+      <div class="tiny" style="margin-top:-8px">可能有人冒充，请拒绝</div>
+      <button class="btn no big" style="width:100%">${I('x')}拒绝</button>
+      <button class="icobtn" data-go="1" title="重新扫码">${I('retry')}</button>`;
+  }else if(st===4){
+    h+=`<div class="qrpair">
+        <div class="it">${qrSVG('ticket',96,false)}<span class="mark" style="background:var(--err)">${I('x')}</span></div>
+        ${I('swap')}
+        <div class="it">${qrSVG(o.fp,96)}<span class="mark" style="background:var(--ok)">${I('check')}</span></div></div>
+      <div class="q" style="font-size:17px">要扫中间有猫的码</div>
+      <button class="btn pri big" style="width:100%" data-go="1">${I('scan')}再扫一次</button>`;
+  }else if(st===5){
+    h+=`${qrSVG(o.myfp||FP_MAC,190)}
+      <div class="q" style="font-size:17px">让对方扫这个码</div>
+      <button class="icobtn" data-go="0" title="返回">${I('back')}</button>`;
+  }else if(st===6){
+    h+=`<div class="two" style="display:flex;gap:12px;align-items:center">${stage(f,70)}<div class="ring" data-ring><span>0/8</span></div></div>
+      <div class="tiny">和对方屏幕逐组对照，点一下标记一组</div>
+      ${manualGrid(o.fp)}
+      <div class="row-btn"><button class="btn no" data-go="3">${I('x')}不一样</button><button class="btn yes" data-approve disabled>${I('check')}允许连接</button></div>
+      <button class="icobtn" data-go="0" title="返回">${I('back')}</button>`;
+  }
+  return h+'</div>';
+}
+const SEG=[['eye','看猫'],['scan','扫码'],['check','通过'],['x','不一致'],['ticket','扫错码'],['qr','我的码'],['hash','逐组核对']];
+const seg=()=>`<div class="seg">${SEG.map(([ic,t],i)=>`<button data-st="${i}" class="${i?'':'on'}">${I(ic)}${t}</button>`).join('')}</div>`;
+
+/* ================= frames ================= */
+const devRow=(tile,n,stt,sel)=>`<div class="dev ${sel?'sel':''}"><div class="tile">${tile}</div><span class="nm">${n}</span><span class="dot-s ${stt}"></span></div>`;
+const catTile=fp=>catSVG(F(fp),34);
+const win=(list,insp,overlay)=>`<div class="win"><div class="bar"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div><div class="body"><div class="list">${list}</div>${insp?`<div class="insp">${insp}</div>`:''}${overlay?`<div class="scrim">${overlay}</div>`:''}</div></div>`;
+const phone=(cls,c)=>`<div class="phone ${cls}"><div class="screen"><div class="sb"><span>9:41</span><span>●●● ▮</span></div>${c}</div></div>`;
+const bgList=`<div class="bgdim"><div class="card">${devRow(catTile(FP_WIN),'Windows 台式机','')}</div></div>`;
+
+const scenes={
+ A:st=>win(devRow(catTile(FP_WIN),'Windows 台式机','')+devRow(catTile(FP_PHONE),'Pixel 9','wait',1)+devRow(catTile('11223344556677889900AABBCCDDEEFF'),'工作 iMac',''),
+   flow(st,{name:'Pixel 9',icon:'phone',fp:FP_PHONE,size:180})),
+ B:st=>win(devRow(catTile(FP_WIN),'Windows 台式机','')+devRow(catTile(FP_PHONE),'Pixel 9','wait',1),null,
+   `<div class="dlg">${flow(st,{name:'Pixel 9',icon:'phone',fp:FP_PHONE,size:170})}</div>`),
+ C:()=>{const f=F(FP_MAC);return win(devRow(catTile(FP_WIN),'Windows 台式机',''),null,
+   `<div class="dlg"><div class="ap">${steps(0)}${who({name:'等待 Pixel 9',icon:'phone'})}
+     <div style="display:flex;gap:18px;align-items:center">${stage(f,150)}${qrSVG(FP_MAC,130)}</div>
+     <div class="q" style="font-size:17px">对方看猫，或扫这个码</div>
+     <div class="toolrow" style="color:var(--t3);align-items:center;gap:8px">${I('clock','pulse')}<button class="icobtn" title="逐组核对" data-noop>${I('hash')}</button><button class="icobtn" title="取消">${I('x')}</button></div></div></div>`)},
+ D:()=>{const f=F(FP_WIN);return win(devRow(catTile(FP_PHONE),'Pixel 9','')+devRow(catTile(FP_WIN),'Windows 台式机','',1),
+   `<div class="ap">${who({name:'Windows 台式机',icon:'desktop'})}${stage(f,190,{badge:'ok'})}
+     <div class="toolrow"><button class="icobtn lg" title="扫码复查">${I('scan')}</button><button class="icobtn lg" title="我的猫码">${I('qr')}</button><button class="icobtn lg" title="查看完整指纹" data-toggle>${I('hash')}</button><button class="icobtn lg" title="复制指纹">${I('copy')}</button></div>
+     <div data-fp hidden style="width:100%"><div class="mg">${FP_WIN.split(' ').map(g=>`<button>${g}</button>`).join('')}</div></div></div>`)},
+ E:st=>phone('ios',`<div class="nav">${I('back')}</div>${bgList}<div class="sheet"><div class="grab"></div>${flow(st,{self:'phone',name:'MacBook Pro',icon:'laptop',fp:FP_MAC,myfp:FP_PHONE,size:180})}</div>`),
+ F:st=>phone('android',`<div class="nav">${I('back')}</div>${bgList}<div class="sheet"><div class="grab"></div>${flow(st,{self:'phone',name:'iPhone 16',icon:'phone',fp:FP_PHONE,myfp:FP_MAC,size:180})}</div>`),
+ G:st=>phone('ios',`<div class="pm"><div class="dots"><i></i><i></i><i class="on"></i><i></i></div>
+   ${flow(st,{self:'phone',name:'MacBook Pro',icon:'laptop',fp:FP_MAC,myfp:FP_PHONE,size:200,q:'两边的猫一样吗？'})}</div>`),
+ H:()=>{const f=F(FP_MAC);return phone('ios',`<div class="nav">${I('back')}</div><div class="pm" style="padding-top:0">
+   ${stage(f,170,{badge:'ok'})}<div class="q" style="font-size:18px">MacBook Pro</div>
+   <div class="toolrow"><button class="icobtn lg" title="扫码复查">${I('scan')}</button><button class="icobtn lg" title="我的猫码">${I('qr')}</button><button class="icobtn lg" title="完整指纹" data-toggle>${I('hash')}</button><button class="icobtn lg" title="复制">${I('copy')}</button></div>
+   <div data-fp hidden style="width:100%"><div class="mg">${FP_MAC.split(' ').map(g=>`<button>${g}</button>`).join('')}</div></div>
+   <div class="card" style="margin-top:6px">
+     <div class="listrow">${catSVG(f,40)}<b style="flex:1">MacBook Pro</b><span class="dot-s"></span></div>
+     <div class="listrow">${catSVG(F(FP_WIN),40)}<b style="flex:1">Windows 台式机</b><span class="dot-s"></span></div>
+     <div class="listrow">${catSVG(F(FP_PHONE),40)}<b style="flex:1">Pixel 9</b><span class="dot-s wait"></span></div>
+   </div></div>`)},
+ I:()=>phone('android',`<div class="nav">${I('back')}</div><div class="pm" style="padding-top:0">
+   <div style="display:flex;align-items:center;gap:10px;background:var(--warn-soft);color:var(--warn);border-radius:14px;padding:8px 12px;width:100%">${I('camoff')}<span style="flex:1;text-align:left;font-size:13px">相机不可用</span><button class="icobtn" title="打开设置">${I('gear')}</button></div>
+   ${flow(6,{self:'phone',name:'MacBook Pro',icon:'laptop',fp:FP_MAC,noSteps:1})}</div>`),
+};
+
+const META={A:['A · 桌面 · 设备管理待批准',1],B:['B · 桌面 · 配对任务内联审批',1],C:['C · 桌面 · 发起端等待'],D:['D · 桌面 · 已信任设备'],
+ E:['E · iOS 审批 Sheet',1],F:['F · Android 审批 Sheet',1],G:['G · 首次引导强制核对',1],H:['H · 设备详情 / 列表'],I:['I · 相机不可用兜底']};
+function draw(el){
+  const st=+el.dataset.st;el.querySelector('.slot').innerHTML=scenes[el.id](st);
+  el.querySelectorAll('.seg [data-st]').forEach(b=>b.classList.toggle('on',+b.dataset.st===st));
+}
+for(const id in META){
+  const el=document.getElementById(id),[t,s]=META[id];
+  el.innerHTML=`<div class="shead"><h3>${t}</h3>${s?seg():''}</div><div class="slot"></div>`;el.dataset.st=0;draw(el);
+  el.addEventListener('click',e=>{
+    const cell=e.target.closest('[data-cell]');
+    if(cell){cell.classList.toggle('ok');const box=cell.closest('.ap');const n=box.querySelectorAll('[data-cell].ok').length;
+      const ring=box.querySelector('[data-ring]');ring.style.setProperty('--p',n/8*100);ring.querySelector('span').textContent=n+'/8';
+      box.querySelector('[data-approve]').disabled=n<8;return}
+    const tg=e.target.closest('[data-toggle]');if(tg){const fp=el.querySelector('[data-fp]');fp.hidden=!fp.hidden;return}
+    const b=e.target.closest('[data-st],[data-go]');if(!b)return;
+    el.dataset.st=b.dataset.st??b.dataset.go;draw(el);
+  });
+}
+
+/* ================= spec sections ================= */
+(function(){
+  let g='';for(let fi=0;fi<5;fi++)for(let v=0;v<4;v++){const f=[0,0,0,0,0];f[fi]=v;g+=catSVG(f,92,{hl:fi,hlColor:'var(--accent)'})}
+  document.getElementById('gallery').innerHTML=g;
+  const a=[1,2,0,2,1],b=a.slice();b[3]=1;
+  document.getElementById('cmp').innerHTML=`<div style="text-align:center">${I('laptop')}${stage(a,150,{hl:3,pulse:1})}</div><span class="vs">≠</span><div style="text-align:center">${I('phone')}${stage(b,150,{hl:3,pulse:1})}</div>`;
+  const f=F(FP_MAC);document.getElementById('sizes').innerHTML=[28,40,64,96,140].map(s=>catSVG(f,s)).join('');
+  document.getElementById('hashIc').innerHTML=`<span class="icobtn" style="width:24px;height:24px">${I('hash')}</span>`;
+  document.getElementById('principles').innerHTML=[
+    ['eye','只看猫，不读字','部位名称不上屏，只留给读屏软件'],
+    ['check','两个大按钮','“一样 / 不一样”，选错也会被扫码拦下'],
+    ['qr','中间有猫的码','核对码中央嵌猫，和配对票据码一眼区分'],
+    ['shield','进度用图标','看猫 → 扫码 → 放行，三颗圆点即流程'],
+    ['hash','文字藏起来','完整指纹在 # 按钮里，逐组点亮核对'],
+  ].map(([ic,t,s])=>`<div>${I(ic)}<span><b>${t}</b><span>${s}</span></span></div>`).join('');
+  const tb=document.getElementById('themeBtn');const setT=()=>tb.innerHTML=I(document.documentElement.dataset.theme==='dark'?'sun':'moon');setT();
+  tb.onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark';setT()};
+})();
+</script>
+</body>
+</html>

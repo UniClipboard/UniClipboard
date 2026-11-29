@@ -143,7 +143,7 @@ type RelayChunkData struct {
 
 // RelayChunkAck reports the receiver's verified processing result for one
 // RelayChunkData frame on a session where both peers negotiated
-// CapRelayHandoff and CapRelayChunkAck (0039).
+// CapRelayHandoff and CapRelayChunkAck (0040).
 type RelayChunkAck struct {
 	T          string `json:"t"` // "relay_chunk_ack"
 	V          int    `json:"v"` // 1

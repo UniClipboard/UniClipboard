@@ -1,11 +1,12 @@
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
-import { Check, Laptop, ShieldCheck } from 'lucide-react-native';
+import { Check, Laptop } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
 
 import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
+import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { deviceDisplayName, formatFingerprintLines } from './pairingUtils';
+import { deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global M3 bottom sheet that pops up automatically whenever a device needs
@@ -60,23 +61,11 @@ export function PairingApprovalSheet({
                 </Text>
               </View>
 
-              <View style={[s.fpContainer, { backgroundColor: c.surfaceLow }]}>
-                <View style={s.fpLabelRow}>
-                  <ShieldCheck size={14} color={c.accent as string} />
-                  <Text style={[s.fpLabel, { color: c.textSecondary }]}>
-                    {pair('fingerprintLabel')}
-                  </Text>
-                </View>
-                <Text
-                  testID="devices-approve-fingerprint"
-                  selectable
-                  style={[s.fpValue, { color: c.textPrimary }]}
-                >
-                  {formatFingerprintLines(device.fingerprint)}
-                </Text>
-              </View>
-
-              <Text style={[s.hint, { color: c.textSecondary }]}>{pair('approveHint')}</Text>
+              <FingerprintVerifyPanel
+                fingerprint={device.fingerprint}
+                snapshotKey={deviceApprovalKey(device)}
+                surfaceColor={c.surfaceLow}
+              />
             </View>
 
             {errorMessage ? (

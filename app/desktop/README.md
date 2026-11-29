@@ -133,7 +133,7 @@ Text tools and content classification expose enablement and processor failure po
 
 In Settings > Plugins > Content classification, select Add rule. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
 
-Under Default regular expression rules, use the individual switches for Color, Version number, UUID and IPv4 address. These rules start enabled. Each matches the entire text after trimming surrounding whitespace. Restart the service to apply switch changes.
+Under Default regular expression rules, use the individual switches for Color, Version number, UUID, IPv4 address and File path. These rules start enabled. Each matches the entire text after trimming surrounding whitespace. Restart the service to apply switch changes.
 
 For Lua rules, copy the [Lua tagging example](../../plugins/examples/lua/emailtag) into `$UNIC_HOME/plugins/lua/<plugin-id>/` as `spec.toml` and `main.lua`. Give the manifest and script the same unique plugin ID. Change the script's `process` function to check `ctx.item` and call `ctx:add_tag("your-label")` when it matches. Add the ID to the `[plugins]` section's `lua` list in `config.toml` and restart the service. Subsequent script edits take effect through the local Lua watcher. See the [Lua processor interface](../../docs/contracts/plugin-contract.md#4-处理上下文).
 
@@ -258,7 +258,7 @@ Built-in tags use the selected interface language. The default `builtin.classify
 
 ## Tray icon style
 
-Open Settings > General > Tray icon to choose Default (the glyph) or Classic cat. The default is the glyph, matching v1. Selection saves to `desktop.tray_icon` and applies immediately. The CLI equivalent is `unic config set desktop.tray_icon '"cat"'` or `unic config set desktop.tray_icon '"glyph"'`. Direct TOML edits also apply while Desktop runs. Invalid values retain the previous valid configuration. The tray is available while a lightweight GUI session is open; closing GUI leaves only unicd. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#application-and-tray-icons).
+Open Settings > Appearance > Tray icon to choose from ten pixel-cat styles (`cat` by default, plus `amber-tabby`, `tuxedo-one-bit`, `pastel-calico`, `voxel-siamese`, `mint-lcd`, `violet-arcade`, `moon-dither`, `tin-robot`, and `golden-shaded`) in a visual grid. Selection saves to `desktop.tray_icon` and applies immediately. The CLI equivalent is `unic config set desktop.tray_icon '"cat"'` (or any supported style name, including legacy `"glyph"`). Direct TOML edits also apply while Desktop runs. Invalid values retain the previous valid configuration. The tray is available while a lightweight GUI session is open. Closing the GUI leaves only unicd. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#application-and-tray-icons).
 
 ### Independent BoardUI native demo
 

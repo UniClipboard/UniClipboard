@@ -1,4 +1,4 @@
 {
-  "en": "Fixed Cloud sign-in on iOS when the callback arrives while the app is in the background; sign-in now completes after you return to the app. All paired devices must use v2/v3.",
-  "zh": "修复 iOS 在应用后台收到登录回调时 Cloud 登录无法完成的问题；返回应用后即可继续完成登录。所有配对设备需使用 v2/v3。"
+  "en": "This alpha release adds a dismiss button to the iOS keyboard extension and improves relay delivery so shared content can start downloading sooner when devices are offline. Paired devices reconnect more reliably, and device status is restored correctly when the iOS engine reopens. All paired devices must use v2/v3.",
+  "zh": "本次 alpha 版本为 iOS 键盘扩展新增收起键盘按钮，并优化中转传输，让离线设备场景下的内容更快开始下载。配对设备自动重连更加可靠，iOS 引擎重新打开后也能正确恢复设备状态。所有配对设备需使用 v2/v3。"
 }

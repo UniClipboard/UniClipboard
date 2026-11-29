@@ -367,21 +367,22 @@ async function hydrateHistoryItems(
           // keep fallback metadata
         }
       }
-      if (!imagePreview && item.kind === "image" && item.parts.some((p) => p.available)) {
-        try {
-          imagePreview = await unicEngineNative.exportHistoryImagePreview(item.id);
-          imagePreviewCache.set(cacheKey, imagePreview);
-        } catch {
-          // keep fallback metadata
-        }
-      }
-
       if (!files && item.parts.some((part) => part.kind === "file")) {
         try {
           files = (await unicEngineNative.historyFileMetadata(item.id)) ?? [];
           fileMetadataCache.set(item.id, files);
         } catch {
           // The content can expire between listing and retention.
+        }
+      }
+      const singleImageFile = item.kind === "files" && item.parts.length === 1 &&
+        files?.length === 1 && /\.(png|jpe?g)$/i.test(files[0].name ?? "");
+      if (!imagePreview && (item.kind === "image" || singleImageFile) && item.parts.some((p) => p.available)) {
+        try {
+          imagePreview = await unicEngineNative.exportHistoryImagePreview(item.id);
+          imagePreviewCache.set(cacheKey, imagePreview);
+        } catch {
+          // keep fallback metadata
         }
       }
 

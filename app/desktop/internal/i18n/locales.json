@@ -4895,6 +4895,68 @@
     "pt-BR": "Aceite apenas quando os 8 grupos da impressão digital coincidirem na outra tela.",
     "ru": "Принимайте только при полном совпадении всех 8 групп отпечатка на другом экране."
   },
+  "仅当对方屏幕上显示一致的小猫或完整 8 组指纹时，才点击接受。": {
+    "en": "Accept only when the cat or all 8 fingerprint groups match the other device's screen.",
+    "ja": "相手の画面に同じ猫または 8 組のフィンガープリントが表示されている場合のみ承認してください。",
+    "pt-BR": "Aceite apenas quando o gato ou os 8 grupos da impressão digital coincidirem na outra tela.",
+    "ru": "Принимайте только при совпадении кота или всех 8 групп отпечатка на другом экране."
+  },
+  "和对方屏幕上的猫一样吗？": {
+    "en": "Does it match the cat on the other screen?",
+    "ja": "相手の画面の猫と同じですか？",
+    "pt-BR": "O gato é igual ao da outra tela?",
+    "ru": "Кот совпадает с другим экраном?"
+  },
+  "在对方设备上核对同一只猫": {
+    "en": "Check the same cat on the other device",
+    "ja": "相手の端末で同じ猫を確認してください",
+    "pt-BR": "Confira o mesmo gato no outro dispositivo",
+    "ru": "Сверьте того же кота на другом устройстве"
+  },
+  "设备配对小猫": {
+    "en": "Device pairing cat",
+    "ja": "デバイスのペアリング猫",
+    "pt-BR": "Gato de pareamento do dispositivo",
+    "ru": "Кот сопряжения устройства"
+  },
+  "完整指纹": {
+    "en": "Full fingerprint",
+    "ja": "完全なフィンガープリント",
+    "pt-BR": "Impressão completa",
+    "ru": "Полный отпечаток"
+  },
+  "收起指纹": {
+    "en": "Hide fingerprint",
+    "ja": "フィンガープリントを隠す",
+    "pt-BR": "Ocultar impressão",
+    "ru": "Скрыть отпечаток"
+  },
+  "配对小猫": {
+    "en": "Pairing cat",
+    "ja": "ペアリング猫",
+    "pt-BR": "Gato de pareamento",
+    "ru": "Кот сопряжения"
+  },
+  "尖耳": { "en": "Pointed ears", "ja": "尖った耳", "pt-BR": "Orelhas pontudas", "ru": "Острые уши" },
+  "圆耳": { "en": "Round ears", "ja": "丸い耳", "pt-BR": "Orelhas redondas", "ru": "Круглые уши" },
+  "折耳": { "en": "Folded ears", "ja": "垂れ耳", "pt-BR": "Orelhas dobradas", "ru": "Вислоухий" },
+  "缺口耳": { "en": "Notched ears", "ja": "欠け耳", "pt-BR": "Orelhas chanfradas", "ru": "С выемкой" },
+  "睁眼": { "en": "Open eyes", "ja": "開いた目", "pt-BR": "Olhos abertos", "ru": "Открытые глаза" },
+  "眯眼": { "en": "Narrowed eyes", "ja": "細めた目", "pt-BR": "Olhos semicerrados", "ru": "Прищуренные глаза" },
+  "闭眼": { "en": "Closed eyes", "ja": "閉じた目", "pt-BR": "Olhos fechados", "ru": "Закрытые глаза" },
+  "眨眼": { "en": "Wink", "ja": "ウインク", "pt-BR": "Piscadela", "ru": "Подмигивание" },
+  "微笑": { "en": "Smile", "ja": "微笑み", "pt-BR": "Sorriso", "ru": "Улыбка" },
+  "张嘴": { "en": "Open mouth", "ja": "開いた口", "pt-BR": "Boca aberta", "ru": "Открытый рот" },
+  "吐舌": { "en": "Tongue out", "ja": "舌出し", "pt-BR": "Língua de fora", "ru": "Высунутый язык" },
+  "直线嘴": { "en": "Straight mouth", "ja": "一文字の口", "pt-BR": "Boca reta", "ru": "Прямой рот" },
+  "竖尾": { "en": "Raised tail", "ja": "立てた尻尾", "pt-BR": "Cauda erguida", "ru": "Поднятый хвост" },
+  "平尾": { "en": "Straight tail", "ja": "まっすぐな尻尾", "pt-BR": "Cauda reta", "ru": "Прямой хвост" },
+  "卷尾": { "en": "Curled tail", "ja": "巻いた尻尾", "pt-BR": "Cauda enrolada", "ru": "Закрученный хвост" },
+  "短尾": { "en": "Short tail", "ja": "短い尻尾", "pt-BR": "Cauda curta", "ru": "Короткий хвост" },
+  "无配饰": { "en": "No accessory", "ja": "装飾なし", "pt-BR": "Sem acessório", "ru": "Без аксессуара" },
+  "铃铛": { "en": "Bell", "ja": "鈴", "pt-BR": "Sino", "ru": "Колокольчик" },
+  "围巾": { "en": "Scarf", "ja": "マフラー", "pt-BR": "Cachecol", "ru": "Шарф" },
+  "领结": { "en": "Bow tie", "ja": "蝶ネクタイ", "pt-BR": "Gravata borboleta", "ru": "Бабочка" },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",

@@ -39,7 +39,7 @@ The marketplace reads the static registry from the official mirror by default.
 https://plugins.uniclipboard.app/registry.json
 ```
 
-- The marketplace falls back to GitHub if the mirror request fails. Use **Settings > Plugins > More > Execution Order and Advanced Settings > Download Source** to select direct GitHub or a custom mirror.
+- The marketplace falls back to GitHub if the mirror request fails. In **Settings > Plugins**, open **More > Execution order & advanced** and use **Download source** to select direct GitHub or a custom mirror.
 - Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.
 - When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. The UI indicates the current source (Remote, Cached, or Built-in).
 - The `UNIC_PLUGIN_REGISTRY_URL` environment variable overrides the registry URL; setting it to empty, `off`, or `none` disables network requests and uses only the built-in registry. Remote URLs must use HTTPS (HTTP is allowed only for local loopback test servers).

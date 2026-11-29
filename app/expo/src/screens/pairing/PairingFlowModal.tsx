@@ -24,9 +24,10 @@ import { AppBottomSheet, AppButton, AppHost } from '@/components/ui';
 import type { EngineDevice, PairingCode, SensitiveTicket } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { PairingFlowStage, PairingFlowTab } from './usePairingFlow';
+import { FingerprintVerifyPanel } from './FingerprintVerifyPanel';
 import {
+  deviceApprovalKey,
   deviceDisplayName,
-  formatFingerprintLines,
   formatPairingCodeDisplay,
 } from './pairingUtils';
 
@@ -484,24 +485,11 @@ export function PairingFlowModal({
                   {verifyDevice.id.slice(0, 12)}
                 </Text>
               </View>
-              <View style={[s.fpBox, { backgroundColor: c.surfaceLow }]}>
-                <View style={s.fpLabelRow}>
-                  <ShieldCheck size={14} color={c.accent as string} />
-                  <Text style={[s.fpLabel, { color: c.textSecondary }]}>
-                    {pair('fingerprintLabel')}
-                  </Text>
-                </View>
-                <Text
-                  testID="devices-approve-fingerprint"
-                  selectable
-                  style={[s.fpValue, { color: c.textPrimary }]}
-                >
-                  {formatFingerprintLines(verifyDevice.fingerprint)}
-                </Text>
-              </View>
-              <Text style={[s.subtitleCenter, { color: c.textSecondary }]}>
-                {pair('approveHint')}
-              </Text>
+              <FingerprintVerifyPanel
+                fingerprint={verifyDevice.fingerprint}
+                snapshotKey={deviceApprovalKey(verifyDevice)}
+                surfaceColor={c.surfaceLow}
+              />
             </View>
 
             {errorMessage ? (

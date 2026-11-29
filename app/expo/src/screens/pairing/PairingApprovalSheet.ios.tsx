@@ -32,8 +32,9 @@ import {
   iosSecondaryButtonModifiers,
 } from '@/components/ui/iosButtonStyles.ios';
 import { settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
+import { IosFingerprintSection } from '@/screens/ios/devices/IosFingerprintSection';
 import type { PairingApprovalSheetProps } from './PairingApprovalSheet.types';
-import { deviceDisplayName, formatFingerprintLines } from './pairingUtils';
+import { deviceApprovalKey, deviceDisplayName } from './pairingUtils';
 
 /**
  * Global native iOS sheet that pops up automatically whenever a device needs
@@ -119,48 +120,12 @@ export function PairingApprovalSheet({
                   </HStack>
                 </Section>
 
-                <Section footer={<SwiftUIText>{pair('approveHint')}</SwiftUIText>}>
-                  <VStack
-                    alignment="center"
-                    spacing={10}
-                    modifiers={[frame({ maxWidth: Infinity }), padding({ vertical: 8 })]}
-                  >
-                    <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
-                      {pair('fingerprintLabel')}
-                    </SwiftUIText>
-                    <VStack
-                      alignment="center"
-                      modifiers={[
-                        frame({ maxWidth: Infinity }),
-                        padding({ horizontal: 14, vertical: 14 }),
-                        background(
-                          PlatformColor('tertiarySystemFill'),
-                          shapes.roundedRectangle({ cornerRadius: 12 }),
-                        ),
-                      ]}
-                    >
-                      <SwiftUIText
-                        testID="devices-approve-fingerprint"
-                        modifiers={[
-                          font({ size: 18, weight: 'semibold', design: 'monospaced' }),
-                          multilineTextAlignment('center'),
-                        ]}
-                      >
-                        {formatFingerprintLines(device.fingerprint)}
-                      </SwiftUIText>
-                    </VStack>
-                    <SwiftUIText
-                      modifiers={[
-                        font({ size: 12, design: 'monospaced' }),
-                        foregroundStyle('secondary'),
-                        lineLimit(1),
-                        truncationMode('middle'),
-                      ]}
-                    >
-                      {pair('deviceID', { id: device.id })}
-                    </SwiftUIText>
-                  </VStack>
-                </Section>
+                <IosFingerprintSection
+                  fingerprint={device.fingerprint}
+                  deviceID={device.id}
+                  snapshotKey={deviceApprovalKey(device)}
+                  footerText={pair('approveHint')}
+                />
 
                 {errorMessage ? (
                   <Section>

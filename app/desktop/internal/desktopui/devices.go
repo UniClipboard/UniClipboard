@@ -1604,7 +1604,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 						k.Text(c.Key("s"), d.tr("此设备已受信任，但新增同步路径仍需核对指纹并显式批准。"), footnote)
 					})
 				})
-				d.fingerprintGrid(c.Key("fp"), k, pendEntry.fingerprint, true)
+				d.fingerprintVisualPanel(c.Key("fp"), k, "inline-path-"+pendEntry.id, pendEntry.fingerprint, true, fpVisualApproval)
 				ui.Row(c.Key("acts")).Gap(8).Justify(ui.End).Children(func() {
 					if k.Button(c.Key("deny-path"), d.tr("拒绝"), desktopkit.ButtonProps{Variant: desktopkit.Destructive, Size: desktopkit.SizeSmall, Disabled: busy}).Clicked() {
 						if d.live != nil {
@@ -1829,15 +1829,10 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 		// 4. Fingerprint Section
 		if v.fingerprint != "" {
 			ui.Column(c.Key("fp-sec")).Gap(7).Children(func() {
-				ui.Row(c.Key("head")).AlignItems(ui.Center).Children(func() {
-					k.Text(c, d.tr("安全核对（设备指纹）"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true}).Grow(1)
-					if k.Button(c.Key("copy-fp"), d.tr("复制"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Clicked() {
-						d.copyDeviceText(v.fingerprint, "已复制设备指纹")
-					}
-				})
+				k.Text(c, d.tr("安全核对（设备指纹）"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
 				ui.Column(c.Key("fp-box")).Padding(11).Radius(12).Background(deviceInspectorCardBg(k)).
 					Border(1, deviceCardBorder(k)).Children(func() {
-					d.fingerprintGrid(c, k, v.fingerprint, true)
+					d.fingerprintVisualPanel(c.Key("fp-vis"), k, "trusted-"+v.id, v.fingerprint, true, fpVisualTrusted)
 				})
 				if d.deviceNote != "" {
 					k.Text(c, d.tr(d.deviceNote), footnote)
@@ -2268,8 +2263,8 @@ func (d *viewState) pendingDetail(c *ui.Context, k desktopkit.Kit, id string) {
 			k.Text(c, d.tr("安全核对（设备指纹）"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
 			ui.Column(c.Key("fp-box")).Padding(11).Radius(12).Gap(8).Background(deviceInspectorCardBg(k)).
 				Border(1, deviceCardBorder(k)).Children(func() {
-				d.fingerprintGrid(c, k, p.fingerprint, true)
-				k.Text(c, d.tr("仅当对方屏幕上显示完全相同的 8 组指纹时，才点击接受。"), footnote)
+				d.fingerprintVisualPanel(c.Key("fp-vis"), k, "pending-"+id, p.fingerprint, true, fpVisualApproval)
+				k.Text(c, d.tr("仅当对方屏幕上显示一致的小猫或完整 8 组指纹时，才点击接受。"), footnote)
 			})
 		})
 
@@ -2803,7 +2798,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 				}
 			}
 			if fp != "" {
-				d.fingerprintGrid(c, k, fp, false)
+				d.fingerprintVisualPanel(c.Key("fp-vis"), k, "wait", fp, false, fpVisualWait)
 			}
 			ui.Box(c.Key("sep")).Height(1).Background(k.Color("separator-border"))
 			ui.Row(c.Key("wait-foot")).Gap(8).AlignItems(ui.Center).Children(func() {
@@ -2850,7 +2845,7 @@ func (d *viewState) approvalTask(c *ui.Context, k desktopkit.Kit, p pendingDevic
 				d.inlineBadge(c.Key("ch"), k, pathNames, desktopkit.StatusInfo)
 			})
 		}
-		d.fingerprintGrid(c, k, p.fingerprint, false)
+		d.fingerprintVisualPanel(c.Key("fp-vis"), k, "task-"+p.id, p.fingerprint, false, fpVisualApproval)
 		k.Text(c, d.tr("名称由对方自报，未经验证。"), footnote)
 		ui.Row(c.Key("acts")).Gap(8).Justify(ui.End).Children(func() {
 			if k.Button(c.Key("deny"), d.tr("拒绝"), desktopkit.ButtonProps{Variant: desktopkit.Destructive, Size: desktopkit.SizeSmall, Disabled: busy}).Clicked() && !logicBusy {

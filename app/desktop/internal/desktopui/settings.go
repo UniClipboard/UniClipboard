@@ -210,12 +210,6 @@ func (d *viewState) settingsContent(c *ui.Context, k desktopkit.Kit) {
 		group("startup", d.tr("启动与托盘"), func() {
 			d.switchRow(c, k, "startup", d.tr("登录时启动"), d.tr("登录系统后自动启动 Unic"))
 			d.switchRow(c, k, "tray", d.tr("显示托盘图标"), d.tr("在托盘或菜单栏中显示同步状态"))
-			value := d.choices["trayIcon"]
-			if value == "" {
-				value = config.DefaultTrayIcon
-			}
-			d.trayIconPicker(c.Key("tray-icon"), k, &value, false, false)
-			d.choices["trayIcon"] = value
 		})
 		group("language", d.tr("语言"), func() {
 			d.languageRow(c, k)
@@ -233,6 +227,12 @@ func (d *viewState) settingsContent(c *ui.Context, k desktopkit.Kit) {
 			d.selectRow(c, k, "font", d.tr("界面字号"), d.tr("调整文字显示大小"), "小", "标准", "大")
 			d.switchRow(c, k, "reduceMotion", d.tr("减少动态效果"), d.tr("减少界面切换动画"))
 		})
+		value := d.choices["trayIcon"]
+		if value == "" {
+			value = config.DefaultTrayIcon
+		}
+		d.trayIconPicker(c, k, &value, false, false)
+		d.choices["trayIcon"] = value
 	case "shortcuts":
 		group("shortcuts", d.tr("全局快捷键"), func() {
 			d.selectRow(c, k, "shortcut", d.tr("打开快捷面板"), d.tr("演示快捷键不会注册到系统"), "⌘⇧V", "⌃⌥V", "Ctrl+Shift+V")

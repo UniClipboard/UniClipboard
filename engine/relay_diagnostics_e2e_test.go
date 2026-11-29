@@ -351,7 +351,11 @@ func readRelayDiagnosticArchive(t *testing.T, path, event string, privateMarkers
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer archive.Close()
+	defer func() {
+		if err := archive.Close(); err != nil {
+			t.Errorf("close relay diagnostic archive: %v", err)
+		}
+	}()
 	var records []map[string]string
 	for _, file := range archive.File {
 		if !strings.HasSuffix(file.Name, ".jsonl") {

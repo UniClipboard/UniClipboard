@@ -76,7 +76,11 @@ func TestRelayInlineDownloadGrantE2E(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer mac.ReleaseContent(ctx, content.LeaseID)
+			defer func() {
+				if err := mac.ReleaseContent(ctx, content.LeaseID); err != nil {
+					t.Errorf("release history content: %v", err)
+				}
+			}()
 			if len(content.Content.Parts) != 1 {
 				t.Fatalf("history parts = %d, want 1", len(content.Content.Parts))
 			}

@@ -453,7 +453,8 @@ func (r *relayCoordinator) runLoop(ctx context.Context, cli *relayclient.Client,
 		}
 
 		connectedAt := time.Now()
-		cli.SubscribeEvents(ctx, r.e.ident, mailboxID, lastEventID, func(ev relayclient.SSEEvent) error {
+		// SubscribeEvents logs the outcome before the reconnect loop continues.
+		_ = cli.SubscribeEvents(ctx, r.e.ident, mailboxID, lastEventID, func(ev relayclient.SSEEvent) error {
 			if ev.ID != "" {
 				lastEventID = ev.ID
 			}

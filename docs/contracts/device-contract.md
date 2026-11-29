@@ -61,8 +61,6 @@ SDK 应提供统一设备查询与关联查询、候选/待批准查询、添加
 
 ### Peer device information
 
-Status: accepted contract extension, pending implementation.
-
 `DeviceInfo` is optional, peer-reported display data for a trusted device. It has two independent fields:
 
 | JSON field | Allowed values |

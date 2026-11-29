@@ -1,6 +1,7 @@
 # 0041 Peer device information after pairing
 
-- Status: Accepted, pending implementation
+- 状态：已归档（2026-11-30）
+- 落地：[Identity and trust](../../architecture/identity-and-trust.md#peer-device-information), [device contract](../../contracts/device-contract.md#peer-device-information).
 - Date: 2026-11-29
 - Target living docs: [Identity and trust](../../architecture/identity-and-trust.md) and [device contract](../../contracts/device-contract.md#peer-device-information).
 

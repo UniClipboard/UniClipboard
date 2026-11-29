@@ -3,6 +3,7 @@ paths:
   - engine/peerauth.go
   - engine/pairing.go
   - engine/devices.go
+  - engine/state.go
   - engine/engine.go
   - engine/candidates.go
   - engine/tailcat_host.go
@@ -16,6 +17,7 @@ paths:
   - internal/identity
   - internal/rendezvous
   - internal/store/devices.go
+  - internal/store/history.go
   - internal/store/store.go
   - internal/store/candidates.go
   - app/service/internal/host/node.go
@@ -31,12 +33,15 @@ paths:
   - app/desktop/internal/desktopui/live.go
   - app/desktop/internal/desktopui/live_devices.go
   - app/desktop/internal/desktopui/devices.go
+  - app/desktop/internal/desktopui/fingerprint_cat.go
   - app/desktop/internal/desktopui/pairing_qr.go
   - internal/session/engine.go
   - internal/session/probe.go
+  - internal/wire/wire.go
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
-verified: 7d23995c0cc2205b39dcf4b8fa5500367e2fb226
+  - plugin/serve_peer.go
+verified: 796360609e8ea50c9094e56ec1a5b9e78bd6737b
 ---
 # 设备身份、信任与配对
 
@@ -122,6 +127,12 @@ A handshake that revives a revoked device records it as pending and queues a coa
 A device binding reports its current connection state. When the peer-session backend has the data, it also reports a finite transport category, the last measured round-trip time and the last check time. Route and timing fields contain no endpoints or credentials.
 
 `Engine.RefreshConnections` checks one device or all devices. A capable backend probes existing sessions, closes half-open connections and resets reconnect backoff. Backends without a probe fall back to the existing network-change signal. Connection checks do not grant trust or change binding authorization. See the [service routes](../contracts/local-service-contract.md#device-connection-refresh).
+
+## Peer device information
+
+After mutual approval, built-in peer sessions exchange the host-reported device category and operating system. The peer-session capability selects the optional exchange on wire version 1. A connection to an older peer remains usable. When both peers support the capability, an existing pair can fill its device records on reconnect.
+
+Engine commits reports against the active session grant and the authorized binding. The paired record keeps the last accepted report across disconnect and restart. Whole-device revocation clears the report. Changes publish `EventDevices` and preserve approval revisions. SDK, local service, CLI and mobile expose the values for trusted devices. Desktop uses the pairing fingerprint for a remote pixel-cat avatar and uses a local identity-derived avatar for its own device. The avatar badge and the operating-system label use only the device information. Pending approval shows the pairing cat without the category badge. See the [device contract](../contracts/device-contract.md#peer-device-information).
 
 ## Automatic peer reconnection
 

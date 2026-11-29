@@ -3,12 +3,12 @@
 package quickpanel
 
 import (
-	"math"
 	"os"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"golang.org/x/sys/unix"
 )
 
 type macPlatform struct {
@@ -60,16 +60,23 @@ func macFront() objc.ID {
 	return macSend(macSend(objc.ID(objc.GetClass("NSWorkspace")), "sharedWorkspace"), "frontmostApplication")
 }
 func macIdentity(app objc.ID) (int, uint64) {
-	if app == 0 || objc.Send[bool](app, objc.RegisterName("isTerminated")) {
+	if app == 0 {
 		return 0, 0
 	}
 	pid := objc.Send[int32](app, objc.RegisterName("processIdentifier"))
-	date := macSend(app, "launchDate")
-	if date == 0 {
+	if pid <= 0 {
 		return 0, 0
 	}
-	born := objc.Send[float64](date, objc.RegisterName("timeIntervalSince1970"))
-	return int(pid), math.Float64bits(born)
+	// AppKit's launchDate is only available for apps launched by LaunchServices.
+	proc, err := unix.SysctlKinfoProc("kern.proc.pid", int(pid))
+	if err != nil || proc.Proc.P_pid != pid || objc.Send[bool](app, objc.RegisterName("isTerminated")) {
+		return 0, 0
+	}
+	start := proc.Proc.P_starttime
+	if start.Sec <= 0 {
+		return 0, 0
+	}
+	return int(pid), uint64(start.Sec)*1_000_000 + uint64(start.Usec)
 }
 func (p *macPlatform) Capture() (Target, error) {
 	app := macFront()

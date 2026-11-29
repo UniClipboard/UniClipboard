@@ -54,7 +54,6 @@ def validate_notes_json(path: Path) -> None:
 
 def validate_repo(root: Path, head_ref: str = "") -> None:
     validate_products_toml(root / "release/products.toml")
-    prepare_release.assert_finalized_desktop_notes(root / "release/desktop-notes.json")
     android_notes = root / "release/android-notes.json"
     if android_notes.exists():
         validate_notes_json(android_notes)

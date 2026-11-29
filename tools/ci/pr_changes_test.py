@@ -116,7 +116,6 @@ class PrChangesClassifierTests(unittest.TestCase):
                     "app/desktop/README.md",
                     "docs/architecture/releases.md",
                     "release/changelogs/desktop/v2.0.0-build.13.md",
-                    "release/desktop-notes.json",
                     "release/products.toml",
                 ]
             ),
@@ -314,7 +313,6 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         files = [
             "release/changelogs/desktop/v2.0.0-build.13.md",
             "release/changelogs/desktop/v2.0.0-build.13.zh.md",
-            "release/desktop-notes.json",
             "release/products.toml",
         ]
         self.assertEqual(pr_trigger_workflows(files), {"release-checks.yml"})
@@ -464,7 +462,6 @@ class ReleaseMetadataValidationTests(unittest.TestCase):
             repo = Path(tmp)
             (repo / "release/changelogs/desktop").mkdir(parents=True)
             shutil.copy2(ROOT / "release/products.toml", repo / "release/products.toml")
-            shutil.copy2(ROOT / "release/desktop-notes.json", repo / "release/desktop-notes.json")
             import tomllib
 
             meta = tomllib.loads((repo / "release/products.toml").read_text(encoding="utf-8"))

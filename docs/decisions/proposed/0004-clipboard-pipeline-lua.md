@@ -79,7 +79,7 @@ Capture/Receive → Processing → Commit → Sync → Use → End
 [插件契约 v0.1](../../contracts/plugin-contract.md) 确定标识、能力、注册、Init/Start/Close 生命周期、配置、执行顺序、处理上下文、错误回滚和同步后端边界，并提供 Go/Lua 最小模板。接口为目标设计，尚未实现。
 
 - 统一描述：ID、Version、APIVersion、Capabilities（processor/observer/action/sync_backend）；action 额外静态声明 Actions；builtin Go 插件由宿主显式装配到进程内，外部 Go 插件使用独立程序与 RPC 握手，Lua 返回插件表，不再使用全局 `events.on`。
-- 普通插件分 processor（自动标注）、observer（只读通知）与 action（用户触发的内容变换）；sync_backend 是仅 Go 可用的扩展能力，默认由 builtin `builtin.tailcat` 提供。该实现放在 `internal/plugins/tailcat/`，保留独立 ID `builtin.tailcat`，不并入现有 `builtin.text` 的处理/Action 能力；源码同目录不表示共用配置、生命周期或后端实例。builtin 随宿主构建和升级，不经 GitHub 安装，也不要求单独的 tailcat 可执行文件。
+- 普通插件分 processor（自动标注）、observer（只读通知）与 action（用户触发的内容变换）；sync_backend 是仅 Go 可用的扩展能力，默认由 builtin `builtin.tailcat` 提供。该实现放在 `internal/plugins/tailcat/`，保留独立 ID `builtin.tailcat`。builtin 随宿主构建和升级，不经 GitHub 安装，也不要求单独的 tailcat 可执行文件。
 - 标签、持久化、同步与过期通过 ProcessContext 方法暂存（无改正文方法），回调成功后原子采纳。通知不带正文，不能修改已提交内容。
 - Lua 首版不提供网络、本地存储、Quick Panel；Go 为受信任代码。同步后端具有专用网络与接收接口，不能将这些能力授予 Lua 或普通通知插件。
 

@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -115,18 +117,8 @@ func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionI
 		in.RequestID = randomID()
 	}
 	if in.Apply {
-		caps, e := n.e.GetCapabilities(ctx)
-		if e != nil {
-			return out, apiErr(e, false)
-		}
-		switch caps.Host.Apply {
-		case engine.AbilityAvailable:
-		case engine.AbilityPermissionRequired:
-			return out, apiErr(adapterError(engine.CodePermissionDenied), false)
-		case engine.AbilityUnsupported:
-			return out, apiErr(adapterError(engine.CodeUnsupported), false)
-		default:
-			return out, apiErr(adapterError(engine.CodeUnavailable), false)
+		if err := n.checkActionApply(ctx); err != nil {
+			return out, err
 		}
 	}
 	r, e := n.e.RunAction(ctx, engine.RunActionRequest{RequestID: engine.RequestID(in.RequestID), Key: key, HistoryID: engine.HistoryID(id), CancelOnContext: in.CancelOnContext})
@@ -152,4 +144,52 @@ func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionI
 		}
 	}
 	return out, nil
+}
+
+func (n *Node) checkActionApply(ctx context.Context) error {
+	caps, err := n.e.GetCapabilities(ctx)
+	if err != nil {
+		return apiErr(err, false)
+	}
+	switch caps.Host.Apply {
+	case engine.AbilityAvailable:
+		return nil
+	case engine.AbilityPermissionRequired:
+		return apiErr(adapterError(engine.CodePermissionDenied), false)
+	case engine.AbilityUnsupported:
+		return apiErr(adapterError(engine.CodeUnsupported), false)
+	default:
+		return apiErr(adapterError(engine.CodeUnavailable), false)
+	}
+}
+
+func (n *Node) checkPlainTextHistory(ctx context.Context, source engine.HistoryID) error {
+	item, err := n.e.GetItem(ctx, source)
+	if err != nil {
+		return apiErr(err, false)
+	}
+	for _, part := range item.Parts {
+		if part.MIME == clip.Text {
+			return nil
+		}
+	}
+	return &api.Error{Status: 400, Reason: "plain", Message: "history item has no plain-text representation"}
+}
+
+// ApplyPlainTextHistory runs the tracked daemon clipboard's plain-paste command.
+func (n *Node) ApplyPlainTextHistory(ctx context.Context, request, source string) error {
+	if err := n.checkPlainTextHistory(ctx, engine.HistoryID(source)); err != nil {
+		return err
+	}
+	if err := n.checkActionApply(ctx); err != nil {
+		return err
+	}
+	result, err := n.e.PreparePlainTextHistory(ctx, engine.RequestID(request), engine.HistoryID(source))
+	if err != nil {
+		return apiErr(err, false)
+	}
+	if err := n.clip.UseHistory(ctx, result); err != nil {
+		return clipboardintegration.ErrClipboard
+	}
+	return nil
 }

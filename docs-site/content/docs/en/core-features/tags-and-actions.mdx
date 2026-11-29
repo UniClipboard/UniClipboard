@@ -13,7 +13,6 @@ The built-in classifier adds tags to copied, explicitly sent, Action-generated, 
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | By content type |
 | `builtin:link` | Contains an HTTP(S) URL within the first 64 KiB of text |
-| `builtin:email` | Contains an email address (added by the `builtin.text` plugin) |
 | Color, version, UUID, IPv4 | The entire trimmed text matches the format; each rule can be toggled individually |
 
 - You can add **custom regex rules** in desktop Settings to apply a specified tag to matching text. Classifier rule changes take effect **after a service restart**, and existing history keeps its original tags.
@@ -41,9 +40,9 @@ Tags can be used for:
 
 Actions are content transformations provided by plugins, such as "Uppercase" or "Strip formatting". They run only when you trigger them and never rewrite your clipboard automatically.
 
-### Built-in Actions
+### Text tools example
 
-The `builtin.text` plugin provides the following text Actions:
+Install and enable the `example.texttools` example plugin to use the following text Actions:
 
 | Action | Effect |
 |---|---|
@@ -59,8 +58,8 @@ Select an Action from the **Actions** submenu in a history item's context menu, 
 
 ```bash
 unic history action @1                     # List Actions available for this item
-unic history action @1 builtin.text/upper  # Run an Action
-unic history action @1 builtin.text/upper --apply   # Run and write result to clipboard
+unic history action @1 example.texttools/upper  # Run an Action
+unic history action @1 example.texttools/upper --apply   # Run and write result to clipboard
 ```
 
 Actions are identified as `<plugin-id>/<action-id>`. The CLI can run any enabled Action regardless of desktop display placement.

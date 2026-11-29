@@ -281,23 +281,19 @@ func builtinPluginCommands() map[string]func(*desktopScenario, []string) error {
 				return e
 			}
 			enabled := a[0] == "enabled"
-			if slices.Contains(it.Tags, "builtin:text") != enabled || slices.Contains(it.Tags, "builtin:email") != enabled {
+			if slices.Contains(it.Tags, "builtin:text") != enabled || slices.Contains(it.Tags, "builtin:email") {
 				return fmt.Errorf("processor tags do not match %s: %v", a[0], it.Tags)
 			}
 			actions, e := s.client.Actions(s.ctx)
 			if e != nil {
 				return e
 			}
-			count := 0
 			for _, action := range actions {
 				if action.PluginID == "builtin.text" {
-					count++
+					return errors.New("retired text tools Action is available")
 				}
 			}
-			if (count == 4) != enabled || (!enabled && count != 0) {
-				return fmt.Errorf("text Actions do not match %s: %d", a[0], count)
-			}
-			s.result.Assertions = append(s.result.Assertions, "real history classification/email tags and four text Actions: "+a[0])
+			s.result.Assertions = append(s.result.Assertions, "history classification: "+a[0]+"; retired text tools absent")
 			return nil
 		},
 		"restart-desktop": func(s *desktopScenario, a []string) error {

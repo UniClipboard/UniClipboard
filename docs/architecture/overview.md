@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: bddea7cada46092602d28e0c729ecc7db5465e42
+verified: f6649f09efedace7f461a661f8fb01629cdbb5e0
 ---
 # 仓库布局与依赖边界
 
@@ -45,7 +45,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - Application-specific Desktop packages live in `app/desktop/internal/`. The reusable native control package is `app/desktop/boardui`; it has no Engine or service ownership. Core packages and UI-free commands must not depend on either UI path. Cross-platform business capabilities use the public SDK or protocol. The existing migration exception is root `internal/v1migration/`.
 - `engine` 的传递依赖不得包含应用包、mygo、fsnotify、TOML 解析器、tailcat 会话层 `internal/session` 或传输层 `internal/tcnet`。`engine/boundary_test.go` 检查这条边界；内置后端由宿主显式装配。
 - 系统剪贴板、托盘、GUI、本机 HTTP/socket 服务和配置文件管理属于宿主；核心只接收类型化设置和宿主通过 SDK 提交的观察、应用结果。
-- 根核心包不依赖 `bindings/` 或 `app/*`。`bindings/` 作为嵌套 Go 模块封装 `engine/`、`builtin.tailcat`、`builtin.classify`、`builtin.text` 与 `internal/v1migration/` 供移动端调用；构建脚本用 `GOWORK=off`（不提交常驻 `go.work`）。
+- 根核心包不依赖 `bindings/` 或 `app/*`。`bindings/` 作为嵌套 Go 模块封装 `engine/`、`builtin.tailcat`、`builtin.classify`、`builtin.preview` 与 `internal/v1migration/` 供移动端调用；构建脚本用 `GOWORK=off`（不提交常驻 `go.work`）。
 - 每个应用维护自己的 README 与 AGENTS.md，根文档维护总览和跨端约束。
 
 ## 代码地图
@@ -56,7 +56,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 | `engine/boundary_test.go` | 公开 Engine 的传递依赖边界测试 |
 | `internal/store/`、`identity/`、`wire/`、`clip/` | SQLite、设备身份、线协议与内容模型 |
 | `internal/session/`、`tcnet/`、`rendezvous/`、`plugins/tailcat/` | 内置 tailcat 后端的会话、传输、配对码与装配 |
-| `internal/plugins/builtintext/`、`luavm/`、`luaplugin/`、`pluginproc/`、`peerbackend/` | 内置文本处理、Lua 运行时与插件适配 |
+| `internal/plugins/`, `internal/luavm/`, `internal/luaplugin/`, `internal/pluginproc/`, `internal/peerbackend/` | Built-in plugins, Lua runtime and plugin adapters |
 | `internal/localapi/`, `localconfig/`, `localpaths/`, `localcontent/` | Shared local protocol, configuration, paths and content conversion |
 | `internal/clipboardintegration/`, `servicelifecycle/` | UI-independent clipboard state machine and service generation control |
 | `internal/observability/` | Service-owned logs, metrics, analytics and deployment binding |

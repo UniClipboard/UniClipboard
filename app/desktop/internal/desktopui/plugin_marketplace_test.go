@@ -841,7 +841,6 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				"mkdir700.wxime",
 				"卸载微信输入法剪贴板",
 				"Tailcat 同步",
-				"文本工具",
 				"内容分类",
 			}
 			for _, name := range rowButtons {

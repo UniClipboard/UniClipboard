@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/texttoolsfixture"
 )
 
 // Process scenarios and failure modes precede implementation in the search contract.
@@ -109,7 +110,10 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	if e = importer.Close(ctx); e != nil {
 		t.Fatal(e)
 	}
-	if e = os.WriteFile(filepath.Join(home, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); e != nil {
+	if _, e = texttoolsfixture.Install(ctx, root, home); e != nil {
+		t.Fatal(e)
+	}
+	if e = os.WriteFile(filepath.Join(home, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n[plugins]\norder=[\"example.texttools\"]\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	env := []string{}
@@ -468,7 +472,7 @@ func scenarioHistorySearchProcess(t *testing.T) {
 		return len(search(engine.HistorySearchQuery{TextTerms: []string{"expiring-specific-needle"}}).Hits) == 0
 	})
 	actionSource := submit("action-source", "action-specific-needle", "text/plain")
-	action, e := client.ExecuteAction(ctx, actionSource, "builtin.text/upper", api.ActionInput{RequestID: "search-action"})
+	action, e := client.ExecuteAction(ctx, actionSource, "example.texttools/upper", api.ActionInput{RequestID: "search-action"})
 	if e != nil {
 		t.Fatal(e)
 	}

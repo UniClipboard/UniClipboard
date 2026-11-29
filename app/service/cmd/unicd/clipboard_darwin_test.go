@@ -79,7 +79,7 @@ func TestDarwinOnDemandClipboardEnableNoPreexistingBroadcast(t *testing.T) {
 	mux := http.NewServeMux()
 	lc.Register(mux)
 	mux.Handle("/", server.Handler(node, settings))
-	waitClip := registerDesktopClipboard(ctx, mux, sock, lc)
+	waitClip := registerDesktopClipboard(ctx, mux, sock, lc, node.ApplyPlainTextHistory)
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() {
@@ -89,7 +89,10 @@ func TestDarwinOnDemandClipboardEnableNoPreexistingBroadcast(t *testing.T) {
 	}()
 
 	client := api.NewClient(sock)
-	stored := clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte("stored-history-darwin")}}}
+	stored := clip.Snapshot{Parts: []clip.Part{
+		{Format: clip.Text, Data: []byte("stored-history-darwin")},
+		{Format: clip.HTML, Data: []byte("<b>stored-history-darwin</b>")},
+	}}
 	sub, err := client.Submit(ctx, api.SubmitInput{RequestID: "sub-dar", Snapshot: stored})
 	if err != nil {
 		t.Fatal(err)
@@ -131,6 +134,24 @@ func TestDarwinOnDemandClipboardEnableNoPreexistingBroadcast(t *testing.T) {
 	if err != nil || !matched {
 		t.Fatalf("expected MatchDesktopClipboard=true, got matched=%v err=%v", matched, err)
 	}
+
+	actions, err := client.Actions(ctx)
+	if err != nil || len(actions) != 0 {
+		t.Fatalf("unexpected default Actions: %v, %v", actions, err)
+	}
+	res, err = client.ApplyDesktopClipboard(ctx, string(sub.HistoryID), true)
+	if err != nil || res.Failure != "" || res.Mark == "" {
+		t.Fatalf("plain clipboard apply failed: res=%+v err=%v", res, err)
+	}
+	got, err = board.Read()
+	if err != nil || got.Hash() != (clip.Snapshot{Parts: stored.Parts[:1]}).Hash() {
+		t.Fatalf("plain clipboard mismatch: err=%v got=%+v", err, got)
+	}
+	page, err = client.ListHistory(ctx, "", "")
+	if err != nil || len(page.Items) != 2 || page.Items[0].Origin != "action" || page.Items[0].PluginID != "builtin.text" {
+		t.Fatalf("plain clipboard result missing or has different provenance: %v, %v", page.Items, err)
+	}
+
 	// External replacement invalidates match.
 	if err := board.Write(preExisting); err != nil {
 		t.Fatal(err)

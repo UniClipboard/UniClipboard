@@ -22,7 +22,6 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
-	"github.com/uniclipboard/unic/internal/plugins/builtintext"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -418,7 +417,6 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 	plugins := []engine.PluginInstance{
 		{Plugin: peer, Builtin: true},
 		{Plugin: classifier},
-		{Plugin: builtintext.New()},
 	}
 	if !cfg.ExtensionMode {
 		previewer, err := builtinpreview.New(builtinpreview.Settings{})

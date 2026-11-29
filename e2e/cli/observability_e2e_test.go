@@ -29,6 +29,8 @@ import (
 	collecttrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
+
+	"github.com/uniclipboard/unic/internal/texttoolsfixture"
 )
 
 // These scenarios are defined before implementation. They use the same daemon
@@ -360,6 +362,23 @@ func (h *observabilityRun) start(t *testing.T, endpoint string) {
 	cfg := "[logging]\nlevel=\"info\"\n[telemetry]\nenabled=false\nendpoint=" + fmt.Sprintf("%q", endpoint) + "\n[telemetry.logs]\nenabled=false\n[telemetry.analytics]\nenabled=false\n"
 	h.startConfig(t, cfg)
 }
+func (h *observabilityRun) installTextTools(t *testing.T) {
+	t.Helper()
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	digest, err := texttoolsfixture.Install(ctx, root, h.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("example.texttools sha256: %s", digest)
+}
+
+const textToolsConfig = "\n[plugins]\norder = [\"example.texttools\"]\n"
+
 func (h *observabilityRun) startConfig(t *testing.T, cfg string) {
 	// Non-trace suites isolate their signals explicitly; production defaults are
 	// exercised only by the trace suites.
@@ -928,7 +947,7 @@ func observabilitySourceHashes(t *testing.T) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "go.mod", "go.sum", "Makefile", "engine", "internal", "app/service", "app/desktop", "e2e/cli", "e2e/syncpath", "e2e/tracecloud")
+	cmd := exec.Command("git", "-C", root, "ls-files", "--cached", "--others", "--exclude-standard", "--", "go.mod", "go.sum", "Makefile", "engine", "internal", "app/service", "app/desktop", "e2e/cli", "e2e/syncpath", "e2e/tracecloud", "plugins/examples/texttools")
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatal(err)

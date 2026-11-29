@@ -220,7 +220,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	saveGate = make(chan struct{})
 	mu.Unlock()
 
-	clickSwitch("启用文本工具")
+	clickSwitch("启用内容分类")
 	live.busySince = time.Now().Add(5 * time.Second)
 	tt.Frame()
 	pluginsInflight := cloneRGBA(tt.Image())

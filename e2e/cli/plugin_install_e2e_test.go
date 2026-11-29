@@ -8,18 +8,161 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io/fs"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 
+	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/testboard"
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
+
+func TestTextToolsInstallation(t *testing.T) {
+	if os.Getenv("UNIC_E2E") == "" {
+		t.Skip("set UNIC_E2E=1")
+	}
+	const examplePath = "plugins/examples/texttools"
+	const installURL = "https://github.com/UniClipboard/UniClipboard"
+	const id = "example.texttools"
+	const input = "mail me@example.com"
+	const expected = "MAIL ME@EXAMPLE.COM"
+	root, err := repoRoot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := make(map[string][]byte)
+	err = fs.WalkDir(os.DirFS(filepath.Join(root, examplePath)), ".", func(name string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(filepath.Join(root, examplePath, name))
+		if err != nil {
+			return err
+		}
+		files["repo/"+examplePath+"/"+name] = data
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	archive := pluginArchive(t, files)
+	archiveDigest := fmt.Sprintf("%x", sha256.Sum256(archive))
+	ref := archiveDigest[:40]
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api.github.com/repos/uniclipboard/uniclipboard/commits/" + ref:
+			_, _ = fmt.Fprintf(w, "{\"sha\":%q}", ref)
+		case "/codeload.github.com/uniclipboard/uniclipboard/tar.gz/" + ref:
+			_, _ = w.Write(archive)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	t.Setenv("UNIC_E2E_GITHUB", server.URL)
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
+
+	work := shortTemp(t)
+	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "node.sock")}
+	if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), n.home, n.env()); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := n.unic(args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s\n%s", args, err, out, stderr)
+		}
+		return out
+	}
+	run("config", "set", "telemetry.enabled", "false")
+	run("config", "set", "sync.enabled", "false")
+	if strings.Contains(run("plugin", "list"), id) {
+		t.Fatal("the clean profile already has the plugin")
+	}
+	run("plugin", "install", installURL, "--ref", ref, "--path", examplePath, "--build")
+	if out := run("plugin", "list"); !strings.Contains(out, id) || !strings.Contains(out, "disabled") {
+		t.Fatalf("expected the newly installed plugin to be disabled: %s", out)
+	}
+	run("plugin", "enable", id)
+	run("daemon", "restart")
+	t.Cleanup(func() { run("daemon", "stop") })
+	run("send", "--to", "all", input)
+	if out := run("history", "action", "@1"); !strings.Contains(out, id+"/upper") {
+		t.Fatalf("uppercase Action is missing: %s", out)
+	}
+	out := run("history", "action", "@1", id+"/upper", "--apply")
+	if !strings.Contains(out, `"plugin_id":"example.texttools"`) || !strings.Contains(out, `"builtin:email"`) {
+		t.Fatalf("expected plugin provenance and email tag on the Action result: %s", out)
+	}
+	result := strings.TrimSpace(run("history", "show", "@1", "--part", "0"))
+	if result != expected {
+		t.Fatalf("unexpected Action output: %q", result)
+	}
+	if source := strings.TrimSpace(run("history", "show", "@2", "--part", "0")); source != input {
+		t.Fatalf("Action modified the source item: %q", source)
+	}
+	board, err := testboard.Dir(filepath.Join(n.home, "board")).Read()
+	if err != nil || len(board.Parts) != 1 || board.Parts[0].Format != clip.Text || string(board.Parts[0].Data) != expected {
+		t.Fatalf("unexpected clipboard after applying the Action: %+v, %v", board, err)
+	}
+
+	installed := filepath.Join(n.home, "plugins", "installed")
+	read := func(path string) []byte {
+		t.Helper()
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var pins map[string]struct {
+		Commit   string `json:"commit"`
+		Path     string `json:"path"`
+		Source   string `json:"source"`
+		Manifest string `json:"manifest_sha256"`
+		Digest   string `json:"sha256"`
+	}
+	manifestDigest := fmt.Sprintf("%x", sha256.Sum256(files["repo/"+examplePath+"/spec.toml"]))
+	executable := "plugin"
+	if runtime.GOOS == "windows" {
+		executable += ".exe"
+	}
+	binaryDigest := fmt.Sprintf("%x", sha256.Sum256(read(filepath.Join(installed, id, ref, "bin", executable))))
+	if err := json.Unmarshal(read(filepath.Join(installed, "installed.lock")), &pins); err != nil {
+		t.Fatal(err)
+	}
+	if pin := pins[id]; pin.Commit != ref || pin.Path != examplePath || pin.Source != "source" ||
+		pin.Manifest != manifestDigest || pin.Digest != binaryDigest {
+		t.Fatalf("installer did not pin the checked-in manifest and built binary: %+v", pin)
+	}
+	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
+		receipt, err := json.MarshalIndent(map[string]any{
+			"passed": true, "repository": installURL, "path": examplePath,
+			"fixture_commit": ref, "archive_sha256": archiveDigest, "manifest_sha256": manifestDigest,
+			"plugin_sha256": binaryDigest, "action": id + "/upper", "result": result,
+			"goos": runtime.GOOS, "goarch": runtime.GOARCH,
+		}, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(dest, 0700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dest, "text-tools-install.json"), receipt, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestGitHubPluginInstallation(t *testing.T) {
 	if os.Getenv("UNIC_E2E") == "" {
@@ -220,7 +363,8 @@ func pluginArchive(t *testing.T, files map[string][]byte) []byte {
 	if err := tarball.WriteHeader(&tar.Header{Typeflag: tar.TypeXGlobalHeader, Name: "pax_global_header", PAXRecords: map[string]string{"comment": "synthetic GitHub source metadata"}}); err != nil {
 		t.Fatal(err)
 	}
-	for name, data := range files {
+	for _, name := range slices.Sorted(maps.Keys(files)) {
+		data := files[name]
 		if err := tarball.WriteHeader(&tar.Header{Name: name, Mode: 0600, Size: int64(len(data))}); err != nil {
 			t.Fatal(err)
 		}

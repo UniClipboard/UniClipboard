@@ -492,7 +492,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			"dir":   {ID: "dir", Kind: "directory"},
 		},
 		actions: []api.Action{
-			{Key: "builtin.text/upper", PluginID: "builtin.text", Title: "转大写", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostNotify}},
+			{Key: "example.texttools/upper", PluginID: "example.texttools", Title: "转大写", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostNotify}},
 			{Key: "example.toolbar/only", PluginID: "example.toolbar", Title: "仅工具栏", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryToolbar}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostNotify}},
 			{Key: "example.qp/only", PluginID: "example.qp", Title: "仅快捷面板", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementQuickPanel}, PostActions: []string{plugin.ActionPostCopy}},
 			{Key: "unic.wenshushu/share", PluginID: "unic.wenshushu", Title: "临时分享", Accepts: []string{"text", "image", "files"}, Placements: []string{plugin.ActionPlacementHistoryItemMenu}, PostActions: []string{plugin.ActionPostCopy, plugin.ActionPostPresent}},
@@ -512,11 +512,11 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	for _, ch := range textMenu[3].Children {
 		gotIDs = append(gotIDs, ch.ID)
 	}
-	wantIDs := []string{"action:builtin.text/upper", "action:unic.wenshushu/share"}
+	wantIDs := []string{"action:example.texttools/upper", "action:unic.wenshushu/share"}
 	if !slices.Equal(gotIDs, wantIDs) {
 		t.Fatalf("text submenu actions = %v, want %v", gotIDs, wantIDs)
 	}
-	if textMenu[3].Children[0].Subtitle != "文本工具" || textMenu[3].Children[1].Subtitle != "unic.wenshushu" {
+	if textMenu[3].Children[0].Subtitle != "example.texttools" || textMenu[3].Children[1].Subtitle != "unic.wenshushu" {
 		t.Fatalf("unexpected plugin subtitles: %+v", textMenu[3].Children)
 	}
 
@@ -526,7 +526,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	for _, it := range toolbarEntries {
 		toolbarIDs = append(toolbarIDs, it.ID)
 	}
-	wantToolbar := []string{"builtin.text/upper", "example.toolbar/only"}
+	wantToolbar := []string{"example.texttools/upper", "example.toolbar/only"}
 	if !slices.Equal(toolbarIDs, wantToolbar) {
 		t.Fatalf("toolbar actions = %v, want %v", toolbarIDs, wantToolbar)
 	}
@@ -586,7 +586,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			}
 			tt.Move(sub.Bounds.X+sub.Bounds.W/2, sub.Bounds.Y+sub.Bounds.H/2)
 			tt.Advance(200 * time.Millisecond)
-			if !tt.HasText("转大写") || !tt.HasText("文本工具") || !tt.HasText("临时分享") || !tt.HasText("unic.wenshushu") || tt.HasText("仅工具栏") || tt.HasText("仅快捷面板") {
+			if !tt.HasText("转大写") || !tt.HasText("example.texttools") || !tt.HasText("临时分享") || !tt.HasText("unic.wenshushu") || tt.HasText("仅工具栏") || tt.HasText("仅快捷面板") {
 				t.Fatalf("unexpected submenu items for %s layout: %v", layout, tt.Texts())
 			}
 			if snapDir != "" {
@@ -602,7 +602,7 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 			}
 			select {
 			case path := <-called:
-				if path != "/v1/history/code/actions/builtin.text/upper" {
+				if path != "/v1/history/code/actions/example.texttools/upper" {
 					t.Fatalf("unexpected action path: %s", path)
 				}
 			case <-time.After(5 * time.Second):

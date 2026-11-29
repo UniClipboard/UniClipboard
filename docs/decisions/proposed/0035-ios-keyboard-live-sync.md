@@ -95,7 +95,7 @@ iOS watchdog 会强制终止在后台挂起（Suspended）状态下仍持有 App
 为兼容旧机型（48–60 MB Jetsam 上限）及连续多轮开关稳定性：
 
 1. **`bindings/mobile` 新增内存调优入口**：暴露 `ConfigureRuntimeMemory(gcPercent int, memLimitMB int)` 与 `FreeOSMemory()`（封装 `debug.SetGCPercent` / `debug.SetMemoryLimit` / `debug.FreeOSMemory`）。键盘扩展启动前固定调用 `ConfigureRuntimeMemory(25, 18)`；主 App 保持默认 GC 策略。
-2. **键盘精简插件装配模式**：`engineConfigDTO` 新增可选布尔字段 `extension_mode`（默认 `false`）。当 `extension_mode: true` 时，`bindings/mobile` 仍装配 `builtin.tailcat`、`builtin.classify`、`builtin.text`，但**跳过异步链接预览富化器 `builtin.preview`**，避免键盘激活期间因抓取网页元数据/OG 图增加额外内存与网络请求。
+2. **键盘精简插件装配模式**：`engineConfigDTO` 新增可选布尔字段 `extension_mode`（默认 `false`）。当 `extension_mode: true` 时，`bindings/mobile` 仍装配 `builtin.tailcat`、`builtin.classify`，但**跳过异步链接预览富化器 `builtin.preview`**，避免键盘激活期间因抓取网页元数据/OG 图增加额外内存与网络请求。
 3. **内存告警响应**：键盘 `didReceiveMemoryWarning()` 立即清空图片/缩略图内存缓存并调用 `MobileFreeOSMemory()`。
 
 ---

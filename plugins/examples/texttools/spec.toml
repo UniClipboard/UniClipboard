@@ -1,0 +1,38 @@
+manifest_version = 1
+id = "example.texttools"
+version = "1.0.0"
+api_version = 1
+kind = "go"
+module = "github.com/uniclipboard/unic/plugins/examples/texttools"
+package = "./cmd/texttools"
+capabilities = ["processor", "action"]
+name = "Text Tools"
+summary = "Tag email addresses and run four text Actions."
+
+[[actions]]
+id = "upper"
+title = "转大写"
+accepts = ["text"]
+placements = ["history.item_menu", "history.toolbar"]
+post_actions = ["copy", "notify"]
+
+[[actions]]
+id = "lower"
+title = "转小写"
+accepts = ["text"]
+placements = ["history.item_menu", "history.toolbar"]
+post_actions = ["copy", "notify"]
+
+[[actions]]
+id = "trim"
+title = "去除首尾空白"
+accepts = ["text"]
+placements = ["history.item_menu", "history.toolbar"]
+post_actions = ["copy", "notify"]
+
+[[actions]]
+id = "plain"
+title = "纯文本"
+accepts = ["text"]
+placements = ["history.item_menu", "history.toolbar"]
+post_actions = ["copy", "notify"]

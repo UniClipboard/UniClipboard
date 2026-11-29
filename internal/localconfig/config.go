@@ -24,7 +24,6 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
-	"github.com/uniclipboard/unic/internal/plugins/builtintext"
 )
 
 // Hard caps of the wire protocol; limits in the file cannot exceed them.
@@ -284,7 +283,7 @@ func (c Config) ExternalPlugins() []string {
 // fixes at startup, for the plugins that run.
 func (c Config) processorSettingsKey() map[string]Instance {
 	out := map[string]Instance{}
-	ids := append([]string{builtinsecurity.ID, builtinclassify.ID, builtintext.ID, builtinpreview.ID}, c.ExternalPlugins()...)
+	ids := append([]string{builtinsecurity.ID, builtinclassify.ID, builtinpreview.ID}, c.ExternalPlugins()...)
 	for _, id := range ids {
 		oe, cfg := c.ProcessorSettings(id)
 		in := c.Plugins.Instances[id]
@@ -389,6 +388,8 @@ func Parse(data []byte) (Config, error) {
 	return c, err
 }
 
+const retiredTextPlugin = "builtin.text"
+
 func parseWithMeta(data []byte) (Config, bool, error) {
 	c := Default()
 	md, err := toml.Decode(string(data), &c)
@@ -402,7 +403,13 @@ func parseWithMeta(data []byte) (Config, bool, error) {
 		}
 		return Config{}, false, fmt.Errorf("unknown key(s): %s", strings.Join(keys, ", "))
 	}
-	return c, md.IsDefined("sync", "relay", "access_key"), c.Validate()
+	if err := c.Validate(); err != nil {
+		return c, false, err
+	}
+	// Discard valid settings for the retired plugin when reading older profiles.
+	delete(c.Plugins.Instances, retiredTextPlugin)
+	c.Plugins.Order = slices.DeleteFunc(c.Plugins.Order, func(id string) bool { return id == retiredTextPlugin })
+	return c, md.IsDefined("sync", "relay", "access_key"), nil
 }
 
 // Settings is the configuration as engine settings.
@@ -585,7 +592,7 @@ func (c Config) Validate() error {
 			if in.OnError != "" {
 				return fmt.Errorf("plugins.instances.%q: a sync backend is not a processor", id)
 			}
-		case builtintext.ID, builtinclassify.ID, builtinsecurity.ID:
+		case retiredTextPlugin, builtinclassify.ID, builtinsecurity.ID:
 			if in.Sync != (BackendSync{}) {
 				return fmt.Errorf("plugins.instances.%q: this plugin has no sync settings", id)
 			}
@@ -759,12 +766,6 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # [[plugins.instances."builtin.classify".rules]]
 # pattern = '\bUNI-[0-9]+\b'
 # tag = "Issue"
-
-# builtin.text tags text that holds an email address ("builtin:email")
-# and offers the text actions in the history window. It only
-# adds tags; it never changes what you copied. Needs a restart of unicd.
-# [plugins.instances."builtin.text"]
-# enabled = true
 
 # builtin.preview ("Smart Preview") asynchronously enriches committed history
 # items with structured preview annotations and derived search text (starting

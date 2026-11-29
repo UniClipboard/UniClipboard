@@ -468,8 +468,7 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 		"同步后端（本地保存后执行）",
 		"1. 敏感内容拦截",
 		"1. 内容分类",
-		"2. 文本工具",
-		"3. 第三方标注插件",
+		"2. 第三方标注插件",
 		"第三方同步插件",
 	} {
 		if !ttAdv.HasText(want) {
@@ -481,7 +480,7 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 
 func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 	configured := []string{"thirdparty.sync", "thirdparty.tagger", "unic.security"}
-	annotateStage := []string{"builtin.classify", "builtin.text", "thirdparty.tagger"}
+	annotateStage := []string{"builtin.classify", "example.texttools", "thirdparty.tagger"}
 
 	next := reorderPluginStage(configured, annotateStage, 2, -1)
 	// Sync backend and guard plugin must remain enabled in plugins.order.
@@ -490,9 +489,9 @@ func TestReorderPluginStagePreservesSyncBackendsAndOtherStages(t *testing.T) {
 			t.Fatalf("reorderPluginStage dropped %q: got %v", mustKeep, next)
 		}
 	}
-	// Within annotateStage, thirdparty.tagger moved ahead of builtin.text.
+	// Within annotateStage, thirdparty.tagger moved ahead of example.texttools.
 	eff := stageEffectiveOrder(next, annotateStage)
-	want := []string{"builtin.classify", "thirdparty.tagger", "builtin.text"}
+	want := []string{"builtin.classify", "thirdparty.tagger", "example.texttools"}
 	if !slices.Equal(eff, want) {
 		t.Fatalf("effective annotate order = %v, want %v", eff, want)
 	}

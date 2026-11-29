@@ -296,16 +296,6 @@ func TestParseSize(t *testing.T) {
 	}
 }
 
-func TestBuiltinTextCanBeSwitchedOff(t *testing.T) {
-	c, err := Parse([]byte("[plugins.instances.\"builtin.text\"]\nenabled = false"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if c.PluginEnabled("builtin.text") || !Default().PluginEnabled("builtin.text") {
-		t.Fatal("enabled flag not honoured")
-	}
-}
-
 func TestBuiltinPreviewDefaultsDisableAndRestart(t *testing.T) {
 	if !Default().PluginEnabled("builtin.preview") {
 		t.Fatal("builtin.preview must default to enabled")
@@ -375,7 +365,7 @@ tag = "x"
 	if oe, cfg := c.ProcessorSettings("c.d"); oe != "continue" || cfg["tag"] != "x" {
 		t.Fatalf("instance wins: %q %v", oe, cfg)
 	}
-	if oe, _ := Default().ProcessorSettings("builtin.text"); oe != "continue" {
+	if oe, _ := Default().ProcessorSettings("builtin.classify"); oe != "continue" {
 		t.Fatalf("default is %q", oe)
 	}
 	if reflect.DeepEqual(c.processorSettingsKey(), Default().processorSettingsKey()) {

@@ -29,6 +29,7 @@ import (
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/rendezvous/rvtest"
+	"github.com/uniclipboard/unic/internal/texttoolsfixture"
 )
 
 var binDir string
@@ -269,6 +270,7 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 		"directory-hold":       cmdDirectoryHold,
 		"submission-cancel":    cmdSubmissionCancel,
 		"install-plugin":       cmdInstallPlugin,
+		"install-text-tools":   cmdInstallTextTools,
 		"node-define":          cmdNodeDefine,
 		"u-async":              cmdUAsync,
 		"u-wait":               cmdUWait,
@@ -702,6 +704,20 @@ func cmdInstallPlugin(ts *testscript.TestScript, _ bool, args []string) {
 		ts.Check(err)
 		ts.Check(os.WriteFile(filepath.Join(dst, e.Name()), b, 0o600))
 	}
+}
+
+func cmdInstallTextTools(ts *testscript.TestScript, _ bool, args []string) {
+	if len(args) != 1 {
+		ts.Fatalf("usage: install-text-tools node")
+	}
+	home := ts.MkAbs(args[0])
+	root, err := repoRoot()
+	ts.Check(err)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	digest, err := texttoolsfixture.Install(ctx, root, home)
+	ts.Check(err)
+	ts.Logf("example.texttools sha256: %s", digest)
 }
 
 // retry-copy <from> <to> <prefix>: copy "<prefix> <n>" on <from> every 5

@@ -211,7 +211,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	switch {
 	case req.action != nil:
 		actionCategory = "external"
-		if req.action.act.plugin.id == "builtin.text" {
+		if req.action.act.hostOwned {
 			actionCategory = "builtin"
 		}
 		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})

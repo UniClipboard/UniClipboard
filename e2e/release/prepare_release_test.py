@@ -124,9 +124,6 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         (self.repo / "release/products.toml").write_text(
             FIXTURE_PRODUCTS_TOML, encoding="utf-8", newline="\n"
         )
-        shutil.copy2(
-            ROOT / "release/desktop-notes.json", self.repo / "release/desktop-notes.json"
-        )
         run_git(self.repo, "add", ".")
         run_git(self.repo, "commit", "-m", "initial")
 
@@ -181,7 +178,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         self.assertEqual(out["build_number"], 13)
         self.assertEqual(out["branch"], "release/desktop-alpha-v2.0.0-build.13")
         self.assertEqual(out["previous_tag"], "desktop/v2.0.0-build.11")
-        self.assertEqual(out["desktop_notes"], "release/desktop-notes.json")
+        self.assertNotIn("desktop_notes", out)
         self.assertEqual(out["needs_acceptance"], "false")
 
     def test_plan_desktop_stable_picks_highest_accepted_or_warns(self):
@@ -283,7 +280,6 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         )
         self.assertEqual(out["build_number"], 12)
         self.assertEqual(out["previous_tag"], "cli/v2.0.0-build.10")
-        self.assertEqual(out["desktop_notes"], "")
 
         out_new = json.loads(
             self.run_cli(
@@ -552,24 +548,17 @@ class PrepareReleaseScriptTests(unittest.TestCase):
         )
         prompt_text = prompt_out.read_text(encoding="utf-8")
         self.assertNotIn("{{", prompt_text)
-        self.assertIn("release/desktop-notes.json", prompt_text)
+        self.assertNotIn("release/desktop-notes.json", prompt_text)
         self.assertIn("desktop/v2.0.0-build.11..HEAD", prompt_text)
 
         # Finalize changelog files.
         en_file = self.repo / "release/changelogs/desktop/v2.0.0-build.13.md"
         zh_file = self.repo / "release/changelogs/desktop/v2.0.0-build.13.zh.md"
-        en_file.write_text(
-            "## v2.0.0-build.13 (desktop) - 2026-11-26\n\n### Features\n\n- Show pairing QR codes (#2403)\n",
-            encoding="utf-8",
-        )
+        en_changelog = "## v2.0.0-build.13 (desktop) - 2026-11-26\n\n### Features\n\n- Show pairing QR codes (#2403)\n"
+        en_file.write_text(en_changelog + "<!-- zh -->\n", encoding="utf-8")
         zh_file.write_text(
-            "## v2.0.0-build.13 (desktop) - 2026-11-26\n\n### Features\n\n- 支持展示配对二维码 (#2403)\n",
+            "## v2.0.0-build.13 (desktop) - 2026-11-26\n\n### 新功能\n\n- 支持展示配对二维码 (#2403)\n",
             encoding="utf-8",
-        )
-        notes_file = self.repo / "release/desktop-notes.json"
-        # Forbidden <!-- delimiter in desktop-notes.json must fail.
-        notes_file.write_text(
-            json.dumps({"en": "Hello <!-- zh -->", "zh": "你好"}), encoding="utf-8"
         )
         with self.assertRaises(subprocess.CalledProcessError):
             self.run_cli(
@@ -584,18 +573,7 @@ class PrepareReleaseScriptTests(unittest.TestCase):
                 str(self.repo),
             )
 
-        notes_file.write_text(
-            json.dumps(
-                {
-                    "en": "Pairing now displays QR codes for faster setup. All paired devices must use v2.",
-                    "zh": "配对界面现已支持二维码展示。所有配对设备必须使用 v2。",
-                },
-                ensure_ascii=False,
-                indent=2,
-            )
-            + "\n",
-            encoding="utf-8",
-        )
+        en_file.write_text(en_changelog, encoding="utf-8")
         self.run_cli(
             "validate-changelog",
             "--platform",
@@ -643,9 +621,6 @@ class WorkflowExecutionTests(unittest.TestCase):
         run_git(repo, "config", "user.email", "release@example.test")
         (repo / "release").mkdir(parents=True)
         shutil.copy2(ROOT / "release/products.toml", repo / "release/products.toml")
-        shutil.copy2(
-            ROOT / "release/desktop-notes.json", repo / "release/desktop-notes.json"
-        )
         run_git(repo, "add", ".")
         run_git(repo, "commit", "-m", "initial")
         base_sha = run_git(repo, "rev-parse", "HEAD")
@@ -758,7 +733,7 @@ esac
             "BRANCH": branch,
             "CHANGELOG_EN": "release/changelogs/desktop/v2.0.0-build.13.md",
             "CHANGELOG_ZH": "release/changelogs/desktop/v2.0.0-build.13.zh.md",
-            "DESKTOP_NOTES": "release/desktop-notes.json",
+            "ANDROID_NOTES": "",
             "PREVIOUS_TAG": "desktop/v2.0.0-build.11",
             "NEEDS_ACCEPTANCE": "false",
             "RUNNER_TEMP": str(runner_temp),

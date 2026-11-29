@@ -36,6 +36,10 @@ func New() *Plugin { return &Plugin{} }
 // fault-injecting networks.
 func NewOn(tr session.Transport) *Plugin { return &Plugin{tr: tr} }
 
+// SupportsPeerRuntimeGeneration enables signed runtime generations through the
+// in-process handshake authority.
+func (*Plugin) SupportsPeerRuntimeGeneration() bool { return true }
+
 func (p *Plugin) Spec() plugin.Spec {
 	return plugin.Spec{ID: ID, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapSyncBackend}, TransportKind: plugin.TransportPeerSessions}
 }

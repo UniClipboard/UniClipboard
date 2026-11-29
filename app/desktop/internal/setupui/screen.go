@@ -42,6 +42,7 @@ func (s *Screen) SetWindowChrome(leading func(*ui.Context), decorate func(*ui.Co
 	s.leadingWindowControls = leading
 	s.decorateRoot = decorate
 }
+
 type detection struct {
 	source string
 	found  bool

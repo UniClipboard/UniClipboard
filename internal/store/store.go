@@ -2,8 +2,11 @@
 package store
 
 import (
+	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"strconv"
 
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
@@ -68,7 +71,38 @@ func (s *Store) Meta(k string) ([]byte, error) {
 	return v, err
 }
 
+const setMetaSQL = `INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`
+
 func (s *Store) SetMeta(k string, v []byte) error {
-	_, err := s.db.Exec(`INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v`, k, v)
+	_, err := s.db.Exec(setMetaSQL, k, v)
+	return err
+}
+
+// SetMetaDurable commits a value with at least FULL synchronous mode on the
+// writer connection, then restores the usual mode before returning it.
+func (s *Store) SetMetaDurable(ctx context.Context, k string, v []byte) (err error) {
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	var mode int
+	if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&mode); err != nil {
+		return err
+	}
+	if mode < 2 { // FULL is 2, EXTRA is 3.
+		defer func() {
+			_, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), "PRAGMA synchronous="+strconv.Itoa(mode))
+			if restoreErr != nil {
+				// Do not return a connection with uncertain settings to the pool.
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				err = errors.Join(err, restoreErr)
+			}
+		}()
+		if _, err := conn.ExecContext(ctx, "PRAGMA synchronous=FULL"); err != nil {
+			return err
+		}
+	}
+	_, err = conn.ExecContext(ctx, setMetaSQL, k, v)
 	return err
 }

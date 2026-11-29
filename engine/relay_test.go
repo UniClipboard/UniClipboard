@@ -32,6 +32,7 @@ type toggleTransport struct {
 	ln          net.Listener
 	addr        string
 	blocked     atomic.Bool
+	dialBlocked atomic.Bool
 	conns       map[net.Conn]struct{}
 	onWriteHook func(n int)
 }
@@ -128,7 +129,7 @@ func (t *toggleTransport) track(c net.Conn) {
 }
 
 func (t *toggleTransport) Dial(ctx context.Context, addr string) (net.Conn, error) {
-	if t.blocked.Load() {
+	if t.blocked.Load() || t.dialBlocked.Load() {
 		return nil, errors.New("p2p blocked")
 	}
 	var d net.Dialer
@@ -1352,10 +1353,12 @@ func TestHybridRelayOfferFlapReplacementAvoidsExtraHTTPBatch(t *testing.T) {
 	// Simulate simultaneous-dial session replacement on the first handoff offer.
 	flapA.failFirstOffer.Store(true)
 	flapA.staleAckOnce.Store(true)
-	trA.SetBlocked(false)
+	// Restore one real P2P connection. A second dialer could replace it
+	// during the test's injected flap and trigger another legitimate offer.
+	trB.dialBlocked.Store(true)
 	trB.SetBlocked(false)
-	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
+	trA.SetBlocked(false)
+	flapA.WakePeer(bID)
 
 	waitUntil(t, 15*time.Second, "hybrid handoff completes with remote_received after offer flap", func() bool {
 		op, err := a.GetOperation(ctx, res.OperationID)

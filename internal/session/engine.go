@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -639,8 +640,8 @@ func (b *Backend) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult
 	if !ok {
 		return rpc.ConnectResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
+	defer untrack()
 	res, err := b.handshake(ctx, r, conn, true, c.Address, c.ExpectedPeerID, &c.AttemptID)
-	untrack()
 	if err != nil {
 		_ = conn.Close()
 		return rpc.ConnectResult{}, asRPC(err)
@@ -674,6 +675,13 @@ type hsResult struct {
 	decision string
 	remote   bool     // the device allows us
 	sess     *session // set when both allow
+}
+
+// runtimeAuthority is the optional in-process identity extension. The session
+// layer uses only generations that the authority verified in the transcript.
+type runtimeAuthority interface {
+	IdentityHelloWithRuntime(context.Context, rpc.IdentityHello) (rpc.IdentityHelloResult, error)
+	CheckPeerWithRuntime(context.Context, rpc.CheckPeer) (rpc.PeerDecision, uint64, error)
 }
 
 // handshake exchanges hellos, then identity proofs, then verdicts, with the
@@ -715,7 +723,12 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		return nil, fmt.Errorf("handshake: %w", err)
 	}
 	connID := randHex(16)
-	hr, err := auth.IdentityHello(ctx, rpc.IdentityHello{ConnectionID: connID, Direction: dir, AttemptID: attempt, ContextBinding: b64.EncodeToString(binding)})
+	hello := auth.IdentityHello
+	runAuth, hasRuntime := auth.(runtimeAuthority)
+	if hasRuntime {
+		hello = runAuth.IdentityHelloWithRuntime
+	}
+	hr, err := hello(ctx, rpc.IdentityHello{ConnectionID: connID, Direction: dir, AttemptID: attempt, ContextBinding: b64.EncodeToString(binding)})
 	if err != nil {
 		return nil, err
 	}
@@ -789,7 +802,13 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		pp := b64.EncodeToString(p.Pair)
 		cp.PeerPairProof = &pp
 	}
-	dec, err := auth.CheckPeer(ctx, cp)
+	var dec rpc.PeerDecision
+	var peerGeneration uint64
+	if hasRuntime {
+		dec, peerGeneration, err = runAuth.CheckPeerWithRuntime(ctx, cp)
+	} else {
+		dec, err = auth.CheckPeer(ctx, cp)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -808,7 +827,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		relayHandoffCap := hasHandoff && slices.Contains(h.Caps, wire.CapRelayHandoff)
 		s = &session{
 			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
-			trustRev: uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
+			peerRuntimeGeneration: peerGeneration,
+			trustRev:              uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
 			clipAckCap: clipAckCap, ackQueue: make(chan wire.ClipAck, 32),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
@@ -879,8 +899,8 @@ func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
 			return
 		}
 		if !b.spawn(r, func() {
+			defer untrack()
 			res, err := b.handshake(r.ctx, r, conn, false, "", "", nil)
-			untrack()
 			if err != nil || res.sess == nil {
 				_ = conn.Close() // failed, pending, rejected or not accepted by the peer
 				return
@@ -915,10 +935,13 @@ type session struct {
 	trustRev    uint64
 	introWake   chan struct{}
 
+	peerRuntimeGeneration uint64
+
 	wlock           chan struct{} // buffered(1), serializes wire writes with cancellation support
 	bodyActive      atomic.Bool
 	lastRxUnixNs    atomic.Int64
 	lastTxUnixNs    atomic.Int64
+	reconnectProbe  bool // protected by b.publication
 	probeMu         sync.Mutex
 	probes          map[string]chan struct{}
 	pongSem         chan struct{}
@@ -972,9 +995,8 @@ func (s *session) abort() {
 	close(s.exited)
 }
 
-// dialerOf is the device that opened the connection; of two simultaneous
-// connections to one peer the one dialed by the smaller device ID survives,
-// the rule the Engine applies too (both ends agree without talking).
+// dialerOf is the device that opened the connection. With equal or unknown
+// generations, the connection dialed by the smaller device ID survives.
 func (b *Backend) dialerOf(s *session) string {
 	if s.outgoing {
 		return b.self
@@ -987,18 +1009,55 @@ func (b *Backend) dialerOf(s *session) string {
 func (b *Backend) establish(r *runState, s *session) bool {
 	start := time.Now()
 	direction := connectionDirection(s.outgoing)
-	b.publication.Lock()
+	var probed *session
+	for {
+		b.publication.Lock()
+		b.mu.Lock()
+		old := b.sessions[s.peerID]
+		active := b.run == r && r.ctx.Err() == nil
+		b.mu.Unlock()
+		if !active {
+			b.publication.Unlock()
+			b.logConnection("session_publish", direction, "cancelled", "cancellation", time.Since(start))
+			s.abort()
+			return false
+		}
+		if old == nil {
+			break
+		}
+		order := identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, old.peerRuntimeGeneration)
+		if order > 0 || (order == 0 && b.dialerOf(old) > b.dialerOf(s)) {
+			break
+		}
+		if order < 0 || old.reconnectProbe || (old == probed && !old.isDone()) {
+			b.publication.Unlock()
+			b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
+			s.abort()
+			return false
+		}
+
+		// The old session would win the tie-break. Check it without blocking
+		// other peers' publications or sends.
+		old.reconnectProbe = true
+		b.publication.Unlock()
+		if !old.isDone() {
+			_, _ = old.ping(r.ctx)
+		}
+		if old.isDone() {
+			// The Engine still prefers the old session until its disconnect
+			// event arrives. Wait before attempting to publish the candidate.
+			select {
+			case <-old.exited:
+			case <-r.ctx.Done():
+			}
+		}
+		b.publication.Lock()
+		old.reconnectProbe = false
+		b.publication.Unlock()
+		probed = old
+	}
 	defer b.publication.Unlock()
 	epoch := b.epoch()
-	b.mu.Lock()
-	old := b.sessions[s.peerID]
-	if old != nil && !old.isDone() && b.dialerOf(old) <= b.dialerOf(s) {
-		b.mu.Unlock()
-		b.logConnection("session_publish", direction, "superseded", "state_replacement", time.Since(start))
-		s.abort()
-		return false
-	}
-	b.mu.Unlock()
 	if err := s.event("connected"); err != nil {
 		b.logConnection("session_publish", direction, "failed", reason(err), time.Since(start))
 		s.close()
@@ -2162,8 +2221,8 @@ func (b *Backend) dialOnce(ctx context.Context, r *runState, d *dialer, p rpc.St
 	if !ok {
 		return false
 	}
+	defer untrack()
 	res, err := b.handshake(ctx, r, conn, true, p.Address, p.ID, nil)
-	untrack()
 	if err != nil || res.sess == nil {
 		_ = conn.Close()
 		return false

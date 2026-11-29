@@ -74,11 +74,15 @@ func Run(args []string) error {
 			var leading, trailing func(*ui.Context)
 			if len(caps.StartButtons) > 0 {
 				sb := slices.Clone(caps.StartButtons)
-				leading = func(c *ui.Context) { windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb) }
+				leading = func(c *ui.Context) {
+					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb)
+				}
 			}
 			if len(caps.EndButtons) > 0 {
 				eb := slices.Clone(caps.EndButtons)
-				trailing = func(c *ui.Context) { windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb) }
+				trailing = func(c *ui.Context) {
+					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb)
+				}
 			}
 			screen.SetWindowToolbar(false, trailing)
 			screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(c *ui.Context, root ui.Element, scale float32, dark bool) {

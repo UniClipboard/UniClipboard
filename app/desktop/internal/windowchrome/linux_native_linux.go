@@ -461,7 +461,7 @@ func configureLinuxWindow(win *mygo.Window, floating bool) {
 		transparent = LinuxWindowHasRGBA(win)
 	}
 	if transparent {
-		ApplyLinuxCSS(false)
+		applyLinuxCSS()
 	}
 	if style := gtkWidgetGetStyleContext(handle); style != 0 {
 		if transparent {
@@ -572,26 +572,6 @@ func LinuxWindowUsesGL(win *mygo.Window) bool {
 	return gtkGLAreaGetError == nil || gtkGLAreaGetError(area) == 0
 }
 
-// LinuxWindowUsesBoxClip reports whether the window currently clips its content area via Cairo.
-func LinuxWindowUsesBoxClip(win *mygo.Window) bool {
-	if win == nil || !cairoClipOK || drawHookID == 0 || !loadGTK() {
-		return false
-	}
-	handle := win.NativeHandle()
-	if handle == 0 {
-		return false
-	}
-	boxClipMu.Lock()
-	target := boxClipHandles[handle]
-	if target == 0 {
-		target = findBoxClipTarget(handle)
-	}
-	st := boxClips[target]
-	enabled := st != nil && st.enabled
-	boxClipMu.Unlock()
-	return enabled
-}
-
 // SyncLinuxWindowBoxClip updates the content area Cairo rounded-corner clip state and queues
 // a window redraw when the clip geometry or activation state changes.
 func SyncLinuxWindowBoxClip(win *mygo.Window, enabled bool, radii [4]float32) bool {
@@ -628,8 +608,8 @@ func SyncLinuxWindowBoxClip(win *mygo.Window, enabled bool, radii [4]float32) bo
 	return next.enabled
 }
 
-// ApplyLinuxCSS registers GTK CSS coordinating rounded CSD borders and tiled/flat edge states.
-func ApplyLinuxCSS(_ bool) {
+// applyLinuxCSS registers GTK CSS for floating, tiled and maximized windows.
+func applyLinuxCSS() {
 	_ = mygo.Theme.SetGTKCSS(fmt.Sprintf(`
 window.unic-csd {
   background-color: transparent;
@@ -675,15 +655,6 @@ func setStyleClass(style uintptr, name string, enabled bool) {
 	} else if !enabled && has {
 		gtkStyleContextRemoveClass(style, class)
 	}
-}
-
-// SyncLinuxWindowState synchronizes the CSS unic-flat class with maximized/fullscreen/all-tiled state.
-func SyncLinuxWindowState(win *mygo.Window, systemFrame bool, flat bool) {
-	if flat {
-		SyncLinuxWindowRadii(win, systemFrame, [4]float32{}, false)
-		return
-	}
-	SyncLinuxWindowRadii(win, systemFrame, [4]float32{defaultCornerRadius, defaultCornerRadius, defaultCornerRadius, defaultCornerRadius}, false)
 }
 
 // SyncLinuxWindowRadii synchronizes GTK CSS corner and tiling classes with resolved corner radii.

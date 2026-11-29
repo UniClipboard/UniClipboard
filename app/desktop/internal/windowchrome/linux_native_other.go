@@ -8,12 +8,6 @@ func detectLinuxDisplayRuntime() DisplayServer { return DisplayUnknown }
 
 func configureLinuxWindow(*mygo.Window, bool) {}
 
-// ApplyLinuxCSS is a no-op outside Linux GTK hosts.
-func ApplyLinuxCSS(bool) {}
-
-// SyncLinuxWindowState is a no-op outside Linux GTK hosts.
-func SyncLinuxWindowState(*mygo.Window, bool, bool) {}
-
 // SyncLinuxWindowShape is a no-op outside Linux GTK hosts.
 func SyncLinuxWindowShape(*mygo.Window, bool, [4]float32) {}
 
@@ -45,9 +39,6 @@ func SyncLinuxWindowRadii(*mygo.Window, bool, [4]float32, bool) {}
 
 // LinuxWindowUsesGL reports whether the window renders via an error-free GtkGLArea.
 func LinuxWindowUsesGL(*mygo.Window) bool { return false }
-
-// LinuxWindowUsesBoxClip reports whether the window uses Cairo rounded-corner clipping on its content GtkBox.
-func LinuxWindowUsesBoxClip(*mygo.Window) bool { return false }
 
 // SyncLinuxWindowBoxClip updates the content GtkBox Cairo rounded-corner clip state.
 func SyncLinuxWindowBoxClip(*mygo.Window, bool, [4]float32) bool { return false }

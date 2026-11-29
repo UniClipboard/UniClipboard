@@ -37,10 +37,11 @@ import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
 import { ONBOARDING_PLATFORM_CONFIG } from './onboarding/onboardingPlatformCopy';
 import {
   deviceDisplayName,
-  formatFingerprintLines,
   formatPairingCodeDisplay,
   useOnboardingFlow,
 } from './onboarding/useOnboardingFlow';
+import { FingerprintVerifyPanel } from './pairing/FingerprintVerifyPanel';
+import { deviceApprovalKey } from './pairing/pairingUtils';
 import { useOnboardingScanner } from './onboarding/useOnboardingScanner';
 import {
   usePlatformCapabilities,
@@ -905,23 +906,12 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               </View>
             </View>
 
-            <Text style={[s.fpLabel, { color: c.textSecondary }]}>
-              {t('onboarding:guide.pair.fingerprintLabel')}
-            </Text>
-            <View
-              style={[
-                s.fpBox,
-                { backgroundColor: segmented ? c.surfaceLow : c.fillQuaternary },
-              ]}
-            >
-              <Text
-                testID="onboarding-approve-fingerprint"
-                selectable
-                style={[s.fpValue, { color: c.textPrimary }]}
-              >
-                {formatFingerprintLines(device?.fingerprint ?? '')}
-              </Text>
-            </View>
+            <FingerprintVerifyPanel
+              fingerprint={device?.fingerprint ?? ''}
+              snapshotKey={device ? deviceApprovalKey(device) : undefined}
+              surfaceColor={segmented ? c.surfaceLow : c.fillQuaternary}
+              fingerprintTestID="onboarding-approve-fingerprint"
+            />
             <Text style={[s.fpHint, { color: c.textSecondary }]}>
               {t('onboarding:guide.pair.approveHint')}
             </Text>

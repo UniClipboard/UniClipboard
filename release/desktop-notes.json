@@ -1,4 +1,0 @@
-{
-  "en": "Customize the tray with ten pixel-cat icons and automatically label Unix and Windows file paths. Pairing shows a pixel cat to help spot mismatches. Compare the full fingerprint to verify the pairing. This alpha also improves macOS Quick Panel paste-target recovery and sync reliability during connection changes. All paired devices must use v2.",
-  "zh": "托盘现支持 10 款像素风小猫图标。应用会自动标记 Unix 和 Windows 文件路径。配对时可通过像素小猫发现指纹差异。请比对完整指纹以验证配对。本 alpha 版本还提升了 macOS 快速面板恢复粘贴目标的可靠性，以及连接变化时的同步稳定性。所有配对设备必须使用 v2。"
-}

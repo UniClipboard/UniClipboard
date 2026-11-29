@@ -61,7 +61,6 @@ jobs:
       range_expression: ${{ steps.plan.outputs.range_expression }}
       changelog_en: ${{ steps.plan.outputs.changelog_en }}
       changelog_zh: ${{ steps.plan.outputs.changelog_zh }}
-      desktop_notes: ${{ steps.plan.outputs.desktop_notes }}
       android_notes: ${{ steps.plan.outputs.android_notes }}
       needs_acceptance: ${{ steps.plan.outputs.needs_acceptance }}
     steps:
@@ -147,9 +146,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add release/products.toml release/changelogs/
-          if [ "$PLATFORM" = "desktop" ]; then
-            git add release/desktop-notes.json
-          elif [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
+          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
             git add release/android-notes.json
           fi
           git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
@@ -252,9 +249,7 @@ jobs:
 
           # Ensure Codex only modified the expected changelog files.
           allowed=("$CHANGELOG_EN" "$CHANGELOG_ZH")
-          if [ "$PLATFORM" = "desktop" ]; then
-            allowed+=("release/desktop-notes.json")
-          elif [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
+          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
             allowed+=("release/android-notes.json")
           fi
           while IFS= read -r changed; do
@@ -286,9 +281,7 @@ jobs:
         if: env.CODEX_API_KEY != ''
         run: |
           git add release/changelogs/
-          if [ "$PLATFORM" = "desktop" ]; then
-            git add release/desktop-notes.json
-          elif [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
+          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
             git add release/android-notes.json
           fi
           git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${PLATFORM} ${IDENTITY}"
@@ -321,7 +314,6 @@ jobs:
       BRANCH: ${{ needs.prepare.outputs.branch }}
       CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
       CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
-      DESKTOP_NOTES: ${{ needs.prepare.outputs.desktop_notes }}
       ANDROID_NOTES: ${{ needs.prepare.outputs.android_notes }}
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
       NEEDS_ACCEPTANCE: ${{ needs.prepare.outputs.needs_acceptance }}
@@ -391,9 +383,7 @@ jobs:
           fi
 
           NOTES_LINE=""
-          if [ -n "$DESKTOP_NOTES" ]; then
-            NOTES_LINE="- Updated bilingual updater and release notes in \`${DESKTOP_NOTES}\`"
-          elif [ -n "$ANDROID_NOTES" ]; then
+          if [ -n "$ANDROID_NOTES" ]; then
             NOTES_LINE="- Updated bilingual updater and release notes in \`${ANDROID_NOTES}\`"
           fi
 

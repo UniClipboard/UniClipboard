@@ -202,20 +202,6 @@ def read_source_file(source_root, source_sha, relpath, use_git=None):
     return candidate.read_text(encoding="utf-8")
 
 
-def _extract_changelog_body(raw, rel, version, build_num):
-    text = raw.replace("\r\n", "\n").replace("\r", "\n")
-    for marker in prepare_release.PLACEHOLDER_MARKERS:
-        if marker in text:
-            raise ValueError(f"changelog {rel} contains forbidden marker {marker!r}")
-    prefix = f"## v{version}-build.{build_num} (desktop) - "
-    if not text.startswith(prefix):
-        raise ValueError(f"unexpected changelog heading in {rel}")
-    body = text.split("\n", 1)[1].strip() if "\n" in text else ""
-    if not body:
-        raise ValueError(f"changelog {rel} has no content")
-    return body
-
-
 def resolve_changelog(m, source_root):
     source_root = Path(source_root)
     source_sha = m["source_sha"]
@@ -257,9 +243,32 @@ def resolve_changelog(m, source_root):
         "build_number": candidate_build,
         "en_rel": en_rel,
         "zh_rel": zh_rel,
-        "en": _extract_changelog_body(en_raw, en_rel, version, candidate_build),
-        "zh": _extract_changelog_body(zh_raw, zh_rel, version, candidate_build),
+        "en": prepare_release.changelog_body(
+            en_raw, en_rel, version, candidate_build, "desktop"
+        ),
+        "zh": prepare_release.changelog_body(
+            zh_raw, zh_rel, version, candidate_build, "desktop"
+        ),
     }
+
+
+def render_updater_notes(changelog):
+    if changelog is None:
+        raise ValueError("bilingual Desktop markdown changelog is required")
+    chinese_headings = {
+        "### Features": "### 新功能",
+        "### Fixes": "### 修复",
+        "### Breaking Changes": "### 破坏性变更",
+    }
+    notes = {
+        "en": changelog["en"],
+        "zh": "\n".join(
+            chinese_headings.get(line, line) for line in changelog["zh"].split("\n")
+        ),
+    }
+    for language, body in notes.items():
+        prepare_release.validate_desktop_note_size(body, changelog[f"{language}_rel"])
+    return (json.dumps(notes, ensure_ascii=False, indent=2) + "\n").encode("utf-8")
 
 
 def page(m, cli, notes, channel, previous, generated, template, changelog=None):
@@ -379,8 +388,9 @@ def page(m, cli, notes, channel, previous, generated, template, changelog=None):
     return text
 
 
-def bundle(args, force_template=None):
-    manifest, m = release.load(args.manifest, not (args.fixture or args.development))
+def bundle(args, catalogue, notes_bytes=None):
+    manifest, m = catalogue
+    changelog = resolve_changelog(m, args.source_root)
     cli_bytes = Path(args.cli_manifest).read_bytes()
     if hashlib.sha256(cli_bytes).hexdigest() != m["cli_manifest_sha256"]:
         raise ValueError("Release page CLI lock mismatch")
@@ -390,9 +400,10 @@ def bundle(args, force_template=None):
         cli = release.package.cli.validate_manifest(snapshot)
     if sorted(cli["targets"]) != release.TARGETS:
         raise ValueError("Release page needs all six CLI targets")
-    notes_bytes = Path(args.notes).read_bytes()
+    if notes_bytes is None:
+        notes_bytes = render_updater_notes(changelog)
     notes = json.loads(notes_bytes)
-    if set(notes) != {"en", "zh"} or not all(
+    if not isinstance(notes, dict) or set(notes) != {"en", "zh"} or not all(
         isinstance(v, str) and v.strip() for v in notes.values()
     ):
         raise ValueError("English and Chinese changelog strings are required")
@@ -431,15 +442,9 @@ def bundle(args, force_template=None):
         if args.generated_notes
         else ""
     )
-    changelog = resolve_changelog(m, args.source_root)
-    template = (
-        force_template
-        if force_template is not None
-        else args.template.read_text(encoding="utf-8")
-    )
+    template = args.template.read_text(encoding="utf-8")
     if (
-        force_template is None
-        and args.template.resolve() == TEMPLATE
+        args.template.resolve() == TEMPLATE
         and not (args.fixture or args.development)
     ):
         source_template = read_source_file(
@@ -512,12 +517,15 @@ def bundle(args, force_template=None):
     return m, files, bodies, backfilled_bodies, (cli, notes, generated, changelog)
 
 
-def restore_page_context(gh, prefix, existing, files, args, receipt):
+def release_assets(gh, prefix, existing):
     items = gh.api("GET", prefix + f"/releases/{existing['id']}/assets?per_page=100")
     # Read the full asset set, including foreign attachments that must be rejected.
     if len(items) >= 100 or len({a["name"] for a in items}) != len(items):
         raise ValueError("ambiguous Release asset catalogue")
-    assets = {a["name"]: a for a in items}
+    return {a["name"]: a for a in items}
+
+
+def restore_page_context(gh, prefix, assets, catalogue, files, args, receipt):
     if set(assets) - set(files):
         raise ValueError("unexpected existing Release attachment")
     bundle_result = None
@@ -551,12 +559,14 @@ def restore_page_context(gh, prefix, existing, files, args, receipt):
             args.previous_tag = context["previous_tag"]
             args.generated_notes = str(Path(temporary) / "generated.md")
             write(args.generated_notes, context["generated_notes"])
-            bundle_result = bundle(args)
+            bundle_result = bundle(
+                args, catalogue, files["desktop-notes.json"].read_bytes()
+            )
             receipt["assets"] = {
                 name: release.package.sha(path)
                 for name, path in sorted(bundle_result[1].items())
             }
-    return assets, items, bundle_result
+    return bundle_result
 
 
 def verify_existing_asset_bytes(gh, prefix, assets, receipt):
@@ -669,8 +679,11 @@ def _verify_live_release_for_patch(
     return "ready", cur_rel, cur_items
 
 
-def run_update_body(gh, prefix, tag, title, m, files, bundle_meta, ref, existing, args, receipt):
+def run_update_body(
+    gh, prefix, tag, title, catalogue, files, bundle_meta, ref, existing, args, receipt
+):
     output = Path(args.output).resolve()
+    _, m = catalogue
     cli, notes, generated, changelog = bundle_meta
     try:
         if not existing:
@@ -687,10 +700,9 @@ def run_update_body(gh, prefix, tag, title, m, files, bundle_meta, ref, existing
         ):
             raise ValueError("Release source or title mismatch for update-body")
         initial_release_snapshot = dict(existing)
-        assets, items, restored = restore_page_context(
-            gh, prefix, existing, files, args, receipt
-        )
-        before = _release_snapshot(initial_release_snapshot, items)
+        assets = release_assets(gh, prefix, existing)
+        restored = restore_page_context(gh, prefix, assets, catalogue, files, args, receipt)
+        before = _release_snapshot(initial_release_snapshot, assets.values())
         if not (output / "before.json").exists():
             write(output / "before.json", json.dumps(before, indent=2) + "\n")
         if restored is not None:
@@ -832,8 +844,44 @@ def run(args):
         raise ValueError("production GitHub API is fixed")
     if args.development and args.operation != "preview":
         raise ValueError("development inputs can only generate a local preview")
-    m, files, bodies, backfilled_bodies, bundle_meta = bundle(args)
+    catalogue = release.load(args.manifest, not (args.fixture or args.development))
+    _, m = catalogue
     tag = f"desktop/v{m['version']}-build.{m['build_number']}"
+    title = f"UniClipboard Desktop {m['version']} (build {m['build_number']})"
+    notes_bytes = args.notes.read_bytes() if args.notes is not None else None
+    assets = {}
+    if args.operation != "preview":
+        gh = GitHub(args.api_base)
+        prefix = "/repos/" + REPO
+        ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""), missing=True)
+        if ref and (ref["object"].get("type"), ref["object"].get("sha")) != (
+            "commit",
+            m["source_sha"],
+        ):
+            raise ValueError("Desktop tag source conflict")
+        existing = release.package.cli.find_github_release(
+            REPO, tag, read=lambda endpoint: gh.api("GET", "/" + endpoint)
+        )
+        if existing and args.operation != "update-body":
+            if existing.get("name") != title:
+                raise ValueError("existing Release notes differ from accepted inputs")
+            assets = release_assets(gh, prefix, existing)
+            # A lone notes attachment cannot establish historical inputs.
+            if (
+                notes_bytes is None
+                and "desktop-notes.json" in assets
+                and ("release-page.json" in assets or "SHA256SUMS.txt" in assets)
+            ):
+                if not ref or existing.get("target_commitish") != m["source_sha"]:
+                    raise ValueError("existing Release notes source mismatch")
+                with tempfile.TemporaryDirectory(prefix="unic-gh-notes-") as temporary:
+                    accepted = Path(temporary) / "desktop-notes.json"
+                    asset_id = assets["desktop-notes.json"]["id"]
+                    gh.api(
+                        "GET", prefix + f"/releases/assets/{asset_id}", download=accepted
+                    )
+                    notes_bytes = accepted.read_bytes()
+    m, files, bodies, backfilled_bodies, bundle_meta = bundle(args, catalogue, notes_bytes)
     receipt = {
         "status": "preview",
         "tag": tag,
@@ -854,25 +902,13 @@ def run(args):
             matching_receipt(
                 args.promotion, m, args, "promoted", receipt["manifest_sha256"]
             )
-    gh = GitHub(args.api_base)
-    prefix = "/repos/" + REPO
-    ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""), missing=True)
-    if ref and (ref["object"].get("type"), ref["object"].get("sha")) != (
-        "commit",
-        m["source_sha"],
-    ):
-        raise ValueError("Desktop tag source conflict")
-    existing = release.package.cli.find_github_release(
-        REPO, tag, read=lambda endpoint: gh.api("GET", "/" + endpoint)
-    )
-    title = f"UniClipboard Desktop {m['version']} (build {m['build_number']})"
     if args.operation == "update-body":
         return run_update_body(
             gh,
             prefix,
             tag,
             title,
-            m,
+            catalogue,
             files,
             bundle_meta,
             ref,
@@ -887,16 +923,11 @@ def run(args):
         and not existing["prerelease"]
     ):
         raise ValueError("cannot downgrade stable Release to alpha")
-    assets = {}
     selected_bodies = bodies
     if existing:
-        assets, _, restored = restore_page_context(
-            gh, prefix, existing, files, args, receipt
-        )
+        restored = restore_page_context(gh, prefix, assets, catalogue, files, args, receipt)
         if restored is not None:
             m, files, bodies, backfilled_bodies, _ = restored
-        if existing["name"] != title:
-            raise ValueError("existing Release notes differ from accepted inputs")
         if existing["body"] in bodies.values():
             selected_bodies = bodies
         elif backfilled_bodies is not None and existing["body"] in backfilled_bodies.values():
@@ -991,8 +1022,9 @@ def run(args):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("operation", choices=["preview", "draft", "publish", "update-body"])
-    for name in ["manifest", "cli-manifest", "notes", "output"]:
+    for name in ["manifest", "cli-manifest", "output"]:
         p.add_argument("--" + name, required=True)
+    p.add_argument("--notes", type=Path, help="Previously accepted notes attachment")
     p.add_argument("--template", type=Path, default=TEMPLATE)
     p.add_argument("--legacy-template", type=Path, default=None)
     p.add_argument("--source-root", type=Path, default=release.ROOT)
@@ -1005,6 +1037,8 @@ def main():
     p.add_argument("--fixture", action="store_true")
     p.add_argument("--development", action="store_true")
     args = p.parse_args()
+    if args.operation == "update-body" and args.notes is None:
+        p.error("update-body requires the previously accepted --notes attachment")
     try:
         result = run(args)
     except BaseException as error:

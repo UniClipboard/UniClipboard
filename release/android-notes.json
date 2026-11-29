@@ -1,4 +1,4 @@
 {
-  "en": "Pairing verification now includes a visual fingerprint with full-code comparison and copy options. Mobile history can preview PNG and JPEG files, and iOS keyboard sync recovers more reliably after connection failures. All paired devices must use v2/v3.",
-  "zh": "配对验证新增可视化指纹，并支持比对和复制完整指纹。移动端历史记录现可预览 PNG 和 JPEG 文件，iOS 键盘同步在连接失败后也能更可靠地恢复。所有配对设备需使用 v2/v3。"
+  "en": "<!-- Replace with concise English release notes for Android/Mobile users. -->",
+  "zh": "<!-- 替换为面向移动端用户的简洁中文更新说明。 -->"
 }

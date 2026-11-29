@@ -129,7 +129,7 @@ go build -o .build/unicd ./app/service/cmd/unicd
 
 Open Settings > Plugins to configure Tailcat content policies and the automatic file threshold. Files and folders share the same backend permission. Policies apply immediately and remain subject to global Sync settings.
 
-Text tools and content classification expose enablement and processor failure policy. Quit and reopen Desktop to apply these settings. The pending-restart notice remains visible until the startup settings match. Existing history remains unchanged. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#built-in-plugin-management).
+Content classification exposes enablement and a processor failure policy. Quit and reopen Desktop to apply these settings. The pending-restart notice remains visible until the startup settings match. Existing history remains unchanged. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#built-in-plugin-management).
 
 In Settings > Plugins > Content classification, select Add rule. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
 
@@ -239,7 +239,7 @@ The production host registers Command+Ctrl+V on macOS and Ctrl+Alt+V on Windows/
 
 On Windows, choose Win+V in Settings > Quick Panel to use the Windows clipboard shortcut for Quick Panel while the tray runs. If a custom binding is active, reset the Open Quick Panel action in Settings > Shortcuts to return to the preset selector. Changing away from Win+V or stopping the tray returns the shortcut to Windows.
 
-Open the panel from another application to capture its target. Enter applies history and sends paste to that target. Shift+Enter applies the existing plain-text Action first. Command/Ctrl+Enter sends paste and reopens the panel. Command/Ctrl+C copies without input injection. macOS requires Accessibility permission. On Linux Wayland, automatic paste uses compositor-managed focus return with `zwp_virtual_keyboard_v1` (Niri/Hyprland/Sway) or the user-consented `org.freedesktop.portal.RemoteDesktop` portal (GNOME/KDE, storing a persistent `restore_token` in the profile), and falls back cleanly to Copy when neither is available or consent is declined.
+Open the panel from another application to capture its target. Enter applies history and sends paste to that target. Shift+Enter applies the stored plain-text representation before pasting. Command/Ctrl+Enter sends paste and reopens the panel. Command/Ctrl+C copies without input injection. macOS requires Accessibility permission. On Linux Wayland, automatic paste uses compositor-managed focus return with `zwp_virtual_keyboard_v1` (Niri/Hyprland/Sway) or the user-consented `org.freedesktop.portal.RemoteDesktop` portal (GNOME/KDE, storing a persistent `restore_token` in the profile), and falls back cleanly to Copy when neither is available or consent is declined.
 
 The [system contract](../../docs/contracts/desktop-quick-panel-contract.md) defines cancellation, clipboard ownership and platform limits. The [execution receipt](../../docs/exec/desktop-quick-panel-system.md) distinguishes process evidence from native acceptance.
 

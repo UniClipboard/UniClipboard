@@ -1,8 +1,5 @@
-// Package builtintext is the plugin that ships inside the unic binary. It is
-// an ordinary plugin: it implements plugin.Processor and plugin.Actor and gets
-// no powers the others would not. It tags text that holds an email address
-// and offers a few text actions.
-package builtintext
+// Package texttools provides a sample processor and a set of text Actions.
+package texttools
 
 import (
 	"context"
@@ -14,7 +11,7 @@ import (
 )
 
 // ID is the plugin's identifier, also used as the key of its settings.
-const ID = "builtin.text"
+const ID = "example.texttools"
 
 // scanLimit bounds how much text is looked at; tags are hints, not guarantees.
 const scanLimit = 64 << 10
@@ -40,7 +37,7 @@ func (*Plugin) Spec() plugin.Spec {
 
 func (*Plugin) Init(_ context.Context, _ plugin.Host, cfg plugin.Config) error {
 	if len(cfg) != 0 {
-		return errors.New("builtin.text takes no settings")
+		return errors.New("example.texttools takes no settings")
 	}
 	return nil
 }

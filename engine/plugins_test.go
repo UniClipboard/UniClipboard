@@ -6,12 +6,12 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/uniclipboard/unic/internal/plugins/builtintext"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugins/examples/texttools"
 )
 
-func TestBuiltinPluginTagsAndRunsActions(t *testing.T) {
-	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: builtintext.New()}} })
+func TestExamplePluginTagsAndRunsActions(t *testing.T) {
+	n := newContentNode(t, func(o *Options) { o.Plugins = []PluginInstance{{Plugin: texttools.New()}} })
 	start(t, n)
 	r := commitText(t, n.e, "m", "mail me@example.com or see https://example.com")
 	it, err := n.e.GetItem(bg, r.HistoryID)
@@ -21,10 +21,10 @@ func TestBuiltinPluginTagsAndRunsActions(t *testing.T) {
 	list, err := n.e.ListActions(bg)
 	wantPlacements := []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar}
 	wantPostActions := []string{plugin.ActionPostCopy, plugin.ActionPostNotify}
-	if err != nil || len(list) != 4 || list[0].Key != "builtin.text/lower" || !slices.Equal(list[0].Placements, wantPlacements) || !slices.Equal(list[0].PostActions, wantPostActions) {
+	if err != nil || len(list) != 4 || list[0].Key != "example.texttools/lower" || !slices.Equal(list[0].Placements, wantPlacements) || !slices.Equal(list[0].PostActions, wantPostActions) {
 		t.Fatalf("%+v %v", list, err)
 	}
-	a, err := n.e.RunAction(bg, RunActionRequest{RequestID: "a", Key: "builtin.text/upper", HistoryID: r.HistoryID})
+	a, err := n.e.RunAction(bg, RunActionRequest{RequestID: "a", Key: "example.texttools/upper", HistoryID: r.HistoryID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func TestBuiltinPluginTagsAndRunsActions(t *testing.T) {
 	}
 	// the result is annotated like any other new item
 	got, _ := n.e.GetItem(bg, a.HistoryID)
-	if !slices.Equal(got.Tags, []string{plugin.TagEmail}) || got.Origin.Kind != OriginKindAction || got.Origin.PluginID != builtintext.ID {
+	if !slices.Equal(got.Tags, []string{plugin.TagEmail}) || got.Origin.Kind != OriginKindAction || got.Origin.PluginID != texttools.ID {
 		t.Fatalf("%+v", got)
 	}
 }

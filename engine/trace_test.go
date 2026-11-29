@@ -8,7 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/uniclipboard/unic/internal/plugins/builtintext"
+	"github.com/uniclipboard/unic/plugins/examples/texttools"
 )
 
 type recordedSpan struct {
@@ -161,7 +161,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	nodeA := newContentNode(t, func(o *Options) {
 		o.Tracer = trA
 		o.HostCapabilities = HostCapabilities{Observe: AbilityAvailable, Apply: AbilityAvailable, WriteFormats: []string{MimeText}}
-		o.Plugins = append(o.Plugins, PluginInstance{Plugin: builtintext.New()})
+		o.Plugins = append(o.Plugins, PluginInstance{Plugin: texttools.New()})
 	})
 	nodeB := newContentNode(t, func(o *Options) {
 		o.Tracer = trB
@@ -267,7 +267,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	if err != nil || len(page.Items) == 0 {
 		t.Fatalf("ListHistory: %v", err)
 	}
-	actReq := RunActionRequest{RequestID: "act-trace-1", Key: "builtin.text/upper", HistoryID: page.Items[0].ID}
+	actReq := RunActionRequest{RequestID: "act-trace-1", Key: "example.texttools/upper", HistoryID: page.Items[0].ID}
 	actRes, err := nodeA.e.RunAction(bg, actReq)
 	if err != nil {
 		t.Fatalf("RunAction: %v", err)
@@ -294,7 +294,7 @@ func TestTracerObserveActionCrossDeviceAndApply(t *testing.T) {
 	if actSpan == nil || actCommitSpan == nil {
 		t.Fatalf("missing action spans: act=%v commit=%v", actSpan != nil, actCommitSpan != nil)
 	}
-	if actSpan.ActionCategory != "builtin" || actSpan.Result != "succeeded" || actCommitSpan.ParentSpanID != actSpan.SpanID {
+	if actSpan.ActionCategory != "external" || actSpan.Result != "succeeded" || actCommitSpan.ParentSpanID != actSpan.SpanID {
 		t.Fatalf("unexpected action spans: act=%+v commit=%+v", actSpan, actCommitSpan)
 	}
 	// Action result also syncs to B; wait for async send/receive before resetting.

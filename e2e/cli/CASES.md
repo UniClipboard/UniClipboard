@@ -86,6 +86,7 @@
 <details><summary>脚本 testdata/builtin-content-tags.txtar</summary>
 
 ```
+install-text-tools alpha
 node-start alpha
 node-start beta
 pair alpha beta
@@ -100,9 +101,11 @@ board-set alpha text link.txt
 board-wait beta text link.txt
 until alpha 'builtin:link' h list --json
 until beta 'builtin:link' h list --json
-u alpha h action @1 builtin.text/trim
+u alpha config set sync.enabled false
+u alpha h action @1 example.texttools/trim
 stdout 'builtin:link'
 stdout 'builtin:text'
+u alpha config set sync.enabled true
 
 genfile png pic.png
 board-set alpha png pic.png
@@ -2770,7 +2773,7 @@ Verify explicit backend disable preserves local history and Actions.
 **流程**
 
 1. Start a daemon with tailcat disabled.
-2. Capture text and run the built-in text Action.
+2. Capture text and run an explicitly enabled text Action.
 3. Restart and verify that no backend is silently restored.
 
 **期望**
@@ -2785,10 +2788,11 @@ Verify explicit backend disable preserves local history and Actions.
 <details><summary>脚本 testdata/sync-local-only.txtar</summary>
 
 ```
+install-text-tools alpha
 node-start alpha
 board-set alpha text hello.txt
 until alpha 'local_system' h list --json
-u alpha h action @1 builtin.text/upper --apply
+u alpha h action @1 example.texttools/upper --apply
 ! u alpha device addr
 node-stop alpha
 node-start alpha

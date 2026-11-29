@@ -18,7 +18,7 @@ import (
 
 var openDesktopBoard = func() (clipboardintegration.Board, error) { return nativeboard.New() }
 
-func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service) func() {
+func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service, applyPlain func(context.Context, string, string) error) func() {
 	var mu sync.Mutex
 	var board *clipboardintegration.TrackedBoard
 	var stopped chan struct{}
@@ -83,7 +83,7 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		}
 		out := api.ClipboardApplication{Failure: "clipboard"}
 		if tracked := getBoard(); tracked != nil {
-			mark, err := tracked.Apply(r.Context(), client, req.ID, req.Plain)
+			mark, err := tracked.Apply(r.Context(), client, req.ID, req.Plain, applyPlain)
 			switch {
 			case err == nil:
 				out = api.ClipboardApplication{Mark: mark}

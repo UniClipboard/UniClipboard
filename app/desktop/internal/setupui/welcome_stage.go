@@ -321,12 +321,12 @@ func renderSceneActions(c *ui.Context, k desktopkit.Kit, p setupColors, tr func(
 				statusPill(c.Key("shared"), k, p, pillPositive, tr("链接已生成"), true)
 			})
 
-			// Secondary Action: builtin.text.
+			// Secondary Action from the text tools example.
 			ui.Row(c.Key("act-text")).FillWidth().Padding(6, 9).Radius(8).Gap(8).AlignItems(ui.Center).Children(func() {
 				iconTile(c, k, 24, 6, p.inset, p.textSub, desktopkit.IconEdit, 12)
 				ui.Column(c).Grow(1).MinWidth(0).Gap(1).Children(func() {
-					k.Text(c, tr("文本清洗 / JSON 格式化"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(11.8).SingleLine()
-					k.Text(c, "builtin.text", desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true}).FontSize(10.3).TextColor(p.textMuted).SingleLine()
+					k.Text(c, tr("去除首尾空白"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(11.8).SingleLine()
+					k.Text(c, "example.texttools", desktopkit.TextProps{Role: desktopkit.RoleCaption, Monospace: true}).FontSize(10.3).TextColor(p.textMuted).SingleLine()
 				})
 			})
 

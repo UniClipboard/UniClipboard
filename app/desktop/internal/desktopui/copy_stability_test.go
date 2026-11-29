@@ -58,8 +58,8 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 		key:         d.liveQueryKey(),
 		nextRefresh: time.Now().Add(time.Hour),
 		actions: []api.Action{{
-			Key:         "builtin.text/upper",
-			PluginID:    "builtin.text",
+			Key:         "example.texttools/upper",
+			PluginID:    "example.texttools",
 			Title:       "转大写",
 			Accepts:     []string{"text"},
 			Placements:  []string{plugin.ActionPlacementHistoryToolbar},
@@ -253,8 +253,8 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"actions": []api.Action{{
-			Key:         "builtin.text/upper",
-			PluginID:    "builtin.text",
+			Key:         "example.texttools/upper",
+			PluginID:    "example.texttools",
 			Title:       "转大写",
 			Accepts:     []string{"text"},
 			Placements:  []string{plugin.ActionPlacementHistoryToolbar},

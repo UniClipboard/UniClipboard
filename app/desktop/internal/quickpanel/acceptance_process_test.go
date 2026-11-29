@@ -51,7 +51,7 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	}()
 	hash := func(b []byte) string { s := sha256.Sum256(b); return hex.EncodeToString(s[:]) }
 	sources := map[string]string{}
-	for _, dir := range []string{"app/desktop", "app/service", "internal/localconfig", "internal/localapi", "internal/clipboardintegration", "engine", "internal/clip", "internal/store", "internal/plugins/builtintext"} {
+	for _, dir := range []string{"app/desktop", "app/service", "internal/localconfig", "internal/localapi", "internal/clipboardintegration", "engine", "internal/clip", "internal/store"} {
 		err = filepath.WalkDir(filepath.Join(root, dir), func(p string, d os.DirEntry, e error) error {
 			if e != nil {
 				return e
@@ -165,7 +165,9 @@ func scenarioQuickPanelProcess(t *testing.T) {
 	id := submit("rich", rich)
 	fileBoard := testboard.Dir(filepath.Join(private, "board"))
 	gatedBoard := &fixtureBoard{base: fileBoard}
-	board := quickpanel.NewClipboard(gatedBoard)
+	tracked := clipboardintegration.NewTrackedBoard(gatedBoard)
+	board := trackedFixtureClipboard{TrackedBoard: tracked, panel: clipboardintegration.NewPanelClipboard(home, tracked)}
+	defer board.panel.Close()
 	native := &fixturePlatform{active: true, ready: true}
 	visible := true
 	controller := quickpanel.New(quickpanel.Options{Context: ctx, Client: client, Clipboard: board, Platform: native, Dispatch: func(f func()) { queue <- f }, Visible: func(v bool) { visible = v; native.events = append(native.events, "visible") }})
@@ -235,7 +237,7 @@ func scenarioQuickPanelProcess(t *testing.T) {
 		t.Fatal("keep-open reclaimed focus before input dispatch settled")
 	}
 	native.onPaste = nil
-	checks = append(checks, "plain Action applies exact text-only content; keep-open preserves target")
+	checks = append(checks, "plain paste applies exact text-only content; keep-open preserves target")
 	open()
 	native.onPaste = func() {
 		time.AfterFunc(40*time.Millisecond, func() { queue <- func() { native.readyErr = quickpanel.ErrFocus } })
@@ -697,4 +699,16 @@ func (b *fixtureBoard) Write(s clip.Snapshot) error {
 		defer close(block.done)
 	}
 	return b.base.Write(s)
+}
+
+type trackedFixtureClipboard struct {
+	*clipboardintegration.TrackedBoard
+	panel *clipboardintegration.PanelClipboard
+}
+
+func (b trackedFixtureClipboard) Apply(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+	return b.TrackedBoard.Apply(ctx, client, id, plain, func(ctx context.Context, _, id string) error {
+		_, err := b.panel.Apply(ctx, client, id, true)
+		return err
+	})
 }

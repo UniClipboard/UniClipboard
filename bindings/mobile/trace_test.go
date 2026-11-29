@@ -319,20 +319,7 @@ func TestMobileTracesOTLP(t *testing.T) {
 		return len(rs) >= 2
 	})
 
-	// 3. Mobile RunAction (with idempotent retry).
-	actReq, _ := json.Marshal(map[string]any{
-		"request_id": "mobile-act-1",
-		"key":        "builtin.text/upper",
-		"history_id": sub.HistoryID,
-	})
-	if _, err := engA.RunAction(nil, string(actReq)); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := engA.RunAction(nil, string(actReq)); err != nil {
-		t.Fatal(err)
-	}
-
-	// 4. Mobile CommitSharedItem.
+	// 3. Mobile CommitSharedItem.
 	shareDir := filepath.Join(root, "share-1")
 	if err := os.MkdirAll(shareDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -366,7 +353,7 @@ func TestMobileTracesOTLP(t *testing.T) {
 	// Expect:
 	// - 2 unic.submission (CommitContent + CommitSharedItem; idempotent retry produced no extra)
 	// - 1 unic.observe (baseline produced no span)
-	// - 1 unic.action (idempotent retry produced no extra)
+	// - 0 unic.action (no text tools loaded by default)
 	// - at least 2 unic.sync.send and 2 unic.sync.receive linked across mobile devices
 	// - 1 unic.apply linked to unic.sync.receive
 	if len(byName["unic.submission"]) != 2 {
@@ -375,8 +362,8 @@ func TestMobileTracesOTLP(t *testing.T) {
 	if len(byName["unic.observe"]) != 1 {
 		t.Fatalf("unic.observe count = %d, want 1", len(byName["unic.observe"]))
 	}
-	if len(byName["unic.action"]) != 1 {
-		t.Fatalf("unic.action count = %d, want 1", len(byName["unic.action"]))
+	if len(byName["unic.action"]) != 0 {
+		t.Fatalf("unic.action count = %d, want 0", len(byName["unic.action"]))
 	}
 	if len(byName["unic.apply"]) != 1 {
 		t.Fatalf("unic.apply count = %d, want 1", len(byName["unic.apply"]))

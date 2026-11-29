@@ -181,8 +181,6 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 			role  ui.Role
 			label string
 		}{
-			{ui.RoleButton, "文本工具"},
-			{ui.RoleSwitch, "启用文本工具"},
 			{ui.RoleButton, "内容分类"},
 			{ui.RoleSwitch, "启用内容分类"},
 		} {
@@ -197,7 +195,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	}
 
 	// 2. Plugin detail view: back button, enable switch, and failure policy select trigger must be clear.
-	d.pluginSettings.id = "builtin.text"
+	d.pluginSettings.id = "builtin.classify"
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
 	if !ok {
@@ -208,7 +206,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		label string
 	}{
 		{ui.RoleButton, "返回插件列表"},
-		{ui.RoleSwitch, "启用文本工具"},
+		{ui.RoleSwitch, "启用内容分类"},
 		{ui.RolePopUpButton, "处理失败时"},
 	} {
 		ctrl, ok := tt.AccessByRole(target.role, target.label)
@@ -226,7 +224,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	d.live.loading = false
 	d.live.busy = false
 	d.live.config.Config.Plugins.Instances = map[string]config.Instance{
-		"builtin.text": {OnError: "block_sync"},
+		"builtin.classify": {OnError: "block_sync"},
 	}
 	tt = ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 	tt.Frame()

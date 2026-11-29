@@ -1,4 +1,4 @@
-package builtintext
+package texttools
 
 import (
 	"context"

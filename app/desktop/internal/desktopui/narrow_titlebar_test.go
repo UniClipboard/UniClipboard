@@ -139,7 +139,7 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 				l.key = d.liveQueryKey()
 				l.displayedKey = l.key
 				l.actions = []api.Action{
-					{PluginID: "builtin.text", Key: "upper", Title: "转大写", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryToolbar}},
+					{PluginID: "example.texttools", Key: "upper", Title: "转大写", Accepts: []string{"text"}, Placements: []string{plugin.ActionPlacementHistoryToolbar}},
 				}
 				l.items = map[string]api.HistoryItem{
 					d.entries[0].id: {ID: d.entries[0].id, Kind: "text"},

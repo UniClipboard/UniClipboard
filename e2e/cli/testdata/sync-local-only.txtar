@@ -2,7 +2,7 @@
 # 目的: Verify explicit backend disable preserves local history and Actions.
 # 流程:
 #   1. Start a daemon with tailcat disabled.
-#   2. Capture text and run the built-in text Action.
+#   2. Capture text and run an explicitly enabled text Action.
 #   3. Restart and verify that no backend is silently restored.
 # 期望:
 #   - Local history and text Actions remain available.
@@ -10,10 +10,11 @@
 # 不应:
 #   - Start tailcat or silently fall back to it.
 
+install-text-tools alpha
 node-start alpha
 board-set alpha text hello.txt
 until alpha 'local_system' h list --json
-u alpha h action @1 builtin.text/upper --apply
+u alpha h action @1 example.texttools/upper --apply
 ! u alpha device addr
 node-stop alpha
 node-start alpha
@@ -23,6 +24,8 @@ stdout '"enabled":false'
 
 -- alpha/config.toml --
 device_name = "alpha"
+[plugins]
+order = ["example.texttools"]
 [telemetry]
 enabled = false
 [plugins.instances."builtin.tailcat"]

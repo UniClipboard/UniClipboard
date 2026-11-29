@@ -910,9 +910,6 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 	if cfg.PluginEnabled("builtin.classify") {
 		annotateCandidates = append(annotateCandidates, "builtin.classify")
 	}
-	if cfg.PluginEnabled("builtin.text") {
-		annotateCandidates = append(annotateCandidates, "builtin.text")
-	}
 	if cfg.PluginEnabled(builtinpreview.ID) {
 		enricherCandidates = append(enricherCandidates, builtinpreview.ID)
 	}

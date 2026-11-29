@@ -24,7 +24,6 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
-	"github.com/uniclipboard/unic/internal/plugins/builtintext"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 	"github.com/uniclipboard/unic/internal/session"
@@ -182,10 +181,6 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			return nil, err
 		}
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: classifier, OnError: onError})
-	}
-	if c.PluginEnabled(builtintext.ID) {
-		onError, _ := c.ProcessorSettings(builtintext.ID)
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: builtintext.New(), OnError: onError})
 	}
 	if c.PluginEnabled(builtinpreview.ID) {
 		settings := c.Plugins.Instances[builtinpreview.ID]

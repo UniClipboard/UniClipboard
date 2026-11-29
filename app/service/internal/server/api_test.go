@@ -135,8 +135,8 @@ func TestActionRoutes(t *testing.T) {
 	if rec := do(t, h, "GET", "/v1/actions", ""); rec.Code != 200 || !strings.Contains(rec.Body.String(), `"actions":[]`) {
 		t.Fatalf("%d %s", rec.Code, rec.Body)
 	}
-	rec := do(t, h, "POST", "/v1/history/abc/actions/builtin.text/upper", "")
-	if rec.Code != 200 || f.actID != "abc" || f.actKey != "builtin.text/upper" || !strings.Contains(rec.Body.String(), `"id":"new"`) {
+	rec := do(t, h, "POST", "/v1/history/abc/actions/example.texttools/upper", "")
+	if rec.Code != 200 || f.actID != "abc" || f.actKey != "example.texttools/upper" || !strings.Contains(rec.Body.String(), `"id":"new"`) {
 		t.Fatalf("%d %s %q %q", rec.Code, rec.Body, f.actID, f.actKey)
 	}
 }

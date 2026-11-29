@@ -84,7 +84,7 @@ const (
 
 // Spec identifies a plugin and what it offers.
 type Spec struct {
-	ID             string // e.g. "builtin.text"
+	ID             string // e.g. "example.texttools"
 	Version        string
 	APIVersion     int    // 1
 	SettingsSHA256 string // SHA-256 of the published static settings schema

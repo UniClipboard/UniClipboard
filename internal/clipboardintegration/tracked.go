@@ -69,7 +69,7 @@ func (b *TrackedBoard) Write(s clip.Snapshot) error {
 	b.mu.Unlock()
 	return nil
 }
-func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string, plain bool, applyPlain func(context.Context, string, string) error) (string, error) {
 	b.mu.Lock()
 	before := b.serial
 	b.mu.Unlock()
@@ -79,23 +79,11 @@ func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string,
 	}
 	request := "quick-" + hex.EncodeToString(requestBytes[:])
 	if plain {
-		item, err := client.GetHistory(ctx, id)
-		if err != nil {
+		if err := applyPlain(ctx, request, id); err != nil {
+			if api.ReasonOf(err) == "plain" {
+				return "", ErrPlain
+			}
 			return "", err
-		}
-		hasPlain := false
-		for _, part := range item.Parts {
-			hasPlain = hasPlain || part.MIME == clip.Text
-		}
-		if !hasPlain {
-			return "", ErrPlain
-		}
-		out, err := client.ExecuteAction(ctx, id, "builtin.text/plain", api.ActionInput{RequestID: request, Apply: true})
-		if err != nil {
-			return "", err
-		}
-		if !out.Applied || out.ApplyError != nil {
-			return "", ErrClipboard
 		}
 	} else {
 		if _, err := client.RestoreHistory(ctx, id, request); err != nil {

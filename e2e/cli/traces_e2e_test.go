@@ -478,7 +478,8 @@ func TestTracesDistributedAndPipeline(t *testing.T) {
 	cfgOf := func(url string) string {
 		return fmt.Sprintf("[logging]\nlevel=\"info\"\n[telemetry]\nenabled=true\nendpoint=%q\n[telemetry.logs]\nenabled=false\n[telemetry.metrics]\nenabled=false\n[telemetry.analytics]\nenabled=false\n[telemetry.traces]\nenabled=true\n", url)
 	}
-	a.startConfig(t, cfgOf(a.server.URL))
+	a.installTextTools(t)
+	a.startConfig(t, cfgOf(a.server.URL)+textToolsConfig)
 	b.startConfig(t, cfgOf(b.server.URL))
 	// Wait for the directory clipboard adapters to attach on both nodes.
 	for _, h := range []*observabilityRun{a, b} {
@@ -595,7 +596,7 @@ func TestTracesDistributedAndPipeline(t *testing.T) {
 	a.mu.Unlock()
 	actBody := `{"request_id":"trace-action-req-1"}`
 	for i := 0; i < 2; i++ {
-		code, raw := a.request(t, "POST", "/v1/history/"+histID+"/actions/builtin.text/upper", actBody)
+		code, raw := a.request(t, "POST", "/v1/history/"+histID+"/actions/example.texttools/upper", actBody)
 		if code != 200 {
 			t.Fatalf("action call %d failed: %d %s", i, code, raw)
 		}
@@ -629,7 +630,7 @@ func TestTracesDistributedAndPipeline(t *testing.T) {
 	if len(actSpans) != 1 || len(actCommits) != 1 {
 		t.Fatalf("expected 1 unic.action and 1 unic.commit after idempotent retry, got actions=%d commits=%d", len(actSpans), len(actCommits))
 	}
-	if attrs := spanAttrMap(actSpans[0]); attrs["action_category"] != "builtin" || attrs["result"] != "succeeded" || attrs["content_kind"] != "text" {
+	if attrs := spanAttrMap(actSpans[0]); attrs["action_category"] != "external" || attrs["result"] != "succeeded" || attrs["content_kind"] != "text" {
 		t.Fatalf("unexpected action attrs: %+v", attrs)
 	}
 	if !bytes.Equal(actCommits[0].ParentSpanId, actSpans[0].SpanId) {

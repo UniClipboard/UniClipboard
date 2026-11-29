@@ -69,7 +69,7 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: ebfee70e4527f41ab57ec64899f73d386f1af590
+verified: 2f639160b61c2c74abd60988a82943ce6362c9ae
 ---
 # Client logs, metrics, traces and product analytics
 

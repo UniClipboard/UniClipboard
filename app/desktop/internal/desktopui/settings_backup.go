@@ -374,10 +374,6 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 			return d.tr("浅色")
 		case "dark":
 			return d.tr("深色")
-		case "glyph":
-			return d.tr("双卡片")
-		case "cat":
-			return d.tr("经典猫头")
 		case "normal":
 			return d.tr("常规模式")
 		case "lightweight":
@@ -386,6 +382,9 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 			return d.tr("稳定版")
 		case "alpha":
 			return d.tr("内测版")
+		}
+		if config.IsValidTrayIcon(text) {
+			return d.tr(trayIconOptionLabel(text))
 		}
 		return text
 	}

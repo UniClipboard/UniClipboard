@@ -27,9 +27,6 @@ type spec struct {
 
 // Render returns a PNG in the platform's tray geometry and current palette.
 func Render(style string) ([]byte, bool, error) {
-	if style != "glyph" && style != "cat" {
-		return nil, false, errors.New("invalid tray icon style")
-	}
 	s := platformSpec()
 	img := image.NewNRGBA(image.Rect(0, 0, s.size, s.size))
 	template := s.template
@@ -37,14 +34,16 @@ func Render(style string) ([]byte, bool, error) {
 		source := glyph.Image(s.glyph, s.glyph, s.foreground)
 		offset := (s.size - s.glyph) / 2
 		draw.Draw(img, source.Bounds().Add(image.Pt(offset, offset)), source, image.Point{}, draw.Src)
-	} else {
-		source, err := png.Decode(bytes.NewReader(appicons.TrayPNG))
+	} else if raw, ok := appicons.TrayCatPNG(style); ok {
+		source, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {
 			return nil, false, err
 		}
 		offset := (s.size - s.cat) / 2
 		xdraw.CatmullRom.Scale(img, image.Rect(offset, offset, offset+s.cat, offset+s.cat), source, source.Bounds(), xdraw.Src, nil)
 		template = false
+	} else {
+		return nil, false, errors.New("invalid tray icon style")
 	}
 	var out bytes.Buffer
 	if err := png.Encode(&out, img); err != nil {

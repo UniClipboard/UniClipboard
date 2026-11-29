@@ -1,11 +1,90 @@
 package desktopui
 
 import (
+	"bytes"
+	"image/color"
+	"image/png"
+	"sync"
+
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+type trayIconOption struct {
+	id    string
+	label string
+}
+
+var trayIconOptions = []trayIconOption{
+	{id: "cat", label: "白猫"},
+	{id: "amber-tabby", label: "橘猫"},
+	{id: "tuxedo-one-bit", label: "奶牛猫"},
+	{id: "pastel-calico", label: "三花猫"},
+	{id: "voxel-siamese", label: "暹罗猫"},
+	{id: "mint-lcd", label: "薄荷猫"},
+	{id: "violet-arcade", label: "街机紫猫"},
+	{id: "moon-dither", label: "蓝月睡猫"},
+	{id: "tin-robot", label: "机甲猫"},
+	{id: "golden-shaded", label: "金渐层"},
+}
+
+var (
+	trayPreviewOnce   sync.Once
+	trayPreviewCats   map[string]ui.ImageSource
+	trayPreviewGlyphL ui.ImageSource
+	trayPreviewGlyphD ui.ImageSource
+)
+
+func initTrayPreviews() {
+	trayPreviewOnce.Do(func() {
+		trayPreviewCats = make(map[string]ui.ImageSource, len(trayIconOptions))
+		for _, opt := range trayIconOptions {
+			if raw, ok := appicons.TrayCatPNG(opt.id); ok {
+				if src, err := ui.DecodeImage(raw); err == nil {
+					trayPreviewCats[opt.id] = src
+				}
+			}
+		}
+		svg := ui.MustParseSVG(appicons.TrayGlyphSVG)
+		encodeGlyph := func(fg color.NRGBA) ui.ImageSource {
+			var buf bytes.Buffer
+			if err := png.Encode(&buf, svg.Image(48, 48, fg)); err == nil {
+				if src, err := ui.DecodeImage(buf.Bytes()); err == nil {
+					return src
+				}
+			}
+			return nil
+		}
+		trayPreviewGlyphL = encodeGlyph(color.NRGBA{R: 0x18, G: 0x18, B: 0x1b, A: 0xff})
+		trayPreviewGlyphD = encodeGlyph(color.NRGBA{R: 0xf4, G: 0xf4, B: 0xf5, A: 0xff})
+	})
+}
+
+func trayIconPreviewSource(id string, dark bool) ui.ImageSource {
+	initTrayPreviews()
+	if id == "glyph" {
+		if dark {
+			return trayPreviewGlyphD
+		}
+		return trayPreviewGlyphL
+	}
+	return trayPreviewCats[id]
+}
+
+func trayIconOptionLabel(id string) string {
+	for _, opt := range trayIconOptions {
+		if opt.id == id {
+			return opt.label
+		}
+	}
+	if id == "glyph" {
+		return "双卡片"
+	}
+	return trayIconOptions[0].label
+}
 
 // liveAppearanceContent edits only the caller's configuration snapshot. The
 // existing revision-checked save path owns persistence; the Desktop host owns
@@ -76,24 +155,25 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 		})
 	})
 
-	// 2. Tray icon & Window frame (relocated from General per prototype/settings.html).
-	k.SettingsGroup(c.Key("tray-window"), desktopkit.SettingsGroupProps{Title: d.tr("托盘与窗口")}, func() {
-		k.SettingsRow(c.Key("tray-icon"), desktopkit.SettingsRowProps{
-			Label:       d.tr("托盘图标"),
-			Description: d.tr("更改后立即生效，无需重启。"),
-		}, nil, func() {
-			seg := k.SegmentedControl(c.Key("tray-seg"), desktopkit.SegmentedControlProps{
-				Label: d.tr("托盘图标"),
-				Value: &cfg.Desktop.TrayIcon,
-				Items: []desktopkit.SegmentedItem{
-					{Value: "cat", Label: d.tr("经典猫头")},
-					{Value: "glyph", Label: d.tr("双卡片")},
-				},
-			})
-			if seg.Changed && !logicBusy {
-				changed = true
-			}
-		})
+	// 2. Tray icon visual grid section.
+	activeTray := cfg.Desktop.TrayIcon
+	if !config.IsValidTrayIcon(activeTray) {
+		activeTray = config.DefaultTrayIcon
+	}
+	k.SettingsGroup(c.Key("tray-icon-group"), desktopkit.SettingsGroupProps{
+		Title: d.tr("托盘图标"),
+		Trailing: func() {
+			d.trayIconActivePill(c.Key("active-pill"), k, activeTray)
+		},
+		Footer: d.tr("更改后立即生效，无需重启。"),
+	}, func() {
+		if d.trayIconGrid(c.Key("tray-icon"), k, &cfg.Desktop.TrayIcon, busy, logicBusy) {
+			changed = true
+		}
+	})
+
+	// 3. Window section.
+	k.SettingsGroup(c.Key("window-group"), desktopkit.SettingsGroupProps{Title: d.tr("窗口")}, func() {
 		framePending := d.windowFrame != nil && *d.windowFrame != cfg.Desktop.SystemWindowFrame
 		var extra func()
 		if framePending {
@@ -114,6 +194,137 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 		})
 	})
 
+	return changed
+}
+
+func (d *viewState) trayIconActivePill(c *ui.Context, k desktopkit.Kit, active string) {
+	ui.Row(c).AlignItems(ui.Center).Gap(6).Padding(4, 10).Radius(999).
+		Background(k.SubtleCardSurface()).Border(1, k.Color("border-button-default")).Shrink(0).AccessHidden(true).Children(func() {
+		if src := trayIconPreviewSource(active, k.Dark); src != nil {
+			sz := float32(15)
+			if active == "glyph" {
+				sz = 13
+			}
+			ui.Image(c.Key("img"), src).Size(sz, sz).Fit(ui.Contain)
+		}
+		k.Text(c.Key("name"), d.tr(trayIconOptionLabel(active)), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
+	})
+}
+
+// trayIconPicker renders a titled tray icon selector for composite groups (e.g. demo view).
+func (d *viewState) trayIconPicker(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
+	active := *current
+	if !config.IsValidTrayIcon(active) {
+		active = config.DefaultTrayIcon
+	}
+	changed := false
+	ui.Column(c).FillWidth().Padding(14, 16, 16, 16).Gap(12).MinWidth(0).Children(func() {
+		ui.Row(c.Key("head")).FillWidth().AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).Wrap().MinWidth(0).Children(func() {
+			ui.Column(c.Key("text")).Grow(1).MinWidth(180).Gap(2).Children(func() {
+				k.Text(c.Key("label"), d.tr("托盘图标"), desktopkit.TextProps{Emphasized: true})
+				k.Text(c.Key("desc"), d.tr("更改后立即生效，无需重启。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			})
+			d.trayIconActivePill(c.Key("active-pill"), k, active)
+		})
+		if d.trayIconGridItems(c.Key("grid"), k, current, busy, logicBusy) {
+			changed = true
+		}
+	})
+	return changed
+}
+
+// trayIconGrid renders the padded 10-item tray icon grid directly inside its own SettingsGroup.
+func (d *viewState) trayIconGrid(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
+	changed := false
+	ui.Box(c).FillWidth().Padding(14, 16).MinWidth(0).Children(func() {
+		if d.trayIconGridItems(c.Key("grid"), k, current, busy, logicBusy) {
+			changed = true
+		}
+	})
+	return changed
+}
+
+// trayIconGridItems renders the 10-item responsive grid (9 pixel cats + stacked cards).
+func (d *viewState) trayIconGridItems(c *ui.Context, k desktopkit.Kit, current *string, busy, logicBusy bool) bool {
+	changed := false
+	active := *current
+	if !config.IsValidTrayIcon(active) {
+		active = config.DefaultTrayIcon
+	}
+	ui.Row(c).Wrap().Gap(8).MinWidth(0).Children(func() {
+			for _, opt := range trayIconOptions {
+				selected := active == opt.id
+				tile := ui.ButtonBase(c.Key("opt-" + opt.id)).
+					Role(ui.RoleToggleButton).
+					Label(d.tr(opt.label)).
+					Checked(selected).
+					Selected(selected).
+					Disabled(busy).
+					Basis(116).Grow(1).MinWidth(104).
+					Padding(10, 8, 9, 8).Radius(10).
+					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+
+				bg := k.SubtleCardSurface()
+				borderCol := k.Color("border-button-default")
+				var borderW float32 = 1.5
+				if selected {
+					if k.Dark {
+						bg = k.SubtleCardSurface().MixOklab(k.Color("accent-500"), .16)
+					} else {
+						bg = k.Color("accent-50")
+					}
+					borderCol = k.Color("accent-500")
+				} else if tile.Hovered() && !busy {
+					borderCol = k.Color("border-button-hover")
+				}
+				tile.Background(bg).Border(borderW, borderCol)
+
+				stageBg := k.Color("background-primary-default")
+				if k.Dark {
+					stageBg = k.Color("background-secondary-default")
+				}
+				stageBorder := k.Color("border-button-default")
+				if selected {
+					stageBorder = stageBg.MixOklab(k.Color("accent-500"), .35)
+				}
+
+				tile.Children(func() {
+					ui.Column(c.Key("inner")).FillWidth().AlignItems(ui.Center).Gap(7).MinWidth(0).AccessHidden(true).Children(func() {
+						ui.Row(c.Key("stage")).Size(44, 44).Radius(10).Center().Background(stageBg).Border(1, stageBorder).Children(func() {
+							if src := trayIconPreviewSource(opt.id, k.Dark); src != nil {
+								sz := float32(30)
+								if opt.id == "glyph" {
+									sz = 22
+								}
+								ui.Image(c.Key("img"), src).Size(sz, sz).Fit(ui.Contain)
+							}
+						})
+						ui.Row(c.Key("meta")).AlignItems(ui.Center).Justify(ui.Center).Gap(4).MinWidth(0).Children(func() {
+							if selected {
+								ui.Row(c.Key("check")).Size(13, 13).Radius(7).Center().Shrink(0).Background(k.Color("accent-500")).Children(func() {
+									ui.Text(c.Key("mark"), "✓").FontSize(8.5).FontWeight(700).TextColor(k.Color("text-white"))
+								})
+							}
+							tone := desktopkit.ToneSecondary
+							if selected {
+								tone = desktopkit.TonePrimary
+							}
+							k.Text(c.Key("name"), d.tr(opt.label), desktopkit.TextProps{
+								Role:       desktopkit.RoleCaption,
+								Emphasized: selected,
+								Tone:       tone,
+								Truncate:   true,
+							})
+						})
+					})
+				})
+
+				if tile.Clicked() && !logicBusy && !selected {
+					*current = opt.id
+					changed = true
+				}
+			}
+		})
 	return changed
 }
 

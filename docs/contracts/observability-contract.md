@@ -171,6 +171,7 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 远程属性只允许 `stage`、`result`、`backend`、`content_kind`、`code`、`target`、`source`。
 前五项沿用本文枚举。`target` 只为 `local`/`remote`，`source` 只为 `config`/`override`。
 本机允许相同字段及日志等级状态，不记录正文、地址、票据、身份、路径或原始错误。
+The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
 The built-in peer-session backend emits `sync.connection` at local DEBUG level.
@@ -187,7 +188,8 @@ The shared HTTP relay client emits `sync.relay_send` only to local logs. It reco
 
 - `relay_step` is `transfer_create`, `upload_grant`, `storage_url`, `object_put`, `chunk_commit`, or `transfer_cleanup`. The `upload_grant` step covers inline grants and grants requested from Relay. The `storage_url` step checks the grant method and URL before `object_put` performs the request. The `chunk_commit` step reports the separate Relay call made after an accepted PUT.
 - `result` is `succeeded`, `failed`, or `cancelled`. A failure or cancellation can carry a `relay_code`. The allowed codes are `invalid_argument`, `permission_denied`, `not_found`, `conflict`, `limit_exceeded`, `resource_exhausted`, `unavailable`, `invalid_storage_url`, `dns`, `timeout`, `tls`, `address_blocked`, `redirect_blocked`, `cancelled`, `auth_unavailable`, and `invalid_response`.
-- `http_status` is an optional decimal string from `100` to `599` for a failed HTTP response. The event includes no identifiers, URLs, addresses, keys, tickets, content, response bodies, or raw errors.
+- `http_status` is an optional decimal string from `100` to `599` for a failed HTTP response.
+- An `address_blocked` failure carries `blocked_ip` when the storage address check rejected an IP literal or a DNS result. This field contains one canonical IPv4 or IPv6 address with no port or IPv6 zone. It stays in local logs and user-exported diagnostic archives. Relay events omit identifiers, hostnames, URLs, keys, tickets, content, response bodies, and raw errors.
 
 The shared HTTP relay client and Engine emit `sync.relay_receive` only to local logs. Failures use `WARN`. Other outcomes use `DEBUG`.
 
@@ -197,7 +199,8 @@ The shared HTTP relay client and Engine emit `sync.relay_receive` only to local 
 
 `WithAttrs`、`WithGroup` 和每条 Record 的属性必须经过同一筛选。
 分组属性不得绕过白名单。只按规定的平面字段导出，未知分组或字段直接丢弃。
-在调用任意 `LogValuer`、字符串转换或编码前拒绝未允许的类型。允许的值只限已校验的枚举及固定状态值。
+在调用任意 `LogValuer`、字符串转换或编码前拒绝未允许的类型。
+Only the validated fields and values specified in this section are accepted.
 不得把任意对象、第三方 `error`、插件 stdout/stderr、Lua 文本或用户通知传给远程桥接。
 本机也不得借错误日志输出原始配置文本或非法配置值。现有宿主 Logf 调用映射为固定事件和等级，不根据自由文本推断严重程度。
 
@@ -457,6 +460,7 @@ OS 与架构使用构建平台的有限值。禁止默认探测主机名、用�
 OTLP 使用标准协议版本；本次不修改 wire、插件 RPC 或数据库业务协议。
 
 以下数据禁止进入日志、业务诊断和远程 Resource/属性：正文、摘要、预览、HTML、内容 hash、文件名、文件路径、设备名、设备 ID、指纹、公钥、配对码、地址、票据和传输凭据。
+The `blocked_ip` exception in section 4.1 applies only to local relay logs and their user-exported archives.
 此外，远程禁止原始 URL、查询串、SQL、请求/响应正文、第三方错误和任何任意自由文本。
 稳定 Code 和有限枚举在产生处确定，适配层再次校验。Collector 脱敏不能代替客户端过滤。
 诊断 API 只提供安全状态。既有配置 API 的路径字段沿用既有契约，不复制到诊断 API。

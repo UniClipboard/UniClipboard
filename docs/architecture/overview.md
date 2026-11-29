@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 8a17d209fe5e066188156b7fa3ec4c0f0ee5f708
+verified: 24f67c29f60a6793e38a14c200b4b48946f6819c
 ---
 # 仓库布局与依赖边界
 
@@ -240,6 +240,14 @@ in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
+
+The iOS Keyboard Extension sends captures through the Engine and keeps a
+bounded send queue while it is open. For the current capture, the keyboard
+resends the existing history item once to each peer whose initial relay send
+failed with a retryable error and whose peer session is now connected. It
+checks both operation and device events, so either event can arrive first.
+A manual retry uses up that peer's automatic retry. Closing the keyboard clears
+the queue.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

@@ -35,6 +35,11 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 	if binary == "" || outDir == "" {
 		t.Fatal("set UNIC_NATIVE_CLIPBOARD_DAEMON and UNIC_NATIVE_CLIPBOARD_ARTIFACTS")
 	}
+	wayland := os.Getenv("WAYLAND_DISPLAY") != ""
+	xwayland := os.Getenv("UNIC_NATIVE_CLIPBOARD_XWAYLAND") == "1"
+	if xwayland && (runtime.GOOS != "linux" || !wayland || os.Getenv("DISPLAY") == "") {
+		t.Fatal("XWayland acceptance requires an isolated Linux Wayland session with XWayland")
+	}
 	need(t, os.MkdirAll(outDir, 0700))
 	checks := []string{}
 	t.Cleanup(func() {
@@ -44,7 +49,7 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		}
 		data, err := json.MarshalIndent(map[string]any{
 			"platform": runtime.GOOS, "arch": runtime.GOARCH,
-			"wayland": os.Getenv("WAYLAND_DISPLAY") != "", "status": outcome, "checks": checks,
+			"wayland": wayland, "xwayland_fixture": xwayland, "status": outcome, "checks": checks,
 		}, "", "  ")
 		need(t, err)
 		need(t, os.WriteFile(filepath.Join(outDir, "manifest.json"), data, 0600))
@@ -55,7 +60,8 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 	dir := t.TempDir()
 	socket := filepath.Join(dir, "u.sock")
 	need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n"), 0600))
-	daemon := start(t, binary, nil, append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket), filepath.Join(outDir, "unicd.log"))
+	daemonEnv := append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
+	daemon := start(t, binary, nil, daemonEnv, filepath.Join(outDir, "unicd.log"))
 	client := api.NewClient(socket)
 	until(t, "standalone unicd", func() bool {
 		s, err := client.Service(ctx)
@@ -76,6 +82,11 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		checks = append(checks, "unsupported session leaves daemon headless")
 		return
 	}
+	if xwayland {
+		// The fixture uses X11. The daemon keeps both display endpoints and
+		// is responsible for selecting its backend.
+		t.Setenv("WAYLAND_DISPLAY", "")
+	}
 	need(t, clipboard.Init())
 	write := func(text string) {
 		t.Helper()
@@ -83,7 +94,9 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		need(t, err)
 	}
 	write("unicd clipboard migration E2E startup baseline")
-	need(t, client.EnableDesktopClipboard(ctx))
+	if err := client.EnableDesktopClipboard(ctx); err != nil {
+		t.Fatalf("enable desktop clipboard (reason %q): %v", api.ReasonOf(err), err)
+	}
 	need(t, client.EnableDesktopClipboard(ctx))
 	checks = append(checks, "one adapter after idempotent desktop opt-in")
 	before, err := client.ListHistory(ctx, "", "")
@@ -110,6 +123,14 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 		return true
 	})
 	checks = append(checks, "text HTML and PNG captured without a tray")
+	if xwayland {
+		item, err := client.GetHistory(ctx, id)
+		need(t, err)
+		if item.SourceApplication != nil {
+			t.Fatal("XWayland clipboard entry attributed a source application")
+		}
+		checks = append(checks, "XWayland capture leaves source application unset")
+	}
 	path := filepath.Join(dir, "clipboard-e2e.txt")
 	need(t, os.WriteFile(path, []byte("fixture"), 0600))
 	_, err = clipboard.WriteFiles(ctx, []string{path})
@@ -176,7 +197,7 @@ func TestDaemonNativeDesktopClipboard(t *testing.T) {
 	}
 
 	daemon.stop()
-	daemon = start(t, binary, nil, append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket), filepath.Join(outDir, "restart.log"))
+	daemon = start(t, binary, nil, daemonEnv, filepath.Join(outDir, "restart.log"))
 	until(t, "restarted headless unicd", func() bool {
 		s, err := client.Service(ctx)
 		return err == nil && s.PID == daemon.cmd.Process.Pid

@@ -13,38 +13,35 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.FmtImage},
 }
 
-func checkDesktopSession() error {
+func New() (*Board, error) {
+	if waylandClipboardAvailable() && clipboard.Init() == nil {
+		return &Board{}, nil
+	}
+	x11, err := openX11Clipboard()
+	if err != nil {
+		return nil, ErrDesktopClipboardUnsupported
+	}
+	x11.conn.Close()
+	return &Board{read: readX11Clipboard, write: writeX11Clipboard}, nil
+}
+
+func waylandClipboardAvailable() bool {
 	path := waylandwire.SocketPath()
 	if path == "" {
-		conn := sourceX11()
-		if conn == nil {
-			return ErrDesktopClipboardUnsupported
-		}
-		conn.Close()
-		return nil
+		return false
 	}
 	conn, err := waylandwire.Dial(path)
 	if err != nil {
-		return ErrDesktopClipboardUnsupported
+		return false
 	}
 	defer conn.Close()
 	globals, err := conn.DiscoverGlobals()
 	if err != nil || globals["wl_seat"].Version == 0 {
-		return ErrDesktopClipboardUnsupported
+		return false
 	}
-	if globals["ext_data_control_manager_v1"].Version == 0 && globals["zwlr_data_control_manager_v1"].Version < 2 {
-		return ErrDesktopClipboardUnsupported
-	}
-	return nil
+	return globals["ext_data_control_manager_v1"].Version >= 1 || globals["zwlr_data_control_manager_v1"].Version >= 2
 }
 
 // X11 owners can publish new content from the same window, and the Wayland
 // backend does not expose a selection serial. Use the full observation there.
 func (*Board) ClipboardGeneration() string { return "" }
-
-func platformClipboard() *Board {
-	if waylandwire.SocketPath() == "" {
-		return &Board{read: readX11Clipboard, write: writeX11Clipboard}
-	}
-	return nil
-}

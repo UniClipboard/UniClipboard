@@ -359,7 +359,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				h.Report(k, TargetSending, nil)
 				h.ReportProgress(k, "", TransferProgress{BytesSent: 0, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})
 				started := time.Now()
-				res, err := b.sendViaRelay(ctx, plan, h)
+				res, err := b.sendViaRelay(ctx, plan, h, queued)
 				var outcome DiagnosticResult
 				var code Code
 				switch {

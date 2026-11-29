@@ -137,7 +137,7 @@ func TestRelayClientServerDirectToS3RoundTripAuthAndRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr1, err := cli.CreateTransfer(context.Background(), mb, token, env1)
+	cr1, err := cli.CreateTransfer(context.Background(), mb, token, env1, nil)
 	if err != nil {
 		t.Fatalf("CreateTransfer(single): %v", err)
 	}
@@ -216,7 +216,7 @@ func TestRelayClientServerDirectToS3RoundTripAuthAndRefresh(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cr2, err := cli.CreateTransfer(context.Background(), mb, token, env2)
+	cr2, err := cli.CreateTransfer(context.Background(), mb, token, env2, nil)
 	if err != nil {
 		t.Fatalf("CreateTransfer(multi): %v", err)
 	}
@@ -268,7 +268,7 @@ func TestRelayClientServerDirectToS3RoundTripAuthAndRefresh(t *testing.T) {
 	if err := cli.RevokeSender(context.Background(), recipient, mb, tokenHash); err != nil {
 		t.Fatalf("RevokeSender: %v", err)
 	}
-	_, err = cli.CreateTransfer(context.Background(), mb, token, env1)
+	_, err = cli.CreateTransfer(context.Background(), mb, token, env1, nil)
 	var re *relayclient.Error
 	if !errors.As(err, &re) || re.Code != "permission_denied" {
 		t.Fatalf("expected permission_denied after revoke, got %v", err)

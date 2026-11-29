@@ -51,7 +51,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 89e8496d79c3a34d6a6c6f7815035fe7bad7b257
+verified: 41cad4c46ebef1fb7c808f5dd935d220ab54bb8c
 ---
 # Desktop configuration and received files
 
@@ -91,6 +91,12 @@ The WeType marketplace detail opens the installed plugin's shared-space setup af
 The history toolbar (`history.toolbar`) and the history list/grid right-click context menu "动作" submenu (`history.item_menu`) expose matching plugin Actions filtered by both declared `Accepts` and `Placements`, displaying each Action's plugin provenance subtitle. When a single item has no matching Actions (or multiple items are selected), the context menu hides the "动作" submenu. Desktop honors each Action's declared `PostActions`: `copy` requests clipboard application through the active adapter, `notify` shows a window-level status toast (with running cancellation), `present` opens a BoardUI result dialog with copy, view-item, explicit `http(s)://` open-link controls, and a locally generated QR code (expanded by default) for non-loopback `http(s)://` URLs within scannable length bounds, `select` focuses the new history item, and `none` commits silently to history. A clipboard failure leaves the committed result in history. See the [settings contract](../contracts/plugin-settings-contract.md) and [Action contract](../contracts/clipboard-action-contract.md).
 
 ## Main-window decoration
+
+`windowchrome` creates application-owned Desktop windows and selects the frame
+for each window. History, Settings, Devices and Setup use the main window.
+Quick Panel uses a frameless window with a parent-owned mygo flyout for preview
+and Actions. The independent Update window uses the system frame. Native
+operating-system dialogs use their platform frame.
 
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
 Settings > General exposes the same switch on Windows, Linux and macOS. The host
@@ -137,6 +143,11 @@ rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
   full-screen, or edge-tiled (`GDK_WINDOW_STATE_{TOP,RIGHT,BOTTOM,LEFT}_TILED`
   or tiled resizability edges), every screen-contact corner straightens to `0`
   radius and CSD shadow margins drop cleanly.
+- Quick Panel and its flyout share the Linux surface setup, root clipping, and
+  XShape fallback. mygo provides the GTK popup surface and keeps it anchored
+  to the panel. Keyboard focus stays in the panel. On Wayland, the compositor's
+  server-side decoration preference applies to ordinary top-level windows.
+  Frameless panel windows and popups use the available client-side rounding.
 - Window buttons (`minimize`, `maximize`, `close`) bind dynamically to
   `mygo.Theme.WindowButtons()` (`Start` before toolbar heading/sidebar controls,
   `End` after trailing toolbar actions, updated live on `mygo.Theme.OnUpdated`).
@@ -171,8 +182,7 @@ native hit testing, edge resize and double-click maximize. Maximize/Restore read
 the OS window state; the maximize element uses mygo's native maximize-button
 marker. Windows 11 Snap behavior requires separate native acceptance. Close
 invokes the existing GUI-close lifecycle and does not recreate a tray. System
-mode draws no custom caption controls or fallback band. Quick Panel and its
-satellite windows retain their independent decoration. See the
+mode uses the native caption controls. See the
 [acceptance receipt](../exec/desktop-window-chrome.md).
 
 ## Native application updates

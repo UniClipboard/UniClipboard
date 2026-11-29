@@ -214,11 +214,12 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	}
 	windowZoom := p.windowZoom
 	scale := zoomScale(windowZoom)
+	var history *mygo.Window
 	opts := mygo.WindowOptions{
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
-		Frameless: true, DisableResize: true, AlwaysOnTop: true,
+		DisableResize: true, AlwaysOnTop: true,
 		Panel:   runtime.GOOS == "darwin" && p.live != nil,
-		Content: ui.View(p.panel),
+		Content: ui.View(func(c *ui.Context) { p.renderPanel(c, history) }),
 	}
 	if pos != nil {
 		opts.Hidden = true
@@ -226,13 +227,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			opts.X, opts.Y = pos.X, pos.Y
 		}
 	}
-	var history *mygo.Window
-	if runtime.GOOS == "linux" {
-		opts.Content = ui.View(func(c *ui.Context) { p.renderPanel(c, history) })
-		history = windowchrome.NewWindow(opts, false)
-	} else {
-		history = mygo.NewWindow(opts)
-	}
+	history = windowchrome.NewFramelessWindow(opts)
 	if pos != nil && pos.X == 0 && pos.Y == 0 {
 		history.SetPosition(0, 0)
 	}
@@ -268,10 +263,10 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		bounds := p.satelliteAnchorBounds(panelWidth, panelHeight)
 		p.satelliteAnchor = bounds
 		if satellite == nil {
-			satellite = mygo.NewFlyout(mygo.FlyoutOptions{
+			satellite = windowchrome.NewFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: width, Height: height, Hidden: true, Focusable: false,
-				Placement: mygo.PlacementRight, Gap: 8, Shadow: true, CornerRadius: 12,
-				Anchor: bounds, Content: ui.View(p.satellite),
+				Placement: mygo.PlacementRight, Gap: 8, Shadow: true,
+				Anchor: bounds, Content: ui.View(func(c *ui.Context) { p.renderSatellite(c, satellite) }),
 			})
 		} else {
 			satellite.SetAnchor(bounds)

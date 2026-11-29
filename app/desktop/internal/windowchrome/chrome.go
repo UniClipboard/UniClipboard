@@ -12,16 +12,53 @@ import (
 
 // NewWindow applies the desktop frame policy before the window is mapped.
 func NewWindow(opts mygo.WindowOptions, systemFrame bool) *mygo.Window {
-	Configure(&opts, runtime.GOOS, systemFrame)
-	if runtime.GOOS == "linux" && !systemFrame {
+	create := func() *mygo.Window {
+		Configure(&opts, runtime.GOOS, systemFrame)
+		return mygo.NewWindow(opts)
+	}
+	if systemFrame {
+		return create()
+	}
+	return withLinuxChrome(false, create)
+}
+
+// NewFramelessWindow creates a window whose content owns its frame.
+func NewFramelessWindow(opts mygo.WindowOptions) *mygo.Window {
+	opts.Frameless = true
+	return withLinuxChrome(true, func() *mygo.Window {
+		if runtime.GOOS == "linux" {
+			Configure(&opts, runtime.GOOS, false)
+		}
+		return mygo.NewWindow(opts)
+	})
+}
+
+// NewFlyout keeps the native parent, placement and focus behavior.
+func NewFlyout(opts mygo.FlyoutOptions) *mygo.Window {
+	opts.CornerRadius = defaultCornerRadius
+	return withLinuxChrome(true, func() *mygo.Window { return mygo.NewFlyout(opts) })
+}
+
+func withLinuxChrome(floating bool, create func() *mygo.Window) *mygo.Window {
+	if runtime.GOOS != "linux" {
+		return create()
+	}
+	var win *mygo.Window
+	mygo.RunOnMain(func() {
 		var off func()
-		off = mygo.App.OnWindowCreated(func(win *mygo.Window) {
+		off = mygo.App.OnWindowCreated(func(created *mygo.Window) {
 			off()
-			configureLinuxWindow(win)
+			configureLinuxWindow(created, floating)
 		})
 		defer off()
+		win = create()
+	})
+	if win == nil {
+		// mygo drops the callback after shutdown. Match the constructor's
+		// behavior by returning the destroyed window handle it provides then.
+		return create()
 	}
-	return mygo.NewWindow(opts)
+	return win
 }
 
 // Configure preserves native resize edges while selecting the title-bar policy.

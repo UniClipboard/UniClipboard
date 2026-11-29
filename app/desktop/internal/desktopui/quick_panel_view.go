@@ -42,7 +42,7 @@ func (p *quickPanelState) panel(c *ui.Context) {
 	p.renderPanel(c, nil)
 }
 
-func (p *quickPanelState) renderPanel(c *ui.Context, linuxWindow *mygo.Window) {
+func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 	p.panelInvalidate = c.Invalidate
 	a := p.palette(c)
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
@@ -58,11 +58,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, linuxWindow *mygo.Window) {
 	}
 	p.tick(c)
 	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
-	if linuxWindow != nil {
-		windowchrome.DecorateWindowRoot(linuxWindow, false, c, root, 1, k.Dark)
-	} else {
-		root.Radius(12).Border(1, a.border).Clip()
-	}
+	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, false)
 	root.Children(func() {
 		if !p.visible {
 			ui.Column(c).Fill().Gap(12).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
@@ -904,6 +900,10 @@ func (p *quickPanelState) emptyView(c *ui.Context, a qpPalette) {
 	})
 }
 func (p *quickPanelState) satellite(c *ui.Context) {
+	p.renderSatellite(c, nil)
+}
+
+func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 	p.satelliteInvalidate = c.Invalidate
 	a := p.palette(c)
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
@@ -911,7 +911,9 @@ func (p *quickPanelState) satellite(c *ui.Context) {
 	prevMeasure := p.measureText
 	p.measureText = c.MeasureText
 	defer func() { p.measureText = prevMeasure }()
-	ui.Column(c).Fill().Radius(12).Border(qpSatelliteBorder, a.border).Background(a.background).TextColor(a.foreground).Clip().Children(func() {
+	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
+	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, true)
+	root.Children(func() {
 		e := p.previewEntry()
 		if e == nil {
 			return

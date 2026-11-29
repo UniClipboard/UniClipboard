@@ -3,6 +3,7 @@
 package windowchrome
 
 import (
+	"fmt"
 	"math"
 	"sync"
 	"unsafe"
@@ -437,7 +438,7 @@ func LinuxWindowHasRGBA(win *mygo.Window) bool {
 // configureLinuxWindow enables GTK CSD shadows/rounded borders on composited Linux surfaces
 // (both Wayland and composited X11), sets RGBA transparency on the rendering area, and installs
 // matching rounded CSS classes on the window.
-func configureLinuxWindow(win *mygo.Window) {
+func configureLinuxWindow(win *mygo.Window, floating bool) {
 	if !loadGTK() {
 		return
 	}
@@ -452,7 +453,7 @@ func configureLinuxWindow(win *mygo.Window) {
 		// GTK CSD provides the decoration shadow and _GTK_FRAME_EXTENTS. Setting an unshown
 		// empty titlebar box before realization keeps zero headerbar height (no second title bar)
 		// while inheriting the desktop GTK theme's drop shadow and CSD resize margins.
-		if gtkWindowSetDecorated != nil && gtkWindowSetTitlebar != nil && gtkBoxNew != nil &&
+		if !win.IsFlyout() && gtkWindowSetDecorated != nil && gtkWindowSetTitlebar != nil && gtkBoxNew != nil &&
 			(gtkWindowGetTitlebar == nil || gtkWindowGetTitlebar(handle) == 0) {
 			gtkWindowSetDecorated(handle, true)
 			gtkWindowSetTitlebar(handle, gtkBoxNew(0, 0))
@@ -460,7 +461,7 @@ func configureLinuxWindow(win *mygo.Window) {
 		transparent = LinuxWindowHasRGBA(win)
 	}
 	if transparent {
-		ApplyLinuxCSS(false)
+		applyLinuxCSS()
 	}
 	if style := gtkWidgetGetStyleContext(handle); style != 0 {
 		if transparent {
@@ -476,7 +477,7 @@ func configureLinuxWindow(win *mygo.Window) {
 		gtkGLAreaSetHasAlpha(area, transparent)
 	}
 	if transparent && cairoClipOK {
-		attachBoxClipHook(win, handle)
+		attachBoxClipHook(win, handle, floating)
 	}
 	win.OnClosed(func() {
 		shapeCacheMu.Lock()
@@ -518,7 +519,7 @@ func findBoxClipTarget(handle uintptr) uintptr {
 	})
 }
 
-func attachBoxClipHook(win *mygo.Window, handle uintptr) {
+func attachBoxClipHook(win *mygo.Window, handle uintptr, floating bool) {
 	if !cairoClipOK || handle == 0 {
 		return
 	}
@@ -532,7 +533,7 @@ func attachBoxClipHook(win *mygo.Window, handle uintptr) {
 	}
 	initial := boxClipState{}
 	if !LinuxWindowUsesGL(win) {
-		if caps := DetectCurrentSessionCaps(false); caps.SupportsRoundedSurface && caps.CornerRadius > 0 {
+		if caps := linuxWindowSurfaceCaps(floating); caps.SupportsRoundedSurface && caps.CornerRadius > 0 {
 			r := caps.CornerRadius
 			initial = boxClipState{enabled: true, radii: [4]float32{r, r, r, r}}
 		}
@@ -571,26 +572,6 @@ func LinuxWindowUsesGL(win *mygo.Window) bool {
 	return gtkGLAreaGetError == nil || gtkGLAreaGetError(area) == 0
 }
 
-// LinuxWindowUsesBoxClip reports whether the window currently clips its content area via Cairo.
-func LinuxWindowUsesBoxClip(win *mygo.Window) bool {
-	if win == nil || !cairoClipOK || drawHookID == 0 || !loadGTK() {
-		return false
-	}
-	handle := win.NativeHandle()
-	if handle == 0 {
-		return false
-	}
-	boxClipMu.Lock()
-	target := boxClipHandles[handle]
-	if target == 0 {
-		target = findBoxClipTarget(handle)
-	}
-	st := boxClips[target]
-	enabled := st != nil && st.enabled
-	boxClipMu.Unlock()
-	return enabled
-}
-
 // SyncLinuxWindowBoxClip updates the content area Cairo rounded-corner clip state and queues
 // a window redraw when the clip geometry or activation state changes.
 func SyncLinuxWindowBoxClip(win *mygo.Window, enabled bool, radii [4]float32) bool {
@@ -627,15 +608,15 @@ func SyncLinuxWindowBoxClip(win *mygo.Window, enabled bool, radii [4]float32) bo
 	return next.enabled
 }
 
-// ApplyLinuxCSS registers GTK CSS coordinating rounded CSD borders and tiled/flat edge states.
-func ApplyLinuxCSS(_ bool) {
-	_ = mygo.Theme.SetGTKCSS(`
+// applyLinuxCSS registers GTK CSS for floating, tiled and maximized windows.
+func applyLinuxCSS() {
+	_ = mygo.Theme.SetGTKCSS(fmt.Sprintf(`
 window.unic-csd {
   background-color: transparent;
-  border-radius: 12px;
+  border-radius: %[1]dpx;
 }
 window.unic-csd decoration {
-  border-radius: 12px;
+  border-radius: %[1]dpx;
 }
 window.unic-csd.unic-flat,
 window.unic-csd.unic-flat decoration {
@@ -663,7 +644,7 @@ window.unic-csd.unic-flat-bl,
 window.unic-csd.unic-flat-bl decoration {
   border-bottom-left-radius: 0px;
 }
-`)
+`, defaultCornerRadius))
 }
 
 func setStyleClass(style uintptr, name string, enabled bool) {
@@ -674,15 +655,6 @@ func setStyleClass(style uintptr, name string, enabled bool) {
 	} else if !enabled && has {
 		gtkStyleContextRemoveClass(style, class)
 	}
-}
-
-// SyncLinuxWindowState synchronizes the CSS unic-flat class with maximized/fullscreen/all-tiled state.
-func SyncLinuxWindowState(win *mygo.Window, systemFrame bool, flat bool) {
-	if flat {
-		SyncLinuxWindowRadii(win, systemFrame, [4]float32{}, false)
-		return
-	}
-	SyncLinuxWindowRadii(win, systemFrame, [4]float32{defaultLinuxCornerRadius, defaultLinuxCornerRadius, defaultLinuxCornerRadius, defaultLinuxCornerRadius}, false)
 }
 
 // SyncLinuxWindowRadii synchronizes GTK CSS corner and tiling classes with resolved corner radii.

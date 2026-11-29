@@ -3,6 +3,9 @@ package mobile
 import (
 	"context"
 	"errors"
+	"image"
+	_ "image/jpeg"
+	_ "image/png"
 	"io"
 	"mime"
 	"os"
@@ -17,10 +20,62 @@ import (
 )
 
 const (
-	previewMaxFiles = 120
-	previewMaxBytes = 100 << 20
-	exportMaxAge    = 24 * time.Hour
+	previewMaxFiles      = 120
+	previewMaxBytes      = 100 << 20
+	filePreviewMaxBytes  = 32 << 20
+	filePreviewMaxPixels = 16_000_000
+	exportMaxAge         = 24 * time.Hour
 )
+
+// ListKeyboardHistory returns bounded candidates for the iOS keyboard. Separate
+// queries keep ordinary files from displacing the existing text and image window.
+func (m *Engine) ListKeyboardHistory(limit int, pinned bool) (string, error) {
+	ctx := context.Background()
+	var tags []string
+	if pinned {
+		tags = []string{"pinned"}
+	}
+	page, err := m.e.ListHistory(ctx, engine.ListHistoryRequest{
+		Limit: limit,
+		Filter: engine.HistoryFilter{
+			Kinds: []engine.HistoryKind{engine.HistoryText, engine.HistoryImage},
+			Tags:  tags,
+		},
+	})
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	searchCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	defer cancel()
+	files, err := m.e.SearchHistory(searchCtx, engine.HistorySearchRequest{
+		Limit: limit,
+		Query: engine.HistorySearchQuery{
+			Types:      []engine.HistorySearchType{"files"},
+			Extensions: []string{"png", "jpg", "jpeg"},
+			Tags:       tags,
+		},
+	})
+	// Keep text and image history usable if the index is unavailable or busy.
+	if err == nil {
+		regular := page.Items
+		page.Items = make([]engine.HistoryItem, 0, len(regular)+len(files.Hits))
+		for _, hit := range files.Hits {
+			item := hit.Item
+			if len(item.Parts) != 1 || item.Parts[0].Kind != engine.PartFile || !item.Parts[0].Available ||
+				item.Parts[0].Size > filePreviewMaxBytes {
+				continue
+			}
+			for len(regular) > 0 && regular[0].CreatedAtMs >= item.CreatedAtMs {
+				page.Items = append(page.Items, regular[0])
+				regular = regular[1:]
+			}
+			page.Items = append(page.Items, item)
+		}
+		page.Items = append(page.Items, regular...)
+	}
+	page.NextCursor = ""
+	return marshalJSON(page)
+}
 
 func (m *Engine) GetFileCacheState() (string, error) {
 	state, err := m.e.GetFileCacheState(context.Background())
@@ -220,14 +275,28 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 	}
 	defer m.e.ReleaseContent(ctx, handle.LeaseID)
 	for _, part := range handle.Content.Parts {
-		if !strings.HasPrefix(part.MIME, "image/") {
+		previewMIME := part.MIME
+		isFile := part.Kind == engine.PartFile
+		if isFile {
+			if len(handle.Content.Parts) != 1 {
+				continue
+			}
+			switch strings.ToLower(filepath.Ext(part.Name)) {
+			case ".png":
+				previewMIME = "image/png"
+			case ".jpg", ".jpeg":
+				previewMIME = "image/jpeg"
+			default:
+				continue
+			}
+		} else if !strings.HasPrefix(previewMIME, "image/") {
 			continue
 		}
-		if part.Size > previewMaxBytes {
+		if part.Size > previewMaxBytes || (isFile && part.Size > filePreviewMaxBytes) {
 			return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
 		}
 		dir := filepath.Join(m.cacheDir, "previews")
-		path := filepath.Join(dir, historyID+exportExtension(part.MIME))
+		path := filepath.Join(dir, historyID+exportExtension(previewMIME))
 		if info, err := os.Stat(path); err != nil || info.Size() != part.Size {
 			if err := m.prunePreviews(1, part.Size, false); err != nil {
 				return "", wrapErr(err)
@@ -236,11 +305,27 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 				return "", err
 			}
 		}
+		if isFile && !validFileImagePreview(path, previewMIME) {
+			_ = os.Remove(path)
+			return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid image file preview"})
+		}
 		now := time.Now()
 		_ = os.Chtimes(path, now, now)
+		part.MIME = previewMIME
 		return marshalJSON(map[string]any{"part": part, "path": path})
 	}
 	return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "no image part"})
+}
+
+func validFileImagePreview(path, previewMIME string) bool {
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	config, format, err := image.DecodeConfig(file)
+	_ = file.Close()
+	return err == nil && "image/"+format == previewMIME &&
+		config.Width > 0 && config.Height > 0 && config.Width <= filePreviewMaxPixels/config.Height
 }
 
 // ReconcileHistoryPreviews removes orphaned previews and stale export staging.

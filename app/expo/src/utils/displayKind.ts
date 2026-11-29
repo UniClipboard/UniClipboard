@@ -1,5 +1,6 @@
 import i18n from '@/i18n';
 import type { ClipboardContentType } from '@/types/api';
+import type { ClipboardItem } from '@/types/clipboard';
 
 export type DisplayKind = 'text' | 'url' | 'image' | 'file' | 'group';
 
@@ -15,6 +16,10 @@ export function getDisplayKind(type: ClipboardContentType, text: string): Displa
     default:
       return isURL(text) ? 'url' : 'text';
   }
+}
+
+export function getHistoryPresentationKind(item: ClipboardItem): DisplayKind {
+  return item.type === 'File' && item.fileUri ? 'image' : getDisplayKind(item.type, item.text);
 }
 
 function isURL(text: string): boolean {

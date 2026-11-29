@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"os/exec"
@@ -29,6 +30,9 @@ type fixture struct {
 	Settings engine.Settings `json:"settings"`
 	File     string          `json:"file"`
 	Image    string          `json:"image"`
+	PNGFile  string          `json:"png_file"`
+	JPEGFile string          `json:"jpeg_file"`
+	BadImage string          `json:"bad_image"`
 	Folder   string          `json:"folder"`
 	Text     string          `json:"text"`
 	URL      string          `json:"url"`
@@ -75,6 +79,12 @@ func pngFixture() []byte {
 	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
 	img.Set(0, 0, color.RGBA{R: 255, A: 255})
 	check(png.Encode(&output, img))
+	return output.Bytes()
+}
+
+func jpegFixture() []byte {
+	var output bytes.Buffer
+	check(jpeg.Encode(&output, image.NewGray(image.Rect(0, 0, 3, 2)), nil))
 	return output.Bytes()
 }
 
@@ -125,9 +135,16 @@ func writeProfile(dir string) {
 		Settings: saved.Value,
 		File:     commit(m, "m2-file", must(m.ImportBytes("text/plain", "report.txt", []byte(payload)))),
 		Image:    commit(m, "m2-image", must(m.ImportBytes(engine.MimePNG, "", pngFixture()))),
+		PNGFile:  commit(m, "m2-png-file", must(m.ImportBytes("application/octet-stream", "sample.png", pngFixture()))),
+		JPEGFile: commit(m, "m2-jpeg-file", must(m.ImportBytes("image/jpeg", "sample.JPEG", jpegFixture()))),
+		BadImage: commit(m, "m2-bad-image", must(m.ImportBytes("image/png", "invalid.png", []byte(payload)))),
 		Text:     commit(m, "m2-text", must(m.ImportText("Alpine meadow ribbon", "", ""))),
 		URL:      commit(m, "m2-url", must(m.ImportText("https://example.com/?unic-m02=simulator", "", ""))),
 	}
+	jpegItem := decode[engine.HistoryItem](must(m.GetHistoryItem(f.JPEGFile)))
+	must(m.UpdateHistoryItem(encode(map[string]any{
+		"id": f.JPEGFile, "expected_revision": strconv.FormatUint(jpegItem.Revision, 10), "tags": []string{"pinned"},
+	})))
 	check(m.Close(nil))
 	f.Folder = seedDirectory(dir)
 	check(os.WriteFile(filepath.Join(dir, "fixture.json"), []byte(encode(f)), 0600))
@@ -211,6 +228,36 @@ func verifyProfile(dir string) {
 
 	preview := decode[mediaFile](must(m.ExportHistoryImagePreview(f.Image)))
 	require(filepath.Ext(preview.Path) == ".png", "preview lacks its media extension")
+	for _, fixture := range []struct {
+		id, name, extension string
+		data                []byte
+	}{
+		{f.PNGFile, "sample.png", ".png", pngFixture()},
+		{f.JPEGFile, "sample.JPEG", ".jpg", jpegFixture()},
+	} {
+		item := decode[engine.HistoryItem](must(m.GetHistoryItem(fixture.id)))
+		require(item.Kind == engine.HistoryFiles, "preview changed the history kind")
+		path := decode[mediaFile](must(m.ExportHistoryImagePreview(fixture.id))).Path
+		require(filepath.Ext(path) == fixture.extension && bytes.Equal(must(os.ReadFile(path)), fixture.data),
+			"file preview changed its format or bytes")
+		original := decode[export](must(m.StageHistoryExport(fixture.id, false)))
+		require(len(original.Files) == 1 && original.Files[0].Name == fixture.name &&
+			bytes.Equal(must(os.ReadFile(original.Files[0].Path)), fixture.data), "file export changed its name or bytes")
+	}
+	for _, id := range []string{f.BadImage, f.File, f.Folder} {
+		_, err := m.ExportHistoryImagePreview(id)
+		require(err != nil, "ineligible file produced an image preview")
+	}
+	candidates := decode[engine.HistoryPage](must(m.ListKeyboardHistory(50, false)))
+	seen := make(map[string]bool)
+	for _, item := range candidates.Items {
+		seen[string(item.ID)] = true
+	}
+	require(seen[f.PNGFile] && seen[f.JPEGFile] && seen[f.Image] && seen[f.Text] && !seen[f.File] && !seen[f.Folder],
+		"keyboard candidates did not include image files alongside existing text and images")
+	pinned := decode[engine.HistoryPage](must(m.ListKeyboardHistory(25, true)))
+	require(len(pinned.Items) == 1 && string(pinned.Items[0].ID) == f.JPEGFile,
+		"keyboard pinned candidates did not retain the pinned JPEG")
 	check(m.ClearHistoryPreviews())
 	require(os.IsNotExist(fileError(preview.Path)), "preview was not cleared")
 	preview = decode[mediaFile](must(m.ExportHistoryImagePreview(f.Image)))
@@ -221,7 +268,9 @@ func verifyProfile(dir string) {
 
 	fmt.Println(encode(receipt{
 		Checks: []string{"settings-conflict", "settings-process-restart", "capabilities", "file-cache-usage",
-			"file-metadata", "file-export-bytes", "photo-export-bytes", "folder-listing", "folder-limit", "preview-cleanup"},
+			"file-metadata", "file-export-bytes", "photo-export-bytes", "folder-listing", "folder-limit", "preview-cleanup",
+			"image-file-previews", "image-file-originals", "ineligible-preview-fallback", "keyboard-image-file-candidates",
+			"keyboard-pinned-image-file"},
 		FileSHA256: sha(fileBytes), ImageSHA256: sha(imgBytes),
 	}))
 }

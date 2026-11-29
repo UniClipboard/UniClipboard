@@ -78,6 +78,20 @@ builtin.tailcat 通过认证会话上的 `{"t":"introduce","candidates":[{"id":"
 
 introduce 仅限已 connected、仍批准的会话，每次最多 64 个候选；名称/地址按上限校验，绝不修改已批准状态或跳过指纹核对。pairing_address 只用于显式地址导出或 Engine 创建配对码，不能放入健康状态、事件或普通初始化结果。配对票据与 rendezvous 服务仍由 Engine 管理，后端不自行创建、续期或消费配对码。
 
+### Peer device information
+
+Status: accepted contract extension, pending implementation.
+
+The built-in peer-session backend advertises the optional wire v1 capability `device_info` in `Hello.Caps`. Both peers must advertise it. After both verdicts accept and the current authenticated session is established, each peer queues one bounded control message containing its current [device information](device-contract.md#peer-device-information):
+
+```json
+{"t":"device_info","kind":"computer","os":"macos"}
+```
+
+The complete JSON payload is at most 128 bytes and carries no target ID or address. A missing field or an unrecognized string value means `unknown` for that field. Ignore malformed payloads, oversize payloads, reports on sessions without the capability, and duplicates after the first accepted report on that session. The optional report does not delay approval or gate clipboard transfer. On reconnect, the new session advertises the local values again.
+
+Engine derives the receiver-side device ID from the authenticated session. It checks the current session grant, the device trust and the binding authorization at commit. A peer frame cannot select or update another identity. This extension uses the built-in in-process path. It requires no new external plugin RPC, identity proof version, or pairing ticket version. Backends without this extension supply no report.
+
 ## 4. 单目标发送与最后授权
 
 Engine commit 后为每个目标创建独立 backend.send：backend_id、mode（automatic/explicit）、dispatch_id、operation_id、peer_id、connection_id、session_token、content_handle 和 clip 元数据。content_handle 是 Engine 签发的只读短期 token，绑定该根调用/目标与最终发送视图，不是 ContentID、租约或文件路径；不能保留给下次 Send。

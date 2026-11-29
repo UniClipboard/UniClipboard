@@ -241,6 +241,8 @@ created / stopped ─Close─> closed <────停止并释放完成──�
 - 设备介绍（[身份与信任](../architecture/identity-and-trust.md)）：`ListCandidates` 返回已配对设备推荐的候选（`Candidate{DeviceID, BackendID, Name, Introducers, LastSeenMs, Ignored, Requested, RequestedUntilMs}`，名称未经验证，不含地址与指纹）。`PairCandidate` 返回 pairing 类 OperationID，立即尝试一次并在 24 小时内退避重试，仍须对方批准、双方核对指纹；`IgnoreCandidate` 隐藏/恢复。候选变化发 `ObjectRef{Type:"candidate"}` 与 `EventDevices`。设置 `sync.introductions`（默认开）关闭时不接受介绍也不发送介绍。介绍只是建议，不授信。
 - 身份不一致、协议版本不兼容均失败，不覆盖原有 Peer 身份；失败可能已产生对方待审批项，不能声称跨设备事务回滚。
 
+The accepted [peer device information extension](device-contract.md#peer-device-information) adds the optional `Device.Info` field (`device_info` in JSON) to paired device queries. Its `DeviceInfo` value contains `kind` and `os`. Mobile `ListDevices` preserves the same shape. The field may be absent immediately after approval, or indefinitely with an older peer or unsupported backend. Read the device again on `EventDevices` to obtain an accepted update. This extension is pending implementation.
+
 ## 6. 内容模型与发送
 
 ### 6.1 输入与描述

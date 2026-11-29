@@ -59,6 +59,27 @@ P2P 证明须绑定双端身份、双方的新鲜挑战、本次协议和会话�
 
 SDK 应提供统一设备查询与关联查询、候选/待批准查询、添加/批准/拒绝、关联启停/移除和解除设备配对；操作遵守请求幂等与 CAS 修订，具体类型随 SDK 契约补齐。状态变化需要主动发布事件，宿主不得只凭本地计时猜测权威状态。
 
+### Peer device information
+
+Status: accepted contract extension, pending implementation.
+
+`DeviceInfo` is optional, peer-reported display data for a trusted device. It has two independent fields:
+
+| JSON field | Allowed values |
+|---|---|
+| `kind` | `computer`, `phone`, `tablet`, `unknown` |
+| `os` | `windows`, `macos`, `linux`, `ios`, `android`, `unknown` |
+
+The local host supplies its own classification. A Windows, macOS or Linux Desktop or headless host reports `computer` and its operating system. Mobile uses its operating system and the platform-reported device category when available. `ios` covers the iPhone and iPad platforms. Use `unknown` for an unavailable field. Do not infer these fields from a device name, a backend, or how a user started pairing. Desktop and CLI can operate the same service identity.
+
+The built-in peer-session path exchanges the fields during the first authenticated session after both devices approve the path, and on subsequent authenticated connections. Engine accepts reports only for the device and binding identified by the current authorized session. A report identifies what that peer claims to run. It supplies no hardware attestation and participates in no identity, trust, sync policy, or authorization decision. See the [peer-session extension](sync-backend-contract.md#peer-device-information).
+
+Engine stores the latest accepted report on the device record. Replace both fields together. Repeated identical reports have no effect. An absent report or an unsupported transport leaves any saved report available. Publish changed values through the existing device change notification without changing user names, trust, or approval revisions. Keep the report available when the paired device goes offline or the local service restarts. Clear it on whole-device unpair or rejection. Ignore reports from a revoked or superseded session.
+
+The paired-device list and details show the category and operating system, such as `Computer · Windows` or `Phone · Android`. Use the generic device presentation and show unknown for any missing value. Old devices still pair and sync. An existing pair can acquire device information on its next compatible authenticated connection without re-pairing. A successful approval can precede this connection. Candidates, pending approvals and external channels carry no `DeviceInfo`.
+
+The report contains only these two fields. Keep it out of pairing codes, tickets, QR payloads, introductions, logs, and telemetry. Do not collect device model, OS version, serial number, or hardware identifiers for this contract.
+
 ## 5. 权限与撤销
 
 内容传输至少同时满足：Engine 运行状态允许、全局同步启用、实例启用且可用、设备身份已验证且信任有效、关联授权有效且同步总开关启用、条目与后端策略允许、当前任务的短期授权有效。对已授权关联上的常规内容传输，还叠加单路径策略（`DeviceBinding.Policy`）：

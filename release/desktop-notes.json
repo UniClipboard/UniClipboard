@@ -1,4 +1,4 @@
 {
-  "en": "Windows users can now open Quick Panel with Win+V. This alpha also improves paired-device reconnects, Linux window presentation, notification settings, diagnostic exports, and relay transfer recovery. All paired devices must use v2.",
-  "zh": "Windows 用户现在可以使用 Win+V 打开 Quick Panel。本 alpha 版本还改进了配对设备自动重连、Linux 窗口显示、通知权限设置、诊断信息导出和中转传输恢复。所有配对设备必须使用 v2。"
+  "en": "<!-- Replace with concise English release notes for Desktop users. -->",
+  "zh": "<!-- 替换为面向桌面端用户的简洁中文更新说明。 -->"
 }

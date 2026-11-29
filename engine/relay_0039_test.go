@@ -1,0 +1,608 @@
+package engine_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/relayserver"
+	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+// handoffProbeTestPlugin wraps tailcat.Plugin to inspect and control 0039
+// P2P handoff probe behavior (slow/stalled P2P, missing CapRelayChunkAck,
+// duplicate chunk acks, and chunk count bounds).
+type handoffProbeTestPlugin struct {
+	*tailcat.Plugin
+	disableChunkAckCap atomic.Bool
+	forceDuplicateAck  atomic.Bool
+	chunkDelay         time.Duration
+	offerCalls         atomic.Int32
+	chunkCalls         atomic.Int32
+}
+
+func (p *handoffProbeTestPlugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool) {
+	connected, handoffCap, clipAckCap, chunkAckCap = p.Plugin.PeerHandoffCaps(peerID)
+	if p.disableChunkAckCap.Load() {
+		chunkAckCap = false
+	}
+	return connected, handoffCap, clipAckCap, chunkAckCap
+}
+
+func (p *handoffProbeTestPlugin) SendRelayHandoffOffer(ctx context.Context, peerID string, offer plugin.RelayHandoffOffer) (plugin.RelayHandoffAck, error) {
+	p.offerCalls.Add(1)
+	return p.Plugin.SendRelayHandoffOffer(ctx, peerID, offer)
+}
+
+func (p *handoffProbeTestPlugin) SendRelayChunk(ctx context.Context, peerID, transferID string, index int, ciphertext []byte) error {
+	p.chunkCalls.Add(1)
+	if p.chunkDelay > 0 {
+		t := time.NewTimer(p.chunkDelay)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		}
+	}
+	return p.Plugin.SendRelayChunk(ctx, peerID, transferID, index, ciphertext)
+}
+
+func (p *handoffProbeTestPlugin) RegisterRelayChunkAckWaiter(peerID, transferID string) (<-chan plugin.RelayChunkAck, <-chan struct{}, func(), bool) {
+	if p.disableChunkAckCap.Load() {
+		return nil, nil, func() {}, false
+	}
+	ch, done, cleanup, ok := p.Plugin.RegisterRelayChunkAckWaiter(peerID, transferID)
+	if !ok || !p.forceDuplicateAck.Load() {
+		return ch, done, cleanup, ok
+	}
+	out := make(chan plugin.RelayChunkAck, 16)
+	stop := make(chan struct{})
+	go func() {
+		for {
+			select {
+			case ack := <-ch:
+				ack.Status = wire.RelayChunkAckDuplicate
+				select {
+				case out <- ack:
+				case <-stop:
+					return
+				}
+			case <-done:
+				return
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return out, done, func() {
+		close(stop)
+		cleanup()
+	}, true
+}
+
+func verifySingleHistoryFileHash(t *testing.T, ctx context.Context, eng *engine.Engine, senderID string, wantHash [32]byte) {
+	t.Helper()
+	waitUntil(t, 5*time.Second, "receiver committed single history file with matching hash", func() bool {
+		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
+		if err != nil {
+			return false
+		}
+		matches := 0
+		for _, it := range page.Items {
+			if it.Kind == engine.HistoryFiles && it.Origin.DeviceID == engine.DeviceID(senderID) {
+				matches++
+				ret, rerr := eng.RetainHistoryContent(ctx, it.ID)
+				if rerr != nil || len(ret.Content.Parts) == 0 {
+					continue
+				}
+				rc, oerr := eng.ReadContent(ctx, ret.LeaseID, ret.Content.Parts[0].ID)
+				if oerr != nil {
+					_ = eng.ReleaseContent(ctx, ret.LeaseID)
+					continue
+				}
+				got, _ := io.ReadAll(rc)
+				_ = rc.Close()
+				_ = eng.ReleaseContent(ctx, ret.LeaseID)
+				if sha256.Sum256(got) != wantHash {
+					t.Fatalf("received file SHA-256 mismatch")
+				}
+			}
+		}
+		if matches > 1 {
+			t.Fatalf("duplicate history items committed: %d", matches)
+		}
+		return matches == 1
+	})
+}
+
+func send8MiBRelayFile(t *testing.T, ctx context.Context, a *engine.Engine, bID, reqID, name string) (engine.OperationID, [32]byte) {
+	t.Helper()
+	payload := bytes.Repeat([]byte("0039-qualified-handoff-payload-012345678"), (8<<20)/40)
+	wantHash := sha256.Sum256(payload)
+	tmpFile := filepath.Join(t.TempDir(), name)
+	if err := os.WriteFile(tmpFile, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	lease, err := a.ImportContent(ctx, engine.ContentInput{
+		Files: []engine.FileInput{{Name: name, Size: int64(len(payload)), Source: &memFileSource{path: tmpFile, size: int64(len(payload))}}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := a.CommitContent(ctx, engine.CommitRequest{
+		RequestID: engine.RequestID(reqID),
+		LeaseID:   lease.LeaseID,
+		DeviceIDs: []engine.DeviceID{engine.DeviceID(bID)},
+	})
+	if err != nil || res.SyncDisposition != engine.SyncQueued {
+		t.Fatalf("CommitContent: res=%+v err=%v", res, err)
+	}
+	return res.OperationID, wantHash
+}
+
+// TestHybridRelay0039SlowP2PProbeKeepsRelay verifies that when P2P connects
+// mid-transfer but the single-chunk probe is slower than Relay, the sender
+// keeps Relay running, caps probe work at 1 chunk, and commits once.
+func TestHybridRelay0039SlowP2PProbeKeepsRelay(t *testing.T) {
+	ctx := context.Background()
+	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
+
+	var httpPutChunks atomic.Int32
+	chunk2Reached := make(chan struct{})
+	var reachOnce sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			if httpPutChunks.Add(1) >= 2 {
+				reachOnce.Do(func() { close(chunk2Reached) })
+			}
+			// Small steady delay so Relay is clearly making healthy progress (~25ms/chunk).
+			time.Sleep(25 * time.Millisecond)
+		}
+		srv.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
+	defer func() {
+		srv.Close()
+		ts.Close()
+	}()
+
+	trA, trB := newToggleTransport(), newToggleTransport()
+	probePlugin := &handoffProbeTestPlugin{
+		Plugin:     tailcat.NewOn(trA),
+		chunkDelay: 450 * time.Millisecond, // Much slower than Relay's ~25ms/chunk.
+	}
+	a := startRelayTestEngineWithPlugin(t, "PhoneSlowP2P", ts.URL, true, 20<<20, probePlugin, engine.Options{})
+	b := startRelayTestEngine(t, "MacSlowP2P", ts.URL, true, 20<<20, trB)
+	aID, bID := pairAndConnect(t, a, b)
+
+	waitUntil(t, 5*time.Second, "relay route ready", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].RelayRouteReady {
+				return true
+			}
+		}
+		return false
+	})
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+				return true
+			}
+		}
+		return false
+	})
+
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-slow-p2p", "slowp2p8m.bin")
+
+	select {
+	case <-chunk2Reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for HTTP upload to start")
+	}
+
+	// Restore slow P2P mid-transfer.
+	trA.SetBlocked(false)
+	trB.SetBlocked(false)
+	_ = a.NotifyNetworkChanged(ctx)
+	_ = b.NotifyNetworkChanged(ctx)
+
+	waitUntil(t, 15*time.Second, "transfer completes via Relay despite slow P2P", func() bool {
+		op, err := a.GetOperation(ctx, opID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		return op.Targets[0].State == engine.TargetSent &&
+			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+	})
+
+	if chunks := probePlugin.chunkCalls.Load(); chunks > 1 {
+		t.Fatalf("expected bounded probe to send at most 1 P2P chunk, sent %d", chunks)
+	}
+	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+}
+
+// TestHybridRelay0039DuplicateProbeAckAbandonsProbe verifies that when Relay
+// delivers the probed chunk first (relay_chunk_ack status="duplicate"), the
+// sender abandons the probe and finishes over Relay with at most 1 probe chunk.
+func TestHybridRelay0039DuplicateProbeAckAbandonsProbe(t *testing.T) {
+	ctx := context.Background()
+	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
+
+	chunk1Reached := make(chan struct{})
+	var reachOnce sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			reachOnce.Do(func() { close(chunk1Reached) })
+			time.Sleep(40 * time.Millisecond)
+		}
+		srv.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
+	defer func() {
+		srv.Close()
+		ts.Close()
+	}()
+
+	trA, trB := newToggleTransport(), newToggleTransport()
+	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA)}
+	probePlugin.forceDuplicateAck.Store(true)
+	a := startRelayTestEngineWithPlugin(t, "PhoneDupProbe", ts.URL, true, 20<<20, probePlugin, engine.Options{})
+	b := startRelayTestEngine(t, "MacDupProbe", ts.URL, true, 20<<20, trB)
+	aID, bID := pairAndConnect(t, a, b)
+
+	waitUntil(t, 5*time.Second, "relay route ready", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].RelayRouteReady {
+				return true
+			}
+		}
+		return false
+	})
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+				return true
+			}
+		}
+		return false
+	})
+
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-dup-probe", "dupprobe8m.bin")
+
+	select {
+	case <-chunk1Reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for HTTP upload")
+	}
+
+	trA.SetBlocked(false)
+	trB.SetBlocked(false)
+	_ = a.NotifyNetworkChanged(ctx)
+	_ = b.NotifyNetworkChanged(ctx)
+
+	waitUntil(t, 15*time.Second, "transfer completes via Relay after duplicate probe ack", func() bool {
+		op, err := a.GetOperation(ctx, opID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		return op.Targets[0].State == engine.TargetSent &&
+			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored
+	})
+
+	if chunks := probePlugin.chunkCalls.Load(); chunks > 1 {
+		t.Fatalf("expected at most 1 P2P probe chunk on duplicate ack, sent %d", chunks)
+	}
+	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+}
+
+// TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay verifies that when a peer
+// has CapRelayHandoff but lacks CapRelayChunkAck, P2P reconnection does not
+// interrupt an active Relay transfer.
+func TestHybridRelay0039PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
+	ctx := context.Background()
+	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
+
+	chunk1Reached := make(chan struct{})
+	var reachOnce sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			reachOnce.Do(func() { close(chunk1Reached) })
+			time.Sleep(35 * time.Millisecond)
+		}
+		srv.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
+	defer func() {
+		srv.Close()
+		ts.Close()
+	}()
+
+	trA, trB := newToggleTransport(), newToggleTransport()
+	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA)}
+	probePlugin.disableChunkAckCap.Store(true)
+	a := startRelayTestEngineWithPlugin(t, "PhoneNoCap", ts.URL, true, 20<<20, probePlugin, engine.Options{})
+	b := startRelayTestEngine(t, "MacNoCap", ts.URL, true, 20<<20, trB)
+	aID, bID := pairAndConnect(t, a, b)
+
+	waitUntil(t, 5*time.Second, "relay route ready", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].RelayRouteReady {
+				return true
+			}
+		}
+		return false
+	})
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+				return true
+			}
+		}
+		return false
+	})
+
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-no-cap", "nocap8m.bin")
+
+	select {
+	case <-chunk1Reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for HTTP upload")
+	}
+
+	trA.SetBlocked(false)
+	trB.SetBlocked(false)
+	_ = a.NotifyNetworkChanged(ctx)
+	_ = b.NotifyNetworkChanged(ctx)
+
+	waitUntil(t, 15*time.Second, "transfer completes purely over Relay without chunk_ack cap", func() bool {
+		op, err := a.GetOperation(ctx, opID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		tg := op.Targets[0]
+		return tg.State == engine.TargetSent &&
+			tg.TransportRoute == engine.RouteRelay &&
+			tg.ReceiptStage == engine.ReceiptStageRelayStored
+	})
+
+	if offers := probePlugin.offerCalls.Load(); offers != 0 {
+		t.Fatalf("expected 0 elective handoff offers without CapRelayChunkAck, got %d", offers)
+	}
+	if chunks := probePlugin.chunkCalls.Load(); chunks != 0 {
+		t.Fatalf("expected 0 P2P chunks without CapRelayChunkAck, got %d", chunks)
+	}
+	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+}
+
+// TestHybridRelay0039TerminalRelayFailureRecoversViaP2P verifies that a terminal
+// Relay failure can still recover over an authorized P2P session with
+// CapRelayHandoff even without CapRelayChunkAck.
+func TestHybridRelay0039TerminalRelayFailureRecoversViaP2P(t *testing.T) {
+	ctx := context.Background()
+	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
+
+	var httpPuts atomic.Int32
+	failGate := make(chan struct{})
+	chunk2Reached := make(chan struct{})
+	var reachOnce sync.Once
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			if httpPuts.Add(1) >= 3 {
+				reachOnce.Do(func() { close(chunk2Reached) })
+				<-failGate
+				http.Error(w, "simulated terminal relay storage failure", http.StatusInternalServerError)
+				return
+			}
+		}
+		srv.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
+	defer func() {
+		srv.Close()
+		ts.Close()
+	}()
+
+	trA, trB := newToggleTransport(), newToggleTransport()
+	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA)}
+	probePlugin.disableChunkAckCap.Store(true)
+	a := startRelayTestEngineWithPlugin(t, "PhoneRelayFail", ts.URL, true, 20<<20, probePlugin, engine.Options{})
+	b := startRelayTestEngine(t, "MacRelayFail", ts.URL, true, 20<<20, trB)
+	aID, bID := pairAndConnect(t, a, b)
+
+	waitUntil(t, 5*time.Second, "relay route ready", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].RelayRouteReady {
+				return true
+			}
+		}
+		return false
+	})
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+				return true
+			}
+		}
+		return false
+	})
+
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-relay-fail", "relayfail8m.bin")
+
+	select {
+	case <-chunk2Reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for chunk 3+ PUT")
+	}
+
+	// Bring P2P back online, wait for connected state, then fail Relay PUTs.
+	trA.SetBlocked(false)
+	trB.SetBlocked(false)
+	_ = a.NotifyNetworkChanged(ctx)
+	_ = b.NotifyNetworkChanged(ctx)
+	waitUntil(t, 5*time.Second, "p2p reconnected", func() bool {
+		conn, hCap, _, _ := probePlugin.PeerHandoffCaps(bID)
+		return conn && hCap
+	})
+	close(failGate)
+
+	waitUntil(t, 15*time.Second, "terminal Relay failure recovers via P2P", func() bool {
+		op, err := a.GetOperation(ctx, opID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		tg := op.Targets[0]
+		return tg.State == engine.TargetSent &&
+			tg.TransportRoute == engine.RouteHybrid &&
+			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+	})
+
+	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+}
+
+// TestHybridRelay0039ReceiptBeforeRelayCleanup verifies that after Engine
+// commits a hybrid receive, clip_ack(received) is queued and delivered to the
+// sender BEFORE the Relay HTTP POST .../ack cleanup response returns (and also
+// when cleanup times out).
+func TestHybridRelay0039ReceiptBeforeRelayCleanup(t *testing.T) {
+	ctx := context.Background()
+	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
+
+	var httpPutChunks atomic.Int32
+	chunk2Gate := make(chan struct{})
+	chunk2Reached := make(chan struct{})
+	ackHold := make(chan struct{})
+	ackStarted := make(chan struct{})
+	var reachOnce, releaseChunkOnce, ackStartOnce, releaseAckOnce sync.Once
+	releaseChunks := func() { releaseChunkOnce.Do(func() { close(chunk2Gate) }) }
+	releaseAck := func() { releaseAckOnce.Do(func() { close(ackHold) }) }
+
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			if httpPutChunks.Add(1) >= 3 {
+				reachOnce.Do(func() { close(chunk2Reached) })
+				select {
+				case <-chunk2Gate:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/ack") {
+			ackStartOnce.Do(func() { close(ackStarted) })
+			select {
+			case <-ackHold:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		srv.ServeHTTP(w, r)
+	})
+	ts := httptest.NewServer(handler)
+	defer func() {
+		releaseChunks()
+		releaseAck()
+		srv.Close()
+		ts.Close()
+	}()
+
+	trA, trB := newToggleTransport(), newToggleTransport()
+	a := startRelayTestEngine(t, "PhoneAckOrder", ts.URL, true, 20<<20, trA)
+	b := startRelayTestEngine(t, "MacAckOrder", ts.URL, true, 20<<20, trB)
+	aID, bID := pairAndConnect(t, a, b)
+
+	waitUntil(t, 5*time.Second, "relay route ready", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].RelayRouteReady {
+				return true
+			}
+		}
+		return false
+	})
+
+	trA.SetBlocked(true)
+	trB.SetBlocked(true)
+	waitUntil(t, 5*time.Second, "p2p offline", func() bool {
+		ds, _ := a.ListDevices(ctx)
+		for _, d := range ds {
+			if d.ID == bID && len(d.Bindings) > 0 && d.Bindings[0].Connection != engine.Connected {
+				return true
+			}
+		}
+		return false
+	})
+
+	opID, wantHash := send8MiBRelayFile(t, ctx, a, bID, "req-0039-ack-order", "ackorder8m.bin")
+
+	select {
+	case <-chunk2Reached:
+	case <-time.After(10 * time.Second):
+		t.Fatal("timed out waiting for HTTP upload to reach chunk 3")
+	}
+
+	trA.SetBlocked(false)
+	trB.SetBlocked(false)
+	_ = a.NotifyNetworkChanged(ctx)
+	_ = b.NotifyNetworkChanged(ctx)
+
+	// Wait for Relay cleanup request to arrive and be HELD, AND assert sender
+	// ALREADY receives clip_ack(received) while POST .../ack is still blocked!
+	waitUntil(t, 15*time.Second, "sender receives remote_received while Relay cleanup HTTP is held", func() bool {
+		op, err := a.GetOperation(ctx, opID)
+		if err != nil || !op.Done() || len(op.Targets) != 1 {
+			return false
+		}
+		tg := op.Targets[0]
+		return tg.State == engine.TargetSent &&
+			tg.TransportRoute == engine.RouteHybrid &&
+			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
+	})
+
+	select {
+	case <-ackStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("expected receiver to attempt Relay POST .../ack cleanup after queuing clip_ack")
+	}
+
+	// Only now release the held HTTP cleanup response and verify cleanup completes.
+	releaseAck()
+	releaseChunks()
+	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+	waitUntil(t, 5*time.Second, "relay server cleaned transfer after ack released", func() bool {
+		return srv.ActiveTransferCount() == 0
+	})
+}

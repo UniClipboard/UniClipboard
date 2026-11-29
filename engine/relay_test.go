@@ -1207,7 +1207,7 @@ type handoffFlapPlugin struct {
 
 func (p *handoffFlapPlugin) SetRelayHandoffCallbacks(
 	onOffer func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck,
-	onChunk func(peerID, transferID string, index int, ciphertext []byte),
+	onChunk func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck,
 	onPeerConnected func(peerID string, handoffCap, clipAckCap bool),
 	onPeerDisconnected func(peerID string),
 ) {
@@ -1217,9 +1217,9 @@ func (p *handoffFlapPlugin) SetRelayHandoffCallbacks(
 	p.Plugin.SetRelayHandoffCallbacks(onOffer, onChunk, onPeerConnected, onPeerDisconnected)
 }
 
-func (p *handoffFlapPlugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap bool) {
+func (p *handoffFlapPlugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool) {
 	if p.offerFlapping.Load() {
-		return false, false, false
+		return false, false, false, false
 	}
 	return p.Plugin.PeerHandoffCaps(peerID)
 }

@@ -30,13 +30,20 @@ const (
 	MaxParts           = 4096
 	MaxRelayChunkBytes = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
 
-	CapClipAck      = "clip_ack"
-	CapRelayProfile = "relay_profile"
-	CapRelayHandoff = "relay_handoff"
+	CapClipAck       = "clip_ack"
+	CapRelayProfile  = "relay_profile"
+	CapRelayHandoff  = "relay_handoff"
+	CapRelayChunkAck = "relay_chunk_ack"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
 	ClipAckFailed    = "failed"
+
+	RelayChunkAckRecorded  = "recorded"
+	RelayChunkAckDuplicate = "duplicate"
+	RelayChunkAckCompleted = "completed"
+	RelayChunkAckDiscarded = "discarded"
+	RelayChunkAckRejected  = "rejected"
 )
 
 // Hello opens every connection, in both directions. H is the identity
@@ -132,6 +139,18 @@ type RelayChunkData struct {
 	TransferID string `json:"transfer_id"`
 	Index      int    `json:"index"`
 	Size       int64  `json:"size"`
+}
+
+// RelayChunkAck reports the receiver's verified processing result for one
+// RelayChunkData frame on a session where both peers negotiated
+// CapRelayHandoff and CapRelayChunkAck (0039).
+type RelayChunkAck struct {
+	T          string `json:"t"` // "relay_chunk_ack"
+	V          int    `json:"v"` // 1
+	TransferID string `json:"transfer_id"`
+	Index      int    `json:"index"`
+	Status     string `json:"status"` // "recorded", "duplicate", "completed", "discarded", or "rejected"
+	HaveBitmap string `json:"have_bitmap,omitempty"`
 }
 
 // PartMeta announces one blob that follows a Clip message.

@@ -75,18 +75,28 @@ type RelayHandoffAck struct {
 	WantP2PBitmap string
 }
 
+// RelayChunkAck reports the receiver's verified processing outcome for a
+// single relay chunk pushed over P2P (0039).
+type RelayChunkAck struct {
+	TransferID string
+	Index      int
+	Status     string
+	HaveBitmap string
+}
+
 // PeerRelayHandoffBridge is an optional in-process hook allowing built-in
 // peer_sessions backends to carry Level 3 chunked handoff control/data frames
-// and clip_ack coordination for Engine's hybrid relay coordinator (0036 Phase 2).
+// and clip_ack coordination for Engine's hybrid relay coordinator (0036 Phase 2, 0039).
 type PeerRelayHandoffBridge interface {
 	SetRelayHandoffCallbacks(
 		onOffer func(peerID string, offer RelayHandoffOffer) RelayHandoffAck,
-		onChunk func(peerID, transferID string, index int, ciphertext []byte),
+		onChunk func(peerID, transferID string, index int, ciphertext []byte) RelayChunkAck,
 		onPeerConnected func(peerID string, handoffCap, clipAckCap bool),
 		onPeerDisconnected func(peerID string),
 	)
-	PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap bool)
+	PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool)
 	RegisterRelayClipAckWaiter(peerID, transferID string) (ackCh <-chan string, sessDone <-chan struct{}, cleanup func(), ok bool)
+	RegisterRelayChunkAckWaiter(peerID, transferID string) (ackCh <-chan RelayChunkAck, sessDone <-chan struct{}, cleanup func(), ok bool)
 	SendRelayHandoffOffer(ctx context.Context, peerID string, offer RelayHandoffOffer) (RelayHandoffAck, error)
 	SendRelayChunk(ctx context.Context, peerID, transferID string, index int, ciphertext []byte) error
 	SendRelayClipAck(peerID, transferID, status string) bool

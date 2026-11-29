@@ -127,7 +127,7 @@ func (p *Plugin) WakePeer(peerID string) {
 }
 func (p *Plugin) SetRelayHandoffCallbacks(
 	onOffer func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck,
-	onChunk func(peerID, transferID string, index int, ciphertext []byte),
+	onChunk func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck,
 	onPeerConnected func(peerID string, handoffCap, clipAckCap bool),
 	onPeerDisconnected func(peerID string),
 ) {
@@ -135,9 +135,9 @@ func (p *Plugin) SetRelayHandoffCallbacks(
 		p.b.SetRelayHandoffCallbacks(onOffer, onChunk, onPeerConnected, onPeerDisconnected)
 	}
 }
-func (p *Plugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap bool) {
+func (p *Plugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool) {
 	if p.b == nil {
-		return false, false, false
+		return false, false, false, false
 	}
 	return p.b.PeerHandoffCaps(peerID)
 }
@@ -146,6 +146,12 @@ func (p *Plugin) RegisterRelayClipAckWaiter(peerID, transferID string) (<-chan s
 		return nil, nil, func() {}, false
 	}
 	return p.b.RegisterRelayClipAckWaiter(peerID, transferID)
+}
+func (p *Plugin) RegisterRelayChunkAckWaiter(peerID, transferID string) (<-chan plugin.RelayChunkAck, <-chan struct{}, func(), bool) {
+	if p.b == nil {
+		return nil, nil, func() {}, false
+	}
+	return p.b.RegisterRelayChunkAckWaiter(peerID, transferID)
 }
 func (p *Plugin) SendRelayHandoffOffer(ctx context.Context, peerID string, offer plugin.RelayHandoffOffer) (plugin.RelayHandoffAck, error) {
 	if p.b == nil {

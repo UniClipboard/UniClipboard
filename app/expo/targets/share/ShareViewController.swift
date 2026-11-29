@@ -82,8 +82,7 @@ final class ShareViewController: UIViewController {
           remaining -= copied.size
           let sourceExtension = URL(fileURLWithPath: copied.name).pathExtension
           let payloadType = type == .fileURL ? UTType(filenameExtension: sourceExtension) : type
-          let original = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 }
-            ?? (type == .fileURL ? copied.name : "shared-file")
+          let original = provider.suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? copied.name
           var name = URL(fileURLWithPath: original).lastPathComponent
           if URL(fileURLWithPath: name).pathExtension.isEmpty, let ext = payloadType?.preferredFilenameExtension {
             name += "." + ext

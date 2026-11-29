@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 41cad4c46ebef1fb7c808f5dd935d220ab54bb8c
+verified: bddea7cada46092602d28e0c729ecc7db5465e42
 ---
 # 仓库布局与依赖边界
 
@@ -323,12 +323,15 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
-The iOS extension uses the file URL to recover the file name and type when
-the share provider offers the payload as a file URL.
+The iOS extension uses the provider's suggested file name when available.
+Otherwise it uses the name from the source URL, including for typed file
+representations. For a file URL, the extension infers the type from its name.
 After staging succeeds, the iOS extension requests a handoff using the host
 bundle identifier as the URL scheme and `share` as the URL host. The URL
 carries no shared content. The main application reads the App Group queue
 on mount, on receipt of the share URL, and when the app becomes active.
+The iOS native host defers queue reads and saves while it is in the background
+and prompts another scan after it restores the Engine in the foreground.
 If iOS declines the handoff, the staged items remain available when the user
 opens the app.
 The main application saves staged content to local Engine history without

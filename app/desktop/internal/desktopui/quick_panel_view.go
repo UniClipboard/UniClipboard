@@ -8,10 +8,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
@@ -37,6 +39,10 @@ func qpKeycap(c *ui.Context, text string, a qpPalette) {
 	ui.Row(c).MinWidth(18).Height(18).PaddingX(5).Radius(4).Background(a.muted).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, text).Font("monospace").FontSize(10.5).TextColor(a.quiet) })
 }
 func (p *quickPanelState) panel(c *ui.Context) {
+	p.renderPanel(c, nil)
+}
+
+func (p *quickPanelState) renderPanel(c *ui.Context, linuxWindow *mygo.Window) {
 	p.panelInvalidate = c.Invalidate
 	a := p.palette(c)
 	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
@@ -51,7 +57,12 @@ func (p *quickPanelState) panel(c *ui.Context) {
 		p.schedulePreview()
 	}
 	p.tick(c)
-	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground).Radius(12).Border(1, a.border).Clip()
+	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
+	if linuxWindow != nil {
+		windowchrome.DecorateWindowRoot(linuxWindow, false, c, root, 1, k.Dark)
+	} else {
+		root.Radius(12).Border(1, a.border).Clip()
+	}
 	root.Children(func() {
 		if !p.visible {
 			ui.Column(c).Fill().Gap(12).Justify(ui.Center).AlignItems(ui.Center).Children(func() {

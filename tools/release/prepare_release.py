@@ -35,15 +35,8 @@ PLACEHOLDER_MARKERS = (
     "No desktop installer artifacts found for this release.",
     "No CLI artifacts found for this release.",
 )
-MAX_DESKTOP_NOTE_CHARS = 4000
+MAX_NOTE_CHARS = 4000
 NOTES_CONFIG = {
-    "desktop": {
-        "path": "release/desktop-notes.json",
-        "placeholder_en": "<!-- Replace with concise English release notes for Desktop users. -->",
-        "placeholder_zh": "<!-- 替换为面向桌面端用户的简洁中文更新说明。 -->",
-        "end_en": "All paired devices must use v2.",
-        "end_zh": "所有配对设备必须使用 v2。",
-    },
     "mobile": {
         "path": "release/android-notes.json",
         "placeholder_en": "<!-- Replace with concise English release notes for Android/Mobile users. -->",
@@ -407,9 +400,6 @@ def cmd_plan(args):
         "range_expression": f"{prev_tag}..HEAD",
         "changelog_en": cl_en.as_posix(),
         "changelog_zh": cl_zh.as_posix(),
-        "desktop_notes": "release/desktop-notes.json"
-        if args.platform == "desktop"
-        else "",
         "android_notes": "release/android-notes.json"
         if args.platform in ("mobile", "android")
         else "",
@@ -561,21 +551,35 @@ def cmd_init_changelog(args):
         )
 
 
-def assert_finalized_markdown(path, version, build_number, platform):
-    if not path.is_file():
-        raise ValueError(f"missing changelog file: {path}")
-    content = path.read_text(encoding="utf-8")
+def changelog_body(content, path, version, build_number, platform):
+    content = content.replace("\r\n", "\n").replace("\r", "\n")
     prefix = f"## v{version}-build.{build_number} ({platform}) - "
     if not content.startswith(prefix):
         raise ValueError(f"unexpected changelog heading in {path}; expected {prefix!r}")
     for marker in PLACEHOLDER_MARKERS:
         if marker in content:
             raise ValueError(
-                f"changelog file {path} still contains unfinished placeholder {marker!r}"
+                f"changelog file {path} contains forbidden marker {marker!r}"
             )
     body = content.split("\n", 1)[1].strip() if "\n" in content else ""
     if not body:
         raise ValueError(f"changelog file {path} has no content")
+    return body
+
+
+def validate_desktop_note_size(body, path):
+    if len(body.encode("utf-16-le")) // 2 > MAX_NOTE_CHARS:
+        raise ValueError(f"changelog file {path} exceeds {MAX_NOTE_CHARS} characters")
+
+
+def assert_finalized_markdown(path, version, build_number, platform):
+    if not path.is_file():
+        raise ValueError(f"missing changelog file: {path}")
+    body = changelog_body(
+        path.read_text(encoding="utf-8"), path, version, build_number, platform
+    )
+    if platform == "desktop":
+        validate_desktop_note_size(body, path)
 
 
 def assert_finalized_notes_json(path):
@@ -588,19 +592,15 @@ def assert_finalized_notes_json(path):
         text = data[lang]
         if not isinstance(text, str) or not text.strip():
             raise ValueError(f"{path} '{lang}' must be a non-empty string")
-        if len(text) > MAX_DESKTOP_NOTE_CHARS:
+        if len(text) > MAX_NOTE_CHARS:
             raise ValueError(
-                f"{path} '{lang}' exceeds {MAX_DESKTOP_NOTE_CHARS} characters"
+                f"{path} '{lang}' exceeds {MAX_NOTE_CHARS} characters"
             )
         for marker in PLACEHOLDER_MARKERS:
             if marker in text:
                 raise ValueError(
                     f"{path} '{lang}' contains forbidden marker {marker!r}"
                 )
-
-
-def assert_finalized_desktop_notes(path):
-    assert_finalized_notes_json(path)
 
 
 def cmd_validate_changelog(args):
@@ -644,9 +644,6 @@ def cmd_render_prompt(args):
         "{{CHANGELOG_EN}}": en_rel.as_posix(),
         "{{CHANGELOG_ZH}}": zh_rel.as_posix(),
         "{{IS_DESKTOP}}": "true" if args.platform == "desktop" else "false",
-        "{{DESKTOP_NOTES_PATH}}": "release/desktop-notes.json"
-        if args.platform == "desktop"
-        else "(not applicable for this platform)",
         "{{HAS_NOTES_JSON}}": "true" if notes_cfg else "false",
         "{{NOTES_JSON_PATH}}": notes_cfg["path"]
         if notes_cfg

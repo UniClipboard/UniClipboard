@@ -53,9 +53,6 @@ func Run(args []string) error {
 	mygo.App.WhenReady(func() {
 		opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: 1100, Height: 720, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
 		var win *mygo.Window
-		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-			windowchrome.Configure(&opts, runtime.GOOS, false)
-		}
 		if runtime.GOOS == "linux" {
 			actions := windowchrome.Actions{
 				Minimize: func() { win.Minimize() },
@@ -89,19 +86,10 @@ func Run(args []string) error {
 				windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
 			})
 		}
-		var offCreated func()
-		if runtime.GOOS == "linux" {
-			offCreated = mygo.App.OnWindowCreated(func(w *mygo.Window) {
-				if offCreated != nil {
-					offCreated()
-					offCreated = nil
-				}
-				windowchrome.ConfigureLinuxWindow(w, false)
-			})
-		}
-		win = mygo.NewWindow(opts)
-		if offCreated != nil {
-			offCreated()
+		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+			win = windowchrome.NewWindow(opts, false)
+		} else {
+			win = mygo.NewWindow(opts)
 		}
 		var quick *desktopui.QuickPreview
 		screen.SetQuickPanelOpener(func(theme string) {

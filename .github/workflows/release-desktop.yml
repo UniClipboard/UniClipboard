@@ -98,7 +98,7 @@ jobs:
     env:
       UNIC_RELEASE_SOURCE_ROOT: ${{ github.workspace }}
       RELEASE_TOOLS: ${{ inputs.source_sha != '' && inputs.source_sha != github.sha && '.release-tools/tools' || 'tools' }}
-      DESKTOP_NOTES: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/desktop-notes.json' || 'release/desktop-notes.json' }}
+      DESKTOP_NOTES: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/desktop-notes.json' || 'dist/github-page/desktop-notes.json' }}
       DESKTOP_TEMPLATE: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/release-template.md' || '.github/release-notes/desktop.md.tmpl' }}
       DESKTOP_SOURCE_ROOT: ${{ inputs.joint && inputs.channel == 'stable' && 'dist/catalogue/source' || '.' }}
     steps:
@@ -209,7 +209,7 @@ jobs:
                   print('::warning::GitHub-generated contributors are unavailable; explicit changelog remains.')
           Path('dist/generated-notes.md').write_text(body, encoding='utf-8')
           PYNOTES
-          python3 "$RELEASE_TOOLS/release/github_desktop.py" draft --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --notes release/desktop-notes.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel "$CHANNEL" --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md
+          python3 "$RELEASE_TOOLS/release/github_desktop.py" draft --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel "$CHANNEL" --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md
       - name: Publish immutable packages and register numbered build
         if: inputs.operation == 'publish'
         env:
@@ -222,7 +222,7 @@ jobs:
           R2_ENDPOINT: ${{ vars.R2_RELEASE_ENDPOINT }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
         run: |
-          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes release/desktop-notes.json --receipt dist/publication.json
+          python3 "$RELEASE_TOOLS/release/desktop_release.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --endpoint "$R2_ENDPOINT" --admin "$RELEASE_ADMIN" --notes "$DESKTOP_NOTES" --receipt dist/publication.json
       - name: Promote exact immutable numbered build
         if: inputs.operation == 'promote'
         env:
@@ -264,7 +264,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PREVIOUS_TAG: ${{ inputs.previous_tag }}
-        run: python3 "$RELEASE_TOOLS/release/github_desktop.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --notes release/desktop-notes.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel alpha --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md --publication dist/publication.json
+        run: python3 "$RELEASE_TOOLS/release/github_desktop.py" publish --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --notes "$DESKTOP_NOTES" --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel alpha --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md --publication dist/publication.json
       - name: Publish promoted page after verified channel read-back
         if: inputs.operation == 'promote'
         env:

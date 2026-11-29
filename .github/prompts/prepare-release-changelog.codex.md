@@ -38,6 +38,7 @@ Generate the end-user changelog for Unic {{PLATFORM}} {{IDENTITY}} ({{CHANNEL}})
 - Do not guess. If you cannot verify the user impact from the allowed commit range, leave it out.
 - If there are no user-visible changes for `{{PLATFORM}}` in the commit range, include a single concise maintenance bullet under `### Fixes` noting general stability improvements.
 - Chinese copy must use natural, idiomatic Simplified Chinese UI terminology rather than literal word-for-word translation.
+- For Desktop, keep each Markdown changelog body within 4,000 UTF-16 code units. Use `### 新功能`, `### 修复`, and `### 破坏性变更` as the corresponding headings in the Chinese changelog.
 
 ## Required file outputs
 

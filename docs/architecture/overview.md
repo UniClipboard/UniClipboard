@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 3520f3a435ad1119604a5fce25d9a380cdc8d429
+verified: 19b87a01c6c99285eb0bdd9a8220a9e444360858
 ---
 # 仓库布局与依赖边界
 
@@ -88,6 +88,8 @@ The composition follows local `main` commit `8dd3796f8bbb6b1e1e07ee352a4e65e4341
 The public native `boardui` package supplies shared controls and source-generated semantic resources. `internal/desktopkit` supplies application-only compositions over those controls and mature mygo behavior primitives. Main GUI, setup, Quick Panel, preview and component demo use one BoardUI content presentation on Windows, macOS and Linux. The former three-skin package, token snapshots and skin selector are removed. Color mode still supports system/light/dark. See [native BoardUI presentation](#native-boardui-presentation).
 
 The main demo keeps its 1100×720 default window and shared history/device/settings model. Desktop history uses the outlined Remix star for the Favorites sidebar, commands and item indicators. The demo keeps synthetic favorites in memory. The production binding persists them in Engine history. Native window decoration, Linux session capability adaptation (`SessionCaps`), rounded ordinary contours with maximized/tiled edge straightening, and reserved caption areas belong to `internal/windowchrome` and the OS host. On macOS, History and Settings own one unified toolbar/traffic-light band at the window top. On Windows and Linux (with `desktop.system_window_frame = false`), History, Settings, and Devices share the same unified single-row Unic application toolbar without an extra title strip, placing fixed trailing controls on Windows and session-adapted host window controls per desktop button layout on Linux. There is no separate application-name title row on ordinary pages. Real system traffic lights remain on macOS; the sidebar and collapsed toolbar clear their native safe area. Setup extends its panel backgrounds to the top; startup retains a padded fallback drag region; native title-bar presentation is hidden by default. Content controls no longer select platform glass surfaces, stroke widths, typography or system-menu styling. In-content Select/action/context menus use the BoardUI presentation; tray/system menus remain native.
+
+On Linux, the Quick Panel list window uses the same `windowchrome` surface setup and clipping as the main window with custom chrome. The panel retains its frameless, fixed-size window options. The attached preview uses a mygo flyout.
 
 Sidebar navigation keeps one caller-owned selection. Selected rows use an elevated neutral surface with primary labels and an accent leading icon (leaving tag swatches and device dots legible), distinct from the subtle neutral hover wash. A quiet 28-DIP chrome button toggles the sidebar without competing with navigation selection. The scroll body pairs a 12-DIP leading margin with a symmetric 12-DIP trailing lane for the 4-DIP translucent overlay scrollbar so row content and counts stay clear. Footer actions stay outside that scroll body under a hairline divider. Navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons (8-DIP circular tag swatches), 2-DIP intra-section gaps, 14-DIP section separation, quiet 24-DIP section commands aligned with row counts, and a label-aligned secondary More row. Built-in content tags default off in the sidebar (opt-in from the tag manager) and sidebar tag labels omit redundant `#` prefixes.
 

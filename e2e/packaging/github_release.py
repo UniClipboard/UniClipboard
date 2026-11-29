@@ -286,8 +286,6 @@ try:
                 str(manifest_path),
                 "--cli-manifest",
                 str(cli_path),
-                "--notes",
-                str(notes),
                 "--source-root",
                 str(source_root),
                 "--output",
@@ -367,6 +365,16 @@ try:
                 and "Independent v2 products." not in body
                 and body.count("All paired devices must use v2.") == 1,
             )
+            notes_attachment = bundle / "desktop-notes.json"
+            check(
+                "new updater notes derive from bilingual Markdown and localize Chinese headings",
+                json.loads(notes_attachment.read_bytes())
+                == {
+                    "en": "### Features\n\n- Detailed English item for build 1. (#101)",
+                    "zh": "### 新功能\n\n- 构建 1 的中文详细条目。 (#101)",
+                },
+            )
+            shutil.copyfile(notes_attachment, out / notes_attachment.name)
             check(
                 "no unsupported mobile links or blanket signing claim",
                 "TestFlight" not in body and "All releases are signed" not in body,
@@ -378,7 +386,8 @@ try:
                 and state["release"]["draft"]
                 and len(state["assets"]) == 33
                 and (bundle / "desktop-cli-manifest.json").read_bytes()
-                == cli_path.read_bytes(),
+                == cli_path.read_bytes()
+                and notes_attachment.read_bytes() == (out / notes_attachment.name).read_bytes(),
             )
             for line in (bundle / "SHA256SUMS.txt").read_text().splitlines():
                 want, name = line.split("  ", 1)
@@ -393,6 +402,16 @@ try:
             writes = state["writes"]
             run("draft")
             check("idempotent draft has no writes", state["writes"] == writes)
+            staged_assets = state["assets"]
+            notes_id, staged_notes = next(
+                (asset_id, asset)
+                for asset_id, asset in staged_assets.items()
+                if asset["name"] == "desktop-notes.json"
+            )
+            state["assets"] = {notes_id: {**staged_notes, "data": notes.read_bytes()}}
+            run("draft", passed=False, error="existing Release attachment byte conflict")
+            check("a lone draft notes attachment cannot replace Markdown", state["writes"] == writes)
+            state["assets"] = staged_assets
             removed_id = next(iter(state["assets"]))
             del state["assets"][removed_id]
             run("draft")
@@ -401,7 +420,7 @@ try:
             check(
                 "no public page without availability receipt", state["release"]["draft"]
             )
-            run("publish", "--publication", str(availability))
+            run("publish", "--publication", str(availability), "--notes", str(notes_attachment))
             check(
                 "alpha publishes prerelease without latest",
                 not state["release"]["draft"]
@@ -601,19 +620,18 @@ try:
                 ROOT / "release/changelogs/desktop/v2.0.0-build.14.zh.md",
                 export15 / "release/changelogs/desktop/v2.0.0-build.14.zh.md",
             )
-            base15 = [
+            base15_without_notes = [
                 "--manifest",
                 m15_path,
                 "--cli-manifest",
                 cli_path,
-                "--notes",
-                notes,
                 "--source-root",
                 export15,
                 "--fixture",
                 "--api-base",
                 base,
             ]
+            base15 = [*base15_without_notes, "--notes", notes]
             state.update(
                 tag=None,
                 release=None,
@@ -806,7 +824,7 @@ try:
             run_custom(
                 [
                     "publish",
-                    *base15,
+                    *base15_without_notes,
                     "--channel",
                     "stable",
                     "--template",

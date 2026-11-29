@@ -1,4 +1,4 @@
-// Package windowchrome owns main-window decoration and caption actions.
+// Package windowchrome owns native window decoration and caption actions.
 package windowchrome
 
 import (
@@ -10,8 +10,21 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
+// NewWindow applies the desktop frame policy before the window is mapped.
+func NewWindow(opts mygo.WindowOptions, systemFrame bool) *mygo.Window {
+	Configure(&opts, runtime.GOOS, systemFrame)
+	if runtime.GOOS == "linux" && !systemFrame {
+		var off func()
+		off = mygo.App.OnWindowCreated(func(win *mygo.Window) {
+			off()
+			configureLinuxWindow(win)
+		})
+		defer off()
+	}
+	return mygo.NewWindow(opts)
+}
+
 // Configure preserves native resize edges while selecting the title-bar policy.
-// The preference is captured once for each main-window creation.
 func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 	opts.TitleBarStyle = mygo.TitleBarHidden
 	opts.HideWindowButtons = (platform == "windows" || platform == "linux") && !system
@@ -20,7 +33,7 @@ func Configure(opts *mygo.WindowOptions, platform string, system bool) {
 	} else if platform == "darwin" {
 		opts.TrafficLightPosition = &mygo.Point{X: 14, Y: 18}
 	} else if platform == "linux" && DetectDisplay(platform) == DisplayX11 && LinuxX11Composited() {
-		// On composited X11 with GTK CSD (enabled in ConfigureLinuxWindow), an ARGB
+		// On composited X11 with GTK CSD (enabled in configureLinuxWindow), an ARGB
 		// transparent surface lets GTK draw rounded corners and drop shadows cleanly
 		// over the compositor/wallpaper. Non-composited X11 keeps an opaque visual
 		// and relies on XShape or straight corners.

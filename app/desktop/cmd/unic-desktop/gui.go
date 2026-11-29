@@ -332,28 +332,14 @@ func runGUI(settings *config.Manager) error {
 		}
 
 		opts := mygo.WindowOptions{Title: desktopProductName, Width: desktopWindowWidth, Height: desktopWindowHeight, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(view)}
-		windowchrome.Configure(&opts, runtime.GOOS, session.windowFrame)
 		if flow.Required() {
 			opts.Width, opts.Height = setupWindowWidth, setupWindowHeight
 		}
 		if runtime.GOOS == "darwin" {
 			mygo.App.Dock.Show()
 		}
-		var offCreated func()
-		if runtime.GOOS == "linux" {
-			offCreated = mygo.App.OnWindowCreated(func(w *mygo.Window) {
-				if offCreated != nil {
-					offCreated()
-					offCreated = nil
-				}
-				windowchrome.ConfigureLinuxWindow(w, session.windowFrame)
-			})
-		}
-		g.win = mygo.NewWindow(opts)
+		g.win = windowchrome.NewWindow(opts, session.windowFrame)
 		updateWindowMainFocused(dir, g.win)
-		if offCreated != nil {
-			offCreated()
-		}
 		g.win.OnShow(func() { reporter.SetAppState("foreground") })
 		g.win.OnHide(func() { reporter.SetAppState("background") })
 		switch runtime.GOOS {
@@ -369,11 +355,6 @@ func runGUI(settings *config.Manager) error {
 			e.PreventDefault()
 			closeOnly = true
 			mygo.App.Quit()
-		})
-		g.win.OnClosed(func() {
-			if runtime.GOOS == "linux" {
-				windowchrome.ClearLinuxWindowShapeCache(g.win)
-			}
 		})
 		if flow.Required() {
 			session.showSetup(false)

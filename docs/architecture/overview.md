@@ -241,6 +241,14 @@ Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
 
+The iOS Keyboard Extension sends captures through the Engine and keeps a
+bounded send queue while it is open. For the current capture, the keyboard
+resends the existing history item once to each peer whose initial relay send
+failed with a retryable error and whose peer session is now connected. It
+checks both operation and device events, so either event can arrive first.
+A manual retry uses up that peer's automatic retry. Closing the keyboard clears
+the queue.
+
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual
 self-hosted relay keys separately in owner-only `mobile-relay-secret` (mode

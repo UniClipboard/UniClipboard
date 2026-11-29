@@ -1926,7 +1926,7 @@ ui-wait listItem 'Toolbar bounds evidence'
 ui-toolbar-contained
 screenshot idle
 [!linux] ui-click button '搜索历史'
-[linux] ui-click comboBox '搜索历史'
+[linux] ui-key CmdOrCtrl+F
 ui-wait comboBox '搜索历史'
 ui-toolbar-contained
 ui-set comboBox '搜索历史' bounds
@@ -1995,7 +1995,7 @@ ui-wait listItem 'Toolbar bounds evidence'
 ui-toolbar-contained
 screenshot idle
 [!linux] ui-click button '搜索历史'
-[linux] ui-click comboBox '搜索历史'
+[linux] ui-key CmdOrCtrl+F
 ui-wait comboBox '搜索历史'
 ui-toolbar-contained
 ui-set comboBox '搜索历史' bounds

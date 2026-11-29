@@ -327,6 +327,10 @@ final class KeyboardViewController: UIInputViewController {
       self?.advanceToNextInputMode()
     }
 
+    editBarView.onDismissKeyboard = { [weak self] in
+      self?.dismissKeyboard()
+    }
+
     previewOverlay.onClose = { [weak self] in
       self?.previewOverlay.dismiss()
     }
@@ -473,8 +477,8 @@ final class KeyboardViewController: UIInputViewController {
     editBarView.configure(
       canUndo: !undoStack.isEmpty,
       returnTitle: strings.returnTitle(for: returnType),
-      showsEditRow: hasFullAccess,
-      showsGlobeBand: needsInputModeSwitchKey,
+      showsEditingKeys: hasFullAccess,
+      showsGlobeButton: needsInputModeSwitchKey,
       strings: strings
     )
   }

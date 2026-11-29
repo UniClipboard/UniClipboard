@@ -193,6 +193,9 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 			var pp *peerProcBackend
 			if isPeer {
 				pp = &peerProcBackend{e: e, id: PluginID(id), implementation: spec.ID, pb: peerAware, bindingID: randHex(32)}
+				if generations, ok := in.Plugin.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && in.Builtin {
+					pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
+				}
 				if aa, ok := in.Plugin.(plugin.PeerAuthorityAware); ok {
 					aa.SetPeerAuthority(pp)
 				}

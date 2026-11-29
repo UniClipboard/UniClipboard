@@ -1,17 +1,21 @@
 name: Dispatch package-manager releases
 on:
-  workflow_run:
-    workflows: [Release CLI and Desktop]
-    types: [completed]
+  workflow_dispatch:
+    inputs:
+      release_run_id:
+        description: Run with a successful Desktop promotion job
+        type: string
+        required: true
+      release_run_attempt:
+        description: Release run attempt
+        type: string
+        required: true
 permissions: {}
 jobs:
   select:
     if: >-
       github.repository == 'UniClipboard/UniClipboard' &&
-      github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'workflow_dispatch' &&
-      github.event.workflow_run.head_repository.full_name == github.repository &&
-      github.event.workflow_run.head_branch == github.event.repository.default_branch
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     permissions:
       actions: read
       contents: read
@@ -27,12 +31,12 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.13'
-      - name: Verify the completed joint release
+      - name: Verify Desktop promotion
         id: selection
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_RUN: ${{ github.event.workflow_run.id }}
-          RELEASE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RELEASE_RUN: ${{ inputs.release_run_id }}
+          RELEASE_ATTEMPT: ${{ inputs.release_run_attempt }}
         run: |
           python tools/release/package_channel.py select --run-id "$RELEASE_RUN" \
             --attempt "$RELEASE_ATTEMPT" --github-output "$GITHUB_OUTPUT"
@@ -53,8 +57,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          RELEASE_RUN: ${{ github.event.workflow_run.id }}
-          RELEASE_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RELEASE_RUN: ${{ inputs.release_run_id }}
+          RELEASE_ATTEMPT: ${{ inputs.release_run_attempt }}
           PACKAGE_CHANNEL: ${{ matrix.channel }}
         run: |
           gh workflow run "release-${PACKAGE_CHANNEL}.yml" --repo "$GITHUB_REPOSITORY" \

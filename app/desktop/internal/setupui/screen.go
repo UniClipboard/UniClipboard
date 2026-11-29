@@ -23,17 +23,26 @@ type completion struct {
 // Screen owns view-thread state. Workers publish bounded updates; they never
 // mutate a view model or run application lifecycle actions.
 type Screen struct {
-	flow       *setupflow.Flow
-	model      Model
-	fields     Fields
-	toasts     desktopkit.ToastStore
-	enter      func()
-	cancel     context.CancelFunc
-	results    chan completion
-	progress   chan v1migration.Progress
-	detections chan detection
-	closeAfter func()
+	flow                  *setupflow.Flow
+	model                 Model
+	fields                Fields
+	toasts                desktopkit.ToastStore
+	enter                 func()
+	cancel                context.CancelFunc
+	results               chan completion
+	progress              chan v1migration.Progress
+	detections            chan detection
+	closeAfter            func()
+	leadingWindowControls func(*ui.Context)
+	decorateRoot          func(*ui.Context, ui.Element)
 }
+
+// SetWindowChrome configures optional leading caption controls and root corner/border framing.
+func (s *Screen) SetWindowChrome(leading func(*ui.Context), decorate func(*ui.Context, ui.Element)) {
+	s.leadingWindowControls = leading
+	s.decorateRoot = decorate
+}
+
 type detection struct {
 	source string
 	found  bool
@@ -169,6 +178,8 @@ func (s *Screen) View(c *ui.Context, windowControls func(*ui.Context)) {
 	model := s.model
 	model.Toasts = &s.toasts
 	model.WindowControls = windowControls
+	model.LeadingWindowControls = s.leadingWindowControls
+	model.DecorateRoot = s.decorateRoot
 	Render(c, model, &s.fields, Actions{
 		Begin: s.begin, Redetect: func() { s.detect("") }, Pick: s.pick,
 		Start: func() { s.start(nil) }, Unlock: func() { s.start([]byte(s.fields.Passphrase)) },

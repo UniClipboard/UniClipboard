@@ -350,17 +350,20 @@ try:
                         f"blob/{'a' * 40}/release/changelogs/desktop/v2.0.0-build.1.zh.md",
                         "Updater Notes JSON",
                         "App Installation",
-                        "CLI Downloads",
+                        "Bundled CLI and service",
                         "Verification",
                         "New Contributors",
                         "@example",
-                        "cli/v2.0.0-build.2",
+                        "2.0.0-build.2",
+                        "https://www.npmjs.com/package/@uniclipboard/cli",
+                        "desktop-cli-manifest.json",
                         "v1.6.2",
                         manifest["cli_manifest_sha256"],
                     ]
                 )
                 and "{{CLI_SHA256}}" not in body
                 and "## v2.0.0-build.1 (desktop)" not in body
+                and "npm install -g @uniclipboard/cli@" not in body
                 and "Independent v2 products." not in body
                 and body.count("All paired devices must use v2.") == 1,
             )
@@ -373,7 +376,9 @@ try:
                 "draft stages exact source and all attachments",
                 state["tag"] == "a" * 40
                 and state["release"]["draft"]
-                and len(state["assets"]) == 32,
+                and len(state["assets"]) == 33
+                and (bundle / "desktop-cli-manifest.json").read_bytes()
+                == cli_path.read_bytes(),
             )
             for line in (bundle / "SHA256SUMS.txt").read_text().splitlines():
                 want, name = line.split("  ", 1)
@@ -391,7 +396,7 @@ try:
             removed_id = next(iter(state["assets"]))
             del state["assets"][removed_id]
             run("draft")
-            check("interrupted draft resumes missing asset", len(state["assets"]) == 32)
+            check("interrupted draft resumes missing asset", len(state["assets"]) == 33)
             run("publish", passed=False, error="receipt is missing")
             check(
                 "no public page without availability receipt", state["release"]["draft"]
@@ -576,7 +581,9 @@ try:
                 .replace(
                     "{{CHANGELOG_FILES_SECTION}}",
                     "**Changelog Files**: [English and Chinese notes]({{NOTES_URL}})",
-                ),
+                )
+                .replace("## Bundled CLI and service", "## CLI Downloads")
+                .replace("{{BUNDLED_CLI_SECTION}}", "{{CLI_INSTALLER_TABLE}}"),
                 encoding="utf-8",
             )
             export15 = temp / "export15"

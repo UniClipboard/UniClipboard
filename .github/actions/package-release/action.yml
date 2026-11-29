@@ -1,11 +1,11 @@
 name: Prepare package-manager release
-description: Verify a successful joint release and render exact package definitions
+description: Verify Desktop promotion and render exact package definitions
 inputs:
   run-id:
-    description: Successful joint release run ID
+    description: Run with a successful Desktop promotion job
     required: true
   run-attempt:
-    description: Joint release attempt
+    description: Release run attempt
     required: true
   channel:
     description: Package manager identifier

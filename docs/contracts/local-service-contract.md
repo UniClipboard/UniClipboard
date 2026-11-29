@@ -389,10 +389,7 @@ It is a GUI creation preference, not a service restart requirement. The service
 never adds this key to `restart_required`. Desktop captures the saved value when
 creating its main window and compares subsequent saves with that window baseline.
 Close and reopen GUI to apply a change without restarting tray or service.
-Windows, Linux and macOS expose the same preference. A true value uses the normal
-native title bar and buttons. Windows false uses custom controls within the
-existing application toolbar, with a minimal fallback only on pages without that
-toolbar. This field never adds a graphical dependency to the service.
+Windows, Linux and macOS expose the same preference (labeled `"使用系统原生边框"`). A `true` value uses the OS/window-manager single native title bar and frame buttons. When `false`, Windows places fixed trailing controls inside the shared single-row Unic application toolbar with a minimal unpadded fallback only on pages without that toolbar; Linux uses host-managed controls adapted to the session layout inside the same unified toolbar, with a padded minimal fallback on pages without that toolbar; macOS embeds native traffic lights over the same top toolbar band. This field never adds a graphical dependency to the service.
 
 ## Desktop tray icon preference
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Select a successful joint release and prepare one package channel."""
+"""Prepare package channels from verified product publication jobs."""
 
 import argparse
 import json
@@ -12,7 +12,7 @@ from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 import joint_plan as joint  # noqa: E402
-from channels import render  # noqa: E402
+from channels import homebrew_formula, render  # noqa: E402
 from joint_plan import API, PREFIX, PUBLIC, REPO, GitHub, cli, desktop  # noqa: E402
 
 
@@ -37,7 +37,7 @@ def get_jobs(path):
     return [job for page in pages for job in page["jobs"]]
 
 
-def selection(gh, run_id, attempt, path):
+def product_job(gh, run_id, attempt, name):
     if not all(re.fullmatch(r"[1-9][0-9]*", value) for value in (run_id, attempt)):
         raise ValueError("expected a numeric joint run ID and attempt")
     run = gh.api("GET", f"{PREFIX}/actions/runs/{run_id}/attempts/{attempt}")
@@ -47,74 +47,58 @@ def selection(gh, run_id, attempt, path):
         or run["event"] != "workflow_dispatch"
         or run["head_repository"]["full_name"] != REPO
         or run["head_branch"] != default_branch
-        or run["status"] != "completed"
-        or run["conclusion"] != "success"
     ):
-        raise ValueError("expected a successful joint release on the default branch")
-    # Re-running failed jobs can reuse the successful promotion and npm
-    # receipts from an earlier attempt of this same run.
-    jobs = get_jobs(
-        f"{PREFIX}/actions/runs/{run_id}/attempts/{attempt}/jobs?per_page=100"
-    )
-    verified = [
+        raise ValueError("expected a canonical release run on the default branch")
+    # A rerun can reuse jobs from earlier attempts. Select the latest execution
+    # up to the requested attempt, even when the other product is still running.
+    jobs = get_jobs(f"{PREFIX}/actions/runs/{run_id}/jobs?filter=all&per_page=100")
+    matching = [
         job
         for job in jobs
-        if job["name"] == "Verify both release results"
-        and job["conclusion"] == "success"
+        if job["name"] == name and job["run_attempt"] <= int(attempt)
     ]
-    if not verified:
-        # The attempt endpoint can omit jobs that an unsuccessful prior attempt reused.
-        current = gh.api("GET", f"{PREFIX}/actions/runs/{run_id}")
-        if current["run_attempt"] != int(attempt):
-            raise ValueError(
-                "cannot resolve jobs for a superseded joint release attempt"
+    if matching:
+        newest = max(job["run_attempt"] for job in matching)
+        [job] = [job for job in matching if job["run_attempt"] == newest]
+        if job["conclusion"] == "success":
+            # GitHub can copy a reused job into a new attempt with a new ID
+            # and attempt number. Its execution timestamps still point to
+            # the original job that uploaded the attempt-named artifact.
+            return min(
+                item["run_attempt"]
+                for item in matching
+                if item["conclusion"] == "success"
+                and item["started_at"] == job["started_at"]
+                and item["completed_at"] == job["completed_at"]
             )
-        jobs = get_jobs(f"{PREFIX}/actions/runs/{run_id}/jobs?per_page=100")
-        verified = [
-            job
-            for job in jobs
-            if job["name"] == "Verify both release results"
-            and job["conclusion"] == "success"
+    return None
+
+
+def download_receipt(run_id, prefix, attempt, path):
+    cli.run(
+        [
+            "gh",
+            "run",
+            "download",
+            run_id,
+            "--repo",
+            REPO,
+            "--name",
+            f"{prefix}-{attempt}",
+            "--dir",
+            str(path),
         ]
-    if not verified:
+    )
+
+
+def selection(gh, run_id, attempt, path):
+    success = product_job(
+        gh, run_id, attempt, "Advance and verify Desktop channel / deliver"
+    )
+    if success is None:
         return None
-    for job_name, prefix in (
-        ("Advance and verify Desktop channel / deliver", "desktop-delivery-promote"),
-        ("Publish CLI to npm", "cli-publication-receipt"),
-    ):
-        matched = [
-            job
-            for job in jobs
-            if job["name"] == job_name and job["conclusion"] == "success"
-        ]
-        if (
-            not matched
-            and run["run_attempt"]
-            == gh.api("GET", f"{PREFIX}/actions/runs/{run_id}")["run_attempt"]
-        ):
-            latest = get_jobs(f"{PREFIX}/actions/runs/{run_id}/jobs?per_page=100")
-            matched = [
-                job
-                for job in latest
-                if job["name"] == job_name and job["conclusion"] == "success"
-            ]
-        [job] = matched
-        artifact = f"{prefix}-{job['run_attempt']}"
-        cli.run(
-            [
-                "gh",
-                "run",
-                "download",
-                run_id,
-                "--repo",
-                REPO,
-                "--name",
-                artifact,
-                "--dir",
-                str(path / prefix),
-            ]
-        )
     path = path / "desktop-delivery-promote"
+    download_receipt(run_id, "desktop-delivery-promote", success, path)
     manifest = path / "catalogue/release-manifest.json"
     m = cli.read_json(manifest)
     digest = cli.digest(manifest)
@@ -139,14 +123,6 @@ def selection(gh, run_id, attempt, path):
     if channel == "stable" and release["prerelease"]:
         raise ValueError("stable Desktop release is still a prerelease")
     verify_asset(release, manifest.name, digest, manifest.stat().st_size)
-    npm = cli.read_json(path.parent / "cli-publication-receipt/publication.json")
-    if (
-        npm["status"] != "available"
-        or npm["fixture"] is not False
-        or npm["channel"] != channel
-        or npm["manifest_sha256"] != m["cli_manifest_sha256"]
-    ):
-        raise ValueError("npm publication receipt differs from the Desktop CLI lock")
     return channel, tag, manifest, m, release
 
 
@@ -210,30 +186,6 @@ def prepare(gh, args, work, selected):
         )
         files.append(directory / asset["file"])
 
-    cli_path = None
-    if args.channel == "homebrew-tap":
-        npm = cli.read_json(work / "cli-publication-receipt/publication.json")
-        cli_tag = "cli/v" + cli.identity(npm)
-        directory = work / "cli"
-        cli_release = joint.published_release(gh, cli_tag)
-        joint.release_assets(cli_tag, directory, "release-manifest.json")
-        cli_path = directory / "release-manifest.json"
-        if cli.digest(cli_path) != m["cli_manifest_sha256"]:
-            raise ValueError("Homebrew Formula requires the exact Desktop CLI lock")
-        verify_asset(
-            cli_release,
-            cli_path.name,
-            m["cli_manifest_sha256"],
-            cli_path.stat().st_size,
-        )
-        locked = cli.validate_manifest(cli_path)
-        if not locked["source_clean"] or cli_tag != "cli/v" + cli.identity(locked):
-            raise ValueError("released CLI manifest identity mismatch")
-        joint.check_product_ref(gh, cli_tag, locked["source_sha"])
-        for asset in locked["packages"]:
-            if asset.get("target", "").startswith("darwin-"):
-                verify_asset(cli_release, asset["file"], asset["sha256"])
-                joint.release_assets(cli_tag, directory, asset["file"])
     base = f"https://github.com/{REPO}/releases/download/{quote(tag, safe='')}"
     output = Path(args.output).resolve()
     render(
@@ -243,7 +195,7 @@ def prepare(gh, args, work, selected):
             output=output,
             channel=args.channel,
             development=False,
-            cli_manifest=cli_path,
+            cli_manifest=None,
             stable=channel == "stable",
             release_channel=channel,
             release_date=release["published_at"][:10],
@@ -265,9 +217,63 @@ def prepare(gh, args, work, selected):
     print(f"{args.channel}: {tag}, {channel}, publish={live}")
 
 
+def prepare_formula(gh, args, work):
+    success = product_job(gh, args.run_id, args.attempt, "Publish CLI to npm")
+    if success is None:
+        raise ValueError("expected a verified CLI publication job")
+    download_receipt(args.run_id, "cli-publication-receipt", success, work)
+    receipt = cli.read_json(work / "publication.json")
+    channel = receipt["channel"]
+    if (
+        receipt["product"] != "cli"
+        or channel not in {"alpha", "stable"}
+        or receipt["status"] != "available"
+        or receipt["fixture"] is not False
+    ):
+        raise ValueError("expected a public CLI publication receipt")
+    tag = "cli/v" + cli.identity(receipt)
+    release = joint.published_release(gh, tag)
+    directory = work / "cli"
+    joint.release_assets(tag, directory, "release-manifest.json")
+    manifest_path = directory / "release-manifest.json"
+    manifest = cli.validate_manifest(manifest_path)
+    digest = receipt["manifest_sha256"]
+    if cli.digest(manifest_path) != digest or not manifest["source_clean"]:
+        raise ValueError("Homebrew Formula requires the verified CLI manifest")
+    if tag != "cli/v" + cli.identity(manifest):
+        raise ValueError("released CLI manifest identity mismatch")
+    joint.check_product_ref(gh, tag, manifest["source_sha"])
+    verify_asset(release, manifest_path.name, digest, manifest_path.stat().st_size)
+    for package in manifest["packages"]:
+        if package.get("target", "").startswith("darwin-"):
+            verify_asset(release, package["file"], package["sha256"])
+            joint.release_assets(tag, directory, package["file"])
+
+    output = Path(args.output)
+    output.mkdir(parents=True)
+    (output / "uniclipboard.rb").write_text(homebrew_formula(manifest_path))
+    (output / "release-manifest.json").write_bytes(manifest_path.read_bytes())
+    with args.github_output.open("a", encoding="utf-8") as stream:
+        print(
+            f"publish={str(args.publish and channel == 'stable').lower()}", file=stream
+        )
+        print(f"tag={tag}", file=stream)
+        print(f"version={manifest['version']}", file=stream)
+        print(f"build={manifest['build_number']}", file=stream)
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("operation", choices=("select", "prepare", "check-current"))
+    p.add_argument(
+        "operation",
+        choices=(
+            "select",
+            "prepare",
+            "prepare-formula",
+            "check-current",
+            "check-cli-current",
+        ),
+    )
     p.add_argument("--run-id")
     p.add_argument("--attempt")
     p.add_argument("--channel", choices=INPUTS)
@@ -280,9 +286,22 @@ def main():
     if args.operation == "check-current":
         check_current(args.track, cli.read_json(args.manifest))
         return
+    if args.operation == "check-cli-current":
+        for package in cli.validate_manifest(args.manifest)["packages"]:
+            data = cli.registry_get("https://registry.npmjs.org", package["name"])
+            remote = data.get("versions", {}).get(package["version"], {})
+            if (
+                data.get("dist-tags", {}).get("latest") != package["version"]
+                or remote.get("dist", {}).get("integrity") != package["integrity"]
+            ):
+                raise ValueError("Stable npm selection changed: " + package["name"])
+        return
     gh = GitHub(API)
     with TemporaryDirectory(prefix="unic-package-release-") as temp:
         work = Path(temp)
+        if args.operation == "prepare-formula":
+            prepare_formula(gh, args, work)
+            return
         selected = selection(gh, args.run_id, args.attempt, work)
         if args.operation == "select":
             with args.github_output.open("a", encoding="utf-8") as stream:
@@ -292,7 +311,7 @@ def main():
                     file=stream,
                 )
         elif selected is None:
-            raise ValueError("standalone CLI release has no Desktop packages")
+            raise ValueError("expected a verified Desktop promotion job")
         else:
             prepare(gh, args, work, selected)
 

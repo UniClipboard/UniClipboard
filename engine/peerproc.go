@@ -27,6 +27,8 @@ type peerProcBackend struct {
 	pb             plugin.PeerBackend
 	bindingID      string
 
+	supportsRuntimeGeneration bool
+
 	pm   sync.Mutex // serializes pushes and guards the rest
 	rev  uint64
 	last rpc.SyncState // the last state the backend confirmed (Revision zeroed)
@@ -40,6 +42,9 @@ type peerProcBackend struct {
 	q        map[string]*peerQueue
 	rx       rxState
 	stateRev uint64 // the revision the backend confirmed last
+
+	// Highest generation successfully published for an authorized peer.
+	peerRuntimeGenerations map[string]uint64 // guarded by am
 }
 
 func (b *peerProcBackend) ID() PluginID        { return b.id }

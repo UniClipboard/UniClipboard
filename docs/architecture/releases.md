@@ -58,7 +58,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 1c3658edb79cf2fe60f4ff34991e2d1ea18092e4
+verified: 81cc15d171eee871f15ad3a7d0767a47c5a94b1e
 ---
 # Product builds and CLI releases
 
@@ -149,9 +149,7 @@ independently re-verifies ancestry against the workflow run HEAD). This keeps
 channel dispatch while preventing concurrent merges to `main` from breaking or
 altering an in-flight release.
 
-Reusable Desktop build, delivery, and legacy upgrade workflows use the
-validated `source_sha` from the joint caller. A standalone dispatch that
-supplies `expected_source` must match the dispatched commit.
+Desktop builds and legacy upgrade verification use the validated `source_sha`. Joint release control scripts use the workflow revision when the selected product source is an older commit. They retain the selected product source and metadata for compatibility checks and keep historical release page templates. A standalone Desktop dispatch that supplies `expected_source` must match the dispatched commit.
 
 The Desktop publication and promotion calls grant `actions: write` so GitHub
 can validate the reusable workflow's standalone mirror job. Joint calls skip
@@ -164,20 +162,9 @@ reservations and, for CLI, every published npm platform version. The configured
 number is a floor for that version. A retry restores the saved plan. The plan
 supplies metadata to the build jobs without editing the checkout.
 
-The planner checks the newest eligible published CLI against all six Desktop
-targets. It pins the exact compatible CLI manifest or reserves a new CLI build
-from the selected source when shared source hashes differ. Recovery verifies
-the pinned digest or the original source and generated metadata. Signed
-Desktop construction must succeed before the workflow publishes the CLI to
-npm. Desktop preparation checks the CLI lock, package integrity and shared
-source again before starting native jobs. Each target also checks those inputs
-during staging.
-The Windows installer lifecycle fixture uses the same lock as the production
-installer and changes only the fixture build number.
-After npm publication, the workflow publishes the Desktop candidate, stages the
-legacy upgrade after all twelve native receipts pass, and promotes Desktop
-using the channel revision from the staging receipt. The verified Alpha
-selection is stored under `joint-release/published/`.
+The planner checks the newest eligible CLI build record against all six Desktop targets. It pins the exact compatible CLI manifest or reserves a new CLI build from the selected source when shared source hashes differ. Allocation of a new CLI build includes the npm version inventory. Recovery verifies the pinned digest or the original source and generated metadata. Desktop preparation checks the CLI lock, package integrity and shared source. Each target also checks those inputs during staging. The Windows installer lifecycle fixture uses the same lock as the production installer and changes only the fixture build number.
+
+Once the CLI build is available, the workflow stages its immutable build record alongside Desktop construction. The CLI and Desktop publication jobs use the exact recorded manifest digest. The CLI job publishes to npm and verifies its own public availability. The Desktop job publishes its catalogue, verifies all twelve legacy native upgrade receipts and promotes Desktop using the channel revision from the legacy staging receipt. The verified Alpha selection is stored under `joint-release/published/`.
 
 After native acceptance, run **Record Desktop native acceptance** with the
 exact Alpha build identity and the three platform receipts. The workflow
@@ -186,26 +173,13 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-Stable chooses the highest accepted Desktop build for the requested version.
-It pins that selection for the run and checks the public origin receipt,
-GitHub attachments, native receipts and exact published npm integrity before
-promotion. It fails when there is no accepted candidate. The workflow promotes
-the existing npm versions to `latest` and uses the original Desktop catalogue,
-release notes and signed assets to advance the Stable feed. It verifies both
-channels after changing them. Desktop promotion uses a channel revision and
-rejects a downgrade.
+Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies the public origin receipt, GitHub attachments and native acceptance before promotion. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
-The same Actions run displays CLI construction and publication, Desktop
-construction and publication, legacy acceptance and Desktop promotion.
-Its artifacts hold the exact Desktop CLI lock and the publication receipts.
-Re-run failed jobs to reuse the successful build jobs and their artifacts.
-Recovering a CLI candidate skips CLI construction and still starts Desktop
-construction. The final joint result requires successful CLI publication and
-successful Desktop channel verification.
+The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
 ### Package-manager distribution
 
-After a successful joint release on the default branch, `dispatch-package-releases.yml` dispatches eleven independent workflows. The workflows use the completed run ID and attempt, the verified promotion and npm receipts, and the exact GitHub release asset hashes. Standalone CLI publication stays in the npm path.
+After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
@@ -298,17 +272,17 @@ The registered CLI build entry can also call `native-desktop-acceptance.yml` to 
 
 ### Desktop delivery controller
 
-`tools/release/desktop_release.py` acquires six-target candidates only from a successful canonical repository build, checks package/source provenance and assembles the complete 22-artifact catalogue. Production assembly requires native executable identity, macOS code signatures, Apple notarization and native updater signatures. Windows payloads and installers may be unsigned Authenticode for both alpha and stable. Their `signed`, `payload_signed` and `container_signed` fields remain false; release pages explicitly declare unsigned Windows. Test certificates never establish production signing. Raw Ed25519 updater signatures remain mandatory for every updater archive. The publication command also verifies npm availability of the locked CLI set.
+`tools/release/desktop_release.py` acquires six-target candidates only from a successful canonical repository build, checks package/source provenance and assembles the complete 22-artifact catalogue. Production assembly requires native executable identity, macOS code signatures, Apple notarization and native updater signatures. Windows payloads and installers may be unsigned Authenticode for both alpha and stable. Their `signed`, `payload_signed` and `container_signed` fields remain false; release pages explicitly declare unsigned Windows. Test certificates never establish production signing. Raw Ed25519 updater signatures remain mandatory for every updater archive. The publication command verifies the exact locked CLI manifest.
 
 The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. The current 512 MiB registration limit applies to this updater set. All other formats remain downloadable immutable objects. Registration does not change a channel.
 
-Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. Stable also verifies that all seven packages in the locked CLI manifest have matching npm integrity and that each npm `latest` tag selects the locked version. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
+Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
 
 ### GitHub Desktop Release pages
 
 `tools/release/github_desktop.py` adapts the v1 Release template to independent numbered Desktop builds. The template is `.github/release-notes/desktop.md.tmpl`. It extracts detailed English and Chinese items from the fixed candidate source commit `m["source_sha"]` (`release/changelogs/desktop/v<version>-build.<number>.md` and `.zh.md`, falling back only to the same-version `release/products.toml` build number `<= m["build_number"]` when an earlier failed attempt shifted the build number), expands English items, folds Chinese items under `<details><summary>中文变更日志</summary>`, and links `Changelog Files` to both `blob/<source_sha>/...` Markdown files and the `desktop-notes.json` attachment. `desktop-notes.json` remains an independent updater summary and is no longer duplicated into the release page body. Mobile download claims remain outside this Desktop page.
 
-The tag is `desktop/v<version>-build.<number>` and points to the accepted candidate source, independently of the CLI tag. Draft staging attaches the 22 native files, six raw updater signatures, the immutable catalogue, bilingual notes, reproducible page context (`release-page.json`, schema 1) and `SHA256SUMS.txt` (32 attachments). Existing bytes and tag identity must match. Missing draft assets can resume. Extra or changed assets fail. Every new upload is downloaded and hashed before accepting staging. Later staging and publication compare GitHub's SHA-256 metadata with the accepted catalogue and page files. An asset without a digest still requires full-byte read-back. Published releases cannot repair missing assets or downgrade from stable to alpha. A Git checkout `--source-root` missing the `m["source_sha"]` commit fails closed rather than reading the checkout working tree, while `tools/release/joint_plan.py fetch-stable` expects a fresh `--output` directory (matching the ephemeral CI runner and shared `release_assets()` downloader) and exports `source/` via `export_source()` by staging the historical `release/products.toml` and bilingual Markdown in a fresh temporary directory stamped with `.source-commit` and swapping `source/` only on success (leaving existing state intact with no leftover staging files on failure). For pre-migration pages whose `source_sha` held the legacy template (`{{NOTES_URL}}`), `github_desktop.py` deterministically matches either the unbackfilled legacy body or the pinned `LEGACY_BACKFILL_TEMPLATE` reconstruction without relaxing arbitrary body validation; `update-body` preserves the first `before.json` snapshot, re-verifies live release state against that initial baseline after slow attachment checks and before each retry (reading back without re-writing if the target body is already live, refusing to overwrite if an operator restored the legacy body after initial read, and acknowledging that GitHub Releases `PATCH` has no server-side atomic CAS), and sends a single-key `{"body": ...}` PATCH.
+The tag is `desktop/v<version>-build.<number>` and points to the accepted candidate source, independently of the CLI tag. Draft staging attaches the 22 native files, six raw updater signatures, the immutable catalogue, bilingual notes, reproducible page context (`release-page.json`, schema 1) and `SHA256SUMS.txt`. New releases also attach `desktop-cli-manifest.json` with the locked CLI manifest. Historical releases keep their original 32 attachments. Existing bytes and tag identity must match. Missing draft assets can resume. Extra or changed assets fail. Every new upload is downloaded and hashed before accepting staging. Later staging and publication compare GitHub's SHA-256 metadata with the accepted catalogue and page files. An asset without a digest still requires full-byte read-back. Published releases cannot repair missing assets or downgrade from stable to alpha. A Git checkout `--source-root` missing the `m["source_sha"]` commit fails closed rather than reading the checkout working tree, while `tools/release/joint_plan.py fetch-stable` expects a fresh `--output` directory (matching the ephemeral CI runner and shared `release_assets()` downloader) and exports `source/` via `export_source()` by staging the historical `release/products.toml` and bilingual Markdown in a fresh temporary directory stamped with `.source-commit` and swapping `source/` only on success (leaving existing state intact with no leftover staging files on failure). For pre-migration pages whose `source_sha` held the legacy template (`{{NOTES_URL}}`), `github_desktop.py` deterministically matches either the unbackfilled legacy body or the pinned `LEGACY_BACKFILL_TEMPLATE` reconstruction without relaxing arbitrary body validation; `update-body` preserves the first `before.json` snapshot, re-verifies live release state against that initial baseline after slow attachment checks and before each retry (reading back without re-writing if the target body is already live, refusing to overwrite if an operator restored the legacy body after initial read, and acknowledging that GitHub Releases `PATCH` has no server-side atomic CAS), and sends a single-key `{"body": ...}` PATCH.
 
 The existing delivery workflow supports `github-draft`, `publish` and `promote`. It stages or verifies the page before origin/channel mutation. Alpha pages become public prereleases only after origin publication read-back. Stable publication leaves a draft until verified stable promotion, then marks the page as the latest Desktop release. The page context restores the original comparison tag/contributors across workflows. Local `preview --development` produces reviewable files without creating a page; remote operations retain all production signing gates.
 
@@ -387,7 +361,7 @@ Every PR-triggered workflow declares explicit path filters so unrelated changes 
 
 `tools/ci/pr_changes_test.py` verifies both the `pr-checks.yml` job classifier and the workflow `paths:` trigger matrix against representative PR file sets.
 
-`release-cli.yml` supports alpha and direct stable publication. When `candidate_run_id` is supplied, the publish job acquires the canonical candidate directly. Otherwise the workflow checks for a durable record for the selected version/build and restores its exact package files when it exists. It awaits the reusable build when no record exists. It stages the manifest and packages in a draft GitHub release before publishing to npm. The product tag is `cli/v<version>-build.<number>` and must reference the accepted source SHA. Existing assets are compared and never overwritten. Incomplete staging fails before npm publication, and recovery requires the original candidate artifacts.
+`release-cli.yml` supports alpha and direct stable publication. When `candidate_run_id` is supplied, the CLI record job acquires the canonical candidate directly. Otherwise the workflow checks for a durable record for the selected version/build and restores its exact package files when it exists. It awaits the reusable build when no record exists. It stages the manifest and packages in a draft GitHub release before publishing to npm. The product tag is `cli/v<version>-build.<number>` and must reference the accepted source SHA. Existing assets are compared and never overwritten. Incomplete staging fails before npm publication, and recovery requires the original candidate artifacts.
 
 Public npm operations require clean source, GitHub Actions OIDC and npm with dist-tag OIDC support. Every package must authorize the exact release and promotion workflow identities. Packages may require an initial owner-controlled bootstrap before trusted publishing can be configured. Configuration is a deployment prerequisite, not proof supplied by local acceptance.
 
@@ -403,7 +377,7 @@ Retries preserve exact identity and reject integrity conflicts. An older build c
 
 ### Alpha release timing and caches
 
-Once the signed CLI candidate is locked, run Release CLI with `candidate_run_id` alongside the canonical Desktop distribution build. Desktop GitHub draft staging can start when the Desktop build succeeds. Desktop origin publication waits for the exact locked npm set. Legacy Alpha upgrade acceptance consumes that registered build before its Alpha channel promotion. Start timing at the first release workflow dispatch, including the CLI distribution build when it is part of that release. Stop after both the public npm Alpha tag and the public Desktop Alpha feed pass read-back. Include runner queue time, retries and required upgrade acceptance in the P95 target of under 20 minutes.
+Once the signed CLI candidate is locked, the joint workflow runs CLI delivery and Desktop construction concurrently. Desktop publishes after its own build and signature checks. Legacy Alpha upgrade acceptance consumes that registered build before Desktop promotion. Start timing each product at the first relevant release dispatch, including a shared CLI build when needed. Stop each timer at its public read-back. The joint timer ends at the later result. Include runner queue time, retries and required upgrade acceptance in the P95 target of under 20 minutes.
 
 CLI assembly, publication and promotion share the pinned npm download cache. Desktop delivery uses the pip cache keyed by its requirements. Linux Desktop packaging restores downloads per target and tool lock, reusing entries for unchanged SHA-256 values. The installer checks every download against the current lock, including cache hits, and replaces corrupt entries with verified bytes. Publication still uses the accepted immutable candidates and destination read-back.
 
@@ -459,4 +433,4 @@ Exact interface requirements are in the [release contract](../contracts/release-
 ## Accepted CLI acquisition
 
 `tools/release/cli_candidate.py` acquires the exact `cli-npm-candidate` artifact from a successful canonical Build CLI run in this repository. It checks workflow identity, source SHA, product identity, the complete declared matrix, native receipts and package SHA-256/SHA-512 before changing a Desktop lock. `--require-macos-signing` rejects unsigned macOS component builds.
-The optional `cli_artifact_run_id` records the immutable acquisition source for pre-publication construction. It does not establish npm availability or satisfy the stable Desktop gate.
+The optional `cli_artifact_run_id` records the immutable acquisition source for pre-publication construction. Desktop channel promotion requires its own delivery and acceptance evidence.

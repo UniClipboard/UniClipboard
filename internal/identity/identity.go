@@ -6,6 +6,7 @@
 package identity
 
 import (
+	"cmp"
 	"crypto/ecdh"
 	"crypto/ed25519"
 	"crypto/hmac"
@@ -55,6 +56,9 @@ var (
 const (
 	MaxHello   = 128
 	MaxBinding = 256
+
+	RuntimeGenerationVersion = 2
+	runtimeGenerationOffset  = 24
 )
 
 func field(b []byte) []byte {
@@ -245,6 +249,36 @@ func NewHello(pk []byte) (Hello, error) {
 		return Hello{}, err
 	}
 	return Hello{Versions: append([]byte(nil), Versions...), PK: pk, Nonce: n}, nil
+}
+
+// NewRuntimeHello adds a run generation to the signed Hello while keeping its
+// original layout. Other implementations can still negotiate version 1.
+func NewRuntimeHello(pk []byte, generation uint64) (Hello, error) {
+	h, err := NewHello(pk)
+	if err != nil || generation == 0 {
+		return h, err
+	}
+	h.Versions = append(h.Versions, RuntimeGenerationVersion)
+	binary.BigEndian.PutUint64(h.Nonce[runtimeGenerationOffset:], generation)
+	return h, nil
+}
+
+// RuntimeGeneration reads the generation only when the peers negotiated its
+// identity version. The caller must verify the transcript before using it.
+func (h Hello) RuntimeGeneration(version byte) uint64 {
+	if version != RuntimeGenerationVersion {
+		return 0
+	}
+	return binary.BigEndian.Uint64(h.Nonce[runtimeGenerationOffset:])
+}
+
+// CompareRuntimeGeneration gives priority to a newer authenticated generation.
+// A missing generation leaves the choice to the ordinary session election.
+func CompareRuntimeGeneration(candidate, current uint64) int {
+	if candidate == 0 || current == 0 {
+		return 0
+	}
+	return cmp.Compare(candidate, current)
 }
 
 // Encode is the canonical wire form: u8(n) || versions || pk || nonce.

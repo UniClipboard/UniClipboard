@@ -85,6 +85,15 @@ type ToolbarMetrics struct {
 
 // ToolbarLayout computes deterministic toolbar width metrics shared by SplitView and its callers.
 func ToolbarLayout(c *ui.Context, contentScale, sidebarWidth float32, hasHostTrailing bool) ToolbarMetrics {
+	hostTrailingW := float32(0)
+	if hasHostTrailing {
+		hostTrailingW = 144
+	}
+	return ToolbarLayoutWithHost(c, contentScale, sidebarWidth, 0, hostTrailingW)
+}
+
+// ToolbarLayoutWithHost computes toolbar width metrics accounting for leading and trailing host window controls.
+func ToolbarLayoutWithHost(c *ui.Context, contentScale, sidebarWidth, hostLeadingW, hostTrailingW float32) ToolbarMetrics {
 	w, _ := c.Size()
 	if contentScale > 0 {
 		w /= contentScale
@@ -96,13 +105,13 @@ func ToolbarLayout(c *ui.Context, contentScale, sidebarWidth float32, hasHostTra
 	padRight := float32(16)
 	if integratedCaption {
 		padLeft = max(16, caption.Left+48-sidebarWidth)
+	} else if hostLeadingW > 0 {
+		padLeft = 8
 	}
-	hostTrailingW := float32(0)
-	if hasHostTrailing {
+	if hostTrailingW > 0 {
 		padRight = 8
-		hostTrailingW = 144
 	}
-	avail := max(0, contentW-padLeft-padRight-hostTrailingW)
+	avail := max(0, contentW-padLeft-padRight-hostLeadingW-hostTrailingW)
 	return ToolbarMetrics{
 		AvailWidth:  avail,
 		Compact:     avail < ToolbarCompactWidth,
@@ -155,6 +164,11 @@ type SplitViewProps struct {
 	Toolbar func()
 	// ToolbarTrailing holds host-supplied controls after application commands.
 	ToolbarTrailing func()
+	// ToolbarLeadingControls holds host-supplied controls at the leading edge
+	// of the top bar (for Linux layouts placing window buttons on the left).
+	ToolbarLeadingControls func()
+	// HostLeadingWidth and HostTrailingWidth supply exact host control clearances.
+	HostLeadingWidth, HostTrailingWidth float32
 	// DetailOpen is the explicit detail navigation: below SinglePaneWidth the list and the
 	// detail share one pane and a back button (labelled BackLabel) closes the detail. Pass the
 	// same pointer to the Panes. Nil disables the adaptive behaviour.
@@ -371,7 +385,10 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// Only the outer viewport changes width. Padding belongs to this
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
+			leadingTop := p.ToolbarLeadingControls != nil && !integratedCaption && !hidden && !overlay
 			if integratedCaption {
+				body.Padding(0, 0, 8, 8)
+			} else if leadingTop {
 				body.Padding(0, 0, 8, 8)
 			} else {
 				body.Padding(8, 0, 8, 8)
@@ -381,6 +398,12 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 				if integratedCaption {
 					// Reserve only the sidebar's top band. The content toolbar starts at y=0.
 					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Shrink(0).DragWindow()
+				} else if leadingTop {
+					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Padding(0, 12, 0, 4).Gap(6).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+						p.ToolbarLeadingControls()
+						ui.Spacer(c)
+						toggle()
+					})
 				}
 				p.Sidebar()
 			})
@@ -389,7 +412,19 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 
 	toolbar := func() {
 		h := headerHeight
-		tm := ToolbarLayout(c, p.ContentScale, target, p.ToolbarTrailing != nil)
+		dockedLeading := p.ToolbarLeadingControls != nil && !integratedCaption && p.Sidebar != nil && !hidden && !overlay
+		hostLeadingW := p.HostLeadingWidth
+		if p.ToolbarLeadingControls != nil && hostLeadingW <= 0 {
+			hostLeadingW = 144
+		}
+		if dockedLeading {
+			hostLeadingW = 0
+		}
+		hostTrailingW := p.HostTrailingWidth
+		if p.ToolbarTrailing != nil && hostTrailingW <= 0 {
+			hostTrailingW = 144
+		}
+		tm := ToolbarLayoutWithHost(c, p.ContentScale, target, hostLeadingW, hostTrailingW)
 		takeover := p.SearchCentered && p.Search != nil && p.SearchTakeover && !drawerOpen
 		padLeft := float32(16)
 		padRight := float32(16)
@@ -399,6 +434,8 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		if integratedCaption {
 			// As the sidebar moves, controls must continue clearing the real traffic lights.
 			padLeft = max(16, caption.Left+48-curW)
+		} else if !dockedLeading && p.ToolbarLeadingControls != nil {
+			padLeft = 8
 		} else if takeover {
 			padLeft = 12
 		}
@@ -411,6 +448,10 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		bar.Padding(0, padRight, 0, padLeft).Background(t.View).InsetShadow(0, -1, 0, 0, t.Border)
 		bar.DragWindow()
 		bar.Children(func() {
+			if !dockedLeading && p.ToolbarLeadingControls != nil {
+				ui.Row(c.Key("split-host-leading-controls")).Shrink(0).AlignItems(ui.Center).Children(p.ToolbarLeadingControls)
+				ui.Box(c.Key("split-host-leading-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
+			}
 			if takeover {
 				// Narrow Search Takeover: let the unified omnibar claim the toolbar band
 				// while host window controls remain pinned at the trailing edge.
@@ -470,7 +511,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 					}
 				}
 			}
-			if !integratedCaption {
+			if !integratedCaption && !dockedLeading {
 				toggle()
 			}
 			if p.TitleLeading != nil {

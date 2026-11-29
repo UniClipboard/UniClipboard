@@ -3965,11 +3965,77 @@
     "pt-BR": "Ícone da bandeja",
     "ru": "Значок в области уведомлений"
   },
+  "白猫": {
+    "en": "White cat",
+    "ja": "白猫",
+    "pt-BR": "Gato branco",
+    "ru": "Белый кот"
+  },
   "经典猫头": {
     "en": "Classic cat",
     "ja": "クラシックな猫",
     "pt-BR": "Gato clássico",
     "ru": "Классический кот"
+  },
+  "橘猫": {
+    "en": "Amber tabby",
+    "ja": "茶トラ猫",
+    "pt-BR": "Gato malhado",
+    "ru": "Рыжий кот"
+  },
+  "奶牛猫": {
+    "en": "Tuxedo",
+    "ja": "ハチワレ猫",
+    "pt-BR": "Gato frajola",
+    "ru": "Чёрно-белый кот"
+  },
+  "三花猫": {
+    "en": "Calico",
+    "ja": "三毛猫",
+    "pt-BR": "Gato tricolor",
+    "ru": "Трёхцветный кот"
+  },
+  "暹罗猫": {
+    "en": "Siamese",
+    "ja": "シャム猫",
+    "pt-BR": "Gato siamês",
+    "ru": "Сиамский кот"
+  },
+  "薄荷猫": {
+    "en": "Mint LCD",
+    "ja": "ミント猫",
+    "pt-BR": "Gato menta",
+    "ru": "Мятный кот"
+  },
+  "街机紫猫": {
+    "en": "Violet arcade",
+    "ja": "アーケード紫猫",
+    "pt-BR": "Gato arcade",
+    "ru": "Неоновый кот"
+  },
+  "蓝月睡猫": {
+    "en": "Moon cat",
+    "ja": "月夜のおねむ猫",
+    "pt-BR": "Gato da lua",
+    "ru": "Лунный кот"
+  },
+  "机甲猫": {
+    "en": "Tin robot",
+    "ja": "ブリキロボ猫",
+    "pt-BR": "Gato robô",
+    "ru": "Кот-робот"
+  },
+  "金渐层": {
+    "en": "Golden shaded",
+    "ja": "ゴールデン猫",
+    "pt-BR": "Dourado sombreado",
+    "ru": "Золотая шиншилла"
+  },
+  "双卡片": {
+    "en": "Stacked cards",
+    "ja": "重ねたカード",
+    "pt-BR": "Cartões sobrepostos",
+    "ru": "Две карточки"
   },
   "更改后立即生效。": {
     "en": "Changes apply immediately.",

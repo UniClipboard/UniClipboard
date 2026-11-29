@@ -86,7 +86,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [toolbar-bounds-dark-600](#toolbar-bounds-dark-600) | native | Keep responsive narrow production history controls within the toolbar at 600x480 without overlap. |
 | [toolbar-bounds-light-1100](#toolbar-bounds-light-1100) | native | Keep unified production history controls within the toolbar at 1100x720. |
 | [toolbar-bounds-light-600](#toolbar-bounds-light-600) | native | Keep responsive narrow production history controls within the toolbar at 600x480 without overlap. |
-| [tray-icon-settings](#tray-icon-settings) | view | Match v1 glyph/cat defaults, settings selection and immediate image delivery. |
+| [tray-icon-settings](#tray-icon-settings) | view | Verify the classic cat default, settings selection and immediate image delivery. |
 | [unified-scrollbars](#unified-scrollbars) | view | Scrollbar visibility during hover, scroll, idle and nested preview interaction. |
 | [wetype-pairing](#wetype-pairing) | view | Join the first shared space with a six-digit code using the installed default plugin instance. |
 | [window-chrome-native-dark](#window-chrome-native-dark) | native | Verify the shared frame switch and pending state against GUI lifetime rather than daemon lifetime. |
@@ -2019,7 +2019,7 @@ Tray icon styles saved and applied
 
 Steps: Use the production settings view, real service/CLI, persisted TOML, configuration watcher and tray image controller; reopen and reject invalid values.
 
-Expected: Glyph is the default; both styles persist and apply without restart; duplicate updates do not publish images; failed delivery retries.
+Expected: The classic cat is selected by default; both styles persist and apply without restart; duplicate updates do not publish images; failed delivery retries.
 
 Forbidden: Native GUI launch, fixture-only configuration, style changes rebuilding tray menus, or claiming OS-tray acceptance.
 

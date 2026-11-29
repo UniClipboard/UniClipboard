@@ -38,6 +38,7 @@ paths:
   - internal/servicelaunch
   - internal/servicelifecycle
   - app/service/cmd/unicd/daemon.go
+  - app/service/cmd/unicd/update.go
   - engine/history.go
   - engine/history_cleanup.go
   - engine/file_cache.go
@@ -176,7 +177,11 @@ satellite windows retain their independent decoration. See the
 
 ## Native application updates
 
-Direct installations with a configured production update key use mygo's native updater window and the tray's check-updates action. macOS delegates release selection, download and archive verification to unicd. The tray receives the verified file before closing views or retiring its service. `desktop.update_channel` accepts `stable` or `alpha`; it defaults to `stable` and applies on the next check. Updater preferences (`AutomaticChecks` and `AutomaticDownloads`) remain owned by the tray process in the same v2 user-data directory as the Desktop profile, and are exposed to the Settings → About view over Desktop role IPC (`status`, `check-updates`, and `set-update-prefs`). Switching the About channel selector to `alpha` requires explicit confirmation before persisting `desktop.update_channel` and triggering a check. Package-manager installations and portable archives retain external update ownership and route About's update check to package-manager or release-page instructions. AppImage self-update remains unsupported. The About view also lazily loads the public sponsor feed (`GET https://www.uniclipboard.app/api/v1/sponsors`) on demand and hides the sponsors section when empty or offline. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
+Desktop registers an update-capable direct installation with the profile's unicd. The service owns the background schedule, manual feed requests, release selection, and existing preferences in `updater.json`. The background schedule continues while the registered service runs in lightweight mode. Settings > About and the tray menu open the same independent Update role for a manual check. The tray forwards actions and reads service status for About. The [local service contract](../contracts/local-service-contract.md#desktop-updates) lists the service endpoints.
+
+Each profile has at most one Update role and one native update window. The window reuses its instance across repeated check requests and main-window close or reopen. Windows requests normal Z-order placement above the active main window while preserving its keyboard focus on a background offer. The Update role presents release notes, manages installation through the mygo updater SDK, and relaunches the Desktop launcher. After archive verification, it coordinates the retirement of Desktop views and any tray-owned service. The profile installation lock blocks a new tray or lightweight service startup during installation. On macOS the Update role holds the lock until quit, when the SDK helper takes over the bundle replacement.
+
+`desktop.update_channel` defaults to `stable` and applies on the next check. Switching About to `alpha` requires explicit confirmation before saving the preference and checking. Package-manager installations and portable archives route About's update check to their package-manager or release-page instructions. The About view loads the public sponsor feed on demand and hides the sponsors section when empty or offline. The [release architecture](releases.md#native-application-updates) defines signed identity verification and deployment prerequisites.
 
 ## Incremental history browsing
 
@@ -297,7 +302,7 @@ an explicit typed allowlist rather than copying the profile or serializing the
 full configuration. Import validates before preview, requires confirmation and
 saves against the preview's original revision. Local identities, credentials,
 plugin settings, paths, login registration, shortcut bindings and the separate
-mygo updater preferences remain excluded. Exports refuse existing destinations.
+Desktop updater preferences remain excluded. Exports refuse existing destinations.
 See the [backup receipt](../exec/desktop-settings-backup.md) for the format,
 allowlist and unexecuted native-file-panel boundaries.
 

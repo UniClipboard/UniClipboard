@@ -12,6 +12,8 @@ func roleProcessName(role desktopprocess.Role) string {
 		return "unic-gui"
 	case desktopprocess.QuickPanel:
 		return "unic-panel"
+	case desktopprocess.Update:
+		return "unic-update"
 	default:
 		return ""
 	}

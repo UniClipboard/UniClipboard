@@ -37,7 +37,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-`unic-desktop` provides three independent OS processes from one executable: tray, GUI and quick panel. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI and quick panel own their respective views. `unicd` remains a fourth process without a UI toolkit.
+`unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -50,9 +50,11 @@ Neither headless program imports the desktop application or a UI toolkit, direct
 ```text
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter
+                                          +-- Desktop update checks and selection
 unic-desktop --role tray -- local IPC --+
       +-- shortcut / menu / notifications
 unic-desktop --role gui --- local IPC --+
+unic-desktop --role update -- local IPC -+
 unic-desktop --quick-panel / --role quick-panel --+
       +-- target checks / focus / paste
 ```
@@ -247,7 +249,7 @@ The shared `config.toml` has a `[desktop]` section. Engine does not consume it.
 
 The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and quick-panel processes and leaves only the service. The normal tray prepares the quick-panel process asynchronously. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
 
-`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel` entries use the same executable. `unic-desktop-demo` remains an independent fixture and manages no service.
+`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
 The launcher resolves `unicd` beside its executable. A profile transition lock serializes service acquisition. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service, the tray starts `unicd --desktop-owned`, verifies PID, directory and ownership mode, and retains the exclusive stdin lifetime pipe. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 

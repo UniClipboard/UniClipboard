@@ -2,50 +2,87 @@ package main
 
 import (
 	"context"
+	"errors"
 	"io"
+	"time"
 
 	"github.com/egoist/mygo"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 )
 
-// Verify the complete signed archive before retiring other processes. The
-// updater may replace the executable immediately after Open returns, so all
-// old-role IPC and owned-service shutdown must finish before that return.
 type desktopUpdateSource struct {
 	mygo.UpdateSource
-	runtime *trayRuntime
+	prepare func(context.Context) error
 }
 
+// Complete signature verification before the installer may retire any roles.
 func (s *desktopUpdateSource) Open(ctx context.Context, url string) (io.ReadCloser, error) {
 	archive, err := s.UpdateSource.Open(ctx, url)
 	if err != nil {
 		return nil, err
 	}
-	s.runtime.opening.Lock()
-	defer s.runtime.opening.Unlock()
-	wasPaused := s.runtime.pauseAdmission()
-	if s.runtime.shortcut != nil {
-		s.runtime.shortcut(false)
-	}
-	if err = s.runtime.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.GUI); err == nil {
-		err = s.runtime.pause(false)
-	}
-	if err != nil {
+	if err = s.prepare(ctx); err != nil {
 		_ = archive.Close()
-		s.runtime.mu.Lock()
-		s.runtime.paused = wasPaused
-		s.runtime.mu.Unlock()
-		if !wasPaused {
-			_ = s.runtime.start(ctx, false)
-		}
-		if s.runtime.shortcut != nil {
-			state := s.runtime.shortcut(false)
-			s.runtime.mu.Lock()
-			s.runtime.state.Shortcut = state
-			s.runtime.mu.Unlock()
-		}
 		return nil, err
 	}
 	return archive, nil
+}
+
+func (r *trayRuntime) prepareUpdate(ctx context.Context) error {
+	r.opening.Lock()
+	defer r.opening.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if r.isRetiring() {
+		return desktopprocess.ErrUnavailable
+	}
+	if r.pauseAdmission() {
+		return errors.New("desktop integration is paused")
+	}
+	if r.shortcut != nil {
+		r.shortcut(false)
+	}
+	err := r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.GUI)
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err == nil {
+		err = r.pause(false)
+	}
+	if err != nil {
+		r.restoreUpdateRuntime()
+		return err
+	}
+	r.mu.Lock()
+	r.retiring = true
+	r.mu.Unlock()
+	return nil
+}
+
+func (r *trayRuntime) recoverUpdatePreparation() {
+	r.opening.Lock()
+	defer r.opening.Unlock()
+	r.mu.Lock()
+	r.retiring = false
+	r.mu.Unlock()
+	r.restoreUpdateRuntime()
+}
+
+func (r *trayRuntime) restoreUpdateRuntime() {
+	r.mu.Lock()
+	r.paused = false
+	r.mu.Unlock()
+	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
+	defer cancel()
+	if err := r.start(ctx, false); err != nil {
+		logHostFailure()
+	}
+	if r.shortcut != nil && ctx.Err() == nil {
+		state := r.shortcut(false)
+		r.mu.Lock()
+		r.state.Shortcut = state
+		r.mu.Unlock()
+	}
 }

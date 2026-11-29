@@ -18,6 +18,38 @@ type DesktopUpdateSelection struct {
 	Manifest json.RawMessage `json:"manifest"`
 }
 
+type DesktopUpdateStatus struct {
+	AutoCheckUpdate    bool   `json:"auto_check_update"`
+	AutoDownloadUpdate bool   `json:"auto_download_update"`
+	AvailableVersion   string `json:"available_version,omitempty"`
+}
+
+type DesktopUpdatePreferences struct {
+	AutoCheckUpdate    *bool  `json:"auto_check_update,omitempty"`
+	AutoDownloadUpdate *bool  `json:"auto_download_update,omitempty"`
+	SkipVersion        string `json:"skip_version,omitempty"`
+}
+
+func (c *Client) RegisterDesktopUpdate(ctx context.Context, req DesktopUpdateRequest) (out DesktopUpdateStatus, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/desktop/update/register", req, &out)
+	return
+}
+
+func (c *Client) DesktopUpdateStatus(ctx context.Context) (out DesktopUpdateStatus, err error) {
+	err = c.do(ctx, http.MethodGet, "/v1/desktop/update/status", nil, &out)
+	return
+}
+
+func (c *Client) SetDesktopUpdatePreferences(ctx context.Context, req DesktopUpdatePreferences) (out DesktopUpdateStatus, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/desktop/update/preferences", req, &out)
+	return
+}
+
+func (c *Client) DesktopUpdateCandidate(ctx context.Context, req DesktopUpdateRequest) (out DesktopUpdateSelection, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/desktop/update/candidate", req, &out)
+	return
+}
+
 func (c *Client) CheckDesktopUpdate(ctx context.Context, req DesktopUpdateRequest) (out DesktopUpdateSelection, err error) {
 	err = c.do(ctx, http.MethodPost, "/v1/desktop/update/check", req, &out)
 	return

@@ -19,6 +19,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 type desktopRuntime struct {
@@ -171,7 +172,11 @@ func (s *desktopSession) start() {
 				},
 				func() {
 					nativeAsync(func(ctx context.Context) error {
-						return desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, "check-updates", nil, nil)
+						socket, err := paths.Socket()
+						if err != nil {
+							return err
+						}
+						return openDesktopUpdate(ctx, s.dir, socket)
 					})
 				},
 				func(autoCheck, autoDownload *bool) {

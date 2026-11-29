@@ -174,6 +174,8 @@ func runGUI(settings *config.Manager) error {
 			return desktopprocess.ReplyAfter(nil, func() {
 				mygo.RunOnMain(func() { closeOnly = true; forcedQuit = command == "quit"; mygo.App.Quit() })
 			}), nil
+		case "raise-update-window":
+			return nil, raiseDesktopUpdateWindow(ctx, dir, raw)
 		default:
 			return nil, errors.New("unknown GUI command")
 		}
@@ -348,6 +350,7 @@ func runGUI(settings *config.Manager) error {
 			})
 		}
 		g.win = mygo.NewWindow(opts)
+		updateWindowMainFocused(dir, g.win)
 		if offCreated != nil {
 			offCreated()
 		}

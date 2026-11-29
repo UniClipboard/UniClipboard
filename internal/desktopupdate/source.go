@@ -39,6 +39,23 @@ type Artifact struct {
 	Updater     bool   `json:"updater"`
 }
 
+// ParseNumberedVersion parses the Desktop artifact identity in update manifests.
+func ParseNumberedVersion(raw string) (numbers [4]int, ok bool) {
+	version, build, ok := strings.Cut(raw, "-build.")
+	parts := strings.Split(version, ".")
+	if !ok || len(parts) != 3 {
+		return numbers, false
+	}
+	for i, part := range append(parts, build) {
+		number, err := strconv.Atoi(part)
+		if err != nil || number < 0 || strconv.Itoa(number) != part {
+			return numbers, false
+		}
+		numbers[i] = number
+	}
+	return numbers, numbers[3] > 0 && numbers[3] <= 999999999
+}
+
 type Source struct {
 	Base, Target, Key string
 	CurrentVersion    string
@@ -109,19 +126,10 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	if e = json.Unmarshal(data, &feed); e != nil {
 		return nil, e
 	}
-	build, e := strconv.Atoi(feed.BuildNumber)
-	if e != nil || build < 1 || build > 999999999 || feed.Product != "desktop" {
+	version := feed.Version + "-build." + feed.BuildNumber
+	numbers, valid := ParseNumberedVersion(version)
+	if !valid || feed.Product != "desktop" {
 		return nil, errors.New("invalid update identity")
-	}
-	parts := strings.Split(feed.Version, ".")
-	if len(parts) != 3 {
-		return nil, errors.New("invalid update version")
-	}
-	for _, part := range parts {
-		v, e := strconv.Atoi(part)
-		if e != nil || v < 0 || strconv.Itoa(v) != part {
-			return nil, errors.New("invalid update version")
-		}
 	}
 	format := "update.tar.gz"
 	if strings.HasPrefix(s.Target, "darwin-") {
@@ -142,13 +150,13 @@ func (s *Source) Manifest(ctx context.Context, _ bool) (io.ReadCloser, error) {
 	s.mu.Lock()
 	s.selected = selected
 	s.version = feed.Version
-	s.build = build
+	s.build = numbers[3]
 	s.mu.Unlock()
 	language := "en"
 	if s.Language != nil {
 		language = s.Language()
 	}
-	m := map[string]any{"version": fmt.Sprintf("%s-build.%d", feed.Version, build), "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
+	m := map[string]any{"version": version, "notes": localizedNotes(feed.Notes, language), "url": selected.DownloadURL, "size": selected.Size, "signature": selected.Signature, "sha256": selected.SHA256}
 	encoded, e := json.Marshal(m)
 	if e != nil {
 		return nil, e

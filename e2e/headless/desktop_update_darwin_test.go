@@ -80,9 +80,20 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	const desktopVersion = "2.0.0-build.6"
 	var signedSelection atomic.Bool
 	var corrupt atomic.Bool
+	var feedChecks atomic.Int32
+	firstCheckStarted := make(chan struct{})
+	releaseFirstCheck := make(chan struct{})
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/v1/desktop/alpha.json":
+			if feedChecks.Add(1) == 1 {
+				close(firstCheckStarted)
+				select {
+				case <-releaseFirstCheck:
+				case <-r.Context().Done():
+					return
+				}
+			}
 			signedSelection.Store(r.URL.Query().Get("from") == desktopVersion)
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"product": "desktop", "version": "2.0.0", "buildNumber": "7", "notes": "English\n<!-- zh -->\n中文",
@@ -102,14 +113,74 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	t.Cleanup(feed.Close)
 	need(t, os.WriteFile(filepath.Join(profile, "config.toml"),
 		[]byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n[desktop]\nupdate_channel = \"alpha\"\nlanguage = \"zh-CN\"\n"), 0600))
+	need(t, os.WriteFile(filepath.Join(profile, "updater.json"), []byte(`{"automaticChecks":false,"automaticDownloads":true,"skippedVersion":"2.0.0-build.5"}`), 0600))
+	// Record the daemon's Desktop handoff without starting a native application.
+	shim := "#!/bin/sh\nprintf '%s\\n' \"$@\" \"$UNIC_HOME\" \"$UNIC_SOCK\" \"$UNIC_DESKTOP_PROFILE_KIND\" > \"$UNIC_HOME/update-handoff.txt\"\n"
+	need(t, os.WriteFile(filepath.Join(profile, "unic-desktop"), []byte(shim), 0700))
 	socket := filepath.Join(profile, "u.sock")
-	proc := start(t, binary, nil, append(os.Environ(), "UNIC_HOME="+profile, "UNIC_SOCK="+socket,
-		"UNIC_E2E_DESKTOP_UPDATE_FEED="+feed.URL), filepath.Join(artifacts, "daemon.log"))
+	env := append(os.Environ(), "UNIC_HOME="+profile, "UNIC_SOCK="+socket, "UNIC_DESKTOP_PROFILE_KIND=custom", "UNIC_E2E_DESKTOP_UPDATE_FEED="+feed.URL)
+	proc := start(t, binary, nil, env, filepath.Join(artifacts, "daemon.log"))
 	client := api.NewClient(socket)
 	until(t, "daemon readiness", func() bool {
 		service, err := client.Service(ctx)
 		return err == nil && proc.cmd.Process.Pid == service.PID
 	})
+	request := api.DesktopUpdateRequest{CurrentVersion: desktopVersion, PublicKey: key}
+	registered, err := client.RegisterDesktopUpdate(ctx, request)
+	need(t, err)
+	if registered.AutoCheckUpdate || !registered.AutoDownloadUpdate {
+		t.Fatalf("legacy update preferences were not preserved: %+v", registered)
+	}
+	time.Sleep(500 * time.Millisecond)
+	if checks := feedChecks.Load(); checks != 0 {
+		t.Fatalf("disabled automatic checks made %d requests", checks)
+	}
+	checks = append(checks, "daemon preserves and honors legacy update preferences")
+	enable := true
+	_, err = client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoCheckUpdate: &enable})
+	need(t, err)
+	_, err = client.RegisterDesktopUpdate(ctx, request)
+	need(t, err)
+	select {
+	case <-firstCheckStarted:
+	case <-ctx.Done():
+		t.Fatal("scheduled check did not request the release feed")
+	}
+	manual := make(chan error, 1)
+	go func() {
+		_, err := client.CheckDesktopUpdate(ctx, request)
+		manual <- err
+	}()
+	select {
+	case err := <-manual:
+		close(releaseFirstCheck)
+		t.Fatalf("manual check returned before the concurrent scheduled check: %v", err)
+	case <-time.After(100 * time.Millisecond):
+		close(releaseFirstCheck)
+	}
+	need(t, <-manual)
+	until(t, "scheduled daemon update", func() bool {
+		status, err := client.DesktopUpdateStatus(ctx)
+		return err == nil && status.AvailableVersion == "2.0.0-build.7"
+	})
+	for range 2 {
+		candidate, err := client.DesktopUpdateCandidate(ctx, request)
+		need(t, err)
+		if candidate.Token == "" || !strings.Contains(string(candidate.Manifest), "中文") {
+			t.Fatal("the daemon did not preserve the scheduled candidate")
+		}
+	}
+	if checks := feedChecks.Load(); checks != 1 {
+		t.Fatalf("scheduled and cached checks made %d requests, want one", checks)
+	}
+	checks = append(checks, "daemon schedules one check without a desktop process and serves its cached candidate")
+	checks = append(checks, "manual and automatic checks share an in-flight selection")
+	handoff := strings.Join([]string{"--role", "update", "--background", profile, socket, "custom", ""}, "\n")
+	until(t, "daemon hands off the candidate to its sibling updater", func() bool {
+		actual, err := os.ReadFile(filepath.Join(profile, "update-handoff.txt"))
+		return err == nil && string(actual) == handoff
+	})
+	checks = append(checks, "daemon launches only its sibling update role with the resolved profile")
 	source := &desktopupdate.DaemonSource{Client: client, Key: key, CurrentVersion: desktopVersion}
 	if _, err := client.OpenDesktopUpdate(ctx, "unknown"); err == nil {
 		t.Fatal("an unselected archive was served")
@@ -136,6 +207,9 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	download, err := source.Open(ctx, feed.URL+"/archive")
 	need(t, err)
 	defer func() { _ = download.Close() }()
+	disable := false
+	_, err = client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoCheckUpdate: &disable, SkipVersion: "2.0.0-build.7"})
+	need(t, err)
 	proc.stop()
 	actual, err := io.ReadAll(download)
 	need(t, err)
@@ -143,4 +217,25 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		t.Fatal("verified desktop archive changed after daemon retirement")
 	}
 	checks = append(checks, "verified archive remains readable after daemon retirement")
+	restarted := start(t, binary, nil, env, filepath.Join(artifacts, "daemon-restarted.log"))
+	until(t, "new daemon generation", func() bool {
+		service, err := client.Service(ctx)
+		return err == nil && restarted.cmd.Process.Pid == service.PID
+	})
+	status, err := client.RegisterDesktopUpdate(ctx, request)
+	need(t, err)
+	if status.AutoCheckUpdate || !status.AutoDownloadUpdate {
+		t.Fatalf("daemon did not reload persisted preferences: %+v", status)
+	}
+	var persisted struct {
+		SkippedVersion string    `json:"skippedVersion"`
+		LastCheck      time.Time `json:"lastCheck"`
+	}
+	data, err := os.ReadFile(filepath.Join(profile, "updater.json"))
+	need(t, err)
+	need(t, json.Unmarshal(data, &persisted))
+	if persisted.SkippedVersion != "2.0.0-build.7" || persisted.LastCheck.IsZero() {
+		t.Fatalf("daemon did not preserve the skipped version and check time: %+v", persisted)
+	}
+	checks = append(checks, "daemon persists update preferences, skipped version and check time across restart")
 }

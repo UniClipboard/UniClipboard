@@ -1,4 +1,4 @@
 {
-  "en": "This alpha release adds a dismiss button to the iOS keyboard extension and improves relay delivery so shared content can start downloading sooner when devices are offline. Paired devices reconnect more reliably, and device status is restored correctly when the iOS engine reopens. All paired devices must use v2/v3.",
-  "zh": "本次 alpha 版本为 iOS 键盘扩展新增收起键盘按钮，并优化中转传输，让离线设备场景下的内容更快开始下载。配对设备自动重连更加可靠，iOS 引擎重新打开后也能正确恢复设备状态。所有配对设备需使用 v2/v3。"
+  "en": "Pairing verification now includes a visual fingerprint with full-code comparison and copy options. Mobile history can preview PNG and JPEG files, and iOS keyboard sync recovers more reliably after connection failures. All paired devices must use v2/v3.",
+  "zh": "配对验证新增可视化指纹，并支持比对和复制完整指纹。移动端历史记录现可预览 PNG 和 JPEG 文件，iOS 键盘同步在连接失败后也能更可靠地恢复。所有配对设备需使用 v2/v3。"
 }

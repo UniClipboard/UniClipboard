@@ -45,6 +45,7 @@ type Error struct {
 
 	// diagnosticCode refines the stable caller-facing Code for local logs.
 	diagnosticCode string
+	blockedIP      netip.Addr
 }
 
 func (e *Error) Error() string {
@@ -379,7 +380,7 @@ func (c *Client) logSendStep(ctx context.Context, step string, logSuccess bool, 
 	logRelayStep(ctx, c.logger, "sync.relay_send", step, "", err)
 }
 
-// LogReceiveStep writes a categorical receive diagnostic. Callers pass only
+// LogReceiveStep writes a local receive diagnostic. Callers pass only
 // fixed step and result values and allowlisted attributes, never request data.
 // An empty result is inferred from err.
 func LogReceiveStep(ctx context.Context, logger *slog.Logger, step, result string, err error, attrs ...slog.Attr) {
@@ -423,8 +424,13 @@ func logRelayStep(ctx context.Context, logger *slog.Logger, event, step, result 
 	if code != "" {
 		attrs = append(attrs, slog.String("relay_code", code))
 	}
-	if relayErr != nil && relayErr.Status >= 100 && relayErr.Status <= 599 {
-		attrs = append(attrs, slog.String("http_status", strconv.Itoa(relayErr.Status)))
+	if relayErr != nil {
+		if relayErr.Status >= 100 && relayErr.Status <= 599 {
+			attrs = append(attrs, slog.String("http_status", strconv.Itoa(relayErr.Status)))
+		}
+		if relayErr.blockedIP.IsValid() {
+			attrs = append(attrs, slog.String("blocked_ip", relayErr.blockedIP.String()))
+		}
 	}
 	logger.LogAttrs(ctx, level, event, attrs...)
 }
@@ -544,6 +550,14 @@ func isAllowedStorageIP(addr netip.Addr, allowLoopback bool) bool {
 	return true
 }
 
+func blockedStorageAddress(ip netip.Addr) *Error {
+	return &Error{
+		Code:           "invalid_storage_url",
+		diagnosticCode: "address_blocked",
+		blockedIP:      ip.Unmap().WithZone(""),
+	}
+}
+
 func (c *Client) validateStorageURL(rawURL string) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || u.Host == "" || u.User != nil || u.Opaque != "" || u.Fragment != "" {
@@ -573,7 +587,7 @@ func (c *Client) validateStorageURL(rawURL string) (*url.URL, error) {
 	}
 	if addr, err := netip.ParseAddr(host); err == nil {
 		if !isAllowedStorageIP(addr, c.allowLoopback) {
-			return nil, &Error{Code: "invalid_storage_url"}
+			return nil, blockedStorageAddress(addr)
 		}
 	}
 	return u, nil
@@ -591,7 +605,7 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 		}
 		if ip, perr := netip.ParseAddr(host); perr == nil {
 			if !isAllowedStorageIP(ip, allowLoopback) {
-				return nil, &Error{Code: "invalid_storage_url", diagnosticCode: "address_blocked"}
+				return nil, blockedStorageAddress(ip)
 			}
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
 		}
@@ -606,7 +620,7 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 		var allowed []netip.Addr
 		for _, ip := range ips {
 			if !isAllowedStorageIP(ip, allowLoopback) {
-				return nil, &Error{Code: "invalid_storage_url", diagnosticCode: "address_blocked"}
+				return nil, blockedStorageAddress(ip)
 			}
 			allowed = append(allowed, ip.Unmap())
 		}

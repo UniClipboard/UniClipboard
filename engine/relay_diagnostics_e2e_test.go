@@ -27,6 +27,8 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 	const privateContent = "private-relay-clipboard-marker"
 	const privateURL = "private-relay-presign-marker"
 	const privateResponse = "private-relay-response-marker"
+	const privateZone = "private-relay-zone-marker"
+	const blockedIP = "fe80::1234"
 
 	ctx := context.Background()
 	relay := relayserver.New(relayserver.Config{})
@@ -45,7 +47,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			http.Error(w, privateResponse, http.StatusServiceUnavailable)
 			return
 		}
-		if create && (*step == "upload_grant" || *step == "storage_url") {
+		if create && (*step == "upload_grant" || *step == "storage_url" || *step == "address_blocked") {
 			response := httptest.NewRecorder()
 			relay.ServeHTTP(response, r)
 			var body map[string]json.RawMessage
@@ -57,6 +59,9 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			delete(body, "upload_urls")
 			if *step == "storage_url" {
 				body["upload_urls"] = json.RawMessage(`[{"index":0,"method":"PUT","url":"http://invalid.example/` + privateURL + `"}]`)
+			}
+			if *step == "address_blocked" {
+				body["upload_urls"] = json.RawMessage(`[{"index":0,"method":"PUT","url":"https://[` + blockedIP + `%25` + privateZone + `]/object?signature=` + privateURL + `"}]`)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(body)
@@ -98,7 +103,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		return len(devices) == 1 && devices[0].Bindings[0].Connection != engine.Connected
 	})
 
-	for i, step := range []string{"transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
+	for i, step := range []string{"address_blocked", "transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
 		fault.Store(&step)
 		sendRelayDiagnosticText(t, ctx, phone, macID, step, privateContent+"-"+step, engine.TargetFailed)
 		if relay.ActiveTransferCount() != 0 || relay.StoredObjectCount() != 0 {
@@ -131,7 +136,22 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("diagnostic artifact: %s", archivePath)
-	records := readRelayDiagnosticArchive(t, archivePath, "sync.relay_send", privateContent, privateURL, privateResponse, macID)
+	records := readRelayDiagnosticArchive(t, archivePath, "sync.relay_send", privateContent, privateURL, privateResponse, privateZone, macID)
+	blockedRecords := 0
+	for _, record := range records {
+		if record["relay_code"] == "address_blocked" {
+			if record["relay_step"] != "storage_url" || record["level"] != "WARN" ||
+				record["result"] != "failed" || record["blocked_ip"] != blockedIP {
+				t.Error("blocked storage URL diagnostic did not contain the normalized IP")
+			}
+			blockedRecords++
+		} else if _, ok := record["blocked_ip"]; ok {
+			t.Error("found a blocked IP on an unrelated relay diagnostic")
+		}
+	}
+	if blockedRecords != 1 {
+		t.Errorf("got %d blocked address diagnostics, want 1", blockedRecords)
+	}
 	for _, step := range []string{"transfer_create", "upload_grant", "storage_url", "object_put", "chunk_commit"} {
 		code, status := "unavailable", "503"
 		if step == "storage_url" {

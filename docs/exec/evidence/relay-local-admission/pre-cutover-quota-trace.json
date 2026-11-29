@@ -1,0 +1,81 @@
+{
+  "source": "Cloudflare Workers Observability and D1 spans",
+  "time_zone": "UTC+08:00",
+  "query": {
+    "command": "cf o11y telemetry query",
+    "mode": "preview",
+    "view": "events",
+    "from": "2026-11-29T15:31:09.000+08:00",
+    "to": "2026-11-29T15:31:14.000+08:00",
+    "worker_scripts": [
+      "uniclipboard-hyper-relay",
+      "uc-cloud"
+    ]
+  },
+  "relay": {
+    "create_response_at": "2026-11-29T15:31:11.768+08:00",
+    "create_wall_ms": 537,
+    "cloud_quota_timer_end_at": "2026-11-29T15:31:11.757+08:00",
+    "cloud_quota_ms": 518,
+    "ray_sha256_prefix": "3f2baf23db"
+  },
+  "cloud": {
+    "service_binding": {
+      "operation": "Cloud service binding invocation",
+      "start": "2026-11-29T15:31:11.250+08:00",
+      "end": "2026-11-29T15:31:11.755+08:00",
+      "duration_ms": 505.0,
+      "ray_sha256_prefix": "3f2baf23db"
+    },
+    "wrapper_fetch": {
+      "operation": "Cloud wrapper outbound fetch",
+      "start": "2026-11-29T15:31:11.250+08:00",
+      "end": "2026-11-29T15:31:11.755+08:00",
+      "duration_ms": 504.0,
+      "ray_sha256_prefix": "724145ae6e"
+    },
+    "api_handler": {
+      "operation": "Cloud verify and reserve API handler",
+      "start": "2026-11-29T15:31:11.258+08:00",
+      "end": "2026-11-29T15:31:11.739+08:00",
+      "duration_ms": 481.0,
+      "ray_sha256_prefix": "724145ae6e"
+    },
+    "d1_steps": [
+      {
+        "operation": "Relay key lookup",
+        "start": "2026-11-29T15:31:11.258+08:00",
+        "end": "2026-11-29T15:31:11.418+08:00",
+        "duration_ms": 159.0,
+        "d1_operation": "d1_all"
+      },
+      {
+        "operation": "Device session lookup",
+        "start": "2026-11-29T15:31:11.418+08:00",
+        "end": "2026-11-29T15:31:11.574+08:00",
+        "duration_ms": 156.0,
+        "d1_operation": "d1_all"
+      },
+      {
+        "operation": "Quota reservation transaction",
+        "start": "2026-11-29T15:31:11.574+08:00",
+        "end": "2026-11-29T15:31:11.739+08:00",
+        "duration_ms": 165.0,
+        "d1_operation": "d1_batch"
+      }
+    ],
+    "d1_total_ms": 480.0,
+    "relay_quota_minus_d1_ms": 38.0
+  },
+  "correlation": [
+    "The Relay create event and Cloud service-bound span share the same normalized Ray ID.",
+    "The Cloud wrapper fetch and its API handler invocation share a second normalized Ray ID.",
+    "Ray IDs are shortened SHA-256 values after removing any colo suffix and normalizing case.",
+    "D1 steps share the API handler trace. Operation labels were verified using expected table names without retaining query text."
+  ],
+  "limits": [
+    "These measurements cover one request.",
+    "D1 span duration includes the caller-side wait for the D1 operation.",
+    "The trace identifies the wrapper outbound fetch. It does not establish why the wrapper made it."
+  ]
+}

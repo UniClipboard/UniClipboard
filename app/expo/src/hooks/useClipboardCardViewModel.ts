@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import type { ClipboardItem } from '@/types/clipboard';
 import {
-  getDisplayKind,
+  getHistoryPresentationKind,
   getDisplayKindLabel,
   formatRelativeTime,
   type DisplayKind,
@@ -23,7 +23,7 @@ export interface ClipboardCardViewModel {
  * 避免两处各自重新判定 displayKind。
  */
 export function useClipboardCardViewModel(item: ClipboardItem): ClipboardCardViewModel {
-  const displayKind = useMemo(() => getDisplayKind(item.type, item.text), [item.type, item.text]);
+  const displayKind = getHistoryPresentationKind(item);
   const kindLabel = useMemo(() => getDisplayKindLabel(displayKind), [displayKind]);
   const relativeTime = formatRelativeTime(item.timestamp);
   const directionIndicator = useMemo(() => getHistoryDirectionIndicator(item), [item]);

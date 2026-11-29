@@ -1005,9 +1005,8 @@ final class KeyboardEngineSession {
       }
     }
 
-    let recentReq = "{\"limit\":\(Self.maxItems),\"filter\":{\"kinds\":[\"text\",\"image\"]}}"
     var listErr: NSError?
-    let recentJSON = eng.listHistory(recentReq, error: &listErr)
+    let recentJSON = eng.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
     guard listErr == nil,
           let recentData = recentJSON.data(using: .utf8),
           let recentObj = try? JSONSerialization.jsonObject(with: recentData) as? [String: Any] else { return }
@@ -1015,9 +1014,8 @@ final class KeyboardEngineSession {
     let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
     let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
 
-    let pinnedReq = "{\"limit\":25,\"filter\":{\"kinds\":[\"text\",\"image\"],\"tags\":[\"pinned\"]}}"
     var pinErr: NSError?
-    let pinnedJSON = eng.listHistory(pinnedReq, error: &pinErr)
+    let pinnedJSON = eng.listKeyboardHistory(25, pinned: true, error: &pinErr)
     let pinnedItems: [[String: Any]] = {
       guard pinErr == nil,
             let d = pinnedJSON.data(using: .utf8),
@@ -1063,7 +1061,7 @@ final class KeyboardEngineSession {
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw)
 
-      if kind == "image" {
+      if kind == "image" || kind == "files" {
         guard imageCount < Self.maxImages else { continue }
         var expErr: NSError?
         let expJSON = eng.exportHistoryImagePreview(id, error: &expErr)

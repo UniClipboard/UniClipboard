@@ -16,7 +16,7 @@ import { m3Type } from '@/theme/m3Typography';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import {
-  getDisplayKind,
+  getHistoryPresentationKind,
   getDisplayKindLabel,
   getURLWithoutScheme,
   type DisplayKind,
@@ -90,7 +90,7 @@ export const HistoryListRow = React.memo(function HistoryListRow({
   const rowRef = useRef<View>(null);
   const { justCopied, copy } = useCopyFeedback(item, onCopy);
   const handlePress = useDoubleTap(() => onPress(item), onCopy && !isSelectMode ? copy : undefined);
-  const displayKind = useMemo(() => getDisplayKind(item.type, item.text), [item.type, item.text]);
+  const displayKind = getHistoryPresentationKind(item);
   const kindLabel = getDisplayKindLabel(displayKind);
   const content = useRowContent(item, displayKind, kindLabel);
   const time = formatHistoryRowTime(item.timestamp);

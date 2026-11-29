@@ -56,7 +56,7 @@ paths:
   - internal/plugins/builtinclassify
   - internal/plugins/builtinsecurity
   - plugin/tags.go
-verified: f547a98b70892957bedac86862b634f9bb720fb7
+verified: 3520f3a435ad1119604a5fce25d9a380cdc8d429
 ---
 # Clipboard pipeline and local history
 

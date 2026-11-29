@@ -364,9 +364,8 @@ final class KeyboardBridge {
     }
 
     // 2. Fetch recent items + pinned items (deduplicated, preserving recency order).
-    let recentReq = "{\"limit\":\(Self.maxItems),\"filter\":{\"kinds\":[\"text\",\"image\"]}}"
     var listErr: NSError?
-    let recentJSON = engine.listHistory(recentReq, error: &listErr)
+    let recentJSON = engine.listKeyboardHistory(Self.maxItems, pinned: false, error: &listErr)
     if let listErr = listErr { throw listErr }
 
     guard let recentData = recentJSON.data(using: .utf8),
@@ -376,9 +375,8 @@ final class KeyboardBridge {
     let historyRevision = (recentObj["history_revision"] as? String) ?? "0"
     let recentItems = (recentObj["items"] as? [[String: Any]]) ?? []
 
-    let pinnedReq = "{\"limit\":25,\"filter\":{\"kinds\":[\"text\",\"image\"],\"tags\":[\"pinned\"]}}"
     var pinErr: NSError?
-    let pinnedJSON = engine.listHistory(pinnedReq, error: &pinErr)
+    let pinnedJSON = engine.listKeyboardHistory(25, pinned: true, error: &pinErr)
     let pinnedItems: [[String: Any]] = {
       guard pinErr == nil,
             let d = pinnedJSON.data(using: .utf8),
@@ -425,7 +423,7 @@ final class KeyboardBridge {
       let pinned = tags.contains("pinned")
       let deviceName = resolveDeviceName(raw: raw, deviceNames: deviceNames, selfDeviceName: selfDeviceName)
 
-      if kind == "image" {
+      if kind == "image" || kind == "files" {
         guard imageCount < Self.maxImages else { continue }
         var expErr: NSError?
         let expJSON = engine.exportHistoryImagePreview(id, error: &expErr)

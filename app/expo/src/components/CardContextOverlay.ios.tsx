@@ -24,7 +24,7 @@ import { useTranslation } from 'react-i18next';
 import { useURLMetadata } from '@/hooks/useURLMetadata';
 import { useCardContextTransition } from '@/hooks/useCardContextTransition';
 import { iosColors, iosKindTints, hexToRgba } from '@/theme/iosDesignTokens';
-import { getURLWithoutScheme, type DisplayKind } from '@/utils/displayKind';
+import { getHistoryPresentationKind, getURLWithoutScheme, type DisplayKind } from '@/utils/displayKind';
 import { formatFileSize } from '@/utils';
 import type { ActionMenuItem } from '@/utils/actionMenuItems';
 import type { ClipboardItem } from '@/types/clipboard';
@@ -127,7 +127,7 @@ interface PreviewProps {
 }
 
 function CardPreview(props: PreviewProps) {
-  switch (props.displayKind) {
+  switch (getHistoryPresentationKind(props.item)) {
     case 'image':
       return <ImagePreview {...props} />;
     case 'url':

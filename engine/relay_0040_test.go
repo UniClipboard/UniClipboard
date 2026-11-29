@@ -20,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 // handoffProbeTestPlugin wraps tailcat.Plugin to inspect and control 0040
@@ -29,6 +30,7 @@ type handoffProbeTestPlugin struct {
 	*tailcat.Plugin
 	disableChunkAckCap atomic.Bool
 	forceDuplicateAck  atomic.Bool
+	failNextOffer      atomic.Bool
 	chunkDelay         time.Duration
 	offerCalls         atomic.Int32
 	chunkCalls         atomic.Int32
@@ -44,6 +46,9 @@ func (p *handoffProbeTestPlugin) PeerHandoffCaps(peerID string) (connected, hand
 
 func (p *handoffProbeTestPlugin) SendRelayHandoffOffer(ctx context.Context, peerID string, offer plugin.RelayHandoffOffer) (plugin.RelayHandoffAck, error) {
 	p.offerCalls.Add(1)
+	if p.failNextOffer.Swap(false) {
+		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeUnavailable)
+	}
 	return p.Plugin.SendRelayHandoffOffer(ctx, peerID, offer)
 }
 
@@ -477,6 +482,7 @@ func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 		conn, hCap, _, _ := probePlugin.PeerHandoffCaps(bID)
 		return conn && hCap
 	})
+	probePlugin.failNextOffer.Store(true)
 	close(failGate)
 
 	waitUntil(t, 15*time.Second, "terminal Relay failure recovers via P2P", func() bool {
@@ -490,6 +496,9 @@ func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
 	})
 
+	if offers := probePlugin.offerCalls.Load(); offers < 2 {
+		t.Fatalf("expected recovery offer retry after initial unavailable error, got %d offer call(s)", offers)
+	}
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
 }
 

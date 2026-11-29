@@ -1991,6 +1991,14 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				})
 				if oerr != nil {
 					cleanupAck()
+					var rpcErr *rpc.Error
+					if fromRecovery && ctx.Err() == nil && offerRetries < maxHandoffOfferRetries && errors.As(oerr, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable {
+						offerRetries++
+						if waitForLiveHandoffSession(ctx, false) {
+							relayFailedRecovery = true
+							continue
+						}
+					}
 					if ctx.Err() != nil {
 						deleteOnAbort()
 						return relaySendResult{}, ctxErr(ctx.Err())
@@ -2385,8 +2393,10 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 						cleanupAck()
 						return
 					}
-					// Select 1 missing chunk for the bounded probe, preferring the highest
-					// index not yet uploaded or in-flight on HTTP to avoid racing workers.
+					// Select 1 missing chunk for the bounded probe across the priority
+					// tiers (not yet uploaded or in-flight, not yet uploaded, any remaining),
+					// preferring the largest ciphertext chunk in each tier and breaking ties
+					// by highest index.
 					probeIdx := -1
 					fallbackNotUploaded := -1
 					fallbackAny := -1
@@ -2395,17 +2405,17 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 						if !relaycrypto.HasBit(wantBM, i) || relaycrypto.HasBit(remoteHave, i) {
 							continue
 						}
-						if fallbackAny < 0 {
+						if fallbackAny < 0 || len(cts[i]) > len(cts[fallbackAny]) {
 							fallbackAny = i
 						}
-						if !relaycrypto.HasBit(httpUploaded, i) {
-							if fallbackNotUploaded < 0 {
-								fallbackNotUploaded = i
-							}
-							if !httpInflight[i] {
-								probeIdx = i
-								break
-							}
+						if relaycrypto.HasBit(httpUploaded, i) {
+							continue
+						}
+						if fallbackNotUploaded < 0 || len(cts[i]) > len(cts[fallbackNotUploaded]) {
+							fallbackNotUploaded = i
+						}
+						if !httpInflight[i] && (probeIdx < 0 || len(cts[i]) > len(cts[probeIdx])) {
+							probeIdx = i
 						}
 					}
 					stateMu.Unlock()

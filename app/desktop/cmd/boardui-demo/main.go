@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui/showcase"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
 func main() {
@@ -27,7 +28,7 @@ func main() {
 	a.Open = *opened
 	mygo.App.SetName("BoardUI Native Demo")
 	mygo.App.WhenReady(func() {
-		mygo.NewWindow(mygo.WindowOptions{Title: "BoardUI Native Demo", Width: *width, Height: *height, MinWidth: 320, MinHeight: 640, Content: ui.View(a.View)})
+		windowchrome.NewWindow(mygo.WindowOptions{Title: "BoardUI Native Demo", Width: *width, Height: *height, MinWidth: 320, MinHeight: 640, Content: ui.View(a.View)}, true)
 	})
 	if err := mygo.App.Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)

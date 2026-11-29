@@ -18,6 +18,7 @@ import (
 // - search steals navigation, accepts a suggestion implicitly or applies stale results;
 // - Escape skips the suggestion/filter/close layers; empty Backspace edits plain text;
 // - selection wraps, pointer hover changes keyboard selection, or preview races selection;
+// - the satellite root paints an opaque rectangle behind the rounded preview;
 // - menu replaces history, loses input focus, skips no disabled rows or closes on a page back;
 // - paste modifiers, numbered rows and copy-with-selected-text run the wrong action;
 // - image navigation uses list geometry or numbering ignores the visible grid page;
@@ -76,6 +77,20 @@ func scenarioQuickPanel(t *testing.T) {
 		tt.Advance(510 * time.Millisecond)
 		if p.previewID != p.rows[0].id {
 			t.Fatal("first preview missing")
+		}
+		width, height := p.satelliteSize()
+		preview := ui.NewTesterWith(p.satellite, width, height, ui.TesterOptions{Dark: true}).Image()
+		bounds := preview.Bounds()
+		cornerAlpha := [4]uint32{}
+		_, _, _, cornerAlpha[0] = preview.At(bounds.Min.X, bounds.Min.Y).RGBA()
+		_, _, _, cornerAlpha[1] = preview.At(bounds.Max.X-1, bounds.Min.Y).RGBA()
+		_, _, _, cornerAlpha[2] = preview.At(bounds.Max.X-1, bounds.Max.Y-1).RGBA()
+		_, _, _, cornerAlpha[3] = preview.At(bounds.Min.X, bounds.Max.Y-1).RGBA()
+		_, _, _, centerAlpha := preview.At(bounds.Min.X+bounds.Dx()/2, bounds.Min.Y+bounds.Dy()/2).RGBA()
+		receipt["satellite_corner_alpha"] = cornerAlpha
+		receipt["satellite_center_alpha"] = centerAlpha
+		if cornerAlpha != ([4]uint32{}) || centerAlpha != 0xffff {
+			t.Fatalf("expected transparent satellite corners and an opaque center, got %v and %d", cornerAlpha, centerAlpha)
 		}
 		tt.Key(0, ui.KeyDown)
 		if p.selected != 1 {

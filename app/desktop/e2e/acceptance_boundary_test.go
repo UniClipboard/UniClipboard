@@ -2,15 +2,21 @@ package e2e
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
 
 // Failure inventory: demo linked into production, shared renderer imports fixtures,
-// i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help.
+// i18n depends on UI, missing embedded catalogue, broken demo entry, GUI on help,
+// an application window or flyout bypasses the shared chrome package.
 func scenarioProductionBoundary(t *testing.T) {
 	root, err := filepath.Abs("../../..")
 	must(t, err)
@@ -55,6 +61,11 @@ func scenarioProductionBoundary(t *testing.T) {
 		t.Fatalf("translation catalogue not embedded: %v", catalogue.EmbedFiles)
 	}
 	checks = append(checks, "i18n embeds locales.json and depends only on the standard library")
+	checkWindowCreationBoundary(t, filepath.Join(root, "app", "desktop"))
+	if t.Failed() {
+		return
+	}
+	checks = append(checks, "application windows and flyouts use windowchrome")
 	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
 	must(t, os.MkdirAll(private, 0700))
 	binaries := map[string]string{}
@@ -84,4 +95,47 @@ func scenarioProductionBoundary(t *testing.T) {
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(private, "manifest.json"), raw, 0600))
+}
+
+func checkWindowCreationBoundary(t *testing.T, desktop string) {
+	t.Helper()
+	chrome := filepath.Join(desktop, "internal", "windowchrome")
+	files := token.NewFileSet()
+	must(t, filepath.WalkDir(desktop, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if path == chrome {
+			return filepath.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(files, path, nil, parser.SkipObjectResolution)
+		if err != nil {
+			return err
+		}
+		for _, imp := range file.Imports {
+			pkg, _ := strconv.Unquote(imp.Path.Value)
+			if pkg != "github.com/egoist/mygo" {
+				continue
+			}
+			alias := "mygo"
+			if imp.Name != nil {
+				alias = imp.Name.Name
+			}
+			ast.Inspect(file, func(node ast.Node) bool {
+				member, ok := node.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				receiver, ok := member.X.(*ast.Ident)
+				if ok && receiver.Name == alias && (member.Sel.Name == "NewWindow" || member.Sel.Name == "NewFlyout") {
+					t.Errorf("%s: route mygo.%s through windowchrome", files.Position(member.Pos()), member.Sel.Name)
+				}
+				return true
+			})
+		}
+		return nil
+	}))
 }

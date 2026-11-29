@@ -52,8 +52,9 @@ func TestSyncConnectionLogs(t *testing.T) {
 		}
 		return found
 	}
-	waitLog := func(h *observabilityRun, phase, direction, result, reason string) {
+	waitLog := func(t *testing.T, h *observabilityRun, phase, direction, result, reason string) {
 		t.Helper()
+		t.Logf("%s: expect %s %s %s", h.artifactName, phase, direction, result)
 		h.eventually(t, func() bool {
 			for _, r := range records(h) {
 				if r["phase"] == phase && r["direction"] == direction && r["result"] == result && (reason == "" || r["reason"] == reason) {
@@ -65,9 +66,9 @@ func TestSyncConnectionLogs(t *testing.T) {
 	}
 	a.run(t, "local-debug-with-telemetry-disabled", func(t *testing.T) {
 		pairSyncServices(t, a, b)
-		waitLog(a, "network_start", "none", "succeeded", "")
-		waitLog(a, "listener_start", "incoming", "succeeded", "")
-		waitLog(a, "identity_handshake", "incoming", "started", "")
+		waitLog(t, a, "network_start", "none", "succeeded", "")
+		waitLog(t, a, "listener_start", "incoming", "succeeded", "")
+		waitLog(t, a, "identity_handshake", "incoming", "started", "")
 		if len(records(b)) != 0 {
 			t.Fatal("connection diagnostics escaped the local INFO filter")
 		}
@@ -77,16 +78,20 @@ func TestSyncConnectionLogs(t *testing.T) {
 		if code, _ := a.request(t, "POST", "/v1/devices/refresh", "{}"); code != 200 {
 			t.Fatalf("manual refresh returned %d", code)
 		}
+		waitLog(t, a, "probe_ping_send", "outgoing", "succeeded", "")
+		waitLog(t, b, "probe_ping_receive", "incoming", "succeeded", "")
+		waitLog(t, b, "probe_pong_send", "outgoing", "succeeded", "")
+		waitLog(t, a, "probe_pong_receive", "incoming", "succeeded", "")
 		if code, _ := a.request(t, "POST", "/v1/network/changed", ""); code != 200 {
 			t.Fatalf("network change returned %d", code)
 		}
-		waitLog(a, "network_changed", "none", "started", "")
+		waitLog(t, a, "network_changed", "none", "started", "")
 		for _, h := range []*observabilityRun{a, b} {
 			syncControl(t, h, "dial-timeout")
 		}
 		syncControl(t, a, "disconnect")
-		waitLog(a, "dial", "outgoing", "started", "")
-		waitLog(a, "dial", "outgoing", "failed", "timeout")
+		waitLog(t, a, "dial", "outgoing", "started", "")
+		waitLog(t, a, "dial", "outgoing", "failed", "timeout")
 		for _, h := range []*observabilityRun{a, b} {
 			syncControl(t, h, "dial-normal")
 		}

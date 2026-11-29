@@ -177,11 +177,13 @@ Exporter 降级日志只进入本机，按错误分类每分钟最多一条；�
 The built-in peer-session backend emits `sync.connection` at local DEBUG level.
 It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
 Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.
-The phase is `network_start`, `listener_start`, `listener_end`, `dial`, `identity_handshake`, `session_publish`, `session_end`, `manual_check`, or `network_changed`.
+The phase is `network_start`, `listener_start`, `listener_end`, `dial`, `identity_handshake`, `session_publish`, `session_end`, `manual_check`, `network_changed`, or one of the probe phases below.
 The direction is `none`, `incoming`, or `outgoing`. The result is `started`, `succeeded`, `failed`, `cancelled`, `pending`, `rejected`, `superseded`, or `closed`.
 The reason uses the finite connection error and session end categories in [`internal/syncdiag`](../../internal/syncdiag/record.go).
 Trigger entries have zero duration. Session end duration measures elapsed time since publication.
 A successful manual check can report the transport category in the optional `path` field. Its values are `direct`, `derp`, `peer_relay`, and `unknown`.
+Liveness probes use `probe_ping_send`, `probe_ping_receive`, `probe_pong_send`, and `probe_pong_receive`. Their direction describes the frame. Send duration includes the wait for the write slot. Receive duration is zero. A successful send confirms the local write. A successful pong receive confirms that the response matched a waiting probe. A rejected pong had no matching waiter.
+The incoming `probe_pong_wait` phase reports a wait that ended without a matching pong. Its duration starts at the start of the ping write. A failed wait with reason `timeout` precedes session closure. A superseded ping send or pong wait with reason `timeout` indicates that recent traffic kept the session open despite the expired probe budget. A superseded pong send indicates that another reply was already queued.
 The event includes no identifiers, endpoints, keys, tickets, or raw errors.
 
 The shared HTTP relay client emits `sync.relay_send` only to local logs. It records failures at `WARN` and successes or cancellations at `DEBUG`. Successful chunk-level steps are recorded for the first chunk only. The bounded local queue controls retention independently of telemetry.

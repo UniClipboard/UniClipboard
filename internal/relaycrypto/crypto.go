@@ -38,6 +38,12 @@ const (
 	MaxChunks            = 4096
 	MaxEnvelopeJSONBytes = 256 << 10 // 256 KiB hard cap for outer envelope JSON
 
+	DefaultInlineMaxBytes    = 64 << 10 // 64 KiB cap for online single-chunk text/* inline
+	MaxInlineMaxBytes        = 64 << 10
+	InlineContentType        = "application/vnd.unic.relay-inline-v1"
+	InlineCapabilityHeader   = "X-Unic-Relay-Inline-Max-Bytes"
+	InlineSubscriptionHeader = "X-Unic-Relay-Subscription-ID"
+
 	DefaultTTL       = 10 * time.Minute
 	MaxTTL           = 30 * time.Minute
 	MaxClockSkew     = 5 * time.Minute

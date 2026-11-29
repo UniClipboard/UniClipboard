@@ -6,7 +6,7 @@ import "github.com/egoist/mygo"
 
 func detectLinuxDisplayRuntime() DisplayServer { return DisplayUnknown }
 
-func configureLinuxWindow(*mygo.Window) {}
+func configureLinuxWindow(*mygo.Window, bool) {}
 
 // ApplyLinuxCSS is a no-op outside Linux GTK hosts.
 func ApplyLinuxCSS(bool) {}

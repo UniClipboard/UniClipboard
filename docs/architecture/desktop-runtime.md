@@ -92,6 +92,12 @@ The history toolbar (`history.toolbar`) and the history list/grid right-click co
 
 ## Main-window decoration
 
+`windowchrome` creates application-owned Desktop windows and selects the frame
+for each window. History, Settings, Devices and Setup use the main window.
+Quick Panel uses a frameless window with a parent-owned mygo flyout for preview
+and Actions. The independent Update window uses the system frame. Native
+operating-system dialogs use their platform frame.
+
 `desktop.system_window_frame` is a persisted boolean, defaulting to `false`.
 Settings > General exposes the same switch on Windows, Linux and macOS. The host
 captures its value when creating each GUI window. Saving a change leaves the
@@ -137,6 +143,11 @@ rounded-corner / tiled-edge support) via GTK/GDK and `mygo.Theme`:
   full-screen, or edge-tiled (`GDK_WINDOW_STATE_{TOP,RIGHT,BOTTOM,LEFT}_TILED`
   or tiled resizability edges), every screen-contact corner straightens to `0`
   radius and CSD shadow margins drop cleanly.
+- Quick Panel and its flyout share the Linux surface setup, root clipping, and
+  XShape fallback. mygo provides the GTK popup surface and keeps it anchored
+  to the panel. Keyboard focus stays in the panel. On Wayland, the compositor's
+  server-side decoration preference applies to ordinary top-level windows.
+  Frameless panel windows and popups use the available client-side rounding.
 - Window buttons (`minimize`, `maximize`, `close`) bind dynamically to
   `mygo.Theme.WindowButtons()` (`Start` before toolbar heading/sidebar controls,
   `End` after trailing toolbar actions, updated live on `mygo.Theme.OnUpdated`).
@@ -171,8 +182,7 @@ native hit testing, edge resize and double-click maximize. Maximize/Restore read
 the OS window state; the maximize element uses mygo's native maximize-button
 marker. Windows 11 Snap behavior requires separate native acceptance. Close
 invokes the existing GUI-close lifecycle and does not recreate a tray. System
-mode draws no custom caption controls or fallback band. Quick Panel and its
-satellite windows retain their independent decoration. See the
+mode uses the native caption controls. See the
 [acceptance receipt](../exec/desktop-window-chrome.md).
 
 ## Native application updates

@@ -86,11 +86,8 @@ func Run(args []string) error {
 				windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
 			})
 		}
-		if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
-			win = windowchrome.NewWindow(opts, false)
-		} else {
-			win = mygo.NewWindow(opts)
-		}
+		systemFrame := runtime.GOOS != "darwin" && runtime.GOOS != "linux"
+		win = windowchrome.NewWindow(opts, systemFrame)
 		var quick *desktopui.QuickPreview
 		screen.SetQuickPanelOpener(func(theme string) {
 			if quick == nil {

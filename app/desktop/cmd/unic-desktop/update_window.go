@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/updatewindow"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/desktopupdate"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
@@ -246,11 +247,11 @@ func (u *desktopUpdateWindow) checked(up *mygo.Update, status api.DesktopUpdateS
 func (u *desktopUpdateWindow) show(user bool) {
 	if u.win == nil {
 		language := u.settings.Current().Desktop.Language
-		u.win = mygo.NewWindow(mygo.WindowOptions{
+		u.win = windowchrome.NewWindow(mygo.WindowOptions{
 			Title: updatewindow.Title(language), Width: 600, Height: 430, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,
 			Content: updatewindow.View(language, func() updatewindow.Model { return u.model }, u.action),
-		})
+		}, true)
 		u.win.SetMenu(mygo.NewMenu(nil))
 		u.win.Center()
 		u.win.OnReadyToShow(u.raise)

@@ -1,4 +1,4 @@
-// Package windowchrome owns main-window decoration, Linux session capabilities, and caption actions.
+// Package windowchrome owns window decoration, Linux session capabilities, and caption actions.
 package windowchrome
 
 import (
@@ -70,7 +70,7 @@ type SessionCaps struct {
 	CompositorPrefersSSD   bool
 }
 
-const defaultLinuxCornerRadius float32 = 12
+const defaultCornerRadius = 12
 
 // FilterCaptionButtons retains supported caption action identifiers in order.
 func FilterCaptionButtons(buttons []string) []string {
@@ -186,7 +186,7 @@ func ResolveSessionCapsWithProbe(platform string, display DisplayServer, systemF
 			caps.SupportsRoundedSurface = display == DisplayWayland || (display == DisplayX11 && (x11Composited || xShapeSupported))
 		}
 		if caps.SupportsRoundedSurface {
-			caps.CornerRadius = defaultLinuxCornerRadius
+			caps.CornerRadius = defaultCornerRadius
 		}
 		if display == DisplayX11 {
 			caps.WindowBorder = true
@@ -214,6 +214,16 @@ func DetectCurrentSessionCaps(systemFrame bool) SessionCaps {
 	)
 }
 
+func linuxWindowSurfaceCaps(floating bool) SessionCaps {
+	caps := DetectCurrentSessionCaps(false)
+	if floating && caps.Decoration == DecorationCompositorSSD {
+		// A frameless toplevel or parented popup has no compositor frame.
+		caps.SupportsRoundedSurface = true
+		caps.CornerRadius = defaultCornerRadius
+	}
+	return caps
+}
+
 // DecorateWindowRoot applies resolved Linux rounded corners, CSS classes, XShape fallback,
 // and root clipping while verifying the window's actual visual depth so an opaque X11
 // fallback never clears transparent corners into black pixels.
@@ -221,7 +231,29 @@ func DecorateWindowRoot(win *mygo.Window, systemFrame bool, c *ui.Context, root 
 	if runtime.GOOS != "linux" || systemFrame || win == nil {
 		return
 	}
-	caps := DetectCurrentSessionCaps(systemFrame)
+	decorateLinuxWindowRoot(win, c, root, scale, dark, false)
+}
+
+// DecorateFloatingRoot applies one frame policy to application-owned panels and flyouts.
+func DecorateFloatingRoot(win *mygo.Window, c *ui.Context, root ui.Element, border ui.Color, dark, flyout bool) {
+	if runtime.GOOS == "linux" && win != nil {
+		if flyout {
+			// Keep the inset used by the flyout's content measurement.
+			root.Border(1, ui.Color{})
+		}
+		decorateLinuxWindowRoot(win, c, root, 1, dark, true)
+		return
+	}
+	if flyout {
+		// Applying the view theme fills the synthetic canvas. A transparent
+		// flyout needs that canvas to stay clear outside its rounded content.
+		c.Root().Background(ui.Color{})
+	}
+	root.Radius(defaultCornerRadius).Border(1, border).Clip()
+}
+
+func decorateLinuxWindowRoot(win *mygo.Window, c *ui.Context, root ui.Element, scale float32, dark, floating bool) {
+	caps := linuxWindowSurfaceCaps(floating)
 	transparent := caps.SupportsTransparent
 	if caps.Display == DisplayX11 && transparent && !LinuxWindowHasRGBA(win) {
 		transparent = false
@@ -229,20 +261,15 @@ func DecorateWindowRoot(win *mygo.Window, systemFrame bool, c *ui.Context, root 
 	}
 	useBoxClip := transparent && !LinuxWindowUsesGL(win)
 	var radii [4]float32
-	var tiled EdgeFlags
-	var boxClipActive bool
+	var tiled bool
 	if caps.SupportsRoundedSurface {
-		var maxed, fs bool
-		maxed, fs, tiled = LinuxWindowEdges(win)
-		radii = ResolveCornerRadii(maxed, fs, tiled, caps.CornerRadius)
-		SyncLinuxWindowRadii(win, systemFrame, radii, tiled.Any())
-		boxClipActive = SyncLinuxWindowBoxClip(win, useBoxClip && radii != ([4]float32{}), radii)
-		SyncLinuxWindowShape(win, systemFrame, radii)
-	} else {
-		SyncLinuxWindowRadii(win, systemFrame, [4]float32{}, false)
-		boxClipActive = SyncLinuxWindowBoxClip(win, false, [4]float32{})
-		SyncLinuxWindowShape(win, systemFrame, [4]float32{})
+		maxed, fs, edges := LinuxWindowEdges(win)
+		radii = ResolveCornerRadii(maxed, fs, edges, caps.CornerRadius)
+		tiled = edges.Any()
 	}
+	SyncLinuxWindowRadii(win, false, radii, tiled)
+	boxClipActive := SyncLinuxWindowBoxClip(win, useBoxClip, radii)
+	SyncLinuxWindowShape(win, false, radii)
 	applyRootFrame(c, root, scale, radii, caps.WindowBorder, transparent, dark, boxClipActive)
 }
 

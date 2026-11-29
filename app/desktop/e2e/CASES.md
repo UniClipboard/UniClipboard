@@ -857,11 +857,11 @@ stop-policy-peer
 
 Production and demo module boundary
 
-Steps: Inspect production, shared renderer and translation dependencies; build both commands; run demo help without opening a GUI.
+Steps: Inspect production, shared renderer and translation dependencies, and native window creation call sites; build both commands; run demo help without opening a GUI.
 
-Expected: Production imports desktopui and i18n, excludes desktopui and its fixtures, and embeds locales from i18n; the demo command builds and prints help.
+Expected: Production imports desktopui and i18n, excludes desktopdemo and its fixtures, and embeds locales from i18n; application windows and flyouts use windowchrome; the demo command builds and prints help.
 
-Forbidden: Demo dependencies in production, translations in desktopui, skipped checks, or native window launch.
+Forbidden: Demo dependencies in production, translations in desktopui, window creation outside windowchrome, skipped checks, or native window launch.
 
 ```text
 acceptance startup production-boundary

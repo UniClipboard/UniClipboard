@@ -14,8 +14,8 @@ const (
 	// CatFeatureCount is the number of independent cat features derived from a fingerprint.
 	CatFeatureCount = 5
 
-	catDomainPrefix          = "unic/fingerprint-cat/v1\x00"
-	VerificationQRPrefix     = "unic-fp:v1:"
+	catDomainPrefix      = "unic/fingerprint-cat/v1\x00"
+	VerificationQRPrefix = "unic-fp:v1:"
 )
 
 var (

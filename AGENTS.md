@@ -69,6 +69,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 | [0036](docs/decisions/proposed/0036-hybrid-e2ee-relay-and-p2p-handoff.md) | 混合同步传输：P2P 优先、E2EE 临时 HTTP 中转与分块接力续传 | Phase 0、Phase 1 与 Phase 2 均已实现（`internal/relaycrypto`、确定性向量、`internal/relayserver`、`cmd/unic-relay`、`internal/relayclient`、`wire.RelayProfile`/`RelayHandoffOffer`/`Ack`/`RelayChunkData`、`engine` 混合 0 等待回退、共享 `TransferAssembly`、Level 3 大载荷 P2P 中途恢复位图结算与断线反向回落、`OperationReceive`/`DiscardReceive`、TOML/桌面/移动端适配，与 Tailcat DERP 节点解耦）；Phase 3（官方托管上线与移动端后台真机实测）待实施。 |
 | [0037](docs/decisions/proposed/0037-resource-and-power-telemetry.md) | Resource and mobile power telemetry | Implemented (engineering acceptance passed including offline Linux ARM64 container `unicd` ~60s export; `RV6`/`RV7`, Linux native Desktop GUI, and Windows runtime remain `NOT_RUN`; see [execution receipt](docs/exec/0037-resource-and-power-telemetry.md)); adds bounded CPU, OS memory footprint, Go heap, macOS wakeups, Linux/Android voluntary context switches, Android UID network/background-mode/thermal metrics, iOS MetricKit 24h summaries (`B1`), and Android-only >=10 min unplugged system battery drain rate (`A1` sets iOS `battery_probe_status="unsupported"`) under existing metrics switches with `C1` backpressure discard. |
 | [0039](docs/decisions/proposed/0039-pairing-fingerprint-visualization.md) | Pairing fingerprint visualization | Draft. Five pixel-cat features help users spot mismatches. QR and text verification compare the complete fingerprint. |
+| [0040](docs/decisions/proposed/0040-hybrid-handoff-and-receipt-latency.md) | Hybrid handoff and receipt latency | Implemented (core `-race` tests passed; real-machine timing acceptance pending). Qualifies P2P with verified chunk progress (`CapRelayChunkAck` / `relay_chunk_ack`) before switching an active Relay transfer and queues the receive receipt before Relay cleanup. |
 
 ### 接口契约（`docs/contracts/`）
 
@@ -106,7 +107,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 
 - [可观测性契约](docs/contracts/observability-contract.md): Engine diagnostics, logs, metrics, sampled traces, configuration and lifecycle bounds. See the [0014 receipt](docs/exec/0014-client-observability-otlp.md) and [trace receipt](docs/exec/observability-traces.md).
 
-- [混合中转同步契约](docs/contracts/hybrid-relay-contract.md)：Phase 0–2 已实现（0036），中转数据面已切至 Direct-to-S3 预签名对象存储直传（对齐 `UniClipboard/relay` Hyper Relay API v2）；包含零知识 E2EE 分块信封与确定性向量、预签名直传/直下与 SSRF/凭据剥离约束、P2P 在线优先与 0 等待回退调度、对齐 0034 进度/回执/`Hello.Caps`/`DiscardReceive`，以及 Level 3 大载荷 P2P 中途恢复位图结算、分块接力续传与断线反向回落。
+- [混合中转同步契约](docs/contracts/hybrid-relay-contract.md)：Phase 0–2 已实现（0036），中转数据面已切至 Direct-to-S3 预签名对象存储直传（对齐 `UniClipboard/relay` Hyper Relay API v2）；包含零知识 E2EE 分块信封与确定性向量、预签名直传/直下与 SSRF/凭据剥离约束、P2P 在线优先与 0 等待回退调度、对齐 0034 进度/回执/`Hello.Caps`/`DiscardReceive`，以及 Level 3 大载荷 P2P 中途恢复位图结算、分块接力续传、0040 探测验证（`CapRelayChunkAck` / `relay_chunk_ack`）与先回执后清理约束及断线反向回落。
 
 ### 原型
 

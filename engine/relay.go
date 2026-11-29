@@ -40,8 +40,11 @@ const (
 	maxHandoffOfferRetries    = 2
 	handoffOfferReplaceGrace  = 100 * time.Millisecond
 	handoffClipAckTimeout     = 30 * time.Second
+	handoffSwitchOverheadCap  = 50 * time.Millisecond
 	maxCompletedAssemblies    = 256
 )
+
+var handoffProbeTimeout = 3 * time.Second
 
 // relayCoordinator manages E2EE HTTP relay client lifecycle, per-peer delivery
 // token registration, SSE mailbox subscription, inbound chunked assembly
@@ -793,9 +796,10 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 		if relaycrypto.HasBit(asm.have, i) {
 			continue
 		}
-		// Any chunk not yet on relay MUST be requested via P2P; chunks already on
-		// relay that aren't currently mid-HTTP-download also shift to fast P2P.
-		if !relaycrypto.HasBit(relayUploadedBM, i) || !asm.httpInflight[i] {
+		// Any chunk not yet on relay MUST be requested via P2P. Chunks already
+		// uploaded to relay stay eligible for concurrent HTTP download so a
+		// failed or abandoned P2P probe never stalls HTTP assembly (0040).
+		if !relaycrypto.HasBit(relayUploadedBM, i) {
 			relaycrypto.SetBit(wantBM, i)
 		}
 	}
@@ -812,55 +816,128 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 }
 
 // onHandoffChunk ingests one encrypted chunk pushed over P2P into the shared
-// TransferAssembly (idempotent with HTTP downloads).
-func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte) {
+// TransferAssembly (idempotent with HTTP downloads) and returns the verified
+// single-chunk acknowledgment for CapRelayChunkAck peers (0040).
+func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
+	if r.isCompleted(peerID, transferID) {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckCompleted,
+		}
+	}
 	r.mu.Lock()
 	asm := r.assemblies[asmKey(peerID, transferID)]
 	r.mu.Unlock()
 	if asm == nil {
-		return
+		if r.isCompleted(peerID, transferID) {
+			return plugin.RelayChunkAck{
+				TransferID: transferID,
+				Index:      index,
+				Status:     wire.RelayChunkAckCompleted,
+			}
+		}
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckRejected,
+		}
 	}
-	_, _, _ = asm.writeChunk(index, ciphertext)
+	if asm.discarded.Load() {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckDiscarded,
+		}
+	}
+	accepted, allDone, haveBM, err := asm.writeChunkWithBitmap(index, ciphertext)
+	if errors.Is(err, errReceiveDiscarded) {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckDiscarded,
+		}
+	}
+	if err != nil {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckRejected,
+		}
+	}
+	encodedHave := relaycrypto.EncodeBitmap(haveBM)
+	if accepted {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckRecorded,
+			HaveBitmap: encodedHave,
+		}
+	}
+	if allDone {
+		return plugin.RelayChunkAck{
+			TransferID: transferID,
+			Index:      index,
+			Status:     wire.RelayChunkAckCompleted,
+			HaveBitmap: encodedHave,
+		}
+	}
+	return plugin.RelayChunkAck{
+		TransferID: transferID,
+		Index:      index,
+		Status:     wire.RelayChunkAckDuplicate,
+		HaveBitmap: encodedHave,
+	}
 }
 
 func (a *relayAssembly) writeChunk(idx int, ct []byte) (accepted bool, allDone bool, err error) {
+	accepted, allDone, _, err = a.writeChunkWithBitmap(idx, ct)
+	return accepted, allDone, err
+}
+
+func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool, allDone bool, haveCopy []byte, err error) {
 	if a.discarded.Load() {
-		return false, false, errReceiveDiscarded
+		return false, false, nil, errReceiveDiscarded
 	}
 	env := a.ve.Envelope
 	if idx < 0 || idx >= env.TotalChunks {
-		return false, false, newErr(CodeInvalidArgument, "chunk index out of range")
+		return false, false, nil, newErr(CodeInvalidArgument, "chunk index out of range")
 	}
 	a.mu.Lock()
 	if a.closed || relaycrypto.HasBit(a.have, idx) {
 		done := a.haveCount == env.TotalChunks
+		haveCopy = append([]byte(nil), a.have...)
 		a.mu.Unlock()
-		return false, done, nil
+		return false, done, haveCopy, nil
 	}
 	a.mu.Unlock()
 
 	pt, oerr := a.cc.OpenChunk(idx, ct, a.ve.ChunkHashes[idx])
 	if oerr != nil {
-		return false, false, oerr
+		return false, false, nil, oerr
 	}
 	if idx < env.TotalChunks-1 && len(pt) != env.ChunkSize {
-		return false, false, newErr(CodeInvalidArgument, "unexpected intermediate chunk plaintext size")
+		return false, false, nil, newErr(CodeInvalidArgument, "unexpected intermediate chunk plaintext size")
 	}
 	if idx == env.TotalChunks-1 && (len(pt) == 0 || len(pt) > env.ChunkSize) {
-		return false, false, newErr(CodeInvalidArgument, "unexpected final chunk plaintext size")
+		return false, false, nil, newErr(CodeInvalidArgument, "unexpected final chunk plaintext size")
 	}
 
 	a.mu.Lock()
 	if a.closed || a.discarded.Load() || relaycrypto.HasBit(a.have, idx) {
 		done := a.haveCount == env.TotalChunks
+		haveCopy = append([]byte(nil), a.have...)
 		a.mu.Unlock()
-		return false, done, nil
+		if a.discarded.Load() {
+			return false, false, nil, errReceiveDiscarded
+		}
+		return false, done, haveCopy, nil
 	}
 	if a.stageFile != nil {
 		off := int64(idx) * int64(env.ChunkSize)
 		if _, werr := a.stageFile.WriteAt(pt, off); werr != nil {
 			a.mu.Unlock()
-			return false, false, werr
+			return false, false, nil, werr
 		}
 	} else {
 		a.memSingle = append([]byte(nil), pt...)
@@ -871,11 +948,12 @@ func (a *relayAssembly) writeChunk(idx int, ct []byte) (accepted bool, allDone b
 	a.plainBytes += int64(len(pt))
 	plainBytes := a.plainBytes
 	done := a.haveCount == env.TotalChunks
+	haveCopy = append([]byte(nil), a.have...)
 	a.mu.Unlock()
 
 	a.r.e.updateReceiveProgress(a.opID, plainBytes, idx)
 	a.wake()
-	return true, done, nil
+	return true, done, haveCopy, nil
 }
 
 func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM []byte) {
@@ -1093,7 +1171,6 @@ func (r *relayCoordinator) runAssembly(
 			for i := 0; i < env.TotalChunks; i++ {
 				if !relaycrypto.HasBit(asm.have, i) &&
 					relaycrypto.HasBit(asm.available, i) &&
-					!relaycrypto.HasBit(asm.p2pWanted, i) &&
 					!asm.httpInflight[i] {
 					nextHTTP = i
 					asm.httpInflight[i] = true
@@ -1304,20 +1381,20 @@ func (r *relayCoordinator) runAssembly(
 			_ = os.RemoveAll(dir)
 		}
 		r.e.finishReceiveOp(asm.opID, ReceiveFailed, rerr)
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
+		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
 		return
 	}
 
 	adm.Done(snap, dir, true)
 	r.markCompleted(env.SenderID, env.TransferID)
 	r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
-	r.bestEffortAck(cli, mailboxID, env.TransferID)
 	if p2pUsed {
 		r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 	}
+	r.bestEffortAck(cli, mailboxID, env.TransferID)
 }
 
 func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, cli *relayclient.Client, mailboxID string, err error) {
@@ -1326,10 +1403,10 @@ func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, cli *relaycli
 	asm.mu.Unlock()
 	if asm.discarded.Load() {
 		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		r.bestEffortDeleteOwner(cli, mailboxID, asm.transferID)
 		if usedP2P {
 			r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckDiscarded)
 		}
+		r.bestEffortDeleteOwner(cli, mailboxID, asm.transferID)
 		return
 	}
 	r.e.finishReceiveOp(asm.opID, ReceiveFailed, err)
@@ -1739,15 +1816,37 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 
 	hb, _ := b.pb.(plugin.PeerRelayHandoffBridge)
-	canHandoff := func(remCount int, remBytes int64) bool {
+	canElectiveProbe := func(remCount int, remBytes int64) bool {
 		if hb == nil || switches >= maxHandoffSwitches {
 			return false
 		}
 		if remCount < handoffMinRemainingChunks || remBytes < handoffMinRemainingBytes {
 			return false
 		}
-		connected, handoffCap, _ := hb.PeerHandoffCaps(plan.peerID)
+		connected, handoffCap, _, chunkAckCap := hb.PeerHandoffCaps(plan.peerID)
+		return connected && handoffCap && chunkAckCap
+	}
+	canRecoveryHandoff := func() bool {
+		if hb == nil || switches >= maxHandoffSwitches {
+			return false
+		}
+		connected, handoffCap, _, _ := hb.PeerHandoffCaps(plan.peerID)
 		return connected && handoffCap
+	}
+
+	mergeRemoteHaveLocked := func(bmStr string) {
+		if bmStr == "" {
+			return
+		}
+		haveBM, derr := relaycrypto.DecodeBitmap(bmStr, totalChunks)
+		if derr != nil {
+			return
+		}
+		for i := 0; i < totalChunks; i++ {
+			if relaycrypto.HasBit(haveBM, i) {
+				relaycrypto.SetBit(remoteHave, i)
+			}
+		}
 	}
 
 	wakeCh, unwake := e.relay.watchPeerUp(plan.peerID)
@@ -1759,323 +1858,760 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return relaySendResult{}, err
 	}
 
-	offerRetries := 0
-	disableHandoffWatch := false
+	type qualifiedHandoff struct {
+		offerAck        plugin.RelayHandoffAck
+		ackCh           <-chan string
+		sessDone        <-chan struct{}
+		cleanupAck      func()
+		hasAck          bool
+		chunkAckCh      <-chan plugin.RelayChunkAck
+		chunkSessDone   <-chan struct{}
+		cleanupChunkAck func()
+		hasChunkAck     bool
+	}
+	const (
+		probeNone = iota
+		probeQualified
+		probeDiscarded
+		probeCompleted
+	)
+
+	var (
+		offerRetries           int
+		probeAttempted         bool
+		relayFailedRecovery    bool
+		p2pSessionReplaceRetry bool
+		pendingHandoff         *qualifiedHandoff
+		httpInflight           = make(map[int]bool)
+		httpLastProgressAt     time.Time
+		httpBatchStart         time.Time
+	)
+
+	waitForLiveHandoffSession := func(waitCtx context.Context, requireChunkAck bool) bool {
+		ready := func() bool {
+			if hb == nil {
+				return false
+			}
+			conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID)
+			return conn && hCap && (!requireChunkAck || cCap)
+		}
+		if ready() {
+			return true
+		}
+		grace := time.NewTimer(handoffOfferReplaceGrace)
+		defer grace.Stop()
+		for {
+			if ready() {
+				return true
+			}
+			select {
+			case <-wakeCh:
+				if ready() {
+					return true
+				}
+			case <-waitCtx.Done():
+				return false
+			case <-grace.C:
+				return ready()
+			}
+		}
+	}
+
+	drainChunkAcks := func(ch <-chan plugin.RelayChunkAck) {
+		if ch == nil {
+			return
+		}
+		for {
+			select {
+			case ack := <-ch:
+				if ack.HaveBitmap != "" {
+					stateMu.Lock()
+					mergeRemoteHaveLocked(ack.HaveBitmap)
+					stateMu.Unlock()
+				}
+			default:
+				return
+			}
+		}
+	}
+
 	for {
 		if err := ctx.Err(); err != nil {
+			if pendingHandoff != nil {
+				pendingHandoff.cleanupChunkAck()
+				pendingHandoff.cleanupAck()
+				pendingHandoff = nil
+			}
 			deleteOnAbort()
 			return relaySendResult{}, ctxErr(err)
 		}
 		stateMu.Lock()
-		remIdx, remBytes := remainingLocked()
+		remIdx, _ := remainingLocked()
 		uploadedCopy := append([]byte(nil), httpUploaded...)
 		stateMu.Unlock()
 
-		if len(remIdx) == 0 {
+		if len(remIdx) == 0 && pendingHandoff == nil {
 			return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRelayStored, route: routeOf()}, nil
 		}
 
-		waitForPeerReplacement := func() (aborted bool, res relaySendResult, rerr error) {
-			if canHandoff(len(remIdx), remBytes) {
-				return false, relaySendResult{}, nil
-			}
-			graceTimer := time.NewTimer(handoffOfferReplaceGrace)
-			for waiting := true; waiting; {
-				if canHandoff(len(remIdx), remBytes) {
-					break
-				}
-				select {
-				case <-wakeCh:
-					if canHandoff(len(remIdx), remBytes) {
-						waiting = false
-					}
-				case <-ctx.Done():
-					graceTimer.Stop()
-					deleteOnAbort()
-					return true, relaySendResult{}, ctxErr(ctx.Err())
-				case <-graceTimer.C:
-					waiting = false
-				}
-			}
-			graceTimer.Stop()
-			return false, relaySendResult{}, nil
-		}
+		// Branch A: Execute P2P handoff settlement either after a qualified 0040
+		// single-chunk probe, on a live session replacement mid-handoff, or as
+		// bounded recovery from a terminal Relay failure.
+		if pendingHandoff != nil || relayFailedRecovery || p2pSessionReplaceRetry {
+			var (
+				offerAck        plugin.RelayHandoffAck
+				ackCh           <-chan string
+				sessDone        <-chan struct{}
+				cleanupAck      func()
+				hasAck          bool
+				chunkAckCh      <-chan plugin.RelayChunkAck
+				cleanupChunkAck = func() {}
+				fromRecovery    = relayFailedRecovery
+			)
+			relayFailedRecovery = false
+			p2pSessionReplaceRetry = false
 
-		// Branch A: Attempt Level 3 P2P handoff settlement if peer is connected with CapRelayHandoff.
-		transientOfferReject := false
-		if canHandoff(len(remIdx), remBytes) {
-			// Drain any stale peer-up token so wakeCh only reflects transitions
-			// arriving during or after this handoff offer attempt.
-			select {
-			case <-wakeCh:
-			default:
-			}
-			ackCh, sessDone, cleanupAck, hasAck := hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
-			offerAck, oerr := hb.SendRelayHandoffOffer(ctx, plan.peerID, plugin.RelayHandoffOffer{
-				TransferID:          plan.clip.ID,
-				EnvelopeJSON:        envJSON,
-				RelayUploadedBitmap: relaycrypto.EncodeBitmap(uploadedCopy),
-			})
-			if oerr != nil {
-				cleanupAck()
-				if ctx.Err() != nil {
-					deleteOnAbort()
-					return relaySendResult{}, ctxErr(ctx.Err())
-				}
-				// P2P flapped during offer (e.g. simultaneous-dial session replacement).
-				// Give an incoming replacement session a brief event-driven window
-				// before restarting another HTTP batch.
-				if offerRetries < maxHandoffOfferRetries {
-					offerRetries++
-					if aborted, res, rerr := waitForPeerReplacement(); aborted {
-						return res, rerr
+			if pendingHandoff != nil {
+				qh := pendingHandoff
+				pendingHandoff = nil
+				offerAck = qh.offerAck
+				ackCh = qh.ackCh
+				sessDone = qh.sessDone
+				cleanupAck = qh.cleanupAck
+				hasAck = qh.hasAck
+				chunkAckCh = qh.chunkAckCh
+				cleanupChunkAck = qh.cleanupChunkAck
+			} else if canRecoveryHandoff() {
+				ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+				var oerr error
+				offerAck, oerr = hb.SendRelayHandoffOffer(ctx, plan.peerID, plugin.RelayHandoffOffer{
+					TransferID:          plan.clip.ID,
+					EnvelopeJSON:        envJSON,
+					RelayUploadedBitmap: relaycrypto.EncodeBitmap(uploadedCopy),
+				})
+				if oerr != nil {
+					cleanupAck()
+					if ctx.Err() != nil {
+						deleteOnAbort()
+						return relaySendResult{}, ctxErr(ctx.Err())
 					}
-					if canHandoff(len(remIdx), remBytes) {
+					if !fromRecovery {
 						continue
 					}
-				}
-			} else if !offerAck.Accept {
-				cleanupAck()
-				switch offerAck.Reason {
-				case "discarded", "policy", "limit_exceeded", "permission_denied":
 					deleteOnAbort()
-					return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
+					return relaySendResult{}, oerr
 				}
-				// Transient receiver rejection (e.g. unavailable/resource_exhausted): fall through to HTTP.
-				transientOfferReject = true
-			} else {
-				// If the session used for RegisterRelayClipAckWaiter was replaced before
-				// SendRelayHandoffOffer ran, re-bind the waiter to the live session.
-				if hasAck {
-					select {
-					case <-sessDone:
-						select {
-						case status := <-ackCh:
-							cleanupAck()
-							switch status {
-							case wire.ClipAckReceived:
-								return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
-							case wire.ClipAckDiscarded:
-								deleteOnAbort()
-								return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
-							default:
-								deleteOnAbort()
-								return relaySendResult{}, newErr(CodeUnavailable, "peer failed to receive handoff transfer")
-							}
-						default:
-							cleanupAck()
-							ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
-						}
+				if !offerAck.Accept {
+					cleanupAck()
+					switch offerAck.Reason {
+					case "discarded", "policy", "limit_exceeded", "permission_denied":
+						deleteOnAbort()
+						return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
 					default:
-					}
-				} else {
-					// Initial RegisterRelayClipAckWaiter hit a brief session-replacement
-					// gap (sessions[peerID] == nil/done) while the offer succeeded on the
-					// newly established session; bind the clip_ack waiter now.
-					ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
-				}
-				proceedHandoff := true
-				if !hasAck {
-					conn, _, ackCap := hb.PeerHandoffCaps(plan.peerID)
-					if !conn || ackCap {
-						cleanupAck()
-						if offerRetries < maxHandoffOfferRetries {
-							offerRetries++
-							if !conn {
-								if aborted, res, rerr := waitForPeerReplacement(); aborted {
-									return res, rerr
-								}
-							}
+						if !fromRecovery {
 							continue
 						}
-						// Waiter remained unavailable across bounded retries; fall back to HTTP
-						// rather than spinning or downgrading a clip_ack-capable peer.
-						transientOfferReject = true
-						disableHandoffWatch = true
-						proceedHandoff = false
+						deleteOnAbort()
+						return relaySendResult{}, newErr(CodeUnavailable, "peer rejected recovery handoff")
 					}
 				}
-				if proceedHandoff {
-					switches++
-					usedHybrid = true
-					h.ReportRoute(plan.key, RouteHybrid)
+				if !hasAck {
+					ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+				}
+				if ch, _, cclean, ok := hb.RegisterRelayChunkAckWaiter(plan.peerID, plan.clip.ID); ok {
+					chunkAckCh = ch
+					cleanupChunkAck = cclean
+				}
+			} else {
+				if !fromRecovery {
+					continue
+				}
+				deleteOnAbort()
+				return relaySendResult{}, newErr(CodeUnavailable, "relay failed and p2p recovery unavailable")
+			}
 
-					if offerAck.HaveBitmap != "" {
-						if haveBM, derr := relaycrypto.DecodeBitmap(offerAck.HaveBitmap, totalChunks); derr == nil {
-							stateMu.Lock()
-							for i := 0; i < totalChunks; i++ {
-								if relaycrypto.HasBit(haveBM, i) {
-									relaycrypto.SetBit(remoteHave, i)
-								}
-							}
-							stateMu.Unlock()
-						}
-					}
-					p2pSent, _ := relaycrypto.NewBitmap(totalChunks)
-					reportProgress(p2pSent)
+			switches++
+			usedHybrid = true
+			h.ReportRoute(plan.key, RouteHybrid)
 
-					var wantList []int
-					if offerAck.WantP2PBitmap != "" {
-						if wantBM, derr := relaycrypto.DecodeBitmap(offerAck.WantP2PBitmap, totalChunks); derr == nil {
-							for i := 0; i < totalChunks; i++ {
-								if relaycrypto.HasBit(wantBM, i) {
-									wantList = append(wantList, i)
-								}
-							}
-						}
-					}
+			stateMu.Lock()
+			mergeRemoteHaveLocked(offerAck.HaveBitmap)
+			stateMu.Unlock()
+			drainChunkAcks(chunkAckCh)
 
-					checkEarlyAck := func() (done bool, res relaySendResult, rerr error) {
-						if !hasAck {
-							return false, relaySendResult{}, nil
-						}
-						select {
-						case status := <-ackCh:
-							switch status {
-							case wire.ClipAckReceived:
-								return true, relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
-							case wire.ClipAckDiscarded:
-								deleteOnAbort()
-								return true, relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
-							default:
-								deleteOnAbort()
-								return true, relaySendResult{}, newErr(CodeUnavailable, "peer failed to receive handoff transfer")
-							}
-						default:
-							return false, relaySendResult{}, nil
-						}
-					}
+			p2pSent, _ := relaycrypto.NewBitmap(totalChunks)
+			reportProgress(p2pSent)
 
-					p2pBroken := false
-					for _, idx := range wantList {
-						if done, res, rerr := checkEarlyAck(); done {
-							cleanupAck()
-							return res, rerr
-						}
-						if cerr := hb.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, idx, cts[idx]); cerr != nil {
-							if done, res, rerr := checkEarlyAck(); done {
-								cleanupAck()
-								return res, rerr
-							}
-							cleanupAck()
-							if ctx.Err() != nil {
-								deleteOnAbort()
-								return relaySendResult{}, ctxErr(ctx.Err())
-							}
-							// Reverse fallback: P2P dropped mid-handoff; resume HTTP for all chunks not in (httpUploaded ∪ remoteHave).
-							p2pBroken = true
-							break
-						}
-						relaycrypto.SetBit(p2pSent, idx)
-						reportProgress(p2pSent)
-					}
-					if p2pBroken {
-						continue
-					}
-
-					// Defensive check: upload any chunk not covered by httpUploaded ∪ remoteHave ∪ p2pSent.
-					var uncovered []int
+			var wantList []int
+			if offerAck.WantP2PBitmap != "" {
+				if wantBM, derr := relaycrypto.DecodeBitmap(offerAck.WantP2PBitmap, totalChunks); derr == nil {
 					stateMu.Lock()
 					for i := 0; i < totalChunks; i++ {
-						if !relaycrypto.HasBit(httpUploaded, i) && !relaycrypto.HasBit(remoteHave, i) && !relaycrypto.HasBit(p2pSent, i) {
-							uncovered = append(uncovered, i)
+						if relaycrypto.HasBit(wantBM, i) && !relaycrypto.HasBit(remoteHave, i) && !relaycrypto.HasBit(httpUploaded, i) {
+							wantList = append(wantList, i)
 						}
 					}
 					stateMu.Unlock()
-					for _, idx := range uncovered {
-						if uerr := cli.UploadChunk(ctx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); uerr != nil {
-							cleanupAck()
-							deleteOnAbort()
-							return relaySendResult{}, uerr
-						}
-						stateMu.Lock()
-						relaycrypto.SetBit(httpUploaded, idx)
-						stateMu.Unlock()
-						reportProgress(p2pSent)
-					}
+				}
+			}
 
-					if !hasAck {
-						cleanupAck()
-						return relaySendResult{state: TargetSent, receiptStage: ReceiptStageLocalWritten, route: RouteHybrid}, nil
+			checkEarlyAck := func() (done bool, res relaySendResult, rerr error) {
+				if !hasAck {
+					return false, relaySendResult{}, nil
+				}
+				select {
+				case status := <-ackCh:
+					switch status {
+					case wire.ClipAckReceived:
+						return true, relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
+					case wire.ClipAckDiscarded:
+						deleteOnAbort()
+						return true, relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
+					default:
+						deleteOnAbort()
+						return true, relaySendResult{}, newErr(CodeUnavailable, "peer failed to receive handoff transfer")
 					}
+				default:
+					return false, relaySendResult{}, nil
+				}
+			}
 
-					h.ReportProgress(plan.key, ReceiptStageLocalWritten, TransferProgress{
-						BytesSent:  plan.view.set.total,
-						TotalBytes: plan.view.set.total,
-						PartCount:  len(plan.view.set.parts),
-					})
-					ackTimer := time.NewTimer(handoffClipAckTimeout)
-					select {
-					case status := <-ackCh:
-						ackTimer.Stop()
+			p2pBroken := false
+			for _, idx := range wantList {
+				drainChunkAcks(chunkAckCh)
+				stateMu.Lock()
+				alreadyHave := relaycrypto.HasBit(remoteHave, idx)
+				stateMu.Unlock()
+				if alreadyHave {
+					continue
+				}
+				if done, res, rerr := checkEarlyAck(); done {
+					cleanupChunkAck()
+					cleanupAck()
+					return res, rerr
+				}
+				if cerr := hb.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, idx, cts[idx]); cerr != nil {
+					drainChunkAcks(chunkAckCh)
+					if done, res, rerr := checkEarlyAck(); done {
+						cleanupChunkAck()
 						cleanupAck()
-						switch status {
-						case wire.ClipAckReceived:
-							return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
-						case wire.ClipAckDiscarded:
-							deleteOnAbort()
-							return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
-						default:
-							deleteOnAbort()
-							return relaySendResult{}, newErr(CodeUnavailable, "peer failed to commit handoff transfer")
-						}
-					case <-sessDone:
-						// P2P dropped before clip_ack arrived; drain any already-buffered ack
-						// before falling back to HTTP for unconfirmed chunks.
-						ackTimer.Stop()
-						if done, res, rerr := checkEarlyAck(); done {
-							cleanupAck()
-							return res, rerr
-						}
-						cleanupAck()
-						continue
-					case <-ctx.Done():
-						ackTimer.Stop()
-						cleanupAck()
+						return res, rerr
+					}
+					cleanupChunkAck()
+					cleanupAck()
+					if ctx.Err() != nil {
 						deleteOnAbort()
 						return relaySendResult{}, ctxErr(ctx.Err())
-					case <-ackTimer.C:
-						cleanupAck()
-						return relaySendResult{}, newErr(CodeTimeout, "timed out waiting for peer handoff confirmation")
 					}
+					if fromRecovery {
+						deleteOnAbort()
+						return relaySendResult{}, cerr
+					}
+					// Reverse fallback: P2P dropped mid-handoff; resume HTTP for all chunks not in (httpUploaded ∪ remoteHave).
+					p2pBroken = true
+					break
+				}
+				relaycrypto.SetBit(p2pSent, idx)
+				reportProgress(p2pSent)
+			}
+			if p2pBroken {
+				if switches < maxHandoffSwitches && waitForLiveHandoffSession(ctx, false) {
+					p2pSessionReplaceRetry = true
+				}
+				continue
+			}
+
+			// Defensive check: upload any chunk not covered by httpUploaded ∪ remoteHave ∪ p2pSent.
+			var uncovered []int
+			stateMu.Lock()
+			for i := 0; i < totalChunks; i++ {
+				if !relaycrypto.HasBit(httpUploaded, i) && !relaycrypto.HasBit(remoteHave, i) && !relaycrypto.HasBit(p2pSent, i) {
+					uncovered = append(uncovered, i)
 				}
 			}
-		}
+			stateMu.Unlock()
+			for _, idx := range uncovered {
+				if uerr := cli.UploadChunk(ctx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); uerr != nil {
+					cleanupChunkAck()
+					cleanupAck()
+					deleteOnAbort()
+					return relaySendResult{}, uerr
+				}
+				stateMu.Lock()
+				relaycrypto.SetBit(httpUploaded, idx)
+				stateMu.Unlock()
+				reportProgress(p2pSent)
+			}
 
-		// Before launching HTTP workers, check if a fresh peer-up arrived or P2P
-		// became ready during state transition so workers don't race ahead of monWG.
-		if !transientOfferReject && !disableHandoffWatch && hb != nil && switches < maxHandoffSwitches && offerRetries < maxHandoffOfferRetries {
+			if !hasAck {
+				cleanupChunkAck()
+				cleanupAck()
+				return relaySendResult{state: TargetSent, receiptStage: ReceiptStageLocalWritten, route: RouteHybrid}, nil
+			}
+
+			h.ReportProgress(plan.key, ReceiptStageLocalWritten, TransferProgress{
+				BytesSent:  plan.view.set.total,
+				TotalBytes: plan.view.set.total,
+				PartCount:  len(plan.view.set.parts),
+			})
+			ackTimer := time.NewTimer(handoffClipAckTimeout)
 			select {
-			case <-wakeCh:
-				if canHandoff(len(remIdx), remBytes) {
-					continue
+			case status := <-ackCh:
+				ackTimer.Stop()
+				cleanupChunkAck()
+				cleanupAck()
+				switch status {
+				case wire.ClipAckReceived:
+					return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
+				case wire.ClipAckDiscarded:
+					deleteOnAbort()
+					return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
+				default:
+					deleteOnAbort()
+					return relaySendResult{}, newErr(CodeUnavailable, "peer failed to commit handoff transfer")
 				}
-			default:
-				if canHandoff(len(remIdx), remBytes) {
-					continue
+			case <-sessDone:
+				ackTimer.Stop()
+				drainChunkAcks(chunkAckCh)
+				if done, res, rerr := checkEarlyAck(); done {
+					cleanupChunkAck()
+					cleanupAck()
+					return res, rerr
 				}
+				cleanupChunkAck()
+				cleanupAck()
+				if fromRecovery {
+					deleteOnAbort()
+					return relaySendResult{}, newErr(CodeUnavailable, "peer disconnected during recovery handoff")
+				}
+				if switches < maxHandoffSwitches && waitForLiveHandoffSession(ctx, false) {
+					p2pSessionReplaceRetry = true
+				}
+				continue
+			case <-ctx.Done():
+				ackTimer.Stop()
+				cleanupChunkAck()
+				cleanupAck()
+				deleteOnAbort()
+				return relaySendResult{}, ctxErr(ctx.Err())
+			case <-ackTimer.C:
+				cleanupChunkAck()
+				cleanupAck()
+				return relaySendResult{}, newErr(CodeTimeout, "timed out waiting for peer handoff confirmation")
 			}
 		}
 
-		// Branch B: Concurrent HTTP chunk upload batch, preemptible by P2P recovery.
+		// Branch B: Concurrent HTTP chunk upload batch. Establishing a P2P session
+		// runs at most one bounded single-chunk probe concurrently without
+		// interrupting active HTTP uploads unless verified P2P progress predicts
+		// a shorter completion time (0040).
 		httpCtx, httpCancel := context.WithCancel(ctx)
-		var handoffRequested atomic.Bool
-		var monWG sync.WaitGroup
-		if hb != nil && switches < maxHandoffSwitches && !disableHandoffWatch {
-			monWG.Add(1)
+		var (
+			probeCancelledHTTP atomic.Bool
+			probeMu            sync.Mutex
+			probeOutcome       = probeNone
+			probeQualifiedHO   *qualifiedHandoff
+			probeWG            sync.WaitGroup
+		)
+
+		workers := min(relayUploadConcurrency, len(remIdx))
+		stateMu.Lock()
+		if httpBatchStart.IsZero() {
+			httpBatchStart = time.Now()
+			httpLastProgressAt = httpBatchStart
+		}
+		stateMu.Unlock()
+
+		if hb != nil && !probeAttempted && switches < maxHandoffSwitches {
+			probeWG.Add(1)
 			go func() {
-				defer monWG.Done()
+				defer probeWG.Done()
+				// Wait until P2P is connected with CapRelayHandoff + CapRelayChunkAck
+				// while the active HTTP batch keeps running.
 				for {
+					stateMu.Lock()
+					rIdx, rBytes := remainingLocked()
+					stateMu.Unlock()
+					if canElectiveProbe(len(rIdx), rBytes) {
+						break
+					}
 					select {
 					case <-httpCtx.Done():
 						return
 					case <-wakeCh:
+					}
+				}
+				probeAttempted = true
+
+				probeCtx, probeCancel := context.WithTimeout(httpCtx, handoffProbeTimeout)
+				defer probeCancel()
+
+				waitForReplacement := func(waitCtx context.Context) bool {
+					if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+						return true
+					}
+					grace := time.NewTimer(handoffOfferReplaceGrace)
+					defer grace.Stop()
+					for {
+						if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+							return true
+						}
+						select {
+						case <-wakeCh:
+							if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+								return true
+							}
+						case <-waitCtx.Done():
+							return false
+						case <-grace.C:
+							conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID)
+							return conn && hCap && cCap
+						}
+					}
+				}
+
+				// Send relay_handoff_offer and probe 1 chunk (with bounded retry on
+				// simultaneous-dial session replacement).
+			probeSessionLoop:
+				for {
+					var (
+						offerAck   plugin.RelayHandoffAck
+						ackCh      <-chan string
+						sessDone   <-chan struct{}
+						cleanupAck func()
+						hasAck     bool
+						gotOffer   bool
+					)
+					for {
+						select {
+						case <-wakeCh:
+						default:
+						}
 						stateMu.Lock()
-						rIdx, rBytes := remainingLocked()
+						uCopy := append([]byte(nil), httpUploaded...)
 						stateMu.Unlock()
-						if canHandoff(len(rIdx), rBytes) {
-							handoffRequested.Store(true)
+						ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+						oAck, oerr := hb.SendRelayHandoffOffer(probeCtx, plan.peerID, plugin.RelayHandoffOffer{
+							TransferID:          plan.clip.ID,
+							EnvelopeJSON:        envJSON,
+							RelayUploadedBitmap: relaycrypto.EncodeBitmap(uCopy),
+						})
+						if oerr != nil {
+							cleanupAck()
+							if probeCtx.Err() != nil {
+								return
+							}
+							if offerRetries < maxHandoffOfferRetries {
+								offerRetries++
+								if waitForReplacement(probeCtx) {
+									continue
+								}
+							}
+							return
+						}
+						offerAck = oAck
+						gotOffer = true
+						break
+					}
+					if !gotOffer {
+						return
+					}
+
+					if !offerAck.Accept {
+						cleanupAck()
+						switch offerAck.Reason {
+						case "discarded", "policy", "limit_exceeded", "permission_denied":
+							probeMu.Lock()
+							probeOutcome = probeDiscarded
+							probeMu.Unlock()
+							probeCancelledHTTP.Store(true)
 							httpCancel()
+						}
+						return
+					}
+
+					// Re-bind clip_ack waiter if the session was replaced during offer.
+					if hasAck {
+						select {
+						case <-sessDone:
+							select {
+							case status := <-ackCh:
+								cleanupAck()
+								probeMu.Lock()
+								switch status {
+								case wire.ClipAckReceived:
+									probeOutcome = probeCompleted
+								case wire.ClipAckDiscarded:
+									probeOutcome = probeDiscarded
+								}
+								probeMu.Unlock()
+								if probeOutcome != probeNone {
+									probeCancelledHTTP.Store(true)
+									httpCancel()
+								}
+								return
+							default:
+								cleanupAck()
+								ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+							}
+						default:
+						}
+					} else {
+						ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+					}
+
+					stateMu.Lock()
+					mergeRemoteHaveLocked(offerAck.HaveBitmap)
+					allDoneOnPeer := true
+					for i := 0; i < totalChunks; i++ {
+						if !relaycrypto.HasBit(remoteHave, i) {
+							allDoneOnPeer = false
+							break
+						}
+					}
+					stateMu.Unlock()
+					if allDoneOnPeer {
+						cleanupAck()
+						probeMu.Lock()
+						probeOutcome = probeCompleted
+						probeMu.Unlock()
+						probeCancelledHTTP.Store(true)
+						httpCancel()
+						return
+					}
+
+					wantBM, derr := relaycrypto.DecodeBitmap(offerAck.WantP2PBitmap, totalChunks)
+					if derr != nil {
+						cleanupAck()
+						return
+					}
+					// Select 1 missing chunk for the bounded probe, preferring the highest
+					// index not yet uploaded or in-flight on HTTP to avoid racing workers.
+					probeIdx := -1
+					fallbackNotUploaded := -1
+					fallbackAny := -1
+					stateMu.Lock()
+					for i := totalChunks - 1; i >= 0; i-- {
+						if !relaycrypto.HasBit(wantBM, i) || relaycrypto.HasBit(remoteHave, i) {
+							continue
+						}
+						if fallbackAny < 0 {
+							fallbackAny = i
+						}
+						if !relaycrypto.HasBit(httpUploaded, i) {
+							if fallbackNotUploaded < 0 {
+								fallbackNotUploaded = i
+							}
+							if !httpInflight[i] {
+								probeIdx = i
+								break
+							}
+						}
+					}
+					stateMu.Unlock()
+					if probeIdx < 0 {
+						probeIdx = fallbackNotUploaded
+					}
+					if probeIdx < 0 {
+						probeIdx = fallbackAny
+					}
+					if probeIdx < 0 {
+						cleanupAck()
+						return
+					}
+
+					var (
+						chunkAckCh      <-chan plugin.RelayChunkAck
+						chunkSessDone   <-chan struct{}
+						cleanupChunkAck func()
+						hasChunkAck     bool
+						probeStart      time.Time
+					)
+					for {
+						chunkAckCh, chunkSessDone, cleanupChunkAck, hasChunkAck = hb.RegisterRelayChunkAckWaiter(plan.peerID, plan.clip.ID)
+						if !hasChunkAck {
+							if offerRetries < maxHandoffOfferRetries && waitForReplacement(probeCtx) {
+								offerRetries++
+								cleanupAck()
+								ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+								continue
+							}
+							cleanupAck()
+							return
+						}
+
+						probeStart = time.Now()
+						if cerr := hb.SendRelayChunk(probeCtx, plan.peerID, plan.clip.ID, probeIdx, cts[probeIdx]); cerr != nil {
+							cleanupChunkAck()
+							if probeCtx.Err() == nil && offerRetries < maxHandoffOfferRetries && waitForReplacement(probeCtx) {
+								offerRetries++
+								cleanupAck()
+								ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+								continue
+							}
+							cleanupAck()
+							return
+						}
+						break
+					}
+
+					// Wait for the receiver's verified relay_chunk_ack within the bounded probe deadline.
+					for {
+						select {
+						case cack := <-chunkAckCh:
+							if cack.HaveBitmap != "" {
+								stateMu.Lock()
+								mergeRemoteHaveLocked(cack.HaveBitmap)
+								stateMu.Unlock()
+							}
+							if cack.Status == wire.RelayChunkAckCompleted {
+								cleanupChunkAck()
+								cleanupAck()
+								probeMu.Lock()
+								probeOutcome = probeCompleted
+								probeMu.Unlock()
+								probeCancelledHTTP.Store(true)
+								httpCancel()
+								return
+							}
+							if cack.Status == wire.RelayChunkAckDiscarded {
+								cleanupChunkAck()
+								cleanupAck()
+								probeMu.Lock()
+								probeOutcome = probeDiscarded
+								probeMu.Unlock()
+								probeCancelledHTTP.Store(true)
+								httpCancel()
+								return
+							}
+							if cack.Index != probeIdx {
+								continue
+							}
+							if cack.Status != wire.RelayChunkAckRecorded {
+								// Relay delivered first ("duplicate") or receiver rejected: abandon probe and keep Relay.
+								cleanupChunkAck()
+								cleanupAck()
+								return
+							}
+							probeDur := time.Since(probeStart)
+							probeRecordedAt := time.Now()
+							stateMu.Lock()
+							relaycrypto.SetBit(remoteHave, probeIdx)
+							usedHybrid = true
+							stateMu.Unlock()
+							reportProgress(nil)
+
+							evalSwitch := func() bool {
+								stateMu.Lock()
+								rIdx, rBytes := remainingLocked()
+								inflightCnt := len(httpInflight)
+								lastProg := httpLastProgressAt
+								batchStart := httpBatchStart
+								var relayRecvChunks int
+								var relayRecvBytes int64
+								for i := 0; i < totalChunks; i++ {
+									if i != probeIdx && relaycrypto.HasBit(remoteHave, i) {
+										relayRecvChunks++
+										relayRecvBytes += int64(len(cts[i]))
+									}
+								}
+								stateMu.Unlock()
+								return shouldSwitchToP2P(
+									probeDur,
+									int64(len(cts[probeIdx])),
+									len(rIdx),
+									rBytes,
+									batchStart,
+									lastProg,
+									relayRecvChunks,
+									relayRecvBytes,
+									inflightCnt,
+									workers,
+								)
+							}
+
+							if evalSwitch() {
+								probeMu.Lock()
+								probeOutcome = probeQualified
+								probeQualifiedHO = &qualifiedHandoff{
+									offerAck:        offerAck,
+									ackCh:           ackCh,
+									sessDone:        sessDone,
+									cleanupAck:      cleanupAck,
+									hasAck:          hasAck,
+									chunkAckCh:      chunkAckCh,
+									chunkSessDone:   chunkSessDone,
+									cleanupChunkAck: cleanupChunkAck,
+									hasChunkAck:     hasChunkAck,
+								}
+								probeMu.Unlock()
+								probeCancelledHTTP.Store(true)
+								httpCancel()
+								return
+							}
+
+							// Relay was competitive at probe completion. Keep Relay running and
+							// re-evaluate using this single verified probe only while it remains
+							// fresh and the same P2P session stays alive (zero extra probes).
+							recheckTick := time.NewTicker(25 * time.Millisecond)
+							freshTimer := time.NewTimer(handoffProbeTimeout - time.Since(probeRecordedAt))
+							defer recheckTick.Stop()
+							defer freshTimer.Stop()
+							for {
+								select {
+								case <-httpCtx.Done():
+									cleanupChunkAck()
+									cleanupAck()
+									return
+								case <-chunkSessDone:
+									cleanupChunkAck()
+									cleanupAck()
+									if httpCtx.Err() != nil || !waitForReplacement(httpCtx) {
+										return
+									}
+									ackCh, sessDone, cleanupAck, hasAck = hb.RegisterRelayClipAckWaiter(plan.peerID, plan.clip.ID)
+									chunkAckCh, chunkSessDone, cleanupChunkAck, hasChunkAck = hb.RegisterRelayChunkAckWaiter(plan.peerID, plan.clip.ID)
+									if !hasChunkAck {
+										cleanupAck()
+										return
+									}
+								case <-freshTimer.C:
+									cleanupChunkAck()
+									cleanupAck()
+									return
+								case <-recheckTick.C:
+									if evalSwitch() {
+										probeMu.Lock()
+										probeOutcome = probeQualified
+										probeQualifiedHO = &qualifiedHandoff{
+											offerAck:        offerAck,
+											ackCh:           ackCh,
+											sessDone:        sessDone,
+											cleanupAck:      cleanupAck,
+											hasAck:          hasAck,
+											chunkAckCh:      chunkAckCh,
+											chunkSessDone:   chunkSessDone,
+											cleanupChunkAck: cleanupChunkAck,
+											hasChunkAck:     hasChunkAck,
+										}
+										probeMu.Unlock()
+										probeCancelledHTTP.Store(true)
+										httpCancel()
+										return
+									}
+								}
+							}
+						case <-chunkSessDone:
+							cleanupChunkAck()
+							cleanupAck()
+							if probeCtx.Err() == nil && offerRetries < maxHandoffOfferRetries && waitForReplacement(probeCtx) {
+								offerRetries++
+								continue probeSessionLoop
+							}
+							return
+						case <-probeCtx.Done():
+							cleanupChunkAck()
+							cleanupAck()
 							return
 						}
 					}
@@ -2094,7 +2630,6 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 			errMu    sync.Mutex
 			firstErr error
 		)
-		workers := min(relayUploadConcurrency, len(remIdx))
 		for w := 0; w < workers; w++ {
 			wg.Add(1)
 			go func() {
@@ -2103,8 +2638,26 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 					if httpCtx.Err() != nil {
 						return
 					}
-					if uerr := cli.UploadChunk(httpCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); uerr != nil {
-						if handoffRequested.Load() && ctx.Err() == nil {
+					stateMu.Lock()
+					if relaycrypto.HasBit(remoteHave, idx) || relaycrypto.HasBit(httpUploaded, idx) {
+						stateMu.Unlock()
+						continue
+					}
+					httpInflight[idx] = true
+					stateMu.Unlock()
+
+					uerr := cli.UploadChunk(httpCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx))
+
+					stateMu.Lock()
+					delete(httpInflight, idx)
+					if uerr == nil {
+						relaycrypto.SetBit(httpUploaded, idx)
+						httpLastProgressAt = time.Now()
+					}
+					stateMu.Unlock()
+
+					if uerr != nil {
+						if probeCancelledHTTP.Load() && ctx.Err() == nil {
 							return
 						}
 						errMu.Lock()
@@ -2115,26 +2668,95 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 						httpCancel()
 						return
 					}
-					stateMu.Lock()
-					relaycrypto.SetBit(httpUploaded, idx)
-					stateMu.Unlock()
 					reportProgress(nil)
 				}
 			}()
 		}
 		wg.Wait()
 		httpCancel()
-		monWG.Wait()
+		probeWG.Wait()
+
+		probeMu.Lock()
+		pOutcome := probeOutcome
+		pHO := probeQualifiedHO
+		probeMu.Unlock()
+
+		switch pOutcome {
+		case probeDiscarded:
+			deleteOnAbort()
+			return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
+		case probeCompleted:
+			return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
+		case probeQualified:
+			pendingHandoff = pHO
+			continue
+		}
 
 		if firstErr != nil {
+			if ctx.Err() == nil && canRecoveryHandoff() {
+				relayFailedRecovery = true
+				continue
+			}
 			deleteOnAbort()
 			return relaySendResult{}, firstErr
 		}
-		if handoffRequested.Load() {
-			continue
-		}
 		// Re-loop to verify all chunks are covered and return cleanly.
 	}
+}
+
+// shouldSwitchToP2P compares verified single-chunk P2P probe timing against
+// receiver-verified Relay progress and active stall duration, returning true
+// only when remaining chunks have a shorter estimated completion time over P2P (0040).
+func shouldSwitchToP2P(
+	probeDur time.Duration,
+	probeBytes int64,
+	remChunks int,
+	remBytes int64,
+	httpBatchStart time.Time,
+	httpLastProgressAt time.Time,
+	relayRecvChunks int,
+	relayRecvBytes int64,
+	httpInflightCount int,
+	httpWorkers int,
+) bool {
+	if remChunks < handoffMinRemainingChunks || remBytes < handoffMinRemainingBytes || probeBytes <= 0 {
+		return false
+	}
+	if probeDur < 100*time.Microsecond {
+		probeDur = 100 * time.Microsecond
+	}
+	switchOverhead := probeDur
+	if switchOverhead > handoffSwitchOverheadCap {
+		switchOverhead = handoffSwitchOverheadCap
+	}
+	p2pBps := float64(probeBytes) / probeDur.Seconds()
+	p2pETA := time.Duration(float64(remBytes)/p2pBps*float64(time.Second)) + switchOverhead
+
+	now := time.Now()
+	httpElapsed := now.Sub(httpBatchStart)
+	if httpElapsed < 100*time.Microsecond {
+		httpElapsed = 100 * time.Microsecond
+	}
+	workers := max(1, httpWorkers)
+
+	var relayETA time.Duration
+	if relayRecvBytes > 0 && relayRecvChunks > 0 {
+		relayBps := float64(relayRecvBytes) / httpElapsed.Seconds()
+		relayETA = time.Duration(float64(remBytes) / relayBps * float64(time.Second))
+		sinceLast := now.Sub(httpLastProgressAt)
+		if httpInflightCount > 0 && sinceLast > probeDur {
+			stallETA := time.Duration(float64(sinceLast) * float64(remChunks) / float64(workers))
+			if stallETA > relayETA {
+				relayETA = stallETA
+			}
+		}
+	} else {
+		if httpElapsed < probeDur {
+			return false
+		}
+		relayETA = time.Duration(float64(httpElapsed) * float64(remChunks) / float64(workers))
+	}
+	return p2pETA < relayETA
 }
 
 // encodeJSONForTest keeps json import used cleanly if needed in future extensions.

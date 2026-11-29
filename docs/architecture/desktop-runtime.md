@@ -50,7 +50,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: afb54c979a62b2f2346eed6208bc8f26ea12be80
+verified: c68c03fa9e67f65aeb2a7664da9f820eaad4263a
 ---
 # Desktop configuration and received files
 

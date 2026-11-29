@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"time"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
 
@@ -149,6 +150,7 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		return nil, err
 	}
 	repo.mirror = mirror
+	repo.mirrorDeadline = mirrorInstallDeadline(ctx, time.Now())
 	if o.Path != "" && !localPath(o.Path) {
 		return nil, errors.New("invalid plugin repository path")
 	}

@@ -3965,6 +3965,12 @@
     "pt-BR": "Gato clássico",
     "ru": "Классический кот"
   },
+  "双卡片": {
+    "en": "Stacked cards",
+    "ja": "重ねたカード",
+    "pt-BR": "Cartões sobrepostos",
+    "ru": "Две карточки"
+  },
   "更改后立即生效。": {
     "en": "Changes apply immediately.",
     "ja": "変更はすぐに反映されます。",

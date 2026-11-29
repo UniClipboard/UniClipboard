@@ -14,6 +14,7 @@ import (
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 var glyph = ui.MustParseSVG(appicons.TrayGlyphSVG)
@@ -74,7 +75,7 @@ func (i *Icon) SetStyle(style string) error {
 func (i *Icon) Refresh() error {
 	style := i.shown
 	if style == "" {
-		style = "glyph"
+		style = config.DefaultTrayIcon
 	}
 	return i.put(style)
 }

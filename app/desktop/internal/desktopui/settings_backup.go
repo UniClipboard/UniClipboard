@@ -375,7 +375,7 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 		case "dark":
 			return d.tr("深色")
 		case "glyph":
-			return d.tr("默认")
+			return d.tr("双卡片")
 		case "cat":
 			return d.tr("经典猫头")
 		case "normal":

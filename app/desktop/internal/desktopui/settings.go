@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
 type settingsSectionSpec struct {
@@ -212,9 +213,12 @@ func (d *viewState) settingsContent(c *ui.Context, k desktopkit.Kit) {
 			k.SettingsRow(c, desktopkit.SettingsRowProps{Label: d.tr("托盘图标"), Description: d.tr("更改后立即生效。")}, nil, func() {
 				value := d.choices["trayIcon"]
 				if value == "" {
-					value = "glyph"
+					value = config.DefaultTrayIcon
 				}
-				k.Select(c, desktopkit.SelectProps{Label: d.tr("托盘图标"), Value: &value, Items: []desktopkit.SelectItem{{Value: "glyph", Label: d.tr("默认")}, {Value: "cat", Label: d.tr("经典猫头")}}})
+				k.Select(c, desktopkit.SelectProps{Label: d.tr("托盘图标"), Value: &value, Items: []desktopkit.SelectItem{
+					{Value: "cat", Label: d.tr("经典猫头")},
+					{Value: "glyph", Label: d.tr("双卡片")},
+				}})
 				d.choices["trayIcon"] = value
 			})
 		})

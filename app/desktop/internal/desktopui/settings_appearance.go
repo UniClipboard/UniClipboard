@@ -86,8 +86,8 @@ func (d *viewState) liveAppearanceContent(c *ui.Context, k desktopkit.Kit, cfg *
 				Label: d.tr("托盘图标"),
 				Value: &cfg.Desktop.TrayIcon,
 				Items: []desktopkit.SegmentedItem{
-					{Value: "glyph", Label: d.tr("默认")},
 					{Value: "cat", Label: d.tr("经典猫头")},
+					{Value: "glyph", Label: d.tr("双卡片")},
 				},
 			})
 			if seg.Changed && !logicBusy {

@@ -147,7 +147,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 		if template != wantTemplate {
 			return errors.New("wrong template mode")
 		}
-		if len(images) == 0 {
+		if pendingStyle == "glyph" {
 			_, _, _, alpha := img.At(img.Bounds().Dx()/2, img.Bounds().Dy()/2).RGBA()
 			if alpha != 0 {
 				return errors.New("glyph interior is not transparent")
@@ -165,20 +165,20 @@ func scenarioTrayIconSettings(t *testing.T) {
 		pendingStyle = style
 		return icon.SetStyle(style)
 	}
-	if manager.Current().Desktop.TrayIcon != "glyph" {
-		t.Fatal("default must match v1 glyph")
+	if manager.Current().Desktop.TrayIcon != "cat" {
+		t.Fatal("omitted tray icon must default to the classic cat")
 	}
 	if err := setIconStyle(manager.Current().Desktop.TrayIcon); err != nil {
 		t.Fatal(err)
 	}
 	deliveredStyle := manager.Current().Desktop.TrayIcon
-	glyphHash := images[0]
+	catHash := images[0]
 	desktop := NewDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
 	d.page, d.settings.Value = "settings", "appearance"
 	wait("settings", func() bool { d.live.poll(d); return d.live.loaded })
-	checks := []string{"omitted desktop.tray_icon defaults to glyph"}
+	checks := []string{"omitted desktop.tray_icon defaults to the classic cat"}
 	// Establish that the real directory watcher is ready before mutating preferences.
 	deadline := time.Now().Add(10 * time.Second)
 	for len(changes) == 0 && time.Now().Before(deadline) {
@@ -203,6 +203,10 @@ func scenarioTrayIconSettings(t *testing.T) {
 
 	view := ui.NewTesterWith(d.view, 1100, 950, ui.TesterOptions{})
 	proof.Capture(t, view)
+	if cat, ok := view.AccessByRole(ui.RoleToggleButton, "经典猫头"); !ok || !cat.Checked {
+		t.Fatal("settings must initially select the classic cat")
+	}
+	checks = append(checks, "settings initially selects the classic cat")
 	choose := func(value, label string) {
 		t.Helper()
 		wait("selector idle", func() bool { d.live.poll(d); view.Advance(20 * time.Millisecond); return !d.live.busy })
@@ -237,19 +241,22 @@ func scenarioTrayIconSettings(t *testing.T) {
 			t.Fatal("style not persisted", err)
 		}
 	}
-	choose("cat", "经典猫头")
-	catHash := images[len(images)-1]
+	choose("glyph", "双卡片")
+	glyphHash := images[len(images)-1]
 	if catHash == glyphHash {
 		t.Fatal("different styles delivered the same PNG")
 	}
-	checks = append(checks, "settings cat choice persists and reaches the image sink without restart")
-	choose("glyph", "默认")
+	checks = append(checks, "settings glyph choice persists and reaches the image sink without restart")
+	choose("cat", "经典猫头")
+	if images[len(images)-1] != catHash {
+		t.Fatal("cat round trip changed image")
+	}
+	choose("glyph", "双卡片")
 	if images[len(images)-1] != glyphHash {
 		t.Fatal("glyph round trip changed image")
 	}
-	choose("cat", "经典猫头")
 	count := len(images)
-	if err := setIconStyle("cat"); err != nil {
+	if err := setIconStyle("glyph"); err != nil {
 		t.Fatal(err)
 	}
 	if len(images) != count {
@@ -258,21 +265,21 @@ func scenarioTrayIconSettings(t *testing.T) {
 	if err := icon.Refresh(); err != nil {
 		t.Fatal(err)
 	}
-	if images[len(images)-1] != catHash {
+	if images[len(images)-1] != glyphHash {
 		t.Fatal("theme repaint reset style")
 	}
 	checks = append(checks, "both switch directions, unchanged-style suppression and repaint preserve the selected image")
 	reopened := NewDesktop(ctx, client)
 	defer reopened.Close()
 	wait("reopened style", func() bool { reopened.d.live.poll(reopened.d); return reopened.d.live.loaded })
-	if reopened.d.live.config.Config.Desktop.TrayIcon != "cat" {
+	if reopened.d.live.config.Config.Desktop.TrayIcon != "glyph" {
 		t.Fatal("style lost on reopen")
 	}
 	reopenedManager, err := config.Open(path, nil)
-	if err != nil || reopenedManager.Current().Desktop.TrayIcon != "cat" {
+	if err != nil || reopenedManager.Current().Desktop.TrayIcon != "glyph" {
 		t.Fatal("style lost on manager restart", err)
 	}
-	checks = append(checks, "reopened Desktop and restarted configuration owner retain cat")
+	checks = append(checks, "reopened Desktop and restarted configuration owner retain an explicit glyph choice")
 	cli := func(value string, success bool) {
 		t.Helper()
 		command := exec.CommandContext(ctx, filepath.Join(bin, "unic"+suffix), "config", "set", "desktop.tray_icon", strconv.Quote(value))
@@ -282,14 +289,14 @@ func scenarioTrayIconSettings(t *testing.T) {
 			t.Fatalf("CLI style %s: %v %s", value, err, output)
 		}
 	}
-	cli("glyph", true)
+	cli("cat", true)
 	wait("CLI image delivery", func() bool {
 		drain()
-		return manager.Current().Desktop.TrayIcon == "glyph" && images[len(images)-1] == glyphHash
+		return manager.Current().Desktop.TrayIcon == "cat" && images[len(images)-1] == catHash
 	})
 	cli("unknown", false)
 	state, err := client.Config(ctx)
-	if err != nil || state.Config.Desktop.TrayIcon != "glyph" {
+	if err != nil || state.Config.Desktop.TrayIcon != "cat" {
 		t.Fatal("invalid CLI replaced configuration", err)
 	}
 	count = len(images)
@@ -297,7 +304,7 @@ func scenarioTrayIconSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid := strings.Replace(string(raw), `tray_icon = "glyph"`, `tray_icon = "invalid"`, 1)
+	invalid := strings.Replace(string(raw), `tray_icon = "cat"`, `tray_icon = "invalid"`, 1)
 	if invalid == string(raw) {
 		t.Fatal("fixture did not change tray_icon")
 	}
@@ -306,28 +313,28 @@ func scenarioTrayIconSettings(t *testing.T) {
 	}
 	wait("invalid file rejection", func() bool { return manager.State().Error != "" })
 	drain()
-	if len(images) != count || manager.Current().Desktop.TrayIcon != "glyph" {
+	if len(images) != count || manager.Current().Desktop.TrayIcon != "cat" {
 		t.Fatal("invalid file replaced current image")
 	}
-	valid := strings.Replace(string(raw), `tray_icon = "glyph"`, `tray_icon = "cat"`, 1)
+	valid := strings.Replace(string(raw), `tray_icon = "cat"`, `tray_icon = "glyph"`, 1)
 	if err := os.WriteFile(path, []byte(valid), 0600); err != nil {
 		t.Fatal(err)
 	}
 	wait("valid file recovery", func() bool {
 		drain()
-		return manager.Current().Desktop.TrayIcon == "cat" && images[len(images)-1] == catHash
+		return manager.Current().Desktop.TrayIcon == "glyph" && images[len(images)-1] == glyphHash
 	})
 	checks = append(checks, "real CLI and file edits reach the image owner; invalid values retain the last valid configuration")
 	count = len(images)
 	failImage = true
-	if err := setIconStyle("glyph"); err == nil {
+	if err := setIconStyle("cat"); err == nil {
 		t.Fatal("failed image delivery reported success")
 	}
 	failImage = false
-	if err := setIconStyle("glyph"); err != nil {
+	if err := setIconStyle("cat"); err != nil {
 		t.Fatal(err)
 	}
-	if len(images) != count+1 || images[len(images)-1] != glyphHash {
+	if len(images) != count+1 || images[len(images)-1] != catHash {
 		t.Fatal("failed image was not retried")
 	}
 	checks = append(checks, "failed native image delivery leaves the old style retryable")

@@ -18,6 +18,6 @@ Run `python3 tools/package/desktop-icons.py` from the repository root on macOS. 
 
 ## Tray artwork
 
-The tray supports the default glyph and the classic cat. The glyph copies the front and back paths from UniClipboard v1 (`apps/gui-go/tray_icon_design.go`) on a 24-unit grid. The classic cat (`tray-cat@2x.png`, 64×64 RGBA) uses the white pixel-cat with dark outline and eyes, rendered as full-color non-template artwork so it remains legible on both light and dark panels without tinting.
+The tray supports the classic cat by default and stacked cards as an option. The stacked cards copy the front and back paths from UniClipboard v1 (`apps/gui-go/tray_icon_design.go`) on a 24-unit grid. The classic cat (`tray-cat@2x.png`, 64×64 RGBA) uses the white pixel-cat with dark outline and eyes, rendered as full-color non-template artwork so it remains legible on both light and dark panels without tinting.
 
 macOS scales the cat to 38 pixels inside a 44-pixel transparent canvas; the glyph uses a centered 36-pixel template grid. Windows uses the system small-icon metric (`SM_CXSMICON`), delegating glyph template contrast to mygo and rendering the cat in full color. Linux uses 22 pixels with explicit KDE and gsettings palette rules for the glyph and full color for the cat.

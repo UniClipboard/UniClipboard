@@ -6,8 +6,7 @@ import "github.com/egoist/mygo"
 
 func detectLinuxDisplayRuntime() DisplayServer { return DisplayUnknown }
 
-// ConfigureLinuxWindow is a no-op outside Linux GTK hosts.
-func ConfigureLinuxWindow(*mygo.Window, bool) {}
+func configureLinuxWindow(*mygo.Window) {}
 
 // ApplyLinuxCSS is a no-op outside Linux GTK hosts.
 func ApplyLinuxCSS(bool) {}
@@ -37,9 +36,6 @@ func LinuxCompositorPrefersSSD() bool { return false }
 
 // LinuxTransparentSurface reports whether the current Linux session supports ARGB window transparency.
 func LinuxTransparentSurface(bool) bool { return false }
-
-// ClearLinuxWindowShapeCache releases any cached shape key for a closed window.
-func ClearLinuxWindowShapeCache(*mygo.Window) {}
 
 // LinuxWindowHasRGBA reports whether the window surface uses a 32-bit RGBA visual.
 func LinuxWindowHasRGBA(*mygo.Window) bool { return false }

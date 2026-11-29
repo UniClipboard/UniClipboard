@@ -100,7 +100,7 @@ var (
 	boxClipHandles = map[uintptr]uintptr{}
 
 	shapeCacheMu sync.Mutex
-	shapeCache   = map[uintptr]shapeKey{}
+	shapeCache   = map[*mygo.Window]shapeKey{}
 )
 
 // gValue preserves the layout of GObject's GValue on 64-bit Linux.
@@ -115,6 +115,7 @@ type boxClipState struct {
 }
 
 type shapeKey struct {
+	xid   uint64
 	w, h  int32
 	radii [4]float32
 }
@@ -433,11 +434,11 @@ func LinuxWindowHasRGBA(win *mygo.Window) bool {
 	return LinuxTransparentSurface(false)
 }
 
-// ConfigureLinuxWindow enables GTK CSD shadows/rounded borders on composited Linux surfaces
+// configureLinuxWindow enables GTK CSD shadows/rounded borders on composited Linux surfaces
 // (both Wayland and composited X11), sets RGBA transparency on the rendering area, and installs
 // matching rounded CSS classes on the window.
-func ConfigureLinuxWindow(win *mygo.Window, systemFrame bool) {
-	if win == nil || systemFrame || !loadGTK() {
+func configureLinuxWindow(win *mygo.Window) {
+	if !loadGTK() {
 		return
 	}
 	handle := win.NativeHandle()
@@ -477,6 +478,11 @@ func ConfigureLinuxWindow(win *mygo.Window, systemFrame bool) {
 	if transparent && cairoClipOK {
 		attachBoxClipHook(win, handle)
 	}
+	win.OnClosed(func() {
+		shapeCacheMu.Lock()
+		delete(shapeCache, win)
+		shapeCacheMu.Unlock()
+	})
 }
 
 func ensureDrawHook() {
@@ -754,17 +760,22 @@ func SyncLinuxWindowShape(win *mygo.Window, systemFrame bool, radii [4]float32) 
 	if xw <= 0 || xh <= 0 || xw > math.MaxInt16 || xh > math.MaxInt16 {
 		return
 	}
+	xdpy := gdkX11DisplayGetXDisplay(disp)
+	xid := gdkX11WindowGetXID(gdkWin)
+	if xdpy == 0 || xid == 0 {
+		return
+	}
 	scaledRadii := [4]float32{
 		radii[0] * float32(scale),
 		radii[1] * float32(scale),
 		radii[2] * float32(scale),
 		radii[3] * float32(scale),
 	}
-	key := shapeKey{w: xw, h: xh, radii: scaledRadii}
+	key := shapeKey{xid: xid, w: xw, h: xh, radii: scaledRadii}
 	withdrawn := (gdkWindowGetState(gdkWin) & gdkStateWithdrawn) != 0
 	if !withdrawn {
 		shapeCacheMu.Lock()
-		prev, ok := shapeCache[gdkWin]
+		prev, ok := shapeCache[win]
 		if ok && prev == key {
 			shapeCacheMu.Unlock()
 			return
@@ -772,15 +783,10 @@ func SyncLinuxWindowShape(win *mygo.Window, systemFrame bool, radii [4]float32) 
 		if len(shapeCache) > 64 {
 			clear(shapeCache)
 		}
-		shapeCache[gdkWin] = key
+		shapeCache[win] = key
 		shapeCacheMu.Unlock()
 	}
 
-	xdpy := gdkX11DisplayGetXDisplay(disp)
-	xid := gdkX11WindowGetXID(gdkWin)
-	if xdpy == 0 || xid == 0 {
-		return
-	}
 	const (
 		shapeBounding = 0
 		shapeSet      = 0
@@ -818,34 +824,6 @@ func SyncLinuxWindowShape(win *mygo.Window, systemFrame bool, radii [4]float32) 
 	}
 	xShapeCombineRectangles(xdpy, xid, shapeBounding, 0, 0, &rects[0], int32(len(rects)), shapeSet, xUnsorted)
 	_ = xFlush(xdpy)
-}
-
-// ClearLinuxWindowShapeCache releases any cached shape key and box clip state for a closed window.
-func ClearLinuxWindowShapeCache(win *mygo.Window) {
-	if win == nil || !loadGTK() {
-		return
-	}
-	handle := win.NativeHandle()
-	if handle == 0 {
-		return
-	}
-	boxClipMu.Lock()
-	target := boxClipHandles[handle]
-	delete(boxClipHandles, handle)
-	if target == 0 {
-		target = findBoxClipTarget(handle)
-	}
-	if target != 0 {
-		delete(boxClips, target)
-	}
-	boxClipMu.Unlock()
-	gdkWin := gtkWidgetGetWindow(handle)
-	if gdkWin == 0 {
-		return
-	}
-	shapeCacheMu.Lock()
-	delete(shapeCache, gdkWin)
-	shapeCacheMu.Unlock()
 }
 
 // LinuxWindowEdges queries GDK window state flags for maximize, fullscreen, and directional tiling.

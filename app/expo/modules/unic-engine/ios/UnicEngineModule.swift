@@ -1016,6 +1016,7 @@ public final class UnicEngineModule: Module {
           ])
         }
         self.settlePendingCloudLogin(.success(eng))
+        self.sendEvent("onIncomingShare", [:])
       }
     }
 
@@ -1197,10 +1198,13 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in
-      try IncomingShare().list()
+      // The share URL can arrive before the foreground callback restores the Engine.
+      guard self.isForeground else { return "[]" }
+      return try IncomingShare().list()
     }.runOnQueue(engineQueue)
 
     AsyncFunction("saveIncomingShare") { (id: String) -> String in
+      guard self.isForeground else { return "null" }
       let inbox = IncomingShare()
       guard let item = inbox.item(id) else {
         throw UnicModuleException("[unic:not_found] {\"code\":\"not_found\",\"message\":\"shared item unavailable\"}")

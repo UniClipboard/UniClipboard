@@ -1991,6 +1991,14 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				})
 				if oerr != nil {
 					cleanupAck()
+					var rpcErr *rpc.Error
+					if fromRecovery && ctx.Err() == nil && offerRetries < maxHandoffOfferRetries && errors.As(oerr, &rpcErr) && rpcErr.Code == rpc.CodeUnavailable {
+						offerRetries++
+						if waitForLiveHandoffSession(ctx, false) {
+							relayFailedRecovery = true
+							continue
+						}
+					}
 					if ctx.Err() != nil {
 						deleteOnAbort()
 						return relaySendResult{}, ctxErr(ctx.Err())

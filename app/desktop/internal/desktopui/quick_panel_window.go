@@ -9,6 +9,8 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
 const (
@@ -224,7 +226,13 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			opts.X, opts.Y = pos.X, pos.Y
 		}
 	}
-	history := mygo.NewWindow(opts)
+	var history *mygo.Window
+	if runtime.GOOS == "linux" {
+		opts.Content = ui.View(func(c *ui.Context) { p.renderPanel(c, history) })
+		history = windowchrome.NewWindow(opts, false)
+	} else {
+		history = mygo.NewWindow(opts)
+	}
 	if pos != nil && pos.X == 0 && pos.Y == 0 {
 		history.SetPosition(0, 0)
 	}

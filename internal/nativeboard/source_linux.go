@@ -16,22 +16,31 @@ import (
 	"github.com/uniclipboard/unic/sourceapp"
 )
 
-// Native Wayland does not expose another client's clipboard application.
-// Do not misattribute its XWayland helper as the source application.
-func sourceX11() *xgb.Conn {
-	if os.Getenv("WAYLAND_DISPLAY") != "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland") {
-		return nil
-	}
+func isWaylandSession() bool {
+	return os.Getenv("WAYLAND_DISPLAY") != "" || strings.EqualFold(os.Getenv("XDG_SESSION_TYPE"), "wayland")
+}
+
+func localX11() *xgb.Conn {
 	display := os.Getenv("DISPLAY")
 	if !strings.HasPrefix(display, ":") && !strings.HasPrefix(display, "unix:") {
 		return nil
 	}
-	c, err := xgb.NewConn()
+	c, err := xgb.NewConnDisplay(display)
 	if err != nil {
 		return nil
 	}
 	return c
 }
+
+// Wayland does not expose another client's clipboard application. The
+// XWayland clipboard owner can be the compositor's bridge window.
+func sourceX11() *xgb.Conn {
+	if isWaylandSession() {
+		return nil
+	}
+	return localX11()
+}
+
 func sourceAtom(c *xgb.Conn, name string) xproto.Atom {
 	a, err := xproto.InternAtom(c, true, uint16(len(name)), name).Reply()
 	if err != nil {
@@ -65,20 +74,23 @@ func ClipboardSource() (uint64, *sourceapp.Application) {
 	}
 	defer c.Close()
 	owner := selectionOwner(c)
-	revision := uint64(owner)
+	return uint64(owner), x11Source(c, owner)
+}
+
+func x11Source(c *xgb.Conn, owner xproto.Window) *sourceapp.Application {
 	if owner == 0 {
-		return revision, nil
+		return nil
 	}
 	// WM_CLASS is an application identity, unlike WM_NAME (a window title).
 	r, err := xproto.GetProperty(c, false, owner, xproto.AtomWmClass, xproto.AtomString, 0, 128).Reply()
 	if err != nil || r == nil || r.Format != 8 {
-		return revision, nil
+		return nil
 	}
 	names := strings.Split(strings.TrimRight(string(r.Value), "\x00"), "\x00")
 	id := names[len(names)-1]
 	a := &sourceapp.Application{Platform: "linux", Identifier: id, Name: id, Attribution: "clipboard_owner"}
 	if a.Validate() != nil {
-		return revision, nil
+		return nil
 	}
 	a.IconPNG = CachedIcon("linux:"+id, func() []byte {
 		atom := sourceAtom(c, "_NET_WM_ICON")
@@ -114,5 +126,5 @@ func ClipboardSource() (uint64, *sourceapp.Application) {
 		}
 		return nil
 	})
-	return revision, a
+	return a
 }

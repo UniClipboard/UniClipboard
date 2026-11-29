@@ -22,11 +22,15 @@ type x11Clipboard struct {
 }
 
 func openX11Clipboard() (*x11Clipboard, error) {
-	conn := sourceX11()
+	conn := localX11()
 	if conn == nil {
 		return nil, ErrDesktopClipboardUnsupported
 	}
 	setup := xproto.Setup(conn)
+	if conn.DefaultScreen < 0 || conn.DefaultScreen >= len(setup.Roots) {
+		conn.Close()
+		return nil, ErrDesktopClipboardUnsupported
+	}
 	window, err := xproto.NewWindowId(conn)
 	if err != nil {
 		conn.Close()
@@ -127,10 +131,6 @@ var x11Formats = []struct {
 }
 
 func readX11Clipboard() (clip.Snapshot, error) {
-	revision, source := ClipboardSource()
-	if revision == 0 {
-		return clip.Snapshot{}, nil
-	}
 	c, err := openX11Clipboard()
 	if err != nil {
 		return clip.Snapshot{}, err
@@ -138,7 +138,14 @@ func readX11Clipboard() (clip.Snapshot, error) {
 	defer c.conn.Close()
 	timeout := time.AfterFunc(2*time.Second, c.conn.Close)
 	defer timeout.Stop()
-	out := clip.Snapshot{SourceApplication: source}
+	owner := selectionOwner(c.conn)
+	if owner == 0 {
+		return clip.Snapshot{}, nil
+	}
+	var out clip.Snapshot
+	if !isWaylandSession() {
+		out.SourceApplication = x11Source(c.conn, owner)
+	}
 	targets, err := c.read(c.atom("TARGETS"), 32)
 	if err != nil {
 		return clip.Snapshot{}, err
@@ -186,7 +193,7 @@ func readX11Clipboard() (clip.Snapshot, error) {
 			}
 		}
 	}
-	if revision != ClipboardOwnerRevision() {
+	if owner != selectionOwner(c.conn) {
 		return clip.Snapshot{}, errors.New("X11 clipboard changed during read")
 	}
 	return out, nil

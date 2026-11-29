@@ -175,4 +175,12 @@ func encodeClipboardHTML(data []byte) []byte {
 	return fmt.Appendf(nil, header+"%s%s%s%c", html, end+len(suffix), start, end, prefix, data, suffix, 0)
 }
 
-func platformClipboard() *Board { return nil }
+func New() (*Board, error) {
+	if err := checkDesktopSession(); err != nil {
+		return nil, err
+	}
+	if err := clipboard.Init(); err != nil {
+		return nil, ErrDesktopClipboardUnsupported
+	}
+	return &Board{}, nil
+}

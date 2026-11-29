@@ -25,7 +25,7 @@ import { useDoubleTap } from '@/hooks/useDoubleTap';
 import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { ClipboardItem } from '@/types/clipboard';
 import {
-  getDisplayKind,
+  getHistoryPresentationKind,
   getDisplayKindLabel,
   getDisplayKindColor,
   getURLDomain,
@@ -50,7 +50,7 @@ export const ClipboardCard: React.FC<ClipboardCardProps> = React.memo(
       () => onPress(item),
       onDoublePress && !isSelectMode ? copy : undefined
     );
-    const displayKind = useMemo(() => getDisplayKind(item.type, item.text), [item.type, item.text]);
+    const displayKind = getHistoryPresentationKind(item);
     const kindLabel = useMemo(() => getDisplayKindLabel(displayKind), [displayKind]);
     const kindColor = useMemo(() => getDisplayKindColor(displayKind), [displayKind]);
     const relativeTime = formatRelativeTime(item.timestamp);

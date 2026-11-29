@@ -14,6 +14,7 @@ import { getDetailPageActionLayout } from '@/utils/detailActionLayout';
 import {
   formatRelativeTime,
   getDisplayKind,
+  getHistoryPresentationKind,
   getDisplayKindLabel,
   getURLDomain,
   type DisplayKind,
@@ -165,7 +166,7 @@ interface DetailContentProps {
 
 function DetailContent(props: DetailContentProps) {
   if (props.item.isFolder) return <HistoryFolderEntries item={props.item} />;
-  switch (props.displayKind) {
+  switch (getHistoryPresentationKind(props.item)) {
     case 'url':
       return <UrlContent {...props} />;
     case 'image':

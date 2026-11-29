@@ -280,7 +280,15 @@ detecting a change. Storage settings report Engine file-cache usage and clear
 only the host's image previews.
 
 The history views obtain file names through short-lived content leases. The
-native hosts import camera and photo selections as PNG representations. The
+Android and iOS history views display single PNG and JPEG files with image
+previews. Copy, export, and send continue to use the original file. The mobile
+binding checks the image header against the file extension and limits each
+file preview to 32 MiB and 16 million pixels. File records without an
+eligible preview use the file presentation. The iOS Keyboard Extension
+includes eligible image files in both live history and the shared snapshot.
+It uses the same thumbnail and image-copy limits as other keyboard images.
+
+The native hosts import camera and photo selections as PNG representations. The
 photo and document exporters stream the saved parts with their original bytes.
 System sharing uses native share sheets. Directory details show up to 200
 entries from the stored snapshot or the direct children of a live reference.

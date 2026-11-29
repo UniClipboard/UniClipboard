@@ -136,7 +136,7 @@ export function ClipboardDetailPane({
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        {item.isFolder ? <HistoryFolderEntries item={item} /> : displayKind === 'image' && preview.uri ? (
+        {item.isFolder ? <HistoryFolderEntries item={item} /> : preview.uri ? (
           <View style={[styles.preview, { backgroundColor: colors.surface }]}>
             <Image key={preview.retry} source={{ uri: preview.uri }} onError={preview.onError} style={styles.image} resizeMode="contain" />
           </View>

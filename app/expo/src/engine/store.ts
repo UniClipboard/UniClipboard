@@ -127,7 +127,7 @@ interface EngineStoreState {
   dismissClipboardHint: () => void;
 
   readHistoryFullText: (historyID: string) => Promise<string>;
-  saveIncomingShare: (id: string) => Promise<ClipboardItem | undefined>;
+  saveIncomingShare: (id: string) => Promise<ClipboardItem | null | undefined>;
   commitText: (text: string, deviceIds?: string[]) => Promise<void>;
   pickAndCommitFile: (deviceIds?: string[]) => Promise<{ cancelled: boolean }>;
   resendHistoryItem: (historyID: string, deviceIds: string[]) => Promise<SubmissionResult>;
@@ -1118,7 +1118,9 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   },
 
   saveIncomingShare: async (id) => {
-    const { history_id: historyID } = await unicEngineNative.saveIncomingShare(id);
+    const result = await unicEngineNative.saveIncomingShare(id);
+    if (result === null) return null;
+    const { history_id: historyID } = result;
     if (!historyID) return;
     void get().refreshHistory();
     const item = await unicEngineNative.getHistoryItem(historyID);

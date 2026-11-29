@@ -334,7 +334,7 @@ export const unicEngineNative = {
     return nativeMod.addListener("onBackgroundSyncStateChanged", ({ reason }) => cb(reason));
   },
   listIncomingShares: () => callJSON<string[]>(() => requireMod().listIncomingShares()),
-  saveIncomingShare: (id: string) => callJSON<SubmissionResult>(
+  saveIncomingShare: (id: string) => callJSON<SubmissionResult | null>(
     () => requireMod().saveIncomingShare(id),
   ),
   getKeyboardExtensionStatus: async (): Promise<KeyboardExtensionStatus> => {

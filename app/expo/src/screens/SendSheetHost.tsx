@@ -45,6 +45,7 @@ export function SendSheetHost() {
             try {
               const item = await useEngineStore.getState().saveIncomingShare(id);
               if (disposed) return;
+              if (item === null) break;
               if (item) useSendSheetStore.getState().open({ item });
               else Alert.alert(i18n.t("share:incoming.notSaved"));
             } catch (error) {

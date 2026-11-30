@@ -257,6 +257,33 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if d.tagColor("acceptance") != "purple" {
 		t.Fatal("refresh reset tag color")
 	}
+	// A built-in color must reach the real config API, update before the next
+	// write is enabled, and survive a refresh and a fresh Desktop binding.
+	tagView := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	if err := tagView.Click("管理标签"); err != nil {
+		t.Fatal(err)
+	}
+	tagView.Advance(350 * time.Millisecond)
+	if err := tagView.Click("修改颜色 #文本"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tagView.Click("绿色"); err != nil {
+		t.Fatal(err)
+	}
+	spin("built-in tag color save", func() bool {
+		if d.live.busy {
+			return false
+		}
+		if d.tagColor("builtin:text") != "green" || d.live.message != "" {
+			t.Fatalf("built-in color was not published after save: %s (%s)", d.tagColor("builtin:text"), d.live.message)
+		}
+		return !d.live.loading
+	})
+	if err := tagView.Click("完成"); err != nil {
+		t.Fatal(err)
+	}
+	// The next scenarios drive the binding without a history viewport.
+	d.live.prefetchDetails(d, nil, -1, -1)
 	if !d.tagByID("acceptance").sidebar || d.tagByID("builtin:link").sidebar {
 		t.Fatal("unexpected default sidebar visibility")
 	}
@@ -278,11 +305,14 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if colorReopen.tagColor("acceptance") != "purple" {
 		t.Fatal("desktop reopen lost tag color")
 	}
+	if colorReopen.tagColor("builtin:text") != "green" {
+		t.Fatal("desktop reopen lost the built-in color picked in the tag manager")
+	}
 	if colorReopen.tagByID("acceptance").sidebar || !colorReopen.tagByID("builtin:link").sidebar {
 		t.Fatal("desktop reopen lost saved sidebar visibility")
 	}
 	checks = append(checks, "built-in and custom sidebar choices persist through the service and Desktop reopen")
-	checks = append(checks, "tag color persists through real service, refresh and desktop reopen")
+	checks = append(checks, "built-in and custom tag colors persist through real service, refresh and Desktop reopen")
 	// The same creation intent used by ComboField reaches both real APIs.
 	d.pickTag(d.current(), desktopkit.SearchSuggestion{ID: "palette-created", Create: true}, "blue")
 	spin("create colored tag", func() bool {

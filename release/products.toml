@@ -30,3 +30,5 @@ build_number = 213
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204
+
+# Validate release-only CI trigger scope.

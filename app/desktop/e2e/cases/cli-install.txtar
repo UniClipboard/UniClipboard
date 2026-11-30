@@ -1,0 +1,8 @@
+# Case: Install bundled CLI commands
+# Mode: process
+# Purpose: Verify that Desktop can expose the bundled commands without replacing a separate CLI installation.
+# Steps: On macOS and Linux, use an isolated user bin and package directory. Try a conflicting alias, install twice, run both commands, and remove the links. On Windows, try an incomplete bundle without writing to the registry.
+# Expected: Both Unix commands find their packaged unicd. Install preserves unowned commands. Remove preserves a replaced alias, including a manual link to the same CLI, and removes the registered command. Linux package environment markers and an incomplete Windows bundle are refused.
+# Forbidden: Access to the user's actual bin or PATH, replacing an existing command, or leaving a newly created link after a conflict.
+
+acceptance gui cli-install

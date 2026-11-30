@@ -140,6 +140,7 @@ func (s *desktopSession) start() {
 			bindBackupActions(screen, func() string { return s.settings.Current().Desktop.Language })
 			bindDesktopShortcutPermissions(screen)
 			bindDesktopNotifications(screen, s.dir)
+			bindCLIInstallActions(screen)
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
 			screen.SetWindowToolbar(s.windowFrame, s.windowControls)
 			screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)

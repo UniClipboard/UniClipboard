@@ -188,6 +188,7 @@ type viewState struct {
 	backup          backupSettingsState
 	shortcuts       shortcutSettingsState
 	notifications   notificationSettingsState
+	cli             cliInstallState
 	cloud           cloudAccountState
 	relay           relaySettingsState
 

@@ -8,6 +8,8 @@ paths:
   - app/desktop/internal/appicons
   - app/desktop/boardui/assets
   - app/desktop/internal/appupdates
+  - app/desktop/internal/cliinstall
+  - app/desktop/internal/desktopui/settings_cli.go
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
   - app/desktop/e2e/updateprobe
@@ -60,7 +62,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 615f8264dad9abc0cc38d8793648dc957b6f4abc
+verified: 1fd9aa435b95b2ad0121ea2a3817b85ca15bd94f
 ---
 # Product builds and CLI releases
 
@@ -258,6 +260,11 @@ Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. T
 AppImage currently uses host GTK3 libraries; self-contained runtime delivery remains open.
 
 Desktop packages keep `unic-desktop`, `unic` and `unicd` together in a private directory. Linux exposes only `uniclipboard` as the graphical launcher, preserving independently installed CLI commands.
+
+Settings > General can expose the bundled `unic` and `uniclip` commands for the current user. macOS and Linux create symlinks in `~/.local/bin`. Add this directory to `PATH` if the shell cannot find the commands. Windows creates a directory junction and `.cmd` launchers in `%LOCALAPPDATA%\Programs\UnicCLI\bin` and adds that directory to the current user's `PATH`.
+
+Installation stops on existing command conflicts or a missing CLI pair. AppImage, Flatpak, Snap, and Nix offer the independent CLI installation command. On macOS, move the application to Applications before installing from a disk image or an App Translocation path. Use the remove action before moving or uninstalling Desktop. The installation receipt identifies managed commands. Removal preserves unregistered and replaced commands. On Windows, it also preserves the user `PATH` entry if unrelated commands still use the bin directory. `desktop_e2e` builds leave the host's bin and `PATH` untouched.
+
 `unic-desktop` supplies the launcher, tray, GUI, Quick Panel, and Update roles from one executable. Each running role has its own OS process. Internal `--role` arguments do not add a distributable executable. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
 The tray owns login registration and exposes the update menu command. Its application name and installation identity remain stable across roles and profiles. Profile-scoped activation uses Desktop IPC. The macOS bundle declares `LSUIElement` so the launcher, tray, Quick Panel, Update role, and bundled service start without a Dock icon. The GUI switches to regular activation as it opens its window and returns to accessory activation during graceful quit. Explicit application quit and updater relaunch retire owned Desktop processes. A previous build may leave a moved-aside view process holding its profile endpoint. The launcher can retire that process after verifying its OS executable identity. The Windows NSIS installer (`packaging/windows/installer.nsi`) uses MUI2 with automatic English, Simplified Chinese and Traditional Chinese language selection. Before installing or uninstalling interactively, it checks managed executables in the target install directory and prompts the user to stop those path-scoped running processes (including leftover `.old-<pid>` updater executables) and continue (retrying or canceling if locks remain), while silent (`/S`) and legacy v1 update paths remain non-interactive. Interactive installation finishes with a checked-by-default option to launch `unic-desktop.exe`; silent installs skip GUI pages and legacy v1 updates retain their explicit restart path. Native process and login acceptance remain separate from package construction.
 macOS bundles retain `app.uniclipboard.desktop`. The Windows installer retains the v1 per-user uninstall registration, checks or stops running owned executables in `$INSTDIR` before replacement or removal, and preserves user data.

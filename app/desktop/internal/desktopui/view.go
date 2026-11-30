@@ -199,6 +199,7 @@ type viewState struct {
 	reference                                                             string
 	previewImage                                                          ui.ImageSource
 	language                                                              string
+	preferredLanguages                                                    []string
 	quickShortcutStatus                                                   func() (string, string)
 	retryQuickShortcut                                                    func()
 	live                                                                  *liveState

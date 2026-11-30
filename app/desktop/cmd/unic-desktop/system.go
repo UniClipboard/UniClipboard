@@ -36,10 +36,11 @@ type trayHost interface {
 }
 
 type trayHooks struct {
-	onThemeUpdated func(func()) func()
-	watchTheme     func(context.Context, func())
-	onWillQuit     func(func())
-	runOnMain      func(func())
+	onThemeUpdated     func(func()) func()
+	watchTheme         func(context.Context, func())
+	onWillQuit         func(func())
+	runOnMain          func(func())
+	preferredLanguages func() []string
 }
 
 // trayMenuOnRightClick reports whether the platform requires keeping Tray.Menu
@@ -56,15 +57,23 @@ func setupTray(ctx context.Context, cfg config.Desktop) *trayController {
 	return setupTrayWith(ctx, cfg, runtime.GOOS, func(opts mygo.TrayOptions) (trayHost, error) {
 		return mygo.NewTray(opts)
 	}, trayHooks{
-		onThemeUpdated: mygo.Theme.OnUpdated,
-		watchTheme:     trayicon.WatchTheme,
-		onWillQuit:     func(fn func()) { mygo.App.OnWillQuit(func(*mygo.QuitEvent) { fn() }) },
-		runOnMain:      mygo.RunOnMain,
+		onThemeUpdated:     mygo.Theme.OnUpdated,
+		watchTheme:         trayicon.WatchTheme,
+		onWillQuit:         func(fn func()) { mygo.App.OnWillQuit(func(*mygo.QuitEvent) { fn() }) },
+		runOnMain:          mygo.RunOnMain,
+		preferredLanguages: mygo.App.PreferredLanguages,
 	})
 }
 
 func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createTray func(mygo.TrayOptions) (trayHost, error), hooks trayHooks) *trayController {
-	language := cfg.Language
+	resolveLang := func(configured string) string {
+		var preferred []string
+		if hooks.preferredLanguages != nil {
+			preferred = hooks.preferredLanguages()
+		}
+		return i18n.ResolveLanguage(configured, preferred)
+	}
+	language := resolveLang(cfg.Language)
 	var pending notifications.PendingSummary
 	rightClickMenu := trayMenuOnRightClick(goos)
 
@@ -153,8 +162,9 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 	hooks.onWillQuit(func() { cancelTheme(); stopTheme(); tray.Destroy() })
 	return &trayController{
 		updateConfig: func(current config.Desktop) {
-			if current.Language != language {
-				language = current.Language
+			nextLanguage := resolveLang(current.Language)
+			if nextLanguage != language {
+				language = nextLanguage
 				currentMenu = menu(language, pending)
 				if !rightClickMenu {
 					tray.SetMenu(currentMenu)

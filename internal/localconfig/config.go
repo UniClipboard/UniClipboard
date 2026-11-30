@@ -372,7 +372,7 @@ func IsValidTrayIcon(style string) bool {
 func Default() Config {
 	cleanup := engine.DefaultSettings().History
 	return Config{
-		Desktop: Desktop{ColorMode: "system", TrayIcon: DefaultTrayIcon, UpdateChannel: "stable", Language: "zh-CN", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
+		Desktop: Desktop{ColorMode: "system", TrayIcon: DefaultTrayIcon, UpdateChannel: "stable", Language: "", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
 		Limits: Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: HardMaxTotal},
 		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
@@ -650,7 +650,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Login registration is applied by a running normal desktop session.
 # [desktop]
 # update_channel = "stable"  # "stable" or "alpha"; applies on the next update check
-# language = "zh-CN"  # "zh-CN", "en", "ja", "pt-BR", "ru"; applies immediately
+# language = ""  # "zh-CN", "en", "ja", "pt-BR", "ru", or "" for OS language; applies immediately
 # mode = "normal"  # "normal" or "lightweight"
 # launch_at_login = false
 # start_in_background = false

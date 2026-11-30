@@ -229,9 +229,15 @@ MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
 Compose/Material components.
 
 Clipboard, Devices, and Settings align their root titles within each platform.
-iOS uses a SwiftUI large title above each root's content. Android uses the
-tab navigator header, which yields to Clipboard search and selection. Tab
-changes use a brief fade and respect the platform's Reduce Motion preference.
+On iOS, the root header places the large title on the leading edge and page
+actions on the trailing edge of the same row. Related actions share a Liquid
+Glass group. Each grouped button has a 44-by-44-point touch target. Long titles
+can wrap within the leading area. See Apple's guidance on
+[toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
+and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
+Android uses the tab navigator header. Clipboard search and selection use
+their own controls. Tab changes use a brief fade and respect the platform's
+Reduce Motion preference.
 
 In native builds (`modules/unic-engine`), the app embeds the root Go Engine
 in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`

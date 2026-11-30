@@ -275,7 +275,7 @@ export function SelectModeTopBar({
 const s = StyleSheet.create({
   defaultRow: { height: 44, flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center' },
   actionPill: { height: 44, paddingHorizontal: 2, flexDirection: 'row', alignItems: 'center' },
-  pillButton: { width: 40, height: 40, justifyContent: 'center', alignItems: 'center' },
+  pillButton: { width: 44, height: 44, justifyContent: 'center', alignItems: 'center' },
   row: {
     flexDirection: 'row',
     alignItems: 'center',

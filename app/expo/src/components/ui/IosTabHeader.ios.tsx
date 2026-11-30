@@ -8,7 +8,7 @@ const headerLayout = [
 ];
 const titleStyle = [
   font({ textStyle: 'largeTitle', weight: 'bold' }),
-  lineLimit(1),
+  lineLimit(2),
   frame({ maxWidth: Infinity, alignment: 'leading' }),
   accessibilityAddTraits(['isHeader']),
 ];

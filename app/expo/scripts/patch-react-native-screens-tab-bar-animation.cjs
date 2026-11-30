@@ -3,8 +3,9 @@
 // react-native-screens hides the native tab bar (`tabBarStyle: { display: 'none' }`) with
 // `setTabBarHidden:animated:NO`, so the bar vanishes in one frame, and UIKit's animated variant only
 // fades it in place on iOS 26. The patch slides the bar down out of the screen before hiding it and
-// up from below the screen after showing it (iOS 18+). It also uses UIKit's tab transition
-// delegate to fade in the incoming page without animating the tab bar itself.
+// up from below the screen after showing it (iOS 18+). The settings and devices tabs hide it while
+// one of their pushed sub-pages is shown.
+// Remove this patch once react-native-screens lets the tab bar visibility change animate.
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
@@ -45,7 +46,7 @@ if (require.main === module) {
   if (version !== SUPPORTED_VERSION) {
     throw new Error(
       `react-native-screens ${version} is installed, but the tab bar animation patch targets ${SUPPORTED_VERSION}: ` +
-        'review upstream tab bar visibility and content transitions, then update or remove this patch'
+        'check whether upstream animates tab bar visibility, then update or remove this patch'
     );
   }
   applyTabBarAnimationPatch(packageDir);

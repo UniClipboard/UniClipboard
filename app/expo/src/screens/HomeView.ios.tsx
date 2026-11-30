@@ -10,7 +10,6 @@ import { iosColors } from '@/theme/iosDesignTokens';
 import { useHomeController, type HomeController } from './useHomeController';
 import { getLayoutMode } from '@/hooks/useLayoutMode';
 import { HomeCompactView } from './HomeCompactView';
-import { HomeTopBarArea } from './HomeChrome';
 import { HomeExpandedView } from './HomeExpandedView';
 import { HomeOverlays } from './HomeOverlays';
 import { HomeClipboardPrompt } from './ios/HomeClipboardPrompt';
@@ -50,7 +49,7 @@ function clipboardPromptBottomOffset(safeBottom: number): number {
  * - compact  : iPhone(含横屏)/ iPad 分屏 —— 单栏(HomeCompactView)。
  * - expanded : iPad 全屏 / 大屏 —— 方案 B 三栏工作台 · inset(HomeExpandedView)。
  *
- * 单栏:固定大标题下方是 Liquid Glass 按钮组。搜索入口是标签栏的搜索圆钮
+ * 单栏:固定大标题与 Liquid Glass 按钮组同行。搜索入口是标签栏的搜索圆钮
  * (`searchRequestId`),搜索 / 多选时收起标签栏。
  * 搜索是盖在首页上的独立一层:首页在下面保持进入搜索前的样子,退出搜索时搜索层退场即露出首页,
  * 不需要等首页历史重新查询。
@@ -136,10 +135,27 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
       />
     ) : null;
 
-  const heading = (
-    <Host matchContents={{ vertical: true }} pointerEvents="none">
-      <IosTabHeader title={c.t('nav.clipboard')} />
-    </Host>
+  const titleBar = (
+    <View style={[styles.titleBar, { paddingTop: c.insets.top }]}>
+      <Host matchContents={{ vertical: true }} style={styles.heading}>
+        <IosTabHeader title={c.t('nav.clipboard')} />
+      </Host>
+      <DefaultTopBar
+        onSearch={c.openSearch}
+        onSettings={c.onOpenSettings}
+        onSelectMode={() => {
+          c.setIsSelectMode(true);
+          c.clearSelection();
+        }}
+        historyLayout={mode === 'compact' ? c.historyLayout : undefined}
+        onHistoryLayoutChange={mode === 'compact' ? c.setHistoryLayout : undefined}
+        addActions={mode === 'compact' ? addActions : undefined}
+        receiveResults={c.receiveEntryCount > 0
+          ? { count: c.receiveEntryCount, onOpen: () => c.setReceiveResultsOpen(true) }
+          : undefined}
+        theme={c.theme}
+      />
+    </View>
   );
 
   if (mode === 'compact') {
@@ -160,46 +176,24 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
     // 搜索期间首页沿用进入搜索前的那一帧,输入关键词、切换筛选都不再重渲染它
     if (!c.isSearching || !frozenHome.current) {
       const home: HomeController = { ...c, items: baseItems, isSearching: false };
-      const topBarInset = home.isSelectMode ? c.insets.top : 0;
       frozenHome.current = (
-        <View style={[styles.fill, { backgroundColor: iosColors?.systemGroupedBackground }]}>
-          {!home.isSelectMode ? <View style={{ paddingTop: c.insets.top }}>{heading}</View> : null}
-          <HomeCompactView
-            c={home}
-            screenWidth={screenWidth}
-            refreshTintColor={undefined}
-            overlayTopBarHeight={topBarInset + TOP_BAR_ROW_HEIGHT}
-            gridBottomPadding={
-              tabBarClearance(c.insets.bottom) + (showClipboardPrompt ? CLIPBOARD_PROMPT_CLEARANCE : 0)
-            }
-            showAddActionsFab={false}
-            renderOverlays={false}
-            renderCollection={getHomeHistoryCollection(home)}
-            topBar={
-              <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: topBarInset }]}>
-                {home.isSelectMode ? (
-                  selectModeTopBar
-                ) : (
-                  <DefaultTopBar
-                    onSearch={c.openSearch}
-                    onSettings={c.onOpenSettings}
-                    onSelectMode={() => {
-                      c.setIsSelectMode(true);
-                      c.clearSelection();
-                    }}
-                    historyLayout={c.historyLayout}
-                    onHistoryLayoutChange={c.setHistoryLayout}
-                    addActions={addActions}
-                    receiveResults={home.receiveEntryCount > 0
-                      ? { count: home.receiveEntryCount, onOpen: () => home.setReceiveResultsOpen(true) }
-                      : undefined}
-                    theme={c.theme}
-                  />
-                )}
-              </View>
-            }
-          />
-        </View>
+        <HomeCompactView
+          c={home}
+          screenWidth={screenWidth}
+          refreshTintColor={undefined}
+          overlayTopBarHeight={home.isSelectMode ? searchTopBarHeight : 0}
+          gridBottomPadding={
+            tabBarClearance(c.insets.bottom) + (showClipboardPrompt ? CLIPBOARD_PROMPT_CLEARANCE : 0)
+          }
+          showAddActionsFab={false}
+          renderOverlays={false}
+          renderCollection={getHomeHistoryCollection(home)}
+          topBar={home.isSelectMode ? (
+            <View pointerEvents="box-none" style={[styles.topBar, { paddingTop: c.insets.top }]}>
+              {selectModeTopBar}
+            </View>
+          ) : titleBar}
+        />
       );
     }
 
@@ -268,7 +262,7 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
         refreshTintColor={undefined}
         gutterColor={iosColors?.systemGroupedBackground ?? (c.theme.colors.background as string)}
         paneColor={iosColors?.secondarySystemGroupedBackground ?? c.theme.colors.surfaceLow}
-        topBar={<HomeTopBarArea c={c} heading={heading} />}
+        topBar={c.isSearching || c.isSelectMode ? undefined : titleBar}
       />
       {renderClipboardPrompt(Math.max(16, c.insets.bottom + 12))}
     </KeyboardAvoidingView>
@@ -277,6 +271,8 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
+  titleBar: { flexDirection: 'row', alignItems: 'center', paddingEnd: 20 },
+  heading: { flex: 1, minWidth: 0 },
   topBar: { paddingHorizontal: 16 },
   filterBar: { paddingTop: 4 },
 });

@@ -11,61 +11,56 @@ import type { HomeController } from './useHomeController';
 export function HomeTopBarArea({
   c,
   accessory,
-  heading,
   topInset = c.insets.top,
   historyLayoutMenu = false,
 }: {
   c: HomeController;
   accessory?: React.ReactNode;
-  heading?: React.ReactNode;
   topInset?: number;
   /** 默认态顶栏提供「显示方式」切换(只有 Compact 布局支持列表呈现) */
   historyLayoutMenu?: boolean;
 }) {
   return (
-    <View style={{ paddingTop: topInset }}>
-      {!c.isSearching && !c.isSelectMode ? heading : null}
-      <View style={styles.topBar}>
-        {c.isSelectMode ? (
-          <SelectModeTopBar
-            count={c.selectedIds.size}
-            allSelected={c.allSelected}
-            onSelectAll={c.handleSelectAll}
-            onDone={c.exitSelectMode}
-            itemActions={c.selectionItemActions}
-            theme={c.theme}
-          />
-        ) : c.isSearching ? (
-          <SearchTopBar
-            searchText={c.searchText}
-            onChangeText={c.setSearchText}
-            hasActiveFilters={c.hasActiveFilters}
-            resultCount={c.resultCount}
-            isLoading={c.isHistoryLoading}
-            onReset={c.resetSearch}
-            onClose={c.closeSearch}
-            theme={c.theme}
-          />
-        ) : (
-          <DefaultTopBar
-            onSearch={c.openSearch}
-            onSettings={c.onOpenSettings}
-            historyLayout={historyLayoutMenu ? c.historyLayout : undefined}
-            onHistoryLayoutChange={historyLayoutMenu ? c.setHistoryLayout : undefined}
-            receiveResults={
-              c.receiveEntryCount > 0
-                ? { count: c.receiveEntryCount, onOpen: () => c.setReceiveResultsOpen(true) }
-                : undefined
-            }
-            theme={c.theme}
-            onSelectMode={() => {
-              c.setIsSelectMode(true);
-              c.clearSelection();
-            }}
-          />
-        )}
-        {accessory}
-      </View>
+    <View style={[styles.topBar, { paddingTop: topInset + 4 }]}>
+      {c.isSelectMode ? (
+        <SelectModeTopBar
+          count={c.selectedIds.size}
+          allSelected={c.allSelected}
+          onSelectAll={c.handleSelectAll}
+          onDone={c.exitSelectMode}
+          itemActions={c.selectionItemActions}
+          theme={c.theme}
+        />
+      ) : c.isSearching ? (
+        <SearchTopBar
+          searchText={c.searchText}
+          onChangeText={c.setSearchText}
+          hasActiveFilters={c.hasActiveFilters}
+          resultCount={c.resultCount}
+          isLoading={c.isHistoryLoading}
+          onReset={c.resetSearch}
+          onClose={c.closeSearch}
+          theme={c.theme}
+        />
+      ) : (
+        <DefaultTopBar
+          onSearch={c.openSearch}
+          onSettings={c.onOpenSettings}
+          historyLayout={historyLayoutMenu ? c.historyLayout : undefined}
+          onHistoryLayoutChange={historyLayoutMenu ? c.setHistoryLayout : undefined}
+          receiveResults={
+            c.receiveEntryCount > 0
+              ? { count: c.receiveEntryCount, onOpen: () => c.setReceiveResultsOpen(true) }
+              : undefined
+          }
+          theme={c.theme}
+          onSelectMode={() => {
+            c.setIsSelectMode(true);
+            c.clearSelection();
+          }}
+        />
+      )}
+      {accessory}
     </View>
   );
 }
@@ -73,6 +68,6 @@ export function HomeTopBarArea({
 const styles = StyleSheet.create({
   topBar: {
     paddingHorizontal: 16,
-    paddingVertical: 4,
+    paddingBottom: 4,
   },
 });

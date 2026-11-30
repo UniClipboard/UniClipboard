@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 48c192659a031e9587717e52b34d3f7941614699
+verified: 93ae3ecaca318cff9bdddf85ff3042aeb54b3c08
 ---
 # 仓库布局与依赖边界
 
@@ -334,6 +334,8 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
+The iOS Share Extension declares support for movies shared from Photos and
+stages them through the existing file import path.
 The iOS extension uses the provider's suggested file name when available.
 Otherwise it uses the name from the source URL, including for typed file
 representations. For a file URL, the extension infers the type from its name.

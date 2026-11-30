@@ -1,10 +1,11 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
 import { useHomeController } from './useHomeController';
 import { getLayoutMode } from '@/hooks/useLayoutMode';
 import { HomeCompactView } from './HomeCompactView';
+import { HomeTopBarArea } from './HomeChrome';
 import { HomeExpandedView } from './HomeExpandedView';
 import { getHomeSearchSlots } from './android/homeSearchSlots';
 import { getHomeHistoryCollection } from './android/homeHistoryCollection';
@@ -43,8 +44,16 @@ export function HomeView({
   const mode = getLayoutMode(screenWidth);
   const immersive = c.isSearching || c.isSelectMode;
   const search = getHomeSearchSlots(c);
+  const topBar = (
+    <HomeTopBarArea
+      c={c}
+      topInset={immersive ? c.insets.top : 0}
+      accessory={search?.topBarAccessory}
+      historyLayoutMenu={mode === 'compact'}
+    />
+  );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     onImmersiveModeChange?.(immersive);
   }, [immersive, onImmersiveModeChange]);
 
@@ -91,6 +100,7 @@ export function HomeView({
         gridBottomPadding={c.insets.bottom + 80}
         addMenuOpenSignal={addMenuOpenSignal}
         search={search}
+        topBar={topBar}
         renderCollection={getHomeHistoryCollection(c)}
       />
     );
@@ -106,6 +116,7 @@ export function HomeView({
       paneColor={c.theme.colors.surfaceHigh}
       filterPlacement="search"
       search={search}
+      topBar={topBar}
     />
   );
 }

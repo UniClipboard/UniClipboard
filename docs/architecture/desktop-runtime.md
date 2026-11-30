@@ -52,7 +52,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 0ba57eb8542d546373a37edf73364e633a27f470
+verified: e7e13dce5947eb3ff335676faa68274bdf602927
 ---
 # Desktop configuration and received files
 
@@ -525,6 +525,7 @@ The startup acceptance manifest binds the current source and executable hashes.
 The normal history window uses explicit service search, not filtering its loaded page.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
+The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) and [execution receipt](../exec/desktop-search-implementation.md).
 
 ## Quick-panel system interaction

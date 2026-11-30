@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 27d8f2c6f99396d90515eea0d7df9d43f22e5050
+verified: 5dbea1a8e966409b8047b95aa37c5d8c74ebec4b
 ---
 # 仓库布局与依赖边界
 
@@ -228,6 +228,17 @@ imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
 MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
 Compose/Material components.
 
+Clipboard, Devices, and Settings align their root titles within each platform.
+On iOS, the root header places the large title on the leading edge and page
+actions on the trailing edge of the same row. Related actions share a Liquid
+Glass group. Each grouped button has a 44-by-44-point touch target. Long titles
+can wrap within the leading area. See Apple's guidance on
+[toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
+and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
+Android uses the tab navigator header. Clipboard search and selection use
+their own controls. Tab changes use a brief fade and respect the platform's
+Reduce Motion preference.
+
 In native builds (`modules/unic-engine`), the app embeds the root Go Engine
 in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
 + `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live
@@ -323,6 +334,8 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
+The iOS Share Extension declares support for movies shared from Photos and
+stages them through the existing file import path.
 The iOS extension uses the provider's suggested file name when available.
 Otherwise it uses the name from the source URL, including for typed file
 representations. For a file URL, the extension infers the type from its name.

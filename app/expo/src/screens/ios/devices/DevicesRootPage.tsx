@@ -17,6 +17,7 @@ import {
   font,
   foregroundStyle,
   frame,
+  labelStyle,
   padding,
   shapes,
 } from '@expo/ui/swift-ui/modifiers';
@@ -104,7 +105,7 @@ export function DevicesRootPage({
 
   if (mode !== 'live') {
     return (
-      <IosSheetPage title={t('home:nav.devices')}>
+      <IosSheetPage tabRoot title={t('home:nav.devices')}>
         <IosSheetForm>
           <Section
             header={<SwiftUIText>{t('settings:syncChannel.title')}</SwiftUIText>}
@@ -198,12 +199,13 @@ export function DevicesRootPage({
       testID="devices-refresh"
       systemImage="arrow.clockwise"
       label={t('common:action.refresh')}
+      modifiers={[labelStyle('iconOnly')]}
       onPress={onRefresh}
     />
   );
 
   return (
-    <IosSheetPage title={t('home:nav.devices')} rightSlots={[refreshButton]}>
+    <IosSheetPage tabRoot title={t('home:nav.devices')} right={refreshButton}>
       <IosSheetForm>
         {/* ── Overview Hero Card ── */}
         <Section>

@@ -11,15 +11,17 @@ import type { HomeController } from './useHomeController';
 export function HomeTopBarArea({
   c,
   accessory,
+  topInset = c.insets.top,
   historyLayoutMenu = false,
 }: {
   c: HomeController;
   accessory?: React.ReactNode;
+  topInset?: number;
   /** 默认态顶栏提供「显示方式」切换(只有 Compact 布局支持列表呈现) */
   historyLayoutMenu?: boolean;
 }) {
   return (
-    <View style={[styles.topBar, { paddingTop: c.insets.top + 4 }]}>
+    <View style={[styles.topBar, { paddingTop: topInset + 4 }]}>
       {c.isSelectMode ? (
         <SelectModeTopBar
           count={c.selectedIds.size}

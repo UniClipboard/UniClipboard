@@ -12,7 +12,7 @@ import {
   type BottomTabNavigationProp,
 } from '@react-navigation/bottom-tabs';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSharedValue, type SharedValue } from 'react-native-reanimated';
+import { useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import { pushSettingsSub } from './settingsSubNavigation';
@@ -31,6 +31,7 @@ import { HomeView } from '@/screens/HomeView';
 import { needsDeviceApproval } from '@/screens/pairing/pairingUtils';
 import { SettingsScreen } from '@/screens/SettingsScreen';
 import { DevicesScreen } from '@/screens/DevicesScreen';
+import { duration, easing } from '@/theme/motion';
 
 import type { MainTabParamList, RootStackParamList } from './AppNavigator.types';
 
@@ -123,6 +124,7 @@ export function MainScreen() {
   const { theme } = useTheme();
   const { width } = useWindowDimensions();
   const useRail = getLayoutMode(width) === 'expanded';
+  const reduceMotion = useReducedMotion();
   const [homeImmersive, setHomeImmersive] = useState(false);
   const pendingApprovalCount = useEngineStore((s) =>
     s.mode === 'live' ? s.devices.filter(needsDeviceApproval).length : 0,
@@ -144,18 +146,23 @@ export function MainScreen() {
   const screenOptions = useMemo<BottomTabNavigationOptions>(
     () => ({
       tabBarPosition: useRail ? 'left' : 'bottom',
-      headerShown: false,
+      headerShown: true,
+      animation: reduceMotion ? 'none' : 'fade',
+      transitionSpec: reduceMotion ? undefined : {
+        animation: 'timing',
+        config: { duration: duration.fast, easing: easing.standard },
+      },
       sceneStyle: { backgroundColor: theme.colors.background as string },
       headerStyle: { backgroundColor: theme.colors.background as string },
       headerShadowVisible: false,
       headerTintColor: theme.colors.textPrimary as string,
     }),
-    [theme.colors.background, theme.colors.textPrimary, useRail]
+    [reduceMotion, theme.colors.background, theme.colors.textPrimary, useRail]
   );
 
   return (
     <Tab.Navigator tabBar={renderTabBar} screenOptions={screenOptions}>
-      <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard') }}>
+      <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard'), headerShown: !homeImmersive }}>
         {() => (
           <ClipboardDestination
             navigationBarShown={navigationBarShown}
@@ -168,13 +175,12 @@ export function MainScreen() {
         name="Devices"
         options={{
           title: t('nav.devices'),
-          headerShown: true,
           tabBarBadge: pendingApprovalCount > 0 ? pendingApprovalCount : undefined,
         }}
       >
         {({ route }) => <DevicesDestination route={route} navigationBarShown={floatingNavShown} />}
       </Tab.Screen>
-      <Tab.Screen name="Preferences" options={{ title: t('nav.settings'), headerShown: true }}>
+      <Tab.Screen name="Preferences" options={{ title: t('nav.settings') }}>
         {() => <PreferencesDestination navigationBarShown={floatingNavShown} />}
       </Tab.Screen>
     </Tab.Navigator>

@@ -401,6 +401,7 @@ jobs:
     name: Dispatch Desktop packages and mirror
     needs: desktop_promote
     if: >-
+      !cancelled() && needs.desktop_promote.result == 'success' &&
       github.repository == 'UniClipboard/UniClipboard' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -420,6 +421,7 @@ jobs:
     name: Dispatch CLI Homebrew Formula
     needs: publish
     if: >-
+      !cancelled() && needs.publish.result == 'success' &&
       inputs.version != '' && github.repository == 'UniClipboard/UniClipboard' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
@@ -436,8 +438,8 @@ jobs:
             -f release_run_attempt="$GITHUB_RUN_ATTEMPT" -f product=cli -f publish=true
 
   verify_joint_release:
-    name: Verify both release results
-    needs: [publish, desktop_promote]
+    name: Verify joint release and dispatch
+    needs: [publish, desktop_promote, dispatch_cli_formula, dispatch_desktop]
     if: ${{ !cancelled() && inputs.version != '' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -446,8 +448,19 @@ jobs:
       - env:
           CLI_RESULT: ${{ needs.publish.result }}
           DESKTOP_RESULT: ${{ needs.desktop_promote.result }}
+          CLI_DISPATCH_RESULT: ${{ needs.dispatch_cli_formula.result }}
+          DESKTOP_DISPATCH_RESULT: ${{ needs.dispatch_desktop.result }}
+          DISPATCH_REQUIRED: ${{ github.repository == 'UniClipboard/UniClipboard' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         run: |
+          printf -- '- CLI publication: %s\n- Desktop promotion: %s\n- CLI Formula dispatch: %s\n- Desktop package and mirror dispatch: %s\n' \
+            "$CLI_RESULT" "$DESKTOP_RESULT" "$CLI_DISPATCH_RESULT" "$DESKTOP_DISPATCH_RESULT" |
+            tee -a "$GITHUB_STEP_SUMMARY"
           if [[ "$CLI_RESULT" != success || "$DESKTOP_RESULT" != success ]]; then
-            printf 'Joint release incomplete (CLI: %s, Desktop: %s)\n' "$CLI_RESULT" "$DESKTOP_RESULT" >&2
+            echo 'Joint release incomplete' >&2
+            exit 1
+          fi
+          if [[ "$DISPATCH_REQUIRED" == true &&
+                ( "$CLI_DISPATCH_RESULT" != success || "$DESKTOP_DISPATCH_RESULT" != success ) ]]; then
+            echo 'Joint release package dispatch incomplete' >&2
             exit 1
           fi

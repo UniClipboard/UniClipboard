@@ -1,4 +1,4 @@
 {
-  "en": "Improved relay diagnostics by recording how long it takes the app to create a relay transfer. All paired devices must use v2/v3.",
-  "zh": "新增中转传输创建耗时记录，便于诊断中转问题。所有配对设备需使用 v2/v3。"
+  "en": "Paired devices now show their type, operating system, and a visual fingerprint avatar. Short clipboard text can sync faster through relays that support inline transfers. All paired devices must use v2/v3.",
+  "zh": "配对设备现在会显示设备类型、操作系统和指纹头像。使用支持内联传输的中转服务时，短文本剪贴板内容可以更快同步。所有配对设备需使用 v2/v3。"
 }

@@ -122,13 +122,14 @@ try:
                         }
                     )
                 )
+        base_url = "https://example.org/desktop/2.0.0/build-1"
         command = [
             sys.executable,
             ROOT / "tools/package/channels.py",
             "--input",
             inputs,
             "--base-url",
-            "https://example.org/desktop/2.0.0/build-1",
+            base_url,
             "--cli-manifest",
             manifest,
         ]
@@ -146,6 +147,49 @@ try:
             "all twelve channel definitions rendered",
             "all publication states remain pending",
             "all definition hashes verified",
+        ]
+        problems = []
+        for suffix, kind in (
+            (".installer.yaml", "installer"),
+            (".yaml", "version"),
+            (".locale.en-US.yaml", "defaultLocale"),
+        ):
+            raw = (output / "winget" / f"UniClipboard.UniClipboard{suffix}").read_text()
+            header, _, body = raw.partition("\n")
+            document = json.loads(body if header.startswith("#") else raw)
+            expected = (
+                "# yaml-language-server: $schema=https://aka.ms/winget-manifest."
+                f"{kind}.{document['ManifestVersion']}.schema.json"
+            )
+            if header != expected or document["ManifestType"] != kind:
+                problems.append(f"WinGet {kind} schema header missing or mismatched")
+            if kind == "installer":
+                expected_installers = []
+                for arch, name in (("amd64", "x64"), ("arm64", "arm64")):
+                    setup = inputs / f"windows-{arch}/fixture-windows-{arch}.setup.exe"
+                    expected_installers.append(
+                        {
+                            "Architecture": name,
+                            "InstallerUrl": f"{base_url}/{setup.name}",
+                            "InstallerSha256": sha(setup).upper(),
+                        }
+                    )
+                if document["Installers"] != expected_installers:
+                    problems.append("WinGet installer URLs or hashes changed")
+        for arch in ("amd64", "arm64"):
+            recipe = json.loads((output / "snap" / arch / "snapcraft.yaml").read_text())
+            part = recipe["parts"]["uniclipboard"]
+            if "-usr/bin/uniclipboard" not in part.get("prime", []):
+                problems.append(f"Snap {arch} retains the external DEB launcher link")
+            command_path = recipe["apps"]["uniclipboard"]["command"]
+            if command_path != "usr/lib/uniclipboard/unic-desktop":
+                problems.append(f"Snap {arch} desktop command changed")
+        if problems:
+            raise ValueError("; ".join(problems))
+        report["checks"] += [
+            "WinGet schema headers match the three manifest types and versions",
+            "WinGet preserves the exact installer URLs and hashes",
+            "both Snap recipes exclude the DEB launcher link and retain the packaged command",
         ]
         run(command + ["--output", temp / "production"], ok=False)
         report["checks"].append(

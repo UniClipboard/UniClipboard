@@ -183,7 +183,7 @@ def fetch_cli(args):
     expected = record.get("cli_manifest_sha256", "")
     if not cli.SHA256.fullmatch(expected) or expected == "0" * 64:
         raise ValueError("select a real accepted CLI lock before downloading")
-    if args.allow_ci:
+    if args.allow_ci and "cli_artifact_run_id" in record:
         sys.path.insert(0, str(ROOT / "tools/release"))
         import cli_candidate
 
@@ -193,7 +193,7 @@ def fetch_cli(args):
         ) as temporary:
             work = Path(temporary) / "candidate"
             cli_candidate.acquire(
-                record.get("cli_artifact_run_id"),
+                record["cli_artifact_run_id"],
                 work,
                 args.metadata,
                 signed=True,
@@ -207,8 +207,11 @@ def fetch_cli(args):
             work.rename(output)
         print(output / "release-manifest.json")
         return
-    if not args.target:
+    if not args.target and not args.allow_ci:
         raise ValueError("--target is required for a public CLI download")
+    targets = [args.target] if args.target else record["targets"]
+    if not targets:
+        raise ValueError("Desktop metadata has no native targets")
     tag = "cli/v" + record["cli_version"] + "-build." + str(record["cli_build_number"])
     base = (
         "https://github.com/UniClipboard/UniClipboard/releases/download/"
@@ -219,7 +222,8 @@ def fetch_cli(args):
     with tempfile.TemporaryDirectory(
         prefix=".unic-cli-", dir=output.parent
     ) as temporary:
-        work = Path(temporary)
+        work = Path(temporary) / "candidate"
+        work.mkdir()
 
         def download(name, limit):
             if Path(name).name != name:
@@ -241,14 +245,28 @@ def fetch_cli(args):
         if sha(manifest_path) != expected:
             raise ValueError("downloaded CLI manifest digest mismatch")
         manifest = cli.validate_manifest(manifest_path)
-        package = next(
-            p for p in manifest["packages"] if p.get("target") == args.target
-        )
-        download(package["file"], cli.MAX_FILE)
-        locked_cli(record, manifest_path, args.target, False)
-        output.mkdir()
-        for path in work.iterdir():
-            path.rename(output / path.name)
+        if args.allow_ci:
+            cli_targets = cli.metadata(args.metadata)["targets"]
+            if set(manifest["targets"]) != set(cli_targets):
+                raise ValueError(
+                    "CLI candidate does not match the selected complete product matrix"
+                )
+            for target in cli_targets:
+                if target.startswith("darwin-") and (
+                    manifest["target_manifests"][target].get("signed") is not True
+                ):
+                    raise ValueError(
+                        "Desktop requires a distribution-signed macOS CLI candidate"
+                    )
+        for target in targets:
+            package = next(
+                (p for p in manifest["packages"] if p.get("target") == target), None
+            )
+            if package is None:
+                raise ValueError("locked CLI package missing for " + target)
+            download(package["file"], cli.MAX_FILE)
+            locked_cli(record, manifest_path, target, False)
+        work.rename(output)
     print(output / "release-manifest.json")
 
 

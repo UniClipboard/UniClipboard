@@ -60,7 +60,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 2bb5861fab2a4a016c32fd4f4c2e07c13e64dce5
+verified: 615f8264dad9abc0cc38d8793648dc957b6f4abc
 ---
 # Product builds and CLI releases
 
@@ -196,11 +196,17 @@ The same Actions run displays the two results. Re-run failed jobs to reuse each 
 
 ### Package-manager distribution
 
-After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+
+The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project-owned AUR source package, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
+
+WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
+
+The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
 
 ### GitCode release mirroring
 

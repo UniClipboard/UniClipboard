@@ -38,10 +38,16 @@ jobs:
           channel: aur
           publish: ${{ inputs.publish }}
       - name: Build the rolling source package and generate its AUR metadata
+        env:
+          PREVIEW_SOURCE: ${{ !inputs.publish && github.sha || '' }}
         run: |
           source_recipe="$PWD/dist/aur-build"
           mkdir "$source_recipe"
           cp dist/channel/aur/uniclipboard-git/PKGBUILD "$source_recipe/"
+          if [[ -n "$PREVIEW_SOURCE" ]]; then
+            sed -i "s/#branch=main')/#commit=$PREVIEW_SOURCE')/" "$source_recipe/PKGBUILD"
+            grep -Fq "#commit=$PREVIEW_SOURCE')" "$source_recipe/PKGBUILD"
+          fi
           docker run --rm -v "$source_recipe:/work" archlinux:base-devel bash -ec '
             pacman -Syu --noconfirm git go python
             useradd -m builder
@@ -54,7 +60,7 @@ jobs:
             chown -R "$uid:$gid" /work
           '
       - name: Publish the project-owned rolling source recipe
-        if: steps.release.outputs.publish == 'true'
+        if: inputs.publish && steps.release.outputs.publish == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}

@@ -77,9 +77,10 @@ func CheckAdmission(target string) error {
 
 // State contains navigation intent only. Secrets and migration records stay out.
 type State struct {
-	Complete               bool     `json:"complete"`
-	Source                 string   `json:"source,omitempty"`
-	DismissedAnnouncements []string `json:"dismissed_announcements,omitempty"`
+	Complete                        bool     `json:"complete"`
+	Source                          string   `json:"source,omitempty"`
+	DismissedAnnouncements          []string `json:"dismissed_announcements,omitempty"`
+	DismissedLightweightClosePrompt bool     `json:"dismissed_lightweight_close_prompt,omitempty"`
 }
 
 type Flow struct {
@@ -175,6 +176,19 @@ func (f *Flow) DismissAnnouncement(id string) error {
 		ids = ids[len(ids)-maxDismissedAnnouncements:]
 	}
 	next.DismissedAnnouncements = ids
+	return f.update(next)
+}
+
+// DismissLightweightClosePrompt records that the user opted out of future
+// lightweight-mode window-close confirmation dialogs for this profile.
+func (f *Flow) DismissLightweightClosePrompt() error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.state.DismissedLightweightClosePrompt {
+		return nil
+	}
+	next := f.state
+	next.DismissedLightweightClosePrompt = true
 	return f.update(next)
 }
 

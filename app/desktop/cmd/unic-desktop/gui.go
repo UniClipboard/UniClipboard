@@ -135,6 +135,10 @@ func runGUI(settings *config.Manager) error {
 	closeOnly := false
 	forcedQuit := false
 	quitting := false
+	session.closeWindow = func() {
+		closeOnly = true
+		mygo.App.Quit()
+	}
 	ready := make(chan struct{})
 	handler := func(ctx context.Context, command string, raw json.RawMessage) (any, error) {
 		select {
@@ -353,6 +357,13 @@ func runGUI(settings *config.Manager) error {
 				return
 			}
 			e.PreventDefault()
+			if session.runtime != nil {
+				_ = settings.Reload()
+				if settings.Current().Desktop.Mode == "lightweight" && !session.runtime.screen.RequestLightweightClose() {
+					g.win.Invalidate()
+					return
+				}
+			}
 			closeOnly = true
 			mygo.App.Quit()
 		})

@@ -529,7 +529,7 @@ func (d *viewState) renderDetailImagePreview(c *ui.Context, k desktopkit.Kit, v 
 			k.ShimmerBox(c.Key("img-skel"), 8).Fill()
 			return
 		}
-		im := img.element(c.Key("img")).FillWidth().Height(height)
+		im := img.element(c.Key("img")).FillWidth().Height(height).Fit(ui.Contain)
 		if alpha < 0.999 {
 			im.Opacity(alpha)
 		}

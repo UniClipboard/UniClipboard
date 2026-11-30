@@ -85,9 +85,12 @@ func (k Kit) PreviewFrame(c *ui.Context, p PreviewFrameProps, body func()) ui.El
 				body()
 			}
 		}
-		if p.Kind == PreviewFile {
+		switch p.Kind {
+		case PreviewFile:
 			ui.Column(c.Key("body")).Children(inner)
-		} else {
+		case PreviewImage:
+			ui.Box(c.Key("body")).Grow(1).MinHeight(0).FillWidth().Center().Children(inner)
+		default:
 			k.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(inner)
 		}
 		if p.TopEnd != nil {

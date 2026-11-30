@@ -428,6 +428,9 @@ jobs:
   publish:
     name: Create release PR
     needs: [prepare, changelog, ios_changelog]
+    # A skipped ios_changelog job (every non-mobile platform) would otherwise
+    # skip this job, because a skipped dependency does not satisfy need.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

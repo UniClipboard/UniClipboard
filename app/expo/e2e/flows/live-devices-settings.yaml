@@ -24,6 +24,7 @@ name: Live Engine devices and diagnostics
     id: devices-local-identity
 - assertVisible:
     id: devices-join
+- takeScreenshot: live-devices
 - runFlow:
     when:
       platform: iOS

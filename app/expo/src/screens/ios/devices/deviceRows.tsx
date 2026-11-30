@@ -2,6 +2,7 @@ import {
   Button as SwiftUIButton,
   HStack,
   Image,
+  RNHostView,
   Spacer,
   Text as SwiftUIText,
   VStack,
@@ -25,23 +26,11 @@ import type { SFSymbol } from 'sf-symbols-typescript';
 import { useTranslation } from 'react-i18next';
 
 import type { DeviceKind, EngineDevice } from '@/engine/types';
+import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { iosColors } from '@/theme/iosDesignTokens';
 import { chevronColor, settingsTileColors, statusGreen } from '@/screens/settings/ios/common';
 
 export const OFFLINE_DOT = '#C7C7CC';
-
-export function iosDeviceCategoryIcon(kind: DeviceKind): SFSymbol {
-  switch (kind) {
-    case 'computer':
-      return 'laptopcomputer';
-    case 'phone':
-      return 'iphone';
-    case 'tablet':
-      return 'ipad';
-    default:
-      return 'laptopcomputer.and.iphone';
-  }
-}
 
 export function deviceDisplayName(device: EngineDevice): string {
   return device.name || device.reported_name || device.id.slice(0, 8);
@@ -103,7 +92,9 @@ export function LocalDeviceRow({
       alignment="center"
       modifiers={[frame({ maxWidth: Infinity, minHeight: 48 }), contentShape(shapes.rectangle())]}
     >
-      <DeviceIconTile systemName="iphone" />
+      <RNHostView matchContents>
+        <DeviceAvatar deviceID={deviceID} size={36} testID="devices-local-avatar" />
+      </RNHostView>
       <VStack alignment="leading" spacing={2}>
         <SwiftUIText>{name}</SwiftUIText>
         <SwiftUIText
@@ -133,14 +124,14 @@ export function LocalDeviceRow({
   );
 }
 
-/** 设备行：整行可点（打开设备详情/审核），36pt 图标 + 名称/状态 + 8pt 状态点 + 箭头 */
+/** The whole device row opens the peer details or pending approval. */
 export function EngineDeviceRow({
   testID,
   device,
   subtitle,
   statusLabel,
   dotColor,
-  icon = 'laptopcomputer',
+  kind,
   onPress,
 }: {
   testID?: string;
@@ -148,7 +139,7 @@ export function EngineDeviceRow({
   subtitle?: string;
   statusLabel: string;
   dotColor: string | null;
-  icon?: SFSymbol;
+  kind?: DeviceKind;
   onPress: () => void;
 }) {
   const { t } = useTranslation('settingsSync');
@@ -168,7 +159,14 @@ export function EngineDeviceRow({
         alignment="center"
         modifiers={[frame({ maxWidth: Infinity, minHeight: 48 }), contentShape(shapes.rectangle())]}
       >
-        <DeviceIconTile systemName={icon} />
+        <RNHostView matchContents>
+          <DeviceAvatar
+            fingerprint={device?.fingerprint}
+            kind={kind}
+            size={36}
+            testID={testID ? `${testID}-avatar` : undefined}
+          />
+        </RNHostView>
         <VStack alignment="leading" spacing={1}>
           <SwiftUIText>{title}</SwiftUIText>
           <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>

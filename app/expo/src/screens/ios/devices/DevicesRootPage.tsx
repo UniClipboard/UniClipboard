@@ -47,7 +47,6 @@ import {
   LocalDeviceRow,
   OFFLINE_DOT,
   engineDeviceStatus,
-  iosDeviceCategoryIcon,
 } from './deviceRows';
 
 const capsuleButton = (prominent: boolean, size: 'regular' | 'large' = 'regular') => [
@@ -349,7 +348,7 @@ export function DevicesRootPage({
                   key={device.id}
                   testID={`device-${device.id}`}
                   device={device}
-                  icon={iosDeviceCategoryIcon(deviceCategory(device))}
+                  kind={deviceCategory(device)}
                   subtitle={infoLabel ? `${infoLabel} · ${status.label}` : status.label}
                   statusLabel={status.label}
                   dotColor={status.dot}
@@ -387,7 +386,7 @@ export function DevicesRootPage({
                       contentShape(shapes.rectangle()),
                     ]}
                   >
-                    <DeviceIconTile systemName="laptopcomputer" />
+                    <DeviceIconTile systemName="laptopcomputer.and.iphone" />
                     <VStack alignment="leading" spacing={1}>
                       <SwiftUIText>{candidate.name || candidate.device_id.slice(0, 8)}</SwiftUIText>
                       <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>

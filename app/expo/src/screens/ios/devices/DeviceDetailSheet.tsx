@@ -4,6 +4,7 @@ import {
   Button as SwiftUIButton,
   HStack,
   Image,
+  RNHostView,
   Section,
   Spacer,
   Text as SwiftUIText,
@@ -29,8 +30,9 @@ import {
   SettingsNavRow,
   settingsTileColors,
 } from '@/screens/settings/ios/common';
+import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { deviceCategory, formatDeviceInfoLabel } from '@/screens/pairing/pairingUtils';
-import { deviceDisplayName, engineDeviceStatus, iosDeviceCategoryIcon } from './deviceRows';
+import { deviceDisplayName, engineDeviceStatus } from './deviceRows';
 import { IosFingerprintSection } from './IosFingerprintSection';
 
 export interface DeviceDetailSheetProps {
@@ -71,7 +73,6 @@ export function DeviceDetailSheet({
 
   const status = device ? engineDeviceStatus(device, pair) : null;
   const infoLabel = device ? formatDeviceInfoLabel(device, pair) : '';
-  const iconName = iosDeviceCategoryIcon(deviceCategory(device));
   const trimmedName = name.trim();
   const canSaveName = Boolean(device && trimmedName && trimmedName !== device.name && !saving);
 
@@ -108,12 +109,14 @@ export function DeviceDetailSheet({
                 alignment="center"
                 modifiers={[frame({ maxWidth: Infinity })]}
               >
-                <Image
-                  systemName={iconName}
-                  size={30}
-                  color={settingsTileColors.indigo}
-                  modifiers={[frame({ width: 42, height: 42 })]}
-                />
+                <RNHostView matchContents>
+                  <DeviceAvatar
+                    fingerprint={device.fingerprint}
+                    kind={deviceCategory(device)}
+                    size={42}
+                    testID="device-detail-avatar"
+                  />
+                </RNHostView>
                 <VStack alignment="leading" spacing={3}>
                   <SwiftUIText modifiers={[font({ size: 17, weight: 'semibold' })]}>
                     {deviceDisplayName(device)}

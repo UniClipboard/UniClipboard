@@ -22,6 +22,7 @@ import {
   Icon,
   LazyColumn,
   ListItem,
+  RNHostView,
   Row,
   Shape,
   Spacer,
@@ -40,7 +41,7 @@ import {
   weight,
   width as widthModifier,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { Laptop, MonitorSmartphone, ShieldCheck, Smartphone, Tablet } from 'lucide-react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -49,9 +50,10 @@ import { M3IconButton } from '@/components/android/M3IconButton';
 import { AppAlertDialog, AppBottomSheet, AppButton, AppHost, AppSwitch } from '@/components/ui';
 import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import type { DeviceKind, EngineCandidate, EngineDevice } from '@/engine/types';
+import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
+import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
@@ -67,10 +69,6 @@ import {
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsSectionItem, useSettingsSectionRowColors } from '@/screens/settings/SettingsSectionItem';
-import {
-  SettingsLeadingIcon,
-  type SettingsLeadingIconTone,
-} from '@/screens/settings/android/SettingsLeadingIcon';
 import { SettingsListRow } from '@/screens/settings/android/SettingsListRow';
 import { showUnavailable } from '@/shell/notice';
 import { useMessageStore } from '@/stores/messageStore';
@@ -91,48 +89,22 @@ const ICONS = {
   alert: require('../assets/icons/info.xml'),
   check: require('../assets/icons/check.xml'),
   chevron: require('../assets/icons/chevron_right.xml'),
-  computer: require('../assets/icons/laptop.xml'),
   copy: require('../assets/icons/content_copy.xml'),
   device: require('../assets/icons/devices.xml'),
   join: require('../assets/icons/account_circle.xml'),
   phone: require('../assets/icons/smartphone.xml'),
   qr: require('../assets/icons/qr_code_scanner.xml'),
   status: require('../assets/icons/circle.xml'),
-  tablet: require('../assets/icons/tablet.xml'),
 };
-
-function androidCategoryLeadingIcon(category: DeviceKind): number {
-  switch (category) {
-    case 'computer':
-      return ICONS.computer;
-    case 'phone':
-      return ICONS.phone;
-    case 'tablet':
-      return ICONS.tablet;
-    default:
-      return ICONS.device;
-  }
-}
-
-function androidDetailCategoryIcon(category: DeviceKind) {
-  switch (category) {
-    case 'computer':
-      return Laptop;
-    case 'phone':
-      return Smartphone;
-    case 'tablet':
-      return Tablet;
-    default:
-      return MonitorSmartphone;
-  }
-}
 
 function LocalDeviceRow({
   name,
+  deviceID,
   idLabel,
   onCopy,
 }: {
   name: string;
+  deviceID: string;
   idLabel: string;
   onCopy: () => void;
 }) {
@@ -146,7 +118,9 @@ function LocalDeviceRow({
       modifiers={[testID('devices-local-identity'), clickable(onCopy)]}
     >
       <ListItem.LeadingContent>
-        <SettingsLeadingIcon source={ICONS.phone} tone="primary" />
+        <RNHostView matchContents>
+          <DeviceAvatar deviceID={deviceID} testID="devices-local-avatar" />
+        </RNHostView>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <ComposeText>{name}</ComposeText>
@@ -185,14 +159,12 @@ function TrustedDeviceRow({
   const rowColors = useSettingsSectionRowColors();
   const { theme } = useTheme();
   const kind = deviceStatusKind(device);
-  const category = deviceCategory(device);
   const connected = kind === 'connected';
   const statusColor = connected
     ? (theme.colors.success as string)
     : kind === 'paused' || kind === 'connecting'
       ? (theme.colors.warning as string)
       : colors.outline;
-  const iconTone: SettingsLeadingIconTone = connected ? 'primary' : 'muted';
 
   return (
     <ListItem
@@ -200,7 +172,13 @@ function TrustedDeviceRow({
       modifiers={[testID(`device-${device.id}`), clickable(onSelect)]}
     >
       <ListItem.LeadingContent>
-        <SettingsLeadingIcon source={androidCategoryLeadingIcon(category)} tone={iconTone} />
+        <RNHostView matchContents>
+          <DeviceAvatar
+            fingerprint={device.fingerprint}
+            kind={deviceCategory(device)}
+            testID={`device-${device.id}-avatar`}
+          />
+        </RNHostView>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <ComposeText>{deviceDisplayName(device)}</ComposeText>
@@ -540,7 +518,6 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
   const offlineCount = trustedDevices.length - onlineCount;
   const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
-  const DetailCategoryIcon = androidDetailCategoryIcon(deviceCategory(trusted));
   const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
 
   return (
@@ -579,7 +556,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 <SettingsListRow
                   key={device.id}
                   testID={`pending-${device.id}`}
-                  icon={ICONS.alert}
+                  leading={
+                    <DeviceAvatar
+                      fingerprint={device.fingerprint}
+                      testID={`pending-${device.id}-avatar`}
+                    />
+                  }
                   tone="warning"
                   title={deviceDisplayName(device)}
                   description={formatFingerprintShort(device.fingerprint)}
@@ -637,6 +619,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
             <SettingsSectionItem variant="grouped" title={pair('thisDevice')}>
               <LocalDeviceRow
                 name={self.name}
+                deviceID={self.id}
                 idLabel={pair('deviceID', { id: self.id })}
                 onCopy={() => {
                   void run(async () => {
@@ -717,9 +700,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         {selectedCandidate ? (
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
-              <View style={[styles.detailIcon, { backgroundColor: c.accentContainer }]}>
-                <Laptop size={22} color={c.onAccentContainer as string} />
-              </View>
+              <DeviceAvatar size={46} />
               <View style={styles.flex1}>
                 <Text style={[styles.sheetTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {selectedCandidate.name || selectedCandidate.device_id.slice(0, 8)}
@@ -766,9 +747,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         {trusted ? (
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
-              <View style={[styles.detailIcon, { backgroundColor: c.accentContainer }]}>
-                <DetailCategoryIcon size={22} color={c.onAccentContainer as string} />
-              </View>
+              <DeviceAvatar
+                fingerprint={trusted.fingerprint}
+                kind={deviceCategory(trusted)}
+                size={46}
+                testID="device-detail-avatar"
+              />
               <View style={styles.flex1}>
                 <Text style={[styles.sheetTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {deviceDisplayName(trusted)}
@@ -891,13 +875,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-  },
-  detailIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   detailSub: {
     fontSize: 13,

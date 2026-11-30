@@ -15,6 +15,7 @@ export type VerificationQRStatus = 'match' | 'mismatch' | 'wrong_code' | 'invali
 
 export const VERIFICATION_QR_PREFIX = 'unic-fp:v1:';
 const CAT_DOMAIN_PREFIX = 'unic/fingerprint-cat/v1';
+const LOCAL_AVATAR_DOMAIN_PREFIX = 'unic/local-device-avatar-cat/v1\0';
 const HEX_32_RE = /^[0-9A-F]{32}$/;
 const PAIR_CODE_RE = /^\d{3}[-\s]?\d{3}$/;
 
@@ -111,7 +112,19 @@ export function catFeaturesOf(fp: string): CatFeatures | null {
   for (let i = 0; i < 16; i++) {
     input[prefixLen + 1 + i] = parseInt(compact.slice(i * 2, i * 2 + 2), 16);
   }
-  const d = sha256(input);
+  return featuresFromDigest(sha256(input));
+}
+
+/** Matches the Desktop local avatar. The identifier is not a pairing fingerprint. */
+export function localAvatarCatFeatures(deviceID: string): CatFeatures | null {
+  const id = deviceID.trim();
+  if (!id) return null;
+  // Engine device IDs use ASCII base32.
+  const input = Uint8Array.from(LOCAL_AVATAR_DOMAIN_PREFIX + id, (ch) => ch.charCodeAt(0));
+  return featuresFromDigest(sha256(input));
+}
+
+function featuresFromDigest(d: Uint8Array): CatFeatures {
   return {
     ears: ((d[0] >> 6) & 3) as 0 | 1 | 2 | 3,
     eyes: ((d[0] >> 4) & 3) as 0 | 1 | 2 | 3,

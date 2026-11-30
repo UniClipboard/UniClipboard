@@ -772,7 +772,7 @@ export function CandidateDetailSheet({
             <Section>
               <HStack spacing={12} alignment="center" modifiers={[frame({ maxWidth: Infinity })]}>
                 <Image
-                  systemName="laptopcomputer"
+                  systemName="laptopcomputer.and.iphone"
                   size={30}
                   color={settingsTileColors.blue}
                   modifiers={[frame({ width: 42, height: 42 })]}

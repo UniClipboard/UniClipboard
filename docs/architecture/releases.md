@@ -62,7 +62,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 1fd9aa435b95b2ad0121ea2a3817b85ca15bd94f
+verified: ffce1a718fc864b4aa44d439615f37a901520030
 ---
 # Product builds and CLI releases
 
@@ -344,7 +344,9 @@ It downloads the exact release assets, matches the GitHub catalogue to the
 origin publication receipt, and signs the files with the pinned v1 signer.
 The workflow tests both source versions on all six targets. The native jobs
 verify the old and new signatures, replace an isolated installation, verify
-the restart entry and explicitly migrate synthetic clipboard history.
+the restart entry and explicitly migrate synthetic clipboard history. The
+Windows replacement check uses the version and build number from the
+signed candidate offer to verify the installed Desktop executable.
 
 Enable the workflow's optional `stage` input to verify the source version,
 target, candidate hash, and registration digest in all twelve upgrade receipts.

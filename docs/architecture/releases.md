@@ -60,7 +60,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: dccdf28f8adcefc02834adbd5f807025b187aee3
+verified: 2bb5861fab2a4a016c32fd4f4c2e07c13e64dce5
 ---
 # Product builds and CLI releases
 
@@ -69,6 +69,8 @@ verified: dccdf28f8adcefc02834adbd5f807025b187aee3
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent candidate workflows and metadata.
 
 Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
+
+New GitHub Release drafts use `Unic Desktop <version> (build <number>)` or `Unic Android <version> (build <number>)`. Release operations also recognize the previous `UniClipboard` title for the same version and build number and preserve the title of an existing release.
 
 ### Mobile candidates
 

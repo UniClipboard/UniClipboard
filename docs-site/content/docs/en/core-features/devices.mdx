@@ -46,6 +46,8 @@ You must verify and enter the fingerprint manually—it is never auto-filled, an
 Any device joining via a pairing code or ticket requires your manual approval; unic provides no option to skip approval. Rejecting (`unic device reject <id>`) is equivalent to removing.
 </Callout>
 
+![Fingerprint verification and manual approval card for a pending device](/images/docs/core-features/device-fingerprint-approval.png)
+
 ### Full Ticket Without a Server
 
 Pairing codes relay addresses through a rendezvous service. You can also export a full ticket and pass it directly to the other device (also single-use, valid for up to 5 minutes):
@@ -77,6 +79,8 @@ unic device backends          # List configured sync backends
 To specify a backend instance when pairing, use `unic device add … --backend <instance>` or `unic device addr --backend <instance>`; if the chosen backend does not support pairing, the command fails directly without falling back to the default backend.
 
 The name you assign to a peer device is stored separately from the name it advertises. To change the name this device advertises to others, set `device_name` in config (defaults to hostname; takes effect on next connection).
+
+![Desktop device list and connection path details (transport type, latency, and connection check)](/images/docs/core-features/devices-list-and-paths.png)
 
 ## Remove a Device
 

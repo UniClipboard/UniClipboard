@@ -9,6 +9,8 @@ description: 本机剪贴板历史的保存、浏览、恢复、搜索与自动�
 
 桌面端主窗口按时间倒序显示历史，支持列表和网格视图，滚动到底部时自动加载更多。选中条目可预览文本、图片、文件和文件夹，并恢复到系统剪贴板。
 
+![桌面端历史列表/网格视图切换与条目详情预览](/images/docs/core-features/history-views-and-preview.png)
+
 命令行：
 
 ```bash
@@ -44,6 +46,8 @@ unic history export @1 --output ./out   # 导出文件或文件夹快照副本
 - 不做拼音、OCR、去重音或网页抓取。
 
 可按类型（文本、富文本、图片、文件、文件夹）、标签、来源（本机、某台设备、外部、迁移）、文件扩展名和时间范围筛选。具体输入语法见[搜索语法](../reference/search-syntax)。
+
+![在桌面端使用关键词与 #标签、@设备、/类型 语法组合搜索历史](/images/docs/core-features/history-search-filters.png)
 
 <Callout>
 命令行目前没有全文搜索命令，`unic history list` 只支持按类型、标签和来源筛选。

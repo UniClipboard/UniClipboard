@@ -46,6 +46,8 @@ unic device approve <设备ID> '<另一台设备上显示的指纹>'
 任何通过配对码或票据进来的设备都需要你手动批准，unic 不提供跳过批准的选项。拒绝（`unic device reject <id>`）等同于移除。
 </Callout>
 
+![待批准设备的指纹核对与手动批准界面](/images/docs/core-features/device-fingerprint-approval.png)
+
 ### 不经服务器的完整票据
 
 配对码需要经过配对码服务中转地址。也可以导出一份完整票据直接交给对方（同样一次性、最长 5 分钟有效）：
@@ -77,6 +79,8 @@ unic device backends          # 查看已装配的同步后端
 配对时如需指定后端实例，可用 `unic device add … --backend <实例>` 或 `unic device addr --backend <实例>`；所选后端不支持配对时会直接失败，不会回退到默认后端。
 
 你给设备起的名称与对方自报的名称分开保存。修改本机显示给其他设备的名称用配置项 `device_name`（默认为主机名，下次连接时生效）。
+
+![桌面端设备列表与连接路径状态（连接类型、延迟与检测操作）](/images/docs/core-features/devices-list-and-paths.png)
 
 ## 移除设备
 

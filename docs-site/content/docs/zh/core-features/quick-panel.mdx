@@ -18,6 +18,8 @@ description: 在任意应用中用全局快捷键呼出历史，选中后回车�
 快捷键由托盘进程注册。普通模式下关闭主窗口后快捷键仍然可用；轻量模式关闭后只剩后台服务 `unicd`，所有桌面快捷键都会释放，需重新打开桌面端。
 </Callout>
 
+![在目标应用上方呼出的独立快捷面板悬浮窗口](/images/docs/core-features/quick-panel-overlay.png)
+
 ## 面板内操作
 
 | 按键 | 作用 |
@@ -50,6 +52,8 @@ quick_panel_double_tap = ""           # off、alt、control 或 meta
 ```
 
 `quick_panel_double_tap` 可开启“连按两次修饰键”打开面板，默认关闭；macOS 需要辅助功能权限，Wayland 不支持。完整配置说明见[配置文件](../reference/configuration)。
+
+![桌面端「设置 → 快捷面板」中的快捷键绑定与辅助功能权限状态](/images/docs/core-features/quick-panel-settings.png)
 
 ## 平台差异与权限
 

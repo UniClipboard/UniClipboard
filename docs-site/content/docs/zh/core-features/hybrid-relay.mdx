@@ -51,6 +51,9 @@ flowchart LR
 
 - **桌面端**：打开「设置 → 云服务」，点击 **「登录」**（或在「设置 → 同步 → 混合中转」直接开启）。也可在「设置 → 同步 → 混合中转」中调整单次大小上限或切换为自建地址。
 - **移动端（iOS / Android）**：打开「设置」顶部的 **「云服务」**，点击 **「登录账号」**；随后可在「设置 → 高级网络 → 混合中转」中开关或配置自建地址。
+
+![桌面端「设置 → 云服务 / 混合中转」官方模式配置界面](/images/docs/core-features/hybrid-relay-cloud-settings.png)
+
 - **命令行（CLI）**：使用 `unic cloud` 管理账号登录、查看状态与退出（`--no-browser` 仅打印登录链接，浏览器仍需能访问运行 `unic` 的主机上的 `127.0.0.1` 回环回调端口，例如通过 SSH 端口转发；若只想登录账号暂不在官方模式下自动开启 `sync.relay.enabled`，可加 `--no-relay`。CLI 按配置文件已保存的 `sync.relay.url` 判断，不受 `unicd` 的 `UNIC_RELAY_URL` 影响，且不会打开全局 `sync.enabled`）：
 
 ```bash

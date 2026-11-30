@@ -51,6 +51,9 @@ In official mode (**Server URL** / `sync.relay.url` left empty), Desktop and Mob
 
 - **Desktop**: Open **Settings → Cloud Services** and click **Sign in** (or toggle **Enable Hybrid Relay** under **Settings → Sync → Hybrid Relay**). Fine-tune the per-transfer size cap or switch to a custom server URL under **Settings → Sync → Hybrid Relay**.
 - **Mobile (iOS / Android)**: Open **Cloud Services** at the top of **Settings** and tap **Sign in**, then manage Hybrid Relay under **Settings → Advanced network → Hybrid Relay**.
+
+![Desktop Settings → Cloud Services / Hybrid Relay in official mode](/images/docs/core-features/hybrid-relay-cloud-settings.png)
+
 - **CLI**: Manage your Cloud account with `unic cloud` (pass `--no-browser` to print the URL—note the signing-in browser must still reach the local `127.0.0.1` loopback callback on the host running `unic`, e.g. via SSH port forwarding—or `--no-relay` to skip enabling `sync.relay.enabled` when saved TOML `sync.relay.url` is empty; login checks saved `sync.relay.url`, not `unicd`'s `UNIC_RELAY_URL`, and never turns on global `sync.enabled` if it is off):
 
 ```bash

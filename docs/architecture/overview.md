@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 5dbea1a8e966409b8047b95aa37c5d8c74ebec4b
+verified: 4d4483e52ec9a20ad4faf742c1a420731d19054a
 ---
 # 仓库布局与依赖边界
 
@@ -93,7 +93,7 @@ Application-owned Desktop windows are created through `internal/windowchrome`. O
 
 Sidebar navigation keeps one caller-owned selection. Selected rows use an elevated neutral surface with primary labels and an accent leading icon (leaving tag swatches and device dots legible), distinct from the subtle neutral hover wash. A quiet 28-DIP chrome button toggles the sidebar without competing with navigation selection. The scroll body pairs a 12-DIP leading margin with a symmetric 12-DIP trailing lane for the 4-DIP translucent overlay scrollbar so row content and counts stay clear. Footer actions stay outside that scroll body under a hairline divider. Navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons (8-DIP circular tag swatches), 2-DIP intra-section gaps, 14-DIP section separation, quiet 24-DIP section commands aligned with row counts, and a label-aligned secondary More row. Built-in content tags default off in the sidebar (opt-in from the tag manager) and sidebar tag labels omit redundant `#` prefixes.
 
-The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. Escape closes candidates, clears search, then collapses empty disclosure. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
+The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. One Escape clears the search text and conditions and dismisses open candidates. Escape in an empty focused search returns focus to the history area in the wide toolbar. In the narrow toolbar, it collapses search and focuses the search trigger. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
 
 The history tag registry is shared by sidebar visibility, search candidates, list/detail badges and assignment. The management table preserves filtering, sorting and fixed-column behavior. Column growth remains bounded by the viewport and keeps a flexible trailing column where needed. Application modals/sheets use mygo focus scopes and source-bound surfaces; they are product compositions, not claims of the source-unavailable generic BoardUI Modal API.
 

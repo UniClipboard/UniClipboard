@@ -16,7 +16,8 @@ import (
 
 // Failure cases: syntax is sent as literal text; candidate selection loses
 // surrounding text or focus; counts ignore other conditions; chips drift from
-// filter controls; Backspace deletes instead of editing; Escape clears too soon.
+// filter controls; Backspace deletes instead of editing; Escape leaves the
+// candidate menu, query or conditions active.
 // Drive the full demo with real typing, pointer and keyboard events. No native
 // application is launched; this verifies the event/layout/rendering boundary.
 func scenarioTokenSearch(t *testing.T) {
@@ -212,20 +213,21 @@ func scenarioTokenSearch(t *testing.T) {
 							t.Fatalf("Down choice: source=%q buffer=%q highlight=%d", d.source, d.search.buffer, d.search.highlight)
 						}
 					case "escape":
+						d.tags = append(d.tags, historyTag{id: "file-tag", name: "文件"})
+						tt.Type("#文件")
+						if _, ok := tt.AccessByRole(ui.RoleOption, "文件"); !ok {
+							t.Fatal("file tag candidate missing before Escape")
+						}
+						tt.Key(0, ui.KeyEscape)
+						if _, ok := tt.AccessByRole(ui.RoleOption, "文件"); ok || d.search.open || d.search.buffer != "" || d.query != "" || len(d.filtered()) != 22 {
+							t.Fatalf("Escape did not exit file tag search: candidates=%v input=%q query=%q results=%d", d.search.open, d.search.buffer, d.query, len(d.filtered()))
+						}
 						tt.Type("#设计")
 						choose("设计")
 						tt.Type("@Lin")
 						tt.Key(0, ui.KeyEscape)
-						if d.tag != "设计" || d.query != "@Lin" {
-							t.Fatal("first Escape did not preserve text and filters")
-						}
-						tt.Key(0, ui.KeyEscape)
-						if d.query != "" || d.tag != "" || len(d.filtered()) != 22 {
-							t.Fatal("second Escape did not clear the search")
-						}
-						tt.Key(0, ui.KeyEscape)
-						tt.Advance(300 * time.Millisecond)
-						{
+						if d.search.open || d.query != "" || d.tag != "" || len(d.filtered()) != 22 {
+							t.Fatal("Escape did not clear the query and applied conditions")
 						}
 
 					case "zero":

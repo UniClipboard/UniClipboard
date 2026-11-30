@@ -12,9 +12,8 @@ import (
 )
 
 // Verifies the U1 centered unified search + filter omnibar: always visible in
-// the toolbar without moving the trailing command group, Cmd+F focuses the
-// input, clear retains focus, Escape closes suggestions then clears the query,
-// and the integrated filter funnel button toggles the chip popover.
+// the toolbar without moving the trailing command group. Clear retains focus,
+// Escape on an empty input releases focus, and Cmd+F can resume typing.
 func scenarioSearchDisclosure(t *testing.T) {
 
 	d := newDemo("history", "dark")
@@ -87,6 +86,10 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if d.query != "" {
 		t.Error("Escape on plain text query without popup did not clear the query")
 	}
+	tt.Key(0, ui.KeyEscape)
+	if active, _ := tt.TextInputActive(); active {
+		t.Error("Escape after clearing the query left the input focused")
+	}
 	// Integrated filter popover opens via the trailing funnel button.
 	if err := tt.Click("筛选条件"); err != nil {
 		t.Fatal(err)
@@ -110,6 +113,34 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if active, _ := tt.TextInputActive(); !active {
 		t.Error("Cmd+F did not focus unified omnibar input")
 	}
+
+	t.Run("empty-history", func(t *testing.T) {
+		d := newDemo("history", "dark")
+		d.entries = nil
+		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+		proof.Capture(t, tt)
+		if err := tt.Click("搜索历史"); err != nil {
+			t.Fatal(err)
+		}
+		if active, _ := tt.TextInputActive(); !active || d.query != "" {
+			t.Fatalf("expected a focused empty search input: active=%v query=%q", active, d.query)
+		}
+		tt.Key(0, ui.KeyEscape)
+		if active, _ := tt.TextInputActive(); active {
+			t.Fatal("Escape on empty history left the empty search input focused")
+		}
+		if _, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
+			t.Fatal("exiting search hid the wide toolbar's input")
+		}
+		tt.Type("ignored")
+		if d.query != "" {
+			t.Fatalf("typing after Escape changed the query: %q", d.query)
+		}
+		tt.Key(ui.Cmd, ui.KeyF)
+		if active, _ := tt.TextInputActive(); !active {
+			t.Fatal("Cmd+F did not re-enter search")
+		}
+	})
 }
 
 func scenarioSearchDisclosureReducedMotion(t *testing.T) {

@@ -323,6 +323,8 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
+The iOS Share Extension declares support for movies shared from Photos and
+stages them through the existing file import path.
 The iOS extension uses the provider's suggested file name when available.
 Otherwise it uses the name from the source URL, including for typed file
 representations. For a file URL, the extension infers the type from its name.

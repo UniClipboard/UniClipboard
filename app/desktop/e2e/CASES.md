@@ -1006,9 +1006,9 @@ Search disclosure
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Search width changes without moving the command capsule or losing input behavior.
+Expected: Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Keeping text input active after exiting search, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui search-disclosure

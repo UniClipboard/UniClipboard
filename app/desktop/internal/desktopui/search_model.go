@@ -33,6 +33,7 @@ type historySearchState struct {
 	favorite                             bool
 	open, initialized, restore           bool
 	wasFocused, hadActivity, returnFocus bool
+	focusHistory                         bool
 	options                              []searchCandidate
 }
 
@@ -534,11 +535,10 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 			s.hadActivity = false
 			c.Invalidate()
 		},
-		OnCollapse: func() {
+		OnExit: func() {
 			d.narrowSearchOpen = false
-			d.filterOpen = false
-			s.open = false
-			s.returnFocus = true
+			s.returnFocus = takeover
+			s.focusHistory = !takeover
 			c.Invalidate()
 		},
 		Label:             d.tr("搜索历史"),

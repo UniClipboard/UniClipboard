@@ -30,7 +30,7 @@ type TokenSearchFieldProps struct {
 	// Collapsed renders a compact search trigger (or active search/filter badge pill)
 	// inside the search landmark for narrow toolbars; clicking it invokes OnExpand.
 	Collapsed bool
-	// NarrowTakeover enables Escape-to-collapse when the query and popovers are empty.
+	// NarrowTakeover keeps the narrow search open while its filters are in use.
 	NarrowTakeover bool
 	// ActiveTooltip overrides the collapsed trigger tooltip while a query or filter is active.
 	ActiveTooltip string
@@ -38,8 +38,8 @@ type TokenSearchFieldProps struct {
 	ReturnFocus bool
 	// OnExpand is called when the collapsed search trigger is clicked.
 	OnExpand func()
-	// OnCollapse is called when Escape collapses an empty NarrowTakeover omnibar.
-	OnCollapse       func()
+	// OnExit is called when Escape leaves the empty unified search field.
+	OnExit           func()
 	Label            string
 	Placeholder      string
 	ExternalShortcut bool
@@ -278,8 +278,8 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 					if p.FilterOpen != nil && *p.FilterOpen {
 						*p.FilterOpen = false
 						handled = true
-					} else if p.NarrowTakeover && p.OnCollapse != nil {
-						p.OnCollapse()
+					} else if p.OnExit != nil {
+						p.OnExit()
 						handled = true
 					}
 				}

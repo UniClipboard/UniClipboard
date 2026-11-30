@@ -260,7 +260,12 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		Toolbar: func() { k.ToolbarGroup(c, func() { d.historyCommands(c, k, tm) }) },
 	}, func() {
 		// V3 Segmented Directional Slide between List and Grid views (±28 DIP).
-		stage := ui.Row(c.Key("v3-layout-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip()
+		stage := ui.Row(c.Key("v3-layout-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip().
+			Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
+		if d.search.focusHistory {
+			d.search.focusHistory = false
+			stage.Focus(ui.FocusOptions{PreventScroll: true})
+		}
 		st := ui.Local(stage, "v3-switch", func() layoutSwitchState { return layoutSwitchState{} })
 		if !st.initialized {
 			stage.Jump("v3-p", 1)

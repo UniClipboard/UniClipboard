@@ -148,6 +148,9 @@ jobs:
           if-no-files-found: warn
   stage:
     needs: [sign, native]
+    permissions:
+      actions: read
+      contents: read
     if: inputs.stage
     environment: Production
     runs-on: ubuntu-24.04

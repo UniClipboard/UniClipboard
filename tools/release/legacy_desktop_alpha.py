@@ -32,7 +32,9 @@ def digest(path):
 
 
 def prepare(version, build, admin, legacy_source, output):
-    if not re.fullmatch(r"2\.0\.(?:0|[1-9][0-9]*)", version):
+    # Every 2.x Desktop line upgrades from the same v1 fixture set, so the
+    # verification accepts any stable 2.x version instead of only 2.0.x.
+    if not re.fullmatch(r"2\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version):
         raise ValueError("invalid Desktop version")
     if not re.fullmatch(r"[1-9][0-9]{0,8}", build):
         raise ValueError("invalid Desktop build number")

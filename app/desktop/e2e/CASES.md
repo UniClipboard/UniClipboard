@@ -15,7 +15,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
-| [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
+| [data-binding](#data-binding) | process | History, tags, tag color persistence, restore, pairing and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](#desktop-lightweight-invalid-config-close) | process | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
@@ -83,7 +83,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [tag-editor](#tag-editor) | view | V1-style inline tag creation, five swatches, removable tinted chips and shared Sheet colors. |
 | [tag-fixed-columns](#tag-fixed-columns) | view | Tag-table fixed-column geometry in both BoardUI themes. |
 | [tag-manager-platforms](#tag-manager-platforms) | view | Tag management and separate entry assignment in the single BoardUI design system. |
-| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and protected built-in tags. |
+| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and recoloring built-in and custom tags. |
 | [token-search](#token-search) | view | Composite search prefixes, counts, completion, literal input, caret handling and Escape. |
 | [toolbar-alignment](#toolbar-alignment) | view | Toolbar containment and menu alignment across supported widths, themes, scales and layouts, including light-theme control pixel contrast. |
 | [toolbar-bounds-dark-1100](#toolbar-bounds-dark-1100) | native | Keep unified production history controls within the toolbar at 1100x720. |
@@ -411,7 +411,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt.
+Expected: The suite emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -1888,7 +1888,7 @@ Tag manager
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original management operations preserve their history and shared tag-registry invariants.
+Expected: Management operations preserve history and tag associations. Built-in tags can be recolored and retain protections against rename, merge and delete.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

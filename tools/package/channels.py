@@ -296,7 +296,7 @@ end
             put(
                 "chocolatey/uniclipboard.nuspec",
                 f"""<?xml version="1.0"?>
-<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd"><metadata><id>uniclipboard</id><version>{version}.{build}</version><title>{APP_NAME}</title><authors>UniClipboard</authors><description>Cross-device clipboard synchronization</description><projectUrl>https://uniclipboard.app</projectUrl><licenseUrl>https://github.com/UniClipboard/UniClipboard/blob/{source}/LICENSE</licenseUrl><requireLicenseAcceptance>false</requireLicenseAcceptance></metadata><files><file src="tools/**" target="tools"/></files></package>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd"><metadata><id>uniclipboard</id><version>{version}.{build}</version><title>{APP_NAME}</title><authors>UniClipboard</authors><description>Cross-device clipboard synchronization</description><tags>clipboard clipboard-manager sync</tags><projectUrl>https://uniclipboard.app</projectUrl><licenseUrl>https://github.com/UniClipboard/UniClipboard/blob/{source}/LICENSE</licenseUrl><requireLicenseAcceptance>false</requireLicenseAcceptance></metadata><files><file src="tools/**" target="tools"/></files></package>
 """,
             )
             put(

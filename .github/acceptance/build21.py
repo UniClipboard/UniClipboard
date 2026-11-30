@@ -14,6 +14,7 @@ import tempfile
 from threading import Thread
 import time
 import traceback
+from uuid import uuid4
 
 VERSION = "2.0.0"
 BUILD = "21"
@@ -353,7 +354,53 @@ def windows_exit(program):
     )
 
 
-def exercise_window(program, env, output):
+def exercise_clipboard(cli, program, env, output):
+    sample = f"Build 21 native clipboard {uuid4().hex[:10]}"
+    run(
+        "pwsh",
+        "-NoProfile",
+        "-Command",
+        f"$ErrorActionPreference = 'Stop'; Set-Clipboard -Value '{sample}'",
+        env=env,
+    )
+
+    def captured():
+        entries = json.loads(
+            run(
+                cli,
+                "history",
+                "list",
+                "--origin",
+                "local_system",
+                "--limit",
+                "4",
+                "--json",
+                env=env,
+                capture=True,
+                timeout=8,
+            )
+        )
+        for entry in entries:
+            data = run(
+                cli, "history", "show", entry["id"], env=env, capture=True, timeout=8
+            )
+            if data == sample.encode("ascii"):
+                return {
+                    "entry_id": entry["id"],
+                    "origin": entry["origin"],
+                    "sample": sample,
+                }
+        return None
+
+    result = wait_for(captured, "exact OS clipboard entry", seconds=20)
+    time.sleep(1)
+    native_window(program, output / "clipboard.png")
+    if (output / "history.png").read_bytes() == (output / "clipboard.png").read_bytes():
+        raise RuntimeError("Capturing the clipboard did not update the native window")
+    return result
+
+
+def exercise_window(program, cli, env, output):
     with (output / "desktop.log").open("wb") as log:
         launcher = subprocess.Popen([str(program)], env=env, stdout=log, stderr=log)
         try:
@@ -363,7 +410,7 @@ def exercise_window(program, env, output):
                 "history": wait_for(lambda: ready(program, env), "ready history window")
             }
             native_window(program, output / "history.png")
-            native_window(program, output / "settings.png", navigate=True)
+            result["clipboard"] = exercise_clipboard(cli, program, env, output)
             role(program, env, "gui", "close")
             wait_for(lambda: not ready(program, env), "closed GUI")
             role(program, env, "tray", "open-gui")
@@ -371,10 +418,6 @@ def exercise_window(program, env, output):
                 lambda: ready(program, env), "reopened window"
             )
             native_window(program, output / "reopened.png")
-            if (output / "history.png").read_bytes() == (
-                output / "settings.png"
-            ).read_bytes():
-                raise RuntimeError("History and settings screenshots are identical")
             return result
         finally:
             if launcher.poll() is None:
@@ -432,7 +475,7 @@ def exercise(item, output):
             result["cli"] = cli_id
             run(cli, "migrate", "--initialize-empty", "--json", env=env, capture=True)
             try:
-                result["window"] = exercise_window(program, env, output)
+                result["window"] = exercise_window(program, cli, env, output)
                 result["native_gui"] = "passed"
             finally:
                 uninstall(kind, program, work)

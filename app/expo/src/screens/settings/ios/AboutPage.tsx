@@ -23,8 +23,8 @@ import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { chevronColor, SettingsIconTile, settingsTileColors } from './common';
 
 const PROJECT_HOME = 'https://github.com/UniClipboard/UniClipboard';
+const PRIVACY_POLICY_URL = 'https://www.uniclipboard.app/blog/ios-privacy-policy';
 
-/** 关于页（官方像素猫品牌标，浅色/深色自适应边框与阴影 + 版本 + GitHub 项目主页） */
 export function AboutPage() {
   const { t } = useTranslation('settings');
   const version = nativeApplicationVersion ?? '0.0.0';
@@ -62,6 +62,16 @@ export function AboutPage() {
               </SwiftUIText>
               <Spacer />
               <SwiftUIText modifiers={[foregroundStyle('secondary')]}>GitHub</SwiftUIText>
+              <Image systemName="arrow.up.right" size={12} color={chevronColor} />
+            </HStack>
+          </Link>
+          <Link destination={PRIVACY_POLICY_URL} testID="about-privacy-policy">
+            <HStack spacing={12} modifiers={[frame({ maxWidth: Infinity })]}>
+              <SettingsIconTile systemName="hand.raised.fill" color={settingsTileColors.blue} />
+              <SwiftUIText modifiers={[foregroundStyle('primary')]}>
+                {t('ios.about.privacyPolicy')}
+              </SwiftUIText>
+              <Spacer />
               <Image systemName="arrow.up.right" size={12} color={chevronColor} />
             </HStack>
           </Link>

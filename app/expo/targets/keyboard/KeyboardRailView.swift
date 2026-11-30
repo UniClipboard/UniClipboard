@@ -32,10 +32,14 @@ final class KeyboardRailView: UIView {
     selectedFilter: KeyboardCategoryFilter,
     pinnedCount: Int,
     syncState: SyncIndicatorState,
+    hasFullAccess: Bool,
     strings: KeyboardStrings
   ) {
     self.selectedFilter = selectedFilter
     self.syncState = syncState
+    filterButtons[.image]?.isHidden = !hasFullAccess
+    separator.isHidden = !hasFullAccess
+    refreshButton.isHidden = !hasFullAccess
 
     filterButtons[.all]?.configure(
       symbol: "square.grid.2x2",
@@ -130,6 +134,8 @@ final class KeyboardRailView: UIView {
     refreshButton.addTarget(self, action: #selector(handleRefreshTap), for: .touchUpInside)
     stack.addArrangedSubview(refreshButton)
 
+    let separatorHeight = separator.heightAnchor.constraint(equalToConstant: 0.5)
+    separatorHeight.priority = .required - 1
     NSLayoutConstraint.activate([
       widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
       container.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -148,7 +154,7 @@ final class KeyboardRailView: UIView {
       stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
 
       separator.widthAnchor.constraint(equalToConstant: 24),
-      separator.heightAnchor.constraint(equalToConstant: 0.5),
+      separatorHeight,
     ])
   }
 
@@ -212,9 +218,11 @@ private final class RailItemButton: UIControl {
     addSubview(badgeLabel)
     addSubview(statusDot)
 
+    let buttonHeight = heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.height)
+    buttonHeight.priority = .required - 1
     NSLayoutConstraint.activate([
       widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.width),
-      heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.height),
+      buttonHeight,
       stack.centerXAnchor.constraint(equalTo: centerXAnchor),
       stack.centerYAnchor.constraint(equalTo: centerYAnchor),
       iconView.heightAnchor.constraint(equalToConstant: 16),

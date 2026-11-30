@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 6642855840bda8069af38893eccfd4ff589738b9
+verified: eb5dc8fc9a52b6c7d86abc5f0b7979e5429281dc
 ---
 # 仓库布局与依赖边界
 
@@ -248,6 +248,9 @@ actions and streaming file commits. When the native `UnicEngine` module is not
 loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
 and retains the in-memory `src/shell` presentation with explicit unavailable notices.
 
+Without Full Access, the iOS Keyboard Extension reads text and links from the
+local App Group snapshot and inserts them through the active text input.
+Full Access enables image clipboard actions, changes to pins, and live sync.
 The iOS Keyboard Extension places its dismiss button immediately after Delete
 in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
@@ -261,6 +264,9 @@ failed with a retryable error and whose peer session is now connected. It
 checks both operation and device events, so either event can arrive first.
 A manual retry uses up that peer's automatic retry. Closing the keyboard clears
 the queue.
+
+On iOS, Settings → About opens the published iOS privacy policy in the
+system browser.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

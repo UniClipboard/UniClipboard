@@ -245,16 +245,6 @@ struct KeyboardStrings {
       : "Clip from \(deviceName) copied"
   }
 
-  var gateTitle: String { isChinese ? "开启「允许完全访问」以同步剪贴板" : "Allow Full Access to Sync Clips" }
-  var gateMessage: String {
-    isChinese
-      ? "iOS 要求键盘扩展开启完全访问后，才能在打开期间读取与实时同步剪贴板内容。"
-      : "iOS requires Full Access for the keyboard to read and sync your clipboard while active."
-  }
-  var gateChipNoKeylog: String { isChinese ? "不记录外部打字" : "No keystroke logging" }
-  var gateChipLocalSync: String { isChinese ? "仅打开期间同步" : "Syncs only while open" }
-  var gateOpenSettings: String { isChinese ? "前往系统设置 ›" : "Open Settings ›" }
-
   var emptyAllTitle: String { isChinese ? "暂无剪贴板记录" : "No Clipboard History" }
   var emptyPinnedTitle: String { isChinese ? "还没有置顶内容" : "No Pinned Clips" }
   var emptyLinksTitle: String { isChinese ? "暂无链接记录" : "No Links Yet" }
@@ -268,6 +258,12 @@ struct KeyboardStrings {
     isChinese
       ? "长按任意剪贴卡片即可将其置顶，方便随时取用。"
       : "Long-press any clip to pin it for quick access."
+  }
+  var emptyLocalMessage: String {
+    isChinese ? "打开 Unic，将文字或链接添加到历史记录。" : "Open Unic to add text or links to your history."
+  }
+  var emptyLocalPinnedMessage: String {
+    isChinese ? "在 Unic 中置顶文字或链接后，即可在这里取用。" : "Pin text or links in Unic to find them here."
   }
 
   var errorTitle: String { isChinese ? "暂未读取到剪贴快照" : "Snapshot Unavailable" }

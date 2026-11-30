@@ -85,7 +85,7 @@ type TokenSearchResult struct {
 	Submitted      bool   // Return reached the field (OnKey did not prevent it)
 	Selected       int    // index of the suggestion clicked in this frame, -1 for none
 	RemovedToken   string // ID of the token whose remove button was pressed, "" for none
-	Cleared        bool   // the clear-all button was pressed
+	Cleared        bool   // the clear-all button or unified suggestion Escape was pressed
 }
 
 func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearchResult {
@@ -464,6 +464,11 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		}
 	})
 	if popup.Dismissed() {
+		// PopoverBase takes Escape before the text input. An outside press
+		// dismisses suggestions while preserving the current search text.
+		if p.Unified && showSuggestions && !popup.PressedOutside() {
+			res.Cleared = true
+		}
 		if p.Open != nil {
 			*p.Open = false
 		}

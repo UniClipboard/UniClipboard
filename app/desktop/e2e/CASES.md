@@ -1902,9 +1902,9 @@ Token search
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Fourteen scenarios in BoardUI and both themes preserve the complete search contract.
+Expected: Fourteen scenarios pass in both themes. One Escape closes tag suggestions, clears search and restores history.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Retaining the uncommitted tag as literal search after Escape, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui token-search

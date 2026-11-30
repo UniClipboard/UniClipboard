@@ -44,19 +44,29 @@ golangci-lint run ./...
 golangci-lint fmt --diff
 ```
 
-### Run lint after local commits
+### Enable Git checks in worktrees
 
-Enable the repository hooks in a checkout with no custom hooks path:
+Set the hooks path once per clone or bare repository. Linked worktrees share
+this setting and load the scripts from their own checkout.
 
 ```sh
 git config --local core.hooksPath .githooks
 ```
 
-If you already use Git hooks, invoke `.githooks/post-commit` from your existing
-`post-commit` hook. The hook uses the pinned linter version and checks the
-current worktree. If that version is missing from PATH, the hook installs it
-under `.cache/tools/` for reuse. Git retains the commit if the check fails.
-GitHub runs the existing lint job when you update a pull request.
+If you use custom hooks, call `.githooks/pre-commit` and `.githooks/pre-push`
+from the corresponding custom hooks. Pass the `pre-push` input and arguments
+through. Remove any old call to `.githooks/post-commit` during migration.
+Both scripts run in Bash and require the Go toolchain.
+
+- The commit hook checks the staged content of changed Go files with `gofmt`.
+  A format error blocks the commit. Format the listed files and stage the
+  corrected changes before you commit again.
+- The push hook runs lint and formatting checks on each distinct commit that
+  will become a remote branch tip. It uses the pinned linter and caches the
+  binary under the shared Git directory when needed. A failed check blocks
+  the push. The hook skips tag updates and branch deletions.
+
+GitHub runs the same lint and formatting checks when you update a pull request.
 
 ## Submit a change
 

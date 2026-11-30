@@ -27,6 +27,7 @@ const (
 type pluginInstallTask struct {
 	trackID     string
 	displayName string
+	image       ui.ImageSource
 	replace     bool
 	cancel      context.CancelFunc
 	cancelling  bool
@@ -98,6 +99,7 @@ func (d *viewState) syncPluginInstallToasts() {
 		id := trackID
 		d.toasts.SyncPersistent(toastID, title, desktopkit.ToastOptions{
 			Status:         desktopkit.ToastInformation,
+			TitleImage:     task.image,
 			Loading:        true,
 			NonDismissible: true,
 			Actions: []desktopkit.ToastAction{{
@@ -275,6 +277,7 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 	task := &pluginInstallTask{
 		trackID:     trackID,
 		displayName: labelName,
+		image:       d.syncPluginImage(trackID),
 		replace:     req.Replace,
 		cancel:      installCancel,
 	}
@@ -307,9 +310,10 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 						msg = fmt.Sprintf(d.tr("已取消更新「%s」"), labelName)
 					}
 					d.toasts.Show(msg, desktopkit.ToastOptions{
-						ID:       toastID,
-						Status:   desktopkit.ToastWarning,
-						Duration: 3 * time.Second,
+						ID:         toastID,
+						Status:     desktopkit.ToastWarning,
+						TitleImage: task.image,
+						Duration:   3 * time.Second,
 					})
 					return
 				}
@@ -321,6 +325,7 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 				d.toasts.Show(titlePrefix+labelName, desktopkit.ToastOptions{
 					ID:          toastID,
 					Status:      desktopkit.ToastError,
+					TitleImage:  task.image,
 					Description: err.Error(),
 					Duration:    6 * time.Second,
 				})
@@ -370,9 +375,11 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 				notice = fmt.Sprintf(d.tr("已安装「%s」，点击「启用」后重启生效。"), name)
 			}
 			p.installNotice = notice
+			catalog, _ := d.installedPluginCatalog(info)
 			opts := desktopkit.ToastOptions{
-				ID:     toastID,
-				Status: status,
+				ID:         toastID,
+				Status:     status,
+				TitleImage: d.installedPluginImage(info, catalog),
 			}
 			if pluginConfigurable(info) && info.ID != "" {
 				pluginID := info.ID
@@ -650,7 +657,7 @@ func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.M
 
 	card.Children(func() {
 		ui.Row(c.Key("row")).FillWidth().Gap(12).AlignItems(ui.Start).MinWidth(0).Children(func() {
-			pluginIconTile(c.Key("ico"), k, icon, tone, 40)
+			pluginIconTile(c.Key("ico"), k, icon, tone, 40, d.marketplacePluginImage(entry))
 			ui.Column(c.Key("body")).Grow(1).MinWidth(0).Gap(5).Children(func() {
 				ui.Row(c.Key("top")).FillWidth().Gap(8).AlignItems(ui.Center).MinWidth(0).Children(func() {
 					ui.Row(c.Key("title-row")).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
@@ -713,7 +720,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 		ui.Column(c.Key("body")).Padding(18, 20, 24, 20).Gap(15).MinWidth(0).Children(func() {
 			// Header: 46x46 icon tile + Name + Official badge + Author/Version.
 			ui.Row(c.Key("head")).Gap(12).AlignItems(ui.Start).Children(func() {
-				pluginIconTile(c.Key("ico"), k, icon, tone, 46)
+				pluginIconTile(c.Key("ico"), k, icon, tone, 46, d.marketplacePluginImage(entry))
 				ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(3).Children(func() {
 					ui.Row(c.Key("nr")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 						k.Text(c.Key("name"), entry.Name, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true})
@@ -953,6 +960,15 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 		}
 		return id
 	}
+	iconOf := func(c *ui.Context, id string) func() {
+		image := d.syncPluginImage(id)
+		if image == nil {
+			return nil
+		}
+		return func() {
+			ui.Image(c.Key("plugin-image"), image).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+		}
+	}
 
 	renderStageGroup := func(key, title, footer, emptyText string, stageOrder []string) {
 		k.SettingsGroup(c.Key(key), desktopkit.SettingsGroupProps{Title: d.tr(title), Footer: d.tr(footer)}, func() {
@@ -965,7 +981,7 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 				k.SettingsRow(c.Key("ord-"+id), desktopkit.SettingsRowProps{
 					Label:       fmt.Sprintf("%d. %s", idx+1, nameOf(id)),
 					Description: id,
-				}, nil, func() {
+				}, iconOf(c.Key("stage-icon-"+id), id), func() {
 					if k.Button(c.Key("up-"+id), d.tr("上移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: idx == 0 || l.showBusy()}).Clicked() && !l.busy {
 						cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, -1)
 						d.saveLiveConfig(cfg)
@@ -1013,7 +1029,7 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 				k.SettingsRow(c.Key("sync-"+id), desktopkit.SettingsRowProps{
 					Label:       nameOf(id),
 					Description: id,
-				}, nil, func() {
+				}, iconOf(c.Key("sync-icon-"+id), id), func() {
 					k.Tag(c.Key("tag"), d.tr("同步阶段"), desktopkit.TagProps{Color: "gray"})
 				})
 			}

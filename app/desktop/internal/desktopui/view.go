@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type entry struct {
@@ -25,6 +26,8 @@ type entry struct {
 	image                               ui.ImageSource
 	sourceAppName, sourceAppID          string
 	sourceAppIcon                       ui.ImageSource
+	sourceBackendID                     string
+	syncBackends                        []api.HistoryBackendSync
 	contentError, syncState             string
 	createdAt                           int64
 	id, title, text, source, date, size string
@@ -182,6 +185,7 @@ type viewState struct {
 	decorateRoot    func(*ui.Context, ui.Element, float32, bool)
 	windowFrame     *bool
 	pluginSettings  builtinPluginSettings
+	pluginImages    map[string]ui.ImageSource
 	about           aboutState
 	storage         storageSettingsState
 	diagnostics     diagnosticsState

@@ -62,6 +62,8 @@ type ToastOptions struct {
 	Description string
 	Timestamp   string
 	Status      NotificationStatus
+	// TitleImage identifies the named item independently of the status badge.
+	TitleImage ui.ImageSource
 	// Loading replaces the leading status glyph with a spinner tinted to the status color.
 	Loading bool
 	// Progress, when non-nil, displays the 3px bottom progress bar at [0..1]
@@ -86,6 +88,7 @@ type toastRecord struct {
 	description    string
 	timestamp      string
 	status         NotificationStatus
+	titleImage     ui.ImageSource
 	loading        bool
 	progress       *float32
 	closeLabel     string
@@ -146,6 +149,7 @@ func (s *ToastStore) Show(title string, opts ToastOptions) string {
 		description:    opts.Description,
 		timestamp:      opts.Timestamp,
 		status:         status,
+		titleImage:     opts.TitleImage,
 		loading:        opts.Loading,
 		progress:       cloneFloat32Ptr(opts.Progress),
 		closeLabel:     opts.CloseLabel,
@@ -233,6 +237,7 @@ func (s *ToastStore) SyncPersistent(id, title string, opts ToastOptions) {
 	}
 	if idx := s.indexOf(id); idx >= 0 {
 		cur := &s.items[idx]
+		cur.titleImage = opts.TitleImage
 		if cur.title == title && cur.description == opts.Description && cur.timestamp == opts.Timestamp &&
 			cur.status == status && cur.loading == opts.Loading && cur.nonDismissible == opts.NonDismissible &&
 			float32PtrEqual(cur.progress, opts.Progress) && cur.closeLabel == opts.CloseLabel {
@@ -337,6 +342,7 @@ type ToasterProps struct {
 // NotificationProps renders one standalone BoardUI Notification card.
 type NotificationProps struct {
 	Title          string
+	TitleImage     ui.ImageSource
 	Description    string
 	Timestamp      string
 	Status         NotificationStatus
@@ -405,6 +411,9 @@ func (k Kit) Notification(c *ui.Context, p NotificationProps) NotificationResult
 		// Message content column (BoardUI styles.content).
 		ui.Column(c.Key("content")).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Row(c.Key("header")).MinWidth(0).Wrap().AlignItems(ui.Baseline).GapX(8).GapY(2).Children(func() {
+				if p.TitleImage != nil {
+					ui.Image(c.Key("title-image"), p.TitleImage).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+				}
 				k.Text(c.Key("title"), p.Title, "body-medium").TextColor(k.Color("text-primary"))
 				if p.Timestamp != "" {
 					k.Text(c.Key("ts"), p.Timestamp, "body-regular").TextColor(k.Color("text-tertiary"))
@@ -603,6 +612,7 @@ func (k Kit) Toaster(c *ui.Context, store *ToastStore, p ToasterProps) {
 					itemKey := fmt.Sprintf("toast-%s-%d", rec.id, rec.revision)
 					res := k.Notification(c.Key(itemKey), NotificationProps{
 						Title:          rec.title,
+						TitleImage:     rec.titleImage,
 						Description:    rec.description,
 						Timestamp:      rec.timestamp,
 						Status:         rec.status,

@@ -14,12 +14,12 @@ const (
 	deliveryHairlineHeight float32 = 2.5
 )
 
-// DeliveryTargetItem is the presentation data of one device or external channel
-// inside a DeliveryCard.
+// DeliveryTargetItem describes a live target or a stored backend summary.
 type DeliveryTargetItem struct {
 	ID            string
 	Label         string
 	Icon          IconName
+	Image         ui.ImageSource
 	External      bool
 	ChannelLabel  string
 	Status        string
@@ -373,7 +373,11 @@ func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compac
 	}
 
 	row.Children(func() {
-		k.Icon(c.Key("icon"), icon, 14).TextColor(iconColor).Shrink(0).AccessHidden(true)
+		if it.Image != nil {
+			ui.Image(c.Key("icon"), it.Image).Size(14, 14).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+		} else {
+			k.Icon(c.Key("icon"), icon, 14).TextColor(iconColor).Shrink(0).AccessHidden(true)
+		}
 
 		ui.Row(c.Key("name-group")).Grow(1).MinWidth(0).Gap(5).AlignItems(ui.Center).Children(func() {
 			ui.Text(c.Key("name"), it.Label).FontSize(12.5).FontWeight(550).

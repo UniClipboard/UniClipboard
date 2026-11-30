@@ -41,6 +41,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("token-search", scenarioTokenSearch)
 	t.Run("toolbar-alignment", scenarioToolbarAlignment)
 	t.Run("source-application", scenarioSourceApplication)
+	t.Run("shared-plugin-icons", scenarioSharedPluginIcons)
 	t.Run("settings-diagnostics", scenarioSettingsDiagnostics)
 	t.Run("settings-storage", scenarioSettingsStorageProcess)
 	t.Run("settings-appearance", scenarioSettingsAppearance)

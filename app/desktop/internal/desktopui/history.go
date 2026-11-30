@@ -874,7 +874,8 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 		for _, v := range items {
 			entryItem := v
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
-			meta := d.sourceName(v.source)
+			sourceName := d.historySourceName(v)
+			meta := sourceName
 			if v.size != "" && v.kind != desktopkit.KindImage {
 				meta += " · " + v.size
 			}
@@ -888,12 +889,13 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			card := desktopkit.GridItem{
 				ID:            v.id,
 				Title:         d.entryTitle(v),
-				Subtitle:      d.sourceName(v.source) + " · " + d.displayDate(v.date),
+				Subtitle:      sourceName + " · " + d.displayDate(v.date),
 				Kind:          v.kind,
 				KindLabel:     d.tr(kindName(v.kind)),
 				Text:          entryBodyText(v),
 				Time:          shortTime,
 				Meta:          meta,
+				SourceIcon:    d.syncPluginImage(v.sourceBackendID),
 				SourceAppName: v.sourceAppName,
 				SourceAppIcon: v.sourceAppIcon,
 				Pinned:        v.pinned,
@@ -947,8 +949,12 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				}
 			}
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
-			meta := d.sourceName(v.source)
-			if v.sourceAppName != "" {
+			sourceName := d.historySourceName(v)
+			sourceIcon := d.syncPluginImage(v.sourceBackendID)
+			meta := sourceName
+			if v.sourceAppName != "" && sourceIcon != nil {
+				meta += " · " + v.sourceAppName
+			} else if v.sourceAppName != "" {
 				meta = v.sourceAppName + " · " + meta
 			} else if v.size != "" {
 				meta += " · " + v.size
@@ -963,13 +969,14 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			row := desktopkit.ItemListItem{
 				ID:            v.id,
 				Title:         title,
-				Subtitle:      d.sourceName(v.source) + " · " + shortTime,
+				Subtitle:      sourceName + " · " + shortTime,
 				Highlight:     d.historyHighlightTerms(v),
 				CardRow:       true,
 				Excerpt:       excerpt,
 				ExcerptKind:   v.kind,
 				Time:          shortTime,
 				Meta:          meta,
+				SourceIcon:    sourceIcon,
 				SourceAppName: v.sourceAppName,
 				SourceAppIcon: v.sourceAppIcon,
 				Kind:          v.kind,
@@ -1104,6 +1111,22 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 	return entries
 }
 
+func (d *viewState) historySourceName(v entry) string {
+	if v.sourceBackendID != "" {
+		if name := d.syncPluginName(v.sourceBackendID); name != "" {
+			return name
+		}
+	}
+	return d.sourceName(v.source)
+}
+
+func (d *viewState) historySourceLabel(v entry) string {
+	if v.source == string(engine.OriginKindExternal) {
+		return d.tr("同步渠道")
+	}
+	return d.tr("来源设备")
+}
+
 // sourceApplication shows the stored origin application's identity, independent
 // of the source device and the clipboard content preview.
 func (d *viewState) sourceApplication(c *ui.Context, k desktopkit.Kit, v entry) {
@@ -1170,6 +1193,7 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 		detailStage.Opacity(detailStaleA)
 	}
 	highlightTerms := d.historyHighlightTerms(*v)
+	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
 		detailScroll := k.Scroll(c.Key(v.id)).Grow(1).MinHeight(0)
 		if ds1P < 0.999 {
@@ -1181,7 +1205,10 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 				k.DetailHeader(c, desktopkit.DetailHeaderProps{}, func() {
 					k.KindBadge(c, desktopkit.KindBadgeProps{Kind: v.kind, Label: d.tr(kindName(v.kind)), Variant: desktopkit.KindPill})
 					ui.Row(c.Key("provenance")).Grow(1).MinWidth(0).Gap(8).AlignItems(ui.Center).Children(func() {
-						stamp := k.Text(c.Key("device-time"), d.sourceName(v.source)+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).MinWidth(0)
+						if icon := d.syncPluginImage(v.sourceBackendID); icon != nil {
+							ui.Image(c.Key("source-icon"), icon).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+						}
+						stamp := k.Text(c.Key("device-time"), sourceName+" · "+d.displayDate(v.date), desktopkit.TextProps{Role: desktopkit.RoleCallout, Tone: desktopkit.ToneSecondary, Truncate: true}).MinWidth(0)
 						if v.sourceAppName == "" {
 							stamp.Grow(1)
 						} else {
@@ -1302,7 +1329,7 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					}
 					factCard("kind", d.tr("内容类型"), d.tr(kindName(v.kind)))
 					factCard("spec", d.tr("规格"), sizeVal)
-					factCard("dev", d.tr("来源设备"), d.sourceName(v.source))
+					factCard("dev", d.historySourceLabel(*v), sourceName)
 				})
 				if kind == desktopkit.PreviewImage {
 					facts := []desktopkit.Fact{{ID: "size", Label: d.tr("尺寸"), Value: "1600 × 1000"}, {ID: "format", Label: d.tr("格式"), Value: "PNG · 286 KB"}}
@@ -1464,11 +1491,15 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 			layer.Opacity(drawerStaleA)
 		}
 		drawerHighlights := d.historyHighlightTerms(*item)
+		sourceName := d.historySourceName(*item)
 		layer.Children(func() {
 			ui.Column(c).Padding(14, 18, 88).Gap(14).Children(func() {
-				// Subtle sub-row: source device · timestamp on left, index counter on right.
+				// Source and timestamp on the left, index counter on the right.
 				ui.Row(c.Key("sub-meta")).AlignItems(ui.Center).Gap(8).Shrink(0).Children(func() {
-					ui.Text(c.Key("sub"), d.sourceName(item.source)+" · "+d.displayDate(item.date)).
+					if icon := d.syncPluginImage(item.sourceBackendID); icon != nil {
+						ui.Image(c.Key("source-icon"), icon).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+					}
+					ui.Text(c.Key("sub"), sourceName+" · "+d.displayDate(item.date)).
 						FontSize(12).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
 					if idx >= 0 && len(items) > 0 {
 						ui.Text(c.Key("counter"), fmt.Sprintf("%d / %d", idx+1, len(items))).
@@ -1589,7 +1620,7 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 					}
 					factCard("kind", d.tr("内容类型"), d.tr(kindName(item.kind)))
 					factCard("spec", d.tr("规格"), sizeVal)
-					factCard("dev", d.tr("来源设备"), d.sourceName(item.source))
+					factCard("dev", d.historySourceLabel(*item), sourceName)
 				})
 
 				// Interactive tags section.

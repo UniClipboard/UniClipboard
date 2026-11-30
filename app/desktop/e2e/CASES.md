@@ -59,6 +59,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [setup-onboarding](#setup-onboarding) | native | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
 | [setup-pages](#setup-pages) | view | Exercise the production BoardUI setup renderer in light and dark. |
 | [setup-partial](#setup-partial) | native | Record an honest partial result and entry into usable migrated history. |
+| [shared-plugin-icons](#shared-plugin-icons) | view | Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel. |
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
@@ -1333,6 +1334,20 @@ history-count 1504
 ui-wait listItem '~.*fixture text.*'
 observe 3
 screenshot history
+```
+
+## shared-plugin-icons
+
+Shared plugin icons across Desktop
+
+Steps: Render marketplace and installed plugin views, an external channel, history provenance, and live and stored sync results with a synthetic plugin PNG.
+
+Expected: The same image renders before and after installation, through a configured alias, and in stored backend summaries. A missing image retains the plugin label and the glyph fallback.
+
+Forbidden: Missing or stale plugin images, replacing a native device icon, treating stored send results as remote acknowledgments, or claiming native-window evidence.
+
+```text
+acceptance desktopui shared-plugin-icons
 ```
 
 ## sheet-exit-stability

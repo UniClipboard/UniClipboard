@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
+
+check_commit() (
+    local commit=$1 snapshot pin version lint cache var
+    snapshot=$(mktemp -d "${TMPDIR:-/tmp}/unic-pre-push.XXXXXX")
+    trap 'rm -rf -- "$snapshot"' EXIT
+    git archive --format=tar "$commit" | tar -xf - -C "$snapshot"
+
+    while IFS= read -r var; do
+        unset "$var"
+    done < <(git rev-parse --local-env-vars)
+    cd "$snapshot"
+    export GOWORK=off
+
+    pin=$(cat .golangci-lint-version)
+    version=${pin#v}
+    lint=golangci-lint
+    if ! "$lint" --version 2>/dev/null | grep -Fq "version $version "; then
+        cache="$common_dir/unic-tools/golangci-lint/$pin"
+        lint="$cache/golangci-lint$(go env GOEXE)"
+        if [[ ! -x "$lint" ]]; then
+            printf 'pre-push: installing golangci-lint %s\n' "$pin"
+            mkdir -p "$cache"
+            GOBIN="$cache" go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$pin"
+        fi
+    fi
+
+    printf 'pre-push: checking %s with golangci-lint %s\n' "$commit" "$pin"
+    "$lint" run --allow-serial-runners ./...
+    "$lint" fmt --diff --diff-colored=false
+)
+
+# Each input line identifies a ref this push would update.
+checked=' '
+while read -r local_ref local_oid remote_ref _remote_oid; do
+    [[ "$remote_ref" == refs/heads/* && "$local_ref" != '(delete)' ]] || continue
+    case "$checked" in
+        *" $local_oid "*) continue ;;
+    esac
+    check_commit "$local_oid" </dev/null
+    checked+="$local_oid "
+done

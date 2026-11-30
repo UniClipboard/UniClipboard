@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/store"
+	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -63,6 +64,7 @@ type handshake struct {
 type session struct {
 	conn      string
 	peerID    string
+	bindingID string
 	token     string
 	outgoing  bool
 	trustRev  uint64
@@ -379,7 +381,7 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		b.sess = map[string]*session{}
 	}
 	b.sess[h.conn] = &session{
-		conn: h.conn, peerID: id, token: tok, outgoing: h.dir == "outgoing",
+		conn: h.conn, peerID: id, bindingID: bd.ID, token: tok, outgoing: h.dir == "outgoing",
 		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
 	}
 	if generation != nil {
@@ -586,5 +588,48 @@ func (b *peerProcBackend) ProcessEnded() {
 	b.am.Unlock()
 	for _, id := range gone {
 		b.e.deviceChanged(id)
+	}
+}
+
+func (e *Engine) provideLocalDeviceInfo() plugin.DeviceInfo {
+	return plugin.DeviceInfo{
+		Kind: string(e.localDeviceInfo.Kind),
+		OS:   string(e.localDeviceInfo.OS),
+	}
+}
+
+func (b *peerProcBackend) reportPeerDeviceInfo(connID, sessionToken string, raw plugin.DeviceInfo) {
+	e := b.e
+	release, gerr := e.historyGate(context.Background(), true, false)
+	if gerr != nil {
+		return
+	}
+	defer release()
+
+	normalized := NormalizeDeviceInfo(DeviceInfo{Kind: DeviceKind(raw.Kind), OS: DeviceOS(raw.OS)})
+	// Order the grant check and write with network changes and session replacement.
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.netUp {
+		return
+	}
+
+	b.am.Lock()
+	b.sweepLocked(time.Now())
+	s := b.sess[connID]
+	if s == nil || !tokenEqual(s.token, sessionToken) ||
+		!s.connected || !s.ended.IsZero() ||
+		e.netGen != s.gen ||
+		(s.localRuntimeGeneration != 0 && s.localRuntimeGeneration != e.runtimeGeneration.Load()) ||
+		identity.CompareRuntimeGeneration(s.peerRuntimeGeneration, b.peerRuntimeGenerations[s.peerID]) < 0 {
+		b.am.Unlock()
+		return
+	}
+	peerID := s.peerID
+	changed, err := e.st.SetDeviceInfo(peerID, s.bindingID, s.trustRev, string(normalized.Kind), string(normalized.OS))
+	b.am.Unlock()
+
+	if err == nil && changed {
+		e.commitObjsLocked([]ObjectRef{{Type: "device", ID: peerID}}, EventDevices)
 	}
 }

@@ -155,11 +155,26 @@ final class KeyboardEngineSession {
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
       try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true, attributes: attrs)
 
-      let deviceName: String = DispatchQueue.main.sync { UIDevice.current.name }
+      let (deviceName, deviceKind): (String, String) = DispatchQueue.main.sync {
+        let kind: String
+        switch UIDevice.current.userInterfaceIdiom {
+        case .phone:
+          kind = "phone"
+        case .pad:
+          kind = "tablet"
+        default:
+          kind = "unknown"
+        }
+        return (UIDevice.current.name, kind)
+      }
       let cfg: [String: Any] = [
         "data_dir": dataDir.resolvingSymlinksInPath().path,
         "cache_dir": cacheDir.resolvingSymlinksInPath().path,
         "device_name": deviceName,
+        "device_info": [
+          "kind": deviceKind,
+          "os": "ios",
+        ],
         "extension_mode": true,
         "host_capabilities": [
           "read_formats": ["text/plain", "text/html", "image/png"],

@@ -35,7 +35,7 @@
 
 不直接以高复杂度的跨平台图片 OCR（涉及 OS 原生桥接、模型分发、`mygo` 画布级文字划选与手势消歧）作为首个验证对象，而是先以 **独立外部 Go 插件「链接预览」（`unic.linkpreview`）** 完成全链路闭环：
 
-- 桌面端（[app/desktop/internal/desktopui/history.go](../../../app/desktop/internal/desktopui/history.go) 与 [app/desktop/internal/desktopkit/grid_grouped.go](../../../app/desktop/internal/desktopkit/grid_grouped.go)）已具备详情页 `link-preview` 与网格 `KindLink` 语义卡片骨架，目前仅有域名、通用图标和裸 URL，接入后可直观验证 UI 升级与无插件降级体验；
+- Desktop shows rich previews for text history with a valid link annotation. See [Desktop history browsing](../../architecture/desktop-runtime.md#incremental-history-browsing).
 - 链接预览涉及对外网络请求、耗时异步执行、结构化卡片元数据（含小图标附件）与派生搜索文档入库，能完整压测 `enricher` 的异步调度、超时取消、RPC 契约、搜索解耦、缓存配额、隐私边界与热启停生命周期；
 - 闭环验收完成后，图片 OCR 仅需在同一底座上新增 `text_overlay.v1` 注解协议、原生预览选字画布和 OCR 提供者，无需推翻核心设计。
 
@@ -211,9 +211,9 @@ type EnrichmentAsset struct {
 
 - **详情页语义卡片**（[app/desktop/internal/desktopui/history.go](../../../app/desktop/internal/desktopui/history.go)）：
   - 当存在 `link_preview.v1` 注解时：顶部展示有界比例的网页封面图（若存在 `thumbnail` 附件，无封面图则自然折叠不占空白），站点栏用真实 `favicon` 替换通用 `IconLink` 并优先展示 `site_name`（回退为域名），正文突出展示网页 `title` 与两行有界 `description` 摘要，底部保留原有等宽 `url-box` 与显式打开按钮；
-  - 当正在按需加载或无注解（插件未安装/禁用/离线/抓取失败）时：无缝保持现有域名 + URL 卡片降级样式，绝不出现空白骨架卡死或错误弹窗。
+  - While the annotation is unavailable, the detail shows the original text.
 - **网格模式卡片**（[app/desktop/internal/desktopkit/grid_grouped.go](../../../app/desktop/internal/desktopkit/grid_grouped.go)）：
-  - `KindLink` 卡片在存在 `link_preview.v1` 时展示可选封面缩略图、真实 favicon、网页标题与域名/路径，命中搜索关键词时延续现有高亮渲染。
+  - A valid `link_preview.v1` annotation enables the grid preview with the page title, summary, site and optional thumbnail. Search highlights remain visible.
 - **历史搜索体验**：
   - 用户在搜索栏输入网页标题或描述中的任意子串，即可直接搜出对应链接条目，搜索预览摘录高亮显示命中的网页标题/摘要。
 
@@ -258,8 +258,8 @@ type EnrichmentAsset struct {
 2. **Engine 与存储层**：实现 `history_annotations` / `history_annotation_assets`、来源隔离的 `history_search_docs`（与基础 `ready` 解耦）、有界异步富化调度器、配额/级联删除与进程内/外部 Go RPC 代理。
 3. **本地服务与 CLI**：暴露 `/v1/history/{id}/annotations`、附件读取与显式触发端点；`unic plugin` 与市场元数据支持 `enricher` 能力展示。
 4. **首个闭环插件 `unic.linkpreview`（先主仓闭环，后拆仓发布）**：先在 `plugins/examples/linkpreview/` 实现受限 HTML 元信息、favicon 与默认 `og:image` 封面图抓取、SSRF 防护与 Schema 配置，接入本地假 HTTP 服务的真实子进程端到端测试（覆盖正常抓取、中文/编码解析、封面图缩放重编码、重定向、SSRF 拦截、超时、大包截断、禁用/未安装零网络请求）；全链路验收后再拆出 `UniClipboard/unic-plugin-linkpreview` 发布预编译包并登记插件市场。
-5. **桌面端 UI 闭环**：升级详情页与网格 `KindLink` 卡片消费 `link_preview.v1` 注解（含封面图、favicon、标题与摘要），并验证：
+5. **Desktop UI** displays link annotations in the list, grid and detail, with the following acceptance cases.
    - 插件启用时：复制链接 → 后台自动富化 → 卡片实时更新封面图/标题/摘要/图标 → 搜索网页标题命中并高亮；
-   - 插件未安装与已安装但禁用时：普通复制、历史列表、搜索与同步零额外读取/网络调用，链接卡片保持原有优雅降级。
+   - With no link annotation, Desktop displays the original text. Clipboard capture, history search and synchronization remain available when the plugin is absent or disabled.
 
 本决策完成实现与端到端验收后，将现状与不变量合并进对应架构页与契约，再移入 `archive/`。

@@ -10,11 +10,14 @@ import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
+import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
+  deviceCategory,
   deviceDisplayName,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintLines,
   formatFingerprintShort,
   needsDeviceApproval,
@@ -137,6 +140,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   title: `${pair('pending')} · ${pendingDevices.length}`,
                   rows: pendingDevices.map((device) => ({
                     id: `pending-${device.id}`,
+                    leading: (
+                      <DeviceAvatar
+                        fingerprint={device.fingerprint}
+                        testID={`pending-${device.id}-avatar`}
+                      />
+                    ),
                     title: deviceDisplayName(device),
                     description: formatFingerprintShort(device.fingerprint),
                     value: pair('reviewNow'),
@@ -151,7 +160,15 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   title: `${pair('trusted')} · ${trustedDevices.length}`,
                   rows: trustedDevices.map((device) => ({
                     id: `device-${device.id}`,
+                    leading: (
+                      <DeviceAvatar
+                        fingerprint={device.fingerprint}
+                        kind={deviceCategory(device)}
+                        testID={`device-${device.id}-avatar`}
+                      />
+                    ),
                     title: deviceDisplayName(device),
+                    description: formatDeviceInfoLabel(device, pair),
                     value: pair(deviceStatusKind(device)),
                     onPress: () => {
                       setName(device.name || device.reported_name || '');
@@ -167,6 +184,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   title: `${pair('recommended')} · ${candidates.length}`,
                   rows: candidates.map((candidate) => ({
                     id: `candidate-${candidate.device_id}`,
+                    leading: <DeviceAvatar />,
                     title: candidate.name || candidate.device_id.slice(0, 8),
                     value: pair(candidate.requested ? 'phase.connecting' : 'reviewNow'),
                     onPress: () => setSelectedCandidate(candidate),
@@ -181,6 +199,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   rows: [
                     {
                       id: 'devices-local-identity',
+                      leading: <DeviceAvatar deviceID={self.id} testID="devices-local-avatar" />,
                       title: self.name,
                       description: pair('deviceID', { id: self.id }),
                     },
@@ -251,9 +270,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       >
         {selectedCandidate ? (
           <View style={{ padding: 16, gap: 12 }}>
-            <Text style={titleStyle}>
-              {selectedCandidate.name || selectedCandidate.device_id.slice(0, 8)}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <DeviceAvatar />
+              <Text style={titleStyle}>
+                {selectedCandidate.name || selectedCandidate.device_id.slice(0, 8)}
+              </Text>
+            </View>
             <AppHost matchContents={{ vertical: true }}>
               <AppButton
                 title={pair('connect')}
@@ -285,7 +307,20 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       <AppBottomSheet visible={trusted !== undefined} onDismiss={() => setSelectedDeviceID(null)}>
         {trusted ? (
           <View style={{ padding: 16, gap: 12 }}>
-            <Text style={titleStyle}>{deviceDisplayName(trusted)}</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+              <DeviceAvatar
+                fingerprint={trusted.fingerprint}
+                kind={deviceCategory(trusted)}
+                size={46}
+                testID="device-detail-avatar"
+              />
+              <View style={{ flex: 1 }}>
+                <Text style={titleStyle}>{deviceDisplayName(trusted)}</Text>
+                <Text style={{ color: theme.colors.textSecondary }}>
+                  {formatDeviceInfoLabel(trusted, pair)}
+                </Text>
+              </View>
+            </View>
             <Text style={{ color: theme.colors.textSecondary }}>
               {formatFingerprintLines(trusted.fingerprint)}
             </Text>

@@ -18,6 +18,8 @@ You can also open it from the tray menu or the button in **Settings > Quick Pane
 Shortcuts are registered by the tray process. In normal mode, shortcuts remain active after closing the main window; in lightweight mode, closing it leaves only the background service `unicd`, releasing all desktop shortcuts until you reopen the desktop app.
 </Callout>
 
+![Standalone Quick Panel floating over an active target application](/images/docs/core-features/quick-panel-overlay.png)
+
 ## Panel Controls
 
 | Key | Action |
@@ -50,6 +52,8 @@ quick_panel_double_tap = ""           # off, alt, control, or meta
 ```
 
 `quick_panel_double_tap` enables opening the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration) for full details.
+
+![Shortcut bindings and system permission status in Settings → Quick Panel](/images/docs/core-features/quick-panel-settings.png)
 
 ## Platform Differences & Permissions
 

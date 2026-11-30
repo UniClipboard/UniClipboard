@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
+	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -24,7 +25,7 @@ func Desktop(page, theme string) preview.Desktop {
 	d.Entries = []preview.Entry{
 		{ID: "note", Title: "周一产品讨论", Text: "周一产品讨论\n\n1. 确认桌面端布局与导航。\n2. 核对设备连接状态。\n3. 整理本周设计评审记录。\n\n下次评审：周三 14:00。", Source: "local", Date: "今天 10:42", Size: "96 个字符", SourceAppName: "Notion", SourceAppID: "notion.id", SourceAppIcon: AppIcon("notion"), Kind: desktopkit.KindText, Tags: []string{"工作"}, Pinned: true},
 		{ID: "code", Title: "HTTP 服务示例", Text: "func main() {\n    http.HandleFunc(\"/health\", handler)\n    http.ListenAndServe(\":8080\", nil)\n}", Source: "linux", Date: "今天 10:35", Size: "Go · 4 行", SourceAppName: "VS Code", SourceAppID: "com.microsoft.VSCode", SourceAppIcon: AppIcon("vscode"), Kind: desktopkit.KindCode, Tags: []string{"开发"}},
-		{ID: "link", Title: "UniClipboard", Text: "https://github.com/UniClipboard/UniClipboard", Source: "windows", Date: "今天 10:28", Size: "链接", SourceAppName: "Google Chrome", SourceAppID: "com.google.Chrome", SourceAppIcon: AppIcon("chrome"), Kind: desktopkit.KindLink, Tags: []string{"工作"}},
+		{ID: "link", Title: "UniClipboard", Text: "https://github.com/UniClipboard/UniClipboard", Source: "windows", Date: "今天 10:28", Size: "链接", SourceAppName: "Google Chrome", SourceAppID: "com.google.Chrome", SourceAppIcon: AppIcon("chrome"), Kind: desktopkit.KindText, Tags: []string{"工作", plugin.TagLink}},
 		{ID: "image", Title: "桌面布局.png", Text: "桌面布局", Source: "phone", Date: "今天 10:16", Size: "1600 × 1000 · PNG · 286 KB", SourceAppName: "Figma", SourceAppID: "com.figma.Desktop", SourceAppIcon: AppIcon("figma"), Kind: desktopkit.KindImage, Tags: []string{"设计"}},
 		{ID: "files", Title: "设计交付 · 3 个文件", Text: "界面规范.pdf\n组件清单.csv\n桌面布局.png", Source: "windows", Date: "今天 09:50", Size: "3 个文件 · 12.8 MB", SourceAppName: "访达", SourceAppID: "com.apple.finder", SourceAppIcon: AppIcon("finder"), Kind: desktopkit.KindFile, Tags: []string{"设计", "工作"}},
 		{ID: "text", Title: "会议室预订", Text: "已预订 3 楼会议室。\n时间：14:00—15:00。\n参会人数：6 人。", Source: "local", Date: "昨天 17:20", Size: "42 个字符", SourceAppName: "Slack", SourceAppID: "com.tinyspeck.slackmacgap", SourceAppIcon: AppIcon("slack"), Kind: desktopkit.KindText},
@@ -48,9 +49,9 @@ func Desktop(page, theme string) preview.Desktop {
 		{ID: "e2e.backup", ImplementationID: "acme.lan-sync", TransportKind: "peer_sessions", State: "disabled", Pairing: true, Policy: "已停用"},
 	}
 	d.Devices = []preview.Device{
-		{ID: "local", Name: "MacBook Pro", DeviceID: "m7x4q9k2p8n3v5w1r6y0t2h8c4", Icon: desktopkit.IconDesktop, Online: true},
+		{ID: "local", Name: "MacBook Pro", DeviceID: "m7x4q9k2p8n3v5w1r6y0t2h8c4", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}, Online: true},
 		{
-			ID: "windows", Name: "工作电脑", UserName: "工作电脑", ReportedName: "DESKTOP-8K2F1", Icon: desktopkit.IconDesktop, Online: true, LastSeen: "2 分钟前",
+			ID: "windows", Name: "工作电脑", UserName: "工作电脑", ReportedName: "DESKTOP-8K2F1", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}, Online: true, LastSeen: "2 分钟前",
 			Fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
 			Bindings: []preview.DeviceBinding{
 				{ID: "b1", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", LastActive: "2 分钟前"},
@@ -58,7 +59,7 @@ func Desktop(page, theme string) preview.Desktop {
 			},
 		},
 		{
-			ID: "linux", Name: "Linux 工作站", ReportedName: "Linux 工作站", Icon: desktopkit.IconDesktop, Online: true, LastSeen: "18 分钟前",
+			ID: "linux", Name: "Linux 工作站", ReportedName: "Linux 工作站", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}, Online: true, LastSeen: "18 分钟前",
 			Fingerprint: "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
 			Bindings: []preview.DeviceBinding{
 				{ID: "b3", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", LastActive: "18 分钟前"},
@@ -66,14 +67,14 @@ func Desktop(page, theme string) preview.Desktop {
 			},
 		},
 		{
-			ID: "phone", Name: "我的手机", UserName: "我的手机", ReportedName: "Pixel 9 Pro", Icon: desktopkit.IconPhone, Online: false, LastSeen: "3 小时前",
+			ID: "phone", Name: "我的手机", UserName: "我的手机", ReportedName: "Pixel 9 Pro", Icon: desktopkit.IconPhone, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}, Online: false, LastSeen: "3 小时前",
 			Fingerprint: "5D08 AA13 7E42 9B6C F1D4 30E7 82A5 C619",
 			Bindings: []preview.DeviceBinding{
 				{ID: "b5", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: false, Connection: "disconnected", LastActive: "3 小时前"},
 			},
 		},
 		{
-			ID: "spare", Name: "备机 Mac mini", UserName: "备机 Mac mini", ReportedName: "Mac-mini.local", Icon: desktopkit.IconDesktop, Online: false, LastSeen: "5 天前",
+			ID: "spare", Name: "备机 Mac mini", UserName: "备机 Mac mini", ReportedName: "Mac-mini.local", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}, Online: false, LastSeen: "5 天前",
 			Fingerprint: "1C77 90AE 5B24 E6F1 03D9 A78B 4C52 8E10",
 		},
 	}
@@ -138,8 +139,6 @@ func classify(d *preview.Desktop) {
 			tag = plugin.TagImage
 		case desktopkit.KindFile:
 			tag = plugin.TagFiles
-		case desktopkit.KindLink:
-			e.Tags = append(e.Tags, plugin.TagLink)
 		}
 		e.Tags = append(e.Tags, tag)
 	}

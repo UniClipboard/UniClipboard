@@ -59,9 +59,10 @@ jobs:
       previous_tag: ${{ steps.plan.outputs.previous_tag }}
       previous_version: ${{ steps.plan.outputs.previous_version }}
       range_expression: ${{ steps.plan.outputs.range_expression }}
-      changelog_en: ${{ steps.plan.outputs.changelog_en }}
-      changelog_zh: ${{ steps.plan.outputs.changelog_zh }}
-      android_notes: ${{ steps.plan.outputs.android_notes }}
+      changelog_files: ${{ steps.plan.outputs.changelog_files }}
+      ios_previous_tag: ${{ steps.plan.outputs.ios_previous_tag }}
+      ios_previous_version: ${{ steps.plan.outputs.ios_previous_version }}
+      ios_range_expression: ${{ steps.plan.outputs.ios_range_expression }}
       needs_acceptance: ${{ steps.plan.outputs.needs_acceptance }}
     steps:
       - name: Checkout repository
@@ -146,9 +147,6 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add release/products.toml release/changelogs/
-          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
-            git add release/android-notes.json
-          fi
           git commit -m "chore(release): prepare ${PLATFORM} ${CHANNEL} ${IDENTITY}"
 
       - name: Save release checkpoint
@@ -212,12 +210,13 @@ jobs:
         if: env.CODEX_API_KEY != ''
         id: render-prompt
         env:
+          CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
           PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
           PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
           RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
         run: |
           python3 tools/release/prepare_release.py render-prompt \
-            --platform "$PLATFORM" \
+            --platform "$CHANGELOG_PLATFORM" \
             --channel "$CHANNEL" \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER" \
@@ -237,10 +236,38 @@ jobs:
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-prompt.outputs.prompt }}
 
+      - name: Render iOS changelog prompt for joint mobile release
+        if: env.CODEX_API_KEY != '' && env.PLATFORM == 'mobile'
+        id: render-ios-prompt
+        env:
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
+          PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
+          RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
+        run: |
+          python3 tools/release/prepare_release.py render-prompt \
+            --platform ios \
+            --channel "$CHANNEL" \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --previous-tag "$PREVIOUS_TAG" \
+            --previous-version "$PREVIOUS_VERSION" \
+            --range-expression "$RANGE_EXPRESSION" \
+            --date "$RELEASE_DATE" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Codex generate iOS changelog for joint mobile release
+        if: env.CODEX_API_KEY != '' && env.PLATFORM == 'mobile'
+        uses: openai/codex-action@v1
+        with:
+          safety-strategy: drop-sudo
+          model: gpt-5.6-luna
+          responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
+          openai-api-key: ${{ env.CODEX_API_KEY }}
+          prompt: ${{ steps.render-ios-prompt.outputs.prompt }}
+
       - name: Validate changelog output
         env:
-          CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
-          CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
+          CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
@@ -248,10 +275,7 @@ jobs:
           fi
 
           # Ensure Codex only modified the expected changelog files.
-          allowed=("$CHANGELOG_EN" "$CHANGELOG_ZH")
-          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
-            allowed+=("release/android-notes.json")
-          fi
+          mapfile -t allowed <<< "$CHANGELOG_FILES"
           while IFS= read -r changed; do
             [ -z "$changed" ] && continue
             ok=false
@@ -281,9 +305,6 @@ jobs:
         if: env.CODEX_API_KEY != ''
         run: |
           git add release/changelogs/
-          if [ "$PLATFORM" = "mobile" ] || [ "$PLATFORM" = "android" ]; then
-            git add release/android-notes.json
-          fi
           git diff --cached --quiet || git commit -m "docs(release): finalize changelog for ${PLATFORM} ${IDENTITY}"
 
       - name: Save release checkpoint
@@ -312,10 +333,9 @@ jobs:
       BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
       IDENTITY: ${{ needs.prepare.outputs.identity }}
       BRANCH: ${{ needs.prepare.outputs.branch }}
-      CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
-      CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
-      ANDROID_NOTES: ${{ needs.prepare.outputs.android_notes }}
+      CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
       PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+      IOS_PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
       NEEDS_ACCEPTANCE: ${{ needs.prepare.outputs.needs_acceptance }}
     steps:
       - name: Checkout pinned base
@@ -376,38 +396,44 @@ jobs:
               TRIGGER_DESC="Dispatches **iOS Store candidate** (\`release-ios.yml\`, \`publish=true\`)."
               ;;
           esac
+          if [[ "$PLATFORM" == mobile || "$PLATFORM" == android || "$PLATFORM" == ios ]]; then
+            TRIGGER_DESC="$TRIGGER_DESC Each workflow uses the validated merge commit."
+          fi
 
           ACCEPTANCE_NOTE=""
           if [ "$NEEDS_ACCEPTANCE" = "true" ]; then
             ACCEPTANCE_NOTE=$'\n> [!WARNING]\n> No accepted Alpha build record (`joint-release/accepted/v'"${VERSION}"'-build.*`) was found yet. Run **Record Desktop native acceptance** before merging this PR so Stable promotion succeeds.\n'
           fi
 
-          NOTES_LINE=""
-          if [ -n "$ANDROID_NOTES" ]; then
-            NOTES_LINE="- Updated bilingual updater and release notes in \`${ANDROID_NOTES}\`"
+          COMPARISON="Compared against \`${PREVIOUS_TAG}\`."
+          if [ "$PLATFORM" = "mobile" ]; then
+            COMPARISON="Android compared against \`${PREVIOUS_TAG}\`. iOS compared against \`${IOS_PREVIOUS_TAG}\`."
           fi
 
           {
             cat <<EOF
           ## Release ${PLATFORM} ${IDENTITY} (${CHANNEL})
 
-          This PR prepares the **${PLATFORM}** **${CHANNEL}** release \`${IDENTITY}\` (base: \`${BASE_BRANCH}\`, compared against \`${PREVIOUS_TAG}\`).
+          This PR prepares the **${PLATFORM}** **${CHANNEL}** release \`${IDENTITY}\` on \`${BASE_BRANCH}\`. ${COMPARISON}
           ${ACCEPTANCE_NOTE}
           ### Changes
           - Updated \`release/products.toml\` for \`${PLATFORM}\` (\`${IDENTITY}\`)
-          - Generated changelog at \`${CHANGELOG_EN}\` and \`${CHANGELOG_ZH}\`
-          ${NOTES_LINE}
-
-          ### Changelog Preview (English)
-
           EOF
-            cat "$CHANGELOG_EN"
-            cat <<EOF
-
-          ### Changelog Preview (中文)
-
-          EOF
-            cat "$CHANGELOG_ZH"
+            while IFS= read -r changelog; do
+              printf -- "- Generated \`%s\`\n" "$changelog"
+            done <<< "$CHANGELOG_FILES"
+            while IFS= read -r changelog; do
+              label=English
+              if [[ "$changelog" == *.zh.md ]]; then
+                label=中文
+              fi
+              if [[ "$PLATFORM" == mobile ]]; then
+                product_dir=${changelog%/*}
+                label="${product_dir##*/}, $label"
+              fi
+              printf '\n### Changelog Preview (%s)\n\n' "$label"
+              cat "$changelog"
+            done <<< "$CHANGELOG_FILES"
             cat <<EOF
 
           ### What happens when this PR is merged

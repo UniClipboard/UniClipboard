@@ -128,7 +128,24 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					}
 				})
 			}
+			if l.stopServiceAndQuit != nil {
+				k.SettingsRow(c.Key("stop-service"), desktopkit.SettingsRowProps{
+					Label:       d.tr("后台同步服务"),
+					Description: d.tr("停止后台同步服务（unicd）并退出应用。"),
+				}, nil, func() {
+					if k.Button(c.Key("stop"), d.tr("停止服务并退出"), desktopkit.ButtonProps{
+						Variant:  desktopkit.Destructive,
+						Size:     desktopkit.SizeSmall,
+						Disabled: l.showBusy() || l.stoppingService,
+						Busy:     l.stoppingService,
+					}).Clicked() && !l.showBusy() && !l.stoppingService {
+						d.requestStopServiceAndQuit()
+					}
+				})
+			}
 		})
+
+		d.cliInstallSettingsGroup(c, k)
 
 	case "appearance":
 		changed = d.liveAppearanceContent(c, k, &cfg)
@@ -371,6 +388,26 @@ func (d *viewState) requestRestart(restartService bool) {
 			if err != nil {
 				l.message = "无法重启应用。请手动退出并重新启动桌面端。"
 				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDRestartError})
+			}
+		}:
+			l.wake()
+		}
+	})
+}
+
+func (d *viewState) requestStopServiceAndQuit() {
+	if d.live == nil || d.live.stopServiceAndQuit == nil || d.live.stoppingService {
+		return
+	}
+	l := d.live
+	l.stoppingService = true
+	l.stopServiceAndQuit(func(err error) {
+		select {
+		case <-l.ctx.Done():
+		case l.results <- func() {
+			l.stoppingService = false
+			if err != nil {
+				d.toastError(d.tr("无法停止后台服务，请重试或运行 unic daemon stop。"))
 			}
 		}:
 			l.wake()

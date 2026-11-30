@@ -184,18 +184,24 @@ export function FingerprintCatSvg({
   testID?: string;
 }) {
   const { features, accessibilityLabel } = useCatDescription(fingerprint);
-  const pixels = useMemo(() => (features ? buildCatPixels(features) : []), [features]);
   if (!features) return null;
-  const height = Math.round((size * 21) / 23);
 
   return (
     <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
-      <Svg width={size} height={height} viewBox="-1.5 -1.5 23 21">
-        {pixels.map((p) => (
-          <Rect key={`${p.x}-${p.y}`} x={p.x} y={p.y} width={1.03} height={1.03} fill={p.fill} />
-        ))}
-      </Svg>
+      <PixelCatSvg features={features} size={size} />
     </View>
+  );
+}
+
+export function PixelCatSvg({ features, size }: { features: CatFeatures; size: number }) {
+  const pixels = useMemo(() => buildCatPixels(features), [features]);
+  const height = Math.round((size * 21) / 23);
+  return (
+    <Svg width={size} height={height} viewBox="-1.5 -1.5 23 21">
+      {pixels.map((p) => (
+        <Rect key={`${p.x}-${p.y}`} x={p.x} y={p.y} width={1.03} height={1.03} fill={p.fill} />
+      ))}
+    </Svg>
   );
 }
 

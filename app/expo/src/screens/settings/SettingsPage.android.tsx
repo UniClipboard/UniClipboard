@@ -65,6 +65,7 @@ export function SettingsPage({ groups }: SettingsPageProps) {
                   <SettingsListRow
                     key={row.id}
                     testID={row.id}
+                    leading={row.leading}
                     title={row.title}
                     description={row.description}
                     onPress={row.onPress}

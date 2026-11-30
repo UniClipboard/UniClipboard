@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import argparse
-import json
 from pathlib import Path
 import subprocess
 import sys
@@ -13,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/release"))
 
 import mobile as mobile_release  # noqa: E402
-import prepare_release  # noqa: E402
 import release as cli_release  # noqa: E402
 
 
@@ -39,24 +37,8 @@ def validate_products_toml(path: Path) -> None:
     mobile_release.mobile_metadata("ios", path)
 
 
-def validate_notes_json(path: Path) -> None:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"{path} must be a JSON object")
-    for lang in ("en", "zh"):
-        value = data.get(lang)
-        if not isinstance(value, str) or not value.strip():
-            raise ValueError(f"{path} must contain a non-empty string for '{lang}'")
-        for marker in prepare_release.PLACEHOLDER_MARKERS:
-            if marker in value:
-                raise ValueError(f"{path} '{lang}' contains forbidden marker {marker!r}")
-
-
 def validate_repo(root: Path, head_ref: str = "") -> None:
     validate_products_toml(root / "release/products.toml")
-    android_notes = root / "release/android-notes.json"
-    if android_notes.exists():
-        validate_notes_json(android_notes)
 
     if head_ref.startswith("release/"):
         subprocess.run(

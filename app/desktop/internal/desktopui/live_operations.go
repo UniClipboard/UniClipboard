@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"math"
-	"strings"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -417,16 +416,6 @@ func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
 	return fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), sent, total)
 }
 
-func looksLikePhoneName(name string) bool {
-	low := strings.ToLower(name)
-	for _, kw := range []string{"iphone", "ipad", "android", "pixel", "galaxy", "phone", "手机"} {
-		if strings.Contains(low, kw) {
-			return true
-		}
-	}
-	return false
-}
-
 func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon desktopkit.IconName, external bool, retryTarget string) {
 	id := t.TargetID
 	if id == "" {
@@ -434,12 +423,14 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 	}
 	external = t.TargetKind == engine.TargetGroup || t.TargetKind == engine.TargetRepository
 
+	var devInfo *engine.DeviceInfo
 	for _, dev := range d.devices {
 		if dev.id == id || dev.deviceID == id {
 			if dev.name != "" {
 				name = dev.name
 			}
 			icon = dev.icon
+			devInfo = dev.deviceInfo
 			if dev.id != "" && dev.id != "local" {
 				retryTarget = dev.id
 			}
@@ -463,6 +454,10 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 			if name == "" && p.Name != "" {
 				name = p.Name
 			}
+			if devInfo == nil && p.DeviceInfo != nil {
+				norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
+				devInfo = &norm
+			}
 			if !external && retryTarget == "" && p.ID != "" {
 				retryTarget = p.ID
 			}
@@ -485,12 +480,10 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 			retryTarget = t.TargetID
 		}
 	}
-	if icon == "" || icon == desktopkit.IconDesktop {
-		if looksLikePhoneName(name) {
-			icon = desktopkit.IconPhone
-		} else {
-			icon = desktopkit.IconDesktop
-		}
+	if devInfo != nil {
+		icon = deviceKindIcon(devInfo)
+	} else if icon == "" {
+		icon = desktopkit.IconDesktop
 	}
 	return name, icon, false, retryTarget
 }

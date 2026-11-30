@@ -9,6 +9,8 @@ All copied, received, and Action-generated items are stored in **local history**
 
 The desktop main window displays history in reverse chronological order, supporting both list and grid views, and loads more automatically as you scroll to the bottom. Select an item to preview text, images, files, and folders, and restore it to the system clipboard.
 
+![Desktop history list/grid view toggle and item preview pane](/images/docs/core-features/history-views-and-preview.png)
+
 CLI:
 
 ```bash
@@ -44,6 +46,8 @@ Search rules:
 - No pinyin, OCR, accent folding, or web fetching is performed.
 
 You can filter by type (text, rich text, image, file, folder), tag, source (local, a specific device, external, migrated), file extension, and time range. See [Search Syntax](../reference/search-syntax) for the exact input syntax.
+
+![Filtering local history in Desktop using keywords and #tag, @device, and /type syntax](/images/docs/core-features/history-search-filters.png)
 
 <Callout>
 The CLI does not currently have a full-text search command; `unic history list` only supports filtering by type, tag, and source.

@@ -39,6 +39,7 @@
 | [history-restore-sync](#history-restore-sync) | History restore sync policy |
 | [host-received-files](#host-received-files) | Host-owned custom receive files |
 | [pair-and-sync-text](#pair-and-sync-text) | 两台设备配对批准后，文本双向同步 |
+| [peer-device-information](#peer-device-information) | Exchange peer device information and retain it across an offline restart |
 | [plugin-schema-reload](#plugin-schema-reload) | 插件设置与 Lua 热替换 |
 | [plugin-sensitive-blocks-sync](#plugin-sensitive-blocks-sync) | 敏感内容插件：打标签、禁止同步、设置过期 |
 | [plugin-tag-and-action](#plugin-tag-and-action) | 邮箱标签插件与 Action 改写 |
@@ -2274,6 +2275,80 @@ until beta 'alpha\s+\d+B' h list
 board-set beta text from-beta.txt
 board-wait alpha text from-beta.txt
 until alpha 'beta\s+\d+B' h list
+```
+
+</details>
+
+## peer-device-information
+
+**Exchange peer device information and retain it across an offline restart**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/peer-device-information' -v`
+
+**目的**
+
+Verify the normal device list reports metadata only after mutual approval.
+
+
+**流程**
+
+1. Start two services against the local pairing code service and join by code.
+2. Inspect both pending lists before approving, then approve on both sides.
+3. Read device information in JSON and text on both ends.
+4. Stop one peer, restart the other service and inspect its offline record.
+5. Unpair the offline peer and restart again.
+
+**期望**
+
+- Both paired devices report the computer category and the service operating system.
+- The offline record preserves device information across restart until unpair.
+
+**不应**
+
+- A pending request or a revoked record exposes peer device information.
+
+<details><summary>脚本 testdata/peer-device-information.txtar</summary>
+
+```
+rendezvous-start
+node-start alpha
+node-start beta
+node-id beta BETA
+
+u-async invite alpha device add
+u-grab invite '(?m)^(\d{3} \d{3})$' code.txt
+u-async join beta device add @code.txt
+until alpha '"pending":\[\{' device list --json
+! stdout '"device_info"'
+until beta '"pending":\[\{' device list --json
+! stdout '"device_info"'
+
+pair alpha beta decide
+u-wait join
+until alpha '"device_info":\{' device list --json
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+until beta '"device_info":\{' device list --json
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+u beta device list
+stdout '(?i)computer'
+stdout 'Windows|macOS|Linux'
+
+node-stop beta
+node-stop alpha
+node-start alpha
+u alpha device list --json
+stdout '"device_info":\{'
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+stdout '"connected":false'
+u alpha device remove $BETA
+node-stop alpha
+node-start alpha
+u alpha device list --json
+! stdout $BETA
+! stdout '"device_info"'
 ```
 
 </details>

@@ -911,7 +911,7 @@ func (d *viewState) matchesSearch(e entry) bool {
 	}
 	if d.kind != "" && d.kind != "all" {
 		if d.kind == "文本" {
-			if e.kind != desktopkit.KindText && e.kind != desktopkit.KindCode && e.kind != desktopkit.KindLink {
+			if e.kind != desktopkit.KindText && e.kind != desktopkit.KindCode {
 				return false
 			}
 		} else if d.kind != kindName(e.kind) {

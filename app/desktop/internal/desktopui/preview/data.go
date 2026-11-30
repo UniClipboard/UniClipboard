@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/engine"
 )
 
 type Entry struct {
@@ -28,6 +29,7 @@ type DeviceBinding struct {
 type Device struct {
 	ID, Name, UserName, ReportedName, DeviceID string
 	Icon                                       desktopkit.IconName
+	DeviceInfo                                 *engine.DeviceInfo
 	Online                                     bool
 	LastSeen, Fingerprint                      string
 	Bindings                                   []DeviceBinding

@@ -93,5 +93,16 @@ circular swatches for tags), 8-DIP icon/label gaps, 2-DIP intra-section gaps and
 Other built-in tags are opt-in from the tag manager. Sidebar tag rows omit redundant `#`
 prefixes. Section commands are quiet 24-DIP buttons aligned visually with row
 counts; More is a 26-DIP secondary row aligned with navigation labels.
+
+The Devices heading has a command that opens Device Management through the same
+flow as the fixed footer entry. Device rows still select the history source
+filter. Their leading glyph uses the reported phone or tablet category first,
+then the reported operating system, then the computer or generic device glyph.
+The trailing status uses a 12-DIP glyph in a fixed 16-by-24-DIP hover area. A green
+check indicates Connected when the service reports a live connection. An amber
+ellipsis indicates Connecting when an enabled and authorized path is connecting.
+A gray dash indicates Offline. Both glyphs have localized accessible labels and
+tooltips.
+
 This is an application composition, not a claim that the full official dashboard
 sidebar (team/user/badges) has been ported.

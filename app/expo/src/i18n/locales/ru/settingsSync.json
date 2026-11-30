@@ -529,6 +529,20 @@
     "demoPhone": "Демонстрационный телефон",
     "thisDevice": "Это устройство",
     "deviceID": "ID устройства: {{id}}",
+    "deviceKind": {
+      "computer": "Компьютер",
+      "phone": "Телефон",
+      "tablet": "Планшет",
+      "unknown": "Неизвестное устройство"
+    },
+    "deviceOS": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "ios": "iOS",
+      "android": "Android",
+      "unknown": "Неизвестная ОС"
+    },
     "newDevice": "Подключение нового устройства",
     "codeInstructions": "Введите код на другом устройстве и сравните контрольные отпечатки.",
     "instructions": "Используйте код или приглашение. Подтвердите подключение на обоих устройствах.",

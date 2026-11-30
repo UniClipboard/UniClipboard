@@ -22,18 +22,20 @@ import (
 )
 
 const (
-	Version            = 1
-	MaxControl         = 1 << 20  // largest JSON control message
-	MaxPartBytes       = 64 << 20 // in-memory format (text, HTML, PNG), same cap as mygo
-	MaxFileBytes       = 2 << 30  // one file
-	MaxTotal           = 4 << 30  // whole clipboard message
-	MaxParts           = 4096
-	MaxRelayChunkBytes = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
+	Version              = 1
+	MaxControl           = 1 << 20  // largest JSON control message
+	MaxPartBytes         = 64 << 20 // in-memory format (text, HTML, PNG), same cap as mygo
+	MaxFileBytes         = 2 << 30  // one file
+	MaxTotal             = 4 << 30  // whole clipboard message
+	MaxParts             = 4096
+	MaxRelayChunkBytes   = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
+	MaxDeviceInfoControl = 128
 
 	CapClipAck       = "clip_ack"
 	CapRelayProfile  = "relay_profile"
 	CapRelayHandoff  = "relay_handoff"
 	CapRelayChunkAck = "relay_chunk_ack"
+	CapDeviceInfo    = "device_info"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
@@ -93,6 +95,14 @@ type ClipAck struct {
 	T      string `json:"t"`      // "clip_ack"
 	ID     string `json:"id"`     // wire.Clip.ID
 	Status string `json:"status"` // "received", "discarded", or "failed"
+}
+
+// DeviceInfo reports the sender's self-reported device category and OS on an
+// authenticated session where both peers negotiated CapDeviceInfo (0041).
+type DeviceInfo struct {
+	T    string `json:"t"` // "device_info"
+	Kind string `json:"kind"`
+	OS   string `json:"os"`
 }
 
 // RelayProfile advertises this device's E2EE HTTP relay mailbox and a
@@ -228,7 +238,8 @@ func (c *Conn) WriteJSON(v any) error {
 	return err
 }
 
-// ReadRaw returns the next control message and its type.
+// ReadRaw returns the next control message and its type. If only the type
+// cannot be decoded, it returns the fully read payload with the decoding error.
 func (c *Conn) ReadRaw() (typ string, raw []byte, err error) {
 	var hdr [4]byte
 	if _, err = io.ReadFull(c.r, hdr[:]); err != nil {
@@ -246,7 +257,7 @@ func (c *Conn) ReadRaw() (typ string, raw []byte, err error) {
 		T string `json:"t"`
 	}
 	if err = json.Unmarshal(raw, &t); err != nil {
-		return "", nil, err
+		return "", raw, err
 	}
 	return t.T, raw, nil
 }

@@ -529,6 +529,20 @@
     "demoPhone": "演示手机",
     "thisDevice": "本机",
     "deviceID": "设备 ID：{{id}}",
+    "deviceKind": {
+      "computer": "电脑",
+      "phone": "手机",
+      "tablet": "平板",
+      "unknown": "未知设备"
+    },
+    "deviceOS": {
+      "windows": "Windows",
+      "macos": "macOS",
+      "linux": "Linux",
+      "ios": "iOS",
+      "android": "Android",
+      "unknown": "未知系统"
+    },
     "newDevice": "配对新设备",
     "codeInstructions": "在另一台设备输入此配对码，然后核对配对指纹。",
     "instructions": "使用配对码或票据。两台设备均需批准配对。",

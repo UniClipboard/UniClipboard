@@ -93,6 +93,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	execStep(candidateSchema), // devices a peer vouched for (see docs/architecture/identity-and-trust.md)
 	migrateEnricherAndBindingPolicy,
 	execStep(relaySchema), // hybrid E2EE relay routes and per-peer delivery tokens (0036)
+	migrateDeviceInfo,     // peer device_kind and device_os columns (0041)
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -171,6 +172,13 @@ func migrateEnricherAndBindingPolicy(tx *sql.Tx) error {
 		}
 	}
 	return nil
+}
+
+func migrateDeviceInfo(tx *sql.Tx) error {
+	if err := ensureColumn(tx, "devices", "device_kind", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		return err
+	}
+	return ensureColumn(tx, "devices", "device_os", "TEXT NOT NULL DEFAULT ''")
 }
 
 func migrate(db *sql.DB) error {

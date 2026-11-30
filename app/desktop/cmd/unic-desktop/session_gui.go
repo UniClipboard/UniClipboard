@@ -18,6 +18,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/setupui"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
@@ -46,6 +47,7 @@ type desktopSession struct {
 	message               string
 	toasts                desktopkit.ToastStore
 	pendingAction         string
+	closeWindow           func()
 	workers               sync.WaitGroup
 }
 
@@ -138,6 +140,7 @@ func (s *desktopSession) start() {
 			bindBackupActions(screen, func() string { return s.settings.Current().Desktop.Language })
 			bindDesktopShortcutPermissions(screen)
 			bindDesktopNotifications(screen, s.dir)
+			bindCLIInstallActions(screen)
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
 			screen.SetWindowToolbar(s.windowFrame, s.windowControls)
 			screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)
@@ -146,7 +149,9 @@ func (s *desktopSession) start() {
 			s.navigate(s.pendingAction)
 			screen.SetMigrationOpener(s.migrate)
 			screen.SetRestarter(s.restart)
+			screen.SetServiceStopper(s.stopServiceAndQuit)
 			screen.SetDismissedAnnouncements(flow.State().DismissedAnnouncements, s.dismissRemoteAnnouncement)
+			screen.SetLightweightCloseHandler(flow.State().DismissedLightweightClosePrompt, s.confirmLightweightClose)
 			screen.SetQuickPanelOpener(func(string) {
 				nativeAsync(func(ctx context.Context) error {
 					return desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, "open-quick-panel", nil, nil)
@@ -315,6 +320,41 @@ func (s *desktopSession) dismissRemoteAnnouncement(id string) {
 			return
 		}
 		_ = flow.DismissAnnouncement(id)
+	}()
+}
+
+func (s *desktopSession) confirmLightweightClose(dontAskAgain bool) {
+	if dontAskAgain {
+		if flow, err := setupflow.Open(s.dir); err == nil {
+			_ = flow.DismissLightweightClosePrompt()
+		}
+	}
+	if s.closeWindow != nil {
+		s.closeWindow()
+	}
+}
+
+func (s *desktopSession) stopServiceAndQuit(done func(error)) {
+	s.workers.Add(1)
+	go func() {
+		defer s.workers.Done()
+		stopCtx, cancel := context.WithTimeout(s.ctx, 8*time.Second)
+		defer cancel()
+		inst, err := s.g.c.Service(stopCtx)
+		if err == nil {
+			err = s.g.c.StopService(stopCtx, inst.ID)
+		} else if errors.Is(err, api.ErrNoDaemon) {
+			err = nil
+		}
+		if err != nil {
+			if done != nil && s.ctx.Err() == nil {
+				done(err)
+			}
+			return
+		}
+		mygo.RunOnMain(func() {
+			mygo.App.Quit()
+		})
 	}()
 }
 

@@ -14,6 +14,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [boardui-theme](#boardui-theme) | view | Resolve custom light/dark tokens through public controls, application composition and native mygo defaults. |
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
+| [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
 | [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
@@ -27,6 +28,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
+| [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
@@ -34,6 +36,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [incremental-browsing](#incremental-browsing) | process | Multi-page production browsing, idle request timeline, coalescing, selection and cancellation. |
 | [interaction-motion](#interaction-motion) | view | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [pairing-inline-approval](#pairing-inline-approval) | native | Approve an incoming device from the invitation page of the real Desktop. |
+| [peer-device-info](#peer-device-info) | view | Verify local pixel-cat computer badge, paired device category badges and OS chips/specs, unknown fallbacks, pending/external omission, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
 | [production-boundary](#production-boundary) | process | Build independent production and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](#quick-panel-contract) | process | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
@@ -388,6 +391,20 @@ config-equals sync.enabled false
 screenshot processors-policy-restored
 ```
 
+## cli-install
+
+Install bundled CLI commands
+
+Steps: On macOS and Linux, use an isolated user bin and package directory. Try a conflicting alias, install twice, run both commands, and remove the links. On Windows, try an incomplete bundle without writing to the registry.
+
+Expected: Both Unix commands find their packaged unicd. Install preserves unowned commands. Remove preserves a replaced alias, including a manual link to the same CLI, and removes the registered command. Linux package environment markers and an incomplete Windows bundle are refused.
+
+Forbidden: Access to the user's actual bin or PATH, replacing an existing command, or leaving a newly created link after a conflict.
+
+```text
+acceptance gui cli-install
+```
+
 ## data-binding
 
 Desktop data binding
@@ -694,6 +711,20 @@ ui-wait listItem '收藏验证：保留这条记录'
 ui-wait listItem '普通记录：仍在全部项目中'
 ```
 
+## history-link-preview
+
+History link preview from live data
+
+Steps: Run an isolated service with Smart Preview code pointed at a gated HTTP fixture. Submit a bare URL, open its detail, release the page response, and inspect the updated list and grid. Submit ordinary text containing the same URL.
+
+Expected: The URL initially displays as plain text. After enrichment the same text item gains a link preview in list and grid without rereading the original content. Text containing a URL retains its original presentation.
+
+Forbidden: A link card without an annotation, a stale selected preview after annotation completion, a missing cover, an original content reread, or conversion of mixed text into a link card.
+
+```text
+acceptance desktopui history-link-preview
+```
+
 ## history-search-copy
 
 Search and copy real history through the native desktop
@@ -841,6 +872,20 @@ ui-wait button 返回历史
 ui-click button 返回历史
 ui-absent dialog 添加设备
 stop-policy-peer
+```
+
+## peer-device-info
+
+Peer device information presentation
+
+Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
+
+Expected: Local uses a domain-separated DeviceID pixel-cat avatar with a computer badge and host OS without claiming to be a pairing fingerprint; paired devices render category badges, OS chips, and hero specs from DeviceInfo without name guessing; omitted/unknown falls back to unknown labels; pending and external channels omit category badges and OS; live peers events update device_info in place.
+
+Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
+
+```text
+acceptance desktopui peer-device-info
 ```
 
 ## production-boundary
@@ -1351,9 +1396,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; inspect state, pixels and bounds in both schemes at 1x/2x.
+Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Hover does not change the filter; one selected row; different state paint; 12-DIP gutter; footer stays reachable.
+Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 

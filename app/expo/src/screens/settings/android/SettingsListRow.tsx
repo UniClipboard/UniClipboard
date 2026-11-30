@@ -8,11 +8,12 @@
  * 容器色取自 SettingsSectionItem 的 grouped 上下文,必须在行组件内部读取,否则 ListItem
  * 默认的 surface 色会盖住分组色块。
  */
-import { memo } from 'react';
+import { memo, type ReactElement } from 'react';
 import {
   Box,
   Icon,
   ListItem,
+  RNHostView,
   Row,
   Shape,
   Surface,
@@ -57,6 +58,8 @@ export interface SettingsListRowProps {
   description?: string;
   /** 前导 40dp 圆形图标(SettingsLeadingIcon);二级页的普通设置行不带。 */
   icon?: number;
+  /** Custom React Native content in the leading slot. */
+  leading?: ReactElement;
   iconTone?: SettingsLeadingIconTone;
   trailing?: SettingsListRowTrailing;
   onPress?: () => void;
@@ -71,6 +74,7 @@ export const SettingsListRow = memo(function SettingsListRow({
   title,
   description,
   icon,
+  leading,
   iconTone = 'primary',
   trailing = 'none',
   onPress,
@@ -101,7 +105,11 @@ export const SettingsListRow = memo(function SettingsListRow({
 
   return (
     <ListItem colors={rowColors} modifiers={modifiers}>
-      {icon !== undefined ? (
+      {leading ? (
+        <ListItem.LeadingContent>
+          <RNHostView matchContents>{leading}</RNHostView>
+        </ListItem.LeadingContent>
+      ) : icon !== undefined ? (
         <ListItem.LeadingContent>
           {warning ? (
             <Icon source={icon} size={24} tint={theme.colors.onWarningContainer} />

@@ -479,7 +479,7 @@ func makeEvidenceEntries(fullImg, thumbImg *ui.Bitmap) []entry {
 			image: fullImg, picture: &historyImage{bitmap: fullImg, edge: 0, width: 1600, height: 1000, released: true},
 		},
 		{
-			id: "e4", kind: desktopkit.KindLink, title: "UniClipboard · History Search Contract Release Spec",
+			id: "e4", kind: desktopkit.KindText, title: "UniClipboard · History Search Contract Release Spec",
 			preview: "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md",
 			text:    "https://github.com/UniClipboard/uniclipboard/blob/main/docs/contracts/history-search-contract.md",
 			date:    "今天 17:15", source: "local", sourceAppName: "Safari", size: "96 字符",

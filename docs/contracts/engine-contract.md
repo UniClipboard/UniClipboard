@@ -174,6 +174,7 @@ func (s *Subscription) Close() error
 | InboxDir | 可选，默认 DataDir/inbox；仅用于核心拥有的资源，不授予任意路径清理权限 |
 | Settings | 完整有效配置；不从环境变量、TOML 隐式加载 |
 | HostCapabilities | 初始平台能力与当前可用状态，默认所有剪贴板能力关闭 |
+| `LocalDeviceInfo` | Optional host-reported category and operating system for the [peer device information exchange](device-contract.md#peer-device-information). Missing or unrecognized values become `unknown`. |
 | ResourcePolicy | 有界磁盘、列表和操作保留配置；见第 7 节 |
 | Logger | 可选结构化日志接收器；默认不输出内容与秘密，接收器不得阻塞核心 |
 
@@ -240,6 +241,8 @@ created / stopped ─Close─> closed <────停止并释放完成──�
 - `CreatePairingCodeVia` / `ExportPairingTicketVia` issue a code/ticket for a selected peer-sessions instance. Ticket `be` identifies the implementation. The receiver selects a compatible local instance through `JoinRequest.BackendID` or `JoinTicketRequest.BackendID`. Methods without `Via` select the default Tailcat instance.
 - 设备介绍（[身份与信任](../architecture/identity-and-trust.md)）：`ListCandidates` 返回已配对设备推荐的候选（`Candidate{DeviceID, BackendID, Name, Introducers, LastSeenMs, Ignored, Requested, RequestedUntilMs}`，名称未经验证，不含地址与指纹）。`PairCandidate` 返回 pairing 类 OperationID，立即尝试一次并在 24 小时内退避重试，仍须对方批准、双方核对指纹；`IgnoreCandidate` 隐藏/恢复。候选变化发 `ObjectRef{Type:"candidate"}` 与 `EventDevices`。设置 `sync.introductions`（默认开）关闭时不接受介绍也不发送介绍。介绍只是建议，不授信。
 - 身份不一致、协议版本不兼容均失败，不覆盖原有 Peer 身份；失败可能已产生对方待审批项，不能声称跨设备事务回滚。
+
+Paired device queries include the optional `Device.Info` field (`device_info` in JSON). Its [DeviceInfo](device-contract.md#peer-device-information) value contains `kind` and `os`. Mobile `ListDevices` preserves the same shape. The field may be absent immediately after approval, or indefinitely with an older peer or unsupported backend. Read the device again on `EventDevices` to obtain an accepted update.
 
 ## 6. 内容模型与发送
 

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -18,6 +20,18 @@ func bitmapDrawOver(p *historyImage) func(*ui.Painter, ui.Rect) {
 		return p.afterAcceleratedPaint
 	}
 	return nil
+}
+
+func canLoadLinkPreview(it api.HistoryItem) bool {
+	return it.Kind == "text" && slices.Contains(it.Tags, plugin.TagLink)
+}
+
+func (v *entry) refreshLinkPreview(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) {
+	v.linkPreviewRevision = it.Revision
+	v.linkPreview = nil
+	if canLoadLinkPreview(it) {
+		v.linkPreview = loadLinkPreview(ctx, client, it.ID, edge)
+	}
 }
 
 func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int) *linkPreviewInfo {
@@ -75,55 +89,17 @@ func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge in
 // image (og:image) is present, the card is anchored visually around the OG
 // hero media with an integrated publisher badge, editorial summary and
 // recessed bottom URL footer strip.
-func (d *viewState) renderLinkPreviewCard(c *ui.Context, k desktopkit.Kit, v entry, linkBody string, highlights []string, cardBg, footerBg, border ui.Color) {
-	host, _ := urlHostAndPath(linkBody)
-	rawURL := strings.TrimSpace(linkBody)
+func (d *viewState) renderLinkPreviewCard(c *ui.Context, k desktopkit.Kit, v entry, highlights []string, cardBg, footerBg, border ui.Color) {
 	lp := v.linkPreview
-
-	if lp == nil {
-		// Standard fallback card when no link_preview.v1 annotation is present.
-		ui.Column(c.Key("link-preview")).Padding(14, 16).Radius(12).Gap(10).
-			Background(cardBg).Border(1, border).Shrink(0).Children(func() {
-			if host != "" {
-				bg, fg := k.TagTint("blue")
-				ui.Row(c.Key("host")).Gap(6).AlignItems(ui.Center).Children(func() {
-					ui.Box(c.Key("ico")).Size(18, 18).Radius(5).Background(bg).Center().Shrink(0).Children(func() {
-						k.Icon(c, desktopkit.IconLink, 11).TextColor(fg)
-					})
-					k.HighlightedText(c.Key("h"), host, highlights, desktopkit.HighlightTextProps{
-						FontSize:   12,
-						FontWeight: 600,
-						TextColor:  fg,
-						SingleLine: true,
-					})
-				})
-			}
-			if title := d.entryTitle(v); title != "" && title != rawURL {
-				k.HighlightedText(c.Key("t"), title, highlights, desktopkit.HighlightTextProps{
-					FontSize:   15,
-					FontWeight: 600,
-					TextColor:  k.Color("text-primary"),
-				})
-			}
-			ui.Box(c.Key("url-box")).Padding(9, 11).Radius(8).
-				Background(footerBg).Border(1, border).Children(func() {
-				k.HighlightedText(c, rawURL, highlights, desktopkit.HighlightTextProps{
-					FontSize:  11.5,
-					TextColor: k.Color("accent-500"),
-					Monospace: true,
-				})
-			})
-		})
-		return
-	}
-
-	siteLabel := lp.siteName
-	if siteLabel == "" {
-		siteLabel = host
-	}
-	displayURL := rawURL
+	displayURL := strings.TrimSpace(v.text)
 	if displayURL == "" {
 		displayURL = lp.canonical
+	}
+	siteLabel := lp.siteName
+	if siteLabel == "" {
+		if u, err := url.Parse(displayURL); err == nil {
+			siteLabel = strings.TrimPrefix(u.Host, "www.")
+		}
 	}
 	desc := shortText(lp.description, 180)
 	hasOG := lp.thumbnail != nil && lp.thumbnail.bitmap != nil

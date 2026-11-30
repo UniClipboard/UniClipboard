@@ -6,6 +6,7 @@ const (
 	IconAdd          IconName = "add"
 	IconBack         IconName = "back"
 	IconChat         IconName = "chat"
+	IconCheck        IconName = "check"
 	IconChevronDown  IconName = "chevronDown"
 	IconChevronRight IconName = "chevronRight"
 	IconCopy         IconName = "copy"
@@ -33,6 +34,11 @@ const (
 	IconMerge        IconName = "merge"
 	IconMoon         IconName = "moon"
 	IconMore         IconName = "more"
+	IconOSAndroid    IconName = "osAndroid"
+	IconOSiOS        IconName = "osIOS"
+	IconOSLinux      IconName = "osLinux"
+	IconOSMacOS      IconName = "osMacOS"
+	IconOSWindows    IconName = "osWindows"
 	IconPackage      IconName = "package"
 	IconPhone        IconName = "phone"
 	IconPin          IconName = "pin"
@@ -45,7 +51,9 @@ const (
 	IconShield       IconName = "shield"
 	IconSidebar      IconName = "sidebar"
 	IconSun          IconName = "sun"
+	IconTablet       IconName = "tablet"
 	IconTag          IconName = "tag"
+	IconUnknown      IconName = "unknown"
 	IconUnlock       IconName = "unlock"
 	IconUpdate       IconName = "update"
 	IconWarning      IconName = "warning"
@@ -116,7 +124,6 @@ type ContentKind int
 const (
 	KindText ContentKind = iota
 	KindCode
-	KindLink
 	KindImage
 	KindFile
 	KindFolder

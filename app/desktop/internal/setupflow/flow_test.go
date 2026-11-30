@@ -147,3 +147,34 @@ func TestDismissedAnnouncementsPersistence(t *testing.T) {
 		t.Fatalf("tail=%q", got[len(got)-1])
 	}
 }
+
+func TestDismissLightweightClosePromptPersistence(t *testing.T) {
+	dir := t.TempDir()
+	flow, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := flow.Complete(); err != nil {
+		t.Fatal(err)
+	}
+	if flow.State().DismissedLightweightClosePrompt {
+		t.Fatal("fresh profile should not suppress lightweight close prompt")
+	}
+	if err := flow.DismissLightweightClosePrompt(); err != nil {
+		t.Fatal(err)
+	}
+	// Idempotent second call.
+	if err := flow.DismissLightweightClosePrompt(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reopened.Required() {
+		t.Fatal("dismissing lightweight prompt lost setup completion")
+	}
+	if !reopened.State().DismissedLightweightClosePrompt {
+		t.Fatal("expected DismissedLightweightClosePrompt to persist across reopen")
+	}
+}

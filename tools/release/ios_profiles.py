@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Fetch and validate iOS production App Store profiles and ASC build identity."""
+"""Manage iOS production profiles, App Store Connect build slots and TestFlight notes."""
 
 import argparse
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -10,12 +11,16 @@ import plistlib
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlencode
 from urllib.request import Request, urlopen
 
+import prepare_release
 from mobile import METADATA, mobile_metadata
 
 ASC_API = "https://api.appstoreconnect.apple.com"
+TESTFLIGHT_LOCALES = ("en-US", "zh-Hans")
 PREFERRED_PROFILE_NAMES = {
     "": "UniClipboard App Store",
     ".Share": "UniClipboard Share App Store",
@@ -57,14 +62,17 @@ print "#{input}.#{b64.(raw)}"
     ).strip()
 
 
-def asc_get(base: str, path: str, token: str) -> dict:
+def asc_request(base: str, path: str, token: str, *, method="GET", body=None) -> dict:
     req = Request(
         base.rstrip("/") + path,
+        data=json.dumps(body).encode("utf-8") if body is not None else None,
         headers={
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
+            "Content-Type": "application/json",
             "User-Agent": "UniClipboard-Release",
         },
+        method=method,
     )
     with urlopen(req, timeout=60) as response:
         data = response.read((8 << 20) + 1)
@@ -135,7 +143,7 @@ def fetch_asc_profiles(
     app = mobile_metadata("ios", metadata_path)["application_id"]
     bundles = (app, app + ".Share", app + ".Keyboard")
     token = make_asc_jwt(key_id, issuer_id, key_path)
-    payload = asc_get(
+    payload = asc_request(
         api_base,
         "/v1/profiles?filter[profileType]=IOS_APP_STORE&filter[profileState]=ACTIVE&include=bundleId&limit=200",
         token,
@@ -196,6 +204,15 @@ def fetch_asc_profiles(
     return {"team": team, "profiles": profiles}
 
 
+def asc_app_id(base: str, bundle_id: str, token: str) -> str:
+    query = urlencode({"filter[bundleId]": bundle_id, "limit": 10})
+    apps = asc_request(base, f"/v1/apps?{query}", token)["data"]
+    matches = [item["id"] for item in apps if item["attributes"]["bundleId"] == bundle_id]
+    if len(matches) != 1:
+        raise ValueError(f"expected one App Store Connect app for bundle ID {bundle_id}")
+    return matches[0]
+
+
 def check_asc_build(
     key_id: str,
     issuer_id: str,
@@ -204,32 +221,138 @@ def check_asc_build(
     metadata_path: Path = METADATA,
 ) -> dict:
     product = mobile_metadata("ios", metadata_path)
-    app_id = product["application_id"]
+    bundle_id = product["application_id"]
     build_number = str(product["build_number"])
     token = make_asc_jwt(key_id, issuer_id, key_path)
-    apps = asc_get(api_base, f"/v1/apps?filter[bundleId]={quote(app_id, safe='')}&limit=10", token).get("data", [])
-    app_record = next(
-        (item for item in apps if (item.get("attributes") or {}).get("bundleId") == app_id),
-        None,
-    )
-    if not app_record:
-        raise ValueError(f"App Store Connect app not found for bundle ID {app_id}")
-    builds = asc_get(
+    app_id = asc_app_id(api_base, bundle_id, token)
+    builds = asc_request(
         api_base,
-        f"/v1/builds?filter[app]={quote(app_record['id'], safe='')}&filter[version]={quote(build_number, safe='')}&limit=5",
+        f"/v1/builds?filter[app]={quote(app_id, safe='')}&filter[version]={quote(build_number, safe='')}&limit=5",
         token,
     ).get("data", [])
     if builds:
         raise ValueError(
-            f"iOS build number {build_number} already exists in App Store Connect for {app_id}; bump build_number in release/products.toml"
+            f"iOS build number {build_number} already exists in App Store Connect for {bundle_id}; bump build_number in release/products.toml"
         )
-    return {"app_id": app_record["id"], "bundle_id": app_id, "build_number": product["build_number"], "available": True}
+    return {"app_id": app_id, "bundle_id": bundle_id, "build_number": product["build_number"], "available": True}
+
+
+def testflight_changelogs(root: Path, product: dict) -> dict[str, str]:
+    version, build = product["version"], product["build_number"]
+    notes = {}
+    paths = prepare_release.changelog_paths("ios", version, build)
+    for locale, path in zip(TESTFLIGHT_LOCALES, paths, strict=True):
+        body = prepare_release.assert_finalized_markdown(
+            root / path, version, build, "ios"
+        )
+        notes[locale] = prepare_release.strip_changelog_heading_markers(body)
+    return notes
+
+
+def wait_for_build(base: str, app_id: str, product: dict, token: str, wait_seconds: int) -> str:
+    version, build = product["version"], str(product["build_number"])
+    query = urlencode({
+        "filter[app]": app_id,
+        "filter[preReleaseVersion.version]": version,
+        "filter[version]": build,
+        "include": "preReleaseVersion",
+        "limit": 20,
+    })
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            payload = asc_request(base, f"/v1/builds?{query}", token)
+        except HTTPError as error:
+            if error.code != 429 and error.code < 500:
+                raise
+        except (URLError, TimeoutError):
+            pass
+        else:
+            if (payload.get("links") or {}).get("next"):
+                raise ValueError("unexpected pagination for an exact App Store Connect build")
+            trains = {
+                row["id"]
+                for row in payload.get("included", [])
+                if row["type"] == "preReleaseVersions"
+                and row["attributes"]["platform"] == "IOS"
+                and row["attributes"]["version"] == version
+            }
+            matches = [
+                row for row in payload["data"]
+                if row["attributes"]["version"] == build
+                and (row["relationships"]["preReleaseVersion"].get("data") or {}).get("id") in trains
+            ]
+            if len(matches) > 1:
+                raise ValueError(f"ambiguous App Store Connect iOS build {version} ({build})")
+            if matches:
+                state = matches[0]["attributes"]["processingState"]
+                if state == "VALID":
+                    return matches[0]["id"]
+                if state != "PROCESSING":
+                    raise ValueError(f"App Store Connect iOS build {version} ({build}) is {state}")
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError(f"App Store Connect iOS build {version} ({build}) is not ready for TestFlight notes")
+        time.sleep(min(15, remaining))
+
+
+def build_localizations(base: str, build_id: str, token: str) -> dict[str, dict]:
+    path = f"/v1/builds/{quote(build_id, safe='')}/betaBuildLocalizations?limit=200"
+    payload = asc_request(base, path, token)
+    rows = {item["attributes"]["locale"]: item for item in payload["data"]}
+    if len(rows) != len(payload["data"]) or (payload.get("links") or {}).get("next"):
+        raise ValueError("ambiguous TestFlight build localizations")
+    return rows
+
+
+def publish_testflight_notes(
+    key_id: str,
+    issuer_id: str,
+    key_path: Path,
+    repo_root: Path,
+    api_base: str,
+    wait_seconds: int,
+) -> dict:
+    product = mobile_metadata("ios", repo_root / "release/products.toml")
+    notes = testflight_changelogs(repo_root, product)
+    token = make_asc_jwt(key_id, issuer_id, key_path)
+    bundle_id = product["application_id"]
+    app_id = asc_app_id(api_base, bundle_id, token)
+    build_id = wait_for_build(api_base, app_id, product, token, wait_seconds)
+    localizations = build_localizations(api_base, build_id, token)
+    path = "/v1/betaBuildLocalizations"
+    for locale, note in notes.items():
+        resource = {"type": "betaBuildLocalizations", "attributes": {"whatsNew": note}}
+        existing = localizations.get(locale)
+        if existing is None:
+            resource["attributes"]["locale"] = locale
+            resource["relationships"] = {"build": {"data": {"type": "builds", "id": build_id}}}
+            asc_request(api_base, path, token, method="POST", body={"data": resource})
+        elif existing["attributes"].get("whatsNew") != note:
+            resource["id"] = existing["id"]
+            update_path = f"{path}/{quote(existing['id'], safe='')}"
+            asc_request(api_base, update_path, token, method="PATCH", body={"data": resource})
+
+    observed = build_localizations(api_base, build_id, token)
+    digests = {}
+    for locale, expected in notes.items():
+        if observed.get(locale, {}).get("attributes", {}).get("whatsNew") != expected:
+            raise ValueError(f"TestFlight What to Test read-back differs for {locale}")
+        digests[locale] = hashlib.sha256(expected.encode("utf-8")).hexdigest()
+    return {
+        "status": "verified",
+        "bundle_id": bundle_id,
+        "version": product["version"],
+        "build_number": product["build_number"],
+        "app_store_connect_build_id": build_id,
+        "notes_sha256": digests,
+    }
 
 
 def main():
     # Preserve backwards-compatible positional invocation:
     #   ios_profiles.py <app.mobileprovision> <share.mobileprovision> <keyboard.mobileprovision>
-    if len(sys.argv) == 4 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key"}:
+    if len(sys.argv) == 4 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key", "testflight-notes"}:
         print(json.dumps(validate_local_files(sys.argv[1:])))
         return
 
@@ -252,6 +375,15 @@ def main():
         cmd.add_argument("--api-base", default=ASC_API)
         cmd.add_argument("--metadata", type=Path, default=METADATA)
 
+    notes = sub.add_parser("testflight-notes")
+    notes.add_argument("--key-id", required=True)
+    notes.add_argument("--issuer-id", required=True)
+    notes.add_argument("--key-path", type=Path, required=True)
+    notes.add_argument("--repo-root", type=Path, default=METADATA.parents[1])
+    notes.add_argument("--api-base", default=ASC_API)
+    notes.add_argument("--wait-seconds", type=int, default=900)
+    notes.add_argument("--receipt", type=Path, required=True)
+
     args = cli.parse_args()
     if args.command == "validate":
         print(json.dumps(validate_local_files(args.profiles, args.metadata)))
@@ -267,6 +399,14 @@ def main():
         print(json.dumps(fetch_asc_profiles(args.key_id, args.issuer_id, args.key_path, args.api_base, args.metadata)))
     elif args.command == "check-build":
         print(json.dumps(check_asc_build(args.key_id, args.issuer_id, args.key_path, args.api_base, args.metadata)))
+    elif args.command == "testflight-notes":
+        if not 0 <= args.wait_seconds <= 900:
+            cli.error("--wait-seconds must be between 0 and 900")
+        receipt = publish_testflight_notes(
+            args.key_id, args.issuer_id, args.key_path, args.repo_root, args.api_base, args.wait_seconds
+        )
+        args.receipt.parent.mkdir(parents=True, exist_ok=True)
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

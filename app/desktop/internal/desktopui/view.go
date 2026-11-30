@@ -36,6 +36,7 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
+	linkPreviewRevision                 uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
@@ -118,6 +119,7 @@ type device struct {
 	reportedName string
 	deviceID     string
 	icon         desktopkit.IconName
+	deviceInfo   *engine.DeviceInfo
 	online       bool
 	lastSeen     string
 	fingerprint  string
@@ -190,6 +192,7 @@ type viewState struct {
 	backup          backupSettingsState
 	shortcuts       shortcutSettingsState
 	notifications   notificationSettingsState
+	cli             cliInstallState
 	cloud           cloudAccountState
 	relay           relaySettingsState
 
@@ -210,6 +213,7 @@ type viewState struct {
 	openURL                                                               func(string) error
 	openQuickPanel                                                        func()
 	announcement                                                          announcementState
+	lightweightClose                                                      lightweightCloseState
 	quick                                                                 *quickPanelState
 	tags                                                                  []historyTag
 	tagManager                                                            tagManagerState
@@ -282,7 +286,7 @@ func (d *viewState) view(c *ui.Context) {
 			d.sidebarHidden, d.compact = compact, compact
 		}
 		c.OnWindowShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-		if !d.quickLook && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.announcement.detailOpen && d.deviceTask == "" && d.confirm == "" && !d.about.alphaWarningOpen && !d.about.manualUpdateOpen && !d.backup.confirmOpen {
+		if !d.quickLook && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.announcement.detailOpen && d.deviceTask == "" && d.confirm == "" && !d.about.alphaWarningOpen && !d.about.manualUpdateOpen && !d.backup.confirmOpen && !d.lightweightClose.open {
 			if d.shortcutEditor.id == "" || d.page != "settings" {
 				d.bindKeyboardCommands(c)
 			}
@@ -318,6 +322,7 @@ func (d *viewState) view(c *ui.Context) {
 		d.actionResultDialog(c.Key("action-result"), k)
 		d.confirmDialog(c.Key("confirm"), k)
 		d.aboutDialogs(c.Key("about"), k)
+		d.lightweightCloseDialog(c.Key("lightweight-close"), k)
 		d.announcementDetailSheet(c.Key("announcement-detail"), k)
 		d.toasterOverlay(c, k)
 	})
@@ -352,7 +357,13 @@ func (d *viewState) sourceName(id string) string {
 }
 
 func kindName(kind desktopkit.ContentKind) string {
-	return []string{"文本", "代码", "链接", "图片", "文件", "文件夹"}[kind]
+	return [...]string{
+		desktopkit.KindText:   "文本",
+		desktopkit.KindCode:   "代码",
+		desktopkit.KindImage:  "图片",
+		desktopkit.KindFile:   "文件",
+		desktopkit.KindFolder: "文件夹",
+	}[kind]
 }
 
 func (d *viewState) filtered() []entry {

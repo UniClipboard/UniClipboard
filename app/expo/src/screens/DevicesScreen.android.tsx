@@ -22,6 +22,7 @@ import {
   Icon,
   LazyColumn,
   ListItem,
+  RNHostView,
   Row,
   Shape,
   Spacer,
@@ -40,7 +41,7 @@ import {
   weight,
   width as widthModifier,
 } from '@expo/ui/jetpack-compose/modifiers';
-import { Laptop, ShieldCheck } from 'lucide-react-native';
+import { ShieldCheck } from 'lucide-react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 
@@ -52,12 +53,15 @@ import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
+import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
 import {
+  deviceCategory,
   deviceDisplayName,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
@@ -65,10 +69,6 @@ import {
 } from '@/screens/pairing/pairingUtils';
 import { usePairingFlow } from '@/screens/pairing/usePairingFlow';
 import { SettingsSectionItem, useSettingsSectionRowColors } from '@/screens/settings/SettingsSectionItem';
-import {
-  SettingsLeadingIcon,
-  type SettingsLeadingIconTone,
-} from '@/screens/settings/android/SettingsLeadingIcon';
 import { SettingsListRow } from '@/screens/settings/android/SettingsListRow';
 import { showUnavailable } from '@/shell/notice';
 import { useMessageStore } from '@/stores/messageStore';
@@ -99,10 +99,12 @@ const ICONS = {
 
 function LocalDeviceRow({
   name,
+  deviceID,
   idLabel,
   onCopy,
 }: {
   name: string;
+  deviceID: string;
   idLabel: string;
   onCopy: () => void;
 }) {
@@ -116,7 +118,9 @@ function LocalDeviceRow({
       modifiers={[testID('devices-local-identity'), clickable(onCopy)]}
     >
       <ListItem.LeadingContent>
-        <SettingsLeadingIcon source={ICONS.phone} tone="primary" />
+        <RNHostView matchContents>
+          <DeviceAvatar deviceID={deviceID} testID="devices-local-avatar" />
+        </RNHostView>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <ComposeText>{name}</ComposeText>
@@ -143,10 +147,12 @@ function LocalDeviceRow({
 function TrustedDeviceRow({
   device,
   statusText,
+  infoLabel,
   onSelect,
 }: {
   device: EngineDevice;
   statusText: string;
+  infoLabel: string;
   onSelect: () => void;
 }) {
   const colors = useMaterialColors();
@@ -159,7 +165,6 @@ function TrustedDeviceRow({
     : kind === 'paused' || kind === 'connecting'
       ? (theme.colors.warning as string)
       : colors.outline;
-  const iconTone: SettingsLeadingIconTone = connected ? 'primary' : 'muted';
 
   return (
     <ListItem
@@ -167,7 +172,13 @@ function TrustedDeviceRow({
       modifiers={[testID(`device-${device.id}`), clickable(onSelect)]}
     >
       <ListItem.LeadingContent>
-        <SettingsLeadingIcon source={ICONS.device} tone={iconTone} />
+        <RNHostView matchContents>
+          <DeviceAvatar
+            fingerprint={device.fingerprint}
+            kind={deviceCategory(device)}
+            testID={`device-${device.id}-avatar`}
+          />
+        </RNHostView>
       </ListItem.LeadingContent>
       <ListItem.HeadlineContent>
         <ComposeText>{deviceDisplayName(device)}</ComposeText>
@@ -177,6 +188,12 @@ function TrustedDeviceRow({
           <Icon source={ICONS.status} size={8} tint={statusColor} />
           <Spacer modifiers={[widthModifier(6)]} />
           <ComposeText color={statusColor}>{statusText}</ComposeText>
+          {infoLabel ? (
+            <>
+              <Spacer modifiers={[widthModifier(6)]} />
+              <ComposeText color={colors.onSurfaceVariant}>{`· ${infoLabel}`}</ComposeText>
+            </>
+          ) : null}
         </Row>
       </ListItem.SupportingContent>
       <ListItem.TrailingContent>
@@ -501,6 +518,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
   const offlineCount = trustedDevices.length - onlineCount;
   const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
 
   return (
     <SafeAreaView
@@ -538,7 +556,12 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 <SettingsListRow
                   key={device.id}
                   testID={`pending-${device.id}`}
-                  icon={ICONS.alert}
+                  leading={
+                    <DeviceAvatar
+                      fingerprint={device.fingerprint}
+                      testID={`pending-${device.id}-avatar`}
+                    />
+                  }
                   tone="warning"
                   title={deviceDisplayName(device)}
                   description={formatFingerprintShort(device.fingerprint)}
@@ -556,6 +579,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                   key={device.id}
                   device={device}
                   statusText={pair(deviceStatusKind(device))}
+                  infoLabel={formatDeviceInfoLabel(device, pair)}
                   onSelect={() => {
                     setName(device.name || device.reported_name || '');
                     setSelectedDeviceID(device.id);
@@ -595,6 +619,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
             <SettingsSectionItem variant="grouped" title={pair('thisDevice')}>
               <LocalDeviceRow
                 name={self.name}
+                deviceID={self.id}
                 idLabel={pair('deviceID', { id: self.id })}
                 onCopy={() => {
                   void run(async () => {
@@ -675,9 +700,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         {selectedCandidate ? (
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
-              <View style={[styles.detailIcon, { backgroundColor: c.accentContainer }]}>
-                <Laptop size={22} color={c.onAccentContainer as string} />
-              </View>
+              <DeviceAvatar size={46} />
               <View style={styles.flex1}>
                 <Text style={[styles.sheetTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {selectedCandidate.name || selectedCandidate.device_id.slice(0, 8)}
@@ -724,12 +747,18 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         {trusted ? (
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
-              <View style={[styles.detailIcon, { backgroundColor: c.accentContainer }]}>
-                <Laptop size={22} color={c.onAccentContainer as string} />
-              </View>
+              <DeviceAvatar
+                fingerprint={trusted.fingerprint}
+                kind={deviceCategory(trusted)}
+                size={46}
+                testID="device-detail-avatar"
+              />
               <View style={styles.flex1}>
                 <Text style={[styles.sheetTitle, { color: c.textPrimary }]} numberOfLines={1}>
                   {deviceDisplayName(trusted)}
+                </Text>
+                <Text style={[styles.detailSub, { color: c.textSecondary }]}>
+                  {trustedInfoLabel}
                 </Text>
                 <Text style={[styles.detailSub, { color: c.textSecondary }]}>
                   {pair(deviceStatusKind(trusted))}
@@ -846,13 +875,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
-  },
-  detailIcon: {
-    width: 46,
-    height: 46,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   detailSub: {
     fontSize: 13,

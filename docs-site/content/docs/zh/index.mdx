@@ -3,9 +3,9 @@ title: 欢迎使用 UniClipboard
 description: 复制一次，在每台设备上粘贴。无需账号、无需云端的跨设备剪贴板同步。
 ---
 
-UniClipboard（命令行名 `unic`）在你的电脑之间同步剪贴板：在一台设备上复制，在另一台设备上直接粘贴。
+UniClipboard（命令行名 `unic`）在你的电脑与手机之间同步剪贴板：在一台设备上复制，在另一台设备上直接粘贴。
 
-- **跨平台**：Windows、macOS、Linux 之间同步，同一 Wi-Fi 或跨网络均可，另有命令行工具。
+- **跨平台**：支持 Windows、macOS、Linux 桌面端，iOS 与 Android 移动端，以及命令行工具，同一 Wi-Fi 或跨网络均可同步。
 - **无云端**：设备之间通过加密链路直连，无需注册，历史只保存在你自己的设备上。
 - **轻量**：后台同步服务 `unicd` 空闲时约占 14 MB 内存（macOS Apple Silicon、空历史下测得）。
 - **内容齐全**：文本、图片、文件和整个文件夹。
@@ -14,11 +14,14 @@ UniClipboard（命令行名 `unic`）在你的电脑之间同步剪贴板：在�
 UniClipboard v2 尚未发布正式安装包，目前可从源码运行。详见[安装](./getting-started/install)。
 </Callout>
 
+![UniClipboard 桌面端主界面总览：左侧边栏导航、中间剪贴板历史列表与右侧内容预览](/images/docs/overview/desktop-main-window.png)
+
 ## 快速入口
 
 <Cards>
-  <Card title="安装" href="./getting-started/install" description="获取桌面端与命令行，了解发布通道" />
+  <Card title="安装" href="./getting-started/install" description="获取桌面端、移动端与命令行，了解发布通道" />
   <Card title="快速上手" href="./getting-started/quick-start" description="三步连接第二台设备并开始同步" />
+  <Card title="移动端" href="./core-features/mobile" description="iOS 键盘与分享面板、Android 后台自动同步" />
   <Card title="同步" href="./core-features/sync" description="自动同步的内容类型与规则" />
   <Card title="快速传送" href="./core-features/quick-transfer" description="不配对，用 6 位取件码发送内容" />
   <Card title="历史与搜索" href="./core-features/history-and-search" description="用关键词、#标签、@设备、/类型查找历史" />

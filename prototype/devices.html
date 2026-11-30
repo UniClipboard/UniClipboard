@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <title>UniClipboard · 设备管理重设计原型（BoardUI v2）</title>
@@ -69,6 +69,12 @@
   --sw-off: #dcdce0;
   --sw-on-start: #2273ff;
   --sw-on-end: #144be9;
+  --cat-tile-bg: #f7f4ef;
+  --cat-tile-border: rgba(180, 140, 95, .20);
+  --badge-bg: #ffffff;
+  --badge-fg: #3a3a40;
+  --badge-border: #d4d4dc;
+  --badge-ring: var(--bg-card);
   --shadow-window: 0 24px 64px rgba(0, 0, 0, .13), 0 0 0 1px rgba(0, 0, 0, .06);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, .035);
   --shadow-popover: 0 10px 28px rgba(0, 0, 0, .12), 0 0 0 1px var(--sep);
@@ -138,6 +144,12 @@
   --seg-bg: #141417;
   --seg-sel: #2a2a2f;
   --sw-off: #3a3a40;
+  --cat-tile-bg: #26221e;
+  --cat-tile-border: rgba(232, 164, 92, .18);
+  --badge-bg: #2c2c32;
+  --badge-fg: #e4e4e9;
+  --badge-border: rgba(255, 255, 255, .18);
+  --badge-ring: var(--bg-card);
   --shadow-window: 0 28px 80px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .09);
   --shadow-card: none;
   --shadow-popover: 0 14px 36px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .11);
@@ -446,15 +458,164 @@ button { cursor: pointer; }
 .pending-meta .name { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pending-meta .sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 1px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
-/* ---- Device Icon Tile ---- */
+/* ---- Device Icon Tile & Fingerprint Cat Avatar ---- */
 .icon-tile {
-  width: 34px; height: 34px; border-radius: 9px; flex: none;
+  width: 38px; height: 38px; border-radius: 10px; flex: none;
   display: inline-flex; align-items: center; justify-content: center;
   background: var(--bg-inset); border: 1px solid var(--card-border); color: var(--icon-primary);
 }
 .inspector .icon-tile { background: var(--bg-inset-on-subtle); }
-.icon-tile.lg { width: 42px; height: 42px; border-radius: 11px; }
+.icon-tile.lg { width: 48px; height: 48px; border-radius: 12px; }
 .icon-tile.accent { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-500); }
+
+.device-avatar {
+  position: relative;
+  width: 40px; height: 40px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.device-avatar.lg { width: 50px; height: 50px; }
+.cat-tile {
+  width: 100%; height: 100%;
+  border-radius: 11px;
+  background: var(--cat-tile-bg);
+  border: 1px solid var(--cat-tile-border);
+  display: flex; align-items: center; justify-content: center;
+  overflow: hidden;
+}
+.device-avatar.lg .cat-tile { border-radius: 13px; }
+.device-avatar.accent .cat-tile {
+  border-color: var(--accent-400);
+  box-shadow: 0 0 0 2px var(--accent-100);
+}
+.cat-svg { display: block; image-rendering: pixelated; }
+
+.type-badge {
+  position: absolute;
+  right: -4px; bottom: -4px;
+  width: 19px; height: 19px;
+  border-radius: 50%;
+  background: var(--badge-bg);
+  color: var(--badge-fg);
+  border: 1px solid var(--badge-border);
+  box-shadow: 0 0 0 2px var(--badge-ring), 0 1px 2px rgba(0, 0, 0, .16);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.type-badge.unknown {
+  border-style: dashed;
+  color: var(--text-secondary);
+}
+.device-avatar.lg .type-badge {
+  width: 22px; height: 22px;
+  right: -4px; bottom: -4px;
+}
+
+.dev-card { --badge-ring: var(--bg-card); }
+.dev-card:hover { --badge-ring: var(--bg-card-hover); }
+.pending-card { --badge-ring: var(--accent-50); }
+.hero-card { --badge-ring: var(--bg-inspector-card); }
+.hero-card.accent { --badge-ring: var(--accent-50); }
+
+.dev-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.os-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3.5px;
+  padding: 0 5.5px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--bg-inset);
+  border: 1px solid var(--card-border);
+  color: var(--text-primary);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  flex: none;
+}
+.os-chip.unknown {
+  color: var(--text-tertiary);
+  border-style: dashed;
+}
+.inspector .os-chip {
+  background: var(--bg-inset-on-subtle);
+}
+.meta-dot {
+  color: var(--text-tertiary);
+  flex: none;
+}
+.meta-ellipsis {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.hero-specs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 3px;
+}
+.spec-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 6px;
+  background: var(--bg-inset-on-subtle);
+  border: 1px solid var(--card-border);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+.spec-pill.unknown {
+  border-style: dashed;
+  color: var(--text-tertiary);
+}
+.spec-pill strong {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.spec-pill.unknown strong {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+/* ---- Fingerprint Cat Summary inside Security Check ---- */
+.fp-cat-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-bottom: 4px;
+}
+.fp-cat-stage {
+  width: 72px; height: 66px;
+  border-radius: 11px;
+  background: var(--cat-tile-bg);
+  border: 1px solid var(--cat-tile-border);
+  display: flex; align-items: center; justify-content: center;
+  flex: none;
+}
+.fp-cat-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.fp-cat-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+.fp-cat-traits { font-size: 11.5px; color: var(--text-secondary); }
 
 /* ---- Device Card Grid ---- */
 .dev-grid {
@@ -785,8 +946,8 @@ button { cursor: pointer; }
   <div class="proto-group">
     <span>外观</span>
     <div class="proto-pills" id="themePills">
-      <button data-theme="light" class="active">浅色</button>
-      <button data-theme="dark">深色</button>
+      <button data-theme="light">浅色</button>
+      <button data-theme="dark" class="active">深色</button>
     </div>
   </div>
 
@@ -824,6 +985,221 @@ const IC = {
   plug: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5M9 8V2M15 8V2M18 8v5a6 6 0 0 1-12 0V8Z"/></svg>`,
   devices: `<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6M9 14v4"/><rect x="15" y="10" width="7" height="11" rx="1.5"/></svg>`
 };
+
+// Compact, high-contrast device category icons for bottom-right avatar badge (0041 finite enum)
+const CATEGORY_IC = {
+  computer: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="13" rx="2"/><path d="M8 21h8M12 16v5"/></svg>`,
+  phone: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M10.5 18.5h3"/></svg>`,
+  tablet: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2.5"/><circle cx="12" cy="18" r="1" fill="currentColor" stroke="none"/></svg>`,
+  unknown: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 9a2.7 2.7 0 1 1 4.2 2.2c-.9.6-1.7 1.2-1.7 2.3"/><circle cx="12" cy="17.8" r="1.1" fill="currentColor" stroke="none"/></svg>`
+};
+
+const CATEGORY_LABEL = {
+  computer: "电脑",
+  phone: "手机",
+  tablet: "平板",
+  unknown: "未知设备"
+};
+
+// Crisp 11px OS glyphs (0041 finite enum: windows, macos, linux, ios, android, unknown)
+const OS_IC = {
+  windows: `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><rect x="2.5" y="2.5" width="8.5" height="8.5" rx="1.2"/><rect x="13" y="2.5" width="8.5" height="8.5" rx="1.2"/><rect x="2.5" y="13" width="8.5" height="8.5" rx="1.2"/><rect x="13" y="13" width="8.5" height="8.5" rx="1.2"/></svg>`,
+  macos: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>`,
+  linux: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="m5 7 5 5-5 5M12 17h7"/></svg>`,
+  ios: `<svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor"><path d="M16.5 12.6c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3-1.7-1.3-.1-2.5.8-3.1.8-.7 0-1.7-.8-2.8-.7-1.4 0-2.7.8-3.4 2.1-1.5 2.5-.4 6.3 1 8.4.7 1 1.5 2.2 2.6 2.1 1 0 1.4-.7 2.7-.7 1.2 0 1.6.7 2.7.7 1.1 0 1.8-1 2.5-2 .8-1.2 1.1-2.3 1.1-2.4-.1 0-2.1-.8-2.1-3.4zM14.3 6.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 2-.5 2.5-1.2z"/></svg>`,
+  android: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17a7 7 0 0 1 14 0H5z"/><path d="M8.5 7.5 6.5 4.5M15.5 7.5l2-3"/><circle cx="9.5" cy="13.5" r="1" fill="currentColor" stroke="none"/><circle cx="14.5" cy="13.5" r="1" fill="currentColor" stroke="none"/></svg>`,
+  unknown: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5" stroke-dasharray="3 2.5"/><path d="M10.3 9.5a2 2 0 1 1 3 1.7c-.6.4-1.3.8-1.3 1.6"/><circle cx="12" cy="16" r=".8" fill="currentColor" stroke="none"/></svg>`
+};
+
+const OS_LABEL = {
+  windows: "Windows",
+  macos: "macOS",
+  linux: "Linux",
+  ios: "iOS",
+  android: "Android",
+  unknown: "未知系统"
+};
+
+// ---- Fingerprint Pixel Cat (0039 spec, aligned with desktopui/fingerprint_cat.go) ----
+function sha256(bytes) {
+  const Pr = [];
+  for (let n = 2; Pr.length < 64; n++) {
+    if (Pr.every(p => n % p)) Pr.push(n);
+  }
+  const fr = x => Math.floor((x - Math.floor(x)) * 4294967296);
+  const K = Pr.map(p => fr(Math.cbrt(p)));
+  const H = Pr.slice(0, 8).map(p => fr(Math.sqrt(p)));
+  const l = bytes.length;
+  const pad = new Uint8Array(((l + 9 + 63) >> 6) << 6);
+  pad.set(bytes);
+  pad[l] = 0x80;
+  const dv = new DataView(pad.buffer);
+  dv.setUint32(pad.length - 4, (l * 8) >>> 0);
+  dv.setUint32(pad.length - 8, Math.floor((l * 8) / 4294967296));
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < pad.length; o += 64) {
+    const w = new Uint32Array(64);
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const b = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + a + w[i - 7] + b) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = r(e, 6) ^ r(e, 11) ^ r(e, 25);
+      const ch = (e & f) ^ (~e & g);
+      const t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = r(a, 2) ^ r(a, 13) ^ r(a, 22);
+      const mj = (a & b) ^ (a & c) ^ (b & c);
+      const t2 = (S0 + mj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0;
+      d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => (H[i] = (H[i] + v) >>> 0));
+  }
+  const out = new Uint8Array(32);
+  H.forEach((v, i) => new DataView(out.buffer).setUint32(i * 4, v));
+  return out;
+}
+
+const CAT_TRAIT_NAMES = [
+  ["尖耳", "圆耳", "折耳", "缺口耳"],
+  ["睁眼", "眯眼", "闭眼", "眨眼"],
+  ["微笑", "张嘴", "吐舌", "直线嘴"],
+  ["竖尾", "平尾", "卷尾", "短尾"],
+  ["无配饰", "铃铛", "围巾", "领结"]
+];
+
+const CAT_COL = {
+  c: "#e8a45c", d: "#c9803a", i: "#2a2330", p: "#f4a6b7",
+  w: "#ffffff", y: "#f5c518", r: "#e5484d", b: "#3e7bfa", v: "#8e4ec6"
+};
+
+const _catFeatureCache = new Map();
+function catFeaturesOf(fp) {
+  if (_catFeatureCache.has(fp)) return _catFeatureCache.get(fp);
+  const hex = String(fp || "").replace(/\s+/g, "");
+  const b = new Uint8Array(16);
+  for (let i = 0; i < 16; i++) b[i] = parseInt(hex.substr(i * 2, 2), 16) || 0;
+  const pre = new TextEncoder().encode("unic/fingerprint-cat/v1");
+  const inp = new Uint8Array(pre.length + 1 + 16);
+  inp.set(pre);
+  inp.set(b, pre.length + 1);
+  const d = sha256(inp);
+  const f = [(d[0] >> 6) & 3, (d[0] >> 4) & 3, (d[0] >> 2) & 3, d[0] & 3, (d[1] >> 6) & 3];
+  _catFeatureCache.set(fp, f);
+  return f;
+}
+
+function catTraitSummary(fp) {
+  const f = catFeaturesOf(fp);
+  return CAT_TRAIT_NAMES.map((v, i) => v[f[i]]).join(" · ");
+}
+
+function catSVG(fp, size = 34) {
+  const f = catFeaturesOf(fp);
+  const W = 20, Hh = 18;
+  const g = Array.from({ length: Hh }, () => Array(W).fill(null));
+  const px = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < Hh) g[y][x] = c; };
+  const R = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); };
+  const M = (x, y, w, h, c) => { R(x, y, w, h, c); R(W - x - w, y, w, h, c); };
+
+  // Tail
+  [
+    () => { R(16, 5, 2, 12, "c"); R(15, 15, 1, 2, "c"); },
+    () => { R(15, 14, 5, 2, "c"); },
+    () => { R(15, 15, 4, 2, "c"); R(18, 11, 2, 5, "c"); R(16, 11, 3, 2, "c"); },
+    () => { R(15, 15, 2, 2, "c"); }
+  ][f[3]]();
+
+  // Body & Head
+  R(5, 12, 10, 6, "c");
+  R(5, 17, 10, 1, "d");
+  R(4, 4, 12, 8, "c");
+
+  // Ears
+  [
+    () => { M(4, 3, 4, 1, "c"); M(4, 2, 3, 1, "c"); M(4, 1, 2, 1, "c"); M(4, 0, 1, 1, "c"); M(5, 2, 1, 2, "p"); },
+    () => { M(5, 0, 2, 1, "c"); M(4, 1, 4, 3, "c"); M(5, 2, 2, 1, "p"); },
+    () => { M(4, 3, 4, 1, "c"); M(3, 2, 5, 1, "c"); M(2, 1, 3, 1, "c"); M(2, 2, 1, 1, "c"); M(5, 2, 1, 1, "p"); },
+    () => { M(4, 0, 1, 1, "c"); M(6, 0, 1, 1, "c"); M(4, 1, 4, 3, "c"); M(5, 2, 2, 1, "p"); }
+  ][f[0]]();
+
+  // Eyes
+  const eo = x => { R(x, 6, 2, 3, "i"); px(x, 6, "w"); };
+  const ec = x => { px(x - 1, 6, "i"); px(x, 7, "i"); px(x + 1, 7, "i"); px(x + 2, 6, "i"); };
+  [
+    () => { eo(6); eo(12); },
+    () => { R(5, 7, 4, 1, "i"); R(11, 7, 4, 1, "i"); },
+    () => { ec(6); ec(12); },
+    () => { eo(6); ec(12); }
+  ][f[1]]();
+
+  // Nose & Mouth
+  R(9, 8, 2, 1, "p");
+  [
+    () => { px(7, 9, "i"); px(12, 9, "i"); R(8, 10, 4, 1, "i"); },
+    () => { R(8, 9, 4, 3, "i"); R(9, 11, 2, 1, "p"); },
+    () => { px(7, 9, "i"); px(12, 9, "i"); R(8, 10, 4, 1, "i"); R(9, 11, 2, 1, "p"); },
+    () => { R(8, 10, 4, 1, "i"); }
+  ][f[2]]();
+
+  // Accessory
+  [
+    () => {},
+    () => { R(6, 12, 8, 1, "r"); R(9, 13, 2, 2, "y"); px(9, 13, "w"); },
+    () => { R(5, 12, 10, 2, "b"); R(12, 14, 2, 3, "b"); },
+    () => { R(7, 12, 2, 2, "v"); R(11, 12, 2, 2, "v"); R(9, 12, 2, 2, "r"); }
+  ][f[4]]();
+
+  let rects = "";
+  for (let y = 0; y < Hh; y++) {
+    for (let x = 0; x < W; x++) {
+      const c = g[y][x];
+      if (c) rects += `<rect x="${x}" y="${y}" width="1.04" height="1.04" fill="${CAT_COL[c]}"/>`;
+    }
+  }
+  const h = Math.round((size * 20) / 22);
+  const alt = "设备指纹小猫：" + catTraitSummary(fp);
+  return `<svg class="cat-svg" role="img" aria-label="${esc(alt)}" width="${size}" height="${h}" viewBox="-1 -1 22 20" shape-rendering="crispEdges">${rects}</svg>`;
+}
+
+function renderDeviceAvatar({ fp, category = null, lg = false, accent = false }) {
+  const catSize = lg ? 40 : 32;
+  const hasCat = category !== null && category !== undefined;
+  const catKey = hasCat && CATEGORY_IC[category] ? category : "unknown";
+  const catLabel = hasCat ? (CATEGORY_LABEL[catKey] || "未知设备") : "";
+  const badgeHtml = hasCat
+    ? `<span class="type-badge ${catKey === "unknown" ? "unknown" : ""}" title="${esc(catLabel)}">${CATEGORY_IC[catKey]}</span>`
+    : "";
+  const titleText = hasCat
+    ? `${catLabel} · ${catTraitSummary(fp)}`
+    : catTraitSummary(fp);
+  return `
+    <div class="device-avatar ${lg ? "lg" : ""} ${accent ? "accent" : ""}" title="${esc(titleText)}">
+      <div class="cat-tile">${catSVG(fp, catSize)}</div>
+      ${badgeHtml}
+    </div>
+  `;
+}
+
+function renderOsChip(os) {
+  const key = OS_IC[os] ? os : "unknown";
+  const label = OS_LABEL[key] || "未知系统";
+  return `<span class="os-chip ${key === "unknown" ? "unknown" : ""}" title="操作系统：${esc(label)}">${OS_IC[key]}<span>${esc(label)}</span></span>`;
+}
+
+function renderHeroDeviceSpecs(category, os) {
+  const catKey = CATEGORY_IC[category] ? category : "unknown";
+  const osKey = OS_IC[os] ? os : "unknown";
+  return `
+    <div class="hero-specs">
+      <span class="spec-pill ${catKey === "unknown" ? "unknown" : ""}" title="设备类别">${CATEGORY_IC[catKey]}<span>类别</span><strong>${esc(CATEGORY_LABEL[catKey])}</strong></span>
+      <span class="spec-pill ${osKey === "unknown" ? "unknown" : ""}" title="操作系统">${OS_IC[osKey]}<span>系统</span><strong>${esc(OS_LABEL[osKey])}</strong></span>
+    </div>
+  `;
+}
 
 // ---- Helper Functions ----
 const esc = s => String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
@@ -868,7 +1244,8 @@ function buildPreset(name) {
       id: "d-win",
       userName: "办公室台式机",
       reportedName: "DESKTOP-8K2F1",
-      icon: "desktop",
+      category: "computer",
+      os: "windows",
       fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
       lastSeen: "2 分钟前",
       bindings: [
@@ -880,7 +1257,8 @@ function buildPreset(name) {
       id: "d-linux",
       userName: "",
       reportedName: "Fedora 工作站",
-      icon: "laptop",
+      category: "computer",
+      os: "linux",
       fingerprint: "1C77 90AE 5B24 E6F1 03D9 A78B 4C52 8E10",
       lastSeen: "18 分钟前",
       bindings: [
@@ -892,7 +1270,8 @@ function buildPreset(name) {
       id: "d-phone",
       userName: "我的手机",
       reportedName: "Pixel 9 Pro",
-      icon: "phone",
+      category: "phone",
+      os: "android",
       fingerprint: "5D08 AA13 7E42 9B6C F1D4 30E7 82A5 C619",
       lastSeen: "3 小时前",
       bindings: [
@@ -900,10 +1279,23 @@ function buildPreset(name) {
       ]
     },
     {
+      id: "d-ipad",
+      userName: "书房 iPad",
+      reportedName: "iPad Air",
+      category: "tablet",
+      os: "ios",
+      fingerprint: "7F21 B8C4 3E90 61A5 D402 9C18 4A6E 0B73",
+      lastSeen: "12 分钟前",
+      bindings: [
+        { id: "b6", instanceId: "builtin.tailcat", impl: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "connected", lastActive: "12 分钟前", lastError: "" }
+      ]
+    },
+    {
       id: "d-spare",
-      userName: "备机 Mac mini",
-      reportedName: "Mac-mini.local",
-      icon: "desktop",
+      userName: "旧版备机",
+      reportedName: "unic-legacy-node",
+      category: "unknown",
+      os: "unknown",
       fingerprint: "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
       lastSeen: "5 天前",
       bindings: []
@@ -973,7 +1365,7 @@ function buildPreset(name) {
     preset: name,
     globalSync: true,
     restartRequired: false,
-    local: { id: "local", name: "MacBook Pro (本机)", deviceId: "m7x4q9k2p8n3v5w1r6y0t2h8c4", icon: "laptop" },
+    local: { id: "local", name: "MacBook Pro (本机)", deviceId: "m7x4q9k2p8n3v5w1r6y0t2h8c4", fingerprint: "3B91 C4E0 7A28 F512 6D04 8E3A B17C 29F6", category: "computer", os: "macos" },
     backends,
     devices,
     channels,
@@ -1213,7 +1605,7 @@ function renderCanvas() {
           : `${p.name} 请求加入同步网络`;
         return `
           <div class="pending-card ${isSel ? "selected" : ""}" data-act="select" data-id="${esc(selId)}">
-            <div class="icon-tile accent">${IC[p.icon] || IC.desktop}</div>
+            ${renderDeviceAvatar({ fp: p.fingerprint, category: p.isExistingDevice ? (S.devices.find(d => d.id === p.id)?.category || "unknown") : null, accent: true })}
             <div class="pending-meta">
               <div class="name">${esc(title)}</div>
               <div class="sub">
@@ -1235,10 +1627,14 @@ function renderCanvas() {
   const localCard = `
     <div class="dev-card ${S.selected === "local" ? "selected" : ""}" data-act="select" data-id="local">
       <div class="dev-card-top">
-        <div class="icon-tile">${IC[S.local.icon]}</div>
+        ${renderDeviceAvatar({ fp: S.local.fingerprint, category: S.local.category })}
         <div class="dev-card-info">
           <div class="dev-card-name">${esc(S.local.name)}</div>
-          <div class="dev-card-sub">当前设备</div>
+          <div class="dev-meta-line">
+            ${renderOsChip(S.local.os)}
+            <span class="meta-dot">·</span>
+            <span class="meta-ellipsis">当前设备</span>
+          </div>
         </div>
         ${renderPill("本机", "pos")}
       </div>
@@ -1256,10 +1652,14 @@ function renderCanvas() {
     return `
       <div class="dev-card ${S.selected === d.id ? "selected" : ""} ${dim ? "dim" : ""}" data-act="select" data-id="${esc(d.id)}">
         <div class="dev-card-top">
-          <div class="icon-tile">${IC[d.icon] || IC.desktop}</div>
+          ${renderDeviceAvatar({ fp: d.fingerprint, category: d.category })}
           <div class="dev-card-info">
             <div class="dev-card-name">${esc(deviceDisplayName(d))}</div>
-            <div class="dev-card-sub">${esc(deviceSubtitle(d))}</div>
+            <div class="dev-meta-line">
+              ${renderOsChip(d.os)}
+              <span class="meta-dot">·</span>
+              <span class="meta-ellipsis">${esc(deviceSubtitle(d))}</span>
+            </div>
           </div>
           ${renderPill(st.text, st.tone)}
         </div>
@@ -1364,14 +1764,17 @@ function renderInspector() {
     return `
       <div class="inspector">
         <div class="hero-card">
-          <div class="icon-tile lg">${IC[S.local.icon]}</div>
+          ${renderDeviceAvatar({ fp: S.local.fingerprint, category: S.local.category, lg: true })}
           <div class="hero-meta">
             <div class="hero-name-row">
               <span class="hero-name">${esc(S.local.name)}</span>
               <button class="btn subtle icon-only" data-act="start-rename" title="重命名本机">${IC.edit}</button>
             </div>
-            <div class="hero-sub">当前设备</div>
-            <div style="margin-top:2px">${renderPill("本机", "pos")}</div>
+            <div class="row-gap" style="margin-top:1px">
+              ${renderPill("本机", "pos")}
+              <span class="footnote">当前设备</span>
+            </div>
+            ${renderHeroDeviceSpecs(S.local.category, S.local.os)}
           </div>
         </div>
         ${S.renaming ? `
@@ -1422,10 +1825,10 @@ function renderInspector() {
     return `
       <div class="inspector">
         <div class="hero-card accent">
-          <div class="icon-tile lg accent">${IC[p.icon] || IC.desktop}</div>
+          ${renderDeviceAvatar({ fp: p.fingerprint, category: null, lg: true, accent: true })}
           <div class="hero-meta">
             <div class="hero-name">${esc(p.name)}</div>
-            <div class="hero-sub">${esc(p.via)}</div>
+            <div class="hero-sub">${esc(p.via)} · 批准后自动同步设备类别与系统</div>
             <div style="margin-top:2px">${renderPill("新设备请求加入", "info")}</div>
           </div>
         </div>
@@ -1446,8 +1849,15 @@ function renderInspector() {
         <div class="sec">
           <div class="sec-title">安全核对（设备指纹）</div>
           <div class="fp-box">
+            <div class="fp-cat-row">
+              <div class="fp-cat-stage">${catSVG(p.fingerprint, 56)}</div>
+              <div class="fp-cat-meta">
+                <div class="fp-cat-title">和对方屏幕上的猫一样吗？</div>
+                <div class="fp-cat-traits">${esc(catTraitSummary(p.fingerprint))}</div>
+              </div>
+            </div>
             ${renderFingerprintGrid(p.fingerprint)}
-            <div class="footnote">仅当对方屏幕上显示完全相同的 8 组指纹时，才点击接受。</div>
+            <div class="footnote">仅当对方屏幕上显示完全相同的配对小猫与 8 组指纹时，才点击接受。</div>
           </div>
         </div>
         <div class="row-gap">
@@ -1557,7 +1967,7 @@ function renderInspector() {
   return `
     <div class="inspector">
       <div class="hero-card">
-        <div class="icon-tile lg">${IC[d.icon] || IC.desktop}</div>
+        ${renderDeviceAvatar({ fp: d.fingerprint, category: d.category, lg: true })}
         <div class="hero-meta">
           <div class="hero-name-row">
             <span class="hero-name">${esc(deviceDisplayName(d))}</span>
@@ -1568,6 +1978,7 @@ function renderInspector() {
             ${renderPill(st.text, st.tone)}
             ${d.lastSeen ? `<span class="footnote">最近活动 ${esc(d.lastSeen)}</span>` : ""}
           </div>
+          ${renderHeroDeviceSpecs(d.category, d.os)}
         </div>
       </div>
 
@@ -1653,9 +2064,18 @@ function renderInspector() {
       <div class="sec">
         <div class="sec-head">
           <span class="sec-title">安全核对（设备指纹）</span>
-          <button class="btn xs subtle" data-act="copy-text" data-val="${esc(d.fingerprint)}" data-msg="已复制设备指纹">${IC.copy} 复制</button>
         </div>
         <div class="fp-box">
+          <div class="fp-cat-row">
+            <div class="fp-cat-stage">${catSVG(d.fingerprint, 56)}</div>
+            <div class="fp-cat-meta">
+              <div class="fp-cat-title">设备配对小猫</div>
+              <div class="fp-cat-traits">${esc(catTraitSummary(d.fingerprint))}</div>
+              <div>
+                <button class="btn xs subtle" style="margin-left:-8px" data-act="copy-text" data-val="${esc(d.fingerprint)}" data-msg="已复制设备指纹">${IC.copy} 复制</button>
+              </div>
+            </div>
+          </div>
           ${renderFingerprintGrid(d.fingerprint)}
         </div>
       </div>
@@ -2015,7 +2435,8 @@ function approvePendingById(pid) {
       id: newId,
       userName: "",
       reportedName: p.name,
-      icon: p.icon || "desktop",
+      category: p.category || "unknown",
+      os: p.os || "unknown",
       fingerprint: p.fingerprint,
       lastSeen: "刚刚",
       bindings: newBindings
@@ -2342,6 +2763,14 @@ document.getElementById("btnReset").addEventListener("click", () => {
   document.getElementById("chkRestart").checked = false;
   render();
 });
+
+const _q = new URLSearchParams(location.search);
+if (_q.get("theme") === "light" || _q.get("theme") === "dark") {
+  const t = _q.get("theme");
+  document.documentElement.setAttribute("data-theme", t);
+  document.querySelectorAll("#themePills button").forEach(x => x.classList.toggle("active", x.dataset.theme === t));
+}
+if (_q.get("select")) S.selected = _q.get("select");
 
 render();
 </script>

@@ -8,7 +8,7 @@ import (
 
 // iconGlyph maps application semantics to the finite official Remix vocabulary.
 var iconGlyph = map[IconName]string{
-	IconAdd: "plus", IconBack: "chevronLeft", IconChat: "message",
+	IconAdd: "plus", IconBack: "chevronLeft", IconChat: "message", IconCheck: "check",
 	IconChevronDown: "chevronDown", IconChevronRight: "chevronRight", IconCopy: "copy",
 	IconMaximize: "maximize",
 	IconDelete:   "trash", IconDesktop: "desktop", IconDevices: "devices", IconDismiss: "close",
@@ -16,9 +16,10 @@ var iconGlyph = map[IconName]string{
 	IconGlobe: "globe", IconGrid: "grid", IconHistory: "history", IconInfo: "info", IconKeyboard: "keyboard",
 	IconList: "list", IconLock: "lock", IconMerge: "merge", IconMoon: "moon", IconMore: "more",
 	IconPackage: "box", IconPhone: "phone", IconPin: "pin", IconQuickPanel: "flash", IconRemove: "minus",
+	IconOSAndroid: "osAndroid", IconOSiOS: "osIOS", IconOSLinux: "osLinux", IconOSMacOS: "osMacOS", IconOSWindows: "osWindows",
 	IconRetry: "retry", IconSearch: "search", IconSend: "arrowRight", IconSettings: "gear",
-	IconShield: "shield", IconSidebar: "sidebar", IconSun: "sun", IconTag: "tag",
-	IconUnlock: "lockOpen", IconUpdate: "arrowUpCircle", IconWarning: "warning",
+	IconShield: "shield", IconSidebar: "sidebar", IconSun: "sun", IconTablet: "tablet", IconTag: "tag",
+	IconUnknown: "unknown", IconUnlock: "lockOpen", IconUpdate: "arrowUpCircle", IconWarning: "warning",
 }
 
 var iconOnce sync.Once

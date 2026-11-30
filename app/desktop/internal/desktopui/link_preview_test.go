@@ -51,7 +51,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				ID:     "l-og",
 				Title:  "https://docs.unic.example/guide/enricher",
 				Text:   "https://docs.unic.example/guide/enricher",
-				Kind:   desktopkit.KindLink,
+				Kind:   desktopkit.KindText,
 				Source: "local",
 				Date:   "今天 17:40",
 				Tags:   []string{"builtin:link"},
@@ -60,7 +60,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				ID:     "l-text-only",
 				Title:  "https://blog.unic.example/notes",
 				Text:   "https://blog.unic.example/notes",
-				Kind:   desktopkit.KindLink,
+				Kind:   desktopkit.KindText,
 				Source: "local",
 				Date:   "今天 17:39",
 				Tags:   []string{"builtin:link"},
@@ -69,7 +69,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 				ID:     "l-fallback",
 				Title:  "https://plain.unic.example/raw",
 				Text:   "https://plain.unic.example/raw",
-				Kind:   desktopkit.KindLink,
+				Kind:   desktopkit.KindText,
 				Source: "local",
 				Date:   "今天 17:38",
 				Tags:   []string{"builtin:link"},
@@ -106,7 +106,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 			}{
 				{id: "l-og", wantText: "异步历史富化能力（Enricher）指南"},
 				{id: "l-text-only", wantText: "无封面图链接预览卡片"},
-				{id: "l-fallback", wantText: "plain.unic.example"},
+				{id: "l-fallback", wantText: "https://plain.unic.example/raw"},
 			} {
 				desk.d.selected = tc.id
 				desk.d.list.Select(tc.id)

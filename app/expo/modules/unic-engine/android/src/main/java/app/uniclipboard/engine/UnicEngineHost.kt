@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
@@ -411,6 +412,20 @@ internal object UnicEngineHost {
     shutdownEngineInternal()
   }
 
+  private fun resolveAndroidDeviceKind(app: Context): String {
+    val config = app.resources?.configuration ?: return "unknown"
+    val uiModeType = config.uiMode and Configuration.UI_MODE_TYPE_MASK
+    if (uiModeType != Configuration.UI_MODE_TYPE_NORMAL) {
+      return "unknown"
+    }
+    val swDp = config.smallestScreenWidthDp
+    return when {
+      swDp >= 600 -> "tablet"
+      swDp > 0 -> "phone"
+      else -> "unknown"
+    }
+  }
+
   private fun startNewEngineInternal(
     app: Context,
     dataDir: String,
@@ -421,6 +436,12 @@ internal object UnicEngineHost {
       .put("data_dir", dataDir)
       .put("cache_dir", cacheDir)
       .put("device_name", deviceName)
+      .put(
+        "device_info",
+        JSONObject()
+          .put("kind", resolveAndroidDeviceKind(app))
+          .put("os", "android"),
+      )
       .put(
         "host_capabilities",
         JSONObject()

@@ -8,6 +8,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui/preview"
+	"github.com/uniclipboard/unic/engine"
 )
 
 // NewPreview renders caller-supplied data without starting a service or loading fixtures.
@@ -64,9 +65,18 @@ func NewPreview(data preview.Desktop) *Desktop {
 		}
 	}
 	for _, v := range data.Devices {
+		var info *engine.DeviceInfo
+		if v.DeviceInfo != nil {
+			norm := engine.NormalizeDeviceInfo(*v.DeviceInfo)
+			info = &norm
+		}
+		icon := v.Icon
+		if info != nil && (icon == "" || icon == desktopkit.IconDesktop) {
+			icon = deviceKindIcon(info)
+		}
 		item := device{
 			id: v.ID, name: v.Name, userName: v.UserName, reportedName: v.ReportedName,
-			deviceID: v.DeviceID, icon: v.Icon, online: v.Online, lastSeen: v.LastSeen,
+			deviceID: v.DeviceID, icon: icon, deviceInfo: info, online: v.Online, lastSeen: v.LastSeen,
 			fingerprint: v.Fingerprint,
 		}
 		for _, b := range v.Bindings {

@@ -505,8 +505,8 @@ func (k Kit) gridImageBody(c *ui.Context, it GridItem) {
 func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 	body := ui.Column(c.Key("body")).Grow(1).Basis(0).MinHeight(0).Padding(3, 11, 4, 11).Gap(4).Clip()
 	body.Children(func() {
-		switch it.Kind {
-		case KindCode:
+		switch {
+		case it.Kind == KindCode:
 			ui.Box(c.Key("code")).Grow(1).MinHeight(0).Radius(8).Clip().Background(k.Color(k.codeBgToken())).Padding(8, 10).Children(func() {
 				k.HighlightedText(c, it.Text, it.Highlight, HighlightTextProps{
 					FontSize:  11,
@@ -516,7 +516,7 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 					OnDark:    true,
 				})
 			})
-		case KindLink:
+		case it.LinkTitle != "" || it.LinkDescription != "":
 			host, path := splitLinkPreview(it.Text)
 			siteLabel := it.LinkSite
 			if siteLabel == "" {
@@ -548,7 +548,7 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 							})
 						}
 						if siteLabel != "" || it.LinkFavicon != nil {
-							bg, fg := k.gridKindTint(KindLink)
+							bg, fg := k.TagTint("blue")
 							ui.Row(c.Key("host")).Gap(5).AlignItems(ui.Center).Children(func() {
 								if it.LinkFavicon != nil {
 									ui.Image(c.Key("fav"), it.LinkFavicon).Size(12, 12).Radius(3).Shrink(0).Fit(ui.Contain).Label(siteLabel)
@@ -564,13 +564,20 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 								}).MinWidth(0)
 							})
 						}
+						if it.LinkDescription != "" {
+							k.HighlightedText(c.Key("description"), it.LinkDescription, it.Highlight, HighlightTextProps{
+								FontSize:   10.5,
+								TextColor:  k.Color("text-secondary"),
+								SingleLine: true,
+							})
+						}
 					})
 				})
 				break
 			}
 			linkCard.Padding(8, 10).Justify(ui.SpaceBetween).Gap(3).Children(func() {
 				if siteLabel != "" || it.LinkFavicon != nil {
-					bg, fg := k.gridKindTint(KindLink)
+					bg, fg := k.TagTint("blue")
 					ui.Row(c.Key("host")).Gap(6).AlignItems(ui.Center).Children(func() {
 						if it.LinkFavicon != nil {
 							ui.Image(c.Key("fav"), it.LinkFavicon).Size(15, 15).Radius(4).Shrink(0).Fit(ui.Contain).Label(siteLabel)
@@ -611,7 +618,7 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 					SingleLine: true,
 				})
 			})
-		case KindFile, KindFolder:
+		case it.Kind == KindFile || it.Kind == KindFolder:
 			if it.Title != "" {
 				k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
 					FontSize:   12.5,
@@ -713,8 +720,6 @@ func (k Kit) gridKindTint(kind ContentKind) (bg, ink ui.Color) {
 	switch kind {
 	case KindCode:
 		return k.TagTint("purple")
-	case KindLink:
-		return k.TagTint("blue")
 	case KindImage:
 		return k.TagTint("green")
 	case KindFile:
@@ -756,8 +761,6 @@ func defaultKindLabel(kind ContentKind) string {
 	switch kind {
 	case KindCode:
 		return "Code"
-	case KindLink:
-		return "Link"
 	case KindImage:
 		return "Image"
 	case KindFile:

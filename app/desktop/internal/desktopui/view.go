@@ -33,6 +33,7 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
+	linkPreviewRevision                 uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
@@ -352,7 +353,13 @@ func (d *viewState) sourceName(id string) string {
 }
 
 func kindName(kind desktopkit.ContentKind) string {
-	return []string{"文本", "代码", "链接", "图片", "文件", "文件夹"}[kind]
+	return [...]string{
+		desktopkit.KindText:   "文本",
+		desktopkit.KindCode:   "代码",
+		desktopkit.KindImage:  "图片",
+		desktopkit.KindFile:   "文件",
+		desktopkit.KindFolder: "文件夹",
+	}[kind]
 }
 
 func (d *viewState) filtered() []entry {

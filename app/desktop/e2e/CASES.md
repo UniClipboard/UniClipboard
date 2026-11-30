@@ -28,6 +28,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
+| [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
@@ -709,6 +710,20 @@ ui-wait listItem '收藏验证：保留这条记录'
 ui-wait listItem '普通记录：仍在全部项目中'
 ```
 
+## history-link-preview
+
+History link preview from live data
+
+Steps: Run an isolated service with Smart Preview code pointed at a gated HTTP fixture. Submit a bare URL, open its detail, release the page response, and inspect the updated list and grid. Submit ordinary text containing the same URL.
+
+Expected: The URL initially displays as plain text. After enrichment the same text item gains a link preview in list and grid without rereading the original content. Text containing a URL retains its original presentation.
+
+Forbidden: A link card without an annotation, a stale selected preview after annotation completion, a missing cover, an original content reread, or conversion of mixed text into a link card.
+
+```text
+acceptance desktopui history-link-preview
+```
+
 ## history-search-copy
 
 Search and copy real history through the native desktop
@@ -1366,9 +1381,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; inspect state, pixels and bounds in both schemes at 1x/2x.
+Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Hover does not change the filter; one selected row; different state paint; 12-DIP gutter; footer stays reachable.
+Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 

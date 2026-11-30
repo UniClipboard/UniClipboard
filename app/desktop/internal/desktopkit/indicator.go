@@ -135,8 +135,6 @@ func (k Kit) kindColors(kind ContentKind) (bg, ink ui.Color) {
 		}
 
 		return k.Color("accent-950"), k.Color("text-white")
-	case KindLink:
-		return k.TagTint("blue")
 	case KindFolder:
 		return k.TagTint("purple")
 	case KindFile, KindImage:
@@ -150,8 +148,6 @@ func kindIcon(kind ContentKind) IconName {
 	switch kind {
 	case KindCode:
 		return IconCode
-	case KindLink:
-		return IconLink
 	case KindImage:
 		return IconImage
 	case KindFile:

@@ -1,0 +1,96 @@
+---
+title: Mobile (iOS & Android)
+description: Use UniClipboard on iPhone, iPad, and Android—iOS keyboard live sync and Share Sheet, Android background clipboard access methods, media sending, and migration.
+---
+
+The UniClipboard mobile app (iOS and Android) embeds the full sync engine with a local SQLite history database on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted links.
+
+## Key Capabilities
+
+- **Local History & Search**: Browse synced and locally saved text, links, images, files, and directories (up to 200 entries in the directory viewer) with keyword search, tag filters, and multi-selection.
+- **Send Directly**: Tap the `+` menu to take a photo with the camera, pick images from your photo library, or choose files from the system document picker.
+- **Device Pairing & Verification**: Generate or enter 6-digit pairing codes, scan QR codes, and verify fingerprints before approving devices.
+- **Export & Share**: Export images and files from history details, open `http(s)` links, or invoke the system share sheet.
+- **Storage & Diagnostics**: Manage cache limits, clear local image preview caches, or import v1 history under **Settings → Storage**; control telemetry and export redacted local diagnostic logs under **Settings → Diagnostic logs**.
+- **Cloud & Hybrid Relay**: Sign in to UniClipboard Cloud at the top of **Settings** for zero-wait, zero-knowledge E2EE temporary relay, or configure a self-hosted relay URL under **Settings → Advanced Network → Hybrid Relay**. See [Hybrid Relay & Self-Hosting](./hybrid-relay).
+
+<Callout type="info">
+The [Plugin Marketplace](../plugins/marketplace) is currently available on Desktop only and is not yet supported on mobile.
+</Callout>
+
+## iOS Highlights
+
+Because iOS restricts background execution and clipboard reads, UniClipboard provides three complementary ways to work smoothly:
+
+### 1. Paste Without Repeated Prompts (iOS 16+)
+
+By default, iOS asks for confirmation every time an app reads the clipboard after you switch back to it. Trigger a prompt once in **Settings → Clipboard Access**, or allow it permanently in system settings:
+
+- Path: **Settings → Apps → Unic → Paste from Other Apps → Allow** (on iOS 17 and earlier, Unic appears near the bottom of the main Settings list).
+
+### 2. Unic Keyboard Extension (Live Sync While Active)
+
+Switch to the Unic keyboard in any text field to view and tap synced items to paste. When **Allow Full Access** is enabled, the keyboard also performs **live two-way sync while open**:
+
+- **Auto-capture & send**: While the keyboard is open, it automatically reads new text and images from the system clipboard, saves them to local history, and sends them to online paired devices (it only reads the clipboard while open and never logs external keystrokes).
+- **Live receive**: Incoming text or images from other devices refresh the keyboard list in real time and are written automatically to the iOS system clipboard.
+
+<Steps>
+<Step>
+### Add the Unic Keyboard
+
+Open **Settings → Apps → Unic → Keyboards** (or **Settings → General → Keyboard → Keyboards → Add New Keyboard**) and add **Unic**.
+</Step>
+<Step>
+### Enable Allow Full Access
+
+Turn on **Allow Full Access** for the Unic keyboard so it can access shared storage and sync over the network.
+</Step>
+<Step>
+### Switch and Try It
+
+Long-press the globe key in any text field and choose **Unic**. In the app's **Settings → Keyboard**, you can check the 3-step setup status, toggle **Auto-read and sync clipboard**, and configure key click sounds and haptics.
+</Step>
+</Steps>
+
+### 3. System Share Sheet (Share Extension)
+
+Tap **Share** in any app and choose **Unic** to send text, links, images, or files directly to selected paired devices without copying first.
+
+- Unic appears in the Share Sheet automatically after installation. You can follow the guide in **Settings → Share** to pin Unic to Favorites at the front of the share row.
+
+## Android Highlights
+
+### Background Auto-Sync
+
+On Android, enable background sending and receiving in **Settings → Background Auto-Sync** and complete the guided system permissions:
+
+- **Persistent background service notification**: Improves background service stability.
+- **Ignore battery optimizations**: Prevents power-saving modes from interrupting background sync.
+- **Continue background sync on mobile data**: When turned off, background sync runs only on Wi-Fi.
+- **Background download / Background upload**: Independently control background auto-receive and auto-upload directions.
+
+### Background Clipboard Access Methods
+
+Android restricts background apps from reading the clipboard directly. Choose the detection method that fits your setup in **Settings → Background Auto-Sync → Background Access Method**:
+
+| Method | Experience & Trade-offs | Requirements |
+|---|---|---|
+| **Shizuku** (Recommended) | Event-driven, smoothest experience, no floating overlay; can also lift OEM restrictions (e.g. MIUI) via Shizuku | Install, start, and grant Shizuku permission on the phone (typically needs restarting after device reboot) |
+| **ADB Events** | Reads only after a copy event; low interference and battery-friendly | Run a one-time `adb` command from a computer and grant overlay permission (must be re-run after reinstalling the app) |
+| **Periodic Polling** | No computer required; checks every second by briefly taking focus | Overlay permission only; can interrupt typing, dismiss the keyboard, or disturb full-screen apps (best for quick trials) |
+
+### In-App Updates
+
+Android APK builds installed from GitHub Releases include a built-in updater under **Settings → About** that checks `stable` / `alpha` channel metadata, verifies the downloaded APK's SHA-256 digest natively, and launches the system installer.
+
+## Background Suspension & Offline Delivery
+
+Mobile operating systems (especially iOS) suspend apps shortly after they move to the background, pausing active P2P connections. To send content from a computer to an offline or backgrounded phone with zero wait (picked up automatically when you open the app or the iOS keyboard), enable [Hybrid Relay](./hybrid-relay).
+
+## Related Pages
+
+- [Installation](../getting-started/install)
+- [Devices & Pairing](./devices)
+- [Clipboard Sync](./sync)
+- [Migrating from v1](../migration/v1-to-v2)

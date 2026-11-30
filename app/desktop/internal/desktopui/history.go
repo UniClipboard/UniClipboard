@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"mime"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -52,15 +51,7 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		if v.id == "local" {
 			continue
 		}
-		tone := desktopkit.StatusNeutral
-		if v.online {
-			tone = desktopkit.StatusPositive
-		}
-		state := ""
-		if !v.online {
-			state = d.tr("离线")
-		}
-		devices = append(devices, desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Status: &tone, Count: state})
+		devices = append(devices, d.sidebarDeviceItem(v))
 	}
 	var overrides map[string][]string
 	if d.live != nil {
@@ -74,17 +65,19 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
-		{ID: "devices", Title: d.tr("设备"), Items: devices},
+		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconSettings}},
 	}, Announcement: func() desktopkit.AnnouncementResult {
 		return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 	}, Footer: []desktopkit.SidebarNavItem{manageItem, {ID: "settings", Label: d.tr("设置…"), Icon: desktopkit.IconSettings, ShortcutHint: shortcutHint(overrides, desktopkeys.Settings)}}}).Grow(1)
-	if cmd, _ := d.nav.Command(); cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore {
+	cmd, section := d.nav.Command()
+	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
 	}
-	if d.nav.Changed() {
+	manageDevices := section == "devices" && cmd == desktopkit.NavSectionAction
+	if d.nav.Changed() || manageDevices {
 		d.notice = ""
 		switch {
-		case d.nav.Value == "manage":
+		case manageDevices || d.nav.Value == "manage":
 			if d.live != nil && len(d.pending) > 0 {
 				d.openPendingDevice("")
 			} else {
@@ -108,6 +101,27 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 			d.sidebarHidden = true
 		}
 	}
+}
+
+func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
+	kind, osKind := deviceCategoryAndOS(v)
+	icon, label := deviceCategoryIcon(kind), d.deviceCategoryLabel(kind)
+	switch {
+	case osKind != engine.DeviceOSUnknown && kind != engine.DeviceKindPhone && kind != engine.DeviceKindTablet:
+		icon, label = deviceOSIcon(osKind), d.deviceOSLabel(osKind)
+	case kind == engine.DeviceKindUnknown:
+		icon = desktopkit.IconDevices
+	}
+
+	status := desktopkit.NavStatusIcon{Label: d.tr("离线"), Icon: desktopkit.IconRemove, Tone: desktopkit.StatusNeutral}
+	if v.online {
+		status = desktopkit.NavStatusIcon{Label: d.tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
+	} else if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
+		return b.state == engine.BindingAuthorized && b.syncEnabled && b.connection == string(engine.Connecting)
+	}) {
+		status = desktopkit.NavStatusIcon{Label: d.tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
+	}
+	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
 func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
@@ -478,7 +492,7 @@ func (d *viewState) previewTextWhileLoading(v entry) (string, bool) {
 	if d.live == nil || !d.live.detailBusy || v.contentError != "" || v.preview == "" {
 		return "", false
 	}
-	if v.kind != desktopkit.KindText && v.kind != desktopkit.KindCode && v.kind != desktopkit.KindLink {
+	if v.kind != desktopkit.KindText && v.kind != desktopkit.KindCode {
 		return "", false
 	}
 	if it, ok := d.live.items[v.id]; ok {
@@ -669,12 +683,6 @@ func listRowExcerpt(v entry, title string) string {
 	switch v.kind {
 	case desktopkit.KindImage:
 		return ""
-	case desktopkit.KindLink:
-		raw := strings.TrimSpace(body)
-		if raw == "" || raw == strings.TrimSpace(title) {
-			return ""
-		}
-		return raw
 	case desktopkit.KindFile, desktopkit.KindFolder:
 		var parts []string
 		for _, line := range strings.Split(body, "\n") {
@@ -909,7 +917,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					card.ImageLoading = true
 				}
 			}
-			if v.kind == desktopkit.KindLink && v.linkPreview != nil {
+			if v.linkPreview != nil {
 				card.LinkSite = v.linkPreview.siteName
 				card.LinkTitle = v.linkPreview.title
 				card.LinkDescription = v.linkPreview.description
@@ -928,9 +936,13 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			entryItem := v
 			title := d.entryTitle(v)
 			excerpt := listRowExcerpt(v, title)
-			if v.kind == desktopkit.KindLink && v.linkPreview != nil && v.linkPreview.title != "" {
-				title = v.linkPreview.title
-				if rawURL := strings.TrimSpace(v.text); rawURL != "" {
+			if lp := v.linkPreview; lp != nil {
+				if lp.title != "" {
+					title = lp.title
+				}
+				if lp.description != "" {
+					excerpt = lp.description
+				} else if rawURL := strings.TrimSpace(v.text); rawURL != "" && rawURL != title {
 					excerpt = rawURL
 				}
 			}
@@ -1189,12 +1201,8 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					kind = desktopkit.PreviewImage
 				}
 				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				linkBody := v.text
-				if linkBody == "" && useLoadingPreviewText {
-					linkBody = loadingPreviewText
-				}
-				if v.kind == desktopkit.KindLink && v.rich == nil && v.image == nil && (d.live == nil || (v.contentError == "" && (!d.live.detailBusy || useLoadingPreviewText))) {
-					d.renderLinkPreviewCard(c, k, *v, linkBody, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
+				if v.linkPreview != nil {
+					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
 				} else {
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
@@ -1470,12 +1478,8 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 
 				// Semantic content preview.
 				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				drawerLinkBody := item.text
-				if drawerLinkBody == "" && useDrawerLoadingText {
-					drawerLinkBody = drawerLoadingText
-				}
-				if item.kind == desktopkit.KindLink && item.rich == nil && item.image == nil && (d.live == nil || (item.contentError == "" && (!d.live.detailBusy || useDrawerLoadingText))) {
-					d.renderLinkPreviewCard(c, k, *item, drawerLinkBody, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
+				if item.linkPreview != nil {
+					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
 				} else {
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {
@@ -1725,19 +1729,6 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 			}
 		})
 	})
-}
-
-func urlHostAndPath(raw string) (host, path string) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return "", strings.TrimSpace(raw)
-	}
-	host = strings.TrimPrefix(u.Host, "www.")
-	path = u.RequestURI()
-	if path == "/" {
-		path = ""
-	}
-	return host, path
 }
 
 // Send menus share the current remote-device registry, including offline peers.

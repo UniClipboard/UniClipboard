@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Auto-tagging &amp; smart previews</strong></td>
-    <td>Links, emails, colors, version numbers, UUIDs, and IP addresses are tagged automatically (plus custom regex rules), and copied links render rich preview cards.</td>
+    <td>Links, colors, version numbers, UUIDs, and IP addresses are tagged automatically (plus custom regex rules), and copied links render rich preview cards. Email tagging requires installing and enabling the <a href="plugins/examples/texttools/README.md">optional Text Tools plugin</a>.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Cross-device sync &amp; folders</strong></td>

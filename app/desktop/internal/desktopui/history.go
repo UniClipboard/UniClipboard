@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"mime"
-	"net/url"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -493,7 +492,7 @@ func (d *viewState) previewTextWhileLoading(v entry) (string, bool) {
 	if d.live == nil || !d.live.detailBusy || v.contentError != "" || v.preview == "" {
 		return "", false
 	}
-	if v.kind != desktopkit.KindText && v.kind != desktopkit.KindCode && v.kind != desktopkit.KindLink {
+	if v.kind != desktopkit.KindText && v.kind != desktopkit.KindCode {
 		return "", false
 	}
 	if it, ok := d.live.items[v.id]; ok {
@@ -684,12 +683,6 @@ func listRowExcerpt(v entry, title string) string {
 	switch v.kind {
 	case desktopkit.KindImage:
 		return ""
-	case desktopkit.KindLink:
-		raw := strings.TrimSpace(body)
-		if raw == "" || raw == strings.TrimSpace(title) {
-			return ""
-		}
-		return raw
 	case desktopkit.KindFile, desktopkit.KindFolder:
 		var parts []string
 		for _, line := range strings.Split(body, "\n") {
@@ -924,7 +917,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					card.ImageLoading = true
 				}
 			}
-			if v.kind == desktopkit.KindLink && v.linkPreview != nil {
+			if v.linkPreview != nil {
 				card.LinkSite = v.linkPreview.siteName
 				card.LinkTitle = v.linkPreview.title
 				card.LinkDescription = v.linkPreview.description
@@ -943,9 +936,13 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			entryItem := v
 			title := d.entryTitle(v)
 			excerpt := listRowExcerpt(v, title)
-			if v.kind == desktopkit.KindLink && v.linkPreview != nil && v.linkPreview.title != "" {
-				title = v.linkPreview.title
-				if rawURL := strings.TrimSpace(v.text); rawURL != "" {
+			if lp := v.linkPreview; lp != nil {
+				if lp.title != "" {
+					title = lp.title
+				}
+				if lp.description != "" {
+					excerpt = lp.description
+				} else if rawURL := strings.TrimSpace(v.text); rawURL != "" && rawURL != title {
 					excerpt = rawURL
 				}
 			}
@@ -1204,12 +1201,8 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					kind = desktopkit.PreviewImage
 				}
 				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				linkBody := v.text
-				if linkBody == "" && useLoadingPreviewText {
-					linkBody = loadingPreviewText
-				}
-				if v.kind == desktopkit.KindLink && v.rich == nil && v.image == nil && (d.live == nil || (v.contentError == "" && (!d.live.detailBusy || useLoadingPreviewText))) {
-					d.renderLinkPreviewCard(c, k, *v, linkBody, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
+				if v.linkPreview != nil {
+					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
 				} else {
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
@@ -1485,12 +1478,8 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 
 				// Semantic content preview.
 				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				drawerLinkBody := item.text
-				if drawerLinkBody == "" && useDrawerLoadingText {
-					drawerLinkBody = drawerLoadingText
-				}
-				if item.kind == desktopkit.KindLink && item.rich == nil && item.image == nil && (d.live == nil || (item.contentError == "" && (!d.live.detailBusy || useDrawerLoadingText))) {
-					d.renderLinkPreviewCard(c, k, *item, drawerLinkBody, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
+				if item.linkPreview != nil {
+					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
 				} else {
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {
@@ -1740,19 +1729,6 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 			}
 		})
 	})
-}
-
-func urlHostAndPath(raw string) (host, path string) {
-	u, err := url.Parse(strings.TrimSpace(raw))
-	if err != nil || u.Host == "" {
-		return "", strings.TrimSpace(raw)
-	}
-	host = strings.TrimPrefix(u.Host, "www.")
-	path = u.RequestURI()
-	if path == "/" {
-		path = ""
-	}
-	return host, path
 }
 
 // Send menus share the current remote-device registry, including offline peers.

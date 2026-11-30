@@ -465,19 +465,10 @@ func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem) ui.Element 
 			})
 
 			if it.Excerpt != "" {
-				exCol := k.Color("text-secondary")
-				exMono := false
-				switch it.ExcerptKind {
-				case KindCode:
-					exMono = true
-				case KindLink:
-					exMono = true
-					exCol = k.Color("accent-500")
-				}
 				k.HighlightedText(c.Key("excerpt"), it.Excerpt, it.Highlight, HighlightTextProps{
 					FontSize:   11.8,
-					TextColor:  exCol,
-					Monospace:  exMono,
+					TextColor:  k.Color("text-secondary"),
+					Monospace:  it.ExcerptKind == KindCode,
 					SingleLine: true,
 				})
 			}

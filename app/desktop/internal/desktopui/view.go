@@ -33,6 +33,7 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
+	linkPreviewRevision                 uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.

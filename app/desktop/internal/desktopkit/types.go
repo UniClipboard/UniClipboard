@@ -124,7 +124,6 @@ type ContentKind int
 const (
 	KindText ContentKind = iota
 	KindCode
-	KindLink
 	KindImage
 	KindFile
 	KindFolder

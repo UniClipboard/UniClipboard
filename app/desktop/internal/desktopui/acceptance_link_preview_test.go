@@ -107,7 +107,7 @@ enabled=false
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			fmt.Fprintf(w, `<html><head><meta property="og:title" content="%s"><meta property="og:description" content="%s"><meta property="og:image" content="/cover.png"></head></html>`, title, summary)
+			_, _ = fmt.Fprintf(w, `<html><head><meta property="og:title" content="%s"><meta property="og:description" content="%s"><meta property="og:image" content="/cover.png"></head></html>`, title, summary)
 		case "/cover.png":
 			w.Header().Set("Content-Type", "image/png")
 			_, _ = w.Write(cover.Bytes())

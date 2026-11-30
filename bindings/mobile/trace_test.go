@@ -177,6 +177,12 @@ func TestMobileTracesOTLP(t *testing.T) {
 	_ = json.Unmarshal([]byte(snapAJSON), &snapA)
 	_ = json.Unmarshal([]byte(snapBJSON), &snapB)
 
+	if _, err := engA.SetTelemetryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engB.SetTelemetryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
 	if err := engA.Start(nil); err != nil {
 		t.Fatal(err)
 	}

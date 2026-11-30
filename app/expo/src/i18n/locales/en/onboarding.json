@@ -74,6 +74,20 @@
     "startConfig": "Set up",
     "enterHistoryFirst": "Go to History",
     "startUsing": "Get Started",
+    "telemetry": {
+      "title": "Help improve Unic",
+      "body": "Share usage data and diagnostics to help us improve features and fix problems.",
+      "sharedTitle": "What you share",
+      "sharedBody": "Usage, performance, and diagnostic data",
+      "clipboardTitle": "Clipboard content",
+      "clipboardBody": "Excluded from shared data",
+      "settingsNote": "You can change your choice anytime in Settings → Privacy.",
+      "privacyTitle": "Privacy information",
+      "privacyBody": "If you agree, Unic sends usage, performance, and diagnostic data to PostHog so we can improve features and fix problems. Reports exclude your clipboard content. You can stop sharing anytime in Settings → Privacy.",
+      "decline": "Not Now",
+      "accept": "Share Data",
+      "saveError": "Your choice could not be saved. Please try again."
+    },
     "stepBadge": "{{current}} / {{total}} · {{label}}",
     "slides": {
       "welcomeTitle": "Welcome to UniClipboard",

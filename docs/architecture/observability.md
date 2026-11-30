@@ -63,6 +63,7 @@ paths:
   - bindings/scripts/build-mobile.sh
   - app/expo/modules/unic-engine/ios/ResourcePowerCollector.swift
   - app/expo/modules/unic-engine/ios/MetricKitSubscriber.swift
+  - app/expo/modules/unic-engine/ios/UnicEngineModule.swift
   - app/expo/targets/keyboard/KeyboardResourceCollector.swift
   - app/expo/modules/unic-engine/android/src/main/java/app/uniclipboard/engine/AndroidResourcePowerCollector.kt
   - app/expo/src/screens/settings/DiagnosticsSettings.tsx
@@ -87,9 +88,12 @@ It subscribes to categorical Engine diagnostics, product events, the
 product events), while short-lived app extensions (`extension_mode=true`) call
 `EnableProduct("mobile")` so they reuse the shared App Group `analytics-id` and
 daily marker without emitting `app_started` on each extension activation. The
-Boolean `mobile-telemetry.json` in the private profile holds the upload
-preference. An absent preference defaults to enabled. An unreadable preference
-disables upload.
+Boolean `mobile-telemetry.json` in the private profile holds the explicit upload
+choice. Missing, unreadable, and invalid values leave uploads disabled.
+The iOS app and keyboard read the same preference in the App Group. First-run
+onboarding saves the choice before entering the main app. Privacy and
+diagnostics settings can change it later. Local diagnostics remain available
+when uploads are disabled.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and

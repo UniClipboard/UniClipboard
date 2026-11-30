@@ -74,6 +74,20 @@
     "startConfig": "开始配置",
     "enterHistoryFirst": "先进入历史",
     "startUsing": "开始使用",
+    "telemetry": {
+      "title": "帮助改进 Unic",
+      "body": "分享使用数据和诊断信息，帮助我们改进功能和排查问题。",
+      "sharedTitle": "分享内容",
+      "sharedBody": "使用数据、性能数据和诊断信息",
+      "clipboardTitle": "剪贴板内容",
+      "clipboardBody": "不会包含在上传的数据中",
+      "settingsNote": "可在设置的隐私页面随时更改。",
+      "privacyTitle": "隐私说明",
+      "privacyBody": "同意后，Unic 会将使用数据、性能数据和诊断信息发送到 PostHog，用于改进功能和排查问题。报告不含剪贴板内容。你可以在「设置 → 隐私」随时停止分享。",
+      "decline": "暂不分享",
+      "accept": "同意分享",
+      "saveError": "无法保存你的选择。请重试。"
+    },
     "stepBadge": "{{current}} / {{total}} · {{label}}",
     "slides": {
       "welcomeTitle": "欢迎使用 UniClipboard",

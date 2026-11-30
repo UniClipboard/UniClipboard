@@ -8,6 +8,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
 import { useTranslation } from "react-i18next";
 import { M3IconButton } from "@/components/android/M3IconButton";
+import { unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import { MigrationSetupScreen } from "@/screens/setup/MigrationSetupScreen";
@@ -86,7 +87,15 @@ export function AppNavigator() {
   }
 
   if (mode === "live" && bootStage === "onboarding") {
-    return <OnboardingScreen onComplete={completeSetupAndEnterMain} />;
+    return (
+      <OnboardingScreen
+        onComplete={async (shareTelemetry) => {
+          await useEngineStore.getState().ensureEngineStartedForOnboarding();
+          await unicEngineNative.setTelemetryEnabled(shareTelemetry);
+          await completeSetupAndEnterMain();
+        }}
+      />
+    );
   }
 
   const subScreenTitle = (section: SettingsSubSection) =>

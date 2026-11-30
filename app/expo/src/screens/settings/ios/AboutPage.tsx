@@ -20,10 +20,10 @@ import { useTranslation } from 'react-i18next';
 
 import { UnicBrandLogo } from '@/components/UnicBrandLogo';
 import { IosSheetForm, IosSheetPage } from '@/components/ui';
+import { IOS_PRIVACY_POLICY_URL } from '@/lib/privacyPolicy';
 import { chevronColor, SettingsIconTile, settingsTileColors } from './common';
 
 const PROJECT_HOME = 'https://github.com/UniClipboard/UniClipboard';
-const PRIVACY_POLICY_URL = 'https://www.uniclipboard.app/blog/ios-privacy-policy';
 
 export function AboutPage() {
   const { t } = useTranslation('settings');
@@ -65,7 +65,7 @@ export function AboutPage() {
               <Image systemName="arrow.up.right" size={12} color={chevronColor} />
             </HStack>
           </Link>
-          <Link destination={PRIVACY_POLICY_URL} testID="about-privacy-policy">
+          <Link destination={IOS_PRIVACY_POLICY_URL} testID="about-privacy-policy">
             <HStack spacing={12} modifiers={[frame({ maxWidth: Infinity })]}>
               <SettingsIconTile systemName="hand.raised.fill" color={settingsTileColors.blue} />
               <SwiftUIText modifiers={[foregroundStyle('primary')]}>

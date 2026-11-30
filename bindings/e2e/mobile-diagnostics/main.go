@@ -146,15 +146,12 @@ func verifyArchive(m *mobile.Engine, profile, cacheDir string) {
 	require(levelState.Local.Source == "config" && levelState.Local.Expires == nil, "local debug capture override did not reset")
 }
 
-func process(profile, cacheDir string, writer bool) {
+func process(profile, cacheDir, phase string) {
 	config := must(json.Marshal(map[string]string{"data_dir": profile, "cache_dir": cacheDir, "device_name": privateMarker}))
 	m := must(mobile.NewEngine(string(config)))
 	defer func() { check(m.Close(nil)) }()
 	check(m.Start(nil))
-	require(configured(must(m.GetTelemetryState())) == writer, "unexpected telemetry preference after launch")
-	if writer {
-		require(!configured(must(m.SetTelemetryEnabled(false))), "disabling telemetry did not apply")
-	}
+	require(configured(must(m.GetTelemetryState())) == (phase == "read-enabled"), "unexpected telemetry preference after launch")
 	deadline := time.Now().Add(4 * time.Second)
 	for {
 		logs := m.ExportRecentDiagnosticLogs()
@@ -169,8 +166,11 @@ func process(profile, cacheDir string, writer bool) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	verifyArchive(m, profile, cacheDir)
-	if !writer {
-		require(configured(must(m.SetTelemetryEnabled(true))), "enabling telemetry did not apply")
+	switch phase {
+	case "initial":
+		require(configured(must(m.SetTelemetryEnabled(true))), "consent did not enable telemetry")
+	case "read-enabled":
+		require(!configured(must(m.SetTelemetryEnabled(false))), "withdrawing consent did not disable telemetry")
 	}
 }
 
@@ -433,6 +433,11 @@ func runOTLPPhases(base, caPath, workerBin string) map[string]any {
 
 	bindingsDir := findBindingsDir()
 	buildWorkerWithEndpoint(bindingsDir, workerBin, srv.URL)
+	for _, profile := range []string{"m1-data", "m2-data", "m3-ext-data", "m4-fb-data"} {
+		dir := filepath.Join(base, profile)
+		check(os.MkdirAll(dir, 0700))
+		check(os.WriteFile(filepath.Join(dir, "mobile-telemetry.json"), []byte("true\n"), 0600))
+	}
 
 	// 1. Main app + power + missing/unsupported + sleep jump + MetricKit 24h summary.
 	runWorker("otlp-main", filepath.Join(base, "m1-data"), filepath.Join(base, "m1-cache"))
@@ -670,7 +675,8 @@ func buildMetricsSummary(mets []*collectmetrics.ExportMetricsServiceRequest) map
 		}
 	})
 	return map[string]any{
-		"default_enabled":               true,
+		"default_enabled":               false,
+		"consent_persisted":             true,
 		"disable_persisted":             true,
 		"reenabled":                     true,
 		"local_log_export":              "zip_bundle",
@@ -731,9 +737,9 @@ func writeArtifacts(reqs []capturedReq, mets []*collectmetrics.ExportMetricsServ
 func main() {
 	if len(os.Args) >= 2 {
 		switch os.Args[1] {
-		case "write", "read":
-			require(len(os.Args) == 4, "usage: write|read <profile> <cacheDir>")
-			process(os.Args[2], os.Args[3], os.Args[1] == "write")
+		case "initial", "read-enabled", "read-disabled":
+			require(len(os.Args) == 4, "usage: initial|read-enabled|read-disabled <profile> <cacheDir>")
+			process(os.Args[2], os.Args[3], os.Args[1])
 			return
 		case "otlp-main":
 			require(len(os.Args) == 4, "usage: otlp-main <profile> <cacheDir>")
@@ -756,7 +762,7 @@ func main() {
 	profile := filepath.Join(resolved, "profile")
 	cacheDir := filepath.Join(resolved, "cache")
 	executable := must(os.Executable())
-	for _, phase := range []string{"write", "read"} {
+	for _, phase := range []string{"initial", "read-enabled", "read-disabled"} {
 		cmd := exec.Command(executable, phase, profile, cacheDir)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		check(cmd.Run())

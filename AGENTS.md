@@ -138,7 +138,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 - Release programs: `unic` and `unicd` must have no transitive UI dependency. `unic-desktop` owns graphical integration. See [headless architecture](docs/architecture/headless.md).
 - Desktop runtime must never invoke `unic` to perform a Desktop operation. Use shared Go packages for in-process logic and the local service protocol for `unicd` operations. See [Desktop runtime dependencies](docs/contracts/local-service-contract.md#desktop-runtime-dependencies).
 
-- Client telemetry defaults enabled. The config.toml master and per-signal switches can disable it. Ship only the ingestion-only project token; analytics uses an independent random profile identifier. See the [observability contract](docs/contracts/observability-contract.md).
+- Service and Desktop telemetry defaults enabled. The config.toml master and per-signal switches can disable it. Mobile uploads require a saved opt-in. Ship only the ingestion-only project token. Analytics uses an independent random profile identifier. See the [observability architecture](docs/architecture/observability.md).
 
 - Mobile presentation lives in `app/expo` as one shared Expo application embedding the Go Engine in-process via `bindings/mobile` and `app/expo/modules/unic-engine` (with an explicit `"unavailable"` shell fallback when the native module is absent in JS-only runs). The sibling `app/ios` and `app/android` directories contain platform guidance only. See [app/expo](app/expo/README.md) and [0031 receipt](docs/exec/0031-mobile-engine-integration.md).
 

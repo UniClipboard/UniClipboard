@@ -185,6 +185,12 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	_ = json.Unmarshal([]byte(snapAJSON), &snapA)
 	_ = json.Unmarshal([]byte(snapBJSON), &snapB)
 
+	if _, err := engA.SetTelemetryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engB.SetTelemetryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
 	if err := engA.Start(nil); err != nil {
 		t.Fatal(err)
 	}
@@ -447,10 +453,7 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// 1. Pre-start false: clears stale analytics-id + daily marker and sends zero analytics requests.
-	if err := os.WriteFile(filepath.Join(profile, "mobile-telemetry.json"), []byte("false\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	// 1. No consent file: clear stale analytics state and send no analytics requests.
 	if err := os.WriteFile(filepath.Join(profile, "analytics-id"), []byte(strings.Repeat("a", 32)), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -475,13 +478,13 @@ func TestMobileProductEventsLifecycleAndExtensionMode(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(profile, "analytics-id")); !os.IsNotExist(err) {
-		t.Fatalf("stale analytics-id was not cleared on pre-start false: %v", err)
+		t.Fatalf("stale analytics-id was not cleared without consent: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(profile, "analytics-remote-day")); !os.IsNotExist(err) {
-		t.Fatalf("stale analytics-remote-day was not cleared on pre-start false: %v", err)
+		t.Fatalf("stale analytics-remote-day was not cleared without consent: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(profile, "analytics-active-day")); !os.IsNotExist(err) {
-		t.Fatalf("stale analytics-active-day was not cleared on pre-start false: %v", err)
+		t.Fatalf("stale analytics-active-day was not cleared without consent: %v", err)
 	}
 	stRaw, err := eng.GetTelemetryState()
 	if err != nil {
@@ -699,6 +702,9 @@ func TestMobileProductEventsUnconfiguredDegradesSafely(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = eng.Close(nil) }()
+	if _, err := eng.SetTelemetryEnabled(true); err != nil {
+		t.Fatal(err)
+	}
 	if err := eng.Start(nil); err != nil {
 		t.Fatal(err)
 	}

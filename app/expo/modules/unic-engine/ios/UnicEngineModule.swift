@@ -753,7 +753,7 @@ public final class UnicEngineModule: Module {
       try eng.start(nil)
       self.engine = eng
       self.resourceCollector.notifyLifecycleTransition(appState: self.isForeground ? "foreground" : "background", engine: nil)
-      var telemetryEnabled = true
+      var telemetryEnabled = false
       if let tJSON = try? callGoString({ eng.getTelemetryState($0) }),
          let tData = tJSON.data(using: .utf8),
          let tObj = try? JSONSerialization.jsonObject(with: tData) as? [String: Any],

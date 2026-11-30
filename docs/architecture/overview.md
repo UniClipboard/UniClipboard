@@ -106,9 +106,19 @@ The demo contains history list/grid/detail, device management and settings. Its 
 ## Live desktop composition
 
 A fresh Desktop profile opens the first-install setup in the independent GUI process before starting the tray-owned service or clipboard adapter. This gate applies to both normal and lightweight startup. The welcome slogan is “让每一次复制更有用”. It offers optional, offline v1 history migration and shows importing, verification, and complete/partial/cancelled/failed results. Setup and history reuse one native window. Setup uses a 780 × 540 content area (with a compact responsive layout below 700 DIP); after the user chooses entry or skips migration, the same window switches to history and expands centered around its current midpoint (clamped to the display work area, unless maximized or full screen) to 1100 × 720. After setup completion, the normal desktop opens the shared history composition directly. It has no recurring unlock gate.
-`app/desktop/internal/setupflow` owns the profile-scoped `desktop-setup.json` marker and calls the existing v1 importer. `app/desktop/internal/setupui` renders the [setup flow](../../prototype/setup.html) with the same BoardUI-backed application composition. `session_gui.go` serializes setup, runtime startup, and later migration ownership.
-A pre-existing regular, nonempty `unic.db` without the new marker identifies an established v2 profile, including one with empty history. A pending marker takes precedence over database presence, so interrupted imports return to setup. Source selection is saved; imported-record mappings remain owned by the importer. Invalid setup state is an error rather than an implicit completion.
-Settings > Storage > Migrate from v1 asks the tray to serialize runtime pause, close the quick panel, release shortcut/adapter ownership and stop its owned service before showing migration. Pending setup persists before import. It does not automatically stop an independently running service during migration. The importer requires exclusive Engine ownership and never applies imported content to the system clipboard.
+`internal/climigration` owns the profile initialization receipt and the shared
+offline migration transaction. Desktop and CLI use the same initialization
+outcome. The Desktop setup screen uses BoardUI, and `session_gui.go` coordinates
+setup, runtime startup, and later migration. A first-run import still opens the
+setup screen until the user completes or explicitly skips it. A successful
+import allows the current Desktop result screen to remain visible until the user
+chooses to enter history.
+
+`desktop-setup.json` keeps Desktop preferences. The shared receipt recognizes
+the legacy Desktop completion flag and preserves any pending import. A regular,
+nonempty database with neither receipt still identifies a historical Desktop
+profile. A pending first import takes precedence over database presence.
+
 See the [setup execution receipt](../exec/0026-first-install-setup.md) for acceptance limits.
 Quit uses a window-scoped platform command-Q shortcut, including when no view control has focus.
 `desktopui.NewDesktop` initializes empty service-backed state, without fixture data.
@@ -369,12 +379,16 @@ and [the mobile release preparation receipt](../exec/0031-mobile-m5-receipt.md).
 
 ### Resuming a later Desktop migration
 
-The Settings migration action stops and waits for the owned adapter and service,
-then persists pending setup before displaying migration. Cancelling or quitting
-preserves that intent. Reopening the same data directory resumes setup rather
-than starting history implicitly. Explicit history entry publishes Desktop setup
-completion. This navigation receipt is separate from the CLI's explicit
-[migration initialization](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+Settings > Storage > Migrate from v1 pauses Desktop integration, closes the
+Quick Panel, and stops its owned service before opening migration. An
+independently running service keeps its ownership. The shared profile receipt
+keeps the later migration intent and, once import begins, the selected source.
+Cancellation preserves the intent. Desktop can reopen the migration screen
+after restart, and CLI can resume the same import. Successful verification or
+an explicit decision to skip clears the pending intent for both.
+Previously initialized profiles keep their initialization while this optional
+import remains pending. See the [profile initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+
 
 <a id="native-boardui-first-slice"></a>
 

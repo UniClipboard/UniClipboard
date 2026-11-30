@@ -64,7 +64,13 @@ func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale floa
 }
 
 func (s *desktopSession) showSetup(migrationOnly bool) {
-	s.setup = setupui.New(s.flow, s.settings.Current().Desktop.Language, migrationOnly, s.start)
+	s.setup = setupui.New(s.flow, s.settings.Current().Desktop.Language, migrationOnly, func(discardPending bool) {
+		mode := finishSetup
+		if discardPending {
+			mode = skipMigration
+		}
+		s.startRuntime(mode)
+	})
 	s.setup.SetWindowChrome(s.leadingWindowControls, func(c *ui.Context, root ui.Element) {
 		s.decorateRoot(c, root, 1, c.Theme().Dark)
 	})
@@ -105,7 +111,9 @@ func (s *desktopSession) view(c *ui.Context) {
 		})
 	})
 }
-func (s *desktopSession) start() {
+func (s *desktopSession) start() { s.startRuntime(startNormally) }
+
+func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	if s.starting || s.runtime != nil {
 		return
 	}
@@ -114,7 +122,7 @@ func (s *desktopSession) start() {
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "start-runtime", nil, nil)
+		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "start-runtime", mode, nil)
 		mygo.RunOnMain(func() {
 			s.starting = false
 			if s.closing || s.ctx.Err() != nil {
@@ -122,6 +130,13 @@ func (s *desktopSession) start() {
 				return
 			}
 			if err != nil {
+				if mode == finishSetup {
+					if flow, flowErr := setupflow.Open(s.dir); flowErr == nil && flow.Required() && flow.MigrationPending() {
+						s.flow = flow
+						s.showSetup(false)
+						return
+					}
+				}
 				s.startFailed()
 				return
 			}

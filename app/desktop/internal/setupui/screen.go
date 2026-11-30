@@ -27,7 +27,7 @@ type Screen struct {
 	model                 Model
 	fields                Fields
 	toasts                desktopkit.ToastStore
-	enter                 func()
+	enter                 func(bool)
 	cancel                context.CancelFunc
 	results               chan completion
 	progress              chan v1migration.Progress
@@ -49,11 +49,11 @@ type detection struct {
 	err    error
 }
 
-func New(flow *setupflow.Flow, language string, migrationOnly bool, enter func()) *Screen {
+func New(flow *setupflow.Flow, language string, migrationOnly bool, enter func(bool)) *Screen {
 	s := &Screen{flow: flow, model: Model{Stage: "welcome", Language: language, MigrationOnly: migrationOnly}, enter: enter, results: make(chan completion, 1), progress: make(chan v1migration.Progress, 1), detections: make(chan detection, 1)}
 	if source := flow.State().Source; source != "" {
 		s.model.Source, s.model.Stage = source, "confirm"
-	} else if migrationOnly {
+	} else if migrationOnly || flow.MigrationPending() {
 		s.model.Stage = "confirm"
 	}
 	s.detect(s.model.Source)
@@ -91,15 +91,15 @@ func (s *Screen) begin() {
 		}
 		return
 	}
-	s.enterApp()
+	s.enterApp(false)
 }
-func (s *Screen) enterApp() {
+func (s *Screen) enterApp(discardPending bool) {
 	if s.cancel != nil || s.model.Entering {
 		return
 	}
 	s.fields.Passphrase = ""
 	s.model.Entering, s.model.Error = true, ""
-	s.enter()
+	s.enter(discardPending)
 }
 func (s *Screen) SetLanguage(language string) { s.model.Language = language }
 func (s *Screen) EnterFailed(message string) {
@@ -183,7 +183,7 @@ func (s *Screen) View(c *ui.Context, windowControls func(*ui.Context)) {
 	Render(c, model, &s.fields, Actions{
 		Begin: s.begin, Redetect: func() { s.detect("") }, Pick: s.pick,
 		Start: func() { s.start(nil) }, Unlock: func() { s.start([]byte(s.fields.Passphrase)) },
-		Stop: s.stop, Enter: s.enterApp,
+		Stop: s.stop, Enter: func() { s.enterApp(s.model.Stage != "complete") },
 	})
 }
 func (s *Screen) poll() {

@@ -1,6 +1,7 @@
 package setupflow
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -45,7 +46,7 @@ func TestCheckAdmissionReadOnly(t *testing.T) {
 		t.Fatalf("incomplete setup: got %v, want ErrSetupRequired", err)
 	}
 
-	// Pending CLI migration overrides completed desktop-setup.json: rejected.
+	// Completed Desktop setup remains usable with a pending v1 import.
 	pending := filepath.Join(base, "pending")
 	if err := os.MkdirAll(pending, 0700); err != nil {
 		t.Fatal(err)
@@ -56,8 +57,8 @@ func TestCheckAdmissionReadOnly(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pending, "cli-migration.json"), []byte(`{"status":"pending"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := CheckAdmission(pending); !errors.Is(err, ErrMigrationPending) {
-		t.Fatalf("pending migration: got %v, want ErrMigrationPending", err)
+	if err := CheckAdmission(pending); err != nil {
+		t.Fatalf("completed Desktop setup with pending migration: %v", err)
 	}
 
 	// Completed desktop-setup.json: admitted.
@@ -109,7 +110,7 @@ func TestDismissedAnnouncementsPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Complete(); err != nil {
+	if err := flow.Complete(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if err := flow.DismissAnnouncement("  "); err != nil {
@@ -154,7 +155,7 @@ func TestDismissLightweightClosePromptPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := flow.Complete(); err != nil {
+	if err := flow.Complete(context.Background(), false); err != nil {
 		t.Fatal(err)
 	}
 	if flow.State().DismissedLightweightClosePrompt {

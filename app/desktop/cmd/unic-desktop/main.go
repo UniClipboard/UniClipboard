@@ -164,7 +164,7 @@ func runDesktop(args []string) error {
 		if err != nil {
 			return err
 		}
-		owned, err := lifecycle.AcquireService(ctx, dir, socket, executable)
+		owned, err := lifecycle.AcquireService(ctx, dir, socket, executable, setupflow.CheckAdmission)
 		if err != nil {
 			return err
 		}

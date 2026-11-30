@@ -122,12 +122,12 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 		}
 	}
 
-	prevState, prevErr := climigration.Read(target)
+	prevState, prevErr := climigration.Profile(target)
 	if prevErr != nil {
 		initFailure(*jsonMode, errOut, "state_invalid", prevErr.Error(), "unic migrate")
 		return 1
 	}
-	if prevState.Status == "pending" && (!*fresh || !*discardPending) {
+	if prevState.Status == "pending" && !prevState.Ready() && !*discardPending {
 		initFailure(*jsonMode, errOut, "migration_pending", "a v1 history import is in progress; finish it with `unic migrate` or abandon it with `unic init --fresh --discard-pending`", "unic migrate")
 		return 1
 	}
@@ -198,19 +198,19 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 		return 1
 	}
 
-	state, err := climigration.Read(target)
+	state, err := climigration.Profile(target)
 	if err != nil {
 		initFailure(*jsonMode, errOut, "state_invalid", err.Error(), "unic migrate")
 		return 1
 	}
-	if state.Status == "pending" && (!*fresh || !*discardPending) {
+	if state.Status == "pending" && !state.Ready() && !*discardPending {
 		initFailure(*jsonMode, errOut, "migration_pending", "a v1 history import is in progress; finish it with `unic migrate` or abandon it with `unic init --fresh --discard-pending`", "unic migrate")
 		return 1
 	}
 
 	profileName, _ := paths.ActiveProfile()
 	cfgPath := filepath.Join(target, "config.toml")
-	already := state.Status == "complete"
+	already := state.Ready() && !(state.Status == "pending" && *discardPending)
 
 	if !already {
 		// Re-check v1 sources under lock unless --fresh or interactive choice 2 was selected.
@@ -270,7 +270,7 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 		if (foundSource != "" && (*fresh || chosenFresh)) || (state.Status == "pending" && *fresh && *discardPending) {
 			outcome = "fresh"
 		}
-		if err := climigration.Write(target, climigration.State{Status: "complete", Outcome: outcome}); err != nil {
+		if err := climigration.Complete(target, outcome); err != nil {
 			_ = probe.Close(context.Background())
 			initFailure(*jsonMode, errOut, "state_unavailable", "cannot publish CLI initialization state", "")
 			return 1

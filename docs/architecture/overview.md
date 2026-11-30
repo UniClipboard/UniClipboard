@@ -228,6 +228,11 @@ imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
 MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
 Compose/Material components.
 
+Clipboard, Devices, and Settings align their root titles within each platform.
+iOS uses a SwiftUI large title above each root's content. Android uses the
+tab navigator header, which yields to Clipboard search and selection. Tab
+changes use a brief fade and respect the platform's Reduce Motion preference.
+
 In native builds (`modules/unic-engine`), the app embeds the root Go Engine
 in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
 + `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live

@@ -12,12 +12,14 @@ import {
 } from '@expo/ui/swift-ui/modifiers';
 
 import { iosAccentColor, iosColors } from '@/theme/iosDesignTokens';
+import { IosTabHeader } from './IosTabHeader.ios';
 import { SheetHeader, type SheetHeaderProps } from './SheetHeader';
 
 export interface IosSheetPageProps extends SheetHeaderProps {
   children: React.ReactNode;
   spacing?: number;
   modifiers?: ModifierConfig[];
+  tabRoot?: boolean;
 }
 
 export interface IosSheetFormProps {
@@ -73,8 +75,17 @@ export function IosSheetPage({
   children,
   spacing = 0,
   modifiers = [],
+  tabRoot = false,
 }: IosSheetPageProps) {
   const chrome = useIosPageChrome();
+  if (tabRoot) {
+    return (
+      <VStack spacing={spacing} modifiers={[...sheetPageBaseModifiers, ...modifiers]}>
+        <IosTabHeader title={title} trailing={rightSlots ?? right} />
+        {children}
+      </VStack>
+    );
+  }
   if (chrome.kind === 'navigation') {
     const trailing = rightSlots ? rightSlots.filter(Boolean) : right ? [right] : [];
     const page = (

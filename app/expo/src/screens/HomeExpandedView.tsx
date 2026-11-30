@@ -47,6 +47,7 @@ export function HomeExpandedView({
   paneColor,
   filterPlacement = 'rail',
   search,
+  topBar,
 }: {
   c: Controller;
   screenWidth: number;
@@ -60,6 +61,7 @@ export function HomeExpandedView({
   filterPlacement?: 'rail' | 'search';
   /** 平台注入的搜索态内容(筛选行 / 快捷筛选 / 结果数 / 空结果操作) */
   search?: HomeSearchSlots;
+  topBar?: React.ReactNode;
 }) {
   const { theme } = c;
   const filterRail = filterPlacement === 'rail';
@@ -89,7 +91,7 @@ export function HomeExpandedView({
         translucent
       />
 
-      <HomeTopBarArea c={c} accessory={search?.topBarAccessory} />
+      {topBar ?? <HomeTopBarArea c={c} accessory={search?.topBarAccessory} />}
 
       <View style={[styles.split, { padding: GUTTER, gap: GUTTER }]}>
         {/* ── 筛选栏(浮起面板)── */}

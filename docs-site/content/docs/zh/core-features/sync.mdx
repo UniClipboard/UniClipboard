@@ -29,6 +29,8 @@ flowchart LR
 | 文件 | 单个文件默认上限 100 MB（`limits.max_file_bytes`） |
 | 文件夹 | 默认**不自动同步**，需显式发送，见[文件夹](#文件夹) |
 
+![桌面端历史列表中的多类型内容与同步发送状态展示](/images/docs/core-features/sync-history-status.png)
+
 ## 常用开关
 
 在桌面端设置中修改，或用 `unic config set` 写入 `config.toml`（保存即生效）：
@@ -49,6 +51,8 @@ flowchart LR
 unic config set sync.automatic false
 unic config set limits.max_file_bytes '"200MB"'
 ```
+
+![桌面端「设置 → 同步」中的同步策略与大小限制开关](/images/docs/core-features/sync-settings.png)
 
 ## 显式发送
 

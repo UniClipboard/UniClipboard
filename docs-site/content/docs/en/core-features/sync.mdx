@@ -29,6 +29,8 @@ flowchart LR
 | Files | Default per-file limit is 100 MB (`limits.max_file_bytes`) |
 | Folders | **Not synced automatically** by default; send explicitly, see [Folders](#folders) |
 
+![Mixed content types and per-target sync status in the desktop history view](/images/docs/core-features/sync-history-status.png)
+
 ## Common Settings
 
 Change these in the desktop Settings UI, or write them to `config.toml` with `unic config set` (takes effect on save):
@@ -49,6 +51,8 @@ Each sync backend can also independently configure whether to transfer text, ima
 unic config set sync.automatic false
 unic config set limits.max_file_bytes '"200MB"'
 ```
+
+![Sync toggles and size limit controls in Desktop Settings → Sync](/images/docs/core-features/sync-settings.png)
 
 ## Explicit Send
 

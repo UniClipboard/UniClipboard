@@ -1,0 +1,381 @@
+"""Exercise the published Desktop binaries inside disposable native runners."""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import platform
+import plistlib
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import traceback
+
+VERSION = "2.0.0"
+BUILD = "21"
+SOURCE = "4b5d16b06581ea244e3b175d180e7e0e6106c73c"
+CATALOGUE = "08ffd99587986056c377f642ed37d834eadac6470fcf010429980179772fc2ee"
+REPO = "UniClipboard/UniClipboard"
+TAG = f"desktop/v{VERSION}-build.{BUILD}"
+ASSETS = Path(".build21-assets").resolve()
+EVIDENCE = Path(".build21-evidence").resolve()
+TOOLS = Path(__file__).resolve().parent
+
+
+def sha(path):
+    with path.open("rb") as handle:
+        return hashlib.file_digest(handle, "sha256").hexdigest()
+
+
+def run(*argv, env=None, cwd=None, capture=False, timeout=120):
+    return subprocess.run(
+        [str(arg) for arg in argv],
+        env=env,
+        cwd=cwd,
+        check=True,
+        timeout=timeout,
+        stdout=subprocess.PIPE if capture else None,
+        stderr=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def fetch(name):
+    run(
+        "gh", "release", "download", TAG, "-R", REPO, "--pattern", name, "--dir", ASSETS
+    )
+    return ASSETS / name
+
+
+def artifacts(target, scope):
+    manifest = ASSETS / "release-manifest.json"
+    if sha(manifest) != CATALOGUE:
+        raise RuntimeError("Published catalogue digest mismatch")
+    info = json.loads(manifest.read_bytes())
+    if (info["source_sha"], str(info["build_number"]), info["version"]) != (
+        SOURCE,
+        BUILD,
+        VERSION,
+    ):
+        raise RuntimeError("Published catalogue identity mismatch")
+    result = [
+        item
+        for item in info["artifacts"]
+        if item["target"] == target
+        and (
+            item["format"] == scope
+            if scope != "desktop"
+            else item["format"] not in {"rpm", "archlinux"}
+        )
+    ]
+    if not result:
+        raise RuntimeError(f"No artifacts for {target} / {scope}")
+    return result
+
+
+def download(target, scope):
+    ASSETS.mkdir()
+    manifest = fetch("release-manifest.json")
+    rows = artifacts(target, scope)
+    shutil.copyfile(manifest, EVIDENCE / manifest.name)
+    for item in rows:
+        path = fetch(item["file"])
+        if path.stat().st_size != item["size"] or sha(path) != item["sha256"]:
+            raise RuntimeError(f"Published artifact mismatch: {path.name}")
+        print(f"{path.name} {item['sha256']}", flush=True)
+
+
+def identity(program, env):
+    value = json.loads(run(program, "--version", "--json", env=env, capture=True))
+    if (value["version"], value["build_number"], value["source_sha"]) != (
+        VERSION,
+        BUILD,
+        SOURCE,
+    ):
+        raise RuntimeError(f"Installed Desktop identity mismatch: {value}")
+    return value
+
+
+def install(artifact, kind, work, env):
+    dest = work / "install"
+    if kind == "dmg":
+        mount = work / "volume"
+        details = plistlib.loads(
+            run(
+                "hdiutil",
+                "attach",
+                "-readonly",
+                "-nobrowse",
+                "-mountpoint",
+                mount,
+                "-plist",
+                artifact,
+                capture=True,
+            )
+        )
+        device = details["system-entities"][0]["dev-entry"]
+        try:
+            dest.mkdir()
+            run("ditto", mount / "UniClipboard.app", dest / "UniClipboard.app")
+        finally:
+            run("hdiutil", "detach", device)
+    elif kind in {"app.tar.gz", "update.tar.gz", "portable.zip"}:
+        dest.mkdir()
+        run("tar", "-xf", artifact, "-C", dest)
+    elif kind == "setup.exe":
+        if any(char.isspace() for char in str(dest)):
+            raise RuntimeError("Use a runner-owned NSIS destination with no spaces")
+        run(artifact, "/S", f"/D={dest}", env=env)
+        run(artifact, "/S", f"/D={dest}", env=env)
+    elif kind in {"deb", "rpm", "archlinux"}:
+        if kind == "deb":
+            run("sudo", "apt-get", "install", "-y", artifact)
+            run("sudo", "apt-get", "install", "--reinstall", "-y", artifact)
+        elif kind == "rpm":
+            run("dnf", "-y", "install", artifact)
+            run("rpm", "-U", "--replacepkgs", artifact)
+        else:
+            run("pacman", "-U", "--noconfirm", artifact)
+            run("pacman", "-U", "--noconfirm", artifact)
+        dest = Path("/usr/lib/uniclipboard")
+    else:
+        if kind == "AppImage.tar.gz":
+            run("tar", "-xf", artifact, "-C", work)
+            (artifact,) = work.glob("*.AppImage")
+        else:
+            shutil.copy2(artifact, work / artifact.name)
+            artifact = work / artifact.name
+        artifact.chmod(0o755)
+        run(artifact, "--appimage-extract", cwd=work, env=env, capture=True)
+        return artifact, work / "squashfs-root/usr/lib/uniclipboard/unic"
+
+    if platform.system() == "Darwin":
+        bundle = dest / "UniClipboard.app"
+        run("codesign", "--verify", "--deep", "--strict", bundle)
+        run("xcrun", "stapler", "validate", bundle)
+        with (bundle / "Contents/Info.plist").open("rb") as handle:
+            executable = plistlib.load(handle)["CFBundleExecutable"]
+        return bundle / "Contents/MacOS" / executable, bundle / "Contents/MacOS/unic"
+
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    return dest / f"unic-desktop{suffix}", dest / f"unic{suffix}"
+
+
+def uninstall(kind, executable, work):
+    if kind == "setup.exe":
+        run(executable.parent / "uninstall.exe", "/S")
+    elif kind == "deb":
+        run("sudo", "apt-get", "remove", "-y", "uniclipboard")
+    elif kind == "rpm":
+        run("dnf", "-y", "remove", "uniclipboard")
+    elif kind == "archlinux":
+        run("pacman", "-R", "--noconfirm", "uniclipboard")
+    elif kind in {"AppImage", "AppImage.tar.gz"}:
+        executable.unlink()
+        shutil.rmtree(work / "squashfs-root")
+    else:
+        shutil.rmtree(work / "install")
+    wait_for(lambda: not executable.exists(), "package removed")
+
+
+def wait_for(condition, name, seconds=25):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        result = condition()
+        if result:
+            return result
+        time.sleep(0.25)
+    raise RuntimeError(f"Timed out waiting for {name}")
+
+
+def role(program, env, name, command, payload=None):
+    args = [program, "--role", name, "--command", command]
+    if payload is not None:
+        args += ["--payload", json.dumps(payload)]
+    return json.loads(run(*args, env=env, capture=True, timeout=8))
+
+
+def ready(program, env):
+    try:
+        status = role(program, env, "gui", "status")
+        return status if status["ready"] and status["visible"] else None
+    except (subprocess.SubprocessError, json.JSONDecodeError):
+        return None
+
+
+def native_window(program, destination):
+    system = platform.system()
+    if system == "Linux":
+        window = (
+            run(
+                "xdotool",
+                "search",
+                "--onlyvisible",
+                "--name",
+                "UniClipboard",
+                capture=True,
+                timeout=4,
+            )
+            .decode()
+            .splitlines()[-1]
+        )
+        run("xdotool", "windowactivate", "--sync", window, timeout=4)
+        run("import", "-window", window, destination, timeout=8)
+        return window
+    if system == "Darwin":
+        return run(
+            "swift", TOOLS / "mac-window.swift", destination, capture=True, timeout=25
+        )
+    return run(
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        TOOLS / "windows-window.ps1",
+        program,
+        destination,
+        capture=True,
+        timeout=15,
+    )
+
+
+def exercise_window(program, env, output):
+    with (output / "desktop.log").open("wb") as log:
+        launcher = subprocess.Popen([str(program)], env=env, stdout=log, stderr=log)
+        try:
+            if launcher.wait(timeout=45) != 0:
+                raise RuntimeError("Desktop launcher failed")
+            result = {
+                "history": wait_for(lambda: ready(program, env), "ready history window")
+            }
+            native_window(program, output / "history.png")
+            role(program, env, "gui", "activate", "settings")
+            time.sleep(1)
+            native_window(program, output / "settings.png")
+            role(program, env, "gui", "close")
+            wait_for(lambda: not ready(program, env), "closed GUI")
+            role(program, env, "tray", "open-gui")
+            result["reopened"] = wait_for(
+                lambda: ready(program, env), "reopened window"
+            )
+            native_window(program, output / "reopened.png")
+            if (output / "history.png").read_bytes() == (
+                output / "settings.png"
+            ).read_bytes():
+                raise RuntimeError("History and settings screenshots are identical")
+            return result
+        finally:
+            if launcher.poll() is None:
+                launcher.terminate()
+                launcher.wait(timeout=8)
+            for name in ("gui", "tray"):
+                try:
+                    role(program, env, name, "quit")
+                except (subprocess.SubprocessError, json.JSONDecodeError):
+                    pass
+
+
+def exercise(item, output):
+    artifact = ASSETS / item["file"]
+    if sha(artifact) != item["sha256"]:
+        raise RuntimeError("Artifact changed after download")
+    result = {
+        "file": artifact.name,
+        "sha256": item["sha256"],
+        "format": item["format"],
+        "package_lifecycle": "not_run",
+        "native_gui": "not_run",
+    }
+    output.mkdir()
+    kind = item["format"]
+    try:
+        with tempfile.TemporaryDirectory(
+            prefix="uc21-",
+            dir="/private/tmp" if platform.system() == "Darwin" else None,
+        ) as folder:
+            work = Path(folder).resolve()
+            profile = work / "profile"
+            profile.mkdir()
+            env = {
+                key: value
+                for key, value in os.environ.items()
+                if not key.startswith("UNIC_")
+                and key
+                not in {"UC_PROFILE", "MYGO_AUTOMATION", "GH_TOKEN", "GITHUB_TOKEN"}
+            }
+            env.update(UNIC_HOME=str(profile), APPIMAGE_EXTRACT_AND_RUN="1")
+            (profile / "config.toml").write_text(
+                "[telemetry]\nenabled=false\n[sync]\nenabled=false\n"
+                "[desktop]\nmode='normal'\nlaunch_at_login=false\nstart_in_background=false\n"
+                "quick_panel_shortcut=''\nlanguage='en'\n"
+            )
+            sentinel = profile / "acceptance-data"
+            sentinel.write_text("Build 21 acceptance data")
+            program, cli = install(artifact, kind, work, env)
+            result["identity"] = identity(program, env)
+            cli_id = json.loads(run(cli, "--version", "--json", env=env, capture=True))
+            if (cli_id["version"], cli_id["build_number"]) != (VERSION, "19"):
+                raise RuntimeError("Unexpected bundled CLI identity")
+            result["cli"] = cli_id
+            run(cli, "migrate", "--initialize-empty", "--json", env=env, capture=True)
+            try:
+                result["window"] = exercise_window(program, env, output)
+                result["native_gui"] = "passed"
+            finally:
+                uninstall(kind, program, work)
+                if sentinel.read_text() != "Build 21 acceptance data":
+                    raise RuntimeError("Removal did not preserve isolated data")
+                result["package_lifecycle"] = (
+                    "passed"
+                    if kind not in {"app.tar.gz", "update.tar.gz"}
+                    else "archive_extract_and_removal_only"
+                )
+    except Exception:
+        result["error"] = traceback.format_exc()
+        print(result["error"], flush=True)
+    return result
+
+
+def test(target, scope):
+    arch = {
+        "AMD64": "amd64",
+        "x86_64": "amd64",
+        "ARM64": "arm64",
+        "arm64": "arm64",
+        "aarch64": "arm64",
+    }
+    actual = f"{platform.system().lower()}-{arch[platform.machine()]}"
+    if os.environ.get("GITHUB_ACTIONS") != "true" or actual != target:
+        raise RuntimeError(
+            f"Expected an ephemeral native runner for {target}, got {actual}"
+        )
+    report = {
+        "target": target,
+        "scope": scope,
+        "manifest_sha256": CATALOGUE,
+        "source_sha": SOURCE,
+        "os": platform.platform(),
+        "artifacts": [],
+    }
+    for item in artifacts(target, scope):
+        kind = item["format"]
+        print(f"::group::{target} {kind}", flush=True)
+        report["artifacts"].append(exercise(item, EVIDENCE / kind))
+        (EVIDENCE / "report.json").write_text(json.dumps(report, indent=2) + "\n")
+        print("::endgroup::", flush=True)
+    paths = sorted(path for path in EVIDENCE.rglob("*") if path.is_file())
+    (EVIDENCE / "SHA256SUMS").write_text(
+        "".join(
+            f"{sha(path)}  {path.relative_to(EVIDENCE).as_posix()}\n" for path in paths
+        )
+    )
+    if any(
+        row["native_gui"] != "passed" or "error" in row for row in report["artifacts"]
+    ):
+        raise SystemExit("Published artifact acceptance is incomplete")
+
+
+if __name__ == "__main__":
+    EVIDENCE.mkdir(exist_ok=True)
+    action, target, scope = sys.argv[1:]
+    {"download": download, "test": test}[action](target, scope)

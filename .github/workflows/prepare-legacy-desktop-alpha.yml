@@ -247,22 +247,31 @@ jobs:
           name: desktop-legacy-staging
           path: dist/legacy-alpha/legacy-staging.json
           if-no-files-found: error
+      - uses: actions/setup-go@v6
+        if: github.event_name == 'workflow_dispatch' && inputs.version == '2.0.1' && inputs.build_number == '1'
+        with:
+          go-version-file: go.mod
       - name: Promote the recovered Desktop 2.0.1 Alpha candidate
         if: github.event_name == 'workflow_dispatch' && inputs.version == '2.0.1' && inputs.build_number == '1'
         env:
+          GH_TOKEN: ${{ github.token }}
           CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
           CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
           RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
           EXPECTED_REVISION: ${{ steps.stage.outputs.expected_revision }}
         run: |
+          gh release download desktop/v2.0.1-build.1 -R "$GITHUB_REPOSITORY" \
+            --pattern 'uniclipboard-2.0.1-build.1-*' --dir dist/legacy-alpha
           PYTHONPATH=tools/release python - <<'PY'
+          import json
           from pathlib import Path
 
-          from desktop_release import load, package, request, save
+          from desktop_release import package, request, save
           from legacy_desktop_alpha import PUBLIC
 
           work = Path("dist/legacy-alpha")
-          manifest, catalogue = load(work / "release-manifest.json")
+          manifest = work / "release-manifest.json"
+          catalogue = json.loads(manifest.read_bytes())
           assert package.sha(manifest) == "b0da2e3412981552e18f0c843712823f320fcf99c6d3bf90ea79cc80bbd87436"
           assert catalogue["source_sha"] == "d4b31788bb7e76826da116e72d7fb7572fccc371"
           receipt = request(PUBLIC, "/artifacts/desktop/2.0.1/build.1/publication.json?source=origin")

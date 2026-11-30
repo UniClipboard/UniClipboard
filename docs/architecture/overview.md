@@ -254,6 +254,9 @@ checks both operation and device events, so either event can arrive first.
 A manual retry uses up that peer's automatic retry. Closing the keyboard clears
 the queue.
 
+On iOS, Settings → About opens the published iOS privacy policy in the
+system browser.
+
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual
 self-hosted relay keys separately in owner-only `mobile-relay-secret` (mode

@@ -33,7 +33,7 @@
 
 <p>
   <small>
-    <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a>
+    <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a>
   </small>
 </p>
 
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Auto-tagging &amp; smart previews</strong></td>
-    <td>Links, colors, version numbers, UUIDs, and IP addresses are tagged automatically (plus custom regex rules), and copied links render rich preview cards. Email tagging requires installing and enabling the <a href="plugins/examples/texttools/README.md">optional Text Tools plugin</a>.</td>
+    <td>Links, emails, colors, version numbers, UUIDs, and IP addresses are tagged automatically (plus custom regex rules), and copied links render rich preview cards.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Cross-device sync &amp; folders</strong></td>

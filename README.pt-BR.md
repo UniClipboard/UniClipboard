@@ -33,7 +33,7 @@
 
 <p>
   <small>
-    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <strong>Português (Brasil)</strong> | <a href="README.ru.md">Русский</a>
+    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <strong>Português (Brasil)</strong> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a>
   </small>
 </p>
 
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Etiquetas automáticas e prévias inteligentes</strong></td>
-    <td>Links, cores, números de versão, UUIDs e endereços IP recebem etiquetas automaticamente (além de regras regex próprias), e links copiados exibem cartões de prévia. Para etiquetar endereços de e-mail, instale e ative o <a href="plugins/examples/texttools/README.md">plugin opcional Text Tools</a>.</td>
+    <td>Links, e-mails, cores, números de versão, UUIDs e endereços IP recebem etiquetas automaticamente (além de regras regex próprias), e links copiados exibem cartões de prévia.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Sincronização entre dispositivos e pastas</strong></td>

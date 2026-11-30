@@ -33,7 +33,7 @@
 
 <p>
   <small>
-    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <strong>Русский</strong>
+    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <strong>Русский</strong> | <a href="README.tr.md">Türkçe</a>
   </small>
 </p>
 
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Автоматические метки и предпросмотр</strong></td>
-    <td>Ссылки, цвета, номера версий, UUID и IP-адреса получают метки автоматически (можно добавить свои regex-правила), а для ссылок формируются карточки предпросмотра. Чтобы помечать адреса электронной почты, установите и включите <a href="plugins/examples/texttools/README.md">необязательный плагин Text Tools</a>.</td>
+    <td>Ссылки, e-mail, цвета, номера версий, UUID и IP-адреса получают метки автоматически (можно добавить свои regex-правила), а для ссылок формируются карточки предпросмотра.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Синхронизация устройств и папок</strong></td>

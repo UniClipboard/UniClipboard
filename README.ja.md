@@ -33,7 +33,7 @@
 
 <p>
   <small>
-    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <strong>日本語</strong> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a>
+    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <strong>日本語</strong> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a>
   </small>
 </p>
 
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>自動タグ付け＆スマートプレビュー</strong></td>
-    <td>リンク、カラーコード、バージョン番号、UUID、IP アドレスを自動でタグ付け（正規表現の独自ルールも追加可能）。コピーしたリンクはプレビューカードで表示されます。メールアドレスのタグ付けには、<a href="plugins/examples/texttools/README.md">オプションの Text Tools プラグイン</a>をインストールして有効にしてください。</td>
+    <td>リンク、メール、カラーコード、バージョン番号、UUID、IP アドレスを自動でタグ付け（正規表現の独自ルールも追加可能）。コピーしたリンクはプレビューカードで表示されます。</td>
   </tr>
   <tr>
     <td>🔄 <strong>クロスデバイス同期＆フォルダ転送</strong></td>

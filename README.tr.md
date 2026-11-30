@@ -1,0 +1,176 @@
+<div align="center">
+
+<img src="app/desktop/internal/appicons/unic-logo.svg" alt="Unic" width="112" height="112" />
+
+# Her kopyalamayı daha kullanışlı hale getirin.
+
+<p>
+  <strong>Unic (eski adıyla UniClipboard)</strong>; Windows, macOS, Linux, iOS, Android ve terminal için yerel öncelikli (local-first), yerel bir pano çalışma alanı ve cihazlar arası eşitleme aracıdır.<br />
+  Hızlı geçmiş araması, Hızlı Panel, akıllı önizlemeler, eklentiler ve şifreli P2P eşitleme — hesap yok, bulut yok.
+</p>
+
+<p>
+  <a href="https://uniclipboard.app"><img alt="Website" src="https://img.shields.io/badge/Website-0891B2?style=for-the-badge" /></a>
+  <a href="https://docs.uniclipboard.app"><img alt="Docs" src="https://img.shields.io/badge/Docs-4F46E5?style=for-the-badge&logo=readthedocs&logoColor=white" /></a>
+  <a href="#topluluk"><img alt="WeChat Group" src="https://img.shields.io/badge/WeChat-07C160?style=for-the-badge&logo=wechat&logoColor=white" /></a>
+  <a href="#topluluk"><img alt="QQ Group" src="https://img.shields.io/badge/QQ-1688D8?style=for-the-badge&logo=qq&logoColor=white" /></a>
+  <a href="https://t.me/uniclipboard"><img alt="Telegram Group" src="https://img.shields.io/badge/Telegram-26A5E4?style=for-the-badge&logo=telegram&logoColor=white" /></a>
+</p>
+
+<p>
+  <a href="https://github.com/UniClipboard/UniClipboard/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/UniClipboard/UniClipboard?style=flat-square&color=E5B650&logo=github&label=Stars" /></a>
+  <a href="LICENSE"><img alt="AGPL-3.0 License" src="https://img.shields.io/badge/License-AGPL--3.0-22c55e?style=flat-square" /></a>
+</p>
+
+<p>
+  <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="Windows" src="https://img.shields.io/badge/Windows-1f2937?style=flat-square&logo=data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiIgZmlsbD0iIzM4YmRmOCI+PHBhdGggZD0iTTAgMGg3LjR2Ny40SDB6bTguNiAwSDE2djcuNEg4LjZ6TTAgOC42aDcuNFYxNkgwem04LjYgMEgxNlYxNkg4LjZ6Ii8+PC9zdmc+" /></a>
+  <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="macOS" src="https://img.shields.io/badge/macOS-1f2937?style=flat-square&logo=apple&logoColor=white" /></a>
+  <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="Linux" src="https://img.shields.io/badge/Linux-1f2937?style=flat-square&logo=linux&logoColor=facc15" /></a>
+  <a href="https://testflight.apple.com/join/nyNQ8dQe"><img alt="iOS Beta" src="https://img.shields.io/badge/iOS-Beta-2563eb?style=flat-square&logo=apple&logoColor=white&labelColor=1f2937" /></a>
+  <a href="https://github.com/UniClipboard/UniClipboard/releases"><img alt="Android" src="https://img.shields.io/badge/Android-1f2937?style=flat-square&logo=android&logoColor=3ddc84" /></a>
+  <a href="#komut-satırı"><img alt="CLI" src="https://img.shields.io/badge/CLI-1f2937?style=flat-square&logo=gnubash&logoColor=white" /></a>
+</p>
+
+<p>
+  <small>
+    <a href="README.md">English</a> | <a href="README.zh-CN.md">简体中文</a> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a> | <strong>Türkçe</strong>
+  </small>
+</p>
+
+![Masaüstü, tablet ve telefonda Unic](docs/assets/product-overview.png)
+
+</div>
+
+---
+
+## Neden Unic
+
+- **Tek makinede harika, tümünde sorunsuz**: Kutudan çıktığı anda yerel geçmiş araması, Hızlı Panel, otomatik etiketler ve bağlantı önizlemeleri — ayrıca daha fazla cihaz eklediğinizde metin, görsel, dosya ve klasörler için platformlar arası eşitleme.
+- **Gerçekten yerel, Electron yok**: Go çekirdeği ve yerel masaüstü arayüzüyle geliştirilmiştir. Ana pencereyi kapatmak sürecini sonlandırır ve `unicd` başsız (headless) makinelerde tek başına da çalışabilir.
+- **Bulut yok, hesap yok**: Cihazlar parmak izi doğrulamasından sonra uçtan uca şifreli bağlantılar üzerinden doğrudan bağlanır; bir cihazın yetkisini kaldırmak erişimi anında keser ve geçmiş yalnızca kendi cihazlarınızda kalır.
+- **Kopyala-yapıştırın ötesinde genişletilebilir**: Yerleşik Eylemler (Actions), tek tıkla Go ve Lua eklentileri ve terminaller, SSH, betikler ve eşleştirmesiz 6 haneli aktarımlar için eksiksiz bir CLI (`unic`).
+
+<a id="features"></a>
+
+## Özellikler
+
+<table>
+  <tr>
+    <td>⚡ <strong>Hızlı Panel</strong></td>
+    <td>Geçmişte arama yapmak için herhangi bir uygulamada <code>⌘ ⌃ V</code> (Windows / Linux'ta <code>Ctrl Alt V</code>) tuşlarına basın, yapıştırmak için <code>Enter</code> veya düz metin için <code>Shift+Enter</code> kullanın.</td>
+  </tr>
+  <tr>
+    <td>🔍 <strong>Anında yerel arama</strong></td>
+    <td>Anahtar sözcüğe göre arayın veya <code>#tag</code>, <code>@device</code>, <code>/type</code> ve favorilerle filtreleyin. Aylar önce kopyaladıklarınızı — web sayfası başlığı veya açıklamasıyla eşleşen bağlantılar dahil — bulun.</td>
+  </tr>
+  <tr>
+    <td>🏷️ <strong>Otomatik etiketleme ve akıllı önizlemeler</strong></td>
+    <td>Bağlantılar, e-postalar, renkler, sürüm numaraları, UUID'ler ve IP adresleri otomatik olarak etiketlenir (artı özel regex kuralları) ve kopyalanan bağlantılar zengin önizleme kartları oluşturur.</td>
+  </tr>
+  <tr>
+    <td>🔄 <strong>Cihazlar arası eşitleme ve klasörler</strong></td>
+    <td>Metin, zengin metin, görseller, dosyalar ve tüm klasörleri dizin yapısını koruyarak eşleştirilmiş her cihaza veya yalnızca birine eşitleyin.</td>
+  </tr>
+  <tr>
+    <td>📮 <strong>Eşleştirmeden gönder</strong></td>
+    <td><code>unic send "text"</code> bir aktarım bağlantısı ve uygun olduğunda 6 haneli bir teslim alma kodu yazdırır. Alıcı ikisinden birini kullanabilir. Hiçbir cihaz kaydı tutulmaz.</td>
+  </tr>
+  <tr>
+    <td>🧩 <strong>Eylemler ve eklentiler</strong></td>
+    <td>Tahribatsız Eylemleri çalıştırın (metni dönüştürün, biçimlendirmeyi temizleyin, görselleri veya dosyaları paylaşım bağlantılarına dönüştürün) ve Ayarlar'dan tek tıkla Go veya Lua eklentileri yükleyin.</td>
+  </tr>
+  <tr>
+    <td>⌨️ <strong>Komut satırı</strong></td>
+    <td>Bir terminalden, SSH üzerinden veya betiklerde gönderme, alma, Eylem çalıştırma ve geçmişi filtreleme için <code>unic</code> kullanın.</td>
+  </tr>
+  <tr>
+    <td>🌍 <strong>Diller ve temalar</strong></td>
+    <td>English, 简体中文, 日本語, Português, Русский. Açık ve koyu temalar.</td>
+  </tr>
+</table>
+
+<a id="quick-start"></a>
+
+## 3 adımda başlayın
+
+**1. İndirin ve yükleyin**
+
+- **Masaüstü**: [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) sayfasından Windows (`.exe`/`.zip`), macOS (`.dmg`) veya Linux (`.deb`/`.rpm`/`.AppImage`) yükleyicisini indirin.
+- **iOS**: [TestFlight](https://testflight.apple.com/join/nyNQ8dQe) üzerinden herkese açık betaya katılın.
+- **Android**: APK dosyasını [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) üzerinden indirin ve yükleyin (şu anda Google Play için planlanmamaktadır).
+- **Yalnızca CLI**: `npm install -g @uniclipboard/cli` komutunu çalıştırın.
+
+[![Paketleme durumu](https://repology.org/badge/vertical-allrepos/uniclipboard.svg)](https://repology.org/project/uniclipboard/versions)
+
+**2. Hemen kullanın**
+
+Her zamanki gibi kopyalayın, ardından Hızlı Paneli açmak, geçmişinizi aramak ve yapıştırmak için herhangi bir uygulamada `⌘ ⌃ V` (Windows / Linux'ta `Ctrl Alt V`) tuşlarına basın.
+
+**3. İkinci bir cihaz bağlayın (isteğe bağlı)**
+
+İlk cihazda **Devices → Add device** bölümünü açın ve 6 haneli kodu not alın. Bunu ikinci cihaza girin. Her iki cihaz da aynı parmak izini gösterdiğinde her ikisinde de **Accept**'e tıklayın — artık kopyaladığınız her şey otomatik olarak eşitlenir.
+
+<a id="komut-satırı"></a>
+
+## Komut satırı
+
+```sh
+unic send --to all "Hello"        # tüm cihazlara gönder
+unic send --to all -f ./photos    # dosya veya klasör gönder
+unic send "temporary"             # eşleştirmesiz: bir aktarım bağlantısı ve uygun olduğunda teslim alma kodu al
+unic recv 482913                  # bir kod ile al
+unic history list                 # geçmişe göz at
+```
+
+Tüm komutlar için [CLI rehberine](app/service/README.md) bakın.
+
+## Gizlilik
+
+- İçerik cihazlar arasında uçtan uca şifrelenir. Unic panonuzu depolayan hiçbir sunucu çalıştırmaz.
+- Bir parmak izini doğrular ve her yeni cihazı onaylarsınız. Kaldırılan bir cihaz erişimi anında kaybeder.
+- Pano içeriği, dosya yolları ve cihaz adresleri asla günlüklere (log) yazılmaz.
+- Anonim tanılama verileri pano içeriği veya cihaz kimliği içermez. İstediğiniz zaman **Settings → Diagnostics & Privacy** altından kapatabilirsiniz.
+
+Güvenlik sorunlarını [SECURITY.md](SECURITY.md) dosyasında açıklandığı şekilde gizli olarak bildirin.
+
+## UniClipboard v1'den yükseltme
+
+v2 tüm v1 geçmişinizi içe aktarır: metin, görseller, dosyalar ve etiketler. v2'yi ilk açtığınızda çıkan istemi izleyin veya daha sonra **Settings › Storage › Migrate from v1** üzerinden içe aktarın.
+
+v2 cihazları v1 cihazlarıyla eşitlenemez. Her cihazı v2'ye yükseltin ve yeniden eşleştirin. v1 kodu [`v1` dalında](https://github.com/UniClipboard/UniClipboard/tree/v1) yer almaktadır.
+
+<a id="topluluk"></a>
+
+## Topluluk
+
+Geri bildirim paylaşmak, soru sormak, sorun bildirmek ve diğer kullanıcılar ve geliştiricilerle sohbet etmek için Unic topluluğuna katılın:
+
+- <img src="docs/assets/community/qq.svg" alt="" width="18" /> QQ Grubu: `1080860954`
+- <img src="docs/assets/community/wechat.svg" alt="" width="18" /> WeChat: bakıcıyı eklemek ve WeChat grubuna katılmak için aşağıdaki QR kodunu tarayın
+- <img src="docs/assets/community/telegram.svg" alt="" width="18" /> [Telegram (@uniclipboard)](https://t.me/uniclipboard)
+
+<table>
+  <tr>
+    <td align="center"><strong><img src="docs/assets/community/qq.svg" alt="" width="18" /> QQ Grubu</strong></td>
+    <td align="center"><strong><img src="docs/assets/community/wechat.svg" alt="" width="18" /> WeChat Grubu</strong></td>
+    <td align="center"><strong><img src="docs/assets/community/telegram.svg" alt="" width="18" /> Telegram</strong></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/assets/community/qq-qr.png" alt="Unic QQ Grubu QR Kodu" width="240" /></td>
+    <td align="center"><img src="docs/assets/community/wechat-qr.png" alt="Unic WeChat QR Kodu" width="240" /></td>
+    <td align="center"><a href="https://t.me/uniclipboard"><img src="docs/assets/community/telegram-qr.jpg" alt="Unic Telegram Grubu QR Kodu" width="240" /></a></td>
+  </tr>
+</table>
+
+## Katkıda bulunma
+
+```sh
+make build            # dist/
+go test -race ./...
+```
+
+Önce [CONTRIBUTING.md](CONTRIBUTING.md) ve [mimari belgelerini](docs/architecture/README.md) okuyun. Bir eklenti yazmak için [eklenti rehberine](plugins/README.md) bakın.
+
+## Lisans
+
+[AGPL-3.0](LICENSE)

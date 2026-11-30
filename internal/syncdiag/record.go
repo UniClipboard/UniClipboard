@@ -47,6 +47,14 @@ func (r Record) ValidConnectionLog() bool {
 	}
 	switch r.Phase {
 	case "network_start", "listener_start", "listener_end", "dial", "identity_handshake", "session_publish", "session_end", "manual_check", "network_changed":
+	case "probe_ping_send", "probe_pong_send":
+		if r.Direction != "outgoing" {
+			return false
+		}
+	case "probe_ping_receive", "probe_pong_receive", "probe_pong_wait":
+		if r.Direction != "incoming" {
+			return false
+		}
 	default:
 		return false
 	}

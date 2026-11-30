@@ -23,6 +23,7 @@ type reconnectObserver struct {
 	once        sync.Once
 	rejectOnce  sync.Once
 	timeoutOnce sync.Once
+	pongTimeout atomic.Bool
 	incoming    chan struct{}
 	rejected    chan struct{}
 	timedOut    chan struct{}
@@ -40,6 +41,9 @@ func (o *reconnectObserver) LogSyncConnection(r syncdiag.Record) {
 	}
 	if r.Phase == "session_end" && r.Direction == "outgoing" && r.Result == "closed" && r.Reason == "timeout" {
 		o.timeoutOnce.Do(func() { close(o.timedOut) })
+	}
+	if r.Phase == "probe_pong_wait" && r.Direction == "incoming" && r.Result == "failed" && r.Reason == "timeout" {
+		o.pongTimeout.Store(true)
 	}
 }
 
@@ -345,6 +349,9 @@ func testPairedPeerReopens(t *testing.T, sc reconnectScenario) {
 		case <-online.observer.timedOut:
 		default:
 			t.Fatal("connection replaced the old session without its fallback probe timing out")
+		}
+		if !online.observer.pongTimeout.Load() {
+			t.Fatal("the fallback probe timed out without logging the pong wait")
 		}
 	}
 	t.Logf("both devices reconnected automatically in %s", elapsed.Round(time.Millisecond))

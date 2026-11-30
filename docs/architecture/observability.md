@@ -69,7 +69,7 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: 02d7e0a7b6693078544885dff46f1897d164c93e
+verified: 647cfac3f63040798fb022c30a99a6c4763d113a
 ---
 # Client logs, metrics, traces and product analytics
 
@@ -109,7 +109,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - Engine produces bounded categorical records at observation admission, processor completion, unique submission completion, send queue departure, send completion, receive completion, and apply ticket completion or invalidation.
 - Receive admission records malformed part sizes, over-limit headers, or mismatched totals as categorical `rejected` outcomes (`invalid_argument`, `limit_exceeded`, `resource_exhausted`) before reserving resources. External channels supply their actual part byte lengths. No rejected bytes, source identity or raw error text enters the record.
 - Receive failures/rejections and failed peer sends emit `WARN` `pipeline.failed` logs using only the allowlisted `stage`, `result`, `backend`, `content_kind`, and `code` attributes. Built-in peer-session body read/write idle timeouts are preserved as `timeout` across session close reasons, Engine diagnostics, and Operation target errors.
-- Desktop and mobile diagnostic archives include retained `DEBUG` `sync.connection` records when local debug logging is active. These records cover Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, and network-change handling. They use the local log queue independently of telemetry. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
+- Desktop and mobile diagnostic archives include retained `DEBUG` `sync.connection` records when local debug logging is active. These records cover Tailcat startup, listening, dialing, identity handshake, session publication and termination, manual checks, network-change handling, and liveness probes. Probe records distinguish local frame writes, received frames, and an expired response wait. They use the local log queue independently of telemetry. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - At debug level, Relay create logs measure job scheduling, sender preparation, and HTTP attempts separately. The optional official Relay request Ray ID lets a diagnostic archive match a create attempt to Cloudflare execution timing. The HTTP measurements identify connection reuse and distinguish the connection, request write, response wait, and response decode.
 - Local `sync.relay_receive` records show when the HTTP event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).

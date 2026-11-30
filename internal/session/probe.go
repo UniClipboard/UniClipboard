@@ -115,15 +115,32 @@ func (s *session) hasRxSince(since time.Time) bool {
 	return s.lastRxUnixNs.Load() >= since.UnixNano()
 }
 
+func (s *session) logProbeOutcome(phase, direction string, start time.Time, err error) {
+	why := reason(err)
+	result := "succeeded"
+	switch {
+	case errors.Is(err, net.ErrClosed):
+		result = "closed"
+	case why == "cancellation":
+		result = "cancelled"
+	case err != nil:
+		result = "failed"
+	}
+	s.b.logConnection(phase, direction, result, why, time.Since(start))
+}
+
 func (s *session) handlePing(raw []byte) {
 	var msg wire.Ping
 	if err := json.Unmarshal(raw, &msg); err != nil || msg.ID == "" || len(msg.ID) > maxPingIDBytes {
 		return
 	}
+	start := time.Now()
+	s.b.logConnection("probe_ping_receive", "incoming", "succeeded", "unknown", 0)
 	// At most one pong write queued per session to avoid goroutine build-up.
 	select {
 	case s.pongSem <- struct{}{}:
 	default:
+		s.b.logConnection("probe_pong_send", "outgoing", "superseded", "unknown", 0)
 		return
 	}
 	s.pongWG.Add(1)
@@ -133,17 +150,23 @@ func (s *session) handlePing(raw []byte) {
 		ctx, cancel := context.WithTimeout(s.r.ctx, eventTimeout)
 		defer cancel()
 		if !s.acquireWrite(ctx) {
+			err := ctx.Err()
+			if err == nil {
+				err = net.ErrClosed
+			}
+			s.logProbeOutcome("probe_pong_send", "outgoing", start, err)
 			return
 		}
-		defer s.releaseWrite()
 		_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
 		err := s.w.WriteJSON(wire.Pong{T: "pong", ID: id})
 		_ = s.conn.SetWriteDeadline(time.Time{})
 		if err != nil {
 			s.closeWith(reason(err))
-			return
+		} else {
+			s.markTx()
 		}
-		s.markTx()
+		s.releaseWrite()
+		s.logProbeOutcome("probe_pong_send", "outgoing", start, err)
 	}(msg.ID)
 }
 
@@ -159,6 +182,11 @@ func (s *session) handlePong(raw []byte) {
 		close(ch)
 	}
 	s.probeMu.Unlock()
+	result := "succeeded"
+	if ch == nil {
+		result = "rejected"
+	}
+	s.b.logConnection("probe_pong_receive", "incoming", result, "unknown", 0)
 }
 
 // ping verifies that the remote peer responds over this authenticated session.
@@ -170,22 +198,27 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 		return 0, net.ErrClosed
 	}
 	budget := s.b.probeBudget()
+	probeStart := time.Now()
 	pctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 
 	if !s.acquireWrite(pctx) {
 		if s.isDone() {
+			s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, net.ErrClosed)
 			return 0, net.ErrClosed
 		}
-		if ctx.Err() != nil {
-			return 0, ctx.Err()
+		if err := ctx.Err(); err != nil {
+			s.b.logConnection("probe_ping_send", "outgoing", "cancelled", reason(err), time.Since(probeStart))
+			return 0, err
 		}
 		if s.hasRecentBodyProgress(recentActivityWindow) {
 			s.b.mu.Lock()
 			cached := s.link
 			s.b.mu.Unlock()
+			s.b.logConnection("probe_ping_send", "outgoing", "superseded", "timeout", time.Since(probeStart))
 			return time.Duration(cached.latencyMs) * time.Millisecond, nil
 		}
+		s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, context.DeadlineExceeded)
 		s.closeWith("timeout")
 		return 0, context.DeadlineExceeded
 	}
@@ -210,20 +243,25 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 	_ = s.conn.SetWriteDeadline(time.Time{})
 	s.releaseWrite()
 	if err != nil {
+		s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, err)
 		if !s.isDone() {
 			s.closeWith(reason(err))
 		}
 		return 0, err
 	}
 	s.markTx()
+	s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, nil)
 
 	select {
 	case <-ch:
 		return time.Since(start), nil
 	case <-s.done:
+		s.logProbeOutcome("probe_pong_wait", "incoming", start, net.ErrClosed)
 		return 0, net.ErrClosed
 	case <-ctx.Done():
-		return 0, ctx.Err()
+		err := ctx.Err()
+		s.b.logConnection("probe_pong_wait", "incoming", "cancelled", reason(err), time.Since(start))
+		return 0, err
 	case <-pctx.Done():
 		// A large incoming body may delay the peer's pong frame; if inbound
 		// traffic progressed during the wait, the session is demonstrably alive.
@@ -231,8 +269,10 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 			s.b.mu.Lock()
 			cached := s.link
 			s.b.mu.Unlock()
+			s.b.logConnection("probe_pong_wait", "incoming", "superseded", "timeout", time.Since(start))
 			return time.Duration(cached.latencyMs) * time.Millisecond, nil
 		}
+		s.logProbeOutcome("probe_pong_wait", "incoming", start, context.DeadlineExceeded)
 		s.closeWith("timeout")
 		return 0, context.DeadlineExceeded
 	}

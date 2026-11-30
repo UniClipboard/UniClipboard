@@ -389,6 +389,10 @@ try:
                 == cli_path.read_bytes()
                 and notes_attachment.read_bytes() == (out / notes_attachment.name).read_bytes(),
             )
+            check(
+                "new Desktop draft uses the Unic title",
+                state["release"]["name"] == "Unic Desktop 2.0.0 (build 1)",
+            )
             for line in (bundle / "SHA256SUMS.txt").read_text().splitlines():
                 want, name = line.split("  ", 1)
                 assert release.package.sha(bundle / name) == want
@@ -426,6 +430,10 @@ try:
                 not state["release"]["draft"]
                 and state["release"]["prerelease"]
                 and state["release"]["make_latest"] == "false",
+            )
+            check(
+                "published Desktop prerelease uses the Unic title",
+                state["release"]["name"] == "Unic Desktop 2.0.0 (build 1)",
             )
             run(
                 "publish",
@@ -648,6 +656,7 @@ try:
             )
             page15 = temp / "page15"
             run_custom(["draft", *base15, "--template", legacy_tmpl, "--output", page15])
+            state["release"]["name"] = "UniClipboard Desktop 2.0.0 (build 15)"
             run_custom(
                 [
                     "publish",
@@ -841,6 +850,7 @@ try:
                 "backfilled build 15 promotes to stable using pinned template identity",
                 not state["release"]["prerelease"]
                 and state["release"]["make_latest"] == "true"
+                and state["release"]["name"] == "UniClipboard Desktop 2.0.0 (build 15)"
                 and "Future main template revision." not in state["release"]["body"]
                 and "## Prerelease Warning" not in state["release"]["body"]
                 and "(#2427)" in state["release"]["body"],

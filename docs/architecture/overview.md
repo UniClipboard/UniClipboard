@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 9d6a3913ab4b56e8ce246ca16906ddc270b8e0b5
+verified: 4d4483e52ec9a20ad4faf742c1a420731d19054a
 ---
 # 仓库布局与依赖边界
 
@@ -93,7 +93,7 @@ Application-owned Desktop windows are created through `internal/windowchrome`. O
 
 Sidebar navigation keeps one caller-owned selection. Selected rows use an elevated neutral surface with primary labels and an accent leading icon (leaving tag swatches and device dots legible), distinct from the subtle neutral hover wash. A quiet 28-DIP chrome button toggles the sidebar without competing with navigation selection. The scroll body pairs a 12-DIP leading margin with a symmetric 12-DIP trailing lane for the 4-DIP translucent overlay scrollbar so row content and counts stay clear. Footer actions stay outside that scroll body under a hairline divider. Navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons (8-DIP circular tag swatches), 2-DIP intra-section gaps, 14-DIP section separation, quiet 24-DIP section commands aligned with row counts, and a label-aligned secondary More row. Built-in content tags default off in the sidebar (opt-in from the tag manager) and sidebar tag labels omit redundant `#` prefixes.
 
-The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. Escape closes candidates, clears search, then collapses empty disclosure. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
+The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. One Escape clears the search text and conditions and dismisses open candidates. Escape in an empty focused search returns focus to the history area in the wide toolbar. In the narrow toolbar, it collapses search and focuses the search trigger. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
 
 The history tag registry is shared by sidebar visibility, search candidates, list/detail badges and assignment. The management table preserves filtering, sorting and fixed-column behavior. Column growth remains bounded by the viewport and keeps a flexible trailing column where needed. Application modals/sheets use mygo focus scopes and source-bound surfaces; they are product compositions, not claims of the source-unavailable generic BoardUI Modal API.
 
@@ -137,7 +137,7 @@ Notification settings place the permission status pill and a subtle refresh acti
 
 ### Desktop languages
 
-The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). General settings provides a language selector with native language names. The default is Simplified Chinese; an empty stored language also selects it. Unsupported nonempty language codes fail configuration validation.
+The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). General settings provides a language selector with native language names. When `desktop.language` is empty or unset, the desktop chooses the first supported language matching the OS preferred languages (`mygo.App.PreferredLanguages()`), falling back to `en` when the OS list contains no supported language (or `zh-CN` when no OS language list is available, such as headless tests). Unsupported nonempty language codes fail configuration validation.
 
 `desktop.language` persists through the existing revision-checked configuration API. A successful save updates the main window and quick panel through the normal configuration refresh, without a process restart. The tray watches the same file to rebuild its labels. Device notifications use the current configured language. The demo keeps its selection in memory.
 
@@ -238,6 +238,17 @@ imported UniClip presentation at `ac90f94805a9f2003f6e319aa84484cf0bd615c9` with
 MIT attribution and platform-resolved iOS SwiftUI/Liquid Glass and Android
 Compose/Material components.
 
+Clipboard, Devices, and Settings align their root titles within each platform.
+On iOS, the root header places the large title on the leading edge and page
+actions on the trailing edge of the same row. Related actions share a Liquid
+Glass group. Each grouped button has a 44-by-44-point touch target. Long titles
+can wrap within the leading area. See Apple's guidance on
+[toolbars](https://developer.apple.com/design/human-interface-guidelines/toolbars)
+and [buttons](https://developer.apple.com/design/human-interface-guidelines/buttons).
+Android uses the tab navigator header. Clipboard search and selection use
+their own controls. Tab changes use a brief fade and respect the platform's
+Reduce Motion preference.
+
 In native builds (`modules/unic-engine`), the app embeds the root Go Engine
 in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
 + `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live
@@ -333,6 +344,8 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
+The iOS Share Extension declares support for movies shared from Photos and
+stages them through the existing file import path.
 The iOS extension uses the provider's suggested file name when available.
 Otherwise it uses the name from the source URL, including for typed file
 representations. For a file URL, the extension infers the type from its name.

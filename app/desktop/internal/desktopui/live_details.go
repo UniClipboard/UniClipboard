@@ -52,7 +52,7 @@ func copyDetail(dst *entry, src entry) {
 	dst.text, dst.image, dst.rich = src.text, src.image, src.rich
 	dst.picture = src.picture
 	dst.contentError, dst.folder = src.contentError, src.folder
-	dst.linkPreview = src.linkPreview
+	dst.linkPreview, dst.linkPreviewRevision = src.linkPreview, src.linkPreviewRevision
 }
 
 func (l *liveState) dropDetail(d *viewState, id string) {
@@ -88,6 +88,12 @@ func (l *liveState) loadDetail(d *viewState) {
 		}
 		return edge
 	}
+	needsLinkPreview := func(id string, v entry) bool {
+		// Enrichment increments the item revision. Refresh its annotation without
+		// invalidating the cached clipboard content.
+		it := l.items[id]
+		return v.linkPreviewRevision != it.Revision && (v.linkPreview != nil || canLoadLinkPreview(it))
+	}
 	for id, read := range l.detailReads {
 		it := l.items[id]
 		wrongTier := (it.Kind == "image" || it.Kind == "files") && ((read.edge == 0) != (wantedEdge(id) == 0) || (read.edge > wantedEdge(id) && wantedEdge(id) > 0))
@@ -112,7 +118,7 @@ func (l *liveState) loadDetail(d *viewState) {
 	// Reserve the next per-view job for selection instead of leaving it behind
 	// four neighbors waiting for the process-wide request slot. Cancelled jobs
 	// keep their slot until completion, so the four-job bound remains intact.
-	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(0)))
+	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(0)) || needsLinkPreview(d.selected, selectedDetail))
 	if selectionNeedsRead {
 		if l.detailLoadingSince.IsZero() || prevDetailKey != d.selected {
 			l.detailLoadingSince = time.Now()
@@ -144,7 +150,9 @@ func (l *liveState) loadDetail(d *viewState) {
 		if !ok {
 			continue
 		}
-		if v, ok := l.details[id]; ok && (v.picture == nil || v.picture.matches(wantedEdge(id))) {
+		cached, hasDetail := l.details[id]
+		refreshLink := hasDetail && needsLinkPreview(id, cached)
+		if hasDetail && !refreshLink && (cached.picture == nil || cached.picture.matches(wantedEdge(id))) {
 			continue
 		}
 		if _, ok := l.detailReads[id]; ok {
@@ -156,7 +164,12 @@ func (l *liveState) loadDetail(d *viewState) {
 		epoch, key := l.detailEpoch, l.key
 		go func() {
 			defer cancel()
-			v := loadSearchEntry(ctx, l.client, it, read.edge)
+			v := cached
+			if refreshLink {
+				v.refreshLinkPreview(ctx, l.client, it, read.edge)
+			} else {
+				v = loadSearchEntry(ctx, l.client, it, read.edge)
+			}
 			apply := func() {
 				delete(l.detailReads, id)
 				current, present := l.items[id]

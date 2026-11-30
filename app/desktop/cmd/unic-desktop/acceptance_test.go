@@ -15,4 +15,5 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("gui-empty-layout", scenarioGUIEmptyHistoryLayout)
 	t.Run("setup-pages", scenarioSetupPages)
 	t.Run("desktop-diagnostic-export", scenarioDesktopDiagnosticExport)
+	t.Run("cli-install", scenarioCLIInstall)
 }

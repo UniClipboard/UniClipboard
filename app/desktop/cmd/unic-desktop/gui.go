@@ -270,7 +270,7 @@ func runGUI(settings *config.Manager) error {
 			if len(caps.StartButtons) > 0 {
 				startButtons := slices.Clone(caps.StartButtons)
 				session.leadingWindowControls = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, settings.Current().Desktop.Language, startButtons)
+					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, session.currentLanguage(), startButtons)
 				}
 				session.hostLeadingW = windowchrome.SideControlsWidth(startButtons)
 			} else {
@@ -280,7 +280,7 @@ func runGUI(settings *config.Manager) error {
 			if len(caps.EndButtons) > 0 {
 				endButtons := slices.Clone(caps.EndButtons)
 				session.windowControls = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, settings.Current().Desktop.Language, endButtons)
+					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, session.currentLanguage(), endButtons)
 				}
 				session.hostTrailingW = windowchrome.SideControlsWidth(endButtons)
 			} else {
@@ -299,14 +299,14 @@ func runGUI(settings *config.Manager) error {
 		}
 		if runtime.GOOS == "windows" && !session.windowFrame {
 			session.windowControls = func(c *ui.Context) {
-				windowchrome.Controls(c, actions, settings.Current().Desktop.Language)
+				windowchrome.Controls(c, actions, session.currentLanguage())
 			}
 			view = func(c *ui.Context) {
 				if session.setup != nil || session.runtime != nil {
 					session.view(c)
 					return
 				}
-				windowchrome.View(c, actions, settings.Current().Desktop.Language, func() { session.view(c) })
+				windowchrome.View(c, actions, session.currentLanguage(), func() { session.view(c) })
 			}
 		} else if runtime.GOOS == "linux" && !session.windowFrame {
 			refreshChrome()
@@ -316,7 +316,7 @@ func runGUI(settings *config.Manager) error {
 					return
 				}
 				caps := windowchrome.DetectCurrentSessionCaps(session.windowFrame)
-				windowchrome.ViewWithLayout(c, actions, settings.Current().Desktop.Language,
+				windowchrome.ViewWithLayout(c, actions, session.currentLanguage(),
 					caps.StartButtons, caps.EndButtons,
 					func(ctx *ui.Context, root ui.Element) {
 						session.decorateRoot(ctx, root, 1, ctx.Theme().Dark)
@@ -385,7 +385,7 @@ func runGUI(settings *config.Manager) error {
 				mygo.RunOnMain(func() {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 					if session.setup != nil {
-						session.setup.SetLanguage(current.Desktop.Language)
+						session.setup.SetLanguage(resolvedDesktopLanguage(current.Desktop.Language))
 					}
 					refreshChrome()
 					g.win.Invalidate()

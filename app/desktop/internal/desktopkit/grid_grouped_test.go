@@ -10,7 +10,7 @@ import (
 func gridItems(n int) []GridItem {
 	out := make([]GridItem, n)
 	for i := range out {
-		kind := []ContentKind{KindText, KindCode, KindLink, KindImage}[i%4]
+		kind := []ContentKind{KindText, KindCode, KindFile, KindImage}[i%4]
 		out[i] = GridItem{ID: "g" + strconv.Itoa(i), Title: "Card " + strconv.Itoa(i), Subtitle: "sub", Kind: kind, Text: "body"}
 	}
 	return out

@@ -1,4 +1,10 @@
 {
+  "工具栏": {
+    "en": "Toolbar",
+    "ja": "ツールバー",
+    "pt-BR": "Barra de ferramentas",
+    "ru": "Панель инструментов"
+  },
   "通用": {
     "en": "General",
     "ja": "一般",
@@ -2368,6 +2374,12 @@
     "ja": "接続済み",
     "pt-BR": "Conectado",
     "ru": "Подключено"
+  },
+  "连接中": {
+    "en": "Connecting",
+    "ja": "接続中",
+    "pt-BR": "Conectando",
+    "ru": "Подключение"
   },
   "已连接（经中继）": {
     "en": "Connected (relay)",
@@ -10518,5 +10530,143 @@
     "ja": "バックグラウンドサービスを停止できませんでした。再試行するか unic daemon stop を実行してください。",
     "pt-BR": "Não foi possível parar o serviço em segundo plano. Tente novamente ou execute unic daemon stop.",
     "ru": "Не удалось остановить фоновую службу. Повторите попытку или выполните unic daemon stop."
+  },
+  "命令行工具": {
+    "en": "Command-line tools",
+    "ja": "コマンドラインツール",
+    "pt-BR": "Ferramentas de linha de comando",
+    "ru": "Инструменты командной строки"
+  },
+  "刷新命令行状态": {
+    "en": "Refresh command-line status",
+    "ja": "コマンドラインの状態を更新",
+    "pt-BR": "Atualizar status da linha de comando",
+    "ru": "Обновить статус CLI"
+  },
+  "安装 unic 到本机 bin 目录": {
+    "en": "Install unic into local bin",
+    "ja": "unic をローカル bin にインストール",
+    "pt-BR": "Instalar unic no diretório bin local",
+    "ru": "Установить unic в локальный каталог bin"
+  },
+  "未安装": {
+    "en": "Not installed",
+    "ja": "未インストール",
+    "pt-BR": "Não instalado",
+    "ru": "Не установлен"
+  },
+  "部分安装": {
+    "en": "Partially installed",
+    "ja": "一部のみインストール済み",
+    "pt-BR": "Parcialmente instalado",
+    "ru": "Установлен частично"
+  },
+  "检测到命令冲突": {
+    "en": "Command conflict",
+    "ja": "コマンドの競合",
+    "pt-BR": "Conflito de comando",
+    "ru": "Конфликт команд"
+  },
+  "需移至应用程序": {
+    "en": "Move to Applications",
+    "ja": "アプリケーションへ移動が必要",
+    "pt-BR": "Mover para Aplicativos",
+    "ru": "Переместите в Программы"
+  },
+  "不支持自动安装": {
+    "en": "Manual install required",
+    "ja": "自動インストール非対応",
+    "pt-BR": "Instalação manual necessária",
+    "ru": "Требуется ручная установка"
+  },
+  "未随附命令行": {
+    "en": "CLI bundle unavailable",
+    "ja": "CLI 同梱ファイルなし",
+    "pt-BR": "Pacote CLI indisponível",
+    "ru": "CLI не входит в сборку"
+  },
+  "将 unic 与 uniclip 链接到 %s。": {
+    "en": "Link unic and uniclip into %s.",
+    "ja": "unic と uniclip を %s にリンクします。",
+    "pt-BR": "Vincular unic e uniclip em %s.",
+    "ru": "Создать ссылки на unic и uniclip в %s."
+  },
+  "已将 unic 与 uniclip 链接到 %s。": {
+    "en": "Linked unic and uniclip in %s.",
+    "ja": "unic と uniclip を %s にリンクしました。",
+    "pt-BR": "unic e uniclip vinculados em %s.",
+    "ru": "Команды unic и uniclip связаны в %s."
+  },
+  "将在 ~/.local/bin 创建符号链接；如 shell 找不到命令，请把 ~/.local/bin 加入 PATH。移动或卸载 Unic 前请先移除。": {
+    "en": "Creates symlinks in ~/.local/bin. Add ~/.local/bin to PATH if your shell cannot find them. Remove before moving or uninstalling Unic.",
+    "ja": "~/.local/bin にシンボリックリンクを作成します。シェルで見つからない場合は ~/.local/bin を PATH に追加してください。Unic を移動またはアンインストールする前に削除してください。",
+    "pt-BR": "Cria links simbólicos em ~/.local/bin. Adicione ~/.local/bin ao PATH se o shell não os encontrar. Remova antes de mover ou desinstalar o Unic.",
+    "ru": "Создаёт символические ссылки в ~/.local/bin. Добавьте ~/.local/bin в PATH, если оболочка не находит команды. Удалите перед перемещением или удалением Unic."
+  },
+  "将创建目录联接、.cmd 启动器并写入当前用户 PATH（新终端生效）；移动或卸载 Unic 前请先移除。": {
+    "en": "Creates a directory junction, .cmd launchers, and a user PATH entry (effective in new terminals). Remove before moving or uninstalling Unic.",
+    "ja": "ディレクトリジャンクション、.cmd ランチャーを作成し、ユーザー PATH に追加します（新しいターミナルで有効）。Unic の移動またはアンインストール前に削除してください。",
+    "pt-BR": "Cria uma junção de diretório, inicializadores .cmd e uma entrada no PATH do usuário (válida em novos terminais). Remova antes de mover ou desinstalar o Unic.",
+    "ru": "Создаёт соединение каталогов, файлы запуска .cmd и запись в PATH пользователя (для новых терминалов). Удалите перед перемещением или удалением Unic."
+  },
+  "%s 中的部分命令行条目缺失，可重新安装或移除。": {
+    "en": "Some CLI entries in %s are missing. Reinstall to repair or remove them.",
+    "ja": "%s の一部の CLI 項目が見つかりません。再インストールして修復するか削除できます。",
+    "pt-BR": "Algumas entradas da CLI em %s estão ausentes. Reinstale para reparar ou remova.",
+    "ru": "Часть записей CLI в %s отсутствует. Переустановите для восстановления или удалите их."
+  },
+  "当前正在临时磁盘映像或系统隔离位置运行 Unic。请先将 Unic 移动到“应用程序”文件夹后再安装命令行工具。": {
+    "en": "Unic is running from a disk image or translocated location. Move Unic to your Applications folder first, then install the CLI.",
+    "ja": "Unic はディスクイメージまたは隔離された場所から実行されています。先に「アプリケーション」フォルダへ移動してからインストールしてください。",
+    "pt-BR": "O Unic está sendo executado a partir de uma imagem de disco ou local isolado. Mova o Unic para a pasta Aplicativos antes de instalar a CLI.",
+    "ru": "Unic запущен из образа диска или изолированного каталога. Сначала переместите Unic в папку «Программы», затем установите CLI."
+  },
+  "当前通过 %s 运行，沙箱或只读包环境无法自动写入用户命令行目录。你仍可通过 npm 全局安装：": {
+    "en": "Running via %s. Sandboxed or read-only packages cannot write to the user bin directory automatically. You can install the CLI globally via npm instead:",
+    "ja": "%s 環境で実行中のため、ユーザー bin ディレクトリへ自動インストールできません。代わりに npm からグローバルインストールできます：",
+    "pt-BR": "Em execução via %s. Pacotes em sandbox ou somente leitura não podem gravar automaticamente no diretório bin do usuário. Você pode instalar via npm:",
+    "ru": "Запущено через %s. Изолированная среда или пакет только для чтения не позволяют автоматически записать файлы в каталог пользователя. Установите CLI через npm:"
+  },
+  "当前构建未包含随附的 unic / unicd 可执行文件。可通过 npm 全局安装：": {
+    "en": "This build does not include the bundled unic and unicd executables. You can install the CLI globally via npm instead:",
+    "ja": "このビルドには同梱の unic / unicd 実行ファイルが含まれていません。代わりに npm からグローバルインストールできます：",
+    "pt-BR": "Esta compilação não inclui os executáveis unic e unicd integrados. Você pode instalar via npm:",
+    "ru": "В этой сборке отсутствуют встроенные файлы unic и unicd. Установите CLI глобально через npm:"
+  },
+  "无法写入用户命令行目录或 PATH，请检查目录权限后重试，或改用 npm 全局安装：": {
+    "en": "Could not write to the user bin directory or PATH. Check permissions and retry, or install the CLI via npm:",
+    "ja": "ユーザー bin ディレクトリまたは PATH に書き込めませんでした。権限を確認して再試行するか、npm からインストールしてください：",
+    "pt-BR": "Não foi possível gravar no diretório bin do usuário ou no PATH. Verifique as permissões e tente novamente, ou instale via npm:",
+    "ru": "Не удалось записать в пользовательский каталог bin или PATH. Проверьте права и повторите попытку или установите через npm:"
+  },
+  "已保留现有命令：%s。解决冲突后，可刷新状态并重新安装。": {
+    "en": "The existing command at %s was preserved. Resolve the conflict, then refresh the status and try installing again.",
+    "ja": "既存のコマンド（%s）は保持されました。競合を解消してから、状態を更新してインストールをやり直してください。",
+    "pt-BR": "O comando existente em %s foi preservado. Resolva o conflito, atualize o status e tente instalar novamente.",
+    "ru": "Существующая команда по пути %s сохранена. Устраните конфликт, обновите состояние и повторите установку."
+  },
+  "命令行状态读取失败，请重试。": {
+    "en": "Failed to check command-line status. Please try again.",
+    "ja": "コマンドラインの状態を確認できませんでした。再試行してください。",
+    "pt-BR": "Falha ao verificar o status da linha de comando. Tente novamente.",
+    "ru": "Не удалось проверить статус CLI. Повторите попытку."
+  },
+  "命令行操作失败，请检查目标目录权限后重试。": {
+    "en": "Command-line setup failed. Check directory permissions and try again.",
+    "ja": "コマンドラインの設定に失敗しました。対象ディレクトリの権限を確認して再試行してください。",
+    "pt-BR": "Falha na operação da linha de comando. Verifique as permissões do diretório e tente novamente.",
+    "ru": "Не удалось выполнить операцию CLI. Проверьте права доступа к каталогу и повторите попытку."
+  },
+  "已安装 unic 与 uniclip。": {
+    "en": "Installed unic and uniclip.",
+    "ja": "unic と uniclip をインストールしました。",
+    "pt-BR": "unic e uniclip instalados.",
+    "ru": "Команды unic и uniclip установлены."
+  },
+  "已移除 unic 与 uniclip。": {
+    "en": "Removed unic and uniclip.",
+    "ja": "unic と uniclip を削除しました。",
+    "pt-BR": "unic e uniclip removidos.",
+    "ru": "Команды unic и uniclip удалены."
   }
 }

@@ -6,6 +6,7 @@ const (
 	IconAdd          IconName = "add"
 	IconBack         IconName = "back"
 	IconChat         IconName = "chat"
+	IconCheck        IconName = "check"
 	IconChevronDown  IconName = "chevronDown"
 	IconChevronRight IconName = "chevronRight"
 	IconCopy         IconName = "copy"
@@ -123,7 +124,6 @@ type ContentKind int
 const (
 	KindText ContentKind = iota
 	KindCode
-	KindLink
 	KindImage
 	KindFile
 	KindFolder

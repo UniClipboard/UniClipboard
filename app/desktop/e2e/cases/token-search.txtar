@@ -2,7 +2,7 @@
 # Mode: view
 # Purpose: Composite search prefixes, counts, completion, literal input, caret handling and Escape.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Fourteen scenarios in BoardUI and both themes preserve the complete search contract.
-# Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+# Expected: Fourteen scenarios pass in both themes. One Escape closes tag suggestions, clears search and restores history.
+# Forbidden: Retaining the uncommitted tag as literal search after Escape, skipping subcases, or labeling software-view images as native evidence.
 
 acceptance desktopui token-search

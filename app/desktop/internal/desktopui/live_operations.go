@@ -254,29 +254,6 @@ func (d *viewState) syncReceiveToasts() {
 	}
 }
 
-func (d *viewState) targetDisplayName(t engine.TargetStatus) string {
-	id := t.TargetID
-	if id == "" {
-		id = string(t.PeerID)
-	}
-	for _, dev := range d.devices {
-		if dev.id == id || dev.deviceID == id {
-			if dev.name != "" {
-				return dev.name
-			}
-		}
-	}
-	if d.live != nil {
-		if p, ok := d.live.peers[id]; ok && p.Name != "" {
-			return p.Name
-		}
-	}
-	if id != "" {
-		return id
-	}
-	return string(t.BackendID)
-}
-
 func targetErrorText(d *viewState, err *engine.Error) string {
 	if err == nil {
 		return ""
@@ -298,9 +275,13 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 }
 
 func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.TransferStatusItem {
+	name, _, external, _ := d.deliveryTargetMeta(t)
 	item := desktopkit.TransferStatusItem{
 		ID:    idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
-		Label: d.targetDisplayName(t),
+		Label: name,
+	}
+	if external {
+		item.Image = d.syncPluginImage(string(t.BackendID))
 	}
 	formatBytes := func(p *engine.TransferProgress) string {
 		if p == nil || p.TotalBytes <= 0 {
@@ -364,9 +345,11 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	items := make([]desktopkit.TransferStatusItem, 0, 4)
 	var totalBytes, sentBytes int64
 	activeCount, receivedCount, failedCount, discardedCount := 0, 0, 0, 0
+	hasExternal := false
 	for _, op := range d.live.activeOps {
 		for _, t := range op.Targets {
 			items = append(items, d.transferTargetItem(string(op.ID), t))
+			hasExternal = hasExternal || t.TargetKind == engine.TargetGroup || t.TargetKind == engine.TargetRepository
 			switch t.State {
 			case engine.TargetQueued, engine.TargetSending:
 				activeCount++
@@ -391,11 +374,15 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 		Title: d.tr("传输进度"),
 		Items: items,
 	}
+	sentSummary := d.deliverySummary(receivedCount, len(items), hasExternal)
 	switch {
 	case activeCount > 0:
 		props.Tone = desktopkit.StatusInfo
 		props.Status = d.tr("正在传输…")
 		props.Summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), activeCount)
+		if hasExternal {
+			props.Summary = props.Status
+		}
 		if totalBytes > 0 {
 			pct := math.Max(0, math.Min(100, float64(sentBytes)*100/float64(totalBytes)))
 			props.Value = &pct
@@ -403,20 +390,30 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	case failedCount > 0:
 		props.Tone = desktopkit.StatusCritical
 		props.Status = d.tr("发送失败")
-		props.Summary = fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), receivedCount, len(items))
+		props.Summary = sentSummary
 	case discardedCount > 0 && receivedCount == 0:
 		props.Tone = desktopkit.StatusWarning
 		props.Status = d.tr("对端未接纳")
 	case discardedCount > 0:
 		props.Tone = desktopkit.StatusWarning
 		props.Status = d.tr("部分发送")
-		props.Summary = fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), receivedCount, len(items))
+		props.Summary = sentSummary
 	default:
 		props.Tone = desktopkit.StatusPositive
 		props.Status = d.tr("对端已接收")
-		props.Summary = fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), receivedCount, len(items))
+		if hasExternal {
+			props.Status = d.tr("已发送")
+		}
+		props.Summary = sentSummary
 	}
 	k.TransferStatus(c.Key("transfer-status"), props)
+}
+
+func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
+	if hasExternal {
+		return fmt.Sprintf("%s %d/%d", d.tr("已发送"), sent, total)
+	}
+	return fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), sent, total)
 }
 
 func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon desktopkit.IconName, external bool, retryTarget string) {
@@ -424,7 +421,7 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 	if id == "" {
 		id = string(t.PeerID)
 	}
-	external = t.TargetKind == engine.TargetGroup
+	external = t.TargetKind == engine.TargetGroup || t.TargetKind == engine.TargetRepository
 
 	var devInfo *engine.DeviceInfo
 	for _, dev := range d.devices {
@@ -502,6 +499,9 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) d
 		ChannelLabel:  d.tr("渠道"),
 		RetryLabel:    d.tr("重试"),
 		RetryDisabled: sendBusy,
+	}
+	if external {
+		item.Image = d.syncPluginImage(string(t.BackendID))
 	}
 	formatBytes := func(p *engine.TransferProgress) string {
 		if p == nil || p.TotalBytes <= 0 {
@@ -583,14 +583,49 @@ func syncStateTone(s string) desktopkit.StatusTone {
 	}
 }
 
+func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetItem {
+	items := make([]desktopkit.DeliveryTargetItem, 0, len(v.syncBackends))
+	for _, backend := range v.syncBackends {
+		if backend.BackendID == "" {
+			continue
+		}
+		name := d.channelDisplayName(backend.BackendID)
+		if pluginName := d.syncPluginName(backend.BackendID); pluginName != "" && pluginName != name {
+			name = pluginName + " · " + name
+		}
+		item := desktopkit.DeliveryTargetItem{
+			ID:     backend.BackendID,
+			Label:  name,
+			Icon:   desktopkit.IconLink,
+			Image:  d.syncPluginImage(backend.BackendID),
+			Status: d.tr(syncStateLabel(backend.State)),
+			Tone:   syncStateTone(backend.State),
+		}
+		if backend.ErrorCode != "" {
+			item.Reason = targetErrorText(d, &engine.Error{Code: engine.Code(backend.ErrorCode)})
+		}
+		switch engine.BackendDisposition(backend.Disposition) {
+		case engine.BackendDisabled:
+			item.Reason = d.tr("同步已暂停")
+		case engine.BackendAutoFileTooLarge:
+			item.Reason = d.tr("超出大小限制")
+		}
+		items = append(items, item)
+	}
+	return items
+}
+
 func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *entry, inDrawer bool) {
 	ui.Column(c).Gap(6).Children(func() {
 		if d.live != nil {
 			if op, ok := d.live.operationForHistory(v.id); ok && len(op.Targets) > 0 {
 				items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
 				received, active, failed, discarded := 0, 0, 0, 0
+				hasExternal := false
 				for _, t := range op.Targets {
-					items = append(items, d.deliveryTargetItem(string(op.ID), t))
+					item := d.deliveryTargetItem(string(op.ID), t)
+					hasExternal = hasExternal || item.External
+					items = append(items, item)
 					switch t.State {
 					case engine.TargetSent:
 						received++
@@ -602,9 +637,12 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 						discarded++
 					}
 				}
-				summary := fmt.Sprintf(d.tr("已送达 %d/%d 台设备"), received, len(op.Targets))
+				summary := d.deliverySummary(received, len(op.Targets), hasExternal)
 				if active > 0 {
 					summary = fmt.Sprintf(d.tr("正在传输到 %d 台设备"), active)
+					if hasExternal {
+						summary = d.tr("正在传输…")
+					}
 				}
 				headTone := desktopkit.StatusPositive
 				switch {
@@ -630,6 +668,21 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 				if res.RetryTarget != "" {
 					d.sendTo(res.RetryTarget)
 				}
+				return
+			}
+			if items := d.historyBackendItems(v); len(items) > 0 {
+				k.DeliveryCard(c.Key("backends"), desktopkit.DeliveryCardProps{
+					EntryID:       v.id,
+					ListLabel:     d.tr("同步渠道"),
+					Summary:       d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
+					Tone:          syncStateTone(v.syncState),
+					DefaultOpen:   true,
+					ExpandLabel:   d.tr("明细"),
+					CollapseLabel: d.tr("收起"),
+					Compact:       inDrawer,
+					InDrawer:      inDrawer,
+					Items:         items,
+				})
 				return
 			}
 			k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{

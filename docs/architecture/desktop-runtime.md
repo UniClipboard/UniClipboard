@@ -29,6 +29,7 @@ paths:
   - internal/localapi
   - app/service/internal/server
   - app/service/internal/host
+  - app/service/internal/luascripts/icon.go
   - app/service/internal/luascripts/marketplace.go
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/history.go
@@ -51,7 +52,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 479dcc24e6ac9cd418861002839fdf3fc8f2c81b
+verified: e7e13dce5947eb3ff335676faa68274bdf602927
 ---
 # Desktop configuration and received files
 
@@ -197,7 +198,7 @@ Each profile has at most one Update role and one native update window. The windo
 
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
-Desktop can render a link card from a stored `link_preview.v1` annotation and its assets. It loads these through the local service and can still show the standard link card before an annotation is available. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
+Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
 
 Image preview admission occurs before `HistoryContent` can open or materialize a
 response. Each UI process owns one slot through response close and decode completion.
@@ -524,6 +525,7 @@ The startup acceptance manifest binds the current source and executable hashes.
 The normal history window uses explicit service search, not filtering its loaded page.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
+The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
 Unsupported OS paste and semantic classifications remain separate from retrieval. See the [search contract](../contracts/history-search-contract.md) and [execution receipt](../exec/desktop-search-implementation.md).
 
 ## Quick-panel system interaction
@@ -608,7 +610,7 @@ Device management uses one unified BoardUI presentation for live and preview dat
 
 The right 380-DIP inspector manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), an 8-cell fingerprint grid, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`).
 
-Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests. History detail renders a collapsible delivery summary strip with a segmented micro-bar and fixed-height target rows (`desktopkit.DeliveryCard`) for active operations—distinguishing devices and external channels, surfacing bottom-edge hairline progress, hover-tooltip failure details, and inline per-device retry without vertical layout shift—falling back to a compact overall sync-state strip when no in-memory operation is present.
+Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests. History detail renders a collapsible delivery summary strip with a segmented micro-bar and fixed-height target rows (`desktopkit.DeliveryCard`) for active operations—distinguishing devices and external channels, surfacing bottom-edge hairline progress, hover-tooltip failure details, and inline per-device retry without vertical layout shift—showing persisted backend outcomes when the live operation is unavailable and a compact overall sync-state strip when no backend outcomes are stored.
 
 The device list offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
 
@@ -650,9 +652,19 @@ Action result history and sync policy.
 
 The marketplace lists one plugin per row beside a detail pane. Each card shows
 the available author, version, category and install status. Cards, the detail
-pane and the featured plugin use the catalog's declared
-[icon](../contracts/plugin-contract.md#display-icon) with a category or capability
-fallback. Installed plugin views prefer the icon declared in the manifest.
+pane and the featured plugin can show the catalog
+[icon](../contracts/plugin-contract.md#display-icon) before installation.
+Desktop resolves a shared image for an installed plugin implementation and
+uses it in marketplace views, installed lists, settings, execution order and
+installation notices. Sync channel and path rows use the icon of their backend
+instance's implementation. Native device and source application icons retain
+their existing roles.
+
+History shows the sending plugin in an external item's source metadata. The
+transfer toolbar and live delivery detail show plugin icons for external
+targets. Without a live operation, the delivery detail uses persisted
+per-backend summaries when available. These summaries describe the local
+send outcome and do not establish remote receipt.
 Selecting a card updates the detail pane and exposes the selected state to accessibility. The
 marketplace and plugin list use quiet 28-DIP toolbar controls for navigation,
 catalog refresh, update checks and the overflow menu.

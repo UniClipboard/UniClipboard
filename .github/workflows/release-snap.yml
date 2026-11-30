@@ -62,6 +62,12 @@ jobs:
           sudo snapcraft pack --destructive-mode --output "$output"
           sudo chown "$(id -u):$(id -g)" "$output"
           unsquashfs -cat "$output" meta/snap.yaml
+          unsquashfs -ls "$output" > "$RUNNER_TEMP/snap-contents.txt"
+          grep -Fx 'squashfs-root/usr/lib/uniclipboard/unic-desktop' "$RUNNER_TEMP/snap-contents.txt"
+          if grep -Fxq 'squashfs-root/usr/bin/uniclipboard' "$RUNNER_TEMP/snap-contents.txt"; then
+            echo 'Snap retains the external DEB launcher link' >&2
+            exit 1
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: snap-${{ matrix.arch }}

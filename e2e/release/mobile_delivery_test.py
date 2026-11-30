@@ -401,6 +401,7 @@ def test_android_delivery_end_to_end(
         )
         assert releases[0]["draft"] is True
         assert releases[0]["prerelease"] is True
+        assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
         expected_paths = "release/changelogs/android/v3.0.0-build.205"
         for suffix in (".md", ".zh.md"):
             assert f"/blob/{source_sha}/{expected_paths}{suffix}" in releases[0]["body"]
@@ -415,11 +416,14 @@ def test_android_delivery_end_to_end(
         release_context = json.loads((gh_out / "release-page.json").read_text(encoding="utf-8"))
         assert release_context["notes_sha256"] == hashlib.sha256(notes_asset["bytes"]).hexdigest()
 
-        # A retry reuses the draft and its exact attachment bytes.
+        # A retry accepts a draft created by the previous release script.
         draft_assets = {a["name"]: (a["id"], a["digest"]) for a in assets.values()}
+        releases[0]["name"] = "UniClipboard Android 3.0.0 (build 205)"
         subprocess.run(draft_command + ["--candidate", str(cand_json)], check=True, env=env)
         assert len(releases) == 1
+        assert releases[0]["name"] == "UniClipboard Android 3.0.0 (build 205)"
         assert {a["name"]: (a["id"], a["digest"]) for a in assets.values()} == draft_assets
+        releases[0]["name"] = "Unic Android 3.0.0 (build 205)"
 
         # 2. Publish APK to R2 + register with FlareRelease
         subprocess.run(
@@ -485,6 +489,7 @@ def test_android_delivery_end_to_end(
         )
         assert releases[0]["draft"] is False
         assert releases[0]["prerelease"] is True
+        assert releases[0]["name"] == "Unic Android 3.0.0 (build 205)"
         assert {a["name"] for a in assets.values()} == {
             apk.name,
             "candidate.json",
@@ -500,7 +505,8 @@ def test_android_delivery_end_to_end(
             "checks": [
                 "missing committed translation rejected before GitHub writes",
                 "GitHub page and links use the candidate commit",
-                "GitHub retry reuses exact draft attachments",
+                "New GitHub drafts and published prereleases use the Unic title",
+                "GitHub retry accepts the legacy title and reuses exact draft attachments",
                 "FlareRelease registration uses both candidate Markdown bodies",
                 "Published GitHub checksums cover the registered changelog",
             ],

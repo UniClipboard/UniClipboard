@@ -74,6 +74,14 @@ UNIC_E2E=1 UNIC_E2E_BIN=/path/to/bin go test ./e2e/cli -v
 
 See the [CLI acceptance matrix](MATRIX.md) for coverage and remaining checks.
 
+## Plugin display icons
+
+Run `UNIC_E2E=1 go test ./e2e/cli -run '^(TestPluginDisplayIcon|TestMarketplaceLivePluginUpdate)$' -count=1 -v`.
+The loopback registry and plugin archives check shared PNG bytes before and
+after installation, malformed-image fallback, restart and rollback. The Go
+fixture checks image identity across instances and version replacement. No
+native desktop window or live provider account is needed.
+
 ## OTLP logs and metrics
 
 The Go scenarios `TestObservability`, `TestObservabilityPipeline`,

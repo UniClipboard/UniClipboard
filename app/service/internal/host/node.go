@@ -83,7 +83,8 @@ type Node struct {
 	dataDir          string
 	luaDir           string
 	pluginMu         sync.Mutex
-	runningPluginsMu sync.RWMutex // configuration callbacks also read runningPlugins
+	pluginIcons      map[string][]byte // validated PNGs for immutable installation versions
+	runningPluginsMu sync.RWMutex      // configuration callbacks also read runningPlugins
 	runningPlugins   map[string]luascripts.Script
 	pluginRevisions  map[string]string
 	lua              map[string]luascripts.Script // as running, by plugin ID

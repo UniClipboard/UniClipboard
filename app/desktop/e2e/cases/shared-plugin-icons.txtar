@@ -1,0 +1,8 @@
+# Case: Shared plugin icons across Desktop
+# Mode: view
+# Purpose: Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel.
+# Steps: Render marketplace and installed plugin views, an external channel, history provenance, and live and stored sync results with a synthetic plugin PNG.
+# Expected: The same image renders before and after installation, through a configured alias, and in stored backend summaries. A missing image retains the plugin label and the glyph fallback.
+# Forbidden: Missing or stale plugin images, replacing a native device icon, treating stored send results as remote acknowledgments, or claiming native-window evidence.
+
+acceptance desktopui shared-plugin-icons

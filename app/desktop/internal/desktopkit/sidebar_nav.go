@@ -9,10 +9,17 @@ type NavAction struct {
 	Icon  IconName
 }
 
-type SidebarNavItem struct {
-	ID    string
+type NavStatusIcon struct {
 	Label string
 	Icon  IconName
+	Tone  StatusTone
+}
+
+type SidebarNavItem struct {
+	ID        string
+	Label     string
+	Icon      IconName
+	IconLabel string
 	// Swatch 是智能视图/标签的色点。
 	Swatch TagColor
 	// Count 是已格式化的尾部计数。
@@ -21,6 +28,8 @@ type SidebarNavItem struct {
 	Status *StatusTone
 	// Indicator 非 nil 时在尾部显示状态圆点，同时保留左侧图标。
 	Indicator *StatusTone
+	// StatusIcon displays a labeled trailing glyph in the expanded sidebar.
+	StatusIcon *NavStatusIcon
 	// Badge 非空时在尾部显示强调徽章（如待批准设备数量红点胶囊）。
 	Badge     string
 	BadgeTone StatusTone
@@ -140,8 +149,13 @@ func (k Kit) navStatusColor(t StatusTone) ui.Color {
 func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) ui.Element {
 	lk := k.navLook()
 	selected := st.Value == item.ID
+	accLabel := item.Label
+	if item.Count != "" {
+		accLabel = item.Label + ", " + item.Count
+	}
 	row := ui.Row(c.Key(item.ID)).AlignItems(ui.Center).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
-		Radius(lk.radius).Label(item.Label).Role(ui.RoleListItem)
+		Radius(lk.radius).Label(accLabel).Role(ui.RoleListItem).
+		Focusable().FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	row.AccessSelected(selected)
 	hovered := row.Hovered()
 	fg := k.Color("text-primary")
@@ -182,7 +196,10 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 				ui.Box(c).Size(8, 8).Radius(4).Background(k.SwatchColor(item.Swatch))
 			})
 		case item.Icon != "":
-			k.Icon(c, item.Icon, lk.icon).TextColor(iconColor)
+			icon := k.Icon(c.Key("icon"), item.Icon, lk.icon).TextColor(iconColor).Shrink(0)
+			if item.IconLabel != "" {
+				icon.AccessHidden(false).Role(ui.RoleImage).Label(item.IconLabel).Tooltip(item.IconLabel)
+			}
 		}
 		k.native().Text(c, item.Label, labelStyle).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 		if item.Badge != "" {
@@ -196,14 +213,23 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
 					TextColor(ui.RGB(255, 255, 255)).SingleLine()
 			})
+		} else if status := item.StatusIcon; status != nil {
+			ink := k.navStatusColor(status.Tone)
+			if status.Tone == StatusNeutral {
+				ink = k.Color("foreground-icon-secondary")
+			}
+			ui.Row(c.Key("status-icon")).Size(lk.icon, 24).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				Role(ui.RoleImage).Label(status.Label).Tooltip(status.Label).Children(func() {
+				k.Icon(c, status.Icon, 12).TextColor(ink)
+			})
 		} else if item.Indicator != nil {
 			ui.Box(c.Key("ind")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.navStatusColor(*item.Indicator)).AccessHidden(true)
 		}
 		if item.Count != "" {
-			k.native().Text(c, item.Count, countStyle).TextColor(mute).SingleLine().Shrink(0)
+			k.native().Text(c, item.Count, countStyle).TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
 		}
 		if item.ShortcutHint != "" {
-			k.native().Text(c, item.ShortcutHint, countStyle).TextColor(mute).SingleLine().Shrink(0)
+			k.native().Text(c, item.ShortcutHint, countStyle).TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
 		}
 	})
 	if row.Clicked() {
@@ -244,7 +270,7 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 	lk := k.navLook()
 	// SplitView contributes 8 DIP on the leading edge; 4 DIP here yields a
 	// symmetric 12-DIP margin against the 12-DIP trailing scrollbar lane.
-	nav := ui.Column(c).Label(p.Label).Role(ui.RoleList).Focusable().MinHeight(0).Gap(0).Padding(4, 0, 4, 4)
+	nav := ui.Column(c).Label(p.Label).Role(ui.RoleNavigation).MinHeight(0).Gap(0).Padding(4, 0, 4, 4)
 
 	nav.Children(func() {
 		// The native overlay indicator and its hit target need a content-free lane.
@@ -252,7 +278,7 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 		body := k.Scroll(c).Grow(1).MinHeight(0).Gap(14).Padding(0, 12, 0, 0)
 		body.Children(func() {
 			for _, s := range p.Sections {
-				k.navSection(c, st, s, lk)
+				k.navSection(c, st, s, lk, p.Label)
 			}
 		})
 		if p.Announcement != nil {
@@ -268,7 +294,7 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 			foot := ui.Column(c).Gap(2).Shrink(0).Padding(0, 12, 0, 0)
 			foot.Children(func() {
 				for _, it := range p.Footer {
-					k.SidebarNavEntry(c, st, it)
+					k.sidebarNavFooterButton(c, st, it, lk)
 				}
 			})
 		}
@@ -299,7 +325,49 @@ func (k Kit) navKeys(nav ui.Element, st *NavState, order []string) {
 	}
 }
 
-func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk navLook) {
+func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNavItem, lk navLook) ui.Element {
+	accLabel := item.Label
+	if item.Badge != "" {
+		accLabel = item.Label + ", " + item.Badge
+	}
+	btn := ui.ButtonBase(c.Key(item.ID)).AlignItems(ui.Center).Justify(ui.Start).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
+		Radius(lk.radius).Label(accLabel).
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+	fg := k.Color("text-primary")
+	iconColor := k.Color("foreground-icon-secondary")
+	mute := k.Color("text-secondary")
+	if btn.Hovered() {
+		btn.Background(k.navHoverFill())
+		iconColor = k.Color("foreground-icon-primary")
+	}
+	btn.Children(func() {
+		if item.Icon != "" {
+			k.Icon(c.Key("icon"), item.Icon, lk.icon).TextColor(iconColor).Shrink(0).AccessHidden(true)
+		}
+		k.native().Text(c, item.Label, "body-2-regular").TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+		if item.Badge != "" {
+			tone := item.BadgeTone
+			if tone == StatusNeutral {
+				tone = StatusCritical
+			}
+			bg := k.navStatusColor(tone)
+			ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
+				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Background(bg).AccessHidden(true).Children(func() {
+				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
+					TextColor(ui.RGB(255, 255, 255)).SingleLine()
+			})
+		}
+		if item.ShortcutHint != "" {
+			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
+		}
+	})
+	if btn.Clicked() {
+		st.pick(item.ID)
+	}
+	return btn
+}
+
+func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk navLook, navLabel string) {
 	sec := ui.Column(c.Key(s.ID)).Gap(2).Shrink(0)
 
 	sec.Children(func() {
@@ -310,7 +378,7 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 			head := ui.Row(c).AlignItems(ui.Center).Height(24).Padding(0, lk.padX-4, 0, lk.padX).Gap(4)
 
 			head.Children(func() {
-				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-secondary")).SingleLine().Grow(1)
+				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-secondary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
 				if s.Collapse != nil {
 					ic := IconChevronDown
 					if collapsed {
@@ -332,8 +400,16 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 		if collapsed {
 			return
 		}
-		for _, it := range s.Items {
-			k.SidebarNavEntry(c, st, it)
+		if len(s.Items) > 0 {
+			listLabel := s.Title
+			if listLabel == "" {
+				listLabel = navLabel
+			}
+			ui.Column(c.Key("items")).Gap(2).Role(ui.RoleList).Label(listLabel).Children(func() {
+				for _, it := range s.Items {
+					k.SidebarNavEntry(c, st, it)
+				}
+			})
 		}
 		if len(s.Items) == 0 && s.Placeholder != nil {
 			ph := ui.Column(c).Gap(6).Padding(4, lk.padX)
@@ -367,7 +443,7 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 
 // navSectionAction is a quiet inline section command, not a page CTA.
 func (k Kit) navSectionAction(c *ui.Context, label string, icon IconName) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	iconColor := k.Color("foreground-icon-secondary")
 	if b.Hovered() {

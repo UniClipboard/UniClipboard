@@ -37,6 +37,7 @@ The caller owns validation, persistence, requests, cancellation and stale-result
 - Slider accepts one caller-owned numeric value, bounded range and step. It is a single horizontal-thumb interface with source value-bubble presentation. Range and RTL slider interfaces are not claimed.
 - SegmentedControl accepts one caller-owned value and stable items, with solid/plain presentation. Native focus groups own arrows/Home/End/Tab and native buttons own Enter/Space. Arrow focus alone does not commit or clear selection. Disabled items remain noninteractive.
 - `CloseButton`, `Notification`, and `Toaster` (with caller-owned `ToastStore`) render floating BoardUI notification cards in a top-level overlay region. `CloseButton` supports `2xs`/`xs`/`sm`/`md` circular dismiss sizes with exact per-size diagonal strokes and a mandatory accessible label. Cards pair semantic status icon badges (`neutral`, `information`, `success`, `warning`, `error`), `background-primary-default`, `border-button-default`, `shadow-dropdown`, optional small action buttons, a circular `xs` close button (with optional per-toast `CloseLabel` overriding `ToasterProps.CloseLabel`), a 3-DIP `accent-600` countdown or explicit caller-supplied `Progress` (`0..1`) bar, enter/exit motion, stack limits (default 3), and pause-on-hover/focus. Error toasts expose `RoleAlert`; non-error toasts expose `RoleStatus`. Desktop error, warning, action, and active receive-progress notifications route through `Toaster`; the former `desktopkit.InlineNotice` banner is removed.
+- An optional `TitleImage` displays a decorative image next to the notification title while preserving the semantic status badge or loading spinner.
 - `Announcement` implements the pinned sidebar announcement card (20-DIP leading icon defaulting to `RiShieldStarFill`, `body-medium` title, optional `body-2-medium` description, optional full-width `secondary`/`small` CTA button, optional top-right `xs` `CloseButton`, optional `IntroDelay` entrance and 250ms blur/scale/fade exit respecting reduced motion). Callers own persistence and external URL navigation.
 
 New control implementation is not automatic visual acceptance. Each added state set requires its own actual-React/native comparison and behavior evidence. Application search, code/combobox fields, lists/tables, settings/status/tag views, menus, sheets and previews are explicit `desktopkit`/`desktopui` compositions, not claims that all similarly named official catalogue APIs have been ported.
@@ -92,5 +93,16 @@ circular swatches for tags), 8-DIP icon/label gaps, 2-DIP intra-section gaps and
 Other built-in tags are opt-in from the tag manager. Sidebar tag rows omit redundant `#`
 prefixes. Section commands are quiet 24-DIP buttons aligned visually with row
 counts; More is a 26-DIP secondary row aligned with navigation labels.
+
+The Devices heading has a command that opens Device Management through the same
+flow as the fixed footer entry. Device rows still select the history source
+filter. Their leading glyph uses the reported phone or tablet category first,
+then the reported operating system, then the computer or generic device glyph.
+The trailing status uses a 12-DIP glyph in a fixed 16-by-24-DIP hover area. A green
+check indicates Connected when the service reports a live connection. An amber
+ellipsis indicates Connecting when an enabled and authorized path is connecting.
+A gray dash indicates Offline. Both glyphs have localized accessible labels and
+tooltips.
+
 This is an application composition, not a claim that the full official dashboard
 sidebar (team/user/badges) has been ported.

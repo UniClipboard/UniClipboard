@@ -33,6 +33,7 @@ type historySearchState struct {
 	favorite                             bool
 	open, initialized, restore           bool
 	wasFocused, hadActivity, returnFocus bool
+	focusHistory                         bool
 	options                              []searchCandidate
 }
 
@@ -386,12 +387,6 @@ func (s *historySearchState) key(d *viewState, key desktopkit.SearchFieldKey) bo
 	s.refresh(d)
 	switch key.Key {
 	case ui.KeyEscape:
-		if s.open {
-			s.open = false
-			s.highlight = -1
-			d.query = s.buffer
-			return true
-		}
 		if s.buffer != "" || len(s.tokens(d)) > 0 {
 			s.clear(d)
 			return true
@@ -540,11 +535,10 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 			s.hadActivity = false
 			c.Invalidate()
 		},
-		OnCollapse: func() {
+		OnExit: func() {
 			d.narrowSearchOpen = false
-			d.filterOpen = false
-			s.open = false
-			s.returnFocus = true
+			s.returnFocus = takeover
+			s.focusHistory = !takeover
 			c.Invalidate()
 		},
 		Label:             d.tr("搜索历史"),
@@ -911,7 +905,7 @@ func (d *viewState) matchesSearch(e entry) bool {
 	}
 	if d.kind != "" && d.kind != "all" {
 		if d.kind == "文本" {
-			if e.kind != desktopkit.KindText && e.kind != desktopkit.KindCode && e.kind != desktopkit.KindLink {
+			if e.kind != desktopkit.KindText && e.kind != desktopkit.KindCode {
 				return false
 			}
 		} else if d.kind != kindName(e.kind) {

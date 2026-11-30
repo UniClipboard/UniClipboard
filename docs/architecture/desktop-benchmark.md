@@ -7,7 +7,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
-verified: e2ef99f6d3511a83634f6e1bcc36541b271b1b19
+verified: 1ef3e06e0a036807eda1ab0ceb59cad3ba03cbb2
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -64,5 +64,5 @@ verified: e2ef99f6d3511a83634f6e1bcc36541b271b1b19
 
 ## 缺口
 
-- 物理 `windows/amd64` 与物理 Intel (`darwin/amd64`) 主机基线尚未实机采集（`NOT_RUN`）；`.github/workflows/desktop-benchmark.yml` 已配置 Nightly 定时与 `workflow_dispatch`（含 `windows-2025`、`macos-15-intel` 与 `publish_pages` 门控）待真实主仓库调度与首轮 GitHub Pages 发布验证。
+- GitHub Actions 定时任务已在 macOS ARM64、Intel macOS、Windows x64 和 Windows ARM64 四个托管目标上通过，并将结果发布到 GitHub Pages：[2026-11-30 运行](https://github.com/UniClipboard/UniClipboard/actions/runs/46333153859) · [归档报告](https://uniclipboard.github.io/UniClipboard/bench/runs/46333153859/)。这只验证了云端流程，不替代物理 `windows/amd64` 与物理 Intel (`darwin/amd64`) 主机的本地基线；这两项实机验证仍未执行（`NOT_RUN`）。
 - 物理全局热键与显示器首帧光子延迟、24 小时睡眠/唤醒及开启远端同步（`sync.enabled=true`）下的长周期网络资源基准仍不在当前场景覆盖范围内（`NOT_RUN`）。

@@ -14,6 +14,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [boardui-theme](#boardui-theme) | view | Resolve custom light/dark tokens through public controls, application composition and native mygo defaults. |
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
+| [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
 | [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
@@ -27,6 +28,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
+| [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
@@ -57,6 +59,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [setup-onboarding](#setup-onboarding) | native | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
 | [setup-pages](#setup-pages) | view | Exercise the production BoardUI setup renderer in light and dark. |
 | [setup-partial](#setup-partial) | native | Record an honest partial result and entry into usable migrated history. |
+| [shared-plugin-icons](#shared-plugin-icons) | view | Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel. |
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
@@ -388,6 +391,20 @@ config-equals sync.enabled false
 screenshot processors-policy-restored
 ```
 
+## cli-install
+
+Install bundled CLI commands
+
+Steps: On macOS and Linux, use an isolated user bin and package directory. Try a conflicting alias, install twice, run both commands, and remove the links. On Windows, try an incomplete bundle without writing to the registry.
+
+Expected: Both Unix commands find their packaged unicd. Install preserves unowned commands. Remove preserves a replaced alias, including a manual link to the same CLI, and removes the registered command. Linux package environment markers and an incomplete Windows bundle are refused.
+
+Forbidden: Access to the user's actual bin or PATH, replacing an existing command, or leaving a newly created link after a conflict.
+
+```text
+acceptance gui cli-install
+```
+
 ## data-binding
 
 Desktop data binding
@@ -694,6 +711,20 @@ ui-wait listItem '收藏验证：保留这条记录'
 ui-wait listItem '普通记录：仍在全部项目中'
 ```
 
+## history-link-preview
+
+History link preview from live data
+
+Steps: Run an isolated service with Smart Preview code pointed at a gated HTTP fixture. Submit a bare URL, open its detail, release the page response, and inspect the updated list and grid. Submit ordinary text containing the same URL.
+
+Expected: The URL initially displays as plain text. After enrichment the same text item gains a link preview in list and grid without rereading the original content. Text containing a URL retains its original presentation.
+
+Forbidden: A link card without an annotation, a stale selected preview after annotation completion, a missing cover, an original content reread, or conversion of mixed text into a link card.
+
+```text
+acceptance desktopui history-link-preview
+```
+
 ## history-search-copy
 
 Search and copy real history through the native desktop
@@ -905,7 +936,7 @@ Quick panel
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original panel scenarios retain their selected entries and expected simulated effects.
+Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -975,9 +1006,9 @@ Search disclosure
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Search width changes without moving the command capsule or losing input behavior.
+Expected: Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Keeping text input active after exiting search, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui search-disclosure
@@ -1305,6 +1336,20 @@ observe 3
 screenshot history
 ```
 
+## shared-plugin-icons
+
+Shared plugin icons across Desktop
+
+Steps: Render marketplace and installed plugin views, an external channel, history provenance, and live and stored sync results with a synthetic plugin PNG.
+
+Expected: The same image renders before and after installation, through a configured alias, and in stored backend summaries. A missing image retains the plugin label and the glyph fallback.
+
+Forbidden: Missing or stale plugin images, replacing a native device icon, treating stored send results as remote acknowledgments, or claiming native-window evidence.
+
+```text
+acceptance desktopui shared-plugin-icons
+```
+
 ## sheet-exit-stability
 
 Sheet exit stability
@@ -1351,9 +1396,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; inspect state, pixels and bounds in both schemes at 1x/2x.
+Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Hover does not change the filter; one selected row; different state paint; 12-DIP gutter; footer stays reachable.
+Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 
@@ -1857,9 +1902,9 @@ Token search
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Fourteen scenarios in BoardUI and both themes preserve the complete search contract.
+Expected: Fourteen scenarios pass in both themes. One Escape closes tag suggestions, clears search and restores history.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Retaining the uncommitted tag as literal search after Escape, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui token-search

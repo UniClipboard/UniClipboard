@@ -246,7 +246,7 @@ func (u *desktopUpdateWindow) checked(up *mygo.Update, status api.DesktopUpdateS
 
 func (u *desktopUpdateWindow) show(user bool) {
 	if u.win == nil {
-		language := u.settings.Current().Desktop.Language
+		language := resolvedDesktopLanguage(u.settings.Current().Desktop.Language)
 		u.win = windowchrome.NewWindow(mygo.WindowOptions{
 			Title: updatewindow.Title(language), Width: 600, Height: 430, UseContentSize: true,
 			Hidden: true, DisableMaximize: true, DisableFullScreen: true,

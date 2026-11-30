@@ -21,6 +21,7 @@ type ItemListItem struct {
 	ExcerptKind   ContentKind
 	Time          string
 	Meta          string
+	SourceIcon    ui.ImageSource // sync source, rendered next to Meta
 	SourceAppName string
 	SourceAppIcon ui.ImageSource
 	Kind          ContentKind

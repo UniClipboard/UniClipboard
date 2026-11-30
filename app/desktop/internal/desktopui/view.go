@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 type entry struct {
@@ -25,6 +26,8 @@ type entry struct {
 	image                               ui.ImageSource
 	sourceAppName, sourceAppID          string
 	sourceAppIcon                       ui.ImageSource
+	sourceBackendID                     string
+	syncBackends                        []api.HistoryBackendSync
 	contentError, syncState             string
 	createdAt                           int64
 	id, title, text, source, date, size string
@@ -33,6 +36,7 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
+	linkPreviewRevision                 uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
@@ -181,18 +185,21 @@ type viewState struct {
 	decorateRoot    func(*ui.Context, ui.Element, float32, bool)
 	windowFrame     *bool
 	pluginSettings  builtinPluginSettings
+	pluginImages    map[string]ui.ImageSource
 	about           aboutState
 	storage         storageSettingsState
 	diagnostics     diagnosticsState
 	backup          backupSettingsState
 	shortcuts       shortcutSettingsState
 	notifications   notificationSettingsState
+	cli             cliInstallState
 	cloud           cloudAccountState
 	relay           relaySettingsState
 
 	reference                                                             string
 	previewImage                                                          ui.ImageSource
 	language                                                              string
+	preferredLanguages                                                    []string
 	quickShortcutStatus                                                   func() (string, string)
 	retryQuickShortcut                                                    func()
 	live                                                                  *liveState
@@ -351,7 +358,13 @@ func (d *viewState) sourceName(id string) string {
 }
 
 func kindName(kind desktopkit.ContentKind) string {
-	return []string{"文本", "代码", "链接", "图片", "文件", "文件夹"}[kind]
+	return [...]string{
+		desktopkit.KindText:   "文本",
+		desktopkit.KindCode:   "代码",
+		desktopkit.KindImage:  "图片",
+		desktopkit.KindFile:   "文件",
+		desktopkit.KindFolder: "文件夹",
+	}[kind]
 }
 
 func (d *viewState) filtered() []entry {

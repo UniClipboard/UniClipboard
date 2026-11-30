@@ -8,6 +8,8 @@ paths:
   - app/desktop/internal/appicons
   - app/desktop/boardui/assets
   - app/desktop/internal/appupdates
+  - app/desktop/internal/cliinstall
+  - app/desktop/internal/desktopui/settings_cli.go
   - internal/desktopupdate
   - app/service/cmd/unicd/update.go
   - app/desktop/e2e/updateprobe
@@ -60,7 +62,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: dccdf28f8adcefc02834adbd5f807025b187aee3
+verified: 7909b8d997e1ac0fb3d5f183971ea4823f5ab6cf
 ---
 # Product builds and CLI releases
 
@@ -69,6 +71,8 @@ verified: dccdf28f8adcefc02834adbd5f807025b187aee3
 `release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent candidate workflows and metadata.
 
 Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
+
+New GitHub Release drafts use `Unic Desktop <version> (build <number>)` or `Unic Android <version> (build <number>)`. Release operations also recognize the previous `UniClipboard` title for the same version and build number and preserve the title of an existing release.
 
 ### Mobile candidates
 
@@ -194,11 +198,17 @@ The same Actions run displays the two results. Re-run failed jobs to reuse each 
 
 ### Package-manager distribution
 
-After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
+
+The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project-owned AUR source package, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
+
+WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
+
+The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
 
 ### GitCode release mirroring
 
@@ -250,6 +260,11 @@ Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. T
 AppImage currently uses host GTK3 libraries; self-contained runtime delivery remains open.
 
 Desktop packages keep `unic-desktop`, `unic` and `unicd` together in a private directory. Linux exposes only `uniclipboard` as the graphical launcher, preserving independently installed CLI commands.
+
+Settings > General can expose the bundled `unic` and `uniclip` commands for the current user. macOS and Linux create symlinks in `~/.local/bin`. Add this directory to `PATH` if the shell cannot find the commands. Windows creates a directory junction and `.cmd` launchers in `%LOCALAPPDATA%\Programs\UnicCLI\bin` and adds that directory to the current user's `PATH`.
+
+Installation stops on existing command conflicts or a missing CLI pair. AppImage, Flatpak, Snap, and Nix offer the independent CLI installation command. On macOS, move the application to Applications before installing from a disk image or an App Translocation path. Use the remove action before moving or uninstalling Desktop. The installation receipt identifies managed commands. Removal preserves unregistered and replaced commands. On Windows, it also preserves the user `PATH` entry if unrelated commands still use the bin directory. `desktop_e2e` builds leave the host's bin and `PATH` untouched.
+
 `unic-desktop` supplies the launcher, tray, GUI, Quick Panel, and Update roles from one executable. Each running role has its own OS process. Internal `--role` arguments do not add a distributable executable. The macOS `CFBundleExecutable`, Windows Start-menu and Scoop shortcuts, and Linux desktop entry keep using the launcher without a role argument. Login startup also enters this launcher and reads the saved desktop mode.
 The tray owns login registration and exposes the update menu command. Its application name and installation identity remain stable across roles and profiles. Profile-scoped activation uses Desktop IPC. The macOS bundle declares `LSUIElement` so the launcher, tray, Quick Panel, Update role, and bundled service start without a Dock icon. The GUI switches to regular activation as it opens its window and returns to accessory activation during graceful quit. Explicit application quit and updater relaunch retire owned Desktop processes. A previous build may leave a moved-aside view process holding its profile endpoint. The launcher can retire that process after verifying its OS executable identity. The Windows NSIS installer (`packaging/windows/installer.nsi`) uses MUI2 with automatic English, Simplified Chinese and Traditional Chinese language selection. Before installing or uninstalling interactively, it checks managed executables in the target install directory and prompts the user to stop those path-scoped running processes (including leftover `.old-<pid>` updater executables) and continue (retrying or canceling if locks remain), while silent (`/S`) and legacy v1 update paths remain non-interactive. Interactive installation finishes with a checked-by-default option to launch `unic-desktop.exe`; silent installs skip GUI pages and legacy v1 updates retain their explicit restart path. Native process and login acceptance remain separate from package construction.
 macOS bundles retain `app.uniclipboard.desktop`. The Windows installer retains the v1 per-user uninstall registration, checks or stops running owned executables in `$INSTDIR` before replacement or removal, and preserves user data.
@@ -329,7 +344,9 @@ It downloads the exact release assets, matches the GitHub catalogue to the
 origin publication receipt, and signs the files with the pinned v1 signer.
 The workflow tests both source versions on all six targets. The native jobs
 verify the old and new signatures, replace an isolated installation, verify
-the restart entry and explicitly migrate synthetic clipboard history.
+the restart entry and explicitly migrate synthetic clipboard history. The
+Windows replacement check uses the version and build number from the
+signed candidate offer to verify the installed Desktop executable.
 
 Enable the workflow's optional `stage` input to verify the source version,
 target, candidate hash, and registration digest in all twelve upgrade receipts.

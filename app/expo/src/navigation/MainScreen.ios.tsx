@@ -80,7 +80,7 @@ export function MainScreen() {
   const screenOptions = useMemo<NativeBottomTabNavigationOptions>(
     () => ({
       headerShown: false,
-      lazy: true,
+      lazy: false,
       // 不让原生 tabs 改写首个 ScrollView 的 inset:SwiftUI 表单自己避开 safe area,
       // 首页列表自己留底部空间(HomeView tabBarClearance),否则会叠加两份
       overrideScrollViewContentInsetAdjustmentBehavior: false,

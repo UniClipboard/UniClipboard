@@ -55,6 +55,7 @@ export function SettingsPage({ title, groups, onBack }: SettingsPageProps) {
           value={{ kind: onBack ? "sheet" : "navigation" }}
         >
           <IosSheetPage
+            tabRoot={!onBack}
             title={title}
             left={
               onBack ? (

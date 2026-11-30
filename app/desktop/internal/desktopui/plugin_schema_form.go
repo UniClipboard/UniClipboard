@@ -152,7 +152,7 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	isGuard := isProcessor && item.ProcessorStage == plugin.ProcessorStageGuard
 	icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
 	ui.Row(c.Key("external-plugin-header")).Gap(12).AlignItems(ui.Start).Children(func() {
-		pluginIconTile(c.Key("ico"), k, icon, tone, 46)
+		pluginIconTile(c.Key("ico"), k, icon, tone, 46, d.installedPluginImage(item, cat))
 		ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(4).Children(func() {
 			ui.Row(c.Key("top")).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				k.Text(c.Key("title"), title, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true})

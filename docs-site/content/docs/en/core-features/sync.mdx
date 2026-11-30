@@ -1,39 +1,97 @@
 ---
 title: Clipboard Sync
-description: How copied content enters local history, syncs automatically to paired devices, and what toggles and limits apply.
+description: The clipboard sync pipeline across desktop (Windows / Linux / macOS) and mobile (iOS / Android), real VM and device walkthroughs, supported content types, and sync settings.
 ---
 
-unic syncs the clipboard between devices that are paired and mutually approved. Every copy is written to **local history** first, then sent to other devices according to your settings; a failed send never rolls back local history.
+UniClipboard (`unic`) syncs your clipboard between devices that are paired and mutually approved. Every copy is **written to local history first**, then sent to other devices according to your settings; network outages or failed sends **never roll back local history**, and received items are **never forwarded again** to a third device.
 
 ## What happens on a copy
 
 ```mermaid
 flowchart LR
   A["Copy / Explicit Send"] --> B["Process (tag, decide save/sync)"]
-  B --> C["Write to local history"]
-  C --> D["Send to paired devices"]
-  D --> E["Peer writes history and applies to clipboard"]
+  B --> C["Write to local SQLite history"]
+  C --> D{"Peer online over P2P?"}
+  D -->|Online| E["Tailcat P2P E2EE direct transfer"]
+  D -->|Offline + Relay enabled| F["Zero-wait E2EE temporary relay"]
+  E --> G["Peer commits history and applies to clipboard"]
+  F --> G
 ```
 
-- **Processing**: Built-in classifiers and plugins can only add tags, set expiration, or block sync—they **never modify the content**. What you copy is what gets synced.
-- **Commit**: Content is saved to local history first; it is still saved even if sync is off, no devices are paired, or the network is disconnected.
-- **Send**: Sending happens only after commit succeeds. Failures are recorded in that history item's sync status without retrying interrupted sends; incomplete sends are marked as interrupted after a service restart.
-- **Receive**: The peer checks size, type policy, and available storage before accepting the payload. Received content is **never forwarded again** to a third device.
+- **Processing**: Built-in classifiers and plugins can only add tags (such as `#code`, `#color`, `#file`), set expiration, or block sync—they **never modify the payload**. What you copy is what gets synced.
+- **Commit**: Content is saved to local history first; even if sync is off, no devices are paired, or you are offline, local history is preserved.
+- **Send & Receipt**: Sending starts only after commit succeeds. When an active P2P session exists, data transfers directly end-to-end encrypted; once the peer commits the item to its history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failures are recorded on that item's sync status without infinite retries; incomplete sends are marked as interrupted after a service restart.
+- **Receive**: The peer checks payload size, type policy, and available storage before accepting and applying it to the OS clipboard. To prevent sync loops, received items are never automatically re-forwarded.
+
+## Cross-Platform Real-Device Demos
+
+Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Linux (Wayland) VM**, **macOS**, **iOS**, and **Android**:
+
+<Tabs items={['Windows Desktop', 'Linux Desktop', 'macOS Desktop', 'iOS Mobile', 'Android Mobile']}>
+  <Tab value="Windows Desktop">
+    On Windows 11, copying text, hex colors, images, or files (OLE `FileDropList`) syncs automatically to online Linux, macOS, and mobile peers with live delivery receipts (`Delivered to 1/1 devices`). Incoming items from other devices (such as `icon.png`) appear in history and apply to the Windows clipboard—press `Ctrl+V` or `Ctrl+Alt+V` (or optional `Win+V`) to paste via the Quick Panel.
+
+    ![Windows 11 VM real demo: bidirectional sync of text, image, and release-notes.md with Arch-Linux-Wayland](/images/docs/core-features/sync-windows-demo.png)
+  </Tab>
+  <Tab value="Linux Desktop">
+    On Linux (supporting both X11 and Wayland—GNOME, KDE, Sway, Niri, etc.), the desktop app monitors the system clipboard and writes incoming items to X11 `CLIPBOARD` or the Wayland clipboard. Below is Arch Linux Wayland receiving `release-notes.md` and `#2563EB` from Windows 11—notice `Sync status: Not requested` on the right, confirming received items are never re-forwarded.
+
+    ![Arch Linux Wayland VM real demo: receiving release-notes.md and text from Windows-11-PC](/images/docs/core-features/sync-linux-demo.png)
+  </Tab>
+  <Tab value="macOS Desktop">
+    On macOS, every `⌘C` copy enters local history and syncs to paired devices; incoming items apply to `NSPasteboard` so `⌘V` pastes immediately. Press `⌘ ⌃ V` anytime to search and paste older items with the Quick Panel.
+
+    ![Mixed content types and per-target delivery status in the desktop history view](/images/docs/core-features/sync-history-status.png)
+  </Tab>
+  <Tab value="iOS Mobile">
+    Because iOS suspends background apps and restricts silent pasteboard reads, combine these three workflows:
+    - **Live sync while typing (Unic Keyboard)**: Switch to the **Unic** keyboard with **Allow Full Access** enabled in any input field. While active, it captures newly copied text/images to send to your computers and updates live with incoming items, applying them to the iOS pasteboard.
+    - **Send without copying (Share Sheet)**: Tap **Share → Unic** in Safari, Photos, or Files to send directly to a chosen device.
+    - **Zero-wait offline delivery**: Enable [Hybrid Relay](./hybrid-relay) so copies made on desktop while your iPhone is locked are encrypted, staged, and pulled automatically as soon as you open Unic or activate the Unic keyboard.
+
+    <div className="my-4 flex flex-wrap justify-center gap-6">
+      <img
+        src="/images/docs/getting-started/ios-fingerprint-approval.png"
+        alt="iOS fingerprint verification sheet displaying the pixel-cat avatar before approving sync"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+      <img
+        src="/images/docs/core-features/ios-approved-sync.png"
+        alt="iOS waiting for peer confirmation after approving Work Mac"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+  <Tab value="Android Mobile">
+    On Android, toggle **Auto-write to clipboard** and **Auto-push clipboard** independently under **Settings → Clipboard Sync**, and choose **Shizuku** (recommended, event-driven with no overlay), **ADB Events**, or **Periodic Polling** under **Settings → Background**.
+
+    <div className="my-4 flex flex-wrap justify-center gap-6">
+      <img
+        src="/images/docs/core-features/android-clipboard-list.png"
+        alt="Android card-based clipboard history showing text, links, images, and files"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+      <img
+        src="/images/docs/core-features/android-sync-settings.png"
+        alt="Android Clipboard Sync settings for auto-write, auto-push, and background access"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+</Tabs>
 
 ## Supported Content
 
-| Type | Notes |
+| Type | Notes & Default Policy |
 |---|---|
-| Text / Rich Text | Rich text is text with HTML |
-| Images | Transferred in image formats such as PNG |
-| Files | Default per-file limit is 100 MB (`limits.max_file_bytes`) |
-| Folders | **Not synced automatically** by default; send explicitly, see [Folders](#folders) |
-
-![Mixed content types and per-target sync status in the desktop history view](/images/docs/core-features/sync-history-status.png)
+| **Text / Rich Text** | Plain text and text with HTML; synced automatically in both directions by default |
+| **Images** | Transferred in lossless image formats such as PNG; synced automatically by default |
+| **Files** | Default per-file limit is **100 MB** (`limits.max_file_bytes`); larger files still enter local history but are not auto-sent |
+| **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
 
 ## Common Settings
 
-Change these in the desktop Settings UI, or write them to `config.toml` with `unic config set` (takes effect on save):
+Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard Sync**, or write them to `config.toml` via `unic config set` (takes effect on save):
 
 | Config Key | Default | Purpose |
 |---|---|---|
@@ -41,31 +99,31 @@ Change these in the desktop Settings UI, or write them to `config.toml` with `un
 | `sync.automatic` | `true` | Auto-send after copy; when off, only explicit sends sync |
 | `sync.files` | `true` | Whether to send and receive files (applies in both directions) |
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
-| `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends it |
+| `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
 | `sync.relay.enabled` | `false` | Whether to use zero-wait zero-knowledge E2EE temporary relay when a peer is offline over P2P (enabled automatically after Cloud sign-in); see [Hybrid Relay & Self-Hosting](./hybrid-relay) |
 | `limits.max_file_bytes` | `100MB` | Maximum size per transferred file; larger files can still enter local history |
 
-Each sync backend can also independently configure whether to transfer text, images, and files, as well as an auto-send file size threshold (`plugins.instances.<backend>.sync.auto_file_max_bytes`, where `0` means no extra limit). Explicit sends are not subject to this auto-send threshold. See [Configuration Reference](../reference/configuration) for all options.
+Each sync backend can also independently configure whether to transfer text, images, and files, as well as an auto-send file size threshold (`plugins.instances.<backend>.sync.auto_file_max_bytes`, where `0` means no extra limit). **Explicit sends are not subject to this auto-send threshold**. See [Configuration Reference](../reference/configuration) for all options.
 
 ```bash
 unic config set sync.automatic false
 unic config set limits.max_file_bytes '"200MB"'
 ```
 
-![Sync toggles and size limit controls in Desktop Settings → Sync](/images/docs/core-features/sync-settings.png)
+![Sync toggles, file size limits, and Hybrid Relay settings in Desktop Settings → Sync](/images/docs/core-features/sync-settings.png)
 
 ## Explicit Send
 
-When you don't want to wait for automatic sync, or when automatic sync is disabled, send explicitly:
+When you don't want to wait for automatic sync, when `sync.automatic` is disabled, or when targeting a specific device, click **Send to…** in the desktop detail pane or use `unic send`:
 
 ```bash
 echo hello | unic send --to all          # Send to all paired devices
-unic send --to laptop "hello"            # Send to a specific device (name or ID)
-unic send --to all -f ./report.pdf       # Send a file
+unic send --to Windows-11-PC "hello"     # Send to a specific device (name or ID)
+unic send --to all -f ./report.pdf       # Send a file explicitly
 unic history send @1 --to laptop         # Resend the latest history item
 ```
 
-`unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead.
+`unic send` waits for the send to finish: if the content is saved but sending did not complete for all targets, it exits with code `4`. Omitting `--to` starts a [Quick Transfer](./quick-transfer) instead and prints a 6-digit pickup code.
 
 ## Folders
 
@@ -73,7 +131,7 @@ When you copy a folder, unic by default records only a **source reference** in l
 
 ```bash
 unic send --to all -f /absolute/path/to/folder
-unic history send @1 --to laptop
+unic history send @1 --to Windows-11-PC
 ```
 
 Only an explicit send reads the folder's current contents and creates an immutable snapshot for all targets. Key points:
@@ -96,5 +154,6 @@ The Linux desktop app currently cannot distinguish "copying the same folder agai
 - [Mobile (iOS & Android)](./mobile)
 - [Hybrid Relay & Self-Hosting](./hybrid-relay)
 - [Devices & Pairing](./devices)
+- [Quick Panel](./quick-panel)
 - [Quick Transfer](./quick-transfer)
 - [History & Search](./history-and-search)

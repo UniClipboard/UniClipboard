@@ -145,6 +145,8 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 			}
 		})
 
+		d.cliInstallSettingsGroup(c, k)
+
 	case "appearance":
 		changed = d.liveAppearanceContent(c, k, &cfg)
 

@@ -2,6 +2,8 @@ param(
   [Parameter(Mandatory=$true)][string]$V1Installer,
   [Parameter(Mandatory=$true)][string]$V1Sha256,
   [Parameter(Mandatory=$true)][string]$Installer,
+  [Parameter(Mandatory=$true)][string]$ExpectedVersion,
+  [Parameter(Mandatory=$true)][string]$ExpectedBuild,
   [Parameter(Mandatory=$true)][string]$Fixture,
   [Parameter(Mandatory=$true)][string]$FixtureMetadata,
   [Parameter(Mandatory=$true)][string]$Root,
@@ -97,7 +99,9 @@ try {
     if (Test-Path (Join-Path $install $name)) { throw 'A retired v1 executable remains.' }
   }
   $identity = (& (Join-Path $install 'unic-desktop.exe') --version --json | ConvertFrom-Json)
-  if ($identity.version -ne '2.0.0') { throw 'Wrong v2 identity.' }
+  if ($identity.version -ne $ExpectedVersion -or $identity.build_number -ne $ExpectedBuild) {
+    throw "Expected Desktop $ExpectedVersion build $ExpectedBuild. Got $($identity.version) build $($identity.build_number)."
+  }
   $checks += 'v2_replaces_actual_v1_programs'
   if ((Snapshot $legacy) -ne $before) { throw 'Program replacement changed v1 data.' }
   $checks += 'v1_data_preserved_after_replacement'
@@ -109,11 +113,37 @@ try {
   $checks += 'synthetic_v1_history_imported_and_reopened'
   $profileBefore = Snapshot $profile
   if ($LegacyUpdater) { Stop-LaunchedDesktop }
-  $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
-  if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
+  # The silent uninstaller requires these files to be closed for exclusive writing.
+  $busyFiles = [Collections.Generic.HashSet[string]]::new()
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
-  while (((Test-Path $key) -or (Test-Path (Join-Path $install 'uninstall.exe'))) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-  if ((Test-Path $key) -or (Test-Path (Join-Path $install 'unic-desktop.exe'))) { throw 'Program registration remains after uninstall.' }
+  do {
+    $blocked = @()
+    foreach ($name in @('unic-desktop.exe', 'unicd.exe', 'unic.exe')) {
+      try {
+        [IO.File]::Open((Join-Path $install $name), 'Open', 'Write', 'None').Dispose()
+      } catch {
+        $cause = $_.Exception.GetBaseException()
+        if ($cause -isnot [IO.IOException] -or ($cause.HResult -band 65535) -notin @(32, 33)) { throw }
+        $blocked += $name
+        [void]$busyFiles.Add($name)
+      }
+    }
+    if ($blocked.Count -eq 0) { break }
+    Start-Sleep -Milliseconds 50
+  } while ([DateTime]::UtcNow -lt $deadline)
+  if ($blocked.Count -gt 0) { throw "Files are still in use before silent uninstall. $($blocked -join ', ')" }
+  $uninstaller = Join-Path $install 'uninstall.exe'
+  $p = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Uninstall exited with code $($p.ExitCode)." }
+  $owned = @($key, $uninstaller, (Join-Path $install 'unic-desktop.exe'))
+  $remaining = @($owned | Where-Object { Test-Path -LiteralPath $_ })
+  $uninstallPendingOnExit = $remaining
+  $deadline = [DateTime]::UtcNow.AddSeconds(15)
+  while ($remaining.Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 50
+    $remaining = @($owned | Where-Object { Test-Path -LiteralPath $_ })
+  }
+  if ($remaining.Count -gt 0) { throw "Uninstall left these resources after 15 seconds. $($remaining -join ', ')" }
   if ((Snapshot $legacy) -ne $before -or (Snapshot $profile) -ne $profileBefore) { throw 'Uninstall changed v1/v2 user data.' }
   if ([Environment]::GetEnvironmentVariable('Path', 'User') -ne $oldPath -or [Environment]::GetEnvironmentVariable('Path', 'Machine') -ne $oldMachinePath) { throw 'Public CLI PATH changed.' }
   $checks += 'uninstall_preserves_v1_and_migrated_v2_data'
@@ -136,6 +166,8 @@ try {
   }
   $env:UNIC_HOME = $oldHome
   New-Item -ItemType Directory $Receipt -Force | Out-Null
+  $report.uninstall_busy_files_before_start = @($busyFiles | Sort-Object)
+  $report.uninstall_pending_on_exit = @($uninstallPendingOnExit | Where-Object { $_ })
   $report.cleanup_root_removed = -not (Test-Path $Root)
   $report.cleanup_registration_removed = -not (Test-Path $key)
   if (-not $report.cleanup_registration_removed) { $report.status = 'failed' }

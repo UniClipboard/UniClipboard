@@ -1,47 +1,138 @@
 ---
 title: 快速上手
-description: 三步连接第二台设备，开始跨设备复制粘贴。
+description: 从首次启动、桌面端（Windows / Linux / macOS）与手机端（iOS / Android）配对，到完成第一次跨设备复制粘贴。
 ---
+
+UniClipboard（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、Android 手机**之间端到端加密同步剪贴板。无需注册云账号即可在局域网或互联网点对点直连同步；如需手机后台离线也能 0 等待收发，可按需开启[混合中转](../core-features/hybrid-relay)。
 
 <Steps>
 <Step>
-### 运行 UniClipboard
+### 在两台设备上安装并首次启动
 
-在两台设备上分别按[安装](./install)运行桌面端或移动端（iOS / Android）。首次启动会显示初始设置，如检测到 v1 数据可选择离线导入历史。
+按[安装指南](./install)在电脑或手机上运行 UniClipboard：
+
+- **电脑端（Windows / Linux / macOS）**：首次启动会打开初始设置向导，点击 **开始使用** 即可生成本机设备身份密钥；若检测到 v1 旧版数据，可直接在向导中离线导入历史。
+- **手机端（iOS / Android）**：安装后直接进入主界面，内置完整同步引擎与本地 SQLite 历史库。
 
 ![桌面端首次启动的初始设置向导界面](/images/docs/getting-started/first-install-setup.png)
 </Step>
+
 <Step>
-### 连接第二台设备
+### 配对第二台设备（电脑 ↔ 电脑 / 电脑 ↔ 手机）
 
-在第一台设备上打开 **设备 → 添加设备**，记下 6 位配对码，在第二台设备上输入。两边显示相同的指纹后，分别点击 **接受**。
+在第一台设备上打开 **设备管理 → 添加设备**，你会看到一个 **6 位一次性配对码**（5 分钟内有效）和对应的**二维码**。在第二台设备上选择对应方式加入：
 
-<Callout>
-通过配对码加入的设备始终需要你手动批准。
+<Tabs items={['电脑 ↔ 电脑（Windows / Linux / macOS）', '电脑 ↔ 手机（iOS / Android）', '命令行（CLI）']}>
+  <Tab value="电脑 ↔ 电脑（Windows / Linux / macOS）">
+    在第二台电脑的桌面端点击 **设备管理 → 添加设备 → 输入配对码**，填入 6 位数字。
+
+    ![在桌面端生成 6 位配对码与二维码，并在配对后核对像素猫指纹批准](/images/docs/getting-started/pairing-code-and-approve.png)
+  </Tab>
+  <Tab value="电脑 ↔ 手机（iOS / Android）">
+    在 iPhone 或 Android 手机上打开 **设备 → 添加设备**，直接**扫描桌面端屏幕上的二维码**，或手动输入 6 位配对码。
+
+    找到对方后，手机端会弹出**核对配对指纹**页面，展示一只唯一的像素猫头像：
+
+    <div className="my-4 flex justify-center">
+      <img
+        src="/images/docs/getting-started/ios-fingerprint-approval.png"
+        alt="iOS 端弹出核对配对指纹与像素猫头像，确认一致后点击批准并允许同步"
+        className="w-[240px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+  <Tab value="命令行（CLI）">
+    无图形界面或通过 SSH 连接的 Linux / 服务器节点，可直接在终端配对：
+
+    ```sh
+    # 设备 A 生成 6 位配对码（或用 unic device addr 导出完整票据）
+    unic device add
+
+    # 设备 B 输入配对码
+    unic device add 719705
+
+    # 两边分别查看列表并核对 8 组指纹后批准
+    unic device list
+    unic device approve <设备ID> 'B1FC 5907 4A27 B501 0D81 3B91 70B7 9750'
+    ```
+  </Tab>
+</Tabs>
+
+<Callout type="warn">
+配对码只用于发现彼此，**两台设备都必须手动核对像素猫或 8 组十六进制指纹并点击「接受 / 批准并允许同步」**，才会真正建立信任并开始同步。
 </Callout>
-
-![在桌面端生成 6 位配对码并核对指纹批准第二台设备](/images/docs/getting-started/pairing-code-and-approve.png)
 </Step>
-<Step>
-### 复制
 
-在桌面端按 `Ctrl+C`（macOS 为 `⌘C`）与 `Ctrl+V`（`⌘V`）即可跨设备粘贴；在手机端，iOS 可通过 **Unic 键盘**或**系统分享面板**收发，Android 可开启后台自动同步，详见[移动端使用指南](../core-features/mobile)。
+<Step>
+### 开始跨设备复制与粘贴
+
+配对批准完成后，各平台按日常习惯复制即可自动同步（默认同时开启文本、图片与 100 MB 以内文件同步）：
+
+<Tabs items={['Windows', 'Linux', 'macOS', 'iOS', 'Android']}>
+  <Tab value="Windows">
+    - 在任意应用中按 `Ctrl+C` 复制文本、图片或文件，内容会立即进入本机历史并自动发送给在线的已配对设备。
+    - 对端发来的新内容会自动写入 Windows 剪贴板，直接 `Ctrl+V` 即可粘贴。
+    - 按 `Ctrl+Alt+V`（可在「设置 → 快捷面板」切换为 `Win+V`）唤出**快捷面板**，用方向键或 `Ctrl+1`~`9` 回车直接粘贴到当前窗口。
+
+    ![Windows 11 虚拟机桌面端实机演示：接收来自 Arch Linux 的文本、图片与文件并显示送达状态](/images/docs/core-features/sync-windows-demo.png)
+  </Tab>
+  <Tab value="Linux">
+    - 支持 **X11** 与 **Wayland**（GNOME / KDE / Sway / Niri 等）：复制文本、图片或文件后自动进入本机历史并同步；收到的内容会自动写入 X11 `CLIPBOARD` 或 Wayland 剪贴板，按 `Ctrl+V`（终端 `Ctrl+Shift+V`）粘贴。
+    - 按 `Ctrl+Alt+V` 唤出**快捷面板**，选中条目回车即可通过 XTest 或 Wayland 虚拟键盘自动粘贴。
+
+    ![Arch Linux Wayland 虚拟机实机演示：与 Windows 11 互传文件 release-notes.md 与文本](/images/docs/core-features/sync-linux-demo.png)
+  </Tab>
+  <Tab value="macOS">
+    - 在任意应用中按 `⌘C` 复制，自动写入历史并同步给其他设备；收到新内容后直接 `⌘V` 粘贴。
+    - 按 `⌘ ⌃ V` 唤出**快捷面板**，选中历史条目回车即可自动粘贴到原应用（需授予辅助功能权限，也可仅使用复制回剪贴板）。
+  </Tab>
+  <Tab value="iOS">
+    受 iOS 后台与剪贴板权限限制，日常有三种互补用法：
+    1. **主 App 与免弹窗授权**：在 **系统设置 → App → Unic → 从其他 App 粘贴** 设为 **允许**，打开 App 即可无弹窗读取并发送剪贴板。
+    2. **Unic 键盘（推荐）**：在「系统设置 → 键盘」添加 **Unic** 并开启 **允许完全访问**。在微信、备忘录等任意输入框长按地球键切换为 Unic 键盘，即可**实时接收电脑复制的内容并一键粘贴**，同时自动把手机剪贴板发往电脑。
+    3. **系统分享面板**：在相册、Safari 或文件中点 **分享 → Unic**，无需复制即可直接发给电脑。
+
+    <div className="my-4 flex justify-center">
+      <img
+        src="/images/docs/core-features/ios-approved-sync.png"
+        alt="iOS 端已批准与 Mac 配对并准备开始同步"
+        className="w-[240px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+  <Tab value="Android">
+    - 打开 App 后可在「设置 → 剪贴板同步」分别控制 **自动写入本机剪贴板** 与 **自动推送本机剪贴板**。
+    - 前往「设置 → 后台运行」配置 **Shizuku**（推荐）或 **ADB 事件**，并忽略电池优化后，切到其他 App 复制也能在后台自动同步到电脑；也可点底部 `+` 按钮直接拍照、选图或选文件发送。
+
+    <div className="my-4 flex justify-center">
+      <img
+        src="/images/docs/core-features/android-sync-settings.png"
+        alt="Android 端剪贴板同步设置：独立控制自动写入、自动推送与后台运行权限"
+        className="w-[240px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+</Tabs>
 </Step>
 </Steps>
 
-## 常用操作
+## 常用高频操作
 
-- **快捷面板**：在任意应用中按 `⌘ ⌃ V`（Windows / Linux 为 `Ctrl Alt V`），选中条目回车即可粘贴。见[快捷面板](../core-features/quick-panel)。
-- **搜索历史**：输入关键词，或用 `#标签`、`@设备`、`/类型` 过滤。见[历史与搜索](../core-features/history-and-search)。
+- **快捷面板随处粘贴**：在电脑端任意应用中按 `Ctrl+Alt+V`（macOS 为 `⌘ ⌃ V`），输入关键词、`#标签`、`/类型` 或 `@设备` 过滤，按回车直接粘贴到原应用，见[快捷面板](../core-features/quick-panel)。
 
-## 用命令行
+![Windows 11 记事本上方唤出快捷面板，支持快捷键 Ctrl+1~6 与关键词过滤粘贴](/images/docs/core-features/quick-panel-overlay.png)
+
+- **免配对临时传给别人**：不想配对设备时，直接用[临时传输](../core-features/quick-transfer)生成 6 位取件码或网页链接，对方浏览器打开即可领取。
+- **手机离线也能 0 等待收发**：在桌面端或手机端「设置 → 云服务」登录账号开启[混合中转](../core-features/hybrid-relay)（或填写自建地址），电脑发送后立即加密暂存，手机解锁打开 App 或唤起 Unic 键盘时自动拉取。
+
+## 用命令行快速收发
 
 ```sh
-unic send --to all "Hello"        # 发送到所有已配对设备
+unic send --to all "Hello"        # 发送文本到所有已配对设备
 unic send --to all -f ./photos    # 发送文件或文件夹
-unic send "temporary"             # 免配对：打印 6 位取件码
+unic send "temporary"             # 免配对：生成 6 位临时取件码
 unic recv 482913                  # 用取件码接收
-unic history list                 # 浏览历史
+unic history list                 # 浏览本机历史
 ```
 
-`unic` 在需要时会自动启动同目录下的临时 `unicd`，用完后自动停止。首次在新数据目录使用命令行前，请先运行 `unic init` 完成初始化（若检测到 v1 数据会引导选择导入或全新开始；也可直接运行 `unic migrate` 导入 v1 历史）。详见[命令行入门](../cli/getting-started)。
+`unic` 在需要时会自动拉起同目录下的临时 `unicd`，用完后自动退出。首次在新的数据目录使用 CLI 前，请先运行 `unic init` 完成初始化（若检测到 v1 数据会引导导入或全新开始）。详见[命令行入门](../cli/getting-started)。

@@ -1,94 +1,152 @@
 ---
 title: 剪贴板同步
-description: 复制的内容如何进入本机历史并自动发送到已配对设备，以及相关开关和限制。
+description: 跨电脑（Windows / Linux / macOS）与手机（iOS / Android）的剪贴板同步流水线、实机演示、支持内容类型与常用开关。
 ---
 
-unic 在已配对并互相批准的设备之间同步剪贴板。每次复制先写入**本机历史**，再按设置发送给其他设备；发送失败不会撤销本机历史。
+UniClipboard（`unic`）在已配对并互相批准的设备之间同步剪贴板。每次复制都会**先写入本机历史**，再按设置发送给其他设备；网络断开或发送失败**不会撤销本机历史**，收到的内容也**不会再次转发**给第三台设备。
 
 ## 一次复制经历什么
 
 ```mermaid
 flowchart LR
-  A["复制 / 显式发送"] --> B["处理（打标签、决定是否保存/同步）"]
-  B --> C["写入本机历史"]
-  C --> D["发送到已配对设备"]
-  D --> E["对端写入历史并应用到剪贴板"]
+  A["复制 / 显式发送"] --> B["处理（打标签、决定保存/同步）"]
+  B --> C["写入本机 SQLite 历史"]
+  C --> D{"目标设备 P2P 在线？"}
+  D -->|在线| E["Tailcat P2P 端到端直传"]
+  D -->|离线且开启中转| F["0 等待 E2EE 临时中转"]
+  E --> G["对端写入历史并应用到剪贴板"]
+  F --> G
 ```
 
-- **处理**：内置分类器和插件只能给内容打标签、设置过期或禁止同步，**不会修改正文**。复制的是什么，同步过去的就是什么。
-- **提交**：内容先保存到本机历史；即使同步关闭、没有已配对设备或网络断开，也照常保存。
-- **发送**：提交成功后才发送。发送失败只记录在该历史条目的同步状态里，不会重试已中断的发送；服务重启后未完成的发送会标记为已中断。
-- **接收**：对端先检查大小、类型策略和存储空间，再接收正文。收到的内容**不会被再次转发**给第三台设备。
+- **处理**：内置分类器与插件只能给内容打标签（如 `#代码`、`#颜色`、`#文件`）、设置过期或禁止同步，**不会修改正文**。复制的是什么，同步过去的就是什么。
+- **提交**：内容先落盘到本机历史；即使关闭同步、没有已配对设备或断网，本机历史依然完整保留。
+- **发送与回执**：提交成功后才发起同步。有活跃 P2P 会话时直接点对点加密传输；对端收到并提交历史后返回接收回执，详情页会显示 `已送达 X/Y 台设备`。发送失败仅记录在该条目的同步状态里，不会无限重试；服务重启后未完成的发送会标记为已中断。
+- **接收**：对端先校验内容大小、类型策略和剩余存储空间，再接收正文并按配置写入系统剪贴板。为防止回环风暴，收到的内容不会再次自动转发给其他设备。
 
-## 支持的内容
+## 多端实机同步演示
 
-| 类型 | 说明 |
+下面展示在 **Windows 11 虚拟机**、**Arch Linux（Wayland）虚拟机**、**macOS** 以及 **iOS / Android 手机端**上的真实同步效果：
+
+<Tabs items={['Windows 桌面端', 'Linux 桌面端', 'macOS 桌面端', 'iOS 手机端', 'Android 手机端']}>
+  <Tab value="Windows 桌面端">
+    在 Windows 11 上，复制文本、颜色值、图片或文件（OLE `FileDropList`）后，内容会同步到在线的 Linux / macOS / 手机设备，并实时显示送达状态（`已送达 1/1 台设备`）。来自其他设备的文件（如 `icon.png`）会直接出现在历史列表中，点按「复制」或按 `Ctrl+Alt+V`（可选 `Win+V`）通过快捷面板即可粘贴到任意应用。
+
+    ![Windows 11 虚拟机桌面端实机演示：与 Arch-Linux-Wayland 双向同步文本、图片与文件 release-notes.md](/images/docs/core-features/sync-windows-demo.png)
+  </Tab>
+  <Tab value="Linux 桌面端">
+    在 Linux（支持 X11 与 Wayland，如 GNOME / KDE / Sway / Niri）上，桌面端自动监听系统剪贴板并写入收到的数据。下方为 Arch Linux Wayland 虚拟机收到 Windows 11 发来的 `release-notes.md` 与 `#2563EB` 的实机界面——注意右侧「同步状态：未请求同步」表明**对端发来的内容不会再被二次转发**。
+
+    ![Arch Linux Wayland 虚拟机实机演示：接收来自 Windows-11-PC 的文件与文本并显示已接收](/images/docs/core-features/sync-linux-demo.png)
+  </Tab>
+  <Tab value="macOS 桌面端">
+    在 macOS 上，每次 `⌘C` 复制都会进入本地历史并同步给其他设备；对端发来的内容自动写入 `NSPasteboard`，直接 `⌘V` 即可粘贴。需要跨历史挑选时，按 `⌘ ⌃ V` 唤出快捷面板即可搜索并粘贴回原应用。
+
+    ![桌面端历史列表中的多类型内容与每台目标设备的同步送达状态](/images/docs/core-features/sync-history-status.png)
+  </Tab>
+  <Tab value="iOS 手机端">
+    由于 iOS 会挂起后台 App 并限制静默读取系统剪贴板，建议按以下方式配合使用：
+    - **输入时实时同步（Unic 键盘）**：在任意输入框切换至 **Unic 键盘**并开启「允许完全访问」，键盘激活期间会自动捕获刚复制的文本/图片发往电脑，同时实时刷新并接收电脑发来的内容自动写入系统剪贴板。
+    - **不复制直接发（分享面板）**：在 Safari、相册或文件中点击 **分享 → Unic**，直接推送给指定设备。
+    - **离线/后台 0 等待**：开启[混合中转](./hybrid-relay)后，电脑在手机锁屏期间复制的内容会先加密暂存，手机打开 App 或唤起 Unic 键盘时立即拉取。
+
+    <div className="my-4 flex flex-wrap justify-center gap-6">
+      <img
+        src="/images/docs/getting-started/ios-fingerprint-approval.png"
+        alt="iOS 端核对像素猫指纹并批准与 Mac 同步"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+      <img
+        src="/images/docs/core-features/ios-approved-sync.png"
+        alt="iOS 端已批准 Work Mac 等待对端确认后自动开始同步"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+  <Tab value="Android 手机端">
+    Android 端可在 **设置 → 剪贴板同步** 中分别开关「自动写入本机剪贴板」与「自动推送本机剪贴板」，并在 **设置 → 后台运行** 中选择 **Shizuku**（推荐，无悬浮窗且事件驱动）、**ADB 事件** 或 **定时轮询** 作为后台读取方式。
+
+    <div className="my-4 flex flex-wrap justify-center gap-6">
+      <img
+        src="/images/docs/core-features/android-clipboard-list.png"
+        alt="Android 端卡片式剪贴板历史列表：展示文本、链接、图片与文件"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+      <img
+        src="/images/docs/core-features/android-sync-settings.png"
+        alt="Android 端剪贴板同步设置：控制自动写入、自动推送与后台运行"
+        className="w-[220px] rounded-2xl border shadow-sm"
+      />
+    </div>
+  </Tab>
+</Tabs>
+
+## 支持的内容类型
+
+| 类型 | 说明与默认策略 |
 |---|---|
-| 文本 / 富文本 | 富文本即带 HTML 的文本 |
-| 图片 | 以 PNG 等图片格式传输 |
-| 文件 | 单个文件默认上限 100 MB（`limits.max_file_bytes`） |
-| 文件夹 | 默认**不自动同步**，需显式发送，见[文件夹](#文件夹) |
+| **文本 / 富文本** | 支持纯文本与带 HTML 的富文本，默认双向自动同步 |
+| **图片** | 以 PNG 等无损图片格式传输，默认双向自动同步 |
+| **文件** | 单个文件默认上限 **100 MB**（`limits.max_file_bytes`），超过上限仍会保存在本机历史，但不会自动发送 |
+| **文件夹** | 默认**仅在本机历史记录来源引用，不自动同步**，需显式发送，见[文件夹](#文件夹) |
 
-![桌面端历史列表中的多类型内容与同步发送状态展示](/images/docs/core-features/sync-history-status.png)
+## 常用同步开关与策略
 
-## 常用开关
-
-在桌面端设置中修改，或用 `unic config set` 写入 `config.toml`（保存即生效）：
+可以在桌面端「设置 → 同步」、移动端「设置 → 剪贴板同步」修改，或使用 `unic config set` 写入 `config.toml`（保存即热重载生效）：
 
 | 配置键 | 默认值 | 作用 |
 |---|---|---|
-| `sync.enabled` | `true` | 总开关；关闭后只在本机记录历史 |
-| `sync.automatic` | `true` | 复制后自动发送；关闭后只有显式发送才会同步 |
+| `sync.enabled` | `true` | 同步总开关；关闭后只在本机记录历史，不收发网络数据 |
+| `sync.automatic` | `true` | 复制后自动发送；关闭后只有显式点击「发送到…」或 `unic send` 才会同步 |
 | `sync.files` | `true` | 是否收发文件（双向生效） |
-| `sync.on_restore` | `false` | 从历史恢复某条内容时，是否再次发送给其他设备 |
-| `sync.directories.automatic` | `false` | 复制文件夹时是否自动准备并发送 |
-| `sync.relay.enabled` | `false` | 对端 P2P 离线时是否启用 0 等待零知识 E2EE 临时中转（登录 Cloud 一键授权后自动开启），见[混合中转与自部署](./hybrid-relay) |
+| `sync.on_restore` | `false` | 从历史记录中点击恢复某条内容时，是否再次同步给其他设备 |
+| `sync.directories.automatic` | `false` | 复制文件夹时是否自动扫描并生成快照发送 |
+| `sync.relay.enabled` | `false` | 对端 P2P 离线时是否启用 0 等待零知识 E2EE 临时中转（登录 Cloud 后自动开启），见[混合中转与自部署](./hybrid-relay) |
 | `limits.max_file_bytes` | `100MB` | 单个文件可传输的上限；超过的文件仍可进入本机历史 |
 
-每个同步后端还可以单独设置是否传文本、图片、文件，以及自动发送文件的大小阈值（`plugins.instances.<后端>.sync.auto_file_max_bytes`，0 表示不额外限制）。显式发送不受该自动阈值限制。完整配置项见[配置参考](../reference/configuration)。
+每个同步后端还可以单独控制是否传输文本、图片、文件，以及自动发送文件的大小阈值（`plugins.instances.<后端>.sync.auto_file_max_bytes`，`0` 表示不额外限制）。**显式发送不受该自动阈值限制**。完整配置项见[配置参考](../reference/configuration)。
 
 ```bash
-unic config set sync.automatic false
+unic config set sync.automatic false          # 改为仅手动/显式发送
 unic config set limits.max_file_bytes '"200MB"'
 ```
 
-![桌面端「设置 → 同步」中的同步策略与大小限制开关](/images/docs/core-features/sync-settings.png)
+![桌面端「设置 → 同步」中的同步策略、文件大小限制与混合中转开关](/images/docs/core-features/sync-settings.png)
 
 ## 显式发送
 
-不想等自动同步，或自动同步已关闭时，可以主动发送：
+不想等自动同步、关闭了 `sync.automatic`，或者只想把某条内容发给特定设备时，可以在桌面端详情页点击 **发送到…**，或在命令行使用 `unic send`：
 
 ```bash
 echo hello | unic send --to all          # 发给所有已配对设备
-unic send --to laptop "hello"            # 发给指定设备（名称或 ID）
-unic send --to all -f ./report.pdf       # 发送文件
-unic history send @1 --to laptop         # 重新发送历史中的最新一条
+unic send --to Windows-11-PC "hello"     # 发给指定设备（名称或设备 ID）
+unic send --to all -f ./report.pdf       # 显式发送文件
+unic history send @1 --to laptop         # 重新发送最新一条历史
 ```
 
-`unic send` 会等待本次发送结束：内容已保存但发送未完全完成时退出码为 `4`。不带 `--to` 时会改为[临时传输](./quick-transfer)。
+`unic send` 会等待本次发送完成：内容已保存但部分目标未送达时退出码为 `4`。不带 `--to` 时会自动切换为[临时传输](./quick-transfer)并打印 6 位取件码。
 
 ## 文件夹
 
-复制文件夹时，unic 默认只在本机历史中记录一个**来源引用**，不扫描内容、也不发送。需要发送时显式操作：
+复制文件夹时，unic 默认只在本机历史中记录一个**来源引用**，不扫描内部文件、也不自动发送。需要发送时显式操作：
 
 ```bash
 unic send --to all -f /absolute/path/to/folder
-unic history send @1 --to laptop
+unic history send @1 --to Windows-11-PC
 ```
 
-显式发送时才会读取文件夹当前内容，生成一份不可变快照发给所有目标。要点：
+显式发送时才会读取文件夹当前内容，生成一份不可变快照发给目标设备。注意事项：
 
 - 可以混合选择文件与文件夹；保留空文件夹和隐藏文件。
-- 符号链接、快捷方式（junction）和特殊文件会让整次发送失败，而不是被跳过。
+- 符号链接、快捷方式（junction）和特殊文件会让整次发送失败，而不是被静默跳过。
 - 不保留所有者、权限、时间戳和扩展属性。
-- 上限：最多 128 个顶层项、4096 个条目、2048 个文件。
+- 数量上限：最多 128 个顶层项、4,096 个条目、2,048 个文件。
 - 文件夹必须发给已配对设备（`--to`），[临时传输](./quick-transfer)不支持文件夹。
-- 发送后源文件夹的改动不会自动同步。
+- 发送后源文件夹的后续改动不会自动同步。
 
-打开 `sync.directories.automatic` 后，复制文件夹也会自动准备并发送；更新的复制会取消尚未完成的旧文件夹准备。
+开启 `sync.directories.automatic` 后，复制文件夹也会自动准备并发送；新的复制操作会取消尚未完成的旧文件夹准备。
 
 <Callout type="warn">
-Linux 桌面端目前无法区分"再次复制同一个文件夹"，对相同选择请使用显式发送。各平台的原生剪贴板与跨应用粘贴尚在验收中。
+Linux 桌面端目前无法区分“再次复制同一个文件夹”，对相同选择请使用显式发送。各平台的原生剪贴板与跨应用粘贴仍在持续完善验收中。
 </Callout>
 
 ## 相关页面
@@ -96,5 +154,6 @@ Linux 桌面端目前无法区分"再次复制同一个文件夹"，对相同选
 - [移动端（iOS / Android）](./mobile)
 - [混合中转与自部署](./hybrid-relay)
 - [设备与配对](./devices)
+- [快捷面板](./quick-panel)
 - [临时传输](./quick-transfer)
 - [历史与搜索](./history-and-search)

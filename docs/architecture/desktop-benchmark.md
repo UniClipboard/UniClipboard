@@ -7,7 +7,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
-verified: e2ef99f6d3511a83634f6e1bcc36541b271b1b19
+verified: c56d2c8343ad7b1d554dd3e3ac9aca5561b9ca94
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -38,7 +38,7 @@ verified: e2ef99f6d3511a83634f6e1bcc36541b271b1b19
 - **Parallels VM 状态自动还原与产物核验**：`tools/bench/vm/run_parallels.py` 通过 `prlctl` 探测 VM 初始状态（如 `suspended`/`stopped`/`running`），仅当脚本主动恢复/启动了 VM 时才在结束/异常退出后恢复原状，避免干扰独立任务；宿主机交叉编译的 Track A/B 二进制须经 SHA-256 与 PE 架构校验后拷贝至 Guest 本地路径运行，最终报告输出至 `.build/bench/` 下的 Git 忽略目录。
 - **严谨比较口径**：禁止跨越不同构建轨、不同数据集、不同样本平台或仿真态直接宣布绝对内存回归；`unic-bench compare` 仅对同平台/同配置基线对比相对变化与 `LeakCheck` 斜率阈值，且不在同一基准任务中混入生产代码优化改动。
 - **零外链离线 HTML 可视化看板与受控 Pages 发布**：
-  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `make bench-html` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
+  - `unic-bench run` 同步生成同目录单文件离线 `report.html` 并纳入 `SHA256SUMS`（`tools/bench/vm/run_parallels.py` 同步回收）；`unic-bench render`（及 `make bench-html` / CI `dashboard` 作业）支持单报告与多平台并列看板渲染及 `--compare`/`--budget` 回归可视化，采用纯 Go 标准库 `html/template` + `embed` 内联 SVG/JS 与严格 CSP（`default-src 'none'`），报告内置 English / 简体中文切换，离线可用；浏览器允许存储时记住语言，切换不重置筛选或主题。指标 ID、原始诊断和报告数据不随界面语言变化。守住双平台口径隔离、`VirtualQueryEx` `ReservedBytes` 独立展示、安全 JSON 转义与纯 DOM 文本渲染。
   - `.github/workflows/desktop-benchmark.yml` 支持 Nightly 定时调度（`schedule: 0 19 * * *` UTC）与手动 `workflow_dispatch`（含 `publish_pages` 布尔开关）；`publish` 作业强制门控 `github.repository == 'UniClipboard/UniClipboard' && github.ref == 'refs/heads/main'` 并授予 `contents: write` 与 `pages: write`。`tools/bench/ci/publish_pages.py` 严格 fail-closed 校验 `--summary-out`（禁止落入 `--pages-dir`）、`--dashboard-html`、`--run-id`、`--run-url`、已有 `manifest.json`（强制 `schema_version == 1` 且包含 `runs` 数组）以及保留归档读取路径反符号链接逃逸，并将变更严格隔离于 `gh-pages` 的 `/bench/` 子树（`index.html`、`history.html`、`manifest.json`、`runs/<run_id>/index.html`，保留最近 30 次），绝不修改根目录版本发布文件；推送阶段将 `publish_pages.py`、`git status --porcelain` / `git diff --cached` 隔离校验与 `git commit && git push` 置于最多 3 次重试循环内，遇非快进拒绝执行 `git fetch origin gh-pages && git reset --hard origin/gh-pages && git clean -fd -- bench` 后基于最新远端重新生成并推送（禁止 `rebase` 与 `--force`），推送成功后调用 `POST /repos/{owner}/{repo}/pages/builds` 触发 Legacy GitHub Pages 构建。
 
 ## 代码地图

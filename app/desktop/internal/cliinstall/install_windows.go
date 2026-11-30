@@ -54,18 +54,40 @@ func commandEntries(cli string) []entry {
 	}
 }
 
-func commandNames() []string {
-	exts := []string{"", ".com", ".exe", ".bat", ".cmd", ".ps1"}
+func commandExtensions() []string {
+	exts := []string{".com", ".exe", ".bat", ".cmd", ".ps1"}
 	for _, ext := range filepath.SplitList(strings.ToLower(os.Getenv("PATHEXT"))) {
 		if strings.HasPrefix(ext, ".") && filepath.Base(ext) == ext && !slices.Contains(exts, ext) {
 			exts = append(exts, ext)
 		}
 	}
+	return exts
+}
+
+func commandNames() []string {
 	var names []string
-	for _, ext := range exts {
+	for _, ext := range append([]string{""}, commandExtensions()...) {
 		names = append(names, "unic"+ext, "uniclip"+ext)
 	}
 	return names
+}
+
+func otherCommand(bin string) error {
+	files, err := os.ReadDir(bin)
+	if err != nil {
+		return err
+	}
+	exts := commandExtensions()
+	for _, file := range files {
+		name := file.Name()
+		if slices.Contains(exts, strings.ToLower(filepath.Ext(name))) {
+			path := filepath.Join(bin, name)
+			if isExecutable(path) {
+				return &Problem{Kind: ErrConflict, Detail: path}
+			}
+		}
+	}
+	return nil
 }
 
 func extraSearchDirs() []string {
@@ -164,6 +186,13 @@ func configurePath(bin string, install bool) error {
 	owned, err := (entry{body: bin}).owned(marker)
 	if err != nil || (!install && !owned) {
 		return err
+	}
+	if !install {
+		// Other commands may now use this bin. Keep PATH and the receipt
+		// while they are present so removal can be retried safely.
+		if err = otherCommand(bin); err != nil {
+			return err
+		}
 	}
 	key, err := registry.OpenKey(registry.CURRENT_USER, "Environment", registry.QUERY_VALUE|registry.SET_VALUE)
 	if errors.Is(err, registry.ErrNotExist) && install {

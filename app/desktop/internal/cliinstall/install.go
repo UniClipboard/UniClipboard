@@ -213,13 +213,6 @@ func removeInstallation(status Status, links []entry, record *installation, conf
 		}
 	}
 	status.Complete = false
-	if runtime.GOOS == "windows" {
-		if remaining := checkCommands(bin, nil, false); remaining != nil {
-			// Keep PATH and the receipt while an unrelated command still uses
-			// this directory, so a later removal can finish the cleanup.
-			return status, remaining
-		}
-	}
 	if err := configurePath(bin, false); err != nil {
 		return status, err
 	}

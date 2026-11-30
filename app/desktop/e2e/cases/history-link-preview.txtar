@@ -1,0 +1,8 @@
+# Case: History link preview from live data
+# Mode: process
+# Purpose: Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment.
+# Steps: Run an isolated service with Smart Preview code pointed at a gated HTTP fixture. Submit a bare URL, open its detail, release the page response, and inspect the updated list and grid. Submit ordinary text containing the same URL.
+# Expected: The URL initially displays as plain text. After enrichment the same text item gains a link preview in list and grid without rereading the original content. Text containing a URL retains its original presentation.
+# Forbidden: A link card without an annotation, a stale selected preview after annotation completion, a missing cover, an original content reread, or conversion of mixed text into a link card.
+
+acceptance desktopui history-link-preview

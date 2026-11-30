@@ -51,7 +51,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 3edf44e89ec12110f7be247f76d5a3a3ec0b67fd
+verified: 97d4ec7a111df284194ec9cf94e02bb63898bab9
 ---
 # Desktop configuration and received files
 
@@ -197,7 +197,7 @@ Each profile has at most one Update role and one native update window. The windo
 
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
-Desktop can render a link card from a stored `link_preview.v1` annotation and its assets. It loads these through the local service and can still show the standard link card before an annotation is available. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
+Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
 
 Image preview admission occurs before `HistoryContent` can open or materialize a
 response. Each UI process owns one slot through response close and decode completion.

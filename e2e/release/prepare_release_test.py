@@ -620,6 +620,10 @@ class WorkflowExecutionTests(unittest.TestCase):
         )
         self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])
         self.assertIn("ios_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
+        self.assertIn(
+            "needs.ios_changelog.result == 'skipped'",
+            self.prepare_wf["jobs"]["publish"]["if"],
+        )
 
         merge_on = workflow_on(self.merge_wf)
         self.assertEqual(merge_on["pull_request"]["types"], ["closed"])

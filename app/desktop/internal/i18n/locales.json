@@ -10471,6 +10471,54 @@
     "pt-BR": "Avatar deste dispositivo",
     "ru": "Аватар этого устройства"
   },
+  "轻量模式已开启": {
+    "en": "Lightweight mode is enabled",
+    "ja": "軽量モードが有効です",
+    "pt-BR": "O modo leve está ativado",
+    "ru": "Лёгкий режим включён"
+  },
+  "关闭窗口后仅保留后台同步服务，如需重新打开请点击应用图标。彻底停止服务可在设置中退出或运行 unic daemon stop。": {
+    "en": "Closing the window keeps only the background sync service running. Click the app icon to reopen. To stop the service completely, quit from Settings or run unic daemon stop.",
+    "ja": "ウィンドウを閉じるとバックグラウンド同期サービスのみが動作し続けます。再度開くにはアプリアイコンをクリックしてください。サービスを完全に停止するには設定から終了するか unic daemon stop を実行してください。",
+    "pt-BR": "Fechar a janela mantém apenas o serviço de sincronização em segundo plano. Clique no ícone do app para reabrir. Para parar o serviço, encerre nas Configurações ou execute unic daemon stop.",
+    "ru": "При закрытии окна продолжит работать только фоновая служба синхронизации. Нажмите значок приложения, чтобы открыть снова. Для полной остановки выйдите через Настройки или выполните unic daemon stop."
+  },
+  "回到正常模式": {
+    "en": "Switch back to normal mode",
+    "ja": "通常モードに戻す",
+    "pt-BR": "Voltar ao modo normal",
+    "ru": "Вернуться в обычный режим"
+  },
+  "不再提示": {
+    "en": "Don't ask again",
+    "ja": "今後表示しない",
+    "pt-BR": "Não perguntar novamente",
+    "ru": "Больше не спрашивать"
+  },
+  "后台同步服务": {
+    "en": "Background sync service",
+    "ja": "バックグラウンド同期サービス",
+    "pt-BR": "Serviço de sincronização em segundo plano",
+    "ru": "Фоновая служба синхронизации"
+  },
+  "停止后台同步服务（unicd）并退出应用。": {
+    "en": "Stop the background sync service (unicd) and quit the app.",
+    "ja": "バックグラウンド同期サービス（unicd）を停止してアプリを終了します。",
+    "pt-BR": "Parar o serviço de sincronização em segundo plano (unicd) e sair do app.",
+    "ru": "Остановить фоновую службу синхронизации (unicd) и выйти из приложения."
+  },
+  "停止服务并退出": {
+    "en": "Stop service & quit",
+    "ja": "停止して終了",
+    "pt-BR": "Parar e sair",
+    "ru": "Остановить и выйти"
+  },
+  "无法停止后台服务，请重试或运行 unic daemon stop。": {
+    "en": "Failed to stop the background service. Try again or run unic daemon stop.",
+    "ja": "バックグラウンドサービスを停止できませんでした。再試行するか unic daemon stop を実行してください。",
+    "pt-BR": "Não foi possível parar o serviço em segundo plano. Tente novamente ou execute unic daemon stop.",
+    "ru": "Не удалось остановить фоновую службу. Повторите попытку или выполните unic daemon stop."
+  },
   "命令行工具": {
     "en": "Command-line tools",
     "ja": "コマンドラインツール",

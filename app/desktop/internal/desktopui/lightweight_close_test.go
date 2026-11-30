@@ -1,0 +1,107 @@
+package desktopui
+
+import (
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func TestLightweightCloseDialogAndServiceStopper(t *testing.T) {
+	t.Run("confirm without suppression keeps prompt enabled", func(t *testing.T) {
+		desktop, d := newTestAboutLive(t)
+		d.live.config.Config.Desktop.Mode = "lightweight"
+		var calls []bool
+		desktop.SetLightweightCloseHandler(false, func(dontAskAgain bool) {
+			calls = append(calls, dontAskAgain)
+		})
+		if desktop.RequestLightweightClose() {
+			t.Fatal("expected RequestLightweightClose to open dialog")
+		}
+		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		if _, ok := tt.AccessByRole(ui.RoleDialog, "轻量模式已开启"); !ok {
+			t.Fatal("expected lightweight close dialog to be open")
+		}
+		if err := tt.Click("知道了"); err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 1 || calls[0] {
+			t.Fatalf("calls = %v, want [false]", calls)
+		}
+		if desktop.RequestLightweightClose() {
+			t.Fatal("expected prompt to remain active when suppression was not checked")
+		}
+	})
+
+	t.Run("confirm with suppression disables future prompts", func(t *testing.T) {
+		desktop, d := newTestAboutLive(t)
+		d.live.config.Config.Desktop.Mode = "lightweight"
+		var calls []bool
+		desktop.SetLightweightCloseHandler(false, func(dontAskAgain bool) {
+			calls = append(calls, dontAskAgain)
+		})
+		if desktop.RequestLightweightClose() {
+			t.Fatal("expected RequestLightweightClose to open dialog")
+		}
+		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		if err := tt.Click("不再提示"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("知道了"); err != nil {
+			t.Fatal(err)
+		}
+		if len(calls) != 1 || !calls[0] {
+			t.Fatalf("calls = %v, want [true]", calls)
+		}
+		if !desktop.RequestLightweightClose() {
+			t.Fatal("expected future RequestLightweightClose calls to proceed without prompting")
+		}
+	})
+
+	t.Run("switch back to normal mode updates config and keeps window open", func(t *testing.T) {
+		desktop, d := newTestAboutLive(t)
+		d.live.config.Config.Desktop.Mode = "lightweight"
+		confirmCalls := 0
+		desktop.SetLightweightCloseHandler(false, func(bool) {
+			confirmCalls++
+		})
+		if desktop.RequestLightweightClose() {
+			t.Fatal("expected RequestLightweightClose to open dialog")
+		}
+		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		if err := tt.Click("不再提示"); err != nil {
+			t.Fatal(err)
+		}
+		if err := tt.Click("回到正常模式"); err != nil {
+			t.Fatal(err)
+		}
+		if confirmCalls != 0 {
+			t.Fatalf("confirmCalls = %d, want 0", confirmCalls)
+		}
+		if d.live.config.Config.Desktop.Mode != "normal" {
+			t.Fatalf("mode = %q, want normal", d.live.config.Config.Desktop.Mode)
+		}
+		if _, ok := tt.AccessByRole(ui.RoleDialog, "轻量模式已开启"); ok {
+			t.Fatal("expected dialog to close after switching back to normal mode")
+		}
+		if desktop.RequestLightweightClose() {
+			t.Fatal("switching back to normal mode must not persist suppression")
+		}
+	})
+
+	t.Run("stop background service button invokes stopper", func(t *testing.T) {
+		desktop, d := newTestAboutLive(t)
+		d.page = "settings"
+		d.settings.Value = "general"
+		stopped := 0
+		desktop.SetServiceStopper(func(func(error)) {
+			stopped++
+		})
+		tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{})
+		if err := tt.Click("停止服务并退出"); err != nil {
+			t.Fatal(err)
+		}
+		if stopped != 1 {
+			t.Fatalf("stopped = %d, want 1", stopped)
+		}
+	})
+}

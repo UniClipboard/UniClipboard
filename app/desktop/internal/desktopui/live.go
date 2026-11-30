@@ -109,6 +109,12 @@ func (s *Desktop) SetRestarter(restart func(restartService bool, done func(error
 	s.d.live.restartApp = restart
 }
 
+// SetServiceStopper delegates stopping the active unicd service and quitting
+// the desktop application.
+func (s *Desktop) SetServiceStopper(stop func(done func(error))) {
+	s.d.live.stopServiceAndQuit = stop
+}
+
 type liveState struct {
 	clipboardUnavailable   func() bool
 	copyFallback           func(context.Context, string) error
@@ -122,6 +128,8 @@ type liveState struct {
 	openMigration                              func()
 	restartApp                                 func(restartService bool, done func(error))
 	restarting                                 bool
+	stopServiceAndQuit                         func(done func(error))
+	stoppingService                            bool
 	sendCancel                                 context.CancelFunc
 	sendStage                                  string
 	queryOverride                              func() engine.HistorySearchQuery

@@ -19,6 +19,44 @@ var appKit = sync.OnceValue(func() bool {
 	return err == nil
 })
 
+type processSerialNumber [2]uint32
+
+var (
+	getFrontProcess func(*processSerialNumber) int16
+	getProcessPID   func(*processSerialNumber, *int32) int32
+)
+
+var appServices = sync.OnceValue(func() bool {
+	lib, err := purego.Dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", purego.RTLD_NOW|purego.RTLD_GLOBAL)
+	if err != nil {
+		return false
+	}
+	purego.RegisterLibFunc(&getFrontProcess, lib, "GetFrontProcess")
+	purego.RegisterLibFunc(&getProcessPID, lib, "GetProcessPID")
+	return true
+})
+
+// frontmostApplication queries LaunchServices/HIServices directly instead of
+// relying on NSWorkspace.frontmostApplication, which stays frozen in processes
+// like unicd that do not pump the main Cocoa run loop.
+func frontmostApplication(ws objc.ID) objc.ID {
+	if appServices() {
+		var psn processSerialNumber
+		var pid int32
+		if getFrontProcess(&psn) == 0 && getProcessPID(&psn, &pid) == 0 && pid > 0 {
+			app := objc.Send[objc.ID](
+				objc.ID(objc.GetClass("NSRunningApplication")),
+				objc.RegisterName("runningApplicationWithProcessIdentifier:"),
+				pid,
+			)
+			if app != 0 {
+				return app
+			}
+		}
+	}
+	return send(ws, "frontmostApplication")
+}
+
 func send(id objc.ID, sel string, args ...any) objc.ID {
 	return id.Send(objc.RegisterName(sel), args...)
 }
@@ -73,7 +111,7 @@ func pasteboardSource(board objc.ID) (uint64, *sourceapp.Application) {
 			app = send(apps, "objectAtIndex:", uint64(0))
 		}
 	} else {
-		app = send(ws, "frontmostApplication")
+		app = frontmostApplication(ws)
 		id = goString(send(app, "bundleIdentifier"))
 		attribution = "foreground"
 		if app != 0 && objc.Send[int32](app, objc.RegisterName("processIdentifier")) == int32(os.Getpid()) {

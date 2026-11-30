@@ -113,11 +113,18 @@ try {
   $checks += 'synthetic_v1_history_imported_and_reopened'
   $profileBefore = Snapshot $profile
   if ($LegacyUpdater) { Stop-LaunchedDesktop }
-  $p = Start-Process (Join-Path $install 'uninstall.exe') -ArgumentList '/S' -Wait -PassThru
-  if ($p.ExitCode -ne 0) { throw 'Uninstall failed.' }
+  $uninstaller = Join-Path $install 'uninstall.exe'
+  $p = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+  if ($p.ExitCode -ne 0) { throw "Uninstall exited with code $($p.ExitCode)." }
+  $owned = @($key, $uninstaller, (Join-Path $install 'unic-desktop.exe'))
+  $remaining = @($owned | Where-Object { Test-Path -LiteralPath $_ })
+  $uninstallPendingOnExit = $remaining
   $deadline = [DateTime]::UtcNow.AddSeconds(15)
-  while (((Test-Path $key) -or (Test-Path (Join-Path $install 'uninstall.exe'))) -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 50 }
-  if ((Test-Path $key) -or (Test-Path (Join-Path $install 'unic-desktop.exe'))) { throw 'Program registration remains after uninstall.' }
+  while ($remaining.Count -gt 0 -and [DateTime]::UtcNow -lt $deadline) {
+    Start-Sleep -Milliseconds 50
+    $remaining = @($owned | Where-Object { Test-Path -LiteralPath $_ })
+  }
+  if ($remaining.Count -gt 0) { throw "Uninstall left these resources after 15 seconds. $($remaining -join ', ')" }
   if ((Snapshot $legacy) -ne $before -or (Snapshot $profile) -ne $profileBefore) { throw 'Uninstall changed v1/v2 user data.' }
   if ([Environment]::GetEnvironmentVariable('Path', 'User') -ne $oldPath -or [Environment]::GetEnvironmentVariable('Path', 'Machine') -ne $oldMachinePath) { throw 'Public CLI PATH changed.' }
   $checks += 'uninstall_preserves_v1_and_migrated_v2_data'
@@ -140,6 +147,7 @@ try {
   }
   $env:UNIC_HOME = $oldHome
   New-Item -ItemType Directory $Receipt -Force | Out-Null
+  $report.uninstall_pending_on_exit = @($uninstallPendingOnExit | Where-Object { $_ })
   $report.cleanup_root_removed = -not (Test-Path $Root)
   $report.cleanup_registration_removed = -not (Test-Path $key)
   if (-not $report.cleanup_registration_removed) { $report.status = 'failed' }

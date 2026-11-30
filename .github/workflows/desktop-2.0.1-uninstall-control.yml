@@ -1,0 +1,71 @@
+name: Windows legacy uninstall comparison for Desktop 2.0.1
+on:
+  push:
+    branches: [ci/desktop-2.0.1-uninstall-control]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  compare:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {version: '2.0.0-build.21', record: 46363038283}
+          - {version: '2.0.1-build.1', record: 46444121234}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v6
+        with:
+          ref: c6483d73c7a0234be68571fdb5fa3d38a17c4871
+          path: v1-source
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: v1-source/apps/gui-go/go.mod
+          cache-dependency-path: v1-source/apps/gui-go/go.sum
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ matrix.record }}
+          name: desktop-legacy-alpha
+          path: dist/legacy-alpha
+      - name: Compare exact legacy uninstall paths with and without an external file handle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for repeat in 1 2; do
+            python e2e/packaging/legacy-alpha-native.py --target windows-x86_64 --source-version 1.6.2 \
+              --legacy-source v1-source --offer dist/legacy-alpha --output "dist/uninstall-controls/clean-$repeat"
+          done
+          set +e
+          LEGACY_TEST_LOCK_DESKTOP=1 python e2e/packaging/legacy-alpha-native.py --target windows-x86_64 --source-version 1.6.2 \
+            --legacy-source v1-source --offer dist/legacy-alpha --output dist/uninstall-controls/locked
+          result=$?
+          set -e
+          test "$result" -ne 0
+          python - <<'PY'
+          import json
+          from pathlib import Path
+
+          report = json.loads(Path("dist/uninstall-controls/locked/windows/report.json").read_text(encoding="utf-8-sig"))
+          required = "synthetic_v1_history_imported_and_reopened"
+          assert required in report["assertions"], report
+          assert report["status"] == "failed" and report["error"].startswith("Uninstall"), report
+          assert report["cleanup_root_removed"] and report["cleanup_registration_removed"], report
+          print(report["error"])
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: uninstall-control-${{ matrix.version }}
+          path: dist/uninstall-controls
+          if-no-files-found: error

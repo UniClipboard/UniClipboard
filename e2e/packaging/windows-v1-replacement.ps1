@@ -114,7 +114,16 @@ try {
   $profileBefore = Snapshot $profile
   if ($LegacyUpdater) { Stop-LaunchedDesktop }
   $uninstaller = Join-Path $install 'uninstall.exe'
-  $p = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+  $controlFile = $null
+  if ($env:LEGACY_TEST_LOCK_DESKTOP -eq '1') {
+    $desktop = Join-Path $install 'unic-desktop.exe'
+    $controlFile = [IO.File]::Open($desktop, 'Open', 'Read', 'Read')
+  }
+  try {
+    $p = Start-Process $uninstaller -ArgumentList '/S' -Wait -PassThru
+  } finally {
+    if ($controlFile) { $controlFile.Dispose() }
+  }
   if ($p.ExitCode -ne 0) { throw "Uninstall exited with code $($p.ExitCode)." }
   $owned = @($key, $uninstaller, (Join-Path $install 'unic-desktop.exe'))
   $remaining = @($owned | Where-Object { Test-Path -LiteralPath $_ })

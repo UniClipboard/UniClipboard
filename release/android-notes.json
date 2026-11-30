@@ -1,4 +1,4 @@
 {
-  "en": "Paired devices now show their type, operating system, and a unique visual fingerprint avatar for easier identification. Small text clipboard items can sync faster through relay connections, and iOS photo sharing is more reliable when the app returns to the foreground. All paired devices must use v2/v3.",
-  "zh": "配对设备现在会显示设备类型、操作系统和独特的可视化指纹头像，更容易识别；小型文本剪贴板内容通过中转连接同步时速度更快，iOS 应用回到前台后导入照片分享也更加可靠。所有配对设备需使用 v2/v3。"
+  "en": "Paired devices now show their type, operating system, and a visual fingerprint avatar. Short clipboard text can sync faster through relays that support inline transfers. All paired devices must use v2/v3.",
+  "zh": "配对设备现在会显示设备类型、操作系统和指纹头像。使用支持内联传输的中转服务时，短文本剪贴板内容可以更快同步。所有配对设备需使用 v2/v3。"
 }

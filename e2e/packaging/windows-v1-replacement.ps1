@@ -2,6 +2,8 @@ param(
   [Parameter(Mandatory=$true)][string]$V1Installer,
   [Parameter(Mandatory=$true)][string]$V1Sha256,
   [Parameter(Mandatory=$true)][string]$Installer,
+  [Parameter(Mandatory=$true)][string]$ExpectedVersion,
+  [Parameter(Mandatory=$true)][string]$ExpectedBuild,
   [Parameter(Mandatory=$true)][string]$Fixture,
   [Parameter(Mandatory=$true)][string]$FixtureMetadata,
   [Parameter(Mandatory=$true)][string]$Root,
@@ -97,7 +99,9 @@ try {
     if (Test-Path (Join-Path $install $name)) { throw 'A retired v1 executable remains.' }
   }
   $identity = (& (Join-Path $install 'unic-desktop.exe') --version --json | ConvertFrom-Json)
-  if ($identity.version -ne '2.0.0') { throw 'Wrong v2 identity.' }
+  if ($identity.version -ne $ExpectedVersion -or $identity.build_number -ne $ExpectedBuild) {
+    throw "Expected Desktop $ExpectedVersion build $ExpectedBuild. Got $($identity.version) build $($identity.build_number)."
+  }
   $checks += 'v2_replaces_actual_v1_programs'
   if ((Snapshot $legacy) -ne $before) { throw 'Program replacement changed v1 data.' }
   $checks += 'v1_data_preserved_after_replacement'

@@ -320,8 +320,7 @@ def native_window(program, destination, navigate=False):
         return
     if system == "Darwin":
         run(
-            "swift",
-            TOOLS / "mac-window.swift",
+            Path(os.environ["RUNNER_TEMP"]) / "unic-build21-window",
             destination,
             "settings" if navigate else "capture",
             timeout=30,

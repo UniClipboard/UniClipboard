@@ -49,6 +49,10 @@ For the production upgrade replay, build `unic` and `unicd` at `a0d2cb437` and a
 - The independent verifier's environment rejected the local TCP bind in the first Engine run. Its first Desktop commands generated no case result. The Desktop runner removed the first private logs, so the precise no-result cause is unavailable. Both Desktop cases passed one independent retry on the same source and passed the final local runs. The Engine cases passed locally with loopback available.
 - The independent code audit found a recognizable `device_info` frame with truncated JSON would disconnect the session. The final receiver skips this frame when the length-delimited packet is complete and its type is readable. The final Engine E2E places a valid report after the malformed report and verifies reception and clipboard transfer. Generic framing failures retain the existing disconnect and recovery behavior.
 
+## Mobile simulator follow-up
+
+Native Release test builds at `c430d8ba1b9ed5ab0745bf8e3a82f551087e93b6` passed the device-list and detail flows on an iPhone 17 Pro simulator (iOS 26.3) and a Pixel 8 emulator (Android 14). Both builds used disposable Engine profiles seeded with three trusted devices and one pending device. The screenshots show a local avatar, an avatar and category badge for each trusted device, and a pending avatar without a category badge or OS. Each detail view reuses its row avatar. The fixture exercises native rendering through Engine state. It does not establish a peer session.
+
 ## Remaining acceptance
 
-Native Desktop window rendering and user visual approval, Windows and Linux device-host runs, Android and iOS native app compilation and interaction, real phone or tablet pairing, and iOS keyboard-extension runtime pairing were NOT_RUN. The Expo bundle and software-renderer results establish their recorded build and simulated view boundaries.
+Native Desktop window rendering and user visual approval, Windows and Linux device-host runs, mobile pairing between devices, and iOS keyboard-extension runtime pairing were NOT_RUN.

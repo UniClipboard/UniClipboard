@@ -41,7 +41,7 @@ paths:
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
   - plugin/serve_peer.go
-verified: 796360609e8ea50c9094e56ec1a5b9e78bd6737b
+verified: c430d8ba1b9ed5ab0745bf8e3a82f551087e93b6
 ---
 # 设备身份、信任与配对
 
@@ -133,6 +133,8 @@ A device binding reports its current connection state. When the peer-session bac
 After mutual approval, built-in peer sessions exchange the host-reported device category and operating system. The peer-session capability selects the optional exchange on wire version 1. A connection to an older peer remains usable. When both peers support the capability, an existing pair can fill its device records on reconnect.
 
 Engine commits reports against the active session grant and the authorized binding. The paired record keeps the last accepted report across disconnect and restart. Whole-device revocation clears the report. Changes publish `EventDevices` and preserve approval revisions. SDK, local service, CLI and mobile expose the values for trusted devices. Desktop uses the pairing fingerprint for a remote pixel-cat avatar and uses a local identity-derived avatar for its own device. The avatar badge and the operating-system label use only the device information. Pending approval shows the pairing cat without the category badge. See the [device contract](../contracts/device-contract.md#peer-device-information).
+
+The mobile device list and details use the same pixel-cat mapping. Known pairing fingerprints select the remote avatars. The local avatar uses a separate derivation from the local device ID. Trusted devices with a known category show the category as an avatar badge. Discovery suggestions and records without a usable fingerprint use a generic device icon. The existing approval flow still checks the complete pairing fingerprint.
 
 ## Automatic peer reconnection
 

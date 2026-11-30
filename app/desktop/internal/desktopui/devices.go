@@ -755,6 +755,19 @@ func (d *viewState) deviceIconTile(c *ui.Context, k desktopkit.Kit, icon desktop
 	tile.Children(func() { k.Icon(c, icon, iconSize).TextColor(k.Color("text-primary")) })
 }
 
+func (d *viewState) externalChannelIconTile(c *ui.Context, k desktopkit.Kit, instanceID string, size float32, inInspector bool) {
+	image := d.syncPluginImage(instanceID)
+	if image == nil {
+		d.deviceIconTile(c, k, desktopkit.IconChat, size, false, inInspector)
+		return
+	}
+	ui.Row(c).Size(size, size).Radius(size*0.26).Center().Shrink(0).
+		Background(deviceInsetBg(k, inInspector)).Border(1, deviceCardBorder(k)).Children(func() {
+		iconSize := size * 0.7
+		ui.Image(c.Key("image"), image).Size(iconSize, iconSize).Fit(ui.Contain).AccessHidden(true)
+	})
+}
+
 func (d *viewState) fingerprintGrid(c *ui.Context, k desktopkit.Kit, fp string, inInspector bool) {
 	groups := strings.Fields(fp)
 	if len(groups) == 0 {
@@ -1030,6 +1043,9 @@ func (d *viewState) syncChannelsStrip(c *ui.Context, k desktopkit.Kit) {
 					}
 					chip.Children(func() {
 						ui.Box(c.Key("dot")).Size(6, 6).Radius(3).Background(dotColor).Shrink(0)
+						if image := d.syncPluginImage(ch.id); image != nil {
+							ui.Image(c.Key("plugin-icon"), image).Size(14, 14).Shrink(0).Fit(ui.Contain).AccessHidden(true)
+						}
 						k.Text(c.Key("n"), name, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
 						if meta != "" {
 							k.Text(c.Key("m"), "· "+meta, desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
@@ -1301,7 +1317,7 @@ func (d *viewState) deviceOverviewCanvas(c *ui.Context, k desktopkit.Kit, winWid
 							row.Background(k.Color("background-secondary-hover"))
 						}
 						row.Children(func() {
-							d.deviceIconTile(c.Key("ic"), k, desktopkit.IconChat, 34, false, false)
+							d.externalChannelIconTile(c.Key("ic"), k, ch.backendID, 34, false)
 							ui.Column(c.Key("meta")).Gap(2).Grow(1).MinWidth(0).Children(func() {
 								ui.Row(c.Key("trow")).Gap(6).AlignItems(ui.Center).Children(func() {
 									k.Text(c.Key("n"), ch.name, desktopkit.TextProps{Emphasized: true, Truncate: true}).MinWidth(0)
@@ -1499,6 +1515,9 @@ func (d *viewState) localDeviceDetail(c *ui.Context, k desktopkit.Kit, v *device
 						row.Background(k.Color("background-secondary-hover"))
 					}
 					row.Children(func() {
+						if image := d.syncPluginImage(ch.id); image != nil {
+							ui.Image(c.Key("plugin-icon"), image).Size(20, 20).Shrink(0).Fit(ui.Contain).AccessHidden(true)
+						}
 						ui.Column(c.Key("meta")).Gap(2).Grow(1).MinWidth(0).Children(func() {
 							k.Text(c, d.channelDisplayName(ch.id), desktopkit.TextProps{Emphasized: true, Truncate: true})
 							sub := ch.implementationID
@@ -1729,6 +1748,9 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 									})
 									ui.Column(c.Key("info")).Gap(2).Grow(1).MinWidth(0).Children(func() {
 										ui.Row(c.Key("trow")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+											if image := d.syncPluginImage(b.instanceID); image != nil {
+												ui.Image(c.Key("plugin-icon"), image).Size(14, 14).Shrink(0).Fit(ui.Contain).AccessHidden(true)
+											}
 											k.Text(c.Key("name"), d.channelDisplayName(b.instanceID), desktopkit.TextProps{Emphasized: true})
 											if customized && b.syncEnabled {
 												d.inlineBadge(c.Key("custom-badge"), k, d.tr("自定义"), desktopkit.StatusInfo)
@@ -2069,7 +2091,7 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 		// Hero Card
 		ui.Row(c.Key("hero")).Padding(13, 14).Radius(12).Gap(12).AlignItems(ui.Center).
 			Background(deviceInspectorCardBg(k)).Border(1, deviceCardBorder(k)).Children(func() {
-			d.deviceIconTile(c.Key("ic"), k, desktopkit.IconChat, 42, false, true)
+			d.externalChannelIconTile(c.Key("ic"), k, ch.backendID, 42, true)
 			ui.Column(c.Key("meta")).Gap(3).Grow(1).MinWidth(0).Children(func() {
 				ui.Row(c.Key("name-row")).Gap(6).AlignItems(ui.Center).Children(func() {
 					k.Text(c.Key("name"), ch.name, desktopkit.TextProps{Emphasized: true, Truncate: true}).MinWidth(0)

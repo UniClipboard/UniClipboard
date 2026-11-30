@@ -40,6 +40,8 @@ type GridItem struct {
 	Time string
 	// Meta is the compact footer text (e.g. "工作电脑 · 96 个字符"); falls back to Subtitle.
 	Meta string
+	// SourceIcon identifies the sync source next to the footer text.
+	SourceIcon ui.ImageSource
 	// SourceAppName and SourceAppIcon identify the originating application in the A1 header.
 	SourceAppName string
 	SourceAppIcon ui.ImageSource
@@ -684,6 +686,9 @@ func (k Kit) gridA1Footer(c *ui.Context, it GridItem) {
 	}
 	ui.Row(c.Key("foot")).Padding(4, 11, 9, 11).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if meta != "" {
+			if it.SourceIcon != nil {
+				ui.Image(c.Key("source-icon"), it.SourceIcon).Size(14, 14).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			}
 			ui.Text(c.Key("meta"), meta).FontSize(10.5).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
 		} else {
 			ui.Spacer(c)

@@ -226,6 +226,7 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 	if err := os.Mkdir(bundle, 0700); err != nil {
 		return nil, err
 	}
+	_, iconPNG := script.DisplayIcon()
 	names := []string{ManifestFile, script.Manifest.SettingsSchema}
 	switch script.Manifest.Kind {
 	case "lua":
@@ -246,6 +247,14 @@ func PrepareInstall(ctx context.Context, root string, o InstallOptions) (*Prepar
 		if name != "" {
 			if err := copyPluginFile(filepath.Join(work, name), filepath.Join(bundle, name), 0600); err != nil {
 				return nil, err
+			}
+		}
+	}
+	if len(iconPNG) != 0 {
+		iconPath := filepath.Join(bundle, installedDisplayIcon)
+		if _, err := os.Lstat(iconPath); errors.Is(err, os.ErrNotExist) {
+			if err := os.WriteFile(iconPath, iconPNG, 0600); err != nil {
+				return nil, errors.New("could not stage the plugin icon")
 			}
 		}
 	}

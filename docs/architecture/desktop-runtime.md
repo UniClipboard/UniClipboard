@@ -29,6 +29,7 @@ paths:
   - internal/localapi
   - app/service/internal/server
   - app/service/internal/host
+  - app/service/internal/luascripts/icon.go
   - app/service/internal/luascripts/marketplace.go
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/history.go
@@ -608,7 +609,7 @@ Device management uses one unified BoardUI presentation for live and preview dat
 
 The right 380-DIP inspector manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), an 8-cell fingerprint grid, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`).
 
-Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests. History detail renders a collapsible delivery summary strip with a segmented micro-bar and fixed-height target rows (`desktopkit.DeliveryCard`) for active operations—distinguishing devices and external channels, surfacing bottom-edge hairline progress, hover-tooltip failure details, and inline per-device retry without vertical layout shift—falling back to a compact overall sync-state strip when no in-memory operation is present.
+Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests. History detail renders a collapsible delivery summary strip with a segmented micro-bar and fixed-height target rows (`desktopkit.DeliveryCard`) for active operations—distinguishing devices and external channels, surfacing bottom-edge hairline progress, hover-tooltip failure details, and inline per-device retry without vertical layout shift—showing persisted backend outcomes when the live operation is unavailable and a compact overall sync-state strip when no backend outcomes are stored.
 
 The device list offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
 
@@ -650,9 +651,19 @@ Action result history and sync policy.
 
 The marketplace lists one plugin per row beside a detail pane. Each card shows
 the available author, version, category and install status. Cards, the detail
-pane and the featured plugin use the catalog's declared
-[icon](../contracts/plugin-contract.md#display-icon) with a category or capability
-fallback. Installed plugin views prefer the icon declared in the manifest.
+pane and the featured plugin can show the catalog
+[icon](../contracts/plugin-contract.md#display-icon) before installation.
+Desktop resolves a shared image for an installed plugin implementation and
+uses it in marketplace views, installed lists, settings, execution order and
+installation notices. Sync channel and path rows use the icon of their backend
+instance's implementation. Native device and source application icons retain
+their existing roles.
+
+History shows the sending plugin in an external item's source metadata. The
+transfer toolbar and live delivery detail show plugin icons for external
+targets. Without a live operation, the delivery detail uses persisted
+per-backend summaries when available. These summaries describe the local
+send outcome and do not establish remote receipt.
 Selecting a card updates the detail pane and exposes the selected state to accessibility. The
 marketplace and plugin list use quiet 28-DIP toolbar controls for navigation,
 catalog refresh, update checks and the overflow menu.

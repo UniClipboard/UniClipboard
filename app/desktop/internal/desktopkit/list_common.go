@@ -489,6 +489,9 @@ func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem) ui.Element 
 			if meta != "" || len(it.Tags) > 0 {
 				ui.Row(c.Key("bot")).AlignItems(ui.Center).Gap(6).MinWidth(0).Margin(1, 0, 0, 0).Children(func() {
 					if meta != "" {
+						if it.SourceIcon != nil {
+							ui.Image(c.Key("source-icon"), it.SourceIcon).Size(14, 14).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+						}
 						ui.Text(c.Key("meta"), meta).FontSize(10.8).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
 					} else {
 						ui.Spacer(c)

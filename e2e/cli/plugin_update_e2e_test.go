@@ -46,6 +46,7 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 	commits := []string{strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)}
 	actionCommits := []string{strings.Repeat("d", 40), strings.Repeat("e", 40)}
 	responses := make(map[string][]byte)
+	var pluginIcons [3][]byte
 	addVersion := func(index int, commit, repo, pluginID, capability, metadata string) {
 		t.Helper()
 		version := fmt.Sprintf("%d.0.0", index+1)
@@ -60,6 +61,16 @@ func TestMarketplaceLivePluginUpdate(t *testing.T) {
 			t.Fatal(err)
 		}
 		asset := pluginArchive(t, map[string][]byte{"plugin": binary})
+		files := make(map[string][]byte)
+		if pluginID == id {
+			var encoded bytes.Buffer
+			if err := png.Encode(&encoded, image.NewRGBA(image.Rect(0, 0, index+1, index+1))); err != nil {
+				t.Fatal(err)
+			}
+			pluginIcons[index] = encoded.Bytes()
+			files["repo/icons/fixture.png"] = pluginIcons[index]
+			metadata += "\nicon = \"icons/fixture.png\""
+		}
 		manifest := fmt.Sprintf(`manifest_version = 1
 id = %q
 version = %q
@@ -78,7 +89,8 @@ executable = "plugin"
 sha256 = "%x"
 `, pluginID, version, capability, strings.ReplaceAll(metadata, "<version>", version), runtime.GOOS, runtime.GOARCH, version, sha256.Sum256(asset))
 		responses["/api.github.com/repos/example/"+repo+"/commits/"+commit] = fmt.Appendf(nil, `{"sha":%q}`, commit)
-		responses["/codeload.github.com/example/"+repo+"/tar.gz/"+commit] = pluginArchive(t, map[string][]byte{"repo/spec.toml": []byte(manifest)})
+		files["repo/spec.toml"] = []byte(manifest)
+		responses["/codeload.github.com/example/"+repo+"/tar.gz/"+commit] = pluginArchive(t, files)
 		responses[path.Join("/github.com/example", repo, "releases/download", version, "plugin.tar.gz")] = asset
 	}
 	for index, commit := range commits {
@@ -164,8 +176,8 @@ post_actions = ["none"]`)
 		t.Fatal(err)
 	}
 	alias := id + ".alias"
-	if _, err := client.CreatePluginInstance(ctx, api.PluginInstanceCreate{ID: alias, ImplementationID: id, Revision: cfg.Revision}); err != nil {
-		t.Fatal(err)
+	if info, err := client.CreatePluginInstance(ctx, api.PluginInstanceCreate{ID: alias, ImplementationID: id, Revision: cfg.Revision}); err != nil || !bytes.Equal(info.IconPNG, pluginIcons[0]) {
+		t.Fatalf("new instance must share its implementation's PNG: %v", err)
 	}
 	if _, err := client.StartPlugin(ctx, alias); err != nil {
 		t.Fatal(err)
@@ -252,6 +264,9 @@ post_actions = ["none"]`)
 		for _, info := range list {
 			if info.Commit != commits[1] || info.RunningVersion != "2.0.0" || info.Restart || info.PreviousVersion != "1.0.0" {
 				t.Fatalf("wrong installation or runtime for %s: %+v", info.ID, info)
+			}
+			if !bytes.Equal(info.IconPNG, pluginIcons[1]) {
+				t.Fatalf("%s did not retain the selected version's icon", info.ID)
 			}
 		}
 		status, err := client.Status(ctx)

@@ -12,6 +12,7 @@ type TransferStatusItem struct {
 	Label  string
 	Status string
 	Tone   StatusTone
+	Image  ui.ImageSource
 	// Value is progress 0-100; nil is indeterminate.
 	Value  *float64
 	Bytes  string
@@ -105,7 +106,11 @@ func (k Kit) TransferItem(c *ui.Context, item TransferStatusItem) ui.Element {
 	return ui.Column(c).Padding(10, 8).Role(ui.RoleListItem).Label(item.Label+", "+item.Status).
 		InsetShadow(0, 1, 0, 0, t.Border).Gap(4).Children(func() {
 		ui.Row(c.Key("head")).Gap(10).AlignItems(ui.Center).Children(func() {
-			ui.Box(c.Key("icon")).TextColor(t.Fg3).AccessHidden(true).Children(func() { k.Icon(c, IconFile, 16) })
+			if item.Image != nil {
+				ui.Image(c.Key("icon"), item.Image).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			} else {
+				ui.Box(c.Key("icon")).TextColor(t.Fg3).AccessHidden(true).Children(func() { k.Icon(c, IconFile, 16) })
+			}
 			name := TextProps{}
 			if item.Tone == StatusPositive {
 				name.Tone = ToneSecondary

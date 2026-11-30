@@ -36,7 +36,7 @@ func (m Manifest) validate(installed bool) error {
 	if err := m.validateDisplay(); err != nil {
 		return err
 	}
-	if !validIcon(m.Icon) {
+	if !validIcon(m.Icon) && !validIconPath(m.Icon) {
 		return errors.New("invalid plugin icon")
 	}
 	if m.SettingsSchema != "" && !localPath(m.SettingsSchema) ||

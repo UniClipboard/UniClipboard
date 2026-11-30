@@ -33,6 +33,11 @@ var catPalette = map[byte]color.NRGBA{
 	'k': {R: 0x4f, G: 0x4a, B: 0x56, A: 0xff}, // black coat
 	'l': {R: 0x39, G: 0x34, B: 0x3f, A: 0xff}, // black coat shadow
 	'q': {R: 0xd9, G: 0xd6, B: 0xd2, A: 0xff}, // white coat shadow
+	's': {R: 0xb9, G: 0xbd, B: 0xc8, A: 0xff}, // silver coat
+	't': {R: 0x77, G: 0x7e, B: 0x8b, A: 0xff}, // silver markings
+	'a': {R: 0xee, G: 0xd6, B: 0xae, A: 0xff}, // cream coat
+	'h': {R: 0xb0, G: 0x8b, B: 0x63, A: 0xff}, // cream coat shadow
+	'n': {R: 0x6b, G: 0x4a, B: 0x3c, A: 0xff}, // darker points
 }
 
 var (
@@ -107,13 +112,21 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 	// Apply the coat to the whole silhouette before adding the face and accessory.
 	base, shadow := byte('c'), byte('d')
 	switch f.Coat {
-	case 0, 2:
+	case 0, 2, 6:
 		base, shadow = 'k', 'l'
 	case 3:
 		base, shadow = 'w', 'q'
+	case 4:
+		base, shadow = 's', 't'
+	case 5, 7:
+		base, shadow = 'a', 'h'
 	}
 	for y := range g {
 		for x, pixel := range g[y] {
+			if f.Coat == 7 && (pixel == 'c' || pixel == 'd') && (y < 4 || x >= 16 || (x == 15 && y >= 12) || y >= 16) {
+				g[y][x] = 'n' // Ears, tail and feet
+				continue
+			}
 			switch pixel {
 			case 'c':
 				g[y][x] = base
@@ -135,17 +148,27 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 		rect(11, 14, 4, 4, 'k')
 		rect(11, 4, 5, 5, 'c')
 		rect(5, 12, 4, 6, 'c')
+	case 4: // Silver tabby
+		rect(4, 4, 3, 2, 't')
+		rect(13, 4, 3, 2, 't')
+		mirror(5, 14, 3, 2, 't')
+	case 6: // Tortoiseshell
+		rect(4, 4, 5, 2, 'c')
+		rect(13, 9, 3, 3, 'c')
+		rect(5, 12, 4, 6, 'c')
+		rect(12, 15, 3, 3, 'c')
+	case 7: // Colorpoint face mask
+		rect(5, 5, 10, 7, 'n')
 	}
 
 	leftEye, rightEye, mouth := byte('i'), byte('i'), byte('i')
-	if f.Coat == 0 || f.Coat == 2 || f.Coat == 3 {
+	switch f.Coat {
+	case 0, 6, 7:
+		leftEye, rightEye, mouth = 'w', 'w', 'w'
+	case 2:
+		leftEye, rightEye = 'w', 'w'
+	case 3:
 		leftEye = 'w'
-	}
-	if f.Coat == 0 || f.Coat == 2 {
-		rightEye = 'w'
-	}
-	if f.Coat == 0 {
-		mouth = 'w'
 	}
 	eyeOpen := func(x int, ink byte) {
 		rect(x, 6, 2, 3, ink)
@@ -262,7 +285,7 @@ var (
 	catMouNames  = [4]string{"微笑", "张嘴", "吐舌", "直线嘴"}
 	catTaiNames  = [4]string{"竖尾", "平尾", "卷尾", "短尾"}
 	catAccNames  = [4]string{"无配饰", "铃铛", "围巾", "领结"}
-	catCoatNames = [4]string{"纯黑", "橘虎斑", "黑白", "三花"}
+	catCoatNames = [8]string{"纯黑", "橘虎斑", "黑白", "三花", "银虎斑", "奶油白", "玳瑁", "重点色"}
 )
 
 func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
@@ -272,7 +295,7 @@ func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
 		d.tr(catMouNames[f.Mouth&3]),
 		d.tr(catTaiNames[f.Tail&3]),
 		d.tr(catAccNames[f.Accessory&3]),
-		d.tr(catCoatNames[f.Coat&3]),
+		d.tr(catCoatNames[f.Coat&7]),
 	}
 	return strings.Join(parts, " · ")
 }
@@ -325,7 +348,7 @@ func (d *viewState) fingerprintVisualPanel(c *ui.Context, k desktopkit.Kit, stat
 				case fpVisualTrusted:
 					k.Text(c.Key("prompt"), d.tr("设备配对小猫"), desktopkit.TextProps{Emphasized: true})
 				}
-				k.Text(c.Key("coat"), d.tr(catCoatNames[f.Coat&3]), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+				k.Text(c.Key("coat"), d.tr(catCoatNames[f.Coat&7]), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 				ui.Row(c.Key("tools")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 					if mode != fpVisualTrusted {
 						hexLabel := d.tr("完整指纹")

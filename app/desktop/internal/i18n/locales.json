@@ -5021,6 +5021,10 @@
   "橘虎斑": { "en": "Orange tabby", "ja": "茶トラ", "pt-BR": "Laranja tigrado", "ru": "Рыжий полосатый окрас" },
   "黑白": { "en": "Black and white", "ja": "白黒", "pt-BR": "Preto e branco", "ru": "Чёрно-белый окрас" },
   "三花": { "en": "Calico", "ja": "三毛", "pt-BR": "Tricolor", "ru": "Трёхцветный окрас" },
+  "银虎斑": { "en": "Silver tabby", "ja": "サバトラ", "pt-BR": "Prateado tigrado", "ru": "Серебристый табби" },
+  "奶油白": { "en": "Cream", "ja": "クリーム", "pt-BR": "Creme", "ru": "Кремовый окрас" },
+  "玳瑁": { "en": "Tortoiseshell", "ja": "サビ", "pt-BR": "Escama de tartaruga", "ru": "Черепаховый окрас" },
+  "重点色": { "en": "Colorpoint", "ja": "ポイントカラー", "pt-BR": "Colorpoint", "ru": "Колор-пойнт" },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",

@@ -1069,13 +1069,14 @@ const CAT_TRAIT_NAMES = [
   ["微笑", "张嘴", "吐舌", "直线嘴"],
   ["竖尾", "平尾", "卷尾", "短尾"],
   ["无配饰", "铃铛", "围巾", "领结"],
-  ["纯黑", "橘虎斑", "黑白", "三花"]
+  ["纯黑", "橘虎斑", "黑白", "三花", "银虎斑", "奶油白", "玳瑁", "重点色"]
 ];
 
 const CAT_COL = {
   c: "#e8a45c", d: "#c9803a", i: "#2a2330", p: "#f4a6b7",
   w: "#ffffff", y: "#f5c518", r: "#e5484d", b: "#3e7bfa", v: "#8e4ec6",
-  k: "#4f4a56", l: "#39343f", q: "#d9d6d2"
+  k: "#4f4a56", l: "#39343f", q: "#d9d6d2", s: "#b9bdc8", t: "#777e8b",
+  a: "#eed6ae", h: "#b08b63", n: "#6b4a3c"
 };
 
 const _catFeatureCache = new Map();
@@ -1089,7 +1090,7 @@ function catFeaturesOf(fp) {
   inp.set(pre);
   inp.set(b, pre.length + 1);
   const d = sha256(inp);
-  const f = [(d[0] >> 6) & 3, (d[0] >> 4) & 3, (d[0] >> 2) & 3, d[0] & 3, (d[1] >> 6) & 3, (d[1] >> 4) & 3];
+  const f = [(d[0] >> 6) & 3, (d[0] >> 4) & 3, (d[0] >> 2) & 3, d[0] & 3, (d[1] >> 6) & 3, ((d[1] >> 4) & 3) | ((d[1] & 8) >> 1)];
   _catFeatureCache.set(fp, f);
   return f;
 }
@@ -1130,11 +1131,15 @@ function catSVG(fp, size = 34) {
 
   // Coat
   const coat = f[5];
+  const [base, shadow] = ["kl", "cd", "kl", "wq", "st", "ah", "kl", "ah"][coat];
   if (coat !== 1) {
-    for (const row of g) {
+    for (let y = 0; y < Hh; y++) {
+      const row = g[y];
       for (let x = 0; x < W; x++) {
-        if (row[x] === "c") row[x] = coat === 3 ? "w" : "k";
-        if (row[x] === "d") row[x] = coat === 3 ? "q" : "l";
+        const pixel = row[x];
+        if (pixel !== "c" && pixel !== "d") continue;
+        const extremity = y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16;
+        row[x] = coat === 7 && extremity ? "n" : pixel === "c" ? base : shadow;
       }
     }
   }
@@ -1153,11 +1158,23 @@ function catSVG(fp, size = 34) {
     R(11, 4, 5, 5, "c");
     R(5, 12, 4, 6, "c");
   }
+  if (coat === 4) {
+    R(4, 4, 3, 2, "t");
+    R(13, 4, 3, 2, "t");
+    M(5, 14, 3, 2, "t");
+  }
+  if (coat === 6) {
+    R(4, 4, 5, 2, "c");
+    R(13, 9, 3, 3, "c");
+    R(5, 12, 4, 6, "c");
+    R(12, 15, 3, 3, "c");
+  }
+  if (coat === 7) R(5, 5, 10, 7, "n");
 
   // Eyes
-  const darkFace = coat === 0 || coat === 2;
-  const leftInk = darkFace || coat === 3 ? "w" : "i";
-  const rightInk = darkFace ? "w" : "i";
+  const darkFace = coat === 0 || coat === 6 || coat === 7;
+  const leftInk = darkFace || coat === 2 || coat === 3 ? "w" : "i";
+  const rightInk = darkFace || coat === 2 ? "w" : "i";
   const eo = (x, ink) => { R(x, 6, 2, 3, ink); px(x, 6, ink === "w" ? "i" : "w"); };
   const ec = (x, ink) => { px(x - 1, 6, ink); px(x, 7, ink); px(x + 1, 7, ink); px(x + 2, 6, ink); };
   [
@@ -1169,7 +1186,7 @@ function catSVG(fp, size = 34) {
 
   // Nose & Mouth
   R(9, 8, 2, 1, "p");
-  const mouthInk = coat === 0 ? "w" : "i";
+  const mouthInk = darkFace ? "w" : "i";
   [
     () => { px(7, 9, mouthInk); px(12, 9, mouthInk); R(8, 10, 4, 1, mouthInk); },
     () => { R(8, 9, 4, 3, mouthInk); R(9, 11, 2, 1, "p"); },

@@ -19,11 +19,12 @@ Show a pixel cat with six independent features in the Desktop and mobile pairing
 | Mouth | Smile | Open mouth | Tongue out | Straight mouth |
 | Tail | Raised | Straight | Curled | Short |
 | Accessory | None | Bell | Scarf | Bow tie |
-| Coat | Solid black | Orange tabby | Black and white | Calico |
+
+The coat has eight values in order: solid black, orange tabby, black and white, calico, silver tabby, cream, tortoiseshell, and colorpoint.
 
 Use the same feature order on every platform. Distinguish variants by shape and provide localized text for each selected variant, including through screen readers. Keep the shape and feature values consistent across display scales, themes, and languages.
 
-The mapping uses all 16 fingerprint bytes as input to SHA-256, prefixed with `unic/fingerprint-cat/v1` and one zero byte. Read the first twelve digest bits, most significant bit first, in six two-bit groups. Use each group as a value in the table. The original five traits keep their values. Older clients display a fixed coat. This transformation is local to presentation.
+The mapping uses all 16 fingerprint bytes as input to SHA-256, prefixed with `unic/fingerprint-cat/v1` and one zero byte. Read the first ten digest bits, most significant bit first, in five two-bit groups. Use each group as a value in the table. Bits 11 and 12 select the original four coats. Bit 13 adds four to the coat index when set. This transformation is local to presentation.
 
 ### Compare and verify
 
@@ -37,7 +38,7 @@ The existing pairing ticket QR code starts pairing. The verification QR code com
 
 ### Collision boundary
 
-Six features with four values each yield 4,096 cats. Under a uniform mapping, two independently sampled fingerprints produce the same cat with probability about 1 in 4,096. Users can also overlook differences between distinct cats. A matching cat is a prompt to continue to full verification. Show successful verification only after comparing the complete fingerprint.
+Five features with four values each and eight coats yield 8,192 cats. Under a uniform mapping, two independently sampled fingerprints produce the same cat with probability about 1 in 8,192. Users can also overlook differences between distinct cats. A matching cat is a prompt to continue to full verification. Show successful verification only after comparing the complete fingerprint.
 
 ## Alternatives
 
@@ -45,7 +46,7 @@ Six features with four values each yield 4,096 cats. Under a uniform mapping, tw
 |---|---|
 | Text only | Preserves the existing full comparison and works without a camera. It requires the user to read or copy the full fingerprint. Keep it as the fallback. |
 | Encode every bit as fur markings | Preserves every fingerprint bit in the image. Small differences require cell-by-cell comparison. |
-| Use the six features as the approval check | Reduces the comparison to a few recognizable shapes. Its 4,096 combinations cannot support a trust decision. |
+| Use the six features as the approval check | Reduces the comparison to a few recognizable shapes. Its 8,192 combinations cannot support a trust decision. |
 | Use the six features with full QR comparison | Gives users a quick way to spot mismatches. A successful scan checks the complete fingerprint without manual transcription. |
 
 ## Acceptance criteria

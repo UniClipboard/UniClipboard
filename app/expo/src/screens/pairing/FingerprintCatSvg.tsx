@@ -25,7 +25,17 @@ const PALETTE: Record<string, string> = {
   k: '#4f4a56',
   l: '#39343f',
   q: '#d9d6d2',
+  s: '#b9bdc8',
+  t: '#777e8b',
+  a: '#eed6ae',
+  h: '#b08b63',
+  n: '#6b4a3c',
 };
+
+const COAT_BASE = [
+  ['k', 'l'], ['c', 'd'], ['k', 'l'], ['w', 'q'],
+  ['s', 't'], ['a', 'h'], ['k', 'l'], ['a', 'h'],
+] as const;
 
 const W = 20;
 const H = 18;
@@ -87,12 +97,13 @@ function buildCatPixels(f: CatFeatures): Array<{ x: number; y: number; fill: str
   }
 
   // Apply the coat to the whole silhouette before adding the face and accessory.
-  const darkCoat = f.coat === 0 || f.coat === 2;
-  const [base, shadow] = darkCoat ? ['k', 'l'] : f.coat === 3 ? ['w', 'q'] : ['c', 'd'];
-  for (const row of g) {
+  const [base, shadow] = COAT_BASE[f.coat];
+  for (const [y, row] of g.entries()) {
     for (let x = 0; x < W; x++) {
-      if (row[x] === 'c') row[x] = base;
-      else if (row[x] === 'd') row[x] = shadow;
+      const pixel = row[x];
+      if (pixel !== 'c' && pixel !== 'd') continue;
+      const isPoint = f.coat === 7 && (y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16);
+      row[x] = isPoint ? 'n' : pixel === 'c' ? base : shadow;
     }
   }
   if (f.coat === 1) {
@@ -107,11 +118,24 @@ function buildCatPixels(f: CatFeatures): Array<{ x: number; y: number; fill: str
     rect(11, 14, 4, 4, 'k');
     rect(11, 4, 5, 5, 'c');
     rect(5, 12, 4, 6, 'c');
+  } else if (f.coat === 4) {
+    rect(4, 4, 3, 2, 't');
+    rect(13, 4, 3, 2, 't');
+    mirror(5, 14, 3, 2, 't');
+  } else if (f.coat === 6) {
+    rect(4, 4, 5, 2, 'c');
+    rect(13, 9, 3, 3, 'c');
+    rect(5, 12, 4, 6, 'c');
+    rect(12, 15, 3, 3, 'c');
+  } else if (f.coat === 7) {
+    rect(5, 5, 10, 7, 'n');
   }
 
-  const leftEye = darkCoat || f.coat === 3 ? 'w' : 'i';
-  const rightEye = darkCoat ? 'w' : 'i';
-  const mouth = f.coat === 0 ? 'w' : 'i';
+  const darkMouth = f.coat === 0 || f.coat === 6 || f.coat === 7;
+  const darkEyes = darkMouth || f.coat === 2;
+  const leftEye = darkEyes || f.coat === 3 ? 'w' : 'i';
+  const rightEye = darkEyes ? 'w' : 'i';
+  const mouth = darkMouth ? 'w' : 'i';
   const eyeOpen = (x: number, ink: string) => {
     rect(x, 6, 2, 3, ink);
     px(x, 6, ink === 'w' ? 'i' : 'w');

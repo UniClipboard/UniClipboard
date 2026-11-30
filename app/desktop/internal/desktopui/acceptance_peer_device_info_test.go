@@ -285,12 +285,16 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Revision:  1,
 					},
 				}
-				// These four synthetic fingerprints select the same ears, eyes, mouth, tail and accessory.
+				// These eight synthetic fingerprints select the same ears, eyes, mouth, tail and accessory.
 				coats := []struct{ id, suffix, label string }{
 					{"solid-black", "003B", "纯黑"},
 					{"orange-tabby", "00B3", "橘虎斑"},
-					{"black-and-white", "002D", "黑白"},
-					{"calico", "026C", "三花"},
+					{"black-and-white", "1793", "黑白"},
+					{"calico", "0CD3", "三花"},
+					{"silver-tabby", "5BC8", "银虎斑"},
+					{"cream", "067B", "奶油白"},
+					{"tortoiseshell", "002D", "玳瑁"},
+					{"colorpoint", "026C", "重点色"},
 				}
 				pending := make([]api.PendingPeer, 0, len(coats))
 				for _, coat := range coats {

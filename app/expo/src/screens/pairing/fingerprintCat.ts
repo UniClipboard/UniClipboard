@@ -1,5 +1,5 @@
 /**
- * Deterministic 5-feature pixel cat mapping (`unic/fingerprint-cat/v1`) and
+ * Deterministic six-feature pixel cat mapping (`unic/fingerprint-cat/v1`) and
  * versioned verification QR payload (`unic-fp:v1:<32-HEX>`) shared by iOS & Android.
  */
 
@@ -9,6 +9,7 @@ export interface CatFeatures {
   mouth: 0 | 1 | 2 | 3; // 0: smile, 1: openMouth, 2: tongueOut, 3: straightMouth
   tail: 0 | 1 | 2 | 3; // 0: raised, 1: straight, 2: curled, 3: short
   accessory: 0 | 1 | 2 | 3; // 0: none, 1: bell, 2: scarf, 3: bowTie
+  coat: 0 | 1 | 2 | 3; // 0: solid black, 1: orange tabby, 2: black and white, 3: calico
 }
 
 export type VerificationQRStatus = 'match' | 'mismatch' | 'wrong_code' | 'invalid';
@@ -131,6 +132,7 @@ function featuresFromDigest(d: Uint8Array): CatFeatures {
     mouth: ((d[0] >> 2) & 3) as 0 | 1 | 2 | 3,
     tail: (d[0] & 3) as 0 | 1 | 2 | 3,
     accessory: ((d[1] >> 6) & 3) as 0 | 1 | 2 | 3,
+    coat: ((d[1] >> 4) & 3) as 0 | 1 | 2 | 3,
   };
 }
 

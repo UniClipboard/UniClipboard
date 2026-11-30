@@ -1,8 +1,8 @@
 # Case: Peer device information presentation
 # Mode: view
-# Purpose: Verify local pixel-cat computer badge, paired device category badges and OS chips/specs, unknown fallbacks, pending/external omission, live peer updates, and isolated demo fixtures in software-rendered light and dark views.
+# Purpose: Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views.
 # Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
-# Expected: Local uses a domain-separated DeviceID pixel-cat avatar with a computer badge and host OS without claiming to be a pairing fingerprint; paired devices render category badges, OS chips, and hero specs from DeviceInfo without name guessing; omitted/unknown falls back to unknown labels; pending and external channels omit category badges and OS; live peers events update device_info in place.
+# Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, OS chips, and specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render four distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
 # Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 
 acceptance desktopui peer-device-info

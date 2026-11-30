@@ -1068,12 +1068,14 @@ const CAT_TRAIT_NAMES = [
   ["睁眼", "眯眼", "闭眼", "眨眼"],
   ["微笑", "张嘴", "吐舌", "直线嘴"],
   ["竖尾", "平尾", "卷尾", "短尾"],
-  ["无配饰", "铃铛", "围巾", "领结"]
+  ["无配饰", "铃铛", "围巾", "领结"],
+  ["纯黑", "橘虎斑", "黑白", "三花"]
 ];
 
 const CAT_COL = {
   c: "#e8a45c", d: "#c9803a", i: "#2a2330", p: "#f4a6b7",
-  w: "#ffffff", y: "#f5c518", r: "#e5484d", b: "#3e7bfa", v: "#8e4ec6"
+  w: "#ffffff", y: "#f5c518", r: "#e5484d", b: "#3e7bfa", v: "#8e4ec6",
+  k: "#4f4a56", l: "#39343f", q: "#d9d6d2"
 };
 
 const _catFeatureCache = new Map();
@@ -1087,7 +1089,7 @@ function catFeaturesOf(fp) {
   inp.set(pre);
   inp.set(b, pre.length + 1);
   const d = sha256(inp);
-  const f = [(d[0] >> 6) & 3, (d[0] >> 4) & 3, (d[0] >> 2) & 3, d[0] & 3, (d[1] >> 6) & 3];
+  const f = [(d[0] >> 6) & 3, (d[0] >> 4) & 3, (d[0] >> 2) & 3, d[0] & 3, (d[1] >> 6) & 3, (d[1] >> 4) & 3];
   _catFeatureCache.set(fp, f);
   return f;
 }
@@ -1126,23 +1128,53 @@ function catSVG(fp, size = 34) {
     () => { M(4, 0, 1, 1, "c"); M(6, 0, 1, 1, "c"); M(4, 1, 4, 3, "c"); M(5, 2, 2, 1, "p"); }
   ][f[0]]();
 
+  // Coat
+  const coat = f[5];
+  if (coat !== 1) {
+    for (const row of g) {
+      for (let x = 0; x < W; x++) {
+        if (row[x] === "c") row[x] = coat === 3 ? "w" : "k";
+        if (row[x] === "d") row[x] = coat === 3 ? "q" : "l";
+      }
+    }
+  }
+  if (coat === 1) {
+    R(6, 4, 8, 2, "d");
+    R(5, 14, 10, 1, "d");
+    R(5, 16, 10, 1, "d");
+  }
+  if (coat === 2) {
+    R(4, 9, 12, 3, "w");
+    R(6, 14, 8, 3, "w");
+  }
+  if (coat === 3) {
+    R(4, 4, 5, 5, "k");
+    R(11, 14, 4, 4, "k");
+    R(11, 4, 5, 5, "c");
+    R(5, 12, 4, 6, "c");
+  }
+
   // Eyes
-  const eo = x => { R(x, 6, 2, 3, "i"); px(x, 6, "w"); };
-  const ec = x => { px(x - 1, 6, "i"); px(x, 7, "i"); px(x + 1, 7, "i"); px(x + 2, 6, "i"); };
+  const darkFace = coat === 0 || coat === 2;
+  const leftInk = darkFace || coat === 3 ? "w" : "i";
+  const rightInk = darkFace ? "w" : "i";
+  const eo = (x, ink) => { R(x, 6, 2, 3, ink); px(x, 6, ink === "w" ? "i" : "w"); };
+  const ec = (x, ink) => { px(x - 1, 6, ink); px(x, 7, ink); px(x + 1, 7, ink); px(x + 2, 6, ink); };
   [
-    () => { eo(6); eo(12); },
-    () => { R(5, 7, 4, 1, "i"); R(11, 7, 4, 1, "i"); },
-    () => { ec(6); ec(12); },
-    () => { eo(6); ec(12); }
+    () => { eo(6, leftInk); eo(12, rightInk); },
+    () => { R(5, 7, 4, 1, leftInk); R(11, 7, 4, 1, rightInk); },
+    () => { ec(6, leftInk); ec(12, rightInk); },
+    () => { eo(6, leftInk); ec(12, rightInk); }
   ][f[1]]();
 
   // Nose & Mouth
   R(9, 8, 2, 1, "p");
+  const mouthInk = coat === 0 ? "w" : "i";
   [
-    () => { px(7, 9, "i"); px(12, 9, "i"); R(8, 10, 4, 1, "i"); },
-    () => { R(8, 9, 4, 3, "i"); R(9, 11, 2, 1, "p"); },
-    () => { px(7, 9, "i"); px(12, 9, "i"); R(8, 10, 4, 1, "i"); R(9, 11, 2, 1, "p"); },
-    () => { R(8, 10, 4, 1, "i"); }
+    () => { px(7, 9, mouthInk); px(12, 9, mouthInk); R(8, 10, 4, 1, mouthInk); },
+    () => { R(8, 9, 4, 3, mouthInk); R(9, 11, 2, 1, "p"); },
+    () => { px(7, 9, mouthInk); px(12, 9, mouthInk); R(8, 10, 4, 1, mouthInk); R(9, 11, 2, 1, "p"); },
+    () => { R(8, 10, 4, 1, mouthInk); }
   ][f[2]]();
 
   // Accessory
@@ -1857,7 +1889,7 @@ function renderInspector() {
               </div>
             </div>
             ${renderFingerprintGrid(p.fingerprint)}
-            <div class="footnote">仅当对方屏幕上显示完全相同的配对小猫与 8 组指纹时，才点击接受。</div>
+            <div class="footnote">仅当对方屏幕上显示完全相同的 8 组指纹时，才点击接受。</div>
           </div>
         </div>
         <div class="row-gap">

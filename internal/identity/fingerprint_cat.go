@@ -12,10 +12,11 @@ import (
 
 const (
 	// CatFeatureCount is the number of independent cat features derived from a fingerprint.
-	CatFeatureCount = 5
+	CatFeatureCount = 6
 
-	catDomainPrefix      = "unic/fingerprint-cat/v1\x00"
-	VerificationQRPrefix = "unic-fp:v1:"
+	catDomainPrefix            = "unic/fingerprint-cat/v1\x00"
+	localAvatarCatDomainPrefix = "unic/local-device-avatar-cat/v1\x00"
+	VerificationQRPrefix       = "unic-fp:v1:"
 )
 
 var (
@@ -24,13 +25,14 @@ var (
 	pairCodeQRPattern     = regexp.MustCompile(`^\d{3}[-\s]?\d{3}$`)
 )
 
-// CatFeatures holds the five 2-bit visual traits (0..3) derived from a 128-bit fingerprint.
+// CatFeatures holds the six 2-bit visual traits (0..3) of a pixel cat.
 type CatFeatures struct {
 	Ears      uint8 // 0: Pointed, 1: Round, 2: Folded, 3: Notched
 	Eyes      uint8 // 0: Open, 1: Narrowed, 2: Closed, 3: Wink
 	Mouth     uint8 // 0: Smile, 1: Open mouth, 2: Tongue out, 3: Straight mouth
 	Tail      uint8 // 0: Raised, 1: Straight, 2: Curled, 3: Short
 	Accessory uint8 // 0: None, 1: Bell, 2: Scarf, 3: Bow tie
+	Coat      uint8 // 0: Solid black, 1: Orange tabby, 2: Black and white, 3: Calico
 }
 
 // NormalizeFingerprint strips whitespace and uppercases a 32-hex-char fingerprint.
@@ -42,7 +44,7 @@ func NormalizeFingerprint(fp string) (string, error) {
 	return compact, nil
 }
 
-// CatFeaturesFromFingerprint deterministically derives five 2-bit cat traits from
+// CatFeaturesFromFingerprint deterministically derives six 2-bit cat traits from
 // the 128-bit fingerprint using SHA-256("unic/fingerprint-cat/v1\x00" || fp_bytes).
 func CatFeaturesFromFingerprint(fp string) (CatFeatures, error) {
 	compact, err := NormalizeFingerprint(fp)
@@ -56,14 +58,27 @@ func CatFeaturesFromFingerprint(fp string) (CatFeatures, error) {
 	buf := make([]byte, len(catDomainPrefix)+16)
 	copy(buf, catDomainPrefix)
 	copy(buf[len(catDomainPrefix):], raw)
-	sum := sha256.Sum256(buf)
+	return catFeaturesFromDigest(sha256.Sum256(buf)), nil
+}
+
+// LocalAvatarCatFeatures derives the local avatar from the stable DeviceID.
+func LocalAvatarCatFeatures(deviceID string) (CatFeatures, bool) {
+	id := strings.TrimSpace(deviceID)
+	if id == "" {
+		return CatFeatures{}, false
+	}
+	return catFeaturesFromDigest(sha256.Sum256([]byte(localAvatarCatDomainPrefix + id))), true
+}
+
+func catFeaturesFromDigest(sum [sha256.Size]byte) CatFeatures {
 	return CatFeatures{
 		Ears:      (sum[0] >> 6) & 3,
 		Eyes:      (sum[0] >> 4) & 3,
 		Mouth:     (sum[0] >> 2) & 3,
 		Tail:      sum[0] & 3,
 		Accessory: (sum[1] >> 6) & 3,
-	}, nil
+		Coat:      (sum[1] >> 4) & 3,
+	}
 }
 
 // VerificationQRPayload builds the versioned verification QR payload for a fingerprint.

@@ -1,7 +1,6 @@
 package desktopui
 
 import (
-	"crypto/sha256"
 	"image"
 	"image/color"
 	"strings"
@@ -15,11 +14,10 @@ import (
 )
 
 const (
-	catGridW      = 20
-	catGridH      = 18
-	catPadX       = 1
-	catPadY       = 1
-	catRenderStep = 10 // 220x200 crisp pixel-art bitmap
+	catGridW = 20
+	catGridH = 18
+	catPadX  = 1
+	catPadY  = 1
 )
 
 var catPalette = map[byte]color.NRGBA{
@@ -32,6 +30,9 @@ var catPalette = map[byte]color.NRGBA{
 	'r': {R: 0xe5, G: 0x48, B: 0x4d, A: 0xff}, // red
 	'b': {R: 0x3e, G: 0x7b, B: 0xfa, A: 0xff}, // blue scarf
 	'v': {R: 0x8e, G: 0x4e, B: 0xc6, A: 0xff}, // violet bow
+	'k': {R: 0x4f, G: 0x4a, B: 0x56, A: 0xff}, // black coat
+	'l': {R: 0x39, G: 0x34, B: 0x3f, A: 0xff}, // black coat shadow
+	'q': {R: 0xd9, G: 0xd6, B: 0xd2, A: 0xff}, // white coat shadow
 }
 
 var (
@@ -73,7 +74,7 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 		rect(15, 15, 2, 2, 'c')
 	}
 
-	// Body & head (fixed coat and pose)
+	// Body and head
 	rect(5, 12, 10, 6, 'c')
 	rect(5, 17, 10, 1, 'd')
 	rect(4, 4, 12, 8, 'c')
@@ -103,30 +104,76 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 		mirror(5, 2, 2, 1, 'p')
 	}
 
-	// Eyes
-	eyeOpen := func(x int) {
-		rect(x, 6, 2, 3, 'i')
-		px(x, 6, 'w')
+	// Apply the coat to the whole silhouette before adding the face and accessory.
+	base, shadow := byte('c'), byte('d')
+	switch f.Coat {
+	case 0, 2:
+		base, shadow = 'k', 'l'
+	case 3:
+		base, shadow = 'w', 'q'
 	}
-	eyeClosed := func(x int) {
-		px(x-1, 6, 'i')
-		px(x, 7, 'i')
-		px(x+1, 7, 'i')
-		px(x+2, 6, 'i')
+	for y := range g {
+		for x, pixel := range g[y] {
+			switch pixel {
+			case 'c':
+				g[y][x] = base
+			case 'd':
+				g[y][x] = shadow
+			}
+		}
+	}
+	switch f.Coat {
+	case 1: // Orange tabby
+		rect(6, 4, 8, 2, 'd')
+		rect(5, 14, 10, 1, 'd')
+		rect(5, 16, 10, 1, 'd')
+	case 2: // Black and white
+		rect(4, 9, 12, 3, 'w')
+		rect(6, 14, 8, 3, 'w')
+	case 3: // Calico
+		rect(4, 4, 5, 5, 'k')
+		rect(11, 14, 4, 4, 'k')
+		rect(11, 4, 5, 5, 'c')
+		rect(5, 12, 4, 6, 'c')
+	}
+
+	leftEye, rightEye, mouth := byte('i'), byte('i'), byte('i')
+	if f.Coat == 0 || f.Coat == 2 || f.Coat == 3 {
+		leftEye = 'w'
+	}
+	if f.Coat == 0 || f.Coat == 2 {
+		rightEye = 'w'
+	}
+	if f.Coat == 0 {
+		mouth = 'w'
+	}
+	eyeOpen := func(x int, ink byte) {
+		rect(x, 6, 2, 3, ink)
+		glint := byte('w')
+		if ink == 'w' {
+			glint = 'i'
+		}
+		px(x, 6, glint)
+	}
+	eyeClosed := func(x int, ink byte) {
+		px(x-1, 6, ink)
+		px(x, 7, ink)
+		px(x+1, 7, ink)
+		px(x+2, 6, ink)
 	}
 	switch f.Eyes {
 	case 0: // Open
-		eyeOpen(6)
-		eyeOpen(12)
+		eyeOpen(6, leftEye)
+		eyeOpen(12, rightEye)
 	case 1: // Narrowed
-		rect(5, 7, 4, 1, 'i')
-		rect(11, 7, 4, 1, 'i')
+		rect(5, 7, 4, 1, leftEye)
+		rect(11, 7, 4, 1, rightEye)
 	case 2: // Closed
-		eyeClosed(6)
-		eyeClosed(12)
+		eyeClosed(6, leftEye)
+		eyeClosed(12, rightEye)
 	case 3: // Wink
-		eyeOpen(6)
-		eyeClosed(12)
+		eyeOpen(6, leftEye)
+		eyeClosed(12, rightEye)
 	}
 
 	// Nose
@@ -135,19 +182,19 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 	// Mouth
 	switch f.Mouth {
 	case 0: // Smile
-		px(7, 9, 'i')
-		px(12, 9, 'i')
-		rect(8, 10, 4, 1, 'i')
+		px(7, 9, mouth)
+		px(12, 9, mouth)
+		rect(8, 10, 4, 1, mouth)
 	case 1: // Open mouth
-		rect(8, 9, 4, 3, 'i')
+		rect(8, 9, 4, 3, mouth)
 		rect(9, 11, 2, 1, 'p')
 	case 2: // Tongue out
-		px(7, 9, 'i')
-		px(12, 9, 'i')
-		rect(8, 10, 4, 1, 'i')
+		px(7, 9, mouth)
+		px(12, 9, mouth)
+		rect(8, 10, 4, 1, mouth)
 		rect(9, 11, 2, 1, 'p')
 	case 3: // Straight mouth
-		rect(8, 10, 4, 1, 'i')
+		rect(8, 10, 4, 1, mouth)
 	}
 
 	// Accessory
@@ -169,9 +216,7 @@ func renderCatGrid(f identity.CatFeatures) [catGridH][catGridW]byte {
 }
 
 func renderCatImage(f identity.CatFeatures, scale int) *image.NRGBA {
-	if scale <= 0 {
-		scale = catRenderStep
-	}
+	scale = max(1, scale)
 	g := renderCatGrid(f)
 	w := (catGridW + catPadX*2) * scale
 	h := (catGridH + catPadY*2) * scale
@@ -205,17 +250,19 @@ func catBitmap(f identity.CatFeatures) *ui.Bitmap {
 	if bm, ok := catBitmapCache[f]; ok && bm != nil {
 		return bm
 	}
-	bm := ui.NewBitmap(renderCatImage(f, catRenderStep))
+	// Cache one pixel per grid cell and let the renderer scale the pixel art.
+	bm := ui.NewBitmap(renderCatImage(f, 1)).Pixelated()
 	catBitmapCache[f] = bm
 	return bm
 }
 
 var (
-	catEarNames = [4]string{"尖耳", "圆耳", "折耳", "缺口耳"}
-	catEyeNames = [4]string{"睁眼", "眯眼", "闭眼", "眨眼"}
-	catMouNames = [4]string{"微笑", "张嘴", "吐舌", "直线嘴"}
-	catTaiNames = [4]string{"竖尾", "平尾", "卷尾", "短尾"}
-	catAccNames = [4]string{"无配饰", "铃铛", "围巾", "领结"}
+	catEarNames  = [4]string{"尖耳", "圆耳", "折耳", "缺口耳"}
+	catEyeNames  = [4]string{"睁眼", "眯眼", "闭眼", "眨眼"}
+	catMouNames  = [4]string{"微笑", "张嘴", "吐舌", "直线嘴"}
+	catTaiNames  = [4]string{"竖尾", "平尾", "卷尾", "短尾"}
+	catAccNames  = [4]string{"无配饰", "铃铛", "围巾", "领结"}
+	catCoatNames = [4]string{"纯黑", "橘虎斑", "黑白", "三花"}
 )
 
 func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
@@ -225,6 +272,7 @@ func (d *viewState) catFeatureSummary(f identity.CatFeatures) string {
 		d.tr(catMouNames[f.Mouth&3]),
 		d.tr(catTaiNames[f.Tail&3]),
 		d.tr(catAccNames[f.Accessory&3]),
+		d.tr(catCoatNames[f.Coat&3]),
 	}
 	return strings.Join(parts, " · ")
 }
@@ -277,6 +325,7 @@ func (d *viewState) fingerprintVisualPanel(c *ui.Context, k desktopkit.Kit, stat
 				case fpVisualTrusted:
 					k.Text(c.Key("prompt"), d.tr("设备配对小猫"), desktopkit.TextProps{Emphasized: true})
 				}
+				k.Text(c.Key("coat"), d.tr(catCoatNames[f.Coat&3]), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 				ui.Row(c.Key("tools")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 					if mode != fpVisualTrusted {
 						hexLabel := d.tr("完整指纹")
@@ -302,24 +351,11 @@ func (d *viewState) fingerprintVisualPanel(c *ui.Context, k desktopkit.Kit, stat
 	})
 }
 
-const localAvatarCatDomainPrefix = "unic/local-device-avatar-cat/v1\x00"
-
 // localAvatarCatFeatures derives a deterministic pixel-cat avatar for the local
-// device from its stable DeviceID using a domain-separated digest. It never
-// uses a pairing fingerprint and must never be presented as a security check.
+// device from its stable DeviceID, with a fallback for records without an ID.
 func localAvatarCatFeatures(deviceID, fallbackFP string) (identity.CatFeatures, bool) {
-	if id := strings.TrimSpace(deviceID); id != "" {
-		buf := make([]byte, len(localAvatarCatDomainPrefix)+len(id))
-		copy(buf, localAvatarCatDomainPrefix)
-		copy(buf[len(localAvatarCatDomainPrefix):], id)
-		sum := sha256.Sum256(buf)
-		return identity.CatFeatures{
-			Ears:      (sum[0] >> 6) & 3,
-			Eyes:      (sum[0] >> 4) & 3,
-			Mouth:     (sum[0] >> 2) & 3,
-			Tail:      sum[0] & 3,
-			Accessory: (sum[1] >> 6) & 3,
-		}, true
+	if features, ok := identity.LocalAvatarCatFeatures(deviceID); ok {
+		return features, true
 	}
 	if fp := strings.TrimSpace(fallbackFP); fp != "" {
 		if f, err := identity.CatFeaturesFromFingerprint(fp); err == nil {

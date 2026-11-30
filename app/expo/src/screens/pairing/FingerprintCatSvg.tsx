@@ -1,7 +1,9 @@
 import { useMemo } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Svg, { Rect } from 'react-native-svg';
 import { useTranslation } from 'react-i18next';
+
+import { useTheme } from '@/hooks/useTheme';
 
 import {
   type CatFeatures,
@@ -20,6 +22,9 @@ const PALETTE: Record<string, string> = {
   r: '#e5484d',
   b: '#3e7bfa',
   v: '#8e4ec6',
+  k: '#4f4a56',
+  l: '#39343f',
+  q: '#d9d6d2',
 };
 
 const W = 20;
@@ -81,29 +86,54 @@ function buildCatPixels(f: CatFeatures): Array<{ x: number; y: number; fill: str
     mirror(5, 2, 2, 1, 'p');
   }
 
-  // Eyes
-  const eyeOpen = (x: number) => {
-    rect(x, 6, 2, 3, 'i');
-    px(x, 6, 'w');
+  // Apply the coat to the whole silhouette before adding the face and accessory.
+  const darkCoat = f.coat === 0 || f.coat === 2;
+  const [base, shadow] = darkCoat ? ['k', 'l'] : f.coat === 3 ? ['w', 'q'] : ['c', 'd'];
+  for (const row of g) {
+    for (let x = 0; x < W; x++) {
+      if (row[x] === 'c') row[x] = base;
+      else if (row[x] === 'd') row[x] = shadow;
+    }
+  }
+  if (f.coat === 1) {
+    rect(6, 4, 8, 2, 'd');
+    rect(5, 14, 10, 1, 'd');
+    rect(5, 16, 10, 1, 'd');
+  } else if (f.coat === 2) {
+    rect(4, 9, 12, 3, 'w');
+    rect(6, 14, 8, 3, 'w');
+  } else if (f.coat === 3) {
+    rect(4, 4, 5, 5, 'k');
+    rect(11, 14, 4, 4, 'k');
+    rect(11, 4, 5, 5, 'c');
+    rect(5, 12, 4, 6, 'c');
+  }
+
+  const leftEye = darkCoat || f.coat === 3 ? 'w' : 'i';
+  const rightEye = darkCoat ? 'w' : 'i';
+  const mouth = f.coat === 0 ? 'w' : 'i';
+  const eyeOpen = (x: number, ink: string) => {
+    rect(x, 6, 2, 3, ink);
+    px(x, 6, ink === 'w' ? 'i' : 'w');
   };
-  const eyeClosed = (x: number) => {
-    px(x - 1, 6, 'i');
-    px(x, 7, 'i');
-    px(x + 1, 7, 'i');
-    px(x + 2, 6, 'i');
+  const eyeClosed = (x: number, ink: string) => {
+    px(x - 1, 6, ink);
+    px(x, 7, ink);
+    px(x + 1, 7, ink);
+    px(x + 2, 6, ink);
   };
   if (f.eyes === 0) {
-    eyeOpen(6);
-    eyeOpen(12);
+    eyeOpen(6, leftEye);
+    eyeOpen(12, rightEye);
   } else if (f.eyes === 1) {
-    rect(5, 7, 4, 1, 'i');
-    rect(11, 7, 4, 1, 'i');
+    rect(5, 7, 4, 1, leftEye);
+    rect(11, 7, 4, 1, rightEye);
   } else if (f.eyes === 2) {
-    eyeClosed(6);
-    eyeClosed(12);
+    eyeClosed(6, leftEye);
+    eyeClosed(12, rightEye);
   } else {
-    eyeOpen(6);
-    eyeClosed(12);
+    eyeOpen(6, leftEye);
+    eyeClosed(12, rightEye);
   }
 
   // Nose
@@ -111,19 +141,19 @@ function buildCatPixels(f: CatFeatures): Array<{ x: number; y: number; fill: str
 
   // Mouth
   if (f.mouth === 0) {
-    px(7, 9, 'i');
-    px(12, 9, 'i');
-    rect(8, 10, 4, 1, 'i');
+    px(7, 9, mouth);
+    px(12, 9, mouth);
+    rect(8, 10, 4, 1, mouth);
   } else if (f.mouth === 1) {
-    rect(8, 9, 4, 3, 'i');
+    rect(8, 9, 4, 3, mouth);
     rect(9, 11, 2, 1, 'p');
   } else if (f.mouth === 2) {
-    px(7, 9, 'i');
-    px(12, 9, 'i');
-    rect(8, 10, 4, 1, 'i');
+    px(7, 9, mouth);
+    px(12, 9, mouth);
+    rect(8, 10, 4, 1, mouth);
     rect(9, 11, 2, 1, 'p');
   } else {
-    rect(8, 10, 4, 1, 'i');
+    rect(8, 10, 4, 1, mouth);
   }
 
   // Accessory
@@ -154,24 +184,27 @@ function buildCatPixels(f: CatFeatures): Array<{ x: number; y: number; fill: str
 
 export function useCatDescription(fingerprint: string): {
   features: CatFeatures | null;
+  coat: string;
   summary: string;
   accessibilityLabel: string;
 } {
   const { t } = useTranslation();
   const features = useMemo(() => catFeaturesOf(fingerprint), [fingerprint]);
   if (!features) {
-    return { features: null, summary: '', accessibilityLabel: '' };
+    return { features: null, coat: '', summary: '', accessibilityLabel: '' };
   }
+  const coat = t(`settingsSync:pairing.cat.coat.${features.coat}`);
   const traits = [
     t(`settingsSync:pairing.cat.ears.${features.ears}`),
     t(`settingsSync:pairing.cat.eyes.${features.eyes}`),
     t(`settingsSync:pairing.cat.mouth.${features.mouth}`),
     t(`settingsSync:pairing.cat.tail.${features.tail}`),
     t(`settingsSync:pairing.cat.accessory.${features.accessory}`),
+    coat,
   ];
   const summary = traits.join(' · ');
   const accessibilityLabel = t('settingsSync:pairing.cat.ariaLabel', { traits: summary });
-  return { features, summary, accessibilityLabel };
+  return { features, coat, summary, accessibilityLabel };
 }
 
 export function FingerprintCatSvg({
@@ -183,15 +216,22 @@ export function FingerprintCatSvg({
   size?: number;
   testID?: string;
 }) {
-  const { features, accessibilityLabel } = useCatDescription(fingerprint);
+  const { features, coat, accessibilityLabel } = useCatDescription(fingerprint);
+  const { theme } = useTheme();
   if (!features) return null;
 
   return (
-    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
+    <View testID={testID} style={catStyles.figure} accessible accessibilityRole="image" accessibilityLabel={accessibilityLabel}>
       <PixelCatSvg features={features} size={size} />
+      <Text style={[catStyles.coat, { color: theme.colors.textSecondary }]}>{coat}</Text>
     </View>
   );
 }
+
+const catStyles = StyleSheet.create({
+  figure: { alignItems: 'center' },
+  coat: { marginTop: 4, textAlign: 'center' },
+});
 
 export function PixelCatSvg({ features, size }: { features: CatFeatures; size: number }) {
   const pixels = useMemo(() => buildCatPixels(features), [features]);

@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/draw"
 	"net"
 	"net/http"
 	"os"
@@ -34,6 +36,7 @@ import (
 // - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
 // - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
 // - Pending requests or external channels render category badges or OS labels.
+// - Fingerprints with the same original five traits render identical coats, omit the coat name, or lose the complete fingerprint.
 // - Live "peers" events fail to update a paired device's device_info in place.
 // - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
 func scenarioPeerDeviceInfo(t *testing.T) {
@@ -282,16 +285,24 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 						Revision:  1,
 					},
 				}
-				pending := []api.PendingPeer{
-					{
-						ID:          "pend-1",
-						Name:        "Incoming Tablet",
+				// These four synthetic fingerprints select the same ears, eyes, mouth, tail and accessory.
+				coats := []struct{ id, suffix, label string }{
+					{"solid-black", "003B", "纯黑"},
+					{"orange-tabby", "00B3", "橘虎斑"},
+					{"black-and-white", "002D", "黑白"},
+					{"calico", "026C", "三花"},
+				}
+				pending := make([]api.PendingPeer, 0, len(coats))
+				for _, coat := range coats {
+					pending = append(pending, api.PendingPeer{
+						ID:          coat.id,
+						Name:        "Incoming " + coat.id,
 						ByCode:      true,
-						Fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
+						Fingerprint: strings.Repeat("0000 ", 7) + coat.suffix,
 						Revision:    1,
 						Paths:       []engine.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
 						Bindings:    []api.BindingApproval{{ID: "bp1", Revision: 1}},
-					},
+					})
 				}
 
 				eventNotify := make(chan api.Event, 8)
@@ -383,7 +394,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				}
 
 				waitUI("synthetic peers loaded", func() bool {
-					return d.live.loaded && len(d.devices) == 6 && len(d.pending) == 1 && len(d.channels) == 1
+					return d.live.loaded && len(d.devices) == 6 && len(d.pending) == len(coats) && len(d.channels) == 1
 				})
 
 				// 1. Check all paired devices and local device cards + hero specs.
@@ -417,16 +428,60 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					t.Fatalf("legacy peer missing unknown fallback specs; texts=%v", tt.Texts())
 				}
 
-				// 3. Pending new device omits category badge and OS specs.
-				d.deviceList.Value = "pending:pend-1"
-				tt.Frame()
-				if !tt.HasText("新设备请求加入") {
-					t.Fatal("pending detail did not open")
-				}
-				for _, forbidden := range []string{"类别", "未知设备"} {
-					if tt.HasText(forbidden) {
-						t.Fatalf("pending inspector must not render %q; texts=%v", forbidden, tt.Texts())
-					}
+				// 3. Pending fingerprints distinguish coats in the image, label and full fingerprint.
+				var coatImages [][]byte
+				for _, coat := range coats {
+					t.Run(coat.id, func(t *testing.T) {
+						d.deviceList.Value = "pending:" + coat.id
+						tt.Frame()
+						proof.Capture(t, tt)
+						if !tt.HasText("新设备请求加入") || !tt.HasText(coat.label) {
+							t.Fatalf("pending detail missing request or coat label %q; texts=%v", coat.label, tt.Texts())
+						}
+						for _, forbidden := range []string{"类别", "未知设备"} {
+							if tt.HasText(forbidden) {
+								t.Fatalf("pending inspector must not render %q; texts=%v", forbidden, tt.Texts())
+							}
+						}
+						catName := "配对小猫：折耳 · 眯眼 · 直线嘴 · 短尾 · 无配饰 · " + coat.label
+						var catBounds ui.Rect
+						for _, node := range tt.AccessAll() {
+							if node.Role == ui.RoleImage && node.Name == catName && !node.Offscreen && node.Bounds.W > 50 {
+								catBounds = node.Bounds
+								break
+							}
+						}
+						if catBounds.W == 0 {
+							t.Fatalf("missing accessible pairing image %q", catName)
+						}
+						view := tt.Image()
+						scale := float32(view.Bounds().Dx()) / 1120
+						bounds := image.Rect(int(catBounds.X*scale), int(catBounds.Y*scale), int((catBounds.X+catBounds.W)*scale), int((catBounds.Y+catBounds.H)*scale))
+						if bounds.Empty() || !bounds.In(view.Bounds()) {
+							t.Fatalf("invalid pairing image bounds %v", bounds)
+						}
+						gray := image.NewGray(image.Rect(0, 0, bounds.Dx(), bounds.Dy()))
+						draw.Draw(gray, gray.Bounds(), view, bounds.Min, draw.Src)
+						for _, earlier := range coatImages {
+							if bytes.Equal(earlier, gray.Pix) {
+								t.Fatal("different coats rendered identical grayscale pixels")
+							}
+						}
+						coatImages = append(coatImages, gray.Pix)
+						if err := tt.Click("完整指纹"); err != nil {
+							t.Fatal(err)
+						}
+						tt.Frame()
+						zeroGroups := 0
+						for _, text := range tt.Texts() {
+							if text == "0000" {
+								zeroGroups++
+							}
+						}
+						if zeroGroups != 7 || !tt.HasText(coat.suffix) {
+							t.Fatalf("expected seven 0000 groups and %s; texts=%v", coat.suffix, tt.Texts())
+						}
+					})
 				}
 
 				// 4. External channel retains IconChat and omits cat avatar / category / OS specs.

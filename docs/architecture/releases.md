@@ -375,7 +375,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Repository Markdown docs (`docs/**`, `AGENTS.md`, `README*.md`, `CONTRIBUTING.md`, `SECURITY.md`) and `tools/docscheck/**`, running `go run ./tools/docscheck`. |
 | Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles}.py`. Runs fast metadata/notes/branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py` and `gitcode_mirror_test.py`. |
 
-`tools/ci/pr_changes_test.py` verifies both the `pr-checks.yml` job classifier and the workflow `paths:` trigger matrix against representative PR file sets.
+`tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers defined by `paths` and `paths-ignore`. The trigger matrix covers release-only and mixed changes.
 
 The repository CodeQL workflow runs the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 

@@ -20,6 +20,10 @@ on:
         description: Optional previous Android tag for changelog comparison
         type: string
         default: ''
+      expected_source:
+        description: Optional exact release source SHA from the merged release PR
+        type: string
+        default: ''
       build_aab:
         description: Also build and sign a Google Play AAB
         type: boolean
@@ -60,7 +64,30 @@ jobs:
             echo 'error: publish_play requires build_aab=true' >&2
             exit 1
           fi
+      - name: Verify requested source is on the dispatched ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        run: |
+          if [[ -z "$EXPECTED_SOURCE" ]]; then
+            exit 0
+          fi
+          if [[ ! "$EXPECTED_SOURCE" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
+            exit 1
+          fi
+          if [[ "$EXPECTED_SOURCE" != "$GITHUB_SHA" ]]; then
+            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$EXPECTED_SOURCE...$GITHUB_SHA" \
+              --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
+            if [[ "$ancestor" != true ]]; then
+              echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
+              exit 1
+            fi
+          fi
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.expected_source || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: bindings/go.mod
@@ -79,6 +106,14 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate Android changelog for publication
+        if: inputs.publish
+        run: |
+          cfg=$(python3 -B tools/release/mobile.py config)
+          version=$(jq -er .android.version <<< "$cfg")
+          build=$(jq -er .android.build_number <<< "$cfg")
+          python3 -B tools/release/prepare_release.py validate-changelog \
+            --platform android --version "$version" --build-number "$build"
       - name: Set up Android SDK
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
         with:
@@ -235,7 +270,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ inputs.expected_source || github.sha }}
           persist-credentials: false
       - uses: actions/setup-python@v6
         with:
@@ -250,7 +285,7 @@ jobs:
       - name: Verify candidate checksums and source identity
         run: |
           (cd dist/candidate && sha256sum -c SHA256SUMS)
-          test "$(jq -er .source_sha dist/candidate/candidate.json)" = "$GITHUB_SHA"
+          test "$(jq -er .source_sha dist/candidate/candidate.json)" = "$(git rev-parse HEAD)"
       - name: Stage immutable GitHub Release draft
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -276,7 +311,6 @@ jobs:
           PYNOTES
           python3 -B tools/release/android_release.py github draft \
             --candidate dist/candidate/candidate.json \
-            --notes release/android-notes.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \
@@ -295,7 +329,6 @@ jobs:
         run: |
           python3 -B tools/release/android_release.py publish-r2 \
             --candidate dist/candidate/candidate.json \
-            --notes release/android-notes.json \
             --endpoint "$R2_ENDPOINT" \
             --admin "$RELEASE_ADMIN" \
             --channel "$CHANNEL" \
@@ -329,7 +362,6 @@ jobs:
           fi
           python3 -B tools/release/android_release.py github publish \
             --candidate dist/candidate/candidate.json \
-            --notes release/android-notes.json \
             --output dist/github-page \
             --channel "$CHANNEL" \
             --previous-tag "$PREVIOUS_TAG" \
@@ -350,6 +382,7 @@ jobs:
             dist/promotion.json
             dist/github-page/github-receipt.json
             dist/github-page/release-notes.md
+            dist/github-page/android-notes.json
             dist/github-page/SHA256SUMS.txt
           if-no-files-found: warn
 

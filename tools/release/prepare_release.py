@@ -19,6 +19,7 @@ ROOT = cli_release.ROOT
 REPO = "UniClipboard/UniClipboard"
 NPM = "https://registry.npmjs.org"
 PLATFORMS = ("desktop", "cli", "mobile", "android", "ios")
+CHANGELOG_PLATFORMS = ("desktop", "cli", "android", "ios")
 CHANNELS = ("alpha", "stable")
 BUILD_RE = r"[1-9][0-9]{0,8}"
 BRANCH_RE = re.compile(
@@ -36,22 +37,6 @@ PLACEHOLDER_MARKERS = (
     "No CLI artifacts found for this release.",
 )
 MAX_NOTE_CHARS = 4000
-NOTES_CONFIG = {
-    "mobile": {
-        "path": "release/android-notes.json",
-        "placeholder_en": "<!-- Replace with concise English release notes for Android/Mobile users. -->",
-        "placeholder_zh": "<!-- 替换为面向移动端用户的简洁中文更新说明。 -->",
-        "end_en": "All paired devices must use v2/v3.",
-        "end_zh": "所有配对设备需使用 v2/v3。",
-    },
-    "android": {
-        "path": "release/android-notes.json",
-        "placeholder_en": "<!-- Replace with concise English release notes for Android users. -->",
-        "placeholder_zh": "<!-- 替换为面向 Android 用户的简洁中文更新说明。 -->",
-        "end_en": "All paired devices must use v2/v3.",
-        "end_zh": "所有配对设备需使用 v2/v3。",
-    },
-}
 
 
 def parse_version(raw):
@@ -212,37 +197,31 @@ def existing_product_builds(tags, releases, product, version=None):
     return builds
 
 
-def select_previous_tag(platform, channel, version, build_number, tags, releases, cwd):
+def select_previous_tag(platform, channel, version, build_number, tags, releases, cwd, metadata_path):
     published_tags = {
         r["tag_name"]: r
         for r in releases
         if not r.get("draft", False) and r.get("tag_name")
     }
-    products = (
-        ("android", "ios") if platform == "mobile" else (platform,)
-    )
     candidates = []
     seen = set()
     for tag in list(published_tags.keys()) + list(tags):
         if tag in seen:
             continue
         seen.add(tag)
-        for product in products:
-            matched = product_tag_match(tag, product)
-            if not matched:
-                continue
-            rel = published_tags.get(tag)
-            if rel is not None and rel.get("draft", False):
-                continue
-            if (
-                platform == "desktop"
-                and channel == "stable"
-                and (rel is None or rel.get("prerelease", True))
-            ):
-                continue
-            ver, bld = matched
-            if (semver_tuple(ver), bld) < (semver_tuple(version), build_number):
-                candidates.append((semver_tuple(ver), bld, tag, f"{ver}-build.{bld}"))
+        matched = product_tag_match(tag, platform)
+        if not matched:
+            continue
+        rel = published_tags.get(tag)
+        if (
+            platform == "desktop"
+            and channel == "stable"
+            and (rel is None or rel.get("prerelease", True))
+        ):
+            continue
+        ver, bld = matched
+        if (semver_tuple(ver), bld) < (semver_tuple(version), build_number):
+            candidates.append((semver_tuple(ver), bld, tag, f"{ver}-build.{bld}"))
 
     if candidates:
         candidates.sort(key=lambda item: (item[0], item[1]))
@@ -259,6 +238,22 @@ def select_previous_tag(platform, channel, version, build_number, tags, releases
             v1_candidates.sort(key=lambda item: item[0])
             _, prev_tag, prev_ver = v1_candidates[-1]
             return prev_tag, prev_ver
+
+    if platform == "ios":
+        # App Store Connect uploads do not create Git tags. Use the last iOS
+        # preparation commit, including the legacy combined Markdown layout.
+        prior = mobile_release.mobile_metadata("ios", metadata_path)
+        prior_version, prior_build = prior["version"], prior["build_number"]
+        if (semver_tuple(prior_version), prior_build) < (semver_tuple(version), build_number):
+            for product in ("ios", "mobile"):
+                en, zh = changelog_paths(product, prior_version, prior_build)
+                if (Path(cwd) / en).is_file() and (Path(cwd) / zh).is_file():
+                    commit = run_git(
+                        ["log", "-1", "--diff-filter=A", "--format=%H", "--", en.as_posix()],
+                        cwd=cwd,
+                    )
+                    if commit:
+                        return commit, f"{prior_version}-build.{prior_build}"
 
     root_commit = run_git(["rev-list", "--max-parents=0", "HEAD"], cwd=cwd).splitlines()[
         0
@@ -348,6 +343,10 @@ def changelog_paths(platform, version, build_number):
     return base / f"{stem}.md", base / f"{stem}.zh.md"
 
 
+def changelog_products(platform):
+    return ("android", "ios") if platform == "mobile" else (platform,)
+
+
 def write_github_output(path, values):
     with Path(path).open("a", encoding="utf-8") as stream:
         for key, value in values.items():
@@ -375,18 +374,9 @@ def cmd_plan(args):
         releases,
         npm_cli_builds,
     )
-    prev_tag, prev_version = select_previous_tag(
-        args.platform,
-        args.channel,
-        version,
-        build_number,
-        tags,
-        releases,
-        args.repo_root,
-    )
-    cl_en, cl_zh = changelog_paths(args.platform, version, build_number)
     identity = f"v{version}-build.{build_number}"
     branch = f"release/{args.platform}-{args.channel}-{identity}"
+    products = changelog_products(args.platform)
 
     plan = {
         "platform": args.platform,
@@ -395,16 +385,22 @@ def cmd_plan(args):
         "build_number": build_number,
         "identity": identity,
         "branch": branch,
-        "previous_tag": prev_tag,
-        "previous_version": prev_version,
-        "range_expression": f"{prev_tag}..HEAD",
-        "changelog_en": cl_en.as_posix(),
-        "changelog_zh": cl_zh.as_posix(),
-        "android_notes": "release/android-notes.json"
-        if args.platform in ("mobile", "android")
-        else "",
+        "changelog_files": "\n".join(
+            path.as_posix()
+            for product in products
+            for path in changelog_paths(product, version, build_number)
+        ),
         "needs_acceptance": "true" if needs_acceptance else "false",
     }
+    for index, product in enumerate(products):
+        prev_tag, prev_version = select_previous_tag(
+            product, args.channel, version, build_number, tags, releases,
+            args.repo_root, metadata_path,
+        )
+        prefix = "ios_" if index else ""
+        plan[prefix + "previous_tag"] = prev_tag
+        plan[prefix + "previous_version"] = prev_version
+        plan[prefix + "range_expression"] = f"{prev_tag}..HEAD"
 
     if args.json_output:
         cli_release.save(args.json_output, plan)
@@ -516,39 +512,13 @@ def cmd_init_changelog(args):
     build_number = int(args.build_number)
     release_date = args.date or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
     root = Path(args.repo_root)
-    en_rel, zh_rel = changelog_paths(args.platform, version, build_number)
-    en_path = root / en_rel
-    zh_path = root / zh_rel
-    en_path.parent.mkdir(parents=True, exist_ok=True)
-    if not en_path.exists():
-        en_path.write_bytes(
-            english_skeleton(args.platform, version, build_number, release_date).encode(
-                "utf-8"
-            )
-        )
-    if not zh_path.exists():
-        zh_path.write_bytes(
-            chinese_skeleton(args.platform, version, build_number, release_date).encode(
-                "utf-8"
-            )
-        )
-    notes_cfg = NOTES_CONFIG.get(args.platform)
-    if notes_cfg:
-        notes_path = root / notes_cfg["path"]
-        notes_path.parent.mkdir(parents=True, exist_ok=True)
-        notes_path.write_bytes(
-            (
-                json.dumps(
-                    {
-                        "en": notes_cfg["placeholder_en"],
-                        "zh": notes_cfg["placeholder_zh"],
-                    },
-                    ensure_ascii=False,
-                    indent=2,
-                )
-                + "\n"
-            ).encode("utf-8")
-        )
+    for product in changelog_products(args.platform):
+        paths = changelog_paths(product, version, build_number)
+        for relative, skeleton in zip(paths, (english_skeleton, chinese_skeleton), strict=True):
+            path = root / relative
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                path.write_bytes(skeleton(product, version, build_number, release_date).encode("utf-8"))
 
 
 def changelog_body(content, path, version, build_number, platform):
@@ -567,9 +537,20 @@ def changelog_body(content, path, version, build_number, platform):
     return body
 
 
+def strip_changelog_heading_markers(body):
+    return re.sub(r"^### +", "", body, flags=re.MULTILINE)
+
+
 def validate_desktop_note_size(body, path):
     if len(body.encode("utf-16-le")) // 2 > MAX_NOTE_CHARS:
         raise ValueError(f"changelog file {path} exceeds {MAX_NOTE_CHARS} characters")
+
+
+def validate_note_size(platform, body, path):
+    if platform in ("desktop", "android"):
+        validate_desktop_note_size(body, path)
+    if platform == "ios" and len(body.encode("utf-8")) > MAX_NOTE_CHARS:
+        raise ValueError(f"changelog file {path} exceeds {MAX_NOTE_CHARS} UTF-8 bytes")
 
 
 def assert_finalized_markdown(path, version, build_number, platform):
@@ -578,41 +559,20 @@ def assert_finalized_markdown(path, version, build_number, platform):
     body = changelog_body(
         path.read_text(encoding="utf-8"), path, version, build_number, platform
     )
-    if platform == "desktop":
-        validate_desktop_note_size(body, path)
+    validate_note_size(platform, body, path)
+    return body
 
 
-def assert_finalized_notes_json(path):
-    if not path.is_file():
-        raise ValueError(f"missing notes file: {path}")
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict) or set(data.keys()) != {"en", "zh"}:
-        raise ValueError(f"{path} must contain exact keys 'en' and 'zh'")
-    for lang in ("en", "zh"):
-        text = data[lang]
-        if not isinstance(text, str) or not text.strip():
-            raise ValueError(f"{path} '{lang}' must be a non-empty string")
-        if len(text) > MAX_NOTE_CHARS:
-            raise ValueError(
-                f"{path} '{lang}' exceeds {MAX_NOTE_CHARS} characters"
-            )
-        for marker in PLACEHOLDER_MARKERS:
-            if marker in text:
-                raise ValueError(
-                    f"{path} '{lang}' contains forbidden marker {marker!r}"
-                )
+def validate_changelogs(root, platform, version, build_number):
+    for product in changelog_products(platform):
+        for path in changelog_paths(product, version, build_number):
+            assert_finalized_markdown(Path(root) / path, version, build_number, product)
 
 
 def cmd_validate_changelog(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
-    root = Path(args.repo_root)
-    en_rel, zh_rel = changelog_paths(args.platform, version, build_number)
-    assert_finalized_markdown(root / en_rel, version, build_number, args.platform)
-    assert_finalized_markdown(root / zh_rel, version, build_number, args.platform)
-    notes_cfg = NOTES_CONFIG.get(args.platform)
-    if notes_cfg:
-        assert_finalized_notes_json(root / notes_cfg["path"])
+    validate_changelogs(args.repo_root, args.platform, version, build_number)
 
 
 def cmd_render_prompt(args):
@@ -624,11 +584,9 @@ def cmd_render_prompt(args):
     scope_hints = {
         "desktop": "Desktop app (macOS/Windows/Linux GUI, Quick Panel, tray, updater, sync UX, and bundled CLI/service behavior noticeable to desktop users).",
         "cli": "Standalone CLI and headless daemon (`unic`, `unicd`, `uniclip`, CLI flags, migration, npm package behavior).",
-        "mobile": "Mobile apps for Android and iOS (`app/expo/`, mobile sync, Share/Keyboard extensions, mobile migration).",
         "android": "Android app (`app/expo/` Android behavior, mobile sync, Android migration and sharing).",
         "ios": "iOS app (`app/expo/` iOS behavior, Share Extension, Keyboard Extension, mobile sync, iOS migration).",
     }
-    notes_cfg = NOTES_CONFIG.get(args.platform)
     replacements = {
         "{{PLATFORM}}": args.platform,
         "{{PLATFORM_SCOPE}}": scope_hints[args.platform],
@@ -643,13 +601,6 @@ def cmd_render_prompt(args):
         "{{RELEASE_DATE}}": release_date,
         "{{CHANGELOG_EN}}": en_rel.as_posix(),
         "{{CHANGELOG_ZH}}": zh_rel.as_posix(),
-        "{{IS_DESKTOP}}": "true" if args.platform == "desktop" else "false",
-        "{{HAS_NOTES_JSON}}": "true" if notes_cfg else "false",
-        "{{NOTES_JSON_PATH}}": notes_cfg["path"]
-        if notes_cfg
-        else "(not applicable for this platform)",
-        "{{NOTES_END_EN}}": notes_cfg["end_en"] if notes_cfg else "",
-        "{{NOTES_END_ZH}}": notes_cfg["end_zh"] if notes_cfg else "",
     }
     rendered = template
     for token, value in replacements.items():
@@ -745,12 +696,7 @@ def cmd_parse_branch(args):
                     f"products.{platform} identity does not match release branch"
                 )
 
-        en_rel, zh_rel = changelog_paths(platform, version, build_number)
-        assert_finalized_markdown(root / en_rel, version, build_number, platform)
-        assert_finalized_markdown(root / zh_rel, version, build_number, platform)
-        notes_cfg = NOTES_CONFIG.get(platform)
-        if notes_cfg:
-            assert_finalized_notes_json(root / notes_cfg["path"])
+        validate_changelogs(root, platform, version, build_number)
 
     dispatches = dispatch_plan(info["platform"], info["channel"])
     track = "production" if info["channel"] == "stable" else "internal"
@@ -802,7 +748,7 @@ def main():
 
     p = sub.add_parser("render-prompt")
     p.add_argument("--template", default=str(ROOT / ".github/prompts/prepare-release-changelog.codex.md"))
-    p.add_argument("--platform", choices=PLATFORMS, required=True)
+    p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
     p.add_argument("--channel", choices=CHANNELS, required=True)
     p.add_argument("--version", required=True)
     p.add_argument("--build-number", required=True)

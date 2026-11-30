@@ -14,6 +14,7 @@ on:
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
+      - 'e2e/release/ios_testflight_notes.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -37,6 +38,7 @@ on:
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
+      - 'e2e/release/ios_testflight_notes.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -78,6 +80,16 @@ jobs:
       - name: Test mobile delivery tooling
         run: |
           python3 -m pip install -r tools/release/requirements.txt
-          python3 e2e/release/mobile_delivery_test.py
+          python3 e2e/release/mobile_delivery_test.py --output "$RUNNER_TEMP/mobile-delivery-e2e"
+      - name: Test TestFlight notes delivery
+        run: python3 e2e/release/ios_testflight_notes.py --receipt "$RUNNER_TEMP/ios-testflight-notes-e2e.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mobile-release-e2e-attempt-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/mobile-delivery-e2e/
+            ${{ runner.temp }}/ios-testflight-notes-e2e*.json
+          if-no-files-found: ignore
       - name: Test GitCode mirror tooling
         run: python3 -m unittest e2e/release/gitcode_mirror_test.py

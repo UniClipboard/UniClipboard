@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Fixture E2E tests for Android APK/R2/FlareRelease/GitHub delivery and iOS ASC profile fetching."""
 
+import argparse
 import base64
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -24,9 +25,9 @@ import mobile  # noqa: E402
 
 def make_fake_apk(path: Path, abis=("arm64-v8a",)):
     with zipfile.ZipFile(path, "w") as zf:
-        zf.writestr("AndroidManifest.xml", b"binary-manifest-placeholder")
+        zf.writestr(zipfile.ZipInfo("AndroidManifest.xml"), b"binary-manifest-placeholder")
         for abi in abis:
-            zf.writestr(f"lib/{abi}/libunic.so", b"\x7fELF-placeholder-" + abi.encode())
+            zf.writestr(zipfile.ZipInfo(f"lib/{abi}/libunic.so"), b"\x7fELF-placeholder-" + abi.encode())
 
 
 def write_executable(path: Path, body: str):
@@ -34,7 +35,7 @@ def write_executable(path: Path, body: str):
     path.chmod(path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
 
-def test_mobile_candidate_apk(temp: Path):
+def test_mobile_candidate_apk(temp: Path, source_sha: str):
     meta = temp / "products.toml"
     meta.write_text(
         'schema = 1\n'
@@ -88,7 +89,7 @@ def test_mobile_candidate_apk(temp: Path):
         require_v3_rotation_from=legacy_sha,
         metadata_path=meta,
         published_at="2026-11-26T08:00:00Z",
-        source_sha="a" * 40,
+        source_sha=source_sha,
         fixture=True,
     )
     data = json.loads(cand_json.read_text(encoding="utf-8"))
@@ -141,9 +142,23 @@ def test_mobile_candidate_apk(temp: Path):
     return cand_json, apk
 
 
-def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
-    notes = temp / "android-notes.json"
-    notes.write_text(json.dumps({"en": "Alpha English notes", "zh": "Alpha 中文说明"}), encoding="utf-8")
+def commit_fixture_source(root: Path, message: str) -> str:
+    subprocess.run(["git", "-c", "core.autocrlf=false", "add", "--all"], cwd=root, check=True)
+    subprocess.run(
+        ["git", "-c", "user.name=Release Fixture", "-c", "user.email=fixture@example.invalid",
+         "commit", "--quiet", "--no-gpg-sign", "-m", message],
+        cwd=root,
+        env={**os.environ, "GIT_AUTHOR_DATE": "2026-11-26T08:00:00Z", "GIT_COMMITTER_DATE": "2026-11-26T08:00:00Z"},
+        check=True,
+    )
+    return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+
+
+def test_android_delivery_end_to_end(
+    temp: Path, cand_json: Path, apk: Path, source_root: Path, rejected_sha: str, expected_notes: dict,
+):
+    candidate = json.loads(cand_json.read_text(encoding="utf-8"))
+    source_sha = candidate["source_sha"]
 
     objects: dict[str, bytes] = {}
     registrations: list[dict] = []
@@ -358,24 +373,53 @@ def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
         gh_out = temp / "gh-page"
         pub_receipt = temp / "publication.json"
         pro_receipt = temp / "promotion.json"
+        rejected_candidate = cand_json.with_name("missing-translation.json")
+        rejected_candidate.write_text(json.dumps({**candidate, "source_sha": rejected_sha}), encoding="utf-8")
+        draft_command = [
+            sys.executable, str(ROOT / "tools/release/android_release.py"),
+            "github", "draft",
+            "--source-root", str(source_root),
+            "--output", str(gh_out),
+            "--channel", "alpha",
+            "--api-base", base,
+            "--fixture",
+        ]
+
+        # A later source has a missing Chinese Markdown file, even though a working-tree copy exists.
+        rejected = subprocess.run(
+            draft_command + ["--candidate", str(rejected_candidate)],
+            capture_output=True, text=True, env=env,
+        )
+        assert rejected.returncode != 0 and "missing Android changelog" in rejected.stderr, rejected.stderr
+        assert not git_refs and not releases and not assets
 
         # 1. Stage GitHub draft
         subprocess.run(
-            [
-                sys.executable, str(ROOT / "tools/release/android_release.py"),
-                "github", "draft",
-                "--candidate", str(cand_json),
-                "--notes", str(notes),
-                "--output", str(gh_out),
-                "--channel", "alpha",
-                "--api-base", base,
-                "--fixture",
-            ],
+            draft_command + ["--candidate", str(cand_json)],
             check=True,
             env=env,
         )
         assert releases[0]["draft"] is True
         assert releases[0]["prerelease"] is True
+        expected_paths = "release/changelogs/android/v3.0.0-build.205"
+        for suffix in (".md", ".zh.md"):
+            assert f"/blob/{source_sha}/{expected_paths}{suffix}" in releases[0]["body"]
+        assert all(note in releases[0]["body"] for note in expected_notes.values())
+        assert "<summary>中文变更日志</summary>" in releases[0]["body"]
+        assert "Decoy" not in releases[0]["body"]
+        notes_asset = next(a for a in assets.values() if a["name"] == "android-notes.json")
+        expected_updater_notes = {
+            language: body.removeprefix("### ") for language, body in expected_notes.items()
+        }
+        assert json.loads(notes_asset["bytes"]) == expected_updater_notes
+        release_context = json.loads((gh_out / "release-page.json").read_text(encoding="utf-8"))
+        assert release_context["notes_sha256"] == hashlib.sha256(notes_asset["bytes"]).hexdigest()
+
+        # A retry reuses the draft and its exact attachment bytes.
+        draft_assets = {a["name"]: (a["id"], a["digest"]) for a in assets.values()}
+        subprocess.run(draft_command + ["--candidate", str(cand_json)], check=True, env=env)
+        assert len(releases) == 1
+        assert {a["name"]: (a["id"], a["digest"]) for a in assets.values()} == draft_assets
 
         # 2. Publish APK to R2 + register with FlareRelease
         subprocess.run(
@@ -383,7 +427,7 @@ def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "publish-r2",
                 "--candidate", str(cand_json),
-                "--notes", str(notes),
+                "--source-root", str(source_root),
                 "--endpoint", base,
                 "--admin", base,
                 "--public", base,
@@ -398,6 +442,9 @@ def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
         assert pub["status"] == "available"
         assert "artifacts/android/3.0.0/build.205/" + apk.name in objects
         assert "artifacts/android/3.0.0/build.205/publication.json" in objects
+        assert len(registrations) == 1
+        assert registrations[0]["notes"] == expected_updater_notes
+        assert registrations[0]["source"] == source_sha
 
         # 3. Promote android/alpha and verify public feed read-back
         subprocess.run(
@@ -425,7 +472,7 @@ def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
                 sys.executable, str(ROOT / "tools/release/android_release.py"),
                 "github", "publish",
                 "--candidate", str(cand_json),
-                "--notes", str(notes),
+                "--source-root", str(source_root),
                 "--output", str(gh_out),
                 "--channel", "alpha",
                 "--publication", str(pub_receipt),
@@ -444,6 +491,22 @@ def test_android_delivery_end_to_end(temp: Path, cand_json: Path, apk: Path):
             "android-notes.json",
             "release-page.json",
             "SHA256SUMS.txt",
+        }
+        checksums = next(a["bytes"].decode() for a in assets.values() if a["name"] == "SHA256SUMS.txt")
+        assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
+        return {
+            "source_sha": source_sha,
+            "fixture_head_sha": rejected_sha,
+            "checks": [
+                "missing committed translation rejected before GitHub writes",
+                "GitHub page and links use the candidate commit",
+                "GitHub retry reuses exact draft attachments",
+                "FlareRelease registration uses both candidate Markdown bodies",
+                "Published GitHub checksums cover the registered changelog",
+            ],
+            "missing_translation_stderr": rejected.stderr.strip(),
+            "github": json.loads((gh_out / "github-receipt.json").read_text(encoding="utf-8")),
+            "notes_sha256": release_context["notes_sha256"],
         }
     finally:
         server.shutdown()
@@ -587,11 +650,43 @@ def test_ios_asc_profiles(temp: Path):
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--output", type=Path, help="Write the verified fixture receipt and its SHA256SUMS")
+    args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="unic-mobile-release-e2e-") as temporary:
         temp = Path(temporary)
-        cand_json, apk = test_mobile_candidate_apk(temp)
-        test_android_delivery_end_to_end(temp, cand_json, apk)
+        source_root = temp / "source"
+        source_root.mkdir()
+        subprocess.run(["git", "init", "--quiet"], cwd=source_root, check=True)
+        notes = {"en": "### Features\n\n- Alpha Android notes.", "zh": "### 新功能\n\n- Android 中文说明。"}
+        changelogs = source_root / "release/changelogs"
+        for product in ("android", "ios"):
+            (changelogs / product).mkdir(parents=True)
+            for language, suffix in (("en", ".md"), ("zh", ".zh.md")):
+                body = notes[language] if product == "android" else "- Decoy iOS notes."
+                (changelogs / product / ("v3.0.0-build.205" + suffix)).write_text(
+                    f"## v3.0.0-build.205 ({product}) - 2026-11-26\n\n{body}\n", encoding="utf-8",
+                )
+        (source_root / "release/android-notes.json").write_text(
+            '{"en":"Decoy JSON","zh":"Decoy JSON"}', encoding="utf-8",
+        )
+        source_sha = commit_fixture_source(source_root, "Prepare separate mobile changelogs")
+        en_path = changelogs / "android/v3.0.0-build.205.md"
+        zh_path = changelogs / "android/v3.0.0-build.205.zh.md"
+        en_path.write_text(en_path.read_text(encoding="utf-8").splitlines()[0] + "\n\n- Decoy HEAD.\n", encoding="utf-8")
+        zh_path.unlink()
+        rejected_sha = commit_fixture_source(source_root, "Remove Android translation from later revision")
+        zh_path.write_text("## v3.0.0-build.205 (android) - 2026-11-26\n\n- Decoy working-tree translation.\n", encoding="utf-8")
+        cand_json, apk = test_mobile_candidate_apk(temp, source_sha)
+        android_receipt = test_android_delivery_end_to_end(temp, cand_json, apk, source_root, rejected_sha, notes)
         test_ios_asc_profiles(temp)
+    if args.output:
+        args.output.mkdir(parents=True, exist_ok=True)
+        receipt = args.output / "mobile-delivery.json"
+        receipt.write_text(json.dumps({"status": "passed", "android": android_receipt, "ios_profiles": "passed"}, indent=2) + "\n", encoding="utf-8")
+        (args.output / "SHA256SUMS").write_text(
+            hashlib.sha256(receipt.read_bytes()).hexdigest() + "  mobile-delivery.json\n", encoding="utf-8",
+        )
     print("PASS: mobile release fixture tests (Android APK/R2/FlareRelease/GitHub + iOS ASC profiles)")
 
 

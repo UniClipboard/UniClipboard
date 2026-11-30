@@ -20,9 +20,21 @@ UNIC_HOME=/absolute/private/state unicd
 You must complete [initial setup](./installation#initial-setup) on the data directory before use, e.g. `UNIC_HOME=/absolute/private/state unic init` (or `unic init --json` / `unic migrate --initialize-empty --json` in scripts).
 </Callout>
 
+## Start at User Login
+
+```sh
+unic daemon autostart enable
+unic daemon autostart status --json
+unic daemon autostart disable
+```
+
+Initialize the profile first with `unic init`. Use `--profile NAME` to select a named profile. Run `enable` again after moving the installation. Run `unic daemon start` to start syncing in the current session.
+
+This feature uses a user LaunchAgent on macOS, a systemd user service on Linux, or a user logon task on Windows. It needs no administrator privileges. The Linux systemd user manager controls when its user session starts. Disabling startup leaves the current service and all profile data in place.
+
 ## Managing with a Service Manager
 
-Release packages do not ship service manager unit files; configure them yourself. Example systemd user service (adjust paths for your installation):
+For a separately managed Linux deployment, use a systemd unit with your preferred service policy. Use one service manager entry per profile. This example uses the current user's systemd manager.
 
 ```ini
 # ~/.config/systemd/user/unicd.service
@@ -66,7 +78,7 @@ UNIC_HOME=/tmp/unicB unicd &
 
 ## Coexisting with Desktop
 
-When the Desktop tray app starts, if a standalone `unicd` is already running, it adopts that service without stopping it; quitting Desktop also leaves that service running. If a temporary `unic`-managed service is currently running, Desktop refuses to start—retry after the command finishes.
+If standalone `unicd` is already running for the selected profile, Desktop connects to it. If Desktop starts first while CLI login startup is enabled, Desktop starts a standalone service. Quitting Desktop leaves that service running in either case. If a temporary `unic`-managed service is running, retry Desktop startup after the command finishes.
 
 ## Configuration and Logs
 
@@ -82,6 +94,5 @@ enabled = false
 
 ## Known Limitations
 
-- Release packages do not include signed installers or service manager registration.
 - Whether the service continues running after logging out depends on your service manager.
 - Process-level acceptance runs on the host platform only; native clipboard acceptance on macOS, Windows, and Linux is tracked separately.

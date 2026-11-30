@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"os"
@@ -11,18 +13,109 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/uniclipboard/unic/internal/servicelifecycle"
-
-	"github.com/uniclipboard/unic/app/service/internal/server"
-
 	"github.com/uniclipboard/unic/app/service/internal/host"
+	"github.com/uniclipboard/unic/app/service/internal/server"
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/climigration"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
+	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
 // Production service entry. No graphical runtime is loaded.
-func runDaemon(mode servicelifecycle.Mode) error {
+func runDaemon(mode servicelifecycle.Mode, login bool) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if !login {
+		return serveDaemon(ctx, mode, cancel, func() {})
+	}
+	dir, err := paths.CanonicalDir()
+	if err != nil {
+		return err
+	}
+	sock, err := paths.ResolveSocket()
+	if err != nil {
+		return err
+	}
+	startup, stopStartup := context.WithTimeout(ctx, 30*time.Second)
+	defer stopStartup()
+	for {
+		unlock, err := acquireLoginService(startup, dir, sock)
+		if err != nil || unlock == nil {
+			return err
+		}
+		err = serveDaemon(ctx, mode, cancel, func() {
+			unlock()
+			unlock = nil
+			stopStartup()
+		})
+		if unlock == nil {
+			return err
+		}
+		unlock()
+		var engineError *engine.Error
+		if !errors.As(err, &engineError) || engineError.Code != engine.CodeInUse {
+			return err
+		}
+		// A previous generation may have closed its listener while Engine
+		// still holds the directory lock. Keep its shutdown undisturbed.
+		select {
+		case <-startup.Done():
+			return fmt.Errorf("wait for the unicd state directory: %w", startup.Err())
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// acquireLoginService holds the shared profile transition until this daemon
+// starts listening. An existing persistent instance already satisfies login.
+func acquireLoginService(startup context.Context, dir, sock string) (func(), error) {
+	if err := climigration.Required(dir); err != nil {
+		return nil, err
+	}
+	unlock, err := servicelaunch.LockContext(startup, dir)
+	if err != nil {
+		return nil, err
+	}
+	client := api.NewClient(sock)
+	var exists bool
+	err = servicelaunch.Wait(startup, func() (bool, error) {
+		probe, done := context.WithTimeout(startup, time.Second)
+		instance, err := client.Service(probe)
+		done()
+		if errors.Is(err, api.ErrNoDaemon) {
+			return true, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if instance.Directory != dir {
+			return false, errors.New("local service belongs to a different profile")
+		}
+		switch instance.Mode {
+		case servicelifecycle.ModeStandalone, servicelifecycle.ModeDesktop:
+			exists = !instance.Retiring
+			return exists, nil
+		case servicelifecycle.ModeCLITemporary:
+			return false, nil
+		default:
+			return false, errors.New("unrecognized local service mode")
+		}
+	})
+	if err != nil || exists {
+		unlock()
+		if err != nil {
+			return nil, fmt.Errorf("inspect unicd for login startup: %w", err)
+		}
+		return nil, nil
+	}
+	return unlock, nil
+}
+
+func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context.CancelFunc, ready func()) error {
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -43,8 +136,6 @@ func runDaemon(mode servicelifecycle.Mode) error {
 	if err != nil {
 		return err
 	}
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer cancel()
 	var generation [16]byte
 	if _, err := rand.Read(generation[:]); err != nil {
 		return err
@@ -104,6 +195,7 @@ func runDaemon(mode servicelifecycle.Mode) error {
 	daemonTestRoutes(ctx, mux, n, sock)
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	go func() { <-ctx.Done(); retireHold(); _ = server.Close() }()
+	ready()
 	err = server.Serve(ln)
 	if err == http.ErrServerClosed {
 		return nil

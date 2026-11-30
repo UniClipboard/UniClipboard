@@ -13,6 +13,7 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
@@ -75,7 +76,10 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		} else if !errors.Is(err, api.ErrNoDaemon) {
 			return nil, fmt.Errorf("inspect existing unicd: %w", err)
 		} else {
-			process, startErr := startProcess(startupCtx, dir, socket, executable, true)
+			// When the CLI login entry is enabled, Desktop can be the first
+			// launcher. Start a standalone service so that a later login
+			// entry can share it and Desktop Quit leaves it running.
+			process, startErr := startProcess(startupCtx, dir, socket, executable, !cliLoginEnabled(startupCtx, dir, socket))
 			var exit *exec.ExitError
 			if !errors.As(startErr, &exit) || exit.ExitCode() != servicelifecycle.ExitDirectoryInUse {
 				return process, startErr
@@ -91,6 +95,16 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		case <-timer.C:
 		}
 	}
+}
+
+func cliLoginEnabled(ctx context.Context, dir, socket string) bool {
+	if socket != filepath.Join(dir, "unic.sock") {
+		return false
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	registration, err := serviceautostart.Inspect(check, dir)
+	return err == nil && registration.Enabled
 }
 
 // Start serializes launcher transitions for one state directory.
@@ -227,6 +241,20 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 
 // Done closes when the child terminates, including after an ownership release.
 func (p *Process) Done() <-chan struct{} { return p.done }
+
+// StopOnExit serializes Desktop exit with CLI login registration and startup.
+// It preserves the owned generation if CLI login startup is enabled.
+func (p *Process) StopOnExit(ctx context.Context) error {
+	unlock, err := servicelaunch.LockContext(ctx, p.instance.Directory)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	if cliLoginEnabled(ctx, p.instance.Directory, p.socket) {
+		return p.Detach(ctx)
+	}
+	return p.Stop()
+}
 
 // Detach releases this exact owned generation without restarting Engine. The
 // exclusive pipe carries one fixed marker and EOF. Repeated calls only query

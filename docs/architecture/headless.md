@@ -11,6 +11,7 @@ paths:
   - internal/releaseinfo
   - internal/servicelifecycle
   - internal/servicelaunch
+  - internal/serviceautostart
   - app/desktop/internal/lifecycle
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
@@ -82,6 +83,8 @@ A manual no-argument Desktop launch always opens or activates the GUI. In normal
 `unic device list --refresh` requests a bounded connection check before printing the device list. Desktop can request the same check for all devices or one selected device. See the [local service contract](../contracts/local-service-contract.md#device-connection-refresh) for both routes.
 
 ## Command surface and temporary transfer
+
+`unic daemon autostart enable|status|disable` manages the selected profile's user login entry for standalone `unicd`. It uses a macOS LaunchAgent, a Linux systemd user service, or a Windows Task Scheduler logon task. The entry stores the absolute installed executable and canonical profile directory. Enabling requires a completed CLI initialization, a valid configuration and the profile's default socket. Enabling and disabling apply to future logins. Status reports registration, enablement, the target executable and current service health separately. See [CLI login startup](../../app/service/README.md#login-startup).
 
 The CLI is organized by user intent with grouped top-level help, uniform per-command `-h`/`--help`, and global flags `-p`/`--profile NAME` and `--json`. `unic init` initializes a profile for first use. `unic daemon start|stop|restart|status|logs` manages a standalone background `unicd`. `unic status` probes the active profile read-only without launching a temporary service. `unic send` (`s`) and `unic recv` (`r`) move content. `unic history` (`h`) browses it. `unic device` holds pairing, trust, renaming, and suggestions. `unic channel` manages external clipboard channels. `unic cloud` manages UniClipboard Cloud account sign-in (`login`/`status`/`logout`). `unic profile`, `unic doctor`, `unic completion`, `unic config`, `unic plugin`, `unic migrate`, and `unic dev` provide profile, diagnostic, shell-completion, and management operations. Old command names are removed without aliases.
 
@@ -194,6 +197,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |
 | `internal/servicelifecycle` | Generation, lifetime mode, usage leases and owner EOF detection |
 | `internal/servicelaunch` | Sibling resolution, transition lock, detached process setup and readiness wait shared by launchers |
+| `internal/serviceautostart` | Profile-scoped user login registration and OS status |
 | `app/service/cmd/unic/session.go` | CLI service acquisition, launch, release and lazy request transport |
 | `app/service/cmd/unic/requirements.go` | Leaf command requirement catalog, word aliases and help |
 | `app/service/internal/host/transfer.go` | Temporary transfer: offer, pull, ticket resolution, placement into the received pipeline |
@@ -251,9 +255,11 @@ The tray's Open main window command starts or activates the GUI. Normal GUI clos
 
 `unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
-The launcher resolves `unicd` beside its executable. A profile transition lock serializes service acquisition. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service, the tray starts `unicd --desktop-owned`, verifies PID, directory and ownership mode, and retains the exclusive stdin lifetime pipe. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
+The launcher resolves `unicd` beside its executable. The profile transition lock serializes service acquisition by Desktop, CLI commands and the CLI login entry. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service and an enabled CLI login entry, Desktop starts standalone `unicd`. The CLI login entry then reuses that generation if it starts later. Otherwise Desktop starts `unicd --desktop-owned` and retains the exclusive stdin lifetime pipe. The launcher verifies PID, directory and ownership mode. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 
 Lightweight GUI close transfers a tray-owned service to standalone ownership without restarting it. The tray writes the strict release command and closes its exclusive owner pipe. The service requires the exact command followed by EOF before changing ownership; ordinary EOF still cancels a desktop-owned service. The tray uses existing `GET /v1/service` to confirm the same generation, PID and directory now report `standalone`. It then drops its owned-service handle. An uncertain acknowledgement is resolved by querying that generation, never by stopping or restarting the service. A previously borrowed standalone service needs no transfer.
+
+Desktop also releases the owned generation on exit if CLI login startup was enabled while the desktop service was running.
 
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix endpoints are owner-only sockets in a private per-user runtime directory. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 

@@ -186,7 +186,7 @@ func requiresInitialization(leafName string) bool {
 	switch leafName {
 	case "init", "migrate", "doctor", "completion",
 		"profile", "profile list", "profile path",
-		"daemon status", "daemon stop", "daemon logs",
+		"daemon status", "daemon stop", "daemon logs", "daemon autostart",
 		"config path", "dev logs export":
 		return false
 	}

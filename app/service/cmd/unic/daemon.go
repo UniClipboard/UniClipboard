@@ -34,6 +34,7 @@ Commands:
   restart [--json]                Restart standalone unicd
   status [--json]                 Show daemon state without starting a service
   logs [-n LINES] [-f|--follow]   Show daemon log output
+  autostart enable|status|disable  Manage unicd startup at user login
 
 Examples:
   unic daemon start
@@ -48,6 +49,8 @@ func runDaemonCmd(ctx context.Context, sub string, args []string, asJSONDefault 
 		return nil
 	}
 	switch sub {
+	case "autostart":
+		return runAutostart(ctx, args, asJSONDefault)
 	case "help":
 		fmt.Print(daemonUsage)
 		return nil
@@ -68,6 +71,8 @@ func runDaemonCmd(ctx context.Context, sub string, args []string, asJSONDefault 
 
 func printDaemonSubHelp(sub string) {
 	switch sub {
+	case "autostart":
+		fmt.Print(autostartUsage)
 	case "start":
 		fmt.Print("Usage: unic daemon start [--foreground] [--json]\n\nStart the background unicd service for the active profile.\nUse --foreground to keep unicd attached to the current terminal.\n")
 	case "stop":

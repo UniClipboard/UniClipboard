@@ -52,6 +52,7 @@ var catalog = []leaf{
 	{Name: "daemon restart", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon status", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon logs", Requirement: reqLocal, Completion: doneNone},
+	{Name: "daemon autostart", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
 
 	{Name: "profile list", Aliases: []string{"ls"}, Requirement: reqLocal, Completion: doneNone},

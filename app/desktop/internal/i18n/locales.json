@@ -2369,6 +2369,12 @@
     "pt-BR": "Conectado",
     "ru": "Подключено"
   },
+  "连接中": {
+    "en": "Connecting",
+    "ja": "接続中",
+    "pt-BR": "Conectando",
+    "ru": "Подключение"
+  },
   "已连接（经中继）": {
     "en": "Connected (relay)",
     "ja": "接続済み（リレー）",

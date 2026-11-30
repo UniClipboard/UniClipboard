@@ -8,7 +8,7 @@ import (
 
 // iconGlyph maps application semantics to the finite official Remix vocabulary.
 var iconGlyph = map[IconName]string{
-	IconAdd: "plus", IconBack: "chevronLeft", IconChat: "message",
+	IconAdd: "plus", IconBack: "chevronLeft", IconChat: "message", IconCheck: "check",
 	IconChevronDown: "chevronDown", IconChevronRight: "chevronRight", IconCopy: "copy",
 	IconMaximize: "maximize",
 	IconDelete:   "trash", IconDesktop: "desktop", IconDevices: "devices", IconDismiss: "close",

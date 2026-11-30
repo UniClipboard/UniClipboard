@@ -1351,9 +1351,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; inspect state, pixels and bounds in both schemes at 1x/2x.
+Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Hover does not change the filter; one selected row; different state paint; 12-DIP gutter; footer stays reachable.
+Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 

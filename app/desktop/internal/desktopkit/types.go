@@ -6,6 +6,7 @@ const (
 	IconAdd          IconName = "add"
 	IconBack         IconName = "back"
 	IconChat         IconName = "chat"
+	IconCheck        IconName = "check"
 	IconChevronDown  IconName = "chevronDown"
 	IconChevronRight IconName = "chevronRight"
 	IconCopy         IconName = "copy"

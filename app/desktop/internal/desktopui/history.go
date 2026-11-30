@@ -52,15 +52,7 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		if v.id == "local" {
 			continue
 		}
-		tone := desktopkit.StatusNeutral
-		if v.online {
-			tone = desktopkit.StatusPositive
-		}
-		state := ""
-		if !v.online {
-			state = d.tr("离线")
-		}
-		devices = append(devices, desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Status: &tone, Count: state})
+		devices = append(devices, d.sidebarDeviceItem(v))
 	}
 	var overrides map[string][]string
 	if d.live != nil {
@@ -74,17 +66,19 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
-		{ID: "devices", Title: d.tr("设备"), Items: devices},
+		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconSettings}},
 	}, Announcement: func() desktopkit.AnnouncementResult {
 		return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 	}, Footer: []desktopkit.SidebarNavItem{manageItem, {ID: "settings", Label: d.tr("设置…"), Icon: desktopkit.IconSettings, ShortcutHint: shortcutHint(overrides, desktopkeys.Settings)}}}).Grow(1)
-	if cmd, _ := d.nav.Command(); cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore {
+	cmd, section := d.nav.Command()
+	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
 	}
-	if d.nav.Changed() {
+	manageDevices := section == "devices" && cmd == desktopkit.NavSectionAction
+	if d.nav.Changed() || manageDevices {
 		d.notice = ""
 		switch {
-		case d.nav.Value == "manage":
+		case manageDevices || d.nav.Value == "manage":
 			if d.live != nil && len(d.pending) > 0 {
 				d.openPendingDevice("")
 			} else {
@@ -108,6 +102,27 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 			d.sidebarHidden = true
 		}
 	}
+}
+
+func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
+	kind, osKind := deviceCategoryAndOS(v)
+	icon, label := deviceCategoryIcon(kind), d.deviceCategoryLabel(kind)
+	switch {
+	case osKind != engine.DeviceOSUnknown && kind != engine.DeviceKindPhone && kind != engine.DeviceKindTablet:
+		icon, label = deviceOSIcon(osKind), d.deviceOSLabel(osKind)
+	case kind == engine.DeviceKindUnknown:
+		icon = desktopkit.IconDevices
+	}
+
+	status := desktopkit.NavStatusIcon{Label: d.tr("离线"), Icon: desktopkit.IconRemove, Tone: desktopkit.StatusNeutral}
+	if v.online {
+		status = desktopkit.NavStatusIcon{Label: d.tr("已连接"), Icon: desktopkit.IconCheck, Tone: desktopkit.StatusPositive}
+	} else if slices.ContainsFunc(v.bindings, func(b deviceBinding) bool {
+		return b.state == engine.BindingAuthorized && b.syncEnabled && b.connection == string(engine.Connecting)
+	}) {
+		status = desktopkit.NavStatusIcon{Label: d.tr("连接中"), Icon: desktopkit.IconMore, Tone: desktopkit.StatusWarning}
+	}
+	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
 func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {

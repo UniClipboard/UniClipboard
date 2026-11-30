@@ -44,6 +44,9 @@ type Options struct {
 	// HostCapabilities describes the platform; by default all clipboard
 	// abilities are off.
 	HostCapabilities HostCapabilities
+	// LocalDeviceInfo describes this host's device category and OS for
+	// post-approval peer display; zero values normalize to "unknown".
+	LocalDeviceInfo DeviceInfo
 	// Resources bounds memory and disk use; zero fields take the defaults.
 	Resources ResourcePolicy
 	// ResolveFileRef rebuilds the FileSource of a file history kept by

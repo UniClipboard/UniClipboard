@@ -1,6 +1,7 @@
-import type { ShellGroup } from "@/shell/settings";
+import type { ReactElement } from "react";
+import type { ShellGroup, ShellRow } from "@/shell/settings";
 export type SettingsPageProps = {
   title: string;
-  groups: ShellGroup[];
+  groups: (Omit<ShellGroup, "rows"> & { rows: (ShellRow & { leading?: ReactElement })[] })[];
   onBack?: () => void;
 };

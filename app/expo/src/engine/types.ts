@@ -135,6 +135,15 @@ export interface DeviceBinding {
   ticket?: boolean;
 }
 
+export type DeviceKind = "computer" | "phone" | "tablet" | "unknown";
+
+export type DeviceOS = "windows" | "macos" | "linux" | "ios" | "android" | "unknown";
+
+export interface DeviceInfo {
+  kind: DeviceKind | string;
+  os: DeviceOS | string;
+}
+
 export interface EngineDevice {
   id: string;
   name?: string;
@@ -143,6 +152,7 @@ export interface EngineDevice {
   trust: "pending" | "trusted" | string;
   revision: number;
   updated_ms: number;
+  device_info?: DeviceInfo;
   bindings?: DeviceBinding[];
 }
 

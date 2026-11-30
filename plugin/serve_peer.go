@@ -102,6 +102,22 @@ type PeerRelayHandoffBridge interface {
 	SendRelayClipAck(peerID, transferID, status string) bool
 }
 
+// DeviceInfo describes a device's self-reported category and operating system (0041).
+type DeviceInfo struct {
+	Kind string
+	OS   string
+}
+
+// PeerDeviceInfoBridge is an optional in-process hook allowing built-in
+// peer_sessions backends to exchange optional device_info control messages on
+// authenticated peer sessions (0041).
+type PeerDeviceInfoBridge interface {
+	SetDeviceInfoCallbacks(
+		provide func() DeviceInfo,
+		onPeerDeviceInfo func(connID, sessionToken string, info DeviceInfo),
+	)
+}
+
 type peerState struct {
 	bound bool
 	bind  rpc.Bind

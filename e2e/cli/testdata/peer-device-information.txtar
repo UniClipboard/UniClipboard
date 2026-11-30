@@ -1,0 +1,58 @@
+# 用例: Exchange peer device information and retain it across an offline restart
+# 目的: Verify the normal device list reports metadata only after mutual approval.
+# 流程:
+#   1. Start two services against the local pairing code service and join by code.
+#   2. Inspect both pending lists before approving, then approve on both sides.
+#   3. Read device information in JSON and text on both ends.
+#   4. Stop one peer, restart the other service and inspect its offline record.
+#   5. Unpair the offline peer and restart again.
+# 期望:
+#   - Both paired devices report the computer category and the service operating system.
+#   - The offline record preserves device information across restart until unpair.
+# 不应:
+#   - A pending request or a revoked record exposes peer device information.
+
+rendezvous-start
+node-start alpha
+node-start beta
+node-id beta BETA
+
+u-async invite alpha device add
+u-grab invite '(?m)^(\d{3} \d{3})$' code.txt
+u-async join beta device add @code.txt
+until alpha '"pending":\[\{' device list --json
+! stdout '"device_info"'
+until beta '"pending":\[\{' device list --json
+! stdout '"device_info"'
+
+pair alpha beta decide
+u-wait join
+until alpha '"device_info":\{' device list --json
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+until beta '"device_info":\{' device list --json
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+u beta device list
+stdout '(?i)computer'
+stdout 'Windows|macOS|Linux'
+
+node-stop beta
+node-stop alpha
+node-start alpha
+u alpha device list --json
+stdout '"device_info":\{'
+stdout '"kind":"computer"'
+stdout '"os":"(windows|macos|linux)"'
+stdout '"connected":false'
+u alpha device remove $BETA
+node-stop alpha
+node-start alpha
+u alpha device list --json
+! stdout $BETA
+! stdout '"device_info"'
+
+-- alpha/config.toml --
+device_name = "alpha"
+-- beta/config.toml --
+device_name = "beta"

@@ -27,7 +27,9 @@ import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { iosProminentButtonModifiers } from '@/components/ui/iosButtonStyles.ios';
 import type { EngineCandidate, EngineDevice, PairingCode } from '@/engine/types';
 import {
+  deviceCategory,
   deviceStatusKind,
+  formatDeviceInfoLabel,
   formatFingerprintShort,
   formatPairingCodeDisplay,
   needsDeviceApproval,
@@ -340,11 +342,14 @@ export function DevicesRootPage({
           >
             {trustedDevices.map((device) => {
               const status = engineDeviceStatus(device, pair);
+              const infoLabel = formatDeviceInfoLabel(device, pair);
               return (
                 <EngineDeviceRow
                   key={device.id}
                   testID={`device-${device.id}`}
                   device={device}
+                  kind={deviceCategory(device)}
+                  subtitle={infoLabel ? `${infoLabel} · ${status.label}` : status.label}
                   statusLabel={status.label}
                   dotColor={status.dot}
                   onPress={() => onSelectDevice(device)}
@@ -381,7 +386,7 @@ export function DevicesRootPage({
                       contentShape(shapes.rectangle()),
                     ]}
                   >
-                    <DeviceIconTile systemName="laptopcomputer" />
+                    <DeviceIconTile systemName="laptopcomputer.and.iphone" />
                     <VStack alignment="leading" spacing={1}>
                       <SwiftUIText>{candidate.name || candidate.device_id.slice(0, 8)}</SwiftUIText>
                       <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>

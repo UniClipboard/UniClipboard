@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
@@ -735,7 +736,8 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 				if len(d.devices) > 0 {
 					previousName = d.devices[0].name
 				}
-				d.devices = []device{{id: "local", name: status.Name, deviceID: status.ID, icon: desktopkit.IconDesktop, online: true}}
+				localInfo := localDeviceInfo()
+				d.devices = []device{{id: "local", name: status.Name, deviceID: status.ID, icon: deviceKindIcon(&localInfo), deviceInfo: &localInfo, online: true}}
 				if d.deviceName == "" || d.deviceName == previousName {
 					d.deviceName = status.Name
 				}
@@ -789,12 +791,18 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 							relayRouteReady:  b.RelayRouteReady,
 						})
 					}
+					var info *engine.DeviceInfo
+					if p.DeviceInfo != nil {
+						norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
+						info = &norm
+					}
 					d.devices = append(d.devices, device{
 						id:           p.ID,
 						name:         p.Name,
 						userName:     p.UserName,
 						reportedName: p.ReportedName,
-						icon:         desktopkit.IconDesktop,
+						icon:         deviceKindIcon(info),
+						deviceInfo:   info,
 						online:       p.Connected,
 						lastSeen:     formatSeen(p.LastSeen),
 						fingerprint:  p.Fingerprint,
@@ -855,6 +863,35 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	}()
 
 }
+func localDeviceInfo() engine.DeviceInfo {
+	switch runtime.GOOS {
+	case "windows":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}
+	case "darwin":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}
+	case "linux":
+		return engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}
+	default:
+		return engine.DeviceInfo{Kind: engine.DeviceKindUnknown, OS: engine.DeviceOSUnknown}
+	}
+}
+
+func deviceKindIcon(info *engine.DeviceInfo) desktopkit.IconName {
+	if info == nil {
+		return desktopkit.IconDesktop
+	}
+	switch engine.NormalizeDeviceInfo(*info).Kind {
+	case engine.DeviceKindComputer:
+		return desktopkit.IconDesktop
+	case engine.DeviceKindPhone:
+		return desktopkit.IconPhone
+	case engine.DeviceKindTablet:
+		return desktopkit.IconTablet
+	default:
+		return desktopkit.IconDevices
+	}
+}
+
 func projectHistory(it api.HistoryItem) entry {
 	kind := desktopkit.KindText
 	title := "文本"

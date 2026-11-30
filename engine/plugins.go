@@ -220,6 +220,9 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 						e.relay.onPeerDisconnected,
 					)
 				}
+				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
+					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
+				}
 				if berr := peerAware.Bind(ctx, pp.bindMsg()); berr != nil {
 					return invalidPlugin(spec.ID, "Bind failed")
 				}

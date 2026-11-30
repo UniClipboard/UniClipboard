@@ -673,14 +673,28 @@ public final class UnicEngineModule: Module {
     }
     let dataDir = try self.dataDirectoryPath()
     let cacheDir = try self.cacheDirectoryPath()
-    let resolvedName: String = DispatchQueue.main.sync {
+    let (resolvedName, deviceKind): (String, String) = DispatchQueue.main.sync {
       let candidate = deviceName?.trimmingCharacters(in: .whitespacesAndNewlines)
-      return (candidate?.isEmpty == false) ? candidate! : UIDevice.current.name
+      let name = (candidate?.isEmpty == false) ? candidate! : UIDevice.current.name
+      let kind: String
+      switch UIDevice.current.userInterfaceIdiom {
+      case .phone:
+        kind = "phone"
+      case .pad:
+        kind = "tablet"
+      default:
+        kind = "unknown"
+      }
+      return (name, kind)
     }
     let cfg: [String: Any] = [
       "data_dir": dataDir,
       "cache_dir": cacheDir,
       "device_name": resolvedName,
+      "device_info": [
+        "kind": deviceKind,
+        "os": "ios",
+      ],
       "host_capabilities": [
         "read_formats": ["text/plain", "text/html", "image/png"],
         "write_formats": ["text/plain", "text/html", "image/png"],

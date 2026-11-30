@@ -1,0 +1,665 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"io"
+	"net"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/wire"
+	"github.com/uniclipboard/unic/plugin"
+)
+
+type wireFrameRecord struct {
+	typ          string
+	raw          []byte
+	afterVerdict bool
+}
+
+type deviceInfoTestTransport struct {
+	*fakeNet
+	stripDeviceInfoCap atomic.Bool
+	dropOwnDeviceInfo  atomic.Bool
+
+	mu                  sync.Mutex
+	inbound             []wireFrameRecord
+	injectQueue         [][]byte
+	injectAfterDevQueue [][]byte
+}
+
+func newDeviceInfoTestTransport(t *testing.T) *deviceInfoTestTransport {
+	return &deviceInfoTestTransport{fakeNet: newFakeNet(t)}
+}
+
+func frameControlJSON(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return frameControlRaw(b)
+}
+
+func frameControlRaw(payload []byte) []byte {
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))
+	return append(hdr[:], payload...)
+}
+
+func (tr *deviceInfoTestTransport) queueInboundFrame(v any) {
+	tr.mu.Lock()
+	tr.injectQueue = append(tr.injectQueue, frameControlJSON(v))
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) queueInboundRaw(payload []byte) {
+	tr.mu.Lock()
+	tr.injectQueue = append(tr.injectQueue, frameControlRaw(payload))
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) queueAfterDeviceInfoFrame(v any) {
+	tr.mu.Lock()
+	tr.injectAfterDevQueue = append(tr.injectAfterDevQueue, frameControlJSON(v))
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) drainQueuedFrames() [][]byte {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if len(tr.injectQueue) == 0 {
+		return nil
+	}
+	out := tr.injectQueue
+	tr.injectQueue = nil
+	return out
+}
+
+func (tr *deviceInfoTestTransport) drainAfterDeviceInfoFrames() [][]byte {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	if len(tr.injectAfterDevQueue) == 0 {
+		return nil
+	}
+	out := tr.injectAfterDevQueue
+	tr.injectAfterDevQueue = nil
+	return out
+}
+
+func (tr *deviceInfoTestTransport) recordInbound(typ string, raw []byte, afterVerdict bool) {
+	tr.mu.Lock()
+	tr.inbound = append(tr.inbound, wireFrameRecord{
+		typ:          typ,
+		raw:          bytes.Clone(raw),
+		afterVerdict: afterVerdict,
+	})
+	tr.mu.Unlock()
+}
+
+func (tr *deviceInfoTestTransport) seenDeviceInfoBeforeVerdict() bool {
+	tr.mu.Lock()
+	defer tr.mu.Unlock()
+	for _, f := range tr.inbound {
+		if f.typ == "device_info" && !f.afterVerdict {
+			return true
+		}
+	}
+	return false
+}
+
+func (tr *deviceInfoTestTransport) Listen(ctx context.Context) (net.Listener, error) {
+	ln, err := tr.fakeNet.Listen(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &deviceInfoListener{Listener: ln, tr: tr}, nil
+}
+
+func (tr *deviceInfoTestTransport) Dial(ctx context.Context, addr string) (net.Conn, error) {
+	c, err := tr.fakeNet.Dial(ctx, addr)
+	if err != nil {
+		return nil, err
+	}
+	return &deviceInfoConn{Conn: c, tr: tr}, nil
+}
+
+type deviceInfoListener struct {
+	net.Listener
+	tr *deviceInfoTestTransport
+}
+
+func (l *deviceInfoListener) Accept() (net.Conn, error) {
+	c, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	return &deviceInfoConn{Conn: c, tr: l.tr}, nil
+}
+
+// deviceInfoConn inspects and optionally mutates/injects control frames on
+// clean frame boundaries before body-carrying frames enter passthrough mode.
+type deviceInfoConn struct {
+	net.Conn
+	tr           *deviceInfoTestTransport
+	mu           sync.Mutex
+	readBuf      []byte
+	afterVerdict bool
+	passthrough  bool
+}
+
+func (c *deviceInfoConn) Read(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for len(c.readBuf) == 0 {
+		if c.passthrough {
+			c.mu.Unlock()
+			n, err := c.Conn.Read(p)
+			c.mu.Lock()
+			return n, err
+		}
+		var hdr [4]byte
+		if _, err := io.ReadFull(c.Conn, hdr[:]); err != nil {
+			return 0, err
+		}
+		n := binary.BigEndian.Uint32(hdr[:])
+		if n > wire.MaxControl {
+			c.readBuf = append(c.readBuf, hdr[:]...)
+			c.passthrough = true
+			break
+		}
+		payload := make([]byte, n)
+		if _, err := io.ReadFull(c.Conn, payload); err != nil {
+			return 0, err
+		}
+		var envelope struct {
+			T string `json:"t"`
+		}
+		_ = json.Unmarshal(payload, &envelope)
+		c.tr.recordInbound(envelope.T, payload, c.afterVerdict)
+
+		if envelope.T == "hello" && c.tr.stripDeviceInfoCap.Load() {
+			var h wire.Hello
+			if json.Unmarshal(payload, &h) == nil {
+				h.Caps = slices.DeleteFunc(h.Caps, func(cap string) bool { return cap == wire.CapDeviceInfo })
+				if rewritten, err := json.Marshal(h); err == nil {
+					payload = rewritten
+					binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))
+				}
+			}
+		}
+
+		drop := envelope.T == "device_info" && c.tr.dropOwnDeviceInfo.Load()
+		if !drop {
+			c.readBuf = append(c.readBuf, hdr[:]...)
+			c.readBuf = append(c.readBuf, payload...)
+		}
+		if envelope.T == "verdict" {
+			var v wire.Verdict
+			if json.Unmarshal(payload, &v) == nil && v.OK {
+				c.afterVerdict = true
+			}
+		}
+		if envelope.T == "clip" || envelope.T == "relay_chunk_data" {
+			c.passthrough = true
+		} else if c.afterVerdict {
+			for _, extra := range c.tr.drainQueuedFrames() {
+				c.readBuf = append(c.readBuf, extra...)
+			}
+			if envelope.T == "device_info" {
+				for _, extra := range c.tr.drainAfterDeviceInfoFrames() {
+					c.readBuf = append(c.readBuf, extra...)
+				}
+			}
+		}
+	}
+	n := copy(p, c.readBuf)
+	c.readBuf = c.readBuf[n:]
+	return n, nil
+}
+
+type capturedDeviceInfoCallback struct {
+	connID string
+	token  string
+	info   plugin.DeviceInfo
+}
+
+type deviceInfoTapPlugin struct {
+	*tailcat.Plugin
+	mu        sync.Mutex
+	rawOnPeer func(connID, sessionToken string, info plugin.DeviceInfo)
+	captured  []capturedDeviceInfoCallback
+}
+
+func (p *deviceInfoTapPlugin) SetDeviceInfoCallbacks(
+	provide func() plugin.DeviceInfo,
+	onPeerDeviceInfo func(connID, sessionToken string, info plugin.DeviceInfo),
+) {
+	p.mu.Lock()
+	p.rawOnPeer = onPeerDeviceInfo
+	p.mu.Unlock()
+	p.Plugin.SetDeviceInfoCallbacks(provide, func(connID, sessionToken string, info plugin.DeviceInfo) {
+		p.mu.Lock()
+		p.captured = append(p.captured, capturedDeviceInfoCallback{
+			connID: connID,
+			token:  sessionToken,
+			info:   info,
+		})
+		cb := p.rawOnPeer
+		p.mu.Unlock()
+		if cb != nil {
+			cb(connID, sessionToken, info)
+		}
+	})
+}
+
+func (p *deviceInfoTapPlugin) lastCaptured() (capturedDeviceInfoCallback, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.captured) == 0 {
+		return capturedDeviceInfoCallback{}, false
+	}
+	return p.captured[len(p.captured)-1], true
+}
+
+func (p *deviceInfoTapPlugin) invokeRaw(connID, token string, info plugin.DeviceInfo) {
+	p.mu.Lock()
+	cb := p.rawOnPeer
+	p.mu.Unlock()
+	if cb != nil {
+		cb(connID, token, info)
+	}
+}
+
+func newDeviceInfoNode(t *testing.T, dir string, tr *deviceInfoTestTransport, info DeviceInfo, wrap func(*tailcat.Plugin) plugin.Plugin) node {
+	t.Helper()
+	tc := tailcat.NewOn(tr)
+	var p plugin.Plugin = tc
+	if wrap != nil {
+		p = wrap(tc)
+	}
+	e, err := New(bg, Options{
+		DataDir:         dir,
+		LocalDeviceInfo: info,
+		Plugins:         []PluginInstance{{Plugin: p, Builtin: true}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close(bg) })
+	return node{e: e, dir: dir}
+}
+
+func deliverTextAndWait(t *testing.T, from, to *Engine, text string) {
+	t.Helper()
+	before := len(received(to))
+	eventually(t, "clipboard text delivered", func() bool {
+		h := importText(t, from, text)
+		id, err := submit(from, h)
+		if err != nil {
+			return false
+		}
+		op := waitSend(t, from, id)
+		if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+			return false
+		}
+		for i := 0; i < 20; i++ {
+			recs := received(to)
+			if len(recs) > before {
+				for _, r := range recs[before:] {
+					if string(r.PeerID) == string(selfID(from)) {
+						return true
+					}
+				}
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return false
+	})
+}
+
+func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
+	trA := newDeviceInfoTestTransport(t)
+	trB := newDeviceInfoTestTransport(t)
+	dirA, dirB := t.TempDir(), t.TempDir()
+	a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+	b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, a)
+	start(t, b)
+
+	tk, err := a.e.ExportPairingTicket(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op, err := b.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "join-0041", Ticket: tk.Ticket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitOp(t, b.e, op, PhaseSucceeded)
+
+	// Pending state on both sides must omit device_info and send no control frame before mutual approval.
+	eventually(t, "pending visible on both sides", func() bool {
+		da, okA := listedDevice(a, b)
+		db, okB := listedDevice(b, a)
+		return okA && okB && da.Trust == DeviceTrustPending && db.Trust == DeviceTrustPending
+	})
+	da, _ := listedDevice(a, b)
+	db, _ := listedDevice(b, a)
+	if da.Info != nil || db.Info != nil {
+		t.Fatalf("pending devices leaked device_info: a=%+v b=%+v", da.Info, db.Info)
+	}
+	if trA.seenDeviceInfoBeforeVerdict() || trB.seenDeviceInfoBeforeVerdict() {
+		t.Fatal("device_info sent before mutual verdict")
+	}
+
+	subA, err := a.e.SubscribeEvents(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = subA.Close() }()
+
+	revBeforeA := da.Revision
+	bindRevBeforeA := da.Bindings[0].Revision
+
+	approve(t, a, b)
+	approve(t, b, a)
+
+	eventually(t, "both sides exchange device_info", func() bool {
+		da, okA := listedDevice(a, b)
+		db, okB := listedDevice(b, a)
+		return okA && okB && da.Info != nil && db.Info != nil &&
+			*da.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) &&
+			*db.Info == (DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS})
+	})
+
+	// Saving device_info must not bump device or binding revisions (only ApproveDevice incremented them by 1).
+	da, _ = listedDevice(a, b)
+	if da.Revision != revBeforeA+1 || da.Bindings[0].Revision != bindRevBeforeA+1 {
+		t.Fatalf("unexpected revision bump after device_info: dev %d->%d binding %d->%d",
+			revBeforeA, da.Revision, bindRevBeforeA, da.Bindings[0].Revision)
+	}
+
+	// Verify EventDevices was emitted for the update.
+	sawDeviceEvent := false
+	deadline := time.After(2 * time.Second)
+	for !sawDeviceEvent {
+		select {
+		case <-deadline:
+			t.Fatal("timed out waiting for EventDevices")
+		default:
+		}
+		ctx, cancel := context.WithTimeout(bg, 2*time.Second)
+		ev, err := subA.Next(ctx)
+		cancel()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ev.Kind == EventDevices {
+			for _, obj := range ev.Objects {
+				if obj.Type == "device" && obj.ID == da.ID {
+					sawDeviceEvent = true
+				}
+			}
+		}
+	}
+
+	// Offline + local restart persistence.
+	_ = b.e.Close(bg)
+	_ = a.e.Close(bg)
+
+	trA2 := newDeviceInfoTestTransport(t)
+	a2 := newDeviceInfoNode(t, dirA, trA2, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+	start(t, a2)
+
+	ds, err := a2.e.ListDevices(bg)
+	if err != nil || len(ds) != 1 || ds[0].Info == nil {
+		t.Fatalf("after restart offline peer lost device_info: %+v %v", ds, err)
+	}
+	if *ds[0].Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+		t.Fatalf("persisted info = %+v", *ds[0].Info)
+	}
+
+	// Whole-device unpair removes device_info; re-pairing into pending must not leak old tombstone metadata.
+	if err := a2.e.UnpairDevice(bg, UnpairDeviceRequest{ID: ds[0].ID, ExpectedRevision: ds[0].Revision}); err != nil {
+		t.Fatal(err)
+	}
+	if dsAfter, err := a2.e.ListDevices(bg); err != nil || len(dsAfter) != 0 {
+		t.Fatalf("after unpair: %+v %v", dsAfter, err)
+	}
+
+	// Restart B and re-join A -> pending on A must have Info == nil.
+	trB2 := newDeviceInfoTestTransport(t)
+	b2 := newDeviceInfoNode(t, dirB, trB2, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, b2)
+	tk2, err := a2.e.ExportPairingTicket(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op2, err := b2.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "rejoin-0041", Ticket: tk2.Ticket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitOp(t, b2.e, op2, PhaseSucceeded)
+	eventually(t, "re-paired device pending without stale device_info", func() bool {
+		d, ok := listedDevice(a2, b2)
+		return ok && d.Trust == DeviceTrustPending && d.Info == nil
+	})
+}
+
+func TestPeerDeviceInfoE2ELegacyUpgradeAndMalformedFrames(t *testing.T) {
+	t.Run("legacy-peer-upgrade", func(t *testing.T) {
+		trA := newDeviceInfoTestTransport(t)
+		trB := newDeviceInfoTestTransport(t)
+		// Simulate an older peer B that does not advertise CapDeviceInfo.
+		trA.stripDeviceInfoCap.Store(true)
+		dirA, dirB := t.TempDir(), t.TempDir()
+		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSLinux}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+
+		// Even without CapDeviceInfo, pairing and clipboard sync work, and Info stays nil.
+		deliverTextAndWait(t, b.e, a.e, "legacy-sync-ok")
+		if d, ok := listedDevice(a, b); !ok || d.Info != nil {
+			t.Fatalf("legacy peer should have nil device_info, got %+v", d.Info)
+		}
+
+		// Upgrade B (stop stripping CapDeviceInfo) and reconnect under the same DeviceID.
+		_ = b.e.Close(bg)
+		trA.stripDeviceInfoCap.Store(false)
+		trB2 := newDeviceInfoTestTransport(t)
+		b2 := newDeviceInfoNode(t, dirB, trB2, DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+		start(t, b2)
+		_ = a.e.NotifyNetworkChanged(bg)
+
+		eventually(t, "upgraded peer populates device_info without re-pairing", func() bool {
+			d, ok := listedDevice(a, b2)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS})
+		})
+		deliverTextAndWait(t, b2.e, a.e, "upgraded-sync-ok")
+	})
+
+	t.Run("unnegotiated-capability-ignores-device-info", func(t *testing.T) {
+		trA := newDeviceInfoTestTransport(t)
+		trB := newDeviceInfoTestTransport(t)
+		trA.stripDeviceInfoCap.Store(true)
+		trA.queueInboundFrame(wire.DeviceInfo{T: "device_info", Kind: "phone", OS: "ios"})
+
+		a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSWindows}, nil)
+		b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+
+		deliverTextAndWait(t, b.e, a.e, "unnegotiated-still-syncs")
+		if d, ok := listedDevice(a, b); !ok || d.Info != nil {
+			t.Fatalf("expected unnegotiated device_info frame to be ignored, got %+v", d.Info)
+		}
+	})
+
+	t.Run("oversize-malformed-and-duplicate-frames-ignored", func(t *testing.T) {
+		trA := newDeviceInfoTestTransport(t)
+		trB := newDeviceInfoTestTransport(t)
+
+		// Queue bad frames that arrive right after verdict and before/after B's single real frame:
+		// 1. Oversize (>128 bytes)
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"tablet","os":"ios","padding":"` + string(bytes.Repeat([]byte("x"), 100)) + `"}`))
+		// 2. Non-string kind/os types (number, null, array, bool)
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":123,"os":"ios"}`))
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":null,"os":"ios"}`))
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":["tablet"],"os":"ios"}`))
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"tablet","os":true}`))
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":`))
+		// 3. Duplicate valid-looking frame injected right after B's own valid report
+		trA.queueAfterDeviceInfoFrame(wire.DeviceInfo{T: "device_info", Kind: "tablet", OS: "windows"})
+
+		a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSLinux}, nil)
+		b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+
+		// The bad frames are ignored, B's genuine frame is accepted once, and the duplicate is ignored.
+		eventually(t, "valid frame accepted amidst bad and duplicate frames", func() bool {
+			d, ok := listedDevice(a, b)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+		})
+		deliverTextAndWait(t, b.e, a.e, "sync-survives-malformed-device-info")
+		d, _ := listedDevice(a, b)
+		if d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+			t.Fatalf("duplicate or malformed frame overwrote stored info: %+v", d.Info)
+		}
+	})
+
+	t.Run("unknown-and-missing-fields-normalize", func(t *testing.T) {
+		trA := newDeviceInfoTestTransport(t)
+		trB := newDeviceInfoTestTransport(t)
+		trA.dropOwnDeviceInfo.Store(true)
+		trA.queueInboundRaw([]byte(`{"t":"device_info","kind":"watch","os":"plan9"}`))
+
+		dirA, dirB := t.TempDir(), t.TempDir()
+		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+
+		eventually(t, "unknown string values normalized to unknown", func() bool {
+			d, ok := listedDevice(a, b)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSUnknown})
+		})
+
+		// Reconnect on a new session with missing kind field -> replaces both fields together.
+		_ = b.e.Close(bg)
+		trA.queueInboundRaw([]byte(`{"t":"device_info","os":`))
+		trA.queueInboundRaw([]byte(`{"t":"device_info","os":"linux"}`))
+		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, b2)
+		_ = a.e.NotifyNetworkChanged(bg)
+
+		eventually(t, "missing kind normalizes to unknown while replacing both fields", func() bool {
+			d, ok := listedDevice(a, b2)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindUnknown, OS: DeviceOSLinux})
+		})
+	})
+
+	t.Run("unparsed-t-bad-frame-closes-and-recovers", func(t *testing.T) {
+		trA := newDeviceInfoTestTransport(t)
+		trB := newDeviceInfoTestTransport(t)
+		dirA, dirB := t.TempDir(), t.TempDir()
+		a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+		b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, a)
+		start(t, b)
+		pairTwo(t, a, b)
+
+		eventually(t, "initial device_info saved", func() bool {
+			d, ok := listedDevice(a, b)
+			return ok && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+		})
+
+		// Inject a malformed JSON wire frame whose "t" cannot be parsed on the next session;
+		// ReadRaw rejects it per existing framing, closes that connection, and recovery preserves stored Info.
+		_ = b.e.Close(bg)
+		trA.queueInboundRaw([]byte(`{not-valid-json`))
+		b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+		start(t, b2)
+		_ = a.e.NotifyNetworkChanged(bg)
+
+		deliverTextAndWait(t, b2.e, a.e, "recovers-after-bad-framing")
+		d, ok := listedDevice(a, b2)
+		if !ok || d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+			t.Fatalf("stored info lost or altered after bad frame recovery: %+v", d.Info)
+		}
+	})
+}
+
+func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
+	trA := newDeviceInfoTestTransport(t)
+	trB := newDeviceInfoTestTransport(t)
+	var tapA *deviceInfoTapPlugin
+	dirA, dirB := t.TempDir(), t.TempDir()
+
+	a := newDeviceInfoNode(t, dirA, trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, func(tc *tailcat.Plugin) plugin.Plugin {
+		tapA = &deviceInfoTapPlugin{Plugin: tc}
+		return tapA
+	})
+	b := newDeviceInfoNode(t, dirB, trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, a)
+	start(t, b)
+	pairTwo(t, a, b)
+
+	eventually(t, "initial device_info accepted", func() bool {
+		d, ok := listedDevice(a, b)
+		_, tapped := tapA.lastCaptured()
+		return ok && tapped && d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid})
+	})
+	bID := string(selfID(b.e))
+	firstGrant, _ := tapA.lastCaptured()
+
+	// 1. Late report from a disconnected/ended session must be ignored.
+	_ = b.e.Close(bg)
+	eventually(t, "peer disconnected", func() bool {
+		d, err := a.e.GetDevice(bg, bID)
+		return err == nil && len(d.Bindings) > 0 && d.Bindings[0].Connection != Connected
+	})
+	tapA.invokeRaw(firstGrant.connID, firstGrant.token, plugin.DeviceInfo{Kind: "tablet", OS: "windows"})
+	if d, err := a.e.GetDevice(bg, bID); err != nil || d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}) {
+		t.Fatalf("late disconnected session report overwrote info: %+v %v", d.Info, err)
+	}
+
+	// 2. Reconnect B with updated info -> session s2 supersedes s1; late s1 callback cannot overwrite s2.
+	b2 := newDeviceInfoNode(t, dirB, newDeviceInfoTestTransport(t), DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}, nil)
+	start(t, b2)
+	_ = a.e.NotifyNetworkChanged(bg)
+
+	eventually(t, "s2 updates device_info to tablet/ios", func() bool {
+		d, ok := listedDevice(a, b2)
+		secondGrant, tapped := tapA.lastCaptured()
+		return ok && tapped && secondGrant.connID != firstGrant.connID &&
+			d.Info != nil && *d.Info == (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS})
+	})
+	secondGrant, _ := tapA.lastCaptured()
+
+	tapA.invokeRaw(firstGrant.connID, firstGrant.token, plugin.DeviceInfo{Kind: "computer", OS: "linux"})
+	if d, _ := listedDevice(a, b2); d.Info == nil || *d.Info != (DeviceInfo{Kind: DeviceKindTablet, OS: DeviceOSiOS}) {
+		t.Fatalf("superseded s1 report overwrote s2 info: %+v", d.Info)
+	}
+
+	// 3. Unpair device -> late callback with s2's grant cannot resurrect device_info.
+	d, _ := listedDevice(a, b2)
+	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	tapA.invokeRaw(secondGrant.connID, secondGrant.token, plugin.DeviceInfo{Kind: "phone", OS: "android"})
+	if ds, err := a.e.ListDevices(bg); err != nil || len(ds) != 0 {
+		t.Fatalf("unpaired device reappeared or failed query: %+v %v", ds, err)
+	}
+}

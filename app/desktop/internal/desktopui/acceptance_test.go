@@ -48,4 +48,5 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("settings-shortcuts", scenarioSettingsShortcuts)
 	t.Run("settings-notification-refresh", scenarioSettingsNotificationRefresh)
 	t.Run("wetype-pairing", scenarioWeTypePairing)
+	t.Run("peer-device-info", scenarioPeerDeviceInfo)
 }

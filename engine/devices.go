@@ -133,6 +133,50 @@ func applyBindingReceivePolicy(backend BackendSyncPolicy, binding BindingSyncPol
 	return backend
 }
 
+// DeviceKind classifies the hardware form factor of a peer device.
+type DeviceKind string
+
+const (
+	DeviceKindComputer DeviceKind = "computer"
+	DeviceKindPhone    DeviceKind = "phone"
+	DeviceKindTablet   DeviceKind = "tablet"
+	DeviceKindUnknown  DeviceKind = "unknown"
+)
+
+// DeviceOS classifies the operating system family of a peer device.
+type DeviceOS string
+
+const (
+	DeviceOSWindows DeviceOS = "windows"
+	DeviceOSMacOS   DeviceOS = "macos"
+	DeviceOSLinux   DeviceOS = "linux"
+	DeviceOSiOS     DeviceOS = "ios"
+	DeviceOSAndroid DeviceOS = "android"
+	DeviceOSUnknown DeviceOS = "unknown"
+)
+
+// DeviceInfo carries optional, peer-reported display classification for a
+// trusted device. It participates in no identity, trust, or sync decision.
+type DeviceInfo struct {
+	Kind DeviceKind `json:"kind"`
+	OS   DeviceOS   `json:"os"`
+}
+
+// NormalizeDeviceInfo maps missing or unrecognized values to "unknown".
+func NormalizeDeviceInfo(info DeviceInfo) DeviceInfo {
+	switch info.Kind {
+	case DeviceKindComputer, DeviceKindPhone, DeviceKindTablet, DeviceKindUnknown:
+	default:
+		info.Kind = DeviceKindUnknown
+	}
+	switch info.OS {
+	case DeviceOSWindows, DeviceOSMacOS, DeviceOSLinux, DeviceOSiOS, DeviceOSAndroid, DeviceOSUnknown:
+	default:
+		info.OS = DeviceOSUnknown
+	}
+	return info
+}
+
 // Device is one entry of the unified device list. The ID is derived from the
 // device's public key and is not the legacy DeviceID of the tailcat session
 // layer.
@@ -142,6 +186,7 @@ type Device struct {
 	ReportedName string          `json:"reported_name,omitempty"` // what the device calls itself; untrusted text
 	Fingerprint  string          `json:"fingerprint"`             // to check against the other device's screen
 	Trust        string          `json:"trust"`
+	Info         *DeviceInfo     `json:"device_info,omitempty"`
 	Revision     int64           `json:"revision"`
 	UpdatedMs    int64           `json:"updated_ms"`
 	Bindings     []DeviceBinding `json:"bindings,omitempty"`
@@ -249,6 +294,10 @@ func deviceStoreErr(err error) *Error {
 func (e *Engine) toDevice(d store.Device, bs []store.Binding, links map[PluginID]map[string]rpc.PeerLinkStatus) Device {
 	out := Device{ID: d.ID, Name: d.Name, ReportedName: d.ReportedName, Trust: d.Trust, Revision: d.Revision, UpdatedMs: d.UpdatedMs,
 		Fingerprint: identity.Fingerprint(e.ident.Public(), d.PublicKey)}
+	if d.Trust == store.TrustTrusted && (d.DeviceKind != "" || d.DeviceOS != "") {
+		info := NormalizeDeviceInfo(DeviceInfo{Kind: DeviceKind(d.DeviceKind), OS: DeviceOS(d.DeviceOS)})
+		out.Info = &info
+	}
 	for _, b := range bs {
 		out.Bindings = append(out.Bindings, e.toBindingWithLinks(b, links))
 	}

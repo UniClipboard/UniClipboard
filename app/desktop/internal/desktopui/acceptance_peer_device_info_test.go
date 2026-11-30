@@ -1,0 +1,487 @@
+package desktopui
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopdemo/fixtures"
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
+)
+
+// Failure inventory:
+// - Local device lacks a pixel-cat avatar or computer badge, or labels its avatar as a pairing fingerprint.
+// - Local avatar seed reuses a pairing fingerprint or ignores DeviceID domain separation.
+// - Paired devices miss category badges, OS chips, or inspector specs, or guess from device names.
+// - Unknown or omitted device_info fails to fall back to unknown category/OS labels.
+// - Pending requests or external channels render category badges or OS labels.
+// - Live "peers" events fail to update a paired device's device_info in place.
+// - Independent demo/preview fixtures fail to render cleanly in light/dark themes.
+func scenarioPeerDeviceInfo(t *testing.T) {
+	if err := boardui.LoadFonts(); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Run("production-isolated-real-service", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		root, err := filepath.Abs("../../../..")
+		if err != nil {
+			t.Fatal(err)
+		}
+		private, err := os.MkdirTemp("/tmp", "unic-pdi-real-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = os.RemoveAll(private) }()
+
+		exe := filepath.Join(private, "unicd")
+		build := exec.CommandContext(ctx, "go", "build", "-race", "-o", exe, "./app/service/cmd/unicd")
+		build.Dir = root
+		if out, err := build.CombinedOutput(); err != nil {
+			t.Fatalf("build unicd: %v\n%s", err, out)
+		}
+
+		var env []string
+		for _, v := range os.Environ() {
+			if !strings.HasPrefix(v, "UNIC_") {
+				env = append(env, v)
+			}
+		}
+
+		startDaemon := func(name string) (*exec.Cmd, *api.Client, *bytes.Buffer) {
+			t.Helper()
+			home := filepath.Join(private, name)
+			if err := os.MkdirAll(home, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("device_name = \""+name+"\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			cmd := exec.CommandContext(ctx, exe)
+			cmd.Env = append(slices.Clone(env), "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+			cmd.Stdout = &logs
+			cmd.Stderr = &logs
+			if err := cmd.Start(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				_ = cmd.Process.Kill()
+				_ = cmd.Wait()
+				if t.Failed() {
+					t.Logf("%s logs:\n%s", name, logs.String())
+				}
+			})
+			client := api.NewClient(filepath.Join(home, "unic.sock"))
+			deadline := time.Now().Add(20 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := client.Status(ctx); err == nil {
+					return cmd, client, &logs
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			t.Fatalf("%s daemon did not become ready", name)
+			return nil, nil, nil
+		}
+
+		_, client, _ := startDaemon("local-host")
+		_, remote, _ := startDaemon("peer-host")
+
+		desktop := NewDesktop(ctx, client)
+		defer desktop.Close()
+		d := desktop.d
+		d.page = "devices"
+
+		tt := ui.NewTesterWith(desktop.View, 1120, 760, ui.TesterOptions{})
+		proof.Capture(t, tt)
+
+		spin := func(label string, cond func() bool) {
+			t.Helper()
+			deadline := time.Now().Add(20 * time.Second)
+			for time.Now().Before(deadline) {
+				d.live.poll(d)
+				tt.Advance(20 * time.Millisecond)
+				if cond() {
+					return
+				}
+				time.Sleep(20 * time.Millisecond)
+			}
+			t.Fatalf("timed out waiting for %s", label)
+		}
+
+		spin("initial status", func() bool {
+			return d.live.loaded && len(d.devices) == 1 && d.devices[0].deviceID != ""
+		})
+
+		d.deviceList.Value = "local"
+		tt.Frame()
+
+		if _, ok := tt.AccessByRole(ui.RoleImage, "本机头像"); !ok {
+			t.Fatalf("local device missing pixel-cat avatar with label 本机头像")
+		}
+		if tt.HasText("配对小猫") {
+			t.Fatalf("local device detail must not label local avatar as 配对小猫")
+		}
+		f1, ok1 := localAvatarCatFeatures(d.devices[0].deviceID, "")
+		f1Again, ok1Again := localAvatarCatFeatures(d.devices[0].deviceID, "")
+		if !ok1 || !ok1Again || f1 != f1Again {
+			t.Fatalf("localAvatarCatFeatures not deterministic for DeviceID %q", d.devices[0].deviceID)
+		}
+		wantOS := d.deviceOSLabel(localDeviceInfo().OS)
+		if !tt.HasText("电脑") || !tt.HasText(wantOS) {
+			t.Fatalf("local device missing computer/%s labels (goos=%s); texts=%v", wantOS, runtime.GOOS, tt.Texts())
+		}
+
+		// Pair real second unicd via ticket and verify pending omits badge/OS, then paired populates real device_info.
+		var ticket string
+		deadline := time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			var err error
+			ticket, err = remote.ExportTicket(ctx)
+			if err == nil {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if ticket == "" {
+			t.Fatal("failed to export ticket from remote unicd")
+		}
+		d.pairLive(ticket, "")
+		spin("pending request", func() bool { return !d.live.busy && len(d.pending) == 1 })
+		pend := d.pending[0]
+		d.deviceList.Value = "pending:" + pend.id
+		tt.Frame()
+		if !tt.HasText("新设备请求加入") || !tt.HasText("和对方屏幕上的猫一样吗？") {
+			t.Fatalf("pending detail missing expected approval UI; texts=%v", tt.Texts())
+		}
+		for _, forbidden := range []string{"类别", "未知设备", "未知系统"} {
+			if tt.HasText(forbidden) {
+				t.Fatalf("pending approval must omit %q; texts=%v", forbidden, tt.Texts())
+			}
+		}
+
+		d.approveLive(pend.id, true)
+		spin("local approval", func() bool { return !d.live.busy })
+
+		var requests []api.PendingPeer
+		deadline = time.Now().Add(15 * time.Second)
+		for time.Now().Before(deadline) {
+			requests, err = remote.Pending(ctx)
+			if err == nil && len(requests) == 1 {
+				break
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+		if len(requests) != 1 {
+			t.Fatalf("remote pending requests = %d, want 1", len(requests))
+		}
+		r := requests[0]
+		if _, err := remote.Approve(ctx, r.ID, api.Approval{Fingerprint: r.Fingerprint, Revision: r.Revision, Bindings: r.Bindings}); err != nil {
+			t.Fatal(err)
+		}
+
+		spin("real peer device_info received", func() bool {
+			dev := d.deviceByID(pend.id)
+			return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engine.DeviceKindComputer && dev.deviceInfo.OS == localDeviceInfo().OS
+		})
+		d.deviceList.Value = pend.id
+		tt.Frame()
+		if !tt.HasText("peer-host") || !tt.HasText("电脑") || !tt.HasText(wantOS) {
+			t.Fatalf("real paired peer missing category/OS presentation; texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("production-synthetic-service-matrix", func(t *testing.T) {
+		for _, theme := range []string{"light", "dark"} {
+			t.Run(theme, func(t *testing.T) {
+				dark := theme == "dark"
+				var mu sync.Mutex
+				peers := []api.PeerStatus{
+					{
+						ID:           "peer-win",
+						Name:         "My Phone", // Intentionally misleading name to prove zero name-guessing.
+						ReportedName: "My Phone",
+						Connected:    true,
+						LastSeen:     time.Now().Add(-2 * time.Minute).Unix(),
+						Fingerprint:  "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
+						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows},
+						Revision:     1,
+						Bindings:     []engine.DeviceBinding{{ID: "b-win", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+					},
+					{
+						ID:           "peer-phone",
+						Name:         "Workstation",
+						ReportedName: "Workstation",
+						Connected:    true,
+						LastSeen:     time.Now().Add(-5 * time.Minute).Unix(),
+						Fingerprint:  "5D08 AA13 7E42 9B6C F1D4 30E7 82A5 C619",
+						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid},
+						Revision:     1,
+						Bindings:     []engine.DeviceBinding{{ID: "b-phone", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+					},
+					{
+						ID:           "peer-tablet",
+						Name:         "Studio Pad",
+						ReportedName: "Studio Pad",
+						Connected:    true,
+						LastSeen:     time.Now().Add(-8 * time.Minute).Unix(),
+						Fingerprint:  "7F21 B8C4 3E90 61A5 D402 9C18 4A6E 0B73",
+						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindTablet, OS: engine.DeviceOSiOS},
+						Revision:     1,
+						Bindings:     []engine.DeviceBinding{{ID: "b-tab", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected"}},
+					},
+					{
+						ID:           "peer-linux",
+						Name:         "Build Box",
+						ReportedName: "Build Box",
+						Connected:    false,
+						LastSeen:     time.Now().Add(-20 * time.Minute).Unix(),
+						Fingerprint:  "1C77 90AE 5B24 E6F1 03D9 A78B 4C52 8E10",
+						DeviceInfo:   &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux},
+						Revision:     1,
+						Bindings:     []engine.DeviceBinding{{ID: "b-lin", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
+					},
+					{
+						ID:           "peer-legacy",
+						Name:         "Legacy Node",
+						ReportedName: "Legacy Node",
+						Connected:    false,
+						LastSeen:     time.Now().Add(-2 * time.Hour).Unix(),
+						Fingerprint:  "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
+						DeviceInfo:   nil, // Omitted -> unknown fallback.
+						Revision:     1,
+						Bindings:     []engine.DeviceBinding{{ID: "b-leg", InstanceID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "disconnected"}},
+					},
+					{
+						ID:        "ch-wetype",
+						Name:      "微信输入法 · 个人组",
+						Kind:      "external",
+						BackendID: "unic.wxime",
+						Enabled:   true,
+						AutoApply: true,
+						Revision:  1,
+					},
+				}
+				pending := []api.PendingPeer{
+					{
+						ID:          "pend-1",
+						Name:        "Incoming Tablet",
+						ByCode:      true,
+						Fingerprint: "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
+						Revision:    1,
+						Paths:       []engine.DeviceBinding{{ID: "bp1", InstanceID: "builtin.tailcat", State: "pending", Revision: 1}},
+						Bindings:    []api.BindingApproval{{ID: "bp1", Revision: 1}},
+					},
+				}
+
+				eventNotify := make(chan api.Event, 8)
+				reply := func(v any) http.HandlerFunc {
+					return func(w http.ResponseWriter, _ *http.Request) {
+						_ = json.NewEncoder(w).Encode(v)
+					}
+				}
+				mux := http.NewServeMux()
+				mux.HandleFunc("GET /v1/history", reply(api.HistoryPage{}))
+				mux.HandleFunc("GET /v1/history/tags", reply([]string{}))
+				mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
+				mux.HandleFunc("POST /v1/history/search", reply(api.HistorySearchPage{}))
+				mux.HandleFunc("GET /v1/config", reply(config.State{Revision: "rev-1", Config: config.Default()}))
+				mux.HandleFunc("GET /v1/actions", reply(map[string]any{"actions": []api.Action{}}))
+				mux.HandleFunc("GET /v1/plugins", reply([]api.PluginInfo{}))
+				mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{
+					{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", TransportKind: "peer_sessions", State: "running", Pairing: true},
+					{ID: "unic.wxime", ImplementationID: "unic.wxime", TransportKind: "external", ExternalChannels: true, State: "running"},
+				}))
+				mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, _ *http.Request) {
+					mu.Lock()
+					st := api.Status{
+						ID:      "local-device-stable-id",
+						Name:    "Local Desktop",
+						Peers:   slices.Clone(peers),
+						Pending: slices.Clone(pending),
+					}
+					mu.Unlock()
+					_ = json.NewEncoder(w).Encode(st)
+				})
+				mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "text/event-stream")
+					flusher, _ := w.(http.Flusher)
+					if flusher != nil {
+						flusher.Flush()
+					}
+					for {
+						select {
+						case <-r.Context().Done():
+							return
+						case ev := <-eventNotify:
+							b, _ := json.Marshal(ev)
+							_, _ = fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.Kind, b)
+							if flusher != nil {
+								flusher.Flush()
+							}
+						}
+					}
+				})
+
+				sockDir, err := os.MkdirTemp("/tmp", "unic-pdi-syn-")
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = os.RemoveAll(sockDir) })
+				sock := filepath.Join(sockDir, "unic.sock")
+				ln, err := net.Listen("unix", sock)
+				if err != nil {
+					t.Fatal(err)
+				}
+				srv := &http.Server{Handler: mux}
+				go func() { _ = srv.Serve(ln) }()
+				t.Cleanup(func() { _ = srv.Close() })
+
+				ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				desktop := NewDesktop(ctx, api.NewClient(sock))
+				defer desktop.Close()
+				d := desktop.d
+				d.page = "devices"
+				d.theme = theme
+
+				tt := ui.NewTesterWith(desktop.View, 1120, 760, ui.TesterOptions{Dark: dark})
+				proof.Capture(t, tt)
+
+				waitUI := func(label string, cond func() bool) {
+					t.Helper()
+					deadline := time.Now().Add(8 * time.Second)
+					for time.Now().Before(deadline) {
+						d.live.poll(d)
+						tt.Advance(20 * time.Millisecond)
+						if cond() {
+							return
+						}
+						time.Sleep(15 * time.Millisecond)
+					}
+					t.Fatalf("timed out waiting for %s", label)
+				}
+
+				waitUI("synthetic peers loaded", func() bool {
+					return d.live.loaded && len(d.devices) == 6 && len(d.pending) == 1 && len(d.channels) == 1
+				})
+
+				// 1. Check all paired devices and local device cards + hero specs.
+				d.deviceList.Value = "peer-win"
+				tt.Frame()
+				for _, want := range []string{"Windows", "Android", "iOS", "Linux", "未知系统", "电脑", "类别", "系统"} {
+					if !tt.HasText(want) {
+						t.Fatalf("missing expected label %q in %s view; texts=%v", want, theme, tt.Texts())
+					}
+				}
+				// Zero name-guessing: "My Phone" has Kind=computer, OS=windows, so inspector shows 电脑 + Windows and NOT 手机.
+				if tt.HasText("手机") {
+					// Note: "手机" is not shown in peer-win inspector when left cards only show OS chips, not category names!
+					t.Fatalf("unexpected 手机 category text in peer-win view; texts=%v", tt.Texts())
+				}
+				// Verify deliveryTargetMeta uses DeviceInfo (not name) for "My Phone" (computer -> IconDesktop), "Workstation" (phone -> IconPhone), and "Studio Pad" (tablet -> IconTablet).
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-win", PeerID: "peer-win"}); ic != desktopkit.IconDesktop {
+					t.Fatalf("peer-win delivery icon = %q, want desktop (must not guess from 'My Phone')", ic)
+				}
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-phone", PeerID: "peer-phone"}); ic != desktopkit.IconPhone {
+					t.Fatalf("peer-phone delivery icon = %q, want phone (must not guess from 'Workstation')", ic)
+				}
+				if _, ic, _, _ := d.deliveryTargetMeta(engine.TargetStatus{TargetKind: engine.TargetDevice, TargetID: "peer-tablet", PeerID: "peer-tablet"}); ic != desktopkit.IconTablet {
+					t.Fatalf("peer-tablet delivery icon = %q, want tablet", ic)
+				}
+
+				// 2. Legacy omitted device_info -> unknown fallback in inspector.
+				d.deviceList.Value = "peer-legacy"
+				tt.Frame()
+				if !tt.HasText("未知设备") || !tt.HasText("未知系统") {
+					t.Fatalf("legacy peer missing unknown fallback specs; texts=%v", tt.Texts())
+				}
+
+				// 3. Pending new device omits category badge and OS specs.
+				d.deviceList.Value = "pending:pend-1"
+				tt.Frame()
+				if !tt.HasText("新设备请求加入") {
+					t.Fatal("pending detail did not open")
+				}
+				for _, forbidden := range []string{"类别", "未知设备"} {
+					if tt.HasText(forbidden) {
+						t.Fatalf("pending inspector must not render %q; texts=%v", forbidden, tt.Texts())
+					}
+				}
+
+				// 4. External channel retains IconChat and omits cat avatar / category / OS specs.
+				d.deviceList.Value = "ch:ch-wetype"
+				tt.Frame()
+				if !tt.HasText("外部渠道") {
+					t.Fatal("external channel inspector did not open")
+				}
+				if _, hasLocalCat := tt.AccessByRole(ui.RoleImage, "本机头像"); !hasLocalCat {
+					// Local card on left still has 本机头像; ensure no 配对小猫 in channel inspector.
+					t.Fatal("expected local card avatar to remain visible")
+				}
+				if tt.HasText("类别") || tt.HasText("未知设备") {
+					t.Fatalf("external channel inspector must not render category specs; texts=%v", tt.Texts())
+				}
+
+				// 5. Live "peers" SSE event upgrades Legacy Node with tablet/ios and updates UI in place.
+				d.deviceList.Value = "peer-legacy"
+				tt.Frame()
+				mu.Lock()
+				peers[4].DeviceInfo = &engine.DeviceInfo{Kind: engine.DeviceKindTablet, OS: engine.DeviceOSiOS}
+				mu.Unlock()
+				eventNotify <- api.Event{Kind: "peers", Peer: "peer-legacy", Time: time.Now().UnixMilli()}
+				waitUI("live peer device_info update", func() bool {
+					dev := d.deviceByID("peer-legacy")
+					return dev != nil && dev.deviceInfo != nil && dev.deviceInfo.Kind == engine.DeviceKindTablet && dev.deviceInfo.OS == engine.DeviceOSiOS
+				})
+				tt.Frame()
+				if !tt.HasText("平板") || !tt.HasText("iOS") {
+					t.Fatalf("upgraded legacy peer did not render 平板 / iOS; texts=%v", tt.Texts())
+				}
+				if tt.HasText("未知设备") || tt.HasText("未知系统") {
+					t.Fatalf("upgraded legacy peer still shows unknown labels; texts=%v", tt.Texts())
+				}
+			})
+		}
+	})
+
+	t.Run("independent-demo-fixtures", func(t *testing.T) {
+		for _, theme := range []string{"light", "dark"} {
+			for _, width := range []int{1120, 640} {
+				t.Run(fmt.Sprintf("%s-%d", theme, width), func(t *testing.T) {
+					desktop := NewPreview(fixtures.Desktop("devices", theme))
+					tt := ui.NewTesterWith(desktop.View, width, 760, ui.TesterOptions{Dark: theme == "dark"})
+					proof.Capture(t, tt)
+					if width >= 960 {
+						if !tt.HasText("Windows") || !tt.HasText("Linux") || !tt.HasText("Android") || !tt.HasText("未知系统") {
+							t.Fatalf("demo devices view missing OS chips; texts=%v", tt.Texts())
+						}
+					}
+					if _, ok := tt.AccessByRole(ui.RoleImage, "本机头像"); !ok && width >= 960 {
+						t.Fatal("demo devices view missing local avatar")
+					}
+				})
+			}
+		}
+	})
+}

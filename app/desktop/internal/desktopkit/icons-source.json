@@ -10,7 +10,7 @@
     "esm_sha256": "6fb6c465b78ba9d68640aaca14b9e5fc13721d94c083f10df8a47dbda1859c9d"
   },
   "compiler": {
-    "generator_sha256": "aec7dbd14c6ec6357603d1f5b3b83a5b380302ad741881a9962b7f5403ae595e",
+    "generator_sha256": "f0ec1586533f38733cd51ddb93e53c349f420c9723d55d892bf69734ba2585bb",
     "node": "v22.23.4",
     "react": "19.2.4",
     "lock_sha256": "a2b76d8a2a20270e1748a3ac2d39df0a3aa265f95e0ead25c05bbab588073c0d"
@@ -161,6 +161,26 @@
       "export": "RiMoreLine",
       "sha256": "db77e0011f4b732c56e2e3d07220f47b63f071749fb7747398076c96d84784ee"
     },
+    "osAndroid": {
+      "export": "RiAndroidLine",
+      "sha256": "15d1d4c5863cbfaa20eb18dff92d69c4c02b4e4d2be42bed6be69ed2e1fe28d4"
+    },
+    "osIOS": {
+      "export": "RiAppleFill",
+      "sha256": "887d998609cb4284e768b82df5440290661ac12591f04d26996c586e5c6d0aa1"
+    },
+    "osLinux": {
+      "export": "RiTerminalLine",
+      "sha256": "1ec4188903515052e37df69654a36dd79fe6c81bea33fa835e626ab404ff2e74"
+    },
+    "osMacOS": {
+      "export": "RiCommandLine",
+      "sha256": "b48befb7b7e879e1ecf49eb3e576fb64acf538b455adec8274342bc60fd1c8bd"
+    },
+    "osWindows": {
+      "export": "RiWindowsFill",
+      "sha256": "e83c1ef57ac740bc534a4eb40c92142860c9694b50d59504c7a4a148ef37db3d"
+    },
     "pencil": {
       "export": "RiPencilLine",
       "sha256": "0b1e1e85e6eb1c74df9ef07dabc1ac3cadfcfc4853abdc3ac02b46e55e4a0c96"
@@ -205,6 +225,10 @@
       "export": "RiSunLine",
       "sha256": "4fcb08d03f0c2b169d0b8bafb7f6e89d9b9543338cb154835a7ea109335111b5"
     },
+    "tablet": {
+      "export": "RiTabletLine",
+      "sha256": "612e486bacd29c1bbf1d0c0b804f539eab37fab13d62bcdafb74eb46cc6c1a9a"
+    },
     "tag": {
       "export": "RiPriceTag3Line",
       "sha256": "41ea6a57d2a35f474e00baf22b45d2904361be9251040f2ca2729d6e4121e829"
@@ -217,6 +241,10 @@
       "export": "RiDeleteBinLine",
       "sha256": "6df6e6428f4cd25ff386d8a26cb7121543d2db8da35474ff8871f2d246720000"
     },
+    "unknown": {
+      "export": "RiQuestionMark",
+      "sha256": "9d90efb1090fc783290d21d7e3c4bb4013ccff2577cb41195615c766493f22aa"
+    },
     "warning": {
       "export": "RiErrorWarningLine",
       "sha256": "30d251a1224abef75892348d601e1342969badbef664e8264b2e8391eb678bd2"
@@ -226,5 +254,5 @@
       "sha256": "cd71cca8d301caf2e6f8f8000e3a084703d4c64087891ec9c681bbfcfcdd563d"
     }
   },
-  "cacheBound": 51
+  "cacheBound": 58
 }

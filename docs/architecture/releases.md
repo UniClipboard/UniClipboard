@@ -70,6 +70,8 @@ verified: 75e78087b148bb83f694382c4e597fe79e23fab6
 
 Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
 
+New GitHub Release drafts use `Unic Desktop <version> (build <number>)` or `Unic Android <version> (build <number>)`. Release operations also recognize the previous `UniClipboard` title for the same version and build number and preserve the title of an existing release.
+
 ### Mobile candidates
 
 **Mobile build and acceptance** runs the mobile binding and Engine boundary

@@ -637,7 +637,7 @@ def _legacy_template_for_backfill(args, source_sha):
 
 
 def _verify_live_release_for_patch(
-    gh, prefix, tag, title, m, files, args, receipt, before, legacy_body, target_body
+    gh, prefix, tag, m, files, args, receipt, before, legacy_body, target_body
 ):
     cur_ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""), missing=True)
     if not cur_ref or (cur_ref["object"].get("type"), cur_ref["object"].get("sha")) != (
@@ -649,7 +649,7 @@ def _verify_live_release_for_patch(
     if (
         cur_rel.get("id") != before["id"]
         or cur_rel.get("tag_name") != tag
-        or cur_rel.get("name") != title
+        or cur_rel.get("name") != before["name"]
         or cur_rel.get("draft") is not False
         or cur_rel.get("prerelease") != (args.channel == "alpha")
         or cur_rel.get("target_commitish") != m["source_sha"]
@@ -680,7 +680,7 @@ def _verify_live_release_for_patch(
 
 
 def run_update_body(
-    gh, prefix, tag, title, catalogue, files, bundle_meta, ref, existing, args, receipt
+    gh, prefix, tag, accepted_titles, catalogue, files, bundle_meta, ref, existing, args, receipt
 ):
     output = Path(args.output).resolve()
     _, m = catalogue
@@ -695,7 +695,7 @@ def run_update_body(
             or (ref["object"].get("type"), ref["object"].get("sha"))
             != ("commit", m["source_sha"])
             or existing.get("target_commitish") != m["source_sha"]
-            or existing.get("name") != title
+            or existing.get("name") not in accepted_titles
             or existing.get("tag_name") != tag
         ):
             raise ValueError("Release source or title mismatch for update-body")
@@ -747,7 +747,6 @@ def run_update_body(
                 gh,
                 prefix,
                 tag,
-                title,
                 m,
                 files,
                 args,
@@ -847,7 +846,9 @@ def run(args):
     catalogue = release.load(args.manifest, not (args.fixture or args.development))
     _, m = catalogue
     tag = f"desktop/v{m['version']}-build.{m['build_number']}"
-    title = f"UniClipboard Desktop {m['version']} (build {m['build_number']})"
+    title_suffix = f"Desktop {m['version']} (build {m['build_number']})"
+    title = f"Unic {title_suffix}"
+    accepted_titles = (title, f"UniClipboard {title_suffix}")
     notes_bytes = args.notes.read_bytes() if args.notes is not None else None
     assets = {}
     if args.operation != "preview":
@@ -863,7 +864,7 @@ def run(args):
             REPO, tag, read=lambda endpoint: gh.api("GET", "/" + endpoint)
         )
         if existing and args.operation != "update-body":
-            if existing.get("name") != title:
+            if existing.get("name") not in accepted_titles:
                 raise ValueError("existing Release notes differ from accepted inputs")
             assets = release_assets(gh, prefix, existing)
             # A lone notes attachment cannot establish historical inputs.
@@ -907,7 +908,7 @@ def run(args):
             gh,
             prefix,
             tag,
-            title,
+            accepted_titles,
             catalogue,
             files,
             bundle_meta,

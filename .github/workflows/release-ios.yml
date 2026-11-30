@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Upload the IPA to App Store Connect (TestFlight)
+        description: Upload the IPA and localized What to Test notes to TestFlight
         type: boolean
         default: false
+      expected_source:
+        description: Optional release source commit on the dispatched branch
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,13 +24,39 @@ jobs:
     runs-on: macos-26
     environment: mobile-ios
     timeout-minutes: 50
+    outputs:
+      source_sha: ${{ steps.source.outputs.source_sha }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
       EXPO_NO_TELEMETRY: '1'
       UNIC_MOBILE_VARIANT: production
       UNIC_MOBILE_RELEASE_PLATFORM: ios
     steps:
+      - name: Resolve release source
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SOURCE: ${{ inputs.expected_source }}
+        shell: bash
+        run: |
+          source="${EXPECTED_SOURCE:-$GITHUB_SHA}"
+          if [[ ! "$source" =~ ^[0-9a-f]{40}$ ]]; then
+            echo 'error: expected_source must be a 40-character lowercase commit SHA' >&2
+            exit 1
+          fi
+          if [[ "$source" != "$GITHUB_SHA" ]]; then
+            ancestor=$(gh api "repos/$GITHUB_REPOSITORY/compare/$source...$GITHUB_SHA" \
+              --jq '.behind_by == 0 and (.status == "identical" or .status == "ahead")')
+            if [[ "$ancestor" != true ]]; then
+              echo 'error: expected_source is not an ancestor of the dispatched commit' >&2
+              exit 1
+            fi
+          fi
+          printf 'source_sha=%s\n' "$source" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.source_sha }}
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version-file: bindings/go.mod
@@ -41,6 +71,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Validate iOS release changelogs
+        if: inputs.publish
+        shell: bash
+        run: |
+          config=$(python3 -B tools/release/mobile.py config)
+          version=$(jq -er .ios.version <<< "$config")
+          build=$(jq -er .ios.build_number <<< "$config")
+          python3 -B tools/release/prepare_release.py validate-changelog \
+            --platform ios --version "$version" --build-number "$build"
       - name: Verify Xcode toolchain and ASC build slot
         id: xcode-toolchain
         env:
@@ -184,3 +223,39 @@ jobs:
           trap 'rm -f "$key"' EXIT
           python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
           xcrun altool --upload-app -f dist/mobile-ios/UniClipboard.ipa --type ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID"
+
+  testflight-notes:
+    name: Publish and verify TestFlight notes
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    environment: mobile-ios
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Write localized What to Test notes
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+        shell: bash
+        run: |
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+          python3 -B tools/release/ios_profiles.py testflight-notes \
+            --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key" \
+            --receipt "$RUNNER_TEMP/testflight-notes.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: testflight-notes-${{ needs.build.outputs.source_sha }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/testflight-notes.json
+          if-no-files-found: error

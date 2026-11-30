@@ -25,8 +25,8 @@ application_id = "app.uniclipboard.android"
 legacy_build_floor = 204
 
 [products.ios]
-version = "3.0.0"
-build_number = 213
+version = "2.4.0"
+build_number = 214
 targets = ["ios-arm64"]
 application_id = "app.uniclipboard.UniClipboard"
 legacy_build_floor = 204

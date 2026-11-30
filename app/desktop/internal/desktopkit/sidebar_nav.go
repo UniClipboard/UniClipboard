@@ -9,10 +9,17 @@ type NavAction struct {
 	Icon  IconName
 }
 
-type SidebarNavItem struct {
-	ID    string
+type NavStatusIcon struct {
 	Label string
 	Icon  IconName
+	Tone  StatusTone
+}
+
+type SidebarNavItem struct {
+	ID        string
+	Label     string
+	Icon      IconName
+	IconLabel string
 	// Swatch 是智能视图/标签的色点。
 	Swatch TagColor
 	// Count 是已格式化的尾部计数。
@@ -21,6 +28,8 @@ type SidebarNavItem struct {
 	Status *StatusTone
 	// Indicator 非 nil 时在尾部显示状态圆点，同时保留左侧图标。
 	Indicator *StatusTone
+	// StatusIcon displays a labeled trailing glyph in the expanded sidebar.
+	StatusIcon *NavStatusIcon
 	// Badge 非空时在尾部显示强调徽章（如待批准设备数量红点胶囊）。
 	Badge     string
 	BadgeTone StatusTone
@@ -182,7 +191,10 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 				ui.Box(c).Size(8, 8).Radius(4).Background(k.SwatchColor(item.Swatch))
 			})
 		case item.Icon != "":
-			k.Icon(c, item.Icon, lk.icon).TextColor(iconColor)
+			icon := k.Icon(c.Key("icon"), item.Icon, lk.icon).TextColor(iconColor).Shrink(0)
+			if item.IconLabel != "" {
+				icon.AccessHidden(false).Role(ui.RoleImage).Label(item.IconLabel).Tooltip(item.IconLabel)
+			}
 		}
 		k.native().Text(c, item.Label, labelStyle).TextColor(fg).SingleLine().Grow(1).MinWidth(0)
 		if item.Badge != "" {
@@ -195,6 +207,15 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Background(bg).Children(func() {
 				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
 					TextColor(ui.RGB(255, 255, 255)).SingleLine()
+			})
+		} else if status := item.StatusIcon; status != nil {
+			ink := k.navStatusColor(status.Tone)
+			if status.Tone == StatusNeutral {
+				ink = k.Color("foreground-icon-secondary")
+			}
+			ui.Row(c.Key("status-icon")).Size(lk.icon, 24).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).
+				Role(ui.RoleImage).Label(status.Label).Tooltip(status.Label).Children(func() {
+				k.Icon(c, status.Icon, 12).TextColor(ink)
 			})
 		} else if item.Indicator != nil {
 			ui.Box(c.Key("ind")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.navStatusColor(*item.Indicator)).AccessHidden(true)
@@ -367,7 +388,7 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 
 // navSectionAction is a quiet inline section command, not a page CTA.
 func (k Kit) navSectionAction(c *ui.Context, label string, icon IconName) ui.Element {
-	b := ui.ButtonBase(c).Label(label).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
+	b := ui.ButtonBase(c).Label(label).Tooltip(label).Size(24, 24).Radius(6).Justify(ui.Center).AlignItems(ui.Center).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	iconColor := k.Color("foreground-icon-secondary")
 	if b.Hovered() {

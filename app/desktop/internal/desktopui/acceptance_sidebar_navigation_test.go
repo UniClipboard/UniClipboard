@@ -13,6 +13,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/engine"
 )
 
 // Failure inventory: hovered and selected rows paint identically; a hover
@@ -21,6 +22,7 @@ import (
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme+"/devices", func(t *testing.T) { checkSidebarDevices(t, theme) })
 		for _, scale := range []float32{1, 2} {
 			t.Run(fmt.Sprintf("%s/scale%.0f", theme, scale), func(t *testing.T) {
 				d := newDemo("history", theme)
@@ -187,4 +189,90 @@ func scenarioSidebarNavigation(t *testing.T) {
 			})
 		}
 	}
+}
+
+// Device rows can lose their metadata, confuse simultaneous paths, keep stale
+// status after an update, or route the header command to the tag manager.
+func checkSidebarDevices(t *testing.T, theme string) {
+	d := newDemo("history", theme)
+	connecting := deviceBinding{state: engine.BindingAuthorized, syncEnabled: true, connection: string(engine.Connecting)}
+	d.devices = []device{
+		{id: "local", name: "This computer"},
+		{id: "win", name: "Workstation", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}, online: true, bindings: []deviceBinding{connecting}},
+		{id: "mac", name: "Laptop", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}, bindings: []deviceBinding{connecting}},
+		{id: "linux", name: "Server", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}},
+		{id: "phone", name: "Mobile", deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}},
+		{id: "legacy", name: "Older peer", bindings: []deviceBinding{
+			{state: engine.BindingAuthorized, connection: string(engine.Connecting)},
+			{state: engine.BindingPending, syncEnabled: true, connection: string(engine.Connecting)},
+		}},
+	}
+	tt := ui.NewTesterWith(d.view, 1100, 900, ui.TesterOptions{Dark: theme == "dark"})
+	proof.Capture(t, tt)
+	deviceRow := func(name, platform, connection string) ui.Rect {
+		t.Helper()
+		row, ok := tt.AccessByRole(ui.RoleListItem, name)
+		if !ok {
+			t.Fatalf("device row %q is missing", name)
+		}
+		for _, want := range []struct {
+			name string
+			x    float32
+			h    float32
+		}{{platform, row.Bounds.X + 8, 16}, {connection, row.Bounds.X + row.Bounds.W - 24, 24}} {
+			bounds := ui.Rect{X: want.x, Y: row.Bounds.Y + (row.Bounds.H-want.h)/2, W: 16, H: want.h}
+			found := false
+			for _, a := range tt.AccessAll() {
+				if a.Role == ui.RoleImage && a.Name == want.name && a.Bounds == bounds {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("device row %q is missing the %q icon at %+v", name, want.name, bounds)
+			}
+		}
+		return row.Bounds
+	}
+	first := deviceRow("Workstation", "Windows", "已连接")
+	laptop := deviceRow("Laptop", "macOS", "连接中")
+	deviceRow("Server", "Linux", "离线")
+	deviceRow("Mobile", "手机", "离线")
+	deviceRow("Older peer", "未知设备", "离线")
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "This computer"); ok {
+		t.Error("sidebar includes the local computer")
+	}
+	for _, label := range []string{"已连接", "连接中", "离线"} {
+		if a, ok := tt.AccessByRole(ui.RoleText, label); ok && a.Bounds.X < 250 {
+			t.Errorf("sidebar displays status %q as text", label)
+		}
+	}
+	// Hover below the painted glyph, within the status column's hover area.
+	tt.Move(laptop.X+laptop.W-16, laptop.Y+laptop.H/2+9)
+	tt.Advance(time.Second)
+	if !tt.HasText("连接中") {
+		t.Error("connection icon did not show its tooltip on hover")
+	}
+	tt.Move(500, 400)
+	d.devices[2].bindings = nil
+	tt.Frame()
+	if updated := deviceRow("Laptop", "macOS", "离线"); updated != laptop {
+		t.Errorf("status change moved the device row: before=%+v after=%+v", laptop, updated)
+	}
+	d.devices[2].bindings = []deviceBinding{connecting}
+	if err := tt.Click("Laptop"); err != nil || d.source != "mac" {
+		t.Fatalf("device row did not select its history filter: %v, source=%q", err, d.source)
+	}
+	manage, ok := tt.AccessByRole(ui.RoleButton, "设备管理")
+	if !ok || manage.Bounds.W != 24 || manage.Bounds.H != 24 || manage.Bounds.X+manage.Bounds.W != first.X+first.W-4 || manage.Bounds.Y+manage.Bounds.H > first.Y {
+		t.Fatalf("device management button is missing or outside the section header: %+v", manage.Bounds)
+	}
+	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
+		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
+	}
+	if err := tt.Click("返回历史"); err != nil || d.page != "history" {
+		t.Fatalf("could not return to the history sidebar: %v, page=%q", err, d.page)
+	}
+	tt.Move(500, 400)
+	tt.Advance(time.Second)
 }

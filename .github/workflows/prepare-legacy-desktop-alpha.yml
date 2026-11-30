@@ -247,3 +247,38 @@ jobs:
           name: desktop-legacy-staging
           path: dist/legacy-alpha/legacy-staging.json
           if-no-files-found: error
+      - name: Promote the recovered Desktop 2.0.1 Alpha candidate
+        if: github.event_name == 'workflow_dispatch' && inputs.version == '2.0.1' && inputs.build_number == '1'
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
+          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
+          EXPECTED_REVISION: ${{ steps.stage.outputs.expected_revision }}
+        run: |
+          PYTHONPATH=tools/release python - <<'PY'
+          from pathlib import Path
+
+          from desktop_release import load, package, request, save
+          from legacy_desktop_alpha import PUBLIC
+
+          work = Path("dist/legacy-alpha")
+          manifest, catalogue = load(work / "release-manifest.json")
+          assert package.sha(manifest) == "b0da2e3412981552e18f0c843712823f320fcf99c6d3bf90ea79cc80bbd87436"
+          assert catalogue["source_sha"] == "d4b31788bb7e76826da116e72d7fb7572fccc371"
+          receipt = request(PUBLIC, "/artifacts/desktop/2.0.1/build.1/publication.json?source=origin")
+          save(work / "publication.json", receipt)
+          PY
+          python3 tools/release/desktop_release.py promote \
+            --manifest dist/legacy-alpha/release-manifest.json \
+            --publication dist/legacy-alpha/publication.json \
+            --admin "$RELEASE_ADMIN" --channel alpha --forward-only \
+            --expected-revision "$EXPECTED_REVISION" \
+            --receipt dist/legacy-alpha/promotion.json
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && inputs.version == '2.0.1' && inputs.build_number == '1'
+        with:
+          name: desktop-2.0.1-alpha-recovery
+          path: |
+            dist/legacy-alpha/publication.json
+            dist/legacy-alpha/promotion.json
+          if-no-files-found: error

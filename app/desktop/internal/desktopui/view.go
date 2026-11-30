@@ -207,6 +207,7 @@ type viewState struct {
 	openURL                                                               func(string) error
 	openQuickPanel                                                        func()
 	announcement                                                          announcementState
+	lightweightClose                                                      lightweightCloseState
 	quick                                                                 *quickPanelState
 	tags                                                                  []historyTag
 	tagManager                                                            tagManagerState
@@ -279,7 +280,7 @@ func (d *viewState) view(c *ui.Context) {
 			d.sidebarHidden, d.compact = compact, compact
 		}
 		c.OnWindowShortcut(ui.Cmd, ui.KeyQ, mygo.App.Quit)
-		if !d.quickLook && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.announcement.detailOpen && d.deviceTask == "" && d.confirm == "" && !d.about.alphaWarningOpen && !d.about.manualUpdateOpen && !d.backup.confirmOpen {
+		if !d.quickLook && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && !d.announcement.detailOpen && d.deviceTask == "" && d.confirm == "" && !d.about.alphaWarningOpen && !d.about.manualUpdateOpen && !d.backup.confirmOpen && !d.lightweightClose.open {
 			if d.shortcutEditor.id == "" || d.page != "settings" {
 				d.bindKeyboardCommands(c)
 			}
@@ -315,6 +316,7 @@ func (d *viewState) view(c *ui.Context) {
 		d.actionResultDialog(c.Key("action-result"), k)
 		d.confirmDialog(c.Key("confirm"), k)
 		d.aboutDialogs(c.Key("about"), k)
+		d.lightweightCloseDialog(c.Key("lightweight-close"), k)
 		d.announcementDetailSheet(c.Key("announcement-detail"), k)
 		d.toasterOverlay(c, k)
 	})

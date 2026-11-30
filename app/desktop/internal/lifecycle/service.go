@@ -105,7 +105,7 @@ func cliLoginEnabled(ctx context.Context, dir, socket string) (bool, error) {
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	registration, err := serviceautostart.Inspect(check, dir)
-	return registration.Enabled, err
+	return err == nil && registration.Enabled, err
 }
 
 // Start serializes launcher transitions for one state directory.

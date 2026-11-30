@@ -385,9 +385,9 @@ func deviceCatAvatar(c *ui.Context, k desktopkit.Kit, f identity.CatFeatures, ac
 			const ringPad = float32(2)
 			ringSize := badgeSize + ringPad*2
 			ui.Box(c.Key("badge-ring")).Absolute().Right(-4-ringPad).Bottom(-4-ringPad).
-				Size(ringSize, ringSize).Radius(ringSize/2).Padding(ringPad).
+				Size(ringSize, ringSize).Radius(ringSize / 2).Padding(ringPad).
 				Background(ringColor).PassThrough().AccessHidden(true).Children(func() {
-				badge := ui.Row(c.Key("badge")).Fill().Radius(badgeSize/2).
+				badge := ui.Row(c.Key("badge")).Fill().Radius(badgeSize / 2).
 					Justify(ui.Center).AlignItems(ui.Center).Background(badgeBg)
 				if dashed {
 					badge.DrawOver(func(pt *ui.Painter, rc ui.Rect) {

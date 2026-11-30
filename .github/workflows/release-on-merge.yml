@@ -79,10 +79,12 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
+                -f expected_source="$MERGE_SHA" \
                 -f play_track="$ANDROID_TRACK"
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
+                -f expected_source="$MERGE_SHA" \
                 -f publish=true
               ;;
             android)
@@ -91,12 +93,14 @@ jobs:
                 --ref "$BASE_REF" \
                 -f channel="$CHANNEL" \
                 -f publish=true \
+                -f expected_source="$MERGE_SHA" \
                 -f play_track="$ANDROID_TRACK"
               ;;
             ios)
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
+                -f expected_source="$MERGE_SHA" \
                 -f publish=true
               ;;
             *)

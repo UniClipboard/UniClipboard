@@ -60,7 +60,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: a3d7414d79bf9c842a1e635920cf00a1fbdca2d7
+verified: dccdf28f8adcefc02834adbd5f807025b187aee3
 ---
 # Product builds and CLI releases
 
@@ -94,14 +94,27 @@ under `artifacts/android/<version>/build.<build>/`, registers the numbered
 build in FlareRelease, optionally promotes `android/alpha` or `android/stable`
 with public `/v1/android/<channel>.json` read-back, and publishes the GitHub
 Release. An optional `publish_play` flag uploads the signed AAB to Google Play
-(`internal`, `alpha`, or `production`). The **iOS Store candidate** workflow
+(`internal`, `alpha`, or `production`). The GitHub Release and numbered FlareRelease
+build use the English and Simplified Chinese bodies from the Android Markdown
+files at the APK candidate's source commit. GitHub preserves Markdown formatting
+on the release page and links to both source files. FlareRelease and the generated
+`android-notes.json` attachment use the bodies with section-heading markers removed.
+
+The **iOS Store candidate** workflow
 runs on `macos-26` (Xcode 26.6), fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, and `.Keyboard` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
 availability on App Store Connect before archiving when `publish` is enabled,
-exports the signed IPA and dSYMs, and optionally uploads the IPA to App Store
-Connect for TestFlight testing. TestFlight availability, submission for review,
-and Store publication have their own acceptance states.
+and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
+iOS Markdown files, uploads the IPA, and waits for App Store Connect to process
+that app, version, and build number. A separate job writes and reads back the
+English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
+the two Markdown bodies with section-heading markers removed. Its receipt
+records the App Store Connect build ID and the text digest for each language.
+Re-run the failed notes job to retry the
+write without uploading the IPA again. The App Store Connect key needs
+permission to edit TestFlight build metadata. TestFlight availability,
+submission for review, and Store publication have their own acceptance states.
 
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
@@ -123,17 +136,17 @@ before rollout.
 
 ### Prepare Release and automatic merge dispatch
 
-Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number and previous published comparison tag, updates `release/products.toml` (preserving LF bytes and unrelated sections), initializes bilingual Markdown changelog skeletons under `release/changelogs/<platform>/v<version>-build.<number>.md` (and `.zh.md`). It also initializes `release/android-notes.json` for `mobile` or `android`.
+Run **Prepare Release** (`.github/workflows/prepare-release.yml`) with `platform` (`desktop`, `cli`, `mobile`, `android`, or `ios`), `channel` (`alpha` or `stable`), optional canonical semver `version` (defaults to the current product version in `release/products.toml`), and optional `base_branch` (defaults to `main`). `tools/release/prepare_release.py` computes the next unused build number, selects the comparison baseline, updates `release/products.toml` (preserving LF bytes and unrelated sections), and initializes bilingual Markdown under `release/changelogs/<product>/v<version>-build.<number>.md` and `.zh.md`. A `mobile` release gives Android and iOS one shared build identity and creates two files per product. Each product uses its own comparison baseline. When an iOS comparison tag is unavailable, preparation uses the recorded prior iOS build's changelog commit if available, including the historical combined Markdown layout.
 
-The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing English and Chinese changelogs and the Android updater summary for `mobile` or `android`. It checks the list of edited files, rejects placeholders, and checks the Desktop Markdown size budget. The `publish` job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch`.
+The `changelog` job uses `openai/codex-action@v1` with the explicit model `gpt-5.6-luna`, the `CODEX_API_ENDPOINT` and `CODEX_API_KEY` secrets, and `.github/prompts/prepare-release-changelog.codex.md` to generate user-facing Markdown. For `mobile`, it runs a separate prompt and generation step for each product. It checks the list of edited files, rejects placeholders, and limits each Desktop and Android body to 4,000 UTF-16 code units and each iOS body to 4,000 UTF-8 bytes. The `publish` job pushes branch `release/<platform>-<channel>-v<version>-build.<number>` and opens a release PR against `base_branch` with each changelog preview.
 
 When a release PR from the repository is merged into the default branch, **Release on PR Merge** (`.github/workflows/release-on-merge.yml`) validates the branch name against `release/products.toml` and the finalized changelog files on the merge commit, dispatches the matching release workflow(s), and deletes the merged release branch:
 
 - `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
 - `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`publish=true`)
-- `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`)
-- `ios` -> `release-ios.yml` (`publish=true`)
+- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`publish=true`), both with `expected_source=<merge_commit_sha>`
+- `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`, `expected_source=<merge_commit_sha>`)
+- `ios` -> `release-ios.yml` (`publish=true`, `expected_source=<merge_commit_sha>`)
 
 ### Joint CLI and Desktop delivery
 
@@ -362,7 +375,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | Repository Markdown docs (`docs/**`, `AGENTS.md`, `README*.md`, `CONTRIBUTING.md`, `SECURITY.md`) and `tools/docscheck/**`, running `go run ./tools/docscheck`. |
 | Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles}.py`. Runs fast metadata/notes/branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py` and `gitcode_mirror_test.py`. |
 
-`tools/ci/pr_changes_test.py` verifies both the `pr-checks.yml` job classifier and the workflow `paths:` trigger matrix against representative PR file sets.
+`tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers defined by `paths` and `paths-ignore`. The trigger matrix covers release-only and mixed changes.
 
 The repository CodeQL workflow runs the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 

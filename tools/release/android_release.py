@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/release"))
 import desktop_release as desktop  # noqa: E402
 import github_desktop as gh_desktop  # noqa: E402
+import prepare_release  # noqa: E402
 import release as cli_release  # noqa: E402
 
 REPO = gh_desktop.REPO
@@ -66,14 +67,29 @@ def load_candidate(path, production=True):
     return candidate_path, data, apk_path
 
 
-def load_notes(path):
-    notes_bytes = Path(path).read_bytes()
-    notes = json.loads(notes_bytes)
-    if set(notes) != {"en", "zh"} or not all(
-        isinstance(v, str) and v.strip() for v in notes.values()
-    ):
-        raise ValueError("English and Chinese changelog strings are required")
-    return notes_bytes, notes
+def resolve_changelog(candidate, source_root):
+    source_sha = candidate["source_sha"]
+    version = candidate["version"]
+    build_number = candidate["build_number"]
+    if not gh_desktop.has_git_commit(source_root, source_sha):
+        raise ValueError(f"Android candidate source commit {source_sha} is not available in {source_root}")
+    paths = prepare_release.changelog_paths("android", version, build_number)
+    notes = {}
+    for language, path in zip(("en", "zh"), paths, strict=True):
+        content = gh_desktop.read_source_file(source_root, source_sha, path.as_posix(), use_git=True)
+        if content is None:
+            raise ValueError(f"missing Android changelog {path} at source commit {source_sha}")
+        body = prepare_release.changelog_body(content, path, version, build_number, "android")
+        prepare_release.validate_note_size("android", body, path)
+        notes[language] = body
+    return notes
+
+
+def updater_notes(changelog):
+    return {
+        language: prepare_release.strip_changelog_heading_markers(body)
+        for language, body in changelog.items()
+    }
 
 
 def check_android_contract(admin, public):
@@ -124,7 +140,7 @@ def publish_r2(args):
     candidate_path, c, apk_path = load_candidate(args.candidate, production=not args.fixture)
     public = desktop.safe_base(args.public, args.fixture)
     admin = desktop.safe_base(args.admin, args.fixture)
-    _, notes = load_notes(args.notes)
+    notes = updater_notes(resolve_changelog(c, args.source_root))
     published_at = args.published_at or c.get("published_at")
     if not published_at:
         raise ValueError("candidate publication timestamp is missing")
@@ -313,7 +329,18 @@ def render_page(c, notes, channel, previous, generated, template):
         "| --- | --- | --- | --- |",
         f"| Android | {c['architecture']} | APK | [{apk}]({download + quote(apk)}) |",
     ]
-    changelog = f"## {c['version']} — Android build {c['build_number']}\n\n{notes['en']}"
+    changelog = (
+        f"## {c['version']} — Android build {c['build_number']}\n\n"
+        f"{notes['en']}\n\n"
+        "<details>\n<summary>中文变更日志</summary>\n\n"
+        f"{notes['zh']}\n\n</details>"
+    )
+    en_path, zh_path = prepare_release.changelog_paths("android", c["version"], c["build_number"])
+    source_url = f"{WEB}/blob/{c['source_sha']}/"
+    changelog_files = (
+        f"[English]({source_url}{en_path.as_posix()}) · [中文]({source_url}{zh_path.as_posix()}) · "
+        f"[Updater Notes JSON]({download}android-notes.json)"
+    )
     source = (
         f"**Full Changelog**: {WEB}/compare/{quote(previous, safe='')}...{c['source_sha']}"
         if previous
@@ -333,7 +360,7 @@ def render_page(c, notes, channel, previous, generated, template):
     values = {
         "CHANGELOG_SECTION": changelog,
         "SOURCE_SECTION": source,
-        "NOTES_URL": download + "android-notes.json",
+        "CHANGELOG_FILES": changelog_files,
         "WARNINGS": "\n\n".join(warnings),
         "INSTALLER_TABLE": "\n".join(rows),
         "SOURCE_SHA": c["source_sha"],
@@ -350,7 +377,7 @@ def render_page(c, notes, channel, previous, generated, template):
 
 def bundle_github(args):
     candidate_path, c, apk_path = load_candidate(args.candidate, production=not (args.fixture or args.development))
-    notes_bytes, notes = load_notes(args.notes)
+    notes = resolve_changelog(c, args.source_root)
     output = Path(args.output).resolve()
     if output == candidate_path.parent:
         raise ValueError("GitHub page output must not replace candidate directory")
@@ -362,7 +389,10 @@ def bundle_github(args):
         raise ValueError("APK changed during Release staging")
     shutil.copyfile(candidate_path, output / "candidate.json")
     files["candidate.json"] = output / "candidate.json"
-    (output / "android-notes.json").write_bytes(notes_bytes)
+    write_text(
+        output / "android-notes.json",
+        json.dumps(updater_notes(notes), ensure_ascii=False, indent=2) + "\n",
+    )
     files["android-notes.json"] = output / "android-notes.json"
     generated = (
         Path(args.generated_notes).read_text(encoding="utf-8")
@@ -562,7 +592,7 @@ def main():
 
     pub = sub.add_parser("publish-r2")
     pub.add_argument("--candidate", required=True)
-    pub.add_argument("--notes", required=True)
+    pub.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     pub.add_argument("--endpoint", required=True)
     pub.add_argument("--bucket", default="uniclipboard-releases")
     pub.add_argument("--admin", required=True)
@@ -586,7 +616,7 @@ def main():
     gh_cmd = sub.add_parser("github")
     gh_cmd.add_argument("operation", choices=["preview", "draft", "publish"])
     gh_cmd.add_argument("--candidate", required=True)
-    gh_cmd.add_argument("--notes", required=True)
+    gh_cmd.add_argument("--source-root", type=Path, default=ROOT, help="Git checkout containing the candidate source commit")
     gh_cmd.add_argument("--output", required=True)
     gh_cmd.add_argument("--template", type=Path, default=TEMPLATE)
     gh_cmd.add_argument("--channel", choices=["alpha", "stable"], default="alpha")

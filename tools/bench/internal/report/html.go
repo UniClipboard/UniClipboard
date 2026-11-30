@@ -24,6 +24,8 @@ var (
 	dashboardHTMLTemplateRaw string
 	//go:embed assets/dashboard.css
 	dashboardCSSRaw string
+	//go:embed assets/dashboard.zh-cn.js
+	dashboardZHRaw string
 	//go:embed assets/dashboard.js
 	dashboardJSRaw string
 
@@ -75,6 +77,8 @@ type htmlAnomaly struct {
 	Dataset     string `json:"dataset,omitempty"`
 	Title       string `json:"title"`
 	Detail      string `json:"detail"`
+	TitleZH     string `json:"title_zh,omitempty"`
+	DetailZH    string `json:"detail_zh,omitempty"`
 }
 
 type htmlCompareSummary struct {
@@ -104,7 +108,7 @@ func RenderHTML(opts HTMLOptions) (string, error) {
 	data := htmlTemplateData{
 		Title:    payload.Title,
 		CSS:      template.CSS(dashboardCSSRaw),
-		JS:       template.JS(dashboardJSRaw),
+		JS:       template.JS(dashboardZHRaw + "\n" + dashboardJSRaw),
 		DataJSON: template.JS(safeJSON),
 	}
 
@@ -180,6 +184,7 @@ func buildHTMLPayload(opts HTMLOptions) htmlPayload {
 				Scenario:    "clipboard-integrity",
 				Title:       "System clipboard sequence mutated (F9)",
 				Detail:      fmt.Sprintf("sequence %d -> %d", r.ClipboardIntegrity.BeforeSequence, r.ClipboardIntegrity.AfterSequence),
+				DetailZH:    fmt.Sprintf("序列 %d → %d", r.ClipboardIntegrity.BeforeSequence, r.ClipboardIntegrity.AfterSequence),
 			})
 		}
 
@@ -198,6 +203,7 @@ func buildHTMLPayload(opts HTMLOptions) htmlPayload {
 					ReportLabel: label,
 					Scenario:    "binaries",
 					Title:       fmt.Sprintf("Emulated binary %s (%s on %s host)", k, bi.BinaryArch, bi.HostArch),
+					TitleZH:     fmt.Sprintf("模拟运行的二进制 %s（%s 运行于 %s 宿主机）", k, bi.BinaryArch, bi.HostArch),
 					Detail:      "Results reflect emulation overhead and are not native baseline measurements.",
 				})
 			}
@@ -225,8 +231,10 @@ func buildHTMLPayload(opts HTMLOptions) htmlPayload {
 			if sc.LeakCheck != nil && !sc.LeakCheck.Passed {
 				slopeMiB := sc.LeakCheck.SlopeBytesPerRound / (1024.0 * 1024.0)
 				detail := fmt.Sprintf("OLS slope %+.2f MiB/round across %d rounds exceeds threshold (+1.00 MiB/round)", slopeMiB, sc.LeakCheck.Rounds)
+				detailZH := fmt.Sprintf("%d 轮的 OLS 斜率为 %+.2f MiB/轮，超过 +1.00 MiB/轮阈值", sc.LeakCheck.Rounds, slopeMiB)
 				if handlesDelta, ok := sc.DerivedMetrics["warm_post_close_handles_delta"]; ok {
 					detail += fmt.Sprintf("; handles delta %.0f", handlesDelta)
+					detailZH += fmt.Sprintf("；句柄变化 %.0f", handlesDelta)
 				}
 				anomalies = append(anomalies, htmlAnomaly{
 					Severity:    "ALERT",
@@ -237,6 +245,8 @@ func buildHTMLPayload(opts HTMLOptions) htmlPayload {
 					Dataset:     scDataset,
 					Title:       fmt.Sprintf("Leak check failed (%s)", sc.LeakCheck.Metric),
 					Detail:      detail,
+					TitleZH:     fmt.Sprintf("内存增长超过阈值（%s）", sc.LeakCheck.Metric),
+					DetailZH:    detailZH,
 				})
 			}
 		}

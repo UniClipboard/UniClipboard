@@ -1,8 +1,11 @@
 package report
 
 import (
+	"encoding/json"
+	"html"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -341,4 +344,38 @@ func TestRenderHTMLRedactsPrivateUserAndTempPaths(t *testing.T) {
 	if !strings.Contains(candMissingHTML, `"cand_missing":true`) {
 		t.Fatal("expected cand_missing:true in HTML payload")
 	}
+}
+
+func TestDashboardChineseCatalogCoversStaticAndDynamicLabels(t *testing.T) {
+	_, catalog, ok := strings.Cut(dashboardZHRaw, "var dashboardZhCN = ")
+	if !ok {
+		t.Fatal("missing Simplified Chinese catalog")
+	}
+	var translations map[string]string
+	if err := json.Unmarshal([]byte(strings.TrimSuffix(strings.TrimSpace(catalog), ";")), &translations); err != nil {
+		t.Fatalf("invalid Simplified Chinese catalog: %v", err)
+	}
+	check := func(key string) {
+		t.Helper()
+		if translations[key] == "" || translations[key] == key {
+			t.Errorf("missing Simplified Chinese translation for %q", key)
+		}
+	}
+	for _, m := range regexp.MustCompile(`data-i18n(?:-aria|-markup)?="([^"]+)"`).FindAllStringSubmatch(dashboardHTMLTemplateRaw, -1) {
+		check(html.UnescapeString(m[1]))
+	}
+	for _, m := range regexp.MustCompile(`\bt\(("(?:[^"\\]|\\.)*")`).FindAllStringSubmatch(dashboardJSRaw, -1) {
+		var key string
+		if err := json.Unmarshal([]byte(m[1]), &key); err != nil {
+			t.Fatalf("invalid translation key %s: %v", m[1], err)
+		}
+		check(key)
+	}
+	for _, notice := range defaultNotRunBoundaries() {
+		check(notice)
+	}
+	check(buildBasisNotice(nil, true))
+	check(buildBasisNotice(map[string]bool{"darwin": true}, false))
+	check(buildBasisNotice(map[string]bool{"windows": true}, false))
+	check(buildBasisNotice(nil, false))
 }

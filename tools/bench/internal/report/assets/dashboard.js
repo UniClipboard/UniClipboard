@@ -11,6 +11,23 @@
     "launcher": "#64748b"
   };
 
+  var languageKey = "unic-bench.language";
+  var language = "en";
+  try {
+    if (window.localStorage.getItem(languageKey) === "zh-CN") language = "zh-CN";
+  } catch (_) {
+    // Storage may be unavailable for a file URL or a restricted browser.
+  }
+
+  function t(message) {
+    var text = language === "zh-CN" && Object.hasOwn(dashboardZhCN, message) ? dashboardZhCN[message] : message;
+    var values = arguments;
+    return arguments.length > 1 ? text.replace(/\{(\d+)\}/g, function (match, index) {
+      var i = Number(index) + 1;
+      return i < values.length ? String(values[i]) : match;
+    }) : text;
+  }
+
   var rawEl = document.getElementById("unic-bench-data");
   if (!rawEl) {
     return;
@@ -19,7 +36,7 @@
   try {
     payload = JSON.parse(rawEl.textContent || "{}");
   } catch (err) {
-    renderFatalError("Failed to parse embedded benchmark JSON: " + String(err));
+    renderFatalError(t("Failed to parse embedded benchmark JSON: ") + String(err));
     return;
   }
 
@@ -124,7 +141,7 @@
     }
     var mib = v / (1024 * 1024);
     var prefix = mib > 0 ? "+" : "";
-    return prefix + mib.toFixed(2) + " MiB/round";
+    return prefix + mib.toFixed(2) + t(" MiB/round");
   }
 
   function formatPct(v) {
@@ -239,12 +256,41 @@
     return isFiniteNum(statsOrVal);
   }
 
-  function initToolbar() {
+  function refreshLanguage() {
+    document.documentElement.lang = language;
+    var title = payload.title || document.getElementById("report-title").textContent;
+    var prefix = "Desktop Resource Benchmark — ";
+    var localizedTitle = t(title);
+    if (localizedTitle === title && language === "zh-CN" && title.indexOf(prefix) === 0) {
+      localizedTitle = t("Desktop Resource Benchmark") + " · " + title.slice(prefix.length);
+    }
+    document.title = localizedTitle;
+    document.getElementById("report-title").textContent = localizedTitle;
+    document.querySelectorAll("[data-i18n]").forEach(function (node) {
+      node.textContent = t(node.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-aria]").forEach(function (node) {
+      node.setAttribute("aria-label", t(node.dataset.i18nAria));
+    });
+    // Only these static descriptions contain <code> markup. Build it with the
+    // DOM; neither translations nor report data are interpreted as HTML.
+    document.querySelectorAll("[data-i18n-markup]").forEach(function (node) {
+      var parts = t(node.dataset.i18nMarkup).replace(/&amp;/g, "&").split(/<code>|<\/code>/g);
+      node.replaceChildren.apply(node, parts.map(function (part, idx) {
+        return idx % 2 ? el("code", "", part) : document.createTextNode(part);
+      }));
+    });
+    document.querySelectorAll("#dataset-pills [data-dataset]").forEach(function (node) {
+      node.textContent = t(node.dataset.dataset === "all" ? "All" : node.dataset.dataset);
+    });
+    var themeBtn = document.getElementById("theme-toggle");
+    if (themeBtn) themeBtn.textContent = state.theme === "light" ? t("Dark Mode") : t("Light Mode");
+
     var metaBadge = document.getElementById("report-meta-badge");
     if (metaBadge) {
-      var parts = [reports.length + " report(s)"];
+      var parts = [t("{0} report(s)", reports.length)];
       if (payload.cross_platform) {
-        parts.push("Cross-Platform Side-by-Side");
+        parts.push(t("Cross-Platform Side-by-Side"));
       }
       if (payload.generated_at_utc) {
         parts.push(payload.generated_at_utc);
@@ -252,12 +298,28 @@
       metaBadge.textContent = parts.join(" · ");
     }
 
+  }
+
+  function initToolbar() {
+    var languageSelect = document.getElementById("report-language");
+    languageSelect.value = language;
+    languageSelect.addEventListener("change", function () {
+      language = languageSelect.value === "zh-CN" ? "zh-CN" : "en";
+      try {
+        window.localStorage.setItem(languageKey, language);
+      } catch (_) {
+        // Switching still works in this page when persistence is blocked.
+      }
+      hideTooltip();
+      refreshLanguage();
+      renderAll();
+    });
     var themeBtn = document.getElementById("theme-toggle");
     if (themeBtn) {
       themeBtn.addEventListener("click", function () {
         state.theme = state.theme === "light" ? "dark" : "light";
         document.documentElement.setAttribute("data-theme", state.theme);
-        themeBtn.textContent = state.theme === "light" ? "Dark Mode" : "Light Mode";
+        themeBtn.textContent = state.theme === "light" ? t("Dark Mode") : t("Light Mode");
       });
     }
 
@@ -305,7 +367,8 @@
     var dsPills = document.getElementById("dataset-pills");
     if (dsPills) {
       dsPills.replaceChildren();
-      var allBtn = el("button", "pill active", "All");
+      var allBtn = el("button", "pill active", t("All"));
+      allBtn.dataset.dataset = "all";
       allBtn.type = "button";
       allBtn.addEventListener("click", function () {
         state.dataset = "all";
@@ -315,7 +378,8 @@
       dsPills.appendChild(allBtn);
 
       Array.from(datasets).sort().forEach(function (ds) {
-        var b = el("button", "pill", ds);
+        var b = el("button", "pill", t(ds));
+        b.dataset.dataset = ds;
         b.type = "button";
         b.addEventListener("click", function () {
           state.dataset = ds;
@@ -402,7 +466,7 @@
     panel.appendChild(head);
 
     if (!config.items || config.items.length === 0) {
-      panel.appendChild(el("div", "empty-state", "No matching data for stacked chart."));
+      panel.appendChild(el("div", "empty-state", t("No matching data for stacked chart.")));
       container.appendChild(panel);
       return;
     }
@@ -429,7 +493,7 @@
       });
       if (config.hasMarker) {
         var ml = el("span", "legend-item");
-        ml.appendChild(el("span", "badge badge-warn", "◆ EarlyPeak"));
+        ml.appendChild(el("span", "badge badge-warn", t("◆ EarlyPeak")));
         leg.appendChild(ml);
       }
       panel.appendChild(leg);
@@ -532,8 +596,8 @@
           "class": "svg-bar"
         });
         bindTooltip(rect, it.label + " · " + seg.key, [
-          "Role: " + config.valueFormatter(val),
-          "Phase Total: " + config.valueFormatter(it.totalDisplay || total)
+          t("Role: ") + config.valueFormatter(val),
+          t("Phase Total: ") + config.valueFormatter(it.totalDisplay || total)
         ]);
         svg.appendChild(rect);
       });
@@ -554,9 +618,9 @@
           "stroke-width": "1",
           "class": "svg-point"
         });
-        bindTooltip(marker, it.label + " · EarlyPeak", [
-          "EarlyPeak: " + config.valueFormatter(it.markerValue),
-          "Steady Median: " + config.valueFormatter(it.totalDisplay || total)
+        bindTooltip(marker, it.label + t(" · EarlyPeak"), [
+          t("EarlyPeak: ") + config.valueFormatter(it.markerValue),
+          t("Steady Median: ") + config.valueFormatter(it.totalDisplay || total)
         ]);
         svg.appendChild(marker);
       }
@@ -581,7 +645,7 @@
     panel.appendChild(head);
 
     if (!config.categories || config.categories.length === 0 || !config.series || config.series.length === 0) {
-      panel.appendChild(el("div", "empty-state", "No matching data for grouped chart."));
+      panel.appendChild(el("div", "empty-state", t("No matching data for grouped chart.")));
       container.appendChild(panel);
       return;
     }
@@ -707,7 +771,7 @@
           "class": "svg-bar"
         });
         bindTooltip(rect, cat + " · " + s.name, [
-          "Value: " + config.valueFormatter(val)
+          t("Value: ") + config.valueFormatter(val)
         ]);
         svg.appendChild(rect);
       });
@@ -733,7 +797,7 @@
     panel.appendChild(head);
 
     if (!config.items || config.items.length === 0) {
-      panel.appendChild(el("div", "empty-state", "No attribution categories available."));
+      panel.appendChild(el("div", "empty-state", t("No attribution categories available.")));
       container.appendChild(panel);
       return;
     }
@@ -797,7 +861,7 @@
         "rx": "3",
         "class": "svg-bar"
       });
-      var tipLines = ["Primary: " + config.valueFormatter(val)];
+      var tipLines = [t("Primary: ") + config.valueFormatter(val)];
       if (Array.isArray(it.extraLines)) {
         tipLines = tipLines.concat(it.extraLines);
       }
@@ -856,7 +920,7 @@
       return Array.isArray(s.values) && s.values.length > 0;
     });
     if (validSeries.length === 0) {
-      panel.appendChild(el("div", "empty-state", "No round-by-round leak check samples available."));
+      panel.appendChild(el("div", "empty-state", t("No round-by-round leak check samples available.")));
       container.appendChild(panel);
       return;
     }
@@ -868,7 +932,7 @@
       sw.style.backgroundColor = s.color;
       li.appendChild(sw);
       li.appendChild(document.createTextNode(s.name + " (" + formatSlopeMiB(s.slopeBytesPerRound) + ") "));
-      var b = el("span", s.passed ? "badge badge-ok" : "badge badge-danger", s.passed ? "PASS" : "FAIL");
+      var b = el("span", s.passed ? "badge badge-ok" : "badge badge-danger", s.passed ? t("PASS") : t("FAIL"));
       li.appendChild(b);
       leg.appendChild(li);
     });
@@ -996,9 +1060,9 @@
           "stroke-width": "1.2",
           "class": "svg-point"
         });
-        bindTooltip(c, s.name + " · Round " + (idx + 1), [
-          "Post-close primary memory: " + formatBytes(v),
-          "OLS Slope: " + formatSlopeMiB(s.slopeBytesPerRound)
+        bindTooltip(c, s.name + t(" · Round {0}", idx + 1), [
+          t("Post-close primary memory: ") + formatBytes(v),
+          t("OLS Slope: ") + formatSlopeMiB(s.slopeBytesPerRound)
         ]);
         svg.appendChild(c);
       });
@@ -1069,12 +1133,12 @@
     });
     if (anomalies.length > 0) {
       var b = el("div", "banner banner-danger");
-      b.appendChild(el("div", "banner-title", "Anomaly & Regression Signals (" + anomalies.length + ")"));
+      b.appendChild(el("div", "banner-title", t("Anomaly & Regression Signals ({0})", anomalies.length)));
       var ul = el("ul", "banner-list");
       anomalies.forEach(function (a) {
         var li = el("li");
-        li.appendChild(el("span", "badge badge-danger", a.severity || "ALERT"));
-        li.appendChild(document.createTextNode(" [" + (a.report_label || "report") + " · " + (a.scenario || "global") + "] " + a.title + " — " + a.detail));
+        li.appendChild(el("span", "badge badge-danger", t(a.severity || "ALERT")));
+        li.appendChild(document.createTextNode(" [" + (a.report_label || "report") + " · " + (a.scenario || "global") + "] " + (language === "zh-CN" && a.title_zh ? a.title_zh : t(a.title)) + " — " + (language === "zh-CN" && a.detail_zh ? a.detail_zh : t(a.detail))));
         ul.appendChild(li);
       });
       b.appendChild(ul);
@@ -1083,8 +1147,8 @@
 
     if (payload.basis_notice) {
       var infoB = el("div", "banner banner-info");
-      infoB.appendChild(el("div", "banner-title", payload.cross_platform ? "Cross-Platform Measurement Basis Notice (Side-by-Side Only)" : "Platform Measurement Basis"));
-      infoB.appendChild(el("p", "note-line", payload.basis_notice));
+      infoB.appendChild(el("div", "banner-title", payload.cross_platform ? t("Cross-Platform Measurement Basis Notice (Side-by-Side Only)") : t("Platform Measurement Basis")));
+      infoB.appendChild(el("p", "note-line", t(payload.basis_notice)));
       basisWrap.appendChild(infoB);
     }
 
@@ -1102,26 +1166,26 @@
       badges.appendChild(el("span", "badge badge-info", (env.os || "unknown") + "/" + (env.host_arch || "?")));
       badges.appendChild(el("span", "badge badge-neutral", r.primary_metric_name));
       if (anyEmu) {
-        badges.appendChild(el("span", "badge badge-danger", "EMULATED BINARY"));
+        badges.appendChild(el("span", "badge badge-danger", t("EMULATED BINARY")));
       } else {
-        badges.appendChild(el("span", "badge badge-ok", "Native Arch"));
+        badges.appendChild(el("span", "badge badge-ok", t("Native Arch")));
       }
       if (clip.available) {
-        badges.appendChild(el("span", clip.unchanged ? "badge badge-ok" : "badge badge-danger", clip.unchanged ? "Clipboard Unchanged (F9)" : "CLIPBOARD MUTATED"));
+        badges.appendChild(el("span", clip.unchanged ? "badge badge-ok" : "badge badge-danger", clip.unchanged ? t("Clipboard Unchanged (F9)") : t("CLIPBOARD MUTATED")));
       } else {
-        badges.appendChild(el("span", "badge badge-warn", "Clipboard Check N/A"));
+        badges.appendChild(el("span", "badge badge-warn", t("Clipboard Check N/A")));
       }
       top.appendChild(badges);
       card.appendChild(top);
 
       var kv = el("div", "meta-kv-grid");
       var pairs = [
-        ["Run ID", rep.run_id || "—"],
-        ["OS Version", env.os_version || "—"],
-        ["CPU Model", env.cpu_model || "—"],
-        ["CPUs / RAM", (env.logical_cpus || 0) + "c / " + formatBytes(env.physical_memory_bytes)],
-        ["VM / Hypervisor", env.virtual_machine ? (env.hypervisor || "VM") : (r.platform === "windows" && String(env.cpu_model || "").indexOf("ARMv8") >= 0 ? "Host/VM (see report)" : "Bare Metal / Native")],
-        ["Source / Go", (env.git_commit || "—") + (env.git_dirty ? " (dirty)" : "") + " · " + (env.go_version || "—")]
+        [t("Run ID"), rep.run_id || "—"],
+        [t("OS Version"), env.os_version || "—"],
+        [t("CPU Model"), env.cpu_model || "—"],
+        [t("CPUs / RAM"), (env.logical_cpus || 0) + "c / " + formatBytes(env.physical_memory_bytes)],
+        [t("VM / Hypervisor"), env.virtual_machine ? (env.hypervisor || t("VM")) : (r.platform === "windows" && String(env.cpu_model || "").indexOf("ARMv8") >= 0 ? t("Host/VM (see report)") : t("Bare Metal / Native"))],
+        [t("Source / Go"), (env.git_commit || "—") + (env.git_dirty ? " (dirty)" : "") + " · " + (env.go_version || "—")]
       ];
       pairs.forEach(function (pair) {
         var cell = el("div");
@@ -1160,9 +1224,9 @@
     if (bgStd && bgStd.phases && bgStd.phases[0]) {
       var p = bgStd.phases[0];
       addKPI(
-        "Bg Idle Normal (" + scenarioDataset(bgStd) + ")",
+        t("Bg Idle Normal ({0})", t(scenarioDataset(bgStd))),
         formatBytes(p.steady_median_bytes),
-        r.primary_metric_name + " · EarlyPeak " + formatBytes(p.early_peak_bytes) + " · CPU " + formatPct(p.cpu_percent_mean)
+        r.primary_metric_name + t(" · EarlyPeak ") + formatBytes(p.early_peak_bytes) + " · CPU " + formatPct(p.cpu_percent_mean)
       );
     }
 
@@ -1170,9 +1234,9 @@
     if (isFiniteNum(netDelta) && bgLight) {
       var cpuDelta = rep.derived_metrics.tray_plus_standby_panel_cpu_percent;
       addKPI(
-        "Tray + Standby QP Delta",
+        t("Tray + Standby QP Delta"),
         formatSignedBytes(netDelta),
-        "Normal minus Lightweight (unicd) · CPU " + (isFiniteNum(cpuDelta) ? (cpuDelta >= 0 ? "+" : "") + cpuDelta.toFixed(2) + "%" : "—")
+        t("Normal minus Lightweight (unicd) · CPU ") + (isFiniteNum(cpuDelta) ? (cpuDelta >= 0 ? "+" : "") + cpuDelta.toFixed(2) + "%" : "—")
       );
     }
 
@@ -1180,9 +1244,9 @@
       var fp = fgVis.phases[0];
       var visLat = fgVis.latencies && fgVis.latencies.ipc_to_visible_ms;
       addKPI(
-        "Fg Visible Idle (" + scenarioDataset(fgVis) + ")",
+        t("Fg Visible Idle ({0})", t(scenarioDataset(fgVis))),
         formatBytes(fp.steady_median_bytes),
-        "EarlyPeak " + formatBytes(fp.early_peak_bytes) + " · ipc_to_visible " + (visLat ? formatMs(visLat.p50_ms) : "—")
+        t("EarlyPeak ") + formatBytes(fp.early_peak_bytes) + " · ipc_to_visible " + (visLat ? formatMs(visLat.p50_ms) : "—")
       );
     }
 
@@ -1190,10 +1254,10 @@
       var ratio = closeRec.derived_metrics.reclaim_ratio_pct;
       var slope = closeRec.leak_check ? closeRec.leak_check.slope_bytes_per_round : null;
       addKPI(
-        "Close Reclaim Ratio",
+        t("Close Reclaim Ratio"),
         isFiniteNum(ratio) ? ratio.toFixed(1) + "%" : "—",
-        "Residual " + formatSignedBytes(closeRec.derived_metrics.residual_above_baseline_bytes) + " · 5r slope " + formatSlopeMiB(slope),
-        closeRec.leak_check ? el("span", closeRec.leak_check.passed ? "badge badge-ok" : "badge badge-danger", closeRec.leak_check.passed ? "PASS" : "FAIL") : null
+        t("Residual ") + formatSignedBytes(closeRec.derived_metrics.residual_above_baseline_bytes) + " · 5r slope " + formatSlopeMiB(slope),
+        closeRec.leak_check ? el("span", closeRec.leak_check.passed ? "badge badge-ok" : "badge badge-danger", closeRec.leak_check.passed ? t("PASS") : t("FAIL")) : null
       );
     }
 
@@ -1203,10 +1267,10 @@
       }
       var tr = scenarioTrack(qp, r) || "qp";
       addKPI(
-        "QP Warm Slope (" + tr + ")",
+        t("QP Warm Slope ({0})", t(tr)),
         formatSlopeMiB(qp.leak_check.slope_bytes_per_round),
-        qp.leak_check.rounds + " rounds · Δ(last-first) " + formatSignedBytes(qp.derived_metrics && qp.derived_metrics.warm_post_close_delta_bytes),
-        el("span", qp.leak_check.passed ? "badge badge-ok" : "badge badge-danger", qp.leak_check.passed ? "PASS" : "FAIL")
+        t("{0} rounds · Δ(last-first)", qp.leak_check.rounds) + " " + formatSignedBytes(qp.derived_metrics && qp.derived_metrics.warm_post_close_delta_bytes),
+        el("span", qp.leak_check.passed ? "badge badge-ok" : "badge badge-danger", qp.leak_check.passed ? t("PASS") : t("FAIL"))
       );
     });
   }
@@ -1235,7 +1299,7 @@
           });
           stackItems.push({
             label: r.label,
-            sublabel: (sc.id === "bg-idle-lightweight" ? "lightweight" : "normal") + " (" + ds + ")",
+            sublabel: t(sc.id === "bg-idle-lightweight" ? "lightweight" : "normal") + " (" + t(ds) + ")",
             segments: segs,
             totalDisplay: ph.steady_median_bytes,
             markerValue: ph.early_peak_bytes
@@ -1244,7 +1308,7 @@
           rows.push([
             r.label + " (" + r.primary_metric_name + ")",
             sc.id,
-            ds,
+            t(ds),
             ph.phase,
             formatBytes(ph.steady_median_bytes),
             formatBytes(ph.steady_p95_bytes),
@@ -1260,7 +1324,7 @@
             rows.push([
               "  ↳ " + rn + " (pid " + rp.pid + ")",
               sc.id,
-              ds,
+              t(ds),
               "role",
               formatBytes(rp.primary_memory_bytes && rp.primary_memory_bytes.median),
               formatBytes(rp.primary_memory_bytes && rp.primary_memory_bytes.p95),
@@ -1278,13 +1342,13 @@
       if (isFiniteNum(dm.tray_plus_standby_panel_primary_bytes)) {
         var c = el("div", "subcard");
         var head = el("div", "subcard-title-row");
-        head.appendChild(el("h3", "subcard-title", r.label + " · Tray + Standby Quick Panel Net Overhead"));
+        head.appendChild(el("h3", "subcard-title", r.label + t(" · Tray + Standby Quick Panel Net Overhead")));
         head.appendChild(el("span", "badge badge-info", r.primary_metric_name));
         c.appendChild(head);
-        var txt = "Primary Delta: " + formatSignedBytes(dm.tray_plus_standby_panel_primary_bytes) +
-          " | CPU Delta: " + (isFiniteNum(dm.tray_plus_standby_panel_cpu_percent) ? (dm.tray_plus_standby_panel_cpu_percent >= 0 ? "+" : "") + dm.tray_plus_standby_panel_cpu_percent.toFixed(2) + "%" : "—");
+        var txt = t("Primary Delta: ") + formatSignedBytes(dm.tray_plus_standby_panel_primary_bytes) +
+          t(" | CPU Delta: ") + (isFiniteNum(dm.tray_plus_standby_panel_cpu_percent) ? (dm.tray_plus_standby_panel_cpu_percent >= 0 ? "+" : "") + dm.tray_plus_standby_panel_cpu_percent.toFixed(2) + "%" : "—");
         if (isFiniteNum(dm.tray_plus_standby_panel_commit_bytes)) {
-          txt += " | PrivateCommit Delta: " + formatSignedBytes(dm.tray_plus_standby_panel_commit_bytes);
+          txt += t(" | PrivateCommit Delta: ") + formatSignedBytes(dm.tray_plus_standby_panel_commit_bytes);
         }
         c.appendChild(el("p", "note-line", txt));
         deltaCards.push(c);
@@ -1292,13 +1356,13 @@
     });
 
     if (stackItems.length === 0) {
-      root.appendChild(el("div", "empty-state", "No background resident scenarios match current Track/Dataset filters."));
+      root.appendChild(el("div", "empty-state", t("No background resident scenarios match current Track/Dataset filters.")));
       return;
     }
 
     renderStackedBarChart(root, {
-      title: "Background Steady Memory by Process Role (with EarlyPeak ◆)",
-      note: "macOS = ri_phys_footprint | Windows = PrivateWorkingSet (do not subtract cross-OS absolutes)",
+      title: t("Background Steady Memory by Process Role (with EarlyPeak ◆)"),
+      note: t("macOS = ri_phys_footprint | Windows = PrivateWorkingSet (do not subtract cross-OS absolutes)"),
       items: stackItems,
       hasMarker: true,
       valueFormatter: formatBytes
@@ -1311,17 +1375,17 @@
     }
 
     root.appendChild(buildTable([
-      { label: "Report / Role" },
-      { label: "Scenario" },
-      { label: "Dataset" },
-      { label: "Phase" },
-      { label: "Primary Med", num: true },
-      { label: "Primary P95", num: true },
-      { label: "Peak / EarlyPeak", num: true },
-      { label: "PrivateCommit Med", num: true },
-      { label: "WorkingSet Med", num: true },
-      { label: "CPU %", num: true },
-      { label: "Wakeups/s", num: true }
+      { label: t("Report / Role") },
+      { label: t("Scenario") },
+      { label: t("Dataset") },
+      { label: t("Phase") },
+      { label: t("Primary Med"), num: true },
+      { label: t("Primary P95"), num: true },
+      { label: t("Peak / EarlyPeak"), num: true },
+      { label: t("PrivateCommit Med"), num: true },
+      { label: t("WorkingSet Med"), num: true },
+      { label: t("CPU %"), num: true },
+      { label: t("Wakeups/s"), num: true }
     ], rows));
   }
 
@@ -1356,7 +1420,7 @@
             roleRows.push([
               r.label,
               sc.id,
-              ds,
+              t(ds),
               ph.phase,
               rn,
               formatBytes(rp.primary_memory_bytes && rp.primary_memory_bytes.median),
@@ -1386,7 +1450,7 @@
               pr.num_gc_delta,
               pr.goroutines_max,
               (pr.entries_max || pr.details_max || pr.image_owners_max || pr.selected_originals_max)
-                ? ("E:" + (pr.entries_max || 0) + " D:" + (pr.details_max || 0) + " Img:" + (pr.image_owners_max || 0) + " Orig:" + (pr.selected_originals_max || 0))
+                ? (t("E:") + (pr.entries_max || 0) + t(" D:") + (pr.details_max || 0) + t(" Img:") + (pr.image_owners_max || 0) + t(" Orig:") + (pr.selected_originals_max || 0))
                 : "—"
             ]);
           });
@@ -1410,68 +1474,68 @@
     });
 
     if (cats.length === 0) {
-      root.appendChild(el("div", "empty-state", "No foreground visible/interactive scenarios match current Track/Dataset filters."));
+      root.appendChild(el("div", "empty-state", t("No foreground visible/interactive scenarios match current Track/Dataset filters.")));
       return;
     }
 
     renderGroupedBarChart(root, {
-      title: "Foreground Visible & Interactive Memory Profile",
-      note: "Steady Median / P95 vs EarlyPeak / Peak",
+      title: t("Foreground Visible & Interactive Memory Profile"),
+      note: t("Steady Median / P95 vs EarlyPeak / Peak"),
       categories: cats,
       series: [
-        { name: "Steady Median", color: "#2563eb", values: steadyVals },
-        { name: "Steady P95", color: "#0d9488", values: p95Vals },
-        { name: "EarlyPeak", color: "#f59e0b", values: earlyVals },
-        { name: "Peak", color: "#7c3aed", values: peakVals }
+        { name: t("Steady Median"), color: "#2563eb", values: steadyVals },
+        { name: t("Steady P95"), color: "#0d9488", values: p95Vals },
+        { name: t("EarlyPeak"), color: "#f59e0b", values: earlyVals },
+        { name: t("Peak"), color: "#7c3aed", values: peakVals }
       ],
       valueFormatter: formatBytes
     });
 
-    root.appendChild(el("h3", "chart-title", "Per-Role Resource Breakdown"));
+    root.appendChild(el("h3", "chart-title", t("Per-Role Resource Breakdown")));
     root.appendChild(buildTable([
-      { label: "Report" },
-      { label: "Scenario" },
-      { label: "Dataset" },
-      { label: "Phase" },
-      { label: "Role" },
-      { label: "Primary Med", num: true },
-      { label: "Peak", num: true },
-      { label: "CPU %", num: true },
-      { label: "Threads", num: true },
+      { label: t("Report") },
+      { label: t("Scenario") },
+      { label: t("Dataset") },
+      { label: t("Phase") },
+      { label: t("Role") },
+      { label: t("Primary Med"), num: true },
+      { label: t("Peak"), num: true },
+      { label: t("CPU %"), num: true },
+      { label: t("Threads"), num: true },
       { label: "FDs", num: true },
-      { label: "Handles", num: true },
+      { label: t("Handles"), num: true },
       { label: "GDI", num: true },
       { label: "USER", num: true }
     ], roleRows));
 
     if (probeRows.length > 0) {
-      root.appendChild(el("h3", "chart-title", "Track B Go Runtime & Desktop UI Cache Attribution (bench_probe)"));
+      root.appendChild(el("h3", "chart-title", t("Track B Go Runtime & Desktop UI Cache Attribution (bench_probe)")));
       root.appendChild(buildTable([
-        { label: "Report" },
-        { label: "Scenario" },
-        { label: "Role" },
-        { label: "Samples", num: true },
-        { label: "HeapAlloc Max", num: true },
-        { label: "HeapInuse Last", num: true },
-        { label: "HeapSys Last", num: true },
-        { label: "HeapReleased", num: true },
-        { label: "GC Δ", num: true },
-        { label: "Goroutines", num: true },
-        { label: "UI Cache Peaks" }
+        { label: t("Report") },
+        { label: t("Scenario") },
+        { label: t("Role") },
+        { label: t("Samples"), num: true },
+        { label: t("HeapAlloc Max"), num: true },
+        { label: t("HeapInuse Last"), num: true },
+        { label: t("HeapSys Last"), num: true },
+        { label: t("HeapReleased"), num: true },
+        { label: t("GC Δ"), num: true },
+        { label: t("Goroutines"), num: true },
+        { label: t("UI Cache Peaks") }
       ], probeRows));
     }
 
     if (latRows.length > 0) {
-      root.appendChild(el("h3", "chart-title", "IPC-to-Ready Latencies"));
-      root.appendChild(el("p", "note-line", "Measurement basis: ipc_to_*_ms captures IPC/automation dispatch to readiness only; excludes physical hotkey driver & display compositor first-frame photon latency."));
+      root.appendChild(el("h3", "chart-title", t("IPC-to-Ready Latencies")));
+      root.appendChild(el("p", "note-line", t("Measurement basis: ipc_to_*_ms captures IPC/automation dispatch to readiness only; excludes physical hotkey driver & display compositor first-frame photon latency.")));
       root.appendChild(buildTable([
-        { label: "Report" },
-        { label: "Scenario" },
-        { label: "Metric" },
-        { label: "Count", num: true },
+        { label: t("Report") },
+        { label: t("Scenario") },
+        { label: t("Metric") },
+        { label: t("Count"), num: true },
         { label: "P50", num: true },
         { label: "P95", num: true },
-        { label: "Max", num: true }
+        { label: t("Max"), num: true }
       ], latRows));
     }
   }
@@ -1541,36 +1605,36 @@
     });
 
     if (series.length === 0) {
-      root.appendChild(el("div", "empty-state", "No fg-close-reclaim scenarios match current Track/Dataset filters."));
+      root.appendChild(el("div", "empty-state", t("No fg-close-reclaim scenarios match current Track/Dataset filters.")));
       return;
     }
 
     var g2 = el("div", "grid-2");
     renderGroupedBarChart(g2, {
-      title: "Close Reclaim vs Hide Retention Stages",
-      note: "open-median (derived) sourced from derived_metrics.open_median_bytes",
-      categories: stageNames,
+      title: t("Close Reclaim vs Hide Retention Stages"),
+      note: t("open-median (derived) sourced from derived_metrics.open_median_bytes"),
+      categories: stageNames.map(function (name) { return t(name); }),
       series: series,
       valueFormatter: formatBytes
     });
     renderLineSlopeChart(g2, {
-      title: "5-Round Post-Close Background Memory Trend",
-      note: "OLS linear regression slope (threshold <= 1.00 MiB/round)",
+      title: t("5-Round Post-Close Background Memory Trend"),
+      note: t("OLS linear regression slope (threshold <= 1.00 MiB/round)"),
       series: leakSeries
     });
     root.appendChild(g2);
 
     root.appendChild(buildTable([
-      { label: "Report" },
-      { label: "Baseline Med", num: true },
-      { label: "5-Round Open Med", num: true },
-      { label: "Open Spike", num: true },
-      { label: "Post-Close Med", num: true },
-      { label: "Reclaimed", num: true },
-      { label: "Reclaim Ratio", num: true },
-      { label: "Residual", num: true },
-      { label: "Hide Δ", num: true },
-      { label: "5r Slope", num: true }
+      { label: t("Report") },
+      { label: t("Baseline Med"), num: true },
+      { label: t("5-Round Open Med"), num: true },
+      { label: t("Open Spike"), num: true },
+      { label: t("Post-Close Med"), num: true },
+      { label: t("Reclaimed"), num: true },
+      { label: t("Reclaim Ratio"), num: true },
+      { label: t("Residual"), num: true },
+      { label: t("Hide Δ"), num: true },
+      { label: t("5r Slope"), num: true }
     ], summaryRows));
   }
 
@@ -1599,7 +1663,7 @@
       scs.forEach(function (sc) {
         var tr = scenarioTrack(sc, r) || "default";
         var col = reportColor(colorCursor++);
-        var tag = r.label + " · " + tr;
+        var tag = r.label + " · " + t(tr);
 
         if (sc.leak_check && Array.isArray(sc.leak_check.values_bytes) && sc.leak_check.values_bytes.length > 0) {
           leakSeries.push({
@@ -1632,7 +1696,7 @@
           var lm = lats[lk];
           latRows.push([
             r.label,
-            tr,
+            t(tr),
             lk,
             lm.count,
             formatMs(lm.p50_ms),
@@ -1646,9 +1710,9 @@
         var qpRole = closedPh && closedPh.by_role && closedPh.by_role["quick-panel"];
         driftRows.push([
           r.label,
-          tr,
+          t(tr),
           sc.leak_check ? formatSlopeMiB(sc.leak_check.slope_bytes_per_round) : "—",
-          sc.leak_check ? el("span", sc.leak_check.passed ? "badge badge-ok" : "badge badge-danger", sc.leak_check.passed ? "PASS" : "FAIL") : "—",
+          sc.leak_check ? el("span", sc.leak_check.passed ? "badge badge-ok" : "badge badge-danger", sc.leak_check.passed ? t("PASS") : t("FAIL")) : "—",
           formatBytes(dm.warm_post_close_first_bytes),
           formatBytes(dm.warm_post_close_last_bytes),
           formatSignedBytes(dm.warm_post_close_delta_bytes),
@@ -1661,58 +1725,58 @@
     });
 
     if (phaseSeries.length === 0) {
-      root.appendChild(el("div", "empty-state", "No qp-lifecycle scenarios match current Track/Dataset filters."));
+      root.appendChild(el("div", "empty-state", t("No qp-lifecycle scenarios match current Track/Dataset filters.")));
       return;
     }
 
     renderLineSlopeChart(root, {
-      title: "Warm Quick Panel Post-Close Memory Curve & Linear Regression Slope",
-      note: "Multi-round post-close primary memory (dashed line = OLS fit; threshold <= 1.00 MiB/round)",
+      title: t("Warm Quick Panel Post-Close Memory Curve & Linear Regression Slope"),
+      note: t("Multi-round post-close primary memory (dashed line = OLS fit; threshold <= 1.00 MiB/round)"),
       series: leakSeries
     });
 
     var g2 = el("div", "grid-2");
     renderGroupedBarChart(g2, {
-      title: "Cold vs Warm Quick Panel Phases",
-      note: "Steady median primary memory per phase",
-      categories: phaseCategories,
+      title: t("Cold vs Warm Quick Panel Phases"),
+      note: t("Steady median primary memory per phase"),
+      categories: phaseCategories.map(function (name) { return t(name); }),
       series: phaseSeries,
       valueFormatter: formatBytes
     });
     renderGroupedBarChart(g2, {
-      title: "Quick Panel IPC-to-Ready Latency (P95)",
-      note: "Excludes physical hotkey driver & compositor scanout",
+      title: t("Quick Panel IPC-to-Ready Latency (P95)"),
+      note: t("Excludes physical hotkey driver & compositor scanout"),
       categories: latCategories,
       series: latSeries,
       valueFormatter: formatMs
     });
     root.appendChild(g2);
 
-    root.appendChild(el("h3", "chart-title", "Leak Slope & FD/Handle/GDI/USER Drift"));
+    root.appendChild(el("h3", "chart-title", t("Leak Slope & FD/Handle/GDI/USER Drift")));
     root.appendChild(buildTable([
-      { label: "Report" },
-      { label: "Track" },
-      { label: "Warm Slope", num: true },
-      { label: "Check" },
-      { label: "R1 Post-Close", num: true },
-      { label: "Last Post-Close", num: true },
-      { label: "Last - R1", num: true },
+      { label: t("Report") },
+      { label: t("Track") },
+      { label: t("Warm Slope"), num: true },
+      { label: t("Check") },
+      { label: t("R1 Post-Close"), num: true },
+      { label: t("Last Post-Close"), num: true },
+      { label: t("Last - R1"), num: true },
       { label: "FDs Δ", num: true },
-      { label: "Handles Δ", num: true },
-      { label: "QP GDI Max", num: true },
-      { label: "QP USER Max", num: true }
+      { label: t("Handles Δ"), num: true },
+      { label: t("QP GDI Max"), num: true },
+      { label: t("QP USER Max"), num: true }
     ], driftRows));
 
     if (latRows.length > 0) {
-      root.appendChild(el("h3", "chart-title", "Quick Panel Latency Percentiles"));
+      root.appendChild(el("h3", "chart-title", t("Quick Panel Latency Percentiles")));
       root.appendChild(buildTable([
-        { label: "Report" },
-        { label: "Track" },
-        { label: "Metric" },
-        { label: "Count", num: true },
+        { label: t("Report") },
+        { label: t("Track") },
+        { label: t("Metric") },
+        { label: t("Count"), num: true },
         { label: "P50", num: true },
         { label: "P95", num: true },
-        { label: "Max", num: true }
+        { label: t("Max"), num: true }
       ], latRows));
     }
   }
@@ -1725,7 +1789,7 @@
 
     var active = getActiveReports();
     if (active.length === 0) {
-      root.appendChild(el("div", "empty-state", "No reports selected."));
+      root.appendChild(el("div", "empty-state", t("No reports selected.")));
       return;
     }
 
@@ -1746,7 +1810,7 @@
     });
 
     if (snapshots.length === 0) {
-      root.appendChild(el("div", "empty-state", "No OS attribution snapshots match current filters for " + repEntry.label + "."));
+      root.appendChild(el("div", "empty-state", t("No OS attribution snapshots match current filters for ") + repEntry.label + "."));
       return;
     }
 
@@ -1761,7 +1825,7 @@
     });
 
     if (roles.length === 0) {
-      root.appendChild(el("div", "empty-state", "Selected snapshot has no process attribution records."));
+      root.appendChild(el("div", "empty-state", t("Selected snapshot has no process attribution records.")));
       return;
     }
 
@@ -1770,7 +1834,7 @@
 
     /* Controls */
     var repGroup = el("div", "select-group");
-    repGroup.appendChild(el("label", "", "Report:"));
+    repGroup.appendChild(el("label", "", t("Report:")));
     var repSelect = el("select");
     active.forEach(function (r) {
       var opt = el("option", "", r.label + " (" + r.platform + ")");
@@ -1787,7 +1851,7 @@
     controls.appendChild(repGroup);
 
     var snapGroup = el("div", "select-group");
-    snapGroup.appendChild(el("label", "", "Scenario / Phase:"));
+    snapGroup.appendChild(el("label", "", t("Scenario / Phase:")));
     var snapSelect = el("select");
     snapshots.forEach(function (s) {
       var opt = el("option", "", s.label);
@@ -1803,7 +1867,7 @@
     controls.appendChild(snapGroup);
 
     var roleGroup = el("div", "select-group");
-    roleGroup.appendChild(el("label", "", "Process Role:"));
+    roleGroup.appendChild(el("label", "", t("Process Role:")));
     var roleSelect = el("select");
     roles.forEach(function (x) {
       var opt = el("option", "", x.proc.role + " (PID " + x.proc.pid + ")");
@@ -1830,10 +1894,10 @@
   function renderDarwinAttribution(root, pa) {
     var kpis = el("div", "kpi-grid");
     var cards = [
-      ["Phys Footprint", formatBytes(pa.phys_footprint_bytes), "Peak: " + formatBytes(pa.phys_footprint_peak_bytes)],
-      ["Malloc / VM Allocate", formatBytes(pa.malloc_bytes), "VMAllocate: " + formatBytes(pa.vm_allocate_bytes)],
+      [t("Phys Footprint"), formatBytes(pa.phys_footprint_bytes), t("Peak: ") + formatBytes(pa.phys_footprint_peak_bytes)],
+      [t("Malloc / VM Allocate"), formatBytes(pa.malloc_bytes), "VMAllocate: " + formatBytes(pa.vm_allocate_bytes)],
       ["IOAccelerator / IOSurface", formatBytes(pa.ioaccelerator_bytes), "IOSurface: " + formatBytes(pa.iosurface_bytes)],
-      ["Mach Ports", isFiniteNum(pa.mach_ports) ? String(pa.mach_ports) : "—", "Unmapped Owned: " + formatBytes(pa.unmapped_owned_bytes)]
+      [t("Mach Ports"), isFiniteNum(pa.mach_ports) ? String(pa.mach_ports) : "—", t("Unmapped Owned: ") + formatBytes(pa.unmapped_owned_bytes)]
     ];
     cards.forEach(function (c) {
       var k = el("div", "kpi-card");
@@ -1865,8 +1929,8 @@
         value: item.primary,
         color: SERIES_COLORS[idx % SERIES_COLORS.length],
         extraLines: [
-          "Dirty: " + formatBytes(item.c.dirty_bytes) + " | Swapped: " + formatBytes(item.c.swapped_bytes),
-          "Clean: " + formatBytes(item.c.clean_bytes) + " | Wired: " + formatBytes(item.c.wired_bytes) + " | Regions: " + (item.c.regions || 0)
+          t("Dirty: ") + formatBytes(item.c.dirty_bytes) + t(" | Swapped: ") + formatBytes(item.c.swapped_bytes),
+          t("Clean: ") + formatBytes(item.c.clean_bytes) + t(" | Wired: ") + formatBytes(item.c.wired_bytes) + t(" | Regions: ") + (item.c.regions || 0)
         ]
       };
     });
@@ -1878,16 +1942,16 @@
         otherClean += numOrZero(x.c.clean_bytes);
       });
       items.push({
-        label: "Other (" + rest.length + " categories)",
+        label: t("Other (") + rest.length + " categories)",
         value: otherSum,
         color: "#64748b",
-        extraLines: ["Clean across others: " + formatBytes(otherClean)]
+        extraLines: [t("Clean across others: ") + formatBytes(otherClean)]
       });
     }
 
     renderHorizontalBarChart(root, {
-      title: "macOS footprint -j Top-8 Categories (Dirty + Swapped) + Other — " + pa.role,
-      note: "Ranked by dirty_bytes + swapped_bytes",
+      title: t("macOS footprint -j Top-8 Categories (Dirty + Swapped) + Other — ") + pa.role,
+      note: t("Ranked by dirty_bytes + swapped_bytes"),
       items: items,
       valueFormatter: formatBytes
     });
@@ -1897,10 +1961,10 @@
     /* CRITICAL F3: NEVER put ReservedBytes on the same linear axis as Committed bars */
     var kpis = el("div", "kpi-grid");
     var cards = [
-      ["Private Committed", formatBytes(pa.private_committed_bytes), "MEM_COMMIT | MEM_PRIVATE"],
-      ["Mapped Committed", formatBytes(pa.mapped_committed_bytes), "MEM_COMMIT | MEM_MAPPED"],
-      ["Image Committed", formatBytes(pa.image_committed_bytes), "MEM_COMMIT | MEM_IMAGE"],
-      ["Reserved Virtual Address Space", formatBytes(pa.reserved_bytes), "Excluded from chart axis (virtual reservation, not physical RAM)"]
+      [t("Private Committed"), formatBytes(pa.private_committed_bytes), "MEM_COMMIT | MEM_PRIVATE"],
+      [t("Mapped Committed"), formatBytes(pa.mapped_committed_bytes), "MEM_COMMIT | MEM_MAPPED"],
+      [t("Image Committed"), formatBytes(pa.image_committed_bytes), "MEM_COMMIT | MEM_IMAGE"],
+      [t("Reserved Virtual Address Space"), formatBytes(pa.reserved_bytes), t("Excluded from chart axis (virtual reservation, not physical RAM)")]
     ];
     cards.forEach(function (c) {
       var k = el("div", "kpi-card");
@@ -1912,17 +1976,17 @@
     root.appendChild(kpis);
 
     var noteBox = el("div", "banner banner-warn");
-    noteBox.appendChild(el("div", "banner-title", "Windows VirtualQueryEx Attribution Boundary"));
-    noteBox.appendChild(el("p", "note-line", (pa.note || "VirtualQueryEx region commits; not GPU VRAM attribution") + " — Virtual ReservedBytes (" + formatBytes(pa.reserved_bytes) + ") is displayed separately above so Go's ~5 GiB virtual address reservation never compresses MiB-scale committed bars."));
+    noteBox.appendChild(el("div", "banner-title", t("Windows VirtualQueryEx Attribution Boundary")));
+    noteBox.appendChild(el("p", "note-line", (pa.note || t("VirtualQueryEx region commits; not GPU VRAM attribution")) + t(" — Virtual ReservedBytes (") + formatBytes(pa.reserved_bytes) + t(") is displayed separately above so Go's ~5 GiB virtual address reservation never compresses MiB-scale committed bars.")));
     root.appendChild(noteBox);
 
     renderHorizontalBarChart(root, {
-      title: "Windows VirtualQueryEx Committed Regions (Private / Mapped / Image) — " + pa.role,
-      note: "Committed bytes only (excludes ReservedBytes)",
+      title: t("Windows VirtualQueryEx Committed Regions (Private / Mapped / Image) — ") + pa.role,
+      note: t("Committed bytes only (excludes ReservedBytes)"),
       items: [
-        { label: "PrivateCommittedBytes", value: pa.private_committed_bytes || 0, color: "#2563eb" },
-        { label: "MappedCommittedBytes", value: pa.mapped_committed_bytes || 0, color: "#0d9488" },
-        { label: "ImageCommittedBytes", value: pa.image_committed_bytes || 0, color: "#7c3aed" }
+        { label: t("PrivateCommittedBytes"), value: pa.private_committed_bytes || 0, color: "#2563eb" },
+        { label: t("MappedCommittedBytes"), value: pa.mapped_committed_bytes || 0, color: "#0d9488" },
+        { label: t("ImageCommittedBytes"), value: pa.image_committed_bytes || 0, color: "#7c3aed" }
       ],
       valueFormatter: formatBytes
     });
@@ -1946,19 +2010,19 @@
     var res = cmpWrap.result;
     if (cmpWrap.cross_platform_warning) {
       var wb = el("div", "banner banner-warn");
-      wb.appendChild(el("div", "banner-title", "Cross-Platform / Cross-Track Comparison Warning"));
+      wb.appendChild(el("div", "banner-title", t("Cross-Platform / Cross-Track Comparison Warning")));
       wb.appendChild(el("p", "note-line", cmpWrap.cross_platform_warning));
       root.appendChild(wb);
     }
 
     var findings = Array.isArray(res.findings) ? res.findings : [];
     var statusBanner = el("div", findings.length > 0 ? "banner banner-danger" : "banner banner-info");
-    statusBanner.appendChild(el("div", "banner-title", (findings.length > 0 ? "REGRESSION / BUDGET ALERT (" + findings.length + " finding(s))" : "OK — No regressions or budget violations detected") + " · Baseline: " + res.baseline_run_id + " -> Candidate: " + res.candidate_run_id));
+    statusBanner.appendChild(el("div", "banner-title", (findings.length > 0 ? t("REGRESSION / BUDGET ALERT ({0} finding(s))", findings.length) : t("OK — No regressions or budget violations detected")) + t(" · Baseline: ") + res.baseline_run_id + t(" -> Candidate: ") + res.candidate_run_id));
     if (findings.length > 0) {
       var ul = el("ul", "banner-list");
       findings.forEach(function (f) {
         var li = el("li");
-        li.appendChild(el("span", f.severity === "BUDGET_EXCEEDED" ? "badge badge-danger" : "badge badge-warn", f.severity));
+        li.appendChild(el("span", f.severity === "BUDGET_EXCEEDED" ? "badge badge-danger" : "badge badge-warn", t(f.severity)));
         li.appendChild(document.createTextNode(" [" + f.scenario + (f.phase ? "/" + f.phase : "") + "] " + f.metric + ": " + f.message + " (threshold " + f.threshold + ")"));
         ul.appendChild(li);
       });
@@ -1971,7 +2035,7 @@
     var isIncompatible = Boolean(res.incompatible || cmpWrap.cross_platform_warning);
 
     if (isIncompatible && (phaseDiffs.length > 0 || latDiffs.length > 0)) {
-      root.appendChild(el("p", "note-line", "Relative memory/CPU/latency delta charts are suppressed because the compared runs differ in OS, build track, or emulation state; side-by-side values remain listed below with — in delta columns."));
+      root.appendChild(el("p", "note-line", t("Relative memory/CPU/latency delta charts are suppressed because the compared runs differ in OS, build track, or emulation state; side-by-side values remain listed below with — in delta columns.")));
     }
 
     if (phaseDiffs.length > 0) {
@@ -1980,12 +2044,12 @@
       });
       if (!isIncompatible && comparablePhaseDiffs.length > 0) {
         renderGroupedBarChart(root, {
-          title: "Phase Memory & CPU Relative Delta (%)",
-          note: "Positive values indicate candidate increase over baseline",
+          title: t("Phase Memory & CPU Relative Delta (%)"),
+          note: t("Positive values indicate candidate increase over baseline"),
           categories: comparablePhaseDiffs.map(function (pd) { return pd.scenario + "/" + pd.phase; }),
           series: [
-            { name: "Mem Delta %", color: "#2563eb", values: comparablePhaseDiffs.map(function (pd) { return pd.mem_delta_pct; }) },
-            { name: "CPU Delta %", color: "#d97706", values: comparablePhaseDiffs.map(function (pd) { return pd.cpu_delta_pct; }) }
+            { name: t("Mem Delta %"), color: "#2563eb", values: comparablePhaseDiffs.map(function (pd) { return pd.mem_delta_pct; }) },
+            { name: t("CPU Delta %"), color: "#d97706", values: comparablePhaseDiffs.map(function (pd) { return pd.cpu_delta_pct; }) }
           ],
           diverging: true,
           valueFormatter: formatPct
@@ -1993,16 +2057,16 @@
       }
 
       root.appendChild(buildTable([
-        { label: "Scenario" },
-        { label: "Track" },
-        { label: "Dataset" },
-        { label: "Phase" },
-        { label: "Base Mem", num: true },
-        { label: "Cand Mem", num: true },
-        { label: "Mem Δ %", num: true },
-        { label: "Base CPU", num: true },
-        { label: "Cand CPU", num: true },
-        { label: "CPU Δ %", num: true }
+        { label: t("Scenario") },
+        { label: t("Track") },
+        { label: t("Dataset") },
+        { label: t("Phase") },
+        { label: t("Base Mem"), num: true },
+        { label: t("Cand Mem"), num: true },
+        { label: t("Mem Δ %"), num: true },
+        { label: t("Base CPU"), num: true },
+        { label: t("Cand CPU"), num: true },
+        { label: t("CPU Δ %"), num: true }
       ], phaseDiffs.map(function (pd) {
         var hideBase = Boolean(pd.base_missing);
         var hideCand = Boolean(pd.cand_missing);
@@ -2028,11 +2092,11 @@
       });
       if (!isIncompatible && comparableLatDiffs.length > 0) {
         renderGroupedBarChart(root, {
-          title: "Latency P95 Delta (ms)",
-          note: "Candidate P95 minus Baseline P95",
+          title: t("Latency P95 Delta (ms)"),
+          note: t("Candidate P95 minus Baseline P95"),
           categories: comparableLatDiffs.map(function (ld) { return ld.scenario + "/" + ld.metric; }),
           series: [
-            { name: "P95 Delta (ms)", color: "#7c3aed", values: comparableLatDiffs.map(function (ld) { return ld.delta_ms; }) }
+            { name: t("P95 Delta (ms)"), color: "#7c3aed", values: comparableLatDiffs.map(function (ld) { return ld.delta_ms; }) }
           ],
           diverging: true,
           valueFormatter: formatMs
@@ -2040,13 +2104,13 @@
       }
 
       root.appendChild(buildTable([
-        { label: "Scenario" },
-        { label: "Track" },
-        { label: "Dataset" },
-        { label: "Metric" },
-        { label: "Base P95", num: true },
-        { label: "Cand P95", num: true },
-        { label: "Delta", num: true }
+        { label: t("Scenario") },
+        { label: t("Track") },
+        { label: t("Dataset") },
+        { label: t("Metric") },
+        { label: t("Base P95"), num: true },
+        { label: t("Cand P95"), num: true },
+        { label: t("Delta"), num: true }
       ], latDiffs.map(function (ld) {
         var hideBase = Boolean(ld.base_missing);
         var hideCand = Boolean(ld.cand_missing);
@@ -2070,16 +2134,16 @@
 
     var boundaries = Array.isArray(payload.not_run_boundaries) ? payload.not_run_boundaries : [];
     var bCard = el("div", "banner banner-warn");
-    bCard.appendChild(el("div", "banner-title", "NOT_RUN Honest Coverage Boundaries"));
+    bCard.appendChild(el("div", "banner-title", t("NOT_RUN Honest Coverage Boundaries")));
     var ul = el("ul", "banner-list");
     boundaries.forEach(function (item) {
-      ul.appendChild(el("li", "", item));
+      ul.appendChild(el("li", "", t(item)));
     });
     bCard.appendChild(ul);
     root.appendChild(bCard);
 
     var det = el("details", "collapsible");
-    det.appendChild(el("summary", "", "Binaries Under Test & SHA-256 Fingerprints"));
+    det.appendChild(el("summary", "", t("Binaries Under Test & SHA-256 Fingerprints")));
     var rows = [];
     getActiveReports().forEach(function (r) {
       var bins = (r.report && r.report.binaries) || {};
@@ -2090,7 +2154,7 @@
           name,
           bi.host_arch || "—",
           bi.binary_arch || "—",
-          bi.emulated ? el("span", "badge badge-danger", "true") : el("span", "badge badge-ok", "false"),
+          bi.emulated ? el("span", "badge badge-danger", t("true")) : el("span", "badge badge-ok", t("false")),
           Array.isArray(bi.build_tags) && bi.build_tags.length > 0 ? bi.build_tags.join(", ") : "production",
           el("span", "mono", bi.sha256 || "—")
         ]);
@@ -2098,16 +2162,16 @@
     });
     if (rows.length > 0) {
       det.appendChild(buildTable([
-        { label: "Report" },
-        { label: "Binary" },
-        { label: "Host Arch" },
-        { label: "Binary Arch" },
-        { label: "Emulated" },
-        { label: "Build Tags" },
+        { label: t("Report") },
+        { label: t("Binary") },
+        { label: t("Host Arch") },
+        { label: t("Binary Arch") },
+        { label: t("Emulated") },
+        { label: t("Build Tags") },
         { label: "SHA-256" }
       ], rows));
     } else {
-      det.appendChild(el("p", "note-line", "No binary metadata recorded in selected reports."));
+      det.appendChild(el("p", "note-line", t("No binary metadata recorded in selected reports.")));
     }
     root.appendChild(det);
   }
@@ -2125,6 +2189,7 @@
   }
 
   initToolbar();
+  refreshLanguage();
   window.addEventListener("resize", syncHeaderScrollPadding);
   renderAll();
 })();

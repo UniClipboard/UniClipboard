@@ -710,3 +710,20 @@ details.collapsible summary {
     grid-template-columns: 1fr;
   }
 }
+
+
+.language-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  white-space: nowrap;
+}
+
+.language-control select {
+  font: inherit;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface-alt);
+  color: var(--text);
+  padding: 4px 6px;
+}

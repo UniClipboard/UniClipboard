@@ -247,7 +247,7 @@ final class KeyboardSnapshotStore {
     return prefs
   }
 
-  func loadSnapshot() -> KeyboardSnapshotLoadResult {
+  func loadSnapshot(hasFullAccess: Bool) -> KeyboardSnapshotLoadResult {
     guard let url = snapshotURL else { return .unavailable }
     guard fileManager.fileExists(atPath: url.path) else { return .empty }
     guard let data = try? Data(contentsOf: url),
@@ -261,12 +261,13 @@ final class KeyboardSnapshotStore {
       overrides.removeValue(forKey: id)
       pruned = true
     }
-    if pruned {
+    if pruned && hasFullAccess {
       savePinOverrides(overrides)
     }
 
-    let items: [KeyboardClipItem] = raw.items.map { item in
+    let items: [KeyboardClipItem] = raw.items.compactMap { item in
       let kind = KeyboardItemKind(rawValue: item.kind) ?? .text
+      guard hasFullAccess || kind != .image else { return nil }
       let effectivePinned = overrides[item.id]?.pinned ?? item.pinned
       return KeyboardClipItem(
         id: item.id,

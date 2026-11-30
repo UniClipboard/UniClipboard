@@ -2,6 +2,7 @@ package luascripts
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -211,12 +212,36 @@ func fetchRemoteMarketplace(ctx context.Context, rawURL string) (api.PluginMarke
 }
 
 func parseMarketplaceJSON(raw []byte) (api.PluginMarketplace, error) {
-	var cat api.PluginMarketplace
-	if err := json.Unmarshal(raw, &cat); err != nil {
+	var wire struct {
+		api.PluginMarketplace
+		Plugins []struct {
+			api.MarketplaceEntry
+			IconPNG json.RawMessage `json:"icon_png"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
 		return api.PluginMarketplace{}, errors.New("invalid marketplace registry JSON")
+	}
+	if len(wire.Plugins) > marketplaceMaxItems {
+		return api.PluginMarketplace{}, errors.New("unsupported marketplace registry version or size")
+	}
+	cat := wire.PluginMarketplace
+	if wire.Plugins != nil {
+		cat.Plugins = make([]api.MarketplaceEntry, len(wire.Plugins))
+	}
+	for i, entry := range wire.Plugins {
+		cat.Plugins[i] = entry.MarketplaceEntry
 	}
 	if err := validateMarketplace(cat); err != nil {
 		return api.PluginMarketplace{}, err
+	}
+	for i, entry := range wire.Plugins {
+		var encoded string
+		if json.Unmarshal(entry.IconPNG, &encoded) == nil && len(encoded) <= base64.StdEncoding.EncodedLen(maxIconPNGBytes) {
+			if data, err := base64.StdEncoding.DecodeString(encoded); err == nil && validIconPNG(data) {
+				cat.Plugins[i].IconPNG = data
+			}
+		}
 	}
 	return cat, nil
 }
@@ -288,14 +313,18 @@ func readMarketplaceCache(path string) (marketplaceCacheRecord, error) {
 	if err != nil {
 		return marketplaceCacheRecord{}, err
 	}
-	var rec marketplaceCacheRecord
-	if err := json.Unmarshal(raw, &rec); err != nil {
+	var wire struct {
+		FetchedAt time.Time       `json:"fetched_at"`
+		Catalog   json.RawMessage `json:"catalog"`
+	}
+	if err := json.Unmarshal(raw, &wire); err != nil {
 		return marketplaceCacheRecord{}, err
 	}
-	if err := validateMarketplace(rec.Catalog); err != nil {
+	catalog, err := parseMarketplaceJSON(wire.Catalog)
+	if err != nil {
 		return marketplaceCacheRecord{}, err
 	}
-	return rec, nil
+	return marketplaceCacheRecord{FetchedAt: wire.FetchedAt, Catalog: catalog}, nil
 }
 
 func writeMarketplaceCache(path string, rec marketplaceCacheRecord) error {

@@ -340,10 +340,12 @@ bypasses the cache age. Fetch or validation failure uses a valid cache,
 including an expired cache, then the bundled official catalog. The response
 identifies its source and provides a warning when fallback follows failure.
 
-Each catalog entry may declare an `icon` string using the [plugin icon names](#display-icon).
-Desktop uses the catalog value when browsing the marketplace, including before
-installation. An omitted, empty or unrecognized icon uses the existing
-category or capability icon.
+Each catalog entry may declare `icon` as a [plugin icon name](#display-icon)
+and `icon_png` as a standard base64-encoded PNG. The image travels in the
+registry response and cache within the total catalog size limit. An invalid
+image is ignored, and the catalog entry remains available with its glyph or
+default icon. Desktop can show the image before installation. Publishers
+should use the same PNG in the registry and in the plugin package.
 
 Marketplace installation reuses the installer below. Catalog recommendations,
 including `build_fallback`, do not grant execution or source-build permission.
@@ -424,18 +426,27 @@ summary = "Send clipboard content to WeChat IME."
 
 ### Display icon
 
-A Go or Lua `spec.toml` may declare a top-level `icon`, for example
-`icon = "shield"`. The same field is available on each marketplace JSON entry.
-A nonempty name starts with a lowercase ASCII letter and contains at most 32
-ASCII letters, digits or hyphens, using lowercase letters only. The manifest
-and marketplace validate this syntax.
+A Go or Lua `spec.toml` may declare a top-level `icon`. Use a bundled glyph
+name such as `icon = "shield"` or a package-relative path such as
+`icon = "icons/wetype.png"`. A glyph name matches `[a-z][a-z0-9-]{0,31}`.
+A path uses forward slashes, ends in `.png`, and must be a clean, confined
+relative path of at most 256 bytes. The PNG must be a regular file of at most
+64 KiB, with width and height each in the range 1 to 256 pixels. The same
+image bounds apply to catalog PNGs. A malformed declaration fails manifest
+validation. A missing, oversized, unreadable, or corrupt image falls back to
+the next available icon.
+
+The installer copies a validated image from the selected source commit into
+the staged version directory. The installed plugin and a local Lua plugin
+expose image bytes through the service. Display metadata is independent of
+language, runtime identity and the RPC handshake.
 
 Desktop recognizes `chat`, `code`, `devices`, `edit`, `file`, `filter`,
 `folder`, `globe`, `image`, `link`, `lock`, `package`, `send`, `shield`,
 `tag` and `text`. These names select bundled glyphs. Installed plugin views
-prefer a recognized manifest icon, then a recognized catalog icon, then the
-category or capability icon. The field is independent of language, plugin
-identity and the RPC handshake.
+prefer the package PNG or a recognized manifest glyph. They then use the
+catalog PNG, catalog glyph, or the existing view-specific default. Instances
+of the same implementation use its shared presentation metadata.
 
 ### 安装选择与 --build
 

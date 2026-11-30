@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"encoding/json"
+	"image/color"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -135,6 +136,51 @@ func scenarioQuickPanel(t *testing.T) {
 			t.Fatal("empty Escape did not close")
 		}
 		record("search-suggestions-and-escape")
+	})
+	t.Run("tag-suggestion-highlight", func(t *testing.T) {
+		for _, theme := range []string{"dark", "light"} {
+			t.Run(theme, func(t *testing.T) {
+				dark := theme == "dark"
+				p := newQuickDemo(theme, "history")
+				tt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: dark})
+				tt.Type("#")
+				options := p.suggestions()
+				if len(options) < 2 || options[1].dimension != "tag" {
+					t.Fatal("expected a favorite suggestion followed by a tag suggestion")
+				}
+				assertHighlight := func(t *testing.T, active int) {
+					proof.Capture(t, tt)
+					img := tt.Image()
+					for i, option := range options[:2] {
+						label := p.tr("建议：") + p.filterLabel(option)
+						row, ok := tt.AccessByRole(ui.RoleButton, label)
+						if !ok {
+							t.Fatalf("missing suggestion %q", label)
+						}
+						token := "background-primary-default"
+						if i == active {
+							token = "accent-600"
+						}
+						c := p.colors.Color(dark, token)
+						want := color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A}
+						got := img.RGBAAt(int(row.Bounds.X)+10, int(row.Bounds.Y+row.Bounds.H/2))
+						if got != want {
+							t.Errorf("suggestion %q fill = %v, want %v (%s)", label, got, want, token)
+						}
+					}
+				}
+				if !t.Run("initial", func(t *testing.T) { assertHighlight(t, 0) }) {
+					return
+				}
+				tt.Key(0, ui.KeyDown)
+				t.Run("after-down", func(t *testing.T) { assertHighlight(t, 1) })
+				tt.Key(0, ui.KeyEnter)
+				if len(p.chips) != 1 || p.chips[0].value != options[1].value {
+					t.Fatal("Enter did not accept the highlighted tag")
+				}
+			})
+		}
+		record("tag-suggestion-highlight")
 	})
 	t.Run("literal-search-and-backspace", func(t *testing.T) {
 		p, tt := create()

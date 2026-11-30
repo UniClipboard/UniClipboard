@@ -15,6 +15,7 @@ Read [README.md](README.md) and the
   Shared UI must not branch on `Platform.OS`. Use platform-resolved files for
   substantial differences. Keep identical screen composition shared.
 - Keep iOS sheets outside animated sub-pages. Their stable parent owns state.
+- Follow the [iOS root header layout](../../docs/architecture/overview.md#expo-mobile-client-and-in-process-engine) for root titles and page actions.
 - Keep whole settings rows interactive. Use existing full-row components.
 - Preserve locked Expo/UI/navigation versions and mandatory UI patches.
   Read the exact Expo 57 versioned documentation before changing SDK usage.

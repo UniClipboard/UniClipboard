@@ -125,8 +125,9 @@ type SplitViewProps struct {
 	// Zero preserves unscaled layout.
 	ContentScale float32
 	// Title of the content at the leading end of the toolbar band; Subtitle is secondary
-	// text after it, e.g. the item count.
-	Title, Subtitle string
+	// text after it, e.g. the item count. ToolbarLabel sets the accessible label of
+	// the toolbar itself (defaults to Title when empty).
+	Title, Subtitle, ToolbarLabel string
 	// SubtitleMuted softly dims Subtitle during a slow foreground refresh instead of
 	// blanking it out and causing header flicker.
 	SubtitleMuted bool
@@ -443,8 +444,12 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		if tm.Compact {
 			gap = 6
 		}
+		toolbarLabel := p.ToolbarLabel
+		if toolbarLabel == "" {
+			toolbarLabel = p.Title
+		}
 		bar := ui.Row(c.Key("split-toolbar")).Height(h).Gap(gap).AlignItems(ui.Center).Role(ui.RoleToolbar).
-			Label(p.Title)
+			Label(toolbarLabel)
 		bar.Padding(0, padRight, 0, padLeft).Background(t.View).InsetShadow(0, -1, 0, 0, t.Border)
 		bar.DragWindow()
 		bar.Children(func() {

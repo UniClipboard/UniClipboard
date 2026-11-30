@@ -23,6 +23,21 @@ func (n *Node) Plugins(context.Context) ([]api.PluginInfo, error) {
 	return n.pluginsLocked(), nil
 }
 
+func (n *Node) pluginDisplayIcon(s luascripts.Script) (string, []byte) {
+	if s.Commit == "" || !strings.HasSuffix(s.Manifest.Icon, ".png") {
+		return s.DisplayIcon()
+	}
+	if png, ok := n.pluginIcons[s.Dir]; ok {
+		return "", slices.Clone(png)
+	}
+	if n.pluginIcons == nil || len(n.pluginIcons) >= 128 {
+		n.pluginIcons = make(map[string][]byte)
+	}
+	_, png := s.DisplayIcon()
+	n.pluginIcons[s.Dir] = png
+	return "", slices.Clone(png)
+}
+
 func (n *Node) pluginsLocked() []api.PluginInfo {
 	out := []api.PluginInfo{}
 	if n.luaDir == "" {
@@ -43,6 +58,11 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 			found[id] = s
 		}
 	}
+	type displayIcon struct {
+		name string
+		png  []byte
+	}
+	icons := make(map[string]displayIcon)
 	for id, s := range found {
 		running, active := n.runningPlugins[id]
 		wanted := slices.Contains(enabled, id)
@@ -61,6 +81,11 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 		if source == "" {
 			source = "local"
 		}
+		icon, ok := icons[s.Dir]
+		if !ok {
+			icon.name, icon.png = n.pluginDisplayIcon(s)
+			icons[s.Dir] = icon
+		}
 		var actions []api.PluginActionInfo
 		for _, a := range s.Manifest.Actions {
 			actions = append(actions, api.PluginActionInfo{
@@ -77,7 +102,8 @@ func (n *Node) pluginsLocked() []api.PluginInfo {
 			ID:               id,
 			ImplementationID: s.Manifest.ID,
 			Name:             s.Manifest.Name,
-			Icon:             s.Manifest.Icon,
+			Icon:             icon.name,
+			IconPNG:          icon.png,
 			Summary:          s.Manifest.Summary,
 			I18N:             pluginTexts(s.Manifest.I18N),
 			Version:          s.Manifest.Version,
@@ -151,6 +177,7 @@ func (n *Node) InstallPlugin(ctx context.Context, in api.PluginInstallRequest) (
 	if err != nil {
 		return api.PluginInfo{}, installAPIError(ctx, err)
 	}
+	clear(n.pluginIcons)
 	if in.Enable {
 		if err := n.setPluginEnabledLocked(id, true); err != nil {
 			return api.PluginInfo{}, err
@@ -191,6 +218,7 @@ func (n *Node) UninstallPlugin(_ context.Context, id string) error {
 	if err != nil {
 		return &api.Error{Status: 400, Reason: "invalid_argument", Message: err.Error()}
 	}
+	clear(n.pluginIcons)
 	n.hub.emit(api.Event{Kind: "config"})
 	return nil
 }
@@ -347,7 +375,13 @@ func (n *Node) CreatePluginInstance(ctx context.Context, in api.PluginInstanceCr
 		return configState, err
 	}
 	n.hub.emit(api.Event{Kind: "config"})
-	return api.PluginInfo{ID: in.ID, ImplementationID: in.ImplementationID, Name: s.Manifest.Name, Icon: s.Manifest.Icon, Summary: s.Manifest.Summary, I18N: pluginTexts(s.Manifest.I18N), Kind: s.Manifest.Kind, Version: s.Manifest.Version, Configured: false, Restart: false, Capabilities: s.Manifest.Capabilities, TransportKind: s.Manifest.TransportKind, ExternalChannels: s.Manifest.ExternalChannels, HasSettings: s.Schema != nil}, nil
+	icon, iconPNG := n.pluginDisplayIcon(s)
+	return api.PluginInfo{
+		ID: in.ID, ImplementationID: in.ImplementationID, Name: s.Manifest.Name,
+		Icon: icon, IconPNG: iconPNG, Summary: s.Manifest.Summary, I18N: pluginTexts(s.Manifest.I18N),
+		Kind: s.Manifest.Kind, Version: s.Manifest.Version, Capabilities: s.Manifest.Capabilities,
+		TransportKind: s.Manifest.TransportKind, ExternalChannels: s.Manifest.ExternalChannels, HasSettings: s.Schema != nil,
+	}, nil
 }
 
 func pluginTexts(in map[string]luascripts.Text) map[string]api.PluginText {

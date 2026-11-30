@@ -59,6 +59,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [setup-onboarding](#setup-onboarding) | native | Record the real welcome, migration confirmation, passphrase fallback, import, verification and history entry. |
 | [setup-pages](#setup-pages) | view | Exercise the production BoardUI setup renderer in light and dark. |
 | [setup-partial](#setup-partial) | native | Record an honest partial result and entry into usable migrated history. |
+| [shared-plugin-icons](#shared-plugin-icons) | view | Show one PNG for a plugin wherever Desktop identifies its implementation or external sync channel. |
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
@@ -935,7 +936,7 @@ Quick panel
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original panel scenarios retain their selected entries and expected simulated effects.
+Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1005,9 +1006,9 @@ Search disclosure
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Search width changes without moving the command capsule or losing input behavior.
+Expected: Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Keeping text input active after exiting search, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui search-disclosure
@@ -1333,6 +1334,20 @@ history-count 1504
 ui-wait listItem '~.*fixture text.*'
 observe 3
 screenshot history
+```
+
+## shared-plugin-icons
+
+Shared plugin icons across Desktop
+
+Steps: Render marketplace and installed plugin views, an external channel, history provenance, and live and stored sync results with a synthetic plugin PNG.
+
+Expected: The same image renders before and after installation, through a configured alias, and in stored backend summaries. A missing image retains the plugin label and the glyph fallback.
+
+Forbidden: Missing or stale plugin images, replacing a native device icon, treating stored send results as remote acknowledgments, or claiming native-window evidence.
+
+```text
+acceptance desktopui shared-plugin-icons
 ```
 
 ## sheet-exit-stability
@@ -1887,9 +1902,9 @@ Token search
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Fourteen scenarios in BoardUI and both themes preserve the complete search contract.
+Expected: Fourteen scenarios pass in both themes. One Escape closes tag suggestions, clears search and restores history.
 
-Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+Forbidden: Retaining the uncommitted tag as literal search after Escape, skipping subcases, or labeling software-view images as native evidence.
 
 ```text
 acceptance desktopui token-search

@@ -5,8 +5,9 @@
 // bar; only a real UISearchTab gets it. The patch moves the tab bar controller to the UITab API
 // (on iOS 26+, only when one of the tabs is a search tab) and creates a UISearchTab for it; on
 // iOS 27 the search tab is also made the prominent tab, which is what detaches it from the bar.
+// UITab selection also fades out an outgoing-page snapshot inside the newly selected page.
 // Upstream: https://github.com/software-mansion/react-native-screens/issues/4671
-// Remove this patch once react-native-screens ships UISearchTab support.
+// Recheck the search item and content transition once upstream ships UISearchTab support.
 
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');

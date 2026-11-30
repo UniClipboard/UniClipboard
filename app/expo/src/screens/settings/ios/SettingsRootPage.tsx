@@ -103,7 +103,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
   const maxHistoryItems = state.settings?.history.max_items ?? 0;
 
   return (
-    <IosSheetPage title={t('common:action.settings')}>
+    <IosSheetPage tabRoot title={t('home:nav.settings')}>
       <IosSheetForm>
         {/* ── UniClipboard Cloud 账号 ── */}
         <Section

@@ -90,7 +90,7 @@ func (d *viewState) pluginsToolbarActions(c *ui.Context, k desktopkit.Kit) {
 	}
 }
 
-func pluginIconTile(c *ui.Context, k desktopkit.Kit, icon desktopkit.IconName, tone string, size float32) {
+func pluginIconTile(c *ui.Context, k desktopkit.Kit, icon desktopkit.IconName, tone string, size float32, image ui.ImageSource) {
 	radius := float32(10)
 	iconSize := float32(18)
 	if size >= 44 {
@@ -117,6 +117,10 @@ func pluginIconTile(c *ui.Context, k desktopkit.Kit, icon desktopkit.IconName, t
 		border = bg
 	}
 	ui.Box(c).Size(size, size).Shrink(0).Radius(radius).Background(bg).Border(1, border).Center().Children(func() {
+		if image != nil {
+			ui.Image(c.Key("ico-image"), image).Size(size-6, size-6).Fit(ui.Contain).Radius(radius - 3).AccessHidden(true)
+			return
+		}
 		k.Icon(c.Key("ico"), icon, iconSize).TextColor(fg)
 	})
 }
@@ -142,16 +146,22 @@ func pluginIconForCategory(category string, caps []string) (desktopkit.IconName,
 func pluginPresentationIcon(category string, caps []string, declared ...string) (desktopkit.IconName, string) {
 	fallback, tone := pluginIconForCategory(category, caps)
 	for _, name := range declared {
-		icon := desktopkit.IconName(name)
-		switch icon {
-		case desktopkit.IconChat, desktopkit.IconCode, desktopkit.IconDevices, desktopkit.IconEdit,
-			desktopkit.IconFile, desktopkit.IconFilter, desktopkit.IconFolder, desktopkit.IconGlobe,
-			desktopkit.IconImage, desktopkit.IconLink, desktopkit.IconLock, desktopkit.IconPackage,
-			desktopkit.IconSend, desktopkit.IconShield, desktopkit.IconTag, desktopkit.IconText:
-			return icon, tone
+		if isPluginGlyph(name) {
+			return desktopkit.IconName(name), tone
 		}
 	}
 	return fallback, tone
+}
+
+func isPluginGlyph(name string) bool {
+	switch desktopkit.IconName(name) {
+	case desktopkit.IconChat, desktopkit.IconCode, desktopkit.IconDevices, desktopkit.IconEdit,
+		desktopkit.IconFile, desktopkit.IconFilter, desktopkit.IconFolder, desktopkit.IconGlobe,
+		desktopkit.IconImage, desktopkit.IconLink, desktopkit.IconLock, desktopkit.IconPackage,
+		desktopkit.IconSend, desktopkit.IconShield, desktopkit.IconTag, desktopkit.IconText:
+		return true
+	}
+	return false
 }
 
 func (d *viewState) builtinPluginsContent(c *ui.Context, k desktopkit.Kit) {
@@ -294,7 +304,7 @@ func (d *viewState) builtinPluginList(c *ui.Context, k desktopkit.Kit, cfg *conf
 
 	// Obsidian-style Marketplace Hero Card (single focused primary CTA; secondary actions live in toolbar).
 	ui.Row(c.Key("plugin-marketplace-hero")).Padding(16, 18).Radius(14).Background(deviceCardBg(k)).Border(1, deviceCardBorder(k)).Gap(14).AlignItems(ui.Center).Children(func() {
-		pluginIconTile(c.Key("hero-ico"), k, desktopkit.IconPackage, "accent", 44)
+		pluginIconTile(c.Key("hero-ico"), k, desktopkit.IconPackage, "accent", 44, nil)
 		ui.Column(c.Key("hero-body")).Grow(1).MinWidth(0).Gap(3).Children(func() {
 			ui.Row(c.Key("hero-title")).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
 				k.Text(c.Key("t"), d.tr("插件市场"), desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true})
@@ -346,7 +356,7 @@ func (d *viewState) builtinPluginList(c *ui.Context, k desktopkit.Kit, cfg *conf
 				icon, tone := pluginPresentationIcon(pick.Category, pick.Capabilities, pick.Icon)
 				ui.Column(c.Key("pick-card-"+pick.ID)).Padding(14, 16).Radius(13).Background(accentBg).Border(1, accentEdge).Gap(10).Children(func() {
 					ui.Row(c.Key("top")).Gap(12).AlignItems(ui.Center).Children(func() {
-						pluginIconTile(c.Key("ico"), k, icon, tone, 36)
+						pluginIconTile(c.Key("ico"), k, icon, tone, 36, d.marketplacePluginImage(pick))
 						ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Row(c.Key("name")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 								k.Text(c.Key("n"), pick.Name, desktopkit.TextProps{Emphasized: true})
@@ -421,7 +431,7 @@ func (d *viewState) builtinPluginList(c *ui.Context, k desktopkit.Kit, cfg *conf
 					canUpdate := hasCat && cat.Version != "" && cat.Version != item.Version && item.Source != "local"
 					isConfigurable := item.HasSettings || slices.Contains(item.Capabilities, "sync_backend")
 					ui.Row(c.Key(item.ID)).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-						pluginIconTile(c.Key("ico"), k, icon, tone, 36)
+						pluginIconTile(c.Key("ico"), k, icon, tone, 36, d.installedPluginImage(item, cat))
 						ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
 							ui.Row(c.Key("top")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 								k.Text(c.Key("n"), displayName, desktopkit.TextProps{Emphasized: true})
@@ -496,7 +506,7 @@ func (d *viewState) builtinPluginList(c *ui.Context, k desktopkit.Kit, cfg *conf
 	k.SettingsGroup(c.Key("builtin-plugin-list"), desktopkit.SettingsGroupProps{Title: d.tr("内置功能")}, func() {
 		for _, entry := range builtinPluginEntries {
 			ui.Row(c.Key(entry.id)).Padding(12, 14).Gap(12).AlignItems(ui.Center).Children(func() {
-				pluginIconTile(c.Key("ico"), k, entry.icon, entry.tone, 36)
+				pluginIconTile(c.Key("ico"), k, entry.icon, entry.tone, 36, nil)
 				ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(2).Children(func() {
 					ui.Row(c.Key("top")).Gap(6).AlignItems(ui.Center).Wrap().Children(func() {
 						k.Text(c.Key("n"), d.tr(entry.name), desktopkit.TextProps{Emphasized: true})

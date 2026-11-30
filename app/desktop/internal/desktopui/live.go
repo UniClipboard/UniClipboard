@@ -46,6 +46,11 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 }
 func (s *Desktop) View(c *ui.Context) { s.d.view(c); benchNotifyView(s.d) }
 
+// SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
+func (s *Desktop) SetPreferredLanguages(langs []string) {
+	s.d.preferredLanguages = slices.Clone(langs)
+}
+
 // SetWindowToolbar binds host controls and the frame value used by this GUI.
 // Call on the view thread before the first frame. A nil slot uses native controls.
 func (s *Desktop) SetWindowToolbar(systemFrame bool, trailing func(*ui.Context)) {
@@ -925,6 +930,10 @@ func projectHistory(it api.HistoryItem) entry {
 		source = it.Origin
 	}
 	v := entry{generatedTitle: true, id: it.ID, title: title, source: source, date: formatDate(it.CreatedAt), size: humanBytes(it.TotalBytes), kind: kind, tags: withFavoriteTag(it.Tags, false), pinned: slices.Contains(it.Tags, plugin.TagFavorite), createdAt: it.CreatedAt, syncState: it.SyncState}
+	if it.Origin == string(engine.OriginKindExternal) {
+		v.sourceBackendID = it.PluginID
+	}
+	v.syncBackends = it.Backends
 	if app := it.SourceApplication; app != nil {
 		v.sourceAppName, v.sourceAppID = strings.TrimSpace(app.Name), app.Identifier
 		if v.sourceAppName == "" {

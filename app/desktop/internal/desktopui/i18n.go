@@ -15,10 +15,7 @@ func (d *viewState) currentLanguage() string {
 	if d.live != nil && d.live.loaded {
 		language = d.live.config.Config.Desktop.Language
 	}
-	if language == "" {
-		return "zh-CN"
-	}
-	return language
+	return i18n.ResolveLanguage(language, d.preferredLanguages)
 }
 func (d *viewState) tr(source string) string { return i18n.Translate(d.currentLanguage(), source) }
 func (p *quickPanelState) tr(source string) string {

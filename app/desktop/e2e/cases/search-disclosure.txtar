@@ -2,7 +2,7 @@
 # Mode: view
 # Purpose: Animated toolbar search expansion, collapse, filtering and keyboard dismissal.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Search width changes without moving the command capsule or losing input behavior.
-# Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
+# Expected: Search interaction preserves toolbar geometry. Escape on an empty search returns focus to history. Cmd+F returns focus to search.
+# Forbidden: Keeping text input active after exiting search, skipping subcases, or labeling software-view images as native evidence.
 
 acceptance desktopui search-disclosure

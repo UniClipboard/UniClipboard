@@ -41,13 +41,13 @@ func scenarioSidebarNavigation(t *testing.T) {
 					}
 					return a.Bounds
 				}
-				all, work := row("全部项目"), row("工作")
+				all, work := row("全部项目, 22"), row("工作, 3")
 				// Overall layout: symmetric 12-DIP outer inset, compact 30-DIP rows,
 				// quiet inline section actions, grouped spacing and aligned More text.
 				if all.X != 12 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != 238 {
 					t.Errorf("sidebar has asymmetric padding or inconsistent row density: all=%+v tag=%+v", all, work)
 				}
-				for _, label := range []string{"文本", "图片", "文件"} {
+				for _, label := range []string{"文本, 8", "图片, 6", "文件, 4"} {
 					if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
 						t.Errorf("default content tag missing from the sidebar: %s", label)
 					}
@@ -66,7 +66,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 						t.Errorf("macOS toggle is misaligned with navigation right edge: %+v", toggle.Bounds)
 					}
 				} else {
-					bar, found := tt.AccessByRole(ui.RoleToolbar, "全部")
+					bar, found := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 					if !found || toggle.Bounds.X != bar.Bounds.X+16 || toggle.Bounds.Y < bar.Bounds.Y || toggle.Bounds.Y+toggle.Bounds.H > bar.Bounds.Y+bar.Bounds.H {
 						t.Errorf("host toolbar toggle is outside its leading inset: toggle=%+v toolbar=%+v", toggle.Bounds, bar.Bounds)
 					}
@@ -75,7 +75,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if !ok || action.Bounds.W != 24 || action.Bounds.H != 24 {
 					t.Errorf("section action is oversized: %+v", action.Bounds)
 				}
-				pinned := row("已收藏")
+				pinned := row("已收藏, 5")
 				if action.Bounds.Y < pinned.Y+pinned.H+12 {
 					t.Errorf("sidebar sections run together: pinned=%+v action=%+v", pinned, action.Bounds)
 				}
@@ -168,12 +168,12 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if d.nav.Value != "tag:工作" || d.tag != "工作" || len(d.filtered()) != 3 {
 					t.Fatalf("tag selection failed: nav=%s tag=%s results=%d", d.nav.Value, d.tag, len(d.filtered()))
 				}
-				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目")
-				b, _ := tt.AccessByRole(ui.RoleListItem, "工作")
+				a, _ := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
+				b, _ := tt.AccessByRole(ui.RoleListItem, "工作, 3")
 				if a.Selected || !b.Selected {
 					t.Fatalf("sidebar is not single selection: all=%v work=%v", a.Selected, b.Selected)
 				}
-				all = row("全部项目")
+				all = row("全部项目, 22")
 				tt.ClickAt(all.X+all.W/2, all.Y+all.H/2)
 				tt.Frame()
 				if d.nav.Value != "all" || d.tag != "" || len(d.filtered()) != 22 {
@@ -181,7 +181,11 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.Scroll(scroll.X+scroll.W-18, scroll.Y+scroll.H/2, 0, 120)
 				tt.Advance(16 * time.Millisecond)
-				footer = row("设置…")
+				footerBtn, ok := tt.AccessByRole(ui.RoleButton, "设置…")
+				if !ok {
+					t.Fatal("sidebar footer button missing: 设置…")
+				}
+				footer = footerBtn.Bounds
 				if footer.Y+footer.H > 480 {
 					t.Fatal("scrolling displaced the fixed footer")
 				}

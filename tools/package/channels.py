@@ -253,15 +253,13 @@ end
                         "InstallerSha256": item["sha256"].upper(),
                     }
                 )
-            # JSON is valid YAML; native validation is still required before submission.
             common = {
                 "PackageIdentifier": "UniClipboard.UniClipboard",
                 "PackageVersion": f"{version}.{build}",
                 "ManifestVersion": "1.9.0",
             }
-            put(
-                "winget/UniClipboard.UniClipboard.installer.yaml",
-                dict(
+            manifests = {
+                ".installer.yaml": dict(
                     common,
                     InstallerType="nullsoft",
                     InstallerSwitches={"Custom": "/MANAGED=winget"},
@@ -270,14 +268,8 @@ end
                     Installers=installers,
                     ManifestType="installer",
                 ),
-            )
-            put(
-                "winget/UniClipboard.UniClipboard.yaml",
-                dict(common, DefaultLocale="en-US", ManifestType="version"),
-            )
-            put(
-                "winget/UniClipboard.UniClipboard.locale.en-US.yaml",
-                dict(
+                ".yaml": dict(common, DefaultLocale="en-US", ManifestType="version"),
+                ".locale.en-US.yaml": dict(
                     common,
                     PackageLocale="en-US",
                     Publisher="UniClipboard",
@@ -286,7 +278,18 @@ end
                     ShortDescription="Cross-device clipboard synchronization",
                     ManifestType="defaultLocale",
                 ),
-            )
+            }
+            for suffix, manifest in manifests.items():
+                schema = (
+                    "https://aka.ms/winget-manifest."
+                    f"{manifest['ManifestType']}.{manifest['ManifestVersion']}.schema.json"
+                )
+                put(
+                    "winget/UniClipboard.UniClipboard" + suffix,
+                    f"# yaml-language-server: $schema={schema}\n"
+                    + json.dumps(manifest, indent=2)
+                    + "\n",
+                )
         elif channel == "chocolatey":
             x64 = asset("windows-amd64", "setup.exe")
             arm = asset("windows-arm64", "setup.exe")
@@ -559,6 +562,8 @@ package() {{
                                 "source": item["url"],
                                 "source-checksum": "sha256/" + item["sha256"],
                                 "source-type": "deb",
+                                # The Snap starts unic-desktop directly inside its mount.
+                                "prime": ["-usr/bin/uniclipboard"],
                                 "stage-packages": [
                                     "libgtk-3-0t64",
                                     "libayatana-appindicator3-1",

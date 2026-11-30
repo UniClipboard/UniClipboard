@@ -204,6 +204,10 @@ Alpha runs prepare definitions and build preview packages. COPR submits to its s
 
 The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project-owned AUR source package, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
+WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
+
+The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
+
 ### GitCode release mirroring
 
 GitHub Releases and R2 remain authoritative. `.github/workflows/mirror-gitcode.yml` mirrors the FlareRelease-registered artifacts of a published Desktop (`desktop/v<version>-build.<build>`, six updater archives) or Android (`android/v<version>-build.<build>`, production APK) release to GitCode and registers each verified copy with FlareRelease (`PUT /api/mirrors`) so mainland China downloads can redirect to it.

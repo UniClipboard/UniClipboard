@@ -28,7 +28,7 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: 41cad4c46ebef1fb7c808f5dd935d220ab54bb8c
+verified: 0a7d911d23a3846deaa372d6a5fba5f9a96090c7
 ---
 # Headless service and desktop integration
 

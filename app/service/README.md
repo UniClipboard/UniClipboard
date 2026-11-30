@@ -33,10 +33,10 @@ Business commands refuse until explicit migration initialization completes for t
 ## Login startup
 
 ```sh
-unic daemon autostart enable
-unic daemon autostart status --json
-unic daemon autostart disable
-unic --profile work daemon autostart enable
+unic service enable
+unic service status --json
+unic service disable
+unic --profile work service enable
 ```
 
 Initialize the selected profile with `unic init` before enabling login startup. Use its default control socket. The command registers the `unicd` executable beside the installed `unic`. Run `enable` again after moving the installation. Run `unic daemon start` to start the service immediately.

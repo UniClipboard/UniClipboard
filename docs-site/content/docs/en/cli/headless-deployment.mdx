@@ -23,9 +23,9 @@ You must complete [initial setup](./installation#initial-setup) on the data dire
 ## Start at User Login
 
 ```sh
-unic daemon autostart enable
-unic daemon autostart status --json
-unic daemon autostart disable
+unic service enable
+unic service status --json
+unic service disable
 ```
 
 Initialize the profile first with `unic init`. Use `--profile NAME` to select a named profile. Run `enable` again after moving the installation. Run `unic daemon start` to start syncing in the current session.

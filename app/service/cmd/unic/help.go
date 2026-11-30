@@ -202,7 +202,7 @@ func helpForCommand(name string) (string, bool) {
 		return initUsage, true
 	case "daemon", "daemon help":
 		return daemonUsage, true
-	case "daemon autostart":
+	case "service", "service enable", "service status", "service disable", "service help":
 		return autostartUsage, true
 	case "profile", "profile help":
 		return profileUsage, true

@@ -186,7 +186,8 @@ func requiresInitialization(leafName string) bool {
 	switch leafName {
 	case "init", "migrate", "doctor", "completion",
 		"profile", "profile list", "profile path",
-		"daemon status", "daemon stop", "daemon logs", "daemon autostart",
+		"daemon status", "daemon stop", "daemon logs",
+		"service enable", "service status", "service disable",
 		"config path", "dev logs export":
 		return false
 	}
@@ -229,6 +230,9 @@ func dispatch(ctx context.Context, c *api.Client, l leaf, args, left []string) e
 	case l.Name == "daemon help":
 		fmt.Print(daemonUsage)
 		return nil
+	case l.Name == "service help":
+		fmt.Print(autostartUsage)
+		return nil
 	case l.Name == "profile help":
 		fmt.Print(profileUsage)
 		return nil
@@ -239,6 +243,8 @@ func dispatch(ctx context.Context, c *api.Client, l leaf, args, left []string) e
 		return runCloudCmd(ctx, strings.TrimPrefix(l.Name, "cloud "), left, globalJSON)
 	case strings.HasPrefix(l.Name, "daemon "):
 		return runDaemonCmd(ctx, strings.TrimPrefix(l.Name, "daemon "), left, globalJSON)
+	case strings.HasPrefix(l.Name, "service "):
+		return runAutostart(ctx, strings.TrimPrefix(l.Name, "service "), left, globalJSON)
 	case l.Name == "profile":
 		return runProfileCmd(ctx, "list", left, globalJSON)
 	case strings.HasPrefix(l.Name, "profile "):

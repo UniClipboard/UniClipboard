@@ -52,8 +52,11 @@ var catalog = []leaf{
 	{Name: "daemon restart", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon status", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon logs", Requirement: reqLocal, Completion: doneNone},
-	{Name: "daemon autostart", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
+	{Name: "service enable", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service status", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service disable", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
 
 	{Name: "profile list", Aliases: []string{"ls"}, Requirement: reqLocal, Completion: doneNone},
 	{Name: "profile path", Requirement: reqLocal, Completion: doneNone},
@@ -128,6 +131,7 @@ var firstWord = map[string]string{"s": "send", "r": "recv", "h": "history", "-h"
 // groupUsage is printed when a group has no valid subcommand.
 var groupUsage = map[string]string{
 	"daemon":  formatUsageLine(daemonUsage),
+	"service": formatUsageLine(autostartUsage),
 	"channel": formatUsageLine(channelUsage),
 	"device":  formatUsageLine(deviceUsage),
 	"dev":     formatUsageLine(devUsage),
@@ -170,7 +174,7 @@ func classify(cmd string, args []string) (leaf, []string, error) {
 		return l, words[n:], nil
 	}
 	switch cmd {
-	case "daemon", "history", "channel", "device", "dev":
+	case "daemon", "service", "history", "channel", "device", "dev":
 		if len(args) == 0 {
 			return leaf{}, nil, usageError(groupUsage[cmd])
 		}
@@ -233,6 +237,7 @@ var helpGroups = []helpGroup{
 			{"init", "Initialize a profile for first use"},
 			{"status", "Show profile, daemon, and peer status"},
 			{"daemon", "Start, stop, and inspect the background service"},
+			{"service", "Manage background service startup at user login"},
 		},
 	},
 	{

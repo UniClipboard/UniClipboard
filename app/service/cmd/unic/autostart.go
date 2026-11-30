@@ -22,26 +22,19 @@ import (
 const autostartUsage = `Manage login startup for unicd in the active profile.
 
 Usage:
-  unic daemon autostart enable [--json]
-  unic daemon autostart status [--json]
-  unic daemon autostart disable [--json]
+  unic service enable [--json]
+  unic service status [--json]
+  unic service disable [--json]
 
 Enable registers the current unicd for future logins. Run it again after moving
 the installation. Disable removes the login entry and keeps your profile data.
 `
 
-func runAutostart(ctx context.Context, args []string, asJSONDefault bool) error {
-	if len(args) == 0 {
-		return usageError(autostartUsage)
-	}
-	action := args[0]
-	if action != "enable" && action != "status" && action != "disable" {
-		return usageError(autostartUsage)
-	}
-	fs := flag.NewFlagSet("daemon autostart "+action, flag.ContinueOnError)
+func runAutostart(ctx context.Context, action string, args []string, asJSONDefault bool) error {
+	fs := flag.NewFlagSet("service "+action, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	asJSON := fs.Bool("json", asJSONDefault, "output JSON")
-	if pos, err := parse(fs, args[1:]); err != nil || len(pos) != 0 {
+	if pos, err := parse(fs, args); err != nil || len(pos) != 0 {
 		return usageError(autostartUsage)
 	}
 	dir, err := paths.CanonicalDir()

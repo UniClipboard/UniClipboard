@@ -483,8 +483,13 @@ func scenarioStartupProcesses(t *testing.T) {
 	cliAutostart := func(dir, action string) map[string]any {
 		t.Helper()
 		var state map[string]any
-		must(t, json.Unmarshal(success(dir, "unic", "daemon", "autostart", action, "--json"), &state))
+		must(t, json.Unmarshal(success(dir, "unic", "service", action, "--json"), &state))
 		return state
+	}
+	for _, args := range [][]string{{"service", "--help"}, {"service", "enable", "--help"}, {"help", "service status"}} {
+		if out := success(home, "unic", args...); !bytes.Contains(out, []byte("unic service enable")) {
+			t.Fatalf("unexpected service help for %v: %s", args, out)
+		}
 	}
 	stopService := func(client *api.Client, id string) {
 		t.Helper()
@@ -501,13 +506,13 @@ func scenarioStartupProcesses(t *testing.T) {
 		t.Fatalf("status in an uninitialized profile: %v", state)
 	}
 	cliAutostart(uninitialized, "disable")
-	if out, err := run(uninitialized, "unic", "daemon", "autostart", "enable"); err == nil {
+	if out, err := run(uninitialized, "unic", "service", "enable"); err == nil {
 		t.Fatalf("autostart enabled for an uninitialized profile: %s", out)
 	}
 	must(t, os.MkdirAll(autostartRegistry, 0700))
 	rejectInstall := filepath.Join(autostartRegistry, "reject-install")
 	must(t, os.WriteFile(rejectInstall, nil, 0600))
-	if out, err := run(home, "unic", "daemon", "autostart", "enable"); err == nil {
+	if out, err := run(home, "unic", "service", "enable"); err == nil {
 		t.Fatalf("OS registration rejection was swallowed: %s", out)
 	}
 	must(t, os.Remove(rejectInstall))
@@ -516,7 +521,7 @@ func scenarioStartupProcesses(t *testing.T) {
 	}
 	rejectVerification := filepath.Join(autostartRegistry, "reject-verification")
 	must(t, os.WriteFile(rejectVerification, nil, 0600))
-	if out, err := run(home, "unic", "daemon", "autostart", "enable"); err == nil {
+	if out, err := run(home, "unic", "service", "enable"); err == nil {
 		t.Fatalf("OS verification rejection was swallowed: %s", out)
 	}
 	must(t, os.Remove(rejectVerification))
@@ -528,7 +533,7 @@ func scenarioStartupProcesses(t *testing.T) {
 	must(t, err)
 	const privateValue = "/e2e-private-value"
 	must(t, os.WriteFile(configPath, []byte("[desktop]\ntray_icon = \""+privateValue+"\"\n"), 0600))
-	out, err = run(home, "unic", "daemon", "autostart", "enable", "--json")
+	out, err = run(home, "unic", "service", "enable", "--json")
 	must(t, os.WriteFile(configPath, validConfig, 0600))
 	if err == nil || bytes.Contains(out, []byte(privateValue)) {
 		t.Fatal("invalid configuration did not fail safely")
@@ -551,7 +556,7 @@ func scenarioStartupProcesses(t *testing.T) {
 		must(t, os.Link(filepath.Join(bin, name), filepath.Join(moved, name)))
 	}
 	enableMoved := func() ([]byte, error) {
-		movedCLI := exec.Command(filepath.Join(moved, "unic"), "daemon", "autostart", "enable")
+		movedCLI := exec.Command(filepath.Join(moved, "unic"), "service", "enable")
 		movedCLI.Env = envFor(home)
 		return movedCLI.CombinedOutput()
 	}

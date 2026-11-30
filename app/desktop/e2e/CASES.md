@@ -14,6 +14,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [boardui-theme](#boardui-theme) | view | Resolve custom light/dark tokens through public controls, application composition and native mygo defaults. |
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
+| [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
 | [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
@@ -386,6 +387,20 @@ restart-clear
 config-equals telemetry.enabled false
 config-equals sync.enabled false
 screenshot processors-policy-restored
+```
+
+## cli-install
+
+Install bundled CLI commands
+
+Steps: On macOS and Linux, use an isolated user bin and package directory. Try a conflicting alias, install twice, run both commands, and remove the links. On Windows, try an incomplete bundle without writing to the registry.
+
+Expected: Both Unix commands find their packaged unicd. Install preserves unowned commands. Remove preserves a replaced alias, including a manual link to the same CLI, and removes the registered command. Linux package environment markers and an incomplete Windows bundle are refused.
+
+Forbidden: Access to the user's actual bin or PATH, replacing an existing command, or leaving a newly created link after a conflict.
+
+```text
+acceptance gui cli-install
 ```
 
 ## data-binding

@@ -17,7 +17,10 @@ import (
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
-type qpPalette struct{ background, foreground, muted, quiet, border, primary, white ui.Color }
+type qpPalette struct {
+	background, foreground, muted, quiet, border, primary, white ui.Color
+	suggestionHighlight, onAccent                                ui.Color
+}
 
 func (p *quickPanelState) palette(c *ui.Context) qpPalette {
 	dark := c.Theme().Dark
@@ -25,9 +28,17 @@ func (p *quickPanelState) palette(c *ui.Context) qpPalette {
 		dark = p.theme == "dark"
 	}
 	k := desktopkit.Kit{Dark: dark, Colors: p.colors}
-	a := qpPalette{background: k.Color("background-primary-default"), foreground: k.Color("text-primary"), muted: k.Color("background-tertiary-default"), quiet: k.Color("text-secondary"), border: k.Color("separator-border"), primary: k.Color("accent-500"), white: k.Color("text-white")}
-
-	return a
+	return qpPalette{
+		background:          k.Color("background-primary-default"),
+		foreground:          k.Color("text-primary"),
+		muted:               k.Color("background-tertiary-default"),
+		quiet:               k.Color("text-secondary"),
+		border:              k.Color("separator-border"),
+		primary:             k.Color("accent-500"),
+		white:               k.Color("text-white"),
+		suggestionHighlight: k.Color("accent-600"),
+		onAccent:            k.Color("text-on-accent"),
+	}
 }
 func (p *quickPanelState) commandLabel() string {
 	if runtime.GOOS == "darwin" {
@@ -600,20 +611,23 @@ func (p *quickPanelState) suggestionList(c *ui.Context, a qpPalette, options []q
 	labels := map[string]string{"favorite": "收藏", "type": "类型", "tag": "标签", "source": "设备", "time": "时间", "extension": "扩展名"}
 	for i := start; i < end; i++ {
 		f := options[i]
+		highlighted := i == cursor
+		colors := a
 		b := ui.ButtonBase(c.Key("suggest-"+f.dimension+f.value)).Label(p.tr("建议：")+p.filterLabel(f)).KeepFocus().Height(30).FillWidth().Padding(0, 8, 0, 6).Radius(7).Row().AlignItems(ui.Center).Gap(8)
-		if cursor == i {
-			b.Background(a.muted)
+		if highlighted {
+			b.Background(a.suggestionHighlight).TextColor(a.onAccent)
+			colors.quiet, colors.primary, colors.muted = a.onAccent, a.onAccent, ui.Transparent
 		}
 		b.Children(func() {
 			ui.Column(c).Width(16)
-			ui.Text(c, f.matched).Font("monospace").FontSize(11.5 * zoomScale(p.textZoom)).PaddingX(5).Radius(4).Background(a.muted).MaxLines(1)
-			ui.Text(c, "→").FontSize(12.5 * zoomScale(p.textZoom)).TextColor(a.quiet)
-			ui.Text(c, p.tr(labels[f.dimension])).FontSize(12.5 * zoomScale(p.textZoom)).TextColor(a.quiet)
-			ui.Text(c, p.filterLabel(f)).FontSize(12.5*zoomScale(p.textZoom)).Bold().TextColor(a.primary).Padding(1, 7).Radius(5).Background(a.muted).Grow(1).MinWidth(0).MaxLines(1)
-			if cursor == i {
-				qpKeycap(c, "⏎", a)
+			ui.Text(c, f.matched).Font("monospace").FontSize(11.5 * zoomScale(p.textZoom)).PaddingX(5).Radius(4).Background(colors.muted).MaxLines(1)
+			ui.Text(c, "→").FontSize(12.5 * zoomScale(p.textZoom)).TextColor(colors.quiet)
+			ui.Text(c, p.tr(labels[f.dimension])).FontSize(12.5 * zoomScale(p.textZoom)).TextColor(colors.quiet)
+			ui.Text(c, p.filterLabel(f)).FontSize(12.5*zoomScale(p.textZoom)).Bold().TextColor(colors.primary).Padding(1, 7).Radius(5).Background(colors.muted).Grow(1).MinWidth(0).MaxLines(1)
+			if highlighted {
+				qpKeycap(c, "⏎", colors)
 			} else {
-				qpKeycap(c, "⇥", a)
+				qpKeycap(c, "⇥", colors)
 			}
 		})
 		b.OnClick(func() { p.accept(f); p.input.Focus() })

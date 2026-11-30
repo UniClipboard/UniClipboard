@@ -936,7 +936,7 @@ Quick panel
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original panel scenarios retain their selected entries and expected simulated effects.
+Expected: The tag suggestion highlight follows the keyboard in both themes. All panel scenarios retain their selected entries and expected simulated effects.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

@@ -18,7 +18,7 @@ docker run --rm \
     if [[ "$SCOPE" == rpm ]]; then
       dnf -y install python3 xorg-x11-server-Xvfb xorg-x11-xauth dbus-daemon openbox xdotool ImageMagick
     else
-      pacman -Syu --noconfirm --needed python xorg-server-xvfb xorg-xauth dbus openbox xdotool imagemagick
+      pacman -Syu --noconfirm --needed --disable-sandbox-filesystem python xorg-server-xvfb xorg-xauth dbus openbox xdotool imagemagick
     fi
     xvfb-run -a -s "-screen 0 1600x1000x24" dbus-run-session -- bash -euc "
       openbox >/tmp/unic-openbox.log 2>&1 &

@@ -1,6 +1,7 @@
 """Exercise the published Desktop binaries inside disposable native runners."""
 
 import hashlib
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
@@ -10,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from threading import Thread
 import time
 import traceback
 
@@ -22,6 +24,7 @@ TAG = f"desktop/v{VERSION}-build.{BUILD}"
 ASSETS = Path(".build21-assets").resolve()
 EVIDENCE = Path(".build21-evidence").resolve()
 TOOLS = Path(__file__).resolve().parent
+UPDATE_KEY = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="
 
 
 def sha(path):
@@ -83,6 +86,9 @@ def download(target, scope):
         path = fetch(item["file"])
         if path.stat().st_size != item["size"] or sha(path) != item["sha256"]:
             raise RuntimeError(f"Published artifact mismatch: {path.name}")
+        if item["format"] in {"app.tar.gz", "update.tar.gz"}:
+            signature = fetch(path.name + ".sig")
+            shutil.copyfile(signature, EVIDENCE / signature.name)
         print(f"{path.name} {item['sha256']}", flush=True)
 
 
@@ -97,7 +103,91 @@ def identity(program, env):
     return value
 
 
-def install(artifact, kind, work, env):
+def install_update(artifact, dest, target, expected, env):
+    """Install the original signed archive using the existing native SDK probe."""
+    suffix = ".exe" if platform.system() == "Windows" else ""
+    probe = dest / f"probe{suffix}"
+    probe.parent.mkdir(parents=True)
+    linker = (
+        "-X github.com/egoist/mygo.production=1 "
+        f"-X github.com/egoist/mygo.packageUpdateKey={UPDATE_KEY} "
+        "-X github.com/egoist/mygo.packageUpdateFeed=https://invalid.example/update.json"
+    )
+    run(
+        "go",
+        "build",
+        "-ldflags",
+        linker,
+        "-o",
+        probe,
+        "./app/desktop/e2e/updateprobe",
+        env=env,
+        timeout=270,
+    )
+    data = dest / "data"
+    data.mkdir()
+    preserved = data / "acceptance-data"
+    preserved.write_text("user-data")
+    (dest / "obsolete.txt").write_text("previous-owned-file")
+    (dest / ".mygo-files").write_text("obsolete.txt\n")
+    requests = []
+
+    class ReleaseServer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append(self.path)
+            self.send_response(200)
+            if self.path == "/archive":
+                self.send_header("Content-Length", str(expected["size"]))
+                self.end_headers()
+                with artifact.open("rb") as handle:
+                    shutil.copyfileobj(handle, self.wfile)
+                return
+            body = json.dumps(feed).encode()
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), ReleaseServer) as server:
+        base = f"http://127.0.0.1:{server.server_port}"
+        signature = (ASSETS / (artifact.name + ".sig")).read_text().strip()
+        feed = {
+            "product": "desktop",
+            "version": VERSION,
+            "buildNumber": BUILD,
+            "artifacts": [
+                {
+                    "platform": target,
+                    "format": expected["format"],
+                    "updater": True,
+                    "downloadUrl": base + "/archive",
+                    "sha256": expected["sha256"],
+                    "size": expected["size"],
+                    "signature": signature,
+                }
+            ],
+        }
+        worker = Thread(target=server.serve_forever, daemon=True)
+        worker.start()
+        try:
+            run(probe, "-base", base, "-key", UPDATE_KEY, "-install", env=env)
+        finally:
+            server.shutdown()
+            worker.join()
+        wait_for(
+            lambda: (dest / f"unic-desktop{suffix}").is_file(), "SDK to install Desktop"
+        )
+        if (
+            "/archive" not in requests
+            or (dest / "obsolete.txt").exists()
+            or preserved.read_text() != "user-data"
+        ):
+            raise RuntimeError(
+                "Native update did not replace owned files and preserve local data"
+            )
+
+
+def install(artifact, item, work, env):
+    kind = item["format"]
     dest = work / "install"
     if kind == "dmg":
         mount = work / "volume"
@@ -120,7 +210,9 @@ def install(artifact, kind, work, env):
             run("ditto", mount / "UniClipboard.app", dest / "UniClipboard.app")
         finally:
             run("hdiutil", "detach", device)
-    elif kind in {"app.tar.gz", "update.tar.gz", "portable.zip"}:
+    elif kind == "update.tar.gz":
+        install_update(artifact, dest, item["target"], item, env)
+    elif kind in {"app.tar.gz", "portable.zip"}:
         dest.mkdir()
         run("tar", "-xf", artifact, "-C", dest)
     elif kind == "setup.exe":
@@ -136,8 +228,8 @@ def install(artifact, kind, work, env):
             run("dnf", "-y", "install", artifact)
             run("rpm", "-U", "--replacepkgs", artifact)
         else:
-            run("pacman", "-U", "--noconfirm", artifact)
-            run("pacman", "-U", "--noconfirm", artifact)
+            run("pacman", "-U", "--noconfirm", "--disable-sandbox-filesystem", artifact)
+            run("pacman", "-U", "--noconfirm", "--disable-sandbox-filesystem", artifact)
         dest = Path("/usr/lib/uniclipboard")
     else:
         if kind == "AppImage.tar.gz":
@@ -204,7 +296,7 @@ def ready(program, env):
         return None
 
 
-def native_window(program, destination):
+def native_window(program, destination, navigate=False):
     system = platform.system()
     if system == "Linux":
         window = (
@@ -213,29 +305,52 @@ def native_window(program, destination):
                 "search",
                 "--onlyvisible",
                 "--name",
-                "UniClipboard",
+                "^Unic$",
                 capture=True,
-                timeout=4,
+                timeout=5,
             )
             .decode()
             .splitlines()[-1]
         )
-        run("xdotool", "windowactivate", "--sync", window, timeout=4)
+        run("xdotool", "windowactivate", "--sync", window, timeout=5)
+        if navigate:
+            run("xdotool", "key", "--clearmodifiers", "ctrl+comma")
+            time.sleep(1)
         run("import", "-window", window, destination, timeout=8)
-        return window
+        return
     if system == "Darwin":
-        return run(
-            "swift", TOOLS / "mac-window.swift", destination, capture=True, timeout=25
+        run(
+            "swift",
+            TOOLS / "mac-window.swift",
+            destination,
+            "settings" if navigate else "capture",
+            timeout=30,
         )
-    return run(
+        return
+    run(
         "pwsh",
         "-NoProfile",
         "-File",
         TOOLS / "windows-window.ps1",
         program,
         destination,
-        capture=True,
-        timeout=15,
+        "settings" if navigate else "capture",
+        timeout=20,
+    )
+
+
+def windows_exit(program):
+    if platform.system() != "Windows":
+        return
+    run(
+        "pwsh",
+        "-NoProfile",
+        "-File",
+        TOOLS / "windows-window.ps1",
+        program,
+        "-",
+        "wait-for-exit",
+        timeout=30,
     )
 
 
@@ -249,9 +364,7 @@ def exercise_window(program, env, output):
                 "history": wait_for(lambda: ready(program, env), "ready history window")
             }
             native_window(program, output / "history.png")
-            role(program, env, "gui", "activate", "settings")
-            time.sleep(1)
-            native_window(program, output / "settings.png")
+            native_window(program, output / "settings.png", navigate=True)
             role(program, env, "gui", "close")
             wait_for(lambda: not ready(program, env), "closed GUI")
             role(program, env, "tray", "open-gui")
@@ -273,6 +386,7 @@ def exercise_window(program, env, output):
                     role(program, env, name, "quit")
                 except (subprocess.SubprocessError, json.JSONDecodeError):
                     pass
+            windows_exit(program)
 
 
 def exercise(item, output):
@@ -311,7 +425,7 @@ def exercise(item, output):
             )
             sentinel = profile / "acceptance-data"
             sentinel.write_text("Build 21 acceptance data")
-            program, cli = install(artifact, kind, work, env)
+            program, cli = install(artifact, item, work, env)
             result["identity"] = identity(program, env)
             cli_id = json.loads(run(cli, "--version", "--json", env=env, capture=True))
             if (cli_id["version"], cli_id["build_number"]) != (VERSION, "19"):
@@ -327,7 +441,7 @@ def exercise(item, output):
                     raise RuntimeError("Removal did not preserve isolated data")
                 result["package_lifecycle"] = (
                     "passed"
-                    if kind not in {"app.tar.gz", "update.tar.gz"}
+                    if kind != "app.tar.gz"
                     else "archive_extract_and_removal_only"
                 )
     except Exception:

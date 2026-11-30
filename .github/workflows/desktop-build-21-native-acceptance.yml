@@ -30,6 +30,10 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
+      - uses: actions/setup-go@v6
+        if: matrix.scope == 'desktop' && runner.os != 'macOS'
+        with:
+          go-version-file: go.mod
       - name: Download and verify the exact public artifacts
         shell: bash
         env:

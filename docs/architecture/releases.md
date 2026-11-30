@@ -62,7 +62,7 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 318d3b89ae4bcbf263571191f2d4f2bf06e22205
+verified: ea1863e6c4617656719329aaa8137da8c7c8ad32
 ---
 # Product builds and CLI releases
 

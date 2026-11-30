@@ -157,6 +157,10 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify production binaries without a display
         run: env -u DISPLAY -u WAYLAND_DISPLAY make headless-e2e
+      - name: Verify plugin install fallback after a mirror download interruption
+        env:
+          UNIC_E2E: "1"
+        run: env -u DISPLAY -u WAYLAND_DISPLAY go test ./e2e/cli -run '^TestPluginInstallFallsBackAfterInterruptedMirrorArchive$' -count=1 -v
       - name: Verify v1 tag and color migration
         env:
           UNIC_MIGRATION_TAGS_E2E: "1"

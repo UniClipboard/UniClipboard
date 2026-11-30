@@ -62,6 +62,7 @@ func newActionPlugin(id PluginID) *actionPlugin {
 
 type pipelineAction struct {
 	plugin      *actionPlugin
+	hostOwned   bool
 	id          string
 	title       string
 	accepts     []string
@@ -195,6 +196,36 @@ func (e *Engine) RunAction(ctx context.Context, req RunActionRequest) (ActionRes
 	if act == nil {
 		return ActionResult{}, newErr(CodeNotFound, "no such action")
 	}
+	return e.submitAction(ctx, req, act)
+}
+
+// PreparePlainTextHistory commits a plain-text result for the host's plain paste
+// command. The host checks for a stored text/plain representation before calling.
+func (e *Engine) PreparePlainTextHistory(ctx context.Context, request RequestID, source HistoryID) (HistoryID, error) {
+	release, err := e.enter(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer release()
+	if !validExternalSubmissionID(request) || source == "" {
+		return "", newErr(CodeInvalidArgument, "RequestID and HistoryID are required")
+	}
+	act := &pipelineAction{
+		// Retain the history provenance and request identity of the plain-paste
+		// command. This transform is never registered as a plugin Action.
+		plugin:    newActionPlugin("builtin.text"),
+		hostOwned: true,
+		id:        "plain",
+		accepts:   []string{"text"},
+		run: func(_ context.Context, c *actionContext) error {
+			return c.SetText(c.item.Text)
+		},
+	}
+	result, runErr := e.submitAction(ctx, RunActionRequest{RequestID: request, HistoryID: source}, act)
+	return result.HistoryID, runErr
+}
+
+func (e *Engine) submitAction(ctx context.Context, req RunActionRequest, act *pipelineAction) (ActionResult, error) {
 	traceCtx := e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
 	entry, err := e.startSubmissionLocked(SubmitRequest{RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx})

@@ -280,7 +280,6 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	})
 
 	// 2. Two explicit sends from A -> manual_send_completed (x2) and remote_content_applied (coalesced to 1/day) on B.
-	var firstSub engine.SubmissionResult
 	for idx, body := range []string{"mobile-analytics-secret-1", "mobile-analytics-secret-2"} {
 		hJSON, err := engA.ImportText(body, "", "")
 		if err != nil {
@@ -299,9 +298,6 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 		_ = engA.ReleaseContent(string(h.LeaseID))
 		var sub engine.SubmissionResult
 		_ = json.Unmarshal([]byte(subJSON), &sub)
-		if idx == 0 {
-			firstSub = sub
-		}
 		eventuallyMobile(t, "send op completed", func() bool {
 			raw, err := engA.GetOperation(string(sub.OperationID))
 			if err != nil {
@@ -361,16 +357,6 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	}
 	_ = engB.ReleaseContent(string(htk.LeaseID))
 
-	// 4. Built-in Action on A -> action_completed (action_category=builtin).
-	actReq, _ := json.Marshal(map[string]any{
-		"request_id": "mobile-analytics-act-1",
-		"key":        "builtin.text/upper",
-		"history_id": firstSub.HistoryID,
-	})
-	if _, err := engA.RunAction(nil, string(actReq)); err != nil {
-		t.Fatal(err)
-	}
-
 	// Give the daily worker a brief moment to persist the daily markers before Close flushes.
 	eventuallyMobile(t, "daily markers persisted on A and B", func() bool {
 		_, errBRemote := os.Stat(filepath.Join(dirB, "analytics-remote-day"))
@@ -417,10 +403,6 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 			if ev.Properties["source_kind"] != "remote" {
 				t.Fatalf("history_applied source_kind=%v, want remote", ev.Properties["source_kind"])
 			}
-		case "action_completed":
-			if ev.Properties["action_category"] != "builtin" || ev.Properties["result"] != "succeeded" {
-				t.Fatalf("unexpected action_completed properties: %+v", ev.Properties)
-			}
 		case "manual_send_completed":
 			if ev.Properties["result"] != "succeeded" || ev.Properties["content_kind"] != "text" {
 				t.Fatalf("unexpected manual_send_completed properties: %+v", ev.Properties)
@@ -447,8 +429,8 @@ func TestMobileProductEventsPostHog(t *testing.T) {
 	if counts["history_applied"] != 1 {
 		t.Fatalf("history_applied count = %d, want 1", counts["history_applied"])
 	}
-	if counts["action_completed"] != 1 {
-		t.Fatalf("action_completed count = %d, want 1", counts["action_completed"])
+	if counts["action_completed"] != 0 {
+		t.Fatalf("action_completed count = %d, want 0", counts["action_completed"])
 	}
 	if counts["daily_active"] != 2 {
 		t.Fatalf("daily_active count = %d, want 2 (1 per active profile)", counts["daily_active"])

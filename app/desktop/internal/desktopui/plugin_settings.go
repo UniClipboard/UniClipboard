@@ -22,7 +22,7 @@ type builtinPluginSettings struct {
 	id, revision, threshold, thresholdError string
 	instanceName                            string
 	channelPair                             weTypePairing
-	tab, query                              string
+	query                                   string
 	view                                    string // "" (list) | "marketplace" | "advanced"
 	marketQuery                             string
 	marketCategory                          string
@@ -51,7 +51,6 @@ type builtinPluginEntry struct {
 	icon                  desktopkit.IconName
 	tone                  string
 	capabilities, events  []string
-	actions               []string
 }
 
 var builtinPluginEntries = []builtinPluginEntry{
@@ -60,8 +59,6 @@ var builtinPluginEntries = []builtinPluginEntry{
 		capabilities: []string{"前置拦截", "自动标注"}, events: []string{"clipboard.captured", "clipboard.received"}},
 	{id: builtinpreview.ID, name: "智能预览", description: "为剪贴板内容生成语义预览卡片并写入检索索引，首版支持网页链接预览，后续可扩展验证码等更多预览。", icon: desktopkit.IconLink, tone: "accent",
 		capabilities: []string{"异步富化"}},
-	{id: "builtin.text", name: "文本工具", description: "提供转大写、转小写、去除首尾空白和纯文本四个常用动作。", icon: desktopkit.IconEdit, tone: "purple",
-		capabilities: []string{"自动标注", "动作"}, events: []string{"clipboard.captured", "clipboard.received"}, actions: []string{"转大写", "转小写", "去除首尾空白", "纯文本"}},
 	{id: "builtin.classify", name: "内容分类", description: "自动为文本、图片、文件、文件夹和链接添加基础类型标签。", icon: desktopkit.IconTag, tone: "accent",
 		capabilities: []string{"自动标注"}, events: []string{"clipboard.captured", "clipboard.received"}},
 }
@@ -217,23 +214,7 @@ func (d *viewState) builtinPluginsContent(c *ui.Context, k desktopkit.Kit) {
 	name := d.tr(entry.name)
 	text, tone := status(entry.id)
 	k.EntityHeader(c.Key("plugin-header"), desktopkit.EntityHeaderProps{Icon: entry.icon, Title: name, Badge: d.tr("内置"), Status: desktopkit.EntityStatus{Text: text, Tone: tone}, Description: d.tr(entry.description)}, nil)
-	if len(entry.actions) > 0 {
-		if p.tab == "" {
-			p.tab = "overview"
-		}
-		k.SegmentedControl(c.Key("plugin-tabs"), desktopkit.SegmentedControlProps{Label: d.tr("插件详情"), Value: &p.tab, Items: []desktopkit.SegmentedItem{{Value: "overview", Label: d.tr("概览")}, {Value: "actions", Label: d.tr("动作")}}})
-	} else {
-		p.tab = "overview"
-	}
-	if p.tab == "actions" {
-		k.SettingsGroup(c.Key("plugin-actions"), desktopkit.SettingsGroupProps{Title: d.tr("动作")}, func() {
-			for _, a := range entry.actions {
-				k.SettingsRow(c.Key(a), desktopkit.SettingsRowProps{Label: d.tr(a), Description: d.tr("接受：文本")}, nil, nil)
-			}
-		})
-		k.Text(c, d.tr("动作显示在历史条目的“动作”菜单中。结果是新的历史条目。"), footnote)
-		return
-	}
+
 	facts := []desktopkit.Fact{{ID: "caps", Label: d.tr("能力"), Value: d.join(entry.capabilities)}}
 	events := "—"
 	if len(entry.events) > 0 {
@@ -264,11 +245,7 @@ func (d *viewState) builtinPluginsContent(c *ui.Context, k desktopkit.Kit) {
 	}
 	k.SettingsGroup(c.Key("plugin-detail-"+p.id), desktopkit.SettingsGroupProps{Title: name, Footer: d.tr("以下策略保存后立即生效，仍受全局同步设置限制。")}, func() {
 		enabled := cfg.PluginEnabled(p.id)
-		label := "启用文本工具"
-		if p.id == "builtin.classify" {
-			label = "启用内容分类"
-		}
-		toggle("enabled", label, "退出并重新启动桌面端后生效。", &enabled)
+		toggle("enabled", "启用内容分类", "退出并重新启动桌面端后生效。", &enabled)
 		if changed {
 			instance.Enabled = &enabled
 		}
@@ -300,9 +277,7 @@ func (d *viewState) builtinPluginsContent(c *ui.Context, k desktopkit.Kit) {
 		cfg.Plugins.Instances[p.id] = instance
 		d.saveLiveConfig(cfg)
 	}
-	if p.id == "builtin.classify" {
-		d.classificationRules(c, k, cfg, instance)
-	}
+	d.classificationRules(c, k, cfg, instance)
 }
 
 func (d *viewState) join(items []string) string {

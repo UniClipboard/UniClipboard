@@ -94,7 +94,7 @@ func runDaemon(mode servicelifecycle.Mode) error {
 	mux := http.NewServeMux()
 	lifecycle.Register(mux)
 	mux.Handle("/", server.Handler(n, settings))
-	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle)
+	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle, n.ApplyPlainTextHistory)
 	registerDesktopNotifications(ctx, mux, n, settings, lifecycle)
 	registerDesktopUpdate(ctx, mux, settings, lifecycle, dir, sock)
 	defer func() {

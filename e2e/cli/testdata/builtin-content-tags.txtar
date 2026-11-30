@@ -13,6 +13,7 @@
 #   - 图片和文件获得文本或链接标签。
 #   - 使用翻译后的名称保存标签。
 
+install-text-tools alpha
 node-start alpha
 node-start beta
 pair alpha beta
@@ -27,9 +28,11 @@ board-set alpha text link.txt
 board-wait beta text link.txt
 until alpha 'builtin:link' h list --json
 until beta 'builtin:link' h list --json
-u alpha h action @1 builtin.text/trim
+u alpha config set sync.enabled false
+u alpha h action @1 example.texttools/trim
 stdout 'builtin:link'
 stdout 'builtin:text'
+u alpha config set sync.enabled true
 
 genfile png pic.png
 board-set alpha png pic.png
@@ -58,6 +61,8 @@ stdout 'builtin:image'
 stdout 'builtin:files'
 -- alpha/config.toml --
 device_name = "alpha"
+[plugins]
+order = ["example.texttools"]
 -- beta/config.toml --
 device_name = "beta"
 -- plain.txt --

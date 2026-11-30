@@ -22,7 +22,6 @@ import (
 const (
 	pluginInstallTimeout      = 3 * time.Minute
 	pluginConfigToastDuration = 8 * time.Second
-	officialPluginMirrorURL   = "https://plugins.uniclipboard.app"
 )
 
 type pluginInstallTask struct {
@@ -910,9 +909,6 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 	if cfg.PluginEnabled("builtin.classify") {
 		annotateCandidates = append(annotateCandidates, "builtin.classify")
 	}
-	if cfg.PluginEnabled("builtin.text") {
-		annotateCandidates = append(annotateCandidates, "builtin.text")
-	}
 	if cfg.PluginEnabled(builtinpreview.ID) {
 		enricherCandidates = append(enricherCandidates, builtinpreview.ID)
 	}
@@ -1050,13 +1046,13 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 		p.mirrorSynced = savedMirror
 		p.mirrorDraft = savedMirror
 		p.mirrorError = ""
-		p.mirrorCustomOpen = savedMirror != "" && savedMirror != officialPluginMirrorURL
+		p.mirrorCustomOpen = savedMirror != "" && savedMirror != config.OfficialPluginMirrorURL
 	}
 	mirrorMode := "direct"
 	switch {
 	case p.mirrorCustomOpen:
 		mirrorMode = "custom"
-	case savedMirror == officialPluginMirrorURL:
+	case savedMirror == config.OfficialPluginMirrorURL:
 		mirrorMode = "official"
 	case savedMirror != "":
 		mirrorMode = "custom"
@@ -1081,12 +1077,12 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 					d.saveLiveConfig(cfg)
 				case "official":
 					p.mirrorCustomOpen = false
-					p.mirrorDraft = officialPluginMirrorURL
-					cfg.Plugins.MirrorURL = officialPluginMirrorURL
+					p.mirrorDraft = config.OfficialPluginMirrorURL
+					cfg.Plugins.MirrorURL = config.OfficialPluginMirrorURL
 					d.saveLiveConfig(cfg)
 				case "custom":
 					p.mirrorCustomOpen = true
-					if p.mirrorDraft == "" || p.mirrorDraft == officialPluginMirrorURL {
+					if p.mirrorDraft == "" || p.mirrorDraft == config.OfficialPluginMirrorURL {
 						p.mirrorDraft = ""
 					}
 				}
@@ -1097,7 +1093,7 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 				k.FormField(c.Key("mirror-url-input"), desktopkit.FormFieldProps{
 					Label:       d.tr("镜像地址"),
 					Value:       &p.mirrorDraft,
-					Placeholder: officialPluginMirrorURL,
+					Placeholder: config.OfficialPluginMirrorURL,
 					Error:       p.mirrorError,
 					Disabled:    l.showBusy(),
 				})

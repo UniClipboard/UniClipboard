@@ -51,7 +51,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 41cad4c46ebef1fb7c808f5dd935d220ab54bb8c
+verified: 8d34c7ef9650879239bbcf9a325f0a429ce22f30
 ---
 # Desktop configuration and received files
 
@@ -68,15 +68,15 @@ See the [live binding execution receipt](../exec/desktop-live-data.md) for suppo
 
 ## Built-in plugin management
 
-Settings > Plugins lists Tailcat sync, text tools and content classification. Plugin details use a compact back icon immediately before the toolbar title. The icon retains the translated “Back to plugins” accessible name and tooltip; the plugin list has no back icon. The detail pages edit the existing configuration through the revision-checked local API. Plugin maps and pointer values are copied before editing; failed writes retain the authoritative service snapshot. A successful save publishes the returned configuration on the view thread before controls accept another write. Saved-but-unapplied and invalid-file states remain visible. The list shows capability tags, the plugin ID, an inline enable switch (Tailcat is fixed on) and a name or ID filter. A detail page has an entity header, an overview with capability, event and run-state facts, and an Actions tab for the text tool.
+Settings > Plugins lists Tailcat sync, the Sensitive Content Guard, Smart Preview, and content classification. Plugin details use a compact back icon immediately before the toolbar title. The icon retains the translated “Back to plugins” accessible name and tooltip; the plugin list has no back icon. The detail pages edit the existing configuration through the revision-checked local API. Plugin maps and pointer values are copied before editing; failed writes retain the authoritative service snapshot. A successful save publishes the returned configuration on the view thread before controls accept another write. Saved-but-unapplied and invalid-file states remain visible. The list shows capability tags, the plugin ID, an inline enable switch (Tailcat is fixed on) and a name or ID filter. A detail page has an entity header, and an overview with capability, event and run-state facts.
 
 Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes` backend policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. The automatic threshold uses the selected files' total byte count; explicit sends bypass only that threshold. Global synchronization permissions and automatic-directory intent remain on Settings > Sync. Tailcat stays assembled and cannot be independently disabled or uninstalled.
 
-Text tools and classification expose enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Both plugins' enablement changes participate in restart reporting; reverting to the startup settings clears the notice. Existing history is not reprocessed.
+Content classification exposes enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Reverting to the startup settings clears the restart notice. Existing history is not reprocessed.
 
 Content classification provides an independent switch for each default regular expression, including File path. Users can add, edit and delete custom rules that pair a pattern with a target tag. The form validates the draft before saving it through the same revision-checked configuration API. A valid save that changes the active rules appears in the service restart notice. See [classifier settings](../contracts/plugin-contract.md#built-in-content-classification).
 
-The three built-in plugins have no plugin-specific Schema fields. See the [execution receipt](../exec/desktop-builtin-plugin-settings.md) for built-in management evidence.
+The built-in settings are host forms. See the [execution receipt](../exec/desktop-builtin-plugin-settings.md) for built-in management evidence.
 
 ## External plugin settings
 
@@ -351,7 +351,7 @@ The actual paste owner retains its existing permission checks. See the
 | `history.max_items` | `0` | Limit eligible records; 0 means unlimited. Excluded records do not count. |
 | `history.excluded_tags` | `["favorite"]` | Skip any record with an exact matching tag, including its managed files. An explicit list replaces the default. |
 | `history.max_bytes` | `"4GiB"` | Startup history storage budget; a change requires restart. |
-| `plugins.mirror_url` | Empty | Optional HTTPS mirror base URL (e.g. `https://plugins.uniclipboard.app`) for marketplace catalog and GitHub plugin downloads with automatic direct-GitHub fallback; applies immediately without restart. |
+| `plugins.mirror_url` | `https://plugins.uniclipboard.app` | HTTPS mirror for the marketplace catalog and plugin downloads, with automatic GitHub fallback. An explicit empty value selects direct GitHub. Applies without restart. |
 
 When automatic cleanup is off, Desktop retains the saved age, item-count and excluded-tag rules but disables their controls. The cache-quota control remains enabled. Reenabling cleanup makes the retained rules editable again.
 
@@ -547,7 +547,7 @@ from the selected source profile. Existing v2 overrides take priority. An
 imported v1 binding takes priority over an overlapping newly added default.
 Migration reports unsupported bindings. See the [quick-panel contract](../contracts/desktop-quick-panel-contract.md).
 
-Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter uses the existing plain-text Action and applies its resulting history item. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
+Enter applies history through the service-coordinated clipboard path, returns keyboard focus to the captured target, and sends one paste chord after both panel windows are hidden. Command+1–9 on macOS and Ctrl+1–9 on Windows select the visible row and use the same paste path. Shift+Enter applies the plain-text representation from a new history item prepared by the service. Command/Ctrl+Enter waits 150 ms after input dispatch and reopens the panel only if the target still owns focus. Copy does not inject keyboard input. The panel opts in to the native adapter in `unicd` on demand. It calls `/v1/desktop/clipboard/apply` and `/v1/desktop/clipboard/match`. Linux sessions that cannot enable a daemon adapter can use the local clipboard under the bounded explicit `/v1/desktop/panel-apply/*` protocol. Local writes that hold managed files use event-driven ownership monitoring and release their leases when the clipboard changes or the local process exits.
 
 Generation cancellation prevents stale clipboard completions from sending input. Focus checks, held-key waits and input dispatch are bounded; failed or uncertain write completions never inject paste input or automatically replay the write. External blur does not restore focus. Explicit Escape dismissal restores the original target only while unic still owns the foreground. Target names, IDs and clipboard fingerprints remain transient host state and never enter logs or analytics.
 
@@ -638,8 +638,9 @@ Action declaration's execution deadline.
 
 Settings > Plugins opens with an Obsidian-style Plugin Marketplace card above
 the installed third-party plugins and built-in features. `GET /v1/plugins/marketplace`
-reads a static JSON registry (`UNIC_PLUGIN_REGISTRY_URL`, defaulting to the
-official `registry.json` and accepting `off` for offline bundled mode), caches
+reads a static JSON registry from the official mirror by default and falls back
+to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
+for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
 and falls back to the cached or bundled official catalog when offline. The
 bundled catalog includes the zero-configuration [Wenshushu](https://github.com/UniClipboard/unic-plugin-wenshushu)

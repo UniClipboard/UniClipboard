@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -74,8 +76,19 @@ type Config struct {
 	StorageClient        *http.Client
 	Logger               *slog.Logger
 	AllowLoopbackStorage bool
-	Now                  func() time.Time
+	// DisableInline suppresses ?inline=1, Accept: application/octet-stream,
+	// and inline capability negotiation (used to test legacy client interoperability).
+	DisableInline bool
+	Now           func() time.Time
 }
+
+type inlineCapState uint8
+
+const (
+	inlineCapUnknown inlineCapState = iota
+	inlineCapDisabled
+	inlineCapEnabled
+)
 
 // Client speaks the Direct-to-S3 Relay HTTP API to a single configured origin.
 type Client struct {
@@ -84,6 +97,7 @@ type Client struct {
 	accessKeyProvider func() (string, bool)
 	onAuthFailure     func(context.Context, string) bool
 	allowLoopback     bool
+	disableInline     bool
 	httpCli           *http.Client
 	sseCli            *http.Client
 	storageOverride   *http.Client
@@ -91,6 +105,10 @@ type Client struct {
 	proxiedStorageCli *http.Client
 	logger            *slog.Logger
 	now               func() time.Time
+
+	inlineMu  sync.Mutex
+	inlineCap inlineCapState
+	inlineMax int64
 }
 
 // New creates a Client for cfg.BaseURL (defaults to DefaultURL when empty).
@@ -123,9 +141,13 @@ func New(cfg Config) (*Client, error) {
 		accessKeyProvider: cfg.AccessKeyProvider,
 		onAuthFailure:     cfg.OnAuthFailure,
 		allowLoopback:     allowLoopback,
+		disableInline:     cfg.DisableInline,
 		storageOverride:   cfg.StorageClient,
 		logger:            cfg.Logger,
 		now:               now,
+	}
+	if cfg.DisableInline {
+		c.inlineCap = inlineCapDisabled
 	}
 	c.httpCli = c.withControlRedirectGuard(httpCli, defaultRequestTimeout)
 	c.sseCli = c.withControlRedirectGuard(sseCli, 0)
@@ -312,6 +334,60 @@ type SSEEvent struct {
 	ExpiresAtMs     int64                 `json:"expires_at_ms,omitempty"`
 	// DownloadGrant is an optional in-memory credential from the event stream.
 	DownloadGrant *PresignedDownload `json:"-"`
+	// InlineChunk is an optional transient single-chunk ciphertext delivered on live inline SSE.
+	InlineChunk []byte `json:"-"`
+}
+
+// InlineMaxBytes reports the server's advertised maximum inline ciphertext size
+// and whether the server's inline capability has been observed yet.
+func (c *Client) InlineMaxBytes() (int64, bool) {
+	c.inlineMu.Lock()
+	defer c.inlineMu.Unlock()
+	switch c.inlineCap {
+	case inlineCapEnabled:
+		return c.inlineMax, true
+	case inlineCapDisabled:
+		return 0, true
+	default:
+		return 0, false
+	}
+}
+
+func (c *Client) setInlineDisabled() {
+	c.inlineMu.Lock()
+	c.inlineCap = inlineCapDisabled
+	c.inlineMax = 0
+	c.inlineMu.Unlock()
+}
+
+func (c *Client) observeInlineCapability(resp *http.Response) {
+	if resp == nil || c.disableInline {
+		return
+	}
+	raw := strings.TrimSpace(resp.Header.Get(relaycrypto.InlineCapabilityHeader))
+	if raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return
+		}
+		if n > relaycrypto.MaxInlineMaxBytes {
+			n = relaycrypto.MaxInlineMaxBytes
+		}
+		c.inlineMu.Lock()
+		if n <= 0 {
+			c.inlineCap = inlineCapDisabled
+			c.inlineMax = 0
+		} else {
+			c.inlineCap = inlineCapEnabled
+			c.inlineMax = n
+		}
+		c.inlineMu.Unlock()
+		return
+	}
+	// Only a 2xx response from the origin itself without the capability header proves legacy server mode.
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		c.setInlineDisabled()
+	}
 }
 
 func (c *Client) resolveAccessKey() (string, bool) {
@@ -493,12 +569,15 @@ func (c *Client) doControl(req *http.Request, timing *createTiming) (*http.Respo
 		resp2, err2 := c.doControlAttempt(retryReq, timing, "2")
 		if err2 != nil {
 			if errors.Is(err2, errRetryNotEligible) {
+				c.observeInlineCapability(resp)
 				return resp, nil
 			}
 			return nil, c.mapControlSendError(req.Context(), err2)
 		}
+		c.observeInlineCapability(resp2)
 		return resp2, nil
 	}
+	c.observeInlineCapability(resp)
 	return resp, nil
 }
 
@@ -831,6 +910,99 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	return out, nil
 }
 
+func isLegacyInlineFormatReject(status int, body []byte) bool {
+	if status == http.StatusUnsupportedMediaType {
+		return true
+	}
+	if status != http.StatusBadRequest {
+		return false
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	var errObj struct {
+		Error string `json:"error"`
+	}
+	if json.Unmarshal(trimmed, &errObj) != nil {
+		return false
+	}
+	return errObj.Error == "invalid_json"
+}
+
+// CreateTransferInline announces a single-chunk text/* transfer with an inline
+// ciphertext frame (EncodeSingleFrame). The server may commit inline ("inline")
+// or downgrade to "presigned" in the same RTT. If a legacy server without the
+// inline capability header rejects the binary frame format, this retries once
+// idempotently as plain Envelope JSON.
+func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, ciphertext0 []byte, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
+	if maxInline, known := c.InlineMaxBytes(); (known && maxInline <= 0) || c.disableInline || int64(len(ciphertext0)) > relaycrypto.MaxInlineMaxBytes {
+		return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
+	}
+	var timing *createTiming
+	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
+		timing = newCreateTiming(prepare)
+	}
+	defer func() {
+		if timing != nil {
+			timing.attrs = append(timing.attrs, durationAttr("duration_us", time.Since(timing.started)))
+			logRelayStep(ctx, c.logger, "sync.relay_send", "transfer_create", "", err, timing.attrs...)
+			return
+		}
+		c.logSendStep(ctx, "transfer_create", true, err)
+	}()
+	frame, err := relaycrypto.EncodeSingleFrame(env, ciphertext0)
+	if err != nil {
+		return CreateTransferResponse{}, err
+	}
+	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers", mailboxID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(frame))
+	if err != nil {
+		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
+	}
+	req.Header.Set("Content-Type", relaycrypto.InlineContentType)
+	req.Header.Set("Authorization", "Bearer "+deliveryToken)
+	httpStarted := time.Now()
+	resp, err := c.doControl(req, timing)
+	if timing != nil {
+		timing.attrs = append(timing.attrs,
+			durationAttr("request_build_us", httpStarted.Sub(timing.started)),
+			durationAttr("request_http_us", time.Since(httpStarted)))
+	}
+	if err != nil {
+		return CreateTransferResponse{}, err
+	}
+	if timing != nil {
+		if ray := c.responseRay(resp); ray != "" {
+			timing.attrs = append(timing.attrs, slog.String("relay_ray", ray))
+		}
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		hasCapHeader := strings.TrimSpace(resp.Header.Get(relaycrypto.InlineCapabilityHeader)) != ""
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		if !hasCapHeader && isLegacyInlineFormatReject(resp.StatusCode, errBody) {
+			c.setInlineDisabled()
+			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
+		}
+		return CreateTransferResponse{}, mapHTTPStatus(resp.StatusCode)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out CreateTransferResponse
+	decodeStarted := time.Now()
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&out)
+	if timing != nil {
+		timing.attrs = append(timing.attrs, durationAttr("response_decode_us", time.Since(decodeStarted)))
+	}
+	if decodeErr != nil {
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	if out.UploadMode != "inline" && out.UploadMode != "presigned" {
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	return out, nil
+}
+
 // RequestChunkUploadURL issues or refreshes a short-lived presigned PUT URL for chunk index.
 func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (_ ChunkUploadGrant, err error) {
 	defer func() { c.logSendStep(ctx, "upload_grant", index == 0, err) }()
@@ -999,6 +1171,9 @@ func (c *Client) DownloadChunk(ctx context.Context, owner relaycrypto.Signer, ma
 	if err != nil {
 		return nil, &Error{Code: "invalid_argument"}
 	}
+	if !c.disableInline {
+		req.Header.Set("Accept", "application/octet-stream, application/json")
+	}
 	if err := c.signOwnerRequest(req, owner, nil); err != nil {
 		return nil, err
 	}
@@ -1010,6 +1185,20 @@ func (c *Client) DownloadChunk(ctx context.Context, owner relaycrypto.Signer, ma
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return nil, mapHTTPStatus(resp.StatusCode)
+	}
+	ctHeader := strings.ToLower(strings.TrimSpace(strings.SplitN(resp.Header.Get("Content-Type"), ";", 2)[0]))
+	if ctHeader == "application/octet-stream" {
+		data, rerr := io.ReadAll(io.LimitReader(resp.Body, maxBytes+1))
+		if rerr != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, &Error{Code: "unavailable"}
+		}
+		if int64(len(data)) > maxBytes {
+			return nil, &Error{Code: "limit_exceeded"}
+		}
+		return data, nil
 	}
 	var pd PresignedDownload
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&pd); err != nil {
@@ -1149,10 +1338,67 @@ func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, delivery
 	return nil
 }
 
+const gracefulUnsubscribeTimeout = 500 * time.Millisecond
+
+func parseSubscriptionID(vals []string) string {
+	if len(vals) != 1 {
+		return ""
+	}
+	id := strings.TrimSpace(vals[0])
+	if id == "" || len(id) > 128 {
+		return ""
+	}
+	for i := 0; i < len(id); i++ {
+		c := id[i]
+		if c <= ' ' || c >= 0x7f {
+			return ""
+		}
+	}
+	return id
+}
+
+// DeleteSubscription closes an established inline SSE subscription cleanly on
+// the Relay server using Owner Auth without affecting other active streams.
+func (c *Client) DeleteSubscription(ctx context.Context, owner relaycrypto.Signer, mailboxID, subscriptionID string) error {
+	subID := parseSubscriptionID([]string{subscriptionID})
+	if subID == "" {
+		return &Error{Code: "invalid_argument"}
+	}
+	body, err := json.Marshal(struct {
+		SubscriptionID string `json:"subscription_id"`
+	}{SubscriptionID: subID})
+	if err != nil {
+		return &Error{Code: "invalid_argument"}
+	}
+	path := fmt.Sprintf("/v1/relay/mailboxes/%s/events", mailboxID)
+	attempt := &controlAttemptState{}
+	attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
+	req, err := http.NewRequestWithContext(attemptCtx, http.MethodDelete, c.origin+path, bytes.NewReader(body))
+	if err != nil {
+		return &Error{Code: "invalid_argument"}
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if err := c.signOwnerRequest(req, owner, body); err != nil {
+		return err
+	}
+	resp, err := c.doControlAttempt(req, nil, "1")
+	if err != nil {
+		return c.mapControlSendError(ctx, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	c.observeInlineCapability(resp)
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
+		return mapHTTPStatus(resp.StatusCode)
+	}
+	return nil
+}
+
 // SubscribeEvents streams SSE mailbox events until ctx is cancelled, the stream
 // ends, or onEvent returns a non-nil error.
 func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) (err error) {
 	var connected, closed bool
+	var subID string
 	var lastHeartbeat time.Time
 	LogReceiveStep(ctx, c.logger, "sse_connect", "started", nil)
 	defer func() {
@@ -1172,6 +1418,9 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		LogReceiveStep(ctx, c.logger, "sse_disconnect", "", err, attrs...)
 	}()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/events", mailboxID)
+	if !c.disableInline {
+		path += "?inline=1"
+	}
 	openStream := func(attempt *controlAttemptState) (*http.Response, error) {
 		attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
 		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, c.origin+path, nil)
@@ -1218,11 +1467,20 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			return err
 		}
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		_ = resp.Body.Close()
+		if connected && subID != "" && errors.Is(ctx.Err(), context.Canceled) {
+			unsubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gracefulUnsubscribeTimeout)
+			defer cancel()
+			_ = c.DeleteSubscription(unsubCtx, owner, mailboxID, subID)
+		}
+	}()
+	c.observeInlineCapability(resp)
 	if resp.StatusCode != http.StatusOK {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 		return mapHTTPStatus(resp.StatusCode)
 	}
+	subID = parseSubscriptionID(resp.Header.Values(relaycrypto.InlineSubscriptionHeader))
 	connected = true
 	LogReceiveStep(ctx, c.logger, "sse_connect", "", nil)
 
@@ -1237,7 +1495,8 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 		}
 		var wireEvent struct {
 			SSEEvent
-			DownloadGrant json.RawMessage `json:"download_grant"`
+			DownloadGrant  json.RawMessage `json:"download_grant"`
+			InlineChunkB64 string          `json:"inline_chunk_b64"`
 		}
 		if err := json.Unmarshal(dataBuf.Bytes(), &wireEvent); err != nil {
 			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
@@ -1258,6 +1517,16 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 			var grant PresignedDownload
 			if json.Unmarshal(rawGrant, &grant) == nil && c.usableDownloadGrant(&grant) {
 				ev.DownloadGrant = &grant
+			}
+		}
+		if (ev.Event == "transfer_announced" || ev.Event == "transfer_single_ready") &&
+			ev.Envelope != nil && ev.Envelope.TotalChunks == 1 &&
+			len(wireEvent.InlineChunkB64) > 0 &&
+			len(wireEvent.InlineChunkB64) <= base64.RawURLEncoding.EncodedLen(relaycrypto.MaxInlineMaxBytes) {
+			if ct, derr := base64.RawURLEncoding.DecodeString(wireEvent.InlineChunkB64); derr == nil &&
+				len(ct) > 0 && len(ct) <= relaycrypto.MaxInlineMaxBytes &&
+				int64(len(ct)) == ev.Envelope.TotalCiphertextBytes {
+				ev.InlineChunk = ct
 			}
 		}
 		dataBuf.Reset()

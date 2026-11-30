@@ -99,6 +99,7 @@ func TestSyncClipboardExternalProcess(t *testing.T) {
 	}))
 	defer github.Close()
 	t.Setenv("UNIC_E2E_GITHUB", github.URL)
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "off")
 	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "u.sock")}
 	if err := os.MkdirAll(n.home, 0700); err != nil {
 		t.Fatal(err)

@@ -13,7 +13,6 @@ unic 在保存内容时自动打标签，你也可以手动管理标签。需要
 |---|---|
 | `builtin:text` / `builtin:image` / `builtin:files` / `builtin:folder` | 按内容类型 |
 | `builtin:link` | 文本前 64 KiB 中包含 HTTP(S) 链接 |
-| `builtin:email` | 包含电子邮件地址（由 `builtin.text` 插件添加） |
 | 颜色、版本号、UUID、IPv4 | 整段文本（去掉首尾空白）匹配对应格式，每条规则可单独开关 |
 
 - 你可以在桌面端设置中添加**自定义正则规则**，把匹配的文本打上指定标签。分类规则的修改在**服务重启后**生效，已有历史保留原有标签。
@@ -41,9 +40,9 @@ unic history tag @1 --set work
 
 Action 是插件提供的内容变换，例如"转大写""去除格式"。它只在你主动触发时运行，从不自动改写剪贴板。
 
-### 内置 Action
+### 文本工具示例
 
-`builtin.text` 插件提供以下文本 Action：
+安装并启用示例插件 `example.texttools` 后，可以使用以下文本 Action：
 
 | Action | 作用 |
 |---|---|
@@ -59,8 +58,8 @@ Action 是插件提供的内容变换，例如"转大写""去除格式"。它只
 
 ```bash
 unic history action @1                     # 列出可用于该条目的 Action
-unic history action @1 builtin.text/upper  # 运行
-unic history action @1 builtin.text/upper --apply   # 运行并把结果写入剪贴板
+unic history action @1 example.texttools/upper  # 运行
+unic history action @1 example.texttools/upper --apply   # 运行并把结果写入剪贴板
 ```
 
 Action 以 `插件ID/动作ID` 标识；命令行可运行所有已启用的 Action，不受桌面端显示位置限制。

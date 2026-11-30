@@ -194,7 +194,7 @@ type HistoryItem struct {
 
 // Action is something a plugin can do to a history record when asked.
 type Action struct {
-	Key         string   `json:"key"` // e.g. "builtin.text/upper"
+	Key         string   `json:"key"` // e.g. "example.texttools/upper"
 	PluginID    string   `json:"plugin_id"`
 	Title       string   `json:"title"`
 	Accepts     []string `json:"accepts"`

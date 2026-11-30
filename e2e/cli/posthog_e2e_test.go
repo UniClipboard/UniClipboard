@@ -26,9 +26,10 @@ func TestPostHog(t *testing.T) {
 	h := newObservabilityRun(t)
 	h.posthog = true
 	h.artifactName = "posthog"
+	h.installTextTools(t)
 	cfg := fmt.Sprintf("[telemetry]\nendpoint=%q\n", h.server.URL+"/i")
 	h.run(t, "default-on", func(t *testing.T) {
-		h.startConfig(t, cfg)
+		h.startConfig(t, cfg+textToolsConfig)
 		h.cli(t, "dev", "copy", "posthog-private-clipboard-canary")
 		h.eventually(t, func() bool { return h.hasPath("/i/v1/metrics") && len(h.analytics()) > 0 })
 		h.cli(t, "dev", "logs", "level", "debug", "--target", "remote", "--for", "15m")
@@ -59,7 +60,7 @@ func TestPostHog(t *testing.T) {
 		h.cli(t, "config", "set", "telemetry.enabled", "true")
 		// A real user action produces the new generation's event; startup is not replayed.
 		before := len(h.analytics())
-		h.cli(t, "history", "action", "@1", "builtin.text/upper", "--request-id", "posthog-action")
+		h.cli(t, "history", "action", "@1", "example.texttools/upper", "--request-id", "posthog-action")
 		h.eventually(t, func() bool { return len(h.analytics()) > before })
 		evs := h.analytics()
 		if evs[len(evs)-1]["distinct_id"] == oldID {
@@ -69,7 +70,7 @@ func TestPostHog(t *testing.T) {
 	h.run(t, "explicit-false-before-restart", func(t *testing.T) {
 		h.cli(t, "config", "set", "telemetry.enabled", "false")
 		h.stop(t)
-		h.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\nendpoint=%q\n", h.server.URL+"/i"))
+		h.startConfig(t, fmt.Sprintf("[telemetry]\nenabled=false\nendpoint=%q\n", h.server.URL+"/i")+textToolsConfig)
 		h.requireNoRequests(t, 700*time.Millisecond)
 		h.cli(t, "config", "set", "telemetry.analytics.enabled", "false")
 		h.cli(t, "config", "set", "telemetry.enabled", "true")
@@ -101,8 +102,8 @@ func TestPostHog(t *testing.T) {
 	h.run(t, "actions-history-and-idempotency", func(t *testing.T) {
 		h.cli(t, "config", "set", "telemetry.analytics.enabled", "true")
 		before := len(h.analytics())
-		h.cli(t, "history", "action", "@1", "builtin.text/trim", "--request-id", "posthog-once")
-		h.cli(t, "history", "action", "@2", "builtin.text/trim", "--request-id", "posthog-once")
+		h.cli(t, "history", "action", "@1", "example.texttools/trim", "--request-id", "posthog-once")
+		h.cli(t, "history", "action", "@2", "example.texttools/trim", "--request-id", "posthog-once")
 		h.cli(t, "history", "use", "@1", "--request-id", "posthog-restore-once")
 		h.cli(t, "history", "use", "@1", "--request-id", "posthog-restore-once")
 		h.eventually(t, func() bool {
@@ -135,7 +136,7 @@ func TestPostHog(t *testing.T) {
 		h.mu.Lock()
 		h.status = 429
 		h.mu.Unlock()
-		h.cli(t, "history", "action", "@1", "builtin.text/plain", "--request-id", "posthog-rate-limit")
+		h.cli(t, "history", "action", "@1", "example.texttools/plain", "--request-id", "posthog-rate-limit")
 		h.eventually(t, func() bool {
 			return strings.Contains(string(h.get(t, "/v1/diagnostics/telemetry")), `"last_error_code":"rate_limited"`)
 		})
@@ -143,7 +144,7 @@ func TestPostHog(t *testing.T) {
 		h.status = 200
 		h.responseDelay = 10 * time.Second
 		h.mu.Unlock()
-		h.cli(t, "history", "action", "@1", "builtin.text/plain", "--request-id", "posthog-stall")
+		h.cli(t, "history", "action", "@1", "example.texttools/plain", "--request-id", "posthog-stall")
 		time.Sleep(150 * time.Millisecond)
 		started := time.Now()
 		h.cli(t, "config", "set", "telemetry.enabled", "false")

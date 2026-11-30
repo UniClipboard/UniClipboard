@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
+	"github.com/uniclipboard/unic/internal/texttoolsfixture"
 )
 
 func TestAdapterProcess(t *testing.T) {
@@ -180,7 +182,14 @@ func TestProductionHeadless(t *testing.T) {
 		home := filepath.Join(base, fmt.Sprint(i))
 		need(t, os.MkdirAll(home, 0700))
 		homes = append(homes, home)
-		need(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte("[telemetry]\nenabled=false\n"), 0600))
+		need(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(`[telemetry]
+enabled = false
+[plugins]
+order = ["builtin.text"]
+[plugins.instances."builtin.text"]
+enabled = true
+on_error = "block_sync"
+`), 0600))
 		if i == 1 {
 			pluginDir := filepath.Join(home, "plugins", "lua", "transient")
 			need(t, os.MkdirAll(pluginDir, 0700))
@@ -276,16 +285,78 @@ func TestProductionHeadless(t *testing.T) {
 	if api.ReasonOf(e) != "unavailable" {
 		t.Fatalf("paste without adapter: %v", e)
 	}
-	_, e = a.ExecuteAction(ctx, string(first.HistoryID), "builtin.text/upper", api.ActionInput{RequestID: "preflight", Apply: true})
+	probeTextToolsAbsent := func(request string) {
+		t.Helper()
+		result, err := a.Submit(ctx, api.SubmitInput{RequestID: request, Snapshot: snapshot("mail me@example.com " + request)})
+		need(t, err)
+		item, err := a.GetHistory(ctx, string(result.HistoryID))
+		need(t, err)
+		if !slices.Contains(item.Tags, "builtin:text") || slices.Contains(item.Tags, "builtin:email") {
+			t.Fatalf("unexpected tags without text tools: %v", item.Tags)
+		}
+		actions, err := a.Actions(ctx)
+		need(t, err)
+		if len(actions) != 0 {
+			t.Fatalf("unexpected Actions without text tools: %v", actions)
+		}
+		_, err = a.ExecuteAction(ctx, item.ID, "builtin.text/upper", api.ActionInput{RequestID: request + "-retired"})
+		if api.ReasonOf(err) != "not_found" {
+			t.Fatalf("retired Action should be absent: %v", err)
+		}
+	}
+	cfg, e := a.Config(ctx)
+	need(t, e)
+	if _, ok := cfg.Config.Plugins.Instances["builtin.text"]; ok || slices.Contains(cfg.Config.Plugins.Order, "builtin.text") {
+		t.Fatal("retired settings leaked into the runtime config")
+	}
+	probeTextToolsAbsent("example-absent")
+	digest, e := texttoolsfixture.Install(ctx, root, homes[0])
+	need(t, e)
+	hashes["example.texttools"] = digest
+	plugins, e := a.Plugins(ctx)
+	need(t, e)
+	if len(plugins) != 1 || plugins[0].ID != "example.texttools" || plugins[0].Configured {
+		t.Fatalf("unexpected disabled plugin state: %+v", plugins)
+	}
+	probeTextToolsAbsent("example-disabled")
+	checks = append(checks, "legacy config loads; no text tools Actions or email tagging when the example is absent or disabled")
+
+	cli(0, "plugin", "enable", "example.texttools")
+	procs[0].stop()
+	procs[0] = start(t, filepath.Join(bin, "unicd"), nil, append(env, "UNIC_HOME="+homes[0], "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1"), filepath.Join(artifacts, "text-tools-enabled.log"))
+	until(t, "example-enabled daemon ready", func() bool { _, err := a.Status(ctx); return err == nil })
+	actionSource, e := a.Submit(ctx, api.SubmitInput{RequestID: "example-enabled", Snapshot: snapshot("mail me@example.com")})
+	need(t, e)
+	sourceItem, e := a.GetHistory(ctx, string(actionSource.HistoryID))
+	need(t, e)
+	if !slices.Contains(sourceItem.Tags, "builtin:email") {
+		t.Fatalf("email tag missing with the example enabled: %v", sourceItem.Tags)
+	}
+	actions, e := a.Actions(ctx)
+	need(t, e)
+	if len(actions) != 4 {
+		t.Fatalf("expected four example Actions: %v", actions)
+	}
+	for _, action := range actions {
+		if action.PluginID != "example.texttools" {
+			t.Fatalf("unexpected Action ownership: %v", action)
+		}
+	}
+	_, e = a.ExecuteAction(ctx, sourceItem.ID, "example.texttools/upper", api.ActionInput{RequestID: "preflight", Apply: true})
 	if api.ReasonOf(e) != "unavailable" {
 		t.Fatalf("apply preflight: %v", e)
 	}
-	action, e := a.ExecuteAction(ctx, string(first.HistoryID), "builtin.text/upper", api.ActionInput{RequestID: "action"})
+	action, e := a.ExecuteAction(ctx, sourceItem.ID, "example.texttools/upper", api.ActionInput{RequestID: "action"})
 	need(t, e)
-	if action.Item.ID == "" || action.Applied {
+	if action.Item.ID == "" || action.Applied || action.Item.PluginID != "example.texttools" {
 		t.Fatalf("action: %+v", action)
 	}
-	checks = append(checks, "Action commits without clipboard; apply checks availability")
+	var resultText bytes.Buffer
+	need(t, a.CopyHistoryContent(ctx, action.Item.ID, 0, &resultText))
+	if resultText.String() != "MAIL ME@EXAMPLE.COM" {
+		t.Fatal("external example returned the wrong Action text")
+	}
+	checks = append(checks, "explicitly enabled Go RPC example tags email and commits its Action result through production unicd")
 	ticket, e := a.ExportTicket(ctx)
 	need(t, e)
 	_, e = b.Pair(ctx, ticket)
@@ -667,7 +738,7 @@ func sourceHashes(root string) (map[string]string, error) {
 		hashes[filepath.ToSlash(rel)] = hex.EncodeToString(sum[:])
 		return nil
 	}
-	for _, dir := range []string{"app/service", "engine", "internal", "plugin", "e2e/headless", "sourceapp"} {
+	for _, dir := range []string{"app/service", "engine", "internal", "plugin", "e2e/headless", "sourceapp", "plugins/examples/texttools"} {
 		if e := filepath.WalkDir(filepath.Join(root, dir), func(path string, d os.DirEntry, e error) error {
 			if e != nil {
 				return e

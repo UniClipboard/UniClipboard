@@ -3635,12 +3635,6 @@
     "pt-BR": "Sincronização Tailcat",
     "ru": "Синхронизация Tailcat"
   },
-  "文本工具": {
-    "en": "Text tools",
-    "ja": "テキストツール",
-    "pt-BR": "Ferramentas de texto",
-    "ru": "Инструменты текста"
-  },
   "内容分类": {
     "en": "Content classification",
     "ja": "コンテンツ分類",
@@ -3766,12 +3760,6 @@
     "ja": "0 から 4096 の整数を入力してください。",
     "pt-BR": "Insira um número inteiro de 0 a 4096.",
     "ru": "Введите целое число от 0 до 4096."
-  },
-  "启用文本工具": {
-    "en": "Enable text tools",
-    "ja": "テキストツールを有効化",
-    "pt-BR": "Ativar ferramentas de texto",
-    "ru": "Включить инструменты текста"
   },
   "启用内容分类": {
     "en": "Enable content classification",
@@ -5953,12 +5941,6 @@
     "pt-BR": "Sincronização ponto a ponto entre dispositivos pareados para texto, imagens, arquivos e pastas.",
     "ru": "Прямая синхронизация текста, изображений, файлов и папок между связанными устройствами."
   },
-  "提供转大写、转小写、去除首尾空白和纯文本四个常用动作。": {
-    "en": "Provides uppercase, lowercase, trim whitespace and plain-text clipboard actions.",
-    "ja": "大文字変換・小文字変換・前後空白除去・プレーンテキストの 4 つのアクションを提供します。",
-    "pt-BR": "Oferece ações de maiúsculas, minúsculas, remover espaços e texto simples.",
-    "ru": "Добавляет действия для верхнего/нижнего регистра, обрезки пробелов и простого текста."
-  },
   "自动为文本、图片、文件、文件夹和链接添加基础类型标签。": {
     "en": "Automatically adds basic content-type tags for text, images, files, folders and links.",
     "ja": "テキスト・画像・ファイル・フォルダー・リンクに基本タイプタグを自動付与します。",
@@ -7392,12 +7374,6 @@
     "ja": "リンク生成済み",
     "pt-BR": "Link pronto",
     "ru": "Ссылка готова"
-  },
-  "文本清洗 / JSON 格式化": {
-    "en": "Text cleanup / Format JSON",
-    "ja": "テキスト整形 / JSON フォーマット",
-    "pt-BR": "Limpeza de texto / Formatar JSON",
-    "ru": "Очистка текста / Форматирование JSON"
   },
   "自定义 Lua 处理脚本": {
     "en": "Custom Lua processor script",

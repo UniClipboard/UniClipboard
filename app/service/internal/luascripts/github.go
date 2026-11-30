@@ -19,18 +19,18 @@ import (
 )
 
 const (
-	archiveLimit = 128 << 20
-	// DefaultMirrorURL is the official static plugin marketplace mirror.
-	DefaultMirrorURL = "https://plugins.uniclipboard.app"
+	archiveLimit        = 128 << 20
+	mirrorInstallBudget = 45 * time.Second
 )
 
 var githubPath = regexp.MustCompile(`^/[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$`)
 var errAssetMissing = errors.New("GitHub asset not found")
 
 type githubRepo struct {
-	location string
-	slug     string
-	mirror   *url.URL
+	location       string
+	slug           string
+	mirror         *url.URL
+	mirrorDeadline time.Time
 }
 
 func openGitHub(location string) (githubRepo, error) {
@@ -87,6 +87,16 @@ var githubHTTP = &http.Client{
 		}
 		return nil
 	},
+}
+
+// Share one mirror window across ref, source and asset fetches. A caller with
+// a tighter deadline keeps at least half its initial budget for the origin.
+func mirrorInstallDeadline(ctx context.Context, now time.Time) time.Time {
+	budget := mirrorInstallBudget
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, deadline.Sub(now)/2)
+	}
+	return now.Add(budget)
 }
 
 func (g githubRepo) mirrorClient() *http.Client {
@@ -150,18 +160,55 @@ func fetchWithClient(ctx context.Context, client *http.Client, target string, li
 	}{io.LimitReader(res.Body, limit+1), res.Body}, http.StatusOK, nil
 }
 
-func (g githubRepo) fetch(ctx context.Context, target string, limit int64) (io.ReadCloser, error) {
-	if mirrorURL, ok := g.mirrorTarget(target); ok {
-		body, status, err := fetchWithClient(ctx, g.mirrorClient(), mirrorURL, limit, false)
-		if err == nil {
-			return body, nil
+// bodyReadError marks an interrupted HTTP response, not a completed response
+// that failed archive, digest, or other validation.
+type bodyReadError struct{ error }
+
+type transferReader struct{ io.Reader }
+
+func (r transferReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err != nil && err != io.EOF {
+		return n, bodyReadError{err}
+	}
+	return n, err
+}
+
+func (g githubRepo) fetch(ctx context.Context, target string, limit int64, consume func(context.Context, io.Reader) error) error {
+	attempt := func(ctx context.Context, client *http.Client, address string, direct bool) (bool, error) {
+		body, status, err := fetchWithClient(ctx, client, address, limit, direct)
+		if err != nil {
+			return shouldFallbackFromMirror(status), err
 		}
-		if ctx.Err() != nil || !shouldFallbackFromMirror(status) {
-			return nil, err
+		defer func() { _ = body.Close() }()
+		err = consume(ctx, transferReader{body})
+		var interrupted bodyReadError
+		return errors.As(err, &interrupted) || (err != nil && errors.Is(err, ctx.Err())), err
+	}
+
+	if address, ok := g.mirrorTarget(target); ok && time.Now().Before(g.mirrorDeadline) {
+		mirrorCtx, cancel := context.WithDeadline(ctx, g.mirrorDeadline)
+		retry, err := attempt(mirrorCtx, g.mirrorClient(), address, false)
+		cancel()
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil || !retry {
+			return err
 		}
 	}
-	body, _, err := fetchWithClient(ctx, githubHTTP, target, limit, true)
-	return body, err
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	_, err := attempt(ctx, githubHTTP, target, true)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var interrupted bodyReadError
+	if errors.As(err, &interrupted) {
+		return errors.New("GitHub response body interrupted")
+	}
+	return err
 }
 
 func (g githubRepo) commit(ctx context.Context, ref string) (string, error) {
@@ -175,29 +222,53 @@ func (g githubRepo) commit(ctx context.Context, ref string) (string, error) {
 		return ref, nil
 	}
 	const limit = 1 << 20
-	body, err := g.fetch(ctx, "https://api.github.com/repos"+g.slug+"/commits/"+url.PathEscape(ref), limit)
+	var sha string
+	err := g.fetch(ctx, "https://api.github.com/repos"+g.slug+"/commits/"+url.PathEscape(ref), limit, func(_ context.Context, body io.Reader) error {
+		raw, err := io.ReadAll(body)
+		if err != nil {
+			return err
+		}
+		var commit struct{ SHA string }
+		if len(raw) > limit || json.Unmarshal(raw, &commit) != nil || !commitPattern.MatchString(commit.SHA) {
+			return errors.New("invalid GitHub commit response")
+		}
+		sha = commit.SHA
+		return nil
+	})
 	if err != nil {
 		return "", fmt.Errorf("could not resolve GitHub ref: %w", err)
 	}
-	defer func() { _ = body.Close() }()
-	raw, err := io.ReadAll(body)
-	if err != nil && ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	var commit struct{ SHA string }
-	if err != nil || len(raw) > limit || json.Unmarshal(raw, &commit) != nil || !commitPattern.MatchString(commit.SHA) {
-		return "", errors.New("invalid GitHub commit response")
-	}
-	return commit.SHA, nil
+	return sha, nil
 }
 
 func (g githubRepo) source(ctx context.Context, commit, dest string) error {
-	body, err := g.fetch(ctx, "https://codeload.github.com"+g.slug+"/tar.gz/"+commit, archiveLimit)
-	if err != nil {
+	return g.fetch(ctx, "https://codeload.github.com"+g.slug+"/tar.gz/"+commit, archiveLimit, func(ctx context.Context, body io.Reader) error {
+		// Publish extracted files only after this attempt has fully validated.
+		// In particular, a retry must not see any files from an interrupted read.
+		attempt, err := os.MkdirTemp(filepath.Dir(dest), "source-*")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = os.RemoveAll(attempt) }()
+		if err := extractTarGzip(ctx, body, attempt, true); err != nil {
+			return err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return os.Rename(attempt, dest)
+	})
+}
+
+func archiveReadError(ctx context.Context, err error, message string) error {
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	var interrupted bodyReadError
+	if errors.As(err, &interrupted) {
 		return err
 	}
-	defer func() { _ = body.Close() }()
-	return extractTarGzip(ctx, body, dest, true)
+	return errors.New(message)
 }
 
 func extractTarGzip(ctx context.Context, body io.Reader, dest string, stripRoot bool) error {
@@ -206,10 +277,7 @@ func extractTarGzip(ctx context.Context, body io.Reader, dest string, stripRoot 
 	}
 	z, err := gzip.NewReader(body)
 	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errors.New("invalid plugin gzip archive")
+		return archiveReadError(ctx, err, "invalid plugin gzip archive")
 	}
 	defer func() { _ = z.Close() }()
 	limited := &io.LimitedReader{R: z, N: archiveLimit + 1}
@@ -225,19 +293,16 @@ func extractTarGzip(ctx context.Context, body io.Reader, dest string, stripRoot 
 		h, err := r.Next()
 		if errors.Is(err, io.EOF) {
 			_, err := io.Copy(io.Discard, limited)
-			if err != nil && ctx.Err() != nil {
-				return ctx.Err()
+			if err != nil {
+				return archiveReadError(ctx, err, "invalid or oversized plugin archive")
 			}
-			if err != nil || limited.N == 0 || count == 0 || (stripRoot && archiveRoot == "") {
+			if limited.N == 0 || count == 0 || (stripRoot && archiveRoot == "") {
 				return errors.New("invalid or oversized plugin archive")
 			}
 			return nil
 		}
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			return errors.New("invalid or oversized plugin archive")
+			return archiveReadError(ctx, err, "invalid or oversized plugin archive")
 		}
 		if count >= 10000 || h.Size < 0 || h.Size > archiveLimit || len(h.Name) > 1024 {
 			return errors.New("invalid or oversized plugin archive")

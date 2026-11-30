@@ -98,17 +98,14 @@ func (g githubRepo) prepareGo(ctx context.Context, stage, work, bundle string, m
 }
 
 func (g githubRepo) asset(ctx context.Context, stage string, a Artifact, out string) error {
-	body, err := g.fetch(ctx, g.location+"/releases/download/"+url.PathEscape(a.Release)+"/"+url.PathEscape(a.Asset), archiveLimit)
+	var raw []byte
+	err := g.fetch(ctx, g.location+"/releases/download/"+url.PathEscape(a.Release)+"/"+url.PathEscape(a.Asset), archiveLimit, func(_ context.Context, body io.Reader) error {
+		var err error
+		raw, err = io.ReadAll(body)
+		return err
+	})
 	if err != nil {
 		return err
-	}
-	defer func() { _ = body.Close() }()
-	raw, err := io.ReadAll(body)
-	if err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return errors.New("GitHub plugin asset digest or size mismatch")
 	}
 	if len(raw) > archiveLimit || digest(raw) != a.SHA256 {
 		return errors.New("GitHub plugin asset digest or size mismatch")

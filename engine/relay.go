@@ -93,6 +93,7 @@ type relayAssembly struct {
 	p2pWanted     []byte // chunks currently requested over P2P
 	httpInflight  map[int]bool
 	downloadGrant *relayclient.PresignedDownload // single-chunk live authorization, consumed once
+	inlineChunk   []byte                         // bounded single-chunk live ciphertext staged for runAssembly, consumed once
 	p2pUsed       bool
 	closed        bool
 	chunkWake     chan struct{}
@@ -556,7 +557,7 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		if err != nil {
 			bm, _ = relaycrypto.NewBitmap(ev.Envelope.TotalChunks)
 		}
-		r.admitAssembly(ctx, cli, mailboxID, origin, *ev.Envelope, bm)
+		r.admitAssemblyWithInline(ctx, cli, mailboxID, origin, *ev.Envelope, bm, ev.InlineChunk)
 	case "chunk_ready":
 		if ev.TransferID == "" {
 			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
@@ -946,18 +947,23 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool,
 	relaycrypto.ClearBit(a.p2pWanted, idx)
 	a.haveCount++
 	a.plainBytes += int64(len(pt))
+	opID := a.opID
 	plainBytes := a.plainBytes
 	done := a.haveCount == env.TotalChunks
 	haveCopy = append([]byte(nil), a.have...)
 	a.mu.Unlock()
 
-	a.r.e.updateReceiveProgress(a.opID, plainBytes, idx)
+	a.r.e.updateReceiveProgress(opID, plainBytes, idx)
 	a.wake()
 	return true, done, haveCopy, nil
 }
 
 func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM []byte) {
-	_, alreadyDone, reason := r.admitOrGetAssembly(parentCtx, cli, mailboxID, origin, env, initialBM, false)
+	r.admitAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, nil)
+}
+
+func (r *relayCoordinator) admitAssemblyWithInline(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM, inlineCT []byte) {
+	_, alreadyDone, reason := r.admitOrGetAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, false, inlineCT)
 	switch {
 	case alreadyDone:
 		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "duplicate", nil)
@@ -976,6 +982,18 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	env relaycrypto.Envelope,
 	initialBM []byte,
 	fromP2P bool,
+) (asm *relayAssembly, alreadyDone bool, rejectReason string) {
+	return r.admitOrGetAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, fromP2P, nil)
+}
+
+func (r *relayCoordinator) admitOrGetAssemblyWithInline(
+	parentCtx context.Context,
+	cli *relayclient.Client,
+	mailboxID, origin string,
+	env relaycrypto.Envelope,
+	initialBM []byte,
+	fromP2P bool,
+	inlineCT []byte,
 ) (asm *relayAssembly, alreadyDone bool, rejectReason string) {
 	if r.isCompleted(env.SenderID, env.TransferID) {
 		return nil, true, ""
@@ -1035,9 +1053,14 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		if fromP2P {
 			existing.p2pUsed = true
 		}
+		if len(inlineCT) > 0 && len(inlineCT) <= relaycrypto.MaxInlineMaxBytes && env.TotalChunks == 1 &&
+			!existing.closed && !existing.discarded.Load() &&
+			!relaycrypto.HasBit(existing.have, 0) && existing.inlineChunk == nil {
+			existing.inlineChunk = append([]byte(nil), inlineCT...)
+		}
 		existing.mu.Unlock()
-		existing.wake()
 		r.mu.Unlock()
+		existing.wake()
 		return existing, false, ""
 	}
 	if len(r.assemblies) >= maxActiveRelayAssemblies {
@@ -1079,6 +1102,11 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		}
 	}
 
+	var stagedInline []byte
+	if len(inlineCT) > 0 && len(inlineCT) <= relaycrypto.MaxInlineMaxBytes && env.TotalChunks == 1 {
+		stagedInline = append([]byte(nil), inlineCT...)
+	}
+
 	asm = &relayAssembly{
 		r:            r,
 		transferID:   env.TransferID,
@@ -1093,6 +1121,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		available:    availBM,
 		p2pWanted:    wantBM,
 		httpInflight: map[int]bool{},
+		inlineChunk:  stagedInline,
 		p2pUsed:      fromP2P,
 		chunkWake:    make(chan struct{}, 1),
 	}
@@ -1101,7 +1130,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	r.mu.Unlock()
 
 	estPlain := max(env.TotalCiphertextBytes-int64(env.TotalChunks)*relaycrypto.GCMTagSize, 0)
-	asm.opID = r.e.startReceiveOp(ReceiveOperation{
+	opID := r.e.startReceiveOp(ReceiveOperation{
 		BackendID:   backendID,
 		PeerID:      DeviceID(env.SenderID),
 		State:       ReceiveReceiving,
@@ -1120,6 +1149,9 @@ func (r *relayCoordinator) admitOrGetAssembly(
 		}
 		asmCancel()
 	})
+	asm.mu.Lock()
+	asm.opID = opID
+	asm.mu.Unlock()
 
 	go func() {
 		defer r.wg.Done()
@@ -1127,6 +1159,7 @@ func (r *relayCoordinator) admitOrGetAssembly(
 			asmCancel()
 			asm.mu.Lock()
 			asm.closed = true
+			asm.inlineChunk = nil
 			sf := asm.stageFile
 			sp := asm.stagePath
 			asm.stageFile = nil
@@ -1165,17 +1198,23 @@ func (r *relayCoordinator) runAssembly(
 		}
 		asm.mu.Lock()
 		allDone := asm.haveCount == env.TotalChunks
+		var inlineCT []byte
 		nextHTTP := -1
 		var grant *relayclient.PresignedDownload
 		if !allDone {
-			for i := 0; i < env.TotalChunks; i++ {
-				if !relaycrypto.HasBit(asm.have, i) &&
-					relaycrypto.HasBit(asm.available, i) &&
-					!asm.httpInflight[i] {
-					nextHTTP = i
-					asm.httpInflight[i] = true
-					grant, asm.downloadGrant = asm.downloadGrant, nil
-					break
+			if !relaycrypto.HasBit(asm.have, 0) && len(asm.inlineChunk) > 0 {
+				inlineCT = asm.inlineChunk
+				asm.inlineChunk = nil
+			} else {
+				for i := 0; i < env.TotalChunks; i++ {
+					if !relaycrypto.HasBit(asm.have, i) &&
+						relaycrypto.HasBit(asm.available, i) &&
+						!asm.httpInflight[i] {
+						nextHTTP = i
+						asm.httpInflight[i] = true
+						grant, asm.downloadGrant = asm.downloadGrant, nil
+						break
+					}
 				}
 			}
 		}
@@ -1184,6 +1223,15 @@ func (r *relayCoordinator) runAssembly(
 
 		if allDone {
 			break
+		}
+		if len(inlineCT) > 0 {
+			_, _, werr := asm.writeChunk(0, inlineCT)
+			relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", werr)
+			if werr != nil && (asm.discarded.Load() || ctx.Err() != nil || errors.Is(werr, errReceiveDiscarded)) {
+				r.handleAssemblyAbort(asm, cli, mailboxID, werr)
+				return
+			}
+			continue
 		}
 		if nextHTTP >= 0 {
 			if firstDownload {
@@ -1612,6 +1660,25 @@ func (b *peerProcBackend) wakePeer(peerID string) {
 	}
 }
 
+func isTextOnlySendSet(set sendSet) bool {
+	if len(set.parts) == 0 {
+		return false
+	}
+	for _, p := range set.parts {
+		if p == nil || p.desc.Kind != PartRepresentation {
+			return false
+		}
+		mimeType := strings.ToLower(strings.TrimSpace(p.desc.MIME))
+		if semi := strings.IndexByte(mimeType, ';'); semi >= 0 {
+			mimeType = strings.TrimSpace(mimeType[:semi])
+		}
+		if !strings.HasPrefix(mimeType, "text/") {
+			return false
+		}
+	}
+	return true
+}
+
 func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
 	started := time.Now()
 	e := b.e
@@ -1739,12 +1806,22 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return relaySendResult{}, err
 	}
 
-	// Direct-to-S3 unified creation: announce envelope and receive inline presigned PUT grants.
-	createResp, err := cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, &relayclient.CreatePreparation{
+	prep := &relayclient.CreatePreparation{
 		Queue: started.Sub(queued), Checks: checked.Sub(started), Open: opened.Sub(checked), Encrypt: time.Since(opened),
-	})
+	}
+	var createResp relayclient.CreateTransferResponse
+	if inlineMax, known := cli.InlineMaxBytes(); totalChunks == 1 && isTextOnlySendSet(plan.view.set) &&
+		known && inlineMax > 0 && totalCT <= inlineMax {
+		createResp, err = cli.CreateTransferInline(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
+	} else {
+		createResp, err = cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
+	}
 	if err != nil {
 		return relaySendResult{}, err
+	}
+	if totalChunks == 1 && createResp.UploadMode == "inline" {
+		h.ReportProgress(plan.key, "", TransferProgress{BytesSent: plan.view.set.total, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})
+		return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRelayStored, route: RouteRelay}, nil
 	}
 	inlineGrants := make(map[int]relayclient.ChunkUploadGrant, len(createResp.UploadURLs))
 	for _, g := range createResp.UploadURLs {

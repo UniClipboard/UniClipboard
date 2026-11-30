@@ -647,7 +647,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	// explicit "continue", the trigger shows a stale value, or another plugin
 	// instance is changed.
 
-	d.page, d.settings.Value, d.pluginSettings = "settings", "plugins", builtinPluginSettings{id: "builtin.text"}
+	d.page, d.settings.Value, d.pluginSettings = "settings", "plugins", builtinPluginSettings{id: "builtin.classify"}
 	var tt *ui.Tester
 	for _, step := range []struct{ choice, want, shown string }{
 		{"禁止同步此条目", "block_sync", "禁止同步此条目"},
@@ -685,10 +685,10 @@ func scenarioDesktopLiveData(t *testing.T) {
 		tt.CancelPress()
 		spin("failure policy "+step.choice, func() bool {
 			tt.Frame()
-			return !d.live.busy && d.live.config.Config.Plugins.Instances["builtin.text"].OnError == step.want
+			return !d.live.busy && d.live.config.Config.Plugins.Instances["builtin.classify"].OnError == step.want
 		})
 		saved, e := client.Config(ctx)
-		if e != nil || saved.Config.Plugins.Instances["builtin.text"].OnError != step.want || saved.Config.Plugins.Instances["builtin.classify"].OnError != "" {
+		if e != nil || saved.Config.Plugins.Instances["builtin.classify"].OnError != step.want || saved.Config.Plugins.Instances["builtin.security"].OnError != "" {
 			t.Fatalf("failure policy %q not persisted alone: %v", step.choice, e)
 		}
 		// The engine fixes processor policy at startup. The startup effective

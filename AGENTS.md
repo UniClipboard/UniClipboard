@@ -89,7 +89,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 
 - [流水线提交契约](docs/contracts/pipeline-contract.md)：提交结果与网络结果分离、请求幂等、旧 SubmitContent 门面、三类入口状态转换、提交屏障、Received/去重发布与资源账本；已实现并有测试。
 
-- [Action 契约](docs/contracts/clipboard-action-contract.md)：插件声明、用户主动触发的内容变换（ListActions/RunAction），结果为 origin=action 的新历史条目并经 BeginApplyHistory 应用；取代已取消的自动写回；Engine 侧、`builtin.text` 与桌面 `/v1/actions` 已实现；外部插件的 Action 随插件加载；Desktop exposes text Actions in the history toolbar.
+- [Action 契约](docs/contracts/clipboard-action-contract.md)：插件声明、用户主动触发的内容变换（ListActions/RunAction），结果为 origin=action 的新历史条目并经 BeginApplyHistory 应用；取代已取消的自动写回；The Engine and Desktop expose Actions from enabled plugins. The text tools example lives in `plugins/examples/texttools`.
 
 - [插件契约](docs/contracts/plugin-contract.md)：Go/Lua 标识、注册、生命周期、配置、顺序、上下文与最小模板、GitHub 仓库安装；builtin.tailcat 后端边界。Go/Lua 注册、外部进程、builtin.tailcat、桌面配置与本地 Lua 目录（`unic plugin list/enable/disable`）已实现；GitHub installation is available in §8.
 

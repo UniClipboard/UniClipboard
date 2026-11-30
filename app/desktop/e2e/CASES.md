@@ -13,7 +13,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [boardui-surfaces](#boardui-surfaces) | view | Retain full-view hover feedback, pointer-exit reset, visible actions and send-popup cancellation in the unified BoardUI design system. |
 | [boardui-theme](#boardui-theme) | view | Resolve custom light/dark tokens through public controls, application composition and native mygo defaults. |
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
-| [builtin-plugin-processors](#builtin-plugin-processors) | native | Manage classification and text tools from Plugins and verify actual behavior after Desktop restart. |
+| [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
@@ -311,9 +311,9 @@ screenshot tailcat-reopened
 
 Built-in processors saved and applied from Desktop
 
-Steps: Disable each plugin, check the failure-policy dropdown shows inheritance, check pending restart, restart, verify tags and Actions, then enable both again. The data-binding acceptance chooses dropdown values through the system menu; this driver cannot.
+Steps: Disable classification, check the inherited failure policy and the pending restart notice, and verify classification before and after restart. Enable classification and repeat the restart.
 
-Expected: Classification alone reports restart; old runtime remains active until restart; saved changes survive restart and affect new history and Actions.
+Expected: Classification settings apply after restart. Text tools and their Actions are absent.
 
 Forbidden: Premature runtime claims, lost settings, missing restart notice, fixture-only acceptance or old service residue.
 
@@ -323,6 +323,7 @@ ui-wait listItem 设置…
 ui-click listItem 设置…
 ui-wait listItem 插件
 ui-click listItem 插件
+ui-absent button 文本工具
 ui-enabled button '内容分类'
 ui-reveal button 内容分类
 ui-click button 内容分类
@@ -345,14 +346,6 @@ config-equals plugins.instances.builtin.classify.on_error null
 ui-enabled button '返回插件列表'
 ui-click button 返回插件列表
 ui-absent button 返回插件列表
-ui-enabled button '文本工具'
-ui-reveal button 文本工具
-ui-click button 文本工具
-ui-enabled switch '启用文本工具'
-ui-click switch 启用文本工具
-config-equals plugins.instances.builtin.text.enabled false
-ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
-config-equals plugins.instances.builtin.text.on_error null
 processor-probe enabled
 screenshot processors-pending
 restart-desktop
@@ -362,6 +355,7 @@ ui-wait listItem 设置…
 ui-click listItem 设置…
 ui-wait listItem 插件
 ui-click listItem 插件
+ui-absent button 文本工具
 ui-enabled button '内容分类'
 ui-reveal button 内容分类
 ui-click button 内容分类
@@ -372,12 +366,6 @@ config-equals plugins.instances.builtin.classify.enabled true
 ui-enabled button '返回插件列表'
 ui-click button 返回插件列表
 ui-absent button 返回插件列表
-ui-enabled button '文本工具'
-ui-reveal button 文本工具
-ui-click button 文本工具
-ui-enabled switch '启用文本工具'
-ui-click switch 启用文本工具
-config-equals plugins.instances.builtin.text.enabled true
 screenshot processors-enable-pending
 restart-desktop
 processor-probe enabled
@@ -386,12 +374,13 @@ ui-wait listItem 设置…
 ui-click listItem 设置…
 ui-wait listItem 插件
 ui-click listItem 插件
+ui-absent button 文本工具
 screenshot processors-active
-ui-enabled button 文本工具
-ui-reveal button 文本工具
-ui-click button 文本工具
+ui-enabled button '内容分类'
+ui-reveal button 内容分类
+ui-click button 内容分类
 ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
-config-equals plugins.instances.builtin.text.on_error null
+config-equals plugins.instances.builtin.classify.on_error null
 restart-clear
 config-equals telemetry.enabled false
 config-equals sync.enabled false
@@ -1375,7 +1364,7 @@ acceptance desktopui source-application
 
 Standalone Quick Panel lifecycle and service-coordinated clipboard
 
-Steps: Reject invalid flag combinations, absent service, cross-profile socket, cli-temporary service, and uninitialized/pending-migration profiles without creating processes or mutating profile state. Start standalone unicd, invoke concurrent unic-desktop --quick-panel launches, copy text, plain-text Action, image, and cached files, verify exact directory-board bytes and managed file lease release after external clipboard replacement. Run tray alongside the standalone panel, verify one clipboard write and zero capture/sync echo, exit tray while keeping the standalone unicd, repeat panel copy, inject completion interruption to verify zero replay, and open main GUI from the standalone panel.
+Steps: Reject invalid flag combinations, absent service, cross-profile socket, cli-temporary service, and uninitialized/pending-migration profiles without creating processes or mutating profile state. Start standalone unicd, invoke concurrent unic-desktop --quick-panel launches, copy text, plain text, image, and cached files, verify exact directory-board bytes and managed file lease release after external clipboard replacement. Run tray alongside the standalone panel, verify one clipboard write and zero capture/sync echo, exit tray while keeping the standalone unicd, repeat panel copy, inject completion interruption to verify zero replay, and open main GUI from the standalone panel.
 
 Expected: One quick-panel PID and one unicd generation serve the profile; repeated --quick-panel keeps the visible panel open; all copy formats and plain-text rejections succeed accurately; tray coexistence and exit cause no echo or loss of panel copy; interrupted completion never replays; opening main GUI succeeds without tray.
 

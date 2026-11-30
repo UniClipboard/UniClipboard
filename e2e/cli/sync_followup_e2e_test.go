@@ -409,7 +409,8 @@ func TestSyncObservabilitySourceFollowup(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil || !strings.Contains(string(out), `"status":"complete"`) {
 		t.Fatal("explicit synthetic import failed")
 	}
-	syncFollowupStart(t, h, fmt.Sprintf("[telemetry]\nendpoint=%q\n[history]\nauto_cleanup=false\n", h.server.URL))
+	h.installTextTools(t)
+	syncFollowupStart(t, h, fmt.Sprintf("[telemetry]\nendpoint=%q\n[history]\nauto_cleanup=false\n", h.server.URL)+textToolsConfig)
 	h.run(t, "migration-source", func(t *testing.T) {
 		var page struct {
 			Items []struct {
@@ -429,7 +430,7 @@ func TestSyncObservabilitySourceFollowup(t *testing.T) {
 		h.cli(t, "dev", "copy", "0020-local-source")
 		h.cli(t, "history", "use", "@1", "--request-id", "0020-local-source")
 		h.eventually(t, func() bool { return syncFollowupSourceEvents(h, "local") == 1 })
-		h.cli(t, "history", "action", "@1", "builtin.text/upper", "--request-id", "0020-action-source")
+		h.cli(t, "history", "action", "@1", "example.texttools/upper", "--request-id", "0020-action-source")
 		h.cli(t, "history", "use", "@1", "--request-id", "0020-action-apply")
 		h.cli(t, "history", "use", "@1", "--request-id", "0020-action-apply")
 		h.eventually(t, func() bool { return syncFollowupSourceEvents(h, "action") == 1 })

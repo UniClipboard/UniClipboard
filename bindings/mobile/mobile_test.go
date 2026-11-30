@@ -232,7 +232,12 @@ func TestEngineLifecycleCommitHistorySearchAndAntiLoopback(t *testing.T) {
 		t.Fatalf("unexpected preview: %+v", prev)
 	}
 
-	// Search history & run builtin.text/upper action.
+	// Mobile does not load the text tools example by default.
+	if actions, err := eng.ListActions(); err != nil || actions != "[]" {
+		t.Fatalf("default Actions = %s, %v", actions, err)
+	}
+
+	// Search history.
 	searchJSON, err := eng.SearchHistory(nil, `{"query":{"text_terms":["example"]},"limit":10}`)
 	if err != nil {
 		t.Fatalf("SearchHistory: %v", err)

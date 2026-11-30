@@ -90,7 +90,7 @@ func (f *fakeDaemon) DeleteHistory(_ context.Context, id string, rev uint64) err
 	return nil
 }
 func (f *fakeDaemon) Actions(context.Context) ([]api.Action, error) {
-	return []api.Action{{Key: "builtin.text/upper", Title: "Uppercase"}}, nil
+	return []api.Action{{Key: "example.texttools/upper", Title: "Uppercase"}}, nil
 }
 func (f *fakeDaemon) RunAction(_ context.Context, id, key string) (api.HistoryItem, error) {
 	f.ran = id + " " + key
@@ -208,10 +208,10 @@ func TestHistoryTagExpireAction(t *testing.T) {
 	if _, _, err := runH(t, c, "", false, "expire", "@1", "soon"); err == nil {
 		t.Fatal("bad duration accepted")
 	}
-	if out, _, err := runH(t, c, "", false, "action", "@1"); err != nil || !strings.Contains(out, "builtin.text/upper") {
+	if out, _, err := runH(t, c, "", false, "action", "@1"); err != nil || !strings.Contains(out, "example.texttools/upper") {
 		t.Fatalf("%q %v", out, err)
 	}
-	if _, _, err := runH(t, c, "", false, "action", "@2", "builtin.text/upper"); err != nil || f.ran != "h2 builtin.text/upper" {
+	if _, _, err := runH(t, c, "", false, "action", "@2", "example.texttools/upper"); err != nil || f.ran != "h2 example.texttools/upper" {
 		t.Fatalf("ran %q %v", f.ran, err)
 	}
 }

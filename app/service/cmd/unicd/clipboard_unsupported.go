@@ -9,6 +9,6 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
-func registerDesktopClipboard(context.Context, *http.ServeMux, string, *servicelifecycle.Service) func() {
+func registerDesktopClipboard(context.Context, *http.ServeMux, string, *servicelifecycle.Service, func(context.Context, string, string) error) func() {
 	return func() {}
 }

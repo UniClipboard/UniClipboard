@@ -14,7 +14,7 @@ The [sync integration contract](sync-integration-contract.md) describes planned 
 
 processor 只能改标签、过期、persist、sync，不能改写正文；改写正文只能通过 action，见[Action 契约](clipboard-action-contract.md)。action 能力须在 Spec 中静态声明 `Actions []ActionSpec{ID, Title, Accepts, Placements, PostActions}`：ID 匹配 `[a-z][a-z0-9_-]*`、最多 64 字节且插件内唯一，对外键为 `pluginID/actionID`；Title 为 1..64 字节的纯 UTF-8；Go `Accepts` is a non-empty unique subset of `{text, image, files}`; results remain text. Lua Actions accept text only. `Placements` is a required, non-empty unique subset of `{history.item_menu, history.toolbar, quick_panel}` declaring cross-platform UI entry points. `PostActions` is a required, non-empty unique subset of `{copy, notify, present, select, none}` (`none` exclusive) declaring bounded host follow-up behavior. 首版没有参数。声明了 Actions 却无 action 能力，或反之，均为 invalid_config。
 
-**Go 插件区分 builtin 与 external 两种装配方式**。builtin 由宿主显式创建进程内实例，随宿主构建和升级，不走安装器或 RPC；默认同步后端 `builtin.tailcat` 位于 `internal/plugins/tailcat/`，与 `builtin.text` 保持独立 ID、配置和生命周期。两种方式执行相同的能力校验、实例授权和业务契约，builtin 不因内置而绕过设备审批。
+**Go 插件区分 builtin 与 external 两种装配方式**。builtin 由宿主显式创建进程内实例，随宿主构建和升级，不走安装器或 RPC；默认同步后端 `builtin.tailcat` 位于 `internal/plugins/tailcat/`。两种方式执行相同的能力校验、实例授权和业务契约，builtin 不因内置而绕过设备审批。
 
 **外部 Go 插件使用独立可执行程序 + RPC**。宿主传入 `Options.PluginProcesses []PluginProcessSpec`（ID、可执行路径、摘要、API 版本），Engine 启动与管理子进程。路径仅供装配，不进入普通状态与事件。每个 Engine 的每个启用插件各有一个常驻进程，跨处理/发送复用，不编译进宿主，不使用 Go 动态库或全局 init 注册。
 
@@ -149,7 +149,7 @@ ObserveClipboard 与显式 SubmitContent 均走 captured → processing → comm
 
 ## 6. 常驻同步插件 builtin.tailcat
 
-builtin.tailcat 是随宿主编译的 builtin Go 同步插件，源码位于 `internal/plugins/tailcat/`，由宿主显式装配进程内实例；保留 ID `builtin.tailcat`，不与现有 `builtin.text` 合并，不提供或查找 `unic-plugin-tailcat` 可执行文件。它负责 tailcat 网络、session/wire 会话与传输。Engine 保留身份与信任审批、过滤、操作状态、历史、资源租约和防回环；插件不直接写系统剪贴板或 Engine 数据库。
+builtin.tailcat 是随宿主编译的 builtin Go 同步插件，源码位于 `internal/plugins/tailcat/`，由宿主显式装配进程内实例；保留 ID `builtin.tailcat`，不提供或查找 `unic-plugin-tailcat` 可执行文件。它负责 tailcat 网络、session/wire 会话与传输。Engine 保留身份与信任审批、过滤、操作状态、历史、资源租约和防回环；插件不直接写系统剪贴板或 Engine 数据库。
 
 SDK 的 SyncBackend 扩展接口规划如下（builtin 通过进程内接口调用，external 由 RPC 适配承载；均待按设备契约补齐身份与关联 DTO）：
 
@@ -299,30 +299,36 @@ image file. The field is optional and defaults to false. See the
 
 ### Marketplace catalog
 
-The Desktop marketplace reads a version-1 static JSON catalog from
-`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
-`UNIC_PLUGIN_REGISTRY_URL` overrides this URL. An empty value, `off` or `none`
-selects the bundled catalog without network access. Remote URLs require HTTPS;
-HTTP is accepted only for loopback test servers.
+The Desktop marketplace and CLI installer default to the official mirror
+`https://plugins.uniclipboard.app` (deployed from
+`UniClipboard/unic-plugins/mirror/`). Set `plugins.mirror_url` in `config.toml`
+to a custom mirror or explicitly set it to an empty string for direct GitHub
+access. Changes apply without a service restart. `UNIC_PLUGIN_MIRROR_URL`
+overrides the config. An empty value, `off` or `none` disables the mirror.
+Mirror URLs require HTTPS without userinfo, a query or a fragment. HTTP is
+accepted only for loopback test servers.
 
-An optional mirror base URL may be configured via `plugins.mirror_url` in
-`config.toml` or overridden by `UNIC_PLUGIN_MIRROR_URL` (`off` or `none`
-disables a configured mirror and forces direct GitHub access). The official
-mirror preset is `https://plugins.uniclipboard.app` (deployed from
-`UniClipboard/unic-plugins/mirror/`). Mirror URLs require HTTPS (HTTP is
-accepted only for loopback test servers) with no userinfo, query or fragment,
-and apply immediately without restarting the service. When `UNIC_PLUGIN_REGISTRY_URL`
-is unset and a mirror is configured, the service requests `<mirror>/registry.json`
-first and falls back to the default GitHub registry URL on failure before
-falling back to cache or the bundled catalog.
+The Desktop marketplace requests the version-1 catalog at
+`<mirror>/registry.json` when a mirror is active. On failure, or when the mirror
+is disabled, it uses the GitHub registry at
+`https://raw.githubusercontent.com/UniClipboard/unic-plugins/main/registry.json`.
+If both remote sources are unavailable, it uses the cache or bundled catalog.
+`UNIC_PLUGIN_REGISTRY_URL` overrides the remote catalog URLs. An empty value,
+`off` or `none` selects the bundled catalog without network access. Remote
+catalog URLs require HTTPS. HTTP is accepted only for loopback test servers.
 
 For plugin installation (`unic plugin install` and `/v1/plugins/install`), an
 active mirror routes `api.github.com`, `codeload.github.com` and `github.com`
 requests to `<mirror>/<github-host><path>` with same-origin HTTPS redirect
 enforcement only. On mirror transport errors or HTTP 404/429/5xx responses (for
 example, an unlisted third-party repository), the installer falls back to direct
-GitHub access. Archive validation, SHA-256 digest verification and executable
-format checks are never bypassed and never trigger fallback on mismatch.
+GitHub access. Transport errors include interrupted response bodies after
+HTTP 200. Source archive retries start in a clean staging directory. Ref,
+source, and release asset requests share a mirror window of at most 45 seconds,
+capped at half the caller's remaining time when installation begins. Once it
+expires, subsequent requests skip the mirror. Caller cancellation stops both
+paths. Archive validation, SHA-256 digest verification and executable format
+checks are never bypassed and never trigger fallback on mismatch.
 `installed.lock` always records the canonical `https://github.com/owner/repo`
 identity regardless of whether a mirror served the bytes.
 
@@ -483,7 +489,7 @@ Processor `Item.Type` additionally accepts `directory_reference` and `directory`
 
 ## Built-in content classification
 
-`builtin.classify` is an ordinary processor assembled by the service before `builtin.text`. Capture, explicit commit, Action results and received content use the same processor path.
+`builtin.classify` is an ordinary processor assembled by the service. Capture, explicit commit, Action results and received content use the same processor path.
 
 | Item type | Stable tag ID |
 |---|---|
@@ -518,7 +524,7 @@ pattern = '\bUNI-[0-9]+\b'
 tag = "Issue"
 ```
 
-Rule and enablement changes apply after service restart. The processor performs no network access, changes no content and leaves existing history intact. Hosts translate built-in labels at display time and retain stable IDs in persisted tags, filters and settings. User-defined tag labels remain literal. The independent `builtin.text` processor emits `builtin:email` for email addresses and offers the text Actions. `builtin:link` is the built-in tag for URLs. Existing literal `url` or `email` tags retain their stored names.
+Rule and enablement changes apply after service restart. The processor performs no network access, changes no content and leaves existing history intact. Hosts translate built-in labels at display time and retain stable IDs in persisted tags, filters and settings. User-defined tag labels remain literal. The optional [text tools example](../../plugins/examples/texttools/README.md) emits `builtin:email` for email addresses and offers four text Actions. `builtin:link` is the built-in tag for URLs. Existing literal `url` or `email` tags retain their stored names.
 
 ## Source application metadata
 

@@ -355,36 +355,20 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 
 	targetHistoryID := engine.HistoryID(req.HistoryID)
 	if req.Plain {
-		item, gerr := n.e.GetItem(ctx, targetHistoryID)
-		if gerr != nil {
-			return out, apiErr(gerr, false)
+		if err := n.checkPlainTextHistory(ctx, targetHistoryID); err != nil {
+			return out, err
 		}
-		hasPlain := false
-		for _, p := range item.Parts {
-			if p.MIME == clip.Text {
-				hasPlain = true
-				break
-			}
+		targetHistoryID, err = n.e.PreparePlainTextHistory(ctx, engine.RequestID("panel-plain-"+req.RequestID), targetHistoryID)
+		if err != nil {
+			return out, apiErr(err, false)
 		}
-		if !hasPlain {
-			return out, &api.Error{Status: 400, Reason: "plain", Message: "history item has no plain-text representation"}
-		}
-		actionRes, aerr := n.e.RunAction(ctx, engine.RunActionRequest{
-			RequestID: engine.RequestID("panel-plain-" + req.RequestID),
-			Key:       "builtin.text/plain",
-			HistoryID: targetHistoryID,
-		})
-		if aerr != nil {
-			return out, apiErr(aerr, false)
-		}
-		targetHistoryID = actionRes.HistoryID
 	}
 
 	a := &n.adapter
 	a.mu.Lock()
 	defer a.mu.Unlock()
 
-	// Re-check service status under lock in case service began retiring during RunAction.
+	// Re-check service status under lock in case service began retiring during plain-text preparation.
 	info, err = n.checkPanelService(req.Profile, req.ServiceID, false)
 	if err != nil {
 		return out, err

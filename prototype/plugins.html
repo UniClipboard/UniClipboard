@@ -1067,15 +1067,6 @@ const BUILTIN_FEATURES = [
     summary: "自动为文本、图片、文件、文件夹和链接添加基础类型标签。",
     hasSettings: false,
     enabled: true
-  },
-  {
-    id: "builtin.text",
-    name: "基础文本工具",
-    icon: "text",
-    tone: "purple",
-    summary: "提供转大写、转小写、去除首尾空白和纯文本四个常用动作。",
-    hasSettings: false,
-    enabled: true
   }
 ];
 
@@ -1135,7 +1126,7 @@ const S = {
   manualUrl: "",
   manualBuild: false,
   // Advanced order
-  order: ["builtin.classify", "builtin.text", "unic.smarttags", "unic.wenshushu", "builtin.tailcat"],
+  order: ["builtin.classify", "unic.smarttags", "unic.wenshushu", "builtin.tailcat"],
   globalOnError: "continue",
   toast: null
 };

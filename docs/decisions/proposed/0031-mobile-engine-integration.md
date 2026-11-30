@@ -30,7 +30,7 @@ app/expo/modules/unic-engine/ (Swift / Kotlin 原生宿主集成层)
 bindings/mobile/ (嵌套 Go module，薄绑定层：句柄 / 取消 / 事件 / 流)
         │
         ▼
-根 Go 模块：engine/ + internal/plugins/tailcat + internal/plugins/builtintext + internal/v1migration
+根 Go 模块：engine/ + internal/plugins/tailcat + internal/plugins/builtinclassify + internal/v1migration
 ```
 
 - **仓库与模块约束**：延续 [仓库布局与依赖边界](../../architecture/overview.md) 的既有约定，`bindings/` 作为独立嵌套 Go module（`bindings/go.mod`，本地 `replace github.com/uniclipboard/unic => ..`）存在，仓库根目录不保留常驻 `go.work`；使用独立版本标签 `bindings/vX.Y.Z`。根模块的 `go test -race ./...` 与 `engine/boundary_test.go` 不受移动端工具链影响。
@@ -40,7 +40,7 @@ bindings/mobile/ (嵌套 Go module，薄绑定层：句柄 / 取消 / 事件 / �
 
 [0003](0003-engine-sdk.md) 已明确 Go 的 `context.Context`、channel、泛型、`uint64` 与任意 `io.Reader` 不直接跨语言导出。`bindings/mobile` 仅做薄适配，不承载业务规则或第二套状态机：
 
-1. **显式装配内置能力**：在 `bindings/mobile` 创建 Engine 时显式装配 `builtin.tailcat` 同步后端与 `builtin.text` 内置处理器（按需装配受控 Lua 沙箱）。移动端**不支持外部独立进程 Go 插件（`pluginproc`）**，对外能力视图如实反映该限制。
+1. **显式装配内置能力**：在 `bindings/mobile` 创建 Engine 时显式装配 `builtin.tailcat` 同步后端与 `builtin.classify` 内置处理器（按需装配受控 Lua 沙箱）。移动端**不支持外部独立进程 Go 插件（`pluginproc`）**，对外能力视图如实反映该限制。
 2. **对象句柄化**：将 `*engine.Engine`、`LeaseID`、`*engine.ContentReader`、`*engine.Subscription` 封装为不透明句柄，统一提供幂等 `Close` / `Release`；不暴露内部实现类型。
 3. **显式取消令牌**：将阻塞调用的 `context.Context` 映射为 `CancelToken`（支持原生层随时取消），沿用 [Engine 公共契约](../../contracts/engine-contract.md) 语义：取消只终止等待或直接 I/O，不回滚已提交的信任决定、导入资源或已落盘记录。
 4. **类型化 DTO 与事件泵**：跨语言结构化参数与返回值使用固定版本的 JSON 编码（`uint64` 序号一律编码为十进制字符串防 JS 精度丢失）；Go 侧后台 goroutine 消费 `Subscription.Next(ctx)` 并通过回调接口 `EventSink` 推向原生层。队列溢出时发出 `resync_required`，由宿主调用 `GetState` 与历史分页重新对齐快照。事件、普通状态与错误严格脱敏，不含设备地址、配对票据、剪贴板正文或绝对路径。

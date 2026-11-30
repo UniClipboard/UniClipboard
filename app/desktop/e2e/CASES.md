@@ -27,6 +27,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
+| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
@@ -662,6 +663,20 @@ Forbidden: Skipped subcases, lost assertions, or software-view images labeled as
 
 ```text
 acceptance gui gui-navigation
+```
+
+## history-delivery-status
+
+History delivery status
+
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+
+```text
+acceptance desktopui history-delivery-status
 ```
 
 ## history-favorites

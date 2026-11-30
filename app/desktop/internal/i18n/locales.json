@@ -2417,6 +2417,18 @@
     "pt-BR": "Falha no envio",
     "ru": "Ошибка отправки"
   },
+  "未送达": {
+    "en": "Not delivered",
+    "ja": "未配信",
+    "pt-BR": "Não entregue",
+    "ru": "Не доставлено"
+  },
+  "暂不可用": {
+    "en": "Temporarily unavailable",
+    "ja": "一時的に利用できません",
+    "pt-BR": "Temporariamente indisponível",
+    "ru": "Временно недоступно"
+  },
   "已中断": {
     "en": "Interrupted",
     "ja": "中断",

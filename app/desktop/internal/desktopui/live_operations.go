@@ -259,6 +259,8 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 		return ""
 	}
 	switch err.Code {
+	case engine.CodeUnavailable:
+		return d.tr("暂不可用")
 	case engine.CodeTimeout:
 		return d.tr("连接超时")
 	case engine.CodeCancelled:
@@ -272,6 +274,25 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 	default:
 		return string(err.Code)
 	}
+}
+
+func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external bool) (desktopkit.StatusTone, string, string) {
+	if t.ReceiptStage == engine.ReceiptStageLocalWritten {
+		return desktopkit.StatusCritical, d.tr("未收到对端确认"), d.tr("本地已写出，但未收到对端确认")
+	}
+	if !external && t.TargetKind == engine.TargetDevice && t.Error != nil && t.Error.Code == engine.CodeUnavailable {
+		id := t.TargetID
+		if id == "" {
+			id = string(t.PeerID)
+		}
+		for _, dev := range d.devices {
+			if id != "" && (dev.id == id || dev.deviceID == id) && !dev.online {
+				return desktopkit.StatusNeutral, d.tr("离线"), ""
+			}
+		}
+		return desktopkit.StatusNeutral, d.tr("未送达"), ""
+	}
+	return desktopkit.StatusCritical, d.tr("发送失败"), targetErrorText(d, t.Error)
 }
 
 func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.TransferStatusItem {
@@ -323,14 +344,7 @@ func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) d
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = d.tr("已被新内容替代")
 	case engine.TargetFailed:
-		item.Tone = desktopkit.StatusCritical
-		if t.ReceiptStage == engine.ReceiptStageLocalWritten {
-			item.Status = d.tr("未收到对端确认")
-			item.Reason = d.tr("本地已写出，但未收到对端确认")
-		} else {
-			item.Status = d.tr("发送失败")
-			item.Reason = targetErrorText(d, t.Error)
-		}
+		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
 	default:
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = string(t.State)
@@ -346,9 +360,11 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	var totalBytes, sentBytes int64
 	activeCount, receivedCount, failedCount, discardedCount := 0, 0, 0, 0
 	hasExternal := false
+	hasCriticalFailure := false
 	for _, op := range d.live.activeOps {
 		for _, t := range op.Targets {
-			items = append(items, d.transferTargetItem(string(op.ID), t))
+			item := d.transferTargetItem(string(op.ID), t)
+			items = append(items, item)
 			hasExternal = hasExternal || t.TargetKind == engine.TargetGroup || t.TargetKind == engine.TargetRepository
 			switch t.State {
 			case engine.TargetQueued, engine.TargetSending:
@@ -363,6 +379,7 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 				discardedCount++
 			case engine.TargetFailed:
 				failedCount++
+				hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
 			}
 		}
 	}
@@ -387,7 +404,7 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 			pct := math.Max(0, math.Min(100, float64(sentBytes)*100/float64(totalBytes)))
 			props.Value = &pct
 		}
-	case failedCount > 0:
+	case hasCriticalFailure:
 		props.Tone = desktopkit.StatusCritical
 		props.Status = d.tr("发送失败")
 		props.Summary = sentSummary
@@ -397,6 +414,13 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	case discardedCount > 0:
 		props.Tone = desktopkit.StatusWarning
 		props.Status = d.tr("部分发送")
+		props.Summary = sentSummary
+	case failedCount > 0:
+		props.Tone = desktopkit.StatusNeutral
+		props.Status = d.tr("未送达")
+		if receivedCount > 0 {
+			props.Status = d.tr("部分发送")
+		}
 		props.Summary = sentSummary
 	default:
 		props.Tone = desktopkit.StatusPositive
@@ -549,14 +573,7 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) d
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = d.tr("已被新内容替代")
 	case engine.TargetFailed:
-		item.Tone = desktopkit.StatusCritical
-		if t.ReceiptStage == engine.ReceiptStageLocalWritten {
-			item.Status = d.tr("未收到对端确认")
-			item.Reason = d.tr("本地已写出，但未收到对端确认")
-		} else {
-			item.Status = d.tr("发送失败")
-			item.Reason = targetErrorText(d, t.Error)
-		}
+		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
 		if retryTarget != "" {
 			item.Retryable = true
 			item.RetryTarget = retryTarget
@@ -622,6 +639,7 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 				items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
 				received, active, failed, discarded := 0, 0, 0, 0
 				hasExternal := false
+				hasCriticalFailure := false
 				for _, t := range op.Targets {
 					item := d.deliveryTargetItem(string(op.ID), t)
 					hasExternal = hasExternal || item.External
@@ -633,6 +651,7 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 						active++
 					case engine.TargetFailed:
 						failed++
+						hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
 					case engine.TargetDiscarded:
 						discarded++
 					}
@@ -648,17 +667,18 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 				switch {
 				case active > 0:
 					headTone = desktopkit.StatusInfo
-				case failed > 0:
+				case hasCriticalFailure:
 					headTone = desktopkit.StatusCritical
 				case discarded > 0:
 					headTone = desktopkit.StatusWarning
+				case failed > 0:
+					headTone = desktopkit.StatusNeutral
 				}
 				res := k.DeliveryCard(c.Key("card"), desktopkit.DeliveryCardProps{
 					EntryID:       v.id,
 					ListLabel:     d.tr("送达情况"),
 					Summary:       summary,
 					Tone:          headTone,
-					DefaultOpen:   received < len(op.Targets),
 					ExpandLabel:   d.tr("明细"),
 					CollapseLabel: d.tr("收起"),
 					Compact:       inDrawer,
@@ -676,7 +696,6 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 					ListLabel:     d.tr("同步渠道"),
 					Summary:       d.tr("同步状态：") + d.tr(syncStateLabel(v.syncState)),
 					Tone:          syncStateTone(v.syncState),
-					DefaultOpen:   true,
 					ExpandLabel:   d.tr("明细"),
 					CollapseLabel: d.tr("收起"),
 					Compact:       inDrawer,

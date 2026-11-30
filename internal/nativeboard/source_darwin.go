@@ -19,10 +19,7 @@ var appKit = sync.OnceValue(func() bool {
 	return err == nil
 })
 
-type processSerialNumber struct {
-	high uint32
-	low  uint32
-}
+type processSerialNumber [2]uint32
 
 var (
 	getFrontProcess func(*processSerialNumber) int16

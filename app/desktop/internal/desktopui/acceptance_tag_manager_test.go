@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -19,6 +20,7 @@ import (
 // drift from search/sidebar data; tag deletion removes clipboard history.
 // Default content types can lose distinct colors or disappear from the sidebar
 // on initial render or a tag-registry refresh.
+// A built-in tag can lose either color entry point or gain custom-tag actions.
 func scenarioTagManager(t *testing.T) {
 	type receipt struct {
 		Theme, Scenario string
@@ -60,7 +62,8 @@ func scenarioTagManager(t *testing.T) {
 						if tag == nil || string(tag.color) != want.color || !tag.sidebar {
 							t.Fatalf("default content tag %s: %+v", want.id, tag)
 						}
-						if _, ok := tt.AccessByRole(ui.RoleListItem, want.name); !ok {
+						label := fmt.Sprintf("%s, %d", want.name, d.tagCount(want.id))
+						if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
 							t.Fatalf("default content tag %s missing from sidebar", want.id)
 						}
 					}
@@ -98,8 +101,21 @@ func scenarioTagManager(t *testing.T) {
 				switch scenario {
 				case "builtin":
 					items = menu("#链接")
-					if !slices.Equal(items, []string{"显示条目"}) {
+					if !slices.Equal(items, []string{"显示条目", "橙色", "蓝色", "绿色", "紫色", "灰色"}) {
 						t.Fatalf("builtin menu: %v", items)
+					}
+					choose("紫色")
+					if d.tagColor("builtin:link") != "purple" {
+						t.Fatal("builtin context menu did not update the color")
+					}
+					if err := tt.Click("修改颜色 #链接"); err != nil {
+						t.Fatal(err)
+					}
+					if err := tt.Click("绿色"); err != nil {
+						t.Fatal(err)
+					}
+					if d.tagColor("builtin:link") != "green" {
+						t.Fatal("builtin inline swatch did not update the color")
 					}
 				case "create":
 					if err := tt.Click("新建标签"); err != nil {
@@ -201,7 +217,7 @@ func scenarioTagManager(t *testing.T) {
 					if a, ok := tt.AccessByRole(ui.RoleButton, "删除选中标签"); ok && !a.Disabled {
 						t.Fatal("builtin selection enables delete")
 					}
-					if items = menu("#链接"); !slices.Equal(items, []string{"显示条目"}) {
+					if items = menu("#链接"); !slices.Equal(items, []string{"显示条目", "橙色", "蓝色", "绿色", "紫色", "灰色"}) {
 						t.Fatalf("builtin context menu exposed destructive actions: %v", items)
 					}
 				case "geometry":

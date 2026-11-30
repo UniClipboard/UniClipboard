@@ -12,7 +12,7 @@ jobs:
     strategy:
       matrix:
         include:
-          - {runner: macos-15-intel, target: darwin-amd64, scope: desktop}
+          - {runner: windows-11-arm, target: windows-arm64, scope: desktop}
     steps:
       - uses: actions/checkout@v6
         with:

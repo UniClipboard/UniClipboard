@@ -1,0 +1,24 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-11-30T01:59:53Z",
+  "max_runs": 30,
+  "latest_run_id": "46333153859",
+  "runs": [
+    {
+      "run_id": "46333153859",
+      "timestamp": "2026-11-30T01:59:53Z",
+      "commit": "66d0cce2997fb0ea6274328ae732bc5de40b17d2",
+      "branch": "main",
+      "event": "schedule",
+      "run_url": "https://github.com/UniClipboard/UniClipboard/actions/runs/46333153859",
+      "targets": [
+        "darwin-amd64",
+        "darwin-arm64",
+        "windows-amd64",
+        "windows-arm64"
+      ],
+      "path": "runs/46333153859/index.html",
+      "dashboard_sha256": "0db53f7df718c0d9eb3570d335a831a9ae14b72660f4e9166fe440c90a5b4df3"
+    }
+  ]
+}

@@ -1,4 +1,10 @@
 {
+  "工具栏": {
+    "en": "Toolbar",
+    "ja": "ツールバー",
+    "pt-BR": "Barra de ferramentas",
+    "ru": "Панель инструментов"
+  },
   "通用": {
     "en": "General",
     "ja": "一般",

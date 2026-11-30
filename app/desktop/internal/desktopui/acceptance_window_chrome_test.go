@@ -66,7 +66,7 @@ func scenarioWindowChrome(t *testing.T) {
 					tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: theme == "dark"})
 					tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 					proof.Capture(t, tt)
-					label, first, title := "切换侧栏", "全部项目", "全部"
+					label, first, title := "切换侧栏", "全部项目, 22", "工具栏"
 					if page == "settings" {
 						label, first, title = "切换设置侧栏", "通用", "通用"
 					}
@@ -177,7 +177,7 @@ func scenarioWindowChrome(t *testing.T) {
 							}
 							previous = r.X + r.W
 						}
-						if !system && title == "全部" {
+						if !system && title == "工具栏" {
 							caption, _ := tt.AccessByRole(ui.RoleButton, "最小化")
 							var controls []ui.AccessInfo
 							for _, node := range tt.AccessAll() {
@@ -203,11 +203,11 @@ func scenarioWindowChrome(t *testing.T) {
 							}
 						}
 					}
-					assertBar("全部")
+					assertBar("工具栏")
 					checkpoint("history")
 					tt.Key(ui.Cmd, ui.KeyF)
 					tt.Advance(350 * time.Millisecond)
-					assertBar("全部")
+					assertBar("工具栏")
 					if !system {
 						for _, label := range []string{"最小化", "最大化", "还原", "关闭"} {
 							if err := tt.Click(label); err != nil {

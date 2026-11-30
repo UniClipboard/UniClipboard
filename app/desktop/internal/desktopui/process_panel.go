@@ -22,16 +22,22 @@ type PanelClipboard interface {
 // ProcessPanel belongs exclusively to the quick-panel process. Its persistent
 // native platform never registers shortcuts and never acquires an adapter.
 type ProcessPanel struct {
-	ctx          context.Context
-	client       *api.Client
-	clipboard    PanelClipboard
-	native       *capturedPlatform
-	settings     func() config.Config
-	root         func(string)
-	onVisibility func(bool)
-	state        *quickPanelState
-	window       *mygo.Window
-	resume       panelResume
+	ctx                context.Context
+	client             *api.Client
+	clipboard          PanelClipboard
+	native             *capturedPlatform
+	settings           func() config.Config
+	root               func(string)
+	onVisibility       func(bool)
+	state              *quickPanelState
+	window             *mygo.Window
+	resume             panelResume
+	preferredLanguages []string
+}
+
+// SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
+func (p *ProcessPanel) SetPreferredLanguages(langs []string) {
+	p.preferredLanguages = append([]string(nil), langs...)
 }
 
 type panelResume struct {
@@ -91,7 +97,8 @@ func (p *ProcessPanel) Focus() {
 func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q := newLiveQuick(p.ctx, p.client, "system", p.root)
 	q.live.d.live.config.Config = p.settings()
-	q.live.d.language = q.live.d.live.config.Config.Desktop.Language
+	q.live.d.preferredLanguages = append([]string(nil), p.preferredLanguages...)
+	q.live.d.language = q.live.d.currentLanguage()
 	q.live.d.devices = []device{{id: "local"}}
 	q.query, q.kind, q.chips = p.resume.query, p.resume.kind, p.resume.chips
 	q.favoriteOnly = p.resume.favoriteOnly

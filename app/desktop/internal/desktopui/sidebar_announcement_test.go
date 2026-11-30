@@ -53,11 +53,11 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				if !ok {
 					t.Fatal("announcement card missing from sidebar")
 				}
-				allRow, ok := tt.AccessByRole(ui.RoleListItem, "全部项目")
+				allRow, ok := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
 				if !ok {
 					t.Fatal("all items row missing")
 				}
-				footerRow, ok := tt.AccessByRole(ui.RoleListItem, "管理设备…")
+				footerRow, ok := tt.AccessByRole(ui.RoleButton, "管理设备…, 2")
 				if !ok {
 					t.Fatal("footer row missing")
 				}

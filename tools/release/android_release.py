@@ -485,7 +485,9 @@ def github_run(args):
     existing = cli_release.find_github_release(
         REPO, tag, read=lambda endpoint: gh.api("GET", "/" + endpoint)
     )
-    title = f"UniClipboard Android {c['version']} (build {c['build_number']})"
+    title_suffix = f"Android {c['version']} (build {c['build_number']})"
+    title = f"Unic {title_suffix}"
+    accepted_titles = (title, f"UniClipboard {title_suffix}")
     if existing and args.channel == "alpha" and not existing["draft"] and not existing["prerelease"]:
         raise ValueError("cannot downgrade stable Android Release to alpha")
     assets = {}
@@ -514,7 +516,7 @@ def github_run(args):
                 write_text(args.generated_notes, context["generated_notes"])
                 c, files, bodies = bundle_github(args)
                 receipt["assets"] = {name: sha256_file(path) for name, path in sorted(files.items())}
-        if existing["name"] != title or existing["body"] not in bodies.values():
+        if existing["name"] not in accepted_titles or existing["body"] not in bodies.values():
             raise ValueError("existing Android Release notes differ from accepted inputs")
         with tempfile.TemporaryDirectory(prefix="unic-android-gh-readback-") as temporary:
             for name, a in assets.items():

@@ -322,8 +322,13 @@ active mirror routes `api.github.com`, `codeload.github.com` and `github.com`
 requests to `<mirror>/<github-host><path>` with same-origin HTTPS redirect
 enforcement only. On mirror transport errors or HTTP 404/429/5xx responses (for
 example, an unlisted third-party repository), the installer falls back to direct
-GitHub access. Archive validation, SHA-256 digest verification and executable
-format checks are never bypassed and never trigger fallback on mismatch.
+GitHub access. Transport errors include interrupted response bodies after
+HTTP 200. Source archive retries start in a clean staging directory. Ref,
+source, and release asset requests share a mirror window of at most 45 seconds,
+capped at half the caller's remaining time when installation begins. Once it
+expires, subsequent requests skip the mirror. Caller cancellation stops both
+paths. Archive validation, SHA-256 digest verification and executable format
+checks are never bypassed and never trigger fallback on mismatch.
 `installed.lock` always records the canonical `https://github.com/owner/repo`
 identity regardless of whether a mirror served the bytes.
 

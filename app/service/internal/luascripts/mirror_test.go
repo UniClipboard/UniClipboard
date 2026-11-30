@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,9 +16,11 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
@@ -341,5 +344,188 @@ sha256 = "%s"
 	}
 	if directAssetHits.Load() != 0 {
 		t.Fatalf("digest mismatch must not trigger direct fallback (got %d hits)", directAssetHits.Load())
+	}
+}
+
+func TestInstallMirrorInterruptedBodies(t *testing.T) {
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", "")
+	// Restore the configured-mirror path, regardless of the invoking shell.
+	if err := os.Unsetenv("UNIC_PLUGIN_MIRROR_URL"); err != nil {
+		t.Fatal(err)
+	}
+	const id = "example.resetstage"
+	const repo = "https://github.com/example/demo"
+	const apiPath = "/api.github.com/repos/example/demo/commits/main"
+	commit := strings.Repeat("d", 40)
+	sourcePath := "/codeload.github.com/example/demo/tar.gz/" + commit
+	manifest := `manifest_version = 1
+id = "example.resetstage"
+version = "1.0.0"
+api_version = 1
+kind = "lua"
+entry = "main.lua"
+capabilities = ["processor"]
+`
+	goodArchive := buildTestTarGz(t, map[string][]byte{
+		"repo/spec.toml": []byte(manifest),
+		"repo/main.lua":  []byte("return { id='example.resetstage', version='1.0.0', api_version=1, capabilities={'processor'}, init=function() end, start=function() end, process=function() end, close=function() end }"),
+	}, false)
+
+	for _, tc := range []struct {
+		name         string
+		interruptRef bool
+		interruptTar bool
+	}{
+		{"commit response", true, false},
+		{"source archive", false, true},
+		{"both", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var directRef, directTar, mirrorRef, mirrorTar atomic.Int32
+			direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case apiPath:
+					directRef.Add(1)
+					_, _ = fmt.Fprintf(w, `{"sha":%q}`, commit)
+				case sourcePath:
+					directTar.Add(1)
+					_, _ = w.Write(goodArchive)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer direct.Close()
+			u, err := url.Parse(direct.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := githubHTTP.Transport
+			githubHTTP.Transport = routeTransport{target: u}
+			t.Cleanup(func() { githubHTTP.Transport = prev })
+
+			mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case apiPath:
+					mirrorRef.Add(1)
+					data := []byte(fmt.Sprintf(`{"sha":%q}`, commit))
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					if tc.interruptRef {
+						data = data[:len(data)/2]
+					}
+					_, _ = w.Write(data)
+				case sourcePath:
+					mirrorTar.Add(1)
+					data := goodArchive
+					w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+					if tc.interruptTar {
+						// The tar entries can be written, but the gzip trailer
+						// does not all arrive. Origin must extract from scratch.
+						data = data[:len(data)-4]
+					}
+					_, _ = w.Write(data)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer mirror.Close()
+
+			root := filepath.Join(t.TempDir(), "plugins")
+			idGot, err := Install(context.Background(), root, InstallOptions{
+				Repository: repo, Ref: "main", MirrorURL: mirror.URL,
+			})
+			if err != nil || idGot != id {
+				t.Fatalf("Install = %q, %v; want %q", idGot, err, id)
+			}
+			if (directRef.Load() == 1) != tc.interruptRef || (directTar.Load() == 1) != tc.interruptTar ||
+				mirrorRef.Load() != 1 || mirrorTar.Load() != 1 {
+				t.Fatalf("ref mirror/direct=%d/%d; tar mirror/direct=%d/%d", mirrorRef.Load(), directRef.Load(), mirrorTar.Load(), directTar.Load())
+			}
+			leftovers, err := filepath.Glob(filepath.Join(installedDir(root), ".stage-*"))
+			if err != nil || len(leftovers) != 0 {
+				t.Fatalf("staging leftovers: %v, %v", leftovers, err)
+			}
+		})
+	}
+}
+
+func TestMirrorTimeoutLeavesOriginBudget(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		headersWritten bool
+		cancelCaller   bool
+	}{
+		{"before headers", false, false},
+		{"after headers", true, false},
+		{"caller canceled", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			mirror := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.headersWritten {
+					w.WriteHeader(http.StatusOK)
+					_, _ = w.Write([]byte(`{"sha":`))
+					w.(http.Flusher).Flush()
+				}
+				if tc.cancelCaller {
+					cancel()
+				}
+				<-r.Context().Done()
+			}))
+			defer mirror.Close()
+
+			commit := strings.Repeat("e", 40)
+			var directHits atomic.Int32
+			direct := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				directHits.Add(1)
+				_, _ = fmt.Fprintf(w, `{"sha":%q}`, commit)
+			}))
+			defer direct.Close()
+			u, err := url.Parse(direct.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			prev := githubHTTP.Transport
+			githubHTTP.Transport = routeTransport{target: u}
+			t.Cleanup(func() { githubHTTP.Transport = prev })
+			repo, err := openGitHub("https://github.com/example/demo")
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo.mirror, err = parseMirrorURL(mirror.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			repo.mirrorDeadline = time.Now().Add(300 * time.Millisecond)
+			if tc.cancelCaller {
+				repo.mirrorDeadline = time.Now().Add(5 * time.Second)
+			}
+			got, err := repo.commit(ctx, "main")
+			if tc.cancelCaller {
+				if !errors.Is(err, context.Canceled) || directHits.Load() != 0 {
+					t.Fatalf("canceled lookup = %q, %v, with %d direct requests", got, err, directHits.Load())
+				}
+				return
+			}
+			if got != commit || err != nil || directHits.Load() != 1 {
+				t.Fatalf("lookup = %q, %v, with %d direct requests", got, err, directHits.Load())
+			}
+			// The same expired mirror window is also used for later requests.
+			if got, err := repo.commit(ctx, "other"); got != commit || err != nil || directHits.Load() != 2 {
+				t.Fatalf("later lookup = %q, %v, with %d direct requests", got, err, directHits.Load())
+			}
+		})
+	}
+}
+
+func TestMirrorInstallDeadline(t *testing.T) {
+	now := time.Now()
+	ctx, cancel := context.WithDeadline(context.Background(), now.Add(20*time.Second))
+	defer cancel()
+	if got := mirrorInstallDeadline(ctx, now).Sub(now); got != 10*time.Second {
+		t.Fatalf("tight mirror budget = %v", got)
+	}
+	if got := mirrorInstallDeadline(context.Background(), now).Sub(now); got != mirrorInstallBudget {
+		t.Fatalf("default mirror budget = %v", got)
 	}
 }

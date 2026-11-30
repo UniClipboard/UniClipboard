@@ -26,6 +26,69 @@ import (
 	"github.com/uniclipboard/unic/internal/v1migration/v1fixture"
 )
 
+func TestPluginInstallFallsBackAfterInterruptedMirrorArchive(t *testing.T) {
+	if os.Getenv("UNIC_E2E") == "" {
+		t.Skip("set UNIC_E2E=1")
+	}
+	const id = "example.mirrorfallback"
+	const repo = "https://github.com/example/demo"
+	ref := strings.Repeat("a", 40)
+	archivePath := "/codeload.github.com/example/demo/tar.gz/" + ref
+	archive := pluginArchive(t, map[string][]byte{
+		"repo/spec.toml": []byte(`manifest_version = 1
+id = "example.mirrorfallback"
+version = "1.0.0"
+api_version = 1
+kind = "lua"
+entry = "main.lua"
+capabilities = ["processor"]
+`),
+		"repo/main.lua": []byte("return { id='example.mirrorfallback', version='1.0.0', api_version=1, capabilities={'processor'}, init=function() end, start=function() end, process=function() end, close=function() end }"),
+	})
+	var mirrorHits, directHits atomic.Int32
+	serve := func(hits *atomic.Int32, interrupted bool) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != archivePath {
+				http.NotFound(w, r)
+				return
+			}
+			hits.Add(1)
+			w.Header().Set("Content-Length", fmt.Sprint(len(archive)))
+			data := archive
+			if interrupted {
+				data = data[:len(data)-4]
+			}
+			_, _ = w.Write(data)
+		}))
+	}
+	mirror := serve(&mirrorHits, true)
+	defer mirror.Close()
+	direct := serve(&directHits, false)
+	defer direct.Close()
+	t.Setenv("UNIC_PLUGIN_MIRROR_URL", mirror.URL)
+	t.Setenv("UNIC_E2E_GITHUB", direct.URL)
+
+	work := shortTemp(t)
+	n := &node{home: filepath.Join(work, "home"), sock: filepath.Join(work, "node.sock")}
+	if err := initializeFixtureProfile(filepath.Join(binDir, "unic"), n.home, n.env()); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"telemetry.enabled", "sync.enabled"} {
+		if out, stderr, err := n.unic("config", "set", key, "false"); err != nil {
+			t.Fatalf("disable %s: %v\n%s\n%s", key, err, out, stderr)
+		}
+	}
+	if out, stderr, err := n.unic("plugin", "install", repo, "--ref", ref); err != nil {
+		t.Fatalf("install failed: %v\n%s\n%s", err, out, stderr)
+	}
+	if out, stderr, err := n.unic("plugin", "list"); err != nil || !strings.Contains(out, id) {
+		t.Fatalf("installed plugin not found: %v\n%s\n%s", err, out, stderr)
+	}
+	if mirrorHits.Load() != 1 || directHits.Load() != 1 {
+		t.Fatalf("expected mirror then origin, got mirror=%d, origin=%d", mirrorHits.Load(), directHits.Load())
+	}
+}
+
 func TestTextToolsInstallation(t *testing.T) {
 	if os.Getenv("UNIC_E2E") == "" {
 		t.Skip("set UNIC_E2E=1")

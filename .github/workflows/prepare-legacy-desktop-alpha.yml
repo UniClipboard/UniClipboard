@@ -139,6 +139,22 @@ jobs:
           name: ${{ job.status == 'success' && format('legacy-native-{0}-{1}', matrix.source_version, matrix.target) || format('legacy-failure-{0}-{1}-{2}', matrix.source_version, matrix.target, github.run_attempt) }}
           path: dist/legacy-native
           if-no-files-found: error
+      - name: Repeat the original Windows x64 uninstall case twice
+        if: github.event_name == 'workflow_dispatch' && matrix.target == 'windows-x86_64' && matrix.source_version == '1.6.2'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          for replay in 1 2; do
+            python e2e/packaging/legacy-alpha-native.py --target windows-x86_64 --source-version 1.6.2 \
+              --legacy-source v1-source --offer dist/legacy-alpha --output "dist/legacy-native-replay/replay-$replay"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always() && github.event_name == 'workflow_dispatch' && matrix.target == 'windows-x86_64' && matrix.source_version == '1.6.2'
+        with:
+          name: legacy-windows-x64-uninstall-replays
+          path: dist/legacy-native-replay
+          if-no-files-found: warn
   stage:
     needs: [sign, native]
     if: inputs.stage

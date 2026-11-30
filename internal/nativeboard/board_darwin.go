@@ -72,7 +72,7 @@ var contentTypes = []struct {
 }{
 	{clip.Text, []string{"public.utf8-plain-text", "public.utf16-plain-text", "public.utf16-external-plain-text", "NSStringPboardType"}},
 	{clip.HTML, []string{"public.html", "NSHTMLPboardType"}},
-	{clip.PNG, []string{"public.png", "public.tiff", "NSTIFFPboardType"}},
+	{clip.PNG, []string{"public.png", "public.tiff", "NSTIFFPboardType", "public.jpeg"}},
 }
 
 func nsBytes(data objc.ID) ([]byte, error) {
@@ -146,16 +146,32 @@ func (b *Board) Read() (snapshot clip.Snapshot, err error) {
 	err = b.use(func(board objc.ID) error {
 		token := changeCount(board)
 		snapshot.CopyID = strconv.FormatUint(token, 10)
+		hasReadableFile := false
 		for _, path := range filePaths(board) {
 			path = filepath.Clean(path)
 			file := clip.File{Name: filepath.Base(path), Path: path}
 			if info, e := os.Stat(path); e == nil {
 				file.Size, file.Directory = info.Size(), info.IsDir()
+				if info.IsDir() {
+					hasReadableFile = true
+				} else if f, oe := os.Open(path); oe == nil {
+					_ = f.Close()
+					hasReadableFile = true
+				}
 			}
 			snapshot.Files = append(snapshot.Files, file)
 		}
+		imagesOnly := len(snapshot.Files) > 0 && !hasReadableFile
+		if imagesOnly {
+			// Sandboxed apps (e.g. WeChat) may put an inaccessible Container file-url
+			// alongside image data; fall back to image formats without syncing filenames as text.
+			snapshot.Files = nil
+		}
 		if len(snapshot.Files) == 0 {
 			for _, format := range contentTypes {
+				if imagesOnly && format.format != clip.PNG {
+					continue
+				}
 				for _, name := range format.types {
 					typ := nsString(name)
 					data := send(board, "dataForType:", typ)

@@ -262,3 +262,132 @@ func TestReadLongPercentEncodedFileURL(t *testing.T) {
 		t.Fatalf("got files %+v, want path=%q size=4", snap.Files, path)
 	}
 }
+
+func TestPasteboardSourceFrontmostAndMarker(t *testing.T) {
+	b := newTestBoard(t)
+	if !appServices() {
+		t.Fatal("ApplicationServices failed to load")
+	}
+
+	if err := b.use(func(board objc.ID) error {
+		ws := send(objc.ID(objc.GetClass("NSWorkspace")), "sharedWorkspace")
+		app := frontmostApplication(ws)
+		if app == 0 {
+			t.Fatal("frontmostApplication returned nil")
+		}
+		if got := goString(send(app, "bundleIdentifier")); got == "" {
+			t.Fatal("frontmostApplication returned empty bundleIdentifier")
+		}
+
+		item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(item, "release")
+		send(item, "setString:forType:", nsString("plain"), nsString("public.utf8-plain-text"))
+		items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+		send(items, "addObject:", item)
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+			t.Fatal("writeObjects failed")
+		}
+
+		_, src := pasteboardSource(board)
+		if src == nil || src.Platform != "darwin" || src.Attribution != "foreground" || src.Identifier == "" {
+			t.Fatalf("foreground pasteboardSource = %+v, want valid darwin foreground source", src)
+		}
+
+		marked := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(marked, "release")
+		send(marked, "setString:forType:", nsString("plain"), nsString("public.utf8-plain-text"))
+		send(marked, "setString:forType:", nsString("com.example.MarkerApp"), nsString("org.nspasteboard.source"))
+		markedItems := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+		send(markedItems, "addObject:", marked)
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), markedItems) {
+			t.Fatal("writeObjects with marker failed")
+		}
+
+		_, src = pasteboardSource(board)
+		if src == nil || src.Platform != "darwin" || src.Attribution != "source_marker" || src.Identifier != "com.example.MarkerApp" {
+			t.Fatalf("marker pasteboardSource = %+v, want source_marker com.example.MarkerApp", src)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestReadInaccessibleFileURLFallsBackToImageOnly(t *testing.T) {
+	b := newTestBoard(t)
+	var rawPNG bytes.Buffer
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	if err := png.Encode(&rawPNG, img); err != nil {
+		t.Fatal(err)
+	}
+	missingPath := filepath.Join(t.TempDir(), "missing.jpg")
+
+	// Inaccessible file-url + image data -> falls back to PNG image.
+	if err := b.use(func(board objc.ID) error {
+		item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(item, "release")
+		send(item, "setString:forType:", nsString("file://localhost"+missingPath), nsString("public.file-url"))
+		raw := rawPNG.Bytes()
+		pngData := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(raw)), uint64(len(raw)))
+		runtime.KeepAlive(raw)
+		send(item, "setData:forType:", pngData, nsString("public.png"))
+		send(item, "setString:forType:", nsString("missing.jpg"), nsString("public.utf8-plain-text"))
+		items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+		send(items, "addObject:", item)
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+			t.Fatal("writeObjects failed")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err := b.Read()
+	if err != nil {
+		t.Fatalf("Read: %v", err)
+	}
+	if len(snap.Files) != 0 {
+		t.Fatalf("got files %+v, want none when file is inaccessible", snap.Files)
+	}
+	if len(snap.Parts) != 1 || snap.Parts[0].Format != "image/png" {
+		t.Fatalf("got parts %+v, want single image/png fallback (and no text)", snap.Parts)
+	}
+
+	// Stat-able but unreadable (EPERM / chmod 0000) file-url + image data -> falls back to PNG image.
+	unreadablePath := filepath.Join(t.TempDir(), "unreadable.jpg")
+	if err := os.WriteFile(unreadablePath, []byte("secret"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.use(func(board objc.ID) error {
+		item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(item, "release")
+		send(item, "setString:forType:", nsString("file://localhost"+unreadablePath), nsString("public.file-url"))
+		raw := rawPNG.Bytes()
+		pngData := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(raw)), uint64(len(raw)))
+		runtime.KeepAlive(raw)
+		send(item, "setData:forType:", pngData, nsString("public.png"))
+		items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+		send(items, "addObject:", item)
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+			t.Fatal("writeObjects failed")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	snap, err = b.Read()
+	if err != nil {
+		t.Fatalf("Read unreadable: %v", err)
+	}
+	if len(snap.Files) != 0 {
+		t.Fatalf("got files %+v, want none when file cannot be opened", snap.Files)
+	}
+	if len(snap.Parts) != 1 || snap.Parts[0].Format != "image/png" {
+		t.Fatalf("got parts %+v, want single image/png fallback for unreadable file", snap.Parts)
+	}
+}

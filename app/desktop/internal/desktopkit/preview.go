@@ -87,6 +87,8 @@ func (k Kit) PreviewFrame(c *ui.Context, p PreviewFrameProps, body func()) ui.El
 		}
 		if p.Kind == PreviewFile {
 			ui.Column(c.Key("body")).Children(inner)
+		} else if p.Kind == PreviewImage {
+			ui.Box(c.Key("body")).Grow(1).MinHeight(0).FillWidth().Center().Children(inner)
 		} else {
 			k.Scroll(c.Key("body")).Grow(1).MinHeight(0).Children(inner)
 		}

@@ -198,6 +198,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		ToolbarLeadingControls: leading, ToolbarTrailing: trailing,
 		HostLeadingWidth: d.hostLeadingW, HostTrailingWidth: d.hostTrailingW,
 		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
+		ToolbarLabel:   d.tr("工具栏"),
 		ToolbarLoading: d.live != nil && d.live.showForegroundLoading(),
 		Sidebar:        func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
 		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: sidebarBadge, DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),

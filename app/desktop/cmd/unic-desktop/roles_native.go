@@ -467,6 +467,7 @@ func runPanel(settings *config.Manager) error {
 				return openMainFromPanel(ctx, dir, socket, action)
 			})
 		})
+		panel.SetPreferredLanguages(mygo.App.PreferredLanguages())
 		panel.SetProfileDir(dir)
 		panel.SetVisibilityCallback(func(visible bool) {
 			if visible {

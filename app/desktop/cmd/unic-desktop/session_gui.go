@@ -56,6 +56,14 @@ const (
 	setupWindowHeight = 540
 )
 
+func resolvedDesktopLanguage(configured string) string {
+	return i18n.ResolveLanguage(configured, mygo.App.PreferredLanguages())
+}
+
+func (s *desktopSession) currentLanguage() string {
+	return resolvedDesktopLanguage(s.settings.Current().Desktop.Language)
+}
+
 func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale float32, dark bool) {
 	if runtime.GOOS != "linux" || s.windowFrame || s.g == nil || s.g.win == nil {
 		return
@@ -64,7 +72,7 @@ func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale floa
 }
 
 func (s *desktopSession) showSetup(migrationOnly bool) {
-	s.setup = setupui.New(s.flow, s.settings.Current().Desktop.Language, migrationOnly, s.start)
+	s.setup = setupui.New(s.flow, s.currentLanguage(), migrationOnly, s.start)
 	s.setup.SetWindowChrome(s.leadingWindowControls, func(c *ui.Context, root ui.Element) {
 		s.decorateRoot(c, root, 1, c.Theme().Dark)
 	})
@@ -84,7 +92,7 @@ func (s *desktopSession) view(c *ui.Context) {
 		s.runtime.screen.View(c)
 		return
 	}
-	lang := s.settings.Current().Desktop.Language
+	lang := s.currentLanguage()
 	k := desktopkit.For(c.Theme().Dark)
 	k.UiRoot(c, func() {
 		ui.Column(c).Fill().Padding(40).Gap(12).Center().Children(func() {
@@ -135,9 +143,10 @@ func (s *desktopSession) start() {
 			s.setup = nil
 			ctx, cancel := context.WithCancel(s.ctx)
 			screen := desktopui.NewDesktop(ctx, s.g.c)
+			screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
 			bindStorageActions(screen, s.dir)
-			bindDesktopDiagnostics(screen, s.dir, s.g.c, func() string { return s.settings.Current().Desktop.Language })
-			bindBackupActions(screen, func() string { return s.settings.Current().Desktop.Language })
+			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
+			bindBackupActions(screen, s.currentLanguage)
 			bindDesktopShortcutPermissions(screen)
 			bindDesktopNotifications(screen, s.dir)
 			bindCLIInstallActions(screen)
@@ -280,7 +289,7 @@ func (s *desktopSession) startFailed() {
 	if s.setup != nil {
 		s.setup.EnterFailed(s.message)
 	} else {
-		lang := s.settings.Current().Desktop.Language
+		lang := s.currentLanguage()
 		s.toasts.Error(i18n.Translate(lang, s.message), desktopkit.ToastOptions{
 			ID:       "startup-error",
 			Duration: desktopkit.ToastPersistent,
@@ -375,14 +384,14 @@ func (s *desktopSession) migrate() {
 			}
 			if err != nil {
 				msg := "无法停止当前后台服务。请退出独立服务后重试迁移。"
-				s.runtime.screen.ShowErrorToast(i18n.Translate(s.settings.Current().Desktop.Language, msg))
+				s.runtime.screen.ShowErrorToast(i18n.Translate(s.currentLanguage(), msg))
 				s.g.win.Invalidate()
 				return
 			}
 			flow, flowErr := setupflow.Open(s.dir)
 			if flowErr != nil {
 				msg := "无法读取引导状态。请重试。"
-				s.runtime.screen.ShowErrorToast(i18n.Translate(s.settings.Current().Desktop.Language, msg))
+				s.runtime.screen.ShowErrorToast(i18n.Translate(s.currentLanguage(), msg))
 				s.g.win.Invalidate()
 				return
 			}

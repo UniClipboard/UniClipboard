@@ -148,7 +148,7 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 
 				tt := ui.NewTesterWith(d.view, width, 480, ui.TesterOptions{Dark: theme == "dark"})
 				tt.SetScale(2)
-				assertToolbarNoOverlap(t, tt, "全部", float32(width))
+				assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 				if width == 600 {
 					saveOptionalCapture(t, tt, "win-600-"+theme+"-idle-4cmds")
 					// In narrow mode, search starts collapsed as a button trigger (not combobox).
@@ -165,7 +165,7 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 					// Open single-pane detail view (adds Back icon button) and verify still zero overlap.
 					d.detailOpen = true
 					tt.Frame()
-					assertToolbarNoOverlap(t, tt, "全部", float32(width))
+					assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 					saveOptionalCapture(t, tt, "win-600-"+theme+"-detail-back")
 					d.detailOpen = false
 					tt.Frame()
@@ -182,7 +182,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	tt.SetScale(2)
 
 	// 1. Starts in Narrow Idle: search trigger button visible, commands visible, zero overlap.
-	assertToolbarNoOverlap(t, tt, "全部", 600)
+	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	if _, ok := tt.AccessByRole(ui.RoleButton, "搜索历史"); !ok {
 		t.Fatal("expected search trigger button at 600px Windows idle")
 	}
@@ -192,7 +192,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Advance(200 * time.Millisecond)
-	assertToolbarNoOverlap(t, tt, "全部", 600)
+	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	saveOptionalCapture(t, tt, "win-600-dark-takeover")
 	input, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
 	if !ok {
@@ -248,7 +248,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.query != "HTTP 服务示例" || d.kind != "代码" {
 		t.Fatalf("collapsing narrow takeover lost active search/filter: query=%q kind=%q", d.query, d.kind)
 	}
-	assertToolbarNoOverlap(t, tt, "全部", 600)
+	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	saveOptionalCapture(t, tt, "win-600-dark-active-pill")
 	// Commands (list/grid, pin, more) are immediately reachable while search/filter stays active!
 	if _, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); !ok {
@@ -278,7 +278,7 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	if d.narrowSearchOpen {
 		t.Fatal("second Escape on empty search should collapse takeover")
 	}
-	assertToolbarNoOverlap(t, tt, "全部", 600)
+	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 
 	// 7. Re-enter takeover, type query, click a list item (blur): collapses takeover while preserving query!
 	if err := tt.Click("搜索历史"); err != nil {
@@ -327,7 +327,7 @@ func TestNarrowTitlebarUltraNarrowZoomOverflow(t *testing.T) {
 	// Zoom to 150% on a 600px window -> scaled width = 400 -> availW ~ 232 < ToolbarUltraNarrowWidth (360).
 	d.zoomStep = 5
 	tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
-	assertToolbarNoOverlapScaled(t, tt, "全部", 600, zoomScale(d.zoomStep))
+	assertToolbarNoOverlapScaled(t, tt, "工具栏", 600, zoomScale(d.zoomStep))
 	// Secondary commands fold into "更多操作" so nothing overflows.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); ok {
 		t.Fatal("expected 切换收藏 folded into overflow menu in ultra-narrow zoomed toolbar")
@@ -367,7 +367,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 			tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
 			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 			tt.SetScale(2)
-			assertToolbarNoOverlap(t, tt, "全部", 600)
+			assertToolbarNoOverlap(t, tt, "工具栏", 600)
 			if _, ok := tt.AccessByRole(ui.RoleButton, "搜索历史"); !ok {
 				t.Fatal("expected narrow search trigger on 600px macOS integrated titlebar")
 			}
@@ -375,7 +375,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Advance(200 * time.Millisecond)
-			assertToolbarNoOverlap(t, tt, "全部", 600)
+			assertToolbarNoOverlap(t, tt, "工具栏", 600)
 			saveOptionalCapture(t, tt, "mac-600-dark-takeover")
 			searchBox, ok := tt.AccessByRole(ui.RoleSearch, "")
 			if !ok || searchBox.Bounds.X < 120 || searchBox.Bounds.W < 360 {
@@ -417,7 +417,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 			if _, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
 				t.Fatalf("width=%d expected inline search combobox beside docked sidebar", width)
 			}
-			assertToolbarNoOverlap(t, tt, "全部", float32(width))
+			assertToolbarNoOverlap(t, tt, "工具栏", float32(width))
 			if width == 900 || width == 1000 {
 				saveOptionalCapture(t, tt, "sidebar-win-"+wLabel+"-dark")
 			}
@@ -437,7 +437,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if _, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史"); !ok {
 					t.Fatal("macOS 900 DIP expected inline search combobox")
 				}
-				assertToolbarNoOverlap(t, tt, "全部", 900)
+				assertToolbarNoOverlap(t, tt, "工具栏", 900)
 				saveOptionalCapture(t, tt, "sidebar-mac-0900-"+theme)
 			})
 		}
@@ -458,7 +458,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 		if !d.compact || !d.sidebarHidden {
 			t.Fatalf("899 DIP should collapse sidebar to overlay: compact=%v hidden=%v", d.compact, d.sidebarHidden)
 		}
-		assertToolbarNoOverlap(t, tt, "全部", 899)
+		assertToolbarNoOverlap(t, tt, "工具栏", 899)
 		saveOptionalCapture(t, tt, "sidebar-win-0899-overlay-collapsed-dark")
 
 		// Clicking the sidebar toggle in overlay mode opens the overlay drawer over content.
@@ -530,7 +530,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 					t.Fatalf("%s clicking toggle did not open overlay sidebar", tc.name)
 				}
 				// Verify M5 depth recede scales down the main canvas (matching the grid detail drawer).
-				bar, ok := tt.AccessByRole(ui.RoleToolbar, "全部")
+				bar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 				if !ok || bar.Bounds.W >= float32(tc.width)-2 {
 					t.Fatalf("%s expected main canvas to recede/scale down behind overlay sidebar: bar=%+v width=%d", tc.name, bar.Bounds, tc.width)
 				}
@@ -555,7 +555,7 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if !d.sidebarHidden {
 					t.Fatalf("%s Escape did not close overlay sidebar", tc.name)
 				}
-				barAfter, ok := tt.AccessByRole(ui.RoleToolbar, "全部")
+				barAfter, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 				if !ok || barAfter.Bounds.W < float32(tc.width)-0.5 {
 					t.Fatalf("%s main canvas did not restore full width after overlay closed: bar=%+v width=%d", tc.name, barAfter.Bounds, tc.width)
 				}

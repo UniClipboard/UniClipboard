@@ -65,7 +65,7 @@ func scenarioToolbarAlignment(t *testing.T) {
 							t.Fatal("pin missing")
 						}
 						results[name] = map[string]ui.Rect{"pin": pin.Bounds}
-						bar, ok := tt.AccessByRole(ui.RoleToolbar, "全部")
+						bar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 						if !ok {
 							t.Fatal("toolbar missing")
 						}

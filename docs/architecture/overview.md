@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 74513c0780d05d81e1bf97ae827ea97de7d13fd0
+verified: aeeb4c8ac026ba4450ba8fb64bad737eaf46b1c2
 ---
 # 仓库布局与依赖边界
 
@@ -127,7 +127,7 @@ Notification settings place the permission status pill and a subtle refresh acti
 
 ### Desktop languages
 
-The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). General settings provides a language selector with native language names. The default is Simplified Chinese; an empty stored language also selects it. Unsupported nonempty language codes fail configuration validation.
+The shared desktop composition supports Simplified Chinese (`zh-CN`), English (`en`), Japanese (`ja`), Brazilian Portuguese (`pt-BR`) and Russian (`ru`). General settings provides a language selector with native language names. When `desktop.language` is empty or unset, the desktop chooses the first supported language matching the OS preferred languages (`mygo.App.PreferredLanguages()`), falling back to `en` when the OS list contains no supported language (or `zh-CN` when no OS language list is available, such as headless tests). Unsupported nonempty language codes fail configuration validation.
 
 `desktop.language` persists through the existing revision-checked configuration API. A successful save updates the main window and quick panel through the normal configuration refresh, without a process restart. The tray watches the same file to rebuild its labels. Device notifications use the current configured language. The demo keeps its selection in memory.
 

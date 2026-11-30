@@ -32,10 +32,14 @@ final class KeyboardRailView: UIView {
     selectedFilter: KeyboardCategoryFilter,
     pinnedCount: Int,
     syncState: SyncIndicatorState,
+    hasFullAccess: Bool,
     strings: KeyboardStrings
   ) {
     self.selectedFilter = selectedFilter
     self.syncState = syncState
+    filterButtons[.image]?.isHidden = !hasFullAccess
+    separator.isHidden = !hasFullAccess
+    refreshButton.isHidden = !hasFullAccess
 
     filterButtons[.all]?.configure(
       symbol: "square.grid.2x2",

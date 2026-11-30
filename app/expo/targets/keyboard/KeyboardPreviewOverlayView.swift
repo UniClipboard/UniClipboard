@@ -30,7 +30,7 @@ final class KeyboardPreviewOverlayView: UIView {
   @available(*, unavailable)
   required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-  func present(item: KeyboardClipItem, image: UIImage?, strings: KeyboardStrings) {
+  func present(item: KeyboardClipItem, image: UIImage?, allowsPinning: Bool, strings: KeyboardStrings) {
     currentItem = item
     metaLabel.text = "\(item.deviceName) · \(strings.relativeTime(fromMs: item.createdAtMs))"
     pinnedBadge.isHidden = !item.pinned
@@ -60,6 +60,7 @@ final class KeyboardPreviewOverlayView: UIView {
       )
     }
 
+    pinButton.isHidden = !allowsPinning
     pinButton.setTitle(" \(item.pinned ? strings.unpin : strings.pin)", for: .normal)
     pinButton.setImage(
       UIImage(systemName: item.pinned ? "pin.slash" : "pin", withConfiguration: UIImage.SymbolConfiguration(pointSize: 12.5, weight: .semibold)),

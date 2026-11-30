@@ -237,6 +237,9 @@ actions and streaming file commits. When the native `UnicEngine` module is not
 loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
 and retains the in-memory `src/shell` presentation with explicit unavailable notices.
 
+Without Full Access, the iOS Keyboard Extension reads text and links from the
+local App Group snapshot and inserts them through the active text input.
+Full Access enables image clipboard actions, changes to pins, and live sync.
 The iOS Keyboard Extension places its dismiss button immediately after Delete
 in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width

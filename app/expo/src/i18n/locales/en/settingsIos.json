@@ -12,25 +12,25 @@
     },
     "hero": {
       "title": "Your clips, where you type",
-      "description": "The Unic keyboard shows what you copied on your other devices. Tap a clip to paste it into any app."
+      "description": "Use the Unic keyboard to insert text and links from your clipboard history in other apps."
     },
     "almostThere": {
-      "title": "Almost there",
-      "description": "Unic keyboard is added. Turn on Full Access so it can show your clips."
+      "title": "Keyboard added",
+      "description": "You can insert saved text and links now. Turn on Full Access to sync while the keyboard is open."
     },
     "ready": {
       "title": "Ready",
       "description": "On, with Full Access"
     },
     "setup": {
-      "title": "Set up · {{done}} of 3",
+      "title": "Live sync setup · {{done}} of 3",
       "add": {
         "title": "Add Unic keyboard",
         "subtitle": "Settings › Apps › Unic › Keyboards"
       },
       "fullAccess": {
         "title": "Allow Full Access",
-        "subtitle": "So it can show your synced clips",
+        "subtitle": "Optional for inserting saved text and links",
         "path": "Keyboards › Unic › Allow Full Access",
         "readsOnly": "Reads and syncs the clipboard only while open; never logs keystrokes",
         "sendsOnly": "Sends only to devices in your space",
@@ -42,7 +42,7 @@
         "instructions": "Tap the field, then press and hold the globe key and choose Unic.",
         "placeholder": "Tap to bring up the keyboard",
         "detected": "Detected, with Full Access. You're all set.",
-        "stillOffHint": "If the keyboard shows “Full Access Required” instead, Full Access is still off."
+        "stillOffHint": "Saved text and links work with Full Access off."
       }
     },
     "openSettings": "Open iOS Settings",
@@ -57,7 +57,7 @@
     "sync": {
       "title": "Live Sync",
       "autoCapture": "Auto-sync system clipboard",
-      "footer": "While the Unic keyboard is open, automatically reads text and images from the system clipboard and sends them to your devices. Incoming clips refresh the list and copy to your clipboard. Keystrokes are never logged.",
+      "footer": "Live sync requires Full Access. While open, the Unic keyboard automatically reads text and images from the system clipboard and sends them to your devices. Incoming clips refresh the list and copy to your clipboard. Unic never logs keystrokes.",
       "pastePermissionTitle": "Avoid Paste Prompts",
       "pastePermissionSubtitle": "Settings › Unic › Paste from Other Apps › Allow"
     },

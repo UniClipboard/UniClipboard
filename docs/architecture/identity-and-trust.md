@@ -45,7 +45,7 @@ paths:
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
   - plugin/serve_peer.go
-verified: 7e40f70944441fb49a33f240f46d05702b3e39c6
+verified: 5902aef3aaaf396f7642fde14c05d465f7be84f3
 ---
 # 设备身份、信任与配对
 
@@ -142,9 +142,9 @@ The mobile device list and details use the same pixel-cat mapping. Known pairing
 
 ### Pairing cat traits
 
-Desktop and mobile derive six traits from a pairing fingerprint: ears, eyes, mouth, tail, accessory, and coat. The coat takes the next two bits of the same digest, after the first ten bits that select the original five traits. The values in order are solid black, orange tabby, black and white, and calico. Pairing fingerprint panels show the coat name and include it in the accessible image description. The same mapping also selects the coat for device avatars. The local device avatar derives its traits from a separate digest of its DeviceID.
+Desktop and mobile derive six traits from a pairing fingerprint: ears, eyes, mouth, tail, accessory, and coat. The first ten digest bits select the five shape and accessory traits. Bits 11 and 12 retain the low two bits of the coat index. Bit 13 supplies the high bit. The eight coats in order are solid black, orange tabby, black and white, calico, silver tabby, cream, tortoiseshell, and colorpoint. Pairing fingerprint panels show the coat name and include it in the accessible image description. The same mapping also selects the coat for device avatars. The local device avatar derives its traits from a separate digest of its DeviceID.
 
-The cat can help spot differences when both clients use the same presentation. Older clients show a fixed orange coat. Compare all eight groups of the complete fingerprint before approving, including when the cats look the same or client versions differ. The six visual traits yield 4,096 combinations and can collide.
+The cat can help spot differences when both clients use the same presentation. Clients with the four-coat mapping display the coat selected by bits 11 and 12. Earlier clients use a fixed orange coat. Compare all eight groups of the complete fingerprint before approving, including when the cats look the same or client versions differ. The six visual traits yield 8,192 combinations and can collide.
 
 ## Automatic peer reconnection
 

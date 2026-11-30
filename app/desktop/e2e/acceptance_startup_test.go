@@ -652,13 +652,15 @@ func scenarioStartupProcesses(t *testing.T) {
 	desktopOwned := instance(c, func(v servicelifecycle.Instance) bool { return v.Mode == servicelifecycle.ModeDesktop })
 	cliAutostart(home, "enable")
 	success(home, "unicd", "--login", home)
+	must(t, os.WriteFile(rejectVerification, nil, 0600))
 	quit(fallback)
+	must(t, os.Remove(rejectVerification))
 	instance(c, func(v servicelifecycle.Instance) bool {
 		return v.Mode == servicelifecycle.ModeStandalone && v.ID == desktopOwned.ID && v.PID == desktopOwned.PID
 	})
 	cliAutostart(home, "disable")
 	stopService(c, desktopOwned.ID)
-	checks = append(checks, "enabling login after Desktop acquired the profile retains the same generation at Desktop Quit")
+	checks = append(checks, "the login entry's reuse receipt retains the same Desktop-owned generation when registration cannot be inspected at Quit")
 	fallback = launch(home, "owner", "--acquire")
 	instance(c, func(v servicelifecycle.Instance) bool { return v.Mode == servicelifecycle.ModeDesktop })
 	eventually(t, func() bool {

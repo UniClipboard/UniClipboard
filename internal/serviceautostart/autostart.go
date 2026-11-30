@@ -71,6 +71,20 @@ func Uninstall(ctx context.Context, dir string) error {
 	return manager.uninstall(ctx, dir)
 }
 
+const reuseFile = "unicd-login-instance"
+
+// RecordReuse acknowledges that the login entry found this Desktop-owned
+// generation. Callers serialize this receipt with Desktop exit.
+func RecordReuse(dir, instanceID string) error {
+	return writeEntry(filepath.Join(dir, reuseFile), []byte(instanceID))
+}
+
+// Reused reports whether the login entry acknowledged this exact generation.
+func Reused(dir, instanceID string) bool {
+	raw, err := readEntry(filepath.Join(dir, reuseFile))
+	return err == nil && string(raw) == instanceID
+}
+
 // readEntry only reads a regular file at the exact owned path.
 func readEntry(path string) ([]byte, error) {
 	info, err := os.Lstat(path)

@@ -21,6 +21,7 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
@@ -96,9 +97,18 @@ func acquireLoginService(startup context.Context, dir, sock string) (func(), err
 			return false, errors.New("local service belongs to a different profile")
 		}
 		switch instance.Mode {
-		case servicelifecycle.ModeStandalone, servicelifecycle.ModeDesktop:
+		case servicelifecycle.ModeStandalone:
 			exists = !instance.Retiring
 			return exists, nil
+		case servicelifecycle.ModeDesktop:
+			if instance.Retiring {
+				return false, nil
+			}
+			if err := serviceautostart.RecordReuse(dir, instance.ID); err != nil {
+				return false, errors.New("cannot record reuse of the desktop-owned service")
+			}
+			exists = true
+			return true, nil
 		case servicelifecycle.ModeCLITemporary:
 			return false, nil
 		default:

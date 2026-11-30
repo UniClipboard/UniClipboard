@@ -79,7 +79,8 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 			// When the CLI login entry is enabled, Desktop can be the first
 			// launcher. Start a standalone service so that a later login
 			// entry can share it and Desktop Quit leaves it running.
-			process, startErr := startProcess(startupCtx, dir, socket, executable, !cliLoginEnabled(startupCtx, dir, socket))
+			enabled, _ := cliLoginEnabled(startupCtx, dir, socket)
+			process, startErr := startProcess(startupCtx, dir, socket, executable, !enabled)
 			var exit *exec.ExitError
 			if !errors.As(startErr, &exit) || exit.ExitCode() != servicelifecycle.ExitDirectoryInUse {
 				return process, startErr
@@ -97,14 +98,14 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 	}
 }
 
-func cliLoginEnabled(ctx context.Context, dir, socket string) bool {
+func cliLoginEnabled(ctx context.Context, dir, socket string) (bool, error) {
 	if socket != filepath.Join(dir, "unic.sock") {
-		return false
+		return false, nil
 	}
 	check, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	registration, err := serviceautostart.Inspect(check, dir)
-	return err == nil && registration.Enabled
+	return registration.Enabled, err
 }
 
 // Start serializes launcher transitions for one state directory.
@@ -250,7 +251,8 @@ func (p *Process) StopOnExit(ctx context.Context) error {
 		return err
 	}
 	defer unlock()
-	if cliLoginEnabled(ctx, p.instance.Directory, p.socket) {
+	enabled, err := cliLoginEnabled(ctx, p.instance.Directory, p.socket)
+	if enabled || (err != nil && serviceautostart.Reused(p.instance.Directory, p.instance.ID)) {
 		return p.Detach(ctx)
 	}
 	return p.Stop()

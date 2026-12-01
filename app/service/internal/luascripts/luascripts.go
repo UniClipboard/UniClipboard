@@ -266,10 +266,15 @@ func Specs(root string, enabled []string, settings func(id string) (onError stri
 	for _, id := range enabled {
 		s, ok := found[id]
 		if !ok {
-			for _, err := range errs { // a broken directory may be the one asked for
-				return nil, nil, fmt.Errorf("plugin %q is not usable: %w", id, err)
+			if err, bad := errs[id]; bad {
+				return nil, nil, pluginUnavailableError{id: id, err: err}
 			}
-			return nil, nil, fmt.Errorf("plugin %q is not installed", id)
+			for _, key := range sortedErrKeys(errs) {
+				if !ValidID(key) { // a broken local directory may be the one asked for
+					return nil, nil, pluginUnavailableError{id: id, err: errs[key]}
+				}
+			}
+			return nil, nil, pluginUnavailableError{id: id}
 		}
 		loaded[id] = s
 		m := s.Manifest

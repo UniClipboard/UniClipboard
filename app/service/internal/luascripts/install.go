@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -422,8 +421,8 @@ func readInstalled(dir, id string, pin installedPlugin) (Script, error) {
 			return Script{}, errors.New("installed Lua source digest mismatch")
 		}
 	} else {
-		if pin.GOOS != runtime.GOOS || pin.GOARCH != runtime.GOARCH {
-			return Script{}, fmt.Errorf("plugin %s was installed for another platform", id)
+		if !compatiblePlatform(pin.GOOS, pin.GOARCH) {
+			return Script{}, platformMismatchError{id: id}
 		}
 		if fi, err := os.Lstat(s.Executable()); err != nil || !fi.Mode().IsRegular() || fi.Size() > archiveLimit {
 			return Script{}, errors.New("installed Go plugin executable unavailable")

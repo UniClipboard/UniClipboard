@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: Release channel for GitHub Release
+        description: Release channel for GitHub Release and FlareRelease
         type: choice
         options: [alpha, stable]
         default: alpha
       publish:
-        description: Upload to TestFlight and publish the IPA to GitHub Releases
+        description: Upload to TestFlight, register in FlareRelease, and publish the IPA to GitHub Releases
         type: boolean
         default: false
       expected_source:
@@ -266,7 +266,7 @@ jobs:
           if-no-files-found: error
 
   deliver:
-    name: Publish GitHub Release
+    name: Register FlareRelease and publish GitHub Release
     needs: [build, testflight-notes]
     if: inputs.publish
     runs-on: ubuntu-24.04
@@ -288,17 +288,34 @@ jobs:
           path: dist/candidate
       - name: Verify candidate checksums
         run: (cd dist/candidate && sha256sum -c SHA256SUMS)
+      - name: Register iOS build with FlareRelease
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
+          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL || 'https://release-admin.uniclipboard.app' }}
+          CHANNEL: ${{ inputs.channel }}
+          RELEASE_SOURCE: github-actions:${{ github.repository }}:${{ github.run_id }}
+        run: |
+          python3 -B tools/release/ios_release.py register \
+            --candidate dist/candidate/candidate.json \
+            --admin "$RELEASE_ADMIN" \
+            --channel "$CHANNEL" \
+            --source "$RELEASE_SOURCE" \
+            --receipt dist/flarerelease-receipt.json
       - name: Publish signed IPA
         env:
           GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel }}
         run: |
-          python3 -B tools/release/ios_release.py \
+          python3 -B tools/release/ios_release.py github \
             --candidate dist/candidate/candidate.json \
             --receipt dist/github-receipt.json \
             --channel "$CHANNEL"
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: mobile-ios-delivery-receipt-attempt-${{ github.run_attempt }}
-          path: dist/github-receipt.json
-          if-no-files-found: error
+          path: |
+            dist/flarerelease-receipt.json
+            dist/github-receipt.json
+          if-no-files-found: warn

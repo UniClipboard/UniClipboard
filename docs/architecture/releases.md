@@ -116,14 +116,23 @@ the two Markdown bodies with section-heading markers removed. Its receipt
 records the App Store Connect build ID and the text digest for each language.
 The App Store Connect key needs permission to edit TestFlight build metadata.
 
-After TestFlight processing and notes verification, the GitHub delivery job
-checks the original candidate and points `ios/v<version>-build.<build>` at its
-source commit. It stages a GitHub Release draft with the signed IPA and uses
-the English and Simplified Chinese Markdown from that commit for the release
-body. The job verifies the IPA attachment before publishing. `alpha` creates
-a prerelease. `stable` creates a regular release and marks it as latest. The
-delivery receipt records the tag, source commit, channel, and IPA digest.
-Retry failed TestFlight notes or GitHub delivery jobs with the original build
+After TestFlight processing and notes verification, the `Production` delivery
+job checks the original candidate and first registers the numbered iOS build in
+FlareRelease (`POST /api/releases/register` under `product-version-build-v1`,
+without `artifacts`, using the committed English and Simplified Chinese bodies
+with section-heading markers removed and `github-actions:<repo>:<run_id>` as
+`source`). Registration checks both FlareRelease contracts, retries transient
+TestFlight visibility (`Expected exactly one TestFlight build ... found 0`),
+`429`, `5xx`, and network errors with bounded backoff while failing fast on
+auth/configuration errors (`401`/`403` or unconfigured TestFlight integration),
+and leaves the build in `Ready` state for manual channel promotion. It then
+points `ios/v<version>-build.<build>` at the source commit, stages a GitHub
+Release draft with the signed IPA and the English and Simplified Chinese
+Markdown from that commit, and verifies the IPA attachment before publishing.
+`alpha` creates a prerelease. `stable` creates a regular release and marks it as
+latest. Delivery receipts record the FlareRelease registration ID and attempts
+as well as the GitHub tag, source commit, channel, and IPA digest.
+Retry failed TestFlight notes or delivery jobs with the original build
 artifact. TestFlight availability, submission for review, and App Store
 publication have their own acceptance states.
 
@@ -414,7 +423,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

@@ -61,7 +61,8 @@
     "extensions": "Extensions & permissions",
     "privacy": "Privacy",
     "diagnostics": "Diagnostic logs",
-    "support": "Support"
+    "support": "Support",
+    "useOnDesktop": "Use on desktop"
   },
   "hub": {
     "clipboardSync": {
@@ -91,7 +92,8 @@
       "privacy": "Anonymous usage data",
       "diagnostics": "Record and export logs for bug reports",
       "theme": "Light, dark or match the system",
-      "language": "Switch the app language instantly"
+      "language": "Switch the app language instantly",
+      "useOnDesktop": "Windows, macOS and Linux install guide"
     }
   },
   "ios": {

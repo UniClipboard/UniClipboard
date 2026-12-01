@@ -9,10 +9,13 @@ import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppLanguage } from '@/i18n/useAppLanguage';
+import { resolvePreference } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
 import { useCloudStore } from '@/stores/cloudStore';
 import {
   IconToggleRow,
+  SettingsLinkRow,
   SettingsNavRow,
   SettingsPickerRow,
   settingsTileColors,
@@ -90,6 +93,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
   ];
 
   const maxHistoryItems = state.settings?.history.max_items ?? 0;
+  const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
 
   return (
     <IosSheetPage tabRoot title={t('home:nav.settings')}>
@@ -245,8 +249,15 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
           />
         </Section>
 
-        {/* ── 支持（对齐 v1 第四组：诊断日志） ── */}
+        {/* ── 支持（在电脑使用 / 诊断日志） ── */}
         <Section header={<SwiftUIText>{t('settings:category.support')}</SwiftUIText>}>
+          <SettingsLinkRow
+            testID="use-on-desktop"
+            destination={desktopInstallUrl}
+            icon="laptopcomputer"
+            iconColor={settingsTileColors.teal}
+            title={t('settings:category.useOnDesktop')}
+          />
           <SettingsNavRow
             testID="diagnostics"
             icon="waveform.path.ecg"

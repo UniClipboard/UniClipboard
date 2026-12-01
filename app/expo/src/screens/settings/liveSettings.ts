@@ -4,11 +4,14 @@ import { Alert, Linking } from "react-native";
 import { nativeApplicationVersion } from "expo-application";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
+import { openWebLink } from "@/engine/historyActions";
 import { useEngineStore } from "@/engine/store";
 import type { EngineSettings } from "@/engine/types";
 import { useTheme } from "@/hooks/useTheme";
+import { resolvePreference } from "@/i18n/languages";
 import { useAppLanguage } from "@/i18n/useAppLanguage";
 import { cloudStatusLabel } from "@/lib/cloudAuth";
+import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
 import type { SettingsSubSection } from "@/navigation/AppNavigator.types";
 import type { ShellGroup, ShellRow } from "@/shell/settings";
 import { useCloudStore } from "@/stores/cloudStore";
@@ -92,6 +95,7 @@ export function useLiveSettingGroups(
   };
   const nav = (id: SettingsSubSection, title = t(`settings:category.${id}`)): ShellRow =>
     ({ id, title, onPress: () => open(id) });
+  const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
 
   if (page === "root") return [
     {
@@ -143,6 +147,11 @@ export function useLiveSettingGroups(
       nav("network"),
       ...(supportsBackgroundSync ? [nav("background")] : []),
       nav("clipboard", t("settings:ios.extensions.clipboardAccess")),
+      {
+        id: "use-on-desktop",
+        title: t("settings:category.useOnDesktop"),
+        onPress: () => void openWebLink(desktopInstallUrl).catch(() => {}),
+      },
       nav("diagnostics"),
     ] },
     { title: t("settings:general.sectionTitle"), rows: [

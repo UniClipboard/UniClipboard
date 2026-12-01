@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
+import { openWebLink } from '@/engine/historyActions';
 import { unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { BackgroundSyncStatus } from '@/engine/types';
@@ -26,9 +27,11 @@ import { useAppLanguage } from '@/i18n/useAppLanguage';
 import {
   LANGUAGE_NATIVE_NAMES,
   SUPPORTED_LANGUAGES,
+  resolvePreference,
   type LanguagePreference,
 } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
 import type { RootStackParamList, SettingsSubSection } from '@/navigation/AppNavigator.types';
 import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useCloudStore } from '@/stores/cloudStore';
@@ -53,6 +56,7 @@ const ICONS = {
   language: require('../assets/icons/public.xml'),
   storage: require('../assets/icons/storage.xml'),
   network: require('../assets/icons/wifi.xml'),
+  desktop: require('../assets/icons/devices.xml'),
   diagnostics: require('../assets/icons/description.xml'),
   privacy: require('../assets/icons/privacy_tip.xml'),
   about: require('../assets/icons/info.xml'),
@@ -192,6 +196,7 @@ export function SettingsScreen() {
     : undefined;
 
   const versionText = nativeApplicationVersion ?? '0.0.0';
+  const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
 
   const themeOptions: { label: string; value: ThemeMode }[] = [
     { label: t('settings:appearance.mode.system'), value: 'auto' },
@@ -397,8 +402,17 @@ export function SettingsScreen() {
             />
           </SettingsSectionItem>
 
-          {/* ── 支持（对齐原仓库第三组：诊断日志） ── */}
+          {/* ── 支持（在电脑使用 / 诊断日志） ── */}
           <SettingsSectionItem variant="grouped" title={t('settings:category.support')}>
+            <SettingsListRow
+              key="use-on-desktop"
+              testID="use-on-desktop"
+              icon={ICONS.desktop}
+              title={t('settings:category.useOnDesktop')}
+              description={t('settings:hub.summary.useOnDesktop')}
+              trailing="external"
+              onPress={() => void openWebLink(desktopInstallUrl).catch(() => {})}
+            />
             <HubRow
               key="diagnostics"
               section="diagnostics"

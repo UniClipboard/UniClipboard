@@ -363,37 +363,12 @@ func SeedProfile(ctx context.Context, p *Profile, fixtureDir string, manifest *M
 	}
 
 	res := &SeedResult{}
-	for _, t := range manifest.Texts {
-		if err := p.sendExpectCommit(ctx, strings.NewReader(t.Content), "send", "--to", "all", "--json"); err != nil {
-			return nil, fmt.Errorf("seed text %d: %w", t.Index, err)
+	if manifest.Preset == PresetStartup10K {
+		if err := seedStartupHistory(ctx, p, fixtureDir, manifest, res); err != nil {
+			return nil, err
 		}
-		res.SeededTexts++
-	}
-	for _, f := range manifest.Files {
-		abs := filepath.Join(fixtureDir, filepath.FromSlash(f.RelativePath))
-		if err := p.sendExpectCommit(ctx, nil, "send", "--to", "all", "-f", "--json", abs); err != nil {
-			return nil, fmt.Errorf("seed file %d: %w", f.Index, err)
-		}
-		res.SeededFiles++
-	}
-	// Seed images last so newest history entries (@1..@N) include 2K PNG previews
-	// for immediate Quick Panel and GUI selection benchmarks.
-	for _, img := range manifest.Images {
-		abs := filepath.Join(fixtureDir, filepath.FromSlash(img.RelativePath))
-		if err := p.sendExpectCommit(ctx, nil, "send", "--to", "all", "--png", abs, "--json"); err != nil {
-			return nil, fmt.Errorf("seed image %d: %w", img.Index, err)
-		}
-		res.SeededImages++
-	}
-
-	expected := manifest.ExpectedCount()
-	count, err := p.HistoryCount(ctx, max(expected+50, 200))
-	if err != nil {
-		return nil, fmt.Errorf("verify seeded history count: %w", err)
-	}
-	res.HistoryCount = count
-	if count != expected {
-		return nil, fmt.Errorf("seeded history count mismatch: got %d, want %d", count, expected)
+	} else if err := seedHistoryViaCLI(ctx, p, fixtureDir, manifest, res); err != nil {
+		return nil, err
 	}
 
 	if keepDaemon {
@@ -410,6 +385,42 @@ func SeedProfile(ctx context.Context, p *Profile, fixtureDir string, manifest *M
 	}
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res, nil
+}
+
+func seedHistoryViaCLI(ctx context.Context, p *Profile, fixtureDir string, manifest *Manifest, res *SeedResult) error {
+	for _, t := range manifest.Texts {
+		if err := p.sendExpectCommit(ctx, strings.NewReader(t.Content), "send", "--to", "all", "--json"); err != nil {
+			return fmt.Errorf("seed text %d: %w", t.Index, err)
+		}
+		res.SeededTexts++
+	}
+	for _, f := range manifest.Files {
+		abs := filepath.Join(fixtureDir, filepath.FromSlash(f.RelativePath))
+		if err := p.sendExpectCommit(ctx, nil, "send", "--to", "all", "-f", "--json", abs); err != nil {
+			return fmt.Errorf("seed file %d: %w", f.Index, err)
+		}
+		res.SeededFiles++
+	}
+	// Seed images last so newest history entries (@1..@N) include 2K PNG previews
+	// for immediate Quick Panel and GUI selection benchmarks.
+	for _, img := range manifest.Images {
+		abs := filepath.Join(fixtureDir, filepath.FromSlash(img.RelativePath))
+		if err := p.sendExpectCommit(ctx, nil, "send", "--to", "all", "--png", abs, "--json"); err != nil {
+			return fmt.Errorf("seed image %d: %w", img.Index, err)
+		}
+		res.SeededImages++
+	}
+
+	expected := manifest.ExpectedCount()
+	count, err := p.HistoryCount(ctx, max(expected+50, 200))
+	if err != nil {
+		return fmt.Errorf("verify seeded history count: %w", err)
+	}
+	res.HistoryCount = count
+	if count != expected {
+		return fmt.Errorf("seeded history count mismatch: got %d, want %d", count, expected)
+	}
+	return nil
 }
 
 // HistoryCount queries `unic history list` and returns the number of stored entries.

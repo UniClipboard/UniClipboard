@@ -84,6 +84,7 @@ jobs:
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
+                -f channel="$CHANNEL" \
                 -f expected_source="$MERGE_SHA" \
                 -f publish=true
               ;;
@@ -100,6 +101,7 @@ jobs:
               gh workflow run release-ios.yml \
                 --repo "$GITHUB_REPOSITORY" \
                 --ref "$BASE_REF" \
+                -f channel="$CHANNEL" \
                 -f expected_source="$MERGE_SHA" \
                 -f publish=true
               ;;

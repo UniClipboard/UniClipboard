@@ -39,6 +39,9 @@ paths:
   - app/desktop/cmd/unic-desktop/roles.go
   - app/desktop/cmd/unic-desktop/roles_native.go
   - app/desktop/cmd/unic-desktop/gui.go
+  - app/desktop/cmd/unic-desktop/session_gui.go
+  - app/desktop/internal/lifecycle/service.go
+  - app/service/cmd/unicd/daemon.go
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/main.go
   - app/service/cmd/unic/logs_export.go
@@ -172,6 +175,10 @@ Desktop diagnostic export and `unic dev logs export [--output FILE]` call the
 `internal/logarchive` Go package directly. It streams retained local JSONL segments into a
 private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl` plus `manifest.json`
 with build/platform identity, per-entry SHA-256 digests and `engine_logs` counts).
+Desktop writes categorical startup milestones to the same bounded local log
+segments before contacting unicd. The preparation and startup error screen
+offers the same diagnostic export as Settings. A still-running phase has a
+start record and may have a wait record before its result is available.
 The CLI command works before initialization and while `unicd` is stopped. The
 shared exporter never starts a temporary service or accesses the system clipboard.
 When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query to attach safe `runtime`
@@ -182,6 +189,10 @@ creation reject symlinks and existing destinations. Fixed per-file lengths bound
 concurrent appends; vanished unopened segments can be skipped during retention.
 This is an on-disk snapshot, not a queue flush or an atomic cross-file snapshot.
 See section 12 of the [observability contract](../contracts/observability-contract.md#12-offline-local-log-export).
+
+## Foreground startup performance
+
+Desktop and mobile measure a foreground launch through the first history-ready view. Startup metrics share the OTLP worker and its existing metrics preferences. `unicd` drains Desktop measurements, and the mobile Engine drains mobile measurements. A small private journal preserves slow and terminal outcomes while the exporter is unavailable. A subsequent foreground launch can recover an interrupted attempt after its owner exits. The aggregation exposes per-release and per-platform startup distributions and 30-second phase counts. Full Desktop preparation details remain in local diagnostic logs. See the [startup metrics specification](../contracts/observability-contract.md#15-foreground-startup-metrics).
 
 ## Product analytics
 

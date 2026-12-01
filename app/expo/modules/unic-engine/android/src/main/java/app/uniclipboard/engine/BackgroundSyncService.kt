@@ -39,6 +39,7 @@ class BackgroundSyncService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    UnicStartup.noteBackgroundEntry()
     createNotificationChannels()
   }
 

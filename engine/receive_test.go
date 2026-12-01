@@ -392,10 +392,10 @@ func TestConsecutiveSendsAndPausedPath(t *testing.T) {
 	if _, err := a.e.SetBindingSync(bg, SetBindingSyncRequest{ID: d.Bindings[0].ID, ExpectedRevision: d.Bindings[0].Revision, Enabled: false}); err != nil {
 		t.Fatal(err)
 	}
-	if id, err := submit(a.e, importText(t, a.e, "paused")); err == nil {
-		if o := waitSend(t, a.e, id); o.Outcome == OutcomeSuccess {
-			t.Fatalf("a paused path was sent to: %+v", o)
-		}
+	paused := sendText(t, a, b, "paused")
+	if paused.Outcome != OutcomeFailed || len(paused.Targets) != 1 ||
+		paused.Targets[0].Error == nil || paused.Targets[0].Error.Code != CodeSyncDisabled {
+		t.Fatalf("paused peer send = %+v, want sync_disabled", paused)
 	}
 	if n := len(received(b.e)); n != 3 {
 		t.Fatalf("received %d clips, want 3", n)

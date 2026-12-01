@@ -79,6 +79,8 @@ export type DiagnosticArchiveResult = {
 };
 
 declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
+  recordStartup?(marker: string, code: string): void;
+  beginStartupResume?(): void;
   openSetupFlow(): Promise<string>;
   getSetupState(): Promise<string>;
   detectSetupSource(dir: string): Promise<string>;
@@ -394,6 +396,12 @@ export const unicEngineNative = {
   },
 
   openSetupFlow: () => callJSON<SetupFlowState>(() => requireMod().openSetupFlow()),
+  recordStartup: (marker: "" | "setup" | "migration" | "history", code = "") => {
+    nativeMod?.recordStartup?.(marker, code);
+  },
+  beginStartupResume: () => {
+    nativeMod?.beginStartupResume?.();
+  },
   getSetupState: () => callJSON<SetupFlowState>(() => requireMod().getSetupState()),
   detectSetupSource: (dir = "") =>
     callJSON<SourceDetectionResult>(() => requireMod().detectSetupSource(dir)),

@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
 	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
 )
@@ -57,6 +58,7 @@ type benchSession struct {
 	desktopBin  string
 	interactive bool
 	metricsDir  string
+	startupDir  string
 	trackedPIDs map[int]string // pid -> expected executable path
 }
 
@@ -109,6 +111,7 @@ func (s *benchSession) env(forLauncher bool) []string {
 		if strings.HasPrefix(entry, "MYGO_") ||
 			strings.HasPrefix(entry, "UNIC_DESKTOP_E2E_") ||
 			strings.HasPrefix(entry, "UNIC_BENCH_METRICS_DIR=") ||
+			strings.HasPrefix(entry, benchstartup.DirectoryEnv+"=") ||
 			strings.HasPrefix(entry, "UNIC_RENDEZVOUS_URL=") {
 			continue
 		}
@@ -124,6 +127,9 @@ func (s *benchSession) env(forLauncher bool) []string {
 		)
 		if s.metricsDir != "" {
 			out = append(out, "UNIC_BENCH_METRICS_DIR="+s.metricsDir)
+		}
+		if s.startupDir != "" {
+			out = append(out, benchstartup.DirectoryEnv+"="+s.startupDir)
 		}
 	}
 	_ = forLauncher

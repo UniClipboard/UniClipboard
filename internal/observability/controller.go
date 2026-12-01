@@ -61,13 +61,18 @@ type Controller struct {
 }
 
 func New(o Options) *Controller {
+	c := newLocalController(o)
+	c.Apply(o.Config)
+	return c
+}
+
+func newLocalController(o Options) *Controller {
 	c := &Controller{syncWake: make(chan struct{}, 1), cfg: o.Config, endpoint: o.Config.Telemetry.Endpoint, opts: o, local: make(chan []byte, 1024), localFlush: make(chan chan struct{}), localStop: make(chan struct{}), localDone: make(chan struct{})}
 	for i := range c.states {
 		c.states[i].State = "disabled"
 	}
 	c.logger = slog.New(&handler{c: c})
 	go c.localWorker()
-	c.Apply(o.Config)
 	return c
 }
 func (c *Controller) Logger() *slog.Logger { return c.logger }
@@ -234,6 +239,9 @@ func (c *Controller) Apply(cfg Config) {
 						safeResourceCollect(rf, 0)
 					}
 				}
+			}
+			if i == 2 {
+				clearStartupJournal(c.opts.Dir, c.startupProduct())
 			}
 			c.mu.Lock()
 			c.states[i].State = "disabled"

@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"time"
@@ -15,15 +16,19 @@ import (
 	"encoding/json"
 	"errors"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/appupdates"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
+
+const backgroundUpdateCommand = "--register-background-update"
 
 func client() (*api.Client, error) {
 	s, e := paths.Socket()
@@ -33,6 +38,7 @@ func client() (*api.Client, error) {
 	return api.NewClient(s), nil
 }
 func main() {
+	started := time.Now()
 	args := os.Args[1:]
 	if filepath.Base(os.Args[0]) == "gui-go" {
 		// The old macOS updater may pass restart flags to its original executable path.
@@ -43,14 +49,18 @@ func main() {
 	if releaseinfo.Print(os.Stdout, "unic-desktop", "desktop", args) {
 		return
 	}
-	err := runDesktop(args)
+	err := runDesktop(args, started)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "unic-desktop:", err)
 		os.Exit(1)
 	}
 }
 
-func runDesktop(args []string) error {
+func runDesktop(args []string, started time.Time) error {
+	if len(args) == 2 && args[0] == backgroundUpdateCommand {
+		registerBackgroundUpdate(args[1])
+		return nil
+	}
 	// Child roles inherit explicit resolved paths. Preserve whether the original
 	// launcher used a custom profile; injected child paths are not user overrides.
 	if os.Getenv("UNIC_DESKTOP_PROFILE_KIND") == "" {
@@ -149,44 +159,11 @@ func runDesktop(args []string) error {
 		return err
 	}
 	if backgroundLaunch && selected == "lightweight" && !flow.Required() {
-		unlock, err := desktopprocess.HoldUpdateInstallation(ctx, dir)
-		if err != nil {
-			return err
+		running, err := startLightweightBackground(ctx, dir, socket)
+		if running && appupdates.PublicKey != "" {
+			launchBackgroundUpdate(ctx, dir, socket)
 		}
-		defer unlock()
-		// A duplicate login/background request must not close an active UI.
-		if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Tray); err == nil {
-			return nil
-		} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
-			return err
-		}
-		executable, err := lifecycle.Sibling()
-		if err != nil {
-			return err
-		}
-		owned, err := lifecycle.AcquireService(ctx, dir, socket, executable, setupflow.CheckAdmission)
-		if err != nil {
-			return err
-		}
-		if useDaemonClipboard {
-			client := api.NewClient(socket)
-			if err := enableDesktopClipboard(ctx, client); err != nil {
-				if owned != nil {
-					_ = owned.Stop()
-				}
-				return err
-			}
-		}
-		if useDaemonNotifications {
-			_, _ = api.NewClient(socket).EnableDesktopNotifications(ctx)
-		}
-		if _, identity := installedDesktopUpdate(); identity != nil {
-			registerDesktopUpdate(ctx, socket, *identity)
-		}
-		if owned != nil {
-			return owned.Detach(ctx)
-		}
-		return nil
+		return err
 	}
 	startupCommand := "startup"
 	if backgroundLaunch {
@@ -196,11 +173,19 @@ func runDesktop(args []string) error {
 	if backgroundLaunch {
 		trayArgs = append(trayArgs, "--background")
 	}
+	measure := !backgroundLaunch && desktopStartupEnabled(settings)
 	for {
 		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Tray, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
+			if measure {
+				recordTrayLaunchFailure(dir, flow, time.Since(started), err)
+			}
 			return err
 		}
-		err = desktopprocess.Call(ctx, dir, desktopprocess.Tray, startupCommand, nil, nil)
+		var startup any
+		if measure {
+			startup = desktopStartupRequest{Elapsed: time.Since(started)}
+		}
+		err = desktopprocess.Call(ctx, dir, desktopprocess.Tray, startupCommand, startup, nil)
 		if !errors.Is(err, desktopprocess.ErrUnavailable) {
 			return err
 		}
@@ -209,6 +194,99 @@ func runDesktop(args []string) error {
 			return ctx.Err()
 		case <-time.After(50 * time.Millisecond):
 		}
+	}
+}
+
+func startLightweightBackground(ctx context.Context, dir, socket string) (bool, error) {
+	unlock, err := desktopprocess.HoldUpdateInstallation(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	defer unlock()
+	// A duplicate login/background request must not close an active UI.
+	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Tray); err == nil {
+		return false, nil
+	} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
+		return false, err
+	}
+	executable, err := lifecycle.Sibling()
+	if err != nil {
+		return false, err
+	}
+	owned, err := lifecycle.AcquireService(ctx, dir, socket, executable, setupflow.CheckAdmission, nil)
+	if err != nil {
+		return false, err
+	}
+	if useDaemonClipboard {
+		if err := enableDesktopClipboard(ctx, api.NewClient(socket)); err != nil {
+			if owned != nil {
+				_ = owned.Stop()
+			}
+			return false, err
+		}
+	}
+	if useDaemonNotifications {
+		_, _ = api.NewClient(socket).EnableDesktopNotifications(ctx)
+	}
+	if err := owned.Detach(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func launchBackgroundUpdate(ctx context.Context, dir, socket string) {
+	probe, cancel := context.WithTimeout(ctx, time.Second)
+	service, err := api.NewClient(socket).Service(probe)
+	cancel()
+	if err != nil || service.ID == "" || service.Directory != dir || service.Mode != servicelifecycle.ModeStandalone || service.Retiring {
+		return
+	}
+	program, err := os.Executable()
+	if err != nil {
+		logHostFailure()
+		return
+	}
+	// The lightweight launcher exits as soon as unicd is detached. Give
+	// update registration its own short-lived process without holding the
+	// installation transition lock.
+	cmd := exec.Command(program, backgroundUpdateCommand, service.ID)
+	cmd.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
+	servicelaunch.ConfigureProcess(cmd)
+	if err := cmd.Start(); err != nil {
+		logHostFailure()
+		return
+	}
+	_ = cmd.Process.Release()
+}
+
+func registerBackgroundUpdate(generation string) {
+	if appupdates.PublicKey == "" {
+		return
+	}
+	dir, err := paths.Dir()
+	if err != nil {
+		return
+	}
+	socket, err := paths.Socket()
+	if err != nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	client := api.NewClient(socket)
+	before, err := client.Service(ctx)
+	if err != nil || generation == "" || before.ID != generation || before.Directory != dir || before.Mode != servicelifecycle.ModeStandalone || before.Retiring {
+		return
+	}
+	_, identity := installedDesktopUpdate(ctx)
+	if identity == nil {
+		return
+	}
+	// Avoid authorizing a replacement service if the original stopped
+	// while installation ownership was being resolved.
+	after, err := client.Service(ctx)
+	if err == nil && after.ID == before.ID && after.Directory == dir && after.Mode == servicelifecycle.ModeStandalone && !after.Retiring {
+		registerDesktopUpdate(ctx, socket, *identity)
 	}
 }
 

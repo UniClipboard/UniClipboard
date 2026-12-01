@@ -27,6 +27,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/observability"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
@@ -130,8 +131,11 @@ func runGUI(settings *config.Manager) error {
 	}
 	ctx, cancel := roleContext()
 	defer cancel()
+	ctx, closeStartupLog := observability.WithStartupLog(ctx, dir, observability.StartupGUI)
+	defer closeStartupLog()
 	g := &gui{c: c}
-	session := &desktopSession{g: g, ctx: ctx, settings: settings, flow: flow, dir: dir}
+	startup := startDesktopStartupClient(ctx, dir, desktopStartupKind(flow))
+	session := &desktopSession{g: g, ctx: ctx, settings: settings, flow: flow, dir: dir, startup: startup}
 	closeOnly := false
 	forcedQuit := false
 	quitting := false
@@ -165,14 +169,24 @@ func runGUI(settings *config.Manager) error {
 			return roleStatus{Ready: !current.Required(), SetupRequired: current.Required(), Visible: true, Focused: focused}, nil
 		case "activate":
 			var action string
-			_ = json.Unmarshal(raw, &action)
+			var request desktopStartupActivation
+			if json.Unmarshal(raw, &request) == nil {
+				action = request.Action
+			} else {
+				_ = json.Unmarshal(raw, &action)
+			}
+			reply := desktopStartupActivationReply{Claimed: startup != nil && startup.token == request.Token}
 			mygo.RunOnMain(func() {
 				session.navigate(action)
 				if g.win != nil {
 					g.win.Show()
 					g.win.Focus()
+					reply.Ready = g.win.IsVisible() && session.runtime != nil && session.runtime.screen.HistoryReady()
 				}
 			})
+			if request.Token != "" {
+				return reply, nil
+			}
 			return nil, nil
 		case "close", "quit":
 			return desktopprocess.ReplyAfter(nil, func() {

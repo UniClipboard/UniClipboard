@@ -80,7 +80,7 @@ func main() {
 	defer cancel()
 	var process *lifecycle.Process
 	if *acquire {
-		process, err = lifecycle.AcquireService(ctx, dir, socket, executable, nil)
+		process, err = lifecycle.AcquireService(ctx, dir, socket, executable, nil, nil)
 	} else {
 		process, err = lifecycle.Start(ctx, dir, socket, executable, !*lightweight)
 	}

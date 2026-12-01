@@ -327,9 +327,17 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 	}
 }
 
+func deviceSendBlockedBySyncPolicy(t engine.TargetStatus) bool {
+	return t.TargetKind == engine.TargetDevice && t.Error != nil && t.Error.Code == engine.CodeSyncDisabled &&
+		t.ReceiptStage == "" && (t.Progress == nil || t.Progress.BytesSent == 0)
+}
+
 func (d *viewState) failedTargetPresentation(t engine.TargetStatus, external bool) (desktopkit.StatusTone, string, string) {
 	if t.ReceiptStage == engine.ReceiptStageLocalWritten {
 		return desktopkit.StatusCritical, d.tr("未收到对端确认"), d.tr("本地已写出，但未收到对端确认")
+	}
+	if deviceSendBlockedBySyncPolicy(t) {
+		return desktopkit.StatusNeutral, d.tr("本机暂停同步，未发送"), ""
 	}
 	if !external && t.TargetKind == engine.TargetDevice && t.Error != nil && t.Error.Code == engine.CodeUnavailable {
 		id := t.TargetID
@@ -410,7 +418,7 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	}
 	items := make([]desktopkit.TransferStatusItem, 0, 4)
 	var totalBytes, sentBytes int64
-	activeCount, receivedCount, failedCount, discardedCount := 0, 0, 0, 0
+	activeCount, receivedCount, failedCount, discardedCount, pausedCount := 0, 0, 0, 0, 0
 	hasExternal := false
 	hasCriticalFailure := false
 	pending := l.sendCancel != nil
@@ -435,6 +443,9 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 				discardedCount++
 			case engine.TargetFailed:
 				failedCount++
+				if deviceSendBlockedBySyncPolicy(t) {
+					pausedCount++
+				}
 				hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
 			}
 		}
@@ -486,6 +497,9 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 		props.Tone = desktopkit.StatusWarning
 		props.Status = d.tr("部分发送")
 		props.Summary = sentSummary
+	case pausedCount > 0 && pausedCount == len(items):
+		props.Tone = desktopkit.StatusNeutral
+		props.Status = d.tr("本机暂停同步，未发送")
 	case failedCount > 0:
 		props.Tone = desktopkit.StatusNeutral
 		props.Status = d.tr("未送达")

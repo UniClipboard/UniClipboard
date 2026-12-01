@@ -296,6 +296,7 @@ func (g *generation) run() {
 			batch = batch[:0]
 			g.c.exported(1, err, g.ctx, int(g.wire.status.Load()))
 		} else {
+			g.collectStartup()
 			g.collectHealth()
 			g.collectResources()
 			var data metricdata.ResourceMetrics

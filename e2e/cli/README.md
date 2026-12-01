@@ -108,6 +108,15 @@ Artifacts include decoded OTLP, local JSONL, assertions, source/binary hashes,
 resource samples, and `replay.sh`. Run from an immutable source snapshot when
 other work can change the checkout during acceptance.
 
+The startup metrics case uses a separate producer process, a real `unicd`, and a
+private OTLP receiver. It verifies cold and reused service labels, the 30-second
+stage count, recovery after producer termination, and the opt-out barrier.
+
+```sh
+TMPDIR=/private/tmp UNIC_E2E=1 UNIC_E2E_ARTIFACTS="$PWD/.build/startup-telemetry" \
+  go test -race ./e2e/cli -run '^TestStartupObservability$' -count=1 -v
+```
+
 ## Production headless acceptance
 
 Run `make headless-e2e` to build production binaries without test tags and exercise two real services plus a separate directory-backed adapter process.

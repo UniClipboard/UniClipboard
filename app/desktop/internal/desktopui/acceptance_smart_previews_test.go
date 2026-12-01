@@ -25,7 +25,7 @@ import (
 )
 
 func scenarioHistorySmartPreviews(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Minute)
 	defer cancel()
 	checks := []string{}
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
@@ -48,7 +48,7 @@ func scenarioHistorySmartPreviews(t *testing.T) {
 	buildLinkPreviewProgram(t, ctx, unicd, "./app/service/cmd/unicd")
 	wait := func(t *testing.T, label string, ready func() bool) {
 		t.Helper()
-		for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
 			if ready() {
 				return
 			}

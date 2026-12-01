@@ -95,6 +95,18 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	execStep(relaySchema), // hybrid E2EE relay routes and per-peer delivery tokens (0036)
 	migrateDeviceInfo,     // peer device_kind and device_os columns (0041)
 	migrateDedupHistoryCommit,
+	execStep(`CREATE TABLE IF NOT EXISTS clip_item_sync_targets (
+  item_seq        INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  backend_id      TEXT NOT NULL,
+  target_kind     TEXT NOT NULL,
+  target_id       TEXT NOT NULL,
+  state           TEXT NOT NULL,
+  receipt_stage   TEXT NOT NULL DEFAULT '',
+  transport_route TEXT NOT NULL DEFAULT '',
+  error_code      TEXT NOT NULL DEFAULT '',
+  updated_ms      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_seq, backend_id, target_kind, target_id)
+) WITHOUT ROWID;`),
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -237,6 +249,18 @@ type BackendSync struct {
 	ErrorCode   string
 }
 
+// TargetSync is what is remembered of one target device or channel in a commit.
+type TargetSync struct {
+	BackendID      string
+	TargetKind     string
+	TargetID       string
+	State          string
+	ReceiptStage   string
+	TransportRoute string
+	ErrorCode      string
+	UpdatedMs      int64
+}
+
 // HistoryItem is a stored record. Seq is private commit order.
 type HistoryItem struct {
 	SearchDocs        []SearchDocument
@@ -260,6 +284,7 @@ type HistoryItem struct {
 	Tags              []string // sorted by UTF-8 bytes
 	Parts             []HistoryPart
 	BackendStates     map[string]BackendSync
+	SyncTargets       []TargetSync
 	ImportSource      string // offline import only; not part of public metadata
 	ImportRecord      string
 }
@@ -358,6 +383,11 @@ created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUE
 			return 0, 0, err
 		}
 	}
+	for _, t := range it.SyncTargets {
+		if err := upsertTargetSync(tx, seq, t); err != nil {
+			return 0, 0, err
+		}
+	}
 	if d != nil {
 		if err := putDedup(tx, *d, true); err != nil {
 			return 0, 0, err
@@ -444,17 +474,32 @@ func fill(q queryer, it *HistoryItem, withInline bool) error {
 	if err != nil {
 		return err
 	}
-	defer func() { _ = rows.Close() }()
 	for rows.Next() {
 		var b string
 		var st BackendSync
 		if err := rows.Scan(&b, &st.State, &st.Disposition, &st.ErrorCode); err != nil {
+			_ = rows.Close()
 			return err
 		}
 		if it.BackendStates == nil {
 			it.BackendStates = map[string]BackendSync{}
 		}
 		it.BackendStates[b] = st
+	}
+	if err := rows.Close(); err != nil {
+		return err
+	}
+	rows, err = q.Query(`SELECT backend_id, target_kind, target_id, state, receipt_stage, transport_route, error_code, updated_ms FROM clip_item_sync_targets WHERE item_seq = ? ORDER BY backend_id, target_kind, target_id`, it.Seq)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var t TargetSync
+		if err := rows.Scan(&t.BackendID, &t.TargetKind, &t.TargetID, &t.State, &t.ReceiptStage, &t.TransportRoute, &t.ErrorCode, &t.UpdatedMs); err != nil {
+			return err
+		}
+		it.SyncTargets = append(it.SyncTargets, t)
 	}
 	return rows.Err()
 }
@@ -591,8 +636,8 @@ func sameStrings(a, b []string) bool {
 	return true
 }
 
-// SetSyncState records the aggregate and per-backend sync summary.
-func (s *Store) SetSyncState(id, state string, backends map[string]BackendSync, nowMs int64) (rev uint64, err error) {
+// SetSyncState records the aggregate, per-backend, and per-target sync summary.
+func (s *Store) SetSyncState(id, state string, backends map[string]BackendSync, targets []TargetSync, nowMs int64) (rev uint64, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return 0, err
@@ -609,6 +654,11 @@ func (s *Store) SetSyncState(id, state string, backends map[string]BackendSync, 
 	}
 	for b, st := range backends {
 		if err := insertBackendSync(tx, seq, b, st); err != nil {
+			return 0, err
+		}
+	}
+	for _, t := range targets {
+		if err := upsertTargetSync(tx, seq, t); err != nil {
 			return 0, err
 		}
 	}
@@ -779,6 +829,19 @@ func insertBackendSync(tx *sql.Tx, seq int64, backend string, st BackendSync) er
 	return err
 }
 
+func upsertTargetSync(tx *sql.Tx, seq int64, t TargetSync) error {
+	_, err := tx.Exec(`INSERT INTO clip_item_sync_targets (item_seq, backend_id, target_kind, target_id, state, receipt_stage, transport_route, error_code, updated_ms)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(item_seq, backend_id, target_kind, target_id) DO UPDATE SET
+  state = excluded.state,
+  receipt_stage = excluded.receipt_stage,
+  transport_route = excluded.transport_route,
+  error_code = excluded.error_code,
+  updated_ms = excluded.updated_ms`,
+		seq, t.BackendID, t.TargetKind, t.TargetID, t.State, t.ReceiptStage, t.TransportRoute, t.ErrorCode, t.UpdatedMs)
+	return err
+}
+
 // InterruptPending marks every sync still pending as interrupted. Called once
 // at startup: nothing resumes or resends an unfinished transfer, so the
 // summary must stop claiming it is in progress. It returns the IDs changed.
@@ -807,6 +870,9 @@ func (s *Store) InterruptPending(nowMs int64) (ids []string, err error) {
 		return nil, nil
 	}
 	if _, err := tx.Exec(`UPDATE clip_item_sync SET state = 'interrupted' WHERE state = 'pending'`); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`UPDATE clip_item_sync_targets SET state = 'interrupted', updated_ms = ? WHERE state IN ('queued', 'sending')`, nowMs); err != nil {
 		return nil, err
 	}
 	if _, err := tx.Exec(`UPDATE clip_items SET sync_state = 'interrupted', revision = revision + 1, updated_ms = ? WHERE sync_state = 'pending'`, nowMs); err != nil {

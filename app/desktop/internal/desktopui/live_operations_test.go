@@ -9,6 +9,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func TestTransferTargetItemStatesAndReceipts(t *testing.T) {
@@ -330,5 +331,46 @@ func TestReceiveProgressToastThresholdProgressDismissAndCompletion(t *testing.T)
 	}
 	if _, discarded := d.live.discardedReceives["op-rx-file-2"]; !discarded {
 		t.Fatal("clicking discard close button must mark receive as discarded")
+	}
+}
+
+func TestPersistedSyncTargetsRenderAfterRestartWithoutLiveOperation(t *testing.T) {
+	d := &viewState{
+		language: "zh-CN",
+		devices: []device{
+			{id: "dev-mac", deviceID: "dev-mac", name: "Mac-mini.local", icon: desktopkit.IconDesktop, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSMacOS}},
+			{id: "dev-phone", deviceID: "dev-phone", name: "M02 Physical", icon: desktopkit.IconPhone, deviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindPhone, OS: engine.DeviceOSAndroid}},
+		},
+		live: &liveState{
+			opsByHistory: map[string]engine.Operation{}, // empty after restart
+		},
+	}
+	v := &entry{
+		id:        "hist-persisted-1",
+		syncState: "sent",
+		syncBackends: []api.HistoryBackendSync{
+			{BackendID: string(engine.BackendTailcat), State: "sent", Disposition: string(engine.BackendQueued)},
+		},
+		syncTargets: []api.HistoryTargetSync{
+			{BackendID: string(engine.BackendTailcat), TargetKind: string(engine.TargetDevice), TargetID: "dev-mac", PeerID: "dev-mac", State: string(engine.TargetSent), ReceiptStage: string(engine.ReceiptStageRemoteReceived)},
+			{BackendID: string(engine.BackendTailcat), TargetKind: string(engine.TargetDevice), TargetID: "dev-phone", PeerID: "dev-phone", State: string(engine.TargetSent), ReceiptStage: string(engine.ReceiptStageRemoteReceived)},
+		},
+	}
+
+	k := desktopkit.Kit{}
+	tester := ui.NewTester(func(c *ui.Context) {
+		k.Apply(c)
+		d.renderDeliverySection(c, k, v, false)
+	}, 720, 480)
+	tester.Frame()
+	if !tester.HasText("已送达 2/2 台设备") {
+		t.Fatalf("expected persisted per-device summary after restart, texts=%v", tester.Texts())
+	}
+	if err := tester.Click("已送达 2/2 台设备"); err != nil {
+		t.Fatalf("expand persisted delivery card: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("Mac-mini.local") || !tester.HasText("M02 Physical") || !tester.HasText("对端已接收") {
+		t.Fatalf("expected persisted target rows after expanding, texts=%v", tester.Texts())
 	}
 }

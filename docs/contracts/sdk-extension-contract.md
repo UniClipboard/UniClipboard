@@ -157,6 +157,17 @@ type HistoryBackendSyncState struct {
     Disposition BackendDisposition
     ErrorCode Code
 }
+type HistoryTargetSyncState struct {
+    BackendID PluginID
+    TargetKind SyncTargetKind
+    TargetID string
+    PeerID DeviceID
+    State TargetState
+    ReceiptStage ReceiptStage
+    TransportRoute TransportRoute
+    ErrorCode Code
+    UpdatedAtMs int64
+}
 type HistoryItem struct {
     ID HistoryID
     Revision uint64
@@ -171,6 +182,7 @@ type HistoryItem struct {
     TotalBytes int64
     SyncState HistorySyncState
     BackendSyncStates []HistoryBackendSyncState
+    SyncTargets []HistoryTargetSyncState
 }
 type HistoryFilter struct {
     Kinds []HistoryKind
@@ -212,7 +224,7 @@ type HistoryOptions struct {
 
 HistoryKind accepts text/image/files/directory/directory_reference. HistoryOriginKind 为 local_system/remote_device/explicit/action/migration，HistorySyncState 为 not_requested/pending/sent/partial/failed/interrupted。HistoryOrigin 只在 remote_device 携带 DeviceID、只在 action 携带 PluginID；内部远端进入标记另存，不能靠公开来源重新推断是否允许转发。PartKind 沿用既有 representation/file，摘要不暴露 Name、PartID、路径或正文。
 
-BackendSyncStates 按 BackendID 排序且不重复；State 描述实际目标汇总，Disposition 保存首次提交决策，ErrorCode 仅保存稳定失败类别。重启把 pending 改为 interrupted，不把原 queued 决策改成“已重发”。禁发/无后端/远端不转发可只有聚合 not_requested 而无后端摘要；删除插件装配不删旧历史摘要。
+BackendSyncStates 按 BackendID 排序且不重复；State 描述实际目标汇总，Disposition 保存首次提交决策，ErrorCode 仅保存稳定失败类别。SyncTargets 按 `(BackendID, TargetKind, TargetID)` 排序且不重复，跨重启保留逐目标送达状态（含 `ReceiptStage`、`TransportRoute` 与稳定 `ErrorCode`），不含瞬态字节进度或秘密；单设备重发（`SendHistory`）按目标键合并更新。重启把 pending 改为 interrupted（并将 `SyncTargets` 中未完成目标 `queued`/`sending` 改为 `interrupted`），不把原 queued 决策改成“已重发”。禁发/无后端/远端不转发可只有聚合 not_requested 而无后端摘要；删除插件装配不删旧历史摘要。
 
 UpdateItem 的 nil Tags 表示不变，非 nil 且空切片表示清空；nil ExpiresAtMs 表示不变，指向 0 表示移除期限。Created 时间边界不得为负，两个非零边界须 from < before；0 是无边界。其余上限、排序、游标与 CAS 错误按历史契约。
 

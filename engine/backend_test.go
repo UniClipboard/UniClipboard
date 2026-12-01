@@ -472,6 +472,77 @@ func TestPendingSummaryBecomesInterruptedAfterRestart(t *testing.T) {
 	if it.SyncState != HistorySyncInterrupted || stateOfBackend(it, "test.hang").State != HistorySyncInterrupted || stateOfBackend(it, "test.hang").Disposition != BackendQueued {
 		t.Fatalf("%+v", it)
 	}
+	if len(it.SyncTargets) != 1 || it.SyncTargets[0].BackendID != "test.hang" || it.SyncTargets[0].TargetID != "x" || it.SyncTargets[0].State != TargetInterrupted {
+		t.Fatalf("expected interrupted target after restart: %+v", it.SyncTargets)
+	}
+}
+
+func TestSyncTargetsPersistAcrossRestartAndMergeRetry(t *testing.T) {
+	dir := t.TempDir()
+	b := &fakeBackend{id: "test.persist", pol: allTypes, targets: []string{"dev-a", "dev-b"}}
+	opts, _ := newOpts(t, dir)
+	opts.extraBackends = []syncBackend{b}
+	e, err := New(bg, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := e.Start(bg); err != nil {
+		t.Fatal(err)
+	}
+	h := importText(t, e, "persist targets")
+	r, err := e.CommitContent(bg, CommitRequest{RequestID: "persist-1", LeaseID: h.LeaseID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.mu.Lock()
+	host, keys := b.host, append([]targetKey(nil), b.keys...)
+	b.mu.Unlock()
+	host.ReportRoute(keys[0], RouteP2P)
+	host.ReportReceipt(keys[0], TargetSent, ReceiptStageRemoteReceived, nil)
+	host.Report(keys[1], TargetFailed, newErr(CodeUnavailable, "offline"))
+	eventually(t, "partial persisted", func() bool { return syncOf(t, e, r.HistoryID).SyncState == HistorySyncPartial })
+	_ = e.Close(bg)
+
+	// Reopen on the same data directory: in-memory operations are gone, but SyncTargets remain.
+	opts2, _ := newOpts(t, dir)
+	e2, err := New(bg, opts2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = e2.Close(bg) }()
+	if ops, err := e2.ListOperations(bg); err != nil || len(ops) != 0 {
+		t.Fatalf("expected empty operations after restart, got %+v err=%v", ops, err)
+	}
+	it := syncOf(t, e2, r.HistoryID)
+	if it.SyncState != HistorySyncPartial || len(it.SyncTargets) != 2 {
+		t.Fatalf("expected 2 persisted sync targets after restart: %+v", it)
+	}
+	if it.SyncTargets[0].TargetID != "dev-a" || it.SyncTargets[0].State != TargetSent ||
+		it.SyncTargets[0].ReceiptStage != ReceiptStageRemoteReceived || it.SyncTargets[0].TransportRoute != RouteP2P ||
+		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != TargetFailed || it.SyncTargets[1].ErrorCode != CodeUnavailable {
+		t.Fatalf("unexpected persisted sync targets: %+v", it.SyncTargets)
+	}
+
+	// Simulate retrying only dev-b: dev-a must stay preserved and overall state becomes sent.
+	e2.recordSync(r.HistoryID, []BackendSubmissionResult{{BackendID: "test.persist", Disposition: BackendQueued}}, []TargetStatus{{
+		BackendID:      "test.persist",
+		TargetKind:     TargetDevice,
+		TargetID:       "dev-b",
+		PeerID:         "dev-b",
+		State:          TargetSent,
+		ReceiptStage:   ReceiptStageRemoteReceived,
+		TransportRoute: RouteP2P,
+	}})
+	it = syncOf(t, e2, r.HistoryID)
+	if it.SyncState != HistorySyncSent || len(it.SyncTargets) != 2 {
+		t.Fatalf("expected merged sent state after single-target retry: %+v", it)
+	}
+	if it.SyncTargets[0].TargetID != "dev-a" || it.SyncTargets[0].State != TargetSent ||
+		it.SyncTargets[0].ReceiptStage != ReceiptStageRemoteReceived ||
+		it.SyncTargets[1].TargetID != "dev-b" || it.SyncTargets[1].State != TargetSent ||
+		it.SyncTargets[1].ReceiptStage != ReceiptStageRemoteReceived || it.SyncTargets[1].TransportRoute != RouteP2P {
+		t.Fatalf("unexpected merged sync targets: %+v", it.SyncTargets)
+	}
 }
 
 func TestLocalOnlyCommitLeavesTheSummaryUntouched(t *testing.T) {

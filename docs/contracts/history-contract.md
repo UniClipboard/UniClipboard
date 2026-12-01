@@ -45,10 +45,11 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 | TotalBytes | 所有 part 的逻辑字节总和 |
 | SyncState | not_requested/pending/sent/partial/failed/interrupted；各后端汇总，不代表远端收到或应用 |
 | BackendSyncStates | 按 BackendID 保存本条内容的策略跳过、传输与中断摘要，不含秘密目标 URL/token；跨重启保留 |
+| SyncTargets | 按 `(BackendID, TargetKind, TargetID)` 持久化每台目标设备或渠道的送达摘要（状态、回执阶段、传输路径、稳定错误码与更新时间），不含瞬态字节进度、地址、token、文件名或正文；跨重启保留 |
 
 文件名与具体 PartID 在显式 RetainHistoryContent 返回的 ContentDescriptor 获取。Ordinary State, metadata lists, events and errors contain no body. Explicit SearchHistory hits may contain only the bounded previews defined by the [search contract](history-search-contract.md).HistoryItem 只描述持久记录，不返回租约；所有返回值遵守 Engine 的快照隔离约定。
 
-多后端摘要按[0007](../decisions/proposed/0007-multiple-sync-backends.md) 记录，因阈值/类型跳过不得计为成功；存在失败或策略跳过而另有成功时整体为 partial；无实际任务且只有策略跳过为 not_requested。同步不请求时为 not_requested（含远端首版不转发）；已建发送操作为 pending，终态按目标结果汇总为 sent/partial/failed，全部 superseded 归 failed。重启发现 pending 改为 interrupted，不恢复或重发。OperationID 不作为持久可查询凭证；历史摘要保留但操作仍按实例保留期回收。
+多后端摘要按[0007](../decisions/proposed/0007-multiple-sync-backends.md) 记录，因阈值/类型跳过不得计为成功；存在失败或策略跳过而另有成功时整体为 partial；无实际任务且只有策略跳过为 not_requested。同步不请求时为 not_requested（含远端首版不转发）；已建发送操作为 pending，终态按目标结果汇总为 sent/partial/failed，全部 superseded 归 failed。重启发现 pending 改为 interrupted（含 `SyncTargets` 中未完成目标 `queued`/`sending` → `interrupted`），不恢复或重发。对已有历史条目发起单设备/子集重发（`SendHistory`）时，按 `(BackendID, TargetKind, TargetID)` 合并更新 `SyncTargets`（保留先前其他目标的送达记录），并基于合并后的目标集合汇总 `SyncState` 与 `BackendSyncStates`。OperationID 不作为持久可查询凭证；历史摘要（含 `SyncTargets`）跨重启保留，而内存操作仍按实例 `OperationTTL` 回收。
 
 ## 3. 基础查询与分页
 

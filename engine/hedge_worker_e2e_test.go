@@ -22,11 +22,12 @@ import (
 	"testing"
 	"time"
 
-	"github.com/uniclipboard/unic/internal/relayclient"
-	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"tailscale.com/derp/derpserver"
 	"tailscale.com/tailcfg"
 	"tailscale.com/types/key"
+
+	"github.com/uniclipboard/unic/internal/relayclient"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
 
 const workerOrigin = "https://relay.uniclipboard.app"
@@ -223,7 +224,7 @@ func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 // Keep the original authenticated request at the test transport. Forward it
 // only after the test observes the Worker's response to the earlier DELETE.
 func (c workerTransport) holdCreate(p *phaseProbe, req *http.Request) (*http.Response, error) {
-	defer req.Body.Close()
+	defer func() { _ = req.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(req.Body, (64<<10)+1))
 	if err != nil || len(body) > 64<<10 {
 		return nil, errors.New("cannot buffer reserved create for the late-order fixture")
@@ -240,7 +241,7 @@ func (c workerTransport) holdCreate(p *phaseProbe, req *http.Request) (*http.Res
 		if err != nil {
 			return
 		}
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		var reply struct {
 			Error string `json:"error"`
 		}
@@ -298,7 +299,7 @@ func workerControl(client *http.Client, method, path string, data []byte, out an
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != 200 {
 		return fmt.Errorf("fixture %s %s: status %d", method, path, resp.StatusCode)
 	}
@@ -334,7 +335,7 @@ func TestPhase1WorkerE2E(t *testing.T) {
 	control := newWorkerControl(info)
 	f, err := os.OpenFile(outPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	labMust(t, err)
-	defer f.Close()
+	defer func() { labMust(t, f.Close()) }()
 	enc := json.NewEncoder(f)
 	derp := derpserver.New(key.NewNode(), func(string, ...any) {})
 	derpHTTP := httptest.NewUnstartedServer(derpserver.Handler(derp))

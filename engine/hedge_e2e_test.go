@@ -26,15 +26,16 @@ import (
 	"time"
 
 	"github.com/tailscale/tailcat"
+	"tailscale.com/derp/derpserver"
+	"tailscale.com/tailcfg"
+	"tailscale.com/types/key"
+
 	tcplugin "github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/relayserver"
 	"github.com/uniclipboard/unic/internal/tcnet"
 	"github.com/uniclipboard/unic/internal/wire"
-	"tailscale.com/derp/derpserver"
-	"tailscale.com/tailcfg"
-	"tailscale.com/types/key"
 )
 
 var labDialBlocked atomic.Bool
@@ -195,8 +196,7 @@ func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion, re
 			}
 		case <-time.After(4 * time.Second):
 			_ = cmd.Process.Kill()
-			<-done
-			t.Error("node did not stop on EOF")
+			t.Errorf("node did not stop on EOF, process wait returned %v", <-done)
 		}
 	})
 	t.Cleanup(stop)
@@ -594,7 +594,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 		defer func() { _ = e.ReleaseContent(ctx, lease.LeaseID) }()
 		reader, err := e.ReadContent(ctx, lease.LeaseID, lease.Content.Parts[0].ID)
 		labMust(t, err)
-		defer reader.Close()
+		defer func() { labMust(t, reader.Close()) }()
 		h := sha256.New()
 		_, err = io.Copy(h, reader)
 		labMust(t, err)
@@ -802,7 +802,7 @@ func TestPhase1EngineE2E(t *testing.T) {
 	}
 	f, err := os.OpenFile(dest, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 	labMust(t, err)
-	defer f.Close()
+	defer func() { labMust(t, f.Close()) }()
 	enc := json.NewEncoder(f)
 	scenarios := []string{"healthy", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
 	if only := os.Getenv("UNIC_0042_SCENARIO"); only != "" {

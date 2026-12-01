@@ -98,9 +98,10 @@ func scenarioDesktopProcesses(t *testing.T) {
 		if race {
 			args = append(args, "-race")
 		}
-		if name == "unic-desktop" {
+		switch name {
+		case "unic-desktop":
 			args = append(args, "-tags", "desktop_e2e")
-		} else if name == "unicd" {
+		case "unicd":
 			args = append(args, "-tags", "unic_e2e")
 		}
 		args = append(args, "-o", filepath.Join(bin, name+suffix))

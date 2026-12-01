@@ -233,7 +233,7 @@ func (s *benchSession) requireStopped(ctx context.Context) error {
 		return errors.New("cold startup requires unicd to be stopped")
 	}
 	if !errors.Is(err, os.ErrNotExist) && !errors.Is(err, syscall.ECONNREFUSED) &&
-		!(runtime.GOOS == "windows" && errors.Is(err, syscall.Errno(10061))) {
+		(runtime.GOOS != "windows" || !errors.Is(err, syscall.Errno(10061))) {
 		return fmt.Errorf("cannot verify that unicd is stopped: %w", err)
 	}
 	return nil

@@ -20,7 +20,7 @@ func openStartupDirectory(profile, product string, create bool) (*os.Root, error
 	if err != nil {
 		return nil, err
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	path := startupDirectory(product)
 	if create {
 		if err := root.MkdirAll(path, 0o700); err != nil {
@@ -38,7 +38,7 @@ func clearStartupJournal(profile, product string) {
 	if err != nil {
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	// Invalidate the entire generation first. An active lease may keep an
 	// individual slot alive until its owner next updates or exits.
 	_ = root.Remove("epoch")
@@ -55,7 +55,7 @@ func startupEntries(root *os.Root) []os.DirEntry {
 	if err != nil {
 		return nil
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	entries, _ := f.ReadDir(startupJournalLimit + 3)
 	return entries
 }
@@ -84,7 +84,7 @@ func readStartupToken(root *os.Root, path string) string {
 	if err != nil {
 		return ""
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, 17))
 	if err != nil || !validStartupToken(string(data)) {
 		return ""
@@ -102,7 +102,7 @@ func openStartupLock(root *os.Root, name string) (*os.File, error) {
 		return nil, err
 	}
 	if err := tryStartupLock(f); err != nil {
-		f.Close()
+		_ = f.Close()
 		return nil, err
 	}
 	return f, nil
@@ -114,7 +114,7 @@ func readStartup(root *os.Root, name, product string) (startupMeasurement, bool)
 	if err != nil {
 		return record, false
 	}
-	defer f.Close()
+	defer func() { _ = f.Close() }()
 	data, err := io.ReadAll(io.LimitReader(f, 2049))
 	if err != nil || len(data) > 2048 || json.Unmarshal(data, &record) != nil {
 		return record, false
@@ -131,7 +131,7 @@ func writeStartup(root *os.Root, name string, record startupMeasurement) bool {
 	if err := root.WriteFile(path, data, 0o600); err != nil {
 		return false
 	}
-	defer root.Remove(path)
+	defer func() { _ = root.Remove(path) }()
 	return root.Rename(path, name) == nil
 }
 
@@ -154,7 +154,7 @@ func recoverStartup(root *os.Root, product, epoch string, entries []os.DirEntry)
 		}
 		record, ok := readStartup(root, state, product)
 		if !startupAdmitted(root, name, epoch) || !ok {
-			lock.Close()
+			_ = lock.Close()
 			_ = root.RemoveAll(name)
 			continue
 		}
@@ -162,7 +162,7 @@ func recoverStartup(root *os.Root, product, epoch string, entries []os.DirEntry)
 			record.Result, record.DurationMS, record.Stages = "interrupted", 0, nil
 			writeStartup(root, state, record)
 		}
-		lock.Close()
+		_ = lock.Close()
 	}
 }
 
@@ -174,7 +174,7 @@ func (a *StartupAttempt) journal(profile, product string, enabled func() bool) {
 	if err != nil {
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	gate, err := openStartupLock(root, "lock")
 	if err != nil {
 		return
@@ -183,7 +183,7 @@ func (a *StartupAttempt) journal(profile, product string, enabled func() bool) {
 	if epoch == "" {
 		epoch = newStartupToken()
 		if !enabled() || root.WriteFile("epoch", []byte(epoch), 0o600) != nil {
-			gate.Close()
+			_ = gate.Close()
 			return
 		}
 	}
@@ -195,25 +195,25 @@ func (a *StartupAttempt) journal(profile, product string, enabled func() bool) {
 		}
 	}
 	if slots >= startupJournalLimit {
-		gate.Close()
+		_ = gate.Close()
 		return
 	}
 	name := "attempt-" + newStartupToken()
 	if err := root.Mkdir(name, 0o700); err != nil {
-		gate.Close()
+		_ = gate.Close()
 		return
 	}
 	lease, err := openStartupLock(root, filepath.Join(name, "lock"))
 	if err != nil {
-		gate.Close()
+		_ = gate.Close()
 		_ = root.RemoveAll(name)
 		return
 	}
-	defer lease.Close()
+	defer func() { _ = lease.Close() }()
 	admit := enabled() && readStartupToken(root, "epoch") == epoch && root.WriteFile(filepath.Join(name, "admitted"), []byte(epoch), 0o600) == nil
-	gate.Close()
+	_ = gate.Close()
 	if !admit {
-		lease.Close()
+		_ = lease.Close()
 		_ = root.RemoveAll(name)
 		return
 	}
@@ -230,7 +230,7 @@ func (a *StartupAttempt) journal(profile, product string, enabled func() bool) {
 		slow := a.slow
 		a.mu.Unlock()
 		if readStartupToken(root, "epoch") != epoch || !startupAdmitted(root, name, epoch) || !enabled() || record.Result == "discarded" {
-			lease.Close()
+			_ = lease.Close()
 			_ = root.RemoveAll(name)
 			return
 		}
@@ -249,7 +249,7 @@ func (a *StartupAttempt) journal(profile, product string, enabled func() bool) {
 			}
 			a.mu.Unlock()
 		case <-expiry.C:
-			lease.Close()
+			_ = lease.Close()
 			_ = root.RemoveAll(name)
 			return
 		}
@@ -272,7 +272,7 @@ func (g *generation) collectStartup() {
 	if err != nil {
 		return
 	}
-	defer root.Close()
+	defer func() { _ = root.Close() }()
 	epoch := readStartupToken(root, "epoch")
 	if epoch == "" {
 		return

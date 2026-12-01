@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   build:
-    runs-on: macos-26
+    runs-on: macos-26-intel
     environment: mobile-ios
     timeout-minutes: 50
     outputs:

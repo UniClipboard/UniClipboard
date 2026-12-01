@@ -119,6 +119,7 @@ type workerWire struct {
 	Ciphertext                                                                              int64
 	ExpiresMs                                                                               int64
 	Cancellation                                                                            workerCancellation
+	PNGProgress                                                                             []workerProgressSample
 }
 
 type workerTransport struct{ base *http.Transport }
@@ -345,13 +346,16 @@ func TestPhase1WorkerE2E(t *testing.T) {
 		Name: "fixture", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
 		DERPPort: derpHTTP.Listener.Addr().(*net.TCPAddr).Port, STUNPort: -1, InsecureForTests: true,
 	}}}
-	scenarios := []string{"cancel_reservation", "worker_settled", "relay_first", "lost_create", "worker_late_create", "reject_429", "unsupported"}
+	scenarios := []string{
+		"cancel_reservation", "worker_settled", "relay_first", "lost_create", "worker_late_create", "reject_429", "unsupported",
+		"cancel_bare_204", "cancel_503", "cancel_deadline", "png_progress", "png_progress_missing",
+	}
 	if selected := os.Getenv("UNIC_0042_WORKER_CASES"); selected != "" {
 		scenarios = strings.Split(selected, ",")
 	}
 	for _, scenario := range scenarios {
 		mimes := []string{MimeText, MimePNG}
-		if scenario == "cancel_expiry" {
+		if scenario == "cancel_expiry" || workerProgressCase(scenario) {
 			mimes = []string{MimePNG}
 		}
 		for _, mime := range mimes {
@@ -423,7 +427,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 	a.ask(t, labCommand{Action: "arm", Scenario: scenario})
 	b.ask(t, labCommand{Action: "arm", Scenario: scenario})
 	initial := b.ask(t, labCommand{Action: "snapshot"}).History
-	if scenario == "cancel_reservation" || workerCancelFault(scenario) {
+	if scenario == "cancel_reservation" || workerCancelFault(scenario) || scenario == "png_progress_missing" {
 		labMust(t, workerControl(control, "POST", "/put/arm", nil, nil))
 		// Reset cancels the fixture's buffered PUT. It does not provide evidence
 		// for release. Capture the final balance before stopping the engines.
@@ -443,7 +447,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		return b.ask(t, labCommand{Action: "snapshot"}).Claims == 1
 	})
 	switch scenario {
-	case "cancel_reservation", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
+	case "cancel_reservation", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry", "png_progress_missing":
 		await("SQLite-backed hold and staged PUT", 4*time.Second, func() bool {
 			row.Barrier = state()
 			return row.Barrier.Held > 0 && row.Barrier.Put.Waiting
@@ -524,7 +528,9 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 
 func checkWorkerRow(r workerRow) string {
 	w := r.Sender.Worker
-	if w.LegacyCreates != 0 || w.ReservedCreates != 1 || w.Ciphertext <= 0 {
+	wantRelay := r.Scenario != "png_progress"
+	if w.LegacyCreates != 0 || (wantRelay && (w.ReservedCreates != 1 || w.Ciphertext <= 0)) ||
+		(!wantRelay && w.ReservedCreates != 0) {
 		return "unexpected reserved or legacy post count"
 	}
 	if !r.P2PClaim || r.HistoryDelta != 1 || r.Sender.Receipt != ReceiptStageRemoteReceived ||
@@ -548,12 +554,17 @@ func checkWorkerRow(r workerRow) string {
 	if workerCancelFault(r.Scenario) {
 		return checkWorkerCancelFault(r)
 	}
+	if workerProgressCase(r.Scenario) {
+		if failure := checkWorkerProgress(r); failure != "" {
+			return failure
+		}
+	}
 	if r.After.Held != 0 {
 		return "unexpected outstanding hold"
 	}
 	switch r.Scenario {
-	case "cancel_reservation", "lost_create":
-		if (r.Scenario == "cancel_reservation" && w.PUTBytes != w.Ciphertext) || (r.Scenario == "lost_create" && w.PUTBytes != 0) {
+	case "cancel_reservation", "lost_create", "png_progress_missing":
+		if (r.Scenario != "lost_create" && w.PUTBytes != w.Ciphertext) || (r.Scenario == "lost_create" && w.PUTBytes != 0) {
 			return "unexpected upload byte count before cancellation"
 		}
 		if r.Barrier.Held != w.Ciphertext || r.After.Available != r.Before.Available || r.After.Used != 0 ||

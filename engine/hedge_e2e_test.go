@@ -85,9 +85,10 @@ func (l labListener) Accept() (net.Conn, error) {
 
 type labConn struct {
 	net.Conn
-	closed chan struct{}
-	once   sync.Once
-	body   int64
+	closed        chan struct{}
+	once          sync.Once
+	body          int64
+	nextBodyWrite time.Time
 }
 
 func newLabConn(c net.Conn) *labConn {
@@ -237,7 +238,11 @@ func (c *labConn) Write(p []byte) (int, error) {
 				return 0, net.ErrClosed
 			}
 		}
-		n, err := c.Conn.Write(p)
+		write := c.Conn.Write
+		if workerProgressCase(probe.scenario) {
+			write = c.writePacedPNG
+		}
+		n, err := write(p)
 		c.body -= int64(n)
 		if os.Getenv("UNIC_0042_WORKER_NODE") != "" {
 			probe.mu.Lock()
@@ -248,16 +253,18 @@ func (c *labConn) Write(p []byte) (int, error) {
 	}
 	if len(p) >= 4 && int(binary.BigEndian.Uint32(p)) == len(p)-4 {
 		var frame struct {
-			T      string
-			State  string
-			Status string
-			Parts  []wire.PartMeta
+			T        string
+			State    string
+			Status   string
+			Consumed int64
+			Parts    []wire.PartMeta
 		}
 		if json.Unmarshal(p[4:], &frame) == nil {
 			probe.mu.Lock()
 			switch frame.T {
 			case "clip":
 				probe.conn = c
+				c.nextBodyWrite = time.Time{}
 				for _, part := range frame.Parts {
 					c.body += part.Size
 				}
@@ -292,12 +299,51 @@ func (c *labConn) Write(p []byte) (int, error) {
 				}
 				if frame.State == "progress" {
 					probe.progress++
+					if workerProgressCase(probe.scenario) {
+						probe.worker.PNGProgress = append(probe.worker.PNGProgress,
+							workerProgressSample{At: time.Now().UnixNano(), Consumed: frame.Consumed})
+						if probe.scenario == "png_progress_missing" {
+							probe.mu.Unlock()
+							return len(p), nil
+						}
+					}
 				}
 			}
 			probe.mu.Unlock()
 		}
 	}
 	return c.Conn.Write(p)
+}
+
+// Pace the body before the real socket. Every receiver offset still comes
+// from bytes consumed by the production read path.
+func (c *labConn) writePacedPNG(p []byte) (int, error) {
+	const stride = 1024
+	const interval = 120 * time.Millisecond
+	written := 0
+	for len(p) > 0 {
+		if delay := time.Until(c.nextBodyWrite); delay > 0 {
+			timer := time.NewTimer(delay)
+			select {
+			case <-timer.C:
+			case <-c.closed:
+				timer.Stop()
+				return written, net.ErrClosed
+			}
+		}
+		size := min(stride, len(p))
+		n, err := c.Conn.Write(p[:size])
+		written += n
+		if err != nil {
+			return written, err
+		}
+		if n != size {
+			return written, io.ErrShortWrite
+		}
+		p = p[n:]
+		c.nextBodyWrite = time.Now().Add(interval)
+	}
+	return written, nil
 }
 
 type labCommand struct {

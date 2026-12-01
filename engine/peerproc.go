@@ -21,6 +21,8 @@ import (
 // A push returns only once the backend confirmed the state or its process was
 // reclaimed, so callers that revoke something may rely on it as the barrier.
 type peerProcBackend struct {
+	hedgeMu        sync.Mutex
+	hedgeSends     map[hedgeIdentity]*hedgeSend
 	e              *Engine
 	implementation string
 	id             PluginID

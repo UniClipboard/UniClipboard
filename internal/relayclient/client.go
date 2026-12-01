@@ -851,7 +851,17 @@ func (c *Client) RevokeSender(ctx context.Context, owner relaycrypto.Signer, mai
 
 // CreateTransfer announces a transfer (single-chunk or multi-chunk) with its
 // signed outer envelope and receives inline presigned PUT grants.
-func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
+func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (CreateTransferResponse, error) {
+	return c.createPresigned(ctx, mailboxID, deliveryToken, env, prepare, "transfers")
+}
+
+// CreateReservedTransfer requests releasable quota. Failure here never retries
+// at the legacy charge-on-create endpoint.
+func (c *Client) CreateReservedTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (CreateTransferResponse, error) {
+	return c.createPresigned(ctx, mailboxID, deliveryToken, env, prepare, "reserved-transfers")
+}
+
+func (c *Client) createPresigned(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation, endpoint string) (_ CreateTransferResponse, err error) {
 	var timing *createTiming
 	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
 		timing = newCreateTiming(prepare)
@@ -868,7 +878,7 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	if err != nil {
 		return CreateTransferResponse{}, err
 	}
-	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers", mailboxID)
+	path := fmt.Sprintf("/v1/relay/mailboxes/%s/%s", mailboxID, endpoint)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
@@ -904,7 +914,7 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	if decodeErr != nil {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
-	if out.UploadMode != "presigned" {
+	if out.UploadMode != "presigned" || endpoint == "reserved-transfers" && out.TransferID != env.TransferID {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	return out, nil
@@ -1317,8 +1327,19 @@ func (c *Client) DeleteTransferAsOwner(ctx context.Context, owner relaycrypto.Si
 	return nil
 }
 
+const reservationCancelHeader = "X-Unic-Relay-Reservation-Cancel"
+
 // DeleteTransferAsSender cancels and cleans up an in-flight upload on behalf of the sender.
-func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) (err error) {
+func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, false)
+}
+
+// CancelReservedTransfer also prevents a delayed create from acquiring a hold.
+func (c *Client) CancelReservedTransfer(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, true)
+}
+
+func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string, reserved bool) (err error) {
 	defer func() { c.logSendStep(ctx, "transfer_cleanup", true, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.origin+path, nil)
@@ -1326,12 +1347,24 @@ func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, delivery
 		return &Error{Code: "invalid_argument"}
 	}
 	req.Header.Set("Authorization", "Bearer "+deliveryToken)
+	if reserved {
+		req.Header.Set(reservationCancelHeader, "1")
+	}
 	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if reserved && (resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent) {
+		if resp.Header.Get(reservationCancelHeader) != "1" {
+			return &Error{Status: resp.StatusCode, Code: "invalid_response"}
+		}
+		return nil
+	}
+	if reserved {
+		return mapHTTPStatus(resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		return mapHTTPStatus(resp.StatusCode)
 	}

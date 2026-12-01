@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/identity"
+	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -82,10 +83,11 @@ const (
 // Backend is the session layer. The Engine binds it, then drives it with
 // state snapshots: the network is up exactly while the latest state is active.
 type Backend struct {
-	closing bool
-	cfg     Config
-	auth    plugin.PeerAuthority
-	recv    plugin.PeerReceiver
+	hedgeHandler func(peer, conn string, msg wire.HedgeControl) // guarded by mu
+	closing      bool
+	cfg          Config
+	auth         plugin.PeerAuthority
+	recv         plugin.PeerReceiver
 
 	life sync.Mutex // serializes bringing the network up and down
 	// A connected callback publishes the send target before it returns.
@@ -768,6 +770,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		localCaps = append(localCaps, wire.CapClipAck)
 	}
 	b.mu.Lock()
+	hasHedge := b.hedgeHandler != nil && !b.cfg.DisableClipAck
 	hasRelay := b.relayProvide != nil || b.onRelayPeer != nil
 	hasHandoff := b.onHandoffOffer != nil || b.onHandoffChunk != nil
 	hasDeviceInfo := b.deviceInfoProvide != nil && b.onPeerDeviceInfo != nil
@@ -783,6 +786,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	if hasDeviceInfo {
 		localCaps = append(localCaps, wire.CapDeviceInfo)
+	}
+	if hasHedge {
+		localCaps = append(localCaps, wire.CapRelayHedge)
 	}
 	werr := make(chan error, 1)
 	go func() {
@@ -863,7 +869,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
 			peerRuntimeGeneration: peerGeneration,
 			trustRev:              uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
-			clipAckCap: clipAckCap, ackQueue: make(chan wire.ClipAck, 32),
+			clipAckCap: clipAckCap, ackQueue: make(chan any, 32),
+			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
@@ -987,7 +994,9 @@ type session struct {
 	ackWaiters         map[string]chan string
 	ackPending         map[string]chan string
 	earlyAcks          map[string]earlyAckEntry
-	ackQueue           chan wire.ClipAck
+	ackQueue           chan any
+	hedgeCap           bool
+	lastHedgeQuery     time.Time // read loop only
 	relayProfileCap    bool
 	relayWake          chan struct{}
 	relayHandoffCap    bool
@@ -1942,7 +1951,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		sess.bodyConn.writingBody = true
 	}
 	stop := context.AfterFunc(ctx, func() { sess.closeWith("cancellation") }) // a cancelled write leaves the stream out of step
-	writeErr := sess.w.SendClipStream(m.Clip.WireID, m.Clip.Origin, int64(m.Clip.AtMs), m.Clip.Hash, out, m.Clip.SourceApplication, m.Clip.TraceParent, &body)
+	writeErr := sess.w.SendClip(wire.Clip{T: "clip", ID: m.Clip.WireID, Origin: m.Clip.Origin, TS: int64(m.Clip.AtMs), Hash: m.Clip.Hash,
+		SourceApplication: m.Clip.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.Clip.TraceParent),
+		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != ""}, out, &body)
 	stop()
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = false
@@ -2020,6 +2031,10 @@ func (b *Backend) recvLoop(s *session) error {
 			s.handlePong(raw)
 			continue
 		}
+		if typ == wire.HedgeControlType {
+			s.handleHedge(raw)
+			continue
+		}
 		if typ == "clip_ack" {
 			s.handleClipAck(raw)
 			continue
@@ -2088,6 +2103,9 @@ func (b *Backend) recvLoop(s *session) error {
 // receive hands the clip header to the Engine and, if admitted, the bodies.
 // A clip nobody wants is read and dropped so the stream stays in sync.
 func (b *Backend) receive(s *session, m *wire.Clip) error {
+	if m.Hedged && (!s.hedgeCap || !m.HedgeEligible()) {
+		return ErrProtocol
+	}
 	// Header waits remain unbounded; only a declared body uses the I/O budget.
 	s.bodyActive.Store(true)
 	defer s.bodyActive.Store(false)
@@ -2120,7 +2138,11 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	if o.Validate() != nil {
 		return discardAndAck() // malformed for the Engine: read and drop
 	}
-	ctx, cancel := context.WithCancel(context.Background())
+	base := context.Background()
+	if m.Hedged {
+		base = peerbackend.WithHedge(base, m.HedgeView())
+	}
+	ctx, cancel := context.WithCancel(base)
 	defer cancel()
 	go func() {
 		select {
@@ -2138,8 +2160,21 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	path := s.startPath(epoch)
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer_size", Direction: "incoming", Declared: size, ContentKind: kind})
 	body := &bodyObservation{}
+	if m.Hedged && m.Parts[0].Name == "image/png" {
+		var last int64
+		var sent time.Time
+		body.onBytes = func(n int64) {
+			now := time.Now()
+			if n-last >= 1024 && now.Sub(sent) >= 100*time.Millisecond {
+				if s.enqueueHedge(wire.HedgeControl{ID: m.ID, State: "progress", Consumed: n}) {
+					last, sent = n, now
+				}
+			}
+		}
+	}
 	parts := &recvParts{w: s.w, m: m, observation: body}
 	result, recvErr := rcv.Receive(ctx, *g.ReceiveID, parts)
+	body.onBytes = nil // discarding unread bytes is not receive progress
 	var drainErr error
 	switch {
 	case recvErr != nil:

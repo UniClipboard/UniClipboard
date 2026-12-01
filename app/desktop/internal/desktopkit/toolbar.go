@@ -86,27 +86,29 @@ func (k Kit) ToolbarIconButton(c *ui.Context, p ToolbarIconButtonProps) ui.Eleme
 
 // ToolbarQuietButtonProps configures a quiet 28-DIP neutral toolbar command with an optional icon and label.
 type ToolbarQuietButtonProps struct {
-	Icon        IconName
-	Label       string
-	Tooltip     string
-	Active      bool
-	ActiveColor ui.Color
-	Disabled    bool
-	Busy        bool
+	Icon         IconName
+	Label        string
+	Tooltip      string
+	ShortcutHint string
+	Active       bool
+	ActiveColor  ui.Color
+	Disabled     bool
+	Busy         bool
 }
 
 // ToolbarQuietButton renders a quiet 28-DIP neutral toolbar command matching ToolbarIconButton's
 // surface, neutral ink, hover/press feedback, and 0.98 press motion.
 func (k Kit) ToolbarQuietButton(c *ui.Context, text string, p ToolbarQuietButtonProps) ui.Element {
 	return k.dressQuietButton(c, ui.ButtonBase(c), text, quietButtonProps{
-		Size:        SizeSmall,
-		Icon:        p.Icon,
-		Label:       p.Label,
-		Tooltip:     p.Tooltip,
-		Active:      p.Active,
-		ActiveColor: p.ActiveColor,
-		Disabled:    p.Disabled,
-		Busy:        p.Busy,
+		Size:         SizeSmall,
+		Icon:         p.Icon,
+		Label:        p.Label,
+		Tooltip:      p.Tooltip,
+		ShortcutHint: p.ShortcutHint,
+		Active:       p.Active,
+		ActiveColor:  p.ActiveColor,
+		Disabled:     p.Disabled,
+		Busy:         p.Busy,
 	})
 }
 
@@ -149,14 +151,15 @@ func (k Kit) ToolbarIconMenu(c *ui.Context, p ToolbarIconMenuProps) (trigger ui.
 }
 
 type quietButtonProps struct {
-	Size        ControlSize
-	Icon        IconName
-	Label       string
-	Tooltip     string
-	Active      bool
-	ActiveColor ui.Color
-	Disabled    bool
-	Busy        bool
+	Size         ControlSize
+	Icon         IconName
+	Label        string
+	Tooltip      string
+	ShortcutHint string
+	Active       bool
+	ActiveColor  ui.Color
+	Disabled     bool
+	Busy         bool
 }
 
 func (k Kit) dressQuietButton(c *ui.Context, e ui.Element, text string, p quietButtonProps) ui.Element {
@@ -224,6 +227,12 @@ func (k Kit) dressQuietButton(c *ui.Context, e ui.Element, text string, p quietB
 		}
 		if text != "" {
 			k.Text(c.Key("lbl"), text, TextProps{Role: RoleCallout, Emphasized: true, Truncate: true}).TextColor(textInk)
+		}
+		if p.ShortcutHint != "" {
+			ui.Box(c.Key("hint")).Padding(1.5, 5).Radius(5).Background(k.surfaceSolid()).
+				Border(1, k.Color("separator-border")).Shrink(0).AccessHidden(true).Children(func() {
+				ui.Text(c, p.ShortcutHint).FontSize(10).FontWeight(500).TextColor(k.Color("text-tertiary")).SingleLine()
+			})
 		}
 	})
 

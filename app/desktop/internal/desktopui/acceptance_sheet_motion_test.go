@@ -198,7 +198,7 @@ func scenarioSheetMotion(t *testing.T) {
 						}
 						afterBtn := "管理标签"
 						if sheet == "添加设备" {
-							afterBtn = "返回历史"
+							afterBtn = "返回"
 						}
 						if err := tt.Click(afterBtn); err != nil {
 							t.Fatalf("modal blocked input after exit: %v", err)

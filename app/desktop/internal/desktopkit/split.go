@@ -138,6 +138,9 @@ type SplitViewProps struct {
 	TitleLeading func()
 	// Sidebar is drawn on the sidebar window region. Leave nil for a window without one.
 	Sidebar func()
+	// SidebarHeader holds navigation in the top band above the sidebar body.
+	// With leading host controls, it uses the adjacent content toolbar.
+	SidebarHeader func()
 	// SidebarHidden is the hidden state of the sidebar; the toggle flips it. Nil keeps the
 	// sidebar always shown and draws no toggle.
 	SidebarHidden *bool
@@ -387,18 +390,23 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
 			leadingTop := p.ToolbarLeadingControls != nil && !integratedCaption && !hidden && !overlay
-			if integratedCaption {
-				body.Padding(0, 0, 8, 8)
-			} else if leadingTop {
+			if integratedCaption || leadingTop || p.SidebarHeader != nil {
 				body.Padding(0, 0, 8, 8)
 			} else {
 				body.Padding(8, 0, 8, 8)
 			}
 
 			body.Children(func() {
-				if integratedCaption {
-					// Reserve only the sidebar's top band. The content toolbar starts at y=0.
-					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Shrink(0).DragWindow()
+				if integratedCaption || (!leadingTop && p.SidebarHeader != nil) {
+					bar := ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Shrink(0).
+						AlignItems(ui.Center).Justify(ui.Center).DragWindow()
+					if p.SidebarHeader != nil {
+						if integratedCaption {
+							// Center the control between the native traffic lights and the sidebar toggle.
+							bar.Padding(0, 44, 0, caption.Left)
+						}
+						bar.Children(p.SidebarHeader)
+					}
 				} else if leadingTop {
 					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Padding(0, 12, 0, 12).Gap(6).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 						p.ToolbarLeadingControls()
@@ -518,6 +526,9 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			}
 			if !integratedCaption && !dockedLeading {
 				toggle()
+			}
+			if dockedLeading && p.SidebarHeader != nil {
+				p.SidebarHeader()
 			}
 			if p.TitleLeading != nil {
 				p.TitleLeading()

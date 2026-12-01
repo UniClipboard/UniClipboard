@@ -1072,7 +1072,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	wait("second install active", func() bool {
 		return tt.HasText("正在安装「SyncClipboard 同步」…")
 	})
-	if err := tt.Click("返回历史"); err != nil {
+	if err := tt.Click("返回"); err != nil {
 		t.Fatalf("navigate to history during install: %v", err)
 	}
 	wait("on history page with progress toast", func() bool {
@@ -1103,7 +1103,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("third install did not start")
 	}
-	if err := tt.Click("返回历史"); err != nil {
+	if err := tt.Click("返回"); err != nil {
 		t.Fatalf("return to history: %v", err)
 	}
 	wait("on history while installing", func() bool { return d.page == "history" })
@@ -1481,7 +1481,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	hold(18)
 
 	// Navigate away to History while SyncClipboard is still installing -> persistent progress toast stays visible
-	moveAndClick("返回历史")
+	moveAndClick("返回")
 	hold(20)
 
 	// Scene 3: Cancel installation directly from the toast on History page
@@ -1509,7 +1509,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	<-installStarted
 	hold(12)
 
-	moveAndClick("返回历史")
+	moveAndClick("返回")
 	hold(18)
 
 	// Complete SyncClipboard installation while user is browsing History

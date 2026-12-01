@@ -23,6 +23,8 @@ import (
 // overflow pushes the fixed footer out; tag/all selection stops filtering.
 // The keyboard focus ring can be invisible, clipped, or painted outside its row.
 // Footer buttons can diverge in width, move with the scroll, or open the wrong page.
+// Back can stay in the scrolling rows, overlap caption controls, lose its Esc hint,
+// or fail to return to history by click or by Escape with no control focused.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
@@ -261,8 +263,30 @@ func scenarioSidebarNavigation(t *testing.T) {
 					if d.page != target.page {
 						t.Fatalf("%q opened page %q, want %q", target.label, d.page, target.page)
 					}
-					if err := tt.Click("返回历史"); err != nil || d.page != "history" {
-						t.Fatalf("returning from %q via back row failed: err=%v page=%q", target.label, err, d.page)
+					back, ok := tt.AccessByRole(ui.RoleButton, "返回")
+					if !ok || back.Bounds.Y < 0 || back.Bounds.Y+back.Bounds.H > 52 || back.Bounds.X+back.Bounds.W > 250 {
+						t.Fatalf("Back is missing from the sidebar top band on %q: %+v", target.page, back.Bounds)
+					}
+					if runtime.GOOS == "darwin" {
+						toggleLabel := "切换侧栏"
+						if target.page == "settings" {
+							toggleLabel = "切换设置侧栏"
+						}
+						toggle, ok := tt.AccessByRole(ui.RoleButton, toggleLabel)
+						if !ok || back.Bounds.X < 80 || back.Bounds.X+back.Bounds.W > toggle.Bounds.X {
+							t.Fatalf("Back overlaps macOS titlebar controls: back=%+v toggle=%+v", back.Bounds, toggle.Bounds)
+						}
+					}
+					if !tt.HasText("Esc") {
+						t.Fatalf("Back has no visible Esc hint on %q", target.page)
+					}
+					if err := tt.Click("返回"); err != nil || d.page != "history" {
+						t.Fatalf("returning from %q via Back failed: err=%v page=%q", target.label, err, d.page)
+					}
+					tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+					tt.Key(0, ui.KeyEscape)
+					if d.page != "history" {
+						t.Fatalf("Escape did not return from %q: page=%q", target.label, d.page)
 					}
 				}
 			})
@@ -349,8 +373,8 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
 		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
 	}
-	if err := tt.Click("返回历史"); err != nil || d.page != "history" {
-		t.Fatalf("could not return to the history sidebar via back row: %v, page=%q", err, d.page)
+	if err := tt.Click("返回"); err != nil || d.page != "history" {
+		t.Fatalf("could not return to the history sidebar via Back: %v, page=%q", err, d.page)
 	}
 	tt.Move(500, 400)
 	tt.Advance(time.Second)

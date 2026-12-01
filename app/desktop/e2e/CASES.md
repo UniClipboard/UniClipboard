@@ -895,8 +895,8 @@ ui-absent dialog 添加设备
 ui-wait text 本机
 screenshot paired-device-listed
 observe 2
-ui-wait button 返回历史
-ui-click button 返回历史
+ui-wait button 返回
+ui-click button 返回
 ui-absent dialog 添加设备
 stop-policy-peer
 ```
@@ -1423,9 +1423,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each fixed footer workspace (Devices, Plugins, Settings) and return to History via Back; change a peer connection state; select a peer and open Device Management from the Devices heading.
+Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each fixed footer workspace (Devices, Plugins, Settings) and return to History with the top-band Back button and Escape; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; symmetric 12-DIP leading margin and 12-DIP trailing scrollbar gutter; fixed single-line workspace footer (Devices, Plugins, Settings) with stable bounds during scrolling; correct Devices, Plugins and Settings destinations; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; symmetric 12-DIP leading margin and 12-DIP trailing scrollbar gutter; fixed single-line workspace footer (Devices, Plugins, Settings) with stable bounds during scrolling; correct Devices, Plugins and Settings destinations; a Back button with a visible Esc hint in the sidebar top band, clear of native caption controls; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 

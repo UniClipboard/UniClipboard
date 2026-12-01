@@ -51,13 +51,7 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	storageWarn := d.storage.message != ""
 	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
 
-	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections)+1)
-	sections = append(sections, desktopkit.SidebarNavSection{
-		ID: "back",
-		Items: []desktopkit.SidebarNavItem{
-			{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
-		},
-	})
+	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections))
 	title := d.tr("通用")
 	for _, spec := range settingsSections {
 		items := make([]desktopkit.SidebarNavItem, len(spec.items))
@@ -111,7 +105,7 @@ func (d *viewState) openPluginSettings(instanceID string) {
 }
 
 func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
-	if d.settings.Value == "" || d.settings.Value == "plugins" || d.settings.Value == "back" {
+	if d.settings.Value == "" || d.settings.Value == "plugins" {
 		d.settings.Value = "general"
 	}
 	sections, title := d.settingsSidebarSections()
@@ -125,6 +119,7 @@ func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换设置侧栏"),
+		SidebarHeader:          d.workspaceBackButton(c, k),
 		Sidebar: func() {
 			prev := d.settings.Value
 			k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{

@@ -302,21 +302,24 @@ func (d *viewState) view(c *ui.Context) {
 			}
 			if d.page == "settings" && d.shortcutEditor.id == "" && (!d.compact || d.sidebarHidden) {
 				// A narrow sidebar drawer owns Escape before page navigation.
-				c.OnShortcut(0, ui.KeyEscape, func() { d.page = "history" })
+				c.OnWindowShortcut(0, ui.KeyEscape, d.returnToHistory)
 			}
 			if d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen && (!d.compact || d.sidebarHidden) {
-				c.OnShortcut(0, ui.KeyEscape, func() {
+				c.OnWindowShortcut(0, ui.KeyEscape, func() {
+					if c.ShortcutRepeated() {
+						return
+					}
 					if d.pluginSettings.id != "" {
 						d.pluginSettings.id = ""
 						d.pluginSettings.form = nil
 						d.pluginSettings.channelPair = weTypePairing{}
 						return
 					}
-					d.page = "history"
+					d.returnToHistory()
 				})
 			}
 			if d.page == "devices" && (!d.compact || d.sidebarHidden) {
-				singlePane := w < desktopkit.SinglePaneWidth
+				singlePane := w/scale < desktopkit.SinglePaneWidth
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if c.ShortcutRepeated() {
 						return

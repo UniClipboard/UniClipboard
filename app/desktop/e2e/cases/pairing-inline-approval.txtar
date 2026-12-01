@@ -27,7 +27,7 @@ ui-absent dialog 添加设备
 ui-wait text 本机
 screenshot paired-device-listed
 observe 2
-ui-wait button 返回历史
-ui-click button 返回历史
+ui-wait button 返回
+ui-click button 返回
 ui-absent dialog 添加设备
 stop-policy-peer

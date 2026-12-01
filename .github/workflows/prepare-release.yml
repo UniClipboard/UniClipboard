@@ -503,14 +503,14 @@ jobs:
               ;;
             mobile)
               TRACK=$([ "$CHANNEL" = "stable" ] && echo "production" || echo "internal")
-              TRIGGER_DESC="Dispatches **Android Store candidate** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`) and **iOS Store candidate** (\`release-ios.yml\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`) and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
             android)
               TRACK=$([ "$CHANNEL" = "stable" ] && echo "production" || echo "internal")
               TRIGGER_DESC="Dispatches **Android Store candidate** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`)."
               ;;
             ios)
-              TRIGGER_DESC="Dispatches **iOS Store candidate** (\`release-ios.yml\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
           esac
           if [[ "$PLATFORM" == mobile || "$PLATFORM" == android || "$PLATFORM" == ios ]]; then

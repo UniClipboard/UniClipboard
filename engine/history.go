@@ -812,19 +812,19 @@ func readBlob(path string, size int64) ([]byte, *Error) {
 	return buf, nil
 }
 
-// removeHistory deletes a record without a revision check (rollback, expiry,
-// eviction). Its blobs go once nothing shares or reads them.
-func (e *Engine) removeHistory(id HistoryID) {
+// rollbackReceivedHistory takes back the history and its dedup record together.
+// Blobs go once nothing shares or reads them.
+func (e *Engine) rollbackReceivedHistory(id HistoryID, key store.DedupKey) {
 	h := e.hist
 	h.mu.Lock()
-	blobs, _, err := e.st.DeleteHistory(string(id), 0)
-	if err == nil {
+	blobs, rev, err := e.st.RollbackHistoryDedup(string(id), key)
+	if err == nil && rev != 0 {
 		h.dropUnreferenced(e.st, blobs)
 		h.refresh(e.st)
 		e.reapCachedFiles()
 	}
 	h.mu.Unlock()
-	if err == nil {
+	if err == nil && rev != 0 {
 		e.historyChanged(string(id))
 	}
 }

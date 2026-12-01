@@ -331,7 +331,7 @@ func TestRelayReceiveDiagnosticsE2E(t *testing.T) {
 				disconnect = i
 			}
 		case "mailbox_poll":
-			if record["result"] == "succeeded" && record["relay_trigger"] == "reconnect" && record["transfer_count"] == "1" {
+			if disconnect >= 0 && catchUp < 0 && record["result"] == "succeeded" && record["relay_trigger"] == "reconnect" && record["transfer_count"] == "1" {
 				catchUp = i
 			}
 		case "download_chunk":

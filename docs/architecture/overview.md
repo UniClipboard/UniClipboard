@@ -302,7 +302,7 @@ startup, `loadRelaySecretForTarget` admits a persisted key only when its
 recorded canonical target matches the loaded `sync.relay.url`; unattributed
 legacy records, target mismatches, or malformed records are rejected and
 attempted to be removed (healing `has_access_key`) before Engine starts. The
-binding also manages UniClipboard Cloud PKCE session exchange,
+binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go
@@ -345,7 +345,11 @@ entries from the stored snapshot or the direct children of a live reference.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
-collections. When the iOS host reports that it reopened the Engine, the client
+collections. Pulling to refresh on the clipboard home screen also requests a
+Relay mailbox query and wakes any SSE reconnect backoff. Local refresh finishes
+independently of network completion. Later receive events update the history.
+See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
+When the iOS host reports that it reopened the Engine, the client
 adopts the current Engine snapshot before reading the collections again. The
 device list refresh includes connection changes made during the transition, and
 subsequent device events use the new instance ID. The client discards device

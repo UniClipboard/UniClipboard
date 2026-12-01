@@ -519,6 +519,7 @@ export function useHomeController(
     handleRefresh: () => {
       if (engineMode !== "live") return;
       setRefreshing(true);
+      void unicEngineNative.refreshRelay().catch(() => {});
       void useEngineStore
         .getState()
         .refreshAll()

@@ -1,0 +1,265 @@
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/rogpeppe/go-internal/testscript"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/relayserver"
+)
+
+// TestRelayReceiveBufferProcessesE2E runs the real unic CLI and two unicd
+// processes against a local Relay. Only the HTTP fault boundaries are simulated.
+func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
+	if os.Getenv("UNIC_E2E") == "" {
+		t.Skip("set UNIC_E2E=1")
+	}
+	t.Setenv("UNIC_RELAY_URL", "")
+	t.Setenv("UNIC_RELAY_ACCESS_KEY", "")
+	relay := relayserver.New(relayserver.Config{KeepaliveInterval: 50 * time.Millisecond})
+	var receiverMailbox atomic.Value
+	receiverMailbox.Store("")
+	var failList, holdDownload, failAck atomic.Bool
+	var queriesFailed, downloads, acks, streams atomic.Int32
+	downloadGate := make(chan struct{})
+	releaseDownload := sync.OnceFunc(func() { close(downloadGate) })
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		isTransferRoot := strings.HasSuffix(r.URL.Path, "/transfers")
+		if r.Method == http.MethodPost && isTransferRoot {
+			receiverMailbox.Store(strings.TrimSuffix(r.URL.Path, "/transfers"))
+		}
+		mailbox := receiverMailbox.Load().(string)
+		if mailbox != "" && strings.HasPrefix(r.URL.Path, mailbox+"/") {
+			switch {
+			case isTransferRoot && r.Method == http.MethodGet && failList.Swap(false):
+				queriesFailed.Add(1)
+				http.Error(w, "temporary mailbox query failure", http.StatusServiceUnavailable)
+				return
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/ack"):
+				acks.Add(1)
+				if failAck.Load() {
+					http.Error(w, "temporary consume confirmation failure", http.StatusServiceUnavailable)
+					return
+				}
+			case r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/events"):
+				streams.Add(1)
+			}
+		}
+		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/_s3/") {
+			downloads.Add(1)
+			if holdDownload.Load() {
+				select {
+				case <-downloadGate:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
+		relay.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	t.Cleanup(relay.Close)
+	t.Cleanup(releaseDownload)
+
+	getCount := map[string]func() int{
+		"pending":   relay.ActiveTransferCount,
+		"downloads": func() int { return int(downloads.Load()) },
+		"acks":      func() int { return int(acks.Load()) },
+		"failed":    func() int { return int(queriesFailed.Load()) },
+		"streams":   func() int { return int(streams.Load()) },
+	}
+	var observations []string
+	t.Cleanup(func() {
+		receipt, err := json.MarshalIndent(struct {
+			Passed       bool     `json:"passed"`
+			Replay       string   `json:"replay"`
+			Observations []string `json:"observations"`
+		}{
+			!t.Failed(),
+			"UNIC_E2E=1 go test -race ./e2e/cli -run '^TestRelayReceiveBufferProcessesE2E$' -count=1 -v -artifacts",
+			observations,
+		}, "", "  ")
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		if err := os.WriteFile(filepath.Join(t.ArtifactDir(), "relay-receive-processes.json"), receipt, 0o600); err != nil {
+			t.Error(err)
+		}
+	})
+
+	cmds := commands()
+	cmds["relay-faults"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		switch args[0] {
+		case "first-list":
+			failList.Store(true)
+		case "hold-download":
+			holdDownload.Store(true)
+		case "release-download":
+			releaseDownload()
+		case "fail-ack":
+			failAck.Store(true)
+		case "allow-ack":
+			failAck.Store(false)
+		default:
+			ts.Fatalf("unknown Relay fault %s", args[0])
+		}
+	}
+	cmds["relay-count"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		read := getCount[args[0]]
+		want, err := strconv.Atoi(args[1])
+		ts.Check(err)
+		atLeast := len(args) == 3 && args[2] == "at-least"
+		for {
+			got := read()
+			if got == want || atLeast && got > want {
+				observations = append(observations, fmt.Sprintf("%s=%d", args[0], got))
+				return
+			}
+			select {
+			case <-ctx.Done():
+				ts.Fatalf("Relay %s = %d, want %d", args[0], got, want)
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	cmds["relay-route"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		n := stateOf(ts).node(ts, args[0])
+		client := api.NewClient(n.sock)
+		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		defer cancel()
+		wantConnected := args[1] == "online"
+		for {
+			st, err := client.Status(ctx)
+			routeReady := err == nil && len(st.Peers) == 1 &&
+				len(st.Peers[0].Bindings) > 0 && st.Peers[0].Bindings[0].RelayRouteReady
+			if routeReady && st.Peers[0].Connected == wantConnected {
+				return
+			}
+			select {
+			case <-ctx.Done():
+				ts.Fatalf("%s did not report the Relay route with connection state %s (route=%v, peers=%d)",
+					args[0], args[1], routeReady, len(st.Peers))
+			case <-time.After(50 * time.Millisecond):
+			}
+		}
+	}
+	cmds["relay-history"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		n := stateOf(ts).node(ts, args[0])
+		client := api.NewClient(n.sock)
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+		want := args[1:]
+		for {
+			page, err := client.ListHistory(ctx, "", "")
+			if err == nil && len(page.Items) == len(want) {
+				got := make(map[string]bool, len(page.Items))
+				for _, item := range page.Items {
+					text, err := client.HistoryPreview(ctx, item)
+					if err != nil {
+						ts.Check(err)
+					}
+					got[text] = true
+				}
+				if len(got) == len(want) {
+					match := true
+					for _, text := range want {
+						match = match && got[text]
+					}
+					if match {
+						observations = append(observations, fmt.Sprintf("receiver_history=%d", len(want)))
+						return
+					}
+				}
+			}
+			select {
+			case <-ctx.Done():
+				ts.Fatalf("history with %d exact Relay entries did not appear", len(want))
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	f := filepath.Join(t.TempDir(), "relay-receiver-restarts.txt")
+	if err := os.WriteFile(f, []byte(relayReceiverRestartScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	testscript.Run(t, testscript.Params{
+		Files:       []string{f},
+		WorkdirRoot: shortTemp(t),
+		Cmds:        cmds,
+		Setup: func(env *testscript.Env) error {
+			for _, name := range []string{"alpha", "beta"} {
+				dir := filepath.Join(env.WorkDir, name)
+				if err := os.MkdirAll(dir, 0o700); err != nil {
+					return err
+				}
+				cfg := fmt.Sprintf("device_name=%q\n[telemetry]\nenabled=false\n[sync.relay]\nenabled=true\nurl=%q\n", name, server.URL)
+				if err := os.WriteFile(filepath.Join(dir, "config.toml"), []byte(cfg), 0o600); err != nil {
+					return err
+				}
+			}
+			return setup(env)
+		},
+	})
+}
+
+const relayReceiverRestartScript = `
+node-start alpha
+node-start beta
+pair alpha beta
+relay-route alpha online
+
+# The sender stores two pending transfers while the receiver process is gone.
+node-stop beta TERM
+relay-route alpha offline
+u alpha send --to all --json process-marker-one
+stdout '"receipt_stage":"relay_stored"'
+u alpha send --to all --json process-marker-two
+stdout '"receipt_stage":"relay_stored"'
+relay-count pending 2
+
+# A first mailbox failure must recover within the same SSE subscription. Kill
+# the receiver while the first download is blocked, before any consumption.
+relay-faults first-list
+relay-faults hold-download
+node-start beta
+relay-count failed 1
+relay-count streams 1
+relay-count downloads 1
+sleep 200ms
+relay-count downloads 1
+relay-count acks 0
+relay-history beta
+node-stop beta KILL
+relay-count pending 2
+relay-faults release-download
+
+# Lose consumption acknowledgments after the restarted receiver commits.
+relay-faults fail-ack
+node-start beta
+relay-history beta process-marker-one process-marker-two
+relay-count acks 2 at-least
+relay-count pending 2
+node-stop beta KILL
+
+# The next process retries consumption from durable history without duplication.
+relay-faults allow-ack
+node-start beta
+relay-count pending 0
+relay-history beta process-marker-one process-marker-two
+`

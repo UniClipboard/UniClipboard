@@ -6,6 +6,8 @@
 - 落地目标：[流水线与本机历史](../../architecture/pipeline.md)、[设备身份、信任与配对](../../architecture/identity-and-trust.md)、[混合中转同步契约](../../contracts/hybrid-relay-contract.md)、[同步后端业务契约](../../contracts/sync-backend-contract.md)、[Engine 公共契约](../../contracts/engine-contract.md)
 - 协议契约草案：[混合中转同步契约](../../contracts/hybrid-relay-contract.md)
 
+> The official managed relay requires a Unic Cloud sign-in to prevent abuse. Device trust, pairing, and encryption still use device keys. Local history and direct P2P sync remain available without sign-in. See the [Hybrid Relay contract](../../contracts/hybrid-relay-contract.md) for managed credentials.
+
 ## 背景与问题
 
 在当前架构下，设备间原生同步仅依赖 `builtin.tailcat`（`peer_sessions` 长连接）：
@@ -22,7 +24,7 @@
 
 1. **0 等待启动传输**：目标设备 P2P 已在线时直接走 P2P；未连接时 **0 等待**立即走 HTTPS 启动端到端加密（E2EE）上传，同时异步唤醒 P2P 建连供后续或中途接力使用。
 2. **官方托管开箱即用 + 支持自托管**：提供默认官方托管 E2EE 临时中转服务（如扩展现有 `rendezvous.uniclipboard.app` 同生态基础设施，采用 Cloudflare Workers + Durable Objects + R2），同时定义极简、无供应商锁定的 Relay HTTP API v1，允许用户通过配置切换为自托管 URL 或完全禁用。
-3. **零知识 E2EE 与无账号信任模型**：复用 [统一设备身份与配对协议](../../contracts/identity-protocol.md) 的 Ed25519 设备密钥与已批准信任关系，不引入账号体系，不向中转服务器暴露明文内容、文件名、MIME 类型或来源应用信息，服务器既不能解密也无法伪造来源。
+3. **零知识 E2EE 与无账号信任模型**：复用 [统一设备身份与配对协议](../../contracts/identity-protocol.md) 的 Ed25519 设备密钥与已批准信任关系，设备信任独立于账号，不向中转服务器暴露明文内容、文件名、MIME 类型或来源应用信息，服务器既不能解密也无法伪造来源。
 4. **大载荷统一分块与中途 P2P 结算续传（Level 3）**：中转与 P2P 接力共享同一套固定分块加密格式；大载荷在 HTTP 上传中途若目标 P2P 恢复，双方通过位图结算已收/已传分块，剩余分块无缝切至 P2P 续传并在接收端统一组装、校验、提交一次历史与接收记录。
 5. **零无关开销与依赖边界不变**：关闭中转时不对普通捕获、历史、P2P 同步产生额外 I/O、内存或网络开销；保持 `engine/boundary_test.go` 单向依赖边界。
 
@@ -73,7 +75,7 @@
 3. **超限且离线处理**：若载荷超过中转上限且 `D` 当前 P2P 不在线，不走中转，返回明确原因（如 `relay_size_exceeded` / `no_targets`），不在后台悄悄无限排队。
 4. **策略与撤销一致性**：中转不构成绕过单路径策略的后门。`sync.enabled=false`、`Suspend`、暂停关联同步、移除关联或 `UnpairDevice` 立即取消在途中转上传/下载并触发撤销屏障。
 
-### 3. 零知识 E2EE、无账号信箱与防滥用鉴权
+### 3. 零知识 E2EE、设备信箱与防滥用鉴权
 
 - **密钥体系（零重新配对）**：
   - 复用每台设备既有的 Ed25519 身份密钥对；通过标准 Edwards→Montgomery 双有理映射（`filippo.io/edwards25519` + `crypto/ecdh` X25519）派生加密密钥，现有已配对设备升级后无需重新配对即可端到端加密。

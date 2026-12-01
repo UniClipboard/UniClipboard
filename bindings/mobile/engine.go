@@ -580,6 +580,11 @@ func (m *Engine) NotifyNetworkChanged() error {
 	return wrapErr(m.e.NotifyNetworkChanged(context.Background()))
 }
 
+// RefreshRelay requests a mailbox scan and wakes a disconnected Relay stream.
+func (m *Engine) RefreshRelay() error {
+	return wrapErr(m.e.RefreshRelay(context.Background()))
+}
+
 // UpdateHostCapabilities updates platform clipboard read/write capabilities.
 func (m *Engine) UpdateHostCapabilities(capsJSON string) error {
 	var caps engine.HostCapabilities

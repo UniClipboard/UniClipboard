@@ -1429,7 +1429,13 @@ func (c *Client) DeleteSubscription(ctx context.Context, owner relaycrypto.Signe
 
 // SubscribeEvents streams SSE mailbox events until ctx is cancelled, the stream
 // ends, or onEvent returns a non-nil error.
-func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) (err error) {
+func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) error {
+	return c.SubscribeEventsWithReady(ctx, owner, mailboxID, lastEventID, nil, onEvent)
+}
+
+// SubscribeEventsWithReady calls ready after the server accepts the stream.
+// The callback must return promptly so event delivery can proceed.
+func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, ready func(), onEvent func(SSEEvent) error) (err error) {
 	var connected, closed bool
 	var subID string
 	var lastHeartbeat time.Time
@@ -1516,6 +1522,9 @@ func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, 
 	subID = parseSubscriptionID(resp.Header.Values(relaycrypto.InlineSubscriptionHeader))
 	connected = true
 	LogReceiveStep(ctx, c.logger, "sse_connect", "", nil)
+	if ready != nil {
+		ready()
+	}
 
 	sc := bufio.NewScanner(resp.Body)
 	sc.Buffer(make([]byte, 64<<10), 1<<20)

@@ -6,7 +6,7 @@
 
 <p>
   <strong>Unic (formerly UniClipboard)</strong> is a native, local-first clipboard workspace and cross-device sync tool for Windows, macOS, Linux, iOS, Android, and the terminal.<br />
-  Fast history search, Quick Panel, smart previews, plugins, and encrypted P2P sync — no account, no cloud.
+  Fast history search, Quick Panel, smart previews, plugins, and encrypted P2P sync. Ready to use without signing in.
 </p>
 
 <p>
@@ -47,7 +47,7 @@
 
 - **Great on one machine, seamless across all**: Local history search, Quick Panel, auto-tags, and link previews out of the box — plus cross-platform sync for text, images, files, and folders when you add more devices.
 - **Truly native, no Electron**: Built with a Go core and native desktop UI. Closing the main window exits its process, and `unicd` also runs standalone on headless machines.
-- **No cloud, no account**: Devices connect directly over end-to-end encrypted links after fingerprint verification; revoking a device cuts access immediately, and history stays strictly on your own devices.
+- **No sign-in required**: Use local history and end-to-end encrypted sync between paired devices without signing in. Clipboard history stays on your devices. You can sign in to Unic Cloud to enable official Hybrid Relay for offline delivery. The official relay uses account authentication to prevent abuse. It temporarily stores encrypted content for delivery while the receiving device is offline.
 - **Extensible beyond copy-paste**: Built-in Actions, one-click Go & Lua plugins, and a full CLI (`unic`) for terminals, SSH, scripts, and no-pairing 6-digit transfers.
 
 <a id="features"></a>

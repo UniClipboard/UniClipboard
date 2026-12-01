@@ -8697,6 +8697,72 @@
     "pt-BR": "Texto do código QR",
     "ru": "Текст из QR-кода"
   },
+  "复制失败": {
+    "en": "Copy failed",
+    "ja": "コピーに失敗しました",
+    "pt-BR": "Falha ao copiar",
+    "ru": "Не удалось скопировать"
+  },
+  "复制 %s": {
+    "en": "Copy %s",
+    "ja": "%s をコピー",
+    "pt-BR": "Copiar %s",
+    "ru": "Копировать %s"
+  },
+  "已复制 %s": {
+    "en": "Copied %s",
+    "ja": "%s をコピーしました",
+    "pt-BR": "%s copiado",
+    "ru": "Скопировано: %s"
+  },
+  "格式化复制": {
+    "en": "Copy formatted",
+    "ja": "整形してコピー",
+    "pt-BR": "Copiar formatado",
+    "ru": "Копировать с форматированием"
+  },
+  "已复制格式化 JSON": {
+    "en": "Copied formatted JSON",
+    "ja": "整形したJSONをコピーしました",
+    "pt-BR": "JSON formatado copiado",
+    "ru": "Отформатированный JSON скопирован"
+  },
+  "复制内容": {
+    "en": "Copy content",
+    "ja": "内容をコピー",
+    "pt-BR": "Copiar conteúdo",
+    "ru": "Копировать содержимое"
+  },
+  "已复制二维码内容": {
+    "en": "Copied QR code content",
+    "ja": "QRコードの内容をコピーしました",
+    "pt-BR": "Conteúdo do código QR copiado",
+    "ru": "Содержимое QR-кода скопировано"
+  },
+  "%d 位": {
+    "en": "%d digits",
+    "ja": "%d桁",
+    "pt-BR": "%d dígitos",
+    "ru": "%d цифр"
+  },
+  "复制验证码": {
+    "en": "Copy code",
+    "ja": "コードをコピー",
+    "pt-BR": "Copiar código",
+    "ru": "Копировать код"
+  },
+  "已复制验证码": {
+    "en": "Copied verification code",
+    "ja": "認証コードをコピーしました",
+    "pt-BR": "Código de verificação copiado",
+    "ru": "Код подтверждения скопирован"
+  },
+  "原文": {
+    "en": "Original",
+    "ja": "原文",
+    "pt-BR": "Original",
+    "ru": "Оригинал"
+  },
   "异步富化": {
     "en": "Async enrichment",
     "ja": "非同期エンリッチメント",

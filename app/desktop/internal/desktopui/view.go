@@ -219,6 +219,7 @@ type viewState struct {
 	pendingCountChanged                                                   func(int)
 	lastPendingCount                                                      int
 	openURL                                                               func(string) error
+	copyText                                                              func(string) error
 	openQuickPanel                                                        func()
 	announcement                                                          announcementState
 	lightweightClose                                                      lightweightCloseState

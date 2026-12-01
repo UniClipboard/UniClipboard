@@ -1264,20 +1264,17 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					kind = desktopkit.PreviewImage
 				}
 				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				if v.verificationCode != "" {
-					d.renderVerificationCode(c, k, v.verificationCode, highlightTerms)
-				}
-				if v.colorPreview != nil {
-					d.renderColorPreview(c, k, *v.colorPreview)
-				}
-				if v.qrPreview != "" {
-					d.renderQRPreview(c, k, v.qrPreview, true)
-				}
-				if v.jsonPreview != nil {
-					d.renderJSONPreview(c, k, *v)
-				} else if v.linkPreview != nil {
+				previewPal := detailPreviewPalette(k, false, true)
+				switch {
+				case v.verificationCode != "":
+					d.renderVerificationCode(c, k, *v, highlightTerms, previewPal)
+				case v.colorPreview != nil:
+					d.renderColorPreview(c, k, *v, *v.colorPreview, previewPal)
+				case v.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *v, previewPal)
+				case v.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
-				} else {
+				default:
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
 						if v.kind == desktopkit.KindFile {
@@ -1360,6 +1357,9 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 							OnDark:    isCode,
 						}).Padding(24).FillWidth()
 					})
+				}
+				if v.qrPreview != "" {
+					d.renderQRPreview(c, k, v.qrPreview, previewPal)
 				}
 				// 3-column compact facts strip matching the D1-b drawer.
 				sizeVal := v.size
@@ -1556,20 +1556,17 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 
 				// Semantic content preview.
 				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				if item.verificationCode != "" {
-					d.renderVerificationCode(c, k, item.verificationCode, drawerHighlights)
-				}
-				if item.colorPreview != nil {
-					d.renderColorPreview(c, k, *item.colorPreview)
-				}
-				if item.qrPreview != "" {
-					d.renderQRPreview(c, k, item.qrPreview, interactive)
-				}
-				if item.jsonPreview != nil {
-					d.renderJSONPreview(c, k, *item)
-				} else if item.linkPreview != nil {
+				drawerPreviewPal := detailPreviewPalette(k, true, interactive)
+				switch {
+				case item.verificationCode != "":
+					d.renderVerificationCode(c, k, *item, drawerHighlights, drawerPreviewPal)
+				case item.colorPreview != nil:
+					d.renderColorPreview(c, k, *item, *item.colorPreview, drawerPreviewPal)
+				case item.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *item, drawerPreviewPal)
+				case item.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
-				} else {
+				default:
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {
 						kind = desktopkit.PreviewCode
@@ -1661,6 +1658,9 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 							OnDark:    isCode,
 						}).Padding(18).FillWidth()
 					})
+				}
+				if item.qrPreview != "" {
+					d.renderQRPreview(c, k, item.qrPreview, drawerPreviewPal)
 				}
 
 				// 3-column compact facts strip.

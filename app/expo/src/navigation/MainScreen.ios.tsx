@@ -43,14 +43,9 @@ function ClipboardDestination({
     () => navigation.navigate("Preferences"),
     [navigation],
   );
-  const openAbout = useCallback(
-    () => navigation.navigate("Preferences"),
-    [navigation],
-  );
   return (
     <HomeView
       onOpenSettings={openSettings}
-      onOpenAbout={openAbout}
       onImmersiveModeChange={onImmersiveModeChange}
       searchRequestId={searchRequestId}
     />

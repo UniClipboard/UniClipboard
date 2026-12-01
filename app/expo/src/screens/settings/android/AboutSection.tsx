@@ -30,21 +30,15 @@ import { useTranslation } from 'react-i18next';
 
 import { UnicBrandLogo } from '@/components/UnicBrandLogo';
 import { openWebLink } from '@/engine/historyActions';
-import { unicEngineNative } from '@/engine/nativeModule';
-import { EngineError } from '@/engine/types';
 import { useMessageStore } from '@/stores/messageStore';
+import { useAndroidUpdate } from '@/updates/AndroidUpdateHost.android';
 import {
   cancelAndroidUpdateDownload,
-  checkForAndroidUpdate,
-  cleanOldAndroidUpdateCache,
-  downloadAndInstallAndroidUpdate,
   getInstalledAndroidIdentity,
   loadAndroidUpdateSettings,
   saveAutoCheckUpdate,
   saveUpdateChannel,
-  type AndroidApkSource,
   type AndroidUpdateChannel,
-  type AndroidUpdateCheckResult,
 } from '@/updates/androidUpdater';
 import { SettingsSectionItem } from '../SettingsSectionItem';
 import { SettingsHeroCard } from './SettingsHeroCard';
@@ -62,27 +56,27 @@ const APP_ICON_SIZE = 84;
 const APP_NAME_STYLE = { typography: 'titleLarge' } as const;
 
 export const AboutSection = memo(function AboutSection() {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const colors = useMaterialColors();
   const showMessage = useMessageStore((s) => s.showMessage);
   const installed = getInstalledAndroidIdentity();
-  const activeLanguage = i18n.resolvedLanguage ?? i18n.language ?? 'en';
+  const {
+    availableUpdate,
+    isCheckingUpdate,
+    isDownloading,
+    downloadProgress,
+    runUpdateCheck,
+    clearUpdate,
+    openUpdateDialog,
+  } = useAndroidUpdate();
 
   const [autoCheckEnabled, setAutoCheckEnabled] = useState(true);
   const [updateChannel, setUpdateChannel] = useState<AndroidUpdateChannel>('stable');
-  const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
   const [isSavingChannel, setIsSavingChannel] = useState(false);
-  const [availableUpdate, setAvailableUpdate] = useState<AndroidUpdateCheckResult | null>(null);
-  const [isDownloading, setIsDownloading] = useState(false);
-  const [downloadProgress, setDownloadProgress] = useState(0);
 
   const [showBetaConfirmation, setShowBetaConfirmation] = useState(false);
-  const [downloadDialogUpdate, setDownloadDialogUpdate] = useState<AndroidUpdateCheckResult | null>(
-    null
-  );
   const [showCancelDownloadDialog, setShowCancelDownloadDialog] = useState(false);
 
-  const checkGenerationRef = useRef(0);
   const savingChannelRef = useRef(false);
 
   useEffect(() => {
@@ -98,78 +92,6 @@ export const AboutSection = memo(function AboutSection() {
       active = false;
     };
   }, []);
-
-  useEffect(() => {
-    const subscription = unicEngineNative.addUpdateDownloadProgressListener(({ progress }) => {
-      setDownloadProgress(progress);
-    });
-    return () => {
-      subscription.remove();
-    };
-  }, []);
-
-  const runUpdateCheck = useCallback(
-    async (showNoUpdateToast: boolean, channelOverride?: AndroidUpdateChannel) => {
-      const generation = ++checkGenerationRef.current;
-      const targetChannel = channelOverride ?? updateChannel;
-      setIsCheckingUpdate(true);
-      try {
-        const result = await checkForAndroidUpdate(targetChannel, activeLanguage);
-        if (generation !== checkGenerationRef.current) return;
-        if (result.hasUpdate) {
-          setAvailableUpdate(result);
-          setDownloadDialogUpdate(result);
-          void cleanOldAndroidUpdateCache(result.versionKey).catch(() => {});
-        } else {
-          setAvailableUpdate(null);
-          setDownloadDialogUpdate(null);
-          void cleanOldAndroidUpdateCache(null).catch(() => {});
-          if (showNoUpdateToast) {
-            showMessage(t('settingsAbout:update.upToDate'), 'success');
-          }
-        }
-      } catch {
-        if (showNoUpdateToast && generation === checkGenerationRef.current) {
-          showMessage(t('settingsAbout:update.checkFailed'), 'error');
-        }
-      } finally {
-        if (generation === checkGenerationRef.current) {
-          setIsCheckingUpdate(false);
-        }
-      }
-    },
-    [activeLanguage, showMessage, t, updateChannel]
-  );
-
-  const handleDownloadAndInstall = useCallback(
-    async (update: AndroidUpdateCheckResult, source: AndroidApkSource) => {
-      if (isDownloading) return;
-      if (!update.artifact) {
-        showMessage(t('settingsAbout:download.noSuitableApk'), 'error');
-        return;
-      }
-      setIsDownloading(true);
-      setDownloadProgress(0);
-      try {
-        const outcome = await downloadAndInstallAndroidUpdate(update, source);
-        if (outcome.status === 'needs_install_permission') {
-          showMessage(t('settingsAbout:download.needsInstallPermission'), 'info');
-        }
-      } catch (err) {
-        if (err instanceof EngineError && err.code === 'cancelled') {
-          showMessage(t('settingsAbout:download.canceled'), 'info');
-        } else if (err instanceof Error && err.message === 'NO_SUITABLE_APK') {
-          showMessage(t('settingsAbout:download.noSuitableApk'), 'error');
-        } else {
-          showMessage(t('settingsAbout:download.failed'), 'error');
-        }
-      } finally {
-        setIsDownloading(false);
-        setDownloadProgress(0);
-      }
-    },
-    [isDownloading, showMessage, t]
-  );
 
   const handleToggleAutoCheck = useCallback(
     async (enabled: boolean) => {
@@ -193,10 +115,9 @@ export const AboutSection = memo(function AboutSection() {
         await saveUpdateChannel(nextChannel);
         setUpdateChannel(nextChannel);
         setShowBetaConfirmation(false);
-        setAvailableUpdate(null);
-        setDownloadDialogUpdate(null);
+        clearUpdate();
         if (nextChannel === 'alpha') {
-          await runUpdateCheck(true, 'alpha');
+          await runUpdateCheck('alpha');
         }
       } catch {
         showMessage(t('settingsAbout:error.saveFailed'), 'error');
@@ -205,7 +126,7 @@ export const AboutSection = memo(function AboutSection() {
         setIsSavingChannel(false);
       }
     },
-    [runUpdateCheck, showMessage, t]
+    [clearUpdate, runUpdateCheck, showMessage, t]
   );
 
   const handleToggleAlphaChannel = useCallback(
@@ -213,7 +134,6 @@ export const AboutSection = memo(function AboutSection() {
       if (savingChannelRef.current || isCheckingUpdate || isDownloading) return;
       const isAlpha = updateChannel === 'alpha';
       if (enabled === isAlpha) return;
-      checkGenerationRef.current += 1;
       if (enabled) {
         setShowBetaConfirmation(true);
       } else {
@@ -253,12 +173,12 @@ export const AboutSection = memo(function AboutSection() {
           {isDownloading || availableUpdate ? (
             <Button
               modifiers={[testID('about-update')]}
-              enabled={!isCheckingUpdate}
+              enabled={!isCheckingUpdate && !isSavingChannel}
               onClick={() => {
                 if (isDownloading) {
                   setShowCancelDownloadDialog(true);
                 } else if (availableUpdate) {
-                  setDownloadDialogUpdate(availableUpdate);
+                  openUpdateDialog();
                 }
               }}
             >
@@ -275,8 +195,8 @@ export const AboutSection = memo(function AboutSection() {
           ) : (
             <FilledTonalButton
               modifiers={[testID('about-check-update')]}
-              enabled={!isCheckingUpdate}
-              onClick={() => void runUpdateCheck(true)}
+              enabled={!isCheckingUpdate && !isSavingChannel}
+              onClick={() => void runUpdateCheck(updateChannel)}
             >
               <ComposeText>
                 {isCheckingUpdate
@@ -340,51 +260,6 @@ export const AboutSection = memo(function AboutSection() {
                     onClick={() => setShowBetaConfirmation(false)}
                   >
                     <ComposeText>{t('settingsAbout:updateToBeta.cancel')}</ComposeText>
-                  </TextButton>
-                </AlertDialog.DismissButton>
-              </AlertDialog>
-            ) : null}
-
-            {downloadDialogUpdate ? (
-              <AlertDialog onDismissRequest={() => setDownloadDialogUpdate(null)}>
-                <AlertDialog.Title>
-                  <ComposeText>{t('settingsAbout:download.newVersionTitle')}</ComposeText>
-                </AlertDialog.Title>
-                <AlertDialog.Text>
-                  <ComposeText>
-                    {`${t('settingsAbout:download.latestVersion', {
-                      version: downloadDialogUpdate.displayVersion,
-                    })}\n${t('settingsAbout:download.currentVersion', {
-                      version: installed.displayVersion,
-                    })}${
-                      downloadDialogUpdate.releaseNotes
-                        ? `\n\n${t('settingsAbout:download.releaseNotes', {
-                            notes: downloadDialogUpdate.releaseNotes,
-                          })}`
-                        : ''
-                    }`}
-                  </ComposeText>
-                </AlertDialog.Text>
-                <AlertDialog.ConfirmButton>
-                  <TextButton
-                    onClick={() => {
-                      const target = downloadDialogUpdate;
-                      setDownloadDialogUpdate(null);
-                      void handleDownloadAndInstall(target, 'r2');
-                    }}
-                  >
-                    <ComposeText>{t('settingsAbout:download.r2')}</ComposeText>
-                  </TextButton>
-                </AlertDialog.ConfirmButton>
-                <AlertDialog.DismissButton>
-                  <TextButton
-                    onClick={() => {
-                      const target = downloadDialogUpdate;
-                      setDownloadDialogUpdate(null);
-                      void handleDownloadAndInstall(target, 'github');
-                    }}
-                  >
-                    <ComposeText>{t('settingsAbout:download.github')}</ComposeText>
                   </TextButton>
                 </AlertDialog.DismissButton>
               </AlertDialog>

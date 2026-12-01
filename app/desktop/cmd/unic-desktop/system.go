@@ -21,8 +21,9 @@ var openDesktopRoute = func(string) {}
 var showQuickPanel = func() {}
 
 type trayController struct {
-	updateConfig  func(config.Desktop)
-	updatePending func(notifications.PendingSummary)
+	updateConfig      func(config.Desktop)
+	updatePending     func(notifications.PendingSummary)
+	updateUpdateCheck func(bool)
 }
 
 type trayHost interface {
@@ -75,6 +76,7 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 	}
 	language := resolveLang(cfg.Language)
 	var pending notifications.PendingSummary
+	updateCheckAvailable := false
 	rightClickMenu := trayMenuOnRightClick(goos)
 
 	buildTooltip := func(lang string, p notifications.PendingSummary) string {
@@ -103,7 +105,7 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 			&mygo.MenuItem{Label: tr("打开主窗口"), Click: func(*mygo.MenuItem, *mygo.Window) { showDesktop() }},
 			&mygo.MenuItem{Label: tr("快捷面板"), Click: func(*mygo.MenuItem, *mygo.Window) { showQuickPanel() }},
 		)
-		if checkDesktopUpdates != nil {
+		if updateCheckAvailable && checkDesktopUpdates != nil {
 			items = append(items, &mygo.MenuItem{Label: tr("检查更新"), Click: func(*mygo.MenuItem, *mygo.Window) { checkDesktopUpdates() }})
 		}
 		items = append(items, mygo.Separator(), &mygo.MenuItem{Label: tr("退出"), Role: mygo.RoleQuit})
@@ -111,8 +113,9 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 	}
 
 	noop := &trayController{
-		updateConfig:  func(config.Desktop) {},
-		updatePending: func(notifications.PendingSummary) {},
+		updateConfig:      func(config.Desktop) {},
+		updatePending:     func(notifications.PendingSummary) {},
+		updateUpdateCheck: func(bool) {},
 	}
 	raw, template, err := trayicon.Render(cfg.TrayIcon)
 	if err != nil {
@@ -161,6 +164,16 @@ func setupTrayWith(ctx context.Context, cfg config.Desktop, goos string, createT
 	hooks.watchTheme(themeCtx, refresh)
 	hooks.onWillQuit(func() { cancelTheme(); stopTheme(); tray.Destroy() })
 	return &trayController{
+		updateUpdateCheck: func(available bool) {
+			if available == updateCheckAvailable {
+				return
+			}
+			updateCheckAvailable = available
+			currentMenu = menu(language, pending)
+			if !rightClickMenu {
+				tray.SetMenu(currentMenu)
+			}
+		},
 		updateConfig: func(current config.Desktop) {
 			nextLanguage := resolveLang(current.Language)
 			if nextLanguage != language {

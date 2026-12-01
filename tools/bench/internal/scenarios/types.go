@@ -4,6 +4,7 @@ package scenarios
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -18,6 +19,7 @@ const (
 	ScenarioFgInteractive     = "fg-interactive"
 	ScenarioFgCloseReclaim    = "fg-close-reclaim"
 	ScenarioQpLifecycle       = "qp-lifecycle"
+	ScenarioFgStartup         = "fg-startup"
 )
 
 // Track identifies whether a run exercises production binaries or E2E/probe binaries.
@@ -96,7 +98,7 @@ func TimingsForProfile(p Profile) Timings {
 	}
 }
 
-// AllScenarioIDs returns the 6 canonical scenarios in execution order.
+// AllScenarioIDs returns the default suite in execution order.
 func AllScenarioIDs() []string {
 	return []string{
 		ScenarioBgIdleNormal,
@@ -114,8 +116,9 @@ func ParseScenarios(raw string) ([]string, error) {
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		return AllScenarioIDs(), nil
 	}
+	scenarios := append(AllScenarioIDs(), ScenarioFgStartup)
 	valid := map[string]bool{}
-	for _, id := range AllScenarioIDs() {
+	for _, id := range scenarios {
 		valid[id] = true
 	}
 	seen := map[string]bool{}
@@ -126,7 +129,7 @@ func ParseScenarios(raw string) ([]string, error) {
 			continue
 		}
 		if !valid[id] {
-			return nil, fmt.Errorf("unknown scenario %q (valid: %s)", id, strings.Join(AllScenarioIDs(), ", "))
+			return nil, fmt.Errorf("unknown scenario %q (valid: %s)", id, strings.Join(scenarios, ", "))
 		}
 		if !seen[id] {
 			seen[id] = true
@@ -213,4 +216,16 @@ type Options struct {
 	Binaries    Binaries
 	KeepProfile bool
 	Logf        func(string, ...any)
+}
+
+// SetDatasets applies CLI defaults and validates the startup-only combination.
+func (o *Options) SetDatasets(raw string) error {
+	if strings.TrimSpace(raw) != "" || !slices.Contains(o.Suite, ScenarioFgStartup) {
+		var err error
+		o.Datasets, err = ParseDatasets(raw, o.Profile)
+		if err != nil {
+			return err
+		}
+	}
+	return configureStartupScenario(o)
 }

@@ -54,15 +54,20 @@ func (n autoNode) KeyString() string {
 }
 
 func (c *automationClient) call(ctx context.Context, method string, params any, out any) error {
-	deadline := 10 * time.Second
+	deadline := time.Now().Add(10 * time.Second)
+	if limit, ok := ctx.Deadline(); ok && limit.Before(deadline) {
+		deadline = limit
+	}
 	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", c.socket)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	if err := conn.SetDeadline(time.Now().Add(deadline)); err != nil {
+	if err := conn.SetDeadline(deadline); err != nil {
 		return err
 	}
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
 	if err := json.NewEncoder(conn).Encode(map[string]any{
 		"id":     1,
 		"method": method,
@@ -164,6 +169,32 @@ func (c *automationClient) WaitSearchReady(ctx context.Context, excludePrefix st
 		case <-wctx.Done():
 			return 0, fmt.Errorf("wait search control ready on %s: %w", c.socket, wctx.Err())
 		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+func (c *automationClient) waitHistoryRow(ctx context.Context, label string) error {
+	ticker := time.NewTicker(50 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		windows, err := c.Windows(ctx)
+		if err == nil {
+			for _, window := range windows {
+				if !window.Visible || window.Kind != "content" {
+					continue
+				}
+				nodes, err := c.Tree(ctx, window.ID)
+				if err == nil {
+					if _, found := findNodeByRoleAndLabels(nodes, "listItem", label); found {
+						return nil
+					}
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for visible history row: %w", ctx.Err())
+		case <-ticker.C:
 		}
 	}
 }

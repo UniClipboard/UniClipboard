@@ -34,6 +34,7 @@ type aboutState struct {
 	pendingChannel       string
 	manualUpdateOpen     bool
 	updateNotice         string
+	updateChecking       bool
 	copiedCommand        bool
 	sponsorsStarted      bool
 	sponsorsLoaded       bool
@@ -48,6 +49,25 @@ func (s *Desktop) SetUpdater(read func() UpdateStatus, check func(), setPrefs fu
 	s.d.about.updateRead = read
 	s.d.about.updateCheck = check
 	s.d.about.updateSetPrefs = setPrefs
+}
+
+// CompleteUpdateCheck settles the About action on the view thread.
+func (s *Desktop) CompleteUpdateCheck(owner string, supported bool, err error) {
+	d := s.d
+	if !d.about.updateChecking {
+		return
+	}
+	d.about.updateChecking = false
+	if err != nil || owner == "" {
+		d.about.updateNotice = "无法完成更新。请重试。"
+		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
+	} else if owner != "direct" {
+		d.about.copiedCommand = false
+		d.about.manualUpdateOpen = true
+	} else if !supported {
+		d.about.updateNotice = "当前开发构建未启用应用内更新。"
+		d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
+	}
 }
 
 // SetOpenExternal overrides how external links are opened.
@@ -139,11 +159,7 @@ func (d *viewState) currentUpdateStatus() UpdateStatus {
 		}
 	}
 	if d.about.updateRead != nil {
-		st := d.about.updateRead()
-		if st.Owner == "" {
-			st.Owner = "direct"
-		}
-		return st
+		return d.about.updateRead()
 	}
 	return UpdateStatus{Owner: "direct"}
 }
@@ -229,7 +245,7 @@ func (d *viewState) commitUpdateChannel(channel string, checkAfter bool) {
 	var after func()
 	if checkAfter {
 		st := d.currentUpdateStatus()
-		if st.Supported && d.about.updateCheck != nil {
+		if (st.Supported || st.Owner == "") && d.about.updateCheck != nil {
 			after = d.about.updateCheck
 		}
 	}
@@ -268,18 +284,19 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 			})
 			k.Text(c.Key("version"), fmt.Sprintf(d.tr("版本 %s"), d.aboutDisplayVersion()), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
 		})
-		if k.Button(c.Key("check-update"), d.tr("检查更新"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconUpdate, Disabled: busy}).Clicked() && !logicBusy {
+		if k.Button(c.Key("check-update"), d.tr("检查更新"), desktopkit.ButtonProps{Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconUpdate, Disabled: busy || d.about.updateChecking, Busy: d.about.updateChecking}).Clicked() && !logicBusy && !d.about.updateChecking {
 			if d.live == nil {
 				d.about.updateNotice = "当前已是最新版本。"
 				d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
 			} else if isExternalOwner {
 				d.about.copiedCommand = false
 				d.about.manualUpdateOpen = true
-			} else if !status.Supported || d.about.updateCheck == nil {
+			} else if (!status.Supported && status.Owner != "") || d.about.updateCheck == nil {
 				d.about.updateNotice = "当前开发构建未启用应用内更新。"
 				d.toastInfo(d.tr(d.about.updateNotice), desktopkit.ToastOptions{ID: "about-update"})
 			} else {
 				d.about.updateNotice = ""
+				d.about.updateChecking = status.Owner == ""
 				d.about.updateCheck()
 			}
 		}

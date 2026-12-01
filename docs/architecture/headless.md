@@ -28,7 +28,6 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: c25f7d81b5f6bc6995741d71a072965649ce4075
 ---
 # Headless service and desktop integration
 
@@ -84,7 +83,7 @@ A manual no-argument Desktop launch always opens or activates the GUI. In normal
 
 ## Command surface and temporary transfer
 
-`unic service enable|status|disable` manages the selected profile's user login entry for standalone `unicd`. It uses a macOS LaunchAgent, a Linux systemd user service, or a Windows Task Scheduler logon task. The entry stores the absolute installed executable and canonical profile directory. Enabling requires a completed CLI initialization, a valid configuration and the profile's default socket. Enabling and disabling apply to future logins. Status reports registration, enablement, the target executable and current service health separately. See [CLI login startup](../../app/service/README.md#login-startup).
+`unic service enable|status|disable` manages the selected profile's user login entry for standalone `unicd`. It uses a macOS LaunchAgent, a Linux systemd user service, or a Windows Task Scheduler logon task. The entry stores the absolute installed executable and canonical profile directory. Enabling requires an initialized profile, a valid configuration and the profile's default socket. CLI and Desktop share the initialization receipt. A pending first import blocks login startup until the profile is initialized. An optional import pending after initialization preserves admission. Enabling and disabling apply to future logins. Status reports registration, enablement, the target executable and current service health separately. See [CLI login startup](../../app/service/README.md#login-startup).
 
 The CLI is organized by user intent with grouped top-level help, uniform per-command `-h`/`--help`, and global flags `-p`/`--profile NAME` and `--json`. `unic init` initializes a profile for first use. `unic daemon start|stop|restart|status|logs` manages a standalone background `unicd`. `unic status` probes the active profile read-only without launching a temporary service. `unic send` (`s`) and `unic recv` (`r`) move content. `unic history` (`h`) browses it. `unic device` holds pairing, trust, renaming, and suggestions. `unic channel` manages external clipboard channels. `unic cloud` manages UniClipboard Cloud account sign-in (`login`/`status`/`logout`). `unic profile`, `unic doctor`, `unic completion`, `unic config`, `unic plugin`, `unic migrate`, and `unic dev` provide profile, diagnostic, shell-completion, and management operations. Old command names are removed without aliases.
 
@@ -236,7 +235,7 @@ CLI lifecycle acceptance gaps:
 See the [lifecycle execution receipt](../exec/0021-cli-on-demand-service-lifecycle.md).
 The local submission cache also hashes only the snapshot, so changing `device_ids` under the same request ID returns the original result instead of a conflict.
 
-The front-matter `verified` marker names committed source checked against this page; it does not extend platform acceptance.
+The [documentation review](README.md#verification) covers the tracked source. Platform acceptance remains limited to the scenarios listed above.
 Historical process evidence retains its original source/binary identity. The latest documentation audit does not establish a new process acceptance result.
 
 ## Desktop view

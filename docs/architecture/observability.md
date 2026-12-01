@@ -69,11 +69,10 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Client logs, metrics, traces and product analytics
 
-The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup.
+The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup. Standalone user-login startup checks profile and service ownership before opening the host. If a service already owns the profile and login startup reuses it, the login process creates no second telemetry exporter.
 Current workspace implementation and acceptance scope are recorded in the [PostHog execution receipt](../exec/0019-posthog-integration.md). Local process evidence and Cloud read-back are recorded separately. The selected Cloud project is US Cloud / UniClipboard (722858).
 
 ## Current behavior

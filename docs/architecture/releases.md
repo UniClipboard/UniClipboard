@@ -62,7 +62,6 @@ paths:
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
-verified: 9991ec36454f4a5b77372bf931945644bee1e61e
 ---
 # Product builds and CLI releases
 
@@ -222,7 +221,7 @@ The Action runs inside the main-only `mirror` environment over SSH to the Shangh
 
 All runtime programs handle `--version` and `--version --json` before initialization. Release builds embed version, build number and source SHA. Development builds report `dev` unless packaging supplies metadata.
 
-CLI assembly uses the existing npm main/platform-package model. `@uniclipboard/cli` pins every optional platform package to the exact `<version>-build.<number>` registry version. Both npm CLI command names use one launcher. The package also exposes `unicd` through a dedicated service entrypoint. The launcher executes the real CLI beside its sibling service. Alpha selects the npm `alpha` dist-tag. Stable selects `latest`. Channel names do not enter package versions.
+CLI assembly uses the existing npm main/platform-package model. `@uniclipboard/cli` pins every optional platform package to the exact `<version>-build.<number>` registry version. Both npm CLI command names use one launcher. The package also exposes `unicd` through a dedicated service entrypoint. [CLI login startup](headless.md#command-surface-and-temporary-transfer) registers the resolved installed `unicd` path. Run `unic service enable` again if that executable moves. The launcher executes the real CLI beside its sibling service. Alpha selects the npm `alpha` dist-tag. Stable selects `latest`. Channel names do not enter package versions.
 
 The declared CLI matrix covers macOS arm64/amd64, Linux arm64/amd64 and Windows arm64/amd64. The Windows arm64 target passed native hosted executable acceptance in distribution run 43408274394. Each target runs its own executable identity acceptance. Linux amd64 also runs production headless and packaged release/upgrade process acceptance. Remote native acceptance passed for all five targets in run 42777109814. The [remote verification receipt](../exec/0018-cli-remote-verification.md) records exact source, artifacts and the observed headless retry.
 
@@ -378,7 +377,7 @@ Git attributes require LF checkout bytes for release TOML metadata on every plat
 
 ### PR check trigger boundaries
 
-Path filters keep unrelated changes out of cross-platform build and analysis workflows. Release preparation that touches only `release/**` runs the dedicated release checks.
+Path filters keep unrelated changes out of cross-platform build and analysis workflows. Release preparation that touches only `release/**` runs the dedicated release checks and the repository documentation check.
 
 | Workflow | File | Trigger scope |
 |---|---|---|
@@ -389,10 +388,10 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Mobile build and acceptance | `.github/workflows/check-expo.yml` | `app/expo/**`, `bindings/**` and core Go packages transitively imported by `bindings/` (excluding desktop/service-only `internal/*` packages and `release/products.toml`). PRs run binding, Engine boundary, and Expo bundle checks. Native compilation and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch. |
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
-| Repo docs check | `.github/workflows/repo-docs-check.yml` | Repository Markdown docs (`docs/**`, `AGENTS.md`, `README*.md`, `CONTRIBUTING.md`, `SECURITY.md`) and `tools/docscheck/**`, running `go run ./tools/docscheck`. |
+| Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
 | Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles}.py`. Runs fast metadata/notes/branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py` and `gitcode_mirror_test.py`. |
 
-`tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers defined by `paths` and `paths-ignore`. The trigger matrix covers release-only and mixed changes.
+`tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 
 The repository CodeQL workflow runs the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.
 

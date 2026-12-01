@@ -165,13 +165,21 @@ func TestSyncSummaryAndRestartInterruption(t *testing.T) {
 	s, path := openTemp(t)
 	_, _, _ = s.InsertHistory(item("a", 100))
 	_, _, _ = s.InsertHistory(item("b", 101))
-	if _, err := s.SetSyncState("a", "pending", map[string]BackendSync{"x": {State: "pending", Disposition: "queued"}, "y": {State: "failed", Disposition: "failed", ErrorCode: "unavailable"}}, 200); err != nil {
+	aTargets := []TargetSync{
+		{BackendID: "x", TargetKind: "device", TargetID: "dev-1", State: "sending", ReceiptStage: "local_written", TransportRoute: "p2p", UpdatedMs: 200},
+		{BackendID: "x", TargetKind: "device", TargetID: "dev-2", State: "sent", ReceiptStage: "remote_received", TransportRoute: "relay", UpdatedMs: 200},
+	}
+	bTargets := []TargetSync{
+		{BackendID: "x", TargetKind: "device", TargetID: "dev-1", State: "sent", ReceiptStage: "remote_received", TransportRoute: "p2p", UpdatedMs: 200},
+		{BackendID: "x", TargetKind: "device", TargetID: "dev-2", State: "failed", ErrorCode: "unavailable", UpdatedMs: 200},
+	}
+	if _, err := s.SetSyncState("a", "pending", map[string]BackendSync{"x": {State: "pending", Disposition: "queued"}, "y": {State: "failed", Disposition: "failed", ErrorCode: "unavailable"}}, aTargets, 200); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetSyncState("b", "sent", map[string]BackendSync{"x": {State: "sent", Disposition: "queued"}}, 200); err != nil {
+	if _, err := s.SetSyncState("b", "partial", map[string]BackendSync{"x": {State: "partial", Disposition: "queued"}}, bTargets, 200); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetSyncState("nope", "sent", nil, 200); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetSyncState("nope", "sent", nil, nil, 200); !errors.Is(err, ErrNotFound) {
 		t.Fatal(err)
 	}
 	_ = s.Close()
@@ -189,8 +197,24 @@ func TestSyncSummaryAndRestartInterruption(t *testing.T) {
 		a.BackendStates["y"].State != "failed" || a.BackendStates["y"].ErrorCode != "unavailable" {
 		t.Fatalf("%+v", a)
 	}
-	if b, _ := s.GetHistory("b", 0, false); b.SyncState != "sent" || b.Revision != 2 {
+	if len(a.SyncTargets) != 2 || a.SyncTargets[0].TargetID != "dev-1" || a.SyncTargets[0].State != "interrupted" ||
+		a.SyncTargets[1].TargetID != "dev-2" || a.SyncTargets[1].State != "sent" || a.SyncTargets[1].ReceiptStage != "remote_received" {
+		t.Fatalf("unexpected interrupted targets: %+v", a.SyncTargets)
+	}
+	b, _ := s.GetHistory("b", 0, false)
+	if b.SyncState != "partial" || b.Revision != 2 || len(b.SyncTargets) != 2 || b.SyncTargets[0].ReceiptStage != "remote_received" || b.SyncTargets[1].ErrorCode != "unavailable" {
 		t.Fatalf("a finished sync must be left alone: %+v", b)
+	}
+	// Upserting a retried target preserves previously persisted sibling targets.
+	if _, err := s.SetSyncState("b", "sent", map[string]BackendSync{"x": {State: "sent", Disposition: "queued"}}, []TargetSync{
+		{BackendID: "x", TargetKind: "device", TargetID: "dev-2", State: "sent", ReceiptStage: "remote_received", TransportRoute: "p2p", UpdatedMs: 350},
+	}, 350); err != nil {
+		t.Fatal(err)
+	}
+	b, _ = s.GetHistory("b", 0, false)
+	if len(b.SyncTargets) != 2 || b.SyncTargets[0].TargetID != "dev-1" || b.SyncTargets[0].State != "sent" ||
+		b.SyncTargets[1].TargetID != "dev-2" || b.SyncTargets[1].State != "sent" || b.SyncTargets[1].ReceiptStage != "remote_received" || b.SyncTargets[1].ErrorCode != "" {
+		t.Fatalf("expected merged targets after retry: %+v", b.SyncTargets)
 	}
 	if ids, _ := s.InterruptPending(400); len(ids) != 0 {
 		t.Fatal("second call changed things again")

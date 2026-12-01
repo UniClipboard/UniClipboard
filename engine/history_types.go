@@ -56,6 +56,21 @@ type HistoryBackendSyncState struct {
 	ErrorCode   Code               `json:"error_code,omitempty"`
 }
 
+// HistoryTargetSyncState is the persisted delivery summary for one target
+// device or channel on a history record. It omits transient byte progress,
+// addresses, tokens, filenames, and content.
+type HistoryTargetSyncState struct {
+	BackendID      PluginID       `json:"backend_id"`
+	TargetKind     SyncTargetKind `json:"target_kind"`
+	TargetID       string         `json:"target_id"`
+	PeerID         DeviceID       `json:"peer_id,omitempty"`
+	State          TargetState    `json:"state"`
+	ReceiptStage   ReceiptStage   `json:"receipt_stage,omitempty"`
+	TransportRoute TransportRoute `json:"transport_route,omitempty"`
+	ErrorCode      Code           `json:"error_code,omitempty"`
+	UpdatedAtMs    int64          `json:"updated_at_ms,omitempty"`
+}
+
 type HistoryItem struct {
 	ID                HistoryID              `json:"id"`
 	Revision          uint64                 `json:"revision,string"`
@@ -71,6 +86,9 @@ type HistoryItem struct {
 	SyncState         HistorySyncState       `json:"sync_state"`
 	// BackendSyncStates is sorted by BackendID; empty when nothing was tried.
 	BackendSyncStates []HistoryBackendSyncState `json:"backend_sync_states"`
+	// SyncTargets is sorted by (BackendID, TargetKind, TargetID); empty when no
+	// per-target delivery summary has been recorded.
+	SyncTargets []HistoryTargetSyncState `json:"sync_targets"`
 }
 
 type HistoryFilter struct {

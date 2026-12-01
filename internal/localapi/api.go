@@ -173,6 +173,20 @@ type HistoryBackendSync struct {
 	ErrorCode   string `json:"error_code,omitempty"`
 }
 
+// HistoryTargetSync is the persisted delivery summary for one target device or
+// external channel on a history record.
+type HistoryTargetSync struct {
+	BackendID      string `json:"backend_id"`
+	TargetKind     string `json:"target_kind"`
+	TargetID       string `json:"target_id"`
+	PeerID         string `json:"peer_id,omitempty"`
+	State          string `json:"state"`
+	ReceiptStage   string `json:"receipt_stage,omitempty"`
+	TransportRoute string `json:"transport_route,omitempty"`
+	ErrorCode      string `json:"error_code,omitempty"`
+	UpdatedAt      int64  `json:"updated_at_ms,omitempty"`
+}
+
 // HistoryItem is the local record of a clipboard entry, without its content.
 type HistoryItem struct {
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
@@ -191,6 +205,7 @@ type HistoryItem struct {
 	TotalBytes        int64                  `json:"total_bytes"`
 	SyncState         string                 `json:"sync_state"`
 	Backends          []HistoryBackendSync   `json:"backends"`
+	SyncTargets       []HistoryTargetSync    `json:"sync_targets,omitempty"`
 }
 
 // Action is something a plugin can do to a history record when asked.

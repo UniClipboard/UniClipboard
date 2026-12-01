@@ -1942,10 +1942,16 @@ func (d *viewState) startHistorySend(id, target, retryItem string, previous engi
 		if l.retryTargets == nil {
 			l.retryTargets = make(map[engine.RequestID]historyRetry)
 		}
-		ancestors := l.retryTargets[previous.RequestID].sources
+		var sources []engine.OperationID
+		if previous.RequestID != "" {
+			sources = slices.Clone(l.retryTargets[previous.RequestID].sources)
+		}
+		if previous.ID != "" {
+			sources = append(sources, previous.ID)
+		}
 		l.retryTargets[l.sendRequest] = historyRetry{
 			targets: slices.Clone(previous.Targets),
-			sources: append(slices.Clone(ancestors), previous.ID),
+			sources: sources,
 		}
 	}
 	go func() {

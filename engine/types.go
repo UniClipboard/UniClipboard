@@ -322,16 +322,17 @@ type SubmitRequest struct {
 type TargetState string
 
 const (
-	TargetQueued     TargetState = "queued"
-	TargetSending    TargetState = "sending"
-	TargetSent       TargetState = "sent"      // reached delivery stage indicated by ReceiptStage
-	TargetDiscarded  TargetState = "discarded" // remote peer cleanly received and discarded under its policy/dedup
-	TargetFailed     TargetState = "failed"
-	TargetSuperseded TargetState = "superseded" // a newer submission replaced it before it started
+	TargetQueued      TargetState = "queued"
+	TargetSending     TargetState = "sending"
+	TargetSent        TargetState = "sent"      // reached delivery stage indicated by ReceiptStage
+	TargetDiscarded   TargetState = "discarded" // remote peer cleanly received and discarded under its policy/dedup
+	TargetFailed      TargetState = "failed"
+	TargetSuperseded  TargetState = "superseded"  // a newer submission replaced it before it started
+	TargetInterrupted TargetState = "interrupted" // in-flight when the instance stopped; never resumed
 )
 
 func (t TargetState) final() bool {
-	return t == TargetSent || t == TargetDiscarded || t == TargetFailed || t == TargetSuperseded
+	return t == TargetSent || t == TargetDiscarded || t == TargetFailed || t == TargetSuperseded || t == TargetInterrupted
 }
 
 // ReceiptStage records the highest verified delivery stage for one target.

@@ -238,12 +238,29 @@ func toHistoryItem(it store.HistoryItem) HistoryItem {
 		Tags: append([]string{}, it.Tags...), TotalBytes: it.TotalBytes, SyncState: HistorySyncState(it.SyncState),
 		Parts:             make([]HistoryPartSummary, len(it.Parts)),
 		BackendSyncStates: []HistoryBackendSyncState{},
+		SyncTargets:       []HistoryTargetSyncState{},
 	}
 	for b, st := range it.BackendStates {
 		out.BackendSyncStates = append(out.BackendSyncStates, HistoryBackendSyncState{
 			BackendID: PluginID(b), State: HistorySyncState(st.State), Disposition: BackendDisposition(st.Disposition), ErrorCode: Code(st.ErrorCode)})
 	}
 	sort.Slice(out.BackendSyncStates, func(i, j int) bool { return out.BackendSyncStates[i].BackendID < out.BackendSyncStates[j].BackendID })
+	for _, t := range it.SyncTargets {
+		item := HistoryTargetSyncState{
+			BackendID:      PluginID(t.BackendID),
+			TargetKind:     SyncTargetKind(t.TargetKind),
+			TargetID:       t.TargetID,
+			State:          TargetState(t.State),
+			ReceiptStage:   ReceiptStage(t.ReceiptStage),
+			TransportRoute: TransportRoute(t.TransportRoute),
+			ErrorCode:      Code(t.ErrorCode),
+			UpdatedAtMs:    t.UpdatedMs,
+		}
+		if item.TargetKind == TargetDevice && item.TargetID != "" {
+			item.PeerID = DeviceID(item.TargetID)
+		}
+		out.SyncTargets = append(out.SyncTargets, item)
+	}
 	for i, p := range it.Parts {
 		k := PartRepresentation
 		if p.Kind == "file" {

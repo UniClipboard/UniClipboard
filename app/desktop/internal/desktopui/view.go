@@ -29,6 +29,7 @@ type entry struct {
 	sourceAppIcon                       ui.ImageSource
 	sourceBackendID                     string
 	syncBackends                        []api.HistoryBackendSync
+	syncTargets                         []api.HistoryTargetSync
 	contentError, syncState             string
 	createdAt                           int64
 	id, title, text, source, date, size string

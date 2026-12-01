@@ -402,6 +402,9 @@ func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) d
 	case engine.TargetSuperseded:
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = d.tr("已被新内容替代")
+	case engine.TargetInterrupted:
+		item.Tone = desktopkit.StatusWarning
+		item.Status = d.tr("已中断")
 	case engine.TargetFailed:
 		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
 	default:
@@ -670,6 +673,13 @@ func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) d
 	case engine.TargetSuperseded:
 		item.Tone = desktopkit.StatusNeutral
 		item.Status = d.tr("已被新内容替代")
+	case engine.TargetInterrupted:
+		item.Tone = desktopkit.StatusWarning
+		item.Status = d.tr("已中断")
+		if retryTarget != "" {
+			item.Retryable = true
+			item.RetryTarget = retryTarget
+		}
 	case engine.TargetFailed:
 		item.Tone, item.Status, item.Reason = d.failedTargetPresentation(t, external)
 		if retryTarget != "" {
@@ -730,17 +740,54 @@ func (d *viewState) historyBackendItems(v *entry) []desktopkit.DeliveryTargetIte
 	return items
 }
 
+func persistedOperationForEntry(v *entry) (engine.Operation, bool) {
+	if v == nil || len(v.syncTargets) == 0 {
+		return engine.Operation{}, false
+	}
+	targets := make([]engine.TargetStatus, 0, len(v.syncTargets))
+	for _, t := range v.syncTargets {
+		if t.BackendID == "" || t.TargetID == "" {
+			continue
+		}
+		st := engine.TargetStatus{
+			BackendID:      engine.PluginID(t.BackendID),
+			TargetKind:     engine.SyncTargetKind(t.TargetKind),
+			TargetID:       t.TargetID,
+			PeerID:         engine.DeviceID(t.PeerID),
+			State:          engine.TargetState(t.State),
+			ReceiptStage:   engine.ReceiptStage(t.ReceiptStage),
+			TransportRoute: engine.TransportRoute(t.TransportRoute),
+		}
+		if t.ErrorCode != "" {
+			st.Error = &engine.Error{Code: engine.Code(t.ErrorCode)}
+		}
+		targets = append(targets, st)
+	}
+	if len(targets) == 0 {
+		return engine.Operation{}, false
+	}
+	return engine.Operation{
+		Kind:      engine.OperationSend,
+		HistoryID: engine.HistoryID(v.id),
+		Targets:   targets,
+	}, true
+}
+
 func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *entry, inDrawer bool) {
 	ui.Column(c).Gap(6).Children(func() {
 		if d.live != nil {
-			if op, ok := d.live.operationForHistory(v.id); ok && len(op.Targets) > 0 {
+			op, ok := d.live.operationForHistory(v.id)
+			if !ok || len(op.Targets) == 0 {
+				op, ok = persistedOperationForEntry(v)
+			}
+			if ok && len(op.Targets) > 0 {
 				items := make([]desktopkit.DeliveryTargetItem, 0, len(op.Targets))
 				received, active, failed, discarded := 0, 0, 0, 0
 				hasExternal := false
 				hasCriticalFailure := false
 				for _, t := range op.Targets {
 					item := d.deliveryTargetItem(v.id, t)
-					item.RetryBusy = item.ID == d.live.sendRetryItem && op.RequestID != d.live.sendRequest
+					item.RetryBusy = item.ID == d.live.sendRetryItem && (op.RequestID == "" || op.RequestID != d.live.sendRequest)
 					hasExternal = hasExternal || item.External
 					items = append(items, item)
 					switch t.State {
@@ -751,7 +798,7 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 					case engine.TargetFailed:
 						failed++
 						hasCriticalFailure = hasCriticalFailure || item.Tone == desktopkit.StatusCritical
-					case engine.TargetDiscarded:
+					case engine.TargetDiscarded, engine.TargetInterrupted:
 						discarded++
 					}
 				}

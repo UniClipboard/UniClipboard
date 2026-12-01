@@ -980,6 +980,7 @@ func projectHistory(it api.HistoryItem) entry {
 		v.sourceBackendID = it.PluginID
 	}
 	v.syncBackends = it.Backends
+	v.syncTargets = it.SyncTargets
 	if app := it.SourceApplication; app != nil {
 		v.sourceAppName, v.sourceAppID = strings.TrimSpace(app.Name), app.Identifier
 		if v.sourceAppName == "" {

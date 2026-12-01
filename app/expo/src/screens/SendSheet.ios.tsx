@@ -195,7 +195,7 @@ export function SendSheet({
               padding({ horizontal: 20, top: 10, bottom: 16 }),
             ]}
           >
-            <HStack spacing={8} modifiers={[frame({ minHeight: 48, maxWidth: Infinity })]}>
+            <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
               <Spacer />
               <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
                 {t('common:action.close')}
@@ -416,7 +416,7 @@ export function SendSheet({
             padding({ horizontal: 20, top: 10, bottom: 16 }),
           ]}
         >
-          <HStack spacing={8} modifiers={[frame({ minHeight: 48, maxWidth: Infinity })]}>
+          <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
             <Spacer />
             {isSending ? <ProgressView /> : null}
             {!targetItem && isDone ? (

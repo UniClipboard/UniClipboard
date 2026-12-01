@@ -1540,7 +1540,7 @@ const s = StyleSheet.create({
     maxWidth: 480,
     gap: 10,
   },
-  primaryHost: { minHeight: 54, width: '100%' },
+  primaryHost: { minHeight: 50, width: '100%' },
   secondarySlot: { height: 44, width: '100%', justifyContent: 'center' },
   secondaryHost: { minHeight: 44, width: '100%' },
 });

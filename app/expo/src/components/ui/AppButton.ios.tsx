@@ -4,6 +4,7 @@ import {
   buttonStyle,
   controlSize,
   disabled as disabledModifier,
+  font,
   frame,
   foregroundStyle,
   tint,
@@ -62,9 +63,9 @@ export function AppButton({
   if (fullWidth && size === 'large') {
     return (
       <Button testID={testID} onPress={onPress} modifiers={modifiers}>
-        <HStack modifiers={[frame({ maxWidth: Infinity, minHeight: 50 })]}>
+        <HStack modifiers={[frame({ maxWidth: Infinity })]}>
           <Spacer />
-          <Text>{title}</Text>
+          <Text modifiers={[font({ weight: 'semibold' })]}>{title}</Text>
           <Spacer />
         </HStack>
       </Button>

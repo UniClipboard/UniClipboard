@@ -240,7 +240,7 @@ const s = StyleSheet.create({
     gap: 10,
   },
   actionHost: {
-    minHeight: 54,
+    minHeight: 50,
     width: '100%',
   },
 });

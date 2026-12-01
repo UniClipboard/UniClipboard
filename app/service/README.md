@@ -21,7 +21,7 @@ unic send --to laptop "hello"     # to one paired device; --to all reaches every
 `unic` starts a temporary `unicd` from the same directory when a service command needs one and none runs.
 It stops that service after the last command using it finishes. A `unicd` managed via `unic daemon start` (or run directly) and the desktop's service are never stopped by ordinary `unic` commands.
 Use `unic daemon start|stop|restart|status|logs` to control the background service, `unic status` to inspect state without launching a temporary daemon, `unic doctor` to diagnose profile/daemon health, and `unic completion bash|zsh|fish` for shell completions.
-Commands that wait for another device (`device add`, `dev logs level --for`) keep a temporary service running for a bounded window and say so on stderr.
+Commands that wait for another device (`pair`, `device add`, `dev logs level --for`) keep a temporary service running for a bounded window and say so on stderr.
 `send` waits for its own send to finish and exits 4 when the content was committed but the send was not fully completed.
 
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).

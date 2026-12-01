@@ -5,6 +5,10 @@ description: Write unic processor, Action, and observer plugins in Lua—manifes
 
 This page is self-contained: you can hand the entire page to an AI agent as a complete reference for writing unic Lua plugins. Examples are taken from `plugins/examples/lua/` in the repository.
 
+<Callout type="info" title="Quickstart with the official template repository">
+Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) and running `./scripts/init.sh --lang lua ...`. It ships with `spec.toml`, `settings.schema.json`, `AGENTS.md`, a local hot-reload sync script (`scripts/link-local.sh`), and CI / one-click release GitHub Actions workflows.
+</Callout>
+
 ## Architecture and Constraints
 
 - A Lua plugin is a directory containing a `spec.toml` manifest and an entry script (usually `main.lua`). The script **returns a plugin table**.
@@ -303,7 +307,7 @@ unic plugin enable yourname.demo
 
 ## Publishing and Listing
 
-1. Create a separate public GitHub repository named `unic-plugin-<slug>` (e.g., `unic-plugin-urltag`). The repo name is a distribution convention and does not replace the plugin ID.
+1. Create a separate public GitHub repository named `unic-plugin-<slug>` (e.g., `unic-plugin-urltag`). The repo name is a distribution convention and does not replace the plugin ID. Initializing from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes `CI` and `Release` workflows (`workflow_dispatch` bumps versions, tags, creates the GitHub Release, and prints a `registry.json` snippet in the Job Summary).
 2. Put `spec.toml`, the entry script (and schema) at the repo root, or in a subdirectory and pass `--path` during installation. One directory per plugin; dependencies on other plugins or install scripts are not supported.
 3. Tag a release. Users install with:
 

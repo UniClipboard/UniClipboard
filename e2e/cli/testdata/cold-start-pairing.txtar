@@ -6,7 +6,7 @@
 #   3. 第三台全新设备 gamma 用很短的窗口配对 beta，且无人批准。
 # 期望:
 #   - 批准后 alpha 的配对命令成功并报告 connected。
-#   - gamma 的命令以退出码 4 结束，并报告批准仍在等待。
+#   - gamma 的命令以退出码 4 结束，并说明如何重新发起配对。
 #   - 两个临时服务在各自命令结束后都已退出。
 # 不应:
 #   - 用无关设备的事件当作配对完成。
@@ -30,7 +30,9 @@ u beta device addr
 cp stdout beta2.addr
 u-async q gamma ENV:UNIC_E2E_PAIRING_WINDOW_MS=3000 device add @beta2.addr
 ! u-wait q
-stderr 'approval still pending'
+stderr 'pairing did not connect within'
+stderr 'unic daemon start'
+stderr 'fresh pairing code or ticket'
 stderr 'exit status 4'
 service-gone gamma
 

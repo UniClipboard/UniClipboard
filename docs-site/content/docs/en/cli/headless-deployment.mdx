@@ -61,9 +61,8 @@ When running `unic` as the same user, be sure to use the same `UNIC_HOME` (or `U
 
 ```sh
 export UNIC_HOME=/absolute/private/state
-unic device add                       # display pairing code
-unic device list
-unic device approve <id> '<fingerprint>'
+unic pair                             # interactive code/QR and inline fingerprint approval (or `unic device add`)
+unic device approve                   # interactive pending review (scripts: `unic device approve <id> '<fingerprint>'`)
 echo hello | unic send --to all --json
 ```
 

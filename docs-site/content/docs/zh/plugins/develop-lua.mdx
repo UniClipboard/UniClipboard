@@ -5,6 +5,10 @@ description: 用 Lua 编写 unic 处理器、Action 和观察者插件：清单�
 
 本页自成一体：可以把整页交给 AI agent，作为编写 unic Lua 插件的完整参考。示例均来自仓库 `plugins/examples/lua/`。
 
+<Callout type="info" title="从官方模板仓库快速开始">
+推荐直接基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 点击 **Use this template** 创建你的 `unic-plugin-<slug>` 仓库，运行 `./scripts/init.sh --lang lua ...` 即可获得完整 `spec.toml`、`settings.schema.json`、`AGENTS.md`、本地热重载脚本（`scripts/link-local.sh`）以及校验与一键发版 GitHub Actions workflow。
+</Callout>
+
 ## 架构与约束
 
 - Lua 插件是一个目录，包含 `spec.toml` 清单和入口脚本（通常是 `main.lua`）。脚本**返回一张插件表**。
@@ -303,7 +307,7 @@ unic plugin enable yourname.demo
 
 ## 发布与上架
 
-1. 新建独立 GitHub 公共仓库，命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`）。仓库名只是分发约定，不替代插件 ID。
+1. 新建独立 GitHub 公共仓库，命名为 `unic-plugin-<slug>`（如 `unic-plugin-urltag`）。仓库名只是分发约定，不替代插件 ID。基于 [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) 初始化后自带 `CI` 与 `Release` workflow（`workflow_dispatch` 自动更新版本号、打 tag、创建 Release 并在 Job Summary 输出 `registry.json` 条目）。
 2. 把 `spec.toml`、入口脚本（以及 Schema）放在仓库根目录，或放在子目录并在安装时用 `--path` 指定。一个目录一个插件，不支持依赖其他插件或安装脚本。
 3. 打 tag 发布。用户安装：
 

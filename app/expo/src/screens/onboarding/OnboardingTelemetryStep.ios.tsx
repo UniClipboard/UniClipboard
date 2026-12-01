@@ -1,19 +1,8 @@
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
-import { Button, HStack, Spacer, Text as SwiftUIText } from '@expo/ui/swift-ui';
-import {
-  buttonBorderShape,
-  buttonStyle,
-  controlSize,
-  disabled as disabledModifier,
-  font,
-  foregroundStyle,
-  frame,
-  tint,
-} from '@expo/ui/swift-ui/modifiers';
 import { useTranslation } from 'react-i18next';
 import { BarChart3, Lock, ShieldCheck } from 'lucide-react-native';
 
-import { AppHost } from '@/components/ui';
+import { AppButton, AppHost } from '@/components/ui';
 import { useTheme } from '@/hooks/useTheme';
 import { OnboardingPrivacyLink } from './OnboardingPrivacyLink';
 import type { OnboardingTelemetryStepProps } from './OnboardingTelemetryStep.types';
@@ -41,16 +30,6 @@ export function OnboardingTelemetryStep({
       iconColor: c.success as string,
     },
   ] as const;
-
-  const buttonModifiers = [
-    buttonStyle('bordered'),
-    tint(c.info),
-    foregroundStyle(c.info),
-    controlSize('large'),
-    buttonBorderShape('capsule'),
-    frame({ maxWidth: Infinity }),
-    ...(finishing ? [disabledModifier(true)] : []),
-  ];
 
   return (
     <>
@@ -130,31 +109,30 @@ export function OnboardingTelemetryStep({
           </Text>
         ) : null}
         <View style={s.actions}>
-          {([true, false] as const).map((share) => (
-            <AppHost
-              key={String(share)}
-              style={s.actionHost}
-              matchContents={{ vertical: true }}
-            >
-              <Button
-                testID={share ? 'onboarding-telemetry-accept' : 'onboarding-telemetry-decline'}
-                onPress={() => onChoose(share)}
-                modifiers={buttonModifiers}
-              >
-                <HStack modifiers={[frame({ maxWidth: Infinity, minHeight: 28 })]}>
-                  <Spacer />
-                  <SwiftUIText modifiers={[font({ size: 17, weight: 'semibold' })]}>
-                    {t(
-                      share
-                        ? 'onboarding:guide.telemetry.accept'
-                        : 'onboarding:guide.telemetry.decline',
-                    )}
-                  </SwiftUIText>
-                  <Spacer />
-                </HStack>
-              </Button>
-            </AppHost>
-          ))}
+          <AppHost style={s.actionHost} matchContents={{ vertical: true }}>
+            <AppButton
+              testID="onboarding-telemetry-accept"
+              title={t('onboarding:guide.telemetry.accept')}
+              variant="filled"
+              fullWidth
+              size="large"
+              colors={{ containerColor: c.accent, contentColor: c.onAccent }}
+              disabled={finishing}
+              onPress={() => onChoose(true)}
+            />
+          </AppHost>
+          <AppHost style={s.actionHost} matchContents={{ vertical: true }}>
+            <AppButton
+              testID="onboarding-telemetry-decline"
+              title={t('onboarding:guide.telemetry.decline')}
+              variant="tonal"
+              fullWidth
+              size="large"
+              colors={{ containerColor: c.accentContainer, contentColor: c.onAccentContainer }}
+              disabled={finishing}
+              onPress={() => onChoose(false)}
+            />
+          </AppHost>
         </View>
       </View>
     </>
@@ -242,11 +220,11 @@ const s = StyleSheet.create({
   footer: {
     paddingHorizontal: 20,
     paddingTop: 10,
-    paddingBottom: 14,
+    paddingBottom: 12,
     alignSelf: 'center',
     width: '100%',
-    maxWidth: 460,
-    gap: 12,
+    maxWidth: 480,
+    gap: 10,
   },
   note: {
     fontSize: 12.5,
@@ -262,7 +240,7 @@ const s = StyleSheet.create({
     gap: 10,
   },
   actionHost: {
-    minHeight: 50,
+    minHeight: 54,
     width: '100%',
   },
 });

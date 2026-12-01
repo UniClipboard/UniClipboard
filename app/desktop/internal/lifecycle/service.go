@@ -39,7 +39,8 @@ func Sibling() (string, error) { return servicelaunch.Sibling() }
 // AcquireService borrows a standalone service or starts a tray-owned service.
 // A nil process means that the service remains independently owned. The caller
 // must never stop that generation when the tray or a UI process exits.
-func AcquireService(ctx context.Context, dir, socket, executable string) (*Process, error) {
+// Admission runs while the profile transition lock is held.
+func AcquireService(ctx context.Context, dir, socket, executable string, admit func(string) error) (*Process, error) {
 	if err := servicelaunch.CheckExecutable(executable); err != nil {
 		return nil, err
 	}
@@ -50,6 +51,11 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		return nil, err
 	}
 	defer unlock()
+	if admit != nil {
+		if err := admit(dir); err != nil {
+			return nil, err
+		}
+	}
 	c := api.NewClient(socket)
 	for {
 		probe, stopProbe := context.WithTimeout(startupCtx, time.Second)

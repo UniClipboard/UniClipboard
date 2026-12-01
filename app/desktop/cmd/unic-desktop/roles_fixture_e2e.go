@@ -75,7 +75,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			return err
 		}
 		if !flow.Required() {
-			if err = r.start(ctx, false); err != nil {
+			if err = r.start(ctx, startNormally); err != nil {
 				return err
 			}
 		}
@@ -179,7 +179,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			}
 			return desktopprocess.ReplyAfter(nil, cancel), nil
 		case "complete-setup":
-			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Tray, "start-runtime", nil, nil)
+			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Tray, "start-runtime", finishSetup, nil)
 		default:
 			return nil, errors.New("unknown fixture role command")
 		}

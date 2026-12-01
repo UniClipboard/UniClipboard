@@ -27,7 +27,7 @@ Commands that wait for another device (`device add`, `dev logs level --for`) kee
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
 The `unic init` command initializes a profile for first use (offering an interactive import/fresh choice when v1 data is detected), and `unic migrate` performs offline v1 history import in-process.
 Run `unic migrate --help` for flags, exit codes, and backup notes.
-Business commands refuse until explicit migration initialization completes for the selected data directory. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
+Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
 
 
 ## Login startup

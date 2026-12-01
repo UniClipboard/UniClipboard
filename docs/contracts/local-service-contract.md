@@ -446,11 +446,20 @@ and never infer service fallback credentials from the client's own environment.
 
 ## Explicit CLI migration initialization
 
-The CLI requires explicit initialization for each resolved data directory before any
-business command. The host receipt is `cli-migration.json`; an existing database,
-Desktop navigation receipt, environment variable, dry run, or successful service probe
-never substitutes for this receipt. A verified explicit Desktop import publishes the same migration receipt. A Desktop welcome/skip action does not. This is a CLI admission rule, not an Engine
-or socket API credential. Direct daemon and Desktop lifecycle policies stay separate.
+CLI and Desktop share one initialization decision for the resolved data directory.
+Both use `cli-migration.json`. Explicit setup without an import, an explicit
+decision to skip migration, or successful verified migration through either
+entry point makes the profile ready for both. A pending first import requires
+completion or an explicit decision to skip. Starting from the Desktop welcome
+screen cannot discard a pending import. An optional import started after
+initialization can remain pending while the profile stays initialized. Desktop
+pauses its runtime while its migration workflow is open.
+
+An existing `desktop-setup.json` with `complete: true` is evidence of completed
+initialization. It grants admission even with a legacy pending import. Reading
+that profile keeps the pending record intact. A bare service probe or database
+does not establish CLI readiness. Desktop still recognizes its historical
+database-only profiles when both receipts are absent.
 
 `help`, per-command `-h`/`--help`, version, `init`, `migrate`, `doctor`, `completion`,
 `profile`, `config path`, `daemon status|stop|logs`, and `dev logs export` remain available before initialization.
@@ -472,12 +481,14 @@ Plain text prints the same actionable instructions. No interactive answer or def
   prompts for `y/N` confirmation in an interactive terminal (or proceeds directly in
   non-interactive/`--json` mode), holds the profile transition lock, probes exclusive offline
   Engine ownership to confirm no service is running, and overwrites `cli-migration.json` with
-  `outcome: fresh` without deleting the user data directory. Repeated `unic init` on an initialized profile is idempotent.
+  `outcome: fresh` and preserves existing history. Repeated `unic init` on an
+  initialized profile preserves any pending import unless explicitly discarded.
 - `unic migrate [--source DIR] [--target DIR] [--service NAME] [--dry-run] [--passphrase-stdin] [--json]`
-  runs directly using default source/target when omitted (while `-h`/`--help` prints the concise
-  help guide), unlocking, importing, reopening and verifying through the existing v1 importer.
-  Only an error-free `complete` report publishes CLI completion. A partial report exits 3 and
-  keeps the CLI blocked. Failure and cancellation exit 1. Dry-run never changes initialization state.
+  uses the remembered pending source when available and `--source` is omitted.
+  Desktop opens a pending CLI import with the same source selected. Both
+  use the same offline importer and storage transaction. Only an error-free
+  `complete` report publishes import completion. A partial report exits 3.
+  Failure and cancellation exit 1. Dry-run leaves initialization state unchanged.
 - `unic migrate --initialize-empty --json` remains supported as an explicit no-source
   completion path for migration scripts; it refuses a nonempty/unreadable v1 source or a
   pending import and accepts only `--target` and `--json`.
@@ -486,30 +497,32 @@ Plain text prints the same actionable instructions. No interactive answer or def
   `unic.db`, or `pending` state (interactive terminals allow up to 3 passphrase attempts on
   credential unavailability; failure or cancellation leaves no `pending` state or empty database,
   so `unic init --fresh` remains available). Once unlock succeeds and a valid source import
-  begins under the profile transition lock, only completion of that source (or explicit
-  `unic init --fresh --discard-pending`) can clear the pending state. Before unlock it is
+  begins under the profile transition lock, completion of that source or an
+  explicit decision to abandon it clears the pending state. Before unlock it is
   checked against any existing key-slot fingerprint; after unlock it is bound to the importer's
   stable source identity. Moving a source preserves its identity. An unrelated source cannot replace it.
 - State is scoped to the exact target. Normal commands and migration use the
   same portable/development/`UNIC_HOME` resolver. Path selection is read-only
   until source/target overlap, including symlink overlap, has been rejected.
 - Migration validates source structure, directory separation and read-only pre-unlock
-  pending state first, unlocks read-only, then holds the profile transition lock, checks
-  pending source identity, probes exclusive offline ownership (never stopping a borrowed
-  service), publishes `pending` bound to `source_id`, and runs import and verification. Waiting
+  pending state first, unlocks read-only, then holds the profile transition lock and checks
+  pending source identity. Existing storage must be available for exclusive offline use.
+  A borrowed service keeps its ownership. The importer publishes `pending` bound to
+  `source_id` before creating new storage, then runs import and verification. Waiting
   for the lock and passphrase input can be cancelled. Service acquisition checks completion
   again under that lock. Import and verification close the source and hold exclusive Engine
   ownership across atomic completion publication before emitting the final `complete` report
   to stdout. A failed publication emits the failure to stderr without printing a `complete`
-  report to stdout, leaves pending intent, and requires a safe idempotent retry.
+  report to stdout, leaves pending intent, and can be retried idempotently.
 - `unic init` and `unic migrate` flag-parse failures (`exit 2`, `reason: invalid_argument`)
   sanitize raw flag values and emit only validated flag names and usage guidance.
 - Corrupt or unknown state fails closed. Help stays accessible. A fresh explicit
   verified import can repair a corrupt receipt. No skip or environment bypass
   exists. Atomic publication uses a private synchronized temporary file and rename.
 
-The initialization receipt contains no content or credentials. CLI and Desktop
-imports share its pending/source/completion transitions under the same lock. It
+The private initialization receipt can store the local pending source directory
+and credential-store lookup name. It contains no content or credentials. CLI and
+Desktop share its pending/source/completion transitions under the same lock. It
 is separate from importer idempotence and Desktop navigation. Imported timestamps retain
 v1 values. Normal configured age/count cleanup applies after startup; importing
 does not silently disable a user's policy. Acceptance with historical synthetic

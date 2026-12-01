@@ -282,7 +282,7 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
 	case !enabled:
 		return "", SyncDisabled, all(BackendDisabled), nil, nil
-	case req.Origin == OriginClipboard && !automatic:
+	case (req.Origin == OriginClipboard || req.Origin == originAutomatic) && !automatic:
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil
 	case !processed.policy.Sync:
 		return "", SyncNotRequested, all(BackendNotRequested), nil, nil

@@ -385,6 +385,16 @@ The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.
 
+Android can capture verification codes from new incoming SMS broadcasts.
+The setting defaults off and requires the operating system's incoming SMS
+permission. The native receiver accepts only a single unambiguous code. It
+submits the code as plain text through the automatic capture pipeline, without
+writing to the system clipboard. The Android host applies the existing
+background runtime, upload, network and automatic capture gates. Engine
+applies its automatic sync and backend text policies. The sender and message
+body are discarded after recognition. See the
+[Android SMS acceptance procedure](../exec/android-sms-verification-capture.md).
+
 The mobile binding build trims Go source paths and omits Go symbol tables and
 DWARF data from the iOS XCFramework and Android AAR. Native packaging retains
 its own debug symbol settings. Android uses the NDK-built SQLite driver on

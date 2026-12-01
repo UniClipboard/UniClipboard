@@ -294,17 +294,19 @@ type Origin string
 const (
 	OriginExplicit  Origin = "explicit"  // the user asked to send it
 	OriginClipboard Origin = "clipboard" // seen by ObserveClipboard; not accepted from outside
+	originAutomatic Origin = "automatic" // submitted through CommitAutomaticText
 )
 
 // SubmitRequest asks the engine to send leased content to the devices that are
 // connected right now.
 type SubmitRequest struct {
-	restored  bool
-	localOnly bool
-	history   HistoryID // set by SendHistory only
-	RequestID RequestID
-	LeaseID   LeaseID
-	Origin    Origin
+	restored      bool
+	localOnly     bool
+	automaticHash [32]byte
+	history       HistoryID // set by SendHistory only
+	RequestID     RequestID
+	LeaseID       LeaseID
+	Origin        Origin
 	// BackendIDs, if non-empty, limits the send to those backends (sorted,
 	// validated by CommitContent).
 	BackendIDs []PluginID
@@ -568,6 +570,12 @@ type CommitRequest struct {
 	// LocalOnly skips network dispatch for this commit. Target selections must
 	// be nil. Local processing and history policies still apply.
 	LocalOnly bool
+}
+
+// AutomaticTextRequest submits one host-observed text value outside the clipboard.
+type AutomaticTextRequest struct {
+	RequestID RequestID
+	Text      string
 }
 
 // SendHistoryRequest sends an existing record to explicitly selected devices.

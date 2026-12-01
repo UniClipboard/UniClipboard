@@ -1150,6 +1150,27 @@ func (m *Engine) CommitContent(token *CancelToken, reqJSON string) (string, erro
 	return marshalJSON(res)
 }
 
+// CommitAutomaticText submits a host capture under automatic synchronization policy.
+func (m *Engine) CommitAutomaticText(token *CancelToken, reqJSON string) (string, error) {
+	var dto struct {
+		RequestID engine.RequestID `json:"request_id"`
+		Text      string           `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
+		return "", wrapErr(errors.New("invalid automatic text request json"))
+	}
+	ctx, cancel := withToken(token)
+	defer cancel()
+	res, err := m.e.CommitAutomaticText(ctx, engine.AutomaticTextRequest{
+		RequestID: dto.RequestID,
+		Text:      dto.Text,
+	})
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	return marshalJSON(res)
+}
+
 type resendHistoryReqDTO struct {
 	CancelOnContext bool              `json:"cancel_on_context"`
 	RequestID       engine.RequestID  `json:"request_id"`

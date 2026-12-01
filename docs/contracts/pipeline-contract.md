@@ -15,10 +15,30 @@
 
 ```go
 func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (SubmissionResult, error)
+func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error)
 func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionResult, error)
 ```
 
-`CommitRequest{RequestID, LeaseID, BackendIDs}` 仅用于宿主显式提交，Origin 固定 explicit。自动捕获和接收使用同一内部提交器，不允许宿主伪造 remote_device、action 或跳过观察协议；`action` 来源只由 RunAction 内部产生。BackendIDs 可选择已启用后端子集，规则见[0007](../decisions/proposed/0007-multiple-sync-backends.md)；调用者没有“跳过插件”或单独强制 persist/sync 的参数；策略由配置和处理器决定。
+`CommitRequest{RequestID, LeaseID, BackendIDs}` is for explicit host
+submissions and uses origin `explicit`. Clipboard capture uses the clipboard
+observation protocol. Remote receipt has a separate admission path. Both use
+the shared pipeline. Only `RunAction` produces origin `action`.
+`BackendIDs` selects a subset of enabled backends under
+[0007](../decisions/proposed/0007-multiple-sync-backends.md). Configuration and
+processors control processing, persistence and dispatch.
+
+`AutomaticTextRequest{RequestID, Text}` accepts one nonempty UTF-8 plain-text
+value from a host capture source outside the system clipboard. The host owns
+source authorization and opt-in. Engine imports the text within its ordinary
+content limits, runs the captured pipeline with origin `local_system`, and
+returns the submission result. Dispatch requires global and automatic sync
+and uses the existing backend text and target authorization policies. Local
+processing and persistence apply when no dispatch takes place.
+
+Clipboard epochs, sequence, baseline and application tickets are independent
+of this call. The call cannot select targets or carry source-private data.
+The mobile binding accepts `request_id` and `text` in its request JSON
+and returns the same submission result.
 
 `SubmissionResult` 是无正文的独立快照：
 
@@ -68,6 +88,13 @@ request idempotency.
 ## 4. 幂等、并发与保留
 
 新增独立 submission 表，不能仅依赖发送 Operation 的 RequestID 索引：没有网络任务的 commit 和失败也必须去重。显式 CommitContent 和 SubmitContent 共用同一命名空间与记录，语义参数为原始 LeaseID、explicit 来源及规范化 BackendIDs；改变参数使用同一键返回 conflict，不用已处理内容 hash 代替原始参数比较。
+
+Automatic text capture shares the submission ID namespace. Its idempotency
+key includes the original text and the submission method. Use an opaque ID
+that excludes the text and source-private data. Repeating an accepted ID with
+the same text reuses the retained result or operation. Reusing an ID for a
+different request returns `conflict`. Deduplication applies within the
+current Engine instance and its normal result retention window.
 
 同键并发只接纳一次，其他调用等待或查询同一结果；不会并发执行两遍插件。processing 返回给 GetSubmission；CommitContent 等待终态。重复识别早于租约校验，因此调用者释放原租约后仍可取得原结果。外部文件变化也不得导致已提交请求重跑。
 

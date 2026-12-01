@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, Keyboard } from "react-native";
+import { Alert, AppState, BackHandler, Keyboard } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { openWebLink, shareHistoryItems } from "@/engine/historyActions";
 import { unicEngineNative } from "@/engine/nativeModule";
 import { useMessageStore } from "@/stores/messageStore";
-import { useEngineStore } from "@/engine/store";
+import { recordStartupHomeReady, setStartupHomeFocused, useEngineStore } from "@/engine/store";
 import { useTheme } from "@/hooks/useTheme";
 import { useHistoryDisplaySettings } from "@/hooks/useHistoryDisplaySettings";
 import type { AnimatedCardGridHandle } from "@/components/AnimatedCardGrid";
@@ -43,10 +43,12 @@ export function useHomeController(
   { clearFiltersOnCloseSearch }: { clearFiltersOnCloseSearch: boolean },
 ) {
   const { t } = useTranslation("home");
-  const { theme } = useTheme();
+  const { theme, isThemeReady } = useTheme();
   const insets = useSafeAreaInsets();
   const engineMode = useEngineStore((s) => s.mode);
   const engineRecords = useEngineStore((s) => s.records);
+  const startupHistoryReady = useEngineStore((s) => s.startupHistoryReady);
+  const startupTelemetryEpoch = useEngineStore((s) => s.startupTelemetryEpoch);
   const availableTags = useEngineStore((s) => s.availableTags);
   const engineActions = useEngineStore((s) => s.actions);
   const engineReceived = useEngineStore((s) => s.received);
@@ -55,6 +57,38 @@ export function useHomeController(
   const [selectedIds, setSelectedIds] = useState(new Set<string>());
   const [isSelectMode, setIsSelectMode] = useState(false);
   const [isSearching, setIsSearching] = useState(false);
+  const startupHome = !isSearching && !isSelectMode;
+  useFocusEffect(useCallback(() => {
+    if (!startupHome) return;
+    setStartupHomeFocused(true);
+    return () => setStartupHomeFocused(false);
+  }, [startupHome]));
+
+  const lastReportedEpoch = useRef(-1);
+  useFocusEffect(useCallback(() => {
+    if (!startupHome || !startupHistoryReady || !isThemeReady || lastReportedEpoch.current === startupTelemetryEpoch) return;
+    let firstFrame = 0;
+    let secondFrame = 0;
+    const awaitHomeFrame = () => {
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+      if (AppState.currentState !== "active" || lastReportedEpoch.current === startupTelemetryEpoch) return;
+      firstFrame = requestAnimationFrame(() => {
+        secondFrame = requestAnimationFrame(() => {
+          if (AppState.currentState !== "active") return;
+          lastReportedEpoch.current = startupTelemetryEpoch;
+          recordStartupHomeReady();
+        });
+      });
+    };
+    const subscription = AppState.addEventListener("change", awaitHomeFrame);
+    awaitHomeFrame();
+    return () => {
+      subscription.remove();
+      cancelAnimationFrame(firstFrame);
+      cancelAnimationFrame(secondFrame);
+    };
+  }, [isThemeReady, startupHome, startupHistoryReady, startupTelemetryEpoch]));
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [tagEditID, setTagEditID] = useState<string | null>(null);
   const [searchText, setSearchText] = useState("");

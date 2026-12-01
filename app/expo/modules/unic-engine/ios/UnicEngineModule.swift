@@ -434,40 +434,10 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func launchOverride(_ key: String) -> String? {
-    let args = ProcessInfo.processInfo.arguments
-    for i in 0..<args.count {
-      let arg = args[i]
-      if arg == "-\(key)" || arg == "--\(key)", i + 1 < args.count {
-        let val = args[i + 1].trimmingCharacters(in: .whitespacesAndNewlines)
-        if !val.isEmpty {
-          return val
-        }
-      }
-      if arg.hasPrefix("--\(key)=") {
-        let val = String(arg.dropFirst("--\(key)=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !val.isEmpty {
-          return val
-        }
-      }
-      if arg.hasPrefix("-\(key)=") {
-        let val = String(arg.dropFirst("-\(key)=".count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        if !val.isEmpty {
-          return val
-        }
-      }
-    }
-    if let env = ProcessInfo.processInfo.environment[key]?.trimmingCharacters(in: .whitespacesAndNewlines),
-       !env.isEmpty {
-      return env
-    }
-    return nil
-  }
-
   private func resolveDirectory(overrideEnv: String, fallbackSubdir: String, searchPath: FileManager.SearchPathDirectory) throws -> String {
     let fm = FileManager.default
     let url: URL
-    if let raw = launchOverride(overrideEnv) {
+    if let raw = mobileLaunchOverride(overrideEnv) {
       url = URL(fileURLWithPath: raw, isDirectory: true)
     } else {
       guard let base = fm.urls(for: searchPath, in: .userDomainMask).first else {
@@ -480,7 +450,7 @@ public final class UnicEngineModule: Module {
   }
 
   private func defaultV1SourceDirectory() -> String {
-    if let raw = launchOverride("UNIC_MOBILE_V1_DIR") {
+    if let raw = mobileLaunchOverride("UNIC_MOBILE_V1_DIR") {
       return URL(fileURLWithPath: raw, isDirectory: true).resolvingSymlinksInPath().path
     }
     let fm = FileManager.default
@@ -495,10 +465,10 @@ public final class UnicEngineModule: Module {
     var databaseCandidates: [String] = []
     var attachmentRoots: [String] = []
 
-    if let rawDB = launchOverride("UNIC_MOBILE_LEGACY_DB") {
+    if let rawDB = mobileLaunchOverride("UNIC_MOBILE_LEGACY_DB") {
       databaseCandidates.append(URL(fileURLWithPath: rawDB).resolvingSymlinksInPath().path)
     }
-    if let rawAttachments = launchOverride("UNIC_MOBILE_LEGACY_ATTACHMENTS") {
+    if let rawAttachments = mobileLaunchOverride("UNIC_MOBILE_LEGACY_ATTACHMENTS") {
       for segment in rawAttachments.split(separator: ":") {
         let trimmed = segment.trimmingCharacters(in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
@@ -547,13 +517,6 @@ public final class UnicEngineModule: Module {
       return "{}"
     }
     return text
-  }
-
-  private var sharedAppGroupContainerURL: URL? {
-    guard let bundleID = Bundle.main.bundleIdentifier, !bundleID.isEmpty else { return nil }
-    return FileManager.default.containerURL(
-      forSecurityApplicationGroupIdentifier: "group.\(bundleID).incoming-share"
-    )
   }
 
   private func applyExtensionReadableProtection(at rootURL: URL) {
@@ -612,17 +575,14 @@ public final class UnicEngineModule: Module {
   }
 
   private func dataDirectoryPath() throws -> String {
-    if let raw = launchOverride("UNIC_MOBILE_DATA_DIR") {
+    if let raw = mobileLaunchOverride("UNIC_MOBILE_DATA_DIR") {
       let url = URL(fileURLWithPath: raw, isDirectory: true)
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
       return url.resolvingSymlinksInPath().path
     }
-    if let group = sharedAppGroupContainerURL {
+    if let group = mobileSharedAppGroupContainerURL() {
       let fm = FileManager.default
-      let target = group
-        .appendingPathComponent("Library", isDirectory: true)
-        .appendingPathComponent("Application Support", isDirectory: true)
-        .appendingPathComponent("unic-v2", isDirectory: true)
+      let target = mobileAppGroupDataDirectory(group)
       migrateLegacyPrivateDataDirIfNeeded(to: target)
       let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
       try fm.createDirectory(at: target, withIntermediateDirectories: true, attributes: attrs)
@@ -632,12 +592,12 @@ public final class UnicEngineModule: Module {
   }
 
   private func cacheDirectoryPath() throws -> String {
-    if let raw = launchOverride("UNIC_MOBILE_CACHE_DIR") {
+    if let raw = mobileLaunchOverride("UNIC_MOBILE_CACHE_DIR") {
       let url = URL(fileURLWithPath: raw, isDirectory: true)
       try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
       return url.resolvingSymlinksInPath().path
     }
-    if let group = sharedAppGroupContainerURL {
+    if let group = mobileSharedAppGroupContainerURL() {
       let fm = FileManager.default
       let target = group
         .appendingPathComponent("Library", isDirectory: true)
@@ -655,6 +615,7 @@ public final class UnicEngineModule: Module {
       return existing
     }
     let dataDir = try dataDirectoryPath()
+    UnicStartup.profileResolved(dataDir)
     let defaultV1 = defaultV1SourceDirectory()
     var err: NSError?
     guard let created = MobileOpenSetupFlow(dataDir, defaultV1, &err) else {
@@ -1200,8 +1161,26 @@ public final class UnicEngineModule: Module {
     // ---- Engine Lifecycle ----
 
     AsyncFunction("initializeEngine") { (deviceName: String?) -> String in
-      return try self.openEngineInternal(deviceName: deviceName, retryOnInUse: true)
+      UnicStartup.phase("engine")
+      let snapshot = try self.openEngineInternal(deviceName: deviceName, retryOnInUse: true)
+      UnicStartup.phase("history")
+      return snapshot
     }.runOnQueue(engineQueue)
+
+    Function("recordStartup") { (marker: String, code: String) in
+      switch marker {
+      case "":
+        UnicStartup.finish(code)
+      case "history":
+        UnicStartup.phase("history")
+      case "setup", "migration":
+        UnicStartup.kind(marker)
+      default:
+        break
+      }
+    }
+
+    Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
 
     AsyncFunction("shutdownEngine") { () in
       self.endBackgroundTaskLocked()

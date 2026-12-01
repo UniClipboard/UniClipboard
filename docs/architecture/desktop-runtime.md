@@ -197,9 +197,13 @@ Each profile has at most one Update role and one native update window. The windo
 
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
+### History previews
+
 Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
 
-The grid and selected detail use available preview artwork as the full-card background. The list uses a compact preview.
+The history list, grid and both detail layouts use stored Smart Preview annotations for verification codes, colors, JSON and QR codes. The verification code detail includes the original message. Color previews use swatches and show HEX, RGB and HSL in detail. JSON previews show the top-level count and a bounded, collapsible field tree. The original JSON text is available in the detail. QR previews keep the image and display the decoded text in detail. The user can select the decoded text or explicitly open an HTTP(S) link. Copy and send use the original history item. Items without an annotation use the normal content presentation.
+
+Web link previews use available artwork as the full-card background in the grid and selected detail. The list uses a compact preview.
 
 Image preview admission occurs before `HistoryContent` can open or materialize a
 response. Each UI process owns one slot through response close and decode completion.

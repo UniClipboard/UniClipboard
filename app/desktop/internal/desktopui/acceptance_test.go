@@ -29,6 +29,7 @@ func TestDesktopAcceptance(t *testing.T) {
 	t.Run("event-wakeup", scenarioEventWakeup)
 	t.Run("image-previews", scenarioImagePreviews)
 	t.Run("history-link-preview", scenarioHistoryLinkPreview)
+	t.Run("history-smart-previews", scenarioHistorySmartPreviews)
 	t.Run("send-device-menu", scenarioSendDeviceMenu)
 	t.Run("history-delivery-status", scenarioHistoryDeliveryStatus)
 	t.Run("sheet-exit-stability", scenarioSheetExitStability)

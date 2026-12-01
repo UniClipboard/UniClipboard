@@ -653,13 +653,27 @@ func TestPeerDeviceInfoE2ESupersededAndRevokedLateCallbacks(t *testing.T) {
 		t.Fatalf("superseded s1 report overwrote s2 info: %+v", d.Info)
 	}
 
-	// 3. Unpair device -> late callback with s2's grant cannot resurrect device_info.
+	// 3. Unpair, then let the peer reconnect without approving it again.
+	// A late report with s2's revoked grant must not restore its device info.
 	d, _ := listedDevice(a, b2)
 	if err := a.e.UnpairDevice(bg, UnpairDeviceRequest{ID: d.ID, ExpectedRevision: d.Revision}); err != nil {
 		t.Fatal(err)
 	}
+	if err := b2.e.NotifyNetworkChanged(bg); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "revoked peer reconnects as pending", func() bool {
+		d, ok := listedDevice(a, b2)
+		return ok && d.Trust == DeviceTrustPending && len(d.Bindings) == 1 && d.Bindings[0].State == BindingPending
+	})
 	tapA.invokeRaw(secondGrant.connID, secondGrant.token, plugin.DeviceInfo{Kind: "phone", OS: "android"})
-	if ds, err := a.e.ListDevices(bg); err != nil || len(ds) != 0 {
-		t.Fatalf("unpaired device reappeared or failed query: %+v %v", ds, err)
+	pending, err := a.e.GetDevice(bg, bID)
+	if err != nil || pending.Trust != DeviceTrustPending || pending.Info != nil ||
+		len(pending.Bindings) != 1 || pending.Bindings[0].State != BindingPending {
+		t.Fatalf("late revoked session report changed the pending device: %+v %v", pending, err)
+	}
+	stored, err := a.e.st.Device(bID)
+	if err != nil || stored.DeviceKind != "" || stored.DeviceOS != "" {
+		t.Fatalf("late revoked session report restored device info in storage: kind=%q os=%q err=%v", stored.DeviceKind, stored.DeviceOS, err)
 	}
 }

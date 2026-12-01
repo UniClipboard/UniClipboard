@@ -4,7 +4,8 @@
 
 Each standalone product owns `version` and a positive `build_number` in `release/products.toml`.
 A build identity is `(product, version, build_number)`. Channels are alpha and stable.
-CLI packages belong to npm. Desktop/mobile file publication belongs to R2 and FlareRelease.
+CLI packages belong to npm. Desktop and Android file delivery uses R2 and FlareRelease.
+iOS build delivery uses TestFlight and GitHub Releases.
 GitCode is outside this implementation.
 
 ## Joint release plan

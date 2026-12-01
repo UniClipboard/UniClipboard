@@ -911,6 +911,24 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					card.LinkImageDrawOver = bitmapDrawOver(v.linkPreview.thumbnail)
 				}
 			}
+			if v.verificationCode != "" {
+				card.KindLabel = d.tr("验证码")
+				card.VerificationCode = v.verificationCode
+			}
+			if v.colorPreview != nil {
+				swatch := displayColor(*v.colorPreview)
+				card.ColorSwatch = &swatch
+				card.Title, card.Text = v.colorPreview.Hex(), v.colorPreview.Hex()
+				card.KindLabel = d.tr("颜色")
+			}
+			if v.jsonPreview != nil {
+				card.Title, card.Text = d.jsonPreviewTitle(*v.jsonPreview), ""
+				card.KindLabel = "JSON"
+			}
+			if v.qrPreview != "" {
+				card.Title = d.qrPreviewTitle(v.qrPreview)
+				card.Meta = card.Title + " · " + meta
+			}
 			cards = append(cards, card)
 		}
 		k.GroupedGrid(c.Key("grid"), &d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu}).Grow(1).MinHeight(0)
@@ -930,6 +948,19 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					excerpt = rawURL
 				}
 			}
+			if v.verificationCode != "" {
+				title = v.verificationCode
+				excerpt = listRowExcerpt(v, title)
+			}
+			if v.colorPreview != nil {
+				title, excerpt = v.colorPreview.Hex(), ""
+			}
+			if v.jsonPreview != nil {
+				title, excerpt = d.jsonPreviewTitle(*v.jsonPreview), ""
+			}
+			if v.qrPreview != "" {
+				title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
+			}
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			sourceIcon := d.syncPluginImage(v.sourceBackendID)
@@ -940,6 +971,12 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				meta = v.sourceAppName + " · " + meta
 			} else if v.size != "" {
 				meta += " · " + v.size
+			}
+			if v.verificationCode != "" {
+				meta = d.tr("验证码") + " · " + meta
+			}
+			if v.colorPreview != nil {
+				meta = d.tr("颜色") + " · " + meta
 			}
 			var rowTags []desktopkit.GridTag
 			for _, name := range v.tags {
@@ -954,6 +991,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				Subtitle:      sourceName + " · " + shortTime,
 				Highlight:     d.historyHighlightTerms(v),
 				CardRow:       true,
+				Monospace:     v.verificationCode != "" || v.colorPreview != nil,
 				Excerpt:       excerpt,
 				ExcerptKind:   v.kind,
 				Time:          shortTime,
@@ -971,6 +1009,10 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					d.list.Select(entryItem.id)
 					d.useEntry()
 				},
+			}
+			if v.colorPreview != nil {
+				swatch := displayColor(*v.colorPreview)
+				row.ColorSwatch = &swatch
 			}
 			if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(entryItem)) {
 				img := d.entryImage(entryItem)
@@ -1210,9 +1252,17 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					kind = desktopkit.PreviewImage
 				}
 				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				if v.linkPreview != nil {
+				previewPal := detailPreviewPalette(k, false, true)
+				switch {
+				case v.verificationCode != "":
+					d.renderVerificationCode(c, k, *v, highlightTerms, previewPal)
+				case v.colorPreview != nil:
+					d.renderColorPreview(c, k, *v, *v.colorPreview, previewPal)
+				case v.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *v, previewPal)
+				case v.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
-				} else {
+				default:
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
 						if v.kind == desktopkit.KindFile {
@@ -1295,6 +1345,9 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 							OnDark:    isCode,
 						}).Padding(24).FillWidth()
 					})
+				}
+				if v.qrPreview != "" {
+					d.renderQRPreview(c, k, v.qrPreview, previewPal)
 				}
 				// 3-column compact facts strip matching the D1-b drawer.
 				sizeVal := v.size
@@ -1491,9 +1544,17 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 
 				// Semantic content preview.
 				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				if item.linkPreview != nil {
+				drawerPreviewPal := detailPreviewPalette(k, true, interactive)
+				switch {
+				case item.verificationCode != "":
+					d.renderVerificationCode(c, k, *item, drawerHighlights, drawerPreviewPal)
+				case item.colorPreview != nil:
+					d.renderColorPreview(c, k, *item, *item.colorPreview, drawerPreviewPal)
+				case item.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *item, drawerPreviewPal)
+				case item.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
-				} else {
+				default:
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {
 						kind = desktopkit.PreviewCode
@@ -1585,6 +1646,9 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 							OnDark:    isCode,
 						}).Padding(18).FillWidth()
 					})
+				}
+				if item.qrPreview != "" {
+					d.renderQRPreview(c, k, item.qrPreview, drawerPreviewPal)
 				}
 
 				// 3-column compact facts strip.

@@ -31,6 +31,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
+| [history-smart-previews](#history-smart-previews) | process | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
 | [image-previews](#image-previews) | process | Exercise thumbnail ownership, original selection, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
@@ -545,10 +546,8 @@ Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, pro
 
 ```text
 start-external
-ui-wait button 设置…
-ui-click button 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
+ui-wait button 插件
+ui-click button 插件
 ui-wait button e2e.tcp
 ui-click button e2e.tcp
 ui-wait textField '实例 ID'
@@ -568,23 +567,22 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text false
 screenshot instance-configured
 restart-desktop
-ui-wait button 设置…
-ui-click button 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 同步
 ui-click listItem 同步
 ui-wait switch 启用同步
 ui-click switch 启用同步
 config-equals sync.enabled true
 external-policy-check
-ui-click listItem 插件
+ui-click button 插件
 ui-wait button e2e.desktop
 ui-click button e2e.desktop
 ui-wait switch 同步文本
 ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
-ui-click button 返回历史
-ui-wait button 管理设备…
-ui-click button 管理设备…
+ui-wait button 设备
+ui-click button 设备
 ui-wait button 邀请设备
 ui-click button 邀请设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
@@ -599,8 +597,8 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 返回历史
-ui-click button 返回历史
+ui-wait button 历史
+ui-click button 历史
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
 ui-click listItem external-desktop-to-peer
@@ -669,9 +667,9 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
 
 Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
 
@@ -770,6 +768,20 @@ screenshot copied
 ui-set comboBox '搜索历史' ''
 ui-wait listItem 'Desktop evidence other entry'
 screenshot restored
+```
+
+## history-smart-previews
+
+Built-in Smart Preview in Desktop history
+
+Steps: Submit synthetic text and images to an isolated service. Inspect annotations and exercise the Desktop views. Repeat with Smart Preview disabled.
+
+Expected: Valid inputs gain their own preview. JSON can be expanded and switched to original text. QR code links open only on explicit request. Original clipboard representations are preserved.
+
+Forbidden: Misclassified inputs, previews from a disabled plugin, an automatic URL open, or a changed original.
+
+```text
+acceptance desktopui history-smart-previews
 ```
 
 ## i18n

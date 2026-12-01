@@ -273,67 +273,29 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 	case "device rename":
 		return runDeviceRename(short, c, args)
 
+	case "pair":
+		return runPairCommand(ctx, c, args)
+
 	case "device add":
-		backend := ""
-		var positional []string
-		for i := 0; i < len(args); i++ {
-			if args[i] == "--backend" {
-				i++
-				if i >= len(args) || args[i] == "" || backend != "" {
-					return errors.New("usage: unic device add [CODE|TICKET] [--backend INSTANCE]")
-				}
-				backend = args[i]
-			} else {
-				positional = append(positional, args[i])
-			}
+		pos, backend, noQR, err := parsePairingArgs(args, "usage: unic device add [CODE|TICKET] [--backend INSTANCE] [--no-qr]")
+		if err != nil {
+			return err
 		}
-		args = positional
-		switch digits := strings.ReplaceAll(strings.ReplaceAll(strings.Join(args, ""), "-", ""), " ", ""); {
-		case len(args) == 0:
-			code, err := c.NewCodeVia(short, backend)
-			if err != nil {
-				return err
-			}
-			fmt.Printf("%s\n\nOn the other device: `unic device add %s` (or 加入其他设备 in the window).\n", code.Display(), strings.ReplaceAll(code.Code, "-", ""))
-			fmt.Printf("Valid until %s, for one device. It then shows up in `unic device list`;\ncompare the fingerprints on both devices before you approve it.\n", code.Expires().Format("15:04:05"))
-			return holdInvitation(ctx, c, code)
-
-		case isSixDigits(digits):
-			p, err := c.JoinVia(short, digits, backend)
-			if err != nil {
-				return err
-			}
-			if p.Awaiting {
-				fmt.Printf("found %s; it connects once it approves this device.\nFingerprint: %s  (it must match the one shown there)\n", p.Name, p.Fingerprint)
-			} else {
-				fmt.Printf("paired with %s (%s)\n", p.Name, p.ID)
-			}
-			return awaitPairing(ctx, c, p)
-
-		case len(args) == 1:
-			p, err := c.PairVia(short, strings.TrimSpace(args[0]), backend)
-			if err != nil {
-				return err
-			}
-			if p.Awaiting {
-				me := "<this device's id>"
-				if st, err := c.Status(short); err == nil {
-					me = st.ID
-				}
-				fmt.Printf("added %s (%s); it will connect once %s approves this device\n  (on that device: `unic device approve %s '<fingerprint from this device>'`)\nFingerprint: %s  (it must match the one shown there)\n", p.Name, p.ID, p.Name, me, p.Fingerprint)
-			} else {
-				fmt.Printf("paired with %s (%s)\n", p.Name, p.ID)
-			}
-			return awaitPairing(ctx, c, p)
-
-		default:
-			return fmt.Errorf("usage: unic device add [6-digit code | address]")
+		if len(pos) == 0 {
+			return runDeviceAddInvite(ctx, c, backend, noQR)
 		}
+		return runDeviceAddJoin(ctx, c, pos, backend)
 
 	case "device approve", "device reject":
 		approve := l.Name == "device approve"
-		if (approve && len(args) != 2) || (!approve && len(args) != 1) {
-			return fmt.Errorf("usage: unic device approve <id> '<fingerprint from the other device>'; unic device reject <id>")
+		if approve && !globalJSON && isTerminalFile(os.Stdin) && len(args) <= 1 {
+			return runInteractiveApprove(ctx, c, args)
+		}
+		if approve && len(args) != 2 {
+			return fmt.Errorf("usage: %s device approve [request-id] ['<verified fingerprint>']\nRun `%s device approve` in a terminal to review interactively, or `%s device list` to find the request", pairingCLI(), pairingCLI(), pairingCLI())
+		}
+		if !approve && len(args) != 1 {
+			return fmt.Errorf("usage: %s device reject <request-id>", pairingCLI())
 		}
 		if approve {
 			ps, err := c.Pending(short)
@@ -348,13 +310,13 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 				}
 			}
 			if approval.Revision == 0 {
-				return fmt.Errorf("no pending request for this device")
+				return fmt.Errorf("no pending request for this ID on this device; run `%s device list` and use the ID under \"Waiting for your approval\" (approve any request on the other device there)", pairingCLI())
 			}
 			p, err := c.Approve(short, args[0], approval)
 			if err != nil {
 				return err
 			}
-			fmt.Printf("approved %s (%s); connecting…\n", p.Name, p.ID)
+			fmt.Printf("approved %s (%s) on this device. Both devices must approve before they can connect.\n", p.Name, p.ID)
 		} else {
 			if err := c.Reject(short, args[0]); err != nil {
 				return err
@@ -564,6 +526,38 @@ func peerStateSummary(p api.PeerStatus) string {
 	}
 }
 
+func pairingCLI() string {
+	if profile := paths.ExplicitProfile(); profile != "" {
+		return "unic -p " + profile
+	}
+	return "unic"
+}
+
+func finishPairing(ctx context.Context, c *api.Client, p api.PairResult) error {
+	if !p.Awaiting {
+		fmt.Printf("paired with %s (%s)\n", p.Name, p.ID)
+		return nil
+	}
+
+	fmt.Printf("Pairing with %s (%s) is pending.\nFingerprint: %s  (compare it with the fingerprint on the other device)\n", p.Name, p.ID, p.Fingerprint)
+	fmt.Println("Compare the fingerprints on both devices before running either approval command.")
+
+	st, err := c.Status(ctx)
+	if err != nil || st.ID == "" {
+		fmt.Printf("On %s, find the request from this device in the app or run `unic device list`.\n", p.Name)
+		fmt.Printf("On this device, run `%s device list` to check for a request from %s.\n", pairingCLI(), p.Name)
+	} else {
+		fmt.Printf("On %s, approve the request from %s.\n  unic device approve %s '%s'\n", p.Name, st.Name, st.ID, p.Fingerprint)
+		for _, pending := range st.Pending {
+			if pending.ID == p.ID {
+				fmt.Printf("On this device, approve the request from %s.\n  %s device approve %s '%s'\n", p.Name, pairingCLI(), p.ID, p.Fingerprint)
+				break
+			}
+		}
+	}
+	return awaitPairing(ctx, c, p)
+}
+
 func printPending(ps []api.PendingPeer) {
 	if len(ps) == 0 {
 		return
@@ -582,7 +576,8 @@ func printPending(ps []api.PendingPeer) {
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", p.ID, p.Name, from, p.Fingerprint)
 	}
 	_ = w.Flush()
-	fmt.Println("Approve with `unic device approve <id> '<fingerprint from the other device>'`, dismiss with `unic device reject <id>`.")
+	fmt.Printf("Compare the fingerprints on both devices. Approve here with `%s device approve <id> '<verified fingerprint>'`.\n", pairingCLI())
+	fmt.Printf("Dismiss a request with `%s device reject <id>`.\n", pairingCLI())
 }
 
 func isSixDigits(s string) bool {

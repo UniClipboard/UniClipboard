@@ -584,30 +584,37 @@ func Launch(ctx context.Context, dir, socket string, role Role, args ...string) 
 // LaunchEnv starts a role with the caller's environment. The selected profile
 // and service socket always override inherited values.
 func LaunchEnv(ctx context.Context, dir, socket string, role Role, environment []string, args ...string) (Info, error) {
+	info, _, err := LaunchEnvWithExit(ctx, dir, socket, role, environment, args...)
+	return info, err
+}
+
+// LaunchEnvWithExit returns the exit signal of a child it starts. An
+// already-running role has no exit signal.
+func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, environment []string, args ...string) (Info, <-chan struct{}, error) {
 	if err := ctx.Err(); err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	if existing, err := Probe(ctx, dir, role); err == nil {
-		return existing, nil
+		return existing, nil, nil
 	} else if !errors.Is(err, ErrUnavailable) {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	if role == Tray {
 		unlock, err := HoldUpdateInstallation(ctx, dir)
 		if err != nil {
-			return Info{}, err
+			return Info{}, nil, err
 		}
 		defer unlock()
 		// Another launcher can create the tray while we wait for the lock.
 		if existing, err := Probe(ctx, dir, role); err == nil {
-			return existing, nil
+			return existing, nil, nil
 		} else if !errors.Is(err, ErrUnavailable) {
-			return Info{}, err
+			return Info{}, nil, err
 		}
 	}
 	program, err := os.Executable()
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	cmd := exec.Command(program, append([]string{"--role", string(role)}, args...)...)
 	configureRoleProcess(cmd)
@@ -620,24 +627,28 @@ func LaunchEnv(ctx context.Context, dir, socket string, role Role, environment [
 	cmd.Env = append(env, "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
 	root, err := runtimeDir(dir)
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	log, err := os.OpenFile(filepath.Join(root, string(role)+".log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	cmd.Stdout, cmd.Stderr = log, log
 	if err := ctx.Err(); err != nil {
 		_ = log.Close()
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	err = cmd.Start()
 	_ = log.Close()
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
-	done := make(chan error, 1)
-	go func() { done <- cmd.Wait() }()
+	done := make(chan struct{})
+	var waitErr error
+	go func() {
+		waitErr = cmd.Wait()
+		close(done)
+	}()
 	var info Info
 	startup, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
@@ -651,9 +662,9 @@ func LaunchEnv(ctx context.Context, dir, socket string, role Role, environment [
 			return false, probeErr
 		}
 		select {
-		case exit := <-done:
-			if exit != nil {
-				return false, fmt.Errorf("desktop role exited before readiness: %w", exit)
+		case <-done:
+			if waitErr != nil {
+				return false, fmt.Errorf("desktop role exited before readiness: %w", waitErr)
 			}
 			return false, errors.New("desktop role exited before readiness")
 		default:
@@ -662,6 +673,10 @@ func LaunchEnv(ctx context.Context, dir, socket string, role Role, environment [
 	})
 	if err != nil {
 		_ = cmd.Process.Kill()
+		return info, nil, err
 	}
-	return info, err
+	if info.PID != cmd.Process.Pid {
+		return info, nil, nil
+	}
+	return info, done, nil
 }

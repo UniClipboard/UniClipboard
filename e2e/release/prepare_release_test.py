@@ -765,14 +765,14 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
                 [
                     "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef -f play_track=internal",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true",
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
                 {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
                 [
                     "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true",
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
@@ -782,9 +782,9 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 ],
             ),
             (
-                {"PLATFORM": "ios", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
                 [
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true"
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true"
                 ],
             ),
         ]

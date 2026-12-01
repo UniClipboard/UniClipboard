@@ -48,14 +48,13 @@ var (
 
 type linkPreviewProvider struct{}
 
-func (linkPreviewProvider) Name() string           { return "link_preview" }
 func (linkPreviewProvider) AnnotationType() string { return plugin.AnnotationLinkPreviewV1 }
 func (linkPreviewProvider) RequiredTags() []string { return []string{plugin.TagLink} }
 func (linkPreviewProvider) Enabled(s resolvedSettings) bool {
 	return s.linkPreview
 }
 
-func (linkPreviewProvider) Enrich(ctx context.Context, item plugin.Item, s resolvedSettings, allowLoopback bool) (providerOutput, bool, error) {
+func (linkPreviewProvider) Enrich(ctx context.Context, item plugin.Item, _ plugin.ActionSource, s resolvedSettings, allowLoopback bool) (providerOutput, bool, error) {
 	if item.Type != "text" {
 		return providerOutput{}, false, nil
 	}

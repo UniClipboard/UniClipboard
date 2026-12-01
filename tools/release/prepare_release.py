@@ -240,8 +240,8 @@ def select_previous_tag(platform, channel, version, build_number, tags, releases
             return prev_tag, prev_ver
 
     if platform == "ios":
-        # App Store Connect uploads do not create Git tags. Use the last iOS
-        # preparation commit, including the legacy combined Markdown layout.
+        # Older iOS uploads may have no Git tag. Use the last iOS preparation
+        # commit, including the legacy combined Markdown layout.
         prior = mobile_release.mobile_metadata("ios", metadata_path)
         prior_version, prior_build = prior["version"], prior["build_number"]
         if (semver_tuple(prior_version), prior_build) < (semver_tuple(version), build_number):
@@ -640,12 +640,12 @@ def dispatch_plan(platform, channel):
     if platform == "mobile":
         return [
             {"workflow": "release-android.yml", "channel": channel, "publish": True, "play_track": track},
-            {"workflow": "release-ios.yml", "publish": True},
+            {"workflow": "release-ios.yml", "channel": channel, "publish": True},
         ]
     if platform == "android":
         return [{"workflow": "release-android.yml", "channel": channel, "publish": True, "play_track": track}]
     if platform == "ios":
-        return [{"workflow": "release-ios.yml", "publish": True}]
+        return [{"workflow": "release-ios.yml", "channel": channel, "publish": True}]
     raise ValueError(f"unsupported platform: {platform}")
 
 

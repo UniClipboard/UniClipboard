@@ -129,7 +129,7 @@ It owns query pagination, reconciliation, bounded content previews and revision-
 The event stream requests fresh snapshots; an independent 30-second revision check also covers lost events without a frame heartbeat.
 Initial reads and changed queries show loading. Timer/event reconciliation and pagination keep existing history visible without adding a loading row. The quick panel uses the same foreground-loading state. Cancellation and completion clear only the matching read generation.
 The history list has no manual refresh button; event updates and periodic reconciliation refresh it automatically.
-History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
+History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. A device send blocked by local sync policy before transfer starts shows a neutral status that says sync was paused on this device and the content was not sent. Desktop uses the recorded target error and transfer progress for this status. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
 Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. Their stored file kind, type filters and file-copy semantics stay unchanged. Preview reads are limited to 32 MiB and 16 million decoded pixels; unsupported, corrupt, oversized and multi-file payloads retain the file list.
 Refresh preserves loaded page depth. Query changes discard results for obsolete filters.
 `live_devices.go` binds existing pairing, approval, candidate and removal operations.
@@ -159,7 +159,7 @@ See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process 
 
 The production main history list, history grid and search results share a viewport-owned detail cache in `desktopui/live_details.go`. The application list/grid composition supplies inclusive item indices through `ListState.VisibleRange`, excluding group headers and accounting for grid columns. Every visible item and ten loaded items on each side enter the prefetch window. Near the loaded tail, the main list requests the next result page so the lower buffer can fill. The quick panel uses intersecting row bounds, or its nine displayed image cells, with the same buffer.
 
-The selected detail has first priority, followed by visible entries and then buffer entries. At most four content reads run concurrently. Repeated frames reuse cached content and in-flight reads. Selecting a ready entry displays its cached detail in the same frame. An image first displays its cached thumbnail while a separate read upgrades the selected preview to original resolution. An initial read, fast scrolling ahead of prefetch, or unavailable content can still show the existing loading/error state.
+The selected detail has first priority, followed by visible entries and then buffer entries. At most four content reads run concurrently. Repeated frames reuse cached content and in-flight reads. Selecting a ready entry displays its cached detail in the same frame. An image first displays its cached thumbnail while a separate read upgrades the selected preview to original resolution. Annotation revisions refresh [Smart Preview metadata](desktop-runtime.md#history-previews) through that cache. An initial read, fast scrolling ahead of prefetch, or unavailable content can still show the existing loading/error state.
 
 Leaving the window cancels obsolete reads and clears payload references from both the cache and entry projections. The currently selected detail retains one additional payload while its row is outside the window. Switching selection releases that exception. Canceled reads retain their concurrency slot until completion; late results cannot repopulate an obsolete window or query. Changed history revisions invalidate affected details; unchanged background reconciliation preserves them. Neighbor images retain thumbnails with an edge of at most 256 pixels. A 32 MiB conservative reservation for thumbnail CPU pixels, mip levels and encoded reconstruction data determines a smaller power-of-two edge for larger windows. Original oriented dimensions remain available for labels and actual-size geometry. Only the selected image retains an original-resolution preview, bounded independently by 32 MiB encoded data and 16 million pixels. Changing selection downgrades the previous full preview; stale tier completions cannot replace the current tier. Stored and copied content stays unchanged.
 
@@ -208,7 +208,7 @@ CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI
 `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Without `--to`, `unic send` creates a temporary code/link transfer. `unic recv` accepts a code, address or link. Device management lives under `unic device`; development commands live under `unic dev`.
 `app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `engine/transfer.go`, then uses the receive pipeline without storing a device or channel.
 `internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
-The development archive builder reuses identical headless binaries in the optional desktop archive. CLI product metadata, native build/release workflows and npm promotion are implemented. Desktop/mobile release paths remain open. See the [release architecture](releases.md).
+The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
 See [headless service and desktop integration](headless.md) for the process and distribution contract.
 
 Search condition chips can shrink within the available field width. Their values stay on one line and expose the full value in a tooltip. Their remove buttons retain a fixed hit target, including with long tag names.
@@ -268,6 +268,17 @@ in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
+On iPhone, the extension sizes the keyboard from the height of its current
+display in points. It uses bounded portrait and landscape ratios and a smaller
+height without Full Access. The category sidebar stays to the left of the
+history. A tap selects a category directly. Each downward swipe inside the
+sidebar selects the next available category. Each upward swipe selects the
+previous category. The highlight moves to the selected category, and the
+sidebar scrolls to bring that category fully into view when needed. The Sync
+button stays in the sidebar footer and responds to taps.
+The extension recalculates during layout and stores no display dimensions.
+Before the display is available, it uses the fixed fallback height. iPad keeps
+its fixed height.
 
 The iOS Keyboard Extension sends captures through the Engine and keeps a
 bounded send queue while it is open. For the current capture, the keyboard

@@ -33,7 +33,7 @@
 
 <p>
   <small>
-    <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a>
+    <a href="README.md">English</a> | <strong>简体中文</strong> | <a href="README.zh-TW.md">繁體中文</a> | <a href="README.ja.md">日本語</a> | <a href="README.pt-BR.md">Português (Brasil)</a> | <a href="README.ru.md">Русский</a> | <a href="README.tr.md">Türkçe</a>
   </small>
 </p>
 
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>自动分类与智能预览</strong></td>
-    <td>自动给链接、颜色值、版本号、UUID、IP 地址等内容打标签（支持自定义正则规则），并为复制的链接自动生成预览卡片。邮箱地址打标签需安装并启用<a href="plugins/examples/texttools/README.md">可选的 Text Tools 插件</a>。</td>
+    <td>自动给链接、邮箱、颜色值、版本号、UUID、IP 地址等内容打标签（支持自定义正则规则），并为复制的链接自动生成预览卡片。</td>
   </tr>
   <tr>
     <td>🔄 <strong>跨设备同步与文件夹</strong></td>

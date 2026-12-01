@@ -266,7 +266,7 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 #### Direct-to-S3 客户端强制安全约束
 
 1. **严格剥离中转凭据**：请求预签名对象存储 URL 时，绝不发送 `Authorization`、`X-Unic-Relay-Key` 或任何 `X-Unic-*` Header；重定向目标同样剥离敏感 Header。
-2. **预签名 URL 的 SSRF 防护**：默认强制 `https://`（仅在客户端配置为回环测试地址或显式测试模式时允许回环 `http://`），且在拨号阶段验证解析出的实际 IP，拒绝私网、环回、链路本地（含云元数据 `169.254.169.254`）、CGNAT、组播与未指定地址（防范 DNS Rebinding）。
+2. **预签名 URL 的 SSRF 防护**：默认强制 `https://`（仅在客户端配置为回环测试地址或显式测试模式时允许回环 `http://`），且在拨号阶段验证解析出的实际 IP，拒绝拨号私网、环回、链路本地（含云元数据 `169.254.169.254`）、CGNAT、组播与未指定地址（防范 DNS Rebinding）；当双栈 DNS 解析同时包含允许与被拒地址（例如本机代理同时返回 IPv4 与 IPv6 ULA Fake-IP）时，过滤被拒地址并仅尝试允许地址，若无任何允许地址则以 `address_blocked` 失败。
 3. **预签名 URL 脱敏**：预签名 URL 携带临时签名凭据，视为秘密，绝不写入日志、事件、状态 DTO 或错误文本。
 4. **端到端完整性与大小硬边界**：下载前校验服务端申报的 `size <= maxBytes`，读取响应体时仍使用 `LimitReader(maxBytes+1)` 截断保护；解密前强制校验 `SHA256(C[i]) == envelope.chunk_hashes[i]` 与 AES-256-GCM 认证。
 

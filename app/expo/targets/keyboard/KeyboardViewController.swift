@@ -72,25 +72,32 @@ final class KeyboardViewController: UIInputViewController {
     collectionView: collectionView
   ) { [weak self] collectionView, indexPath, id in
     guard let self, let item = self.itemsByID[id] else {
-      return UICollectionViewCell()
+      let reuseID = (self?.selectedFilter == .image)
+        ? KeyboardImageTileCell.reuseIdentifier
+        : KeyboardListRowCell.reuseIdentifier
+      return collectionView.dequeueReusableCell(withReuseIdentifier: reuseID, for: indexPath)
     }
     let thumb = item.thumbnailFile.flatMap { self.store.thumbnailImage(named: $0) }
     let isActed = self.actedItemID == id
 
     if self.selectedFilter == .image {
-      guard let cell = collectionView.dequeueReusableCell(
+      let cell = collectionView.dequeueReusableCell(
         withReuseIdentifier: KeyboardImageTileCell.reuseIdentifier,
         for: indexPath
-      ) as? KeyboardImageTileCell else { return UICollectionViewCell() }
-      cell.configure(item: item, isActed: isActed, strings: self.strings, thumbnail: thumb)
+      )
+      if let tileCell = cell as? KeyboardImageTileCell {
+        tileCell.configure(item: item, isActed: isActed, strings: self.strings, thumbnail: thumb)
+      }
       return cell
     } else {
-      guard let cell = collectionView.dequeueReusableCell(
+      let cell = collectionView.dequeueReusableCell(
         withReuseIdentifier: KeyboardListRowCell.reuseIdentifier,
         for: indexPath
-      ) as? KeyboardListRowCell else { return UICollectionViewCell() }
-      let isLatest = (indexPath.item == 0 && self.selectedFilter == .all)
-      cell.configure(item: item, isLatest: isLatest, isActed: isActed, strings: self.strings, thumbnail: thumb)
+      )
+      if let rowCell = cell as? KeyboardListRowCell {
+        let isLatest = (indexPath.item == 0 && self.selectedFilter == .all)
+        rowCell.configure(item: item, isLatest: isLatest, isActed: isActed, strings: self.strings, thumbnail: thumb)
+      }
       return cell
     }
   }
@@ -290,10 +297,13 @@ final class KeyboardViewController: UIInputViewController {
       guard let self else { return }
       self.triggerFeedback()
       guard filter != self.selectedFilter else { return }
+      let layoutChanged = (self.selectedFilter == .image) != (filter == .image)
       self.selectedFilter = filter
       self.previewOverlay.dismiss()
       self.sendStatusPill.collapse()
-      self.collectionView.setCollectionViewLayout(self.makeLayout(for: filter), animated: false)
+      if layoutChanged {
+        self.collectionView.setCollectionViewLayout(self.makeLayout(for: filter), animated: false)
+      }
       self.applyFilteredItems(scrollToTop: true)
       self.renderRail()
     }
@@ -495,6 +505,9 @@ final class KeyboardViewController: UIInputViewController {
 
   private func applyFilteredItems(scrollToTop: Bool) {
     if loadState == .unavailable {
+      displayedItems = []
+      itemsByID = [:]
+      dataSource.applySnapshotUsingReloadData(NSDiffableDataSourceSnapshot<Section, String>())
       collectionView.isHidden = true
       stateView.isHidden = false
       stateView.configure(
@@ -513,6 +526,7 @@ final class KeyboardViewController: UIInputViewController {
     itemsByID = Dictionary(uniqueKeysWithValues: filtered.map { ($0.id, $0) })
 
     if filtered.isEmpty {
+      dataSource.applySnapshotUsingReloadData(NSDiffableDataSourceSnapshot<Section, String>())
       collectionView.isHidden = true
       stateView.isHidden = false
       let emptyInfo: (symbol: String, title: String, message: String)

@@ -64,7 +64,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
-| [sidebar-navigation](#sidebar-navigation) | view | Distinguish hover from selection and keep scrollbar/footer space in the real history sidebar. |
+| [sidebar-navigation](#sidebar-navigation) | view | Verify keyboard focus, hover, selection, and scrollbar/footer clearance in the history sidebar. |
 | [source-application](#source-application) | view | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](#standalone-quick-panel-lifecycle) | process | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
@@ -1411,11 +1411,11 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
+Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
-Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
+Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 
 ```text
 acceptance desktopui sidebar-navigation

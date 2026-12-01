@@ -1,6 +1,6 @@
 name: Release checks
 
-on:
+'on':
   pull_request:
     paths:
       - 'release/**'

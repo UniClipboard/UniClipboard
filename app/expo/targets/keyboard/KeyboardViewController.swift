@@ -21,7 +21,6 @@ final class KeyboardViewController: UIInputViewController {
   private var undoStack: [Int] = []
 
   private enum LoadState {
-    case needsFullAccess
     case loaded
     case empty
     case unavailable
@@ -111,6 +110,10 @@ final class KeyboardViewController: UIInputViewController {
     strings = KeyboardStrings()
     preferences = store.loadPreferences()
     lightImpact.prepare()
+    if !hasFullAccess && selectedFilter == .image {
+      selectedFilter = .all
+      collectionView.setCollectionViewLayout(makeLayout(for: .all), animated: false)
+    }
     reloadFromStore(showToastOnRefresh: false)
     updateHeightConstraint()
     renderChrome()
@@ -130,6 +133,7 @@ final class KeyboardViewController: UIInputViewController {
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
     stopPasteboardWatch()
+    previewOverlay.dismiss()
     sendStatusPill.dismiss(animated: false)
     engineSession.stop()
   }
@@ -275,7 +279,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     railView.onTapRefresh = { [weak self] in
-      guard let self else { return }
+      guard let self, self.hasFullAccess else { return }
       self.triggerFeedback()
       self.syncIndicator = .syncing
       self.renderRail()
@@ -348,7 +352,7 @@ final class KeyboardViewController: UIInputViewController {
     }
 
     sendStatusPill.onRetryDevice = { [weak self] historyID, deviceID in
-      guard let self else { return }
+      guard let self, self.hasFullAccess else { return }
       self.triggerFeedback()
       self.engineSession.retrySend(historyID: historyID, deviceID: deviceID)
     }
@@ -417,32 +421,21 @@ final class KeyboardViewController: UIInputViewController {
   // MARK: - Store Loading & Rendering
 
   private func reloadFromStore(showToastOnRefresh: Bool) {
-    guard hasFullAccess else {
-      loadState = .needsFullAccess
-      allItems = []
-      displayedItems = []
-      itemsByID = [:]
-      syncIndicator = .idle
-      renderChrome()
-      applyFilteredItems(scrollToTop: false)
-      return
-    }
-
-    store.recordHeartbeat(hasFullAccess: true)
-    let result = store.loadSnapshot()
+    store.recordHeartbeat(hasFullAccess: hasFullAccess)
+    let result = store.loadSnapshot(hasFullAccess: hasFullAccess)
     switch result {
     case .loaded(let items, _, _):
       allItems = items
       loadState = .loaded
       syncIndicator = .idle
-      if showToastOnRefresh {
+      if showToastOnRefresh && hasFullAccess {
         showToast(strings.toastSynced)
       }
     case .empty:
       allItems = []
       loadState = .empty
       syncIndicator = .idle
-      if showToastOnRefresh {
+      if showToastOnRefresh && hasFullAccess {
         showToast(strings.toastSynced)
       }
     case .unavailable:
@@ -456,8 +449,6 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func renderChrome() {
-    let isGate = !hasFullAccess
-    railView.isHidden = isGate
     renderRail()
     renderEditBar()
   }
@@ -468,6 +459,7 @@ final class KeyboardViewController: UIInputViewController {
       selectedFilter: selectedFilter,
       pinnedCount: pinnedCount,
       syncState: syncIndicator,
+      hasFullAccess: hasFullAccess,
       strings: strings
     )
   }
@@ -477,27 +469,12 @@ final class KeyboardViewController: UIInputViewController {
     editBarView.configure(
       canUndo: !undoStack.isEmpty,
       returnTitle: strings.returnTitle(for: returnType),
-      showsEditingKeys: hasFullAccess,
       showsGlobeButton: needsInputModeSwitchKey,
       strings: strings
     )
   }
 
   private func applyFilteredItems(scrollToTop: Bool) {
-    if !hasFullAccess {
-      collectionView.isHidden = true
-      stateView.isHidden = false
-      stateView.configure(
-        symbol: "lock.shield",
-        title: strings.gateTitle,
-        message: strings.gateMessage,
-        chips: [strings.gateChipNoKeylog, strings.gateChipLocalSync],
-        actionTitle: strings.gateOpenSettings,
-        action: { [weak self] in self?.openSystemSettings() }
-      )
-      return
-    }
-
     if loadState == .unavailable {
       collectionView.isHidden = true
       stateView.isHidden = false
@@ -520,10 +497,13 @@ final class KeyboardViewController: UIInputViewController {
       collectionView.isHidden = true
       stateView.isHidden = false
       let emptyInfo: (symbol: String, title: String, message: String)
+      let emptyMessage = hasFullAccess ? strings.emptyAllMessage : strings.emptyLocalMessage
       switch selectedFilter {
-      case .all: emptyInfo = ("tray", strings.emptyAllTitle, strings.emptyAllMessage)
-      case .pinned: emptyInfo = ("pin", strings.emptyPinnedTitle, strings.emptyPinnedMessage)
-      case .url: emptyInfo = ("link", strings.emptyLinksTitle, strings.emptyAllMessage)
+      case .all: emptyInfo = ("tray", strings.emptyAllTitle, emptyMessage)
+      case .pinned:
+        let message = hasFullAccess ? strings.emptyPinnedMessage : strings.emptyLocalPinnedMessage
+        emptyInfo = ("pin", strings.emptyPinnedTitle, message)
+      case .url: emptyInfo = ("link", strings.emptyLinksTitle, emptyMessage)
       case .image: emptyInfo = ("photo", strings.emptyImagesTitle, strings.emptyAllMessage)
       }
       stateView.configure(
@@ -548,6 +528,7 @@ final class KeyboardViewController: UIInputViewController {
   // MARK: - Item Activation, Undo, Pin & Preview
 
   private func activateItem(_ item: KeyboardClipItem) {
+    guard hasFullAccess || item.kind != .image else { return }
     triggerFeedback()
     flashActed(itemID: item.id)
 
@@ -585,7 +566,7 @@ final class KeyboardViewController: UIInputViewController {
   }
 
   private func togglePin(itemID: String) {
-    guard let idx = allItems.firstIndex(where: { $0.id == itemID }) else { return }
+    guard hasFullAccess, let idx = allItems.firstIndex(where: { $0.id == itemID }) else { return }
     allItems[idx].pinned.toggle()
     let updated = allItems[idx]
     previewOverlay.dismiss()
@@ -593,8 +574,8 @@ final class KeyboardViewController: UIInputViewController {
     applyFilteredItems(scrollToTop: false)
     showToast(updated.pinned ? strings.toastPinned : strings.toastUnpinned)
     engineSession.togglePin(historyID: updated.id, pinned: updated.pinned) { [weak self] handled in
-      if !handled {
-        self?.store.enqueuePinChange(historyID: updated.id, pinned: updated.pinned)
+      if !handled, let self, self.hasFullAccess {
+        self.store.enqueuePinChange(historyID: updated.id, pinned: updated.pinned)
       }
     }
   }
@@ -606,11 +587,12 @@ final class KeyboardViewController: UIInputViewController {
     guard let indexPath = collectionView.indexPathForItem(at: point),
           indexPath.item < displayedItems.count else { return }
     let item = displayedItems[indexPath.item]
+    guard hasFullAccess || item.kind != .image else { return }
     if preferences.hapticEnabled {
       mediumImpact.impactOccurred()
     }
     let image = item.kind == .image ? store.copyableImage(for: item) : nil
-    previewOverlay.present(item: item, image: image, strings: strings)
+    previewOverlay.present(item: item, image: image, allowsPinning: hasFullAccess, strings: strings)
   }
 
   private func flashActed(itemID: String) {
@@ -664,19 +646,6 @@ final class KeyboardViewController: UIInputViewController {
     }
     if preferences.hapticEnabled {
       lightImpact.impactOccurred()
-    }
-  }
-
-  private func openSystemSettings() {
-    guard let url = URL(string: UIApplication.openSettingsURLString) else { return }
-    var responder: UIResponder? = self
-    let selector = sel_registerName("openURL:")
-    while let current = responder {
-      if current.responds(to: selector) {
-        _ = current.perform(selector, with: url)
-        return
-      }
-      responder = current.next
     }
   }
 }

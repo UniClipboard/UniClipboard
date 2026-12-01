@@ -26,13 +26,13 @@ func scenarioTagManagerPlatforms(t *testing.T) {
 				if !ok {
 					t.Fatal("management list missing")
 				}
-				// Links is the last row. Scroll the real list before accessing its menu.
+				// Scroll the real list before accessing the Links menu.
 				r := list.Bounds
 				tt.Scroll(r.X+r.W/2, r.Y+r.H/2, 0, r.H)
 				if err := boarduiTableClick(tt, "标签", "#链接", 0, true); err != nil {
 					t.Fatal(err)
 				}
-				if !slices.Equal(boarduiMenuItems(tt), []string{"显示条目"}) {
+				if !slices.Equal(boarduiMenuItems(tt), []string{"显示条目", "橙色", "蓝色", "绿色", "紫色", "灰色"}) {
 					t.Fatal("builtin operations are not protected")
 				}
 				tt.Key(0, ui.KeyEscape)

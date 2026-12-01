@@ -236,46 +236,24 @@ jobs:
           openai-api-key: ${{ env.CODEX_API_KEY }}
           prompt: ${{ steps.render-prompt.outputs.prompt }}
 
-      - name: Render iOS changelog prompt for joint mobile release
-        if: env.CODEX_API_KEY != '' && env.PLATFORM == 'mobile'
-        id: render-ios-prompt
-        env:
-          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
-          PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
-          RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
-        run: |
-          python3 tools/release/prepare_release.py render-prompt \
-            --platform ios \
-            --channel "$CHANNEL" \
-            --version "$VERSION" \
-            --build-number "$BUILD_NUMBER" \
-            --previous-tag "$PREVIOUS_TAG" \
-            --previous-version "$PREVIOUS_VERSION" \
-            --range-expression "$RANGE_EXPRESSION" \
-            --date "$RELEASE_DATE" \
-            --github-output "$GITHUB_OUTPUT"
-
-      - name: Codex generate iOS changelog for joint mobile release
-        if: env.CODEX_API_KEY != '' && env.PLATFORM == 'mobile'
-        uses: openai/codex-action@v1
-        with:
-          safety-strategy: drop-sudo
-          model: gpt-5.6-luna
-          responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
-          openai-api-key: ${{ env.CODEX_API_KEY }}
-          prompt: ${{ steps.render-ios-prompt.outputs.prompt }}
-
       - name: Validate changelog output
         env:
           CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
+          CHANGELOG_PLATFORM: ${{ needs.prepare.outputs.platform == 'mobile' && 'android' || needs.prepare.outputs.platform }}
         run: |
           if [ -z "${CODEX_API_KEY}" ]; then
             echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
             exit 1
           fi
 
-          # Ensure Codex only modified the expected changelog files.
-          mapfile -t allowed <<< "$CHANGELOG_FILES"
+          # Ensure Codex only modified the expected changelog files. A joint
+          # mobile release finalizes iOS in its own job because codex-action
+          # drop-sudo cannot run twice in one job.
+          allowed_files="$CHANGELOG_FILES"
+          if [ "$PLATFORM" = "mobile" ]; then
+            allowed_files=$(printf '%s\n' "$CHANGELOG_FILES" | grep -v '^release/changelogs/ios/')
+          fi
+          mapfile -t allowed <<< "$allowed_files"
           while IFS= read -r changed; do
             [ -z "$changed" ] && continue
             ok=false
@@ -297,7 +275,7 @@ jobs:
           )
 
           python3 tools/release/prepare_release.py validate-changelog \
-            --platform "$PLATFORM" \
+            --platform "$CHANGELOG_PLATFORM" \
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER"
 
@@ -319,9 +297,140 @@ jobs:
           retention-days: 14
           overwrite: true
 
+  ios_changelog:
+    name: Generate iOS changelog with Codex
+    needs: [prepare, changelog]
+    if: needs.prepare.outputs.platform == 'mobile'
+    # codex-action drop-sudo can only run once per job, so a joint mobile
+    # release finalizes the Android and iOS changelogs in separate jobs.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      PLATFORM: ${{ needs.prepare.outputs.platform }}
+      CHANNEL: ${{ needs.prepare.outputs.channel }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BUILD_NUMBER: ${{ needs.prepare.outputs.build_number }}
+      IDENTITY: ${{ needs.prepare.outputs.identity }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
+      CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+    steps:
+      - name: Checkout pinned base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          token: ${{ secrets.REPO_BOT_TOKEN }}
+          fetch-depth: 0
+
+      - name: Download release checkpoint
+        uses: actions/download-artifact@v4
+        with:
+          name: prepare-release-finalized
+          path: ${{ runner.temp }}/release-checkpoint
+
+      - name: Restore release branch
+        run: |
+          git fetch "$RUNNER_TEMP/release-checkpoint/release.bundle" HEAD
+          git checkout -B "$BRANCH" FETCH_HEAD
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Render iOS changelog prompt for joint mobile release
+        if: env.CODEX_API_KEY != ''
+        id: render-ios-prompt
+        env:
+          PREVIOUS_TAG: ${{ needs.prepare.outputs.ios_previous_tag }}
+          PREVIOUS_VERSION: ${{ needs.prepare.outputs.ios_previous_version }}
+          RANGE_EXPRESSION: ${{ needs.prepare.outputs.ios_range_expression }}
+        run: |
+          python3 tools/release/prepare_release.py render-prompt \
+            --platform ios \
+            --channel "$CHANNEL" \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER" \
+            --previous-tag "$PREVIOUS_TAG" \
+            --previous-version "$PREVIOUS_VERSION" \
+            --range-expression "$RANGE_EXPRESSION" \
+            --date "$RELEASE_DATE" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Codex generate iOS changelog for joint mobile release
+        if: env.CODEX_API_KEY != ''
+        uses: openai/codex-action@v1
+        with:
+          safety-strategy: drop-sudo
+          model: gpt-5.6-luna
+          responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
+          openai-api-key: ${{ env.CODEX_API_KEY }}
+          prompt: ${{ steps.render-ios-prompt.outputs.prompt }}
+
+      - name: Validate iOS changelog output
+        env:
+          CHANGELOG_FILES: ${{ needs.prepare.outputs.changelog_files }}
+        run: |
+          if [ -z "${CODEX_API_KEY}" ]; then
+            echo "CODEX_API_KEY is required to generate finalized changelog files." >&2
+            exit 1
+          fi
+
+          # Ensure Codex only modified the expected iOS changelog files.
+          mapfile -t allowed <<< "$(printf '%s\n' "$CHANGELOG_FILES" | grep '^release/changelogs/ios/')"
+          while IFS= read -r changed; do
+            [ -z "$changed" ] && continue
+            ok=false
+            for path in "${allowed[@]}"; do
+              if [ "$changed" = "$path" ]; then
+                ok=true
+                break
+              fi
+            done
+            if [ "$ok" != true ]; then
+              echo "Unexpected file modified by Codex: $changed" >&2
+              exit 1
+            fi
+          done < <(
+            {
+              git diff --name-only HEAD
+              git ls-files --others --exclude-standard
+            } | sort -u
+          )
+
+          python3 tools/release/prepare_release.py validate-changelog \
+            --platform ios \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER"
+
+      - name: Commit changelog changes
+        if: env.CODEX_API_KEY != ''
+        run: |
+          git add release/changelogs/
+          git diff --cached --quiet || git commit -m "docs(release): finalize ios changelog for ${IDENTITY}"
+
+      - name: Save release checkpoint
+        run: git bundle create "$RUNNER_TEMP/release.bundle" HEAD "^$BASE_SHA"
+
+      - name: Upload release checkpoint
+        uses: actions/upload-artifact@v4
+        with:
+          name: prepare-release-finalized
+          path: ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+          retention-days: 14
+          overwrite: true
+
   publish:
     name: Create release PR
-    needs: [prepare, changelog]
+    needs: [prepare, changelog, ios_changelog]
+    # A skipped ios_changelog job (every non-mobile platform) would otherwise
+    # skip this job, because a skipped dependency does not satisfy need.
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && needs.changelog.result == 'success' && (needs.ios_changelog.result == 'success' || needs.ios_changelog.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

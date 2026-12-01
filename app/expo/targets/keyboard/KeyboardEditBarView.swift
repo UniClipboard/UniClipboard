@@ -41,12 +41,10 @@ final class KeyboardEditBarView: UIView {
   func configure(
     canUndo: Bool,
     returnTitle: String,
-    showsEditingKeys: Bool,
     showsGlobeButton: Bool,
     strings: KeyboardStrings
   ) {
     currentStrings = strings
-    editingKeys.isHidden = !showsEditingKeys
     globeBand.isHidden = !showsGlobeButton
 
     undoButton.accessibilityLabel = strings.undoLabel

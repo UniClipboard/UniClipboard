@@ -15,7 +15,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
-| [data-binding](#data-binding) | process | History, tags, restore, pairing, resend and reconnect through real services. |
+| [data-binding](#data-binding) | process | History, tags, tag color persistence, restore, pairing, resend and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](#desktop-lightweight-invalid-config-close) | process | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
@@ -27,6 +27,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
+| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
@@ -83,7 +84,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [tag-editor](#tag-editor) | view | V1-style inline tag creation, five swatches, removable tinted chips and shared Sheet colors. |
 | [tag-fixed-columns](#tag-fixed-columns) | view | Tag-table fixed-column geometry in both BoardUI themes. |
 | [tag-manager-platforms](#tag-manager-platforms) | view | Tag management and separate entry assignment in the single BoardUI design system. |
-| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and protected built-in tags. |
+| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and recoloring built-in and custom tags. |
 | [token-search](#token-search) | view | Composite search prefixes, counts, completion, literal input, caret handling and Escape. |
 | [toolbar-alignment](#toolbar-alignment) | view | Toolbar containment and menu alignment across supported widths, themes, scales and layouts, including light-theme control pixel contrast. |
 | [toolbar-bounds-dark-1100](#toolbar-bounds-dark-1100) | native | Keep unified production history controls within the toolbar at 1100x720. |
@@ -411,7 +412,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -544,8 +545,8 @@ Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, pro
 
 ```text
 start-external
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置…
+ui-click button 设置…
 ui-wait listItem 插件
 ui-click listItem 插件
 ui-wait button e2e.tcp
@@ -567,8 +568,8 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text false
 screenshot instance-configured
 restart-desktop
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置…
+ui-click button 设置…
 ui-wait listItem 同步
 ui-click listItem 同步
 ui-wait switch 启用同步
@@ -581,9 +582,9 @@ ui-click button e2e.desktop
 ui-wait switch 同步文本
 ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
-ui-click listItem 返回历史
-ui-wait listItem 管理设备…
-ui-click listItem 管理设备…
+ui-click button 返回历史
+ui-wait button 管理设备…
+ui-click button 管理设备…
 ui-wait button 邀请设备
 ui-click button 邀请设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
@@ -662,6 +663,20 @@ Forbidden: Skipped subcases, lost assertions, or software-view images labeled as
 
 ```text
 acceptance gui gui-navigation
+```
+
+## history-delivery-status
+
+History delivery status
+
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+
+```text
+acceptance desktopui history-delivery-status
 ```
 
 ## history-favorites
@@ -1888,7 +1903,7 @@ Tag manager
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original management operations preserve their history and shared tag-registry invariants.
+Expected: Management operations preserve history and tag associations. Built-in tags can be recolored and retain protections against rename, merge and delete.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

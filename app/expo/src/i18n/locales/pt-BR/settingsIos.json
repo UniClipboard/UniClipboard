@@ -12,25 +12,25 @@
     },
     "hero": {
       "title": "Seus clipes onde você digita",
-      "description": "O teclado do Unic mostra o que você copiou nos seus outros dispositivos. Toque em um clipe para colá-lo em qualquer app."
+      "description": "Use o teclado do Unic para inserir textos e links do histórico da área de transferência em outros apps."
     },
     "almostThere": {
-      "title": "Quase lá",
-      "description": "O teclado do Unic foi adicionado. Ative o Acesso Total para ele mostrar seus clipes."
+      "title": "Teclado adicionado",
+      "description": "Você já pode inserir textos e links salvos. Ative o Acesso Total para sincronizar com o teclado aberto."
     },
     "ready": {
       "title": "Pronto",
       "description": "Ativado, com Acesso Total"
     },
     "setup": {
-      "title": "Configuração · {{done}} de 3",
+      "title": "Configuração da sincronização · {{done}} de 3",
       "add": {
         "title": "Adicione o teclado do Unic",
         "subtitle": "Ajustes › Apps › Unic › Teclados"
       },
       "fullAccess": {
         "title": "Permita o Acesso Total",
-        "subtitle": "Para mostrar seus clipes sincronizados",
+        "subtitle": "Opcional para inserir textos e links salvos",
         "path": "Teclados › Unic › Permitir Acesso Total",
         "readsOnly": "Lê e sincroniza a área de transferência apenas enquanto aberto; nunca registra digitação",
         "sendsOnly": "Envia apenas para dispositivos do seu espaço",
@@ -42,7 +42,7 @@
         "instructions": "Toque no campo, mantenha pressionada a tecla de globo e escolha Unic.",
         "placeholder": "Toque para abrir o teclado",
         "detected": "Detectado, com Acesso Total. Tudo pronto.",
-        "stillOffHint": "Se o teclado mostrar “Acesso Total Necessário”, o Acesso Total ainda está desativado."
+        "stillOffHint": "Você pode inserir textos e links salvos com o Acesso Total desativado."
       }
     },
     "openSettings": "Abrir Ajustes do iOS",
@@ -57,7 +57,7 @@
     "sync": {
       "title": "Sincronização em tempo real",
       "autoCapture": "Sincronizar área de transferência",
-      "footer": "Com o teclado Unic aberto, lê automaticamente textos e imagens da área de transferência e os envia para seus dispositivos. Itens recebidos atualizam a lista e são copiados para a área de transferência. Digitação nunca é registrada.",
+      "footer": "A sincronização em tempo real requer Acesso Total. Enquanto aberto, o teclado do Unic lê automaticamente textos e imagens da área de transferência e os envia para seus dispositivos. Itens recebidos atualizam a lista e são copiados para a área de transferência. O Unic nunca registra a digitação.",
       "pastePermissionTitle": "Evitar alertas de colagem",
       "pastePermissionSubtitle": "Ajustes › Unic › Colar de Outros Apps › Permitir"
     },

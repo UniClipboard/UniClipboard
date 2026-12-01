@@ -1428,6 +1428,11 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.logoutCloud($0) }
     }.runOnQueue(engineQueue)
 
+    AsyncFunction("deleteCloudAccount") { () -> String in
+      let eng = try self.requireEngine()
+      return try callGoString { eng.deleteCloudAccount($0) }
+    }.runOnQueue(engineQueue)
+
     // ---- History & Content ----
 
     AsyncFunction("getFileCacheState") { () -> String in

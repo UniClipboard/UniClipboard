@@ -234,79 +234,30 @@ export function SettingsScreen() {
             footer={t('settings:live.cloudFooter')}
           >
             {cloud.status?.signed_in ? (
-              <>
-                <SettingsListRow
-                  key="cloud-account"
-                  testID="cloud-account"
-                  icon={ICONS.account}
-                  title={cloudStatusLabel(cloud.status)}
-                  description={t('settings:live.cloudSignedIn')}
-                  trailing="none"
-                />
-                <SettingsListRow
-                  key="cloud-sign-out"
-                  testID="cloud-sign-out"
-                  title={t('settings:live.cloudSignOut')}
-                  destructive
-                  disabled={cloud.busy}
-                  trailing="none"
-                  onPress={() => run(cloud.signOut())}
-                />
-              </>
+              <SettingsListRow
+                key="cloud-account"
+                testID="cloud-account"
+                icon={ICONS.account}
+                title={cloudStatusLabel(cloud.status)}
+                description={t('settings:live.cloudSignedIn')}
+                trailing="chevron"
+                onPress={() => pushSettingsSub(navigation, { section: 'account' })}
+              />
             ) : cloud.status?.reauth_required ? (
-              <>
-                <SettingsListRow
-                  key="cloud-account"
-                  testID="cloud-account"
-                  icon={ICONS.account}
-                  iconTone="muted"
-                  title={cloudStatusLabel(cloud.status)}
-                  description={t('settings:live.cloudReauthRequiredDesc')}
-                  trailing={{
-                    text: t('settings:live.cloudReauthRequired'),
-                    color: theme.colors.warning as string,
-                  }}
-                />
-                <SettingsListRow
-                  key="cloud-sign-in"
-                  testID="cloud-sign-in"
-                  icon={ICONS.account}
-                  title={
-                    cloud.busy
-                      ? t('settings:live.cloudSigningIn')
-                      : t('settings:live.cloudReauthAction')
-                  }
-                  description={t('settings:live.cloudReauthRequiredDesc')}
-                  trailing={cloud.busy ? 'none' : 'chevron'}
-                  disabled={cloud.busy}
-                  onPress={() => {
-                    if (cloud.busy) return;
-                    void cloud
-                      .signIn()
-                      .then(() =>
-                        Alert.alert(
-                          t('settings:live.cloudSignInSuccessTitle'),
-                          t('settings:live.cloudSignInSuccessBody')
-                        )
-                      )
-                      .catch((error) =>
-                        Alert.alert(
-                          t('settings:live.cloudSignInFailed'),
-                          error instanceof Error ? error.message : undefined
-                        )
-                      );
-                  }}
-                />
-                <SettingsListRow
-                  key="cloud-sign-out"
-                  testID="cloud-sign-out"
-                  title={t('settings:live.cloudSignOut')}
-                  destructive
-                  disabled={cloud.busy}
-                  trailing="none"
-                  onPress={() => run(cloud.signOut())}
-                />
-              </>
+              <SettingsListRow
+                key="cloud-account"
+                testID="cloud-account"
+                icon={ICONS.account}
+                iconTone="muted"
+                title={cloudStatusLabel(cloud.status)}
+                description={t('settings:live.cloudReauthRequiredDesc')}
+                trailing={{
+                  text: t('settings:live.cloudReauthRequired'),
+                  color: theme.colors.warning as string,
+                  chevron: true,
+                }}
+                onPress={() => pushSettingsSub(navigation, { section: 'account' })}
+              />
             ) : (
               <SettingsListRow
                 key="cloud-sign-in"

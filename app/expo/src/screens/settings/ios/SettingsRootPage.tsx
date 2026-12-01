@@ -35,7 +35,6 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
       busy: s.busy,
       hydrate: s.hydrate,
       signIn: s.signIn,
-      signOut: s.signOut,
     }))
   );
   useEffect(() => {
@@ -58,16 +57,6 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
           error instanceof Error ? error.message : undefined
         )
       );
-  };
-
-  const handleCloudSignOut = () => {
-    if (cloud.busy) return;
-    void cloud.signOut().catch((error) =>
-      Alert.alert(
-        t('settingsStorage:setFailed'),
-        error instanceof Error ? error.message : undefined
-      )
-    );
   };
   const state = useEngineStore(
     useShallow((s) => ({
@@ -111,51 +100,23 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
           footer={<SwiftUIText>{t('settings:live.cloudFooter')}</SwiftUIText>}
         >
           {cloud.status?.signed_in ? (
-            <>
-              <SettingsNavRow
-                testID="cloud-account"
-                icon="icloud"
-                iconColor={settingsTileColors.blue}
-                title={cloudStatusLabel(cloud.status)}
-                value={t('settings:live.cloudSignedIn')}
-                readOnly
-              />
-              <SettingsNavRow
-                testID="cloud-sign-out"
-                title={t('settings:live.cloudSignOut')}
-                destructive
-                showsChevron={false}
-                disabled={cloud.busy}
-                onPress={handleCloudSignOut}
-              />
-            </>
+            <SettingsNavRow
+              testID="cloud-account"
+              icon="icloud"
+              iconColor={settingsTileColors.blue}
+              title={cloudStatusLabel(cloud.status)}
+              onPress={() => onNavigate('account')}
+            />
           ) : cloud.status?.reauth_required ? (
-            <>
-              <SettingsNavRow
-                testID="cloud-account"
-                icon="icloud"
-                iconColor={settingsTileColors.orange}
-                title={cloudStatusLabel(cloud.status)}
-                value={t('settings:live.cloudReauthRequired')}
-                valueColor={statusOrange}
-                readOnly
-              />
-              <SettingsNavRow
-                testID="cloud-sign-in"
-                title={cloud.busy ? t('settings:live.cloudSigningIn') : t('settings:live.cloudReauthAction')}
-                showsChevron={!cloud.busy}
-                disabled={cloud.busy}
-                onPress={handleCloudSignIn}
-              />
-              <SettingsNavRow
-                testID="cloud-sign-out"
-                title={t('settings:live.cloudSignOut')}
-                destructive
-                showsChevron={false}
-                disabled={cloud.busy}
-                onPress={handleCloudSignOut}
-              />
-            </>
+            <SettingsNavRow
+              testID="cloud-account"
+              icon="icloud"
+              iconColor={settingsTileColors.orange}
+              title={cloudStatusLabel(cloud.status)}
+              value={t('settings:live.cloudReauthRequired')}
+              valueColor={statusOrange}
+              onPress={() => onNavigate('account')}
+            />
           ) : (
             <SettingsNavRow
               testID="cloud-sign-in"

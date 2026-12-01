@@ -508,3 +508,111 @@ func TestCloudRequestOriginBindingAndSessionPersistence(t *testing.T) {
 		t.Fatalf("expected approved 401 invalid_grant to transition to reauth_required, got ok=%v err=%v state=%q", ok, err, revokedSess.EffectiveState())
 	}
 }
+
+func TestManagerDeleteAccount(t *testing.T) {
+	var mode atomic.Int32 // 0: 503 retryable, 1: 401 expired -> refresh -> 204, 2: 401 session_revoked
+	var deleteCalls atomic.Int32
+	var refreshCalls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/auth/refresh" && r.Method == http.MethodPost:
+			refreshCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "jwt-fresh",
+				"refresh_token": "refresh-2",
+				"expires_in":    900,
+			})
+		case r.URL.Path == "/api/v1/account/delete" && r.Method == http.MethodPost:
+			deleteCalls.Add(1)
+			var raw map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&raw); err != nil {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_request"})
+				return
+			}
+			if len(raw) != 1 || raw["confirm"] != true {
+				w.WriteHeader(http.StatusBadRequest)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "invalid_request"})
+				return
+			}
+			switch mode.Load() {
+			case 0:
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "account_deletion_failed"})
+			case 1:
+				if r.Header.Get("Authorization") != "Bearer jwt-fresh" {
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+					return
+				}
+				w.WriteHeader(http.StatusNoContent)
+			case 2:
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "session_revoked"})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	var revokedCount atomic.Int32
+	mgr := NewManager(dir, ManagerOptions{
+		HTTPClient: srv.Client(),
+		OnRevoked:  func() { revokedCount.Add(1) },
+	})
+	seedSession := func() {
+		t.Helper()
+		_, err := mgr.SetSession(Session{
+			State:             SessionStateActive,
+			CloudURL:          srv.URL,
+			AccessToken:       "jwt-old",
+			AccessExpiresAtMs: time.Now().Add(10 * time.Minute).UnixMilli(),
+			RefreshToken:      "refresh-1",
+			User:              User{ClerkUserID: "user_del", Email: "del@example.com"},
+			SignedInAtMs:      time.Now().UnixMilli(),
+		})
+		if err != nil {
+			t.Fatalf("SetSession: %v", err)
+		}
+	}
+
+	// 1. 503 account_deletion_failed preserves session for retry.
+	seedSession()
+	mode.Store(0)
+	if err := mgr.DeleteAccount(context.Background()); err == nil {
+		t.Fatal("expected 503 error")
+	} else if !strings.Contains(err.Error(), "account_deletion_failed") {
+		t.Fatalf("expected account_deletion_failed in error, got %v", err)
+	}
+	if st, err := mgr.Status(); err != nil || !st.SignedIn {
+		t.Fatalf("expected session preserved after 503, got st=%+v err=%v", st, err)
+	}
+
+	// 2. 401 unauthorized refreshes access token and succeeds with 204, clearing local session.
+	mode.Store(1)
+	if err := mgr.DeleteAccount(context.Background()); err != nil {
+		t.Fatalf("expected refresh+delete retry to succeed, got %v", err)
+	}
+	if refreshCalls.Load() != 1 {
+		t.Fatalf("expected 1 refresh call, got %d", refreshCalls.Load())
+	}
+	if st, err := mgr.Status(); err != nil || st.SignedIn || st.ReauthRequired || st.State != "signed_out" {
+		t.Fatalf("expected signed_out after 204, got st=%+v err=%v", st, err)
+	}
+
+	// 3. 401 session_revoked is never treated as deletion confirmation; transitions to reauth_required.
+	seedSession()
+	mode.Store(2)
+	if err := mgr.DeleteAccount(context.Background()); err == nil {
+		t.Fatal("expected 401 session_revoked error")
+	}
+	if revokedCount.Load() != 1 {
+		t.Fatalf("expected onRevoked called once, got %d", revokedCount.Load())
+	}
+	if st, err := mgr.Status(); err != nil || st.SignedIn || !st.ReauthRequired {
+		t.Fatalf("expected reauth_required after session_revoked, got st=%+v err=%v", st, err)
+	}
+}

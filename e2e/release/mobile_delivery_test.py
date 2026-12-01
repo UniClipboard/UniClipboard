@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fixture E2E tests for Android APK/R2/FlareRelease/GitHub delivery and iOS ASC profile fetching."""
+"""Fixture E2E tests for Android and iOS release delivery."""
 
 import argparse
 import base64
@@ -154,7 +154,133 @@ def commit_fixture_source(root: Path, message: str) -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
 
-def test_android_delivery_end_to_end(
+def test_ios_github_delivery(temp, base, env, git_refs, releases, assets):
+    source_root = temp / "ios-source"
+    changelogs = source_root / "release/changelogs/ios"
+    changelogs.mkdir(parents=True)
+    subprocess.run(["git", "init", "--quiet"], cwd=source_root, check=True)
+    metadata = source_root / "release/products.toml"
+    bundle_id = "app.uniclipboard.UniClipboard"
+    metadata.write_text(
+        'schema = 1\n[products.ios]\nversion = "3.0.0"\nbuild_number = 216\n'
+        f'targets = ["ios-arm64"]\napplication_id = "{bundle_id}"\nlegacy_build_floor = 204\n',
+        encoding="utf-8",
+    )
+    header = "## v3.0.0-build.216 (ios) - 2026-11-26\n\n"
+    en = changelogs / "v3.0.0-build.216.md"
+    zh = changelogs / "v3.0.0-build.216.zh.md"
+    en.write_text(header + "### Features\n\n- Signed IPA is available.\n", encoding="utf-8")
+    zh.write_text(header + "### 新功能\n\n- 提供签名 IPA。\n", encoding="utf-8")
+    source_sha = commit_fixture_source(source_root, "Prepare iOS release")
+    zh.write_text(header + "- Uncommitted decoy.\n", encoding="utf-8")
+
+    ipa = temp / "UniClipboard.ipa"
+    with zipfile.ZipFile(ipa, "w") as archive:
+        entry = zipfile.ZipInfo("Payload/UniClipboard.app/Info.plist")
+        archive.writestr(entry, plistlib.dumps({
+            "CFBundleIdentifier": bundle_id,
+            "CFBundleShortVersionString": "3.0.0",
+            "CFBundleVersion": "216",
+        }))
+    candidate = temp / "ios-candidate.json"
+    mobile.candidate(
+        "ios", ipa, candidate, metadata_path=metadata, source_sha=source_sha,
+        fixture=True, published_at="2026-11-26T08:00:00Z",
+    )
+    data = json.loads(candidate.read_text(encoding="utf-8"))
+    # The fixture's working tree contains a decoy. Model the build receipt for
+    # the clean export at its committed source.
+    data["source_clean"] = True
+    candidate.write_text(json.dumps(data), encoding="utf-8")
+    receipt = temp / "ios-github-receipt.json"
+    tag = "ios/v3.0.0-build.216"
+    command = [
+        sys.executable, "-B", str(ROOT / "tools/release/ios_release.py"),
+        "--candidate", str(candidate), "--receipt", str(receipt),
+        "--source-root", str(source_root), "--api-base", base, "--fixture",
+    ]
+
+    def publish(channel="alpha", error=None):
+        result = subprocess.run(
+            command + ["--channel", channel], capture_output=True, text=True, env=env, timeout=30,
+        )
+        if error:
+            assert result.returncode != 0 and error in result.stderr, result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+
+    wrong_source = "0" * 40
+    candidate.write_text(json.dumps({**data, "source_sha": wrong_source}), encoding="utf-8")
+    publish(error="source")
+    candidate.write_text(json.dumps(data), encoding="utf-8")
+    raw_ipa = ipa.read_bytes()
+    ipa.write_bytes(b"changed IPA")
+    publish(error="digest mismatch")
+    ipa.write_bytes(raw_ipa)
+    assert tag not in git_refs
+    assert not any(release["tag_name"] == tag for release in releases)
+
+    git_refs[tag] = wrong_source
+    publish(error="tag source conflict")
+    removed_source = git_refs.pop(tag)
+    assert removed_source == wrong_source
+
+    # The GitHub fixture rejects the first iOS publication after accepting its draft and IPA.
+    publish(error="HTTP 503")
+    release = next(release for release in releases if release["tag_name"] == tag)
+    assert release["draft"] is True
+    asset_id, = [aid for aid, asset in assets.items() if asset["release_id"] == release["id"]]
+    assert assets[asset_id]["name"] == "UniClipboard.ipa"
+    assert assets[asset_id]["bytes"] == raw_ipa
+    assert git_refs[tag] == source_sha
+    assert release["name"] == "Unic iOS 3.0.0 (build 216)"
+    assert "### Features\n\n- Signed IPA is available." in release["body"]
+    assert "### 新功能\n\n- 提供签名 IPA。" in release["body"]
+    assert "Uncommitted decoy" not in release["body"]
+    for path in (en, zh):
+        assert f"/blob/{source_sha}/{path.relative_to(source_root).as_posix()}" in release["body"]
+    assert data["artifact"]["sha256"] in release["body"]
+
+    publish()
+    assert release["draft"] is False and release["prerelease"] is True
+    assert release["make_latest"] == "false"
+    alpha_receipt = json.loads(receipt.read_text(encoding="utf-8"))
+    assert alpha_receipt["tag"] == tag
+    assert alpha_receipt["source_sha"] == source_sha
+    assert alpha_receipt["assets"] == {"UniClipboard.ipa": data["artifact"]["sha256"]}
+    publish()
+    assert json.loads(receipt.read_text(encoding="utf-8")) == alpha_receipt
+    assert [aid for aid, asset in assets.items() if asset["release_id"] == release["id"]] == [asset_id]
+    assert len([item for item in releases if item["tag_name"] == tag]) == 1
+
+    assets[asset_id]["digest"] = "sha256:" + wrong_source
+    publish(channel="stable", error="attachment byte conflict")
+    assert release["prerelease"] is True
+    assets[asset_id]["digest"] = "sha256:" + data["artifact"]["sha256"]
+    publish(channel="stable")
+    assert release["draft"] is False and release["prerelease"] is False
+    assert release["make_latest"] == "true"
+    stable_receipt = json.loads(receipt.read_text(encoding="utf-8"))
+    assert stable_receipt["channel"] == "stable"
+    assert stable_receipt["assets"] == alpha_receipt["assets"]
+    publish(error="cannot downgrade")
+    assert release["prerelease"] is False
+    return {
+        "checks": [
+            "source and IPA identity verified before GitHub writes",
+            "tag conflicts rejected",
+            "draft and IPA reused after publication failure",
+            "both changelogs read from the tagged commit",
+            "alpha publication and exact retry preserve IPA bytes",
+            "asset digest conflicts and stable downgrade rejected",
+            "stable publication reuses the same IPA",
+        ],
+        "alpha": alpha_receipt,
+        "stable": stable_receipt,
+    }
+
+
+def test_mobile_delivery_end_to_end(
     temp: Path, cand_json: Path, apk: Path, source_root: Path, rejected_sha: str, expected_notes: dict,
 ):
     candidate = json.loads(cand_json.read_text(encoding="utf-8"))
@@ -170,6 +296,7 @@ def test_android_delivery_end_to_end(
     releases: list[dict] = []
     assets: dict[int, dict] = {}
     next_id = [100]
+    failed_ios_publish = False
 
     def alloc_id():
         next_id[0] += 1
@@ -345,12 +472,16 @@ def test_android_delivery_end_to_end(
             return self.send_json(404, {"error": f"unhandled POST {path}"})
 
         def do_PATCH(self):
+            nonlocal failed_ios_publish
             path = unquote(urlparse(self.path).path)
             raw = self.read_body()
             if path.startswith("/repos/UniClipboard/UniClipboard/releases/"):
                 rid = int(path.rsplit("/", 1)[1])
                 payload = json.loads(raw)
                 rel = next(r for r in releases if r["id"] == rid)
+                if rel["tag_name"].startswith("ios/") and not failed_ios_publish:
+                    failed_ios_publish = True
+                    return self.send_json(503, {"message": "fixture publication failure"})
                 rel.update(payload)
                 return self.send_json(200, rel)
             return self.send_json(404, {"error": f"unhandled PATCH {path}"})
@@ -499,7 +630,7 @@ def test_android_delivery_end_to_end(
         }
         checksums = next(a["bytes"].decode() for a in assets.values() if a["name"] == "SHA256SUMS.txt")
         assert f"{release_context['notes_sha256']}  android-notes.json" in checksums.splitlines()
-        return {
+        android_receipt = {
             "source_sha": source_sha,
             "fixture_head_sha": rejected_sha,
             "checks": [
@@ -514,6 +645,8 @@ def test_android_delivery_end_to_end(
             "github": json.loads((gh_out / "github-receipt.json").read_text(encoding="utf-8")),
             "notes_sha256": release_context["notes_sha256"],
         }
+        ios_receipt = test_ios_github_delivery(temp, base, env, git_refs, releases, assets)
+        return android_receipt, ios_receipt
     finally:
         server.shutdown()
 
@@ -684,16 +817,23 @@ def main():
         rejected_sha = commit_fixture_source(source_root, "Remove Android translation from later revision")
         zh_path.write_text("## v3.0.0-build.205 (android) - 2026-11-26\n\n- Decoy working-tree translation.\n", encoding="utf-8")
         cand_json, apk = test_mobile_candidate_apk(temp, source_sha)
-        android_receipt = test_android_delivery_end_to_end(temp, cand_json, apk, source_root, rejected_sha, notes)
+        android_receipt, ios_receipt = test_mobile_delivery_end_to_end(
+            temp, cand_json, apk, source_root, rejected_sha, notes,
+        )
         test_ios_asc_profiles(temp)
     if args.output:
         args.output.mkdir(parents=True, exist_ok=True)
         receipt = args.output / "mobile-delivery.json"
-        receipt.write_text(json.dumps({"status": "passed", "android": android_receipt, "ios_profiles": "passed"}, indent=2) + "\n", encoding="utf-8")
+        receipt.write_text(json.dumps({
+            "status": "passed",
+            "android": android_receipt,
+            "ios_github": ios_receipt,
+            "ios_profiles": "passed",
+        }, indent=2) + "\n", encoding="utf-8")
         (args.output / "SHA256SUMS").write_text(
             hashlib.sha256(receipt.read_bytes()).hexdigest() + "  mobile-delivery.json\n", encoding="utf-8",
         )
-    print("PASS: mobile release fixture tests (Android APK/R2/FlareRelease/GitHub + iOS ASC profiles)")
+    print("PASS: mobile release fixture tests (Android APK/R2/FlareRelease/GitHub + iOS ASC profiles/GitHub)")
 
 
 if __name__ == "__main__":

@@ -67,11 +67,11 @@ paths:
 
 ## Current implementation
 
-`release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent candidate workflows and metadata.
+`release/products.toml` owns the standalone product metadata and declares the joint build targets and Desktop update key. CLI and Desktop have separate build and delivery controllers. A joint workflow coordinates both products. Android and iOS have independent release workflows and metadata.
 
 Use the [product manifest](../../release/products.toml) for the build numbers configured at this revision. Use [npm dist-tags](https://www.npmjs.com/package/@uniclipboard/cli) for CLI channel availability and [GitHub Releases](https://github.com/UniClipboard/UniClipboard/releases) for public Desktop preview installers. A checked-in build number is a build input. A joint release can allocate a higher number.
 
-New GitHub Release drafts use `Unic Desktop <version> (build <number>)` or `Unic Android <version> (build <number>)`. Release operations also recognize the previous `UniClipboard` title for the same version and build number and preserve the title of an existing release.
+New GitHub Release drafts use `Unic Desktop <version> (build <number>)`, `Unic Android <version> (build <number>)`, or `Unic iOS <version> (build <number>)`. Desktop and Android release operations also recognize the previous `UniClipboard` title for the same version and build number and preserve the title of an existing release.
 
 ### Mobile candidates
 
@@ -103,7 +103,7 @@ files at the APK candidate's source commit. GitHub preserves Markdown formatting
 on the release page and links to both source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
 
-The **iOS Store candidate** workflow
+The **iOS release** workflow
 runs on `macos-26` (Xcode 26.6), fetches and validates the active App Store
 provisioning profiles for the main app, `.Share`, and `.Keyboard` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
@@ -114,10 +114,18 @@ that app, version, and build number. A separate job writes and reads back the
 English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
 the two Markdown bodies with section-heading markers removed. Its receipt
 records the App Store Connect build ID and the text digest for each language.
-Re-run the failed notes job to retry the
-write without uploading the IPA again. The App Store Connect key needs
-permission to edit TestFlight build metadata. TestFlight availability,
-submission for review, and Store publication have their own acceptance states.
+The App Store Connect key needs permission to edit TestFlight build metadata.
+
+After TestFlight processing and notes verification, the GitHub delivery job
+checks the original candidate and points `ios/v<version>-build.<build>` at its
+source commit. It stages a GitHub Release draft with the signed IPA and uses
+the English and Simplified Chinese Markdown from that commit for the release
+body. The job verifies the IPA attachment before publishing. `alpha` creates
+a prerelease. `stable` creates a regular release and marks it as latest. The
+delivery receipt records the tag, source commit, channel, and IPA digest.
+Retry failed TestFlight notes or GitHub delivery jobs with the original build
+artifact. TestFlight availability, submission for review, and App Store
+publication have their own acceptance states.
 
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
@@ -147,9 +155,9 @@ When a release PR from the repository is merged into the default branch, **Relea
 
 - `desktop` -> `release-cli.yml` (`channel`, `version`, `expected_source=<merge_commit_sha>` — joint CLI + Desktop release)
 - `cli` -> `release-cli.yml` (`channel`, `expected_source=<merge_commit_sha>` — standalone CLI release)
-- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`publish=true`), both with `expected_source=<merge_commit_sha>`
+- `mobile` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal` for `alpha` or `production` for `stable`) and `release-ios.yml` (`channel`, `publish=true`), both with `expected_source=<merge_commit_sha>`
 - `android` -> `release-android.yml` (`channel`, `publish=true`, `play_track=internal|production`, `expected_source=<merge_commit_sha>`)
-- `ios` -> `release-ios.yml` (`publish=true`, `expected_source=<merge_commit_sha>`)
+- `ios` -> `release-ios.yml` (`channel`, `publish=true`, `expected_source=<merge_commit_sha>`)
 
 ### Joint CLI and Desktop delivery
 
@@ -389,7 +397,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix flake check | `.github/workflows/check-nix.yml` | `flake.nix`, `nix/**`, `go.mod`, `go.sum`, `packaging/linux/**`, Desktop icons/assets and workflow changes. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles}.py`. Runs fast metadata/notes/branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py` and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

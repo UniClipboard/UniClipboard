@@ -117,7 +117,8 @@ Acquisition shares one profile transition lock (`service-transition.lock`) with 
 Desktop startup refuses a CLI-temporary generation and leaves its clients running. It never promotes or replaces that generation. Retry after the command retires its temporary service.
 
 Commands that start a paired-device send observe only their own Engine operation and report `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` or `none`. An operation-query error returns a command error without a send report; it does not prove that the local commit failed.
-Pairing approval, `device add` without an argument, and `dev logs level --for` hold a temporary generation for a bounded, announced window.
+Interactive `pair`, `device add` (issuer, code joiner, or ticket joiner), and 0–1 argument `device approve` hold their service lease through code wait, fingerprint review, and the connection wait. After local approval, the CLI waits for a connection for up to two minutes under either service lifetime. The last lease release stops a temporary service. A persistent service remains available for later sync.
+Noninteractive joins use manual approval. A waiting temporary service can accept local approval through a second terminal. Noninteractive `device add` without an argument and `dev logs level --for` each hold a temporary generation for an announced window.
 Exact DTOs, budgets and exit codes are in the [local service contract](../contracts/local-service-contract.md#service-lifecycle).
 
 ## First CLI use

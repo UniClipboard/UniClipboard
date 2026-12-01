@@ -38,6 +38,7 @@
 | [history-cache-quota](#history-cache-quota) | Unified cleanup preserves the per-device cache quota |
 | [history-restore-sync](#history-restore-sync) | History restore sync policy |
 | [host-received-files](#host-received-files) | Host-owned custom receive files |
+| [interactive-device-pairing](#interactive-device-pairing) | 终端交互式设备配对全流程（出码端原地审批、加入端六位码/票据、事后审批、拒绝与安全边界） |
 | [pair-and-sync-text](#pair-and-sync-text) | 两台设备配对批准后，文本双向同步 |
 | [peer-device-information](#peer-device-information) | Exchange peer device information and retain it across an offline restart |
 | [plugin-schema-reload](#plugin-schema-reload) | 插件设置与 Lua 热替换 |
@@ -290,13 +291,15 @@ service-gone alpha
 
 **流程**
 
-1. beta 保持运行。alpha 在后台执行 `unic device add <beta 地址>`，等 beta 看到请求。
+1. beta 保持运行。alpha 在后台使用 beta 的六位码发起配对，等 beta 看到请求。
 2. 向 alpha 的配对命令发送 INT；确认结果为中断，alpha 服务退出。
 3. gamma 再次配对 beta；在 gamma 自己的服务上撤销该请求；确认结果为请求被撤销，gamma 服务退出。
 
 **期望**
 
-- 中断的命令以退出码 4 结束，并说明批准仍在等待。
+- 六位码加入端显示两端各自的批准命令和需要核对的指纹。
+- 在加入端误用自己的 ID 批准时，提示查看当前设备的待批准请求。
+- 中断的命令以退出码 4 结束，并说明如何重新发起配对。
 - 被撤销的命令以退出码 4 结束，并说明请求被移除或替换。
 - 两个临时服务都已退出。
 
@@ -308,17 +311,30 @@ service-gone alpha
 <details><summary>脚本 testdata/cold-start-pairing-outcomes.txtar</summary>
 
 ```
+rendezvous-start
 node-start beta
 node-id beta BETA
 node-define alpha
-u beta device addr
-cp stdout beta.addr
 
-u-async p alpha device add @beta.addr
+u-async invite beta device add
+u-grab invite '(?m)^(\d{3} \d{3})$' code.txt
+u-wait invite
+u-async p alpha device add @code.txt
+u-grab p '(?m)^Fingerprint: ([0-9A-F]{4}(?: [0-9A-F]{4}){7})' fingerprint.txt
 until beta '[0-9A-F]{4} [0-9A-F]{4}' device list
+node-id alpha ALPHA
+! u alpha device approve $ALPHA '0000 0000 0000 0000 0000 0000 0000 0000'
+stderr 'no pending request for this ID on this device'
+stderr 'unic device list'
 u-kill p INT
 ! u-wait p
-stderr 'interrupted; approval is still pending'
+stdout 'On beta, approve the request from alpha.\n  unic device approve '$ALPHA' ''[0-9A-F]{4}( [0-9A-F]{4}){7}''$'
+stdout 'On this device, approve the request from beta.\n  unic device approve '$BETA' ''[0-9A-F]{4}( [0-9A-F]{4}){7}''$'
+stderr 'keep this command running'
+stderr 'second terminal'
+stderr 'interrupted; the temporary service is stopping'
+stderr 'unic daemon start'
+stderr 'fresh pairing code'
 stderr 'exit status 4'
 service-gone alpha
 
@@ -356,7 +372,7 @@ service-gone gamma
 **期望**
 
 - 批准后 alpha 的配对命令成功并报告 connected。
-- gamma 的命令以退出码 4 结束，并报告批准仍在等待。
+- gamma 的命令以退出码 4 结束，并说明如何重新发起配对。
 - 两个临时服务在各自命令结束后都已退出。
 
 **不应**
@@ -385,7 +401,9 @@ u beta device addr
 cp stdout beta2.addr
 u-async q gamma ENV:UNIC_E2E_PAIRING_WINDOW_MS=3000 device add @beta2.addr
 ! u-wait q
-stderr 'approval still pending'
+stderr 'pairing did not connect within'
+stderr 'unic daemon start'
+stderr 'fresh pairing code or ticket'
 stderr 'exit status 4'
 service-gone gamma
 ```
@@ -2220,6 +2238,154 @@ cmp $SAVED accepted.bin
 u beta dev cache --json
 stdout '"stored_bytes":0'
 stdout '"custom_destination":true'
+```
+
+</details>
+
+## interactive-device-pairing
+
+**终端交互式设备配对全流程（出码端原地审批、加入端六位码/票据、事后审批、拒绝与安全边界）**
+
+运行：`UNIC_E2E=1 go test ./e2e/cli -run 'TestCLI/interactive-device-pairing' -v`
+
+**目的**
+
+验证真实 CLI 在终端下两端均可原地核对完整 8 组指纹完成配对，并覆盖 unic pair、票据交互、device approve、拒绝及安全防误触。
+
+
+**流程**
+
+1. 出码端（TTY `unic pair` 选 1）与加入端（TTY `unic pair <code>`）双端交互配对；修改待批准关联验证重审后双端原地输入 y 完成连通。
+2. 离线票据（`unic device addr` + TTY `unic device add <ticket>`）交互配对；出码端用无参 TTY `unic device approve` 交互审批完成连通。
+3. 交互确认中输入 r 直接拒绝并清理 pending 请求。
+4. 常驻服务上的加入端验证等待超时。再验证回车、中断和管道输入 y 不自动批准。
+
+**期望**
+
+- 出码端在 TTY 下原地展示对端请求与完整 8 组指纹，按 y 后等待连通并退出 0。
+- 加入端（六位码与票据）均原地展示完整 8 组指纹，待批准关联变化后要求重新确认，连通后退出 0。
+- 无参 TTY `unic device approve` 展示完整指纹并交互批准，无需手抄 ID 和指纹。
+- 按 r 拒绝请求并退出 0，pending 列表不再包含该请求。
+- 直接回车或中断只结束交互（退出 4）；管道输入 y 走非交互路径，不批准请求。
+
+**不应**
+
+- 收到配对码或仅单侧按 y 后立即报告成功。
+- 在用户核对指纹前授权关联。
+
+<details><summary>脚本 testdata/interactive-device-pairing.txtar</summary>
+
+```
+[windows] skip 'requires a Unix PTY'
+
+rendezvous-start
+node-start issuer
+node-define joiner
+
+# 1. Two-sided interactive pairing via `unic pair` (issuer wizard + joiner code + revision conflict)
+u-async code issuer TTY pair
+u-input code 'Choice \[1\]:' ''
+u-grab code '(?m)^(\d{3} \d{3})$' code.txt
+u-async join joiner TTY pair @code.txt
+u-input join '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later'
+u-input code '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later'
+u-async binding joiner device list --json
+u-grab binding '"paths":\[\{"id":"([a-z0-9]+)"' binding.txt
+u-grab binding '"state":"pending".*?"revision":([0-9]+)' revision.txt
+u-wait binding
+stdout '"peers":\[\],"pending":\[\{'
+u-async change joiner device path policy @binding.txt @revision.txt --text send_only
+u-wait change
+u-async fingerprint issuer device list
+u-grab fingerprint '([0-9A-F]{4}(?: [0-9A-F]{4}){3}) [0-9A-F]{4}(?: [0-9A-F]{4}){3}' fp1.txt
+u-grab fingerprint '[0-9A-F]{4}(?: [0-9A-F]{4}){3} ([0-9A-F]{4}(?: [0-9A-F]{4}){3})' fp2.txt
+u-input join @fp1.txt
+u-input join @fp2.txt y
+u-input join '(?s)Pairing request changed.*\[y\] Approve'
+u joiner device list --json
+stdout '"peers":\[\],"pending":\[\{'
+u-input join 'Pairing request changed' y
+u-input join 'Approved on this device'
+u-input code @fp1.txt
+u-input code @fp2.txt y
+u-wait code
+stdout 'approved: connected to joiner'
+u-wait join
+stdout 'approved: connected to issuer'
+service-gone joiner
+
+# 2. Ticket interactive pairing + interactive `unic device approve` (no args)
+node-define ticketjoiner
+u issuer device addr
+cp stdout issuer.ticket
+u-async tjoin ticketjoiner TTY device add @issuer.ticket
+u-input tjoin '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later' y
+u-input tjoin 'Approved on this device'
+until issuer '[0-9A-F]{4} [0-9A-F]{4}' device list
+u-async tapprove issuer TTY device approve
+u-input tapprove '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later' y
+u-wait tapprove
+stdout 'approved: connected to ticketjoiner'
+u-wait tjoin
+stdout 'approved: connected to issuer'
+service-gone ticketjoiner
+
+# 3. Interactive reject with [r]
+node-define rejecter
+u-async code-rej issuer device add
+u-grab code-rej '(?m)^(\d{3} \d{3})$' code.txt
+u-async rej rejecter TTY device add @code.txt
+u-input rej '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later' r
+u-wait rej
+stdout 'rejected issuer'
+service-gone rejecter
+u rejecter device list --json
+stdout '"peers":\[\],"pending":\[\]'
+
+# 4. Persistent joiner timeout after local approval
+node-start persistent
+u-async code2 issuer device add
+u-grab code2 '(?m)^(\d{3} \d{3})$' code.txt
+u-async wait persistent TTY ENV:UNIC_E2E_PAIRING_WINDOW_MS=3000 device add @code.txt --backend builtin.tailcat
+u-input wait '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later' y
+u-input wait 'Approved on this device'
+! u-wait wait
+stderr 'approved on this device; pairing did not connect within'
+stderr 'exit status 4'
+u persistent device list --json
+stdout '"state":"authorized"'
+
+# 5. Enter, Ctrl+C, and piped y never approve
+node-define decline
+u-async code3 issuer device add
+u-grab code3 '(?m)^(\d{3} \d{3})$' code.txt
+u-async decline decline TTY device add @code.txt
+u-input decline '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later' ''
+! u-wait decline
+stderr 'pairing cancelled before local approval'
+stderr 'exit status 4'
+service-gone decline
+u decline device list --json
+stdout '"peers":\[\],"pending":\[\{'
+
+u-async interrupt-code issuer device add
+u-grab interrupt-code '(?m)^(\d{3} \d{3})$' code.txt
+u-async interrupt decline TTY device add @code.txt
+u-input interrupt '\[y\] Approve\s+\[r\] Reject\s+\[n\] Later'
+u-kill interrupt INT
+! u-wait interrupt
+stderr 'pairing cancelled before local approval'
+stderr 'exit status 4'
+service-gone decline
+
+node-start unattended
+u-async code4 issuer device add
+u-grab code4 '(?m)^(\d{3} \d{3})$' code.txt
+u-async unattended unattended PIPE:y device add @code.txt
+u-wait unattended
+! stderr '\[y\] Approve'
+u unattended device list --json
+stdout '"peers":\[\],"pending":\[\{'
 ```
 
 </details>

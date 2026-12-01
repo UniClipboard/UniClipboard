@@ -25,6 +25,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
 	"github.com/rogpeppe/go-internal/testscript"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -109,6 +110,7 @@ type state struct {
 // asyncRun is a unic command running in the background of a script.
 type asyncRun struct {
 	cmd      *exec.Cmd
+	terminal *os.File
 	out, err lockedBuffer
 	done     chan struct{}
 	failed   error
@@ -273,6 +275,7 @@ func commands() map[string]func(*testscript.TestScript, bool, []string) {
 		"install-text-tools":   cmdInstallTextTools,
 		"node-define":          cmdNodeDefine,
 		"u-async":              cmdUAsync,
+		"u-input":              cmdUInput,
 		"u-wait":               cmdUWait,
 		"u-kill":               cmdUKill,
 		"u-grab":               cmdUGrab,
@@ -748,7 +751,7 @@ func cmdRetryCopy(ts *testscript.TestScript, _ bool, args []string) {
 	ts.Fatalf("%s never reached %s", args[0], args[1])
 }
 
-// u-async <id> <node> [ENV:K=V...] args...: start unic as that node in the background. An argument
+// u-async <id> <node> [TTY|PIPE:TEXT] [ENV:K=V...] args...: start unic in the background. An argument
 // "@file" is replaced by the trimmed content of a file from the case's workdir.
 func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 	if len(args) < 3 {
@@ -758,7 +761,21 @@ func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 	n := st.node(ts, args[1])
 	cmd := exec.Command(filepath.Join(binDir, "unic"))
 	cmd.Env = n.env()
-	for _, a := range args[2:] {
+	run := &asyncRun{cmd: cmd, done: make(chan struct{})}
+	command := args[2:]
+	switch {
+	case command[0] == "TTY":
+		master, slave, err := pty.Open()
+		ts.Check(err)
+		ts.Defer(func() { _ = master.Close() })
+		defer func() { _ = slave.Close() }()
+		run.terminal, cmd.Stdin = master, slave
+		command = command[1:]
+	case strings.HasPrefix(command[0], "PIPE:"):
+		cmd.Stdin = strings.NewReader(strings.TrimPrefix(command[0], "PIPE:") + "\n")
+		command = command[1:]
+	}
+	for _, a := range command {
 		switch {
 		case strings.HasPrefix(a, "ENV:"):
 			cmd.Env = append(cmd.Env, strings.TrimPrefix(a, "ENV:"))
@@ -768,7 +785,6 @@ func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 			cmd.Args = append(cmd.Args, a)
 		}
 	}
-	run := &asyncRun{cmd: cmd, done: make(chan struct{})}
 	cmd.Stdout, cmd.Stderr = &run.out, &run.err
 	ts.Check(cmd.Start())
 	go func() { run.failed = cmd.Wait(); close(run.done) }()
@@ -776,6 +792,46 @@ func cmdUAsync(ts *testscript.TestScript, _ bool, args []string) {
 	st.async[args[0]] = run
 	st.mu.Unlock()
 	ts.Defer(func() { _ = cmd.Process.Kill() })
+}
+
+// u-input <id> <stderr-regexp> [line]: wait for output from a running terminal
+// command, and optionally write a line to its stdin.
+func cmdUInput(ts *testscript.TestScript, _ bool, args []string) {
+	if len(args) < 2 || len(args) > 3 {
+		ts.Fatalf("usage: u-input id stderr-regexp [line]")
+	}
+	st := stateOf(ts)
+	st.mu.Lock()
+	run := st.async[args[0]]
+	st.mu.Unlock()
+	if run == nil || run.terminal == nil {
+		ts.Fatalf("no terminal for %s", args[0])
+	}
+	pattern := args[1]
+	if file, ok := strings.CutPrefix(pattern, "@"); ok {
+		pattern = regexp.QuoteMeta(strings.TrimSpace(ts.ReadFile(file)))
+	}
+	re, err := regexp.Compile(pattern)
+	ts.Check(err)
+	deadline := time.NewTimer(12 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-run.done:
+			ts.Fatalf("%s exited before terminal input: %s", args[0], run.err.String())
+		case <-deadline.C:
+			ts.Fatalf("%s did not print %q: %s", args[0], args[1], run.err.String())
+		default:
+		}
+		if re.MatchString(run.err.String()) {
+			if len(args) == 3 {
+				_, err := run.terminal.WriteString(args[2] + "\n")
+				ts.Check(err)
+			}
+			return
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 // u-kill <id> [KILL|INT]: signal a background command and wait until it has exited.
@@ -933,7 +989,7 @@ func cmdNodeDefine(ts *testscript.TestScript, _ bool, args []string) {
 	}
 	st := stateOf(ts)
 	st.mu.Lock()
-	n := &node{name: args[0], home: filepath.Join(st.work, args[0])}
+	n := &node{name: args[0], home: filepath.Join(st.work, args[0]), rv: st.rv}
 	n.sock = filepath.Join(st.work, "."+args[0]+".sock")
 	st.nodes[args[0]] = n
 	st.mu.Unlock()

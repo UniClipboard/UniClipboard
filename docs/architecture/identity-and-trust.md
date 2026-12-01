@@ -24,6 +24,7 @@ paths:
   - internal/localapi/api.go
   - app/service/internal/server
   - app/service/cmd/unic/cli.go
+  - app/service/cmd/unic/pairing.go
   - app/service/internal/host/sync_backends.go
   - internal/localapi/sync_backends.go
   - internal/localconfig
@@ -67,7 +68,7 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 - 配对码/票据只用于找到地址并证明“持有本次票据”，不授信：出码方的设备记录只能经 `recordPeer` 以 `pending` 入库，只有 `TrustDevice` + `AuthorizeBinding` 能改（`engine/tailcat_host.go`、`internal/store/devices.go`）。`ticket` 标记不影响授权。
 - 授权必须双方各自批准：本机 Engine 只在本机一侧批准（设备 `trusted` ∧ 关联 `authorized`）后才发放会话；对端是否批准由对端 Engine 决定，后端经 verdict 互换转告（`internal/session/engine.go`），本机 Engine 不独立验证（`remote_accepted` 仅作字段校验），`AwaitingRemoteApproval` 来自后端 `Connect` 结果。
-- 批准绑定指纹：`TrustDevice` 与 `ApproveDevice` 比较 `ExpectedFingerprint` 与本机算出的值；HTTP 批准请求必须带 `fingerprint`、`revision`、`bindings:[{id,revision}]`，空值、坏 JSON、过期修订均不能批准。GUI 回传所展示的快照；CLI 使用 `unic device approve <id> '<另一台设备显示的指纹>'`，获取本机待批准修订并提交用户提供的核对值，不能自动填充指纹。
+- **Fingerprint approval**: `TrustDevice` and `ApproveDevice` compare `ExpectedFingerprint` to the locally computed value. An HTTP approval carries `fingerprint`, `revision` and `bindings:[{id,revision}]`. Missing data, invalid JSON and stale revisions fail approval. GUI approval and interactive CLI approval submit the exact snapshot reviewed by the user. The manual `unic device approve <id> '<verified fingerprint>'` command requires the user-supplied fingerprint and reads the pending revisions from the service.
 - `AuthorizeBinding` 要求设备已 `trusted`；`trusted` 设备被 `UnpairDevice` 后不可经发现复活，只能作为新 `pending` 重来。
 - 身份只由 Engine 验证：后端报告的“已验证”不被采信；私钥不出 Engine，后端没有任意载荷签名接口；插件只能得到 Engine 在握手中产生的 Hello/Proof 字节。
 - 配对/介绍产生的新拨号只能由 Engine 创建 attempt（固定地址、期望 DeviceID、token，一次连接即作废，最多 16 个并发）；对已授权设备的常规重连由后端按下发的 peers 自行拨号，无 attempt，但除非 `CheckPeer` 返回 allow 否则没有会话。握手拒绝自己的公钥，PairProof 错误则整个握手失败。
@@ -96,6 +97,8 @@ Engine 统一管理“对端是谁、是否被信任、经哪条后端路径可�
 
 The service owns Engine identity, trust transactions and the local pairing API.
 CLI and desktop clients submit approval snapshots through the same service route.
+In a terminal, `unic pair`, `unic device add` (code issuer, code joiner, or ticket joiner), and 0–1 argument `unic device approve` run an inline interactive review flow. Issuing a code in a terminal prints the 6-digit code and an optional local terminal QR code (`--no-qr` disables it), waits for the joining device, and transitions inline to fingerprint review. Each side displays the pending request and full 8-group fingerprint; the user compares both devices independently and enters `y` to approve the displayed snapshot, `r` to reject, or `n`/Enter to decide later. A revision conflict requires a fresh review and confirmation.
+For noninteractive joins or `--json` mode, the CLI prints manual approval instructions where each side's command uses that side's pending request ID.
 The desktop process owns no second Engine or identity store.
 The normal desktop uses the approved mygo composition and opens history directly.
 `desktopui/live_devices.go` submits the displayed fingerprint, device revision and complete binding revision set through the shared client.

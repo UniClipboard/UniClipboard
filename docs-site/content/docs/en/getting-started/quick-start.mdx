@@ -42,18 +42,18 @@ On the first device, open **Devices → Add Device** to display a one-time **6-d
     </div>
   </Tab>
   <Tab value="CLI">
-    For headless Linux machines or SSH sessions, pair directly from the terminal:
+    For headless Linux machines or SSH sessions, pair interactively from the terminal:
 
     ```sh
-    # Device A: generate a 6-digit code (or use `unic device addr` for a full ticket)
-    unic device add
+    # Device A: show a 6-digit code and terminal QR (or use `unic device addr` for a full ticket)
+    unic pair
 
-    # Device B: enter the code
-    unic device add 719705
+    # Device B: enter the code (or scan the QR on mobile)
+    unic pair 719705
 
-    # Verify the 8-group fingerprint on both sides and approve
-    unic device list
-    unic device approve <device-id> 'B1FC 5907 4A27 B501 0D81 3B91 70B7 9750'
+    # Both terminals show the 8-group fingerprint inline; press y on each side to approve and connect
+    # To review pending requests later:
+    unic device approve
     ```
   </Tab>
 </Tabs>

@@ -60,7 +60,7 @@ _unic_completions() {
     return 0
   fi
 
-  local top_cmds="init status daemon service send recv history device config plugin migrate profile channel doctor completion dev help"
+  local top_cmds="init status daemon service send recv history pair device config plugin migrate profile channel doctor completion dev help"
   local i=1
   while [[ $i -lt $COMP_CWORD ]]; do
     case "${COMP_WORDS[$i]}" in
@@ -98,6 +98,9 @@ _unic_completions() {
       ;;
     service)
       COMPREPLY=( $(compgen -W "enable status disable help" -- "$cur") )
+      ;;
+    pair)
+      COMPREPLY=( $(compgen -W "--backend --no-qr --help" -- "$cur") )
       ;;
     device)
       if [[ "$sub" == "suggest" ]]; then
@@ -162,6 +165,7 @@ _unic() {
     'send:Send text, files, or images'
     'recv:Receive from a code/link, or list received items'
     'history:Browse, show, restore, tag, and export history'
+    'pair:Pair another device interactively'
     'device:Pair, approve, and manage devices'
     'config:View and update settings'
     'plugin:Install and manage plugins'
@@ -193,6 +197,9 @@ _unic() {
           ;;
         service)
           _values 'service command' enable status disable help
+          ;;
+        pair)
+          _arguments '--backend[Select sync backend instance]:backend:' '--no-qr[Disable terminal QR code]' '(-h --help)'{-h,--help}'[Show help]'
           ;;
         device)
           _values 'device command' add list addr approve reject rename remove path backends suggest help
@@ -243,6 +250,7 @@ complete -c unic -f -n '__fish_use_subcommand' -a service -d 'Manage background 
 complete -c unic -f -n '__fish_use_subcommand' -a send -d 'Send text, files, or images'
 complete -c unic -f -n '__fish_use_subcommand' -a recv -d 'Receive from a code/link or list received items'
 complete -c unic -f -n '__fish_use_subcommand' -a history -d 'Browse and manage history'
+complete -c unic -f -n '__fish_use_subcommand' -a pair -d 'Pair another device interactively'
 complete -c unic -f -n '__fish_use_subcommand' -a device -d 'Pair and manage devices'
 complete -c unic -f -n '__fish_use_subcommand' -a config -d 'View and update settings'
 complete -c unic -f -n '__fish_use_subcommand' -a plugin -d 'Install and manage plugins'

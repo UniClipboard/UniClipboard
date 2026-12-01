@@ -14,31 +14,32 @@ unic syncs only between devices that have **mutually approved** each other. Each
 In the desktop app, choose **Join another device**, or run in the CLI:
 
 ```bash
-unic device add
+unic pair          # Interactive wizard (press Enter for a code, or run `unic device add`)
 ```
 
-This displays a 6-digit pairing code in `NNN-NNN` format, valid for up to 5 minutes for a single device. Generating a new code invalidates the previous one.
+This displays a 6-digit pairing code in `NNN-NNN` format alongside a compact terminal QR code (pass `--no-qr` to hide it), valid for up to 5 minutes for a single device. Generating a new code invalidates the previous one.
 </Step>
 <Step>
 ### Enter the pairing code on Device B
 
 ```bash
-unic device add 123456
+unic pair 123456   # or `unic device add 123456`
 ```
 
-The output displays both devices' **fingerprints** (8 groups of 4 hex digits).
+Both terminals transition inline to show the full 8-group (4+4) hex **fingerprint**.
 </Step>
 <Step>
 ### Verify fingerprints and approve on both sides
 
-The peer appears in the device list as **Pending**. Confirm both devices show the same fingerprint, then approve:
+Confirm all 8 groups match on both devices, then press `y` on each terminal to approve (`r` rejects, `n` or Enter defers). Syncing starts only **after both devices approve**.
+
+To review pending requests later, or in non-interactive scripts:
 
 ```bash
-unic device list
-unic device approve <device-id> '<fingerprint-shown-on-other-device>'
+unic device approve                                               # Interactive review in a terminal
+unic device list                                                  # List pending requests and fingerprints
+unic device approve <device-id> '<fingerprint-shown-on-other-device>' # Non-interactive scripted approval
 ```
-
-You must verify and enter the fingerprint manually—it is never auto-filled, and approval fails if it does not match. Syncing starts only **after both devices approve**.
 </Step>
 </Steps>
 

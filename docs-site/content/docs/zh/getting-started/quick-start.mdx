@@ -42,18 +42,18 @@ UniClipboard（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、
     </div>
   </Tab>
   <Tab value="命令行（CLI）">
-    无图形界面或通过 SSH 连接的 Linux / 服务器节点，可直接在终端配对：
+    无图形界面或通过 SSH 连接的 Linux / 服务器节点，可直接在终端交互式配对：
 
     ```sh
-    # 设备 A 生成 6 位配对码（或用 unic device addr 导出完整票据）
-    unic device add
+    # 设备 A 生成 6 位配对码与终端二维码（或用 unic device addr 导出完整票据）
+    unic pair
 
-    # 设备 B 输入配对码
-    unic device add 719705
+    # 设备 B 输入配对码（或手机扫码）
+    unic pair 719705
 
-    # 两边分别查看列表并核对 8 组指纹后批准
-    unic device list
-    unic device approve <设备ID> 'B1FC 5907 4A27 B501 0D81 3B91 70B7 9750'
+    # 两端终端会自动原地展示 8 组指纹，核对一致后各自按 y 批准并等待连通
+    # 若稍后再处理待审批请求，直接运行：
+    unic device approve
     ```
   </Tab>
 </Tabs>

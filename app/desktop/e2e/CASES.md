@@ -31,6 +31,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
+| [history-smart-previews](#history-smart-previews) | process | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
 | [image-previews](#image-previews) | process | Exercise thumbnail ownership, original selection, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
@@ -770,6 +771,20 @@ screenshot copied
 ui-set comboBox '搜索历史' ''
 ui-wait listItem 'Desktop evidence other entry'
 screenshot restored
+```
+
+## history-smart-previews
+
+Built-in Smart Preview in Desktop history
+
+Steps: Submit synthetic text and images to an isolated service. Inspect annotations and exercise the Desktop views. Repeat with Smart Preview disabled.
+
+Expected: Valid inputs gain their own preview. JSON can be expanded and switched to original text. QR code links open only on explicit request. Original clipboard representations are preserved.
+
+Forbidden: Misclassified inputs, previews from a disabled plugin, an automatic URL open, or a changed original.
+
+```text
+acceptance desktopui history-smart-previews
 ```
 
 ## i18n

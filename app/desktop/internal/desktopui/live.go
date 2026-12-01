@@ -24,6 +24,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -1617,6 +1618,7 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 				v.image = v.picture.bitmap
 			}
 			_ = r.Close()
+			v.refreshPreviews(ctx, client, it, edge)
 			break
 		}
 		limit := int64(1 << 20)
@@ -1635,8 +1637,10 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			parsed := richtext.ParseHTML(v.text)
 			v.rich = richtext.NewDocument(parsed)
 			v.text = parsed.PlainText()
+		} else if it.Kind == "text" {
+			v.verificationCandidate, _ = builtinpreview.FindVerificationCode(v.text)
 		}
-		v.refreshLinkPreview(ctx, client, it, edge)
+		v.refreshPreviews(ctx, client, it, edge)
 		v.title = shortText(strings.TrimSpace(v.text), 90)
 		v.generatedTitle = false
 	}

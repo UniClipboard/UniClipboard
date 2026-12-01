@@ -52,7 +52,9 @@ func copyDetail(dst *entry, src entry) {
 	dst.text, dst.image, dst.rich = src.text, src.image, src.rich
 	dst.picture = src.picture
 	dst.contentError, dst.folder = src.contentError, src.folder
-	dst.linkPreview, dst.linkPreviewRevision = src.linkPreview, src.linkPreviewRevision
+	dst.linkPreview, dst.verificationCode, dst.previewRevision = src.linkPreview, src.verificationCode, src.previewRevision
+	dst.verificationCandidate = src.verificationCandidate
+	dst.colorPreview, dst.jsonPreview, dst.qrPreview = src.colorPreview, src.jsonPreview, src.qrPreview
 }
 
 func (l *liveState) dropDetail(d *viewState, id string) {
@@ -88,11 +90,14 @@ func (l *liveState) loadDetail(d *viewState) {
 		}
 		return edge
 	}
-	needsLinkPreview := func(id string, v entry) bool {
+	needsPreviews := func(id string, v entry) bool {
 		// Enrichment increments the item revision. Refresh its annotation without
 		// invalidating the cached clipboard content.
 		it := l.items[id]
-		return v.linkPreviewRevision != it.Revision && (v.linkPreview != nil || canLoadLinkPreview(it))
+		if v.previewRevision == it.Revision {
+			return false
+		}
+		return v.linkPreview != nil || v.canLoadPreviews(it)
 	}
 	for id, read := range l.detailReads {
 		it := l.items[id]
@@ -118,7 +123,7 @@ func (l *liveState) loadDetail(d *viewState) {
 	// Reserve the next per-view job for selection instead of leaving it behind
 	// four neighbors waiting for the process-wide request slot. Cancelled jobs
 	// keep their slot until completion, so the four-job bound remains intact.
-	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(0)) || needsLinkPreview(d.selected, selectedDetail))
+	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(0)) || needsPreviews(d.selected, selectedDetail))
 	if selectionNeedsRead {
 		if l.detailLoadingSince.IsZero() || prevDetailKey != d.selected {
 			l.detailLoadingSince = time.Now()
@@ -151,8 +156,9 @@ func (l *liveState) loadDetail(d *viewState) {
 			continue
 		}
 		cached, hasDetail := l.details[id]
-		refreshLink := hasDetail && needsLinkPreview(id, cached)
-		if hasDetail && !refreshLink && (cached.picture == nil || cached.picture.matches(wantedEdge(id))) {
+		hasWantedContent := hasDetail && (cached.picture == nil || cached.picture.matches(wantedEdge(id)))
+		refreshPreviews := hasWantedContent && needsPreviews(id, cached)
+		if hasWantedContent && !refreshPreviews {
 			continue
 		}
 		if _, ok := l.detailReads[id]; ok {
@@ -165,8 +171,8 @@ func (l *liveState) loadDetail(d *viewState) {
 		go func() {
 			defer cancel()
 			v := cached
-			if refreshLink {
-				v.refreshLinkPreview(ctx, l.client, it, read.edge)
+			if refreshPreviews {
+				v.refreshPreviews(ctx, l.client, it, read.edge)
 			} else {
 				v = loadSearchEntry(ctx, l.client, it, read.edge)
 			}

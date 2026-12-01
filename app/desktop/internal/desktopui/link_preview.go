@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -26,22 +27,7 @@ func canLoadLinkPreview(it api.HistoryItem) bool {
 	return it.Kind == "text" && slices.Contains(it.Tags, plugin.TagLink)
 }
 
-func (v *entry) refreshLinkPreview(ctx context.Context, client *api.Client, it api.HistoryItem, edge int) {
-	v.linkPreviewRevision = it.Revision
-	v.linkPreview = nil
-	if canLoadLinkPreview(it) {
-		v.linkPreview = loadLinkPreview(ctx, client, it.ID, edge)
-	}
-}
-
-func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int) *linkPreviewInfo {
-	if client == nil {
-		return nil
-	}
-	anns, err := client.HistoryAnnotations(ctx, id)
-	if err != nil || len(anns) == 0 {
-		return nil
-	}
+func loadLinkPreview(ctx context.Context, client *api.Client, id string, edge int, anns []engine.HistoryAnnotation) *linkPreviewInfo {
 	for _, ann := range anns {
 		if ann.Type != plugin.AnnotationLinkPreviewV1 {
 			continue

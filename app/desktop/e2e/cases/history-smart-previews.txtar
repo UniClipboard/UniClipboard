@@ -1,0 +1,8 @@
+# Case: Built-in Smart Preview in Desktop history
+# Mode: process
+# Purpose: Verify local verification code, color, JSON and QR code enrichment through production history.
+# Steps: Submit synthetic text and images to an isolated service. Inspect annotations and exercise the Desktop views. Repeat with Smart Preview disabled.
+# Expected: Valid inputs gain their own preview. JSON can be expanded and switched to original text. QR code links open only on explicit request. Original clipboard representations are preserved.
+# Forbidden: Misclassified inputs, previews from a disabled plugin, an automatic URL open, or a changed original.
+
+acceptance desktopui history-smart-previews

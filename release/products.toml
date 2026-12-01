@@ -17,8 +17,8 @@ cli_manifest_sha256 = "58725c737ae3d415dbbe6b891d8dfca6a02f321e00f370f9373642c29
 update_public_key = "4/pGKRfV8KGneAnMEci+DnpdrnoFLM5uVhDq0Kp/pvk="
 
 [products.android]
-version = "3.0.1"
-build_number = 215
+version = "3.1.0"
+build_number = 216
 targets = ["android-apk-arm64", "android-aab"]
 application_id = "app.uniclipboard.android"
 legacy_build_floor = 204

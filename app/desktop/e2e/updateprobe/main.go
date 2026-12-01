@@ -25,16 +25,16 @@ func main() {
 	owner := flag.Bool("owner", false, "Report production installation update ownership")
 	install := flag.Bool("install", false, "Use the actual mygo installation path")
 	flag.Parse()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	if *owner {
 		executable, err := os.Executable()
 		if err != nil {
 			panic(err)
 		}
-		fmt.Println(appupdates.Owner(executable))
+		fmt.Println(appupdates.Owner(ctx, executable))
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
 	mygo.App.SetVersion("2.0.0-build.1")
 	source := &appupdates.Source{
 		Base: *base, Target: runtime.GOOS + "-" + runtime.GOARCH, Key: *key,

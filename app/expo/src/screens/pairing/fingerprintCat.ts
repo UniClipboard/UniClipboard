@@ -1,7 +1,9 @@
 /**
- * Deterministic 5-feature pixel cat mapping (`unic/fingerprint-cat/v1`) and
+ * Deterministic six-feature pixel cat mapping (`unic/fingerprint-cat/v1`) and
  * versioned verification QR payload (`unic-fp:v1:<32-HEX>`) shared by iOS & Android.
  */
+
+type CatCoat = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7;
 
 export interface CatFeatures {
   ears: 0 | 1 | 2 | 3; // 0: pointed, 1: round, 2: folded, 3: notched
@@ -9,6 +11,7 @@ export interface CatFeatures {
   mouth: 0 | 1 | 2 | 3; // 0: smile, 1: openMouth, 2: tongueOut, 3: straightMouth
   tail: 0 | 1 | 2 | 3; // 0: raised, 1: straight, 2: curled, 3: short
   accessory: 0 | 1 | 2 | 3; // 0: none, 1: bell, 2: scarf, 3: bowTie
+  coat: CatCoat;
 }
 
 export type VerificationQRStatus = 'match' | 'mismatch' | 'wrong_code' | 'invalid';
@@ -125,12 +128,15 @@ export function localAvatarCatFeatures(deviceID: string): CatFeatures | null {
 }
 
 function featuresFromDigest(d: Uint8Array): CatFeatures {
+  // The 13th digest bit extends the original two-bit coat index.
+  const coat = (((d[1] >> 4) & 3) | ((d[1] & 8) >> 1)) as CatCoat;
   return {
     ears: ((d[0] >> 6) & 3) as 0 | 1 | 2 | 3,
     eyes: ((d[0] >> 4) & 3) as 0 | 1 | 2 | 3,
     mouth: ((d[0] >> 2) & 3) as 0 | 1 | 2 | 3,
     tail: (d[0] & 3) as 0 | 1 | 2 | 3,
     accessory: ((d[1] >> 6) & 3) as 0 | 1 | 2 | 3,
+    coat,
   };
 }
 

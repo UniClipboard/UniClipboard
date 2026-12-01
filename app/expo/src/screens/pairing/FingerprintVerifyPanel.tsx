@@ -18,7 +18,7 @@ export interface FingerprintVerifyPanelProps {
 
 /**
  * Material 3 / React Native fingerprint verification panel:
- * shows the 5-feature pixel cat prominently and expands the 8-group fingerprint on demand.
+ * shows the pixel cat and expands the eight-group fingerprint on demand.
  */
 export function FingerprintVerifyPanel({
   fingerprint,

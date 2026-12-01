@@ -559,7 +559,7 @@
     "fingerprint": "Pairing fingerprint: {{value}}",
     "fingerprintLabel": "Pairing fingerprint",
     "cat": {
-      "verifyPrompt": "Check that the cat matches the other screen",
+      "verifyPrompt": "Compare all 8 fingerprint groups on both devices",
       "trustedTitle": "Device cat traits",
       "scanVerify": "Scan to verify",
       "scanHint": "Scan the verification QR code on the other device",
@@ -579,7 +579,8 @@
       "eyes": { "0": "Open eyes", "1": "Narrowed eyes", "2": "Closed eyes", "3": "Wink" },
       "mouth": { "0": "Smile", "1": "Open mouth", "2": "Tongue out", "3": "Straight mouth" },
       "tail": { "0": "Raised tail", "1": "Straight tail", "2": "Curled tail", "3": "Short tail" },
-      "accessory": { "0": "No accessory", "1": "Bell", "2": "Scarf", "3": "Bow tie" }
+      "accessory": { "0": "No accessory", "1": "Bell", "2": "Scarf", "3": "Bow tie" },
+      "coat": { "0": "Solid black", "1": "Orange tabby", "2": "Black and white", "3": "Calico", "4": "Silver tabby", "5": "Cream", "6": "Tortoiseshell", "7": "Colorpoint" }
     },
     "review": "Review",
     "trusted": "Paired devices",

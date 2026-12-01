@@ -224,6 +224,7 @@ public final class UnicEngineModule: Module {
   private var lastProbedChangeCount: Int = -1
   private var lastAppliedChangeCount: Int = -1
   private var isForeground: Bool = true
+  private var diagnosticShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
   private var engineShouldResumeOnForeground: Bool = false
   private var lastInitDeviceName: String?
@@ -1212,8 +1213,8 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in
-      // The share URL can arrive before the foreground callback restores the Engine.
-      guard self.isForeground else { return "[]" }
+      // Wait for the diagnostic share sheet to dismiss before presenting Send To.
+      guard self.isForeground, !self.diagnosticShareActive else { return "[]" }
       return try IncomingShare().list()
     }.runOnQueue(engineQueue)
 
@@ -1299,6 +1300,9 @@ public final class UnicEngineModule: Module {
       self.engineQueue.async {
         var stageDirURL: URL?
         do {
+          guard !self.diagnosticShareActive else {
+            throw UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"diagnostic share already active\"}")
+          }
           let eng = try self.requireEngine()
           let bundle = Bundle.main
           let osVersion: String = DispatchQueue.main.sync { UIDevice.current.systemVersion }
@@ -1341,10 +1345,22 @@ public final class UnicEngineModule: Module {
             return text
           }
 
+          let sharing = action != "save"
+          self.diagnosticShareActive = sharing
+          let finishShare = {
+            guard sharing else { return }
+            self.engineQueue.async {
+              self.diagnosticShareActive = false
+              // The extension can finish while the containing app stays in the foreground.
+              self.sendEvent("onIncomingShare", [:])
+            }
+          }
+
           DispatchQueue.main.async {
             let cleanup = { try? FileManager.default.removeItem(at: dirURL) }
             guard let presenter = self.presenter() else {
               cleanup()
+              finishShare()
               promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
               return
             }
@@ -1371,6 +1387,7 @@ public final class UnicEngineModule: Module {
               )
               sheet.completionWithItemsHandler = { _, completed, _, error in
                 cleanup()
+                finishShare()
                 if let error {
                   promise.reject(UnicModuleException(formatGoError(error)))
                 } else {

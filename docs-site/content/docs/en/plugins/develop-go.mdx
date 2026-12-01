@@ -5,6 +5,10 @@ description: Write standalone-process unic plugins with the Go SDK—interfaces,
 
 This page is self-contained: you can hand the entire page to an AI agent as a complete reference for writing unic Go plugins. Examples are taken from `plugins/examples/emailtag`, `plugins/examples/settingsdemo`, and the official standalone plugin `unic-plugin-wenshushu`.
 
+<Callout type="info" title="Quickstart with the official template repository">
+Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) and running `./scripts/init.sh --lang go ...`. It ships with standard directory layering, `AGENTS.md`, pre-configured `go.mod` `replace`, generated settings Schema, real subprocess RPC E2E tests, and a one-click 6-platform GitHub Actions release workflow.
+</Callout>
+
 ## Architecture and Constraints
 
 - A Go plugin is a **standalone executable**. `unicd` launches it and communicates over binary-framed RPC on stdin/stdout; it is not compiled into the host, does not use Go shared libraries, and does not listen on any port.
@@ -465,7 +469,7 @@ stderr is discarded and error text does not cross process boundaries, so debuggi
 
 ## Publishing and Listing
 
-1. **Standalone repository**: Name it `unic-plugin-<slug>` (like the official `unic-plugin-wenshushu`) and make it public. Keep the implementation, manifest, dependency lockfiles, and release artifacts in this repo.
+1. **Standalone repository**: Name it `unic-plugin-<slug>` (like the official `unic-plugin-wenshushu`) and make it public. Starting from [UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template) includes a `Release` workflow (`workflow_dispatch`) that automates version bumping, 6-platform deterministic packaging, updating `spec.toml` SHA-256 hashes, tagging, uploading Release assets, and printing a ready-to-paste `registry.json` snippet in the Job Summary. Keep the implementation, manifest, dependency lockfiles, and release artifacts in this repo.
 2. **Build prebuilt archives**: Run `GOOS=<os> GOARCH=<arch> go build` for each target platform, package into `.tar.gz` (containing the file specified by `executable`), compute SHA-256 (`shasum -a 256 <asset>`), and upload to a GitHub Release.
 3. **Update the manifest**: Add each platform's `[[artifacts]]` (`release`, `asset`, `executable`, `sha256`) to `spec.toml` and commit. The manifest is read from the pinned commit, so the commit corresponding to the Release must contain the updated manifest.
 4. **Verify installation**: Install without `--build` in a clean `UNIC_HOME` to confirm the prebuilt archive is used directly.

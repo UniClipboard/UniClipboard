@@ -2417,6 +2417,12 @@
     "pt-BR": "Falha no envio",
     "ru": "Ошибка отправки"
   },
+  "本机暂停同步，未发送": {
+    "en": "Not sent: sync paused on this device",
+    "ja": "このデバイスで同期を一時停止中のため未送信",
+    "pt-BR": "Não enviado: sincronização pausada neste dispositivo",
+    "ru": "Не отправлено: синхронизация приостановлена на этом устройстве"
+  },
   "未送达": {
     "en": "Not delivered",
     "ja": "未配信",

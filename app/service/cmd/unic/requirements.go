@@ -53,6 +53,10 @@ var catalog = []leaf{
 	{Name: "daemon status", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon logs", Requirement: reqLocal, Completion: doneNone},
 	{Name: "daemon help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
+	{Name: "service enable", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service status", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service disable", Requirement: reqLocal, Completion: doneNone},
+	{Name: "service help", Aliases: []string{"-h", "--help"}, Requirement: reqLocal, Completion: doneNone},
 
 	{Name: "profile list", Aliases: []string{"ls"}, Requirement: reqLocal, Completion: doneNone},
 	{Name: "profile path", Requirement: reqLocal, Completion: doneNone},
@@ -84,6 +88,7 @@ var catalog = []leaf{
 	{Name: "channel resume", Requirement: reqService, Completion: doneResponse},
 	{Name: "channel remove", Requirement: reqService, Completion: doneResponse},
 
+	{Name: "pair", Requirement: reqService, Completion: doneSession},
 	{Name: "device add", Requirement: reqService, Completion: doneSession},
 	{Name: "device addr", Requirement: reqService, Completion: doneResponse},
 	{Name: "device path", Requirement: reqService, Completion: doneResponse},
@@ -127,6 +132,7 @@ var firstWord = map[string]string{"s": "send", "r": "recv", "h": "history", "-h"
 // groupUsage is printed when a group has no valid subcommand.
 var groupUsage = map[string]string{
 	"daemon":  formatUsageLine(daemonUsage),
+	"service": formatUsageLine(autostartUsage),
 	"channel": formatUsageLine(channelUsage),
 	"device":  formatUsageLine(deviceUsage),
 	"dev":     formatUsageLine(devUsage),
@@ -169,7 +175,7 @@ func classify(cmd string, args []string) (leaf, []string, error) {
 		return l, words[n:], nil
 	}
 	switch cmd {
-	case "daemon", "history", "channel", "device", "dev":
+	case "daemon", "service", "history", "channel", "device", "dev":
 		if len(args) == 0 {
 			return leaf{}, nil, usageError(groupUsage[cmd])
 		}
@@ -232,6 +238,7 @@ var helpGroups = []helpGroup{
 			{"init", "Initialize a profile for first use"},
 			{"status", "Show profile, daemon, and peer status"},
 			{"daemon", "Start, stop, and inspect the background service"},
+			{"service", "Manage background service startup at user login"},
 		},
 	},
 	{
@@ -245,6 +252,7 @@ var helpGroups = []helpGroup{
 	{
 		Title: "Devices & Extensions",
 		Items: []helpItem{
+			{"pair", "Pair another device interactively (code, QR, ticket, or pending)"},
 			{"device", "Pair, approve, and manage devices"},
 			{"config", "View and update settings"},
 			{"plugin", "Install and manage plugins"},
@@ -283,7 +291,7 @@ func usageText() string {
 	b.WriteString("  unic init                          Initialize default profile\n")
 	b.WriteString("  unic daemon start                  Keep syncing in the background\n")
 	b.WriteString("  unic send \"hello\"                  Share once with a 6-digit code\n")
-	b.WriteString("  unic device add                    Pair another device\n")
+	b.WriteString("  unic pair                          Pair another device interactively\n")
 	b.WriteString("\nRun `unic <command> --help` for details, or `unic help exit-codes` for exit codes.\n")
 	return b.String()
 }

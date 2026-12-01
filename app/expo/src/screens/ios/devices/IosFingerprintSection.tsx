@@ -38,7 +38,7 @@ export interface IosFingerprintSectionProps {
 
 /**
  * Native SwiftUI fingerprint verification section for iOS sheets:
- * hosts the 5-feature pixel cat via RNHostView and expands the full 8-group
+ * hosts the pixel cat via RNHostView and expands the full eight-group
  * monospaced fingerprint on demand.
  */
 export function IosFingerprintSection({

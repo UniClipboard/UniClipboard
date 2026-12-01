@@ -11,6 +11,7 @@ paths:
   - internal/releaseinfo
   - internal/servicelifecycle
   - internal/servicelaunch
+  - internal/serviceautostart
   - app/desktop/internal/lifecycle
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
@@ -27,7 +28,6 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: 41cad4c46ebef1fb7c808f5dd935d220ab54bb8c
 ---
 # Headless service and desktop integration
 
@@ -83,6 +83,8 @@ A manual no-argument Desktop launch always opens or activates the GUI. In normal
 
 ## Command surface and temporary transfer
 
+`unic service enable|status|disable` manages the selected profile's user login entry for standalone `unicd`. It uses a macOS LaunchAgent, a Linux systemd user service, or a Windows Task Scheduler logon task. The entry stores the absolute installed executable and canonical profile directory. Enabling requires an initialized profile, a valid configuration and the profile's default socket. CLI and Desktop share the initialization receipt. A pending first import blocks login startup until the profile is initialized. An optional import pending after initialization preserves admission. Enabling and disabling apply to future logins. Status reports registration, enablement, the target executable and current service health separately. See [CLI login startup](../../app/service/README.md#login-startup).
+
 The CLI is organized by user intent with grouped top-level help, uniform per-command `-h`/`--help`, and global flags `-p`/`--profile NAME` and `--json`. `unic init` initializes a profile for first use. `unic daemon start|stop|restart|status|logs` manages a standalone background `unicd`. `unic status` probes the active profile read-only without launching a temporary service. `unic send` (`s`) and `unic recv` (`r`) move content. `unic history` (`h`) browses it. `unic device` holds pairing, trust, renaming, and suggestions. `unic channel` manages external clipboard channels. `unic cloud` manages UniClipboard Cloud account sign-in (`login`/`status`/`logout`). `unic profile`, `unic doctor`, `unic completion`, `unic config`, `unic plugin`, `unic migrate`, and `unic dev` provide profile, diagnostic, shell-completion, and management operations. Old command names are removed without aliases.
 
 `send --to all|DEVICE` goes through the normal sync path. `CommitRequest.DeviceIDs` limits the send to named paired devices; unknown, repeated or empty selections are `invalid_argument`. Only peer-session backends honor it.
@@ -115,7 +117,8 @@ Acquisition shares one profile transition lock (`service-transition.lock`) with 
 Desktop startup refuses a CLI-temporary generation and leaves its clients running. It never promotes or replaces that generation. Retry after the command retires its temporary service.
 
 Commands that start a paired-device send observe only their own Engine operation and report `success`, `partial`, `failed`, `superseded`, `timeout`, `interrupted` or `none`. An operation-query error returns a command error without a send report; it does not prove that the local commit failed.
-Pairing approval, `device add` without an argument, and `dev logs level --for` hold a temporary generation for a bounded, announced window.
+Interactive `pair`, `device add` (issuer, code joiner, or ticket joiner), and 0–1 argument `device approve` hold their service lease through code wait, fingerprint review, and the connection wait. After local approval, the CLI waits for a connection for up to two minutes under either service lifetime. The last lease release stops a temporary service. A persistent service remains available for later sync.
+Noninteractive joins use manual approval. A waiting temporary service can accept local approval through a second terminal. Noninteractive `device add` without an argument and `dev logs level --for` each hold a temporary generation for an announced window.
 Exact DTOs, budgets and exit codes are in the [local service contract](../contracts/local-service-contract.md#service-lifecycle).
 
 ## First CLI use
@@ -194,6 +197,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |
 | `internal/servicelifecycle` | Generation, lifetime mode, usage leases and owner EOF detection |
 | `internal/servicelaunch` | Sibling resolution, transition lock, detached process setup and readiness wait shared by launchers |
+| `internal/serviceautostart` | Profile-scoped user login registration and OS status |
 | `app/service/cmd/unic/session.go` | CLI service acquisition, launch, release and lazy request transport |
 | `app/service/cmd/unic/requirements.go` | Leaf command requirement catalog, word aliases and help |
 | `app/service/internal/host/transfer.go` | Temporary transfer: offer, pull, ticket resolution, placement into the received pipeline |
@@ -232,7 +236,7 @@ CLI lifecycle acceptance gaps:
 See the [lifecycle execution receipt](../exec/0021-cli-on-demand-service-lifecycle.md).
 The local submission cache also hashes only the snapshot, so changing `device_ids` under the same request ID returns the original result instead of a conflict.
 
-The front-matter `verified` marker names committed source checked against this page; it does not extend platform acceptance.
+The [documentation review](README.md#verification) covers the tracked source. Platform acceptance remains limited to the scenarios listed above.
 Historical process evidence retains its original source/binary identity. The latest documentation audit does not establish a new process acceptance result.
 
 ## Desktop view
@@ -244,16 +248,20 @@ The live binding and acceptance boundary are described in [repository overview](
 ## Desktop startup settings
 
 The shared `config.toml` has a `[desktop]` section. Engine does not consume it.
-`language = "zh-CN"` selects the default desktop language. Supported alternatives are `en`, `ja`, `pt-BR` and `ru`. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
+An unset `desktop.language` uses the OS language preferences. An explicit supported language overrides them. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
 `mode = "normal"` is the default. A manual no-argument launch always opens or activates the GUI in either mode. `unic-desktop --background` selects the background entry. Normal mode retains tray, the windowless quick-panel role and unicd. Lightweight mode retains only unicd. At login, normal mode uses `desktop.start_in_background`. True omits the GUI, while false opens it. Lightweight login startup always keeps only unicd. Fresh or pending setup always opens the GUI first and cannot be bypassed by mode or background entry. `desktop.start_in_background` applies only to normal-mode login startup and never suppresses manual activation. Explicit `--background` always overrides it for that launch.
 
 The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and Quick Panel processes and retains the service. The Update role can keep its window open across either GUI close. The normal tray prepares the Quick Panel process asynchronously. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
 
+A user-initiated lightweight window close opens a confirmation unless the profile has suppressed it. The confirmation can save the suppression and close the window, or switch back to normal mode and keep the window open. Use **Stop service & quit** in settings or `unic daemon stop` to stop the background service explicitly.
+
 `unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
-The launcher resolves `unicd` beside its executable. A profile transition lock serializes service acquisition. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service, the tray starts `unicd --desktop-owned`, verifies PID, directory and ownership mode, and retains the exclusive stdin lifetime pipe. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
+The launcher resolves `unicd` beside its executable. The profile transition lock serializes service acquisition by Desktop, CLI commands and the CLI login entry. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service and an enabled CLI login entry, Desktop starts standalone `unicd`. The CLI login entry then reuses that generation if it starts later. Otherwise Desktop starts `unicd --desktop-owned` and retains the exclusive stdin lifetime pipe. The launcher verifies PID, directory and ownership mode. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 
 Lightweight GUI close transfers a tray-owned service to standalone ownership without restarting it. The tray writes the strict release command and closes its exclusive owner pipe. The service requires the exact command followed by EOF before changing ownership; ordinary EOF still cancels a desktop-owned service. The tray uses existing `GET /v1/service` to confirm the same generation, PID and directory now report `standalone`. It then drops its owned-service handle. An uncertain acknowledgement is resolved by querying that generation, never by stopping or restarting the service. A previously borrowed standalone service needs no transfer.
+
+Desktop also releases the owned generation on exit if CLI login startup was enabled while the desktop service was running.
 
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix endpoints are owner-only sockets in a private per-user runtime directory. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 

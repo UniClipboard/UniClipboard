@@ -9,6 +9,7 @@ import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage'
 import { iosAccentColor } from '@/theme/iosDesignTokens';
 import { SettingsScreenContent } from './settings/SettingsScreenContent';
 import { AboutPage } from './settings/ios/AboutPage';
+import { AccountPage } from './settings/ios/AccountPage';
 import { ClipboardAccessPage } from './settings/ios/ClipboardAccessPage';
 import { ClipboardSettingsGuideSheet } from './settings/ios/ClipboardSettingsGuideSheet';
 import { DiagnosticsPage } from './settings/ios/DiagnosticsPage';
@@ -45,6 +46,10 @@ export function SettingsScreen() {
     setPath((current) => [...current, page]);
   }, []);
 
+  const popSubPage = useCallback(() => {
+    setPath((current) => (current.length > 0 ? current.slice(0, -1) : current));
+  }, []);
+
   if (mode === 'unavailable') {
     return <SettingsScreenContent page="root" />;
   }
@@ -55,6 +60,9 @@ export function SettingsScreen() {
         <IosPageChromeProvider value={NAVIGATION_CHROME}>
           <NavigationStack path={path} onPathChange={setPath}>
             <SettingsRootPage onNavigate={openSubPage} />
+            <NavigationDestination value="account">
+              <AccountPage onClose={popSubPage} />
+            </NavigationDestination>
             <NavigationDestination value="sync">
               <SyncPage onEdit={setFieldEdit} />
             </NavigationDestination>

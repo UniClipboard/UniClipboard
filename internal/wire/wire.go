@@ -172,6 +172,7 @@ type PartMeta struct {
 
 // Clip announces a clipboard change made on Origin.
 type Clip struct {
+	Hedged            bool                   `json:"hedged,omitempty"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	TraceParent       string                 `json:"traceparent,omitempty"`
 	T                 string                 `json:"t"` // "clip"
@@ -300,6 +301,10 @@ func (c *Conn) SendApplicationStream(id, origin string, ts int64, hash string, p
 // changing body framing, hashes or wire version.
 func (c *Conn) SendClipStream(id, origin string, ts int64, hash string, parts []OutPart, app *sourceapp.Application, traceParent string, obs *BodyObservation) error {
 	m := Clip{SourceApplication: app.Clone(), TraceParent: SanitizeTraceParent(traceParent), T: "clip", ID: id, Origin: origin, TS: ts, Hash: hash}
+	return c.SendClip(m, parts, obs)
+}
+
+func (c *Conn) SendClip(m Clip, parts []OutPart, obs *BodyObservation) error {
 	for _, p := range parts {
 		m.Parts = append(m.Parts, PartMeta{Kind: p.Kind, Name: p.Name, Size: p.Size})
 	}

@@ -14,7 +14,7 @@ Core Engine and UI-free CLI/service programs must not acquire either UI dependen
 
 The sole BoardUI source reference is official MIT export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. Actual source takes precedence over stale comments or newer skill recipes. Source-derived code/resources retain the BoardUI MIT notice. Embedded Inter 4.1 retains OFL 1.1. Functional Remix assets retain their independent license.
 
-The [public source lock](../../app/desktop/boardui/assets/source-lock.json) binds source files, exact reference compiler dependencies, font, generated resource counts and helper glyph hashes. The current generated resource set contains 111 semantic/accent colors per scheme, 52 complete typography styles and source geometry/motion. The [application icon lock](../../app/desktop/internal/desktopkit/icons-source.json) separately binds its finite 51-glyph Remix 4.9.0 vocabulary. The public helper-glyph set remains separate. Neither cache uses transient widget/row IDs.
+The [public source lock](../../app/desktop/boardui/assets/source-lock.json) binds source files, exact reference compiler dependencies, font, generated resource counts and helper glyph hashes. The current generated resource set contains 111 semantic/accent colors per scheme, 52 complete typography styles and source geometry/motion. The [application icon lock](../../app/desktop/internal/desktopkit/icons-source.json) separately binds its finite Remix 4.9.0 vocabulary. The public helper-glyph set remains separate. Neither cache uses transient widget/row IDs.
 
 The repository root license remains AGPL-3.0. Upstream MIT, OFL and Remix notices retain their independent scope; this work does not relicense existing repository code. No Pro implementation or source-unverified newer component is implied by catalogue metadata. Required new resources must be inspected/generated from lawful fixed source rather than silently approximated or fetched from restricted endpoints.
 
@@ -81,8 +81,15 @@ mode) paired with primary ink and an accent leading icon, keeping tag swatches
 legible and remaining distinct from the neutral hover wash. A symmetric 12-DIP
 leading margin and 12-DIP trailing scrollbar lane keep the 4-DIP translucent
 overlay indicator clear of row content and align the 28-DIP quiet chrome toggle
-with the navigation grid. Footer actions stay fixed outside the scroll viewport. An optional announcement
-slot sits directly above the footer divider on the same 12-DIP horizontal grid
+with the navigation grid. The main Desktop shell pairs a 52-DIP vertical Activity Rail beside the
+198-DIP contextual `SidebarNav` inside the unified 250-DIP sidebar surface,
+separated by an inset 1-DIP hairline below the top window caption band.
+The Activity Rail places History, Devices, and Plugins at the top and pins
+Settings at the bottom, keeping workspace switching fixed outside the scroll
+viewport and preserving localized accessible labels, tooltips, and corner
+badges (pending device approvals, plugin updates, and settings warnings).
+An optional announcement slot sits at the bottom of the contextual sidebar on
+the same horizontal grid
 and collapses to zero height when unmounted; it displays active FlareRelease
 `/announcements` notices (opening `actionUrl` directly when present or a compact
 detail Sheet otherwise, with per-profile dismissed IDs persisted in

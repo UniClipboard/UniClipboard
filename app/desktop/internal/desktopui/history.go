@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
 func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
@@ -53,22 +52,13 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		}
 		devices = append(devices, d.sidebarDeviceItem(v))
 	}
-	var overrides map[string][]string
-	if d.live != nil {
-		overrides = d.live.config.Config.Desktop.Shortcuts
-	}
-	manageItem := desktopkit.SidebarNavItem{ID: "manage", Label: d.tr("管理设备…"), Icon: desktopkit.IconDevices}
-	if n := len(d.pending); n > 0 {
-		manageItem.Badge = fmt.Sprint(n)
-		manageItem.BadgeTone = desktopkit.StatusCritical
-	}
 	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconSettings}},
 	}, Announcement: func() desktopkit.AnnouncementResult {
 		return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-	}, Footer: []desktopkit.SidebarNavItem{manageItem, {ID: "settings", Label: d.tr("设置…"), Icon: desktopkit.IconSettings, ShortcutHint: shortcutHint(overrides, desktopkeys.Settings)}}}).Grow(1)
+	}}).Grow(1)
 	cmd, section := d.nav.Command()
 	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
@@ -77,16 +67,13 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 	if d.nav.Changed() || manageDevices {
 		d.notice = ""
 		switch {
-		case manageDevices || d.nav.Value == "manage":
+		case manageDevices:
 			if d.live != nil && len(d.pending) > 0 {
 				d.openPendingDevice("")
 			} else {
 				d.page = "devices"
 				d.nav.Value = "all"
 			}
-		case d.nav.Value == "settings":
-			d.page = "settings"
-			d.nav.Value = "all"
 		case strings.HasPrefix(d.nav.Value, "tag:"):
 			d.tag, d.source = strings.TrimPrefix(d.nav.Value, "tag:"), ""
 		case strings.HasPrefix(d.nav.Value, "device:"):
@@ -125,18 +112,6 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 }
 
 func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
-	if d.live != nil && d.live.sendCancel != nil {
-		labels := map[string]string{"scanning": "正在扫描目录…", "preparing": "正在准备目录…", "processing": "正在提交…", "sending": "正在发送…"}
-		label := labels[d.live.sendStage]
-		if label == "" {
-			label = "正在准备发送…"
-		}
-		k.Text(c, d.tr(label), desktopkit.TextProps{})
-		if k.Button(c.Key("cancel-send"), d.tr("取消发送"), desktopkit.ButtonProps{}).Clicked() {
-			d.live.sendCancel()
-		}
-	}
-
 	items := d.filtered()
 	if d.current() == nil || (d.live == nil && !slices.ContainsFunc(items, func(v entry) bool { return v.id == d.selected })) {
 		d.selectEntry("")
@@ -200,6 +175,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
 		ToolbarLabel:   d.tr("工具栏"),
 		ToolbarLoading: d.live != nil && d.live.showForegroundLoading(),
+		SidebarRail:    func() { d.activityRail(c, k) },
 		Sidebar:        func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
 		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: sidebarBadge, DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),
 		DrawerOpen:       gridDrawerOpen,
@@ -935,6 +911,24 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					card.LinkImageDrawOver = bitmapDrawOver(v.linkPreview.thumbnail)
 				}
 			}
+			if v.verificationCode != "" {
+				card.KindLabel = d.tr("验证码")
+				card.VerificationCode = v.verificationCode
+			}
+			if v.colorPreview != nil {
+				swatch := displayColor(*v.colorPreview)
+				card.ColorSwatch = &swatch
+				card.Title, card.Text = v.colorPreview.Hex(), v.colorPreview.Hex()
+				card.KindLabel = d.tr("颜色")
+			}
+			if v.jsonPreview != nil {
+				card.Title, card.Text = d.jsonPreviewTitle(*v.jsonPreview), ""
+				card.KindLabel = "JSON"
+			}
+			if v.qrPreview != "" {
+				card.Title = d.qrPreviewTitle(v.qrPreview)
+				card.Meta = card.Title + " · " + meta
+			}
 			cards = append(cards, card)
 		}
 		k.GroupedGrid(c.Key("grid"), &d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu}).Grow(1).MinHeight(0)
@@ -954,6 +948,19 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					excerpt = rawURL
 				}
 			}
+			if v.verificationCode != "" {
+				title = v.verificationCode
+				excerpt = listRowExcerpt(v, title)
+			}
+			if v.colorPreview != nil {
+				title, excerpt = v.colorPreview.Hex(), ""
+			}
+			if v.jsonPreview != nil {
+				title, excerpt = d.jsonPreviewTitle(*v.jsonPreview), ""
+			}
+			if v.qrPreview != "" {
+				title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
+			}
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			sourceIcon := d.syncPluginImage(v.sourceBackendID)
@@ -964,6 +971,12 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				meta = v.sourceAppName + " · " + meta
 			} else if v.size != "" {
 				meta += " · " + v.size
+			}
+			if v.verificationCode != "" {
+				meta = d.tr("验证码") + " · " + meta
+			}
+			if v.colorPreview != nil {
+				meta = d.tr("颜色") + " · " + meta
 			}
 			var rowTags []desktopkit.GridTag
 			for _, name := range v.tags {
@@ -978,6 +991,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				Subtitle:      sourceName + " · " + shortTime,
 				Highlight:     d.historyHighlightTerms(v),
 				CardRow:       true,
+				Monospace:     v.verificationCode != "" || v.colorPreview != nil,
 				Excerpt:       excerpt,
 				ExcerptKind:   v.kind,
 				Time:          shortTime,
@@ -995,6 +1009,10 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					d.list.Select(entryItem.id)
 					d.useEntry()
 				},
+			}
+			if v.colorPreview != nil {
+				swatch := displayColor(*v.colorPreview)
+				row.ColorSwatch = &swatch
 			}
 			if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(entryItem)) {
 				img := d.entryImage(entryItem)
@@ -1234,9 +1252,17 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					kind = desktopkit.PreviewImage
 				}
 				loadingPreviewText, useLoadingPreviewText := d.previewTextWhileLoading(*v)
-				if v.linkPreview != nil {
+				previewPal := detailPreviewPalette(k, false, true)
+				switch {
+				case v.verificationCode != "":
+					d.renderVerificationCode(c, k, *v, highlightTerms, previewPal)
+				case v.colorPreview != nil:
+					d.renderColorPreview(c, k, *v, *v.colorPreview, previewPal)
+				case v.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *v, previewPal)
+				case v.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
-				} else {
+				default:
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
 						if v.kind == desktopkit.KindFile {
@@ -1319,6 +1345,9 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 							OnDark:    isCode,
 						}).Padding(24).FillWidth()
 					})
+				}
+				if v.qrPreview != "" {
+					d.renderQRPreview(c, k, v.qrPreview, previewPal)
 				}
 				// 3-column compact facts strip matching the D1-b drawer.
 				sizeVal := v.size
@@ -1515,9 +1544,17 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 
 				// Semantic content preview.
 				drawerLoadingText, useDrawerLoadingText := d.previewTextWhileLoading(*item)
-				if item.linkPreview != nil {
+				drawerPreviewPal := detailPreviewPalette(k, true, interactive)
+				switch {
+				case item.verificationCode != "":
+					d.renderVerificationCode(c, k, *item, drawerHighlights, drawerPreviewPal)
+				case item.colorPreview != nil:
+					d.renderColorPreview(c, k, *item, *item.colorPreview, drawerPreviewPal)
+				case item.jsonPreview != nil:
+					d.renderJSONPreview(c, k, *item, drawerPreviewPal)
+				case item.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
-				} else {
+				default:
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {
 						kind = desktopkit.PreviewCode
@@ -1609,6 +1646,9 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 							OnDark:    isCode,
 						}).Padding(18).FillWidth()
 					})
+				}
+				if item.qrPreview != "" {
+					d.renderQRPreview(c, k, item.qrPreview, drawerPreviewPal)
 				}
 
 				// 3-column compact facts strip.
@@ -1786,7 +1826,9 @@ func (d *viewState) sendMenuItems() []desktopkit.MenuEntry {
 
 func (d *viewState) sendTo(target string) {
 	if d.live != nil {
-		d.startHistorySend(target)
+		if v := d.current(); v != nil {
+			d.startHistorySend(v.id, target, "", engine.Operation{})
+		}
 		return
 	}
 	name := d.sourceName(target)
@@ -1873,26 +1915,48 @@ func (d *viewState) historyHighlightTerms(v entry) []string {
 	return out
 }
 
-func (d *viewState) startHistorySend(target string) {
+func (d *viewState) startHistorySend(id, target, retryItem string, previous engine.Operation) {
 	l := d.live
-	v := d.current()
-	if v == nil || l.sendCancel != nil {
+	if l.sendCancel != nil {
 		return
 	}
-	id := v.id
+	var devices []string
+	if target == "all" {
+		for _, peer := range d.devices {
+			if peer.id != "local" {
+				devices = append(devices, peer.id)
+			}
+		}
+		if len(devices) == 0 {
+			return
+		}
+	} else {
+		devices = []string{target}
+	}
 	request := newRequestID()
 	ctx, cancel := context.WithCancel(l.ctx)
 	l.sendCancel = cancel
-	l.sendStage = "scanning"
-	var devices []string
-	if target != "all" {
-		devices = []string{target}
+	l.sendRequest = engine.RequestID(request)
+	l.sendRetryItem = retryItem
+	if retryItem != "" {
+		if l.retryTargets == nil {
+			l.retryTargets = make(map[engine.RequestID]historyRetry)
+		}
+		ancestors := l.retryTargets[previous.RequestID].sources
+		l.retryTargets[l.sendRequest] = historyRetry{
+			targets: slices.Clone(previous.Targets),
+			sources: append(slices.Clone(ancestors), previous.ID),
+		}
 	}
 	go func() {
 		defer cancel()
 		progress := func(stage string) {
 			select {
-			case l.results <- func() { l.sendStage = stage }:
+			case l.results <- func() {
+				if !l.sendCancelling {
+					l.sendStage = stage
+				}
+			}:
 				l.wake()
 			case <-l.ctx.Done():
 			}
@@ -1906,6 +1970,7 @@ func (d *viewState) startHistorySend(target string) {
 		}
 		if err == nil && out.OperationID != "" {
 			progress("sending")
+			l.markOperationsDirty()
 			for {
 				op, e := l.client.Operation(ctx, string(out.OperationID))
 				if e != nil {
@@ -1913,9 +1978,6 @@ func (d *viewState) startHistorySend(target string) {
 					break
 				}
 				if op.Done() {
-					if op.Outcome != engine.OutcomeSuccess {
-						err = fmt.Errorf("send incomplete")
-					}
 					break
 				}
 				select {
@@ -1928,25 +1990,39 @@ func (d *viewState) startHistorySend(target string) {
 				}
 			}
 		}
-		if ctx.Err() != nil {
+		cancelled := ctx.Err() != nil
+		if cancelled {
 			stop, end := context.WithTimeout(context.Background(), 3*time.Second)
 			_ = l.client.CancelSubmission(stop, request)
 			end()
 		}
-		resultErr := err
 		select {
 		case l.results <- func() {
 			l.sendCancel = nil
-			l.sendStage = ""
+			l.sendRequest = ""
+			l.sendRetryItem, l.sendStage = "", ""
+			l.sendCancelling = false
 			l.nextRefresh = time.Time{}
-			if resultErr != nil {
-				l.message = "发送未完成。请检查设备连接和源目录。"
-				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			} else if out.SyncDisposition != engine.SyncQueued {
-				l.message = "内容已保存，但未发送。请检查同步设置和设备连接。"
-				d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			} else {
-				d.notice = "发送完成"
+			l.markOperationsDirty()
+			if retry, ok := l.retryTargets[engine.RequestID(request)]; ok {
+				if out.OperationID == "" {
+					delete(l.retryTargets, engine.RequestID(request))
+				} else {
+					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)
+					l.retryTargets[engine.RequestID(request)] = retry
+				}
+			}
+			if cancelled {
+				return
+			}
+			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
+			switch {
+			case err != nil || out.SyncDisposition == engine.SyncFailed:
+				d.toastError(d.tr("发送失败"), opts)
+			case out.SyncDisposition == engine.SyncDisabled:
+				d.toastWarning(d.tr("同步已暂停"), opts)
+			case out.SyncDisposition != engine.SyncQueued:
+				d.toastWarning(d.tr("发送失败"), opts)
 			}
 		}:
 			l.wake()

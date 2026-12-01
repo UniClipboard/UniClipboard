@@ -30,30 +30,32 @@ unic recv 482913       # 也可以粘贴链接
 <Steps>
 <Step>
 
-在设备 A 上显示配对码（命令会在一段有限时间内保持服务运行，并在 stderr 提示）：
+在设备 A 的终端中运行 `unic pair`（或 `unic device add`），回车默认生成 6 位配对码与紧凑终端二维码（手机端可直接扫码；如需关闭二维码可加 `--no-qr`）：
 
 ```sh
-unic device add
+unic pair
 ```
 
 </Step>
 <Step>
 
-在设备 B 上输入该码（或设备地址）：
+在设备 B 上输入该 6 位码（或用手机扫码、或粘贴 `unic-pair:` 完整票据）：
 
 ```sh
-unic device add 123456
+unic pair 123456
 ```
 
 </Step>
 <Step>
 
-通过配对码进来的设备总是需要用户批准。查看待批准设备，并核对对方显示的指纹后批准：
+两端终端都会**原地自动切换**到指纹核验卡片，展示完整 8 组十六进制指纹。确认两台设备显示的指纹完全一致后，在两端各自输入 `y` 批准（也可输入 `r` 拒绝或 `n`/回车稍后处理），命令会等待连通后退出：
 
 ```sh
-unic device list
-unic device approve <id> '<对方设备上显示的指纹>'
+# 若稍后再处理待审批请求，在终端直接运行即可交互审批：
+unic device approve
 ```
+
+非交互环境（脚本或 `--json`）仍支持 `unic device list` 配合 `unic device approve <id> '<对方设备上显示的指纹>'`。
 
 </Step>
 </Steps>

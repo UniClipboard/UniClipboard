@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
 type entry struct {
@@ -36,7 +37,12 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
-	linkPreviewRevision                 uint64
+	verificationCandidate               builtinpreview.VerificationCodeRange
+	verificationCode                    string
+	colorPreview                        *builtinpreview.RGBColor
+	jsonPreview                         *builtinpreview.JSONSummary
+	qrPreview                           string
+	previewRevision                     uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
@@ -177,6 +183,7 @@ type deviceCandidate struct {
 }
 
 type viewState struct {
+	jsonDetail      jsonDetailState
 	colors          *boardui.ColorTheme
 	toolbarLeading  func(*ui.Context)
 	toolbarTrailing func(*ui.Context)
@@ -212,6 +219,7 @@ type viewState struct {
 	pendingCountChanged                                                   func(int)
 	lastPendingCount                                                      int
 	openURL                                                               func(string) error
+	copyText                                                              func(string) error
 	openQuickPanel                                                        func()
 	announcement                                                          announcementState
 	lightweightClose                                                      lightweightCloseState
@@ -220,7 +228,7 @@ type viewState struct {
 	tagManager                                                            tagManagerState
 	search                                                                historySearchState
 	page, theme, query, kind, source, tag, timeRange, layout              string
-	nav, settings                                                         desktopkit.NavState
+	rail, nav, settings, pluginsNav, devicesNav                           desktopkit.NavState
 	list                                                                  desktopkit.ListState
 	deviceList                                                            desktopkit.SourceState
 	entries                                                               []entry
@@ -295,7 +303,18 @@ func (d *viewState) view(c *ui.Context) {
 				// A narrow sidebar drawer owns Escape before page navigation.
 				c.OnShortcut(0, ui.KeyEscape, func() { d.page = "history" })
 			}
-			if d.page == "devices" {
+			if d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen && (!d.compact || d.sidebarHidden) {
+				c.OnShortcut(0, ui.KeyEscape, func() {
+					if d.pluginSettings.id != "" {
+						d.pluginSettings.id = ""
+						d.pluginSettings.form = nil
+						d.pluginSettings.channelPair = weTypePairing{}
+						return
+					}
+					d.page = "history"
+				})
+			}
+			if d.page == "devices" && (!d.compact || d.sidebarHidden) {
 				singlePane := w < desktopkit.SinglePaneWidth
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {
 					if c.ShortcutRepeated() {
@@ -310,6 +329,8 @@ func (d *viewState) view(c *ui.Context) {
 			d.history(c, k)
 		case "devices":
 			d.devicesPage(c, k)
+		case "plugins":
+			d.pluginsPage(c, k)
 		case "settings":
 			d.settingsPage(c, k)
 		case "quick-panel":

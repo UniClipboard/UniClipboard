@@ -24,6 +24,9 @@ paths:
   - engine/pipeline.go
   - engine/types.go
   - engine/peersend.go
+  - engine/hedge_send.go
+  - engine/hedge_receive.go
+  - internal/wire/hedge.go
   - engine/relay.go
   - engine/pluginbackend.go
   - engine/product_events.go
@@ -55,9 +58,9 @@ paths:
   - internal/sqldb
   - plugins/examples/texttools
   - internal/plugins/builtinclassify
+  - internal/plugins/builtinpreview
   - internal/plugins/builtinsecurity
   - plugin/tags.go
-verified: cc6be798399462bc1223e4054b9bf35368135410
 ---
 # Clipboard pipeline and local history
 
@@ -88,7 +91,10 @@ defines the size and format bounds.
 - **Built-in session publication**: The session backend serializes session election, the Engine `connected` callback and local session registration with send-session lookup. A send dispatched while the callback returns waits for registration instead of failing because its newly published session is not yet in the backend map. The publication lock is released before send authorization and body I/O; the backend state mutex is never held across the authority callback. This adds no retry or replay. See the [readiness-race receipt](../exec/tailcat-connected-publication.md).
 - **Half-open session recovery**. A returning device with a [newer authenticated runtime generation](../contracts/identity-protocol.md#authenticated-runtime-generation) can replace its old session immediately. For equal or unavailable generations, if the new connection would lose the session election, the backend probes the preferred session outside the publication lock. It runs at most one election probe at a time for that session. A responsive session or a transfer with recent I/O progress keeps its priority. If the old session closes, the backend waits for its Engine disconnect event and reruns the election.
 - **Tailcat reconnect**. Concurrent dials and open connections to the same address share one Tailcat client. The transport derives a distinct node key for each target address from the saved client key. Independent clients can receive packets through the same DERP relay without competing for a node key. When the last user releases a client, the transport closes it. A later dial creates a new client with the same target-specific key, which prevents repeated registrations from adding duplicate peers to the listener. The listener uses its saved identity, and the Engine authenticates the peer through the existing device binding.
+- **Small online Relay recovery**. When both peers negotiate the capability and Relay is enabled, the Engine starts P2P for a bounded single text or PNG representation. Recoverable failure or a bounded wait can start one presigned Relay reservation. A consumed byte offset on the current authenticated session can defer a PNG hedge. Only a receive commit confirms delivery. Verified completion cancels the other route and requests cleanup for its Relay reservation. A storage-only outcome stays distinct. Older peers, offline deliveries and files keep their existing routing. [Small online delivery contract](../contracts/hybrid-relay-contract.md#44-small-online-deliveries-with-releasable-relay-quota)
+- **Relay reservation cancellation**. The Engine sends explicit sender cancellation for an online reservation even when the create response is lost. The Worker can fence a delayed create or finalize an existing reservation. A confirmed cancellation does not itself report a refund. The Worker retains committed ciphertext charges and retries pending accounting and object cleanup.
 - **Hybrid relay handoff**. Engine keeps the HTTP upload running during a single P2P probe. It prefers a missing chunk that has neither been uploaded nor started over HTTP, then a missing chunk that has yet to complete its HTTP upload. Within each group it prefers the largest chunk so the probe better represents the remaining transfer. The receiver must record the probe chunk before Engine can use its timing to decide whether to switch. When a terminal Relay failure falls back to P2P recovery, Engine performs bounded retries on transient unavailable offer errors while waiting for a live handoff session. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#51-切换触发条件与-p2p-探测验证0040).
+- **Short-text Relay delivery**. Eligible single-chunk text can travel as bounded ciphertext through Relay when the receiver has a compatible live subscription. The receiver feeds the chunk through the same receive assembly. Relay can select presigned object storage when inline delivery is unavailable. See the [inline delivery contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
 - **Receive**: Admission checks part sizes, policy, deduplication and storage before body delivery. Processing sees only accepted parts. An empty filtered result is dropped without successful deduplication. Received content is never forwarded. Reserve a Received slot before writing history and successful deduplication. The final publication rechecks lifecycle, sync policy and source authorization. Failure removes the new history and deduplication record.
 - **Temporary receive**: `AdmitTransfer` reserves the shared receive path under backend `unic.transfer` and pseudo-channel `transfer`. It creates no stored device or channel. Ephemeral receipts bypass device/channel authorization, but still require active lifecycle, enabled sync, receive policy and storage admission. They use origin `external`, run received processors and do not request automatic clipboard application.
 - **Use**: `BeginApply` and `BeginApplyHistory` apply content without a new commit. History tickets freeze the stored origin classification for `history_applied`; the event requires successful application with `UserRestore=true`. Desktop can call `SyncRestoredHistory` after explicit restore when `sync.on_restore` is enabled. Action-result application remains local. See [desktop runtime](desktop-runtime.md).
@@ -156,6 +162,7 @@ import, and it does not change clean-install or Desktop policy.
 - Stop/suspend and commit are ordered by `commitGate`; a completed lifecycle barrier prevents late commit.
 - Committed content is immutable. Tags and expiry remain editable. Delete/expiry hides records immediately while existing leases and operations remain valid.
 - Receive publication keeps history, successful deduplication and the Received slot consistent. A nonpersistent receipt still stores deduplication.
+- A small shared delivery binds both receive claims to the authenticated sender, one transfer ID and one immutable view. Either claim can commit after full validation. Release is route-specific. A bounded outcome query on an authorized successor connection can recover an existing receipt.
 - Zero-byte representations are invalid. A nonempty set of zero-byte regular files is valid.
 - History and Received hold independent content references. History and `MaxStoredBytes` share storage accounting; external file references account for zero owned bytes.
 - Events, logs, errors and submission results contain no content, paths, filenames or raw plugin errors.
@@ -203,6 +210,7 @@ See [observability](observability.md) and its [contract](../contracts/observabil
 | `engine/history.go`, `history_types.go`, `history_sync.go`, `restore.go` | History API, source classification, sync summaries and restore sending |
 | `engine/history_cleanup.go`, `file_cache.go`, `history_import.go` | Cleanup eligibility, managed-file ownership and import |
 | `engine/observers.go` | Bounded read-only notification dispatch |
+| `engine/hedge_send.go`, `engine/hedge_receive.go` | Small online fallback, route ownership and durable receipt recovery |
 | `internal/store/history.go` | History and deduplication storage |
 
 Service routes live in `app/service/internal/server/`; CLI handling lives in `app/service/cmd/unic/history.go`. Shared clients and DTOs live in `internal/localapi/`.
@@ -225,13 +233,20 @@ Both normal pipeline commits and offline imports use this path. Startup can repa
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
 A case-sensitive FTS5 trigram index accelerates normalized substring matching; canonical `instr` checks decide membership. One- and two-rune terms use exact substring scans.
 Delete cascades remove search documents and their FTS postings. Query-time expiry prevents stale hits before physical cleanup.
-A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android x86-64 uses NDK-built SQLite with FTS5 and the same search connection policies.
+A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android uses NDK-built SQLite with FTS5 on both supported ABIs and keeps the same search connection policies.
 Index quota or extraction failure preserves history and reports an incomplete index for content-dependent queries. Ordinary metadata browsing remains available.
 The [search contract](../contracts/history-search-contract.md) defines the public methods and resource limits. The [execution receipt](../exec/desktop-search-implementation.md) separates process evidence from native UI acceptance.
 
 ### Asynchronous history enrichment
 
 Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
+
+Smart Preview derives local annotations for verification codes, colors, JSON and QR codes. These providers add no search documents or tags and make no network requests. The Smart Preview master setting controls new enrichment. The web link provider requires the link tag and its own enabled setting.
+
+- Verification codes use plain text of up to 1,024 bytes. The provider accepts standalone six-digit values and unambiguous sequences of four to eight ASCII digits adjacent to a supported verification label. The annotation stores only the byte range in the original text.
+- Color preview accepts complete `#RGB`, `#RRGGBB` and integer `rgb()` values. The annotation stores the three RGB channels.
+- JSON preview accepts a complete UTF-8 object or array of up to 32 KiB with unique object keys. The annotation stores the top-level kind and child count.
+- QR preview reads one PNG representation from a clipboard image of up to 8 MiB. It bounds decoded pixels to 12 Mi and stores one valid UTF-8 payload of up to 4,096 bytes in a local annotation.
 
 ## Directory references and one-shot transfer
 

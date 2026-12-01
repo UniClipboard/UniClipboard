@@ -65,3 +65,27 @@ name: Live Engine devices and diagnostics
 - assertVisible:
     id: diagnostics-export
 - takeScreenshot: live-diagnostics
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: diagnostics-export
+      - extendedWaitUntil:
+          visible: "^Unic$"
+          timeout: 30000
+      - waitForAnimationToEnd:
+          timeout: 3000
+      # Maestro matches the containing app as well as the share tile by name.
+      - tapOn:
+          point: "39%,75%"
+      - extendedWaitUntil:
+          visible:
+            id: send-close
+          timeout: 20000
+      - assertVisible: '^unic-diagnostics-.*\.zip$'
+      - takeScreenshot: live-diagnostics-send-to
+      - tapOn:
+          id: send-close
+      - assertNotVisible:
+          id: send-close

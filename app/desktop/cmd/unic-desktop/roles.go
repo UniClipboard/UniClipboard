@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -19,10 +20,12 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/app/desktop/internal/resourcereport"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
+	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 // Each role enters this function in a separate operating-system process.
@@ -124,13 +127,17 @@ type trayRuntime struct {
 	capture                 func() panelActivation
 	shortcut                func(bool) shortcutStatus
 	login                   func(bool) (bool, string)
-	checkUpdates            func()
+	checkUpdates            func(context.Context) (updateStatus, error)
 	updatePrefs             func(updatePrefsRequest) updateStatus
-	updateIdentity          *api.DesktopUpdateRequest
+	updateProbe             *desktopUpdateProbe
+	updateOwnerChanged      func()
 	testNotification        func(context.Context) error
 	quit                    func()
 	opening                 sync.Mutex
 	panelLaunch             sync.Mutex
+	startupMu               sync.Mutex
+	startup                 *desktopStartup
+	launcherHandled         atomic.Bool
 }
 
 func newTrayRuntime(ctx context.Context, cancel context.CancelFunc, settings *config.Manager) (*trayRuntime, error) {
@@ -188,17 +195,44 @@ func (r *trayRuntime) isRetiring() bool {
 	defer r.mu.Unlock()
 	return r.retiring || r.ctx.Err() != nil
 }
-func (r *trayRuntime) start(ctx context.Context, entering bool) error {
+
+type runtimeStartMode string
+
+const (
+	startNormally runtimeStartMode = ""
+	finishSetup   runtimeStartMode = "finish-setup"
+	skipMigration runtimeStartMode = "skip-migration"
+)
+
+func (r *trayRuntime) start(ctx context.Context, mode runtimeStartMode) error {
+	return r.startMeasured(ctx, mode, nil)
+}
+
+func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, startup *desktopStartup) (resultErr error) {
+	ctx, closeLog := observability.WithStartupLog(ctx, r.dir, observability.StartupTray)
+	defer closeLog()
+	endStart := observability.StartupPhase(ctx, "runtime_start")
+	defer func() { endStart(resultErr) }()
+	entering := mode != startNormally
+	endNative := observability.StartupPhase(ctx, "native_ready")
 	select {
 	case <-r.nativeReady:
+		endNative(nil)
 	case <-ctx.Done():
+		endNative(ctx.Err())
 		return ctx.Err()
 	}
+	if startup != nil {
+		startup.attempt.Phase("service")
+	}
+	endTransition := observability.StartupPhase(ctx, "runtime_transition")
 	r.runtimeMu.Lock()
 	defer r.runtimeMu.Unlock()
 	if err := ctx.Err(); err != nil {
+		endTransition(err)
 		return err
 	}
+	endTransition(nil)
 	if r.isRetiring() {
 		return desktopprocess.ErrUnavailable
 	}
@@ -217,24 +251,26 @@ func (r *trayRuntime) start(ctx context.Context, entering bool) error {
 	}
 	r.wanted = true
 	if r.adapterCancel != nil {
+		startup.serviceReady(true)
 		go r.prewarmPanel()
 		return nil
 	}
-	service, err := lifecycle.AcquireService(ctx, r.dir, r.socket, r.executable)
-	if err != nil {
-		return err
-	}
-	if entering {
-		if err = flow.Complete(); err != nil {
-			if service != nil {
-				_ = service.Stop()
-			}
+	if entering && flow.Required() {
+		if err = flow.Complete(ctx, mode == skipMigration); err != nil {
 			return err
 		}
 	}
+	benchstartup.Mark(benchstartup.ServiceStart)
+	service, err := lifecycle.AcquireService(ctx, r.dir, r.socket, r.executable, setupflow.CheckAdmission, startup.serviceReady)
+	if err != nil {
+		return err
+	}
+	benchstartup.Mark(benchstartup.ServiceReady)
 	var clipboardUnavailable bool
 	if useDaemonClipboard {
+		endClipboard := observability.StartupPhase(ctx, "clipboard_enable")
 		err := api.NewClient(r.socket).EnableDesktopClipboard(ctx)
+		endClipboard(err)
 		clipboardUnavailable = api.ReasonOf(err) == api.ReasonClipboardUnsupported
 		if err != nil && !clipboardUnavailable {
 			if service != nil {
@@ -251,9 +287,6 @@ func (r *trayRuntime) start(ctx context.Context, entering bool) error {
 		// The running tray owns macOS notifications and click-to-navigate.
 		_ = api.NewClient(r.socket).DisableDesktopNotifications(ctx)
 	}
-	if r.updateIdentity != nil {
-		registerDesktopUpdate(ctx, r.socket, *r.updateIdentity)
-	}
 	if runTrayClipboardFixture == nil {
 		close(r.adapterDone)
 	} else {
@@ -269,6 +302,9 @@ func (r *trayRuntime) start(ctx context.Context, entering bool) error {
 	r.state.SetupRequired = false
 	r.paused = false
 	r.mu.Unlock()
+	if r.checkUpdates != nil {
+		go r.registerRuntimeUpdates(adapterCtx)
+	}
 	if r.shortcut != nil {
 		go func() { state := r.shortcut(false); r.mu.Lock(); r.state.Shortcut = state; r.mu.Unlock() }()
 	}
@@ -305,6 +341,10 @@ func (r *trayRuntime) pauseAdmission() bool {
 }
 
 func (r *trayRuntime) pause(migration bool) error {
+	return r.stopRuntime(migration, (*lifecycle.Process).Stop)
+}
+
+func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Process) error) error {
 	r.runtimeMu.Lock()
 	defer r.runtimeMu.Unlock()
 	if migration && r.service == nil {
@@ -322,7 +362,7 @@ func (r *trayRuntime) pause(migration bool) error {
 	}
 	var err error
 	if r.service != nil {
-		err = r.service.Stop()
+		err = stopService(r.service)
 		r.service = nil
 	}
 	r.mu.Lock()
@@ -332,20 +372,58 @@ func (r *trayRuntime) pause(migration bool) error {
 }
 func (r *trayRuntime) openGUI(ctx context.Context) error { return r.openGUIAction(ctx, "") }
 func (r *trayRuntime) openGUIAction(ctx context.Context, action string) error {
+	started := time.Now()
+	var startup *desktopStartup
+	if action == "" || action == "main" {
+		startup = r.beginDesktopStartup(time.Since(started))
+	}
+	err := r.openGUIForStartup(ctx, action, startup)
+	if err != nil && startup != nil {
+		r.endDesktopStartup(startup, func() { startup.attempt.Finish(err) })
+	}
+	return err
+}
+func (r *trayRuntime) openGUIForStartup(ctx context.Context, action string, startup *desktopStartup) error {
 	r.opening.Lock()
 	defer r.opening.Unlock()
-	return r.openGUILocked(ctx, action)
+	return r.openGUILockedForStartup(ctx, action, startup)
 }
 func (r *trayRuntime) openGUILocked(ctx context.Context, action string) error {
+	return r.openGUILockedForStartup(ctx, action, nil)
+}
+func (r *trayRuntime) openGUILockedForStartup(ctx context.Context, action string, startup *desktopStartup) error {
 	if r.isRetiring() {
 		return desktopprocess.ErrUnavailable
 	}
-	info, err := launchDesktopRole(ctx, r.dir, r.socket, desktopprocess.GUI)
+	var extraEnv []string
+	if startup != nil {
+		startup.attempt.Phase("window")
+		extraEnv = []string{desktopStartupEnv + "=" + startup.token}
+	}
+	info, exited, err := launchDesktopRoleWithExit(ctx, r.dir, r.socket, desktopprocess.GUI, extraEnv)
 	if err != nil {
 		return err
 	}
 	quickpanel.AllowForeground(info.PID)
-	return desktopprocess.Call(ctx, r.dir, desktopprocess.GUI, "activate", action, nil)
+	if startup == nil {
+		return desktopprocess.Call(ctx, r.dir, desktopprocess.GUI, "activate", action, nil)
+	}
+	var reply desktopStartupActivationReply
+	if err := desktopprocess.Call(ctx, r.dir, desktopprocess.GUI, "activate", desktopStartupActivation{Action: action, Token: startup.token}, &reply); err != nil {
+		return err
+	}
+	if !reply.Claimed {
+		if reply.Ready {
+			startup.serviceReady(true)
+			startup.attempt.Kind("resume")
+			r.endDesktopStartup(startup, func() { startup.attempt.Finish(nil) })
+		} else {
+			r.endDesktopStartup(startup, startup.attempt.Discard)
+		}
+		return nil
+	}
+	go r.watchDesktopStartup(startup, exited)
+	return nil
 }
 func (r *trayRuntime) openPanel(ctx context.Context) error {
 	return r.openPanelAction(ctx, panelActionOpen)
@@ -481,25 +559,47 @@ func openMainFromPanel(ctx context.Context, dir, socket, action string) error {
 		return nil
 	}
 }
-func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawMessage) (any, error) {
+func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawMessage) (_ any, resultErr error) {
 	switch command {
 	case "status":
 		return r.status(), nil
 	case "startup", "background":
+		defer r.launcherHandled.Store(true)
+		var startup *desktopStartup
+		if command == "startup" {
+			var request desktopStartupRequest
+			if json.Unmarshal(raw, &request) == nil {
+				startup = r.beginDesktopStartup(request.Elapsed)
+			}
+			if startup != nil {
+				defer func() {
+					if resultErr != nil {
+						r.endDesktopStartup(startup, func() { startup.attempt.Finish(resultErr) })
+					}
+				}()
+			}
+		}
 		flow, err := setupflow.Open(r.dir)
 		if err != nil {
 			return nil, err
 		}
 		if flow.Required() {
-			return nil, r.openGUI(ctx)
+			if startup != nil {
+				startup.attempt.Kind(desktopStartupKind(flow))
+			}
+			return nil, r.openGUIForStartup(ctx, "", startup)
 		}
-		if err = r.start(ctx, false); err != nil {
+		if err = r.startMeasured(ctx, startNormally, startup); err != nil {
 			return nil, err
 		}
 		if command == "background" {
 			return nil, nil
 		}
-		return nil, r.openGUI(ctx)
+		benchstartup.Mark(benchstartup.GUIRequested)
+		return nil, r.openGUIForStartup(ctx, "", startup)
+	case "startup-update":
+		r.desktopStartupUpdate(raw)
+		return nil, nil
 	case "gui-closed":
 		r.opening.Lock()
 		defer r.opening.Unlock()
@@ -546,13 +646,42 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 	case "open-quick-panel":
 		return nil, r.openPanel(ctx)
 	case "start-runtime":
+		endRequest := observability.StartupPhase(ctx, "start_runtime_request")
+		defer func() { endRequest(resultErr) }()
+		var req desktopRuntimeStartup
+		if len(raw) != 0 {
+			if err := json.Unmarshal(raw, &req); err != nil {
+				if err := json.Unmarshal(raw, &req.Mode); err != nil {
+					return nil, err
+				}
+			}
+		}
+		mode := req.Mode
+		startup := r.currentDesktopStartup(req.Token)
+		if startup != nil && mode != startNormally && req.Kind == "migration" {
+			startup.attempt.Kind("migration")
+		}
 		if r.isReadyFast() {
+			if startup != nil && !startup.serviceSeen.Load() {
+				startup.attempt.Phase("service")
+				startup.serviceReady(true)
+			}
 			go r.prewarmPanel()
 			return nil, nil
 		}
 		r.opening.Lock()
 		defer r.opening.Unlock()
-		return nil, r.start(ctx, true)
+		if mode != startNormally && mode != finishSetup && mode != skipMigration {
+			return nil, errors.New("invalid Desktop startup mode")
+		}
+		// CLI may have completed setup while this tray was waiting for it.
+		// Opening serializes this request with pause and update preparation.
+		if mode == startNormally && !r.isRetiring() && setupflow.CheckAdmission(r.dir) == nil {
+			r.mu.Lock()
+			r.paused = false
+			r.mu.Unlock()
+		}
+		return nil, r.startMeasured(ctx, mode, startup)
 	case "pause-runtime":
 		// Block every panel entry before stopping integration and saving pending intent.
 		r.opening.Lock()
@@ -571,7 +700,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if err == nil {
 			flow, e := setupflow.Open(r.dir)
 			if e == nil {
-				e = flow.BeginMigration()
+				e = flow.BeginMigration(ctx)
 			}
 			err = e
 		}
@@ -585,7 +714,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 				r.state.Shortcut = state
 				r.mu.Unlock()
 			}
-			_ = r.start(ctx, false)
+			_ = r.start(ctx, startNormally)
 		}
 		return nil, err
 	case "retry-shortcut":
@@ -615,16 +744,23 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.mu.Unlock()
 		}
 		return nil, nil
-	case "check-updates":
+	case "check-updates", "resolve-update-owner":
 		select {
 		case <-r.nativeReady:
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
 		if r.checkUpdates != nil {
-			r.checkUpdates()
+			checkCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+			defer cancel()
+			if command == "resolve-update-owner" {
+				return r.resolveUpdateOwner(checkCtx)
+			}
+			return r.checkUpdates(checkCtx)
 		}
-		return nil, nil
+		return r.currentUpdater(), nil
+	case "update-owner":
+		return r.currentUpdater().Owner, nil
 	case "set-update-prefs":
 		select {
 		case <-r.nativeReady:
@@ -638,7 +774,9 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if r.updatePrefs != nil {
 			st := r.updatePrefs(in)
 			r.mu.Lock()
-			r.state.Updates = st
+			if st.Owner == r.state.Updates.Owner {
+				r.state.Updates = st
+			}
 			r.mu.Unlock()
 			return st, nil
 		}
@@ -652,7 +790,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
-		if r.updateIdentity == nil {
+		if !r.currentUpdater().Supported {
 			return nil, errors.ErrUnsupported
 		}
 		prepareCtx, done := context.WithTimeout(ctx, 8*time.Second)
@@ -722,7 +860,13 @@ func (r *trayRuntime) close() {
 	if closeAll || ownsService {
 		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel)
 	}
-	_ = r.pause(false)
+	release, done := context.WithTimeout(context.Background(), 30*time.Second)
+	defer done()
+	if err := r.stopRuntime(false, func(service *lifecycle.Process) error {
+		return service.StopOnExit(release)
+	}); err != nil {
+		logHostFailure()
+	}
 }
 
 func (r *trayRuntime) restart(restartService bool, action string) error {
@@ -772,7 +916,7 @@ func (r *trayRuntime) restart(restartService bool, action string) error {
 		if r.isRetiring() {
 			return desktopprocess.ErrUnavailable
 		}
-		startErr = r.start(ctx, false)
+		startErr = r.start(ctx, startNormally)
 	}
 	openErr := r.openGUILocked(ctx, action)
 	if startErr != nil || openErr != nil {
@@ -885,14 +1029,19 @@ func launchDesktopRole(ctx context.Context, dir, socket string, role desktopproc
 }
 
 func launchDesktopRoleWithEnv(ctx context.Context, dir, socket string, role desktopprocess.Role, extraEnv []string, args ...string) (desktopprocess.Info, error) {
+	info, _, err := launchDesktopRoleWithExit(ctx, dir, socket, role, extraEnv, args...)
+	return info, err
+}
+
+func launchDesktopRoleWithExit(ctx context.Context, dir, socket string, role desktopprocess.Role, extraEnv []string, args ...string) (desktopprocess.Info, <-chan struct{}, error) {
 	env := roleEnvironment(role, append(os.Environ(), extraEnv...))
-	info, err := desktopprocess.LaunchEnv(ctx, dir, socket, role, env, args...)
+	info, exited, err := desktopprocess.LaunchEnvWithExit(ctx, dir, socket, role, env, args...)
 	if errors.Is(err, desktopprocess.ErrStaleBuild) && (role == desktopprocess.QuickPanel || role == desktopprocess.GUI || role == desktopprocess.Update) {
 		if retired, rerr := desktopprocess.RetireStale(ctx, dir, role); rerr == nil && retired {
-			return desktopprocess.LaunchEnv(ctx, dir, socket, role, env, args...)
+			return desktopprocess.LaunchEnvWithExit(ctx, dir, socket, role, env, args...)
 		}
 	}
-	return info, err
+	return info, exited, err
 }
 
 // A user close reaches this barrier only after GUI resources and role ownership

@@ -8,10 +8,9 @@
 
 ```markdown
 ---
-paths:            # 本页所述行为的代码路径；这些路径自 verified 之后有改动，检查会报 stale
+paths:
   - engine/pipeline.go
   - internal/store
-verified: <commit> # 对照代码核实时的提交；用 docscheck -bump 更新
 ---
 # 标题
 
@@ -33,7 +32,31 @@ verified: <commit> # 对照代码核实时的提交；用 docscheck -bump 更新
 已知未做的部分（没有就写“无”）。
 ```
 
-规则：只写已实现的事实；未实现的放“缺口”一节；改了行为就同步改本页并 `-bump`。
+## Verification
+
+Update the affected architecture pages when behavior changes. Review each page
+against the source under its `paths`. Add one trailer per reviewed page at the
+end of the PR description, after a blank line:
+
+```text
+Docs-Verified: docs/architecture/overview.md
+```
+
+Add a trailer for a review with no page edits as well. The PR check validates
+page names and checks that the PR head and merge preview match under the
+page and its tracked paths. Update the branch and review those paths again if
+they differ.
+
+Copy the trailer block to the end of the final squash or merge commit message,
+after a blank line. GitHub's default commit message can omit the block from
+the PR description. The main-branch check reports missing trailers for merged
+page edits. When rebasing, keep each trailer on the commit that
+contains the reviewed page and source state.
+
+`go run ./tools/docscheck` compares tracked paths with the newest commit on
+the first-parent history that has the page's trailer. Older pages keep their
+pre-migration baseline until their first trailer. Run the check in a checkout
+with full history.
 
 ## 索引
 

@@ -10,7 +10,7 @@ Both devices independently compute the same 128-bit fingerprint from the two dev
 
 ## Decision
 
-Show a pixel cat with five independent features in the Desktop and mobile pairing approval views. Keep the coat color and body pose fixed. Users can compare large shapes first and read the feature names below the cat if needed.
+Show a pixel cat with six independent features in the Desktop and mobile pairing approval views. Keep the body pose fixed. Use broad stripes and patches to make the coat patterns distinguishable at small sizes. Users can compare large shapes and read the coat name next to the image.
 
 | Feature | Value 0 | Value 1 | Value 2 | Value 3 |
 |---|---|---|---|---|
@@ -20,13 +20,15 @@ Show a pixel cat with five independent features in the Desktop and mobile pairin
 | Tail | Raised | Straight | Curled | Short |
 | Accessory | None | Bell | Scarf | Bow tie |
 
+The coat has eight values in order: solid black, orange tabby, black and white, calico, silver tabby, cream, tortoiseshell, and colorpoint.
+
 Use the same feature order on every platform. Distinguish variants by shape and provide localized text for each selected variant, including through screen readers. Keep the shape and feature values consistent across display scales, themes, and languages.
 
-The draft mapping uses all 16 fingerprint bytes as input to SHA-256, prefixed with `unic/fingerprint-cat/v1` and one zero byte. Read the first ten digest bits, most significant bit first, in five two-bit groups. Use each group as a value in the table. The two devices render the same features for the same fingerprint. This transformation is local to presentation.
+The mapping uses all 16 fingerprint bytes as input to SHA-256, prefixed with `unic/fingerprint-cat/v1` and one zero byte. Read the first ten digest bits, most significant bit first, in five two-bit groups. Use each group as a value in the table. Bits 11 and 12 select the original four coats. Bit 13 adds four to the coat index when set. This transformation is local to presentation.
 
 ### Compare and verify
 
-1. Compare the five features with the other device. Any visible difference indicates a fingerprint mismatch when both clients use the same mapping version. Reject the request if the mismatch is confirmed. For clients without the same visual scheme, compare the complete fingerprint.
+1. Compare the six features with the other device. Any visible difference indicates a fingerprint mismatch when both clients use the same visual scheme. Reject the request if the mismatch is confirmed. For clients without the same visual scheme, compare the complete fingerprint.
 2. If the features match, scan a verification QR code displayed by the other device in person or received through an independently trusted channel. The app compares all 128 bits with the locally computed fingerprint of the selected request. Keep the complete, copyable text fingerprint for manual comparison when a scanner or a compatible QR code is unavailable.
 3. After a full match, the user explicitly approves through the existing approval flow. The scan checks only the local request. Each side still follows its own approval flow. Engine checks the full fingerprint, device revision, and complete pending binding revision set against the submitted snapshot.
 
@@ -36,7 +38,7 @@ The existing pairing ticket QR code starts pairing. The verification QR code com
 
 ### Collision boundary
 
-Five features with four values each yield 1,024 cats. Under a uniform mapping, two independently sampled fingerprints produce the same cat with probability about 1 in 1,024. Users can also overlook differences between distinct cats. A matching cat is a prompt to continue to full verification. Show successful verification only after comparing the complete fingerprint.
+Five features with four values each and eight coats yield 8,192 cats. Under a uniform mapping, two independently sampled fingerprints produce the same cat with probability about 1 in 8,192. Users can also overlook differences between distinct cats. A matching cat is a prompt to continue to full verification. Show successful verification only after comparing the complete fingerprint.
 
 ## Alternatives
 
@@ -44,12 +46,12 @@ Five features with four values each yield 1,024 cats. Under a uniform mapping, t
 |---|---|
 | Text only | Preserves the existing full comparison and works without a camera. It requires the user to read or copy the full fingerprint. Keep it as the fallback. |
 | Encode every bit as fur markings | Preserves every fingerprint bit in the image. Small differences require cell-by-cell comparison. |
-| Use the five features as the approval check | Reduces the comparison to a few recognizable shapes. Its 1,024 combinations cannot support a trust decision. |
-| Use the five features with full QR comparison | Gives users a quick way to spot mismatches. A successful scan checks the complete fingerprint without manual transcription. |
+| Use the six features as the approval check | Reduces the comparison to a few recognizable shapes. Its 8,192 combinations cannot support a trust decision. |
+| Use the six features with full QR comparison | Gives users a quick way to spot mismatches. A successful scan checks the complete fingerprint without manual transcription. |
 
 ## Acceptance criteria
 
-- A cross-platform fixture produces the same five feature values from the same fingerprint on Desktop and mobile.
+- A cross-platform fixture produces the same six feature values from the same fingerprint on Desktop and mobile.
 - A side-by-side review at supported panel sizes includes a pair of cats that differ in only one feature. The shape and its text label both identify the difference.
 - A pair of distinct fingerprints with the same cat fails full QR verification. A full match permits explicit approval for the current request.
 - A pairing ticket presented to the verification scanner and a pending revision changed after a successful scan both fail to authorize the request.

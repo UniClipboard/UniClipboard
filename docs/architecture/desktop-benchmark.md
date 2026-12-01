@@ -1,13 +1,16 @@
 ---
 paths:
   - tools/bench
+  - internal/benchstartup
+  - app/desktop/cmd/unic-desktop/roles.go
+  - app/desktop/cmd/unic-desktop/roles_native.go
+  - app/desktop/internal/desktopui/live.go
   - Makefile
   - app/service/cmd/unicd/bench_probe.go
   - app/desktop/cmd/unic-desktop/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
-verified: 1ef3e06e0a036807eda1ab0ceb59cad3ba03cbb2
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -30,6 +33,26 @@ verified: 1ef3e06e0a036807eda1ab0ceb59cad3ba03cbb2
   - 确定性合成语料固定种子 `20261120`：`empty`（0 条）、`standard`（200 条文本 + 12 张 `2048x1536` PNG + 5 个文件）、`soak`（1000 条文本 + 30 张 `2048x1536` PNG + 10 个文件）；定时配置分 `default`（后台 45s 预热/60s 稳态、前台 10s/30s、QP 热开关 10 轮）与 `soak`（后台 45s/300s、QP 热开关 20 轮），采样周期均为 1s。
   - 针对 `unicd` 冷启动 Go runtime 约 ~30–35s 后回落的特性，编排器在基线/回收场景前等待 `unicd` 渡过启动峰值并收敛，将启动瞬间峰单独记为 `EarlyPeak` 而不污染稳态中位数与 `reclaim_ratio_pct`。
   - 时延拆解记录 `ipc_to_visible_ms`、`ipc_to_search_ready_ms`、`ipc_to_original_ready_ms` 等进程内 IPC/自动化派发至渲染/就绪状态耗时，不声称包含 OS 全局热键驱动或显示器首帧光子延迟。
+
+The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
+
+## Cold start with 10,000 history entries
+
+Run the opt-in startup scenario on a signed-in macOS or Windows desktop:
+
+```sh
+go run ./tools/bench/cmd/unic-bench run --suite fg-startup --track interactive --dataset startup-10k --repetitions 3 --output .build/bench/startup-10k
+```
+
+The fixed-seed corpus contains 9,900 text records and 100 PNG records at 512 × 384 pixels. The runner verifies the stored total and the count of each kind before timing. A short, known text record appears beside recent images on the first history page.
+
+Each repetition starts with the isolated profile's Desktop roles and service stopped. The timer starts before the normal Desktop launcher and stops when the visible main window exposes the known history row through its automation tree. Binary builds, corpus generation, seeding and cleanup take place outside the timer. The measurement includes starting the service and loading the first history page. The operating system's file cache can persist across repetitions.
+
+The report breaks that interval into launcher-to-tray entry, tray native initialization, tray readiness to service acquisition, service startup and readiness, remaining tray work, main window initialization, initial status and revision reads, the first history page query, row projection and auxiliary reads, main-thread application, and observation of the visible history row. The final stage includes automation polling. Stage samples for a given repetition sum to its total. Percentiles summarize each stage independently.
+
+The `bench_probe` build records milestones in an isolated directory for each repetition. Probe writes contribute to the measured interval. The runner verifies milestone order and binds each milestone to the owned tray or GUI process. A missing or invalid milestone fails the repetition. Release builds do not write milestone files.
+
+The interactive build uses its isolated directory clipboard. Read the raw samples, p50, p95 and maximum in `report.json`, or use `report.md` and `report.html`. Verify the report files against `SHA256SUMS`. The default benchmark suite and scheduled jobs keep their existing scope.
 
 ## 不变量
 

@@ -1,8 +1,8 @@
 # Case: Tag manager
 # Mode: view
-# Purpose: Tag management, assignment, rename, merge, deletion and protected built-in tags.
+# Purpose: Tag management, assignment, rename, merge, deletion and recoloring built-in and custom tags.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: All original management operations preserve their history and shared tag-registry invariants.
+# Expected: Management operations preserve history and tag associations. Built-in tags can be recolored and retain protections against rename, merge and delete.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui tag-manager

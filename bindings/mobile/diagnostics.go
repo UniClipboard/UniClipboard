@@ -44,10 +44,7 @@ type mobileDiagnostics struct {
 func newMobileDiagnostics(dir string) *mobileDiagnostics {
 	d := &mobileDiagnostics{path: filepath.Join(dir, "mobile-telemetry.json")}
 	cfg := observability.Default()
-	// Upload only after an explicit choice has been saved.
-	var enabled bool
-	raw, err := os.ReadFile(d.path)
-	cfg.Telemetry.Enabled = err == nil && json.Unmarshal(raw, &enabled) == nil && enabled
+	cfg.Telemetry.Enabled = mobileTelemetryEnabled(d.path)
 	opts := observability.ReleaseOptions(cfg.Telemetry.Endpoint)
 	opts.Dir, opts.Config, opts.ServiceName, opts.LocalOutput = dir, cfg, "unic-mobile", d.appendLog
 	d.version = opts.Version
@@ -56,6 +53,13 @@ func newMobileDiagnostics(dir string) *mobileDiagnostics {
 	}
 	d.controller = observability.New(opts)
 	return d
+}
+
+func mobileTelemetryEnabled(path string) bool {
+	// Upload only after an explicit opt-in choice has been saved.
+	raw, err := os.ReadFile(path)
+	var enabled *bool
+	return err == nil && json.Unmarshal(raw, &enabled) == nil && enabled != nil && *enabled
 }
 
 func traceOutcome(err error) (engine.DiagnosticResult, engine.Code) {

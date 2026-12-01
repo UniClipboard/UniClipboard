@@ -13,6 +13,8 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
@@ -38,48 +40,101 @@ func Sibling() (string, error) { return servicelaunch.Sibling() }
 // AcquireService borrows a standalone service or starts a tray-owned service.
 // A nil process means that the service remains independently owned. The caller
 // must never stop that generation when the tray or a UI process exits.
-func AcquireService(ctx context.Context, dir, socket, executable string) (*Process, error) {
+// Admission runs while the profile transition lock is held. The optional
+// acquired callback reports whether the ready generation was already running.
+func AcquireService(ctx context.Context, dir, socket, executable string, admit func(string) error, acquired func(reused bool)) (_ *Process, resultErr error) {
 	if err := servicelaunch.CheckExecutable(executable); err != nil {
 		return nil, err
 	}
 	startupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	lock := observability.StartupPhase(startupCtx, "transition_lock")
 	unlock, err := servicelaunch.LockContext(startupCtx, dir)
+	lock(err)
 	if err != nil {
 		return nil, err
 	}
 	defer unlock()
+	if admit != nil {
+		admission := observability.StartupPhase(startupCtx, "profile_admission")
+		err := admit(dir)
+		admission(err)
+		if err != nil {
+			return nil, err
+		}
+	}
 	c := api.NewClient(socket)
+	var endRetirement func(error)
+	tracedSpawn := false
+	defer func() {
+		if endRetirement != nil {
+			endRetirement(resultErr)
+		}
+	}()
 	for {
+		firstAttempt := endRetirement == nil
+		var endProbe func(error)
+		if firstAttempt {
+			endProbe = observability.StartupPhase(startupCtx, "existing_service")
+		}
 		probe, stopProbe := context.WithTimeout(startupCtx, time.Second)
 		existing, err := c.Service(probe)
 		stopProbe()
+		if endProbe != nil {
+			if errors.Is(err, api.ErrNoDaemon) {
+				endProbe(nil)
+			} else {
+				endProbe(err)
+			}
+		}
+		waitCode := "retiring"
 		if err == nil {
 			if existing.Directory != dir {
+				observability.StartupStatus(startupCtx, "existing_service", "rejected", "profile_mismatch")
 				return nil, errors.New("socket belongs to a different state directory")
 			}
 			switch existing.Mode {
 			case servicelifecycle.ModeStandalone:
 				if !existing.Retiring {
+					observability.StartupStatus(startupCtx, "existing_service", "reused", "standalone")
+					if acquired != nil {
+						acquired(true)
+					}
 					return nil, nil
 				}
 			case servicelifecycle.ModeDesktop:
 				if !existing.Retiring {
+					observability.StartupStatus(startupCtx, "existing_service", "rejected", "desktop_owned")
 					return nil, errors.New("a desktop already owns this service; retry after it exits")
 				}
 			case servicelifecycle.ModeCLITemporary:
+				observability.StartupStatus(startupCtx, "existing_service", "rejected", "cli_temporary")
 				return nil, errors.New("a unic command is using a temporary service; retry after it finishes")
 			default:
+				observability.StartupStatus(startupCtx, "existing_service", "rejected", "unknown_mode")
 				return nil, errors.New("unrecognized service ownership mode")
 			}
 		} else if !errors.Is(err, api.ErrNoDaemon) {
 			return nil, fmt.Errorf("inspect existing unicd: %w", err)
 		} else {
-			process, startErr := startProcess(startupCtx, dir, socket, executable, true)
+			// When the CLI login entry is enabled, Desktop can be the first
+			// launcher. Start a standalone service so that a later login
+			// entry can share it and Desktop Quit leaves it running.
+			enabled, _ := cliLoginEnabled(startupCtx, dir, socket)
+			process, startErr := startProcess(startupCtx, dir, socket, executable, !enabled, !tracedSpawn)
+			tracedSpawn = true
 			var exit *exec.ExitError
 			if !errors.As(startErr, &exit) || exit.ExitCode() != servicelifecycle.ExitDirectoryInUse {
+				if startErr == nil && acquired != nil {
+					acquired(false)
+				}
 				return process, startErr
 			}
+			waitCode = "directory_in_use"
+		}
+		if firstAttempt {
+			endRetirement = observability.StartupPhase(startupCtx, "service_retirement")
+			observability.StartupStatus(startupCtx, "service_retirement", "waiting", waitCode)
 		}
 		// A retiring generation may have closed its listener before Engine
 		// releases the profile. Never remove its socket or send it a stop request.
@@ -91,6 +146,16 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		case <-timer.C:
 		}
 	}
+}
+
+func cliLoginEnabled(ctx context.Context, dir, socket string) (bool, error) {
+	if socket != filepath.Join(dir, "unic.sock") {
+		return false, nil
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	registration, err := serviceautostart.Inspect(check, dir)
+	return err == nil && registration.Enabled, err
 }
 
 // Start serializes launcher transitions for one state directory.
@@ -143,7 +208,7 @@ func Start(ctx context.Context, dir, socket, executable string, normal bool) (*P
 	startupCtx, startupCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer startupCancel()
 	for {
-		process, err := startProcess(startupCtx, dir, socket, executable, normal)
+		process, err := startProcess(startupCtx, dir, socket, executable, normal, false)
 		var exit *exec.ExitError
 		if !errors.As(err, &exit) || exit.ExitCode() != servicelifecycle.ExitDirectoryInUse {
 			return process, err
@@ -158,15 +223,29 @@ func Start(ctx context.Context, dir, socket, executable string, normal bool) (*P
 	}
 }
 
-func startProcess(ctx context.Context, dir, socket, executable string, normal bool) (*Process, error) {
+func startProcess(ctx context.Context, dir, socket, executable string, normal, traceStartup bool) (_ *Process, resultErr error) {
 	c := api.NewClient(socket)
 	if err := ctx.Err(); err != nil {
 		return nil, err
+	}
+	var endSpawn func(error)
+	if traceStartup {
+		endSpawn = observability.StartupPhase(ctx, "service_spawn")
+		defer func() {
+			if endSpawn != nil {
+				endSpawn(resultErr)
+			}
+		}()
 	}
 	cmd := exec.Command(executable)
 	configureProcess(cmd)
 	// Preserve the selected profile and socket instead of inheriting ambiguous defaults.
 	cmd.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket)
+	if traceStartup {
+		cmd.Env = append(cmd.Env, "UNIC_DESKTOP_STARTUP_LOG=1")
+	} else {
+		cmd.Env = append(cmd.Env, "UNIC_DESKTOP_STARTUP_LOG=0")
+	}
 	log, err := os.OpenFile(filepath.Join(dir, "desktop-daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return nil, err
@@ -184,7 +263,12 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 		cmd.Args = append(cmd.Args, "--desktop-owned")
 		cmd.Stdin = read
 	}
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	if endSpawn != nil {
+		endSpawn(err)
+		endSpawn = nil
+	}
+	if err != nil {
 		if p.owner != nil {
 			_ = p.owner.Close()
 		}
@@ -197,6 +281,11 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 	}
 	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
+	var endReady func(error)
+	if traceStartup {
+		endReady = observability.StartupPhase(readyCtx, "service_ready")
+	}
+	reportedMismatch := false
 	err = servicelaunch.Wait(readyCtx, func() (bool, error) {
 		select {
 		case <-p.done:
@@ -212,9 +301,15 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 		ready := err == nil && instance.PID == cmd.Process.Pid && instance.Directory == dir && instance.Mode == mode
 		if ready {
 			p.instance = instance
+		} else if err == nil && traceStartup && !reportedMismatch {
+			reportedMismatch = true
+			observability.StartupStatus(readyCtx, "service_ready", "waiting", "identity_mismatch")
 		}
 		return ready, nil
 	})
+	if endReady != nil {
+		endReady(err)
+	}
 	if err != nil {
 		_ = p.Stop()
 		return nil, err
@@ -227,6 +322,21 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 
 // Done closes when the child terminates, including after an ownership release.
 func (p *Process) Done() <-chan struct{} { return p.done }
+
+// StopOnExit serializes Desktop exit with CLI login registration and startup.
+// It preserves the owned generation if CLI login startup is enabled.
+func (p *Process) StopOnExit(ctx context.Context) error {
+	unlock, err := servicelaunch.LockContext(ctx, p.instance.Directory)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	enabled, err := cliLoginEnabled(ctx, p.instance.Directory, p.socket)
+	if enabled || (err != nil && serviceautostart.Reused(p.instance.Directory, p.instance.ID)) {
+		return p.Detach(ctx)
+	}
+	return p.Stop()
+}
 
 // Detach releases this exact owned generation without restarting Engine. The
 // exclusive pipe carries one fixed marker and EOF. Repeated calls only query

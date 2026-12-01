@@ -220,6 +220,9 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 						e.relay.onPeerDisconnected,
 					)
 				}
+				if bridge, ok := in.Plugin.(hedgeBridge); ok && in.Builtin && e.relay != nil {
+					bridge.SetHedgeHandler(pp.handleHedgeControl)
+				}
 				if db, ok := in.Plugin.(plugin.PeerDeviceInfoBridge); ok && in.Builtin {
 					db.SetDeviceInfoCallbacks(e.provideLocalDeviceInfo, pp.reportPeerDeviceInfo)
 				}

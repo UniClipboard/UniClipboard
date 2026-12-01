@@ -1,0 +1,2253 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 桌面端 Sidebar 重设计方案（4 套交互原型）</title>
+<!--
+  Interactive HTML prototype comparing 4 desktop sidebar redesign proposals for UniClipboard (BoardUI v2).
+  Core question: Bringing Plugins into the sidebar — how should Plugins, Devices, and Settings be laid out?
+  Zero external dependencies. Open directly in any modern browser.
+-->
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Workbench chrome */
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.88);
+    --bar-border: rgba(15, 23, 42, 0.08);
+    --bar-text: #111114;
+    --bar-muted: #646670;
+    --bar-surface: #f2f3f6;
+    --bar-surface-hover: #e7e9ef;
+
+    /* BoardUI v2 Light Tokens (aligned with app/desktop/boardui/COLOR-TOKENS.md) */
+    --bg-window: #ffffff;
+    --bg-sidebar: #f7f7f7;
+    --bg-rail: #f0f0f2;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #ebebeb;
+    --bg-seg-track: #ebebeb;
+    --bg-seg-active: #ffffff;
+    --bg-input: #f5f5f7;
+
+    --border-sep: #ebebeb;
+    --border-strong: #dcdce0;
+    --border-btn: #e2e2e6;
+    --border-btn-hover: #c9c9d0;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+    --icon-tertiary: #a1a1a1;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --warn-bg: #fef3c7;
+    --danger-fg: #e7000b;
+    --danger-bg: #ffe4e6;
+    --info-fg: #155dfc;
+    --info-bg: #dbeafe;
+
+    /* Tag swatches */
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+    --swatch-orange: #f97316;
+    --swatch-rose: #f43f5e;
+    --swatch-cyan: #06b6d4;
+
+    --shadow-win: 0 22px 54px -16px rgba(15, 23, 42, 0.16), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.05);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.04);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0c0d10;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.88);
+    --bar-border: rgba(255, 255, 255, 0.09);
+    --bar-text: #f3f4f6;
+    --bar-muted: #989aa4;
+    --bar-surface: #22242a;
+    --bar-surface-hover: #2d3038;
+
+    /* BoardUI v2 Dark Tokens */
+    --bg-window: #121212;
+    --bg-sidebar: #171717;
+    --bg-rail: #121212;
+    --bg-workspace: #121212;
+    --bg-card: #1e1e21;
+    --bg-card-subtle: #1c1c1f;
+    --bg-nav-selected: rgba(250, 250, 250, 0.11);
+    --bg-nav-hover: rgba(250, 250, 250, 0.05);
+    --bg-seg-track: #101012;
+    --bg-seg-active: #262626;
+    --bg-input: #1f1f22;
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+    --border-btn-hover: #525258;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+    --icon-tertiary: #525258;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f0b100;
+    --warn-bg: rgba(67, 32, 3, 0.65);
+    --danger-fg: #ff6467;
+    --danger-bg: rgba(163, 0, 54, 0.45);
+    --info-fg: #8ec5ff;
+    --info-bg: rgba(26, 60, 183, 0.45);
+
+    --shadow-win: 0 28px 68px -16px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --shadow-nav: none;
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.28);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--bar-text);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100vh;
+  }
+  button {
+    font: inherit;
+    color: inherit;
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  /* ==================== Top Workbench Toolbar ==================== */
+  .wb-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 10px 22px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+  }
+  .wb-brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-right: 4px;
+  }
+  .wb-logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: linear-gradient(145deg, #2b7fff, #155dfc);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-weight: 700;
+    font-size: 13px;
+    box-shadow: 0 2px 6px rgba(21, 93, 252, 0.28);
+  }
+  .wb-title {
+    font-weight: 650;
+    font-size: 13.5px;
+    letter-spacing: -0.01em;
+  }
+  .wb-sub {
+    font-size: 11.5px;
+    color: var(--bar-muted);
+  }
+  .wb-divider {
+    width: 1px;
+    height: 20px;
+    background: var(--bar-border);
+  }
+  .wb-group {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .wb-label {
+    font-size: 11.5px;
+    color: var(--bar-muted);
+    margin-right: 4px;
+  }
+  .wb-seg {
+    display: inline-flex;
+    padding: 3px;
+    border-radius: 8px;
+    background: var(--bar-surface);
+    border: 1px solid var(--bar-border);
+    gap: 2px;
+  }
+  .wb-seg button {
+    padding: 4px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    color: var(--bar-muted);
+    font-weight: 500;
+    transition: all 0.14s ease;
+  }
+  .wb-seg button:hover { color: var(--bar-text); }
+  .wb-seg button.active {
+    background: var(--bg-window);
+    color: var(--bar-text);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+  }
+  .wb-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    border: 1px solid var(--bar-border);
+    background: var(--bar-surface);
+    color: var(--bar-muted);
+    transition: all 0.14s ease;
+  }
+  .wb-chip:hover { background: var(--bar-surface-hover); color: var(--bar-text); }
+  .wb-chip.on {
+    background: var(--accent-50);
+    border-color: rgba(43, 127, 255, 0.35);
+    color: var(--accent-600);
+    font-weight: 500;
+  }
+  .wb-chip .dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .wb-spacer { flex: 1; }
+
+  /* ==================== Main Stage ==================== */
+  .stage {
+    max-width: 1520px;
+    margin: 0 auto;
+    padding: 24px 24px 56px;
+  }
+  .stage-intro {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 20px;
+    margin-bottom: 20px;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: var(--bar-bg);
+    border: 1px solid var(--bar-border);
+  }
+  .stage-intro h1 {
+    margin: 0 0 4px;
+    font-size: 15px;
+    font-weight: 650;
+  }
+  .stage-intro p {
+    margin: 0;
+    font-size: 12.5px;
+    color: var(--bar-muted);
+    max-width: 820px;
+  }
+  .stage-hint {
+    flex: none;
+    font-size: 11.5px;
+    color: var(--bar-muted);
+    background: var(--bar-surface);
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--bar-border);
+  }
+
+  /* 2x2 Grid vs Focus Layout */
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .grid.focus-mode {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 1080px;
+    margin: 0 auto;
+  }
+  @media (max-width: 1180px) {
+    .grid { grid-template-columns: minmax(0, 1fr); }
+  }
+
+  /* ==================== Proposal Card ==================== */
+  .proposal-card {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .proposal-card.hidden { display: none; }
+
+  .proposal-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 0 4px;
+  }
+  .proposal-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 650;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--accent-50);
+    color: var(--accent-600);
+    margin-bottom: 5px;
+  }
+  .proposal-badge.rec {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+  .proposal-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 650;
+    letter-spacing: -0.01em;
+  }
+  .proposal-desc {
+    margin: 3px 0 0;
+    font-size: 12px;
+    color: var(--bar-muted);
+  }
+  .proposal-focus-btn {
+    flex: none;
+    padding: 5px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border: 1px solid var(--bar-border);
+    background: var(--bar-bg);
+    color: var(--bar-muted);
+    transition: all 0.14s ease;
+  }
+  .proposal-focus-btn:hover {
+    color: var(--bar-text);
+    border-color: var(--border-btn-hover);
+  }
+
+  /* ==================== Desktop Window Mockup ==================== */
+  .app-win {
+    height: 600px;
+    border-radius: 14px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-win);
+    display: flex;
+    overflow: hidden;
+    color: var(--text-primary);
+    position: relative;
+  }
+  .grid.focus-mode .app-win {
+    height: 660px;
+  }
+
+  /* macOS Traffic Lights */
+  .win-top {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    padding: 0 12px;
+    gap: 8px;
+    flex: none;
+  }
+  .lights {
+    display: flex;
+    gap: 7px;
+    align-items: center;
+  }
+  .lights span {
+    width: 11px;
+    height: 11px;
+    border-radius: 50%;
+    display: block;
+  }
+  .lights span:nth-child(1) { background: #ff5f57; }
+  .lights span:nth-child(2) { background: #febc2e; }
+  .lights span:nth-child(3) { background: #28c840; }
+  .win-toggle-btn {
+    margin-left: auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--icon-secondary);
+  }
+  .win-toggle-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+
+  /* ==================== Shared Sidebar Primitives (BoardUI v2) ==================== */
+  .sb-pane {
+    width: 248px;
+    flex: none;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .sb-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 4px 10px 10px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sb-scroll::-webkit-scrollbar { width: 6px; }
+  .sb-scroll::-webkit-scrollbar-thumb { background: rgba(115, 115, 115, 0.25); border-radius: 3px; }
+  .sb-scroll::-webkit-scrollbar-track { background: transparent; }
+
+  .sb-sec {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .sb-sec-head {
+    display: flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 4px 0 8px;
+    gap: 4px;
+  }
+  .sb-sec-title {
+    flex: 1;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-secondary);
+    letter-spacing: 0.01em;
+    user-select: none;
+  }
+  .sb-sec-act {
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    display: grid;
+    place-items: center;
+    color: var(--icon-secondary);
+  }
+  .sb-sec-act:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+
+  .sb-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 30px;
+    padding: 0 8px;
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text-primary);
+    text-align: left;
+    width: 100%;
+    border: 1px solid transparent;
+    transition: background 0.12s ease;
+    position: relative;
+  }
+  .sb-item:hover {
+    background: var(--bg-nav-hover);
+  }
+  .sb-item:hover .sb-ic {
+    color: var(--icon-primary);
+  }
+  .sb-item.active {
+    background: var(--bg-nav-selected);
+    border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav);
+    font-weight: 500;
+  }
+  [data-theme="dark"] .sb-item.active {
+    border-color: rgba(250, 250, 250, 0.08);
+  }
+  .sb-item.active .sb-ic {
+    color: var(--accent-600);
+  }
+  .sb-ic {
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    flex: none;
+    color: var(--icon-secondary);
+  }
+  .sb-ic svg { width: 15px; height: 15px; }
+  .sb-swatch {
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .sb-swatch i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    display: block;
+  }
+  .sb-lbl {
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .sb-cnt {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    font-variant-numeric: tabular-nums;
+    flex: none;
+  }
+  .sb-kbd {
+    font-size: 11px;
+    color: var(--text-tertiary);
+    font-family: var(--font-sans);
+    flex: none;
+  }
+  .sb-more {
+    height: 26px;
+    padding: 0 8px 0 32px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    text-align: left;
+    width: 100%;
+  }
+  .sb-more:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+
+  /* Status icons & Badges */
+  .sb-status {
+    width: 16px;
+    height: 16px;
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .sb-status.ok { color: var(--ok-fg); }
+  .sb-status.warn { color: var(--warn-fg); }
+  .sb-status.off { color: var(--icon-tertiary); }
+
+  .sb-badge {
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 9px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 10.5px;
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    flex: none;
+    color: #fff;
+  }
+  .sb-badge.danger { background: var(--danger-fg); }
+  .sb-badge.info { background: var(--accent-500); }
+  .sb-badge.subtle {
+    background: var(--bg-nav-hover);
+    color: var(--text-secondary);
+    font-weight: 550;
+  }
+
+  .sb-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .sb-dot.ok { background: var(--ok-fg); }
+  .sb-dot.warn { background: var(--warn-fg); }
+  .sb-dot.info { background: var(--accent-500); }
+  .sb-dot.danger { background: var(--danger-fg); }
+
+  /* Announcement Card */
+  .sb-announce {
+    margin: 6px 10px 4px;
+    padding: 9px 10px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-btn);
+    box-shadow: var(--shadow-card);
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    flex: none;
+  }
+  .sb-announce.hidden { display: none; }
+  .sb-announce-ic {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--info-bg);
+    color: var(--info-fg);
+    display: grid;
+    place-items: center;
+    flex: none;
+  }
+  .sb-announce-body { flex: 1; min-width: 0; }
+  .sb-announce-title { font-size: 12px; font-weight: 600; line-height: 1.3; }
+  .sb-announce-sub { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+
+  /* ==================== Proposal A: Activity Rail + Context Sidebar ==================== */
+  .pa-rail {
+    width: 52px;
+    flex: none;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 12px 0 10px;
+    gap: 6px;
+  }
+  .pa-rail-lights {
+    display: flex;
+    gap: 5px;
+    margin-bottom: 10px;
+  }
+  .pa-rail-lights span { width: 9px; height: 9px; border-radius: 50%; }
+  .pa-rail-lights span:nth-child(1) { background: #ff5f57; }
+  .pa-rail-lights span:nth-child(2) { background: #febc2e; }
+  .pa-rail-lights span:nth-child(3) { background: #28c840; }
+
+  .pa-rail-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    display: grid;
+    place-items: center;
+    color: var(--icon-secondary);
+    position: relative;
+    transition: all 0.14s ease;
+  }
+  .pa-rail-btn svg { width: 18px; height: 18px; }
+  .pa-rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .pa-rail-btn.active {
+    background: var(--bg-nav-selected);
+    color: var(--accent-600);
+    box-shadow: var(--shadow-nav);
+    border: 1px solid var(--border-sep);
+  }
+  [data-theme="dark"] .pa-rail-btn.active {
+    border-color: rgba(250, 250, 250, 0.1);
+  }
+  .pa-rail-btn .rail-pip {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    min-width: 14px;
+    height: 14px;
+    padding: 0 3px;
+    border-radius: 7px;
+    font-size: 9.5px;
+    font-weight: 700;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 0 0 2px var(--bg-rail);
+  }
+  .pa-rail-btn .rail-pip.danger { background: var(--danger-fg); }
+  .pa-rail-btn .rail-pip.info { background: var(--accent-500); }
+  .pa-rail-btn .rail-dot {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--warn-fg);
+    box-shadow: 0 0 0 2px var(--bg-rail);
+  }
+  .pa-rail-lbl {
+    font-size: 9.5px;
+    color: var(--text-tertiary);
+    margin-top: -3px;
+    margin-bottom: 2px;
+    user-select: none;
+  }
+  .pa-rail-btn.active + .pa-rail-lbl { color: var(--accent-600); font-weight: 600; }
+  .pa-rail-spacer { flex: 1; }
+
+  .pa-context {
+    width: 204px;
+    flex: none;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .pa-context-head {
+    height: 44px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 650;
+    flex: none;
+  }
+
+  /* ==================== Proposal B: Unified Sectioned Sidebar ==================== */
+  .pb-footer {
+    flex: none;
+    padding: 6px 10px 10px;
+    border-top: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  /* ==================== Proposal C: Fixed Management Dock (2+1) ==================== */
+  .pc-dock {
+    flex: none;
+    padding: 8px 10px 10px;
+    border-top: 1px solid var(--border-sep);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    background: var(--bg-sidebar);
+  }
+  .pc-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .pc-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+    padding: 8px 9px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-btn);
+    box-shadow: var(--shadow-card);
+    position: relative;
+    text-align: left;
+    transition: all 0.14s ease;
+  }
+  .pc-card:hover {
+    border-color: var(--border-btn-hover);
+    transform: translateY(-0.5px);
+  }
+  .pc-card.active {
+    border-color: var(--accent-500);
+    background: var(--accent-50);
+  }
+  [data-theme="dark"] .pc-card.active {
+    background: rgba(43, 127, 255, 0.16);
+    border-color: rgba(51, 146, 255, 0.55);
+  }
+  .pc-card-top {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .pc-card-ic {
+    width: 24px;
+    height: 24px;
+    border-radius: 7px;
+    background: var(--bg-sidebar);
+    display: grid;
+    place-items: center;
+    color: var(--icon-secondary);
+  }
+  .pc-card.active .pc-card-ic {
+    background: var(--accent-500);
+    color: #fff;
+  }
+  .pc-card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.2;
+  }
+  .pc-card-sub {
+    font-size: 11px;
+    color: var(--text-secondary);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+  .pc-settings-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 32px;
+    padding: 0 9px;
+    border-radius: 9px;
+    background: transparent;
+    border: 1px solid transparent;
+    font-size: 12.5px;
+    color: var(--text-primary);
+    width: 100%;
+    text-align: left;
+  }
+  .pc-settings-row:hover {
+    background: var(--bg-nav-hover);
+  }
+  .pc-settings-row.active {
+    background: var(--bg-nav-selected);
+    border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav);
+    font-weight: 500;
+  }
+
+  /* ==================== Proposal D: Top Segmented Mode Switcher ==================== */
+  .pd-seg-wrap {
+    padding: 0 10px 8px;
+    flex: none;
+  }
+  .pd-seg {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 3px;
+    border-radius: 9px;
+    background: var(--bg-seg-track);
+    gap: 2px;
+  }
+  .pd-seg button {
+    height: 28px;
+    border-radius: 7px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-secondary);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    position: relative;
+    transition: all 0.14s ease;
+  }
+  .pd-seg button:hover { color: var(--text-primary); }
+  .pd-seg button.active {
+    background: var(--bg-seg-active);
+    color: var(--text-primary);
+    font-weight: 600;
+    box-shadow: var(--shadow-nav);
+  }
+  .pd-seg .mini-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    flex: none;
+  }
+  .pd-seg .mini-dot.danger { background: var(--danger-fg); }
+  .pd-seg .mini-dot.info { background: var(--accent-500); }
+
+  .pd-footer {
+    flex: none;
+    padding: 8px 10px 10px;
+    border-top: 1px solid var(--border-sep);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .pd-sync-pill {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    font-size: 11.5px;
+    color: var(--text-secondary);
+    background: transparent;
+  }
+  .pd-sync-pill span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .pd-settings-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 30px;
+    padding: 0 9px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--text-primary);
+    background: var(--bg-card);
+    border: 1px solid var(--border-btn);
+    box-shadow: var(--shadow-card);
+    flex: none;
+  }
+  .pd-settings-btn:hover { border-color: var(--border-btn-hover); }
+  .pd-settings-btn.active {
+    border-color: var(--accent-500);
+    background: var(--accent-50);
+    color: var(--accent-600);
+  }
+
+  /* ==================== Right Workspace Preview Pane ==================== */
+  .ws-pane {
+    flex: 1;
+    min-width: 0;
+    background: var(--bg-workspace);
+    display: flex;
+    flex-direction: column;
+  }
+  .ws-toolbar {
+    height: 44px;
+    padding: 0 16px;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex: none;
+  }
+  .ws-title {
+    font-size: 13.5px;
+    font-weight: 650;
+    white-space: nowrap;
+  }
+  .ws-subpill {
+    font-size: 11px;
+    color: var(--text-secondary);
+    background: var(--bg-sidebar);
+    padding: 2px 7px;
+    border-radius: 6px;
+    border: 1px solid var(--border-sep);
+    white-space: nowrap;
+  }
+  .ws-search {
+    margin-left: auto;
+    height: 28px;
+    width: 170px;
+    max-width: 45%;
+    border-radius: 7px;
+    background: var(--bg-input);
+    border: 1px solid var(--border-sep);
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--text-tertiary);
+  }
+  .ws-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .ws-card {
+    padding: 11px 13px;
+    border-radius: 10px;
+    border: 1px solid var(--border-sep);
+    background: var(--bg-card);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .ws-card-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .ws-card-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    flex: 1;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .ws-card-preview {
+    font-size: 12px;
+    color: var(--text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+  .ws-card-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11px;
+    color: var(--text-tertiary);
+    margin-top: 2px;
+  }
+  .ws-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: var(--bg-sidebar);
+    color: var(--text-secondary);
+    font-size: 10.5px;
+  }
+  .ws-tag i { width: 6px; height: 6px; border-radius: 50%; display: block; }
+  .ws-pill-ok {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+  .ws-pill-warn {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+  }
+  .ws-pill-info {
+    padding: 2px 7px;
+    border-radius: 999px;
+    font-size: 10.5px;
+    font-weight: 600;
+    background: var(--info-bg);
+    color: var(--info-fg);
+  }
+  .ws-cta {
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 500;
+    background: var(--accent-500);
+    color: #fff;
+  }
+  .ws-cta-ghost {
+    padding: 4px 10px;
+    border-radius: 7px;
+    font-size: 11.5px;
+    font-weight: 500;
+    border: 1px solid var(--border-btn);
+    color: var(--text-primary);
+  }
+
+  /* ==================== Rationale Footer Under Each Window ==================== */
+  .rationale {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: var(--bar-bg);
+    border: 1px solid var(--bar-border);
+    font-size: 12px;
+  }
+  .rationale h4 {
+    margin: 0 0 5px;
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--bar-text);
+  }
+  .rationale ul {
+    margin: 0;
+    padding-left: 15px;
+    color: var(--bar-muted);
+  }
+  .rationale li { margin: 2px 0; }
+
+  /* ==================== Comparison Matrix ==================== */
+  .matrix-wrap {
+    margin-top: 28px;
+    border-radius: 14px;
+    background: var(--bar-bg);
+    border: 1px solid var(--bar-border);
+    overflow: hidden;
+  }
+  .matrix-head {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--bar-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .matrix-head h2 { margin: 0; font-size: 14px; font-weight: 650; }
+  .matrix-head span { font-size: 12px; color: var(--bar-muted); }
+  table.matrix {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.5px;
+  }
+  table.matrix th, table.matrix td {
+    padding: 11px 16px;
+    text-align: left;
+    border-bottom: 1px solid var(--bar-border);
+    vertical-align: top;
+  }
+  table.matrix th {
+    font-size: 11.5px;
+    font-weight: 650;
+    color: var(--bar-muted);
+    background: var(--bar-surface);
+  }
+  table.matrix tr:last-child td { border-bottom: 0; }
+  .score {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .score.hi { background: var(--ok-bg); color: var(--ok-fg); }
+  .score.mid { background: var(--info-bg); color: var(--info-fg); }
+  .score.lo { background: var(--warn-bg); color: var(--warn-fg); }
+</style>
+</head>
+<body>
+
+<!-- ==================== Top Workbench Toolbar ==================== -->
+<header class="wb-bar">
+  <div class="wb-brand">
+    <div class="wb-logo">U</div>
+    <div>
+      <div class="wb-title">UniClipboard · 桌面端 Sidebar 重设计方案</div>
+      <div class="wb-sub">BoardUI v2 · 插件 / 设备 / 设置 布局探索（4 套可交互原型）</div>
+    </div>
+  </div>
+
+  <div class="wb-divider"></div>
+
+  <div class="wb-group">
+    <span class="wb-label">视图</span>
+    <div class="wb-seg" id="viewModeSeg">
+      <button class="active" data-mode="grid">四方案对比</button>
+      <button data-mode="A">方案 A</button>
+      <button data-mode="B">方案 B</button>
+      <button data-mode="C">方案 C</button>
+      <button data-mode="D">方案 D</button>
+    </div>
+  </div>
+
+  <div class="wb-divider"></div>
+
+  <div class="wb-group">
+    <span class="wb-label">压测状态</span>
+    <button class="wb-chip on" id="togglePending"><span class="dot"></span>待批准设备 (1)</button>
+    <button class="wb-chip on" id="togglePluginUpdate"><span class="dot"></span>插件更新 (1)</button>
+    <button class="wb-chip" id="toggleAnnounce"><span class="dot"></span>公告卡片</button>
+    <button class="wb-chip" id="toggleManyTags"><span class="dot"></span>多标签滚动</button>
+  </div>
+
+  <div class="wb-spacer"></div>
+
+  <div class="wb-group">
+    <div class="wb-seg" id="themeSeg">
+      <button class="active" data-theme="light">浅色</button>
+      <button data-theme="dark">深色</button>
+    </div>
+  </div>
+</header>
+
+<!-- ==================== Main Stage ==================== -->
+<main class="stage">
+  <section class="stage-intro">
+    <div>
+      <h1>重设计目标：将「插件」提升至 Sidebar，理顺「历史筛选 × 插件 × 设备 × 设置」的层级</h1>
+      <p>
+        当前桌面端将 <b>插件 / 管理设备 / 设置</b> 挤在底部无文字的 3 图标胶囊中，且「插件」实际归属在设置二级目录、「设备」同时出现在中部列表、分区按钮和底栏。
+        以下 4 套方案分别从 <b>双列导轨</b>、<b>单列统一分组</b>、<b>底部固定管理坞</b>、<b>顶部三段切换</b> 四个方向重构，均严格复用 BoardUI v2 视觉规范。
+      </p>
+    </div>
+    <div class="stage-hint">💡 直接点击各方案侧栏条目，右侧工作区会实时联动</div>
+  </section>
+
+  <section class="grid" id="proposalGrid">
+    <!-- ==================== PROPOSAL A ==================== -->
+    <article class="proposal-card" data-proposal="A">
+      <div class="proposal-head">
+        <div>
+          <span class="proposal-badge">方案 A · Activity Rail 双列工作区</span>
+          <h2 class="proposal-title">左侧极窄图标导轨 + 上下文侧栏</h2>
+          <p class="proposal-desc">把「历史 / 设备 / 插件」升格为同级主工作区，设置沉底；右侧 204px 侧栏随导轨切换上下文。</p>
+        </div>
+        <button class="proposal-focus-btn" data-focus="A">放大体验</button>
+      </div>
+      <div class="app-win" id="win-A"></div>
+      <div class="rationale">
+        <div>
+          <h4>✅ 优势</h4>
+          <ul>
+            <li><b>插件彻底成为一等公民</b>，与历史、设备平级，不再藏在设置里。</li>
+            <li>切换工作区零割裂感，无需「返回历史」按钮。</li>
+            <li>历史模式下的侧栏极其纯粹，只专注筛选。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>⚠️ 权衡</h4>
+          <ul>
+            <li>左侧总宽度 256px（52+204），在窄屏（&lt;900 DIP）折叠抽屉中需额外适配。</li>
+            <li>引入了新的双列导航模型，对现有 <code>SidebarNav</code> 改动最大。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL B ==================== -->
+    <article class="proposal-card" data-proposal="B">
+      <div class="proposal-head">
+        <div>
+          <span class="proposal-badge rec">方案 B · 推荐 / 渐进演化最优</span>
+          <h2 class="proposal-title">单列统一分组 + 底部常驻设置</h2>
+          <p class="proposal-desc">取消无文字图标底栏，将「设备管理」「插件」作为带文字和状态徽章的独立「管理」分区，底部仅固定「设置 ⌘,」。</p>
+        </div>
+        <button class="proposal-focus-btn" data-focus="B">放大体验</button>
+      </div>
+      <div class="app-win" id="win-B"></div>
+      <div class="rationale">
+        <div>
+          <h4>✅ 优势</h4>
+          <ul>
+            <li><b>零学习成本</b>，100% 复用现有 <code>SidebarNav</code> 控件与键盘导航。</li>
+            <li>每个入口都有清晰中文标签 + 徽章，彻底消除纯图标盲猜问题。</li>
+            <li>窄屏抽屉、macOS/Windows/Linux 体验高度一致。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>⚠️ 权衡</h4>
+          <ul>
+            <li>开启「多标签滚动」时，「管理」分区可能被挤到滚动区下方（可配合标签分区折叠缓解）。</li>
+            <li>「设备」仍分为「按设备筛选」与「设备管理」两处，但语义比现版更明确。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL C ==================== -->
+    <article class="proposal-card" data-proposal="C">
+      <div class="proposal-head">
+        <div>
+          <span class="proposal-badge rec">方案 C · 推荐 / 信息密度与可达性平衡</span>
+          <h2 class="proposal-title">上方滚动筛选 + 底部固定「2+1 管理坞」</h2>
+          <p class="proposal-desc">上方自由滚动历史/标签/来源设备；底部固定双列状态卡片（设备 + 插件）与通栏设置行，永不被滚走。</p>
+        </div>
+        <button class="proposal-focus-btn" data-focus="C">放大体验</button>
+      </div>
+      <div class="app-win" id="win-C"></div>
+      <div class="rationale">
+        <div>
+          <h4>✅ 优势</h4>
+          <ul>
+            <li><b>无论标签多长，插件/设备/设置永远常驻可视区</b>。</li>
+            <li>双列卡片自带「2 在线 / 4 已启用」副状态 + 角标，比纯图标清晰数倍。</li>
+            <li>保持 248px 单列宽度，视觉上非常有 BoardUI 精致卡片质感。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>⚠️ 权衡</h4>
+          <ul>
+            <li>底部固定区约占 118px，开启公告卡片时中部滚动区会偏紧凑。</li>
+            <li>需要新增底部 2+1 组合容器，略高于方案 B 的工程量。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL D ==================== -->
+    <article class="proposal-card" data-proposal="D">
+      <div class="proposal-head">
+        <div>
+          <span class="proposal-badge">方案 D · 顶部三段式工作区</span>
+          <h2 class="proposal-title">顶部 Segmented 切换 + 极简状态底栏</h2>
+          <p class="proposal-desc">侧栏顶部用 BoardUI 分段器直接切换「历史 / 设备 / 插件」，侧栏主体动态变化；底部为同步状态 + 设置按钮。</p>
+        </div>
+        <button class="proposal-focus-btn" data-focus="D">放大体验</button>
+      </div>
+      <div class="app-win" id="win-D"></div>
+      <div class="rationale">
+        <div>
+          <h4>✅ 优势</h4>
+          <ul>
+            <li><b>中部视野最大</b>，底部仅占 46px，同时清晰展示全局同步在线状态。</li>
+            <li>「历史 / 设备 / 插件」三足鼎立，入口极其显眼；「设置」独立沉底职责纯粹。</li>
+            <li>直接复用 BoardUI 原生 <code>SegmentedControl</code>，保持 248px 宽度。</li>
+          </ul>
+        </div>
+        <div>
+          <h4>⚠️ 权衡</h4>
+          <ul>
+            <li>3 段按钮每个约 74px，国际化（英文 <code>History / Devices / Plugins</code>）时空间偏紧。</li>
+            <li>切到设备/插件模式时，历史标签暂时隐藏，需点回「历史」切换筛选。</li>
+          </ul>
+        </div>
+      </div>
+    </article>
+  </section>
+
+  <!-- ==================== Comparison Matrix ==================== -->
+  <section class="matrix-wrap">
+    <div class="matrix-head">
+      <h2>四套方案核心维度对比</h2>
+      <span>建议重点开启上方「多标签滚动」与「公告卡片」压测边缘情况</span>
+    </div>
+    <table class="matrix">
+      <thead>
+        <tr>
+          <th style="width:15%">对比维度</th>
+          <th style="width:21%">方案 A · 双列导轨</th>
+          <th style="width:21%">方案 B · 统一分组列表</th>
+          <th style="width:21%">方案 C · 底部 2+1 管理坞</th>
+          <th style="width:22%">方案 D · 顶部三段切换</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><b>插件入口显眼度</b></td>
+          <td><span class="score hi">极高</span> 顶级导轨独立图标</td>
+          <td><span class="score mid">高</span> 独立文字行 + 状态徽章</td>
+          <td><span class="score hi">极高</span> 底部常驻独立状态卡</td>
+          <td><span class="score hi">极高</span> 顶部三段器直接暴露</td>
+        </tr>
+        <tr>
+          <td><b>设备与筛选关系</b></td>
+          <td>彻底分离（历史里筛选 / 导轨里管理）</td>
+          <td>同列区分（「来源设备」vs「设备管理」）</td>
+          <td>上下分离（上方筛选 / 下方管理卡）</td>
+          <td>按模式分离（历史里筛选 / 设备页管理）</td>
+        </tr>
+        <tr>
+          <td><b>设置入口位置</b></td>
+          <td>左侧导轨最底部</td>
+          <td>侧栏底部通栏固定行（带 ⌘,）</td>
+          <td>管理坞最底行通栏（带 ⌘,）</td>
+          <td>底栏右侧独立按钮（左配同步状态）</td>
+        </tr>
+        <tr>
+          <td><b>长列表抗压能力</b></td>
+          <td><span class="score hi">优秀</span> 入口永远固定在左轨</td>
+          <td><span class="score lo">一般</span> 标签多时管理区会滚出</td>
+          <td><span class="score hi">优秀</span> 管理坞永远锚定底部</td>
+          <td><span class="score hi">优秀</span> 顶部分段器永不滚走</td>
+        </tr>
+        <tr>
+          <td><b>工程改造成本</b></td>
+          <td>较高（新增双列壳层与窄屏映射）</td>
+          <td><span class="score hi">最低</span> 直接复用 <code>SidebarNav</code></td>
+          <td>中等（新增 FooterDock 2+1 布局）</td>
+          <td>中低（复用 <code>SegmentedControl</code>）</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+(() => {
+  /* ==================== SVG Icons ==================== */
+  const IC = {
+    sidebar: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M6 2.5v11"/></svg>`,
+    history: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="2.5" width="10" height="11" rx="1.8"/><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3"/></svg>`,
+    pin: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2l1.8 3.6 4 .6-2.9 2.8.7 4L8 11.3l-3.6 1.9.7-4-2.9-2.8 4-.6L8 2.2z"/></svg>`,
+    plus: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>`,
+    devices: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3" width="8.5" height="6.8" rx="1.3"/><path d="M4.5 12h3.2"/><rect x="10.8" y="5.5" width="3.5" height="7" rx="1"/></svg>`,
+    laptop: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="3" width="11" height="7.5" rx="1.3"/><path d="M1.5 12.5h13"/></svg>`,
+    phone: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4.5" y="2" width="7" height="12" rx="1.5"/><path d="M7.2 11.8h1.6"/></svg>`,
+    desktop: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="8.2" rx="1.3"/><path d="M6 13.2h4M8 10.7v2.5"/></svg>`,
+    plugins: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 2.5a1.5 1.5 0 113 0v1h2.5a1 1 0 011 1V7h-1a1.5 1.5 0 000 3h1v2.5a1 1 0 01-1 1H3.5a1 1 0 01-1-1V10h1a1.5 1.5 0 000-3h-1V4.5a1 1 0 011-1H6.5v-1z"/></svg>`,
+    gear: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v1.4M8 12.8v1.4M1.8 8h1.4M12.8 8h1.4M3.6 3.6l1 1M11.4 11.4l1 1M12.4 3.6l-1 1M4.6 11.4l-1 1"/></svg>`,
+    check: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-6.5"/></svg>`,
+    minus: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4.5 8h7"/></svg>`,
+    search: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="7.2" cy="7.2" r="4.5"/><path d="M10.8 10.8l2.7 2.7"/></svg>`,
+    sparkle: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2l1.4 3.8L13.2 7.2 9.4 8.6 8 12.4 6.6 8.6 2.8 7.2l3.8-1.4L8 2z"/></svg>`,
+    store: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 6.5l1-3.5h9l1 3.5"/><path d="M3 6.5v6.5a1 1 0 001 1h8a1 1 0 001-1V6.5"/><path d="M2.5 6.5a1.8 1.8 0 003.6 0 1.8 1.8 0 003.8 0 1.8 1.8 0 003.6 0"/></svg>`,
+    sliders: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h11"/><circle cx="5.5" cy="4.5" r="1.4" fill="var(--bg-sidebar)"/><circle cx="10.5" cy="8" r="1.4" fill="var(--bg-sidebar)"/><circle cx="6.5" cy="11.5" r="1.4" fill="var(--bg-sidebar)"/></svg>`,
+    sync: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M13 7.5A5 5 0 004.2 4.3L3 5.5M3 2.8v2.7h2.7M3 8.5a5 5 0 008.8 3.2l1.2-1.2M13 13.2v-2.7h-2.7"/></svg>`,
+    shield: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.2l5 2v3.6c0 3.2-2.1 5.3-5 6.2-2.9-.9-5-3-5-6.2V4.2l5-2z"/></svg>`,
+    info: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="5.8"/><path d="M8 7.3v3.5M8 5.2h.01"/></svg>`,
+    sun: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="8" cy="8" r="2.8"/><path d="M8 2v1.3M8 12.7V14M2 8h1.3M12.7 8H14M3.8 3.8l.9.9M11.3 11.3l.9.9M12.2 3.8l-.9.9M4.7 11.3l-.9.9"/></svg>`,
+    keyboard: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><rect x="1.8" y="3.5" width="12.4" height="9" rx="1.6"/><path d="M4.5 6.5h1M7.5 6.5h1M10.5 6.5h1M5.5 9.8h5"/></svg>`,
+    folder: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4.5a1.3 1.3 0 011.3-1.3h3l1.3 1.5h5.1A1.3 1.3 0 0114 6v5.8a1.3 1.3 0 01-1.3 1.3H3.3A1.3 1.3 0 012 11.8V4.5z"/></svg>`,
+    chevron: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l4 4-4 4"/></svg>`,
+    back: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8l4.5 4.5"/></svg>`
+  };
+
+  /* ==================== Sample Domain Data ==================== */
+  const BASE_TAGS = [
+    { id: "work", name: "工作", color: "var(--swatch-blue)", count: 42 },
+    { id: "design", name: "设计", color: "var(--swatch-purple)", count: 18 },
+    { id: "dev", name: "开发", color: "var(--swatch-green)", count: 31 }
+  ];
+  const EXTRA_TAGS = [
+    { id: "snippets", name: "代码片段", color: "var(--swatch-cyan)", count: 24 },
+    { id: "links", name: "稍后阅读", color: "var(--swatch-orange)", count: 15 },
+    { id: "quotes", name: "灵感摘录", color: "var(--swatch-rose)", count: 9 },
+    { id: "docs", name: "接口文档", color: "var(--swatch-blue)", count: 11 }
+  ];
+  const DEVICES = [
+    { id: "mba", name: "MacBook Air", icon: "laptop", status: "ok", label: "已连接 · 直连" },
+    { id: "iphone", name: "iPhone 16 Pro", icon: "phone", status: "ok", label: "已连接 · 中转" },
+    { id: "win", name: "Windows 台式机", icon: "desktop", status: "off", label: "离线 · 2 小时前" }
+  ];
+  const PLUGINS = [
+    { id: "preview", name: "智能链接预览", kind: "内置 · 预览增强", enabled: true, update: false, desc: "自动解析 URL 标题与 og:image 缩略图" },
+    { id: "wenshushu", name: "文叔叔临时分享", kind: "Action · 外部插件", enabled: true, update: true, desc: "选中文件或图片一键生成临时下载链接" },
+    { id: "texttools", name: "文本格式工具", kind: "Action · Lua 插件", enabled: true, update: false, desc: "JSON 格式化、Base64 编解码与去重" },
+    { id: "syncclip", name: "SyncClipboard", kind: "同步后端 · 外部插件", enabled: false, update: false, desc: "通过 WebDAV 与第三方 SyncClipboard 同步" }
+  ];
+  const HISTORY_ITEMS = [
+    { title: "https://github.com/UniClipboard/unic/pull/2410", preview: "feat(desktop): redesign sidebar layout with promoted plugin entry and unified navigation hierarchy", meta: "MacBook Air · 2 分钟前", tag: "开发", swatch: "var(--swatch-green)", source: "mba", pinned: true },
+    { title: "BoardUI v2 侧栏语义色板规范", preview: "background-secondary-default: #F7F7F7 / #171717 · 选中行使用 elevated surface + 1px border", meta: "本机 · 14 分钟前", tag: "设计", swatch: "var(--swatch-purple)", source: "local", pinned: true },
+    { title: "会议纪要：桌面端 v2.4 插件市场上线排期", preview: "1. 侧栏插件入口收敛 2. 支持 Go 插件热更新 3. 首装引导补充插件推荐", meta: "iPhone 16 Pro · 38 分钟前", tag: "工作", swatch: "var(--swatch-blue)", source: "iphone", pinned: false },
+    { title: "go test -race ./app/desktop/internal/desktopui/...", preview: "验证 SidebarNav 键盘导航、899 DIP 折叠抽屉与深浅主题渲染", meta: "Windows 台式机 · 1 小时前", tag: "开发", swatch: "var(--swatch-green)", source: "win", pinned: false }
+  ];
+
+  /* ==================== Global State ==================== */
+  const state = {
+    theme: "light",
+    viewMode: "grid", // grid | A | B | C | D
+    pendingDevice: true,
+    pluginUpdate: true,
+    showAnnounce: false,
+    manyTags: false,
+    // Per-proposal interactive selection state
+    A: { rail: "history", sub: "all" },
+    B: { page: "history", nav: "all", settingsTab: "general" },
+    C: { page: "history", nav: "all", settingsTab: "general" },
+    D: { mode: "history", sub: "all", inSettings: false, settingsTab: "general" }
+  };
+
+  function getTags() {
+    return state.manyTags ? [...BASE_TAGS, ...EXTRA_TAGS] : BASE_TAGS;
+  }
+
+  /* ==================== Right Workspace Renderer ==================== */
+  function renderWorkspace(kind, subtitle, filterCtx = {}) {
+    if (kind === "devices") {
+      return `
+        <div class="ws-pane">
+          <div class="ws-toolbar">
+            <span class="ws-title">设备管理</span>
+            <span class="ws-subpill">2 台在线 · Tailcat</span>
+            <div style="margin-left:auto;display:flex;gap:6px;">
+              <button class="ws-cta">+ 配对新设备</button>
+            </div>
+          </div>
+          <div class="ws-body">
+            ${state.pendingDevice ? `
+              <div class="ws-card" style="border-color:rgba(217,119,6,0.38);background:var(--warn-bg);">
+                <div class="ws-card-row">
+                  <span class="sb-ic" style="color:var(--warn-fg)">${IC.phone}</span>
+                  <span class="ws-card-title">iPad Pro (M4) 请求加入</span>
+                  <span class="ws-pill-warn">待批准</span>
+                </div>
+                <div class="ws-card-preview">指纹校验：8F3A · 91C2 · 44E0 — 确认与对方屏幕显示一致后批准同步。</div>
+                <div class="ws-card-row" style="margin-top:4px;justify-content:flex-end;">
+                  <button class="ws-cta-ghost">拒绝</button>
+                  <button class="ws-cta">批准加入</button>
+                </div>
+              </div>
+            ` : ""}
+            ${DEVICES.map(d => `
+              <div class="ws-card">
+                <div class="ws-card-row">
+                  <span class="sb-ic">${IC[d.icon]}</span>
+                  <span class="ws-card-title">${d.name}</span>
+                  <span class="${d.status === "ok" ? "ws-pill-ok" : "ws-subpill"}">${d.label}</span>
+                </div>
+                <div class="ws-card-meta">
+                  <span>自动同步：文本、图片、≤100 MB 文件</span>
+                  <span style="margin-left:auto;">同步策略 ›</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    if (kind === "plugins") {
+      return `
+        <div class="ws-pane">
+          <div class="ws-toolbar">
+            <span class="ws-title">${subtitle || "插件"}</span>
+            <span class="ws-subpill">3 个已启用</span>
+            <div style="margin-left:auto;display:flex;gap:6px;">
+              <button class="ws-cta-ghost">本地安装</button>
+              <button class="ws-cta">浏览插件市场</button>
+            </div>
+          </div>
+          <div class="ws-body">
+            ${PLUGINS.map(p => `
+              <div class="ws-card">
+                <div class="ws-card-row">
+                  <span class="sb-ic" style="color:${p.enabled ? "var(--accent-600)" : "var(--icon-tertiary)"}">${IC.plugins}</span>
+                  <span class="ws-card-title">${p.name}</span>
+                  ${p.update && state.pluginUpdate ? `<span class="ws-pill-info">可更新 v1.3</span>` : ""}
+                  <span class="${p.enabled ? "ws-pill-ok" : "ws-subpill"}">${p.enabled ? "已启用" : "已停用"}</span>
+                </div>
+                <div class="ws-card-preview">${p.desc}</div>
+                <div class="ws-card-meta">
+                  <span>${p.kind}</span>
+                  <span style="margin-left:auto;">配置 ›</span>
+                </div>
+              </div>
+            `).join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    if (kind === "settings") {
+      const tabLabel = subtitle || "通用";
+      return `
+        <div class="ws-pane">
+          <div class="ws-toolbar">
+            <span class="ws-title">设置 · ${tabLabel}</span>
+            <span class="ws-subpill">保存即生效</span>
+          </div>
+          <div class="ws-body">
+            <div class="ws-card">
+              <div class="ws-card-row">
+                <span class="ws-card-title">开机自动启动与菜单栏驻留</span>
+                <span class="ws-pill-ok">已开启</span>
+              </div>
+              <div class="ws-card-preview">登录系统后自动启动守护进程，关闭主窗口时保持后台同步。</div>
+            </div>
+            <div class="ws-card">
+              <div class="ws-card-row">
+                <span class="ws-card-title">全局快捷面板快捷键</span>
+                <span class="ws-subpill">⌘ ⇧ V</span>
+              </div>
+              <div class="ws-card-preview">在任意应用中呼出独立快捷面板并自动粘贴所选历史条目。</div>
+            </div>
+            <div class="ws-card">
+              <div class="ws-card-row">
+                <span class="ws-card-title">插件管理已独立至侧边栏</span>
+                <span class="ws-pill-info">新布局</span>
+              </div>
+              <div class="ws-card-preview">设置页聚焦应用偏好、同步策略、存储与诊断，不再与插件生命周期混排。</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // Default: History workspace
+    let items = HISTORY_ITEMS;
+    if (filterCtx.pinned) items = items.filter(i => i.pinned);
+    if (filterCtx.tag) items = items.filter(i => i.tag === filterCtx.tag);
+    if (filterCtx.source) items = items.filter(i => i.source === filterCtx.source);
+    if (items.length === 0) items = [HISTORY_ITEMS[0]];
+
+    return `
+      <div class="ws-pane">
+        <div class="ws-toolbar">
+          <span class="ws-title">${subtitle || "全部项目"}</span>
+          <span class="ws-subpill">${items.length} 条</span>
+          <div class="ws-search">${IC.search}<span>搜索历史…</span></div>
+        </div>
+        <div class="ws-body">
+          ${items.map(it => `
+            <div class="ws-card">
+              <div class="ws-card-row">
+                <span class="ws-card-title">${it.title}</span>
+                ${it.pinned ? `<span class="sb-ic" style="color:var(--warn-fg)">${IC.pin}</span>` : ""}
+              </div>
+              <div class="ws-card-preview">${it.preview}</div>
+              <div class="ws-card-meta">
+                <span>${it.meta}</span>
+                <span class="ws-tag"><i style="background:${it.swatch}"></i>${it.tag}</span>
+              </div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  function renderAnnouncement() {
+    if (!state.showAnnounce) return "";
+    return `
+      <div class="sb-announce">
+        <div class="sb-announce-ic">${IC.sparkle}</div>
+        <div class="sb-announce-body">
+          <div class="sb-announce-title">v2.4.0 已就绪</div>
+          <div class="sb-announce-sub">点击重启并应用更新</div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderTagsSection(activeId, prefix = "tag:") {
+    const tags = getTags();
+    return `
+      <div class="sb-sec">
+        <div class="sb-sec-head">
+          <span class="sb-sec-title">标签</span>
+          <button class="sb-sec-act" title="管理标签">${IC.plus}</button>
+        </div>
+        ${tags.map(t => `
+          <button class="sb-item ${activeId === prefix + t.id ? "active" : ""}" data-nav="${prefix + t.id}">
+            <span class="sb-swatch"><i style="background:${t.color}"></i></span>
+            <span class="sb-lbl">${t.name}</span>
+            <span class="sb-cnt">${t.count}</span>
+          </button>
+        `).join("")}
+        <button class="sb-more" data-nav="all">全部标签 · ${tags.length + 3}</button>
+      </div>
+    `;
+  }
+
+  function renderDeviceFilterSection(activeId, showManageIcon = false) {
+    return `
+      <div class="sb-sec">
+        <div class="sb-sec-head">
+          <span class="sb-sec-title">按设备筛选</span>
+          ${showManageIcon ? `<button class="sb-sec-act" data-nav="manage-devices" title="管理设备">${IC.sliders}</button>` : ""}
+        </div>
+        ${DEVICES.map(d => `
+          <button class="sb-item ${activeId === "dev:" + d.id ? "active" : ""}" data-nav="dev:${d.id}">
+            <span class="sb-ic">${IC[d.icon]}</span>
+            <span class="sb-lbl">${d.name}</span>
+            <span class="sb-status ${d.status}">${d.status === "ok" ? IC.check : IC.minus}</span>
+          </button>
+        `).join("")}
+      </div>
+    `;
+  }
+
+  /* ==================== Render Proposal A ==================== */
+  function renderA() {
+    const { rail, sub } = state.A;
+    let ctxTitle = "资料库";
+    let ctxBody = "";
+    let wsHtml = "";
+
+    if (rail === "history") {
+      ctxTitle = "剪贴板历史";
+      ctxBody = `
+        <div class="sb-sec">
+          <button class="sb-item ${sub === "all" ? "active" : ""}" data-nav="all">
+            <span class="sb-ic">${IC.history}</span><span class="sb-lbl">全部项目</span><span class="sb-cnt">128</span>
+          </button>
+          <button class="sb-item ${sub === "pinned" ? "active" : ""}" data-nav="pinned">
+            <span class="sb-ic">${IC.pin}</span><span class="sb-lbl">已收藏</span><span class="sb-cnt">12</span>
+          </button>
+        </div>
+        ${renderTagsSection(sub)}
+        ${renderDeviceFilterSection(sub, false)}
+      `;
+      if (sub === "pinned") wsHtml = renderWorkspace("history", "已收藏", { pinned: true });
+      else if (sub.startsWith("tag:")) {
+        const t = getTags().find(x => "tag:" + x.id === sub);
+        wsHtml = renderWorkspace("history", t ? `标签 · ${t.name}` : "全部项目", { tag: t?.name });
+      } else if (sub.startsWith("dev:")) {
+        const d = DEVICES.find(x => "dev:" + x.id === sub);
+        wsHtml = renderWorkspace("history", d ? `来自 ${d.name}` : "全部项目", { source: d?.id });
+      } else wsHtml = renderWorkspace("history", "全部项目");
+    } else if (rail === "devices") {
+      ctxTitle = "设备与同步";
+      ctxBody = `
+        <div class="sb-sec">
+          <button class="sb-item ${sub === "dev-all" ? "active" : ""}" data-nav="dev-all">
+            <span class="sb-ic">${IC.devices}</span><span class="sb-lbl">我的设备</span><span class="sb-cnt">3</span>
+          </button>
+          <button class="sb-item ${sub === "dev-pending" ? "active" : ""}" data-nav="dev-pending">
+            <span class="sb-ic">${IC.shield}</span><span class="sb-lbl">待批准请求</span>
+            ${state.pendingDevice ? `<span class="sb-badge danger">1</span>` : `<span class="sb-cnt">0</span>`}
+          </button>
+          <button class="sb-item ${sub === "dev-backends" ? "active" : ""}" data-nav="dev-backends">
+            <span class="sb-ic">${IC.sync}</span><span class="sb-lbl">同步通道</span><span class="sb-dot ok"></span>
+          </button>
+        </div>
+      `;
+      wsHtml = renderWorkspace("devices");
+    } else if (rail === "plugins") {
+      ctxTitle = "插件";
+      ctxBody = `
+        <div class="sb-sec">
+          <button class="sb-item ${sub === "plg-installed" ? "active" : ""}" data-nav="plg-installed">
+            <span class="sb-ic">${IC.plugins}</span><span class="sb-lbl">已安装</span>
+            ${state.pluginUpdate ? `<span class="sb-badge info">1</span>` : `<span class="sb-cnt">4</span>`}
+          </button>
+          <button class="sb-item ${sub === "plg-market" ? "active" : ""}" data-nav="plg-market">
+            <span class="sb-ic">${IC.store}</span><span class="sb-lbl">插件市场</span>
+          </button>
+        </div>
+        <div class="sb-sec">
+          <div class="sb-sec-head"><span class="sb-sec-title">按能力分类</span></div>
+          <button class="sb-item ${sub === "plg-actions" ? "active" : ""}" data-nav="plg-actions">
+            <span class="sb-ic">${IC.sparkle}</span><span class="sb-lbl">快捷动作</span><span class="sb-cnt">2</span>
+          </button>
+          <button class="sb-item ${sub === "plg-sync" ? "active" : ""}" data-nav="plg-sync">
+            <span class="sb-ic">${IC.sync}</span><span class="sb-lbl">同步后端</span><span class="sb-cnt">1</span>
+          </button>
+        </div>
+      `;
+      const lblMap = { "plg-installed": "已安装插件", "plg-market": "插件市场", "plg-actions": "快捷动作插件", "plg-sync": "同步后端插件" };
+      wsHtml = renderWorkspace("plugins", lblMap[sub] || "插件");
+    } else {
+      ctxTitle = "设置";
+      ctxBody = renderSettingsSections(sub);
+      wsHtml = renderWorkspace("settings", settingsLabel(sub));
+    }
+
+    const el = document.getElementById("win-A");
+    el.innerHTML = `
+      <aside class="pa-rail">
+        <div class="pa-rail-lights"><span></span><span></span><span></span></div>
+        <button class="pa-rail-btn ${rail === "history" ? "active" : ""}" data-rail="history" title="剪贴板历史">${IC.history}</button>
+        <span class="pa-rail-lbl">历史</span>
+        <button class="pa-rail-btn ${rail === "devices" ? "active" : ""}" data-rail="devices" title="设备管理">
+          ${IC.devices}
+          ${state.pendingDevice ? `<span class="rail-pip danger">1</span>` : ""}
+        </button>
+        <span class="pa-rail-lbl">设备</span>
+        <button class="pa-rail-btn ${rail === "plugins" ? "active" : ""}" data-rail="plugins" title="插件">
+          ${IC.plugins}
+          ${state.pluginUpdate ? `<span class="rail-pip info">1</span>` : ""}
+        </button>
+        <span class="pa-rail-lbl">插件</span>
+        <div class="pa-rail-spacer"></div>
+        <button class="pa-rail-btn ${rail === "settings" ? "active" : ""}" data-rail="settings" title="设置 (⌘,)">
+          ${IC.gear}
+        </button>
+        <span class="pa-rail-lbl">设置</span>
+      </aside>
+      <aside class="pa-context">
+        <div class="pa-context-head">
+          <span>${ctxTitle}</span>
+          <button class="win-toggle-btn" title="收起侧栏">${IC.sidebar}</button>
+        </div>
+        <div class="sb-scroll">${ctxBody}</div>
+        ${renderAnnouncement()}
+      </aside>
+      ${wsHtml}
+    `;
+
+    el.querySelectorAll("[data-rail]").forEach(btn => {
+      btn.onclick = () => {
+        const r = btn.dataset.rail;
+        state.A.rail = r;
+        state.A.sub = r === "history" ? "all" : r === "devices" ? "dev-all" : r === "plugins" ? "plg-installed" : "general";
+        renderA();
+      };
+    });
+    el.querySelectorAll("[data-nav]").forEach(btn => {
+      btn.onclick = () => { state.A.sub = btn.dataset.nav; renderA(); };
+    });
+  }
+
+  /* ==================== Render Proposal B ==================== */
+  function renderB() {
+    const { page, nav, settingsTab } = state.B;
+    const el = document.getElementById("win-B");
+
+    let sidebarBody = "";
+    let footerHtml = "";
+    let wsHtml = "";
+
+    if (page === "settings") {
+      sidebarBody = renderSettingsSections(settingsTab);
+      footerHtml = `
+        <div class="pb-footer">
+          <button class="sb-item" data-b-back="1">
+            <span class="sb-ic">${IC.back}</span><span class="sb-lbl">返回历史</span><span class="sb-kbd">Esc</span>
+          </button>
+        </div>
+      `;
+      wsHtml = renderWorkspace("settings", settingsLabel(settingsTab));
+    } else {
+      const activeNav = page === "devices" ? "manage-devices" : page === "plugins" ? "plugins" : nav;
+      sidebarBody = `
+        <div class="sb-sec">
+          <button class="sb-item ${activeNav === "all" ? "active" : ""}" data-nav="all">
+            <span class="sb-ic">${IC.history}</span><span class="sb-lbl">全部项目</span><span class="sb-cnt">128</span>
+          </button>
+          <button class="sb-item ${activeNav === "pinned" ? "active" : ""}" data-nav="pinned">
+            <span class="sb-ic">${IC.pin}</span><span class="sb-lbl">已收藏</span><span class="sb-cnt">12</span>
+          </button>
+        </div>
+        ${renderTagsSection(activeNav)}
+        ${renderDeviceFilterSection(activeNav, false)}
+        <div class="sb-sec">
+          <div class="sb-sec-head"><span class="sb-sec-title">扩展与管理</span></div>
+          <button class="sb-item ${activeNav === "plugins" ? "active" : ""}" data-nav="plugins">
+            <span class="sb-ic">${IC.plugins}</span>
+            <span class="sb-lbl">插件</span>
+            ${state.pluginUpdate ? `<span class="sb-badge info">1 更新</span>` : `<span class="sb-cnt">3 启用</span>`}
+          </button>
+          <button class="sb-item ${activeNav === "manage-devices" ? "active" : ""}" data-nav="manage-devices">
+            <span class="sb-ic">${IC.devices}</span>
+            <span class="sb-lbl">设备管理</span>
+            ${state.pendingDevice ? `<span class="sb-badge danger">1</span>` : `<span class="sb-cnt">2 在线</span>`}
+          </button>
+        </div>
+      `;
+      footerHtml = `
+        <div class="pb-footer">
+          <button class="sb-item" data-nav="settings">
+            <span class="sb-ic">${IC.gear}</span>
+            <span class="sb-lbl">设置</span>
+            <span class="sb-kbd">⌘,</span>
+          </button>
+        </div>
+      `;
+      if (page === "devices") wsHtml = renderWorkspace("devices");
+      else if (page === "plugins") wsHtml = renderWorkspace("plugins", "插件");
+      else if (nav === "pinned") wsHtml = renderWorkspace("history", "已收藏", { pinned: true });
+      else if (nav.startsWith("tag:")) {
+        const t = getTags().find(x => "tag:" + x.id === nav);
+        wsHtml = renderWorkspace("history", t ? `标签 · ${t.name}` : "全部项目", { tag: t?.name });
+      } else if (nav.startsWith("dev:")) {
+        const d = DEVICES.find(x => "dev:" + x.id === nav);
+        wsHtml = renderWorkspace("history", d ? `来自 ${d.name}` : "全部项目", { source: d?.id });
+      } else wsHtml = renderWorkspace("history", "全部项目");
+    }
+
+    el.innerHTML = `
+      <aside class="sb-pane">
+        <div class="win-top">
+          <div class="lights"><span></span><span></span><span></span></div>
+          <button class="win-toggle-btn" title="收起侧栏">${IC.sidebar}</button>
+        </div>
+        <div class="sb-scroll">${sidebarBody}</div>
+        ${renderAnnouncement()}
+        ${footerHtml}
+      </aside>
+      ${wsHtml}
+    `;
+
+    el.querySelectorAll("[data-nav]").forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.nav;
+        if (page === "settings") {
+          state.B.settingsTab = id;
+        } else if (id === "settings") {
+          state.B.page = "settings";
+        } else if (id === "plugins") {
+          state.B.page = "plugins";
+        } else if (id === "manage-devices") {
+          state.B.page = "devices";
+        } else {
+          state.B.page = "history";
+          state.B.nav = id;
+        }
+        renderB();
+      };
+    });
+    const backBtn = el.querySelector("[data-b-back]");
+    if (backBtn) backBtn.onclick = () => { state.B.page = "history"; renderB(); };
+  }
+
+  /* ==================== Render Proposal C ==================== */
+  function renderC() {
+    const { page, nav, settingsTab } = state.C;
+    const el = document.getElementById("win-C");
+
+    let sidebarBody = "";
+    let dockHtml = "";
+    let wsHtml = "";
+
+    if (page === "settings") {
+      sidebarBody = renderSettingsSections(settingsTab);
+      dockHtml = `
+        <div class="pb-footer">
+          <button class="sb-item" data-c-back="1">
+            <span class="sb-ic">${IC.back}</span><span class="sb-lbl">返回历史</span><span class="sb-kbd">Esc</span>
+          </button>
+        </div>
+      `;
+      wsHtml = renderWorkspace("settings", settingsLabel(settingsTab));
+    } else {
+      const activeNav = page === "history" ? nav : "";
+      sidebarBody = `
+        <div class="sb-sec">
+          <button class="sb-item ${activeNav === "all" ? "active" : ""}" data-nav="all">
+            <span class="sb-ic">${IC.history}</span><span class="sb-lbl">全部项目</span><span class="sb-cnt">128</span>
+          </button>
+          <button class="sb-item ${activeNav === "pinned" ? "active" : ""}" data-nav="pinned">
+            <span class="sb-ic">${IC.pin}</span><span class="sb-lbl">已收藏</span><span class="sb-cnt">12</span>
+          </button>
+        </div>
+        ${renderTagsSection(activeNav)}
+        ${renderDeviceFilterSection(activeNav, false)}
+      `;
+      dockHtml = `
+        <div class="pc-dock">
+          <div class="pc-cards">
+            <button class="pc-card ${page === "plugins" ? "active" : ""}" data-nav="plugins">
+              <div class="pc-card-top">
+                <span class="pc-card-ic">${IC.plugins}</span>
+                ${state.pluginUpdate ? `<span class="sb-badge info">1</span>` : ""}
+              </div>
+              <div class="pc-card-title">插件</div>
+              <div class="pc-card-sub">3 已启用${state.pluginUpdate ? " · 可更新" : ""}</div>
+            </button>
+            <button class="pc-card ${page === "devices" ? "active" : ""}" data-nav="manage-devices">
+              <div class="pc-card-top">
+                <span class="pc-card-ic">${IC.devices}</span>
+                ${state.pendingDevice ? `<span class="sb-badge danger">1</span>` : `<span class="sb-dot ok"></span>`}
+              </div>
+              <div class="pc-card-title">设备</div>
+              <div class="pc-card-sub">2 在线${state.pendingDevice ? " · 待批准" : ""}</div>
+            </button>
+          </div>
+          <button class="pc-settings-row" data-nav="settings">
+            <span class="sb-ic">${IC.gear}</span>
+            <span class="sb-lbl">设置</span>
+            <span class="sb-kbd">⌘,</span>
+          </button>
+        </div>
+      `;
+      if (page === "devices") wsHtml = renderWorkspace("devices");
+      else if (page === "plugins") wsHtml = renderWorkspace("plugins", "插件");
+      else if (nav === "pinned") wsHtml = renderWorkspace("history", "已收藏", { pinned: true });
+      else if (nav.startsWith("tag:")) {
+        const t = getTags().find(x => "tag:" + x.id === nav);
+        wsHtml = renderWorkspace("history", t ? `标签 · ${t.name}` : "全部项目", { tag: t?.name });
+      } else if (nav.startsWith("dev:")) {
+        const d = DEVICES.find(x => "dev:" + x.id === nav);
+        wsHtml = renderWorkspace("history", d ? `来自 ${d.name}` : "全部项目", { source: d?.id });
+      } else wsHtml = renderWorkspace("history", "全部项目");
+    }
+
+    el.innerHTML = `
+      <aside class="sb-pane">
+        <div class="win-top">
+          <div class="lights"><span></span><span></span><span></span></div>
+          <button class="win-toggle-btn" title="收起侧栏">${IC.sidebar}</button>
+        </div>
+        <div class="sb-scroll">${sidebarBody}</div>
+        ${renderAnnouncement()}
+        ${dockHtml}
+      </aside>
+      ${wsHtml}
+    `;
+
+    el.querySelectorAll("[data-nav]").forEach(btn => {
+      btn.onclick = () => {
+        const id = btn.dataset.nav;
+        if (page === "settings") {
+          state.C.settingsTab = id;
+        } else if (id === "settings") {
+          state.C.page = "settings";
+        } else if (id === "plugins") {
+          state.C.page = "plugins";
+        } else if (id === "manage-devices") {
+          state.C.page = "devices";
+        } else {
+          state.C.page = "history";
+          state.C.nav = id;
+        }
+        renderC();
+      };
+    });
+    const backBtn = el.querySelector("[data-c-back]");
+    if (backBtn) backBtn.onclick = () => { state.C.page = "history"; renderC(); };
+  }
+
+  /* ==================== Render Proposal D ==================== */
+  function renderD() {
+    const { mode, sub, inSettings, settingsTab } = state.D;
+    const el = document.getElementById("win-D");
+
+    let topSegHtml = "";
+    let bodyHtml = "";
+    let footerHtml = "";
+    let wsHtml = "";
+
+    if (inSettings) {
+      bodyHtml = renderSettingsSections(settingsTab);
+      footerHtml = `
+        <div class="pb-footer">
+          <button class="sb-item" data-d-back="1">
+            <span class="sb-ic">${IC.back}</span><span class="sb-lbl">返回工作区</span><span class="sb-kbd">Esc</span>
+          </button>
+        </div>
+      `;
+      wsHtml = renderWorkspace("settings", settingsLabel(settingsTab));
+    } else {
+      topSegHtml = `
+        <div class="pd-seg-wrap">
+          <div class="pd-seg">
+            <button class="${mode === "history" ? "active" : ""}" data-d-mode="history">历史</button>
+            <button class="${mode === "devices" ? "active" : ""}" data-d-mode="devices">
+              设备${state.pendingDevice ? `<span class="mini-dot danger"></span>` : ""}
+            </button>
+            <button class="${mode === "plugins" ? "active" : ""}" data-d-mode="plugins">
+              插件${state.pluginUpdate ? `<span class="mini-dot info"></span>` : ""}
+            </button>
+          </div>
+        </div>
+      `;
+
+      if (mode === "history") {
+        bodyHtml = `
+          <div class="sb-sec">
+            <button class="sb-item ${sub === "all" ? "active" : ""}" data-nav="all">
+              <span class="sb-ic">${IC.history}</span><span class="sb-lbl">全部项目</span><span class="sb-cnt">128</span>
+            </button>
+            <button class="sb-item ${sub === "pinned" ? "active" : ""}" data-nav="pinned">
+              <span class="sb-ic">${IC.pin}</span><span class="sb-lbl">已收藏</span><span class="sb-cnt">12</span>
+            </button>
+          </div>
+          ${renderTagsSection(sub)}
+          ${renderDeviceFilterSection(sub, false)}
+        `;
+        if (sub === "pinned") wsHtml = renderWorkspace("history", "已收藏", { pinned: true });
+        else if (sub.startsWith("tag:")) {
+          const t = getTags().find(x => "tag:" + x.id === sub);
+          wsHtml = renderWorkspace("history", t ? `标签 · ${t.name}` : "全部项目", { tag: t?.name });
+        } else if (sub.startsWith("dev:")) {
+          const d = DEVICES.find(x => "dev:" + x.id === sub);
+          wsHtml = renderWorkspace("history", d ? `来自 ${d.name}` : "全部项目", { source: d?.id });
+        } else wsHtml = renderWorkspace("history", "全部项目");
+      } else if (mode === "devices") {
+        bodyHtml = `
+          <div class="sb-sec">
+            <div class="sb-sec-head"><span class="sb-sec-title">设备视图</span></div>
+            <button class="sb-item ${sub === "dev-all" ? "active" : ""}" data-nav="dev-all">
+              <span class="sb-ic">${IC.devices}</span><span class="sb-lbl">全部设备</span><span class="sb-cnt">3</span>
+            </button>
+            <button class="sb-item ${sub === "dev-pending" ? "active" : ""}" data-nav="dev-pending">
+              <span class="sb-ic">${IC.shield}</span><span class="sb-lbl">待批准</span>
+              ${state.pendingDevice ? `<span class="sb-badge danger">1</span>` : `<span class="sb-cnt">0</span>`}
+            </button>
+            <button class="sb-item ${sub === "dev-backends" ? "active" : ""}" data-nav="dev-backends">
+              <span class="sb-ic">${IC.sync}</span><span class="sb-lbl">同步后端</span><span class="sb-dot ok"></span>
+            </button>
+          </div>
+        `;
+        wsHtml = renderWorkspace("devices");
+      } else {
+        bodyHtml = `
+          <div class="sb-sec">
+            <div class="sb-sec-head"><span class="sb-sec-title">插件管理</span></div>
+            <button class="sb-item ${sub === "plg-installed" ? "active" : ""}" data-nav="plg-installed">
+              <span class="sb-ic">${IC.plugins}</span><span class="sb-lbl">已安装</span>
+              ${state.pluginUpdate ? `<span class="sb-badge info">1</span>` : `<span class="sb-cnt">4</span>`}
+            </button>
+            <button class="sb-item ${sub === "plg-market" ? "active" : ""}" data-nav="plg-market">
+              <span class="sb-ic">${IC.store}</span><span class="sb-lbl">插件市场</span>
+            </button>
+          </div>
+          <div class="sb-sec">
+            <div class="sb-sec-head"><span class="sb-sec-title">分类</span></div>
+            <button class="sb-item ${sub === "plg-actions" ? "active" : ""}" data-nav="plg-actions">
+              <span class="sb-ic">${IC.sparkle}</span><span class="sb-lbl">快捷动作</span><span class="sb-cnt">2</span>
+            </button>
+            <button class="sb-item ${sub === "plg-sync" ? "active" : ""}" data-nav="plg-sync">
+              <span class="sb-ic">${IC.sync}</span><span class="sb-lbl">同步后端</span><span class="sb-cnt">1</span>
+            </button>
+          </div>
+        `;
+        const lblMap = { "plg-installed": "已安装插件", "plg-market": "插件市场", "plg-actions": "快捷动作插件", "plg-sync": "同步后端插件" };
+        wsHtml = renderWorkspace("plugins", lblMap[sub] || "插件");
+      }
+
+      footerHtml = `
+        <div class="pd-footer">
+          <div class="pd-sync-pill" title="Tailcat 同步正常，2 台设备在线">
+            <span class="sb-dot ok"></span>
+            <span>同步正常 · 2 在线</span>
+          </div>
+          <button class="pd-settings-btn" data-d-settings="1" title="打开设置 (⌘,)">
+            <span class="sb-ic" style="width:14px;height:14px;">${IC.gear}</span>
+            <span>设置</span>
+          </button>
+        </div>
+      `;
+    }
+
+    el.innerHTML = `
+      <aside class="sb-pane">
+        <div class="win-top">
+          <div class="lights"><span></span><span></span><span></span></div>
+          <button class="win-toggle-btn" title="收起侧栏">${IC.sidebar}</button>
+        </div>
+        ${topSegHtml}
+        <div class="sb-scroll">${bodyHtml}</div>
+        ${renderAnnouncement()}
+        ${footerHtml}
+      </aside>
+      ${wsHtml}
+    `;
+
+    el.querySelectorAll("[data-d-mode]").forEach(btn => {
+      btn.onclick = () => {
+        const m = btn.dataset.dMode;
+        state.D.mode = m;
+        state.D.sub = m === "history" ? "all" : m === "devices" ? "dev-all" : "plg-installed";
+        renderD();
+      };
+    });
+    el.querySelectorAll("[data-nav]").forEach(btn => {
+      btn.onclick = () => {
+        if (state.D.inSettings) state.D.settingsTab = btn.dataset.nav;
+        else state.D.sub = btn.dataset.nav;
+        renderD();
+      };
+    });
+    const openSet = el.querySelector("[data-d-settings]");
+    if (openSet) openSet.onclick = () => { state.D.inSettings = true; renderD(); };
+    const backBtn = el.querySelector("[data-d-back]");
+    if (backBtn) backBtn.onclick = () => { state.D.inSettings = false; renderD(); };
+  }
+
+  /* ==================== Shared Settings Sidebar Sections ==================== */
+  const SETTINGS_SPEC = [
+    {
+      title: "常规与体验",
+      items: [
+        { id: "general", label: "通用", icon: "gear" },
+        { id: "appearance", label: "外观", icon: "sun" },
+        { id: "shortcuts", label: "快捷键", icon: "keyboard" }
+      ]
+    },
+    {
+      title: "同步与数据",
+      items: [
+        { id: "sync", label: "同步策略", icon: "sync" },
+        { id: "storage", label: "存储与备份", icon: "folder" }
+      ]
+    },
+    {
+      title: "排错与系统",
+      items: [
+        { id: "diagnostics", label: "诊断与隐私", icon: "shield" },
+        { id: "about", label: "关于", icon: "info" }
+      ]
+    }
+  ];
+
+  function settingsLabel(id) {
+    for (const g of SETTINGS_SPEC) {
+      const f = g.items.find(i => i.id === id);
+      if (f) return f.label;
+    }
+    return "通用";
+  }
+
+  function renderSettingsSections(activeId) {
+    return SETTINGS_SPEC.map(g => `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">${g.title}</span></div>
+        ${g.items.map(it => `
+          <button class="sb-item ${activeId === it.id ? "active" : ""}" data-nav="${it.id}">
+            <span class="sb-ic">${IC[it.icon]}</span>
+            <span class="sb-lbl">${it.label}</span>
+          </button>
+        `).join("")}
+      </div>
+    `).join("");
+  }
+
+  /* ==================== Global Render & Toolbar Wiring ==================== */
+  function renderAll() {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    const grid = document.getElementById("proposalGrid");
+    const isFocus = state.viewMode !== "grid";
+    grid.classList.toggle("focus-mode", isFocus);
+    grid.querySelectorAll(".proposal-card").forEach(card => {
+      const pid = card.dataset.proposal;
+      card.classList.toggle("hidden", isFocus && pid !== state.viewMode);
+      const fbtn = card.querySelector(".proposal-focus-btn");
+      if (fbtn) fbtn.textContent = isFocus ? "返回四方案对比" : "放大体验";
+    });
+    renderA();
+    renderB();
+    renderC();
+    renderD();
+  }
+
+  // View mode segmented control
+  document.getElementById("viewModeSeg").addEventListener("click", e => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.viewMode = btn.dataset.mode;
+    document.querySelectorAll("#viewModeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+    renderAll();
+  });
+
+  // Card focus buttons
+  document.querySelectorAll(".proposal-focus-btn").forEach(btn => {
+    btn.onclick = () => {
+      const target = btn.dataset.focus;
+      state.viewMode = state.viewMode === target ? "grid" : target;
+      document.querySelectorAll("#viewModeSeg button").forEach(b => b.classList.toggle("active", b.dataset.mode === state.viewMode));
+      renderAll();
+    };
+  });
+
+  // Theme toggle
+  document.getElementById("themeSeg").addEventListener("click", e => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    state.theme = btn.dataset.theme;
+    document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+    renderAll();
+  });
+
+  // Stress-test toggles
+  function wireChip(id, key) {
+    const el = document.getElementById(id);
+    el.onclick = () => {
+      state[key] = !state[key];
+      el.classList.toggle("on", state[key]);
+      renderAll();
+    };
+  }
+  wireChip("togglePending", "pendingDevice");
+  wireChip("togglePluginUpdate", "pluginUpdate");
+  wireChip("toggleAnnounce", "showAnnounce");
+  wireChip("toggleManyTags", "manyTags");
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

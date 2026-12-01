@@ -22,7 +22,7 @@ npx pod-install
 xcodebuild -workspace ios/UniClipboardUIShell.xcworkspace \
   -scheme UniClipboardUIShell -configuration Release \
   -destination 'generic/platform=iOS Simulator' \
-  -derivedDataPath /tmp/unic-expo-shell CODE_SIGNING_ALLOWED=NO
+  -derivedDataPath /tmp/unic-expo-shell CODE_SIGN_IDENTITY=-
 ```
 
 For Android, from `app/expo`:
@@ -42,7 +42,11 @@ node e2e/run.mjs --platform android --device emulator-5554 \
 
 Use `--suite live` with an Engine-enabled Release build to exercise fresh
 Setup, history intake and search, the device page, and diagnostics settings.
-This suite clears the test app data before Setup. On iOS, the runner builds
+This suite clears the test app data before Setup. The iOS diagnostics flow
+selects Unic in the system share sheet and verifies that Send To displays the
+diagnostic ZIP. Use an ad hoc signed build with App Group entitlements and a
+fresh iPhone 17 Pro simulator on iOS 26.3, where the Unic tile is in the second
+slot. On iOS, the runner builds
 and installs a separate clipboard fixture app on the selected simulator. The
 fixture writes synthetic text through UIKit. Maestro switches to the test app
 and checks that its Upload clipboard action adds the text to history. On
@@ -50,7 +54,10 @@ Android, the runner uses SDK adb to launch the app and deliver the text through
 a targeted share intent. Maestro checks that the shared send sheet opens,
 that sending is disabled without a device, and that closing the sheet leaves
 the imported content in history. Maestro checks live history search on both
-platforms.
+platforms. The Android live suite also shares a synthetic PNG into the Engine.
+It deletes the image through the history menu and the text through selection.
+It checks that the image deletion preserves the text and that deleted records
+stay absent after the app restarts.
 
 Use `--suite migration` with an Engine-enabled build to exercise automatic
 offline history migration from legacy mobile Expo SQLite (`uniclipboard.db`

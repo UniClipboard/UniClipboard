@@ -76,7 +76,7 @@ func (r *trayRuntime) restoreUpdateRuntime() {
 	r.mu.Unlock()
 	ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 	defer cancel()
-	if err := r.start(ctx, false); err != nil {
+	if err := r.start(ctx, startNormally); err != nil {
 		logHostFailure()
 	}
 	if r.shortcut != nil && ctx.Err() == nil {

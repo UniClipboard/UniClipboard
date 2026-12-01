@@ -191,10 +191,13 @@ A launcher does not stop a service whose reported directory differs from its sel
 - `unicd` (standalone) ignores stdin. CLI commands borrow it and never stop it.
 - `unicd --desktop-owned` reserves stdin for an anonymous tray-lifetime pipe. Empty EOF, a read failure, a wrong marker, a truncated marker or extra bytes retire and cancel the service, including after abrupt parent death. Only the exact `unic-desktop-release-standalone-v1\n` message followed by EOF releases the exclusive owner. The lifecycle mutex changes the same non-retiring generation from `desktop` to `standalone`; Engine, PID, generation, directory and history remain unchanged. A retiring generation cannot be released. CLI commands borrow this generation and never stop it.
 - `unicd --cli-temporary` reserves stdin for the launcher's initial ownership pipe and lives while at least one lease exists.
-  Any other argument list exits with code 2.
+- The OS login entry uses internal `unicd --login ABSOLUTE_PROFILE_DIRECTORY`. It selects the default socket of the registered profile and uses the same transition lock as the other launchers until the service listens. It exits successfully when a persistent generation for that directory is already ready. It waits for a temporary or retiring generation within the startup budget. It does not stop that generation or a listener with an unknown identity.
+  An invalid argument list exits with code 2.
 
-Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. With no service, the tray starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a borrowed standalone generation.
+Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. If no service is running and the profile's CLI login entry is enabled, Desktop starts a standalone generation so either login order has the same service lifetime. Otherwise Desktop starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a standalone generation.
 The tray can release its owned generation when lightweight GUI closure ends Desktop integration. `Process.Detach(ctx)` writes the fixed marker once and closes its writer. It confirms release only through `GET /v1/service` reporting the original generation, PID and directory as non-retiring `standalone`. A repeated detach queries that original identity; it never writes a second marker. A timeout or lost response remains uncertain. It never authorizes a service stop, kill, replacement or retry against another generation. Cleanup after confirmed detach is a no-op for the released service; cleanup after an unconfirmed attempt refuses to stop or kill it. Independent service acquisition has no owner handle and never uses this protocol.
+
+If CLI login startup was enabled after the tray acquired its owned generation, the tray checks that registration under the transition lock on exit. It uses the same exclusive-owner release protocol to retain the service. If the registration cannot be inspected, a receipt from the login entry can confirm reuse of the exact current generation.
 
 A direct `unicd` start meets the exclusive profile lock. It does not take over active temporary clients.
 
@@ -269,13 +272,18 @@ The same rule applies to every service, so completion does not depend on who sta
 | Command | Under a temporary service | Under a persistent service |
 |---|---|---|
 | `dev watch` | Holds a lease for the stream. A stream that ends without cancellation exits 4 (`stopped or was replaced`). | Same. |
-| `device add ADDRESS`, `device add CODE` with approval pending | Waits up to 2 minutes for the peer to connect. Connected exits 0. Pending, removed, interrupted or stopped exits 4. | Returns after the pending request is recorded. |
-| `device add` (no argument) | Holds the lease until the invitation expires, is used, is cancelled or is replaced by a different code. | Returns after printing. |
+| Interactive `pair`, `device add` (no arg, CODE, or TICKET), `device approve` (0–1 arg) | Holds a lease through code/QR wait, fingerprint review, and up to 2 minutes for a connection after local approval. | Uses the same interactive review and connection wait. |
+| Noninteractive `device add ADDRESS` or `device add CODE` with approval pending | Waits up to 2 minutes for the peer to connect. Connected exits 0. Pending, removed, interrupted or stopped exits 4. | Returns after the pending request is recorded. |
+| Noninteractive `device add` / `pair` (no argument) | Holds the lease until the invitation expires, is used, is cancelled or is replaced by a different code. | Returns after printing. |
 | `device addr` | Prints the address and notes on stderr that it works only while a service runs. | Returns after printing. |
 | `dev logs level LEVEL --for D` | Holds the lease until that override expires or is reset or replaced (its `expires_at_ms` changes). | Returns after acceptance. |
 
 An older command's exit never withdraws a newer invitation or override: a command compares the code or the expiry it created.
 The held duration is announced on stderr. Stdout stays the command result.
+
+Interactive pairing (`pair`, `device add`, and 0–1 argument `device approve`) requires a terminal on stdin and text mode. When issuing a code in a terminal, the CLI displays the 6-digit code and a compact local QR code (unless `--no-qr` or the terminal is non-color/narrow), waits for the joining device, and transitions inline to fingerprint review. On both sides (and for ticket joins and interactive `device approve`), the CLI displays the full 8-group fingerprint and pending approval snapshot. It submits that snapshot only after the user enters `y` (`yes`). Entering `r` (`reject`) rejects the pending request and exits 0. A revision conflict requires a new confirmation. Enter, `n`, EOF and Ctrl+C during confirmation exit 4 without approving or revoking the request. A piped `y` follows the noninteractive path.
+
+Local approval is independent of approval on the other device. Successful interactive completion requires an authenticated connection. When the CLI submitted an approval snapshot, it requires a connection (or newly recorded active timestamp on an authorized binding) from that snapshot. A connected result exits 0. Removal, timeout or interrupted waiting exits 4. A timeout after local approval reports that the local approval succeeded and the connection did not open.
 
 ### Temporary transfer routes
 
@@ -378,6 +386,10 @@ Directory selection references, preparation, manifests, file-policy grouping, bo
 
 Exactly one of `snapshot` and `history_id` supplies content. A history source reference is prepared afresh; an immutable snapshot retains its stored bytes. `async=true` returns admission without waiting for preparation. Poll the existing submission endpoint for `phase` and `stage` (`scanning`, `preparing`, `processing`, `sending`, `complete`, or `failed`). Network completion still comes from the operation endpoint. Stages do not expose paths or filenames.
 
+`history_id` with a nonempty `device_ids` selection uses Engine `SendHistory`.
+The committed result and its send operation retain the source history ID.
+The request does not create a history item or rerun captured processors.
+
 `DELETE /v1/submissions/{request_id}` explicitly cancels a known admitted request, including the interval before Engine admission. Unknown IDs return not_found. Repeated cancellation is safe while the request is retained. Committed history is not rolled back. HTTP disconnection alone keeps the admitted request running. The host uses an independent per-request cancellation context; Engine `CommitRequest.CancelOnContext` opts into that lifetime without changing the default SDK caller-timeout behavior.
 
 The adapter supports explicit leased `tree-paths` and `tree-references` calls. Only the host decodes custom root references. `CopyID` in a local snapshot is an observation marker and never enters peer transport. Tree application rechecks the current clipboard after preparation and before the platform write. Exact tree DTOs and bounds follow the [directory contract](directory-contract.md).
@@ -439,11 +451,20 @@ and never infer service fallback credentials from the client's own environment.
 
 ## Explicit CLI migration initialization
 
-The CLI requires explicit initialization for each resolved data directory before any
-business command. The host receipt is `cli-migration.json`; an existing database,
-Desktop navigation receipt, environment variable, dry run, or successful service probe
-never substitutes for this receipt. A verified explicit Desktop import publishes the same migration receipt. A Desktop welcome/skip action does not. This is a CLI admission rule, not an Engine
-or socket API credential. Direct daemon and Desktop lifecycle policies stay separate.
+CLI and Desktop share one initialization decision for the resolved data directory.
+Both use `cli-migration.json`. Explicit setup without an import, an explicit
+decision to skip migration, or successful verified migration through either
+entry point makes the profile ready for both. A pending first import requires
+completion or an explicit decision to skip. Starting from the Desktop welcome
+screen cannot discard a pending import. An optional import started after
+initialization can remain pending while the profile stays initialized. Desktop
+pauses its runtime while its migration workflow is open.
+
+An existing `desktop-setup.json` with `complete: true` is evidence of completed
+initialization. It grants admission even with a legacy pending import. Reading
+that profile keeps the pending record intact. A bare service probe or database
+does not establish CLI readiness. Desktop still recognizes its historical
+database-only profiles when both receipts are absent.
 
 `help`, per-command `-h`/`--help`, version, `init`, `migrate`, `doctor`, `completion`,
 `profile`, `config path`, `daemon status|stop|logs`, and `dev logs export` remain available before initialization.
@@ -465,12 +486,14 @@ Plain text prints the same actionable instructions. No interactive answer or def
   prompts for `y/N` confirmation in an interactive terminal (or proceeds directly in
   non-interactive/`--json` mode), holds the profile transition lock, probes exclusive offline
   Engine ownership to confirm no service is running, and overwrites `cli-migration.json` with
-  `outcome: fresh` without deleting the user data directory. Repeated `unic init` on an initialized profile is idempotent.
+  `outcome: fresh` and preserves existing history. Repeated `unic init` on an
+  initialized profile preserves any pending import unless explicitly discarded.
 - `unic migrate [--source DIR] [--target DIR] [--service NAME] [--dry-run] [--passphrase-stdin] [--json]`
-  runs directly using default source/target when omitted (while `-h`/`--help` prints the concise
-  help guide), unlocking, importing, reopening and verifying through the existing v1 importer.
-  Only an error-free `complete` report publishes CLI completion. A partial report exits 3 and
-  keeps the CLI blocked. Failure and cancellation exit 1. Dry-run never changes initialization state.
+  uses the remembered pending source when available and `--source` is omitted.
+  Desktop opens a pending CLI import with the same source selected. Both
+  use the same offline importer and storage transaction. Only an error-free
+  `complete` report publishes import completion. A partial report exits 3.
+  Failure and cancellation exit 1. Dry-run leaves initialization state unchanged.
 - `unic migrate --initialize-empty --json` remains supported as an explicit no-source
   completion path for migration scripts; it refuses a nonempty/unreadable v1 source or a
   pending import and accepts only `--target` and `--json`.
@@ -479,30 +502,32 @@ Plain text prints the same actionable instructions. No interactive answer or def
   `unic.db`, or `pending` state (interactive terminals allow up to 3 passphrase attempts on
   credential unavailability; failure or cancellation leaves no `pending` state or empty database,
   so `unic init --fresh` remains available). Once unlock succeeds and a valid source import
-  begins under the profile transition lock, only completion of that source (or explicit
-  `unic init --fresh --discard-pending`) can clear the pending state. Before unlock it is
+  begins under the profile transition lock, completion of that source or an
+  explicit decision to abandon it clears the pending state. Before unlock it is
   checked against any existing key-slot fingerprint; after unlock it is bound to the importer's
   stable source identity. Moving a source preserves its identity. An unrelated source cannot replace it.
 - State is scoped to the exact target. Normal commands and migration use the
   same portable/development/`UNIC_HOME` resolver. Path selection is read-only
   until source/target overlap, including symlink overlap, has been rejected.
 - Migration validates source structure, directory separation and read-only pre-unlock
-  pending state first, unlocks read-only, then holds the profile transition lock, checks
-  pending source identity, probes exclusive offline ownership (never stopping a borrowed
-  service), publishes `pending` bound to `source_id`, and runs import and verification. Waiting
+  pending state first, unlocks read-only, then holds the profile transition lock and checks
+  pending source identity. Existing storage must be available for exclusive offline use.
+  A borrowed service keeps its ownership. The importer publishes `pending` bound to
+  `source_id` before creating new storage, then runs import and verification. Waiting
   for the lock and passphrase input can be cancelled. Service acquisition checks completion
   again under that lock. Import and verification close the source and hold exclusive Engine
   ownership across atomic completion publication before emitting the final `complete` report
   to stdout. A failed publication emits the failure to stderr without printing a `complete`
-  report to stdout, leaves pending intent, and requires a safe idempotent retry.
+  report to stdout, leaves pending intent, and can be retried idempotently.
 - `unic init` and `unic migrate` flag-parse failures (`exit 2`, `reason: invalid_argument`)
   sanitize raw flag values and emit only validated flag names and usage guidance.
 - Corrupt or unknown state fails closed. Help stays accessible. A fresh explicit
   verified import can repair a corrupt receipt. No skip or environment bypass
   exists. Atomic publication uses a private synchronized temporary file and rename.
 
-The initialization receipt contains no content or credentials. CLI and Desktop
-imports share its pending/source/completion transitions under the same lock. It
+The private initialization receipt can store the local pending source directory
+and credential-store lookup name. It contains no content or credentials. CLI and
+Desktop share its pending/source/completion transitions under the same lock. It
 is separate from importer idempotence and Desktop navigation. Imported timestamps retain
 v1 values. Normal configured age/count cleanup applies after startup; importing
 does not silently disable a user's policy. Acceptance with historical synthetic

@@ -614,7 +614,7 @@ func (s *desktopScenario) startNative(migration string) error {
 		if err != nil {
 			return err
 		}
-		if err = flow.Complete(); err != nil {
+		if err = flow.Complete(s.ctx, false); err != nil {
 			return err
 		}
 	} else {

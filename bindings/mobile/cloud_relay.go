@@ -840,6 +840,52 @@ func (m *Engine) LogoutCloud() (string, error) {
 	return marshalJSON(st)
 }
 
+// DeleteCloudAccount permanently deletes the signed-in UniClipboard Cloud
+// account via POST /api/v1/account/delete, clears local session and managed
+// relay credentials only upon HTTP 204 confirmation, disables official relay
+// when no manual key exists, and returns the updated StatusSnapshot JSON.
+func (m *Engine) DeleteCloudAccount() (string, error) {
+	if m == nil || m.cloudRelay == nil || m.cloudRelay.mgr == nil {
+		return "", wrapErr(errors.New("cloud relay controller not initialized"))
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+
+	if err := m.cloudRelay.mgr.DeleteAccount(ctx); err != nil {
+		m.reconcileCloudRelayState(ctx)
+		m.e.NotifyRelayAuthChanged()
+		m.cloudRelay.notify()
+
+		code := engine.CodeUnavailable
+		retryable := true
+		updated, ok, _ := m.cloudRelay.mgr.Reload()
+		if !ok || updated.EffectiveState() != cloudauth.SessionStateActive {
+			code = engine.CodePermissionDenied
+			retryable = false
+		}
+		var apiErr *cloudauth.APIError
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized {
+			code = engine.CodePermissionDenied
+			retryable = false
+		}
+		return "", wrapErr(&engine.Error{
+			Code:      code,
+			Message:   err.Error(),
+			Retryable: retryable,
+		})
+	}
+
+	m.reconcileCloudRelayState(ctx)
+	m.e.NotifyRelayAuthChanged()
+	m.cloudRelay.notify()
+
+	st, err := m.cloudRelay.mgr.Status()
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	return marshalJSON(st)
+}
+
 func (m *Engine) reconcileCloudRelayState(ctx context.Context) {
 	if m == nil || m.cloudRelay == nil || m.e == nil {
 		return

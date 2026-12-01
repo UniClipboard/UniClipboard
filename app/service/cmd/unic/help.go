@@ -124,28 +124,61 @@ Flags:
   -h, --help   Show this help
 `
 
+const pairUsage = `Pair another device interactively using a 6-digit code, QR code, ticket, or pending request.
+
+Usage:
+  unic pair [CODE|TICKET] [--backend ID] [--no-qr]
+
+Behavior:
+  Without arguments in a terminal:
+    Guides you to review pending requests, show a 6-digit code + QR code,
+    or enter a code/ticket from another device.
+  With a 6-digit code or unic-pair: ticket:
+    Connects to the other device, displays the full fingerprint for review,
+    and waits for both sides to approve and connect.
+
+Flags:
+  --backend ID   Select a specific sync backend instance
+  --no-qr        Do not render a terminal QR code when showing a pairing code
+  -h, --help     Show this help
+
+Examples:
+  unic pair                               Interactive pairing wizard
+  unic pair 482913                        Join with a 6-digit code
+  unic pair "unic-pair:..."               Join with a full pairing ticket
+`
+
 const deviceUsage = `Pair, approve, and manage trusted devices.
 
 Usage:
   unic device <command> [flags]
 
 Commands:
-  add [CODE|ADDRESS] [--backend ID]     Show a pairing code, or pair with a code/address
-  list [--refresh] [--json]             List paired and waiting devices
-  addr [--backend ID]                   Print this device's pairing address (secret)
-  approve <id> <fingerprint>            Approve a waiting device after verifying fingerprint
-  reject <id>                           Reject a waiting device
-  rename <id> [NAME] [--clear] [--json] Set or clear a custom display name for a device
-  remove <id>                           Forget a paired device
-  path pause|resume|remove|policy ...   Manage one sync path binding
-  backends [--json]                     List configured sync backends
-  suggest [list|pair|ignore|restore]    Manage devices vouched for by paired devices
+  add [CODE|TICKET] [--backend ID] [--no-qr] Show a pairing code (with QR), or join with a code/ticket
+  list [--refresh] [--json]                  List paired and waiting devices
+  addr [--backend ID]                        Print this device's pairing address (secret)
+  approve [id] [fingerprint]                 Review and approve a pending request (interactive in TTY)
+  reject <id>                                Reject a waiting device
+  rename <id> [NAME] [--clear] [--json]      Set or clear a custom display name for a device
+  remove <id>                                Forget a paired device
+  path pause|resume|remove|policy ...        Manage one sync path binding
+  backends [--json]                          List configured sync backends
+  suggest [list|pair|ignore|restore]         Manage devices vouched for by paired devices
 
 Examples:
-  unic device add                       Show a 6-digit pairing code
+  unic pair                             Interactive pairing wizard
+  unic device add                       Show a 6-digit pairing code and approve inline
   unic device add 123456                Pair using a code from another device
+  unic device approve                   Review pending requests interactively
   unic device list --refresh            Refresh peer connectivity and list devices
   unic device rename <id> "Work Mac"    Rename a paired device
+
+Pairing:
+  In a terminal, both the code issuer and the joining device (code or ticket)
+  display the full 8-group fingerprint inline. Compare all 8 groups on both
+  devices and press y to approve, r to reject, or n to decide later.
+  For scripted approval, pass both arguments: unic device approve <id> '<fingerprint>'.
+  To keep a service running in the background, run unic daemon start.
 `
 
 const channelUsage = `Pair and manage external clipboard channels.
@@ -202,6 +235,8 @@ func helpForCommand(name string) (string, bool) {
 		return initUsage, true
 	case "daemon", "daemon help":
 		return daemonUsage, true
+	case "service", "service enable", "service status", "service disable", "service help":
+		return autostartUsage, true
 	case "profile", "profile help":
 		return profileUsage, true
 	case "cloud", "cloud help", "cloud login", "cloud status", "cloud logout":
@@ -216,6 +251,8 @@ func helpForCommand(name string) (string, bool) {
 		return recvUsage, true
 	case "status":
 		return statusUsage, true
+	case "pair":
+		return pairUsage, true
 	case "device", "device help":
 		return deviceUsage, true
 	case "channel", "channel help":

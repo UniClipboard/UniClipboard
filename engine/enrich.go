@@ -322,6 +322,11 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 	if !pe.matches(it.Kind, it.Tags, task.trigger) {
 		return
 	}
+	if bounded, ok := pe.plugin.(interface{ EnrichmentContentLimit(string) int64 }); ok {
+		if limit := bounded.EnrichmentContentLimit(it.Kind); limit > 0 && it.TotalBytes > limit {
+			return
+		}
+	}
 	select {
 	case pe.gate <- struct{}{}:
 		defer func() { <-pe.gate }()
@@ -368,6 +373,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		active:  true,
 		trigger: task.trigger,
 		item:    item,
+		tags:    it.Tags,
 		allowed: pe.spec.Annotations,
 	}
 	for _, p := range handle.Content.Parts {
@@ -624,6 +630,7 @@ type enrichContext struct {
 	active  bool
 	trigger string
 	item    pipelineItem
+	tags    []string
 	allowed []string
 	parts   []plugin.ActionPart
 	open    func(context.Context, int) (io.ReadCloser, error)
@@ -682,6 +689,11 @@ type enrichView struct{ c *enrichContext }
 func (v enrichView) Trigger() string            { return v.c.Trigger() }
 func (v enrichView) Item() plugin.Item          { return publicItem(v.c.Item()) }
 func (v enrichView) Parts() []plugin.ActionPart { return v.c.Parts() }
+
+// HasHistoryTag lets in-process providers retain their individual tag gates
+// when an enricher hosts multiple providers with different requirements.
+func (v enrichView) HasHistoryTag(tag string) bool { return slices.Contains(v.c.tags, tag) }
+
 func (v enrichView) OpenPart(ctx context.Context, index int) (io.ReadCloser, error) {
 	return v.c.OpenPart(ctx, index)
 }

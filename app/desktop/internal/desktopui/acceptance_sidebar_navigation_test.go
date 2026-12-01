@@ -3,6 +3,7 @@ package desktopui
 import (
 	"encoding/json"
 	"fmt"
+	"image/color"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 	"github.com/uniclipboard/unic/engine"
 )
@@ -19,6 +21,8 @@ import (
 // Failure inventory: hovered and selected rows paint identically; a hover
 // mutates the filter; two rows expose selection; a scrollbar covers row counts;
 // overflow pushes the fixed footer out; tag/all selection stops filtering.
+// The keyboard focus ring can be invisible, clipped, or painted outside its row.
+// Footer buttons can diverge in width, move with the scroll, or open the wrong page.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
@@ -42,12 +46,12 @@ func scenarioSidebarNavigation(t *testing.T) {
 					return a.Bounds
 				}
 				all, work := row("全部项目, 22"), row("工作, 3")
-				// Overall layout: symmetric 12-DIP outer inset, compact 30-DIP rows,
-				// quiet inline section actions, grouped spacing and aligned More text.
-				if all.X != 12 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != 238 {
+				// Overall layout: 52-DIP activity rail + 8-DIP context inset (X=60),
+				// compact 30-DIP rows, 12-DIP trailing scrollbar lane (right edge=238).
+				if all.X != 60 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != 238 {
 					t.Errorf("sidebar has asymmetric padding or inconsistent row density: all=%+v tag=%+v", all, work)
 				}
-				for _, label := range []string{"文本, 8", "图片, 6", "文件, 4"} {
+				for _, label := range []string{"文本, 20", "图片, 1", "文件, 1"} {
 					if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
 						t.Errorf("default content tag missing from the sidebar: %s", label)
 					}
@@ -75,7 +79,7 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if !ok || action.Bounds.W != 24 || action.Bounds.H != 24 {
 					t.Errorf("section action is oversized: %+v", action.Bounds)
 				}
-				pinned := row("已收藏, 5")
+				pinned := row("已收藏, 1")
 				if action.Bounds.Y < pinned.Y+pinned.H+12 {
 					t.Errorf("sidebar sections run together: pinned=%+v action=%+v", pinned, action.Bounds)
 				}
@@ -134,6 +138,52 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if tagLabel.W == 0 || inkLeft < tagLabel.X-3 || inkLeft > tagLabel.X+3 {
 					t.Errorf("More is not aligned with navigation labels: tag=%+v firstInk=%v", tagLabel, inkLeft)
 				}
+				for _, target := range []struct {
+					name, label string
+					role        ui.Role
+					bounds      ui.Rect
+				}{
+					{"all-items", "全部项目, 22", ui.RoleListItem, all},
+					{"all-tags", more.Name, ui.RoleButton, more.Bounds},
+				} {
+					t.Run("keyboard-focus/"+target.name, func(t *testing.T) {
+						proof.Capture(t, tt)
+						var focused ui.AccessInfo
+						for range 12 {
+							tt.Key(0, ui.KeyTab)
+							focused, _ = tt.AccessByRole(target.role, target.label)
+							if focused.Focused {
+								break
+							}
+						}
+						if !focused.Focused {
+							t.Fatalf("Tab did not reach %q", target.label)
+						}
+						if focused.Bounds != target.bounds {
+							t.Fatalf("keyboard focus moved the row from %+v to %+v", target.bounds, focused.Bounds)
+						}
+						ring := (boardui.Kit{Dark: theme == "dark"}).Color("border-focus-ring")
+						ink := color.RGBA{R: ring.R, G: ring.G, B: ring.B, A: ring.A}
+						frame := tt.Image()
+						bounds := focused.Bounds
+						for _, edge := range []struct {
+							name         string
+							x, y, dx, dy float32
+						}{
+							{"left", bounds.X, bounds.Y + bounds.H/2, 1, 0},
+							{"top", bounds.X + bounds.W/2, bounds.Y, 0, 1},
+							{"right", bounds.X + bounds.W, bounds.Y + bounds.H/2, -1, 0},
+							{"bottom", bounds.X + bounds.W/2, bounds.Y + bounds.H, 0, -1},
+						} {
+							at := func(inset float32) color.RGBA {
+								return frame.RGBAAt(int((edge.x+inset*edge.dx)*scale), int((edge.y+inset*edge.dy)*scale))
+							}
+							if inside, outside := at(2), at(-3); inside != ink || outside == ink {
+								t.Errorf("%s focus ring: inside=%v outside=%v want ring=%v inside only", edge.name, inside, outside, ink)
+							}
+						}
+					})
+				}
 				tt.SetSize(1100, 480)
 				tt.Move(work.X+work.W/2, work.Y+work.H/2)
 				tt.Frame()
@@ -159,9 +209,27 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if all.X+all.W > scroll.X+scroll.W-12 {
 					t.Errorf("sidebar row overlaps scrollbar gutter: row=%+v scroll=%+v", all, scroll)
 				}
-				footer := row("设置…")
-				if footer.Y < 0 || footer.Y+footer.H > 480 {
-					t.Fatalf("fixed footer outside window: %+v", footer)
+				railLabels := [...]string{"历史", "设备, 2", "插件", "设置"}
+				railBounds := func(label string) ui.Rect {
+					t.Helper()
+					button, ok := tt.AccessByRole(ui.RoleButton, label)
+					if !ok {
+						t.Fatalf("activity rail button missing: %s", label)
+					}
+					return button.Bounds
+				}
+				rail := [...]ui.Rect{railBounds(railLabels[0]), railBounds(railLabels[1]), railBounds(railLabels[2]), railBounds(railLabels[3])}
+				for i, btn := range rail {
+					if btn.X != 5 || btn.W != 42 || btn.H != 44 || btn.Y+btn.H > 480 {
+						t.Fatalf("activity rail button %q out of rail bounds: %+v", railLabels[i], btn)
+					}
+					if i > 0 && btn.Y <= rail[i-1].Y+rail[i-1].H {
+						t.Fatalf("activity rail buttons overlap or out of order: %+v", rail)
+					}
+				}
+				// Settings sits pinned at the bottom of the rail.
+				if rail[3].Y <= rail[2].Y+rail[2].H+20 {
+					t.Fatalf("settings rail button should be separated at the bottom: %+v", rail)
 				}
 				tt.ClickAt(work.X+work.W/2, work.Y+work.H/2)
 				tt.Frame()
@@ -181,15 +249,26 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.Scroll(scroll.X+scroll.W-18, scroll.Y+scroll.H/2, 0, 120)
 				tt.Advance(16 * time.Millisecond)
-				footerBtn, ok := tt.AccessByRole(ui.RoleButton, "设置…")
-				if !ok {
-					t.Fatal("sidebar footer button missing: 设置…")
-				}
-				footer = footerBtn.Bounds
-				if footer.Y+footer.H > 480 {
-					t.Fatal("scrolling displaced the fixed footer")
+				for i, label := range railLabels {
+					if got := railBounds(label); got != rail[i] {
+						t.Fatalf("scrolling displaced rail button %q: got %+v, want %+v", label, got, rail[i])
+					}
 				}
 				tt.Advance(800 * time.Millisecond)
+				for _, target := range []struct{ label, page string }{{"设备, 2", "devices"}, {"插件", "plugins"}, {"设置", "settings"}} {
+					btn := railBounds(target.label)
+					tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+					tt.Frame()
+					if d.page != target.page {
+						t.Fatalf("%q opened page %q, want %q", target.label, d.page, target.page)
+					}
+					histBtn := railBounds("历史")
+					tt.ClickAt(histBtn.X+histBtn.W/2, histBtn.Y+histBtn.H/2)
+					tt.Frame()
+					if d.page != "history" {
+						t.Fatalf("returning from %q via rail opened %q, want history", target.label, d.page)
+					}
+				}
 			})
 		}
 	}
@@ -274,8 +353,8 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
 		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
 	}
-	if err := tt.Click("返回历史"); err != nil || d.page != "history" {
-		t.Fatalf("could not return to the history sidebar: %v, page=%q", err, d.page)
+	if err := tt.Click("历史"); err != nil || d.page != "history" {
+		t.Fatalf("could not return to the history sidebar via activity rail: %v, page=%q", err, d.page)
 	}
 	tt.Move(500, 400)
 	tt.Advance(time.Second)

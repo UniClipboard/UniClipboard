@@ -30,30 +30,32 @@ The receiver can also be `try.uniclipboard.app` in a browser. One-off transfers 
 <Steps>
 <Step>
 
-Display a pairing code on device A (the command keeps the service running for a limited window and prints hints to stderr):
+Run `unic pair` (or `unic device add`) in a terminal on device A and press Enter to display a 6-digit pairing code and a compact terminal QR code (scannable from mobile; pass `--no-qr` to hide it):
 
 ```sh
-unic device add
+unic pair
 ```
 
 </Step>
 <Step>
 
-Enter that code (or device address) on device B:
+Enter that 6-digit code on device B (scan the QR on mobile, or pass a full `unic-pair:` ticket):
 
 ```sh
-unic device add 123456
+unic pair 123456
 ```
 
 </Step>
 <Step>
 
-Devices joining via a pairing code always require user approval. List pending devices, verify the fingerprint shown on the peer device, and approve:
+Both terminals transition **inline** to a fingerprint verification card showing all 8 hex groups. Confirm the fingerprints match on both devices, then press `y` on each side to approve (`r` rejects, `n`/Enter defers). The command waits for the connection to open before exiting:
 
 ```sh
-unic device list
-unic device approve <id> '<fingerprint-shown-on-peer>'
+# To review pending requests later in a terminal:
+unic device approve
 ```
+
+In non-interactive scripts or `--json` mode, use `unic device list` and `unic device approve <id> '<fingerprint-shown-on-peer>'`.
 
 </Step>
 </Steps>

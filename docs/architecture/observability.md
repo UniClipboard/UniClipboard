@@ -39,6 +39,9 @@ paths:
   - app/desktop/cmd/unic-desktop/roles.go
   - app/desktop/cmd/unic-desktop/roles_native.go
   - app/desktop/cmd/unic-desktop/gui.go
+  - app/desktop/cmd/unic-desktop/session_gui.go
+  - app/desktop/internal/lifecycle/service.go
+  - app/service/cmd/unicd/daemon.go
   - app/service/cmd/unic/cli.go
   - app/service/cmd/unic/main.go
   - app/service/cmd/unic/logs_export.go
@@ -70,11 +73,10 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: a117c6d15e7f878be2419adf42865acf9ef77fa2
 ---
 # Client logs, metrics, traces and product analytics
 
-The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup.
+The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup. Standalone user-login startup checks profile and service ownership before opening the host. If a service already owns the profile and login startup reuses it, the login process creates no second telemetry exporter.
 Current workspace implementation and acceptance scope are recorded in the [PostHog execution receipt](../exec/0019-posthog-integration.md). Local process evidence and Cloud read-back are recorded separately. The selected Cloud project is US Cloud / UniClipboard (722858).
 
 ## Current behavior
@@ -97,7 +99,9 @@ when uploads are disabled.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and
-Android document save). The archive flushes the local log worker within a
+Android document save). On iOS, selecting Unic stages the ZIP through its share
+extension. The host refreshes the incoming share queue after the system share
+sheet closes and opens Send To for the imported file. The archive flushes the local log worker within a
 bounded timeout, streams retained on-disk `logs/segment-*.jsonl` files under
 `os.Root` size/symlink limits into `logs/engine/`, and writes `manifest.json`
 with per-file SHA-256 digests plus safe app/runtime/telemetry/log-level state
@@ -117,7 +121,7 @@ emits the shared logs, metrics, product-event, and trace hooks (`unic.submission
 - The shared HTTP relay client records send steps as local `sync.relay_send` events. The mobile diagnostic archive includes failed steps at `WARN` and the successful first-chunk and transfer-level steps captured at `DEBUG`. A storage address rejection can include the blocked IP in `blocked_ip` on local send or receive events, including in a user-exported archive. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
 - At debug level, Relay create logs measure job scheduling, sender preparation, and HTTP attempts separately. The optional official Relay request Ray ID lets a diagnostic archive match a create attempt to Cloudflare execution timing. The HTTP measurements identify connection reuse and distinguish the connection, request write, response wait, and response decode.
 - Local `sync.relay_receive` records show when the HTTP event stream opens, receives a heartbeat or ends. They also show how the Engine discovers pending transfers, handles notifications and starts downloads. Use the local `DEBUG` capture to retain successful steps. See the [log specification](../contracts/observability-contract.md#41-结构与筛选).
-- The `download_inline` step records the outcome of a direct object download using an optional authorized live event, as specified by the [hybrid relay contract](../contracts/hybrid-relay-contract.md#33-http-apidirect-to-s3-控制面--区域路由对象存储直传数据面).
+- The `download_inline` step records the result of writing a short-text ciphertext chunk received in an inline event, or using a presigned download grant received in a live event. See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#online-short-text-e2ee-inline-fast-path-single-chunk-text).
 - Idempotent submission waits do not create another commit metric. A send result does not prove receive or apply success.
 - Local logs use an asynchronous 1024-record queue, JSON Lines, private files, 4 MiB segments, a 20 MiB combined bound, and seven-day retention. Filesystem operations use `os.Root` under the profile directory.
 - Local and remote log levels are independent. The socket API and CLI support a per-target override lasting 1..3600 whole seconds. Overrides do not survive restart and do not enable uploads. The CLI command is `unic dev logs level`. When the service is a CLI-temporary `unicd` (`--cli-temporary`), setting an override holds the CLI usage lease until expiry, cancellation, reset, replacement or a failed level query. Query and reset return after their response. `unic dev diagnostics telemetry` reads signal state and dropped-record counters.
@@ -175,6 +179,10 @@ Desktop diagnostic export and `unic dev logs export [--output FILE]` call the
 `internal/logarchive` Go package directly. It streams retained local JSONL segments into a
 private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl` plus `manifest.json`
 with build/platform identity, per-entry SHA-256 digests and `engine_logs` counts).
+Desktop writes categorical startup milestones to the same bounded local log
+segments before contacting unicd. The preparation and startup error screen
+offers the same diagnostic export as Settings. A still-running phase has a
+start record and may have a wait record before its result is available.
 The CLI command works before initialization and while `unicd` is stopped. The
 shared exporter never starts a temporary service or accesses the system clipboard.
 When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query to attach safe `runtime`
@@ -186,12 +194,17 @@ concurrent appends; vanished unopened segments can be skipped during retention.
 This is an on-disk snapshot, not a queue flush or an atomic cross-file snapshot.
 See section 12 of the [observability contract](../contracts/observability-contract.md#12-offline-local-log-export).
 
+## Foreground startup performance
+
+Desktop and mobile measure a foreground launch through the first history-ready view. Startup metrics share the OTLP worker and its existing metrics preferences. `unicd` drains Desktop measurements, and the mobile Engine drains mobile measurements. A small private journal preserves slow and terminal outcomes while the exporter is unavailable. A subsequent foreground launch can recover an interrupted attempt after its owner exits. The aggregation exposes per-release and per-platform startup distributions and 30-second phase counts. Full Desktop preparation details remain in local diagnostic logs. See the [startup metrics specification](../contracts/observability-contract.md#15-foreground-startup-metrics).
+
 ## Product analytics
 
 The host injects `Options.ProductEvents` alongside Logger and Diagnostics.
 Engine emits pairing trust commits, unique Action completions, manual send terminal results and successful explicit history application.
 Events are emitted outside the Engine state mutex (`e.mu`); lifecycle and commit guards may still be held. Callbacks must not call Engine methods or wait for lifecycle work. Events do not rely on lossy GUI notifications.
 Engine also emits successful device-receipt application, stored-origin history classification, and `daily_active` on committed real local clipboard observations (excluding baseline, unchanged, empty and echo). The remote-application event requires a nonempty peer ID and no channel ID; temporary-transfer and external-channel receipts do not qualify. The service and mobile binding coalesce remote receipt notifications (`analytics-remote-day`) and genuine usage (`analytics-active-day`, triggered by committed local observations or any non-startup product event, never by idle `app_started`) into persisted identity/UTC-day events (at most one per identity per UTC day). Per-operation automatic volume remains in metrics. See sections 10 and 11 of the observability contract.
+The daily `remote_content_applied` event carries `source_kind=remote` and the content category from the receipt application selected for that UTC day. The marker stores only the day and analytics identity. A product event with `result=failed` keeps its finite Engine error code or uses `internal` when no safe code is available.
 The service emits startup events. Desktop registration carries a bounded local launch key until the first ready acknowledgement; later reconnects omit it. The service remembers the last ready launch key to suppress duplicate ready calls and uncertain-result retries. The key never enters telemetry.
 The service is the sole exporter; Desktop does not receive the analytics identifier.
 

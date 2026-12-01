@@ -169,7 +169,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 		must(t, os.WriteFile(filepath.Join(h, "desktop-setup.json"), []byte("{\"complete\":true}\n"), 0600))
 	}
 	must(t, os.WriteFile(filepath.Join(base, "incomplete", "desktop-setup.json"), []byte("{\"complete\":false}\n"), 0600))
-	must(t, os.WriteFile(filepath.Join(base, "pending", "desktop-setup.json"), []byte("{\"complete\":true}\n"), 0600))
+	must(t, os.WriteFile(filepath.Join(base, "pending", "desktop-setup.json"), []byte("{\"complete\":false}\n"), 0600))
 	must(t, os.WriteFile(filepath.Join(base, "pending", "cli-migration.json"), []byte("{\"status\":\"pending\"}\n"), 0600))
 	must(t, os.WriteFile(filepath.Join(base, "corrupt", "desktop-setup.json"), []byte("{not-json"), 0600))
 

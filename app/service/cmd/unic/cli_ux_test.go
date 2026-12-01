@@ -94,6 +94,9 @@ func TestClassifyNewCommandsAndHelp(t *testing.T) {
 		{"completion", []string{"zsh"}, "completion", reqLocal},
 		{"device", []string{"rename", "abc", "Laptop"}, "device rename", reqService},
 		{"device", []string{"suggest", "list"}, "device suggest", reqService},
+		{"pair", nil, "pair", reqService},
+		{"pair", []string{"123456"}, "pair", reqService},
+		{"pair", []string{"--help"}, "pair", reqLocal},
 		{"channel", []string{"add", "inst", "grp"}, "channel add", reqService},
 		{"channel", []string{"pause", "id", "1"}, "channel pause", reqService},
 		// Per-command --help always classifies as reqLocal without touching unicd.

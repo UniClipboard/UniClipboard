@@ -21,10 +21,10 @@ func newSmartPreviewTestDesktop(t *testing.T) (*Desktop, context.CancelFunc) {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	d := &viewState{
-		page:       "settings",
+		page:       "plugins",
 		theme:      "light",
 		layout:     "list",
-		settings:   desktopkit.NavState{Value: "plugins"},
+		settings:   desktopkit.NavState{Value: "general"},
 		deviceList: desktopkit.SourceState{Value: "local"},
 		options:    map[string]bool{},
 		choices:    map[string]string{},

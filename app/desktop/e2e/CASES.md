@@ -15,7 +15,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
-| [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
+| [data-binding](#data-binding) | process | History, tags, tag color persistence, restore, pairing, resend and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](#desktop-lightweight-invalid-config-close) | process | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
@@ -23,26 +23,28 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [desktop-processes](#desktop-processes) | process | Normal runtime retains tray and service after GUI close and independently recreates GUI and quick-panel processes. |
 | [event-wakeup](#event-wakeup) | process | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](#external-sync-workflow) | native | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |
-| [first-install-setup](#first-install-setup) | process | Verify setup persistence and migration with real Engine, SQLite and a service process. |
+| [first-install-setup](#first-install-setup) | process | Verify shared CLI and Desktop setup and migration through production binaries, Engine, SQLite and a service process. |
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
+| [history-delivery-status](#history-delivery-status) | process | Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response. |
 | [history-favorites](#history-favorites) | native | Verify persistent favorites, chronological history and the hidden reserved tag using production history. |
 | [history-link-preview](#history-link-preview) | process | Verify that Desktop renders link previews from production history and refreshes them after asynchronous enrichment. |
 | [history-search-copy](#history-search-copy) | native | Connect visible user actions to production history and clipboard application. |
+| [history-smart-previews](#history-smart-previews) | process | Verify local verification code, color, JSON and QR code enrichment through production history. |
 | [i18n](#i18n) | view | Exercise five language catalogues through the shared desktop composition. |
 | [idle-event-wakeup](#idle-event-wakeup) | native | Verify native service event and content completion delivery. |
 | [image-previews](#image-previews) | process | Exercise thumbnail ownership, original selection, original bytes, EXIF orientation, shown-pixel lifecycle and serial image reads through real service content reads. |
 | [incremental-browsing](#incremental-browsing) | process | Multi-page production browsing, idle request timeline, coalescing, selection and cancellation. |
 | [interaction-motion](#interaction-motion) | view | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [pairing-inline-approval](#pairing-inline-approval) | native | Approve an incoming device from the invitation page of the real Desktop. |
-| [peer-device-info](#peer-device-info) | view | Verify local pixel-cat computer badge, paired device category badges and OS chips/specs, unknown fallbacks, pending/external omission, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
+| [peer-device-info](#peer-device-info) | view | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
 | [production-boundary](#production-boundary) | process | Build independent production and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](#quick-panel-contract) | process | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
 | [quick-panel](#quick-panel) | view | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
 | [resource-telemetry](#resource-telemetry) | process | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
-| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion from composite search badges. |
+| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion and usable query width with multiple search badges. |
 | [search-contract](#search-contract) | process | Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
 | [search-disclosure-reduced-motion](#search-disclosure-reduced-motion) | view | Toolbar search disclosure with Reduce Motion enabled. |
 | [search-disclosure](#search-disclosure) | view | Animated toolbar search expansion, collapse, filtering and keyboard dismissal. |
@@ -63,11 +65,11 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
-| [sidebar-navigation](#sidebar-navigation) | view | Distinguish hover from selection and keep scrollbar/footer space in the real history sidebar. |
+| [sidebar-navigation](#sidebar-navigation) | view | Verify keyboard focus, navigation, and the dual-column Activity Rail sidebar. |
 | [source-application](#source-application) | view | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](#standalone-quick-panel-lifecycle) | process | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
-| [startup-lifecycle](#startup-lifecycle) | process | Ownership, background intent, lightweight launch and process cleanup. |
+| [startup-lifecycle](#startup-lifecycle) | process | Ownership, CLI login registration, background intent, lightweight launch and process cleanup. |
 | [storage-cleanup-settings](#storage-cleanup-settings) | native | Keep cleanup rules inactive when cleanup is off while preserving the independent cache quota. |
 | [system-clipboard-formats](#system-clipboard-formats) | native | Prove native MIME capture and application without shared-clipboard propagation. |
 | [system-clipboard-receive](#system-clipboard-receive) | native | Verify incoming production synchronization reaches the native clipboard without sender echo. |
@@ -83,7 +85,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [tag-editor](#tag-editor) | view | V1-style inline tag creation, five swatches, removable tinted chips and shared Sheet colors. |
 | [tag-fixed-columns](#tag-fixed-columns) | view | Tag-table fixed-column geometry in both BoardUI themes. |
 | [tag-manager-platforms](#tag-manager-platforms) | view | Tag management and separate entry assignment in the single BoardUI design system. |
-| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and protected built-in tags. |
+| [tag-manager](#tag-manager) | view | Tag management, assignment, rename, merge, deletion and recoloring built-in and custom tags. |
 | [token-search](#token-search) | view | Composite search prefixes, counts, completion, literal input, caret handling and Escape. |
 | [toolbar-alignment](#toolbar-alignment) | view | Toolbar containment and menu alignment across supported widths, themes, scales and layouts, including light-theme control pixel contrast. |
 | [toolbar-bounds-dark-1100](#toolbar-bounds-dark-1100) | native | Keep unified production history controls within the toolbar at 1100x720. |
@@ -411,7 +413,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -544,10 +546,8 @@ Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, pro
 
 ```text
 start-external
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
+ui-wait button 插件
+ui-click button 插件
 ui-wait button e2e.tcp
 ui-click button e2e.tcp
 ui-wait textField '实例 ID'
@@ -567,23 +567,22 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text false
 screenshot instance-configured
 restart-desktop
-ui-wait listItem 设置…
-ui-click listItem 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 同步
 ui-click listItem 同步
 ui-wait switch 启用同步
 ui-click switch 启用同步
 config-equals sync.enabled true
 external-policy-check
-ui-click listItem 插件
+ui-click button 插件
 ui-wait button e2e.desktop
 ui-click button e2e.desktop
 ui-wait switch 同步文本
 ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
-ui-click listItem 返回历史
-ui-wait listItem 管理设备…
-ui-click listItem 管理设备…
+ui-wait button 设备
+ui-click button 设备
 ui-wait button 邀请设备
 ui-click button 邀请设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
@@ -598,8 +597,8 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 返回历史
-ui-click button 返回历史
+ui-wait button 历史
+ui-click button 历史
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
 ui-click listItem external-desktop-to-peer
@@ -612,7 +611,7 @@ stop-policy-peer
 
 First-install setup and offline v1 import
 
-Steps: Discover synthetic sources; skip and reopen; import with wrong and correct credentials; cancel and resume; repair and retry; start a real service and read imported history and shortcut preferences; reject concurrent migration; stop the owned service, reopen a pending later migration, cancel and resume, then restart service.
+Steps: Check initialization in both entry orders and read an established Desktop profile with a pending import; discover synthetic sources; skip and reopen; import with wrong and correct credentials; cancel and resume across both entries without selecting the source again; repair and retry; start a real service and read imported history and shortcut preferences; reject concurrent migration; stop the owned service, reopen a pending later migration, cancel and resume, then restart service.
 
 Expected: Established profiles bypass setup; unfinished first and later migrations resume; imported records survive cancellation without duplication; partial counts remain distinct; source data remains unchanged; service exposes stable imported history identities after restart; source shortcut settings remain unchanged and a conflicting new default stays unbound.
 
@@ -662,6 +661,20 @@ Forbidden: Skipped subcases, lost assertions, or software-view images labeled as
 
 ```text
 acceptance gui gui-navigation
+```
+
+## history-delivery-status
+
+History delivery status
+
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
+
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+
+Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+
+```text
+acceptance desktopui history-delivery-status
 ```
 
 ## history-favorites
@@ -755,6 +768,20 @@ screenshot copied
 ui-set comboBox '搜索历史' ''
 ui-wait listItem 'Desktop evidence other entry'
 screenshot restored
+```
+
+## history-smart-previews
+
+Built-in Smart Preview in Desktop history
+
+Steps: Submit synthetic text and images to an isolated service. Inspect annotations and exercise the Desktop views. Repeat with Smart Preview disabled.
+
+Expected: Valid inputs gain their own preview. JSON can be expanded and switched to original text. QR code links open only on explicit request. Original clipboard representations are preserved.
+
+Forbidden: Misclassified inputs, previews from a disabled plugin, an automatic URL open, or a changed original.
+
+```text
+acceptance desktopui history-smart-previews
 ```
 
 ## i18n
@@ -880,7 +907,7 @@ Peer device information presentation
 
 Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
 
-Expected: Local uses a domain-separated DeviceID pixel-cat avatar with a computer badge and host OS without claiming to be a pairing fingerprint; paired devices render category badges, OS chips, and hero specs from DeviceInfo without name guessing; omitted/unknown falls back to unknown labels; pending and external channels omit category badges and OS; live peers events update device_info in place.
+Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, OS chips, and specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
 
 Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 
@@ -964,7 +991,7 @@ Search badge delete
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Backspace and remove actions reset only the selected condition dimension.
+Expected: Backspace and remove actions reset only the selected condition dimension. Resizing with two active badges retains the query, focus, and at least 120 points of editor width in the exercised toolbar layouts.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1396,11 +1423,11 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
+Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each Activity Rail workspace (Devices, Plugins, Settings) and return to History; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; 12-DIP gutter; 52-DIP vertical Activity Rail with fixed bounds during scrolling (History, Devices, Plugins at top; Settings pinned at bottom); correct Devices, Plugins and Settings destinations; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
-Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
+Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 
 ```text
 acceptance desktopui sidebar-navigation
@@ -1468,9 +1495,9 @@ standalone-panel-only-check
 
 Desktop startup and service lifetime
 
-Steps: Assert fresh CLI refusal, explicitly initialize both private profiles, then execute the production-process suite and validate its receipt.
+Steps: Assert fresh CLI refusal and explicitly initialize both private profiles. Exercise registration failure and recovery with the file-backed OS fixture. Start the real service and Desktop launcher in both login orders and concurrently.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt.
+Expected: Registration stays profile-scoped. One service generation survives Desktop exit, including when login startup is enabled after Desktop starts.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -1888,7 +1915,7 @@ Tag manager
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: All original management operations preserve their history and shared tag-registry invariants.
+Expected: Management operations preserve history and tag associations. Built-in tags can be recolored and retain protections against rename, merge and delete.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1916,7 +1943,7 @@ Toolbar alignment
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; each light-theme BoardUI control remains visibly distinct from the toolbar background.
+Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; the inline editor retains at least 120 DIP after typing in the 1080-point grid view with caption controls; each light-theme BoardUI control remains visibly distinct from the toolbar background.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

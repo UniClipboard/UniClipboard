@@ -2,6 +2,7 @@ import type { NavigatorScreenParams } from '@react-navigation/native';
 
 
 export type SettingsSubSection =
+  | 'account'
   | 'sync'
   | 'network'
   | 'syncChannel'

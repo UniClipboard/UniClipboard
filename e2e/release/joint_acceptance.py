@@ -265,16 +265,13 @@ def acceptance(work, report):
             }
             write_json(state_path, state)
 
-        shared = {}
-        for dirname in [
-            "internal/localconfig",
-            "internal/localapi",
-            "internal/servicelifecycle",
-            "internal/servicelaunch",
-            "app/service/internal/server",
-        ]:
-            for file in (ROOT / dirname).glob("*.go"):
-                shared[file.relative_to(ROOT).as_posix()] = digest(file.read_bytes())
+        sys.path.insert(0, str(ROOT / "tools/release"))
+        import joint_plan
+
+        cli_sources = {
+            target: joint_plan.desktop.package.cli_source_hashes(target)
+            for target in TARGETS
+        }
 
         def publish_cli(build, incompatible=False, draft=False):
             directory = work / f"cli-{build}"
@@ -286,9 +283,9 @@ def acceptance(work, report):
                 name = "@uniclipboard/cli-" + target.replace(
                     "windows", "win32"
                 ).replace("amd64", "x64")
-                hashes = dict(shared)
+                hashes = dict(cli_sources[target])
                 if incompatible and target == "windows-arm64":
-                    hashes["internal/servicelaunch/process_windows.go"] = "0" * 64
+                    hashes["app/service/internal/host/submissions.go"] = "0" * 64
                 native[target] = {
                     "acceptance": dict.fromkeys(
                         ["native", "version_smoke", "alias_smoke"], True
@@ -467,7 +464,7 @@ def acceptance(work, report):
 
         publish_cli(11, incompatible=True)
         second = plan(
-            "rebuild on Windows ARM64 shared source mismatch and skip occupied numbers",
+            "rebuild on Windows ARM64 bundled daemon source mismatch and skip occupied numbers",
             201,
         )
         assert (planned(second)["cli_build"], planned(second)["desktop_build"]) == (
@@ -598,7 +595,6 @@ def acceptance(work, report):
 
         # Verify fetch-stable atomic source export across first candidate, same-candidate
         # rerun, candidate switch with 404 on newer build, and transient failure + rerun.
-        sys.path.insert(0, str(ROOT / "tools/release"))
         import github_desktop as gh_desktop  # noqa: E402
 
         sha_a = "1" * 40

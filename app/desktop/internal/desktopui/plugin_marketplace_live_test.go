@@ -142,8 +142,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	// 2. Render fresh Desktop Plugins + live Marketplace views.
 	desktop := NewDesktop(ctx, client)
 	d := desktop.d
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	tt := ui.NewTesterWith(desktop.View, 1120, 820, ui.TesterOptions{})
 
 	wait := func(label string, cond func() bool) {
@@ -218,8 +217,7 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	desktop2 := NewDesktop(ctx, client)
 	defer desktop2.Close()
 	d2 := desktop2.d
-	d2.page = "settings"
-	d2.settings.Value = "plugins"
+	d2.page = "plugins"
 	tt2 := ui.NewTesterWith(desktop2.View, 1120, 820, ui.TesterOptions{})
 
 	wait2 := func(label string, cond func() bool) {

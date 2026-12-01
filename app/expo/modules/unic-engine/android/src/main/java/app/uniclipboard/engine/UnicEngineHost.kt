@@ -22,6 +22,7 @@ import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.provider.Settings
+import android.system.Os
 import android.util.Log
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
@@ -141,6 +142,8 @@ internal object UnicEngineHost {
       appContext = app
     }
     if (resourceCollector == null) {
+      // Android app processes lack a writable default SQLite temp directory.
+      Os.setenv("SQLITE_TMPDIR", app.cacheDir.absolutePath, true)
       val collector = AndroidResourcePowerCollector(app)
       resourceCollector = collector
       Mobile.registerHostResourceProvider(collector)

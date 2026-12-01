@@ -22,8 +22,10 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/benchstartup"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -31,7 +33,8 @@ import (
 // Desktop uses the approved composition with service-owned data. Run View on
 // the mygo thread; all completions are applied there, never by I/O workers.
 type Desktop struct {
-	d *viewState
+	d                 *viewState
+	firstHistoryFrame func()
 }
 
 func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
@@ -44,7 +47,26 @@ func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	benchRegisterView(d)
 	return &Desktop{d: d}
 }
-func (s *Desktop) View(c *ui.Context) { s.d.view(c); benchNotifyView(s.d) }
+func (s *Desktop) View(c *ui.Context) {
+	d := s.d
+	d.view(c)
+	benchNotifyView(d)
+	// An empty result is ready only after the service's first successful
+	// response. The initial placeholder has the same empty entries slice.
+	if s.firstHistoryFrame != nil && d.page == "history" && d.live.connected && s.HistoryReady() &&
+		d.live.displayedKey == d.liveQueryKey() && !c.WindowHidden() {
+		ready := s.firstHistoryFrame
+		s.firstHistoryFrame = nil
+		ready()
+	}
+}
+
+// HistoryReady reports whether the view has applied an authoritative history page.
+func (s *Desktop) HistoryReady() bool { return s.d.live.loaded }
+
+// OnFirstHistoryFrame observes the first composed frame with current history.
+// Register it on the view thread before display.
+func (s *Desktop) OnFirstHistoryFrame(ready func()) { s.firstHistoryFrame = ready }
 
 // SetPreferredLanguages sets the OS preferred languages used when desktop.language is unset.
 func (s *Desktop) SetPreferredLanguages(langs []string) {
@@ -136,7 +158,9 @@ type liveState struct {
 	stopServiceAndQuit                         func(done func(error))
 	stoppingService                            bool
 	sendCancel                                 context.CancelFunc
-	sendStage                                  string
+	sendRequest                                engine.RequestID
+	sendStage, sendRetryItem                   string
+	sendCancelling                             bool
 	queryOverride                              func() engine.HistorySearchQuery
 	appliedSerial, contentSerial               uint64
 	resultEpoch                                uint64
@@ -169,6 +193,7 @@ type liveState struct {
 	activeReceives                               []engine.Operation
 	discardedReceives                            map[string]struct{}
 	opsByHistory                                 map[string]engine.Operation
+	retryTargets                                 map[engine.RequestID]historyRetry
 	recovery                                     chan struct{}
 	searchSlots                                  chan struct{}
 	connected, loaded, loading, busy, detailBusy bool
@@ -496,6 +521,10 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			}
 		}
 		apply := func() func() {
+			var historyStarted, queryStarted, queryReady, metadataReady time.Time
+			if !wasLoaded && !more && !previous && !firstPanelPage {
+				historyStarted = benchstartup.Now()
+			}
 			var status api.Status
 			var err error
 			if !firstPanelPage {
@@ -520,7 +549,13 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			// A new query always has a foreground load, regardless of revision.
 			historyChanged = historyChanged || foreground
 			if err == nil && historyChanged {
+				if !historyStarted.IsZero() {
+					queryStarted = benchstartup.Now()
+				}
 				page, offset, points, err = readHistoryWindow(ctx, l.client, q, more, previous, offset, target, anchors, points, revision)
+				if !historyStarted.IsZero() {
+					queryReady = benchstartup.Now()
+				}
 				if err == nil && selectedEntry != nil && !more {
 					current, e := l.client.GetHistory(ctx, selected)
 					if e != nil && api.ReasonOf(e) != "not_found" {
@@ -727,6 +762,9 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 			if err == nil {
 				candidates, err = l.client.Candidates(ctx)
 			}
+			if !historyStarted.IsZero() {
+				metadataReady = benchstartup.Now()
+			}
 			return func() {
 				if firstPanelPage {
 					if err != nil || generation != l.loadGeneration || key != d.liveQueryKey() || key != l.displayedKey {
@@ -736,6 +774,14 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					l.serviceID = status.ID
 				} else if !applyPage(err, status.ID) {
 					return
+				}
+				if !historyStarted.IsZero() && len(entries) > 0 {
+					applied := benchstartup.Now()
+					benchstartup.Record(benchstartup.HistoryStart, historyStarted)
+					benchstartup.Record(benchstartup.QueryStart, queryStarted)
+					benchstartup.Record(benchstartup.QueryReady, queryReady)
+					benchstartup.Record(benchstartup.MetadataReady, metadataReady)
+					benchstartup.Record(benchstartup.HistoryApplied, applied)
 				}
 				l.connected = true
 				l.config = saved
@@ -1614,6 +1660,7 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 				v.image = v.picture.bitmap
 			}
 			_ = r.Close()
+			v.refreshPreviews(ctx, client, it, edge)
 			break
 		}
 		limit := int64(1 << 20)
@@ -1632,8 +1679,10 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			parsed := richtext.ParseHTML(v.text)
 			v.rich = richtext.NewDocument(parsed)
 			v.text = parsed.PlainText()
+		} else if it.Kind == "text" {
+			v.verificationCandidate, _ = builtinpreview.FindVerificationCode(v.text)
 		}
-		v.refreshLinkPreview(ctx, client, it, edge)
+		v.refreshPreviews(ctx, client, it, edge)
 		v.title = shortText(strings.TrimSpace(v.text), 90)
 		v.generatedTitle = false
 	}

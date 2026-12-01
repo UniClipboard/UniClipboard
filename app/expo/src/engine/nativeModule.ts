@@ -79,6 +79,8 @@ export type DiagnosticArchiveResult = {
 };
 
 declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
+  recordStartup?(marker: string, code: string): void;
+  beginStartupResume?(): void;
   openSetupFlow(): Promise<string>;
   getSetupState(): Promise<string>;
   detectSetupSource(dir: string): Promise<string>;
@@ -103,6 +105,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   finishCloudLogin(reqJSON: string): Promise<string>;
   ensureCloudRelay(): Promise<string>;
   logoutCloud(): Promise<string>;
+  deleteCloudAccount(): Promise<string>;
   getFileCacheState(): Promise<string>;
   setAutomaticCapture(enabled: boolean): Promise<void>;
   setAutoApplyReceived?(enabled: boolean): Promise<void>;
@@ -394,6 +397,12 @@ export const unicEngineNative = {
   },
 
   openSetupFlow: () => callJSON<SetupFlowState>(() => requireMod().openSetupFlow()),
+  recordStartup: (marker: "" | "setup" | "migration" | "history", code = "") => {
+    nativeMod?.recordStartup?.(marker, code);
+  },
+  beginStartupResume: () => {
+    nativeMod?.beginStartupResume?.();
+  },
   getSetupState: () => callJSON<SetupFlowState>(() => requireMod().getSetupState()),
   detectSetupSource: (dir = "") =>
     callJSON<SourceDetectionResult>(() => requireMod().detectSetupSource(dir)),
@@ -436,6 +445,7 @@ export const unicEngineNative = {
   }) => callJSON<CloudStatusSnapshot>(() => requireMod().finishCloudLogin(JSON.stringify(req))),
   ensureCloudRelay: () => callJSON<CloudStatusSnapshot>(() => requireMod().ensureCloudRelay()),
   logoutCloud: () => callJSON<CloudStatusSnapshot>(() => requireMod().logoutCloud()),
+  deleteCloudAccount: () => callJSON<CloudStatusSnapshot>(() => requireMod().deleteCloudAccount()),
 
   getFileCacheState: () => callJSON<FileCacheState>(() => requireMod().getFileCacheState()),
   setAutomaticCapture: (enabled: boolean) => callVoid(() => requireMod().setAutomaticCapture(enabled)),

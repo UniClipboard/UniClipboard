@@ -60,7 +60,7 @@ _unic_completions() {
     return 0
   fi
 
-  local top_cmds="init status daemon send recv history device config plugin migrate profile channel doctor completion dev help"
+  local top_cmds="init status daemon service send recv history pair device config plugin migrate profile channel doctor completion dev help"
   local i=1
   while [[ $i -lt $COMP_CWORD ]]; do
     case "${COMP_WORDS[$i]}" in
@@ -95,6 +95,12 @@ _unic_completions() {
   case "$cmd" in
     daemon)
       COMPREPLY=( $(compgen -W "start stop restart status logs help" -- "$cur") )
+      ;;
+    service)
+      COMPREPLY=( $(compgen -W "enable status disable help" -- "$cur") )
+      ;;
+    pair)
+      COMPREPLY=( $(compgen -W "--backend --no-qr --help" -- "$cur") )
       ;;
     device)
       if [[ "$sub" == "suggest" ]]; then
@@ -155,9 +161,11 @@ _unic() {
     'init:Initialize a profile for first use'
     'status:Show profile, daemon, and peer status'
     'daemon:Start, stop, and inspect the background service'
+    'service:Manage background service startup at user login'
     'send:Send text, files, or images'
     'recv:Receive from a code/link, or list received items'
     'history:Browse, show, restore, tag, and export history'
+    'pair:Pair another device interactively'
     'device:Pair, approve, and manage devices'
     'config:View and update settings'
     'plugin:Install and manage plugins'
@@ -186,6 +194,12 @@ _unic() {
       case "$words[1]" in
         daemon)
           _values 'daemon command' start stop restart status logs help
+          ;;
+        service)
+          _values 'service command' enable status disable help
+          ;;
+        pair)
+          _arguments '--backend[Select sync backend instance]:backend:' '--no-qr[Disable terminal QR code]' '(-h --help)'{-h,--help}'[Show help]'
           ;;
         device)
           _values 'device command' add list addr approve reject rename remove path backends suggest help
@@ -232,9 +246,11 @@ complete -c unic -l version -d 'Print version information'
 complete -c unic -f -n '__fish_use_subcommand' -a init -d 'Initialize a profile for first use'
 complete -c unic -f -n '__fish_use_subcommand' -a status -d 'Show profile, daemon, and peer status'
 complete -c unic -f -n '__fish_use_subcommand' -a daemon -d 'Manage the background service'
+complete -c unic -f -n '__fish_use_subcommand' -a service -d 'Manage background service startup at user login'
 complete -c unic -f -n '__fish_use_subcommand' -a send -d 'Send text, files, or images'
 complete -c unic -f -n '__fish_use_subcommand' -a recv -d 'Receive from a code/link or list received items'
 complete -c unic -f -n '__fish_use_subcommand' -a history -d 'Browse and manage history'
+complete -c unic -f -n '__fish_use_subcommand' -a pair -d 'Pair another device interactively'
 complete -c unic -f -n '__fish_use_subcommand' -a device -d 'Pair and manage devices'
 complete -c unic -f -n '__fish_use_subcommand' -a config -d 'View and update settings'
 complete -c unic -f -n '__fish_use_subcommand' -a plugin -d 'Install and manage plugins'
@@ -247,6 +263,7 @@ complete -c unic -f -n '__fish_use_subcommand' -a dev -d 'Development and diagno
 complete -c unic -f -n '__fish_use_subcommand' -a help -d 'Show help'
 
 complete -c unic -f -n '__fish_seen_subcommand_from daemon' -a 'start stop restart status logs help'
+complete -c unic -f -n '__fish_seen_subcommand_from service' -a 'enable status disable help'
 complete -c unic -f -n '__fish_seen_subcommand_from device' -a 'add list addr approve reject rename remove path backends suggest help'
 complete -c unic -f -n '__fish_seen_subcommand_from channel' -a 'pair add pause resume remove help'
 complete -c unic -f -n '__fish_seen_subcommand_from history h' -a 'list show send use delete tag expire export action help'

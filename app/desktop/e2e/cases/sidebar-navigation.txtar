@@ -1,8 +1,8 @@
 # Case: Sidebar navigation paint, selection and scrollbar clearance
 # Mode: view
-# Purpose: Distinguish hover from selection and keep scrollbar/footer space in the real history sidebar.
-# Steps: Hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
-# Expected: Distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
-# Forbidden: Fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
+# Purpose: Verify keyboard focus, navigation, and the dual-column Activity Rail sidebar.
+# Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each Activity Rail workspace (Devices, Plugins, Settings) and return to History; change a peer connection state; select a peer and open Device Management from the Devices heading.
+# Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; 12-DIP gutter; 52-DIP vertical Activity Rail with fixed bounds during scrolling (History, Devices, Plugins at top; Settings pinned at bottom); correct Devices, Plugins and Settings destinations; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+# Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 
 acceptance desktopui sidebar-navigation

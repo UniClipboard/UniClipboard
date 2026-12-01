@@ -555,9 +555,11 @@ func (d *viewState) historySearch(c *ui.Context, k desktopkit.Kit, tm desktopkit
 		FilterOpen:        &d.filterOpen,
 		FilterCount:       filterCount,
 		FilterLabel:       d.tr("筛选条件"),
-		FilterPanel:       func() { d.filterPopover(c.Key("filter-popover"), k) },
-		Loading:           d.live != nil && d.live.showForegroundLoading(),
-		OnKey:             func(key desktopkit.SearchFieldKey) bool { return s.key(d, key) },
+		FilterPanel: func(hidden []desktopkit.SearchFieldToken) {
+			d.filterPopover(c.Key("filter-popover"), k, hidden)
+		},
+		Loading: d.live != nil && d.live.showForegroundLoading(),
+		OnKey:   func(key desktopkit.SearchFieldKey) bool { return s.key(d, key) },
 		OnSelectionChange: func(start, end int) {
 			if !restore && !s.restore && (s.start != start || s.end != end) {
 				s.start, s.end = start, end
@@ -719,7 +721,7 @@ func (d *viewState) filterPopoverProspectiveQueries() []engine.HistorySearchQuer
 
 // filterPopover renders the U1 integrated chip-based filter popover anchored to the
 // unified omnibar's trailing filter button.
-func (d *viewState) filterPopover(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) filterPopover(c *ui.Context, k desktopkit.Kit, hidden []desktopkit.SearchFieldToken) {
 	countFor := func(dim, val string) (int, bool) {
 		if d.live != nil {
 			q := d.filterPopoverTrialQuery(dim, val)
@@ -813,6 +815,22 @@ func (d *viewState) filterPopover(c *ui.Context, k desktopkit.Kit) {
 				}
 			}
 		})
+
+		if len(hidden) > 0 {
+			ui.Row(c.Key("active")).Gap(6).Wrap().Children(func() {
+				for _, token := range hidden {
+					chip := k.SearchToken(c.Key("active:"+token.ID), desktopkit.SearchTokenProps{
+						Field: token.Field, Value: token.Value, Kind: token.Kind, RemoveLabel: token.RemoveLabel,
+					})
+					chip.Element.MaxWidth(300)
+					if chip.Removed {
+						d.search.removeBadge(d, token.ID)
+						d.search.restore = false
+						c.Invalidate()
+					}
+				}
+			})
+		}
 
 		section("scope", d.tr("快捷筛选"), func() {
 			active := d.search.favorite || d.nav.Value == "pinned"

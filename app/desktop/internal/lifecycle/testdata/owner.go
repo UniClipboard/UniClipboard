@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"syscall"
+	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 
@@ -79,7 +80,7 @@ func main() {
 	defer cancel()
 	var process *lifecycle.Process
 	if *acquire {
-		process, err = lifecycle.AcquireService(ctx, dir, socket, executable)
+		process, err = lifecycle.AcquireService(ctx, dir, socket, executable, nil, nil)
 	} else {
 		process, err = lifecycle.Start(ctx, dir, socket, executable, !*lightweight)
 	}
@@ -126,7 +127,14 @@ func main() {
 	case <-ctx.Done():
 	case <-process.Done():
 	}
-	if err := process.Stop(); err != nil {
+	if *acquire && ctx.Err() != nil {
+		release, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		err = process.StopOnExit(release)
+		cancel()
+	} else {
+		err = process.Stop()
+	}
+	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}

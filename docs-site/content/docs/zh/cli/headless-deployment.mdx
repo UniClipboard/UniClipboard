@@ -20,9 +20,27 @@ UNIC_HOME=/absolute/private/state unicd
 使用前必须先对该数据目录完成[首次初始化](./installation#首次初始化)，例如 `UNIC_HOME=/absolute/private/state unic init`（或脚本中使用 `unic init --json` / `unic migrate --initialize-empty --json`）。
 </Callout>
 
+## 登录时自动启动
+
+```sh
+unic service enable
+unic service status --json
+unic service disable
+```
+
+先用 `unic init` 初始化要使用的配置。命名 profile 可用 `unic --profile NAME service enable` 注册，查询和移除时也要选同一个 profile。移动安装目录后，重新执行 `enable` 更新注册路径。
+
+`enable` 只注册后续登录的自启动，不会立即启动服务。如需在当前会话开始同步，运行 `unic daemon start`（使用同一个 profile）。`disable` 只移除由 Unic 为该 profile 创建的登录启动项，不会停止正在运行的服务，也不会删除数据。
+
+不需要管理员权限：macOS 使用用户级 LaunchAgent，Linux 使用 systemd 用户服务，Windows 使用用户登录任务。Linux 何时启动由 systemd 用户管理器决定。
+
 ## 用服务管理器托管
 
-发行包不提供服务管理器的注册文件，需要自行配置。以 systemd 用户服务为例（路径按实际安装调整）：
+如果需要自定义重启策略等，可以继续使用手动配置的 systemd 用户服务。**同一个 profile 只保留一个登录启动项**：保留现有单元，就不要再运行 `unic service enable`；要切换到 Unic 管理的方式，先确认旧单元指向同一个数据目录，再停用旧单元。
+
+如果旧单元按下方示例命名为 `unicd.service`，可运行 `systemctl --user disable --now unicd.service`。这会停止当前由旧单元托管的服务，同步会暂时中断，但不会删除数据或单元文件。然后为同一个 profile 运行 `unic service enable`，用 `unic service status --json` 核对注册状态；需要立即恢复同步就运行 `unic daemon start`。如果单元用了别的名字，请替换成实际名称。
+
+手动托管示例（路径按实际安装调整）：
 
 ```ini
 # ~/.config/systemd/user/unicd.service
@@ -49,9 +67,8 @@ systemctl --user enable --now unicd
 
 ```sh
 export UNIC_HOME=/absolute/private/state
-unic device add                       # 显示配对码
-unic device list
-unic device approve <id> '<指纹>'
+unic pair                             # 交互式出码、扫码与原地指纹审批（非交互可用 unic device add）
+unic device approve                   # 交互式审批待处理请求（脚本可用 unic device approve <id> '<指纹>'）
 echo hello | unic send --to all --json
 ```
 
@@ -66,7 +83,7 @@ UNIC_HOME=/tmp/unicB unicd &
 
 ## 与桌面版共存
 
-桌面版托盘启动时，若已有独立运行的 `unicd`，会直接接管使用而不停止它；退出桌面版也不会停止这个服务。若当前是 `unic` 启动的临时服务，桌面版会拒绝启动，等命令结束后重试即可。
+同一 profile 已有独立运行的 `unicd` 时，桌面版会连接到它。若启用了 CLI 登录自启动，但桌面版先启动，它会启动一个独立服务。这两种情况下，退出桌面版都不会停止该服务。若正在运行的是 `unic` 启动的临时服务，等命令结束后再启动桌面版。
 
 ## 配置与日志
 
@@ -82,6 +99,5 @@ enabled = false
 
 ## 已知限制
 
-- 发行包不含已签名的安装器或服务管理器注册。
 - 退出登录会话后服务是否继续运行取决于服务管理器。
 - 进程级验收仅在主机平台运行；macOS、Windows、Linux 的原生剪贴板验收另行进行。

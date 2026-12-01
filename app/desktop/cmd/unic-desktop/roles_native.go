@@ -17,11 +17,13 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 )
 
@@ -59,7 +61,9 @@ func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
 		return errors.New("unknown desktop role")
 	}
 }
-func runTray(settings *config.Manager) error {
+func runTray(settings *config.Manager) (resultErr error) {
+	started := time.Now()
+	benchstartup.Mark(benchstartup.TrayEntered)
 	launcherStartup := os.Getenv("UNIC_DESKTOP_LAUNCHER_STARTUP") == "1"
 	_ = os.Unsetenv("UNIC_DESKTOP_LAUNCHER_STARTUP")
 	ctx, cancel := roleContext()
@@ -68,6 +72,17 @@ func runTray(settings *config.Manager) error {
 	if err != nil {
 		return err
 	}
+	ctx, closeLog := observability.WithStartupLog(ctx, r.dir, observability.StartupTray)
+	defer closeLog()
+	r.ctx = ctx
+	endRole := observability.StartupPhase(ctx, "tray_role_start")
+	defer func() {
+		select {
+		case <-r.nativeReady:
+		default:
+			endRole(resultErr)
+		}
+	}()
 	r.quit = mygo.App.Quit
 	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Tray, r.handler)
 	if errors.Is(err, desktopprocess.ErrRunning) {
@@ -81,28 +96,27 @@ func runTray(settings *config.Manager) error {
 	reporter := startRoleResourceReporter(ctx, "tray", r.socket, settings, "background")
 	defer reporter.Close()
 	configureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
-	updateOwner, updateIdentity := installedDesktopUpdate()
-	r.mu.Lock()
-	r.state.Updates = updateStatus{Supported: updateIdentity != nil, Owner: updateOwner}
-	r.mu.Unlock()
-	r.updateIdentity = updateIdentity
-	if updateIdentity != nil {
-		r.checkUpdates = func() {
-			nativeAsync(func(ctx context.Context) error { return openDesktopUpdate(ctx, r.dir, r.socket) })
+	r.checkUpdates = r.checkForUpdates
+	checkDesktopUpdates = func() {
+		nativeAsync(func(ctx context.Context) error {
+			_, err := r.checkForUpdates(ctx)
+			return err
+		})
+	}
+	r.updatePrefs = func(req updatePrefsRequest) updateStatus {
+		base := r.currentUpdater()
+		if !base.Supported {
+			return base
 		}
-		checkDesktopUpdates = r.checkUpdates
-		r.updatePrefs = func(req updatePrefsRequest) updateStatus {
-			ctx, cancel := context.WithTimeout(r.ctx, time.Second)
-			defer cancel()
-			base := updateStatus{Supported: true, Owner: updateOwner}
-			prefs, err := api.NewClient(r.socket).SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{
-				AutoCheckUpdate: req.AutoCheckUpdate, AutoDownloadUpdate: req.AutoDownloadUpdate,
-			})
-			if err != nil {
-				return desktopUpdateStatus(ctx, r.socket, base)
-			}
-			return withDesktopUpdateStatus(base, prefs)
+		ctx, cancel := context.WithTimeout(r.ctx, time.Second)
+		defer cancel()
+		prefs, err := api.NewClient(r.socket).SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{
+			AutoCheckUpdate: req.AutoCheckUpdate, AutoDownloadUpdate: req.AutoDownloadUpdate,
+		})
+		if err != nil {
+			return desktopUpdateStatus(ctx, r.socket, base)
 		}
+		return withDesktopUpdateStatus(base, prefs)
 	}
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
@@ -129,7 +143,15 @@ func runTray(settings *config.Manager) error {
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)
 	if runtime.GOOS == "darwin" {
-		mygo.App.OnActivate(func(bool) { nativeAsync(r.openGUI) })
+		mygo.App.OnActivate(func(bool) {
+			// Launch Services can reopen the new tray while its launcher is
+			// still sending the foreground or background request.
+			if launcherStartup && !r.launcherHandled.Load() && time.Since(started) < 45*time.Second {
+				nativeAsync(func(ctx context.Context) error { return r.openGUIForStartup(ctx, "", nil) })
+				return
+			}
+			nativeAsync(r.openGUI)
+		})
 	}
 	mygo.App.WhenReady(func() {
 		nativePlatform := quickpanel.NewNative()
@@ -237,8 +259,19 @@ func runTray(settings *config.Manager) error {
 				return false, ""
 			}
 		}
+		var trayCtrl *trayController
+		r.updateOwnerChanged = func() {
+			mygo.RunOnMain(func() {
+				if ctx.Err() == nil && trayCtrl != nil {
+					trayCtrl.updateUpdateCheck(true)
+				}
+			})
+		}
+		benchstartup.Mark(benchstartup.TrayReady)
+		endRole(nil)
 		close(r.nativeReady)
-		trayCtrl := setupTray(ctx, settings.Current().Desktop)
+		trayCtrl = setupTray(ctx, settings.Current().Desktop)
+		trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 		stopWake := watchSystemWake(ctx, r.socket)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			if stopWake != nil {
@@ -321,7 +354,7 @@ func (r *trayRuntime) supervise() {
 			}
 			if !active {
 				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, false)
+				_ = r.start(ctx, startNormally)
 				cancel()
 				continue
 			}
@@ -341,7 +374,7 @@ func (r *trayRuntime) supervise() {
 			if failed {
 				_ = r.pause(false)
 				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, false)
+				_ = r.start(ctx, startNormally)
 				cancel()
 			}
 		}

@@ -26,6 +26,7 @@ type fakeEnrichCtx struct {
 
 func (f *fakeEnrichCtx) Trigger() string                                      { return f.trigger }
 func (f *fakeEnrichCtx) Item() plugin.Item                                    { return f.item }
+func (f *fakeEnrichCtx) HasHistoryTag(tag string) bool                        { return tag == plugin.TagLink }
 func (f *fakeEnrichCtx) Parts() []plugin.ActionPart                           { return nil }
 func (f *fakeEnrichCtx) OpenPart(context.Context, int) (io.ReadCloser, error) { return nil, nil }
 func (f *fakeEnrichCtx) SetResult(r plugin.EnrichmentResult) error {

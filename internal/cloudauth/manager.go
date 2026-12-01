@@ -343,6 +343,62 @@ func (m *Manager) Logout(ctx context.Context) error {
 	})
 }
 
+// DeleteAccount permanently deletes the signed-in UniClipboard Cloud account
+// via POST /api/v1/account/delete with {"confirm":true}. It only removes the
+// local session file after Cloud confirms deletion with HTTP 204. A 401
+// response is never treated as deletion confirmation; instead, standard token
+// refresh and authoritative revocation handling are applied.
+func (m *Manager) DeleteAccount(ctx context.Context) error {
+	var revoked bool
+	err := m.withLock(func() error {
+		cur, ok, lerr := m.loadLocked()
+		if lerr != nil {
+			return lerr
+		}
+		if !ok || cur.EffectiveState() != SessionStateActive {
+			return errors.New("no active UniClipboard Cloud session")
+		}
+		httpCli := clientOrDefault(m.httpCli)
+		cur, rev, err := m.ensureAccessTokenLocked(ctx, httpCli, cur.Clone(), false)
+		if err != nil {
+			revoked = rev
+			return err
+		}
+		cloudURL, cerr := ResolveCloudURL(cur.CloudURL)
+		if cerr != nil {
+			return cerr
+		}
+		apiErr, derr := deleteAccount(ctx, httpCli, cloudURL, cur.AccessToken)
+		if derr != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
+			_, _ = m.markReauthRequiredLocked(cur)
+			revoked = true
+			return derr
+		}
+		if derr != nil && apiErr != nil && apiErr.Status == http.StatusUnauthorized && strings.TrimSpace(cur.RefreshToken) != "" {
+			var rerr error
+			cur, rev, rerr = m.ensureAccessTokenLocked(ctx, httpCli, cur, true)
+			if rerr != nil {
+				revoked = rev
+				return rerr
+			}
+			apiErr, derr = deleteAccount(ctx, httpCli, cloudURL, cur.AccessToken)
+			if derr != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
+				_, _ = m.markReauthRequiredLocked(cur)
+				revoked = true
+				return derr
+			}
+		}
+		if derr != nil {
+			return derr
+		}
+		return m.deleteLocked()
+	})
+	if revoked && m.onRevoked != nil {
+		m.onRevoked()
+	}
+	return err
+}
+
 func (m *Manager) ensureAccessTokenLocked(ctx context.Context, httpCli *http.Client, cur Session, force bool) (Session, bool, error) {
 	now := m.now()
 	needsRefresh := force || strings.TrimSpace(cur.AccessToken) == "" ||

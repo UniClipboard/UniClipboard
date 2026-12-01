@@ -102,7 +102,7 @@ final class KeyboardViewController: UIInputViewController {
     buildHierarchy()
     wireActions()
     wireEngineSession()
-    updateHeightConstraint()
+    updateKeyboardLayout()
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -115,8 +115,13 @@ final class KeyboardViewController: UIInputViewController {
       collectionView.setCollectionViewLayout(makeLayout(for: .all), animated: false)
     }
     reloadFromStore(showToastOnRefresh: false)
-    updateHeightConstraint()
+    updateKeyboardLayout()
     renderChrome()
+  }
+
+  override func viewWillLayoutSubviews() {
+    super.viewWillLayoutSubviews()
+    updateKeyboardLayout()
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -225,13 +230,28 @@ final class KeyboardViewController: UIInputViewController {
     ])
   }
 
-  private func updateHeightConstraint() {
+  private func updateKeyboardLayout() {
+    var phoneScreenSize: CGSize?
+    if traitCollection.userInterfaceIdiom == .phone, let window = view.window {
+      // An extension window can be attached without a window scene.
+      let screen = window.windowScene?.screen ?? window.screen
+      let size = screen.bounds.size
+      if size.width > 0 && size.height > 0 {
+        phoneScreenSize = size
+      }
+    }
+
+    let showsGlobeButton = needsInputModeSwitchKey
+    editBarView.setShowsGlobeButton(showsGlobeButton)
     let target = KeyboardLayoutMetrics.targetHeight(
+      phoneScreenSize: phoneScreenSize,
       hasFullAccess: hasFullAccess,
-      needsInputModeSwitchKey: needsInputModeSwitchKey
+      needsInputModeSwitchKey: showsGlobeButton
     )
     if let existing = heightConstraint {
-      existing.constant = target
+      if existing.constant != target {
+        existing.constant = target
+      }
     } else {
       let c = view.heightAnchor.constraint(equalToConstant: target)
       c.priority = .required - 1
@@ -469,7 +489,6 @@ final class KeyboardViewController: UIInputViewController {
     editBarView.configure(
       canUndo: !undoStack.isEmpty,
       returnTitle: strings.returnTitle(for: returnType),
-      showsGlobeButton: needsInputModeSwitchKey,
       strings: strings
     )
   }

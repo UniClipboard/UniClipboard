@@ -103,11 +103,7 @@ export function useLiveSettingGroups(
               id: "cloud-account",
               title: cloudStatusLabel(cloud.status),
               value: t("settings:live.cloudSignedIn"),
-            },
-            {
-              id: "cloud-sign-out",
-              title: t("settings:live.cloudSignOut"),
-              onPress: () => run(cloud.signOut()),
+              onPress: () => open("account"),
             },
           ]
         : cloud.status?.reauth_required
@@ -116,29 +112,7 @@ export function useLiveSettingGroups(
                 id: "cloud-account",
                 title: cloudStatusLabel(cloud.status),
                 value: t("settings:live.cloudReauthRequired"),
-              },
-              {
-                id: "cloud-sign-in",
-                title: cloud.busy ? t("settings:live.cloudSigningIn") : t("settings:live.cloudReauthAction"),
-                description: t("settings:live.cloudReauthRequiredDesc"),
-                onPress: () => {
-                  if (cloud.busy) return;
-                  void cloud
-                    .signIn()
-                    .then(() => Alert.alert(
-                      t("settings:live.cloudSignInSuccessTitle"),
-                      t("settings:live.cloudSignInSuccessBody"),
-                    ))
-                    .catch((error) => Alert.alert(
-                      t("settings:live.cloudSignInFailed"),
-                      error instanceof Error ? error.message : undefined,
-                    ));
-                },
-              },
-              {
-                id: "cloud-sign-out",
-                title: t("settings:live.cloudSignOut"),
-                onPress: () => run(cloud.signOut()),
+                onPress: () => open("account"),
               },
             ]
           : [

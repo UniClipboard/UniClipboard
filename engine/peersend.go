@@ -272,6 +272,15 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				}()
 				targetClip := clip
 				targetClip.TraceParent = e.traceParent(sendSpanCtx)
+				hedgeStarted := time.Now()
+				if outcome, code, ok := b.runHedge(ctx, disp, h, s, pv, targetClip, k, queued); ok {
+					sendOutcome, sendCode = outcome, code
+					e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(hedgeStarted)})
+					if outcome == "failed" {
+						e.logPipelineFailure(ctx, "send", outcome, backend, kind, code)
+					}
+					return
+				}
 				// A duplicate connection to the same peer is resolved shortly
 				// after both ends connect: the loser ends before its first byte.
 				// A send that was refused before authorization moves to the

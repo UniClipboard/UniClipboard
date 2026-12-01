@@ -34,8 +34,9 @@ func TestTrayRuntimeUpdateCommands(t *testing.T) {
 		settings:    mgr,
 		nativeReady: make(chan struct{}),
 		state:       roleStatus{Updates: current},
-		checkUpdates: func() {
+		checkUpdates: func(context.Context) (updateStatus, error) {
 			checked++
+			return current, nil
 		},
 		updatePrefs: func(req updatePrefsRequest) updateStatus {
 			if req.AutoCheckUpdate != nil {

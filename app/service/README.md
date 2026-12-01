@@ -21,14 +21,33 @@ unic send --to laptop "hello"     # to one paired device; --to all reaches every
 `unic` starts a temporary `unicd` from the same directory when a service command needs one and none runs.
 It stops that service after the last command using it finishes. A `unicd` managed via `unic daemon start` (or run directly) and the desktop's service are never stopped by ordinary `unic` commands.
 Use `unic daemon start|stop|restart|status|logs` to control the background service, `unic status` to inspect state without launching a temporary daemon, `unic doctor` to diagnose profile/daemon health, and `unic completion bash|zsh|fish` for shell completions.
-Commands that wait for another device (`device add`, `dev logs level --for`) keep a temporary service running for a bounded window and say so on stderr.
+Commands that wait for another device (`pair`, `device add`, `dev logs level --for`) keep a temporary service running for a bounded window and say so on stderr.
 `send` waits for its own send to finish and exits 4 when the content was committed but the send was not fully completed.
 
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
 The `unic init` command initializes a profile for first use (offering an interactive import/fresh choice when v1 data is detected), and `unic migrate` performs offline v1 history import in-process.
 Run `unic migrate --help` for flags, exit codes, and backup notes.
-Business commands refuse until explicit migration initialization completes for the selected data directory. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
+Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
 
+
+## Login startup
+
+```sh
+unic service enable
+unic service status --json
+unic service disable
+unic --profile work service enable
+```
+
+Initialize the selected profile with `unic init` before enabling login startup. Use its default control socket. The command registers the `unicd` executable beside the installed `unic`. Run `enable` again after moving the installation. Run `unic daemon start` to start the service immediately.
+
+If the local service cannot be inspected, JSON output reports `running: null` and a `runtime_error`. The OS registration state remains available.
+
+The entry uses the current user's LaunchAgents on macOS, a systemd user manager on Linux, or a least-privilege Task Scheduler logon task on Windows. It requires no administrator privileges. On Linux, the systemd user manager determines when the user session starts. Use `unic daemon start` for the current session if the OS mechanism is unavailable.
+
+CLI and Desktop login settings can both be enabled. They share one ready service for the same profile. Desktop starts a standalone service if its entry runs first and the CLI entry is enabled. Desktop Quit leaves that service running. Disabling the CLI entry removes future CLI login startup for that profile. It keeps the current service, Desktop login setting and profile data.
+
+## Telemetry
 
 Remote logs, metrics and product events default enabled. Release assembly supplies the selected PostHog project endpoint and ingestion-only token.
 A developer build without deployment metadata keeps the service usable and reports degraded upload status.

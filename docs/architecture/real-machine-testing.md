@@ -4,7 +4,6 @@ paths:
   - e2e/twohost/README.md
   - Makefile
   - tools/docscheck
-verified: df9384def6da96905a7f96633b70d8b3fe4aa310
 ---
 # Real-machine CLI testing
 
@@ -21,6 +20,8 @@ The worker owns a temporary profile, private local socket and child service. It 
 `doctor` checks connectivity, platform, run-salted machine identity, temporary storage and worker hashes. Aliases pointing at the same machine fail unless the operator explicitly selects the shared-host control mode, which is marked in the manifest. OS machine identities do not attest physical hardware or exclude virtualization.
 
 `pairwise` runs each selected pair with other services stopped. `mesh` pairs all nodes and measures each sender against every other receiver. A two-node mesh also supplies its isolated pair baseline. `contract` covers commit/idempotency, explicit mutual approval, processor annotations and sync policy. `isolation` seeds history, restarts services, checks existing identity/trust/history without reapproving missing trust, checks offline recovery without backlog replay and checks revocation while surviving nodes continue syncing.
+
+The two-node `binding-policy` scenario exercises directional content policy, revision checks, channel limits, and path pause and resume over Tailcat. It sends both clipboard observations through the production adapter API and explicit sends through the CLI. The `transfer-progress` scenario checks monotonic byte progress, receiver acknowledgments, concurrent transfers in both directions, and receiver discard with the session preserved.
 
 Pairing uses `unic device addr`, `device add` and `device approve`. Revocation uses `unic device remove`.
 Commit lookup uses `unic dev submission`. Explicit `--to all` selects paired-device synchronization; omitting `--to` starts a temporary transfer outside this harness catalog.
@@ -68,7 +69,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 
 See the [inventory and commands](../../e2e/real/README.md), [local service contract](../contracts/local-service-contract.md), [headless architecture](headless.md), and [pipeline architecture](pipeline.md).
 
-The front-matter marker names the committed implementation baseline. Physical-host receipts bind the exact source hashes and programs tested by each historical run.
+The [documentation review](README.md#verification) records the implementation baseline in Git. Physical-host receipts bind the exact source hashes and programs tested by each historical run.
 
 The documentation checker excludes generated `.cache` trees, as it excludes other build-output directories. Frozen source copies and test artifacts there are not living repository documentation.
 

@@ -206,7 +206,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	}
 
 	// 2. Settings > Plugins: toggling a built-in plugin switch must not flash unrelated "浏览插件市场" button.
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.live.marketplaceLoaded = true
 	tt.Frame()
 
@@ -240,6 +240,7 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	showQuickPanelPositionSetting = true
 	defer func() { showQuickPanelPositionSetting = prevShowPos }()
 
+	d.page = "settings"
 	d.settings.Value = "quickPanel"
 	tt.Frame()
 

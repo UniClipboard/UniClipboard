@@ -18,7 +18,7 @@ Pick the operation from the user's request. If ambiguous, run `go run ./tools/do
 
 1. `go run ./tools/docscheck` — list errors and `stale` warnings.
 2. For each stale page: `git diff <verified>..HEAD -- <paths>` to see what changed; decide whether the page's 现状/不变量/代码地图 are still true. Fix the page if not.
-3. `go run ./tools/docscheck -bump docs/architecture/<page>.md` (needs the code paths committed; it records HEAD).
+3. Record a `Docs-Verified` trailer for the page after review. Follow the verification workflow in `docs/architecture/README.md`.
 4. Re-run docscheck.
 
 ## Operation: propose
@@ -32,12 +32,12 @@ Pick the operation from the user's request. If ambiguous, run `go run ./tools/do
 Precondition: implementation and its tests are done. If something is unimplemented, it goes in the page's 缺口 section, not into 现状.
 
 1. **Gather**: read the decision, the contracts it names, `docs/exec/` plan if any, and the ledger's target page(s). Identify what is still true, what was cancelled/changed during implementation (the status line and dated notes usually say), and the hard rules.
-2. **Draft from code, not from the decision**: for each claim, locate the code and confirm. Write/extend `docs/architecture/<topic>.md` following the template in `docs/architecture/README.md` (front matter `paths` + `verified`, 现状, 不变量, 代码地图, 规格与背景, 缺口). Short, factual, one screen and a half. Link contracts with relative links; do **not** link the decision. Don't copy rationale — only invariants a newcomer must respect.
+2. **Draft from code, not from the decision**: for each claim, locate the code and confirm. Write/extend `docs/architecture/<topic>.md` following the template in `docs/architecture/README.md` (front matter `paths`, 现状, 不变量, 代码地图, 规格与背景, 缺口). Short, factual, one screen and a half. Link contracts with relative links; do **not** link the decision. Don't copy rationale — only invariants a newcomer must respect.
 3. **Independent fact-check**: spawn a fresh `Explore` or `general-purpose` agent. Give it the drafted page and the code paths, not the decision's conclusions, and ask it to list every claim that is wrong, unverifiable, or missing (entry points, invariants violated by code, stale names). Fix the findings. This is what keeps pages true; do not skip it for non-trivial pages.
 4. **Move contract-level detail and hard rules**: exact DTOs/protocols → `docs/contracts/` (update the existing contract, don't duplicate into the page). Cross-cutting rules every contributor must follow → `AGENTS.md` 约定 (sparingly, one line each).
 5. **Repoint references**: grep the repo for the decision's number/path (`grep -rn "NNNN-" --exclude-dir=.git .`) in code comments, READMEs, contracts, `docs/exec/`, AGENTS.md; replace each with the architecture page or contract that now carries the fact. Contract "依据" lines that cite the decision should cite the page/contract instead.
 6. Register the page in the 索引 list of `docs/architecture/README.md`, and remove the decision's row from AGENTS.md's 进行中的决策 table (add a line for the page under 文档目录 if the topic is new).
-7. Commit the code state, then `go run ./tools/docscheck -bump docs/architecture/<page>.md`.
+7. Record a `Docs-Verified` trailer for the reviewed page in the PR description and final commit message.
 8. Continue with **archive**.
 
 ## Operation: archive
@@ -56,7 +56,7 @@ Precondition: land is complete (page exists, docscheck passes with no reference 
 
 ## Operation: supersede / change of mind
 
-- Behaviour change with the same rationale: edit the living docs, `-bump`, done — no new decision.
+- Behaviour change with the same rationale: edit the living docs and record a `Docs-Verified` trailer — no new decision.
 - Rationale reversed: write a new decision in `proposed/` that names the old one; when it lands, mark the old archived file's status `已归档，被 NNNN 取代` and mention it in the new page's 规格与背景 only if newcomers need the history.
 
 ## Guardrails

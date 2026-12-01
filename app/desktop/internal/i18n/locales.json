@@ -1,4 +1,34 @@
 {
+  "工作区": {
+    "en": "Workspace",
+    "ja": "ワークスペース",
+    "pt-BR": "Área de trabalho",
+    "ru": "Рабочая область"
+  },
+  "历史": {
+    "en": "History",
+    "ja": "履歴",
+    "pt-BR": "Histórico",
+    "ru": "История"
+  },
+  "剪贴板历史": {
+    "en": "Clipboard history",
+    "ja": "クリップボード履歴",
+    "pt-BR": "Histórico da área de transferência",
+    "ru": "История буфера обмена"
+  },
+  "全部设备": {
+    "en": "All devices",
+    "ja": "すべてのデバイス",
+    "pt-BR": "Todos os dispositivos",
+    "ru": "Все устройства"
+  },
+  "待批准请求": {
+    "en": "Pending requests",
+    "ja": "承認待ちリクエスト",
+    "pt-BR": "Solicitações pendentes",
+    "ru": "Ожидающие запросы"
+  },
   "工具栏": {
     "en": "Toolbar",
     "ja": "ツールバー",
@@ -2416,6 +2446,24 @@
     "ja": "送信失敗",
     "pt-BR": "Falha no envio",
     "ru": "Ошибка отправки"
+  },
+  "本机暂停同步，未发送": {
+    "en": "Not sent: sync paused on this device",
+    "ja": "このデバイスで同期を一時停止中のため未送信",
+    "pt-BR": "Não enviado: sincronização pausada neste dispositivo",
+    "ru": "Не отправлено: синхронизация приостановлена на этом устройстве"
+  },
+  "未送达": {
+    "en": "Not delivered",
+    "ja": "未配信",
+    "pt-BR": "Não entregue",
+    "ru": "Не доставлено"
+  },
+  "暂不可用": {
+    "en": "Temporarily unavailable",
+    "ja": "一時的に利用できません",
+    "pt-BR": "Temporariamente indisponível",
+    "ru": "Временно недоступно"
   },
   "已中断": {
     "en": "Interrupted",
@@ -4967,12 +5015,6 @@
     "pt-BR": "Aceite apenas quando os 8 grupos da impressão digital coincidirem na outra tela.",
     "ru": "Принимайте только при полном совпадении всех 8 групп отпечатка на другом экране."
   },
-  "仅当对方屏幕上显示一致的小猫或完整 8 组指纹时，才点击接受。": {
-    "en": "Accept only when the cat or all 8 fingerprint groups match the other device's screen.",
-    "ja": "相手の画面に同じ猫または 8 組のフィンガープリントが表示されている場合のみ承認してください。",
-    "pt-BR": "Aceite apenas quando o gato ou os 8 grupos da impressão digital coincidirem na outra tela.",
-    "ru": "Принимайте только при совпадении кота или всех 8 групп отпечатка на другом экране."
-  },
   "和对方屏幕上的猫一样吗？": {
     "en": "Does it match the cat on the other screen?",
     "ja": "相手の画面の猫と同じですか？",
@@ -5029,6 +5071,14 @@
   "铃铛": { "en": "Bell", "ja": "鈴", "pt-BR": "Sino", "ru": "Колокольчик" },
   "围巾": { "en": "Scarf", "ja": "マフラー", "pt-BR": "Cachecol", "ru": "Шарф" },
   "领结": { "en": "Bow tie", "ja": "蝶ネクタイ", "pt-BR": "Gravata borboleta", "ru": "Бабочка" },
+  "纯黑": { "en": "Solid black", "ja": "黒一色", "pt-BR": "Preto sólido", "ru": "Сплошной чёрный окрас" },
+  "橘虎斑": { "en": "Orange tabby", "ja": "茶トラ", "pt-BR": "Laranja tigrado", "ru": "Рыжий полосатый окрас" },
+  "黑白": { "en": "Black and white", "ja": "白黒", "pt-BR": "Preto e branco", "ru": "Чёрно-белый окрас" },
+  "三花": { "en": "Calico", "ja": "三毛", "pt-BR": "Tricolor", "ru": "Трёхцветный окрас" },
+  "银虎斑": { "en": "Silver tabby", "ja": "サバトラ", "pt-BR": "Prateado tigrado", "ru": "Серебристый табби" },
+  "奶油白": { "en": "Cream", "ja": "クリーム", "pt-BR": "Creme", "ru": "Кремовый окрас" },
+  "玳瑁": { "en": "Tortoiseshell", "ja": "サビ", "pt-BR": "Escama de tartaruga", "ru": "Черепаховый окрас" },
+  "重点色": { "en": "Colorpoint", "ja": "ポイントカラー", "pt-BR": "Colorpoint", "ru": "Колор-пойнт" },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",
@@ -8635,11 +8685,113 @@
     "pt-BR": "Pré-visualização inteligente",
     "ru": "Умный предпросмотр"
   },
-  "为剪贴板内容生成语义预览卡片并写入检索索引，首版支持网页链接预览，后续可扩展验证码等更多预览。": {
-    "en": "Generate rich preview cards and searchable metadata for clipboard items, starting with web link previews and extensible to more preview types.",
-    "ja": "クリップボード項目のリッチプレビューカードと検索用メタデータを自動生成します。現在はWebリンクに対応し、今後さらに拡張可能です。",
-    "pt-BR": "Gere cartões de pré-visualização e metadados pesquisáveis para itens da área de transferência, começando por links da Web e expansível para novos tipos.",
-    "ru": "Создаёт информативные карточки предпросмотра и метаданные для поиска, начиная с веб-ссылок с возможностью расширения."
+  "预览网页链接、验证码、颜色、JSON 和二维码。": {
+    "en": "Preview web links, verification codes, colors, JSON, and QR codes.",
+    "ja": "Webリンク、認証コード、色、JSON、QRコードをプレビューします。",
+    "pt-BR": "Visualize links da Web, códigos de verificação, cores, JSON e códigos QR.",
+    "ru": "Предпросмотр веб-ссылок, кодов подтверждения, цветов, JSON и QR-кодов."
+  },
+  "验证码": {
+    "en": "Verification code",
+    "ja": "認証コード",
+    "pt-BR": "Código de verificação",
+    "ru": "Код подтверждения"
+  },
+  "JSON 数组 · %d 项": {
+    "en": "JSON array · %d items",
+    "ja": "JSON配列 · %d項目",
+    "pt-BR": "Array JSON · %d itens",
+    "ru": "Массив JSON · элементов: %d"
+  },
+  "JSON 对象 · %d 个字段": {
+    "en": "JSON object · %d fields",
+    "ja": "JSONオブジェクト · %dフィールド",
+    "pt-BR": "Objeto JSON · %d campos",
+    "ru": "Объект JSON · полей: %d"
+  },
+  "JSON 原文": {
+    "en": "Original JSON",
+    "ja": "JSONの原文",
+    "pt-BR": "JSON original",
+    "ru": "Исходный JSON"
+  },
+  "二维码链接": {
+    "en": "QR code link",
+    "ja": "QRコードのリンク",
+    "pt-BR": "Link do código QR",
+    "ru": "Ссылка из QR-кода"
+  },
+  "二维码文本": {
+    "en": "QR code text",
+    "ja": "QRコードのテキスト",
+    "pt-BR": "Texto do código QR",
+    "ru": "Текст из QR-кода"
+  },
+  "复制失败": {
+    "en": "Copy failed",
+    "ja": "コピーに失敗しました",
+    "pt-BR": "Falha ao copiar",
+    "ru": "Не удалось скопировать"
+  },
+  "复制 %s": {
+    "en": "Copy %s",
+    "ja": "%s をコピー",
+    "pt-BR": "Copiar %s",
+    "ru": "Копировать %s"
+  },
+  "已复制 %s": {
+    "en": "Copied %s",
+    "ja": "%s をコピーしました",
+    "pt-BR": "%s copiado",
+    "ru": "Скопировано: %s"
+  },
+  "格式化复制": {
+    "en": "Copy formatted",
+    "ja": "整形してコピー",
+    "pt-BR": "Copiar formatado",
+    "ru": "Копировать с форматированием"
+  },
+  "已复制格式化 JSON": {
+    "en": "Copied formatted JSON",
+    "ja": "整形したJSONをコピーしました",
+    "pt-BR": "JSON formatado copiado",
+    "ru": "Отформатированный JSON скопирован"
+  },
+  "复制内容": {
+    "en": "Copy content",
+    "ja": "内容をコピー",
+    "pt-BR": "Copiar conteúdo",
+    "ru": "Копировать содержимое"
+  },
+  "已复制二维码内容": {
+    "en": "Copied QR code content",
+    "ja": "QRコードの内容をコピーしました",
+    "pt-BR": "Conteúdo do código QR copiado",
+    "ru": "Содержимое QR-кода скопировано"
+  },
+  "%d 位": {
+    "en": "%d digits",
+    "ja": "%d桁",
+    "pt-BR": "%d dígitos",
+    "ru": "%d цифр"
+  },
+  "复制验证码": {
+    "en": "Copy code",
+    "ja": "コードをコピー",
+    "pt-BR": "Copiar código",
+    "ru": "Копировать код"
+  },
+  "已复制验证码": {
+    "en": "Copied verification code",
+    "ja": "認証コードをコピーしました",
+    "pt-BR": "Código de verificação copiado",
+    "ru": "Код подтверждения скопирован"
+  },
+  "原文": {
+    "en": "Original",
+    "ja": "原文",
+    "pt-BR": "Original",
+    "ru": "Оригинал"
   },
   "异步富化": {
     "en": "Async enrichment",
@@ -10423,17 +10575,23 @@
     "pt-BR": "Ignorar esta versão",
     "ru": "Пропустить эту версию"
   },
+  "下载更新": {
+    "en": "Download update",
+    "ja": "アップデートをダウンロード",
+    "pt-BR": "Baixar atualização",
+    "ru": "Скачать обновление"
+  },
   "正在下载更新…": {
     "en": "Downloading update…",
     "ja": "アップデートをダウンロード中…",
     "pt-BR": "Baixando a atualização…",
     "ru": "Загрузка обновления…"
   },
-  "更新将在重启后生效。": {
-    "en": "Restart Unic to apply the update.",
-    "ja": "Unic を再起動するとアップデートが適用されます。",
-    "pt-BR": "Reinicie o Unic para aplicar a atualização.",
-    "ru": "Перезапустите Unic, чтобы применить обновление."
+  "更新已下载。要立即重启并安装吗？": {
+    "en": "Update downloaded. Restart now to install it?",
+    "ja": "アップデートをダウンロードしました。今すぐ再起動してインストールしますか？",
+    "pt-BR": "Atualização baixada. Reiniciar agora para instalá-la?",
+    "ru": "Обновление загружено. Перезапустить приложение для установки?"
   },
   "此安装无法使用应用内更新。": {
     "en": "In-app updates are unavailable for this installation.",

@@ -913,3 +913,22 @@ func (s *Store) CachedFileProtected(id string, excluded []string) (bool, error) 
 	err := s.db.QueryRow(`SELECT EXISTS (SELECT 1 FROM clip_item_parts p JOIN clip_tags t ON t.item_seq=p.item_seq WHERE p.ref=? AND t.tag IN (`+marks+`))`, args...).Scan(&protected)
 	return protected, err
 }
+
+// HasOtherDedupView reports recent reuse of a sender's transfer identity with
+// a different immutable view. The caller serializes claims of the identity.
+func (s *Store) HasOtherDedupView(k DedupKey, alternate string, nowMs, ttlMs int64) (bool, error) {
+	var seen bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sync_dedup WHERE source=? AND transfer_id=? AND created_ms>? AND view_hash NOT IN (?,?))`,
+		k.Source, k.Transfer, nowMs-ttlMs, k.View, alternate).Scan(&seen)
+	return seen, err
+}
+
+// HasOrdinaryReceiveDedup preserves per-view receive deduplication and prevents
+// an unmarked replay from bypassing an already recorded hedged identity.
+func (s *Store) HasOrdinaryReceiveDedup(k DedupKey, nowMs, ttlMs int64) (bool, error) {
+	var seen bool
+	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sync_dedup WHERE source=? AND transfer_id=? AND created_ms>?
+		AND (view_hash=? OR view_hash LIKE 'hedge:%' OR view_hash LIKE 'hedge-discard:%'))`,
+		k.Source, k.Transfer, nowMs-ttlMs, k.View).Scan(&seen)
+	return seen, err
+}

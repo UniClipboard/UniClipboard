@@ -12,6 +12,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -197,6 +198,8 @@ try {
         "--device",
         options.device,
         "test",
+        "-e",
+        `APP_ID=${appId}`,
         flow,
         "--format",
         "junit",
@@ -442,6 +445,9 @@ try {
     }
   } else {
     const flows = suite === "live" ? ["live-setup", "live-history", "live-devices-settings"] : ["shell", "search", "selection"];
+    if (suite === "live" && options.platform === "android") {
+      flows.splice(2, 0, "live-history-delete", "live-history-batch-delete");
+    }
     for (const name of flows) {
       if (options.platform === "ios" && name === "live-setup") {
         const groupContainer = await command(
@@ -471,10 +477,48 @@ try {
         const launch = await command("adb", [...shell, "am", "start", "-W", "-n", appId + "/.MainActivity"], name + "-launch");
         if (!/^Status: ok$/m.test(launch)) throw new Error("Android Emulator could not start the test app");
       }
-      if (name === "live-history" && options.platform === "android") {
-        await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT 'Unic Mobile E2E' -n ${appId}/.MainActivity`], "seed-share-intent");
+      if (options.platform === "android" && (name === "live-history" || name === "live-history-batch-delete")) {
+        const text = name === "live-history" ? "Unic Mobile E2E" : "Unic Mobile Delete E2E";
+        await command("adb", ["-s", options.device, "shell", `am start -W -a android.intent.action.SEND -t text/plain --es android.intent.extra.TEXT '${text}' -n ${appId}/.MainActivity`], `${name}-seed-share-intent`);
       }
-      await runMaestroFlow(name);
+      if (name === "live-history-delete") {
+        const adb = ["-s", options.device];
+        const media = "content://media/external/images/media";
+        const fixture = join(root, "e2e/fixtures/history-delete.png");
+        const fileName = `unic-history-delete-${process.pid}.png`;
+        const remote = `/sdcard/Download/${fileName}`;
+        receipt.historyImageFixtureSha256 = treeHash(fixture);
+        await command("adb", [...adb, "push", fixture, remote], "push-history-image");
+        try {
+          await command("adb", [
+            ...adb, "shell", "am", "broadcast", "-a",
+            "android.intent.action.MEDIA_SCANNER_SCAN_FILE", "-d", `file://${remote}`,
+          ], "scan-history-image");
+          let imageId;
+          for (let attempt = 1; attempt <= 5 && !imageId; attempt++) {
+            const rows = await command("adb", [
+              ...adb, "shell", "content", "query", "--uri", media, "--projection", "_id:_display_name",
+            ], `lookup-history-image-${attempt}`);
+            imageId = rows.split("\n")
+              .find((row) => row.endsWith(`_display_name=${fileName}`))
+              ?.match(/_id=(\d+),/)?.[1];
+            if (!imageId) await delay(500);
+          }
+          if (!imageId) throw new Error("Android Emulator could not index the history image fixture");
+          const uri = `${media}/${imageId}`;
+          const launch = await command("adb", [
+            ...adb, "shell", "am", "start", "-W", "-a", "android.intent.action.SEND", "-t", "image/png",
+            "--grant-read-uri-permission", "-d", uri, "--eu", "android.intent.extra.STREAM", uri,
+            "-n", `${appId}/.MainActivity`,
+          ], "seed-image-share-intent");
+          if (!/^Status: ok$/m.test(launch)) throw new Error("Android Emulator could not share the history image fixture");
+          await runMaestroFlow(name);
+        } finally {
+          await command("adb", [...adb, "shell", "rm", "-f", remote], "remove-history-image").catch(() => {});
+        }
+      } else {
+        await runMaestroFlow(name);
+      }
     }
   }
   receipt.status = "passed";

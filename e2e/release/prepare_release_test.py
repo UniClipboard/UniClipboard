@@ -603,6 +603,28 @@ class WorkflowExecutionTests(unittest.TestCase):
         self.assertIn("CODEX_API_ENDPOINT", codex_step["with"]["responses-api-endpoint"])
         self.assertIn("CODEX_API_KEY", codex_step["with"]["openai-api-key"])
 
+        # codex-action drop-sudo can only run once per job, so a joint mobile
+        # release finalizes the iOS changelog in its own job.
+        ios_codex_step = workflow_step(
+            self.prepare_wf,
+            "ios_changelog",
+            "Codex generate iOS changelog for joint mobile release",
+        )
+        self.assertEqual(ios_codex_step["uses"], "openai/codex-action@v1")
+        codex_jobs = sorted(
+            job_name
+            for job_name, job in self.prepare_wf["jobs"].items()
+            if any(
+                step.get("uses") == "openai/codex-action@v1" for step in job["steps"]
+            )
+        )
+        self.assertEqual(codex_jobs, ["changelog", "ios_changelog"])
+        self.assertIn("ios_changelog", self.prepare_wf["jobs"]["publish"]["needs"])
+        self.assertIn(
+            "needs.ios_changelog.result == 'skipped'",
+            self.prepare_wf["jobs"]["publish"]["if"],
+        )
+
         merge_on = workflow_on(self.merge_wf)
         self.assertEqual(merge_on["pull_request"]["types"], ["closed"])
         self.assertEqual(merge_on["pull_request"]["branches"], ["main"])
@@ -743,14 +765,14 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 {"PLATFORM": "mobile", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
                 [
                     "workflow run release-android.yml --repo example/repo --ref main -f channel=alpha -f publish=true -f expected_source=deadbeef -f play_track=internal",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true",
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=alpha -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
                 {"PLATFORM": "mobile", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
                 [
                     "workflow run release-android.yml --repo example/repo --ref main -f channel=stable -f publish=true -f expected_source=deadbeef -f play_track=production",
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true",
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true",
                 ],
             ),
             (
@@ -760,9 +782,9 @@ printf '%s\\n' "$*" >> {json.dumps(str(log_file))}
                 ],
             ),
             (
-                {"PLATFORM": "ios", "CHANNEL": "alpha", "VERSION": "2.5.0", "ANDROID_TRACK": "internal"},
+                {"PLATFORM": "ios", "CHANNEL": "stable", "VERSION": "2.5.0", "ANDROID_TRACK": "production"},
                 [
-                    "workflow run release-ios.yml --repo example/repo --ref main -f expected_source=deadbeef -f publish=true"
+                    "workflow run release-ios.yml --repo example/repo --ref main -f channel=stable -f expected_source=deadbeef -f publish=true"
                 ],
             ),
         ]

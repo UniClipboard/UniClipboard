@@ -70,7 +70,7 @@ type TokenSearchFieldProps struct {
 	FilterOpen  *bool
 	FilterCount int
 	FilterLabel string
-	FilterPanel func()
+	FilterPanel func(hidden []SearchFieldToken)
 	// Loading replaces the leading search glyph with a quiet spinner of the same size
 	// while a foreground query is taking noticeably long.
 	Loading  bool
@@ -199,6 +199,8 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		pal.h, pal.radius, pal.padX = m.Height, m.Radius, m.PaddingX
 	}
 	var state *searchDisclosureState
+	tokens := p.Tokens
+	var hidden []SearchFieldToken
 	width := float32(460)
 	if p.Unified {
 		state = ui.Local(row, "unified-focus", func() searchDisclosureState { return searchDisclosureState{} })
@@ -220,6 +222,29 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 			padL, gap = 8, 5
 		}
 		row.Grow(1).Height(32).MinWidth(0).MaxWidth(456).Shrink(1).Padding(0, 4, 0, padL).Gap(gap).Radius(9).Clip()
+		if p.FilterPanel != nil && len(tokens) > 0 {
+			// LayoutBounds reports the previous frame. Recheck after a viewport
+			// change, even when resize does not produce another input event.
+			viewport, _ := c.Size()
+			previous := ui.Local(row, "token-viewport", func() float32 { return 0 })
+			if *previous != viewport {
+				*previous = viewport
+				c.Invalidate()
+			}
+
+			filterWidth := float32(25)
+			if p.FilterCount > 0 {
+				countWidth, _ := c.MeasureText(0, ui.Span{Text: itoaPos(p.FilterCount), Size: 9.5, Weight: 700})
+				filterWidth += 4 + max(15, countWidth+8)
+			}
+			// Reserve the clear button even when the query is empty.
+			chrome := padL + 4 + 14 + 20 + 1 + filterWidth + 4*gap + 4
+			tokens = k.fitSearchTokens(c, tokens, row.LayoutBounds().W-chrome-120, gap)
+			if len(tokens) == 0 {
+				hidden = p.Tokens
+			}
+		}
+
 	} else if disclosure {
 		state = ui.Local(row, "disclosure", func() searchDisclosureState { return searchDisclosureState{Open: active} })
 		if active {
@@ -242,7 +267,7 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		row.Grow(1).MinWidth(80)
 	}
 	body := func() {
-		for _, t := range p.Tokens {
+		for _, t := range tokens {
 			r := k.SearchToken(c.Key("token:"+t.ID), SearchTokenProps{Field: t.Field, Value: t.Value, Kind: t.Kind, RemoveLabel: t.RemoveLabel})
 			if r.Removed {
 				res.RemovedToken = t.ID
@@ -454,7 +479,7 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		}
 		k.fldPopup(panel, pal, w)
 		if showFilter {
-			p.FilterPanel()
+			p.FilterPanel(hidden)
 		} else {
 			k.Scroll(c.Key("suggestion-scroll")).MaxHeight(360).MinHeight(0).Children(func() {
 				res.Selected = k.fldSuggestions(c, p.Suggestions, suggestCfg{
@@ -480,4 +505,44 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 	res.Focused = focused || (filterBtn != (ui.Element{}) && (filterBtn.Focused() || filterBtn.Pressed()))
 	res.Edited, res.Submitted = in.Changed(), in.Submitted()
 	return res
+}
+
+// fitSearchTokens keeps each displayed label readable and preserves the
+// complete filter set in the funnel when even the short labels exceed budget.
+func (k Kit) fitSearchTokens(c *ui.Context, tokens []SearchFieldToken, budget, gap float32) []SearchFieldToken {
+	_, _, size := k.fldChipMetrics()
+	fits := func(tokens []SearchFieldToken) bool {
+		width := float32(0)
+		for _, token := range tokens {
+			labelWidth, _ := c.MeasureText(0, ui.Span{Text: token.Value, Size: size, Weight: 600})
+			width += labelWidth + gap + 2 // Account for fractional glyph and layout rounding.
+			if token.Field != "" {
+				fieldWidth, _ := c.MeasureText(0, ui.Span{Text: token.Field, Size: size})
+				width += fieldWidth + 4
+			}
+			if token.RemoveLabel != "" {
+				width += 9 + 3 + 4 + 18
+			} else {
+				width += 18
+			}
+		}
+		return width <= budget
+	}
+	if fits(tokens) {
+		return tokens
+	}
+	if budget <= 0 {
+		return nil
+	}
+	short := append([]SearchFieldToken(nil), tokens...)
+	for i := range short {
+		short[i].Field = ""
+		if short[i].Kind == SearchKindSource {
+			short[i].Value = "@" + short[i].Value
+		}
+	}
+	if fits(short) {
+		return short
+	}
+	return nil
 }

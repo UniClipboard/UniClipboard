@@ -48,6 +48,12 @@ on:
       source_sha:
         type: string
         default: ''
+      recovery_tag:
+        type: string
+        default: ''
+      recovery_manifest_sha256:
+        type: string
+        default: ''
       accepted_cli_sha256:
         type: string
         default: ''
@@ -132,19 +138,49 @@ jobs:
           cache-dependency-path: ${{ env.RELEASE_TOOLS }}/release/requirements.txt
       - run: pip install -r "$RELEASE_TOOLS/release/requirements.txt"
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'alpha'
+        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         with:
           name: joint-desktop-cli
           path: dist/cli-input
+      - name: Acquire original Desktop draft assets
+        if: inputs.recovery_tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.recovery_tag }}
+          MANIFEST_SHA256: ${{ inputs.recovery_manifest_sha256 }}
+          SOURCE_SHA: ${{ inputs.source_sha }}
+        run: |
+          mkdir -p dist/catalogue dist/cli-input dist/github-page
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dist/catalogue
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          path = Path("dist/catalogue/release-manifest.json")
+          digest = hashlib.sha256(path.read_bytes()).hexdigest()
+          m = json.loads(path.read_bytes())
+          tag = f"desktop/v{m['version']}-build.{m['build_number']}"
+          if (digest, m["source_sha"], tag) != (
+              os.environ["MANIFEST_SHA256"], os.environ["SOURCE_SHA"], os.environ["TAG"]
+          ):
+              raise ValueError("Recovered catalogue does not match the pinned identity")
+          print(f"Verified original catalogue {digest} for {tag} at {m['source_sha']}")
+          PY
+          (cd dist/catalogue && sha256sum --check --strict SHA256SUMS.txt)
+          cp dist/catalogue/desktop-cli-manifest.json dist/cli-input/release-manifest.json
+          cp dist/catalogue/desktop-notes.json dist/github-page/desktop-notes.json
+          touch dist/generated-notes.md
       - name: Verify the recorded CLI manifest
-        if: inputs.joint && inputs.channel == 'alpha'
+        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         env:
           ACCEPTED_CLI_SHA256: ${{ inputs.accepted_cli_sha256 }}
         run: |
           actual=$(sha256sum dist/cli-input/release-manifest.json)
           test "${actual%% *}" = "$ACCEPTED_CLI_SHA256"
       - uses: actions/download-artifact@v4
-        if: inputs.joint && inputs.channel == 'alpha'
+        if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         with:
           pattern: desktop-*64
           path: dist/desktop-build-artifacts
@@ -164,7 +200,7 @@ jobs:
             --output dist/catalogue --cli-manifest dist/cli-input/release-manifest.json \
             --acceptance dist/joint-plan/stable-acceptance.json
       - name: Acquire exact accepted native candidate and locked CLI
-        if: ${{ !inputs.joint || inputs.channel == 'alpha' }}
+        if: ${{ inputs.recovery_tag == '' && (!inputs.joint || inputs.channel == 'alpha') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CANDIDATE_RUN: ${{ inputs.candidate_run_id }}
@@ -185,7 +221,7 @@ jobs:
           python3 "$RELEASE_TOOLS/release/desktop_release.py" acquire --run-id "$CANDIDATE_RUN" --output dist/candidate "${args[@]}"
           python3 "$RELEASE_TOOLS/release/desktop_release.py" assemble --metadata "$metadata" --input dist/candidate --output dist/catalogue
       - name: Stage or verify immutable GitHub Release before delivery
-        if: ${{ !inputs.joint || inputs.channel == 'alpha' }}
+        if: ${{ inputs.recovery_tag == '' && (!inputs.joint || inputs.channel == 'alpha') }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANNEL: ${{ inputs.channel }}
@@ -210,6 +246,47 @@ jobs:
           Path('dist/generated-notes.md').write_text(body, encoding='utf-8')
           PYNOTES
           python3 "$RELEASE_TOOLS/release/github_desktop.py" draft --manifest dist/catalogue/release-manifest.json --cli-manifest dist/cli-input/release-manifest.json --template "$DESKTOP_TEMPLATE" --source-root "$DESKTOP_SOURCE_ROOT" --output dist/github-page --channel "$CHANNEL" --previous-tag "$PREVIOUS_TAG" --generated-notes dist/generated-notes.md
+      - name: Verify production Desktop aggregate registration boundary
+        if: inputs.operation == 'publish' && inputs.recovery_tag != ''
+        env:
+          CF_ACCESS_CLIENT_ID: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_ID }}
+          CF_ACCESS_CLIENT_SECRET: ${{ secrets.FLARE_RELEASE_ACCESS_CLIENT_SECRET }}
+          RELEASE_ADMIN: ${{ vars.FLARE_RELEASE_ADMIN_URL }}
+        run: |
+          PYTHONPATH="$RELEASE_TOOLS/release" python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from urllib.error import HTTPError
+
+          from desktop_release import registration, request, safe_base
+
+          m = json.loads(Path("dist/catalogue/release-manifest.json").read_bytes())
+          body = registration(m, "https://release.uniclipboard.app", {"en": "", "zh": ""}, m["published_at"])
+          body["artifacts"] = body["artifacts"][:2]
+          for artifact in body["artifacts"]:
+              artifact["size"] = 320 << 20
+          # An invalid SHA-256 guarantees validation fails before registration.
+          body["artifacts"][0]["sha256"] = "invalid"
+          admin = safe_base(os.environ["RELEASE_ADMIN"])
+          for overflow in (0, 1):
+              body["artifacts"][1]["size"] = (320 << 20) + overflow
+              try:
+                  request(admin, "/api/releases/register", body, access=True)
+              except HTTPError as error:
+                  if error.code != 400:
+                      raise
+                  result = json.load(error)
+                  details = result.get("details", {}).get("artifacts", [])
+                  expected = ["Build artifacts require lowercase hexadecimal SHA-256"]
+                  if overflow:
+                      expected.append("Build artifacts exceed the aggregate 640 MiB limit")
+                  if sorted(details) != sorted(expected):
+                      raise ValueError(f"Unexpected production validation: {details}") from error
+              else:
+                  raise ValueError("Production accepted an invalid SHA-256 probe")
+          print("Verified deployed Desktop aggregate limit: 640 MiB")
+          PY
       - name: Publish immutable packages and register numbered build
         if: inputs.operation == 'publish'
         env:

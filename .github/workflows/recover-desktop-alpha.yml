@@ -1,0 +1,70 @@
+name: Recover Desktop Alpha
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        type: string
+        required: true
+      build_number:
+        type: string
+        required: true
+      source_sha:
+        type: string
+        required: true
+      manifest_sha256:
+        type: string
+        required: true
+
+permissions: {}
+concurrency:
+  group: recover-desktop-alpha
+  cancel-in-progress: false
+
+jobs:
+  desktop_publish:
+    name: Publish Desktop
+    if: >-
+      github.repository == 'UniClipboard/UniClipboard' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      operation: publish
+      channel: alpha
+      candidate_run_id: ${{ github.run_id }}
+      joint: true
+      source_sha: ${{ inputs.source_sha }}
+      recovery_tag: desktop/v${{ inputs.version }}-build.${{ inputs.build_number }}
+      recovery_manifest_sha256: ${{ inputs.manifest_sha256 }}
+    secrets: inherit
+  legacy_alpha:
+    name: Verify and stage legacy upgrades
+    needs: desktop_publish
+    permissions:
+      contents: read
+    uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
+    with:
+      version: ${{ inputs.version }}
+      build_number: ${{ inputs.build_number }}
+      stage: true
+      source_sha: ${{ inputs.source_sha }}
+    secrets: inherit
+  desktop_promote:
+    name: Advance and verify Desktop channel
+    needs: legacy_alpha
+    permissions:
+      contents: write
+      actions: read
+    uses: ./.github/workflows/release-desktop.yml
+    with:
+      operation: promote
+      channel: alpha
+      candidate_run_id: ${{ github.run_id }}
+      joint: true
+      expected_revision: ${{ needs.legacy_alpha.outputs.expected_revision }}
+      source_sha: ${{ inputs.source_sha }}
+      recovery_tag: desktop/v${{ inputs.version }}-build.${{ inputs.build_number }}
+      recovery_manifest_sha256: ${{ inputs.manifest_sha256 }}
+    secrets: inherit

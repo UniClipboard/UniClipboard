@@ -22,6 +22,8 @@ sys.path.insert(0, str(ROOT / "tools/package"))
 import desktop as package  # noqa: E402 - repository tool path
 
 TARGETS = sorted(package.TARGETS)
+MAX_UPDATER_SIZE = 512 << 20
+MAX_UPDATER_TOTAL_SIZE = 640 << 20
 # AppImage.tar.gz is the package-manager archive. update.tar.gz is the native SDK archive.
 FORMATS = {
     "darwin": {"dmg", "app.tar.gz"},
@@ -513,8 +515,16 @@ def registration(m, public, notes, published):
                 "updater": True,
             }
         )
-    if len(artifacts) != 6 or sum(a["size"] for a in artifacts) > 512 << 20:
-        raise ValueError("updater set exceeds the FlareRelease registration contract")
+    if len(artifacts) != 6:
+        raise ValueError("FlareRelease registration requires six Desktop updaters")
+    if any(a["size"] > MAX_UPDATER_SIZE for a in artifacts):
+        raise ValueError(
+            "Desktop updater exceeds the FlareRelease 512 MiB artifact limit"
+        )
+    if sum(a["size"] for a in artifacts) > MAX_UPDATER_TOTAL_SIZE:
+        raise ValueError(
+            "Desktop updaters exceed the FlareRelease 640 MiB aggregate limit"
+        )
     return {
         "product": "desktop",
         "version": m["version"],

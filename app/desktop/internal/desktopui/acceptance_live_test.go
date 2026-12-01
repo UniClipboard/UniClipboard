@@ -10,6 +10,7 @@ import (
 	"image"
 	"image/jpeg"
 	"image/png"
+	"io"
 	"net/http"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -130,6 +132,31 @@ func scenarioDesktopLiveData(t *testing.T) {
 		}
 	}()
 	client := api.NewClient(filepath.Join(home, "unic.sock"))
+	sendInputs := make(chan api.SubmitInput, 2)
+	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
+		return historySendTransport(func(r *http.Request) (*http.Response, error) {
+			if r.Method == http.MethodPost && r.URL.Path == "/v1/submissions" {
+				body, err := r.GetBody()
+				if err != nil {
+					return nil, err
+				}
+				var input api.SubmitInput
+				err = json.NewDecoder(body).Decode(&input)
+				_ = body.Close()
+				if err != nil {
+					return nil, err
+				}
+				if input.HistoryID != "" {
+					select {
+					case sendInputs <- input:
+					default:
+						return nil, fmt.Errorf("unexpected extra history send")
+					}
+				}
+			}
+			return next.RoundTrip(r)
+		})
+	})
 	wait := func(label string, f func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(20 * time.Second)
@@ -202,8 +229,6 @@ func scenarioDesktopLiveData(t *testing.T) {
 		return d.current() != nil && d.current().text == "Desktop live acceptance" && !d.live.detailBusy
 	})
 	checks = append(checks, "real submission appears through event/reconciliation and content read")
-	checkHistorySendCancellation(t, ctx, client.Path, id)
-	checks = append(checks, "cancel before submission admission waits for acknowledgement, then cancels the admitted request")
 	verifySource := func() {
 		t.Helper()
 		v := d.current()
@@ -576,7 +601,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	if e = os.MkdirAll(peerHome, 0700); e != nil {
 		t.Fatal(e)
 	}
-	if e = os.WriteFile(filepath.Join(peerHome, "config.toml"), []byte("[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); e != nil {
+	if e = os.WriteFile(filepath.Join(peerHome, "config.toml"), []byte("device_name = \"验收设备\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
 	peer := exec.CommandContext(ctx, exe)
@@ -605,6 +630,11 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	spin("paired devices", func() bool { return len(d.devices) == 2 && d.live.join == nil })
 	checks = append(checks, "desktop ticket pairing and exact fingerprint/revision approval connect two production services")
+	sendID := d.entries[0].id
+	checkHistorySendCancellation(t, ctx, client.Path, sendID)
+	checks = append(checks, "Retry spins in place, hands off to the existing progress bar, keeps other delivery rows, and cancels only the admitted request")
+	checkHistoryResend(t, ctx, desktop, client, sendID, d.devices[1].id, sendInputs, spin)
+	checks = append(checks, "Send to all devices and Retry leave the original sender history IDs intact")
 	// The snapshot revision remains authoritative for settings too.
 	staleConfig := d.live.config.Config
 	active, e := client.Config(ctx)
@@ -739,18 +769,27 @@ func (f historySendTransport) RoundTrip(r *http.Request) (*http.Response, error)
 	return f(r)
 }
 
-// Failure inventory: user cancellation aborts admission acknowledgement; DELETE
-// overtakes admission; cancellation targets another request; the UI remains busy.
-// Delay only transport admission. All requests still reach a real unicd process.
+// Failure inventory: retry shifts the window or disables another control; a
+// send toast appears; progress replaces another device row or freezes that
+// row's status; DELETE overtakes admission or targets another request. The operations feed supplies controlled
+// progress. Submission, result, and cancellation use the real unicd process.
 func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, historyID string) {
 	t.Helper()
 	client := api.NewClient(socket)
 	started, release := make(chan struct{}), make(chan struct{})
 	cancelled := make(chan string, 1)
 	admissionError := make(chan error, 1)
+	var operations atomic.Pointer[[]engine.Operation]
 	var requestID string
 	client.WrapTransport(func(next http.RoundTripper) http.RoundTripper {
 		return historySendTransport(func(r *http.Request) (*http.Response, error) {
+			if ops := operations.Load(); ops != nil && r.Method == http.MethodGet && r.URL.Path == "/v1/operations" {
+				body, err := json.Marshal(ops)
+				if err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(bytes.NewReader(body)), Header: make(http.Header)}, nil
+			}
 			if r.Method == http.MethodPost && r.URL.Path == "/v1/submissions" {
 				body, err := r.GetBody()
 				if err != nil {
@@ -777,23 +816,138 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 	desktop := NewDesktop(ctx, client)
 	defer desktop.Close()
 	d := desktop.d
+	d.selectEntry(historyID)
 	deadline := time.Now().Add(20 * time.Second)
-	for d.current() == nil || d.current().id != historyID {
+	for d.current() == nil || d.current().id != historyID || len(d.devices) < 2 {
 		if time.Now().After(deadline) {
 			t.Fatal("send cancellation: history did not load")
 		}
 		d.live.poll(d)
 		time.Sleep(10 * time.Millisecond)
 	}
-	d.startHistorySend("all")
+	peer := d.devices[1]
+	original := engine.Operation{
+		ID: "previous-send", Kind: engine.OperationSend, HistoryID: engine.HistoryID(historyID),
+		Phase:       engine.PhaseSending,
+		UpdatedAtMs: time.Now().Add(-time.Minute).UnixMilli(),
+		Targets: []engine.TargetStatus{
+			{BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice, TargetID: peer.id, PeerID: engine.DeviceID(peer.id), State: engine.TargetFailed},
+			{BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice, TargetID: "验收设备 B", State: engine.TargetSending, Progress: &engine.TransferProgress{BytesSent: 12, TotalBytes: 100}},
+		},
+	}
+	previous := []engine.Operation{original}
+	operations.Store(&previous)
+	d.live.applyOperations(previous)
+	d.theme = "dark"
+	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	tt.SetScale(2)
+	tt.Frame()
+	checkpoint := func(name string) {
+		t.Helper()
+		out := os.Getenv("UNIC_DESKTOP_E2E_CASE_ARTIFACTS")
+		if out == "" {
+			return
+		}
+		var frame bytes.Buffer
+		if err := png.Encode(&frame, tt.Image()); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, name+".png"), frame.Bytes(), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	retryLabel := "重试 " + peer.name
+	retry, ok := tt.AccessByRole(ui.RoleButton, retryLabel)
+	if !ok || retry.Disabled {
+		t.Fatalf("missing enabled Retry button: %+v", retry)
+	}
+	toolbar, toolbarOK := tt.Access("发送到设备")
+	card, cardOK := tt.AccessByRole(ui.RoleList, "送达情况")
+	other, otherOK := tt.Find("验收设备 B")
+	if !toolbarOK || !cardOK || !otherOK {
+		t.Fatalf("missing layout anchors before Retry: toolbar=%t card=%t other=%t", toolbarOK, cardOK, otherOK)
+	}
+	checkLayout := func() {
+		t.Helper()
+		afterToolbar, ok := tt.Access("发送到设备")
+		if !ok || afterToolbar.Bounds != toolbar.Bounds || afterToolbar.Disabled != toolbar.Disabled {
+			t.Fatalf("Retry moved or disabled the toolbar action: before=%+v after=%+v", toolbar, afterToolbar)
+		}
+		afterCard, ok := tt.AccessByRole(ui.RoleList, "送达情况")
+		if !ok || afterCard.Bounds != card.Bounds {
+			t.Fatalf("Retry changed the delivery list bounds: before=%+v after=%+v", card.Bounds, afterCard.Bounds)
+		}
+		if after, ok := tt.Find("验收设备 B"); !ok || after.X != other.X || after.Y != other.Y {
+			t.Fatalf("Retry moved or removed the other device row: before=%+v after=%+v", other, after)
+		}
+		if d.toasts.Has("history-send") {
+			t.Fatal("in-progress Retry displayed a toast")
+		}
+	}
+	if err := tt.Click(retryLabel); err != nil {
+		t.Fatal(err)
+	}
+	released := false
+	defer func() {
+		if !released {
+			close(release)
+		}
+	}()
 	select {
 	case <-started:
 	case <-ctx.Done():
-		close(release)
 		t.Fatal("send cancellation: submission did not start")
 	}
-	d.live.sendCancel()
+	tt.Frame()
+	checkpoint("retry-01-waiting")
+	busy, ok := tt.AccessByRole(ui.RoleButton, retryLabel)
+	if !ok || !busy.Busy || !busy.Disabled || busy.Bounds != retry.Bounds {
+		t.Fatalf("Retry did not spin in place: before=%+v after=%+v", retry, busy)
+	}
+	checkLayout()
+	retryOp := original
+	retryOp.ID = "retry-progress"
+	retryOp.RequestID = engine.RequestID(requestID)
+	retryOp.Phase = engine.PhaseSending
+	retryOp.Outcome = ""
+	retryOp.UpdatedAtMs = time.Now().UnixMilli()
+	retryOp.Targets = []engine.TargetStatus{original.Targets[0]}
+	retryOp.Targets[0].State = engine.TargetSending
+	retryOp.Targets[0].Progress = &engine.TransferProgress{BytesSent: 42, TotalBytes: 100}
+	finishedOriginal := original
+	finishedOriginal.Phase = engine.PhaseCompleted
+	finishedOriginal.Outcome = engine.OutcomePartial
+	finishedOriginal.UpdatedAtMs = time.Now().UnixMilli()
+	finishedOriginal.Targets = slices.Clone(original.Targets)
+	finishedOriginal.Targets[1].State = engine.TargetSent
+	finishedOriginal.Targets[1].ReceiptStage = engine.ReceiptStageRemoteReceived
+	progress := []engine.Operation{retryOp, finishedOriginal}
+	operations.Store(&progress)
+	d.live.applyOperations(progress)
+	tt.Frame()
+	checkpoint("retry-02-delivery-progress")
+	if _, ok := tt.Find("42%"); !ok {
+		t.Fatal("Retry did not hand off to the existing progress row")
+	}
+	if _, ok := tt.Find("对端已接收"); !ok {
+		t.Fatal("other device did not update from the original operation")
+	}
+	checkLayout()
+	trigger, ok := tt.AccessByRole(ui.RoleButton, "传输进度")
+	if !ok {
+		t.Fatal("missing existing transfer inspector")
+	}
+	tt.ClickAt(trigger.Bounds.X+trigger.Bounds.W/2, trigger.Bounds.Y+trigger.Bounds.H/2)
+	tt.Frame()
+	if err := tt.Click("取消发送"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if d.live.sendCancel != nil && tt.HasText("取消发送") {
+		t.Fatal("cancel did not take effect in the transfer inspector")
+	}
 	close(release)
+	released = true
 	if err := <-admissionError; err != nil {
 		t.Fatalf("user cancellation aborted submission admission: %v", err)
 	}
@@ -812,4 +966,67 @@ func checkHistorySendCancellation(t *testing.T, ctx context.Context, socket, his
 		d.live.poll(d)
 		time.Sleep(10 * time.Millisecond)
 	}
+}
+
+// Failure inventory: sending creates a duplicate sender row; Retry sends
+// another row or targets another device; completion changes the selection.
+func checkHistoryResend(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, historyID, peerID string, sendInputs <-chan api.SubmitInput, spin func(string, func() bool)) {
+	t.Helper()
+	d := desktop.d
+	d.selectEntry(historyID)
+	historyIDs := func() []string {
+		page, err := client.QueryHistory(ctx, api.HistoryQuery{Limit: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, item := range page.Items {
+			ids = append(ids, item.ID)
+		}
+		return ids
+	}
+	before := historyIDs()
+	checkSend := func(label string) {
+		t.Helper()
+		var input api.SubmitInput
+		select {
+		case input = <-sendInputs:
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%s sent no history submission to the service", label)
+		}
+		spin(label, func() bool { return d.live.sendCancel == nil })
+		if after := historyIDs(); !slices.Equal(before, after) || d.selected != historyID {
+			t.Fatalf("%s changed history IDs or selection: count before=%d after=%d selected=%t", label, len(before), len(after), d.selected == historyID)
+		}
+		if input.HistoryID != historyID || !slices.Equal(input.DeviceIDs, []string{peerID}) {
+			t.Fatalf("%s sent another history row or device selection", label)
+		}
+		result, err := client.Submission(ctx, input.RequestID)
+		if err != nil || result.HistoryID != engine.HistoryID(historyID) || result.SyncDisposition != engine.SyncDisabled {
+			t.Fatalf("%s lost the original history ID or ignored disabled sync: %+v, %v", label, result, err)
+		}
+	}
+
+	d.sendTo("all")
+	checkSend("Send to all devices")
+	spin("delivery projection settles", func() bool { return !d.live.opsLoading && !d.live.opsDirty })
+
+	// Project the retained failed delivery that exposes Retry. The send after
+	// the click goes to the same real service as the Send to action.
+	d.live.opsByHistory[historyID] = engine.Operation{
+		ID: "retry-fixture", Kind: engine.OperationSend, HistoryID: engine.HistoryID(historyID),
+		Phase: engine.PhaseCompleted, Outcome: engine.OutcomeFailed,
+		UpdatedAtMs: time.Now().UnixMilli(),
+		Targets: []engine.TargetStatus{{
+			BackendID: engine.BackendTailcat, TargetKind: engine.TargetDevice,
+			TargetID: peerID, PeerID: engine.DeviceID(peerID), State: engine.TargetFailed,
+			Error: &engine.Error{Code: engine.CodeTimeout},
+		}},
+	}
+	tt := ui.NewTesterWith(desktop.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	tt.Frame()
+	if err := tt.Click("重试"); err != nil {
+		t.Fatal(err)
+	}
+	checkSend("Retry")
 }

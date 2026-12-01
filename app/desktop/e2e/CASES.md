@@ -15,7 +15,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [builtin-plugin-policy](#builtin-plugin-policy) | native | Save Tailcat content policies and automatic thresholds from the real Plugins page. |
 | [builtin-plugin-processors](#builtin-plugin-processors) | native | Verify classification settings and the removal of the text tools listing. |
 | [cli-install](#cli-install) | process | Verify that Desktop can expose the bundled commands without replacing a separate CLI installation. |
-| [data-binding](#data-binding) | process | History, tags, restore, pairing and reconnect through real services. |
+| [data-binding](#data-binding) | process | History, tags, restore, pairing, resend and reconnect through real services. |
 | [desktop-diagnostic-export](#desktop-diagnostic-export) | process | Verify the production Desktop export action with retained logs and a pending CLI migration. |
 | [desktop-lightweight-close](#desktop-lightweight-close) | process | Verify the updated lightweight user intent through real role and service processes. |
 | [desktop-lightweight-invalid-config-close](#desktop-lightweight-invalid-config-close) | process | Verify that a bad TOML edit cannot strand tray or panel after a lightweight GUI closes. |
@@ -411,7 +411,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 

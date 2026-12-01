@@ -109,26 +109,24 @@ func deviceIDs(ids []string) []engine.DeviceID {
 func (n *Node) commitExplicit(ctx context.Context, v api.SubmitInput) (result engine.SubmissionResult, resultErr error) {
 	ctx, end := n.diagnostics.StartSubmission(ctx)
 	defer func() { end(traceOutcome(resultErr)) }()
-	var h engine.ContentHandle
-	var e error
-	if v.HistoryID != "" {
-		if len(v.Snapshot.Parts)+len(v.Snapshot.Files) > 0 {
-			return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "choose history or snapshot"}
-		}
-		h, e = n.e.RetainHistoryForSend(ctx, engine.HistoryID(v.HistoryID))
+	if v.HistoryID != "" && len(v.Snapshot.Parts)+len(v.Snapshot.Files) > 0 {
+		return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "choose history or snapshot"}
+	}
+
+	var out engine.SubmissionResult
+	var err error
+	if v.HistoryID != "" && len(v.DeviceIDs) > 0 {
+		out, err = n.e.SendHistory(ctx, engine.SendHistoryRequest{
+			CancelOnContext: true,
+			RequestID:       engine.RequestID(v.RequestID),
+			HistoryID:       engine.HistoryID(v.HistoryID),
+			DeviceIDs:       deviceIDs(v.DeviceIDs),
+		})
+		err = apiErr0(err)
 	} else {
-		input, err := contentInput(v.Snapshot)
-		if err != nil {
-			return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "invalid content"}
-		}
-		h, e = n.e.ImportContent(ctx, input)
+		out, err = n.commitExplicitContent(ctx, v)
 	}
-	if e != nil {
-		return engine.SubmissionResult{}, apiErr(e, false)
-	}
-	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
-	out, e := n.e.CommitContent(ctx, engine.CommitRequest{CancelOnContext: true, RequestID: engine.RequestID(v.RequestID), LeaseID: h.LeaseID, DeviceIDs: deviceIDs(v.DeviceIDs)})
-	if e == nil && out.SyncDisposition == engine.SyncQueued {
+	if err == nil && out.SyncDisposition == engine.SyncQueued {
 		info := "text"
 		for _, p := range v.Snapshot.Parts {
 			if p.Format == "image/png" {
@@ -140,7 +138,32 @@ func (n *Node) commitExplicit(ctx context.Context, v api.SubmitInput) (result en
 		}
 		n.hub.emit(api.Event{Kind: "sent", Info: info})
 	}
-	return out, apiErr0(e)
+	return out, err
+}
+
+func (n *Node) commitExplicitContent(ctx context.Context, v api.SubmitInput) (engine.SubmissionResult, error) {
+	var h engine.ContentHandle
+	var err error
+	if v.HistoryID != "" {
+		h, err = n.e.RetainHistoryForSend(ctx, engine.HistoryID(v.HistoryID))
+	} else {
+		input, inputErr := contentInput(v.Snapshot)
+		if inputErr != nil {
+			return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "invalid content"}
+		}
+		h, err = n.e.ImportContent(ctx, input)
+	}
+	if err != nil {
+		return engine.SubmissionResult{}, apiErr(err, false)
+	}
+	defer func() { _ = n.e.ReleaseContent(context.Background(), h.LeaseID) }()
+	out, err := n.e.CommitContent(ctx, engine.CommitRequest{
+		CancelOnContext: true,
+		RequestID:       engine.RequestID(v.RequestID),
+		LeaseID:         h.LeaseID,
+		DeviceIDs:       deviceIDs(v.DeviceIDs),
+	})
+	return out, apiErr0(err)
 }
 
 func (n *Node) CancelSubmission(ctx context.Context, id string) error {

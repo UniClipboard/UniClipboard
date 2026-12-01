@@ -1148,6 +1148,7 @@ Verify source history send, frozen snapshot resend, and bounded cancellation.
 **期望**
 
 - Capture does not scan or snapshot. Cancellation creates no snapshot or remote partial tree.
+- Sending to a specific device leaves the original history row as the newest row.
 - A history source reference survives restart and can be sent explicitly.
 
 **不应**
@@ -1167,8 +1168,10 @@ board-set alpha files source/tree
 until alpha '"kind":"directory_reference"' history list --json
 directory-probe alpha 0 0
 u alpha history tag @1 --add source
-u alpha history send @1 --to all --json
+u alpha history send @1 --to beta --json
 stdout '"outcome":"success"'
+u alpha history list -n 1 --json
+stdout '"kind":"directory_reference"'
 tree-wait beta source/tree
 directory-probe alpha 1 1
 directory-hold alpha true
@@ -1185,7 +1188,7 @@ node-stop alpha
 node-start alpha
 u alpha history list --tag source --json
 stdout '"kind":"directory_reference"'
-u alpha history send @3 --to all --json
+u alpha history send @2 --to beta --json
 stdout '"outcome":"success"'
 ```
 

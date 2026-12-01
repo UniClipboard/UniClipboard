@@ -685,6 +685,14 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 		Timeout:   15 * time.Second,
 		KeepAlive: 30 * time.Second,
 	}
+	return safeStorageDialContextWith(allowLoopback, net.DefaultResolver.LookupNetIP, dialer.DialContext)
+}
+
+func safeStorageDialContextWith(
+	allowLoopback bool,
+	lookup func(ctx context.Context, network, host string) ([]netip.Addr, error),
+	dial func(ctx context.Context, network, addr string) (net.Conn, error),
+) func(ctx context.Context, network, addr string) (net.Conn, error) {
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
 		host, port, err := net.SplitHostPort(addr)
 		if err != nil {
@@ -694,9 +702,9 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 			if !isAllowedStorageIP(ip, allowLoopback) {
 				return nil, blockedStorageAddress(ip)
 			}
-			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
+			return dial(ctx, network, net.JoinHostPort(ip.Unmap().String(), port))
 		}
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		ips, err := lookup(ctx, "ip", host)
 		if err != nil || len(ips) == 0 {
 			code := networkDiagnosticCode(err)
 			if code == "" {
@@ -704,16 +712,25 @@ func safeStorageDialContext(allowLoopback bool) func(ctx context.Context, networ
 			}
 			return nil, &Error{Code: "unavailable", diagnosticCode: code}
 		}
-		var allowed []netip.Addr
+		var (
+			allowed      []netip.Addr
+			firstBlocked netip.Addr
+		)
 		for _, ip := range ips {
 			if !isAllowedStorageIP(ip, allowLoopback) {
-				return nil, blockedStorageAddress(ip)
+				if !firstBlocked.IsValid() {
+					firstBlocked = ip
+				}
+				continue
 			}
 			allowed = append(allowed, ip.Unmap())
 		}
+		if len(allowed) == 0 {
+			return nil, blockedStorageAddress(firstBlocked)
+		}
 		var lastErr error
 		for _, ip := range allowed {
-			conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+			conn, derr := dial(ctx, network, net.JoinHostPort(ip.String(), port))
 			if derr == nil {
 				return conn, nil
 			}

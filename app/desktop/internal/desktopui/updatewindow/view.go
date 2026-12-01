@@ -19,6 +19,7 @@ const (
 	StageCurrent
 	StageFailed
 	StageAvailable
+	StageDownloading
 	StageInstalling
 	StageReady
 	StageUnavailable
@@ -28,7 +29,7 @@ type Action string
 
 const (
 	ActionRetry                    Action = "retry"
-	ActionInstall                  Action = "install"
+	ActionDownload                 Action = "download"
 	ActionSkip                     Action = "skip"
 	ActionLater                    Action = "later"
 	ActionRestart                  Action = "restart"
@@ -39,7 +40,6 @@ const (
 type Model struct {
 	Stage              Stage
 	Version, Notes     string
-	Downloaded, Total  int64
 	AutomaticDownloads bool
 }
 
@@ -66,13 +66,8 @@ func View(language string, current func() Model, handle func(Action)) mygo.Conte
 		}
 		ui.Column(c).Fill().Padding(24).Gap(16).Background(kit.Color("background-primary-default")).Children(func() {
 			kit.Text(c.Key("message"), message, desktopkit.TextProps{Role: desktopkit.RoleTitle})
-			if model.Stage == StageChecking || model.Stage == StageInstalling {
-				var value *float64
-				if model.Stage == StageInstalling && model.Total > 0 && model.Downloaded < model.Total {
-					percentage := 100 * float64(model.Downloaded) / float64(model.Total)
-					value = &percentage
-				}
-				kit.ProgressBar(c.Key("progress"), desktopkit.ProgressBarProps{Label: message, Value: value})
+			if model.Stage == StageChecking || model.Stage == StageDownloading || model.Stage == StageInstalling {
+				kit.ProgressBar(c.Key("progress"), desktopkit.ProgressBarProps{Label: message})
 			}
 			if model.Stage == StageAvailable && strings.TrimSpace(model.Notes) != "" {
 				kit.Text(c.Key("notes-label"), translate("版本说明"), desktopkit.TextProps{Role: desktopkit.RoleBody, Emphasized: true})
@@ -124,15 +119,14 @@ func presentation(model Model, translate func(string) string) (string, []button)
 		return fmt.Sprintf(translate("新版本 %s 可用"), model.Version), []button{
 			{ActionSkip, "跳过此版本", desktopkit.Subtle},
 			laterButton,
-			{ActionInstall, "立即安装", desktopkit.Primary},
+			{ActionDownload, "下载更新", desktopkit.Primary},
 		}
+	case StageDownloading:
+		return translate("正在下载更新…"), nil
 	case StageInstalling:
-		if model.Total > 0 && model.Downloaded < model.Total {
-			return translate("正在下载更新…"), nil
-		}
 		return translate("正在安装…"), nil
 	case StageReady:
-		return translate("更新将在重启后生效。"), []button{laterButton, {ActionRestart, "立即重启", desktopkit.Primary}}
+		return translate("更新已下载。要立即重启并安装吗？"), []button{laterButton, {ActionRestart, "立即重启", desktopkit.Primary}}
 	case StageUnavailable:
 		return translate("此安装无法使用应用内更新。"), []button{closeButton}
 	}

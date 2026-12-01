@@ -21,10 +21,14 @@ import (
 type Preset string
 
 const (
-	PresetEmpty    Preset = "empty"
-	PresetStandard Preset = "standard"
-	PresetSoak     Preset = "soak"
+	PresetEmpty      Preset = "empty"
+	PresetStandard   Preset = "standard"
+	PresetSoak       Preset = "soak"
+	PresetStartup10K Preset = "startup-10k"
 )
+
+// StartupHistoryMarker is the newest text in the startup corpus.
+const StartupHistoryMarker = "Desktop startup benchmark record"
 
 // DefaultSeed is the fixed deterministic PRNG seed for corpus generation.
 const DefaultSeed uint64 = 20261120
@@ -49,8 +53,10 @@ func ParsePreset(raw string) (Preset, error) {
 		return PresetStandard, nil
 	case PresetSoak:
 		return PresetSoak, nil
+	case PresetStartup10K:
+		return PresetStartup10K, nil
 	default:
-		return "", fmt.Errorf("unknown preset %q (want empty, standard, or soak)", raw)
+		return "", fmt.Errorf("unknown preset %q (want empty, standard, soak, or startup-10k)", raw)
 	}
 }
 
@@ -81,6 +87,15 @@ func SpecForPreset(preset Preset) (Spec, error) {
 			ImageWidth:  2048,
 			ImageHeight: 1536,
 			FileCount:   10,
+		}, nil
+	case PresetStartup10K:
+		return Spec{
+			Preset:      PresetStartup10K,
+			Seed:        DefaultSeed,
+			TextCount:   9900,
+			ImageCount:  100,
+			ImageWidth:  512,
+			ImageHeight: 384,
 		}, nil
 	default:
 		return Spec{}, fmt.Errorf("unsupported preset %q", preset)
@@ -215,6 +230,9 @@ func Generate(dir string, preset Preset, opts ...Option) (*Manifest, error) {
 
 	for i := 0; i < spec.TextCount; i++ {
 		cat, content := syntheticText(i, rng)
+		if preset == PresetStartup10K && i == spec.TextCount-1 {
+			cat, content = "en", StartupHistoryMarker
+		}
 		sum := sha256.Sum256([]byte(content))
 		m.Texts = append(m.Texts, TextItem{
 			Index:    i,

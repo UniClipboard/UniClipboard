@@ -23,7 +23,7 @@ type seedOutput struct {
 func cmdSeed(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("seed", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	presetStr := fs.String("preset", string(fixture.PresetStandard), "corpus preset: empty, standard, or soak")
+	presetStr := fs.String("preset", string(fixture.PresetStandard), "corpus preset: empty, standard, soak, or startup-10k")
 	outDir := fs.String("out", "", "output directory for generated corpus and fixture-manifest.json")
 	profileDir := fs.String("profile", "", "optional isolated UNIC_HOME directory to initialize and seed")
 	unicBin := fs.String("unic", "", "path to unic binary (required when --profile is set)")

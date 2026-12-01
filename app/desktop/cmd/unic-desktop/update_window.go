@@ -24,16 +24,20 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
-func installedDesktopUpdate() (string, *api.DesktopUpdateRequest) {
+func installedDesktopUpdate(ctx context.Context) (string, *api.DesktopUpdateRequest) {
 	program, err := os.Executable()
 	if err != nil {
 		return "", nil
 	}
-	owner := appupdates.Owner(program)
+	owner := appupdates.Owner(ctx, program)
+	return owner, desktopUpdateIdentity(owner)
+}
+
+func desktopUpdateIdentity(owner string) *api.DesktopUpdateRequest {
 	if appupdates.PublicKey == "" || owner != "direct" {
-		return owner, nil
+		return nil
 	}
-	return owner, &api.DesktopUpdateRequest{
+	return &api.DesktopUpdateRequest{
 		CurrentVersion: releaseinfo.Version + "-build." + releaseinfo.BuildNumber,
 		PublicKey:      appupdates.PublicKey,
 	}
@@ -108,10 +112,6 @@ type desktopUpdateWindow struct {
 }
 
 func runUpdate(settings *config.Manager) error {
-	_, identity := installedDesktopUpdate()
-	if identity == nil {
-		return errors.ErrUnsupported
-	}
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
@@ -129,6 +129,21 @@ func runUpdate(settings *config.Manager) error {
 	}
 	ctx, cancel := roleContext()
 	defer cancel()
+	// The manual entry point already resolved ownership in the tray.
+	// A service-owned offer can also start while only unicd is running.
+	var installOwner string
+	probe, done := context.WithTimeout(ctx, 3*time.Second)
+	err = desktopprocess.Call(probe, dir, desktopprocess.Tray, "update-owner", nil, &installOwner)
+	var identity *api.DesktopUpdateRequest
+	if desktopLaunchBackground && (errors.Is(err, desktopprocess.ErrUnavailable) || err == nil && installOwner == "") {
+		_, identity = installedDesktopUpdate(probe)
+	} else if err == nil {
+		identity = desktopUpdateIdentity(installOwner)
+	}
+	done()
+	if identity == nil {
+		return errors.ErrUnsupported
+	}
 	u := &desktopUpdateWindow{
 		ctx: ctx, cancel: cancel, dir: dir, socket: socket, settings: settings,
 		client: api.NewClient(socket), identity: *identity,

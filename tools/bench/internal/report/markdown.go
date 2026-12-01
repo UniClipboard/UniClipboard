@@ -97,8 +97,8 @@ func RenderMarkdown(r *Report) string {
 		}
 	}
 	if hasLatency {
-		fmt.Fprintf(&b, "\n## IPC-to-Ready Latencies\n\n")
-		fmt.Fprintf(&b, "> Note: Latencies measure IPC command dispatch to observed readiness (`ipc_to_*_ms`) and exclude physical keyboard driver delivery and display compositor final scanout.\n\n")
+		fmt.Fprintf(&b, "\n## Startup and Readiness Latencies\n\n")
+		fmt.Fprintf(&b, "> Latencies measure launcher or IPC dispatch to observed readiness. They exclude physical input delivery and display compositor final scanout.\n\n")
 		fmt.Fprintf(&b, "| Scenario | Metric | Count | P50 (ms) | P95 (ms) | P99 (ms) | Max (ms) |\n")
 		fmt.Fprintf(&b, "|---|---|---:|---:|---:|---:|---:|\n")
 		for _, sc := range r.Scenarios {

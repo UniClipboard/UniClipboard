@@ -185,6 +185,15 @@ time 使用 UTC RFC3339Nano；level 使用 `DEBUG`、`INFO`、`WARN`、`ERROR`�
 The local relay address field defined below is the only exception to the address rule.
 Exporter 降级日志只进入本机，按错误分类每分钟最多一条；禁止回送同一远程 exporter。
 
+Desktop startup emits `desktop.startup` to the bounded local log queue before the
+service becomes available. Each record contains a fixed role, phase, result,
+error category and non-negative integer `duration_ms`. Start records have zero
+duration. Finish records measure elapsed time with the local monotonic clock.
+An optional `waiting` record measures elapsed time while a phase remains active.
+These records stay on the local device and in user-exported diagnostic archives.
+They contain no profile paths, process identifiers, command arguments, raw errors
+or user data.
+
 The built-in peer-session backend emits `sync.connection` at local DEBUG level.
 It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
 Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.
@@ -838,3 +847,18 @@ Host process resource and mobile power metrics share instrumentation scope `unic
 - iOS Keyboard Extension uses only extension-safe APIs (`getrusage`, `task_info(TASK_VM_INFO)`, `ProcessInfo`) and never accesses `UIApplication.shared` or `MXMetricManager`.
 - Native collector callbacks never block synchronously on the UI main thread (`DispatchQueue.main.sync` / `onMainSync`); UIKit/Broadcast state is asynchronously cached behind locks.
 - Go heap inspection uses non-STW `runtime/metrics` rather than `runtime.ReadMemStats`.
+
+## 15. Foreground startup metrics
+
+Desktop and Android/iOS main-app launches contribute one terminal startup sample when known. Desktop starts timing at the foreground launcher entry and completes when the main window composes the first history frame with the loaded page or confirmed empty state. Mobile measures from its native launch anchor through the first committed home render with loaded history or confirmed empty history. Setup and migration use distinct launch kinds. `resume` measures an existing main Desktop view or a mobile Home that was focused before suspension and refreshes history when the app returns. A mobile foreground launch from a surviving background-only process is `restore`. The service and keyboard/background extensions do not create foreground samples. Desktop tags service acquisition as `cold`, `reused`, or `unknown`.
+
+| Metric | Type | Unit | Attributes in addition to the common startup dimensions |
+| --- | --- | --- | --- |
+| `unic.startup.attempts` | Counter | `{attempt}` | `result`, terminal `phase`, `code` |
+| `unic.startup.slow` | Counter | `{attempt}` | `phase` active when the launch reaches 30 seconds |
+| `unic.startup.duration` | Histogram | `s` | `result` |
+| `unic.startup.stage.duration` | Histogram | `s` | `result`, `phase` |
+
+Common dimensions are `product` (`desktop`, `mobile`), validated `product_version`, `launch_kind`, and `service_state`. Resource attributes supply OS and architecture. Platform phases are `tray`, `service`, `window`, `history` on Desktop and `native`, `engine`, `history` on mobile. Terminal results are `succeeded`, `failed`, `cancelled`, and `interrupted`. A recovered interruption contributes a count with an unknown duration. A slow count is independent of the terminal sample and does not cancel startup. Histogram bounds in seconds are `0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 3, 5, 10, 20, 30, 60, 120, 300`. Use successful total histograms for latency percentiles. Measure the share of finished launches exceeding the threshold from histogram buckets and use the slow counter to identify phases of launches that have reached the threshold, including still-running attempts.
+
+Telemetry follows the existing metrics settings. Desktop `unicd` and the mobile Engine own export. Foreground lifecycle callbacks update in-memory state. A private asynchronous journal holds up to 32 attempts per profile and product for up to 24 hours. On the next launch, an abandoned pending record can be reported as interrupted when its owning process has released its lease. Turning metrics off invalidates pending records and cancels the active metrics generation. Delivery uses the existing best-effort metrics export policy. The journal uses a local-only slot name and contains no account, device, installation, path, history, raw error data, or user content. No startup identifier enters OTLP. The `desktop.startup` diagnostic log remains a separate local signal.

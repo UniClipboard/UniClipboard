@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/uniclipboard/unic/plugin"
@@ -128,22 +129,12 @@ func (e *Engine) startSubmissionLocked(req SubmitRequest) (*submissionEntry, *Er
 		key = "history\x00" + string(req.history) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
 	}
 	hash := sha256.Sum256([]byte(key))
-	now := time.Now()
-	e.pruneSubmissionsLocked(now)
-	if old := e.submissions[req.RequestID]; old != nil {
-		if old.hash != hash {
-			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
-		}
-		return old, nil
+	if req.Origin == originAutomatic {
+		hash = req.automaticHash
 	}
-	e.ops.prune(now, e.res.OperationTTL)
-	if old := e.ops.reqs[req.RequestID]; old != nil {
-		if old.op.Kind != OperationSend || old.hash != hash {
-			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
-		}
-		entry := &submissionEntry{hash: hash, history: req.history, id: old.op.ID, disp: SyncQueued, done: make(chan struct{}), finished: now}
-		close(entry.done)
-		return entry, nil
+	now := time.Now()
+	if old, err := e.findSubmissionLocked(req.RequestID, req.history, hash, now); old != nil || err != nil {
+		return old, err
 	}
 	if err := e.needRunningLocked(); err != nil {
 		return nil, err
@@ -192,6 +183,26 @@ func (e *Engine) startSubmissionLocked(req SubmitRequest) (*submissionEntry, *Er
 	return entry, nil
 }
 
+func (e *Engine) findSubmissionLocked(id RequestID, history HistoryID, hash [sha256.Size]byte, now time.Time) (*submissionEntry, *Error) {
+	e.pruneSubmissionsLocked(now)
+	if old := e.submissions[id]; old != nil {
+		if old.hash != hash {
+			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
+		}
+		return old, nil
+	}
+	e.ops.prune(now, e.res.OperationTTL)
+	if old := e.ops.reqs[id]; old != nil {
+		if old.op.Kind != OperationSend || old.hash != hash {
+			return nil, newErr(CodeConflict, "this RequestID was used for a different request")
+		}
+		entry := &submissionEntry{hash: hash, history: history, id: old.op.ID, disp: SyncQueued, done: make(chan struct{}), finished: now}
+		close(entry.done)
+		return entry, nil
+	}
+	return nil, nil
+}
+
 func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *submissionEntry, c *contentObj) {
 	defer e.opWG.Done()
 	defer func() {
@@ -202,7 +213,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	ctx = e.inheritTrace(ctx, req.traceCtx)
 	commitKind := diagnosticKind(c)
 	origin := pipelineOrigin{kind: "explicit"}
-	if req.Origin == OriginClipboard {
+	if req.Origin == OriginClipboard || req.Origin == originAutomatic {
 		origin.kind = "local_system"
 	}
 	var rootEnd func(TraceSpanFinish)
@@ -384,7 +395,40 @@ func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (Submissi
 	if derr != nil {
 		return SubmissionResult{}, derr
 	}
-	return e.commitExplicit(ctx, SubmitRequest{RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs, localOnly: req.LocalOnly}, req.CancelOnContext)
+	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs, localOnly: req.LocalOnly}, req.CancelOnContext)
+}
+
+// CommitAutomaticText processes a host capture without changing clipboard state.
+// Automatic sync, processing and history policy apply to the leased text.
+func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error) {
+	release, err := e.enter(ctx)
+	if err != nil {
+		return SubmissionResult{}, err
+	}
+	defer release()
+	if !validExternalSubmissionID(req.RequestID) || req.Text == "" {
+		return SubmissionResult{}, newErr(CodeInvalidArgument, "automatic text capture requires a RequestID and text")
+	}
+	hash := sha256.Sum256([]byte("automatic\x00" + req.Text))
+	e.mu.Lock()
+	entry, err := e.findSubmissionLocked(req.RequestID, "", hash, time.Now())
+	e.mu.Unlock()
+	if err != nil {
+		return SubmissionResult{}, err
+	}
+	if entry != nil {
+		return waitSubmissionResult(ctx, req.RequestID, entry)
+	}
+	handle, importErr := e.importContent(ctx, ContentInput{Representations: []RepresentationInput{
+		{MIME: MimeText, Size: int64(len(req.Text)), Reader: strings.NewReader(req.Text)},
+	}})
+	if importErr != nil {
+		return SubmissionResult{}, importErr
+	}
+	defer func() { _ = e.releaseContent(handle.LeaseID) }()
+	return e.commitSubmission(ctx, SubmitRequest{
+		RequestID: req.RequestID, LeaseID: handle.LeaseID, Origin: originAutomatic, automaticHash: hash,
+	}, false)
 }
 
 // SendHistory sends an existing history record without creating another record
@@ -406,10 +450,10 @@ func (e *Engine) SendHistory(ctx context.Context, req SendHistoryRequest) (Submi
 	if err != nil {
 		return SubmissionResult{}, err
 	}
-	return e.commitExplicit(ctx, SubmitRequest{RequestID: req.RequestID, history: req.HistoryID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs}, req.CancelOnContext)
+	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, history: req.HistoryID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs}, req.CancelOnContext)
 }
 
-func (e *Engine) commitExplicit(ctx context.Context, req SubmitRequest, cancelOnContext bool) (SubmissionResult, error) {
+func (e *Engine) commitSubmission(ctx context.Context, req SubmitRequest, cancelOnContext bool) (SubmissionResult, error) {
 	req.traceCtx = e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
 	entry, err := e.startSubmissionLocked(req)
@@ -420,9 +464,13 @@ func (e *Engine) commitExplicit(ctx context.Context, req SubmitRequest, cancelOn
 	if cancelOnContext && entry.cancel != nil {
 		context.AfterFunc(ctx, entry.cancel)
 	}
+	return waitSubmissionResult(ctx, req.RequestID, entry)
+}
+
+func waitSubmissionResult(ctx context.Context, id RequestID, entry *submissionEntry) (SubmissionResult, error) {
 	select {
 	case <-entry.done:
-		r := entry.result(req.RequestID)
+		r := entry.result(id)
 		if r.Error != nil {
 			return r, cloneError(r.Error)
 		}

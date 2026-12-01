@@ -97,6 +97,8 @@ export const BackgroundSection = memo(function BackgroundSection() {
   );
 
   const [status, setStatus] = useState<BackgroundSyncStatus | null>(null);
+  const [smsCapture, setSmsCapture] = useState(false);
+  const smsCaptureBusy = useRef(false);
   const [dialog, setDialog] = useState<BgDialog | null>(null);
   const [adbCommandCopied, setAdbCommandCopied] = useState(false);
   const hasBatteryOptRequested = useRef(false);
@@ -105,7 +107,11 @@ export const BackgroundSection = memo(function BackgroundSection() {
 
   const refreshStatus = useCallback(async (): Promise<BackgroundSyncStatus | null> => {
     try {
-      const next = await unicEngineNative.getBackgroundSyncStatus();
+      const [next, smsEnabled] = await Promise.all([
+        unicEngineNative.getBackgroundSyncStatus(),
+        unicEngineNative.getSmsCodeAutoCaptureEnabled().catch(() => false),
+      ]);
+      if (!smsCaptureBusy.current) setSmsCapture(smsEnabled);
       setStatus(next);
       return next;
     } catch {
@@ -152,6 +158,28 @@ export const BackgroundSection = memo(function BackgroundSection() {
     },
     [showMessage, t]
   );
+
+  const handleToggleSmsCapture = async (enabled: boolean) => {
+    if (smsCaptureBusy.current) return;
+    smsCaptureBusy.current = true;
+    try {
+      if (enabled) {
+        const permission = PermissionsAndroid.PERMISSIONS.RECEIVE_SMS;
+        const result = await PermissionsAndroid.request(permission);
+        if (result !== PermissionsAndroid.RESULTS.GRANTED) {
+          showMessage(t('smsCode.denied'), 'error');
+          return;
+        }
+      }
+      const active = await unicEngineNative.setSmsCodeAutoCaptureEnabled(enabled);
+      setSmsCapture(active);
+      if (enabled && !active) showMessage(t('smsCode.denied'), 'error');
+    } catch (error: unknown) {
+      showError(error);
+    } finally {
+      smsCaptureBusy.current = false;
+    }
+  };
 
   const openAdbSetupGuide = useCallback(
     (stage: 'instructions' | 'copied' | 'notDetected', currentStatus?: BackgroundSyncStatus) => {
@@ -657,6 +685,18 @@ export const BackgroundSection = memo(function BackgroundSection() {
           value={status.network === 'any'}
           disabled={!backgroundTasksEnabled}
           onValueChange={(enabled) => void handleToggleCellularBackgroundSync(enabled)}
+        />
+      </SettingsSectionItem>
+
+      <Spacer modifiers={[heightModifier(24)]} />
+      <SettingsSectionItem variant="grouped" title={t('smsCode.group')}>
+        <SettingsSwitchRow
+          key="smsCodeAutoCapture"
+          testID="sms-code-auto-capture"
+          title={t('smsCode.title')}
+          description={t('smsCode.desc')}
+          value={smsCapture}
+          onValueChange={(enabled) => void handleToggleSmsCapture(enabled)}
         />
       </SettingsSectionItem>
 

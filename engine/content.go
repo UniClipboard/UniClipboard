@@ -261,6 +261,10 @@ func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHan
 		return ContentHandle{}, gerr
 	}
 	defer release()
+	return e.importContent(ctx, in)
+}
+
+func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
 	e.mu.Lock()
 	lim := e.settings.Value.Limits
 	e.mu.Unlock()
@@ -498,6 +502,10 @@ func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error {
 		return gerr
 	}
 	defer release()
+	return e.releaseContent(lease)
+}
+
+func (e *Engine) releaseContent(lease LeaseID) error {
 	cs := e.cs
 	cs.mu.Lock()
 	l := cs.leases[lease]

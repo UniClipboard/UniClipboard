@@ -116,6 +116,8 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   listHistoryFolder(historyID: string, limit: number): Promise<string>;
   getBackgroundSyncEnabled(): Promise<boolean>;
   setBackgroundSyncEnabled(enabled: boolean): Promise<boolean>;
+  getSmsCodeAutoCaptureEnabled?(): Promise<boolean>;
+  setSmsCodeAutoCaptureEnabled?(enabled: boolean): Promise<boolean>;
   getBackgroundSyncStatus?(): Promise<string>;
   updateBackgroundSyncConfig?(patchJSON: string): Promise<string>;
   requestIgnoreBatteryOptimizations?(): Promise<boolean>;
@@ -274,6 +276,9 @@ export const unicEngineNative = {
   getBackgroundSyncEnabled: () => requireMod().getBackgroundSyncEnabled(),
   setBackgroundSyncEnabled: (enabled: boolean) => requireMod().setBackgroundSyncEnabled(enabled)
     .catch((error) => { throw parseEngineError(error); }),
+  getSmsCodeAutoCaptureEnabled: () => requireMod().getSmsCodeAutoCaptureEnabled?.() ?? Promise.resolve(false),
+  setSmsCodeAutoCaptureEnabled: (enabled: boolean) =>
+    requireMod().setSmsCodeAutoCaptureEnabled?.(enabled) ?? Promise.resolve(false),
   getBackgroundSyncStatus: () => callJSON<BackgroundSyncStatus>(() => {
     const mod = requireMod();
     if (!mod.getBackgroundSyncStatus) {

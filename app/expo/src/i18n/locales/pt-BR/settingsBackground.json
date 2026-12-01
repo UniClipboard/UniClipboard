@@ -230,11 +230,9 @@
   },
   "smsCode": {
     "group": "Códigos de verificação",
-    "title": "Copiar códigos de mensagens de texto",
-    "desc": "Quando uma mensagem de texto contém um código de verificação, ele é copiado e mostrado em uma notificação. Requer permissão para receber mensagens de texto. A sincronização segue suas configurações de sincronização.",
-    "denied": "A permissão de mensagens de texto é necessária para copiar códigos de verificação",
-    "enabled": "Os códigos de verificação serão copiados",
-    "disabled": "Cópia de códigos de verificação desativada"
+    "title": "Sincronizar códigos de verificação por SMS",
+    "desc": "A sincronização em segundo plano requer o envio em segundo plano e o envio automático.",
+    "denied": "Permita o recebimento de SMS para capturar códigos de verificação"
   },
   "live": {
     "description": "Continue recebendo o histórico sincronizado enquanto a notificação do Android estiver ativa. O Android pode encerrar o serviço ao atingir o limite de tempo."

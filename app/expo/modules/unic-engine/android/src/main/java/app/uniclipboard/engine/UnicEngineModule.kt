@@ -502,6 +502,14 @@ class UnicEngineModule : Module() {
 
     // ---- Background Sync & Clipboard Access Methods (Android) ----
 
+    AsyncFunction("getSmsCodeAutoCaptureEnabled") { ->
+      SmsCodeCaptureSetting.isEnabled(appContextOrThrow())
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("setSmsCodeAutoCaptureEnabled") { enabled: Boolean ->
+      SmsCodeCaptureSetting.setEnabled(appContextOrThrow(), enabled)
+    }.runOnQueue(engineScope)
+
     AsyncFunction("getBackgroundSyncEnabled") { ->
       BackgroundSyncPrefs.isEffectivelyEnabled(appContextOrThrow())
     }

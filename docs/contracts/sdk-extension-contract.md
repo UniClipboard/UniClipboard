@@ -31,6 +31,10 @@ type CommitRequest struct {
     LeaseID LeaseID
     BackendIDs []PluginID
 }
+type AutomaticTextRequest struct {
+    RequestID RequestID
+    Text string
+}
 type SubmissionResult struct {
     RequestID RequestID
     Phase SubmissionPhase

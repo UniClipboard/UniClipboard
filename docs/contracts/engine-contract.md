@@ -58,7 +58,7 @@ Engine owns the persistent history and processing pipeline. Hosts use the SDK fo
 
 ### Submission and Actions
 
-The [submission contract](pipeline-contract.md) defines `CommitContent` and `GetSubmission`, request idempotency, and the legacy `SubmitContent` facade. A commit can save history when sync is disabled or no backend or target is available. Check the commit result to determine whether history was saved.
+The [submission contract](pipeline-contract.md) defines `CommitContent`, `CommitAutomaticText` and `GetSubmission`, request idempotency, and the legacy `SubmitContent` facade. A commit can save history when sync is disabled or no backend or target is available. Check the commit result to determine whether history was saved. Use `CommitAutomaticText` for authorized host capture outside the clipboard and `ObserveClipboard` for actual system clipboard observations.
 
 Processors can annotate content. The host calls `ListActions` and runs a selected Action with `RunAction`. A successful Action produces a new history entry with origin `action`. The host can apply that entry through `BeginApplyHistory`. See the [Action contract](clipboard-action-contract.md) and [RPC core protocol](plugin-rpc-contract.md).
 
@@ -140,6 +140,7 @@ func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) 
 func (e *Engine) FileReference(ctx context.Context, lease LeaseID, part PartID) (string, error)
 func (e *Engine) ReleaseContent(ctx context.Context, lease LeaseID) error
 func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (SubmissionResult, error)
+func (e *Engine) CommitAutomaticText(ctx context.Context, req AutomaticTextRequest) (SubmissionResult, error)
 func (e *Engine) GetSubmission(ctx context.Context, id RequestID) (SubmissionResult, error)
 func (e *Engine) SubmitContent(ctx context.Context, req SubmitRequest) (OperationID, error)
 func (e *Engine) GetOperation(ctx context.Context, id OperationID) (Operation, error)

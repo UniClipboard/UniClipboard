@@ -230,11 +230,9 @@
   },
   "smsCode": {
     "group": "Verification codes",
-    "title": "Copy codes from text messages",
-    "desc": "When a text message contains a verification code, copy it and show it in a notification. Needs permission to receive text messages. Whether it syncs follows your sync settings.",
-    "denied": "Text message permission is required to copy verification codes",
-    "enabled": "Verification codes will be copied",
-    "disabled": "Verification code copying turned off"
+    "title": "Sync SMS verification codes",
+    "desc": "Background sync requires background upload and Auto-push.",
+    "denied": "Allow incoming SMS access to capture verification codes"
   },
   "live": {
     "description": "Keep receiving shared clipboard history while the Android notification is active. Android may stop the service when its time limit is reached."

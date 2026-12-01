@@ -30,6 +30,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
 import mobile.AndroidNetworkInterfaces
+import mobile.CancelToken
 import mobile.Engine
 import mobile.EventSink
 import mobile.FileOpener
@@ -372,39 +373,60 @@ internal object UnicEngineHost {
    */
   fun ensureHeadlessEngineStarted(context: Context) {
     val app = ensureInitialized(context)
-    engineScope.launch {
-      if (engine != null) {
-        reconcileRuntimeState(app)
-        reconcileBackgroundMonitors(app)
-        refreshHostCapabilities(app)
-        return@launch
-      }
-      val dataDir = resolvedDataDir ?: File(app.filesDir, "unic-v2").apply { mkdirs() }.canonicalPath
-      val cacheDir = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
-      val defaultV1 = File(app.filesDir, "UniClipboard").let {
-        try { it.canonicalPath } catch (_: Exception) { it.absolutePath }
-      }
-      val setupComplete = try {
-        val setup = Mobile.openSetupFlow(dataDir, defaultV1)
-        JSONObject(setup.state).optBoolean("complete", false)
-      } catch (error: Exception) {
-        Log.w(TAG, "Headless setup check failed: ${error.javaClass.simpleName}")
-        false
-      }
-      if (!setupComplete) {
-        Log.i(TAG, "Setup incomplete; skipping headless engine startup")
-        return@launch
-      }
+    engineScope.launch { startHeadlessEngine(app) }
+  }
 
-      val name = BackgroundSyncPrefs.deviceName(app) ?: (Build.MODEL ?: "Android")
-      try {
-        startNewEngineInternal(app, dataDir, cacheDir, name)
-        Log.i(TAG, "Headless Go Engine started successfully")
-      } catch (error: Exception) {
-        Log.e(TAG, "Failed to start headless Go Engine", error)
-      }
+  private fun startHeadlessEngine(app: Context): Engine? {
+    engine?.let {
+      reconcileRuntimeState(app)
+      reconcileBackgroundMonitors(app)
+      refreshHostCapabilities(app)
+      return it
+    }
+    val dataDir = resolvedDataDir ?: File(app.filesDir, "unic-v2").apply { mkdirs() }.canonicalPath
+    val cacheDir = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
+    val defaultV1 = File(app.filesDir, "UniClipboard").let {
+      try { it.canonicalPath } catch (_: Exception) { it.absolutePath }
+    }
+    val setupComplete = try {
+      val setup = Mobile.openSetupFlow(dataDir, defaultV1)
+      JSONObject(setup.state).optBoolean("complete", false)
+    } catch (error: Exception) {
+      Log.w(TAG, "Headless setup check failed: ${error.javaClass.simpleName}")
+      false
+    }
+    if (!setupComplete) {
+      Log.i(TAG, "Setup incomplete; skipping headless engine startup")
+      return null
+    }
+
+    val name = BackgroundSyncPrefs.deviceName(app) ?: (Build.MODEL ?: "Android")
+    return try {
+      startNewEngineInternal(app, dataDir, cacheDir, name)
+      Log.i(TAG, "Headless Go Engine started successfully")
+      engine
+    } catch (error: Exception) {
+      Log.e(TAG, "Failed to start headless Go Engine", error)
+      null
     }
   }
+
+  /** Called on [engineScope] so the broadcast and UI share one native Engine instance. */
+  fun captureSmsCode(context: Context, code: String, cancel: CancelToken, isPending: () -> Boolean) {
+    val app = context.applicationContext
+    if (!isSmsCapturePermitted(app)) return
+    val eng = engine ?: startHeadlessEngine(ensureInitialized(app)) ?: return
+    if (!isPending() || !isSmsCapturePermitted(app) || isEngineSuspended) return
+    val request = JSONObject()
+      .put("request_id", UUID.randomUUID().toString())
+      .put("text", code)
+    eng.commitAutomaticText(cancel, request.toString())
+  }
+
+  private fun isSmsCapturePermitted(app: Context): Boolean =
+    SmsCodeCaptureSetting.isEnabled(app) &&
+      BackgroundSyncPrefs.automaticCapture(app) &&
+      (isForeground || (isBackgroundSyncPermittedNow(app) && BackgroundSyncPrefs.backgroundUpload(app)))
 
   /**
    * Explicitly shuts down Engine and stops background sync (used when entering later v1 migration).

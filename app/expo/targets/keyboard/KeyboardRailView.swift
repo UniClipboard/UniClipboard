@@ -135,8 +135,18 @@ final class KeyboardRailView: UIView {
 
     scrollView.translatesAutoresizingMaskIntoConstraints = false
     scrollView.contentInsetAdjustmentBehavior = .never
+    scrollView.showsVerticalScrollIndicator = false
+    scrollView.showsHorizontalScrollIndicator = false
     scrollView.scrollsToTop = false
     scrollView.delaysContentTouches = false
+    #if compiler(>=6.2)
+    if #available(iOS 26.0, *) {
+      scrollView.topEdgeEffect.isHidden = true
+      scrollView.bottomEdgeEffect.isHidden = true
+      scrollView.leftEdgeEffect.isHidden = true
+      scrollView.rightEdgeEffect.isHidden = true
+    }
+    #endif
     // The sidebar recognizes discrete selection gestures. Only selection moves its content.
     scrollView.panGestureRecognizer.isEnabled = false
     let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))

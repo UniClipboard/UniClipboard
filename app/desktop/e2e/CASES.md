@@ -43,7 +43,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
 | [quick-panel](#quick-panel) | view | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
 | [resource-telemetry](#resource-telemetry) | process | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
-| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion from composite search badges. |
+| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion and usable query width with multiple search badges. |
 | [search-contract](#search-contract) | process | Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
 | [search-disclosure-reduced-motion](#search-disclosure-reduced-motion) | view | Toolbar search disclosure with Reduce Motion enabled. |
 | [search-disclosure](#search-disclosure) | view | Animated toolbar search expansion, collapse, filtering and keyboard dismissal. |
@@ -979,7 +979,7 @@ Search badge delete
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Backspace and remove actions reset only the selected condition dimension.
+Expected: Backspace and remove actions reset only the selected condition dimension. Resizing with two active badges retains the query, focus, and at least 120 points of editor width in the exercised toolbar layouts.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1931,7 +1931,7 @@ Toolbar alignment
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; each light-theme BoardUI control remains visibly distinct from the toolbar background.
+Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; the inline editor retains at least 120 DIP after typing in the 1080-point grid view with caption controls; each light-theme BoardUI control remains visibly distinct from the toolbar background.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

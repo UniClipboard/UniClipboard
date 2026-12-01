@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -105,6 +106,7 @@ func workerRelayConfig(base *http.Transport, readyPath, keyPath string) (relaycl
 	return relayclient.Config{
 		BaseURL: info.RelayOrigin, AccessKey: credential,
 		HTTPClient: httpClient, SSEClient: httpClient, StorageClient: httpClient,
+		Logger: slog.New(slog.NewJSONHandler(workerCleanupLog{}, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	}, nil
 }
 
@@ -115,6 +117,8 @@ type workerWire struct {
 	ReservedCreates, LegacyCreates, CreateStatus, Deletes, DeleteStatus, HeldGET, LostReply int
 	RegisterStatus, ListStatus, EventStatus, TransportErrors                                int
 	Ciphertext                                                                              int64
+	ExpiresMs                                                                               int64
+	Cancellation                                                                            workerCancellation
 }
 
 type workerTransport struct{ base *http.Transport }
@@ -130,6 +134,9 @@ func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	isReserved := req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/reserved-transfers")
 	isLegacy := req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/transfers")
 	isDelete := req.Method == http.MethodDelete && strings.Contains(req.URL.Path, "/transfers/")
+	if isDelete && workerCancelFault(p.scenario) && req.Header.Get(workerCancelHeader) == "1" {
+		return c.cancelWithFault(p, req)
+	}
 	if isReserved || isLegacy {
 		p.mu.Lock()
 		if isReserved {
@@ -139,6 +146,7 @@ func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 					var env relaycrypto.Envelope
 					if json.NewDecoder(io.LimitReader(body, 64<<10)).Decode(&env) == nil {
 						p.worker.Ciphertext = env.TotalCiphertextBytes
+						p.worker.ExpiresMs = env.ExpiresMs
 					}
 					_ = body.Close()
 				}
@@ -307,6 +315,9 @@ type workerRow struct {
 	SenderSetup, ReceiverSetup workerWire
 	AuthorizedRoutes           bool
 	Sender, Receiver           labReply
+	AfterCleanupSend           labReply
+	ReceiverAfterExpiry        *labReply
+	Expiry                     *workerExpiry
 	P2PClaim                   bool
 	HistoryDelta               int
 	Failure                    string
@@ -339,7 +350,11 @@ func TestPhase1WorkerE2E(t *testing.T) {
 		scenarios = strings.Split(selected, ",")
 	}
 	for _, scenario := range scenarios {
-		for _, mime := range []string{MimeText, MimePNG} {
+		mimes := []string{MimeText, MimePNG}
+		if scenario == "cancel_expiry" {
+			mimes = []string{MimePNG}
+		}
+		for _, mime := range mimes {
 			if !t.Run(scenario+"/"+mime, func(t *testing.T) {
 				row := workerRun(t, control, readyPath, derp, region, scenario, mime)
 				labMust(t, enc.Encode(row))
@@ -408,7 +423,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 	a.ask(t, labCommand{Action: "arm", Scenario: scenario})
 	b.ask(t, labCommand{Action: "arm", Scenario: scenario})
 	initial := b.ask(t, labCommand{Action: "snapshot"}).History
-	if scenario == "cancel_reservation" {
+	if scenario == "cancel_reservation" || workerCancelFault(scenario) {
 		labMust(t, workerControl(control, "POST", "/put/arm", nil, nil))
 		// Reset cancels the fixture's buffered PUT. It does not provide evidence
 		// for release. Capture the final balance before stopping the engines.
@@ -428,7 +443,7 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		return b.ask(t, labCommand{Action: "snapshot"}).Claims == 1
 	})
 	switch scenario {
-	case "cancel_reservation":
+	case "cancel_reservation", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
 		await("SQLite-backed hold and staged PUT", 4*time.Second, func() bool {
 			row.Barrier = state()
 			return row.Barrier.Held > 0 && row.Barrier.Put.Waiting
@@ -469,19 +484,40 @@ func workerRun(t *testing.T, control *http.Client, readyPath string, derp *derps
 		b.ask(t, labCommand{Action: "unblock"})
 	}
 	wantUsed := scenario == "worker_settled" || scenario == "relay_first"
+	wantHeld := scenario == "cancel_deadline" || scenario == "cancel_expiry"
 	await("Worker reservations and Engine cleanup", 6*time.Second, func() bool {
 		row.After = state()
 		s, r := a.ask(t, labCommand{Action: "snapshot"}), b.ask(t, labCommand{Action: "snapshot"})
-		return row.After.Held == 0 && row.After.Objects.Total == 0 && s.SendWorkers == 0 &&
-			r.Claims == 0 && r.Slots == 0 && r.Assemblies == 0 && r.Pending == 0 && r.Temp == 0 &&
+		// Without a DELETE the uncommitted announcement can wait in the
+		// receiver's assembly table through the envelope deadline. It owns
+		// no P2P claim, receive quota, or temporary file in this state.
+		assembliesDrained := r.Assemblies == 0 || (wantHeld && r.Assemblies == 1)
+		return (row.After.Held > 0) == wantHeld && row.After.Objects.Total == 0 && s.SendWorkers == 0 &&
+			r.Claims == 0 && r.Slots == 0 && assembliesDrained && r.Pending == 0 && r.Temp == 0 &&
 			(!wantUsed || row.After.Cloud.SettledCount == 1)
 	})
 	row.After = state()
 	row.Receiver = b.ask(t, labCommand{Action: "snapshot"})
 	row.Sender.Worker = a.ask(t, labCommand{Action: "snapshot"}).Worker
 	row.HistoryDelta = row.Receiver.History - initial
+	if workerCancelFault(scenario) && row.Sender.Operation != "" {
+		row.AfterCleanupSend = a.ask(t, labCommand{Action: "send_status", Peer: string(row.Sender.Operation)})
+	}
 	if row.Failure == "" {
 		row.Failure = checkWorkerRow(row)
+	}
+	if row.Failure == "" && scenario == "cancel_expiry" {
+		// Preserve the normal deadline case before spending time observing the
+		// natural Worker alarms. A later failure still reports both snapshots.
+		t.Logf("initial cancellation passed at %s, holds %d bytes, envelope expires at %s",
+			time.Now().UTC().Format(time.RFC3339Nano), row.After.Held, time.UnixMilli(row.Sender.Worker.ExpiresMs).UTC().Format(time.RFC3339Nano))
+		row.Expiry, row.Failure = workerWaitExpiry(control, row.After, row.Sender.Worker.ExpiresMs, state)
+		receiver := b.ask(t, labCommand{Action: "snapshot"})
+		row.ReceiverAfterExpiry = &receiver
+		if row.Failure == "" && (receiver.Assemblies != 0 || receiver.Claims != 0 || receiver.Slots != 0 ||
+			receiver.Pending != 0 || receiver.Temp != 0 || receiver.History-initial != 1 || receiver.Hash != row.ExpectedSHA256) {
+			row.Failure = "receiver did not drain the expired assembly or keep the single verified history entry"
+		}
 	}
 	return row
 }
@@ -506,8 +542,14 @@ func checkWorkerRow(r workerRow) string {
 		return "unexpected P2P payload byte count"
 	}
 	if r.After.Generation != r.Before.Generation || r.Before.Used != 0 || r.Before.Held != 0 ||
-		r.After.Held != 0 || r.After.Cloud.VerifyCalls != 0 {
+		r.After.Cloud.VerifyCalls != 0 {
 		return "unexpected account generation, hold, or remote verification request"
+	}
+	if workerCancelFault(r.Scenario) {
+		return checkWorkerCancelFault(r)
+	}
+	if r.After.Held != 0 {
+		return "unexpected outstanding hold"
 	}
 	switch r.Scenario {
 	case "cancel_reservation", "lost_create":

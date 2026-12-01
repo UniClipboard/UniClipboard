@@ -230,7 +230,7 @@ func (c *labConn) Write(p []byte) (int, error) {
 	}
 	if c.body > 0 {
 		switch probe.scenario {
-		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "worker_settled", "worker_late_create":
+		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "worker_settled", "worker_late_create", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
 			select {
 			case <-probe.release:
 			case <-c.closed:
@@ -309,6 +309,7 @@ type labCommand struct {
 
 type labReply struct {
 	ID, Ticket, Connection                                string
+	Operation                                             OperationID
 	Worker                                                workerWire
 	Ready, RelayReady                                     bool
 	Target                                                TargetState
@@ -420,6 +421,8 @@ func TestPhase1EngineNode(t *testing.T) {
 			go func() { defer close(send); send <- phaseSend(t, e, cmd) }()
 		case "end":
 			answer = <-send
+		case "send_status":
+			answer.Ready = phaseSendStatus(ctx, e, OperationID(cmd.Peer), &answer)
 		case "snapshot":
 			answer = phaseSnapshot(t, e)
 		case "unblock":
@@ -492,20 +495,25 @@ func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	if res.SyncDisposition != SyncQueued {
 		t.Fatal("fixture expected a queued target")
 	}
+	out.Operation = res.OperationID
 	labUntil(t, hedgeDeadline+5*time.Second, "terminal send", func() bool {
-		op, err := e.GetOperation(ctx, res.OperationID)
-		if err != nil || !op.Done() || len(op.Targets) != 1 {
-			return false
-		}
-		target := op.Targets[0]
-		out.Target, out.Receipt, out.Route = target.State, target.ReceiptStage, target.TransportRoute
-		out.End = time.Now().UnixNano()
-		if target.Error != nil {
-			out.Code = target.Error.Code
-		}
-		return true
+		return phaseSendStatus(ctx, e, res.OperationID, &out)
 	})
 	return out
+}
+
+func phaseSendStatus(ctx context.Context, e *Engine, id OperationID, out *labReply) bool {
+	op, err := e.GetOperation(ctx, id)
+	if err != nil || !op.Done() || len(op.Targets) != 1 {
+		return false
+	}
+	target := op.Targets[0]
+	out.Target, out.Receipt, out.Route = target.State, target.ReceiptStage, target.TransportRoute
+	out.End = time.Now().UnixNano()
+	if target.Error != nil {
+		out.Code = target.Error.Code
+	}
+	return true
 }
 
 func phaseSnapshot(t *testing.T, e *Engine) labReply {

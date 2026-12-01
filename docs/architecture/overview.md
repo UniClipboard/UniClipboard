@@ -268,6 +268,17 @@ in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
+On iPhone, the extension sizes the keyboard from the height of its current
+display in points. It uses bounded portrait and landscape ratios and a smaller
+height without Full Access. The category sidebar stays to the left of the
+history. A tap selects a category directly. Each downward swipe inside the
+sidebar selects the next available category. Each upward swipe selects the
+previous category. The highlight moves to the selected category, and the
+sidebar scrolls to bring that category fully into view when needed. The Sync
+button stays in the sidebar footer and responds to taps.
+The extension recalculates during layout and stores no display dimensions.
+Before the display is available, it uses the fixed fallback height. iPad keeps
+its fixed height.
 
 The iOS Keyboard Extension sends captures through the Engine and keeps a
 bounded send queue while it is open. For the current capture, the keyboard

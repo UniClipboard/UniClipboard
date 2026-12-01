@@ -51,7 +51,13 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	storageWarn := d.storage.message != ""
 	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
 
-	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections))
+	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections)+1)
+	sections = append(sections, desktopkit.SidebarNavSection{
+		ID: "back",
+		Items: []desktopkit.SidebarNavItem{
+			{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
+		},
+	})
 	title := d.tr("通用")
 	for _, spec := range settingsSections {
 		items := make([]desktopkit.SidebarNavItem, len(spec.items))
@@ -119,15 +125,19 @@ func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换设置侧栏"),
-		SidebarRail:            func() { d.activityRail(c, k) },
 		Sidebar: func() {
+			prev := d.settings.Value
 			k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
 				Label:    d.tr("设置"),
 				Sections: sections,
+				Footer:   d.workspaceFooterItems(),
 				Announcement: func() desktopkit.AnnouncementResult {
 					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 				},
 			}).Grow(1)
+			if d.handleWorkspaceNav(&d.settings, prev) {
+				return
+			}
 			if d.settings.Changed() {
 				d.shortcutEditor = shortcutEditor{}
 				if d.compact {

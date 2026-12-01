@@ -48,15 +48,6 @@ func (d *viewState) settingsHasWarning() bool {
 	return false
 }
 
-func (d *viewState) activeRailWorkspace() string {
-	switch d.page {
-	case "devices", "plugins", "settings":
-		return d.page
-	default:
-		return "history"
-	}
-}
-
 func (d *viewState) switchWorkspace(target string) {
 	d.notice = ""
 	d.shortcutEditor = shortcutEditor{}
@@ -84,63 +75,73 @@ func (d *viewState) switchWorkspace(target string) {
 	}
 }
 
-// activityRail renders the shared Proposal A 52-DIP vertical workspace rail
-// on the leading edge of the sidebar across History, Devices, Plugins, and Settings.
-func (d *viewState) activityRail(c *ui.Context, k desktopkit.Kit) {
+// workspaceFooterItems returns the anchored bottom-of-sidebar workspace entries
+// shared across History, Devices, Plugins, and Settings.
+func (d *viewState) workspaceFooterItems() []desktopkit.SidebarNavItem {
 	var overrides map[string][]string
 	if d.live != nil {
 		overrides = d.live.config.Config.Desktop.Shortcuts
 	}
-	d.rail.Value = d.activeRailWorkspace()
 
-	devicesItem := desktopkit.ActivityRailItem{
-		ID:      "devices",
-		Label:   d.tr("设备"),
-		Tooltip: d.tr("设备管理"),
-		Icon:    desktopkit.IconDevices,
+	devicesItem := desktopkit.SidebarNavItem{
+		ID:     "workspace:devices",
+		Label:  d.tr("设备"),
+		Icon:   desktopkit.IconDevices,
+		Active: d.page == "devices",
 	}
 	if n := len(d.pending); n > 0 {
 		devicesItem.Badge = fmt.Sprint(n)
 		devicesItem.BadgeTone = desktopkit.StatusCritical
 	}
 
-	pluginsItem := desktopkit.ActivityRailItem{
-		ID:      "plugins",
-		Label:   d.tr("插件"),
-		Tooltip: d.tr("插件"),
-		Icon:    desktopkit.IconPlugins,
+	pluginsItem := desktopkit.SidebarNavItem{
+		ID:     "workspace:plugins",
+		Label:  d.tr("插件"),
+		Icon:   desktopkit.IconPlugins,
+		Active: d.page == "plugins",
 	}
 	if n := d.pluginUpdateCount(); n > 0 {
 		pluginsItem.Badge = fmt.Sprint(n)
 		pluginsItem.BadgeTone = desktopkit.StatusInfo
 	}
 
-	settingsItem := desktopkit.ActivityRailItem{
-		ID:           "settings",
+	settingsItem := desktopkit.SidebarNavItem{
+		ID:           "workspace:settings",
 		Label:        d.tr("设置"),
-		Tooltip:      d.tr("设置"),
 		Icon:         desktopkit.IconGear,
 		ShortcutHint: shortcutHint(overrides, desktopkeys.Settings),
+		Active:       d.page == "settings",
 	}
 	if d.settingsHasWarning() {
 		warn := desktopkit.StatusWarning
 		settingsItem.Indicator = &warn
 	}
 
-	k.ActivityRail(c.Key("activity-rail"), &d.rail, desktopkit.ActivityRailProps{
-		Label: d.tr("工作区"),
-		Items: []desktopkit.ActivityRailItem{
-			{ID: "history", Label: d.tr("历史"), Tooltip: d.tr("剪贴板历史"), Icon: desktopkit.IconHistory},
-			devicesItem,
-			pluginsItem,
-		},
-		FooterItems: []desktopkit.ActivityRailItem{
-			settingsItem,
-		},
-	})
-	if d.rail.Changed() {
-		d.switchWorkspace(d.rail.Value)
+	return []desktopkit.SidebarNavItem{devicesItem, pluginsItem, settingsItem}
+}
+
+func (d *viewState) handleWorkspaceNav(st *desktopkit.NavState, prev string) bool {
+	if !st.Changed() {
+		return false
 	}
+	switch {
+	case st.Value == "back":
+		st.Value = prev
+		d.switchWorkspace("history")
+		if d.compact {
+			d.sidebarHidden = true
+		}
+		return true
+	case strings.HasPrefix(st.Value, "workspace:"):
+		target := strings.TrimPrefix(st.Value, "workspace:")
+		st.Value = prev
+		d.switchWorkspace(target)
+		if d.compact {
+			d.sidebarHidden = true
+		}
+		return true
+	}
+	return false
 }
 
 func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
@@ -202,6 +203,12 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 	}
 	sections := []desktopkit.SidebarNavSection{
 		{
+			ID: "back",
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
+			},
+		},
+		{
 			ID:    "plugins-main",
 			Title: d.tr("插件"),
 			Items: []desktopkit.SidebarNavItem{
@@ -232,15 +239,19 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换侧栏"),
-		SidebarRail:            func() { d.activityRail(c, k) },
 		Sidebar: func() {
+			prev := d.pluginsNav.Value
 			k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
 				Label:    d.tr("插件"),
 				Sections: sections,
+				Footer:   d.workspaceFooterItems(),
 				Announcement: func() desktopkit.AnnouncementResult {
 					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 				},
 			}).Grow(1)
+			if d.handleWorkspaceNav(&d.pluginsNav, prev) {
+				return
+			}
 			if d.pluginsNav.Changed() {
 				p.id = ""
 				p.form = nil
@@ -318,6 +329,12 @@ func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, singlePane b
 
 	sections := []desktopkit.SidebarNavSection{
 		{
+			ID: "back",
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
+			},
+		},
+		{
 			ID:    "devices-overview",
 			Title: d.tr("设备管理"),
 			Items: []desktopkit.SidebarNavItem{
@@ -327,14 +344,19 @@ func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, singlePane b
 		},
 	}
 
+	prev := d.devicesNav.Value
 	k.SidebarNav(c.Key("devices-nav"), &d.devicesNav, desktopkit.SidebarNavProps{
 		Label:    d.tr("设备管理"),
 		Sections: sections,
+		Footer:   d.workspaceFooterItems(),
 		Announcement: func() desktopkit.AnnouncementResult {
 			return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 		},
 	}).Grow(1)
 
+	if d.handleWorkspaceNav(&d.devicesNav, prev) {
+		return
+	}
 	if d.devicesNav.Changed() {
 		switch d.devicesNav.Value {
 		case "pending":

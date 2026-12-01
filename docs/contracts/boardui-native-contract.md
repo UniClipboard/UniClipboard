@@ -75,20 +75,19 @@ This UI state contract does not change service cancellation or Engine ownership.
 ## Application sidebar feedback
 
 Application SidebarNav remains single-select. Pointer hover must not change the
-filter or selection. Selected rows use an elevated neutral surface (white with a
-hairline border in light mode, raised neutral tint with hairline border in dark
-mode) paired with primary ink and an accent leading icon, keeping tag swatches
+filter or selection. Selected rows use a quiet neutral surface (elevated white
+with a hairline border in light mode, soft borderless neutral tint in dark mode)
+paired with primary ink and an accent leading icon, keeping tag swatches
 legible and remaining distinct from the neutral hover wash. A symmetric 12-DIP
 leading margin and 12-DIP trailing scrollbar lane keep the 4-DIP translucent
 overlay indicator clear of row content and align the 28-DIP quiet chrome toggle
-with the navigation grid. The main Desktop shell pairs a 52-DIP vertical Activity Rail beside the
-198-DIP contextual `SidebarNav` inside the unified 250-DIP sidebar surface,
-separated by an inset 1-DIP hairline below the top window caption band.
-The Activity Rail places History, Devices, and Plugins at the top and pins
-Settings at the bottom, keeping workspace switching fixed outside the scroll
-viewport and preserving localized accessible labels, tooltips, and corner
-badges (pending device approvals, plugin updates, and settings warnings).
-An optional announcement slot sits at the bottom of the contextual sidebar on
+with the navigation grid. The main Desktop shell uses a unified 250-DIP
+single-column `SidebarNav` with a fixed bottom workspace footer (Devices with
+pending-approval badge, Plugins with update badge, and Settings with shortcut
+hint and warning dot) separated from the scroll viewport by a hairline divider.
+Devices, Plugins, and Settings pages place a leading Back to History row above
+their contextual sections while preserving the same fixed workspace footer.
+An optional announcement slot sits above the fixed footer on
 the same horizontal grid
 and collapses to zero height when unmounted; it displays active FlareRelease
 `/announcements` notices (opening `actionUrl` directly when present or a compact

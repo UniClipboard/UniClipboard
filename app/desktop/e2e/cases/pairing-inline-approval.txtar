@@ -1,16 +1,16 @@
 # Case: Pairing approval without leaving the invitation
 # Mode: native
 # Purpose: Approve an incoming device from the invitation page of the real Desktop.
-# Steps: Open the device sheet, show a ticket invitation, let a second production service join and approve, then approve in the same task panel.
-# Expected: The fingerprint approval replaces the invitation inside the task; accepting it closes the task and lists the new device.
+# Steps: Open Device Management, create a ticket invitation, let a second production service join and approve, approve in the same task panel, and return to History.
+# Expected: The fingerprint approval replaces the invitation inside the task. Accepting it closes the task and lists the new device. Back opens the History sidebar.
 # Forbidden: Returning to the device list to approve, a pending request left behind, or fixture-only device data.
 
 start
 start-pairing-peer
-ui-wait listItem 管理设备…
-ui-click listItem 管理设备…
-ui-wait button 邀请设备
-ui-click button 邀请设备
+ui-wait button 设备管理
+ui-click button 设备管理
+ui-wait button 添加设备
+ui-click button 添加设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据
@@ -29,5 +29,5 @@ screenshot paired-device-listed
 observe 2
 ui-wait button 返回
 ui-click button 返回
-ui-absent dialog 添加设备
+ui-wait navigation 资料库
 stop-policy-peer

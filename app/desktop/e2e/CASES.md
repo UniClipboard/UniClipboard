@@ -538,7 +538,7 @@ acceptance desktopui event-wakeup
 
 External Go backend instance through the production Desktop
 
-Steps: Seed a digest-verified loopback fixture installation, create and enable an instance through Plugins, restart, approve cross-instance pairing in the invitation, and verify sync policy and exact bidirectional content.
+Steps: Seed a digest-verified loopback fixture installation, create and enable an instance through Plugins, restart, approve cross-instance pairing in the invitation, return to History, and verify sync policy and exact bidirectional content.
 
 Expected: Implementation and instance identities stay separate; the visible instance policy affects real transfers; both sides explicitly approve; per-backend results remain inspectable.
 
@@ -597,8 +597,9 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 历史
-ui-click button 历史
+ui-wait button 返回
+ui-click button 返回
+ui-wait navigation 资料库
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
 ui-click listItem external-desktop-to-peer
@@ -866,19 +867,19 @@ acceptance desktopui interaction-motion
 
 Pairing approval without leaving the invitation
 
-Steps: Open the device sheet, show a ticket invitation, let a second production service join and approve, then approve in the same task panel.
+Steps: Open Device Management, create a ticket invitation, let a second production service join and approve, approve in the same task panel, and return to History.
 
-Expected: The fingerprint approval replaces the invitation inside the task; accepting it closes the task and lists the new device.
+Expected: The fingerprint approval replaces the invitation inside the task. Accepting it closes the task and lists the new device. Back opens the History sidebar.
 
 Forbidden: Returning to the device list to approve, a pending request left behind, or fixture-only device data.
 
 ```text
 start
 start-pairing-peer
-ui-wait listItem 管理设备…
-ui-click listItem 管理设备…
-ui-wait button 邀请设备
-ui-click button 邀请设备
+ui-wait button 设备管理
+ui-click button 设备管理
+ui-wait button 添加设备
+ui-click button 添加设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据
@@ -897,7 +898,7 @@ screenshot paired-device-listed
 observe 2
 ui-wait button 返回
 ui-click button 返回
-ui-absent dialog 添加设备
+ui-wait navigation 资料库
 stop-policy-peer
 ```
 

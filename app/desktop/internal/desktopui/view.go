@@ -228,7 +228,7 @@ type viewState struct {
 	tagManager                                                            tagManagerState
 	search                                                                historySearchState
 	page, theme, query, kind, source, tag, timeRange, layout              string
-	rail, nav, settings, pluginsNav, devicesNav                           desktopkit.NavState
+	nav, settings, pluginsNav, devicesNav                                 desktopkit.NavState
 	list                                                                  desktopkit.ListState
 	deviceList                                                            desktopkit.SourceState
 	entries                                                               []entry

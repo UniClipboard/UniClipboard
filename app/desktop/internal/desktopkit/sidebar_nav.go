@@ -35,6 +35,9 @@ type SidebarNavItem struct {
 	BadgeTone StatusTone
 	// ShortcutHint 仅显示，如 `⌘,`。
 	ShortcutHint string
+	// Active highlights a footer workspace button subtly when it represents the
+	// current page without introducing a second selected pill in the sidebar.
+	Active bool
 }
 
 // NavPlaceholder 在分区没有条目时代替条目显示。
@@ -120,7 +123,7 @@ func (k Kit) navLook() navLook {
 
 func (k Kit) navSelectedFill() ui.Color {
 	if k.Dark {
-		return k.Color("text-primary").Alpha(.11)
+		return k.Color("text-primary").Alpha(.095)
 	}
 	return k.Color("background-primary-default")
 }
@@ -169,12 +172,10 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 	labelStyle := "body-2-regular"
 	countStyle := "caption-1-regular"
 	if selected {
-		// Elevated neutral selection keeps colored tag swatches legible while
-		// giving leading navigation icons a restrained brand accent.
+		// Soft borderless tint in dark mode and elevated white pill in light mode
+		// keep colored tag swatches legible while giving leading icons a restrained accent.
 		row.Background(k.navSelectedFill())
-		if k.Dark {
-			row.Border(1, k.Color("text-primary").Alpha(.08))
-		} else {
+		if !k.Dark {
 			row.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
 		}
 		labelStyle = "body-2-medium"
@@ -342,9 +343,11 @@ func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNav
 	}
 	btn := ui.ButtonBase(c.Key(item.ID)).AlignItems(ui.Center).Justify(ui.Start).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
 		Radius(lk.radius).Label(accLabel).
-		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
 	iconSize := lk.icon
 	iconColor := k.Color("foreground-icon-secondary")
+	labelColor := k.Color("text-secondary")
+	labelStyle := "body-2-regular"
 	hoverFill := k.navHoverFill()
 	if iconOnly {
 		tip := accLabel
@@ -361,16 +364,28 @@ func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNav
 	case iconOnly && (btn.Pressed() || (btn.Focused() && c.KeyDown(ui.KeySpace))):
 		btn.Background(k.Color("accent-500").Alpha(.12))
 		iconColor = k.Color("foreground-icon-primary")
+	case item.Active && !iconOnly:
+		labelColor = k.Color("text-primary")
+		labelStyle = "body-2-medium"
+		if k.Dark {
+			iconColor = k.Color("accent-400")
+		} else {
+			iconColor = k.Color("accent-600")
+		}
+		if btn.Hovered() {
+			btn.Background(hoverFill)
+		}
 	case btn.Hovered():
 		btn.Background(hoverFill)
 		iconColor = k.Color("foreground-icon-primary")
+		labelColor = k.Color("text-primary")
 	}
 	btn.Children(func() {
 		if item.Icon != "" {
 			k.Icon(c.Key("icon"), item.Icon, iconSize).TextColor(iconColor).Shrink(0).AccessHidden(true)
 		}
 		if !iconOnly {
-			k.native().Text(c, item.Label, "body-2-regular").TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+			k.native().Text(c, item.Label, labelStyle).TextColor(labelColor).SingleLine().Grow(1).MinWidth(0)
 		}
 		if item.Badge != "" {
 			tone := item.BadgeTone
@@ -387,9 +402,14 @@ func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNav
 				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
 					TextColor(ui.RGB(255, 255, 255)).SingleLine()
 			})
+		} else if item.Indicator != nil {
+			ind := ui.Box(c.Key("ind")).Size(7, 7).Radius(3.5).Shrink(0).Background(k.navStatusColor(*item.Indicator)).AccessHidden(true)
+			if iconOnly {
+				ind.Absolute().Top(6).Right(6).PassThrough()
+			}
 		}
 		if !iconOnly && item.ShortcutHint != "" {
-			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(k.Color("text-secondary")).SingleLine().Shrink(0).AccessHidden(true)
+			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0).AccessHidden(true)
 		}
 	})
 	if btn.Clicked() {
@@ -408,7 +428,7 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 			head := ui.Row(c).AlignItems(ui.Center).Height(24).Padding(0, lk.padX-4, 0, lk.padX).Gap(4)
 
 			head.Children(func() {
-				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-secondary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
+				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
 				if s.Collapse != nil {
 					ic := IconChevronDown
 					if collapsed {
@@ -456,13 +476,16 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 		}
 		if s.More != nil {
 			more := ui.ButtonBase(c.Key("more")).Label(s.More.Label).Height(26).Shrink(0).Justify(ui.Start).AlignItems(ui.Center).
-				Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap).Radius(lk.radius).
+				Gap(4).Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap).Radius(lk.radius).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
+			textColor := k.Color("text-tertiary")
 			if more.Hovered() {
 				more.Background(k.navHoverFill())
+				textColor = k.Color("text-secondary")
 			}
 			more.Children(func() {
-				k.native().Text(c, s.More.Label, "caption-1-medium").TextColor(k.Color("text-secondary")).SingleLine()
+				k.native().Text(c, s.More.Label, "caption-1-medium").TextColor(textColor).SingleLine()
+				k.Icon(c.Key("chev"), IconChevronRight, 12).TextColor(textColor).Shrink(0).AccessHidden(true)
 			})
 			if more.Clicked() {
 				st.cmd, st.cmdSec = NavMore, s.ID

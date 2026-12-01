@@ -95,7 +95,7 @@ func scenarioSheetResizeMotion(t *testing.T) {
 						}
 					}
 				}
-				click("管理设备…, 2")
+				click("设备, 2")
 				invite()
 				tt.Advance(350 * time.Millisecond)
 				compact := read("compact")

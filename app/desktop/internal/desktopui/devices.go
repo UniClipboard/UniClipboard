@@ -1032,7 +1032,6 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarBadge:           sidebarBadge,
 		DetailOpen:             &d.deviceDetailOpen,
 		BackLabel:              d.tr("设备"),
-		SidebarRail:            func() { d.activityRail(c, k) },
 		Sidebar:                func() { d.devicesSidebar(c, k, singlePane) },
 		Toolbar: func() {
 			refreshLabel := d.tr("刷新状态")

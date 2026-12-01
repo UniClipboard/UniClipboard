@@ -49,6 +49,14 @@ def load_yaml(path: Path) -> dict:
     return yaml.safe_load(path.read_text(encoding="utf-8"))
 
 
+def workflow_on(workflow: dict) -> dict:
+    # PyYAML parses bare `on` as boolean True; Ruby Psych + JSON stringifies it as "true".
+    for key in ("on", True, "true"):
+        if key in workflow:
+            return workflow[key]
+    raise KeyError("workflow is missing 'on' trigger block")
+
+
 def commit_fixture_source(root: Path, message: str) -> str:
     subprocess.run(["git", "-c", "core.autocrlf=false", "add", "--all"], cwd=root, check=True)
     subprocess.run(
@@ -649,9 +657,17 @@ class IosWorkflowWiringTests(unittest.TestCase):
         self.assertIn("dist/flarerelease-receipt.json", upload_step["with"]["path"])
         self.assertIn("dist/github-receipt.json", upload_step["with"]["path"])
 
+    def test_workflow_on_handles_yaml_parser_key_variants(self):
+        trigger = {"pull_request": {"paths": ["e2e/release/ios_flarerelease_test.py"]}}
+        for key in ("on", True, "true"):
+            with self.subTest(key=key):
+                self.assertEqual(workflow_on({key: trigger}), trigger)
+        with self.assertRaises(KeyError):
+            workflow_on({"jobs": {}})
+
     def test_release_checks_runs_ios_flarerelease_tests(self):
         workflow = load_yaml(RELEASE_CHECKS_WORKFLOW)
-        on_block = workflow.get("on", workflow.get(True))
+        on_block = workflow_on(workflow)
         for event in ("pull_request", "push"):
             self.assertIn("e2e/release/ios_flarerelease_test.py", on_block[event]["paths"])
         steps_run = "\n".join(

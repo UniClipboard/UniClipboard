@@ -1849,7 +1849,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		plan.reservationCleanup(func() {
 			c, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
 			defer cancel()
-			_ = cli.DeleteTransferAsSender(c, plan.route.MailboxID, plan.route.DeliveryToken, env.TransferID)
+			_ = cli.CancelReservedTransfer(c, plan.route.MailboxID, plan.route.DeliveryToken, env.TransferID)
 		})
 		createResp, err = cli.CreateReservedTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
 		var rejection *relayclient.Error

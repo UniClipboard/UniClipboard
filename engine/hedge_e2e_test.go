@@ -133,7 +133,7 @@ func (p labProcess) ask(t *testing.T, c labCommand) labReply {
 	return result
 }
 
-func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion) (labProcess, key.NodePublic) {
+func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion, relayEnv ...string) (labProcess, key.NodePublic) {
 	t.Helper()
 	transportDir := filepath.Join(dir, "transport")
 	labMust(t, os.MkdirAll(transportDir, 0o700))
@@ -172,6 +172,7 @@ func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion) (l
 	labMust(t, err)
 	cmd := exec.Command(executable, "-test.run=^TestPhase1EngineNode$")
 	cmd.Env = []string{"IN_TS_TEST=true", "TS_DEBUG_NEVER_DIRECT_UDP=true", "HOME=" + dir, "UNIC_0042_NODE=" + dir, "UNIC_0042_RELAY=" + relayURL, "UNIC_0042_LEGACY=" + os.Getenv("UNIC_0042_LEGACY"), "UNIC_0042_NO_RELAY=" + os.Getenv("UNIC_0042_NO_RELAY")}
+	cmd.Env = append(cmd.Env, relayEnv...)
 	if restart {
 		cmd.Env = append(cmd.Env, "UNIC_0042_RESTART_NODE=1")
 	}
@@ -216,6 +217,8 @@ type phaseProbe struct {
 	mu                            sync.Mutex
 	conn                          *labConn
 	ackDropped, queries, progress int
+	worker                        workerWire
+	lateCreate                    func()
 }
 
 var phaseActive atomic.Pointer[phaseProbe]
@@ -227,7 +230,7 @@ func (c *labConn) Write(p []byte) (int, error) {
 	}
 	if c.body > 0 {
 		switch probe.scenario {
-		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard":
+		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "worker_settled", "worker_late_create":
 			select {
 			case <-probe.release:
 			case <-c.closed:
@@ -236,6 +239,11 @@ func (c *labConn) Write(p []byte) (int, error) {
 		}
 		n, err := c.Conn.Write(p)
 		c.body -= int64(n)
+		if os.Getenv("UNIC_0042_WORKER_NODE") != "" {
+			probe.mu.Lock()
+			probe.worker.P2PBodyBytes += int64(n)
+			probe.mu.Unlock()
+		}
 		return n, err
 	}
 	if len(p) >= 4 && int(binary.BigEndian.Uint32(p)) == len(p)-4 {
@@ -301,6 +309,7 @@ type labCommand struct {
 
 type labReply struct {
 	ID, Ticket, Connection                                string
+	Worker                                                workerWire
 	Ready, RelayReady                                     bool
 	Target                                                TargetState
 	Receipt                                               ReceiptStage
@@ -342,7 +351,13 @@ func TestPhase1EngineNode(t *testing.T) {
 		base.Proxy = nil
 		defer base.CloseIdleConnections()
 		client := &http.Client{Transport: base}
-		cli, err = relayclient.New(relayclient.Config{BaseURL: os.Getenv("UNIC_0042_RELAY"), HTTPClient: client, SSEClient: client, StorageClient: client})
+		cfg := relayclient.Config{BaseURL: os.Getenv("UNIC_0042_RELAY"), HTTPClient: client, SSEClient: client, StorageClient: client}
+		if ready := os.Getenv("UNIC_0042_WORKER_NODE"); ready != "" {
+			cfg, err = workerRelayConfig(base, ready, os.Getenv("UNIC_0042_WORKER_KEY_FILE"))
+			labMust(t, err)
+			phaseActive.Store(&phaseProbe{release: make(chan struct{})})
+		}
+		cli, err = relayclient.New(cfg)
 		labMust(t, err)
 		settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: cli.Origin(), MaxBytes: 1 << 20}
 	}
@@ -393,6 +408,11 @@ func TestPhase1EngineNode(t *testing.T) {
 					}
 				}
 			}
+			if p := phaseActive.Load(); p != nil {
+				p.mu.Lock()
+				answer.Worker = p.worker
+				p.mu.Unlock()
+			}
 		case "arm":
 			phaseActive.Store(&phaseProbe{scenario: cmd.Scenario, release: make(chan struct{})})
 		case "send":
@@ -404,6 +424,16 @@ func TestPhase1EngineNode(t *testing.T) {
 			answer = phaseSnapshot(t, e)
 		case "unblock":
 			close(phaseActive.Load().release)
+		case "forward_held_create":
+			p := phaseActive.Load()
+			p.mu.Lock()
+			forward := p.lateCreate
+			p.lateCreate = nil
+			p.mu.Unlock()
+			if forward != nil {
+				forward()
+				answer.Ready = true
+			}
 		case "close_clip":
 			probe := phaseActive.Load()
 			probe.mu.Lock()
@@ -498,6 +528,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	if probe != nil {
 		probe.mu.Lock()
 		out.AckDropped, out.Queries, out.Progress = probe.ackDropped, probe.queries, probe.progress
+		out.Worker = probe.worker
 		probe.mu.Unlock()
 	}
 	list, err := e.ListHistory(ctx, ListHistoryRequest{Limit: 200})
@@ -622,6 +653,9 @@ func (s *phaseLedger) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 			s.mu.Lock()
 			if req.Method == http.MethodDelete {
 				s.deleteSeen++
+				if req.Header.Get(workerCancelHeader) == "1" {
+					capture.Header().Set(workerCancelHeader, "1")
+				}
 			}
 			if charge := s.charges[id]; charge > 0 {
 				if strings.HasSuffix(path, "/commit") {

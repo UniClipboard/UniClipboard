@@ -1327,8 +1327,19 @@ func (c *Client) DeleteTransferAsOwner(ctx context.Context, owner relaycrypto.Si
 	return nil
 }
 
+const reservationCancelHeader = "X-Unic-Relay-Reservation-Cancel"
+
 // DeleteTransferAsSender cancels and cleans up an in-flight upload on behalf of the sender.
-func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) (err error) {
+func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, false)
+}
+
+// CancelReservedTransfer also prevents a delayed create from acquiring a hold.
+func (c *Client) CancelReservedTransfer(ctx context.Context, mailboxID, deliveryToken, transferID string) error {
+	return c.deleteTransferAsSender(ctx, mailboxID, deliveryToken, transferID, true)
+}
+
+func (c *Client) deleteTransferAsSender(ctx context.Context, mailboxID, deliveryToken, transferID string, reserved bool) (err error) {
 	defer func() { c.logSendStep(ctx, "transfer_cleanup", true, err) }()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s", mailboxID, transferID)
 	req, err := http.NewRequestWithContext(ctx, http.MethodDelete, c.origin+path, nil)
@@ -1336,12 +1347,24 @@ func (c *Client) DeleteTransferAsSender(ctx context.Context, mailboxID, delivery
 		return &Error{Code: "invalid_argument"}
 	}
 	req.Header.Set("Authorization", "Bearer "+deliveryToken)
+	if reserved {
+		req.Header.Set(reservationCancelHeader, "1")
+	}
 	resp, err := c.do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+	if reserved && (resp.StatusCode == http.StatusAccepted || resp.StatusCode == http.StatusNoContent) {
+		if resp.Header.Get(reservationCancelHeader) != "1" {
+			return &Error{Status: resp.StatusCode, Code: "invalid_response"}
+		}
+		return nil
+	}
+	if reserved {
+		return mapHTTPStatus(resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
 		return mapHTTPStatus(resp.StatusCode)
 	}

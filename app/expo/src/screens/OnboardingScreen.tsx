@@ -14,9 +14,7 @@ import PagerView from 'react-native-pager-view';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
 import {
-  Activity,
   BatteryCharging,
-  BarChart3,
   Bell,
   Check,
   ChevronRight,
@@ -29,7 +27,6 @@ import {
   QrCode,
   Share,
   ShieldCheck,
-  Shield,
   Smartphone,
 } from 'lucide-react-native';
 import { AppButton, AppHost } from '@/components/ui';
@@ -37,7 +34,7 @@ import { useTheme } from '@/hooks/useTheme';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
 import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
-import { OnboardingPrivacyLink } from './onboarding/OnboardingPrivacyLink';
+import { OnboardingTelemetryStep } from './onboarding/OnboardingTelemetryStep';
 import { ONBOARDING_PLATFORM_CONFIG } from './onboarding/onboardingPlatformCopy';
 import {
   deviceDisplayName,
@@ -1226,116 +1223,16 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
     );
   };
 
-  const renderTelemetry = () => {
-    const rows = [
-      {
-        key: 'shared',
-        Icon: BarChart3,
-        iconColor: '#007AFF',
-      },
-      {
-        key: 'clipboard',
-        Icon: ClipboardPaste,
-        iconColor: '#8E8E93',
-      },
-    ] as const;
-
-    return (
-      <>
-        {renderTopBar({ showBack: true })}
-        <ScrollView contentContainerStyle={s.scrollContent} showsVerticalScrollIndicator={false}>
-          <View style={s.readyHero}>
-            <View
-              style={[
-                s.checkCircle,
-                { backgroundColor: segmented ? c.accentContainer : c.successContainer },
-              ]}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <View style={s.telemetryShield}>
-                <Shield size={38} color={segmented ? c.onAccentContainer : c.success} />
-                <Activity
-                  size={17}
-                  color={segmented ? c.onAccentContainer : c.success}
-                  style={s.telemetryWaveform}
-                />
-              </View>
-            </View>
-            <Text accessibilityRole="header" style={[s.readyTitle, { color: c.textPrimary }]}>
-              {t('onboarding:guide.telemetry.title')}
-            </Text>
-            <Text style={[s.readySub, { color: c.textSecondary }]}>
-              {t('onboarding:guide.telemetry.body')}
-            </Text>
-          </View>
-          <View
-            style={[
-              s.groupWrap,
-              segmented ? { gap: 2 } : { backgroundColor: cardBg },
-            ]}
-          >
-            {rows.map(({ key, Icon, iconColor }, index) => (
-              <View key={key} style={rowContainerStyle(index, rows.length)}>
-                <View
-                  style={[
-                    segmented ? s.m3IconCircle : s.iosIconTile,
-                    { backgroundColor: iconBg(iconColor) },
-                  ]}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                >
-                  <Icon size={18} color={iconFg()} />
-                </View>
-                <View style={s.flex1}>
-                  <Text style={[s.rowTitle, { color: c.textPrimary }]}>
-                    {t(`onboarding:guide.telemetry.${key}Title`)}
-                  </Text>
-                  <Text style={[s.rowSub, { color: c.textSecondary }]}>
-                    {t(`onboarding:guide.telemetry.${key}Body`)}
-                  </Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        </ScrollView>
-
-        <View style={s.footer}>
-          <Text style={[s.telemetryNote, { color: c.textSecondary }]}>
-            {t('onboarding:guide.telemetry.settingsNote')}
-          </Text>
-          <OnboardingPrivacyLink />
-          {flow.error ? (
-            <Text accessibilityRole="alert" style={[s.errorText, { color: c.error }]}>
-              {flow.error}
-            </Text>
-          ) : null}
-          <View style={s.telemetryActions}>
-            {([false, true] as const).map((share) => (
-              <AppHost
-                key={String(share)}
-                style={s.telemetryAction}
-                matchContents={{ vertical: true }}
-              >
-                <AppButton
-                  testID={share ? 'onboarding-telemetry-accept' : 'onboarding-telemetry-decline'}
-                  title={t(
-                    share ? 'onboarding:guide.telemetry.accept' : 'onboarding:guide.telemetry.decline',
-                  )}
-                  variant="outlined"
-                  fullWidth
-                  size="large"
-                  colors={segmented ? { contentColor: c.accent } : undefined}
-                  disabled={flow.finishing}
-                  onPress={() => void flow.finishOnboarding(share)}
-                />
-              </AppHost>
-            ))}
-          </View>
-        </View>
-      </>
-    );
-  };
+  const renderTelemetry = () => (
+    <>
+      {renderTopBar({ showBack: true })}
+      <OnboardingTelemetryStep
+        finishing={flow.finishing}
+        error={flow.error}
+        onChoose={(share) => void flow.finishOnboarding(share)}
+      />
+    </>
+  );
 
   return (
     <SafeAreaView style={[s.root, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
@@ -1644,11 +1541,6 @@ const s = StyleSheet.create({
     gap: 10,
   },
   primaryHost: { minHeight: 54, width: '100%' },
-  telemetryShield: { alignItems: 'center', justifyContent: 'center' },
-  telemetryWaveform: { position: 'absolute' },
-  telemetryNote: { fontSize: 13.5, lineHeight: 19, textAlign: 'center' },
-  telemetryActions: { flexDirection: 'row', gap: 10 },
-  telemetryAction: { flex: 1, minWidth: 0, minHeight: 54 },
   secondarySlot: { height: 44, width: '100%', justifyContent: 'center' },
   secondaryHost: { minHeight: 44, width: '100%' },
 });

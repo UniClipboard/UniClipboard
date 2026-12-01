@@ -1,3 +1,4 @@
+import { StyleSheet, View } from 'react-native';
 import { Link, Text } from '@expo/ui/swift-ui';
 import { font, foregroundStyle } from '@expo/ui/swift-ui/modifiers';
 import { useTranslation } from 'react-i18next';
@@ -11,12 +12,25 @@ export function OnboardingPrivacyLink() {
   const { theme } = useTheme();
 
   return (
-    <AppHost matchContents>
-      <Link destination={IOS_PRIVACY_POLICY_URL} testID="onboarding-privacy-policy">
-        <Text modifiers={[font({ size: 14, weight: 'semibold' }), foregroundStyle(theme.colors.accent)]}>
-          {t('ios.about.privacyPolicy')}
-        </Text>
-      </Link>
-    </AppHost>
+    <View style={s.wrap}>
+      <AppHost matchContents>
+        <Link destination={IOS_PRIVACY_POLICY_URL} testID="onboarding-privacy-policy">
+          <Text
+            modifiers={[
+              font({ size: 15, weight: 'medium' }),
+              foregroundStyle(theme.colors.info),
+            ]}
+          >
+            {t('ios.about.privacyPolicy')}
+          </Text>
+        </Link>
+      </AppHost>
+    </View>
   );
 }
+
+const s = StyleSheet.create({
+  wrap: {
+    alignItems: 'center',
+  },
+});

@@ -16,6 +16,7 @@ on:
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/ios_testflight_notes.py'
+      - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -41,6 +42,7 @@ on:
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/ios_testflight_notes.py'
+      - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
@@ -85,6 +87,8 @@ jobs:
           python3 e2e/release/mobile_delivery_test.py --output "$RUNNER_TEMP/mobile-delivery-e2e"
       - name: Test TestFlight notes delivery
         run: python3 e2e/release/ios_testflight_notes.py --receipt "$RUNNER_TEMP/ios-testflight-notes-e2e.json"
+      - name: Test iOS FlareRelease registration
+        run: python3 -m unittest e2e/release/ios_flarerelease_test.py
       - uses: actions/upload-artifact@v4
         if: always()
         with:

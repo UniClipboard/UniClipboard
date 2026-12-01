@@ -154,7 +154,7 @@ def commit_fixture_source(root: Path, message: str) -> str:
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
 
 
-def test_ios_github_delivery(temp, base, env, git_refs, releases, assets):
+def test_ios_github_delivery(temp, base, env, git_refs, releases, assets, registrations):
     source_root = temp / "ios-source"
     changelogs = source_root / "release/changelogs/ios"
     changelogs.mkdir(parents=True)
@@ -225,6 +225,38 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets):
     removed_source = git_refs.pop(tag)
     assert removed_source == wrong_source
 
+    flare_receipt = temp / "ios-flarerelease-receipt.json"
+    flare_cmd = [
+        sys.executable, "-B", str(ROOT / "tools/release/ios_release.py"),
+        "register",
+        "--candidate", str(candidate),
+        "--receipt", str(flare_receipt),
+        "--channel", "alpha",
+        "--admin", base,
+        "--public", base,
+        "--source-root", str(source_root),
+        "--source", "github-actions:UniClipboard/UniClipboard:424242",
+        "--initial-delay-seconds", "0",
+        "--max-delay-seconds", "0",
+        "--max-attempts", "3",
+        "--fixture",
+    ]
+    flare_result = subprocess.run(flare_cmd, capture_output=True, text=True, env=env, timeout=30)
+    assert flare_result.returncode == 0, flare_result.stderr
+    flare_data = json.loads(flare_receipt.read_text(encoding="utf-8"))
+    assert flare_data["status"] == "ready"
+    assert flare_data["product"] == "ios"
+    assert flare_data["tag"] == tag
+    assert flare_data["attempts"] == 2
+    assert flare_data["channel_changed"] is False
+    ios_reg = next(r for r in registrations if r["product"] == "ios")
+    assert "artifacts" not in ios_reg
+    assert ios_reg["notes"] == {
+        "en": "Features\n\n- Signed IPA is available.",
+        "zh": "新功能\n\n- 提供签名 IPA。",
+    }
+    assert ios_reg["source"] == "github-actions:UniClipboard/UniClipboard:424242"
+
     # The GitHub fixture rejects the first iOS publication after accepting its draft and IPA.
     publish(error="HTTP 503")
     release = next(release for release in releases if release["tag_name"] == tag)
@@ -269,12 +301,14 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets):
         "checks": [
             "source and IPA identity verified before GitHub writes",
             "tag conflicts rejected",
+            "iOS FlareRelease registration retries transient TestFlight found 0 and omits artifacts",
             "draft and IPA reused after publication failure",
             "both changelogs read from the tagged commit",
             "alpha publication and exact retry preserve IPA bytes",
             "asset digest conflicts and stable downgrade rejected",
             "stable publication reuses the same IPA",
         ],
+        "flarerelease": flare_data,
         "alpha": alpha_receipt,
         "stable": stable_receipt,
     }
@@ -297,6 +331,7 @@ def test_mobile_delivery_end_to_end(
     assets: dict[int, dict] = {}
     next_id = [100]
     failed_ios_publish = False
+    failed_ios_register = False
 
     def alloc_id():
         next_id[0] += 1
@@ -408,15 +443,29 @@ def test_mobile_delivery_end_to_end(
             self.send_json(404, {"error": f"unhandled PUT {path}"})
 
         def do_POST(self):
+            nonlocal failed_ios_register
             parsed = urlparse(self.path)
             path = unquote(parsed.path)
             raw = self.read_body()
             if path == "/api/releases/register":
                 payload = json.loads(raw)
-                assert payload["product"] == "android"
-                assert payload["buildNumber"] == "205"
-                assert payload["prerelease"] is True
-                assert payload["artifacts"][0]["r2Key"] in objects
+                if payload["product"] == "android":
+                    assert payload["buildNumber"] == "205"
+                    assert payload["prerelease"] is True
+                    assert payload["artifacts"][0]["r2Key"] in objects
+                elif payload["product"] == "ios":
+                    assert payload["buildNumber"] == "216"
+                    assert payload["tagName"] == "ios/v3.0.0-build.216"
+                    assert payload["prerelease"] is True
+                    assert "artifacts" not in payload
+                    if not failed_ios_register:
+                        failed_ios_register = True
+                        return self.send_json(
+                            422,
+                            {"error": "Expected exactly one TestFlight build for 3.0.0 (216), found 0"},
+                        )
+                else:
+                    raise AssertionError(f"unexpected product {payload['product']!r}")
                 rid = f"rel-{len(registrations) + 1}"
                 registrations.append({"id": rid, **payload})
                 return self.send_json(200, {"data": {"id": rid, "status": "ready"}})
@@ -645,7 +694,7 @@ def test_mobile_delivery_end_to_end(
             "github": json.loads((gh_out / "github-receipt.json").read_text(encoding="utf-8")),
             "notes_sha256": release_context["notes_sha256"],
         }
-        ios_receipt = test_ios_github_delivery(temp, base, env, git_refs, releases, assets)
+        ios_receipt = test_ios_github_delivery(temp, base, env, git_refs, releases, assets, registrations)
         return android_receipt, ios_receipt
     finally:
         server.shutdown()

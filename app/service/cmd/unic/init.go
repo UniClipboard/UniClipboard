@@ -210,7 +210,7 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 
 	profileName, _ := paths.ActiveProfile()
 	cfgPath := filepath.Join(target, "config.toml")
-	already := state.Ready() && !(state.Status == "pending" && *discardPending)
+	already := state.Ready() && (state.Status != "pending" || !*discardPending)
 
 	if !already {
 		// Re-check v1 sources under lock unless --fresh or interactive choice 2 was selected.

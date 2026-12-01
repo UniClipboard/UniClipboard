@@ -13,14 +13,25 @@ enum KeyboardLayoutMetrics {
   static let editBarHeight: CGFloat = 38
   static let globeStripHeight: CGFloat = isPad ? 38 : 34
 
-  /// Primary C1 keyboard content height (matches finalized C1 prototype: 302pt).
-  static let normalContentHeight: CGFloat = isPad ? 326 : 302
-  /// Compact height when Full Access has not been granted yet.
-  static let restrictedContentHeight: CGFloat = 228
+  static func targetHeight(
+    phoneScreenSize: CGSize?,
+    hasFullAccess: Bool,
+    needsInputModeSwitchKey: Bool
+  ) -> CGFloat {
+    let base: CGFloat
+    if let screen = phoneScreenSize {
+      if screen.width > screen.height {
+        base = hasFullAccess ? min(max(screen.height * 0.55, 210), 248)
+          : min(max(screen.height * 0.50, 194), 226)
+      } else {
+        base = hasFullAccess ? min(max(screen.height * 0.36, 280), 350)
+          : min(max(screen.height * 0.27, 200), 260)
+      }
+    } else {
+      base = hasFullAccess ? (isPad ? 326 : 302) : 228
+    }
 
-  static func targetHeight(hasFullAccess: Bool, needsInputModeSwitchKey: Bool) -> CGFloat {
-    let base = hasFullAccess ? normalContentHeight : restrictedContentHeight
-    return base + (needsInputModeSwitchKey ? globeStripHeight : 0)
+    return base.rounded() + (needsInputModeSwitchKey ? globeStripHeight : 0)
   }
 }
 

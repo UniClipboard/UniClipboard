@@ -39,13 +39,13 @@ flowchart LR
 - **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
 - **Direct-to-S3 数据面分离与全球就近存储**：官方统一入口域名为 `https://relay.uniclipboard.app`（保证全球设备与跨区/切代理时的 `relay_origin` 与 `mailbox_id` 始终一致），控制面只处理极小的 JSON 消息、Ed25519 鉴权、SSE 推送与短时效 AWS SigV4 预签名；数据面按请求区域自动就近路由——**中国大陆直传腾讯云 COS，海外直传 Cloudflare R2**，跨区设备之间也能无缝下载解密。自部署时同样支持任意 S3 兼容存储，即使 1 vCPU / 1 Mbps 的轻量服务器也能稳定承载大文件传输。
 - **大载荷中途 P2P 接力续传**：超过 2 MiB 的内容按 1 MiB 独立加密分块；如果上传中途目标设备恢复了 P2P 连接，双方会自动通过位图结算已传分块，剩余分块无缝切至 P2P 续传并在接收端统一组装校验，接收完成后立即清理云端临时对象。若 P2P 中途断开，也可平滑回落 HTTP 补齐。
-- **零知识端到端加密**：直接复用既有设备配对的 Ed25519 身份密钥（映射为 X25519）与随机 AES-256-GCM 内容密钥（CEK），无需账号、无需重新配对。移除设备或暂停同步时，本机立即中止在途中转并吊销该设备的投递令牌。
+- **零知识端到端加密**：直接复用既有设备配对的 Ed25519 身份密钥（映射为 X25519）与随机 AES-256-GCM 内容密钥（CEK）。已配对的设备可继续使用原有配对关系。移除设备或暂停同步时，本机立即中止在途中转并吊销该设备的投递令牌。
 
-## 客户端配置与 UniClipboard Cloud 登录
+## 客户端配置与 Unic Cloud 登录
 
-官方托管中转服务（`https://relay.uniclipboard.app` 或经授权的 Cloud HTTPS 中转源）是 **UniClipboard Cloud**（`https://cloud.uniclipboard.app`）账号提供的云能力之一。登录 Cloud 账号后，客户端会在仅本机属主可读的 `cloud-session.json`（权限 `0600`）中自动签发并静默轮换短中效、带作用域的**托管设备凭证**（`uc_dc_...`）并开启官方混合中转；未登录或未配置自部署前默认保持关闭，避免未认证流量空转。本地历史与 P2P 直连始终可脱离账号独立使用，你也可以随时切换为自部署地址或关闭中转。
+官方托管中转服务（`https://relay.uniclipboard.app` 或经授权的 Cloud HTTPS 中转源）需要登录 **Unic Cloud**（`https://cloud.uniclipboard.app`）账号，以防止滥用。登录 Cloud 账号后，客户端会在仅本机属主可读的 `cloud-session.json`（权限 `0600`）中自动签发并静默轮换短中效、带作用域的**托管设备凭证**（`uc_dc_...`）并开启官方混合中转；在登录或配置自建中转前，混合中转默认关闭。本地历史、设备配对和 P2P 直连同步免登录。需要官方中转提供离线投递时，可选择登录。自建中转使用其自身的接入配置。
 
-### 一键登录 UniClipboard Cloud（推荐）
+### 一键登录 Unic Cloud（推荐）
 
 在官方模式（**服务地址** / `sync.relay.url` 留空）下，桌面端与移动端会**完全隐藏接入密钥控件**，无需手工复制、清除或重新获取密钥：
 
@@ -57,7 +57,7 @@ flowchart LR
 - **命令行（CLI）**：使用 `unic cloud` 管理账号登录、查看状态与退出（`--no-browser` 仅打印登录链接，浏览器仍需能访问运行 `unic` 的主机上的 `127.0.0.1` 回环回调端口，例如通过 SSH 端口转发；若只想登录账号暂不在官方模式下自动开启 `sync.relay.enabled`，可加 `--no-relay`。CLI 按配置文件已保存的 `sync.relay.url` 判断，不受 `unicd` 的 `UNIC_RELAY_URL` 影响，且不会打开全局 `sync.enabled`）：
 
 ```bash
-# 登录 UniClipboard Cloud 并自动开通官方混合中转（仅已保存 sync.relay.url 为空时）
+# 登录 Unic Cloud 并自动开通官方混合中转（仅已保存 sync.relay.url 为空时）
 unic cloud login
 
 # 查看当前登录的 Cloud 账号状态

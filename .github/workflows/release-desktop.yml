@@ -171,6 +171,7 @@ jobs:
           (cd dist/catalogue && sha256sum --check --strict SHA256SUMS.txt)
           cp dist/catalogue/desktop-cli-manifest.json dist/cli-input/release-manifest.json
           cp dist/catalogue/desktop-notes.json dist/github-page/desktop-notes.json
+          touch dist/generated-notes.md
       - name: Verify the recorded CLI manifest
         if: inputs.joint && inputs.channel == 'alpha' && inputs.recovery_tag == ''
         env:

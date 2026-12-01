@@ -272,13 +272,18 @@ The same rule applies to every service, so completion does not depend on who sta
 | Command | Under a temporary service | Under a persistent service |
 |---|---|---|
 | `dev watch` | Holds a lease for the stream. A stream that ends without cancellation exits 4 (`stopped or was replaced`). | Same. |
-| `device add ADDRESS`, `device add CODE` with approval pending | Waits up to 2 minutes for the peer to connect. Connected exits 0. Pending, removed, interrupted or stopped exits 4. | Returns after the pending request is recorded. |
-| `device add` (no argument) | Holds the lease until the invitation expires, is used, is cancelled or is replaced by a different code. | Returns after printing. |
+| Interactive `pair`, `device add` (no arg, CODE, or TICKET), `device approve` (0–1 arg) | Holds a lease through code/QR wait, fingerprint review, and up to 2 minutes for a connection after local approval. | Uses the same interactive review and connection wait. |
+| Noninteractive `device add ADDRESS` or `device add CODE` with approval pending | Waits up to 2 minutes for the peer to connect. Connected exits 0. Pending, removed, interrupted or stopped exits 4. | Returns after the pending request is recorded. |
+| Noninteractive `device add` / `pair` (no argument) | Holds the lease until the invitation expires, is used, is cancelled or is replaced by a different code. | Returns after printing. |
 | `device addr` | Prints the address and notes on stderr that it works only while a service runs. | Returns after printing. |
 | `dev logs level LEVEL --for D` | Holds the lease until that override expires or is reset or replaced (its `expires_at_ms` changes). | Returns after acceptance. |
 
 An older command's exit never withdraws a newer invitation or override: a command compares the code or the expiry it created.
 The held duration is announced on stderr. Stdout stays the command result.
+
+Interactive pairing (`pair`, `device add`, and 0–1 argument `device approve`) requires a terminal on stdin and text mode. When issuing a code in a terminal, the CLI displays the 6-digit code and a compact local QR code (unless `--no-qr` or the terminal is non-color/narrow), waits for the joining device, and transitions inline to fingerprint review. On both sides (and for ticket joins and interactive `device approve`), the CLI displays the full 8-group fingerprint and pending approval snapshot. It submits that snapshot only after the user enters `y` (`yes`). Entering `r` (`reject`) rejects the pending request and exits 0. A revision conflict requires a new confirmation. Enter, `n`, EOF and Ctrl+C during confirmation exit 4 without approving or revoking the request. A piped `y` follows the noninteractive path.
+
+Local approval is independent of approval on the other device. Successful interactive completion requires an authenticated connection. When the CLI submitted an approval snapshot, it requires a connection (or newly recorded active timestamp on an authorized binding) from that snapshot. A connected result exits 0. Removal, timeout or interrupted waiting exits 4. A timeout after local approval reports that the local approval succeeded and the connection did not open.
 
 ### Temporary transfer routes
 

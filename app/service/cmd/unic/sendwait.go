@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,7 +26,7 @@ var (
 	// before a command sends. It applies to every service, so send semantics do not depend on who started it.
 	connectWindow = 10 * time.Second
 	sendDeadline  = 60 * time.Second // wait for this command's own send operation
-	pairingWindow = 2 * time.Minute  // wait for the other device to approve under a temporary service
+	pairingWindow = 2 * time.Minute  // wait for pairing to connect under a temporary service
 )
 
 // current is this invocation's service usage. Nil outside a service command.
@@ -127,49 +128,67 @@ func sendIncomplete(outcome, request string) error {
 	return &incompleteError{fmt.Sprintf("committed locally; send %s%s", outcome, note)}
 }
 
-// awaitPairing holds a temporary service while the other device approves.
+// awaitPairing holds a temporary service while the devices approve and connect.
 // A persistent owner returns at once because it keeps the pending request alive.
 func awaitPairing(ctx context.Context, c *api.Client, p api.PairResult) error {
-	if !p.Awaiting || !current.temporary() {
+	if !current.temporary() {
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "waiting up to %s for %s to approve this device (Ctrl+C to stop)\n", pairingWindow, p.Name)
+	fmt.Fprintf(os.Stderr, "Waiting up to %s to connect to %s. Please keep this command running.\nUse a second terminal to approve on this device. Ctrl+C stops this wait and releases the temporary service.\n", pairingWindow, p.Name)
+	retry := fmt.Sprintf("Run `%s daemon start` on this device, then retry with a fresh pairing code or ticket from %s.", pairingCLI(), p.Name)
 	wctx, cancel := context.WithTimeout(ctx, pairingWindow)
 	defer cancel()
+	peer, err := pollPairingConnection(wctx, c, p.ID, nil, nil)
+	switch {
+	case err == nil:
+		fmt.Printf("approved: connected to %s (%s)\n", peer.Name, peer.ID)
+		return nil
+	case ctx.Err() != nil:
+		return &incompleteError{"interrupted; the temporary service is stopping. " + retry}
+	case wctx.Err() != nil:
+		return &incompleteError{fmt.Sprintf("pairing did not connect within %s; the temporary service is stopping. %s", pairingWindow, retry)}
+	case errors.Is(err, api.ErrNoDaemon):
+		return &incompleteError{"the service stopped before approval; the request may remain pending"}
+	default:
+		return err
+	}
+}
+
+func pollPairingConnection(ctx context.Context, c *api.Client, id string, reviewed []string, activeBefore map[string]int64) (api.PeerStatus, error) {
 	for {
-		st, err := c.Status(wctx)
-		switch {
-		case err == nil:
-			// A device awaiting approval is listed as pending until both sides agree, then as a peer.
-			found := false
-			for _, pending := range st.Pending {
-				found = found || pending.ID == p.ID
+		st, err := c.Status(ctx)
+		if err != nil {
+			return api.PeerStatus{}, err
+		}
+		found := len(reviewed) == 0 && slices.ContainsFunc(st.Pending, func(p api.PendingPeer) bool { return p.ID == id })
+		for _, peer := range st.Peers {
+			if peer.ID != id {
+				continue
 			}
-			for _, peer := range st.Peers {
-				if peer.ID != p.ID {
+			if len(reviewed) == 0 {
+				found = true
+				if peer.Connected {
+					return peer, nil
+				}
+				continue
+			}
+			for _, path := range peer.Bindings {
+				if path.State != engine.BindingAuthorized || !slices.Contains(reviewed, path.ID) {
 					continue
 				}
 				found = true
-				if peer.Connected {
-					fmt.Printf("approved: connected to %s (%s)\n", peer.Name, peer.ID)
-					return nil
+				if path.Connection == engine.Connected || (activeBefore != nil && path.LastActiveMs > activeBefore[path.ID]) {
+					return peer, nil
 				}
 			}
-			if !found {
-				return &incompleteError{"the pairing request was removed or replaced"}
-			}
-		case ctx.Err() != nil:
-			return &incompleteError{"interrupted; approval is still pending and cannot complete after this temporary service stops"}
-		case wctx.Err() != nil:
-			return &incompleteError{fmt.Sprintf("approval still pending after %s; run `unic daemon start` to wait longer", pairingWindow)}
-		case errors.Is(err, api.ErrNoDaemon):
-			return &incompleteError{"the service stopped before approval; the request may remain pending"}
-		default:
-			return err
+		}
+		if !found {
+			return api.PeerStatus{}, &incompleteError{"the pairing request was removed or replaced"}
 		}
 		select {
-		case <-wctx.Done():
-		case <-time.After(sessionPoll):
+		case <-ctx.Done():
+			return api.PeerStatus{}, ctx.Err()
+		case <-time.After(pollEvery):
 		}
 	}
 }
@@ -180,7 +199,7 @@ func holdInvitation(ctx context.Context, c *api.Client, code api.Code) error {
 	if !current.temporary() {
 		return nil
 	}
-	fmt.Fprintf(os.Stderr, "keeping the temporary service running until %s so another device can join (Ctrl+C to stop).\nRun `unic daemon start` to keep the code usable after this command.\n", code.Expires().Format("15:04:05"))
+	fmt.Fprintf(os.Stderr, "Keep this command running until the other device joins or the code expires at %s.\nFor a background service, run `%s daemon start` before generating a code.\n", code.Expires().Format("15:04:05"), pairingCLI())
 	wctx, cancel := context.WithDeadline(ctx, code.Expires().Add(time.Second))
 	defer cancel()
 	for {

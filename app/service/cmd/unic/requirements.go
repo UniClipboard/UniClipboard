@@ -88,6 +88,7 @@ var catalog = []leaf{
 	{Name: "channel resume", Requirement: reqService, Completion: doneResponse},
 	{Name: "channel remove", Requirement: reqService, Completion: doneResponse},
 
+	{Name: "pair", Requirement: reqService, Completion: doneSession},
 	{Name: "device add", Requirement: reqService, Completion: doneSession},
 	{Name: "device addr", Requirement: reqService, Completion: doneResponse},
 	{Name: "device path", Requirement: reqService, Completion: doneResponse},
@@ -251,6 +252,7 @@ var helpGroups = []helpGroup{
 	{
 		Title: "Devices & Extensions",
 		Items: []helpItem{
+			{"pair", "Pair another device interactively (code, QR, ticket, or pending)"},
 			{"device", "Pair, approve, and manage devices"},
 			{"config", "View and update settings"},
 			{"plugin", "Install and manage plugins"},
@@ -289,7 +291,7 @@ func usageText() string {
 	b.WriteString("  unic init                          Initialize default profile\n")
 	b.WriteString("  unic daemon start                  Keep syncing in the background\n")
 	b.WriteString("  unic send \"hello\"                  Share once with a 6-digit code\n")
-	b.WriteString("  unic device add                    Pair another device\n")
+	b.WriteString("  unic pair                          Pair another device interactively\n")
 	b.WriteString("\nRun `unic <command> --help` for details, or `unic help exit-codes` for exit codes.\n")
 	return b.String()
 }

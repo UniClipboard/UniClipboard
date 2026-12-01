@@ -67,9 +67,8 @@ systemctl --user enable --now unicd
 
 ```sh
 export UNIC_HOME=/absolute/private/state
-unic device add                       # 显示配对码
-unic device list
-unic device approve <id> '<指纹>'
+unic pair                             # 交互式出码、扫码与原地指纹审批（非交互可用 unic device add）
+unic device approve                   # 交互式审批待处理请求（脚本可用 unic device approve <id> '<指纹>'）
 echo hello | unic send --to all --json
 ```
 

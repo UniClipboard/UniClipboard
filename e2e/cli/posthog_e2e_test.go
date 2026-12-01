@@ -377,6 +377,41 @@ func TestPostHogPairingAndSend(t *testing.T) {
 			h.assertPostHogPrivacy(t)
 		}
 	})
+	a.run(t, "remote-discard-terminal-result", func(t *testing.T) {
+		a.cli(t, "config", "set", "sync.files", "true")
+		b.cli(t, "config", "set", "sync.files", "false")
+		file := filepath.Join(a.dir, "fixture.txt")
+		if err := os.WriteFile(file, []byte("posthog-private-clipboard-canary"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		out, code := a.unicResult(t, "send", "--to", "all", "--json", "-f", file)
+		if code != 4 || !strings.Contains(out, `"receipt_stage":"remote_discarded"`) {
+			t.Fatalf("expected a remote discard, got exit %d: %s", code, out)
+		}
+		a.eventually(t, func() bool { return a.eventCount("manual_send_completed") == 2 })
+		for _, ev := range a.analytics() {
+			p := ev["properties"].(map[string]any)
+			if ev["event"] == "manual_send_completed" && p["result"] == "failed" {
+				if p["code"] != "internal" || p["content_kind"] != "files" {
+					t.Errorf("failed send properties: code=%q content_kind=%q", p["code"], p["content_kind"])
+				}
+				return
+			}
+		}
+		t.Fatal("missing failed manual send")
+	})
+	t.Run("remote-application-properties", func(t *testing.T) {
+		b.eventually(t, func() bool { return b.eventCount("remote_content_applied") == 1 })
+		for _, ev := range b.analytics() {
+			if ev["event"] != "remote_content_applied" {
+				continue
+			}
+			p := ev["properties"].(map[string]any)
+			if p["result"] != "succeeded" || p["content_kind"] != "text" || p["source_kind"] != "remote" {
+				t.Errorf("remote application properties: result=%q content_kind=%q source_kind=%q", p["result"], p["content_kind"], p["source_kind"])
+			}
+		}
+	})
 }
 func (h *observabilityRun) eventCount(name string) int {
 	count := 0

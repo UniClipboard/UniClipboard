@@ -152,7 +152,7 @@ func (d *viewState) syncStateToasts() {
 		} else {
 			d.syncRestartToast(true, true, "devices-running", d.tr("同步渠道设置已保存，请退出并重新启动桌面端以生效。"))
 		}
-	case pluginsPending && (d.page == "settings" && d.settings.Value == "plugins" || !windowFrameMismatch):
+	case pluginsPending && (d.page == "plugins" || (d.page == "settings" && d.settings.Value == "plugins") || !windowFrameMismatch):
 		d.syncRestartToast(true, true, "plugins", d.tr("插件设置已保存。请退出并重新启动桌面端以生效。"))
 	case restartService || windowFrameMismatch:
 		scope := "window"

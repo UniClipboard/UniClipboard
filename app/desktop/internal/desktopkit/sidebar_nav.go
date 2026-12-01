@@ -68,8 +68,10 @@ type SidebarNavProps struct {
 	// outside the scroll viewport and aligned to the 12-DIP sidebar grid.
 	Announcement func() AnnouncementResult
 	// Footer 固定在底部（如设置），与其他条目一样选中。
-	Footer  []SidebarNavItem
-	Compact bool
+	Footer []SidebarNavItem
+	// FooterIcons lays out the footer as one row of equal-width icon buttons.
+	FooterIcons bool
+	Compact     bool
 }
 
 // NavCommandKind 区分 NavState.Command 报告的命令。
@@ -292,11 +294,17 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 			})
 		}
 		if len(p.Footer) > 0 {
-			ui.Box(c).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
-			foot := ui.Column(c).Gap(2).Shrink(0).Padding(0, 12, 0, 0)
-			foot.Children(func() {
+			var foot ui.Element
+			if p.FooterIcons {
+				foot = ui.Row(c.Key("footer")).Margin(8, 12, 4, 0).Padding(4).Gap(4).Radius(12).
+					Background(k.Color("background-primary-default")).Border(1, k.Color("border-button-default"))
+			} else {
+				ui.Box(c).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
+				foot = ui.Column(c.Key("footer")).Gap(2).Padding(0, 12, 0, 0)
+			}
+			foot.Shrink(0).Children(func() {
 				for _, it := range p.Footer {
-					k.sidebarNavFooterButton(c, st, it, lk)
+					k.sidebarNavFooterButton(c, st, it, lk, p.FooterIcons)
 				}
 			})
 		}
@@ -327,7 +335,7 @@ func (k Kit) navKeys(nav ui.Element, st *NavState, order []string) {
 	}
 }
 
-func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNavItem, lk navLook) ui.Element {
+func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNavItem, lk navLook, iconOnly bool) {
 	accLabel := item.Label
 	if item.Badge != "" {
 		accLabel = item.Label + ", " + item.Badge
@@ -335,38 +343,58 @@ func (k Kit) sidebarNavFooterButton(c *ui.Context, st *NavState, item SidebarNav
 	btn := ui.ButtonBase(c.Key(item.ID)).AlignItems(ui.Center).Justify(ui.Start).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
 		Radius(lk.radius).Label(accLabel).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-	fg := k.Color("text-primary")
+	iconSize := lk.icon
 	iconColor := k.Color("foreground-icon-secondary")
-	mute := k.Color("text-secondary")
-	if btn.Hovered() {
-		btn.Background(k.navHoverFill())
+	hoverFill := k.navHoverFill()
+	if iconOnly {
+		tip := accLabel
+		if item.ShortcutHint != "" {
+			tip += " (" + item.ShortcutHint + ")"
+		}
+		btn.Center().Height(36).Padding(0).Grow(1).Basis(0).MinWidth(0).Tooltip(tip).
+			FocusRingOffset(sidebarRowFocusRingOffset)
+		iconSize = 20
+		iconColor = k.Color("text-secondary")
+		hoverFill = k.Color("background-primary-hover")
+	}
+	switch {
+	case iconOnly && (btn.Pressed() || (btn.Focused() && c.KeyDown(ui.KeySpace))):
+		btn.Background(k.Color("accent-500").Alpha(.12))
+		iconColor = k.Color("foreground-icon-primary")
+	case btn.Hovered():
+		btn.Background(hoverFill)
 		iconColor = k.Color("foreground-icon-primary")
 	}
 	btn.Children(func() {
 		if item.Icon != "" {
-			k.Icon(c.Key("icon"), item.Icon, lk.icon).TextColor(iconColor).Shrink(0).AccessHidden(true)
+			k.Icon(c.Key("icon"), item.Icon, iconSize).TextColor(iconColor).Shrink(0).AccessHidden(true)
 		}
-		k.native().Text(c, item.Label, "body-2-regular").TextColor(fg).SingleLine().Grow(1).MinWidth(0)
+		if !iconOnly {
+			k.native().Text(c, item.Label, "body-2-regular").TextColor(k.Color("text-primary")).SingleLine().Grow(1).MinWidth(0)
+		}
 		if item.Badge != "" {
 			tone := item.BadgeTone
 			if tone == StatusNeutral {
 				tone = StatusCritical
 			}
 			bg := k.navStatusColor(tone)
-			ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
-				Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Background(bg).AccessHidden(true).Children(func() {
+			badge := ui.Row(c.Key("badge")).MinWidth(18).Height(18).Padding(0, 5).Radius(9).
+				Center().Shrink(0).Background(bg).AccessHidden(true)
+			if iconOnly {
+				badge.Absolute().Top(2).Right(4).PassThrough()
+			}
+			badge.Children(func() {
 				ui.Text(c.Key("t"), item.Badge).FontSize(11).FontWeight(600).FontFeatures("tnum").
 					TextColor(ui.RGB(255, 255, 255)).SingleLine()
 			})
 		}
-		if item.ShortcutHint != "" {
-			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(mute).SingleLine().Shrink(0).AccessHidden(true)
+		if !iconOnly && item.ShortcutHint != "" {
+			k.native().Text(c, item.ShortcutHint, "caption-1-regular").TextColor(k.Color("text-secondary")).SingleLine().Shrink(0).AccessHidden(true)
 		}
 	})
 	if btn.Clicked() {
 		st.pick(item.ID)
 	}
-	return btn
 }
 
 func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk navLook, navLabel string) {

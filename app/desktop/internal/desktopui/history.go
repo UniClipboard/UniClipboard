@@ -17,7 +17,6 @@ import (
 	"github.com/egoist/mygo/ui/richtext"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
-	"github.com/uniclipboard/unic/internal/desktopkeys"
 )
 
 func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
@@ -53,22 +52,13 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		}
 		devices = append(devices, d.sidebarDeviceItem(v))
 	}
-	var overrides map[string][]string
-	if d.live != nil {
-		overrides = d.live.config.Config.Desktop.Shortcuts
-	}
-	manageItem := desktopkit.SidebarNavItem{ID: "manage", Label: d.tr("管理设备…"), Icon: desktopkit.IconDevices}
-	if n := len(d.pending); n > 0 {
-		manageItem.Badge = fmt.Sprint(n)
-		manageItem.BadgeTone = desktopkit.StatusCritical
-	}
 	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconSettings}},
 	}, Announcement: func() desktopkit.AnnouncementResult {
 		return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-	}, Footer: []desktopkit.SidebarNavItem{manageItem, {ID: "settings", Label: d.tr("设置…"), Icon: desktopkit.IconSettings, ShortcutHint: shortcutHint(overrides, desktopkeys.Settings)}}}).Grow(1)
+	}}).Grow(1)
 	cmd, section := d.nav.Command()
 	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
@@ -77,16 +67,13 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 	if d.nav.Changed() || manageDevices {
 		d.notice = ""
 		switch {
-		case manageDevices || d.nav.Value == "manage":
+		case manageDevices:
 			if d.live != nil && len(d.pending) > 0 {
 				d.openPendingDevice("")
 			} else {
 				d.page = "devices"
 				d.nav.Value = "all"
 			}
-		case d.nav.Value == "settings":
-			d.page = "settings"
-			d.nav.Value = "all"
 		case strings.HasPrefix(d.nav.Value, "tag:"):
 			d.tag, d.source = strings.TrimPrefix(d.nav.Value, "tag:"), ""
 		case strings.HasPrefix(d.nav.Value, "device:"):
@@ -188,6 +175,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
 		ToolbarLabel:   d.tr("工具栏"),
 		ToolbarLoading: d.live != nil && d.live.showForegroundLoading(),
+		SidebarRail:    func() { d.activityRail(c, k) },
 		Sidebar:        func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
 		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: sidebarBadge, DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),
 		DrawerOpen:       gridDrawerOpen,

@@ -22,6 +22,7 @@ import (
 // mutates the filter; two rows expose selection; a scrollbar covers row counts;
 // overflow pushes the fixed footer out; tag/all selection stops filtering.
 // The keyboard focus ring can be invisible, clipped, or painted outside its row.
+// Footer buttons can diverge in width, move with the scroll, or open the wrong page.
 // Drive the complete history fixture, including its actual sidebar and scroll.
 func scenarioSidebarNavigation(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
@@ -45,9 +46,9 @@ func scenarioSidebarNavigation(t *testing.T) {
 					return a.Bounds
 				}
 				all, work := row("全部项目, 22"), row("工作, 3")
-				// Overall layout: symmetric 12-DIP outer inset, compact 30-DIP rows,
-				// quiet inline section actions, grouped spacing and aligned More text.
-				if all.X != 12 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != 238 {
+				// Overall layout: 52-DIP activity rail + 8-DIP context inset (X=60),
+				// compact 30-DIP rows, 12-DIP trailing scrollbar lane (right edge=238).
+				if all.X != 60 || all.H != 30 || work.X != all.X || work.H != all.H || all.X+all.W != 238 {
 					t.Errorf("sidebar has asymmetric padding or inconsistent row density: all=%+v tag=%+v", all, work)
 				}
 				for _, label := range []string{"文本, 20", "图片, 1", "文件, 1"} {
@@ -208,13 +209,27 @@ func scenarioSidebarNavigation(t *testing.T) {
 				if all.X+all.W > scroll.X+scroll.W-12 {
 					t.Errorf("sidebar row overlaps scrollbar gutter: row=%+v scroll=%+v", all, scroll)
 				}
-				footerBtn, ok := tt.AccessByRole(ui.RoleButton, "设置…")
-				if !ok {
-					t.Fatal("sidebar footer button missing: 设置…")
+				railLabels := [...]string{"历史", "设备, 2", "插件", "设置"}
+				railBounds := func(label string) ui.Rect {
+					t.Helper()
+					button, ok := tt.AccessByRole(ui.RoleButton, label)
+					if !ok {
+						t.Fatalf("activity rail button missing: %s", label)
+					}
+					return button.Bounds
 				}
-				footer := footerBtn.Bounds
-				if footer.Y < 0 || footer.Y+footer.H > 480 {
-					t.Fatalf("fixed footer outside window: %+v", footer)
+				rail := [...]ui.Rect{railBounds(railLabels[0]), railBounds(railLabels[1]), railBounds(railLabels[2]), railBounds(railLabels[3])}
+				for i, btn := range rail {
+					if btn.X != 5 || btn.W != 42 || btn.H != 44 || btn.Y+btn.H > 480 {
+						t.Fatalf("activity rail button %q out of rail bounds: %+v", railLabels[i], btn)
+					}
+					if i > 0 && btn.Y <= rail[i-1].Y+rail[i-1].H {
+						t.Fatalf("activity rail buttons overlap or out of order: %+v", rail)
+					}
+				}
+				// Settings sits pinned at the bottom of the rail.
+				if rail[3].Y <= rail[2].Y+rail[2].H+20 {
+					t.Fatalf("settings rail button should be separated at the bottom: %+v", rail)
 				}
 				tt.ClickAt(work.X+work.W/2, work.Y+work.H/2)
 				tt.Frame()
@@ -234,15 +249,26 @@ func scenarioSidebarNavigation(t *testing.T) {
 				}
 				tt.Scroll(scroll.X+scroll.W-18, scroll.Y+scroll.H/2, 0, 120)
 				tt.Advance(16 * time.Millisecond)
-				footerBtn, ok = tt.AccessByRole(ui.RoleButton, "设置…")
-				if !ok {
-					t.Fatal("sidebar footer button missing: 设置…")
-				}
-				footer = footerBtn.Bounds
-				if footer.Y+footer.H > 480 {
-					t.Fatal("scrolling displaced the fixed footer")
+				for i, label := range railLabels {
+					if got := railBounds(label); got != rail[i] {
+						t.Fatalf("scrolling displaced rail button %q: got %+v, want %+v", label, got, rail[i])
+					}
 				}
 				tt.Advance(800 * time.Millisecond)
+				for _, target := range []struct{ label, page string }{{"设备, 2", "devices"}, {"插件", "plugins"}, {"设置", "settings"}} {
+					btn := railBounds(target.label)
+					tt.ClickAt(btn.X+btn.W/2, btn.Y+btn.H/2)
+					tt.Frame()
+					if d.page != target.page {
+						t.Fatalf("%q opened page %q, want %q", target.label, d.page, target.page)
+					}
+					histBtn := railBounds("历史")
+					tt.ClickAt(histBtn.X+histBtn.W/2, histBtn.Y+histBtn.H/2)
+					tt.Frame()
+					if d.page != "history" {
+						t.Fatalf("returning from %q via rail opened %q, want history", target.label, d.page)
+					}
+				}
 			})
 		}
 	}
@@ -327,8 +353,8 @@ func checkSidebarDevices(t *testing.T, theme string) {
 	if err := tt.Click("设备管理"); err != nil || d.page != "devices" || d.tagsOpen {
 		t.Fatalf("device section action did not open Device Management: %v, page=%q, tags=%v", err, d.page, d.tagsOpen)
 	}
-	if err := tt.Click("返回历史"); err != nil || d.page != "history" {
-		t.Fatalf("could not return to the history sidebar: %v, page=%q", err, d.page)
+	if err := tt.Click("历史"); err != nil || d.page != "history" {
+		t.Fatalf("could not return to the history sidebar via activity rail: %v, page=%q", err, d.page)
 	}
 	tt.Move(500, 400)
 	tt.Advance(time.Second)

@@ -64,7 +64,7 @@ func scenarioSheetMotion(t *testing.T) {
 						proof.Capture(t, tt)
 						label := sheet
 						if sheet == "添加设备" {
-							if err := tt.Click("管理设备…"); err != nil {
+							if err := tt.Click("管理设备…, 2"); err != nil {
 								t.Fatal(err)
 							}
 						}

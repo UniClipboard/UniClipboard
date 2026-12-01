@@ -138,6 +138,9 @@ type SplitViewProps struct {
 	TitleLeading func()
 	// Sidebar is drawn on the sidebar window region. Leave nil for a window without one.
 	Sidebar func()
+	// SidebarRail renders an optional narrow vertical workspace rail beside Sidebar
+	// below the top window caption band, keeping total sidebar width at 250 DIP.
+	SidebarRail func()
 	// SidebarHidden is the hidden state of the sidebar; the toggle flips it. Nil keeps the
 	// sidebar always shown and draws no toggle.
 	SidebarHidden *bool
@@ -387,7 +390,9 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
 			leadingTop := p.ToolbarLeadingControls != nil && !integratedCaption && !hidden && !overlay
-			if integratedCaption {
+			if p.SidebarRail != nil {
+				body.Padding(0)
+			} else if integratedCaption {
 				body.Padding(0, 0, 8, 8)
 			} else if leadingTop {
 				body.Padding(0, 0, 8, 8)
@@ -400,13 +405,30 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 					// Reserve only the sidebar's top band. The content toolbar starts at y=0.
 					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Shrink(0).DragWindow()
 				} else if leadingTop {
-					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Padding(0, 12, 0, 4).Gap(6).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
+					ui.Row(c.Key("split-sidebar-caption")).Height(headerHeight).Padding(0, 12, 0, 12).Gap(6).AlignItems(ui.Center).Shrink(0).DragWindow().Children(func() {
 						p.ToolbarLeadingControls()
 						ui.Spacer(c)
 						toggle()
 					})
 				}
-				p.Sidebar()
+				if p.SidebarRail != nil {
+					dual := ui.Row(c.Key("split-sidebar-dual")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch)
+					if !integratedCaption && !leadingTop {
+						dual.Padding(8, 0, 0, 0)
+					}
+					dual.Children(func() {
+						p.SidebarRail()
+						// Soft inset vertical hairline aligned with the rail items, avoiding a
+						// harsh T-junction under the unified macOS titlebar band.
+						ui.Box(c.Key("split-sidebar-rail-sep")).Width(1).Shrink(0).AlignSelf(ui.Stretch).
+							Margin(4, 0, 10, 0).Background(t.Border).AccessHidden(true)
+						ui.Column(c.Key("split-sidebar-context")).Grow(1).MinWidth(0).MinHeight(0).Padding(0, 0, 8, 3).Children(func() {
+							p.Sidebar()
+						})
+					})
+				} else {
+					p.Sidebar()
+				}
 			})
 		})
 	}

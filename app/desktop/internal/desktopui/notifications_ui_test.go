@@ -62,9 +62,9 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 		t.Fatalf("badgeCounts = %v, want last=1", badgeCounts)
 	}
 
-	// Sidebar footer entry preserves accessible label and shows numeric badge.
-	if _, ok := tt.AccessByRole(ui.RoleButton, "管理设备…, 1"); !ok {
-		t.Fatalf("missing 管理设备… sidebar button: %v", tt.Texts())
+	// Activity rail entry preserves accessible label and shows numeric badge.
+	if _, ok := tt.AccessByRole(ui.RoleButton, "设备, 1"); !ok {
+		t.Fatalf("missing 设备 rail button: %v", tt.Texts())
 	}
 	if !tt.HasText("1") {
 		t.Fatalf("missing pending badge count in sidebar: %v", tt.Texts())

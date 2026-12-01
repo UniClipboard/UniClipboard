@@ -1,8 +1,11 @@
 import { useTranslation } from "react-i18next";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { openWebLink } from "@/engine/historyActions";
 import { useTheme } from "@/hooks/useTheme";
+import { resolvePreference } from "@/i18n/languages";
 import { useAppLanguage } from "@/i18n/useAppLanguage";
+import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
 import { useShellStore } from "./store";
 import { showUnavailable } from "./notice";
 import type { RootStackParamList } from "@/navigation/AppNavigator.types";
@@ -44,6 +47,7 @@ export function useShellSettingGroups(
     useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const open = (section: ShellSettingPage) =>
     navigation.navigate("SettingsSub", { section });
+  const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));
   if (page === "root")
     return [
       {
@@ -130,8 +134,23 @@ export function useShellSettingGroups(
         })),
       },
       {
+        title: t("settings:category.support"),
+        rows: [
+          {
+            id: "use-on-desktop",
+            title: t("settings:category.useOnDesktop"),
+            onPress: () => void openWebLink(desktopInstallUrl).catch(() => {}),
+          },
+          {
+            id: "diagnostics",
+            title: t("settings:category.diagnostics"),
+            onPress: () => open("diagnostics"),
+          },
+        ],
+      },
+      {
         title: t("settings:category.other"),
-        rows: (["diagnostics", "privacy", "about", "developer"] as const).map(
+        rows: (["privacy", "about", "developer"] as const).map(
           (section) => ({
             id: section,
             title: t(`settings:category.${section}`),

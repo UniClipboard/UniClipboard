@@ -4,6 +4,7 @@ import {
   Button as SwiftUIButton,
   HStack,
   Image,
+  Link,
   Menu,
   Picker,
   Spacer,
@@ -312,6 +313,40 @@ export function SettingsNavRow({
         showsChevron={showsChevron}
       />
     </SwiftUIButton>
+  );
+}
+
+/** Full-width external link row: icon tile + title … optional value + external arrow. */
+export function SettingsLinkRow({
+  testID,
+  destination,
+  icon,
+  iconColor,
+  title,
+  value,
+}: {
+  testID?: string;
+  destination: string;
+  icon: SFSymbol;
+  iconColor: string;
+  title: string;
+  value?: string;
+}) {
+  return (
+    <Link destination={destination} testID={testID}>
+      <HStack
+        spacing={12}
+        modifiers={[frame({ maxWidth: Infinity }), contentShape(shapes.rectangle())]}
+      >
+        <SettingsIconTile systemName={icon} color={iconColor} />
+        <SwiftUIText modifiers={[foregroundStyle('primary')]}>{title}</SwiftUIText>
+        <Spacer />
+        {value ? (
+          <SwiftUIText modifiers={[foregroundStyle('secondary')]}>{value}</SwiftUIText>
+        ) : null}
+        <Image systemName="arrow.up.right" size={12} color={chevronColor} />
+      </HStack>
+    </Link>
   );
 }
 

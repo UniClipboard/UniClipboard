@@ -61,7 +61,8 @@
     "extensions": "扩展与权限",
     "privacy": "隐私",
     "diagnostics": "诊断日志",
-    "support": "支持"
+    "support": "支持",
+    "useOnDesktop": "在电脑使用"
   },
   "hub": {
     "clipboardSync": {
@@ -91,7 +92,8 @@
       "privacy": "匿名使用数据",
       "diagnostics": "录制并导出日志,用于反馈问题",
       "theme": "浅色、深色或跟随系统",
-      "language": "即时切换应用语言"
+      "language": "即时切换应用语言",
+      "useOnDesktop": "Windows、macOS 和 Linux 安装教程"
     }
   },
   "ios": {

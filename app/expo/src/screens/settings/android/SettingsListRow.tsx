@@ -35,6 +35,7 @@ import { SettingsLeadingIcon, type SettingsLeadingIconTone } from './SettingsLea
 const ICONS = {
   chevron: require('../../../assets/icons/chevron_right.xml'),
   expand: require('../../../assets/icons/expand_more.xml'),
+  openInNew: require('../../../assets/icons/open_in_new.xml'),
 };
 
 const ACTION_STYLE = { typography: 'labelLarge' } as const;
@@ -44,6 +45,7 @@ const PILL_SHAPE = Shape.RoundedCorner({
 
 export type SettingsListRowTrailing =
   | 'chevron'
+  | 'external'
   | 'none'
   | { action: string; chevron?: boolean }
   | { pill: string }
@@ -129,6 +131,10 @@ export const SettingsListRow = memo(function SettingsListRow({
       {trailing === 'chevron' ? (
         <ListItem.TrailingContent>
           <Icon source={ICONS.chevron} size={20} tint={colors.onSurfaceVariant} />
+        </ListItem.TrailingContent>
+      ) : trailing === 'external' ? (
+        <ListItem.TrailingContent>
+          <Icon source={ICONS.openInNew} size={20} tint={colors.onSurfaceVariant} />
         </ListItem.TrailingContent>
       ) : typeof trailing === 'object' && 'action' in trailing ? (
         <ListItem.TrailingContent>

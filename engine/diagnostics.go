@@ -47,7 +47,7 @@ func diagnosticKind(c *contentObj) DiagnosticContentKind {
 	var kind DiagnosticContentKind
 	for _, p := range c.parts {
 		k := DiagnosticContentKind("text")
-		if p.desc.Kind == PartFile {
+		if p.desc.Kind == PartFile || p.desc.MIME == MimeDirectory {
 			k = "files"
 		} else if len(p.desc.MIME) >= 6 && p.desc.MIME[:6] == "image/" {
 			k = "image"

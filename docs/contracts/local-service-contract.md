@@ -191,10 +191,13 @@ A launcher does not stop a service whose reported directory differs from its sel
 - `unicd` (standalone) ignores stdin. CLI commands borrow it and never stop it.
 - `unicd --desktop-owned` reserves stdin for an anonymous tray-lifetime pipe. Empty EOF, a read failure, a wrong marker, a truncated marker or extra bytes retire and cancel the service, including after abrupt parent death. Only the exact `unic-desktop-release-standalone-v1\n` message followed by EOF releases the exclusive owner. The lifecycle mutex changes the same non-retiring generation from `desktop` to `standalone`; Engine, PID, generation, directory and history remain unchanged. A retiring generation cannot be released. CLI commands borrow this generation and never stop it.
 - `unicd --cli-temporary` reserves stdin for the launcher's initial ownership pipe and lives while at least one lease exists.
-  Any other argument list exits with code 2.
+- The OS login entry uses internal `unicd --login ABSOLUTE_PROFILE_DIRECTORY`. It selects the default socket of the registered profile and uses the same transition lock as the other launchers until the service listens. It exits successfully when a persistent generation for that directory is already ready. It waits for a temporary or retiring generation within the startup budget. It does not stop that generation or a listener with an unknown identity.
+  An invalid argument list exits with code 2.
 
-Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. With no service, the tray starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a borrowed standalone generation.
+Both Desktop modes use the same tray service-acquisition policy. An existing same-profile standalone generation is borrowed without replacement or an owned-service handle. If no service is running and the profile's CLI login entry is enabled, Desktop starts a standalone generation so either login order has the same service lifetime. Otherwise Desktop starts a desktop-owned generation and retains its lifetime pipe. A live desktop-owned generation and a CLI-temporary generation are refused without stopping them. A retiring generation receives a bounded acquisition retry. GUI and quick-panel processes never own this service pipe. Explicit Desktop Quit never stops a standalone generation.
 The tray can release its owned generation when lightweight GUI closure ends Desktop integration. `Process.Detach(ctx)` writes the fixed marker once and closes its writer. It confirms release only through `GET /v1/service` reporting the original generation, PID and directory as non-retiring `standalone`. A repeated detach queries that original identity; it never writes a second marker. A timeout or lost response remains uncertain. It never authorizes a service stop, kill, replacement or retry against another generation. Cleanup after confirmed detach is a no-op for the released service; cleanup after an unconfirmed attempt refuses to stop or kill it. Independent service acquisition has no owner handle and never uses this protocol.
+
+If CLI login startup was enabled after the tray acquired its owned generation, the tray checks that registration under the transition lock on exit. It uses the same exclusive-owner release protocol to retain the service. If the registration cannot be inspected, a receipt from the login entry can confirm reuse of the exact current generation.
 
 A direct `unicd` start meets the exclusive profile lock. It does not take over active temporary clients.
 
@@ -377,6 +380,10 @@ Directory selection references, preparation, manifests, file-policy grouping, bo
 ### Directory submission and cancellation
 
 Exactly one of `snapshot` and `history_id` supplies content. A history source reference is prepared afresh; an immutable snapshot retains its stored bytes. `async=true` returns admission without waiting for preparation. Poll the existing submission endpoint for `phase` and `stage` (`scanning`, `preparing`, `processing`, `sending`, `complete`, or `failed`). Network completion still comes from the operation endpoint. Stages do not expose paths or filenames.
+
+`history_id` with a nonempty `device_ids` selection uses Engine `SendHistory`.
+The committed result and its send operation retain the source history ID.
+The request does not create a history item or rerun captured processors.
 
 `DELETE /v1/submissions/{request_id}` explicitly cancels a known admitted request, including the interval before Engine admission. Unknown IDs return not_found. Repeated cancellation is safe while the request is retained. Committed history is not rolled back. HTTP disconnection alone keeps the admitted request running. The host uses an independent per-request cancellation context; Engine `CommitRequest.CancelOnContext` opts into that lifetime without changing the default SDK caller-timeout behavior.
 

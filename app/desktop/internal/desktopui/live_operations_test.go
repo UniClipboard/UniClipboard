@@ -125,6 +125,9 @@ func TestLiveDeliverySectionRendersPerDeviceProgressAndReceipt(t *testing.T) {
 		})
 	}, 600, 400)
 	tester.Frame()
+	if err := tester.Click("正在传输到 1 台设备"); err != nil {
+		t.Fatal(err)
+	}
 	if !tester.HasText("MacBook Pro") || !tester.HasText("40%") {
 		t.Fatalf("expected per-device 40%% transfer item in delivery section, texts=%v", tester.Texts())
 	}

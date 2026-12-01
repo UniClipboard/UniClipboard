@@ -31,6 +31,7 @@ type DeliveryTargetItem struct {
 	Reason        string   // detailed error/discard explanation shown via hover tooltip
 	Retryable     bool
 	RetryDisabled bool
+	RetryBusy     bool
 	RetryLabel    string
 	RetryTarget   string
 }
@@ -57,6 +58,7 @@ type DeliveryCardProps struct {
 type DeliveryCardResult struct {
 	ui.Element
 	RetryTarget string
+	RetryItemID string
 	Open        bool
 }
 
@@ -179,6 +181,7 @@ func (k Kit) DeliveryCard(c *ui.Context, p DeliveryCardProps) DeliveryCardResult
 			for i, it := range p.Items {
 				if k.deliveryRow(c.Key(it.ID), i, it, p.Compact, border) {
 					res.RetryTarget = it.RetryTarget
+					res.RetryItemID = it.ID
 				}
 			}
 		})
@@ -424,11 +427,12 @@ func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compac
 				if retryText == "" {
 					retryText = "重试"
 				}
+				disabled := it.RetryDisabled || it.RetryBusy
 				btn := ui.ButtonBase(c.Key("retry")).Height(22).Padding(0, 7).Radius(6).Shrink(0).
-					Center().Disabled(it.RetryDisabled).
+					Center().Disabled(disabled).DimDisabled(false).Busy(it.RetryBusy).
 					Background(k.CardSurface()).Border(1, k.Color("border-button-default")).
 					Label(retryText + " " + it.Label)
-				if btn.Hovered() && !it.RetryDisabled {
+				if btn.Hovered() && !disabled {
 					btn.Background(k.Color("background-secondary-hover")).Border(1, k.Color("border-button-hover"))
 				}
 				fg := k.Color("text-primary")
@@ -437,11 +441,16 @@ func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compac
 				}
 				btn.Children(func() {
 					ui.Row(c.Key("rb")).Gap(3).AlignItems(ui.Center).Children(func() {
-						k.Icon(c.Key("ric"), IconRetry, 11).TextColor(fg)
+						if it.RetryBusy {
+							ui.Spinner(c.Key("ric")).Size(11, 11).Shrink(0).
+								TextColor(k.Color("accent-500")).AccessHidden(true)
+						} else {
+							k.Icon(c.Key("ric"), IconRetry, 11).TextColor(fg)
+						}
 						ui.Text(c.Key("rl"), retryText).FontSize(11).FontWeight(600).TextColor(fg).SingleLine()
 					})
 				})
-				if btn.Clicked() && !it.RetryDisabled {
+				if btn.Clicked() && !disabled {
 					retried = true
 				}
 			}

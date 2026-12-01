@@ -52,7 +52,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: e7e13dce5947eb3ff335676faa68274bdf602927
+verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Desktop configuration and received files
 
@@ -199,6 +199,8 @@ Each profile has at most one Update role and one native update window. The windo
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
 Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
+
+The grid and selected detail use available preview artwork as the full-card background. The list uses a compact preview.
 
 Image preview admission occurs before `HistoryContent` can open or materialize a
 response. Each UI process owns one slot through response close and decode completion.
@@ -409,6 +411,19 @@ Applying an Action result uses the local-only apply path and does not trigger a 
 Global sync, global file permission, backend policy, limits, and trust still apply.
 A network failure cannot undo the local clipboard write.
 
+## Send from Desktop history
+
+Send To and Retry send the existing history item to explicitly selected paired devices.
+Desktop expands All Devices to its paired device list, including offline devices.
+The service uses Engine `SendHistory` for submissions with both a history ID and a device selection.
+The transfer updates delivery status on the original item and does not create a new history item or rerun its processors.
+Directory references are prepared for the transfer. Stored snapshots are sent from their retained content.
+
+Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
+When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
+The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
+Desktop waits for service admission before requesting cancellation.
+
 ## File ownership
 
 The desktop host supplies `DataDir/inbox/file-cache` through `Options.CacheDir`.
@@ -523,6 +538,7 @@ The startup acceptance manifest binds the current source and executable hashes.
 ## Search reads
 
 The normal history window uses explicit service search, not filtering its loaded page.
+Escape clears the active query and filter tokens. When the field is empty, Escape closes an open filter menu or leaves the field. Focus returns to the narrow toolbar's search button or to the history region in the wide layout.
 Selected full content remains a separate bounded read. Search counts and content reads have independent cancellation and never share the desktop mutation queue.
 The real-data quick panel uses the same service query and catalogue with its existing phrase and tag-union semantics.
 The Quick Panel highlights the current filter suggestion across the full row with a BoardUI accent fill and on-accent text in both color schemes. The highlight follows arrow-key navigation.
@@ -608,9 +624,11 @@ allows the plugin to activate on the next service start.
 
 Device management uses one unified BoardUI presentation for live and preview data with user-facing "sync channel" terminology. The left canvas opens with a runtime sync-channel status strip that surfaces running, restarting, unavailable, and disabled channels plus pending-restart notices and jumps directly to Settings > Plugins (or a specific plugin detail). A global-sync-off warning banner offers one-click re-enablement. Pending banners distinguish brand-new device join requests from new-path requests on already-trusted devices, and external channels (`kind == "external"`) appear in their own section without device fingerprints.
 
-The right 380-DIP inspector manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), an 8-cell fingerprint grid, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`).
+The right 380-DIP inspector manages the selected item: the local device displays inline rename (`config.DeviceName`), the local `DeviceID` (never a fabricated pairing fingerprint), and a clickable channel status overview; a trusted device supports revision-checked inline rename (`PATCH /v1/peers/{id}`, clearing to revert to `reported_name`), a top inline pending-path approval card whose rejection removes only the pending binding via `DELETE /v1/bindings/{id}` without unpairing the device, per-path sync switches (`PATCH /v1/bindings/{id}`) and overflow actions (channel policy jump and confirmed path removal), a pairing cat and the full fingerprint, a batch pause/resume button shown only when two or more authorized paths exist, and confirmed device removal (`DELETE /v1/peers/{id}?revision=N`); external channels expose name/enable/auto-apply controls (`PATCH /v1/channels/{id}`) and revocation-aware confirmed removal (`DELETE /v1/channels/{id}?revision=N`).
 
-Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests. History detail renders a collapsible delivery summary strip with a segmented micro-bar and fixed-height target rows (`desktopkit.DeliveryCard`) for active operations—distinguishing devices and external channels, surfacing bottom-edge hairline progress, hover-tooltip failure details, and inline per-device retry without vertical layout shift—showing persisted backend outcomes when the live operation is unavailable and a compact overall sync-state strip when no backend outcomes are stored.
+Device invitation and connection tasks select a running peer-sessions channel (hiding the selector when only one channel is running, and replacing the form with plugin-settings guidance when zero are running). External-channel and unsupported object-store types do not enter device pairing. Opening the pairing sheet snapshots existing pending revisions so inline approval switches only for matching new or updated requests.
+
+History detail shows a collapsed delivery summary by default. Live operations show device and external-channel rows with progress, failure details and eligible retry actions. When the live operation is unavailable, the view uses stored backend outcomes or the overall sync state. See [delivery status and disclosure](overview.md#live-desktop-composition).
 
 The device list offers **Refresh Status** for all devices. The selected device offers **Check Connection** where it supports that operation. A binding can show the connection state, transport category, measured round-trip time and last check time when the backend supplies them. On macOS, the active tray also notifies the service when the system wakes. See [device connection refresh](identity-and-trust.md#device-connection-refresh).
 

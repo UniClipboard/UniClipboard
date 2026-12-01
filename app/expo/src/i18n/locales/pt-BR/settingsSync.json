@@ -559,7 +559,7 @@
     "fingerprint": "Impressão digital de pareamento: {{value}}",
     "fingerprintLabel": "Impressão digital de pareamento",
     "cat": {
-      "verifyPrompt": "Confirme se o gato é igual ao da outra tela",
+      "verifyPrompt": "Compare os 8 grupos da impressão digital nos dois dispositivos",
       "trustedTitle": "Traços do gato do dispositivo",
       "scanVerify": "Escanear para verificar",
       "scanHint": "Escaneie o código QR de verificação no outro dispositivo",
@@ -579,7 +579,8 @@
       "eyes": { "0": "Olhos abertos", "1": "Olhos semicerrados", "2": "Olhos fechados", "3": "Piscadela" },
       "mouth": { "0": "Sorriso", "1": "Boca aberta", "2": "Língua de fora", "3": "Boca reta" },
       "tail": { "0": "Cauda erguida", "1": "Cauda reta", "2": "Cauda enrolada", "3": "Cauda curta" },
-      "accessory": { "0": "Sem acessório", "1": "Sino", "2": "Cachecol", "3": "Gravata borboleta" }
+      "accessory": { "0": "Sem acessório", "1": "Sino", "2": "Cachecol", "3": "Gravata borboleta" },
+      "coat": { "0": "Preto sólido", "1": "Laranja tigrado", "2": "Preto e branco", "3": "Tricolor", "4": "Prateado tigrado", "5": "Creme", "6": "Escama de tartaruga", "7": "Colorpoint" }
     },
     "review": "Verificar",
     "trusted": "Dispositivos pareados",

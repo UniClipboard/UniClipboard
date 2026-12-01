@@ -2459,7 +2459,7 @@ func (d *viewState) pendingDetail(c *ui.Context, k desktopkit.Kit, id string) {
 			ui.Column(c.Key("fp-box")).Padding(11).Radius(12).Gap(8).Background(deviceInspectorCardBg(k)).
 				Border(1, deviceCardBorder(k)).Children(func() {
 				d.fingerprintVisualPanel(c.Key("fp-vis"), k, "pending-"+id, p.fingerprint, true, fpVisualApproval)
-				k.Text(c, d.tr("仅当对方屏幕上显示一致的小猫或完整 8 组指纹时，才点击接受。"), footnote)
+				k.Text(c, d.tr("仅当对方屏幕上显示完全相同的 8 组指纹时，才点击接受。"), footnote)
 			})
 		})
 

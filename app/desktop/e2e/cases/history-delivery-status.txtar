@@ -1,0 +1,8 @@
+# Case: History delivery status
+# Mode: process
+# Purpose: Exercise the Desktop operations client and history delivery disclosure with a deterministic local API response.
+# Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+# Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+# Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
+
+acceptance desktopui history-delivery-status

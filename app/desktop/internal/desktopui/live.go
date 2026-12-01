@@ -136,7 +136,9 @@ type liveState struct {
 	stopServiceAndQuit                         func(done func(error))
 	stoppingService                            bool
 	sendCancel                                 context.CancelFunc
-	sendStage                                  string
+	sendRequest                                engine.RequestID
+	sendStage, sendRetryItem                   string
+	sendCancelling                             bool
 	queryOverride                              func() engine.HistorySearchQuery
 	appliedSerial, contentSerial               uint64
 	resultEpoch                                uint64
@@ -169,6 +171,7 @@ type liveState struct {
 	activeReceives                               []engine.Operation
 	discardedReceives                            map[string]struct{}
 	opsByHistory                                 map[string]engine.Operation
+	retryTargets                                 map[engine.RequestID]historyRetry
 	recovery                                     chan struct{}
 	searchSlots                                  chan struct{}
 	connected, loaded, loading, busy, detailBusy bool

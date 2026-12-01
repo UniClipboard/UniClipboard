@@ -190,10 +190,7 @@ func (d *viewState) tagMenu(ids []string) []desktopkit.MenuEntry {
 		}
 	}
 	if single != nil {
-		out = append(out, desktopkit.MenuEntry{ID: "show", Label: d.tr("显示条目"), Icon: desktopkit.IconSearch})
-	}
-	if single != nil && !single.builtin {
-		out = append(out, desktopkit.MenuSeparator("colors"))
+		out = append(out, desktopkit.MenuEntry{ID: "show", Label: d.tr("显示条目"), Icon: desktopkit.IconSearch}, desktopkit.MenuSeparator("colors"))
 		for _, v := range [][2]string{{"orange", "橙色"}, {"blue", "蓝色"}, {"green", "绿色"}, {"purple", "紫色"}, {"gray", "灰色"}} {
 			out = append(out, desktopkit.MenuEntry{ID: "color:" + v[0], Label: d.tr(v[1]), Swatch: desktopkit.TagColor(v[0]), Checked: single.color == desktopkit.TagColor(v[0]), Disabled: d.live != nil && d.live.showBusy()})
 		}
@@ -224,9 +221,7 @@ func (d *viewState) tagAction(action string, ids []string) {
 	case strings.HasPrefix(action, "merge:"):
 		d.removeTags(ids, strings.TrimPrefix(action, "merge:"))
 	case strings.HasPrefix(action, "color:") && len(ids) == 1:
-		if tag := d.tagByID(ids[0]); tag != nil && !tag.builtin {
-			d.setTagColor(tag.id, desktopkit.TagColor(strings.TrimPrefix(action, "color:")))
-		}
+		d.setTagColor(ids[0], desktopkit.TagColor(strings.TrimPrefix(action, "color:")))
 	}
 }
 func (d *viewState) submitTagEdit() {
@@ -445,47 +440,42 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 						d.tagAction(action, menuIDs)
 					})
 					row.Children(func() {
-						// Leading swatch: clickable color picker for custom tags, static dot for built-in types.
-						if !t.builtin && (d.live == nil || !d.live.busy) {
-							sw := ui.ButtonBase(c.Key("swatch")).Label(d.tr("修改颜色")+" #"+d.tagLabel(id)).
-								Size(22, 22).Radius(11).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
-							if sw.Hovered() || m.colorPop == id {
-								sw.Border(1.5, k.Color("border-button-hover"))
-							}
-							sw.Children(func() {
-								ui.Box(c).Size(9, 9).Radius(4.5).Background(k.SwatchColor(t.color))
-							})
-							if sw.Clicked() {
-								if m.colorPop == id {
-									m.colorPop = ""
-								} else {
-									m.colorPop = id
-								}
-							}
+						busy := d.live != nil && d.live.busy
+						showBusy := d.live != nil && d.live.showBusy()
+						sw := ui.ButtonBase(c.Key("swatch")).Label(d.tr("修改颜色")+" #"+d.tagLabel(id)).Disabled(showBusy).
+							Size(22, 22).Radius(11).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
+						if sw.Hovered() || m.colorPop == id {
+							sw.Border(1.5, k.Color("border-button-hover"))
+						}
+						sw.Children(func() {
+							ui.Box(c).Size(9, 9).Radius(4.5).Background(k.SwatchColor(t.color))
+						})
+						if sw.Clicked() && !busy {
 							if m.colorPop == id {
-								ui.Row(c.Key("color-pop")).Gap(2).Padding(2, 4).Radius(999).AlignItems(ui.Center).Shrink(0).
-									Background(k.Color("background-primary-default")).
-									Border(1, k.Color("separator-border")).Children(func() {
-									for _, v := range palette {
-										col := desktopkit.TagColor(v[0])
-										cb := ui.ButtonBase(c.Key("cp-"+v[0])).Label(d.tr(v[1])).Size(20, 20).Radius(10).
-											Justify(ui.Center).AlignItems(ui.Center)
-										if t.color == col {
-											cb.Border(1.5, k.Color("text-primary"))
-										}
-										cb.Children(func() {
-											ui.Box(c).Size(9, 9).Radius(4.5).Background(k.SwatchColor(col))
-										})
-										if cb.Clicked() {
-											d.setTagColor(id, col)
-											m.colorPop = ""
-										}
-									}
-								})
+								m.colorPop = ""
+							} else {
+								m.colorPop = id
 							}
-						} else {
-							ui.Row(c.Key("swatch-static")).Size(22, 22).Justify(ui.Center).AlignItems(ui.Center).Shrink(0).Children(func() {
-								ui.Box(c).Size(9, 9).Radius(4.5).Background(k.SwatchColor(t.color))
+						}
+						if m.colorPop == id {
+							ui.Row(c.Key("color-pop")).Gap(2).Padding(2, 4).Radius(999).AlignItems(ui.Center).Shrink(0).
+								Background(k.Color("background-primary-default")).
+								Border(1, k.Color("separator-border")).Children(func() {
+								for _, v := range palette {
+									col := desktopkit.TagColor(v[0])
+									cb := ui.ButtonBase(c.Key("cp-"+v[0])).Label(d.tr(v[1])).Disabled(showBusy).Size(20, 20).Radius(10).
+										Justify(ui.Center).AlignItems(ui.Center)
+									if t.color == col {
+										cb.Border(1.5, k.Color("text-primary"))
+									}
+									cb.Children(func() {
+										ui.Box(c).Size(9, 9).Radius(4.5).Background(k.SwatchColor(col))
+									})
+									if cb.Clicked() && !busy {
+										d.setTagColor(id, col)
+										m.colorPop = ""
+									}
+								}
 							})
 						}
 
@@ -643,7 +633,7 @@ func (d *viewState) setTagSidebar(id string, visible bool) {
 
 func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
 	tag := d.tagByID(id)
-	if tag == nil || tag.builtin {
+	if tag == nil || d.live != nil && d.live.busy {
 		return
 	}
 	if d.live == nil {
@@ -656,5 +646,9 @@ func (d *viewState) setTagColor(id string, color desktopkit.TagColor) {
 		cfg.Desktop.TagColors = map[string]string{}
 	}
 	cfg.Desktop.TagColors[tagColorKey(id)] = string(color)
-	d.saveLiveConfig(cfg)
+	d.saveLiveConfigThen(cfg, func() {
+		if tag := d.tagByID(id); tag != nil {
+			tag.color = desktopkit.TagColor(d.live.config.Config.Desktop.TagColors[tagColorKey(id)])
+		}
+	})
 }

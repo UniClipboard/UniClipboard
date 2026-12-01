@@ -17,9 +17,11 @@ Retries use its original source and identities. A new run cannot reuse another
 run's reservation.
 
 For CLI reuse, verify the GitHub build tag, exact manifests, native acceptance,
-macOS signing and shared target-selected sources. A shared source mismatch
-requires a new CLI build and preserves the previous immutable assets. The
-Desktop matrix repeats package and compatibility checks during staging.
+and macOS signing. Compare each target's recorded source hashes with the
+repository inputs of `unic` and `unicd` from the selected source. Any changed,
+added, or removed input requires a new CLI build and preserves the previous
+immutable assets. The Desktop matrix repeats package and shared source
+compatibility checks during staging.
 
 Stage the exact CLI build record before either product publishes a new Alpha build. Desktop construction can run while the build record is staged. Serialize record staging to reject builds with conflicting bytes. CLI publication and channel verification use npm. Desktop publication and promotion use the locked CLI artifact identity, the Desktop catalogue and the Desktop delivery evidence. Each product can publish while the other product is pending or failed. A failed-jobs rerun reuses the other product’s success. The joint result reports both outcomes. Serialize npm mutations in the CLI writer group and preserve the Desktop channel revision check.
 

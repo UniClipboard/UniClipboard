@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -37,6 +38,30 @@ func scenarioToolbarAlignment(t *testing.T) {
 			}
 		}
 	}()
+	// The inline editor can become too narrow when the heading, grid slider,
+	// and caption buttons all share the toolbar. Typing must leave space to edit.
+	t.Run("inline-search-with-caption-controls", func(t *testing.T) {
+		d := newDemo("history", "light")
+		d.layout = "grid"
+		attachWindowsControls(d)
+		tt := ui.NewTesterWith(d.view, 1080, 600, ui.TesterOptions{})
+		modifier := ui.Ctrl
+		if runtime.GOOS == "darwin" {
+			modifier = ui.Cmd
+		}
+		tt.Key(modifier, ui.KeyF)
+		tt.Advance(350 * time.Millisecond)
+		query := "HTTP 服务示例"
+		tt.Type(query)
+		proof.Capture(t, tt)
+		input, ok := tt.AccessByRole(ui.RoleComboBox, "搜索历史")
+		results["inline-search-with-caption-controls"] = map[string]ui.Rect{"input": input.Bounds}
+		if !ok || input.Bounds.W < 120 || d.query != query {
+			t.Errorf("inline search after typing: input=%+v query=%q", input.Bounds, d.query)
+		}
+		assertToolbarNoOverlap(t, tt, "工具栏", 1080)
+	})
+
 	for _, width := range []int{600, 800, 1100, 1440} {
 		height := 480
 		if width == 1100 {

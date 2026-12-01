@@ -1,10 +1,15 @@
-name: iOS Store candidate
+name: iOS release
 
 on:
   workflow_dispatch:
     inputs:
+      channel:
+        description: Release channel for GitHub Release
+        type: choice
+        options: [alpha, stable]
+        default: alpha
       publish:
-        description: Upload the IPA and localized What to Test notes to TestFlight
+        description: Upload to TestFlight and publish the IPA to GitHub Releases
         type: boolean
         default: false
       expected_source:
@@ -258,4 +263,42 @@ jobs:
         with:
           name: testflight-notes-${{ needs.build.outputs.source_sha }}-attempt-${{ github.run_attempt }}
           path: ${{ runner.temp }}/testflight-notes.json
+          if-no-files-found: error
+
+  deliver:
+    name: Publish GitHub Release
+    needs: [build, testflight-notes]
+    if: inputs.publish
+    runs-on: ubuntu-24.04
+    environment: Production
+    permissions:
+      contents: write
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.build.outputs.source_sha }}
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-ios-candidate
+          path: dist/candidate
+      - name: Verify candidate checksums
+        run: (cd dist/candidate && sha256sum -c SHA256SUMS)
+      - name: Publish signed IPA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          python3 -B tools/release/ios_release.py \
+            --candidate dist/candidate/candidate.json \
+            --receipt dist/github-receipt.json \
+            --channel "$CHANNEL"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mobile-ios-delivery-receipt-attempt-${{ github.run_attempt }}
+          path: dist/github-receipt.json
           if-no-files-found: error

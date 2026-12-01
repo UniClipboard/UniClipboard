@@ -72,6 +72,8 @@ interface EngineStoreState {
   // Live Engine collections
   records: ClipboardItem[];
   rawHistory: HistoryItem[];
+  startupHistoryReady: boolean;
+  startupTelemetryEpoch: number;
   availableTags: string[];
   actions: ActionInfo[];
   devices: EngineDevice[];
@@ -193,6 +195,22 @@ let coalesceTimer: ReturnType<typeof setTimeout> | null = null;
 let historyRequestSeq = 0;
 let deviceRequestSeq = 0;
 let reopenRequestSeq = 0;
+let startupHomeFocused = false;
+let startupHomePresented = false;
+
+export function setStartupHomeFocused(focused: boolean) {
+  startupHomeFocused = focused;
+}
+
+export function recordStartupHomeReady() {
+  startupHomePresented = true;
+  unicEngineNative.recordStartup("");
+}
+
+function isUnfilteredHomeHistory(state: EngineStoreState) {
+  return state.queryText.trim() === "" && state.queryTags.length === 0 && state.queryKinds.length === 0 &&
+    state.queryDateFilter === "all" && state.querySourceFilter === "all";
+}
 
 function clearNativeListeners() {
   if (coalesceTimer !== null) {
@@ -453,8 +471,20 @@ async function startLiveEngineAndSubscribe(
   const subResync = unicEngineNative.addResyncListener((reason) => {
     void get().refreshAll(reason === "reopened" ? reason : undefined);
   });
+  let wasBackgrounded = false;
   const subAppState = AppState.addEventListener("change", (state) => {
-    if (state === "active") void get().refreshAll();
+    if (state === "background") wasBackgrounded = true;
+    if (state !== "active") return;
+    const current = get();
+    if (wasBackgrounded && startupHomeFocused && startupHomePresented &&
+        current.bootStage === "main" && isUnfilteredHomeHistory(current)) {
+      // A cached page from before suspension cannot make a new launch ready.
+      historyRequestSeq++;
+      unicEngineNative.beginStartupResume();
+      set({ startupHistoryReady: false, startupTelemetryEpoch: current.startupTelemetryEpoch + 1 });
+    }
+    wasBackgrounded = false;
+    void current.refreshAll();
   });
   const subClipboard = unicEngineNative.addClipboardChangedListener((payload) => {
     if (get().automaticCapture && get().bootStage === "main") {
@@ -505,6 +535,8 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
 
   records: [],
   rawHistory: [],
+  startupHistoryReady: false,
+  startupTelemetryEpoch: 0,
   availableTags: [],
   actions: [],
   devices: [],
@@ -537,21 +569,25 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     set({ mode: "live", bootStage: "loading", lastError: null });
     try {
       const setupState = await unicEngineNative.openSetupFlow();
+      if (!setupState.complete) unicEngineNative.recordStartup("setup");
       const det = await unicEngineNative.detectSetupSource("");
       if (setupState.complete) {
         set({ setupState, sourceDetection: det });
         try {
           await startLiveEngineAndSubscribe(set, get);
         } catch (engineErr) {
+          const error = parseEngineError(engineErr);
+          unicEngineNative.recordStartup("", error.code);
           set({
             bootStage: "main",
-            lastError: parseEngineError(engineErr),
+            lastError: error,
           });
         }
         return;
       }
 
       if (det.status === "found" || det.status === "invalid") {
+        unicEngineNative.recordStartup("migration");
         set({
           setupEntryMode: "first-install",
           bootStage: "setup",
@@ -570,11 +606,13 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
         setupViewState: "w-clean",
       });
     } catch (err) {
+      const error = parseEngineError(err);
+      unicEngineNative.recordStartup("", error.code);
       set({
         bootStage: "setup",
         setupViewState: "r-failed",
-        lastError: parseEngineError(err),
-        migrationErrorMessage: parseEngineError(err).message,
+        lastError: error,
+        migrationErrorMessage: error.message,
       });
     }
   },
@@ -625,6 +663,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   setSetupViewState: (setupViewState) => set({ setupViewState }),
 
   startMigration: async (passphrase) => {
+    unicEngineNative.recordStartup("migration");
     const suppliedPassphrase = typeof passphrase === "string" && passphrase.length > 0;
     let active = true;
     const subProg = unicEngineNative.addMigrationProgressListener((progress) => {
@@ -718,7 +757,9 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     try {
       await startLiveEngineAndSubscribe(set, get, "onboarding");
     } catch (err) {
-      set({ lastError: parseEngineError(err) });
+      const error = parseEngineError(err);
+      unicEngineNative.recordStartup("", error.code);
+      set({ lastError: error });
       throw err;
     } finally {
       set({ busy: false });
@@ -739,6 +780,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       }
     } catch (err) {
       const e = parseEngineError(err);
+      unicEngineNative.recordStartup("", e.code);
       set({
         lastError: e,
         setupViewState: "r-failed",
@@ -802,6 +844,8 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     const reqSeq = ++historyRequestSeq;
     const state = get();
     const plan = buildHistoryQueryPlan(state);
+    const isHomePage = isUnfilteredHomeHistory(state);
+    if (isHomePage && !state.startupHistoryReady) unicEngineNative.recordStartup("history");
     try {
       let items: HistoryItem[] = [];
       let nextCursor: string | null = null;
@@ -849,6 +893,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       set({
         rawHistory: items,
         records,
+        startupHistoryReady: get().startupHistoryReady || isHomePage,
         availableTags: tags,
         nextCursor,
         hasMore: Boolean(nextCursor),
@@ -857,7 +902,9 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       });
     } catch (err) {
       if (reqSeq !== historyRequestSeq) return;
-      set({ lastError: parseEngineError(err), loadingMore: false });
+      const error = parseEngineError(err);
+      if (isHomePage && !get().startupHistoryReady) unicEngineNative.recordStartup("", error.code);
+      set({ lastError: error, loadingMore: false });
     }
   },
 

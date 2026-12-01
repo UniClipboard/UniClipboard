@@ -35,6 +35,25 @@
       kpiReclaimSub: "fg-close-reclaim ratio",
       kpiNotRun: "NOT_RUN Boundaries",
       kpiNotRunSub: "Explicit coverage exclusions",
+      startupTitle: "Desktop cold start with 10,000 history entries",
+      startupSub: "Time from launcher start to the first stored history row in the visible main window",
+      colStartupRounds: "Samples",
+      colStartupStatus: "Status",
+      startupStagesTitle: "Desktop startup stages",
+      colStartupStage: "Stage",
+      startupStageLabels: [
+        "Launcher to tray role entry",
+        "Tray native runtime initialization",
+        "Tray readiness to service startup",
+        "Service startup and readiness",
+        "Tray work before requesting the main window",
+        "Main window initialization",
+        "Initial status and history revision reads",
+        "First history page query",
+        "Row projection and auxiliary metadata reads",
+        "Main thread applies the history page",
+        "History row becomes observable"
+      ],
       footprintTitle: "Cross-Platform Lifecycle Footprint (MiB)",
       footprintSub: "Hover bars for exact primary OS metric values",
       alertsTitle: "Active Leak & Regression Alerts",
@@ -124,6 +143,25 @@
       kpiReclaimSub: "fg-close-reclaim 回收比例",
       kpiNotRun: "NOT_RUN 边界",
       kpiNotRunSub: "明确未覆盖的测试项",
+      startupTitle: "1 万条历史记录下的桌面冷启动",
+      startupSub: "从启动程序开始到主窗口显示首条已存储历史记录",
+      colStartupRounds: "样本数",
+      colStartupStatus: "状态",
+      startupStagesTitle: "桌面启动各阶段",
+      colStartupStage: "阶段",
+      startupStageLabels: [
+        "启动器到进入托盘角色",
+        "托盘原生运行时初始化",
+        "托盘就绪到开始启动服务",
+        "本机服务启动与就绪确认",
+        "托盘准备打开主窗口",
+        "主窗口初始化",
+        "读取服务状态与历史修订",
+        "查询首批历史",
+        "整理历史条目与读取辅助信息",
+        "主线程应用历史结果",
+        "确认历史条目可见"
+      ],
       footprintTitle: "跨平台各阶段内存占用 (MiB)",
       footprintSub: "悬停柱状图查看对应 OS 主指标精确数值",
       alertsTitle: "泄漏与回归告警",
@@ -788,6 +826,64 @@
       kpis.appendChild(card);
     });
     root.appendChild(kpis);
+
+    var startups = reps.map(function (r) {
+      var s = findScenario(r, "fg-startup", ds, state.track);
+      return s ? { report: r, scenario: s } : null;
+    }).filter(Boolean);
+    if (startups.length > 0) {
+      var startupCard = el("div", "card");
+      var startupHead = el("div", "card-head");
+      startupHead.appendChild(el("h2", "card-title", t("startupTitle")));
+      startupHead.appendChild(el("span", "card-sub", t("startupSub")));
+      startupCard.appendChild(startupHead);
+      startupCard.appendChild(buildTable(
+        [{ label: t("colPlatform") }, { label: t("colStartupStatus") }, { label: t("colStartupRounds"), num: true }, { label: "P50", num: true }, { label: "P95", num: true }, { label: "Max", num: true }],
+        startups.map(function (entry) {
+          var scenario = entry.scenario;
+          var latency = (scenario.latencies || {}).launch_to_home_ready_ms;
+          return [
+            el("strong", "", entry.report.label),
+            scenario.error ? scenario.status + " · " + scenario.error : scenario.status,
+            latency ? String(latency.count) : "0",
+            formatMs(latency ? latency.p50_ms : null),
+            formatMs(latency ? latency.p95_ms : null),
+            formatMs(latency ? latency.max_ms : null)
+          ];
+        })
+      ));
+      root.appendChild(startupCard);
+
+      var stageKeys = [
+        "launch_to_tray_entry_ms", "tray_entry_to_native_ready_ms", "tray_ready_to_service_start_ms",
+        "service_start_to_ready_ms", "service_ready_to_gui_request_ms",
+        "gui_request_to_history_start_ms", "history_start_to_query_ms", "history_query_ms",
+        "history_query_to_metadata_ready_ms", "metadata_ready_to_history_applied_ms", "history_applied_to_visible_ms"
+      ];
+      var rows = [];
+      startups.forEach(function (entry) {
+        stageKeys.forEach(function (key, index) {
+          var latency = (entry.scenario.latencies || {})[key];
+          if (latency) {
+            rows.push([
+              entry.report.label, t("startupStageLabels")[index], String(latency.count),
+              formatMs(latency.p50_ms), formatMs(latency.p95_ms), formatMs(latency.max_ms)
+            ]);
+          }
+        });
+      });
+      if (rows.length > 0) {
+        var stagesCard = el("div", "card");
+        var stagesHead = el("div", "card-head");
+        stagesHead.appendChild(el("h2", "card-title", t("startupStagesTitle")));
+        stagesCard.appendChild(stagesHead);
+        stagesCard.appendChild(buildTable(
+          [{ label: t("colPlatform") }, { label: t("colStartupStage") }, { label: t("colStartupRounds"), num: true }, { label: "P50", num: true }, { label: "P95", num: true }, { label: "Max", num: true }],
+          rows
+        ));
+        root.appendChild(stagesCard);
+      }
+    }
 
     var chartCard = el("div", "card");
     var head = el("div", "card-head");

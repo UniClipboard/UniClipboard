@@ -1,10 +1,13 @@
 package e2e
 
 import (
+	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +18,7 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -94,8 +98,11 @@ func scenarioDesktopProcesses(t *testing.T) {
 		if race {
 			args = append(args, "-race")
 		}
-		if name == "unic-desktop" {
+		switch name {
+		case "unic-desktop":
 			args = append(args, "-tags", "desktop_e2e")
+		case "unicd":
+			args = append(args, "-tags", "unic_e2e")
 		}
 		args = append(args, "-o", filepath.Join(bin, name+suffix))
 		pkg := "./app/service/cmd/" + name
@@ -111,7 +118,8 @@ func scenarioDesktopProcesses(t *testing.T) {
 		binaries[name] = hash(t, filepath.Join(bin, name+suffix))
 	}
 	receipt["binary_sha256"] = binaries
-	homes := []string{filepath.Join(base, "external"), filepath.Join(base, "owned"), filepath.Join(base, "foreign"), filepath.Join(base, "fresh")}
+	startupLogsHome := filepath.Join(base, "startup-logs")
+	homes := []string{filepath.Join(base, "external"), filepath.Join(base, "owned"), filepath.Join(base, "foreign"), filepath.Join(base, "fresh"), startupLogsHome}
 	envFor := func(home string) []string {
 		env := []string{}
 		for _, entry := range os.Environ() {
@@ -120,6 +128,9 @@ func scenarioDesktopProcesses(t *testing.T) {
 			}
 		}
 		discovery := filepath.Join(base, "discovery")
+		if home == startupLogsHome {
+			env = append(env, "UNIC_E2E_START_DELAY_MS=4000")
+		}
 		return append(env, "UNIC_HOME="+home, "UNIC_SOCK="+filepath.Join(home, "unic.sock"), "UNIC_DESKTOP_E2E_PROFILE="+home, "MYGO_AUTOMATION=", "UNIC_DESKTOP_E2E_PROCESS_FIXTURE=1", "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1", "HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"), "LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"), "XDG_DATA_HOME="+filepath.Join(discovery, "data"))
 	}
 	run := func(home, name string, args ...string) ([]byte, error) {
@@ -261,6 +272,39 @@ func scenarioDesktopProcesses(t *testing.T) {
 			cancel()
 		}
 	}
+	func() {
+		release, err := servicelaunch.Lock(startupLogsHome)
+		must(t, err)
+		defer func() {
+			if release != nil {
+				release()
+			}
+		}()
+		must(t, os.WriteFile(filepath.Join(startupLogsHome, "desktop-daemon.log"), []byte("startup-diagnostics-private-canary"), 0600))
+		launch(startupLogsHome, "unic-desktop", "--role", "tray")
+		tray := waitRole(startupLogsHome, "tray")
+		eventually(t, func() bool { return startupLogHas(startupLogsHome, "tray", "transition_lock", "started") })
+		locked := filepath.Join(private, "startup-lock.zip")
+		success(startupLogsHome, "unic", "dev", "logs", "export", "--output", locked)
+		receipt["startup_lock_export"] = verifyStartupArchive(t, locked, startupLogsHome, "tray", "transition_lock", "started", "succeeded", "offline")
+		release()
+		release = nil
+		eventually(t, func() bool {
+			return startupLogHas(startupLogsHome, "unicd", "daemon_config", "started") &&
+				startupLogHas(startupLogsHome, "tray", "service_ready", "started")
+		})
+		pending := filepath.Join(private, "startup-service.zip")
+		success(startupLogsHome, "unic", "dev", "logs", "export", "--output", pending)
+		receipt["startup_wait_export"] = verifyStartupArchive(t, pending, startupLogsHome, "tray", "service_ready", "started", "succeeded", "offline")
+		service(startupLogsHome)
+		eventually(t, func() bool { return startupLogHas(startupLogsHome, "tray", "service_ready", "succeeded") })
+		ready := filepath.Join(private, "startup-ready.zip")
+		success(startupLogsHome, "unic", "dev", "logs", "export", "--output", ready)
+		receipt["startup_ready_export"] = verifyStartupArchive(t, ready, startupLogsHome, "tray", "service_ready", "succeeded", "failed", "live")
+		must(t, command(startupLogsHome, "tray", "quit", nil))
+		waitGone(startupLogsHome, "tray", tray.PID)
+		checks = append(checks, "diagnostic exports distinguish a held startup lock from delayed daemon readiness and match SHA-256 before and after service startup")
+	}()
 	freshHome := homes[3]
 	launch(freshHome, "unic-desktop")
 	freshTray := waitRole(freshHome, "tray")
@@ -619,6 +663,91 @@ func scenarioDesktopProcesses(t *testing.T) {
 	receipt["setup_migration"] = "NOT_RUN in this process scenario; separate canonical first-install-setup and native setup cases"
 	receipt["shortcut_permission_failure"] = "NOT_RUN in this process scenario; requires explicit fixture/native failure injection"
 	receipt["service_restart"] = "PASS: real owned unicd crash and replacement"
+}
+
+type startupEvent struct {
+	Message    string `json:"msg"`
+	Role       string `json:"role"`
+	Phase      string `json:"phase"`
+	Result     string `json:"result"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
+func startupEventMatch(data []byte, role, phase, result string) (startupEvent, bool) {
+	for line := range bytes.SplitSeq(data, []byte("\n")) {
+		var event startupEvent
+		if json.Unmarshal(line, &event) == nil && event.Message == "desktop.startup" &&
+			event.Role == role && event.Phase == phase && event.Result == result {
+			return event, true
+		}
+	}
+	return startupEvent{}, false
+}
+
+func startupLogHas(home, role, phase, result string) bool {
+	files, _ := filepath.Glob(filepath.Join(home, "logs", "segment-*.jsonl"))
+	for _, path := range files {
+		data, _ := os.ReadFile(path)
+		if _, ok := startupEventMatch(data, role, phase, result); ok {
+			return true
+		}
+	}
+	return false
+}
+
+func verifyStartupArchive(t *testing.T, path, home, role, phase, result, forbidden, snapshot string) map[string]any {
+	t.Helper()
+	archive, err := zip.OpenReader(path)
+	must(t, err)
+	defer func() { must(t, archive.Close()) }()
+	read := func(name string) []byte {
+		file, err := archive.Open(name)
+		must(t, err)
+		defer func() { must(t, file.Close()) }()
+		data, err := io.ReadAll(file)
+		must(t, err)
+		return data
+	}
+	var manifest struct {
+		Snapshot string `json:"service_snapshot"`
+		Files    []struct {
+			Name   string `json:"name"`
+			Bytes  int    `json:"bytes"`
+			SHA256 string `json:"sha256"`
+		} `json:"files"`
+	}
+	must(t, json.Unmarshal(read("manifest.json"), &manifest))
+	if manifest.Snapshot != snapshot || len(archive.File) != len(manifest.Files)+1 {
+		t.Fatalf("invalid snapshot or unexpected ZIP members: %s (%s)", path, manifest.Snapshot)
+	}
+	var found bool
+	var match startupEvent
+	for _, entry := range manifest.Files {
+		if !strings.HasPrefix(entry.Name, "logs/engine/segment-") {
+			t.Fatalf("unexpected manifest member %s", entry.Name)
+		}
+		data := read(entry.Name)
+		checksum := fmt.Sprintf("%x", sha256.Sum256(data))
+		if entry.Bytes != len(data) || entry.SHA256 != checksum {
+			t.Fatalf("invalid manifest checksum for %s", entry.Name)
+		}
+		if bytes.Contains(data, []byte(home)) || bytes.Contains(data, []byte("startup-diagnostics-private-canary")) {
+			t.Fatal("profile path or raw daemon log appeared in the archive")
+		}
+		if _, ok := startupEventMatch(data, role, phase, forbidden); ok {
+			t.Fatalf("unexpected startup result %s %s %s", role, phase, forbidden)
+		}
+		if event, ok := startupEventMatch(data, role, phase, result); ok {
+			found, match = true, event
+		}
+	}
+	if !found {
+		t.Fatal("expected startup event did not appear in the diagnostic archive")
+	}
+	if result == "succeeded" && match.DurationMs < 1000 {
+		t.Fatalf("readiness duration does not include the injected delay: %+v", match)
+	}
+	return map[string]any{"snapshot": snapshot, "role": role, "phase": phase, "result": result, "duration_ms": match.DurationMs, "checksums_verified": true}
 }
 
 // Updated failure inventory lives in cases/desktop-lightweight-close.txtar.

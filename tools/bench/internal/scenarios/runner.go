@@ -24,6 +24,9 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	if len(opts.Suite) == 0 {
 		opts.Suite = AllScenarioIDs()
 	}
+	if err := configureStartupScenario(&opts); err != nil {
+		return nil, err
+	}
 	if opts.Repetitions < 1 {
 		opts.Repetitions = 1
 	}
@@ -269,6 +272,9 @@ func (r *runner) executeScenario(ctx context.Context, id string) ([]report.Scena
 			out = append(out, r.runQpLifecycleOnce(ctx, TrackInteractive, ds))
 		}
 		return out, nil
+
+	case ScenarioFgStartup:
+		return []report.ScenarioResult{r.runFgStartup(ctx)}, nil
 
 	default:
 		return nil, fmt.Errorf("unsupported scenario %q", id)

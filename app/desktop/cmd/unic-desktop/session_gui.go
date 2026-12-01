@@ -21,6 +21,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 type desktopRuntime struct {
@@ -41,9 +42,11 @@ type desktopSession struct {
 	settings              *config.Manager
 	flow                  *setupflow.Flow
 	dir                   string
+	startup               *desktopStartupClient
 	setup                 *setupui.Screen
 	runtime               *desktopRuntime
 	starting, closing     bool
+	exportingStartupLogs  bool
 	message               string
 	toasts                desktopkit.ToastStore
 	pendingAction         string
@@ -111,6 +114,12 @@ func (s *desktopSession) view(c *ui.Context) {
 					s.start()
 				}
 			}
+			if k.Button(c.Key("export-startup-diagnostics"), i18n.Translate(lang, "导出诊断日志"), desktopkit.ButtonProps{
+				Variant: desktopkit.Standard, Size: desktopkit.SizeSmall, Icon: desktopkit.IconDownload,
+				Disabled: s.exportingStartupLogs, Busy: s.exportingStartupLogs,
+			}).Clicked() && !s.exportingStartupLogs {
+				s.exportStartupDiagnostics(lang)
+			}
 		})
 		k.Toaster(c, &s.toasts, desktopkit.ToasterProps{
 			Position:   desktopkit.ToastTopCenter,
@@ -127,17 +136,31 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 	}
 	s.starting, s.message = true, ""
 	s.toasts.Dismiss("startup-error")
+	var request any = mode
+	if s.startup != nil {
+		request = desktopRuntimeStartup{Mode: mode, Token: s.startup.token, Kind: desktopStartupKind(s.flow)}
+	}
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "start-runtime", mode, nil)
+		started := time.Now()
+		finish := observability.StartupPhase(s.ctx, "tray_request")
+		waiting := time.AfterFunc(5*time.Second, func() {
+			observability.StartupWaiting(s.ctx, "tray_request", time.Since(started))
+		})
+		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "start-runtime", request, nil)
+		waiting.Stop()
+		finish(err)
+		finishGUI := observability.StartupPhase(s.ctx, "gui_prepare")
 		mygo.RunOnMain(func() {
 			s.starting = false
 			if s.closing || s.ctx.Err() != nil {
+				finishGUI(context.Canceled)
 				mygo.App.Quit()
 				return
 			}
 			if err != nil {
+				finishGUI(err)
 				if mode == finishSetup {
 					if flow, flowErr := setupflow.Open(s.dir); flowErr == nil && flow.Required() && flow.MigrationPending() {
 						s.flow = flow
@@ -145,11 +168,16 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 						return
 					}
 				}
+				s.startup.failed(err)
 				s.startFailed()
 				return
 			}
+			finishProfile := observability.StartupPhase(s.ctx, "gui_profile")
 			flow, flowErr := setupflow.Open(s.dir)
+			finishProfile(flowErr)
 			if flowErr != nil {
+				finishGUI(flowErr)
+				s.startup.failed(flowErr)
 				s.startFailed()
 				return
 			}
@@ -157,7 +185,11 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			s.flow = flow
 			s.setup = nil
 			ctx, cancel := context.WithCancel(s.ctx)
+			s.startup.send("history", "")
 			screen := desktopui.NewDesktop(ctx, s.g.c)
+			if s.startup != nil {
+				screen.OnFirstHistoryFrame(func() { s.startup.send("", "ready") })
+			}
 			screen.SetPreferredLanguages(mygo.App.PreferredLanguages())
 			bindStorageActions(screen, s.dir)
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
@@ -200,12 +232,35 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 					return s.g.updates
 				},
 				func() {
-					nativeAsync(func(ctx context.Context) error {
-						socket, err := paths.Socket()
-						if err != nil {
-							return err
+					nativeAsync(func(context.Context) error {
+						checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
+						defer cancel()
+						var status updateStatus
+						err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Tray, "resolve-update-owner", nil, &status)
+						if err == nil && status.Supported {
+							socket, pathErr := paths.Socket()
+							if pathErr != nil {
+								err = pathErr
+							} else {
+								err = openDesktopUpdate(checkCtx, s.dir, socket)
+							}
 						}
-						return openDesktopUpdate(ctx, s.dir, socket)
+						mygo.RunOnMain(func() {
+							if ctx.Err() == nil {
+								if status.Owner != "" {
+									s.g.mu.Lock()
+									// Source discovery does not replace preferences reported by unicd.
+									s.g.updates.Owner = status.Owner
+									s.g.updates.Supported = status.Supported
+									s.g.mu.Unlock()
+								}
+								screen.CompleteUpdateCheck(status.Owner, status.Supported, err)
+								if s.g.win != nil {
+									s.g.win.Invalidate()
+								}
+							}
+						})
+						return err
 					})
 				},
 				func(autoCheck, autoDownload *bool) {
@@ -253,6 +308,37 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			if wasSetup {
 				s.g.win.SetMinimumSize(600, 480)
 				resizeContentCentered(s.g.win, desktopWindowWidth, desktopWindowHeight)
+			}
+			s.g.win.Invalidate()
+			finishGUI(nil)
+		})
+	}()
+}
+
+func (s *desktopSession) exportStartupDiagnostics(language string) {
+	s.exportingStartupLogs = true
+	go func() {
+		ctx, cancel := context.WithTimeout(s.ctx, 5*time.Minute)
+		defer cancel()
+		output, err := saveDesktopDiagnosticLogs(ctx, s.dir, s.g.c, language)
+		mygo.RunOnMain(func() {
+			if s.ctx.Err() != nil || s.closing {
+				return
+			}
+			s.exportingStartupLogs = false
+			status := desktopkit.ToastSuccess
+			title := "日志已导出"
+			if err != nil {
+				status, title = desktopkit.ToastError, "诊断操作失败，请重试。"
+			} else if output == "" {
+				status, title = desktopkit.ToastInformation, "已取消导出。"
+			}
+			label := i18n.Translate(s.currentLanguage(), title)
+			options := desktopkit.ToastOptions{ID: "diagnostics-feedback", Description: output, Status: status}
+			if s.runtime != nil {
+				s.runtime.screen.ShowToast(status, label, options)
+			} else {
+				s.toasts.Show(label, options)
 			}
 			s.g.win.Invalidate()
 		})

@@ -18,9 +18,9 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	fs.SetOutput(stderr)
 	suiteStr := fs.String("suite", "all", "comma-separated scenario IDs or 'all'")
 	trackStr := fs.String("track", string(scenarios.TrackBoth), "benchmark track: production, interactive, or both")
-	datasetStr := fs.String("dataset", "", "comma-separated corpus datasets: empty, standard, or soak (defaults by --profile)")
+	datasetStr := fs.String("dataset", "", "comma-separated corpus datasets: empty, standard, soak, or startup-10k (defaults by --profile or --suite fg-startup)")
 	profileStr := fs.String("profile", string(scenarios.ProfileDefault), "timing profile: default or soak")
-	repetitions := fs.Int("repetitions", 3, "repeat rounds for steady-state scenarios")
+	repetitions := fs.Int("repetitions", 3, "repeat rounds for steady-state and foreground startup scenarios")
 	outDir := fs.String("output", filepath.Join(".build", "bench", time.Now().UTC().Format("20060102-150405")), "artifact output directory")
 	unicBin := fs.String("unic", "", "optional prebuilt unic binary")
 	unicdBin := fs.String("unicd", "", "optional prebuilt production unicd binary")
@@ -52,32 +52,30 @@ func cmdRun(ctx context.Context, args []string, stdout, stderr io.Writer) error 
 	if err != nil {
 		return &exitError{code: exitUsage, err: err}
 	}
-	datasets, err := scenarios.ParseDatasets(*datasetStr, profile)
-	if err != nil {
+	opts := scenarios.Options{
+		Suite:   suite,
+		Track:   track,
+		Profile: profile,
+	}
+	if err := opts.SetDatasets(*datasetStr); err != nil {
 		return &exitError{code: exitUsage, err: err}
 	}
 	if *repetitions < 1 {
 		return &exitError{code: exitUsage, err: errors.New("--repetitions must be >= 1")}
 	}
 
-	opts := scenarios.Options{
-		Suite:       suite,
-		Track:       track,
-		Datasets:    datasets,
-		Profile:     profile,
-		Repetitions: *repetitions,
-		OutputDir:   *outDir,
-		Binaries: scenarios.Binaries{
-			Unic:            *unicBin,
-			Unicd:           *unicdBin,
-			Desktop:         *desktopBin,
-			UnicdProbe:      *unicdProbeBin,
-			DesktopE2EProbe: *desktopE2EBin,
-		},
-		KeepProfile: *keepProfile,
-		Logf: func(format string, a ...any) {
-			_, _ = fmt.Fprintf(stderr, "[unic-bench] "+format+"\n", a...)
-		},
+	opts.Repetitions = *repetitions
+	opts.OutputDir = *outDir
+	opts.Binaries = scenarios.Binaries{
+		Unic:            *unicBin,
+		Unicd:           *unicdBin,
+		Desktop:         *desktopBin,
+		UnicdProbe:      *unicdProbeBin,
+		DesktopE2EProbe: *desktopE2EBin,
+	}
+	opts.KeepProfile = *keepProfile
+	opts.Logf = func(format string, a ...any) {
+		_, _ = fmt.Fprintf(stderr, "[unic-bench] "+format+"\n", a...)
 	}
 
 	rep, runErr := scenarios.Run(ctx, opts)

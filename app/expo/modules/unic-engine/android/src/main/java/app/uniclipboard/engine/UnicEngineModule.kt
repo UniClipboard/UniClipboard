@@ -20,7 +20,6 @@ import android.os.PersistableBundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import android.system.Os
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import expo.modules.interfaces.permissions.PermissionsStatus
@@ -125,17 +124,7 @@ class UnicEngineModule : Module() {
     return appContext.reactContext ?: throw rawCodeException("invalid_state", "react context unavailable")
   }
 
-  private fun launchOverride(key: String): String? {
-    val fromIntent = appContext.currentActivity?.intent?.getStringExtra(key)?.trim()
-    if (!fromIntent.isNullOrEmpty()) {
-      return fromIntent
-    }
-    val fromEnv = Os.getenv(key)?.trim()
-    if (!fromEnv.isNullOrEmpty()) {
-      return fromEnv
-    }
-    return null
-  }
+  private fun launchOverride(key: String): String? = mobileLaunchOverride(appContext.currentActivity, key)
 
   private fun resolveDir(envName: String, fallback: File): String {
     val override = launchOverride(envName)
@@ -197,7 +186,9 @@ class UnicEngineModule : Module() {
   private fun ensureSetupSession(): MigrationSession {
     setupSession?.let { return it }
     File(appContextOrThrow().cacheDir, "unic-migration-source").deleteRecursively()
-    val created = Mobile.openSetupFlow(dataDirectoryPath(), defaultV1DirectoryPath())
+    val dataDir = dataDirectoryPath()
+    UnicStartup.profileResolved(dataDir)
+    val created = Mobile.openSetupFlow(dataDir, defaultV1DirectoryPath())
     created.configureLegacyMobile(legacyMobileConfigJSON())
     setupSession = created
     return created
@@ -589,6 +580,7 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     OnActivityEntersForeground {
+      UnicStartup.didEnterForeground()
       val context = appContext.reactContext
       if (context != null) {
         UnicEngineHost.onActivityEntersForeground(context) {
@@ -600,6 +592,7 @@ class UnicEngineModule : Module() {
     }
 
     OnActivityEntersBackground {
+      UnicStartup.cancelOnBackground()
       val context = appContext.reactContext
       if (context != null) {
         UnicEngineHost.onActivityEntersBackground(context)
@@ -872,22 +865,36 @@ class UnicEngineModule : Module() {
     // ---- Engine Lifecycle ----
 
     AsyncFunction("initializeEngine") { deviceName: String? ->
+      UnicStartup.phase("engine")
       try {
         val ctx = appContextOrThrow()
         UnicEngineHost.attachUi(ctx, uiListener)
-        UnicEngineHost.initializeEngine(
+        val snapshot = UnicEngineHost.initializeEngine(
           context = ctx,
           dataDir = dataDirectoryPath(),
           cacheDir = cacheDirectoryPath(),
           deviceName = deviceName,
           hasFocusProvider = { appContext.currentActivity?.hasWindowFocus() ?: false },
         )
+        UnicStartup.phase("history")
+        snapshot
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
         throw moduleException(t)
       }
     }.runOnQueue(engineScope)
+
+    Function("recordStartup") { marker: String, code: String ->
+      when (marker) {
+        "" -> UnicStartup.finish(code)
+        "history" -> UnicStartup.phase("history")
+        "setup", "migration" -> UnicStartup.kind(marker)
+        else -> Unit
+      }
+    }
+
+    Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
 
     AsyncFunction("shutdownEngine") { ->
       UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())

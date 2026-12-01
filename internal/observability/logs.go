@@ -77,7 +77,7 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 			return a, err == nil && ip.Zone() == "" && ip.Unmap().String() == v
 		}
 	case "relay_trigger":
-		return a, receive && (v == "startup" || v == "reconnect" || v == "chunk_ready")
+		return a, receive && (v == "startup" || v == "reconnect" || v == "chunk_ready" || v == "manual")
 	case "transfer_count":
 		_, err := strconv.ParseUint(v, 10, 16)
 		return a, receive && len(v) <= 5 && err == nil

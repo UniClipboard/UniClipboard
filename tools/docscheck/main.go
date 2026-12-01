@@ -3,14 +3,13 @@
 // Errors (exit 1):
 //   - live docs, code or tooling link to a file under docs/decisions/archive/;
 //   - relative markdown links that do not resolve (archive files are exempt);
-//   - architecture pages without valid front matter (paths exist, verified commit exists);
+//   - architecture pages without valid front matter (paths exist, verification baseline exists);
 //   - archived decisions without a "落地" line linking existing live docs;
 //   - decision files missing from the ledger in docs/decisions/README.md.
 //
 // Warnings (errors with -strict):
-//   - an architecture page whose code paths changed since its `verified` commit.
-//
-// -bump <page> sets `verified` of an architecture page to HEAD after it has been re-checked against the code.
+//   - an architecture page whose code paths changed since its verification baseline.
+
 package main
 
 import (
@@ -35,7 +34,8 @@ func warnf(format string, a ...any)  { warns = append(warns, fmt.Sprintf(format,
 
 func main() {
 	strict := flag.Bool("strict", false, "treat staleness warnings as errors")
-	bump := flag.String("bump", "", "architecture page whose `verified` should be set to HEAD")
+	pr := flag.String("pr-base", "", "base of a GitHub PR merge checkout; read review trailers from DOCSCHECK_PR_BODY")
+	push := flag.String("push-base", "", "previous main commit; require merged trailers for changed architecture pages")
 	flag.Parse()
 
 	root, err := gitOut("rev-parse", "--show-toplevel")
@@ -48,17 +48,9 @@ func main() {
 		os.Exit(2)
 	}
 
-	if *bump != "" {
-		if err := bumpPage(*bump); err != nil {
-			fmt.Fprintln(os.Stderr, "docscheck:", err)
-			os.Exit(1)
-		}
-		return
-	}
-
 	checkArchiveRefs()
 	checkLinks()
-	checkArchitecture()
+	checkArchitecture(*pr, *push)
 	checkDecisions()
 
 	sort.Strings(errs)
@@ -192,7 +184,6 @@ func checkLinks() {
 type frontMatter struct {
 	paths    []string
 	verified string
-	end      int // index of the closing --- line
 }
 
 func parseFrontMatter(lines []string) (*frontMatter, bool) {
@@ -204,7 +195,6 @@ func parseFrontMatter(lines []string) (*frontMatter, bool) {
 	for i := 1; i < len(lines); i++ {
 		l := strings.TrimRight(lines[i], " \t")
 		if l == "---" {
-			fm.end = i
 			return fm, true
 		}
 		switch {
@@ -233,39 +223,200 @@ func architecturePages() []string {
 	return pages
 }
 
-func checkArchitecture() {
-	for _, p := range architecturePages() {
+const verificationTrailer = "Docs-Verified"
+
+func verificationHistory() (map[string]string, error) {
+	format := "%H%x00%(trailers:key=" + verificationTrailer + ",valueonly,separator=%x1f)"
+	log, err := gitOut("log", "--first-parent", "--format="+format)
+	baselines := make(map[string]string)
+	for _, record := range strings.Split(log, "\n") {
+		commit, values, ok := strings.Cut(record, "\x00")
+		if !ok {
+			continue
+		}
+		for _, value := range strings.Split(values, "\x1f") {
+			page := strings.TrimSpace(value)
+			if page != "" && baselines[page] == "" {
+				baselines[page] = commit
+			}
+		}
+	}
+	return baselines, err
+}
+
+// Recover the original baseline from the last first-parent change to the old
+// field. Its parent still has the field if that change removed it.
+func legacyBaseline(page string) string {
+	change, err := gitOut("log", "-1", "--first-parent", "-G^verified: ", "--format=%H", "--", page)
+	if err != nil || change == "" {
+		return ""
+	}
+	for _, revision := range []string{change, change + "^1"} {
+		if verified := legacyMarker(revision, page); verified != "" {
+			return verified
+		}
+	}
+	return ""
+}
+
+func legacyMarker(revision, page string) string {
+	content, err := gitOut("show", revision+":"+page)
+	if err != nil {
+		return ""
+	}
+	fm, ok := parseFrontMatter(strings.Split(content, "\n"))
+	if !ok {
+		return ""
+	}
+	return fm.verified
+}
+
+func prVerifications(base string, pages []string) map[string]bool {
+	reviewed := make(map[string]bool)
+	if base == "" {
+		return reviewed
+	}
+	cmd := exec.Command("git", "interpret-trailers", "--parse")
+	cmd.Stdin = strings.NewReader(os.Getenv("DOCSCHECK_PR_BODY"))
+	out, err := cmd.Output()
+	if err != nil {
+		errorf("parse PR body trailers: %v", err)
+		return reviewed
+	}
+	known := make(map[string]bool, len(pages))
+	for _, page := range pages {
+		known[page] = true
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok || !strings.EqualFold(key, verificationTrailer) {
+			continue
+		}
+		page := strings.TrimSpace(value)
+		if !known[page] {
+			errorf("PR %s names an unknown architecture page %q", verificationTrailer, page)
+			continue
+		}
+		reviewed[page] = true
+	}
+	return reviewed
+}
+
+// A page that still had the old marker on the base can migrate without
+// claiming a new review. Subsequent edits must have a trailer.
+func changedArchitecturePages(base string, pages []string) []string {
+	if base == "" {
+		return nil
+	}
+	changed, err := gitOut("diff", "--name-only", base, "HEAD", "--", "docs/architecture")
+	if err != nil {
+		errorf("find changed architecture pages: %v", err)
+		return nil
+	}
+	changes := make(map[string]bool)
+	for _, page := range strings.Split(changed, "\n") {
+		changes[page] = true
+	}
+	var result []string
+	for _, page := range pages {
+		if changes[page] && legacyMarker(base, page) == "" {
+			result = append(result, page)
+		}
+	}
+	return result
+}
+
+func checkMergedVerifications(base string, pages []string, baselines map[string]string) {
+	for _, page := range changedArchitecturePages(base, pages) {
+		baseline := baselines[page]
+		if baseline != "" {
+			newCommit, err := gitOut("rev-list", "-1", baseline, "--not", base)
+			if err != nil {
+				errorf("%s: check merged verification: %v", page, err)
+				continue
+			}
+			changed, err := gitOut("diff", "--name-only", baseline, "HEAD", "--", page)
+			if err != nil {
+				errorf("%s: compare merged verification: %v", page, err)
+				continue
+			}
+			if newCommit != "" && changed == "" {
+				continue
+			}
+		}
+		errorf("%s: merged changes need a %s trailer", page, verificationTrailer)
+	}
+}
+
+func checkArchitecture(prBase, pushBase string) {
+	pages := architecturePages()
+	baselines, err := verificationHistory()
+	if err != nil {
+		errorf("read architecture verification history: %v", err)
+		return
+	}
+	reviewed := prVerifications(prBase, pages)
+	for _, page := range changedArchitecturePages(prBase, pages) {
+		if !reviewed[page] {
+			errorf("%s: add %s to the PR body after checking the page against code", page, verificationTrailer)
+		}
+	}
+	checkMergedVerifications(pushBase, pages, baselines)
+	for _, p := range pages {
 		fm, ok := parseFrontMatter(readLines(p))
 		if !ok {
-			errorf("%s: missing front matter (--- paths: [...] verified: <commit> ---)", p)
+			errorf("%s: missing front matter (--- paths: [...] ---)", p)
 			continue
 		}
 		if len(fm.paths) == 0 {
 			errorf("%s: front matter has no `paths`", p)
+			continue
 		}
 		for _, cp := range fm.paths {
 			if _, err := os.Stat(cp); err != nil {
 				errorf("%s: path %q in front matter does not exist", p, cp)
 			}
 		}
-		if fm.verified == "" {
-			errorf("%s: front matter has no `verified` commit", p)
+		if fm.verified != "" {
+			errorf("%s: remove the legacy verified field and use a %s trailer", p, verificationTrailer)
+		}
+		baseline := baselines[p]
+		if reviewed[p] {
+			// Pull request checkouts have a synthetic merge commit with the PR
+			// head as the second parent. Require the reviewed scope to match.
+			args := append([]string{"diff", "--name-only", "HEAD^2", "HEAD", "--", p}, fm.paths...)
+			changed, err := gitOut(args...)
+			if err != nil || changed != "" {
+				errorf("%s: the PR head differs from the merge preview under the reviewed paths; update the branch and review again", p)
+				continue
+			}
+			baseline = "HEAD"
+		}
+		if baseline == "" {
+			baseline = legacyBaseline(p)
+		}
+		if baseline == "" {
+			errorf("%s: no %s verification baseline", p, verificationTrailer)
 			continue
 		}
-		if _, err := gitOut("cat-file", "-e", fm.verified+"^{commit}"); err != nil {
-			errorf("%s: verified commit %q does not exist", p, fm.verified)
+		if _, err := gitOut("cat-file", "-e", baseline+"^{commit}"); err != nil {
+			warnf("%s: legacy verification commit %q is unavailable; review the page and record a %s trailer", p, baseline, verificationTrailer)
 			continue
 		}
-		args := append([]string{"diff", "--name-only", fm.verified, "--"}, fm.paths...)
+		args := append([]string{"diff", "--name-only", baseline, "--"}, fm.paths...)
 		out, err := gitOut(args...)
-		if err == nil && out != "" {
+		if err != nil {
+			errorf("%s: compare tracked paths against %s: %v", p, baseline, err)
+			continue
+		}
+		if out != "" {
 			files := strings.Split(out, "\n")
 			more := ""
 			if len(files) > 3 {
 				more = fmt.Sprintf(" (+%d more)", len(files)-3)
 				files = files[:3]
 			}
-			warnf("%s: stale — code changed since %s: %s%s", p, short(fm.verified), strings.Join(files, ", "), more)
+			warnf("%s: stale — code changed since %s: %s%s", p, short(baseline), strings.Join(files, ", "), more)
 		}
 	}
 }
@@ -275,31 +426,6 @@ func short(s string) string {
 		return s[:9]
 	}
 	return s
-}
-
-func bumpPage(page string) error {
-	lines := readLines(page)
-	fm, ok := parseFrontMatter(lines)
-	if !ok {
-		return fmt.Errorf("%s: no front matter", page)
-	}
-	if st, _ := gitOut(append([]string{"status", "--porcelain", "--"}, fm.paths...)...); st != "" {
-		return fmt.Errorf("uncommitted changes under the page's paths; commit them first so `verified` names the code you checked:\n%s", st)
-	}
-	head, err := gitOut("rev-parse", "HEAD")
-	if err != nil {
-		return err
-	}
-	for i := 1; i < fm.end; i++ {
-		if strings.HasPrefix(lines[i], "verified:") {
-			lines[i] = "verified: " + head
-		}
-	}
-	if err := os.WriteFile(page, []byte(strings.Join(lines, "\n")+"\n"), 0o644); err != nil {
-		return err
-	}
-	fmt.Printf("%s: verified -> %s\n", page, short(head))
-	return nil
 }
 
 // ---------- rule: decisions ----------

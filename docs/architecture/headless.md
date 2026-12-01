@@ -28,7 +28,6 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: c25f7d81b5f6bc6995741d71a072965649ce4075
 ---
 # Headless service and desktop integration
 
@@ -236,7 +235,7 @@ CLI lifecycle acceptance gaps:
 See the [lifecycle execution receipt](../exec/0021-cli-on-demand-service-lifecycle.md).
 The local submission cache also hashes only the snapshot, so changing `device_ids` under the same request ID returns the original result instead of a conflict.
 
-The front-matter `verified` marker names committed source checked against this page; it does not extend platform acceptance.
+The [documentation review](README.md#verification) covers the tracked source. Platform acceptance remains limited to the scenarios listed above.
 Historical process evidence retains its original source/binary identity. The latest documentation audit does not establish a new process acceptance result.
 
 ## Desktop view

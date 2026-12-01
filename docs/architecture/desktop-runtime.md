@@ -52,7 +52,6 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Desktop configuration and received files
 
@@ -530,10 +529,9 @@ See the [observability architecture](observability.md) and [contract](../contrac
 
 ## Workspace verification identity
 
-The `verified` front matter names the committed source checked against this page.
+The [documentation review](README.md#verification) covers the tracked source.
 It does not establish native interaction acceptance.
 The startup acceptance manifest binds the current source and executable hashes.
-`docscheck -bump` requires committed source and rejects uncommitted changes under this page's code paths.
 
 ## Search reads
 

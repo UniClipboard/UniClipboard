@@ -125,11 +125,24 @@ func acquireLoginService(startup context.Context, dir, sock string) (func(), err
 	return unlock, nil
 }
 
-func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context.CancelFunc, ready func()) error {
+func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context.CancelFunc, ready func()) (resultErr error) {
 	dir, err := paths.Dir()
 	if err != nil {
 		return err
 	}
+	// The Desktop launcher traces the first daemon process of an acquisition.
+	// Lock retries leave their outcome to the tray's retirement phase.
+	if os.Getenv("UNIC_DESKTOP_STARTUP_LOG") == "1" {
+		var closeLog func()
+		ctx, closeLog = observability.WithStartupLog(ctx, dir, observability.StartupDaemon)
+		defer closeLog()
+	}
+	endConfig := observability.StartupPhase(ctx, "daemon_config")
+	defer func() {
+		if endConfig != nil {
+			endConfig(resultErr)
+		}
+	}()
 	sock, err := paths.Socket()
 	if err != nil {
 		return err
@@ -163,7 +176,11 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	if err := configureDaemon(&options); err != nil {
 		return err
 	}
+	endConfig(nil)
+	endConfig = nil
+	endOpen := observability.StartupPhase(ctx, "host_open")
 	n, err := host.Open(ctx, options)
+	endOpen(err)
 	if err != nil {
 		return err
 	}
@@ -180,10 +197,15 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 		}
 	}()
 	settings.OnChange = func(_, _ config.Config, err error) { n.ConfigChanged(err) }
-	if err := n.Start(ctx); err != nil {
+	endEngine := observability.StartupPhase(ctx, "engine_start")
+	err = n.Start(ctx)
+	endEngine(err)
+	if err != nil {
 		return err
 	}
+	endSocket := observability.StartupPhase(ctx, "socket_listen")
 	ln, err = server.Listen(sock)
+	endSocket(err)
 	if err != nil {
 		return err
 	}
@@ -192,6 +214,7 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 		unixListener.SetUnlinkOnClose(false)
 	}
 	go func() { _ = settings.Watch(ctx) }()
+	endHTTP := observability.StartupPhase(ctx, "http_ready")
 	mux := http.NewServeMux()
 	lifecycle.Register(mux)
 	mux.Handle("/", server.Handler(n, settings))
@@ -206,6 +229,7 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	go func() { <-ctx.Done(); retireHold(); _ = server.Close() }()
 	ready()
+	endHTTP(nil)
 	err = server.Serve(ln)
 	if err == http.ErrServerClosed {
 		return nil

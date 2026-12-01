@@ -8,11 +8,14 @@ import (
 	"log/slog"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/rogpeppe/go-internal/lockedfile"
 
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
@@ -335,6 +338,9 @@ func (c *Controller) localWorker() {
 	var f *os.File
 	var size int64
 	var opened time.Time
+	// Engine and Desktop startup writers share the retained segment budget.
+	// Serialize rotation with append across the local writer processes.
+	retention := lockedfile.MutexAt(filepath.Join(c.opts.Dir, "logs", "retention.lock"))
 	defer func() {
 		if f != nil {
 			_ = f.Close()
@@ -342,6 +348,11 @@ func (c *Controller) localWorker() {
 	}()
 	write := func(b []byte) error {
 		c.mirrorLocal(b)
+		unlock, err := retention.Lock()
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		if f != nil && (size+int64(len(b)) > 4<<20 || time.Since(opened) >= 7*24*time.Hour) {
 			_ = f.Close()
 			f = nil
@@ -349,6 +360,17 @@ func (c *Controller) localWorker() {
 		}
 		if err := pruneLogs(root, int64(len(b))); err != nil {
 			return err
+		}
+		if f != nil {
+			// Another writer, or this retention pass, can remove the old
+			// segment. Reopen instead of writing to an unlinked file.
+			current, currentErr := root.Lstat(filepath.Base(f.Name()))
+			original, originalErr := f.Stat()
+			if currentErr != nil || originalErr != nil || !os.SameFile(current, original) {
+				_ = f.Close()
+				f = nil
+				size = 0
+			}
 		}
 		if f == nil {
 			opened = time.Now()
@@ -389,7 +411,10 @@ func (c *Controller) localWorker() {
 			}
 			close(ack)
 		case <-ticker.C:
-			_ = pruneLogs(root, 0)
+			if unlock, err := retention.Lock(); err == nil {
+				_ = pruneLogs(root, 0)
+				unlock()
+			}
 		case <-c.localStop:
 			drainQueued()
 			return

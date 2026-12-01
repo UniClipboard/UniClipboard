@@ -42,28 +42,34 @@ func (e *Engine) hasRecentDedup(k store.DedupKey) (bool, error) {
 	return e.st.HasDedup(k, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
 }
 
-func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeReceive, func(), bool) {
+func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeReceive, func(), receiveResult) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	d := e.hedgeReceives[id]
 	if d == nil {
 		if len(e.hedgeReceives) >= maxHedgeReceives {
-			return nil, nil, false
+			return nil, nil, receiveRejected
 		}
 		for k := range e.dedupInflight {
 			if k.Source == id.sender && k.Transfer == id.transfer {
-				return nil, nil, false
+				return nil, nil, receiveRejected
 			}
 		}
 		commit, discard := hedgeCommitKey(id, view), hedgeDiscardKey(id, view)
 		conflict, err := e.st.HasOtherDedupView(commit, discard.View, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
-		if err != nil || conflict {
-			return nil, nil, false
+		if err != nil {
+			return nil, nil, receiveRejected
+		}
+		if conflict {
+			return nil, nil, receiveConflictingView
 		}
 		seen, commitErr := e.hasRecentDedup(commit)
 		cancelled, discardErr := e.hasRecentDedup(discard)
-		if commitErr != nil || discardErr != nil || cancelled {
-			return nil, nil, false
+		if commitErr != nil || discardErr != nil {
+			return nil, nil, receiveRejected
+		}
+		if cancelled {
+			return nil, nil, receiveExplicitlyDiscarded
 		}
 		ctx, cancel := context.WithCancel(context.Background())
 		d = &hedgeReceive{view: view, ctx: ctx, cancel: cancel}
@@ -73,8 +79,14 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 		}
 		e.hedgeReceives[id] = d
 	}
-	if d.view != view || d.routes&route != 0 || d.discarded.Load() {
-		return nil, nil, false
+	if d.view != view {
+		return nil, nil, receiveConflictingView
+	}
+	if d.discarded.Load() {
+		return nil, nil, receiveExplicitlyDiscarded
+	}
+	if d.routes&route != 0 {
+		return nil, nil, receiveInFlight
 	}
 	d.routes |= route
 	return d, func() {
@@ -85,7 +97,7 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 			delete(e.hedgeReceives, id)
 			d.cancel()
 		}
-	}, true
+	}, receiveAdmitted
 }
 
 func (e *Engine) hedgeResult(id hedgeIdentity, view string) string {

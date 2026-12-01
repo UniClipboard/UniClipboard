@@ -94,6 +94,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	migrateEnricherAndBindingPolicy,
 	execStep(relaySchema), // hybrid E2EE relay routes and per-peer delivery tokens (0036)
 	migrateDeviceInfo,     // peer device_kind and device_os columns (0041)
+	migrateDedupHistoryCommit,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -179,6 +180,10 @@ func migrateDeviceInfo(tx *sql.Tx) error {
 		return err
 	}
 	return ensureColumn(tx, "devices", "device_os", "TEXT NOT NULL DEFAULT ''")
+}
+
+func migrateDedupHistoryCommit(tx *sql.Tx) error {
+	return ensureColumn(tx, "sync_dedup", "history_committed", "INTEGER NOT NULL DEFAULT 0 CHECK (history_committed IN (0, 1))")
 }
 
 func migrate(db *sql.DB) error {
@@ -354,7 +359,7 @@ created_ms, updated_ms, expires_ms, sync_state, total_bytes, sync_allowed) VALUE
 		}
 	}
 	if d != nil {
-		if err := putDedup(tx, *d); err != nil {
+		if err := putDedup(tx, *d, true); err != nil {
 			return 0, 0, err
 		}
 	}
@@ -619,6 +624,17 @@ func (s *Store) SetSyncState(id, state string, backends map[string]BackendSync, 
 // DeleteHistory removes one item (expected 0 skips the revision check, for
 // expiry and eviction) and returns the blobs it referenced.
 func (s *Store) DeleteHistory(id string, expected uint64) (blobs []string, rev uint64, err error) {
+	return s.deleteHistory(id, expected, nil)
+}
+
+// RollbackHistoryDedup removes a rejected receive without leaving evidence of
+// a history commit. It also clears that evidence if the history was removed
+// concurrently by its owner.
+func (s *Store) RollbackHistoryDedup(id string, key DedupKey) (blobs []string, rev uint64, err error) {
+	return s.deleteHistory(id, 0, &key)
+}
+
+func (s *Store) deleteHistory(id string, expected uint64, dedup *DedupKey) (blobs []string, rev uint64, err error) {
 	tx, err := s.db.Begin()
 	if err != nil {
 		return nil, 0, err
@@ -627,6 +643,12 @@ func (s *Store) DeleteHistory(id string, expected uint64) (blobs []string, rev u
 	var seq int64
 	var cur uint64
 	if err := tx.QueryRow(`SELECT seq, revision FROM clip_items WHERE id = ?`, id).Scan(&seq, &cur); errors.Is(err, sql.ErrNoRows) {
+		if dedup != nil {
+			if _, err = tx.Exec(deleteDedupSQL, dedup.Source, dedup.Transfer, dedup.View); err != nil {
+				return nil, 0, err
+			}
+			return nil, 0, tx.Commit()
+		}
 		return nil, 0, ErrNotFound
 	} else if err != nil {
 		return nil, 0, err
@@ -636,6 +658,11 @@ func (s *Store) DeleteHistory(id string, expected uint64) (blobs []string, rev u
 	}
 	if blobs, err = deleteSeqs(tx, []int64{seq}); err != nil {
 		return nil, 0, err
+	}
+	if dedup != nil {
+		if _, err = tx.Exec(deleteDedupSQL, dedup.Source, dedup.Transfer, dedup.View); err != nil {
+			return nil, 0, err
+		}
 	}
 	if rev, err = bump(tx); err != nil {
 		return nil, 0, err
@@ -803,9 +830,11 @@ type Dedup struct {
 	Max   int
 }
 
-func putDedup(tx *sql.Tx, d Dedup) error {
-	if _, err := tx.Exec(`INSERT OR IGNORE INTO sync_dedup (source, transfer_id, view_hash, created_ms) VALUES (?, ?, ?, ?)`,
-		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs); err != nil {
+func putDedup(tx *sql.Tx, d Dedup, historyCommitted bool) error {
+	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed
+WHERE sync_dedup.created_ms <= ? OR (sync_dedup.history_committed = 0 AND excluded.history_committed = 1)`,
+		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.NowMs-d.TTLMs); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sync_dedup WHERE created_ms <= ?`, d.NowMs-d.TTLMs); err != nil {
@@ -824,7 +853,7 @@ func (s *Store) PutDedup(d Dedup) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := putDedup(tx, d); err != nil {
+	if err := putDedup(tx, d, false); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -832,17 +861,28 @@ func (s *Store) PutDedup(d Dedup) error {
 
 // HasDedup reports whether a committed receive of this view is still remembered.
 func (s *Store) HasDedup(k DedupKey, nowMs, ttlMs int64) (bool, error) {
-	var n int
-	err := s.db.QueryRow(`SELECT COUNT(*) FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ? AND created_ms > ?`,
-		k.Source, k.Transfer, k.View, nowMs-ttlMs).Scan(&n)
-	return n > 0, err
+	seen, _, err := s.LookupDedup(k, nowMs, ttlMs)
+	return seen, err
+}
+
+// LookupDedup distinguishes a known history commit from a temporary receive or
+// a record written before history provenance was stored.
+func (s *Store) LookupDedup(k DedupKey, nowMs, ttlMs int64) (seen, historyCommitted bool, err error) {
+	err = s.db.QueryRow(`SELECT history_committed FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ? AND created_ms > ?`,
+		k.Source, k.Transfer, k.View, nowMs-ttlMs).Scan(&historyCommitted)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, false, nil
+	}
+	return err == nil, historyCommitted, err
 }
 
 // DeleteDedup forgets a record (the receive it vouched for was rolled back).
 func (s *Store) DeleteDedup(k DedupKey) error {
-	_, err := s.db.Exec(`DELETE FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ?`, k.Source, k.Transfer, k.View)
+	_, err := s.db.Exec(deleteDedupSQL, k.Source, k.Transfer, k.View)
 	return err
 }
+
+const deleteDedupSQL = `DELETE FROM sync_dedup WHERE source = ? AND transfer_id = ? AND view_hash = ?`
 
 // HistoryCleanupCandidates returns a bounded oldest-first batch. The Engine
 // serializes policy and tag mutations with selection/deletion under hist.mu.
@@ -923,12 +963,13 @@ func (s *Store) HasOtherDedupView(k DedupKey, alternate string, nowMs, ttlMs int
 	return seen, err
 }
 
-// HasOrdinaryReceiveDedup preserves per-view receive deduplication and prevents
-// an unmarked replay from bypassing an already recorded hedged identity.
-func (s *Store) HasOrdinaryReceiveDedup(k DedupKey, nowMs, ttlMs int64) (bool, error) {
-	var seen bool
-	err := s.db.QueryRow(`SELECT EXISTS(SELECT 1 FROM sync_dedup WHERE source=? AND transfer_id=? AND created_ms>?
-		AND (view_hash=? OR view_hash LIKE 'hedge:%' OR view_hash LIKE 'hedge-discard:%'))`,
-		k.Source, k.Transfer, nowMs-ttlMs, k.View).Scan(&seen)
-	return seen, err
+// LookupOrdinaryReceiveDedup also blocks an unmarked replay of a hedged
+// identity. Only an exact ordinary history commit permits an ordinary ACK.
+func (s *Store) LookupOrdinaryReceiveDedup(k DedupKey, nowMs, ttlMs int64) (seen, historyCommitted, conflictingHedge bool, err error) {
+	var status int
+	err = s.db.QueryRow(`SELECT COALESCE(MAX(CASE WHEN view_hash=? THEN history_committed + 1 ELSE 0 END), -1)
+		FROM sync_dedup WHERE source=? AND transfer_id=? AND created_ms>?
+		AND (view_hash=? OR view_hash LIKE 'hedge:%' OR view_hash LIKE 'hedge-discard:%')`,
+		k.View, k.Source, k.Transfer, nowMs-ttlMs, k.View).Scan(&status)
+	return status >= 1, status == 2, status == 0, err
 }

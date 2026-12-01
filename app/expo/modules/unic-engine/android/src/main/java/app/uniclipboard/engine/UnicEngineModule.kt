@@ -1113,6 +1113,10 @@ class UnicEngineModule : Module() {
       try { requireEngine().reconcileHistoryPreviews() } catch (error: Exception) { throw moduleException(error) }
     }.runOnQueue(engineScope)
 
+    AsyncFunction("refreshRelay") { ->
+      try { requireEngine().refreshRelay() } catch (error: Exception) { throw moduleException(error) }
+    }.runOnQueue(engineScope)
+
     AsyncFunction("historyFileMetadata") { id: String ->
       try { requireEngine().historyFileMetadata(id) } catch (error: Exception) { throw moduleException(error) }
     }.runOnQueue(engineScope)

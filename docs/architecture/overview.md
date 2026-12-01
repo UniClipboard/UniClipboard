@@ -345,7 +345,11 @@ entries from the stored snapshot or the direct children of a live reference.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
-collections. When the iOS host reports that it reopened the Engine, the client
+collections. Pulling to refresh on the clipboard home screen also requests a
+Relay mailbox query and wakes any SSE reconnect backoff. Local refresh finishes
+independently of network completion. Later receive events update the history.
+See the [Relay receive contract](../contracts/hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
+When the iOS host reports that it reopened the Engine, the client
 adopts the current Engine snapshot before reading the collections again. The
 device list refresh includes connection changes made during the transition, and
 subsequent device events use the new instance ID. The client discards device

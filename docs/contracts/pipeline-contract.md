@@ -149,6 +149,8 @@ commit 先行成功则后来的 Stop/挂起保持 committed，取消其后续网
 
 接收成功去重占位在所有校验、处理与提交阶段保持独占；相同键的其他后端遇到占位直接丢弃本次重复输入，不挂起等待另一次处理，也不提升为成功记录。首次失败释放占位，之后新到达的完整传输可重试，但此前被丢弃的副本不会自动恢复。commit 原子转为有界持久成功记录后，即使 persist=false 或历史后来删除，也不立即允许该键再次处理；按 0007 的容量/时间窗口淘汰后不再承诺去重。
 
+The Relay receiver requires proof that a local history transaction committed the clipboard payload before it confirms consumption. That transaction records the history commit alongside its deduplication key. A temporary receipt can publish `Received` and persist its deduplication record under `persist=false`. The Relay retains its temporary copy until expiry unless a separate cancellation removes it. See the [Relay receive contract](hybrid-relay-contract.md#45-relay-receive-buffer-and-consumption).
+
 ### 7.3 引用与配额账本
 
 “转交”指先取得后继独立引用，再释放前驱引用；共享引用不重复计算同一内容对象的逻辑字节。字节预留转为实际计费时结清差额，不能同时把完整预留和已接收字节各计一次。Received 槽位、流位、租约位是独立资源，不能用字节额度替代。

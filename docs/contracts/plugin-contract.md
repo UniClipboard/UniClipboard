@@ -288,7 +288,10 @@ it does not replace the manifest plugin ID or the Action key.
 The installer continues to accept existing repository names.
 
 The independent repository owns its implementation, manifest, dependency lock,
-release artifacts and end-to-end acceptance. A main-repository entry under
+release artifacts and end-to-end acceptance. New Go and Lua plugins may start
+from the official starter template
+[UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template).
+A main-repository entry under
 `plugins/examples/` may link to that repository and a compatible immutable
 revision. Do not maintain a second copy of the implementation there.
 

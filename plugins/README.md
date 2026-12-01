@@ -1,6 +1,13 @@
 # Go 插件 SDK 使用说明
 
-## Independent repositories
+## Independent repositories & starter template
+
+Start new Go or Lua plugins from the official template repository
+[UniClipboard/unic-plugin-template](https://github.com/UniClipboard/unic-plugin-template)
+(click **Use this template**, then run `./scripts/init.sh --lang go|lua ...`).
+It includes `AGENTS.md`, standard directory layering, generated settings Schema,
+real subprocess RPC / Lua sandbox E2E tests, local integration scripts, and
+one-click GitHub Actions CI & 6-platform Release workflows.
 
 Use `unic-plugin-<slug>` for independent plugin repositories. Keep implementation
 and releases in the independent repository. Main-repository examples may contain

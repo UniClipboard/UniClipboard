@@ -13,6 +13,13 @@ name: Live Engine first install
     timeout: 85000
 - tapOn:
     id: setup-start-clean
+- extendedWaitUntil:
+    visible:
+      id: onboarding-telemetry-decline
+    timeout: 20000
+- takeScreenshot: live-telemetry-consent
+- tapOn:
+    id: onboarding-telemetry-decline
 - runFlow:
     when:
       platform: iOS

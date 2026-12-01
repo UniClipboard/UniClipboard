@@ -47,6 +47,15 @@ name: Live Engine devices and diagnostics
     visible:
       id: diagnostics-telemetry
     timeout: 20000
+- assertVisible:
+    id: diagnostics-telemetry
+    checked: false
+- tapOn:
+    id: diagnostics-telemetry
+    point: "91%,50%"
+- assertVisible:
+    id: diagnostics-telemetry
+    checked: true
 - tapOn:
     id: diagnostics-telemetry
     point: "91%,50%"

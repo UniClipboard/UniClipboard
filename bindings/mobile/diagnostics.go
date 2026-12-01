@@ -44,7 +44,7 @@ type mobileDiagnostics struct {
 func newMobileDiagnostics(dir string) *mobileDiagnostics {
 	d := &mobileDiagnostics{path: filepath.Join(dir, "mobile-telemetry.json")}
 	cfg := observability.Default()
-	cfg.Telemetry.Enabled = mobileTelemetryEnabled(d.path, cfg.Telemetry.Enabled)
+	cfg.Telemetry.Enabled = mobileTelemetryEnabled(d.path)
 	opts := observability.ReleaseOptions(cfg.Telemetry.Endpoint)
 	opts.Dir, opts.Config, opts.ServiceName, opts.LocalOutput = dir, cfg, "unic-mobile", d.appendLog
 	d.version = opts.Version
@@ -55,12 +55,9 @@ func newMobileDiagnostics(dir string) *mobileDiagnostics {
 	return d
 }
 
-func mobileTelemetryEnabled(path string, defaultEnabled bool) bool {
+func mobileTelemetryEnabled(path string) bool {
+	// Upload only after an explicit opt-in choice has been saved.
 	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return defaultEnabled
-	}
-	// An unreadable preference must not reactivate uploads for an opted-out profile.
 	var enabled *bool
 	return err == nil && json.Unmarshal(raw, &enabled) == nil && enabled != nil && *enabled
 }

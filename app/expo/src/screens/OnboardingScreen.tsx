@@ -34,6 +34,7 @@ import { useTheme } from '@/hooks/useTheme';
 import type { OnboardingScreenProps } from './OnboardingScreen.types';
 import { OnboardingBackButton } from './onboarding/OnboardingBackButton';
 import { OnboardingHeroArt } from './onboarding/OnboardingHeroArt';
+import { OnboardingTelemetryStep } from './onboarding/OnboardingTelemetryStep';
 import { ONBOARDING_PLATFORM_CONFIG } from './onboarding/onboardingPlatformCopy';
 import {
   deviceDisplayName,
@@ -245,7 +246,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       <>
         {renderTopBar({
           rightLabel: t('onboarding:guide.skip'),
-          onRightPress: () => void flow.finishOnboarding(),
+          onRightPress: () => flow.openTelemetry('intro'),
           rightTestID: 'setup-start-clean',
           rightOpacity: skipOpacity,
           rightHidden: isLast,
@@ -425,7 +426,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
                 fullWidth
                 colors={{ contentColor: segmented ? c.accent : c.textSecondary }}
                 disabled={!isLast || flow.busy || flow.finishing}
-                onPress={() => void flow.finishOnboarding()}
+                onPress={() => flow.openTelemetry('intro')}
               />
             </AppHost>
           </Animated.View>
@@ -1214,13 +1215,24 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
               size="large"
               colors={{ containerColor: c.accent, contentColor: c.onAccent }}
               disabled={flow.finishing}
-              onPress={() => void flow.finishOnboarding()}
+              onPress={() => flow.openTelemetry('ready')}
             />
           </AppHost>
         </View>
       </>
     );
   };
+
+  const renderTelemetry = () => (
+    <>
+      {renderTopBar({ showBack: true })}
+      <OnboardingTelemetryStep
+        finishing={flow.finishing}
+        error={flow.error}
+        onChoose={(share) => void flow.finishOnboarding(share)}
+      />
+    </>
+  );
 
   return (
     <SafeAreaView style={[s.root, { backgroundColor: pageBg }]} edges={['top', 'bottom']}>
@@ -1232,6 +1244,7 @@ export function OnboardingScreen({ onComplete }: OnboardingScreenProps) {
       {flow.step === 'pair-success' && renderPairSuccess()}
       {flow.step === 'capabilities' && renderCapabilities()}
       {flow.step === 'ready' && renderReady()}
+      {flow.step === 'telemetry' && renderTelemetry()}
 
       {scanner.renderScannerOverlay()}
       {caps.renderOverlays()}
@@ -1527,7 +1540,7 @@ const s = StyleSheet.create({
     maxWidth: 480,
     gap: 10,
   },
-  primaryHost: { minHeight: 54, width: '100%' },
+  primaryHost: { minHeight: 50, width: '100%' },
   secondarySlot: { height: 44, width: '100%', justifyContent: 'center' },
   secondaryHost: { minHeight: 44, width: '100%' },
 });

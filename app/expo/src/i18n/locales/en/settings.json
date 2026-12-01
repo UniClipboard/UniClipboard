@@ -123,9 +123,9 @@
   "openSystemSettings": "Open system settings",
   "analytics": {
     "sectionTitle": "Privacy",
-    "consentTitle": "Share anonymous usage and diagnostics",
+    "consentTitle": "Share usage and diagnostics",
     "consentDescription": "Helps improve Unic without collecting clipboard contents or names",
-    "footer": "App version, system, region, session, paired device count, and diagnostic records without contents or names may be sent. Turning this off stops collection and clears pending data.",
+    "footer": "Unic may send usage events with a random installation ID, plus performance and diagnostic data. Turning this off stops uploads and clears pending data.",
     "reset": "Reset",
     "resetTitle": "Reset statistics identity",
     "resetMessage": "This removes pending statistics and diagnostics and creates a new anonymous identity.",

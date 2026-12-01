@@ -5,6 +5,7 @@ import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineDevice, EngineEvent, EngineOperation } from '@/engine/types';
 import { showUnavailable } from '@/shell/notice';
+import type { OnboardingScreenProps } from '../OnboardingScreen.types';
 
 export type OnboardingStep =
   | 'intro'
@@ -14,7 +15,8 @@ export type OnboardingStep =
   | 'pair-approve'
   | 'pair-success'
   | 'capabilities'
-  | 'ready';
+  | 'ready'
+  | 'telemetry';
 
 export function formatFingerprintLines(value: string): string {
   const groups = value.trim().split(/\s+/).filter(Boolean);
@@ -37,7 +39,7 @@ export function deviceDisplayName(device: EngineDevice | null): string {
   return device.name || device.reported_name || device.id.slice(0, 8);
 }
 
-export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
+export function useOnboardingFlow(onComplete: OnboardingScreenProps['onComplete']) {
   const { t } = useTranslation();
   const mode = useEngineStore((s) => s.mode);
   const devices = useEngineStore((s) => s.devices);
@@ -63,6 +65,7 @@ export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
   const [pairedDevice, setPairedDevice] = useState<EngineDevice | null>(null);
 
   const completingRef = useRef(false);
+  const telemetryBackStep = useRef<'intro' | 'ready'>('ready');
   const startingOpRef = useRef(false);
   const opGeneration = useRef(0);
   const knownPendingIds = useRef<Set<string>>(new Set());
@@ -187,15 +190,21 @@ export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
     }
   }, [devices, operation, mode, step, showMyCode]);
 
-  const finishOnboarding = useCallback(async () => {
+  const openTelemetry = (from: 'intro' | 'ready') => {
+    telemetryBackStep.current = from;
+    setError(null);
+    setStep('telemetry');
+  };
+
+  const finishOnboarding = useCallback(async (shareTelemetry: boolean) => {
     if (completingRef.current) return;
     completingRef.current = true;
     setFinishing(true);
     setError(null);
     try {
-      await onComplete();
+      await onComplete(shareTelemetry);
     } catch {
-      setError(t('onboarding:intro.saveError'));
+      setError(t('onboarding:guide.telemetry.saveError'));
     } finally {
       completingRef.current = false;
       setFinishing(false);
@@ -361,6 +370,7 @@ export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
   }, [pendingDevice, mode]);
 
   const goBack = useCallback(() => {
+    if (completingRef.current) return;
     setError(null);
     switch (step) {
       case 'pair':
@@ -378,6 +388,9 @@ export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
         break;
       case 'ready':
         setStep('capabilities');
+        break;
+      case 'telemetry':
+        setStep(telemetryBackStep.current);
         break;
       default:
         break;
@@ -420,6 +433,7 @@ export function useOnboardingFlow(onComplete: () => void | Promise<void>) {
     pendingDevice,
     pairedDevice,
     beginSetup,
+    openTelemetry,
     finishOnboarding,
     submitPairingInput,
     submitCodeForm,

@@ -74,6 +74,20 @@
     "startConfig": "Configurar",
     "enterHistoryFirst": "Ir para o histórico",
     "startUsing": "Começar",
+    "telemetry": {
+      "title": "Ajude a melhorar o Unic",
+      "body": "Compartilhe dados de uso e diagnóstico para ajudar a melhorar os recursos e corrigir problemas.",
+      "sharedTitle": "Dados compartilhados",
+      "sharedBody": "Dados de uso, desempenho e diagnóstico",
+      "clipboardTitle": "Área de transferência",
+      "clipboardBody": "O conteúdo fica fora dos dados enviados",
+      "settingsNote": "Você pode mudar sua escolha a qualquer momento em Ajustes → Privacidade.",
+      "privacyTitle": "Informações de privacidade",
+      "privacyBody": "Com seu consentimento, o Unic envia dados de uso, desempenho e diagnóstico ao PostHog para melhorar os recursos e corrigir problemas. Os relatórios não incluem o conteúdo da área de transferência. Você pode parar de compartilhar em Ajustes → Privacidade.",
+      "decline": "Agora não",
+      "accept": "Compartilhar",
+      "saveError": "Não foi possível salvar sua escolha. Tente novamente."
+    },
     "stepBadge": "{{current}} / {{total}} · {{label}}",
     "slides": {
       "welcomeTitle": "Boas-vindas ao UniClipboard",

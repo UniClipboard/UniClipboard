@@ -76,10 +76,11 @@ document picker. The directory viewer lists up to 200 entries.
 Run the [settings and media process E2E](../../docs/exec/0031-mobile-m2-receipt.md)
 against a disposable profile before native interaction acceptance.
 
-Settings > Diagnostic logs controls the local profile's telemetry preference
-and shares up to 64 already-redacted JSON log records from the current
-process. The upload switch defaults on and persists independently of Engine
-settings. A build without deployment metadata reports upload as unavailable.
+First-run onboarding asks whether to share usage data and diagnostics. Uploads
+stay disabled until the user opts in, and Settings > Privacy can change the
+saved choice. Settings > Diagnostic logs also exposes this preference and
+shares up to 64 already-redacted JSON log records from the current process.
+A build without deployment metadata reports upload as unavailable.
 See the [observability architecture](../../docs/architecture/observability.md).
 
 ## Bundle acceptance

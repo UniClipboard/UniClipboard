@@ -23,7 +23,7 @@ func BeginStartup(dataDir string, elapsedMS int64) *Startup {
 	pref := filepath.Join(dataDir, "mobile-telemetry.json")
 	attempt := observability.BeginStartup(dataDir, "mobile", observability.ProductVersion,
 		time.Duration(elapsedMS)*time.Millisecond, func() bool {
-			return cfg.Telemetry.Metrics.Enabled && mobileTelemetryEnabled(pref, cfg.Telemetry.Enabled)
+			return cfg.Telemetry.Metrics.Enabled && mobileTelemetryEnabled(pref)
 		})
 	return &Startup{attempt: attempt}
 }

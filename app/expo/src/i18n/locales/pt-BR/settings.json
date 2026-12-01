@@ -124,9 +124,9 @@
   "openSystemSettings": "Abrir configurações do sistema",
   "analytics": {
     "sectionTitle": "Privacidade",
-    "consentTitle": "Compartilhar uso e diagnósticos anônimos",
+    "consentTitle": "Compartilhar dados de uso e diagnóstico",
     "consentDescription": "Ajuda a melhorar o Unic sem coletar conteúdo da área de transferência ou nomes",
-    "footer": "Podem ser enviados versão do app, sistema, região, sessão, número de dispositivos pareados e diagnósticos sem conteúdos ou nomes. Desativar interrompe a coleta e remove os dados pendentes.",
+    "footer": "O Unic pode enviar eventos de uso com um identificador aleatório de instalação, além de dados de desempenho e diagnóstico. Desativar interrompe o envio e remove os dados pendentes.",
     "reset": "Redefinir",
     "resetTitle": "Redefinir identidade estatística",
     "resetMessage": "As estatísticas e os diagnósticos pendentes serão removidos e uma nova identidade anônima será criada.",

@@ -291,6 +291,12 @@ the queue.
 On iOS, Settings → About opens the published iOS privacy policy in the
 system browser.
 
+The iOS and Android product onboarding ends with an optional telemetry choice.
+Both actions save the choice before entering the app. The settings preview
+shows the same page without changing the saved preference. Settings → Privacy
+can change the choice after onboarding. The consent page opens the iOS privacy
+policy on iOS and shows a local privacy explanation on Android.
+
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual
 self-hosted relay keys separately in owner-only `mobile-relay-secret` (mode

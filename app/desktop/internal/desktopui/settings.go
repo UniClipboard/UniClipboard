@@ -29,7 +29,6 @@ var settingsSections = []settingsSectionSpec{
 			{ID: "cloud", Label: "云服务", Icon: desktopkit.IconGlobe},
 			{ID: "sync", Label: "同步", Icon: desktopkit.IconRetry},
 			{ID: "storage", Label: "存储与备份", Icon: desktopkit.IconFolder},
-			{ID: "plugins", Label: "插件", Icon: desktopkit.IconPackage},
 		},
 	},
 	{
@@ -99,70 +98,45 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.tagEditor = tagEditorState{}
 	d.actionResult = actionResultState{}
 	d.confirm = ""
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.renaming = false
 	d.deviceDetailOpen = false
 	d.pluginSettings = builtinPluginSettings{id: instanceID}
 }
 
 func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
-	sections, title := d.settingsSidebarSections()
-	var titleLeading func()
-	var toolbar func()
-	if d.live != nil && d.settings.Value == "plugins" {
-		if d.pluginSettings.id != "" || d.pluginSettings.view != "" {
-			if d.pluginSettings.view == "marketplace" && d.pluginSettings.id == "" {
-				title = d.tr("插件市场")
-				toolbar = func() {
-					if k.ToolbarQuietButton(c.Key("market-refresh-tb"), d.tr("刷新目录"), desktopkit.ToolbarQuietButtonProps{
-						Icon:     desktopkit.IconRetry,
-						Busy:     d.live.marketplaceLoading,
-						Disabled: d.live.marketplaceLoading,
-					}).Clicked() {
-						d.ensureMarketplaceLoaded(true)
-					}
-				}
-			} else if d.pluginSettings.view == "advanced" && d.pluginSettings.id == "" {
-				title = d.tr("执行顺序与高级设置")
-			}
-			titleLeading = func() {
-				label := d.tr("返回插件列表")
-				if k.ToolbarIconButton(c.Key("back-to-plugins"), desktopkit.ToolbarIconButtonProps{
-					Icon:     desktopkit.IconBack,
-					Label:    label,
-					Tooltip:  label,
-					Disabled: d.live.showBusy(),
-				}).Clicked() && !d.live.busy {
-					d.pluginSettings.id = ""
-					d.pluginSettings.view = ""
-					d.pluginSettings.form = nil
-					d.pluginSettings.channelPair = weTypePairing{}
-				}
-			}
-		} else {
-			toolbar = func() {
-				d.pluginsToolbarActions(c, k)
-			}
-		}
+	if d.settings.Value == "" || d.settings.Value == "plugins" || d.settings.Value == "back" {
+		d.settings.Value = "general"
 	}
-	k.SplitView(c, desktopkit.SplitViewProps{ContentScale: zoomScale(d.zoomStep), Toolbar: toolbar, ToolbarLeadingControls: d.leadingToolbar(c), ToolbarTrailing: d.trailingToolbar(c), HostLeadingWidth: d.hostLeadingW, HostTrailingWidth: d.hostTrailingW, Title: title, TitleLeading: titleLeading, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact, SidebarToggleLabel: d.tr("切换设置侧栏"), Sidebar: func() {
-		k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{Label: d.tr("设置"), Sections: sections, Footer: []desktopkit.SidebarNavItem{{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack, ShortcutHint: "Esc"}}}).Grow(1)
-		if d.settings.Changed() {
-			d.shortcutEditor = shortcutEditor{}
-			if d.settings.Value == "back" {
-				d.page, d.settings.Value = "history", "general"
+	sections, title := d.settingsSidebarSections()
+	k.SplitView(c, desktopkit.SplitViewProps{
+		ContentScale:           zoomScale(d.zoomStep),
+		ToolbarLeadingControls: d.leadingToolbar(c),
+		ToolbarTrailing:        d.trailingToolbar(c),
+		HostLeadingWidth:       d.hostLeadingW,
+		HostTrailingWidth:      d.hostTrailingW,
+		Title:                  title,
+		SidebarHidden:          &d.sidebarHidden,
+		SidebarOverlay:         d.compact,
+		SidebarToggleLabel:     d.tr("切换设置侧栏"),
+		SidebarRail:            func() { d.activityRail(c, k) },
+		Sidebar: func() {
+			k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
+				Label:    d.tr("设置"),
+				Sections: sections,
+				Announcement: func() desktopkit.AnnouncementResult {
+					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
+				},
+			}).Grow(1)
+			if d.settings.Changed() {
+				d.shortcutEditor = shortcutEditor{}
+				if d.compact {
+					d.sidebarHidden = true
+				}
 			}
-			if d.compact {
-				d.sidebarHidden = true
-			}
-		}
-	}}, func() {
+		},
+	}, func() {
 		k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-			if d.live != nil && d.settings.Value == "plugins" && d.pluginSettings.view == "marketplace" && d.pluginSettings.id == "" {
-				d.pluginsMarketplaceWorkspace(c, k)
-				return
-			}
 			k.SettingsContent(c.Key(d.settings.Value), desktopkit.SettingsContentProps{Label: title}, func() { d.settingsContent(c, k) })
 		})
 	})

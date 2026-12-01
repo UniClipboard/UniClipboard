@@ -349,8 +349,8 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 			tt.SetScale(2)
 			assertToolbarNoOverlap(t, tt, "设备管理", 600)
 			saveOptionalCapture(t, tt, "devices-win-600-"+theme)
-			if _, ok := tt.AccessByRole(ui.RoleButton, "返回历史"); !ok {
-				t.Fatal("back button missing in narrow devices toolbar")
+			if _, ok := tt.AccessByRole(ui.RoleButton, "切换侧栏"); !ok {
+				t.Fatal("sidebar toggle missing in narrow devices toolbar")
 			}
 			if _, ok := tt.AccessByRole(ui.RoleButton, "刷新状态"); !ok {
 				t.Fatal("refresh button missing in narrow devices toolbar")

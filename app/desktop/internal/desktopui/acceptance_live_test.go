@@ -707,7 +707,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 	// explicit "continue", the trigger shows a stale value, or another plugin
 	// instance is changed.
 
-	d.page, d.settings.Value, d.pluginSettings = "settings", "plugins", builtinPluginSettings{id: "builtin.classify"}
+	d.page, d.pluginSettings = "plugins", builtinPluginSettings{id: "builtin.classify"}
 	var tt *ui.Tester
 	for _, step := range []struct{ choice, want, shown string }{
 		{"禁止同步此条目", "block_sync", "禁止同步此条目"},

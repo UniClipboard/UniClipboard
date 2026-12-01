@@ -65,7 +65,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [sheet-exit-stability](#sheet-exit-stability) | view | Sheet exit frames and input stability after dismissal. |
 | [sheet-motion](#sheet-motion) | view | Real Sheet entry and dismissal by Done, Escape and backdrop, live resize/reversal, and inline tag confirmation or cancellation, including Reduce Motion. |
 | [sidebar-collapse](#sidebar-collapse) | view | Sidebar closing tail, reopening and interrupted-transition reversal. |
-| [sidebar-navigation](#sidebar-navigation) | view | Verify keyboard focus, hover, selection, and scrollbar/footer clearance in the history sidebar. |
+| [sidebar-navigation](#sidebar-navigation) | view | Verify keyboard focus, navigation, and the dual-column Activity Rail sidebar. |
 | [source-application](#source-application) | view | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](#standalone-quick-panel-lifecycle) | process | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
@@ -546,10 +546,8 @@ Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, pro
 
 ```text
 start-external
-ui-wait button 设置…
-ui-click button 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
+ui-wait button 插件
+ui-click button 插件
 ui-wait button e2e.tcp
 ui-click button e2e.tcp
 ui-wait textField '实例 ID'
@@ -569,23 +567,22 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text false
 screenshot instance-configured
 restart-desktop
-ui-wait button 设置…
-ui-click button 设置…
+ui-wait button 设置
+ui-click button 设置
 ui-wait listItem 同步
 ui-click listItem 同步
 ui-wait switch 启用同步
 ui-click switch 启用同步
 config-equals sync.enabled true
 external-policy-check
-ui-click listItem 插件
+ui-click button 插件
 ui-wait button e2e.desktop
 ui-click button e2e.desktop
 ui-wait switch 同步文本
 ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
-ui-click button 返回历史
-ui-wait button 管理设备…
-ui-click button 管理设备…
+ui-wait button 设备
+ui-click button 设备
 ui-wait button 邀请设备
 ui-click button 邀请设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
@@ -600,8 +597,8 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 返回历史
-ui-click button 返回历史
+ui-wait button 历史
+ui-click button 历史
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
 ui-click listItem external-desktop-to-peer
@@ -1426,9 +1423,9 @@ acceptance desktopui sidebar-collapse
 
 Sidebar navigation paint, selection and scrollbar clearance
 
-Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; change a peer connection state; select a peer and open Device Management from the Devices heading.
+Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each Activity Rail workspace (Devices, Plugins, Settings) and return to History; change a peer connection state; select a peer and open Device Management from the Devices heading.
 
-Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; 12-DIP gutter; reachable footer; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; 12-DIP gutter; 52-DIP vertical Activity Rail with fixed bounds during scrolling (History, Devices, Plugins at top; Settings pinned at bottom); correct Devices, Plugins and Settings destinations; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 
 Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 

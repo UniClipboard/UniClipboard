@@ -10,7 +10,7 @@
     "esm_sha256": "6fb6c465b78ba9d68640aaca14b9e5fc13721d94c083f10df8a47dbda1859c9d"
   },
   "compiler": {
-    "generator_sha256": "f0ec1586533f38733cd51ddb93e53c349f420c9723d55d892bf69734ba2585bb",
+    "generator_sha256": "a6533f8adba7ef8caaa1a43b38acf577e7a35e956b9dabd6c3c8682631f7f5ba",
     "node": "v22.23.4",
     "react": "19.2.4",
     "lock_sha256": "a2b76d8a2a20270e1748a3ac2d39df0a3aa265f95e0ead25c05bbab588073c0d"
@@ -68,6 +68,10 @@
     "codeBrackets": {
       "export": "RiCodeLine",
       "sha256": "7affb75c188bff84f17911ea7a22f38991b0f7e1d7b5574c10fe76aeeeb2a2a4"
+    },
+    "cog": {
+      "export": "RiSettings3Line",
+      "sha256": "0610e1887a2a0e63740421f68311315b343428e8a2268eaca147de138cbe41e0"
     },
     "copy": {
       "export": "RiFileCopyLine",
@@ -201,6 +205,10 @@
       "export": "RiAddLine",
       "sha256": "53dd9b7cf3a913dc5d933490b9e00c8deba6215ffc13cd39ee1ce4b6431843bd"
     },
+    "puzzle": {
+      "export": "RiPuzzleLine",
+      "sha256": "a0633ee69143eb7b06c607c77339c77ae74add9e8893e9e5ad2c4aec722b3e87"
+    },
     "retry": {
       "export": "RiRestartLine",
       "sha256": "e284301151820fed134bc0b489d8cd246c223847538b878fd2b2dfae5c379bbf"
@@ -254,5 +262,5 @@
       "sha256": "cd71cca8d301caf2e6f8f8000e3a084703d4c64087891ec9c681bbfcfcdd563d"
     }
   },
-  "cacheBound": 58
+  "cacheBound": 60
 }

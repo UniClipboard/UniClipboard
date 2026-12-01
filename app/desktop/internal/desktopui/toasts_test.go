@@ -147,7 +147,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 	defer cancel()
 
 	d := newDemo("settings", "light")
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.live = &liveState{
 		ctx:               ctx,
 		cancel:            cancel,

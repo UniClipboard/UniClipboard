@@ -342,13 +342,13 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				t.Fatal("legacy placeholder '未提供' leaked into devices view")
 			}
 
-			// Clicking a channel chip jumps directly to Settings > Plugins with pluginSettings.id set.
+			// Clicking a channel chip jumps directly to the Plugins workspace with pluginSettings.id set.
 			if err := tt.Click("e2e.work"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "settings" || d.settings.Value != "plugins" || d.pluginSettings.id != "e2e.work" {
-				t.Fatalf("channel chip jump failed: page=%q settings=%q plugin=%q", d.page, d.settings.Value, d.pluginSettings.id)
+			if d.page != "plugins" || d.pluginSettings.id != "e2e.work" {
+				t.Fatalf("channel chip jump failed: page=%q plugin=%q", d.page, d.pluginSettings.id)
 			}
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
@@ -386,8 +386,8 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "settings" || d.settings.Value != "plugins" || d.deviceTask != "" {
-				t.Fatalf("zero-channel CTA did not navigate to plugins: page=%q settings=%q task=%q", d.page, d.settings.Value, d.deviceTask)
+			if d.page != "plugins" || d.deviceTask != "" {
+				t.Fatalf("zero-channel CTA did not navigate to plugins: page=%q task=%q", d.page, d.deviceTask)
 			}
 		})
 	}
@@ -427,7 +427,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("sidebar entry without focus returns to history", func(t *testing.T) {
 		d := newDemo("history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
-		if err := tt.Click("管理设备…"); err != nil {
+		if err := tt.Click("设备, 2"); err != nil {
 			t.Fatal(err)
 		}
 		if d.page != "devices" {
@@ -455,7 +455,7 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("wide layout after selecting device card returns to history and clears detail flag", func(t *testing.T) {
 		d := newDemo("history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
-		if err := tt.Click("管理设备…"); err != nil {
+		if err := tt.Click("设备, 2"); err != nil {
 			t.Fatal(err)
 		}
 		if err := tt.Click("Linux 工作站"); err != nil {
@@ -602,7 +602,7 @@ func TestDeviceCardsTwoColumnAndSingleColumnAlignment(t *testing.T) {
 
 	t.Run("two-column odd count aligns left column and equalizes widths", func(t *testing.T) {
 		d := makeState()
-		tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{})
+		tt := ui.NewTesterWith(d.view, 1370, 760, ui.TesterOptions{})
 		tt.Frame()
 
 		c0, ok0 := tt.AccessByRole(ui.RoleListItem, "LNG-8XN9C54")

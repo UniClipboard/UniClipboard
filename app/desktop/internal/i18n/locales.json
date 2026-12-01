@@ -1,4 +1,34 @@
 {
+  "工作区": {
+    "en": "Workspace",
+    "ja": "ワークスペース",
+    "pt-BR": "Área de trabalho",
+    "ru": "Рабочая область"
+  },
+  "历史": {
+    "en": "History",
+    "ja": "履歴",
+    "pt-BR": "Histórico",
+    "ru": "История"
+  },
+  "剪贴板历史": {
+    "en": "Clipboard history",
+    "ja": "クリップボード履歴",
+    "pt-BR": "Histórico da área de transferência",
+    "ru": "История буфера обмена"
+  },
+  "全部设备": {
+    "en": "All devices",
+    "ja": "すべてのデバイス",
+    "pt-BR": "Todos os dispositivos",
+    "ru": "Все устройства"
+  },
+  "待批准请求": {
+    "en": "Pending requests",
+    "ja": "承認待ちリクエスト",
+    "pt-BR": "Solicitações pendentes",
+    "ru": "Ожидающие запросы"
+  },
   "工具栏": {
     "en": "Toolbar",
     "ja": "ツールバー",

@@ -179,8 +179,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	desktop := NewDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 
 	tt := ui.NewTesterWith(desktop.View, 1120, 960, ui.TesterOptions{})
 	wait := func(label string, cond func() bool) {
@@ -463,8 +462,7 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	defer desktop.Close()
 	d := desktop.d
 	d.theme = "light"
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 
 	tt := ui.NewTesterWith(desktop.View, 1080, 820, ui.TesterOptions{Dark: false})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 78})
@@ -693,8 +691,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			defer desktop.Close()
 			d := desktop.d
 			d.theme = theme
-			d.page = "settings"
-			d.settings.Value = "plugins"
+			d.page = "plugins"
 			d.pluginSettings.view = "marketplace"
 			d.pluginSettings.marketSelected = "unic.syncclipboard"
 
@@ -995,8 +992,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	desktop := NewDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.syncclipboard"
 
@@ -1076,7 +1072,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	wait("second install active", func() bool {
 		return tt.HasText("正在安装「SyncClipboard 同步」…")
 	})
-	if err := tt.Click("返回历史"); err != nil {
+	if err := tt.Click("历史"); err != nil {
 		t.Fatalf("navigate to history during install: %v", err)
 	}
 	wait("on history page with progress toast", func() bool {
@@ -1095,8 +1091,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	})
 
 	// 3. Start installing configurable plugin, stay on History, let install finish, and click 前往配置 in the completion toast.
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.syncclipboard"
 	tt.Frame()
@@ -1108,7 +1103,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("third install did not start")
 	}
-	if err := tt.Click("返回历史"); err != nil {
+	if err := tt.Click("历史"); err != nil {
 		t.Fatalf("return to history: %v", err)
 	}
 	wait("on history while installing", func() bool { return d.page == "history" })
@@ -1122,7 +1117,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 		t.Fatalf("click 前往配置 in toast: %v", err)
 	}
 	wait("navigated to plugin configuration page", func() bool {
-		return d.page == "settings" && d.settings.Value == "plugins" &&
+		return d.page == "plugins" &&
 			d.pluginSettings.id == "unic.syncclipboard" && tt.HasText("插件设置") && tt.HasText("服务器地址")
 	})
 
@@ -1343,8 +1338,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	desktop := NewDesktop(ctx, api.NewClient(sock))
 	defer desktop.Close()
 	d := desktop.d
-	d.page = "settings"
-	d.settings.Value = "plugins"
+	d.page = "plugins"
 	d.pluginSettings.view = "marketplace"
 	d.pluginSettings.marketSelected = "unic.syncclipboard"
 
@@ -1487,7 +1481,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	hold(18)
 
 	// Navigate away to History while SyncClipboard is still installing -> persistent progress toast stays visible
-	moveAndClick("返回历史")
+	moveAndClick("历史")
 	hold(20)
 
 	// Scene 3: Cancel installation directly from the toast on History page
@@ -1498,14 +1492,14 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	})
 	hold(26)
 
-	// Scene 4: Navigate back to Settings -> Plugins (returns directly to Marketplace),
-	// install SyncClipboard, return to History, complete -> click "前往配置".
-	moveAndClick("设置…")
-	wait("settings opened", func() bool { return d.page == "settings" && tt.HasText("插件") })
-	hold(6)
+	// Scene 4: Navigate back to Plugins workspace via Activity Rail,
+	// open Marketplace, install SyncClipboard, return to History, complete -> click "前往配置".
 	moveAndClick("插件")
+	wait("plugins opened", func() bool { return d.page == "plugins" })
+	hold(6)
+	moveAndClick("插件市场")
 	wait("marketplace reopened", func() bool {
-		return d.settings.Value == "plugins" && d.pluginSettings.view == "marketplace" && tt.HasText("SyncClipboard 同步")
+		return d.page == "plugins" && d.pluginSettings.view == "marketplace" && tt.HasText("SyncClipboard 同步")
 	})
 	moveAndClick("SyncClipboard 同步")
 	wait("syncclipboard selected", func() bool { return d.pluginSettings.marketSelected == "unic.syncclipboard" && tt.HasText("安装") })
@@ -1515,7 +1509,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	<-installStarted
 	hold(12)
 
-	moveAndClick("返回历史")
+	moveAndClick("历史")
 	hold(18)
 
 	// Complete SyncClipboard installation while user is browsing History

@@ -223,7 +223,7 @@ func scenarioWindowChrome(t *testing.T) {
 					tt.Frame()
 					assertBar("通用")
 					checkpoint("general")
-					d.settings.Value = "plugins"
+					d.page = "plugins"
 					tt.Frame()
 					assertBar("插件")
 				})

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"regexp"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -973,13 +972,12 @@ func (d *viewState) devicesBack(singlePane bool) {
 func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 	d.ensureDeviceSelection()
 	w, _ := c.Size()
-	caption := c.TitleBar()
-	integratedCaption := runtime.GOOS == "darwin" && caption.Left > 0
-	headerHeight := float32(52)
-	if integratedCaption {
-		headerHeight = max(headerHeight, caption.Height)
+	scale := zoomScale(d.zoomStep)
+	logicalW := w
+	if scale > 0 {
+		logicalW = w / scale
 	}
-	singlePane := w < desktopkit.SinglePaneWidth
+	singlePane := logicalW < desktopkit.SinglePaneWidth
 
 	onlinePeers := 0
 	for _, v := range d.devices {
@@ -990,98 +988,53 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		}
 	}
 
-	ui.Column(c.Key("devices-page")).Grow(1).MinHeight(0).AlignSelf(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
-		// Unified 52-DIP top band aligned with macOS traffic lights and Linux/Windows host controls.
-		leading := d.leadingToolbar(c)
-		trailing := d.trailingToolbar(c)
-		hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
-		if trailing != nil && hostTrailingW <= 0 {
-			hostTrailingW = 144
-		}
-		if leading != nil && hostLeadingW <= 0 {
-			hostLeadingW = 144
-		}
-		tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), 0, hostLeadingW, hostTrailingW)
-		padLeft := float32(16)
-		padRight := float32(18)
-		if leading != nil {
-			padLeft = 8
-		}
-		if trailing != nil {
-			padRight = 8
-		}
-		if integratedCaption {
-			padLeft = caption.Left + 10
-		}
-		barGap := float32(10)
-		if tm.Compact {
-			barGap = 8
-		}
-		bar := ui.Row(c.Key("devices-toolbar")).Height(headerHeight).Padding(0, padRight, 0, padLeft).Gap(barGap).
-			AlignItems(ui.Center).Shrink(0).Role(ui.RoleToolbar).Label(d.tr("设备管理")).
-			Background(deviceToolbarBg(k)).
-			InsetShadow(0, -1, 0, 0, k.Color("separator-border")).DragWindow()
-		bar.Children(func() {
-			if leading != nil {
-				leading()
-				ui.Box(c.Key("host-leading-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-			}
-			if singlePane && d.deviceDetailOpen {
-				backLabel := d.tr("设备")
-				back := ui.ButtonBase(c.Key("back-overview")).Label(backLabel).Tooltip(backLabel).KeyShortcuts(0, ui.KeyEscape).Height(28).Radius(7).
-					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-				if tm.Compact {
-					back.Width(28)
-				} else {
-					back.Padding(0, 8).Gap(4)
-				}
-				if back.Hovered() {
-					back.Background(k.Color("background-secondary-hover"))
-				}
-				back.Children(func() {
-					k.Icon(c, desktopkit.IconBack, 15).TextColor(k.Color("foreground-icon-secondary"))
-					if !tm.Compact {
-						k.Text(c, backLabel, desktopkit.TextProps{Role: desktopkit.RoleCallout})
-					}
-				})
-				if back.Clicked() {
-					d.deviceDetailOpen, d.renaming = false, false
-				}
-			} else {
-				backLabel := d.tr("返回历史")
-				back := ui.ButtonBase(c.Key("back-history")).Label(backLabel).Tooltip(backLabel).KeyShortcuts(0, ui.KeyEscape).Height(28).Radius(7).
-					AlignItems(ui.Center).Justify(ui.Center).Shrink(0).FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
-				if tm.Compact {
-					back.Width(28)
-				} else {
-					back.Padding(0, 8).Gap(4)
-				}
-				if back.Hovered() {
-					back.Background(k.Color("background-secondary-hover"))
-				}
-				back.Children(func() {
-					k.Icon(c, desktopkit.IconBack, 15).TextColor(k.Color("foreground-icon-secondary"))
-					if !tm.Compact {
-						k.Text(c, backLabel, desktopkit.TextProps{Role: desktopkit.RoleCallout})
-					}
-				})
-				if back.Clicked() {
-					d.page, d.renaming, d.deviceDetailOpen = "history", false, false
-				}
-			}
-			ui.Box(c.Key("sep")).Size(1, 16).Background(k.Color("separator-border")).Shrink(0)
-			k.Text(c.Key("title"), d.tr("设备管理"), desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true, Truncate: true}).MinWidth(0).Shrink(1)
-			if tm.AvailWidth >= 520 {
-				switch {
-				case !d.globalSyncEnabled():
-					d.statusPill(c.Key("summary-pill"), k, d.tr("全局同步已关闭"), desktopkit.StatusWarning)
-				case len(d.runningSyncChannels()) == 0:
-					d.statusPill(c.Key("summary-pill"), k, d.tr("仅本地模式"), desktopkit.StatusNeutral)
-				default:
-					d.statusPill(c.Key("summary-pill"), k, fmt.Sprintf(d.tr("%d 台在线 · 共 %d 台"), onlinePeers, len(d.devices)), desktopkit.StatusPositive)
-				}
-			}
-			ui.Spacer(c)
+	leading := d.leadingToolbar(c)
+	trailing := d.trailingToolbar(c)
+	sidebarW := float32(250)
+	if d.sidebarHidden || d.compact {
+		sidebarW = 0
+	}
+	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
+	if trailing != nil && hostTrailingW <= 0 {
+		hostTrailingW = 144
+	}
+	if leading != nil && hostLeadingW <= 0 {
+		hostLeadingW = 144
+	}
+	tm := desktopkit.ToolbarLayoutWithHost(c, scale, sidebarW, hostLeadingW, hostTrailingW)
+
+	summaryText := fmt.Sprintf(d.tr("%d 台在线 · 共 %d 台"), onlinePeers, len(d.devices))
+	switch {
+	case !d.globalSyncEnabled():
+		summaryText = d.tr("全局同步已关闭")
+	case len(d.runningSyncChannels()) == 0:
+		summaryText = d.tr("仅本地模式")
+	}
+
+	var sidebarBadge *desktopkit.StatusTone
+	if len(d.pending) > 0 {
+		crit := desktopkit.StatusCritical
+		sidebarBadge = &crit
+	}
+
+	k.SplitView(c, desktopkit.SplitViewProps{
+		ContentScale:           scale,
+		ToolbarLeadingControls: leading,
+		ToolbarTrailing:        trailing,
+		HostLeadingWidth:       d.hostLeadingW,
+		HostTrailingWidth:      d.hostTrailingW,
+		Title:                  d.tr("设备管理"),
+		Subtitle:               summaryText,
+		ToolbarLabel:           d.tr("设备管理"),
+		SidebarHidden:          &d.sidebarHidden,
+		SidebarOverlay:         d.compact,
+		SidebarToggleLabel:     d.tr("切换侧栏"),
+		SidebarBadge:           sidebarBadge,
+		DetailOpen:             &d.deviceDetailOpen,
+		BackLabel:              d.tr("设备"),
+		SidebarRail:            func() { d.activityRail(c, k) },
+		Sidebar:                func() { d.devicesSidebar(c, k, singlePane) },
+		Toolbar: func() {
 			refreshLabel := d.tr("刷新状态")
 			refreshBusy := d.refreshingDevices && d.refreshingDeviceID == ""
 			if refreshBusy {
@@ -1117,16 +1070,12 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 			}).Clicked() {
 				d.openPairingSheet("", "")
 			}
-			if trailing != nil {
-				ui.Box(c.Key("host-sep")).Width(1).Height(16).Background(k.Color("separator-border")).Shrink(0).AccessHidden(true)
-				trailing()
-			}
-		})
-
+		},
+	}, func() {
 		// Body: left overview canvas + right 380-DIP inspector.
-		ui.Row(c.Key("devices-body")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Row(c.Key("devices-body")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
 			if !singlePane || !d.deviceDetailOpen {
-				d.deviceOverviewCanvas(c.Key("overview"), k, w)
+				d.deviceOverviewCanvas(c.Key("overview"), k, logicalW-sidebarW)
 			}
 			if !singlePane || d.deviceDetailOpen {
 				inspector := ui.Column(c.Key("inspector")).MinHeight(0).MinWidth(0).

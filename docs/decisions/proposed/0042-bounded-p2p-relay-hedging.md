@@ -1,6 +1,6 @@
 # 0042 Bounded P2P and Relay hedging
 
-- Status: Draft
+- Status: Phase 1 implemented and verified in local process acceptance. Physical-device and production acceptance remain open. Phase 2 remains proposed.
 - Date: 2026-12-01
 - Target living docs: [Pipeline architecture](../../architecture/pipeline.md), [hybrid Relay contract](../../contracts/hybrid-relay-contract.md), [sync backend contract](../../contracts/sync-backend-contract.md), and [observability contract](../../contracts/observability-contract.md).
 
@@ -61,11 +61,13 @@ If P2P stalls or disconnects, stop scheduling new P2P chunks and let eligible Re
 
 If Relay cannot admit the remaining work, recover P2P within the original deadline where possible. Report the outcome with the applicable route or limit reason. Define how the initial P2P manifest and assembly map to Relay admission and settlement before implementing this phase. Validate this direction separately from the existing Relay-to-P2P handoff.
 
-### Compatibility, quota, and rollout decisions
+### Compatibility, quota, and rollout
 
-Negotiate the required capabilities before changing on-wire behavior. Before Phase 1 production implementation, agree on the capability boundary, progress and receipt semantics, shared identity and receive ownership, retention, retries, and revocation. Keep authentication, encryption, and existing eligibility on both routes.
+Negotiate the required capabilities before changing on-wire behavior. Keep authentication, encryption, and existing eligibility on both routes.
 
-The official Relay contract deducts the charge at transfer creation. A cancellation or object deletion does not establish a refund. Before implementation, agree on the billing outcome for Relay attempts that lose to P2P, including partial uploads, conflicting cancel and commit requests, retries, and expiry. A bounded reservation with idempotent settlement and release of unused capacity is a candidate if billing changes are required. Validate the agreed rule against a production-equivalent isolated ledger before rollout. [Official Relay admission and quota contract](../../contracts/hybrid-relay-contract.md)
+Phase 1 includes release of unused Relay quota. Reserve the requested ciphertext bytes at creation. Count only ciphertext bytes committed by Relay as usage. Release the remaining reservation on cancellation, receipt cleanup, or expiry. If cancellation wins before Relay commit, release the full reservation. If commit wins, retain the charge for those committed bytes. An object uploaded but never committed consumes temporary storage and remains subject to staging limits. The ledger must resolve retries and concurrent terminal requests once for the transfer and its original quota month.
+
+The existing full-charge create path remains available for compatible transfers. Give the new online hedge a distinct create entry point. An older Relay can safely reject that entry point. The hedge must preserve its quota guarantee if the server is unavailable or does not support reservations. Keep transfer traffic independent of Cloud settlement and report only final committed bytes through the asynchronous ledger. Validate this rule against an isolated production-equivalent ledger before rollout. [Official Relay admission and quota contract](../../contracts/hybrid-relay-contract.md)
 
 Bound extra requests, payload and control bytes, and concurrent work per target and globally. Keep Relay opt-in. Exclude clipboard contents, device addresses, tokens, and credentials from diagnostics. Record route selection, per-route start, receiver progress, receipt recovery, and cleanup with bounded fields. [Observability contract](../../contracts/observability-contract.md)
 

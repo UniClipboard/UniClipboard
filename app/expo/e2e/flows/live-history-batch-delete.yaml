@@ -1,0 +1,35 @@
+appId: ${APP_ID}
+name: Android live selection deletion survives restart
+---
+- tapOn:
+    id: send-close
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible:
+      id: "history-card-[a-f0-9]+"
+      text: ".*Unic Mobile Delete E2E.*"
+    timeout: 20000
+- longPressOn:
+    id: "history-card-[a-f0-9]+"
+    text: ".*Unic Mobile Delete E2E.*"
+- tapOn:
+    id: history-action-select
+- assertVisible:
+    id: history-selection-count
+- tapOn:
+    id: history-batch-delete
+- takeScreenshot: live-text-after-batch-delete
+- extendedWaitUntil:
+    notVisible: ".*Unic Mobile Delete E2E.*"
+    timeout: 5000
+- assertNotVisible:
+    id: history-selection-count
+- assertVisible: ".*Unic Mobile E2E.*"
+- stopApp
+- launchApp
+- extendedWaitUntil:
+    visible: ".*Unic Mobile E2E.*"
+    timeout: 20000
+- assertNotVisible: ".*Unic Mobile Delete E2E.*"
+- takeScreenshot: live-batch-delete-after-restart

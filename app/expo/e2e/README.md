@@ -50,7 +50,10 @@ Android, the runner uses SDK adb to launch the app and deliver the text through
 a targeted share intent. Maestro checks that the shared send sheet opens,
 that sending is disabled without a device, and that closing the sheet leaves
 the imported content in history. Maestro checks live history search on both
-platforms.
+platforms. The Android live suite also shares a synthetic PNG into the Engine.
+It deletes the image through the history menu and the text through selection.
+It checks that the image deletion preserves the text and that deleted records
+stay absent after the app restarts.
 
 Use `--suite migration` with an Engine-enabled build to exercise automatic
 offline history migration from legacy mobile Expo SQLite (`uniclipboard.db`

@@ -1,4 +1,4 @@
-//go:build !android || !amd64
+//go:build !android || (!amd64 && !arm64)
 
 // Package sqldb selects the platform's SQLite driver and connection options.
 package sqldb

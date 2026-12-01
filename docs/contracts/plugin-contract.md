@@ -596,6 +596,6 @@ External Go plugins declaring only `enricher` (or `action` + `enricher`) support
 `builtin.preview` uses the exact same `CapEnricher`, derived search document, and versioned annotation contracts as external plugins:
 
 - Its first built-in provider produces `link_preview.v1` annotations (with `og:image` thumbnail and favicon fetching enabled by default, bounded HTML/image decoding, and mandatory loopback/private-network SSRF blocking).
-- Future built-in preview providers (such as verification code previews) extend `builtin.preview` internally while keeping the same capability open to third-party plugins.
+- Built-in preview providers extend `builtin.preview` internally while keeping the same capability open to third-party plugins. See [Smart Preview's local preview behavior](../architecture/pipeline.md#asynchronous-history-enrichment).
 - External `enricher` plugins may provide new preview annotation types or override `builtin.preview` for the same annotation type by appearing ahead of `builtin.preview` in `plugins.order` (or when `builtin.preview` / its sub-preview is disabled).
 - When `builtin.preview` is disabled, Engine runs no enrichment and performs zero outbound network requests for it.

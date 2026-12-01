@@ -55,6 +55,7 @@ paths:
   - internal/sqldb
   - plugins/examples/texttools
   - internal/plugins/builtinclassify
+  - internal/plugins/builtinpreview
   - internal/plugins/builtinsecurity
   - plugin/tags.go
 ---
@@ -232,6 +233,13 @@ The [search contract](../contracts/history-search-contract.md) defines the publi
 ### Asynchronous history enrichment
 
 Eligible Go enrichers run through a bounded Engine queue after history commits. They can add local annotations, tags and derived search documents. The original content and base search readiness are independent of enrichment results. Hosts retrieve annotations and assets through the [local service](../contracts/local-service-contract.md#history-annotations-and-enrichment). See the [history contract](../contracts/history-contract.md#derived-history-annotations-and-assets) for ownership and bounds.
+
+Smart Preview derives local annotations for verification codes, colors, JSON and QR codes. These providers add no search documents or tags and make no network requests. The Smart Preview master setting controls new enrichment. The web link provider requires the link tag and its own enabled setting.
+
+- Verification codes use plain text of up to 1,024 bytes. The provider accepts standalone six-digit values and unambiguous sequences of four to eight ASCII digits adjacent to a supported verification label. The annotation stores only the byte range in the original text.
+- Color preview accepts complete `#RGB`, `#RRGGBB` and integer `rgb()` values. The annotation stores the three RGB channels.
+- JSON preview accepts a complete UTF-8 object or array of up to 32 KiB with unique object keys. The annotation stores the top-level kind and child count.
+- QR preview reads one PNG representation from a clipboard image of up to 8 MiB. It bounds decoded pixels to 12 Mi and stores one valid UTF-8 payload of up to 4,096 bytes in a local annotation.
 
 ## Directory references and one-shot transfer
 

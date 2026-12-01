@@ -387,7 +387,10 @@ func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem) ui.Element 
 
 	row.Children(func() {
 		// Leading provenance / media tile.
-		if (it.Kind == KindImage || it.Kind == KindFile) && (it.Image != nil || it.ImageLoading) {
+		if it.ColorSwatch != nil {
+			ui.Box(c.Key("color-swatch")).Size(28, 28).Margin(2, 0, 0, 0).Radius(7).
+				Border(1, k.Color("separator-border")).Background(*it.ColorSwatch).Shrink(0).AccessHidden(true)
+		} else if (it.Kind == KindImage || it.Kind == KindFile) && (it.Image != nil || it.ImageLoading) {
 			slot := ui.Box(c.Key("thumb-slot")).Size(34, 34).Radius(7).Clip().
 				Border(1, k.Color("separator-border")).Shrink(0).AccessHidden(true)
 			tf := ui.Local(slot, "thumb-fade", func() thumbFadeState { return thumbFadeState{} })

@@ -15,6 +15,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 )
 
 type entry struct {
@@ -36,7 +37,12 @@ type entry struct {
 	pinned                              bool
 	folder                              *folderInfo
 	linkPreview                         *linkPreviewInfo
-	linkPreviewRevision                 uint64
+	verificationCandidate               builtinpreview.VerificationCodeRange
+	verificationCode                    string
+	colorPreview                        *builtinpreview.RGBColor
+	jsonPreview                         *builtinpreview.JSONSummary
+	qrPreview                           string
+	previewRevision                     uint64
 }
 
 // linkPreviewInfo holds the resolved link_preview.v1 annotation and decoded assets.
@@ -177,6 +183,7 @@ type deviceCandidate struct {
 }
 
 type viewState struct {
+	jsonDetail      jsonDetailState
 	colors          *boardui.ColorTheme
 	toolbarLeading  func(*ui.Context)
 	toolbarTrailing func(*ui.Context)
@@ -212,6 +219,7 @@ type viewState struct {
 	pendingCountChanged                                                   func(int)
 	lastPendingCount                                                      int
 	openURL                                                               func(string) error
+	copyText                                                              func(string) error
 	openQuickPanel                                                        func()
 	announcement                                                          announcementState
 	lightweightClose                                                      lightweightCloseState

@@ -35,7 +35,8 @@ type GridItem struct {
 	// KindLabel is the localized short label for the content kind (e.g. "文本", "代码", "链接").
 	KindLabel string
 	// Text 是主体里的文字（代码/链接/文件列表/文本）。
-	Text string
+	Text        string
+	ColorSwatch *ui.Color
 	// Time is the short timestamp shown at the trailing edge of the A1 card header.
 	Time string
 	// Meta is the compact footer text (e.g. "工作电脑 · 96 个字符"); falls back to Subtitle.
@@ -53,6 +54,8 @@ type GridItem struct {
 	Highlight []string
 	// Media 构建图片主体（如缩略图元素）。
 	Media func()
+	// VerificationCode is the preview of a code extracted from the original text.
+	VerificationCode string
 	// Optional enriched link preview fields (from link_preview.v1).
 	LinkSite          string
 	LinkTitle         string
@@ -666,6 +669,14 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 	body := ui.Column(c.Key("body")).Grow(1).Basis(0).MinHeight(0).Padding(3, 11, 4, 11).Gap(4).Clip()
 	body.Children(func() {
 		switch {
+		case it.ColorSwatch != nil:
+			ui.Box(c.Key("color-swatch")).Grow(1).MinHeight(0).FillWidth().Radius(6).
+				Border(1, k.Color("separator-border")).Background(*it.ColorSwatch).AccessHidden(true)
+			k.Text(c.Key("color-value"), it.Text, TextProps{Role: RoleCallout, Monospace: true, Truncate: true})
+		case it.VerificationCode != "":
+			k.HighlightedText(c.Key("verification-code"), it.VerificationCode, it.Highlight, HighlightTextProps{
+				FontSize: 20, FontWeight: 600, Monospace: true, SingleLine: true,
+			})
 		case it.Kind == KindCode:
 			ui.Box(c.Key("code")).Grow(1).MinHeight(0).Radius(8).Clip().Background(k.Color(k.codeBgToken())).Padding(8, 10).Children(func() {
 				k.HighlightedText(c, it.Text, it.Highlight, HighlightTextProps{

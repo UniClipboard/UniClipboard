@@ -57,7 +57,7 @@ var builtinPluginEntries = []builtinPluginEntry{
 	{id: "builtin.tailcat", name: "Tailcat 同步", description: "在已配对设备间点对点同步剪贴板，支持文本、图片、文件与文件夹。", icon: desktopkit.IconRetry, tone: "teal", capabilities: []string{"同步后端"}},
 	{id: builtinsecurity.ID, name: "敏感内容拦截", description: "自动识别剪贴板中的密钥、密码管理器内容与敏感文件，默认拦截不入库且不同步。", icon: desktopkit.IconShield, tone: "purple",
 		capabilities: []string{"前置拦截", "自动标注"}, events: []string{"clipboard.captured", "clipboard.received"}},
-	{id: builtinpreview.ID, name: "智能预览", description: "为剪贴板内容生成语义预览卡片并写入检索索引，首版支持网页链接预览，后续可扩展验证码等更多预览。", icon: desktopkit.IconLink, tone: "accent",
+	{id: builtinpreview.ID, name: "智能预览", description: "预览网页链接、验证码、颜色、JSON 和二维码。", icon: desktopkit.IconLink, tone: "accent",
 		capabilities: []string{"异步富化"}},
 	{id: "builtin.classify", name: "内容分类", description: "自动为文本、图片、文件、文件夹和链接添加基础类型标签。", icon: desktopkit.IconTag, tone: "accent",
 		capabilities: []string{"自动标注"}, events: []string{"clipboard.captured", "clipboard.received"}},

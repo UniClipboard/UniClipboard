@@ -27,7 +27,7 @@ const (
 )
 
 // Settings configures builtin.preview sub-features. Zero values select defaults
-// (Smart Preview enabled, link preview + favicon + og:image thumbnail enabled).
+// (link preview, favicon, and og:image thumbnail enabled).
 type Settings struct {
 	LinkPreview       *bool    `toml:"link_preview,omitempty" json:"link_preview,omitempty"`
 	FetchFavicon      *bool    `toml:"fetch_favicon,omitempty" json:"fetch_favicon,omitempty"`
@@ -135,14 +135,12 @@ type providerOutput struct {
 	annotation plugin.EnrichmentAnnotation
 }
 
-// provider is one modular built-in preview recognizer (e.g. link_preview.v1 now,
-// otp_preview.v1 or structured local previews in future iterations).
+// provider is one built-in preview recognizer.
 type provider interface {
-	Name() string
 	AnnotationType() string
 	RequiredTags() []string
 	Enabled(s resolvedSettings) bool
-	Enrich(ctx context.Context, item plugin.Item, s resolvedSettings, allowLoopback bool) (providerOutput, bool, error)
+	Enrich(ctx context.Context, item plugin.Item, source plugin.ActionSource, s resolvedSettings, allowLoopback bool) (providerOutput, bool, error)
 }
 
 // Plugin is the in-process Smart Preview enricher.
@@ -171,37 +169,26 @@ func newPlugin(s Settings, allowLoopback bool) (*Plugin, error) {
 		allowLoopback: allowLoopback,
 		providers: []provider{
 			linkPreviewProvider{},
+			verificationCodeProvider{},
+			colorPreviewProvider{},
+			jsonPreviewProvider{},
+			qrPreviewProvider{},
 		},
 	}, nil
 }
 
 func (p *Plugin) Spec() plugin.Spec {
 	var anns []string
-	var reqTags []string
-	first := true
 	for _, prov := range p.providers {
 		anns = append(anns, prov.AnnotationType())
-		if !prov.Enabled(p.settings) {
-			continue
-		}
-		pt := prov.RequiredTags()
-		if first {
-			reqTags = slices.Clone(pt)
-			first = false
-		} else {
-			// Intersect required tags across active providers so every active
-			// provider receives items it can inspect.
-			reqTags = slices.DeleteFunc(reqTags, func(t string) bool { return !slices.Contains(pt, t) })
-		}
 	}
 	return plugin.Spec{
 		ID:           ID,
-		Version:      "1.0.0",
+		Version:      "1.2.0",
 		APIVersion:   1,
 		Capabilities: []string{plugin.CapEnricher},
 		Enricher: &plugin.EnricherSpec{
-			Accepts:      []string{"text"},
-			RequiredTags: reqTags,
+			Accepts: []string{"text", "image"},
 			Triggers: []string{
 				plugin.EnrichTriggerOnCommit,
 				plugin.EnrichTriggerOnDemand,
@@ -211,6 +198,14 @@ func (p *Plugin) Spec() plugin.Spec {
 			TimeoutMS:   15000,
 		},
 	}
+}
+
+// EnrichmentContentLimit lets the engine skip oversized images before loading them.
+func (*Plugin) EnrichmentContentLimit(kind string) int64 {
+	if kind == "image" {
+		return MaxQRImageBytes
+	}
+	return 0
 }
 
 func (*Plugin) Init(_ context.Context, _ plugin.Host, cfg plugin.Config) error {
@@ -225,6 +220,7 @@ func (*Plugin) Close(context.Context) error { return nil }
 
 func (p *Plugin) Enrich(ctx context.Context, c plugin.EnrichContext) error {
 	item := c.Item()
+	tags, hasTags := c.(interface{ HasHistoryTag(string) bool })
 	var res plugin.EnrichmentResult
 	var lastErr error
 	matchedAny := false
@@ -233,7 +229,12 @@ func (p *Plugin) Enrich(ctx context.Context, c plugin.EnrichContext) error {
 		if !prov.Enabled(p.settings) {
 			continue
 		}
-		out, ok, err := prov.Enrich(ctx, item, p.settings, p.allowLoopback)
+		if slices.ContainsFunc(prov.RequiredTags(), func(tag string) bool {
+			return !hasTags || !tags.HasHistoryTag(tag)
+		}) {
+			continue
+		}
+		out, ok, err := prov.Enrich(ctx, item, c, p.settings, p.allowLoopback)
 		if err != nil {
 			lastErr = err
 			continue

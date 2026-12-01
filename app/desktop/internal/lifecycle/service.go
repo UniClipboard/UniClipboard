@@ -13,6 +13,7 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
@@ -38,7 +39,8 @@ func Sibling() (string, error) { return servicelaunch.Sibling() }
 // AcquireService borrows a standalone service or starts a tray-owned service.
 // A nil process means that the service remains independently owned. The caller
 // must never stop that generation when the tray or a UI process exits.
-func AcquireService(ctx context.Context, dir, socket, executable string) (*Process, error) {
+// Admission runs while the profile transition lock is held.
+func AcquireService(ctx context.Context, dir, socket, executable string, admit func(string) error) (*Process, error) {
 	if err := servicelaunch.CheckExecutable(executable); err != nil {
 		return nil, err
 	}
@@ -49,6 +51,11 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		return nil, err
 	}
 	defer unlock()
+	if admit != nil {
+		if err := admit(dir); err != nil {
+			return nil, err
+		}
+	}
 	c := api.NewClient(socket)
 	for {
 		probe, stopProbe := context.WithTimeout(startupCtx, time.Second)
@@ -75,7 +82,11 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		} else if !errors.Is(err, api.ErrNoDaemon) {
 			return nil, fmt.Errorf("inspect existing unicd: %w", err)
 		} else {
-			process, startErr := startProcess(startupCtx, dir, socket, executable, true)
+			// When the CLI login entry is enabled, Desktop can be the first
+			// launcher. Start a standalone service so that a later login
+			// entry can share it and Desktop Quit leaves it running.
+			enabled, _ := cliLoginEnabled(startupCtx, dir, socket)
+			process, startErr := startProcess(startupCtx, dir, socket, executable, !enabled)
 			var exit *exec.ExitError
 			if !errors.As(startErr, &exit) || exit.ExitCode() != servicelifecycle.ExitDirectoryInUse {
 				return process, startErr
@@ -91,6 +102,16 @@ func AcquireService(ctx context.Context, dir, socket, executable string) (*Proce
 		case <-timer.C:
 		}
 	}
+}
+
+func cliLoginEnabled(ctx context.Context, dir, socket string) (bool, error) {
+	if socket != filepath.Join(dir, "unic.sock") {
+		return false, nil
+	}
+	check, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	registration, err := serviceautostart.Inspect(check, dir)
+	return err == nil && registration.Enabled, err
 }
 
 // Start serializes launcher transitions for one state directory.
@@ -227,6 +248,21 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal bo
 
 // Done closes when the child terminates, including after an ownership release.
 func (p *Process) Done() <-chan struct{} { return p.done }
+
+// StopOnExit serializes Desktop exit with CLI login registration and startup.
+// It preserves the owned generation if CLI login startup is enabled.
+func (p *Process) StopOnExit(ctx context.Context) error {
+	unlock, err := servicelaunch.LockContext(ctx, p.instance.Directory)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	enabled, err := cliLoginEnabled(ctx, p.instance.Directory, p.socket)
+	if enabled || (err != nil && serviceautostart.Reused(p.instance.Directory, p.instance.ID)) {
+		return p.Detach(ctx)
+	}
+	return p.Stop()
+}
 
 // Detach releases this exact owned generation without restarting Engine. The
 // exclusive pipe carries one fixed marker and EOF. Repeated calls only query

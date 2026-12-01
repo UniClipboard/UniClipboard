@@ -96,6 +96,38 @@ class SharedSourceMismatch(ValueError):
     """The bundled service needs a fresh CLI build for this Desktop source."""
 
 
+def cli_source_hashes(target):
+    os_name, arch = target.split("-")
+    env = dict(os.environ, GOOS=os_name, GOARCH=arch, CGO_ENABLED="0")
+    # Match sourceHashes in main.go, which records both CLI executables' build inputs.
+    file_groups = [
+        "GoFiles",
+        "CgoFiles",
+        "CFiles",
+        "CXXFiles",
+        "HFiles",
+        "SFiles",
+        "SysoFiles",
+        "EmbedFiles",
+    ]
+    source_template = "{{if and .Module .Module.Main}}{{$dir := .Dir}}"
+    for group in file_groups:
+        source_template += "{{range ." + group + "}}{{$dir}}/{{.}}{{println}}{{end}}"
+    source_template += "{{end}}"
+    selected = run(
+        [
+            "go", "list", "-deps", "-f", source_template,
+            "./app/service/cmd/unic", "./app/service/cmd/unicd",
+        ],
+        env=env,
+    )
+    files = {
+        Path(line).relative_to(ROOT).as_posix() for line in selected.splitlines() if line
+    }
+    files.update(["go.mod", "go.sum", "tools/package/main.go"])
+    return {file: sha(ROOT / file) for file in files}
+
+
 def check_cli_source(manifest, target, development=False):
     if not development and manifest.get("source_clean") is not True:
         raise ValueError("locked CLI source is not clean")

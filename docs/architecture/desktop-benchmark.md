@@ -7,7 +7,6 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
-verified: 9991ec36454f4a5b77372bf931945644bee1e61e
 ---
 # Win/Mac 桌面资源 Benchmark
 

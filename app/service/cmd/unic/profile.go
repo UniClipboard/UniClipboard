@@ -62,11 +62,11 @@ func runProfileCmd(ctx context.Context, sub string, args []string, asJSONDefault
 		for _, p := range list {
 			initState := "no"
 			if p.Exists {
-				st, rerr := climigration.Read(p.Dir)
+				st, rerr := climigration.Profile(p.Dir)
 				switch {
 				case rerr != nil:
 					initState = "corrupt"
-				case st.Status == "complete":
+				case st.Ready():
 					initState = "yes"
 				case st.Status == "pending":
 					initState = "pending"

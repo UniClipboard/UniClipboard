@@ -92,11 +92,13 @@ func runDoctor(ctx context.Context, args []string, asJSONDefault bool) error {
 	}
 
 	// 2. Initialization state
-	state, rerr := climigration.Read(dir)
+	state, rerr := climigration.Profile(dir)
 	switch {
 	case rerr != nil:
 		add("initialization", "fail", rerr.Error(), "run `unic init` or `unic migrate`")
-	case state.Status == "complete":
+	case state.Ready() && state.Status == "pending":
+		add("initialization", "ok", "complete; v1 migration is pending", "resume with `unic migrate`")
+	case state.Ready():
 		add("initialization", "ok", "complete ("+state.Outcome+")", "")
 	case state.Status == "pending":
 		add("initialization", "fail", "v1 migration is incomplete", "finish with `unic migrate` (or `unic init --fresh --discard-pending` to start fresh)")

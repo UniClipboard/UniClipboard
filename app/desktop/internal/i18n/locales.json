@@ -2417,6 +2417,12 @@
     "pt-BR": "Falha no envio",
     "ru": "Ошибка отправки"
   },
+  "本机暂停同步，未发送": {
+    "en": "Not sent: sync paused on this device",
+    "ja": "このデバイスで同期を一時停止中のため未送信",
+    "pt-BR": "Não enviado: sincronização pausada neste dispositivo",
+    "ru": "Не отправлено: синхронизация приостановлена на этом устройстве"
+  },
   "未送达": {
     "en": "Not delivered",
     "ja": "未配信",
@@ -10437,17 +10443,23 @@
     "pt-BR": "Ignorar esta versão",
     "ru": "Пропустить эту версию"
   },
+  "下载更新": {
+    "en": "Download update",
+    "ja": "アップデートをダウンロード",
+    "pt-BR": "Baixar atualização",
+    "ru": "Скачать обновление"
+  },
   "正在下载更新…": {
     "en": "Downloading update…",
     "ja": "アップデートをダウンロード中…",
     "pt-BR": "Baixando a atualização…",
     "ru": "Загрузка обновления…"
   },
-  "更新将在重启后生效。": {
-    "en": "Restart Unic to apply the update.",
-    "ja": "Unic を再起動するとアップデートが適用されます。",
-    "pt-BR": "Reinicie o Unic para aplicar a atualização.",
-    "ru": "Перезапустите Unic, чтобы применить обновление."
+  "更新已下载。要立即重启并安装吗？": {
+    "en": "Update downloaded. Restart now to install it?",
+    "ja": "アップデートをダウンロードしました。今すぐ再起動してインストールしますか？",
+    "pt-BR": "Atualização baixada. Reiniciar agora para instalá-la?",
+    "ru": "Обновление загружено. Перезапустить приложение для установки?"
   },
   "此安装无法使用应用内更新。": {
     "en": "In-app updates are unavailable for this installation.",

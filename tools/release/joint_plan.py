@@ -144,6 +144,17 @@ def compatible_cli(github, version, releases, targets, directory):
     for target in targets:
         try:
             native = desktop.package.check_cli_source(manifest, target)
+            current = desktop.package.cli_source_hashes(target)
+            locked = native.get("source_sha256", {})
+            if current != locked:
+                mismatch = next(
+                    path
+                    for path in sorted(current.keys() | locked.keys())
+                    if current.get(path) != locked.get(path)
+                )
+                raise desktop.package.SharedSourceMismatch(
+                    "locked CLI build source mismatch: " + mismatch
+                )
         except desktop.package.SharedSourceMismatch as error:
             print(
                 f"CLI build {latest} is incompatible for {target}: {error}", flush=True

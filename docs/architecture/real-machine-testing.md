@@ -4,7 +4,6 @@ paths:
   - e2e/twohost/README.md
   - Makefile
   - tools/docscheck
-verified: 9991ec36454f4a5b77372bf931945644bee1e61e
 ---
 # Real-machine CLI testing
 
@@ -70,7 +69,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 
 See the [inventory and commands](../../e2e/real/README.md), [local service contract](../contracts/local-service-contract.md), [headless architecture](headless.md), and [pipeline architecture](pipeline.md).
 
-The front-matter marker names the committed implementation baseline. Physical-host receipts bind the exact source hashes and programs tested by each historical run.
+The [documentation review](README.md#verification) records the implementation baseline in Git. Physical-host receipts bind the exact source hashes and programs tested by each historical run.
 
 The documentation checker excludes generated `.cache` trees, as it excludes other build-output directories. Frozen source copies and test artifacts there are not living repository documentation.
 

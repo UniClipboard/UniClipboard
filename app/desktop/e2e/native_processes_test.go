@@ -375,7 +375,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			if err != nil {
 				return err
 			}
-			if err := flow.Complete(); err != nil {
+			if err := flow.Complete(s.ctx, false); err != nil {
 				return err
 			}
 			unicdBin := filepath.Join(os.Getenv("UNIC_DESKTOP_E2E_BIN"), "unicd")

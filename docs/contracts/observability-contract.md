@@ -23,6 +23,17 @@ This implementation provides logs, metrics, sampled traces (covering explicit su
 
 The UI-free service in `app/service/` owns configuration, private state, socket routes and diagnostics assembly. The platform-independent adapter remains in `internal/observability/`.
 
+### 1.1 Telemetry billing safeguards
+
+This release gate applies to new or changed remote product events, logs, metrics, and traces. It also applies to changes in sampling, batch size, export frequency, retries, and deployment settings that can affect billable usage.
+
+1. Get approval from the telemetry budget owner for a hard limit on fleet-wide billable usage and spend. Set limits for a short burst window and the billing period. Use the destination's billing units and aggregate across all clients, versions, signals, and credentials that share the billed scope. Include fan-out, retries, and concurrent uploads in the upper bound.
+2. Aggregate automatic sync outcomes into bounded metrics. Keep automatic product events coalesced per analytics identity and UTC day. Bound signal frequency, record size, and metric cardinality at the source. Never emit a billable product event for each automatic sync attempt, target, part, or retry.
+3. Enforce the aggregate limits before usage is charged. Use a provider-enforced hard stop or a shared admission limit on every billable path. Count in-flight uploads against the limit. Verify that credentials available to clients cannot bypass enforcement. If a limit is reached, or the system cannot verify the remaining allowance, discard the affected uploads and continue clipboard and sync operations. Resume with new records only after the approved allowance is available.
+4. Block release or remote enablement until burst and sustained-load acceptance proves the limits. Cover concurrent clients, failures, reconnects, retries, and an unavailable budget check. Record the approved limits, billed units, and measured stop behavior. Keep billable uploads for the change disabled if the destination cannot enforce the limits.
+
+Queue bounds, batching, sampling, and alerts support these safeguards. Verify the shared cutoff under load before relying on a cost limit.
+
 ## 2. Engine 诊断接口
 
 ### 2.1 公开签名

@@ -20,7 +20,6 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # 仓库布局与依赖边界
 
@@ -35,7 +34,7 @@ unic 使用 monorepo：平台无关的 Go 核心位于根目录，各端宿主�
 - `engine.Settings.Validate` validates Engine business settings. `internal/localconfig.Config.Validate` validates host settings and calls it. Engine does not parse TOML or watch configuration files.
 - `app/mac/` 是独立的 Swift Package，保留 SwiftUI 界面与插件设置表单的实验代码，尚未连接 daemon；该客户端路线已取消，停止推进服务接入，现有实验画面不作为最终界面规格。`app/expo/` owns the shared Expo 57 application for Android and iOS, embedding the Go Engine in-process via [`bindings/mobile/`](../../bindings/mobile/engine.go) and the Expo Local Module `app/expo/modules/unic-engine` (with an explicit `"unavailable"` shell fallback when the native module is absent in JS-only runs). `app/android/` and `app/ios/` retain platform guidance only. Every application directory has its own README and AGENTS.md.
 - Before starting the Engine, the Android host registers a Java network interface provider through the mobile binding. Tailcat reads a fresh interface snapshot from this provider because the Android app sandbox restricts Go's direct interface enumeration.
-- CI runs path-scoped workflows so each PR only executes affected checks (see [PR check trigger boundaries](releases.md#pr-check-trigger-boundaries)). `pr-checks.yml` classifies changed files via `tools/ci/pr_changes.py` to gate lint/formatting, race tests + builds, production headless E2E, and Desktop E2E smoke shards independently; `desktop-e2e-nightly.yml` runs the full six-shard Desktop E2E catalogue, timing report, and cross-platform native acceptance on a nightly schedule and on demand; `repo-docs-check.yml` validates repository docs (`go run ./tools/docscheck`), `docs-check.yml` validates `docs-site/`, `release-checks.yml` validates release metadata/notes/tooling, and `desktop-benchmark.yml` provides scheduled nightly and manual (`workflow_dispatch`) Win/Mac resource benchmarking across four macOS and Windows runners (see [Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)).
+- CI scopes most workflows by changed paths (see [PR check trigger boundaries](releases.md#pr-check-trigger-boundaries)). `pr-checks.yml` classifies changed files via `tools/ci/pr_changes.py` to gate lint/formatting, race tests + builds, production headless E2E, and Desktop E2E smoke shards independently; `desktop-e2e-nightly.yml` runs the full six-shard Desktop E2E catalogue, timing report, and cross-platform native acceptance on a nightly schedule and on demand; `repo-docs-check.yml` validates repository docs and [architecture review trailers](README.md#verification) on all PRs and main pushes, `docs-check.yml` validates `docs-site/`, `release-checks.yml` validates release metadata/notes/tooling, and `desktop-benchmark.yml` provides scheduled nightly and manual (`workflow_dispatch`) Win/Mac resource benchmarking across four macOS and Windows runners (see [Win/Mac 桌面资源 Benchmark](desktop-benchmark.md)).
 - `check-expo.yml` verifies mobile bindings, TypeScript, Expo prebuild, and JavaScript bundles on matching PRs. Native iOS and Android builds and simulator/emulator acceptance run on matching pushes to `main`, on schedule, and on manual dispatch.
 - Desktop PR CI runs the curated smoke suite (`SUITE=smoke`) plus any isolated `cases/*.txtar` modified in the PR across two duration-balanced shards (twenty-minute limit per job). Full six-shard isolated Desktop E2E (thirty-minute limit per job) and six-target Win/macOS/Linux native acceptance run nightly in `desktop-e2e-nightly.yml`. Ubuntu package bootstrap has a separate five-minute step limit with retry, uses the official HTTPS archive for direct sources and the runner's file-backed mirror list, and bounds APT connection/data waits and retries. See the [Desktop E2E contract](../contracts/desktop-e2e-contract.md).
 
@@ -95,6 +94,8 @@ Sidebar navigation keeps one caller-owned selection. Navigation rows and the ful
 
 The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. One Escape clears the search text and conditions and dismisses open candidates. Escape in an empty focused search returns focus to the history area in the wide toolbar. In the narrow toolbar, it collapses search and focuses the search trigger. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
 
+The inline search slot requests 456 DIP before the toolbar distributes spare width to the surrounding spacers. The slot shrinks when the heading, history commands or host caption controls need room. The search field fits full condition badges or their short labels into the measured slot while budgeting 120 DIP for query text and reserving space for the clear button. If short labels do not fit, the filter button retains the active count and its popover lists the active conditions with individual removal controls. Resizing retains the query and selected conditions.
+
 The history tag registry is shared by sidebar visibility, search candidates, list/detail badges and assignment. The management table preserves filtering, sorting and fixed-column behavior. Column growth remains bounded by the viewport and keeps a flexible trailing column where needed. Application modals/sheets use mygo focus scopes and source-bound surfaces; they are product compositions, not claims of the source-unavailable generic BoardUI Modal API.
 
 Below 900 DIP (`desktopkit.SidebarOverlayWidth`) the sidebar collapses into an overlay drawer with layered depth enter/exit motion and gentle canvas recede matching the floating detail drawer (respecting `ReduceMotion`, with transparent light-dismiss and Escape handling). Below 760 DIP history list/detail share one pane. Device management opens as a full-window page (`devices`, sibling to Settings) combining a 2-column device card overview with a right-hand inspector (collapsing to single-pane below 760 DIP) and a focused task Sheet for pairing/adding devices; window-scoped Escape dismisses active menus/dialogs/sheets or inline rename first, steps back from single-pane device detail to the overview, and returns from the overview to history even when no control holds focus. Approving a pending device requires explicit review of the complete fingerprint. See [pairing cat traits](identity-and-trust.md#pairing-cat-traits). The animated sidebar viewport owns clipping while its inner body owns padding, so collapse does not leave a final padding jump.
@@ -106,9 +107,19 @@ The demo contains history list/grid/detail, device management and settings. Its 
 ## Live desktop composition
 
 A fresh Desktop profile opens the first-install setup in the independent GUI process before starting the tray-owned service or clipboard adapter. This gate applies to both normal and lightweight startup. The welcome slogan is “让每一次复制更有用”. It offers optional, offline v1 history migration and shows importing, verification, and complete/partial/cancelled/failed results. Setup and history reuse one native window. Setup uses a 780 × 540 content area (with a compact responsive layout below 700 DIP); after the user chooses entry or skips migration, the same window switches to history and expands centered around its current midpoint (clamped to the display work area, unless maximized or full screen) to 1100 × 720. After setup completion, the normal desktop opens the shared history composition directly. It has no recurring unlock gate.
-`app/desktop/internal/setupflow` owns the profile-scoped `desktop-setup.json` marker and calls the existing v1 importer. `app/desktop/internal/setupui` renders the [setup flow](../../prototype/setup.html) with the same BoardUI-backed application composition. `session_gui.go` serializes setup, runtime startup, and later migration ownership.
-A pre-existing regular, nonempty `unic.db` without the new marker identifies an established v2 profile, including one with empty history. A pending marker takes precedence over database presence, so interrupted imports return to setup. Source selection is saved; imported-record mappings remain owned by the importer. Invalid setup state is an error rather than an implicit completion.
-Settings > Storage > Migrate from v1 asks the tray to serialize runtime pause, close the quick panel, release shortcut/adapter ownership and stop its owned service before showing migration. Pending setup persists before import. It does not automatically stop an independently running service during migration. The importer requires exclusive Engine ownership and never applies imported content to the system clipboard.
+`internal/climigration` owns the profile initialization receipt and the shared
+offline migration transaction. Desktop and CLI use the same initialization
+outcome. The Desktop setup screen uses BoardUI, and `session_gui.go` coordinates
+setup, runtime startup, and later migration. A first-run import still opens the
+setup screen until the user completes or explicitly skips it. A successful
+import allows the current Desktop result screen to remain visible until the user
+chooses to enter history.
+
+`desktop-setup.json` keeps Desktop preferences. The shared receipt recognizes
+the legacy Desktop completion flag and preserves any pending import. A regular,
+nonempty database with neither receipt still identifies a historical Desktop
+profile. A pending first import takes precedence over database presence.
+
 See the [setup execution receipt](../exec/0026-first-install-setup.md) for acceptance limits.
 Quit uses a window-scoped platform command-Q shortcut, including when no view control has focus.
 `desktopui.NewDesktop` initializes empty service-backed state, without fixture data.
@@ -118,7 +129,7 @@ It owns query pagination, reconciliation, bounded content previews and revision-
 The event stream requests fresh snapshots; an independent 30-second revision check also covers lost events without a frame heartbeat.
 Initial reads and changed queries show loading. Timer/event reconciliation and pagination keep existing history visible without adding a loading row. The quick panel uses the same foreground-loading state. Cancellation and completion clear only the matching read generation.
 The history list has no manual refresh button; event updates and periodic reconciliation refresh it automatically.
-History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
+History delivery details and stored sync-channel details start collapsed. Explicit disclosure stays open as the displayed operation updates for the same history entry. A device send with an unavailable outcome uses neutral styling. Its row shows Offline when the current device snapshot reports a disconnection, or Not delivered otherwise. A device send blocked by local sync policy before transfer starts shows a neutral status that says sync was paused on this device and the content was not sent. Desktop uses the recorded target error and transfer progress for this status. Device retry remains available. A completed local write awaiting a receipt retains its unconfirmed status, and explicit transfer errors retain their error styling.
 Selected single-image files use the same image frame and Quick Look as image records, with their filename and actual dimensions. Their stored file kind, type filters and file-copy semantics stay unchanged. Preview reads are limited to 32 MiB and 16 million decoded pixels; unsupported, corrupt, oversized and multi-file payloads retain the file list.
 Refresh preserves loaded page depth. Query changes discard results for obsolete filters.
 `live_devices.go` binds existing pairing, approval, candidate and removal operations.
@@ -197,7 +208,7 @@ CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI
 `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Without `--to`, `unic send` creates a temporary code/link transfer. `unic recv` accepts a code, address or link. Device management lives under `unic device`; development commands live under `unic dev`.
 `app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `engine/transfer.go`, then uses the receive pipeline without storing a device or channel.
 `internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
-The development archive builder reuses identical headless binaries in the optional desktop archive. CLI product metadata, native build/release workflows and npm promotion are implemented. Desktop/mobile release paths remain open. See the [release architecture](releases.md).
+The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
 See [headless service and desktop integration](headless.md) for the process and distribution contract.
 
 Search condition chips can shrink within the available field width. Their values stay on one line and expose the full value in a tooltip. Their remove buttons retain a fixed hit target, including with long tag names.
@@ -257,6 +268,17 @@ in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
 as the category sidebar. The space key fills the remaining width and narrows
 as the keyboard narrows. A separate globe row appears only when iOS requires it.
+On iPhone, the extension sizes the keyboard from the height of its current
+display in points. It uses bounded portrait and landscape ratios and a smaller
+height without Full Access. The category sidebar stays to the left of the
+history. A tap selects a category directly. Each downward swipe inside the
+sidebar selects the next available category. Each upward swipe selects the
+previous category. The highlight moves to the selected category, and the
+sidebar scrolls to bring that category fully into view when needed. The Sync
+button stays in the sidebar footer and responds to taps.
+The extension recalculates during layout and stores no display dimensions.
+Before the display is available, it uses the fixed fallback height. iPad keeps
+its fixed height.
 
 The iOS Keyboard Extension sends captures through the Engine and keeps a
 bounded send queue while it is open. For the current capture, the keyboard
@@ -365,10 +387,12 @@ conditions reported by the host.
 
 The mobile binding build trims Go source paths and omits Go symbol tables and
 DWARF data from the iOS XCFramework and Android AAR. Native packaging retains
-its own debug symbol settings. Android x86-64 uses an NDK-built SQLite driver
-with FTS5 because the Go-translated Linux driver invokes a disallowed syscall
-on that ABI. The binding build enables FTS5 with the `sqlite_fts5` tag. The
-store and backup reader retain the same schema and connection policies.
+its own debug symbol settings. Android uses the NDK-built SQLite driver on
+ARM64 and x86-64. The binding build enables FTS5 with the `sqlite_fts5` tag.
+The Android host sets `SQLITE_TMPDIR` to the app's private cache directory
+before loading the binding. SQLite uses this directory for temporary files
+during history deletion and other database operations. The store and backup
+reader retain the same schema and connection policies.
 
 The default Expo build keeps its isolated shell identity. The production
 variant preserves the previous mobile package identities and resolves each
@@ -389,12 +413,16 @@ and [the mobile release preparation receipt](../exec/0031-mobile-m5-receipt.md).
 
 ### Resuming a later Desktop migration
 
-The Settings migration action stops and waits for the owned adapter and service,
-then persists pending setup before displaying migration. Cancelling or quitting
-preserves that intent. Reopening the same data directory resumes setup rather
-than starting history implicitly. Explicit history entry publishes Desktop setup
-completion. This navigation receipt is separate from the CLI's explicit
-[migration initialization](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+Settings > Storage > Migrate from v1 pauses Desktop integration, closes the
+Quick Panel, and stops its owned service before opening migration. An
+independently running service keeps its ownership. The shared profile receipt
+keeps the later migration intent and, once import begins, the selected source.
+Cancellation preserves the intent. Desktop can reopen the migration screen
+after restart, and CLI can resume the same import. Successful verification or
+an explicit decision to skip clears the pending intent for both.
+Previously initialized profiles keep their initialization while this optional
+import remains pending. See the [profile initialization contract](../contracts/local-service-contract.md#explicit-cli-migration-initialization).
+
 
 <a id="native-boardui-first-slice"></a>
 

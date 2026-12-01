@@ -750,9 +750,9 @@ func renderMigrationFooter(c *ui.Context, k desktopkit.Kit, p setupColors, m Mod
 			case "partial":
 				actionButton(c, k, "retry", tr("重试迁移"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, false, a.Start)
 				ui.Spacer(c)
-				actionButton(c, k, "enter", tr("进入应用"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+				actionButton(c, k, "enter", tr("不再迁移，进入应用"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
 			case "cancelled":
-				actionButton(c, k, "enter", tr("进入应用"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
+				actionButton(c, k, "enter", tr("不再迁移，进入应用"), desktopkit.Standard, desktopkit.SizeMedium, "", m.Entering, m.Entering, a.Enter)
 				ui.Spacer(c)
 				actionButton(c, k, "retry", tr("继续迁移"), desktopkit.Primary, desktopkit.SizeMedium, "", m.Entering, false, a.Start)
 			case "failed":

@@ -23,7 +23,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [desktop-processes](#desktop-processes) | process | Normal runtime retains tray and service after GUI close and independently recreates GUI and quick-panel processes. |
 | [event-wakeup](#event-wakeup) | process | Exercise actual service events, content completions and recovery through stopped production renderers. |
 | [external-sync-workflow](#external-sync-workflow) | native | Configure a runtime instance and pair through an external Go backend with Tailcat disabled. |
-| [first-install-setup](#first-install-setup) | process | Verify setup persistence and migration with real Engine, SQLite and a service process. |
+| [first-install-setup](#first-install-setup) | process | Verify shared CLI and Desktop setup and migration through production binaries, Engine, SQLite and a service process. |
 | [gui-approval-reconnect](#gui-approval-reconnect) | view | Legacy GUI fingerprint approval and recovery after service disconnection. |
 | [gui-empty-layout](#gui-empty-layout) | view | Legacy GUI empty-history layout and narrow-window bounds. |
 | [gui-navigation](#gui-navigation) | view | Legacy GUI navigation, pairing input and destructive-confirmation barriers. |
@@ -43,7 +43,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
 | [quick-panel](#quick-panel) | view | Quick-panel keyboard, search, actions, previews, scrolling and simulated effects. |
 | [resource-telemetry](#resource-telemetry) | process | Verify unicd and Desktop tray, gui and quick_panel processes emit bounded resource metrics to the single unicd OTLP exporter and stop IPC when disabled. |
-| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion from composite search badges. |
+| [search-badge-delete](#search-badge-delete) | view | Whole-condition deletion and usable query width with multiple search badges. |
 | [search-contract](#search-contract) | process | Literal matching, paging, counts, candidates, repair, cancellation, viewport detail prefetch and persistent favorites. |
 | [search-disclosure-reduced-motion](#search-disclosure-reduced-motion) | view | Toolbar search disclosure with Reduce Motion enabled. |
 | [search-disclosure](#search-disclosure) | view | Animated toolbar search expansion, collapse, filtering and keyboard dismissal. |
@@ -68,7 +68,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [source-application](#source-application) | view | Show the captured application's cached icon and name immediately after device and time. |
 | [standalone-quick-panel-lifecycle](#standalone-quick-panel-lifecycle) | process | Public unic-desktop --quick-panel works with only standalone unicd, rejects invalid flags/services/uninitialized profiles, converges concurrent launches, coordinates clipboard writes with and without tray without echo or replay, releases managed file leases on replacement, and opens main GUI without tray. |
 | [standalone-quick-panel-native](#standalone-quick-panel-native) | native | Public unic-desktop --quick-panel opens a native Quick Panel window against standalone unicd without tray or GUI, searches and previews text/image/file history, copies to the isolated directory board, focuses without hiding on repeat launch, and keeps unicd and standby panel alive after dismissal. |
-| [startup-lifecycle](#startup-lifecycle) | process | Ownership, background intent, lightweight launch and process cleanup. |
+| [startup-lifecycle](#startup-lifecycle) | process | Ownership, CLI login registration, background intent, lightweight launch and process cleanup. |
 | [storage-cleanup-settings](#storage-cleanup-settings) | native | Keep cleanup rules inactive when cleanup is off while preserving the independent cache quota. |
 | [system-clipboard-formats](#system-clipboard-formats) | native | Prove native MIME capture and application without shared-clipboard propagation. |
 | [system-clipboard-receive](#system-clipboard-receive) | native | Verify incoming production synchronization reaches the native clipboard without sender echo. |
@@ -613,7 +613,7 @@ stop-policy-peer
 
 First-install setup and offline v1 import
 
-Steps: Discover synthetic sources; skip and reopen; import with wrong and correct credentials; cancel and resume; repair and retry; start a real service and read imported history and shortcut preferences; reject concurrent migration; stop the owned service, reopen a pending later migration, cancel and resume, then restart service.
+Steps: Check initialization in both entry orders and read an established Desktop profile with a pending import; discover synthetic sources; skip and reopen; import with wrong and correct credentials; cancel and resume across both entries without selecting the source again; repair and retry; start a real service and read imported history and shortcut preferences; reject concurrent migration; stop the owned service, reopen a pending later migration, cancel and resume, then restart service.
 
 Expected: Established profiles bypass setup; unfinished first and later migrations resume; imported records survive cancellation without duplication; partial counts remain distinct; source data remains unchanged; service exposes stable imported history identities after restart; source shortcut settings remain unchanged and a conflicting new default stays unbound.
 
@@ -669,9 +669,9 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
 
 Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
 
@@ -979,7 +979,7 @@ Search badge delete
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: Backspace and remove actions reset only the selected condition dimension.
+Expected: Backspace and remove actions reset only the selected condition dimension. Resizing with two active badges retains the query, focus, and at least 120 points of editor width in the exercised toolbar layouts.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
@@ -1483,9 +1483,9 @@ standalone-panel-only-check
 
 Desktop startup and service lifetime
 
-Steps: Assert fresh CLI refusal, explicitly initialize both private profiles, then execute the production-process suite and validate its receipt.
+Steps: Assert fresh CLI refusal and explicitly initialize both private profiles. Exercise registration failure and recovery with the file-backed OS fixture. Start the real service and Desktop launcher in both login orders and concurrently.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt.
+Expected: Registration stays profile-scoped. One service generation survives Desktop exit, including when login startup is enabled after Desktop starts.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -1931,7 +1931,7 @@ Toolbar alignment
 
 Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
 
-Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; each light-theme BoardUI control remains visibly distinct from the toolbar background.
+Expected: A 52-point band contains layout, search and command controls with vertical insets; expanded search stays within 600, 800, 1100 and 1440-point windows; the inline editor retains at least 120 DIP after typing in the 1080-point grid view with caption controls; each light-theme BoardUI control remains visibly distinct from the toolbar background.
 
 Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 

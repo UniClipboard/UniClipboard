@@ -17,9 +17,9 @@ type dailyMarker struct {
 type dailySlot struct {
 	markerFile string
 	tempFile   string
-	event      engine.ProductEvent
 	marked     string
 	pending    string
+	event      engine.ProductEvent
 	failed     bool
 }
 
@@ -48,12 +48,10 @@ func (g *analyticsGeneration) loadDaily() {
 		dailySlotRemote: {
 			markerFile: dailyMarkerFile,
 			tempFile:   dailyTemporaryFile,
-			event:      engine.ProductEvent{Name: "remote_content_applied", Result: "succeeded"},
 		},
 		dailySlotActive: {
 			markerFile: dailyActiveMarkerFile,
 			tempFile:   dailyActiveTemporaryFile,
-			event:      engine.ProductEvent{Name: "daily_active"},
 		},
 	}
 	root, err := os.OpenRoot(g.c.opts.Dir)
@@ -117,7 +115,7 @@ func validDay(day string) bool {
 	return err == nil && v.Format("2006-01-02") == day
 }
 
-func (g *analyticsGeneration) notifyDaily(slotIdx int) {
+func (g *analyticsGeneration) notifyDaily(slotIdx int, event engine.ProductEvent) {
 	day := g.c.now().UTC().Format("2006-01-02")
 	g.mu.Lock()
 	defer g.mu.Unlock()
@@ -126,6 +124,7 @@ func (g *analyticsGeneration) notifyDaily(slotIdx int) {
 		return
 	}
 	slot.pending = day
+	slot.event = event
 	select {
 	case g.dailyWake <- struct{}{}:
 	default:
@@ -149,6 +148,7 @@ func (g *analyticsGeneration) dailyWorker() {
 					slot.marked = day
 				}
 				markerFile, tempFile, ev := slot.markerFile, slot.tempFile, slot.event
+				slot.event = engine.ProductEvent{}
 				g.mu.Unlock()
 				if !admit {
 					continue

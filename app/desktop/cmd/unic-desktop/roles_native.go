@@ -321,7 +321,7 @@ func (r *trayRuntime) supervise() {
 			}
 			if !active {
 				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, false)
+				_ = r.start(ctx, startNormally)
 				cancel()
 				continue
 			}
@@ -341,7 +341,7 @@ func (r *trayRuntime) supervise() {
 			if failed {
 				_ = r.pause(false)
 				ctx, cancel := context.WithTimeout(r.ctx, 35*time.Second)
-				_ = r.start(ctx, false)
+				_ = r.start(ctx, startNormally)
 				cancel()
 			}
 		}

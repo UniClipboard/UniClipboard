@@ -32,6 +32,8 @@ name: Live Engine history intake and search
           enabled: false
       - tapOn:
           id: send-close
+      - stopApp
+      - launchApp
 - extendedWaitUntil:
     visible: ".*Unic Mobile E2E.*"
     timeout: 25000
@@ -66,3 +68,11 @@ name: Live Engine history intake and search
     id: send-close
 - assertVisible:
     id: detail-back
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: detail-back
+      - tapOn:
+          id: history-search-close

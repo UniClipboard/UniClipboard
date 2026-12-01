@@ -1,10 +1,11 @@
 # Case: Desktop startup and service lifetime
 # Mode: process
-# Purpose: Ownership, background intent, lightweight launch and process cleanup.
+# Purpose: Ownership, CLI login registration, background intent, lightweight launch and process cleanup.
 # Steps:
-#   Assert fresh CLI refusal, explicitly initialize both private profiles, then execute the production-process suite and validate its receipt.
+#   Assert fresh CLI refusal and explicitly initialize both private profiles.
+#   Exercise registration failure and recovery with the file-backed OS fixture. Start the real service and Desktop launcher in both login orders and concurrently.
 # Expected:
-#   The suite runs, passes its assertions and emits a successful receipt.
+#   Registration stays profile-scoped. One service generation survives Desktop exit, including when login startup is enabled after Desktop starts.
 # Forbidden:
 #   A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 

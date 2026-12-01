@@ -1,8 +1,8 @@
 # Case: Search badge delete
 # Mode: view
-# Purpose: Whole-condition deletion from composite search badges.
+# Purpose: Whole-condition deletion and usable query width with multiple search badges.
 # Steps: Execute the registered scenario and all its BoardUI scheme and interaction subcases.
-# Expected: Backspace and remove actions reset only the selected condition dimension.
+# Expected: Backspace and remove actions reset only the selected condition dimension. Resizing with two active badges retains the query, focus, and at least 120 points of editor width in the exercised toolbar layouts.
 # Forbidden: Skipped subcases, lost assertions, or software-view images labeled as native evidence.
 
 acceptance desktopui search-badge-delete

@@ -29,7 +29,7 @@ Usage:
   unic migrate [flags]
 
 Flags:
-  --source DIR         v1 data directory (default: local desktop profile)
+  --source DIR         v1 data directory (default: pending source or local desktop profile)
   --target DIR         v2 data directory (default: UNIC_HOME or active profile)
   --service NAME       Old credential service (default: UniClipboard)
   --dry-run            Read and verify v1 content without writing target
@@ -76,7 +76,7 @@ func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
 	fs.SetOutput(io.Discard)
 	source := fs.String("source", "", "v1 data directory (default: local desktop profile)")
 	target := fs.String("target", "", "unic data directory (default: UNIC_HOME or normal unic directory)")
-	service := fs.String("service", "UniClipboard", "old credential service; named profiles use UniClipboard-PROFILE")
+	service := fs.String("service", "", "old credential service; named profiles use UniClipboard-PROFILE")
 	initializeEmpty := fs.Bool("initialize-empty", false, "explicitly initialize when no known v1 source exists and no import is pending")
 	dry := fs.Bool("dry-run", false, "read and authenticate content without changing the target")
 	jsonMode := fs.Bool("json", false, "emit JSON progress and final report")
@@ -164,6 +164,19 @@ func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
 
 func executeMigration(ctx context.Context, opts migrateOptions) int {
 	source := opts.source
+	if source == "" || opts.service == "" {
+		if state, err := climigration.Profile(opts.target); err == nil && state.Status == "pending" {
+			if source == "" {
+				source = state.Source
+			}
+			if opts.service == "" {
+				opts.service = state.SourceService
+			}
+		}
+	}
+	if opts.service == "" {
+		opts.service = "UniClipboard"
+	}
 	if source == "" {
 		var err error
 		source, err = v1migration.DefaultSource()
@@ -172,29 +185,24 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 			return 1
 		}
 	}
-	// Validate only public structure before checking target or requesting credentials.
-	st, err := os.Stat(filepath.Join(source, "vault", "keyslot.json"))
-	if err != nil || !st.Mode().IsRegular() || st.Size() > 8<<20 {
-		migrationFailure(opts.jsonMode, opts.errOut, "source_invalid", "No valid UniClipboard v1 data found. Run 'unic init' to initialize without v1 data, or use 'unic migrate --source DIR' to specify a v1 directory.", "unic init")
+	source, err := filepath.Abs(source)
+	if err != nil {
+		migrationFailure(opts.jsonMode, opts.errOut, "source_invalid", "Cannot resolve migration source.", "unic migrate --help")
 		return 1
 	}
-	if err = v1migration.ValidateDirectories(source, opts.target); err != nil {
-		migrationFailure(opts.jsonMode, opts.errOut, "source_target_overlap", "Source and target must be separate directories.", "unic migrate --help")
-		return 1
-	}
-	if !opts.dryRun {
-		if prevState, rerr := climigration.Read(opts.target); rerr == nil && prevState.Status == "pending" &&
-			prevState.SourceID == "" && prevState.KeyslotSHA256 != "" {
-			keyslotSum, kerr := climigration.KeyslotSHA256(source)
-			if kerr != nil {
-				migrationFailure(opts.jsonMode, opts.errOut, "source_invalid", kerr.Error(), "unic migrate --help")
-				return 1
-			}
-			if prevState.KeyslotSHA256 != keyslotSum {
-				migrationFailure(opts.jsonMode, opts.errOut, "source_mismatch", climigration.ErrSourceMismatch.Error(), "unic migrate")
-				return 1
-			}
+	fingerprint, err := climigration.ValidateSource(source, opts.target, opts.dryRun)
+	if err != nil {
+		var failure *climigration.ImportError
+		errors.As(err, &failure)
+		switch failure.Reason {
+		case "source_invalid":
+			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, "No valid UniClipboard v1 data found. Run 'unic init' to initialize without v1 data, or use 'unic migrate --source DIR' to specify a v1 directory.", "unic init")
+		case "source_target_overlap":
+			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, "Source and target must be separate directories.", "unic migrate --help")
+		default:
+			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, failure.Error(), "unic migrate")
 		}
+		return 1
 	}
 
 	s, code := unlockMigrationSource(ctx, source, opts)
@@ -203,79 +211,9 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 	}
 	defer func() { _ = s.Close() }()
 
-	target := opts.target
-	if !opts.dryRun {
-		if err = os.MkdirAll(target, 0700); err != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "target_unavailable", "cannot create migration target directory", "unic migrate --help")
-			return 1
-		}
-		target, err = filepath.EvalSymlinks(target)
-		if err != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
-			return 1
-		}
-		unlock, err := servicelaunch.LockContext(ctx, target)
-		if err != nil {
-			reason := "lock_failed"
-			if ctx.Err() != nil {
-				reason = "cancelled"
-			}
-			migrationFailure(opts.jsonMode, opts.errOut, reason, "cannot acquire profile transition lock", "unic migrate")
-			return 1
-		}
-		defer unlock()
-		if err = ctx.Err(); err != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "cancelled", err.Error(), "unic migrate")
-			return 1
-		}
-		if prevState, rerr := climigration.Read(target); rerr == nil && prevState.Status == "pending" {
-			if prevState.SourceID != "" && prevState.SourceID != s.ID() {
-				migrationFailure(opts.jsonMode, opts.errOut, "source_mismatch", climigration.ErrSourceMismatch.Error(), "unic migrate")
-				return 1
-			}
-			if prevState.SourceID == "" && prevState.KeyslotSHA256 != "" {
-				keyslotSum, kerr := climigration.KeyslotSHA256(source)
-				if kerr != nil || prevState.KeyslotSHA256 != keyslotSum {
-					migrationFailure(opts.jsonMode, opts.errOut, "source_mismatch", climigration.ErrSourceMismatch.Error(), "unic migrate")
-					return 1
-				}
-			}
-		}
-		probe, err := engine.New(ctx, engine.Options{DataDir: target, MigrationMode: true})
-		if err != nil {
-			migrationTargetFailure(opts.jsonMode, opts.errOut, err)
-			return 1
-		}
-		if err = probe.Close(context.Background()); err != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "target_unavailable", "cannot close migration target probe", "unic migrate --help")
-			return 1
-		}
-		pending, err := climigration.Begin(target, source)
-		if err != nil {
-			reason := "state_unavailable"
-			msg := "cannot update CLI migration state"
-			if errors.Is(err, climigration.ErrSourceMismatch) {
-				reason = "source_mismatch"
-				msg = err.Error()
-			}
-			migrationFailure(opts.jsonMode, opts.errOut, reason, msg, "unic migrate")
-			return 1
-		}
-		if _, err = climigration.Bind(target, pending, s.ID()); err != nil {
-			reason := "state_unavailable"
-			msg := "cannot update CLI migration state"
-			if errors.Is(err, climigration.ErrSourceMismatch) {
-				reason = "source_mismatch"
-				msg = err.Error()
-			}
-			migrationFailure(opts.jsonMode, opts.errOut, reason, msg, "unic migrate")
-			return 1
-		}
-	}
-
 	var lastStage string
 	errTerm := isTerminalFile(opts.errOut)
-	report, err := s.Run(ctx, v1migration.RunOptions{Target: target, DryRun: opts.dryRun, Progress: func(p v1migration.Progress) {
+	report, err := climigration.Import(ctx, s, source, opts.service, fingerprint, v1migration.RunOptions{Target: opts.target, DryRun: opts.dryRun, Progress: func(p v1migration.Progress) {
 		if p.Stage != lastStage || p.Processed == 1 || p.Processed%25 == 0 || p.Processed == p.Total {
 			if opts.jsonMode {
 				_ = json.NewEncoder(opts.out).Encode(p)
@@ -295,7 +233,7 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 			}
 			lastStage = p.Stage
 		}
-	}})
+	}}, opts.writeState)
 	if !opts.jsonMode && errTerm && lastStage != "" {
 		_, _ = fmt.Fprintln(opts.errOut)
 	}
@@ -305,6 +243,16 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 		} else {
 			printMigrationSummary(opts.out, report, opts.dryRun)
 		}
+	}
+	var failure *climigration.ImportError
+	if errors.As(err, &failure) {
+		var targetError *engine.Error
+		if failure.Reason == "target_unavailable" && errors.As(err, &targetError) {
+			migrationTargetFailure(opts.jsonMode, opts.errOut, err)
+		} else {
+			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, failure.Error(), "unic migrate")
+		}
+		return 1
 	}
 	if err != nil {
 		emitReport()
@@ -330,38 +278,7 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 		}
 		return 0
 	}
-	if report.Status != "complete" || ctx.Err() != nil {
-		if ctx.Err() != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "cancelled", ctx.Err().Error(), "unic migrate")
-		} else {
-			migrationFailure(opts.jsonMode, opts.errOut, "migration_failed", "migration did not complete", "unic migrate")
-		}
-		return 1
-	}
-	// Publish the complete receipt under exclusive Engine ownership before
-	// reporting completion to stdout; any persistence failure keeps pending state.
-	if err = s.Close(); err != nil {
-		migrationFailure(opts.jsonMode, opts.errOut, "source_close_failed", "cannot close source; migration remains incomplete", "unic migrate")
-		return 1
-	}
-	probe, err := engine.New(ctx, engine.Options{DataDir: target, MigrationMode: true})
-	if err != nil {
-		migrationTargetFailure(opts.jsonMode, opts.errOut, err)
-		return 1
-	}
-	writeState := opts.writeState
-	if writeState == nil {
-		writeState = climigration.Write
-	}
-	if err = writeState(target, climigration.State{Status: "complete", Outcome: "imported", SourceID: s.ID()}); err != nil {
-		_ = probe.Close(context.Background())
-		migrationFailure(opts.jsonMode, opts.errOut, "state_unavailable", "cannot publish CLI migration state", "unic migrate")
-		return 1
-	}
-	if err = probe.Close(context.Background()); err != nil {
-		migrationFailure(opts.jsonMode, opts.errOut, "target_unavailable", "cannot close migration target probe", "unic migrate --help")
-		return 1
-	}
+
 	emitReport()
 	return 0
 }
@@ -749,7 +666,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 	if ctx.Err() != nil {
 		return 1
 	}
-	state, err := climigration.Read(target)
+	state, err := climigration.Profile(target)
 	if err != nil {
 		migrationFailure(jsonMode, errOut, "state_invalid", err.Error(), "unic migrate")
 		return 1
@@ -775,7 +692,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 			migrationFailure(jsonMode, errOut, "cancelled", ctx.Err().Error(), "unic migrate")
 			return 1
 		}
-		if err = climigration.Write(target, climigration.State{Status: "complete", Outcome: "no_source"}); err != nil {
+		if err = climigration.Complete(target, "no_source"); err != nil {
 			_ = probe.Close(context.Background())
 			migrationFailure(jsonMode, errOut, "state_unavailable", "cannot publish CLI migration state", "unic migrate")
 			return 1

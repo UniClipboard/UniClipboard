@@ -13,10 +13,14 @@ final class KeyboardRailView: UIView {
 
   private let container = UIView()
   private let blurView = UIVisualEffectView(effect: UIBlurEffect(style: .systemChromeMaterial))
+  private let scrollView = UIScrollView()
   private let stack = UIStackView()
+  private let selectionIndicator = UIView()
   private var filterButtons: [KeyboardCategoryFilter: RailItemButton] = [:]
   private let refreshButton = RailItemButton()
   private let separator = UIView()
+  private var selectionCenterY: NSLayoutConstraint?
+  private var viewportHeight: CGFloat = 0
   private var selectedFilter: KeyboardCategoryFilter = .all
   private var syncState: SyncIndicatorState = .idle
 
@@ -35,6 +39,10 @@ final class KeyboardRailView: UIView {
     hasFullAccess: Bool,
     strings: KeyboardStrings
   ) {
+    let selectionChanged = self.selectedFilter != selectedFilter
+    if selectionChanged {
+      layoutIfNeeded()
+    }
     self.selectedFilter = selectedFilter
     self.syncState = syncState
     filterButtons[.image]?.isHidden = !hasFullAccess
@@ -91,6 +99,23 @@ final class KeyboardRailView: UIView {
       statusDotColor: dotColor
     )
     refreshButton.setSpinning(syncState == .syncing)
+
+    if selectionChanged, let button = filterButtons[selectedFilter] {
+      positionSelection(on: button)
+      let animated = window != nil && !UIAccessibility.isReduceMotionEnabled
+      if animated {
+        UIView.animate(
+          withDuration: 0.18,
+          delay: 0,
+          options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut]
+        ) {
+          self.layoutIfNeeded()
+        }
+      } else {
+        layoutIfNeeded()
+      }
+      revealSelection(animated: animated)
+    }
   }
 
   private func buildHierarchy() {
@@ -108,11 +133,28 @@ final class KeyboardRailView: UIView {
     blurView.translatesAutoresizingMaskIntoConstraints = false
     container.addSubview(blurView)
 
+    scrollView.translatesAutoresizingMaskIntoConstraints = false
+    scrollView.contentInsetAdjustmentBehavior = .never
+    scrollView.scrollsToTop = false
+    scrollView.delaysContentTouches = false
+    // The sidebar recognizes discrete selection gestures. Only selection moves its content.
+    scrollView.panGestureRecognizer.isEnabled = false
+    let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+    pan.maximumNumberOfTouches = 1
+    addGestureRecognizer(pan)
+
+    selectionIndicator.translatesAutoresizingMaskIntoConstraints = false
+    selectionIndicator.backgroundColor = KeyboardTheme.accent
+    selectionIndicator.layer.cornerRadius = 11
+    selectionIndicator.layer.cornerCurve = .continuous
+    selectionIndicator.isUserInteractionEnabled = false
+    scrollView.addSubview(selectionIndicator)
+
     stack.axis = .vertical
     stack.alignment = .center
     stack.spacing = 3
     stack.translatesAutoresizingMaskIntoConstraints = false
-    container.addSubview(stack)
+    scrollView.addSubview(stack)
 
     for filter in KeyboardCategoryFilter.allCases {
       let button = RailItemButton()
@@ -121,21 +163,26 @@ final class KeyboardRailView: UIView {
       filterButtons[filter] = button
       stack.addArrangedSubview(button)
     }
-
-    let spacer = UIView()
-    spacer.translatesAutoresizingMaskIntoConstraints = false
-    spacer.setContentHuggingPriority(.defaultLow, for: .vertical)
-    stack.addArrangedSubview(spacer)
+    if let first = filterButtons[.all] {
+      positionSelection(on: first)
+    }
 
     separator.translatesAutoresizingMaskIntoConstraints = false
     separator.backgroundColor = KeyboardTheme.separator
-    stack.addArrangedSubview(separator)
 
     refreshButton.addTarget(self, action: #selector(handleRefreshTap), for: .touchUpInside)
-    stack.addArrangedSubview(refreshButton)
+
+    let sidebarStack = UIStackView(arrangedSubviews: [scrollView, separator, refreshButton])
+    sidebarStack.translatesAutoresizingMaskIntoConstraints = false
+    sidebarStack.axis = .vertical
+    sidebarStack.alignment = .center
+    sidebarStack.spacing = 3
+    container.addSubview(sidebarStack)
 
     let separatorHeight = separator.heightAnchor.constraint(equalToConstant: 0.5)
     separatorHeight.priority = .required - 1
+    let content = scrollView.contentLayoutGuide
+    let frame = scrollView.frameLayoutGuide
     NSLayoutConstraint.activate([
       widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railWidth),
       container.leadingAnchor.constraint(equalTo: leadingAnchor),
@@ -148,14 +195,57 @@ final class KeyboardRailView: UIView {
       blurView.topAnchor.constraint(equalTo: container.topAnchor),
       blurView.bottomAnchor.constraint(equalTo: container.bottomAnchor),
 
-      stack.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
-      stack.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
-      stack.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
-      stack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+      sidebarStack.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+      sidebarStack.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+      sidebarStack.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
+      sidebarStack.bottomAnchor.constraint(equalTo: container.bottomAnchor, constant: -4),
+      scrollView.widthAnchor.constraint(equalTo: sidebarStack.widthAnchor),
 
+      content.widthAnchor.constraint(equalTo: frame.widthAnchor),
+      stack.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 4),
+      stack.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -4),
+      stack.topAnchor.constraint(equalTo: content.topAnchor),
+      stack.bottomAnchor.constraint(equalTo: content.bottomAnchor),
+
+      selectionIndicator.centerXAnchor.constraint(equalTo: stack.centerXAnchor),
+      selectionIndicator.widthAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.width),
+      selectionIndicator.heightAnchor.constraint(equalToConstant: KeyboardLayoutMetrics.railButtonSize.height),
       separator.widthAnchor.constraint(equalToConstant: 24),
       separatorHeight,
     ])
+  }
+
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    let height = scrollView.bounds.height
+    guard height != viewportHeight else { return }
+    viewportHeight = height
+    revealSelection(animated: false)
+  }
+
+  private func positionSelection(on button: RailItemButton) {
+    selectionCenterY?.isActive = false
+    let centerY = selectionIndicator.centerYAnchor.constraint(equalTo: button.centerYAnchor)
+    centerY.isActive = true
+    selectionCenterY = centerY
+  }
+
+  private func revealSelection(animated: Bool) {
+    guard viewportHeight > 0, let button = filterButtons[selectedFilter], !button.isHidden else { return }
+    let selectedBounds = button.convert(button.bounds, to: scrollView)
+    scrollView.scrollRectToVisible(selectedBounds, animated: animated)
+  }
+
+  @objc private func handlePan(_ pan: UIPanGestureRecognizer) {
+    guard pan.state == .ended else { return }
+    let travel = pan.translation(in: self)
+    guard abs(travel.y) >= 20, abs(travel.y) > abs(travel.x) else { return }
+
+    let availableFilters = KeyboardCategoryFilter.allCases.filter { filterButtons[$0]?.isHidden == false }
+    guard let selectedIndex = availableFilters.firstIndex(of: selectedFilter) else { return }
+    let next = selectedIndex + (travel.y > 0 ? 1 : -1)
+    guard availableFilters.indices.contains(next) else { return }
+    onSelectFilter?(availableFilters[next])
   }
 
   override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
@@ -163,7 +253,7 @@ final class KeyboardRailView: UIView {
     container.layer.borderColor = KeyboardTheme.cardBorder.cgColor
   }
 
-  @objc private func handleFilterTap(_ sender: UIButton) {
+  @objc private func handleFilterTap(_ sender: UIControl) {
     guard let filter = KeyboardCategoryFilter(rawValue: sender.tag) else { return }
     onSelectFilter?(filter)
   }
@@ -266,7 +356,7 @@ private final class RailItemButton: UIControl {
     accessibilityLabel = title
     accessibilityTraits = selected ? [.button, .selected] : [.button]
 
-    backgroundColor = selected ? KeyboardTheme.accent : .clear
+    backgroundColor = .clear
     let fg: UIColor = selected ? KeyboardTheme.onAccent : .secondaryLabel
     iconView.tintColor = fg
     titleLabel.textColor = fg

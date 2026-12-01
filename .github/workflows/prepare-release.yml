@@ -467,6 +467,14 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check repository documentation
+        run: go run ./tools/docscheck
+
       - name: Push release branch
         run: |
           REMOTE_SHA=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
@@ -495,14 +503,14 @@ jobs:
               ;;
             mobile)
               TRACK=$([ "$CHANNEL" = "stable" ] && echo "production" || echo "internal")
-              TRIGGER_DESC="Dispatches **Android Store candidate** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`) and **iOS Store candidate** (\`release-ios.yml\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **Android release** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`) and **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
             android)
               TRACK=$([ "$CHANNEL" = "stable" ] && echo "production" || echo "internal")
               TRIGGER_DESC="Dispatches **Android Store candidate** (\`release-android.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`, \`play_track=${TRACK}\`)."
               ;;
             ios)
-              TRIGGER_DESC="Dispatches **iOS Store candidate** (\`release-ios.yml\`, \`publish=true\`)."
+              TRIGGER_DESC="Dispatches **iOS release** (\`release-ios.yml\`, \`channel=${CHANNEL}\`, \`publish=true\`)."
               ;;
           esac
           if [[ "$PLATFORM" == mobile || "$PLATFORM" == android || "$PLATFORM" == ios ]]; then

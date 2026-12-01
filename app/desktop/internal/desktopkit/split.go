@@ -583,7 +583,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 					} else if tm.Compact {
 						// Compact Inline: omit double-gap spacers so the inline omnibar keeps
 						// comfortable width without clipping or overlap.
-						sc := ui.Row(c.Key("split-search")).Grow(1).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
+						sc := ui.Row(c.Key("split-search")).Grow(1).Width(456).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
 						if drawerProgress > 0 {
 							sc.Opacity(max(0, 1-drawerProgress*1.4))
 						}
@@ -602,7 +602,8 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 						})
 					} else {
 						ui.Box(c.Key("split-sp-l")).Grow(1).MinWidth(6)
-						sc := ui.Row(c.Key("split-search")).Grow(3).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
+						// Allocate the editor before distributing spare width to the spacers.
+						sc := ui.Row(c.Key("split-search")).Width(456).MinWidth(0).MaxWidth(456).Shrink(1).AlignItems(ui.Center)
 						if drawerProgress > 0 {
 							sc.Opacity(max(0, 1-drawerProgress*1.4))
 						}

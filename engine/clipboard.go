@@ -509,14 +509,14 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 	var diagnostic *DiagnosticRecord
 	var endTrace func(TraceSpanFinish)
 	var restored bool
-	var remote bool
+	var remoteApplication ProductEvent
 	var sourceKind string
 	defer func() {
 		if restored {
 			e.productEvent(ctx, ProductEvent{Name: "history_applied", Result: "succeeded", SourceKind: sourceKind})
 		}
-		if remote {
-			e.productEvent(ctx, ProductEvent{Name: "remote_content_applied", Result: "succeeded"})
+		if remoteApplication.Name != "" {
+			e.productEvent(ctx, remoteApplication)
 		}
 		if endTrace != nil && diagnostic != nil {
 			endTrace(TraceSpanFinish{Result: diagnostic.Result, Code: diagnostic.Code, ContentKind: diagnostic.ContentKind})
@@ -589,7 +589,14 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		diagnostic, endTrace = e.claimApplyDiagnosticLocked(t, result, code)
 		restored = t.userRestore && !t.dead && state == ApplyApplied
 		sourceKind = t.sourceKind
-		remote = t.rc != nil && t.rc.PeerID != "" && t.rc.ChannelID == "" && !t.dead && state == ApplyApplied
+		if t.rc != nil && t.rc.PeerID != "" && t.rc.ChannelID == "" && !t.dead && state == ApplyApplied {
+			remoteApplication = ProductEvent{
+				Name:        "remote_content_applied",
+				Result:      "succeeded",
+				ContentKind: t.kind,
+				SourceKind:  "remote",
+			}
+		}
 		if t.rc != nil && !t.dead {
 			t.rc.locked, t.rc.ApplyState = false, state
 		}

@@ -41,11 +41,9 @@ final class KeyboardEditBarView: UIView {
   func configure(
     canUndo: Bool,
     returnTitle: String,
-    showsGlobeButton: Bool,
     strings: KeyboardStrings
   ) {
     currentStrings = strings
-    globeBand.isHidden = !showsGlobeButton
 
     undoButton.accessibilityLabel = strings.undoLabel
     if canUndo {
@@ -65,6 +63,12 @@ final class KeyboardEditBarView: UIView {
     deleteButton.accessibilityLabel = strings.deleteLabel
     globeButton.accessibilityLabel = strings.globeLabel
     dismissButton.accessibilityLabel = strings.dismissKeyboardLabel
+  }
+
+  func setShowsGlobeButton(_ showsGlobeButton: Bool) {
+    if globeBand.isHidden == showsGlobeButton {
+      globeBand.isHidden = !showsGlobeButton
+    }
   }
 
   private func buildHierarchy() {

@@ -165,22 +165,20 @@ func (c *Controller) ProductEvent(_ context.Context, e engine.ProductEvent) {
 	if g == nil {
 		return
 	}
+	if e.Result == "failed" && !validCode(string(e.Code)) {
+		e.Code = engine.CodeInternal
+	}
 	if !validProductEvent(e) {
 		c.drop(3, 2, 1)
 		return
 	}
-	if e.Name == "daily_active" {
-		g.notifyDaily(dailySlotActive)
-		return
-	}
 	if e.Name == "remote_content_applied" {
-		g.notifyDaily(dailySlotRemote)
-		g.notifyDaily(dailySlotActive)
-		return
+		g.notifyDaily(dailySlotRemote, e)
+	} else if e.Name != "daily_active" {
+		g.enqueue(e)
 	}
-	g.enqueue(e)
 	if e.Name != "app_started" {
-		g.notifyDaily(dailySlotActive)
+		g.notifyDaily(dailySlotActive, engine.ProductEvent{Name: "daily_active"})
 	}
 }
 func (g *analyticsGeneration) enqueue(e engine.ProductEvent) {

@@ -11,7 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,6 +54,33 @@ func scenarioFirstInstallSetup(t *testing.T) {
 	}()
 	fresh, err := setupflow.Open(filepath.Join(base, "skip"))
 	must(t, err)
+	cli := filepath.Join(base, "unic")
+	if os.PathSeparator == '\\' {
+		cli += ".exe"
+	}
+	goArgs := []string{"build"}
+	if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
+		goArgs = append(goArgs, "-race")
+	}
+	buildCLI := exec.CommandContext(ctx, "go", append(goArgs, "-o", cli, "./app/service/cmd/unic")...)
+	buildCLI.Dir = "../../.."
+	if output, err := buildCLI.CombinedOutput(); err != nil {
+		t.Fatalf("build fixture CLI: %v: %s", err, output)
+	}
+	receipt["cli_sha256"] = hash(t, cli)
+	discovery := filepath.Join(base, "discovery")
+	runCLIWithInput := func(profile, input string, args ...string) ([]byte, error) {
+		t.Helper()
+		cmd := exec.CommandContext(ctx, cli, args...)
+		cmd.Env = append(os.Environ(), "UNIC_HOME="+profile, "UNIC_PROFILE=", "UNIC_SOCK="+filepath.Join(profile, "test.sock"),
+			"HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+discovery, "LOCALAPPDATA="+discovery,
+			"XDG_DATA_HOME="+discovery, "XDG_CONFIG_HOME="+discovery, "UC_PROFILE=")
+		cmd.Stdin = strings.NewReader(input)
+		return cmd.CombinedOutput()
+	}
+	runCLI := func(profile string, args ...string) ([]byte, error) {
+		return runCLIWithInput(profile, "", args...)
+	}
 	if !fresh.Required() {
 		t.Fatal("fresh profile bypassed setup")
 	}
@@ -60,12 +89,49 @@ func scenarioFirstInstallSetup(t *testing.T) {
 	if found {
 		t.Fatal("absent source detected")
 	}
-	must(t, fresh.Complete())
+	must(t, fresh.Complete(ctx, false))
 	reopened, err := setupflow.Open(filepath.Join(base, "skip"))
 	must(t, err)
 	if reopened.Required() {
 		t.Fatal("skip did not persist completion")
 	}
+	if output, err := runCLI(filepath.Join(base, "skip"), "status", "--json"); err != nil {
+		t.Fatalf("CLI rejected Desktop initialization: %v: %s", err, output)
+	}
+	cliFirst := filepath.Join(base, "cli-first")
+	unfinished, err := setupflow.Open(cliFirst)
+	must(t, err)
+	if !unfinished.Required() {
+		t.Fatal("new profile did not require setup")
+	}
+	if output, err := runCLI(cliFirst, "init", "--fresh", "--json"); err != nil {
+		t.Fatalf("CLI initialization failed: %v: %s", err, output)
+	}
+	desktopSecond, err := setupflow.Open(cliFirst)
+	must(t, err)
+	if desktopSecond.Required() {
+		t.Fatal("Desktop rejected CLI initialization")
+	}
+	must(t, setupflow.CheckAdmission(cliFirst))
+	legacy := filepath.Join(base, "legacy")
+	must(t, os.Mkdir(legacy, 0700))
+	must(t, os.WriteFile(filepath.Join(legacy, "desktop-setup.json"), []byte("{\"complete\":true}\n"), 0600))
+	pending := filepath.Join(legacy, climigration.Filename)
+	originalPending := []byte("{\"status\":\"pending\",\"source_id\":\"fixture\"}\n")
+	must(t, os.WriteFile(pending, originalPending, 0600))
+	if output, err := runCLI(legacy, "status", "--json"); err != nil {
+		t.Fatalf("CLI rejected previously initialized Desktop profile: %v: %s", err, output)
+	}
+	if output, err := runCLI(legacy, "init", "--json"); err != nil || !bytes.Contains(output, []byte("\"already_initialized\":true")) {
+		t.Fatalf("CLI repeated Desktop initialization: %v: %s", err, output)
+	}
+	must(t, setupflow.CheckAdmission(legacy))
+	retained, err := os.ReadFile(pending)
+	must(t, err)
+	if !bytes.Equal(originalPending, retained) {
+		t.Fatal("admission or ordinary initialization modified pending migration")
+	}
+	checks = append(checks, "Desktop and CLI accept each other's initialization; legacy pending migration remains intact")
 	old := filepath.Join(base, "existing")
 	e, err := engine.New(ctx, engine.Options{DataDir: old, MigrationMode: true})
 	must(t, err)
@@ -184,16 +250,48 @@ func scenarioFirstInstallSetup(t *testing.T) {
 		t.Fatalf("shortcut import or read-only source check failed: %+v", report)
 	}
 	receipt["partial_report"] = report
+	cliTarget := filepath.Join(base, "cli-import")
+	output, err := runCLIWithInput(cliTarget, fixture.Passphrase+"\n", "migrate", "--source", source, "--passphrase-stdin", "--json")
+	var partial *exec.ExitError
+	if !errors.As(err, &partial) || partial.ExitCode() != 3 {
+		t.Fatalf("CLI first import did not leave a partial result: %v: %s", err, output)
+	}
+	resumeDesktop, err := setupflow.Open(cliTarget)
+	must(t, err)
+	if !resumeDesktop.Required() || resumeDesktop.State().Source != source {
+		t.Fatal("Desktop did not reopen the pending CLI import with its source")
+	}
+	if err := resumeDesktop.Complete(ctx, false); !errors.Is(err, setupflow.ErrMigrationPending) {
+		t.Fatalf("Desktop start without a skip decision accepted a pending CLI migration: %v", err)
+	}
 	db, err := sql.Open("sqlite", dbpath)
 	must(t, err)
 	_, err = db.Exec("INSERT INTO clipboard_snapshot_representation VALUES('rep-bad','event-bad','text/plain','text/plain',?,NULL,9)", []byte(fixture.Repaired))
 	must(t, err)
 	must(t, db.Close())
-	report, err = flow.Run(ctx, []byte(fixture.Passphrase), denied, nil)
-	must(t, err)
+	output, err = runCLIWithInput(target, fixture.Passphrase+"\n", "migrate", "--passphrase-stdin", "--json")
+	if err != nil {
+		t.Fatalf("CLI could not resume Desktop migration without source selection: %v: %s", err, output)
+	}
+	lines := bytes.Split(bytes.TrimSpace(output), []byte("\n"))
+	must(t, json.Unmarshal(lines[len(lines)-1], &report))
 	if report.Status != "complete" || report.Imported != 1 || report.Skipped != 4 || report.Verified != 5 {
 		t.Fatalf("repair retry: %+v", report)
 	}
+	reopened, err = setupflow.Open(target)
+	must(t, err)
+	if reopened.Required() {
+		t.Fatal("CLI completion did not release Desktop setup")
+	}
+	report, err = resumeDesktop.Run(ctx, []byte(fixture.Passphrase), denied, nil)
+	must(t, err)
+	if report.Status != "complete" || report.Imported != 1 || report.Skipped != 4 || report.Verified != 5 {
+		t.Fatalf("Desktop could not finish pending CLI migration: %+v", report)
+	}
+	if output, err = runCLI(cliTarget, "status", "--json"); err != nil {
+		t.Fatalf("Desktop migration completion did not release CLI: %v: %s", err, output)
+	}
+	checks = append(checks, "both entries resume and complete the other entry's partial import without selecting the source again")
 	report, err = flow.Run(ctx, []byte(fixture.Passphrase), denied, nil)
 	must(t, err)
 	if report.Imported != 0 || report.Skipped != 5 {
@@ -206,7 +304,7 @@ func scenarioFirstInstallSetup(t *testing.T) {
 	}
 	receipt["retry_report"] = report
 	checks = append(checks, "source database preserved, partial report, repair, resume and zero-new-record retry")
-	must(t, flow.Complete())
+	must(t, flow.Complete(ctx, false))
 	reopened, err = setupflow.Open(target)
 	must(t, err)
 	if reopened.Required() {
@@ -315,7 +413,7 @@ func scenarioFirstInstallSetup(t *testing.T) {
 	checks = append(checks, "desktop migrated colors and preferences survive service restart without changing the source settings")
 	// Settings has stopped its owned service before entering a later migration.
 	// Its explicit pending transition must survive cancellation and app restart.
-	must(t, flow.BeginMigration())
+	must(t, flow.BeginMigration(ctx))
 	later, err := setupflow.Open(target)
 	must(t, err)
 	if !later.Required() || later.State().Source != source {
@@ -343,7 +441,7 @@ func scenarioFirstInstallSetup(t *testing.T) {
 	finalService, err := lifecycle.Start(ctx, target, socket, executable, true)
 	must(t, err)
 	defer func() { must(t, finalService.Stop()) }()
-	must(t, later.Complete())
+	must(t, later.Complete(ctx, false))
 	finalState, err := setupflow.Open(target)
 	must(t, err)
 	if finalState.Required() {

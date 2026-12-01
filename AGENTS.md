@@ -30,7 +30,8 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 
 文档规则：
 
-- 改了行为，就在同一次改动里更新对应的架构页或契约，并运行 `go run ./tools/docscheck -bump <页>` 更新 `verified`。
+- 改了行为，就在同一次改动里更新对应的架构页或契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`。
+- Before pushing a branch or opening a pull request, follow the [documentation preflight](CONTRIBUTING.md#submit-a-change). Stop if it fails.
 - 决策实现完成后必须“落地”再归档：结论合并进架构页/契约/本文件“约定”，再移入 `archive/`。流程用 `/maintain-docs`。
 - 代码注释、README、各端 AGENTS.md 只链接架构页与契约，不链接 `archive/`。新决策写进 `docs/decisions/proposed/`，按编号命名并登记到台账。
 - 开发闭环编排：Lody Agent Roles 维护了 `Coordinator`、`Planner`、`Implementer`、`Verifier` 四个角色，完整 S/M/L 通道、交接单、门禁与熔断见 [dev-loop](.agents/skills/dev-loop/SKILL.md)。
@@ -140,6 +141,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 - Desktop runtime must never invoke `unic` to perform a Desktop operation. Use shared Go packages for in-process logic and the local service protocol for `unicd` operations. See [Desktop runtime dependencies](docs/contracts/local-service-contract.md#desktop-runtime-dependencies).
 
 - Client telemetry defaults enabled. The config.toml master and per-signal switches can disable it. Ship only the ingestion-only project token; analytics uses an independent random profile identifier. See the [observability contract](docs/contracts/observability-contract.md).
+- Before changing telemetry, read the [telemetry billing safeguards](docs/contracts/observability-contract.md#11-telemetry-billing-safeguards). Require a verified hard cap on aggregate billable usage and spend before releasing or enabling billable telemetry changes.
 
 - Mobile presentation lives in `app/expo` as one shared Expo application embedding the Go Engine in-process via `bindings/mobile` and `app/expo/modules/unic-engine` (with an explicit `"unavailable"` shell fallback when the native module is absent in JS-only runs). The sibling `app/ios` and `app/android` directories contain platform guidance only. See [app/expo](app/expo/README.md) and [0031 receipt](docs/exec/0031-mobile-engine-integration.md).
 

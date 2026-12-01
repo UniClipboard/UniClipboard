@@ -69,11 +69,10 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
-verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Client logs, metrics, traces and product analytics
 
-The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup.
+The UI-free service owns OTLP/HTTP logs, metrics and sampled traces plus PostHog product events. All four signals default enabled; `config.toml` can disable the master switch or any individual signal. Missing release deployment metadata degrades uploads without preventing service startup. Standalone user-login startup checks profile and service ownership before opening the host. If a service already owns the profile and login startup reuses it, the login process creates no second telemetry exporter.
 Current workspace implementation and acceptance scope are recorded in the [PostHog execution receipt](../exec/0019-posthog-integration.md). Local process evidence and Cloud read-back are recorded separately. The selected Cloud project is US Cloud / UniClipboard (722858).
 
 ## Current behavior
@@ -93,7 +92,9 @@ disables upload.
 The native settings page supports a 10-minute temporary local `debug` log-level
 override (`SetLocalLogLevelOverride`) and exports a redacted `.zip` diagnostic
 bundle (`ExportDiagnosticArchive`) through the operating system share sheet (and
-Android document save). The archive flushes the local log worker within a
+Android document save). On iOS, selecting Unic stages the ZIP through its share
+extension. The host refreshes the incoming share queue after the system share
+sheet closes and opens Send To for the imported file. The archive flushes the local log worker within a
 bounded timeout, streams retained on-disk `logs/segment-*.jsonl` files under
 `os.Root` size/symlink limits into `logs/engine/`, and writes `manifest.json`
 with per-file SHA-256 digests plus safe app/runtime/telemetry/log-level state
@@ -188,6 +189,7 @@ The host injects `Options.ProductEvents` alongside Logger and Diagnostics.
 Engine emits pairing trust commits, unique Action completions, manual send terminal results and successful explicit history application.
 Events are emitted outside the Engine state mutex (`e.mu`); lifecycle and commit guards may still be held. Callbacks must not call Engine methods or wait for lifecycle work. Events do not rely on lossy GUI notifications.
 Engine also emits successful device-receipt application, stored-origin history classification, and `daily_active` on committed real local clipboard observations (excluding baseline, unchanged, empty and echo). The remote-application event requires a nonempty peer ID and no channel ID; temporary-transfer and external-channel receipts do not qualify. The service and mobile binding coalesce remote receipt notifications (`analytics-remote-day`) and genuine usage (`analytics-active-day`, triggered by committed local observations or any non-startup product event, never by idle `app_started`) into persisted identity/UTC-day events (at most one per identity per UTC day). Per-operation automatic volume remains in metrics. See sections 10 and 11 of the observability contract.
+The daily `remote_content_applied` event carries `source_kind=remote` and the content category from the receipt application selected for that UTC day. The marker stores only the day and analytics identity. A product event with `result=failed` keeps its finite Engine error code or uses `internal` when no safe code is available.
 The service emits startup events. Desktop registration carries a bounded local launch key until the first ready acknowledgement; later reconnects omit it. The service remembers the last ready launch key to suppress duplicate ready calls and uncertain-result retries. The key never enters telemetry.
 The service is the sole exporter; Desktop does not receive the analytics identifier.
 

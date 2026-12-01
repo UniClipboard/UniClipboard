@@ -1,6 +1,4 @@
-// Package climigration owns the profile-scoped CLI initialization receipt shared
-// by explicit CLI and Desktop imports.
-// Database existence and Desktop navigation state never grant CLI permission.
+// Package climigration owns profile initialization and v1 import state for CLI and Desktop.
 package climigration
 
 import (
@@ -18,11 +16,21 @@ import (
 type State struct {
 	Status        string `json:"status"`
 	Outcome       string `json:"outcome,omitempty"`
+	Initialized   bool   `json:"initialized,omitempty"`
+	ResumeDesktop bool   `json:"resume_desktop,omitempty"`
+	Source        string `json:"source,omitempty"`
+	SourceService string `json:"source_service,omitempty"`
 	SourceID      string `json:"source_id,omitempty"`
 	KeyslotSHA256 string `json:"keyslot_sha256,omitempty"`
 }
 
-const Filename = "cli-migration.json"
+const (
+	Filename        = "cli-migration.json"
+	DesktopFilename = "desktop-setup.json"
+)
+
+// Ready includes profiles that have a pending optional import after initialization.
+func (s State) Ready() bool { return s.Status == "complete" || s.Initialized }
 
 // Read fails closed on corrupt or unrecognized state.
 func Read(dir string) (State, error) {
@@ -41,16 +49,60 @@ func Read(dir string) (State, error) {
 	return state, nil
 }
 
-// Required reports whether an explicit successful initialization is missing.
-func Required(dir string) error {
+// Profile also recognizes completed Desktop setup from before the shared receipt.
+// It leaves any pending import intact.
+func Profile(dir string) (State, error) {
 	state, err := Read(dir)
+	if err != nil {
+		return state, err
+	}
+	if state.Status == "complete" || state.Initialized && state.Outcome != "" && state.Source != "" {
+		return state, nil
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, DesktopFilename))
+	if errors.Is(err, os.ErrNotExist) {
+		return state, nil
+	}
+	if err != nil {
+		return state, err
+	}
+	var desktop struct {
+		Complete bool   `json:"complete"`
+		Source   string `json:"source"`
+	}
+	if err = json.Unmarshal(raw, &desktop); err != nil {
+		return state, errors.New("invalid desktop setup state")
+	}
+	if state.Status == "pending" {
+		state.Initialized = state.Initialized || desktop.Complete
+		if desktop.Complete && state.Outcome == "" {
+			state.Outcome = "fresh"
+		}
+		if state.Source == "" {
+			state.Source = desktop.Source
+		}
+	} else if desktop.Complete {
+		state = State{Status: "complete", Outcome: "fresh"}
+	}
+	return state, nil
+}
+
+// Required reports whether profile initialization is missing.
+func Required(dir string) error {
+	state, err := Profile(dir)
 	if err != nil {
 		return err
 	}
-	if state.Status != "complete" {
+	if !state.Ready() {
 		return &RequiredError{}
 	}
 	return nil
+}
+
+// Complete records a user decision to use the profile without v1 history or to
+// abandon an incomplete import. Callers hold the profile transition lock.
+func Complete(dir, outcome string) error {
+	return Write(dir, State{Status: "complete", Outcome: outcome})
 }
 
 type RequiredError struct{}
@@ -110,27 +162,14 @@ func KeyslotSHA256(source string) (string, error) {
 
 // Begin records a real CLI or Desktop import before credentials. Callers must
 // validate directory separation and hold the shared profile transition lock.
-func Begin(dir, source string) (State, error) {
-	sum, err := KeyslotSHA256(source)
-	if err != nil {
-		return State{}, err
+// sourceMatches checks any prior source binding. A verified source identity
+// takes precedence over the key-slot fingerprint so a source can be moved.
+func (s State) sourceMatches(fingerprint, sourceID string) bool {
+	if s.Status != "pending" {
+		return true
 	}
-	pending := State{Status: "pending", KeyslotSHA256: sum}
-	previous, readErr := Read(dir)
-	if readErr == nil && previous.Status == "pending" {
-		if previous.SourceID == "" && previous.KeyslotSHA256 != pending.KeyslotSHA256 {
-			return State{}, ErrSourceMismatch
-		}
-		pending = previous
+	if s.SourceID != "" {
+		return sourceID == "" || s.SourceID == sourceID
 	}
-	return pending, Write(dir, pending)
-}
-
-// Bind replaces the pre-unlock fingerprint with the importer's stable identity.
-func Bind(dir string, pending State, sourceID string) (State, error) {
-	if pending.SourceID != "" && pending.SourceID != sourceID {
-		return State{}, ErrSourceMismatch
-	}
-	pending.SourceID = sourceID
-	return pending, Write(dir, pending)
+	return s.KeyslotSHA256 == "" || s.KeyslotSHA256 == fingerprint
 }

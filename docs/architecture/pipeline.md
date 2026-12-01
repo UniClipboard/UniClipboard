@@ -60,7 +60,6 @@ paths:
   - internal/plugins/builtinclassify
   - internal/plugins/builtinsecurity
   - plugin/tags.go
-verified: 147b75c9d77e16e70113aaad3bb840fcbefc8c8d
 ---
 # Clipboard pipeline and local history
 
@@ -233,7 +232,7 @@ Both normal pipeline commits and offline imports use this path. Startup can repa
 Base documents contain committed text or an HTML-text fallback and individual file basenames. Search reads the stored index.
 A case-sensitive FTS5 trigram index accelerates normalized substring matching; canonical `instr` checks decide membership. One- and two-rune terms use exact substring scans.
 Delete cascades remove search documents and their FTS postings. Query-time expiry prevents stale hits before physical cleanup.
-A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android x86-64 uses NDK-built SQLite with FTS5 and the same search connection policies.
+A separate bounded SQLite reader serves search/count/catalogue work without holding the existing writer connection. `internal/sqldb` selects the platform SQLite driver. Android uses NDK-built SQLite with FTS5 on both supported ABIs and keeps the same search connection policies.
 Index quota or extraction failure preserves history and reports an incomplete index for content-dependent queries. Ordinary metadata browsing remains available.
 The [search contract](../contracts/history-search-contract.md) defines the public methods and resource limits. The [execution receipt](../exec/desktop-search-implementation.md) separates process evidence from native UI acceptance.
 

@@ -188,7 +188,17 @@ func (r *trayRuntime) isRetiring() bool {
 	defer r.mu.Unlock()
 	return r.retiring || r.ctx.Err() != nil
 }
-func (r *trayRuntime) start(ctx context.Context, entering bool) error {
+
+type runtimeStartMode string
+
+const (
+	startNormally runtimeStartMode = ""
+	finishSetup   runtimeStartMode = "finish-setup"
+	skipMigration runtimeStartMode = "skip-migration"
+)
+
+func (r *trayRuntime) start(ctx context.Context, mode runtimeStartMode) error {
+	entering := mode != startNormally
 	select {
 	case <-r.nativeReady:
 	case <-ctx.Done():
@@ -220,17 +230,14 @@ func (r *trayRuntime) start(ctx context.Context, entering bool) error {
 		go r.prewarmPanel()
 		return nil
 	}
-	service, err := lifecycle.AcquireService(ctx, r.dir, r.socket, r.executable)
-	if err != nil {
-		return err
-	}
-	if entering {
-		if err = flow.Complete(); err != nil {
-			if service != nil {
-				_ = service.Stop()
-			}
+	if entering && flow.Required() {
+		if err = flow.Complete(ctx, mode == skipMigration); err != nil {
 			return err
 		}
+	}
+	service, err := lifecycle.AcquireService(ctx, r.dir, r.socket, r.executable, setupflow.CheckAdmission)
+	if err != nil {
+		return err
 	}
 	var clipboardUnavailable bool
 	if useDaemonClipboard {
@@ -305,6 +312,10 @@ func (r *trayRuntime) pauseAdmission() bool {
 }
 
 func (r *trayRuntime) pause(migration bool) error {
+	return r.stopRuntime(migration, (*lifecycle.Process).Stop)
+}
+
+func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Process) error) error {
 	r.runtimeMu.Lock()
 	defer r.runtimeMu.Unlock()
 	if migration && r.service == nil {
@@ -322,7 +333,7 @@ func (r *trayRuntime) pause(migration bool) error {
 	}
 	var err error
 	if r.service != nil {
-		err = r.service.Stop()
+		err = stopService(r.service)
 		r.service = nil
 	}
 	r.mu.Lock()
@@ -493,7 +504,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if flow.Required() {
 			return nil, r.openGUI(ctx)
 		}
-		if err = r.start(ctx, false); err != nil {
+		if err = r.start(ctx, startNormally); err != nil {
 			return nil, err
 		}
 		if command == "background" {
@@ -552,7 +563,23 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		}
 		r.opening.Lock()
 		defer r.opening.Unlock()
-		return nil, r.start(ctx, true)
+		var mode runtimeStartMode
+		if len(raw) != 0 {
+			if err := json.Unmarshal(raw, &mode); err != nil {
+				return nil, err
+			}
+		}
+		if mode != startNormally && mode != finishSetup && mode != skipMigration {
+			return nil, errors.New("invalid Desktop startup mode")
+		}
+		// CLI may have completed setup while this tray was waiting for it.
+		// Opening serializes this request with pause and update preparation.
+		if mode == startNormally && !r.isRetiring() && setupflow.CheckAdmission(r.dir) == nil {
+			r.mu.Lock()
+			r.paused = false
+			r.mu.Unlock()
+		}
+		return nil, r.start(ctx, mode)
 	case "pause-runtime":
 		// Block every panel entry before stopping integration and saving pending intent.
 		r.opening.Lock()
@@ -571,7 +598,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		if err == nil {
 			flow, e := setupflow.Open(r.dir)
 			if e == nil {
-				e = flow.BeginMigration()
+				e = flow.BeginMigration(ctx)
 			}
 			err = e
 		}
@@ -585,7 +612,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 				r.state.Shortcut = state
 				r.mu.Unlock()
 			}
-			_ = r.start(ctx, false)
+			_ = r.start(ctx, startNormally)
 		}
 		return nil, err
 	case "retry-shortcut":
@@ -722,7 +749,13 @@ func (r *trayRuntime) close() {
 	if closeAll || ownsService {
 		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel)
 	}
-	_ = r.pause(false)
+	release, done := context.WithTimeout(context.Background(), 30*time.Second)
+	defer done()
+	if err := r.stopRuntime(false, func(service *lifecycle.Process) error {
+		return service.StopOnExit(release)
+	}); err != nil {
+		logHostFailure()
+	}
 }
 
 func (r *trayRuntime) restart(restartService bool, action string) error {
@@ -772,7 +805,7 @@ func (r *trayRuntime) restart(restartService bool, action string) error {
 		if r.isRetiring() {
 			return desktopprocess.ErrUnavailable
 		}
-		startErr = r.start(ctx, false)
+		startErr = r.start(ctx, startNormally)
 	}
 	openErr := r.openGUILocked(ctx, action)
 	if startErr != nil || openErr != nil {

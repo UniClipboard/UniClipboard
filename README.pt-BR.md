@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Etiquetas automáticas e prévias inteligentes</strong></td>
-    <td>Links, e-mails, cores, números de versão, UUIDs e endereços IP recebem etiquetas automaticamente (além de regras regex próprias), e links copiados exibem cartões de prévia.</td>
+    <td>Links, cores, números de versão, UUIDs e endereços IP recebem etiquetas automaticamente (além de regras regex próprias), e links copiados exibem cartões de prévia. Para etiquetar endereços de e-mail, instale e ative o <a href="plugins/examples/texttools/README.md">plugin opcional Text Tools</a>.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Sincronização entre dispositivos e pastas</strong></td>

@@ -6,7 +6,7 @@
 
 <p>
   <strong>Unic (eski adıyla UniClipboard)</strong>; Windows, macOS, Linux, iOS, Android ve terminal için yerel öncelikli (local-first), yerel bir pano çalışma alanı ve cihazlar arası eşitleme aracıdır.<br />
-  Hızlı geçmiş araması, Hızlı Panel, akıllı önizlemeler, eklentiler ve şifreli P2P eşitleme — hesap yok, bulut yok.
+  Hızlı geçmiş araması, Hızlı Panel, akıllı önizlemeler, eklentiler ve şifreli P2P eşitleme. Oturum açmadan kullanmaya başlayabilirsiniz.
 </p>
 
 <p>
@@ -47,7 +47,7 @@
 
 - **Tek makinede harika, tümünde sorunsuz**: Kutudan çıktığı anda yerel geçmiş araması, Hızlı Panel, otomatik etiketler ve bağlantı önizlemeleri — ayrıca daha fazla cihaz eklediğinizde metin, görsel, dosya ve klasörler için platformlar arası eşitleme.
 - **Gerçekten yerel, Electron yok**: Go çekirdeği ve yerel masaüstü arayüzüyle geliştirilmiştir. Ana pencereyi kapatmak sürecini sonlandırır ve `unicd` başsız (headless) makinelerde tek başına da çalışabilir.
-- **Bulut yok, hesap yok**: Cihazlar parmak izi doğrulamasından sonra uçtan uca şifreli bağlantılar üzerinden doğrudan bağlanır; bir cihazın yetkisini kaldırmak erişimi anında keser ve geçmiş yalnızca kendi cihazlarınızda kalır.
+- **Oturum açmak gerekmez**: Yerel geçmişi ve eşleştirilmiş cihazlar arasında uçtan uca şifreli eşitlemeyi oturum açmadan kullanabilirsiniz. Pano geçmişi cihazlarınızda kalır. Çevrimdışı cihazlara gönderim için Unic Cloud'da oturum açıp resmî Hybrid Relay özelliğini etkinleştirebilirsiniz. Bu hizmet, kötüye kullanımı önlemek için kimlik doğrulaması gerektirir ve alıcı cihaz çevrimdışıyken şifreli içeriği geçici olarak saklar.
 - **Kopyala-yapıştırın ötesinde genişletilebilir**: Yerleşik Eylemler (Actions), tek tıkla Go ve Lua eklentileri ve terminaller, SSH, betikler ve eşleştirmesiz 6 haneli aktarımlar için eksiksiz bir CLI (`unic`).
 
 <a id="features"></a>
@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>Otomatik etiketleme ve akıllı önizlemeler</strong></td>
-    <td>Bağlantılar, e-postalar, renkler, sürüm numaraları, UUID'ler ve IP adresleri otomatik olarak etiketlenir (artı özel regex kuralları) ve kopyalanan bağlantılar zengin önizleme kartları oluşturur.</td>
+    <td>Bağlantılar, renkler, sürüm numaraları, UUID'ler ve IP adresleri otomatik olarak etiketlenir. Kendi düzenli ifade kurallarınızı da ekleyebilirsiniz. Kopyalanan bağlantılar zengin önizleme kartları olarak gösterilir. E-posta adreslerini etiketlemek için <a href="plugins/examples/texttools/README.md">isteğe bağlı Text Tools eklentisini</a> yükleyip etkinleştirin.</td>
   </tr>
   <tr>
     <td>🔄 <strong>Cihazlar arası eşitleme ve klasörler</strong></td>
@@ -126,7 +126,7 @@ Tüm komutlar için [CLI rehberine](app/service/README.md) bakın.
 
 ## Gizlilik
 
-- İçerik cihazlar arasında uçtan uca şifrelenir. Unic panonuzu depolayan hiçbir sunucu çalıştırmaz.
+- İçerik cihazlar arasında uçtan uca şifrelenir ve pano geçmişi cihazlarınızda kalır. Resmî Hybrid Relay etkinse hizmet, çevrimdışı alıcıya teslim etmek üzere yalnızca şifreli içeriği geçici olarak saklar.
 - Bir parmak izini doğrular ve her yeni cihazı onaylarsınız. Kaldırılan bir cihaz erişimi anında kaybeder.
 - Pano içeriği, dosya yolları ve cihaz adresleri asla günlüklere (log) yazılmaz.
 - Anonim tanılama verileri pano içeriği veya cihaz kimliği içermez. İstediğiniz zaman **Settings → Diagnostics & Privacy** altından kapatabilirsiniz.

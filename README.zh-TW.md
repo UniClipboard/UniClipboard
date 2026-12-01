@@ -65,7 +65,7 @@
   </tr>
   <tr>
     <td>🏷️ <strong>自動分類與智慧預覽</strong></td>
-    <td>自動為連結、電子郵件、色碼、版本號、UUID、IP 位址等內容加上標籤（支援自訂正規表示式規則），並為複製的連結自動產生預覽卡片。</td>
+    <td>自動為連結、色碼、版本號、UUID、IP 位址等內容加上標籤（支援自訂正規表示式規則），並為複製的連結自動產生預覽卡片。若要為電子郵件地址加上標籤，請安裝並啟用<a href="plugins/examples/texttools/README.md">選用的 Text Tools 外掛程式</a>。</td>
   </tr>
   <tr>
     <td>🔄 <strong>跨裝置同步與資料夾</strong></td>

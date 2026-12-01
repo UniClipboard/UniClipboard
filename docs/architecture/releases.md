@@ -313,9 +313,24 @@ The registered CLI build entry can also call `native-desktop-acceptance.yml` to 
 
 `tools/release/desktop_release.py` acquires six-target candidates only from a successful canonical repository build, checks package/source provenance and assembles the complete 22-artifact catalogue. Production assembly requires native executable identity, macOS code signatures, Apple notarization and native updater signatures. Windows payloads and installers may be unsigned Authenticode for both alpha and stable. Their `signed`, `payload_signed` and `container_signed` fields remain false; release pages explicitly declare unsigned Windows. Test certificates never establish production signing. Raw Ed25519 updater signatures remain mandatory for every updater archive. The publication command verifies the exact locked CLI manifest.
 
-The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. The current 512 MiB registration limit applies to this updater set. All other formats remain downloadable immutable objects. Registration does not change a channel.
+The controller uses the maintained boto3 SDK with create-only conditional R2 writes and byte-for-byte read-back. It checks all existing objects before the first write. Four workers handle independent object checks, missing object uploads and public origin read-backs. It reuses objects whose bytes passed preflight. The catalogue and successful publication receipt remain immutable objects. It checks the deployed FlareRelease contract, authenticates with Cloudflare Access service credentials and registers the six updater archives through the existing API. The Production environment pins the R2 endpoint. When dedicated S3 credentials are absent, the controller verifies the existing Cloudflare token and derives the SigV4 key in memory for the configured account’s default-jurisdiction endpoint. The read-only preflight compares the full bytes of a known v1 object with its accepted hash and checks both numbered contracts. Numbered Desktop registration accepts up to 640 MiB for the updater set and 512 MiB per artifact. All other formats remain downloadable immutable objects. Registration does not change a channel.
 
 Promotion consumes the immutable availability receipt, requires an explicit channel revision and verifies public numbered identity/updater hashes after the API's compare-and-swap mutation. Stable requires one native acceptance receipt for each of macOS, Linux and Windows. Each receipt binds the catalogue SHA-256 and records passing GUI and lifecycle checks against the exact hash of every artifact for that platform. `release-desktop.yml` defines separate manual read-only preflight, publication and promotion operations. The joint workflow calls publication and promotion after their product gates. `release-cli.yml` can consume an accepted canonical run without rebuilding the locked CLI bytes.
+
+#### Recover registration from an existing draft
+
+Dispatch `recover-desktop-alpha.yml` from the default branch after a joint run
+fails with a complete Desktop Alpha draft. Supply the original version, build
+number, source SHA and catalogue SHA-256 from the draft receipt. Deploy the
+matching FlareRelease limit before dispatch. Recovery checks the deployed
+boundary with rejected validation requests before any production write.
+
+The workflow runs the current controller against the original source checkout.
+It verifies the draft checksums, all catalogue files, native updater signatures
+and the attached CLI lock. It reuses the accepted release notes and CLI
+publication. It then registers and verifies origin availability, publishes the
+existing GitHub draft, verifies and stages all twelve legacy upgrade receipts,
+and advances Alpha using the revision from staging.
 
 ### GitHub Desktop Release pages
 

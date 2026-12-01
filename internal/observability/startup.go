@@ -74,13 +74,24 @@ func StartupWaiting(ctx context.Context, phase string, elapsed time.Duration) {
 	}
 }
 
+type startupCoder interface {
+	StartupErrorCode() string
+}
+
 func startupOutcome(err error) (string, string) {
+	var coded startupCoder
 	var engineErr *engine.Error
 	var exit *exec.ExitError
 	var netErr net.Error
 	switch {
 	case err == nil:
 		return "succeeded", ""
+	case errors.As(err, &coded):
+		switch coded.StartupErrorCode() {
+		case "plugin_platform_mismatch", "plugin_unavailable":
+			return "failed", coded.StartupErrorCode()
+		}
+		return "failed", "unavailable"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
 		return "failed", "timeout"
 	case errors.Is(err, context.Canceled):
@@ -92,6 +103,8 @@ func startupOutcome(err error) (string, string) {
 	case errors.As(err, &engineErr) && engineErr.Code == engine.CodeInUse,
 		errors.As(err, &exit) && exit.ExitCode() == servicelifecycle.ExitDirectoryInUse:
 		return "failed", "directory_in_use"
+	case errors.As(err, &engineErr) && engineErr.Code == engine.CodeIdentityMismatch:
+		return "failed", "identity_mismatch"
 	case exit != nil:
 		return "failed", "process_exited"
 	default:
@@ -118,6 +131,7 @@ func (s *startupLog) record(phase, result, code string, duration time.Duration) 
 	}
 	switch code {
 	case "", "timeout", "cancelled", "permission_denied", "not_found", "directory_in_use", "process_exited", "unavailable",
+		"plugin_platform_mismatch", "plugin_unavailable",
 		"no_service", "identity_mismatch", "retiring", "desktop_owned", "cli_temporary",
 		"standalone", "profile_mismatch", "unknown_mode":
 	default:

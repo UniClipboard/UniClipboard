@@ -210,8 +210,18 @@ func pluginSet(on bool, id, root, cfgPath string, out io.Writer) error {
 	}
 	if on {
 		if _, ok := found[id]; !ok {
-			for _, err := range bad {
+			if err, unusable := bad[id]; unusable {
 				return fmt.Errorf("%q is not usable: %w", id, err)
+			}
+			keys := make([]string, 0, len(bad))
+			for k := range bad {
+				keys = append(keys, k)
+			}
+			slices.Sort(keys)
+			for _, k := range keys {
+				if !luascripts.ValidID(k) {
+					return fmt.Errorf("%q is not usable: %w", id, bad[k])
+				}
 			}
 			return fmt.Errorf("%q was not found in %s", id, root)
 		}

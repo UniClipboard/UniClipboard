@@ -7,7 +7,7 @@ paths:
   - app/desktop/internal/desktopui/bench_probe.go
   - app/desktop/internal/desktopui/bench_probe_noop.go
   - .github/workflows/desktop-benchmark.yml
-verified: 1ef3e06e0a036807eda1ab0ceb59cad3ba03cbb2
+verified: 9991ec36454f4a5b77372bf931945644bee1e61e
 ---
 # Win/Mac 桌面资源 Benchmark
 
@@ -30,6 +30,8 @@ verified: 1ef3e06e0a036807eda1ab0ceb59cad3ba03cbb2
   - 确定性合成语料固定种子 `20261120`：`empty`（0 条）、`standard`（200 条文本 + 12 张 `2048x1536` PNG + 5 个文件）、`soak`（1000 条文本 + 30 张 `2048x1536` PNG + 10 个文件）；定时配置分 `default`（后台 45s 预热/60s 稳态、前台 10s/30s、QP 热开关 10 轮）与 `soak`（后台 45s/300s、QP 热开关 20 轮），采样周期均为 1s。
   - 针对 `unicd` 冷启动 Go runtime 约 ~30–35s 后回落的特性，编排器在基线/回收场景前等待 `unicd` 渡过启动峰值并收敛，将启动瞬间峰单独记为 `EarlyPeak` 而不污染稳态中位数与 `reclaim_ratio_pct`。
   - 时延拆解记录 `ipc_to_visible_ms`、`ipc_to_search_ready_ms`、`ipc_to_original_ready_ms` 等进程内 IPC/自动化派发至渲染/就绪状态耗时，不声称包含 OS 全局热键驱动或显示器首帧光子延迟。
+
+The offline HTML report groups results into overview and alerts, memory lifecycle, Quick Panel and latency, comparison and budgets when comparison data is present, and OS attribution and scope. An in-page control switches between English and Simplified Chinese without network access.
 
 ## 不变量
 

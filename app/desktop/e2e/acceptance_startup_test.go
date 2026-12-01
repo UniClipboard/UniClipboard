@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -68,7 +70,7 @@ func scenarioStartupProcesses(t *testing.T) {
 		{"unic-desktop", "./app/desktop/cmd/unic-desktop"}, {"owner", "./app/desktop/internal/lifecycle/testdata/owner.go"},
 	} {
 		path := filepath.Join(bin, target.name)
-		cmd := exec.Command("go", "build", "-race", "-o", path, target.source)
+		cmd := exec.Command("go", "build", "-race", "-tags", "unic_e2e", "-o", path, target.source)
 		cmd.Dir = root
 		out, err := cmd.CombinedOutput()
 		if err != nil {
@@ -79,6 +81,9 @@ func scenarioStartupProcesses(t *testing.T) {
 	base, err := os.MkdirTemp("", "uc-start-")
 	must(t, err)
 	t.Cleanup(func() { _ = os.RemoveAll(base) })
+	base, err = filepath.EvalSymlinks(base)
+	must(t, err)
+	autostartRegistry := filepath.Join(base, "cli-login")
 	envFor := func(home string) []string {
 		env := []string{}
 		for _, entry := range os.Environ() {
@@ -88,6 +93,7 @@ func scenarioStartupProcesses(t *testing.T) {
 		}
 		discovery := filepath.Join(base, "discovery")
 		return append(env, "UNIC_HOME="+home, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1",
+			"UNIC_E2E_SERVICE_AUTOSTART="+autostartRegistry,
 			"HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"),
 			"LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"),
 			"XDG_DATA_HOME="+filepath.Join(discovery, "data"), "UC_PROFILE=")
@@ -192,7 +198,10 @@ func scenarioStartupProcesses(t *testing.T) {
 		must(t, p.cmd.Process.Signal(os.Interrupt))
 		select {
 		case <-p.done:
-			must(t, p.err)
+			if p.err != nil {
+				raw, _ := os.ReadFile(p.log)
+				t.Fatalf("owner exited with %v\n%s", p.err, raw)
+			}
 		case <-time.After(20 * time.Second):
 			t.Fatal("owner failed to exit")
 		}
@@ -470,6 +479,202 @@ func scenarioStartupProcesses(t *testing.T) {
 		stopped(client)
 	}
 	checks = append(checks, "standalone service shuts down through generation-scoped IPC")
+
+	cliAutostart := func(dir, action string) map[string]any {
+		t.Helper()
+		var state map[string]any
+		must(t, json.Unmarshal(success(dir, "unic", "service", action, "--json"), &state))
+		return state
+	}
+	for _, args := range [][]string{{"service", "--help"}, {"service", "enable", "--help"}, {"help", "service status"}} {
+		if out := success(home, "unic", args...); !bytes.Contains(out, []byte("unic service enable")) {
+			t.Fatalf("unexpected service help for %v: %s", args, out)
+		}
+	}
+	stopService := func(client *api.Client, id string) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		must(t, client.StopService(ctx, id))
+		stopped(client)
+	}
+	if state := cliAutostart(home, "status"); state["registered"] != false || state["running"] != false {
+		t.Fatalf("cold login status: %v", state)
+	}
+	uninitialized := filepath.Join(base, "uninitialized")
+	if state := cliAutostart(uninitialized, "status"); state["registered"] != false || state["running"] != false {
+		t.Fatalf("status in an uninitialized profile: %v", state)
+	}
+	cliAutostart(uninitialized, "disable")
+	if out, err := run(uninitialized, "unic", "service", "enable"); err == nil {
+		t.Fatalf("autostart enabled for an uninitialized profile: %s", out)
+	}
+	must(t, os.MkdirAll(autostartRegistry, 0700))
+	rejectInstall := filepath.Join(autostartRegistry, "reject-install")
+	must(t, os.WriteFile(rejectInstall, nil, 0600))
+	if out, err := run(home, "unic", "service", "enable"); err == nil {
+		t.Fatalf("OS registration rejection was swallowed: %s", out)
+	}
+	must(t, os.Remove(rejectInstall))
+	if state := cliAutostart(home, "status"); state["registered"] != false {
+		t.Fatalf("failed registration left an entry: %v", state)
+	}
+	rejectVerification := filepath.Join(autostartRegistry, "reject-verification")
+	must(t, os.WriteFile(rejectVerification, nil, 0600))
+	if out, err := run(home, "unic", "service", "enable"); err == nil {
+		t.Fatalf("OS verification rejection was swallowed: %s", out)
+	}
+	must(t, os.Remove(rejectVerification))
+	if state := cliAutostart(home, "status"); state["registered"] != false {
+		t.Fatalf("failed verification left an entry: %v", state)
+	}
+	configPath := filepath.Join(home, "config.toml")
+	validConfig, err := os.ReadFile(configPath)
+	must(t, err)
+	const privateValue = "/e2e-private-value"
+	must(t, os.WriteFile(configPath, []byte("[desktop]\ntray_icon = \""+privateValue+"\"\n"), 0600))
+	out, err = run(home, "unic", "service", "enable", "--json")
+	must(t, os.WriteFile(configPath, validConfig, 0600))
+	if err == nil || bytes.Contains(out, []byte(privateValue)) {
+		t.Fatal("invalid configuration did not fail safely")
+	}
+	for _, dir := range []string{home, home, other} {
+		state := cliAutostart(dir, "enable")
+		if state["enabled"] != true || state["registered"] != true || state["running"] != false ||
+			state["directory"] != dir || state["target"] != filepath.Join(bin, "unicd") {
+			t.Fatalf("unexpected login registration: %v", state)
+		}
+	}
+	entries, err := os.ReadDir(autostartRegistry)
+	must(t, err)
+	if len(entries) != 2 {
+		t.Fatalf("expected one CLI entry per profile, got %d", len(entries))
+	}
+	moved := filepath.Join(artifacts, "install with spaces")
+	must(t, os.MkdirAll(moved, 0700))
+	for _, name := range []string{"unic", "unicd"} {
+		must(t, os.Link(filepath.Join(bin, name), filepath.Join(moved, name)))
+	}
+	enableMoved := func() ([]byte, error) {
+		movedCLI := exec.Command(filepath.Join(moved, "unic"), "service", "enable")
+		movedCLI.Env = envFor(home)
+		return movedCLI.CombinedOutput()
+	}
+	must(t, os.WriteFile(rejectVerification, []byte(filepath.Join(moved, "unicd")), 0600))
+	if output, err := enableMoved(); err == nil {
+		t.Fatalf("unverified installation move succeeded: %s", output)
+	}
+	must(t, os.Remove(rejectVerification))
+	if state := cliAutostart(home, "status"); state["target"] != filepath.Join(bin, "unicd") || state["enabled"] != true {
+		t.Fatalf("failed installation move did not restore the original entry: %v", state)
+	}
+	if output, err := enableMoved(); err != nil {
+		t.Fatalf("enable from moved installation: %v\n%s", err, output)
+	}
+	if state := cliAutostart(home, "status"); state["target"] != filepath.Join(moved, "unicd") {
+		t.Fatalf("old target survived registration update: %v", state)
+	}
+	cliAutostart(home, "enable")
+	checks = append(checks, "CLI login registration is idempotent, profile-scoped, read-only on status, and fails without an entry")
+	checks = append(checks, "enabling from a moved installation with spaces updates the registered binary path")
+
+	loginResults := map[string]servicelifecycle.Instance{}
+	manifest["cli_login_instances"] = loginResults
+	for _, order := range []string{"cli-first", "desktop-first", "concurrent"} {
+		var owner, loginJob *child
+		var first servicelifecycle.Instance
+		switch order {
+		case "cli-first":
+			loginJob = launch(other, "unicd", "--login", home)
+			first = instance(c, func(v servicelifecycle.Instance) bool { return v.PID == loginJob.cmd.Process.Pid })
+			owner = launch(home, "owner", "--acquire")
+		case "desktop-first":
+			owner = launch(home, "owner", "--acquire")
+			first = instance(c, func(v servicelifecycle.Instance) bool { return v.Mode == servicelifecycle.ModeStandalone })
+			loginJob = launch(other, "unicd", "--login", home)
+		case "concurrent":
+			owner = launch(home, "owner", "--acquire")
+			loginJob = launch(other, "unicd", "--login", home)
+		}
+		eventually(t, func() bool {
+			log, _ := os.ReadFile(owner.log)
+			return bytes.Contains(log, []byte("owned=false"))
+		})
+		ready := instance(c, func(v servicelifecycle.Instance) bool {
+			return v.Mode == servicelifecycle.ModeStandalone && v.Directory == home
+		})
+		if first.ID != "" && (ready.ID != first.ID || ready.PID != first.PID) {
+			t.Fatalf("%s: second launch replaced the running service", order)
+		}
+		if ready.PID != loginJob.cmd.Process.Pid {
+			select {
+			case <-loginJob.done:
+				must(t, loginJob.err)
+			case <-time.After(10 * time.Second):
+				t.Fatal("redundant login entry did not exit successfully")
+			}
+		}
+		quit(owner)
+		retained := instance(c, func(v servicelifecycle.Instance) bool { return v.ID == ready.ID && v.PID == ready.PID })
+		success(home, "unic", "history", "list")
+		if state := cliAutostart(home, "status"); state["running"] != true || state["enabled"] != true {
+			t.Fatalf("service not available after Desktop exit: %v", state)
+		}
+		loginResults[order] = retained
+		stopService(c, retained.ID)
+	}
+	checks = append(checks, "CLI-first, Desktop-first, and concurrent login launches retain one ready service generation after Desktop exits")
+
+	badSocket, err := net.Listen("unix", c.Path)
+	must(t, err)
+	badService := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})}
+	go func() { _ = badService.Serve(badSocket) }()
+	t.Cleanup(func() { _ = badService.Close() })
+	if state := cliAutostart(home, "status"); state["running"] != nil || state["runtime_error"] == nil || state["enabled"] != true {
+		t.Fatalf("registration status depends on an unavailable service: %v", state)
+	}
+	if out, err := run(home, "unicd", "--login", home); err == nil {
+		t.Fatalf("login launch accepted an unknown socket listener: %s", out)
+	}
+	state := cliAutostart(home, "disable")
+	if state["running"] != nil || state["registered"] != false {
+		t.Fatalf("unavailable service blocked disabling login startup: %v", state)
+	}
+	must(t, badService.Close())
+	stopped(c)
+	checks = append(checks, "status and disable work with an unavailable service while login leaves the unknown listener alone")
+	for range 2 {
+		if state := cliAutostart(home, "disable"); state["registered"] != false || state["enabled"] != false {
+			t.Fatalf("entry survived disable: %v", state)
+		}
+	}
+	if state := cliAutostart(other, "status"); state["registered"] != true || state["enabled"] != true {
+		t.Fatalf("unrelated registration was changed: %v", state)
+	}
+	fallback := launch(home, "owner", "--acquire")
+	desktopOwned := instance(c, func(v servicelifecycle.Instance) bool { return v.Mode == servicelifecycle.ModeDesktop })
+	cliAutostart(home, "enable")
+	success(home, "unicd", "--login", home)
+	must(t, os.WriteFile(rejectVerification, nil, 0600))
+	quit(fallback)
+	must(t, os.Remove(rejectVerification))
+	instance(c, func(v servicelifecycle.Instance) bool {
+		return v.Mode == servicelifecycle.ModeStandalone && v.ID == desktopOwned.ID && v.PID == desktopOwned.PID
+	})
+	cliAutostart(home, "disable")
+	stopService(c, desktopOwned.ID)
+	checks = append(checks, "the login entry's reuse receipt retains the same Desktop-owned generation when registration cannot be inspected at Quit")
+	fallback = launch(home, "owner", "--acquire")
+	instance(c, func(v servicelifecycle.Instance) bool { return v.Mode == servicelifecycle.ModeDesktop })
+	eventually(t, func() bool {
+		log, _ := os.ReadFile(fallback.log)
+		return bytes.Contains(log, []byte("owned=true"))
+	})
+	quit(fallback)
+	stopped(c)
+	checks = append(checks, "disabling CLI login leaves the other profile registered and restores Desktop-owned fallback lifetime")
 	for _, dir := range []string{artifacts, home, other} {
 		entries, err := os.ReadDir(dir)
 		must(t, err)

@@ -202,6 +202,8 @@ func helpForCommand(name string) (string, bool) {
 		return initUsage, true
 	case "daemon", "daemon help":
 		return daemonUsage, true
+	case "service", "service enable", "service status", "service disable", "service help":
+		return autostartUsage, true
 	case "profile", "profile help":
 		return profileUsage, true
 	case "cloud", "cloud help", "cloud login", "cloud status", "cloud logout":

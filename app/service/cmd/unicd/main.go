@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/uniclipboard/unic/engine"
@@ -20,6 +21,16 @@ func main() {
 		return
 	}
 	mode, profile, ok := parseArgs(os.Args[1:])
+	login := len(os.Args) == 3 && os.Args[1] == "--login" && filepath.IsAbs(os.Args[2])
+	if login {
+		mode, ok = servicelifecycle.ModeStandalone, true
+		if err := os.Setenv("UNIC_HOME", os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "unicd: cannot select the registered data directory")
+			os.Exit(1)
+		}
+		_ = os.Unsetenv("UNIC_SOCK")
+		detachLoginConsole()
+	}
 	if !ok {
 		fmt.Fprintln(os.Stderr, "usage: unicd [--profile NAME] [--desktop-owned|--cli-temporary]")
 		os.Exit(2)
@@ -30,7 +41,7 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if err := runDaemon(mode); err != nil {
+	if err := runDaemon(mode, login); err != nil {
 		fmt.Fprintln(os.Stderr, "unicd:", err)
 		var engineError *engine.Error
 		if errors.As(err, &engineError) && engineError.Code == engine.CodeInUse {

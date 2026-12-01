@@ -30,6 +30,25 @@ Run `unic migrate --help` for flags, exit codes, and backup notes.
 Business commands refuse until explicit migration initialization completes for the selected data directory. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
 
 
+## Login startup
+
+```sh
+unic service enable
+unic service status --json
+unic service disable
+unic --profile work service enable
+```
+
+Initialize the selected profile with `unic init` before enabling login startup. Use its default control socket. The command registers the `unicd` executable beside the installed `unic`. Run `enable` again after moving the installation. Run `unic daemon start` to start the service immediately.
+
+If the local service cannot be inspected, JSON output reports `running: null` and a `runtime_error`. The OS registration state remains available.
+
+The entry uses the current user's LaunchAgents on macOS, a systemd user manager on Linux, or a least-privilege Task Scheduler logon task on Windows. It requires no administrator privileges. On Linux, the systemd user manager determines when the user session starts. Use `unic daemon start` for the current session if the OS mechanism is unavailable.
+
+CLI and Desktop login settings can both be enabled. They share one ready service for the same profile. Desktop starts a standalone service if its entry runs first and the CLI entry is enabled. Desktop Quit leaves that service running. Disabling the CLI entry removes future CLI login startup for that profile. It keeps the current service, Desktop login setting and profile data.
+
+## Telemetry
+
 Remote logs, metrics and product events default enabled. Release assembly supplies the selected PostHog project endpoint and ingestion-only token.
 A developer build without deployment metadata keeps the service usable and reports degraded upload status.
 Disable every upload in `$UNIC_HOME/config.toml`:

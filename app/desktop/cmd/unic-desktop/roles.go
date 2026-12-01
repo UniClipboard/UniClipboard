@@ -305,6 +305,10 @@ func (r *trayRuntime) pauseAdmission() bool {
 }
 
 func (r *trayRuntime) pause(migration bool) error {
+	return r.stopRuntime(migration, (*lifecycle.Process).Stop)
+}
+
+func (r *trayRuntime) stopRuntime(migration bool, stopService func(*lifecycle.Process) error) error {
 	r.runtimeMu.Lock()
 	defer r.runtimeMu.Unlock()
 	if migration && r.service == nil {
@@ -322,7 +326,7 @@ func (r *trayRuntime) pause(migration bool) error {
 	}
 	var err error
 	if r.service != nil {
-		err = r.service.Stop()
+		err = stopService(r.service)
 		r.service = nil
 	}
 	r.mu.Lock()
@@ -722,7 +726,13 @@ func (r *trayRuntime) close() {
 	if closeAll || ownsService {
 		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel)
 	}
-	_ = r.pause(false)
+	release, done := context.WithTimeout(context.Background(), 30*time.Second)
+	defer done()
+	if err := r.stopRuntime(false, func(service *lifecycle.Process) error {
+		return service.StopOnExit(release)
+	}); err != nil {
+		logHostFailure()
+	}
 }
 
 func (r *trayRuntime) restart(restartService bool, action string) error {

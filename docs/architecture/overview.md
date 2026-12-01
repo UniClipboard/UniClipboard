@@ -251,6 +251,12 @@ Android uses the tab navigator header. Clipboard search and selection use
 their own controls. Tab changes use a brief fade and respect the platform's
 Reduce Motion preference.
 
+On Android, the main navigator owns the new-version dialog and APK download
+state. The daily startup check and the manual check in About open the same
+dialog when a newer version is available. The dialog shows the installed and
+available versions, release notes when present, and the R2 and GitHub download
+options. About shows the available version and active download progress.
+
 In native builds (`modules/unic-engine`), the app embeds the root Go Engine
 in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
 + `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live

@@ -15,7 +15,6 @@ import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useReducedMotion, useSharedValue, type SharedValue } from 'react-native-reanimated';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import { pushSettingsSub } from './settingsSubNavigation';
 import { FAB_SIZE } from '@/components/AddActionsFab.types';
 import { MainNavigationBar } from '@/components/android/MainNavigationBar';
 import {
@@ -71,15 +70,10 @@ function ClipboardDestination({
 }) {
   const navigation = useNavigation<ClipboardNavigation>();
   const openSettings = useCallback(() => navigation.navigate('Preferences'), [navigation]);
-  const openAbout = useCallback(
-    () => pushSettingsSub(navigation, { section: 'about' }),
-    [navigation]
-  );
   return (
     <HomeFloatingNavigationInsets lift={navigationBarShown ? HOME_FLOATING_NAV_LIFT : 0}>
       <HomeView
         onOpenSettings={openSettings}
-        onOpenAbout={openAbout}
         onImmersiveModeChange={onImmersiveModeChange}
         addMenuOpenSignal={addMenuOpenSignal}
       />

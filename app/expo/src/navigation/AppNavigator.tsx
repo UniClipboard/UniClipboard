@@ -24,6 +24,7 @@ import {
 } from "react-native-safe-area-context";
 import { SendSheetHost } from "@/screens/SendSheetHost";
 import { PairingApprovalHost } from "@/screens/pairing/PairingApprovalHost";
+import { AndroidUpdateHost } from "@/updates/AndroidUpdateHost";
 import { hideLaunchSplash } from "@/utils/splashScreen";
 import type { RootStackParamList, SettingsSubSection } from "./AppNavigator.types";
 export type {
@@ -188,7 +189,7 @@ export function AppNavigator() {
   );
 
   if (mode === "live") {
-    return navigator;
+    return <AndroidUpdateHost>{navigator}</AndroidUpdateHost>;
   }
 
   return (

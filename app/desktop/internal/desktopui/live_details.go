@@ -57,6 +57,29 @@ func copyDetail(dst *entry, src entry) {
 	dst.colorPreview, dst.jsonPreview, dst.qrPreview = src.colorPreview, src.jsonPreview, src.qrPreview
 }
 
+func samePreviews(a, b entry) bool {
+	if a.verificationCode != b.verificationCode || a.qrPreview != b.qrPreview {
+		return false
+	}
+	if (a.colorPreview == nil) != (b.colorPreview == nil) || (a.colorPreview != nil && *a.colorPreview != *b.colorPreview) {
+		return false
+	}
+	if (a.jsonPreview == nil) != (b.jsonPreview == nil) || (a.jsonPreview != nil && *a.jsonPreview != *b.jsonPreview) {
+		return false
+	}
+	if (a.linkPreview == nil) != (b.linkPreview == nil) {
+		return false
+	}
+	if a.linkPreview != nil {
+		al, bl := a.linkPreview, b.linkPreview
+		if al.siteName != bl.siteName || al.title != bl.title || al.description != bl.description || al.canonical != bl.canonical ||
+			(al.favicon == nil) != (bl.favicon == nil) || (al.thumbnail == nil) != (bl.thumbnail == nil) {
+			return false
+		}
+	}
+	return true
+}
+
 func (l *liveState) dropDetail(d *viewState, id string) {
 	if read := l.detailReads[id]; read != nil {
 		read.obsolete = true
@@ -180,6 +203,7 @@ func (l *liveState) loadDetail(d *viewState) {
 				delete(l.detailReads, id)
 				current, present := l.items[id]
 				if !read.obsolete && epoch == l.detailEpoch && key == d.liveQueryKey() && present && current.Revision == it.Revision && l.detailWanted(d, id) && (v.picture == nil || v.picture.matches(wantedEdge(id))) {
+					prev, hadPrev := l.details[id]
 					l.details[id] = v
 					if l.retained != nil && l.retained.id == id {
 						copyDetail(l.retained, v)
@@ -189,7 +213,9 @@ func (l *liveState) loadDetail(d *viewState) {
 							copyDetail(&d.entries[i], v)
 						}
 					}
-					l.contentSerial++
+					if !refreshPreviews || !hadPrev || !samePreviews(prev, v) {
+						l.contentSerial++
+					}
 				}
 				l.loadDetail(d)
 			}

@@ -34,7 +34,7 @@ unic service disable
 
 不需要管理员权限：macOS 使用用户级 LaunchAgent，Linux 使用 systemd 用户服务，Windows 使用用户登录任务。Linux 何时启动由 systemd 用户管理器决定。
 
-## 手动托管 Linux 服务
+## 用服务管理器托管
 
 如果需要自定义重启策略等，可以继续使用手动配置的 systemd 用户服务。**同一个 profile 只保留一个登录启动项**：保留现有单元，就不要再运行 `unic service enable`；要切换到 Unic 管理的方式，先确认旧单元指向同一个数据目录，再停用旧单元。
 

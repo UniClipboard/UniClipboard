@@ -125,18 +125,6 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 }
 
 func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
-	if d.live != nil && d.live.sendCancel != nil {
-		labels := map[string]string{"scanning": "正在扫描目录…", "preparing": "正在准备目录…", "processing": "正在提交…", "sending": "正在发送…"}
-		label := labels[d.live.sendStage]
-		if label == "" {
-			label = "正在准备发送…"
-		}
-		k.Text(c, d.tr(label), desktopkit.TextProps{})
-		if k.Button(c.Key("cancel-send"), d.tr("取消发送"), desktopkit.ButtonProps{}).Clicked() {
-			d.live.sendCancel()
-		}
-	}
-
 	items := d.filtered()
 	if d.current() == nil || (d.live == nil && !slices.ContainsFunc(items, func(v entry) bool { return v.id == d.selected })) {
 		d.selectEntry("")
@@ -1786,7 +1774,9 @@ func (d *viewState) sendMenuItems() []desktopkit.MenuEntry {
 
 func (d *viewState) sendTo(target string) {
 	if d.live != nil {
-		d.startHistorySend(target)
+		if v := d.current(); v != nil {
+			d.startHistorySend(v.id, target, "", engine.Operation{})
+		}
 		return
 	}
 	name := d.sourceName(target)
@@ -1873,26 +1863,48 @@ func (d *viewState) historyHighlightTerms(v entry) []string {
 	return out
 }
 
-func (d *viewState) startHistorySend(target string) {
+func (d *viewState) startHistorySend(id, target, retryItem string, previous engine.Operation) {
 	l := d.live
-	v := d.current()
-	if v == nil || l.sendCancel != nil {
+	if l.sendCancel != nil {
 		return
 	}
-	id := v.id
+	var devices []string
+	if target == "all" {
+		for _, peer := range d.devices {
+			if peer.id != "local" {
+				devices = append(devices, peer.id)
+			}
+		}
+		if len(devices) == 0 {
+			return
+		}
+	} else {
+		devices = []string{target}
+	}
 	request := newRequestID()
 	ctx, cancel := context.WithCancel(l.ctx)
 	l.sendCancel = cancel
-	l.sendStage = "scanning"
-	var devices []string
-	if target != "all" {
-		devices = []string{target}
+	l.sendRequest = engine.RequestID(request)
+	l.sendRetryItem = retryItem
+	if retryItem != "" {
+		if l.retryTargets == nil {
+			l.retryTargets = make(map[engine.RequestID]historyRetry)
+		}
+		ancestors := l.retryTargets[previous.RequestID].sources
+		l.retryTargets[l.sendRequest] = historyRetry{
+			targets: slices.Clone(previous.Targets),
+			sources: append(slices.Clone(ancestors), previous.ID),
+		}
 	}
 	go func() {
 		defer cancel()
 		progress := func(stage string) {
 			select {
-			case l.results <- func() { l.sendStage = stage }:
+			case l.results <- func() {
+				if !l.sendCancelling {
+					l.sendStage = stage
+				}
+			}:
 				l.wake()
 			case <-l.ctx.Done():
 			}
@@ -1906,6 +1918,7 @@ func (d *viewState) startHistorySend(target string) {
 		}
 		if err == nil && out.OperationID != "" {
 			progress("sending")
+			l.markOperationsDirty()
 			for {
 				op, e := l.client.Operation(ctx, string(out.OperationID))
 				if e != nil {
@@ -1913,9 +1926,6 @@ func (d *viewState) startHistorySend(target string) {
 					break
 				}
 				if op.Done() {
-					if op.Outcome != engine.OutcomeSuccess {
-						err = fmt.Errorf("send incomplete")
-					}
 					break
 				}
 				select {
@@ -1928,25 +1938,39 @@ func (d *viewState) startHistorySend(target string) {
 				}
 			}
 		}
-		if ctx.Err() != nil {
+		cancelled := ctx.Err() != nil
+		if cancelled {
 			stop, end := context.WithTimeout(context.Background(), 3*time.Second)
 			_ = l.client.CancelSubmission(stop, request)
 			end()
 		}
-		resultErr := err
 		select {
 		case l.results <- func() {
 			l.sendCancel = nil
-			l.sendStage = ""
+			l.sendRequest = ""
+			l.sendRetryItem, l.sendStage = "", ""
+			l.sendCancelling = false
 			l.nextRefresh = time.Time{}
-			if resultErr != nil {
-				l.message = "发送未完成。请检查设备连接和源目录。"
-				d.toastError(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			} else if out.SyncDisposition != engine.SyncQueued {
-				l.message = "内容已保存，但未发送。请检查同步设置和设备连接。"
-				d.toastWarning(d.tr(l.message), desktopkit.ToastOptions{ID: toastIDLiveMessage})
-			} else {
-				d.notice = "发送完成"
+			l.markOperationsDirty()
+			if retry, ok := l.retryTargets[engine.RequestID(request)]; ok {
+				if out.OperationID == "" {
+					delete(l.retryTargets, engine.RequestID(request))
+				} else {
+					retry.expiresAt = time.Now().Add(transferRecentBannerWindow)
+					l.retryTargets[engine.RequestID(request)] = retry
+				}
+			}
+			if cancelled {
+				return
+			}
+			opts := desktopkit.ToastOptions{ID: toastIDLiveMessage}
+			switch {
+			case err != nil || out.SyncDisposition == engine.SyncFailed:
+				d.toastError(d.tr("发送失败"), opts)
+			case out.SyncDisposition == engine.SyncDisabled:
+				d.toastWarning(d.tr("同步已暂停"), opts)
+			case out.SyncDisposition != engine.SyncQueued:
+				d.toastWarning(d.tr("发送失败"), opts)
 			}
 		}:
 			l.wake()

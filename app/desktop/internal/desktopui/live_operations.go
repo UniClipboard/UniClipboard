@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -19,6 +20,13 @@ const (
 	receiveToastMinBytes       = 256 * 1024 // 256 KiB
 	toastIDReceivePrefix       = "receive-op:"
 )
+
+type historyRetry struct {
+	targets   []engine.TargetStatus
+	sources   []engine.OperationID
+	seen      bool
+	expiresAt time.Time
+}
 
 func (l *liveState) markOperationsDirty() {
 	if l.opsChanged == nil {
@@ -87,15 +95,38 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	active := make([]engine.Operation, 0, len(ops))
 	receives := make([]engine.Operation, 0, 2)
 	seenReceives := make(map[string]struct{}, 2)
+	seenRetries := make(map[engine.RequestID]struct{}, len(l.retryTargets))
+	var operationsByID map[engine.OperationID]engine.Operation
+	if len(l.retryTargets) > 0 {
+		operationsByID = make(map[engine.OperationID]engine.Operation, len(ops))
+		for _, op := range ops {
+			operationsByID[op.ID] = op
+		}
+	}
 	hasInFlight := false
 	var nextExpiry time.Time
 
 	for _, op := range ops {
 		switch op.Kind {
 		case engine.OperationSend:
+			retry, retried := l.retryTargets[op.RequestID]
+			if retried {
+				seenRetries[op.RequestID] = struct{}{}
+				retry.seen = true
+				for _, previousID := range retry.sources {
+					if previous, ok := operationsByID[previousID]; ok {
+						retry.targets = mergeRetryTargets(retry.targets, previous.Targets)
+					}
+				}
+				l.retryTargets[op.RequestID] = retry
+			}
 			if op.HistoryID != "" {
 				if _, exists := byHistory[string(op.HistoryID)]; !exists {
-					byHistory[string(op.HistoryID)] = op
+					projected := op
+					if retried {
+						projected.Targets = mergeRetryTargets(retry.targets, op.Targets)
+					}
+					byHistory[string(op.HistoryID)] = projected
 				}
 			}
 			if !op.Done() {
@@ -122,6 +153,11 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 			}
 		}
 	}
+	for req, retry := range l.retryTargets {
+		if _, ok := seenRetries[req]; !ok && (retry.seen || (!retry.expiresAt.IsZero() && now.After(retry.expiresAt))) {
+			delete(l.retryTargets, req)
+		}
+	}
 	for id := range l.discardedReceives {
 		if _, stillActive := seenReceives[id]; !stillActive {
 			delete(l.discardedReceives, id)
@@ -138,6 +174,21 @@ func (l *liveState) applyOperations(ops []engine.Operation) {
 	default:
 		l.opsNextRefresh = time.Time{}
 	}
+}
+
+func mergeRetryTargets(previous, current []engine.TargetStatus) []engine.TargetStatus {
+	targets := slices.Clone(previous)
+	for _, target := range current {
+		index := slices.IndexFunc(targets, func(prior engine.TargetStatus) bool {
+			return prior.BackendID == target.BackendID && prior.TargetID == target.TargetID
+		})
+		if index < 0 {
+			targets = append(targets, target)
+		} else {
+			targets[index] = target
+		}
+	}
+	return targets
 }
 
 func (d *viewState) peerDisplayName(peerID engine.DeviceID, backendID engine.PluginID) string {
@@ -353,7 +404,8 @@ func (d *viewState) transferTargetItem(idPrefix string, t engine.TargetStatus) d
 }
 
 func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
-	if d.live == nil || len(d.live.activeOps) == 0 {
+	l := d.live
+	if l == nil {
 		return
 	}
 	items := make([]desktopkit.TransferStatusItem, 0, 4)
@@ -361,7 +413,11 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 	activeCount, receivedCount, failedCount, discardedCount := 0, 0, 0, 0
 	hasExternal := false
 	hasCriticalFailure := false
-	for _, op := range d.live.activeOps {
+	pending := l.sendCancel != nil
+	for _, op := range l.activeOps {
+		if op.RequestID == l.sendRequest {
+			pending = false
+		}
 		for _, t := range op.Targets {
 			item := d.transferTargetItem(string(op.ID), t)
 			items = append(items, item)
@@ -383,7 +439,9 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 			}
 		}
 	}
-	if len(items) == 0 {
+	if len(items) == 0 && !pending {
+		ui.Box(c.Key("transfer-status-placeholder")).Size(desktopkit.TransferStatusSize, desktopkit.TransferStatusSize).
+			Shrink(0).PassThrough().AccessHidden(true)
 		return
 	}
 	props := desktopkit.TransferStatusProps{
@@ -391,8 +449,21 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 		Title: d.tr("传输进度"),
 		Items: items,
 	}
+	if l.sendCancel != nil && !l.sendCancelling {
+		props.CancelLabel = d.tr("取消发送")
+		props.OnCancel = func() {
+			l.sendCancelling = true
+			l.sendCancel()
+		}
+	}
 	sentSummary := d.deliverySummary(receivedCount, len(items), hasExternal)
 	switch {
+	case l.sendCancelling:
+		props.Tone = desktopkit.StatusInfo
+		props.Status = d.tr("正在取消…")
+	case pending:
+		props.Tone = desktopkit.StatusInfo
+		props.Status = d.tr(historySendStageLabel(l.sendStage))
 	case activeCount > 0:
 		props.Tone = desktopkit.StatusInfo
 		props.Status = d.tr("正在传输…")
@@ -431,6 +502,21 @@ func (d *viewState) toolbarTransferStatus(c *ui.Context, k desktopkit.Kit) {
 		props.Summary = sentSummary
 	}
 	k.TransferStatus(c.Key("transfer-status"), props)
+}
+
+func historySendStageLabel(stage string) string {
+	switch stage {
+	case "scanning":
+		return "正在扫描目录…"
+	case "preparing":
+		return "正在准备目录…"
+	case "processing":
+		return "正在提交…"
+	case "sending":
+		return "正在发送…"
+	default:
+		return "正在准备发送…"
+	}
 }
 
 func (d *viewState) deliverySummary(sent, total int, hasExternal bool) string {
@@ -514,15 +600,13 @@ func (d *viewState) deliveryTargetMeta(t engine.TargetStatus) (name string, icon
 
 func (d *viewState) deliveryTargetItem(idPrefix string, t engine.TargetStatus) desktopkit.DeliveryTargetItem {
 	name, icon, external, retryTarget := d.deliveryTargetMeta(t)
-	sendBusy := d.live != nil && d.live.sendCancel != nil
 	item := desktopkit.DeliveryTargetItem{
-		ID:            idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
-		Label:         name,
-		Icon:          icon,
-		External:      external,
-		ChannelLabel:  d.tr("渠道"),
-		RetryLabel:    d.tr("重试"),
-		RetryDisabled: sendBusy,
+		ID:           idPrefix + ":" + string(t.BackendID) + ":" + t.TargetID,
+		Label:        name,
+		Icon:         icon,
+		External:     external,
+		ChannelLabel: d.tr("渠道"),
+		RetryLabel:   d.tr("重试"),
 	}
 	if external {
 		item.Image = d.syncPluginImage(string(t.BackendID))
@@ -641,7 +725,8 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 				hasExternal := false
 				hasCriticalFailure := false
 				for _, t := range op.Targets {
-					item := d.deliveryTargetItem(string(op.ID), t)
+					item := d.deliveryTargetItem(v.id, t)
+					item.RetryBusy = item.ID == d.live.sendRetryItem && op.RequestID != d.live.sendRequest
 					hasExternal = hasExternal || item.External
 					items = append(items, item)
 					switch t.State {
@@ -685,8 +770,8 @@ func (d *viewState) renderDeliverySection(c *ui.Context, k desktopkit.Kit, v *en
 					InDrawer:      inDrawer,
 					Items:         items,
 				})
-				if res.RetryTarget != "" {
-					d.sendTo(res.RetryTarget)
+				if res.RetryTarget != "" && v.id == d.selected {
+					d.startHistorySend(v.id, res.RetryTarget, res.RetryItemID, op)
 				}
 				return
 			}

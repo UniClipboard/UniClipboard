@@ -6,6 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const TransferStatusSize = 32
+
 // TransferStatusItem is the presentation data of one file or content unit in a transfer.
 type TransferStatusItem struct {
 	ID     string
@@ -29,9 +31,11 @@ type TransferStatusProps struct {
 	Value *float64
 	// Retryable makes a click on the trigger report Retry (unless Disabled). Inspecting the
 	// details by hover or focus is never prevented.
-	Retryable bool
-	Disabled  bool
-	Items     []TransferStatusItem
+	Retryable   bool
+	Disabled    bool
+	Items       []TransferStatusItem
+	CancelLabel string
+	OnCancel    func()
 }
 
 // TransferStatusResult carries the retry request of the frame.
@@ -146,7 +150,7 @@ func (k Kit) TransferItem(c *ui.Context, item TransferStatusItem) ui.Element {
 	})
 }
 
-type transferHover struct{ open, panelHot, dismissed bool }
+type transferHover struct{ open, panelHot, dismissed, pinned bool }
 
 // TransferStatus is the transfer inspector: an indicator button whose hover / keyboard-focus
 // popup lists the title, status, summary and one TransferItem per file.
@@ -154,7 +158,7 @@ func (k Kit) TransferStatus(c *ui.Context, p TransferStatusProps) TransferStatus
 	t := k.layTok()
 	radius := float32(8)
 
-	trigger := ui.ButtonBase(c).Size(32, 32).Shrink(0).Radius(radius).Label(p.Label).
+	trigger := ui.ButtonBase(c).Size(TransferStatusSize, TransferStatusSize).Shrink(0).Radius(radius).Label(p.Label).
 		AccessDisabled(p.Disabled).AlignItems(ui.Center).Justify(ui.Center)
 	if trigger.Hovered() || trigger.Focused() {
 		trigger.Background(t.Hover)
@@ -166,7 +170,12 @@ func (k Kit) TransferStatus(c *ui.Context, p TransferStatusProps) TransferStatus
 	}
 
 	st := ui.Local(trigger, "hover", func() transferHover { return transferHover{} })
-	hot := trigger.Hovered() || trigger.Focused() || st.panelHot
+	if trigger.Clicked() && p.OnCancel != nil {
+		st.pinned = !st.pinned
+		st.open = st.pinned
+		st.dismissed = !st.pinned
+	}
+	hot := st.pinned || trigger.Hovered() || trigger.Focused() || st.panelHot
 	switch {
 	case !hot:
 		st.open, st.dismissed = false, false
@@ -200,9 +209,16 @@ func (k Kit) TransferStatus(c *ui.Context, p TransferStatusProps) TransferStatus
 				}
 			})
 		}
+		if p.OnCancel != nil {
+			ui.Row(c.Key("send-controls")).Padding(0, 16, 12).Justify(ui.End).Children(func() {
+				if k.Button(c.Key("cancel"), p.CancelLabel, ButtonProps{}).Clicked() {
+					p.OnCancel()
+				}
+			})
+		}
 	})
 	if pop.Dismissed() {
-		st.dismissed = true
+		st.pinned, st.dismissed = false, true
 	}
 	return res
 }

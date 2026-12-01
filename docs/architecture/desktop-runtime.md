@@ -52,7 +52,7 @@ paths:
   - engine/peerproc.go
   - engine/receive.go
   - internal/store/file_cache.go
-verified: a529ab7356778426cd1e911a6206b1139700b298
+verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Desktop configuration and received files
 
@@ -410,6 +410,19 @@ The stored processor prohibition still blocks resend.
 Applying an Action result uses the local-only apply path and does not trigger a second send.
 Global sync, global file permission, backend policy, limits, and trust still apply.
 A network failure cannot undo the local clipboard write.
+
+## Send from Desktop history
+
+Send To and Retry send the existing history item to explicitly selected paired devices.
+Desktop expands All Devices to its paired device list, including offline devices.
+The service uses Engine `SendHistory` for submissions with both a history ID and a device selection.
+The transfer updates delivery status on the original item and does not create a new history item or rerun its processors.
+Directory references are prepared for the transfer. Stored snapshots are sent from their retained content.
+
+Retry shows activity in the button the user presses. It preserves the position of the button and the other delivery rows.
+When the service reports the retry operation, the existing delivery card shows progress on the matching target row.
+The toolbar transfer indicator shows preparation and operation progress. Its popup contains the cancel command.
+Desktop waits for service admission before requesting cancellation.
 
 ## File ownership
 

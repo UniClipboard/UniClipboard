@@ -20,7 +20,7 @@ paths:
   - e2e/cli
   - tools/bench
   - tools/docscheck
-verified: a529ab7356778426cd1e911a6206b1139700b298
+verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # 仓库布局与依赖边界
 
@@ -220,7 +220,7 @@ Run `make desktop-e2e CASE=production-boundary` to build both desktop commands a
 
 ## Directory content
 
-Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop exposes explicit history-to-device send with progress and cancellation. Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
+Desktop and CLI share the Engine-owned [directory content model](../contracts/directory-contract.md). Directory automatic sync defaults off. Desktop sends an existing history item to selected devices and shows progress and cancellation in the transfer toolbar. See [Send from Desktop history](desktop-runtime.md#send-from-desktop-history). Directory references, snapshots, storage ownership and native acceptance limits are described in [pipeline](pipeline.md) and [desktop runtime](desktop-runtime.md).
 
 ## Expo mobile client and in-process Engine
 

@@ -45,7 +45,7 @@ paths:
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
   - plugin/serve_peer.go
-verified: a529ab7356778426cd1e911a6206b1139700b298
+verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # 设备身份、信任与配对
 

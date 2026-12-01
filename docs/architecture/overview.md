@@ -302,7 +302,7 @@ startup, `loadRelaySecretForTarget` admits a persisted key only when its
 recorded canonical target matches the loaded `sync.relay.url`; unattributed
 legacy records, target mismatches, or malformed records are rejected and
 attempted to be removed (healing `has_access_key`) before Engine starts. The
-binding also manages UniClipboard Cloud PKCE session exchange,
+binding also manages Unic Cloud PKCE session exchange,
 `cloud-session.json` persistence, scoped relay device credential rotation,
 HTTPS-only advertised `relay_url` binding, non-blocking admission via
 `engine.Options.RelayAuth`, and authoritative revocation inside the in-process Go

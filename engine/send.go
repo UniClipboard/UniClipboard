@@ -193,6 +193,8 @@ func (e *Engine) sendFailure(cause error) *Error {
 	switch {
 	case errors.As(cause, &ee):
 		return ee
+	case isRPCCode(cause, string(CodeSyncDisabled)):
+		return newErr(CodeSyncDisabled, "local sync policy did not allow this transfer")
 	case !e.settings.Value.Sync.Enabled:
 		return newErr(CodeSyncDisabled, "sync was turned off during the transfer")
 	case isRPCCode(cause, string(CodeSourceChanged)):

@@ -669,9 +669,9 @@ acceptance gui gui-navigation
 
 History delivery status
 
-Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, and collapse the card again.
+Steps: Load a mixed operation from the fixture, expand delivery details, reconnect a device, check a local sync pause, and collapse the card again.
 
-Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
+Expected: Details start collapsed. Offline and unreachable outcomes use neutral presentation. Local sync pause explains that the content was not sent. Retry remains available. Receipt uncertainty and explicit failures retain their own messages.
 
 Forbidden: An open initial card, a raw unavailable code, a red segment for an offline device, a false offline label after reconnect, or native acceptance claims.
 

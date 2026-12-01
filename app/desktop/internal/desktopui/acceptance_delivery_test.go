@@ -81,6 +81,17 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if !tt.HasText("未送达") || tt.HasText("离线") || !tt.HasText("收起") {
 		t.Fatalf("reconnection should update the label and respect the open disclosure, texts=%v", tt.Texts())
 	}
+	original := target.Targets[0]
+	target.Targets[0].Error = &engine.Error{Code: engine.CodeSyncDisabled}
+	tt.Frame()
+	if !tt.HasText("本机暂停同步，未发送") || tt.HasText("未送达") || tt.HasText("发送失败") {
+		t.Fatalf("local sync pause should explain why the item was not sent, texts=%v", tt.Texts())
+	}
+	if item := d.deliveryTargetItem("send", target.Targets[0]); item.Tone != desktopkit.StatusNeutral {
+		t.Fatalf("local sync pause should use neutral styling, item=%+v", item)
+	}
+	target.Targets[0] = original
+	phone.Error = &engine.Error{Code: engine.CodeSyncDisabled}
 	phone.ReceiptStage = engine.ReceiptStageLocalWritten
 	if item := d.deliveryTargetItem("send", phone); item.Status != "未收到对端确认" || item.Reason == "" {
 		t.Fatalf("local write must retain receipt uncertainty, item=%+v", item)
@@ -96,7 +107,7 @@ func scenarioHistoryDeliveryStatus(t *testing.T) {
 	if tt.HasText("重试") || !tt.HasText("明细") {
 		t.Fatalf("details should collapse on request, texts=%v", tt.Texts())
 	}
-	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"retry_button":true,"initial_and_manual_collapse":true,"native_ui":false}`
+	receipt := `{"offline_device":"neutral","reconnected_device":"not_delivered","channel":"sent","receipt_uncertainty":true,"explicit_failure":true,"local_sync_pause":"not_sent","retry_button":true,"initial_and_manual_collapse":true,"native_ui":false}`
 	if path := os.Getenv("UNIC_DESKTOP_E2E_CASE_RECEIPT"); path != "" {
 		if err := os.WriteFile(path, []byte(receipt+"\n"), 0600); err != nil {
 			t.Fatal(err)

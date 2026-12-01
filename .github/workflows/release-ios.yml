@@ -28,7 +28,7 @@ jobs:
   build:
     runs-on: macos-26-intel
     environment: mobile-ios
-    timeout-minutes: 50
+    timeout-minutes: 90
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
     env:

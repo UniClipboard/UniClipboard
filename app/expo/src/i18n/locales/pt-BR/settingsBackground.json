@@ -231,7 +231,7 @@
   "smsCode": {
     "group": "Códigos de verificação",
     "title": "Sincronizar códigos de verificação por SMS",
-    "desc": "Captura códigos de verificação de SMS recebidos. Para sincronizar em segundo plano, ative as tarefas em segundo plano, o envio em segundo plano e a sincronização automática.",
+    "desc": "A sincronização em segundo plano requer o envio em segundo plano e o envio automático.",
     "denied": "Permita o recebimento de SMS para capturar códigos de verificação"
   },
   "live": {

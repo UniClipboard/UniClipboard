@@ -231,7 +231,7 @@
   "smsCode": {
     "group": "Verification codes",
     "title": "Sync SMS verification codes",
-    "desc": "Capture verification codes from incoming SMS. Background sync requires background tasks, background upload, and automatic sync.",
+    "desc": "Background sync requires background upload and Auto-push.",
     "denied": "Allow incoming SMS access to capture verification codes"
   },
   "live": {

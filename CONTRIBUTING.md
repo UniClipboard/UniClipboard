@@ -61,14 +61,22 @@ Both scripts run in Bash and require the Go toolchain.
 - The commit hook checks the staged content of changed Go files with `gofmt`.
   A format error blocks the commit. Format the listed files and stage the
   corrected changes before you commit again.
-- The push hook runs lint and formatting checks on each distinct commit that
-  will become a remote branch tip. It uses the pinned linter and caches the
+- The push hook runs `go run ./tools/docscheck` before lint and formatting
+  checks. It checks each
+  distinct commit that will become a remote branch tip in a detached worktree
+  with access to its Git history. It uses the pinned linter and caches the
   binary under the shared Git directory when needed. A failed check blocks
   the push. The hook skips tag updates and branch deletions.
 
 GitHub runs the same lint and formatting checks when you update a pull request.
 
 ## Submit a change
+
+Run `make docs-check` from a clean checkout of the branch you intend to push
+or use as the pull request head. Fix errors before proceeding. Run this
+preflight before opening a pull request even if the branch is already on
+GitHub. The release preparation workflow checks the finalized release branch
+before it pushes the branch and opens the pull request.
 
 Keep changes focused. Describe the problem, resulting behavior and checks run.
 State checks that were not run. Update architecture pages or contracts when

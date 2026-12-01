@@ -28,7 +28,7 @@ paths:
   - e2e/cli
   - e2e/webinterop
   - tools/package
-verified: 83b3c9f19bd62c910251f88166a1e52145a87338
+verified: 7c61827633aa1774e9d03dea96624e16d4b0935a
 ---
 # Headless service and desktop integration
 
@@ -248,10 +248,12 @@ The live binding and acceptance boundary are described in [repository overview](
 ## Desktop startup settings
 
 The shared `config.toml` has a `[desktop]` section. Engine does not consume it.
-`language = "zh-CN"` selects the default desktop language. Supported alternatives are `en`, `ja`, `pt-BR` and `ru`. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
+An unset `desktop.language` uses the OS language preferences. An explicit supported language overrides them. Language changes apply through normal configuration refresh without a restart. See [desktop languages](overview.md#desktop-languages).
 `mode = "normal"` is the default. A manual no-argument launch always opens or activates the GUI in either mode. `unic-desktop --background` selects the background entry. Normal mode retains tray, the windowless quick-panel role and unicd. Lightweight mode retains only unicd. At login, normal mode uses `desktop.start_in_background`. True omits the GUI, while false opens it. Lightweight login startup always keeps only unicd. Fresh or pending setup always opens the GUI first and cannot be bypassed by mode or background entry. `desktop.start_in_background` applies only to normal-mode login startup and never suppresses manual activation. Explicit `--background` always overrides it for that launch.
 
 The tray's Open main window command starts or activates the GUI. Normal GUI close releases its renderer and subscriptions while keeping tray integration. Lightweight GUI close releases the GUI, tray and Quick Panel processes and retains the service. The Update role can keep its window open across either GUI close. The normal tray prepares the Quick Panel process asynchronously. A panel request starts it on demand if needed. Dismissing the panel releases its view and windows. It owns no adapter or global shortcut. Explicit application Quit closes all Desktop roles, unregisters the shortcut and stops only a tray-owned service. A macOS service already enabled by Desktop keeps the adapter for its own lifetime after ownership transfer or when the tray releases a borrowed service. This includes lightweight login and lightweight GUI close. Ordinary standalone and CLI-temporary launches start without the adapter. Desktop may opt in an existing standalone service without replacing it. A CLI-temporary service cannot opt in.
+
+A user-initiated lightweight window close opens a confirmation unless the profile has suppressed it. The confirmation can save the suppression and close the window, or switch back to normal mode and keep the window open. Use **Stop service & quit** in settings or `unic daemon stop` to stop the background service explicitly.
 
 `unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 

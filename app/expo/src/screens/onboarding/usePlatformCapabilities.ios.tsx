@@ -84,7 +84,7 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
     }
   }, [mode]);
 
-  const kbReady = kbStatus.added && kbStatus.has_full_access_seen;
+  const kbReady = kbStatus.added;
 
   const rows: PlatformCapabilitiesController['rows'] = [
     {
@@ -196,8 +196,8 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
 
                   <HStack spacing={12} alignment="center" modifiers={[padding({ vertical: 4 })]}>
                     <SettingsIconTile
-                      systemName={kbReady ? 'checkmark.circle.fill' : '2.circle.fill'}
-                      color={kbReady ? settingsTileColors.green : settingsTileColors.indigo}
+                      systemName="2.circle.fill"
+                      color={settingsTileColors.indigo}
                     />
                     <VStack alignment="leading" spacing={2}>
                       <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
@@ -211,8 +211,8 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
 
                   <HStack spacing={12} alignment="center" modifiers={[padding({ vertical: 4 })]}>
                     <SettingsIconTile
-                      systemName={kbReady ? 'checkmark.circle.fill' : '3.circle.fill'}
-                      color={kbReady ? settingsTileColors.green : settingsTileColors.indigo}
+                      systemName="arrow.triangle.2.circlepath"
+                      color={settingsTileColors.indigo}
                     />
                     <VStack alignment="leading" spacing={2}>
                       <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>

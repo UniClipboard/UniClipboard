@@ -109,6 +109,9 @@ type navLook struct {
 	heading                    float32
 }
 
+// Keep the 2-DIP focus ring one DIP inside full-width rows in the scroll viewport.
+const sidebarRowFocusRingOffset = -3
+
 func (k Kit) navLook() navLook {
 	return navLook{h: 30, radius: 8, padX: 8, gap: 8, icon: 16, heading: 11}
 }
@@ -155,7 +158,7 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 	}
 	row := ui.Row(c.Key(item.ID)).AlignItems(ui.Center).Gap(lk.gap).Padding(0, lk.padX).Height(lk.h).Shrink(0).
 		Radius(lk.radius).Label(accLabel).Role(ui.RoleListItem).
-		Focusable().FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+		Focusable().FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
 	row.AccessSelected(selected)
 	hovered := row.Hovered()
 	fg := k.Color("text-primary")
@@ -260,8 +263,7 @@ func navOrder(p SidebarNavProps) []string {
 	return ids
 }
 
-// SidebarNav 是单选导航：整个侧栏一个 Tab 停靠点，Up/Down 移动并选中，Home/End 跳转。
-// 返回的元素可继续设尺寸。
+// SidebarNav renders single-selection navigation with keyboard-focusable rows.
 func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Element {
 	st.changed, st.cmd, st.cmdSec = false, NavNoCommand, ""
 	if p.Compact {
@@ -427,7 +429,7 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 		if s.More != nil {
 			more := ui.ButtonBase(c.Key("more")).Label(s.More.Label).Height(26).Shrink(0).Justify(ui.Start).AlignItems(ui.Center).
 				Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap).Radius(lk.radius).
-				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
+				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
 			if more.Hovered() {
 				more.Background(k.navHoverFill())
 			}

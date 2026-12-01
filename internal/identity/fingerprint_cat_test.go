@@ -11,17 +11,17 @@ func TestCatFeaturesFromFingerprintVectors(t *testing.T) {
 		{
 			name: "FP_MAC",
 			fp:   "4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D",
-			want: CatFeatures{Ears: 2, Eyes: 0, Mouth: 1, Tail: 1, Accessory: 2},
+			want: CatFeatures{Ears: 2, Eyes: 0, Mouth: 1, Tail: 1, Accessory: 2, Coat: 1},
 		},
 		{
 			name: "FP_PHONE",
 			fp:   "C2D4 7A19 0E5B 86F3 91AA 3D07 B5E2 6C48",
-			want: CatFeatures{Ears: 1, Eyes: 2, Mouth: 1, Tail: 1, Accessory: 3},
+			want: CatFeatures{Ears: 1, Eyes: 2, Mouth: 1, Tail: 1, Accessory: 3, Coat: 3},
 		},
 		{
 			name: "FP_WIN",
 			fp:   "9E15 B3D0 62A7 F18C 04E9 AB57 3C86 D1F2",
-			want: CatFeatures{Ears: 1, Eyes: 3, Mouth: 1, Tail: 2, Accessory: 3},
+			want: CatFeatures{Ears: 1, Eyes: 3, Mouth: 1, Tail: 2, Accessory: 3, Coat: 2},
 		},
 	}
 

@@ -30,7 +30,7 @@ type TokenSearchFieldProps struct {
 	// Collapsed renders a compact search trigger (or active search/filter badge pill)
 	// inside the search landmark for narrow toolbars; clicking it invokes OnExpand.
 	Collapsed bool
-	// NarrowTakeover enables Escape-to-collapse when the query and popovers are empty.
+	// NarrowTakeover keeps the narrow search open while its filters are in use.
 	NarrowTakeover bool
 	// ActiveTooltip overrides the collapsed trigger tooltip while a query or filter is active.
 	ActiveTooltip string
@@ -38,8 +38,8 @@ type TokenSearchFieldProps struct {
 	ReturnFocus bool
 	// OnExpand is called when the collapsed search trigger is clicked.
 	OnExpand func()
-	// OnCollapse is called when Escape collapses an empty NarrowTakeover omnibar.
-	OnCollapse       func()
+	// OnExit is called when Escape leaves the empty unified search field.
+	OnExit           func()
 	Label            string
 	Placeholder      string
 	ExternalShortcut bool
@@ -85,7 +85,7 @@ type TokenSearchResult struct {
 	Submitted      bool   // Return reached the field (OnKey did not prevent it)
 	Selected       int    // index of the suggestion clicked in this frame, -1 for none
 	RemovedToken   string // ID of the token whose remove button was pressed, "" for none
-	Cleared        bool   // the clear-all button was pressed
+	Cleared        bool   // the clear-all button or unified suggestion Escape was pressed
 }
 
 func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearchResult {
@@ -278,8 +278,8 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 					if p.FilterOpen != nil && *p.FilterOpen {
 						*p.FilterOpen = false
 						handled = true
-					} else if p.NarrowTakeover && p.OnCollapse != nil {
-						p.OnCollapse()
+					} else if p.OnExit != nil {
+						p.OnExit()
 						handled = true
 					}
 				}
@@ -464,6 +464,11 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		}
 	})
 	if popup.Dismissed() {
+		// PopoverBase takes Escape before the text input. An outside press
+		// dismisses suggestions while preserving the current search text.
+		if p.Unified && showSuggestions && !popup.PressedOutside() {
+			res.Cleared = true
+		}
 		if p.Open != nil {
 			*p.Open = false
 		}

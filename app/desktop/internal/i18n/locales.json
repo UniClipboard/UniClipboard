@@ -4979,12 +4979,6 @@
     "pt-BR": "Aceite apenas quando os 8 grupos da impressão digital coincidirem na outra tela.",
     "ru": "Принимайте только при полном совпадении всех 8 групп отпечатка на другом экране."
   },
-  "仅当对方屏幕上显示一致的小猫或完整 8 组指纹时，才点击接受。": {
-    "en": "Accept only when the cat or all 8 fingerprint groups match the other device's screen.",
-    "ja": "相手の画面に同じ猫または 8 組のフィンガープリントが表示されている場合のみ承認してください。",
-    "pt-BR": "Aceite apenas quando o gato ou os 8 grupos da impressão digital coincidirem na outra tela.",
-    "ru": "Принимайте только при совпадении кота или всех 8 групп отпечатка на другом экране."
-  },
   "和对方屏幕上的猫一样吗？": {
     "en": "Does it match the cat on the other screen?",
     "ja": "相手の画面の猫と同じですか？",
@@ -5041,6 +5035,14 @@
   "铃铛": { "en": "Bell", "ja": "鈴", "pt-BR": "Sino", "ru": "Колокольчик" },
   "围巾": { "en": "Scarf", "ja": "マフラー", "pt-BR": "Cachecol", "ru": "Шарф" },
   "领结": { "en": "Bow tie", "ja": "蝶ネクタイ", "pt-BR": "Gravata borboleta", "ru": "Бабочка" },
+  "纯黑": { "en": "Solid black", "ja": "黒一色", "pt-BR": "Preto sólido", "ru": "Сплошной чёрный окрас" },
+  "橘虎斑": { "en": "Orange tabby", "ja": "茶トラ", "pt-BR": "Laranja tigrado", "ru": "Рыжий полосатый окрас" },
+  "黑白": { "en": "Black and white", "ja": "白黒", "pt-BR": "Preto e branco", "ru": "Чёрно-белый окрас" },
+  "三花": { "en": "Calico", "ja": "三毛", "pt-BR": "Tricolor", "ru": "Трёхцветный окрас" },
+  "银虎斑": { "en": "Silver tabby", "ja": "サバトラ", "pt-BR": "Prateado tigrado", "ru": "Серебристый табби" },
+  "奶油白": { "en": "Cream", "ja": "クリーム", "pt-BR": "Creme", "ru": "Кремовый окрас" },
+  "玳瑁": { "en": "Tortoiseshell", "ja": "サビ", "pt-BR": "Escama de tartaruga", "ru": "Черепаховый окрас" },
+  "重点色": { "en": "Colorpoint", "ja": "ポイントカラー", "pt-BR": "Colorpoint", "ru": "Колор-пойнт" },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",

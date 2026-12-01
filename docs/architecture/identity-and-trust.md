@@ -35,13 +35,17 @@ paths:
   - app/desktop/internal/desktopui/devices.go
   - app/desktop/internal/desktopui/fingerprint_cat.go
   - app/desktop/internal/desktopui/pairing_qr.go
+  - app/expo/src/screens/pairing/fingerprintCat.ts
+  - app/expo/src/screens/pairing/FingerprintCatSvg.tsx
+  - app/expo/src/screens/pairing/FingerprintVerifyPanel.tsx
+  - app/expo/src/screens/ios/devices/IosFingerprintSection.tsx
   - internal/session/engine.go
   - internal/session/probe.go
   - internal/wire/wire.go
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
   - plugin/serve_peer.go
-verified: 9991ec36454f4a5b77372bf931945644bee1e61e
+verified: a529ab7356778426cd1e911a6206b1139700b298
 ---
 # 设备身份、信任与配对
 
@@ -137,6 +141,12 @@ Engine commits reports against the active session grant and the authorized bindi
 In Desktop, the trusted-device inspector shows the pairing cat with the full fingerprint. The pairing and approval views let the user reveal the full fingerprint. The cat has a localized accessibility label that describes its visual features.
 
 The mobile device list and details use the same pixel-cat mapping. Known pairing fingerprints select the remote avatars. The local avatar uses a separate derivation from the local device ID. Trusted devices with a known category show the category as an avatar badge. Discovery suggestions and records without a usable fingerprint use a generic device icon. The existing approval flow still checks the complete pairing fingerprint.
+
+### Pairing cat traits
+
+Desktop and mobile derive six traits from a pairing fingerprint: ears, eyes, mouth, tail, accessory, and coat. The first ten digest bits select the five shape and accessory traits. Bits 11 and 12 retain the low two bits of the coat index. Bit 13 supplies the high bit. The eight coats in order are solid black, orange tabby, black and white, calico, silver tabby, cream, tortoiseshell, and colorpoint. Pairing fingerprint panels show the coat name and include it in the accessible image description. The same mapping also selects the coat for device avatars. The local device avatar derives its traits from a separate digest of its DeviceID.
+
+The cat can help spot differences when both clients use the same presentation. Clients with the four-coat mapping display the coat selected by bits 11 and 12. Earlier clients use a fixed orange coat. Compare all eight groups of the complete fingerprint before approving, including when the cats look the same or client versions differ. The six visual traits yield 8,192 combinations and can collide.
 
 ## Automatic peer reconnection
 

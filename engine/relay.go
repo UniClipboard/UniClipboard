@@ -1141,6 +1141,7 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 		},
 	}, func() {
 		asm.discarded.Store(true)
+		r.e.discardHedge(hedgeIdentity{asm.senderID, asm.transferID}, asm.backendID)
 		asm.mu.Lock()
 		usedP2P := asm.p2pUsed
 		asm.mu.Unlock()
@@ -1388,7 +1389,17 @@ func (r *relayCoordinator) runAssembly(
 		}
 		return
 	}
+	var hedgeView string
+	if clipMsg.Hedged {
+		if !clipMsg.HedgeEligible() || env.TotalChunks != 1 {
+			r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
+			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
+			return
+		}
+		hedgeView = clipMsg.HedgeView()
+	}
 	adm, accepted := r.e.admitReceive(receiveRequest{
+		hedgeView: hedgeView, hedgeRoute: hedgeReceiveRelay,
 		sourceApplication: clipMsg.SourceApplication,
 		backend:           asm.backendID,
 		source:            DeviceID(env.SenderID),
@@ -1407,8 +1418,12 @@ func (r *relayCoordinator) runAssembly(
 		return
 	}
 
+	r.e.receiveDiscardGuard(asm.opID, adm.MarkDiscard)
 	snap, dir, rerr := extractRelaySnapshot(plainReader, clipMsg, r.e.recvDir(), &asm.discarded)
 	if asm.discarded.Load() || errors.Is(rerr, errReceiveDiscarded) {
+		if adm.Discard != nil {
+			adm.Discard()
+		}
 		adm.Fail(errReceiveDiscarded)
 		if dir != "" {
 			_ = os.RemoveAll(dir)
@@ -1436,7 +1451,23 @@ func (r *relayCoordinator) runAssembly(
 		return
 	}
 
-	adm.Done(snap, dir, true)
+	if adm.Complete != nil {
+		result := adm.Complete(snap, dir)
+		switch result {
+		case "committed":
+			r.e.sendHedgeNotice(asm.backendID, hedgeIdentity{env.SenderID, env.TransferID}, hedgeView, result)
+		case "discarded":
+			r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
+			r.bestEffortAck(cli, mailboxID, env.TransferID)
+			return
+		default:
+			r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "hedged delivery did not commit"))
+			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
+			return
+		}
+	} else {
+		adm.Done(snap, dir, true)
+	}
 	r.markCompleted(env.SenderID, env.TransferID)
 	r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
 	if p2pUsed {
@@ -1550,13 +1581,14 @@ func (e *Engine) authorizedPeerBackend(senderID string) (PluginID, bool) {
 // ---- outbound zero-wait relay fallback ----
 
 type relayPlan struct {
-	peerID       string
-	peerPK       []byte
-	route        store.RelayRoute
-	effectiveMax int64
-	key          targetKey
-	view         backendView
-	clip         wire.Clip
+	reservationCleanup func(func())
+	peerID             string
+	peerPK             []byte
+	route              store.RelayRoute
+	effectiveMax       int64
+	key                targetKey
+	view               backendView
+	clip               wire.Clip
 }
 
 // planRelayFallbacks finds authorized, sync-enabled offline peers of backend b
@@ -1810,7 +1842,21 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		Queue: started.Sub(queued), Checks: checked.Sub(started), Open: opened.Sub(checked), Encrypt: time.Since(opened),
 	}
 	var createResp relayclient.CreateTransferResponse
-	if inlineMax, known := cli.InlineMaxBytes(); totalChunks == 1 && isTextOnlySendSet(plan.view.set) &&
+	if plan.clip.Hedged {
+		if totalChunks != 1 || plan.reservationCleanup == nil {
+			return relaySendResult{}, newErr(CodeInvalidState, "invalid reserved Relay plan")
+		}
+		plan.reservationCleanup(func() {
+			c, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
+			defer cancel()
+			_ = cli.DeleteTransferAsSender(c, plan.route.MailboxID, plan.route.DeliveryToken, env.TransferID)
+		})
+		createResp, err = cli.CreateReservedTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
+		var rejection *relayclient.Error
+		if errors.As(err, &rejection) && rejection.Status >= 400 && rejection.Status < 500 && rejection.Status != 409 {
+			plan.reservationCleanup(nil)
+		}
+	} else if inlineMax, known := cli.InlineMaxBytes(); totalChunks == 1 && isTextOnlySendSet(plan.view.set) &&
 		known && inlineMax > 0 && totalCT <= inlineMax {
 		createResp, err = cli.CreateTransferInline(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
 	} else {
@@ -1844,7 +1890,9 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	// Single-chunk path (≤ 2 MiB): direct PUT chunk 0 + commit.
 	if totalChunks == 1 {
 		if err := cli.UploadChunk(ctx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, 0, cts[0], grantFor(0)); err != nil {
-			deleteOnAbort()
+			if !plan.clip.Hedged {
+				deleteOnAbort()
+			}
 			return relaySendResult{}, err
 		}
 		h.ReportProgress(plan.key, "", TransferProgress{BytesSent: plan.view.set.total, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})

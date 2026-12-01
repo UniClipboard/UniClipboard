@@ -318,6 +318,7 @@ func (s *session) closeWith(why string) {
 
 // Body observation is local to one serial body stream.
 type bodyObservation struct {
+	onBytes     func(int64)
 	first, last time.Time
 	bytes       int64
 }
@@ -328,6 +329,9 @@ func (o *bodyObservation) add(start time.Time, n int) {
 	}
 	o.last = time.Now()
 	o.bytes += int64(n)
+	if n > 0 && o.onBytes != nil {
+		o.onBytes(o.bytes)
+	}
 }
 func (o *bodyObservation) duration() time.Duration {
 	if o.first.IsZero() {

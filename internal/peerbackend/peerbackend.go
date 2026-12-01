@@ -5,6 +5,7 @@
 package peerbackend
 
 import (
+	"context"
 	"errors"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -33,9 +34,14 @@ type Verified struct {
 
 // Admission is the receiver's acceptance of one clip.
 type Admission struct {
-	Inbox string
-	Done  func(snap clip.Snapshot, dir string, ok bool)
-	Fail  func(err error)
+	// These are set only for a negotiated shared delivery.
+	Complete      func(snap clip.Snapshot, dir string) string
+	SharedContext context.Context
+	MarkDiscard   func() bool
+	Discard       func()
+	Inbox         string
+	Done          func(snap clip.Snapshot, dir string, ok bool)
+	Fail          func(err error)
 }
 
 // Sentinel errors, so that callers can classify failures without matching text.

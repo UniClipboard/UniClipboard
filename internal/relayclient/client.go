@@ -851,7 +851,17 @@ func (c *Client) RevokeSender(ctx context.Context, owner relaycrypto.Signer, mai
 
 // CreateTransfer announces a transfer (single-chunk or multi-chunk) with its
 // signed outer envelope and receives inline presigned PUT grants.
-func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
+func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (CreateTransferResponse, error) {
+	return c.createPresigned(ctx, mailboxID, deliveryToken, env, prepare, "transfers")
+}
+
+// CreateReservedTransfer requests releasable quota. Failure here never retries
+// at the legacy charge-on-create endpoint.
+func (c *Client) CreateReservedTransfer(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation) (CreateTransferResponse, error) {
+	return c.createPresigned(ctx, mailboxID, deliveryToken, env, prepare, "reserved-transfers")
+}
+
+func (c *Client) createPresigned(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, prepare *CreatePreparation, endpoint string) (_ CreateTransferResponse, err error) {
 	var timing *createTiming
 	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
 		timing = newCreateTiming(prepare)
@@ -868,7 +878,7 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	if err != nil {
 		return CreateTransferResponse{}, err
 	}
-	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers", mailboxID)
+	path := fmt.Sprintf("/v1/relay/mailboxes/%s/%s", mailboxID, endpoint)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(body))
 	if err != nil {
 		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
@@ -904,7 +914,7 @@ func (c *Client) CreateTransfer(ctx context.Context, mailboxID, deliveryToken st
 	if decodeErr != nil {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
-	if out.UploadMode != "presigned" {
+	if out.UploadMode != "presigned" || endpoint == "reserved-transfers" && out.TransferID != env.TransferID {
 		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
 	}
 	return out, nil

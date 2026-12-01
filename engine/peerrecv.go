@@ -44,7 +44,7 @@ type rxState struct {
 }
 
 // OpenReceive decides on the clip header alone (sync-backend-contract §5).
-func (b *peerProcBackend) OpenReceive(_ context.Context, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
+func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (rpc.ReceiveGrant, error) {
 	discard := rpc.ReceiveGrant{Decision: rpc.DecisionDiscard}
 	b.am.Lock()
 	b.sweepLocked(time.Now())
@@ -96,6 +96,7 @@ func (b *peerProcBackend) OpenReceive(_ context.Context, o rpc.ReceiveOpen) (rpc
 		return discard, nil
 	}
 	adm, ok := b.e.admitReceive(receiveRequest{
+		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
 		sourceApplication: o.Clip.SourceApplication, traceParent: o.Clip.TraceParent, backend: b.id, source: DeviceID(peer), origin: o.Clip.Origin,
 		transfer: o.Clip.WireID, view: o.Clip.Hash, total: total, parts: parts,
 	})
@@ -149,6 +150,10 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 	var discarded atomic.Bool
 	readCtx, cancelRead := context.WithCancel(ctx)
 	defer cancelRead()
+	if pr.adm.SharedContext != nil {
+		stop := context.AfterFunc(pr.adm.SharedContext, cancelRead)
+		defer stop()
+	}
 	opID := b.e.startReceiveOp(ReceiveOperation{
 		BackendID:   b.id,
 		PeerID:      pr.peer,
@@ -162,7 +167,11 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 	}, func() {
 		discarded.Store(true)
 		cancelRead()
+		if pr.adm.Discard != nil {
+			pr.adm.Discard()
+		}
 	})
+	b.e.receiveDiscardGuard(opID, pr.adm.MarkDiscard)
 	var received int64
 	onRead := func(delta int64, partIdx int) {
 		if delta <= 0 {
@@ -199,7 +208,20 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		b.e.finishReceiveOp(opID, ReceiveDiscarded, nil)
 		return rpc.OutcomeDiscard, nil
 	}
-	pr.adm.Done(snap, dir, true)
+	if pr.adm.Complete != nil {
+		switch pr.adm.Complete(snap, dir) {
+		case "discarded":
+			b.e.finishReceiveOp(opID, ReceiveDiscarded, nil)
+			return rpc.OutcomeDiscard, nil
+		case "committed":
+		default:
+			err := rpcErr(rpc.CodeUnavailable)
+			b.e.finishReceiveOp(opID, ReceiveFailed, err)
+			return "", err
+		}
+	} else {
+		pr.adm.Done(snap, dir, true)
+	}
 	b.e.finishReceiveOp(opID, ReceiveCommitted, nil)
 	return rpc.OutcomeCommit, nil
 }

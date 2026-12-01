@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/internal/session"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/tcnet"
+	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -204,4 +205,10 @@ func (p *Plugin) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult,
 }
 func (p *Plugin) Send(ctx context.Context, s rpc.Send, src plugin.SendSource) (rpc.SendResult, error) {
 	return p.b.Send(ctx, s, src)
+}
+
+func (p *Plugin) SetHedgeHandler(fn func(string, string, wire.HedgeControl)) { p.b.SetHedgeHandler(fn) }
+func (p *Plugin) HedgeAvailable(peer, conn string) bool                      { return p.b.HedgeAvailable(peer, conn) }
+func (p *Plugin) SendHedgeControl(peer, conn string, msg wire.HedgeControl) bool {
+	return p.b.SendHedgeControl(peer, conn, msg)
 }

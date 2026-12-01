@@ -38,6 +38,8 @@ type receipt struct {
 // any content is read. source is the authenticated sender; origin is what the
 // sender claims and must equal it, since nothing is forwarded.
 type receiveRequest struct {
+	hedgeView         string
+	hedgeRoute        uint8
 	sourceApplication *sourceapp.Application
 	traceParent       string
 	backend           PluginID
@@ -60,6 +62,7 @@ type receivePart struct {
 
 // receiveTicket follows one admitted receive until it ends.
 type receiveTicket struct {
+	hedge             *hedgeReceive
 	sourceApplication *sourceapp.Application
 	traceCtx          context.Context
 	endTrace          func(TraceSpanFinish)
@@ -179,33 +182,42 @@ func (e *Engine) admitReceive(req receiveRequest) (admission peerbackend.Admissi
 	for _, p := range req.parts {
 		filesBlocked = filesBlocked || ((p.file || p.mime == directory.MIME) && !pol.Files)
 	}
-	if !ok || arriving || filesBlocked || !allowsAny(req.parts, pol) {
+	if !ok || req.hedgeView == "" && arriving || filesBlocked || !allowsAny(req.parts, pol) {
 		outcome, code = "policy_filtered", ""
 		if arriving {
 			outcome = "duplicate"
 		}
 		return peerbackend.Admission{}, false
 	}
-	if seen, err := e.st.HasDedup(key, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds()); err != nil || seen {
-		if seen {
-			outcome, code = "duplicate", ""
-		} else {
-			outcome, code = "failed", CodeInternal
+	id := hedgeIdentity{srcKey, req.transfer}
+	var shared *hedgeReceive
+	var release func()
+	if req.hedgeView != "" {
+		var claimed bool
+		shared, release, claimed = e.claimHedge(id, req.hedgeView, req.hedgeRoute)
+		if !claimed {
+			return peerbackend.Admission{}, false
 		}
-		return peerbackend.Admission{}, false
-	}
-	e.mu.Lock()
-	if _, arriving := e.dedupInflight[key]; arriving { // lost a race with another backend
-		e.mu.Unlock()
-		outcome, code = "duplicate", ""
-		return peerbackend.Admission{}, false
-	}
-	e.dedupInflight[key] = struct{}{}
-	e.mu.Unlock()
-	release := func() {
+		key = hedgeCommitKey(id, req.hedgeView)
+	} else {
 		e.mu.Lock()
-		delete(e.dedupInflight, key)
+		_, inflight := e.dedupInflight[key]
+		seen, err := e.st.HasOrdinaryReceiveDedup(key, time.Now().UnixMilli(), e.res.SyncDedupTTL.Milliseconds())
+		if inflight || e.hedgeReceives[id] != nil || seen || err != nil {
+			e.mu.Unlock()
+			outcome, code = "duplicate", ""
+			if err != nil {
+				outcome, code = "failed", CodeInternal
+			}
+			return peerbackend.Admission{}, false
+		}
+		e.dedupInflight[key] = struct{}{}
 		e.mu.Unlock()
+		release = func() {
+			e.mu.Lock()
+			delete(e.dedupInflight, key)
+			e.mu.Unlock()
+		}
 	}
 	var fileBytes int64
 	for _, p := range req.parts {
@@ -235,6 +247,7 @@ func (e *Engine) admitReceive(req receiveRequest) (admission peerbackend.Admissi
 		return peerbackend.Admission{}, false
 	}
 	t := receiveTicket{
+		hedge:             shared,
 		sourceApplication: req.sourceApplication.Clone(),
 		traceCtx:          e.inheritTrace(context.Background(), traceCtx),
 		endTrace:          endTrace,
@@ -251,21 +264,58 @@ func (e *Engine) admitReceive(req receiveRequest) (admission peerbackend.Admissi
 		admittedPolicy:    pol,
 	}
 	var once sync.Once
-	finish := func(snap clip.Snapshot, dir string, ok bool, cause error) {
+	var result string
+	finish := func(snap clip.Snapshot, dir string, ok bool, cause error) string {
 		once.Do(func() {
-			defer release() // the committed record, if any, replaces the placeholder
-			e.delivered(t, snap, dir, ok, cause)
+			defer release()
+			if shared != nil && ok {
+				shared.claim.Lock()
+				defer shared.claim.Unlock()
+				seen, err := e.hasRecentDedup(key)
+				discarded, discardErr := e.hasRecentDedup(hedgeDiscardKey(id, req.hedgeView))
+				switch {
+				case shared.discarded.Load() || discarded:
+					result = "discarded"
+					_ = e.delivered(t, snap, dir, false, errReceiveDiscarded)
+					return
+				case err != nil || discardErr != nil:
+					_ = e.delivered(t, snap, dir, false, newErr(CodeUnavailable, "receipt unavailable"))
+					return
+				case seen:
+					if allowed, err := e.allowedPeerOn(string(t.backend), string(t.source)); err == nil && allowed {
+						if bd, err := e.st.InstanceBinding(string(t.source), string(t.backend)); err == nil && bd.SyncEnabled {
+							result = "committed"
+						}
+					}
+					_ = e.delivered(t, snap, dir, false, nil)
+					return
+				}
+			}
+			if e.delivered(t, snap, dir, ok, cause) {
+				result = "committed"
+			}
 		})
+		return result
 	}
-	return peerbackend.Admission{
+	admission = peerbackend.Admission{
 		Inbox: e.recvDir(),
-		Done: func(snap clip.Snapshot, dir string, ok bool) {
-			finish(snap, dir, ok, nil)
-		},
-		Fail: func(cause error) {
-			finish(clip.Snapshot{}, "", false, cause)
-		},
-	}, true
+		Done:  func(snap clip.Snapshot, dir string, ok bool) { finish(snap, dir, ok, nil) },
+		Fail:  func(cause error) { finish(clip.Snapshot{}, "", false, cause) },
+	}
+	if shared != nil {
+		admission.Complete = func(snap clip.Snapshot, dir string) string { return finish(snap, dir, true, nil) }
+		admission.SharedContext = shared.ctx
+		admission.MarkDiscard = func() bool {
+			if shared.committed.Load() {
+				return false
+			}
+			shared.discarded.Store(true)
+			return true
+		}
+		admission.Discard = func() { e.discardHedgeClaim(id, shared, req.backend) }
+	}
+	return admission, true
+
 }
 
 // evictOldest drops the oldest received entry that is not in use, reporting
@@ -303,7 +353,7 @@ func (e *Engine) evictOldest(needSpace bool) bool {
 
 // delivered turns a fully received clip into content and lists it. reserved is
 // what Admit set aside.
-func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok bool, cause error) {
+func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok bool, cause error) (committed bool) {
 	outcome, code := DiagnosticResult("failed"), CodeInternal
 	defer func() {
 		backend := diagnosticBackend(t.backend)
@@ -431,9 +481,17 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	// cannot be discovered after the history record and dedup entry exist.
 	live := func() bool {
 		return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
-			e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil
+			e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
+			(t.hedge == nil || !t.hedge.discarded.Load())
 	}
-	allowed := func() (bool, error) { return e.allowedPeerOn(string(t.backend), string(peer)) }
+	allowed := func() (bool, error) {
+		ok, err := e.allowedPeerOn(string(t.backend), string(peer))
+		if !ok || err != nil || t.hedge == nil {
+			return ok, err
+		}
+		binding, err := e.st.InstanceBinding(string(peer), string(t.backend))
+		return err == nil && binding.SyncEnabled, err
+	}
 	autoApply := false
 	switch {
 	case t.ephemeral:
@@ -492,6 +550,9 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.recvReserved--
 	slot = false
 	e.recv = append(e.recv, rc)
+	if t.hedge != nil {
+		t.hedge.committed.Store(true)
+	}
 	e.commitObjsLocked([]ObjectRef{{Type: "received", ID: string(rc.ReceiptID)}}, EventReceived)
 	e.rescheduleRecvLocked()
 	e.mu.Unlock()
@@ -499,6 +560,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		e.notifyObservers(plugin.EventCommitted, string(hid))
 	}
 	outcome, code = "succeeded", ""
+	return true
 }
 
 // reserveRecvSlot sets one place in the received list aside, making room by

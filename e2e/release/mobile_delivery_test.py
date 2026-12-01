@@ -222,7 +222,8 @@ def test_ios_github_delivery(temp, base, env, git_refs, releases, assets):
 
     git_refs[tag] = wrong_source
     publish(error="tag source conflict")
-    assert git_refs.pop(tag) == wrong_source
+    removed_source = git_refs.pop(tag)
+    assert removed_source == wrong_source
 
     # The GitHub fixture rejects the first iOS publication after accepting its draft and IPA.
     publish(error="HTTP 503")

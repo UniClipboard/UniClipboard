@@ -14,12 +14,14 @@ const SIGNED_OUT_STATUS: CloudStatusSnapshot = {
 interface CloudStoreState {
   loaded: boolean;
   busy: boolean;
+  deleting: boolean;
   status: CloudStatusSnapshot | null;
   hydrate: () => Promise<void>;
   refreshStatus: () => Promise<CloudStatusSnapshot>;
   signIn: (options?: { autoEnableRelay?: boolean }) => Promise<CloudStatusSnapshot>;
   ensureRelay: () => Promise<CloudStatusSnapshot>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<CloudStatusSnapshot>;
 }
 
 let listenersAttached = false;
@@ -27,6 +29,7 @@ let listenersAttached = false;
 export const useCloudStore = create<CloudStoreState>((set, get) => ({
   loaded: false,
   busy: false,
+  deleting: false,
   status: null,
 
   hydrate: async () => {
@@ -138,6 +141,29 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
       await useEngineStore.getState().refreshSnapshot();
     } finally {
       set({ busy: false });
+    }
+  },
+
+  deleteAccount: async () => {
+    if (!isNativeEngineAvailable()) {
+      throw new Error('UniClipboard Engine is unavailable.');
+    }
+    if (get().busy) {
+      throw new Error('Cloud operation is already in progress.');
+    }
+    set({ busy: true, deleting: true });
+    try {
+      const status = await unicEngineNative.deleteCloudAccount();
+      await clearLegacyCloudSession();
+      set({ status, loaded: true });
+      await useEngineStore.getState().refreshSnapshot();
+      return status;
+    } catch (err) {
+      await get().refreshStatus();
+      await useEngineStore.getState().refreshSnapshot();
+      throw err;
+    } finally {
+      set({ busy: false, deleting: false });
     }
   },
 }));

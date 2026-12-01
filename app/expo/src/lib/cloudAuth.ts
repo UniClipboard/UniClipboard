@@ -18,10 +18,10 @@ export interface CloudAuthorizationGrant {
 }
 
 export function cloudStatusLabel(status?: CloudStatusSnapshot | null): string {
-  const account = status?.account?.trim();
-  if (account) return account;
   const email = status?.email?.trim();
   if (email) return email;
+  const account = status?.account?.trim();
+  if (account) return account;
   return 'UniClipboard Cloud';
 }
 

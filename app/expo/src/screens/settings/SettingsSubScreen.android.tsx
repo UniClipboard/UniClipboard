@@ -20,6 +20,7 @@ import { MATERIAL_SEED_COLOR } from '@/theme/colors';
 import { ClipboardAccessMethodSheetProvider } from './ClipboardAccessMethodSheet';
 import { SettingsScreenContent } from './SettingsScreenContent';
 import { AboutSection } from './android/AboutSection';
+import { AccountSection } from './android/AccountSection';
 import { BackgroundSection } from './android/BackgroundSection';
 import { ClipboardAccessSection } from './android/ClipboardAccessSection';
 import { DiagnosticsSection } from './android/DiagnosticsSection';
@@ -71,6 +72,7 @@ export function SettingsSubScreen() {
             }}
             verticalArrangement={{ spacedBy: 16 }}
           >
+            {section === 'account' ? <AccountSection onClose={() => navigation.goBack()} /> : null}
             {section === 'sync' ? <SyncSection onEdit={setEdit} /> : null}
             {section === 'history' ? <HistorySection onEdit={setEdit} /> : null}
             {section === 'storage' ? <StorageSection /> : null}

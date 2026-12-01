@@ -105,6 +105,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   finishCloudLogin(reqJSON: string): Promise<string>;
   ensureCloudRelay(): Promise<string>;
   logoutCloud(): Promise<string>;
+  deleteCloudAccount(): Promise<string>;
   getFileCacheState(): Promise<string>;
   setAutomaticCapture(enabled: boolean): Promise<void>;
   setAutoApplyReceived?(enabled: boolean): Promise<void>;
@@ -444,6 +445,7 @@ export const unicEngineNative = {
   }) => callJSON<CloudStatusSnapshot>(() => requireMod().finishCloudLogin(JSON.stringify(req))),
   ensureCloudRelay: () => callJSON<CloudStatusSnapshot>(() => requireMod().ensureCloudRelay()),
   logoutCloud: () => callJSON<CloudStatusSnapshot>(() => requireMod().logoutCloud()),
+  deleteCloudAccount: () => callJSON<CloudStatusSnapshot>(() => requireMod().deleteCloudAccount()),
 
   getFileCacheState: () => callJSON<FileCacheState>(() => requireMod().getFileCacheState()),
   setAutomaticCapture: (enabled: boolean) => callVoid(() => requireMod().setAutomaticCapture(enabled)),

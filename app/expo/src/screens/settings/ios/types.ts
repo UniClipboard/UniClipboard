@@ -1,5 +1,6 @@
 export type IosSettingsPage =
   | 'root'
+  | 'account'
   | 'sync'
   | 'history'
   | 'storage'

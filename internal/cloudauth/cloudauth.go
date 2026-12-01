@@ -825,6 +825,30 @@ func postDeviceCredential(ctx context.Context, cli *http.Client, cloudURL, acces
 	return cred, nil, nil
 }
 
+func deleteAccount(ctx context.Context, cli *http.Client, cloudURL, accessToken string) (*APIError, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, cloudURL+"/api/v1/account/delete", bytes.NewReader([]byte(`{"confirm":true}`)))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	resp, err := doCloudRequest(cli, cloudURL, req)
+	if err != nil {
+		return nil, errors.New("cloud account deletion request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNoContent {
+		return nil, nil
+	}
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	apiErr := &APIError{
+		Status: resp.StatusCode,
+		Code:   parseCloudErrorCode(body),
+		Op:     "cloud account deletion",
+	}
+	return apiErr, apiErr
+}
+
 var allowedCloudErrorCodes = map[string]bool{
 	"invalid_grant":           true,
 	"session_revoked":         true,
@@ -842,6 +866,7 @@ var allowedCloudErrorCodes = map[string]bool{
 	"temporarily_unavailable": true,
 	"server_error":            true,
 	"service_unavailable":     true,
+	"account_deletion_failed": true,
 }
 
 func classifyCloudErrorCode(raw string) string {

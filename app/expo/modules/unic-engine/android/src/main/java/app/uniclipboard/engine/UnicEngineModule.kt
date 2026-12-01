@@ -1083,6 +1083,16 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
+    AsyncFunction("deleteCloudAccount") { ->
+      try {
+        requireEngine().deleteCloudAccount()
+      } catch (ce: CodedException) {
+        throw ce
+      } catch (t: Throwable) {
+        throw moduleException(t)
+      }
+    }.runOnQueue(engineScope)
+
     AsyncFunction("getFileCacheState") { ->
       try { requireEngine().fileCacheState } catch (error: Exception) { throw moduleException(error) }
     }.runOnQueue(engineScope)

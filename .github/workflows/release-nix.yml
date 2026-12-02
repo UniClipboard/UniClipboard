@@ -53,6 +53,7 @@ jobs:
           cp packaging/nix/flake.nix packaging/nix/flake.lock dist/channel/nix/
           nix build --no-write-lock-file --out-link "$RUNNER_TEMP/unic-nix" "path:$PWD/dist/channel/nix"
           "$RUNNER_TEMP/unic-nix/bin/uniclipboard" --version --json
+          grep -Fq 'gtk-layer-shell' "$RUNNER_TEMP/unic-nix/bin/uniclipboard"
           mkdir -p dist/bundles
           tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner \
             -czf dist/bundles/uniclipboard-nix.tar.gz -C dist/channel nix

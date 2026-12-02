@@ -239,6 +239,13 @@ end
                     )
                 if document["Installers"] != expected_installers:
                     problems.append("WinGet installer URLs or hashes changed")
+        nix_recipe = (output / "nix" / "package.nix").read_text()
+        if not (
+            "runtimeLibs = [ gtk3 gtk-layer-shell " in nix_recipe
+            and "buildInputs = runtimeLibs;" in nix_recipe
+            and "lib.makeLibraryPath runtimeLibs" in nix_recipe
+        ):
+            problems.append("Nix wrapper must include GTK layer-shell in its library path")
         for arch in ("amd64", "arm64"):
             recipe = json.loads((output / "snap" / arch / "snapcraft.yaml").read_text())
             part = recipe["parts"]["uniclipboard"]
@@ -252,6 +259,7 @@ end
         report["checks"] += [
             "WinGet schema headers match the three manifest types and versions",
             "WinGet preserves the exact installer URLs and hashes",
+            "the generated Nix package includes GTK layer-shell in the launcher library path",
             "both Snap recipes exclude the DEB launcher link and retain the packaged command",
         ]
         run(command + ["--output", temp / "production"], ok=False)

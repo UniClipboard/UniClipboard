@@ -729,30 +729,17 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 				} else {
 					ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(0)
 				}
-			} else if integratedCaption {
-				// macOS top band: title/count lead; view/search/actions trail.
+			} else {
+				// Leading title/count; trailing view/search/actions across all platforms
+				// so page titles stay aligned with SearchCentered pages.
 				heading()
 				ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(0)
-				if !drawerOpen {
+				if !drawerOpen && (p.ToolbarLeading != nil || p.Search != nil || p.Toolbar != nil) {
 					trail := ui.Row(c.Key("split-trailing")).Gap(8).AlignItems(ui.Center).Shrink(1).MinWidth(0)
 					if drawerProgress > 0 {
 						trail.Opacity(max(0, 1-drawerProgress*1.4))
 					}
 					trail.Children(trailingControls)
-				}
-			} else if drawerOpen {
-				heading()
-				ui.Box(c.Key("split-spacer")).Grow(1).MinWidth(0)
-			} else {
-				if p.ToolbarLeading != nil {
-					p.ToolbarLeading()
-				}
-				ui.Row(c.Key("split-center")).Grow(1).MinWidth(0).Justify(ui.Center).Children(heading)
-				if p.Search != nil {
-					ui.Row(c.Key("split-search")).Shrink(1).MinWidth(32).Children(p.Search)
-				}
-				if p.Toolbar != nil {
-					ui.Row(c.Key("split-commands")).Gap(6).AlignItems(ui.Center).Shrink(0).Children(p.Toolbar)
 				}
 			}
 			if p.ToolbarTrailing != nil {

@@ -590,6 +590,59 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 	})
 }
 
+func TestWorkspacePageTitleAlignment(t *testing.T) {
+	pages := []struct {
+		page  string
+		title string
+	}{
+		{page: "history", title: "全部"},
+		{page: "devices", title: "设备管理"},
+		{page: "plugins", title: "插件"},
+		{page: "settings", title: "通用"},
+	}
+
+	for _, mode := range []struct {
+		name            string
+		windowsControls bool
+		titleBar        ui.TitleBar
+	}{
+		{name: "windows-host-chrome", windowsControls: true, titleBar: ui.TitleBar{}},
+		{name: "macos-integrated-chrome", windowsControls: false, titleBar: ui.TitleBar{Height: 52, Left: 80}},
+	} {
+		t.Run(mode.name, func(t *testing.T) {
+			var want ui.Rect
+			for i, tc := range pages {
+				d := newDemo(tc.page, "light")
+				if mode.windowsControls {
+					attachWindowsControls(d)
+				}
+				tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{})
+				tt.SetTitleBar(mode.titleBar)
+				var got ui.Rect
+				found := false
+				for _, n := range tt.AccessAll() {
+					if n.Role == ui.RoleText && n.Name == tc.title && n.Bounds.Y >= 0 && n.Bounds.Y+n.Bounds.H <= 52 {
+						got = n.Bounds
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("page %q title %q not found in 52-DIP top toolbar", tc.page, tc.title)
+				}
+				saveOptionalCapture(t, tt, "title-align-"+mode.name+"-"+tc.page)
+				if i == 0 {
+					want = got
+					continue
+				}
+				if got.X != want.X || got.Y != want.Y {
+					t.Errorf("page %q title %q bounds=%+v do not align with %q bounds=%+v", tc.page, tc.title, got, pages[0].title, want)
+				}
+			}
+		})
+	}
+}
+
 func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
 	for _, tc := range []struct {
 		name  string

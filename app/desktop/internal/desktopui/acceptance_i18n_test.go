@@ -148,7 +148,7 @@ func scenarioI18n(t *testing.T) {
 						}
 
 					})
-					if err := tt.Click(d.tr("返回")); err != nil {
+					if err := tt.Click(d.tr("历史")); err != nil {
 						t.Fatal(err)
 					}
 					tt.Advance(400 * time.Millisecond)

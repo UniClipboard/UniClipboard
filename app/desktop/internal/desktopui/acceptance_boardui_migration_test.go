@@ -177,7 +177,7 @@ func scenarioBoardUIProductionMigration(t *testing.T) {
 				if d.deviceName != "BoardUI 中文 🙂" {
 					t.Fatalf("native editor value=%q", d.deviceName)
 				}
-				if e := tt.Click(d.tr("返回")); e != nil {
+				if e := tt.Click(d.tr("历史")); e != nil {
 					t.Fatal(e)
 				}
 				tt.Advance(500 * time.Millisecond)

@@ -107,6 +107,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
   updated_ms      INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (item_seq, backend_id, target_kind, target_id)
 ) WITHOUT ROWID;`),
+	migrateEarlyV2Schema,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -196,6 +197,31 @@ func migrateDeviceInfo(tx *sql.Tx) error {
 
 func migrateDedupHistoryCommit(tx *sql.Tx) error {
 	return ensureColumn(tx, "sync_dedup", "history_committed", "INTEGER NOT NULL DEFAULT 0 CHECK (history_committed IN (0, 1))")
+}
+
+// migrateEarlyV2Schema idempotently adds columns, indexes, and tables that were
+// edited into versioned[0] before v2.0.0 shipped (e.g. Nov 8–12 early v2
+// databases whose user_version may already have been bumped to 7 by newer
+// releases before failing in history_open).
+func migrateEarlyV2Schema(tx *sql.Tx) error {
+	for _, col := range [][3]string{
+		{"clip_items", "source_application", "BLOB"},
+		{"clip_items", "sync_allowed", "INTEGER NOT NULL DEFAULT 1"},
+		{"clip_item_parts", "ref", "TEXT NOT NULL DEFAULT ''"},
+		{"clip_item_parts", "version", "TEXT NOT NULL DEFAULT ''"},
+		{"clip_item_sync", "disposition", "TEXT NOT NULL DEFAULT ''"},
+		{"clip_item_sync", "error_code", "TEXT NOT NULL DEFAULT ''"},
+		{"device_bindings", "endpoint", "BLOB NOT NULL DEFAULT x''"},
+		{"device_bindings", "ticket", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := ensureColumn(tx, col[0], col[1], col[2]); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`CREATE INDEX IF NOT EXISTS clip_item_parts_ref ON clip_item_parts (ref) WHERE ref <> '';` + "\n" + channelsSchema); err != nil {
+		return err
+	}
+	return nil
 }
 
 func migrate(db *sql.DB) error {

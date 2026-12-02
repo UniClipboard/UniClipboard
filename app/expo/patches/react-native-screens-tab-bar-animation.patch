@@ -1,6 +1,13 @@
 --- a/ios/tabs/host/RNSTabsHostComponentView.mm
 +++ b/ios/tabs/host/RNSTabsHostComponentView.mm
-@@ -48,6 +48,8 @@
+@@ -1,5 +1,6 @@
+ #import "RNSTabsHostComponentView.h"
+ 
++#import <QuartzCore/QuartzCore.h>
+ #import <React/RCTConversions.h>
+ #import <React/RCTImageLoader.h>
+ #import <React/RCTMountingTransactionObserving.h>
+@@ -48,6 +49,8 @@
    BOOL _hasModifiedTabsScreensInCurrentTransaction;
    BOOL _hasModifiedBottomAccessoryInCurrentTransation;
    BOOL _needsTabBarAppearanceUpdate;
@@ -9,7 +16,7 @@
  
    RNSTabsNavigationStateUpdateRequest *_Nullable _navStateRequest;
  
-@@ -244,7 +246,7 @@
+@@ -244,7 +247,7 @@
      _tabBarHidden = newComponentProps.tabBarHidden;
  #if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
      if (@available(iOS 18.0, *)) {
@@ -18,7 +25,7 @@
      } else
  #endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
      {
-@@ -404,7 +406,60 @@
+@@ -404,7 +407,99 @@
      [_reactSubviews removeObject:subview];
    }
  }
@@ -26,18 +33,28 @@
 +#if RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
 +/// Slides the tab bar down out of the screen before hiding it, and up from below the screen after
 +/// showing it. UIKit's own `setTabBarHidden:animated:YES` only fades the bar in place on iOS 26.
-+- (void)applyTabBarHiddenSliding API_AVAILABLE(ios(18.0))
++///
++/// Uses a `CABasicAnimation` on `tabBar.layer` instead of mutating `tabBar.transform` so the model
++/// transform stays identity: on iOS 26 UIKit re-applies `tabBar.frame` during layout passes (such
++/// as pushing a nested NavigationStack page), which shifts `tabBar.center` upward by any model
++/// transform translation and causes the bar to jump up before sliding back to its resting position.
++- (void)applyTabBarHiddenSliding API_AVAILABLE(ios(18_0))
 +{
++  static NSString *const kSlideAnimationKey = @"rnsTabBarSlide";
++
 +  RNSTabBarController *controller = _controller;
 +  UITabBar *tabBar = controller.tabBar;
 +  BOOL hidden = _tabBarHidden;
 +  NSUInteger generation = ++_tabBarVisibilityGeneration;
-+  if (controller.viewIfLoaded.window == nil) {
-+    tabBar.transform = CGAffineTransformIdentity;
++  if (controller.viewIfLoaded.window == nil || UIAccessibilityIsReduceMotionEnabled()) {
++    [tabBar.layer removeAnimationForKey:kSlideAnimationKey];
++    tabBar.userInteractionEnabled = YES;
 +    [controller setTabBarHidden:hidden animated:NO];
 +    return;
 +  }
 +  if (hidden && controller.isTabBarHidden) {
++    [tabBar.layer removeAnimationForKey:kSlideAnimationKey];
++    tabBar.userInteractionEnabled = YES;
 +    return;
 +  }
  
@@ -48,31 +65,60 @@
 +    [controller setTabBarHidden:NO animated:NO];
 +    [controller.view layoutIfNeeded];
 +  }
-+  // `frame` includes the current transform; the untransformed top edge comes from center and bounds.
-+  CGFloat tabBarTop = tabBar.center.y - CGRectGetHeight(tabBar.bounds) / 2;
-+  CGAffineTransform offscreen =
-+      CGAffineTransformMakeTranslation(0, CGRectGetHeight(controller.view.bounds) - tabBarTop);
++
++  // Model `tabBar.transform` stays identity, so converting `tabBar.bounds` into `controller.view`
++  // gives the untransformed rect regardless of iOS 26's `_UITabBarContainerView` superview.
++  CGRect tabBarFrameInController = [controller.view convertRect:tabBar.bounds fromView:tabBar];
++  CGFloat offscreenY =
++      MAX(CGRectGetHeight(controller.view.bounds) - CGRectGetMinY(tabBarFrameInController),
++          CGRectGetHeight(tabBar.bounds));
++
++  CGFloat currentY = 0;
 +  if (startsOffscreen) {
-+    tabBar.transform = offscreen;
++    currentY = offscreenY;
++  } else if ([tabBar.layer animationForKey:kSlideAnimationKey] != nil &&
++             tabBar.layer.presentationLayer != nil) {
++    currentY = [tabBar.layer.presentationLayer affineTransform].ty;
 +  }
 +
++  CGFloat targetY = hidden ? offscreenY : 0;
++  if (offscreenY <= 0 || fabs(targetY - currentY) < 0.5) {
++    [tabBar.layer removeAnimationForKey:kSlideAnimationKey];
++    tabBar.userInteractionEnabled = YES;
++    [controller setTabBarHidden:hidden animated:NO];
++    return;
++  }
++
++  CFTimeInterval duration = 0.3 * MIN(1.0, fabs(targetY - currentY) / offscreenY);
++  tabBar.userInteractionEnabled = !hidden;
++
 +  __weak RNSTabsHostComponentView *weakSelf = self;
-+  [UIView animateWithDuration:0.3
-+      delay:0
-+      options:(hidden ? UIViewAnimationOptionCurveEaseIn : UIViewAnimationOptionCurveEaseOut) |
-+      UIViewAnimationOptionBeginFromCurrentState
-+      animations:^{
-+        tabBar.transform = hidden ? offscreen : CGAffineTransformIdentity;
-+      }
-+      completion:^(BOOL finished) {
-+        RNSTabsHostComponentView *strongSelf = weakSelf;
-+        // A newer visibility change owns the tab bar now.
-+        if (!hidden || strongSelf == nil || strongSelf->_tabBarVisibilityGeneration != generation) {
-+          return;
-+        }
-+        [controller setTabBarHidden:YES animated:NO];
-+        tabBar.transform = CGAffineTransformIdentity;
-+      }];
++  [CATransaction begin];
++  [CATransaction setCompletionBlock:^{
++    RNSTabsHostComponentView *strongSelf = weakSelf;
++    // A newer visibility change owns the tab bar now.
++    if (!hidden || strongSelf == nil || strongSelf->_tabBarVisibilityGeneration != generation) {
++      return;
++    }
++    [controller setTabBarHidden:YES animated:NO];
++    [tabBar.layer removeAnimationForKey:kSlideAnimationKey];
++    tabBar.userInteractionEnabled = YES;
++  }];
++
++  CABasicAnimation *animation = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
++  animation.fromValue = @(currentY);
++  animation.toValue = @(targetY);
++  animation.duration = duration;
++  animation.timingFunction = [CAMediaTimingFunction
++      functionWithName:hidden ? kCAMediaTimingFunctionEaseIn : kCAMediaTimingFunctionEaseOut];
++  if (hidden) {
++    animation.fillMode = kCAFillModeForwards;
++    animation.removedOnCompletion = NO;
++  } else {
++    animation.removedOnCompletion = YES;
++  }
++  [tabBar.layer addAnimation:animation forKey:kSlideAnimationKey];
++  [CATransaction commit];
 +}
 +#endif // RNS_IPHONE_OS_VERSION_AVAILABLE(18_0)
 +

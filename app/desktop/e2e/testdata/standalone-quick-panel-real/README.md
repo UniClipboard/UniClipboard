@@ -62,5 +62,7 @@ On Windows, `-HotkeyCase win-v-recovery` installs a temporary keyboard hook
 that consumes Win+V ahead of the tray. It verifies recovery after an explicit
 shortcut retry and when the launcher completes startup of an existing cold
 tray. Both checks require a single paste into the original foreground editor.
+The run also verifies that a local diagnostic archive contains the Win+V
+registration, delivery, and panel opening milestones.
 
 > **macOS Accessibility note**: On macOS 15/26, TCC hard-denies `kTCCServiceAccessibility` for remote SSH sessions (`responsible=/usr/libexec/sshd-keygen-wrapper`, `Auth Right: Denied (System Set)`). Without `--require-accessibility`, `macos-e2e` verifies real `NSPasteboard` on-demand activation, text/PNG/file readback, F13 lease release, and tray coexistence directly over SSH. To also run physical `CGEvent` cross-app `Cmd+V` auto-paste into `TextEdit.app` (`--require-accessibility`) without re-authorizing ad-hoc rebuilds, grant Accessibility once to Apple-signed `/System/Applications/Utilities/Terminal.app` inside the VM and launch the runner via `open -a Terminal <script.command>`.

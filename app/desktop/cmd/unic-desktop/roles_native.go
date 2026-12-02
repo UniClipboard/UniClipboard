@@ -155,7 +155,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 	}
 	mygo.App.WhenReady(func() {
 		nativePlatform := quickpanel.NewNative()
-		var shortcuts globalShortcuts
+		shortcuts := globalShortcuts{ctx: ctx}
 		var effective, listeningModifier string
 		var winVRuntimeReady bool
 		var stopModifier context.CancelFunc
@@ -233,7 +233,14 @@ func runTray(settings *config.Manager) (resultErr error) {
 					effective = requested
 					if runtime.GOOS == "windows" && hadWinV && shortcuts.keys["super+v"] != nil &&
 						(retry || (runtimeReady && !winVRuntimeReady)) {
-						if err := quickpanel.RefreshWinV(); err != nil {
+						phase := "win_v_refresh_startup"
+						if retry {
+							phase = "win_v_refresh_retry"
+						}
+						finish := observability.StartupPhase(ctx, phase)
+						err := quickpanel.RefreshWinV()
+						finish(err)
+						if err != nil {
 							message = "无法重新注册 Win+V。请重试。"
 						}
 					}
@@ -401,13 +408,18 @@ func runPanel(settings *config.Manager) error {
 	}
 	ctx, cancel := roleContext()
 	defer cancel()
+	if runtime.GOOS == "windows" {
+		var closeLog func()
+		ctx, closeLog = observability.WithStartupLog(ctx, dir, observability.StartupQuickPanel)
+		defer closeLog()
+	}
 	var panel *desktopui.ProcessPanel
 	ready := make(chan struct{})
-	handler := func(ctx context.Context, command string, raw json.RawMessage) (any, error) {
+	handler := func(requestCtx context.Context, command string, raw json.RawMessage) (any, error) {
 		select {
 		case <-ready:
-		case <-ctx.Done():
-			return nil, ctx.Err()
+		case <-requestCtx.Done():
+			return nil, requestCtx.Err()
 		}
 		switch command {
 		case "status":
@@ -418,8 +430,8 @@ func runPanel(settings *config.Manager) error {
 			select {
 			case state := <-result:
 				return state, nil
-			case <-ctx.Done():
-				return nil, ctx.Err()
+			case <-requestCtx.Done():
+				return nil, requestCtx.Err()
 			}
 		case "activate":
 			var activation panelActivation
@@ -443,6 +455,11 @@ func runPanel(settings *config.Manager) error {
 					return
 				}
 				panel.Open(activation.Target, activation.Error, activation.Favorites)
+				if panel.Visible() {
+					observability.StartupStatus(ctx, "panel_open", "succeeded", "")
+				} else {
+					observability.StartupStatus(ctx, "panel_open", "failed", "unavailable")
+				}
 			})
 			return nil, nil
 		case "focus":

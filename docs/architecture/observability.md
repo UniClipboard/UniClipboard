@@ -191,6 +191,8 @@ Desktop writes categorical startup milestones to the same bounded local log
 segments before contacting unicd. The preparation and startup error screen
 offers the same diagnostic export as Settings. A still-running phase has a
 start record and may have a wait record before its result is available.
+Windows tray and Quick Panel records in the same archive distinguish Win+V hook
+registration, accepted key delivery, panel requests, and panel opening.
 The CLI command works before initialization and while `unicd` is stopped. The
 shared exporter never starts a temporary service or accesses the system clipboard.
 When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query (giving `/v1/status` a shorter sub-timeout so a blocked Engine does not starve `/v1/config` or diagnostics probes) to attach safe `runtime`

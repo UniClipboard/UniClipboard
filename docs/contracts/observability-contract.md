@@ -194,6 +194,16 @@ These records stay on the local device and in user-exported diagnostic archives.
 They contain no profile paths, process identifiers, command arguments, raw errors
 or user data.
 
+On Windows, tray records use `win_v_register`, `win_v_refresh_startup` and
+`win_v_refresh_retry` for hook installation and refresh attempts. A failed
+`runtime_start` ends before the startup refresh can run. `win_v_received`
+marks an accepted Win+V press received by the hook worker.
+`win_v_dispatched` marks delivery to the tray's main thread. These milestones
+run outside the keyboard hook callback and include no key data.
+`panel_request` records tray activation requests and their results.
+`panel_open` records whether the panel reached its visible state after opening.
+These phases describe local state and do not report foreground ownership.
+
 The built-in peer-session backend emits `sync.connection` at local DEBUG level.
 It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
 Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.

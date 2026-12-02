@@ -447,7 +447,7 @@ func (u *desktopUpdateService) present() {
 	if err != nil {
 		return
 	}
-	service, err = filepath.EvalSymlinks(service)
+	service, err = paths.EvalSymlinks(service)
 	if err != nil {
 		return
 	}

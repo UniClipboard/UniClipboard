@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
+
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 var (
@@ -65,7 +67,7 @@ func (i *Installer) run(write, remove bool) (Status, error) {
 	if err != nil {
 		return status, err
 	}
-	executable, err := filepath.EvalSymlinks(i.executable)
+	executable, err := paths.EvalSymlinks(i.executable)
 	if i.executable == "" || err != nil || !filepath.IsAbs(executable) {
 		return status, ErrMissingBundle
 	}

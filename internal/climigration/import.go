@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/uniclipboard/unic/engine"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
@@ -52,7 +53,7 @@ func Import(ctx context.Context, source *v1migration.Source, sourceDir, sourceSe
 	if err := os.MkdirAll(opts.Target, 0700); err != nil {
 		return empty, &ImportError{"target_unavailable", errors.New("cannot create migration target directory")}
 	}
-	target, err := filepath.EvalSymlinks(opts.Target)
+	target, err := paths.EvalSymlinks(opts.Target)
 	if err != nil {
 		return empty, &ImportError{"target_unavailable", errors.New("cannot resolve migration target")}
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/zeebo/blake3"
 
 	"github.com/uniclipboard/unic/engine"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 type Report struct {
@@ -291,7 +292,7 @@ func canonicalDirectory(name string) (string, error) {
 	}
 	var missing []string
 	for {
-		resolved, err := filepath.EvalSymlinks(abs)
+		resolved, err := paths.EvalSymlinks(abs)
 		if err == nil {
 			for i := len(missing) - 1; i >= 0; i-- {
 				resolved = filepath.Join(resolved, missing[i])

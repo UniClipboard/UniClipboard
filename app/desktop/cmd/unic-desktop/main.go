@@ -306,7 +306,7 @@ func runQuickPanelEntry() error {
 		return errors.New("invalid profile directory")
 	}
 	dir := rawDir
-	if canon, err := filepath.EvalSymlinks(rawDir); err == nil {
+	if canon, err := paths.EvalSymlinks(rawDir); err == nil {
 		dir = canon
 	}
 	dir = filepath.Clean(dir)
@@ -325,7 +325,7 @@ func runQuickPanelEntry() error {
 	if abs, err := filepath.Abs(svcDir); err == nil {
 		svcDir = abs
 	}
-	if canon, err := filepath.EvalSymlinks(svcDir); err == nil {
+	if canon, err := paths.EvalSymlinks(svcDir); err == nil {
 		svcDir = canon
 	}
 	if filepath.Clean(svcDir) != dir {

@@ -648,7 +648,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 		migrationFailure(jsonMode, errOut, "target_unavailable", "cannot create migration target directory", "unic migrate --help")
 		return 1
 	}
-	target, err = filepath.EvalSymlinks(target)
+	target, err = paths.EvalSymlinks(target)
 	if err != nil {
 		migrationFailure(jsonMode, errOut, "target_unavailable", "cannot resolve migration target", "unic migrate --help")
 		return 1

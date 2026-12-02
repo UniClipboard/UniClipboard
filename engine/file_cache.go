@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -43,7 +44,7 @@ func openFileCache(directory string, st *store.Store) (*fileCache, error) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, err
 	}
-	resolved, err := filepath.EvalSymlinks(dir)
+	resolved, err := paths.EvalSymlinks(dir)
 	if err != nil {
 		return nil, err
 	}

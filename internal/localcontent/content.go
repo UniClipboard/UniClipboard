@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 // pathSource keeps a file where it is: the engine opens it again whenever it
@@ -65,7 +66,7 @@ func Input(s clip.Snapshot) (engine.ContentInput, error) {
 				return in, errUnrepresentable
 			}
 		}
-		canonical, err := filepath.EvalSymlinks(path)
+		canonical, err := paths.EvalSymlinks(path)
 		if err != nil {
 			return in, errUnrepresentable
 		}

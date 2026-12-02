@@ -136,10 +136,10 @@ _unic_completions() {
       COMPREPLY=( $(compgen -W "--name --fresh --json --help" -- "$cur") )
       ;;
     send|s)
-      COMPREPLY=( $(compgen -W "--to -f --png --request-id --json --help" -- "$cur") )
+      COMPREPLY=( $(compgen -W "--to -f --file --text --png --resend --connect-timeout --request-id --json --help" -- "$cur") )
       ;;
     recv|r)
-      COMPREPLY=( $(compgen -W "list show dismiss --json --help" -- "$cur") )
+      COMPREPLY=( $(compgen -W "list show dismiss wait -w --wait --type --from -o --out -c --copy --timeout --json --help" -- "$cur") )
       ;;
   esac
 }

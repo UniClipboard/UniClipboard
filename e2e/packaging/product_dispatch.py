@@ -65,7 +65,13 @@ def gh(args):
         shutil.copytree(work / name, destination, dirs_exist_ok=True)
     elif args[:2] == ["release", "download"]:
         name = args[args.index("--pattern") + 1]
-        shutil.copyfile(work / "cli" / name, destination / name)
+        tag = args[2]
+        source = (
+            work / "desktop-delivery-promote-1/catalogue"
+            if tag.startswith("desktop/")
+            else work / "cli"
+        )
+        shutil.copyfile(source / name, destination / name)
     else:
         raise ValueError("unexpected fixture command: " + str(args))
 
@@ -82,6 +88,20 @@ def job(name, attempt, conclusion, execution):
 
 def assets(work):
     target_dir = work / "desktop-delivery-promote-1/catalogue"
+    target_dir.mkdir(parents=True)
+    windows = []
+    for arch in ("amd64", "arm64"):
+        executable = target_dir / f"fixture-windows-{arch}-setup.exe"
+        executable.write_bytes(arch.encode())
+        windows.append(
+            dict(
+                target=f"windows-{arch}",
+                format="setup.exe",
+                file=executable.name,
+                size=executable.stat().st_size,
+                sha256=hashlib.sha256(executable.read_bytes()).hexdigest(),
+            )
+        )
     digest = save(
         target_dir / "release-manifest.json",
         dict(
@@ -91,6 +111,8 @@ def assets(work):
             source_sha=SOURCE,
             development=False,
             source_clean=True,
+            cli_manifest_sha256="b" * 64,
+            artifacts=windows,
         ),
     )
     save(
@@ -152,6 +174,7 @@ def assets(work):
                 "tag_name": tag,
                 "draft": False,
                 "prerelease": True,
+                "published_at": "2026-01-01T00:00:00Z",
                 "assets": [
                     dict(
                         name=file.name,
@@ -251,6 +274,45 @@ def main():
             results.append(
                 dict(case=name, passed=passed, output=value, stderr=result.stderr)
             )
+        # A publish request on a verified Alpha promotion may render a Windows
+        # package, but must not authorize a Community Repository push.
+        save(work / "scenario.json", dict(branch="main", jobs=[desktop]))
+        result_path = work / "choco.env"
+        output_dir = work / "choco"
+        result = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "tools/release/package_channel.py"),
+                "prepare",
+                "--run-id",
+                "321",
+                "--attempt",
+                "2",
+                "--channel",
+                "chocolatey",
+                "--output",
+                str(output_dir),
+                "--github-output",
+                str(result_path),
+                "--publish",
+            ],
+            env=env,
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            timeout=20,
+        )
+        value = result_path.read_text() if result_path.exists() else ""
+        results.append(
+            dict(
+                case="Chocolatey Alpha remains a preview even with publish requested",
+                passed=result.returncode == 0
+                and {"track=alpha", "publish=false"} <= set(value.splitlines())
+                and (output_dir / "chocolatey/uniclipboard.nuspec").is_file(),
+                output=value,
+                stderr=result.stderr,
+            )
+        )
         # Stop before any remote write and record which preflight the publish
         # script actually invoked for each product.
         fake_python = work / "python3"

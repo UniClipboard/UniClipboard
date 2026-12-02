@@ -1,8 +1,8 @@
 After making any changes to a cask, existing or new, verify:
 
-- [x] The submission is for [a stable version](https://docs.brew.sh/Acceptable-Casks#stable-versions) or [documented exception](https://docs.brew.sh/Acceptable-Casks#but-there-is-no-stable-version).
-- [ ] `brew audit --cask --online <cask>` is error-free.
-- [ ] `brew style --fix <cask>` reports no offenses.
+- [x] The submission follows the [recommended upstream release channel](https://docs.brew.sh/Acceptable-Casks#release-channels-and-versioned-casks).
+- [x] `brew audit --cask --online <cask>` is error-free.
+- [x] `brew style <cask>` reports no offenses.
 
 Additionally, if adding a new cask:
 
@@ -16,4 +16,4 @@ Additionally, if adding a new cask:
 
 - [x] I did not use AI/LLM to create this PR, or I disclosed the tool/model below and reviewed its output, including [`zap` stanza](https://docs.brew.sh/Cask-Cookbook#stanza-zap) paths; every commit has a human author or co-author and I will answer maintainer questions and review comments myself without AI/LLM.
 
-OpenAI Codex assisted with the package release workflow. CI checks the released DMG hashes and runs Homebrew's Cask style check. The maintainer reviewed the Cask and approved the submission.
+OpenAI Codex assisted with the package release workflow. CI checks the released DMG hashes and runs Homebrew style, online audit, and Stable Desktop livecheck on the exact Cask. The maintainer reviewed the Cask and approved the submission.

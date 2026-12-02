@@ -168,12 +168,12 @@ def render(args):
   on_arm do
     sha256 "{arm["sha256"]}"
 
-    url "{arm["url"]}", verified: "github.com/UniClipboard/UniClipboard/"
+    url "{arm["url"]}"
   end
   on_intel do
     sha256 "{intel["sha256"]}"
 
-    url "{intel["url"]}", verified: "github.com/UniClipboard/UniClipboard/"
+    url "{intel["url"]}"
   end
 
   name "{APP_NAME}"
@@ -183,13 +183,17 @@ def render(args):
   livecheck do
     url "https://github.com/UniClipboard/UniClipboard"
     regex(%r{{^desktop/v(\\d+(?:\\.\\d+)+)-build\\.(\\d+)$}}i)
-    strategy :github_latest do |json, regex|
-      match = json["tag_name"]&.match(regex)
-      "#{{match[1]}},#{{match[2]}}" if match
+    strategy :github_releases do |json, regex|
+      json.filter_map do |release|
+        next if release["draft"] != false || release["prerelease"] != false
+
+        match = release["tag_name"]&.match(regex)
+        "#{{match[1]}},#{{match[2]}}" if match
+      end
     end
   end
 
-  depends_on macos: ">= :ventura"
+  depends_on macos: :ventura
 
   app "UniClipboard.app"
 

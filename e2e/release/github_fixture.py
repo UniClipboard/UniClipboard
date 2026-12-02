@@ -23,7 +23,22 @@ def missing():
 
 
 if args[0] == "api":
-    if "--method" in args:
+    if args[1] == "graphql":
+        request = json.loads(Path(option("--input")).read_text())
+        assert request["variables"] == {
+            "owner": "UniClipboard",
+            "name": "UniClipboard",
+            "cursor": None,
+        }
+        release = state.get("release")
+        nodes = (
+            [{"tagName": release["tag_name"], "databaseId": release["id"]}]
+            if release
+            else []
+        )
+        releases = {"nodes": nodes, "pageInfo": {"hasNextPage": False}}
+        print(json.dumps({"data": {"repository": {"releases": releases}}}))
+    elif "--method" in args:
         assert option("--method") == "POST"
         fields = dict(
             value.split("=", 1) for value in args if value.startswith(("ref=", "sha="))
@@ -36,11 +51,19 @@ if args[0] == "api":
         print(json.dumps({"object": state["tag"]}))
     elif "/releases?" in args[1]:
         page = args[1].rsplit("page=", 1)[1] if "page=" in args[1] else "1"
-        releases = [state["release"]] if page == "1" and state.get("release") else []
+        release = state.get("release")
+        releases = (
+            [release] if page == "1" and release and not release["draft"] else []
+        )
         print(json.dumps(releases))
     elif "/releases/tags/" in args[1]:
         release = state.get("release")
         if not release or release.get("draft"):
+            missing()
+        print(json.dumps(release))
+    elif "/releases/" in args[1]:
+        release = state.get("release")
+        if not release or args[1].rsplit("/", 1)[1] != str(release["id"]):
             missing()
         print(json.dumps(release))
     else:

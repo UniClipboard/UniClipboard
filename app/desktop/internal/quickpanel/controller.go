@@ -10,6 +10,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 var (
@@ -65,10 +66,17 @@ type Options struct {
 		Apply(context.Context, *api.Client, string, bool) (string, error)
 		Matches(string) bool
 	}
-	Platform Platform
-	Dispatch func(func())
-	Visible  func(bool)
-	Changed  func()
+	Platform  Platform
+	Dispatch  func(func())
+	Visible   func(bool)
+	Changed   func()
+	Telemetry func(observability.QuickPanelSample)
+}
+type actionTelemetry struct {
+	kind             string
+	startedAt        time.Time
+	focusReturnStart time.Time
+	done             bool
 }
 type Controller struct {
 	captureErr           error
@@ -76,6 +84,7 @@ type Controller struct {
 	target               Target
 	generation           uint64
 	cancel               context.CancelFunc
+	activeAction         *actionTelemetry
 	Busy, CanPaste, Sent bool
 	TargetName, Message  string
 }
@@ -91,11 +100,90 @@ func (c *Controller) visible(v bool) {
 		c.options.Visible(v)
 	}
 }
+func (c *Controller) emit(s observability.QuickPanelSample) {
+	if c.options.Telemetry != nil {
+		c.options.Telemetry(s)
+	}
+}
+func actionKind(plain, paste, keep bool) string {
+	if !paste {
+		return "copy"
+	}
+	if plain {
+		return "plain_paste"
+	}
+	if keep {
+		return "paste_keep_open"
+	}
+	return "paste"
+}
+func actionSuccessResult(kind string) string {
+	if kind == "copy" || kind == "plugin_action" {
+		return "succeeded"
+	}
+	return "dispatched"
+}
+func actionErrorTelemetry(err error) (result, reason string) {
+	if errors.Is(err, context.Canceled) {
+		return "cancelled", "none"
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return "failed", "timeout"
+	}
+	if errors.Is(err, ErrBusy) {
+		return "failed", "busy"
+	}
+	code := FailureCode(err)
+	if code == "" {
+		code = "internal"
+	}
+	return "failed", code
+}
+func (c *Controller) finishActionTelemetry(err error) {
+	at := c.activeAction
+	if at == nil || at.done {
+		return
+	}
+	at.done = true
+	c.activeAction = nil
+	result := actionSuccessResult(at.kind)
+	reason := "none"
+	if err != nil {
+		result, reason = actionErrorTelemetry(err)
+	}
+	totalSec := time.Since(at.startedAt).Seconds()
+	if !at.focusReturnStart.IsZero() {
+		frSec := time.Since(at.focusReturnStart).Seconds()
+		c.emit(observability.QuickPanelSample{
+			Event:           "action_duration",
+			Kind:            at.kind,
+			Stage:           "focus_return",
+			Result:          result,
+			DurationSeconds: &frSec,
+		})
+	}
+	c.emit(observability.QuickPanelSample{
+		Event:           "action_duration",
+		Kind:            at.kind,
+		Stage:           "total",
+		Result:          result,
+		DurationSeconds: &totalSec,
+	})
+	c.emit(observability.QuickPanelSample{
+		Event:  "action_result",
+		Kind:   at.kind,
+		Result: result,
+		Reason: reason,
+	})
+}
 func (c *Controller) invalidate() {
 	c.generation++
 	if c.cancel != nil {
 		c.cancel()
 		c.cancel = nil
+	}
+	if c.activeAction != nil && !c.activeAction.done {
+		c.finishActionTelemetry(context.Canceled)
 	}
 	c.Busy = false
 	c.Sent = false
@@ -140,10 +228,13 @@ func (c *Controller) Dismiss(restore bool) {
 	c.changed()
 }
 func (c *Controller) Start(id string, plain, paste, keep bool) error {
+	kind := actionKind(plain, paste, keep)
 	if c.Busy {
+		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: "failed", Reason: "busy"})
 		return ErrBusy
 	}
 	if id == "" {
+		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: "failed", Reason: "target"})
 		return ErrTarget
 	}
 	c.Sent = false
@@ -155,11 +246,15 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 				err = ErrTarget
 			}
 			c.Message = message(err)
+			result, reason := actionErrorTelemetry(err)
+			c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
 			c.changed()
 			return err
 		}
 		if err := c.options.Platform.Check(c.target); err != nil {
 			c.Message = message(err)
+			result, reason := actionErrorTelemetry(err)
+			c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
 			c.changed()
 			return err
 		}
@@ -173,6 +268,7 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 	}
 	ctx, cancel := context.WithTimeout(c.options.Context, timeout)
 	c.cancel = cancel
+	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
 	c.Busy = true
 	c.changed()
 	go func() {
@@ -181,12 +277,26 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 			err  error
 		)
 		if paste && hasPreparer {
+			prepStart := time.Now()
 			err = preparer.PreparePaste(ctx)
+			prepSec := time.Since(prepStart).Seconds()
+			res := actionSuccessResult(kind)
+			if err != nil {
+				res, _ = actionErrorTelemetry(err)
+			}
+			c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "prepare", Result: res, DurationSeconds: &prepSec})
 		}
 		if err == nil {
+			applyStart := time.Now()
 			applyCtx, applyCancel := context.WithTimeout(ctx, 10*time.Second)
 			mark, err = c.options.Clipboard.Apply(applyCtx, c.options.Client, id, plain)
 			applyCancel()
+			applySec := time.Since(applyStart).Seconds()
+			res := actionSuccessResult(kind)
+			if err != nil {
+				res, _ = actionErrorTelemetry(err)
+			}
+			c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "apply", Result: res, DurationSeconds: &applySec})
 		}
 		c.options.Dispatch(func() {
 			if generation != c.generation || ctx.Err() != nil {
@@ -221,6 +331,9 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 			}
 			if activateFirst {
 				c.visible(false)
+			}
+			if c.activeAction != nil {
+				c.activeAction.focusReturnStart = time.Now()
 			}
 			c.await(generation, mark, time.Now().Add(time.Second), keep)
 		})
@@ -284,6 +397,7 @@ func (c *Controller) finish(err error, sent bool) {
 		c.cancel()
 		c.cancel = nil
 	}
+	c.finishActionTelemetry(err)
 	c.Busy = false
 	c.Sent = sent
 	if err != nil {

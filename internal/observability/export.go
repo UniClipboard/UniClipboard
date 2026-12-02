@@ -41,6 +41,7 @@ type metricRecord struct {
 	resource          *ResourceSample
 	power             *PowerSample
 	metrickit         *MetricKitReport
+	quickPanel        *QuickPanelSample
 }
 
 func (g *generation) record(r metricRecord) {
@@ -61,6 +62,9 @@ func (g *generation) record(r metricRecord) {
 	}
 	if r.metrickit != nil {
 		g.recordMetricKit(*r.metrickit)
+	}
+	if r.quickPanel != nil {
+		g.recordQuickPanel(*r.quickPanel)
 	}
 }
 

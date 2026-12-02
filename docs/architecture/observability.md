@@ -36,6 +36,8 @@ paths:
   - internal/localapi/diagnostics.go
   - app/service/internal/server/diagnostics.go
   - app/desktop/internal/resourcereport
+  - app/desktop/internal/quickpanelreport
+  - app/desktop/internal/desktopui/quick_panel_telemetry.go
   - app/desktop/cmd/unic-desktop/roles.go
   - app/desktop/cmd/unic-desktop/roles_native.go
   - app/desktop/cmd/unic-desktop/gui.go
@@ -57,6 +59,7 @@ paths:
   - e2e/tracecloud
   - e2e/cli/observability_e2e_test.go
   - e2e/cli/resource_observability_e2e_test.go
+  - e2e/cli/quick_panel_observability_e2e_test.go
   - e2e/cli/sync_observability_e2e_test.go
   - e2e/syncpath
   - bindings/mobile/diagnostics.go
@@ -207,6 +210,24 @@ See section 12 of the [observability contract](../contracts/observability-contra
 ## Foreground startup performance
 
 Desktop and mobile measure a foreground launch through the first history-ready view. Startup metrics share the OTLP worker and its existing metrics preferences. `unicd` drains Desktop measurements, and the mobile Engine drains mobile measurements. A small private journal preserves slow and terminal outcomes while the exporter is unavailable. A subsequent foreground launch can recover an interrupted attempt after its owner exits. The aggregation exposes per-release and per-platform startup distributions and 30-second phase counts. Full Desktop preparation details remain in local diagnostic logs. See the [startup metrics specification](../contracts/observability-contract.md#15-foreground-startup-metrics).
+
+## Quick Panel interaction telemetry
+
+The activator passes elapsed monotonic time to the Quick Panel role over
+private desktop IPC. The panel adds its own elapsed monotonic time to measure
+the first visible view composition, the first composition with native window
+focus, and the first history result applied to the view. These milestones omit shortcut delivery
+before activation handling, IPC transit, display presentation, and verification
+that the first keystroke reaches the search field.
+
+A bounded asynchronous reporter sends fixed-schema samples to `unicd`, the
+sole desktop OTLP exporter. It uses the existing metrics switches and disable
+barrier. Samples cover activation, action dispatch, sessions, search, and preview
+readiness. The corresponding `desktop.quick_panel` debug records stay local.
+Native timing acceptance on macOS, Windows, and Linux remains open. Remote
+enablement is subject to the fleet-wide billing limits in the
+[observability contract](../contracts/observability-contract.md#11-telemetry-billing-safeguards).
+See the [Quick Panel metrics specification](../contracts/observability-contract.md#16-quick-panel-latency-and-reliability-telemetry).
 
 ## Product analytics
 

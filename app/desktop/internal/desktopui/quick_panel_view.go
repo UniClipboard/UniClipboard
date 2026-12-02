@@ -195,6 +195,15 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 	if !p.previewDue.IsZero() {
 		c.After(max(time.Millisecond, p.previewDue.Sub(c.Now())))
 	}
+	if p.visible && p.telemetry != nil {
+		focused := false
+		if win != nil {
+			focused = win.IsFocused()
+		} else if p.nativeFocused != nil {
+			focused = p.nativeFocused()
+		}
+		p.telemetry.onFrame(focused, strings.TrimSpace(p.query) != "", p.favoriteOnly || p.kind != "" || len(p.chips) > 0)
+	}
 }
 func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette) {
 	qpSlow := p.live != nil && p.live.d.live.showForegroundLoading()
@@ -934,7 +943,13 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 		}
 		if p.menu == "" && p.quickHasImagePreview(*e) {
 			p.imagePreview(c, k, a, *e)
+			if p.quickImageAvailable(*e) {
+				p.telemetry.onPreviewReady(e.id)
+			}
 			return
+		}
+		if p.menu == "" {
+			p.telemetry.onPreviewReady(e.id)
 		}
 		title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
 		if p.menu != "" {

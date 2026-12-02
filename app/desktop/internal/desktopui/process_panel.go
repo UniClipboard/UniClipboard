@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 // PanelClipboard delegates application to the single adapter owner.
@@ -29,6 +30,7 @@ type ProcessPanel struct {
 	settings           func() config.Config
 	root               func(string)
 	onVisibility       func(bool)
+	telemetry          func(observability.QuickPanelSample)
 	state              *quickPanelState
 	window             *mygo.Window
 	resume             panelResume
@@ -81,6 +83,9 @@ func (p *ProcessPanel) SetProfileDir(dir string) {
 func (p *ProcessPanel) SetVisibilityCallback(fn func(bool)) {
 	p.onVisibility = fn
 }
+func (p *ProcessPanel) SetTelemetryCallback(fn func(observability.QuickPanelSample)) {
+	p.telemetry = fn
+}
 func (p *ProcessPanel) Visible() bool {
 	return p.state != nil && p.state.visible && p.window != nil && p.window.IsVisible()
 }
@@ -112,14 +117,32 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	return q
 }
 func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favorites bool) {
+	p.OpenWithTelemetry(target, captureError, favorites, OpenTelemetryMeta{})
+}
+func (p *ProcessPanel) OpenWithTelemetry(target quickpanel.Target, captureError string, favorites bool, meta OpenTelemetryMeta) {
 	if p.Visible() {
 		if favorites {
 			p.FilterFavorites()
 		}
 		p.Focus()
+		if p.telemetry != nil && meta.Trigger != "" {
+			action := meta.Action
+			if action == "" {
+				action = "open"
+			}
+			p.telemetry(observability.QuickPanelSample{
+				Event:   "open_attempt",
+				Trigger: meta.Trigger,
+				Warmth:  "already_visible",
+				Action:  action,
+				Result:  "succeeded",
+				Code:    "none",
+			})
+		}
 		return
 	}
 	if p.state != nil {
+		p.state.telemetry.setOutcome("superseded")
 		p.release(p.state, true)
 	}
 	p.native.target = target
@@ -128,6 +151,7 @@ func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favor
 		p.native.captureError = quickpanel.FailureFromCode(captureError)
 	}
 	q := p.newOpenState(favorites)
+	q.telemetry = newQPTelemetry(p.telemetry, meta)
 	p.state = q
 	show := func(visible bool) {
 		if p.state != q {
@@ -163,15 +187,46 @@ func (p *ProcessPanel) Open(target quickpanel.Target, captureError string, favor
 			}
 		})
 	}
-	q.live.system = quickpanel.New(quickpanel.Options{Context: q.live.d.live.ctx, Client: p.client, Clipboard: p.clipboard, Platform: p.native, Dispatch: mygo.RunOnMain, Visible: show, Changed: changed})
+	actionTelemetryFn := func(s observability.QuickPanelSample) {
+		if s.Event == "action_result" {
+			switch {
+			case s.Result == "dispatched":
+				q.telemetry.setOutcome("pasted")
+			case s.Result == "succeeded" && s.Kind == "copy":
+				q.telemetry.setOutcome("copied")
+			case s.Result == "succeeded" && s.Kind == "plugin_action":
+				q.telemetry.setOutcome("plugin_action")
+			case s.Result == "failed":
+				q.telemetry.setOutcome("failed")
+			}
+		}
+		if p.telemetry != nil {
+			p.telemetry(s)
+		}
+	}
+	q.live.system = quickpanel.New(quickpanel.Options{
+		Context:   q.live.d.live.ctx,
+		Client:    p.client,
+		Clipboard: p.clipboard,
+		Platform:  p.native,
+		Dispatch:  mygo.RunOnMain,
+		Visible:   show,
+		Changed:   changed,
+		Telemetry: actionTelemetryFn,
+	})
 	q.live.system.Open()
+	placeStart := time.Now()
 	pos := p.resolvePanelPosition(q, target)
+	q.telemetry.recordPlacement(time.Since(placeStart), q.live.d.live.config.Config.Desktop.QuickPanelPositionOrDefault())
 	// The first-page read runs while the native window is being created.
+	q.telemetry.markHistoryLoadStart()
 	q.live.d.live.loadHistory(q.live.d, false)
+	winStart := time.Now()
 	p.window = openQuickWindow(q, pos, func() { p.release(q, false) })
 	p.window.Show()
 	p.window.Focus()
 	p.window.Invalidate()
+	q.telemetry.recordWindowCreate(time.Since(winStart))
 }
 
 func (p *ProcessPanel) resolvePanelPosition(q *quickPanelState, target quickpanel.Target) *mygo.Point {
@@ -216,7 +271,11 @@ func (p *ProcessPanel) FilterFavorites() {
 	}
 }
 func (p *ProcessPanel) Hide() {
+	p.HideWithOutcome("dismissed_toggle")
+}
+func (p *ProcessPanel) HideWithOutcome(outcome string) {
 	if p.state != nil {
+		p.state.telemetry.setOutcome(outcome)
 		p.state.live.system.Dismiss(true)
 	}
 }
@@ -235,6 +294,9 @@ func (p *ProcessPanel) Close() {
 func (p *ProcessPanel) release(q *quickPanelState, destroy bool) {
 	if p.state != q {
 		return
+	}
+	if q.telemetry != nil {
+		q.telemetry.closeSession("dismissed_escape")
 	}
 	if p.onVisibility != nil {
 		p.onVisibility(false)

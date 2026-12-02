@@ -55,6 +55,29 @@ func diagnosticRoutes(mux *http.ServeMux, b api.Backend) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /v1/diagnostics/quick-panel-sample", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, 1025))
+		if err != nil || len(body) == 0 || len(body) > 1024 {
+			fail(w, 400, "invalid_argument")
+			return
+		}
+		sample, err := decodeQuickPanelSample(body)
+		if err != nil {
+			fail(w, 400, "invalid_argument")
+			return
+		}
+		if err := controller.RecordDesktopQuickPanelSample(sample); err != nil {
+			status := 400
+			reason := "invalid_argument"
+			if err.Error() == "unavailable" {
+				status = 503
+				reason = "unavailable"
+			}
+			fail(w, status, reason)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("PUT /v1/diagnostics/log-level", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
 		if err != nil || len(body) > 4096 {
@@ -243,6 +266,126 @@ func decodeResourceSample(b []byte) (observability.ResourceSample, error) {
 	}
 	if !seen["process_role"] || !seen["app_state"] || !seen["window_seconds"] || !seen["cpu_seconds"] {
 		return observability.ResourceSample{}, errors.New("missing required field")
+	}
+	return s, nil
+}
+
+func decodeQuickPanelSample(b []byte) (observability.QuickPanelSample, error) {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	t, err := dec.Token()
+	if err != nil || t != json.Delim('{') {
+		return observability.QuickPanelSample{}, errors.New("object required")
+	}
+	seen := map[string]bool{}
+	var s observability.QuickPanelSample
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return observability.QuickPanelSample{}, err
+		}
+		k, ok := t.(string)
+		if !ok || seen[k] {
+			return observability.QuickPanelSample{}, errors.New("invalid or duplicate field")
+		}
+		seen[k] = true
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			return observability.QuickPanelSample{}, err
+		}
+		if string(raw) == "null" {
+			return observability.QuickPanelSample{}, errors.New("null field")
+		}
+		switch k {
+		case "event":
+			if err := json.Unmarshal(raw, &s.Event); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "trigger":
+			if err := json.Unmarshal(raw, &s.Trigger); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "warmth":
+			if err := json.Unmarshal(raw, &s.Warmth); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "action":
+			if err := json.Unmarshal(raw, &s.Action); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "milestone":
+			if err := json.Unmarshal(raw, &s.Milestone); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "stage":
+			if err := json.Unmarshal(raw, &s.Stage); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "kind":
+			if err := json.Unmarshal(raw, &s.Kind); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "result":
+			if err := json.Unmarshal(raw, &s.Result); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "code":
+			if err := json.Unmarshal(raw, &s.Code); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "reason":
+			if err := json.Unmarshal(raw, &s.Reason); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "outcome":
+			if err := json.Unmarshal(raw, &s.Outcome); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "mode":
+			if err := json.Unmarshal(raw, &s.Mode); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "content_kind":
+			if err := json.Unmarshal(raw, &s.ContentKind); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "used_search":
+			var v bool
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+			s.UsedSearch = &v
+		case "used_filter":
+			var v bool
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+			s.UsedFilter = &v
+		case "duration_seconds":
+			var v float64
+			if err := json.Unmarshal(raw, &v); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+			s.DurationSeconds = &v
+		case "placement_mode":
+			if err := json.Unmarshal(raw, &s.PlacementMode); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		case "placement_fallback":
+			if err := json.Unmarshal(raw, &s.PlacementFallback); err != nil {
+				return observability.QuickPanelSample{}, err
+			}
+		default:
+			return observability.QuickPanelSample{}, errors.New("unknown field")
+		}
+	}
+	if _, err := dec.Token(); err != nil {
+		return observability.QuickPanelSample{}, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return observability.QuickPanelSample{}, errors.New("trailing input")
+	}
+	if !seen["event"] {
+		return observability.QuickPanelSample{}, errors.New("missing event")
 	}
 	return s, nil
 }

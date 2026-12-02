@@ -204,6 +204,8 @@ run outside the keyboard hook callback and include no key data.
 `panel_open` records whether the panel reached its visible state after opening.
 These phases describe local state and do not report foreground ownership.
 
+Quick Panel emits `desktop.quick_panel` at local `DEBUG` level to the bounded local log queue (excluded from remote OTLP logs). Each record contains fixed categorical fields (`event`, optional `trigger`/`warmth`/`action`/`milestone`/`stage`/`kind`/`result`/`code`/`reason`/`outcome`/`mode`/`content_kind`/`placement_mode`/`placement_fallback` and non-negative integer `duration_ms`). No target application identity, window title, PID, shortcut text, search query, filter text, clipboard content, path, portal restore token, or raw error enters the record.
+
 The built-in peer-session backend emits `sync.connection` at local DEBUG level.
 It uses the bounded local log queue even when telemetry is disabled. The remote log bridge excludes this event and its fields.
 Each entry includes `phase`, `direction`, `result`, `reason`, and a non-negative integer `duration_ms`.
@@ -873,3 +875,49 @@ Desktop and Android/iOS main-app launches contribute one terminal startup sample
 Common dimensions are `product` (`desktop`, `mobile`), validated `product_version`, `launch_kind`, and `service_state`. Resource attributes supply OS and architecture. Platform phases are `tray`, `service`, `window`, `history` on Desktop and `native`, `engine`, `history` on mobile. Terminal results are `succeeded`, `failed`, `cancelled`, and `interrupted`. A recovered interruption contributes a count with an unknown duration. A slow count is independent of the terminal sample and does not cancel startup. Histogram bounds in seconds are `0.025, 0.05, 0.1, 0.25, 0.5, 1, 1.5, 2, 3, 5, 10, 20, 30, 60, 120, 300`. Use successful total histograms for latency percentiles. Measure the share of finished launches exceeding the threshold from histogram buckets and use the slow counter to identify phases of launches that have reached the threshold, including still-running attempts.
 
 Telemetry follows the existing metrics settings. Desktop `unicd` and the mobile Engine own export. Foreground lifecycle callbacks update in-memory state. A private asynchronous journal holds up to 32 attempts per profile and product for up to 24 hours. On the next launch, an abandoned pending record can be reported as interrupted when its owning process has released its lease. Turning metrics off invalidates pending records and cancels the active metrics generation. Delivery uses the existing best-effort metrics export policy. The journal uses a local-only slot name and contains no account, device, installation, path, history, raw error data, or user content. No startup identifier enters OTLP. The `desktop.startup` diagnostic log remains a separate local signal.
+
+## 16. Quick Panel latency and reliability telemetry
+
+Quick Panel metrics share instrumentation scope `unic.observability` (version `1`), the 1024-series cardinality cap per instrument, no exemplars, the 4-key Resource allowlist (`service.name`, `service.version`, `os.type`, `host.arch`), PostHog `/i` Delta temporality, pathless Collector Cumulative temporality, and the existing 60-second metrics collection and export cadence. No OTel dependencies enter public `engine/` or `unic-desktop`.
+
+### 16.1 Control, transport and clock semantics
+
+- `unicd` remains the sole desktop OTLP exporter (`service.name=unicd`). `quick_panel` submits bounded (`<= 1 KiB`) flat JSON samples over the owner-only local socket route `POST /v1/diagnostics/quick-panel-sample` through a bounded nonblocking queue (64 records) only while `telemetry.enabled && telemetry.metrics.enabled` is true.
+- Disabling metrics immediately cancels in-flight IPC and discards queued samples on `quick_panel`, and `unicd` enforces its existing metrics generation disable barrier. `unicd --cli-temporary` discards Quick Panel samples without recording or exporting them.
+- Invalid records return HTTP `400` (`invalid_argument`) and create no new label series. Records that reach the controller but fail its validation increment `unic.observability.dropped` (`signal=metrics`, `reason=invalid_record`). The HTTP handler rejects invalid JSON and oversized payloads before the controller.
+- Cross-process activation latency is stitched from per-process monotonic durations. The tray or standalone launcher times its activation work before IPC (`pre_ipc_ns`, plus `target_capture_ns` and `process_launch_ns`). The panel adds elapsed time after activation receipt. The timing excludes OS shortcut delivery, queueing before activation handling, local socket transit, and native display presentation.
+- `first_frame` records the first visible view composition. `input_ready` records the first composition that observes native panel-window focus. The search field requests autofocus, and delivery of the first keystroke remains a native acceptance check. `history_ready` records when the first history result is applied to the view, independently of native window focus or display presentation.
+- Paste outcomes report `dispatched` (OS acknowledgement of synthetic paste dispatch) and finite `quickpanel.FailureCode` failure reasons; telemetry never claims target-application insertion success and adds no PostHog product events or OTLP traces.
+
+### 16.2 Instrument catalog
+
+Interactive latency histograms (`open.duration`, `open.stage.duration`, `action.duration`, `search.duration`, `preview.duration`) use explicit boundaries in seconds: `0.005, 0.01, 0.02, 0.035, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.5, 0.75, 1, 2, 5, 10`. Session duration uses `0.25, 0.5, 1, 2, 5, 10, 20, 30, 60, 120, 300`.
+
+| Instrument | Type | Unit | Allowed labels | Measurement and boundaries |
+|---|---|---|---|---|
+| `unic.quick_panel.open.attempts` | Counter | `{attempt}` | `trigger`, `warmth`, `action`, `result`, `code` | Terminal count for instrumented view openings. Activations of a visible panel and failures before the panel creates its telemetry state are outside this count. |
+| `unic.quick_panel.open.duration` | Histogram | `s` | `milestone`, `trigger`, `warmth` | End-to-end stitched monotonic duration to `first_frame`, `input_ready`, and `history_ready` |
+| `unic.quick_panel.open.stage.duration` | Histogram | `s` | `stage`, `warmth` | Individual stage durations (`target_capture`, `process_launch`, `main_dispatch`, `placement`, `window_create`, `first_frame`, `focus_wait`, `history_load`); stages can overlap and must not be summed as end-to-end latency |
+| `unic.quick_panel.open.slow` | Counter | `{attempt}` | `stage`, `warmth` | Active stage if the attempt remains pending 1 second after the panel creates its telemetry state |
+| `unic.quick_panel.action.results` | Counter | `{action}` | `kind`, `result`, `reason` | Terminal outcome for `paste`, `plain_paste`, `paste_keep_open`, `copy`, and `plugin_action` |
+| `unic.quick_panel.action.duration` | Histogram | `s` | `kind`, `stage`, `result` | Duration of `prepare`, `apply`, `focus_return`, and `total` action stages |
+| `unic.quick_panel.sessions` | Counter | `{session}` | `outcome`, `used_search`, `used_filter` | Terminal summary per panel open-to-dismiss session |
+| `unic.quick_panel.session.duration` | Histogram | `s` | `outcome` | Panel visible-to-dismiss duration |
+| `unic.quick_panel.search.duration` | Histogram | `s` | `mode`, `result` | Search latency for `local_filter` and `remote_query` |
+| `unic.quick_panel.preview.duration` | Histogram | `s` | `content_kind`, `result` | Preview readiness latency by diagnostic `content_kind` |
+
+Enumerations:
+- `trigger`: `hotkey` | `double_tap` | `cli` | `tray_menu` | `main_window` | `keep_open`
+- `warmth`: `warm` | `cold` | `already_visible`
+- `action`: `open` | `toggle` | `favorites`
+- `milestone`: `first_frame` | `input_ready` | `history_ready`
+- `stage` (open): `target_capture` | `process_launch` | `main_dispatch` | `placement` | `window_create` | `first_frame` | `focus_wait` | `history_load`
+- `result` (open / search / preview): `succeeded` | `failed` | `cancelled`
+- `code`: `none` | `service_unavailable` | `admission_rejected` | `launch_failed` | `ipc_failed` | `window_failed` | `history_failed` | `timeout` | `internal`
+- `kind`: `paste` | `plain_paste` | `paste_keep_open` | `copy` | `plugin_action`
+- `stage` (action): `prepare` | `apply` | `focus_return` | `total`
+- `result` (action): `dispatched` | `succeeded` | `failed` | `cancelled`
+- `reason`: `none` | `target` | `permission` | `protected` | `focus` | `plain` | `clipboard` | `input` | `unsupported` | `busy` | `timeout` | `internal`
+- `outcome`: `pasted` | `copied` | `plugin_action` | `dismissed_escape` | `dismissed_blur` | `dismissed_toggle` | `superseded` | `failed`
+- `mode`: `local_filter` | `remote_query`
+- `content_kind`: `text` | `image` | `files` | `mixed` | `unknown`

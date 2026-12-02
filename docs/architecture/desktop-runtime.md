@@ -554,6 +554,9 @@ The activator (either the tray or the public `unic-desktop --quick-panel` entry)
 
 Normal Desktop startup prepares the panel role asynchronously after the service and tray integration are ready. The standby role keeps its IPC endpoint, event loop and settings watcher. Each activation creates a new history view and begins its first-page read before native window creation. The view publishes the first page before fetching supplementary settings, tags and device metadata. The flyout is created on demand. After a completed dismissal, the role cancels the view context and destroys both windows without clearing the system clipboard, leaving applied clipboard contents owned by the daemon or the OS. A local Linux explicit copy can retain its selection source in the windowless panel until ownership ends. It clears the previous view's binding and projected rows after teardown. Paste temporarily hides the windows while the controller completes native focus checks and any guarded reopen. The next opening reads fresh history. See the [standby acceptance plan](../exec/quick-panel-idle-research.md).
 
+The panel submits bounded interaction measurements to the current profile's
+`unicd`. See [Quick Panel interaction telemetry](observability.md#quick-panel-interaction-telemetry).
+
 Settings > Shortcuts records one or two key combinations and groups actions by
 where they run. Window navigation, history actions and quick-panel actions read
 the current profile preferences. The tray registers system-wide bindings and

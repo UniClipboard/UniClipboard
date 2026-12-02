@@ -25,3 +25,6 @@ func (c *Client) Telemetry(ctx context.Context) (v observability.TelemetryState,
 func (c *Client) SendResourceSample(ctx context.Context, sample observability.ResourceSample) error {
 	return c.do(ctx, "POST", "/v1/diagnostics/resource-sample", sample, nil)
 }
+func (c *Client) SendQuickPanelSample(ctx context.Context, sample observability.QuickPanelSample) error {
+	return c.do(ctx, "POST", "/v1/diagnostics/quick-panel-sample", sample, nil)
+}

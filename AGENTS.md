@@ -72,6 +72,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 | [0039](docs/decisions/proposed/0039-pairing-fingerprint-visualization.md) | Pairing fingerprint visualization | Draft. Six pixel-cat features help users spot mismatches. QR and text verification compare the complete fingerprint. |
 | [0040](docs/decisions/proposed/0040-hybrid-handoff-and-receipt-latency.md) | Hybrid handoff and receipt latency | Implemented (core `-race` tests passed; real-machine timing acceptance pending). Qualifies P2P with verified chunk progress (`CapRelayChunkAck` / `relay_chunk_ack`) before switching an active Relay transfer and queues the receive receipt before Relay cleanup. |
 | [0042](docs/decisions/proposed/0042-bounded-p2p-relay-hedging.md) | Bounded P2P and Relay hedging | Phase 1 implements bounded Relay hedging for short text and small images and releases unused Relay quota. Local process acceptance passed. Phase 2 proposes P2P-to-Relay continuation from verified chunks. |
+| [0043](docs/decisions/proposed/0043-quick-panel-telemetry.md) | Quick Panel interaction latency and reliability telemetry | Implemented through the sole `unicd` OTLP exporter. Real-process OTLP/HTTP acceptance passed. Native focus and display timing remain open. See the [execution receipt](docs/exec/0043-quick-panel-telemetry.md). |
 
 ### 接口契约（`docs/contracts/`）
 

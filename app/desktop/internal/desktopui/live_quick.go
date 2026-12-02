@@ -142,6 +142,8 @@ func (q *quickLive) poll(p *quickPanelState) {
 			p.anchor = ui.Rect{}
 		}
 		if resultsChanged {
+			p.telemetry.onHistoryReady(false)
+			p.telemetry.onSearchEnd("succeeded")
 			p.hovered = -1
 			p.schedulePreview()
 		}

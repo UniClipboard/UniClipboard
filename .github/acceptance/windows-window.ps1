@@ -26,9 +26,9 @@ public static class WindowBounds {
   [DllImport("user32.dll")]
   public static extern bool SetProcessDpiAwarenessContext(IntPtr value);
   [DllImport("user32.dll")]
-  public static extern bool SetCursorPos(int x, int y);
+  public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")]
-  public static extern void mouse_event(uint flags, uint x, uint y, uint data, UIntPtr extra);
+  public static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
 }
 "@
 [void][WindowBounds]::SetProcessDpiAwarenessContext([IntPtr]::new(-4))
@@ -44,9 +44,14 @@ $width = $bounds.Right - $bounds.Left
 $height = $bounds.Bottom - $bounds.Top
 if ($width -lt 450 -or $height -lt 300) { throw 'Native window is too small.' }
 if ($Action -eq 'settings') {
-  [void][WindowBounds]::SetCursorPos($bounds.Left + [int]($width * 0.10), $bounds.Bottom - [int]($height * 0.045))
-  [WindowBounds]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero)
-  [WindowBounds]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  if ([WindowBounds]::GetForegroundWindow() -ne $handle) { throw 'Cannot focus the native window for Ctrl+Comma.' }
+  [WindowBounds]::keybd_event(0x11, 0, 0, [UIntPtr]::Zero)
+  try {
+    [WindowBounds]::keybd_event(0xBC, 0, 0, [UIntPtr]::Zero)
+    [WindowBounds]::keybd_event(0xBC, 0, 2, [UIntPtr]::Zero)
+  } finally {
+    [WindowBounds]::keybd_event(0x11, 0, 2, [UIntPtr]::Zero)
+  }
   Start-Sleep -Milliseconds 1200
 }
 $bitmap = [Drawing.Bitmap]::new($width, $height)

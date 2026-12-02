@@ -971,6 +971,42 @@
     "pt-BR": "Enviar para…",
     "ru": "Отправить…"
   },
+  "发给 ": {
+    "en": "Send to ",
+    "ja": "送信: ",
+    "pt-BR": "Enviar para ",
+    "ru": "На "
+  },
+  "在线设备": {
+    "en": "Online devices",
+    "ja": "オンラインデバイス",
+    "pt-BR": "Dispositivos online",
+    "ru": "Устройства в сети"
+  },
+  "离线设备": {
+    "en": "Offline devices",
+    "ja": "オフラインデバイス",
+    "pt-BR": "Dispositivos offline",
+    "ru": "Устройства не в сети"
+  },
+  "最近": {
+    "en": "Recent",
+    "ja": "最近",
+    "pt-BR": "Recente",
+    "ru": "Недавнее"
+  },
+  "更多动作": {
+    "en": "More actions",
+    "ja": "その他のアクション",
+    "pt-BR": "Mais ações",
+    "ru": "Другие действия"
+  },
+  "中转待取": {
+    "en": "Relay",
+    "ja": "リレー待機",
+    "pt-BR": "Relay",
+    "ru": "Ретрансляция"
+  },
   "发送到设备": {
     "en": "Send to device",
     "ja": "デバイスに送信",

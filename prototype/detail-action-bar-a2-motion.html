@@ -1,0 +1,1418 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 方案 A2（品牌强调玻璃）2D 弹簧变形与多设备适配原型</title>
+<!--
+  BoardUI v2 Motion Prototype — Adopted Proposal A2 (Accent Glass Morphing Pill)
+  Adaptive Multi-Device Architecture:
+    - <= 3 devices: 1D horizontal spring morph (44px pill)
+    - 4..10+ devices: 2D spring morph (width + height + border-radius) into a unified
+      searchable, keyboard-navigable device panel with Online/Offline grouping,
+      bounded scroll viewport, and sticky "Send to all online" footer.
+    - Selecting a device smoothly collapses 2D back into the 44px progress pill!
+-->
+<style>
+:root {
+  /* Light Theme — BoardUI v2 */
+  --bg-page: #f2f2f5;
+  --bg-window: #ffffff;
+  --bg-pane: #f9f9fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: rgba(10, 10, 14, 0.048);
+  --bg-subtle-hover: rgba(10, 10, 14, 0.088);
+  --bg-code: #141418;
+
+  --dock-bg: rgba(255, 255, 255, 0.90);
+  --dock-bg-solid: #ffffff;
+  --dock-border: rgba(10, 10, 14, 0.10);
+  --dock-ring: rgba(10, 10, 14, 0.04);
+  --dock-highlight: rgba(255, 255, 255, 0.96);
+  --dock-shadow: 0 12px 34px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.05);
+
+  --border: rgba(10, 10, 14, 0.08);
+  --border-strong: rgba(10, 10, 14, 0.14);
+
+  --text-primary: #111115;
+  --text-secondary: #62626d;
+  --text-tertiary: #9494a0;
+
+  --accent-400: #4c95ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+  --accent-soft: rgba(43, 127, 255, 0.12);
+  --accent-glow: rgba(21, 93, 252, 0.28);
+
+  --ok: #16a34a;
+  --ok-bg: rgba(22, 163, 74, 0.12);
+  --ok-fg: #15803d;
+  --ok-border: rgba(22, 163, 74, 0.28);
+
+  --warn: #d97706;
+  --warn-bg: rgba(217, 119, 6, 0.14);
+
+  --err: #dc2626;
+  --err-bg: rgba(220, 38, 38, 0.11);
+  --err-fg: #b91c1c;
+  --err-border: rgba(220, 38, 38, 0.30);
+
+  --fade-rgb: 249, 249, 251;
+  --motion-scale: 1;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-page: #0b0b0d;
+  --bg-window: #161619;
+  --bg-pane: #1c1c1e;
+  --bg-surface: #222226;
+  --bg-subtle: rgba(255, 255, 255, 0.062);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.11);
+  --bg-code: #141416;
+
+  --dock-bg: rgba(34, 34, 39, 0.88);
+  --dock-bg-solid: #232328;
+  --dock-border: rgba(255, 255, 255, 0.115);
+  --dock-ring: rgba(0, 0, 0, 0.48);
+  --dock-highlight: rgba(255, 255, 255, 0.10);
+  --dock-shadow: 0 18px 46px rgba(0, 0, 0, 0.65), 0 2px 8px rgba(0, 0, 0, 0.42);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca8;
+  --text-tertiary: #6a6a75;
+
+  --accent-400: #5aa3ff;
+  --accent-500: #3392ff;
+  --accent-600: #1b6ef3;
+  --accent-soft: rgba(51, 146, 255, 0.18);
+  --accent-glow: rgba(43, 127, 255, 0.36);
+
+  --ok: #34d399;
+  --ok-bg: rgba(52, 211, 153, 0.16);
+  --ok-fg: #6ee7b7;
+  --ok-border: rgba(52, 211, 153, 0.30);
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.16);
+
+  --err: #f87171;
+  --err-bg: rgba(248, 113, 113, 0.16);
+  --err-fg: #fca5a5;
+  --err-border: rgba(248, 113, 113, 0.32);
+
+  --fade-rgb: 28, 28, 30;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0; padding: 0;
+  background: var(--bg-page); color: var(--text-primary);
+  font-family: var(--font-sans); font-size: 13px; line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font-family: inherit; font-size: inherit; color: inherit;
+  border: none; background: none; cursor: pointer; padding: 0; outline: none;
+}
+button:focus-visible { box-shadow: 0 0 0 2px var(--accent-500); }
+svg { display: block; flex-shrink: 0; }
+
+/* ==================== TOPBAR ==================== */
+.topbar {
+  position: sticky; top: 0; z-index: 60;
+  background: color-mix(in srgb, var(--bg-window) 86%, transparent);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 11px 24px;
+}
+.topbar-inner {
+  max-width: 1180px; margin: 0 auto;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12px;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+.brand h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.brand p { margin: 0; font-size: 11.5px; color: var(--text-secondary); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg {
+  display: inline-flex; background: var(--bg-subtle);
+  border: 1px solid var(--border); border-radius: 9px; padding: 2px; gap: 2px;
+}
+.seg button {
+  height: 26px; padding: 0 10px; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  transition: all 0.14s ease;
+}
+.seg button:hover { color: var(--text-primary); }
+.seg button.active {
+  background: var(--bg-surface); color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.ctrl-btn {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg-subtle);
+  color: var(--text-secondary); font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s ease;
+}
+.ctrl-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.ctrl-btn.active-warn {
+  border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+  background: var(--warn-bg); color: var(--warn);
+}
+.ctrl-btn.active-err {
+  border-color: color-mix(in srgb, var(--err) 45%, transparent);
+  background: var(--err-bg); color: var(--err-fg);
+}
+
+/* ==================== LAYOUT ==================== */
+.main {
+  max-width: 1180px; margin: 0 auto;
+  padding: 22px 24px 56px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 960px) { .main { grid-template-columns: 1fr; } }
+
+/* ==================== STAGE ==================== */
+.stage-card {
+  position: relative;
+  background: var(--bg-pane);
+  border: 1px solid var(--border-strong);
+  border-radius: 18px;
+  height: 560px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 20px 54px rgba(0, 0, 0, 0.30);
+}
+[data-theme="light"] .stage-card { box-shadow: 0 14px 40px rgba(0, 0, 0, 0.08); }
+
+.stage-top {
+  height: 44px; padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between;
+  flex-shrink: 0;
+}
+.stage-crumb { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.stage-crumb strong { color: var(--text-primary); font-weight: 600; }
+
+.telemetry-pill {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  font-size: 11px; color: var(--text-secondary);
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  padding: 3px 9px; border-radius: 99px;
+  display: inline-flex; align-items: center; gap: 7px;
+}
+.telemetry-pill b { color: var(--accent-400); font-weight: 600; }
+
+.stage-scroll {
+  flex: 1; min-height: 0; overflow-y: auto;
+  padding: 20px 22px 110px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.code-block {
+  background: var(--bg-code); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 18px; font-family: var(--font-mono); font-size: 12px; line-height: 1.65;
+  color: #e4e4e7; white-space: pre; overflow-x: auto;
+}
+.tok-kw { color: #93c5fd; }
+.tok-fn { color: #fcd34d; }
+.tok-cm { color: #71717a; }
+
+.facts-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.fact-card { background: var(--bg-subtle); border: 1px solid var(--border); border-radius: 10px; padding: 9px 11px; }
+.fact-k { font-size: 10.5px; color: var(--text-tertiary); }
+.fact-v { font-size: 12px; font-weight: 600; margin-top: 2px; }
+
+.bottom-fade {
+  position: absolute; left: 0; right: 8px; bottom: 0; height: 92px;
+  pointer-events: none; z-index: 5;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--fade-rgb), 0) 0%,
+    rgba(var(--fade-rgb), 0.78) 62%,
+    rgba(var(--fade-rgb), 0.98) 100%
+  );
+}
+
+.stage-toast {
+  position: absolute; top: 56px; right: 16px; z-index: 40;
+  background: var(--dock-bg-solid); border: 1px solid var(--dock-border);
+  border-radius: 10px; padding: 7px 12px; font-size: 12px;
+  box-shadow: var(--dock-shadow);
+  opacity: 0; transform: translateY(-6px) scale(0.97); pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.stage-toast.show { opacity: 1; transform: translateY(0) scale(1); }
+
+/* ==================== A2 2D SPRING MORPHING PILL SHELL ==================== */
+.dock-anchor {
+  position: absolute;
+  left: 0; right: 0; bottom: 20px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+}
+.dock-anchor > * { pointer-events: auto; }
+
+.dock-stack {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pill-shell {
+  position: relative;
+  background: var(--dock-bg);
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
+  border: 1px solid var(--dock-border);
+  box-shadow:
+    inset 0 1px 0 var(--dock-highlight),
+    0 0 0 1px var(--dock-ring),
+    var(--dock-shadow);
+  overflow: hidden;
+  will-change: width, height, border-radius, transform;
+  transition:
+    border-color calc(0.24s * var(--motion-scale)) ease,
+    box-shadow calc(0.24s * var(--motion-scale)) ease;
+}
+.pill-shell.state-sent {
+  border-color: var(--ok-border);
+  box-shadow:
+    inset 0 1px 0 rgba(110, 231, 183, 0.18),
+    0 0 0 1px var(--dock-ring),
+    0 14px 36px rgba(16, 185, 129, 0.16),
+    var(--dock-shadow);
+}
+.pill-shell.state-failed {
+  border-color: var(--err-border);
+}
+
+/* Single-row layers (44px tall, bottom-anchored so 2D collapse feels grounded) */
+.pill-layer {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  will-change: transform, opacity, filter;
+}
+.pill-layer.row-mode {
+  height: 42px;
+  padding: 0 5px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+.pill-layer.sheet-mode {
+  width: 368px;
+  display: flex;
+  flex-direction: column;
+}
+
+.pill-layer.exiting {
+  pointer-events: none;
+  animation: layerOut calc(0.14s * var(--motion-scale)) cubic-bezier(0.4, 0, 1, 1) forwards;
+}
+.pill-layer.entering {
+  animation: layerIn calc(0.24s * var(--motion-scale)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes layerOut {
+  from { opacity: 1; filter: blur(0px); transform: translateX(-50%) scale(1); }
+  to   { opacity: 0; filter: blur(4px); transform: translateX(-50%) scale(0.96); }
+}
+@keyframes layerIn {
+  from { opacity: 0; filter: blur(4px); transform: translateX(-50%) scale(0.96); }
+  to   { opacity: 1; filter: blur(0px); transform: translateX(-50%) scale(1); }
+}
+
+.pill-sizer {
+  position: fixed; top: -9999px; left: -9999px;
+  visibility: hidden; pointer-events: none;
+  border: 1px solid transparent;
+}
+.pill-sizer.row-mode {
+  height: 44px; padding: 0 5px;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.pill-sizer.sheet-mode {
+  width: 370px; display: flex; flex-direction: column;
+}
+
+.stagger-item {
+  opacity: 0;
+  transform: translateY(3px) scale(0.95);
+  animation: chipPop calc(0.24s * var(--motion-scale)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation-delay: calc(var(--i, 0) * 24ms * var(--motion-scale));
+}
+@keyframes chipPop {
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ==================== 10-DEVICE MORPHED SHEET STYLES ==================== */
+.sheet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 9px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.sheet-search-ico { color: var(--text-tertiary); }
+.sheet-search {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+.sheet-search::placeholder { color: var(--text-tertiary); }
+
+.sheet-count {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  background: var(--bg-subtle);
+  padding: 2px 6px;
+  border-radius: 99px;
+}
+
+.sheet-list {
+  max-height: 224px;
+  overflow-y: auto;
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sheet-list::-webkit-scrollbar { width: 5px; }
+.sheet-list::-webkit-scrollbar-thumb {
+  background: var(--border-strong); border-radius: 99px;
+}
+
+.sheet-group-label {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 6px 8px 3px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.sheet-row {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 9px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  transition: background 0.1s ease;
+}
+.sheet-row:hover, .sheet-row.active {
+  background: var(--bg-subtle-hover);
+}
+.sheet-row.active {
+  background: var(--accent-soft);
+}
+.sheet-row.offline { opacity: 0.62; }
+.sheet-row-l {
+  display: flex; align-items: center; gap: 8px; min-width: 0;
+}
+.sheet-dev-name {
+  font-weight: 550;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.sheet-dev-last {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent-400);
+  font-weight: 600;
+}
+.sheet-row-r {
+  display: flex; align-items: center; gap: 6px; flex-shrink: 0;
+}
+.sheet-link-tag {
+  font-size: 10.5px;
+  padding: 1.5px 6px;
+  border-radius: 99px;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  font-weight: 600;
+}
+.sheet-link-tag.relay {
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+.sheet-key {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+  min-width: 14px;
+  text-align: center;
+}
+
+.sheet-empty {
+  padding: 26px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.sheet-foot {
+  padding: 6px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sheet-all-btn {
+  flex: 1;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--accent-soft);
+  color: var(--accent-400);
+  font-size: 12px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+.sheet-all-btn:hover { background: color-mix(in srgb, var(--accent-500) 26%, transparent); }
+.sheet-all-btn:active { transform: scale(0.98); }
+.sheet-kbd-tip {
+  font-size: 10.5px;
+  color: var(--text-tertiary);
+  padding-right: 4px;
+  white-space: nowrap;
+}
+
+/* ==================== A2 CONTROLS ==================== */
+.a2-copy {
+  height: 32px; width: 102px; padding: 0 12px; border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #ffffff; font-size: 12.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 12px var(--accent-glow);
+  transition: transform calc(0.16s * var(--motion-scale)) cubic-bezier(0.34, 1.56, 0.64, 1), filter 0.14s ease, background 0.2s ease;
+}
+.a2-copy:hover { filter: brightness(1.08); }
+.a2-copy:active { transform: scale(0.95); }
+.a2-copy.copied {
+  background: linear-gradient(180deg, #22c55e, #16a34a);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 12px rgba(22, 163, 74, 0.34);
+}
+.a2-copy-slot {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  animation: slotIn calc(0.22s * var(--motion-scale)) cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes slotIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.92); filter: blur(2px); }
+  to   { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+.a2-kbd {
+  font-family: var(--font-mono); font-size: 10px; line-height: 1;
+  padding: 2px 5px; border-radius: 5px;
+  background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.26);
+}
+.check-draw path {
+  stroke-dasharray: 24; stroke-dashoffset: 24;
+  animation: drawCheck calc(0.32s * var(--motion-scale)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes drawCheck { to { stroke-dashoffset: 0; } }
+
+.a2-send-well {
+  display: inline-flex; align-items: center;
+  height: 32px; padding: 2px; border-radius: 999px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.a2-send-main {
+  height: 26px; padding: 0 9px 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 550;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+.a2-send-main:hover { background: var(--bg-subtle-hover); }
+.a2-send-main:active { transform: scale(0.96); }
+.a2-send-chev {
+  height: 26px; padding: 0 7px 0 5px; border-radius: 999px;
+  color: var(--text-secondary); display: inline-flex; align-items: center; gap: 3px;
+  font-family: var(--font-mono); font-size: 10.5px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.a2-send-chev:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+
+.a2-icon {
+  width: 32px; height: 32px; border-radius: 999px;
+  color: var(--text-secondary); display: inline-grid; place-items: center;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+.a2-icon:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.a2-icon:active { transform: scale(0.90); }
+.a2-icon.starred { color: var(--warn); background: var(--warn-bg); }
+.a2-icon.active { background: var(--accent-soft); color: var(--accent-400); }
+.a2-icon.pop-star svg {
+  animation: starPop calc(0.36s * var(--motion-scale)) cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+@keyframes starPop {
+  0% { transform: scale(0.75) rotate(-14deg); }
+  55% { transform: scale(1.24) rotate(8deg); }
+  100% { transform: scale(1) rotate(0deg); }
+}
+
+.dev-chip {
+  height: 30px; padding: 0 10px; border-radius: 999px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.dev-chip:hover { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent-500) 42%, transparent); }
+.dev-chip:active { transform: scale(0.95); }
+.dev-chip.off { opacity: 0.54; }
+.dev-chip .k { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+
+.prog-wrap { display: inline-flex; align-items: center; gap: 8px; padding: 0 2px 0 8px; }
+.prog-track { width: 90px; height: 4.5px; border-radius: 99px; background: var(--border-strong); overflow: hidden; }
+.prog-fill {
+  height: 100%; border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-600), var(--accent-400));
+  position: relative; overflow: hidden; transition: width 0.12s linear;
+}
+.prog-fill::after {
+  content: ""; position: absolute; inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
+  transform: translateX(-100%); animation: shimmer 1.1s linear infinite;
+}
+@keyframes shimmer { to { transform: translateX(100%); } }
+.prog-pct {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  font-size: 11px; color: var(--text-secondary); min-width: 30px; text-align: right;
+}
+.prog-cancel {
+  height: 26px; padding: 0 9px; border-radius: 999px;
+  font-size: 11px; color: var(--text-secondary); background: var(--bg-subtle);
+}
+.prog-cancel:hover { color: var(--err-fg); background: var(--err-bg); }
+
+.dot-on { width: 6.5px; height: 6.5px; border-radius: 99px; background: var(--ok); display: inline-block; flex-shrink: 0; }
+.dot-off { width: 6.5px; height: 6.5px; border-radius: 99px; background: var(--text-tertiary); opacity: 0.55; display: inline-block; flex-shrink: 0; }
+.spin { animation: spin 0.85s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.pop-anchor { position: absolute; bottom: 52px; right: 0; transform-origin: bottom right; z-index: 30; }
+.pop {
+  background: var(--dock-bg-solid); border: 1px solid var(--dock-border);
+  border-radius: 13px; padding: 5px; min-width: 214px; box-shadow: var(--dock-shadow);
+  animation: popBloom calc(0.22s * var(--motion-scale)) cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+@keyframes popBloom {
+  from { opacity: 0; transform: translateY(8px) scale(0.94); filter: blur(3px); }
+  to   { opacity: 1; transform: translateY(0) scale(1); filter: blur(0); }
+}
+.pop-item {
+  width: 100%; text-align: left; padding: 7px 9px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px;
+}
+.pop-item:hover { background: var(--bg-subtle-hover); }
+.pop-item-l { display: flex; align-items: center; gap: 7px; }
+.pop-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.pop-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+.pop-item.danger { color: var(--err-fg); }
+.pop-item.danger:hover { background: var(--err-bg); }
+
+/* ==================== RIGHT LAB PANEL ==================== */
+.lab { display: flex; flex-direction: column; gap: 14px; }
+.card {
+  background: var(--bg-window); border: 1px solid var(--border);
+  border-radius: 14px; padding: 14px;
+}
+.card h3 {
+  margin: 0 0 10px; font-size: 11.5px; font-weight: 600;
+  color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em;
+}
+.trigger-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.trig-btn {
+  height: 32px; padding: 0 10px; border-radius: 8px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  transition: all 0.14s ease;
+}
+.trig-btn:hover { background: var(--bg-subtle-hover); border-color: var(--border-strong); }
+.trig-btn.full { grid-column: 1 / -1; }
+
+.spec-list {
+  margin: 0; padding: 0; list-style: none;
+  display: flex; flex-direction: column; gap: 8px;
+  font-size: 12px; color: var(--text-secondary);
+}
+.spec-list li {
+  padding: 8px 10px; border-radius: 9px; background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.spec-list strong { display: block; color: var(--text-primary); font-size: 12px; margin-bottom: 2px; }
+.spec-list code { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-400); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">A2</div>
+      <div>
+        <h1>方案 A2 · 2D 弹簧变形与 10+ 设备自适应原型</h1>
+        <p>≤3 台横向胶囊展开；≥4 台平滑 2D 弹簧生长为可搜索、分组、键盘导航的一体化设备面板</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="seg" id="fleetSeg" title="切换设备数量观察自适应形态">
+        <button data-fleet="3">3 台设备</button>
+        <button class="active" data-fleet="10">10 台设备</button>
+      </div>
+
+      <div class="seg" id="springSeg">
+        <button class="active" data-preset="snappy">利落</button>
+        <button data-preset="bouncy">轻弹</button>
+        <button data-preset="calm">沉稳</button>
+      </div>
+
+      <button class="ctrl-btn" id="slowBtn">🐢 0.35× 慢放</button>
+      <button class="ctrl-btn" id="failBtn">模拟失败</button>
+      <button class="ctrl-btn" id="themeBtn"><span id="themeIcon">☀️</span> <span id="themeLabel">浅色</span></button>
+    </div>
+  </div>
+</header>
+
+<main class="main">
+  <!-- STAGE -->
+  <section class="stage-card">
+    <div class="stage-top">
+      <div class="stage-crumb"><strong>Cursor</strong> · 来自 MacBook Pro · 2 分钟前</div>
+      <div class="telemetry-pill">
+        <b id="telSize">—</b> · <b id="telState">idle</b>
+      </div>
+    </div>
+
+    <div class="stage-scroll" id="stageBg">
+      <div class="code-block"><span class="tok-cm">// Adaptive 1D / 2D Spring Morph for A2 Dock</span>
+<span class="tok-kw">if</span> len(peers) &lt;= 3 {
+    <span class="tok-cm">// 1D horizontal morph: height stays 44px, radius stays 22px</span>
+} <span class="tok-kw">else</span> {
+    <span class="tok-cm">// 2D morph: width + height + radius spring into searchable device sheet</span>
+    <span class="tok-cm">// Selecting a peer collapses smoothly back into the 44px progress pill</span>
+}</div>
+
+      <div class="facts-strip">
+        <div class="fact-card"><div class="fact-k">内容类型</div><div class="fact-v">Go 代码片段</div></div>
+        <div class="fact-card"><div class="fact-k">规格</div><div class="fact-v">642 字符 · Go</div></div>
+        <div class="fact-card"><div class="fact-k">当前设备规模</div><div class="fact-v" id="factFleet">10 台（6 在线 / 4 离线）</div></div>
+      </div>
+
+      <div class="fact-card" style="opacity:.75">
+        <div class="fact-k">10 设备交互试玩提示</div>
+        <div class="fact-v" style="font-weight:450;color:var(--text-secondary)">
+          点胶囊中的 <strong>▾ 10</strong>（或按 <strong>S</strong>），胶囊会以 2D 弹簧从底部向上生长为带搜索框的设备面板；直接打字过滤（如输入 <code>mac</code> 或 <code>win</code>），用 <strong>↑ / ↓ + Enter</strong> 发送，观察面板直接<strong>向下坍缩回 44px 进度胶囊</strong>。
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-fade"></div>
+    <div class="stage-toast" id="stageToast"></div>
+
+    <div class="dock-anchor">
+      <div class="dock-stack">
+        <div class="pop-anchor" id="popMount"></div>
+        <div class="pill-shell" id="pillShell"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- LAB -->
+  <aside class="lab">
+    <div class="card">
+      <h3>快速测试</h3>
+      <div class="trigger-grid">
+        <button class="trig-btn" id="trIdle">常规态</button>
+        <button class="trig-btn" id="trPick">展开选设备</button>
+        <button class="trig-btn" id="trSend">发送进度</button>
+        <button class="trig-btn" id="trFail">失败抖动</button>
+        <button class="trig-btn full" id="trDemo">▶ 演示：10设备2D展开 → 坍缩发送 → 送达</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h3>10+ 设备自适应设计策略</h3>
+      <ul class="spec-list">
+        <li>
+          <strong>1. 双阈值自适应形态（≤3 台 vs ≥4 台）</strong>
+          设备少时（≤3 台）保持单行 <code>44px</code> 横向胶囊快选；≥4 台时自动切换为 <strong>2D 弹簧生长</strong>（宽 + 高 + 圆角同步插值），绝不撑爆窄抽屉。
+        </li>
+        <li>
+          <strong>2. 搜索优先 + 在线/离线分组</strong>
+          展开即自动聚焦搜索框，支持中文/英文模糊过滤；按「最近使用 → 在线(P2P) → 离线(中转)」排序，限高 <code>224px</code> 内部滚动。
+        </li>
+        <li>
+          <strong>3. 底部锚定 2D 坍缩闭环</strong>
+          选定设备后，高面板以底部为锚点平滑坍缩回 <code>44px</code> 进度胶囊，圆角从 <code>18px → 22px</code> 同步恢复，完成「展开→发送→送达→回弹」液态闭环。
+        </li>
+        <li>
+          <strong>4. 常态按钮仍保持 1-Click 高效</strong>
+          即使有 10 台设备，常态胶囊仍只显示「● 发给 上次设备 | ▾ 10」，日常 80% 场景依旧 1 次点击直达。
+        </li>
+      </ul>
+    </div>
+  </aside>
+</main>
+
+<div class="pill-sizer" id="pillSizer" aria-hidden="true"></div>
+
+<script>
+const ICO = {
+  copy: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  checkDraw: `<svg class="check-draw" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5 10 17.5 19.5 6.5"/></svg>`,
+  chev: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  search: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  star: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  starFill: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  sparkle: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>`,
+  trash: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+  close: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  retry: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+  devices: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="14" y="10" width="8" height="11" rx="1.5"/></svg>`,
+  loader: `<svg class="spin" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`
+};
+
+const ALL_DEVICES = [
+  { id: 'iphone',   name: 'iPhone 16 Pro',      short: 'iPhone',    online: true,  link: 'P2P 直连' },
+  { id: 'studio',   name: 'Mac Studio (客厅)',  short: 'Studio',    online: true,  link: 'P2P 直连' },
+  { id: 'win-work', name: 'Work Windows 11',    short: 'Win11',     online: true,  link: 'P2P 直连' },
+  { id: 'air',      name: 'MacBook Air M3',     short: 'MacBook',   online: true,  link: '中转在线' },
+  { id: 'pixel',    name: 'Pixel 9 Pro',        short: 'Pixel',     online: true,  link: '中转在线' },
+  { id: 'linux',    name: 'ThinkPad Fedora',    short: 'Fedora',    online: true,  link: 'P2P 直连' },
+  { id: 'ipad',     name: 'iPad Air',           short: 'iPad',      online: false, link: '中转待取' },
+  { id: 'imac',     name: 'Office iMac',        short: 'iMac',      online: false, link: '中转待取' },
+  { id: 'deck',     name: 'Steam Deck OLED',    short: 'Deck',      online: false, link: '中转待取' },
+  { id: 'nas',      name: 'Home Server (CLI)',  short: 'Server',    online: false, link: '中转待取' }
+];
+
+const SPRING_PRESETS = {
+  snappy: { stiffness: 460, damping: 34, mass: 0.9 },
+  bouncy: { stiffness: 360, damping: 23, mass: 0.95 },
+  calm:   { stiffness: 280, damping: 32, mass: 1.0 }
+};
+
+const state = {
+  fleetSize: 10, // 3 or 10
+  phase: 'idle', // 'idle' | 'pick' | 'sending' | 'sent' | 'failed'
+  copied: false,
+  pinned: true,
+  pinJustToggled: false,
+  lastDev: 'iphone',
+  target: ALL_DEVICES[0],
+  pct: 0,
+  search: '',
+  activeIdx: 0,
+  popoverOpen: false,
+  delConfirm: false,
+  simulateFail: false,
+  slowMo: false,
+  preset: 'snappy',
+  theme: 'dark',
+  sendTimer: null,
+  copyTimer: null,
+  demoTimers: []
+};
+
+const activeDevices = () => ALL_DEVICES.slice(0, state.fleetSize);
+const useSheetMode = () => state.phase === 'pick' && state.fleetSize > 3;
+
+function filteredDevices() {
+  const q = state.search.trim().toLowerCase();
+  const list = activeDevices().filter(d => !q || d.name.toLowerCase().includes(q) || d.short.toLowerCase().includes(q));
+  // Sort: lastDev first (if online), then online, then offline
+  return list.sort((a, b) => {
+    if (a.id === state.lastDev && a.online) return -1;
+    if (b.id === state.lastDev && b.online) return 1;
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    return 0;
+  });
+}
+
+/* ==================== 2D SPRING ENGINE (WIDTH + HEIGHT + RADIUS + SHAKE) ==================== */
+const shell = document.getElementById('pillShell');
+const sizer = document.getElementById('pillSizer');
+const telSize = document.getElementById('telSize');
+const telState = document.getElementById('telState');
+
+const sp = {
+  w: 0, vw: 0, tw: 0,
+  h: 0, vh: 0, th: 0,
+  r: 22, vr: 0, tr: 22,
+  sx: 0, vsx: 0,
+  raf: null, lastT: 0
+};
+
+function measureBox(html, isSheet) {
+  sizer.className = 'pill-sizer ' + (isSheet ? 'sheet-mode' : 'row-mode');
+  sizer.innerHTML = html;
+  const rect = sizer.getBoundingClientRect();
+  return {
+    w: Math.ceil(rect.width) + 2,
+    h: isSheet ? Math.ceil(rect.height) + 2 : 44,
+    r: isSheet ? 18 : 22
+  };
+}
+
+function animateSpringTo(box, instant = false) {
+  sp.tw = box.w;
+  sp.th = box.h;
+  sp.tr = box.r;
+  if (instant || sp.w === 0) {
+    sp.w = box.w; sp.vw = 0;
+    sp.h = box.h; sp.vh = 0;
+    sp.r = box.r; sp.vr = 0;
+    applyShellBox();
+    return;
+  }
+  if (!sp.raf) {
+    sp.lastT = performance.now();
+    sp.raf = requestAnimationFrame(tickSpring);
+  }
+}
+
+function triggerErrorShake() {
+  sp.vsx = 260;
+  if (!sp.raf) {
+    sp.lastT = performance.now();
+    sp.raf = requestAnimationFrame(tickSpring);
+  }
+}
+
+function applyShellBox() {
+  shell.style.width = `${sp.w.toFixed(2)}px`;
+  shell.style.height = `${sp.h.toFixed(2)}px`;
+  shell.style.borderRadius = `${sp.r.toFixed(2)}px`;
+  shell.style.transform = Math.abs(sp.sx) > 0.05 ? `translateX(${sp.sx.toFixed(2)}px)` : '';
+  telSize.textContent = `${Math.round(sp.w)}×${Math.round(sp.h)}`;
+}
+
+function step1D(val, vel, target, cfg, dt) {
+  const acc = (-cfg.stiffness * (val - target) - cfg.damping * vel) / cfg.mass;
+  const nv = vel + acc * dt;
+  const nx = val + nv * dt;
+  return [nx, nv];
+}
+
+function tickSpring(now) {
+  const rawDt = Math.min(0.032, (now - sp.lastT) / 1000);
+  sp.lastT = now;
+  const dt = rawDt * (state.slowMo ? 0.35 : 1);
+  const cfg = SPRING_PRESETS[state.preset];
+
+  [sp.w, sp.vw] = step1D(sp.w, sp.vw, sp.tw, cfg, dt);
+  [sp.h, sp.vh] = step1D(sp.h, sp.vh, sp.th, cfg, dt);
+  [sp.r, sp.vr] = step1D(sp.r, sp.vr, sp.tr, cfg, dt);
+  [sp.sx, sp.vsx] = step1D(sp.sx, sp.vsx, 0, { stiffness: 780, damping: 24, mass: 1 }, dt);
+
+  applyShellBox();
+
+  const settled =
+    Math.abs(sp.w - sp.tw) < 0.25 && Math.abs(sp.vw) < 0.5 &&
+    Math.abs(sp.h - sp.th) < 0.25 && Math.abs(sp.vh) < 0.5 &&
+    Math.abs(sp.r - sp.tr) < 0.15 && Math.abs(sp.vr) < 0.5 &&
+    Math.abs(sp.sx) < 0.1 && Math.abs(sp.vsx) < 0.5;
+
+  if (settled) {
+    sp.w = sp.tw; sp.vw = 0;
+    sp.h = sp.th; sp.vh = 0;
+    sp.r = sp.tr; sp.vr = 0;
+    sp.sx = 0; sp.vsx = 0;
+    applyShellBox();
+    sp.raf = null;
+    return;
+  }
+  sp.raf = requestAnimationFrame(tickSpring);
+}
+
+/* ==================== HTML BUILDERS ==================== */
+function buildSheetListHtml() {
+  const list = filteredDevices();
+  if (list.length === 0) {
+    return `<div class="sheet-empty">没有匹配「${state.search}」的设备</div>`;
+  }
+  const online = list.filter(d => d.online);
+  const offline = list.filter(d => !d.online);
+  let idx = 0;
+  const renderRow = d => {
+    const myIdx = idx++;
+    const isAct = myIdx === state.activeIdx;
+    const isLast = d.id === state.lastDev;
+    return `
+      <button class="sheet-row ${isAct ? 'active' : ''} ${d.online ? '' : 'offline'}" data-send="${d.id}" data-idx="${myIdx}">
+        <span class="sheet-row-l">
+          <span class="${d.online ? 'dot-on' : 'dot-off'}"></span>
+          <span class="sheet-dev-name">${d.name}</span>
+          ${isLast ? '<span class="sheet-dev-last">最近</span>' : ''}
+        </span>
+        <span class="sheet-row-r">
+          <span class="sheet-link-tag ${d.link.includes('P2P') ? '' : 'relay'}">${d.link}</span>
+          ${myIdx < 6 ? `<span class="sheet-key">${myIdx + 1}</span>` : '<span class="sheet-key"></span>'}
+        </span>
+      </button>`;
+  };
+  let html = '';
+  if (online.length) {
+    html += `<div class="sheet-group-label"><span>在线设备</span><span>${online.length} 台</span></div>`;
+    html += online.map(renderRow).join('');
+  }
+  if (offline.length) {
+    html += `<div class="sheet-group-label"><span>离线（中转待取）</span><span>${offline.length} 台</span></div>`;
+    html += offline.map(renderRow).join('');
+  }
+  return html;
+}
+
+function buildLayerHtml(phase) {
+  const devs = activeDevices();
+  const last = devs.find(d => d.id === state.lastDev) || devs[0];
+  const onlineCount = devs.filter(d => d.online).length;
+
+  if (phase === 'idle') {
+    return `
+      <button class="a2-copy ${state.copied ? 'copied' : ''}" data-copy>
+        <span class="a2-copy-slot">
+          ${state.copied ? ICO.checkDraw : ICO.copy}
+          <span>${state.copied ? '已复制' : '复制'}</span>
+          ${state.copied ? '' : '<span class="a2-kbd">↵</span>'}
+        </span>
+      </button>
+      <div class="a2-send-well">
+        <button class="a2-send-main" data-quick-send title="一键发送到 ${last.name}">
+          <span class="${last.online ? 'dot-on' : 'dot-off'}"></span>
+          <span>发给 ${last.short}</span>
+        </button>
+        <button class="a2-send-chev" data-open-pick title="选择设备 (S)">
+          ${state.fleetSize > 3 ? `<span>${state.fleetSize}</span>` : ''}
+          ${ICO.chev}
+        </button>
+      </div>
+      <button class="a2-icon ${state.pinned ? 'starred' : ''} ${state.pinJustToggled ? 'pop-star' : ''}" data-pin title="收藏 (F)">
+        ${state.pinned ? ICO.starFill : ICO.star}
+      </button>
+      <button class="a2-icon ${state.popoverOpen ? 'active' : ''}" data-more title="插件动作与删除">
+        ${ICO.sparkle}
+      </button>`;
+  }
+
+  if (phase === 'pick' && state.fleetSize <= 3) {
+    return `
+      <span class="stagger-item" style="--i:0;font-size:11.5px;color:var(--text-secondary);padding:0 3px 0 8px">发给</span>
+      ${devs.map((d, idx) => `
+        <button class="dev-chip stagger-item ${d.online ? '' : 'off'}" style="--i:${idx + 1}" data-send="${d.id}">
+          <span class="${d.online ? 'dot-on' : 'dot-off'}"></span>
+          <span>${d.short}</span>
+          <span class="k">${idx + 1}</span>
+        </button>`).join('')}
+      <button class="dev-chip stagger-item" style="--i:4" data-send="all">${ICO.devices} 全部</button>
+      <button class="a2-icon stagger-item" style="--i:5;width:28px;height:28px" data-close>${ICO.close}</button>`;
+  }
+
+  if (phase === 'pick' && state.fleetSize > 3) {
+    return `
+      <div class="sheet-head">
+        <span class="sheet-search-ico">${ICO.search}</span>
+        <input class="sheet-search" id="devSearch" type="text" placeholder="搜索 ${state.fleetSize} 台设备…" value="${state.search.replace(/"/g, '&quot;')}" autocomplete="off">
+        <span class="sheet-count">${onlineCount}/${state.fleetSize} 在线</span>
+        <button class="a2-icon" data-close style="width:26px;height:26px" title="关闭 (Esc)">${ICO.close}</button>
+      </div>
+      <div class="sheet-list" id="sheetList">${buildSheetListHtml()}</div>
+      <div class="sheet-foot">
+        <button class="sheet-all-btn" data-send="all">${ICO.devices} 发送到全部在线设备 (${onlineCount})</button>
+        <span class="sheet-kbd-tip">↑↓ ↵</span>
+      </div>`;
+  }
+
+  if (phase === 'sending') {
+    return `
+      <div class="prog-wrap">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span style="font-size:12px;font-weight:550">发往 ${state.target.short}</span>
+        <div class="prog-track"><div class="prog-fill" id="liveProgFill" style="width:${state.pct}%"></div></div>
+        <span class="prog-pct" id="liveProgPct">${state.pct}%</span>
+        <button class="prog-cancel" data-cancel>取消</button>
+      </div>`;
+  }
+
+  if (phase === 'sent') {
+    return `
+      <div class="prog-wrap" style="padding:0 12px 0 10px">
+        <span style="color:var(--ok)">${ICO.checkDraw}</span>
+        <span style="font-size:12px;font-weight:600;color:var(--ok-fg)">已送达 ${state.target.name}</span>
+      </div>`;
+  }
+
+  return `
+    <div class="prog-wrap" style="padding:0 4px 0 10px">
+      <span style="font-size:12px;font-weight:600;color:var(--err-fg)">连接超时</span>
+      <button class="dev-chip" data-retry style="height:26px;color:var(--accent-400)">${ICO.retry} 重试</button>
+      <button class="a2-icon" data-close style="width:26px;height:26px">${ICO.close}</button>
+    </div>`;
+}
+
+/* ==================== RENDER & MORPH ==================== */
+let renderedKey = null;
+
+function renderPill() {
+  const isSheet = useSheetMode();
+  const html = buildLayerHtml(state.phase);
+  const box = measureBox(html, isSheet);
+  const key = `${state.phase}:${isSheet ? 'sheet' : 'row'}`;
+
+  shell.classList.toggle('state-sent', state.phase === 'sent');
+  shell.classList.toggle('state-failed', state.phase === 'failed');
+  telState.textContent = isSheet ? 'pick (2D sheet)' : state.phase;
+
+  if (renderedKey === null) {
+    renderedKey = key;
+    shell.innerHTML = `<div class="pill-layer ${isSheet ? 'sheet-mode' : 'row-mode'}">${html}</div>`;
+    bindLayerEvents(shell.firstElementChild);
+    animateSpringTo(box, true);
+    renderPopover();
+    return;
+  }
+
+  if (renderedKey === key) {
+    const activeLayer = shell.querySelector('.pill-layer:not(.exiting)');
+    if (activeLayer) {
+      activeLayer.innerHTML = html;
+      bindLayerEvents(activeLayer);
+      animateSpringTo(box);
+    }
+    renderPopover();
+    return;
+  }
+
+  renderedKey = key;
+  shell.querySelectorAll('.pill-layer').forEach(old => {
+    old.classList.remove('entering');
+    old.classList.add('exiting');
+    setTimeout(() => old.remove(), state.slowMo ? 460 : 170);
+  });
+
+  const next = document.createElement('div');
+  next.className = `pill-layer ${isSheet ? 'sheet-mode' : 'row-mode'} entering`;
+  next.innerHTML = html;
+  shell.appendChild(next);
+  bindLayerEvents(next);
+  animateSpringTo(box);
+  renderPopover();
+
+  if (isSheet) {
+    setTimeout(() => {
+      const inp = next.querySelector('#devSearch');
+      if (inp) inp.focus();
+    }, 60);
+  }
+}
+
+function updateSheetListOnly() {
+  const listEl = document.getElementById('sheetList');
+  if (!listEl) return;
+  const list = filteredDevices();
+  state.activeIdx = Math.max(0, Math.min(state.activeIdx, Math.max(0, list.length - 1)));
+  listEl.innerHTML = buildSheetListHtml();
+  bindSendButtons(listEl);
+
+  // Smoothly spring-adjust sheet height as search filters results!
+  const activeLayer = shell.querySelector('.pill-layer.sheet-mode:not(.exiting)');
+  if (activeLayer) {
+    const h = Math.ceil(activeLayer.getBoundingClientRect().height) + 2;
+    animateSpringTo({ w: 370, h, r: 18 });
+  }
+}
+
+function renderPopover() {
+  const mount = document.getElementById('popMount');
+  if (!state.popoverOpen || state.phase !== 'idle') {
+    mount.innerHTML = '';
+    return;
+  }
+  mount.innerHTML = `
+    <div class="pop">
+      <button class="pop-item" data-act="格式化 / 去除缩进">
+        <span class="pop-item-l">${ICO.sparkle} <span>格式化 / 去除缩进</span></span>
+        <span class="pop-sub">TextTools</span>
+      </button>
+      <button class="pop-item" data-act="生成文叔叔临时链接">
+        <span class="pop-item-l">${ICO.sparkle} <span>生成文叔叔临时链接</span></span>
+        <span class="pop-sub">Wenshushu</span>
+      </button>
+      <div class="pop-sep"></div>
+      <button class="pop-item danger" data-del>
+        <span class="pop-item-l">${ICO.trash} <span>${state.delConfirm ? '再次点击确认删除' : '删除此条历史'}</span></span>
+        <span class="pop-sub">⌘⌫</span>
+      </button>
+    </div>`;
+
+  mount.querySelectorAll('[data-act]').forEach(b => b.onclick = () => {
+    state.popoverOpen = false; renderPill();
+    showToast(`已执行插件动作：${b.dataset.act}`);
+  });
+  mount.querySelector('[data-del]')?.addEventListener('click', () => {
+    if (!state.delConfirm) { state.delConfirm = true; renderPopover(); return; }
+    state.delConfirm = false; state.popoverOpen = false; renderPill();
+    showToast('已删除该条历史（支持撤销）');
+  });
+}
+
+function bindSendButtons(scope) {
+  scope.querySelectorAll('[data-send]').forEach(b => {
+    b.addEventListener('click', () => startSend(b.dataset.send));
+    b.addEventListener('mouseenter', () => {
+      if (b.dataset.idx !== undefined) {
+        state.activeIdx = Number(b.dataset.idx);
+        scope.querySelectorAll('.sheet-row').forEach(r => r.classList.toggle('active', Number(r.dataset.idx) === state.activeIdx));
+      }
+    });
+  });
+}
+
+function bindLayerEvents(layer) {
+  layer.querySelector('[data-copy]')?.addEventListener('click', triggerCopy);
+  layer.querySelector('[data-quick-send]')?.addEventListener('click', () => startSend(state.lastDev));
+  layer.querySelector('[data-open-pick]')?.addEventListener('click', () => {
+    clearDemo();
+    state.popoverOpen = false;
+    state.search = '';
+    state.activeIdx = 0;
+    state.phase = 'pick';
+    renderPill();
+  });
+  layer.querySelector('[data-close]')?.addEventListener('click', () => {
+    clearDemo(); state.phase = 'idle'; renderPill();
+  });
+  layer.querySelector('[data-cancel]')?.addEventListener('click', cancelSend);
+  layer.querySelector('[data-retry]')?.addEventListener('click', () => startSend(state.target.id));
+  layer.querySelector('[data-pin]')?.addEventListener('click', togglePin);
+  layer.querySelector('[data-more]')?.addEventListener('click', () => {
+    state.popoverOpen = !state.popoverOpen; state.delConfirm = false; renderPill();
+  });
+  bindSendButtons(layer);
+
+  const searchInput = layer.querySelector('#devSearch');
+  if (searchInput) {
+    searchInput.addEventListener('input', e => {
+      state.search = e.target.value;
+      state.activeIdx = 0;
+      updateSheetListOnly();
+    });
+    searchInput.addEventListener('keydown', e => {
+      const list = filteredDevices();
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        state.activeIdx = (state.activeIdx + 1) % Math.max(1, list.length);
+        updateSheetListOnly();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        state.activeIdx = (state.activeIdx - 1 + Math.max(1, list.length)) % Math.max(1, list.length);
+        updateSheetListOnly();
+      } else if (e.key === 'Enter' && list[state.activeIdx]) {
+        e.preventDefault();
+        startSend(list[state.activeIdx].id);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        state.phase = 'idle';
+        renderPill();
+      }
+    });
+  }
+}
+
+/* ==================== ACTIONS ==================== */
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById('stageToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+function clearDemo() { state.demoTimers.forEach(clearTimeout); state.demoTimers = []; }
+
+function triggerCopy() {
+  state.copied = true; state.pinJustToggled = false;
+  clearTimeout(state.copyTimer);
+  renderPill();
+  state.copyTimer = setTimeout(() => { state.copied = false; renderPill(); }, state.slowMo ? 2600 : 1450);
+}
+
+function togglePin() {
+  state.pinned = !state.pinned; state.pinJustToggled = true;
+  renderPill();
+  showToast(state.pinned ? '已收藏' : '已取消收藏');
+  setTimeout(() => { state.pinJustToggled = false; }, 450);
+}
+
+function startSend(targetId, forceFail = false) {
+  clearDemo(); clearInterval(state.sendTimer);
+  const devs = activeDevices();
+  const onlineCount = devs.filter(d => d.online).length;
+  const t = targetId === 'all'
+    ? { id: 'all', name: `全部在线设备 (${onlineCount})`, short: `全部(${onlineCount})` }
+    : devs.find(d => d.id === targetId) || devs[0];
+
+  if (targetId !== 'all') state.lastDev = targetId;
+  state.popoverOpen = false;
+  state.target = t;
+  state.pct = 8;
+  state.phase = 'sending';
+  renderPill();
+
+  const shouldFail = forceFail || state.simulateFail;
+  state.sendTimer = setInterval(() => {
+    state.pct = Math.min(100, state.pct + 14);
+    const fill = document.getElementById('liveProgFill');
+    const pctEl = document.getElementById('liveProgPct');
+    if (fill) fill.style.width = `${state.pct}%`;
+    if (pctEl) pctEl.textContent = `${state.pct}%`;
+
+    if (shouldFail && state.pct >= 58) {
+      clearInterval(state.sendTimer);
+      state.phase = 'failed';
+      renderPill();
+      triggerErrorShake();
+      return;
+    }
+    if (state.pct >= 100) {
+      clearInterval(state.sendTimer);
+      state.phase = 'sent';
+      renderPill();
+      const tid = setTimeout(() => {
+        if (state.phase === 'sent') { state.phase = 'idle'; renderPill(); }
+      }, state.slowMo ? 2400 : 1550);
+      state.demoTimers.push(tid);
+    }
+  }, state.slowMo ? 170 : 75);
+}
+
+function cancelSend() {
+  clearInterval(state.sendTimer);
+  state.phase = 'idle';
+  renderPill();
+  showToast('已取消发送');
+}
+
+/* ==================== GLOBAL CONTROLS ==================== */
+document.querySelectorAll('#fleetSeg button').forEach(b => {
+  b.onclick = () => {
+    state.fleetSize = Number(b.dataset.fleet);
+    document.querySelectorAll('#fleetSeg button').forEach(x => x.classList.toggle('active', x === b));
+    const online = activeDevices().filter(d => d.online).length;
+    document.getElementById('factFleet').textContent = `${state.fleetSize} 台（${online} 在线 / ${state.fleetSize - online} 离线）`;
+    if (!activeDevices().some(d => d.id === state.lastDev)) state.lastDev = 'iphone';
+    state.search = '';
+    state.activeIdx = 0;
+    renderPill();
+  };
+});
+
+document.querySelectorAll('#springSeg button').forEach(b => {
+  b.onclick = () => {
+    state.preset = b.dataset.preset;
+    document.querySelectorAll('#springSeg button').forEach(x => x.classList.toggle('active', x === b));
+  };
+});
+
+document.getElementById('slowBtn').onclick = () => {
+  state.slowMo = !state.slowMo;
+  document.documentElement.style.setProperty('--motion-scale', state.slowMo ? '2.85' : '1');
+  document.getElementById('slowBtn').classList.toggle('active-warn', state.slowMo);
+};
+
+document.getElementById('failBtn').onclick = () => {
+  state.simulateFail = !state.simulateFail;
+  document.getElementById('failBtn').classList.toggle('active-err', state.simulateFail);
+};
+
+document.getElementById('themeBtn').onclick = () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = state.theme;
+  document.getElementById('themeIcon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = state.theme === 'dark' ? '浅色' : '深色';
+};
+
+document.getElementById('trIdle').onclick = () => { clearDemo(); clearInterval(state.sendTimer); state.phase = 'idle'; renderPill(); };
+document.getElementById('trPick').onclick = () => { clearDemo(); clearInterval(state.sendTimer); state.search = ''; state.activeIdx = 0; state.phase = 'pick'; renderPill(); };
+document.getElementById('trSend').onclick = () => startSend(state.lastDev, false);
+document.getElementById('trFail').onclick = () => startSend(state.lastDev, true);
+document.getElementById('trDemo').onclick = () => {
+  clearDemo(); clearInterval(state.sendTimer);
+  const k = state.slowMo ? 2.2 : 1;
+  state.search = ''; state.activeIdx = 0; state.phase = 'pick';
+  renderPill();
+  state.demoTimers.push(setTimeout(() => startSend('win-work', false), 1150 * k));
+};
+
+document.getElementById('stageBg').addEventListener('click', () => {
+  if (state.popoverOpen || state.phase === 'pick') {
+    state.popoverOpen = false;
+    if (state.phase === 'pick') state.phase = 'idle';
+    renderPill();
+  }
+});
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'Enter' && state.phase === 'idle') {
+    e.preventDefault(); triggerCopy();
+  } else if (e.key.toLowerCase() === 's') {
+    e.preventDefault(); clearDemo(); state.popoverOpen = false; state.search = ''; state.activeIdx = 0;
+    state.phase = state.phase === 'pick' ? 'idle' : 'pick'; renderPill();
+  } else if (e.key.toLowerCase() === 'f' && state.phase === 'idle') {
+    e.preventDefault(); togglePin();
+  } else if (e.key === 'Escape') {
+    clearDemo(); state.popoverOpen = false;
+    if (state.phase === 'pick' || state.phase === 'failed') state.phase = 'idle';
+    renderPill();
+  } else if (state.phase === 'pick' && ['1','2','3','4','5','6'].includes(e.key)) {
+    const list = filteredDevices();
+    const dev = list[Number(e.key) - 1];
+    if (dev) startSend(dev.id);
+  }
+});
+
+renderPill();
+</script>
+</body>
+</html>

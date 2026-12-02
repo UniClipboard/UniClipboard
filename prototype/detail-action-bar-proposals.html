@@ -1,0 +1,2188 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniClipboard · 详情底栏操作区 UI/UX 重设计原型</title>
+<!--
+  Interactive HTML Prototype for redesigning the History Detail bottom Action Bar
+  (previously: floating pill [ 复制 ↵ | → 发送到... ]).
+  Built with BoardUI v2 semantic tokens (Dark default, Light supported).
+  Three proposals:
+    A. Morphing Command Pill (液态变形胶囊 · 推荐)
+    B. Docked Footer Command Bar (贴底命令栏)
+    C. Smart Contextual Island (智能上下文操作岛)
+-->
+<style>
+:root {
+  /* Light Theme — BoardUI v2 */
+  --bg-page: #f2f2f5;
+  --bg-window: #ffffff;
+  --bg-pane: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f4f4f7;
+  --bg-subtle-hover: #ececf1;
+  --bg-tertiary: #e9e9ef;
+  --bg-code: #141418;
+
+  --dock-bg: rgba(255, 255, 255, 0.88);
+  --dock-bg-solid: #ffffff;
+  --dock-border: rgba(10, 10, 14, 0.10);
+  --dock-highlight: rgba(255, 255, 255, 0.9);
+  --dock-shadow: 0 10px 30px rgba(0, 0, 0, 0.10), 0 1px 3px rgba(0, 0, 0, 0.06);
+
+  --border: rgba(10, 10, 14, 0.08);
+  --border-strong: rgba(10, 10, 14, 0.14);
+
+  --text-primary: #111115;
+  --text-secondary: #64646f;
+  --text-tertiary: #9494a0;
+
+  --accent-400: #4c95ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+  --accent-soft: rgba(43, 127, 255, 0.11);
+  --accent-soft-hover: rgba(43, 127, 255, 0.18);
+
+  --primary-btn-bg: #18181c;
+  --primary-btn-hover: #27272e;
+  --primary-btn-fg: #ffffff;
+
+  --ok: #16a34a;
+  --ok-bg: rgba(22, 163, 74, 0.12);
+  --ok-fg: #15803d;
+
+  --warn: #d97706;
+  --warn-bg: rgba(217, 119, 6, 0.13);
+  --warn-fg: #b45309;
+
+  --err: #dc2626;
+  --err-bg: rgba(220, 38, 38, 0.11);
+  --err-fg: #b91c1c;
+
+  --kbd-bg: rgba(255, 255, 255, 0.18);
+  --kbd-border: rgba(255, 255, 255, 0.22);
+  --kbd-muted-bg: rgba(10, 10, 14, 0.06);
+  --kbd-muted-border: rgba(10, 10, 14, 0.10);
+
+  --fade-base: 250, 250, 250;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  /* Dark Theme — BoardUI v2 (Matches screenshot backdrop) */
+  --bg-page: #0c0c0e;
+  --bg-window: #18181b;
+  --bg-pane: #1c1c1e;
+  --bg-surface: #222226;
+  --bg-subtle: #242428;
+  --bg-subtle-hover: #2d2d33;
+  --bg-tertiary: #2c2c32;
+  --bg-code: #141416;
+
+  --dock-bg: rgba(34, 34, 38, 0.86);
+  --dock-bg-solid: #232327;
+  --dock-border: rgba(255, 255, 255, 0.11);
+  --dock-highlight: rgba(255, 255, 255, 0.07);
+  --dock-shadow: 0 14px 36px rgba(0, 0, 0, 0.58), 0 2px 6px rgba(0, 0, 0, 0.36);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9b9ba6;
+  --text-tertiary: #6a6a75;
+
+  --accent-400: #5aa3ff;
+  --accent-500: #3392ff;
+  --accent-600: #1f74f5;
+  --accent-soft: rgba(51, 146, 255, 0.16);
+  --accent-soft-hover: rgba(51, 146, 255, 0.24);
+
+  --primary-btn-bg: #f4f4f6;
+  --primary-btn-hover: #ffffff;
+  --primary-btn-fg: #111114;
+
+  --ok: #34d399;
+  --ok-bg: rgba(52, 211, 153, 0.16);
+  --ok-fg: #6ee7b7;
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.16);
+  --warn-fg: #fcd34d;
+
+  --err: #f87171;
+  --err-bg: rgba(248, 113, 113, 0.16);
+  --err-fg: #fca5a5;
+
+  --kbd-bg: rgba(0, 0, 0, 0.12);
+  --kbd-border: rgba(0, 0, 0, 0.16);
+  --kbd-muted-bg: rgba(255, 255, 255, 0.07);
+  --kbd-muted-border: rgba(255, 255, 255, 0.11);
+
+  --fade-base: 28, 28, 30;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+button:focus-visible {
+  box-shadow: 0 0 0 2px var(--accent-500);
+}
+
+/* ==================== TOP CONTROL BAR ==================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--bg-window) 86%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 11px 24px;
+}
+.topbar-inner {
+  max-width: 1320px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #fff;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: 0 2px 8px rgba(31, 116, 245, 0.35);
+}
+.brand h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.brand p { margin: 0; font-size: 11.5px; color: var(--text-secondary); }
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.seg {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: background 0.14s ease, color 0.14s ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.seg button:hover { color: var(--text-primary); }
+.seg button.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.14);
+}
+.seg-badge {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-500);
+  font-weight: 600;
+}
+
+.ctrl-btn {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.14s ease;
+}
+.ctrl-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.ctrl-btn.active {
+  border-color: color-mix(in srgb, var(--accent-500) 45%, transparent);
+  background: var(--accent-soft);
+  color: var(--accent-400);
+}
+
+/* ==================== MAIN LAYOUT ==================== */
+.main {
+  max-width: 1320px;
+  margin: 0 auto;
+  padding: 20px 24px 48px;
+  display: grid;
+  grid-template-columns: 290px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+@media (max-width: 980px) {
+  .main { grid-template-columns: 1fr; }
+}
+
+/* ==================== LEFT PANEL: CONTEXT & SIMULATOR ==================== */
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.card {
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+}
+.card-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.clip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.clip-item {
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  transition: all 0.14s ease;
+}
+.clip-item:hover { background: var(--bg-subtle); }
+.clip-item.active {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-500) 32%, transparent);
+}
+.clip-ico {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  margin-top: 1px;
+}
+.clip-item.active .clip-ico {
+  background: color-mix(in srgb, var(--accent-500) 20%, transparent);
+  color: var(--accent-400);
+}
+.clip-meta { min-width: 0; flex: 1; }
+.clip-name {
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.clip-sub {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  margin-top: 1px;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* Before preview card */
+.before-box {
+  background: var(--bg-pane);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 18px 12px 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.old-dock {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px;
+  gap: 4px;
+  border-radius: 999px;
+  background: rgba(34, 34, 34, 0.94);
+  border: 1px solid rgba(255, 255, 255, 0.11);
+  box-shadow: 0 8px 20px rgba(0,0,0,0.45);
+}
+[data-theme="light"] .old-dock {
+  background: rgba(255, 255, 255, 0.96);
+  border-color: rgba(10, 10, 10, 0.10);
+  box-shadow: 0 6px 16px rgba(0,0,0,0.10);
+}
+.old-btn-primary {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #2b7fff, #155dfc);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.old-sep { width: 1px; height: 14px; background: var(--border-strong); margin: 0 2px; }
+.old-btn-sec {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.pain-list {
+  margin: 0;
+  padding: 0 0 0 15px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.pain-list li strong { color: var(--text-primary); font-weight: 600; }
+
+/* Keyboard cheat sheet */
+.kbd-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.kbd-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+kbd {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--kbd-muted-bg);
+  border: 1px solid var(--kbd-muted-border);
+  color: var(--text-primary);
+}
+
+/* ==================== RIGHT STAGE: DETAIL PANE + PROPOSALS ==================== */
+.stage-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.proposal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+}
+.proposal-header h2 {
+  margin: 0 0 3px;
+  font-size: 15px;
+  font-weight: 650;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.proposal-header p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.tag-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: var(--accent-soft);
+  color: var(--accent-400);
+}
+.metrics-row {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.metric-chip {
+  font-size: 11px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  padding: 4px 8px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+.metric-chip strong { color: var(--text-primary); font-weight: 600; }
+
+/* Simulated Detail Pane (Matches unic Desktop split detail / D1-b drawer) */
+.detail-frame {
+  position: relative;
+  background: var(--bg-pane);
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  height: 540px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28);
+}
+[data-theme="light"] .detail-frame {
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.08);
+}
+
+.detail-topbar {
+  height: 44px;
+  padding: 0 18px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--bg-pane) 92%, transparent);
+}
+.detail-crumb {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.detail-crumb .app-dot {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+  font-size: 10px;
+}
+.detail-crumb strong { color: var(--text-primary); font-weight: 600; }
+.detail-time { font-size: 11.5px; color: var(--text-tertiary); }
+
+.detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 22px 104px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.detail-scroll.docked-pad {
+  padding-bottom: 24px;
+}
+
+/* Content Preview Styles */
+.preview-code {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px 18px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: #e4e4e7;
+  overflow-x: auto;
+  white-space: pre;
+}
+.tok-kw { color: #93c5fd; }
+.tok-fn { color: #fcd34d; }
+.tok-str { color: #86efac; }
+.tok-cm { color: #71717a; }
+
+.preview-link {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  overflow: hidden;
+}
+.preview-link-banner {
+  height: 108px;
+  background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 48%, #0ea5e9 100%);
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: #fff;
+}
+.preview-link-banner small { opacity: 0.82; font-size: 11px; }
+.preview-link-banner h3 { margin: 2px 0 0; font-size: 16px; font-weight: 650; }
+.preview-link-body {
+  padding: 14px 18px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.preview-link-url {
+  margin-top: 8px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--accent-400);
+}
+
+.preview-image {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 22% 28%, rgba(51, 146, 255, 0.35), transparent 55%),
+    radial-gradient(circle at 78% 72%, rgba(168, 85, 247, 0.28), transparent 52%),
+    var(--bg-code);
+  height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: #e4e4e7;
+  position: relative;
+}
+.preview-image-badge {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  font-size: 11px;
+  padding: 3px 8px;
+  border-radius: 99px;
+  background: rgba(0,0,0,0.48);
+  backdrop-filter: blur(8px);
+  color: #f4f4f6;
+}
+
+.preview-file {
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  padding: 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.file-badge {
+  width: 46px;
+  height: 54px;
+  border-radius: 10px;
+  background: linear-gradient(180deg, var(--accent-soft), transparent);
+  border: 1px solid color-mix(in srgb, var(--accent-500) 30%, transparent);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 11px;
+  color: var(--accent-400);
+  flex-shrink: 0;
+}
+
+.facts-strip {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+.fact-card {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 11px;
+}
+.fact-k { font-size: 10.5px; color: var(--text-tertiary); }
+.fact-v { font-size: 12px; font-weight: 600; color: var(--text-primary); margin-top: 2px; }
+
+.delivery-mini {
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.dot-online {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--ok);
+  display: inline-block;
+  flex-shrink: 0;
+}
+.dot-offline {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  background: var(--text-tertiary);
+  opacity: 0.55;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+/* Soft bottom fade for floating proposals */
+.bottom-fade {
+  position: absolute;
+  left: 0;
+  right: 8px;
+  bottom: 0;
+  height: 84px;
+  pointer-events: none;
+  z-index: 5;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--fade-base), 0) 0%,
+    rgba(var(--fade-base), 0.78) 62%,
+    rgba(var(--fade-base), 0.98) 100%
+  );
+}
+
+/* ==================== PROPOSAL A: MORPHING COMMAND PILL ==================== */
+.dock-anchor {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 18px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.dock-anchor > * { pointer-events: auto; }
+
+.pill-a {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px;
+  gap: 4px;
+  border-radius: 999px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid var(--dock-border);
+  box-shadow:
+    inset 0 1px 0 var(--dock-highlight),
+    var(--dock-shadow);
+  transition: all 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+  max-width: calc(100% - 28px);
+}
+
+.pill-a-primary {
+  height: 34px;
+  min-width: 102px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--primary-btn-bg);
+  color: var(--primary-btn-fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: transform 0.12s ease, background 0.18s ease, color 0.18s ease;
+  position: relative;
+  overflow: hidden;
+}
+.pill-a-primary:hover { background: var(--primary-btn-hover); }
+.pill-a-primary:active { transform: scale(0.97); }
+.pill-a-primary.copied {
+  background: var(--ok);
+  color: #062818;
+}
+[data-theme="light"] .pill-a-primary.copied { color: #ffffff; }
+
+.pill-a-kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  padding: 2px 5px;
+  border-radius: 5px;
+  background: var(--kbd-bg);
+  border: 1px solid var(--kbd-border);
+  opacity: 0.85;
+}
+
+.pill-a-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--border-strong);
+  margin: 0 3px;
+  flex-shrink: 0;
+}
+
+.pill-a-btn {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  white-space: nowrap;
+}
+.pill-a-btn:hover { background: var(--bg-subtle-hover); }
+.pill-a-btn:active { transform: scale(0.97); }
+.pill-a-btn.active { background: var(--accent-soft); color: var(--accent-400); }
+
+.pill-a-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  display: inline-grid;
+  place-items: center;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease;
+  position: relative;
+}
+.pill-a-icon:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.pill-a-icon:active { transform: scale(0.94); }
+.pill-a-icon.starred { color: var(--warn); background: var(--warn-bg); }
+.pill-a-icon.danger:hover { color: var(--err-fg); background: var(--err-bg); }
+
+/* Split quick-send chip inside Pill A */
+.send-split {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--bg-subtle) 70%, transparent);
+  border: 1px solid var(--border);
+  padding: 2px;
+  gap: 1px;
+}
+.send-split-main {
+  height: 30px;
+  padding: 0 10px 0 11px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: background 0.14s ease;
+}
+.send-split-main:hover { background: var(--bg-subtle-hover); }
+.send-split-sub {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-weight: 450;
+}
+
+/* Inline Morphing Send Strip (replaces default pill contents smoothly!) */
+.morph-device-chip {
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 999px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+.morph-device-chip:hover {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-500) 40%, transparent);
+  color: var(--text-primary);
+}
+.morph-device-chip.offline { opacity: 0.56; }
+.morph-device-chip .num-key {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-tertiary);
+}
+
+/* Live Transfer Progress inside Pill A */
+.progress-pill-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 12px;
+  height: 34px;
+}
+.prog-ring {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.prog-bar-track {
+  width: 96px;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--border-strong);
+  overflow: hidden;
+}
+.prog-bar-fill {
+  height: 100%;
+  background: var(--accent-500);
+  border-radius: 99px;
+  transition: width 0.14s linear;
+}
+.prog-label {
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+.prog-pct {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-secondary);
+  min-width: 30px;
+  text-align: right;
+}
+.prog-cancel {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+}
+.prog-cancel:hover { color: var(--err-fg); background: var(--err-bg); }
+
+/* Floating upward popover tray (for Actions / More / Proposal B Send) */
+.popover-tray {
+  background: var(--dock-bg-solid);
+  border: 1px solid var(--dock-border);
+  border-radius: 14px;
+  padding: 6px;
+  min-width: 224px;
+  box-shadow: var(--dock-shadow);
+  animation: popUp 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes popUp {
+  from { opacity: 0; transform: translateY(6px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop-head {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  padding: 4px 8px 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.pop-item {
+  width: 100%;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  transition: background 0.12s ease;
+}
+.pop-item:hover { background: var(--bg-subtle-hover); }
+.pop-item-l {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.pop-item-sub { font-size: 11px; color: var(--text-tertiary); }
+.pop-item.danger { color: var(--err-fg); }
+.pop-item.danger:hover { background: var(--err-bg); }
+.pop-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+
+/* ==================== PROPOSAL B: DOCKED FOOTER COMMAND BAR ==================== */
+.footer-b {
+  flex-shrink: 0;
+  height: 54px;
+  padding: 0 16px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-surface) 92%, transparent);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  position: relative;
+  z-index: 20;
+}
+.footer-b-left {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.footer-b-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.fb-tool {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.14s ease;
+}
+.fb-tool:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.fb-tool.active { background: var(--warn-bg); color: var(--warn-fg); }
+.fb-tool.confirm-del {
+  background: var(--err-bg);
+  color: var(--err-fg);
+  border: 1px solid color-mix(in srgb, var(--err) 35%, transparent);
+}
+
+.fb-send {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 550;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.14s ease;
+}
+.fb-send:hover { background: var(--bg-subtle-hover); }
+.fb-send.open {
+  border-color: var(--accent-500);
+  background: var(--accent-soft);
+  color: var(--accent-400);
+}
+
+.fb-copy {
+  height: 34px;
+  min-width: 104px;
+  padding: 0 14px;
+  border-radius: 9px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.22);
+  transition: transform 0.12s ease, filter 0.14s ease, background 0.18s ease;
+}
+.fb-copy:hover { filter: brightness(1.07); }
+.fb-copy:active { transform: scale(0.97); }
+.fb-copy.copied {
+  background: var(--ok);
+  box-shadow: none;
+}
+
+.fb-popover-anchor {
+  position: absolute;
+  right: 16px;
+  bottom: 62px;
+  z-index: 30;
+}
+.fb-left-popover {
+  position: absolute;
+  left: 16px;
+  bottom: 62px;
+  z-index: 30;
+}
+
+/* ==================== PROPOSAL C: SMART CONTEXTUAL ISLAND ==================== */
+.island-c-stack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.island-c-main {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px;
+  gap: 4px;
+  border-radius: 16px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), var(--dock-shadow);
+}
+.island-c-primary {
+  height: 34px;
+  min-width: 96px;
+  padding: 0 13px;
+  border-radius: 11px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.24);
+  transition: all 0.14s ease;
+}
+.island-c-primary:hover { filter: brightness(1.08); }
+.island-c-primary:active { transform: scale(0.97); }
+.island-c-primary.copied { background: var(--ok); }
+
+.island-c-ctx {
+  height: 34px;
+  padding: 0 11px;
+  border-radius: 11px;
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: background 0.14s ease;
+}
+.island-c-ctx:hover { background: var(--bg-subtle-hover); }
+
+.island-c-targets {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 6px;
+  gap: 4px;
+  border-radius: 16px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), var(--dock-shadow);
+}
+.target-label {
+  font-size: 11px;
+  color: var(--text-tertiary);
+  padding: 0 4px 0 6px;
+  user-select: none;
+}
+.dev-pill {
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: all 0.14s ease;
+  position: relative;
+}
+.dev-pill:hover {
+  background: var(--accent-soft);
+  color: var(--accent-400);
+}
+.dev-pill:active { transform: scale(0.96); }
+.dev-pill .net-tag {
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  font-weight: 600;
+}
+
+/* ==================== COMPARISON MATRIX ==================== */
+.matrix {
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  overflow: hidden;
+}
+.matrix table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.matrix th, .matrix td {
+  text-align: left;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.matrix th {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--bg-subtle);
+}
+.matrix tr:last-child td { border-bottom: none; }
+.matrix tr.hl td { background: color-mix(in srgb, var(--accent-500) 6%, transparent); }
+
+/* Live toast inside detail pane (top-right, non-layout-shifting) */
+.stage-toast {
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  z-index: 40;
+  background: var(--dock-bg-solid);
+  border: 1px solid var(--dock-border);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: var(--dock-shadow);
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+  transition: all 0.18s ease;
+}
+.stage-toast.show {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.toast-undo {
+  color: var(--accent-400);
+  font-weight: 600;
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.toast-undo:hover { background: var(--accent-soft); }
+
+/* Utility */
+svg { display: block; flex-shrink: 0; }
+.spin { animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">U</div>
+      <div>
+        <h1>详情底栏操作区 · UI / UX 重设计原型</h1>
+        <p>针对原底部悬浮胶囊 <code>[ 复制 ↵ | → 发送到... ]</code> 的三套交互演进方案（支持键盘与真实传输模拟）</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="seg" id="proposalSeg" role="tablist" aria-label="设计方案">
+        <button class="active" data-prop="A">方案 A · 液态变形胶囊 <span class="seg-badge">推荐</span></button>
+        <button data-prop="B">方案 B · 贴底命令栏</button>
+        <button data-prop="C">方案 C · 智能上下文岛</button>
+      </div>
+
+      <button class="ctrl-btn" id="failSimBtn" title="开启后发送将模拟失败并展示重试交互">
+        <span id="failSimDot" class="dot-offline"></span> 模拟发送失败
+      </button>
+
+      <button class="ctrl-btn" id="themeBtn" title="切换深色 / 浅色主题">
+        <span id="themeIcon">☀️</span> <span id="themeLabel">浅色</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="main">
+  <!-- LEFT: Context & Before Comparison -->
+  <aside class="side-panel">
+    <div class="card">
+      <div class="card-title">
+        <span>测试剪贴板内容</span>
+        <span style="font-weight:500;text-transform:none">切换看上下文适配</span>
+      </div>
+      <div class="clip-list" id="clipList"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>现状对照 (Before)</span></div>
+      <div class="before-box">
+        <div class="old-dock" aria-hidden="true">
+          <div class="old-btn-primary">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            复制 <span style="opacity:.75;font-size:11px">↵</span>
+          </div>
+          <div class="old-sep"></div>
+          <div class="old-btn-sec">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            发送到...
+          </div>
+        </div>
+        <ul class="pain-list">
+          <li><strong>视觉失衡</strong>：左侧高饱和蓝胶囊 + 右侧裸文字，重心偏左且缺乏精致度。</li>
+          <li><strong>发送链路长</strong>：每次发送都需点开旧式菜单寻找设备，无在线态与进度反馈。</li>
+          <li><strong>高频操作割裂</strong>：收藏、插件动作、删除藏在窗口右上角，与详情区游离。</li>
+          <li><strong>反馈跳动</strong>：复制成功额外顶出一条悬浮气泡，与主操作按钮割裂。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-title"><span>快捷键试玩</span></div>
+      <div class="kbd-grid">
+        <div class="kbd-row"><span>复制内容</span><kbd>Enter</kbd></div>
+        <div class="kbd-row"><span>发送到设备</span><kbd>S</kbd></div>
+        <div class="kbd-row"><span>收藏 / 取消</span><kbd>F</kbd></div>
+        <div class="kbd-row"><span>关闭弹层</span><kbd>Esc</kbd></div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- RIGHT: Interactive Detail Stage + Comparison Table -->
+  <section class="stage-wrap">
+    <div class="proposal-header" id="proposalHeader"></div>
+
+    <div class="detail-frame" id="detailFrame">
+      <div class="detail-topbar" id="detailTopbar"></div>
+      <div class="detail-scroll" id="detailScroll"></div>
+      <div class="stage-toast" id="stageToast"></div>
+      <!-- Action Bar Mount Point -->
+      <div id="actionBarMount"></div>
+    </div>
+
+    <div class="matrix">
+      <table>
+        <thead>
+          <tr>
+            <th>评估维度</th>
+            <th>现状</th>
+            <th>方案 A · 液态变形胶囊</th>
+            <th>方案 B · 贴底命令栏</th>
+            <th>方案 C · 智能上下文岛</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr id="rowA">
+            <td><strong>发送效率</strong></td>
+            <td>2 次点击 + 扫菜单</td>
+            <td><strong>1 次点击</strong>（记住上次设备）/ 胶囊内直选</td>
+            <td>2 次点击（富设备卡片 + 在线状态）</td>
+            <td><strong>1 次点击</strong>（在线设备直接外露）</td>
+          </tr>
+          <tr id="rowB">
+            <td><strong>内容遮挡</strong></td>
+            <td>遮挡底部 60px</td>
+            <td>轻度悬浮 + 柔和渐变遮罩</td>
+            <td><strong>零遮挡</strong>（独立底栏布局）</td>
+            <td>中度悬浮（双岛宽度较宽）</td>
+          </tr>
+          <tr id="rowC">
+            <td><strong>状态与进度反馈</strong></td>
+            <td>额外顶出独立气泡</td>
+            <td><strong>原地变形</strong>（已复制 / 传输进度 / 重试）</td>
+            <td>左侧状态栏平滑切换，按钮稳固</td>
+            <td>原地反馈 + 目标岛进度条</td>
+          </tr>
+          <tr>
+            <td><strong>mygo / BoardUI 落地成本</strong></td>
+            <td>已实现</td>
+            <td>中（需胶囊宽度过渡与内联态切换）</td>
+            <td><strong>低</strong>（标准 Row + 贴底边线，最稳健）</td>
+            <td>中高（需多设备宽度自适应折行）</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+/* ==================== ICONS ==================== */
+const ICO = {
+  copy: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  check: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  send: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
+  arrowRight: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>`,
+  chevDown: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  star: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  starFill: `<svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.6"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  sparkle: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>`,
+  more: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`,
+  trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+  ext: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  download: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  close: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  retry: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+  phone: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 18h.01"/></svg>`,
+  laptop: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>`,
+  tablet: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M12 18h.01"/></svg>`,
+  devices: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="14" y="10" width="8" height="11" rx="1.5"/></svg>`,
+  code: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+  link: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  image: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`,
+  file: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+  loader: `<svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`
+};
+
+/* ==================== DATA ==================== */
+const DEVICES = [
+  { id: 'iphone', name: 'iPhone 16 Pro', short: 'iPhone', icon: 'phone', online: true, link: 'P2P 直连' },
+  { id: 'studio', name: 'Mac Studio', short: 'Studio', icon: 'laptop', online: true, link: 'P2P 直连' },
+  { id: 'ipad', name: 'iPad Air', short: 'iPad', icon: 'tablet', online: false, link: '中转待取' }
+];
+
+const CLIPS = [
+  {
+    id: 'code',
+    kind: 'code',
+    kindLabel: '代码片段',
+    title: 'actionbar.go · ActionDockPrimary',
+    app: 'Cursor',
+    source: 'MacBook Pro',
+    time: '2 分钟前',
+    spec: '642 字符 · Go',
+    pinned: true,
+    ctxAction: { label: '格式化代码', icon: 'sparkle', msg: '已通过 TextTools 插件格式化并生成新历史' },
+    actions: [
+      { id: 'fmt', label: '格式化 / 去除缩进', plugin: 'TextTools' },
+      { id: 'share', label: '生成文叔叔临时链接', plugin: 'Wenshushu' },
+      { id: 'tag', label: '管理标签…', plugin: '本机' }
+    ]
+  },
+  {
+    id: 'link',
+    kind: 'link',
+    kindLabel: '网页链接',
+    title: 'BoardUI v2 Design Tokens & Motion',
+    app: 'Arc Browser',
+    source: 'iPhone 16 Pro',
+    time: '14 分钟前',
+    spec: 'URL · 68 字符',
+    pinned: false,
+    ctxAction: { label: '打开链接', icon: 'ext', msg: '已在默认浏览器打开 https://boardui.dev/tokens' },
+    actions: [
+      { id: 'open', label: '在浏览器中打开', plugin: '系统' },
+      { id: 'clean', label: '清理跟踪参数 (UTM)', plugin: 'TextTools' },
+      { id: 'tag', label: '管理标签…', plugin: '本机' }
+    ]
+  },
+  {
+    id: 'image',
+    kind: 'image',
+    kindLabel: '图片截图',
+    title: 'detail-dock-dark-preview.png',
+    app: 'CleanShot X',
+    source: 'MacBook Pro',
+    time: '38 分钟前',
+    spec: '1600 × 1000 · 286 KB',
+    pinned: false,
+    ctxAction: { label: '另存为图片', icon: 'download', msg: '已保存到 ~/Downloads/detail-dock-dark-preview.png' },
+    actions: [
+      { id: 'save', label: '保存到下载目录', plugin: '系统' },
+      { id: 'share', label: '文叔叔临时分享图片', plugin: 'Wenshushu' },
+      { id: 'tag', label: '管理标签…', plugin: '本机' }
+    ]
+  },
+  {
+    id: 'file',
+    kind: 'file',
+    kindLabel: '文件归档',
+    title: 'unic-desktop-v2.4-arm64.zip',
+    app: 'Finder',
+    source: 'Mac Studio',
+    time: '今天 18:20',
+    spec: '48.6 MB · ZIP',
+    pinned: false,
+    ctxAction: { label: '在访达中显示', icon: 'ext', msg: '已在 Finder 中定位文件' },
+    actions: [
+      { id: 'reveal', label: '在访达中显示', plugin: '系统' },
+      { id: 'share', label: '文叔叔临时分享 (48.6 MB)', plugin: 'Wenshushu' },
+      { id: 'tag', label: '管理标签…', plugin: '本机' }
+    ]
+  }
+];
+
+const PROPOSALS = {
+  A: {
+    name: '方案 A · 液态变形胶囊 (Morphing Command Pill)',
+    tag: '推荐 · 极致克制与流畅',
+    desc: '保留经典悬浮胶囊的轻盈感，重做视觉层次（高对比反色主按钮 + 内高光磨砂玻璃）；点击「发送到」在胶囊内部平滑变形为在线设备条，复制与传输进度原地反馈，零弹窗打断、零布局抖动。',
+    metrics: [
+      { k: '常用发送', v: '1 步直达' },
+      { k: '视觉重量', v: '轻盈均衡' },
+      { k: '状态反馈', v: '胶囊内原地变形' }
+    ]
+  },
+  B: {
+    name: '方案 B · 贴底命令栏 (Docked Footer Command Bar)',
+    tag: '桌面原生 · 零内容遮挡',
+    desc: '取消悬浮遮挡，改为贴合详情区底部的通栏毛玻璃命令条。左侧收纳收藏、插件动作与二次确认删除，右侧锚定「发送到 ▾」富设备面板与主按钮「复制 ↵」；传输期间左侧无缝切换为实时进度条。',
+    metrics: [
+      { k: '内容遮挡', v: '0 px' },
+      { k: '误触风险', v: '极低' },
+      { k: '落地成本', v: '最低（BoardUI 原生）' }
+    ]
+  },
+  C: {
+    name: '方案 C · 智能上下文操作岛 (Smart Contextual Island)',
+    tag: '效率优先 · 1-Click 设备直发',
+    desc: '采用双岛结构：左岛承载「复制 ↵」与随内容类型变化的智能副操作（打开链接 / 格式化 / 另存为），右岛直接外露在线设备胶囊，点一下即刻 P2P 发送，免去任何菜单展开步骤。',
+    metrics: [
+      { k: '跨设备发送', v: '1 次点击' },
+      { k: '上下文智能', v: '按内容类型适配' },
+      { k: '键盘友好', v: 'Enter / S / F' }
+    ]
+  }
+};
+
+/* ==================== STATE ==================== */
+const state = {
+  proposal: 'A',
+  clipId: 'code',
+  theme: 'dark',
+  simulateFail: false,
+  lastDeviceId: 'iphone',
+
+  // Transient interactive state
+  copied: false,
+  copyTimer: null,
+
+  // Pill A morph state: 'idle' | 'pick-device' | 'sending' | 'sent' | 'failed'
+  sendPhase: 'idle',
+  sendTarget: null,
+  sendPct: 0,
+  sendTimer: null,
+
+  // Open popovers: null | 'actions' | 'more' | 'send-b' | 'actions-b' | 'cmd-c'
+  popover: null,
+  deleteConfirm: false,
+  deleteTimer: null
+};
+
+const currentClip = () => CLIPS.find(c => c.id === state.clipId);
+const deviceById = id => DEVICES.find(d => d.id === id);
+
+/* ==================== ACTIONS ==================== */
+let toastTimer = null;
+function showToast(html, withUndo = false) {
+  const el = document.getElementById('stageToast');
+  el.innerHTML = `<span>${html}</span>` + (withUndo ? `<button class="toast-undo" id="undoBtn">撤销</button>` : '');
+  el.classList.add('show');
+  if (withUndo) {
+    document.getElementById('undoBtn').onclick = () => {
+      el.classList.remove('show');
+      showToast('已恢复该条历史记录');
+    };
+  }
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function triggerCopy() {
+  state.copied = true;
+  clearTimeout(state.copyTimer);
+  renderActionBar();
+  state.copyTimer = setTimeout(() => {
+    state.copied = false;
+    renderActionBar();
+  }, 1500);
+}
+
+function togglePin() {
+  const clip = currentClip();
+  clip.pinned = !clip.pinned;
+  renderClipList();
+  renderActionBar();
+  showToast(clip.pinned ? '已添加到收藏' : '已取消收藏');
+}
+
+function startSend(targetId) {
+  const target = targetId === 'all'
+    ? { id: 'all', name: '全部在线设备 (2)', short: '全部设备' }
+    : deviceById(targetId);
+  if (!target) return;
+
+  if (targetId !== 'all') state.lastDeviceId = targetId;
+  state.popover = null;
+  state.sendPhase = 'sending';
+  state.sendTarget = target;
+  state.sendPct = 6;
+  clearInterval(state.sendTimer);
+  renderActionBar();
+
+  const stepMs = currentClip().kind === 'file' ? 120 : 75;
+  state.sendTimer = setInterval(() => {
+    state.sendPct = Math.min(100, state.sendPct + (currentClip().kind === 'file' ? 9 : 16));
+    if (state.simulateFail && state.sendPct >= 58) {
+      clearInterval(state.sendTimer);
+      state.sendPhase = 'failed';
+      renderActionBar();
+      return;
+    }
+    if (state.sendPct >= 100) {
+      clearInterval(state.sendTimer);
+      state.sendPhase = 'sent';
+      renderActionBar();
+      setTimeout(() => {
+        if (state.sendPhase === 'sent') {
+          state.sendPhase = 'idle';
+          renderActionBar();
+        }
+      }, 1700);
+      return;
+    }
+    renderActionBar();
+  }, stepMs);
+}
+
+function cancelSend() {
+  clearInterval(state.sendTimer);
+  state.sendPhase = 'idle';
+  state.sendPct = 0;
+  renderActionBar();
+  showToast('已取消发送');
+}
+
+function triggerDelete() {
+  if (!state.deleteConfirm) {
+    state.deleteConfirm = true;
+    renderActionBar();
+    clearTimeout(state.deleteTimer);
+    state.deleteTimer = setTimeout(() => {
+      state.deleteConfirm = false;
+      renderActionBar();
+    }, 3000);
+    return;
+  }
+  state.deleteConfirm = false;
+  state.popover = null;
+  renderActionBar();
+  showToast(`已删除「${currentClip().title}」`, true);
+}
+
+function runPluginAction(label) {
+  state.popover = null;
+  renderActionBar();
+  showToast(`已执行动作：<strong>${label}</strong>`);
+}
+
+/* ==================== RENDERING ==================== */
+function renderClipList() {
+  const el = document.getElementById('clipList');
+  el.innerHTML = CLIPS.map(c => `
+    <button class="clip-item ${c.id === state.clipId ? 'active' : ''}" data-clip="${c.id}">
+      <div class="clip-ico">${ICO[c.kind]}</div>
+      <div class="clip-meta">
+        <div class="clip-name">${c.pinned ? '★ ' : ''}${c.title}</div>
+        <div class="clip-sub"><span>${c.kindLabel}</span><span>·</span><span>${c.time}</span></div>
+      </div>
+    </button>
+  `).join('');
+  el.querySelectorAll('[data-clip]').forEach(btn => {
+    btn.onclick = () => {
+      state.clipId = btn.dataset.clip;
+      state.popover = null;
+      state.deleteConfirm = false;
+      if (state.sendPhase !== 'sending') state.sendPhase = 'idle';
+      renderAll();
+    };
+  });
+}
+
+function renderProposalHeader() {
+  const p = PROPOSALS[state.proposal];
+  document.getElementById('proposalHeader').innerHTML = `
+    <div>
+      <h2>${p.name} <span class="tag-pill">${p.tag}</span></h2>
+      <p>${p.desc}</p>
+    </div>
+    <div class="metrics-row">
+      ${p.metrics.map(m => `<div class="metric-chip">${m.k}：<strong>${m.v}</strong></div>`).join('')}
+    </div>
+  `;
+  ['A','B','C'].forEach(k => {
+    const row = document.getElementById('row' + k);
+    if (row) row.classList.toggle('hl', state.proposal === k);
+  });
+}
+
+function renderDetailContent() {
+  const c = currentClip();
+  document.getElementById('detailTopbar').innerHTML = `
+    <div class="detail-crumb">
+      <span class="app-dot">${c.app[0]}</span>
+      <strong>${c.app}</strong>
+      <span>·</span>
+      <span>来自 ${c.source}</span>
+    </div>
+    <div class="detail-time">${c.time}</div>
+  `;
+
+  let bodyHtml = '';
+  if (c.kind === 'code') {
+    bodyHtml = `
+      <div class="preview-code"><span class="tok-cm">// ActionDockPrimary draws the primary capsule button inside a floating ActionBar dock.</span>
+<span class="tok-kw">func</span> (k Kit) <span class="tok-fn">ActionDockPrimary</span>(c *ui.Context, label <span class="tok-kw">string</span>, icon IconName, shortcut <span class="tok-kw">string</span>) ui.Element {
+    b := ui.<span class="tok-fn">ButtonBase</span>(c).<span class="tok-fn">Label</span>(label).<span class="tok-fn">Height</span>(34).<span class="tok-fn">Padding</span>(0, 14).<span class="tok-fn">Radius</span>(17)
+    <span class="tok-kw">if</span> b.<span class="tok-fn">Pressed</span>() {
+        b.<span class="tok-fn">AnimatePose</span>(ui.Pose{Scale: 0.97}, ui.Animation{Duration: 100 * time.Millisecond})
+    }
+    <span class="tok-kw">return</span> b
+}</div>`;
+  } else if (c.kind === 'link') {
+    bodyHtml = `
+      <div class="preview-link">
+        <div class="preview-link-banner">
+          <small>boardui.dev · Smart Link Preview</small>
+          <h3>BoardUI v2 Design Tokens & Motion System</h3>
+        </div>
+        <div class="preview-link-body">
+          Unified semantic tokens, frosted glass surfaces, and tactile spring micro-interactions for native desktop & cross-device clipboard workflows.
+          <div class="preview-link-url">https://boardui.dev/docs/tokens?utm_source=clipboard</div>
+        </div>
+      </div>`;
+  } else if (c.kind === 'image') {
+    bodyHtml = `
+      <div class="preview-image">
+        <span class="preview-image-badge">PNG · 1600 × 1000</span>
+        <div style="font-size:28px;opacity:.9">✦</div>
+        <div style="font-weight:600;font-size:13.5px">${c.title}</div>
+        <div style="font-size:11.5px;opacity:.68">CleanShot 截图 · 已开启高分屏预览</div>
+      </div>`;
+  } else {
+    bodyHtml = `
+      <div class="preview-file">
+        <div class="file-badge">ZIP</div>
+        <div style="min-width:0;flex:1">
+          <div style="font-weight:600;font-size:14px">${c.title}</div>
+          <div style="font-size:12px;color:var(--text-secondary);margin-top:3px">~/Downloads/releases/unic-desktop-v2.4-arm64.zip</div>
+          <div style="font-size:11.5px;color:var(--text-tertiary);margin-top:4px">大文件将优先走 P2P 局域网直传，离线设备自动切换 E2EE 加密中转</div>
+        </div>
+      </div>`;
+  }
+
+  const scrollEl = document.getElementById('detailScroll');
+  scrollEl.classList.toggle('docked-pad', state.proposal === 'B');
+  scrollEl.innerHTML = `
+    ${bodyHtml}
+    <div class="facts-strip">
+      <div class="fact-card"><div class="fact-k">内容类型</div><div class="fact-v">${c.kindLabel}</div></div>
+      <div class="fact-card"><div class="fact-k">规格</div><div class="fact-v">${c.spec}</div></div>
+      <div class="fact-card"><div class="fact-k">来源设备</div><div class="fact-v">${c.source}</div></div>
+    </div>
+    <div class="delivery-mini">
+      <div style="display:flex;align-items:center;gap:7px">
+        <span class="dot-online"></span>
+        <span>在线设备：<strong>iPhone 16 Pro</strong>、<strong>Mac Studio</strong>（P2P 就绪）</span>
+      </div>
+      <span style="font-size:11px;color:var(--text-tertiary)">iPad Air 离线</span>
+    </div>
+    <div style="height:26px;font-size:11.5px;color:var(--text-tertiary);text-align:center;padding-top:4px">
+      ↓ 可向下滚动以观察底部操作区的渐变遮罩与层次关系
+    </div>
+    <div class="fact-card" style="opacity:.65">
+      <div class="fact-k">历史摘要</div>
+      <div class="fact-v" style="font-weight:450;color:var(--text-secondary)">此区域用于模拟较长的详情内容，对比悬浮胶囊与贴底命令栏在滚动时的视觉体验。</div>
+    </div>
+  `;
+}
+
+/* ==================== ACTION BAR RENDERERS ==================== */
+function renderActionBar() {
+  const mount = document.getElementById('actionBarMount');
+  if (state.proposal === 'A') renderProposalA(mount);
+  else if (state.proposal === 'B') renderProposalB(mount);
+  else renderProposalC(mount);
+}
+
+/* ---------- PROPOSAL A: MORPHING COMMAND PILL ---------- */
+function renderProposalA(mount) {
+  const c = currentClip();
+  const lastDev = deviceById(state.lastDeviceId) || DEVICES[0];
+
+  let popoverHtml = '';
+  if (state.popover === 'actions') {
+    popoverHtml = `
+      <div class="popover-tray">
+        <div class="pop-head"><span>插件动作</span><span>${c.actions.length} 项可用</span></div>
+        ${c.actions.map(a => `
+          <button class="pop-item" data-act="${a.label}">
+            <span class="pop-item-l">${ICO.sparkle} <span>${a.label}</span></span>
+            <span class="pop-item-sub">${a.plugin}</span>
+          </button>
+        `).join('')}
+        <div class="pop-sep"></div>
+        <button class="pop-item danger" id="popDelA">
+          <span class="pop-item-l">${ICO.trash} <span>${state.deleteConfirm ? '再次点击确认删除' : '删除此条历史'}</span></span>
+          <span class="pop-item-sub">⌘⌫</span>
+        </button>
+      </div>`;
+  }
+
+  let pillInner = '';
+  if (state.sendPhase === 'sending') {
+    pillInner = `
+      <div class="progress-pill-wrap">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span class="prog-label">发送到 ${state.sendTarget.short}</span>
+        <div class="prog-bar-track"><div class="prog-bar-fill" style="width:${state.sendPct}%"></div></div>
+        <span class="prog-pct">${state.sendPct}%</span>
+        <button class="prog-cancel" id="cancelSendA">取消</button>
+      </div>`;
+  } else if (state.sendPhase === 'sent') {
+    pillInner = `
+      <div class="progress-pill-wrap" style="padding-right:14px">
+        <span style="color:var(--ok)">${ICO.check}</span>
+        <span class="prog-label" style="color:var(--ok-fg)">已送达 ${state.sendTarget.name}</span>
+      </div>`;
+  } else if (state.sendPhase === 'failed') {
+    pillInner = `
+      <div class="progress-pill-wrap">
+        <span style="color:var(--err-fg);font-weight:600;font-size:12px">发送失败 · 连接超时</span>
+        <button class="morph-device-chip" id="retrySendA" style="height:28px;color:var(--accent-400)">${ICO.retry} 重试</button>
+        <button class="pill-a-icon" id="closeMorphA" style="width:28px;height:28px">${ICO.close}</button>
+      </div>`;
+  } else if (state.sendPhase === 'pick-device') {
+    pillInner = `
+      <span style="font-size:11.5px;color:var(--text-secondary);padding:0 6px 0 10px;white-space:nowrap">发送到</span>
+      ${DEVICES.map((d, idx) => `
+        <button class="morph-device-chip ${d.online ? '' : 'offline'}" data-send="${d.id}" title="${d.name} · ${d.link}">
+          <span class="${d.online ? 'dot-online' : 'dot-offline'}"></span>
+          <span>${d.short}</span>
+          <span class="num-key">${idx + 1}</span>
+        </button>
+      `).join('')}
+      <button class="morph-device-chip" data-send="all">${ICO.devices} 全部</button>
+      <button class="pill-a-icon" id="closeMorphA" title="返回 (Esc)" style="width:30px;height:30px">${ICO.close}</button>
+    `;
+  } else {
+    pillInner = `
+      <button class="pill-a-primary ${state.copied ? 'copied' : ''}" id="copyA">
+        ${state.copied ? ICO.check : ICO.copy}
+        <span>${state.copied ? '已复制' : '复制'}</span>
+        ${state.copied ? '' : '<span class="pill-a-kbd">↵</span>'}
+      </button>
+
+      <div class="pill-a-sep"></div>
+
+      <div class="send-split">
+        <button class="send-split-main" id="quickSendA" title="一键发送到上次使用的设备：${lastDev.name}">
+          <span class="${lastDev.online ? 'dot-online' : 'dot-offline'}"></span>
+          <span>发给 ${lastDev.short}</span>
+        </button>
+        <button class="pill-a-icon" id="openMorphA" title="选择其他设备 (S)" style="width:28px;height:28px">
+          ${ICO.chevDown}
+        </button>
+      </div>
+
+      <div class="pill-a-sep"></div>
+
+      <button class="pill-a-icon ${c.pinned ? 'starred' : ''}" id="pinA" title="${c.pinned ? '取消收藏 (F)' : '收藏 (F)'}">
+        ${c.pinned ? ICO.starFill : ICO.star}
+      </button>
+      <button class="pill-a-icon ${state.popover === 'actions' ? 'active' : ''}" id="actA" title="插件动作与更多">
+        ${ICO.sparkle}
+      </button>
+    `;
+  }
+
+  mount.innerHTML = `
+    <div class="bottom-fade"></div>
+    <div class="dock-anchor">
+      ${popoverHtml}
+      <div class="pill-a">${pillInner}</div>
+    </div>
+  `;
+
+  // Bindings
+  mount.querySelector('#copyA')?.addEventListener('click', triggerCopy);
+  mount.querySelector('#quickSendA')?.addEventListener('click', () => startSend(lastDev.id));
+  mount.querySelector('#openMorphA')?.addEventListener('click', () => {
+    state.popover = null;
+    state.sendPhase = 'pick-device';
+    renderActionBar();
+  });
+  mount.querySelector('#closeMorphA')?.addEventListener('click', () => {
+    state.sendPhase = 'idle';
+    renderActionBar();
+  });
+  mount.querySelector('#cancelSendA')?.addEventListener('click', cancelSend);
+  mount.querySelector('#retrySendA')?.addEventListener('click', () => startSend(state.sendTarget.id));
+  mount.querySelector('#pinA')?.addEventListener('click', togglePin);
+  mount.querySelector('#actA')?.addEventListener('click', () => {
+    state.popover = state.popover === 'actions' ? null : 'actions';
+    state.deleteConfirm = false;
+    renderActionBar();
+  });
+  mount.querySelector('#popDelA')?.addEventListener('click', triggerDelete);
+  mount.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', () => startSend(b.dataset.send)));
+  mount.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => runPluginAction(b.dataset.act)));
+}
+
+/* ---------- PROPOSAL B: DOCKED FOOTER COMMAND BAR ---------- */
+function renderProposalB(mount) {
+  const c = currentClip();
+
+  let leftArea = '';
+  if (state.sendPhase === 'sending') {
+    leftArea = `
+      <div style="display:flex;align-items:center;gap:9px">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span style="font-size:12px;font-weight:550">发送到 ${state.sendTarget.name}</span>
+        <div class="prog-bar-track" style="width:110px"><div class="prog-bar-fill" style="width:${state.sendPct}%"></div></div>
+        <span class="prog-pct">${state.sendPct}%</span>
+        <button class="prog-cancel" id="cancelSendB">取消</button>
+      </div>`;
+  } else if (state.sendPhase === 'sent') {
+    leftArea = `
+      <div style="display:flex;align-items:center;gap:6px;color:var(--ok-fg);font-size:12.5px;font-weight:550">
+        ${ICO.check} <span>已送达 ${state.sendTarget.name}</span>
+      </div>`;
+  } else if (state.sendPhase === 'failed') {
+    leftArea = `
+      <div style="display:flex;align-items:center;gap:8px;font-size:12px">
+        <span style="color:var(--err-fg);font-weight:550">发送到 ${state.sendTarget.short} 失败</span>
+        <button class="fb-tool" id="retrySendB" style="color:var(--accent-400)">${ICO.retry} 重试</button>
+        <button class="fb-tool" id="dismissErrB">${ICO.close}</button>
+      </div>`;
+  } else {
+    leftArea = `
+      <button class="fb-tool ${c.pinned ? 'active' : ''}" id="pinB" title="收藏 (F)">
+        ${c.pinned ? ICO.starFill : ICO.star} <span>${c.pinned ? '已收藏' : '收藏'}</span>
+      </button>
+      <button class="fb-tool" id="actB">
+        ${ICO.sparkle} <span>动作</span>
+      </button>
+      <button class="fb-tool ${state.deleteConfirm ? 'confirm-del' : ''}" id="delB">
+        ${ICO.trash} <span>${state.deleteConfirm ? '确认删除？' : '删除'}</span>
+      </button>
+    `;
+  }
+
+  let sendPop = '';
+  if (state.popover === 'send-b') {
+    sendPop = `
+      <div class="fb-popover-anchor">
+        <div class="popover-tray" style="min-width:250px">
+          <div class="pop-head"><span>选择目标设备</span><span>2 台在线</span></div>
+          ${DEVICES.map(d => `
+            <button class="pop-item" data-send="${d.id}">
+              <span class="pop-item-l">
+                <span class="${d.online ? 'dot-online' : 'dot-offline'}"></span>
+                <span>${d.name}</span>
+              </span>
+              <span class="pop-item-sub">${d.link}</span>
+            </button>
+          `).join('')}
+          <div class="pop-sep"></div>
+          <button class="pop-item" data-send="all">
+            <span class="pop-item-l">${ICO.devices} <span>发送到所有在线设备</span></span>
+            <span class="pop-item-sub">2 台</span>
+          </button>
+        </div>
+      </div>`;
+  }
+
+  let actPop = '';
+  if (state.popover === 'actions-b') {
+    actPop = `
+      <div class="fb-left-popover">
+        <div class="popover-tray">
+          <div class="pop-head"><span>插件动作</span><span>${c.kindLabel}</span></div>
+          ${c.actions.map(a => `
+            <button class="pop-item" data-act="${a.label}">
+              <span class="pop-item-l">${ICO.sparkle} <span>${a.label}</span></span>
+              <span class="pop-item-sub">${a.plugin}</span>
+            </button>
+          `).join('')}
+        </div>
+      </div>`;
+  }
+
+  mount.innerHTML = `
+    ${sendPop}
+    ${actPop}
+    <div class="footer-b">
+      <div class="footer-b-left">${leftArea}</div>
+      <div class="footer-b-right">
+        <button class="fb-send ${state.popover === 'send-b' ? 'open' : ''}" id="sendBtnB" ${state.sendPhase === 'sending' ? 'disabled style="opacity:.5"' : ''}>
+          ${ICO.send} <span>发送到</span> ${ICO.chevDown}
+        </button>
+        <button class="fb-copy ${state.copied ? 'copied' : ''}" id="copyB">
+          ${state.copied ? ICO.check : ICO.copy}
+          <span>${state.copied ? '已复制' : '复制'}</span>
+          ${state.copied ? '' : '<span class="pill-a-kbd" style="background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.25)">↵</span>'}
+        </button>
+      </div>
+    </div>
+  `;
+
+  mount.querySelector('#copyB')?.addEventListener('click', triggerCopy);
+  mount.querySelector('#pinB')?.addEventListener('click', togglePin);
+  mount.querySelector('#delB')?.addEventListener('click', triggerDelete);
+  mount.querySelector('#cancelSendB')?.addEventListener('click', cancelSend);
+  mount.querySelector('#retrySendB')?.addEventListener('click', () => startSend(state.sendTarget.id));
+  mount.querySelector('#dismissErrB')?.addEventListener('click', () => { state.sendPhase = 'idle'; renderActionBar(); });
+  mount.querySelector('#sendBtnB')?.addEventListener('click', () => {
+    state.popover = state.popover === 'send-b' ? null : 'send-b';
+    renderActionBar();
+  });
+  mount.querySelector('#actB')?.addEventListener('click', () => {
+    state.popover = state.popover === 'actions-b' ? null : 'actions-b';
+    renderActionBar();
+  });
+  mount.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', () => startSend(b.dataset.send)));
+  mount.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => runPluginAction(b.dataset.act)));
+}
+
+/* ---------- PROPOSAL C: SMART CONTEXTUAL ISLAND ---------- */
+function renderProposalC(mount) {
+  const c = currentClip();
+
+  let cmdPop = '';
+  if (state.popover === 'cmd-c') {
+    cmdPop = `
+      <div class="popover-tray" style="min-width:240px">
+        <div class="pop-head"><span>更多动作</span><span>${c.kindLabel}</span></div>
+        <button class="pop-item" id="pinC">
+          <span class="pop-item-l">${c.pinned ? ICO.starFill : ICO.star} <span>${c.pinned ? '取消收藏' : '收藏此条目'}</span></span>
+          <span class="pop-item-sub">F</span>
+        </button>
+        ${c.actions.map(a => `
+          <button class="pop-item" data-act="${a.label}">
+            <span class="pop-item-l">${ICO.sparkle} <span>${a.label}</span></span>
+            <span class="pop-item-sub">${a.plugin}</span>
+          </button>
+        `).join('')}
+        <div class="pop-sep"></div>
+        <button class="pop-item danger" id="delC">
+          <span class="pop-item-l">${ICO.trash} <span>${state.deleteConfirm ? '再次点击确认删除' : '删除'}</span></span>
+          <span class="pop-item-sub">⌘⌫</span>
+        </button>
+      </div>`;
+  }
+
+  let targetIsland = '';
+  if (state.sendPhase === 'sending') {
+    targetIsland = `
+      <div class="island-c-targets" style="padding:5px 10px">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span style="font-size:12px;font-weight:550;margin:0 4px">${state.sendTarget.short}</span>
+        <div class="prog-bar-track" style="width:76px"><div class="prog-bar-fill" style="width:${state.sendPct}%"></div></div>
+        <span class="prog-pct">${state.sendPct}%</span>
+        <button class="prog-cancel" id="cancelSendC">取消</button>
+      </div>`;
+  } else if (state.sendPhase === 'sent') {
+    targetIsland = `
+      <div class="island-c-targets" style="padding:5px 12px;color:var(--ok-fg);font-weight:550;font-size:12px;gap:6px">
+        ${ICO.check} <span>已送达 ${state.sendTarget.short}</span>
+      </div>`;
+  } else if (state.sendPhase === 'failed') {
+    targetIsland = `
+      <div class="island-c-targets" style="padding:5px 10px;gap:6px">
+        <span style="color:var(--err-fg);font-size:12px;font-weight:550">发送失败</span>
+        <button class="morph-device-chip" id="retrySendC" style="height:26px;color:var(--accent-400)">${ICO.retry} 重试</button>
+        <button class="pill-a-icon" id="dismissErrC" style="width:26px;height:26px">${ICO.close}</button>
+      </div>`;
+  } else {
+    targetIsland = `
+      <div class="island-c-targets">
+        <span class="target-label">直发</span>
+        ${DEVICES.filter(d => d.online).map(d => `
+          <button class="dev-pill" data-send="${d.id}" title="一键发送到 ${d.name} (${d.link})">
+            <span class="dot-online"></span>
+            <span>${d.short}</span>
+          </button>
+        `).join('')}
+        <button class="dev-pill" data-send="all" title="发送到所有在线设备" style="color:var(--text-secondary)">
+          ${ICO.devices} <span>全部</span>
+        </button>
+      </div>`;
+  }
+
+  mount.innerHTML = `
+    <div class="bottom-fade"></div>
+    <div class="dock-anchor">
+      ${cmdPop}
+      <div class="island-c-stack">
+        <div class="island-c-main">
+          <button class="island-c-primary ${state.copied ? 'copied' : ''}" id="copyC">
+            ${state.copied ? ICO.check : ICO.copy}
+            <span>${state.copied ? '已复制' : '复制'}</span>
+            ${state.copied ? '' : '<span class="pill-a-kbd" style="background:rgba(255,255,255,.2);border-color:rgba(255,255,255,.25)">↵</span>'}
+          </button>
+          <button class="island-c-ctx" id="ctxC" title="随内容类型自动适配的快捷操作">
+            ${ICO[c.ctxAction.icon]}
+            <span>${c.ctxAction.label}</span>
+          </button>
+          <button class="pill-a-icon" id="moreC" style="border-radius:10px" title="收藏、插件动作与删除">
+            ${ICO.more}
+          </button>
+        </div>
+        ${targetIsland}
+      </div>
+    </div>
+  `;
+
+  mount.querySelector('#copyC')?.addEventListener('click', triggerCopy);
+  mount.querySelector('#ctxC')?.addEventListener('click', () => showToast(c.ctxAction.msg));
+  mount.querySelector('#moreC')?.addEventListener('click', () => {
+    state.popover = state.popover === 'cmd-c' ? null : 'cmd-c';
+    state.deleteConfirm = false;
+    renderActionBar();
+  });
+  mount.querySelector('#pinC')?.addEventListener('click', () => { state.popover = null; togglePin(); });
+  mount.querySelector('#delC')?.addEventListener('click', triggerDelete);
+  mount.querySelector('#cancelSendC')?.addEventListener('click', cancelSend);
+  mount.querySelector('#retrySendC')?.addEventListener('click', () => startSend(state.sendTarget.id));
+  mount.querySelector('#dismissErrC')?.addEventListener('click', () => { state.sendPhase = 'idle'; renderActionBar(); });
+  mount.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', () => startSend(b.dataset.send)));
+  mount.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => runPluginAction(b.dataset.act)));
+}
+
+function renderAll() {
+  renderClipList();
+  renderProposalHeader();
+  renderDetailContent();
+  renderActionBar();
+}
+
+/* ==================== GLOBAL CONTROLS & KEYBOARD ==================== */
+document.querySelectorAll('#proposalSeg button').forEach(btn => {
+  btn.onclick = () => {
+    state.proposal = btn.dataset.prop;
+    state.popover = null;
+    state.deleteConfirm = false;
+    if (state.sendPhase === 'pick-device') state.sendPhase = 'idle';
+    document.querySelectorAll('#proposalSeg button').forEach(b => b.classList.toggle('active', b === btn));
+    renderAll();
+  };
+});
+
+document.getElementById('themeBtn').onclick = () => {
+  state.theme = state.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = state.theme;
+  document.getElementById('themeIcon').textContent = state.theme === 'dark' ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = state.theme === 'dark' ? '浅色' : '深色';
+};
+
+document.getElementById('failSimBtn').onclick = () => {
+  state.simulateFail = !state.simulateFail;
+  document.getElementById('failSimBtn').classList.toggle('active', state.simulateFail);
+  const dot = document.getElementById('failSimDot');
+  dot.className = state.simulateFail ? 'dot-online' : 'dot-offline';
+  dot.style.background = state.simulateFail ? 'var(--err)' : '';
+  showToast(state.simulateFail ? '已开启：下次发送将在 58% 模拟超时失败' : '已恢复正常发送模拟');
+};
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    triggerCopy();
+  } else if (e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    if (state.proposal === 'A') {
+      state.sendPhase = state.sendPhase === 'pick-device' ? 'idle' : 'pick-device';
+      state.popover = null;
+      renderActionBar();
+    } else if (state.proposal === 'B') {
+      state.popover = state.popover === 'send-b' ? null : 'send-b';
+      renderActionBar();
+    } else {
+      startSend(state.lastDeviceId);
+    }
+  } else if (e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    togglePin();
+  } else if (e.key === 'Escape') {
+    state.popover = null;
+    state.deleteConfirm = false;
+    if (state.sendPhase === 'pick-device' || state.sendPhase === 'failed') state.sendPhase = 'idle';
+    renderActionBar();
+  } else if (state.proposal === 'A' && state.sendPhase === 'pick-device' && ['1','2','3'].includes(e.key)) {
+    const dev = DEVICES[Number(e.key) - 1];
+    if (dev) startSend(dev.id);
+  }
+});
+
+// Close popover when clicking background of detail pane
+document.getElementById('detailScroll').addEventListener('click', () => {
+  if (state.popover || state.sendPhase === 'pick-device') {
+    state.popover = null;
+    if (state.sendPhase === 'pick-device') state.sendPhase = 'idle';
+    renderActionBar();
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

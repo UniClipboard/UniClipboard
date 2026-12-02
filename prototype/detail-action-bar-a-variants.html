@@ -1,0 +1,1454 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 方案 A（液态变形胶囊）四套精细变体原型</title>
+<!--
+  BoardUI v2 Interactive Prototype: Proposal A Refinements (A1 / A2 / A3 / A4)
+  Four crafted variants of the Morphing Command Pill:
+    A1. Monochrome Pure (极简反色双擎)
+    A2. BoardUI Accent Glass (品牌强调玻璃)
+    A3. Dynamic Morphing Island (动态融合岛 · 向上生长)
+    A4. Tactile Meter Pill (触感分段 + 背景进度扫光)
+-->
+<style>
+:root {
+  /* Light Theme */
+  --bg-page: #f2f2f5;
+  --bg-window: #ffffff;
+  --bg-pane: #f9f9fb;
+  --bg-surface: #ffffff;
+  --bg-subtle: #f2f2f6;
+  --bg-subtle-hover: #e9e9ef;
+  --bg-code: #151519;
+
+  --dock-bg: rgba(255, 255, 255, 0.86);
+  --dock-bg-solid: #ffffff;
+  --dock-bg-matte: rgba(250, 250, 252, 0.94);
+  --dock-border: rgba(10, 10, 14, 0.10);
+  --dock-ring: rgba(10, 10, 14, 0.04);
+  --dock-highlight: rgba(255, 255, 255, 0.95);
+  --dock-shadow: 0 12px 32px rgba(0, 0, 0, 0.10), 0 2px 6px rgba(0, 0, 0, 0.05);
+
+  --border: rgba(10, 10, 14, 0.08);
+  --border-strong: rgba(10, 10, 14, 0.14);
+
+  --text-primary: #111115;
+  --text-secondary: #62626d;
+  --text-tertiary: #9494a0;
+
+  --accent-400: #4c95ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+  --accent-soft: rgba(43, 127, 255, 0.11);
+  --accent-glow: rgba(43, 127, 255, 0.28);
+
+  --mono-btn-bg: #16161a;
+  --mono-btn-hover: #25252c;
+  --mono-btn-fg: #ffffff;
+  --mono-kbd-bg: rgba(255, 255, 255, 0.16);
+  --mono-kbd-border: rgba(255, 255, 255, 0.22);
+
+  --ok: #16a34a;
+  --ok-bg: rgba(22, 163, 74, 0.12);
+  --ok-fg: #15803d;
+
+  --warn: #d97706;
+  --warn-bg: rgba(217, 119, 6, 0.13);
+
+  --err: #dc2626;
+  --err-bg: rgba(220, 38, 38, 0.11);
+  --err-fg: #b91c1c;
+
+  --fade-rgb: 249, 249, 251;
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  /* Dark Theme (Default, matches screenshot) */
+  --bg-page: #0b0b0d;
+  --bg-window: #161619;
+  --bg-pane: #1c1c1e;
+  --bg-surface: #222226;
+  --bg-subtle: rgba(255, 255, 255, 0.06);
+  --bg-subtle-hover: rgba(255, 255, 255, 0.105);
+  --bg-code: #141416;
+
+  --dock-bg: rgba(34, 34, 38, 0.84);
+  --dock-bg-solid: #232327;
+  --dock-bg-matte: rgba(28, 28, 32, 0.94);
+  --dock-border: rgba(255, 255, 255, 0.11);
+  --dock-ring: rgba(0, 0, 0, 0.45);
+  --dock-highlight: rgba(255, 255, 255, 0.09);
+  --dock-shadow: 0 16px 40px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.38);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca8;
+  --text-tertiary: #6b6b76;
+
+  --accent-400: #5aa3ff;
+  --accent-500: #3392ff;
+  --accent-600: #1b6ef3;
+  --accent-soft: rgba(51, 146, 255, 0.17);
+  --accent-glow: rgba(43, 127, 255, 0.36);
+
+  --mono-btn-bg: #f3f3f6;
+  --mono-btn-hover: #ffffff;
+  --mono-btn-fg: #111114;
+  --mono-kbd-bg: rgba(0, 0, 0, 0.10);
+  --mono-kbd-border: rgba(0, 0, 0, 0.15);
+
+  --ok: #34d399;
+  --ok-bg: rgba(52, 211, 153, 0.16);
+  --ok-fg: #6ee7b7;
+
+  --warn: #fbbf24;
+  --warn-bg: rgba(251, 191, 36, 0.16);
+
+  --err: #f87171;
+  --err-bg: rgba(248, 113, 113, 0.16);
+  --err-fg: #fca5a5;
+
+  --fade-rgb: 28, 28, 30;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+button:focus-visible { box-shadow: 0 0 0 2px var(--accent-500); }
+svg { display: block; flex-shrink: 0; }
+
+/* ==================== TOPBAR ==================== */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  background: color-mix(in srgb, var(--bg-window) 86%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 11px 24px;
+}
+.topbar-inner {
+  max-width: 1340px;
+  margin: 0 auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 8px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #fff; display: grid; place-items: center; font-weight: 700; font-size: 12.5px;
+  box-shadow: 0 2px 8px var(--accent-glow);
+}
+.brand h1 { margin: 0; font-size: 14px; font-weight: 650; letter-spacing: -0.01em; }
+.brand p { margin: 0; font-size: 11.5px; color: var(--text-secondary); }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.seg button {
+  height: 26px; padding: 0 10px; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  transition: all 0.14s ease; display: inline-flex; align-items: center; gap: 5px;
+}
+.seg button:hover { color: var(--text-primary); }
+.seg button.active {
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.16);
+}
+.ctrl-btn {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border); background: var(--bg-subtle);
+  color: var(--text-secondary); font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px; transition: all 0.14s ease;
+}
+.ctrl-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.ctrl-btn.active {
+  border-color: color-mix(in srgb, var(--err) 45%, transparent);
+  background: var(--err-bg);
+  color: var(--err-fg);
+}
+
+/* ==================== MAIN CONTAINER ==================== */
+.wrap {
+  max-width: 1340px;
+  margin: 0 auto;
+  padding: 20px 24px 56px;
+}
+
+/* Clip Strip (Compact horizontal switcher) */
+.clip-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 18px;
+  padding: 8px 12px;
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.clip-pills { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.clip-pill {
+  height: 28px; padding: 0 10px; border-radius: 7px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid transparent; transition: all 0.14s ease;
+}
+.clip-pill:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.clip-pill.active {
+  background: var(--accent-soft);
+  color: var(--accent-400);
+  border-color: color-mix(in srgb, var(--accent-500) 32%, transparent);
+}
+.kbd-hint {
+  font-size: 11.5px; color: var(--text-tertiary);
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.kbd-hint kbd {
+  font-family: var(--font-mono); font-size: 10px; padding: 1px 5px;
+  border-radius: 4px; background: var(--bg-subtle); border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+}
+
+/* ==================== 2x2 GALLERY GRID ==================== */
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+@media (max-width: 1020px) {
+  .grid-4 { grid-template-columns: 1fr; }
+}
+.grid-4.focus-mode {
+  grid-template-columns: minmax(0, 860px);
+  justify-content: center;
+}
+
+.variant-card {
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+.variant-card:hover { border-color: var(--border-strong); }
+.variant-card.selected {
+  border-color: color-mix(in srgb, var(--accent-500) 45%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent-500) 18%, transparent);
+}
+
+.v-head {
+  padding: 13px 16px 11px;
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.v-title-row {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 3px;
+}
+.v-code {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+  padding: 2px 6px; border-radius: 6px;
+  background: var(--bg-subtle); color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+}
+.v-head h2 { margin: 0; font-size: 13.5px; font-weight: 650; }
+.v-tag {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 99px;
+  background: var(--accent-soft); color: var(--accent-400);
+}
+.v-desc { margin: 0; font-size: 11.5px; color: var(--text-secondary); line-height: 1.45; }
+.v-focus-btn {
+  height: 26px; padding: 0 8px; border-radius: 6px;
+  font-size: 11px; font-weight: 500; color: var(--text-secondary);
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  flex-shrink: 0; transition: all 0.14s ease;
+}
+.v-focus-btn:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+
+/* Simulated Detail Canvas inside each card */
+.v-stage {
+  position: relative;
+  height: 318px;
+  background: var(--bg-pane);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.grid-4.focus-mode .v-stage { height: 420px; }
+
+.v-canvas-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 18px 92px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.mini-code {
+  background: var(--bg-code);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 14px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #d4d4dc;
+  white-space: pre;
+  overflow-x: auto;
+}
+.tok-kw { color: #93c5fd; }
+.tok-fn { color: #fcd34d; }
+.tok-cm { color: #6e6e7a; }
+
+.mini-link {
+  border-radius: 10px; border: 1px solid var(--border);
+  background: var(--bg-surface); padding: 12px 14px;
+  display: flex; align-items: center; gap: 12px;
+}
+.mini-link-ico {
+  width: 38px; height: 38px; border-radius: 9px;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  color: #fff; display: grid; place-items: center; flex-shrink: 0;
+}
+.mini-facts {
+  display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px;
+}
+.mini-fact {
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  border-radius: 8px; padding: 6px 9px;
+}
+.mini-fact span { display: block; font-size: 10px; color: var(--text-tertiary); }
+.mini-fact strong { font-size: 11.5px; font-weight: 600; color: var(--text-primary); }
+
+.v-fade {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 82px;
+  pointer-events: none; z-index: 4;
+  background: linear-gradient(
+    to bottom,
+    rgba(var(--fade-rgb), 0) 0%,
+    rgba(var(--fade-rgb), 0.72) 58%,
+    rgba(var(--fade-rgb), 0.96) 100%
+  );
+}
+
+/* Footnotes under stage */
+.v-foot {
+  padding: 9px 16px;
+  border-top: 1px solid var(--border);
+  background: color-mix(in srgb, var(--bg-subtle) 45%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.v-foot strong { color: var(--text-primary); font-weight: 600; }
+
+/* Stage inline toast */
+.v-toast {
+  position: absolute; top: 10px; right: 12px; z-index: 35;
+  background: var(--dock-bg-solid); border: 1px solid var(--dock-border);
+  border-radius: 8px; padding: 5px 10px; font-size: 11.5px;
+  box-shadow: var(--dock-shadow);
+  opacity: 0; transform: translateY(-5px); pointer-events: none;
+  transition: all 0.16s ease;
+}
+.v-toast.show { opacity: 1; transform: translateY(0); }
+
+/* ==================== SHARED DOCK PRIMITIVES ==================== */
+.dock-anchor {
+  position: absolute;
+  left: 0; right: 0; bottom: 16px;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.dock-anchor > * { pointer-events: auto; }
+
+.dot-on { width: 6.5px; height: 6.5px; border-radius: 99px; background: var(--ok); display: inline-block; flex-shrink: 0; }
+.dot-off { width: 6.5px; height: 6.5px; border-radius: 99px; background: var(--text-tertiary); opacity: 0.55; display: inline-block; flex-shrink: 0; }
+
+.spin { animation: spin 0.85s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Popover menu (shared for A1/A2/A4) */
+.pop {
+  background: var(--dock-bg-solid);
+  border: 1px solid var(--dock-border);
+  border-radius: 13px;
+  padding: 5px;
+  min-width: 210px;
+  box-shadow: var(--dock-shadow);
+  animation: popIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(6px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.pop-item {
+  width: 100%; text-align: left; padding: 6.5px 9px; border-radius: 8px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12px; transition: background 0.12s ease;
+}
+.pop-item:hover { background: var(--bg-subtle-hover); }
+.pop-item-l { display: flex; align-items: center; gap: 7px; }
+.pop-sub { font-size: 10.5px; color: var(--text-tertiary); }
+.pop-sep { height: 1px; background: var(--border); margin: 4px 6px; }
+.pop-item.danger { color: var(--err-fg); }
+.pop-item.danger:hover { background: var(--err-bg); }
+
+/* Inline device chips for horizontal morph */
+.dev-chip {
+  height: 32px; padding: 0 10px; border-radius: 999px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+  font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: all 0.14s ease; white-space: nowrap;
+}
+.dev-chip:hover {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent-500) 40%, transparent);
+}
+.dev-chip.off { opacity: 0.52; }
+.dev-chip .k { font-family: var(--font-mono); font-size: 10px; color: var(--text-tertiary); }
+
+/* Progress inline row */
+.prog-row {
+  display: inline-flex; align-items: center; gap: 8px;
+  height: 34px; padding: 0 5px 0 11px;
+}
+.prog-track {
+  width: 82px; height: 4px; border-radius: 99px;
+  background: var(--border-strong); overflow: hidden;
+}
+.prog-fill {
+  height: 100%; background: var(--accent-500); border-radius: 99px;
+  transition: width 0.12s linear;
+}
+.prog-pct {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  font-size: 11px; color: var(--text-secondary); min-width: 28px; text-align: right;
+}
+.prog-cancel {
+  height: 26px; padding: 0 9px; border-radius: 999px;
+  font-size: 11px; color: var(--text-secondary); background: var(--bg-subtle);
+}
+.prog-cancel:hover { color: var(--err-fg); background: var(--err-bg); }
+
+/* ==================== VARIANT A1: MONOCHROME PURE ==================== */
+.pill-a1 {
+  display: inline-flex; align-items: center;
+  padding: 5px; gap: 3px; border-radius: 999px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), 0 0 0 1px var(--dock-ring), var(--dock-shadow);
+  transition: all 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.a1-copy {
+  height: 34px; min-width: 98px; padding: 0 13px; border-radius: 999px;
+  background: var(--mono-btn-bg); color: var(--mono-btn-fg);
+  font-size: 12.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: transform 0.12s ease, background 0.16s ease;
+}
+.a1-copy:hover { background: var(--mono-btn-hover); }
+.a1-copy:active { transform: scale(0.97); }
+.a1-copy.copied { background: var(--ok); color: #052616; }
+[data-theme="light"] .a1-copy.copied { color: #fff; }
+.a1-kbd {
+  font-family: var(--font-mono); font-size: 10px; line-height: 1;
+  padding: 2px 5px; border-radius: 5px;
+  background: var(--mono-kbd-bg); border: 1px solid var(--mono-kbd-border);
+}
+.a1-sep { width: 1px; height: 16px; background: var(--border-strong); margin: 0 3px; }
+.a1-send-main {
+  height: 34px; padding: 0 8px 0 10px; border-radius: 999px 6px 6px 999px;
+  font-size: 12.5px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background 0.14s ease;
+}
+.a1-send-main:hover { background: var(--bg-subtle-hover); }
+.a1-send-chev {
+  width: 26px; height: 34px; border-radius: 6px 999px 999px 6px;
+  color: var(--text-secondary); display: inline-grid; place-items: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.a1-send-chev:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.a1-icon {
+  width: 34px; height: 34px; border-radius: 999px;
+  color: var(--text-secondary); display: inline-grid; place-items: center;
+  transition: all 0.14s ease;
+}
+.a1-icon:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.a1-icon.starred { color: var(--warn); background: var(--warn-bg); }
+
+/* ==================== VARIANT A2: BOARDUI ACCENT GLASS ==================== */
+.pill-a2 {
+  display: inline-flex; align-items: center;
+  padding: 5px; gap: 5px; border-radius: 999px;
+  background: var(--dock-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), var(--dock-shadow);
+}
+.a2-copy {
+  height: 34px; min-width: 100px; padding: 0 14px; border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #ffffff; font-size: 12.5px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,0.28), 0 3px 12px var(--accent-glow);
+  transition: transform 0.12s ease, filter 0.14s ease, background 0.18s ease;
+}
+.a2-copy:hover { filter: brightness(1.08); }
+.a2-copy:active { transform: scale(0.97); }
+.a2-copy.copied { background: var(--ok); box-shadow: none; color: #052616; }
+[data-theme="light"] .a2-copy.copied { color: #fff; }
+.a2-kbd {
+  font-family: var(--font-mono); font-size: 10px; line-height: 1;
+  padding: 2px 5px; border-radius: 5px;
+  background: rgba(255,255,255,0.18); border: 1px solid rgba(255,255,255,0.26);
+}
+.a2-send-well {
+  display: inline-flex; align-items: center;
+  height: 34px; padding: 2px; border-radius: 999px;
+  background: var(--bg-subtle); border: 1px solid var(--border);
+}
+.a2-send-main {
+  height: 28px; padding: 0 9px 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 550;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background 0.14s ease;
+}
+.a2-send-main:hover { background: var(--bg-subtle-hover); }
+.a2-send-chev {
+  width: 26px; height: 28px; border-radius: 999px;
+  color: var(--text-secondary); display: inline-grid; place-items: center;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.a2-send-chev:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+
+/* ==================== VARIANT A3: DYNAMIC MORPHING ISLAND ==================== */
+.island-a3 {
+  display: flex;
+  flex-direction: column;
+  background: var(--dock-bg);
+  backdrop-filter: blur(26px) saturate(170%);
+  -webkit-backdrop-filter: blur(26px) saturate(170%);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), 0 0 0 1px var(--dock-ring), var(--dock-shadow);
+  border-radius: 22px;
+  padding: 5px;
+  transition: border-radius 0.22s ease, width 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+  min-width: 286px;
+}
+.island-a3.expanded {
+  border-radius: 18px;
+  min-width: 318px;
+}
+.a3-tray {
+  padding: 4px 4px 6px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid var(--border);
+  animation: trayOpen 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes trayOpen {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.a3-tray-head {
+  font-size: 10.5px; font-weight: 600; color: var(--text-tertiary);
+  padding: 2px 8px 6px; display: flex; justify-content: space-between;
+}
+.a3-dev-row {
+  width: 100%; text-align: left;
+  padding: 7px 9px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  font-size: 12px; transition: background 0.12s ease;
+}
+.a3-dev-row:hover { background: var(--bg-subtle-hover); }
+.a3-dev-l { display: flex; align-items: center; gap: 8px; font-weight: 500; }
+.a3-dev-r { display: flex; align-items: center; gap: 6px; font-size: 10.5px; color: var(--text-tertiary); }
+.a3-badge {
+  font-size: 10px; padding: 1px 6px; border-radius: 99px;
+  background: var(--ok-bg); color: var(--ok-fg); font-weight: 600;
+}
+.a3-badge.relay { background: var(--bg-subtle); color: var(--text-secondary); }
+.a3-base-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 4px;
+}
+
+/* ==================== VARIANT A4: TACTILE METER PILL ==================== */
+.pill-a4 {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex; align-items: center;
+  padding: 4px; gap: 3px; border-radius: 999px;
+  background: var(--dock-bg-matte);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--dock-border);
+  box-shadow: inset 0 1px 0 var(--dock-highlight), inset 0 -1px 0 rgba(0,0,0,0.18), var(--dock-shadow);
+}
+.a4-meter-bg {
+  position: absolute; left: 0; top: 0; bottom: 0;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent-500) 24%, transparent), color-mix(in srgb, var(--accent-400) 36%, transparent));
+  border-right: 1.5px solid var(--accent-400);
+  pointer-events: none;
+  transition: width 0.12s linear;
+}
+.a4-meter-bg.done {
+  background: color-mix(in srgb, var(--ok) 22%, transparent);
+  border-right-color: var(--ok);
+}
+.a4-meter-bg.err {
+  background: color-mix(in srgb, var(--err) 20%, transparent);
+  border-right-color: var(--err);
+}
+.a4-content {
+  position: relative; z-index: 2;
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.a4-copy {
+  height: 32px; min-width: 92px; padding: 0 12px; border-radius: 999px;
+  background: var(--mono-btn-bg); color: var(--mono-btn-fg);
+  font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  transition: transform 0.12s ease, background 0.16s ease;
+}
+.a4-copy:hover { background: var(--mono-btn-hover); }
+.a4-copy:active { transform: scale(0.97); }
+.a4-copy.copied { background: var(--ok); color: #052616; }
+[data-theme="light"] .a4-copy.copied { color: #fff; }
+.a4-seg-btn {
+  height: 32px; padding: 0 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px;
+  transition: background 0.14s ease;
+}
+.a4-seg-btn:hover { background: var(--bg-subtle-hover); }
+.a4-online-pill {
+  font-family: var(--font-mono); font-size: 10px; font-weight: 650;
+  padding: 1px 5px; border-radius: 99px;
+  background: var(--ok-bg); color: var(--ok-fg);
+  display: inline-flex; align-items: center; gap: 3px;
+}
+.a4-icon {
+  width: 32px; height: 32px; border-radius: 999px;
+  color: var(--text-secondary); display: inline-grid; place-items: center;
+  transition: all 0.14s ease;
+}
+.a4-icon:hover { background: var(--bg-subtle-hover); color: var(--text-primary); }
+.a4-icon.starred { color: var(--warn); background: var(--warn-bg); }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">A</div>
+      <div>
+        <h1>方案 A（液态变形胶囊）· 四套精细变体原型</h1>
+        <p>同屏对比 4 种材质、比例与变形策略，每个卡片均可独立点击体验完整交互</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <div class="seg" id="viewSeg">
+        <button class="active" data-view="grid">2×2 全景对比</button>
+        <button data-view="A1">A1</button>
+        <button data-view="A2">A2</button>
+        <button data-view="A3">A3</button>
+        <button data-view="A4">A4</button>
+      </div>
+
+      <button class="ctrl-btn" id="failBtn">
+        <span class="dot-off" id="failDot"></span> 模拟发送失败
+      </button>
+
+      <button class="ctrl-btn" id="themeBtn">
+        <span id="themeIcon">☀️</span> <span id="themeLabel">浅色</span>
+      </button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <div class="clip-bar">
+    <div class="clip-pills" id="clipPills"></div>
+    <div class="kbd-hint">
+      <span>当前焦点变体快捷键：</span>
+      <span><kbd>Enter</kbd> 复制</span>
+      <span><kbd>S</kbd> 展开设备</span>
+      <span><kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 直发</span>
+      <span><kbd>F</kbd> 收藏</span>
+      <span><kbd>Esc</kbd> 收起</span>
+    </div>
+  </div>
+
+  <div class="grid-4" id="grid"></div>
+</main>
+
+<script>
+const ICO = {
+  copy: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  check: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`,
+  send: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m22 2-7 20-4-9-9-4Z"/><path d="M22 2 11 13"/></svg>`,
+  chev: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>`,
+  star: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  starFill: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.5"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>`,
+  sparkle: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3-1.9 5.8a2 2 0 0 1-1.3 1.3L3 12l5.8 1.9a2 2 0 0 1 1.3 1.3L12 21l1.9-5.8a2 2 0 0 1 1.3-1.3L21 12l-5.8-1.9a2 2 0 0 1-1.3-1.3Z"/></svg>`,
+  more: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/></svg>`,
+  trash: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`,
+  ext: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  close: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>`,
+  retry: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>`,
+  devices: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="14" y="10" width="8" height="11" rx="1.5"/></svg>`,
+  loader: `<svg class="spin" width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>`
+};
+
+const DEVICES = [
+  { id: 'iphone', name: 'iPhone 16 Pro', short: 'iPhone', online: true, tag: 'P2P 直连' },
+  { id: 'studio', name: 'Mac Studio', short: 'Studio', online: true, tag: 'P2P 直连' },
+  { id: 'ipad', name: 'iPad Air', short: 'iPad', online: false, tag: '中转待取' }
+];
+
+const CLIPS = [
+  {
+    id: 'code', kind: 'code', label: 'Go 代码片段', spec: '642 字符 · Go', source: 'MacBook Pro',
+    ctx: { icon: 'sparkle', tip: '格式化代码', msg: '已通过 TextTools 格式化' },
+    actions: [{ label: '格式化 / 去除缩进', plugin: 'TextTools' }, { label: '文叔叔临时分享', plugin: 'Wenshushu' }]
+  },
+  {
+    id: 'link', kind: 'link', label: '网页链接', spec: 'URL · 68 字符', source: 'iPhone 16 Pro',
+    ctx: { icon: 'ext', tip: '在浏览器中打开', msg: '已在浏览器打开 https://boardui.dev/tokens' },
+    actions: [{ label: '清理跟踪参数 (UTM)', plugin: 'TextTools' }, { label: '生成二维码预览', plugin: '内置' }]
+  },
+  {
+    id: 'file', kind: 'file', label: '大文件 ZIP (48 MB)', spec: '48.6 MB · ZIP', source: 'Mac Studio',
+    ctx: { icon: 'ext', tip: '在访达中显示', msg: '已在 Finder 中定位文件' },
+    actions: [{ label: '文叔叔临时分享', plugin: 'Wenshushu' }, { label: '复制文件路径', plugin: '系统' }]
+  }
+];
+
+const VARIANTS = [
+  {
+    id: 'A1',
+    name: '极简反色双擎',
+    tag: '最克制 · 零冗余',
+    desc: '去除了嵌套边框与多余图标，仅保留高对比反色「复制」与无框「发给 iPhone ▾」拆分按钮，其余收进 ⋯。视觉最轻盈，接近 macOS / Linear 原生质感。',
+    footLeft: '高度 <strong>44px</strong> · 极简 3 槽位',
+    footRight: '横向变形选设备'
+  },
+  {
+    id: 'A2',
+    name: '品牌强调玻璃',
+    tag: '识别度最高 · BoardUI 蓝',
+    desc: '保留 unic 标志性 BoardUI 蓝色主按钮，但加入顶部 1px 高光与柔和蓝晕，右侧用低饱和磨砂子胶囊托起「发给 iPhone ▾」与收藏/动作，彻底解决原版左重右轻。',
+    footLeft: '高度 <strong>44px</strong> · 均衡双区',
+    footRight: '横向变形 + 品牌色锚点'
+  },
+  {
+    id: 'A3',
+    name: '动态融合岛 (Dynamic Island)',
+    tag: '空间零迷失 · 推荐深度体验',
+    desc: '点「发送」或「动作」时，胶囊本身向上平滑生长为一体式玻璃岛，底部「复制」始终稳固不动；上层托盘可从容展示 P2P/中转标签与快捷键。',
+    footLeft: '向上生长 · <strong>复制按钮永不消失</strong>',
+    footRight: '适合展示丰富设备信息'
+  },
+  {
+    id: 'A4',
+    name: '触感分段 + 背景扫光进度',
+    tag: '紧凑精密 · 硬件仪表感',
+    desc: '更紧凑的 40px 哑光胶囊，发送按钮带实时在线数徽章（● 2），随内容自动适配 1 个快捷图标（如链接→打开）；传输时进度条以柔和扫光直接铺满整个胶囊背景。',
+    footLeft: '高度 <strong>40px</strong> · 哑光微倒角',
+    footRight: '全胶囊背景扫光进度'
+  }
+];
+
+const app = {
+  view: 'grid', // 'grid' | 'A1' | 'A2' | 'A3' | 'A4'
+  activeId: 'A1',
+  clipId: 'code',
+  theme: 'dark',
+  simulateFail: false,
+  pinned: true,
+  vState: {}
+};
+
+VARIANTS.forEach(v => {
+  app.vState[v.id] = {
+    copied: false,
+    copyTimer: null,
+    lastDev: 'iphone',
+    phase: 'idle', // 'idle' | 'pick' | 'sending' | 'sent' | 'failed'
+    target: null,
+    pct: 0,
+    timer: null,
+    popover: null, // null | 'more' | 'actions'
+    delConfirm: false,
+    toastTimer: null
+  };
+});
+
+const clip = () => CLIPS.find(c => c.id === app.clipId);
+const devById = id => DEVICES.find(d => d.id === id);
+
+/* ==================== PER-VARIANT ACTIONS ==================== */
+function showToast(vid, msg) {
+  const el = document.getElementById(`toast-${vid}`);
+  if (!el) return;
+  el.textContent = msg;
+  el.classList.add('show');
+  const st = app.vState[vid];
+  clearTimeout(st.toastTimer);
+  st.toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function doCopy(vid) {
+  const st = app.vState[vid];
+  st.copied = true;
+  clearTimeout(st.copyTimer);
+  renderDock(vid);
+  st.copyTimer = setTimeout(() => {
+    st.copied = false;
+    renderDock(vid);
+  }, 1450);
+}
+
+function doSend(vid, targetId) {
+  const st = app.vState[vid];
+  const t = targetId === 'all' ? { id: 'all', name: '全部在线设备 (2)', short: '全部设备' } : devById(targetId);
+  if (!t) return;
+  if (targetId !== 'all') st.lastDev = targetId;
+  st.popover = null;
+  st.phase = 'sending';
+  st.target = t;
+  st.pct = 8;
+  clearInterval(st.timer);
+  renderDock(vid);
+
+  const step = clip().kind === 'file' ? 110 : 72;
+  st.timer = setInterval(() => {
+    st.pct = Math.min(100, st.pct + (clip().kind === 'file' ? 9 : 15));
+    if (app.simulateFail && st.pct >= 56) {
+      clearInterval(st.timer);
+      st.phase = 'failed';
+      renderDock(vid);
+      return;
+    }
+    if (st.pct >= 100) {
+      clearInterval(st.timer);
+      st.phase = 'sent';
+      renderDock(vid);
+      setTimeout(() => {
+        if (st.phase === 'sent') {
+          st.phase = 'idle';
+          renderDock(vid);
+        }
+      }, 1600);
+      return;
+    }
+    renderDock(vid);
+  }, step);
+}
+
+function doCancel(vid) {
+  const st = app.vState[vid];
+  clearInterval(st.timer);
+  st.phase = 'idle';
+  st.pct = 0;
+  renderDock(vid);
+  showToast(vid, '已取消发送');
+}
+
+function doPin(vid) {
+  app.pinned = !app.pinned;
+  VARIANTS.forEach(v => renderDock(v.id));
+  showToast(vid, app.pinned ? '已添加到收藏' : '已取消收藏');
+}
+
+function doDelete(vid) {
+  const st = app.vState[vid];
+  if (!st.delConfirm) {
+    st.delConfirm = true;
+    renderDock(vid);
+    return;
+  }
+  st.delConfirm = false;
+  st.popover = null;
+  renderDock(vid);
+  showToast(vid, '已删除（可撤销）');
+}
+
+/* ==================== RENDER CONTENT ==================== */
+function renderClipPills() {
+  const el = document.getElementById('clipPills');
+  el.innerHTML = CLIPS.map(c => `
+    <button class="clip-pill ${c.id === app.clipId ? 'active' : ''}" data-c="${c.id}">${c.label}</button>
+  `).join('');
+  el.querySelectorAll('[data-c]').forEach(b => {
+    b.onclick = () => {
+      app.clipId = b.dataset.c;
+      renderAll();
+    };
+  });
+}
+
+function stageContentHtml() {
+  const c = clip();
+  let main = '';
+  if (c.kind === 'code') {
+    main = `<div class="mini-code"><span class="tok-cm">// Morphing pill dock with zero layout jitter</span>
+<span class="tok-kw">func</span> (k Kit) <span class="tok-fn">ActionDock</span>(c *ui.Context) ui.Element {
+    <span class="tok-kw">return</span> ui.<span class="tok-fn">Row</span>(c).<span class="tok-fn">Padding</span>(5).<span class="tok-fn">Radius</span>(22)
+}</div>`;
+  } else if (c.kind === 'link') {
+    main = `<div class="mini-link">
+      <div class="mini-link-ico">${ICO.ext}</div>
+      <div style="min-width:0">
+        <div style="font-weight:600;font-size:12.5px">BoardUI v2 Design Tokens & Motion</div>
+        <div style="font-size:11px;color:var(--accent-400);font-family:var(--font-mono);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">https://boardui.dev/docs/tokens?utm_source=unic</div>
+      </div>
+    </div>`;
+  } else {
+    main = `<div class="mini-link">
+      <div class="mini-link-ico" style="background:var(--accent-soft);color:var(--accent-400);font-weight:700;font-size:11px">ZIP</div>
+      <div>
+        <div style="font-weight:600;font-size:12.5px">unic-desktop-v2.4-arm64.zip</div>
+        <div style="font-size:11px;color:var(--text-secondary);margin-top:2px">48.6 MB · P2P 优先直传，离线自动切换 E2EE 中转</div>
+      </div>
+    </div>`;
+  }
+  return `
+    ${main}
+    <div class="mini-facts">
+      <div class="mini-fact"><span>类型</span><strong>${c.label}</strong></div>
+      <div class="mini-fact"><span>规格</span><strong>${c.spec}</strong></div>
+      <div class="mini-fact"><span>来源</span><strong>${c.source}</strong></div>
+    </div>
+    <div class="mini-fact" style="opacity:.6;margin-top:2px">
+      <span>滚动测试区</span>
+      <strong style="font-weight:450;color:var(--text-secondary)">向下滚动观察底部磨砂玻璃与渐变遮罩的层次融合效果。</strong>
+    </div>
+  `;
+}
+
+function renderGrid() {
+  const grid = document.getElementById('grid');
+  grid.classList.toggle('focus-mode', app.view !== 'grid');
+  const list = app.view === 'grid' ? VARIANTS : VARIANTS.filter(v => v.id === app.view);
+
+  grid.innerHTML = list.map(v => `
+    <article class="variant-card ${app.activeId === v.id ? 'selected' : ''}" data-card="${v.id}">
+      <div class="v-head">
+        <div>
+          <div class="v-title-row">
+            <span class="v-code">${v.id}</span>
+            <h2>${v.name}</h2>
+            <span class="v-tag">${v.tag}</span>
+          </div>
+          <p class="v-desc">${v.desc}</p>
+        </div>
+        <button class="v-focus-btn" data-zoom="${v.id}">${app.view === 'grid' ? '放大' : '返回 2×2'}</button>
+      </div>
+
+      <div class="v-stage" id="stage-${v.id}">
+        <div class="v-canvas-scroll" data-bg="${v.id}">${stageContentHtml()}</div>
+        <div class="v-fade"></div>
+        <div class="v-toast" id="toast-${v.id}"></div>
+        <div class="dock-anchor" id="dock-${v.id}"></div>
+      </div>
+
+      <div class="v-foot">
+        <span>${v.footLeft}</span>
+        <span>${v.footRight}</span>
+      </div>
+    </article>
+  `).join('');
+
+  grid.querySelectorAll('[data-card]').forEach(card => {
+    card.addEventListener('pointerdown', () => {
+      if (app.activeId !== card.dataset.card) {
+        app.activeId = card.dataset.card;
+        grid.querySelectorAll('[data-card]').forEach(c => c.classList.toggle('selected', c.dataset.card === app.activeId));
+      }
+    });
+  });
+
+  grid.querySelectorAll('[data-zoom]').forEach(btn => {
+    btn.onclick = e => {
+      e.stopPropagation();
+      const id = btn.dataset.zoom;
+      app.view = app.view === 'grid' ? id : 'grid';
+      app.activeId = id;
+      syncViewSeg();
+      renderGrid();
+    };
+  });
+
+  grid.querySelectorAll('[data-bg]').forEach(bg => {
+    bg.addEventListener('click', () => {
+      const vid = bg.dataset.bg;
+      const st = app.vState[vid];
+      if (st.popover || st.phase === 'pick') {
+        st.popover = null;
+        if (st.phase === 'pick') st.phase = 'idle';
+        st.delConfirm = false;
+        renderDock(vid);
+      }
+    });
+  });
+
+  list.forEach(v => renderDock(v.id));
+}
+
+/* ==================== DOCK RENDERERS (A1 / A2 / A3 / A4) ==================== */
+function renderDock(vid) {
+  const el = document.getElementById(`dock-${vid}`);
+  if (!el) return;
+  if (vid === 'A1') renderA1(el, app.vState.A1);
+  else if (vid === 'A2') renderA2(el, app.vState.A2);
+  else if (vid === 'A3') renderA3(el, app.vState.A3);
+  else renderA4(el, app.vState.A4);
+}
+
+function morePopoverHtml(vid, st, includePin) {
+  const c = clip();
+  return `
+    <div class="pop">
+      ${includePin ? `
+        <button class="pop-item" data-pin>
+          <span class="pop-item-l">${app.pinned ? ICO.starFill : ICO.star} <span>${app.pinned ? '取消收藏' : '收藏'}</span></span>
+          <span class="pop-sub">F</span>
+        </button>` : ''}
+      ${c.actions.map(a => `
+        <button class="pop-item" data-act="${a.label}">
+          <span class="pop-item-l">${ICO.sparkle} <span>${a.label}</span></span>
+          <span class="pop-sub">${a.plugin}</span>
+        </button>`).join('')}
+      <div class="pop-sep"></div>
+      <button class="pop-item danger" data-del>
+        <span class="pop-item-l">${ICO.trash} <span>${st.delConfirm ? '再次点击确认删除' : '删除历史'}</span></span>
+        <span class="pop-sub">⌘⌫</span>
+      </button>
+    </div>`;
+}
+
+function horizontalPickHtml() {
+  return `
+    <span style="font-size:11px;color:var(--text-secondary);padding:0 4px 0 9px;white-space:nowrap">发给</span>
+    ${DEVICES.map((d, i) => `
+      <button class="dev-chip ${d.online ? '' : 'off'}" data-send="${d.id}" title="${d.name} · ${d.tag}">
+        <span class="${d.online ? 'dot-on' : 'dot-off'}"></span>
+        <span>${d.short}</span>
+        <span class="k">${i + 1}</span>
+      </button>`).join('')}
+    <button class="dev-chip" data-send="all">${ICO.devices} 全部</button>
+    <button class="a1-icon" data-close style="width:28px;height:28px">${ICO.close}</button>
+  `;
+}
+
+function horizontalProgressHtml(st) {
+  if (st.phase === 'sending') {
+    return `
+      <div class="prog-row">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span style="font-size:12px;font-weight:550">发往 ${st.target.short}</span>
+        <div class="prog-track"><div class="prog-fill" style="width:${st.pct}%"></div></div>
+        <span class="prog-pct">${st.pct}%</span>
+        <button class="prog-cancel" data-cancel>取消</button>
+      </div>`;
+  }
+  if (st.phase === 'sent') {
+    return `
+      <div class="prog-row" style="padding-right:12px">
+        <span style="color:var(--ok)">${ICO.check}</span>
+        <span style="font-size:12px;font-weight:550;color:var(--ok-fg)">已送达 ${st.target.name}</span>
+      </div>`;
+  }
+  return `
+    <div class="prog-row">
+      <span style="font-size:12px;font-weight:550;color:var(--err-fg)">发送失败</span>
+      <button class="dev-chip" data-retry style="height:26px;color:var(--accent-400)">${ICO.retry} 重试</button>
+      <button class="a1-icon" data-close style="width:26px;height:26px">${ICO.close}</button>
+    </div>`;
+}
+
+function bindCommon(el, vid, st) {
+  el.querySelector('[data-copy]')?.addEventListener('click', () => doCopy(vid));
+  el.querySelector('[data-quick-send]')?.addEventListener('click', () => doSend(vid, st.lastDev));
+  el.querySelector('[data-open-pick]')?.addEventListener('click', () => {
+    st.popover = null;
+    st.phase = st.phase === 'pick' ? 'idle' : 'pick';
+    renderDock(vid);
+  });
+  el.querySelector('[data-close]')?.addEventListener('click', () => { st.phase = 'idle'; renderDock(vid); });
+  el.querySelector('[data-cancel]')?.addEventListener('click', () => doCancel(vid));
+  el.querySelector('[data-retry]')?.addEventListener('click', () => doSend(vid, st.target.id));
+  el.querySelector('[data-pin]')?.addEventListener('click', () => { st.popover = null; doPin(vid); });
+  el.querySelector('[data-del]')?.addEventListener('click', () => doDelete(vid));
+  el.querySelector('[data-more]')?.addEventListener('click', () => {
+    if (vid === 'A3' && st.phase === 'pick') st.phase = 'idle';
+    st.popover = st.popover === 'more' ? null : 'more';
+    st.delConfirm = false;
+    renderDock(vid);
+  });
+  el.querySelector('[data-ctx]')?.addEventListener('click', () => showToast(vid, clip().ctx.msg));
+  el.querySelectorAll('[data-send]').forEach(b => b.addEventListener('click', () => doSend(vid, b.dataset.send)));
+  el.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    st.popover = null;
+    renderDock(vid);
+    showToast(vid, `已执行：${b.dataset.act}`);
+  }));
+}
+
+/* ---------- A1: Monochrome Pure ---------- */
+function renderA1(el, st) {
+  const last = devById(st.lastDev) || DEVICES[0];
+  let inner = '';
+  if (st.phase === 'sending' || st.phase === 'sent' || st.phase === 'failed') {
+    inner = horizontalProgressHtml(st);
+  } else if (st.phase === 'pick') {
+    inner = horizontalPickHtml();
+  } else {
+    inner = `
+      <button class="a1-copy ${st.copied ? 'copied' : ''}" data-copy>
+        ${st.copied ? ICO.check : ICO.copy}
+        <span>${st.copied ? '已复制' : '复制'}</span>
+        ${st.copied ? '' : '<span class="a1-kbd">↵</span>'}
+      </button>
+      <div class="a1-sep"></div>
+      <div style="display:inline-flex;align-items:center">
+        <button class="a1-send-main" data-quick-send title="一键发给 ${last.name}">
+          <span class="${last.online ? 'dot-on' : 'dot-off'}"></span>
+          <span>发给 ${last.short}</span>
+        </button>
+        <button class="a1-send-chev" data-open-pick title="切换设备 (S)">${ICO.chev}</button>
+      </div>
+      <div class="a1-sep"></div>
+      <button class="a1-icon" data-more title="收藏、动作与删除">${ICO.more}</button>
+    `;
+  }
+  el.innerHTML = `${st.popover === 'more' ? morePopoverHtml('A1', st, true) : ''}<div class="pill-a1">${inner}</div>`;
+  bindCommon(el, 'A1', st);
+}
+
+/* ---------- A2: BoardUI Accent Glass ---------- */
+function renderA2(el, st) {
+  const last = devById(st.lastDev) || DEVICES[0];
+  let inner = '';
+  if (st.phase === 'sending' || st.phase === 'sent' || st.phase === 'failed') {
+    inner = horizontalProgressHtml(st);
+  } else if (st.phase === 'pick') {
+    inner = horizontalPickHtml();
+  } else {
+    inner = `
+      <button class="a2-copy ${st.copied ? 'copied' : ''}" data-copy>
+        ${st.copied ? ICO.check : ICO.copy}
+        <span>${st.copied ? '已复制' : '复制'}</span>
+        ${st.copied ? '' : '<span class="a2-kbd">↵</span>'}
+      </button>
+      <div class="a2-send-well">
+        <button class="a2-send-main" data-quick-send title="一键发给 ${last.name}">
+          <span class="${last.online ? 'dot-on' : 'dot-off'}"></span>
+          <span>发给 ${last.short}</span>
+        </button>
+        <button class="a2-send-chev" data-open-pick title="切换设备 (S)">${ICO.chev}</button>
+      </div>
+      <button class="a1-icon ${app.pinned ? 'starred' : ''}" data-pin title="收藏 (F)">
+        ${app.pinned ? ICO.starFill : ICO.star}
+      </button>
+      <button class="a1-icon" data-more title="插件动作与删除">${ICO.sparkle}</button>
+    `;
+  }
+  el.innerHTML = `${st.popover === 'more' ? morePopoverHtml('A2', st, false) : ''}<div class="pill-a2">${inner}</div>`;
+  bindCommon(el, 'A2', st);
+}
+
+/* ---------- A3: Dynamic Morphing Island ---------- */
+function renderA3(el, st) {
+  const last = devById(st.lastDev) || DEVICES[0];
+  const c = clip();
+  const expanded = st.phase === 'pick' || st.popover === 'more' || st.phase === 'sending' || st.phase === 'sent' || st.phase === 'failed';
+
+  let trayHtml = '';
+  if (st.phase === 'pick') {
+    trayHtml = `
+      <div class="a3-tray">
+        <div class="a3-tray-head"><span>选择目标设备</span><span>按 1-3 直发</span></div>
+        ${DEVICES.map((d, i) => `
+          <button class="a3-dev-row" data-send="${d.id}">
+            <span class="a3-dev-l">
+              <span class="${d.online ? 'dot-on' : 'dot-off'}"></span>
+              <span>${d.name}</span>
+            </span>
+            <span class="a3-dev-r">
+              <span class="a3-badge ${d.online ? '' : 'relay'}">${d.tag}</span>
+              <span style="font-family:var(--font-mono)">${i + 1}</span>
+            </span>
+          </button>`).join('')}
+        <button class="a3-dev-row" data-send="all">
+          <span class="a3-dev-l">${ICO.devices} <span>全部在线设备</span></span>
+          <span class="a3-dev-r">2 台</span>
+        </button>
+      </div>`;
+  } else if (st.popover === 'more') {
+    trayHtml = `
+      <div class="a3-tray">
+        <div class="a3-tray-head"><span>插件动作与操作</span><span>${c.label}</span></div>
+        ${c.actions.map(a => `
+          <button class="a3-dev-row" data-act="${a.label}">
+            <span class="a3-dev-l">${ICO.sparkle} <span>${a.label}</span></span>
+            <span class="a3-dev-r">${a.plugin}</span>
+          </button>`).join('')}
+        <div class="pop-sep"></div>
+        <button class="a3-dev-row" data-del style="color:var(--err-fg)">
+          <span class="a3-dev-l">${ICO.trash} <span>${st.delConfirm ? '再次点击确认删除' : '删除此条历史'}</span></span>
+          <span class="a3-dev-r">⌘⌫</span>
+        </button>
+      </div>`;
+  } else if (st.phase === 'sending') {
+    trayHtml = `
+      <div class="a3-tray" style="padding:6px 10px 8px">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px">
+          <span style="display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:550">
+            <span style="color:var(--accent-400)">${ICO.loader}</span> 正在发送到 ${st.target.name}
+          </span>
+          <span class="prog-pct">${st.pct}%</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <div class="prog-track" style="flex:1;width:auto"><div class="prog-fill" style="width:${st.pct}%"></div></div>
+          <button class="prog-cancel" data-cancel style="height:22px">取消</button>
+        </div>
+      </div>`;
+  } else if (st.phase === 'sent') {
+    trayHtml = `
+      <div class="a3-tray" style="padding:6px 10px 8px;display:flex;align-items:center;gap:6px;color:var(--ok-fg);font-weight:550;font-size:12px">
+        ${ICO.check} 已送达 ${st.target.name}
+      </div>`;
+  } else if (st.phase === 'failed') {
+    trayHtml = `
+      <div class="a3-tray" style="padding:5px 8px 7px;display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span style="color:var(--err-fg);font-size:12px;font-weight:550">发送到 ${st.target.short} 超时</span>
+        <span style="display:inline-flex;gap:4px">
+          <button class="dev-chip" data-retry style="height:25px;color:var(--accent-400)">${ICO.retry} 重试</button>
+          <button class="a1-icon" data-close style="width:25px;height:25px">${ICO.close}</button>
+        </span>
+      </div>`;
+  }
+
+  el.innerHTML = `
+    <div class="island-a3 ${expanded ? 'expanded' : ''}">
+      ${trayHtml}
+      <div class="a3-base-row">
+        <button class="a1-copy ${st.copied ? 'copied' : ''}" data-copy>
+          ${st.copied ? ICO.check : ICO.copy}
+          <span>${st.copied ? '已复制' : '复制'}</span>
+          ${st.copied ? '' : '<span class="a1-kbd">↵</span>'}
+        </button>
+        <div style="display:inline-flex;align-items:center;gap:2px">
+          <button class="a1-send-main" data-quick-send title="一键发给 ${last.name}">
+            <span class="${last.online ? 'dot-on' : 'dot-off'}"></span>
+            <span>${last.short}</span>
+          </button>
+          <button class="a1-send-chev" data-open-pick title="展开设备托盘 (S)" style="${st.phase === 'pick' ? 'background:var(--accent-soft);color:var(--accent-400)' : ''}">
+            ${ICO.chev}
+          </button>
+          <div class="a1-sep"></div>
+          <button class="a1-icon ${app.pinned ? 'starred' : ''}" data-pin title="收藏 (F)">
+            ${app.pinned ? ICO.starFill : ICO.star}
+          </button>
+          <button class="a1-icon" data-more title="动作与更多" style="${st.popover === 'more' ? 'background:var(--accent-soft);color:var(--accent-400)' : ''}">
+            ${ICO.more}
+          </button>
+        </div>
+      </div>
+    </div>`;
+  bindCommon(el, 'A3', st);
+}
+
+/* ---------- A4: Tactile Meter Pill ---------- */
+function renderA4(el, st) {
+  const c = clip();
+  const onlineCount = DEVICES.filter(d => d.online).length;
+  let meterBg = '';
+  let content = '';
+
+  if (st.phase === 'sending') {
+    meterBg = `<div class="a4-meter-bg" style="width:${st.pct}%"></div>`;
+    content = `
+      <div class="prog-row" style="height:32px;padding:0 4px 0 10px">
+        <span style="color:var(--accent-400)">${ICO.loader}</span>
+        <span style="font-size:12px;font-weight:550">正在发送到 ${st.target.name}</span>
+        <span class="prog-pct">${st.pct}%</span>
+        <button class="prog-cancel" data-cancel style="height:24px">取消</button>
+      </div>`;
+  } else if (st.phase === 'sent') {
+    meterBg = `<div class="a4-meter-bg done" style="width:100%"></div>`;
+    content = `
+      <div class="prog-row" style="height:32px;padding:0 12px">
+        <span style="color:var(--ok)">${ICO.check}</span>
+        <span style="font-size:12px;font-weight:600;color:var(--ok-fg)">已送达 ${st.target.name}</span>
+      </div>`;
+  } else if (st.phase === 'failed') {
+    meterBg = `<div class="a4-meter-bg err" style="width:56%"></div>`;
+    content = `
+      <div class="prog-row" style="height:32px;padding:0 4px 0 10px">
+        <span style="font-size:12px;font-weight:600;color:var(--err-fg)">发送中断 (56%)</span>
+        <button class="dev-chip" data-retry style="height:24px;color:var(--accent-400)">${ICO.retry} 重试</button>
+        <button class="a4-icon" data-close style="width:24px;height:24px">${ICO.close}</button>
+      </div>`;
+  } else if (st.phase === 'pick') {
+    content = horizontalPickHtml();
+  } else {
+    content = `
+      <button class="a4-copy ${st.copied ? 'copied' : ''}" data-copy>
+        ${st.copied ? ICO.check : ICO.copy}
+        <span>${st.copied ? '已复制' : '复制'}</span>
+        ${st.copied ? '' : '<span class="a1-kbd">↵</span>'}
+      </button>
+      <div class="a1-sep"></div>
+      <button class="a4-seg-btn" data-open-pick title="选择设备发送 (S)">
+        ${ICO.send}
+        <span>发送</span>
+        <span class="a4-online-pill"><span class="dot-on" style="width:5px;height:5px"></span>${onlineCount}</span>
+      </button>
+      <div class="a1-sep"></div>
+      <button class="a4-icon" data-ctx title="智能操作：${c.ctx.tip}">
+        ${ICO[c.ctx.icon]}
+      </button>
+      <button class="a4-icon ${app.pinned ? 'starred' : ''}" data-pin title="收藏 (F)">
+        ${app.pinned ? ICO.starFill : ICO.star}
+      </button>
+      <button class="a4-icon" data-more title="更多动作与删除">${ICO.more}</button>
+    `;
+  }
+
+  el.innerHTML = `
+    ${st.popover === 'more' ? morePopoverHtml('A4', st, false) : ''}
+    <div class="pill-a4">
+      ${meterBg}
+      <div class="a4-content">${content}</div>
+    </div>`;
+  bindCommon(el, 'A4', st);
+}
+
+/* ==================== GLOBAL CONTROLS ==================== */
+function syncViewSeg() {
+  document.querySelectorAll('#viewSeg button').forEach(b => {
+    b.classList.toggle('active', b.dataset.view === app.view);
+  });
+}
+
+document.querySelectorAll('#viewSeg button').forEach(b => {
+  b.onclick = () => {
+    app.view = b.dataset.view;
+    if (app.view !== 'grid') app.activeId = app.view;
+    syncViewSeg();
+    renderGrid();
+  };
+});
+
+document.getElementById('themeBtn').onclick = () => {
+  app.theme = app.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = app.theme;
+  document.getElementById('themeIcon').textContent = app.theme === 'dark' ? '☀️' : '🌙';
+  document.getElementById('themeLabel').textContent = app.theme === 'dark' ? '浅色' : '深色';
+};
+
+document.getElementById('failBtn').onclick = () => {
+  app.simulateFail = !app.simulateFail;
+  document.getElementById('failBtn').classList.toggle('active', app.simulateFail);
+  const d = document.getElementById('failDot');
+  d.className = app.simulateFail ? 'dot-on' : 'dot-off';
+  d.style.background = app.simulateFail ? 'var(--err)' : '';
+};
+
+document.addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+  const vid = app.view === 'grid' ? app.activeId : app.view;
+  const st = app.vState[vid];
+  if (!st) return;
+
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    doCopy(vid);
+  } else if (e.key.toLowerCase() === 's') {
+    e.preventDefault();
+    st.popover = null;
+    st.phase = st.phase === 'pick' ? 'idle' : 'pick';
+    renderDock(vid);
+  } else if (e.key.toLowerCase() === 'f') {
+    e.preventDefault();
+    doPin(vid);
+  } else if (e.key === 'Escape') {
+    st.popover = null;
+    st.delConfirm = false;
+    if (st.phase === 'pick' || st.phase === 'failed') st.phase = 'idle';
+    renderDock(vid);
+  } else if (st.phase === 'pick' && ['1','2','3'].includes(e.key)) {
+    const dev = DEVICES[Number(e.key) - 1];
+    if (dev) doSend(vid, dev.id);
+  }
+});
+
+function renderAll() {
+  renderClipPills();
+  renderGrid();
+}
+
+renderAll();
+</script>
+</body>
+</html>

@@ -91,3 +91,65 @@ func scenarioCompositionSplitViewOverlayEscape(t *testing.T) {
 		}
 	})
 }
+
+func TestSplitViewTitleLeadingAlignment(t *testing.T) {
+	layEach(t, func(t *testing.T, k Kit) {
+		measure := func(t *testing.T, titleBar ui.TitleBar, props SplitViewProps) ui.Rect {
+			t.Helper()
+			hidden := false
+			props.SidebarHidden = &hidden
+			props.SidebarToggleLabel = "Toggle sidebar"
+			view := func(c *ui.Context) {
+				k.UiRoot(c, func() {
+					p := props
+					p.Sidebar = func() { k.Text(c, "SB", TextProps{}) }
+					p.ActivityRail = func() { ui.Box(c.Key("rail")).Width(ActivityRailWidth) }
+					k.SplitView(c, p, func() {
+						k.Text(c, "Body", TextProps{})
+					})
+				})
+			}
+			tt := ui.NewTesterWith(view, 1100, 640, ui.TesterOptions{Dark: k.Dark})
+			tt.SetTitleBar(titleBar)
+			for _, n := range tt.AccessAll() {
+				if n.Role == ui.RoleText && n.Name == props.Title && n.Bounds.Y < 52 {
+					return n.Bounds
+				}
+			}
+			t.Fatalf("title %q not found in toolbar", props.Title)
+			return ui.Rect{}
+		}
+
+		for _, mode := range []struct {
+			name     string
+			titleBar ui.TitleBar
+		}{
+			{name: "host-caption", titleBar: ui.TitleBar{}},
+			{name: "integrated-caption", titleBar: ui.TitleBar{Height: 52, Left: 80}},
+		} {
+			t.Run(mode.name, func(t *testing.T) {
+				searchCentered := measure(t, mode.titleBar, SplitViewProps{
+					Title:          "All",
+					Subtitle:       "50",
+					SearchCentered: true,
+					Search:         func() {},
+					Toolbar:        func() {},
+				})
+				withToolbar := measure(t, mode.titleBar, SplitViewProps{
+					Title:    "Devices",
+					Subtitle: "1 online",
+					Toolbar:  func() {},
+				})
+				plain := measure(t, mode.titleBar, SplitViewProps{
+					Title: "General",
+				})
+				if searchCentered.X != withToolbar.X || searchCentered.X != plain.X {
+					t.Errorf("title X misaligned: searchCentered=%+v withToolbar=%+v plain=%+v", searchCentered, withToolbar, plain)
+				}
+				if searchCentered.Y != withToolbar.Y || searchCentered.Y != plain.Y {
+					t.Errorf("title Y misaligned: searchCentered=%+v withToolbar=%+v plain=%+v", searchCentered, withToolbar, plain)
+				}
+			})
+		}
+	})
+}

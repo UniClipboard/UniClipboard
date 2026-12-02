@@ -14,7 +14,7 @@
   version ? (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.version,
   buildNumber ? toString (builtins.fromTOML (builtins.readFile ../release/products.toml)).products.desktop.build_number,
   sourceRev ? "unknown",
-  vendorHash ? "sha256-16WitIxa0R+G3ktbMV+pL6SvTU+bz9jNQw1jR5EsPYU=",
+  vendorHash ? "sha256-J7rOvX4dvKczHX/5BiGwKGwZzhcZkRUwJ9bJMPXQzKY=",
 }:
 
 let
@@ -37,6 +37,11 @@ in
 buildGoModule {
   pname = "uniclipboard";
   inherit version src vendorHash;
+  # Vendor whole modules from go.sum instead of only the packages the code
+  # imports, so vendorHash changes only when go.mod/go.sum change. With the
+  # default, a Go-only change that adds or drops an import (e.g. #2489) changes
+  # the vendored set and silently invalidates vendorHash.
+  proxyVendor = true;
 
   env.CGO_ENABLED = 0;
 

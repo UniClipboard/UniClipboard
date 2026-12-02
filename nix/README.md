@@ -94,4 +94,4 @@ Then import `homeManagerModules.default` in `home.nix`:
 
 ### Keeping `vendorHash` up to date
 
-When `go.mod` or `go.sum` changes, update `vendorHash` in [package.nix](package.nix) and [unic.nix](unic.nix). Setting `vendorHash = lib.fakeHash;` and running `nix build .#unic` will print the expected SRI hash, which is also checked by `.github/workflows/check-nix.yml`.
+Both packages set `proxyVendor = true`, so `vendorHash` depends only on `go.mod` and `go.sum`, not on which packages the code imports. When `go.mod` or `go.sum` changes, update `vendorHash` in [package.nix](package.nix) and [unic.nix](unic.nix). Setting `vendorHash = lib.fakeHash;` and running `nix build .#unic.goModules` will print the expected SRI hash, which is also checked by `.github/workflows/check-nix.yml`.

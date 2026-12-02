@@ -26,6 +26,17 @@ type GridTag struct {
 	Color TagColor
 }
 
+// GridVideoPreview carries lightweight container metadata for a Lite video grid card.
+type GridVideoPreview struct {
+	Container  string
+	Duration   string
+	Resolution string
+	SpecLine   string
+	RatioLabel string
+	Portrait   bool
+	Muted      bool
+}
+
 type GridItem struct {
 	ID       string
 	Title    string
@@ -56,6 +67,8 @@ type GridItem struct {
 	Media func()
 	// VerificationCode is the preview of a code extracted from the original text.
 	VerificationCode string
+	// VideoPreview enables the lightweight video container metadata card body.
+	VideoPreview *GridVideoPreview
 	// Optional enriched link preview fields (from link_preview.v1).
 	LinkSite          string
 	LinkTitle         string
@@ -742,6 +755,58 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 					SingleLine: true,
 				})
 			})
+		case it.VideoPreview != nil:
+			vp := it.VideoPreview
+			bg, fg := k.TagTint("purple")
+			tile := ui.Column(c.Key("video-lite")).Grow(1).MinHeight(0).Radius(8).Clip().
+				Background(k.Color("background-secondary-default")).Border(1, k.Color("separator-border")).
+				Padding(9, 10).Justify(ui.SpaceBetween).Gap(4)
+			tile.Children(func() {
+				ui.Row(c.Key("top")).AlignItems(ui.Center).Gap(6).Children(func() {
+					fw, fh := float32(34), float32(22)
+					if vp.Portrait {
+						fw, fh = 18, 28
+					}
+					ui.Box(c.Key("aspect")).Size(fw, fh).Radius(4).Background(bg).Border(1.2, fg).
+						Center().Shrink(0).AccessHidden(true).Children(func() {
+						ui.Box(c.Key("play")).Size(9, 9).Draw(func(pt *ui.Painter, r ui.Rect) {
+							var path ui.Path
+							path.MoveTo(r.X+2.2, r.Y+1.2)
+							path.LineTo(r.X+7.8, r.Y+4.5)
+							path.LineTo(r.X+2.2, r.Y+7.8)
+							path.Close()
+							pt.FillPath(&path, fg)
+						})
+					})
+					if vp.Container != "" {
+						ui.Box(c.Key("cont")).Padding(1.5, 5).Radius(4).Background(bg).Shrink(0).Children(func() {
+							ui.Text(c, strings.ToUpper(vp.Container)).FontSize(9.5).FontWeight(700).Font("monospace").TextColor(fg).SingleLine()
+						})
+					}
+					ui.Spacer(c)
+					if vp.Duration != "" {
+						ui.Text(c.Key("dur"), vp.Duration).FontSize(14).FontWeight(700).Font("monospace").
+							TextColor(k.Color("text-primary")).SingleLine().Shrink(0)
+					}
+				})
+				ui.Column(c.Key("info")).Gap(2).Children(func() {
+					if it.Title != "" {
+						k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
+							FontSize:   12,
+							FontWeight: 600,
+							TextColor:  k.Color("text-primary"),
+							SingleLine: true,
+						})
+					}
+					if vp.SpecLine != "" {
+						k.HighlightedText(c.Key("spec"), vp.SpecLine, it.Highlight, HighlightTextProps{
+							FontSize:   10.5,
+							TextColor:  k.Color("text-tertiary"),
+							SingleLine: true,
+						})
+					}
+				})
+			})
 		case it.Kind == KindFile || it.Kind == KindFolder:
 			if it.Title != "" {
 				k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
@@ -873,7 +938,7 @@ func (k Kit) fileExtBadge(name string, folder bool) (ext string, bg, fg ui.Color
 		bg, fg = k.TagTint("green")
 	case "PNG", "JPG", "JPEG", "SVG", "WEBP":
 		bg, fg = k.TagTint("blue")
-	case "ZIP", "TAR", "GZ", "JSON":
+	case "ZIP", "TAR", "GZ", "JSON", "MP4", "MOV", "M4V", "WEBM", "MKV", "AVI":
 		bg, fg = k.TagTint("purple")
 	default:
 		bg, fg = k.Color("background-tertiary-default"), k.Color("text-secondary")

@@ -312,3 +312,170 @@ func TestSmartPreviewDetailSurfaces(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoPreviewLiteSurfaces(t *testing.T) {
+	hasAudio := true
+	muted := false
+	vp4K := builtinpreview.VideoPreview{
+		Filename:   "unic-demo-4k.mp4",
+		Container:  "MP4",
+		DurationMS: 102000,
+		Width:      3840,
+		Height:     2160,
+		FPS:        60,
+		VideoCodec: "HEVC",
+		AudioCodec: "AAC",
+		HasAudio:   &hasAudio,
+		BitrateBPS: 18_400_000,
+		FileCount:  1,
+		VideoCount: 1,
+	}
+	vpPortrait := builtinpreview.VideoPreview{
+		Filename:   "IMG_4821.MOV",
+		Container:  "MOV",
+		DurationMS: 28000,
+		Width:      1170,
+		Height:     2532,
+		FPS:        60,
+		VideoCodec: "HEVC",
+		AudioCodec: "AAC",
+		HasAudio:   &hasAudio,
+		FileCount:  1,
+		VideoCount: 1,
+	}
+	vpMuted := builtinpreview.VideoPreview{
+		Filename:   "bug-repro.webm",
+		Container:  "WebM",
+		DurationMS: 14000,
+		Width:      1920,
+		Height:     1080,
+		FPS:        30,
+		VideoCodec: "VP9",
+		HasAudio:   &muted,
+		FileCount:  1,
+		VideoCount: 1,
+	}
+	vpMulti := builtinpreview.VideoPreview{
+		Filename:   "teaser-zh.mp4",
+		Container:  "MP4",
+		DurationMS: 54000,
+		Width:      2560,
+		Height:     1440,
+		FPS:        60,
+		VideoCodec: "H.264",
+		AudioCodec: "AAC",
+		HasAudio:   &hasAudio,
+		FileCount:  2,
+		VideoCount: 1,
+	}
+
+	desk := NewPreview(preview.Desktop{
+		Page:     "history",
+		Theme:    "light",
+		Layout:   "list",
+		Selected: "vid-4k",
+		Entries: []preview.Entry{
+			{ID: "vid-4k", Title: "unic-demo-4k.mp4", Text: "unic-demo-4k.mp4", Kind: desktopkit.KindFile, Source: "local", Size: "184.2 MB", Date: "今天 14:26"},
+			{ID: "vid-portrait", Title: "IMG_4821.MOV", Text: "IMG_4821.MOV", Kind: desktopkit.KindFile, Source: "local", Size: "41.2 MB", Date: "今天 11:08"},
+			{ID: "vid-muted", Title: "bug-repro.webm", Text: "bug-repro.webm", Kind: desktopkit.KindFile, Source: "local", Size: "4.8 MB", Date: "今天 09:42"},
+			{ID: "vid-multi", Title: "teaser-zh.mp4", Text: "teaser-zh.mp4\nsubtitles.srt", Kind: desktopkit.KindFile, Source: "local", Size: "78.4 MB", Date: "昨天 19:15"},
+		},
+	})
+	desk.d.entries[0].videoPreview = &vp4K
+	desk.d.entries[1].videoPreview = &vpPortrait
+	desk.d.entries[2].videoPreview = &vpMuted
+	desk.d.entries[3].videoPreview = &vpMulti
+
+	var copied []string
+	desk.d.copyText = func(text string) error {
+		copied = append(copied, text)
+		return nil
+	}
+
+	tt := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{})
+	for _, want := range []string{"unic-demo-4k.mp4", "01:42", "3840 × 2160 · 60 fps", "HEVC", "AAC", "18.4 Mbps", "复制视频信息"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in 4K video detail; texts=%v", want, tt.Texts())
+		}
+	}
+	if err := tt.Click("复制视频信息"); err != nil {
+		t.Fatalf("click 复制视频信息: %v", err)
+	}
+	if len(copied) != 1 || !strings.Contains(copied[0], "unic-demo-4k.mp4") || !strings.Contains(copied[0], "HEVC") {
+		t.Fatalf("unexpected copied video info: %v", copied)
+	}
+
+	desk.d.selectEntry("vid-portrait")
+	tt.Frame()
+	for _, want := range []string{"IMG_4821.MOV", "00:28", "竖屏", "9:16"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in portrait video detail; texts=%v", want, tt.Texts())
+		}
+	}
+
+	desk.d.selectEntry("vid-muted")
+	tt.Frame()
+	for _, want := range []string{"bug-repro.webm", "00:14", "VP9", "无音轨"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in muted video detail; texts=%v", want, tt.Texts())
+		}
+	}
+
+	desk.d.selectEntry("vid-multi")
+	tt.Frame()
+	for _, want := range []string{"teaser-zh.mp4", "subtitles.srt", "2 个文件"} {
+		if !tt.HasText(want) {
+			t.Fatalf("expected %q in multi-file video detail; texts=%v", want, tt.Texts())
+		}
+	}
+
+	// Verify Grid view + D1-b floating drawer in both light and dark themes.
+	for _, theme := range []string{"light", "dark"} {
+		desk.d.theme = theme
+		desk.d.layout = "grid"
+		desk.d.inspector = true
+		for _, id := range []string{"vid-4k", "vid-portrait", "vid-muted", "vid-multi"} {
+			desk.d.selectEntry(id)
+			tt.Frame()
+		}
+	}
+
+	if snapDir := os.Getenv("UNIC_SMART_PREVIEW_SNAP_DIR"); snapDir != "" {
+		saveSnap := func(name string, tester *ui.Tester) {
+			_ = os.MkdirAll(snapDir, 0o755)
+			img := tester.Image()
+			if img == nil {
+				t.Fatalf("nil image for %s", name)
+			}
+			f, err := os.Create(filepath.Join(snapDir, name+".png"))
+			if err != nil {
+				t.Fatalf("create %s: %v", name, err)
+			}
+			if err := png.Encode(f, img); err != nil {
+				_ = f.Close()
+				t.Fatalf("encode %s: %v", name, err)
+			}
+			_ = f.Close()
+		}
+		desk.d.toasts = desktopkit.ToastStore{}
+		for _, tc := range []struct {
+			id     string
+			layout string
+			theme  string
+			name   string
+		}{
+			{"vid-4k", "list", "light", "video-01-4k-split-light"},
+			{"vid-portrait", "list", "light", "video-02-portrait-split-light"},
+			{"vid-muted", "list", "dark", "video-03-muted-split-dark"},
+			{"vid-4k", "grid", "light", "video-04-grid-drawer-light"},
+			{"vid-multi", "grid", "dark", "video-05-multi-grid-drawer-dark"},
+		} {
+			desk.d.theme = tc.theme
+			desk.d.layout = tc.layout
+			desk.d.inspector = tc.layout == "grid"
+			desk.d.selectEntry(tc.id)
+			snapTT := ui.NewTesterWith(desk.d.view, 1120, 720, ui.TesterOptions{Dark: tc.theme == "dark"})
+			saveSnap(tc.name, snapTT)
+		}
+	}
+}

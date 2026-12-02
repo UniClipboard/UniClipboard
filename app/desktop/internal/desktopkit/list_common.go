@@ -390,6 +390,25 @@ func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem) ui.Element 
 		if it.ColorSwatch != nil {
 			ui.Box(c.Key("color-swatch")).Size(28, 28).Margin(2, 0, 0, 0).Radius(7).
 				Border(1, k.Color("separator-border")).Background(*it.ColorSwatch).Shrink(0).AccessHidden(true)
+		} else if it.VideoBadge != "" {
+			bg, fg := k.TagTint("purple")
+			badge := strings.ToUpper(strings.TrimSpace(it.VideoBadge))
+			if len(badge) > 4 {
+				badge = badge[:4]
+			}
+			ui.Column(c.Key("video-tile")).Size(34, 34).Radius(7).Background(bg).
+				Border(1, k.Color("separator-border")).Justify(ui.Center).AlignItems(ui.Center).Gap(1).
+				Shrink(0).AccessHidden(true).Children(func() {
+				ui.Box(c.Key("play")).Size(10, 10).Draw(func(pt *ui.Painter, r ui.Rect) {
+					var path ui.Path
+					path.MoveTo(r.X+2.5, r.Y+1.5)
+					path.LineTo(r.X+8.5, r.Y+5)
+					path.LineTo(r.X+2.5, r.Y+8.5)
+					path.Close()
+					pt.FillPath(&path, fg)
+				})
+				ui.Text(c.Key("ext"), badge).FontSize(7.5).FontWeight(700).Font("monospace").TextColor(fg).SingleLine()
+			})
 		} else if (it.Kind == KindImage || it.Kind == KindFile) && (it.Image != nil || it.ImageLoading) {
 			slot := ui.Box(c.Key("thumb-slot")).Size(34, 34).Radius(7).Clip().
 				Border(1, k.Color("separator-border")).Shrink(0).AccessHidden(true)

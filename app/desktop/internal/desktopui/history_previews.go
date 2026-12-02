@@ -68,6 +68,9 @@ func (v *entry) canLoadPreviews(it api.HistoryItem) bool {
 	if canLoadLinkPreview(it) || v.verificationCandidate.End != 0 {
 		return true
 	}
+	if it.Kind == "files" {
+		return true
+	}
 	if it.Kind == "image" {
 		return v.picture != nil && it.TotalBytes <= builtinpreview.MaxQRImageBytes
 	}
@@ -83,6 +86,7 @@ func (v *entry) refreshPreviews(ctx context.Context, client *api.Client, it api.
 	v.previewRevision = it.Revision
 	v.linkPreview, v.verificationCode = nil, ""
 	v.colorPreview, v.jsonPreview, v.qrPreview = nil, nil, ""
+	v.videoPreview = nil
 	codeRange := v.verificationCandidate
 	if client == nil || !v.canLoadPreviews(it) {
 		return
@@ -130,6 +134,14 @@ func (v *entry) refreshPreviews(ctx context.Context, client *api.Client, it api.
 			var decoded string
 			if json.Unmarshal(ann.Payload, &decoded) == nil && builtinpreview.ValidQRText(decoded) {
 				v.qrPreview = decoded
+			}
+		case builtinpreview.VideoAnnotation:
+			if it.Kind != "files" || v.videoPreview != nil {
+				continue
+			}
+			var vp builtinpreview.VideoPreview
+			if json.Unmarshal(ann.Payload, &vp) == nil && vp.Valid() {
+				v.videoPreview = &vp
 			}
 		}
 	}
@@ -606,4 +618,269 @@ func (d *viewState) renderVerificationCode(c *ui.Context, k desktopkit.Kit, v en
 			})
 		}
 	})
+}
+
+func (d *viewState) videoPreviewSpecLine(vp builtinpreview.VideoPreview) string {
+	var parts []string
+	if tier := vp.ResolutionTier(); tier != "" {
+		parts = append(parts, tier)
+	}
+	if vp.FPS > 0 {
+		parts = append(parts, fmt.Sprintf("%dfps", vp.FPS))
+	}
+	if vp.VideoCodec != "" {
+		parts = append(parts, vp.VideoCodec)
+	}
+	if vp.HasAudio != nil && !*vp.HasAudio {
+		parts = append(parts, d.tr("无音轨"))
+	} else if vp.AudioCodec != "" {
+		parts = append(parts, vp.AudioCodec)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *viewState) videoPreviewExcerpt(vp builtinpreview.VideoPreview) string {
+	var parts []string
+	if vp.Container != "" {
+		parts = append(parts, vp.Container)
+	}
+	if dur := vp.FormatDuration(); dur != "" {
+		parts = append(parts, dur)
+	}
+	if spec := d.videoPreviewSpecLine(vp); spec != "" {
+		parts = append(parts, spec)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *viewState) videoPreviewCopySummary(v entry, vp builtinpreview.VideoPreview) string {
+	name := vp.Filename
+	if name == "" {
+		name = d.entryTitle(v)
+	}
+	var parts []string
+	if vp.Container != "" {
+		parts = append(parts, vp.Container)
+	}
+	if dur := vp.FormatDuration(); dur != "" {
+		parts = append(parts, dur)
+	}
+	if vp.Width > 0 && vp.Height > 0 {
+		parts = append(parts, fmt.Sprintf("%dx%d", vp.Width, vp.Height))
+	}
+	if vp.FPS > 0 {
+		parts = append(parts, fmt.Sprintf("%dfps", vp.FPS))
+	}
+	if vp.VideoCodec != "" {
+		parts = append(parts, vp.VideoCodec)
+	}
+	if vp.HasAudio != nil && !*vp.HasAudio {
+		parts = append(parts, d.tr("无音轨"))
+	} else if vp.AudioCodec != "" {
+		parts = append(parts, vp.AudioCodec)
+	}
+	if br := vp.FormatBitrate(); br != "" {
+		parts = append(parts, br)
+	}
+	if len(parts) == 0 {
+		return name
+	}
+	return fmt.Sprintf("%s (%s)", name, strings.Join(parts, " · "))
+}
+
+// renderVideoPreview renders the Lite video container metadata card for both the
+// split detail pane and the grid floating drawer. It intentionally displays only
+// video-specific technical attributes so it never duplicates the 3-column facts
+// strip (kind, size, source device) below.
+func (d *viewState) renderVideoPreview(c *ui.Context, k desktopkit.Kit, v entry, vp builtinpreview.VideoPreview, pal previewCardPalette, drawer bool) {
+	purpleBg, purpleFg := k.TagTint("purple")
+	blueBg, blueFg := k.TagTint("blue")
+
+	displayName := vp.Filename
+	if displayName == "" {
+		displayName = d.entryTitle(v)
+	}
+	dur := vp.FormatDuration()
+	tier := vp.ResolutionTier()
+	ratioLabel := vp.AspectLabel()
+
+	dimVal := "—"
+	if vp.Width > 0 && vp.Height > 0 {
+		dimVal = fmt.Sprintf("%d × %d", vp.Width, vp.Height)
+		if vp.FPS > 0 {
+			dimVal += fmt.Sprintf(" · %d fps", vp.FPS)
+		}
+	} else if vp.FPS > 0 {
+		dimVal = fmt.Sprintf("%d fps", vp.FPS)
+	}
+	vCodec := vp.VideoCodec
+	if vCodec == "" {
+		vCodec = "—"
+	}
+	aCodec := vp.AudioCodec
+	if vp.HasAudio != nil && !*vp.HasAudio {
+		aCodec = d.tr("无音轨")
+	} else if aCodec == "" {
+		aCodec = "—"
+	}
+	bitrate := vp.FormatBitrate()
+	if bitrate == "" {
+		bitrate = "—"
+	}
+
+	ui.Column(c.Key("video-preview")).Radius(12).Clip().
+		Background(pal.cardBg).Border(1, pal.border).Shrink(0).Children(func() {
+		// Hero row: aspect silhouette badge + filename + semantic pills + tabular duration.
+		ui.Row(c.Key("hero")).Padding(14, 15).Gap(13).AlignItems(ui.Center).Children(func() {
+			ui.Column(c.Key("aspect-frame")).Size(64, 48).Radius(9).Background(pal.insetBg).
+				Border(1, pal.border).Justify(ui.Center).AlignItems(ui.Center).Gap(2).Shrink(0).AccessHidden(true).Children(func() {
+				fw, fh := float32(40), float32(24)
+				if vp.Portrait() {
+					fw, fh = 19, 30
+				}
+				ui.Box(c.Key("silhouette")).Size(fw, fh).Radius(4).Background(purpleBg).
+					Border(1.2, purpleFg).Center().Children(func() {
+					ui.Box(c.Key("play")).Size(10, 10).Draw(func(pt *ui.Painter, r ui.Rect) {
+						var path ui.Path
+						path.MoveTo(r.X+2.5, r.Y+1.5)
+						path.LineTo(r.X+8.5, r.Y+5)
+						path.LineTo(r.X+2.5, r.Y+8.5)
+						path.Close()
+						pt.FillPath(&path, purpleFg)
+					})
+				})
+				ui.Text(c.Key("ratio"), ratioLabel).FontSize(8.5).FontWeight(700).Font("monospace").
+					TextColor(k.Color("text-tertiary")).SingleLine()
+			})
+
+			ui.Column(c.Key("main")).Grow(1).MinWidth(0).Gap(5).Children(func() {
+				ui.Row(c.Key("title-row")).Gap(8).AlignItems(ui.Center).Children(func() {
+					k.Text(c.Key("name"), displayName, desktopkit.TextProps{
+						Role: desktopkit.RoleCallout, Emphasized: true, Truncate: true,
+					}).Grow(1).MinWidth(0)
+					if dur != "" {
+						ui.Box(c.Key("dur-box")).Padding(3, 8).Radius(7).Background(pal.insetBg).
+							Border(1, pal.border).Shrink(0).Children(func() {
+							ui.Text(c.Key("dur"), dur).FontSize(13.5).FontWeight(700).Font("monospace").
+								TextColor(k.Color("text-primary")).SingleLine()
+						})
+					}
+				})
+				ui.Row(c.Key("pills")).Gap(5).AlignItems(ui.Center).Children(func() {
+					pill := func(key, text string, bg, fg ui.Color) {
+						ui.Box(c.Key(key)).Padding(2, 6).Radius(4.5).Background(bg).Shrink(0).Children(func() {
+							ui.Text(c, text).FontSize(10).FontWeight(600).TextColor(fg).SingleLine()
+						})
+					}
+					pill("cont", vp.Container, purpleBg, purpleFg)
+					if tier != "" {
+						label := tier
+						if vp.FPS > 0 {
+							label += fmt.Sprintf(" · %dfps", vp.FPS)
+						}
+						pill("res", label, k.Color("background-tertiary-default"), k.Color("text-secondary"))
+					}
+					if vp.Portrait() {
+						pill("portrait", d.tr("竖屏"), blueBg, blueFg)
+					}
+					if vp.HasAudio != nil && !*vp.HasAudio {
+						pill("muted", d.tr("无音轨"), k.Color("background-tertiary-default"), k.Color("text-secondary"))
+					}
+					if vp.FileCount > 1 {
+						pill("multi", fmt.Sprintf(d.tr("%d 个文件"), vp.FileCount), k.Color("background-tertiary-default"), k.Color("text-secondary"))
+					}
+				})
+			})
+		})
+
+		// Multi-file breakdown when the clip carries multiple files alongside the video.
+		if lines := nonEmptyTrimmedLines(v.text); len(lines) > 1 {
+			ui.Column(c.Key("files")).Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+				limit := min(len(lines), 6)
+				for i := 0; i < limit; i++ {
+					row := ui.Row(c.Key(i)).Padding(7, 14).Gap(8).AlignItems(ui.Center)
+					if i > 0 {
+						row.BorderWidth(1, 0, 0, 0).BorderColor(pal.border)
+					}
+					name := lines[i]
+					row.Children(func() {
+						if builtinpreview.IsVideoFilename(name) {
+							ui.Box(c.Key("ext")).Padding(1, 5).Radius(4).Background(purpleBg).Shrink(0).Children(func() {
+								ui.Text(c, builtinpreview.VideoContainerFromName(name)).FontSize(9.5).FontWeight(700).Font("monospace").TextColor(purpleFg).SingleLine()
+							})
+						} else {
+							k.Icon(c.Key("ico"), desktopkit.IconFile, 13).TextColor(k.Color("text-tertiary")).Shrink(0)
+						}
+						k.Text(c.Key("fn"), name, desktopkit.TextProps{
+							Role: desktopkit.RoleCaption, Truncate: true,
+						}).Grow(1).MinWidth(0)
+					})
+				}
+			})
+		}
+
+		// Video-specific technical spec strip (4 columns in detail, 2x2 in drawer).
+		type specItem struct {
+			key, label, val string
+			weight          float32
+		}
+		specs := []specItem{
+			{key: "dim", label: d.tr("分辨率 / 帧率"), val: dimVal, weight: 1.75},
+			{key: "vcodec", label: d.tr("视频编码"), val: vCodec, weight: 1},
+			{key: "acodec", label: d.tr("音频轨道"), val: aCodec, weight: 1},
+			{key: "bitrate", label: d.tr("码率"), val: bitrate, weight: 1.15},
+		}
+		renderSpecCell := func(it specItem, rightBorder bool, grow float32) {
+			cell := ui.Column(c.Key(it.key)).Grow(grow).Basis(0).MinWidth(0).Padding(9, 12).Gap(2)
+			if rightBorder {
+				cell.BorderWidth(0, 1, 0, 0).BorderColor(pal.border)
+			}
+			cell.Children(func() {
+				ui.Text(c.Key("k"), it.label).FontSize(10.5).TextColor(k.Color("text-tertiary")).SingleLine()
+				ui.Text(c.Key("v"), it.val).FontSize(12).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+			})
+		}
+		if drawer {
+			ui.Column(c.Key("specs")).Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+				ui.Row(c.Key("r0")).AlignItems(ui.Stretch).Children(func() {
+					renderSpecCell(specs[0], true, 1)
+					renderSpecCell(specs[1], false, 1)
+				})
+				ui.Row(c.Key("r1")).AlignItems(ui.Stretch).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+					renderSpecCell(specs[2], true, 1)
+					renderSpecCell(specs[3], false, 1)
+				})
+			})
+		} else {
+			ui.Row(c.Key("specs")).Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).AlignItems(ui.Stretch).Children(func() {
+				for i, it := range specs {
+					renderSpecCell(it, i < len(specs)-1, it.weight)
+				}
+			})
+		}
+
+		// Footer action bar: one-click copy of formatted video metadata.
+		ui.Row(c.Key("footer")).Padding(8, 12, 8, 14).Gap(8).AlignItems(ui.Center).
+			Background(pal.footerBg).BorderWidth(1, 0, 0, 0).BorderColor(pal.border).Children(func() {
+			ui.Spacer(c)
+			if k.Button(c.Key("copy-meta"), d.tr("复制视频信息"), desktopkit.ButtonProps{
+				Variant:  desktopkit.Subtle,
+				Size:     desktopkit.SizeSmall,
+				Icon:     desktopkit.IconCopy,
+				Disabled: !pal.interactive,
+			}).Clicked() {
+				d.copyPreviewText(d.videoPreviewCopySummary(v, vp), d.tr("已复制视频信息"))
+			}
+		})
+	})
+}
+
+func nonEmptyTrimmedLines(s string) []string {
+	var out []string
+	for _, line := range strings.Split(s, "\n") {
+		if t := strings.TrimSpace(line); t != "" {
+			out = append(out, t)
+		}
+	}
+	return out
 }

@@ -11,6 +11,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/internal/startuptrace"
 )
 
 type StartupRole string
@@ -40,7 +41,9 @@ func WithStartupLog(ctx context.Context, dir string, role StartupRole) (context.
 		return ctx, func() {}
 	}
 	c := newLocalController(Options{Dir: dir})
-	return context.WithValue(ctx, startupLogKey{}, &startupLog{role: role, c: c}), func() {
+	ctx = context.WithValue(ctx, startupLogKey{}, &startupLog{role: role, c: c})
+	ctx = startuptrace.With(ctx, StartupPhase)
+	return ctx, func() {
 		c.Close(context.Background())
 	}
 }
@@ -115,8 +118,10 @@ func startupOutcome(err error) (string, string) {
 func (s *startupLog) record(phase, result, code string, duration time.Duration) {
 	switch phase {
 	case "runtime_start", "native_ready", "runtime_transition", "transition_lock", "profile_admission",
-		"existing_service", "service_spawn", "service_ready", "service_retirement", "clipboard_enable",
-		"daemon_config", "host_open", "engine_start", "socket_listen", "http_ready",
+		"existing_service", "cli_login_check", "service_spawn", "service_ready", "service_retirement", "clipboard_enable",
+		"daemon_config", "host_open", "host_plugins_discover",
+		"store_open", "history_open", "identity_open", "plugins_load", "cache_open", "startup_cleanup",
+		"engine_start", "socket_listen", "http_ready",
 		"tray_request", "gui_profile", "gui_prepare", "tray_role_start", "start_runtime_request":
 	default:
 		return

@@ -137,7 +137,14 @@ type trayRuntime struct {
 	panelLaunch             sync.Mutex
 	startupMu               sync.Mutex
 	startup                 *desktopStartup
+	bgStartMu               sync.Mutex
+	bgStart                 *runtimeStartAttempt
 	launcherHandled         atomic.Bool
+}
+
+type runtimeStartAttempt struct {
+	done chan struct{}
+	err  error
 }
 
 func newTrayRuntime(ctx context.Context, cancel context.CancelFunc, settings *config.Manager) (*trayRuntime, error) {
@@ -206,6 +213,58 @@ const (
 
 func (r *trayRuntime) start(ctx context.Context, mode runtimeStartMode) error {
 	return r.startMeasured(ctx, mode, nil)
+}
+
+func (r *trayRuntime) beginAsyncStartup(mode runtimeStartMode, startup *desktopStartup) {
+	if r.isReadyFast() {
+		return
+	}
+	r.bgStartMu.Lock()
+	if r.bgStart != nil {
+		r.bgStartMu.Unlock()
+		return
+	}
+	attempt := &runtimeStartAttempt{done: make(chan struct{})}
+	r.bgStart = attempt
+	r.bgStartMu.Unlock()
+	go func() {
+		err := r.startMeasured(r.ctx, mode, startup)
+		attempt.err = err
+		if err == nil {
+			r.bgStartMu.Lock()
+			if r.bgStart == attempt {
+				r.bgStart = nil
+			}
+			r.bgStartMu.Unlock()
+		}
+		close(attempt.done)
+	}()
+}
+
+func (r *trayRuntime) awaitAsyncStartup(ctx context.Context) (bool, error) {
+	r.bgStartMu.Lock()
+	attempt := r.bgStart
+	r.bgStartMu.Unlock()
+	if attempt == nil {
+		return false, nil
+	}
+	select {
+	case <-attempt.done:
+		r.bgStartMu.Lock()
+		if r.bgStart == attempt {
+			r.bgStart = nil
+		}
+		r.bgStartMu.Unlock()
+		return true, attempt.err
+	case <-ctx.Done():
+		return true, ctx.Err()
+	}
+}
+
+func (r *trayRuntime) clearAsyncStartup() {
+	r.bgStartMu.Lock()
+	r.bgStart = nil
+	r.bgStartMu.Unlock()
 }
 
 func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, startup *desktopStartup) (resultErr error) {
@@ -333,6 +392,7 @@ func (r *trayRuntime) prewarmPanel() {
 func (r *trayRuntime) pauseAdmission() bool {
 	r.runtimeMu.Lock()
 	defer r.runtimeMu.Unlock()
+	r.clearAsyncStartup()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	wasPaused := r.paused
@@ -589,12 +649,15 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			}
 			return nil, r.openGUIForStartup(ctx, "", startup)
 		}
-		if err = r.startMeasured(ctx, startNormally, startup); err != nil {
-			return nil, err
-		}
 		if command == "background" {
+			if err = r.startMeasured(ctx, startNormally, startup); err != nil {
+				return nil, err
+			}
 			return nil, nil
 		}
+		// Start unicd in parallel while opening the GUI window immediately so
+		// users see the loading state instead of waiting on service startup.
+		r.beginAsyncStartup(startNormally, startup)
 		benchstartup.Mark(benchstartup.GUIRequested)
 		return nil, r.openGUIForStartup(ctx, "", startup)
 	case "startup-update":
@@ -660,6 +723,18 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		startup := r.currentDesktopStartup(req.Token)
 		if startup != nil && mode != startNormally && req.Kind == "migration" {
 			startup.attempt.Kind("migration")
+		}
+		if mode == startNormally && !r.isRetiring() {
+			if joined, err := r.awaitAsyncStartup(ctx); joined {
+				if err == nil && r.isReadyFast() {
+					if startup != nil && !startup.serviceSeen.Load() {
+						startup.attempt.Phase("service")
+						startup.serviceReady(true)
+					}
+					go r.prewarmPanel()
+				}
+				return nil, err
+			}
 		}
 		if r.isReadyFast() {
 			if startup != nil && !startup.serviceSeen.Load() {

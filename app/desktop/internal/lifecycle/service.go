@@ -120,7 +120,14 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 			// When the CLI login entry is enabled, Desktop can be the first
 			// launcher. Start a standalone service so that a later login
 			// entry can share it and Desktop Quit leaves it running.
-			enabled, _ := cliLoginEnabled(startupCtx, dir, socket)
+			var endLoginCheck func(error)
+			if !tracedSpawn {
+				endLoginCheck = observability.StartupPhase(startupCtx, "cli_login_check")
+			}
+			enabled, loginErr := cliLoginEnabled(startupCtx, dir, socket)
+			if endLoginCheck != nil {
+				endLoginCheck(loginErr)
+			}
 			process, startErr := startProcess(startupCtx, dir, socket, executable, !enabled, !tracedSpawn)
 			tracedSpawn = true
 			var exit *exec.ExitError

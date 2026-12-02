@@ -199,6 +199,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	}
 	opts.Plugins = append(opts.Plugins, o.Plugins...)
 	if o.LuaDir != "" {
+		endDiscover := observability.StartupPhase(ctx, "host_plugins_discover")
 		enabled := c.ExternalPlugins()
 		var implementations []string
 		for _, id := range enabled {
@@ -208,6 +209,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		}
 		specs, loaded, err := luascripts.Specs(o.LuaDir, implementations, c.ProcessorSettings)
 		if err != nil {
+			endDiscover(err)
 			return nil, err
 		}
 		opts.LuaPlugins = specs
@@ -225,7 +227,9 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		for _, id := range enabled {
 			s := loaded[c.PluginImplementation(id)]
 			if id != s.Manifest.ID && (s.Manifest.Kind != "go" || !slices.Contains(s.Manifest.Capabilities, plugin.CapSyncBackend)) {
-				return nil, errors.New("distinct instances require an external Go sync backend")
+				err := errors.New("distinct instances require an external Go sync backend")
+				endDiscover(err)
+				return nil, err
 			}
 			if s.Manifest.Kind == "lua" {
 				continue
@@ -237,6 +241,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 				continue
 			}
 			if err != nil {
+				endDiscover(err)
 				return nil, fmt.Errorf("plugin %q: %w", id, err)
 			}
 			spec := s.Manifest.PluginSpec()
@@ -244,12 +249,14 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			if !slices.Contains(spec.Capabilities, plugin.CapSyncBackend) {
 				pp.Dir = filepath.Join(o.Dir, "plugins", "data", id)
 				if err := os.MkdirAll(pp.Dir, 0700); err != nil {
+					endDiscover(err)
 					return nil, err
 				}
 			}
 			opts.Plugins = append(opts.Plugins, engine.PluginInstance{ID: engine.PluginID(id), Process: pp, Config: values, OnError: onError, Events: s.Manifest.Events, ImageFilesAsImages: s.Manifest.ImageFilesAsImages})
 			n.runningPlugins[id] = s
 		}
+		endDiscover(nil)
 	}
 	e, err := engine.New(ctx, opts)
 	if err != nil {

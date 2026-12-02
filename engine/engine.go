@@ -28,6 +28,7 @@ import (
 
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/rendezvous"
+	"github.com/uniclipboard/unic/internal/startuptrace"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -202,7 +203,9 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return fail(newErr(CodeUnavailable, "cannot clear temporary content"))
 	}
 
+	endStore := startuptrace.Phase(ctx, "store_open")
 	st, err := store.Open(filepath.Join(opts.DataDir, "unic.db"))
+	endStore(err)
 	if err != nil {
 		return fail(newErr(CodeUnavailable, "cannot open the database"))
 	}
@@ -226,21 +229,28 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return closeAll(herr2)
 	}
 	opts.History = hopts
+	endHistory := startuptrace.Phase(ctx, "history_open")
 	hist, err := openHistory(opts.DataDir, st, hopts)
 	if err != nil {
+		endHistory(err)
 		return closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
 	}
 	hist.cleanup = opts.Settings.History
 	hist.sweep(st)                                     // expired records go before anyone can ask for them
 	_, _ = st.InterruptPending(time.Now().UnixMilli()) // unfinished sends are not resumed
+	endHistory(nil)
 
+	endIdentity := startuptrace.Phase(ctx, "identity_open")
 	ident, err := openDeviceIdentity(opts.DataDir, st)
 	if errors.Is(err, errIdentityMismatch) {
+		endIdentity(newErr(CodeIdentityMismatch, "the device identity does not match this data directory"))
 		return closeAll(newErr(CodeIdentityMismatch, "the device identity does not match this data directory"))
 	} else if err != nil {
+		endIdentity(err)
 		return closeAll(newErr(CodeUnavailable, "cannot open the device identity"))
 	}
 	defName, err := defaultName(st, ident.DeviceID())
+	endIdentity(err)
 	if err != nil {
 		return closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
 	}
@@ -268,15 +278,20 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	e.rvDefault = rv
 	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
+	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, opts.Plugins); perr != nil {
+		endPlugins(perr)
 		_ = e.Close(context.WithoutCancel(ctx))
 		return nil, perr
 	}
+	endPlugins(nil)
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
 		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")
 	}
+	endCache := startuptrace.Phase(ctx, "cache_open")
 	cache, cacheErr := openFileCache(cacheDir, st)
+	endCache(cacheErr)
 	if cacheErr != nil {
 		_ = e.Close(context.WithoutCancel(ctx))
 		return nil, newErr(CodeUnavailable, "cannot open default file cache")
@@ -288,8 +303,10 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 			cache.startupHeld[id] = true
 		}
 	} else {
+		endCleanup := startuptrace.Phase(ctx, "startup_cleanup")
 		e.cleanupHistory()
 		e.reapCachedFiles()
+		endCleanup(nil)
 	}
 	e.logf(slog.LevelInfo, "engine created")
 	return e, nil

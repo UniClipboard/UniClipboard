@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -474,9 +476,47 @@ func TestControlAndSSESendBoundaryAdmissionAndInFlightSemantics(t *testing.T) {
 	}
 
 	reset(scRecover)
-	errStop := errors.New("stop sse")
+	var wsHits atomic.Int32
+	var wsKeysMu sync.Mutex
+	var wsPresentedKeys []string
+	wsTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		wsHits.Add(1)
+		key := r.Header.Get("X-Unic-Relay-Key")
+		wsKeysMu.Lock()
+		wsPresentedKeys = append(wsPresentedKeys, key)
+		wsKeysMu.Unlock()
+		if key == "k1" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		conn, aerr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if aerr != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		_ = conn.Write(r.Context(), websocket.MessageText, []byte(`{"id":"1","event":"transfer","data":{"id":"1","event":"transfer"}}`))
+		_, _, _ = conn.Read(r.Context())
+	}))
+	defer wsTS.Close()
+	wsMB, err := relaycrypto.DeriveMailboxID(wsTS.URL, owner.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsCli, err := relayclient.New(relayclient.Config{
+		BaseURL:           wsTS.URL,
+		HTTPClient:        wsTS.Client(),
+		SSEClient:         wsTS.Client(),
+		AccessKeyProvider: getState,
+		OnAuthFailure: func(ctx context.Context, rejected string) bool {
+			return onAuthFailure(ctx, rejected)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	errStop := errors.New("stop ws")
 	gotEvent := false
-	err = cli.SubscribeEvents(context.Background(), owner, mb, "", func(ev relayclient.SSEEvent) error {
+	err = wsCli.SubscribeEvents(context.Background(), owner, wsMB, "", func(ev relayclient.SSEEvent) error {
 		if ev.ID == "1" {
 			gotEvent = true
 		}
@@ -485,8 +525,8 @@ func TestControlAndSSESendBoundaryAdmissionAndInFlightSemantics(t *testing.T) {
 	if !errors.Is(err, errStop) || !gotEvent {
 		t.Fatalf("SubscribeEvents recover: err=%v gotEvent=%v", err, gotEvent)
 	}
-	if hits.Load() != 2 || len(presentedKeys) != 2 || presentedKeys[0] != "k1" || presentedKeys[1] != "k2" {
-		t.Fatalf("unexpected SSE recover hits=%d keys=%v", hits.Load(), presentedKeys)
+	if wsHits.Load() != 2 || len(wsPresentedKeys) != 2 || wsPresentedKeys[0] != "k1" || wsPresentedKeys[1] != "k2" {
+		t.Fatalf("unexpected WS recover hits=%d keys=%v", wsHits.Load(), wsPresentedKeys)
 	}
 
 	// (b) OnAuthFailure false preserves permission_denied when allowed, unavailable when denied, zero retries.
@@ -601,5 +641,140 @@ func TestControlAndSSESendBoundaryAdmissionAndInFlightSemantics(t *testing.T) {
 	close(release2)
 	if callErr := <-doneCh; !errors.As(callErr, &re) || re.Code != "unavailable" || hits.Load() != 1 {
 		t.Fatalf("expected revoked 401 retry blocked with 0 retry hits, err=%v hits=%d", callErr, hits.Load())
+	}
+}
+
+func TestRelayWebSocketProtocolAndHeartbeat(t *testing.T) {
+	owner, _ := identity.FromSeed(bytes.Repeat([]byte{0x77}, 32))
+
+	// 1. Non-WebSocket GET /events returns 426 Upgrade Required.
+	srv := relayserver.New(relayserver.Config{})
+	ts := httptest.NewServer(srv)
+	defer func() {
+		srv.Close()
+		ts.Close()
+	}()
+	mb, err := relaycrypto.DeriveMailboxID(ts.URL, owner.Public())
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := "/v1/relay/mailboxes/" + mb + "/events"
+	req, err := http.NewRequest(http.MethodGet, ts.URL+path, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	authHdr, err := relaycrypto.SignOwnerAuth(owner, ts.URL, http.MethodGet, path, nil, time.Now(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("X-Unic-PubKey", authHdr.PubKey)
+	req.Header.Set("X-Unic-Timestamp", authHdr.Timestamp)
+	req.Header.Set("X-Unic-Nonce", authHdr.Nonce)
+	req.Header.Set("X-Unic-Sig", authHdr.Sig)
+	resp, err := ts.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUpgradeRequired {
+		t.Fatalf("expected 426 Upgrade Required for non-WS /events, got %d", resp.StatusCode)
+	}
+
+	// 2. Client sends "ping" -> server replies "pong", not forwarded to onEvent;
+	//    on ctx cancel, server observes Normal Closure (1000).
+	var pingCount atomic.Int32
+	closeCodeCh := make(chan websocket.StatusCode, 1)
+	hbTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, aerr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if aerr != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		for {
+			mt, payload, rerr := conn.Read(r.Context())
+			if rerr != nil {
+				closeCodeCh <- websocket.CloseStatus(rerr)
+				return
+			}
+			if mt == websocket.MessageText && string(payload) == "ping" {
+				pingCount.Add(1)
+				_ = conn.Write(r.Context(), websocket.MessageText, []byte("pong"))
+			}
+		}
+	}))
+	defer hbTS.Close()
+	hbMB, _ := relaycrypto.DeriveMailboxID(hbTS.URL, owner.Public())
+	hbCli, err := relayclient.New(relayclient.Config{
+		BaseURL:           hbTS.URL,
+		HTTPClient:        hbTS.Client(),
+		SSEClient:         hbTS.Client(),
+		HeartbeatInterval: 40 * time.Millisecond,
+		HeartbeatTimeout:  200 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	subCtx, cancelSub := context.WithCancel(context.Background())
+	var eventsSeen atomic.Int32
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- hbCli.SubscribeEvents(subCtx, owner, hbMB, "", func(relayclient.SSEEvent) error {
+			eventsSeen.Add(1)
+			return nil
+		})
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for pingCount.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if pingCount.Load() < 2 {
+		t.Fatalf("expected >= 2 ping/pong rounds, got %d", pingCount.Load())
+	}
+	if eventsSeen.Load() != 0 {
+		t.Fatalf("pong must not be forwarded to onEvent, got %d events", eventsSeen.Load())
+	}
+	cancelSub()
+	if subErr := <-errCh; !errors.Is(subErr, context.Canceled) {
+		t.Fatalf("expected context.Canceled on cancel, got %v", subErr)
+	}
+	select {
+	case code := <-closeCodeCh:
+		if code != websocket.StatusNormalClosure {
+			t.Fatalf("expected WebSocket Normal Closure (1000), got %v", code)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for server close status")
+	}
+
+	// 3. Heartbeat timeout when server ignores "ping".
+	silentTS := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, aerr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+		if aerr != nil {
+			return
+		}
+		defer func() { _ = conn.CloseNow() }()
+		for {
+			if _, _, rerr := conn.Read(r.Context()); rerr != nil {
+				return
+			}
+		}
+	}))
+	defer silentTS.Close()
+	silentMB, _ := relaycrypto.DeriveMailboxID(silentTS.URL, owner.Public())
+	silentCli, err := relayclient.New(relayclient.Config{
+		BaseURL:           silentTS.URL,
+		HTTPClient:        silentTS.Client(),
+		SSEClient:         silentTS.Client(),
+		HeartbeatInterval: 40 * time.Millisecond,
+		HeartbeatTimeout:  80 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tErr := silentCli.SubscribeEvents(context.Background(), owner, silentMB, "", nil)
+	var re *relayclient.Error
+	if !errors.As(tErr, &re) || re.Code != "unavailable" {
+		t.Fatalf("expected unavailable on heartbeat timeout, got %v", tErr)
 	}
 }

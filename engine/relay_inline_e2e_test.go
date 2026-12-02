@@ -1,17 +1,18 @@
 package engine_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"image"
 	"image/color"
 	"image/png"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -89,8 +90,6 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	rejectLegacy := p.rejectInlineAsLegacy
 	rejectStatus := p.rejectInlineStatus
 	rejectBody := p.rejectInlineBody
-	dropSSE := p.dropNextAnnounceSSE
-	corruptSSE := p.corruptNextInlineSSE
 	chunkDelay := p.chunkGetDelay
 	p.mu.Unlock()
 
@@ -146,8 +145,6 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		iw := &inlineSSEInterceptWriter{
 			ResponseWriter: w,
 			proxy:          p,
-			dropAnnounce:   dropSSE,
-			corruptInline:  corruptSSE,
 		}
 		p.sseActive.Add(1)
 		defer p.sseActive.Add(-1)
@@ -204,17 +201,88 @@ func (p *inlineE2EProxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(rec.Body.Bytes())
 }
 
+func newInlineE2EProxy(cfg relayserver.Config) (*relayserver.Server, *inlineE2EProxy) {
+	proxy := &inlineE2EProxy{}
+	cfg.EventFrameHook = proxy.interceptEventFrame
+	srv := relayserver.New(cfg)
+	proxy.srv = srv
+	return srv, proxy
+}
+
+func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSEEvent, raw []byte, send func([]byte) bool) ([]byte, bool) {
+	if ev.Event != "transfer_announced" {
+		return raw, false
+	}
+	p.mu.Lock()
+	drop := p.dropNextAnnounceSSE
+	corrupt := p.corruptNextInlineSSE
+	raceCatchUp := p.raceCatchUpWithAnnounce
+	var listCh chan struct{}
+	if raceCatchUp {
+		listCh = make(chan struct{}, 4)
+		p.listObservedCh = listCh
+	}
+	if drop {
+		p.dropNextAnnounceSSE = false
+	}
+	if corrupt {
+		p.corruptNextInlineSSE = false
+	}
+	p.mu.Unlock()
+
+	if raceCatchUp {
+		// Inject a synthetic chunk_ready for an unknown transfer to force pollPending concurrently
+		// with releasing transfer_announced on the live WebSocket stream.
+		trigger := []byte(`{"id":"0","event":"chunk_ready","data":{"transfer_id":"catchup-race-trigger","chunk_index":0}}`)
+		if !send(trigger) {
+			return nil, true
+		}
+		select {
+		case <-listCh:
+		case <-time.After(1 * time.Second):
+		}
+	}
+
+	if drop {
+		// Returning drop=true closes the WebSocket stream on the server before delivering the frame,
+		// forcing receiver reconnect catch-up!
+		return nil, true
+	}
+	if corrupt {
+		var frame struct {
+			ID    string                     `json:"id"`
+			Event string                     `json:"event"`
+			Data  map[string]json.RawMessage `json:"data"`
+		}
+		if json.Unmarshal(raw, &frame) == nil {
+			if rawB64, has := frame.Data["inline_chunk_b64"]; has {
+				var b64Str string
+				if json.Unmarshal(rawB64, &b64Str) == nil {
+					rawCT, err := base64.RawURLEncoding.DecodeString(b64Str)
+					if err == nil && len(rawCT) > 0 {
+						rawCT[0] ^= 0xff
+						corruptB64, _ := json.Marshal(base64.RawURLEncoding.EncodeToString(rawCT))
+						frame.Data["inline_chunk_b64"] = corruptB64
+						if encoded, merr := json.Marshal(frame); merr == nil {
+							return encoded, false
+						}
+					}
+				}
+			}
+		}
+	}
+	return raw, false
+}
+
 type inlineSSEInterceptWriter struct {
 	http.ResponseWriter
-	proxy         *inlineE2EProxy
-	dropAnnounce  bool
-	corruptInline bool
-	opened        bool
+	proxy  *inlineE2EProxy
+	opened bool
 }
 
 func (w *inlineSSEInterceptWriter) Header() http.Header { return w.ResponseWriter.Header() }
 
-func (w *inlineSSEInterceptWriter) WriteHeader(code int) {
+func (w *inlineSSEInterceptWriter) stripHeaders() {
 	w.proxy.mu.Lock()
 	stripCap := w.proxy.stripCapHeader
 	stripSubID := w.proxy.stripSubIDHeader
@@ -225,7 +293,21 @@ func (w *inlineSSEInterceptWriter) WriteHeader(code int) {
 	if stripSubID {
 		w.ResponseWriter.Header().Del(relaycrypto.InlineSubscriptionHeader)
 	}
+}
+
+func (w *inlineSSEInterceptWriter) WriteHeader(code int) {
+	w.stripHeaders()
 	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *inlineSSEInterceptWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.stripHeaders()
+	conn, rw, err := w.ResponseWriter.(http.Hijacker).Hijack()
+	if err == nil && !w.opened {
+		w.opened = true
+		w.proxy.sseOpened.Add(1)
+	}
+	return conn, rw, err
 }
 
 func (w *inlineSSEInterceptWriter) Flush() {
@@ -236,75 +318,6 @@ func (w *inlineSSEInterceptWriter) Flush() {
 		w.opened = true
 		w.proxy.sseOpened.Add(1)
 	}
-}
-
-func (w *inlineSSEInterceptWriter) Write(p []byte) (int, error) {
-	if bytes.Contains(p, []byte("event: transfer_announced\n")) {
-		w.proxy.mu.Lock()
-		drop := w.proxy.dropNextAnnounceSSE
-		corrupt := w.proxy.corruptNextInlineSSE
-		raceCatchUp := w.proxy.raceCatchUpWithAnnounce
-		var listCh chan struct{}
-		if raceCatchUp {
-			listCh = make(chan struct{}, 4)
-			w.proxy.listObservedCh = listCh
-		}
-		if drop {
-			w.proxy.dropNextAnnounceSSE = false
-		}
-		if corrupt {
-			w.proxy.corruptNextInlineSSE = false
-		}
-		w.proxy.mu.Unlock()
-
-		if raceCatchUp {
-			// Inject a synthetic chunk_ready for an unknown transfer to force pollPending concurrently
-			// with releasing transfer_announced on the live SSE stream.
-			trigger := []byte("event: chunk_ready\ndata: {\"transfer_id\":\"catchup-race-trigger\",\"chunk_index\":0}\n\n")
-			if _, err := w.ResponseWriter.Write(trigger); err != nil {
-				return 0, err
-			}
-			if fl, ok := w.ResponseWriter.(http.Flusher); ok {
-				fl.Flush()
-			}
-			select {
-			case <-listCh:
-			case <-time.After(1 * time.Second):
-			}
-		}
-
-		if drop {
-			// Returning an error closes the SSE stream on the server before delivering the frame,
-			// forcing receiver reconnect catch-up!
-			return 0, errors.New("simulated sse drop after inline commit")
-		}
-		if corrupt {
-			prefix, body, ok := bytes.Cut(p, []byte("\ndata: "))
-			if ok {
-				var ev map[string]json.RawMessage
-				if json.Unmarshal(body, &ev) == nil {
-					if rawB64, has := ev["inline_chunk_b64"]; has {
-						var b64Str string
-						if json.Unmarshal(rawB64, &b64Str) == nil {
-							rawCT, err := base64.RawURLEncoding.DecodeString(b64Str)
-							if err == nil && len(rawCT) > 0 {
-								rawCT[0] ^= 0xff
-								corruptB64, _ := json.Marshal(base64.RawURLEncoding.EncodeToString(rawCT))
-								ev["inline_chunk_b64"] = corruptB64
-								encoded, _ := json.Marshal(ev)
-								_, err = w.ResponseWriter.Write(append(append(prefix, []byte("\ndata: ")...), append(encoded, '\n', '\n')...))
-								if err != nil {
-									return 0, err
-								}
-								return len(p), nil
-							}
-						}
-					}
-				}
-			}
-		}
-	}
-	return w.ResponseWriter.Write(p)
 }
 
 func makeSmallPNG(t *testing.T, w, h int) []byte {
@@ -357,11 +370,10 @@ func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText str
 
 func TestRelayShortTextInlineE2E(t *testing.T) {
 	ctx := context.Background()
-	srv := relayserver.New(relayserver.Config{
+	srv, proxy := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: relaycrypto.DefaultInlineMaxBytes * 20, // >= 1 MiB
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	proxy := &inlineE2EProxy{srv: srv}
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -683,14 +695,10 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 
 func TestRelayShortTextLegacySubscriberDowngradeE2E(t *testing.T) {
 	ctx := context.Background()
-	srv := relayserver.New(relayserver.Config{
+	srv, proxy := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: relaycrypto.DefaultInlineMaxBytes * 20,
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	// Use a proxy that rejects ?inline=1? Wait: we cannot strip ?inline=1 from signed URL without breaking OwnerAuth,
-	// so we verify legacy-subscriber downgrade by having an authenticated legacy subscriber connect directly?
-	// Even cleaner: relayserver.Config or test-only proxy is not needed if we open a real signed SSE stream without ?inline=1!
-	proxy := &inlineE2EProxy{srv: srv}
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -732,11 +740,10 @@ func TestRelayShortTextLegacySubscriberDowngradeE2E(t *testing.T) {
 
 func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 	ctx := context.Background()
-	srv := relayserver.New(relayserver.Config{
+	srv, proxy := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: 10 << 20,
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	proxy := &inlineE2EProxy{srv: srv}
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -836,11 +843,10 @@ func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 	}
 
 	// 2. Server with InlineMaxBytes: 0 downgrades Engine short text cleanly to presigned S3.
-	srvDisabled := relayserver.New(relayserver.Config{
+	srvDisabled, proxyDisabled := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: 10 << 20,
 		InlineMaxBytes:   0,
 	})
-	proxyDisabled := &inlineE2EProxy{srv: srvDisabled}
 	tsDisabled := httptest.NewServer(proxyDisabled)
 	t.Cleanup(tsDisabled.Close)
 	t.Cleanup(srvDisabled.Close)
@@ -918,11 +924,10 @@ func TestRelayLegacyClientAndDisabledServerInlineE2E(t *testing.T) {
 
 func TestRelayConcurrentCatchUpAndLiveInlineE2E(t *testing.T) {
 	ctx := context.Background()
-	srv := relayserver.New(relayserver.Config{
+	srv, proxy := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: 10 << 20,
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	proxy := &inlineE2EProxy{srv: srv}
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)
@@ -980,11 +985,10 @@ func TestRelayConcurrentCatchUpAndLiveInlineE2E(t *testing.T) {
 
 func TestRelayGracefulUnsubscribeE2E(t *testing.T) {
 	ctx := context.Background()
-	srv := relayserver.New(relayserver.Config{
+	srv, proxy := newInlineE2EProxy(relayserver.Config{
 		MaxTransferBytes: 10 << 20,
 		InlineMaxBytes:   relaycrypto.DefaultInlineMaxBytes,
 	})
-	proxy := &inlineE2EProxy{srv: srv}
 	ts := httptest.NewServer(proxy)
 	t.Cleanup(ts.Close)
 	t.Cleanup(srv.Close)

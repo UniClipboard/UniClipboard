@@ -5,7 +5,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
-	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/logarchive"
@@ -229,12 +231,17 @@ func TestRelayReceiveDiagnosticsE2E(t *testing.T) {
 				http.Error(w, rawError, http.StatusServiceUnavailable)
 				return
 			}
-			w.Header().Set("Content-Type", "text/event-stream")
-			_, _ = io.WriteString(w, ": connected\n\n: keepalive\n\nid: "+eventID+"\ndata: "+malformedEvent+"\n\n")
-			w.(http.Flusher).Flush()
+			conn, aerr := websocket.Accept(w, r, &websocket.AcceptOptions{InsecureSkipVerify: true})
+			if aerr != nil {
+				return
+			}
+			defer func() { _ = conn.CloseNow() }()
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte("pong"))
+			_ = conn.Write(r.Context(), websocket.MessageText, []byte(malformedEvent))
 			mutedStreams.Add(1)
 			select {
 			case <-release:
+				_ = conn.Close(websocket.StatusNormalClosure, "")
 			case <-r.Context().Done():
 			}
 		}
@@ -354,6 +361,15 @@ type relayDiagnosticStreamWriter struct {
 	http.ResponseWriter
 	opened *atomic.Int32
 	seen   bool
+}
+
+func (w *relayDiagnosticStreamWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := w.ResponseWriter.(http.Hijacker).Hijack()
+	if err == nil && !w.seen {
+		w.seen = true
+		w.opened.Add(1)
+	}
+	return conn, rw, err
 }
 
 func (w *relayDiagnosticStreamWriter) Flush() {

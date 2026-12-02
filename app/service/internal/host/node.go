@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
@@ -121,7 +122,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		if abs, err := filepath.Abs(dir); err == nil {
 			dir = abs
 		}
-		if canon, err := filepath.EvalSymlinks(dir); err == nil {
+		if canon, err := paths.EvalSymlinks(dir); err == nil {
 			dir = canon
 		}
 		defaultInst := servicelifecycle.Instance{

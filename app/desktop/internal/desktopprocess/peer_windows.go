@@ -5,10 +5,11 @@ import (
 	"errors"
 	"net"
 	"os"
-	"path/filepath"
 	"time"
 
 	"golang.org/x/sys/windows"
+
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 func peerExecutable(conn net.Conn, server bool) (string, int, error) {
@@ -72,7 +73,7 @@ func retireStalePeer(ctx context.Context, conn net.Conn, _ string, expected Info
 	if err != nil {
 		return false, err
 	}
-	if resolved, evalErr := filepath.EvalSymlinks(rawPath); evalErr == nil && samePath(resolved, expected.BinaryPath) {
+	if resolved, evalErr := paths.EvalSymlinks(rawPath); evalErr == nil && samePath(resolved, expected.BinaryPath) {
 		if hash, herr := fileHash(resolved); herr == nil && hash == expected.BinarySHA256 {
 			return false, nil
 		}

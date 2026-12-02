@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/rogpeppe/go-internal/lockedfile"
+
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 // Sibling resolves unicd from the installation of the running executable.
@@ -21,7 +23,7 @@ func Sibling() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	executable, err = filepath.EvalSymlinks(executable)
+	executable, err = paths.EvalSymlinks(executable)
 	if err != nil {
 		return "", err
 	}

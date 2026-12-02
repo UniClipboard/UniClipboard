@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/desktopupdate"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 // PublicKey is supplied by the production packager. Development builds disable updates.
@@ -24,7 +25,7 @@ type Source = desktopupdate.Source
 // Owner identifies installations whose files stay under their package manager.
 // It returns an empty string if ownership cannot be determined.
 func Owner(ctx context.Context, executable string) string {
-	real, e := filepath.EvalSymlinks(executable)
+	real, e := paths.EvalSymlinks(executable)
 	if e == nil {
 		executable = real
 	}

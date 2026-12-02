@@ -12,6 +12,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/localcontent"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 )
 
 const receivedFilePrefix = "desktop-received:"
@@ -58,7 +59,7 @@ func receivedFileWriter(directory, dataDir string) (func(context.Context, engine
 	if directory == "" {
 		return nil, nil
 	}
-	resolved, err := filepath.EvalSymlinks(directory)
+	resolved, err := paths.EvalSymlinks(directory)
 	if err != nil {
 		return nil, errors.New("custom receive directory is unavailable")
 	}
@@ -129,7 +130,7 @@ func receivedDirectoryWriter(directory string, dataDir string) func(context.Cont
 	if directory == "" {
 		return nil
 	}
-	resolved, resolveErr := filepath.EvalSymlinks(directory)
+	resolved, resolveErr := paths.EvalSymlinks(directory)
 	identity, statErr := os.Stat(resolved)
 	return func(ctx context.Context, in engine.ReceivedDirectory) (engine.StoredDirectory, error) {
 		var out engine.StoredDirectory

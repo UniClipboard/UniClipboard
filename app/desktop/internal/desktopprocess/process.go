@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 )
 
@@ -102,7 +103,7 @@ func identity(dir string, role Role) (Info, error) {
 	if err != nil {
 		return Info{}, err
 	}
-	profile, err = filepath.EvalSymlinks(profile)
+	profile, err = paths.EvalSymlinks(profile)
 	if err != nil {
 		return Info{}, err
 	}
@@ -171,7 +172,7 @@ func selfExecutable() (string, string, error) {
 		if self.err != nil {
 			return
 		}
-		self.path, self.err = filepath.EvalSymlinks(self.path)
+		self.path, self.err = paths.EvalSymlinks(self.path)
 		if self.err != nil {
 			return
 		}
@@ -199,7 +200,7 @@ func verifyPeer(conn net.Conn, server bool, expected Info) (int, error) {
 	if err != nil {
 		return 0, errors.New("desktop IPC peer executable unavailable")
 	}
-	path, err := filepath.EvalSymlinks(rawPath)
+	path, err := paths.EvalSymlinks(rawPath)
 	if err != nil || !samePath(path, expected.BinaryPath) {
 		if !server && isReplacedExecutable(rawPath, expected.BinaryPath) {
 			return 0, fmt.Errorf("%w: desktop IPC peer executable replaced", ErrStaleBuild)
@@ -222,11 +223,11 @@ func verifyPeer(conn net.Conn, server bool, expected Info) (int, error) {
 }
 
 func canonicalPeerPath(path string) string {
-	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+	if resolved, err := paths.EvalSymlinks(path); err == nil {
 		return resolved
 	}
 	dir := filepath.Dir(path)
-	if resolvedDir, err := filepath.EvalSymlinks(dir); err == nil {
+	if resolvedDir, err := paths.EvalSymlinks(dir); err == nil {
 		return filepath.Join(resolvedDir, filepath.Base(path))
 	}
 	return filepath.Clean(path)

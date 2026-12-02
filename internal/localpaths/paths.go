@@ -153,7 +153,7 @@ func ResolveDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	executable, err = filepath.EvalSymlinks(executable)
+	executable, err = EvalSymlinks(executable)
 	if err != nil {
 		return "", err
 	}
@@ -176,7 +176,7 @@ func CanonicalDir() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+	if resolved, err := EvalSymlinks(dir); err == nil {
 		return resolved, nil
 	}
 	return dir, nil
@@ -191,7 +191,7 @@ func Dir() (string, error) {
 	if err = os.MkdirAll(dir, 0700); err != nil {
 		return "", err
 	}
-	return filepath.EvalSymlinks(dir)
+	return EvalSymlinks(dir)
 }
 
 func sub(name string) (string, error) {
@@ -267,7 +267,7 @@ func ListProfiles() ([]ProfileInfo, error) {
 	prefix := rootName + "-"
 
 	defaultDir := filepath.Join(base, rootName)
-	if resolved, err := filepath.EvalSymlinks(defaultDir); err == nil {
+	if resolved, err := EvalSymlinks(defaultDir); err == nil {
 		defaultDir = resolved
 	}
 	defaultExists := false
@@ -305,7 +305,7 @@ func ListProfiles() ([]ProfileInfo, error) {
 			continue
 		}
 		dir := filepath.Join(base, name)
-		if resolved, err := filepath.EvalSymlinks(dir); err == nil {
+		if resolved, err := EvalSymlinks(dir); err == nil {
 			dir = resolved
 		}
 		sock := filepath.Join(dir, "unic.sock")

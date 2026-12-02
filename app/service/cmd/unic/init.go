@@ -183,7 +183,7 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 		initFailure(*jsonMode, errOut, "target_unavailable", "cannot create profile directory", "")
 		return 1
 	}
-	target, err = filepath.EvalSymlinks(target)
+	target, err = paths.EvalSymlinks(target)
 	if err != nil {
 		initFailure(*jsonMode, errOut, "target_unavailable", "cannot resolve profile directory", "")
 		return 1

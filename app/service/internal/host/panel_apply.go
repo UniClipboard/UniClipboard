@@ -11,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -238,7 +239,7 @@ func canonicalDir(p string) string {
 	if err != nil {
 		return ""
 	}
-	if resolved, err := filepath.EvalSymlinks(abs); err == nil {
+	if resolved, err := paths.EvalSymlinks(abs); err == nil {
 		return filepath.Clean(resolved)
 	}
 	return filepath.Clean(abs)

@@ -16,6 +16,10 @@ const ActivitySidebarWidth = 214
 // moves into the overlay sidebar drawer so single-pane content keeps full width.
 const UltraNarrowWidth = 540
 
+// UltraNarrowDrawerWidth is the width of the merged workspace+sidebar overlay
+// drawer when the docked ActivityRail is hidden below UltraNarrowWidth.
+const UltraNarrowDrawerWidth = 266
+
 // ActivityRailItem describes one top-level workspace button in ActivityRail.
 type ActivityRailItem struct {
 	ID           string
@@ -75,7 +79,7 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 	}
 
 	rail := ui.Column(c.Key("activity-rail")).Role(ui.RoleNavigation).Label(label).
-		Width(ActivityRailWidth).Shrink(0).MinHeight(0).
+		Width(ActivityRailWidth).Shrink(0).MinHeight(0).ZIndex(22).
 		AlignItems(ui.Center).Padding(8, 0, 10, 0).Gap(6).
 		Background(k.activityRailSurface()).
 		InsetShadow(-1, 0, 0, 0, k.Color("separator-border"))
@@ -105,9 +109,9 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 
 func (k Kit) activityRailSurface() ui.Color {
 	if k.Dark {
-		return k.Color("background-full")
+		return ui.RGB(16, 16, 18)
 	}
-	return k.Color("background-tertiary-default").Alpha(0.55)
+	return ui.RGB(239, 239, 242)
 }
 
 func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailItem, dur time.Duration) bool {
@@ -182,9 +186,9 @@ func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailI
 				})
 			}
 
-			// Sliding left-edge accent indicator bar.
-			ind := ui.Box(c.Key("indicator")).Absolute().Left(-7).Top(11).Width(3).Bottom(11).
-				Radius(1.5).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
+			// Sliding left-edge accent indicator bar inset 2 DIP from the window edge.
+			ind := ui.Box(c.Key("indicator")).Absolute().Left(-5).Top(12).Width(2.5).Bottom(12).
+				Radius(1.25).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
 			if dur > 0 {
 				ind.Transition(ui.ElementTransition{
 					Duration: dur,

@@ -251,9 +251,12 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 
 	sidebarW := p.SidebarWidth
 	if sidebarW <= 0 {
-		if unifiedTop {
+		switch {
+		case unifiedTop && p.ActivityRailHidden:
+			sidebarW = UltraNarrowDrawerWidth
+		case unifiedTop:
 			sidebarW = ActivitySidebarWidth
-		} else {
+		default:
 			sidebarW = 250
 		}
 	}
@@ -395,7 +398,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		if overlayPanel {
 			overlayLeft := float32(0)
 			overlayTop := float32(0)
-			if unifiedTop {
+			if unifiedTop && !p.ActivityRailHidden {
 				overlayLeft = railW
 				overlayTop = headerHeight
 			}
@@ -416,16 +419,28 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
 			if unifiedTop {
-				if p.SidebarHeader != nil {
-					body.Padding(0, 0, 8, 8)
-				} else {
-					body.Padding(8, 0, 8, 8)
-				}
 				body.Children(func() {
+					if overlayPanel && p.ActivityRailHidden {
+						// Full-height ultra-narrow merged drawer header: traffic-light clearance,
+						// workspace title, and right-aligned collapse toggle.
+						hdrPadLeft := float32(14)
+						if integratedCaption {
+							hdrPadLeft = caption.Left + 10
+						}
+						ui.Row(c.Key("ultra-drawer-header")).Height(headerHeight).Shrink(0).
+							Padding(0, 10, 0, hdrPadLeft).AlignItems(ui.Center).Gap(8).
+							Background(k.Color("background-secondary-default")).
+							InsetShadow(0, -1, 0, 0, t.Border).DragWindow().Children(func() {
+							k.Text(c.Key("ut"), p.Title, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).MinWidth(0).Shrink(1)
+							ui.Box(c.Key("usp")).Grow(1).MinWidth(4)
+							toggle()
+						})
+					}
 					if p.SidebarHeader != nil {
+						// Full-bleed header (e.g. ultra-narrow merged workspace strip).
 						p.SidebarHeader()
 					}
-					p.Sidebar()
+					ui.Column(c.Key("split-sidebar-inner")).Grow(1).MinHeight(0).Padding(8, 0, 8, 8).AlignItems(ui.Stretch).Children(p.Sidebar)
 				})
 				return
 			}
@@ -512,7 +527,13 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 		bar := ui.Row(c.Key("split-toolbar")).Height(h).Gap(gap).AlignItems(ui.Center).Role(ui.RoleToolbar).
 			Label(toolbarLabel)
-		bar.Padding(0, padRight, 0, padLeft).Background(t.View).InsetShadow(0, -1, 0, 0, t.Border)
+		barBg := t.View
+		if unifiedTop {
+			// Solution A: unified top bar shares the ActivityRail chrome surface
+			// so top bar + left rail read as one cohesive outer frame.
+			barBg = k.activityRailSurface()
+		}
+		bar.Padding(0, padRight, 0, padLeft).Background(barBg).InsetShadow(0, -1, 0, 0, t.Border)
 		bar.DragWindow()
 		bar.Children(func() {
 			if !dockedLeading && p.ToolbarLeadingControls != nil {
@@ -773,12 +794,20 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 				// while the main canvas uses M5 depth recede (scale + dim), matching the detail drawer.
 				scrimLeft := float32(0)
 				scrimTop := float32(0)
-				if unifiedTop {
+				if unifiedTop && !p.ActivityRailHidden {
 					scrimLeft = railW
 					scrimTop = headerHeight
 				}
+				scrimBg := ui.Transparent
+				if unifiedTop {
+					alpha := float32(0.16)
+					if k.Dark {
+						alpha = 0.34
+					}
+					scrimBg = ui.RGBA(0, 0, 0, alpha*overlayProgress)
+				}
 				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(scrimLeft).Top(scrimTop).Right(0).Bottom(0).
-					Background(ui.Transparent).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
+					Background(scrimBg).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
 				if scrim.Clicked() && p.SidebarHidden != nil {
 					*p.SidebarHidden = true
 					res.SidebarToggled = true

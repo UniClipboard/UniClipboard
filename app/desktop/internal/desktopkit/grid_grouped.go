@@ -318,9 +318,12 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 			border = ui.RGBA(0, 0, 0, .12)
 		}
 	}
-	hovered := card.Hovered()
-	if hovered {
+	rawHovered := card.Hovered()
+	if rawHovered {
 		st.grid.hover = it.ID
+	}
+	hovered := rawHovered && !st.menuOpen
+	if hovered {
 		if !selected {
 			if immersiveLink {
 				if k.Dark {

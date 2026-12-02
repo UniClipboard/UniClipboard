@@ -145,7 +145,7 @@ func (k Kit) GroupedList(c *ui.Context, st *ListState, p GroupedListProps) ui.El
 					item := p.Items[itemAt[i]]
 					var el ui.Element
 					if item.CardRow {
-						el = k.l1ListRow(r.Context, r, item)
+						el = k.l1ListRow(r.Context, r, item, st.menuOpen)
 					} else {
 						el = k.GroupedListRow(r, item, st.sel.Len() > 1)
 					}

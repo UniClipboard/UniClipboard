@@ -101,24 +101,18 @@ def publish(args):
                 )
             same_version = comparison == 0
         if not release:
-            cli.run(
-                command
-                + [
-                    "create",
-                    tag,
-                    "--draft",
-                    "--prerelease",
-                    "--latest=false",
-                    "--target",
-                    m["source_sha"],
-                    "--title",
-                    "Pacman stable repository (x86_64)",
-                    "--notes",
-                    "Signed UniClipboard x86_64 package index.",
-                ]
-            )
-            release = cli.find_github_release(
-                REPO, tag, lambda endpoint: gh.api("GET", "/" + endpoint)
+            release = gh.api(
+                "POST",
+                f"{PREFIX}/releases",
+                {
+                    "tag_name": tag,
+                    "target_commitish": m["source_sha"],
+                    "name": "Pacman stable repository (x86_64)",
+                    "body": "Signed UniClipboard x86_64 package index.",
+                    "draft": True,
+                    "prerelease": True,
+                    "make_latest": "false",
+                },
             )
         if package.name in old:
             verify_asset(
@@ -146,7 +140,11 @@ def publish(args):
                 + ["upload", tag, *(str(path) for path in metadata), "--clobber"]
             )
         if release["draft"]:
-            cli.run(command + ["edit", tag, "--draft=false", "--latest=false"])
+            gh.api(
+                "PATCH",
+                endpoint,
+                {"draft": False, "prerelease": True, "make_latest": "false"},
+            )
         final = gh.api("GET", endpoint)
         if final["draft"] or not final["prerelease"]:
             raise ValueError("pacman release state did not read back")

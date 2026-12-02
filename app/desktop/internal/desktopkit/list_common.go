@@ -351,10 +351,10 @@ type thumbFadeState struct {
 // with soft blue tint + accent border when selected, 28x28 Source App icon with 13x13
 // bottom-right kind corner badge (or 32x32 image thumbnail), 2.5-line rich text hierarchy,
 // user colored tag pills, and hover quick copy.
-func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem) ui.Element {
+func (k Kit) l1ListRow(c *ui.Context, r ui.ListRow, it ItemListItem, suppressHover bool) ui.Element {
 	selected := r.Selected()
 	row := ui.Row(c).AlignItems(ui.Start).Gap(10).Padding(9, 11).Margin(0, 6, 3, 8).Radius(10).Grow(1)
-	hovered := row.Hovered()
+	hovered := row.Hovered() && !suppressHover
 	hoverFill := k.Color("background-secondary-default")
 	if k.Dark {
 		hoverFill = k.Color("background-primary-default")

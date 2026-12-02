@@ -155,6 +155,8 @@ The GUI, tray menu and global shortcut request the same independent real-data qu
 The normal UI never falls back to fixture data or simulated effects.
 See the [execution receipt](../exec/desktop-live-data.md) for nonvisual process acceptance and native limits.
 
+In History list and grid views, an open item context menu suppresses the background cards' hover styling and quick actions. Closing the menu restores pointer-driven hover states.
+
 ### History detail prefetch
 
 The production main history list, history grid and search results share a viewport-owned detail cache in `desktopui/live_details.go`. The application list/grid composition supplies inclusive item indices through `ListState.VisibleRange`, excluding group headers and accounting for grid columns. Every visible item and ten loaded items on each side enter the prefetch window. Near the loaded tail, the main list requests the next result page so the lower buffer can fill. The quick panel uses intersecting row bounds, or its nine displayed image cells, with the same buffer.

@@ -452,6 +452,103 @@ func TestHistoryItemContextMenu(t *testing.T) {
 	}
 }
 
+func TestHistoryItemContextMenuSuppressesHoverQuickCopy(t *testing.T) {
+	for _, layout := range []string{"list", "grid"} {
+		t.Run(layout, func(t *testing.T) {
+			d := newDemo("history", "dark")
+			d.layout = layout
+			tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
+			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+
+			target, ok := tt.AccessByRole(ui.RoleListItem, "HTTP 服务示例")
+			if !ok {
+				t.Fatal("missing HTTP 服务示例 item")
+			}
+			cx := target.Bounds.X + target.Bounds.W/2
+			cy := target.Bounds.Y + target.Bounds.H/2
+
+			hasQuickCopy := func() bool {
+				for _, node := range tt.AccessAll() {
+					if node.Role == ui.RoleButton && node.Name == "复制" {
+						b := node.Bounds
+						if b.X >= target.Bounds.X && b.Y >= target.Bounds.Y &&
+							b.X+b.W <= target.Bounds.X+target.Bounds.W+4 &&
+							b.Y+b.H <= target.Bounds.Y+target.Bounds.H+4 {
+							return true
+						}
+					}
+				}
+				return false
+			}
+			hasMenu := func() bool {
+				_, ok := tt.AccessByRole(ui.RoleMenuItem, "复制")
+				return ok
+			}
+
+			// Hover shows quick-copy button.
+			tt.Move(cx, cy)
+			if !hasQuickCopy() {
+				t.Fatal("expected quick-copy button on hover before right-click")
+			}
+
+			// Right-click opens context menu and suppresses hover quick-copy across all enter frames.
+			tt.PressButton(1, cx, cy)
+			if !hasMenu() {
+				t.Fatal("expected context menu after right-click press")
+			}
+			if hasQuickCopy() {
+				t.Error("quick-copy still visible on right-click press while menu open")
+			}
+			tt.ReleaseButton(1, cx, cy)
+			if hasQuickCopy() {
+				t.Error("quick-copy still visible on right-click release while menu open")
+			}
+			for i := 0; i < 10; i++ {
+				tt.Advance(16 * time.Millisecond)
+				if hasQuickCopy() {
+					t.Errorf("right-click #1 frame %d: quick-copy flashed while menu open", i+1)
+				}
+			}
+
+			// Moving pointer onto the card outside the menu panel must not flash quick-copy.
+			tt.Move(target.Bounds.X+10, cy)
+			if hasQuickCopy() {
+				t.Error("quick-copy appeared on pointer move while menu open")
+			}
+
+			// Re-right-clicking at another point on the card must not flash quick-copy.
+			nx, ny := target.Bounds.X+24, cy
+			tt.PressButton(1, nx, ny)
+			if hasQuickCopy() {
+				t.Error("quick-copy flashed on second right-click press")
+			}
+			tt.ReleaseButton(1, nx, ny)
+			if hasQuickCopy() {
+				t.Error("quick-copy flashed on second right-click release")
+			}
+			if !hasMenu() {
+				t.Error("expected context menu open after second right-click")
+			}
+			for i := 0; i < 10; i++ {
+				tt.Advance(16 * time.Millisecond)
+				if hasQuickCopy() {
+					t.Errorf("right-click #2 frame %d: quick-copy flashed while menu open", i+1)
+				}
+			}
+
+			// Closing the menu restores hover quick-copy.
+			tt.Key(0, ui.KeyEscape)
+			if hasMenu() {
+				t.Fatal("expected menu closed after Escape")
+			}
+			tt.Move(cx, cy)
+			if !hasQuickCopy() {
+				t.Error("expected quick-copy button to reappear on hover after menu closes")
+			}
+		})
+	}
+}
+
 func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 	dir, err := os.MkdirTemp("", "unic-ctx-action-")
 	if err != nil {

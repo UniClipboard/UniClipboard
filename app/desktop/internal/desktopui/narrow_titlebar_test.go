@@ -589,3 +589,97 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 		}
 	})
 }
+
+func TestNarrowGridUsesFloatingDrawer(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		width int
+	}{
+		{"compact-820", 820},
+		{"single-pane-600", 600},
+		{"ultra-narrow-320", 320},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDemo("history", "light")
+			d.layout = "grid"
+			attachWindowsControls(d)
+			tt := ui.NewTesterWith(d.view, tc.width, 640, ui.TesterOptions{Dark: false})
+			tt.Advance(300 * time.Millisecond)
+
+			if !d.compact {
+				t.Fatalf("%s expected compact mode", tc.name)
+			}
+			browseBefore, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
+			if !ok {
+				t.Fatalf("%s missing 历史列表 region before opening preview", tc.name)
+			}
+
+			// Simulate clicking a grid card (sets both detailOpen and inspector).
+			d.detailOpen, d.inspector = true, true
+			tt.Frame()
+			tt.Advance(350 * time.Millisecond)
+
+			// 1. Floating drawer must be open (with its close button) and stay within window bounds.
+			drawer, ok := tt.AccessByRole(ui.RoleRegion, "历史详情")
+			if !ok {
+				t.Fatalf("%s expected floating 历史详情 drawer", tc.name)
+			}
+			if _, ok := tt.AccessByRole(ui.RoleButton, "关闭详情"); !ok {
+				t.Fatalf("%s expected floating drawer 关闭详情 button (not inline detail pane)", tc.name)
+			}
+			if drawer.Bounds.X < 0 || drawer.Bounds.X+drawer.Bounds.W > float32(tc.width)+0.5 {
+				t.Fatalf("%s floating drawer out of bounds: drawer=%+v width=%d", tc.name, drawer.Bounds, tc.width)
+			}
+
+			// 2. Grid browse pane must keep its full width (allowing SplitView's subtle depth scale,
+			//    and overlapping behind the floating drawer rather than splitting side-by-side).
+			browseAfter, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
+			if !ok {
+				t.Fatalf("%s missing 历史列表 region while drawer is open", tc.name)
+			}
+			if browseAfter.Bounds.W < browseBefore.Bounds.W*0.95 || drawer.Bounds.X >= browseAfter.Bounds.X+browseAfter.Bounds.W-50 {
+				t.Fatalf("%s grid browse pane did not stay behind floating drawer: before=%+v after=%+v drawer=%+v", tc.name, browseBefore.Bounds, browseAfter.Bounds, drawer.Bounds)
+			}
+
+			// 3. Toolbar must not show single-pane back button in grid mode.
+			if _, ok := tt.AccessByRole(ui.RoleButton, "返回历史"); ok {
+				t.Fatalf("%s unexpected single-pane 返回历史 back button in grid layout", tc.name)
+			}
+
+			// 4. Closing via button dismisses the floating drawer cleanly.
+			if err := tt.Click("关闭详情"); err != nil {
+				t.Fatalf("%s click 关闭详情 failed: %v", tc.name, err)
+			}
+			tt.Advance(300 * time.Millisecond)
+			if d.inspector || d.detailOpen {
+				t.Fatalf("%s expected drawer closed after clicking 关闭详情: inspector=%v detailOpen=%v", tc.name, d.inspector, d.detailOpen)
+			}
+
+			// 5. Re-open and verify Escape closes the floating drawer.
+			d.detailOpen, d.inspector = true, true
+			tt.Frame()
+			tt.Advance(350 * time.Millisecond)
+			tt.Key(0, ui.KeyEscape)
+			tt.Advance(300 * time.Millisecond)
+			if d.inspector || d.detailOpen {
+				t.Fatalf("%s expected Escape to close floating drawer: inspector=%v detailOpen=%v", tc.name, d.inspector, d.detailOpen)
+			}
+		})
+	}
+
+	// Regression check: list layout at narrow width still uses single-pane detail + back button.
+	t.Run("list-layout-unchanged", func(t *testing.T) {
+		d := newDemo("history", "light")
+		d.layout = "list"
+		attachWindowsControls(d)
+		tt := ui.NewTesterWith(d.view, 600, 640, ui.TesterOptions{Dark: false})
+		d.detailOpen = true
+		tt.Frame()
+		if _, ok := tt.AccessByRole(ui.RoleButton, "返回历史"); !ok {
+			t.Fatal("expected single-pane 返回历史 back button in narrow list layout")
+		}
+		if _, ok := tt.AccessByRole(ui.RoleButton, "关闭详情"); ok {
+			t.Fatal("unexpected floating drawer 关闭详情 button in narrow list layout")
+		}
+	})
+}

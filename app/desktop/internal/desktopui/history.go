@@ -142,13 +142,17 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 	}
 	d.wasNarrow = tm.Narrow
 
-	gridDrawerOpen := d.layout == "grid" && !d.compact && d.inspector && d.current() != nil
+	gridDrawerOpen := d.layout == "grid" && d.inspector && d.current() != nil
 	if gridDrawerOpen {
 		c.OnWindowShortcut(0, ui.KeyEscape, func() {
-			d.inspector = false
+			d.inspector, d.detailOpen = false, false
 		})
 	} else if len(items) == 0 && (d.hasActiveSearchOrFilter() || d.isSearchUnavailableState()) && !d.tagsOpen && !d.tagEditor.open && !d.actionResult.open && d.deviceTask == "" && d.confirm == "" && !d.filterOpen && !d.narrowSearchOpen {
 		c.OnWindowShortcut(0, ui.KeyEscape, d.clearAllHistoryFilters)
+	}
+	var detailOpen *bool
+	if d.layout != "grid" {
+		detailOpen = &d.detailOpen
 	}
 	coldLoading := len(items) == 0 && d.live != nil && d.live.foregroundLoading && !d.live.loaded
 	subtitle := fmt.Sprint(len(items))
@@ -168,7 +172,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		ActivityRailHidden: d.ultraNarrow,
 		SidebarHeader:      d.ultraNarrowRailHeader(c, k),
 		Sidebar:            func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
-		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: d.workspaceSidebarBadge(), DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),
+		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: d.workspaceSidebarBadge(), DetailOpen: detailOpen, BackLabel: d.tr("返回历史"),
 		DrawerOpen:       gridDrawerOpen,
 		DrawerLabel:      d.tr("历史详情"),
 		DrawerWidth:      436,
@@ -269,7 +273,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 			if d.layout == "grid" || (empty && !showColdSplit) {
 				pane = desktopkit.PaneMain
 			}
-			k.Pane(c.Key("browse"), desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: &d.detailOpen}, func() {
+			k.Pane(c.Key("browse"), desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen}, func() {
 				resultsStage := ui.Column(c.Key("results-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
 				rsw := ui.Local(resultsStage, "results-transition", func() resultsTransitionState { return resultsTransitionState{} })
 				resultKey := d.resultsTransitionKey(empty)
@@ -345,13 +349,13 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 				})
 			})
 			if showColdSplit {
-				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: &d.detailOpen}, func() {
+				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() {
 					if d.live.showForegroundLoading() {
 						d.coldStartDetailSkeleton(c.Key("cold-detail"), k)
 					}
 				})
-			} else if !empty && (d.layout == "list" || (d.compact && d.detailOpen)) {
-				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: &d.detailOpen}, func() { d.detail(c, k) })
+			} else if !empty && d.layout == "list" {
+				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() { d.detail(c, k) })
 			}
 		})
 	})
@@ -1497,7 +1501,7 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 				ui.Text(c.Key("entry-title"), d.entryTitle(*item)).FontSize(13.5).FontWeight(600).
 					TextColor(k.Color("text-primary")).SingleLine().MinWidth(0).Shrink(1)
 			}
-			k.KindBadge(c.Key("kind"), desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill})
+			k.KindBadge(c.Key("kind"), desktopkit.KindBadgeProps{Kind: item.kind, Label: d.tr(kindName(item.kind)), Variant: desktopkit.KindPill}).Shrink(0)
 		})
 		return row
 	}
@@ -1755,7 +1759,7 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 				}
 				closeBtn.Children(func() { k.Icon(c, desktopkit.IconDismiss, 14).TextColor(closeCol) })
 				if closeBtn.Clicked() {
-					d.inspector = false
+					d.inspector, d.detailOpen = false, false
 				}
 			})
 		})

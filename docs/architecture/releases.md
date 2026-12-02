@@ -208,7 +208,7 @@ result. It stores the verified receipts under `joint-release/accepted/`.
 The workflow can also register a previously published build that still
 matches the public Alpha feed and its six updater hashes.
 
-Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies the public origin receipt, GitHub attachments and native acceptance before promotion. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
+Stable chooses the highest accepted Desktop build for the requested version and pins its matching CLI manifest for the run. For new releases, the Desktop GitHub Release includes the exact locked CLI manifest. Historical releases recover it from the original CLI build record. The Desktop branch verifies and stages the legacy stable upgrade offer across all twelve native upgrade receipts before promotion, then verifies the public origin receipt, GitHub attachments and native acceptance using the channel revision from the legacy staging receipt. It uses the original signed assets and checks the channel revision and public feed. The CLI branch verifies the existing npm packages and promotes them to `latest`.
 
 The same Actions run displays the two results. Re-run failed jobs to reuse each successful job and its artifacts. Recovering a CLI candidate skips CLI construction. Each product can complete while the other product is failed or still running. The final joint status reports the success of both products.
 
@@ -355,13 +355,15 @@ The CLI and Desktop controllers search the paginated GitHub release list by exac
 
 `sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. Nix sets only the Desktop ELF interpreter and supplies GTK libraries through the existing wrapper; it does not add RUNPATH to the prebuilt Go binary. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
 
-## Desktop alpha upgrade from 1.6.2 and 1.6.2-alpha.2
+## Desktop alpha and stable upgrade from 1.6.2 and 1.6.2-alpha.2
 
-FlareRelease can offer the selected 2.x alpha build to Desktop
-`1.6.2` and `1.6.2-alpha.2` when the old client requests the Alpha channel.
-Stable requests retain the stable selection. The offer uses separate
-Minisign signatures and six exact GitHub prerelease assets. The numbered native
-feed continues to use raw Ed25519 signatures.
+FlareRelease can offer the selected 2.x `alpha` or `stable` build to Desktop
+`1.6.2` and `1.6.2-alpha.2` when the old client requests `/alpha.json` or
+`/stable.json`. Each offer uses separate Minisign signatures and the six exact
+published GitHub Release assets for that build (`alpha` requires a published
+prerelease; `stable` accepts either an accepted prerelease prior to promotion
+or an already-promoted stable release, and always rejects drafts). The numbered
+native feed continues to use raw Ed25519 signatures.
 
 The signed macOS bundle retains the old `Contents/MacOS/gui-go` launch path
 and accepts the old restart flags through that path. The Windows installer
@@ -371,25 +373,32 @@ before replacement and relaunches without passing the old flags. On Linux, the
 legacy updater replaces an AppImage in place. The package manager continues
 to own DEB and RPM upgrades.
 
-Run **Prepare legacy Desktop alpha** after publishing and registering the
-candidate. It binds the offer to the authenticated registration digest.
-It downloads the exact release assets, matches the GitHub catalogue to the
-origin publication receipt, and signs the files with the pinned v1 signer.
-The workflow tests both source versions on all six targets. The native jobs
-verify the old and new signatures, replace an isolated installation, verify
-the restart entry and explicitly migrate synthetic clipboard history. The
-Windows replacement check uses the version and build number from the
-signed candidate offer to verify the installed Desktop executable.
+Run **Prepare legacy Desktop offer** (`.github/workflows/prepare-legacy-desktop-alpha.yml`,
+selecting `channel: alpha` or `channel: stable`, defaulting to `alpha`) after
+publishing and registering the candidate, or manually to backfill an
+already-published stable release. It binds the offer to the authenticated
+registration digest. It downloads the exact release assets, matches the GitHub
+catalogue to the origin publication receipt, and signs the files with the
+pinned v1 signer. The workflow tests both source versions on all six targets.
+The native jobs verify the old and new signatures, replace an isolated
+installation, verify the restart entry and explicitly migrate synthetic
+clipboard history. The Windows replacement check uses the version and build
+number from the signed candidate offer to verify the installed Desktop
+executable.
 
 Enable the workflow's optional `stage` input to verify the source version,
-target, candidate hash, and registration digest in all twelve upgrade receipts.
-The staging job verifies the ready origin registration and writes the offer
-using a create-only R2 operation at
-`_control/desktop-legacy-alpha/<manifestDigest>.json` in the release bucket.
-Its receipt records the offer hash and the observed alpha channel revision.
-The numbered alpha promotion activates that offer. Staging leaves the
-current offer available. Roll back the numbered alpha selection to restore
-the previous offer, or remove the selected offer object to stop new offers.
+target, channel, candidate hash, and registration digest in all twelve upgrade
+receipts. The staging job verifies the ready origin registration and writes the
+offer using a create-only R2 operation at
+`_control/desktop-legacy-alpha/<manifestDigest>.json` (for `alpha`) or
+`_control/desktop-legacy-stable/<manifestDigest>.json` (for `stable`) in the
+release bucket. Its receipt records the offer hash, target channel, R2 key, and
+the observed channel revision (`/api/channels/desktop%2Falpha` or
+`/api/channels/desktop%2Fstable`). The numbered channel promotion activates
+that offer (and FlareRelease `/stable.json` checks `desktop-legacy-stable`
+first with fallback to `desktop-legacy-alpha`). Staging leaves the current
+offer available. Roll back the numbered channel selection to restore the
+previous offer, or remove the selected offer object to stop new offers.
 
 ## v1 upgrade notice and migration
 

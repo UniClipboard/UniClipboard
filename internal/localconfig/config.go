@@ -24,6 +24,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
+	"github.com/uniclipboard/unic/internal/tcnet"
 )
 
 // Hard caps of the wire protocol; limits in the file cannot exceed them.
@@ -196,6 +197,9 @@ type Sync struct {
 	// Introductions: devices tell each other which others they vouch for; the
 	// result is only a list of candidates (see docs/architecture/identity-and-trust.md).
 	Introductions bool `toml:"introductions" json:"introductions"`
+	// DERPMapURL optionally overrides the Tailcat DERP map URL (https:// or
+	// loopback/private http://). Changes require a service restart.
+	DERPMapURL string `toml:"derp_map_url,omitempty" json:"derp_map_url,omitempty"`
 }
 
 // OfficialPluginMirrorURL is the default plugin download source.
@@ -542,6 +546,9 @@ func (c Config) Validate() error {
 	}
 	if !validPluginMirrorURL(c.Plugins.MirrorURL) {
 		return errors.New("plugins.mirror_url: must be an https URL without credentials, query or fragment")
+	}
+	if _, err := tcnet.ValidateDERPMapURL(c.Sync.DERPMapURL); err != nil {
+		return fmt.Errorf("sync.derp_map_url: %w", err)
 	}
 	lua := map[string]bool{}
 	for _, id := range c.ExternalPlugins() {

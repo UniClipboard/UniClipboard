@@ -15,6 +15,9 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
+	"net/url"
+	"strings"
 	"sync"
 
 	"github.com/tailscale/tailcat"
@@ -22,6 +25,44 @@ import (
 
 	"github.com/uniclipboard/unic/internal/session"
 )
+
+// Options configures a tailcat Transport.
+type Options struct {
+	// DERPMapURL optionally overrides the DERP map URL used when selecting a
+	// DERP region. Plain http:// is restricted to loopback and private network
+	// addresses.
+	DERPMapURL string
+}
+
+// ValidateDERPMapURL validates an optional DERP map URL override.
+// Empty input returns ("", nil). Plain http:// is restricted to loopback and
+// RFC1918/private network addresses.
+func ValidateDERPMapURL(raw string) (string, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return "", errors.New("invalid derp_map_url")
+	}
+	switch u.Scheme {
+	case "https":
+		return raw, nil
+	case "http":
+		host := u.Hostname()
+		if strings.EqualFold(host, "localhost") {
+			return raw, nil
+		}
+		ip, err := netip.ParseAddr(host)
+		if err != nil || (!ip.IsLoopback() && !ip.IsPrivate()) {
+			return "", errors.New("derp_map_url http:// URL must target a loopback or private IP")
+		}
+		return raw, nil
+	default:
+		return "", errors.New("derp_map_url must use https:// or private http://")
+	}
+}
 
 // ErrBadAddress means the text is not a tailcat address.
 var ErrBadAddress = session.ErrBadAddress
@@ -34,6 +75,7 @@ type Transport struct {
 	statusReady  bool
 	statusClosed bool
 	dir          string
+	derpMapURL   string
 	logf         func(string, ...any)
 
 	startCtx    context.Context
@@ -59,8 +101,17 @@ type peerClient struct {
 // never generated in its place, since that would silently change the address
 // every paired device has stored.
 func New(dir string, logf func(string, ...any)) (*Transport, error) {
+	return NewWithOptions(dir, logf, Options{})
+}
+
+// NewWithOptions prepares the transport with explicit options.
+func NewWithOptions(dir string, logf func(string, ...any), opts Options) (*Transport, error) {
+	derpMapURL, err := ValidateDERPMapURL(opts.DERPMapURL)
+	if err != nil {
+		return nil, err
+	}
 	startCtx, startCancel := context.WithCancel(context.Background())
-	t := &Transport{dir: dir, logf: logf, startCtx: startCtx, startCancel: startCancel, clients: map[string]*peerClient{}}
+	t := &Transport{dir: dir, derpMapURL: derpMapURL, logf: logf, startCtx: startCtx, startCancel: startCancel, clients: map[string]*peerClient{}}
 	c, err := loadCredentials(dir)
 	if err != nil {
 		return nil, err
@@ -107,7 +158,11 @@ func (t *Transport) Start() error {
 	var expanded *tailcat.ConnInfo
 	if needRegion {
 		ci := &tailcat.ConnInfo{RegionID: -1}
-		if err := ci.Expand(t.startCtx, tailcat.ExpandForServer); err != nil {
+		opts := []any{tailcat.ExpandForServer}
+		if t.derpMapURL != "" {
+			opts = append(opts, tailcat.DERPMapURL(t.derpMapURL))
+		}
+		if err := ci.Expand(t.startCtx, opts...); err != nil {
 			return fmt.Errorf("start tailcat: %w", err)
 		}
 		expanded = ci
@@ -183,7 +238,7 @@ func (t *Transport) Dial(ctx context.Context, addr string) (net.Conn, error) {
 			t.mu.Unlock()
 			return nil, err
 		}
-		c = &peerClient{client: &tailcat.Client{Server: tailcat.Addr(addr), Key: clientKey, Logf: t.logf}}
+		c = &peerClient{client: &tailcat.Client{Server: tailcat.Addr(addr), Key: clientKey, DERPMapURL: t.derpMapURL, Logf: t.logf}}
 		t.clients[addr] = c
 	}
 	c.users++

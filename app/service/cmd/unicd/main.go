@@ -9,12 +9,19 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
+
+func logDaemonStderr(format string, args ...any) {
+	ts := time.Now().UTC().Format(time.RFC3339)
+	msg := fmt.Sprintf(format, args...)
+	fmt.Fprintf(os.Stderr, "%s [pid=%d v=%s] unicd: %s\n", ts, os.Getpid(), releaseinfo.Version, msg)
+}
 
 func main() {
 	if releaseinfo.Print(os.Stdout, "unicd", "cli", os.Args[1:]) {
@@ -25,7 +32,7 @@ func main() {
 	if login {
 		mode, ok = servicelifecycle.ModeStandalone, true
 		if err := os.Setenv("UNIC_HOME", os.Args[2]); err != nil {
-			fmt.Fprintln(os.Stderr, "unicd: cannot select the registered data directory")
+			logDaemonStderr("cannot select the registered data directory")
 			os.Exit(1)
 		}
 		_ = os.Unsetenv("UNIC_SOCK")
@@ -37,12 +44,12 @@ func main() {
 	}
 	if profile != "" {
 		if err := paths.SetProfile(profile); err != nil {
-			fmt.Fprintln(os.Stderr, "unicd:", err)
+			logDaemonStderr("%v", err)
 			os.Exit(2)
 		}
 	}
 	if err := runDaemon(mode, login); err != nil {
-		fmt.Fprintln(os.Stderr, "unicd:", err)
+		logDaemonStderr("%v", err)
 		var engineError *engine.Error
 		if errors.As(err, &engineError) && engineError.Code == engine.CodeInUse {
 			os.Exit(servicelifecycle.ExitDirectoryInUse)

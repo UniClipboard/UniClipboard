@@ -24,9 +24,12 @@ import (
 )
 
 const (
-	maxLogSegmentBytes = int64(4 << 20)
-	maxLogExportBytes  = int64(20 << 20)
-	liveProbeTimeout   = 500 * time.Millisecond
+	maxLogSegmentBytes   = int64(4 << 20)
+	maxLogExportBytes    = int64(20 << 20)
+	maxHangSnapshotBytes = int64(512 << 10)
+	maxHangExportBytes   = int64(2 << 20)
+	liveProbeTimeout     = 500 * time.Millisecond
+	statusProbeTimeout   = 250 * time.Millisecond
 )
 
 type selectedLog struct {
@@ -120,6 +123,7 @@ func Export(ctx context.Context, profile, output, producer string, client *api.C
 	if err != nil {
 		return "", err
 	}
+	hangs := selectHangSnapshots(logs)
 	absolute, err := filepath.Abs(output)
 	if err != nil {
 		return "", errors.New("invalid archive destination")
@@ -159,7 +163,7 @@ func Export(ctx context.Context, profile, output, producer string, client *api.C
 			}
 		}
 	}()
-	if err := writeLogArchive(ctx, file, logs, selected, producer, client); err != nil {
+	if err := writeLogArchive(ctx, file, logs, selected, hangs, producer, client); err != nil {
 		return "", err
 	}
 	if err := file.Sync(); err != nil {
@@ -217,6 +221,45 @@ func selectLocalLogs(root *os.Root) ([]selectedLog, error) {
 	return selected, nil
 }
 
+// selectHangSnapshots collects bounded hang-*.txt goroutine snapshots from
+// logs/. Missing or invalid files are skipped so hang snapshots never block
+// exporting engine logs.
+func selectHangSnapshots(root *os.Root) []selectedLog {
+	entries, err := fs.ReadDir(root.FS(), ".")
+	if err != nil {
+		return nil
+	}
+	var selected []selectedLog
+	var total int64
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasPrefix(name, "hang-") || !strings.HasSuffix(name, ".txt") {
+			continue
+		}
+		sequence, err := strconv.ParseInt(strings.TrimSuffix(strings.TrimPrefix(name, "hang-"), ".txt"), 10, 64)
+		if err != nil || sequence <= 0 {
+			continue
+		}
+		info, err := root.Lstat(name)
+		if err != nil || !info.Mode().IsRegular() {
+			continue
+		}
+		size := info.Size()
+		if size <= 0 || size > maxHangSnapshotBytes || size > maxHangExportBytes-total {
+			continue
+		}
+		total += size
+		selected = append(selected, selectedLog{name: name, info: info, sequence: sequence})
+	}
+	sort.Slice(selected, func(i, j int) bool {
+		if selected[i].sequence == selected[j].sequence {
+			return selected[i].name < selected[j].name
+		}
+		return selected[i].sequence < selected[j].sequence
+	})
+	return selected
+}
+
 // probeLiveDiagnostics performs a bounded, best-effort read-only query against
 // an already-running unicd socket. It never starts a temporary service and
 // never exports device names, identities, paths, config values or secrets.
@@ -230,7 +273,10 @@ func probeLiveDiagnostics(ctx context.Context, client *api.Client) (string, *log
 	var rt logArchiveRuntime
 	hasRuntime := false
 
-	if st, err := client.Status(probeCtx); err == nil {
+	statusCtx, statusCancel := context.WithTimeout(probeCtx, statusProbeTimeout)
+	st, err := client.Status(statusCtx)
+	statusCancel()
+	if err == nil {
 		paired := 0
 		connected := 0
 		for _, peer := range st.Peers {
@@ -299,7 +345,7 @@ func probeLiveDiagnostics(ctx context.Context, client *api.Client) (string, *log
 	return "live", rtPtr, diagPtr
 }
 
-func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected []selectedLog, producer string, client *api.Client) error {
+func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected, hangs []selectedLog, producer string, client *api.Client) error {
 	archive := zip.NewWriter(out)
 	defer func() { _ = archive.Close() }()
 
@@ -327,7 +373,7 @@ func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected
 		if err := ctx.Err(); err != nil {
 			return errors.New("log export cancelled")
 		}
-		record, err := copyLogSegment(ctx, archive, root, segment)
+		record, err := copyLogFile(ctx, archive, root, "logs/engine/", segment)
 		if err != nil {
 			return err
 		}
@@ -339,6 +385,18 @@ func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected
 		return errors.New("local log segments were removed; retry export")
 	}
 	manifest.EngineLogs.IncludedFiles = len(manifest.Files)
+	for _, hang := range hangs {
+		if err := ctx.Err(); err != nil {
+			return errors.New("log export cancelled")
+		}
+		record, err := copyLogFile(ctx, archive, root, "logs/hang/", hang)
+		if err != nil {
+			continue // hang snapshots are best-effort and never block log export
+		}
+		if record != nil {
+			manifest.Files = append(manifest.Files, *record)
+		}
+	}
 	data, err := json.MarshalIndent(manifest, "", "  ")
 	if err != nil {
 		return errors.New("cannot encode log archive manifest")
@@ -363,7 +421,7 @@ func writeLogArchive(ctx context.Context, out io.Writer, root *os.Root, selected
 	return nil
 }
 
-func copyLogSegment(ctx context.Context, archive *zip.Writer, root *os.Root, segment selectedLog) (*exportedLog, error) {
+func copyLogFile(ctx context.Context, archive *zip.Writer, root *os.Root, prefix string, segment selectedLog) (*exportedLog, error) {
 	file, err := root.Open(segment.name)
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -379,7 +437,7 @@ func copyLogSegment(ctx context.Context, archive *zip.Writer, root *os.Root, seg
 	if info.Size() < segment.info.Size() {
 		return nil, errors.New("local log segment was truncated; retry export")
 	}
-	name := "logs/engine/" + segment.name
+	name := prefix + segment.name
 	size := segment.info.Size()
 	hdr := &zip.FileHeader{
 		Name:     name,

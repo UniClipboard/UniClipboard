@@ -20,7 +20,7 @@ import (
 	"github.com/uniclipboard/unic/internal/syncdiag"
 )
 
-var events = map[string]bool{"engine.created": true, "engine.started": true, "engine.stopped": true, "engine.closed": true, "pipeline.completed": true, "pipeline.failed": true, "host.failed": true, "config.reloaded": true, "config.rejected": true, "diagnostics.changed": true, "telemetry.degraded": true}
+var events = map[string]bool{"engine.created": true, "engine.started": true, "engine.stopped": true, "engine.closed": true, "pipeline.completed": true, "pipeline.failed": true, "host.failed": true, "config.reloaded": true, "config.rejected": true, "diagnostics.changed": true, "telemetry.degraded": true, "service.hang_detected": true}
 var results = map[string]bool{"accepted": true, "baseline": true, "loop_prevented": true, "policy_filtered": true, "failed": true, "succeeded": true, "cancelled": true, "started": true, "superseded": true, "duplicate": true, "rejected": true, "deferred": true}
 
 func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
@@ -84,6 +84,21 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 	case "heartbeat_age_ms":
 		_, err := strconv.ParseUint(v, 10, 63)
 		return a, receive && len(v) <= 19 && err == nil
+	}
+	return slog.Attr{}, false
+}
+
+func safeHangAttr(a slog.Attr) (slog.Attr, bool) {
+	if a.Value.Kind() != slog.KindString {
+		return slog.Attr{}, false
+	}
+	v := a.Value.String()
+	switch a.Key {
+	case "service_probe", "status_probe":
+		return a, v == "ok" || v == "timeout" || v == "error"
+	case "goroutines":
+		n, err := strconv.ParseUint(v, 10, 16)
+		return a, err == nil && len(v) <= 5 && n > 0
 	}
 	return slog.Attr{}, false
 }
@@ -166,6 +181,8 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	validate := safeAttr
 	if localOnly {
 		validate = func(a slog.Attr) (slog.Attr, bool) { return safeRelayAttr(a, relayReceive) }
+	} else if r.Message == "service.hang_detected" {
+		validate = safeHangAttr
 	}
 	fields := make(map[string]string, 7)
 	for _, a := range h.attrs {

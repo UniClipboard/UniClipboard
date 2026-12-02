@@ -8853,6 +8853,12 @@
     "pt-BR": "Sem áudio",
     "ru": "Без звука"
   },
+  "%d 个文件": {
+    "en": "%d files",
+    "ja": "%d 件のファイル",
+    "pt-BR": "%d arquivos",
+    "ru": "Файлов: %d"
+  },
   "分辨率 / 帧率": {
     "en": "Resolution / FPS",
     "ja": "解像度 / FPS",

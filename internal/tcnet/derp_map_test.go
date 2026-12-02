@@ -54,7 +54,6 @@ func TestValidateDERPMapURL(t *testing.T) {
 }
 
 func TestLocalDERPMapRoundTrip(t *testing.T) {
-	t.Parallel()
 	derp := derpserver.New(key.NewNode(), func(string, ...any) {})
 	derpHTTP := httptest.NewUnstartedServer(derpserver.Handler(derp))
 	derpHTTP.Config.ErrorLog = log.New(io.Discard, "", 0)
@@ -115,7 +114,7 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 		t.Fatalf("cliTr.Start: %v", err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
 	ln, err := srvTr.Listen(ctx)
@@ -124,6 +123,7 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = ln.Close() })
 
+	const msg = "hello-local-derp"
 	accepted := make(chan string, 1)
 	go func() {
 		conn, err := ln.Accept()
@@ -132,23 +132,30 @@ func TestLocalDERPMapRoundTrip(t *testing.T) {
 			return
 		}
 		defer func() { _ = conn.Close() }()
-		b, err := io.ReadAll(conn)
-		if err != nil {
+		buf := make([]byte, len(msg))
+		if _, err := io.ReadFull(conn, buf); err != nil {
 			accepted <- "read-err:" + err.Error()
 			return
 		}
-		accepted <- string(b)
+		_, _ = io.WriteString(conn, "ok")
+		accepted <- string(buf)
 	}()
 
 	conn, err := cliTr.Dial(ctx, srvTr.Addr())
 	if err != nil {
 		t.Fatalf("Dial: %v", err)
 	}
-	const msg = "hello-local-derp"
+	defer func() { _ = conn.Close() }()
 	if _, err := io.WriteString(conn, msg); err != nil {
 		t.Fatalf("Write: %v", err)
 	}
-	_ = conn.Close()
+	ack := make([]byte, 2)
+	if _, err := io.ReadFull(conn, ack); err != nil {
+		t.Fatalf("Read ack: %v", err)
+	}
+	if string(ack) != "ok" {
+		t.Fatalf("ack = %q, want ok", string(ack))
+	}
 
 	select {
 	case got := <-accepted:

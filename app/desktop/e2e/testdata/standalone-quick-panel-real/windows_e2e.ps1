@@ -4,7 +4,7 @@ param(
     [Parameter(Mandatory=$true)][string]$OutDir,
     [Parameter(Mandatory=$true)][string]$WorkDir,
     [string]$GuestId = '',
-    [ValidateSet('', 'enter', 'number', 'win-v')][string]$HotkeyCase = ''
+    [ValidateSet('', 'enter', 'number', 'win-v', 'win-v-recovery')][string]$HotkeyCase = ''
 )
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version 2
@@ -39,6 +39,60 @@ public static class UnicN03Win32 {
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr hwnd, out RECT rect);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hwnd, int nCmdShow);
+    delegate IntPtr HookProc(int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll", SetLastError=true)] static extern IntPtr SetWindowsHookExW(int type, HookProc callback, IntPtr module, uint threadId);
+    [DllImport("user32.dll")] static extern IntPtr CallNextHookEx(IntPtr hook, int code, IntPtr message, IntPtr data);
+    [DllImport("user32.dll")] static extern bool UnhookWindowsHookEx(IntPtr hook);
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
+    [DllImport("kernel32.dll")] static extern IntPtr GetModuleHandle(string name);
+
+    public static IDisposable BlockWinV() {
+        return new WinVBlocker();
+    }
+
+    sealed class WinVBlocker : IDisposable {
+        readonly System.Threading.Thread thread;
+        volatile bool stopping;
+        Exception installError;
+
+        public WinVBlocker() {
+            var ready = new System.Threading.ManualResetEventSlim();
+            thread = new System.Threading.Thread(() => {
+                HookProc callback = (code, message, data) => {
+                    if (code == 0 && Marshal.ReadInt32(data) == 0x56 &&
+                        (GetAsyncKeyState(0x5B) < 0 || GetAsyncKeyState(0x5C) < 0)) {
+                        return new IntPtr(1);
+                    }
+                    return CallNextHookEx(IntPtr.Zero, code, message, data);
+                };
+                IntPtr hook = SetWindowsHookExW(13, callback, GetModuleHandle(null), 0);
+                if (hook == IntPtr.Zero) installError = new System.ComponentModel.Win32Exception();
+                ready.Set();
+                if (hook == IntPtr.Zero) return;
+                try {
+                    using (var timer = new System.Windows.Forms.Timer()) {
+                        timer.Interval = 50;
+                        timer.Tick += (sender, args) => { if (stopping) System.Windows.Forms.Application.ExitThread(); };
+                        timer.Start();
+                        System.Windows.Forms.Application.Run();
+                    }
+                } finally {
+                    UnhookWindowsHookEx(hook);
+                    GC.KeepAlive(callback);
+                }
+            });
+            thread.IsBackground = true;
+            thread.Start();
+            ready.Wait();
+            ready.Dispose();
+            if (installError != null) throw installError;
+        }
+
+        public void Dispose() {
+            stopping = true;
+            if (!thread.Join(3000)) throw new TimeoutException("Win+V blocker did not exit");
+        }
+    }
 
     public static int Owner(IntPtr hwnd) {
         if (hwnd == IntPtr.Zero) return 0;
@@ -59,7 +113,11 @@ public static class UnicN03Win32 {
         SendChord(0x56, false, shift, false, win, repeat);
     }
 
-    static void SendChord(ushort vk, bool ctrl, bool shift, bool alt, ushort win, bool repeat) {
+    public static void SendWinVWithShellMask() {
+        SendChord(0x56, false, false, false, 0x5B, false, true);
+    }
+
+    static void SendChord(ushort vk, bool ctrl, bool shift, bool alt, ushort win, bool repeat, bool shellMask = false) {
         var list = new System.Collections.Generic.List<INPUT>();
         Action<ushort, uint> add = (k, flags) => {
             INPUT inp = new INPUT();
@@ -98,6 +156,7 @@ public static class UnicN03Win32 {
             list.Clear();
         }
         add(vk, 2);
+        if (shellMask) add(0xFF, 2); // The test hook can swallow V without masking Start itself.
         if (win != 0) add(win, 3);
         if (alt) add(0x12, 2);
         if (shift) add(0x10, 2);
@@ -113,7 +172,7 @@ public static class UnicN03Win32 {
     }
 }
 '@
-Add-Type -TypeDefinition $NativeCode
+Add-Type -TypeDefinition $NativeCode -ReferencedAssemblies System.Windows.Forms
 
 $BinDir = [IO.Path]::GetFullPath($BinDir)
 $OutDir = [IO.Path]::GetFullPath($OutDir)
@@ -202,7 +261,7 @@ function Log-Step([string]$Step, $Detail = $null) {
     Write-Host "[N03] ${Step}: $dStr"
 }
 
-function Start-ProfileProc([string]$Program, [string[]]$ArgList, [string]$ProfileDir, [string]$LogFile = '') {
+function Start-ProfileProc([string]$Program, [string[]]$ArgList, [string]$ProfileDir, [string]$LogFile = '', [switch]$AwaitLauncher) {
     $psi = New-Object Diagnostics.ProcessStartInfo
     $psi.FileName = $Program
     $psi.Arguments = ($ArgList | ForEach-Object { Quote-Arg $_ }) -join ' '
@@ -226,6 +285,7 @@ function Start-ProfileProc([string]$Program, [string[]]$ArgList, [string]$Profil
         $psi.EnvironmentVariables['XDG_CONFIG_HOME'] = Join-Path $DiscDir 'config'
         $psi.EnvironmentVariables['XDG_DATA_HOME'] = Join-Path $DiscDir 'data'
     }
+    if ($AwaitLauncher) { $psi.EnvironmentVariables['UNIC_DESKTOP_LAUNCHER_STARTUP'] = '1' }
     $p = New-Object Diagnostics.Process
     $p.StartInfo = $psi
     if (-not $p.Start()) { throw "Failed to start $Program" }
@@ -605,7 +665,7 @@ try {
         Wait-Hotkey $Binding
     }
 
-    function Invoke-GlobalHotkeyCases([string]$Selection, [int]$ExpectedPanelPid) {
+    function Invoke-GlobalHotkeyCases([string]$Selection, [int]$ExpectedPanelPid, $RestartableTray = $null) {
         # Exercise the tray's registered shortcut while an external target has focus.
         Wait-Hotkey 'Ctrl+Alt+V'
         $OpenPanel = { [UnicN03Win32]::SendKey(0x56, $true, $false, $true) }
@@ -649,10 +709,48 @@ try {
                 single_insertion_verified = $true
             }
         }
-        if ($Selection -eq 'win-v') {
+        if ($Selection -eq 'win-v' -or $Selection -eq 'win-v-recovery') {
             Save-Hotkey 'Win+V'
             $OpenPanel = { [UnicN03Win32]::SendWinV(0x5B, $false, $true) }
             Assert-GlobalHotkeyPaste 'global_hotkey_win_v' 'Left Win+V (repeat), Enter' 0x0D $false $TextPayload
+            if ($Selection -eq 'win-v-recovery') {
+                $Blocker = [UnicN03Win32]::BlockWinV()
+                try {
+                    Wait-Hotkey 'Win+V'
+                    [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
+                    [void](Wait-Until 'external editor foreground before blocked chord' { [UnicN03Win32]::GetForegroundWindow() -eq $TargetHwnd } 8)
+                    [UnicN03Win32]::SendWinVWithShellMask()
+                    Start-Sleep -Milliseconds 400
+                    if ((Role-Cmd $MainProf 'quick-panel' 'status').visible) { throw 'The later hook did not block Win+V' }
+                    Log-Step 'win_v_blocked_by_later_hook'
+                    [void]$Manifest.checks.Add('win11-win-v-later-hook-blocks-registered-shortcut')
+                    [void](Role-Cmd $MainProf 'tray' 'retry-shortcut')
+                    Wait-Hotkey 'Win+V'
+                    $OpenPanel = { [UnicN03Win32]::SendWinVWithShellMask() }
+                    Assert-GlobalHotkeyPaste 'global_hotkey_win_v_after_retry' 'Win+V after hook retry, Enter' 0x0D $false $TextPayload
+                    [void]$Manifest.checks.Add('win11-win-v-retry-restores-registered-shortcut')
+                } finally {
+                    $Blocker.Dispose()
+                }
+                [void](Role-Cmd $MainProf 'tray' 'quit')
+                if (-not $RestartableTray.proc.WaitForExit(10000)) { throw 'Tray did not exit before the startup recovery case' }
+                $ColdTray = Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'cold-tray.log' -AwaitLauncher
+                Wait-Hotkey 'Win+V'
+                if ((Role-Cmd $MainProf 'tray' 'status').ready) { throw 'Cold tray started the runtime before the launcher' }
+                $Blocker = [UnicN03Win32]::BlockWinV()
+                try {
+                    [void](Invoke-ProfileCmd $DesktopExe @() $MainProf 45000)
+                    [void](Wait-Until 'cold tray starts the runtime' {
+                        $tray = Role-Probe $MainProf 'tray'
+                        return ($null -ne $tray) -and ($tray.pid -eq $ColdTray.proc.Id) -and (Role-Cmd $MainProf 'tray' 'status').ready
+                    } 15)
+                    Assert-GlobalHotkeyPaste 'global_hotkey_win_v_after_startup_refresh' 'Win+V after cold startup, Enter' 0x0D $false $TextPayload
+                    [void]$Manifest.checks.Add('win11-win-v-runtime-start-restores-registered-shortcut')
+                } finally {
+                    $Blocker.Dispose()
+                }
+                return
+            }
 
             [UnicN03Win32]::SendWinV(0x5C, $false, $false)
             [void](Wait-Until 'right Win+V opens and focuses Quick Panel' {
@@ -669,6 +767,24 @@ try {
             Start-Sleep -Milliseconds 500
             if ((Role-Cmd $MainProf 'quick-panel' 'status').visible) { throw 'Win+Shift+V opened Quick Panel' }
             [void]$Manifest.checks.Add('win11-win-shift-v-does-not-open-quick-panel')
+
+            if ($null -ne $RestartableTray) {
+                [void](Role-Cmd $MainProf 'tray' 'quit')
+                if (-not $RestartableTray.proc.WaitForExit(10000)) { throw 'Tray did not exit before the restart' }
+                [void](Invoke-ProfileCmd $DesktopExe @() $MainProf 45000)
+                $RestartedTray = Wait-Until 'a new tray owns the original profile' {
+                    $tray = Role-Probe $MainProf 'tray'
+                    if ($null -ne $tray -and $tray.pid -ne $RestartableTray.proc.Id) { return $tray }
+                } 15
+                Log-Step 'tray_restarted' @{ previous_pid = $RestartableTray.proc.Id; pid = $RestartedTray.pid }
+                if ((Api-Req $MainProf 'GET' '/v1/config').config.desktop.quick_panel_shortcut -cne 'Win+V') {
+                    throw 'The saved Win+V preset was lost on tray restart'
+                }
+                Wait-Hotkey 'Win+V'
+                $OpenPanel = { [UnicN03Win32]::SendWinV(0x5B, $false, $false) }
+                Assert-GlobalHotkeyPaste 'global_hotkey_win_v_after_restart' 'Win+V after tray restart, Enter' 0x0D $false $TextPayload
+                [void]$Manifest.checks.Add('win11-win-v-restored-on-tray-restart-without-resaving')
+            }
 
             Save-Hotkey 'Ctrl+Alt+V'
             [void][UnicN03Win32]::SetForegroundWindow($TargetHwnd)
@@ -717,8 +833,8 @@ try {
     }
     if ($HotkeyCase) {
         $Manifest.environment.hotkey_case = $HotkeyCase
-        [void](Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'main-tray.log')
-        Invoke-GlobalHotkeyCases $HotkeyCase 0
+        $HotkeyTray = Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'main-tray.log'
+        Invoke-GlobalHotkeyCases $HotkeyCase 0 $HotkeyTray
         $Manifest.status = 'PASS'
         $Manifest.finished_at_utc = [DateTime]::UtcNow.ToString('o')
         return

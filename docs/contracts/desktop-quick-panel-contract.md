@@ -47,6 +47,10 @@ Either Windows key works. The hook passes combinations that include Ctrl, Alt,
 or Shift through to Windows. Holding V triggers the shortcut once per press.
 The tray releases the hook with its other registrations so Windows resumes
 handling Win+V. Windows clipboard history settings stay under system control.
+If the tray installed the Win+V hook before the Desktop runtime was ready,
+it refreshes the hook once when the runtime becomes ready. An explicit
+shortcut retry also refreshes an existing Win+V hook. The registration status
+reports the result of the last registration attempt.
 Other platforms use their default shortcut when the stored preset is Win+V.
 The stored value remains available when the profile returns to Windows.
 

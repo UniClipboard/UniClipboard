@@ -30,6 +30,7 @@ const (
 	sysKeyDownMessage    = 0x0104
 	sysKeyUpMessage      = 0x0105
 	winVPressedMessage   = 0x8000 // WM_APP
+	winVRefreshMessage   = 0x8001
 	postedOrSentMessage  = 0x0048 // QS_POSTMESSAGE | QS_SENDMESSAGE
 	queuedInput          = 0x0004 // MWMO_INPUTAVAILABLE
 	removeMessage        = 0x0001 // PM_REMOVE
@@ -53,13 +54,14 @@ type keyboardHookEvent struct {
 }
 
 type winVHook struct {
-	pressed  chan struct{}
-	done     chan struct{}
-	stop     windows.Handle
-	stopping atomic.Bool
-	threadID uint32
-	vDown    bool
-	consumed bool
+	pressed   chan struct{}
+	refreshed chan error
+	done      chan struct{}
+	stop      windows.Handle
+	stopping  atomic.Bool
+	threadID  uint32
+	vDown     bool
+	consumed  bool
 }
 
 // RegisterWinV claims the shell's clipboard shortcut for the current Desktop
@@ -69,7 +71,12 @@ func RegisterWinV(press func()) (func(), error) {
 	if err != nil {
 		return nil, err
 	}
-	hook := &winVHook{pressed: make(chan struct{}, 1), done: make(chan struct{}), stop: stop}
+	hook := &winVHook{
+		pressed:   make(chan struct{}, 1),
+		refreshed: make(chan error, 1),
+		done:      make(chan struct{}),
+		stop:      stop,
+	}
 	ready := make(chan error, 1)
 	go hook.run(ready)
 	if err := <-ready; err != nil {
@@ -83,6 +90,12 @@ func RegisterWinV(press func()) (func(), error) {
 			case <-hook.done:
 				return
 			case <-hook.pressed:
+				// Keep SendInput on the worker so the hook thread can continue
+				// processing callbacks while the mask crosses the hook chain.
+				if hook.stopping.Load() {
+					return
+				}
+				maskWindowsKeyRelease()
 				mygo.RunOnMain(func() {
 					select {
 					case <-hook.done:
@@ -109,6 +122,25 @@ func RegisterWinV(press func()) (func(), error) {
 		<-hook.done
 		_ = windows.CloseHandle(stop)
 	}), nil
+}
+
+// RefreshWinV moves the active hook to the head of the Windows hook chain.
+// Call it from the mygo main thread, which owns registration and shutdown.
+func RefreshWinV() error {
+	hook := currentWinVHook.Load()
+	if hook == nil {
+		return windows.ERROR_INVALID_HOOK_HANDLE
+	}
+	posted, _, err := postHookMessage.Call(uintptr(hook.threadID), winVRefreshMessage, 0, 0)
+	if posted == 0 {
+		return err
+	}
+	select {
+	case err := <-hook.refreshed:
+		return err
+	case <-hook.done:
+		return windows.ERROR_INVALID_HOOK_HANDLE
+	}
 }
 
 func (h *winVHook) run(ready chan<- error) {
@@ -138,15 +170,27 @@ func (h *winVHook) run(ready chan<- error) {
 		ready <- err
 		return
 	}
+	// Resolve the message pump and callback calls before Windows can deliver
+	// input. A slow callback during cold startup can silently lose the hook.
+	for _, proc := range []*windows.LazyProc{waitHookMessage, callNextHook, postHookMessage} {
+		if err := proc.Find(); err != nil {
+			ready <- err
+			return
+		}
+	}
 	h.vDown = keyIsDown('V')
 	currentWinVHook.Store(h)
 	defer currentWinVHook.Store(nil)
-	handle, _, err := setKeyboardHook.Call(keyboardLowLevelHook, winVCallback(), uintptr(module), 0)
+	install := func() (uintptr, error) {
+		handle, _, err := setKeyboardHook.Call(keyboardLowLevelHook, winVCallback(), uintptr(module), 0)
+		return handle, err
+	}
+	handle, err := install()
 	if handle == 0 {
 		ready <- err
 		return
 	}
-	defer removeKeyboardHook.Call(handle)
+	defer func() { removeKeyboardHook.Call(handle) }()
 	ready <- nil
 	for {
 		reason, _, _ := waitHookMessage.Call(1, uintptr(unsafe.Pointer(&h.stop)), windows.INFINITE, postedOrSentMessage, queuedInput)
@@ -157,15 +201,25 @@ func (h *winVHook) run(ready chan<- error) {
 		if gotMessage == 0 {
 			continue
 		}
-		if message.message == quitMessage {
+		switch message.message {
+		case quitMessage:
 			return
-		}
-		if message.message == winVPressedMessage {
-			maskWindowsKeyRelease()
+		case winVPressedMessage:
 			select {
 			case h.pressed <- struct{}{}:
 			default:
 			}
+		case winVRefreshMessage:
+			newHandle, err := install()
+			if newHandle != 0 {
+				removeKeyboardHook.Call(handle)
+				handle, err = newHandle, nil
+				// Continue suppressing repeats of a press we already consumed.
+				if !h.consumed {
+					h.vDown = keyIsDown('V')
+				}
+			}
+			h.refreshed <- err
 		}
 	}
 }

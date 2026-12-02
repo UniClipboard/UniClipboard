@@ -157,6 +157,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 		nativePlatform := quickpanel.NewNative()
 		var shortcuts globalShortcuts
 		var effective, listeningModifier string
+		var winVRuntimeReady bool
 		var stopModifier context.CancelFunc
 		shortcutHandlers := map[string]func(){
 			desktopkeys.TogglePanel: toggleQuickPanel,
@@ -198,6 +199,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 				}
 				r.mu.Lock()
 				paused := r.paused
+				runtimeReady := r.state.Ready
 				r.mu.Unlock()
 				message := ""
 				modifier := desktop.QuickPanelDoubleTap
@@ -222,12 +224,20 @@ func runTray(settings *config.Manager) (resultErr error) {
 				if modifier != listeningModifier {
 					message = "无法启用双击修饰键。请检查系统权限或会话类型后重试。"
 				}
+				hadWinV := shortcuts.keys["super+v"] != nil
 				if err := shortcuts.apply(desktop, paused, shortcutHandlers); err != nil {
 					message = "快捷键注册失败。原快捷键保持有效。请检查冲突后重试。"
 				} else if paused {
 					effective = ""
 				} else {
 					effective = requested
+					if runtime.GOOS == "windows" && hadWinV && shortcuts.keys["super+v"] != nil &&
+						(retry || (runtimeReady && !winVRuntimeReady)) {
+						if err := quickpanel.RefreshWinV(); err != nil {
+							message = "无法重新注册 Win+V。请重试。"
+						}
+					}
+					winVRuntimeReady = winVRuntimeReady || runtimeReady
 				}
 				done <- shortcutStatus{Requested: requested, Effective: effective, Error: message}
 			})

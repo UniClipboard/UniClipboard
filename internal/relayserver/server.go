@@ -7,6 +7,7 @@
 package relayserver
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
@@ -24,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
@@ -73,6 +76,11 @@ type Config struct {
 	MaxMailboxInlineBytes int64
 	// OmitInlineCapHeader omits X-Unic-Relay-Inline-Max-Bytes to simulate a legacy server.
 	OmitInlineCapHeader bool
+	// EventFrameHook, when non-nil, intercepts outbound WebSocket event JSON frames
+	// before writing them. send may write extra raw text frames before returning.
+	// Returning payload=nil skips the frame; drop=true closes the WebSocket
+	// immediately without sending payload. Used by integration tests.
+	EventFrameHook func(r *http.Request, ev SSEEvent, raw []byte, send func([]byte) bool) (payload []byte, drop bool)
 	// Now overrides time.Now for tests.
 	Now func() time.Time
 }
@@ -1286,14 +1294,29 @@ func (s *Server) handleDeleteEvents(w http.ResponseWriter, r *http.Request, mail
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func isWebSocketUpgrade(r *http.Request) bool {
+	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	for _, v := range r.Header.Values("Connection") {
+		for _, tok := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), "upgrade") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, mailboxID string) {
 	if code, err := s.verifyOwner(r, mailboxID, nil); err != nil {
 		writeErr(w, code, "unauthorized")
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
-		writeErr(w, http.StatusInternalServerError, "streaming_unsupported")
+	if !isWebSocketUpgrade(r) {
+		w.Header().Set("Upgrade", "websocket")
+		w.Header().Set("Connection", "Upgrade")
+		writeErr(w, http.StatusUpgradeRequired, "upgrade_required")
 		return
 	}
 	var afterID uint64
@@ -1339,26 +1362,74 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, mailboxID 
 		sub.close()
 	}()
 
-	w.Header().Set("Content-Type", "text/event-stream")
-	w.Header().Set("Cache-Control", "no-cache")
-	w.Header().Set("Connection", "keep-alive")
 	if subID != "" {
 		w.Header().Set(relaycrypto.InlineSubscriptionHeader, subID)
 	}
-	w.WriteHeader(http.StatusOK)
-	_, _ = io.WriteString(w, ": connected\n\n")
-	flusher.Flush()
+	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{
+		InsecureSkipVerify: true,
+	})
+	if err != nil {
+		return
+	}
+
+	wsCtx, cancelWS := context.WithCancel(context.Background())
+	readDone := make(chan struct{})
+	go func() {
+		defer close(readDone)
+		defer cancelWS()
+		for {
+			msgType, payload, rerr := conn.Read(wsCtx)
+			if rerr != nil {
+				return
+			}
+			if msgType == websocket.MessageText && string(payload) == "ping" {
+				writeCtx, cancelWrite := context.WithTimeout(wsCtx, 5*time.Second)
+				werr := conn.Write(writeCtx, websocket.MessageText, []byte("pong"))
+				cancelWrite()
+				if werr != nil {
+					return
+				}
+			}
+		}
+	}()
+	defer func() {
+		_ = conn.CloseNow()
+		cancelWS()
+		<-readDone
+	}()
+
+	writeRaw := func(raw []byte) bool {
+		writeCtx, cancelWrite := context.WithTimeout(wsCtx, 10*time.Second)
+		err := conn.Write(writeCtx, websocket.MessageText, raw)
+		cancelWrite()
+		return err == nil
+	}
 
 	writeEvt := func(ev SSEEvent) bool {
-		b, err := json.Marshal(ev)
+		frame := struct {
+			ID    string   `json:"id"`
+			Event string   `json:"event"`
+			Data  SSEEvent `json:"data"`
+		}{
+			ID:    ev.ID,
+			Event: ev.Event,
+			Data:  ev,
+		}
+		b, err := json.Marshal(frame)
 		if err != nil {
 			return true
 		}
-		if _, err := fmt.Fprintf(w, "id: %s\nevent: %s\ndata: %s\n\n", ev.ID, ev.Event, b); err != nil {
-			return false
+		if s.cfg.EventFrameHook != nil {
+			out, drop := s.cfg.EventFrameHook(r, ev, b, writeRaw)
+			if drop {
+				return false
+			}
+			if out == nil {
+				return true
+			}
+			b = out
 		}
-		flusher.Flush()
-		return true
+		return writeRaw(b)
 	}
 
 	for _, ev := range backlog {
@@ -1367,23 +1438,20 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request, mailboxID 
 		}
 	}
 
-	ticker := time.NewTicker(s.cfg.KeepaliveInterval)
-	defer ticker.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			return
+		case <-readDone:
 			return
 		case <-sub.done:
+			_ = conn.Close(websocket.StatusNormalClosure, "")
 			return
 		case ev := <-sub.ch:
 			if !writeEvt(ev) {
 				return
 			}
-		case <-ticker.C:
-			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
-				return
-			}
-			flusher.Flush()
 		}
 	}
 }

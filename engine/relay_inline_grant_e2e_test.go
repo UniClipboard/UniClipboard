@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -35,7 +34,10 @@ func TestRelayInlineDownloadGrantE2E(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := context.Background()
-			fixture := &inlineGrantRelayFixture{relay: relayserver.New(relayserver.Config{}), mode: tc.name}
+			fixture := &inlineGrantRelayFixture{mode: tc.name}
+			fixture.relay = relayserver.New(relayserver.Config{
+				EventFrameHook: fixture.interceptEventFrame,
+			})
 			server := httptest.NewServer(fixture)
 			t.Cleanup(server.Close)
 			t.Cleanup(fixture.relay.Close)
@@ -165,11 +167,7 @@ func (f *inlineGrantRelayFixture) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		r.Body = io.NopCloser(bytes.NewReader(data))
 		f.relay.ServeHTTP(w, r)
 	case strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/") && strings.HasSuffix(r.URL.Path, "/events"):
-		f.relay.ServeHTTP(&inlineGrantStream{
-			relayDiagnosticStreamWriter: relayDiagnosticStreamWriter{ResponseWriter: w, opened: &f.opened},
-			fixture:                     f,
-			url:                         "http://" + r.Host + "/inline-object?signature=fixture-secret",
-		}, r)
+		f.relay.ServeHTTP(&relayDiagnosticStreamWriter{ResponseWriter: w, opened: &f.opened}, r)
 	default:
 		if r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/relay/mailboxes/") && strings.HasSuffix(r.URL.Path, "/chunks/0") {
 			f.legacyGets.Add(1)
@@ -178,37 +176,32 @@ func (f *inlineGrantRelayFixture) ServeHTTP(w http.ResponseWriter, r *http.Reque
 	}
 }
 
-type inlineGrantStream struct {
-	relayDiagnosticStreamWriter
-	fixture *inlineGrantRelayFixture
-	url     string
-}
-
-func (w *inlineGrantStream) Write(p []byte) (int, error) {
-	if w.fixture.mode == "absent" || !bytes.Contains(p, []byte("\nevent: chunk_ready\n")) {
-		return w.ResponseWriter.Write(p)
+func (f *inlineGrantRelayFixture) interceptEventFrame(r *http.Request, ev relayserver.SSEEvent, raw []byte, _ func([]byte) bool) ([]byte, bool) {
+	if f.mode == "absent" || ev.Event != "chunk_ready" {
+		return raw, false
 	}
-	prefix, body, ok := bytes.Cut(p, []byte("\ndata: "))
-	if !ok {
-		return w.ResponseWriter.Write(p)
+	var frame struct {
+		ID    string                     `json:"id"`
+		Event string                     `json:"event"`
+		Data  map[string]json.RawMessage `json:"data"`
 	}
-	var event map[string]json.RawMessage
-	if err := json.Unmarshal(body, &event); err != nil {
-		return 0, err
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return raw, false
 	}
-	data := w.fixture.ciphertext.Load()
+	data := f.ciphertext.Load()
 	if data == nil {
-		return 0, fmt.Errorf("chunk-ready published before the fixture captured a PUT")
+		return raw, false
 	}
 	size, expires := len(*data), time.Now().Add(time.Minute)
-	if w.fixture.mode == "expired" {
+	if f.mode == "expired" {
 		expires = time.Now().Add(-time.Minute)
 	}
-	if w.fixture.mode == "size_mismatch" {
+	if f.mode == "size_mismatch" {
 		size++
 	}
+	grantURL := "http://" + r.Host + "/inline-object?signature=fixture-secret"
 	grant, err := json.Marshal(map[string]any{
-		"method": "GET", "url": w.url, "expires_at_ms": expires.UnixMilli(), "size": size,
+		"method": "GET", "url": grantURL, "expires_at_ms": expires.UnixMilli(), "size": size,
 		"headers": map[string]string{
 			"Authorization":     "fixture-relay-secret",
 			"X-Unic-Relay-Key":  "fixture-relay-key",
@@ -216,18 +209,15 @@ func (w *inlineGrantStream) Write(p []byte) (int, error) {
 		},
 	})
 	if err != nil {
-		return 0, err
+		return raw, false
 	}
-	if w.fixture.mode == "malformed" {
+	if f.mode == "malformed" {
 		grant = []byte(`{"expires_at_ms": "invalid"}`)
 	}
-	event["download_grant"] = grant
-	encoded, err := json.Marshal(event)
+	frame.Data["download_grant"] = grant
+	encoded, err := json.Marshal(frame)
 	if err != nil {
-		return 0, err
+		return raw, false
 	}
-	if _, err := fmt.Fprintf(w.ResponseWriter, "%s\ndata: %s\n\n", prefix, encoded); err != nil {
-		return 0, err
-	}
-	return len(p), nil
+	return encoded, false
 }

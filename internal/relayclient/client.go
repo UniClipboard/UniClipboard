@@ -6,7 +6,6 @@
 package relayclient
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"crypto/tls"
@@ -23,7 +22,10 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/coder/websocket"
 
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 )
@@ -34,6 +36,10 @@ const (
 
 	defaultRequestTimeout       = 30 * time.Second
 	defaultStorageTimeout       = 60 * time.Second
+	defaultHeartbeatInterval    = 25 * time.Second
+	defaultHeartbeatTimeout     = 15 * time.Second
+	defaultWSWriteTimeout       = 10 * time.Second
+	maxWSEventFrameBytes        = 1 << 20
 	presignRefreshSkew          = 10 * time.Second
 	maxStorageRedirects         = 3
 	maxInlineDownloadGrantBytes = 8 << 10
@@ -79,7 +85,13 @@ type Config struct {
 	// DisableInline suppresses ?inline=1, Accept: application/octet-stream,
 	// and inline capability negotiation (used to test legacy client interoperability).
 	DisableInline bool
-	Now           func() time.Time
+	// HeartbeatInterval controls how often the WebSocket event client sends a
+	// text "ping" frame (default 25s).
+	HeartbeatInterval time.Duration
+	// HeartbeatTimeout controls how long to wait for a "pong" or any frame after
+	// sending "ping" before closing the WebSocket to trigger reconnect (default 15s).
+	HeartbeatTimeout time.Duration
+	Now              func() time.Time
 }
 
 type inlineCapState uint8
@@ -104,6 +116,8 @@ type Client struct {
 	directStorageCli  *http.Client
 	proxiedStorageCli *http.Client
 	logger            *slog.Logger
+	heartbeatInterval time.Duration
+	heartbeatTimeout  time.Duration
 	now               func() time.Time
 
 	inlineMu  sync.Mutex
@@ -135,6 +149,15 @@ func New(cfg Config) (*Client, error) {
 	}
 	allowLoopback := cfg.AllowLoopbackStorage || isLoopbackOrigin(origin)
 
+	heartbeatInterval := cfg.HeartbeatInterval
+	if heartbeatInterval <= 0 {
+		heartbeatInterval = defaultHeartbeatInterval
+	}
+	heartbeatTimeout := cfg.HeartbeatTimeout
+	if heartbeatTimeout <= 0 {
+		heartbeatTimeout = defaultHeartbeatTimeout
+	}
+
 	c := &Client{
 		origin:            origin,
 		accessKey:         cfg.AccessKey,
@@ -144,6 +167,8 @@ func New(cfg Config) (*Client, error) {
 		disableInline:     cfg.DisableInline,
 		storageOverride:   cfg.StorageClient,
 		logger:            cfg.Logger,
+		heartbeatInterval: heartbeatInterval,
+		heartbeatTimeout:  heartbeatTimeout,
 		now:               now,
 	}
 	if cfg.DisableInline {
@@ -1444,18 +1469,34 @@ func (c *Client) DeleteSubscription(ctx context.Context, owner relaycrypto.Signe
 	return nil
 }
 
-// SubscribeEvents streams SSE mailbox events until ctx is cancelled, the stream
-// ends, or onEvent returns a non-nil error.
+func toWebSocketURL(rawHTTP string) (string, error) {
+	u, err := url.Parse(rawHTTP)
+	if err != nil {
+		return "", err
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "https":
+		u.Scheme = "wss"
+	case "http":
+		u.Scheme = "ws"
+	default:
+		return "", &Error{Code: "invalid_argument"}
+	}
+	return u.String(), nil
+}
+
+// SubscribeEvents streams mailbox events over WebSocket until ctx is cancelled,
+// the connection ends, or onEvent returns a non-nil error.
 func (c *Client) SubscribeEvents(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, onEvent func(SSEEvent) error) error {
 	return c.SubscribeEventsWithReady(ctx, owner, mailboxID, lastEventID, nil, onEvent)
 }
 
-// SubscribeEventsWithReady calls ready after the server accepts the stream.
-// The callback must return promptly so event delivery can proceed.
+// SubscribeEventsWithReady calls ready after the server accepts the WebSocket
+// upgrade. The callback must return promptly so event delivery can proceed.
 func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto.Signer, mailboxID, lastEventID string, ready func(), onEvent func(SSEEvent) error) (err error) {
 	var connected, closed bool
 	var subID string
-	var lastHeartbeat time.Time
+	var lastHeartbeatNano atomic.Int64
 	LogReceiveStep(ctx, c.logger, "sse_connect", "started", nil)
 	defer func() {
 		if !connected {
@@ -1463,8 +1504,12 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 			return
 		}
 		var attrs []slog.Attr
-		if !lastHeartbeat.IsZero() {
-			attrs = append(attrs, slog.String("heartbeat_age_ms", strconv.FormatInt(time.Since(lastHeartbeat).Milliseconds(), 10)))
+		if hb := lastHeartbeatNano.Load(); hb > 0 {
+			ageMs := time.Since(time.Unix(0, hb)).Milliseconds()
+			if ageMs < 0 {
+				ageMs = 0
+			}
+			attrs = append(attrs, slog.String("heartbeat_age_ms", strconv.FormatInt(ageMs, 10)))
 		}
 		if closed {
 			attrs = append(attrs, slog.String("relay_code", "eof"))
@@ -1477,36 +1522,52 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 	if !c.disableInline {
 		path += "?inline=1"
 	}
-	openStream := func(attempt *controlAttemptState) (*http.Response, error) {
-		attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
-		req, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, c.origin+path, nil)
-		if err != nil {
-			return nil, &Error{Code: "invalid_argument"}
-		}
-		req.Header.Set("Accept", "text/event-stream")
-		if lastEventID != "" {
-			req.Header.Set("Last-Event-ID", lastEventID)
-		}
-		if err := c.signOwnerRequest(req, owner, nil); err != nil {
-			return nil, err
-		}
-		resp, err := c.sseCli.Do(req)
-		if err != nil {
-			if errors.Is(err, errRetryNotEligible) {
-				return nil, mapHTTPStatus(http.StatusUnauthorized)
-			}
-			return nil, c.mapControlSendError(ctx, err)
-		}
-		return resp, nil
+	fullHTTPURL := c.origin + path
+	parsedHTTPURL, parseErr := url.Parse(fullHTTPURL)
+	if parseErr != nil {
+		return &Error{Code: "invalid_argument"}
 	}
+	wsURL, wsURLErr := toWebSocketURL(fullHTTPURL)
+	if wsURLErr != nil {
+		return &Error{Code: "invalid_argument"}
+	}
+
+	openStream := func(attempt *controlAttemptState) (*websocket.Conn, *http.Response, error) {
+		attemptCtx := context.WithValue(ctx, controlAttemptCtxKey{}, attempt)
+		authHdr, signErr := relaycrypto.SignOwnerAuth(owner, c.origin, http.MethodGet, parsedHTTPURL.RequestURI(), nil, c.now(), "")
+		if signErr != nil {
+			return nil, nil, signErr
+		}
+		hdr := make(http.Header, 5)
+		hdr.Set("X-Unic-PubKey", authHdr.PubKey)
+		hdr.Set("X-Unic-Timestamp", authHdr.Timestamp)
+		hdr.Set("X-Unic-Nonce", authHdr.Nonce)
+		hdr.Set("X-Unic-Sig", authHdr.Sig)
+		if lastEventID != "" {
+			hdr.Set("Last-Event-ID", lastEventID)
+		}
+		conn, resp, dialErr := websocket.Dial(attemptCtx, wsURL, &websocket.DialOptions{
+			HTTPClient: c.sseCli,
+			HTTPHeader: hdr,
+		})
+		if dialErr != nil {
+			if errors.Is(dialErr, errRetryNotEligible) {
+				return nil, nil, mapHTTPStatus(http.StatusUnauthorized)
+			}
+			if resp != nil && resp.StatusCode != 0 && resp.StatusCode != http.StatusSwitchingProtocols {
+				return nil, resp, nil
+			}
+			return nil, nil, c.mapControlSendError(ctx, dialErr)
+		}
+		return conn, resp, nil
+	}
+
 	attempt := &controlAttemptState{}
-	resp, err := openStream(attempt)
+	conn, resp, err := openStream(attempt)
 	if err != nil {
 		return err
 	}
-	if resp.StatusCode == http.StatusUnauthorized && c.onAuthFailure != nil {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
+	if conn == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized && c.onAuthFailure != nil {
 		rotated := c.onAuthFailure(ctx, attempt.presented)
 		if !rotated {
 			if _, allow := c.resolveAccessKey(); !allow {
@@ -1518,57 +1579,182 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 			hasRetryReject: true,
 			retryRejectKey: attempt.presented,
 		}
-		resp, err = openStream(retryAttempt)
+		conn, resp, err = openStream(retryAttempt)
 		if err != nil {
 			return err
 		}
 	}
+	if resp != nil {
+		c.observeInlineCapability(resp)
+	}
+	if conn == nil {
+		if resp != nil && resp.StatusCode != 0 {
+			return mapHTTPStatus(resp.StatusCode)
+		}
+		return &Error{Code: "unavailable"}
+	}
+	conn.SetReadLimit(maxWSEventFrameBytes)
+
 	defer func() {
-		_ = resp.Body.Close()
 		if connected && subID != "" && errors.Is(ctx.Err(), context.Canceled) {
 			unsubCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), gracefulUnsubscribeTimeout)
 			defer cancel()
 			_ = c.DeleteSubscription(unsubCtx, owner, mailboxID, subID)
 		}
 	}()
-	c.observeInlineCapability(resp)
-	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		return mapHTTPStatus(resp.StatusCode)
+
+	readCtx, cancelRead := context.WithCancel(context.Background())
+	var closeOnce sync.Once
+	closeNormal := func() {
+		closeOnce.Do(func() {
+			_ = conn.Close(websocket.StatusNormalClosure, "")
+			cancelRead()
+		})
 	}
-	subID = parseSubscriptionID(resp.Header.Values(relaycrypto.InlineSubscriptionHeader))
+	closeNow := func() {
+		closeOnce.Do(func() {
+			_ = conn.CloseNow()
+			cancelRead()
+		})
+	}
+	doneWatching := make(chan struct{})
+	var bgWG sync.WaitGroup
+	defer func() {
+		close(doneWatching)
+		closeNow()
+		bgWG.Wait()
+	}()
+
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		select {
+		case <-ctx.Done():
+			if errors.Is(ctx.Err(), context.Canceled) {
+				closeNormal()
+			} else {
+				closeNow()
+			}
+		case <-doneWatching:
+		}
+	}()
+
+	if resp != nil {
+		subID = parseSubscriptionID(resp.Header.Values(relaycrypto.InlineSubscriptionHeader))
+	}
 	connected = true
 	LogReceiveStep(ctx, c.logger, "sse_connect", "", nil)
 	if ready != nil {
 		ready()
 	}
 
-	sc := bufio.NewScanner(resp.Body)
-	sc.Buffer(make([]byte, 64<<10), 1<<20)
-	var curID, curEvent string
-	var dataBuf bytes.Buffer
-	flush := func() error {
-		if dataBuf.Len() == 0 {
-			curID, curEvent = "", ""
-			return nil
+	var lastRecvNano atomic.Int64
+	lastRecvNano.Store(time.Now().UnixNano())
+	var heartbeatTimedOut atomic.Bool
+	recvSignal := make(chan struct{}, 1)
+
+	bgWG.Add(1)
+	go func() {
+		defer bgWG.Done()
+		ticker := time.NewTicker(c.heartbeatInterval)
+		defer ticker.Stop()
+		writeTimeout := defaultWSWriteTimeout
+		if c.heartbeatTimeout < writeTimeout {
+			writeTimeout = c.heartbeatTimeout
+		}
+		for {
+			select {
+			case <-readCtx.Done():
+				return
+			case <-ticker.C:
+				sentAt := time.Now().UnixNano()
+				writeCtx, cancelWrite := context.WithTimeout(readCtx, writeTimeout)
+				werr := conn.Write(writeCtx, websocket.MessageText, []byte("ping"))
+				cancelWrite()
+				if werr != nil {
+					if ctx.Err() == nil {
+						heartbeatTimedOut.Store(true)
+					}
+					closeNow()
+					return
+				}
+				timer := time.NewTimer(c.heartbeatTimeout)
+				for lastRecvNano.Load() < sentAt {
+					select {
+					case <-readCtx.Done():
+						timer.Stop()
+						return
+					case <-recvSignal:
+					case <-timer.C:
+						if lastRecvNano.Load() < sentAt {
+							heartbeatTimedOut.Store(true)
+							closeNow()
+							return
+						}
+					}
+				}
+				timer.Stop()
+			}
+		}
+	}()
+
+	for {
+		msgType, payload, rerr := conn.Read(readCtx)
+		if rerr != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if heartbeatTimedOut.Load() {
+				return &Error{Code: "unavailable", diagnosticCode: "timeout"}
+			}
+			if websocket.CloseStatus(rerr) != -1 || errors.Is(rerr, io.EOF) {
+				closed = true
+				return errors.New("relay: event stream ended")
+			}
+			code := networkDiagnosticCode(rerr)
+			if code == "" {
+				code = "stream_read"
+			}
+			return &Error{Code: "unavailable", diagnosticCode: code}
+		}
+		nowNano := time.Now().UnixNano()
+		lastRecvNano.Store(nowNano)
+		select {
+		case recvSignal <- struct{}{}:
+		default:
+		}
+		if msgType != websocket.MessageText {
+			continue
+		}
+		if string(payload) == "pong" {
+			lastHeartbeatNano.Store(nowNano)
+			LogReceiveStep(ctx, c.logger, "sse_heartbeat", "", nil)
+			continue
+		}
+		var frame struct {
+			ID    string          `json:"id"`
+			Event string          `json:"event"`
+			Data  json.RawMessage `json:"data"`
+		}
+		if err := json.Unmarshal(payload, &frame); err != nil || len(bytes.TrimSpace(frame.Data)) == 0 {
+			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
+			continue
 		}
 		var wireEvent struct {
 			SSEEvent
 			DownloadGrant  json.RawMessage `json:"download_grant"`
 			InlineChunkB64 string          `json:"inline_chunk_b64"`
 		}
-		if err := json.Unmarshal(dataBuf.Bytes(), &wireEvent); err != nil {
+		if err := json.Unmarshal(frame.Data, &wireEvent); err != nil {
 			LogReceiveStep(ctx, c.logger, "sse_decode", "failed", nil, slog.String("relay_code", "invalid_response"))
-			dataBuf.Reset()
-			curID, curEvent = "", ""
-			return nil
+			continue
 		}
 		ev := wireEvent.SSEEvent
 		if ev.ID == "" {
-			ev.ID = curID
+			ev.ID = frame.ID
 		}
 		if ev.Event == "" {
-			ev.Event = curEvent
+			ev.Event = frame.Event
 		}
 		rawGrant := wireEvent.DownloadGrant
 		if ev.Event == "chunk_ready" && ev.ChunkIndex != nil && *ev.ChunkIndex == 0 &&
@@ -1588,56 +1774,10 @@ func (c *Client) SubscribeEventsWithReady(ctx context.Context, owner relaycrypto
 				ev.InlineChunk = ct
 			}
 		}
-		dataBuf.Reset()
-		curID, curEvent = "", ""
 		if onEvent != nil {
-			return onEvent(ev)
-		}
-		return nil
-	}
-
-	for sc.Scan() {
-		line := sc.Text()
-		if line == "" {
-			if err := flush(); err != nil {
+			if err := onEvent(ev); err != nil {
 				return err
 			}
-			continue
-		}
-		if strings.HasPrefix(line, ":") {
-			if c.logger != nil && strings.TrimSpace(line[1:]) == "keepalive" {
-				lastHeartbeat = time.Now()
-				LogReceiveStep(ctx, c.logger, "sse_heartbeat", "", nil)
-			}
-			continue
-		}
-		if strings.HasPrefix(line, "id:") {
-			curID = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
-		} else if strings.HasPrefix(line, "event:") {
-			curEvent = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
-		} else if strings.HasPrefix(line, "data:") {
-			if dataBuf.Len() > 0 {
-				dataBuf.WriteByte('\n')
-			}
-			dataBuf.WriteString(strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
 	}
-	if err := sc.Err(); err != nil {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		code := networkDiagnosticCode(err)
-		if code == "" {
-			code = "stream_read"
-		}
-		return &Error{Code: "unavailable", diagnosticCode: code}
-	}
-	if err := flush(); err != nil {
-		return err
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	closed = true
-	return errors.New("relay: event stream ended")
 }

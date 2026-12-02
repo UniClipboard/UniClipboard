@@ -1,7 +1,6 @@
 package engine_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"net/http"
@@ -59,6 +58,13 @@ func newRelayReceiveBufferFixture(t *testing.T, downloadGate, ackGate <-chan str
 	f.receiverMailbox.Store("")
 	f.server = relayserver.New(relayserver.Config{
 		KeepaliveInterval: 50 * time.Millisecond,
+		EventFrameHook: func(r *http.Request, _ relayserver.SSEEvent, raw []byte, _ func([]byte) bool) ([]byte, bool) {
+			if muted, _ := r.Context().Value(mutedRefreshCtxKey{}).(*atomic.Int32); muted != nil {
+				muted.Add(1)
+				return nil, false
+			}
+			return raw, false
+		},
 		Now: func() time.Time {
 			return time.Now().Add(time.Duration(f.clockOffset.Load()))
 		},
@@ -233,10 +239,12 @@ type relayRefreshStream struct {
 	dropped     atomic.Int32
 }
 
+type mutedRefreshCtxKey struct{}
+
 func (s *relayRefreshStream) serve(relay *relayserver.Server, attempt int32, w http.ResponseWriter, r *http.Request) {
 	switch attempt {
 	case 1:
-		ctx, cancel := context.WithCancel(r.Context())
+		ctx, cancel := context.WithCancel(context.WithValue(r.Context(), mutedRefreshCtxKey{}, &s.dropped))
 		defer cancel()
 		go func() {
 			select {
@@ -245,7 +253,7 @@ func (s *relayRefreshStream) serve(relay *relayserver.Server, attempt int32, w h
 			case <-ctx.Done():
 			}
 		}()
-		relay.ServeHTTP(&mutedRelayRefreshEvents{ResponseWriter: w, dropped: &s.dropped}, r.WithContext(ctx))
+		relay.ServeHTTP(w, r.WithContext(ctx))
 	case 2, 3:
 		http.Error(w, "temporary SSE failure", http.StatusServiceUnavailable)
 		s.rejected <- time.Now()
@@ -255,23 +263,6 @@ func (s *relayRefreshStream) serve(relay *relayserver.Server, attempt int32, w h
 		}
 		relay.ServeHTTP(w, r)
 	}
-}
-
-// Keep the authenticated stream open but suppress data notifications. Any
-// delivery in this state must use the separate mailbox query.
-type mutedRelayRefreshEvents struct {
-	http.ResponseWriter
-	dropped *atomic.Int32
-}
-
-func (w *mutedRelayRefreshEvents) Flush() { w.ResponseWriter.(http.Flusher).Flush() }
-
-func (w *mutedRelayRefreshEvents) Write(data []byte) (int, error) {
-	if bytes.HasPrefix(data, []byte("id: ")) {
-		w.dropped.Add(1)
-		return len(data), nil
-	}
-	return w.ResponseWriter.Write(data)
 }
 
 func TestRelayReceiveBufferE2E(t *testing.T) {

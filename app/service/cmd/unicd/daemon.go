@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -229,6 +230,13 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second}
 	go func() { <-ctx.Done(); retireHold(); _ = server.Close() }()
 	ready()
+	if mode != servicelifecycle.ModeCLITemporary {
+		var logger *slog.Logger
+		if diag := n.Diagnostics(); diag != nil {
+			logger = diag.Logger()
+		}
+		startHangWatchdog(ctx, dir, sock, logger)
+	}
 	endHTTP(nil)
 	err = server.Serve(ln)
 	if err == http.ErrServerClosed {

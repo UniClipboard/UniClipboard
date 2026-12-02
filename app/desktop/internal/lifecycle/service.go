@@ -14,10 +14,21 @@ import (
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
+
+const maxDaemonLogBytes int64 = 2 << 20
+
+func openDaemonLog(dir string) (*os.File, error) {
+	path := filepath.Join(dir, "desktop-daemon.log")
+	if info, err := os.Stat(path); err == nil && info.Size() >= maxDaemonLogBytes {
+		_ = os.Rename(path, path+".1")
+	}
+	return os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+}
 
 // Process is a service started and owned by a desktop tray session.
 // Closing its parent pipe also works if the desktop crashes or is force-killed.
@@ -253,11 +264,16 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 	} else {
 		cmd.Env = append(cmd.Env, "UNIC_DESKTOP_STARTUP_LOG=0")
 	}
-	log, err := os.OpenFile(filepath.Join(dir, "desktop-daemon.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+	log, err := openDaemonLog(dir)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = log.Close() }()
+	mode := servicelifecycle.ModeStandalone
+	if normal {
+		mode = servicelifecycle.ModeDesktop
+	}
+	_, _ = fmt.Fprintf(log, "%s [desktop] starting unicd mode=%s v=%s\n", time.Now().UTC().Format(time.RFC3339), mode, releaseinfo.Version)
 	cmd.Stdout, cmd.Stderr = log, log
 	p := &Process{cmd: cmd, done: make(chan struct{}), socket: socket}
 	var read *os.File
@@ -282,10 +298,6 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 		return nil, err
 	}
 	go func() { p.err = cmd.Wait(); close(p.done) }()
-	mode := servicelifecycle.ModeStandalone
-	if normal {
-		mode = servicelifecycle.ModeDesktop
-	}
 	readyCtx, readyCancel := context.WithTimeout(ctx, 30*time.Second)
 	defer readyCancel()
 	var endReady func(error)

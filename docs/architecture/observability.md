@@ -177,15 +177,23 @@ include `signal=traces` when metrics are enabled.
 
 Desktop diagnostic export and `unic dev logs export [--output FILE]` call the
 `internal/logarchive` Go package directly. It streams retained local JSONL segments into a
-private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl` plus `manifest.json`
+private `.zip` diagnostic bundle (`logs/engine/segment-*.jsonl`, optional bounded hang
+watchdog stack snapshots under `logs/hang/hang-*.txt`, plus `manifest.json`
 with build/platform identity, per-entry SHA-256 digests and `engine_logs` counts).
+Long-lived `unicd` instances (desktop-owned and standalone) run a periodic hang watchdog
+(`30s` interval, `5s` probe timeout, `2` consecutive `Status` probe failures, `15m` rate limit)
+that probes both `/v1/status` and `/v1/service`, emits a categorical `WARN` `service.hang_detected`
+event (`service_probe`, `status_probe`, `goroutines`), and writes up to `4` path-redacted
+goroutine stack snapshots (`<= 512 KiB` each) to `logs/hang-*.txt`. Desktop-launched `unicd`
+stderr (`desktop-daemon.log`) includes UTC timestamps and rotates at `2 MiB`, while remaining
+excluded from exported diagnostic archives.
 Desktop writes categorical startup milestones to the same bounded local log
 segments before contacting unicd. The preparation and startup error screen
 offers the same diagnostic export as Settings. A still-running phase has a
 start record and may have a wait record before its result is available.
 The CLI command works before initialization and while `unicd` is stopped. The
 shared exporter never starts a temporary service or accesses the system clipboard.
-When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query to attach safe `runtime`
+When an existing `unicd` socket is reachable, it performs a bounded best-effort read-only query (giving `/v1/status` a shorter sub-timeout so a blocked Engine does not starve `/v1/config` or diagnostics probes) to attach safe `runtime`
 counts/capabilities and `diagnostics` (`telemetry`, `log_levels`) summaries; otherwise
 `service_snapshot` is marked `offline`. It never includes profile configuration,
 credentials, databases or history. Rooted source/output handles and exclusive

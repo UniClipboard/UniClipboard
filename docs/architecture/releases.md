@@ -4,6 +4,7 @@ paths:
   - release
   - tools/package
   - packaging
+  - nix/package.nix
   - e2e/packaging
   - app/desktop/internal/appicons
   - app/desktop/boardui/assets
@@ -355,7 +356,7 @@ The CLI and Desktop controllers search the paginated GitHub release list by exac
 
 `e2e/packaging/github_release.py` drives the real GitHub CLI and release subprocess against disposable loopback HTTP endpoints. Its report and checksums establish process/transport behavior only. It does not create a real draft or public GitHub Release.
 
-`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. Nix sets only the Desktop ELF interpreter and supplies GTK libraries through the existing wrapper; it does not add RUNPATH to the prebuilt Go binary. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
+`sandbox-acceptance.yml` runs actual Nix, Flatpak and strict Snap construction/execution on both Linux architectures. The harness overrides source acquisition with the exact verified pre-publication DEB; generated runtime/build steps remain unchanged. Missing runtimes, namespace failures or confinement failures fail the job. The prebuilt Nix package sets only the Desktop ELF interpreter and supplies GTK libraries, including `gtk-layer-shell` for the Wayland Quick Panel, through the launcher wrapper; it does not add RUNPATH to the prebuilt Go binary. The source-built flake puts these libraries in both the launcher environment and the private Desktop binary's RUNPATH, so direct autostart launches can resolve them. The Nix build checks guard both supported launcher paths; these checks do not exercise a live compositor. The locked private CLI pair remains unchanged. The process harness verifies real private CLI/service IPC and bounded shutdown inside each environment. These nonvisual process checks do not establish clipboard, file/network, refresh or sandbox GUI acceptance.
 
 ## Desktop alpha and stable upgrade from 1.6.2 and 1.6.2-alpha.2
 

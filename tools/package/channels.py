@@ -338,14 +338,17 @@ if (Test-Path $exe) {
             put("nix/sources.nix", "{\n" + "\n".join(entries) + "\n}\n")
             put(
                 "nix/package.nix",
-                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook3, gtk3, libayatana-appindicator, glib, cairo, gdk-pixbuf }}:
-let sources = import ./sources.nix; in
+                f'''{{ lib, stdenv, fetchurl, dpkg, patchelf, wrapGAppsHook3, gtk3, gtk-layer-shell, libayatana-appindicator, glib, cairo, gdk-pixbuf }}:
+let
+  sources = import ./sources.nix;
+  runtimeLibs = [ gtk3 gtk-layer-shell libayatana-appindicator glib cairo gdk-pixbuf ];
+in
 stdenv.mkDerivation {{
   pname = "uniclipboard";
   version = "{version}-build.{build}";
   src = fetchurl sources.${{stdenv.hostPlatform.system}};
   nativeBuildInputs = [ dpkg patchelf wrapGAppsHook3 ];
-  buildInputs = [ gtk3 libayatana-appindicator glib cairo gdk-pixbuf ];
+  buildInputs = runtimeLibs;
   dontUnpack = true;
   dontPatchELF = true;
   dontWrapGApps = true;
@@ -361,7 +364,7 @@ stdenv.mkDerivation {{
     # Adding RUNPATH relocates Go's writable .dynamic into its executable segment.
     # Change only the interpreter; the GTK wrapper supplies runtime library paths.
     patchelf --set-interpreter "${{stdenv.cc.bintools.dynamicLinker}}" $out/lib/uniclipboard/unic-desktop
-    wrapGApp $out/bin/uniclipboard --prefix LD_LIBRARY_PATH : "${{lib.makeLibraryPath [ gtk3 libayatana-appindicator glib cairo gdk-pixbuf ]}}"
+    wrapGApp $out/bin/uniclipboard --prefix LD_LIBRARY_PATH : "${{lib.makeLibraryPath runtimeLibs}}"
   '';
   meta = {{ description = "Cross-device clipboard synchronization"; homepage = "https://uniclipboard.app"; license = lib.licenses.agpl3Only; platforms = [ "x86_64-linux" "aarch64-linux" ]; mainProgram = "uniclipboard"; }};
 }}

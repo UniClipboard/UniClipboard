@@ -3,6 +3,7 @@
   buildGoModule,
   wrapGAppsHook3,
   gtk3,
+  gtk-layer-shell,
   libayatana-appindicator,
   glib,
   cairo,
@@ -17,13 +18,14 @@
 }:
 
 let
-  # Linux Desktop uses purego (dlopen) for GTK3, AppIndicator and Wayland
-  # virtual-keyboard keymap loading. Embed DT_RUNPATH via Go's internal linker
-  # (-r) so both the wrapped launcher and login-autostart launches of the
-  # private unic-desktop binary resolve these libraries, and disable patchelf
-  # shrink-rpath so the dlopen-only entries are preserved.
+  # Linux Desktop uses purego (dlopen) for GTK3, AppIndicator, Wayland
+  # Quick Panel layer-shell and virtual-keyboard keymap loading. Embed
+  # DT_RUNPATH via Go's internal linker (-r) so the wrapped launcher and
+  # direct login-autostart launches resolve these libraries. Disable
+  # patchelf shrink-rpath to preserve the dlopen-only entries.
   runtimeLibs = [
     gtk3
+    gtk-layer-shell
     libayatana-appindicator
     glib
     cairo

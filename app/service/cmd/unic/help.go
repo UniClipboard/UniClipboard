@@ -71,32 +71,47 @@ const helpExitCodesText = `Exit codes:
 const sendUsage = `Send text, files, directories, or a PNG image.
 
 Usage:
-  unic send [flags] [text]
-  unic s [flags] [text]
+  unic send [flags] [text|path...]
+  unic s [flags] [text|path...]
 
 Modes:
-  Without --to        Create a temporary one-time transfer (6-digit code + link)
-  With --to all|DEV   Sync directly to all paired devices or one named device/ID
+  Without --to          Create a temporary one-time transfer (6-digit code + link)
+  With --to TARGET      Sync directly to paired devices (all, or repeatable device name/ID)
+  With --resend REF     Re-send an existing history entry (ID or @N; defaults to --to all)
+
+Input Detection:
+  Automatic (default)   An existing file/directory path is sent as a file; other text is sent
+                        as plaintext; omitted input reads UTF-8 text from stdin
+  -f, --file            Send file/directory paths from arguments, or one path per stdin line
+  --text                Force positional input to be sent as literal text
+  --png PATH            Send a PNG image file
 
 Flags:
-  --to TARGET         Target paired device (all, device name, or device ID)
-  -f                  Send one or more file or directory paths (directories require --to)
-  --png PATH          Send a PNG image file
-  --request-id KEY    Idempotency key for scripted retries (with --to)
-  --json              Output result as JSON
-  -h, --help          Show this help
+  --to TARGET               Target paired device (all, name, or ID; repeatable / comma-separated)
+  -f, --file                Send files or directories (directories require --to)
+  --text                    Force positional input as literal text
+  --png PATH                Send a PNG image file
+  --resend REF              Re-send an existing history entry by ID or @N
+  --connect-timeout DUR     Wait up to DURATION for target(s) before dispatch (e.g. 15s, 0 to skip)
+  --request-id KEY          Idempotency key for scripted retries (with --to or --resend)
+  --json                    Output result as JSON
+  -h, --help                Show this help
 
 Examples:
-  unic send "hello"                       Share once with a 6-digit code
-  echo "hi" | unic send --to all          Pipe stdin to all paired devices
-  unic send --to laptop -f report.pdf     Send a file to a specific device
-  unic send --to all --png shot.png       Send a PNG image
+  unic send "hello"                                Share once with a 6-digit code
+  unic send --to all ./report.pdf                  Auto-detect and send a file to all peers
+  echo "hi" | unic send --to all                   Pipe stdin to all paired devices
+  find . -name '*.pdf' | unic send --to laptop -f  Pipe file paths to a specific device
+  unic send --to laptop --to phone "hello"         Send to multiple specific devices
+  unic send --to laptop --connect-timeout 15s hi   Wait up to 15s for laptop before sending
+  unic send --resend @1 --to laptop                Re-send the latest history entry
 `
 
-const recvUsage = `Receive content from a transfer code/link, or inspect transient received items.
+const recvUsage = `Receive from a transfer code/link, wait for incoming synced content, or list received items.
 
 Usage:
-  unic recv <code|link> [--json]
+  unic recv <code|link> [-o DIR|-] [-c|--copy] [--json]
+  unic recv --wait [flags]
   unic recv [list] [--json]
   unic recv show <id> [part]
   unic recv dismiss <id>
@@ -104,10 +119,22 @@ Usage:
 Aliases:
   r
 
+Wait Mode Flags (--wait / -w):
+  -w, --wait           Wait for the next incoming synced item and exit after receiving it
+  --type KIND          Only match incoming items of kind: text, image, or file
+  --from DEVICE        Only match incoming items from a specific paired device (ID or name)
+  -o, --out DIR|-      Save received files/images to DIR (default: cwd) or stream to stdout (-)
+  -c, --copy           Copy the received text or exported file path to the terminal clipboard (OSC 52)
+  --timeout DUR        Maximum time to wait (e.g. 30s, 2m)
+  --json               Output structured JSON to stdout
+
 Examples:
-  unic recv 482913                        Receive from a 6-digit transfer code
-  unic recv "https://try.uniclipboard.app/#..."
-  unic recv list                          List transient received items
+  unic recv 482913                                 Receive from a 6-digit transfer code
+  unic recv 482913 -o ./downloads -c               Receive, export files, and copy path via OSC 52
+  unic recv --wait --copy                          Wait for next synced clip and copy to terminal clipboard
+  unic recv -w --type file -o ./inbox              Wait for a synced file and save it to ./inbox
+  unic recv -w --from laptop --type text           Wait for text from laptop (pipe-safe stdout)
+  unic recv list                                   List transient received items
 `
 
 const statusUsage = `Show active profile, daemon state, device identity, and paired peers.

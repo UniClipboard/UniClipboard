@@ -597,8 +597,8 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 返回
-ui-click button 返回
+ui-wait button 历史
+ui-click button 历史
 ui-wait navigation 资料库
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
@@ -896,8 +896,8 @@ ui-absent dialog 添加设备
 ui-wait text 本机
 screenshot paired-device-listed
 observe 2
-ui-wait button 返回
-ui-click button 返回
+ui-wait button 历史
+ui-click button 历史
 ui-wait navigation 资料库
 stop-policy-peer
 ```

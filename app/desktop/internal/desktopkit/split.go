@@ -251,9 +251,12 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 
 	sidebarW := p.SidebarWidth
 	if sidebarW <= 0 {
-		if unifiedTop {
+		switch {
+		case unifiedTop && p.ActivityRailHidden:
+			sidebarW = UltraNarrowDrawerWidth
+		case unifiedTop:
 			sidebarW = ActivitySidebarWidth
-		} else {
+		default:
 			sidebarW = 250
 		}
 	}
@@ -293,7 +296,17 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		overlayTarget = 1
 	}
 	overlayDur := 280 * time.Millisecond
-	if !overlayOpen {
+	overlayEase := ui.CubicBezier(.32, .72, 0, 1)
+	if unifiedTop {
+		// Proposal 2 (Crisp Edge Slide): snappy deceleration on enter, clean acceleration on exit.
+		if overlayOpen {
+			overlayDur = 230 * time.Millisecond
+			overlayEase = ui.CubicBezier(.2, .9, .2, 1)
+		} else {
+			overlayDur = 170 * time.Millisecond
+			overlayEase = ui.CubicBezier(.4, 0, 1, 1)
+		}
+	} else if !overlayOpen {
 		overlayDur = 210 * time.Millisecond
 	}
 	if c.Preferences().ReduceMotion {
@@ -302,7 +315,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	}
 	overlayProgress := root.AnimateTo("overlay-visibility", overlayTarget, ui.Animation{
 		Duration: overlayDur,
-		Ease:     ui.CubicBezier(.32, .72, 0, 1),
+		Ease:     overlayEase,
 	})
 	if overlayState.present && !overlayOpen && overlayProgress <= 0.001 {
 		overlayState.present = false
@@ -393,20 +406,25 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 
 		if overlayPanel {
-			overlayLeft := float32(0)
-			overlayTop := float32(0)
 			if unifiedTop {
-				overlayLeft = railW
-				overlayTop = headerHeight
+				// Proposal 2 (Crisp Edge Slide): pure horizontal slide inside the
+				// rail-clipped overlay container — zero scale distortion or opacity ghosting.
+				s.Absolute().Left(0).Top(0).Bottom(0).ZIndex(21)
+				shadow := k.Color("drawer-shadow-edge")
+				s.Background(k.Color("background-secondary-default")).
+					Shadow(12, 0, 30, 0, shadow.Alpha(overlayProgress))
+				tx := -sidebarW * (1 - overlayProgress)
+				s.Translate(tx, 0)
+			} else {
+				s.Absolute().Left(0).Top(0).Bottom(0).ZIndex(21)
+				shadow := k.Color("drawer-shadow-edge")
+				s.Background(k.Color("background-secondary-default")).
+					Shadow(12, 0, 32, 0, shadow.Alpha(overlayProgress))
+				// M5 Layered Depth Slide transform: -120px slide + 0.98->1 scale + opacity fade.
+				tx := -120 * (1 - overlayProgress)
+				sc := float32(0.98) + 0.02*overlayProgress
+				s.Translate(tx, 0).Scale(sc, sc).Opacity(overlayProgress)
 			}
-			s.Absolute().Left(overlayLeft).Top(overlayTop).Bottom(0).ZIndex(21)
-			shadow := k.Color("drawer-shadow-edge")
-			s.Background(k.Color("background-secondary-default")).
-				Shadow(12, 0, 32, 0, shadow.Alpha(overlayProgress))
-			// M5 Layered Depth Slide transform: -120px slide + 0.98->1 scale + opacity fade.
-			tx := -120 * (1 - overlayProgress)
-			sc := float32(0.98) + 0.02*overlayProgress
-			s.Translate(tx, 0).Scale(sc, sc).Opacity(overlayProgress)
 			if !overlayOpen {
 				s.PassThrough().AccessHidden(true)
 			}
@@ -416,16 +434,28 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
 			if unifiedTop {
-				if p.SidebarHeader != nil {
-					body.Padding(0, 0, 8, 8)
-				} else {
-					body.Padding(8, 0, 8, 8)
-				}
 				body.Children(func() {
+					if overlayPanel && p.ActivityRailHidden {
+						// Full-height ultra-narrow merged drawer header: traffic-light clearance,
+						// workspace title, and right-aligned collapse toggle.
+						hdrPadLeft := float32(14)
+						if integratedCaption {
+							hdrPadLeft = caption.Left + 10
+						}
+						ui.Row(c.Key("ultra-drawer-header")).Height(headerHeight).Shrink(0).
+							Padding(0, 10, 0, hdrPadLeft).AlignItems(ui.Center).Gap(8).
+							Background(k.Color("background-secondary-default")).
+							InsetShadow(0, -1, 0, 0, t.Border).DragWindow().Children(func() {
+							k.Text(c.Key("ut"), p.Title, TextProps{Role: RoleHeadline, Emphasized: true, Truncate: true}).MinWidth(0).Shrink(1)
+							ui.Box(c.Key("usp")).Grow(1).MinWidth(4)
+							toggle()
+						})
+					}
 					if p.SidebarHeader != nil {
+						// Full-bleed header (e.g. ultra-narrow merged workspace strip).
 						p.SidebarHeader()
 					}
-					p.Sidebar()
+					ui.Column(c.Key("split-sidebar-inner")).Grow(1).MinHeight(0).Padding(8, 0, 8, 8).AlignItems(ui.Stretch).Children(p.Sidebar)
 				})
 				return
 			}
@@ -512,7 +542,13 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 		bar := ui.Row(c.Key("split-toolbar")).Height(h).Gap(gap).AlignItems(ui.Center).Role(ui.RoleToolbar).
 			Label(toolbarLabel)
-		bar.Padding(0, padRight, 0, padLeft).Background(t.View).InsetShadow(0, -1, 0, 0, t.Border)
+		barBg := t.View
+		if unifiedTop {
+			// Solution A: unified top bar shares the ActivityRail chrome surface
+			// so top bar + left rail read as one cohesive outer frame.
+			barBg = k.activityRailSurface()
+		}
+		bar.Padding(0, padRight, 0, padLeft).Background(barBg).InsetShadow(0, -1, 0, 0, t.Border)
 		bar.DragWindow()
 		bar.Children(func() {
 			if !dockedLeading && p.ToolbarLeadingControls != nil {
@@ -731,8 +767,12 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	panes := func() {
 		content := k.Surface(c.Key("split-content"), RegionContent).Grow(1).MinWidth(0).MinHeight(0).Clip().AlignItems(ui.Stretch)
 		// M5 depth recede: gently scale & dim the main canvas as the floating drawer
-		// or overlay sidebar enters.
-		recede := max(drawerProgress, overlayProgress)
+		// enters. Proposal 2 (unifiedTop) keeps the main canvas 100% crisp and stationary
+		// behind the Crisp Edge Slide overlay sidebar.
+		recede := drawerProgress
+		if !unifiedTop {
+			recede = max(drawerProgress, overlayProgress)
+		}
 		if recede > 0 {
 			sc := float32(1) - 0.012*recede
 			content.Scale(sc, sc).Opacity(float32(1) - 0.16*recede)
@@ -768,29 +808,55 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		})
 
 		if overlay && overlayState.present {
-			if overlayOpen {
-				// Light dismiss: transparent hit target and Escape ask the overlay sidebar to close
-				// while the main canvas uses M5 depth recede (scale + dim), matching the detail drawer.
-				scrimLeft := float32(0)
-				scrimTop := float32(0)
-				if unifiedTop {
-					scrimLeft = railW
-					scrimTop = headerHeight
+			if unifiedTop {
+				clipLeft := float32(0)
+				clipTop := float32(0)
+				if !p.ActivityRailHidden {
+					clipLeft = railW
+					clipTop = headerHeight
 				}
-				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(scrimLeft).Top(scrimTop).Right(0).Bottom(0).
-					Background(ui.Transparent).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
-				if scrim.Clicked() && p.SidebarHidden != nil {
-					*p.SidebarHidden = true
-					res.SidebarToggled = true
+				clip := ui.Box(c.Key("split-overlay-clip")).Absolute().Left(clipLeft).Top(clipTop).Right(0).Bottom(0).Clip().ZIndex(20)
+				if !overlayOpen {
+					clip.PassThrough()
 				}
-				c.OnWindowShortcut(0, ui.KeyEscape, func() {
-					if p.SidebarHidden != nil {
+				clip.Children(func() {
+					if overlayOpen {
+						alpha := float32(0.06)
+						if k.Dark {
+							alpha = 0.16
+						}
+						scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+							Background(ui.RGBA(0, 0, 0, alpha*overlayProgress)).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
+						if scrim.Clicked() && p.SidebarHidden != nil {
+							*p.SidebarHidden = true
+							res.SidebarToggled = true
+						}
+						c.OnWindowShortcut(0, ui.KeyEscape, func() {
+							if p.SidebarHidden != nil {
+								*p.SidebarHidden = true
+								res.SidebarToggled = true
+							}
+						})
+					}
+					sidebar(sidebarW, true)
+				})
+			} else {
+				if overlayOpen {
+					scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+						Background(ui.Transparent).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
+					if scrim.Clicked() && p.SidebarHidden != nil {
 						*p.SidebarHidden = true
 						res.SidebarToggled = true
 					}
-				})
+					c.OnWindowShortcut(0, ui.KeyEscape, func() {
+						if p.SidebarHidden != nil {
+							*p.SidebarHidden = true
+							res.SidebarToggled = true
+						}
+					})
+				}
+				sidebar(sidebarW, true)
 			}
-			sidebar(sidebarW, true)
 		}
 		if !unifiedTop && integratedCaption && p.Sidebar != nil {
 			// Keep one toggle outside the inert/animated sidebar, as in v1's mac-split-chrome.

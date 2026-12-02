@@ -530,15 +530,20 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if d.sidebarHidden {
 					t.Fatalf("%s clicking toggle did not open overlay sidebar", tc.name)
 				}
-				// Verify unified top chrome bar stays anchored at full width while the main
-				// content canvas below it recedes behind the overlay sidebar.
+				// Proposal 2 (Crisp Edge Slide): unified top bar stays anchored at full width,
+				// main content canvas stays crisp and stationary (no scale distortion), and the
+				// overlay sidebar slides cleanly to X == ActivityRailWidth.
 				bar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 				if !ok || bar.Bounds.W < float32(tc.width)-1 {
 					t.Fatalf("%s expected unified top toolbar to stay anchored at full width: bar=%+v width=%d", tc.name, bar.Bounds, tc.width)
 				}
 				pane, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
-				if !ok || pane.Bounds.Y <= 52.1 {
-					t.Fatalf("%s expected main content canvas below top bar to recede/scale down behind overlay sidebar: pane=%+v", tc.name, pane.Bounds)
+				if !ok || pane.Bounds.Y != 52 {
+					t.Fatalf("%s expected main content canvas to stay crisp and stationary (Y=52): pane=%+v", tc.name, pane.Bounds)
+				}
+				drawer, ok := tt.AccessByRole(ui.RoleDialog, "Sidebar")
+				if !ok || drawer.Bounds.X != float32(desktopkit.ActivityRailWidth) || drawer.Bounds.W != float32(desktopkit.ActivitySidebarWidth) {
+					t.Fatalf("%s expected Crisp Edge Slide overlay drawer beside ActivityRail: drawer=%+v", tc.name, drawer.Bounds)
 				}
 				// Verify the scrim is transparent/non-obscuring so underlying content remains visible.
 				im := tt.Image()

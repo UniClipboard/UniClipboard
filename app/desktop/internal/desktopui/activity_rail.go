@@ -97,19 +97,22 @@ func (d *viewState) returnFromSettings() {
 }
 
 func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
+	// Only aggregate status badges onto the top-bar sidebar toggle when the
+	// docked ActivityRail itself is hidden (ultra-narrow < 540 DIP).
+	if !d.ultraNarrow {
+		return nil
+	}
 	if len(d.pending) > 0 {
 		crit := desktopkit.StatusCritical
 		return &crit
 	}
-	if d.ultraNarrow {
-		if d.settingsHasWarning() {
-			warn := desktopkit.StatusWarning
-			return &warn
-		}
-		if d.pluginUpdateCount() > 0 {
-			info := desktopkit.StatusInfo
-			return &info
-		}
+	if d.settingsHasWarning() {
+		warn := desktopkit.StatusWarning
+		return &warn
+	}
+	if d.pluginUpdateCount() > 0 {
+		info := desktopkit.StatusInfo
+		return &info
 	}
 	return nil
 }

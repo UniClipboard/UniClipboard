@@ -393,6 +393,7 @@ BuildRequires: rpm-build
 BuildRequires: cpio
 Requires: gtk3
 Requires: libappindicator-gtk3
+Requires: gtk-layer-shell
 %global __os_install_post %{{nil}}
 %global debug_package %{{nil}}
 %description
@@ -447,7 +448,7 @@ pkgdesc='Cross-device clipboard synchronization'
 arch=('x86_64' 'aarch64')
 url='https://uniclipboard.app'
 license=('AGPL-3.0-only')
-depends=('gtk3' 'libappindicator-gtk3')
+depends=('gtk3' 'libappindicator-gtk3' 'gtk-layer-shell')
 provides=('uniclipboard')
 conflicts=('uniclipboard' 'uniclipboard-git')
 source_x86_64=('uniclipboard.deb::{items["amd64"]["url"]}')
@@ -567,6 +568,7 @@ package() {{
                                 "stage-packages": [
                                     "libgtk-3-0t64",
                                     "libayatana-appindicator3-1",
+                                    "libgtk-layer-shell0",
                                 ],
                             }
                         },

@@ -45,6 +45,7 @@ type quickPanelState struct {
 	previewImage ui.ImageSource
 	language     string
 	live         *quickLive
+	telemetry    *qpTelemetry
 	richPreview  *richtext.Document
 	pasteFailure string
 
@@ -164,6 +165,7 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			p.blurDue = time.Time{}
 			if p.nativeFocused != nil && !p.nativeFocused() {
 				if p.visible {
+					p.telemetry.setOutcome("dismissed_blur")
 					if p.live != nil && p.live.system != nil {
 						p.live.system.Dismiss(false)
 					}
@@ -188,8 +190,14 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			p.previewDue = time.Time{}
 			p.previewID = p.pendingPreview
 			p.expanded = p.previewID != ""
+			previewChanged := p.previewID != prevPreview
+			if previewChanged && p.menu == "" {
+				if e := p.previewEntry(); e != nil {
+					p.telemetry.onPreviewStart(e.id, e.kind)
+				}
+			}
 			p.update()
-			if p.previewID != prevPreview {
+			if previewChanged {
 				c.Invalidate()
 				if p.live != nil {
 					p.live.poll(p)
@@ -293,6 +301,7 @@ func (p *quickPanelState) applySearch() {
 		p.normalizeFilters()
 		l := p.live.d.live
 		l.invalidateSearch()
+		p.telemetry.onSearchStart("remote_query")
 		l.loadHistory(p.live.d, false)
 		return
 	}
@@ -931,6 +940,7 @@ func (p *quickPanelState) togglePreviewNow() {
 		p.pendingPreview = e.id
 		p.previewDue = time.Time{}
 		p.expanded = true
+		p.telemetry.onPreviewStart(e.id, e.kind)
 		p.update()
 	}
 }

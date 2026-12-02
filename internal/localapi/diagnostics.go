@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"net/http"
 
 	"github.com/uniclipboard/unic/internal/observability"
 )
@@ -23,5 +24,8 @@ func (c *Client) Telemetry(ctx context.Context) (v observability.TelemetryState,
 	return
 }
 func (c *Client) SendResourceSample(ctx context.Context, sample observability.ResourceSample) error {
-	return c.do(ctx, "POST", "/v1/diagnostics/resource-sample", sample, nil)
+	return c.doWithStatus(ctx, "POST", "/v1/diagnostics/resource-sample", sample, nil, http.StatusNoContent)
+}
+func (c *Client) SendQuickPanelSample(ctx context.Context, sample observability.QuickPanelSample) error {
+	return c.doWithStatus(ctx, "POST", "/v1/diagnostics/quick-panel-sample", sample, nil, http.StatusNoContent)
 }

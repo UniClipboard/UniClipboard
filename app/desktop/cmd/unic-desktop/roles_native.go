@@ -17,6 +17,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/notifications"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
+	"github.com/uniclipboard/unic/app/desktop/internal/quickpanelreport"
 	"github.com/uniclipboard/unic/internal/benchstartup"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
@@ -214,7 +215,12 @@ func runTray(settings *config.Manager) (resultErr error) {
 					listeningModifier = ""
 					if modifier != "" {
 						listenerContext, cancelListener := context.WithCancel(ctx)
-						if quickpanel.WatchModifier(listenerContext, nativePlatform, modifier, toggleQuickPanel) {
+						doubleTapQuickPanel := func() {
+							nativeAsync(func(ctx context.Context) error {
+								return r.openPanelActionTrigger(ctx, panelActionToggle, "double_tap")
+							})
+						}
+						if quickpanel.WatchModifier(listenerContext, nativePlatform, modifier, doubleTapQuickPanel) {
 							stopModifier, listeningModifier = cancelListener, modifier
 						} else {
 							cancelListener()
@@ -434,6 +440,7 @@ func runPanel(settings *config.Manager) error {
 				return nil, requestCtx.Err()
 			}
 		case "activate":
+			ipcRecvAt := time.Now()
 			var activation panelActivation
 			if err := json.Unmarshal(raw, &activation); err != nil {
 				return nil, err
@@ -454,7 +461,15 @@ func runPanel(settings *config.Manager) error {
 					}
 					return
 				}
-				panel.Open(activation.Target, activation.Error, activation.Favorites)
+				panel.OpenWithTelemetry(activation.Target, activation.Error, activation.Favorites, desktopui.OpenTelemetryMeta{
+					Trigger:         activation.Trigger,
+					Warmth:          activation.Warmth,
+					Action:          string(activation.Action),
+					PreIPCNs:        activation.PreIPCNs,
+					TargetCaptureNs: activation.TargetCaptureNs,
+					ProcessLaunchNs: activation.ProcessLaunchNs,
+					IPCReceivedAt:   ipcRecvAt,
+				})
 				if panel.Visible() {
 					observability.StartupStatus(ctx, "panel_open", "succeeded", "")
 				} else {
@@ -499,6 +514,8 @@ func runPanel(settings *config.Manager) error {
 	defer func() { _ = owner.Close() }()
 	reporter := startRoleResourceReporter(ctx, "quick_panel", socket, settings, "background")
 	defer reporter.Close()
+	qpReporter := quickpanelreport.New(ctx, quickpanelreport.Options{Socket: socket, Settings: settings})
+	defer qpReporter.Close()
 	configureNativeRole(dir, settings.Current().Desktop.ColorMode)
 	c, err := client()
 	if err != nil {
@@ -536,10 +553,13 @@ func runPanel(settings *config.Manager) error {
 				reporter.SetAppState("background")
 			}
 		})
+		panel.SetTelemetryCallback(qpReporter.Submit)
 		close(ready)
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {
-				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
+				enabled := current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled
+				reporter.SetEnabled(enabled)
+				qpReporter.SetEnabled(enabled)
 				mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
 			}
 		}

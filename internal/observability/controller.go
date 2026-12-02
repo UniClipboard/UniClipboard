@@ -27,6 +27,7 @@ type Options struct {
 	LogInterval       time.Duration
 	AnalyticsInterval time.Duration
 	TraceInterval     time.Duration
+	CLITemporary      bool
 }
 type Controller struct {
 	syncEpoch         uint64

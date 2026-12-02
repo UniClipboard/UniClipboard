@@ -57,10 +57,15 @@ const (
 
 // panelActivation is ephemeral. Never write it to a file or a log.
 type panelActivation struct {
-	Target    quickpanel.Target `json:"target"`
-	Error     string            `json:"error,omitempty"`
-	Favorites bool              `json:"favorites,omitempty"`
-	Action    panelAction       `json:"action,omitempty"`
+	Target          quickpanel.Target `json:"target"`
+	Error           string            `json:"error,omitempty"`
+	Favorites       bool              `json:"favorites,omitempty"`
+	Action          panelAction       `json:"action,omitempty"`
+	Trigger         string            `json:"trigger,omitempty"`
+	Warmth          string            `json:"warmth,omitempty"`
+	PreIPCNs        int64             `json:"pre_ipc_ns,omitempty"`
+	TargetCaptureNs int64             `json:"target_capture_ns,omitempty"`
+	ProcessLaunchNs int64             `json:"process_launch_ns,omitempty"`
 }
 
 var capturePublicTarget = func() panelActivation {
@@ -486,21 +491,22 @@ func (r *trayRuntime) openGUILockedForStartup(ctx context.Context, action string
 	return nil
 }
 func (r *trayRuntime) openPanel(ctx context.Context) error {
-	return r.openPanelAction(ctx, panelActionOpen)
+	return r.openPanelActionTrigger(ctx, panelActionOpen, "tray_menu")
 }
 
 func (r *trayRuntime) togglePanel(ctx context.Context) error {
-	return r.openPanelAction(ctx, panelActionToggle)
+	return r.openPanelActionTrigger(ctx, panelActionToggle, "hotkey")
 }
 
 func (r *trayRuntime) openPanelFiltered(ctx context.Context, favorites bool) error {
 	if favorites {
-		return r.openPanelAction(ctx, panelActionFavorites)
+		return r.openPanelActionTrigger(ctx, panelActionFavorites, "hotkey")
 	}
-	return r.openPanelAction(ctx, panelActionOpen)
+	return r.openPanelActionTrigger(ctx, panelActionOpen, "tray_menu")
 }
 
-func (r *trayRuntime) openPanelAction(ctx context.Context, action panelAction) (resultErr error) {
+func (r *trayRuntime) openPanelActionTrigger(ctx context.Context, action panelAction, trigger string) (resultErr error) {
+	startedAt := time.Now()
 	if runtime.GOOS == "windows" {
 		finish := observability.StartupPhase(r.ctx, "panel_request")
 		defer func() { finish(resultErr) }()
@@ -528,7 +534,7 @@ func (r *trayRuntime) openPanelAction(ctx context.Context, action panelAction) (
 	} else if flow.Required() {
 		return r.openGUILocked(ctx, "")
 	}
-	return activateQuickPanelWithLauncher(ctx, r.dir, r.socket, action, r.capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
+	return activateQuickPanelWithLauncher(ctx, r.dir, r.socket, action, trigger, startedAt, r.capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
 		r.panelLaunch.Lock()
 		defer r.panelLaunch.Unlock()
 		return launchDesktopRole(launchCtx, r.dir, r.socket, desktopprocess.QuickPanel)
@@ -536,14 +542,19 @@ func (r *trayRuntime) openPanelAction(ctx context.Context, action panelAction) (
 }
 
 func activateQuickPanel(ctx context.Context, dir, socket string, action panelAction, capture func() panelActivation) error {
-	return activateQuickPanelWithLauncher(ctx, dir, socket, action, capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
+	return activateQuickPanelWithTrigger(ctx, dir, socket, action, "cli", capture)
+}
+
+func activateQuickPanelWithTrigger(ctx context.Context, dir, socket string, action panelAction, trigger string, capture func() panelActivation) error {
+	return activateQuickPanelWithLauncher(ctx, dir, socket, action, trigger, time.Now(), capture, func(launchCtx context.Context) (desktopprocess.Info, error) {
 		return launchDesktopRole(launchCtx, dir, socket, desktopprocess.QuickPanel)
 	})
 }
 
-func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, action panelAction, capture func() panelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
+func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, action panelAction, trigger string, startedAt time.Time, capture func() panelActivation, launch func(context.Context) (desktopprocess.Info, error)) error {
 	var state roleStatus
-	if err := desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "status", nil, &state); err == nil && state.Visible {
+	statusErr := desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "status", nil, &state)
+	if statusErr == nil && state.Visible {
 		switch action {
 		case panelActionFavorites:
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "favorites", nil, nil)
@@ -556,6 +567,11 @@ func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, act
 			return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "focus", nil, nil)
 		}
 	}
+	warmth := "cold"
+	if statusErr == nil {
+		warmth = "warm"
+	}
+	captureStart := time.Now()
 	activation := panelActivation{Error: "target"}
 	if capture != nil {
 		activation = capture()
@@ -584,13 +600,22 @@ func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, act
 			activation = panelActivation{Error: "target"}
 		}
 	}
+	targetCaptureNs := time.Since(captureStart).Nanoseconds()
 	activation.Action = action
 	activation.Favorites = action == panelActionFavorites
+	activation.Trigger = trigger
+	activation.Warmth = warmth
+	activation.TargetCaptureNs = targetCaptureNs
+	launchStart := time.Now()
 	info, err := launch(ctx)
 	if err != nil {
 		return err
 	}
+	if warmth == "cold" {
+		activation.ProcessLaunchNs = time.Since(launchStart).Nanoseconds()
+	}
 	quickpanel.AllowForeground(info.PID)
+	activation.PreIPCNs = time.Since(startedAt).Nanoseconds()
 	return desktopprocess.Call(ctx, dir, desktopprocess.QuickPanel, "activate", activation, nil)
 }
 
@@ -711,7 +736,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 		_ = json.Unmarshal(raw, &action)
 		return nil, r.openGUIAction(ctx, action)
 	case "open-quick-panel":
-		return nil, r.openPanel(ctx)
+		return nil, r.openPanelActionTrigger(ctx, panelActionOpen, "main_window")
 	case "start-runtime":
 		endRequest := observability.StartupPhase(ctx, "start_runtime_request")
 		defer func() { endRequest(resultErr) }()

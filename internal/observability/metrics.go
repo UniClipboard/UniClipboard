@@ -61,6 +61,7 @@ func validRecord(r *engine.DiagnosticRecord) bool {
 
 type instruments struct {
 	startup            startupInstruments
+	quickPanel         quickPanelInstruments
 	syncCounts         map[string]metric.Int64Counter
 	syncTimes          map[string]metric.Float64Histogram
 	exposure           metric.Float64Counter
@@ -124,6 +125,9 @@ func (g *generation) initMetrics() error {
 		return err
 	}
 	if err := g.inst.startup.init(m); err != nil {
+		return err
+	}
+	if err := g.inst.quickPanel.init(m); err != nil {
 		return err
 	}
 	return g.initResourceMetrics()

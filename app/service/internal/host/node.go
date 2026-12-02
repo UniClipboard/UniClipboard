@@ -135,6 +135,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	n := &Node{peer: peer, cfg: o.Settings, dataDir: o.Dir, customNet: o.Transport != nil, serviceInfo: serviceInfo}
 	n.cloudRelay = newCloudRelayController(n, o.Dir, o.Settings)
 	obsOpts.Changed = func() { n.hub.emit(api.Event{Kind: "diagnostics"}) }
+	obsOpts.CLITemporary = serviceInfo().Mode == servicelifecycle.ModeCLITemporary
 	diagnostics := observability.New(obsOpts)
 	n.diagnostics = diagnostics
 	peer.Observe(diagnostics)

@@ -20,6 +20,7 @@
 <p>
   <a href="https://github.com/UniClipboard/UniClipboard/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/UniClipboard/UniClipboard?style=flat-square&color=E5B650&logo=github&label=Stars" /></a>
   <a href="LICENSE"><img alt="AGPL-3.0 License" src="https://img.shields.io/badge/License-AGPL--3.0-22c55e?style=flat-square" /></a>
+  <a href="https://awesomemygo.dev/apps/uniclipboard"><img alt="Listed on Awesome MyGo" src="https://awesomemygo.dev/badge.svg" /></a>
 </p>
 
 <p>

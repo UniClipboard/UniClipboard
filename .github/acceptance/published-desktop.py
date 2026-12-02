@@ -459,6 +459,17 @@ def exercise_window(program, cli, env, output):
                 except (subprocess.SubprocessError, json.JSONDecodeError):
                     pass
             windows_exit(program)
+            if platform.system() == "Darwin":
+                bundle_prefix = str(program.parents[2]) + "/"
+
+                def bundle_processes_exited():
+                    commands = run("ps", "-axww", "-o", "comm=", capture=True)
+                    return not any(
+                        command.strip().startswith(bundle_prefix)
+                        for command in commands.decode().splitlines()
+                    )
+
+                wait_for(bundle_processes_exited, "installed macOS bundle processes to exit")
 
 
 def exercise(item, output):

@@ -12,12 +12,14 @@ from joint_plan import API, PREFIX, REPO, GitHub, cli, desktop, release_assets  
 from package_channel import check_current, verify_asset  # noqa: E402
 
 
-def publish(gh, channel, output, manifest, files):
+UPLOAD_API = "https://uploads.github.com"
+
+
+def publish(gh, channel, output, manifest, files, upload=None):
     m = cli.read_json(manifest)
     check_current("stable", m)
     identity = cli.identity(m)
     tag = f"{channel}/v{identity}"
-    base = ["gh", "release", "--repo", REPO]
     files = [*files, manifest]
     assets = {file.name: file for file in files}
     if len(assets) != len(files):
@@ -40,28 +42,28 @@ def publish(gh, channel, output, manifest, files):
     ):
         raise ValueError("channel release tag points to another build")
     if release is None:
-        cli.run(
-            base
-            + [
-                "create",
-                tag,
-                "--target",
-                m["source_sha"],
-                "--draft",
-                "--prerelease",
-                "--latest=false",
-                "--title",
-                f"UniClipboard {channel} {identity}",
-                "--notes",
-                f"Package-manager assets for Desktop {identity}.",
-            ]
-        )
-        release = cli.find_github_release(
-            REPO, tag, lambda endpoint: gh.api("GET", "/" + endpoint)
+        release = gh.api(
+            "POST",
+            f"{PREFIX}/releases",
+            {
+                "tag_name": tag,
+                "target_commitish": m["source_sha"],
+                "name": f"UniClipboard {channel} {identity}",
+                "body": f"Package-manager assets for Desktop {identity}.",
+                "draft": True,
+                "prerelease": True,
+                "make_latest": "false",
+            },
         )
     release_endpoint = f"{PREFIX}/releases/{release['id']}"
     if release["draft"]:
-        stage(gh, base, tag, release_endpoint, release, assets)
+        stage(
+            gh,
+            upload or GitHub(UPLOAD_API),
+            release_endpoint,
+            release,
+            assets,
+        )
     published = gh.api("GET", f"{PREFIX}/releases/tags/{quote(tag, safe='')}")
     if (
         published["id"] != release["id"]
@@ -107,19 +109,27 @@ def publish(gh, channel, output, manifest, files):
     print(published["html_url"])
 
 
-def stage(gh, base, tag, endpoint, release, assets):
+def stage(gh, upload, endpoint, release, assets):
     remote_assets = {a["name"] for a in release["assets"]}
     if remote_assets - assets.keys():
         raise ValueError("unexpected channel release asset")
-    for name, file in assets.items():
+    for name, file in sorted(assets.items()):
         if name in remote_assets:
             verify_asset(release, name, cli.digest(file), file.stat().st_size)
         else:
-            cli.run(base + ["upload", tag, str(file)])
+            upload.api(
+                "POST",
+                f"{endpoint}/assets?name={quote(name)}",
+                upload=file,
+            )
     current = gh.api("GET", endpoint)
     for name, file in assets.items():
         verify_asset(current, name, cli.digest(file), file.stat().st_size)
-    cli.run(base + ["edit", tag, "--draft=false", "--latest=false"])
+    gh.api(
+        "PATCH",
+        endpoint,
+        {"draft": False, "prerelease": True, "make_latest": "false"},
+    )
 
 
 def main():

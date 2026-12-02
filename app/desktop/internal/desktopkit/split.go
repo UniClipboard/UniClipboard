@@ -855,18 +855,21 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 				Top((headerHeight - 28) / 2).Height(28).ZIndex(22).Children(toggle)
 		}
 		if p.Drawer != nil && drawerState.present {
+			inset := p.DrawerInset
 			dw := p.DrawerWidth
 			if dw <= 0 {
 				dw = 436
 			}
 			if w > 0 {
 				dw = min(dw, max(320, w*0.54))
+				if maxW := w - 2*inset; maxW > 0 {
+					dw = min(dw, maxW)
+				}
 			}
 			label := p.DrawerLabel
 			if label == "" {
 				label = "Detail"
 			}
-			inset := p.DrawerInset
 			drawer := ui.Column(c.Key("split-drawer")).Absolute().
 				Top(inset).Right(inset).Bottom(inset).Width(dw).ZIndex(25).
 				Background(k.Color("background-primary-default")).Clip().

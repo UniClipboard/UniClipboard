@@ -1,7 +1,7 @@
 # Case: External Go backend instance through the production Desktop
 # Mode: native
 # Purpose: Configure a runtime instance and pair through an external Go backend with Tailcat disabled.
-# Steps: Seed a digest-verified loopback fixture installation, create and enable an instance through Plugins, restart, approve cross-instance pairing in the invitation, and verify sync policy and exact bidirectional content.
+# Steps: Seed a digest-verified loopback fixture installation, create and enable an instance through Plugins, restart, approve cross-instance pairing in the invitation, return to History, and verify sync policy and exact bidirectional content.
 # Expected: Implementation and instance identities stay separate; the visible instance policy affects real transfers; both sides explicitly approve; per-backend results remain inspectable.
 # Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, production transport claims for the loopback fixture, or approval inferred from device trust.
 
@@ -57,8 +57,9 @@ screenshot external-approval
 ui-click button 接受
 assert-paired
 ui-absent dialog 添加设备
-ui-wait button 历史
-ui-click button 历史
+ui-wait button 返回
+ui-click button 返回
+ui-wait navigation 资料库
 external-roundtrip
 ui-wait listItem external-desktop-to-peer
 ui-click listItem external-desktop-to-peer

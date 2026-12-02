@@ -1,8 +1,8 @@
 # Case: Sidebar navigation paint, selection and scrollbar clearance
 # Mode: view
 # Purpose: Verify keyboard focus, navigation, and the unified single-column sidebar.
-# Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each fixed footer workspace (Devices, Plugins, Settings) and return to History via Back; change a peer connection state; select a peer and open Device Management from the Devices heading.
-# Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; symmetric 12-DIP leading margin and 12-DIP trailing scrollbar gutter; fixed single-line workspace footer (Devices, Plugins, Settings) with stable bounds during scrolling; correct Devices, Plugins and Settings destinations; leading device and trailing status icons; stable row bounds; working device filter and heading action.
+# Steps: Tab to All Items and All Tags in both color schemes at 1× and 2× scale; hover a tag; select tag/all; scroll overflowing devices; activate each fixed footer workspace (Devices, Plugins, Settings) and return to History with the top-band Back button and Escape; change a peer connection state; select a peer and open Device Management from the Devices heading.
+# Expected: Both focus rings appear on all four edges inside their controls; distinct hover and selection; symmetric 12-DIP leading margin and 12-DIP trailing scrollbar gutter; fixed single-line workspace footer (Devices, Plugins, Settings) with stable bounds during scrolling; correct Devices, Plugins and Settings destinations; a Back button with a visible Esc hint in the sidebar top band, clear of native caption controls; leading device and trailing status icons; stable row bounds; working device filter and heading action.
 # Forbidden: An overflowing or clipped focus ring, fake state, a scrollbar over counts, hidden native controls, or native OS acceptance claims.
 
 acceptance desktopui sidebar-navigation

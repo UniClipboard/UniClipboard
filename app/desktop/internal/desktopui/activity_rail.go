@@ -69,8 +69,27 @@ func (d *viewState) switchWorkspace(target string) {
 		d.openPluginSettings("")
 	case "settings":
 		d.page = "settings"
-		if d.settings.Value == "" || d.settings.Value == "plugins" || d.settings.Value == "back" {
+		if d.settings.Value == "" || d.settings.Value == "plugins" {
 			d.settings.Value = "general"
+		}
+	}
+}
+
+func (d *viewState) returnToHistory() {
+	d.switchWorkspace("history")
+	if d.compact {
+		d.sidebarHidden = true
+	}
+}
+
+func (d *viewState) workspaceBackButton(c *ui.Context, k desktopkit.Kit) func() {
+	return func() {
+		if k.ToolbarQuietButton(c.Key("workspace-back"), d.tr("返回"), desktopkit.ToolbarQuietButtonProps{
+			Icon:         desktopkit.IconBack,
+			ShortcutHint: "Esc",
+			Tooltip:      d.tr("返回历史") + " (Esc)",
+		}).Clicked() {
+			d.returnToHistory()
 		}
 	}
 }
@@ -125,13 +144,6 @@ func (d *viewState) handleWorkspaceNav(st *desktopkit.NavState, prev string) boo
 		return false
 	}
 	switch {
-	case st.Value == "back":
-		st.Value = prev
-		d.switchWorkspace("history")
-		if d.compact {
-			d.sidebarHidden = true
-		}
-		return true
 	case strings.HasPrefix(st.Value, "workspace:"):
 		target := strings.TrimPrefix(st.Value, "workspace:")
 		st.Value = prev
@@ -203,12 +215,6 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 	}
 	sections := []desktopkit.SidebarNavSection{
 		{
-			ID: "back",
-			Items: []desktopkit.SidebarNavItem{
-				{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
-			},
-		},
-		{
 			ID:    "plugins-main",
 			Title: d.tr("插件"),
 			Items: []desktopkit.SidebarNavItem{
@@ -239,6 +245,7 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换侧栏"),
+		SidebarHeader:          d.workspaceBackButton(c, k),
 		Sidebar: func() {
 			prev := d.pluginsNav.Value
 			k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
@@ -328,12 +335,6 @@ func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, singlePane b
 	}
 
 	sections := []desktopkit.SidebarNavSection{
-		{
-			ID: "back",
-			Items: []desktopkit.SidebarNavItem{
-				{ID: "back", Label: d.tr("返回历史"), Icon: desktopkit.IconBack},
-			},
-		},
 		{
 			ID:    "devices-overview",
 			Title: d.tr("设备管理"),

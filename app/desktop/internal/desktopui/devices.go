@@ -964,7 +964,7 @@ func (d *viewState) devicesBack(singlePane bool) {
 		d.deviceDetailOpen = false
 		return
 	}
-	d.page, d.renaming, d.deviceDetailOpen = "history", false, false
+	d.returnToHistory()
 }
 
 // devicesPage renders the full-window Device Management overview with a
@@ -1029,6 +1029,7 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换侧栏"),
+		SidebarHeader:          d.workspaceBackButton(c, k),
 		SidebarBadge:           sidebarBadge,
 		DetailOpen:             &d.deviceDetailOpen,
 		BackLabel:              d.tr("设备"),

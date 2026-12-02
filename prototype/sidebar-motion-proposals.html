@@ -1,0 +1,814 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-speed="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sidebar 出现与消失动效设计 — 4 套交互原型 — UniClipboard</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    --speed: 1; /* 1 = normal, 2.85 = 0.35x slow-mo */
+
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.92);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e4e6ec;
+
+    /* BoardUI v2 + Cohesive L-Frame Light */
+    --bg-chrome: #efeff2;
+    --bg-sidebar: #f7f7f7;
+    --bg-float: #ffffff;
+    --bg-workspace: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: rgba(10, 10, 14, 0.055);
+    --bg-input: #ffffff;
+
+    --border-sep: #e4e4e8;
+    --border-soft: #ebebee;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+    --ok-fg: #5ea500;
+    --danger-fg: #e7000b;
+
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+
+    --shadow-win: 0 22px 54px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.09);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-float: 0 18px 44px -8px rgba(15, 23, 42, 0.2), 0 4px 14px -2px rgba(15, 23, 42, 0.08), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-edge: 12px 0 30px -6px rgba(15, 23, 42, 0.16);
+    --scrim-light: rgba(15, 23, 42, 0.10);
+    --scrim-subtle: rgba(15, 23, 42, 0.05);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-chrome: #101012;
+    --bg-sidebar: #171717;
+    --bg-float: #1b1b1f;
+    --bg-workspace: #121212;
+    --bg-card-subtle: #18181b;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.06);
+    --bg-input: #1c1c20;
+
+    --border-sep: #26262a;
+    --border-soft: #222226;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+    --ok-fg: #bbf451;
+    --danger-fg: #ff6467;
+
+    --shadow-win: 0 26px 64px -14px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --shadow-nav: none;
+    --shadow-float: 0 22px 54px -6px rgba(0, 0, 0, 0.72), 0 0 0 1px rgba(255, 255, 255, 0.1);
+    --shadow-edge: 14px 0 36px rgba(0, 0, 0, 0.56);
+    --scrim-light: rgba(0, 0, 0, 0.30);
+    --scrim-subtle: rgba(0, 0, 0, 0.14);
+  }
+
+  [data-speed="slow"] { --speed: 2.85; }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Workbench Bar */
+  .wb-bar {
+    position: sticky; top: 0; z-index: 60;
+    background: var(--bar-bg); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+    padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .wb-brand { display: flex; align-items: center; gap: 10px; }
+  .wb-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .wb-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .wb-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .seg { display: flex; gap: 3px; background: var(--bar-pill); padding: 3px; border-radius: 9px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--bar-muted); font-family: inherit;
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: .14s;
+  }
+  .seg button:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .seg button.active {
+    background: var(--bg-workspace); color: var(--bar-text); font-weight: 650;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .wb-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 550; padding: 5px 11px; border-radius: 7px; cursor: pointer;
+    font-family: inherit; transition: .14s;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.primary { background: var(--accent-500); border-color: var(--accent-500); color: #fff; }
+  .ctrl-btn.primary:hover { background: var(--accent-600); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); }
+
+  /* Grid */
+  .stage { max-width: 1440px; margin: 20px auto 40px; padding: 0 20px; }
+  .grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+  .grid.single-focus { grid-template-columns: 1fr; max-width: 900px; margin: 0 auto; }
+  @media (max-width: 1120px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--bar-bg); border: 1px solid var(--bar-border);
+    border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card.hidden { display: none; }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .kicker {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: var(--bar-pill); color: var(--bar-muted); margin-bottom: 5px;
+  }
+  .kicker.rec { background: var(--accent-100); color: var(--accent-600); }
+  .card-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--bar-text); }
+  .card-desc { margin: 3px 0 0; font-size: 12.5px; color: var(--bar-muted); line-height: 1.5; }
+  .card-actions { display: flex; gap: 6px; flex-shrink: 0; }
+
+  .spec-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+  .spec-pill {
+    font-size: 11px; font-family: var(--font-mono); padding: 2px 7px; border-radius: 6px;
+    background: var(--bar-pill); color: var(--bar-muted);
+  }
+  .spec-pill b { color: var(--bar-text); font-weight: 600; }
+
+  /* App Window */
+  .win {
+    position: relative;
+    height: 440px;
+    border-radius: 13px;
+    background: var(--bg-workspace);
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+  .grid.single-focus .win { height: 540px; }
+
+  /* Unified Top Chrome Bar (Solution A) */
+  .topbar {
+    height: 44px; padding: 0 12px 0 14px; flex-shrink: 0;
+    background: var(--bg-chrome);
+    border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    z-index: 40; position: relative;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; }
+  .tl { display: flex; gap: 7px; }
+  .tl span { width: 11px; height: 11px; border-radius: 50%; }
+  .tl .r { background: #ff5f57; }
+  .tl .y { background: #febc2e; }
+  .tl .g { background: #28c840; }
+
+  .icon-btn {
+    width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; display: grid; place-items: center;
+    transition: background .12s, color .12s;
+  }
+  .icon-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .icon-btn.active { background: var(--accent-50); color: var(--accent-600); }
+  .icon-btn svg { width: 16px; height: 16px; }
+
+  .tb-title { font-size: 13.5px; font-weight: 650; }
+  .search-pill {
+    height: 28px; width: 210px; padding: 0 10px; border-radius: 7px;
+    background: var(--bg-input); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-tertiary);
+  }
+
+  /* Body below Topbar */
+  .body {
+    position: relative; flex: 1; min-height: 0; display: flex; overflow: hidden;
+  }
+
+  /* Persistent 56px Activity Rail */
+  .rail {
+    width: 56px; flex-shrink: 0; position: relative; z-index: 30;
+    background: var(--bg-chrome);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 8px 0 10px; gap: 5px;
+  }
+  .rail-btn {
+    position: relative; width: 42px; height: 40px; border-radius: 9px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn.active {
+    background: var(--bg-nav-selected); color: var(--accent-600);
+    border-color: var(--border-soft); box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.active { border-color: transparent; }
+  .rail-btn.active::before {
+    content: ""; position: absolute; left: -5px; top: 10px; bottom: 10px; width: 2.5px;
+    border-radius: 1.5px; background: var(--accent-500);
+  }
+  .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn span { font-size: 9.5px; font-weight: 600; line-height: 1; }
+  .r-badge {
+    position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3.5px;
+    border-radius: 9px; font-size: 9px; font-weight: 700; color: #fff; background: var(--danger-fg);
+    display: grid; place-items: center;
+  }
+
+  /* Main Content (List + Detail) */
+  .content {
+    flex: 1; min-width: 0; display: flex; background: var(--bg-workspace);
+    position: relative; z-index: 1;
+  }
+  .list-col {
+    width: 230px; flex-shrink: 0; border-right: 1px solid var(--border-sep);
+    padding: 10px; display: flex; flex-direction: column; gap: 6px; overflow: hidden;
+  }
+  .list-item {
+    padding: 9px 10px; border-radius: 9px; border: 1px solid transparent;
+  }
+  .list-item.active { background: var(--accent-50); border-color: var(--accent-100); }
+  .list-t { font-size: 12.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .list-m { font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
+  .detail-col {
+    flex: 1; min-width: 0; padding: 16px; display: flex; flex-direction: column; gap: 10px; overflow: hidden;
+  }
+  .code-box {
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep); border-radius: 10px;
+    padding: 12px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.6;
+    color: var(--text-primary);
+  }
+
+  /* Shared Sidebar Content */
+  .sb-inner {
+    width: 204px; height: 100%; padding: 10px 8px;
+    display: flex; flex-direction: column; gap: 12px; overflow-y: auto;
+  }
+  .sb-head-row {
+    display: flex; align-items: center; justify-content: space-between; padding: 0 6px 4px;
+    border-bottom: 1px solid var(--border-sep); margin-bottom: -4px;
+  }
+  .sb-head-t { font-size: 12px; font-weight: 650; color: var(--text-primary); }
+  .pin-btn {
+    border: 1px solid var(--border-sep); background: var(--bg-workspace); color: var(--text-secondary);
+    font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 6px; cursor: pointer; font-family: inherit;
+  }
+  .pin-btn:hover { color: var(--text-primary); }
+  .pin-btn.pinned { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); }
+
+  .sec-t { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); padding: 0 8px 3px; }
+  .nav-row {
+    height: 29px; padding: 0 8px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--text-primary); font-size: 12.5px;
+    display: flex; align-items: center; gap: 7px; width: 100%; cursor: pointer; font-family: inherit;
+  }
+  .nav-row:hover { background: var(--bg-nav-hover); }
+  .nav-row.active {
+    background: var(--bg-nav-selected); border-color: var(--border-soft);
+    box-shadow: var(--shadow-nav); font-weight: 550;
+  }
+  [data-theme="dark"] .nav-row.active { border-color: transparent; }
+  .nav-row .cnt { margin-left: auto; font-size: 11px; color: var(--text-secondary); }
+  .sw { width: 7.5px; height: 7.5px; border-radius: 50%; flex-shrink: 0; }
+
+  /* =====================================================================
+     PROPOSAL 1: Floating Inset Card (Arc / Linear / macOS Sequoia)
+     - 8px inset all around, 12px radius, crisp multi-layer shadow
+     - Content NEVER scales or blurs; ultra-light 10% scrim
+     - Enter: 210ms spring-out (translateX -16px + scale 0.97 -> 1 + opacity)
+     - Exit:  140ms snappy fade-back (translateX -10px + scale 0.98 + opacity 0)
+     ===================================================================== */
+  .p1-scrim {
+    position: absolute; inset: 0 0 0 56px; z-index: 18;
+    background: var(--scrim-light);
+    opacity: 0; pointer-events: none;
+    transition: opacity calc(160ms * var(--speed)) ease;
+  }
+  .win.open .p1-scrim { opacity: 1; pointer-events: auto; }
+
+  .p1-drawer {
+    position: absolute; left: 64px; top: 8px; bottom: 8px; width: 208px; z-index: 22;
+    background: var(--bg-float);
+    border-radius: 12px;
+    box-shadow: var(--shadow-float);
+    transform-origin: left center;
+    transform: translateX(-16px) scale(0.97);
+    opacity: 0; pointer-events: none;
+    transition:
+      transform calc(140ms * var(--speed)) cubic-bezier(0.4, 0, 1, 1),
+      opacity calc(130ms * var(--speed)) ease;
+  }
+  .win.open .p1-drawer {
+    transform: translateX(0) scale(1);
+    opacity: 1; pointer-events: auto;
+    transition:
+      transform calc(220ms * var(--speed)) cubic-bezier(0.16, 1, 0.3, 1),
+      opacity calc(170ms * var(--speed)) ease-out;
+  }
+
+  /* =====================================================================
+     PROPOSAL 2: Crisp Edge Slide (Finder / Apple Notes / VS Code)
+     - Physically slides out from BEHIND the docked 56px Rail (clipped at rail edge)
+     - Zero scale distortion, zero heavy scrim, razor-sharp text
+     - Enter: 220ms cubic-bezier(0.2, 0.9, 0.2, 1)
+     - Exit:  170ms cubic-bezier(0.4, 0, 1, 1)
+     ===================================================================== */
+  .p2-clip {
+    position: absolute; inset: 0 0 0 56px; z-index: 20;
+    overflow: hidden; pointer-events: none;
+  }
+  .p2-scrim {
+    position: absolute; inset: 0;
+    background: var(--scrim-subtle);
+    opacity: 0; pointer-events: none;
+    transition: opacity calc(180ms * var(--speed)) ease;
+  }
+  .win.open .p2-scrim { opacity: 1; pointer-events: auto; }
+
+  .p2-drawer {
+    position: absolute; left: 0; top: 0; bottom: 0; width: 204px;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    box-shadow: var(--shadow-edge);
+    transform: translateX(-104%);
+    pointer-events: none;
+    transition: transform calc(170ms * var(--speed)) cubic-bezier(0.4, 0, 1, 1);
+  }
+  .win.open .p2-drawer {
+    transform: translateX(0);
+    pointer-events: auto;
+    transition: transform calc(230ms * var(--speed)) cubic-bezier(0.2, 0.9, 0.2, 1);
+  }
+
+  /* =====================================================================
+     PROPOSAL 3: Hover Peek + Pin-to-Dock (Notion / Arc / Warp)
+     - Hovering the 56px rail gently peeks a floating rounded sidebar card!
+     - Leaving hides it automatically — ZERO clicks needed to browse tags!
+     - Clicking "固定" (Pin) smoothly docks it inline pushing content!
+     ===================================================================== */
+  .p3-dock-slot {
+    width: 0; flex-shrink: 0; overflow: hidden;
+    background: var(--bg-sidebar);
+    border-right: 0 solid var(--border-sep);
+    transition: width calc(220ms * var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .win.pinned .p3-dock-slot {
+    width: 204px; border-right-width: 1px;
+  }
+  .p3-peek {
+    position: absolute; left: 64px; top: 10px; bottom: 10px; width: 206px; z-index: 24;
+    background: var(--bg-float);
+    border-radius: 12px;
+    box-shadow: var(--shadow-float);
+    transform: translateX(-12px) scale(0.985);
+    opacity: 0; pointer-events: none;
+    transition:
+      transform calc(150ms * var(--speed)) ease-in,
+      opacity calc(140ms * var(--speed)) ease-in;
+  }
+  .win.peeking:not(.pinned) .p3-peek {
+    transform: translateX(0) scale(1);
+    opacity: 1; pointer-events: auto;
+    transition:
+      transform calc(190ms * var(--speed)) cubic-bezier(0.16, 1, 0.3, 1),
+      opacity calc(150ms * var(--speed)) ease-out;
+  }
+  .peek-hint {
+    position: absolute; left: 66px; bottom: 12px; z-index: 15;
+    font-size: 11px; font-weight: 600; padding: 4px 9px; border-radius: 999px;
+    background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-100);
+    pointer-events: none; transition: opacity .2s;
+  }
+  .win.peeking .peek-hint, .win.pinned .peek-hint { opacity: 0; }
+
+  /* =====================================================================
+     PROPOSAL 4: Split Push & Smooth Reveal (Apple Mail / Things 3 / Bear)
+     - Never covers the list! Pushes content smoothly to the right
+     - Inner rows slide + fade in sync with width (zero harsh clipping)
+     ===================================================================== */
+  .p4-drawer {
+    width: 0; flex-shrink: 0; overflow: hidden;
+    background: var(--bg-sidebar);
+    border-right: 0 solid var(--border-sep);
+    transition: width calc(220ms * var(--speed)) cubic-bezier(0.4, 0, 0.2, 1);
+  }
+  .win.open .p4-drawer {
+    width: 204px; border-right-width: 1px;
+    transition: width calc(250ms * var(--speed)) cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .p4-drawer .sb-inner {
+    transform: translateX(-18px); opacity: 0;
+    transition:
+      transform calc(180ms * var(--speed)) ease-in,
+      opacity calc(130ms * var(--speed)) ease-in;
+  }
+  .win.open .p4-drawer .sb-inner {
+    transform: translateX(0); opacity: 1;
+    transition:
+      transform calc(240ms * var(--speed)) cubic-bezier(0.22, 1, 0.36, 1),
+      opacity calc(180ms * var(--speed)) ease-out calc(40ms * var(--speed));
+  }
+</style>
+</head>
+<body>
+
+<header class="wb-bar">
+  <div class="wb-brand">
+    <span class="wb-badge">动效专项 · 4 套方案</span>
+    <div>
+      <div class="wb-title">Sidebar 出现与消失动效重设计（窄屏 820px & 宽屏折叠）</div>
+      <div class="wb-sub">点击「全部演示」或各卡片左上角折叠按钮对比手感；可开启「0.35× 慢放」细看曲线与阴影</div>
+    </div>
+  </div>
+  <div class="seg" id="viewSeg">
+    <button class="active" data-mode="all">四方案同屏</button>
+    <button data-mode="1">方案 1</button>
+    <button data-mode="2">方案 2</button>
+    <button data-mode="3">方案 3</button>
+    <button data-mode="4">方案 4</button>
+  </div>
+  <div class="wb-controls">
+    <button class="ctrl-btn primary" id="btnToggleAll">全部展开 / 收起</button>
+    <button class="ctrl-btn" id="btnSlow">0.35× 慢放：关</button>
+    <button class="ctrl-btn" id="btnTheme">深色模式</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="grid" id="grid">
+
+    <!-- ==================== PROPOSAL 1 ==================== -->
+    <article class="card" data-p="1">
+      <div class="card-head">
+        <div>
+          <span class="kicker rec">方案 1 · 推荐 / Arc · Linear · macOS Sequoia 风格</span>
+          <h2 class="card-title">悬浮圆角卡片（Floating Inset Card）</h2>
+          <p class="card-desc">侧栏以四边留 8px 间距的 <strong>12px 圆角浮卡</strong>从导轨右侧轻盈弹现（轻微左滑 16px + 微缩 0.97→1）；<strong>右侧列表完全静止不缩放</strong>，文字全程锐利无模糊。</p>
+        </div>
+        <div class="card-actions">
+          <button class="ctrl-btn" onclick="toggleP(1)">切换</button>
+          <button class="ctrl-btn" data-focus="1">放大</button>
+        </div>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">入场 <b>220ms</b> spring-out</span>
+        <span class="spec-pill">退场 <b>140ms</b> snappy</span>
+        <span class="spec-pill">内容区 <b>静止不缩放</b></span>
+        <span class="spec-pill">遮罩 <b>10% 极淡</b></span>
+      </div>
+
+      <div class="win" id="win-1">
+        <div class="topbar">
+          <div class="tb-left">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" id="btn-1" onclick="toggleP(1)" title="展开/收起侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+            <span class="tb-title">全部 <span style="font-weight:400;color:var(--text-secondary);font-size:12px;">22</span></span>
+          </div>
+          <div class="search-pill"><span>⌕</span><span>搜索或筛选…</span></div>
+        </div>
+        <div class="body">
+          <nav class="rail" data-rail="1"></nav>
+          <div class="p1-scrim" onclick="toggleP(1, false)"></div>
+          <aside class="p1-drawer" data-sb="1"></aside>
+          <section class="content" data-content="1"></section>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL 2 ==================== -->
+    <article class="card" data-p="2">
+      <div class="card-head">
+        <div>
+          <span class="kicker rec">方案 2 · 推荐 / Finder · Apple Notes · VS Code 风格</span>
+          <h2 class="card-title">纯粹物理拉屉（Crisp Edge Slide）</h2>
+          <p class="card-desc">像真实物理抽屉一样<strong>从 56px 导轨槽背后水平滑出/推回</strong>（`translateX(-100% → 0)`），<strong>零缩放、零透明度发虚、零大面积变暗</strong>，干脆克制，最具原生桌面质感。</p>
+        </div>
+        <div class="card-actions">
+          <button class="ctrl-btn" onclick="toggleP(2)">切换</button>
+          <button class="ctrl-btn" data-focus="2">放大</button>
+        </div>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">入场 <b>230ms</b> decel</span>
+        <span class="spec-pill">退场 <b>170ms</b> accel</span>
+        <span class="spec-pill">形态 <b>物理裁切滑出</b></span>
+        <span class="spec-pill">遮罩 <b>5% 极轻</b></span>
+      </div>
+
+      <div class="win" id="win-2">
+        <div class="topbar">
+          <div class="tb-left">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" id="btn-2" onclick="toggleP(2)" title="展开/收起侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+            <span class="tb-title">全部 <span style="font-weight:400;color:var(--text-secondary);font-size:12px;">22</span></span>
+          </div>
+          <div class="search-pill"><span>⌕</span><span>搜索或筛选…</span></div>
+        </div>
+        <div class="body">
+          <nav class="rail" data-rail="2"></nav>
+          <div class="p2-clip">
+            <div class="p2-scrim" onclick="toggleP(2, false)"></div>
+            <aside class="p2-drawer" data-sb="2"></aside>
+          </div>
+          <section class="content" data-content="2"></section>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL 3 ==================== -->
+    <article class="card" data-p="3">
+      <div class="card-head">
+        <div>
+          <span class="kicker rec">方案 3 · 效率最优 / Notion · Arc · Warp 风格</span>
+          <h2 class="card-title">导轨悬停浮现 + 一键固定（Hover Peek + Pin）</h2>
+          <p class="card-desc">鼠标<strong>悬停到左侧导轨</strong>时，侧栏自动以悬浮圆角卡轻盈浮现（无需点击按钮！）；移走自动消失；点击卡片内 <code>📌 固定</code> 或顶栏按钮即可落位常驻。</p>
+        </div>
+        <div class="card-actions">
+          <button class="ctrl-btn" onclick="togglePin3()">固定 / 取消固定</button>
+          <button class="ctrl-btn" data-focus="3">放大</button>
+        </div>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">触发 <b>悬停导轨即显</b></span>
+        <span class="spec-pill">入场 <b>190ms</b> float</span>
+        <span class="spec-pill">退场 <b>移出自动收起</b></span>
+        <span class="spec-pill">支持 <b>一键固定常驻</b></span>
+      </div>
+
+      <div class="win" id="win-3">
+        <div class="topbar">
+          <div class="tb-left">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" id="btn-3" onclick="togglePin3()" title="固定/取消固定侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+            <span class="tb-title">全部 <span style="font-weight:400;color:var(--text-secondary);font-size:12px;">22</span></span>
+          </div>
+          <div class="search-pill"><span>⌕</span><span>搜索或筛选…</span></div>
+        </div>
+        <div class="body">
+          <nav class="rail" id="rail-3" data-rail="3"></nav>
+          <aside class="p3-dock-slot" data-sb="3-dock"></aside>
+          <aside class="p3-peek" id="peek-3" data-sb="3-peek"></aside>
+          <div class="peek-hint">← 鼠标移到左侧导轨试试悬停浮现</div>
+          <section class="content" data-content="3"></section>
+        </div>
+      </div>
+    </article>
+
+    <!-- ==================== PROPOSAL 4 ==================== -->
+    <article class="card" data-p="4">
+      <div class="card-head">
+        <div>
+          <span class="kicker">方案 4 · Apple Mail · Things 3 · Bear 风格</span>
+          <h2 class="card-title">同平面推挤揭示（Split Push & Smooth Reveal）</h2>
+          <p class="card-desc">侧栏与主内容始终在同一平面（<strong>永不遮盖列表文字</strong>），展开时平滑推动右侧让位，同时内部条目配合 `translateX(-18px → 0)` 与柔和淡入，消除生硬截断感。</p>
+        </div>
+        <div class="card-actions">
+          <button class="ctrl-btn" onclick="toggleP(4)">切换</button>
+          <button class="ctrl-btn" data-focus="4">放大</button>
+        </div>
+      </div>
+      <div class="spec-pills">
+        <span class="spec-pill">入场 <b>250ms</b> push+reveal</span>
+        <span class="spec-pill">退场 <b>220ms</b> smooth</span>
+        <span class="spec-pill">列表 <b>永不被遮挡</b></span>
+        <span class="spec-pill">宽窄屏 <b>动效完全统一</b></span>
+      </div>
+
+      <div class="win" id="win-4">
+        <div class="topbar">
+          <div class="tb-left">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" id="btn-4" onclick="toggleP(4)" title="展开/收起侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+            <span class="tb-title">全部 <span style="font-weight:400;color:var(--text-secondary);font-size:12px;">22</span></span>
+          </div>
+          <div class="search-pill"><span>⌕</span><span>搜索或筛选…</span></div>
+        </div>
+        <div class="body">
+          <nav class="rail" data-rail="4"></nav>
+          <aside class="p4-drawer" data-sb="4"></aside>
+          <section class="content" data-content="4"></section>
+        </div>
+      </div>
+    </article>
+
+  </section>
+</main>
+
+<script>
+const railMarkup = (id) => `
+  <button class="rail-btn active" onclick="${id === 3 ? 'togglePin3()' : `toggleP(${id})`}" title="历史（再点切换侧栏）">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+    <span>历史</span>
+  </button>
+  <button class="rail-btn" title="设备">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+    <span>设备</span>
+    <span class="r-badge">2</span>
+  </button>
+  <button class="rail-btn" title="插件">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+    <span>插件</span>
+  </button>
+  <div style="flex:1;"></div>
+  <button class="rail-btn" title="设置">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg>
+    <span>设置</span>
+  </button>
+`;
+
+const sbMarkup = (withPin, pinned) => `
+  <div class="sb-inner">
+    ${withPin ? `
+      <div class="sb-head-row">
+        <span class="sb-head-t">资料库</span>
+        <button class="pin-btn ${pinned ? 'pinned' : ''}" onclick="togglePin3()">${pinned ? '已固定' : '📌 固定'}</button>
+      </div>
+    ` : ''}
+    <div>
+      <button class="nav-row active">全部项目<span class="cnt">22</span></button>
+      <button class="nav-row">已收藏<span class="cnt">1</span></button>
+    </div>
+    <div>
+      <div class="sec-t">标签</div>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-blue)"></span>工作<span class="cnt">3</span></button>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-purple)"></span>设计<span class="cnt">2</span></button>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-green)"></span>开发<span class="cnt">2</span></button>
+    </div>
+    <div>
+      <div class="sec-t">设备</div>
+      <button class="nav-row">工作电脑<span class="cnt" style="color:var(--ok-fg);">✓</span></button>
+      <button class="nav-row">Linux 工作站<span class="cnt" style="color:var(--ok-fg);">✓</span></button>
+      <button class="nav-row">我的手机<span class="cnt">—</span></button>
+    </div>
+  </div>
+`;
+
+const contentMarkup = `
+  <div class="list-col">
+    <div class="list-item active"><div class="list-t">周一产品讨论</div><div class="list-m">Notion · 本机 · 10:42</div></div>
+    <div class="list-item"><div class="list-t">HTTP 服务示例</div><div class="list-m">VS Code · Linux 工作站</div></div>
+    <div class="list-item"><div class="list-t">UniClipboard</div><div class="list-m">Chrome · 工作电脑</div></div>
+    <div class="list-item"><div class="list-t">桌面布局.png</div><div class="list-m">Figma · 我的手机</div></div>
+    <div class="list-item"><div class="list-t">设计交付 · 3 个文件</div><div class="list-m">访达 · 工作电脑</div></div>
+  </div>
+  <div class="detail-col">
+    <div style="font-size:13.5px;font-weight:650;">周一产品讨论</div>
+    <div class="code-box">1. 确认桌面端布局与导航。
+2. 核对设备连接状态。
+3. 整理本周设计评审记录。
+
+下次评审：周三 14:00。</div>
+    <div style="font-size:11.5px;color:var(--text-secondary);">来自 本机 · 96 个字符 · 已同步至 2 台设备</div>
+  </div>
+`;
+
+[1, 2, 3, 4].forEach(id => {
+  document.querySelector(`[data-rail="${id}"]`).innerHTML = railMarkup(id);
+  document.querySelector(`[data-content="${id}"]`).innerHTML = contentMarkup;
+});
+document.querySelector('[data-sb="1"]').innerHTML = sbMarkup(false, false);
+document.querySelector('[data-sb="2"]').innerHTML = sbMarkup(false, false);
+document.querySelector('[data-sb="3-dock"]').innerHTML = sbMarkup(true, true);
+document.querySelector('[data-sb="3-peek"]').innerHTML = sbMarkup(true, false);
+document.querySelector('[data-sb="4"]').innerHTML = sbMarkup(false, false);
+
+function toggleP(id, force) {
+  const win = document.getElementById('win-' + id);
+  const next = force !== undefined ? force : !win.classList.contains('open');
+  win.classList.toggle('open', next);
+  document.getElementById('btn-' + id).classList.toggle('active', next);
+}
+
+// Proposal 3: Hover Peek + Pin logic
+let peekTimer = null;
+const win3 = document.getElementById('win-3');
+const rail3 = document.getElementById('rail-3');
+const peek3 = document.getElementById('peek-3');
+
+function startPeek() {
+  clearTimeout(peekTimer);
+  if (!win3.classList.contains('pinned')) win3.classList.add('peeking');
+}
+function stopPeek() {
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => win3.classList.remove('peeking'), 160);
+}
+rail3.addEventListener('mouseenter', startPeek);
+rail3.addEventListener('mouseleave', stopPeek);
+peek3.addEventListener('mouseenter', startPeek);
+peek3.addEventListener('mouseleave', stopPeek);
+
+function togglePin3(force) {
+  const next = force !== undefined ? force : !win3.classList.contains('pinned');
+  win3.classList.toggle('pinned', next);
+  win3.classList.remove('peeking');
+  document.getElementById('btn-3').classList.toggle('active', next);
+}
+
+// Master toggle all
+let allOpen = false;
+document.getElementById('btnToggleAll').onclick = () => {
+  allOpen = !allOpen;
+  toggleP(1, allOpen);
+  toggleP(2, allOpen);
+  win3.classList.toggle('peeking', allOpen && !win3.classList.contains('pinned'));
+  toggleP(4, allOpen);
+};
+
+// Slow-mo toggle
+let slow = false;
+document.getElementById('btnSlow').onclick = () => {
+  slow = !slow;
+  document.documentElement.setAttribute('data-speed', slow ? 'slow' : '1');
+  const btn = document.getElementById('btnSlow');
+  btn.classList.toggle('on', slow);
+  btn.textContent = '0.35× 慢放：' + (slow ? '开' : '关');
+};
+
+// Theme toggle
+document.getElementById('btnTheme').onclick = () => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') !== 'dark';
+  html.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('btnTheme').textContent = dark ? '浅色模式' : '深色模式';
+};
+
+// Focus / Grid view switching
+function setMode(mode) {
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  const grid = document.getElementById('grid');
+  grid.classList.toggle('single-focus', mode !== 'all');
+  document.querySelectorAll('.card').forEach(c => {
+    const match = mode === 'all' || c.dataset.p === mode;
+    c.classList.toggle('hidden', !match);
+    const fb = c.querySelector('[data-focus]');
+    fb.textContent = mode === 'all' ? '放大' : '返回四宫格';
+  });
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll('[data-focus]').forEach(b => {
+  b.onclick = () => {
+    const grid = document.getElementById('grid');
+    setMode(grid.classList.contains('single-focus') ? 'all' : b.dataset.focus);
+  };
+});
+</script>
+</body>
+</html>

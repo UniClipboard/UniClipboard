@@ -85,7 +85,7 @@ func queryHyprlandCursorPosFromSocket(sockPath string) (Point, bool) {
 	if err != nil {
 		return Point{}, false
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetDeadline(time.Now().Add(hyprlandIPCTimeout))
 	if _, err := io.WriteString(conn, "cursorpos"); err != nil {
 		return Point{}, false

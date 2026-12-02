@@ -28,6 +28,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 	"github.com/uniclipboard/unic/internal/session"
+	"github.com/uniclipboard/unic/internal/tcnet"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -96,12 +97,12 @@ type Node struct {
 // Open creates the engine for the state directory. It does not touch the
 // network; Start does.
 func Open(ctx context.Context, o Options) (*Node, error) {
+	c := o.Settings.Current()
 	// The host assembles the built-in backend explicitly.
-	peer := tailcat.New()
+	peer := tailcat.NewWithOptions(tcnet.Options{DERPMapURL: c.Sync.DERPMapURL})
 	if o.Transport != nil {
 		peer = tailcat.NewOn(o.Transport)
 	}
-	c := o.Settings.Current()
 	storeReceived, err := receivedFileWriter(c.Inbox, o.Dir)
 	if err != nil {
 		return nil, err

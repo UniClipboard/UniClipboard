@@ -124,6 +124,17 @@ class UnicEngineModule : Module() {
     return appContext.reactContext ?: throw rawCodeException("invalid_state", "react context unavailable")
   }
 
+  private fun privateDerpMapOverride(): String? {
+    val raw = launchOverride("UNIC_TAILCAT_DERP_MAP_URL")?.trim() ?: return null
+    val uri = runCatching { java.net.URI(raw) }.getOrNull() ?: return null
+    val scheme = uri.scheme?.lowercase() ?: return null
+    if (scheme != "http" && scheme != "https") return null
+    val host = uri.host?.lowercase() ?: return null
+    val addr = runCatching { java.net.InetAddress.getByName(host) }.getOrNull()
+    val allowed = host == "localhost" || (addr != null && (addr.isLoopbackAddress || addr.isSiteLocalAddress))
+    return if (allowed) raw else null
+  }
+
   private fun launchOverride(key: String): String? = mobileLaunchOverride(appContext.currentActivity, key)
 
   private fun resolveDir(envName: String, fallback: File): String {
@@ -882,6 +893,7 @@ class UnicEngineModule : Module() {
           dataDir = dataDirectoryPath(),
           cacheDir = cacheDirectoryPath(),
           deviceName = deviceName,
+          derpMapUrl = privateDerpMapOverride(),
           hasFocusProvider = { appContext.currentActivity?.hasWindowFocus() ?: false },
         )
         UnicStartup.phase("history")

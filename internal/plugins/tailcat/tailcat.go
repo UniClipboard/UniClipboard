@@ -26,12 +26,16 @@ const ID = "builtin.tailcat"
 type Plugin struct {
 	observer syncdiag.Observer
 	tr       session.Transport // nil: the tailcat transport, created in Init
+	opts     tcnet.Options
 	dir      string
 	b        *session.Backend
 }
 
 // New builds the production backend (tailcat transport).
 func New() *Plugin { return &Plugin{} }
+
+// NewWithOptions builds the production backend with explicit tcnet options.
+func NewWithOptions(opts tcnet.Options) *Plugin { return &Plugin{opts: opts} }
 
 // NewOn builds the backend on tr. It is how tests supply loopback or
 // fault-injecting networks.
@@ -50,7 +54,7 @@ func (p *Plugin) SetDir(dir string) { p.dir = dir }
 
 func (p *Plugin) Init(context.Context, plugin.Host, plugin.Config) error {
 	if p.tr == nil {
-		t, err := tcnet.New(p.dir, func(string, ...any) {}) // tailcat's logs may name addresses
+		t, err := tcnet.NewWithOptions(p.dir, func(string, ...any) {}, p.opts) // tailcat's logs may name addresses
 		if err != nil {
 			why := "unavailable"
 			if errors.Is(err, tcnet.ErrBadCredentials) {

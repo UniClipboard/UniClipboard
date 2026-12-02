@@ -649,7 +649,7 @@ public final class UnicEngineModule: Module {
       }
       return (name, kind)
     }
-    let cfg: [String: Any] = [
+    var cfg: [String: Any] = [
       "data_dir": dataDir,
       "cache_dir": cacheDir,
       "device_name": resolvedName,
@@ -666,6 +666,14 @@ public final class UnicEngineModule: Module {
         "apply": self.isForeground ? "available" : "unavailable",
       ],
     ]
+    if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
+       let url = URL(string: rawDerp),
+       let scheme = url.scheme?.lowercased(),
+       (scheme == "http" || scheme == "https"),
+       let host = url.host?.lowercased(),
+       (host == "localhost" || host == "127.0.0.1" || host.hasPrefix("10.") || host.hasPrefix("192.168.") || host.hasPrefix("172.")) {
+      cfg["derp_map_url"] = rawDerp
+    }
     let cfgData = try JSONSerialization.data(withJSONObject: cfg)
     let cfgJSON = String(data: cfgData, encoding: .utf8) ?? "{}"
 

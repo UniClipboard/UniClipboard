@@ -1,0 +1,31 @@
+appId: app.uniclipboard.shell
+name: iOS Send To top history PNG item
+---
+- launchApp:
+    stopApp: false
+- extendedWaitUntil:
+    visible:
+      id: "history-card-.*"
+    timeout: 20000
+- tapOn:
+    id: "history-card-.*"
+    index: 0
+- extendedWaitUntil:
+    visible:
+      id: detail-quick-sendTo
+    timeout: 15000
+- tapOn:
+    id: detail-quick-sendTo
+- extendedWaitUntil:
+    visible: "${TARGET_DEVICE_NAME}"
+    timeout: 20000
+- tapOn: "${TARGET_DEVICE_NAME}"
+- tapOn:
+    id: send-resend-item
+- takeScreenshot: ios-send-png
+- tapOn:
+    id: send-close
+    optional: true
+- tapOn:
+    id: detail-back
+    optional: true

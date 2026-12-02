@@ -26,6 +26,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/procmetrics"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
+	"github.com/uniclipboard/unic/internal/tcnet"
 )
 
 // EventSink receives asynchronous Engine state change notifications.
@@ -75,6 +76,7 @@ type engineConfigDTO struct {
 	RelayMaxBytes    int64                    `json:"relay_max_bytes,omitempty"`
 	HostCapabilities *engine.HostCapabilities `json:"host_capabilities,omitempty"`
 	ExtensionMode    bool                     `json:"extension_mode,omitempty"`
+	DERPMapURL       string                   `json:"derp_map_url,omitempty"`
 }
 
 func defaultMobileDeviceOS() engine.DeviceOS {
@@ -363,7 +365,7 @@ func parseUint64Flexible(raw json.RawMessage) (uint64, error) {
 
 // NewEngine creates and initializes an in-process Engine instance without starting networking.
 func NewEngine(configJSON string) (*Engine, error) {
-	return newEngineWithBackend(configJSON, tailcat.New())
+	return newEngineWithBackend(configJSON, nil)
 }
 
 func newEngineWithBackend(configJSON string, peer *tailcat.Plugin) (*Engine, error) {
@@ -437,7 +439,10 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 	}
 
 	if peer == nil {
-		peer = tailcat.New()
+		if _, err := tcnet.ValidateDERPMapURL(cfg.DERPMapURL); err != nil {
+			return nil, wrapErr(err)
+		}
+		peer = tailcat.NewWithOptions(tcnet.Options{DERPMapURL: cfg.DERPMapURL})
 	}
 
 	classifier, err := builtinclassify.New(nil, nil)

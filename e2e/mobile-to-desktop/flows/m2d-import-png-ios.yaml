@@ -1,0 +1,21 @@
+appId: app.uniclipboard.shell
+name: iOS import PNG from Photos into local history
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    id: home-add-menu
+- tapOn: "Photo library|Pick image|Choose photo|相册|选择图片"
+- extendedWaitUntil:
+    visible: "Photos|照片|Recents|最近项目|Cancel|取消"
+    timeout: 20000
+# Select the most recently imported fixture photo in the Photos picker grid.
+- tapOn:
+    point: "16%,26%"
+- tapOn:
+    text: "Add|Done|添加|完成"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "history-card-.*"
+    timeout: 25000

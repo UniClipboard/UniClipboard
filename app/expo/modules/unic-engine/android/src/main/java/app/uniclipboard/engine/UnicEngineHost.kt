@@ -323,6 +323,7 @@ internal object UnicEngineHost {
     dataDir: String,
     cacheDir: String,
     deviceName: String?,
+    derpMapUrl: String? = null,
     hasFocusProvider: () -> Boolean,
   ): String {
     val app = ensureInitialized(context)
@@ -350,7 +351,7 @@ internal object UnicEngineHost {
       return existing.state
     }
 
-    val snapshot = startNewEngineInternal(app, dataDir, cacheDir, resolvedName)
+    val snapshot = startNewEngineInternal(app, dataDir, cacheDir, resolvedName, derpMapUrl)
     if (BackgroundSyncPrefs.isEffectivelyEnabled(app) && BackgroundSyncPrefs.foregroundNotification(app)) {
       runCatching { BackgroundSyncService.start(app) }
     }
@@ -456,11 +457,16 @@ internal object UnicEngineHost {
     dataDir: String,
     cacheDir: String,
     deviceName: String,
+    derpMapUrl: String? = null,
   ): String {
     val cfg = JSONObject()
       .put("data_dir", dataDir)
       .put("cache_dir", cacheDir)
       .put("device_name", deviceName)
+    if (!derpMapUrl.isNullOrBlank()) {
+      cfg.put("derp_map_url", derpMapUrl)
+    }
+    cfg
       .put(
         "device_info",
         JSONObject()

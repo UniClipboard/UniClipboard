@@ -75,6 +75,7 @@ export function FingerprintVerifyPanel({
       {mode === 'verify' ? (
         <View style={s.toolRow}>
           <Pressable
+            testID="fingerprint-toggle-hex"
             onPress={() => setShowHex((v) => !v)}
             style={[
               s.toolChip,

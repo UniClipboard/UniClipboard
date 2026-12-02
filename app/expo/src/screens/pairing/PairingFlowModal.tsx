@@ -259,7 +259,7 @@ export function PairingFlowModal({
                 )}
 
                 <View style={s.helperRow}>
-                  <Pressable onPress={() => setTicketMode(!ticketMode)} hitSlop={8}>
+                  <Pressable testID="devices-join-ticket-mode" onPress={() => setTicketMode(!ticketMode)} hitSlop={8}>
                     <Text style={[s.linkText, { color: c.accent }]}>
                       {pair(ticketMode ? 'switchToCode' : 'pasteTicket')}
                     </Text>

@@ -10,16 +10,29 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/internal/webtransfer"
 )
+
+// stringSliceFlag collects repeatable (and optionally comma-separated) flag values.
+type stringSliceFlag []string
+
+func (s *stringSliceFlag) String() string { return strings.Join(*s, ",") }
+func (s *stringSliceFlag) Set(v string) error {
+	for _, part := range strings.Split(v, ",") {
+		part = strings.TrimSpace(part)
+		if part != "" {
+			*s = append(*s, part)
+		}
+	}
+	return nil
+}
 
 // resolveDevice maps a device ID or exact name to a paired device ID.
 func resolveDevice(ctx context.Context, c *api.Client, ref string) (string, error) {
@@ -27,8 +40,12 @@ func resolveDevice(ctx context.Context, c *api.Client, ref string) (string, erro
 	if err != nil {
 		return "", err
 	}
+	return resolveDeviceFromPeers(st.Peers, ref)
+}
+
+func resolveDeviceFromPeers(peers []api.PeerStatus, ref string) (string, error) {
 	var hit []string
-	for _, p := range st.Peers {
+	for _, p := range peers {
 		if p.ID == ref {
 			return p.ID, nil
 		}
@@ -45,92 +62,336 @@ func resolveDevice(ctx context.Context, c *api.Client, ref string) (string, erro
 	return "", fmt.Errorf("%d paired devices are named %q; use the ID from `unic device list`", len(hit), ref)
 }
 
+func parseConnectTimeout(raw string) (time.Duration, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return 0, nil
+	}
+	if secs, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		if secs < 0 {
+			return 0, fmt.Errorf("invalid --connect-timeout %q: must be >= 0", raw)
+		}
+		return time.Duration(secs) * time.Second, nil
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("invalid --connect-timeout %q (use e.g. 15s, 15, or 0)", raw)
+	}
+	return d, nil
+}
+
+func looksLikePath(raw string) bool {
+	if raw == "" || strings.ContainsAny(raw, "\r\n") || strings.Contains(raw, "://") {
+		return false
+	}
+	return filepath.IsAbs(raw) ||
+		strings.HasPrefix(raw, "./") || strings.HasPrefix(raw, "../") ||
+		strings.HasPrefix(raw, `.\`) || strings.HasPrefix(raw, `..\`) ||
+		strings.HasPrefix(raw, "~/")
+}
+
+func inspectSendFile(p string) (clip.File, bool, error) {
+	abs, err := filepath.Abs(p)
+	if err != nil {
+		return clip.File{}, false, err
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		return clip.File{}, false, err
+	}
+	if !st.Mode().IsRegular() && !st.IsDir() {
+		return clip.File{}, false, fmt.Errorf("send requires regular files or directories: %s", p)
+	}
+	if st.Mode().IsRegular() {
+		f, err := os.Open(abs)
+		if err != nil {
+			return clip.File{}, false, fmt.Errorf("file is not readable: %w", err)
+		}
+		_ = f.Close()
+	}
+	size := st.Size()
+	if st.IsDir() {
+		size = 0
+	}
+	return clip.File{Name: st.Name(), Path: abs, Size: size, Directory: st.IsDir()}, st.IsDir(), nil
+}
+
+func buildFilesSnapshot(paths []string) (clip.Snapshot, bool, error) {
+	var s clip.Snapshot
+	seen := map[string]bool{}
+	hasDir := false
+	for _, p := range paths {
+		cf, isDir, err := inspectSendFile(p)
+		if err != nil {
+			return clip.Snapshot{}, false, err
+		}
+		if seen[cf.Path] {
+			continue
+		}
+		seen[cf.Path] = true
+		hasDir = hasDir || isDir
+		s.Files = append(s.Files, cf)
+	}
+	if len(s.Files) == 0 {
+		return clip.Snapshot{}, false, usageError("no file paths provided")
+	}
+	return s, hasDir, nil
+}
+
+func readStdinText(r io.Reader) (string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, (64<<20)+1))
+	if err != nil {
+		return "", err
+	}
+	if len(b) > 64<<20 {
+		return "", fmt.Errorf("stdin exceeds 64 MiB")
+	}
+	if !utf8.Valid(b) {
+		return "", fmt.Errorf("stdin does not contain valid UTF-8")
+	}
+	text := string(b)
+	// Trim a single trailing newline so `echo hello | unic send` matches `unic send hello`.
+	if strings.HasSuffix(text, "\n") {
+		text = strings.TrimSuffix(text, "\n")
+		text = strings.TrimSuffix(text, "\r")
+	}
+	if text == "" {
+		return "", fmt.Errorf("empty input — nothing to send")
+	}
+	return text, nil
+}
+
+func readFilePathsFromReader(r io.Reader) ([]string, error) {
+	b, err := io.ReadAll(io.LimitReader(r, 4<<20))
+	if err != nil {
+		return nil, err
+	}
+	if !utf8.Valid(b) {
+		return nil, fmt.Errorf("stdin file paths must be valid UTF-8")
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "" {
+			continue
+		}
+		out = append(out, line)
+	}
+	if len(out) == 0 {
+		return nil, usageError("no file paths provided on stdin")
+	}
+	return out, nil
+}
+
+func classifySendSnapshot(pos []string, forceFile, forceText bool, pngPath string, stdin io.Reader, stdinTTY bool) (clip.Snapshot, bool, error) {
+	var s clip.Snapshot
+	switch {
+	case pngPath != "":
+		if forceFile || forceText || len(pos) != 0 {
+			return s, false, usageError("use either --png, -f/--file, --text, or --resend")
+		}
+		data, err := os.ReadFile(pngPath)
+		if err != nil {
+			return s, false, err
+		}
+		s.Parts = []clip.Part{{Format: clip.PNG, Data: data}}
+		return s, false, nil
+
+	case forceFile:
+		if forceText {
+			return s, false, usageError("--file and --text cannot be combined")
+		}
+		paths := pos
+		if len(paths) == 0 {
+			if stdinTTY {
+				return s, false, usageError("send -f requires one or more file paths, or pipe paths via stdin")
+			}
+			var err error
+			paths, err = readFilePathsFromReader(stdin)
+			if err != nil {
+				return s, false, err
+			}
+		}
+		return buildFilesSnapshot(paths)
+
+	case forceText:
+		var text string
+		if len(pos) > 0 {
+			text = strings.Join(pos, " ")
+		} else {
+			var err error
+			text, err = readStdinText(stdin)
+			if err != nil {
+				return s, false, err
+			}
+		}
+		if text == "" {
+			return s, false, fmt.Errorf("empty input — nothing to send")
+		}
+		s.Parts = []clip.Part{{Format: clip.Text, Data: []byte(text)}}
+		return s, false, nil
+
+	default:
+		// Automatic mode: a single positional arg that names an existing file or
+		// directory is sent as a file; a missing path-like arg fails clearly
+		// instead of silently sending a typo as text.
+		if len(pos) == 1 {
+			_, err := os.Stat(pos[0])
+			switch {
+			case err == nil:
+				return buildFilesSnapshot(pos)
+			case errors.Is(err, os.ErrNotExist) && looksLikePath(pos[0]):
+				return s, false, fmt.Errorf("path does not exist: %s (use --text to send it as literal text)", pos[0])
+			}
+		}
+		var text string
+		if len(pos) > 0 {
+			text = strings.Join(pos, " ")
+		} else {
+			var err error
+			text, err = readStdinText(stdin)
+			if err != nil {
+				return s, false, err
+			}
+		}
+		if text == "" {
+			return s, false, fmt.Errorf("empty input — nothing to send")
+		}
+		s.Parts = []clip.Part{{Format: clip.Text, Data: []byte(text)}}
+		return s, false, nil
+	}
+}
+
 func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 	fs := flag.NewFlagSet("send", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	request := fs.String("request-id", "", "idempotency key")
-	files := fs.Bool("f", false, "submit files")
+	var files bool
+	fs.BoolVar(&files, "f", false, "submit files")
+	fs.BoolVar(&files, "file", false, "submit files")
+	forceText := fs.Bool("text", false, "force positional input to be sent as text")
 	png := fs.String("png", "", "submit a PNG representation")
+	resend := fs.String("resend", "", "re-send an existing history entry by ID or @N")
 	asJSON := fs.Bool("json", globalJSON, "print commit and network result")
-	to := fs.String("to", "", "all, or a paired device ID or name; omit to start a temporary transfer")
-	// Reuse the existing CLI flag parser for interspersed flags.
+	var toTargets stringSliceFlag
+	fs.Var(&toTargets, "to", "all, or paired device ID/name (repeatable); omit for temporary transfer")
+	connectTimeoutRaw := fs.String("connect-timeout", "", "wait up to DURATION for target devices before dispatch (e.g. 15s, 0 to skip)")
+
 	pos, err := parse(fs, args)
 	if err != nil {
 		return usageError(err.Error() + "\n\n" + formatUsageLine(sendUsage))
 	}
-	if *to == "" && *request != "" {
-		return usageError("--request-id applies only with --to")
+
+	// Validate flag combinations before acquiring the service.
+	hasConnectTimeout := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "connect-timeout" {
+			hasConnectTimeout = true
+		}
+	})
+	var connectTimeout time.Duration
+	if hasConnectTimeout {
+		connectTimeout, err = parseConnectTimeout(*connectTimeoutRaw)
+		if err != nil {
+			return usageError(err.Error())
+		}
+	}
+
+	if *resend != "" {
+		if files || *forceText || *png != "" || len(pos) != 0 {
+			return usageError("--resend cannot be combined with positional input, -f/--file, --text, or --png")
+		}
+		if len(toTargets) == 0 {
+			toTargets = stringSliceFlag{"all"}
+		}
+	}
+
+	// Check for `all` combined with specific devices.
+	sendAll := false
+	for _, t := range toTargets {
+		if t == "all" {
+			sendAll = true
+		}
+	}
+	if sendAll && len(toTargets) > 1 {
+		return usageError("--to all cannot be combined with specific devices")
+	}
+
+	if len(toTargets) == 0 && *request != "" {
+		return usageError("--request-id applies only with --to or --resend")
+	}
+	if len(toTargets) == 0 && hasConnectTimeout {
+		return usageError("--connect-timeout applies only with --to or --resend")
 	}
 	if *request == "" {
 		*request = rand.Text()
 	}
-	hasDirectory := false
+
 	var s clip.Snapshot
-	switch {
-	case *png != "":
-		if *files || len(pos) != 0 {
-			return usageError("use either --png, -f, or text")
+	var hasDirectory bool
+	if *resend == "" {
+		s, hasDirectory, err = classifySendSnapshot(pos, files, *forceText, *png, os.Stdin, isTerminalFile(os.Stdin))
+		if err != nil {
+			return err
 		}
-		data, e := os.ReadFile(*png)
-		if e != nil {
-			return e
-		}
-		s.Parts = []clip.Part{{Format: clip.PNG, Data: data}}
-	case *files:
-		if len(pos) == 0 {
-			return usageError("send -f requires one or more files")
-		}
-		for _, p := range pos {
-			abs, e := filepath.Abs(p)
-			if e != nil {
-				return e
-			}
-			st, e := os.Stat(abs)
-			if e != nil {
-				return e
-			}
-			if !st.Mode().IsRegular() && !st.IsDir() {
-				return fmt.Errorf("send requires regular files or directories")
-			}
-			hasDirectory = hasDirectory || st.IsDir()
-			size := st.Size()
-			if st.IsDir() {
-				size = 0
-			}
-			s.Files = append(s.Files, clip.File{Name: st.Name(), Path: abs, Size: size, Directory: st.IsDir()})
-		}
-	default:
-		text := strings.Join(pos, " ")
-		if len(pos) == 0 {
-			b, e := io.ReadAll(io.LimitReader(os.Stdin, (64<<20)+1))
-			if e != nil {
-				return e
-			}
-			if len(b) > 64<<20 {
-				return fmt.Errorf("stdin exceeds 64 MiB")
-			}
-			text = string(b)
-		}
-		s.Parts = []clip.Part{{Format: clip.Text, Data: []byte(text)}}
 	}
-	if *to == "" && hasDirectory {
+	if len(toTargets) == 0 && hasDirectory {
 		return fmt.Errorf("directory send requires --to all or a paired device")
 	}
-	if *to == "" {
+	if len(toTargets) == 0 {
 		return runTemporaryTransfer(ctx, c, s, *asJSON)
 	}
+
 	// Print the key before the request so a caller can query an interrupted submission.
 	fmt.Fprintln(os.Stderr, "request_id="+*request)
-	var devices []string
-	if *to != "all" {
-		id, e := resolveDevice(ctx, c, *to)
-		if e != nil {
-			return e
-		}
-		devices = []string{id}
+
+	st, err := c.Status(ctx)
+	if err != nil {
+		return err
 	}
-	connectOpportunity(ctx, c)
-	out, err := c.Submit(ctx, api.SubmitInput{Async: hasDirectory, RequestID: *request, Snapshot: s, DeviceIDs: devices})
+	peerNames := make(map[string]string, len(st.Peers))
+	for _, p := range st.Peers {
+		peerNames[p.ID] = p.Name
+	}
+
+	var devices []string
+	if !sendAll {
+		seen := map[string]bool{}
+		for _, ref := range toTargets {
+			id, err := resolveDeviceFromPeers(st.Peers, ref)
+			if err != nil {
+				return err
+			}
+			if !seen[id] {
+				seen[id] = true
+				devices = append(devices, id)
+			}
+		}
+	}
+
+	if hasConnectTimeout {
+		if connectTimeout > 0 {
+			if err := waitForSendTargets(ctx, c, devices, connectTimeout, *asJSON); err != nil {
+				return err
+			}
+		}
+	} else {
+		connectOpportunityFor(ctx, c, devices)
+	}
+
+	var input api.SubmitInput
+	if *resend != "" {
+		h := &hist{c: c, io: historyIO{in: os.Stdin, out: os.Stdout, err: os.Stderr}}
+		item, err := h.resolve(ctx, *resend)
+		if err != nil {
+			return err
+		}
+		input = api.SubmitInput{HistoryID: item.ID, RequestID: *request, DeviceIDs: devices, Async: true}
+	} else {
+		input = api.SubmitInput{Async: hasDirectory, RequestID: *request, Snapshot: s, DeviceIDs: devices}
+	}
+
+	out, err := c.Submit(ctx, input)
 	if err != nil {
 		return err
 	}
@@ -145,7 +406,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		}
 	}
 	// The submission is committed once. Only this command's own operation is observed.
-	outcome, op, err := awaitSend(ctx, c, out.OperationID)
+	outcome, op, err := awaitSendWithProgress(ctx, c, out.OperationID, !*asJSON)
 	if err != nil {
 		return err
 	}
@@ -155,6 +416,7 @@ func runSubmit(ctx context.Context, c *api.Client, args []string) error {
 		}
 	} else {
 		fmt.Printf("request_id=%s history_id=%s phase=%s sync=%s send=%s\n", out.RequestID, out.HistoryID, out.Phase, out.SyncDisposition, outcome)
+		renderSendTargets(op, peerNames)
 	}
 	return sendIncomplete(outcome, *request)
 }
@@ -167,44 +429,6 @@ type submitReport struct {
 type sendReport struct {
 	Outcome   string            `json:"outcome"`
 	Operation *engine.Operation `json:"operation,omitempty"`
-}
-
-// runReceive is `unic recv`. A first word that is not a list command is a source:
-// a 6-digit code (spaces and dashes allowed) or a transfer link.
-func runReceive(ctx context.Context, c *api.Client, args []string) error {
-	if len(args) == 0 {
-		return runReceived(ctx, c, args)
-	}
-	switch args[0] {
-	case "list", "show", "dismiss", "--json":
-		return runReceived(ctx, c, args)
-	}
-	asJSON := globalJSON
-	if i := slices.Index(args, "--json"); i >= 0 {
-		asJSON = true
-		args = slices.Delete(slices.Clone(args), i, i+1)
-	}
-	source := strings.Join(args, "")
-	// Reject a source that cannot be a code or link before any request acquires a service.
-	if _, msg := webtransfer.SourceProblem(source); msg != "" {
-		return errors.New(msg)
-	}
-	out, err := c.Receive(ctx, api.ReceiveInput{Source: source})
-	if err != nil {
-		return err
-	}
-	if asJSON {
-		return json.NewEncoder(os.Stdout).Encode(out)
-	}
-	for _, it := range out.Items {
-		if it.Kind == "text" {
-			fmt.Println(it.Text)
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "received %s %s (%d bytes)\n", it.Kind, it.Name, it.Size)
-	}
-	fmt.Fprintln(os.Stderr, "stored in history; see `unic history list` and `unic recv list`")
-	return nil
 }
 
 // runTemporaryTransfer offers the content to one receiver that has the code or the
@@ -264,68 +488,4 @@ func runTemporaryTransfer(ctx context.Context, c *api.Client, s clip.Snapshot, a
 		}
 		return &incompleteError{"not delivered (" + reason + ")"}
 	}
-}
-
-func runReceived(ctx context.Context, c *api.Client, args []string) error {
-	if len(args) == 0 || args[0] == "list" || args[0] == "--json" {
-		asJSON := globalJSON
-		rest := args
-		if len(rest) > 0 && rest[0] == "list" {
-			rest = rest[1:]
-		}
-		for _, a := range rest {
-			if a == "--json" {
-				asJSON = true
-			} else {
-				return usageError("usage: unic recv [list] [--json]")
-			}
-		}
-		v, e := c.Received(ctx)
-		if e != nil {
-			return e
-		}
-		if asJSON || !outTTY {
-			return json.NewEncoder(os.Stdout).Encode(v)
-		}
-		if len(v) == 0 {
-			fmt.Fprintln(os.Stderr, "no transient received items")
-			return nil
-		}
-		for _, it := range v {
-			src := string(it.PeerID)
-			if src == "" && it.ChannelID != "" {
-				src = "channel:" + it.ChannelID
-			}
-			if src == "" {
-				src = "external"
-			}
-			exp := ""
-			if it.ExpiresAtMs > 0 {
-				exp = "  expires " + time.UnixMilli(it.ExpiresAtMs).Format("15:04:05")
-			}
-			fmt.Printf("%s  %s  from=%s  parts=%d%s\n", it.ReceiptID, size(it.Content.TotalSize), src, len(it.Content.Parts), exp)
-		}
-		return nil
-	}
-	switch args[0] {
-	case "show":
-		if len(args) < 2 || len(args) > 3 {
-			return usageError("usage: unic recv show ID [PART]")
-		}
-		part := 0
-		if len(args) == 3 {
-			v, e := strconv.Atoi(args[2])
-			if e != nil || v < 0 {
-				return usageError("invalid part")
-			}
-			part = v
-		}
-		return c.CopyReceivedContent(ctx, args[1], part, os.Stdout)
-	case "dismiss":
-		if len(args) != 2 {
-			return usageError("usage: unic recv dismiss ID")
-		}
-		return c.DismissReceived(ctx, args[1])
-	}
-	return usageError("usage: unic recv list|show|dismiss")
 }

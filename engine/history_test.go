@@ -850,3 +850,92 @@ func TestFullDiskFailsTheCommitWithARetryableError(t *testing.T) {
 		t.Fatalf("once space is back a new request works: %+v %v", r2, err)
 	}
 }
+
+func TestNewOpensEarlyV2DatabaseWithLegacyClipItemsColumns(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	dbPath := filepath.Join(dir, "unic.db")
+	raw, err := sql.Open("sqlite", "file:"+dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Minimal Nov 8 v2 database with source_app (no source_application, no sync_allowed)
+	// and no channels table, at user_version = 1.
+	nowMs := time.Now().UnixMilli()
+	_, err = raw.Exec(`
+PRAGMA foreign_keys = ON;
+CREATE TABLE history_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL);
+INSERT INTO history_state (id, revision) VALUES (1, 1);
+CREATE TABLE clip_items (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
+  kind TEXT NOT NULL, origin_kind TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '',
+  plugin_id TEXT NOT NULL DEFAULT '', source_app TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL DEFAULT 0,
+  sync_state TEXT NOT NULL DEFAULT 'not_requested', total_bytes INTEGER NOT NULL
+);
+CREATE TABLE clip_item_parts (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  ord INTEGER NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, inline BLOB,
+  blob TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (item_seq, ord)
+);
+CREATE TABLE clip_tags (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  tag TEXT NOT NULL, PRIMARY KEY (item_seq, tag)
+) WITHOUT ROWID;
+CREATE TABLE clip_item_sync (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  backend_id TEXT NOT NULL, state TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '',
+  error_code TEXT NOT NULL DEFAULT '', PRIMARY KEY (item_seq, backend_id)
+) WITHOUT ROWID;
+CREATE TABLE sync_dedup (
+  source TEXT NOT NULL, transfer_id TEXT NOT NULL, view_hash TEXT NOT NULL,
+  created_ms INTEGER NOT NULL, PRIMARY KEY (source, transfer_id, view_hash)
+) WITHOUT ROWID;
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY, public_key BLOB NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+  reported_name TEXT NOT NULL DEFAULT '', trust TEXT NOT NULL, revision INTEGER NOT NULL,
+  created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE device_bindings (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  instance_id TEXT NOT NULL, remote_context BLOB NOT NULL DEFAULT x'',
+  state TEXT NOT NULL, sync_enabled INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL,
+  last_active_ms INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+  endpoint BLOB NOT NULL DEFAULT x'', ticket INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (device_id, instance_id)
+) WITHOUT ROWID;
+INSERT INTO clip_items(id,revision,kind,origin_kind,source_app,created_ms,updated_ms,total_bytes) VALUES('legacy-1',1,'text','local_system','Terminal',?,?,5);
+INSERT INTO clip_item_parts(item_seq,ord,kind,mime,size,inline) VALUES(1,0,'rep','text/plain',5,CAST('hello' AS BLOB));
+PRAGMA user_version = 1;
+`, nowMs, nowMs)
+	if err != nil {
+		_ = raw.Close()
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	e, err := New(bg, Options{DataDir: dir})
+	if err != nil {
+		t.Fatalf("New on early v2 database failed: %v", err)
+	}
+	defer func() { _ = e.Close(bg) }()
+
+	it, err := e.GetItem(bg, "legacy-1")
+	if err != nil || it.ID != "legacy-1" {
+		t.Fatalf("GetItem(legacy-1) = %+v, %v", it, err)
+	}
+	if _, err := e.ListPeers(bg); err != nil {
+		t.Fatalf("ListPeers after opening early v2 db: %v", err)
+	}
+	res, err := e.SearchHistory(bg, HistorySearchRequest{Query: HistorySearchQuery{TextTerms: []string{"hello"}}, Limit: 10})
+	if err != nil || len(res.Hits) != 1 || res.Hits[0].Item.ID != "legacy-1" {
+		t.Fatalf("SearchHistory(hello) = %+v, %v", res, err)
+	}
+}

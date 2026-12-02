@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/binary"
-	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -113,15 +112,7 @@ func taskCommand(ctx context.Context, operation, dir, target string) ([]byte, er
 }
 
 func inspect(ctx context.Context, dir string) (Registration, error) {
-	raw, err := taskCommand(ctx, "inspect", dir, "")
-	if err != nil {
-		return Registration{}, err
-	}
-	var result Registration
-	if err := json.Unmarshal(raw, &result); err != nil {
-		return Registration{}, fmt.Errorf("read Windows login task: %w", err)
-	}
-	return result, nil
+	return inspectCOM(ctx, dir)
 }
 
 func install(ctx context.Context, dir, target string) error {

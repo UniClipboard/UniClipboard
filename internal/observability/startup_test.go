@@ -1,10 +1,16 @@
 package observability
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/startuptrace"
 )
 
 type testStartupCodeError string
@@ -51,5 +57,65 @@ func TestStartupOutcomeCategorizesPluginAndIdentityErrors(t *testing.T) {
 				t.Fatalf("startupOutcome(%v) = (%q, %q), want (%q, %q)", tc.err, res, code, tc.wantResult, tc.wantCode)
 			}
 		})
+	}
+}
+
+func TestWithStartupLogRecordsSubPhasesViaStartupTrace(t *testing.T) {
+	dir := t.TempDir()
+	ctx, closeLog := WithStartupLog(context.Background(), dir, StartupDaemon)
+
+	phases := []string{
+		"cli_login_check",
+		"host_plugins_discover",
+		"store_open",
+		"history_open",
+		"identity_open",
+		"plugins_load",
+		"cache_open",
+		"startup_cleanup",
+	}
+	for _, phase := range phases {
+		end := startuptrace.Phase(ctx, phase)
+		end(nil)
+	}
+	// Unknown phases must be dropped by the allowlist.
+	endUnknown := startuptrace.Phase(ctx, "unlisted_phase")
+	endUnknown(nil)
+	closeLog()
+
+	entries, err := filepath.Glob(filepath.Join(dir, "logs", "segment-*.jsonl"))
+	if err != nil || len(entries) == 0 {
+		t.Fatalf("expected startup log segment in %s, err=%v", dir, err)
+	}
+	seen := map[string]int{}
+	for _, path := range entries {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+			if line == "" {
+				continue
+			}
+			var rec struct {
+				Message string `json:"msg"`
+				Phase   string `json:"phase"`
+				Result  string `json:"result"`
+			}
+			if err := json.Unmarshal([]byte(line), &rec); err != nil {
+				t.Fatalf("unmarshal %q: %v", line, err)
+			}
+			if rec.Message == "desktop.startup" {
+				seen[rec.Phase+":"+rec.Result]++
+			}
+		}
+	}
+	for _, phase := range phases {
+		if seen[phase+":started"] != 1 || seen[phase+":succeeded"] != 1 {
+			t.Fatalf("phase %q missing started/succeeded records: %v", phase, seen)
+		}
+	}
+	if seen["unlisted_phase:started"] != 0 {
+		t.Fatalf("unlisted phase must not be recorded: %v", seen)
 	}
 }

@@ -19,7 +19,7 @@ import tempfile
 import threading
 import time
 import tomllib
-from urllib.error import HTTPError
+from urllib.error import HTTPError, URLError
 from urllib.parse import quote, urlparse
 from urllib.request import Request, urlopen
 import zipfile
@@ -374,9 +374,15 @@ def registry_get(registry, name):
 def registry_readback(registry, name, select, error):
     deadline = time.monotonic() + 900
     while True:
-        observed = select(registry_get(registry, name))
-        if observed:
-            return observed
+        try:
+            observed = select(registry_get(registry, name))
+            if observed:
+                return observed
+        except HTTPError as exc:
+            if exc.code not in (429, 500, 502, 503, 504):
+                raise
+        except (TimeoutError, URLError, OSError):
+            pass
         remaining = deadline - time.monotonic()
         if remaining <= 0:
             raise ValueError(error + ": " + name)
@@ -742,12 +748,44 @@ def matrix(args):
     )
 
 
-def find_github_release(repository, tag, read=None):
+_GRAPHQL_LIST_RELEASES = """
+query($owner: String!, $name: String!, $cursor: String) {
+  repository(owner: $owner, name: $name) {
+    releases(first: 100, after: $cursor, orderBy: {field: CREATED_AT, direction: DESC}) {
+      nodes {
+        databaseId
+        tagName
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+}
+"""
+
+
+def find_github_release(repository, tag, read=None, graphql=None):
     """Find drafts and published releases by their exact tag."""
+    default_read = read is None
     if read is None:
 
         def read(endpoint):
             return json.loads(run(["gh", "api", endpoint]))
+
+    if graphql is None and default_read:
+
+        def graphql(query, variables):
+            with tempfile.TemporaryDirectory(prefix="unic-gh-gql-") as temporary:
+                request = Path(temporary) / "request.json"
+                request.write_text(
+                    json.dumps({"query": query, "variables": variables}),
+                    encoding="utf-8",
+                )
+                return json.loads(
+                    run(["gh", "api", "graphql", "--input", str(request)])
+                )
 
     matching = None
     for page in itertools.count(1):
@@ -759,7 +797,40 @@ def find_github_release(repository, tag, read=None):
                     raise ValueError("multiple releases for tag: " + tag)
                 matching = release
         if len(releases) < 100:
-            return matching
+            break
+    if matching is not None or graphql is None:
+        return matching
+
+    owner, name = repository.split("/", 1)
+    cursor = None
+    matching_id = None
+    while True:
+        payload = graphql(
+            _GRAPHQL_LIST_RELEASES,
+            {"owner": owner, "name": name, "cursor": cursor},
+        )
+        if payload.get("errors"):
+            raise ValueError(
+                "GraphQL release lookup failed: " + json.dumps(payload["errors"])
+            )
+        releases_conn = (
+            (payload.get("data") or {}).get("repository") or {}
+        ).get("releases") or {}
+        for node in releases_conn.get("nodes") or []:
+            if node and node.get("tagName") == tag:
+                if matching_id is not None:
+                    raise ValueError("multiple releases for tag: " + tag)
+                matching_id = node.get("databaseId")
+        page_info = releases_conn.get("pageInfo") or {}
+        if not page_info.get("hasNextPage"):
+            break
+        cursor = page_info.get("endCursor")
+    if matching_id is None:
+        return None
+    release = read(f"repos/{repository}/releases/{matching_id}")
+    if release.get("tag_name") != tag:
+        raise ValueError("GraphQL release lookup tag mismatch")
+    return release
 
 
 def github_record(args):

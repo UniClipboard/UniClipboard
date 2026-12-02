@@ -861,7 +861,18 @@ def run(args):
         ):
             raise ValueError("Desktop tag source conflict")
         existing = release.package.cli.find_github_release(
-            REPO, tag, read=lambda endpoint: gh.api("GET", "/" + endpoint)
+            REPO,
+            tag,
+            read=lambda endpoint: gh.api("GET", "/" + endpoint),
+            graphql=(
+                None
+                if args.fixture
+                else (
+                    lambda query, variables: gh.api(
+                        "POST", "/graphql", {"query": query, "variables": variables}
+                    )
+                )
+            ),
         )
         if existing and args.operation != "update-body":
             if existing.get("name") not in accepted_titles:

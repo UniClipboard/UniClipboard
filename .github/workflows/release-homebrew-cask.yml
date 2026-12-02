@@ -43,7 +43,25 @@ jobs:
           channel: homebrew-cask
           publish: ${{ inputs.publish }}
       - name: Validate the official Cask definition
-        run: brew style --only-cops Cask dist/channel/homebrew-cask/uniclipboard.rb
+        run: brew style dist/channel/homebrew-cask/uniclipboard.rb
+      - name: Audit the generated Stable Cask and check release discovery
+        if: steps.release.outputs.track == 'stable'
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: '1'
+          EXPECTED_VERSION: ${{ steps.release.outputs.version }},${{ steps.release.outputs.build }}
+        run: |
+          set -euo pipefail
+          tap=uniclipboard/cask-check
+          brew tap-new --no-git "$tap"
+          trap 'brew untap "$tap"' EXIT
+          tap_dir=$(brew --repository "$tap")
+          mkdir -p "$tap_dir/Casks"
+          cp dist/channel/homebrew-cask/uniclipboard.rb "$tap_dir/Casks/uniclipboard.rb"
+          cask="$tap/uniclipboard"
+          brew audit --cask --online "$cask"
+          brew livecheck --cask --json "$cask" > "$RUNNER_TEMP/uniclipboard-livecheck.json"
+          jq -e --arg version "$EXPECTED_VERSION" \
+            'length == 1 and .[0].version.latest == $version' "$RUNNER_TEMP/uniclipboard-livecheck.json"
       - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:

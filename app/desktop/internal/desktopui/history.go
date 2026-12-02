@@ -924,6 +924,19 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				card.Title = d.qrPreviewTitle(v.qrPreview)
 				card.Meta = card.Title + " · " + meta
 			}
+			if v.videoPreview != nil {
+				vp := *v.videoPreview
+				card.KindLabel = d.tr("视频")
+				card.VideoPreview = &desktopkit.GridVideoPreview{
+					Container:  vp.Container,
+					Duration:   vp.FormatDuration(),
+					Resolution: vp.ResolutionTier(),
+					SpecLine:   d.videoPreviewSpecLine(vp),
+					RatioLabel: vp.AspectLabel(),
+					Portrait:   vp.Portrait(),
+					Muted:      vp.HasAudio != nil && !*vp.HasAudio,
+				}
+			}
 			cards = append(cards, card)
 		}
 		k.GroupedGrid(c.Key("grid"), &d.list, desktopkit.GroupedGridProps{Label: d.tr("历史网格"), Groups: groups, Items: cards, Size: float32(d.gridSize), Menu: d.historyItemMenu}).Grow(1).MinHeight(0)
@@ -956,6 +969,9 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			if v.qrPreview != "" {
 				title, excerpt = d.qrPreviewTitle(v.qrPreview), ""
 			}
+			if v.videoPreview != nil {
+				excerpt = d.videoPreviewExcerpt(*v.videoPreview)
+			}
 			shortTime := strings.TrimPrefix(strings.TrimPrefix(v.date, "今天 "), "昨天 ")
 			sourceName := d.historySourceName(v)
 			sourceIcon := d.syncPluginImage(v.sourceBackendID)
@@ -972,6 +988,9 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			}
 			if v.colorPreview != nil {
 				meta = d.tr("颜色") + " · " + meta
+			}
+			if v.videoPreview != nil {
+				meta = d.tr("视频") + " · " + meta
 			}
 			var rowTags []desktopkit.GridTag
 			for _, name := range v.tags {
@@ -1008,6 +1027,10 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 			if v.colorPreview != nil {
 				swatch := displayColor(*v.colorPreview)
 				row.ColorSwatch = &swatch
+			}
+			if v.videoPreview != nil {
+				row.VideoBadge = v.videoPreview.Container
+				row.KindLabel = d.tr("视频")
 			}
 			if v.kind == desktopkit.KindImage || (v.kind == desktopkit.KindFile && d.expectImagePreview(entryItem)) {
 				img := d.entryImage(entryItem)
@@ -1257,6 +1280,8 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 					d.renderJSONPreview(c, k, *v, previewPal)
 				case v.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *v, highlightTerms, k.SubtleCardSurface(), k.DrawerInnerSurface(), border)
+				case v.videoPreview != nil:
+					d.renderVideoPreview(c, k, *v, *v.videoPreview, previewPal, false)
 				default:
 					p := desktopkit.PreviewFrameProps{Kind: kind}
 					if kind == desktopkit.PreviewImage {
@@ -1549,6 +1574,8 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 					d.renderJSONPreview(c, k, *item, drawerPreviewPal)
 				case item.linkPreview != nil:
 					d.renderLinkPreviewCard(c, k, *item, drawerHighlights, k.DrawerInnerSurface(), k.Color("background-primary-default"), border)
+				case item.videoPreview != nil:
+					d.renderVideoPreview(c, k, *item, *item.videoPreview, drawerPreviewPal, true)
 				default:
 					kind := desktopkit.PreviewPlain
 					if item.kind == desktopkit.KindCode {

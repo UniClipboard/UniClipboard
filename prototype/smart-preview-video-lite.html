@@ -1,0 +1,1471 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 智能预览（简化版）：视频文件展示面原型（BoardUI）</title>
+<!--
+  BoardUI Interactive Prototype: Smart Preview (builtin.preview) — Lite Video File Surface (video_preview.v1)
+  Design Goal:
+    - 100% pure Go container header parsing (MP4/MOV/WebM/MKV) — ZERO video frame decoding, ZERO FFmpeg/CGO.
+    - Instant (< 5ms), low-memory, low-power display surface that fits cleanly above the fold.
+    - Progressive enhancement slot: same host UI upgrades gracefully if an external plugin (e.g. unic.videopreview) supplies an optional poster asset.
+  Zero external dependencies — open directly in any modern browser.
+-->
+<style>
+/* ==================== BoardUI Semantic Tokens ==================== */
+:root {
+  --bg-canvas-outer: #e7e7eb;
+  --bg-sidebar: #f6f6f8;
+  --bg-rail: #f0f0f3;
+  --bg-nav-active: #ffffff;
+  --bg-nav-hover: #ececf0;
+  --bg-workspace: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-inset: #f1f1f5;
+  --bg-tertiary: #ebebee;
+  --bg-hover: #f4f4f6;
+
+  --sep: #ebebeb;
+  --sep-strong: #dedee3;
+  --border-sidebar: #e5e5e8;
+  --card-border: #e6e6ea;
+  --border-btn: #dcdce2;
+  --border-hover: #c5c5ce;
+
+  --text-primary: #0a0a0a;
+  --text-secondary: #686870;
+  --text-tertiary: #9a9aa3;
+  --icon-secondary: #737373;
+
+  --accent-50: #eff6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bedbff;
+  --accent-400: #3392ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+
+  --purple-bg: #f3e8ff; --purple-fg: #7e22ce; --purple-border: #e9d5ff;
+  --orange-bg: #ffedd5; --orange-fg: #c2410c;
+  --amber-bg: #fef3c7;  --amber-fg: #92400e;  --amber-border: #fde68a;
+  --cyan-bg: #cffafe;   --cyan-fg: #0e7490;
+  --lime-bg: #ecfccb;   --lime-fg: #3c6300;
+
+  --seg-bg: #f1f1f4;
+  --seg-sel: #ffffff;
+  --shimmer-base: #ececf0;
+  --shimmer-hi: #f8f8fb;
+
+  --shadow-window: 0 24px 64px rgba(0, 0, 0, .13), 0 0 0 1px rgba(0, 0, 0, .07);
+  --shadow-drawer: 0 18px 44px rgba(0, 0, 0, .15), 0 0 0 1px rgba(0, 0, 0, .08);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .035);
+  --shadow-dock: 0 10px 28px rgba(0, 0, 0, .11), 0 0 0 1px rgba(10, 10, 10, .08);
+  --shadow-qp: 0 26px 72px rgba(0, 0, 0, .22), 0 0 0 1px rgba(0, 0, 0, .09);
+  --dock-bg: rgba(255, 255, 255, .94);
+}
+
+[data-theme="dark"] {
+  --bg-canvas-outer: #09090b;
+  --bg-sidebar: #161618;
+  --bg-rail: #121214;
+  --bg-nav-active: rgba(255, 255, 255, .09);
+  --bg-nav-hover: rgba(255, 255, 255, .05);
+  --bg-workspace: #17171a;
+  --bg-card: #222226;
+  --bg-card-subtle: #1f1f23;
+  --bg-inset: #131316;
+  --bg-tertiary: #26262b;
+  --bg-hover: rgba(255, 255, 255, .06);
+
+  --sep: rgba(255, 255, 255, .08);
+  --sep-strong: rgba(255, 255, 255, .13);
+  --border-sidebar: rgba(255, 255, 255, .08);
+  --card-border: rgba(255, 255, 255, .095);
+  --border-btn: rgba(255, 255, 255, .14);
+  --border-hover: rgba(255, 255, 255, .24);
+
+  --text-primary: #fafafa;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #686872;
+  --icon-secondary: #9c9ca6;
+
+  --accent-50: rgba(43, 127, 255, .14);
+  --accent-100: rgba(43, 127, 255, .22);
+  --accent-200: rgba(77, 160, 255, .36);
+  --accent-400: #4da0ff;
+  --accent-500: #3b8eff;
+  --accent-600: #2b7fff;
+
+  --purple-bg: rgba(147, 51, 234, .20); --purple-fg: #d8b4fe; --purple-border: rgba(192, 132, 252, .26);
+  --orange-bg: rgba(234, 88, 12, .20);  --orange-fg: #fdba74;
+  --amber-bg: rgba(217, 119, 6, .20);   --amber-fg: #fcd34d;  --amber-border: rgba(251, 191, 36, .28);
+  --cyan-bg: rgba(8, 145, 178, .22);    --cyan-fg: #67e8f9;
+  --lime-bg: rgba(101, 163, 13, .22);   --lime-fg: #bef264;
+
+  --seg-bg: #121215;
+  --seg-sel: #2a2a30;
+  --shimmer-base: rgba(255, 255, 255, .05);
+  --shimmer-hi: rgba(255, 255, 255, .105);
+
+  --shadow-window: 0 28px 72px rgba(0, 0, 0, .65), 0 0 0 1px rgba(255, 255, 255, .09);
+  --shadow-drawer: 0 24px 56px rgba(0, 0, 0, .62), 0 0 0 1px rgba(255, 255, 255, .11);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .28);
+  --shadow-dock: 0 12px 32px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .12);
+  --shadow-qp: 0 32px 84px rgba(0, 0, 0, .74), 0 0 0 1px rgba(255, 255, 255, .12);
+  --dock-bg: rgba(34, 34, 38, .92);
+}
+
+/* ==================== Base ==================== */
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg-canvas-outer);
+  color: var(--text-primary);
+  font: 13px/1.48 "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background .18s ease, color .18s ease;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.tabular { font-variant-numeric: tabular-nums; }
+.trunc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ==================== Top Prototype Bar ==================== */
+.proto-bar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg-workspace) 90%, transparent);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--sep);
+  padding: 10px 20px;
+  display: flex; align-items: center; gap: 11px; flex-wrap: wrap;
+}
+.proto-brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 13.5px; }
+.proto-logo {
+  width: 22px; height: 22px; border-radius: 6px;
+  background: linear-gradient(145deg, #8b5cf6, #6d28d9);
+  color: #fff; display: grid; place-items: center;
+}
+.proto-pill {
+  font-size: 10.5px; font-weight: 600; padding: 2px 7px; border-radius: 999px;
+  background: var(--purple-bg); color: var(--purple-fg); border: 1px solid var(--purple-border);
+}
+.proto-pill.blue {
+  background: var(--accent-50); color: var(--accent-600); border-color: var(--accent-200);
+}
+[data-theme="dark"] .proto-pill.blue { color: var(--accent-400); }
+
+.proto-tabs {
+  display: flex; align-items: center; gap: 2px;
+  background: var(--seg-bg); padding: 3px; border-radius: 9px; border: 1px solid var(--sep);
+}
+.proto-tab {
+  border: 0; background: transparent; padding: 5px 11px; border-radius: 6.5px;
+  font-size: 12px; font-weight: 500; color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 5px; transition: all .14s ease;
+}
+.proto-tab:hover { color: var(--text-primary); }
+.proto-tab.active {
+  background: var(--seg-sel); color: var(--text-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+
+.mode-switch {
+  display: flex; align-items: center; gap: 2px;
+  background: var(--seg-bg); padding: 3px; border-radius: 9px; border: 1px solid var(--sep);
+}
+.mode-switch button {
+  border: 0; background: transparent; padding: 4px 10px; border-radius: 6.5px;
+  font-size: 11.5px; font-weight: 500; color: var(--text-secondary); transition: all .14s ease;
+}
+.mode-switch button.active {
+  background: var(--seg-sel); color: var(--text-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0,0,0,.08);
+}
+
+.proto-spacer { flex: 1; min-width: 8px; }
+.proto-btn {
+  height: 30px; padding: 0 10px; border-radius: 8px;
+  border: 1px solid var(--border-btn); background: var(--bg-card);
+  font-size: 12px; font-weight: 500; color: var(--text-primary);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.proto-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.proto-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); }
+[data-theme="dark"] .proto-btn.on { color: var(--accent-400); }
+
+/* ==================== Stage Wrapper ==================== */
+.stage-wrap { max-width: 1320px; margin: 0 auto; padding: 20px 24px 64px; }
+.stage-banner {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin-bottom: 14px; font-size: 12px; color: var(--text-secondary);
+}
+.budget-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.budget-chip {
+  font-size: 11px; padding: 2px 8px; border-radius: 999px;
+  background: var(--bg-card); border: 1px solid var(--sep-strong); color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.budget-chip i { width: 6px; height: 6px; border-radius: 50%; background: #22c55e; display: block; }
+
+/* ==================== Desktop Window Shell ==================== */
+.desk-window {
+  width: 100%; height: 700px; min-height: 600px;
+  background: var(--bg-workspace); border-radius: 14px;
+  box-shadow: var(--shadow-window);
+  display: flex; flex-direction: column; overflow: hidden; position: relative;
+}
+.desk-toolbar {
+  height: 48px; flex: none; padding: 0 14px;
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg-workspace); border-bottom: 1px solid var(--sep);
+}
+.traffic-lights { display: flex; gap: 7px; margin-right: 6px; }
+.traffic-lights span { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.traffic-lights .r { background: #ff5f57; }
+.traffic-lights .y { background: #febc2e; }
+.traffic-lights .g { background: #28c840; }
+
+.tb-title-grp { display: flex; align-items: baseline; gap: 7px; min-width: 104px; }
+.tb-title { font-size: 13.5px; font-weight: 600; }
+.tb-count { font-size: 12px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+.tb-search {
+  flex: 1; max-width: 390px; margin: 0 auto;
+  height: 30px; border-radius: 8px;
+  background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  padding: 0 10px; display: flex; align-items: center; gap: 7px; color: var(--text-secondary);
+}
+.tb-search:focus-within { border-color: var(--accent-500); box-shadow: 0 0 0 3px var(--accent-100); }
+.tb-search input { border: 0; background: transparent; outline: none; flex: 1; min-width: 0; font-size: 12.5px; color: var(--text-primary); }
+.tb-search input::placeholder { color: var(--text-tertiary); }
+
+.tb-seg {
+  display: flex; background: var(--seg-bg); padding: 2px; border-radius: 7px; border: 1px solid var(--sep);
+}
+.tb-seg button {
+  width: 28px; height: 24px; border: 0; background: transparent; border-radius: 5px;
+  display: grid; place-items: center; color: var(--text-secondary);
+}
+.tb-seg button.active { background: var(--seg-sel); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.tb-icon-btn {
+  width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent;
+  display: grid; place-items: center; color: var(--text-secondary);
+}
+.tb-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.tb-icon-btn.active { background: var(--accent-50); color: var(--accent-500); }
+
+.desk-body { flex: 1; min-height: 0; display: flex; position: relative; }
+
+.activity-rail {
+  width: 50px; flex: none; background: var(--bg-rail);
+  border-right: 1px solid var(--border-sidebar);
+  padding: 10px 0; display: flex; flex-direction: column; align-items: center; gap: 6px;
+}
+.rail-btn {
+  width: 34px; height: 34px; border-radius: 9px; border: 0; background: transparent;
+  color: var(--icon-secondary); display: grid; place-items: center;
+}
+.rail-btn.active { background: var(--bg-nav-active); color: var(--accent-500); box-shadow: 0 1px 2px rgba(0,0,0,.06); }
+
+.sidebar {
+  width: 192px; flex: none; background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-sidebar);
+  padding: 10px 8px; display: flex; flex-direction: column; gap: 14px; overflow: auto;
+}
+.sb-sec-title { font-size: 11px; font-weight: 600; color: var(--text-tertiary); padding: 0 8px 4px; }
+.sb-item {
+  width: 100%; height: 30px; padding: 0 8px; border-radius: 7px; border: 0; background: transparent;
+  display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--text-secondary); text-align: left;
+}
+.sb-item:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+.sb-item.active {
+  background: var(--bg-nav-active); color: var(--text-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px var(--sep);
+}
+.sb-item .cnt { margin-left: auto; font-size: 11px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.sb-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+/* ==================== L1 List Row (Zero-Decode Semantic Badge) ==================== */
+.list-pane {
+  width: 332px; flex: none; border-right: 1px solid var(--sep);
+  background: var(--bg-workspace); overflow-y: auto; padding: 6px 10px 20px;
+}
+.group-hdr {
+  height: 28px; padding: 0 8px; display: flex; align-items: center; justify-content: space-between;
+  font-size: 11.5px; font-weight: 600; color: var(--text-primary);
+  position: sticky; top: 0; background: var(--bg-workspace); z-index: 2;
+}
+.group-hdr span:last-child { font-size: 11px; font-weight: 400; color: var(--text-tertiary); }
+
+.l1-row {
+  position: relative; padding: 9px 10px; border-radius: 10px;
+  border: 1px solid transparent; display: flex; align-items: center; gap: 10px;
+  cursor: pointer; margin-bottom: 3px; transition: background .12s ease, border-color .12s ease;
+}
+.l1-row:hover { background: var(--bg-card-subtle); }
+.l1-row.selected { background: var(--accent-50); border-color: var(--accent-200); }
+
+/* Lite Video Leading Glyph (36x36 — matches existing BoardUI L1 icon slot!) */
+.l1-vid-badge {
+  width: 36px; height: 36px; border-radius: 8px; flex: none;
+  background: var(--purple-bg); color: var(--purple-fg);
+  border: 1px solid var(--purple-border);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  position: relative; overflow: hidden;
+}
+.l1-vid-badge.loading {
+  background: linear-gradient(90deg, var(--shimmer-base) 25%, var(--shimmer-hi) 50%, var(--shimmer-base) 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s infinite linear; border-color: transparent;
+}
+.l1-vid-badge.fallback {
+  background: var(--bg-tertiary); color: var(--text-secondary); border-color: var(--sep-strong);
+}
+.l1-vid-badge .ext-mini {
+  font: 700 8px/1 ui-monospace, "SF Mono", Menlo, monospace; letter-spacing: .03em; opacity: .88;
+}
+.l1-vid-badge.has-poster {
+  border-color: rgba(128,128,128,.22); background: #0c0d11;
+}
+.l1-vid-badge.has-poster canvas { width: 100%; height: 100%; object-fit: cover; }
+.l1-vid-badge .mini-play-ov {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  background: rgba(0,0,0,.28); color: #fff;
+}
+
+.l1-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.l1-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.l1-title { font-size: 12.8px; font-weight: 600; color: var(--text-primary); flex: 1; min-width: 0; }
+.l1-time { font-size: 10.5px; color: var(--text-tertiary); flex: none; }
+.l1-excerpt { font-size: 11.4px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; min-width: 0; }
+.l1-meta { font-size: 10.5px; color: var(--text-tertiary); display: flex; align-items: center; gap: 5px; }
+.l1-quick-copy {
+  position: absolute; top: 8px; right: 9px; height: 21px; padding: 0 7px; border-radius: 6px;
+  border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-secondary);
+  font-size: 10.5px; font-weight: 500; display: none; align-items: center; gap: 3.5px;
+}
+.l1-row:hover .l1-quick-copy { display: inline-flex; }
+.l1-row:hover .l1-time { opacity: 0; }
+.l1-quick-copy:hover { background: var(--accent-500); border-color: var(--accent-500); color: #fff; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 0 5px; height: 16px; border-radius: 4.5px;
+  font-size: 9.8px; font-weight: 600; flex: none;
+}
+.pill.purple { background: var(--purple-bg); color: var(--purple-fg); }
+.pill.amber { background: var(--amber-bg); color: var(--amber-fg); }
+.pill.muted { background: var(--bg-tertiary); color: var(--text-secondary); }
+.pill.orange { background: var(--orange-bg); color: var(--orange-fg); }
+.pill.blue { background: var(--accent-50); color: var(--accent-600); }
+[data-theme="dark"] .pill.blue { color: var(--accent-400); }
+
+/* ==================== Detail Pane ==================== */
+.detail-pane { flex: 1; min-width: 0; position: relative; display: flex; flex-direction: column; }
+.detail-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 26px 84px; }
+.detail-inner { max-width: 650px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.detail-hdr { display: flex; align-items: center; gap: 9px; }
+.kind-pill {
+  height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; gap: 4.5px;
+  background: var(--purple-bg); color: var(--purple-fg);
+}
+.provenance { font-size: 12px; color: var(--text-secondary); display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.src-app-chip {
+  padding: 2px 7px; border-radius: 6px; background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  font-size: 11.5px; color: var(--text-secondary); flex: none;
+}
+
+/* ==================== LITE VIDEO SMART PREVIEW CARD ==================== */
+.lite-card {
+  border-radius: 12px; overflow: hidden;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card); display: flex; flex-direction: column;
+}
+.lite-card.drawer-mode { background: var(--bg-inset); }
+
+/* Optional Progressive Enhancement Poster Banner (only when external plugin provides poster_asset) */
+.plugin-poster-slot {
+  position: relative; width: 100%; height: 184px; background: #0c0d11;
+  overflow: hidden; border-bottom: 1px solid var(--sep);
+}
+.lite-card.drawer-mode .plugin-poster-slot { height: 152px; }
+.plugin-poster-slot .bg-blur {
+  position: absolute; inset: -14px; width: calc(100% + 28px); height: calc(100% + 28px);
+  filter: blur(20px) brightness(.5); object-fit: cover;
+}
+.plugin-poster-slot .fg-poster {
+  position: relative; z-index: 1; width: 100%; height: 100%; object-fit: contain; display: block;
+}
+.plugin-poster-badge {
+  position: absolute; top: 9px; left: 10px; z-index: 3;
+  padding: 2px 8px; border-radius: 999px; font-size: 10.5px; font-weight: 600;
+  background: rgba(12, 14, 18, .72); backdrop-filter: blur(8px);
+  border: 1px solid rgba(255,255,255,.16); color: #fff;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.plugin-poster-dur {
+  position: absolute; right: 10px; bottom: 9px; z-index: 3;
+  padding: 2px 7px; border-radius: 5px; background: rgba(10,12,16,.8); color: #fff;
+  font: 600 11px ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+/* Core Lite Header: Aspect Silhouette + Filename + Prominent Duration */
+.lite-hero {
+  padding: 14px 16px; display: flex; align-items: center; gap: 14px;
+}
+.aspect-frame {
+  width: 66px; height: 48px; border-radius: 9px; flex: none;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  display: flex; align-items: center; justify-content: center; position: relative;
+}
+.aspect-box {
+  border-radius: 4px; background: var(--purple-bg); border: 1.5px solid var(--purple-fg);
+  color: var(--purple-fg); display: grid; place-items: center; position: relative;
+}
+.aspect-box.landscape { width: 46px; height: 28px; }
+.aspect-box.portrait { width: 22px; height: 36px; }
+.aspect-box.unknown { width: 38px; height: 30px; border-style: dashed; opacity: .7; }
+.aspect-tag {
+  position: absolute; bottom: -6px; left: 50%; transform: translateX(-50%);
+  background: var(--bg-card); border: 1px solid var(--sep-strong);
+  padding: 0 4px; border-radius: 4px; font: 700 8.5px/1.35 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text-secondary); white-space: nowrap;
+}
+
+.lite-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.lite-title-row { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.lite-filename { font-size: 14px; font-weight: 600; color: var(--text-primary); flex: 1; min-width: 0; }
+.lite-duration {
+  font: 700 15px/1 ui-monospace, "SF Mono", Menlo, monospace;
+  color: var(--text-primary); flex: none;
+  padding: 4px 8px; border-radius: 7px; background: var(--bg-card); border: 1px solid var(--sep);
+}
+.lite-sub-pills { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.lite-path { font-size: 11px; color: var(--text-tertiary); }
+
+/* Compact Video-Only Spec Band (Zero overlap with 3-col Facts below) */
+.lite-specs {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  border-top: 1px solid var(--sep); background: var(--bg-card);
+}
+.lite-card.drawer-mode .lite-specs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lite-spec-item {
+  padding: 9px 12px; display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  border-right: 1px solid var(--sep);
+}
+.lite-spec-item:last-child { border-right: 0; }
+.lite-card.drawer-mode .lite-spec-item:nth-child(2n) { border-right: 0; }
+.lite-card.drawer-mode .lite-spec-item:nth-child(n+3) { border-top: 1px solid var(--sep); }
+.lite-spec-item .k { font-size: 10.5px; color: var(--text-tertiary); }
+.lite-spec-item .v { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+
+/* Action Footer Strip */
+.lite-footer {
+  padding: 9px 14px; border-top: 1px solid var(--sep); background: var(--bg-card);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.v-btn {
+  height: 28px; padding: 0 10px; border-radius: 7px;
+  border: 1px solid var(--border-btn); background: var(--bg-card);
+  font-size: 11.8px; font-weight: 500; color: var(--text-primary);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.v-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.v-btn.primary {
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  border-color: var(--accent-600); color: #fff;
+}
+.v-btn.primary:hover { filter: brightness(1.06); }
+.lite-plugin-hint {
+  margin-left: auto; font-size: 11px; color: var(--text-tertiary);
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.lite-plugin-hint button {
+  border: 0; background: transparent; padding: 0; color: var(--accent-500);
+  font-size: 11px; font-weight: 600; text-decoration: underline; text-underline-offset: 2px;
+}
+
+/* Multi-file Compact List inside Lite Card */
+.mf-list { border-top: 1px solid var(--sep); background: var(--bg-card); }
+.mf-row {
+  padding: 8px 14px; display: flex; align-items: center; gap: 8px;
+}
+.mf-row + .mf-row { border-top: 1px solid var(--sep); }
+.mf-name { flex: 1; min-width: 0; font-size: 12px; font-weight: 500; }
+.mf-meta { font-size: 11px; color: var(--text-tertiary); flex: none; }
+
+/* Loading & Fallback Banner inside Lite Card */
+.lite-notice {
+  padding: 9px 14px; border-top: 1px solid var(--sep); background: var(--bg-card);
+  display: flex; align-items: center; gap: 8px; font-size: 11.8px; color: var(--text-secondary);
+}
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; flex: none;
+  border: 2px solid var(--sep-strong); border-top-color: var(--accent-500);
+  animation: spin .75s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* Existing Facts / Tags / Dock */
+.facts-strip { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.fact-card {
+  padding: 8px 10px; border-radius: 9px;
+  background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+}
+.fact-card .k { font-size: 10.5px; color: var(--text-tertiary); }
+.fact-card .v { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+
+.tags-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.tag-chip {
+  height: 22px; padding: 0 8px; border-radius: 999px;
+  background: var(--bg-tertiary); color: var(--text-secondary);
+  font-size: 11px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px;
+}
+.tag-chip i { width: 6px; height: 6px; border-radius: 50%; display: block; }
+.tag-chip.derived { background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-200); }
+[data-theme="dark"] .tag-chip.derived { color: var(--accent-400); }
+
+.floating-dock {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 10;
+  height: 40px; padding: 4px; border-radius: 12px;
+  background: var(--dock-bg); backdrop-filter: blur(18px); box-shadow: var(--shadow-dock);
+  display: flex; align-items: center; gap: 4px;
+}
+.dock-primary {
+  height: 32px; padding: 0 13px; border-radius: 8px; border: 0;
+  background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+  color: #fff; font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 6px;
+}
+.dock-primary .hint { font-size: 10.5px; opacity: .78; padding: 0 4px; border-radius: 4px; background: rgba(255,255,255,.18); }
+.dock-sep { width: 1px; height: 18px; background: var(--sep-strong); margin: 0 2px; }
+.dock-btn {
+  height: 32px; padding: 0 11px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--text-primary); font-size: 12.5px; font-weight: 500; display: inline-flex; align-items: center; gap: 5px;
+}
+.dock-btn:hover { background: var(--bg-hover); }
+
+/* ==================== Grid View (A1 Semantic Card — Zero Decode) ==================== */
+.grid-pane { flex: 1; min-width: 0; overflow-y: auto; padding: 10px 18px 28px; }
+.cards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(224px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.g-card {
+  height: 186px; border-radius: 11px; overflow: hidden;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card); display: flex; flex-direction: column;
+  cursor: pointer; transition: border-color .14s ease, transform .14s ease;
+}
+.g-card:hover { border-color: var(--border-hover); transform: translateY(-1px); }
+.g-card.selected { border-color: var(--accent-500); box-shadow: 0 0 0 2px var(--accent-100); }
+
+.g-head {
+  padding: 9px 11px 4px; display: flex; align-items: center; gap: 6px;
+}
+.g-head .time { margin-left: auto; font-size: 10px; color: var(--text-tertiary); }
+.g-body {
+  flex: 1; min-height: 0; padding: 4px 11px 6px; display: flex; flex-direction: column; gap: 7px;
+}
+.g-lite-tile {
+  flex: 1; border-radius: 8px; background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  padding: 10px 11px; display: flex; flex-direction: column; justify-content: space-between;
+  position: relative; overflow: hidden;
+}
+.g-lite-tile.poster-mode {
+  padding: 0; background: #0c0d11; border-color: transparent;
+}
+.g-lite-tile.poster-mode canvas { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-lite-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.g-dur-big { font: 700 18px/1 ui-monospace, "SF Mono", Menlo, monospace; color: var(--text-primary); }
+.g-spec-line { font-size: 11px; color: var(--text-secondary); display: flex; align-items: center; gap: 5px; }
+.g-foot {
+  padding: 4px 11px 9px; font-size: 10.5px; color: var(--text-tertiary);
+  display: flex; align-items: center; gap: 6px;
+}
+
+/* Floating Drawer */
+.drawer-overlay {
+  position: absolute; top: 8px; right: 8px; bottom: 8px; width: 428px; z-index: 20;
+  border-radius: 12px; background: var(--bg-card); box-shadow: var(--shadow-drawer);
+  display: flex; flex-direction: column; overflow: hidden;
+  transition: transform .2s cubic-bezier(.22,1,.36,1), opacity .16s ease;
+}
+.drawer-overlay.closed { transform: translateX(460px); opacity: 0; pointer-events: none; }
+.drawer-bar {
+  height: 46px; flex: none; padding: 0 12px 0 15px; border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 8px;
+}
+.drawer-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 13px 16px 84px; }
+
+/* ==================== Quick Panel ==================== */
+.qp-stage { display: flex; justify-content: center; align-items: flex-start; gap: 12px; padding: 24px 16px; flex-wrap: wrap; }
+.qp-win {
+  width: 468px; background: var(--bg-card); border-radius: 13px;
+  box-shadow: var(--shadow-qp); overflow: hidden; display: flex; flex-direction: column;
+}
+.qp-search { height: 48px; padding: 0 14px; border-bottom: 1px solid var(--sep); display: flex; align-items: center; gap: 8px; }
+.qp-search input { border: 0; background: transparent; outline: none; flex: 1; font-size: 14px; color: var(--text-primary); }
+.qp-chip { height: 24px; padding: 0 8px; border-radius: 6px; background: var(--bg-tertiary); color: var(--accent-500); font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; }
+.qp-list { padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+.qp-row {
+  height: 32px; padding: 0 9px 0 7px; border-radius: 7px; border: 0; background: transparent;
+  width: 100%; display: flex; align-items: center; gap: 8px; text-align: left;
+}
+.qp-row:hover { background: var(--bg-tertiary); }
+.qp-row.selected { background: var(--accent-500); color: #fff; }
+.qp-ico-slot { width: 20px; height: 20px; border-radius: 5px; background: var(--purple-bg); color: var(--purple-fg); display: grid; place-items: center; flex: none; }
+.qp-row.selected .qp-ico-slot { background: rgba(255,255,255,.2); color: #fff; }
+.qp-badge { font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text-secondary); flex: none; }
+.qp-row.selected .qp-badge { background: rgba(255,255,255,.2); color: #fff; }
+.qp-keycap { min-width: 20px; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--bg-tertiary); color: var(--text-secondary); font: 600 10px ui-monospace, monospace; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.qp-row.selected .qp-keycap { background: rgba(255,255,255,.2); color: #fff; }
+.qp-foot { height: 34px; padding: 0 12px; border-top: 1px solid var(--sep); display: flex; align-items: center; gap: 7px; font-size: 11.8px; color: var(--text-secondary); }
+
+.qp-sat {
+  width: 332px; background: var(--bg-card); border-radius: 13px;
+  box-shadow: var(--shadow-qp); overflow: hidden; display: flex; flex-direction: column;
+}
+.qp-sat-hdr { padding: 9px 12px 7px; font-size: 11px; color: var(--text-tertiary); display: flex; justify-content: space-between; }
+.qp-sat-body { padding: 4px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+.qp-sat-hero {
+  padding: 11px 12px; border-radius: 9px; background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  display: flex; align-items: center; gap: 11px;
+}
+.qp-sat-kv { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+.qp-sat-kv div { padding: 6px 8px; border-radius: 7px; background: var(--bg-card-subtle); border: 1px solid var(--sep); }
+.qp-sat-kv span { display: block; font-size: 10px; color: var(--text-tertiary); }
+.qp-sat-kv strong { font-size: 11.5px; color: var(--text-primary); }
+.qp-sat-foot { padding: 8px 12px; border-top: 1px solid var(--sep); font-size: 10.8px; color: var(--text-tertiary); display: flex; justify-content: space-between; }
+
+/* ==================== Matrix & Architecture Compare ==================== */
+.matrix-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; }
+.matrix-card {
+  background: var(--bg-workspace); border-radius: 14px; border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card); padding: 14px; display: flex; flex-direction: column; gap: 10px;
+}
+.matrix-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.matrix-hdr h3 { margin: 0; font-size: 13px; font-weight: 600; }
+.matrix-note { margin: 0; font-size: 11.6px; color: var(--text-secondary); line-height: 1.5; }
+
+.spec-drawer {
+  margin-top: 20px; background: var(--bg-workspace); border-radius: 14px;
+  border: 1px solid var(--card-border); padding: 18px 22px; display: none;
+}
+.spec-drawer.open { display: block; }
+.spec-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+.spec-table th, .spec-table td { padding: 9px 10px; border-bottom: 1px solid var(--sep); text-align: left; vertical-align: top; }
+.spec-table th { color: var(--text-secondary); font-weight: 600; background: var(--bg-card-subtle); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(10px); z-index: 100;
+  background: #14161c; color: #fff; padding: 8px 14px; border-radius: 9px; font-size: 12.5px;
+  box-shadow: 0 12px 30px rgba(0,0,0,.32); opacity: 0; pointer-events: none; transition: all .16s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+@media (max-width: 960px) {
+  .activity-rail, .sidebar { display: none; }
+  .list-pane { width: 270px; }
+  .drawer-overlay { width: calc(100% - 16px); }
+}
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <div class="proto-logo" aria-hidden="true">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="2" y="4" width="20" height="16" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"/></svg>
+    </div>
+    <span>智能预览 · 视频简化版</span>
+    <span class="proto-pill">内置 builtin.preview</span>
+  </div>
+
+  <nav class="proto-tabs" role="tablist">
+    <button class="proto-tab active" data-view="split">列表 + 详情</button>
+    <button class="proto-tab" data-view="grid">网格 + 抽屉</button>
+    <button class="proto-tab" data-view="quickpanel">快捷面板</button>
+    <button class="proto-tab" data-view="matrix">6 场景对比</button>
+  </nav>
+
+  <div class="mode-switch" title="体验同一套宿主 UI 的渐进增强能力">
+    <button class="active" data-enhance="lite">仅内置简化版（零解码）</button>
+    <button data-enhance="plugin">+ 独立插件封面态</button>
+  </div>
+
+  <div class="proto-spacer"></div>
+
+  <button class="proto-btn" id="btnSpec">分层架构对照</button>
+  <button class="proto-btn" id="btnTheme"><span id="themeLbl">深色</span></button>
+</header>
+
+<main class="stage-wrap">
+  <div class="stage-banner">
+    <div id="bannerText">内置 <code>builtin.preview</code> 仅做纯 Go 容器头解析（MP4/MOV/WebM/MKV），零帧解码、零 FFmpeg、详情页一屏尽览无冗余。</div>
+    <div class="budget-chips">
+      <span class="budget-chip"><i></i>纯 Go 零依赖</span>
+      <span class="budget-chip"><i></i>耗时 &lt; 5ms</span>
+      <span class="budget-chip"><i></i>0 KB 封面存储占用</span>
+    </div>
+  </div>
+
+  <div id="viewRoot"></div>
+
+  <section class="spec-drawer" id="specDrawer">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap">
+      <strong style="font-size:14px">内置简化版 vs 独立视频插件：渐进增强职责边界</strong>
+      <span class="proto-pill blue">同一套 video_preview.v1 注解 + 宿主渐进渲染</span>
+    </div>
+    <table class="spec-table">
+      <thead>
+        <tr>
+          <th style="width:18%">维度</th>
+          <th style="width:41%">内置 <code>builtin.preview</code>（简化版 · 默认开启）</th>
+          <th style="width:41%">独立插件 <code>unic.videopreview</code>（插件市场按需安装）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>解析与依赖</strong></td>
+          <td>纯 Go 读取容器头（MP4/MOV atoms、WebM/MKV EBML），零 CGO、零 FFmpeg、无头 <code>unicd</code> 零体积增长。</td>
+          <td>独立子进程隔离，按需调用本机 <code>ffmpeg/ffprobe</code> 或轻量解码器；崩溃/超时不拖累宿主。</td>
+        </tr>
+        <tr>
+          <td><strong>触发时机与负载</strong></td>
+          <td><code>on_commit</code> 毫秒级完成，仅读文件头尾数十 KB，几乎零 CPU / 功耗 / 磁盘占用。</td>
+          <td>默认 <code>on_demand</code>（打开详情或网格可见时）抽封面帧/故事板，避免复制即发热。</td>
+        </tr>
+        <tr>
+          <td><strong>展示面形态</strong></td>
+          <td>画幅轮廓徽标（16:9 / 9:16）+ 醒目时长 + 4 格视频专属参数（与通用 Facts 零重复）+ 系统播放器/访达直达。</td>
+          <td>通过 <code>plugins.order</code> 覆盖同一注解，补充 <code>poster</code>（可选 <code>storyboard</code>）后，宿主自动升级为带封面画布的展示面。</td>
+        </tr>
+        <tr>
+          <td><strong>剪贴板检索与动作</strong></td>
+          <td>写入派生搜索词（<code>4K</code> / <code>竖屏</code> / <code>HEVC</code> / <code>无音轨</code>），支持秒搜视频。</td>
+          <td>额外通过 <code>CapAction</code> 提供「截取封面帧到剪贴板」「提取音频」「转短 GIF」等高阶动作。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const VIDEOS = [
+  {
+    id: 'v-4k',
+    group: '今天',
+    filename: 'unic-quick-panel-demo-4k.mp4',
+    path: '~/Movies/ScreenRecordings/unic-quick-panel-demo-4k.mp4',
+    container: 'MP4',
+    duration: '01:42',
+    width: 3840, height: 2160,
+    resTag: '4K', aspect: 'landscape', ratioLabel: '16:9',
+    fps: 60,
+    videoCodec: 'HEVC (H.265)',
+    audioCodec: 'AAC · 立体声',
+    hasAudio: true,
+    bitrate: '18.4 Mbps',
+    hdr: 'HDR10',
+    size: '184.2 MB',
+    source: 'MacBook Pro',
+    sourceApp: 'QuickTime Player',
+    time: '14:26', age: '3 分钟前',
+    tags: [{ label: '演示录屏', color: '#2b7fff' }],
+    derived: ['4K', '60fps', 'HEVC', 'HDR10', 'MP4'],
+    state: 'ready',
+    palette: ['#0f172a', '#2563eb', '#312e81']
+  },
+  {
+    id: 'v-portrait',
+    group: '今天',
+    filename: 'IMG_4821_iOS_Keyboard_Sync.MOV',
+    path: '~/Downloads/AirDrop/IMG_4821_iOS_Keyboard_Sync.MOV',
+    container: 'MOV',
+    duration: '00:28',
+    width: 1170, height: 2532,
+    resTag: '竖屏', aspect: 'portrait', ratioLabel: '9:16',
+    fps: 60,
+    videoCodec: 'HEVC (10-bit)',
+    audioCodec: 'AAC · 单声道',
+    hasAudio: true,
+    bitrate: '11.6 Mbps',
+    hdr: 'Dolby Vision',
+    size: '41.2 MB',
+    source: 'iPhone 16 Pro',
+    sourceApp: '照片',
+    time: '11:08', age: '3 小时前',
+    tags: [{ label: 'iOS 实测', color: '#14b8a6' }],
+    derived: ['竖屏', '9:16', 'HEVC', 'MOV'],
+    state: 'ready',
+    palette: ['#1e1b4b', '#6d28d9', '#0f172a']
+  },
+  {
+    id: 'v-silent',
+    group: '今天',
+    filename: 'bug-repro-wayland-paste.webm',
+    path: '/tmp/captures/bug-repro-wayland-paste.webm',
+    container: 'WebM',
+    duration: '00:14',
+    width: 1920, height: 1080,
+    resTag: '1080p', aspect: 'landscape', ratioLabel: '16:9',
+    fps: 30,
+    videoCodec: 'VP9',
+    audioCodec: '无音轨',
+    hasAudio: false,
+    bitrate: '2.7 Mbps',
+    hdr: '',
+    size: '4.8 MB',
+    source: 'Fedora Workstation',
+    sourceApp: 'OBS Studio',
+    time: '09:42', age: '5 小时前',
+    tags: [{ label: 'Bug 复现', color: '#f97316' }],
+    derived: ['1080p', 'VP9', '无音轨', 'WebM'],
+    state: 'ready',
+    palette: ['#0d1117', '#1f6feb', '#161b22']
+  },
+  {
+    id: 'v-multi',
+    group: '昨天',
+    filename: 'launch-teaser-zh.mp4 等 3 个文件',
+    path: '~/Projects/unic-release/assets/',
+    container: 'MP4',
+    duration: '00:54',
+    width: 2560, height: 1440,
+    resTag: '2K', aspect: 'landscape', ratioLabel: '16:9',
+    fps: 60,
+    videoCodec: 'H.264',
+    audioCodec: 'AAC · 立体声',
+    hasAudio: true,
+    bitrate: '12.2 Mbps',
+    hdr: '',
+    size: '146.5 MB',
+    source: 'MacBook Pro',
+    sourceApp: 'Finder',
+    time: '昨天 19:15', age: '昨天',
+    tags: [{ label: '宣发包', color: '#ec4899' }],
+    derived: ['2K', 'H.264', '含 2 个视频'],
+    state: 'multi',
+    palette: ['#1e1b4b', '#db2777', '#2563eb'],
+    files: [
+      { name: 'launch-teaser-zh.mp4', ext: 'MP4', isVideo: true, info: '00:54 · 2K 60fps · 78.4 MB' },
+      { name: 'launch-teaser-en.mp4', ext: 'MP4', isVideo: true, info: '00:48 · 2K 60fps · 68.0 MB' },
+      { name: 'launch-subtitles.srt', ext: 'SRT', isVideo: false, info: '字幕文本 · 18.2 KB' }
+    ]
+  },
+  {
+    id: 'v-loading',
+    group: '昨天',
+    filename: 'raw-camera-footage-prores.mov',
+    path: '~/Desktop/Exports/raw-camera-footage-prores.mov',
+    container: 'MOV',
+    duration: '--:--',
+    width: 0, height: 0,
+    resTag: '读取中', aspect: 'unknown', ratioLabel: 'MOV',
+    fps: 0,
+    videoCodec: '读取容器头…',
+    audioCodec: '—',
+    hasAudio: true,
+    bitrate: '—',
+    hdr: '',
+    size: '1.42 GB',
+    source: 'Mac Studio',
+    sourceApp: 'Final Cut Pro',
+    time: '昨天 16:04', age: '昨天',
+    tags: [],
+    derived: [],
+    state: 'loading',
+    palette: ['#18181b', '#27272a', '#18181b']
+  },
+  {
+    id: 'v-fallback',
+    group: '昨天',
+    filename: 'archive-legacy-clip-2019.mkv',
+    path: '/Volumes/Backup/Clips/archive-legacy-clip-2019.mkv',
+    container: 'MKV',
+    duration: '05:25',
+    width: 1920, height: 1080,
+    resTag: '1080p', aspect: 'unknown', ratioLabel: 'MKV',
+    fps: 24,
+    videoCodec: '未知扩展轨道',
+    audioCodec: 'FLAC 5.1',
+    hasAudio: true,
+    bitrate: '8.9 Mbps',
+    hdr: '',
+    size: '362.0 MB',
+    source: 'MacBook Pro',
+    sourceApp: 'Finder',
+    time: '昨天 10:12', age: '昨天',
+    tags: [],
+    derived: ['MKV', '1080p'],
+    state: 'fallback',
+    fallbackNote: '仅读取到容器级基础元数据（未安装外部视频解码插件，或轨道编码为非标准封装）。',
+    palette: ['#18181b', '#3f3f46', '#27272a']
+  }
+];
+
+const state = {
+  view: 'split',      // split | grid | quickpanel | matrix
+  enhance: 'lite',    // lite | plugin
+  selectedId: VIDEOS[0].id,
+  drawerOpen: true,
+  query: '',
+  filter: 'all'
+};
+
+const ICO = {
+  film: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="4" width="20" height="16" rx="2.5"/><polygon points="10 9 15 12 10 15 10 9" fill="currentColor" stroke="none"/></svg>`,
+  playSm: `<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" style="margin-left:1px"><polygon points="6 4 20 12 6 20 6 4"/></svg>`,
+  mute: `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>`,
+  ext: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  folder: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+  copy: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  send: `<svg width="12.5" height="12.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>`,
+  spark: `<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="12 2 15 9 22 12 15 15 12 22 9 15 2 12 9 9 12 2"/></svg>`
+};
+
+let toastTimer;
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+function filtered() {
+  const q = state.query.trim().toLowerCase();
+  return VIDEOS.filter(v => {
+    if (state.filter === '4k' && v.resTag !== '4K') return false;
+    if (state.filter === 'portrait' && v.aspect !== 'portrait') return false;
+    if (state.filter === 'mute' && v.hasAudio) return false;
+    if (!q) return true;
+    const hay = [v.filename, v.container, v.resTag, v.videoCodec, v.audioCodec, v.hdr, v.source, ...v.derived, v.hasAudio ? '' : '静音 无音轨'].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+
+/* Lightweight procedural poster (ONLY rendered when user switches to "+ 独立插件封面态") */
+function drawPluginPoster(canvas, item, isBlur = false) {
+  if (!canvas) return;
+  const w = item.aspect === 'portrait' && !isBlur ? 220 : 420;
+  const h = item.aspect === 'portrait' && !isBlur ? 360 : 220;
+  canvas.width = w; canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, w, h);
+  g.addColorStop(0, item.palette[0]);
+  g.addColorStop(0.55, item.palette[1]);
+  g.addColorStop(1, item.palette[2]);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, w, h);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.12)';
+  ctx.beginPath(); ctx.arc(w * 0.72, h * 0.35, Math.min(w, h) * 0.32, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.88)';
+  ctx.font = '700 13px -apple-system, "PingFang SC", sans-serif';
+  ctx.fillText(item.aspect === 'portrait' ? 'iOS 录屏封面' : item.resTag + ' 关键帧封面', 16, h - 32);
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.font = '500 10.5px ui-monospace, monospace';
+  ctx.fillText(`${item.width}×${item.height} · ${item.videoCodec}`, 16, h - 15);
+}
+
+/* ==================== Shared Lite Video Smart Card ==================== */
+function buildLiteCard(item, { drawer = false } = {}) {
+  const card = document.createElement('div');
+  card.className = `lite-card${drawer ? ' drawer-mode' : ''}`;
+  const showPoster = state.enhance === 'plugin' && (item.state === 'ready' || item.state === 'multi');
+
+  // Optional Progressive Enhancement Slot (only visible when external plugin is active)
+  if (showPoster) {
+    const slot = document.createElement('div');
+    slot.className = 'plugin-poster-slot';
+    slot.innerHTML = `
+      ${item.aspect === 'portrait' ? '<canvas class="bg-blur"></canvas>' : ''}
+      <canvas class="fg-poster"></canvas>
+      <span class="plugin-poster-badge">${ICO.spark}<span>unic.videopreview 封面增强</span></span>
+      <span class="plugin-poster-dur">${item.duration}</span>
+    `;
+    drawPluginPoster(slot.querySelector('.fg-poster'), item, false);
+    if (item.aspect === 'portrait') drawPluginPoster(slot.querySelector('.bg-blur'), item, true);
+    card.appendChild(slot);
+  }
+
+  // Core Lite Hero (Aspect Silhouette + Filename + Duration + Semantic Pills)
+  const hero = document.createElement('div');
+  hero.className = 'lite-hero';
+  const pills = [
+    `<span class="pill purple">${item.container}</span>`,
+    `<span class="pill muted">${item.resTag}${item.fps ? ' · ' + item.fps + 'fps' : ''}</span>`
+  ];
+  if (item.hdr) pills.push(`<span class="pill amber">${item.hdr}</span>`);
+  if (item.aspect === 'portrait') pills.push(`<span class="pill blue">9:16 竖屏</span>`);
+  if (!item.hasAudio) pills.push(`<span class="pill muted">${ICO.mute} 无音轨</span>`);
+
+  hero.innerHTML = `
+    <div class="aspect-frame" aria-hidden="true">
+      <div class="aspect-box ${item.aspect}">${ICO.playSm}</div>
+      <span class="aspect-tag">${item.ratioLabel}</span>
+    </div>
+    <div class="lite-main">
+      <div class="lite-title-row">
+        <span class="lite-filename trunc">${item.filename}</span>
+        ${!showPoster ? `<span class="lite-duration">${item.duration}</span>` : ''}
+      </div>
+      <div class="lite-sub-pills">${pills.join('')}</div>
+      <div class="lite-path mono trunc">${item.path}</div>
+    </div>
+  `;
+  card.appendChild(hero);
+
+  // Multi-file compact breakdown (no redundant stage)
+  if (item.state === 'multi' && item.files) {
+    const mf = document.createElement('div');
+    mf.className = 'mf-list';
+    item.files.forEach(f => {
+      const row = document.createElement('div');
+      row.className = 'mf-row';
+      row.innerHTML = `
+        <span class="pill ${f.isVideo ? 'purple' : 'muted'}">${f.ext}</span>
+        <span class="mf-name trunc">${f.name}</span>
+        <span class="mf-meta mono">${f.info}</span>
+      `;
+      mf.appendChild(row);
+    });
+    card.appendChild(mf);
+  }
+
+  // Loading or Fallback inline notice
+  if (item.state === 'loading') {
+    const n = document.createElement('div');
+    n.className = 'lite-notice';
+    n.innerHTML = `<div class="spinner"></div><span>正在读取容器头信息（仅读头尾数十 KB，不阻塞复制与同步）…</span>`;
+    card.appendChild(n);
+  } else if (item.state === 'fallback') {
+    const n = document.createElement('div');
+    n.className = 'lite-notice';
+    n.innerHTML = `<span>${item.fallbackNote}</span>`;
+    card.appendChild(n);
+  }
+
+  // Video-Specific 4-Cell Spec Band (Zero overlap with universal 3-col Facts below!)
+  const specs = document.createElement('div');
+  specs.className = 'lite-specs';
+  specs.innerHTML = `
+    <div class="lite-spec-item"><span class="k">分辨率 / 帧率</span><span class="v trunc tabular">${item.width ? `${item.width} × ${item.height} · ${item.fps}fps` : '读取中…'}</span></div>
+    <div class="lite-spec-item"><span class="k">视频编码</span><span class="v trunc">${item.videoCodec}</span></div>
+    <div class="lite-spec-item"><span class="k">音频轨道</span><span class="v trunc">${item.audioCodec}</span></div>
+    <div class="lite-spec-item"><span class="k">码率</span><span class="v trunc tabular">${item.bitrate}</span></div>
+  `;
+  card.appendChild(specs);
+
+  // Compact Native Action Strip
+  const foot = document.createElement('div');
+  foot.className = 'lite-footer';
+  foot.innerHTML = `
+    <button class="v-btn primary" data-act="play">${ICO.ext}<span>默认播放器打开</span></button>
+    <button class="v-btn" data-act="finder">${ICO.folder}<span>在访达中显示</span></button>
+    <button class="v-btn" data-act="meta">${ICO.copy}<span>复制规格</span></button>
+    ${!drawer && state.enhance === 'lite' ? `<span class="lite-plugin-hint">需要画面封面？<button data-act="try-plugin">预览独立插件态</button></span>` : ''}
+  `;
+  foot.querySelector('[data-act="play"]').addEventListener('click', () => showToast(`调用系统默认播放器打开：${item.filename}`));
+  foot.querySelector('[data-act="finder"]').addEventListener('click', () => showToast(`已在 Finder 定位：${item.path}`));
+  foot.querySelector('[data-act="meta"]').addEventListener('click', () => showToast(`已复制：${item.filename} (${item.resTag} ${item.duration} ${item.videoCodec})`));
+  foot.querySelector('[data-act="try-plugin"]')?.addEventListener('click', () => setEnhance('plugin'));
+  card.appendChild(foot);
+
+  return card;
+}
+
+/* ==================== Shared Desktop Shell ==================== */
+function buildShell(renderBody) {
+  const items = filtered();
+  if (items.length && !items.some(x => x.id === state.selectedId)) state.selectedId = items[0].id;
+
+  const win = document.createElement('section');
+  win.className = 'desk-window';
+  win.innerHTML = `
+    <div class="desk-toolbar">
+      <div class="traffic-lights"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="tb-title-grp">
+        <span class="tb-title">视频历史</span>
+        <span class="tb-count">${items.length}</span>
+      </div>
+      <div class="tb-search">
+        <svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        <input id="deskSearch" placeholder="按派生词检索：4K、竖屏、HEVC、无音轨、MOV…" value="${state.query}">
+      </div>
+      <div class="tb-seg">
+        <button class="${state.view === 'split' ? 'active' : ''}" data-go="split" title="列表 + 详情">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></svg>
+        </button>
+        <button class="${state.view === 'grid' ? 'active' : ''}" data-go="grid" title="网格">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+        </button>
+      </div>
+      ${state.view === 'grid' ? `<button class="tb-icon-btn ${state.drawerOpen ? 'active' : ''}" id="toggleDrawer" title="切换详情抽屉"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="15" y1="4" x2="15" y2="20"/></svg></button>` : ''}
+    </div>
+    <div class="desk-body">
+      <aside class="activity-rail">
+        <button class="rail-btn active" title="历史"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg></button>
+      </aside>
+      <aside class="sidebar">
+        <div>
+          <div class="sb-sec-title">视频筛选</div>
+          <button class="sb-item ${state.filter === 'all' ? 'active' : ''}" data-f="all">${ICO.film}<span>全部视频</span><span class="cnt">${VIDEOS.length}</span></button>
+          <button class="sb-item ${state.filter === '4k' ? 'active' : ''}" data-f="4k"><span class="sb-dot" style="background:#f59e0b"></span><span>4K 超高清</span><span class="cnt">1</span></button>
+          <button class="sb-item ${state.filter === 'portrait' ? 'active' : ''}" data-f="portrait"><span class="sb-dot" style="background:#a855f7"></span><span>竖屏 9:16</span><span class="cnt">1</span></button>
+          <button class="sb-item ${state.filter === 'mute' ? 'active' : ''}" data-f="mute"><span class="sb-dot" style="background:#64748b"></span><span>静音录屏</span><span class="cnt">1</span></button>
+        </div>
+      </aside>
+    </div>
+  `;
+  renderBody(win.querySelector('.desk-body'), items);
+
+  win.querySelector('#deskSearch').addEventListener('input', e => { state.query = e.target.value; render(true); });
+  win.querySelectorAll('[data-go]').forEach(b => b.addEventListener('click', () => setView(b.dataset.go)));
+  win.querySelectorAll('[data-f]').forEach(b => b.addEventListener('click', () => { state.filter = b.dataset.f; render(); }));
+  win.querySelector('#toggleDrawer')?.addEventListener('click', () => { state.drawerOpen = !state.drawerOpen; render(); });
+  return win;
+}
+
+/* ==================== View 1: Split ==================== */
+function renderSplit(root) {
+  root.appendChild(buildShell((body, items) => {
+    const listPane = document.createElement('div');
+    listPane.className = 'list-pane';
+
+    ['今天', '昨天'].forEach(g => {
+      const gItems = items.filter(x => x.group === g);
+      if (!gItems.length) return;
+      const hdr = document.createElement('div');
+      hdr.className = 'group-hdr';
+      hdr.innerHTML = `<span>${g}</span><span>${gItems.length} 项</span>`;
+      listPane.appendChild(hdr);
+
+      gItems.forEach(item => {
+        const row = document.createElement('div');
+        row.className = `l1-row${item.id === state.selectedId ? ' selected' : ''}`;
+        const hasPoster = state.enhance === 'plugin' && (item.state === 'ready' || item.state === 'multi');
+
+        let leading = '';
+        if (item.state === 'loading') {
+          leading = `<div class="l1-vid-badge loading"></div>`;
+        } else if (hasPoster) {
+          leading = `<div class="l1-vid-badge has-poster"><canvas></canvas><span class="mini-play-ov">${ICO.playSm}</span></div>`;
+        } else {
+          leading = `<div class="l1-vid-badge ${item.state === 'fallback' ? 'fallback' : ''}">${ICO.playSm}<span class="ext-mini">${item.container}</span></div>`;
+        }
+
+        row.innerHTML = `
+          ${leading}
+          <div class="l1-col">
+            <div class="l1-top">
+              <span class="l1-title trunc">${item.filename}</span>
+              <span class="l1-time">${item.time.replace('昨天 ', '')}</span>
+            </div>
+            <div class="l1-excerpt">
+              <span class="pill purple mono">${item.duration}</span>
+              <span class="trunc">${item.state === 'loading' ? '读取容器元数据…' : `${item.resTag} · ${item.fps}fps · ${item.size}`}</span>
+              ${!item.hasAudio ? '<span class="pill muted">静音</span>' : ''}
+            </div>
+            <div class="l1-meta"><span class="trunc">${item.sourceApp} · ${item.source}</span></div>
+          </div>
+          <button class="l1-quick-copy" data-cp="1">${ICO.copy}<span>复制</span></button>
+        `;
+        if (hasPoster) drawPluginPoster(row.querySelector('canvas'), item, false);
+        row.addEventListener('click', e => {
+          if (e.target.closest('[data-cp]')) { e.stopPropagation(); showToast(`已复制文件：${item.filename}`); return; }
+          state.selectedId = item.id; render();
+        });
+        listPane.appendChild(row);
+      });
+    });
+
+    const detailPane = document.createElement('div');
+    detailPane.className = 'detail-pane';
+    const cur = items.find(x => x.id === state.selectedId) || items[0];
+    if (cur) {
+      const sc = document.createElement('div');
+      sc.className = 'detail-scroll';
+      const inner = document.createElement('div');
+      inner.className = 'detail-inner';
+
+      inner.innerHTML = `
+        <div class="detail-hdr">
+          <span class="kind-pill">${ICO.film}<span>视频文件</span></span>
+          <div class="provenance">
+            <span class="trunc">${cur.source} · ${cur.group} ${cur.time.replace('昨天 ', '')}</span>
+            <span class="src-app-chip">${cur.sourceApp}</span>
+          </div>
+        </div>
+      `;
+      inner.appendChild(buildLiteCard(cur));
+
+      // Existing 3-col universal Facts Strip (Notice: no overlap with codec/fps/bitrate above!)
+      const facts = document.createElement('div');
+      facts.className = 'facts-strip';
+      facts.innerHTML = `
+        <div class="fact-card"><span class="k">内容类型</span><span class="v trunc">${cur.state === 'multi' ? '多文件（含视频）' : '文件 · 视频'}</span></div>
+        <div class="fact-card"><span class="k">文件体积</span><span class="v trunc tabular">${cur.size}</span></div>
+        <div class="fact-card"><span class="k">来源设备</span><span class="v trunc">${cur.source}</span></div>
+      `;
+      inner.appendChild(facts);
+
+      const tagsWrap = document.createElement('div');
+      tagsWrap.innerHTML = `
+        <div style="font-size:11px;font-weight:600;color:var(--text-tertiary);margin-bottom:6px">标签与本地派生检索词</div>
+        <div class="tags-row">
+          ${cur.tags.map(t => `<span class="tag-chip"><i style="background:${t.color}"></i>${t.label}</span>`).join('')}
+          ${cur.derived.map(d => `<span class="tag-chip derived"># ${d}</span>`).join('')}
+        </div>
+      `;
+      inner.appendChild(tagsWrap);
+
+      sc.appendChild(inner);
+      detailPane.appendChild(sc);
+
+      const dock = document.createElement('div');
+      dock.className = 'floating-dock';
+      dock.innerHTML = `
+        <button class="dock-primary" data-d="copy">${ICO.copy}<span>复制文件</span><span class="hint">↩</span></button>
+        <div class="dock-sep"></div>
+        <button class="dock-btn" data-d="send">${ICO.send}<span>发送到…</span></button>
+      `;
+      dock.querySelector('[data-d="copy"]').addEventListener('click', () => showToast(`已复制文件：${cur.filename}`));
+      dock.querySelector('[data-d="send"]').addEventListener('click', () => showToast(`发送到设备菜单已打开`));
+      detailPane.appendChild(dock);
+    }
+
+    body.appendChild(listPane);
+    body.appendChild(detailPane);
+  }));
+}
+
+/* ==================== View 2: Grid + Drawer ==================== */
+function renderGrid(root) {
+  root.appendChild(buildShell((body, items) => {
+    const gp = document.createElement('div');
+    gp.className = 'grid-pane';
+    const grid = document.createElement('div');
+    grid.className = 'cards-grid';
+
+    items.forEach(item => {
+      const card = document.createElement('div');
+      card.className = `g-card${item.id === state.selectedId ? ' selected' : ''}`;
+      const showPoster = state.enhance === 'plugin' && (item.state === 'ready' || item.state === 'multi');
+
+      card.innerHTML = `
+        <div class="g-head">
+          <span class="pill purple">${item.container} · ${item.resTag}</span>
+          ${!item.hasAudio ? '<span class="pill muted">静音</span>' : ''}
+          <span class="time">${item.time.replace('昨天 ', '')}</span>
+        </div>
+        <div class="g-body">
+          ${showPoster ? `
+            <div class="g-lite-tile poster-mode">
+              <canvas></canvas>
+              <span class="plugin-poster-dur" style="bottom:6px;right:6px;font-size:10px">${item.duration}</span>
+            </div>
+          ` : `
+            <div class="g-lite-tile">
+              <div class="g-lite-top">
+                <div class="aspect-box ${item.aspect}" style="transform:scale(.85);transform-origin:left center">${ICO.playSm}</div>
+                <span class="g-dur-big">${item.duration}</span>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:600;color:var(--text-primary)" class="trunc">${item.filename}</div>
+                <div class="g-spec-line trunc">${item.width ? `${item.width}×${item.height} · ${item.fps}fps · ${item.videoCodec}` : item.videoCodec}</div>
+              </div>
+            </div>
+          `}
+        </div>
+        <div class="g-foot">
+          <span class="trunc">${item.source} · ${item.size}</span>
+          <span style="margin-left:auto" class="mono">${item.ratioLabel}</span>
+        </div>
+      `;
+      if (showPoster) drawPluginPoster(card.querySelector('canvas'), item, false);
+      card.addEventListener('click', () => { state.selectedId = item.id; state.drawerOpen = true; render(); });
+      grid.appendChild(card);
+    });
+    gp.appendChild(grid);
+
+    const cur = items.find(x => x.id === state.selectedId) || items[0];
+    const drawer = document.createElement('aside');
+    drawer.className = `drawer-overlay${state.drawerOpen && cur ? '' : ' closed'}`;
+    if (cur) {
+      drawer.innerHTML = `
+        <div class="drawer-bar">
+          <span class="kind-pill">${ICO.film}<span>视频</span></span>
+          <strong style="font-size:13px;flex:1" class="trunc">${cur.sourceApp}</strong>
+          <button class="tb-icon-btn" id="closeDr">×</button>
+        </div>
+        <div class="drawer-scroll"><div style="display:flex;flex-direction:column;gap:12px" id="drStack"></div></div>
+        <div class="floating-dock" style="bottom:12px">
+          <button class="dock-primary" data-d="copy">${ICO.copy}<span>复制</span><span class="hint">↩</span></button>
+          <div class="dock-sep"></div>
+          <button class="dock-btn" data-d="send">${ICO.send}<span>发送到…</span></button>
+        </div>
+      `;
+      const st = drawer.querySelector('#drStack');
+      st.appendChild(buildLiteCard(cur, { drawer: true }));
+      const facts = document.createElement('div');
+      facts.className = 'facts-strip';
+      facts.innerHTML = `
+        <div class="fact-card"><span class="k">类型</span><span class="v">视频文件</span></div>
+        <div class="fact-card"><span class="k">体积</span><span class="v tabular">${cur.size}</span></div>
+        <div class="fact-card"><span class="k">设备</span><span class="v trunc">${cur.source}</span></div>
+      `;
+      st.appendChild(facts);
+      drawer.querySelector('#closeDr').addEventListener('click', () => { state.drawerOpen = false; render(); });
+      drawer.querySelector('[data-d="copy"]').addEventListener('click', () => showToast(`已复制文件：${cur.filename}`));
+      drawer.querySelector('[data-d="send"]').addEventListener('click', () => showToast(`发送到设备菜单已打开`));
+    }
+    body.appendChild(gp);
+    body.appendChild(drawer);
+  }));
+}
+
+/* ==================== View 3: Quick Panel ==================== */
+function renderQuickPanel(root) {
+  const stage = document.createElement('div');
+  stage.className = 'qp-stage';
+  const items = filtered();
+  if (items.length && !items.some(x => x.id === state.selectedId)) state.selectedId = items[0].id;
+  const cur = items.find(x => x.id === state.selectedId) || VIDEOS[0];
+
+  const qp = document.createElement('section');
+  qp.className = 'qp-win';
+  qp.innerHTML = `
+    <div class="qp-search">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+      <span class="qp-chip">/ 文件 · 视频</span>
+      <input id="qpIn" value="${state.query}" placeholder="输入 4K、竖屏、静音、HEVC…">
+    </div>
+    <div class="qp-list" id="qpList"></div>
+    <div class="qp-foot">
+      <span>粘贴到当前应用</span><span class="qp-keycap">⏎</span>
+      <span style="flex:1"></span>
+      <span>操作</span><span class="qp-keycap">⌘K</span>
+    </div>
+  `;
+  qp.querySelector('#qpIn').addEventListener('input', e => { state.query = e.target.value; render(true); });
+
+  const list = qp.querySelector('#qpList');
+  items.forEach((item, idx) => {
+    const b = document.createElement('button');
+    b.className = `qp-row${item.id === cur.id ? ' selected' : ''}`;
+    b.innerHTML = `
+      <span class="qp-ico-slot">${ICO.playSm}</span>
+      <span class="trunc" style="flex:1;font-size:12.5px;font-weight:500">${item.filename}</span>
+      <span class="qp-badge mono">${item.container} · ${item.duration}</span>
+      <span class="qp-keycap">⌘${idx + 1}</span>
+    `;
+    b.addEventListener('mouseenter', () => { if (state.selectedId !== item.id) { state.selectedId = item.id; render(); } });
+    b.addEventListener('click', () => showToast(`已粘贴文件：${item.filename}`));
+    list.appendChild(b);
+  });
+
+  const sat = document.createElement('aside');
+  sat.className = 'qp-sat';
+  const showPoster = state.enhance === 'plugin' && (cur.state === 'ready' || cur.state === 'multi');
+  sat.innerHTML = `
+    <div class="qp-sat-hdr"><span>视频文件 · ${cur.age} · ${cur.source}</span><span class="mono">${cur.size}</span></div>
+    ${showPoster ? `<div class="plugin-poster-slot" style="height:132px;margin:0 12px 8px;border-radius:8px;border:0"><canvas class="fg-poster"></canvas><span class="plugin-poster-dur">${cur.duration}</span></div>` : ''}
+    <div class="qp-sat-body">
+      <div class="qp-sat-hero">
+        <div class="aspect-box ${cur.aspect}" style="flex:none">${ICO.playSm}</div>
+        <div style="min-width:0;flex:1">
+          <div style="font-size:12.5px;font-weight:600" class="trunc">${cur.filename}</div>
+          <div style="font-size:11px;color:var(--text-secondary);margin-top:2px" class="mono">${cur.duration} · ${cur.resTag}${cur.fps ? ' · ' + cur.fps + 'fps' : ''}</div>
+        </div>
+      </div>
+      <div class="qp-sat-kv">
+        <div><span>编码</span><strong class="trunc">${cur.videoCodec}</strong></div>
+        <div><span>音频</span><strong class="trunc">${cur.audioCodec}</strong></div>
+        <div><span>画幅</span><strong class="mono">${cur.width ? `${cur.width}×${cur.height}` : '—'}</strong></div>
+        <div><span>码率</span><strong class="mono">${cur.bitrate}</strong></div>
+      </div>
+    </div>
+    <div class="qp-sat-foot"><span>⏎ 粘贴文件</span><span>⌘O 系统播放器打开</span></div>
+  `;
+  if (showPoster) drawPluginPoster(sat.querySelector('.fg-poster'), cur, false);
+
+  stage.appendChild(qp);
+  stage.appendChild(sat);
+  root.appendChild(stage);
+}
+
+/* ==================== View 4: 6-State Matrix ==================== */
+function renderMatrix(root) {
+  const grid = document.createElement('div');
+  grid.className = 'matrix-grid';
+  const notes = {
+    'v-4k': '16:9 横屏 4K HDR：无黑框、无故事板噪音，核心规格与默认播放器入口一屏直达。',
+    'v-portrait': '9:16 竖屏录屏：通过竖向画幅轮廓图标 +「9:16 竖屏」徽标，零解码即可一眼识别方向。',
+    'v-silent': '静音 WebM 录屏：清晰标注「无音轨」，消除“视频没声音”的疑虑。',
+    'v-multi': '多文件含视频：直接在卡片内列出文件与各自时长/分辨率，不强行渲染重型舞台。',
+    'v-loading': '读取容器头中（通常 < 5ms）：大文件不阻塞复制，仅在底部给出轻量状态行。',
+    'v-fallback': '未知轨道降级：保留容器、时长与系统打开入口，零报错、零破图。'
+  };
+  VIDEOS.forEach(item => {
+    const c = document.createElement('article');
+    c.className = 'matrix-card';
+    c.innerHTML = `
+      <div class="matrix-hdr"><h3>${item.filename}</h3><span class="pill purple">${item.ratioLabel} · ${item.duration}</span></div>
+      <p class="matrix-note">${notes[item.id]}</p>
+    `;
+    c.appendChild(buildLiteCard(item, { drawer: true }));
+    grid.appendChild(c);
+  });
+  root.appendChild(grid);
+}
+
+/* ==================== Navigation & Wiring ==================== */
+function setView(v) {
+  state.view = v;
+  document.querySelectorAll('.proto-tab').forEach(b => b.classList.toggle('active', b.dataset.view === v));
+  render();
+}
+function setEnhance(mode) {
+  state.enhance = mode;
+  document.querySelectorAll('[data-enhance]').forEach(b => b.classList.toggle('active', b.dataset.enhance === mode));
+  document.getElementById('bannerText').innerHTML = mode === 'lite'
+    ? '内置 <code>builtin.preview</code> 仅做纯 Go 容器头解析（MP4/MOV/WebM/MKV），零帧解码、零 FFmpeg、详情页一屏尽览无冗余。'
+    : '<strong>渐进增强预览</strong>：当用户额外安装独立插件 <code>unic.videopreview</code> 并产出 <code>poster</code> 附件时，同一套宿主卡片自动升级显示封面图。';
+  render();
+}
+function render(keepFocus = false) {
+  const id = keepFocus ? document.activeElement?.id : null;
+  const pos = keepFocus ? document.activeElement?.selectionStart : null;
+  const root = document.getElementById('viewRoot');
+  root.innerHTML = '';
+  if (state.view === 'split') renderSplit(root);
+  else if (state.view === 'grid') renderGrid(root);
+  else if (state.view === 'quickpanel') renderQuickPanel(root);
+  else renderMatrix(root);
+  if (id) { const el = document.getElementById(id); if (el) { el.focus(); if (pos != null) el.setSelectionRange(pos, pos); } }
+}
+
+document.querySelectorAll('.proto-tab').forEach(b => b.addEventListener('click', () => setView(b.dataset.view)));
+document.querySelectorAll('[data-enhance]').forEach(b => b.addEventListener('click', () => setEnhance(b.dataset.enhance)));
+document.getElementById('btnTheme').addEventListener('click', () => {
+  const html = document.documentElement;
+  const dark = html.dataset.theme === 'dark';
+  html.dataset.theme = dark ? 'light' : 'dark';
+  document.getElementById('themeLbl').textContent = dark ? '深色' : '浅色';
+});
+document.getElementById('btnSpec').addEventListener('click', e => {
+  const open = document.getElementById('specDrawer').classList.toggle('open');
+  e.currentTarget.classList.toggle('on', open);
+});
+
+render();
+</script>
+</body>
+</html>

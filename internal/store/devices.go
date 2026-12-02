@@ -116,8 +116,9 @@ CREATE TABLE device_bindings (
   endpoint       BLOB NOT NULL DEFAULT x'',  -- how the backend reaches the device (a secret; routing only)
   ticket         INTEGER NOT NULL DEFAULT 0, -- the device proved it held a pairing ticket for this path
   UNIQUE (device_id, instance_id)
-) WITHOUT ROWID;
-CREATE TABLE channels (
+) WITHOUT ROWID;` + "\n" + channelsSchema
+
+const channelsSchema = `CREATE TABLE IF NOT EXISTS channels (
   id             TEXT PRIMARY KEY,
   instance_id    TEXT NOT NULL,
   remote_context BLOB NOT NULL,              -- the group/account the channel was enabled for (a secret)

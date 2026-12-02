@@ -34,6 +34,7 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 	linkOn := s.LinkPreviewEnabled()
 	favOn := s.FetchFaviconEnabled()
 	thumbOn := s.FetchThumbnailEnabled()
+	videoOn := s.VideoPreviewEnabled()
 
 	save := func(nextEnabled bool, next builtinpreview.Settings) {
 		en := nextEnabled
@@ -128,6 +129,25 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 					s.ExcludedDomains = domains
 					save(enabled, s)
 				}
+			}
+		})
+	})
+
+	k.SettingsGroup(c.Key("smart-preview-video"), desktopkit.SettingsGroupProps{
+		Title:  d.tr("视频文件预览"),
+		Footer: d.tr("仅读取 MP4 / MOV / WebM / MKV / AVI 容器头信息，不解码视频画面，重启桌面端后生效。"),
+	}, func() {
+		k.SettingsRow(c.Key("video-preview"), desktopkit.SettingsRowProps{
+			Label:       d.tr("视频文件元数据预览"),
+			Description: d.tr("展示视频时长、画幅、分辨率与编解码信息，并支持按 4K、竖屏、HEVC、无音轨 等特征检索。"),
+		}, nil, func() {
+			if k.Switch(c, &videoOn, desktopkit.SwitchProps{
+				Label:    d.tr("视频文件元数据预览"),
+				Disabled: busy || !enabled,
+			}).Changed() {
+				v := videoOn
+				s.VideoPreview = &v
+				save(enabled, s)
 			}
 		})
 	})

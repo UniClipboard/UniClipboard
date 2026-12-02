@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 
@@ -406,4 +407,145 @@ PRAGMA user_version = 2;
 		t.Fatalf("idempotent re-migration failed: %v", err)
 	}
 	_ = s2.Close()
+}
+
+func TestOpenMigratesEarlyV2PreSourceApplicationDatabase(t *testing.T) {
+	// Schema of an early v2 database created before sync_allowed (Nov 9),
+	// clip_item_parts_ref (Nov 9), source_application (Nov 12), and channels (Nov 8).
+	earlySQL := `
+PRAGMA foreign_keys = ON;
+CREATE TABLE history_state (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL);
+INSERT INTO history_state (id, revision) VALUES (1, 1);
+CREATE TABLE clip_items (
+  seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT NOT NULL UNIQUE, revision INTEGER NOT NULL,
+  kind TEXT NOT NULL, origin_kind TEXT NOT NULL, device_id TEXT NOT NULL DEFAULT '',
+  plugin_id TEXT NOT NULL DEFAULT '', source_app TEXT NOT NULL DEFAULT '',
+  created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL, expires_ms INTEGER NOT NULL DEFAULT 0,
+  sync_state TEXT NOT NULL DEFAULT 'not_requested', total_bytes INTEGER NOT NULL
+);
+CREATE INDEX clip_items_expires ON clip_items (expires_ms) WHERE expires_ms > 0;
+CREATE INDEX clip_items_created ON clip_items (created_ms);
+CREATE TABLE clip_item_parts (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  ord INTEGER NOT NULL, kind TEXT NOT NULL, mime TEXT NOT NULL DEFAULT '',
+  name TEXT NOT NULL DEFAULT '', size INTEGER NOT NULL, inline BLOB,
+  blob TEXT NOT NULL DEFAULT '', ref TEXT NOT NULL DEFAULT '', version TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (item_seq, ord)
+);
+CREATE INDEX clip_item_parts_blob ON clip_item_parts (blob) WHERE blob <> '';
+CREATE TABLE clip_tags (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  tag TEXT NOT NULL, PRIMARY KEY (item_seq, tag)
+) WITHOUT ROWID;
+CREATE INDEX clip_tags_tag ON clip_tags (tag);
+CREATE TABLE clip_item_sync (
+  item_seq INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  backend_id TEXT NOT NULL, state TEXT NOT NULL, disposition TEXT NOT NULL DEFAULT '',
+  error_code TEXT NOT NULL DEFAULT '', PRIMARY KEY (item_seq, backend_id)
+) WITHOUT ROWID;
+CREATE TABLE sync_dedup (
+  source TEXT NOT NULL, transfer_id TEXT NOT NULL, view_hash TEXT NOT NULL,
+  created_ms INTEGER NOT NULL, PRIMARY KEY (source, transfer_id, view_hash)
+) WITHOUT ROWID;
+CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY, public_key BLOB NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '',
+  reported_name TEXT NOT NULL DEFAULT '', trust TEXT NOT NULL, revision INTEGER NOT NULL,
+  created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+CREATE TABLE device_bindings (
+  id TEXT PRIMARY KEY, device_id TEXT NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  instance_id TEXT NOT NULL, remote_context BLOB NOT NULL DEFAULT x'',
+  state TEXT NOT NULL, sync_enabled INTEGER NOT NULL DEFAULT 1,
+  revision INTEGER NOT NULL, created_ms INTEGER NOT NULL, updated_ms INTEGER NOT NULL,
+  last_active_ms INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+  UNIQUE (device_id, instance_id)
+) WITHOUT ROWID;
+INSERT INTO clip_items(id,revision,kind,origin_kind,source_app,created_ms,updated_ms,total_bytes) VALUES('h-early',1,'text','local_system','Safari',100,100,5);
+INSERT INTO clip_item_parts(item_seq,ord,kind,mime,size,inline) VALUES(1,0,'rep','text/plain',5,CAST('hello' AS BLOB));
+INSERT INTO devices(id,public_key,name,reported_name,trust,revision,created_ms,updated_ms) VALUES('dev1',X'0102','Mac','Mac','trusted',1,100,100);
+INSERT INTO device_bindings(id,device_id,instance_id,state,sync_enabled,revision,created_ms,updated_ms) VALUES('bind1','dev1','builtin.tailcat','authorized',1,1,100,100);
+`
+	for _, tc := range []struct {
+		name        string
+		userVersion int
+		extraSQL    string
+	}{
+		{name: "from_v1", userVersion: 1},
+		{
+			// Exact state left behind when v2.1.0-build.9 already ran migrations 2..7
+			// on an early v2 database and then failed in history_open.
+			name:        "already_bumped_to_v7",
+			userVersion: 7,
+			extraSQL: candidateSchema + "\n" + annotationSchema + "\n" + relaySchema + `
+ALTER TABLE device_bindings ADD COLUMN policy_text TEXT NOT NULL DEFAULT 'bidirectional';
+ALTER TABLE device_bindings ADD COLUMN policy_images TEXT NOT NULL DEFAULT 'bidirectional';
+ALTER TABLE device_bindings ADD COLUMN policy_files TEXT NOT NULL DEFAULT 'bidirectional';
+ALTER TABLE device_bindings ADD COLUMN auth_revision INTEGER NOT NULL DEFAULT 1;
+ALTER TABLE devices ADD COLUMN device_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE devices ADD COLUMN device_os TEXT NOT NULL DEFAULT '';
+ALTER TABLE sync_dedup ADD COLUMN history_committed INTEGER NOT NULL DEFAULT 0 CHECK (history_committed IN (0, 1));
+CREATE TABLE IF NOT EXISTS clip_item_sync_targets (
+  item_seq        INTEGER NOT NULL REFERENCES clip_items (seq) ON DELETE CASCADE,
+  backend_id      TEXT NOT NULL,
+  target_kind     TEXT NOT NULL,
+  target_id       TEXT NOT NULL,
+  state           TEXT NOT NULL,
+  receipt_stage   TEXT NOT NULL DEFAULT '',
+  transport_route TEXT NOT NULL DEFAULT '',
+  error_code      TEXT NOT NULL DEFAULT '',
+  updated_ms      INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (item_seq, backend_id, target_kind, target_id)
+) WITHOUT ROWID;
+`,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "early.db")
+			rawDB, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ddl := earlySQL + tc.extraSQL +
+				fmt.Sprintf("\nPRAGMA user_version = %d;\n", tc.userVersion)
+			if _, err := rawDB.Exec(ddl); err != nil {
+				_ = rawDB.Close()
+				t.Fatal(err)
+			}
+			if err := rawDB.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			s, err := Open(path)
+			if err != nil {
+				t.Fatalf("Open early v2 db failed: %v", err)
+			}
+			defer func() { _ = s.Close() }()
+
+			items, err := s.SearchUnready(0)
+			if err != nil {
+				t.Fatalf("SearchUnready after migration failed: %v", err)
+			}
+			if len(items) != 1 || items[0].ID != "h-early" || items[0].SyncBlocked {
+				t.Fatalf("SearchUnready = %+v, want 1 unblocked item h-early", items)
+			}
+			if _, bytes, err := s.HistoryTotals(); err != nil || bytes != 5 {
+				t.Fatalf("HistoryTotals = bytes %d, err %v", bytes, err)
+			}
+			if _, err := s.Channels(); err != nil {
+				t.Fatalf("Channels after migration failed: %v", err)
+			}
+			if _, err := s.InstanceBinding("dev1", "builtin.tailcat"); err != nil {
+				t.Fatalf("InstanceBinding after migration failed: %v", err)
+			}
+			// Verify new inserts work cleanly alongside the legacy source_app column.
+			if _, _, err := s.InsertHistory(HistoryItem{
+				ID: "h-new", Kind: "text", OriginKind: "local_system",
+				CreatedMs: 200, UpdatedMs: 200, TotalBytes: 3,
+				Parts: []HistoryPart{{Kind: "rep", MIME: "text/plain", Size: 3, Inline: []byte("abc")}},
+			}); err != nil {
+				t.Fatalf("InsertHistory after migration failed: %v", err)
+			}
+		})
+	}
 }

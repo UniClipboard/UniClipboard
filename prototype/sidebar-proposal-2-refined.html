@@ -1,0 +1,1240 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-os="mac">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 2 细化版 · 双列导轨响应式、折叠与窄屏交互原型 — UniClipboard</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Workbench Stage */
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.92);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e4e6ec;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-rail: #efefef;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #ebebeb;
+    --bg-seg-track: #ebebeb;
+    --bg-input: #f5f5f7;
+    --bg-tooltip: #18181b;
+    --text-tooltip: #fafafa;
+    --scrim: rgba(10, 10, 14, 0.28);
+
+    --border-sep: #ebebeb;
+    --border-strong: #d8d8de;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --warn-bg: #fef3c7;
+    --danger-fg: #e7000b;
+
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+    --swatch-orange: #f97316;
+
+    --shadow-win: 0 26px 64px -16px rgba(15, 23, 42, 0.2), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-drawer: 10px 0 32px rgba(15, 23, 42, 0.14);
+
+    /* Layout geometry */
+    --rail-w: 58px;
+    --ctx-w: 214px;
+    --chrome-h: 46px;
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #19191c;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.055);
+    --bg-seg-track: #101012;
+    --bg-input: #1e1e22;
+    --bg-tooltip: #27272a;
+    --text-tooltip: #fafafa;
+    --scrim: rgba(0, 0, 0, 0.52);
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f59e0b;
+    --warn-bg: rgba(194, 120, 3, 0.25);
+    --danger-fg: #ff6467;
+
+    --shadow-win: 0 28px 72px -12px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-nav: none;
+    --shadow-drawer: 12px 0 36px rgba(0, 0, 0, 0.58);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Top Workbench Bar */
+  .wb-bar {
+    position: sticky; top: 0; z-index: 60;
+    background: var(--bar-bg); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+    padding: 10px 20px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .wb-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .wb-brand { display: flex; align-items: center; gap: 10px; }
+  .wb-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .wb-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .wb-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .wb-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    font-family: inherit; transition: .14s; display: inline-flex; align-items: center; gap: 5px;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); font-weight: 600; }
+
+  /* Width Simulator Row */
+  .sim-row {
+    display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+    padding-top: 8px; border-top: 1px solid var(--bar-border);
+  }
+  .sim-label { font-size: 12px; font-weight: 600; color: var(--bar-text); white-space: nowrap; }
+  .sim-presets { display: flex; gap: 4px; background: var(--bar-pill); padding: 3px; border-radius: 8px; flex-wrap: wrap; }
+  .sim-preset {
+    border: 0; background: transparent; color: var(--bar-muted); font-family: inherit;
+    font-size: 11.5px; font-weight: 500; padding: 4px 9px; border-radius: 6px; cursor: pointer; transition: .14s;
+  }
+  .sim-preset:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .sim-preset.active { background: var(--bg-window); color: var(--bar-text); font-weight: 650; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+
+  .slider-wrap { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 180px; max-width: 300px; }
+  .slider-wrap input[type="range"] { flex: 1; accent-color: var(--accent-500); cursor: pointer; }
+  .width-readout {
+    font-family: var(--font-mono); font-size: 12px; font-weight: 650;
+    color: var(--accent-600); min-width: 56px; text-align: right;
+  }
+  .tier-pill {
+    font-size: 11.5px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+    background: var(--ok-bg); color: var(--ok-fg); white-space: nowrap;
+  }
+  .tier-pill.overlay { background: var(--accent-50); color: var(--accent-600); }
+  .tier-pill.single { background: var(--warn-bg); color: var(--warn-fg); }
+  .tier-pill.ultra { background: rgba(231, 0, 11, 0.12); color: var(--danger-fg); }
+
+  /* Main Stage */
+  .stage {
+    max-width: 1240px; margin: 20px auto 40px; padding: 0 20px;
+    display: flex; flex-direction: column; align-items: center; gap: 18px;
+  }
+
+  /* Live Status Banner */
+  .live-telemetry {
+    width: 100%; max-width: 1140px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    background: var(--bar-bg); border: 1px solid var(--bar-border); border-radius: 10px;
+    padding: 9px 14px; font-size: 12px; color: var(--bar-muted);
+  }
+  .live-telemetry strong { color: var(--bar-text); }
+  .kbd {
+    font-family: var(--font-mono); font-size: 11px; padding: 1px 5px; border-radius: 4px;
+    background: var(--bar-pill); border: 1px solid var(--bar-border); color: var(--bar-text);
+  }
+
+  /* Resizable Desktop App Window */
+  .app-shell {
+    position: relative;
+    width: 1140px;
+    max-width: 100%;
+    height: 660px;
+    border-radius: 14px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    user-select: none;
+    transition: width 0.18s cubic-bezier(.2,.8,.2,1);
+    display: flex;
+    flex-direction: column;
+  }
+  .app-shell.dragging { transition: none; }
+
+  /* macOS Traffic Lights Overlay (Never squeezed into 58px rail!) */
+  .mac-traffic {
+    position: absolute; top: 17px; left: 14px; z-index: 45;
+    display: flex; gap: 8px; pointer-events: none;
+  }
+  [data-os="win"] .mac-traffic { display: none; }
+  .mac-traffic span { width: 12px; height: 12px; border-radius: 50%; }
+  .mac-traffic .r { background: #ff5f57; }
+  .mac-traffic .y { background: #febc2e; }
+  .mac-traffic .g { background: #28c840; }
+
+  /* Body below/with integrated titlebar */
+  .app-body {
+    position: relative;
+    flex: 1; min-height: 0;
+    display: flex;
+    overflow: hidden;
+  }
+
+  /* =========================================================
+     1. GLOBAL ACTIVITY RAIL (58px docked in Wide / Overlay / Single;
+        moves inside combined drawer in Ultra-Narrow < 540px)
+     ========================================================= */
+  .rail {
+    width: var(--rail-w); flex-shrink: 0;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center;
+    padding: calc(var(--chrome-h) + 6px) 0 10px;
+    z-index: 25;
+    transition: width .2s ease, opacity .18s ease, transform .2s ease;
+  }
+  [data-os="win"] .rail { padding-top: 12px; }
+
+  /* Ultra-narrow (< 540px): rail hides from docked layout and appears inside drawer */
+  .app-shell.tier-ultra .rail {
+    width: 0; border-right: 0; overflow: hidden; opacity: 0; pointer-events: none;
+  }
+
+  .rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+  .rail-spacer { flex: 1; }
+
+  .rail-btn {
+    position: relative; width: 44px; height: 44px; border-radius: 10px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    transition: background .14s, color .14s;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn.active {
+    background: var(--bg-nav-selected); color: var(--accent-600);
+    border-color: var(--border-sep); box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.active { border-color: transparent; }
+  .rail-btn.active::before {
+    content: ""; position: absolute; left: -7px; top: 10px; bottom: 10px; width: 3px;
+    border-radius: 0 3px 3px 0; background: var(--accent-500);
+  }
+  .rail-btn svg { width: 18px; height: 18px; }
+  .rail-btn span.lbl { font-size: 9.5px; font-weight: 600; line-height: 1; }
+
+  /* Hover Tooltip on Rail */
+  .rail-btn[data-tip]:hover::after {
+    content: attr(data-tip);
+    position: absolute; left: calc(100% + 10px); top: 50%; transform: translateY(-50%);
+    background: var(--bg-tooltip); color: var(--text-tooltip);
+    font-size: 11.5px; font-weight: 500; white-space: nowrap;
+    padding: 5px 9px; border-radius: 7px; z-index: 80; pointer-events: none;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.22);
+  }
+
+  .rail-badge {
+    position: absolute; top: 3px; right: 3px;
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px;
+    font-size: 9.5px; font-weight: 700; color: #fff;
+    display: grid; place-items: center;
+  }
+  .rail-badge.crit { background: var(--danger-fg); }
+  .rail-badge.info { background: var(--accent-500); }
+  .rail-dot {
+    position: absolute; top: 6px; right: 7px; width: 7px; height: 7px;
+    border-radius: 50%; background: #f59e0b; border: 1.5px solid var(--bg-rail);
+  }
+
+  /* Compact Announcement Bell in Rail (shown only when contextual sidebar is collapsed) */
+  .rail-announce-btn {
+    display: none;
+    position: relative; width: 36px; height: 34px; border-radius: 9px;
+    border: 0; background: var(--accent-50); color: var(--accent-600);
+    cursor: pointer; place-items: center; margin-bottom: 4px;
+  }
+  .rail-announce-btn:hover { background: var(--accent-100); }
+  .app-shell.ctx-collapsed .rail-announce-btn.has-announce { display: grid; }
+
+  /* =========================================================
+     2. CONTEXTUAL SIDEBAR (214px)
+        - Wide (>= 900): Docked, smoothly collapses to 0 width
+        - Overlay / Single (540..899): Overlay drawer sliding from right of rail
+        - Ultra (< 540): Combined Rail + Contextual Overlay Drawer from left edge
+     ========================================================= */
+  .drawer-scrim {
+    position: absolute; inset: 0; z-index: 28;
+    background: var(--scrim); backdrop-filter: blur(1.5px);
+    opacity: 0; pointer-events: none; transition: opacity .18s ease;
+  }
+  .app-shell.drawer-open .drawer-scrim { opacity: 1; pointer-events: auto; }
+
+  .ctx-sidebar {
+    width: var(--ctx-w); flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+    overflow: hidden;
+    transition: width .2s cubic-bezier(.2,.8,.2,1), transform .22s cubic-bezier(.2,.8,.2,1), opacity .18s ease;
+    z-index: 20;
+  }
+
+  /* Wide mode manual collapse */
+  .app-shell.tier-wide.ctx-collapsed .ctx-sidebar {
+    width: 0; border-right: 0; opacity: 0; pointer-events: none;
+  }
+
+  /* Overlay & Single mode (< 900px, >= 540px): Drawer positioned right beside docked rail */
+  .app-shell.tier-overlay .ctx-sidebar,
+  .app-shell.tier-single .ctx-sidebar {
+    position: absolute; top: 0; bottom: 0; left: var(--rail-w);
+    width: var(--ctx-w); z-index: 32;
+    box-shadow: var(--shadow-drawer);
+    transform: translateX(-110%); opacity: 0; pointer-events: none;
+  }
+  .app-shell.tier-overlay.drawer-open .ctx-sidebar,
+  .app-shell.tier-single.drawer-open .ctx-sidebar {
+    transform: translateX(0); opacity: 1; pointer-events: auto;
+  }
+
+  /* Ultra-narrow (< 540px): Combined Rail + Contextual Drawer from left: 0 */
+  .app-shell.tier-ultra .ctx-sidebar {
+    position: absolute; top: 0; bottom: 0; left: 0;
+    width: 266px; z-index: 35;
+    box-shadow: var(--shadow-drawer);
+    transform: translateX(-108%); opacity: 0; pointer-events: none;
+  }
+  .app-shell.tier-ultra.drawer-open .ctx-sidebar {
+    transform: translateX(0); opacity: 1; pointer-events: auto;
+  }
+
+  /* Inside Ultra drawer: horizontal workspace strip at top so all 4 workspaces remain reachable */
+  .ultra-ws-strip {
+    display: none;
+    padding: 8px 10px; border-bottom: 1px solid var(--border-sep);
+    background: var(--bg-rail);
+    grid-template-columns: repeat(4, 1fr); gap: 4px;
+  }
+  .app-shell.tier-ultra .ultra-ws-strip { display: grid; }
+  .ultra-ws-btn {
+    position: relative; border: 0; background: transparent; color: var(--text-secondary);
+    border-radius: 7px; padding: 6px 2px; cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; gap: 2px; font-size: 10px; font-weight: 600;
+  }
+  .ultra-ws-btn.active { background: var(--bg-nav-selected); color: var(--accent-600); box-shadow: var(--shadow-nav); }
+  .ultra-ws-btn svg { width: 15px; height: 15px; }
+
+  .ctx-header {
+    height: var(--chrome-h); padding: 0 10px 0 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  /* On macOS when ctx-sidebar is docked (wide), traffic lights are at x=14..70 (crossing rail 0..58 into ctx 58..74).
+     So give ctx-header left padding of 24px on macOS so title never collides with green traffic light! */
+  [data-os="mac"] .app-shell.tier-wide .ctx-header { padding-left: 26px; }
+  [data-os="mac"] .app-shell.tier-ultra .ctx-header { padding-left: 78px; }
+
+  .ctx-title { font-size: 13.5px; font-weight: 650; color: var(--text-primary); white-space: nowrap; }
+  .icon-btn {
+    position: relative;
+    width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; display: grid; place-items: center;
+    flex-shrink: 0; transition: .12s;
+  }
+  .icon-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .icon-btn svg { width: 16px; height: 16px; }
+  .icon-btn-dot {
+    position: absolute; top: 4px; right: 4px; width: 7px; height: 7px;
+    border-radius: 50%; background: var(--danger-fg); border: 1.5px solid var(--bg-window);
+  }
+
+  .sb-scroll {
+    flex: 1; overflow-y: auto; padding: 10px 8px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .sb-sec { display: flex; flex-direction: column; gap: 2px; }
+  .sb-sec-head { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px; }
+  .sb-sec-title { font-size: 11px; font-weight: 600; color: var(--text-tertiary); }
+
+  .nav-item {
+    height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text-primary); font-family: inherit;
+    font-size: 13px; font-weight: 450; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  }
+  .nav-item:hover { background: var(--bg-nav-hover); }
+  .nav-item.active {
+    background: var(--bg-nav-selected); border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav); font-weight: 550;
+  }
+  [data-theme="dark"] .nav-item.active { border-color: transparent; }
+  .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-count { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .badge {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    font-size: 11px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .badge.crit { background: var(--danger-fg); }
+  .badge.info { background: var(--accent-500); }
+  .dot-warn { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; margin: 0 3px; flex-shrink: 0; }
+
+  .sb-announce {
+    margin: 0 8px 10px; padding: 9px 10px; border-radius: 10px;
+    background: var(--bg-card); border: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .sb-announce.hidden { display: none; }
+  .sb-announce-top { display: flex; align-items: center; justify-content: space-between; }
+  .sb-announce-kicker { font-size: 10.5px; font-weight: 650; color: var(--accent-600); }
+  .sb-announce-close { border: 0; background: transparent; color: var(--text-tertiary); cursor: pointer; font-size: 13px; }
+  .sb-announce-title { font-size: 12px; font-weight: 600; }
+  .sb-announce-body { font-size: 11px; color: var(--text-secondary); line-height: 1.4; }
+
+  /* =========================================================
+     3. MAIN CONTENT WORKSPACE
+     ========================================================= */
+  .main {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    background: var(--bg-workspace);
+  }
+  .toolbar {
+    height: var(--chrome-h); padding: 0 14px; flex-shrink: 0;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+
+  /* macOS Traffic Light Clearance when ctx-sidebar is NOT docked:
+     - When rail is 58px and ctx is collapsed/overlay: green traffic light ends at ~70px,
+       so toolbar needs ~24px left padding on macOS.
+     - When ultra-narrow (rail hidden): toolbar starts at x=0, so needs 78px left padding on macOS! */
+  [data-os="mac"] .app-shell.ctx-collapsed .toolbar,
+  [data-os="mac"] .app-shell.tier-overlay .toolbar,
+  [data-os="mac"] .app-shell.tier-single .toolbar { padding-left: 24px; }
+  [data-os="mac"] .app-shell.tier-ultra .toolbar { padding-left: 78px; }
+
+  .tb-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .tb-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .tb-title { font-size: 14.5px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tb-sub { font-size: 12px; color: var(--text-secondary); white-space: nowrap; }
+
+  /* Active filter pill shown in toolbar when sidebar is collapsed */
+  .filter-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    font-size: 11.5px; font-weight: 600; padding: 3px 8px; border-radius: 999px;
+    background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-100);
+    cursor: pointer; white-space: nowrap;
+  }
+  .filter-pill:hover { background: var(--accent-100); }
+
+  /* Hide toolbar sidebar-toggle when ctx-sidebar is docked & open in Wide mode (since ctx-header already has collapse btn) */
+  .tb-sidebar-btn { display: none; }
+  .app-shell.ctx-collapsed .tb-sidebar-btn,
+  .app-shell.tier-overlay .tb-sidebar-btn,
+  .app-shell.tier-single .tb-sidebar-btn,
+  .app-shell.tier-ultra .tb-sidebar-btn { display: grid; }
+
+  .search-box {
+    width: 220px; height: 30px; padding: 0 9px; border-radius: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; gap: 6px; color: var(--text-secondary);
+    transition: width .16s;
+  }
+  .search-box input {
+    border: 0; outline: 0; background: transparent; color: var(--text-primary);
+    font-size: 12.5px; width: 100%; font-family: inherit;
+  }
+  .app-shell.tier-single .search-box,
+  .app-shell.tier-ultra .search-box { width: 148px; }
+  .app-shell.tier-ultra .tb-sub { display: none; }
+
+  /* Windows/Linux window buttons on top-right */
+  .win-controls { display: none; align-items: center; gap: 2px; margin-left: 4px; }
+  [data-os="win"] .win-controls { display: flex; }
+  .win-btn {
+    width: 28px; height: 26px; border: 0; background: transparent; border-radius: 5px;
+    color: var(--text-secondary); font-size: 12px; display: grid; place-items: center; cursor: pointer;
+  }
+  .win-btn:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+  .win-btn.close:hover { background: #e81123; color: #fff; }
+
+  .btn-primary {
+    border: 0; background: var(--accent-500); color: #fff;
+    font-size: 12px; font-weight: 550; padding: 5px 11px; border-radius: 8px; cursor: pointer;
+    font-family: inherit; white-space: nowrap;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-primary);
+    font-size: 12px; font-weight: 500; padding: 4px 10px; border-radius: 8px; cursor: pointer;
+    font-family: inherit; white-space: nowrap;
+  }
+
+  /* History List + Detail */
+  .workspace-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .hist-list {
+    width: 285px; flex-shrink: 0; border-right: 1px solid var(--border-sep);
+    overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-row {
+    padding: 10px 11px; border-radius: 10px; cursor: pointer; border: 1px solid transparent;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-row:hover { background: var(--bg-card-subtle); }
+  .hist-row.active { background: var(--accent-50); border-color: var(--accent-100); }
+  .hist-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hist-row-title { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-row-time { font-size: 11px; color: var(--text-tertiary); flex-shrink: 0; }
+  .hist-row-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+  .chip { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--bg-seg-track); color: var(--text-secondary); }
+
+  .hist-detail { flex: 1; min-width: 0; padding: 18px 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .detail-card {
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    border-radius: 12px; padding: 14px; font-size: 13px; line-height: 1.65; white-space: pre-wrap;
+  }
+  .detail-card.code { font-family: var(--font-mono); font-size: 12px; }
+
+  /* Single-pane adaptive list/detail (< 760px) */
+  .app-shell.single-pane .hist-list { width: 100%; border-right: 0; }
+  .app-shell.single-pane:not(.detail-open) .hist-detail { display: none; }
+  .app-shell.single-pane.detail-open .hist-list { display: none; }
+
+  .page-scroll { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+  .group-card { background: var(--bg-card); border: 1px solid var(--border-sep); border-radius: 12px; overflow: hidden; }
+  .group-head {
+    padding: 11px 14px; border-bottom: 1px solid var(--border-sep);
+    font-size: 12px; font-weight: 600; color: var(--text-secondary);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .row-item {
+    padding: 12px 14px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .row-item:last-child { border-bottom: 0; }
+  .row-title { font-size: 13px; font-weight: 550; }
+  .row-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .pill-ok { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--ok-bg); color: var(--ok-fg); white-space: nowrap; }
+  .pill-off { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--bg-seg-track); color: var(--text-secondary); white-space: nowrap; }
+  .pill-warn { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); white-space: nowrap; }
+  .switch {
+    width: 36px; height: 20px; border-radius: 999px; background: var(--border-strong);
+    position: relative; border: 0; cursor: pointer; transition: .18s; flex-shrink: 0;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: .18s;
+  }
+  .switch.on { background: var(--accent-500); }
+  .switch.on::after { transform: translateX(16px); }
+
+  /* Specification Matrix below window */
+  .spec-card {
+    width: 100%; max-width: 1140px;
+    background: var(--bar-bg); border: 1px solid var(--bar-border);
+    border-radius: 12px; padding: 16px 20px;
+  }
+  .spec-card h3 { margin: 0 0 10px; font-size: 13.5px; font-weight: 650; color: var(--bar-text); }
+  table.spec {
+    width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.5;
+  }
+  table.spec th, table.spec td {
+    text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--bar-border); vertical-align: top;
+  }
+  table.spec th { font-weight: 650; color: var(--bar-text); background: var(--bar-pill); }
+  table.spec td { color: var(--bar-muted); }
+  table.spec td strong { color: var(--bar-text); }
+  table.spec tr:last-child td { border-bottom: 0; }
+  table.spec tr.current-tier td { background: var(--accent-50); }
+</style>
+</head>
+<body>
+
+<header class="wb-bar">
+  <div class="wb-row">
+    <div class="wb-brand">
+      <span class="wb-badge">方案 2 · 深度细化版</span>
+      <div>
+        <div class="wb-title">双列全局导轨 + 上下文侧栏 — 响应式断点、折叠/展开与跨平台窗口栏</div>
+        <div class="wb-sub">对齐现有 desktopkit 断点（900 DIP / 760 DIP）并补充 540 DIP 超窄模式与 macOS 红绿灯避让</div>
+      </div>
+    </div>
+    <div class="wb-controls">
+      <button class="ctrl-btn" id="btnToggleCtx" title="快捷键 ⌘\">折叠侧栏 (⌘\)</button>
+      <button class="ctrl-btn" id="btnOS">平台：macOS</button>
+      <button class="ctrl-btn on" id="btnBadges">徽章/告警：开</button>
+      <button class="ctrl-btn on" id="btnAnnounce">公告卡：开</button>
+      <button class="ctrl-btn" id="btnTheme">深色模式</button>
+    </div>
+  </div>
+
+  <!-- Interactive Width & Breakpoint Simulator -->
+  <div class="sim-row">
+    <span class="sim-label">窗口宽度模拟</span>
+    <div class="sim-presets" id="presets">
+      <button class="sim-preset active" data-w="1140">宽屏 1140</button>
+      <button class="sim-preset" data-w="920">标准 920</button>
+      <button class="sim-preset" data-w="820">窄屏抽屉 820</button>
+      <button class="sim-preset" data-w="640">单栏 640</button>
+      <button class="sim-preset" data-w="480">超窄 480</button>
+    </div>
+    <div class="slider-wrap">
+      <input type="range" id="widthSlider" min="440" max="1140" step="10" value="1140">
+      <span class="width-readout" id="widthVal">1140px</span>
+    </div>
+    <span class="tier-pill" id="tierPill">宽屏 Docked · 三栏</span>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="live-telemetry" id="telemetry">
+    <span><strong>实时交互提示：</strong>在当前激活的导轨图标上<strong>再次点击</strong>可快速折叠/展开侧栏（在「设置」上再点则 0 位移返回上一工作区）。</span>
+    <span>快捷键：<span class="kbd">⌘\</span> 折叠/展开侧栏 · <span class="kbd">⌘1</span>~<span class="kbd">⌘3</span> / <span class="kbd">⌘,</span> 切工作区 · <span class="kbd">Esc</span> 关闭抽屉或返回列表</span>
+  </div>
+
+  <!-- Interactive Desktop Window -->
+  <section class="app-shell tier-wide" id="appShell">
+    <!-- macOS Traffic Lights (Safely positioned at window top-left, never squeezed into 58px rail) -->
+    <div class="mac-traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+
+    <div class="app-body">
+      <!-- 1. Persistent Global Activity Rail (58px) -->
+      <nav class="rail" aria-label="全局工作区">
+        <div class="rail-group">
+          <button class="rail-btn active" data-ws="history" data-tip="剪贴板历史 (⌘1) · 再点折叠/展开">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+            <span class="lbl">历史</span>
+          </button>
+          <button class="rail-btn" data-ws="devices" data-tip="设备管理 (⌘2) · 1 条待批准">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+            <span class="lbl">设备</span>
+            <span class="rail-badge crit badge-el">1</span>
+          </button>
+          <button class="rail-btn" data-ws="plugins" data-tip="插件 (⌘3) · 2 个可用更新">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+            <span class="lbl">插件</span>
+            <span class="rail-badge info badge-el">2</span>
+          </button>
+        </div>
+
+        <div class="rail-spacer"></div>
+
+        <!-- Collapsed Announcement Indicator -->
+        <button class="rail-announce-btn has-announce" id="railAnnounceBtn" title="新版本公告：v2.4 混合中转同步（点击展开侧栏查看）">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+        </button>
+
+        <div class="rail-group">
+          <button class="rail-btn" data-ws="settings" data-tip="设置 (⌘,) · 再次点击返回上一工作区">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            <span class="lbl">设置</span>
+            <span class="rail-dot badge-el"></span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Scrim for Overlay / Single / Ultra drawers -->
+      <div class="drawer-scrim" id="drawerScrim"></div>
+
+      <!-- 2. Contextual Sidebar (Docked in Wide, Overlay Drawer in < 900px) -->
+      <aside class="ctx-sidebar" id="ctxSidebar">
+        <div class="ctx-header">
+          <span class="ctx-title" id="ctxTitle">剪贴板历史</span>
+          <button class="icon-btn" id="btnCollapseInCtx" title="收起侧栏 (⌘\)">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16M15 9l-3 3 3 3"/></svg>
+          </button>
+        </div>
+
+        <!-- Ultra-narrow (< 540px) embeds 4-way workspace strip inside the drawer -->
+        <div class="ultra-ws-strip" id="ultraWsStrip">
+          <button class="ultra-ws-btn active" data-uws="history">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8"/></svg>
+            <span>历史</span>
+          </button>
+          <button class="ultra-ws-btn" data-uws="devices">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+            <span>设备</span>
+            <span class="rail-badge crit badge-el" style="top:1px;right:4px;">1</span>
+          </button>
+          <button class="ultra-ws-btn" data-uws="plugins">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+            <span>插件</span>
+            <span class="rail-badge info badge-el" style="top:1px;right:4px;">2</span>
+          </button>
+          <button class="ultra-ws-btn" data-uws="settings">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg>
+            <span>设置</span>
+          </button>
+        </div>
+
+        <div class="sb-scroll" id="sbScroll"></div>
+
+        <div class="sb-announce" id="announceCard">
+          <div class="sb-announce-top">
+            <span class="sb-announce-kicker">新版本可用 · v2.4</span>
+            <button class="sb-announce-close" onclick="toggleAnnounce(false)">×</button>
+          </div>
+          <div class="sb-announce-title">混合中转同步已上线</div>
+          <div class="sb-announce-body">弱网自动切 E2EE 预签名直传，P2P 恢复即接力续传。</div>
+        </div>
+      </aside>
+
+      <!-- 3. Main Content Pane -->
+      <section class="main" id="mainPane"></section>
+    </div>
+  </section>
+
+  <!-- Breakpoint & State-Machine Spec Table -->
+  <section class="spec-card">
+    <h3>方案 2 响应式断点与折叠状态机规范（当前高亮行为实时激活档位）</h3>
+    <table class="spec">
+      <thead>
+        <tr>
+          <th style="width:16%">窗口宽度档位</th>
+          <th style="width:16%">全局导轨（58px）</th>
+          <th style="width:22%">上下文侧栏（214px）</th>
+          <th style="width:22%">主工作区布局</th>
+          <th style="width:24%">关键交互与避让细节</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr id="spec-wide" class="current-tier">
+          <td><strong>宽屏 / 标准</strong><br><code>&gt;= 900 DIP</code></td>
+          <td><strong>常驻 Docked</strong><br>始终可见</td>
+          <td><strong>默认 Docked 展开</strong><br>可点按钮 / <code>⌘\</code> / 再点当前导轨图标折叠为 0</td>
+          <td>历史：列表 + 详情双栏<br>其他：全宽工作区</td>
+          <td>折叠态工具栏显示<strong>当前筛选胶囊</strong>（可一键清除），公告卡自动缩为导轨底部铃铛提示；macOS 红绿灯横跨导轨与侧栏左端，不挤压导轨。</td>
+        </tr>
+        <tr id="spec-overlay">
+          <td><strong>窄屏抽屉</strong><br><code>760 ~ 899 DIP</code></td>
+          <td><strong>常驻 Docked</strong><br>58px 极省空间，一级切换不断链</td>
+          <td><strong>自动收起为浮层抽屉</strong><br>展开时从导轨右侧滑出（带遮罩，不挤压内容）</td>
+          <td>历史：仍保持列表 + 详情双栏（得益于侧栏不占位）</td>
+          <td>点击抽屉内任意二级项后<strong>自动收起抽屉</strong>；按 <code>Esc</code> 或点遮罩关闭；点导轨非当前工作区直接切工作区并保持不遮挡内容。</td>
+        </tr>
+        <tr id="spec-single">
+          <td><strong>单栏主从</strong><br><code>540 ~ 759 DIP</code></td>
+          <td><strong>常驻 Docked</strong><br>保持全局锚点与红点可见</td>
+          <td><strong>浮层抽屉</strong><br>同上（导轨右侧滑出）</td>
+          <td>历史：<strong>单栏主从</strong><br>点列表进详情，顶部出现 <code>← 返回列表</code></td>
+          <td><code>Esc</code> 优先级：先关抽屉 → 再从详情返回列表 → 再从设置返回上一工作区（与现有 <code>view.go</code> 逻辑完全一致）。</td>
+        </tr>
+        <tr id="spec-ultra">
+          <td><strong>超窄分屏</strong><br><code>&lt; 540 DIP</code></td>
+          <td><strong>收进合并抽屉</strong><br>释放全部水平空间给单栏</td>
+          <td><strong>合并抽屉（266px）</strong><br>顶部内嵌 4 工作区横排切换 + 下方二级导航</td>
+          <td>历史：单栏主从<br>工具栏左上角显示带<strong>聚合红点</strong>的侧栏按钮</td>
+          <td>复用现有 <code>SplitViewProps.SidebarBadge</code>，当待批准请求或告警存在时在折叠按钮角标提示，绝不漏掉重要通知。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const HISTORY_DATA = [
+  { id: '1', title: 'go test -race ./app/desktop/...', text: 'go test -race ./app/desktop/internal/desktopkit ./app/desktop/internal/desktopui', kind: '代码', source: 'MacBook Air', dev: 'mba', tag: 'code', pinned: true, time: '2 分钟前' },
+  { id: '2', title: 'https://github.com/UniClipboard/unic/pull/412', text: 'https://github.com/UniClipboard/unic/pull/412\n\n方案 2 双列导轨响应式与折叠交互规范评审', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'work', pinned: true, time: '14 分钟前' },
+  { id: '3', title: '您的验证码是 482910（5 分钟内有效）', text: '【UniCloud】您的登录验证码是 482910，请在 5 分钟内完成验证。', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'temp', pinned: false, time: '38 分钟前' },
+  { id: '4', title: '折叠态与窄屏交互原则', text: '1. 宽屏手动折叠仅收起 214px 上下文侧栏，保留 58px 导轨。\n2. 760~899px 自动切浮层抽屉，选中条目后自动收起。\n3. 540~759px 切单栏主从，仍保留 58px 导轨。\n4. < 540px 收起导轨进入合并抽屉，角标聚合到工具栏按钮。', kind: '文本', source: 'MacBook Air', dev: 'mba', tag: 'idea', pinned: false, time: '1 小时前' }
+];
+
+const SETTINGS_GROUPS = [
+  { title: '常规与体验', items: [
+    { id: 'general', label: '通用' }, { id: 'appearance', label: '外观' },
+    { id: 'shortcuts', label: '快捷键' }, { id: 'quickPanel', label: '快捷面板', warn: true },
+    { id: 'notifications', label: '通知' }
+  ]},
+  { title: '同步与数据', items: [
+    { id: 'cloud', label: '云服务' }, { id: 'sync', label: '同步' }, { id: 'storage', label: '存储与备份' }
+  ]},
+  { title: '排错与系统', items: [
+    { id: 'diagnostics', label: '诊断与隐私' }, { id: 'about', label: '关于' }
+  ]}
+];
+
+const FILTER_LABELS = {
+  all: null,
+  pinned: '已收藏',
+  'tag:work': '🏷 工作',
+  'tag:code': '🏷 代码',
+  'tag:idea': '🏷 灵感',
+  'tag:temp': '🏷 临时',
+  'dev:iphone': '📱 iPhone 16 Pro',
+  'dev:mba': '💻 MacBook Air',
+  'dev:win': '🖥 Windows 台式机'
+};
+
+let state = {
+  width: 1140,
+  tier: 'wide',          // wide (>=900) | overlay (760..899) | single (540..759) | ultra (<540)
+  ctxCollapsed: false,   // manual collapse state in wide tier
+  drawerOpen: false,     // overlay drawer state in < 900 tiers
+  detailOpen: false,     // single-pane detail state in < 760 tiers
+  ws: 'history',
+  prevWs: 'history',
+  histFilter: 'all',
+  selectedHist: '1',
+  devSub: 'overview',
+  plugSub: 'installed',
+  setSub: 'general',
+  badges: true,
+  announce: true,
+  os: 'mac'
+};
+
+function computeTier(w) {
+  if (w >= 900) return 'wide';
+  if (w >= 760) return 'overlay';
+  if (w >= 540) return 'single';
+  return 'ultra';
+}
+
+function setWindowWidth(w) {
+  state.width = w;
+  const nextTier = computeTier(w);
+  if (nextTier !== state.tier) {
+    state.tier = nextTier;
+    state.drawerOpen = false;
+    if (nextTier === 'wide' || nextTier === 'overlay') state.detailOpen = false;
+  }
+  document.getElementById('appShell').style.width = w + 'px';
+  document.getElementById('widthSlider').value = w;
+  document.getElementById('widthVal').textContent = w + 'px';
+
+  document.querySelectorAll('.sim-preset').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.w) === w);
+  });
+  renderAll();
+}
+
+function toggleSidebar() {
+  if (state.tier === 'wide') {
+    state.ctxCollapsed = !state.ctxCollapsed;
+  } else {
+    state.drawerOpen = !state.drawerOpen;
+  }
+  renderAll();
+}
+
+function isSidebarVisible() {
+  return state.tier === 'wide' ? !state.ctxCollapsed : state.drawerOpen;
+}
+
+function renderAll() {
+  const shell = document.getElementById('appShell');
+  shell.className = 'app-shell tier-' + state.tier
+    + (state.tier === 'wide' && state.ctxCollapsed ? ' ctx-collapsed' : '')
+    + (state.tier !== 'wide' && state.drawerOpen ? ' drawer-open' : '')
+    + (state.tier === 'single' || state.tier === 'ultra' ? ' single-pane' : '')
+    + (state.detailOpen ? ' detail-open' : '');
+
+  // Tier indicator pill
+  const pill = document.getElementById('tierPill');
+  const tierMeta = {
+    wide: [state.ctxCollapsed ? '宽屏 · 侧栏已折叠（导轨常驻）' : '宽屏 Docked · 三栏', ''],
+    overlay: ['窄屏 Overlay · 导轨常驻 + 浮层抽屉', 'overlay'],
+    single: ['单栏主从 · 导轨常驻 + 浮层抽屉', 'single'],
+    ultra: ['超窄模式 · 合并抽屉 + 聚合角标', 'ultra']
+  };
+  pill.textContent = tierMeta[state.tier][0];
+  pill.className = 'tier-pill ' + tierMeta[state.tier][1];
+
+  // Highlight active row in spec table
+  ['wide', 'overlay', 'single', 'ultra'].forEach(t => {
+    document.getElementById('spec-' + t).classList.toggle('current-tier', t === state.tier);
+  });
+
+  // Top toggle button label
+  const btnToggle = document.getElementById('btnToggleCtx');
+  btnToggle.textContent = (isSidebarVisible() ? '折叠侧栏' : '展开侧栏') + ' (⌘\\)';
+  btnToggle.classList.toggle('on', !isSidebarVisible());
+
+  // Rail & Ultra strip active states
+  document.querySelectorAll('.rail-btn').forEach(b => b.classList.toggle('active', b.dataset.ws === state.ws));
+  document.querySelectorAll('.ultra-ws-btn').forEach(b => b.classList.toggle('active', b.dataset.uws === state.ws));
+  document.querySelectorAll('.badge-el').forEach(el => el.style.display = state.badges ? '' : 'none');
+
+  // Rail announcement bell
+  document.getElementById('railAnnounceBtn').classList.toggle('has-announce', state.announce);
+
+  const titles = { history: '剪贴板历史', devices: '设备管理', plugins: '插件', settings: '设置' };
+  document.getElementById('ctxTitle').textContent = titles[state.ws];
+
+  renderSidebar();
+  renderMain();
+}
+
+function renderSidebar() {
+  const sb = document.getElementById('sbScroll');
+  if (state.ws === 'history') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <button class="nav-item ${state.histFilter==='all'?'active':''}" data-hf="all"><span class="nav-label">全部项目</span><span class="nav-count">128</span></button>
+        <button class="nav-item ${state.histFilter==='pinned'?'active':''}" data-hf="pinned"><span class="nav-label">已收藏</span><span class="nav-count">14</span></button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">标签</span></div>
+        <button class="nav-item ${state.histFilter==='tag:work'?'active':''}" data-hf="tag:work"><span class="swatch" style="background:var(--swatch-blue)"></span><span class="nav-label">工作</span><span class="nav-count">32</span></button>
+        <button class="nav-item ${state.histFilter==='tag:code'?'active':''}" data-hf="tag:code"><span class="swatch" style="background:var(--swatch-purple)"></span><span class="nav-label">代码</span><span class="nav-count">41</span></button>
+        <button class="nav-item ${state.histFilter==='tag:idea'?'active':''}" data-hf="tag:idea"><span class="swatch" style="background:var(--swatch-green)"></span><span class="nav-label">灵感</span><span class="nav-count">19</span></button>
+        <button class="nav-item ${state.histFilter==='tag:temp'?'active':''}" data-hf="tag:temp"><span class="swatch" style="background:var(--swatch-orange)"></span><span class="nav-label">临时</span><span class="nav-count">12</span></button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">按来源筛选</span></div>
+        <button class="nav-item ${state.histFilter==='dev:iphone'?'active':''}" data-hf="dev:iphone"><span class="nav-label">iPhone 16 Pro</span><span style="color:var(--ok-fg);font-size:10px;">●</span></button>
+        <button class="nav-item ${state.histFilter==='dev:mba'?'active':''}" data-hf="dev:mba"><span class="nav-label">MacBook Air</span><span style="color:var(--ok-fg);font-size:10px;">●</span></button>
+        <button class="nav-item ${state.histFilter==='dev:win'?'active':''}" data-hf="dev:win"><span class="nav-label">Windows 台式机</span><span style="color:var(--text-tertiary);font-size:10px;">○</span></button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => {
+      state.histFilter = b.dataset.hf;
+      if (state.tier !== 'wide') state.drawerOpen = false;
+      state.detailOpen = false;
+      renderAll();
+    });
+  } else if (state.ws === 'devices') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">视图</span></div>
+        <button class="nav-item ${state.devSub==='overview'?'active':''}" data-ds="overview"><span class="nav-label">全部设备</span><span class="nav-count">4</span></button>
+        <button class="nav-item ${state.devSub==='pending'?'active':''}" data-ds="pending"><span class="nav-label">待批准请求</span>${state.badges?'<span class="badge crit">1</span>':'<span class="nav-count">0</span>'}</button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-ds]').forEach(b => b.onclick = () => {
+      state.devSub = b.dataset.ds;
+      if (state.tier !== 'wide') state.drawerOpen = false;
+      renderAll();
+    });
+  } else if (state.ws === 'plugins') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">插件</span></div>
+        <button class="nav-item ${state.plugSub==='installed'?'active':''}" data-ps="installed"><span class="nav-label">已安装</span><span class="nav-count">5</span></button>
+        <button class="nav-item ${state.plugSub==='market'?'active':''}" data-ps="market"><span class="nav-label">插件市场</span>${state.badges?'<span class="badge info">2</span>':''}</button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">管理</span></div>
+        <button class="nav-item ${state.plugSub==='advanced'?'active':''}" data-ps="advanced"><span class="nav-label">执行顺序与高级设置</span></button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => {
+      state.plugSub = b.dataset.ps;
+      if (state.tier !== 'wide') state.drawerOpen = false;
+      renderAll();
+    });
+  } else {
+    sb.innerHTML = SETTINGS_GROUPS.map(g => `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">${g.title}</span></div>
+        ${g.items.map(it => `
+          <button class="nav-item ${state.setSub===it.id?'active':''}" data-ss="${it.id}">
+            <span class="nav-label">${it.label}</span>
+            ${it.warn && state.badges ? '<span class="dot-warn"></span>' : ''}
+          </button>
+        `).join('')}
+      </div>
+    `).join('');
+    sb.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => {
+      state.setSub = b.dataset.ss;
+      if (state.tier !== 'wide') state.drawerOpen = false;
+      renderAll();
+    });
+  }
+}
+
+function toolbarSidebarButtonHTML() {
+  // Show aggregated red dot on the sidebar toggle when in ultra-narrow mode (rail hidden) and badges active
+  const showDot = state.tier === 'ultra' && state.badges;
+  return `
+    <button class="icon-btn tb-sidebar-btn" id="tbToggleBtn" title="${isSidebarVisible() ? '收起侧栏' : '展开侧栏'} (⌘\\)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+      ${showDot ? '<span class="icon-btn-dot" title="有待处理通知或待批准设备"></span>' : ''}
+    </button>
+  `;
+}
+
+function winControlsHTML() {
+  return `
+    <div class="win-controls">
+      <button class="win-btn" title="最小化">—</button>
+      <button class="win-btn" title="最大化">□</button>
+      <button class="win-btn close" title="关闭">×</button>
+    </div>
+  `;
+}
+
+function renderMain() {
+  const main = document.getElementById('mainPane');
+  if (state.ws === 'history') {
+    const items = HISTORY_DATA.filter(it => {
+      if (state.histFilter === 'pinned' && !it.pinned) return false;
+      if (state.histFilter.startsWith('tag:') && it.tag !== state.histFilter.slice(4)) return false;
+      if (state.histFilter.startsWith('dev:') && it.dev !== state.histFilter.slice(4)) return false;
+      return true;
+    });
+    const cur = items.find(i => i.id === state.selectedHist) || items[0];
+    if (cur) state.selectedHist = cur.id;
+
+    const filterTag = FILTER_LABELS[state.histFilter];
+    const showFilterPill = !isSidebarVisible() && filterTag;
+    const isSingleDetail = (state.tier === 'single' || state.tier === 'ultra') && state.detailOpen;
+
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left">
+          ${isSingleDetail
+            ? `<button class="btn-ghost" id="btnBackList">← 列表</button>`
+            : toolbarSidebarButtonHTML()
+          }
+          <span class="tb-title">${isSingleDetail && cur ? cur.title : '剪贴板历史'}</span>
+          ${showFilterPill && !isSingleDetail ? `<span class="filter-pill" id="btnClearFilter" title="点击清除筛选">${filterTag} ×</span>` : ''}
+          ${!isSingleDetail ? `<span class="tb-sub">${items.length} 条</span>` : ''}
+        </div>
+        <div class="tb-right">
+          ${!isSingleDetail ? `<div class="search-box"><span>⌕</span><input placeholder="搜索历史…"></div>` : `<button class="btn-primary">同步发送</button>`}
+          ${winControlsHTML()}
+        </div>
+      </div>
+      <div class="workspace-body">
+        <div class="hist-list">
+          ${items.map(it => `
+            <div class="hist-row ${cur && cur.id===it.id?'active':''}" data-hid="${it.id}">
+              <div class="hist-row-top"><span class="hist-row-title">${it.title}</span><span class="hist-row-time">${it.time}</span></div>
+              <div class="hist-row-meta"><span class="chip">${it.kind}</span><span>${it.source}</span></div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="hist-detail">
+          ${cur ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;">
+              <div style="min-width:0;"><div style="font-size:15px;font-weight:650;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${cur.title}</div><div style="font-size:12px;color:var(--text-secondary);">来自 ${cur.source} · ${cur.time}</div></div>
+              ${!isSingleDetail ? `<button class="btn-primary">同步发送</button>` : ''}
+            </div>
+            <div class="detail-card ${cur.kind==='代码'?'code':''}">${cur.text}</div>
+          ` : '<div style="color:var(--text-tertiary);">暂无条目</div>'}
+        </div>
+      </div>
+    `;
+    main.querySelectorAll('.hist-row').forEach(el => el.onclick = () => {
+      state.selectedHist = el.dataset.hid;
+      if (state.tier === 'single' || state.tier === 'ultra') state.detailOpen = true;
+      renderAll();
+    });
+    const backBtn = main.querySelector('#btnBackList');
+    if (backBtn) backBtn.onclick = () => { state.detailOpen = false; renderAll(); };
+    const clearBtn = main.querySelector('#btnClearFilter');
+    if (clearBtn) clearBtn.onclick = () => { state.histFilter = 'all'; renderAll(); };
+  } else if (state.ws === 'devices') {
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left">${toolbarSidebarButtonHTML()}<span class="tb-title">${state.devSub==='pending'?'待批准请求':'全部设备'}</span></div>
+        <div class="tb-right"><button class="btn-primary">+ 配对设备</button>${winControlsHTML()}</div>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>${state.devSub==='pending'?'待审核配对':'已信任设备'}</span><span>2 台在线</span></div>
+          ${state.devSub==='pending' ? `
+            <div class="row-item"><div><div class="row-title">iPad Pro (M4)</div><div class="row-desc">邀请码配对 · 指纹 3D7E-44B1</div></div><div style="display:flex;gap:8px;"><button class="btn-ghost">拒绝</button><button class="btn-primary">批准</button></div></div>
+          ` : `
+            <div class="row-item"><div><div class="row-title">MacBook Pro（本机）</div><div class="row-desc">macOS · 指纹 8F2A-91C4</div></div><span class="pill-ok">本机</span></div>
+            <div class="row-item"><div><div class="row-title">iPhone 16 Pro</div><div class="row-desc">iOS · P2P 直连 18ms</div></div><span class="pill-ok">已连接</span></div>
+            <div class="row-item"><div><div class="row-title">MacBook Air</div><div class="row-desc">macOS · P2P 直连 6ms</div></div><span class="pill-ok">已连接</span></div>
+            <div class="row-item"><div><div class="row-title">Windows 台式机</div><div class="row-desc">Windows 11 · 上次活跃 2 小时前</div></div><span class="pill-off">离线</span></div>
+          `}
+        </div>
+      </div>
+    `;
+  } else if (state.ws === 'plugins') {
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left">${toolbarSidebarButtonHTML()}<span class="tb-title">${state.plugSub==='market'?'插件市场':state.plugSub==='advanced'?'执行顺序与高级设置':'已安装插件'}</span></div>
+        <div class="tb-right"><button class="btn-ghost">刷新目录</button>${winControlsHTML()}</div>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>插件列表</span><span>Go / Lua 沙箱</span></div>
+          <div class="row-item"><div><div class="row-title">Tailcat P2P 同步</div><div class="row-desc">builtin.tailcat · 端到端加密同步</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">Smart Preview 智能预览</div><div class="row-desc">builtin.preview · 链接、验证码、JSON、二维码</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">文叔叔临时分享</div><div class="row-desc">unic.wenshushu · v1.2.0</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+        </div>
+      </div>
+    `;
+  } else {
+    const activeItem = SETTINGS_GROUPS.flatMap(g => g.items).find(i => i.id === state.setSub);
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left">${toolbarSidebarButtonHTML()}<span class="tb-title">${activeItem.label}</span><span class="tb-sub">再点左下角「设置」返回上一工作区</span></div>
+        <div class="tb-right">${winControlsHTML()}</div>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>${activeItem.label}设置</span><span>实时热重载</span></div>
+          <div class="row-item"><div><div class="row-title">登录时自动启动</div><div class="row-desc">开机后后台静默运行剪贴板同步</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">关闭窗口时保留在菜单栏</div><div class="row-desc">不中断后台同步</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          ${activeItem.warn ? `<div class="row-item"><div><div class="row-title">辅助功能权限</div><div class="row-desc">快捷面板跨应用自动粘贴需要此权限</div></div><span class="pill-warn">待授权</span></div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  const tbBtn = main.querySelector('#tbToggleBtn');
+  if (tbBtn) tbBtn.onclick = toggleSidebar;
+}
+
+// Workspace Switching Logic (with Active-Item Toggle!)
+function selectWorkspace(target, fromUltraDrawer = false) {
+  if (target === 'settings' && state.ws === 'settings') {
+    // 0-travel toggle back to previous workspace!
+    state.ws = state.prevWs || 'history';
+    if (fromUltraDrawer) state.drawerOpen = false;
+  } else if (target === state.ws && !fromUltraDrawer) {
+    // Clicking the already-active rail item toggles the contextual sidebar (VS Code ergonomics!)
+    toggleSidebar();
+    return;
+  } else {
+    if (state.ws !== 'settings') state.prevWs = state.ws;
+    state.ws = target;
+    state.detailOpen = false;
+  }
+  renderAll();
+}
+
+document.querySelectorAll('.rail-btn').forEach(btn => {
+  btn.onclick = () => selectWorkspace(btn.dataset.ws, false);
+});
+document.querySelectorAll('.ultra-ws-btn').forEach(btn => {
+  btn.onclick = () => selectWorkspace(btn.dataset.uws, true);
+});
+
+document.getElementById('btnCollapseInCtx').onclick = toggleSidebar;
+document.getElementById('btnToggleCtx').onclick = toggleSidebar;
+document.getElementById('drawerScrim').onclick = () => { state.drawerOpen = false; renderAll(); };
+document.getElementById('railAnnounceBtn').onclick = () => {
+  if (state.tier === 'wide') state.ctxCollapsed = false;
+  else state.drawerOpen = true;
+  renderAll();
+};
+
+// Width simulator controls
+document.querySelectorAll('.sim-preset').forEach(btn => {
+  btn.onclick = () => setWindowWidth(Number(btn.dataset.w));
+});
+const slider = document.getElementById('widthSlider');
+slider.oninput = (e) => {
+  document.getElementById('appShell').classList.add('dragging');
+  setWindowWidth(Number(e.target.value));
+};
+slider.onchange = () => document.getElementById('appShell').classList.remove('dragging');
+
+// Platform, Theme, Badges, Announcement toggles
+document.getElementById('btnOS').onclick = () => {
+  state.os = state.os === 'mac' ? 'win' : 'mac';
+  document.documentElement.setAttribute('data-os', state.os);
+  document.getElementById('btnOS').textContent = '平台：' + (state.os === 'mac' ? 'macOS' : 'Windows/Linux');
+};
+function toggleAnnounce(v) {
+  state.announce = v !== undefined ? v : !state.announce;
+  document.getElementById('announceCard').classList.toggle('hidden', !state.announce);
+  const btn = document.getElementById('btnAnnounce');
+  btn.classList.toggle('on', state.announce);
+  btn.textContent = '公告卡：' + (state.announce ? '开' : '关');
+  renderAll();
+}
+document.getElementById('btnAnnounce').onclick = () => toggleAnnounce();
+document.getElementById('btnBadges').onclick = () => {
+  state.badges = !state.badges;
+  const btn = document.getElementById('btnBadges');
+  btn.classList.toggle('on', state.badges);
+  btn.textContent = '徽章/告警：' + (state.badges ? '开' : '关');
+  renderAll();
+};
+document.getElementById('btnTheme').onclick = () => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') !== 'dark';
+  html.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('btnTheme').textContent = dark ? '浅色模式' : '深色模式';
+};
+
+// Keyboard shortcuts
+document.addEventListener('keydown', (e) => {
+  if ((e.metaKey || e.ctrlKey) && e.key === '\\') { e.preventDefault(); toggleSidebar(); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === '1') { e.preventDefault(); selectWorkspace('history'); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === '2') { e.preventDefault(); selectWorkspace('devices'); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === '3') { e.preventDefault(); selectWorkspace('plugins'); }
+  else if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); selectWorkspace('settings'); }
+  else if (e.key === 'Escape') {
+    if (state.drawerOpen) { state.drawerOpen = false; renderAll(); }
+    else if (state.detailOpen) { state.detailOpen = false; renderAll(); }
+    else if (state.ws === 'settings') { state.ws = state.prevWs || 'history'; renderAll(); }
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

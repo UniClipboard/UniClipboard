@@ -204,63 +204,63 @@ type viewState struct {
 	cloud           cloudAccountState
 	relay           relaySettingsState
 
-	reference                                                             string
-	previewImage                                                          ui.ImageSource
-	language                                                              string
-	preferredLanguages                                                    []string
-	quickShortcutStatus                                                   func() (string, string)
-	retryQuickShortcut                                                    func()
-	live                                                                  *liveState
-	tagEditor                                                             tagEditorState
-	actionResult                                                          actionResultState
-	toasts                                                                desktopkit.ToastStore
-	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending   string
-	receiveToastIDs                                                       map[string]struct{}
-	suppressReceiveToastDiscard                                           bool
-	pendingCountChanged                                                   func(int)
-	lastPendingCount                                                      int
-	openURL                                                               func(string) error
-	copyText                                                              func(string) error
-	openQuickPanel                                                        func()
-	announcement                                                          announcementState
-	lightweightClose                                                      lightweightCloseState
-	quick                                                                 *quickPanelState
-	tags                                                                  []historyTag
-	tagManager                                                            tagManagerState
-	search                                                                historySearchState
-	page, theme, query, kind, source, tag, timeRange, layout              string
-	nav, settings, pluginsNav, devicesNav                                 desktopkit.NavState
-	list                                                                  desktopkit.ListState
-	deviceList                                                            desktopkit.SourceState
-	entries                                                               []entry
-	syncChannels                                                          []syncChannel
-	devices                                                               []device
-	expandedBindings                                                      map[string]bool
-	refreshingDevices                                                     bool
-	refreshingDeviceID                                                    string
-	channels                                                              []externalChannel
-	selected                                                              string
-	confirmEntries                                                        []string
-	drawerSwitchDir                                                       int
-	sidebarHidden, detailOpen, inspector, tagsOpen, quickLook, filterOpen bool
-	narrowSearchOpen, wasNarrow                                           bool
-	zoomStep                                                              int
-	shortcutReturnPage                                                    string
-	shortcutEditor                                                        shortcutEditor
-	keyboardSequence                                                      shortcutSequence
-	historySendMenu, historyActionsMenu                                   bool
-	compact                                                               bool
-	gridSize                                                              float64
-	deviceTask, deviceTaskForID, pairingChannelID                         string
-	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID     string
-	deviceName                                                            string
-	pending                                                               []pendingDevice
-	candidates                                                            []deviceCandidate
-	inviteCode, inviteMode, connectInput, renameValue, deviceNote         string
-	pairingQR                                                             pairingQRCache
-	renaming, deviceDetailOpen, restartPending                            bool
-	options                                                               map[string]bool
-	choices                                                               map[string]string
+	reference                                                               string
+	previewImage                                                            ui.ImageSource
+	language                                                                string
+	preferredLanguages                                                      []string
+	quickShortcutStatus                                                     func() (string, string)
+	retryQuickShortcut                                                      func()
+	live                                                                    *liveState
+	tagEditor                                                               tagEditorState
+	actionResult                                                            actionResultState
+	toasts                                                                  desktopkit.ToastStore
+	dismissedRestart, dismissedCfgErr, dismissedApply, dismissedPending     string
+	receiveToastIDs                                                         map[string]struct{}
+	suppressReceiveToastDiscard                                             bool
+	pendingCountChanged                                                     func(int)
+	lastPendingCount                                                        int
+	openURL                                                                 func(string) error
+	copyText                                                                func(string) error
+	openQuickPanel                                                          func()
+	announcement                                                            announcementState
+	lightweightClose                                                        lightweightCloseState
+	quick                                                                   *quickPanelState
+	tags                                                                    []historyTag
+	tagManager                                                              tagManagerState
+	search                                                                  historySearchState
+	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout string
+	nav, settings, pluginsNav, devicesNav                                   desktopkit.NavState
+	list                                                                    desktopkit.ListState
+	deviceList                                                              desktopkit.SourceState
+	entries                                                                 []entry
+	syncChannels                                                            []syncChannel
+	devices                                                                 []device
+	expandedBindings                                                        map[string]bool
+	refreshingDevices                                                       bool
+	refreshingDeviceID                                                      string
+	channels                                                                []externalChannel
+	selected                                                                string
+	confirmEntries                                                          []string
+	drawerSwitchDir                                                         int
+	sidebarHidden, detailOpen, inspector, tagsOpen, quickLook, filterOpen   bool
+	narrowSearchOpen, wasNarrow                                             bool
+	zoomStep                                                                int
+	shortcutReturnPage                                                      string
+	shortcutEditor                                                          shortcutEditor
+	keyboardSequence                                                        shortcutSequence
+	historySendMenu, historyActionsMenu                                     bool
+	compact, ultraNarrow                                                    bool
+	gridSize                                                                float64
+	deviceTask, deviceTaskForID, pairingChannelID                           string
+	fieldError, notice, confirm, confirmDesc, confirmLabel, confirmID       string
+	deviceName                                                              string
+	pending                                                                 []pendingDevice
+	candidates                                                              []deviceCandidate
+	inviteCode, inviteMode, connectInput, renameValue, deviceNote           string
+	pairingQR                                                               pairingQRCache
+	renaming, deviceDetailOpen, restartPending                              bool
+	options                                                                 map[string]bool
+	choices                                                                 map[string]string
 }
 
 // SetPendingCountChanged registers a host callback notified whenever the number
@@ -292,6 +292,7 @@ func (d *viewState) view(c *ui.Context) {
 		// so three-column browsing and inline toolbar search remain comfortable.
 		// The Kit separately switches list/detail navigation below SinglePaneWidth.
 		compact := w/scale < desktopkit.SidebarOverlayWidth
+		d.ultraNarrow = w/scale < desktopkit.UltraNarrowWidth
 		if compact != d.compact {
 			d.sidebarHidden, d.compact = compact, compact
 		}
@@ -302,7 +303,7 @@ func (d *viewState) view(c *ui.Context) {
 			}
 			if d.page == "settings" && d.shortcutEditor.id == "" && (!d.compact || d.sidebarHidden) {
 				// A narrow sidebar drawer owns Escape before page navigation.
-				c.OnWindowShortcut(0, ui.KeyEscape, d.returnToHistory)
+				c.OnWindowShortcut(0, ui.KeyEscape, d.returnFromSettings)
 			}
 			if d.page == "plugins" && !d.pluginSettings.manualOpen && !d.pluginSettings.uninstallOpen && !d.pluginSettings.rollbackOpen && (!d.compact || d.sidebarHidden) {
 				c.OnWindowShortcut(0, ui.KeyEscape, func() {

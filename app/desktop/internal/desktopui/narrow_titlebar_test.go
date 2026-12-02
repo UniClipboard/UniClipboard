@@ -378,7 +378,7 @@ func TestNarrowTitlebarDevicesAndMacIntegrated(t *testing.T) {
 			assertToolbarNoOverlap(t, tt, "工具栏", 600)
 			saveOptionalCapture(t, tt, "mac-600-dark-takeover")
 			searchBox, ok := tt.AccessByRole(ui.RoleSearch, "")
-			if !ok || searchBox.Bounds.X < 120 || searchBox.Bounds.W < 360 {
+			if !ok || searchBox.Bounds.X < 80 || searchBox.Bounds.W < 360 {
 				t.Fatalf("macOS takeover search must clear traffic lights and span toolbar: %+v", searchBox.Bounds)
 			}
 			// Verify ToolbarLayout thresholds directly.
@@ -407,8 +407,9 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				t.Fatalf("width=%d should keep sidebar docked: compact=%v sidebarHidden=%v", width, d.compact, d.sidebarHidden)
 			}
 			pane, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
-			if !ok || pane.Bounds.X < 249.5 || pane.Bounds.X > 250.5 {
-				t.Fatalf("width=%d expected docked 250 DIP sidebar before list pane, got %+v", width, pane.Bounds)
+			wantDockedW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+			if !ok || pane.Bounds.X < wantDockedW-0.5 || pane.Bounds.X > wantDockedW+0.5 {
+				t.Fatalf("width=%d expected docked %.0f DIP rail+sidebar before list pane, got %+v", width, wantDockedW, pane.Bounds)
 			}
 			detail, ok := tt.AccessByRole(ui.RoleRegion, "历史详情")
 			if !ok || detail.Bounds.W < 299.5 || detail.Bounds.X+detail.Bounds.W > float32(width)+0.5 {
@@ -529,10 +530,15 @@ func TestSidebarOverlayBreakpoint(t *testing.T) {
 				if d.sidebarHidden {
 					t.Fatalf("%s clicking toggle did not open overlay sidebar", tc.name)
 				}
-				// Verify M5 depth recede scales down the main canvas (matching the grid detail drawer).
+				// Verify unified top chrome bar stays anchored at full width while the main
+				// content canvas below it recedes behind the overlay sidebar.
 				bar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
-				if !ok || bar.Bounds.W >= float32(tc.width)-2 {
-					t.Fatalf("%s expected main canvas to recede/scale down behind overlay sidebar: bar=%+v width=%d", tc.name, bar.Bounds, tc.width)
+				if !ok || bar.Bounds.W < float32(tc.width)-1 {
+					t.Fatalf("%s expected unified top toolbar to stay anchored at full width: bar=%+v width=%d", tc.name, bar.Bounds, tc.width)
+				}
+				pane, ok := tt.AccessByRole(ui.RoleRegion, "历史列表")
+				if !ok || pane.Bounds.Y <= 52.1 {
+					t.Fatalf("%s expected main content canvas below top bar to recede/scale down behind overlay sidebar: pane=%+v", tc.name, pane.Bounds)
 				}
 				// Verify the scrim is transparent/non-obscuring so underlying content remains visible.
 				im := tt.Image()

@@ -1,0 +1,1032 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 1 · 扁平统一侧栏 + 设置弹窗 — UniClipboard 桌面端 Sidebar 原型</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    /* Stage chrome */
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.9);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e5e7ec;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #ebebeb;
+    --bg-seg-track: #ebebeb;
+    --bg-seg-active: #ffffff;
+    --bg-input: #f5f5f7;
+    --bg-dialog: #ffffff;
+    --backdrop: rgba(10, 10, 14, 0.42);
+
+    --border-sep: #ebebeb;
+    --border-strong: #d8d8de;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+    --icon-tertiary: #a1a1a1;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --warn-bg: #fef3c7;
+    --danger-fg: #e7000b;
+    --danger-bg: #ffe4e6;
+    --info-fg: #155dfc;
+    --info-bg: #dbeafe;
+
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+    --swatch-orange: #f97316;
+
+    --shadow-win: 0 24px 60px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-modal: 0 32px 80px -12px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(15, 23, 42, 0.1);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.9);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    /* BoardUI v2 Dark Tokens */
+    --bg-window: #121212;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #19191c;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.05);
+    --bg-seg-track: #101012;
+    --bg-seg-active: #262626;
+    --bg-input: #1e1e22;
+    --bg-dialog: #161618;
+    --backdrop: rgba(0, 0, 0, 0.65);
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+    --icon-tertiary: #525258;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f59e0b;
+    --warn-bg: rgba(194, 120, 3, 0.25);
+    --danger-fg: #ff6467;
+    --danger-bg: rgba(163, 0, 54, 0.35);
+    --info-fg: #8ec5ff;
+    --info-bg: rgba(26, 60, 183, 0.4);
+
+    --shadow-win: 0 28px 70px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-nav: none;
+    --shadow-modal: 0 36px 90px -10px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255, 255, 255, 0.1);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Prototype workbench topbar */
+  .proto-bar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 20px;
+    background: var(--bar-bg);
+    backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+  }
+  .proto-brand { display: flex; align-items: center; gap: 10px; }
+  .proto-tag {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .proto-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .proto-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .proto-nav { display: flex; align-items: center; gap: 4px; background: var(--bar-pill); padding: 3px; border-radius: 9px; }
+  .proto-nav a {
+    text-decoration: none; font-size: 12px; font-weight: 500;
+    color: var(--bar-muted); padding: 5px 10px; border-radius: 6px; transition: .15s;
+  }
+  .proto-nav a:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .proto-nav a.active {
+    background: var(--bg-window); color: var(--bar-text); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .proto-controls { display: flex; align-items: center; gap: 8px; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; font-family: inherit; transition: .15s;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); }
+
+  /* Stage wrapper */
+  .stage {
+    max-width: 1180px; margin: 20px auto 32px; padding: 0 20px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .rationale {
+    display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px;
+    background: var(--bar-bg); border: 1px solid var(--bar-border); border-radius: 12px;
+    padding: 14px 18px; font-size: 12.5px; line-height: 1.55; color: var(--bar-muted);
+  }
+  .rationale strong { color: var(--bar-text); }
+  .rationale-list { margin: 4px 0 0; padding-left: 16px; }
+  .rationale-list li { margin: 2px 0; }
+  .ref-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .ref-pill {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: var(--bar-pill); color: var(--bar-text); font-weight: 500;
+  }
+
+  /* macOS Desktop App Window */
+  .app-window {
+    position: relative;
+    height: 670px;
+    border-radius: 14px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-win);
+    display: flex;
+    overflow: hidden;
+    user-select: none;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    width: 244px; flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+  }
+  .sb-chrome {
+    height: 46px; padding: 0 14px;
+    display: flex; align-items: center; justify-content: space-between;
+    flex-shrink: 0;
+  }
+  .traffic { display: flex; gap: 7px; }
+  .traffic span { width: 11px; height: 11px; border-radius: 50%; }
+  .traffic .r { background: #ff5f57; }
+  .traffic .y { background: #febc2e; }
+  .traffic .g { background: #28c840; }
+  .sb-app-name {
+    font-size: 12px; font-weight: 600; color: var(--text-tertiary); letter-spacing: 0.01em;
+  }
+
+  .sb-scroll {
+    flex: 1; overflow-y: auto; padding: 4px 10px 8px;
+    display: flex; flex-direction: column; gap: 16px;
+  }
+  .sb-sec { display: flex; flex-direction: column; gap: 2px; }
+  .sb-sec-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 0 8px 4px;
+  }
+  .sb-sec-title {
+    font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+    letter-spacing: 0.02em;
+  }
+  .sb-sec-act {
+    width: 20px; height: 20px; border-radius: 5px; border: 0; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; display: grid; place-items: center;
+  }
+  .sb-sec-act:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+
+  .nav-item {
+    height: 31px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text-primary); font-family: inherit;
+    font-size: 13px; font-weight: 450; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+    transition: background .12s, border-color .12s;
+  }
+  .nav-item:hover { background: var(--bg-nav-hover); }
+  .nav-item.active {
+    background: var(--bg-nav-selected);
+    border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav);
+    font-weight: 550;
+  }
+  [data-theme="dark"] .nav-item.active { border-color: transparent; }
+  .nav-item svg { width: 15px; height: 15px; flex-shrink: 0; color: var(--icon-secondary); }
+  .nav-item.active svg { color: var(--accent-600); }
+  .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-count { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .nav-hint { font-size: 11px; color: var(--text-tertiary); font-family: var(--font-mono); }
+
+  .badge {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    font-size: 11px; font-weight: 650; font-variant-numeric: tabular-nums;
+    display: inline-flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .badge.crit { background: var(--danger-fg); }
+  .badge.info { background: var(--accent-500); }
+  .dot-warn { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; margin: 0 3.5px; flex-shrink: 0; }
+  .status-icon { width: 14px; height: 14px; display: grid; place-items: center; flex-shrink: 0; }
+  .status-icon.ok { color: var(--ok-fg); }
+  .status-icon.off { color: var(--text-tertiary); }
+
+  .nav-more {
+    height: 26px; padding: 0 8px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--text-secondary); font-size: 12px; text-align: left; cursor: pointer;
+    font-family: inherit;
+  }
+  .nav-more:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+
+  /* Announcement Card */
+  .sb-announce {
+    margin: 0 10px 8px; padding: 10px 11px; border-radius: 10px;
+    background: var(--bg-card); border: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; gap: 4px; position: relative;
+  }
+  .sb-announce.hidden { display: none; }
+  .sb-announce-top { display: flex; align-items: center; justify-content: space-between; }
+  .sb-announce-kicker { font-size: 10.5px; font-weight: 650; color: var(--accent-600); }
+  .sb-announce-close {
+    border: 0; background: transparent; color: var(--text-tertiary); cursor: pointer;
+    font-size: 13px; line-height: 1; padding: 2px 4px; border-radius: 4px;
+  }
+  .sb-announce-close:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+  .sb-announce-title { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+  .sb-announce-body { font-size: 11.5px; color: var(--text-secondary); line-height: 1.4; }
+
+  /* Footer */
+  .sb-footer {
+    padding: 8px 10px 10px;
+    border-top: 1px solid var(--border-sep);
+    flex-shrink: 0;
+  }
+
+  /* Main Area */
+  .main {
+    flex: 1; min-width: 0;
+    display: flex; flex-direction: column;
+    background: var(--bg-workspace);
+  }
+  .toolbar {
+    height: 52px; padding: 0 18px; flex-shrink: 0;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .tb-title { font-size: 15px; font-weight: 650; color: var(--text-primary); }
+  .tb-sub { font-size: 12.5px; color: var(--text-secondary); }
+
+  .search-box {
+    width: 280px; height: 32px; padding: 0 10px; border-radius: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; gap: 7px; color: var(--text-secondary);
+  }
+  .search-box input {
+    border: 0; outline: 0; background: transparent; color: var(--text-primary);
+    font-size: 12.5px; width: 100%; font-family: inherit;
+  }
+
+  /* Segmented Page Tabs inside Devices / Plugins */
+  .seg-tabs {
+    display: inline-flex; background: var(--bg-seg-track); padding: 3px; border-radius: 8px; gap: 2px;
+  }
+  .seg-tab {
+    border: 0; background: transparent; color: var(--text-secondary);
+    font-size: 12.5px; font-weight: 500; padding: 5px 12px; border-radius: 6px;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-family: inherit;
+    transition: .14s;
+  }
+  .seg-tab:hover { color: var(--text-primary); }
+  .seg-tab.active {
+    background: var(--bg-seg-active); color: var(--text-primary); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.07);
+  }
+
+  .btn-primary {
+    border: 0; background: var(--accent-500); color: #fff;
+    font-size: 12.5px; font-weight: 550; padding: 6px 12px; border-radius: 8px; cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-primary:hover { background: var(--accent-600); }
+  .btn-ghost {
+    border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-primary);
+    font-size: 12.5px; font-weight: 500; padding: 5px 11px; border-radius: 8px; cursor: pointer;
+    font-family: inherit;
+  }
+  .btn-ghost:hover { background: var(--bg-nav-hover); }
+
+  /* Workspace Body */
+  .workspace-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+  /* History 2-pane (List + Detail) */
+  .hist-list {
+    width: 310px; flex-shrink: 0; border-right: 1px solid var(--border-sep);
+    overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-row {
+    padding: 10px 11px; border-radius: 10px; cursor: pointer;
+    border: 1px solid transparent; transition: .12s;
+    display: flex; flex-direction: column; gap: 5px;
+  }
+  .hist-row:hover { background: var(--bg-card-subtle); }
+  .hist-row.active { background: var(--accent-50); border-color: var(--accent-100); }
+  .hist-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hist-row-title { font-size: 13px; font-weight: 550; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-row-time { font-size: 11px; color: var(--text-tertiary); flex-shrink: 0; }
+  .hist-row-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+  .chip {
+    font-size: 10.5px; padding: 1px 6px; border-radius: 5px;
+    background: var(--bg-seg-track); color: var(--text-secondary);
+  }
+
+  .hist-detail {
+    flex: 1; padding: 20px 24px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px;
+  }
+  .detail-card {
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    border-radius: 12px; padding: 16px; font-size: 13.5px; line-height: 1.65;
+    color: var(--text-primary); white-space: pre-wrap;
+  }
+  .detail-card.code { font-family: var(--font-mono); font-size: 12.5px; }
+  .detail-meta-grid {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px;
+  }
+  .meta-box {
+    background: var(--bg-card); border: 1px solid var(--border-sep);
+    border-radius: 10px; padding: 10px 12px;
+  }
+  .meta-k { font-size: 11px; color: var(--text-tertiary); }
+  .meta-v { font-size: 13px; font-weight: 550; margin-top: 2px; }
+
+  /* Full-width content pane (Devices / Plugins) */
+  .page-scroll {
+    flex: 1; overflow-y: auto; padding: 22px 28px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .group-card {
+    background: var(--bg-card); border: 1px solid var(--border-sep);
+    border-radius: 12px; overflow: hidden;
+  }
+  .group-head {
+    padding: 12px 16px; border-bottom: 1px solid var(--border-sep);
+    font-size: 12.5px; font-weight: 600; color: var(--text-secondary);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .row-item {
+    padding: 13px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .row-item:last-child { border-bottom: 0; }
+  .row-main { display: flex; align-items: center; gap: 12px; min-width: 0; }
+  .row-icon {
+    width: 34px; height: 34px; border-radius: 9px; background: var(--bg-card-subtle);
+    border: 1px solid var(--border-sep); display: grid; place-items: center; color: var(--icon-primary);
+    flex-shrink: 0;
+  }
+  .row-title { font-size: 13.5px; font-weight: 550; color: var(--text-primary); }
+  .row-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .pill-ok { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--ok-bg); color: var(--ok-fg); }
+  .pill-off { font-size: 11.5px; font-weight: 550; padding: 3px 9px; border-radius: 999px; background: var(--bg-seg-track); color: var(--text-secondary); }
+  .pill-warn { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); }
+
+  /* Switch */
+  .switch {
+    width: 36px; height: 20px; border-radius: 999px; background: var(--border-strong);
+    position: relative; border: 0; cursor: pointer; transition: .18s; flex-shrink: 0;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: .18s; box-shadow: 0 1px 2px rgba(0,0,0,0.2);
+  }
+  .switch.on { background: var(--accent-500); }
+  .switch.on::after { transform: translateX(16px); }
+
+  /* Settings Modal Overlay (Inside App Window) */
+  .modal-backdrop {
+    position: absolute; inset: 0; z-index: 30;
+    background: var(--backdrop); backdrop-filter: blur(4px);
+    display: none; align-items: center; justify-content: center; padding: 28px;
+    animation: fadeIn .14s ease;
+  }
+  .modal-backdrop.open { display: flex; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+
+  .settings-modal {
+    width: 860px; max-width: 100%; height: 570px; max-height: 100%;
+    background: var(--bg-dialog); border-radius: 14px;
+    box-shadow: var(--shadow-modal);
+    display: flex; overflow: hidden;
+    animation: popIn .16s cubic-bezier(.2,.8,.2,1);
+  }
+  @keyframes popIn { from { opacity: 0; transform: scale(.97) translateY(6px); } to { opacity: 1; transform: none; } }
+
+  .modal-nav {
+    width: 214px; flex-shrink: 0;
+    background: var(--bg-sidebar); border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+  }
+  .modal-nav-head {
+    height: 48px; padding: 0 16px; display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border-sep);
+    font-size: 13.5px; font-weight: 650;
+  }
+  .modal-nav-scroll {
+    flex: 1; overflow-y: auto; padding: 10px 8px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .modal-main {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+  }
+  .modal-main-head {
+    height: 48px; padding: 0 20px; border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .modal-close {
+    width: 28px; height: 28px; border-radius: 7px; border: 0; background: transparent;
+    color: var(--text-secondary); cursor: pointer; display: grid; place-items: center; font-size: 16px;
+  }
+  .modal-close:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+  .modal-body { flex: 1; overflow-y: auto; padding: 18px 22px; display: flex; flex-direction: column; gap: 14px; }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <span class="proto-tag">方案 1 / 4 · 推荐</span>
+    <div>
+      <div class="proto-title">扁平统一侧栏 + 设置弹窗（Unified Sidebar + Settings Modal）</div>
+      <div class="proto-sub">参考 Notion · Raycast · Things 3 · macOS 原生偏好设置</div>
+    </div>
+  </div>
+  <nav class="proto-nav" aria-label="切换方案">
+    <a href="sidebar-proposal-1-unified-modal.html" class="active">方案 1 · 统一侧栏</a>
+    <a href="sidebar-proposal-2-activity-rail.html">方案 2 · 双列导轨</a>
+    <a href="sidebar-proposal-3-top-switcher.html">方案 3 · 顶部切换</a>
+    <a href="sidebar-proposal-4-symmetric-dock.html">方案 4 · 对称底坞</a>
+  </nav>
+  <div class="proto-controls">
+    <button class="ctrl-btn on" id="btnBadges">徽章/告警：开</button>
+    <button class="ctrl-btn on" id="btnAnnounce">公告卡：开</button>
+    <button class="ctrl-btn" id="btnTheme">深色模式</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="rationale">
+    <div>
+      <strong>如何彻底解决「底部点击、上方返回」的割裂感？</strong>
+      <ul class="rationale-list">
+        <li><strong>侧栏永不整栏替换</strong>：「全部项目 / 已收藏 / 设备管理 / 插件」作为同级主导航常驻顶部，点击任意一项直接切换右侧工作区，<strong>彻底消灭「← 返回」按钮</strong>。</li>
+        <li><strong>设备与插件的子视图升格为页面内分段标签</strong>（不再浪费整条 250px 侧栏只放 2~3 个子项）；侧栏中部的「按来源筛选」职责纯粹，不再与「设备管理」重复。</li>
+        <li><strong>设置以独立居中弹窗（Settings Modal）打开</strong>（按 <code>⌘,</code> 或点击左下角「设置」），内部自带 3 组 10 项导航；按 <code>Esc</code>、点 <code>×</code> 或点遮罩即无缝回到当前工作区。</li>
+      </ul>
+    </div>
+    <div>
+      <strong>适用场景与成熟先例</strong>
+      <div class="ref-pills">
+        <span class="ref-pill">Notion</span>
+        <span class="ref-pill">Raycast</span>
+        <span class="ref-pill">Things 3</span>
+        <span class="ref-pill">Linear（设置页外）</span>
+        <span class="ref-pill">macOS ⌘, 规范</span>
+      </div>
+      <p style="margin:8px 0 0;">最适合<strong>剪贴板历史占 90% 高频操作</strong>的工具型桌面应用：心智最轻、零空间跳变、无需额外导轨宽度。</p>
+    </div>
+  </section>
+
+  <section class="app-window" id="appWindow">
+    <!-- Persistent Unified Sidebar -->
+    <aside class="sidebar">
+      <div class="sb-chrome">
+        <div class="traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="sb-app-name">UniClipboard</span>
+      </div>
+
+      <div class="sb-scroll">
+        <!-- Primary Navigation (Always visible, zero swapping) -->
+        <div class="sb-sec">
+          <button class="nav-item active" data-route="history:all">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+            <span class="nav-label">全部项目</span>
+            <span class="nav-count">128</span>
+          </button>
+          <button class="nav-item" data-route="history:pinned">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 17v5M9 3h6l1 7 3 2v2H5v-2l3-2 1-7z"/></svg>
+            <span class="nav-label">已收藏</span>
+            <span class="nav-count">14</span>
+          </button>
+          <button class="nav-item" data-route="devices">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+            <span class="nav-label">设备管理</span>
+            <span class="badge crit badge-el">1</span>
+          </button>
+          <button class="nav-item" data-route="plugins">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/><circle cx="12" cy="12" r="3"/></svg>
+            <span class="nav-label">插件</span>
+            <span class="badge info badge-el">2</span>
+          </button>
+        </div>
+
+        <!-- Tags Filter -->
+        <div class="sb-sec">
+          <div class="sb-sec-head">
+            <span class="sb-sec-title">标签</span>
+            <button class="sb-sec-act" title="管理标签" onclick="alert('打开标签管理弹窗')">+</button>
+          </div>
+          <button class="nav-item" data-route="history:tag:work">
+            <span class="swatch" style="background:var(--swatch-blue)"></span>
+            <span class="nav-label">工作</span>
+            <span class="nav-count">32</span>
+          </button>
+          <button class="nav-item" data-route="history:tag:code">
+            <span class="swatch" style="background:var(--swatch-purple)"></span>
+            <span class="nav-label">代码</span>
+            <span class="nav-count">41</span>
+          </button>
+          <button class="nav-item" data-route="history:tag:idea">
+            <span class="swatch" style="background:var(--swatch-green)"></span>
+            <span class="nav-label">灵感</span>
+            <span class="nav-count">19</span>
+          </button>
+          <button class="nav-item" data-route="history:tag:temp">
+            <span class="swatch" style="background:var(--swatch-orange)"></span>
+            <span class="nav-label">临时</span>
+            <span class="nav-count">12</span>
+          </button>
+          <button class="nav-more" onclick="alert('打开全部 8 个标签')">全部标签 · 8</button>
+        </div>
+
+        <!-- Source Device Filter (Explicitly for filtering history) -->
+        <div class="sb-sec">
+          <div class="sb-sec-head">
+            <span class="sb-sec-title">按来源筛选</span>
+          </div>
+          <button class="nav-item" data-route="history:dev:iphone">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18h2"/></svg>
+            <span class="nav-label">iPhone 16 Pro</span>
+            <span class="status-icon ok" title="已连接">●</span>
+          </button>
+          <button class="nav-item" data-route="history:dev:mba">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 19h20"/></svg>
+            <span class="nav-label">MacBook Air</span>
+            <span class="status-icon ok" title="已连接">●</span>
+          </button>
+          <button class="nav-item" data-route="history:dev:win">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/></svg>
+            <span class="nav-label">Windows 台式机</span>
+            <span class="status-icon off" title="离线">○</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Optional Announcement -->
+      <div class="sb-announce" id="announceCard">
+        <div class="sb-announce-top">
+          <span class="sb-announce-kicker">新版本可用 · v2.4</span>
+          <button class="sb-announce-close" onclick="toggleAnnounce(false)" title="关闭">×</button>
+        </div>
+        <div class="sb-announce-title">混合中转同步已上线</div>
+        <div class="sb-announce-body">弱网下自动切换 E2EE 预签名直传，切回 P2P 无缝续传。</div>
+      </div>
+
+      <!-- Minimal Footer: Settings Modal Trigger -->
+      <div class="sb-footer">
+        <button class="nav-item" id="btnOpenSettings">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="nav-label">设置</span>
+          <span class="dot-warn badge-el" title="快捷面板权限待处理"></span>
+          <span class="nav-hint">⌘,</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <section class="main" id="mainPane"></section>
+
+    <!-- Settings Modal Sheet (Notion / Raycast / macOS Style) -->
+    <div class="modal-backdrop" id="settingsModal" role="dialog" aria-modal="true" aria-label="设置">
+      <div class="settings-modal">
+        <aside class="modal-nav">
+          <div class="modal-nav-head">
+            <span>设置</span>
+            <span class="nav-hint">Esc 关闭</span>
+          </div>
+          <div class="modal-nav-scroll" id="modalNavList"></div>
+        </aside>
+        <div class="modal-main">
+          <div class="modal-main-head">
+            <span class="tb-title" id="modalTitle">通用</span>
+            <button class="modal-close" id="btnCloseModal" title="关闭设置 (Esc)">×</button>
+          </div>
+          <div class="modal-body" id="modalBody"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const HISTORY_DATA = [
+  { id: '1', title: 'go test -race ./app/desktop/...', text: 'go test -race ./app/desktop/internal/desktopkit ./app/desktop/internal/desktopui', kind: '代码', source: 'MacBook Air', dev: 'mba', tag: 'code', pinned: true, time: '2 分钟前', size: '82 B' },
+  { id: '2', title: 'https://github.com/UniClipboard/unic/pull/412', text: 'https://github.com/UniClipboard/unic/pull/412\n\nBoardUI v2 桌面端侧栏导航交互方案评审链接', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'work', pinned: true, time: '14 分钟前', size: '112 B' },
+  { id: '3', title: '您的验证码是 482910（5 分钟内有效）', text: '【UniCloud】您的登录验证码是 482910，请在 5 分钟内完成验证。', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'temp', pinned: false, time: '38 分钟前', size: '94 B' },
+  { id: '4', title: 'Sidebar 交互原则：Spatial Consistency', text: '1. 触发与返回应保持空间一致，避免底部进入、顶部返回。\n2. 主工作区与低频设置应有清晰的层级区分。\n3. 避免在两个不同位置同时出现同名但语义不同的入口。', kind: '文本', source: 'MacBook Air', dev: 'mba', tag: 'idea', pinned: false, time: '1 小时前', size: '248 B' },
+  { id: '5', title: 'unic-relay-config.toml', text: '[sync.relay]\nenabled = true\nendpoint = "https://relay.uniclipboard.app"\nmax_auto_file_mb = 100', kind: '代码', source: 'Windows 台式机', dev: 'win', tag: 'code', pinned: false, time: '昨天 22:15', size: '98 B' }
+];
+
+const SETTINGS_GROUPS = [
+  { title: '常规与体验', items: [
+    { id: 'general', label: '通用' },
+    { id: 'appearance', label: '外观' },
+    { id: 'shortcuts', label: '快捷键' },
+    { id: 'quickPanel', label: '快捷面板', warn: true },
+    { id: 'notifications', label: '通知' }
+  ]},
+  { title: '同步与数据', items: [
+    { id: 'cloud', label: '云服务' },
+    { id: 'sync', label: '同步' },
+    { id: 'storage', label: '存储与备份' }
+  ]},
+  { title: '排错与系统', items: [
+    { id: 'diagnostics', label: '诊断与隐私' },
+    { id: 'about', label: '关于' }
+  ]}
+];
+
+let state = {
+  route: 'history:all',
+  selectedHist: '1',
+  devicesTab: 'all',
+  pluginsTab: 'installed',
+  settingsCat: 'general',
+  badges: true,
+  announce: true,
+  search: ''
+};
+
+function renderMain() {
+  const main = document.getElementById('mainPane');
+  if (state.route.startsWith('history:')) {
+    renderHistory(main);
+  } else if (state.route === 'devices') {
+    renderDevices(main);
+  } else if (state.route === 'plugins') {
+    renderPlugins(main);
+  }
+}
+
+function renderHistory(main) {
+  const filter = state.route.replace('history:', '');
+  const titles = {
+    all: ['全部项目', '128 条历史'],
+    pinned: ['已收藏', '14 条历史'],
+    'tag:work': ['标签 · 工作', '32 条历史'],
+    'tag:code': ['标签 · 代码', '41 条历史'],
+    'tag:idea': ['标签 · 灵感', '19 条历史'],
+    'tag:temp': ['标签 · 临时', '12 条历史'],
+    'dev:iphone': ['来源 · iPhone 16 Pro', '已连接 · 直连 18ms'],
+    'dev:mba': ['来源 · MacBook Air', '已连接 · 直连 6ms'],
+    'dev:win': ['来源 · Windows 台式机', '离线 · 2 小时前活跃']
+  };
+  const [title, sub] = titles[filter] || ['全部项目', ''];
+  const items = HISTORY_DATA.filter(it => {
+    if (filter === 'pinned' && !it.pinned) return false;
+    if (filter.startsWith('tag:') && it.tag !== filter.slice(4)) return false;
+    if (filter.startsWith('dev:') && it.dev !== filter.slice(4)) return false;
+    if (state.search && !it.title.toLowerCase().includes(state.search.toLowerCase()) && !it.text.toLowerCase().includes(state.search.toLowerCase())) return false;
+    return true;
+  });
+  const cur = items.find(i => i.id === state.selectedHist) || items[0];
+  if (cur) state.selectedHist = cur.id;
+
+  main.innerHTML = `
+    <div class="toolbar">
+      <div class="tb-left">
+        <span class="tb-title">${title}</span>
+        <span class="tb-sub">${sub}</span>
+      </div>
+      <div class="search-box">
+        <span>⌕</span>
+        <input id="searchInput" placeholder="搜索剪贴板历史…" value="${state.search}">
+      </div>
+    </div>
+    <div class="workspace-body">
+      <div class="hist-list">
+        ${items.length ? items.map(it => `
+          <div class="hist-row ${cur && cur.id === it.id ? 'active' : ''}" data-hid="${it.id}">
+            <div class="hist-row-top">
+              <span class="hist-row-title">${it.title}</span>
+              <span class="hist-row-time">${it.time}</span>
+            </div>
+            <div class="hist-row-meta">
+              <span class="chip">${it.kind}</span>
+              <span>${it.source}</span>
+              ${it.pinned ? '<span>★</span>' : ''}
+            </div>
+          </div>
+        `).join('') : '<div style="padding:24px;text-align:center;color:var(--text-tertiary);font-size:13px;">没有匹配的剪贴板条目</div>'}
+      </div>
+      <div class="hist-detail">
+        ${cur ? `
+          <div style="display:flex;align-items:center;justify-content:space-between;">
+            <div>
+              <div style="font-size:15px;font-weight:650;">${cur.title}</div>
+              <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">来自 ${cur.source} · ${cur.time}</div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-ghost" onclick="alert('已复制到剪贴板')">复制</button>
+              <button class="btn-primary" onclick="alert('已发送到在线设备')">同步发送</button>
+            </div>
+          </div>
+          <div class="detail-card ${cur.kind === '代码' ? 'code' : ''}">${cur.text}</div>
+          <div class="detail-meta-grid">
+            <div class="meta-box"><div class="meta-k">内容类型</div><div class="meta-v">${cur.kind}</div></div>
+            <div class="meta-box"><div class="meta-k">体积</div><div class="meta-v">${cur.size}</div></div>
+            <div class="meta-box"><div class="meta-k">同步状态</div><div class="meta-v" style="color:var(--ok-fg)">已送达 2 台设备</div></div>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `;
+
+  main.querySelectorAll('.hist-row').forEach(el => {
+    el.onclick = () => { state.selectedHist = el.dataset.hid; renderMain(); };
+  });
+  const inp = main.querySelector('#searchInput');
+  if (inp) {
+    inp.oninput = (e) => { state.search = e.target.value; renderMain(); };
+  }
+}
+
+function renderDevices(main) {
+  const b = state.badges ? '<span class="badge crit" style="margin-left:2px;">1</span>' : '';
+  main.innerHTML = `
+    <div class="toolbar">
+      <div class="tb-left">
+        <span class="tb-title">设备管理</span>
+        <div class="seg-tabs" style="margin-left:8px;">
+          <button class="seg-tab ${state.devicesTab === 'all' ? 'active' : ''}" data-dtab="all">全部设备 · 4</button>
+          <button class="seg-tab ${state.devicesTab === 'pending' ? 'active' : ''}" data-dtab="pending">待批准请求 ${b}</button>
+        </div>
+      </div>
+      <button class="btn-primary" onclick="alert('打开配对新设备引导')">+ 配对新设备</button>
+    </div>
+    <div class="page-scroll">
+      ${state.devicesTab === 'all' ? `
+        <div class="group-card">
+          <div class="group-head"><span>已信任设备</span><span>2 台在线 · 1 台离线</span></div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-icon">💻</div>
+              <div><div class="row-title">MacBook Pro（本机）</div><div class="row-desc">macOS · 指纹 8F2A-91C4</div></div>
+            </div>
+            <span class="pill-ok">本机运行中</span>
+          </div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-icon">📱</div>
+              <div><div class="row-title">iPhone 16 Pro</div><div class="row-desc">iOS · P2P 直连 18ms · 混合中转就绪</div></div>
+            </div>
+            <span class="pill-ok">已连接</span>
+          </div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-icon">💻</div>
+              <div><div class="row-title">MacBook Air</div><div class="row-desc">macOS · P2P 直连 6ms</div></div>
+            </div>
+            <span class="pill-ok">已连接</span>
+          </div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-icon">🖥</div>
+              <div><div class="row-title">Windows 台式机</div><div class="row-desc">Windows 11 · 上次活跃 2 小时前</div></div>
+            </div>
+            <span class="pill-off">离线</span>
+          </div>
+        </div>
+      ` : `
+        <div class="group-card">
+          <div class="group-head"><span>待批准配对请求</span><span>请核对设备指纹</span></div>
+          <div class="row-item">
+            <div class="row-main">
+              <div class="row-icon">📱</div>
+              <div><div class="row-title">iPad Pro (M4)</div><div class="row-desc">通过邀请码发起 · 指纹 3D7E-44B1 · 2 分钟前</div></div>
+            </div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-ghost">拒绝</button>
+              <button class="btn-primary">批准信任</button>
+            </div>
+          </div>
+        </div>
+      `}
+    </div>
+  `;
+  main.querySelectorAll('[data-dtab]').forEach(btn => {
+    btn.onclick = () => { state.devicesTab = btn.dataset.dtab; renderMain(); };
+  });
+}
+
+function renderPlugins(main) {
+  const b = state.badges ? '<span class="badge info" style="margin-left:2px;">2</span>' : '';
+  main.innerHTML = `
+    <div class="toolbar">
+      <div class="tb-left">
+        <span class="tb-title">插件</span>
+        <div class="seg-tabs" style="margin-left:8px;">
+          <button class="seg-tab ${state.pluginsTab === 'installed' ? 'active' : ''}" data-ptab="installed">已安装 · 5</button>
+          <button class="seg-tab ${state.pluginsTab === 'market' ? 'active' : ''}" data-ptab="market">插件市场 ${b}</button>
+          <button class="seg-tab ${state.pluginsTab === 'advanced' ? 'active' : ''}" data-ptab="advanced">执行顺序与高级设置</button>
+        </div>
+      </div>
+      <button class="btn-ghost" onclick="alert('刷新插件目录')">刷新目录</button>
+    </div>
+    <div class="page-scroll">
+      ${state.pluginsTab === 'installed' ? `
+        <div class="group-card">
+          <div class="group-head"><span>内置与已安装插件</span><span>所有插件运行正常</span></div>
+          <div class="row-item">
+            <div class="row-main"><div class="row-icon">⚡</div><div><div class="row-title">Tailcat P2P 同步</div><div class="row-desc">builtin.tailcat · 端到端加密点对点同步后端</div></div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')"></button>
+          </div>
+          <div class="row-item">
+            <div class="row-main"><div class="row-icon">✨</div><div><div class="row-title">Smart Preview 智能预览</div><div class="row-desc">builtin.preview · 链接卡片、验证码、色值、JSON 与二维码</div></div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')"></button>
+          </div>
+          <div class="row-item">
+            <div class="row-main"><div class="row-icon">☁️</div><div><div class="row-title">文叔叔临时分享</div><div class="row-desc">unic.wenshushu · v1.2.0 · 一键生成文件临时下载链接</div></div></div>
+            <button class="switch on" onclick="this.classList.toggle('on')"></button>
+          </div>
+        </div>
+      ` : state.pluginsTab === 'market' ? `
+        <div class="group-card">
+          <div class="group-head"><span>可更新与推荐插件</span><span>2 个可用更新</span></div>
+          <div class="row-item">
+            <div class="row-main"><div class="row-icon">☁️</div><div><div class="row-title">文叔叔临时分享</div><div class="row-desc">v1.2.0 → v1.3.0 · 支持自定义提取码与过期时间</div></div></div>
+            <button class="btn-primary">更新</button>
+          </div>
+          <div class="row-item">
+            <div class="row-main"><div class="row-icon">🔧</div><div><div class="row-title">Text Tools 文本工具箱</div><div class="row-desc">v0.9.1 → v1.0.0 · Base64 / URL 编解码、格式化 JSON</div></div></div>
+            <button class="btn-primary">更新</button>
+          </div>
+        </div>
+      ` : `
+        <div class="group-card">
+          <div class="group-head"><span>流水线执行顺序</span><span>捕获 → 处理 → 提交 → 同步</span></div>
+          <div class="row-item">
+            <div class="row-main"><div><div class="row-title">1. builtin.preview (Enricher)</div><div class="row-desc">异步生成链接与结构化预览</div></div></div>
+            <span class="pill-ok">运行中</span>
+          </div>
+          <div class="row-item">
+            <div class="row-main"><div><div class="row-title">2. builtin.tailcat (Sync Backend)</div><div class="row-desc">主 P2P 同步通道</div></div></div>
+            <span class="pill-ok">运行中</span>
+          </div>
+        </div>
+      `}
+    </div>
+  `;
+  main.querySelectorAll('[data-ptab]').forEach(btn => {
+    btn.onclick = () => { state.pluginsTab = btn.dataset.ptab; renderMain(); };
+  });
+}
+
+function renderSettingsModal() {
+  const nav = document.getElementById('modalNavList');
+  nav.innerHTML = SETTINGS_GROUPS.map(g => `
+    <div class="sb-sec">
+      <div class="sb-sec-head"><span class="sb-sec-title">${g.title}</span></div>
+      ${g.items.map(it => `
+        <button class="nav-item ${state.settingsCat === it.id ? 'active' : ''}" data-scat="${it.id}">
+          <span class="nav-label">${it.label}</span>
+          ${it.warn && state.badges ? '<span class="dot-warn"></span>' : ''}
+        </button>
+      `).join('')}
+    </div>
+  `).join('');
+  nav.querySelectorAll('[data-scat]').forEach(btn => {
+    btn.onclick = () => { state.settingsCat = btn.dataset.scat; renderSettingsModal(); };
+  });
+
+  const activeItem = SETTINGS_GROUPS.flatMap(g => g.items).find(i => i.id === state.settingsCat);
+  document.getElementById('modalTitle').textContent = activeItem ? activeItem.label : '通用';
+  document.getElementById('modalBody').innerHTML = `
+    <div class="group-card">
+      <div class="group-head"><span>${activeItem.label}设置</span><span>保存即生效</span></div>
+      <div class="row-item">
+        <div><div class="row-title">登录时自动启动 UniClipboard</div><div class="row-desc">开机后在后台静默运行剪贴板同步服务</div></div>
+        <button class="switch on" onclick="this.classList.toggle('on')"></button>
+      </div>
+      <div class="row-item">
+        <div><div class="row-title">关闭窗口时保留在菜单栏</div><div class="row-desc">点击关闭按钮仅隐藏主窗口，不中断后台同步</div></div>
+        <button class="switch on" onclick="this.classList.toggle('on')"></button>
+      </div>
+      ${activeItem.warn ? `
+      <div class="row-item">
+        <div><div class="row-title">辅助功能权限（自动粘贴）</div><div class="row-desc">需要系统辅助功能授权以在快捷面板选择后自动粘贴</div></div>
+        <span class="pill-warn">待授权</span>
+      </div>` : ''}
+    </div>
+    <p style="font-size:12px;color:var(--text-tertiary);margin:0;">提示：关闭此弹窗将直接回到您刚才所在的工作区，无需在侧栏顶部寻找「返回」。</p>
+  `;
+}
+
+function openSettings() {
+  renderSettingsModal();
+  document.getElementById('settingsModal').classList.add('open');
+}
+function closeSettings() {
+  document.getElementById('settingsModal').classList.remove('open');
+}
+
+document.querySelectorAll('.sidebar .nav-item[data-route]').forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll('.sidebar .nav-item[data-route]').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.route = btn.dataset.route;
+    renderMain();
+  };
+});
+
+document.getElementById('btnOpenSettings').onclick = openSettings;
+document.getElementById('btnCloseModal').onclick = closeSettings;
+document.getElementById('settingsModal').onclick = (e) => { if (e.target.id === 'settingsModal') closeSettings(); };
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeSettings();
+  if ((e.metaKey || e.ctrlKey) && e.key === ',') { e.preventDefault(); openSettings(); }
+});
+
+function toggleAnnounce(v) {
+  state.announce = v !== undefined ? v : !state.announce;
+  document.getElementById('announceCard').classList.toggle('hidden', !state.announce);
+  const btn = document.getElementById('btnAnnounce');
+  btn.classList.toggle('on', state.announce);
+  btn.textContent = '公告卡：' + (state.announce ? '开' : '关');
+}
+
+document.getElementById('btnAnnounce').onclick = () => toggleAnnounce();
+document.getElementById('btnBadges').onclick = () => {
+  state.badges = !state.badges;
+  document.querySelectorAll('.badge-el').forEach(el => el.style.display = state.badges ? '' : 'none');
+  const btn = document.getElementById('btnBadges');
+  btn.classList.toggle('on', state.badges);
+  btn.textContent = '徽章/告警：' + (state.badges ? '开' : '关');
+  renderMain();
+};
+document.getElementById('btnTheme').onclick = () => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') !== 'dark';
+  html.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('btnTheme').textContent = dark ? '浅色模式' : '深色模式';
+};
+
+renderMain();
+</script>
+</body>
+</html>

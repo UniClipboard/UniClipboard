@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
 )
 
@@ -76,8 +77,11 @@ func scenarioSidebarCollapse(t *testing.T) {
 		}
 		tt.Release(target.Bounds.X+target.Bounds.W/2, target.Bounds.Y+target.Bounds.H/2)
 	}
-	if s := read("open", 0); s.ContentX != 250 {
-		t.Fatalf("initial sidebar width: %v", s)
+	railW := float32(desktopkit.ActivityRailWidth)
+	openW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+	initial := read("open", 0)
+	if initial.ContentX != openW {
+		t.Fatalf("initial rail+sidebar width: got %v, want %v", initial, openW)
 	}
 	click()
 	for _, ms := range []int{40, 80, 120, 160, 200, 240, 260, 280} {
@@ -87,18 +91,21 @@ func scenarioSidebarCollapse(t *testing.T) {
 		}
 		tt.Advance(time.Duration(ms-previous) * time.Millisecond)
 		s := read("closing", ms)
+		if s.ToggleX != initial.ToggleX {
+			t.Errorf("unified top bar toggle shifted during collapse: got %.2f, want %.2f", s.ToggleX, initial.ToggleX)
+		}
 		// At 240 ms of a 280 ms ease-out, the pane must already be within
-		// four pixels of the edge, rather than waiting at a 20 px floor.
-		if ms == 240 && s.ContentX > 4 {
-			t.Errorf("sidebar still occupies %.2f px near the end of closing", s.ContentX)
+		// four pixels of the docked ActivityRail edge, rather than waiting at a 20 px floor.
+		if ms == 240 && s.ContentX-railW > 4 {
+			t.Errorf("sidebar still occupies %.2f px near the end of closing", s.ContentX-railW)
 		}
 	}
-	if s := samples[len(samples)-1]; s.ContentX > .5 {
-		t.Errorf("sidebar not closed: %v", s)
+	if s := samples[len(samples)-1]; math.Abs(float64(s.ContentX-railW)) > .5 {
+		t.Errorf("sidebar not closed to ActivityRail edge %.0f: %v", railW, s)
 	}
 	click()
 	tt.Advance(280 * time.Millisecond)
-	if s := read("reopened", 280); math.Abs(float64(s.ContentX-250)) > .5 {
+	if s := read("reopened", 280); math.Abs(float64(s.ContentX-openW)) > .5 {
 		t.Errorf("sidebar did not reopen: %v", s)
 	}
 	click()
@@ -106,7 +113,7 @@ func scenarioSidebarCollapse(t *testing.T) {
 	read("reverse-start", 80)
 	click()
 	tt.Advance(280 * time.Millisecond)
-	if s := read("reversed-open", 280); math.Abs(float64(s.ContentX-250)) > .5 {
+	if s := read("reversed-open", 280); math.Abs(float64(s.ContentX-openW)) > .5 {
 		t.Errorf("reverse animation lost its target: %v", s)
 	}
 }

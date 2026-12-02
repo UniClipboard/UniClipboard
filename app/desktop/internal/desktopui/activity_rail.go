@@ -49,6 +49,9 @@ func (d *viewState) settingsHasWarning() bool {
 }
 
 func (d *viewState) switchWorkspace(target string) {
+	if target == "settings" && d.page != "settings" && d.page != "" {
+		d.prevWorkspace = d.page
+	}
 	d.notice = ""
 	d.shortcutEditor = shortcutEditor{}
 	d.renaming = false
@@ -82,28 +85,50 @@ func (d *viewState) returnToHistory() {
 	}
 }
 
-func (d *viewState) workspaceBackButton(c *ui.Context, k desktopkit.Kit) func() {
-	return func() {
-		if k.ToolbarQuietButton(c.Key("workspace-back"), d.tr("返回"), desktopkit.ToolbarQuietButtonProps{
-			Icon:         desktopkit.IconBack,
-			ShortcutHint: "Esc",
-			Tooltip:      d.tr("返回历史") + " (Esc)",
-		}).Clicked() {
-			d.returnToHistory()
-		}
+func (d *viewState) returnFromSettings() {
+	target := d.prevWorkspace
+	if target == "" || target == "settings" {
+		target = "history"
+	}
+	d.switchWorkspace(target)
+	if d.compact {
+		d.sidebarHidden = true
 	}
 }
 
-// workspaceFooterItems returns the anchored bottom-of-sidebar workspace entries
-// shared across History, Devices, Plugins, and Settings.
-func (d *viewState) workspaceFooterItems() []desktopkit.SidebarNavItem {
+func (d *viewState) workspaceSidebarBadge() *desktopkit.StatusTone {
+	if len(d.pending) > 0 {
+		crit := desktopkit.StatusCritical
+		return &crit
+	}
+	if d.ultraNarrow {
+		if d.settingsHasWarning() {
+			warn := desktopkit.StatusWarning
+			return &warn
+		}
+		if d.pluginUpdateCount() > 0 {
+			info := desktopkit.StatusInfo
+			return &info
+		}
+	}
+	return nil
+}
+
+func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []desktopkit.ActivityRailItem) {
 	var overrides map[string][]string
 	if d.live != nil {
 		overrides = d.live.config.Config.Desktop.Shortcuts
 	}
 
-	devicesItem := desktopkit.SidebarNavItem{
-		ID:     "workspace:devices",
+	historyItem := desktopkit.ActivityRailItem{
+		ID:     "history",
+		Label:  d.tr("历史"),
+		Icon:   desktopkit.IconHistory,
+		Active: d.page == "" || d.page == "history",
+	}
+
+	devicesItem := desktopkit.ActivityRailItem{
+		ID:     "devices",
 		Label:  d.tr("设备"),
 		Icon:   desktopkit.IconDevices,
 		Active: d.page == "devices",
@@ -113,8 +138,8 @@ func (d *viewState) workspaceFooterItems() []desktopkit.SidebarNavItem {
 		devicesItem.BadgeTone = desktopkit.StatusCritical
 	}
 
-	pluginsItem := desktopkit.SidebarNavItem{
-		ID:     "workspace:plugins",
+	pluginsItem := desktopkit.ActivityRailItem{
+		ID:     "plugins",
 		Label:  d.tr("插件"),
 		Icon:   desktopkit.IconPlugins,
 		Active: d.page == "plugins",
@@ -124,8 +149,8 @@ func (d *viewState) workspaceFooterItems() []desktopkit.SidebarNavItem {
 		pluginsItem.BadgeTone = desktopkit.StatusInfo
 	}
 
-	settingsItem := desktopkit.SidebarNavItem{
-		ID:           "workspace:settings",
+	settingsItem := desktopkit.ActivityRailItem{
+		ID:           "settings",
 		Label:        d.tr("设置"),
 		Icon:         desktopkit.IconGear,
 		ShortcutHint: shortcutHint(overrides, desktopkeys.Settings),
@@ -136,24 +161,47 @@ func (d *viewState) workspaceFooterItems() []desktopkit.SidebarNavItem {
 		settingsItem.Indicator = &warn
 	}
 
-	return []desktopkit.SidebarNavItem{devicesItem, pluginsItem, settingsItem}
+	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem}, []desktopkit.ActivityRailItem{settingsItem}
 }
 
-func (d *viewState) handleWorkspaceNav(st *desktopkit.NavState, prev string) bool {
-	if !st.Changed() {
-		return false
+func (d *viewState) renderActivityRail(c *ui.Context, k desktopkit.Kit, compactStrip bool) {
+	top, bottom := d.activityRailItems()
+	clicked := k.ActivityRail(c, desktopkit.ActivityRailProps{
+		Label:        d.tr("工作区"),
+		TopItems:     top,
+		BottomItems:  bottom,
+		CompactStrip: compactStrip,
+	})
+	if clicked == "" {
+		return
 	}
-	switch {
-	case strings.HasPrefix(st.Value, "workspace:"):
-		target := strings.TrimPrefix(st.Value, "workspace:")
-		st.Value = prev
-		d.switchWorkspace(target)
-		if d.compact {
-			d.sidebarHidden = true
-		}
-		return true
+	if clicked == "settings" && d.page == "settings" {
+		// Zero-travel toggle back to the previous workspace.
+		d.returnFromSettings()
+		return
 	}
-	return false
+	curPage := d.page
+	if curPage == "" {
+		curPage = "history"
+	}
+	if clicked == curPage && !compactStrip {
+		// Clicking the already-active workspace icon toggles the contextual sidebar.
+		d.sidebarHidden = !d.sidebarHidden
+		return
+	}
+	d.switchWorkspace(clicked)
+	if compactStrip {
+		d.sidebarHidden = true
+	}
+}
+
+func (d *viewState) ultraNarrowRailHeader(c *ui.Context, k desktopkit.Kit) func() {
+	if !d.ultraNarrow {
+		return nil
+	}
+	return func() {
+		d.renderActivityRail(c.Key("ultra-rail"), k, true)
+	}
 }
 
 func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
@@ -242,23 +290,21 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 		HostTrailingWidth:      d.hostTrailingW,
 		Title:                  title,
 		TitleLeading:           titleLeading,
+		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
+		ActivityRailHidden:     d.ultraNarrow,
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换侧栏"),
-		SidebarHeader:          d.workspaceBackButton(c, k),
+		SidebarBadge:           d.workspaceSidebarBadge(),
+		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
 		Sidebar: func() {
-			prev := d.pluginsNav.Value
 			k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
 				Label:    d.tr("插件"),
 				Sections: sections,
-				Footer:   d.workspaceFooterItems(),
 				Announcement: func() desktopkit.AnnouncementResult {
 					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 				},
 			}).Grow(1)
-			if d.handleWorkspaceNav(&d.pluginsNav, prev) {
-				return
-			}
 			if d.pluginsNav.Changed() {
 				p.id = ""
 				p.form = nil
@@ -345,19 +391,14 @@ func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, singlePane b
 		},
 	}
 
-	prev := d.devicesNav.Value
 	k.SidebarNav(c.Key("devices-nav"), &d.devicesNav, desktopkit.SidebarNavProps{
 		Label:    d.tr("设备管理"),
 		Sections: sections,
-		Footer:   d.workspaceFooterItems(),
 		Announcement: func() desktopkit.AnnouncementResult {
 			return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 		},
 	}).Grow(1)
 
-	if d.handleWorkspaceNav(&d.devicesNav, prev) {
-		return
-	}
 	if d.devicesNav.Changed() {
 		switch d.devicesNav.Value {
 		case "pending":

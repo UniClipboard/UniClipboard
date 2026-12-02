@@ -990,10 +990,6 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 
 	leading := d.leadingToolbar(c)
 	trailing := d.trailingToolbar(c)
-	sidebarW := float32(250)
-	if d.sidebarHidden || d.compact {
-		sidebarW = 0
-	}
 	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
 	if trailing != nil && hostTrailingW <= 0 {
 		hostTrailingW = 144
@@ -1001,7 +997,14 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 	if leading != nil && hostLeadingW <= 0 {
 		hostLeadingW = 144
 	}
-	tm := desktopkit.ToolbarLayoutWithHost(c, scale, sidebarW, hostLeadingW, hostTrailingW)
+	navW := float32(0)
+	if !d.ultraNarrow {
+		navW += desktopkit.ActivityRailWidth
+	}
+	if !d.sidebarHidden && !d.compact {
+		navW += desktopkit.ActivitySidebarWidth
+	}
+	tm := desktopkit.ToolbarLayoutWithHost(c, scale, 0, hostLeadingW, hostTrailingW)
 
 	summaryText := fmt.Sprintf(d.tr("%d 台在线 · 共 %d 台"), onlinePeers, len(d.devices))
 	switch {
@@ -1009,12 +1012,6 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		summaryText = d.tr("全局同步已关闭")
 	case len(d.runningSyncChannels()) == 0:
 		summaryText = d.tr("仅本地模式")
-	}
-
-	var sidebarBadge *desktopkit.StatusTone
-	if len(d.pending) > 0 {
-		crit := desktopkit.StatusCritical
-		sidebarBadge = &crit
 	}
 
 	k.SplitView(c, desktopkit.SplitViewProps{
@@ -1026,11 +1023,13 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		Title:                  d.tr("设备管理"),
 		Subtitle:               summaryText,
 		ToolbarLabel:           d.tr("设备管理"),
+		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
+		ActivityRailHidden:     d.ultraNarrow,
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换侧栏"),
-		SidebarHeader:          d.workspaceBackButton(c, k),
-		SidebarBadge:           sidebarBadge,
+		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
+		SidebarBadge:           d.workspaceSidebarBadge(),
 		DetailOpen:             &d.deviceDetailOpen,
 		BackLabel:              d.tr("设备"),
 		Sidebar:                func() { d.devicesSidebar(c, k, singlePane) },
@@ -1075,7 +1074,7 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		// Body: left overview canvas + right 380-DIP inspector.
 		ui.Row(c.Key("devices-body")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
 			if !singlePane || !d.deviceDetailOpen {
-				d.deviceOverviewCanvas(c.Key("overview"), k, logicalW-sidebarW)
+				d.deviceOverviewCanvas(c.Key("overview"), k, logicalW-navW)
 			}
 			if !singlePane || d.deviceDetailOpen {
 				inspector := ui.Column(c.Key("inspector")).MinHeight(0).MinWidth(0).

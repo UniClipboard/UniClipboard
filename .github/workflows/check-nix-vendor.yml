@@ -1,0 +1,43 @@
+name: Nix vendorHash check
+
+# Builds only the vendored Go modules of both Nix packages (no app build) on
+# Go and Nix changes, so a stale vendorHash fails in the PR that causes it.
+on:
+  pull_request:
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'flake.nix'
+      - 'nix/**'
+      - '.github/workflows/check-nix-vendor.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**/*.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'flake.nix'
+      - 'nix/**'
+      - '.github/workflows/check-nix-vendor.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  vendor:
+    name: Vendored Go modules match vendorHash
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086 # v31
+      - name: Build vendored modules of both packages
+        run: nix build --print-build-logs .#unic.goModules .#uniclipboard.goModules

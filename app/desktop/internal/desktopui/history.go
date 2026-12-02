@@ -1406,23 +1406,7 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 			})
 		})
 	})
-	k.ActionBar(c, desktopkit.ActionBarProps{
-		Status:   d.actionBarStatus(),
-		Floating: true,
-	}, func() {
-		if k.ActionDockPrimary(c.Key("copy"), d.tr("复制"), desktopkit.IconCopy, "↩").Clicked() {
-			d.useEntry()
-		}
-		k.ActionDockSeparator(c.Key("sep"))
-		_, target := k.ActionDockMenu(c.Key("send-target"), desktopkit.MenuProps{
-			Label: d.tr("发送到…"),
-			Icon:  desktopkit.IconSend,
-			Items: d.sendMenuItems(),
-		})
-		if target != "" {
-			d.sendTo(target)
-		}
-	})
+	d.renderDetailActionDock(c.Key("detail-dock"), k, v)
 }
 
 type drawerSwitchState struct {
@@ -1810,24 +1794,143 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 		})
 
 		// Anchored floating pill dock (never jumps during card switches).
-		k.ActionBar(c.Key("drawer-dock"), desktopkit.ActionBarProps{
-			Status:   d.actionBarStatus(),
-			Floating: true,
-		}, func() {
-			if k.ActionDockPrimary(c.Key("copy"), d.tr("复制"), desktopkit.IconCopy, "↩").Clicked() {
-				d.useEntry()
-			}
-			k.ActionDockSeparator(c.Key("sep"))
-			_, target := k.ActionDockMenu(c.Key("send-target"), desktopkit.MenuProps{
-				Label: d.tr("发送到…"),
-				Icon:  desktopkit.IconSend,
-				Items: d.sendMenuItems(),
-			})
-			if target != "" {
-				d.sendTo(target)
-			}
-		})
+		d.renderDetailActionDock(c.Key("drawer-dock"), k, v)
 	})
+}
+
+func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *entry) {
+	if v == nil {
+		return
+	}
+	sendBusy := d.live != nil && d.live.sendCancel != nil
+	targets := make([]desktopkit.ActionDockTarget, 0, len(d.devices))
+	for _, peer := range d.devices {
+		if peer.id == "local" {
+			continue
+		}
+		linkTag := d.tr("中转待取")
+		if peer.online {
+			linkTag = d.tr("在线")
+			for _, b := range peer.bindings {
+				if b.connectionPath == "direct" {
+					linkTag = "P2P"
+					break
+				}
+			}
+		}
+		targets = append(targets, desktopkit.ActionDockTarget{
+			ID:       peer.id,
+			Name:     peer.name,
+			Online:   peer.online,
+			LinkTag:  linkTag,
+			Disabled: sendBusy,
+		})
+	}
+
+	moreItems := make([]desktopkit.MenuEntry, 0, 6)
+	if d.live != nil {
+		if acts := d.historyActionsFor(v.id, plugin.ActionPlacementHistoryToolbar, "action:"); len(acts) > 0 {
+			moreItems = append(moreItems, acts...)
+			moreItems = append(moreItems, desktopkit.MenuSeparator("dock-act-sep"))
+		}
+	}
+	moreItems = append(moreItems,
+		desktopkit.MenuEntry{ID: "tags", Label: d.tr("管理标签"), Icon: desktopkit.IconTag},
+		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true},
+	)
+
+	var transfer desktopkit.ActionDockTransfer
+	if d.live != nil && d.live.sendCancel != nil {
+		transfer.Active = true
+		transfer.CanCancel = !d.live.sendCancelling
+		transfer.CancelLabel = d.tr("取消")
+		if d.live.sendCancelling {
+			transfer.Label = d.tr("正在取消…")
+		} else {
+			transfer.Label = d.tr(historySendStageLabel(d.live.sendStage))
+			if transfer.Label == "" {
+				transfer.Label = d.tr("正在发送…")
+			}
+		}
+		var totalBytes, sentBytes int64
+		for _, op := range d.live.activeOps {
+			if string(op.HistoryID) != v.id && op.RequestID != d.live.sendRequest {
+				continue
+			}
+			for _, t := range op.Targets {
+				if (t.State == engine.TargetQueued || t.State == engine.TargetSending) && t.Progress != nil && t.Progress.TotalBytes > 0 {
+					totalBytes += t.Progress.TotalBytes
+					sentBytes += t.Progress.BytesSent
+				}
+			}
+		}
+		if totalBytes > 0 {
+			pct := float64(sentBytes) * 100 / float64(totalBytes)
+			transfer.Percent = &pct
+		}
+	}
+
+	copied := d.dockCopiedID == v.id && time.Now().Before(d.dockCopiedUntil)
+	pinLabel := d.tr("收藏")
+	if v.pinned {
+		pinLabel = d.tr("取消收藏")
+	}
+	res := k.ActionDock(c, desktopkit.ActionDockProps{
+		Floating:      true,
+		Status:        d.actionBarStatus(),
+		CopyLabel:     d.tr("复制"),
+		CopiedLabel:   d.tr("已复制"),
+		CopyShortcut:  "↩",
+		Copied:        copied,
+		SendMenuLabel: d.tr("发送到…"),
+		QuickSendPref: d.tr("发给 "),
+		AllLabel:      d.tr("所有设备"),
+		OnlineGroup:   d.tr("在线设备"),
+		OfflineGroup:  d.tr("离线设备"),
+		RecentBadge:   d.tr("最近"),
+		CloseLabel:    d.tr("关闭"),
+		LastTargetID:  d.lastSendTarget,
+		Targets:       targets,
+		SendDisabled:  sendBusy,
+		PickerOpen:    &d.dockPickerOpen,
+		ShowPin:       true,
+		Pinned:        v.pinned,
+		PinLabel:      pinLabel,
+		PinDisabled:   d.live != nil && d.live.showBusy(),
+		MoreLabel:     d.tr("更多动作"),
+		MoreIcon:      desktopkit.IconMore,
+		MoreItems:     moreItems,
+		MoreDisabled:  d.live != nil && d.live.showBusy(),
+		Transfer:      transfer,
+	})
+	if res.Copied {
+		d.dockCopiedID = v.id
+		d.dockCopiedUntil = time.Now().Add(1500 * time.Millisecond)
+		d.useEntry()
+	}
+	if res.SendTargetID != "" {
+		if res.SendTargetID != "all" {
+			d.lastSendTarget = res.SendTargetID
+		}
+		d.sendTo(res.SendTargetID)
+	}
+	if res.PinToggled {
+		d.togglePin()
+	}
+	if res.Canceled && d.live != nil && d.live.sendCancel != nil && !d.live.sendCancelling {
+		d.live.sendCancelling = true
+		d.live.sendCancel()
+	}
+	switch {
+	case strings.HasPrefix(res.MoreCommand, "action:"):
+		if d.live != nil && !d.live.busy {
+			d.runHistoryAction(v.id, strings.TrimPrefix(res.MoreCommand, "action:"))
+		}
+	case res.MoreCommand == "tags":
+		d.tagsOpen = true
+	case res.MoreCommand == "delete":
+		d.requestDelete([]string{v.id})
+	}
 }
 
 // Send menus share the current remote-device registry, including offline peers.

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
@@ -250,6 +251,9 @@ type viewState struct {
 	shortcutEditor                                                          shortcutEditor
 	keyboardSequence                                                        shortcutSequence
 	historySendMenu, historyActionsMenu                                     bool
+	dockPickerOpen                                                          bool
+	lastSendTarget, dockCopiedID                                            string
+	dockCopiedUntil                                                         time.Time
 	compact, ultraNarrow                                                    bool
 	gridSize                                                                float64
 	deviceTask, deviceTaskForID, pairingChannelID                           string

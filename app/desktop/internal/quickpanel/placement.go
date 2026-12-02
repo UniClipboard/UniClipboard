@@ -61,6 +61,7 @@ const (
 type PlacementAnchor struct {
 	HasCursor bool
 	Cursor    Point
+	Logical   bool
 	HasWindow bool
 	Window    Rect
 	Kind      AnchorKind
@@ -117,12 +118,58 @@ func resolveCenterPlacement(panelW, panelH int, anchor PlacementAnchor, displays
 
 func resolveCursorPlacement(panelW, panelH int, anchor PlacementAnchor, displays []Display) (int, int, bool) {
 	if anchor.HasCursor {
-		if pt, disp, ok := PhysicalPointToDIP(anchor.Cursor, anchor.Monitors, displays); ok {
+		if pt, disp, ok := cursorPointToDIP(anchor, displays); ok {
 			x, y := placeAtCursor(pt, panelW, panelH, effectiveWorkArea(disp))
 			return x, y, true
 		}
 	}
 	return resolveCenterPlacement(panelW, panelH, anchor, displays)
+}
+
+func cursorPointToDIP(anchor PlacementAnchor, displays []Display) (Point, Display, bool) {
+	if anchor.Logical {
+		if disp, ok := logicalPointDisplay(anchor.Cursor, displays); ok {
+			return anchor.Cursor, disp, true
+		}
+		return Point{}, Display{}, false
+	}
+	return PhysicalPointToDIP(anchor.Cursor, anchor.Monitors, displays)
+}
+
+func logicalPointDisplay(pt Point, displays []Display) (Display, bool) {
+	if len(displays) == 0 {
+		return Display{}, false
+	}
+	for _, d := range displays {
+		if pt.X >= d.Bounds.X && pt.X < d.Bounds.X+d.Bounds.Width &&
+			pt.Y >= d.Bounds.Y && pt.Y < d.Bounds.Y+d.Bounds.Height {
+			return d, true
+		}
+	}
+	best := displays[0]
+	bestDist := rectPointDistSq(best.Bounds, pt)
+	for _, d := range displays[1:] {
+		if dist := rectPointDistSq(d.Bounds, pt); dist < bestDist {
+			best = d
+			bestDist = dist
+		}
+	}
+	return best, true
+}
+
+func rectPointDistSq(r Rect, pt Point) int64 {
+	var dx, dy int64
+	if pt.X < r.X {
+		dx = int64(r.X - pt.X)
+	} else if maxX := r.X + max(r.Width-1, 0); pt.X > maxX {
+		dx = int64(pt.X - maxX)
+	}
+	if pt.Y < r.Y {
+		dy = int64(r.Y - pt.Y)
+	} else if maxY := r.Y + max(r.Height-1, 0); pt.Y > maxY {
+		dy = int64(pt.Y - maxY)
+	}
+	return dx*dx + dy*dy
 }
 
 func selectCenterDisplay(anchor PlacementAnchor, displays []Display) (Display, bool) {
@@ -135,7 +182,7 @@ func selectCenterDisplay(anchor PlacementAnchor, displays []Display) (Display, b
 		}
 	}
 	if anchor.HasCursor {
-		if _, disp, ok := PhysicalPointToDIP(anchor.Cursor, anchor.Monitors, displays); ok {
+		if _, disp, ok := cursorPointToDIP(anchor, displays); ok {
 			return disp, true
 		}
 	}

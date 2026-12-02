@@ -804,9 +804,13 @@ def package(args):
                 for name, path in LINUX_ICONS.items()
             ]
             dependencies = {
-                "deb": ["libgtk-3-0 | libgtk-3-0t64", "libayatana-appindicator3-1"],
-                "rpm": ["gtk3", "libappindicator-gtk3"],
-                "archlinux": ["gtk3", "libappindicator-gtk3"],
+                "deb": [
+                    "libgtk-3-0 | libgtk-3-0t64",
+                    "libayatana-appindicator3-1",
+                    "libgtk-layer-shell0",
+                ],
+                "rpm": ["gtk3", "libappindicator-gtk3", "gtk-layer-shell"],
+                "archlinux": ["gtk3", "libappindicator-gtk3", "gtk-layer-shell"],
             }
             config = {
                 "name": "uniclipboard",

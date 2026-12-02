@@ -218,7 +218,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	opts := mygo.WindowOptions{
 		Title: title, Width: int(qpPanelWidth * scale), Height: int(qpPanelHeight * scale), UseContentSize: true,
 		DisableResize: true, AlwaysOnTop: true,
-		Panel:   runtime.GOOS == "darwin" && p.live != nil,
+		Panel:   (runtime.GOOS == "darwin" || runtime.GOOS == "linux") && p.live != nil,
 		Content: ui.View(func(c *ui.Context) { p.renderPanel(c, history) }),
 	}
 	if pos != nil {

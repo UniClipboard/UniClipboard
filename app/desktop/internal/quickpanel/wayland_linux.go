@@ -37,7 +37,7 @@ func newWaylandPlatform() Platform {
 	if probeWaylandRemoteDesktopPortal() {
 		return newWaylandPlatformWithBackend(&waylandPortalBackend{})
 	}
-	return unsupportedPlatform{}
+	return newWaylandPlatformWithBackend(nil)
 }
 
 func newWaylandPlatformWithBackend(backend waylandInputBackend) *waylandPlatform {

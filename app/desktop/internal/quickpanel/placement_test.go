@@ -222,3 +222,45 @@ func TestCaretAndInputPlausibilityFilters(t *testing.T) {
 		t.Fatal("large multiline editor accepted as compact input")
 	}
 }
+
+func TestResolvePlacementLogicalCursor(t *testing.T) {
+	displays := []Display{
+		{
+			ID:          0,
+			Bounds:      Rect{X: 0, Y: 0, Width: 1920, Height: 1080},
+			WorkArea:    Rect{X: 0, Y: 32, Width: 1920, Height: 1048},
+			ScaleFactor: 2.0,
+			Primary:     true,
+		},
+		{
+			ID:          1,
+			Bounds:      Rect{X: 1920, Y: 0, Width: 1280, Height: 800},
+			WorkArea:    Rect{X: 1920, Y: 0, Width: 1280, Height: 800},
+			ScaleFactor: 1.0,
+		},
+	}
+
+	// Logical cursor on second display places near pointer without PhysicalMonitors.
+	anchor := PlacementAnchor{
+		HasCursor: true,
+		Cursor:    Point{X: 2100, Y: 200},
+		Logical:   true,
+	}
+	x, y, ok := ResolvePlacement(PositionCursor, 380, 366, anchor, displays)
+	if !ok || x != 2100+cursorOffsetXDIP || y != 200+cursorOffsetYDIP {
+		t.Fatalf("logical cursor placement = (%d, %d, %v), want (%d, %d, true)", x, y, ok, 2100+cursorOffsetXDIP, 200+cursorOffsetYDIP)
+	}
+
+	// Cursor near right/bottom edge flips left/above within the display's work area.
+	edgeAnchor := PlacementAnchor{
+		HasCursor: true,
+		Cursor:    Point{X: 1900, Y: 1060},
+		Logical:   true,
+	}
+	x, y, ok = ResolvePlacement(PositionCursor, 380, 366, edgeAnchor, displays)
+	wantX := 1900 - cursorOffsetXDIP - 380
+	wantY := 1060 - cursorOffsetYDIP - 366
+	if !ok || x != wantX || y != wantY {
+		t.Fatalf("logical edge flip = (%d, %d, %v), want (%d, %d, true)", x, y, ok, wantX, wantY)
+	}
+}

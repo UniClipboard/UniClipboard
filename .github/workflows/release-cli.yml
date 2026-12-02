@@ -372,18 +372,19 @@ jobs:
   legacy_alpha:
     name: Verify and stage legacy upgrades
     needs: [plan, desktop_publish]
-    if: ${{ !cancelled() && inputs.channel == 'alpha' && needs.plan.result == 'success' && needs.desktop_publish.result == 'success' }}
+    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && ((inputs.channel == 'alpha' && needs.desktop_publish.result == 'success') || inputs.channel == 'stable') }}
     uses: ./.github/workflows/prepare-legacy-desktop-alpha.yml
     with:
       version: ${{ inputs.version }}
       build_number: ${{ needs.plan.outputs.desktop_build }}
+      channel: ${{ inputs.channel }}
       stage: true
       source_sha: ${{ needs.plan.outputs.source_sha }}
     secrets: inherit
   desktop_promote:
     name: Advance and verify Desktop channel
     needs: [plan, stage_cli, legacy_alpha]
-    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && (inputs.channel == 'stable' || needs.legacy_alpha.result == 'success') }}
+    if: ${{ !cancelled() && inputs.version != '' && needs.plan.result == 'success' && needs.legacy_alpha.result == 'success' }}
     permissions:
       contents: write
       actions: write
@@ -392,7 +393,7 @@ jobs:
       operation: promote
       channel: ${{ inputs.channel }}
       candidate_run_id: ${{ github.run_id }}
-      expected_revision: ${{ inputs.channel == 'stable' && 'auto' || needs.legacy_alpha.outputs.expected_revision }}
+      expected_revision: ${{ needs.legacy_alpha.outputs.expected_revision }}
       joint: true
       source_sha: ${{ needs.plan.outputs.source_sha }}
       accepted_cli_sha256: ${{ needs.stage_cli.outputs.manifest_sha256 }}

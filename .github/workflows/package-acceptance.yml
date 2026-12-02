@@ -58,6 +58,8 @@ jobs:
         run: python3 e2e/packaging/signing_policy.py
       - name: Actual gh process and isolated HTTP Release service
         run: python3 e2e/packaging/github_release.py
+      - name: Legacy Desktop alpha and stable offer preparation and staging unit tests
+        run: python3 -m unittest e2e/release/legacy_desktop_offer_test.py
       - name: Independent Desktop and CLI package dispatch
         run: python3 e2e/packaging/product_dispatch.py
       - uses: actions/upload-artifact@v4

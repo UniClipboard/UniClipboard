@@ -630,6 +630,7 @@ def main():
         else:
             plan = stable_plan(*base, args.output)
             with args.github_output.open("a") as output:
+                print(f"desktop_build={plan['accepted']['build_number']}", file=output)
                 print(
                     f"cli_manifest_sha256={plan['accepted']['cli_manifest_sha256']}",
                     file=output,

@@ -1,4 +1,4 @@
-"""Verify and replace an installed v1 archive with an exact signed alpha archive."""
+"""Verify and replace an installed v1 archive with an exact signed legacy upgrade archive."""
 
 import argparse
 from contextlib import closing
@@ -17,7 +17,14 @@ sys.path.insert(0, str(ROOT / "e2e/release"))
 from migration_acceptance import frozen_source  # noqa: E402
 
 sys.path.insert(0, str(ROOT / "tools/release"))
-from legacy_desktop_alpha import SOURCE_COMMITS, REPOSITORY, TARGETS, digest  # noqa: E402
+from legacy_desktop_alpha import (  # noqa: E402
+    CHANNELS,
+    REPOSITORY,
+    SOURCE_COMMITS,
+    TARGETS,
+    digest,
+    offer_filename,
+)
 
 OLD_ASSETS = {
     "darwin-aarch64": "UniClipboard_aarch64-apple-darwin.app.tar.gz",
@@ -58,7 +65,7 @@ def native_acceptance(args, report):
     if commit != SOURCE_COMMITS[args.source_version]:
         raise ValueError("unexpected legacy verifier source")
     module = source / "apps/gui-go"
-    offer = json.loads((args.offer / "desktop-legacy-alpha.json").read_text())
+    offer = json.loads((args.offer / offer_filename(args.channel)).read_text())
     catalogue = json.loads((args.offer / "release-manifest.json").read_text())
     version, build = offer["version"], offer["buildNumber"]
     filename = f"uniclipboard-{version}-build.{build}-{TARGETS[args.target]}"
@@ -244,6 +251,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", choices=sorted(OLD_ASSETS), required=True)
     parser.add_argument("--source-version", choices=SOURCE_COMMITS, required=True)
+    parser.add_argument("--channel", choices=CHANNELS, default="alpha")
     parser.add_argument("--legacy-source", type=Path, required=True)
     parser.add_argument("--offer", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
@@ -252,6 +260,7 @@ def main():
     args.output.mkdir(parents=True, exist_ok=False)
     report = {
         "status": "failed",
+        "channel": args.channel,
         "target": args.target,
         "source_version": args.source_version,
         "checks": [],

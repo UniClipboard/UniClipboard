@@ -17,9 +17,10 @@ import (
 type StartupRole string
 
 const (
-	StartupTray   StartupRole = "tray"
-	StartupDaemon StartupRole = "unicd"
-	StartupGUI    StartupRole = "gui"
+	StartupTray       StartupRole = "tray"
+	StartupDaemon     StartupRole = "unicd"
+	StartupGUI        StartupRole = "gui"
+	StartupQuickPanel StartupRole = "quick_panel"
 )
 
 type startupLog struct {
@@ -36,7 +37,7 @@ func WithStartupLog(ctx context.Context, dir string, role StartupRole) (context.
 		return ctx, func() {}
 	}
 	switch role {
-	case StartupTray, StartupDaemon, StartupGUI:
+	case StartupTray, StartupDaemon, StartupGUI, StartupQuickPanel:
 	default:
 		return ctx, func() {}
 	}
@@ -122,7 +123,9 @@ func (s *startupLog) record(phase, result, code string, duration time.Duration) 
 		"daemon_config", "host_open", "host_plugins_discover",
 		"store_open", "history_open", "identity_open", "plugins_load", "cache_open", "startup_cleanup",
 		"engine_start", "socket_listen", "http_ready",
-		"tray_request", "gui_profile", "gui_prepare", "tray_role_start", "start_runtime_request":
+		"tray_request", "gui_profile", "gui_prepare", "tray_role_start", "start_runtime_request",
+		"win_v_register", "win_v_refresh_startup", "win_v_refresh_retry",
+		"win_v_received", "win_v_dispatched", "panel_request", "panel_open":
 	default:
 		return
 	}

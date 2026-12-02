@@ -4,7 +4,7 @@ package quickpanel
 
 import "errors"
 
-func RegisterWinV(func()) (func(), error) {
+func RegisterWinV(func(), func()) (func(), error) {
 	return nil, errors.New("clipboard shortcut requires Windows")
 }
 

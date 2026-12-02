@@ -66,7 +66,7 @@ type winVHook struct {
 
 // RegisterWinV claims the shell's clipboard shortcut for the current Desktop
 // session. Call the returned cleanup from the mygo main thread.
-func RegisterWinV(press func()) (func(), error) {
+func RegisterWinV(received, press func()) (func(), error) {
 	stop, err := windows.CreateEvent(nil, 1, 0, nil)
 	if err != nil {
 		return nil, err
@@ -95,6 +95,7 @@ func RegisterWinV(press func()) (func(), error) {
 				if hook.stopping.Load() {
 					return
 				}
+				received()
 				maskWindowsKeyRelease()
 				mygo.RunOnMain(func() {
 					select {

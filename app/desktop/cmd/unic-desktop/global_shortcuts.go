@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"runtime"
 	"strings"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 type globalCommand struct {
@@ -19,6 +21,7 @@ type globalCommand struct {
 
 // The tray owns the OS registrations. All methods run on the main thread.
 type globalShortcuts struct {
+	ctx      context.Context
 	commands []globalCommand
 	keys     map[string]func()
 	leader   string
@@ -58,7 +61,7 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 			keys[key] = unregister
 			continue
 		}
-		unregister, err := registerGlobalKey(key, func() { g.press(key) })
+		unregister, err := registerGlobalKey(g.ctx, key, func() { g.press(key) })
 		if err != nil {
 			for _, undo := range added {
 				undo()
@@ -77,9 +80,17 @@ func (g *globalShortcuts) apply(desktop config.Desktop, paused bool, handlers ma
 	return nil
 }
 
-func registerGlobalKey(key string, press func()) (func(), error) {
+func registerGlobalKey(ctx context.Context, key string, press func()) (func(), error) {
 	if runtime.GOOS == "windows" && key == "super+v" {
-		return quickpanel.RegisterWinV(press)
+		finish := observability.StartupPhase(ctx, "win_v_register")
+		unregister, err := quickpanel.RegisterWinV(func() {
+			observability.StartupStatus(ctx, "win_v_received", "succeeded", "")
+		}, func() {
+			observability.StartupStatus(ctx, "win_v_dispatched", "succeeded", "")
+			press()
+		})
+		finish(err)
+		return unregister, err
 	}
 	accelerator := desktopkeys.Accelerator(key)
 	if err := mygo.GlobalShortcut.Register(accelerator, press); err != nil {

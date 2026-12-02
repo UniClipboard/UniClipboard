@@ -500,7 +500,11 @@ func (r *trayRuntime) openPanelFiltered(ctx context.Context, favorites bool) err
 	return r.openPanelAction(ctx, panelActionOpen)
 }
 
-func (r *trayRuntime) openPanelAction(ctx context.Context, action panelAction) error {
+func (r *trayRuntime) openPanelAction(ctx context.Context, action panelAction) (resultErr error) {
+	if runtime.GOOS == "windows" {
+		finish := observability.StartupPhase(r.ctx, "panel_request")
+		defer func() { finish(resultErr) }()
+	}
 	select {
 	case <-r.nativeReady:
 	case <-ctx.Done():

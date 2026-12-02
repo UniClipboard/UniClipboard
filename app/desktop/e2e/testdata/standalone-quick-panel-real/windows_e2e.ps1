@@ -835,6 +835,44 @@ try {
         $Manifest.environment.hotkey_case = $HotkeyCase
         $HotkeyTray = Start-ProfileProc $DesktopExe @('--role', 'tray') $MainProf 'main-tray.log'
         Invoke-GlobalHotkeyCases $HotkeyCase 0 $HotkeyTray
+        if ($HotkeyCase -eq 'win-v-recovery') {
+            Add-Type -AssemblyName System.IO.Compression.FileSystem
+            $ArchivePath = Join-Path $OutDir 'win-v-diagnostics.zip'
+            $Phases = @('win_v_register', 'win_v_refresh_startup', 'win_v_refresh_retry',
+                'win_v_received', 'win_v_dispatched', 'panel_request', 'panel_open')
+            [void](Wait-Until 'local diagnostic export contains Win+V lifecycle' {
+                if (Test-Path -LiteralPath $ArchivePath) { Remove-Item -LiteralPath $ArchivePath }
+                [void](Invoke-ProfileCmd $UnicExe @('dev', 'logs', 'export', '--output', $ArchivePath) $MainProf)
+                $Archive = [IO.Compression.ZipFile]::OpenRead($ArchivePath)
+                $Seen = @{}
+                try {
+                    foreach ($Entry in $Archive.Entries) {
+                        if ($Entry.FullName -notlike 'logs/engine/*.jsonl') { continue }
+                        $Reader = New-Object IO.StreamReader($Entry.Open())
+                        try {
+                            while ($null -ne ($Line = $Reader.ReadLine())) {
+                                $Record = ConvertFrom-Json -InputObject $Line
+                                $Fields = $Record.PSObject.Properties.Name
+                                if ('phase' -notin $Fields -or $Record.phase -notin $Phases) { continue }
+                                if ($Record.msg -ne 'desktop.startup' -or
+                                    @($Fields | Where-Object { $_ -notin @('time','level','msg','phase','role','result','code','duration_ms') }).Count) {
+                                    throw 'Unexpected fields in Win+V diagnostics'
+                                }
+                                if ($Record.result -eq 'succeeded') { $Seen[$Record.phase] = $true }
+                            }
+                        } finally {
+                            $Reader.Dispose()
+                        }
+                    }
+                } finally {
+                    $Archive.Dispose()
+                }
+                $Missing = @($Phases | Where-Object { -not $Seen.ContainsKey($_) })
+                if ($Missing.Count) { throw "Missing diagnostic stages: $($Missing -join ', ')" }
+                return $true
+            } 10)
+            [void]$Manifest.checks.Add('win11-win-v-local-diagnostics-export-covers-registration-and-activation')
+        }
         $Manifest.status = 'PASS'
         $Manifest.finished_at_utc = [DateTime]::UtcNow.ToString('o')
         return

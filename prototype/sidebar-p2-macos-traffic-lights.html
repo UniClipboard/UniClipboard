@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 2 · macOS 三色灯与双列导轨对齐 — 4 套解决原型</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.92);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e4e6ec;
+
+    /* BoardUI v2 Light */
+    --bg-window: #ffffff;
+    --bg-shell: #f2f2f5;
+    --bg-rail: #efefef;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: rgba(10, 10, 14, 0.055);
+    --bg-input: #ececf0;
+    --border-sep: #e6e6ea;
+    --border-soft: #ebebee;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --danger-fg: #e7000b;
+
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+
+    --shadow-win: 0 22px 54px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.09);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-island: 0 1px 4px rgba(15, 23, 42, 0.06), 0 0 0 1px rgba(15, 23, 42, 0.07);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.92);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-shell: #101013;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-card: #1b1b1e;
+    --bg-card-subtle: #18181b;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.06);
+    --bg-input: #1e1e23;
+    --border-sep: #26262a;
+    --border-soft: #222226;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --danger-fg: #ff6467;
+
+    --shadow-win: 0 26px 64px -14px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.09);
+    --shadow-nav: none;
+    --shadow-island: 0 2px 10px rgba(0, 0, 0, 0.45), 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Top Bar */
+  .wb-bar {
+    position: sticky; top: 0; z-index: 60;
+    background: var(--bar-bg); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+    padding: 10px 20px;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  }
+  .wb-brand { display: flex; align-items: center; gap: 10px; }
+  .wb-badge {
+    font-size: 11px; font-weight: 700; padding: 3px 9px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .wb-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .wb-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .view-seg { display: flex; gap: 3px; background: var(--bar-pill); padding: 3px; border-radius: 9px; }
+  .view-seg button {
+    border: 0; background: transparent; color: var(--bar-muted); font-family: inherit;
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 6px; cursor: pointer; transition: .14s;
+  }
+  .view-seg button:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .view-seg button.active {
+    background: var(--bg-window); color: var(--bar-text); font-weight: 650;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .wb-controls { display: flex; align-items: center; gap: 8px; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    font-family: inherit; transition: .14s;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); font-weight: 600; }
+
+  /* Grid Container */
+  .stage {
+    max-width: 1420px; margin: 20px auto 40px; padding: 0 20px;
+    display: flex; flex-direction: column; gap: 18px;
+  }
+  .grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px;
+  }
+  .grid.single-focus { grid-template-columns: 1fr; max-width: 980px; width: 100%; margin: 0 auto; }
+  @media (max-width: 1120px) { .grid { grid-template-columns: 1fr; } }
+
+  .card {
+    background: var(--bar-bg); border: 1px solid var(--bar-border);
+    border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .card.hidden { display: none; }
+  .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .card-kicker {
+    display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+    background: var(--bar-pill); color: var(--bar-muted); margin-bottom: 5px;
+  }
+  .card-kicker.rec { background: var(--accent-100); color: var(--accent-600); }
+  .card-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--bar-text); }
+  .card-desc { margin: 3px 0 0; font-size: 12.5px; color: var(--bar-muted); line-height: 1.5; }
+  .focus-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 11.5px; font-weight: 600; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    white-space: nowrap; font-family: inherit;
+  }
+  .focus-btn:hover { background: var(--bar-pill-hover); }
+
+  /* Common App Window Frame */
+  .win {
+    position: relative;
+    height: 450px;
+    border-radius: 13px;
+    background: var(--bg-window);
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    user-select: none;
+  }
+  .grid.single-focus .win { height: 560px; }
+
+  /* Traffic lights helper */
+  .tl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .tl span { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .tl .r { background: #ff5f57; }
+  .tl .y { background: #febc2e; }
+  .tl .g { background: #28c840; }
+
+  /* Shared micro components inside windows */
+  .rail-btn {
+    position: relative; width: 42px; height: 40px; border-radius: 9px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    transition: .12s;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn.active {
+    background: var(--bg-nav-selected); color: var(--accent-600);
+    border-color: var(--border-soft); box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.active { border-color: transparent; }
+  .rail-btn.active::before {
+    content: ""; position: absolute; left: -6px; top: 9px; bottom: 9px; width: 3px;
+    border-radius: 0 3px 3px 0; background: var(--accent-500);
+  }
+  .rail-btn svg { width: 16px; height: 16px; }
+  .rail-btn span.lbl { font-size: 9.5px; font-weight: 600; line-height: 1; }
+  .r-badge {
+    position: absolute; top: 2px; right: 2px; min-width: 14px; height: 14px; padding: 0 3.5px;
+    border-radius: 9px; font-size: 9px; font-weight: 700; color: #fff; display: grid; place-items: center;
+  }
+  .r-badge.crit { background: var(--danger-fg); }
+  .r-badge.info { background: var(--accent-500); }
+  .r-dot {
+    position: absolute; top: 5px; right: 6px; width: 6.5px; height: 6.5px;
+    border-radius: 50%; background: #f59e0b;
+  }
+
+  .ctx-body {
+    flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 12px;
+  }
+  .sec-t { font-size: 10.5px; font-weight: 600; color: var(--text-tertiary); padding: 0 8px 3px; }
+  .nav-row {
+    height: 29px; padding: 0 8px; border-radius: 7px; border: 1px solid transparent;
+    background: transparent; color: var(--text-primary); font-size: 12.5px; font-weight: 450;
+    display: flex; align-items: center; gap: 7px; width: 100%; cursor: pointer; font-family: inherit;
+    text-align: left;
+  }
+  .nav-row:hover { background: var(--bg-nav-hover); }
+  .nav-row.active {
+    background: var(--bg-nav-selected); border-color: var(--border-soft);
+    box-shadow: var(--shadow-nav); font-weight: 550;
+  }
+  [data-theme="dark"] .nav-row.active { border-color: transparent; }
+  .nav-row .cnt { margin-left: auto; font-size: 11px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .sw { width: 7.5px; height: 7.5px; border-radius: 50%; flex-shrink: 0; }
+
+  .icon-btn {
+    width: 26px; height: 26px; border-radius: 6px; border: 0; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; display: grid; place-items: center; flex-shrink: 0;
+  }
+  .icon-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .icon-btn svg { width: 15px; height: 15px; }
+
+  .search-mini {
+    height: 28px; padding: 0 9px; border-radius: 7px; background: var(--bg-input);
+    border: 1px solid var(--border-soft); display: flex; align-items: center; gap: 6px;
+    font-size: 12px; color: var(--text-tertiary); min-width: 170px;
+  }
+
+  .main-mock { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-workspace); }
+  .main-tb {
+    height: 42px; padding: 0 14px; border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0;
+  }
+  .main-tb-title { font-size: 13.5px; font-weight: 650; }
+  .main-split { flex: 1; display: flex; min-height: 0; }
+  .mock-list {
+    width: 195px; border-right: 1px solid var(--border-sep); padding: 8px;
+    display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex-shrink: 0;
+  }
+  .mock-item {
+    padding: 8px 9px; border-radius: 8px; border: 1px solid transparent; cursor: pointer;
+  }
+  .mock-item.active { background: var(--accent-50); border-color: var(--accent-100); }
+  .mock-item-t { font-size: 12px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mock-item-m { font-size: 10.5px; color: var(--text-secondary); margin-top: 2px; }
+  .mock-detail { flex: 1; padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .mock-code {
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep); border-radius: 9px;
+    padding: 10px 12px; font-family: var(--font-mono); font-size: 11.5px; line-height: 1.55;
+    color: var(--text-primary); word-break: break-all;
+  }
+
+  .pros-cons {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 10px; font-size: 12px; line-height: 1.5;
+    padding-top: 6px; border-top: 1px solid var(--bar-border); color: var(--bar-muted);
+  }
+  .pros-cons strong { color: var(--bar-text); }
+  .pros-cons ul { margin: 3px 0 0; padding-left: 15px; }
+
+  /* ==============================================================
+     SOLUTION A: Unified Top Chrome Bar (Slack / VS Code / Cursor)
+     ============================================================== */
+  .sol-a-topbar {
+    height: 40px; padding: 0 14px; flex-shrink: 0;
+    background: var(--bg-rail); border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .sol-a-left { display: flex; align-items: center; gap: 12px; }
+  .sol-a-center { flex: 1; display: flex; justify-content: center; }
+  .sol-a-center .search-mini { width: 280px; max-width: 100%; background: var(--bg-window); }
+  .sol-a-body { flex: 1; min-height: 0; display: flex; }
+  .sol-a-rail {
+    width: 56px; flex-shrink: 0; background: var(--bg-rail); border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 5px;
+  }
+  .sol-a-ctx {
+    width: 186px; flex-shrink: 0; background: var(--bg-sidebar); border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; transition: width .18s ease, opacity .15s ease;
+  }
+  .win.collapsed .sol-a-ctx { width: 0; border-right: 0; opacity: 0; overflow: hidden; }
+
+  /* ==============================================================
+     SOLUTION B: Unified Sidebar Header + Recessed Divider (Craft / Apple)
+     ============================================================== */
+  .sol-b-body { flex: 1; min-height: 0; display: flex; }
+  .sol-b-left {
+    width: 242px; flex-shrink: 0; background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+    transition: width .18s ease;
+  }
+  /* Seamless unified top band across rail + ctx: NO vertical divider touches traffic lights! */
+  .sol-b-top {
+    height: 42px; padding: 0 10px 0 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .sol-b-columns { flex: 1; min-height: 0; display: flex; }
+  .sol-b-rail {
+    width: 56px; flex-shrink: 0; background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep); /* Starts cleanly BELOW y=42px! */
+    display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 5px;
+  }
+  .sol-b-ctx {
+    flex: 1; min-width: 0; display: flex; flex-direction: column;
+    transition: opacity .15s ease;
+  }
+  /* When collapsed in B: left column shrinks to 56px? NO, traffic lights need 76px!
+     So in B collapsed, the top bar seamlessly merges with main toolbar (no vertical border in top 42px!) */
+  .win.collapsed .sol-b-left { width: 56px; border-right: 0; }
+  .win.collapsed .sol-b-top { width: 112px; border-right: 0; z-index: 5; background: transparent; }
+  .win.collapsed .sol-b-ctx { display: none; }
+  .win.collapsed .sol-b-main-tb { padding-left: 64px; }
+  .win.collapsed .sol-b-rail { border-right: 1px solid var(--border-sep); }
+
+  /* ==============================================================
+     SOLUTION C: Wide 76px Self-Contained Rail (Discord / Telegram / WeChat)
+     ============================================================== */
+  .sol-c-body { flex: 1; min-height: 0; display: flex; }
+  .sol-c-rail {
+    width: 76px; flex-shrink: 0; background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 0 0 10px;
+  }
+  /* Traffic lights 100% centered inside 76px: 12px + 52px + 12px = 76px! */
+  .sol-c-tl-box {
+    height: 42px; width: 100%; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .sol-c-rail .rail-btn { width: 56px; height: 44px; border-radius: 10px; }
+  .sol-c-rail .rail-btn span.lbl { font-size: 10.5px; }
+  .sol-c-rail .rail-btn.active::before { left: -10px; }
+  .sol-c-ctx {
+    width: 184px; flex-shrink: 0; background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+    transition: width .18s ease, opacity .15s ease;
+  }
+  .sol-c-ctx-head {
+    height: 42px; padding: 0 10px 0 14px; border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .win.collapsed .sol-c-ctx { width: 0; border-right: 0; opacity: 0; overflow: hidden; }
+
+  /* ==============================================================
+     SOLUTION D: Unified Shell + Floating Rounded Workspace Card (Arc / Linear / Sequoia)
+     ============================================================== */
+  .win-d {
+    background: var(--bg-shell);
+    padding: 0 8px 8px 0;
+  }
+  .sol-d-top {
+    height: 38px; padding: 0 4px 0 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .sol-d-body { flex: 1; min-height: 0; display: flex; }
+  .sol-d-rail {
+    width: 56px; flex-shrink: 0;
+    display: flex; flex-direction: column; align-items: center; padding: 4px 0 2px; gap: 5px;
+    /* NO harsh vertical divider line at all! */
+  }
+  .sol-d-ctx {
+    width: 182px; flex-shrink: 0; padding: 0 6px 0 0;
+    display: flex; flex-direction: column;
+    transition: width .18s ease, opacity .15s ease, padding .18s ease;
+  }
+  .win.collapsed .sol-d-ctx { width: 0; padding: 0; opacity: 0; overflow: hidden; }
+  .sol-d-island {
+    flex: 1; min-width: 0;
+    background: var(--bg-workspace);
+    border-radius: 11px;
+    box-shadow: var(--shadow-island);
+    overflow: hidden;
+    display: flex; flex-direction: column;
+  }
+</style>
+</head>
+<body>
+
+<header class="wb-bar">
+  <div class="wb-brand">
+    <span class="wb-badge">macOS 三色灯专项</span>
+    <div>
+      <div class="wb-title">解决「三色灯跨竖分割线」— 方案 2 双列导轨 4 套结构原型</div>
+      <div class="wb-sub">点击下方任意方案的「折叠侧栏」按钮，可实时对比展开态与折叠态下三色灯的视觉干净度</div>
+    </div>
+  </div>
+  <div class="view-seg" id="viewSeg">
+    <button class="active" data-mode="all">四方案同屏对比</button>
+    <button data-mode="A">方案 A</button>
+    <button data-mode="B">方案 B</button>
+    <button data-mode="C">方案 C</button>
+    <button data-mode="D">方案 D</button>
+  </div>
+  <div class="wb-controls">
+    <button class="ctrl-btn" id="btnCollapseAll">全部折叠侧栏</button>
+    <button class="ctrl-btn" id="btnTheme">深色模式</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="grid" id="grid">
+
+    <!-- ==================== SOLUTION A ==================== -->
+    <article class="card" data-sol="A">
+      <div class="card-head">
+        <div>
+          <span class="card-kicker rec">方案 A · 推荐 / Slack · VS Code · Cursor 范式</span>
+          <h2 class="card-title">顶部统一极简标题栏（导轨从顶栏下方起画）</h2>
+          <p class="card-desc">顶部 40px 为完整无分割的全局顶栏（三色灯 + 折叠按钮 + 居中搜索框 + 状态），导轨与侧栏的竖线从 <code>y=40px</code> 下方才开始，彻底告别切割三色灯。</p>
+        </div>
+        <button class="focus-btn" data-focus="A">放大对比</button>
+      </div>
+
+      <div class="win" id="win-A">
+        <div class="sol-a-topbar">
+          <div class="sol-a-left">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" onclick="toggleWin('A')" title="折叠/展开侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+          </div>
+          <div class="sol-a-center">
+            <div class="search-mini"><span>⌕</span><span>搜索剪贴板历史… (⌘K)</span></div>
+          </div>
+          <span style="font-size:11px;color:var(--ok-fg);font-weight:600;white-space:nowrap;">● 2 台在线</span>
+        </div>
+        <div class="sol-a-body">
+          <nav class="sol-a-rail" data-rail="A"></nav>
+          <aside class="sol-a-ctx" data-ctx="A"></aside>
+          <section class="main-mock" data-main="A" data-hide-search="1"></section>
+        </div>
+      </div>
+
+      <div class="pros-cons">
+        <div><strong>优点</strong><ul><li>三色灯、折叠按钮在展开/折叠/窄屏下<strong>位置 100% 锁定不动</strong></li><li>全局搜索框自然居中于顶栏，内容区更干净</li></ul></div>
+        <div><strong>取舍</strong><ul><li>窗口顶部多出 40px 高度（与 macOS 原生标准工具栏一致）</li></ul></div>
+      </div>
+    </article>
+
+    <!-- ==================== SOLUTION C (Ordered B next) ==================== -->
+    <article class="card" data-sol="B">
+      <div class="card-head">
+        <div>
+          <span class="card-kicker">方案 B · Craft · Apple 风格</span>
+          <h2 class="card-title">侧栏顶区融合无竖线（分割线退让到 42px 下方）</h2>
+          <p class="card-desc">不增加独立顶栏；把导轨与上下文侧栏顶部 42px 合并为完整无竖线的区域，导轨竖分割线仅在 <code>y=42px</code> 下方绘制，三色灯区域完全干净。</p>
+        </div>
+        <button class="focus-btn" data-focus="B">放大对比</button>
+      </div>
+
+      <div class="win" id="win-B">
+        <div class="sol-b-body">
+          <div class="sol-b-left">
+            <div class="sol-b-top">
+              <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+              <button class="icon-btn" onclick="toggleWin('B')" title="折叠/展开侧栏">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+              </button>
+            </div>
+            <div class="sol-b-columns">
+              <nav class="sol-b-rail" data-rail="B"></nav>
+              <aside class="sol-b-ctx" data-ctx="B"></aside>
+            </div>
+          </div>
+          <section class="main-mock" data-main="B" data-tb-class="sol-b-main-tb"></section>
+        </div>
+      </div>
+
+      <div class="pros-cons">
+        <div><strong>优点</strong><ul><li>零额外垂直高度损耗，保留紧凑的 56px 导轨</li><li>展开态顶部清爽完整，无竖线穿过红绿灯</li></ul></div>
+        <div><strong>取舍</strong><ul><li>折叠侧栏时顶栏左端需动态避让三色灯（实现略复杂于 A / C）</li></ul></div>
+      </div>
+    </article>
+
+    <!-- ==================== SOLUTION C ==================== -->
+    <article class="card" data-sol="C">
+      <div class="card-head">
+        <div>
+          <span class="card-kicker rec">方案 C · 推荐 / Discord · Telegram · 微信 macOS 范式</span>
+          <h2 class="card-title">加宽导轨至 76px（三色灯 100% 完整落入导轨内）</h2>
+          <p class="card-desc">将导轨从 58px 放宽到 <strong>76px</strong>（<code>12px + 52px + 12px</code> 完美对称包容三色灯），竖分割线自然落在 <code>x=76px</code>，无论展开或折叠，三色灯永远稳坐导轨正中！</p>
+        </div>
+        <button class="focus-btn" data-focus="C">放大对比</button>
+      </div>
+
+      <div class="win" id="win-C">
+        <div class="sol-c-body">
+          <nav class="sol-c-rail">
+            <div class="sol-c-tl-box">
+              <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            </div>
+            <div style="flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;width:100%;padding-top:4px;" data-rail="C"></div>
+          </nav>
+          <aside class="sol-c-ctx">
+            <div class="sol-c-ctx-head">
+              <span style="font-size:13px;font-weight:650;">剪贴板历史</span>
+              <button class="icon-btn" onclick="toggleWin('C')" title="折叠侧栏">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+              </button>
+            </div>
+            <div data-ctx="C" style="flex:1;display:flex;flex-direction:column;min-height:0;"></div>
+          </aside>
+          <section class="main-mock" data-main="C" data-show-toggle-when-collapsed="1"></section>
+        </div>
+      </div>
+
+      <div class="pros-cons">
+        <div><strong>优点</strong><ul><li><strong>最稳健的原生结构</strong>：折叠/展开/窄屏下，三色灯与导轨永远完全对齐、零避让计算</li><li>76px 让导轨图标+文字更舒展，完全不挤</li></ul></div>
+        <div><strong>取舍</strong><ul><li>导轨比 58px 多宽 18px（可通过侧栏微调到 196px 抵消）</li></ul></div>
+      </div>
+    </article>
+
+    <!-- ==================== SOLUTION D ==================== -->
+    <article class="card" data-sol="D">
+      <div class="card-head">
+        <div>
+          <span class="card-kicker rec">方案 D · 推荐 / Arc · Linear · macOS Sequoia 浮岛范式</span>
+          <h2 class="card-title">统一壳底色 + 右侧主工作区圆角浮起（无生硬竖分割线）</h2>
+          <p class="card-desc">三色灯、56px 导轨、上下文侧栏共享同一层柔和壳底色，<strong>彻底去掉导轨与侧栏之间的通高竖线</strong>；右侧内容区以圆角白色浮岛卡片呈现，视觉最现代。</p>
+        </div>
+        <button class="focus-btn" data-focus="D">放大对比</button>
+      </div>
+
+      <div class="win win-d" id="win-D">
+        <div class="sol-d-top">
+          <div style="display:flex;align-items:center;gap:12px;">
+            <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+            <button class="icon-btn" onclick="toggleWin('D')" title="折叠/展开侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg>
+            </button>
+          </div>
+          <span style="font-size:11.5px;color:var(--text-tertiary);font-weight:500;">UniClipboard · 2 台设备已连接</span>
+          <span style="width:40px;"></span>
+        </div>
+        <div class="sol-d-body">
+          <nav class="sol-d-rail" data-rail="D"></nav>
+          <aside class="sol-d-ctx" data-ctx="D"></aside>
+          <div class="sol-d-island">
+            <section class="main-mock" data-main="D"></section>
+          </div>
+        </div>
+      </div>
+
+      <div class="pros-cons">
+        <div><strong>优点</strong><ul><li><strong>视觉高级感最强</strong>：完全没有竖线穿过三色灯，符合 macOS 26 / Linear / Arc 审美</li><li>导轨仍保持 56px 极窄宽度，折叠动画丝滑</li></ul></div>
+        <div><strong>取舍</strong><ul><li>需为右侧主工作区增加 8px 外边距与圆角卡片容器</li></ul></div>
+      </div>
+    </article>
+
+  </section>
+</main>
+
+<script>
+const wsState = { A: 'history', B: 'history', C: 'history', D: 'history' };
+const collapsedState = { A: false, B: false, C: false, D: false };
+
+function railHTML(sol) {
+  const cur = wsState[sol];
+  return `
+    <button class="rail-btn ${cur==='history'?'active':''}" onclick="pickWs('${sol}','history')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+      <span class="lbl">历史</span>
+    </button>
+    <button class="rail-btn ${cur==='devices'?'active':''}" onclick="pickWs('${sol}','devices')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+      <span class="lbl">设备</span>
+      <span class="r-badge crit">1</span>
+    </button>
+    <button class="rail-btn ${cur==='plugins'?'active':''}" onclick="pickWs('${sol}','plugins')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+      <span class="lbl">插件</span>
+      <span class="r-badge info">2</span>
+    </button>
+    <div style="flex:1;"></div>
+    <button class="rail-btn ${cur==='settings'?'active':''}" onclick="pickWs('${sol}','settings')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3"/></svg>
+      <span class="lbl">设置</span>
+      <span class="r-dot"></span>
+    </button>
+  `;
+}
+
+function ctxHTML(sol) {
+  const cur = wsState[sol];
+  if (cur === 'devices') {
+    return `<div class="ctx-body">
+      <div><div class="sec-t">设备管理</div>
+      <button class="nav-row active">全部设备<span class="cnt">4</span></button>
+      <button class="nav-row">待批准请求<span class="cnt" style="color:var(--danger-fg);font-weight:700;">1</span></button></div>
+    </div>`;
+  }
+  if (cur === 'plugins') {
+    return `<div class="ctx-body">
+      <div><div class="sec-t">插件</div>
+      <button class="nav-row active">已安装<span class="cnt">5</span></button>
+      <button class="nav-row">插件市场<span class="cnt" style="color:var(--accent-600);font-weight:700;">2</span></button>
+      <button class="nav-row">执行顺序与高级</button></div>
+    </div>`;
+  }
+  if (cur === 'settings') {
+    return `<div class="ctx-body">
+      <div><div class="sec-t">常规与体验</div>
+      <button class="nav-row active">通用</button><button class="nav-row">外观</button><button class="nav-row">快捷键</button><button class="nav-row">快捷面板</button></div>
+      <div><div class="sec-t">同步与数据</div>
+      <button class="nav-row">云服务</button><button class="nav-row">同步</button><button class="nav-row">存储与备份</button></div>
+    </div>`;
+  }
+  return `<div class="ctx-body">
+    <div>
+      <button class="nav-row active">全部项目<span class="cnt">128</span></button>
+      <button class="nav-row">已收藏<span class="cnt">14</span></button>
+    </div>
+    <div>
+      <div class="sec-t">标签</div>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-blue)"></span>工作<span class="cnt">32</span></button>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-purple)"></span>代码<span class="cnt">41</span></button>
+      <button class="nav-row"><span class="sw" style="background:var(--swatch-green)"></span>灵感<span class="cnt">19</span></button>
+    </div>
+    <div>
+      <div class="sec-t">按来源筛选</div>
+      <button class="nav-row">iPhone 16 Pro<span class="cnt" style="color:var(--ok-fg);">●</span></button>
+      <button class="nav-row">MacBook Air<span class="cnt" style="color:var(--ok-fg);">●</span></button>
+    </div>
+  </div>`;
+}
+
+function mainHTML(sol, el) {
+  const cur = wsState[sol];
+  const hideSearch = el.dataset.hideSearch === '1';
+  const tbClass = el.dataset.tbClass || '';
+  const showToggle = el.dataset.showToggleWhenCollapsed === '1' && collapsedState[sol];
+  const titles = { history: '全部项目', devices: '设备管理', plugins: '已安装插件', settings: '通用设置' };
+  return `
+    <div class="main-tb ${tbClass}">
+      <div style="display:flex;align-items:center;gap:8px;">
+        ${showToggle ? `<button class="icon-btn" onclick="toggleWin('${sol}')" title="展开侧栏"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/></svg></button>` : ''}
+        <span class="main-tb-title">${titles[cur]}</span>
+      </div>
+      ${hideSearch ? '' : `<div class="search-mini"><span>⌕</span><span>搜索…</span></div>`}
+    </div>
+    <div class="main-split">
+      <div class="mock-list">
+        <div class="mock-item active"><div class="mock-item-t">go test -race ./app/desktop/...</div><div class="mock-item-m">代码 · MacBook Air</div></div>
+        <div class="mock-item"><div class="mock-item-t">github.com/UniClipboard/unic</div><div class="mock-item-m">链接 · iPhone 16 Pro</div></div>
+        <div class="mock-item"><div class="mock-item-t">验证码 482910（5 分钟有效）</div><div class="mock-item-m">文本 · iPhone 16 Pro</div></div>
+      </div>
+      <div class="mock-detail">
+        <div style="font-size:13px;font-weight:650;">go test -race ./app/desktop/...</div>
+        <div class="mock-code">go test -race ./app/desktop/internal/desktopkit ./app/desktop/internal/desktopui</div>
+        <div style="font-size:11.5px;color:var(--text-secondary);">来自 MacBook Air · 2 分钟前 · 已同步至 2 台设备</div>
+      </div>
+    </div>
+  `;
+}
+
+function renderSol(sol) {
+  const win = document.getElementById('win-' + sol);
+  win.classList.toggle('collapsed', collapsedState[sol]);
+  document.querySelector(`[data-rail="${sol}"]`).innerHTML = railHTML(sol);
+  document.querySelector(`[data-ctx="${sol}"]`).innerHTML = ctxHTML(sol);
+  const m = document.querySelector(`[data-main="${sol}"]`);
+  m.innerHTML = mainHTML(sol, m);
+}
+
+function renderAll() { ['A','B','C','D'].forEach(renderSol); }
+function toggleWin(sol) { collapsedState[sol] = !collapsedState[sol]; renderSol(sol); }
+function pickWs(sol, ws) {
+  if (wsState[sol] === ws) { toggleWin(sol); return; }
+  wsState[sol] = ws; renderSol(sol);
+}
+
+// View mode switching
+function setMode(mode) {
+  document.querySelectorAll('#viewSeg button').forEach(b => b.classList.toggle('active', b.dataset.mode === mode));
+  const grid = document.getElementById('grid');
+  grid.classList.toggle('single-focus', mode !== 'all');
+  document.querySelectorAll('.card').forEach(c => {
+    const match = mode === 'all' || c.dataset.sol === mode;
+    c.classList.toggle('hidden', !match);
+    const fb = c.querySelector('.focus-btn');
+    fb.textContent = mode === 'all' ? '放大对比' : '返回四宫格';
+  });
+}
+document.querySelectorAll('#viewSeg button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+document.querySelectorAll('.focus-btn').forEach(b => {
+  b.onclick = () => {
+    const grid = document.getElementById('grid');
+    setMode(grid.classList.contains('single-focus') ? 'all' : b.dataset.focus);
+  };
+});
+
+let allCollapsed = false;
+document.getElementById('btnCollapseAll').onclick = () => {
+  allCollapsed = !allCollapsed;
+  ['A','B','C','D'].forEach(s => collapsedState[s] = allCollapsed);
+  const btn = document.getElementById('btnCollapseAll');
+  btn.classList.toggle('on', allCollapsed);
+  btn.textContent = allCollapsed ? '全部展开侧栏' : '全部折叠侧栏';
+  renderAll();
+};
+document.getElementById('btnTheme').onclick = () => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') !== 'dark';
+  html.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('btnTheme').textContent = dark ? '浅色模式' : '深色模式';
+};
+
+renderAll();
+</script>
+</body>
+</html>

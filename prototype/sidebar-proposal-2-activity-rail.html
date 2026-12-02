@@ -1,0 +1,733 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 2 · 双列全局导轨 + 上下文侧栏 — UniClipboard 桌面端 Sidebar 原型</title>
+<style>
+  :root {
+    --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+
+    --stage-bg: #ebedf2;
+    --stage-dot: rgba(15, 23, 42, 0.055);
+    --bar-bg: rgba(255, 255, 255, 0.9);
+    --bar-border: rgba(15, 23, 42, 0.09);
+    --bar-text: #0a0a0a;
+    --bar-muted: #646670;
+    --bar-pill: #f1f2f5;
+    --bar-pill-hover: #e5e7ec;
+
+    /* BoardUI v2 Light Tokens */
+    --bg-window: #ffffff;
+    --bg-rail: #efefef;
+    --bg-sidebar: #f7f7f7;
+    --bg-workspace: #ffffff;
+    --bg-card: #ffffff;
+    --bg-card-subtle: #f7f7f7;
+    --bg-nav-selected: #ffffff;
+    --bg-nav-hover: #ebebeb;
+    --bg-seg-track: #ebebeb;
+    --bg-input: #f5f5f7;
+
+    --border-sep: #ebebeb;
+    --border-strong: #d8d8de;
+    --border-btn: #e2e2e6;
+
+    --text-primary: #0a0a0a;
+    --text-secondary: #6b6b73;
+    --text-tertiary: #9a9aa2;
+    --icon-primary: #0a0a0a;
+    --icon-secondary: #737373;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #155dfc;
+
+    --ok-fg: #5ea500;
+    --ok-bg: #ecfcca;
+    --warn-fg: #c27803;
+    --warn-bg: #fef3c7;
+    --danger-fg: #e7000b;
+
+    --swatch-blue: #2b7fff;
+    --swatch-purple: #9810fa;
+    --swatch-green: #5ea500;
+    --swatch-orange: #f97316;
+
+    --shadow-win: 0 24px 60px -16px rgba(15, 23, 42, 0.18), 0 0 0 1px rgba(15, 23, 42, 0.08);
+    --shadow-nav: 0 1px 2px rgba(0, 0, 0, 0.06);
+  }
+
+  [data-theme="dark"] {
+    --stage-bg: #0b0c0f;
+    --stage-dot: rgba(255, 255, 255, 0.04);
+    --bar-bg: rgba(22, 23, 27, 0.9);
+    --bar-border: rgba(255, 255, 255, 0.1);
+    --bar-text: #fafafa;
+    --bar-muted: #989aa4;
+    --bar-pill: #22242a;
+    --bar-pill-hover: #2d3038;
+
+    --bg-window: #121212;
+    --bg-rail: #101012;
+    --bg-sidebar: #171717;
+    --bg-workspace: #121212;
+    --bg-card: #1c1c1f;
+    --bg-card-subtle: #19191c;
+    --bg-nav-selected: rgba(250, 250, 250, 0.105);
+    --bg-nav-hover: rgba(250, 250, 250, 0.05);
+    --bg-seg-track: #101012;
+    --bg-input: #1e1e22;
+
+    --border-sep: #262626;
+    --border-strong: #3a3a40;
+    --border-btn: #35353a;
+
+    --text-primary: #fafafa;
+    --text-secondary: #9a9aa2;
+    --text-tertiary: #66666e;
+    --icon-primary: #fafafa;
+    --icon-secondary: #8a8a92;
+
+    --accent-50: #162556;
+    --accent-100: #1c398e;
+    --accent-400: #3392ff;
+    --accent-500: #2b7fff;
+    --accent-600: #3392ff;
+
+    --ok-fg: #bbf451;
+    --ok-bg: rgba(60, 98, 0, 0.45);
+    --warn-fg: #f59e0b;
+    --warn-bg: rgba(194, 120, 3, 0.25);
+    --danger-fg: #ff6467;
+
+    --shadow-win: 0 28px 70px -12px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+    --shadow-nav: none;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%;
+    font-family: var(--font-sans);
+    background-color: var(--stage-bg);
+    background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+    background-size: 18px 18px;
+    color: var(--text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .proto-bar {
+    position: sticky; top: 0; z-index: 40;
+    display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+    padding: 10px 20px; background: var(--bar-bg); backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--bar-border);
+  }
+  .proto-brand { display: flex; align-items: center; gap: 10px; }
+  .proto-tag {
+    font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 999px;
+    background: var(--accent-100); color: var(--accent-600);
+  }
+  .proto-title { font-size: 14px; font-weight: 650; color: var(--bar-text); }
+  .proto-sub { font-size: 12px; color: var(--bar-muted); }
+
+  .proto-nav { display: flex; align-items: center; gap: 4px; background: var(--bar-pill); padding: 3px; border-radius: 9px; }
+  .proto-nav a {
+    text-decoration: none; font-size: 12px; font-weight: 500;
+    color: var(--bar-muted); padding: 5px 10px; border-radius: 6px; transition: .15s;
+  }
+  .proto-nav a:hover { color: var(--bar-text); background: var(--bar-pill-hover); }
+  .proto-nav a.active {
+    background: var(--bg-window); color: var(--bar-text); font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+  }
+
+  .proto-controls { display: flex; align-items: center; gap: 8px; }
+  .ctrl-btn {
+    border: 1px solid var(--bar-border); background: var(--bar-pill); color: var(--bar-text);
+    font-size: 12px; font-weight: 500; padding: 5px 10px; border-radius: 7px; cursor: pointer;
+    font-family: inherit; transition: .15s;
+  }
+  .ctrl-btn:hover { background: var(--bar-pill-hover); }
+  .ctrl-btn.on { background: var(--accent-50); border-color: var(--accent-400); color: var(--accent-600); }
+
+  .stage {
+    max-width: 1180px; margin: 20px auto 32px; padding: 0 20px;
+    display: flex; flex-direction: column; gap: 14px;
+  }
+  .rationale {
+    display: grid; grid-template-columns: 1.4fr 1fr; gap: 14px;
+    background: var(--bar-bg); border: 1px solid var(--bar-border); border-radius: 12px;
+    padding: 14px 18px; font-size: 12.5px; line-height: 1.55; color: var(--bar-muted);
+  }
+  .rationale strong { color: var(--bar-text); }
+  .rationale-list { margin: 4px 0 0; padding-left: 16px; }
+  .rationale-list li { margin: 2px 0; }
+  .ref-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .ref-pill {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: var(--bar-pill); color: var(--bar-text); font-weight: 500;
+  }
+
+  /* Window */
+  .app-window {
+    height: 670px; border-radius: 14px; background: var(--bg-window);
+    box-shadow: var(--shadow-win); display: flex; overflow: hidden; user-select: none;
+  }
+
+  /* Leftmost Global Activity Rail */
+  .rail {
+    width: 60px; flex-shrink: 0;
+    background: var(--bg-rail);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; align-items: center;
+    padding: 14px 0 12px;
+  }
+  .rail-traffic { display: flex; gap: 5px; margin-bottom: 18px; }
+  .rail-traffic span { width: 9px; height: 9px; border-radius: 50%; }
+  .rail-traffic .r { background: #ff5f57; }
+  .rail-traffic .y { background: #febc2e; }
+  .rail-traffic .g { background: #28c840; }
+
+  .rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+  .rail-spacer { flex: 1; }
+
+  .rail-btn {
+    position: relative; width: 44px; height: 46px; border-radius: 10px;
+    border: 1px solid transparent; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; font-family: inherit;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    transition: .14s;
+  }
+  .rail-btn:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+  .rail-btn.active {
+    background: var(--bg-nav-selected); color: var(--accent-600);
+    border-color: var(--border-sep); box-shadow: var(--shadow-nav);
+  }
+  [data-theme="dark"] .rail-btn.active { border-color: transparent; }
+  .rail-btn.active::before {
+    content: ""; position: absolute; left: -8px; top: 11px; bottom: 11px; width: 3px;
+    border-radius: 0 3px 3px 0; background: var(--accent-500);
+  }
+  .rail-btn svg { width: 18px; height: 18px; }
+  .rail-btn span.lbl { font-size: 10px; font-weight: 550; line-height: 1; }
+  .rail-badge {
+    position: absolute; top: 3px; right: 3px;
+    min-width: 15px; height: 15px; padding: 0 4px; border-radius: 9px;
+    font-size: 9.5px; font-weight: 700; color: #fff;
+    display: grid; place-items: center;
+  }
+  .rail-badge.crit { background: var(--danger-fg); }
+  .rail-badge.info { background: var(--accent-500); }
+  .rail-dot {
+    position: absolute; top: 6px; right: 7px; width: 7px; height: 7px;
+    border-radius: 50%; background: #f59e0b; border: 1.5px solid var(--bg-rail);
+  }
+
+  /* Contextual Sidebar */
+  .sidebar {
+    width: 214px; flex-shrink: 0;
+    background: var(--bg-sidebar);
+    border-right: 1px solid var(--border-sep);
+    display: flex; flex-direction: column;
+  }
+  .sb-header {
+    height: 46px; padding: 0 14px; flex-shrink: 0;
+    display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .sb-header-title { font-size: 13.5px; font-weight: 650; color: var(--text-primary); }
+  .sb-header-pill {
+    font-size: 10.5px; color: var(--text-tertiary); background: var(--bg-nav-hover);
+    padding: 2px 6px; border-radius: 5px; font-family: var(--font-mono);
+  }
+
+  .sb-scroll {
+    flex: 1; overflow-y: auto; padding: 10px 8px;
+    display: flex; flex-direction: column; gap: 15px;
+  }
+  .sb-sec { display: flex; flex-direction: column; gap: 2px; }
+  .sb-sec-head {
+    display: flex; align-items: center; justify-content: space-between; padding: 0 8px 4px;
+  }
+  .sb-sec-title { font-size: 11px; font-weight: 600; color: var(--text-tertiary); }
+  .sb-sec-act {
+    width: 20px; height: 20px; border-radius: 5px; border: 0; background: transparent;
+    color: var(--icon-secondary); cursor: pointer; display: grid; place-items: center;
+  }
+  .sb-sec-act:hover { background: var(--bg-nav-hover); color: var(--icon-primary); }
+
+  .nav-item {
+    height: 30px; padding: 0 8px; border-radius: 8px; border: 1px solid transparent;
+    background: transparent; color: var(--text-primary); font-family: inherit;
+    font-size: 13px; font-weight: 450; cursor: pointer;
+    display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
+  }
+  .nav-item:hover { background: var(--bg-nav-hover); }
+  .nav-item.active {
+    background: var(--bg-nav-selected); border-color: var(--border-sep);
+    box-shadow: var(--shadow-nav); font-weight: 550;
+  }
+  [data-theme="dark"] .nav-item.active { border-color: transparent; }
+  .nav-item svg { width: 14px; height: 14px; flex-shrink: 0; color: var(--icon-secondary); }
+  .nav-item.active svg { color: var(--accent-600); }
+  .nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nav-count { font-size: 11.5px; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .badge {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px;
+    font-size: 11px; font-weight: 650; display: inline-flex; align-items: center; justify-content: center; color: #fff;
+  }
+  .badge.crit { background: var(--danger-fg); }
+  .badge.info { background: var(--accent-500); }
+  .dot-warn { width: 7px; height: 7px; border-radius: 50%; background: #f59e0b; flex-shrink: 0; }
+  .swatch { width: 8px; height: 8px; border-radius: 50%; margin: 0 3px; flex-shrink: 0; }
+
+  .sb-announce {
+    margin: 0 8px 10px; padding: 9px 10px; border-radius: 10px;
+    background: var(--bg-card); border: 1px solid var(--border-sep);
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .sb-announce.hidden { display: none; }
+  .sb-announce-top { display: flex; align-items: center; justify-content: space-between; }
+  .sb-announce-kicker { font-size: 10.5px; font-weight: 650; color: var(--accent-600); }
+  .sb-announce-close {
+    border: 0; background: transparent; color: var(--text-tertiary); cursor: pointer; font-size: 13px;
+  }
+  .sb-announce-title { font-size: 12px; font-weight: 600; }
+  .sb-announce-body { font-size: 11px; color: var(--text-secondary); line-height: 1.4; }
+
+  /* Main Pane */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-workspace); }
+  .toolbar {
+    height: 46px; padding: 0 18px; flex-shrink: 0; border-bottom: 1px solid var(--border-sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  }
+  .tb-left { display: flex; align-items: center; gap: 10px; }
+  .tb-title { font-size: 14.5px; font-weight: 650; }
+  .tb-sub { font-size: 12px; color: var(--text-secondary); }
+  .search-box {
+    width: 260px; height: 30px; padding: 0 10px; border-radius: 8px;
+    background: var(--bg-input); border: 1px solid var(--border-sep);
+    display: flex; align-items: center; gap: 7px; color: var(--text-secondary);
+  }
+  .search-box input {
+    border: 0; outline: 0; background: transparent; color: var(--text-primary);
+    font-size: 12.5px; width: 100%; font-family: inherit;
+  }
+
+  .btn-primary {
+    border: 0; background: var(--accent-500); color: #fff;
+    font-size: 12px; font-weight: 550; padding: 6px 12px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  }
+  .btn-ghost {
+    border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-primary);
+    font-size: 12px; font-weight: 500; padding: 5px 11px; border-radius: 8px; cursor: pointer; font-family: inherit;
+  }
+
+  .workspace-body { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+  .hist-list {
+    width: 295px; flex-shrink: 0; border-right: 1px solid var(--border-sep);
+    overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-row {
+    padding: 10px 11px; border-radius: 10px; cursor: pointer; border: 1px solid transparent;
+    display: flex; flex-direction: column; gap: 4px;
+  }
+  .hist-row:hover { background: var(--bg-card-subtle); }
+  .hist-row.active { background: var(--accent-50); border-color: var(--accent-100); }
+  .hist-row-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .hist-row-title { font-size: 13px; font-weight: 550; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hist-row-time { font-size: 11px; color: var(--text-tertiary); flex-shrink: 0; }
+  .hist-row-meta { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-secondary); }
+  .chip { font-size: 10.5px; padding: 1px 6px; border-radius: 5px; background: var(--bg-seg-track); color: var(--text-secondary); }
+
+  .hist-detail { flex: 1; padding: 20px 22px; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; }
+  .detail-card {
+    background: var(--bg-card-subtle); border: 1px solid var(--border-sep);
+    border-radius: 12px; padding: 15px; font-size: 13px; line-height: 1.65; white-space: pre-wrap;
+  }
+  .detail-card.code { font-family: var(--font-mono); font-size: 12px; }
+
+  .page-scroll { flex: 1; overflow-y: auto; padding: 20px 24px; display: flex; flex-direction: column; gap: 16px; }
+  .group-card { background: var(--bg-card); border: 1px solid var(--border-sep); border-radius: 12px; overflow: hidden; }
+  .group-head {
+    padding: 11px 15px; border-bottom: 1px solid var(--border-sep);
+    font-size: 12px; font-weight: 600; color: var(--text-secondary);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .row-item {
+    padding: 12px 15px; display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .row-item:last-child { border-bottom: 0; }
+  .row-title { font-size: 13px; font-weight: 550; }
+  .row-desc { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+  .pill-ok { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--ok-bg); color: var(--ok-fg); }
+  .pill-off { font-size: 11.5px; padding: 3px 9px; border-radius: 999px; background: var(--bg-seg-track); color: var(--text-secondary); }
+  .pill-warn { font-size: 11.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--warn-bg); color: var(--warn-fg); }
+
+  .switch {
+    width: 36px; height: 20px; border-radius: 999px; background: var(--border-strong);
+    position: relative; border: 0; cursor: pointer; transition: .18s; flex-shrink: 0;
+  }
+  .switch::after {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #fff; transition: .18s;
+  }
+  .switch.on { background: var(--accent-500); }
+  .switch.on::after { transform: translateX(16px); }
+</style>
+</head>
+<body>
+
+<header class="proto-bar">
+  <div class="proto-brand">
+    <span class="proto-tag">方案 2 / 4</span>
+    <div>
+      <div class="proto-title">双列全局导轨 + 上下文侧栏（Activity Rail + Contextual Sidebar）</div>
+      <div class="proto-sub">参考 Slack · VS Code · Discord · Craft</div>
+    </div>
+  </div>
+  <nav class="proto-nav">
+    <a href="sidebar-proposal-1-unified-modal.html">方案 1 · 统一侧栏</a>
+    <a href="sidebar-proposal-2-activity-rail.html" class="active">方案 2 · 双列导轨</a>
+    <a href="sidebar-proposal-3-top-switcher.html">方案 3 · 顶部切换</a>
+    <a href="sidebar-proposal-4-symmetric-dock.html">方案 4 · 对称底坞</a>
+  </nav>
+  <div class="proto-controls">
+    <button class="ctrl-btn on" id="btnBadges">徽章/告警：开</button>
+    <button class="ctrl-btn on" id="btnAnnounce">公告卡：开</button>
+    <button class="ctrl-btn" id="btnTheme">深色模式</button>
+  </div>
+</header>
+
+<main class="stage">
+  <section class="rationale">
+    <div>
+      <strong>如何彻底解决「底部点击、上方返回」的割裂感？</strong>
+      <ul class="rationale-list">
+        <li><strong>最左侧 60px 导轨永久在场</strong>：提供稳定的空间地标（Spatial Landmark），历史 / 设备 / 插件在顶部，设置在底部，<strong>永远不需要「← 返回」按钮</strong>。</li>
+        <li><strong>零位移 Toggle 返回（细节亮点）</strong>：点击左下角「设置」进入设置后，<strong>原地再点一次「设置」图标即可立即切回刚才的工作区</strong>（0px 鼠标移动！），也可随时点击导轨上的「历史 / 设备 / 插件」一步直达。</li>
+        <li><strong>二级侧栏职责清晰</strong>：右侧 214px 侧栏完整保留各模块的二级导航（历史筛选、设备视图、插件视图、10 项设置），无需压缩内容区。</li>
+      </ul>
+    </div>
+    <div>
+      <strong>适用场景与成熟先例</strong>
+      <div class="ref-pills">
+        <span class="ref-pill">VS Code</span>
+        <span class="ref-pill">Slack</span>
+        <span class="ref-pill">Discord</span>
+        <span class="ref-pill">Craft</span>
+        <span class="ref-pill">Warp</span>
+      </div>
+      <p style="margin:8px 0 0;">适合<strong>多工作区平等并列、未来还会扩展新模块</strong>（如云剪贴板 / 外部渠道）的中重度桌面端；代价是比单列侧栏多占约 24px 水平宽度（60+214=274px）。</p>
+    </div>
+  </section>
+
+  <section class="app-window">
+    <!-- Persistent Global Activity Rail -->
+    <nav class="rail" aria-label="全局工作区">
+      <div class="rail-traffic"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+      <div class="rail-group">
+        <button class="rail-btn active" data-ws="history" title="剪贴板历史 (⌘1)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 9h8M8 13h8M8 17h5"/></svg>
+          <span class="lbl">历史</span>
+        </button>
+        <button class="rail-btn" data-ws="devices" title="设备管理 (⌘2)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6"/><rect x="15" y="9" width="7" height="12" rx="1.5"/></svg>
+          <span class="lbl">设备</span>
+          <span class="rail-badge crit badge-el">1</span>
+        </button>
+        <button class="rail-btn" data-ws="plugins" title="插件 (⌘3)">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+          <span class="lbl">插件</span>
+          <span class="rail-badge info badge-el">2</span>
+        </button>
+      </div>
+
+      <div class="rail-spacer"></div>
+
+      <div class="rail-group">
+        <button class="rail-btn" data-ws="settings" title="设置 (⌘,) — 再次点击返回上一工作区">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          <span class="lbl">设置</span>
+          <span class="rail-dot badge-el"></span>
+        </button>
+      </div>
+    </nav>
+
+    <!-- Contextual Secondary Sidebar -->
+    <aside class="sidebar">
+      <div class="sb-header">
+        <span class="sb-header-title" id="sbTitle">剪贴板历史</span>
+        <span class="sb-header-pill" id="sbHint">⌘1</span>
+      </div>
+      <div class="sb-scroll" id="sbScroll"></div>
+      <div class="sb-announce" id="announceCard">
+        <div class="sb-announce-top">
+          <span class="sb-announce-kicker">新版本可用 · v2.4</span>
+          <button class="sb-announce-close" onclick="toggleAnnounce(false)">×</button>
+        </div>
+        <div class="sb-announce-title">混合中转同步已上线</div>
+        <div class="sb-announce-body">弱网自动切 E2EE 预签名直传，P2P 恢复即接力续传。</div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace -->
+    <section class="main" id="mainPane"></section>
+  </section>
+</main>
+
+<script>
+const HISTORY_DATA = [
+  { id: '1', title: 'go test -race ./app/desktop/...', text: 'go test -race ./app/desktop/internal/desktopkit ./app/desktop/internal/desktopui', kind: '代码', source: 'MacBook Air', dev: 'mba', tag: 'code', pinned: true, time: '2 分钟前' },
+  { id: '2', title: 'https://github.com/UniClipboard/unic/pull/412', text: 'https://github.com/UniClipboard/unic/pull/412\n\nBoardUI v2 桌面端侧栏导航交互方案评审', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'work', pinned: true, time: '14 分钟前' },
+  { id: '3', title: '您的验证码是 482910（5 分钟内有效）', text: '【UniCloud】您的登录验证码是 482910，请在 5 分钟内完成验证。', kind: '文本', source: 'iPhone 16 Pro', dev: 'iphone', tag: 'temp', pinned: false, time: '38 分钟前' },
+  { id: '4', title: 'Activity Rail 零位移返回交互说明', text: '当处于设置页时，再次点击左下角设置图标，直接恢复上一次停留的工作区，无需长距离移动鼠标。', kind: '文本', source: 'MacBook Air', dev: 'mba', tag: 'idea', pinned: false, time: '1 小时前' }
+];
+
+const SETTINGS_GROUPS = [
+  { title: '常规与体验', items: [
+    { id: 'general', label: '通用' }, { id: 'appearance', label: '外观' },
+    { id: 'shortcuts', label: '快捷键' }, { id: 'quickPanel', label: '快捷面板', warn: true },
+    { id: 'notifications', label: '通知' }
+  ]},
+  { title: '同步与数据', items: [
+    { id: 'cloud', label: '云服务' }, { id: 'sync', label: '同步' }, { id: 'storage', label: '存储与备份' }
+  ]},
+  { title: '排错与系统', items: [
+    { id: 'diagnostics', label: '诊断与隐私' }, { id: 'about', label: '关于' }
+  ]}
+];
+
+let state = {
+  ws: 'history',
+  prevWs: 'history',
+  histFilter: 'all',
+  selectedHist: '1',
+  devSub: 'overview',
+  plugSub: 'installed',
+  setSub: 'general',
+  badges: true,
+  announce: true
+};
+
+function renderAll() {
+  // Rail active state
+  document.querySelectorAll('.rail-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.ws === state.ws);
+  });
+  document.querySelectorAll('.badge-el').forEach(el => el.style.display = state.badges ? '' : 'none');
+
+  const meta = {
+    history: ['剪贴板历史', '⌘1'],
+    devices: ['设备管理', '⌘2'],
+    plugins: ['插件', '⌘3'],
+    settings: ['设置', '再点左下角返回']
+  };
+  document.getElementById('sbTitle').textContent = meta[state.ws][0];
+  document.getElementById('sbHint').textContent = meta[state.ws][1];
+
+  renderSidebar();
+  renderMain();
+}
+
+function renderSidebar() {
+  const sb = document.getElementById('sbScroll');
+  if (state.ws === 'history') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <button class="nav-item ${state.histFilter==='all'?'active':''}" data-hf="all"><span class="nav-label">全部项目</span><span class="nav-count">128</span></button>
+        <button class="nav-item ${state.histFilter==='pinned'?'active':''}" data-hf="pinned"><span class="nav-label">已收藏</span><span class="nav-count">14</span></button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">标签</span><button class="sb-sec-act" title="管理标签">+</button></div>
+        <button class="nav-item ${state.histFilter==='tag:work'?'active':''}" data-hf="tag:work"><span class="swatch" style="background:var(--swatch-blue)"></span><span class="nav-label">工作</span><span class="nav-count">32</span></button>
+        <button class="nav-item ${state.histFilter==='tag:code'?'active':''}" data-hf="tag:code"><span class="swatch" style="background:var(--swatch-purple)"></span><span class="nav-label">代码</span><span class="nav-count">41</span></button>
+        <button class="nav-item ${state.histFilter==='tag:idea'?'active':''}" data-hf="tag:idea"><span class="swatch" style="background:var(--swatch-green)"></span><span class="nav-label">灵感</span><span class="nav-count">19</span></button>
+        <button class="nav-item ${state.histFilter==='tag:temp'?'active':''}" data-hf="tag:temp"><span class="swatch" style="background:var(--swatch-orange)"></span><span class="nav-label">临时</span><span class="nav-count">12</span></button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">按来源筛选</span></div>
+        <button class="nav-item ${state.histFilter==='dev:iphone'?'active':''}" data-hf="dev:iphone"><span class="nav-label">iPhone 16 Pro</span><span style="color:var(--ok-fg);font-size:10px;">●</span></button>
+        <button class="nav-item ${state.histFilter==='dev:mba'?'active':''}" data-hf="dev:mba"><span class="nav-label">MacBook Air</span><span style="color:var(--ok-fg);font-size:10px;">●</span></button>
+        <button class="nav-item ${state.histFilter==='dev:win'?'active':''}" data-hf="dev:win"><span class="nav-label">Windows 台式机</span><span style="color:var(--text-tertiary);font-size:10px;">○</span></button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-hf]').forEach(b => b.onclick = () => { state.histFilter = b.dataset.hf; renderAll(); });
+  } else if (state.ws === 'devices') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">视图</span></div>
+        <button class="nav-item ${state.devSub==='overview'?'active':''}" data-ds="overview"><span class="nav-label">全部设备</span><span class="nav-count">4</span></button>
+        <button class="nav-item ${state.devSub==='pending'?'active':''}" data-ds="pending"><span class="nav-label">待批准请求</span>${state.badges?'<span class="badge crit">1</span>':'<span class="nav-count">0</span>'}</button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">快捷操作</span></div>
+        <button class="nav-item" onclick="alert('打开配对新设备')"><span class="nav-label">+ 配对新设备</span></button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-ds]').forEach(b => b.onclick = () => { state.devSub = b.dataset.ds; renderAll(); });
+  } else if (state.ws === 'plugins') {
+    sb.innerHTML = `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">插件</span></div>
+        <button class="nav-item ${state.plugSub==='installed'?'active':''}" data-ps="installed"><span class="nav-label">已安装</span><span class="nav-count">5</span></button>
+        <button class="nav-item ${state.plugSub==='market'?'active':''}" data-ps="market"><span class="nav-label">插件市场</span>${state.badges?'<span class="badge info">2</span>':''}</button>
+      </div>
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">管理</span></div>
+        <button class="nav-item ${state.plugSub==='advanced'?'active':''}" data-ps="advanced"><span class="nav-label">执行顺序与高级设置</span></button>
+      </div>
+    `;
+    sb.querySelectorAll('[data-ps]').forEach(b => b.onclick = () => { state.plugSub = b.dataset.ps; renderAll(); });
+  } else {
+    sb.innerHTML = SETTINGS_GROUPS.map(g => `
+      <div class="sb-sec">
+        <div class="sb-sec-head"><span class="sb-sec-title">${g.title}</span></div>
+        ${g.items.map(it => `
+          <button class="nav-item ${state.setSub===it.id?'active':''}" data-ss="${it.id}">
+            <span class="nav-label">${it.label}</span>
+            ${it.warn && state.badges ? '<span class="dot-warn"></span>' : ''}
+          </button>
+        `).join('')}
+      </div>
+    `).join('');
+    sb.querySelectorAll('[data-ss]').forEach(b => b.onclick = () => { state.setSub = b.dataset.ss; renderAll(); });
+  }
+}
+
+function renderMain() {
+  const main = document.getElementById('mainPane');
+  if (state.ws === 'history') {
+    const items = HISTORY_DATA.filter(it => {
+      if (state.histFilter === 'pinned' && !it.pinned) return false;
+      if (state.histFilter.startsWith('tag:') && it.tag !== state.histFilter.slice(4)) return false;
+      if (state.histFilter.startsWith('dev:') && it.dev !== state.histFilter.slice(4)) return false;
+      return true;
+    });
+    const cur = items.find(i => i.id === state.selectedHist) || items[0];
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left"><span class="tb-title">全部项目</span><span class="tb-sub">${items.length} 条演示记录</span></div>
+        <div class="search-box"><span>⌕</span><input placeholder="搜索剪贴板历史…"></div>
+      </div>
+      <div class="workspace-body">
+        <div class="hist-list">
+          ${items.map(it => `
+            <div class="hist-row ${cur && cur.id===it.id?'active':''}" data-hid="${it.id}">
+              <div class="hist-row-top"><span class="hist-row-title">${it.title}</span><span class="hist-row-time">${it.time}</span></div>
+              <div class="hist-row-meta"><span class="chip">${it.kind}</span><span>${it.source}</span></div>
+            </div>
+          `).join('')}
+        </div>
+        <div class="hist-detail">
+          ${cur ? `
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div><div style="font-size:15px;font-weight:650;">${cur.title}</div><div style="font-size:12px;color:var(--text-secondary);">来自 ${cur.source} · ${cur.time}</div></div>
+              <button class="btn-primary">同步发送</button>
+            </div>
+            <div class="detail-card ${cur.kind==='代码'?'code':''}">${cur.text}</div>
+          ` : '<div style="color:var(--text-tertiary);">暂无条目</div>'}
+        </div>
+      </div>
+    `;
+    main.querySelectorAll('.hist-row').forEach(el => el.onclick = () => { state.selectedHist = el.dataset.hid; renderMain(); });
+  } else if (state.ws === 'devices') {
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left"><span class="tb-title">${state.devSub==='pending'?'待批准请求':'全部设备'}</span></div>
+        <button class="btn-primary">+ 配对新设备</button>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>${state.devSub==='pending'?'待审核配对':'已信任设备'}</span><span>Tailcat P2P + 混合中转</span></div>
+          ${state.devSub==='pending' ? `
+            <div class="row-item">
+              <div><div class="row-title">iPad Pro (M4)</div><div class="row-desc">邀请码配对 · 指纹 3D7E-44B1</div></div>
+              <div style="display:flex;gap:8px;"><button class="btn-ghost">拒绝</button><button class="btn-primary">批准信任</button></div>
+            </div>
+          ` : `
+            <div class="row-item"><div><div class="row-title">MacBook Pro（本机）</div><div class="row-desc">macOS · 指纹 8F2A-91C4</div></div><span class="pill-ok">本机</span></div>
+            <div class="row-item"><div><div class="row-title">iPhone 16 Pro</div><div class="row-desc">iOS · P2P 直连 18ms</div></div><span class="pill-ok">已连接</span></div>
+            <div class="row-item"><div><div class="row-title">MacBook Air</div><div class="row-desc">macOS · P2P 直连 6ms</div></div><span class="pill-ok">已连接</span></div>
+            <div class="row-item"><div><div class="row-title">Windows 台式机</div><div class="row-desc">Windows 11 · 上次活跃 2 小时前</div></div><span class="pill-off">离线</span></div>
+          `}
+        </div>
+      </div>
+    `;
+  } else if (state.ws === 'plugins') {
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left"><span class="tb-title">${state.plugSub==='market'?'插件市场':state.plugSub==='advanced'?'执行顺序与高级设置':'已安装插件'}</span></div>
+        <button class="btn-ghost">刷新目录</button>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>插件列表</span><span>Go / Lua 沙箱</span></div>
+          <div class="row-item"><div><div class="row-title">Tailcat P2P 同步</div><div class="row-desc">builtin.tailcat · 端到端加密同步</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">Smart Preview 智能预览</div><div class="row-desc">builtin.preview · 链接、验证码、JSON、二维码</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">文叔叔临时分享</div><div class="row-desc">unic.wenshushu · v1.2.0</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+        </div>
+      </div>
+    `;
+  } else {
+    const activeItem = SETTINGS_GROUPS.flatMap(g => g.items).find(i => i.id === state.setSub);
+    main.innerHTML = `
+      <div class="toolbar">
+        <div class="tb-left"><span class="tb-title">${activeItem.label}</span><span class="tb-sub">再次点击左下角「设置」或左侧任意导轨图标即可离开</span></div>
+      </div>
+      <div class="page-scroll">
+        <div class="group-card">
+          <div class="group-head"><span>${activeItem.label}设置</span><span>实时热重载</span></div>
+          <div class="row-item"><div><div class="row-title">登录时自动启动</div><div class="row-desc">开机后在后台静默运行剪贴板同步</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          <div class="row-item"><div><div class="row-title">关闭窗口时最小化到托盘</div><div class="row-desc">保持后台同步不中断</div></div><button class="switch on" onclick="this.classList.toggle('on')"></button></div>
+          ${activeItem.warn ? `<div class="row-item"><div><div class="row-title">辅助功能权限</div><div class="row-desc">快捷面板跨应用自动粘贴需要此权限</div></div><span class="pill-warn">待授权</span></div>` : ''}
+        </div>
+      </div>
+    `;
+  }
+}
+
+document.querySelectorAll('.rail-btn').forEach(btn => {
+  btn.onclick = () => {
+    const target = btn.dataset.ws;
+    if (target === 'settings' && state.ws === 'settings') {
+      // Zero-travel toggle back to previous workspace!
+      state.ws = state.prevWs || 'history';
+    } else {
+      if (state.ws !== 'settings') state.prevWs = state.ws;
+      state.ws = target;
+    }
+    renderAll();
+  };
+});
+
+function toggleAnnounce(v) {
+  state.announce = v !== undefined ? v : !state.announce;
+  document.getElementById('announceCard').classList.toggle('hidden', !state.announce);
+  const btn = document.getElementById('btnAnnounce');
+  btn.classList.toggle('on', state.announce);
+  btn.textContent = '公告卡：' + (state.announce ? '开' : '关');
+}
+document.getElementById('btnAnnounce').onclick = () => toggleAnnounce();
+document.getElementById('btnBadges').onclick = () => {
+  state.badges = !state.badges;
+  const btn = document.getElementById('btnBadges');
+  btn.classList.toggle('on', state.badges);
+  btn.textContent = '徽章/告警：' + (state.badges ? '开' : '关');
+  renderAll();
+};
+document.getElementById('btnTheme').onclick = () => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') !== 'dark';
+  html.setAttribute('data-theme', dark ? 'dark' : 'light');
+  document.getElementById('btnTheme').textContent = dark ? '浅色模式' : '深色模式';
+};
+
+renderAll();
+</script>
+</body>
+</html>

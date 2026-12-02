@@ -136,8 +136,18 @@ type SplitViewProps struct {
 	ToolbarLoading bool
 	// TitleLeading holds navigation controls immediately before the heading.
 	TitleLeading func()
+	// ActivityRail renders a persistent leading workspace rail below a full-width
+	// unified top chrome bar (Solution A). When non-nil, the toolbar spans the entire
+	// window width so macOS traffic lights never cross a vertical divider, and the
+	// ActivityRail + contextual Sidebar start cleanly below the top bar.
+	ActivityRail       func()
+	ActivityRailWidth  float32
+	ActivityRailHidden bool
 	// Sidebar is drawn on the sidebar window region. Leave nil for a window without one.
 	Sidebar func()
+	// SidebarWidth overrides the default sidebar width (250 DIP standalone, or
+	// ActivitySidebarWidth when paired with ActivityRail).
+	SidebarWidth float32
 	// SidebarHeader holds navigation in the top band above the sidebar body.
 	// With leading host controls, it uses the adjacent content toolbar.
 	SidebarHeader func()
@@ -230,8 +240,22 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	single := p.DetailOpen != nil && w < SinglePaneWidth
 	detail := single && *p.DetailOpen
 
-	sidebarW := float32(250)
-	{
+	unifiedTop := p.ActivityRail != nil
+	railW := p.ActivityRailWidth
+	if railW <= 0 {
+		railW = ActivityRailWidth
+	}
+	if !unifiedTop || p.ActivityRailHidden {
+		railW = 0
+	}
+
+	sidebarW := p.SidebarWidth
+	if sidebarW <= 0 {
+		if unifiedTop {
+			sidebarW = ActivitySidebarWidth
+		} else {
+			sidebarW = 250
+		}
 	}
 
 	if p.Sidebar == nil {
@@ -369,11 +393,13 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 
 		if overlayPanel {
-			s.Absolute().Left(0).Bottom(0).ZIndex(21)
-
-			{
-				s.Top(0)
+			overlayLeft := float32(0)
+			overlayTop := float32(0)
+			if unifiedTop {
+				overlayLeft = railW
+				overlayTop = headerHeight
 			}
+			s.Absolute().Left(overlayLeft).Top(overlayTop).Bottom(0).ZIndex(21)
 			shadow := k.Color("drawer-shadow-edge")
 			s.Background(k.Color("background-secondary-default")).
 				Shadow(12, 0, 32, 0, shadow.Alpha(overlayProgress))
@@ -389,6 +415,20 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// Only the outer viewport changes width. Padding belongs to this
 			// fixed-width inner body: padding on the viewport would impose a
 			body := ui.Column(c.Key("split-sidebar-body")).Width(sidebarW).MinWidth(sidebarW).Grow(1).MinHeight(0).AccessHidden(hidden)
+			if unifiedTop {
+				if p.SidebarHeader != nil {
+					body.Padding(0, 0, 8, 8)
+				} else {
+					body.Padding(8, 0, 8, 8)
+				}
+				body.Children(func() {
+					if p.SidebarHeader != nil {
+						p.SidebarHeader()
+					}
+					p.Sidebar()
+				})
+				return
+			}
 			leadingTop := p.ToolbarLeadingControls != nil && !integratedCaption && !hidden && !overlay
 			if integratedCaption || leadingTop || p.SidebarHeader != nil {
 				body.Padding(0, 0, 8, 8)
@@ -421,7 +461,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 
 	toolbar := func() {
 		h := headerHeight
-		dockedLeading := p.ToolbarLeadingControls != nil && !integratedCaption && p.Sidebar != nil && !hidden && !overlay
+		dockedLeading := !unifiedTop && p.ToolbarLeadingControls != nil && !integratedCaption && p.Sidebar != nil && !hidden && !overlay
 		hostLeadingW := p.HostLeadingWidth
 		if p.ToolbarLeadingControls != nil && hostLeadingW <= 0 {
 			hostLeadingW = 144
@@ -433,14 +473,28 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		if p.ToolbarTrailing != nil && hostTrailingW <= 0 {
 			hostTrailingW = 144
 		}
-		tm := ToolbarLayoutWithHost(c, p.ContentScale, target, hostLeadingW, hostTrailingW)
+		toolbarSidebarW := target
+		if unifiedTop {
+			toolbarSidebarW = 0
+		}
+		tm := ToolbarLayoutWithHost(c, p.ContentScale, toolbarSidebarW, hostLeadingW, hostTrailingW)
 		takeover := p.SearchCentered && p.Search != nil && p.SearchTakeover && !drawerOpen
 		padLeft := float32(16)
 		padRight := float32(16)
 		if p.ToolbarTrailing != nil {
 			padRight = 8
 		}
-		if integratedCaption {
+		if unifiedTop {
+			if integratedCaption {
+				// Solution A: unified top bar spans the entire window width so
+				// traffic lights sit cleanly before the locked sidebar toggle.
+				padLeft = caption.Left + 12
+			} else if p.ToolbarLeadingControls != nil {
+				padLeft = 8
+			} else if takeover {
+				padLeft = 12
+			}
+		} else if integratedCaption {
 			// As the sidebar moves, controls must continue clearing the real traffic lights.
 			padLeft = max(16, caption.Left+48-curW)
 		} else if !dockedLeading && p.ToolbarLeadingControls != nil {
@@ -508,6 +562,9 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 				return
 			}
 
+			if unifiedTop {
+				toggle()
+			}
 			if detail {
 				if tm.Compact {
 					if k.ToolbarIconButton(c.Key("split-back"), ToolbarIconButtonProps{
@@ -524,7 +581,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 					}
 				}
 			}
-			if !integratedCaption && !dockedLeading {
+			if !unifiedTop && !integratedCaption && !dockedLeading {
 				toggle()
 			}
 			if dockedLeading && p.SidebarHeader != nil {
@@ -682,7 +739,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 
 		content.Children(func() {
-			{
+			if !unifiedTop {
 				toolbar()
 			}
 			ui.Row(c.Key("split-panes")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
@@ -694,8 +751,14 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	}
 
 	root.Children(func() {
+		if unifiedTop {
+			toolbar()
+		}
 
 		ui.Row(c.Key("split-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
+			if unifiedTop && !p.ActivityRailHidden {
+				p.ActivityRail()
+			}
 			if !overlay && p.Sidebar != nil {
 				// Keep the viewport mounted at zero width, preserving navigation
 				// state and avoiding a structural jump at the end of the motion.
@@ -708,7 +771,13 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			if overlayOpen {
 				// Light dismiss: transparent hit target and Escape ask the overlay sidebar to close
 				// while the main canvas uses M5 depth recede (scale + dim), matching the detail drawer.
-				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+				scrimLeft := float32(0)
+				scrimTop := float32(0)
+				if unifiedTop {
+					scrimLeft = railW
+					scrimTop = headerHeight
+				}
+				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(scrimLeft).Top(scrimTop).Right(0).Bottom(0).
 					Background(ui.Transparent).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
 				if scrim.Clicked() && p.SidebarHidden != nil {
 					*p.SidebarHidden = true
@@ -723,7 +792,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			}
 			sidebar(sidebarW, true)
 		}
-		if integratedCaption && p.Sidebar != nil {
+		if !unifiedTop && integratedCaption && p.Sidebar != nil {
 			// Keep one toggle outside the inert/animated sidebar, as in v1's mac-split-chrome.
 			toggleLeft := max(caption.Left+8, curW-40)
 			if overlay && overlayProgress > 0 {

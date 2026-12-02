@@ -116,23 +116,21 @@ func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
 		HostLeadingWidth:       d.hostLeadingW,
 		HostTrailingWidth:      d.hostTrailingW,
 		Title:                  title,
+		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
+		ActivityRailHidden:     d.ultraNarrow,
 		SidebarHidden:          &d.sidebarHidden,
 		SidebarOverlay:         d.compact,
 		SidebarToggleLabel:     d.tr("切换设置侧栏"),
-		SidebarHeader:          d.workspaceBackButton(c, k),
+		SidebarBadge:           d.workspaceSidebarBadge(),
+		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
 		Sidebar: func() {
-			prev := d.settings.Value
 			k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
 				Label:    d.tr("设置"),
 				Sections: sections,
-				Footer:   d.workspaceFooterItems(),
 				Announcement: func() desktopkit.AnnouncementResult {
 					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 				},
 			}).Grow(1)
-			if d.handleWorkspaceNav(&d.settings, prev) {
-				return
-			}
 			if d.settings.Changed() {
 				d.shortcutEditor = shortcutEditor{}
 				if d.compact {

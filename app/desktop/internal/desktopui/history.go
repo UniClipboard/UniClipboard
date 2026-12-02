@@ -52,17 +52,13 @@ func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 		}
 		devices = append(devices, d.sidebarDeviceItem(v))
 	}
-	prev := d.nav.Value
 	k.SidebarNav(c, &d.nav, desktopkit.SidebarNavProps{Label: d.tr("资料库"), Sections: []desktopkit.SidebarNavSection{
 		{ID: "library", Items: []desktopkit.SidebarNavItem{{ID: "all", Label: d.tr("全部项目"), Icon: desktopkit.IconHistory, Count: d.historyCountLabel()}, {ID: "pinned", Label: d.tr("已收藏"), Icon: desktopkit.IconPin, Count: favoriteCount}}},
 		{ID: "tags", Title: d.tr("标签"), Items: tags, Action: &desktopkit.NavAction{Label: d.tr("管理标签"), Icon: desktopkit.IconAdd}, More: &desktopkit.NavAction{Label: fmt.Sprintf(d.tr("全部标签 · %d"), len(d.tags))}},
 		{ID: "devices", Title: d.tr("设备"), Items: devices, Action: &desktopkit.NavAction{Label: d.tr("设备管理"), Icon: desktopkit.IconChevronRight}},
-	}, Footer: d.workspaceFooterItems(), Announcement: func() desktopkit.AnnouncementResult {
+	}, Announcement: func() desktopkit.AnnouncementResult {
 		return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
 	}}).Grow(1)
-	if d.handleWorkspaceNav(&d.nav, prev) {
-		return
-	}
 	cmd, section := d.nav.Command()
 	if section == "tags" && (cmd == desktopkit.NavSectionAction || cmd == desktopkit.NavMore) {
 		d.tagsOpen = true
@@ -123,10 +119,6 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 			d.selectEntry(items[0].id)
 		}
 	}
-	dockedSidebarW := float32(250)
-	if d.sidebarHidden || d.compact {
-		dockedSidebarW = 0
-	}
 	leading := d.leadingToolbar(c)
 	trailing := d.trailingToolbar(c)
 	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
@@ -136,10 +128,8 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 	if leading != nil && hostLeadingW <= 0 {
 		hostLeadingW = 144
 	}
-	if leading != nil && !d.sidebarHidden && !d.compact {
-		hostLeadingW = 0
-	}
-	tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), dockedSidebarW, hostLeadingW, hostTrailingW)
+	// Unified top bar (Solution A) spans the full window width above ActivityRail + Sidebar.
+	tm := desktopkit.ToolbarLayoutWithHost(c, zoomScale(d.zoomStep), 0, hostLeadingW, hostTrailingW)
 	if tm.Narrow && !d.wasNarrow {
 		if d.search.wasFocused || d.filterOpen {
 			d.narrowSearchOpen = true
@@ -168,19 +158,17 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		subtitle = ""
 	}
 	subtitleMuted := !coldLoading && d.live != nil && d.live.showForegroundLoading() && d.live.displayedKey != d.liveQueryKey()
-	var sidebarBadge *desktopkit.StatusTone
-	if len(d.pending) > 0 {
-		crit := desktopkit.StatusCritical
-		sidebarBadge = &crit
-	}
 	k.SplitView(c, desktopkit.SplitViewProps{ContentScale: zoomScale(d.zoomStep),
 		ToolbarLeadingControls: leading, ToolbarTrailing: trailing,
 		HostLeadingWidth: d.hostLeadingW, HostTrailingWidth: d.hostTrailingW,
 		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
-		ToolbarLabel:   d.tr("工具栏"),
-		ToolbarLoading: d.live != nil && d.live.showForegroundLoading(),
-		Sidebar:        func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
-		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: sidebarBadge, DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),
+		ToolbarLabel:       d.tr("工具栏"),
+		ToolbarLoading:     d.live != nil && d.live.showForegroundLoading(),
+		ActivityRail:       func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
+		ActivityRailHidden: d.ultraNarrow,
+		SidebarHeader:      d.ultraNarrowRailHeader(c, k),
+		Sidebar:            func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
+		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: d.workspaceSidebarBadge(), DetailOpen: &d.detailOpen, BackLabel: d.tr("返回历史"),
 		DrawerOpen:       gridDrawerOpen,
 		DrawerLabel:      d.tr("历史详情"),
 		DrawerWidth:      436,

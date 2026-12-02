@@ -220,10 +220,17 @@ focus, and the first history result applied to the view. These milestones omit s
 before activation handling, IPC transit, display presentation, and verification
 that the first keystroke reaches the search field.
 
+An open attempt succeeds after both native input and initial history are ready.
+The slow-open timer remains active while either milestone is pending. Initial
+history failures and session dismissal finish an outstanding attempt immediately.
+Each preview activation can record one readiness sample, including when the
+user reopens the same history entry.
+
 A bounded asynchronous reporter sends fixed-schema samples to `unicd`, the
 sole desktop OTLP exporter. It uses the existing metrics switches and disable
 barrier. Samples cover activation, action dispatch, sessions, search, and preview
-readiness. The corresponding `desktop.quick_panel` debug records stay local.
+readiness. The service validates every supplied diagnostic field before it writes
+the `desktop.quick_panel` debug record. These records stay local.
 Native timing acceptance on macOS, Windows, and Linux remains open. Remote
 enablement is subject to the fleet-wide billing limits in the
 [observability contract](../contracts/observability-contract.md#11-telemetry-billing-safeguards).

@@ -97,6 +97,9 @@ func (q *quickLive) poll(p *quickPanelState) {
 		}
 		l.poll(d)
 	}
+	if !l.loaded && l.readError != "" {
+		p.telemetry.onHistoryReady(true)
+	}
 	// Do not project entries belonging to a superseded query while a new
 	// search or filter request is still in flight.
 	staleQuery := l.displayedKey != "" && l.displayedKey != d.liveQueryKey()

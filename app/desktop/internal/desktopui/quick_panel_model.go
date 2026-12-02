@@ -190,11 +190,14 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			p.previewDue = time.Time{}
 			p.previewID = p.pendingPreview
 			p.expanded = p.previewID != ""
-			if e := p.previewEntry(); e != nil {
-				p.telemetry.onPreviewStart(e.id, e.kind)
+			previewChanged := p.previewID != prevPreview
+			if previewChanged && p.menu == "" {
+				if e := p.previewEntry(); e != nil {
+					p.telemetry.onPreviewStart(e.id, e.kind)
+				}
 			}
 			p.update()
-			if p.previewID != prevPreview {
+			if previewChanged {
 				c.Invalidate()
 				if p.live != nil {
 					p.live.poll(p)
@@ -937,6 +940,7 @@ func (p *quickPanelState) togglePreviewNow() {
 		p.pendingPreview = e.id
 		p.previewDue = time.Time{}
 		p.expanded = true
+		p.telemetry.onPreviewStart(e.id, e.kind)
 		p.update()
 	}
 }

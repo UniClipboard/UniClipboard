@@ -224,7 +224,25 @@ func ValidateQuickPanelSample(s *QuickPanelSample) bool {
 	if s == nil {
 		return false
 	}
-	if !validQPPlacementMode(s.PlacementMode) || !validQPPlacementFallback(s.PlacementFallback) {
+	// The local debug record includes every supplied field. Validate optional
+	// fields before checking the requirements for the selected event.
+	if (s.Trigger != "" && !validQPTrigger(s.Trigger)) ||
+		(s.Warmth != "" && !validQPWarmth(s.Warmth)) ||
+		(s.Action != "" && !validQPAction(s.Action)) ||
+		(s.Milestone != "" && !validQPMilestone(s.Milestone)) ||
+		(s.Stage != "" && !validQPOpenStage(s.Stage) && !validQPActionStage(s.Stage)) ||
+		(s.Kind != "" && !validQPActionKind(s.Kind)) ||
+		(s.Result != "" && !validQPOpenResult(s.Result) && s.Result != "dispatched") ||
+		(s.Code != "" && !validQPCode(s.Code)) ||
+		(s.Reason != "" && !validQPReason(s.Reason)) ||
+		(s.Outcome != "" && !validQPOutcome(s.Outcome)) ||
+		(s.Mode != "" && !validQPSearchMode(s.Mode)) ||
+		(s.ContentKind != "" && !validQPContentKind(s.ContentKind)) ||
+		!validQPPlacementMode(s.PlacementMode) || !validQPPlacementFallback(s.PlacementFallback) {
+		return false
+	}
+	if s.DurationSeconds != nil && (!validNonNegativeFloat(*s.DurationSeconds) ||
+		math.Round(*s.DurationSeconds*1000) >= math.MaxInt64) {
 		return false
 	}
 	switch s.Event {
@@ -249,11 +267,9 @@ func ValidateQuickPanelSample(s *QuickPanelSample) bool {
 		}
 		return true
 	case "open_duration":
-		return validQPMilestone(s.Milestone) && validQPTrigger(s.Trigger) && validQPWarmth(s.Warmth) &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+		return validQPMilestone(s.Milestone) && validQPTrigger(s.Trigger) && validQPWarmth(s.Warmth) && s.DurationSeconds != nil
 	case "open_stage":
-		return validQPOpenStage(s.Stage) && validQPWarmth(s.Warmth) &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+		return validQPOpenStage(s.Stage) && validQPWarmth(s.Warmth) && s.DurationSeconds != nil
 	case "open_slow":
 		return validQPOpenStage(s.Stage) && validQPWarmth(s.Warmth)
 	case "action_result":
@@ -278,16 +294,13 @@ func ValidateQuickPanelSample(s *QuickPanelSample) bool {
 		return true
 	case "action_duration":
 		return validQPActionKind(s.Kind) && validQPActionStage(s.Stage) && validQPActionResult(s.Kind, s.Result) &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+			s.DurationSeconds != nil
 	case "session":
-		return validQPOutcome(s.Outcome) && s.UsedSearch != nil && s.UsedFilter != nil &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+		return validQPOutcome(s.Outcome) && s.UsedSearch != nil && s.UsedFilter != nil && s.DurationSeconds != nil
 	case "search":
-		return validQPSearchMode(s.Mode) && validQPOpenResult(s.Result) &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+		return validQPSearchMode(s.Mode) && validQPOpenResult(s.Result) && s.DurationSeconds != nil
 	case "preview":
-		return validQPContentKind(s.ContentKind) && validQPOpenResult(s.Result) &&
-			s.DurationSeconds != nil && validNonNegativeFloat(*s.DurationSeconds)
+		return validQPContentKind(s.ContentKind) && validQPOpenResult(s.Result) && s.DurationSeconds != nil
 	default:
 		return false
 	}

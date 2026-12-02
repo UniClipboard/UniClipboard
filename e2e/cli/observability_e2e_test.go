@@ -380,6 +380,16 @@ func (h *observabilityRun) installTextTools(t *testing.T) {
 const textToolsConfig = "\n[plugins]\norder = [\"example.texttools\"]\n"
 
 func (h *observabilityRun) startConfig(t *testing.T, cfg string) {
+	t.Helper()
+	exe := h.executable
+	if exe == "" {
+		exe = filepath.Join(binDir, "unicd")
+	}
+	h.startConfigCommand(t, cfg, exec.Command(exe))
+}
+
+func (h *observabilityRun) startConfigCommand(t *testing.T, cfg string, cmd *exec.Cmd) {
+	t.Helper()
 	// Non-trace suites isolate their signals explicitly; production defaults are
 	// exercised only by the trace suites.
 	if !strings.HasPrefix(h.artifactName, "traces") && !strings.Contains(cfg, "[telemetry.traces]") {
@@ -388,11 +398,6 @@ func (h *observabilityRun) startConfig(t *testing.T, cfg string) {
 	if err := os.WriteFile(filepath.Join(h.home, "config.toml"), []byte(cfg), 0600); err != nil {
 		t.Fatal(err)
 	}
-	exe := h.executable
-	if exe == "" {
-		exe = filepath.Join(binDir, "unicd")
-	}
-	cmd := exec.Command(exe)
 	cmd.Env = h.env()
 	f, err := os.Create(filepath.Join(h.dir, "daemon.log"))
 	if err != nil {

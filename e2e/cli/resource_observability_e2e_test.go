@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -15,6 +16,9 @@ import (
 	collectmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
 	"google.golang.org/protobuf/proto"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
 )
 
 type resourceRoleSummary struct {
@@ -160,9 +164,18 @@ func TestResourceObservability(t *testing.T) {
 		}
 
 		// Valid short window (<10s) must NOT emit cpu.utilization; >=10s non-sleep MUST emit cpu.utilization.
-		shortSample := `{"process_role":"gui","app_state":"foreground","window_seconds":4.0,"cpu_seconds":0.4,"memory_footprint_bytes":67108864,"memory_probe_status":"ok","go_heap_bytes":16777216}`
-		if code, _ := h.request(t, "POST", "/v1/diagnostics/resource-sample", shortSample); code != 204 {
-			t.Fatalf("expected 204 for valid short gui sample, got %d", code)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		client := api.NewClient(h.sock)
+		if err := client.SendResourceSample(ctx, observability.ResourceSample{}); api.ReasonOf(err) != "invalid_argument" {
+			t.Fatalf("expected invalid_argument from resource client, got %v", err)
+		}
+		shortSample := observability.ResourceSample{
+			ProcessRole: "gui", AppState: "foreground", WindowSeconds: 4, CPUSeconds: 0.4,
+			MemoryFootprintBytes: 67108864, MemoryProbeStatus: "ok", GoHeapBytes: 16777216,
+		}
+		if err := client.SendResourceSample(ctx, shortSample); err != nil {
+			t.Fatalf("submit valid short gui sample: %v", err)
 		}
 		sleepJumpSample := `{"process_role":"gui","app_state":"foreground","window_seconds":15.0,"cpu_seconds":0.5,"sleep_jumped":true,"memory_footprint_bytes":67108864,"memory_probe_status":"ok","go_heap_bytes":16777216}`
 		if code, _ := h.request(t, "POST", "/v1/diagnostics/resource-sample", sleepJumpSample); code != 204 {

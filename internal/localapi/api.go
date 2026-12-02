@@ -375,6 +375,10 @@ func (c *Client) WrapTransport(wrap func(http.RoundTripper) http.RoundTripper) {
 }
 
 func (c *Client) do(ctx context.Context, method, path string, in, out any) error {
+	return c.doWithStatus(ctx, method, path, in, out, http.StatusOK)
+}
+
+func (c *Client) doWithStatus(ctx context.Context, method, path string, in, out any, status int) error {
 	var body io.Reader
 	if in != nil {
 		b, err := json.Marshal(in)
@@ -395,7 +399,7 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != 200 {
+	if resp.StatusCode != status {
 		var e errBody
 		_ = json.NewDecoder(resp.Body).Decode(&e)
 		if e.Error == "" {

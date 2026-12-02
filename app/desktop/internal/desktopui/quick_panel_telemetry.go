@@ -258,6 +258,8 @@ func (t *qpTelemetry) onFrame(focused, hasSearch, hasFilter bool) {
 		})
 		if !t.historyReadyDone {
 			t.activeStage = "history_load"
+		} else {
+			samples = t.finishOpenLocked(samples, "succeeded", "none")
 		}
 	}
 	emit := t.emit
@@ -298,30 +300,35 @@ func (t *qpTelemetry) onHistoryReady(failed bool) {
 			DurationSeconds: &totalSec,
 		})
 	}
-	if !t.openFinished {
-		t.openFinished = true
-		if t.slowTimer != nil {
-			t.slowTimer.Stop()
-			t.slowTimer = nil
-		}
-		res, code := "succeeded", "none"
-		if failed {
-			res, code = "failed", "history_failed"
-		}
-		samples = append(samples, observability.QuickPanelSample{
-			Event:   "open_attempt",
-			Trigger: t.trigger,
-			Warmth:  t.warmth,
-			Action:  t.action,
-			Result:  res,
-			Code:    code,
-		})
+	if failed {
+		samples = t.finishOpenLocked(samples, "failed", "history_failed")
+	} else if t.inputReadyDone {
+		samples = t.finishOpenLocked(samples, "succeeded", "none")
 	}
 	emit := t.emit
 	t.mu.Unlock()
 	for _, s := range samples {
 		emit(s)
 	}
+}
+
+func (t *qpTelemetry) finishOpenLocked(samples []observability.QuickPanelSample, result, code string) []observability.QuickPanelSample {
+	if t.openFinished {
+		return samples
+	}
+	t.openFinished = true
+	if t.slowTimer != nil {
+		t.slowTimer.Stop()
+		t.slowTimer = nil
+	}
+	return append(samples, observability.QuickPanelSample{
+		Event:   "open_attempt",
+		Trigger: t.trigger,
+		Warmth:  t.warmth,
+		Action:  t.action,
+		Result:  result,
+		Code:    code,
+	})
 }
 
 func (t *qpTelemetry) onSearchStart(mode string) {
@@ -379,10 +386,6 @@ func (t *qpTelemetry) onPreviewStart(id, kind string) {
 	}
 	now := time.Now()
 	t.mu.Lock()
-	if t.previewID == id {
-		t.mu.Unlock()
-		return
-	}
 	t.previewID = id
 	t.previewKind = mapQPContentKind(kind)
 	t.previewStartAt = now
@@ -401,6 +404,7 @@ func (t *qpTelemetry) onPreviewReady(id string) {
 	}
 	kind := t.previewKind
 	sec := max(0.0, now.Sub(t.previewStartAt).Seconds())
+	t.previewID = ""
 	t.previewStartAt = time.Time{}
 	emit := t.emit
 	t.mu.Unlock()
@@ -435,21 +439,7 @@ func (t *qpTelemetry) closeSession(defaultOutcome string) {
 		return
 	}
 	t.sessionClosed = true
-	if t.slowTimer != nil {
-		t.slowTimer.Stop()
-		t.slowTimer = nil
-	}
-	if !t.openFinished {
-		t.openFinished = true
-		samples = append(samples, observability.QuickPanelSample{
-			Event:   "open_attempt",
-			Trigger: t.trigger,
-			Warmth:  t.warmth,
-			Action:  t.action,
-			Result:  "cancelled",
-			Code:    "none",
-		})
-	}
+	samples = t.finishOpenLocked(samples, "cancelled", "none")
 	if t.searchActive {
 		t.searchActive = false
 		sec := max(0.0, now.Sub(t.searchStartAt).Seconds())

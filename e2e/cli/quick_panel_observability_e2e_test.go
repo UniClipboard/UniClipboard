@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,10 @@ import (
 	collectlogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	collectmetrics "go.opentelemetry.io/proto/otlp/collector/metrics/v1"
 	"google.golang.org/protobuf/proto"
+
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
 // TestQuickPanelObservability verifies 0043 Quick Panel telemetry end-to-end
@@ -33,9 +38,21 @@ func TestQuickPanelObservability(t *testing.T) {
 	h := newObservabilityRun(t)
 	h.posthog = true
 	h.artifactName = "quick-panel-0043"
-	cfg := fmt.Sprintf("[logging]\nlevel=\"debug\"\n[telemetry]\nendpoint=%q\n", h.server.URL+"/i")
+	const configTemplate = "[logging]\nlevel=\"debug\"\n[telemetry]\nendpoint=%q\n[telemetry.metrics]\nenabled=true\n"
+	cfg := fmt.Sprintf(configTemplate, h.server.URL+"/i")
+	openAttempt := observability.QuickPanelSample{
+		Event: "open_attempt", Trigger: "hotkey", Warmth: "warm", Action: "toggle", Result: "succeeded",
+	}
+	submitOpenAttempt := func(t *testing.T, client *api.Client) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.SendQuickPanelSample(ctx, openAttempt); err != nil {
+			t.Fatalf("submit valid open attempt: %v", err)
+		}
+	}
 
-	collectQuickPanelMetrics := func() map[string]int {
+	collectQuickPanelMetrics := func(h *observabilityRun) map[string]int {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		counts := map[string]int{}
@@ -89,6 +106,9 @@ func TestQuickPanelObservability(t *testing.T) {
 			`{"event":"open_attempt","trigger":"hotkey","warmth":"warm","action":"toggle","result":"succeeded","extra":"forbidden"}`,
 			`{"event":"open_attempt","event":"open_slow","trigger":"hotkey","warmth":"warm","action":"toggle","result":"succeeded"}`,
 			`{"event":"open_attempt","trigger":"unknown","warmth":"warm","action":"toggle","result":"succeeded"}`,
+			`{"event":"open_attempt","trigger":"hotkey","warmth":"warm","action":"toggle","result":"succeeded","kind":"fixture-private-attribute"}`,
+			`{"event":"open_slow","stage":"focus_wait","warmth":"warm","duration_seconds":-0.1}`,
+			`{"event":"open_stage","stage":"placement","warmth":"warm","duration_seconds":1e20}`,
 			`{"event":"open_duration","milestone":"first_frame","trigger":"hotkey","warmth":"warm","duration_seconds":-0.1}`,
 			`{"event":"action_result","kind":"paste","result":"succeeded"}`,
 			`{"event":"open_stage","stage":"placement","warmth":"warm","duration_seconds":0.01,"pad":"` + strings.Repeat("x", 1025) + `"}`,
@@ -99,14 +119,20 @@ func TestQuickPanelObservability(t *testing.T) {
 				t.Fatalf("expected 400 for invalid quick-panel sample %q, got %d", body, code)
 			}
 		}
+		client := api.NewClient(h.sock)
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := client.SendQuickPanelSample(ctx, observability.QuickPanelSample{}); api.ReasonOf(err) != "invalid_argument" {
+			t.Fatalf("expected invalid_argument from Quick Panel client, got %v", err)
+		}
 
 		// QP-T1: Submit valid samples covering all 10 instruments.
+		submitOpenAttempt(t, client)
 		validPayloads := []string{
-			`{"event":"open_attempt","trigger":"hotkey","warmth":"warm","action":"toggle","result":"succeeded"}`,
 			`{"event":"open_duration","milestone":"first_frame","trigger":"hotkey","warmth":"warm","duration_seconds":0.045}`,
 			`{"event":"open_duration","milestone":"input_ready","trigger":"hotkey","warmth":"warm","duration_seconds":0.072}`,
 			`{"event":"open_duration","milestone":"history_ready","trigger":"hotkey","warmth":"warm","duration_seconds":0.095}`,
-			`{"event":"open_stage","stage":"placement","warmth":"warm","placement_mode":"caret","duration_seconds":0.012}`,
+			`{"event":"open_stage","stage":"placement","warmth":"warm","placement_mode":"caret","placement_fallback":"caret_to_cursor","duration_seconds":0.012}`,
 			`{"event":"open_slow","stage":"focus_wait","warmth":"cold"}`,
 			`{"event":"action_result","kind":"paste","result":"dispatched"}`,
 			`{"event":"action_duration","kind":"paste","stage":"total","result":"dispatched","duration_seconds":0.064}`,
@@ -134,7 +160,7 @@ func TestQuickPanelObservability(t *testing.T) {
 			"unic.quick_panel.preview.duration",
 		}
 		h.eventually(t, func() bool {
-			got := collectQuickPanelMetrics()
+			got := collectQuickPanelMetrics(h)
 			for _, name := range expected {
 				if got[name] == 0 {
 					return false
@@ -178,68 +204,44 @@ func TestQuickPanelObservability(t *testing.T) {
 	})
 
 	h.run(t, "qp-t3-disable-barrier-and-cli-temporary", func(t *testing.T) {
-		h.cli(t, "config", "set", "telemetry.metrics.enabled", "false")
-		h.contains(t, "/v1/diagnostics/telemetry", `"metrics":{"requested_enabled":false,"state":"disabled"`)
-		before := collectQuickPanelMetrics()
-		code, _ := h.request(t, "POST", "/v1/diagnostics/quick-panel-sample", `{"event":"open_attempt","trigger":"hotkey","warmth":"warm","action":"toggle","result":"succeeded"}`)
-		if code != 204 {
-			t.Fatalf("expected 204 when metrics disabled, got %d", code)
+		// The enabled standalone service above exported the same sample. Give
+		// the temporary service its own receiver to attribute exports by process.
+		temp := newObservabilityRun(t)
+		temp.artifactName = "quick-panel-0043-cli-temporary"
+		temp.posthog = true
+		cmd := exec.Command(filepath.Join(binDir, "unicd"), "--cli-temporary")
+		owner, err := cmd.StdinPipe()
+		if err != nil {
+			t.Fatal(err)
 		}
-		h.requireNoRequests(t, 900*time.Millisecond)
-		after := collectQuickPanelMetrics()
-		if after["unic.quick_panel.open.attempts"] != before["unic.quick_panel.open.attempts"] {
-			t.Fatalf("disabled period emitted quick_panel metric: before=%d after=%d", before["unic.quick_panel.open.attempts"], after["unic.quick_panel.open.attempts"])
+		defer func() { _ = owner.Close() }()
+		temp.startConfigCommand(t, fmt.Sprintf(configTemplate, temp.server.URL+"/i"), cmd)
+		client := api.NewClient(temp.sock)
+		submitOpenAttempt(t, client)
+		time.Sleep(1200 * time.Millisecond) // Cover two 500 ms fixture collection intervals.
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		instance, err := client.Service(ctx)
+		if err != nil || instance.Mode != servicelifecycle.ModeCLITemporary || instance.Retiring {
+			t.Fatalf("expected live cli-temporary service, got mode=%q retiring=%t err=%v", instance.Mode, instance.Retiring, err)
+		}
+		state, err := client.Telemetry(ctx)
+		if err != nil || state.Metrics.State != "active" {
+			t.Fatalf("expected active temporary metrics exporter, got state=%q err=%v", state.Metrics.State, err)
+		}
+		temp.stop(t)
+		if got := collectQuickPanelMetrics(temp); len(got) != 0 {
+			t.Fatalf("cli-temporary service exported Quick Panel metrics: %v", got)
 		}
 
-		// Verify cli-temporary unicd discards Quick Panel samples without exporting.
-		tempHome := filepath.Join(filepath.Dir(h.home), "qp-cli-temp-home")
-		if err := os.MkdirAll(tempHome, 0700); err != nil {
-			t.Fatal(err)
-		}
-		tempSock := filepath.Join(tempHome, "unic.sock")
-		if err := os.WriteFile(filepath.Join(tempHome, "config.toml"), []byte(cfg), 0600); err != nil {
-			t.Fatal(err)
-		}
-		h.mu.Lock()
-		reqBefore := len(h.requests)
-		h.mu.Unlock()
-		runTempCLI := func(args ...string) {
-			t.Helper()
-			cmd := exec.Command(filepath.Join(binDir, "unic"), args...)
-			cmd.Env = append(os.Environ(),
-				"UNIC_HOME="+tempHome,
-				"UNIC_SOCK="+tempSock,
-				"SSL_CERT_FILE="+h.cert,
-				"UNIC_E2E_DIAGNOSTICS=1",
-				"UNIC_E2E_POSTHOG=true",
-				"UNIC_E2E_FAST_DIAGNOSTICS=1",
-			)
-			out, err := cmd.CombinedOutput()
-			if err != nil {
-				t.Fatalf("cli-temporary %v failed: %v\n%s", args, err, out)
-			}
-		}
-		runTempCLI("init", "--fresh", "--json")
-		runTempCLI("dev", "diagnostics", "telemetry")
-		time.Sleep(600 * time.Millisecond)
-		h.mu.Lock()
-		newReqs := append([]otlpRequest(nil), h.requests[reqBefore:]...)
-		h.mu.Unlock()
-		for _, r := range newReqs {
-			if r.Path == "/i/v1/metrics" || r.Path == "/v1/metrics" {
-				var p collectmetrics.ExportMetricsServiceRequest
-				if proto.Unmarshal(r.Body, &p) == nil {
-					for _, rs := range p.ResourceMetrics {
-						for _, ss := range rs.ScopeMetrics {
-							for _, m := range ss.Metrics {
-								if strings.HasPrefix(m.Name, "unic.quick_panel.") {
-									t.Fatalf("cli-temporary daemon emitted quick_panel metric %s", m.Name)
-								}
-							}
-						}
-					}
-				}
-			}
+		h.cli(t, "config", "set", "telemetry.metrics.enabled", "false")
+		h.contains(t, "/v1/diagnostics/telemetry", `"metrics":{"requested_enabled":false,"state":"disabled"`)
+		before := collectQuickPanelMetrics(h)
+		submitOpenAttempt(t, api.NewClient(h.sock))
+		h.requireNoRequests(t, 900*time.Millisecond)
+		after := collectQuickPanelMetrics(h)
+		if after["unic.quick_panel.open.attempts"] != before["unic.quick_panel.open.attempts"] {
+			t.Fatalf("disabled period emitted quick_panel metric: before=%d after=%d", before["unic.quick_panel.open.attempts"], after["unic.quick_panel.open.attempts"])
 		}
 	})
 }

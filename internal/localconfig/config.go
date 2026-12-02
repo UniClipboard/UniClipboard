@@ -788,6 +788,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # link_preview = true      # fetch title/summary for standalone HTTP(S) URLs
 # fetch_favicon = true     # fetch and cache site icon
 # fetch_thumbnail = true   # fetch and cache og:image / twitter:image cover
+# video_preview = true     # parse lightweight container metadata for video files
 # request_timeout_sec = 8  # 2..15 seconds per page fetch
 # excluded_domains = []    # e.g. ["intranet.example", "corp.local"]
 

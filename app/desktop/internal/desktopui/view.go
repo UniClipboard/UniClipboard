@@ -43,6 +43,7 @@ type entry struct {
 	colorPreview                        *builtinpreview.RGBColor
 	jsonPreview                         *builtinpreview.JSONSummary
 	qrPreview                           string
+	videoPreview                        *builtinpreview.VideoPreview
 	previewRevision                     uint64
 }
 

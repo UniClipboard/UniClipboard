@@ -30,6 +30,7 @@ type ItemListItem struct {
 	Tags          []GridTag
 	Image         ui.ImageSource
 	ColorSwatch   *ui.Color
+	VideoBadge    string // optional container label (e.g. "MP4") for Lite video preview tile
 	ImageDrawOver func(*ui.Painter, ui.Rect)
 	// ImageLoading reserves the 34x34 thumbnail slot with a shimmer placeholder while
 	// an image thumbnail is still decoding.

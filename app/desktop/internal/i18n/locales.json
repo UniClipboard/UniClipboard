@@ -8835,6 +8835,90 @@
     "pt-BR": "Buscar imagens de capa",
     "ru": "Загружать обложки страниц"
   },
+  "视频": {
+    "en": "Video",
+    "ja": "動画",
+    "pt-BR": "Vídeo",
+    "ru": "Видео"
+  },
+  "竖屏": {
+    "en": "Portrait",
+    "ja": "縦向き",
+    "pt-BR": "Retrato",
+    "ru": "Портрет"
+  },
+  "无音轨": {
+    "en": "No audio",
+    "ja": "音声なし",
+    "pt-BR": "Sem áudio",
+    "ru": "Без звука"
+  },
+  "%d 个文件": {
+    "en": "%d files",
+    "ja": "%d 件のファイル",
+    "pt-BR": "%d arquivos",
+    "ru": "Файлов: %d"
+  },
+  "分辨率 / 帧率": {
+    "en": "Resolution / FPS",
+    "ja": "解像度 / FPS",
+    "pt-BR": "Resolução / FPS",
+    "ru": "Разрешение / FPS"
+  },
+  "视频编码": {
+    "en": "Video codec",
+    "ja": "映像コーデック",
+    "pt-BR": "Codec de vídeo",
+    "ru": "Видеокодек"
+  },
+  "音频轨道": {
+    "en": "Audio track",
+    "ja": "音声トラック",
+    "pt-BR": "Faixa de áudio",
+    "ru": "Аудиодорожка"
+  },
+  "码率": {
+    "en": "Bitrate",
+    "ja": "ビットレート",
+    "pt-BR": "Taxa de bits",
+    "ru": "Битрейт"
+  },
+  "复制视频信息": {
+    "en": "Copy video info",
+    "ja": "動画情報をコピー",
+    "pt-BR": "Copiar info do vídeo",
+    "ru": "Копировать сведения"
+  },
+  "已复制视频信息": {
+    "en": "Video info copied",
+    "ja": "動画情報をコピーしました",
+    "pt-BR": "Informações do vídeo copiadas",
+    "ru": "Сведения о видео скопированы"
+  },
+  "视频文件预览": {
+    "en": "Video file previews",
+    "ja": "動画ファイルプレビュー",
+    "pt-BR": "Pré-visualização de vídeos",
+    "ru": "Предпросмотр видеофайлов"
+  },
+  "视频文件元数据预览": {
+    "en": "Video metadata previews",
+    "ja": "動画メタデータプレビュー",
+    "pt-BR": "Pré-visualização de metadados de vídeo",
+    "ru": "Предпросмотр метаданных видео"
+  },
+  "展示视频时长、画幅、分辨率与编解码信息，并支持按 4K、竖屏、HEVC、无音轨 等特征检索。": {
+    "en": "Show duration, orientation, resolution, and codec metadata, and index terms like 4K, portrait, HEVC, and muted for search.",
+    "ja": "再生時間・向き・解像度・コーデック情報を表示し、4K・縦向き・HEVC・無音などで検索できます。",
+    "pt-BR": "Exiba duração, orientação, resolução e codecs, e indexe termos como 4K, retrato, HEVC e sem áudio para busca.",
+    "ru": "Показывать длительность, ориентацию, разрешение и кодеки, а также индексировать 4K, HEVC и без звука для поиска."
+  },
+  "仅读取 MP4 / MOV / WebM / MKV / AVI 容器头信息，不解码视频画面，重启桌面端后生效。": {
+    "en": "Reads only MP4, MOV, WebM, MKV, and AVI container headers without decoding video frames. Takes effect after restart.",
+    "ja": "MP4・MOV・WebM・MKV・AVI のコンテナヘッダーのみを読み取り、映像フレームは復号しません。再起動後に適用されます。",
+    "pt-BR": "Lê apenas os cabeçalhos MP4, MOV, WebM, MKV e AVI sem decodificar quadros. Entra em vigor após reiniciar.",
+    "ru": "Читает только заголовки контейнеров MP4, MOV, WebM, MKV и AVI без декодирования кадров. Вступает в силу после перезапуска."
+  },
   "默认抓取网页 og:image 封面图用于链接预览卡片。": {
     "en": "Fetch og:image preview images for link cards by default.",
     "ja": "リンクプレビューカード用に og:image カバー画像をデフォルトで取得します。",

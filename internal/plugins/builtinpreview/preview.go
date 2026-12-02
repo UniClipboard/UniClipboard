@@ -27,11 +27,12 @@ const (
 )
 
 // Settings configures builtin.preview sub-features. Zero values select defaults
-// (link preview, favicon, and og:image thumbnail enabled).
+// (link preview, favicon, og:image thumbnail, and video metadata preview enabled).
 type Settings struct {
 	LinkPreview       *bool    `toml:"link_preview,omitempty" json:"link_preview,omitempty"`
 	FetchFavicon      *bool    `toml:"fetch_favicon,omitempty" json:"fetch_favicon,omitempty"`
 	FetchThumbnail    *bool    `toml:"fetch_thumbnail,omitempty" json:"fetch_thumbnail,omitempty"`
+	VideoPreview      *bool    `toml:"video_preview,omitempty" json:"video_preview,omitempty"`
 	RequestTimeoutSec int      `toml:"request_timeout_sec,omitempty" json:"request_timeout_sec,omitempty"`
 	ExcludedDomains   []string `toml:"excluded_domains,omitempty" json:"excluded_domains,omitempty"`
 }
@@ -42,6 +43,7 @@ func (s Settings) Equal(o Settings) bool {
 	return a.linkPreview == b.linkPreview &&
 		a.fetchFavicon == b.fetchFavicon &&
 		a.fetchThumbnail == b.fetchThumbnail &&
+		a.videoPreview == b.videoPreview &&
 		a.requestTimeoutSec == b.requestTimeoutSec &&
 		slices.Equal(a.excludedDomains, b.excludedDomains)
 }
@@ -50,7 +52,7 @@ func (s Settings) Equal(o Settings) bool {
 // and excluded domains deduplicated and sorted, suitable for deep-equality checks.
 func (s Settings) Normalized() Settings {
 	r := s.resolve()
-	lp, fav, thumb := r.linkPreview, r.fetchFavicon, r.fetchThumbnail
+	lp, fav, thumb, vid := r.linkPreview, r.fetchFavicon, r.fetchThumbnail, r.videoPreview
 	var domains []string
 	if len(r.excludedDomains) > 0 {
 		domains = slices.Clone(r.excludedDomains)
@@ -59,6 +61,7 @@ func (s Settings) Normalized() Settings {
 		LinkPreview:       &lp,
 		FetchFavicon:      &fav,
 		FetchThumbnail:    &thumb,
+		VideoPreview:      &vid,
 		RequestTimeoutSec: r.requestTimeoutSec,
 		ExcludedDomains:   domains,
 	}
@@ -87,6 +90,7 @@ type resolvedSettings struct {
 	linkPreview       bool
 	fetchFavicon      bool
 	fetchThumbnail    bool
+	videoPreview      bool
 	requestTimeoutSec int
 	excludedDomains   []string
 }
@@ -115,6 +119,7 @@ func (s Settings) resolve() resolvedSettings {
 		linkPreview:       boolOrDefault(s.LinkPreview, true),
 		fetchFavicon:      boolOrDefault(s.FetchFavicon, true),
 		fetchThumbnail:    boolOrDefault(s.FetchThumbnail, true),
+		videoPreview:      boolOrDefault(s.VideoPreview, true),
 		requestTimeoutSec: timeout,
 		excludedDomains:   domains,
 	}
@@ -128,6 +133,9 @@ func (s Settings) FetchFaviconEnabled() bool { return boolOrDefault(s.FetchFavic
 
 // FetchThumbnailEnabled reports whether og:image / twitter:image fetching is enabled.
 func (s Settings) FetchThumbnailEnabled() bool { return boolOrDefault(s.FetchThumbnail, true) }
+
+// VideoPreviewEnabled reports whether lightweight video container metadata preview is enabled.
+func (s Settings) VideoPreviewEnabled() bool { return boolOrDefault(s.VideoPreview, true) }
 
 type providerOutput struct {
 	searchDocs []plugin.EnrichmentSearchDoc
@@ -173,6 +181,7 @@ func newPlugin(s Settings, allowLoopback bool) (*Plugin, error) {
 			colorPreviewProvider{},
 			jsonPreviewProvider{},
 			qrPreviewProvider{},
+			videoPreviewProvider{},
 		},
 	}, nil
 }
@@ -184,11 +193,11 @@ func (p *Plugin) Spec() plugin.Spec {
 	}
 	return plugin.Spec{
 		ID:           ID,
-		Version:      "1.2.0",
+		Version:      "1.3.0",
 		APIVersion:   1,
 		Capabilities: []string{plugin.CapEnricher},
 		Enricher: &plugin.EnricherSpec{
-			Accepts: []string{"text", "image"},
+			Accepts: []string{"text", "image", "files"},
 			Triggers: []string{
 				plugin.EnrichTriggerOnCommit,
 				plugin.EnrichTriggerOnDemand,

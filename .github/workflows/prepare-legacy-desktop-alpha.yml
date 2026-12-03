@@ -106,10 +106,8 @@ jobs:
       fail-fast: false
       matrix:
         source_version: ['1.6.2', '1.6.2-alpha.2']
-        target: [darwin-aarch64, darwin-x86_64, linux-x86_64, linux-aarch64, windows-x86_64, windows-aarch64]
+        target: [darwin-x86_64, linux-x86_64, linux-aarch64, windows-x86_64, windows-aarch64]
         include:
-          - runner: macos-15
-            target: darwin-aarch64
           - runner: macos-15-intel
             target: darwin-x86_64
           - runner: ubuntu-24.04
@@ -120,6 +118,10 @@ jobs:
             target: windows-x86_64
           - runner: windows-11-arm
             target: windows-aarch64
+          - runner: macos-15
+            target: darwin-aarch64
+            source_version: '1.6.2-alpha.2'
+            second_source_version: '1.6.2'
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v6
@@ -143,6 +145,7 @@ jobs:
           name: desktop-legacy-${{ inputs.channel || 'alpha' }}
           path: dist/legacy-offer
       - name: Verify the old installer and replace an isolated v1 installation
+        id: verify_first
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           LEGACY_TARGET: ${{ matrix.target }}
@@ -159,9 +162,41 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ job.status == 'success' && format('legacy-native-{0}-{1}', matrix.source_version, matrix.target) || format('legacy-failure-{0}-{1}-{2}', matrix.source_version, matrix.target, github.run_attempt) }}
+          name: ${{ steps.verify_first.outcome == 'success' && format('legacy-native-{0}-{1}', matrix.source_version, matrix.target) || format('legacy-failure-{0}-{1}-{2}', matrix.source_version, matrix.target, github.run_attempt) }}
           path: dist/legacy-native
           if-no-files-found: error
+          overwrite: ${{ matrix.target == 'darwin-aarch64' && steps.verify_first.outcome == 'success' }}
+      - name: Check out the second macOS ARM64 legacy source
+        id: checkout_second
+        if: ${{ !cancelled() && matrix.second_source_version && (steps.verify_first.outcome == 'success' || steps.verify_first.outcome == 'failure') }}
+        uses: actions/checkout@v6
+        with:
+          ref: c6483d73c7a0234be68571fdb5fa3d38a17c4871
+          path: v1-second-source
+          persist-credentials: false
+      - name: Verify the second macOS ARM64 upgrade in isolation
+        id: verify_second
+        if: ${{ !cancelled() && steps.checkout_second.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          LEGACY_TARGET: ${{ matrix.target }}
+          LEGACY_SOURCE_VERSION: ${{ matrix.second_source_version }}
+          LEGACY_CHANNEL: ${{ inputs.channel || 'alpha' }}
+        shell: bash
+        run: |
+          args=()
+          if [[ "$LEGACY_CHANNEL" != "alpha" ]]; then
+            args+=(--channel "$LEGACY_CHANNEL")
+          fi
+          python e2e/packaging/legacy-alpha-native.py --target "$LEGACY_TARGET" --source-version "$LEGACY_SOURCE_VERSION" \
+            --legacy-source v1-second-source --offer dist/legacy-offer --output dist/legacy-native-second "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && (steps.verify_second.outcome == 'success' || steps.verify_second.outcome == 'failure') }}
+        with:
+          name: ${{ steps.verify_second.outcome == 'success' && format('legacy-native-{0}-{1}', matrix.second_source_version, matrix.target) || format('legacy-failure-{0}-{1}-{2}', matrix.second_source_version, matrix.target, github.run_attempt) }}
+          path: dist/legacy-native-second
+          if-no-files-found: error
+          overwrite: ${{ steps.verify_second.outcome == 'success' }}
   stage:
     needs: [sign, native]
     if: inputs.stage

@@ -58,6 +58,10 @@ jobs:
         run: python3 e2e/packaging/signing_policy.py
       - name: Actual gh process and isolated HTTP Release service
         run: python3 e2e/packaging/github_release.py
+      - name: Release transport process acceptance
+        run: |
+          python3 -m pip install -r tools/release/requirements.txt
+          python3 e2e/packaging/publication.py
       - name: Legacy Desktop alpha and stable offer preparation and staging unit tests
         run: python3 -m unittest e2e/release/legacy_desktop_offer_test.py
       - name: Independent Desktop and CLI package dispatch
@@ -70,6 +74,7 @@ jobs:
             .cache/github-release-e2e/
             .cache/signing-policy-e2e/
             .cache/product-dispatch-e2e/
+            .cache/publication-e2e/
           include-hidden-files: true
           if-no-files-found: error
   native:
@@ -121,7 +126,6 @@ jobs:
             .cache/package-e2e/
             .cache/channel-e2e/
             .cache/update-e2e/
-            .cache/publication-e2e/
             .cache/desktop-test-package-e2e/
           include-hidden-files: true
           if-no-files-found: warn
@@ -152,14 +156,6 @@ jobs:
         env:
           CGO_ENABLED: '0'
         run: PATH="/tmp:$PATH" python3 e2e/packaging/run.py --format deb --format rpm --format archlinux --lifecycle
-      - name: Release transport process acceptance
-        if: matrix.target == 'linux-amd64'
-        run: |
-          apt-get update
-          apt-get install -y python3-venv
-          python3 -m venv /tmp/unic-release-tools
-          /tmp/unic-release-tools/bin/pip install -r tools/release/requirements.txt
-          /tmp/unic-release-tools/bin/python e2e/packaging/publication.py
       - name: Signed update and native SDK installation acceptance
         run: python3 e2e/packaging/updates.py
       - uses: actions/upload-artifact@v4
@@ -169,6 +165,5 @@ jobs:
           path: |
             .cache/package-e2e/
             .cache/update-e2e/
-            .cache/publication-e2e/
           include-hidden-files: true
           if-no-files-found: warn

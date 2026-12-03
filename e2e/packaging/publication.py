@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
-from urllib.parse import unquote, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 ROOT = Path(__file__).resolve().parents[2]
 p = argparse.ArgumentParser()
@@ -34,6 +34,7 @@ report["source_files"] = {
     str(f.relative_to(ROOT)): hashlib.sha256(f.read_bytes()).hexdigest()
     for f in [
         ROOT / "tools/release/desktop_release.py",
+        ROOT / "tools/release/github_desktop.py",
         ROOT / "tools/release/requirements.txt",
         Path(__file__),
     ]
@@ -56,7 +57,11 @@ try:
                 "source_clean": True,
                 "targets": release.TARGETS,
                 "packages": [
-                    {"name": name, "version": "2.0.0-build.1"}
+                    {
+                        "name": name,
+                        "version": "2.0.0-build.1",
+                        "file": name.rsplit("/", 1)[-1] + ".tgz",
+                    }
                     for name in [
                         *(release.package.cli.package_name(t) for t in release.TARGETS),
                         "@uniclipboard/cli",
@@ -109,6 +114,28 @@ try:
         channel_build = None
         contract = "product-version-build-v1"
         inject = None
+        github_prefix = "/repos/UniClipboard/UniClipboard"
+        github_tag, github_page, github_assets = None, {}, {}
+        simultaneous_delivery = False
+        github_upload = threading.Event()
+        r2_upload = threading.Event()
+        reject_github_attachment = None
+
+        def object_key(path):
+            return (
+                path.removeprefix("/uniclipboard-releases/")
+                .removeprefix("/bucket/")
+                .lstrip("/")
+            )
+
+        def asset_record(asset_id):
+            name, data = github_assets[asset_id]
+            return {
+                "id": asset_id,
+                "name": name,
+                "size": len(data),
+                "digest": "sha256:" + hashlib.sha256(data).hexdigest(),
+            }
 
         class Server(BaseHTTPRequestHandler):
             def log_message(self, *args):
@@ -131,6 +158,24 @@ try:
 
             def do_GET(self):
                 path = unquote(urlparse(self.path).path)
+                if path.startswith(github_prefix):
+                    path = path.removeprefix(github_prefix)
+                    if path.startswith("/git/ref/tags/") and github_tag:
+                        return self.send(
+                            200, {"object": {"type": "commit", "sha": github_tag}}
+                        )
+                    if path == "/releases":
+                        return self.send(200, [github_page] if github_page else [])
+                    if path == "/releases/1/assets":
+                        return self.send(200, [asset_record(i) for i in github_assets])
+                    if path.startswith("/releases/assets/"):
+                        asset_id = int(path.rsplit("/", 1)[-1])
+                        return self.send(
+                            200, github_assets[asset_id][1], "application/octet-stream"
+                        )
+                    if path == "/releases/1":
+                        return self.send(200, github_page)
+                    return self.send(404, {"message": "Not Found"})
                 if path.startswith("/api/") and not self.access():
                     return self.send(403, {})
                 if path in ("/api/contract", "/contract"):
@@ -160,11 +205,7 @@ try:
                             for k in ["product", "version", "buildNumber", "artifacts"]
                         },
                     )
-                key = (
-                    path.removeprefix("/bucket/")
-                    if path.startswith("/bucket/")
-                    else path.lstrip("/")
-                )
+                key = object_key(path)
                 if key not in objects:
                     return self.send(
                         404, b"<Error><Code>NoSuchKey</Code></Error>", "application/xml"
@@ -177,8 +218,16 @@ try:
                     "AWS4-HMAC-SHA256 "
                 )
                 assert self.headers.get("If-None-Match") == "*"
-                key = unquote(urlparse(self.path).path).removeprefix("/bucket/")
+                key = object_key(unquote(urlparse(self.path).path))
                 body = self.rfile.read(int(self.headers["Content-Length"]))
+                if simultaneous_delivery:
+                    r2_upload.set()
+                    if not github_upload.wait(10):
+                        return self.send(
+                            400,
+                            b"<Error><Code>GitHubUploadDidNotOverlap</Code></Error>",
+                            "application/xml",
+                        )
                 if inject == key:
                     objects[key] = b"racing-conflict"
                     inject = None
@@ -193,7 +242,43 @@ try:
                 return self.send(200, b"", "application/xml")
 
             def do_POST(self):
-                global revision
+                global github_tag, revision
+                url = urlparse(self.path)
+                if url.path.startswith(github_prefix):
+                    path = url.path.removeprefix(github_prefix)
+                    body = self.rfile.read(int(self.headers["Content-Length"]))
+                    if path == "/git/refs":
+                        github_tag = json.loads(body)["sha"]
+                        return self.send(
+                            201, {"object": {"type": "commit", "sha": github_tag}}
+                        )
+                    if path == "/releases":
+                        github_page.update(
+                            json.loads(body), id=1, html_url="http://127.0.0.1/fixture"
+                        )
+                        return self.send(201, github_page)
+                    if path == "/releases/1/assets":
+                        name = parse_qs(url.query)["name"][0]
+                        if simultaneous_delivery:
+                            github_upload.set()
+                            if not r2_upload.wait(10):
+                                return self.send(
+                                    400, {"message": "R2 upload did not overlap"}
+                                )
+                        if name == reject_github_attachment:
+                            return self.send(
+                                422, {"message": "Injected attachment failure"}
+                            )
+                        if any(
+                            existing == name for existing, _ in github_assets.values()
+                        ):
+                            return self.send(
+                                422, {"message": "Cannot overwrite attachment"}
+                            )
+                        asset_id = len(github_assets) + 1
+                        github_assets[asset_id] = name, body
+                        return self.send(201, asset_record(asset_id))
+                    return self.send(404, {"message": "Not Found"})
                 if not self.access():
                     return self.send(403, {})
                 data = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -218,6 +303,14 @@ try:
                     return self.send(200, {"data": {"internalRevision": revision}})
                 return self.send(404, {})
 
+            def do_PATCH(self):
+                if self.path != github_prefix + "/releases/1":
+                    return self.send(404, {"message": "Not Found"})
+                github_page.update(
+                    json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                )
+                return self.send(200, github_page)
+
         server = ThreadingHTTPServer(("127.0.0.1", 0), Server)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{server.server_port}"
@@ -228,12 +321,16 @@ try:
             AWS_EC2_METADATA_DISABLED="true",
             CF_ACCESS_CLIENT_ID="fixture-id",
             CF_ACCESS_CLIENT_SECRET="fixture-secret",
+            R2_ENDPOINT=base,
+            RELEASE_ADMIN=base,
+            GH_TOKEN="fixture-only",
+            GH_ENTERPRISE_TOKEN="fixture-only",
         )
         tool = ROOT / "tools/release/desktop_release.py"
 
-        def run(args, passed=True, error=None):
+        def run(args, passed=True, error=None, script=tool):
             r = subprocess.run(
-                [sys.executable, str(tool), *map(str, args)],
+                [sys.executable, str(script), *map(str, args)],
                 cwd=ROOT,
                 env=env,
                 text=True,
@@ -441,6 +538,103 @@ try:
             and release.package.cli.read_json(publication)["status"] == "failed"
         )
         report["checks"].append("racing conditional writer cannot overwrite an object")
+
+        objects.clear()
+        writes.clear()
+        source = temp / "source"
+        changelogs = source / "release/changelogs/desktop"
+        changelogs.mkdir(parents=True)
+        (source / ".source-commit").write_text(catalogue_json["source_sha"] + "\n")
+        for suffix, note in [
+            ("", "Parallel release fixture."),
+            (".zh", "并行发布夹具。"),
+        ]:
+            (changelogs / f"v2.0.0-build.1{suffix}.md").write_text(
+                f"## v2.0.0-build.1 (desktop) - 2026-11-13\n\n### Fixes\n\n- {note}\n",
+                encoding="utf-8",
+            )
+        catalogue_json["published_at"] = "2026-11-13T00:00:00Z"
+        release.save(manifest, catalogue_json)
+        github_tool = ROOT / "tools/release/github_desktop.py"
+        github_args = [
+            f"--manifest={manifest}",
+            f"--cli-manifest={cli_path}",
+            f"--source-root={source}",
+            f"--output={temp / 'github'}",
+            "--fixture",
+            f"--api-base={base}",
+        ]
+
+        def github(operation, receipt_option, error=None):
+            run(
+                [operation, *github_args, receipt_option, publication],
+                passed=error is None,
+                error=error,
+                script=github_tool,
+            )
+
+        github_tag = "b" * 40
+        github(
+            "draft",
+            "--publish-origin",
+            error="Desktop tag source conflict",
+        )
+        assert not writes and not registrations and not github_page
+        github_tag = None
+
+        simultaneous_delivery = True
+        reject_github_attachment = "darwin-amd64.dmg"
+        github("draft", "--publish-origin", error="GitHub request failed")
+        assert github_upload.is_set() and r2_upload.is_set()
+        assert github_page["draft"] and len(registrations) == 1
+        assert release.package.cli.read_json(publication)["status"] == "available"
+        objects_after_upload = dict(objects)
+        assets_after_upload = dict(github_assets)
+        github(
+            "publish",
+            "--publication",
+            error="complete draft staging is required",
+        )
+        assert github_page["draft"]
+        report["checks"].append(
+            "GitHub uploads and R2 writes overlap, with a failed GitHub attachment blocking the public page"
+        )
+
+        simultaneous_delivery = False
+        reject_github_attachment = None
+        github("draft", "--publish-origin")
+        assert len(github_assets) == 33 and github_page["draft"]
+        assert all(
+            github_assets[id_] == asset for id_, asset in assets_after_upload.items()
+        )
+        assert objects == objects_after_upload and len(registrations) == 1
+        rendered_notes = release.package.cli.read_json(
+            temp / "github/desktop-notes.json"
+        )
+        assert registrations[0]["notes"] == rendered_notes
+        report["checks"].append(
+            "retry reuses the exact origin objects, restores missing GitHub attachments and shares the same notes"
+        )
+
+        contract = "legacy"
+        github("draft", "--publish-origin", error="numbered product builds")
+        assert github_page["draft"] and objects == objects_after_upload
+        assert release.package.cli.read_json(publication)["status"] == "failed"
+        github(
+            "publish",
+            "--publication",
+            error="Release availability/promotion receipt mismatch",
+        )
+        assert github_page["draft"]
+        contract = "product-version-build-v1"
+        github("draft", "--publish-origin")
+        github("publish", "--publication")
+        assert not github_page["draft"] and github_page["prerelease"]
+        assert objects == objects_after_upload and len(registrations) == 1
+        report["checks"].append(
+            "failed origin blocks a finished draft until both delivery proofs pass on retry"
+        )
+
         server.shutdown()
         server.server_close()
         report["status"] = "passed"

@@ -73,8 +73,8 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 				ActionKey: actionKey,
 				RequestID: "cue-" + hex.EncodeToString(b[:]),
 			})
-			if err == nil && res.Triggered && res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == "open_url" {
-				_ = OpenExternalURL(res.Result.Effect.URL)
+			if err == nil && res.Triggered && res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == "open" {
+				_ = ExecuteOpenEffect(res.Result.Effect.Target, res.Result.Effect.Value)
 			}
 			cancel()
 			quitWindow()

@@ -10,7 +10,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
-	"github.com/uniclipboard/unic/internal/plugins/builtinopenurl"
+	"github.com/uniclipboard/unic/internal/plugins/builtinopen"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -94,18 +94,18 @@ func TestActionCueAndOpenURLStaticValidation(t *testing.T) {
 			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
 			PostActions: []string{plugin.ActionPostNone},
 		},
-		"open_url rejects copy post action": {
-			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpenURL,
+		"open rejects copy post action": {
+			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpen,
 			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
 			PostActions: []string{plugin.ActionPostCopy},
 		},
-		"open_url rejects present post action": {
-			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpenURL,
+		"open rejects present post action": {
+			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpen,
 			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
 			PostActions: []string{plugin.ActionPostPresent},
 		},
-		"open_url rejects select post action": {
-			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpenURL,
+		"open rejects select post action": {
+			ID: "a", Title: "A", Accepts: []string{"text"}, Effect: plugin.ActionEffectOpen,
 			Placements:  []string{plugin.ActionPlacementHistoryItemMenu},
 			PostActions: []string{plugin.ActionPostSelect},
 		},
@@ -123,38 +123,38 @@ func TestActionCueAndOpenURLStaticValidation(t *testing.T) {
 		})
 	}
 
-	// Reserved builtin.openurl cannot be registered without Builtin=true.
+	// Reserved builtin.open cannot be registered without Builtin=true.
 	_, err := engine.New(ctx, engine.Options{
 		DataDir: t.TempDir(),
-		Plugins: []engine.PluginInstance{{Plugin: builtinopenurl.New()}},
+		Plugins: []engine.PluginInstance{{Plugin: builtinopen.New()}},
 	})
 	if err == nil {
-		t.Fatal("expected error registering builtin.openurl without Builtin=true")
+		t.Fatal("expected error registering builtin.open without Builtin=true")
 	}
 
-	// open_url with omitted post_actions defaults to ["none"].
+	// open with omitted post_actions defaults to ["none"].
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: t.TempDir(),
 		Plugins: []engine.PluginInstance{makeActor(plugin.ActionSpec{
 			ID: "open", Title: "Open", Icon: "link", Accepts: []string{"text"},
-			Effect:     plugin.ActionEffectOpenURL,
+			Effect:     plugin.ActionEffectOpen,
 			Placements: []string{plugin.ActionPlacementHistoryItemMenu},
 		})},
 	})
 	if err != nil {
-		t.Fatalf("valid open_url with omitted post_actions failed: %v", err)
+		t.Fatalf("valid open with omitted post_actions failed: %v", err)
 	}
 	defer func() { _ = e.Close(ctx) }()
 	if err := e.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
 	list, err := e.ListActions(ctx)
-	if err != nil || len(list) != 1 || list[0].Effect != plugin.ActionEffectOpenURL || !slices.Equal(list[0].PostActions, []string{plugin.ActionPostNone}) {
+	if err != nil || len(list) != 1 || list[0].Effect != plugin.ActionEffectOpen || !slices.Equal(list[0].PostActions, []string{plugin.ActionPostNone}) {
 		t.Fatalf("unexpected ListActions: %+v, err=%v", list, err)
 	}
 }
 
-func TestBuiltinOpenURLAndOpenURLEdgeCases(t *testing.T) {
+func TestBuiltinOpenAndOpenEffectEdgeCases(t *testing.T) {
 	ctx := context.Background()
 	var customMode atomic.Int32 // 0=valid, 1=javascript, 2=double call, 3=wrong method SetText, 4=no call
 	custom := &cueTestActor{
@@ -167,21 +167,21 @@ func TestBuiltinOpenURLAndOpenURLEdgeCases(t *testing.T) {
 				ID:         "go",
 				Title:      "Go",
 				Accepts:    []string{"text"},
-				Effect:     plugin.ActionEffectOpenURL,
+				Effect:     plugin.ActionEffectOpen,
 				Placements: []string{plugin.ActionPlacementHistoryItemMenu},
 			}},
 		},
 		run: func(_ context.Context, ac plugin.ActionContext) error {
 			switch customMode.Load() {
 			case 0:
-				return ac.OpenURL("https://example.com/ok")
+				return ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "https://example.com/ok"})
 			case 1:
-				return ac.OpenURL("javascript:alert(1)")
+				return ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "javascript:alert(1)"})
 			case 2:
-				if err := ac.OpenURL("https://example.com/one"); err != nil {
+				if err := ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "https://example.com/one"}); err != nil {
 					return err
 				}
-				return ac.OpenURL("https://example.com/two")
+				return ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "https://example.com/two"})
 			case 3:
 				return ac.SetText("wrong")
 			default:
@@ -193,7 +193,7 @@ func TestBuiltinOpenURLAndOpenURLEdgeCases(t *testing.T) {
 	e, err := engine.New(ctx, engine.Options{
 		DataDir: t.TempDir(),
 		Plugins: []engine.PluginInstance{
-			{Plugin: builtinopenurl.New(), Builtin: true},
+			{Plugin: builtinopen.New(), Builtin: true},
 			{Plugin: custom},
 		},
 	})
@@ -221,19 +221,19 @@ func TestBuiltinOpenURLAndOpenURLEdgeCases(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Run builtin.openurl/open -> returns Effect without creating a new history item.
+	// Run builtin.open/url -> returns Effect without creating a new history item.
 	res, err := e.RunAction(ctx, engine.RunActionRequest{
 		RequestID: "open-1",
-		Key:       builtinopenurl.ActionKey,
+		Key:       builtinopen.ActionKeyURL,
 		HistoryID: sub.HistoryID,
 	})
 	if err != nil {
-		t.Fatalf("builtin.openurl RunAction failed: %v", err)
+		t.Fatalf("builtin.open RunAction failed: %v", err)
 	}
 	if res.HistoryID != "" || res.ItemID != "" {
-		t.Fatalf("open_url must not create history item, got HistoryID=%q ItemID=%q", res.HistoryID, res.ItemID)
+		t.Fatalf("open must not create history item, got HistoryID=%q ItemID=%q", res.HistoryID, res.ItemID)
 	}
-	if res.Effect == nil || res.Effect.Kind != plugin.ActionEffectOpenURL || res.Effect.URL != "https://uniclipboard.app/docs" {
+	if res.Effect == nil || res.Effect.Kind != plugin.ActionEffectOpen || res.Effect.Target != plugin.OpenEffectTargetURI || res.Effect.Value != "https://uniclipboard.app/docs" {
 		t.Fatalf("unexpected effect: %+v", res.Effect)
 	}
 
@@ -246,14 +246,14 @@ func TestBuiltinOpenURLAndOpenURLEdgeCases(t *testing.T) {
 	// Verify idempotency returns the same Effect on retry.
 	resRetry, err := e.RunAction(ctx, engine.RunActionRequest{
 		RequestID: "open-1",
-		Key:       builtinopenurl.ActionKey,
+		Key:       builtinopen.ActionKeyURL,
 		HistoryID: sub.HistoryID,
 	})
-	if err != nil || resRetry.Effect == nil || resRetry.Effect.URL != "https://uniclipboard.app/docs" {
+	if err != nil || resRetry.Effect == nil || resRetry.Effect.Value != "https://uniclipboard.app/docs" {
 		t.Fatalf("idempotent retry mismatch: %+v, err=%v", resRetry, err)
 	}
 
-	// Verify invalid open_url behaviors all fail cleanly.
+	// Verify invalid open behaviors all fail cleanly.
 	for mode, reqID := range map[int32]engine.RequestID{1: "bad-js", 2: "bad-dup", 3: "bad-settext", 4: "bad-nocall"} {
 		customMode.Store(mode)
 		if _, err := e.RunAction(ctx, engine.RunActionRequest{
@@ -281,7 +281,7 @@ func TestCueZeroWakeMatchingOrderingCapAndSecurityDrop(t *testing.T) {
 						ID:          actionID,
 						Title:       title,
 						Accepts:     []string{"text"},
-						Effect:      plugin.ActionEffectOpenURL,
+						Effect:      plugin.ActionEffectOpen,
 						Placements:  []string{plugin.ActionPlacementCue},
 						PostActions: []string{plugin.ActionPostNone},
 						Cue:         &plugin.ActionCueSpec{Origins: origins, RequiredTags: tags, Priority: prio},
@@ -289,7 +289,7 @@ func TestCueZeroWakeMatchingOrderingCapAndSecurityDrop(t *testing.T) {
 				},
 				run: func(_ context.Context, ac plugin.ActionContext) error {
 					invoked.Add(1)
-					return ac.OpenURL("https://example.com")
+					return ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "https://example.com"})
 				},
 			},
 		}
@@ -404,7 +404,7 @@ return {
       title = "Open Lua Link",
       icon = "globe",
       accepts = { "text" },
-      effect = "open_url",
+      effect = "open",
       placements = { "cue", "history.item_menu" },
       cue = { origins = { "explicit" }, priority = 42 },
     }
@@ -413,7 +413,7 @@ return {
   start = function() end,
   close = function() end,
   run_action = function(ctx)
-    ctx:open_url("https://lua.example.com/" .. ctx.item.text)
+    ctx:open("uri", "https://lua.example.com/" .. ctx.item.text)
   end,
 }
 `
@@ -452,7 +452,7 @@ return {
 	if err != nil {
 		t.Fatalf("Lua open_url failed: %v", err)
 	}
-	if res.HistoryID != "" || res.Effect == nil || res.Effect.URL != "https://lua.example.com/hello" {
-		t.Fatalf("unexpected Lua open_url result: %+v", res)
+	if res.HistoryID != "" || res.Effect == nil || res.Effect.Target != plugin.OpenEffectTargetURI || res.Effect.Value != "https://lua.example.com/hello" {
+		t.Fatalf("unexpected Lua open result: %+v", res)
 	}
 }

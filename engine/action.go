@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -36,11 +37,13 @@ type ActionInfo struct {
 }
 
 // ActionEffect carries a bounded host-executed intent returned by RunAction
-// (such as "open_url"). It is returned only in the synchronous response to the
-// triggering caller and never written to events, logs, or telemetry.
+// (such as "open" with Target "uri" | "file" | "reveal"). It is returned only
+// in the synchronous response to the triggering caller and never written to
+// events, logs, or telemetry.
 type ActionEffect struct {
-	Kind string `json:"kind"`
-	URL  string `json:"url,omitempty"`
+	Kind   string `json:"kind"`
+	Target string `json:"target,omitempty"` // uri | file | reveal
+	Value  string `json:"value,omitempty"`  // validated URI or resolved absolute local path
 }
 
 func cloneActionEffect(e *ActionEffect) *ActionEffect {
@@ -140,16 +143,16 @@ type actionRun struct {
 }
 
 type actionContext struct {
-	mu     sync.Mutex
-	active bool
-	key    string
-	effect string
-	item   pipelineItem
-	text   *string
-	url    *string
-	fault  *Error
-	parts  []plugin.ActionPart
-	open   func(context.Context, int) (io.ReadCloser, error)
+	mu         sync.Mutex
+	active     bool
+	key        string
+	effect     string
+	item       pipelineItem
+	text       *string
+	openTarget *plugin.OpenTarget
+	fault      *Error
+	parts      []plugin.ActionPart
+	open       func(context.Context, int) (io.ReadCloser, error)
 }
 
 func (c *actionContext) Parts() []plugin.ActionPart {
@@ -176,7 +179,7 @@ func (c *actionContext) Item() pipelineItem {
 }
 
 // SetText supplies the one commit_text result. A second call, calling on an
-// open_url action, bad UTF-8 or an empty or oversized text fails the whole run.
+// open action, bad UTF-8 or an empty or oversized text fails the whole run.
 func (c *actionContext) SetText(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -187,7 +190,7 @@ func (c *actionContext) SetText(text string) error {
 		return c.fault
 	case c.effect != plugin.ActionEffectCommitText:
 		c.fault = newErr(CodeInvalidArgument, "this action does not return text")
-	case c.text != nil || c.url != nil:
+	case c.text != nil || c.openTarget != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case text == "" || !utf8.ValidString(text):
 		c.fault = newErr(CodeInvalidArgument, "the result must be non-empty UTF-8 text")
@@ -201,9 +204,9 @@ func (c *actionContext) SetText(text string) error {
 	return nil
 }
 
-// OpenURL supplies the one open_url host intent. A second call, calling on a
-// commit_text action, or an invalid/non-HTTP(S) URL fails the whole run.
-func (c *actionContext) OpenURL(raw string) error {
+// Open supplies the one open host intent (URI, safe item file, or reveal).
+// A second call, calling on a commit_text action, or an invalid target fails the whole run.
+func (c *actionContext) Open(target plugin.OpenTarget) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
@@ -211,17 +214,18 @@ func (c *actionContext) OpenURL(raw string) error {
 		return newErr(CodeResourceExpired, "the action has ended")
 	case c.fault != nil:
 		return c.fault
-	case c.effect != plugin.ActionEffectOpenURL:
-		c.fault = newErr(CodeInvalidArgument, "this action does not return an open_url intent")
-	case c.text != nil || c.url != nil:
+	case c.effect != plugin.ActionEffectOpen:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return an open intent")
+	case c.text != nil || c.openTarget != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
-	case plugin.ValidateOpenURL(raw) != nil:
-		c.fault = newErr(CodeInvalidArgument, "the result must be a valid http or https URL")
+	case plugin.ValidateOpenTarget(target) != nil:
+		c.fault = newErr(CodeInvalidArgument, "the open target is invalid or not permitted")
 	}
 	if c.fault != nil {
 		return c.fault
 	}
-	c.url = &raw
+	cp := target
+	c.openTarget = &cp
 	return nil
 }
 
@@ -474,7 +478,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 	stopSource()
 	ac.mu.Lock()
 	ac.active = false
-	text, urlVal, fault := ac.text, ac.url, ac.fault
+	text, openTarget, fault := ac.text, ac.openTarget, ac.fault
 	ac.mu.Unlock()
 	var remoteError *rpc.Error
 	timedOut := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &remoteError) && remoteError.Code == rpc.CodeTimeout)
@@ -493,11 +497,15 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 		}
 		return nil, nil, newErr(CodeInternal, "the action failed") // its message may carry content
 	}
-	if effect == plugin.ActionEffectOpenURL {
-		if urlVal == nil || plugin.ValidateOpenURL(*urlVal) != nil {
-			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid URL")
+	if effect == plugin.ActionEffectOpen {
+		if openTarget == nil || plugin.ValidateOpenTarget(*openTarget) != nil {
+			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid open target")
 		}
-		return nil, &ActionEffect{Kind: plugin.ActionEffectOpenURL, URL: *urlVal}, nil
+		resolved, rerr := resolveOpenActionEffect(*openTarget, src)
+		if rerr != nil {
+			return nil, nil, rerr
+		}
+		return nil, resolved, nil
 	}
 	if text == nil {
 		return nil, nil, newErr(CodeInvalidArgument, "the action produced no result")
@@ -565,3 +573,80 @@ func (r *actionReader) Read(b []byte) (int, error) {
 }
 
 func (r *actionReader) Close() error { r.once.Do(func() { r.err = r.close() }); return r.err }
+
+func resolveOpenActionEffect(target plugin.OpenTarget, src *contentObj) (*ActionEffect, *Error) {
+	switch target.Kind {
+	case plugin.OpenTargetURI:
+		if plugin.ValidateOpenURI(target.Value) != nil {
+			return nil, newErr(CodeInvalidArgument, "the open URI is invalid or not permitted")
+		}
+		return &ActionEffect{
+			Kind:   plugin.ActionEffectOpen,
+			Target: plugin.OpenEffectTargetURI,
+			Value:  target.Value,
+		}, nil
+	case plugin.OpenTargetPathReveal:
+		if plugin.ValidateRevealPath(target.Value) != nil {
+			return nil, newErr(CodeInvalidArgument, "the path to reveal does not exist or is invalid")
+		}
+		return &ActionEffect{
+			Kind:   plugin.ActionEffectOpen,
+			Target: plugin.OpenEffectTargetReveal,
+			Value:  filepath.Clean(target.Value),
+		}, nil
+	case plugin.OpenTargetItemReveal:
+		p := resolveContentOpenPath(src)
+		if p == "" || plugin.ValidateRevealPath(p) != nil {
+			return nil, newErr(CodeUnavailable, "source file or directory is not available on disk")
+		}
+		return &ActionEffect{
+			Kind:   plugin.ActionEffectOpen,
+			Target: plugin.OpenEffectTargetReveal,
+			Value:  filepath.Clean(p),
+		}, nil
+	case plugin.OpenTargetItemFile:
+		p := resolveContentOpenPath(src)
+		if p == "" {
+			return nil, newErr(CodeUnavailable, "source file is not available on disk")
+		}
+		if plugin.ValidateOpenFilePath(p) != nil {
+			return nil, newErr(CodeInvalidArgument, "source file cannot be opened directly")
+		}
+		return &ActionEffect{
+			Kind:   plugin.ActionEffectOpen,
+			Target: plugin.OpenEffectTargetFile,
+			Value:  filepath.Clean(p),
+		}, nil
+	default:
+		return nil, newErr(CodeInvalidArgument, "unknown open target kind")
+	}
+}
+
+func resolveContentOpenPath(src *contentObj) string {
+	if src == nil {
+		return ""
+	}
+	src.treeMu.Lock()
+	var treePath string
+	if len(src.treePaths) > 0 {
+		treePath = src.treePaths[0]
+	}
+	src.treeMu.Unlock()
+	if treePath != "" && filepath.IsAbs(treePath) {
+		return treePath
+	}
+	for _, p := range src.parts {
+		if len(p.treeRoots) > 0 && filepath.IsAbs(p.treeRoots[0]) {
+			return p.treeRoots[0]
+		}
+		if p.path != "" && filepath.IsAbs(p.path) {
+			return p.path
+		}
+		if ps, ok := p.src.(PersistentFileSource); ok {
+			if ref := ps.PersistentRef(); ref != "" && filepath.IsAbs(ref) {
+				return ref
+			}
+		}
+	}
+	return ""
+}

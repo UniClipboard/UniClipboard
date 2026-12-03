@@ -5,6 +5,7 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
@@ -61,28 +62,32 @@ func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
 	}
 }
 
-func TestOpenExternalURLValidation(t *testing.T) {
-	var opened string
-	restore := SetOpenURLForTest(func(u string) error {
-		opened = u
+func TestExecuteOpenEffectValidation(t *testing.T) {
+	var gotTarget, gotValue string
+	restore := SetOpenEffectForTest(func(target, val string) error {
+		gotTarget, gotValue = target, val
 		return nil
 	})
 	defer restore()
 
-	if err := OpenExternalURL("https://uniclipboard.app/docs"); err != nil {
+	if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, "https://uniclipboard.app/docs"); err != nil {
 		t.Fatalf("valid https rejected: %v", err)
 	}
-	if opened != "https://uniclipboard.app/docs" {
-		t.Fatalf("opened = %q", opened)
+	if gotTarget != "uri" || gotValue != "https://uniclipboard.app/docs" {
+		t.Fatalf("got = (%q, %q)", gotTarget, gotValue)
+	}
+
+	if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, "vscode://file/tmp/a.go"); err != nil {
+		t.Fatalf("valid allowlisted app scheme rejected: %v", err)
 	}
 
 	for _, bad := range []string{"", "javascript:alert(1)", "file:///etc/passwd", "ftp://example.com", "https://example.com/a\nb"} {
-		opened = ""
-		if err := OpenExternalURL(bad); err == nil {
+		gotValue = ""
+		if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, bad); err == nil {
 			t.Errorf("expected error for %q", bad)
 		}
-		if opened != "" {
-			t.Errorf("opener invoked for invalid URL %q", bad)
+		if gotValue != "" {
+			t.Errorf("opener invoked for invalid URI %q", bad)
 		}
 	}
 }

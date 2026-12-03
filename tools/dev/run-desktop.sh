@@ -107,7 +107,7 @@ tray_pids() {
 	if [ -n "$split" ]; then
 		pgrep -f "$tray --mode" 2>/dev/null || true
 	else
-		pgrep -f "$desktop --role tray --mode" 2>/dev/null || true
+		pgrep -f "$desktop --role helper --mode" 2>/dev/null || true
 	fi
 }
 tray_running() { [ -n "$(tray_pids)" ]; }
@@ -253,7 +253,8 @@ start_logs() {
 		cd "$home" || exit 1
 		exec tail -n 0 -F \
 			desktop-daemon.log \
-			desktop-runtime/tray.log \
+			desktop-runtime/helper.log \
+			desktop-runtime/cue.log \
 			desktop-runtime/gui.log \
 			desktop-runtime/quick-panel.log
 	) &

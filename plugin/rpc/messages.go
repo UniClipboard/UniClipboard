@@ -451,7 +451,8 @@ type ActionResult struct {
 	Generation U64         `json:"generation"`
 	Effect     string      `json:"effect,omitempty"`
 	Text       *StreamDesc `json:"text,omitempty"`
-	URL        string      `json:"url,omitempty"`
+	OpenKind   string      `json:"open_kind,omitempty"`
+	OpenValue  string      `json:"open_value,omitempty"`
 }
 
 const (

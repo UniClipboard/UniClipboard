@@ -19,6 +19,7 @@ const MaxRules = 16
 const MaxPatternBytes = 1024
 
 var linkPattern = regexp.MustCompile(`(?i)https?://[^\s<>"]+`)
+var appLinkPattern = regexp.MustCompile(`(?i)\b(?:vscode|vscode-insiders|cursor|obsidian|notion|figma|linear|slack|discord|tg|zoommtg|raycast|iterm2|warp|zed|weixin)://[^\s<>"]+`)
 
 // Rule adds Tag when Pattern matches the text preview.
 type Rule struct {
@@ -142,6 +143,11 @@ func (p *Plugin) Process(ctx context.Context, c plugin.ProcessContext) error {
 	}
 	if linkPattern.MatchString(text) {
 		if err := c.AddTag(plugin.TagLink); err != nil {
+			return err
+		}
+	}
+	if appLinkPattern.MatchString(text) {
+		if err := c.AddTag(plugin.TagAppLink); err != nil {
 			return err
 		}
 	}

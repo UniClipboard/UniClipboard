@@ -294,8 +294,8 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 		return invalidPlugin(s.ID, "builtin.preview is reserved")
 	case s.ID == "builtin.security" && !in.Builtin:
 		return invalidPlugin(s.ID, "builtin.security is reserved")
-	case s.ID == "builtin.openurl" && !in.Builtin:
-		return invalidPlugin(s.ID, "builtin.openurl is reserved")
+	case s.ID == "builtin.open" && !in.Builtin:
+		return invalidPlugin(s.ID, "builtin.open is reserved")
 	case s.APIVersion != 1:
 		return invalidPlugin(s.ID, "unsupported API version")
 	case s.Version == "" || len(s.Version) > 64:
@@ -383,18 +383,18 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			return invalidPlugin(s.ID, "invalid action title")
 		case a.Icon != "" && !plugin.ValidActionIcon(a.Icon):
 			return invalidPlugin(s.ID, "invalid action icon")
-		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpenURL:
+		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpen:
 			return invalidPlugin(s.ID, "invalid action effect")
 		case a.TimeoutMS < 0 || a.TimeoutMS > 300000:
 			return invalidPlugin(s.ID, "action timeout is outside 0..300000ms")
-		case len(a.Accepts) == 0 || len(a.Accepts) > 3:
+		case len(a.Accepts) == 0 || len(a.Accepts) > 4:
 			return invalidPlugin(s.ID, "invalid action input types")
 		case len(a.Placements) == 0 || len(a.Placements) > 4:
 			return invalidPlugin(s.ID, "invalid action placements")
 		}
 		seenKinds := map[string]bool{}
 		for _, kind := range a.Accepts {
-			if (kind != "text" && kind != "image" && kind != "files") || seenKinds[kind] {
+			if (kind != "text" && kind != "image" && kind != "files" && kind != "directory") || seenKinds[kind] {
 				return invalidPlugin(s.ID, "invalid or repeated action input type")
 			}
 			seenKinds[kind] = true
@@ -423,9 +423,9 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 				return err
 			}
 		}
-		if effect == plugin.ActionEffectOpenURL {
+		if effect == plugin.ActionEffectOpen {
 			if len(a.PostActions) > 2 {
-				return invalidPlugin(s.ID, "invalid action post actions for open_url")
+				return invalidPlugin(s.ID, "invalid action post actions for open")
 			}
 			seenPost := map[string]bool{}
 			for _, post := range a.PostActions {
@@ -617,7 +617,7 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 	for _, as := range spec.Actions {
 		effect := plugin.EffectiveActionEffect(as.Effect)
 		postActions := slices.Clone(as.PostActions)
-		if effect == plugin.ActionEffectOpenURL && len(postActions) == 0 {
+		if effect == plugin.ActionEffectOpen && len(postActions) == 0 {
 			postActions = []string{plugin.ActionPostNone}
 		}
 		e.actions = append(e.actions, &pipelineAction{
@@ -739,10 +739,10 @@ func (v actionView) OpenPart(ctx context.Context, index int) (io.ReadCloser, err
 	return v.c.OpenPart(ctx, index)
 }
 
-func (v actionView) Action() string         { return v.id }
-func (v actionView) Item() plugin.Item      { return publicItem(v.c.Item()) }
-func (v actionView) SetText(s string) error { return v.c.SetText(s) }
-func (v actionView) OpenURL(s string) error { return v.c.OpenURL(s) }
+func (v actionView) Action() string                 { return v.id }
+func (v actionView) Item() plugin.Item              { return publicItem(v.c.Item()) }
+func (v actionView) SetText(s string) error         { return v.c.SetText(s) }
+func (v actionView) Open(t plugin.OpenTarget) error { return v.c.Open(t) }
 
 // pluginHost serves Notify: short, rate limited, never logged.
 type pluginHost struct {

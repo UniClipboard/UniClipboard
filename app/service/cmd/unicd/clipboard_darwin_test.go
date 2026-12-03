@@ -136,7 +136,7 @@ func TestDarwinOnDemandClipboardEnableNoPreexistingBroadcast(t *testing.T) {
 	}
 
 	actions, err := client.Actions(ctx)
-	if err != nil || len(actions) != 1 || actions[0].Key != "builtin.openurl/open" {
+	if err != nil || len(actions) == 0 || actions[0].PluginID != "builtin.open" {
 		t.Fatalf("unexpected default Actions: %v, %v", actions, err)
 	}
 	res, err = client.ApplyDesktopClipboard(ctx, string(sub.HistoryID), true)

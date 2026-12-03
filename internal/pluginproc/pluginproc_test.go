@@ -196,8 +196,8 @@ func (f *fakeAction) SetText(s string) error {
 	f.text, f.set = s, f.set+1
 	return nil
 }
-func (f *fakeAction) OpenURL(s string) error {
-	f.url, f.urlSet = s, f.urlSet+1
+func (f *fakeAction) Open(t plugin.OpenTarget) error {
+	f.url, f.urlSet = t.Value, f.urlSet+1
 	return nil
 }
 

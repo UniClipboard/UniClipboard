@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"sync"
 	"time"
@@ -177,24 +178,63 @@ func (c *cueCoordinator) handleShortcutPress(cueID string) {
 		if err != nil || !res.Triggered {
 			return
 		}
-		if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpenURL {
-			_ = openHelperExternalURL(res.Result.Effect.URL)
+		if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpen {
+			_ = openHelperEffect(res.Result.Effect.Target, res.Result.Effect.Value)
 		}
 	}()
 }
 
-func openHelperExternalURL(raw string) error {
-	if err := plugin.ValidateOpenURL(raw); err != nil {
-		return err
-	}
-	var cmd *exec.Cmd
-	switch runtime.GOOS {
-	case "darwin":
-		cmd = exec.Command("open", raw)
-	case "windows":
-		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", raw)
+func openHelperEffect(target, value string) error {
+	switch target {
+	case plugin.OpenEffectTargetURI:
+		if err := plugin.ValidateOpenURI(value); err != nil {
+			return err
+		}
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", value)
+		case "windows":
+			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", value)
+		default:
+			cmd = exec.Command("xdg-open", value)
+		}
+		return cmd.Start()
+	case plugin.OpenEffectTargetFile:
+		if err := plugin.ValidateOpenFilePath(value); err != nil {
+			return err
+		}
+		value = filepath.Clean(value)
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", value)
+		case "windows":
+			cmd = exec.Command("rundll32", "shell32.dll,ShellExec_RunDLL", value)
+		default:
+			cmd = exec.Command("xdg-open", value)
+		}
+		return cmd.Start()
+	case plugin.OpenEffectTargetReveal:
+		if err := plugin.ValidateRevealPath(value); err != nil {
+			return err
+		}
+		value = filepath.Clean(value)
+		var cmd *exec.Cmd
+		switch runtime.GOOS {
+		case "darwin":
+			cmd = exec.Command("open", "-R", value)
+		case "windows":
+			cmd = exec.Command("explorer.exe", "/select,"+value)
+		default:
+			dir := value
+			if err := plugin.ValidateOpenFilePath(value); err == nil {
+				dir = filepath.Dir(value)
+			}
+			cmd = exec.Command("xdg-open", dir)
+		}
+		return cmd.Start()
 	default:
-		cmd = exec.Command("xdg-open", raw)
+		return errors.New("unknown open effect target")
 	}
-	return cmd.Start()
 }

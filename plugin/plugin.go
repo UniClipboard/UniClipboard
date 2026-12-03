@@ -7,6 +7,9 @@ import (
 	"context"
 	"io"
 	"net/url"
+	"os"
+	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -124,7 +127,7 @@ const (
 // Action effects declare the bounded result kind produced by RunAction.
 const (
 	ActionEffectCommitText = "commit_text" // default when omitted
-	ActionEffectOpenURL    = "open_url"
+	ActionEffectOpen       = "open"        // unified host-open intent (URI, safe file, or reveal in folder)
 )
 
 // EffectiveActionEffect normalizes an omitted action effect to "commit_text".
@@ -135,8 +138,29 @@ func EffectiveActionEffect(effect string) string {
 	return effect
 }
 
-// MaxOpenURLBytes bounds the URL returned by an open_url action.
-const MaxOpenURLBytes = 8192
+// OpenTargetKind values supplied by a plugin calling ActionContext.Open.
+const (
+	OpenTargetURI        = "uri"         // http(s), mailto, or allowlisted app deep-link URI
+	OpenTargetItemFile   = "item_file"   // open the source history item's own safe non-executable file/image
+	OpenTargetItemReveal = "item_reveal" // reveal the source history item's own file/directory in file manager
+	OpenTargetPathReveal = "path_reveal" // reveal an existing local absolute path extracted from text
+)
+
+// OpenEffectTarget values returned in the resolved Engine ActionEffect for effect="open".
+const (
+	OpenEffectTargetURI    = "uri"    // validated URI to open with OS handler
+	OpenEffectTargetFile   = "file"   // validated existing safe regular file to open with OS default app
+	OpenEffectTargetReveal = "reveal" // validated existing file or directory path to reveal in file manager
+)
+
+// OpenTarget is the host-open intent supplied by an effect="open" Action.
+type OpenTarget struct {
+	Kind  string `json:"kind"`            // uri | item_file | item_reveal | path_reveal
+	Value string `json:"value,omitempty"` // required for uri/path_reveal; must be empty for item_file/item_reveal
+}
+
+// MaxOpenValueBytes bounds the URI or path returned by an open action.
+const MaxOpenValueBytes = 8192
 
 var validActionIcons = []string{
 	"chat", "code", "devices", "edit", "file", "filter", "folder", "globe",
@@ -148,10 +172,22 @@ func ValidActionIcon(name string) bool {
 	return slices.Contains(validActionIcons, name)
 }
 
-// ValidateOpenURL checks that raw is a non-empty, valid UTF-8 HTTP(S) URL
-// within MaxOpenURLBytes without control characters or whitespace.
-func ValidateOpenURL(raw string) error {
-	if raw == "" || len(raw) > MaxOpenURLBytes || !utf8.ValidString(raw) {
+var allowedAppURISchemes = []string{
+	"vscode", "vscode-insiders", "cursor", "obsidian", "notion", "figma",
+	"linear", "slack", "discord", "tg", "zoommtg", "raycast", "iterm2",
+	"warp", "zed", "weixin",
+}
+
+// AllowedAppURIScheme reports whether scheme is a recognized safe desktop app deep-link scheme.
+func AllowedAppURIScheme(scheme string) bool {
+	return slices.Contains(allowedAppURISchemes, strings.ToLower(scheme))
+}
+
+// ValidateOpenURI checks that raw is a non-empty, valid UTF-8 URI within
+// MaxOpenValueBytes without control characters or whitespace, using http(s),
+// mailto, or an allowlisted app deep-link scheme.
+func ValidateOpenURI(raw string) error {
+	if raw == "" || len(raw) > MaxOpenValueBytes || !utf8.ValidString(raw) {
 		return ErrInvalidArgument
 	}
 	for _, r := range raw {
@@ -159,19 +195,99 @@ func ValidateOpenURL(raw string) error {
 			return ErrInvalidArgument
 		}
 	}
-	lower := strings.ToLower(raw)
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
-		return ErrInvalidArgument
-	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return ErrInvalidArgument
 	}
 	scheme := strings.ToLower(u.Scheme)
-	if (scheme != "http" && scheme != "https") || u.Host == "" || u.Hostname() == "" {
+	switch {
+	case scheme == "http" || scheme == "https":
+		if u.Host == "" || u.Hostname() == "" {
+			return ErrInvalidArgument
+		}
+		return nil
+	case scheme == "mailto":
+		addr := strings.TrimSpace(u.Opaque)
+		at := strings.IndexByte(addr, '@')
+		if at <= 0 || at >= len(addr)-1 || strings.ContainsAny(addr, " \t\r\n") {
+			return ErrInvalidArgument
+		}
+		return nil
+	case AllowedAppURIScheme(scheme):
+		if u.Host == "" && u.Opaque == "" && strings.TrimLeft(u.Path, "/") == "" {
+			return ErrInvalidArgument
+		}
+		return nil
+	default:
+		return ErrInvalidArgument
+	}
+}
+
+var blockedOpenFileExts = map[string]struct{}{
+	".exe": {}, ".msi": {}, ".msix": {}, ".bat": {}, ".cmd": {}, ".com": {},
+	".ps1": {}, ".vbs": {}, ".vbe": {}, ".js": {}, ".jse": {}, ".wsf": {},
+	".wsh": {}, ".scr": {}, ".pif": {}, ".cpl": {}, ".reg": {}, ".lnk": {},
+	".inf": {}, ".hta": {}, ".app": {}, ".command": {}, ".dmg": {}, ".pkg": {},
+	".mpkg": {}, ".workflow": {}, ".action": {}, ".sh": {}, ".bash": {},
+	".zsh": {}, ".ksh": {}, ".csh": {}, ".run": {}, ".appimage": {},
+	".deb": {}, ".rpm": {}, ".jar": {}, ".py": {}, ".rb": {}, ".pl": {}, ".php": {},
+}
+
+// ValidateRevealPath checks that raw is a cleanable, existing absolute local path.
+func ValidateRevealPath(raw string) error {
+	if raw == "" || len(raw) > MaxOpenValueBytes || !utf8.ValidString(raw) {
+		return ErrInvalidArgument
+	}
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	if !filepath.IsAbs(raw) {
+		return ErrInvalidArgument
+	}
+	if _, err := os.Stat(filepath.Clean(raw)); err != nil {
 		return ErrInvalidArgument
 	}
 	return nil
+}
+
+// ValidateOpenFilePath checks that raw is an existing absolute local regular
+// file that is not an executable, script, or installer.
+func ValidateOpenFilePath(raw string) error {
+	if err := ValidateRevealPath(raw); err != nil {
+		return err
+	}
+	cleaned := filepath.Clean(raw)
+	info, err := os.Stat(cleaned)
+	if err != nil || !info.Mode().IsRegular() {
+		return ErrInvalidArgument
+	}
+	ext := strings.ToLower(filepath.Ext(cleaned))
+	if _, blocked := blockedOpenFileExts[ext]; blocked {
+		return ErrInvalidArgument
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 != 0 {
+		return ErrInvalidArgument
+	}
+	return nil
+}
+
+// ValidateOpenTarget validates a plugin-supplied OpenTarget.
+func ValidateOpenTarget(t OpenTarget) error {
+	switch t.Kind {
+	case OpenTargetURI:
+		return ValidateOpenURI(t.Value)
+	case OpenTargetPathReveal:
+		return ValidateRevealPath(t.Value)
+	case OpenTargetItemFile, OpenTargetItemReveal:
+		if t.Value != "" {
+			return ErrInvalidArgument
+		}
+		return nil
+	default:
+		return ErrInvalidArgument
+	}
 }
 
 // Action post-actions declare bounded host follow-up behavior after an action
@@ -199,9 +315,9 @@ type ActionSpec struct {
 	Title       string         `json:"title" toml:"title"`
 	Icon        string         `json:"icon,omitempty" toml:"icon"`
 	Accepts     []string       `json:"accepts" toml:"accepts"`                     // text, image, files
-	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open_url
+	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open
 	Placements  []string       `json:"placements" toml:"placements"`               // required non-empty unique subset of ActionPlacement*
-	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open_url
+	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open
 	Cue         *ActionCueSpec `json:"cue,omitempty" toml:"cue"`                   // required iff Placements contains "cue"
 	TimeoutMS   int64          `json:"timeout_ms,omitempty" toml:"timeout_ms"`     // zero: 10s; maximum: 300000
 }
@@ -363,8 +479,8 @@ type ActionContext interface {
 	Item() Item
 	// SetText supplies a commit_text result. Call it exactly once.
 	SetText(string) error
-	// OpenURL supplies an open_url host intent. Call it exactly once.
-	OpenURL(string) error
+	// Open supplies an open host intent (URI, safe item file, or reveal). Call it exactly once.
+	Open(OpenTarget) error
 }
 
 // ActionPart describes source bytes without exposing a host path.

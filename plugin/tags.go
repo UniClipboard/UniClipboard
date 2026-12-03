@@ -7,6 +7,7 @@ const (
 	TagFiles   = "builtin:files"
 	TagFolder  = "builtin:folder"
 	TagLink    = "builtin:link"
+	TagAppLink = "builtin:app_link"
 	TagEmail   = "builtin:email"
 	TagCode    = "builtin:code"
 	TagColor   = "builtin:color"

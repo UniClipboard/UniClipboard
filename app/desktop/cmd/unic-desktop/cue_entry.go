@@ -113,8 +113,8 @@ func runCueTriggerEntry() error {
 	if !res.Triggered {
 		return nil
 	}
-	if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpenURL {
-		return cue.OpenExternalURL(res.Result.Effect.URL)
+	if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpen {
+		return cue.ExecuteOpenEffect(res.Result.Effect.Target, res.Result.Effect.Value)
 	}
 	return nil
 }

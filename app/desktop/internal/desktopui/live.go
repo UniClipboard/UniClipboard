@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/benchstartup"
@@ -1805,8 +1806,14 @@ func (d *viewState) runHistoryAction(id, key string) {
 				return
 			}
 
-			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpenURL {
-				if openErr := d.openExternalURL(result.Effect.URL); openErr != nil {
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpen {
+				var openErr error
+				if result.Effect.Target == plugin.OpenEffectTargetURI {
+					openErr = d.openExternalURL(result.Effect.Value)
+				} else {
+					openErr = cue.ExecuteOpenEffect(result.Effect.Target, result.Effect.Value)
+				}
+				if openErr != nil {
 					l.message = liveErrorMessage(openErr)
 					d.notice = "操作失败"
 					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{

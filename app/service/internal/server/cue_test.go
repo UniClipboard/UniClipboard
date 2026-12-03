@@ -42,7 +42,7 @@ func (f *fakeCueBackend) TriggerCue(_ context.Context, req api.CueTriggerRequest
 	return api.CueTriggerResponse{
 		Triggered: true,
 		Result: &api.ActionOutput{
-			Effect: &engine.ActionEffect{Kind: "open_url", URL: "https://example.com"},
+			Effect: &engine.ActionEffect{Kind: "open", Target: "uri", Value: "https://example.com"},
 		},
 	}, nil
 }
@@ -53,7 +53,7 @@ func TestCueHTTPRoutes(t *testing.T) {
 		slot: &api.CueSlot{
 			CueID:       "cue-1",
 			HistoryID:   "hist-1",
-			Actions:     []api.CueActionItem{{Key: "builtin.openurl/open", PluginID: "builtin.openurl", Title: "打开链接", Icon: "link"}},
+			Actions:     []api.CueActionItem{{Key: "builtin.open/url", PluginID: "builtin.open", Title: "打开网页", Icon: "globe"}},
 			ExpiresAtMs: 9999999999999,
 		},
 	}
@@ -87,7 +87,7 @@ func TestCueHTTPRoutes(t *testing.T) {
 		t.Fatalf("POST /v1/cue/trigger status = %d, body=%s", rec.Code, rec.Body.String())
 	}
 	var trig api.CueTriggerResponse
-	if err := json.Unmarshal(rec.Body.Bytes(), &trig); err != nil || !trig.Triggered || trig.Result == nil || trig.Result.Effect == nil || trig.Result.Effect.URL != "https://example.com" {
+	if err := json.Unmarshal(rec.Body.Bytes(), &trig); err != nil || !trig.Triggered || trig.Result == nil || trig.Result.Effect == nil || trig.Result.Effect.Value != "https://example.com" {
 		t.Fatalf("unexpected trigger response: %s", rec.Body.String())
 	}
 

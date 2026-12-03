@@ -919,13 +919,13 @@ func (p *Proxy) run(ctx context.Context, ac plugin.ActionContext) error {
 	if uint64(res.Generation) != gen || plugin.EffectiveActionEffect(res.Effect) != effect {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
-	if effect == plugin.ActionEffectOpenURL {
-		if opened || res.Text != nil || res.URL == "" {
+	if effect == plugin.ActionEffectOpen {
+		if opened || res.Text != nil || res.OpenKind == "" {
 			return rpc.NewError(rpc.CodeInvalidState)
 		}
-		return ac.OpenURL(res.URL)
+		return ac.Open(plugin.OpenTarget{Kind: res.OpenKind, Value: res.OpenValue})
 	}
-	if res.URL != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
+	if res.OpenKind != "" || res.OpenValue != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
 	select {

@@ -133,8 +133,9 @@ type CueTriggerResult struct {
 	Triggered bool `json:"triggered"`
 	Result    *struct {
 		Effect *struct {
-			Kind string `json:"kind"`
-			URL  string `json:"url,omitempty"`
+			Kind   string `json:"kind"`
+			Target string `json:"target,omitempty"`
+			Value  string `json:"value,omitempty"`
 		} `json:"effect,omitempty"`
 	} `json:"result,omitempty"`
 }

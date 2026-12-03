@@ -476,17 +476,17 @@ func TestHandshake(t *testing.T) {
 		t.Fatal("Spec.Equal should treat omitted and commit_text effect as equivalent")
 	}
 	actCueA := actA
-	actCueA.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open_url", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, RequiredTags: []string{"builtin:link"}, Priority: 100}}}
+	actCueA.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, RequiredTags: []string{"builtin:link"}, Priority: 100}}}
 	actCueB := actA
-	actCueB.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open_url", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, RequiredTags: []string{"builtin:link"}, Priority: 50}}}
+	actCueB.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, RequiredTags: []string{"builtin:link"}, Priority: 50}}}
 	if actCueA.Equal(actCueB) {
 		t.Fatal("Spec.Equal ignored differing action cue priority")
 	}
 	var openRes ActionResult
-	if err := Decode([]byte(`{"generation":"7","effect":"open_url","url":"https://example.com"}`), &openRes); err != nil {
-		t.Fatalf("Decode open_url ActionResult failed: %v", err)
+	if err := Decode([]byte(`{"generation":"7","effect":"open","open_kind":"uri","open_value":"https://example.com"}`), &openRes); err != nil {
+		t.Fatalf("Decode open ActionResult failed: %v", err)
 	}
-	if openRes.Generation != 7 || openRes.Effect != "open_url" || openRes.URL != "https://example.com" || openRes.Text != nil {
-		t.Fatalf("unexpected decoded open_url ActionResult: %+v", openRes)
+	if openRes.Generation != 7 || openRes.Effect != "open" || openRes.OpenKind != "uri" || openRes.OpenValue != "https://example.com" || openRes.Text != nil {
+		t.Fatalf("unexpected decoded open ActionResult: %+v", openRes)
 	}
 }

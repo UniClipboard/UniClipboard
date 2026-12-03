@@ -450,8 +450,10 @@ func (m actM) Run(ctx context.Context, ac plugin.ActionContext) error {
 		}
 		return 0
 	}))
-	t.RawSetString("open_url", L.NewFunction(func(L *lua.LState) int {
-		if err := ac.OpenURL(L.CheckString(2)); err != nil {
+	t.RawSetString("open", L.NewFunction(func(L *lua.LState) int {
+		kind := L.CheckString(2)
+		val := L.OptString(3, "")
+		if err := ac.Open(plugin.OpenTarget{Kind: kind, Value: val}); err != nil {
 			L.RaiseError("%s", "context call failed")
 		}
 		return 0

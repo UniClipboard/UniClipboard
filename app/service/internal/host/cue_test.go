@@ -30,7 +30,7 @@ func (*testCueURLPlugin) Spec() plugin.Spec {
 			Title:       "Open Test",
 			Icon:        "link",
 			Accepts:     []string{"text"},
-			Effect:      plugin.ActionEffectOpenURL,
+			Effect:      plugin.ActionEffectOpen,
 			Placements:  []string{plugin.ActionPlacementCue, plugin.ActionPlacementHistoryItemMenu},
 			PostActions: []string{plugin.ActionPostNone},
 			Cue:         &plugin.ActionCueSpec{Origins: []string{"explicit"}, RequiredTags: []string{plugin.TagLink}, Priority: 90},
@@ -42,7 +42,7 @@ func (*testCueURLPlugin) Start(context.Context) error                           
 func (*testCueURLPlugin) Close(context.Context) error                            { return nil }
 func (p *testCueURLPlugin) Run(_ context.Context, ac plugin.ActionContext) error {
 	p.runs.Add(1)
-	return ac.OpenURL("https://secret-cue.example.com/private?tok=1")
+	return ac.Open(plugin.OpenTarget{Kind: plugin.OpenTargetURI, Value: "https://secret-cue.example.com/private?tok=1"})
 }
 
 func TestHostCueLifecycleConcurrencyAndPrivacy(t *testing.T) {
@@ -141,7 +141,7 @@ func TestHostCueLifecycleConcurrencyAndPrivacy(t *testing.T) {
 				triggeredCount.Add(1)
 				if res.Result != nil && res.Result.Effect != nil {
 					urlMu.Lock()
-					gotURL = res.Result.Effect.URL
+					gotURL = res.Result.Effect.Value
 					urlMu.Unlock()
 				}
 			}

@@ -151,6 +151,16 @@ source and retained receipt through SHA256SUMS. Replay with the same case comman
 Native tray visibility, global shortcut delivery, target focus and actual paste
 insertion remain separate native acceptance requirements.
 
+The `manifest-bound-tray` subcase also builds an isolated `unic-desktop` and
+`unic-tray` pair with the `desktop_split_tray` tag. It records each role's path,
+digest and PID, verifies both directions of role IPC, and rejects missing,
+invalid or changed manifests and replaced executables. The subcase checks GUI
+startup and reopen, first-install admission, concurrent launch, service crash
+recovery, owned Quit and lightweight transfer of the original service.
+`make desktop-e2e CASE=production-boundary` checks the dependency graph of the
+private tray and its isolated probe build. See the
+[isolated build architecture](../../../docs/architecture/headless.md#isolated-independent-tray-build).
+
 The older `startup-lifecycle` case now exercises the service lifecycle primitive
 through its nonvisual owner fixture. Its service-only lightweight helper is not
 the product's Desktop lightweight mode. Use `desktop-processes` for the product

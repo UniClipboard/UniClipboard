@@ -4,25 +4,30 @@ package i18n
 import (
 	_ "embed"
 	"encoding/json"
+	"sync"
 )
 
 // Chinese source strings are catalogue IDs. User content never passes through
 // this lookup. The empty language preserves the existing Chinese default.
 //
 //go:embed locales.json
-var catalogue []byte
+var catalogue string
 
-var translations = func() map[string]map[string]string {
-	var values map[string]map[string]string
-	if err := json.Unmarshal(catalogue, &values); err != nil {
-		panic(err)
-	}
-	return values
-}()
+//go:generate go run generate_tray_labels.go
+
+var translations struct {
+	sync.Once
+	values map[string]map[string]string
+}
 
 // Translate resolves application-owned UI text for the desktop host.
 func Translate(language, source string) string {
-	if text := translations[source][language]; text != "" {
+	translations.Do(func() {
+		if err := json.Unmarshal([]byte(catalogue), &translations.values); err != nil {
+			panic(err)
+		}
+	})
+	if text := translations.values[source][language]; text != "" {
 		return text
 	}
 	return source

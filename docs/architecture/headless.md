@@ -2,6 +2,7 @@
 paths:
   - app/service
   - app/desktop/cmd/unic-desktop
+  - app/desktop/cmd/unic-tray
   - internal/localapi
   - internal/localconfig
   - internal/cloudauth
@@ -15,6 +16,10 @@ paths:
   - app/desktop/internal/lifecycle
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
+  - app/desktop/internal/setupstate
+  - app/desktop/internal/trayapi
+  - app/desktop/internal/trayconfig
+  - app/desktop/internal/trayicon
   - app/desktop/internal/setupui
   - app/desktop/internal/quickpanel
   - internal/localcontent
@@ -37,7 +42,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-`unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
+In the default Desktop distribution, `unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -187,6 +192,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/cmd/unicd` | Service lifecycle, socket server and opt-in native clipboard adapter |
 | `app/service/internal/host` | Engine assembly, session ownership, local request handling |
 | `app/desktop/cmd/unic-desktop` | Launcher and independent tray, GUI and quick-panel roles |
+| `app/desktop/cmd/unic-tray` | Private tray role in the isolated split build |
 | `app/desktop/internal/desktopprocess` | Profile-scoped role locks, private activation IPC and OS peer executable verification |
 | `app/desktop/internal/board` | Local Linux explicit-copy fallback and desktop fixture board |
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
@@ -266,6 +272,16 @@ Desktop also releases the owned generation on exit if CLI login startup was enab
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix endpoints are owner-only sockets in a private per-user runtime directory. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 
 A GUI or quick-panel crash leaves tray integration active. The next request creates the missing UI role. A tray crash releases its native registrations and closes its owned-service pipe. Existing UI clients reconnect after a later desktop launch recreates the tray. Service recovery renews the adapter session and establishes a fresh clipboard baseline; it never applies disconnected backlog. See the [process design](../exec/desktop-process-design.md) for ownership and failure policy. Native focus, tray clicks and receiving-application paste require separate platform evidence.
+
+### Isolated independent tray build
+
+`make build-desktop-tray-slice` builds an independent `unic-tray` and a `unic-desktop` launcher with the `desktop_split_tray` tag. It writes both binaries and their role manifest to `dist/desktop-tray-slice/`. The development runner accepts `--split-tray` for this build and selects a separate development profile. The default Desktop build and install paths continue to use the complete tray from `unic-desktop`.
+
+The private tray owns a mygo icon and menu, service ownership and recovery, and GUI activation. Its menu labels are generated from the Desktop translation catalogue. It reads setup receipts and the Desktop subset of the saved configuration. It uses the existing service socket for lifecycle and clipboard enablement. `unicd` keeps Engine and its data. The split launcher rejects a direct `--role tray` entry and accepts `--role tray --command` as a control client.
+
+The split build requires `desktop-roles.json`. Flat builds record the SHA-256 of both fixed-name executables. A macOS bundle reads its manifest from `Contents/Resources` and verifies the bundle's code seal. The manifest must include the tray digest. The role transport uses the existing private endpoints and locks. Each peer verifies the other process against the kernel-reported PID and executable, the pinned installation files, and the canonical profile. A changed manifest or replaced role file fails verification.
+
+The [Desktop process case](../../app/desktop/e2e/README.md#independent-desktop-processes) exercises the split build with a real manifest and a nonvisual host. The split build covers opening and reopening the main GUI, first-install admission, borrowing and supervising `unicd`, owned shutdown, and lightweight handoff. Full native tray integration and package staging are outside this build's current acceptance scope.
 
 Migration pauses tray integration and closes the quick panel before offline import. Tray admission serializes pause with panel activation and persists pending setup before import. It stops only its owned service; an independent service blocks migration. Completion requires explicit entry and a ready service. Cancellation keeps the pending setup marker.
 

@@ -69,15 +69,18 @@ func ReplyWithCompletion(value any, after func(written bool)) any {
 }
 
 type request struct {
-	Identity Info            `json:"identity"`
-	Command  string          `json:"command"`
-	Payload  json.RawMessage `json:"payload"`
+	Caller     Info            `json:"identity"`
+	Target     Role            `json:"target,omitempty"`
+	Generation string          `json:"generation,omitempty"`
+	Command    string          `json:"command"`
+	Payload    json.RawMessage `json:"payload"`
 }
 type response struct {
-	Identity  Info            `json:"identity"`
-	Result    json.RawMessage `json:"result,omitempty"`
-	Error     string          `json:"error,omitempty"`
-	ErrorCode string          `json:"error_code,omitempty"`
+	Identity   Info            `json:"identity"`
+	Generation string          `json:"generation,omitempty"`
+	Result     json.RawMessage `json:"result,omitempty"`
+	Error      string          `json:"error,omitempty"`
+	ErrorCode  string          `json:"error_code,omitempty"`
 }
 type Owner struct {
 	info         Info
@@ -95,23 +98,27 @@ func validRole(role Role) bool {
 	return role == Tray || role == GUI || role == QuickPanel || role == Update
 }
 
-func identity(dir string, role Role) (Info, error) {
+func identity(dir string, role Role) (Info, *roleInstallation, error) {
 	if !validRole(role) {
-		return Info{}, errors.New("invalid desktop role")
+		return Info{}, nil, errors.New("invalid desktop role")
 	}
 	profile, err := filepath.Abs(dir)
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	profile, err = paths.EvalSymlinks(profile)
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
 	program, hash, err := selfExecutable()
 	if err != nil {
-		return Info{}, err
+		return Info{}, nil, err
 	}
-	return Info{Role: role, PID: os.Getpid(), StartedAt: time.Now().UTC(), Profile: profile, BinaryPath: program, BinarySHA256: hash}, nil
+	pair, err := currentRoleInstallation(program, hash)
+	if err != nil {
+		return Info{}, nil, err
+	}
+	return Info{Role: role, PID: os.Getpid(), StartedAt: time.Now().UTC(), Profile: profile, BinaryPath: program, BinarySHA256: hash}, pair, nil
 }
 
 type fileStamp struct {
@@ -195,31 +202,49 @@ func selfExecutable() (string, string, error) {
 	}
 	return self.path, self.hash, nil
 }
-func verifyPeer(conn net.Conn, server bool, expected Info) (int, error) {
+func verifyPeer(conn net.Conn, server bool, expected Info, pair *roleInstallation) (Info, error) {
 	rawPath, pid, err := peerExecutable(conn, server)
-	if err != nil {
-		return 0, errors.New("desktop IPC peer executable unavailable")
+	if err != nil || pid <= 0 {
+		return Info{}, errors.New("desktop IPC peer executable unavailable")
 	}
 	path, err := paths.EvalSymlinks(rawPath)
+	// A split role owner can receive commands from either executable in its
+	// installation. The client still requires the executable assigned to the
+	// target role. Select the caller using OS peer information before decoding.
+	if server && pair != nil && err == nil {
+		member := pair.member(path)
+		if member == nil {
+			return Info{}, errors.New("desktop IPC peer executable mismatch")
+		}
+		expected = member.assign(expected)
+		expected.Role = "" // Caller identity is independent of the addressed role.
+	}
 	if err != nil || !samePath(path, expected.BinaryPath) {
 		if !server && isReplacedExecutable(rawPath, expected.BinaryPath) {
-			return 0, fmt.Errorf("%w: desktop IPC peer executable replaced", ErrStaleBuild)
+			return Info{}, fmt.Errorf("%w: desktop IPC peer executable replaced", ErrStaleBuild)
 		}
-		return 0, errors.New("desktop IPC peer executable mismatch")
+		return Info{}, errors.New("desktop IPC peer executable mismatch")
+	}
+	expected.PID = pid
+	if pair != nil {
+		if err := pair.verify(); err != nil {
+			return Info{}, err
+		}
+		return expected, nil
 	}
 	if self.hasStamp && expected.BinarySHA256 == self.hash && samePath(path, self.path) {
 		if cur, ok := statFileStamp(path); ok && cur == self.stamp {
-			return pid, nil
+			return expected, nil
 		}
 	}
 	hash, err := fileHash(path)
 	if err != nil || hash != expected.BinarySHA256 {
 		if !server {
-			return 0, fmt.Errorf("%w: desktop IPC peer build mismatch", ErrStaleBuild)
+			return Info{}, fmt.Errorf("%w: desktop IPC peer build mismatch", ErrStaleBuild)
 		}
-		return 0, errors.New("desktop IPC peer build mismatch")
+		return Info{}, errors.New("desktop IPC peer build mismatch")
 	}
-	return pid, nil
+	return expected, nil
 }
 
 func canonicalPeerPath(path string) string {
@@ -330,9 +355,12 @@ func HoldUpdateInstallation(ctx context.Context, dir string) (func(), error) {
 // Acquire holds a kernel lock for the entire role lifetime. It never trusts a PID file.
 // ErrRunning is returned only after the existing endpoint passes identity checks.
 func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owner, error) {
-	info, err := identity(dir, role)
+	info, pair, err := identity(dir, role)
 	if err != nil {
 		return nil, err
+	}
+	if pair != nil && !samePath(info.BinaryPath, pair.owner(role).path) {
+		return nil, errors.New("desktop executable cannot own this role")
 	}
 	root, err := runtimeDir(info.Profile)
 	if err != nil {
@@ -388,7 +416,7 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 				stop := context.AfterFunc(ownerCtx, func() { _ = conn.Close() })
 				defer stop()
 				_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-				peerPID, peerErr := verifyPeer(conn, true, info)
+				caller, peerErr := verifyPeer(conn, true, info, pair)
 				if peerErr != nil {
 					return
 				}
@@ -397,9 +425,13 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 				if err := decoder.Decode(&req); err != nil {
 					return
 				}
-				reply := response{Identity: info}
+				reply := response{Identity: info, Generation: pair.generationID()}
 				var after func(bool)
-				if !sameIdentity(req.Identity, info) || req.Identity.PID != peerPID {
+				if err := pair.verify(); err != nil {
+					return
+				}
+				if !sameIdentity(req.Caller, caller) || req.Caller.PID != caller.PID ||
+					req.Generation != reply.Generation || pair != nil && req.Target != info.Role {
 					reply.Error = "desktop IPC identity mismatch"
 				} else if req.Command == "__probe" {
 					reply.Result, _ = json.Marshal(info)
@@ -451,15 +483,15 @@ func (o *Owner) Close() error {
 	return err
 }
 
-// Call sends one bounded command. The receiver and sender must belong to the same
-// profile and exact executable build. The private endpoint is the access boundary.
+// Call sends one bounded command. Both peers must belong to the same profile
+// and verified installation. The private endpoint is the access boundary.
 func Call(ctx context.Context, dir string, role Role, command string, payload, result any) error {
 	_, err := callOnce(ctx, dir, role, command, payload, result)
 	return err
 }
 
 func callOnce(ctx context.Context, dir string, role Role, command string, payload, result any) (bool, error) {
-	info, err := identity(dir, role)
+	info, pair, err := identity(dir, role)
 	if err != nil {
 		return false, err
 	}
@@ -479,7 +511,11 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	_ = conn.SetDeadline(deadline)
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	peerPID, err := verifyPeer(conn, false, info)
+	expected := info
+	if pair != nil {
+		expected = pair.owner(role).assign(info)
+	}
+	peer, err := verifyPeer(conn, false, expected, pair)
 	if err != nil {
 		return false, err
 	}
@@ -490,24 +526,39 @@ func callOnce(ctx context.Context, dir string, role Role, command string, payloa
 	if len(raw) > 1<<19 {
 		return true, errors.New("desktop IPC payload too large")
 	}
-	if err := json.NewEncoder(conn).Encode(request{Identity: info, Command: command, Payload: raw}); err != nil {
+	req := request{Caller: info, Generation: pair.generationID(), Command: command, Payload: raw}
+	if pair != nil {
+		req.Caller.Role = ""
+		req.Target = role
+	}
+	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return true, err
 	}
 	var reply response
 	if err := json.NewDecoder(io.LimitReader(conn, 1<<20)).Decode(&reply); err != nil {
 		return true, err
 	}
-	if !sameIdentity(info, reply.Identity) || reply.Identity.PID != peerPID {
-		if reply.Identity.Profile == info.Profile && reply.Identity.Role == info.Role && samePath(reply.Identity.BinaryPath, info.BinaryPath) && reply.Identity.BinarySHA256 != info.BinarySHA256 && reply.Identity.PID == peerPID {
+	if !sameIdentity(peer, reply.Identity) || reply.Identity.PID != peer.PID {
+		if reply.Identity.Profile == peer.Profile && reply.Identity.Role == peer.Role && samePath(reply.Identity.BinaryPath, peer.BinaryPath) && reply.Identity.BinarySHA256 != peer.BinarySHA256 && reply.Identity.PID == peer.PID {
 			return false, fmt.Errorf("%w: desktop IPC owner build mismatch", ErrStaleBuild)
 		}
 		return false, errors.New("desktop IPC owner identity mismatch")
+	}
+	if reply.Generation != pair.generationID() {
+		return false, errors.New("desktop IPC installation mismatch")
+	}
+	if err := pair.verify(); err != nil {
+		return false, err
 	}
 	if reply.Error != "" {
 		if reply.ErrorCode == "unavailable" {
 			return true, fmt.Errorf("%w: %s", ErrUnavailable, reply.Error)
 		}
 		return true, errors.New(reply.Error)
+	}
+	if probe, ok := result.(*Info); command == "__probe" && ok {
+		*probe = reply.Identity
+		return true, nil
 	}
 	if result != nil && len(reply.Result) != 0 {
 		return true, json.Unmarshal(reply.Result, result)
@@ -547,9 +598,12 @@ func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
 	if role != GUI && role != QuickPanel && role != Update {
 		return false, errors.New("stale retirement is limited to view roles")
 	}
-	info, err := identity(dir, role)
+	info, pair, err := identity(dir, role)
 	if err != nil {
 		return false, err
+	}
+	if pair != nil {
+		info = pair.owner(role).assign(info)
 	}
 	root, err := runtimeDir(info.Profile)
 	if err != nil {
@@ -576,7 +630,7 @@ func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
 	return err == nil, err
 }
 
-// Launch starts the same installed executable in a detached role. Concurrent
+// Launch starts the installed executable for a detached role. Concurrent
 // launches converge on the role lock. It never activates or toggles an existing role.
 func Launch(ctx context.Context, dir, socket string, role Role, args ...string) (Info, error) {
 	return LaunchEnv(ctx, dir, socket, role, os.Environ(), args...)
@@ -613,11 +667,31 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 			return Info{}, nil, err
 		}
 	}
-	program, err := os.Executable()
+	program, hash, err := selfExecutable()
 	if err != nil {
 		return Info{}, nil, err
 	}
-	cmd := exec.Command(program, append([]string{"--role", string(role)}, args...)...)
+	pair, err := currentRoleInstallation(program, hash)
+	if err != nil {
+		return Info{}, nil, err
+	}
+	roleArgs := append([]string{"--role", string(role)}, args...)
+	if pair != nil {
+		target := pair.owner(role)
+		if err := target.verify(); err != nil {
+			return Info{}, nil, err
+		}
+		program = target.path
+		if role == Tray {
+			roleArgs = args
+		}
+	} else {
+		program, err = os.Executable()
+		if err != nil {
+			return Info{}, nil, err
+		}
+	}
+	cmd := exec.Command(program, roleArgs...)
 	configureRoleProcess(cmd)
 	env := make([]string, 0, len(environment)+2)
 	for _, entry := range environment {

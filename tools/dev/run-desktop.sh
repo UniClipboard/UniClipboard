@@ -21,9 +21,43 @@ set -euo pipefail
 umask 077
 
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
-desktop="$repo/dist/unic-desktop"
-unic="$repo/dist/unic"
-home="$repo/.cache/desktop-dev"
+bin="$repo/dist"
+profile="desktop-dev"
+split=""
+case "${1:-}" in
+	--prepare-split-tray | --split-tray)
+		bin="$bin/desktop-tray-slice"
+		profile="desktop-dev-tray-slice"
+		split=1
+		;;
+	"") ;;
+	*)
+		echo "usage: run-desktop.sh [--split-tray]" >&2
+		exit 2
+		;;
+esac
+if [ "${1:-}" = "--prepare-split-tray" ]; then
+	python3 - "$bin" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+directory = Path(sys.argv[1])
+manifest = {"version": 1}
+for role in ("desktop", "tray"):
+    manifest[role + "_sha256"] = hashlib.sha256((directory / ("unic-" + role)).read_bytes()).hexdigest()
+path = directory / "desktop-roles.json"
+temporary = path.with_suffix(".tmp")
+temporary.write_text(json.dumps(manifest) + "\n", encoding="utf-8")
+temporary.replace(path)
+PY
+	exit 0
+fi
+desktop="$bin/unic-desktop"
+tray="$bin/unic-tray"
+unic="$bin/unic"
+home="$repo/.cache/$profile"
 runtime="$home/desktop-runtime"
 
 # --- control socket -------------------------------------------------------
@@ -70,7 +104,11 @@ fi
 # `--mode`, so this never matches the `--role tray --command ...` helpers that
 # this script starts.
 tray_pids() {
-	pgrep -f "$desktop --role tray --mode" 2>/dev/null || true
+	if [ -n "$split" ]; then
+		pgrep -f "$tray --mode" 2>/dev/null || true
+	else
+		pgrep -f "$desktop --role tray --mode" 2>/dev/null || true
+	fi
 }
 tray_running() { [ -n "$(tray_pids)" ]; }
 

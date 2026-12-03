@@ -128,6 +128,7 @@ jobs:
           key: ios-release-compile-v1-${{ runner.arch }}-${{ steps.xcode-toolchain.outputs.build }}-${{ hashFiles('app/expo/package-lock.json') }}
       - name: Archive and export signed IPA
         env:
+          EXPO_PUBLIC_IOS_CLIPBOARD_SHORTCUT_URL: ${{ vars.IOS_CLIPBOARD_SHORTCUT_URL }}
           IOS_DISTRIBUTION_P12: ${{ secrets.IOS_DISTRIBUTION_P12 }}
           IOS_DISTRIBUTION_PASSWORD: ${{ secrets.IOS_DISTRIBUTION_PASSWORD }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

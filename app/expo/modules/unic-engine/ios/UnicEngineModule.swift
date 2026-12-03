@@ -266,6 +266,7 @@ public final class UnicEngineModule: Module {
       self.keyboardSyncWorkItem?.cancel()
       self.keyboardSyncWorkItem = nil
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
+      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
       self.updateHostCapabilities(eng, foreground: false)
       // Release unic.lock + SQLite + tailcat cleanly before suspension so
       // the iOS Keyboard Extension can acquire the shared DataDir without 0xdead10cc.
@@ -811,9 +812,30 @@ public final class UnicEngineModule: Module {
     let work = DispatchWorkItem { [weak self] in
       guard let self, let eng = self.engine else { return }
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
+      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
     }
     keyboardSyncWorkItem = work
     engineQueue.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  func runShortcutSyncIfEngineOpen(
+    payload: UnicShortcutSyncPayload,
+    targetDeviceID: String?
+  ) -> UnicShortcutSyncOutcome? {
+    let eng: MobileEngine? = engineQueue.sync { self.engine }
+    guard let eng else { return nil }
+    let deadline = Date().addingTimeInterval(12.0)
+    let outcome = UnicShortcutSyncCoordinator.shared.commitAndWait(
+      engine: eng,
+      payload: payload,
+      targetDeviceID: targetDeviceID,
+      allowP2PConnectGrace: false,
+      deadline: deadline
+    )
+    engineQueue.async { [weak self] in
+      self?.scheduleKeyboardSnapshotPublish(delay: 0.25)
+    }
+    return outcome
   }
 
   private func startNetworkMonitor() {
@@ -962,6 +984,11 @@ public final class UnicEngineModule: Module {
 
     Events("onEngineEvent", "onEngineResync", "onMigrationProgress", "onClipboardChanged", "onIncomingShare")
 
+    OnCreate { [weak self] in
+      guard let self else { return }
+      UnicShortcutSyncCoordinator.shared.attachModule(self)
+    }
+
     OnAppBecomesActive { [weak self] in
       guard let self = self else { return }
       self.engineQueue.async {
@@ -989,9 +1016,10 @@ public final class UnicEngineModule: Module {
           return (pb.changeCount, pb.hasStrings, pb.hasImages)
         }
         let changeCount = probe.0
-        if self.automaticCapture && changeCount != self.lastProbedChangeCount &&
-           changeCount != self.lastAppliedChangeCount &&
-           !self.keyboardBridge.isChangeCountHandled(changeCount) &&
+        let forcedShortcutSync = UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
+        if (forcedShortcutSync || (self.automaticCapture && changeCount != self.lastProbedChangeCount &&
+            changeCount != self.lastAppliedChangeCount &&
+            !self.keyboardBridge.isChangeCountHandled(changeCount))) &&
            (probe.1 || probe.2) {
           self.lastProbedChangeCount = changeCount
           self.sendEvent("onClipboardChanged", [
@@ -1042,6 +1070,7 @@ public final class UnicEngineModule: Module {
 
     OnDestroy { [weak self] in
       guard let self = self else { return }
+      UnicShortcutSyncCoordinator.shared.detachModule(self)
       self.activeMigrationCancel?.cancel()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
@@ -1255,11 +1284,67 @@ public final class UnicEngineModule: Module {
       let eng = try self.requireEngine()
       do {
         let count = try self.keyboardBridge.publishSnapshot(engine: eng)
+        UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
         return "{\"count\":\(count)}"
       } catch {
         throw UnicModuleException(formatGoError(error))
       }
     }.runOnQueue(engineQueue)
+
+    // ---- iOS Shortcuts / App Intents Bridge ----
+
+    AsyncFunction("getShortcutPreferences") { () -> String in
+      let targetID = UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID()
+      let payload: [String: Any] = [
+        "default_target_device_id": targetID as Any
+      ]
+      let data = try JSONSerialization.data(withJSONObject: payload)
+      return String(data: data, encoding: .utf8) ?? "{}"
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("setShortcutDefaultTargetDevice") { (deviceID: String?) -> String in
+      UnicShortcutSyncCoordinator.shared.setDefaultTargetDeviceID(deviceID)
+      let saved = UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID()
+      let payload: [String: Any] = [
+        "default_target_device_id": saved as Any
+      ]
+      let data = try JSONSerialization.data(withJSONObject: payload)
+      return String(data: data, encoding: .utf8) ?? "{}"
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("openShortcutsApp") { (importURL: String?, promise: Promise) in
+      DispatchQueue.main.async {
+        var candidates: [URL] = []
+        if let raw = importURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty,
+           let url = URL(string: raw) {
+          candidates.append(url)
+        }
+        if let createURL = URL(string: "shortcuts://create-shortcut") {
+          candidates.append(createURL)
+        }
+        if let rootURL = URL(string: "shortcuts://") {
+          candidates.append(rootURL)
+        }
+
+        func tryNext(_ index: Int) {
+          guard index < candidates.count else {
+            promise.resolve(false)
+            return
+          }
+          let candidate = candidates[index]
+          UIApplication.shared.open(candidate, options: [:]) { opened in
+            if opened {
+              promise.resolve(true)
+            } else {
+              tryNext(index + 1)
+            }
+          }
+        }
+
+        tryNext(0)
+      }
+    }
 
     AsyncFunction("getState") { () -> String in
       let eng = try self.requireEngine()

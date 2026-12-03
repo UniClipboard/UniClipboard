@@ -23,6 +23,7 @@ import { SettingFieldSheet } from './settings/ios/SettingFieldSheet';
 import { SettingsRootPage } from './settings/ios/SettingsRootPage';
 import { ShareFavoritesGuideSheet } from './settings/ios/ShareFavoritesGuideSheet';
 import { SharePage } from './settings/ios/SharePage';
+import { ShortcutsPage } from './settings/ios/ShortcutsPage';
 import { StoragePage } from './settings/ios/StoragePage';
 import { SyncPage } from './settings/ios/SyncPage';
 import type { IosSettingFieldEdit, IosSettingsPage } from './settings/ios/types';
@@ -90,6 +91,9 @@ export function SettingsScreen() {
             </NavigationDestination>
             <NavigationDestination value="share">
               <SharePage onOpenFavoritesGuide={() => setShareGuideVisible(true)} />
+            </NavigationDestination>
+            <NavigationDestination value="shortcuts">
+              <ShortcutsPage />
             </NavigationDestination>
             <NavigationDestination value="diagnostics">
               <DiagnosticsPage />

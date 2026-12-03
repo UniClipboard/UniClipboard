@@ -8,6 +8,7 @@ export type IosSettingsPage =
   | 'clipboard'
   | 'keyboard'
   | 'share'
+  | 'shortcuts'
   | 'diagnostics'
   | 'privacy'
   | 'about'

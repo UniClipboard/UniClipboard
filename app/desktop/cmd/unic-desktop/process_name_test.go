@@ -14,7 +14,7 @@ import (
 func TestRoleProcessName(t *testing.T) {
 	seen := map[string]desktopprocess.Role{}
 	roles := []desktopprocess.Role{
-		desktopprocess.Tray,
+		desktopprocess.Helper,
 		desktopprocess.GUI,
 		desktopprocess.QuickPanel,
 	}

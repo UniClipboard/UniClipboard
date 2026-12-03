@@ -54,7 +54,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	}
 	trayGraphs := map[string][]string{}
 	for _, tags := range []string{"", "desktop_e2e,desktop_split_tray,bench_probe"} {
-		packages := strings.Fields(run("list", "-deps", "-tags", tags, "./app/desktop/cmd/unic-tray"))
+		packages := strings.Fields(run("list", "-deps", "-tags", tags, "./app/desktop/cmd/unic-helper"))
 		for _, pkg := range packages {
 			for _, blocked := range forbidden {
 				if pkg == blocked || strings.HasPrefix(pkg, blocked+"/") {
@@ -96,7 +96,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		suffix = ".exe"
 	}
-	for _, name := range []string{"unic-desktop", "unic-desktop-demo", "unic-tray"} {
+	for _, name := range []string{"unic-desktop", "unic-desktop-demo", "unic-helper"} {
 		path := filepath.Join(private, name+suffix)
 		args := []string{"build"}
 		if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
@@ -105,13 +105,13 @@ func scenarioProductionBoundary(t *testing.T) {
 		run(append(args, "-o", path, "./app/desktop/cmd/"+name)...)
 		binaries[name] = hash(t, path)
 	}
-	checks = append(checks, "production, private tray and demo commands build independently")
-	trayVersion, err := exec.Command(filepath.Join(private, "unic-tray"+suffix), "--version", "--json").Output()
+	checks = append(checks, "production, private helper and demo commands build independently")
+	trayVersion, err := exec.Command(filepath.Join(private, "unic-helper"+suffix), "--version", "--json").Output()
 	must(t, err)
 	var identity struct{ Program, Product string }
 	must(t, json.Unmarshal(trayVersion, &identity))
-	if identity.Program != "unic-tray" || identity.Product != "desktop" {
-		t.Fatalf("unexpected private tray version identity: %s", trayVersion)
+	if identity.Program != "unic-helper" || identity.Product != "desktop" {
+		t.Fatalf("unexpected private helper version identity: %s", trayVersion)
 	}
 	cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"+suffix), "--help")
 	out, err := cmd.CombinedOutput()

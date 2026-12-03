@@ -2,7 +2,8 @@ package main
 
 import (
 	"context"
-	"errors"
+	"fmt"
+	"os"
 	"runtime"
 	"time"
 
@@ -36,19 +37,18 @@ func runNativeTray(r *trayRuntime) error {
 			open()
 		})
 	}
-	var trayErr error
 	mygo.App.WhenReady(func() {
-		var tray *mygo.Tray
-		tray, trayErr = createTray(r, open)
+		tray, trayErr := createTray(r, open)
 		if trayErr != nil {
-			mygo.App.Quit()
-			return
+			// System tray is an optional sub-capability (e.g. trayless Linux Wayland compositors).
+			fmt.Fprintf(os.Stderr, "unic-helper: system tray unavailable, continuing without tray icon: %v\n", trayErr)
+		} else if tray != nil {
+			mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
 		}
-		mygo.App.OnWillQuit(func(*mygo.QuitEvent) { tray.Destroy() })
 		r.entered()
 		go func() { <-r.ctx.Done(); mygo.App.Quit() }()
 	})
-	return errors.Join(mygo.App.Run(), trayErr)
+	return mygo.App.Run()
 }
 
 func createTray(r *trayRuntime, open func()) (*mygo.Tray, error) {

@@ -287,7 +287,7 @@ func (r *trayRuntime) runAsync(work func(context.Context) error) {
 	ctx, cancel := context.WithTimeout(r.ctx, 45*time.Second)
 	defer cancel()
 	if err := work(ctx); err != nil && ctx.Err() == nil {
-		_, _ = os.Stderr.WriteString("unic-tray: desktop operation failed\n")
+		_, _ = os.Stderr.WriteString("unic-helper: desktop operation failed\n")
 	}
 }
 
@@ -361,7 +361,7 @@ func (r *trayRuntime) close() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		if err := owned.StopOnExit(ctx); err != nil {
-			_, _ = os.Stderr.WriteString("unic-tray: desktop service cleanup failed\n")
+			_, _ = os.Stderr.WriteString("unic-helper: desktop service cleanup failed\n")
 		}
 	}
 }

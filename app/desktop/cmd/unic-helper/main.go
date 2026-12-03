@@ -1,4 +1,5 @@
-// Command unic-tray owns the private, windowless Desktop tray role.
+// Command unic-helper owns the private, windowless Desktop helper role
+// (session orchestration, events, shortcuts, and optional system tray icon).
 package main
 
 import (
@@ -25,17 +26,17 @@ var nativeAdapters = true
 var startBenchProbe = func(context.Context) {}
 
 func main() {
-	if releaseinfo.Print(os.Stdout, "unic-tray", "desktop", os.Args[1:]) {
+	if releaseinfo.Print(os.Stdout, "unic-helper", "desktop", os.Args[1:]) {
 		return
 	}
 	if err := run(os.Args[1:]); err != nil {
-		fmt.Fprintln(os.Stderr, "unic-tray:", err)
+		fmt.Fprintln(os.Stderr, "unic-helper:", err)
 		os.Exit(1)
 	}
 }
 
 func run(args []string) error {
-	flags := flag.NewFlagSet("unic-tray", flag.ContinueOnError)
+	flags := flag.NewFlagSet("unic-helper", flag.ContinueOnError)
 	mode := flags.String("mode", "", "normal or lightweight background startup policy")
 	background := flags.Bool("background", false, "start without opening the main window")
 	if err := flags.Parse(args); err != nil {
@@ -79,12 +80,13 @@ func run(args []string) error {
 
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
+	desktopprocess.RetireLegacyTray(ctx, dir)
 	tray := &trayRuntime{
 		ctx: ctx, cancel: cancel, dir: dir, socket: socket, executable: executable,
 		client: trayapi.NewClient(socket), settings: settings, launcher: launcher,
 		background: *background, mode: selected, hostReady: make(chan struct{}),
 	}
-	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Tray, tray.handle)
+	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Helper, tray.handle)
 	if errors.Is(err, desktopprocess.ErrRunning) {
 		return nil
 	}

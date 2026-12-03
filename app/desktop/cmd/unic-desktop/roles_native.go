@@ -50,7 +50,7 @@ func nativeAsync(work func(context.Context) error) {
 }
 func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
 	switch role {
-	case desktopprocess.Tray:
+	case desktopprocess.Helper:
 		return runTray(settings)
 	case desktopprocess.GUI:
 		return runGUI(settings)
@@ -85,7 +85,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 		}
 	}()
 	r.quit = mygo.App.Quit
-	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Tray, r.handler)
+	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Helper, r.handler)
 	if errors.Is(err, desktopprocess.ErrRunning) {
 		return nil
 	}
@@ -94,7 +94,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 	}
 	defer func() { _ = owner.Close() }()
 	defer r.close()
-	reporter := startRoleResourceReporter(ctx, "tray", r.socket, settings, "background")
+	reporter := startRoleResourceReporter(ctx, "helper", r.socket, settings, "background")
 	defer reporter.Close()
 	configureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
 	r.checkUpdates = r.checkForUpdates

@@ -581,7 +581,7 @@ func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, act
 		if activation.Target.PID == os.Getpid() {
 			activation = panelActivation{Error: "target"}
 		} else {
-			for _, role := range []desktopprocess.Role{desktopprocess.Tray, desktopprocess.GUI, desktopprocess.QuickPanel} {
+			for _, role := range []desktopprocess.Role{desktopprocess.Helper, desktopprocess.GUI, desktopprocess.QuickPanel} {
 				if info, err := desktopprocess.Probe(ctx, dir, role); err == nil && info.PID == activation.Target.PID {
 					activation = panelActivation{Error: "target"}
 					break
@@ -623,15 +623,15 @@ func activateQuickPanelWithLauncher(ctx context.Context, dir, socket string, act
 // openMainFromPanel activates the main GUI via an online tray, or starts the
 // standard Desktop launcher flow (tray + GUI) when Quick Panel runs standalone.
 func openMainFromPanel(ctx context.Context, dir, socket, action string) error {
-	err := desktopprocess.Call(ctx, dir, desktopprocess.Tray, "open-gui", action, nil)
+	err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "open-gui", action, nil)
 	if !errors.Is(err, desktopprocess.ErrUnavailable) {
 		return err
 	}
 	for {
-		if _, err = launchDesktopRole(ctx, dir, socket, desktopprocess.Tray); err != nil {
+		if _, err = launchDesktopRole(ctx, dir, socket, desktopprocess.Helper); err != nil {
 			return err
 		}
-		err = desktopprocess.Call(ctx, dir, desktopprocess.Tray, "startup", nil, nil)
+		err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, "startup", nil, nil)
 		if errors.Is(err, desktopprocess.ErrUnavailable) {
 			select {
 			case <-ctx.Done():
@@ -644,7 +644,7 @@ func openMainFromPanel(ctx context.Context, dir, socket, action string) error {
 			return err
 		}
 		if action != "" {
-			return desktopprocess.Call(ctx, dir, desktopprocess.Tray, "open-gui", action, nil)
+			return desktopprocess.Call(ctx, dir, desktopprocess.Helper, "open-gui", action, nil)
 		}
 		return nil
 	}
@@ -1155,7 +1155,7 @@ func launchDesktopRoleWithExit(ctx context.Context, dir, socket string, role des
 func notifyGUIClosed(dir string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
 	defer cancel()
-	if err := desktopprocess.Call(ctx, dir, desktopprocess.Tray, "gui-closed", nil, nil); err != nil && !errors.Is(err, desktopprocess.ErrUnavailable) {
+	if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "gui-closed", nil, nil); err != nil && !errors.Is(err, desktopprocess.ErrUnavailable) {
 		logHostFailure()
 	}
 }

@@ -201,7 +201,7 @@ func startDesktopStartupClient(ctx context.Context, dir, kind string) *desktopSt
 				return
 			case update := <-s.updates:
 				callCtx, cancel := context.WithTimeout(ctx, time.Second)
-				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Tray, "startup-update", update, nil)
+				_ = desktopprocess.Call(callCtx, dir, desktopprocess.Helper, "startup-update", update, nil)
 				cancel()
 				if update.Result != "" {
 					return

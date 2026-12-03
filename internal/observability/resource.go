@@ -67,7 +67,7 @@ type MetricKitReport struct {
 
 func validProcessRole(v string) bool {
 	switch v {
-	case "service", "tray", "gui", "quick_panel", "mobile_app", "ios_keyboard":
+	case "service", "helper", "tray", "gui", "quick_panel", "mobile_app", "ios_keyboard":
 		return true
 	}
 	return false
@@ -75,7 +75,7 @@ func validProcessRole(v string) bool {
 
 func validDesktopProcessRole(v string) bool {
 	switch v {
-	case "tray", "gui", "quick_panel":
+	case "helper", "tray", "gui", "quick_panel":
 		return true
 	}
 	return false

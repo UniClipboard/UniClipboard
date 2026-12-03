@@ -16,7 +16,7 @@ import (
 var buildTag = "v1"
 
 func main() {
-	role := flag.String("role", "tray", "role")
+	role := flag.String("role", "helper", "role")
 	command := flag.String("command", "", "command")
 	flag.Parse()
 	ctx, cancel := context.WithCancel(context.Background())

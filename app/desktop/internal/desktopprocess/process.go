@@ -25,10 +25,12 @@ import (
 type Role string
 
 const (
-	Tray       Role = "tray"
+	Helper     Role = "helper"
 	GUI        Role = "gui"
 	QuickPanel Role = "quick-panel"
 	Update     Role = "update"
+
+	legacyTray Role = "tray"
 )
 
 var ErrRunning = errors.New("desktop role already running")
@@ -95,7 +97,7 @@ type Owner struct {
 }
 
 func validRole(role Role) bool {
-	return role == Tray || role == GUI || role == QuickPanel || role == Update
+	return role == Helper || role == GUI || role == QuickPanel || role == Update
 }
 
 func identity(dir string, role Role) (Info, *roleInstallation, error) {
@@ -630,6 +632,49 @@ func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
 	return err == nil, err
 }
 
+// RetireLegacyTray safely cleans up any leftover pre-0044 "tray" role process,
+// socket, and lock file on first startup after upgrading to "helper".
+func RetireLegacyTray(ctx context.Context, dir string) bool {
+	profile, err := filepath.Abs(dir)
+	if err != nil {
+		return false
+	}
+	if resolved, err := paths.EvalSymlinks(profile); err == nil {
+		profile = resolved
+	}
+	root, err := runtimeDir(profile)
+	if err != nil {
+		return false
+	}
+	cleaned := false
+	if conn, dialErr := dial(ctx, root, legacyTray); dialErr == nil {
+		info := Info{Role: legacyTray, Profile: profile}
+		if retired, _ := retireStalePeer(ctx, conn, root, info); retired {
+			cleaned = true
+		}
+		_ = conn.Close()
+		waitCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+		_ = servicelaunch.Wait(waitCtx, func() (bool, error) {
+			c, err := dial(waitCtx, root, legacyTray)
+			if err != nil {
+				return true, nil
+			}
+			_ = c.Close()
+			return false, nil
+		})
+		cancel()
+	}
+	for _, name := range []string{"tray.sock", "tray.lock", "tray.addr"} {
+		p := filepath.Join(root, name)
+		if _, err := os.Lstat(p); err == nil {
+			if os.Remove(p) == nil {
+				cleaned = true
+			}
+		}
+	}
+	return cleaned
+}
+
 // Launch starts the installed executable for a detached role. Concurrent
 // launches converge on the role lock. It never activates or toggles an existing role.
 func Launch(ctx context.Context, dir, socket string, role Role, args ...string) (Info, error) {
@@ -654,13 +699,13 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 	} else if !errors.Is(err, ErrUnavailable) {
 		return Info{}, nil, err
 	}
-	if role == Tray {
+	if role == Helper {
 		unlock, err := HoldUpdateInstallation(ctx, dir)
 		if err != nil {
 			return Info{}, nil, err
 		}
 		defer unlock()
-		// Another launcher can create the tray while we wait for the lock.
+		// Another launcher can create the helper while we wait for the lock.
 		if existing, err := Probe(ctx, dir, role); err == nil {
 			return existing, nil, nil
 		} else if !errors.Is(err, ErrUnavailable) {
@@ -682,7 +727,7 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 			return Info{}, nil, err
 		}
 		program = target.path
-		if role == Tray {
+		if role == Helper {
 			roleArgs = args
 		}
 	} else {

@@ -98,8 +98,8 @@ func runDesktop(args []string, started time.Time) error {
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional argument")
 	}
-	if desktopprocess.SplitTrayBuild && *role == string(desktopprocess.Tray) && *command == "" {
-		return errors.New("the tray role runs in the private unic-tray executable; use --command to contact it")
+	if desktopprocess.SplitTrayBuild && *role == string(desktopprocess.Helper) && *command == "" {
+		return errors.New("the helper role runs in the private unic-helper executable; use --command to contact it")
 	}
 	if *command != "" {
 		dir, err := paths.Dir()
@@ -183,7 +183,7 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	measure := !backgroundLaunch && desktopStartupEnabled(settings)
 	for {
-		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Tray, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
+		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Helper, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
 			if measure {
 				recordTrayLaunchFailure(dir, flow, time.Since(started), err)
 			}
@@ -193,7 +193,7 @@ func runDesktop(args []string, started time.Time) error {
 		if measure {
 			startup = desktopStartupRequest{Elapsed: time.Since(started)}
 		}
-		err = desktopprocess.Call(ctx, dir, desktopprocess.Tray, startupCommand, startup, nil)
+		err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, startupCommand, startup, nil)
 		if !errors.Is(err, desktopprocess.ErrUnavailable) {
 			return err
 		}
@@ -212,7 +212,7 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 	}
 	defer unlock()
 	// A duplicate login/background request must not close an active UI.
-	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Tray); err == nil {
+	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Helper); err == nil {
 		return false, nil
 	} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
 		return false, err
@@ -348,7 +348,7 @@ func runQuickPanelEntry() error {
 	}
 	trayProbeCtx, cancelTray := context.WithTimeout(context.Background(), 2*time.Second)
 	var trayState roleStatus
-	trayErr := desktopprocess.Call(trayProbeCtx, dir, desktopprocess.Tray, "status", nil, &trayState)
+	trayErr := desktopprocess.Call(trayProbeCtx, dir, desktopprocess.Helper, "status", nil, &trayState)
 	cancelTray()
 	if trayErr == nil {
 		if trayState.Paused {

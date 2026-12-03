@@ -25,7 +25,7 @@ const roleManifestName = "desktop-roles.json"
 type roleManifest struct {
 	version       int
 	desktopSHA256 string
-	traySHA256    string
+	helperSHA256  string
 }
 
 type installedFile struct {
@@ -36,7 +36,7 @@ type installedFile struct {
 type roleInstallation struct {
 	manifest installedFile
 	desktop  installedFile
-	tray     installedFile
+	helper   installedFile
 }
 
 var installation struct {
@@ -55,14 +55,14 @@ func VerifyInstallation() error {
 	return err
 }
 
-// RequireSplitInstallation checks that the caller is the installed private tray.
+// RequireSplitInstallation checks that the caller is the installed private helper.
 func RequireSplitInstallation() error {
 	program, hash, err := selfExecutable()
 	if err != nil {
 		return err
 	}
-	if !samePath(filepath.Base(program), roleBinaryName("unic-tray")) {
-		return errors.New("invalid private tray executable name")
+	if !samePath(filepath.Base(program), roleBinaryName("unic-helper")) {
+		return errors.New("invalid private helper executable name")
 	}
 	_, err = currentRoleInstallation(program, hash)
 	return err
@@ -88,9 +88,9 @@ func roleManifestLocation(dir string) (path, bundle string) {
 func currentRoleInstallation(program, hash string) (*roleInstallation, error) {
 	installation.once.Do(func() {
 		dir := filepath.Dir(program)
-		isTray := samePath(filepath.Base(program), roleBinaryName("unic-tray"))
+		isHelper := samePath(filepath.Base(program), roleBinaryName("unic-helper"))
 		path, bundle := roleManifestLocation(dir)
-		if !SplitTrayBuild && !isTray {
+		if !SplitTrayBuild && !isHelper {
 			if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
 				installation.err = errors.New("desktop role manifest requires a split Desktop build")
 			}
@@ -161,17 +161,17 @@ func readRoleInstallation(dir, path, bundle string) (*roleInstallation, error) {
 	if err != nil {
 		return nil, err
 	}
-	tray, err := readInstalledExecutable(filepath.Join(dir, roleBinaryName("unic-tray")), manifest.traySHA256)
+	helper, err := readInstalledExecutable(filepath.Join(dir, roleBinaryName("unic-helper")), manifest.helperSHA256)
 	if err != nil {
 		return nil, err
 	}
-	if desktop.hash == tray.hash {
-		return nil, errors.New("desktop and tray roles require distinct executable builds")
+	if desktop.hash == helper.hash {
+		return nil, errors.New("desktop and helper roles require distinct executable builds")
 	}
 	sum := sha256.Sum256(raw)
 	pair := &roleInstallation{
 		manifest: installedFile{path: path, hash: hex.EncodeToString(sum[:]), stamp: stamp},
-		desktop:  desktop, tray: tray,
+		desktop:  desktop, helper: helper,
 	}
 	if bundle != "" {
 		// The signed resource seal covers this manifest. The main executable
@@ -208,8 +208,8 @@ func decodeRoleManifest(raw []byte) (roleManifest, error) {
 			if !validDigest(manifest.desktopSHA256) {
 				return manifest, invalid
 			}
-		case "tray_sha256":
-			err = decoder.Decode(&manifest.traySHA256)
+		case "helper_sha256":
+			err = decoder.Decode(&manifest.helperSHA256)
 		default:
 			return manifest, invalid
 		}
@@ -220,7 +220,7 @@ func decodeRoleManifest(raw []byte) (roleManifest, error) {
 	if token, err := decoder.Token(); err != nil || token != json.Delim('}') {
 		return manifest, invalid
 	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) || manifest.version != 1 || !validDigest(manifest.traySHA256) {
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) || manifest.version != 1 || !validDigest(manifest.helperSHA256) {
 		return manifest, invalid
 	}
 	return manifest, nil
@@ -261,15 +261,15 @@ func (pair *roleInstallation) member(path string) *installedFile {
 	if samePath(path, pair.desktop.path) {
 		return &pair.desktop
 	}
-	if samePath(path, pair.tray.path) {
-		return &pair.tray
+	if samePath(path, pair.helper.path) {
+		return &pair.helper
 	}
 	return nil
 }
 
 func (pair *roleInstallation) owner(role Role) *installedFile {
-	if role == Tray {
-		return &pair.tray
+	if role == Helper {
+		return &pair.helper
 	}
 	return &pair.desktop
 }
@@ -289,7 +289,7 @@ func (pair *roleInstallation) verify() error {
 	if resolved, err := paths.EvalSymlinks(dir); err != nil || !samePath(resolved, dir) {
 		return fmt.Errorf("%w: desktop role manifest directory changed", ErrStaleBuild)
 	}
-	for _, file := range []*installedFile{&pair.manifest, &pair.desktop, &pair.tray} {
+	for _, file := range []*installedFile{&pair.manifest, &pair.desktop, &pair.helper} {
 		if err := file.verify(); err != nil {
 			return err
 		}

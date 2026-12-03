@@ -21,7 +21,7 @@ func init() {
 }
 
 func sampleTrayRuntime(ctx context.Context, dir string) {
-	path := filepath.Join(dir, fmt.Sprintf("tray-%d.runtime.jsonl", os.Getpid()))
+	path := filepath.Join(dir, fmt.Sprintf("helper-%d.runtime.jsonl", os.Getpid()))
 	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0600)
 	if err != nil {
 		return
@@ -36,7 +36,7 @@ func sampleTrayRuntime(ctx context.Context, dir string) {
 		runtime.ReadMemStats(&mem)
 		if err := encoder.Encode(map[string]any{
 			"utc_millis": time.Now().UnixMilli(), "elapsed_sec": time.Since(started).Seconds(),
-			"role": "tray", "pid": os.Getpid(), "heap_alloc": mem.HeapAlloc, "heap_inuse": mem.HeapInuse,
+			"role": "helper", "pid": os.Getpid(), "heap_alloc": mem.HeapAlloc, "heap_inuse": mem.HeapInuse,
 			"heap_sys": mem.HeapSys, "heap_released": mem.HeapReleased, "stack_inuse": mem.StackInuse,
 			"num_gc": mem.NumGC, "goroutines": runtime.NumGoroutine(),
 		}); err != nil {

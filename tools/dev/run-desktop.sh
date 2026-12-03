@@ -55,7 +55,7 @@ PY
 	exit 0
 fi
 desktop="$bin/unic-desktop"
-tray="$bin/unic-tray"
+tray="$bin/unic-helper"
 unic="$bin/unic"
 home="$repo/.cache/$profile"
 runtime="$home/desktop-runtime"

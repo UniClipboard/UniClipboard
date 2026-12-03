@@ -19,12 +19,12 @@ func (g *gui) applyLoginSettings(requested, retry bool) {
 	}
 	nativeAsync(func(ctx context.Context) error {
 		if retry {
-			if err := desktopprocess.Call(ctx, dir, desktopprocess.Tray, "retry-login", nil, nil); err != nil {
+			if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "retry-login", nil, nil); err != nil {
 				return err
 			}
 		}
 		var state roleStatus
-		if err := desktopprocess.Call(ctx, dir, desktopprocess.Tray, "status", nil, &state); err != nil {
+		if err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "status", nil, &state); err != nil {
 			return err
 		}
 		g.mu.Lock()

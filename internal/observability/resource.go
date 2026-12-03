@@ -55,14 +55,17 @@ type PowerSample struct {
 
 // MetricKitReport holds sanitized 24-hour iOS MetricKit summaries from the main app.
 type MetricKitReport struct {
-	CPUSeconds        *float64 `json:"cpu_seconds,omitempty"`
-	WifiTxBytes       *int64   `json:"wifi_tx_bytes,omitempty"`
-	WifiRxBytes       *int64   `json:"wifi_rx_bytes,omitempty"`
-	CellularTxBytes   *int64   `json:"cellular_tx_bytes,omitempty"`
-	CellularRxBytes   *int64   `json:"cellular_rx_bytes,omitempty"`
-	PeakMemoryBytes   *uint64  `json:"peak_memory_bytes,omitempty"`
-	ForegroundSeconds *float64 `json:"foreground_seconds,omitempty"`
-	BackgroundSeconds *float64 `json:"background_seconds,omitempty"`
+	CPUSeconds                   *float64 `json:"cpu_seconds,omitempty"`
+	WifiTxBytes                  *int64   `json:"wifi_tx_bytes,omitempty"`
+	WifiRxBytes                  *int64   `json:"wifi_rx_bytes,omitempty"`
+	CellularTxBytes              *int64   `json:"cellular_tx_bytes,omitempty"`
+	CellularRxBytes              *int64   `json:"cellular_rx_bytes,omitempty"`
+	PeakMemoryBytes              *uint64  `json:"peak_memory_bytes,omitempty"`
+	ForegroundSeconds            *float64 `json:"foreground_seconds,omitempty"`
+	BackgroundSeconds            *float64 `json:"background_seconds,omitempty"`
+	ScrollHitchTimeRatioMsPerSec *float64 `json:"scroll_hitch_time_ratio_ms_per_sec,omitempty"`
+	AppHangCount                 *int64   `json:"app_hang_count,omitempty"`
+	AppHangP95Ms                 *float64 `json:"app_hang_p95_ms,omitempty"`
 }
 
 func validProcessRole(v string) bool {
@@ -190,12 +193,18 @@ func ValidateMetricKitReport(r *MetricKitReport) bool {
 	if r == nil {
 		return false
 	}
-	for _, f := range []*float64{r.CPUSeconds, r.ForegroundSeconds, r.BackgroundSeconds} {
+	for _, f := range []*float64{
+		r.CPUSeconds,
+		r.ForegroundSeconds,
+		r.BackgroundSeconds,
+		r.ScrollHitchTimeRatioMsPerSec,
+		r.AppHangP95Ms,
+	} {
 		if f != nil && !validNonNegativeFloat(*f) {
 			return false
 		}
 	}
-	for _, b := range []*int64{r.WifiTxBytes, r.WifiRxBytes, r.CellularTxBytes, r.CellularRxBytes} {
+	for _, b := range []*int64{r.WifiTxBytes, r.WifiRxBytes, r.CellularTxBytes, r.CellularRxBytes, r.AppHangCount} {
 		if b != nil && *b < 0 {
 			return false
 		}
@@ -423,6 +432,17 @@ func (g *generation) initResourceMetrics() error {
 	if g.inst.mkAppTime, err = m.Float64Counter("unic.power.ios_metrickit.app_time", metric.WithUnit("s")); err != nil {
 		return err
 	}
+	if g.inst.mkScrollHitchRatio, err = m.Float64Histogram("unic.ui.ios_metrickit.scroll_hitch_ratio", metric.WithUnit("ms/s"),
+		metric.WithExplicitBucketBoundaries(0, 1, 2, 5, 10, 20, 50, 100)); err != nil {
+		return err
+	}
+	if g.inst.mkHangCount, err = m.Int64Counter("unic.ui.ios_metrickit.hang.count", metric.WithUnit("{hang}")); err != nil {
+		return err
+	}
+	if g.inst.mkHangP95, err = m.Float64Histogram("unic.ui.ios_metrickit.hang.p95", metric.WithUnit("ms"),
+		metric.WithExplicitBucketBoundaries(0, 100, 250, 500, 1000, 2000, 5000)); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -549,5 +569,14 @@ func (g *generation) recordMetricKit(r MetricKitReport) {
 	}
 	if r.BackgroundSeconds != nil {
 		g.inst.mkAppTime.Add(ctx, *r.BackgroundSeconds, metric.WithAttributes(attribute.String("state", "background")))
+	}
+	if r.ScrollHitchTimeRatioMsPerSec != nil {
+		g.inst.mkScrollHitchRatio.Record(ctx, *r.ScrollHitchTimeRatioMsPerSec)
+	}
+	if r.AppHangCount != nil && *r.AppHangCount > 0 {
+		g.inst.mkHangCount.Add(ctx, *r.AppHangCount)
+	}
+	if r.AppHangP95Ms != nil {
+		g.inst.mkHangP95.Record(ctx, *r.AppHangP95Ms)
 	}
 }

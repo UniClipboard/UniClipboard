@@ -16,18 +16,20 @@ import (
 type Options struct {
 	Now func() time.Time
 	// LocalOutput mirrors already-sanitized JSON on the local worker only.
-	LocalOutput       func([]byte)
-	Dir               string
-	Config            Config
-	ServiceName       string
-	Version           string
-	Changed           func()
-	Token             func(context.Context) (string, error)
-	MetricsInterval   time.Duration
-	LogInterval       time.Duration
-	AnalyticsInterval time.Duration
-	TraceInterval     time.Duration
-	CLITemporary      bool
+	LocalOutput        func([]byte)
+	Dir                string
+	Config             Config
+	ServiceName        string
+	Version            string
+	Changed            func()
+	Token              func(context.Context) (string, error)
+	MetricsInterval    time.Duration
+	LogInterval        time.Duration
+	AnalyticsInterval  time.Duration
+	TraceInterval      time.Duration
+	ExceptionCooldown  time.Duration
+	ExceptionHourlyCap int
+	CLITemporary       bool
 }
 type Controller struct {
 	syncEpoch         uint64

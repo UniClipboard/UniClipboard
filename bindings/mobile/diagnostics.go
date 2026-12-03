@@ -33,7 +33,9 @@ const (
 type mobileDiagnostics struct {
 	controller *observability.Controller
 	path       string
+	dir        string
 	version    string
+	closeCrash func()
 	control    sync.Mutex
 	closed     bool
 	logsMu     sync.Mutex
@@ -42,7 +44,7 @@ type mobileDiagnostics struct {
 }
 
 func newMobileDiagnostics(dir string) *mobileDiagnostics {
-	d := &mobileDiagnostics{path: filepath.Join(dir, "mobile-telemetry.json")}
+	d := &mobileDiagnostics{path: filepath.Join(dir, "mobile-telemetry.json"), dir: dir}
 	cfg := observability.Default()
 	cfg.Telemetry.Enabled = mobileTelemetryEnabled(d.path)
 	opts := observability.ReleaseOptions(cfg.Telemetry.Endpoint)
@@ -50,6 +52,9 @@ func newMobileDiagnostics(dir string) *mobileDiagnostics {
 	d.version = opts.Version
 	if d.version == "" {
 		d.version = "dev"
+	}
+	if closeCrash, err := observability.InstallCrashOutput(dir, "mobile"); err == nil {
+		d.closeCrash = closeCrash
 	}
 	d.controller = observability.New(opts)
 	return d
@@ -96,6 +101,10 @@ func (d *mobileDiagnostics) close(ctx context.Context) {
 	d.control.Lock()
 	defer d.control.Unlock()
 	d.closed = true
+	if d.closeCrash != nil {
+		d.closeCrash()
+		d.closeCrash = nil
+	}
 	d.controller.Close(ctx)
 }
 
@@ -157,6 +166,44 @@ func (m *Engine) SetLocalLogLevelOverride(level string, durationSeconds int, res
 // ExportRecentDiagnosticLogs returns recent, already-redacted local JSON lines.
 func (m *Engine) ExportRecentDiagnosticLogs() string {
 	return m.diagnostics.recentLogs()
+}
+
+// RecordException validates, sanitizes, and enqueues a bounded exception report
+// from the mobile JS/native host onto the existing PostHog telemetry channel.
+func (m *Engine) RecordException(payloadJSON string) error {
+	if len(payloadJSON) == 0 || len(payloadJSON) > observability.MaxExceptionPayloadBytes {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid exception payload size"})
+	}
+	d := m.diagnostics
+	if d.isClosed() {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidState, Message: "mobile diagnostics closed"})
+	}
+	dec := json.NewDecoder(strings.NewReader(payloadJSON))
+	dec.DisallowUnknownFields()
+	var report observability.ExceptionReport
+	if err := dec.Decode(&report); err != nil {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid exception payload"})
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "trailing exception payload"})
+	}
+	if report.Type == "" {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "missing exception type"})
+	}
+	if !observability.ValidProcessRole(report.ProcessRole) {
+		return wrapErr(&engine.Error{Code: engine.CodeInvalidArgument, Message: "invalid process role"})
+	}
+	report.Product = "mobile"
+	if report.ProcessRole == "" {
+		report.ProcessRole = "mobile_js"
+	}
+	if !report.Handled && mobileTelemetryEnabled(d.path) {
+		_ = observability.WritePendingException(d.dir, report)
+	}
+	if err := d.controller.RecordException(report); err != nil {
+		return wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: err.Error()})
+	}
+	return nil
 }
 
 type mobileDiagnosticAppMeta struct {

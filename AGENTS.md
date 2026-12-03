@@ -73,6 +73,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 | [0040](docs/decisions/proposed/0040-hybrid-handoff-and-receipt-latency.md) | Hybrid handoff and receipt latency | Implemented (core `-race` tests passed; real-machine timing acceptance pending). Qualifies P2P with verified chunk progress (`CapRelayChunkAck` / `relay_chunk_ack`) before switching an active Relay transfer and queues the receive receipt before Relay cleanup. |
 | [0042](docs/decisions/proposed/0042-bounded-p2p-relay-hedging.md) | Bounded P2P and Relay hedging | Phase 1 implements bounded Relay hedging for short text and small images and releases unused Relay quota. Local process acceptance passed. Phase 2 proposes P2P-to-Relay continuation from verified chunks. |
 | [0043](docs/decisions/proposed/0043-quick-panel-telemetry.md) | Quick Panel interaction latency and reliability telemetry | Implemented through the sole `unicd` OTLP exporter. Real-process OTLP/HTTP acceptance passed. Native focus and display timing remain open. See the [execution receipt](docs/exec/0043-quick-panel-telemetry.md). |
+| [0044](docs/decisions/proposed/0044-posthog-error-tracking.md) | 客户端错误追踪与崩溃上报（PostHog Error Tracking） | 核心/桌面/移动端 Go 桥接已实现（复用既有 PostHog 通道与开关、脱敏 `$exception`、`debug.SetCrashOutput` 落盘与下次启动补报、桌面 `POST /v1/diagnostics/exception`、Expo JS 桥接）；iOS MetricKit `MXDiagnosticPayload` 与 PostHog Cloud 托管回读待验证。 |
 
 ### 接口契约（`docs/contracts/`）
 

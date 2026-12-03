@@ -131,6 +131,11 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	if err != nil {
 		return err
 	}
+	if mode != servicelifecycle.ModeCLITemporary {
+		if closeCrash, cerr := observability.InstallCrashOutput(dir, "unicd"); cerr == nil {
+			defer closeCrash()
+		}
+	}
 	// The Desktop launcher traces the first daemon process of an acquisition.
 	// Lock retries leave their outcome to the tray's retirement phase.
 	if os.Getenv("UNIC_DESKTOP_STARTUP_LOG") == "1" {

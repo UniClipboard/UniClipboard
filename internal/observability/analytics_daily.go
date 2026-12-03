@@ -133,6 +133,7 @@ func (g *analyticsGeneration) notifyDaily(slotIdx int, event engine.ProductEvent
 
 func (g *analyticsGeneration) dailyWorker() {
 	defer close(g.dailyDone)
+	g.scanPendingCrashes()
 	for {
 		select {
 		case <-g.dailyStop:

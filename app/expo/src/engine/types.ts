@@ -401,6 +401,18 @@ export interface CloudStatusSnapshot {
   credential_rotate_after_ms?: number;
 }
 
+export interface CloudRelayUsageSnapshot {
+  tier?: string;
+  quota_bytes: number;
+  used_bytes: number;
+  remaining_bytes: number;
+  period_start?: string;
+  period_end?: string;
+  subscribed_at?: string;
+  max_transfer_bytes?: number;
+  fetched_at_ms: number;
+}
+
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;

@@ -1,23 +1,50 @@
 import { useEffect } from 'react';
 import { Alert } from 'react-native';
-import { Section, Text as SwiftUIText } from '@expo/ui/swift-ui';
+import {
+  HStack,
+  ProgressView,
+  Section,
+  Spacer,
+  Text as SwiftUIText,
+  VStack,
+} from '@expo/ui/swift-ui';
+import {
+  font,
+  foregroundStyle,
+  frame,
+  monospacedDigit,
+  opacity,
+  padding,
+  tint,
+} from '@expo/ui/swift-ui/modifiers';
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
 import { IosSheetForm, IosSheetPage } from '@/components/ui';
+import { useEngineStore } from '@/engine/store';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import {
+  computeRelayQuotaMetrics,
+  formatRelayBytes,
+  formatRelayResetTime,
+} from '@/lib/relayQuota';
 import { useCloudStore } from '@/stores/cloudStore';
 import { useMessageStore } from '@/stores/messageStore';
-import { SettingsNavRow, statusGreen, statusOrange } from './common';
+import { SettingsNavRow, settingsTileColors, statusGreen, statusOrange } from './common';
 
 export function AccountPage({ onClose }: { onClose: () => void }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const relayUrl = useEngineStore((s) => s.snapshot?.settings.value.sync.relay?.url?.trim() ?? '');
   const cloud = useCloudStore(
     useShallow((s) => ({
       status: s.status,
       busy: s.busy,
       deleting: s.deleting,
+      usage: s.usage,
+      usageLoading: s.usageLoading,
+      usageError: s.usageError,
       hydrate: s.hydrate,
+      refreshUsage: s.refreshUsage,
       signIn: s.signIn,
       signOut: s.signOut,
       deleteAccount: s.deleteAccount,
@@ -25,13 +52,25 @@ export function AccountPage({ onClose }: { onClose: () => void }) {
   );
 
   useEffect(() => {
-    void cloud.hydrate();
+    void cloud.hydrate().then(() => {
+      void useCloudStore.getState().refreshUsage(false);
+    });
   }, [cloud.hydrate]);
 
   const email = cloudStatusLabel(cloud.status);
   const isSignedIn = Boolean(cloud.status?.signed_in);
   const isReauthRequired = Boolean(cloud.status?.reauth_required);
   const deviceName = cloud.status?.device_name?.trim() || '';
+  const isOfficialRelay = !relayUrl;
+  const usageMetrics =
+    cloud.usage && cloud.usage.quota_bytes > 0 ? computeRelayQuotaMetrics(cloud.usage) : null;
+  const resetText = formatRelayResetTime(cloud.usage?.period_end, i18n.language);
+  const progressTint =
+    usageMetrics?.level === 'err'
+      ? settingsTileColors.red
+      : usageMetrics?.level === 'warn'
+        ? statusOrange
+        : settingsTileColors.blue;
 
   const handleReauth = () => {
     if (cloud.busy) return;
@@ -180,6 +219,103 @@ export function AccountPage({ onClose }: { onClose: () => void }) {
             />
           ) : null}
         </Section>
+
+        {isOfficialRelay && (isSignedIn || (isReauthRequired && usageMetrics)) ? (
+          <Section
+            header={<SwiftUIText>{t('settings:live.relayQuotaSection')}</SwiftUIText>}
+            footer={<SwiftUIText>{t('settings:live.relayQuotaFooter')}</SwiftUIText>}
+          >
+            {cloud.usageLoading && !usageMetrics ? (
+              <VStack
+                testID="relay-quota-loading"
+                alignment="leading"
+                spacing={8}
+                modifiers={[padding({ vertical: 4 }), frame({ maxWidth: Infinity, alignment: 'leading' })]}
+              >
+                <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+                  {t('settings:live.relayQuotaLoading')}
+                </SwiftUIText>
+                <ProgressView />
+              </VStack>
+            ) : usageMetrics ? (
+              <VStack
+                testID="relay-quota-meter"
+                alignment="leading"
+                spacing={8}
+                modifiers={[
+                  padding({ vertical: 4 }),
+                  frame({ maxWidth: Infinity, alignment: 'leading' }),
+                  ...(isReauthRequired ? [opacity(0.55)] : []),
+                ]}
+              >
+                <HStack alignment="firstTextBaseline" modifiers={[frame({ maxWidth: Infinity })]}>
+                  <SwiftUIText modifiers={[font({ size: 20, weight: 'bold' }), monospacedDigit()]}>
+                    {formatRelayBytes(usageMetrics.usedBytes)}
+                  </SwiftUIText>
+                  <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary')]}>
+                    {` ${t('settings:live.relayQuotaUsedShort')}`}
+                  </SwiftUIText>
+                  <Spacer />
+                  <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle('secondary'), monospacedDigit()]}>
+                    {t('settings:live.relayQuotaCapPct', {
+                      quota: formatRelayBytes(usageMetrics.quotaBytes),
+                      pct: usageMetrics.pctLabel,
+                    })}
+                  </SwiftUIText>
+                </HStack>
+
+                <ProgressView
+                  value={Math.min(1, Math.max(0, usageMetrics.pct / 100))}
+                  modifiers={[tint(progressTint)]}
+                />
+
+                <HStack modifiers={[frame({ maxWidth: Infinity })]}>
+                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle('secondary'), monospacedDigit()]}>
+                    {t('settings:live.relayQuotaRemaining', {
+                      remaining: formatRelayBytes(usageMetrics.remainingBytes),
+                    })}
+                  </SwiftUIText>
+                  <Spacer />
+                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle('secondary')]}>
+                    {t('settings:live.relayQuotaResetShort', { reset: resetText })}
+                  </SwiftUIText>
+                </HStack>
+
+                {cloud.usageError ? (
+                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle(statusOrange)]}>
+                    {t('settings:live.relayQuotaCachedError')}
+                  </SwiftUIText>
+                ) : !isReauthRequired && usageMetrics.level === 'err' ? (
+                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle(settingsTileColors.red)]}>
+                    {t('settings:live.relayQuotaExhaustedHint')}
+                  </SwiftUIText>
+                ) : !isReauthRequired && usageMetrics.level === 'warn' ? (
+                  <SwiftUIText modifiers={[font({ size: 12 }), foregroundStyle(statusOrange)]}>
+                    {t('settings:live.relayQuotaWarningHint')}
+                  </SwiftUIText>
+                ) : null}
+              </VStack>
+            ) : cloud.usageError ? (
+              <SwiftUIText modifiers={[font({ size: 13 }), foregroundStyle(statusOrange)]}>
+                {t('settings:live.relayQuotaFetchError')}
+              </SwiftUIText>
+            ) : null}
+
+            {isSignedIn ? (
+              <SettingsNavRow
+                testID="relay-quota-refresh"
+                title={
+                  cloud.usageLoading
+                    ? t('settings:live.relayQuotaRefreshing')
+                    : t('settings:live.relayQuotaRefresh')
+                }
+                showsChevron={false}
+                disabled={cloud.usageLoading}
+                onPress={() => void cloud.refreshUsage(true)}
+              />
+            ) : null}
+          </Section>
+        ) : null}
 
         <Section>
           <SettingsNavRow

@@ -399,6 +399,75 @@ func (m *Manager) DeleteAccount(ctx context.Context) error {
 	return err
 }
 
+// GetRelayUsage fetches the signed-in account's monthly hybrid relay usage
+// from UniClipboard Cloud GET /api/relay/v2/usage, refreshing the OAuth access
+// token if needed and handling authoritative session revocation.
+func (m *Manager) GetRelayUsage(ctx context.Context) (RelayUsage, Session, error) {
+	var sess Session
+	httpCli := clientOrDefault(m.httpCli)
+	// Keep the usage GET outside the profile lock. Refresh and revocation
+	// still serialize with other session mutations.
+	loadSession := func(forceRefresh bool, rejected bool) error {
+		var revoked bool
+		err := m.withLock(func() error {
+			cur, ok, err := m.loadLocked()
+			if err != nil {
+				return err
+			}
+			if !ok || cur.EffectiveState() != SessionStateActive ||
+				(sess.EffectiveState() != "" && !sess.SameSignIn(cur)) {
+				return errors.New("no matching active UniClipboard Cloud session")
+			}
+			if rejected {
+				if cur.AccessToken != sess.AccessToken {
+					return nil
+				}
+				sess, err = m.markReauthRequiredLocked(cur)
+				revoked = err == nil
+				return err
+			}
+			sess, revoked, err = m.ensureAccessTokenLocked(ctx, httpCli, cur, forceRefresh && cur.AccessToken == sess.AccessToken)
+			return err
+		})
+		if revoked && m.onRevoked != nil {
+			m.onRevoked()
+		}
+		return err
+	}
+	if err := loadSession(false, false); err != nil {
+		return RelayUsage{}, sess, err
+	}
+	cloudURL, err := ResolveCloudURL(sess.CloudURL)
+	if err != nil {
+		return RelayUsage{}, sess, err
+	}
+	usage, apiErr, err := getRelayUsage(ctx, httpCli, cloudURL, sess.AccessToken)
+	if apiErr != nil && apiErr.Status == http.StatusUnauthorized && !apiErr.IsAuthoritativeRevocation() {
+		if err := loadSession(true, false); err != nil {
+			return RelayUsage{}, sess, err
+		}
+		usage, apiErr, err = getRelayUsage(ctx, httpCli, cloudURL, sess.AccessToken)
+	}
+	if err != nil {
+		if apiErr != nil && apiErr.IsAuthoritativeRevocation() {
+			_ = loadSession(false, true)
+		}
+		return RelayUsage{}, sess, err
+	}
+	cur, ok, err := m.Reload()
+	if err != nil {
+		return RelayUsage{}, sess, err
+	}
+	if !ok || cur.EffectiveState() != SessionStateActive || !sess.SameSignIn(cur) {
+		return RelayUsage{}, cur, errors.New("UniClipboard Cloud session changed during usage request")
+	}
+	if cur.DeviceCredential != nil && cur.DeviceCredential.MaxTransferBytes > 0 {
+		usage.MaxTransferBytes = cur.DeviceCredential.MaxTransferBytes
+	}
+	usage.FetchedAtMs = m.now().UnixMilli()
+	return usage, cur, nil
+}
+
 func (m *Manager) ensureAccessTokenLocked(ctx context.Context, httpCli *http.Client, cur Session, force bool) (Session, bool, error) {
 	now := m.now()
 	needsRefresh := force || strings.TrimSpace(cur.AccessToken) == "" ||

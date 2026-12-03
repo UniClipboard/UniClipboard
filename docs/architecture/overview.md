@@ -332,7 +332,14 @@ The JS login flow hands only temporary authorization parameters to the
 Go binding and receives secret-free status snapshots without retaining tokens or
 relay keys in JS storage, while official relay settings hide manual key
 controls and self-hosted URLs keep write-only key entry (separate from Cloud web
-`/account/api-keys` and `/account/devices` acceptance). Emulator/simulator UI
+`/account/api-keys` and `/account/devices` acceptance). The native bridges run
+Cloud status and monthly relay usage reads outside the serial Engine queues.
+Engine shutdown cancels pending usage reads. Cloud serializes token refresh
+and revocation with session changes, and performs the usage GET outside the
+session lock. The settings cache belongs to the current sign-in.
+Replacing the session drops pending usage results, and Engine `operations`
+events make cached usage eligible for refresh on the next settings read.
+Emulator/simulator UI
 and cold-start checks over preset interrupted disk states pass, whereas live
 mid-write `SIGKILL` crash injection, exhaustive filesystem error recovery,
 native browser PKCE callback redirects, signed App Group / Keyboard Extension

@@ -80,7 +80,7 @@ export function SettingsScreen() {
               <StoragePage />
             </NavigationDestination>
             <NavigationDestination value="network">
-              <NetworkPage onEdit={setFieldEdit} />
+              <NetworkPage onEdit={setFieldEdit} onOpenAccount={() => openSubPage('account')} />
             </NavigationDestination>
             <NavigationDestination value="clipboard">
               <ClipboardAccessPage onOpenSettingsGuide={() => setClipboardGuideVisible(true)} />

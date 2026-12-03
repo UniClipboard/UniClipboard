@@ -176,14 +176,15 @@ type DirectorySync struct {
 // RelaySync configures the optional zero-knowledge E2EE HTTP relay fallback
 // (separate from Tailcat P2P DERP relays). AccessKey is secret and omitted
 // from JSON API responses; AccessKeySet (persisted TOML key) and
-// EnvAccessKeySet (service-process UNIC_RELAY_ACCESS_KEY) are non-secret
-// output-only indicators.
+// EnvAccessKeySet (service-process UNIC_RELAY_ACCESS_KEY) and OfficialMode
+// (service-resolved relay mode) are non-secret output-only indicators.
 type RelaySync struct {
 	Enabled         bool   `toml:"enabled" json:"enabled"`
 	URL             string `toml:"url" json:"url,omitempty"`
 	AccessKey       string `toml:"access_key,omitempty" json:"-"`
 	AccessKeySet    bool   `toml:"-" json:"access_key_set,omitempty"`
 	EnvAccessKeySet bool   `toml:"-" json:"env_access_key_set,omitempty"`
+	OfficialMode    *bool  `toml:"-" json:"official_mode,omitempty"`
 	MaxBytes        Size   `toml:"max_bytes" json:"max_bytes,omitempty"`
 }
 

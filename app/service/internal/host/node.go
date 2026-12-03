@@ -926,6 +926,10 @@ func (n *Node) applyConfiguration() error {
 
 func (n *Node) decorateConfigState(st config.State) config.State {
 	st.Config.Sync.Relay.EnvAccessKeySet = strings.TrimSpace(os.Getenv("UNIC_RELAY_ACCESS_KEY")) != ""
+	if n.cloudRelay != nil {
+		official := n.cloudRelay.isOfficialMode(st.Config)
+		st.Config.Sync.Relay.OfficialMode = &official
+	}
 	return st
 }
 

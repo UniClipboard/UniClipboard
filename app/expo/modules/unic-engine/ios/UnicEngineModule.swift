@@ -2074,6 +2074,14 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.getOperation(opID, error: $0) }
     }.runOnQueue(engineQueue)
 
+    AsyncFunction("updateSendLiveActivity") { (payloadJSON: String) -> Bool in
+      return SendLiveActivityBridge.update(payloadJSON: payloadJSON)
+    }
+
+    AsyncFunction("endSendLiveActivity") { () -> Bool in
+      return SendLiveActivityBridge.end()
+    }
+
     AsyncFunction("listDevices") { () -> String in
       let eng = try self.requireEngine()
       return try callGoString { eng.listDevices($0) }

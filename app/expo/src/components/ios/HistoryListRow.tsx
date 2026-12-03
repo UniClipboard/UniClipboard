@@ -1,8 +1,9 @@
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
-import React, { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
@@ -123,7 +124,7 @@ export const HistoryListRow = React.memo(function HistoryListRow({
   const { colors } = theme;
   const { t } = useTranslation('home');
   const rowRef = useRef<View>(null);
-  const { justCopied, copy } = useCopyFeedback(item, onCopy);
+  const { justCopied, copy } = useCopyFeedback(item, onCopy, rowKey);
   const displayKind = getHistoryPresentationKind(item);
   const kindLabel = getDisplayKindLabel(displayKind);
   const content = useRowContent(item, displayKind, kindLabel);
@@ -150,7 +151,12 @@ export const HistoryListRow = React.memo(function HistoryListRow({
     onCopy: copy,
     onDelete: () => onDelete(item),
   });
-  const tap = useDoubleTap(() => onPress(item), onCopy && !isSelectMode ? copy : undefined);
+  const tap = useDoubleTap(
+    () => onPress(item),
+    onCopy && !isSelectMode ? copy : undefined,
+    undefined,
+    rowKey
+  );
   const handlePress = () => {
     // 已展开时点按只收起,不打开详情
     if (swipe.closeIfOpen()) return;
@@ -331,6 +337,14 @@ function useRowSwipe({
   const start = useSharedValue(0);
   const width = useSharedValue(0);
   const armed = useSharedValue(false);
+
+  // FlashList 复用单元格切换到新条目时,在绘制前立刻复位滑动位移与触发态
+  useLayoutEffect(() => {
+    cancelAnimation(offset);
+    offset.value = 0;
+    start.value = 0;
+    armed.value = false;
+  }, [rowKey, offset, start, armed]);
 
   const haptic = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});

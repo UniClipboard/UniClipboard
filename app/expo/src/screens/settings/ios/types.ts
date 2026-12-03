@@ -10,7 +10,8 @@ export type IosSettingsPage =
   | 'share'
   | 'diagnostics'
   | 'privacy'
-  | 'about';
+  | 'about'
+  | 'developer';
 
 export type IosSettingFieldEdit = {
   id: string;

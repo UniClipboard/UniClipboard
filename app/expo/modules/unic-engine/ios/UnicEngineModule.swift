@@ -208,6 +208,7 @@ public final class UnicEngineModule: Module {
   private let keyboardBridge = KeyboardBridge()
   private let resourceCollector = ResourcePowerCollector()
   private let metricKitSubscriber = MetricKitSubscriber()
+  private let smoothnessMonitor = SmoothnessMonitor()
   private var keyboardSyncWorkItem: DispatchWorkItem?
   private var engine: MobileEngine?
   private var setupSession: MobileMigrationSession?
@@ -1189,6 +1190,20 @@ public final class UnicEngineModule: Module {
     }
 
     Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
+
+    Function("setSmoothnessScreen") { (screen: String) in
+      self.smoothnessMonitor.start()
+      self.smoothnessMonitor.setScreen(screen)
+    }
+
+    AsyncFunction("getSmoothnessSnapshot") { () -> String in
+      self.smoothnessMonitor.start()
+      return self.smoothnessMonitor.snapshotJSON()
+    }
+
+    Function("resetSmoothnessMetrics") { () in
+      self.smoothnessMonitor.reset()
+    }
 
     AsyncFunction("shutdownEngine") { () in
       self.endBackgroundTaskLocked()

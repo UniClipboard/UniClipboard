@@ -86,6 +86,9 @@ type instruments struct {
 	mkNetwork          metric.Int64Counter
 	mkMemoryPeak       metric.Float64Histogram
 	mkAppTime          metric.Float64Counter
+	mkScrollHitchRatio metric.Float64Histogram
+	mkHangCount        metric.Int64Counter
+	mkHangP95          metric.Float64Histogram
 	lastDrops          [5][5]uint64
 	lastFailures       [5][7]uint64
 }

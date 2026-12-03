@@ -232,5 +232,22 @@
       "sync_disabled": "同步已关闭",
       "not_running": "Engine 已停止"
     }
+  },
+  "developerSmoothness": {
+    "sectionTitle": "流畅度监测",
+    "footer": "基于前台帧率（iOS CADisplayLink / Android FrameMetrics）按页面统计。参考标准：Hitch < 5 ms/s、掉帧率 < 5%、冻结帧 = 0。",
+    "refreshRate": "屏幕刷新率 / 帧预算",
+    "overall": "整体会话",
+    "perScreen": "分页面统计",
+    "hitchRatio": "Hitch 占比",
+    "jankyFrames": "掉帧率",
+    "framePercentiles": "帧耗时 P95 / P99",
+    "frozenFrames": "冻结帧 (>700ms)",
+    "totalFrames": "采样帧数",
+    "refresh": "刷新数据",
+    "reset": "重置统计",
+    "resetDone": "已重置流畅度统计",
+    "unavailable": "当前运行环境不支持原生帧率采集",
+    "noScreens": "滑动或切换其他页面后将自动记录分页数据"
   }
 }

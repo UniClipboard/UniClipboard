@@ -65,6 +65,7 @@ class UnicEngineModule : Module() {
   @Volatile private var activeMigrationCancel: CancelToken? = null
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val appUpdateManager = AppUpdateManager()
+  private val smoothnessMonitor = AndroidSmoothnessMonitor()
 
   private var pendingFolderPromise: Promise? = null
   private var pendingFilePromise: Pair<Promise, String?>? = null
@@ -915,6 +916,18 @@ class UnicEngineModule : Module() {
     }
 
     Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
+
+    Function("setSmoothnessScreen") { screen: String ->
+      smoothnessMonitor.setScreen(screen, appContext.currentActivity)
+    }
+
+    AsyncFunction("getSmoothnessSnapshot") { ->
+      smoothnessMonitor.snapshotJson(appContext.currentActivity)
+    }
+
+    Function("resetSmoothnessMetrics") { ->
+      smoothnessMonitor.reset()
+    }
 
     AsyncFunction("shutdownEngine") { ->
       UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())

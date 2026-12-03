@@ -1,8 +1,13 @@
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { Image, Pressable, StyleSheet, Text, View, type ViewStyle } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  cancelAnimation,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import * as Haptics from 'expo-haptics';
@@ -37,6 +42,7 @@ export type HistoryListDensity = 'comfortable' | 'compact';
 
 export interface HistoryListRowProps {
   item: ClipboardItem;
+  rowKey: string;
   density: HistoryListDensity;
   position: HistoryRowPosition;
   isSelected: boolean;
@@ -75,6 +81,7 @@ function cornerRadii(position: HistoryRowPosition): ViewStyle {
  */
 export const HistoryListRow = React.memo(function HistoryListRow({
   item,
+  rowKey,
   density,
   position,
   isSelected,
@@ -88,8 +95,13 @@ export const HistoryListRow = React.memo(function HistoryListRow({
   const { colors } = theme;
   const { t } = useTranslation('home');
   const rowRef = useRef<View>(null);
-  const { justCopied, copy } = useCopyFeedback(item, onCopy);
-  const handlePress = useDoubleTap(() => onPress(item), onCopy && !isSelectMode ? copy : undefined);
+  const { justCopied, copy } = useCopyFeedback(item, onCopy, rowKey);
+  const handlePress = useDoubleTap(
+    () => onPress(item),
+    onCopy && !isSelectMode ? copy : undefined,
+    undefined,
+    rowKey
+  );
   const displayKind = getHistoryPresentationKind(item);
   const kindLabel = getDisplayKindLabel(displayKind);
   const content = useRowContent(item, displayKind, kindLabel);
@@ -115,12 +127,12 @@ export const HistoryListRow = React.memo(function HistoryListRow({
         void copy();
         return;
       }
-      // 删除后条目立即从列表隐藏;撤销时列表以新 key 重新挂载这一行,位移随之复位
+      // 删除后条目立即从列表隐藏;撤销或复用时由 rowKey 变化复位位移
       onDelete(item);
     },
     [copy, onDelete, item]
   );
-  const swipe = useRowSwipe(!isSelectMode, handleSwipe);
+  const swipe = useRowSwipe(rowKey, !isSelectMode, handleSwipe);
 
   const tone = getHistoryKindTone(displayKind, colors);
   const leading = isSelectMode ? (
@@ -278,9 +290,20 @@ export const HistoryListRow = React.memo(function HistoryListRow({
  * 行的横滑手势:行跟手平移(带阻力),两侧色块随方向显现;越过阈值时给一次触感提示,
  * 松手时只按实际位移判定动作(见 historySwipe),未过阈值弹回。
  */
-function useRowSwipe(enabled: boolean, onSwipe: (action: HistorySwipeAction) => void) {
+function useRowSwipe(
+  rowKey: string,
+  enabled: boolean,
+  onSwipe: (action: HistorySwipeAction) => void
+) {
   const offset = useSharedValue(0);
   const armed = useSharedValue(false);
+
+  // FlashList 复用单元格切换到新条目时,在绘制前立刻复位滑动位移与触发态
+  useLayoutEffect(() => {
+    cancelAnimation(offset);
+    offset.value = 0;
+    armed.value = false;
+  }, [rowKey, offset, armed]);
   const haptic = useCallback(() => {
     Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Confirm).catch(() => {});
   }, []);

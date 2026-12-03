@@ -402,6 +402,38 @@ final class MetricKitSubscriber: NSObject, MXMetricManagerSubscriber, @unchecked
         out["background_seconds"] = bg
       }
     }
+    if #available(iOS 14.0, *), let anim = payload.animationMetrics {
+      let ratio = anim.scrollHitchTimeRatio.value
+      if ratio.isFinite && ratio >= 0 {
+        out["scroll_hitch_time_ratio_ms_per_sec"] = ratio
+      }
+    }
+    if let resp = payload.applicationResponsivenessMetrics {
+      let enumerator = resp.histogrammedApplicationHangTime.bucketEnumerator
+      var totalCount: Int64 = 0
+      var buckets: [(endMs: Double, count: Int64)] = []
+      while let bucket = enumerator.nextObject() as? MXHistogramBucket<UnitDuration> {
+        let count = Int64(bucket.bucketCount)
+        guard count > 0 else { continue }
+        let endMs = bucket.bucketEnd.converted(to: .milliseconds).value
+        guard endMs.isFinite && endMs >= 0 else { continue }
+        totalCount += count
+        buckets.append((endMs: endMs, count: count))
+      }
+      if totalCount > 0 {
+        out["app_hang_count"] = totalCount
+        buckets.sort { $0.endMs < $1.endMs }
+        let target = Int64(ceil(Double(totalCount) * 0.95))
+        var seen: Int64 = 0
+        for b in buckets {
+          seen += b.count
+          if seen >= target {
+            out["app_hang_p95_ms"] = (b.endMs * 100.0).rounded() / 100.0
+            break
+          }
+        }
+      }
+    }
     guard !out.isEmpty else { return nil }
     let beginMs = Int64((payload.timeStampBegin.timeIntervalSince1970 * 1000.0).rounded())
     let endMs = Int64((payload.timeStampEnd.timeIntervalSince1970 * 1000.0).rounded())

@@ -232,5 +232,22 @@
       "sync_disabled": "Sync is off",
       "not_running": "Engine is stopped"
     }
+  },
+  "developerSmoothness": {
+    "sectionTitle": "Smoothness Monitor",
+    "footer": "Foreground frame timing (iOS CADisplayLink / Android FrameMetrics) grouped by screen. Target: Hitch < 5 ms/s, Janky < 5%, Frozen = 0.",
+    "refreshRate": "Refresh rate / Budget",
+    "overall": "Overall session",
+    "perScreen": "Per-screen breakdown",
+    "hitchRatio": "Hitch ratio",
+    "jankyFrames": "Janky frames",
+    "framePercentiles": "Frame P95 / P99",
+    "frozenFrames": "Frozen frames (>700ms)",
+    "totalFrames": "Sampled frames",
+    "refresh": "Refresh metrics",
+    "reset": "Reset metrics",
+    "resetDone": "Smoothness metrics reset",
+    "unavailable": "Native frame timing is unavailable in this environment",
+    "noScreens": "Scroll or navigate across screens to collect per-screen metrics"
   }
 }

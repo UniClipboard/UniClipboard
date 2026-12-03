@@ -78,9 +78,34 @@ export type DiagnosticArchiveResult = {
   warnings: string[];
 };
 
+export type SmoothnessBucketMetrics = {
+  total_frames: number;
+  janky_frames: number;
+  janky_pct: number;
+  frozen_frames: number;
+  hitch_ms: number;
+  elapsed_seconds: number;
+  hitch_time_ratio_ms_per_sec: number;
+  p95_ms: number;
+  p99_ms: number;
+  max_frame_ms: number;
+};
+
+export type SmoothnessSnapshot = {
+  platform: "ios" | "android";
+  active_screen: string;
+  refresh_rate_hz: number;
+  frame_budget_ms: number;
+  overall: SmoothnessBucketMetrics;
+  screens: Record<string, SmoothnessBucketMetrics>;
+};
+
 declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   recordStartup?(marker: string, code: string): void;
   beginStartupResume?(): void;
+  setSmoothnessScreen?(screen: string): void;
+  getSmoothnessSnapshot?(): Promise<string>;
+  resetSmoothnessMetrics?(): void;
   openSetupFlow(): Promise<string>;
   getSetupState(): Promise<string>;
   detectSetupSource(dir: string): Promise<string>;
@@ -411,6 +436,21 @@ export const unicEngineNative = {
   },
   beginStartupResume: () => {
     nativeMod?.beginStartupResume?.();
+  },
+  setSmoothnessScreen: (screen: string) => {
+    nativeMod?.setSmoothnessScreen?.(screen);
+  },
+  getSmoothnessSnapshot: async (): Promise<SmoothnessSnapshot | null> => {
+    if (!nativeMod?.getSmoothnessSnapshot) return null;
+    try {
+      const raw = await nativeMod.getSmoothnessSnapshot();
+      return JSON.parse(raw) as SmoothnessSnapshot;
+    } catch {
+      return null;
+    }
+  },
+  resetSmoothnessMetrics: () => {
+    nativeMod?.resetSmoothnessMetrics?.();
   },
   getSetupState: () => callJSON<SetupFlowState>(() => requireMod().getSetupState()),
   detectSetupSource: (dir = "") =>

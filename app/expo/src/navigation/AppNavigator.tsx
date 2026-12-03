@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import {
   NavigationContainer,
   DefaultTheme,
   DarkTheme,
+  useNavigationContainerRef,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { ActivityIndicator, Platform, Text, View } from "react-native";
@@ -43,6 +44,18 @@ export function AppNavigator() {
   const bootstrap = useEngineStore((s) => s.bootstrap);
   const completeSetupAndEnterMain = useEngineStore((s) => s.completeSetupAndEnterMain);
   const splashHiddenRef = useRef(false);
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+
+  const syncSmoothnessScreen = useCallback(() => {
+    const route = navigationRef.getCurrentRoute();
+    if (!route?.name) return;
+    const params = route.params as { section?: string } | undefined;
+    const screenName =
+      route.name === "SettingsSub" && params?.section
+        ? `SettingsSub:${params.section}`
+        : route.name;
+    unicEngineNative.setSmoothnessScreen(screenName);
+  }, [navigationRef]);
 
   useEffect(() => {
     void bootstrap();
@@ -111,6 +124,9 @@ export function AppNavigator() {
   const navigator = (
     <>
       <NavigationContainer
+        ref={navigationRef}
+        onReady={syncSmoothnessScreen}
+        onStateChange={syncSmoothnessScreen}
         theme={{
           ...base,
           colors: {

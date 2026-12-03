@@ -235,5 +235,22 @@
       "sync_disabled": "Синхронизация выключена",
       "not_running": "Engine остановлен"
     }
+  },
+  "developerSmoothness": {
+    "sectionTitle": "Монитор плавности",
+    "footer": "Замер кадров на переднем плане (iOS CADisplayLink / Android FrameMetrics) по экранам. Цель: Hitch < 5 мс/с, Janky < 5%, Frozen = 0.",
+    "refreshRate": "Частота / Бюджет кадра",
+    "overall": "Общая сессия",
+    "perScreen": "По экранам",
+    "hitchRatio": "Доля Hitch",
+    "jankyFrames": "Пропуски кадров",
+    "framePercentiles": "Кадр P95 / P99",
+    "frozenFrames": "Замирания (>700 мс)",
+    "totalFrames": "Собрано кадров",
+    "refresh": "Обновить данные",
+    "reset": "Сбросить счётчики",
+    "resetDone": "Счётчики плавности сброшены",
+    "unavailable": "Нативный сбор кадров недоступен в этой среде",
+    "noScreens": "Прокрутите или откройте другие экраны для сбора статистики"
   }
 }

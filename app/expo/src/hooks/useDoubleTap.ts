@@ -12,7 +12,8 @@ export const DOUBLE_TAP_TIMEOUT_MS = 300;
 export function useDoubleTap(
   onSingleTap: () => void,
   onDoubleTap?: () => void,
-  timeoutMs = DOUBLE_TAP_TIMEOUT_MS
+  timeoutMs = DOUBLE_TAP_TIMEOUT_MS,
+  resetKey?: string
 ): () => void {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const singleRef = useRef(onSingleTap);
@@ -26,6 +27,9 @@ export function useDoubleTap(
   }, []);
 
   useEffect(() => clear, [clear]);
+  useEffect(() => {
+    clear();
+  }, [resetKey, clear]);
 
   const hasDoubleTap = onDoubleTap != null;
   useEffect(() => {

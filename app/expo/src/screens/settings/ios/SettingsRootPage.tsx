@@ -284,6 +284,13 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
             value={nativeApplicationVersion ?? '—'}
             onPress={() => onNavigate('about')}
           />
+          <SettingsNavRow
+            testID="developer"
+            icon="wrench.and.screwdriver"
+            iconColor={settingsTileColors.indigo}
+            title={t('settings:category.developer')}
+            onPress={() => onNavigate('developer')}
+          />
         </Section>
       </IosSheetForm>
     </IosSheetPage>

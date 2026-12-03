@@ -15,7 +15,7 @@ unic 生态中存在**两类职责完全正交、独立部署**的中继程序�
 
 | 维度 | Tailcat P2P / DERP 中继节点 | Hyper 混合中转服务（`UniClipboard/relay`） |
 |---|---|---|
-| **作用层次** | 传输 / 隧道层：协助 `builtin.tailcat` 完成 NAT 穿透与 WireGuard 实时字节转发 | 应用 / 分块层：对端离线时的 0 等待 E2EE 临时分块控制面 + SSE 实时通知 |
+| **作用层次** | 传输 / 隧道层：协助 `builtin.tailcat` 完成 NAT 穿透与 WireGuard 实时字节转发 | 应用 / 分块层：对端离线时的 0 等待 E2EE 临时分块控制面 + 信箱实时通知（WebSocket 或 SSE，取决于后端） |
 | **是否暂存载荷** | 否，纯在线实时转发，要求两端同时在线完成隧道握手 | 是，密文分块经预签名 URL 暂存于对象存储（默认 10 分钟 TTL），领取确认即删 |
 | **密文数据流向** | 经由 DERP 节点转发加密隧道流量 | **Direct-to-S3**：密文分块直连客户端与 S3/COS/R2/OSS/MinIO，**不经过中转服务器** |
 | **独立与自部署关系** | 归属 `builtin.tailcat` 传输栈，与混合中转完全解耦 | 独立 HTTP 服务（Go 容器或 Cloudflare Workers），可与 DERP 各自独立自部署或同时自部署 |
@@ -30,14 +30,14 @@ flowchart LR
   R -->|2. 返回短时 SigV4 预签名 PUT URL| S
   S -->|3. 直传 AES-256-GCM 密文分块| O["对象存储 (R2 / COS / S3 / MinIO)"]
   S -->|4. commit 校验| R
-  R -->|5. SSE 实时推送| D["接收设备"]
+  R -->|5. 信箱实时通知| D["接收设备"]
   D -->|6. 获取预签名 GET URL 并直下解密| O
   D -->|7. ACK 立即删除对象| R
 ```
 
 - **P2P 在线零中转**：目标设备 P2P 会话已连接时，内容直接经 P2P 发送，中转请求数为 0。
 - **离线 0 等待回退**：目标设备暂无活跃 P2P 连接，且内容大小不超过单次中转上限（官方默认 **25 MB**）时，立即走 HTTPS 加密上传，同时后台异步唤醒 P2P 重连。
-- **Direct-to-S3 数据面分离与全球就近存储**：官方统一入口域名为 `https://relay.uniclipboard.app`（保证全球设备与跨区/切代理时的 `relay_origin` 与 `mailbox_id` 始终一致），控制面只处理极小的 JSON 消息、Ed25519 鉴权、SSE 推送与短时效 AWS SigV4 预签名；数据面按请求区域自动就近路由——**中国大陆直传腾讯云 COS，海外直传 Cloudflare R2**，跨区设备之间也能无缝下载解密。自部署时同样支持任意 S3 兼容存储，即使 1 vCPU / 1 Mbps 的轻量服务器也能稳定承载大文件传输。
+- **Direct-to-S3 数据面分离与全球就近存储**：官方统一入口域名为 `https://relay.uniclipboard.app`（保证全球设备与跨区/切代理时的 `relay_origin` 与 `mailbox_id` 始终一致），控制面负责 Ed25519 鉴权、信箱事件通知和短时效 AWS SigV4 预签名；数据面按请求区域自动就近路由——**中国大陆直传腾讯云 COS，海外直传 Cloudflare R2**，跨区设备之间也能无缝下载解密。自部署时同样支持任意 S3 兼容存储，即使 1 vCPU / 1 Mbps 的轻量服务器也能稳定承载大文件传输。
 - **大载荷中途 P2P 接力续传**：超过 2 MiB 的内容按 1 MiB 独立加密分块；如果上传中途目标设备恢复了 P2P 连接，双方会自动通过位图结算已传分块，剩余分块无缝切至 P2P 续传并在接收端统一组装校验，接收完成后立即清理云端临时对象。若 P2P 中途断开，也可平滑回落 HTTP 补齐。
 - **零知识端到端加密**：直接复用既有设备配对的 Ed25519 身份密钥（映射为 X25519）与随机 AES-256-GCM 内容密钥（CEK）。已配对的设备可继续使用原有配对关系。移除设备或暂停同步时，本机立即中止在途中转并吊销该设备的投递令牌。
 
@@ -101,6 +101,21 @@ unic config set sync.relay.max_bytes '"100MB"'
 地址校验按来源严格区分：**Cloud 官方下发地址**强制要求 `https://`（拒绝明文 HTTP）；**用户显式配置的自建 `sync.relay.url` / `UNIC_RELAY_URL`** 解析器允许规范的 `https://` 或 `http://`，且可用于私网/内网部署（本地测试与模拟器回执使用回环 HTTP，公网部署请启用 HTTPS）；**对端在 `relay_profile` 中自报的地址**要求来自已信任设备且与本机当前规范化中转目标完全一致，未知或不一致的源地址一律拒绝。使用自部署实例时，请确保需要互通的设备填写**相同的中转地址**，并在配置完成后至少完成一次 P2P 连接以交换投递路由。
 </Callout>
 
+## 信箱通知协议与版本兼容性
+
+两种自部署后端的实时通知协议不同：
+
+- **Docker Compose / Go 容器**：本文所述的 [独立 Go 服务](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134) 使用 SSE。反向代理转发 WebSocket 升级头，并不能把 SSE 上游变成 WebSocket。只使用 WebSocket 的客户端（如 [桌面 Alpha 2.2.0 build 6](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.6/internal/relayclient/client.go#L1549-L1594)）无法从该容器接收实时信箱通知。
+- **Cloudflare Workers + Durable Objects**：[Worker 实现](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/deploy/cloudflare/src/index.ts#L445-L449) 仅支持 WebSocket；旧客户端的 SSE 订阅会收到 `426 Upgrade Required`。客户端仍填写 `https://relay.example.com`，WebSocket 客户端会通过 `wss://` 订阅。若在支持 WebSocket 的上游前再加反向代理，请保留 [Nginx 的 WebSocket 升级头](https://nginx.org/en/docs/http/websocket.html)，或使用自动处理升级的 [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
+
+以下是按发布标签核对的示例，不是最低版本清单。切换后端前，请核对实际安装的客户端版本。`/healthz` 只验证服务存活；请用匹配的客户端通过公网地址完成一次中转接收，确认实时通知。启动时的 HTTP 信箱查询是独立请求，P2P 直连不受通知协议变更影响。
+
+| 平台 | Stable 示例：SSE | Alpha 示例：WebSocket |
+| --- | --- | --- |
+| 桌面端 | [2.1.0 build 9](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.1.0-build.9/internal/relayclient/client.go#L1486) | [2.2.0 build 1](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.1/internal/relayclient/client.go#L1549) |
+| Android | [3.0.1 build 215](https://github.com/UniClipboard/UniClipboard/blob/android/v3.0.1-build.215/internal/relayclient/client.go#L1430) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/android/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
+| iOS | [3.0.0 build 217](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.0.0-build.217/internal/relayclient/client.go#L1486) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
+
 ## 自部署准备：配置对象存储
 
 Hyper Relay 兼容任何支持标准 AWS SigV4 的 S3 对象存储。请先准备一个**私有存储桶**，并获取具备该桶读写与删除权限的 Access Key / Secret Key：
@@ -119,7 +134,7 @@ Hyper Relay 兼容任何支持标准 AWS SigV4 的 S3 对象存储。请先准�
 
 ## 自部署方案一：Docker Compose（VPS / 轻量应用服务器 / NAS）
 
-适合已有公网 VPS、腾讯云轻量应用服务器 / CVM、Kubernetes 或带公网反代的 NAS。容器镜像为轻量 distroless Go 服务（`ghcr.io/uniclipboard/hyper-relay:latest`），内存占用极低，适合长期维持大量 SSE 连接且固定计费。
+适合已有公网 VPS、腾讯云轻量应用服务器 / CVM、Kubernetes 或带公网反代的 NAS。容器镜像为轻量 distroless Go 服务（`ghcr.io/uniclipboard/hyper-relay:latest`），内存占用极低，适合维持长连接，且主机成本固定。
 
 ### 1. 准备配置文件
 
@@ -169,9 +184,9 @@ curl --fail http://127.0.0.1:8080/healthz
 # 预期返回：{"service":"hyper-relay","status":"ok","storage":"s3-direct"}
 ```
 
-### 3. 配置反向代理与 SSE 支持
+### 3. 配置 SSE 反向代理
 
-将公网 HTTPS 流量反代至 `127.0.0.1:8080`。使用 **Nginx** 时，务必对 `/v1/relay/mailboxes/` 下的 SSE 事件流关闭缓冲并延长读超时，否则实时通知会被缓存导致延迟或断流：
+将公网 HTTPS 流量反代至 `127.0.0.1:8080`。Go 容器的 `/v1/relay/mailboxes/{mailbox_id}/events` 返回 SSE 流。以下 **Nginx** 配置关闭该路径的缓冲和缓存，并延长读取超时：
 
 ```nginx
 server {
@@ -184,10 +199,10 @@ server {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
         proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_buffering off;
         proxy_cache off;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
         proxy_read_timeout 1h;
     }
 
@@ -201,7 +216,7 @@ server {
 }
 ```
 
-使用 **Caddy** 时默认支持流式传输，直接配置即可：
+**Caddy** 可用 `flush_interval -1` 立即转发 SSE 响应：
 
 ```text
 relay.example.com {
@@ -272,7 +287,7 @@ curl --fail https://relay.example.com/healthz
 </Callout>
 
 <Callout>
-关于腾讯云 Serverless：腾讯云 EdgeOne Pages Functions、SCF 与云托管目前缺少类似 Durable Objects 的单写者有状态协调与长连接 SSE 广播能力，因此不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合。
+本项目目前不提供腾讯云 Serverless 一键模板。腾讯云用户推荐在**轻量应用服务器 / CVM 上运行 Docker Compose + 腾讯云 COS**，或使用 **Cloudflare Workers + 腾讯云 COS** 组合。请根据客户端的通知协议选择后端。
 </Callout>
 
 ## 防白嫖与公网安全加固
@@ -288,7 +303,7 @@ curl --fail https://relay.example.com/healthz
 
 ### 2. 设备公钥白名单（`RELAY_ALLOWED_PUBKEYS`）
 
-- **服务端**：设置逗号分隔的设备 Ed25519 公钥（无填充 base64url 编码），仅允许白名单内的设备执行 Owner Auth（登记/吊销投递令牌、订阅 SSE、拉取分块与确认消费）。
+- **服务端**：设置逗号分隔的设备 Ed25519 公钥（无填充 base64url 编码），仅允许白名单内的设备执行 Owner Auth（登记/吊销投递令牌、订阅信箱事件、拉取分块与确认消费）。
 - 即使陌生人猜到你的中转域名，也无法在你的实例上注册信箱或触发对象存储写入。
 - **推荐组合**：个人自用时可先开启 `RELAY_ACCESS_KEY` 快速拦截全部未授权请求；对安全性要求更高时再叠加 `RELAY_ALLOWED_PUBKEYS` 锁定具体设备。
 

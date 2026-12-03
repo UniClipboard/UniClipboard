@@ -3,8 +3,9 @@ package host
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
@@ -32,10 +33,7 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 	if v.RequestID == "" || len(v.RequestID) > 128 {
 		return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "request_id is required (at most 128 bytes)"}
 	}
-	digestInput := v
-	digestInput.Async = false
-	encoded, _ := json.Marshal(digestInput)
-	hash := sha256.Sum256(encoded)
+	hash := submitDigest(v)
 	s := &n.submissions
 	s.mu.Lock()
 	if s.closed {
@@ -192,4 +190,71 @@ func traceOutcome(err error) (engine.DiagnosticResult, engine.Code) {
 		return "cancelled", code
 	}
 	return "failed", code
+}
+
+// submitDigest hashes submission metadata and raw part bytes directly without
+// re-encoding large binary payloads (such as PNG images) through JSON/base64.
+// Async is excluded so sync and async retries with the same RequestID match.
+func submitDigest(v api.SubmitInput) [32]byte {
+	h := sha256.New()
+	var buf [8]byte
+	writeUint64 := func(n uint64) {
+		binary.LittleEndian.PutUint64(buf[:], n)
+		_, _ = h.Write(buf[:])
+	}
+	writeString := func(s string) {
+		writeUint64(uint64(len(s)))
+		_, _ = io.WriteString(h, s)
+	}
+	writeBytes := func(b []byte) {
+		writeUint64(uint64(len(b)))
+		if len(b) > 0 {
+			_, _ = h.Write(b)
+		}
+	}
+	writeBool := func(b bool) {
+		if b {
+			buf[0] = 1
+		} else {
+			buf[0] = 0
+		}
+		_, _ = h.Write(buf[:1])
+	}
+
+	writeString(v.RequestID)
+	writeString(v.HistoryID)
+	writeUint64(uint64(len(v.DeviceIDs)))
+	for _, id := range v.DeviceIDs {
+		writeString(id)
+	}
+
+	s := v.Snapshot
+	if s.SourceApplication == nil {
+		writeBool(false)
+	} else {
+		writeBool(true)
+		writeString(s.SourceApplication.Platform)
+		writeString(s.SourceApplication.Identifier)
+		writeString(s.SourceApplication.Name)
+		writeString(s.SourceApplication.Attribution)
+		writeBytes(s.SourceApplication.IconPNG)
+	}
+	writeString(s.CopyID)
+	writeUint64(uint64(len(s.Parts)))
+	for _, p := range s.Parts {
+		writeString(p.Format)
+		writeBytes(p.Data)
+	}
+	writeUint64(uint64(len(s.Files)))
+	for _, f := range s.Files {
+		writeString(f.Name)
+		writeString(f.Path)
+		writeUint64(uint64(f.Size))
+		writeBool(f.Directory)
+	}
+	writeBytes(s.FileImagePNG)
+
+	var sum [32]byte
+	h.Sum(sum[:0])
+	return sum
 }

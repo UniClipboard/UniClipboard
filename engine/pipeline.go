@@ -195,7 +195,13 @@ func describePipelineItem(id string, c *contentObj, origin pipelineOrigin) pipel
 		} else {
 			i.Formats = append(i.Formats, p.desc.MIME)
 			if p.desc.MIME == MimeText {
-				i.Text = string(p.data)
+				if p.data != nil {
+					i.Text = string(p.data)
+				} else if p.path != "" {
+					if data, rerr := readBlob(p.path, p.desc.Size); rerr == nil {
+						i.Text = string(data)
+					}
+				}
 			}
 		}
 	}

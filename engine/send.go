@@ -5,7 +5,6 @@ import (
 	"errors"
 	"time"
 
-	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -36,22 +35,15 @@ func syncAllowsPart(p *partRec, sy BackendSyncPolicy) bool {
 // buildSendSet applies the sync filters (0002) to a content.
 func buildSendSet(c *contentObj, sy BackendSyncPolicy) sendSet {
 	set := sendSet{c: c}
-	var snap clip.Snapshot
 	for _, p := range c.parts {
 		if !syncAllowsPart(p, sy) {
 			continue
-		}
-		switch p.desc.Kind {
-		case PartFile:
-			snap.Files = append(snap.Files, clip.File{Name: p.desc.Name, Size: p.desc.Size})
-		default:
-			snap.Parts = append(snap.Parts, clip.Part{Format: p.desc.MIME, Data: p.data})
 		}
 		set.parts = append(set.parts, p)
 		set.total += p.desc.Size
 	}
 	// Receivers compute this hash from what they get and drop a clip that differs.
-	set.hash = snap.Hash()
+	set.hash = hashContentParts(set.parts)
 	return set
 }
 

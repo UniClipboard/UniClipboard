@@ -96,6 +96,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getTelemetryState(): Promise<string>;
   setTelemetryEnabled(enabled: boolean): Promise<string>;
   exportRecentDiagnosticLogs(): Promise<string>;
+  recordException?(payloadJSON: string): Promise<void>;
   getDiagnosticLogLevelState(): Promise<string>;
   setLocalLogLevelOverride(level: string, durationSeconds: number, reset: boolean): Promise<string>;
   exportDiagnosticArchive(action: string): Promise<string>;
@@ -170,6 +171,8 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   joinByCode(reqJSON: string): Promise<string>;
   joinByTicket(reqJSON: string): Promise<string>;
   getOperation(opID: string): Promise<string>;
+  updateSendLiveActivity?(payloadJSON: string): Promise<boolean>;
+  endSendLiveActivity?(): Promise<boolean>;
   listDevices(): Promise<string>;
   approveDevice(reqJSON: string): Promise<string>;
   renameDevice(reqJSON: string): Promise<string>;
@@ -429,6 +432,32 @@ export const unicEngineNative = {
   getTelemetryState: () => callJSON<TelemetryState>(() => requireMod().getTelemetryState()),
   setTelemetryEnabled: (enabled: boolean) => callJSON<TelemetryState>(() => requireMod().setTelemetryEnabled(enabled)),
   exportRecentDiagnosticLogs: () => callString(() => requireMod().exportRecentDiagnosticLogs()),
+  recordException: async (payload: {
+    process_role?: string;
+    type: string;
+    value?: string;
+    handled: boolean;
+    fingerprint?: string;
+    frames?: Array<{
+      function: string;
+      filename?: string;
+      lineno?: number;
+      colno?: number;
+      in_app?: boolean;
+      platform?: string;
+      lang?: string;
+    }>;
+  }) => {
+    const mod = nativeMod;
+    if (!mod || typeof mod.recordException !== "function") {
+      return;
+    }
+    try {
+      await mod.recordException(JSON.stringify(payload));
+    } catch {
+      // Telemetry failures must never disrupt or recurse on app execution.
+    }
+  },
   getDiagnosticLogLevelState: () =>
     callJSON<DiagnosticLogLevelState>(() => requireMod().getDiagnosticLogLevelState()),
   setLocalLogLevelOverride: (level: string, durationSeconds: number, reset: boolean) =>
@@ -579,6 +608,36 @@ export const unicEngineNative = {
   joinByTicket: (req: { request_id: string; ticket: string; backend_id?: string }) =>
     callString(() => requireMod().joinByTicket(JSON.stringify(req))),
   getOperation: (opID: string) => callJSON<EngineOperation>(() => requireMod().getOperation(opID)),
+  updateSendLiveActivity: async (payload: {
+    contentTitle: string;
+    contentKind: string;
+    phase: string;
+    progress: number;
+    targetSummary: string;
+    targetCount: number;
+    succeededCount: number;
+    failedCount: number;
+    route: string;
+  }): Promise<boolean> => {
+    if (!nativeMod || typeof nativeMod.updateSendLiveActivity !== "function") {
+      return false;
+    }
+    try {
+      return await nativeMod.updateSendLiveActivity(JSON.stringify(payload));
+    } catch {
+      return false;
+    }
+  },
+  endSendLiveActivity: async (): Promise<boolean> => {
+    if (!nativeMod || typeof nativeMod.endSendLiveActivity !== "function") {
+      return false;
+    }
+    try {
+      return await nativeMod.endSendLiveActivity();
+    } catch {
+      return false;
+    }
+  },
   listDevices: () => callJSON<EngineDevice[]>(() => requireMod().listDevices()),
   approveDevice: (req: {
     id: string;

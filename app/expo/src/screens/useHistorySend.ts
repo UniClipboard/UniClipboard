@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { useTranslation } from "react-i18next";
 import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
@@ -16,106 +16,292 @@ export type HistorySendPhase =
   | "failed"
   | "unconfirmed";
 
+type DeviceSendSlot = {
+  opID?: string;
+  submitting: boolean;
+  unconfirmed: boolean;
+};
+
+const ACTIVE_PHASES = new Set<HistorySendPhase>(["preparing", "queued", "sending", "confirming"]);
+const TERMINAL_OP_PHASES = new Set(["completed", "succeeded", "failed"]);
+
+function clampProgress(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(1, value));
+}
+
+function isTerminalOperation(op?: EngineOperation): boolean {
+  return Boolean(op && TERMINAL_OP_PHASES.has(op.phase));
+}
+
 export function useHistorySend(visible: boolean, historyID?: string) {
   const { t } = useTranslation();
-  const pending = useRef(false);
   const session = useRef(0);
-  const [submitting, setSubmitting] = useState(false);
-  const [operationID, setOperationID] = useState<string>();
-  const [operation, setOperation] = useState<EngineOperation>();
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [slots, setSlots] = useState<Record<string, DeviceSendSlot>>({});
+  const [operations, setOperations] = useState<Record<string, EngineOperation>>({});
 
   useEffect(() => {
     if (visible) return;
     session.current++;
-    pending.current = false;
-    setSubmitting(false);
-    setOperationID(undefined);
-    setOperation(undefined);
-    setUnconfirmed(false);
+    setSlots({});
+    setOperations({});
   }, [visible]);
 
+  const activeOpIDs = Array.from(
+    new Set(
+      Object.values(slots)
+        .filter((slot) => slot.opID && !slot.unconfirmed && !isTerminalOperation(operations[slot.opID]))
+        .map((slot) => slot.opID as string),
+    ),
+  );
+  const activeKey = activeOpIDs.join(",");
+
   useEffect(() => {
-    if (!visible || !operationID) return;
+    if (!visible || activeOpIDs.length === 0) return;
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const refresh = async () => {
+    let inFlight = false;
+    let pendingRefresh = false;
+
+    const refreshAll = async () => {
+      if (cancelled) return;
+      if (inFlight) {
+        pendingRefresh = true;
+        return;
+      }
+      inFlight = true;
       try {
-        const next = await unicEngineNative.getOperation(operationID);
-        if (cancelled) return;
-        setOperation(next);
-        if (next.phase !== "completed" && next.phase !== "failed") {
-          timer = setTimeout(() => void refresh(), 500);
+        const currentOpIDs = activeKey.split(",").filter(Boolean);
+        let anyPending = false;
+        await Promise.all(
+          currentOpIDs.map(async (opID) => {
+            try {
+              const next = await unicEngineNative.getOperation(opID);
+              if (cancelled) return;
+              setOperations((prev) => ({ ...prev, [opID]: next }));
+              if (!isTerminalOperation(next)) {
+                anyPending = true;
+              }
+            } catch {
+              if (cancelled) return;
+              setSlots((prev) => {
+                const updated: Record<string, DeviceSendSlot> = { ...prev };
+                for (const [devID, slot] of Object.entries(prev)) {
+                  if (slot.opID === opID) {
+                    updated[devID] = { ...slot, unconfirmed: true, submitting: false };
+                  }
+                }
+                return updated;
+              });
+            }
+          }),
+        );
+        if (!cancelled && anyPending) {
+          timer = setTimeout(() => void refreshAll(), 150);
         }
-      } catch {
-        if (!cancelled) setUnconfirmed(true);
+      } finally {
+        inFlight = false;
+        if (!cancelled && pendingRefresh) {
+          pendingRefresh = false;
+          void refreshAll();
+        }
       }
     };
-    void refresh();
+
+    const sub = unicEngineNative.addEventListener((eventJSON) => {
+      if (cancelled) return;
+      try {
+        const ev = JSON.parse(eventJSON) as { kind?: string };
+        if (ev.kind === "operations") {
+          clearTimeout(timer);
+          void refreshAll();
+        }
+      } catch {
+        // Ignore malformed event payloads; fallback polling still refreshes.
+      }
+    });
+
+    void refreshAll();
     return () => {
       cancelled = true;
       clearTimeout(timer);
+      sub.remove();
     };
-  }, [visible, operationID]);
+  }, [visible, activeKey]);
 
-  const send = async (deviceIds: string[]) => {
-    if (!historyID || deviceIds.length === 0 || pending.current || operationID) return;
-    pending.current = true;
-    const current = session.current;
-    setSubmitting(true);
-    try {
-      const result = await useEngineStore.getState().resendHistoryItem(historyID, deviceIds);
-      if (session.current !== current) return;
-      if (result.sync_disposition === "queued" && result.operation_id) {
-        setOperationID(result.operation_id);
-      } else {
-        const detail = result.sync_disposition === "no_targets"
-          ? t("share:send.offline")
-          : result.sync_disposition === "disabled" ? t("settings:live.status.sync_disabled") : undefined;
-        Alert.alert(t("share:send.notStarted"), detail);
+  const phaseFor = useCallback(
+    (id: string): HistorySendPhase => {
+      const slot = slots[id];
+      if (!slot) return "idle";
+      if (slot.unconfirmed) return "unconfirmed";
+      const op = slot.opID ? operations[slot.opID] : undefined;
+      const targets =
+        op?.targets?.filter((target) => target.peer_id === id || target.target_id === id) ?? [];
+      const sentTargets = targets.filter((target) => target.state === "sent");
+      if (sentTargets.length > 0) {
+        if (sentTargets.every((target) => target.receipt_stage === "relay_stored")) {
+          return "relay_stored";
+        }
+        return "success";
       }
-    } catch (error) {
-      if (session.current === current) {
-        Alert.alert(t("share:send.failed"), t(`errors:engine.${parseEngineError(error).code}`, {
-          defaultValue: t("errors:engine.internal"),
-        }));
+      const sendingTargets = targets.filter((target) => target.state === "sending");
+      if (sendingTargets.length > 0) {
+        if (sendingTargets.some((target) => target.receipt_stage === "local_written")) {
+          return "confirming";
+        }
+        return "sending";
       }
-    } finally {
-      if (session.current === current) {
-        pending.current = false;
-        setSubmitting(false);
+      if (targets.some((target) => target.state === "queued")) return "queued";
+      if (targets.some((target) => target.state === "failed" || target.state === "discarded")) {
+        return "failed";
       }
-    }
-  };
+      if (isTerminalOperation(op)) return "failed";
+      if (slot.opID) return "queued";
+      if (slot.submitting) return "preparing";
+      return "idle";
+    },
+    [slots, operations],
+  );
 
-  const done = unconfirmed || operation?.phase === "completed" || operation?.phase === "failed";
-  const busy = submitting || (Boolean(operationID) && !done);
-  const queued = Boolean(operationID) && (!operation || operation.phase === "queued");
-  const phaseFor = (id: string): HistorySendPhase => {
-    if (unconfirmed) return "unconfirmed";
-    const targets = operation?.targets?.filter(
-      (target) => target.peer_id === id || target.target_id === id,
-    ) ?? [];
-    const sentTargets = targets.filter((target) => target.state === "sent");
-    if (sentTargets.length > 0) {
-      if (sentTargets.every((target) => target.receipt_stage === "relay_stored")) {
-        return "relay_stored";
+  const progressFor = useCallback(
+    (id: string): number => {
+      const phase = phaseFor(id);
+      if (phase === "idle") return 0;
+      if (phase === "success" || phase === "relay_stored" || phase === "failed") return 1;
+      if (phase === "confirming") return 0.92;
+      if (phase === "preparing") return 0.08;
+
+      const slot = slots[id];
+      const op = slot?.opID ? operations[slot.opID] : undefined;
+      const targets =
+        op?.targets?.filter((target) => target.peer_id === id || target.target_id === id) ?? [];
+      let totalBytes = 0;
+      let sentBytes = 0;
+      for (const target of targets) {
+        if (target.progress && target.progress.total_bytes > 0) {
+          totalBytes += target.progress.total_bytes;
+          sentBytes += Math.min(target.progress.bytes_sent, target.progress.total_bytes);
+        }
       }
-      return "success";
-    }
-    const sendingTargets = targets.filter((target) => target.state === "sending");
-    if (sendingTargets.length > 0) {
-      if (sendingTargets.some((target) => target.receipt_stage === "local_written")) {
-        return "confirming";
+      if (totalBytes > 0) {
+        // Reserve the final 8% for receipt confirmation so the ring doesn't freeze at 100%.
+        return clampProgress(0.08 + (sentBytes / totalBytes) * 0.84);
       }
-      return "sending";
-    }
-    if (targets.some((target) => target.state === "queued")) return "queued";
-    if (done) return "failed";
-    if (operationID) return "queued";
-    if (submitting) return "preparing";
-    return "idle";
+      return phase === "sending" ? 0.45 : 0.14;
+    },
+    [phaseFor, slots, operations],
+  );
+
+  const routeFor = useCallback(
+    (id: string): string | undefined => {
+      const slot = slots[id];
+      const op = slot?.opID ? operations[slot.opID] : undefined;
+      const target = op?.targets?.find((entry) => entry.peer_id === id || entry.target_id === id);
+      return target?.transport_route;
+    },
+    [slots, operations],
+  );
+
+  const isDeviceBusy = useCallback(
+    (id: string): boolean => ACTIVE_PHASES.has(phaseFor(id)),
+    [phaseFor],
+  );
+
+  const trackOperation = useCallback((opID: string, deviceIds: string[]) => {
+    if (!opID || deviceIds.length === 0) return;
+    setSlots((prev) => {
+      const next = { ...prev };
+      for (const id of deviceIds) {
+        next[id] = { opID, submitting: false, unconfirmed: false };
+      }
+      return next;
+    });
+  }, []);
+
+  const send = useCallback(
+    async (deviceIds: string[]) => {
+      if (!historyID || deviceIds.length === 0) return;
+      const eligible = deviceIds.filter((id) => !ACTIVE_PHASES.has(phaseFor(id)));
+      if (eligible.length === 0) return;
+
+      const current = session.current;
+      setSlots((prev) => {
+        const next = { ...prev };
+        for (const id of eligible) {
+          next[id] = { submitting: true, unconfirmed: false };
+        }
+        return next;
+      });
+
+      try {
+        const result = await useEngineStore.getState().resendHistoryItem(historyID, eligible);
+        if (session.current !== current) return;
+        if (result.sync_disposition === "queued" && result.operation_id) {
+          const opID = result.operation_id;
+          setSlots((prev) => {
+            const next = { ...prev };
+            for (const id of eligible) {
+              next[id] = { opID, submitting: false, unconfirmed: false };
+            }
+            return next;
+          });
+        } else {
+          setSlots((prev) => {
+            const next = { ...prev };
+            for (const id of eligible) {
+              delete next[id];
+            }
+            return next;
+          });
+          const detail =
+            result.sync_disposition === "no_targets"
+              ? t("share:send.offline")
+              : result.sync_disposition === "disabled"
+                ? t("settings:live.status.sync_disabled")
+                : undefined;
+          Alert.alert(t("share:send.notStarted"), detail);
+        }
+      } catch (error) {
+        if (session.current !== current) return;
+        setSlots((prev) => {
+          const next = { ...prev };
+          for (const id of eligible) {
+            delete next[id];
+          }
+          return next;
+        });
+        Alert.alert(
+          t("share:send.failed"),
+          t(`errors:engine.${parseEngineError(error).code}`, {
+            defaultValue: t("errors:engine.internal"),
+          }),
+        );
+      }
+    },
+    [historyID, phaseFor, t],
+  );
+
+  const trackedIds = Object.keys(slots);
+  const busy = trackedIds.some((id) => ACTIVE_PHASES.has(phaseFor(id)));
+  const done =
+    trackedIds.length > 0 &&
+    !busy &&
+    trackedIds.every((id) => {
+      const p = phaseFor(id);
+      return p === "success" || p === "relay_stored" || p === "failed" || p === "unconfirmed";
+    });
+  const anyQueued = trackedIds.some((id) => phaseFor(id) === "queued");
+  const waitingLabel = anyQueued ? t("share:send.targetState.queued") : t("share:send.sending");
+
+  return {
+    send,
+    trackOperation,
+    busy,
+    done,
+    phaseFor,
+    progressFor,
+    routeFor,
+    isDeviceBusy,
+    waitingLabel,
   };
-  const waitingLabel = queued ? t("share:send.targetState.queued") : t("share:send.sending");
-  return { send, busy, done, phaseFor, waitingLabel };
 }

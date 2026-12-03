@@ -921,3 +921,20 @@ Enumerations:
 - `outcome`: `pasted` | `copied` | `plugin_action` | `dismissed_escape` | `dismissed_blur` | `dismissed_toggle` | `superseded` | `failed`
 - `mode`: `local_filter` | `remote_query`
 - `content_kind`: `text` | `image` | `files` | `mixed` | `unknown`
+
+## 17. Error tracking and crash reporting (`$exception`)
+
+- **Channel and switches**: Error tracking shares the existing PostHog `/batch/` client, anonymous `analytics-id`, disable barrier, and switches (`telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop; `mobile-telemetry.json` on Mobile). No separate TOML switch is added.
+- **Transport allowlist**: `analyticsGeneration.RoundTrip` validates `$exception` events separately from product events:
+  - Enforces `$process_person_profile = false`, `$geoip_disable = true`, and `distinct_id` bound to the local `analytics-id`.
+  - Allows only `distinct_id`, `schema_version`, `product`, `product_version`, `os`, `arch`, `process_role`, `code`, `$exception_list` (1..4 items, `<= 32` frames per item), and optional `$exception_fingerprint` (`^[A-Za-z0-9._:/-]{1,128}$`).
+  - Caps serialized `$exception` event size at `16 KiB` (product events remain `<= 2 KiB`).
+- **Sanitization**:
+  - Raw `err.Error()` and arbitrary `panic(string)` text never enter `$exception_list[*].value`; only allowlisted Go runtime panic prefixes and finite `engine.Code` values are preserved, with all other values mapped to `"redacted"`.
+  - Stack frame filenames strip local filesystem prefixes (`/Users/...`, `/home/...`, `C:\Users\...`) before storage or export, retaining module-relative or source-relative paths.
+- **Crash persistence and next-startup pickup**:
+  - `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private `0600` files under `<profile>/logs/crash-<role>-<pid>-<ts>.txt` (via `os.Root`, bounded to 8 retained files, removed on clean exit if 0 bytes).
+  - `unicd` exposes `POST /v1/diagnostics/exception` (`<= 16 KiB`, strict JSON decoding rejecting unknown fields) for Desktop role panic forwarding; if `unicd` is unreachable, Desktop writes a sanitized `crash-pending-*.json` file.
+  - When PostHog analytics activates, the background worker asynchronously scans `<profile>/logs/crash-*.{txt,json}`, parses and sanitizes each artifact, enqueues `$exception` (`handled: false`), and removes the file. Disabling telemetry removes pending crash artifacts immediately.
+- **Mobile Go bridge**: `bindings/mobile` exposes `Engine.RecordException(payloadJSON)` for Expo JS (`ErrorBoundary` + `ErrorUtils.setGlobalHandler`) over `UnicEngineModule`, persisting unhandled JS crashes before exit when `mobile-telemetry.json` is enabled.
+- **Rate limits**: Per-fingerprint 10-minute cooldown deduplication and a 20-exception/hour per-process cap protect against crash-loop flooding. Excess records drop non-blockingly and increment `analytics.dropped_records`.

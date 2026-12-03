@@ -27,6 +27,7 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
 	"github.com/uniclipboard/unic/internal/texttoolsfixture"
+	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestAdapterProcess(t *testing.T) {
@@ -296,8 +297,10 @@ on_error = "block_sync"
 		}
 		actions, err := a.Actions(ctx)
 		need(t, err)
-		if len(actions) != 0 {
-			t.Fatalf("unexpected Actions without text tools: %v", actions)
+		for _, action := range actions {
+			if action.PluginID != "builtin.open" {
+				t.Fatalf("unexpected Action without text tools: %v", action)
+			}
 		}
 		_, err = a.ExecuteAction(ctx, item.ID, "builtin.text/upper", api.ActionInput{RequestID: request + "-retired"})
 		if api.ReasonOf(err) != "not_found" {
@@ -334,13 +337,18 @@ on_error = "block_sync"
 	}
 	actions, e := a.Actions(ctx)
 	need(t, e)
-	if len(actions) != 4 {
-		t.Fatalf("expected four example Actions: %v", actions)
-	}
+	exampleActions := 0
 	for _, action := range actions {
-		if action.PluginID != "example.texttools" {
+		switch action.PluginID {
+		case "example.texttools":
+			exampleActions++
+		case "builtin.open":
+		default:
 			t.Fatalf("unexpected Action ownership: %v", action)
 		}
+	}
+	if exampleActions != 4 {
+		t.Fatalf("expected four example Actions: %v", actions)
 	}
 	_, e = a.ExecuteAction(ctx, sourceItem.ID, "example.texttools/upper", api.ActionInput{RequestID: "preflight", Apply: true})
 	if api.ReasonOf(e) != "unavailable" {
@@ -441,6 +449,48 @@ on_error = "block_sync"
 	_, e = a.Submit(ctx, api.SubmitInput{RequestID: "text", Snapshot: snapshot("network text")})
 	need(t, e)
 	verify("text", []byte("network text"))
+	idle, e := b.Cue(ctx)
+	need(t, e)
+	if idle.Slot != nil {
+		t.Fatal("plain received text created a Cue")
+	}
+	const cueURL = "https://example.com/unic-headless-cue"
+	_, e = a.Submit(ctx, api.SubmitInput{RequestID: "cue-url", Snapshot: snapshot(cueURL)})
+	need(t, e)
+	var slot *api.CueSlot
+	until(t, "persisted remote URL makes a Cue", func() bool {
+		state, err := b.Cue(ctx)
+		slot = state.Slot
+		return err == nil && slot != nil
+	})
+	if len(slot.Actions) != 1 || slot.Actions[0].Key != "builtin.open/url" {
+		t.Fatalf("unexpected URL Cue Actions: %v", slot.Actions)
+	}
+	beforeCue, e := b.ListHistory(ctx, "", "")
+	need(t, e)
+	if !slices.ContainsFunc(beforeCue.Items, func(item api.HistoryItem) bool { return item.ID == slot.HistoryID }) {
+		t.Fatal("Cue was published before its history item was available")
+	}
+	request := api.CueTriggerRequest{CueID: slot.CueID, RequestID: "cue-open"}
+	opened, e := b.TriggerCue(ctx, request)
+	need(t, e)
+	if !opened.Triggered || opened.Result == nil || opened.Result.Applied || opened.Result.Submission.HistoryID != "" ||
+		opened.Result.Effect == nil || opened.Result.Effect.Kind != plugin.ActionEffectOpen ||
+		opened.Result.Effect.Target != plugin.OpenEffectTargetURI || opened.Result.Effect.Value != cueURL {
+		t.Fatalf("unexpected headless Cue result: %+v", opened)
+	}
+	cueRetry, e := b.TriggerCue(ctx, request)
+	need(t, e)
+	if cueRetry.Triggered {
+		t.Fatal("consumed Cue triggered again")
+	}
+	afterCue, e := b.ListHistory(ctx, "", "")
+	need(t, e)
+	if len(afterCue.Items) != len(beforeCue.Items) {
+		t.Fatal("open intent created another history item")
+	}
+	verify("cue-url", []byte(cueURL))
+	checks = append(checks, "persisted remote URL creates one Cue, which returns a headless open intent at most once")
 	var pngbuf bytes.Buffer
 	need(t, png.Encode(&pngbuf, image.NewRGBA(image.Rect(0, 0, 2, 2))))
 	_, e = a.Submit(ctx, api.SubmitInput{RequestID: "png", Snapshot: clipSnapshotPNG(pngbuf.Bytes())})

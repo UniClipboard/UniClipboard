@@ -2,6 +2,7 @@ package cue
 
 import (
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -23,6 +24,7 @@ type PillCallbacks struct {
 	OnTrigger func(cueID, actionKey string)
 	OnDismiss func(cueID string)
 	OnHover   func(hovered bool)
+	onLayout  func(cueID string, bounds ui.Rect)
 }
 
 type cuePalette struct {
@@ -114,7 +116,7 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 		Justify(ui.Center).
 		Padding(ShadowPadTop, ShadowPadX, ShadowPadBottom, ShadowPadX).
 		Children(func() {
-			pill := ui.Row(c.Key("cue-pill")).
+			pill := ui.Row(c.Key("cue-pill-"+slot.CueID)).
 				Height(PillHeight).
 				Padding(5, 6, 5, 6).
 				Gap(6).
@@ -268,6 +270,15 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 					}
 				})
 			pillHovered = pill.Hovered()
+			if cb.onLayout != nil {
+				bounds := pill.LayoutBounds()
+				if bounds.W > 0 && bounds.H > 0 {
+					cb.onLayout(slot.CueID, bounds)
+				} else {
+					// LayoutBounds reports the previous frame.
+					c.After(time.Millisecond)
+				}
+			}
 		})
 
 	if cb.OnHover != nil {

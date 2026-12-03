@@ -83,16 +83,18 @@ func (n *Node) onCueMatch(m engine.CueMatch) {
 	n.cue.slot = slot
 	n.cue.createdAt = now
 	cueID := slot.CueID
-	n.cue.timer = time.AfterFunc(ttl, func() { n.expireCue(cueID) })
+	expiresAt := slot.ExpiresAtMs
+	n.cue.timer = time.AfterFunc(ttl, func() { n.expireCue(cueID, expiresAt) })
 	n.cue.mu.Unlock()
 
 	// Content-free event: carries only cue_id, never clipboard text or URLs.
 	n.hub.emit(api.Event{Kind: "cue.updated", Info: cueID})
 }
 
-func (n *Node) expireCue(cueID string) {
+func (n *Node) expireCue(cueID string, expiresAt int64) {
 	n.cue.mu.Lock()
-	if n.cue.slot == nil || n.cue.slot.CueID != cueID {
+	if n.cue.slot == nil || n.cue.slot.CueID != cueID ||
+		n.cue.slot.ExpiresAtMs != expiresAt {
 		n.cue.mu.Unlock()
 		return
 	}
@@ -152,22 +154,23 @@ func (n *Node) KeepAliveCue(_ context.Context, cueID string) (api.CueState, erro
 	}
 	cfg := n.cfg.Current()
 	ttl := time.Duration(cfg.Desktop.Cue.DurationOrDefault()) * time.Millisecond
-	now := time.Now()
 	n.cue.mu.Lock()
+	now := time.Now()
 	if n.cue.closed || n.cue.slot == nil || n.cue.slot.CueID != cueID {
 		n.cue.mu.Unlock()
 		return api.CueState{}, nil
 	}
 	hardDeadline := n.cue.createdAt.Add(maxCueLifetime)
-	if !now.Before(hardDeadline) {
+	if !now.Before(hardDeadline) || now.UnixMilli() >= n.cue.slot.ExpiresAtMs {
 		n.cue.mu.Unlock()
-		return api.CueState{Slot: cloneCueSlot(n.cue.slot)}, nil
+		return api.CueState{}, nil
 	}
 	nextExpiry := now.Add(ttl)
 	if nextExpiry.After(hardDeadline) {
 		nextExpiry = hardDeadline
 	}
-	n.cue.slot.ExpiresAtMs = nextExpiry.UnixMilli()
+	expiresAt := nextExpiry.UnixMilli()
+	n.cue.slot.ExpiresAtMs = expiresAt
 	if n.cue.timer != nil {
 		n.cue.timer.Stop()
 	}
@@ -175,7 +178,7 @@ func (n *Node) KeepAliveCue(_ context.Context, cueID string) (api.CueState, erro
 	if rem < time.Millisecond {
 		rem = time.Millisecond
 	}
-	n.cue.timer = time.AfterFunc(rem, func() { n.expireCue(cueID) })
+	n.cue.timer = time.AfterFunc(rem, func() { n.expireCue(cueID, expiresAt) })
 	out := api.CueState{Slot: cloneCueSlot(n.cue.slot)}
 	n.cue.mu.Unlock()
 	return out, nil

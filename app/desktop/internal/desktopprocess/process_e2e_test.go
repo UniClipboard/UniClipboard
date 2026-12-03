@@ -20,74 +20,21 @@ func TestRoleProcesses(t *testing.T) {
 	}
 	dir := t.TempDir()
 	binary := filepath.Join(dir, "role")
-	trayBinary := binary
-	split := os.Getenv("UNIC_ROLE_E2E_SPLIT") == "1"
-	if split {
-		binary = filepath.Join(dir, "unic-desktop")
-		trayBinary = filepath.Join(dir, "unic-helper")
-	}
 	if runtime.GOOS == "windows" {
 		binary += ".exe"
-		trayBinary += ".exe"
 	}
-	build := func(destination, tag string) {
-		t.Helper()
-		args := []string{"build", "-race"}
-		if split {
-			args = append(args, "-tags", "desktop_split_tray")
-		}
-		args = append(args, "-ldflags", "-X main.buildTag="+tag, "-o", destination, "./testdata/role.go")
-		cmd := exec.Command("go", args...)
-		if raw, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("build: %v\n%s", err, raw)
-		}
+	cmd := exec.Command("go", "build", "-race", "-o", binary, "./testdata/role.go")
+	if raw, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, raw)
 	}
-	build(binary, "desktop")
 	profile := filepath.Join(dir, "profile")
 	if err := os.Mkdir(profile, 0700); err != nil {
 		t.Fatal(err)
 	}
-	env := append(os.Environ(), "UNIC_HOME="+profile)
-	hash := func(path string) string {
-		t.Helper()
-		raw, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return fmt.Sprintf("%x", sha256.Sum256(raw))
-	}
-	callAs := func(program, role, command string) (map[string]any, error) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		child := exec.CommandContext(ctx, program, "--role", role, "--command", command)
-		child.Env = env
-		raw, err := child.CombinedOutput()
-		var result map[string]any
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", err, raw)
-		}
-		return result, json.Unmarshal(raw, &result)
-	}
-	var manifest []byte
-	manifestPath := filepath.Join(dir, "desktop-roles.json")
-	if split {
-		build(trayBinary, "helper")
-		if _, err := callAs(trayBinary, "helper", "status"); err == nil || !bytes.Contains([]byte(err.Error()), []byte("requires a desktop role manifest")) {
-			t.Fatalf("standalone tray must require a role manifest: %v", err)
-		}
-		manifest, _ = json.Marshal(map[string]any{"version": 1, "desktop_sha256": hash(binary), "helper_sha256": hash(trayBinary)})
-		if err := os.WriteFile(manifestPath, manifest, 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	launch := func(role string) *exec.Cmd {
 		t.Helper()
-		program := binary
-		if role == "helper" {
-			program = trayBinary
-		}
-		child := exec.Command(program, "--role", role)
-		child.Env = env
+		child := exec.Command(binary, "--role", role)
+		child.Env = append(os.Environ(), "UNIC_HOME="+profile)
 		if err := child.Start(); err != nil {
 			t.Fatal(err)
 		}
@@ -95,7 +42,16 @@ func TestRoleProcesses(t *testing.T) {
 		return child
 	}
 	call := func(role, command string) (map[string]any, error) {
-		return callAs(binary, role, command)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		child := exec.CommandContext(ctx, binary, "--role", role, "--command", command)
+		child.Env = append(os.Environ(), "UNIC_HOME="+profile)
+		raw, err := child.CombinedOutput()
+		var result map[string]any
+		if err == nil {
+			err = json.Unmarshal(raw, &result)
+		}
+		return result, err
 	}
 	wait := func(role string) map[string]any {
 		t.Helper()
@@ -114,8 +70,12 @@ func TestRoleProcesses(t *testing.T) {
 	panel := launch("quick-panel")
 	receipt := map[string]any{"native_ui": false, "processes": []any{wait("helper"), wait("gui"), wait("quick-panel")}}
 	sources := map[string]string{}
-	for _, path := range []string{"process.go", "installation.go", "process_e2e_test.go", "testdata/role.go", "FAILURES.md"} {
-		sources[path] = hash(path)
+	for _, path := range []string{"process.go", "process_e2e_test.go", "testdata/role.go", "FAILURES.md"} {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sources[path] = fmt.Sprintf("%x", sha256.Sum256(raw))
 	}
 	receipt["source_sha256"] = sources
 	defer func() {
@@ -131,29 +91,6 @@ func TestRoleProcesses(t *testing.T) {
 		}
 		t.Log(string(raw))
 	}()
-	if split {
-		trayInfo := wait("helper")
-		guiInfo, err := callAs(trayBinary, "gui", "status")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if trayInfo["binary_sha256"] != hash(trayBinary) || guiInfo["binary_sha256"] != hash(binary) {
-			t.Fatalf("unexpected role identities: tray %v, GUI %v", trayInfo, guiInfo)
-		}
-		if err := os.WriteFile(manifestPath, append(bytes.Clone(manifest), '\n'), 0600); err != nil {
-			t.Fatal(err)
-		}
-		_, changedErr := call("helper", "status")
-		if err := os.WriteFile(manifestPath, manifest, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if changedErr == nil {
-			t.Fatalf("a changed manifest generation must reject requests: %v", changedErr)
-		}
-		receipt["split_installation"] = map[string]any{
-			"manifest_required": true, "desktop_to_tray": trayInfo, "tray_to_desktop": guiInfo, "generation_mismatch": "rejected",
-		}
-	}
 	retiring, err := call("gui", "classify-retiring")
 	if err != nil {
 		t.Fatal(err)

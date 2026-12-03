@@ -20,6 +20,8 @@ const (
 	ScenarioFgCloseReclaim    = "fg-close-reclaim"
 	ScenarioQpLifecycle       = "qp-lifecycle"
 	ScenarioFgStartup         = "fg-startup"
+	ScenarioUnicdImage        = "unicd-image"
+	ScenarioUnicdImagePaired  = "unicd-image-paired"
 )
 
 // Track identifies whether a run exercises production binaries or E2E/probe binaries.
@@ -116,7 +118,7 @@ func ParseScenarios(raw string) ([]string, error) {
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		return AllScenarioIDs(), nil
 	}
-	scenarios := append(AllScenarioIDs(), ScenarioFgStartup)
+	scenarios := append(AllScenarioIDs(), ScenarioFgStartup, ScenarioUnicdImage, ScenarioUnicdImagePaired)
 	valid := map[string]bool{}
 	for _, id := range scenarios {
 		valid[id] = true
@@ -220,12 +222,15 @@ type Options struct {
 
 // SetDatasets applies CLI defaults and validates the startup-only combination.
 func (o *Options) SetDatasets(raw string) error {
-	if strings.TrimSpace(raw) != "" || !slices.Contains(o.Suite, ScenarioFgStartup) {
+	if strings.TrimSpace(raw) != "" || (!slices.Contains(o.Suite, ScenarioFgStartup) && !isHeadlessOnlySuite(o.Suite)) {
 		var err error
 		o.Datasets, err = ParseDatasets(raw, o.Profile)
 		if err != nil {
 			return err
 		}
 	}
-	return configureStartupScenario(o)
+	if err := configureStartupScenario(o); err != nil {
+		return err
+	}
+	return configureUnicdImageScenarios(o)
 }

@@ -743,7 +743,21 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 		}
 	})
 	reads := boundedContent(mux, 4)
+	var diagCtrl diagnosticBackend
+	if db, ok := b.(diagnosticBackend); ok {
+		diagCtrl = db
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if diagCtrl != nil {
+			defer func() {
+				if rec := recover(); rec != nil {
+					if c := diagCtrl.Diagnostics(); c != nil {
+						c.RecoverAndReport("cli", "unicd", rec)
+					}
+					panic(rec)
+				}
+			}()
+		}
 		if r.Method == http.MethodGet && strings.HasSuffix(r.URL.Path, "/content") && strings.HasPrefix(r.URL.Path, "/v1/") {
 			reads.ServeHTTP(w, r)
 		} else {

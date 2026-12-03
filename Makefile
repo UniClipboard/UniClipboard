@@ -8,19 +8,12 @@ build:
 # Quick Panel and the unicd generation the tray owns).
 .PHONY: run-desktop
 run-desktop:
-	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop ./app/desktop/cmd/unic-helper
+	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
 	@bash tools/dev/run-desktop.sh
 
-# Trigger a Cue on the running `make run-desktop` session (CUE=url|app|multi|<text>).
 .PHONY: trigger-cue
 trigger-cue:
-	@bash tools/dev/trigger-cue.sh "$(CUE)"
-
-# Keep the independent tray in a separate, manifest-bound development build.
-.PHONY: build-desktop-tray-slice
-build-desktop-tray-slice:
-	go build -tags desktop_split_tray -o dist/desktop-tray-slice/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop ./app/desktop/cmd/unic-helper
-	@bash tools/dev/run-desktop.sh --prepare-split-tray
+	@bash tools/dev/trigger-cue.sh "$${CUE}"
 
 test:
 	go test -race ./...
@@ -139,7 +132,7 @@ BENCH_REPS ?= 3
 VM ?= Windows 11
 BENCH_ARCH ?= arm64
 
-.PHONY: bench-mac bench-win-vm bench-compare bench-html
+.PHONY: bench-mac bench-unicd-image bench-win-vm bench-compare bench-html
 bench-mac:
 	go run ./tools/bench/cmd/unic-bench run \
 		--suite "$(BENCH_SUITE)" \
@@ -148,6 +141,14 @@ bench-mac:
 		--profile "$(BENCH_PROFILE)" \
 		--repetitions "$(BENCH_REPS)" \
 		--output "$(or $(BENCH_OUT),.build/bench/mac-$(BENCH_PROFILE))"
+
+bench-unicd-image:
+	go run ./tools/bench/cmd/unic-bench run \
+		--suite "unicd-image,unicd-image-paired" \
+		--track "production" \
+		--profile "$(BENCH_PROFILE)" \
+		--repetitions "$(BENCH_REPS)" \
+		--output "$(or $(BENCH_OUT),.build/bench/unicd-image-$(BENCH_PROFILE))"
 
 bench-win-vm:
 	python3 tools/bench/vm/run_parallels.py \

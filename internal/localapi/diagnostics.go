@@ -29,3 +29,6 @@ func (c *Client) SendResourceSample(ctx context.Context, sample observability.Re
 func (c *Client) SendQuickPanelSample(ctx context.Context, sample observability.QuickPanelSample) error {
 	return c.doWithStatus(ctx, "POST", "/v1/diagnostics/quick-panel-sample", sample, nil, http.StatusNoContent)
 }
+func (c *Client) SendException(ctx context.Context, report observability.ExceptionReport) error {
+	return c.doWithStatus(ctx, "POST", "/v1/diagnostics/exception", report, nil, http.StatusNoContent)
+}

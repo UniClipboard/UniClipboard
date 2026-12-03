@@ -1,71 +1,62 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Alert } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
-  Background,
-  Button as SwiftUIButton,
-  HStack,
-  Image,
-  ProgressView,
-  Rectangle,
-  Section,
-  Spacer,
-  Text as SwiftUIText,
-  TextField,
-  useNativeState,
-  VStack,
-} from '@expo/ui/swift-ui';
+  ActivityIndicator,
+  Alert,
+  Image as RNImage,
+  KeyboardAvoidingView,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  useWindowDimensions,
+  View,
+  type ColorValue,
+} from 'react-native';
+import * as Haptics from 'expo-haptics';
 import {
-  accessibilityValue,
-  aspectRatio,
-  background,
-  buttonStyle,
-  clipShape,
-  clipped,
-  contentShape,
-  controlSize,
-  disabled,
-  font,
-  foregroundStyle,
-  frame,
-  labelStyle,
-  lineLimit,
-  listRowBackground,
-  listRowInsets,
-  onGeometryChange,
-  opacity,
-  padding,
-  resizable,
-  shapes,
-} from '@expo/ui/swift-ui/modifiers';
+  Check,
+  FileText,
+  Folder,
+  Image as ImageIcon,
+  RefreshCw,
+  X,
+} from 'lucide-react-native';
+import { RNHostView } from '@expo/ui/swift-ui';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTranslation } from 'react-i18next';
-import type { SFSymbol } from 'sf-symbols-typescript';
 
-import { IosBottomSheet, IosSheetForm, SheetCircleButton, SheetHeader } from '@/components/ui';
-import {
-  iosProminentButtonModifiers,
-  iosSaturatedButtonPalette,
-} from '@/components/ui/iosButtonStyles.ios';
-import { parseEngineError } from '@/engine/nativeModule';
+import { DETAIL_TOOLBAR_HEIGHT } from '@/components/ios/ClipboardDetailPage';
+import { GlassContainer, IosBottomSheet } from '@/components/ui';
+import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineDevice } from '@/engine/types';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
 import { useTheme } from '@/hooks/useTheme';
-import { SettingsNavRow, settingsTileColors } from '@/screens/settings/ios/common';
 import { showUnavailable } from '@/shell/notice';
-import { iosColors, iosKindTints } from '@/theme/iosDesignTokens';
+import { iosAccent, iosColors, iosKindTints, iosSystemHex } from '@/theme/iosDesignTokens';
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
-import { useHistorySend, type HistorySendPhase } from './useHistorySend';
-import { useSendDevices } from './useSendDevices';
+import { SendDeviceAvatar } from './SendDeviceAvatar';
+import { useHistorySend } from './useHistorySend';
+import {
+  isDeviceConnected,
+  isDeviceRelayReady,
+  useSendDevices,
+} from './useSendDevices';
 
-const TERTIARY_LABEL = iosColors?.tertiaryLabel ?? '#8E8E93';
-const IMAGE_PREVIEW_SIZE = 64;
-const SELECTED_ROW_BACKGROUND = iosColors?.tertiarySystemFill ?? '#E5E5EA';
 const SHEET_BACKGROUND = iosColors?.systemGroupedBackground ?? '#F2F2F7';
 
 /**
- * Native iOS Send sheet aligned with upstream `ShareSendSheet.ios.tsx`.
- * Opens at large detent with insetGrouped content + device target sections and a pinned capsule footer.
+ * Native iOS Send sheet — Proposal A (Tap-to-Send Pixel-Cat Tile Grid).
+ *
+ * Typography, button dimensions, glass chrome, and surface colors align strictly
+ * with `ClipboardDetailPage.tsx`:
+ * - Header: 44pt Liquid Glass controls + 17pt semibold centered title
+ * - Typography scale: 17pt title/CTA · 15pt card titles & inline pills · 13pt metadata/hints
+ * - Primary CTA: 52pt (`DETAIL_TOOLBAR_HEIGHT`) full capsule, 17pt semibold
+ * - Surfaces: transparent root over `IosBottomSheet(systemGroupedBackground)` +
+ *   native `PlatformColor('secondarySystemGroupedBackground')` cards (zero bottom seam)
  */
 export function SendSheet({
   visible,
@@ -81,26 +72,160 @@ export function SendSheet({
   initialDraftText?: string | null;
 }) {
   const { t } = useTranslation();
+  const { theme } = useTheme();
+  const isDark = theme.isDark;
+  const { width: windowWidth } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const mode = useEngineStore((s) => s.mode);
   const [draftText, setDraftText] = useState('');
-  const draftState = useNativeState('');
-  const [phase, setPhase] = useState<HistorySendPhase>('idle');
+  const [composeSubmitting, setComposeSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const { trustedDevices, selectedDeviceIds, toggleDeviceSelection } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, targetItem?.profileHash);
+  const [gridContainerWidth, setGridContainerWidth] = useState(0);
 
+  const {
+    trustedDevices,
+    availableDevices,
+    selectedDeviceIds,
+    multiSelect,
+    toggleDeviceSelection,
+    enterMultiSelect,
+    toggleMultiSelect,
+  } = useSendDevices(visible);
+  const historySend = useHistorySend(visible, targetItem?.profileHash);
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
+  const lastLiveActivitySig = useRef<string | null>(null);
+
+  // Native PlatformColor surfaces so iOS elevated Dark Mode (#1C1C1E sheet + #2C2C2E cards)
+  // and Light Mode (#F2F2F7 sheet + #FFFFFF cards) match system chrome with zero bottom seam.
+  const cardBg: ColorValue =
+    iosColors?.secondarySystemGroupedBackground ??
+    (isDark
+      ? iosSystemHex.secondaryGroupedBackground.dark
+      : iosSystemHex.secondaryGroupedBackground.light);
+  const labelColor: ColorValue =
+    iosColors?.label ?? (isDark ? iosSystemHex.label.dark : iosSystemHex.label.light);
+  const secondaryLabel: ColorValue =
+    iosColors?.secondaryLabel ??
+    (isDark ? iosSystemHex.secondaryLabel.dark : iosSystemHex.secondaryLabel.light);
+  const tertiaryLabel: ColorValue =
+    iosColors?.tertiaryLabel ??
+    (isDark ? 'rgba(235, 235, 245, 0.36)' : 'rgba(60, 60, 67, 0.38)');
+  const separatorColor: ColorValue =
+    iosColors?.separator ??
+    (isDark ? 'rgba(84, 84, 88, 0.56)' : 'rgba(60, 60, 67, 0.16)');
+  const primaryIconHex = isDark ? '#FFFFFF' : '#000000';
+  const secondaryIconHex = isDark ? 'rgba(235, 235, 245, 0.62)' : 'rgba(60, 60, 67, 0.60)';
+  const accentInk = isDark ? iosAccent.dark : iosAccent.light;
+  const onAccentInk = isDark ? iosAccent.light : '#FFFFFF';
+  const blueColor = isDark ? '#0A84FF' : '#007AFF';
+  const greenColor = isDark ? '#30D158' : '#248A3D';
+  const greenBright = isDark ? '#30D158' : '#34C759';
+  const redColor = isDark ? '#FF453A' : '#FF3B30';
+  const fillQuaternary: ColorValue =
+    iosColors?.tertiarySystemFill ??
+    (isDark ? 'rgba(118, 118, 128, 0.24)' : 'rgba(116, 116, 128, 0.08)');
+  const trackColor = isDark ? 'rgba(235, 235, 245, 0.14)' : 'rgba(120, 120, 128, 0.14)';
 
   useEffect(() => {
     if (visible) {
-      const next = initialDraftText ?? '';
-      setDraftText(next);
-      draftState.set(next);
-      setPhase('idle');
+      setDraftText(initialDraftText ?? '');
+      setComposeSubmitting(false);
+      lastLiveActivitySig.current = null;
     } else {
-      setPhase('idle');
+      setComposeSubmitting(false);
+      lastLiveActivitySig.current = null;
     }
-  }, [visible, initialDraftText, targetItem?.profileHash, draftState]);
+  }, [visible, initialDraftText, targetItem?.profileHash]);
+
+  const buildContentSummary = useCallback(() => {
+    const contentKind = targetItem ? targetItem.type.toLowerCase() : 'text';
+    const contentTitle =
+      targetItem?.dataName ||
+      targetItem?.text?.trim().slice(0, 48) ||
+      draftText.trim().slice(0, 48) ||
+      t('share:send.title');
+    return { contentKind, contentTitle };
+  }, [targetItem, draftText, t]);
+
+  useEffect(() => {
+    if (!visible || mode !== 'live') return;
+    const tracked = trustedDevices
+      .map((device) => ({
+        device,
+        phase: historySend.phaseFor(device.id),
+        progress: historySend.progressFor(device.id),
+        route: historySend.routeFor(device.id),
+      }))
+      .filter((entry) => entry.phase !== 'idle');
+
+    if (tracked.length === 0) return;
+
+    const active = tracked.filter(
+      (e) =>
+        e.phase === 'preparing' ||
+        e.phase === 'queued' ||
+        e.phase === 'sending' ||
+        e.phase === 'confirming',
+    );
+    const succeeded = tracked.filter((e) => e.phase === 'success' || e.phase === 'relay_stored');
+    const failed = tracked.filter((e) => e.phase === 'failed' || e.phase === 'unconfirmed');
+
+    let overallPhase: string;
+    if (active.length > 0) {
+      overallPhase = active.every((e) => e.phase === 'confirming') ? 'confirming' : 'sending';
+    } else if (failed.length > 0) {
+      overallPhase = 'failed';
+    } else if (succeeded.every((e) => e.phase === 'relay_stored')) {
+      overallPhase = 'relay_stored';
+    } else {
+      overallPhase = 'success';
+    }
+
+    const avgProgress =
+      active.length > 0
+        ? tracked.reduce((sum, e) => sum + e.progress, 0) / tracked.length
+        : 1;
+    const roundedPercent = Math.round(avgProgress * 100);
+
+    const firstDevice = tracked[0].device;
+    const firstName = firstDevice.name || firstDevice.reported_name || firstDevice.id.slice(0, 8);
+    const targetSummary =
+      tracked.length === 1
+        ? `${t('home:detail.sendTo')} ${firstName}`
+        : t('share:send.sendToCount', { count: tracked.length });
+
+    const routes = new Set(
+      tracked
+        .map(
+          (e) =>
+            e.route ??
+            (isDeviceConnected(e.device)
+              ? 'p2p'
+              : isDeviceRelayReady(e.device)
+                ? 'relay'
+                : ''),
+        )
+        .filter(Boolean),
+    );
+    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
+
+    const { contentKind, contentTitle } = buildContentSummary();
+    const sig = `${overallPhase}|${roundedPercent}|${targetSummary}|${succeeded.length}|${failed.length}|${route}`;
+    if (lastLiveActivitySig.current === sig) return;
+    lastLiveActivitySig.current = sig;
+
+    void unicEngineNative.updateSendLiveActivity({
+      contentTitle,
+      contentKind,
+      phase: overallPhase,
+      progress: avgProgress,
+      targetSummary,
+      targetCount: tracked.length,
+      succeededCount: succeeded.length,
+      failedCount: failed.length,
+      route,
+    });
+  }, [visible, mode, trustedDevices, historySend, buildContentSummary, t]);
 
   const errorMessage = (error: unknown) =>
     t(`errors:engine.${parseEngineError(error).code}`, {
@@ -113,173 +238,172 @@ export function SendSheet({
     try {
       await useEngineStore.getState().refreshDevicesAndCandidates();
     } catch {
-      // Device list stays at last known snapshot on refresh failure.
+      // Keep last known device snapshot on refresh failure.
     } finally {
       setRefreshing(false);
     }
   }, [refreshing, mode]);
 
-  const pageTitle = targetItem ? t('home:detail.sendTo') : t('share:send.title');
+  const pageTitle = multiSelect
+    ? t('share:send.selectedCount', { count: selectedDeviceIds.length })
+    : targetItem
+      ? t('home:detail.sendTo')
+      : t('share:send.title');
 
-  if (mode !== 'live') {
-    return (
-      <IosBottomSheet
-        standalone
-        visible={visible}
-        onDismiss={onClose}
-        onDidDismiss={onDidDismiss}
-        detents={['large']}
-        backgroundColor={SHEET_BACKGROUND}
-      >
-        <VStack
-          spacing={0}
-          modifiers={[
-            frame({ maxWidth: Infinity, maxHeight: Infinity }),
-            background(SHEET_BACKGROUND),
-          ]}
-        >
-          <SheetHeader title={pageTitle} />
-          <IosSheetForm modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity })]}>
-            <Section
-              header={<SwiftUIText>{t('share:send.devices')}</SwiftUIText>}
-              footer={<SwiftUIText>{t('shell:unavailable')}</SwiftUIText>}
-            >
-              {(['demoMac', 'demoPhone'] as const).map((device) => (
-                <SwiftUIButton
-                  key={device}
-                  testID={`send-${device}`}
-                  onPress={showUnavailable}
-                  modifiers={[
-                    buttonStyle('plain'),
-                    listRowInsets({ top: 0, bottom: 0, leading: 0, trailing: 0 }),
-                  ]}
-                >
-                  <HStack
-                    spacing={10}
-                    alignment="center"
-                    modifiers={[
-                      frame({ maxWidth: Infinity, minHeight: 48 }),
-                      padding({ horizontal: 16, vertical: 14 }),
-                      contentShape(shapes.rectangle()),
-                    ]}
-                  >
-                    <VStack
-                      alignment="leading"
-                      spacing={4}
-                      modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}
-                    >
-                      <SwiftUIText
-                        modifiers={[font({ size: 16 }), foregroundStyle('primary'), lineLimit(1)]}
-                      >
-                        {t(`settingsSync:pairing.${device}`)}
-                      </SwiftUIText>
-                      <SwiftUIText
-                        modifiers={[font({ size: 12 }), foregroundStyle('secondary'), lineLimit(1)]}
-                      >
-                        {t('shell:disconnected')}
-                      </SwiftUIText>
-                    </VStack>
-                    <Spacer />
-                    <Image systemName="circle" size={22} color={TERTIARY_LABEL} />
-                  </HStack>
-                </SwiftUIButton>
-              ))}
-            </Section>
-          </IosSheetForm>
-          <SwiftUIButton
-            testID="send-close"
-            onPress={onClose}
-            modifiers={[
-              ...iosProminentButtonModifiers(undefined, { fullWidth: true }),
-              controlSize('large'),
-              padding({ horizontal: 20, top: 10, bottom: 16 }),
-            ]}
-          >
-            <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
-              <Spacer />
-              <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>
-                {t('common:action.close')}
-              </SwiftUIText>
-              <Spacer />
-            </HStack>
-          </SwiftUIButton>
-        </VStack>
-      </IosBottomSheet>
+  const isSending = historySend.busy || composeSubmitting;
+
+  const startLiveActivityImmediately = (deviceIds: string[]) => {
+    const targets = deviceIds
+      .map((id) => trustedDevices.find((d) => d.id === id))
+      .filter((d): d is EngineDevice => Boolean(d));
+    if (targets.length === 0) return;
+
+    const first = targets[0];
+    const firstName = first.name || first.reported_name || first.id.slice(0, 8);
+    const targetSummary =
+      targets.length === 1
+        ? `${t('home:detail.sendTo')} ${firstName}`
+        : t('share:send.sendToCount', { count: targets.length });
+
+    const routes = new Set(
+      targets
+        .map((d) => (isDeviceConnected(d) ? 'p2p' : isDeviceRelayReady(d) ? 'relay' : ''))
+        .filter(Boolean),
     );
-  }
+    const route = routes.size === 1 ? Array.from(routes)[0] : routes.size > 1 ? 'hybrid' : '';
+    const { contentKind, contentTitle } = buildContentSummary();
 
-  const isSending = targetItem ? historySend.busy : phase === 'sending';
-  const isDone = targetItem ? historySend.done : phase === 'success';
-  const hasFailed = !targetItem && phase === 'failed';
-  const locked = isSending || isDone;
-  const targetIds = selectedDeviceIds.length > 0 ? selectedDeviceIds : undefined;
-
-  const handleCommitText = async () => {
-    const trimmed = draftText.trim();
-    if (isDone) {
-      onClose();
-      return;
-    }
-    if (!trimmed || isSending) return;
-    setPhase('sending');
-    try {
-      await useEngineStore.getState().commitText(trimmed, targetIds);
-      setDraftText('');
-      draftState.set('');
-      setPhase('success');
-    } catch (err) {
-      setPhase('failed');
-      Alert.alert(t('home:detail.sendTo'), errorMessage(err));
-    }
+    lastLiveActivitySig.current = `sending|8|${targetSummary}|0|0|${route}`;
+    void unicEngineNative.updateSendLiveActivity({
+      contentTitle,
+      contentKind,
+      phase: 'sending',
+      progress: 0.08,
+      targetSummary,
+      targetCount: targets.length,
+      succeededCount: 0,
+      failedCount: 0,
+      route,
+    });
   };
 
-  const handleReadClipboard = async () => {
-    if (isSending) return;
-    setPhase('sending');
+  const commitTextToDevices = async (targetIds: string[]) => {
+    const trimmed = draftText.trim();
+    if (!trimmed) {
+      Alert.alert(t('share:send.title'), t('share:compose.textHint'));
+      return;
+    }
+    if (composeSubmitting) return;
+    setComposeSubmitting(true);
+    const effectiveIds = targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
+    if (effectiveIds.length > 0) {
+      startLiveActivityImmediately(effectiveIds);
+    }
     try {
-      const res = await useEngineStore.getState().readSystemClipboardAndCommit();
-      if (res.skipped) {
-        setPhase('idle');
-        Alert.alert(t('share:compose.clipboard'), t('share:compose.emptyClipboard'));
+      const res = await useEngineStore
+        .getState()
+        .commitText(trimmed, targetIds.length > 0 ? targetIds : undefined);
+      setDraftText('');
+      if (res.operation_id) {
+        historySend.trackOperation(res.operation_id, effectiveIds);
       } else {
         onClose();
       }
     } catch (err) {
-      setPhase('idle');
+      Alert.alert(t('home:detail.sendTo'), errorMessage(err));
+    } finally {
+      setComposeSubmitting(false);
+    }
+  };
+
+  const handleDirectSend = (deviceIds: string[]) => {
+    if (deviceIds.length === 0) return;
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    startLiveActivityImmediately(deviceIds);
+    if (targetItem) {
+      void historySend.send(deviceIds);
+    } else {
+      void commitTextToDevices(deviceIds);
+    }
+  };
+
+  const handleTilePress = (device: EngineDevice) => {
+    if (multiSelect) {
+      void Haptics.selectionAsync().catch(() => {});
+      toggleDeviceSelection(device.id);
+      return;
+    }
+    if (historySend.isDeviceBusy(device.id)) return;
+    handleDirectSend([device.id]);
+  };
+
+  const handleTileLongPress = (device: EngineDevice) => {
+    void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    enterMultiSelect(device.id);
+  };
+
+  const handleReadClipboard = async () => {
+    if (isSending) return;
+    setComposeSubmitting(true);
+    try {
+      const res = await useEngineStore.getState().readSystemClipboardAndCommit();
+      if (res.skipped) {
+        Alert.alert(t('share:compose.clipboard'), t('share:compose.emptyClipboard'));
+      } else if (res.operation_id && availableDevices.length > 0) {
+        const ids = availableDevices.map((d) => d.id);
+        startLiveActivityImmediately(ids);
+        historySend.trackOperation(res.operation_id, ids);
+      } else {
+        onClose();
+      }
+    } catch (err) {
       Alert.alert(t('share:compose.readClipboard'), errorMessage(err));
+    } finally {
+      setComposeSubmitting(false);
     }
   };
 
   const handlePickFile = async () => {
     if (isSending) return;
-    setPhase('sending');
+    setComposeSubmitting(true);
+    const targetIds = selectedDeviceIds.length > 0 ? selectedDeviceIds : undefined;
     try {
       const res = await useEngineStore.getState().pickAndCommitFile(targetIds);
       if (!res.cancelled) {
-        onClose();
-      } else {
-        setPhase('idle');
+        if (res.submission?.operation_id) {
+          const trackIds =
+            targetIds && targetIds.length > 0
+              ? targetIds
+              : availableDevices.map((d) => d.id);
+          startLiveActivityImmediately(trackIds);
+          historySend.trackOperation(res.submission.operation_id, trackIds);
+        } else {
+          onClose();
+        }
       }
     } catch (err) {
-      setPhase('idle');
       Alert.alert(t('share:compose.sendFile'), errorMessage(err));
+    } finally {
+      setComposeSubmitting(false);
     }
   };
 
-  const canSend = targetItem
+  const allSelectedSucceeded =
+    selectedDeviceIds.length > 0 &&
+    selectedDeviceIds.every((id) => {
+      const p = historySend.phaseFor(id);
+      return p === 'success' || p === 'relay_stored';
+    });
+
+  const canSubmitMulti = targetItem
     ? selectedDeviceIds.length > 0
     : Boolean(draftText.trim());
-  const footerEnabled = isDone || hasFailed || canSend;
-  const waitingLabel = targetItem ? historySend.waitingLabel : t('share:send.sending');
-  const footerLabel = isSending
-    ? waitingLabel
-    : isDone
-      ? t('share:send.done')
-      : hasFailed
-        ? t('share:send.retry')
-        : targetItem
-          ? t('share:send.sendAll')
-          : t('share:compose.commitText');
+  const footerDone = multiSelect && allSelectedSucceeded && !isSending;
+
+  const effectiveGridWidth = gridContainerWidth > 0 ? gridContainerWidth : windowWidth - 32;
+  const tileGap = 12;
+  const tileWidth = Math.floor((effectiveGridWidth - tileGap) / 2);
+  const bottomPadding = Math.max(insets.bottom, 16);
 
   return (
     <IosBottomSheet
@@ -291,152 +415,474 @@ export function SendSheet({
       interactiveDismissDisabled={isSending}
       backgroundColor={SHEET_BACKGROUND}
     >
-      <VStack
-        spacing={0}
-        modifiers={[
-          frame({ maxWidth: Infinity, maxHeight: Infinity }),
-          background(SHEET_BACKGROUND),
-        ]}
-      >
-        <SheetHeader
-          title={pageTitle}
-          right={
-            <SheetCircleButton testID="send-close" systemName="xmark" onPress={onClose}
-              accessibilityLabel={t('common:action.close')} disabled={!targetItem && isSending} />
-          }
-        />
-        <IosSheetForm modifiers={[frame({ maxWidth: Infinity, maxHeight: Infinity })]}>
-          {targetItem ? (
-            <Section title={`${t('share:send.title')} (1)`}>
-              <ItemPreviewRow item={targetItem} imageUri={imagePreview.uri} />
-            </Section>
+      <RNHostView>
+        <KeyboardAvoidingView
+          behavior="padding"
+          style={[styles.sheetRoot, { maxWidth: windowWidth }]}
+        >
+          {/* Header matched to ClipboardDetailPage: 44pt Liquid Glass controls + 17pt semibold centered title */}
+          <View style={styles.header}>
+            <View style={styles.headerSideLeft}>
+              {mode === 'live' && trustedDevices.length > 0 ? (
+                multiSelect ? (
+                  <Pressable
+                    testID="send-toggle-multiselect"
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => {});
+                      toggleMultiSelect();
+                    }}
+                    style={({ pressed }) => [
+                      styles.solidHeaderPill,
+                      {
+                        backgroundColor: accentInk,
+                        opacity: pressed ? 0.82 : 1,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.headerPillText, { color: onAccentInk }]}>
+                      {t('share:send.done')}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Pressable
+                    testID="send-toggle-multiselect"
+                    onPress={() => {
+                      void Haptics.selectionAsync().catch(() => {});
+                      toggleMultiSelect();
+                    }}
+                  >
+                    <GlassContainer shape="capsule" interactive style={styles.glassHeaderPill}>
+                      <Text style={[styles.headerPillText, { color: labelColor }]}>
+                        {t('share:send.multiSelect')}
+                      </Text>
+                    </GlassContainer>
+                  </Pressable>
+                )
+              ) : null}
+            </View>
+
+            <Text
+              style={[styles.headerTitle, { color: labelColor }]}
+              numberOfLines={1}
+              accessibilityRole="header"
+            >
+              {pageTitle}
+            </Text>
+
+            <View style={styles.headerSideRight}>
+              <Pressable
+                testID="send-close"
+                accessibilityRole="button"
+                accessibilityLabel={t('common:action.close')}
+                disabled={!targetItem && isSending}
+                onPress={onClose}
+              >
+                <GlassContainer shape="circle" interactive style={styles.circleButton}>
+                  <X size={20} color={primaryIconHex} strokeWidth={2.2} />
+                </GlassContainer>
+              </Pressable>
+            </View>
+          </View>
+
+          {mode !== 'live' ? (
+            <View style={[styles.body, { paddingBottom: bottomPadding }]}>
+              <Text style={{ color: secondaryLabel, fontSize: 15 }}>{t('shell:unavailable')}</Text>
+              {(['demoMac', 'demoPhone'] as const).map((device) => (
+                <Pressable
+                  key={device}
+                  testID={`send-${device}`}
+                  onPress={showUnavailable}
+                  style={[styles.previewCard, { backgroundColor: cardBg }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <Text style={[styles.previewTitle, { color: labelColor }]}>
+                      {t(`settingsSync:pairing.${device}`)}
+                    </Text>
+                    <Text style={[styles.previewMeta, { color: secondaryLabel }]}>
+                      {t('shell:disconnected')}
+                    </Text>
+                  </View>
+                </Pressable>
+              ))}
+              <View style={{ marginTop: 'auto' }}>
+                <Pressable
+                  onPress={onClose}
+                  style={[styles.capsuleCta, { backgroundColor: accentInk }]}
+                >
+                  <Text style={[styles.capsuleCtaText, { color: onAccentInk }]}>
+                    {t('common:action.close')}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
           ) : (
             <>
-              <Section title={t('share:send.title')}>
-                <TextField
-                  testID="send-compose-input"
-                  text={draftState}
-                  placeholder={t('share:compose.textHint')}
-                  axis="vertical"
-                  onTextChange={setDraftText}
-                  modifiers={[lineLimit({ min: 3, max: 6 })]}
-                />
-              </Section>
-              <Section>
-                <SettingsNavRow
-                  testID="send-read-clipboard"
-                  icon="doc.on.clipboard"
-                  iconColor={settingsTileColors.orange}
-                  title={t('share:compose.readClipboard')}
-                  disabled={isSending}
-                  showsChevron={false}
-                  showsPressFeedback={false}
-                  onPress={() => void handleReadClipboard()}
-                />
-                <SettingsNavRow
-                  testID="send-pick-file"
-                  icon="folder"
-                  iconColor={settingsTileColors.blue}
-                  title={t('share:compose.chooseFile')}
-                  disabled={isSending}
-                  showsChevron={false}
-                  showsPressFeedback={false}
-                  onPress={() => void handlePickFile()}
-                />
-              </Section>
+              <ScrollView
+                style={styles.scroll}
+                contentContainerStyle={styles.scrollContent}
+                keyboardShouldPersistTaps="handled"
+                showsVerticalScrollIndicator={false}
+              >
+                {/* Compact Content Preview Card or Unified Compose Card */}
+                {targetItem ? (
+                  <IosItemPreviewCard
+                    item={targetItem}
+                    imageUri={imagePreview.uri}
+                    cardBg={cardBg}
+                    labelColor={labelColor}
+                    secondaryLabel={secondaryLabel}
+                  />
+                ) : (
+                  <View style={[styles.composeCard, { backgroundColor: cardBg }]}>
+                    <TextInput
+                      testID="send-compose-input"
+                      value={draftText}
+                      onChangeText={setDraftText}
+                      placeholder={t('share:compose.textHint')}
+                      placeholderTextColor={tertiaryLabel}
+                      multiline
+                      style={[styles.composeInput, { color: labelColor }]}
+                    />
+                    <View style={[styles.composeDivider, { backgroundColor: separatorColor }]} />
+                    <View style={styles.composeActionRow}>
+                      <Pressable
+                        testID="send-read-clipboard"
+                        disabled={isSending}
+                        onPress={() => void handleReadClipboard()}
+                        style={({ pressed }) => [
+                          styles.composeActionBtn,
+                          { opacity: pressed ? 0.55 : isSending ? 0.4 : 1 },
+                        ]}
+                      >
+                        <Text style={[styles.composeActionText, { color: blueColor }]}>
+                          {t('share:compose.readClipboard')}
+                        </Text>
+                      </Pressable>
+                      <View
+                        style={[styles.composeVerticalSep, { backgroundColor: separatorColor }]}
+                      />
+                      <Pressable
+                        testID="send-pick-file"
+                        disabled={isSending}
+                        onPress={() => void handlePickFile()}
+                        style={({ pressed }) => [
+                          styles.composeActionBtn,
+                          { opacity: pressed ? 0.55 : isSending ? 0.4 : 1 },
+                        ]}
+                      >
+                        <Text style={[styles.composeActionText, { color: blueColor }]}>
+                          {t('share:compose.chooseFile')}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                )}
+
+                {/* Section Header + Inline Hint (13pt aligned with ClipboardDetailPage) */}
+                <View style={styles.sectionHead}>
+                  <View style={styles.sectionHeadLeft}>
+                    <Text style={[styles.sectionLabel, { color: secondaryLabel }]}>
+                      {trustedDevices.length > 0
+                        ? `${t('share:send.devices')} (${t('share:send.availableSummary', {
+                            available: availableDevices.length,
+                            total: trustedDevices.length,
+                          })})`
+                        : t('share:send.devices')}
+                    </Text>
+                    <Pressable
+                      accessibilityLabel={t('common:action.refresh')}
+                      disabled={refreshing || isSending}
+                      onPress={() => void handleRefreshDevices()}
+                      hitSlop={10}
+                      style={{ opacity: refreshing || isSending ? 0.35 : 0.78 }}
+                    >
+                      <RefreshCw size={15} color={secondaryIconHex} strokeWidth={2.1} />
+                    </Pressable>
+                  </View>
+                  {trustedDevices.length > 0 ? (
+                    <Text style={[styles.sectionHint, { color: tertiaryLabel }]}>
+                      {multiSelect
+                        ? t('share:send.selectHint')
+                        : t('share:send.tapToSendHint')}
+                    </Text>
+                  ) : null}
+                </View>
+
+                {/* 2-Column Pixel Cat Tile Matrix */}
+                {refreshing && trustedDevices.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <ActivityIndicator />
+                  </View>
+                ) : trustedDevices.length === 0 ? (
+                  <View style={[styles.emptyCard, { backgroundColor: cardBg }]}>
+                    <Text style={{ color: secondaryLabel, fontSize: 15 }}>
+                      {t('share:send.noDevices')}
+                    </Text>
+                  </View>
+                ) : (
+                  <View
+                    style={[styles.tileGrid, { gap: tileGap }]}
+                    onLayout={(e) => {
+                      const nextW = Math.floor(e.nativeEvent.layout.width);
+                      if (nextW > 0 && nextW !== gridContainerWidth) {
+                        setGridContainerWidth(nextW);
+                      }
+                    }}
+                  >
+                    {trustedDevices.map((dev) => {
+                      const selected = selectedDeviceIds.includes(dev.id);
+                      const connected = isDeviceConnected(dev);
+                      const relayReady = isDeviceRelayReady(dev);
+                      const offline = !connected && !relayReady;
+                      const phase = historySend.phaseFor(dev.id);
+                      const progress = historySend.progressFor(dev.id);
+                      const displayName = dev.name || dev.reported_name || dev.id.slice(0, 8);
+
+                      let statusText = t(
+                        connected
+                          ? 'share:compose.connected'
+                          : relayReady
+                            ? 'share:compose.relayReady'
+                            : 'share:compose.offline',
+                      );
+                      if (phase === 'sending') {
+                        statusText = t('share:send.sendingPercent', {
+                          percent: Math.round(progress * 100),
+                        });
+                      } else if (phase === 'failed') {
+                        statusText = t('share:send.failedRetry');
+                      } else if (phase !== 'idle') {
+                        statusText = t(`share:send.targetState.${phase}`);
+                      }
+
+                      const routeDotColor = connected
+                        ? greenBright
+                        : relayReady
+                          ? blueColor
+                          : tertiaryLabel;
+
+                      let borderColor: ColorValue = 'transparent';
+                      if (multiSelect && selected) borderColor = accentInk;
+                      else if (phase === 'success') borderColor = 'rgba(52, 199, 89, 0.45)';
+                      else if (phase === 'relay_stored') borderColor = 'rgba(0, 122, 255, 0.42)';
+                      else if (phase === 'failed') borderColor = 'rgba(255, 59, 48, 0.55)';
+
+                      let statusColor: ColorValue = secondaryLabel;
+                      if (
+                        phase === 'sending' ||
+                        phase === 'confirming' ||
+                        phase === 'preparing' ||
+                        phase === 'queued' ||
+                        phase === 'relay_stored'
+                      ) {
+                        statusColor = blueColor;
+                      } else if (phase === 'success') {
+                        statusColor = greenColor;
+                      } else if (phase === 'failed') {
+                        statusColor = redColor;
+                      }
+
+                      return (
+                        <Pressable
+                          key={dev.id}
+                          testID={`send-device-tile-${dev.id}`}
+                          accessibilityRole={multiSelect ? 'checkbox' : 'button'}
+                          accessibilityState={multiSelect ? { checked: selected } : undefined}
+                          accessibilityLabel={`${displayName}, ${statusText}`}
+                          onPress={() => handleTilePress(dev)}
+                          onLongPress={() => handleTileLongPress(dev)}
+                          delayLongPress={380}
+                          style={({ pressed }) => [
+                            styles.tile,
+                            {
+                              width: tileWidth,
+                              backgroundColor: cardBg,
+                              borderColor,
+                              opacity: offline && phase === 'idle' ? 0.56 : 1,
+                              transform: [{ scale: pressed ? 0.96 : 1 }],
+                            },
+                          ]}
+                        >
+                          <View style={[styles.routeDot, { backgroundColor: routeDotColor }]} />
+                          {multiSelect ? (
+                            <View
+                              style={[
+                                styles.checkCircle,
+                                {
+                                  borderColor: selected ? accentInk : tertiaryLabel,
+                                  backgroundColor: selected ? accentInk : 'transparent',
+                                },
+                              ]}
+                            >
+                              {selected ? (
+                                <Check size={13} color={onAccentInk} strokeWidth={3} />
+                              ) : null}
+                            </View>
+                          ) : null}
+
+                          <SendDeviceAvatar
+                            device={dev}
+                            phase={phase}
+                            progress={progress}
+                            ringSize={68}
+                            strokeWidth={2.5}
+                            innerBackgroundColor={fillQuaternary}
+                            trackColor={trackColor}
+                            activeRingColor={blueColor}
+                            successRingColor={greenBright}
+                            relayRingColor={blueColor}
+                            failedRingColor={redColor}
+                            badgeBorderColor={cardBg}
+                            badgeIdleBg={cardBg}
+                            badgeIdleFg={secondaryIconHex}
+                          />
+
+                          <Text style={[styles.tileName, { color: labelColor }]} numberOfLines={1}>
+                            {displayName}
+                          </Text>
+                          <Text
+                            style={[styles.tileStatus, { color: statusColor }]}
+                            numberOfLines={1}
+                          >
+                            {statusText}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+                )}
+              </ScrollView>
+
+              {/* Bottom-Anchored Action Area (matches Detail page 52pt CTA & 15/13pt card scale) */}
+              <View style={[styles.footerArea, { paddingBottom: bottomPadding }]}>
+                {!multiSelect && trustedDevices.length > 0 ? (
+                  <View style={[styles.broadcastRow, { backgroundColor: cardBg }]}>
+                    <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+                      <Text
+                        style={[styles.broadcastTitle, { color: labelColor }]}
+                        numberOfLines={1}
+                      >
+                        {t('share:send.allAvailableTitle', { count: availableDevices.length })}
+                      </Text>
+                      <Text
+                        style={[styles.broadcastSub, { color: secondaryLabel }]}
+                        numberOfLines={1}
+                      >
+                        {availableDevices.length > 0
+                          ? t('share:send.allAvailableHint')
+                          : t('share:send.noAvailableHint')}
+                      </Text>
+                    </View>
+                    <Pressable
+                      testID="send-all-available"
+                      disabled={
+                        availableDevices.length === 0 ||
+                        isSending ||
+                        (!targetItem && !draftText.trim())
+                      }
+                      onPress={() => handleDirectSend(availableDevices.map((d) => d.id))}
+                      style={({ pressed }) => [
+                        styles.broadcastBtn,
+                        {
+                          backgroundColor: accentInk,
+                          opacity:
+                            availableDevices.length === 0 ||
+                            isSending ||
+                            (!targetItem && !draftText.trim())
+                              ? 0.35
+                              : pressed
+                                ? 0.82
+                                : 1,
+                        },
+                      ]}
+                    >
+                      <Text style={[styles.broadcastBtnText, { color: onAccentInk }]}>
+                        {t('share:send.sendAllAvailable')}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ) : null}
+
+                {multiSelect ? (
+                  <Pressable
+                    testID={targetItem ? 'send-resend-item' : 'send-commit-text'}
+                    disabled={(!footerDone && !canSubmitMulti) || isSending}
+                    onPress={() => {
+                      if (footerDone) onClose();
+                      else handleDirectSend(selectedDeviceIds);
+                    }}
+                    style={({ pressed }) => [
+                      styles.capsuleCta,
+                      {
+                        backgroundColor: footerDone ? greenBright : accentInk,
+                        opacity:
+                          (!footerDone && !canSubmitMulti) || isSending
+                            ? 0.35
+                            : pressed
+                              ? 0.86
+                              : 1,
+                      },
+                    ]}
+                  >
+                    {isSending ? (
+                      <ActivityIndicator size="small" color={onAccentInk} />
+                    ) : footerDone ? (
+                      <Check size={19} color="#FFFFFF" strokeWidth={2.8} />
+                    ) : null}
+                    <Text
+                      style={[
+                        styles.capsuleCtaText,
+                        { color: footerDone ? '#FFFFFF' : onAccentInk },
+                      ]}
+                    >
+                      {isSending
+                        ? historySend.waitingLabel
+                        : footerDone
+                          ? t('share:send.done')
+                          : t('share:send.sendToCount', { count: selectedDeviceIds.length })}
+                    </Text>
+                  </Pressable>
+                ) : !targetItem && Boolean(draftText.trim()) ? (
+                  <Pressable
+                    testID="send-commit-text"
+                    disabled={isSending}
+                    onPress={() => void commitTextToDevices([])}
+                    style={({ pressed }) => [
+                      styles.capsuleCta,
+                      {
+                        marginTop: 12,
+                        backgroundColor: accentInk,
+                        opacity: isSending ? 0.35 : pressed ? 0.86 : 1,
+                      },
+                    ]}
+                  >
+                    {isSending ? <ActivityIndicator size="small" color={onAccentInk} /> : null}
+                    <Text style={[styles.capsuleCtaText, { color: onAccentInk }]}>
+                      {isSending ? historySend.waitingLabel : t('share:compose.commitText')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </>
           )}
-
-          <Section
-            header={
-              <HStack alignment="center" modifiers={[frame({ maxWidth: Infinity })]}>
-                <SwiftUIText>{t('share:send.devices')}</SwiftUIText>
-                <Spacer />
-                <SwiftUIButton
-                  label={t('common:action.refresh')}
-                  systemImage="arrow.clockwise"
-                  onPress={() => void handleRefreshDevices()}
-                  modifiers={[
-                    buttonStyle('plain'),
-                    labelStyle('iconOnly'),
-                    frame({ minWidth: 44, minHeight: 44 }),
-                    disabled(refreshing || locked),
-                    opacity(refreshing ? 0.38 : 1),
-                  ]}
-                />
-              </HStack>
-            }
-          >
-            {refreshing && trustedDevices.length === 0 ? (
-              <ProgressView />
-            ) : trustedDevices.length === 0 ? (
-              <SwiftUIText
-                modifiers={[
-                  foregroundStyle('secondary'),
-                  font({ size: 14 }),
-                  padding({ vertical: 8 }),
-                ]}
-              >
-                {t('share:send.noDevices')}
-              </SwiftUIText>
-            ) : (
-              trustedDevices.map((dev) => {
-                const selected = selectedDeviceIds.includes(dev.id);
-                const targeted = selected || (!targetItem && selectedDeviceIds.length === 0);
-                const devicePhase = targetItem ? historySend.phaseFor(dev.id) : phase;
-                return (
-                  <SendTargetRow
-                    key={dev.id}
-                    device={dev}
-                    selected={selected}
-                    phase={targeted ? devicePhase : 'idle'}
-                    locked={locked}
-                    onToggle={toggleDeviceSelection}
-                  />
-                );
-              })
-            )}
-          </Section>
-        </IosSheetForm>
-
-        <SwiftUIButton
-          testID={targetItem ? 'send-resend-item' : 'send-commit-text'}
-          onPress={() => {
-            if (isDone) onClose();
-            else if (targetItem) void historySend.send(selectedDeviceIds);
-            else void handleCommitText();
-          }}
-          modifiers={[
-            ...iosProminentButtonModifiers(
-              !targetItem && isDone ? iosSaturatedButtonPalette(iosKindTints.image) : undefined,
-              { fullWidth: true }
-            ),
-            controlSize('large'),
-            disabled(!footerEnabled || isSending),
-            padding({ horizontal: 20, top: 10, bottom: 16 }),
-          ]}
-        >
-          <HStack spacing={8} modifiers={[frame({ maxWidth: Infinity })]}>
-            <Spacer />
-            {isSending ? <ProgressView /> : null}
-            {!targetItem && isDone ? (
-              <Image systemName="checkmark.circle.fill" size={18} color="#FFFFFF" />
-            ) : null}
-            <SwiftUIText modifiers={[font({ weight: 'semibold' })]}>{footerLabel}</SwiftUIText>
-            <Spacer />
-          </HStack>
-        </SwiftUIButton>
-      </VStack>
+        </KeyboardAvoidingView>
+      </RNHostView>
     </IosBottomSheet>
   );
 }
 
-function ItemPreviewRow({
+function IosItemPreviewCard({
   item,
   imageUri,
+  cardBg,
+  labelColor,
+  secondaryLabel,
 }: {
   item: ClipboardItem;
   imageUri?: string;
+  cardBg: ColorValue;
+  labelColor: ColorValue;
+  secondaryLabel: ColorValue;
 }) {
   const { t } = useTranslation();
   const targetType = t(`errors:contentType.${item.type.toLowerCase()}`, {
@@ -451,180 +897,293 @@ function ItemPreviewRow({
         ? `${targetType} · ${sizeLabel}`
         : targetType;
 
-  return (
-    <HStack
-      spacing={12}
-      alignment="center"
-      modifiers={[
-        frame({ maxWidth: Infinity }),
-        padding({ vertical: 4 }),
-        listRowInsets({ top: 8, bottom: 8, leading: 16, trailing: 16 }),
-      ]}
-    >
-      <ItemLeading item={item} imageUri={imageUri} />
-      <VStack
-        alignment="leading"
-        spacing={2}
-        modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}
-      >
-        <SwiftUIText
-          modifiers={[
-            font({ size: 15, weight: 'medium' }),
-            lineLimit(1),
-            foregroundStyle('primary'),
-          ]}
-        >
-          {displayTitle}
-        </SwiftUIText>
-        <SwiftUIText modifiers={[font({ size: 12 }), lineLimit(1), foregroundStyle('secondary')]}>
-          {metaText}
-        </SwiftUIText>
-      </VStack>
-    </HStack>
-  );
-}
-
-function ItemLeading({ item, imageUri }: { item: ClipboardItem; imageUri?: string }) {
-  if (item.type === 'Image' && imageUri) {
-    return (
-      <Image
-        uiImage={imageUri}
-        modifiers={[
-          resizable(),
-          aspectRatio({ contentMode: 'fit' }),
-          frame({ width: IMAGE_PREVIEW_SIZE, height: IMAGE_PREVIEW_SIZE }),
-          clipped(),
-          clipShape('roundedRectangle', 8),
-        ]}
-      />
-    );
-  }
-
-  let icon: SFSymbol = 'doc.fill';
-  let tintColor: string = iosKindTints.file;
+  let tint: string = iosKindTints.file;
+  let IconComp = FileText;
   if (item.type === 'Text') {
-    icon = 'doc.text.fill';
-    tintColor = iosKindTints.text;
+    tint = iosKindTints.text;
+    IconComp = FileText;
   } else if (item.type === 'Image') {
-    icon = 'photo.fill';
-    tintColor = iosKindTints.image;
+    tint = iosKindTints.image;
+    IconComp = ImageIcon;
   } else if (item.type === 'Group') {
-    icon = 'folder.fill';
-    tintColor = iosKindTints.group;
+    tint = iosKindTints.group;
+    IconComp = Folder;
   }
 
   return (
-    <HStack alignment="center" modifiers={[frame({ width: 40, height: 40 })]}>
-      <HStack
-        alignment="center"
-        modifiers={[
-          frame({ width: 36, height: 36 }),
-          background(`${tintColor}22`, shapes.roundedRectangle({ cornerRadius: 10 })),
-        ]}
-      >
-        <Image systemName={icon} size={18} color={tintColor} />
-      </HStack>
-    </HStack>
+    <View style={[styles.previewCard, { backgroundColor: cardBg }]}>
+      {item.type === 'Image' && imageUri ? (
+        <RNImage source={{ uri: imageUri }} style={styles.previewImage} resizeMode="cover" />
+      ) : (
+        <View style={[styles.kindIconBox, { backgroundColor: `${tint}20` }]}>
+          <IconComp size={22} color={tint} strokeWidth={2.1} />
+        </View>
+      )}
+      <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+        <Text style={[styles.previewTitle, { color: labelColor }]} numberOfLines={1}>
+          {displayTitle}
+        </Text>
+        <Text style={[styles.previewMeta, { color: secondaryLabel }]} numberOfLines={1}>
+          {metaText}
+        </Text>
+      </View>
+    </View>
   );
 }
 
-function SendTargetRow({
-  device,
-  selected,
-  phase,
-  locked,
-  onToggle,
-}: {
-  device: EngineDevice;
-  selected: boolean;
-  phase: HistorySendPhase;
-  locked: boolean;
-  onToggle: (id: string) => void;
-}) {
-  const { t } = useTranslation();
-  const { theme } = useTheme();
-  const [width, setWidth] = useState(0);
-  const connected = device.bindings?.some((b) => b.connection === 'connected');
-  const relayReady = device.bindings?.some((b) => b.relay_route_ready);
-  const displayName = device.name || device.reported_name || device.id.slice(0, 8);
-
-  const statusText = phase === 'idle'
-    ? t(connected ? 'share:compose.connected' : relayReady ? 'share:compose.relayReady' : 'share:compose.offline')
-    : t(`share:send.targetState.${phase}`);
-
-  const isSucceeded = phase === 'success' || phase === 'relay_stored';
-  const fillFraction = isSucceeded || phase === 'failed' ? 1 : 0;
-  const fillColor =
-    isSucceeded
-      ? theme.colors.successContainer
-      : phase === 'failed'
-        ? theme.colors.warningContainer
-        : theme.colors.infoContainer;
-
-  return (
-    <SwiftUIButton
-      onPress={() => onToggle(device.id)}
-      modifiers={[
-        buttonStyle('plain'),
-        disabled(locked),
-        accessibilityValue(
-          [selected ? 'selected' : 'not selected', statusText].filter(Boolean).join(', ')
-        ),
-        listRowInsets({ top: 0, bottom: 0, leading: 0, trailing: 0 }),
-        ...(selected ? [listRowBackground(SELECTED_ROW_BACKGROUND)] : []),
-      ]}
-    >
-      <Background alignment="leading">
-        <HStack
-          spacing={10}
-          alignment="center"
-          modifiers={[
-            frame({ maxWidth: Infinity, minHeight: 48 }),
-            padding({ horizontal: 16, vertical: 14 }),
-            contentShape(shapes.rectangle()),
-            onGeometryChange((layout) => setWidth(layout.width)),
-          ]}
-        >
-          <VStack
-            alignment="leading"
-            spacing={4}
-            modifiers={[frame({ maxWidth: Infinity, alignment: 'leading' })]}
-          >
-            <SwiftUIText
-              modifiers={[font({ size: 16 }), foregroundStyle('primary'), lineLimit(1)]}
-            >
-              {displayName}
-            </SwiftUIText>
-            <SwiftUIText
-              modifiers={[font({ size: 12 }), foregroundStyle('secondary'), lineLimit(1)]}
-            >
-              {statusText}
-            </SwiftUIText>
-          </VStack>
-          <Spacer />
-          {isSucceeded ? (
-            <Image systemName="checkmark.circle.fill" size={22} color={theme.colors.success} />
-          ) : phase === 'failed' ? (
-            <Image systemName="exclamationmark.circle" size={22} color={theme.colors.warning} />
-          ) : phase === 'sending' || phase === 'confirming' ? (
-            <ProgressView />
-          ) : (
-            <Image
-              systemName={selected ? 'checkmark.circle.fill' : 'circle'}
-              size={22}
-              color={selected ? iosKindTints.text : TERTIARY_LABEL}
-            />
-          )}
-        </HStack>
-        <Background.Content>
-          <Rectangle
-            modifiers={[
-              frame({ width: width * fillFraction, maxHeight: Infinity }),
-              foregroundStyle(fillColor),
-            ]}
-          />
-        </Background.Content>
-      </Background>
-    </SwiftUIButton>
-  );
-}
+const styles = StyleSheet.create({
+  sheetRoot: {
+    flex: 1,
+    width: '100%',
+    backgroundColor: 'transparent',
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingTop: 18,
+    paddingBottom: 12,
+    gap: 8,
+  },
+  headerSideLeft: {
+    minWidth: 72,
+    alignItems: 'flex-start',
+    justifyContent: 'center',
+  },
+  headerSideRight: {
+    minWidth: 72,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+  },
+  headerTitle: {
+    flex: 1,
+    textAlign: 'center',
+    fontSize: 17,
+    fontWeight: '600',
+  },
+  circleButton: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  glassHeaderPill: {
+    height: 44,
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  solidHeaderPill: {
+    height: 44,
+    paddingHorizontal: 16,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerPillText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  body: {
+    flex: 1,
+    paddingHorizontal: 16,
+    gap: 12,
+  },
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 16,
+    gap: 14,
+  },
+  previewCard: {
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  previewImage: {
+    width: 44,
+    height: 44,
+    borderRadius: 10,
+  },
+  kindIconBox: {
+    width: 42,
+    height: 42,
+    borderRadius: 11,
+    borderCurve: 'continuous',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  previewTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  previewMeta: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  composeCard: {
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    overflow: 'hidden',
+  },
+  composeInput: {
+    minHeight: 74,
+    paddingHorizontal: 16,
+    paddingVertical: 12,
+    fontSize: 16,
+    lineHeight: 22,
+    textAlignVertical: 'top',
+  },
+  composeDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginLeft: 16,
+  },
+  composeActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  composeActionBtn: {
+    flex: 1,
+    paddingVertical: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  composeActionText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  composeVerticalSep: {
+    width: StyleSheet.hairlineWidth,
+    height: 24,
+  },
+  sectionHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 4,
+    marginBottom: -2,
+  },
+  sectionHeadLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 7,
+  },
+  sectionLabel: {
+    fontSize: 13,
+    lineHeight: 18,
+    fontWeight: '600',
+  },
+  sectionHint: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  tileGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+  },
+  tile: {
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    paddingTop: 16,
+    paddingBottom: 14,
+    paddingHorizontal: 12,
+    alignItems: 'center',
+    borderWidth: 1.5,
+    gap: 7,
+  },
+  routeDot: {
+    position: 'absolute',
+    top: 13,
+    left: 13,
+    width: 7,
+    height: 7,
+    borderRadius: 3.5,
+  },
+  checkCircle: {
+    position: 'absolute',
+    top: 11,
+    right: 11,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tileName: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+    maxWidth: '100%',
+  },
+  tileStatus: {
+    fontSize: 13,
+    lineHeight: 18,
+    minHeight: 18,
+    maxWidth: '100%',
+  },
+  emptyBox: {
+    paddingVertical: 32,
+    alignItems: 'center',
+  },
+  emptyCard: {
+    borderRadius: 18,
+    padding: 18,
+    alignItems: 'center',
+  },
+  footerArea: {
+    paddingHorizontal: 16,
+    paddingTop: 10,
+  },
+  broadcastRow: {
+    borderRadius: 18,
+    borderCurve: 'continuous',
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+  },
+  broadcastTitle: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontWeight: '600',
+  },
+  broadcastSub: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  broadcastBtn: {
+    height: 38,
+    paddingHorizontal: 16,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  broadcastBtnText: {
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  capsuleCta: {
+    width: '100%',
+    height: DETAIL_TOOLBAR_HEIGHT,
+    borderRadius: DETAIL_TOOLBAR_HEIGHT / 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+  },
+  capsuleCtaText: {
+    fontSize: 17,
+    fontWeight: '600',
+  },
+});

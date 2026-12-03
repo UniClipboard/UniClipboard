@@ -231,6 +231,16 @@ func (c *actionContext) Open(target plugin.OpenTarget) error {
 
 const maxCueActions = 3
 
+func (e *Engine) publishCue(historyID HistoryID, pc *processedContent) {
+	onMatch := e.opts.OnCueMatch
+	if onMatch == nil || pc.item.Origin.kind == "action" {
+		return
+	}
+	if actions := e.MatchCueActions(pc.item.Origin.kind, pc.item.Type, pc.policy.Tags); len(actions) > 0 {
+		onMatch(CueMatch{HistoryID: historyID, Actions: actions})
+	}
+}
+
 // MatchCueActions evaluates enabled Cue actions purely in memory against a
 // persisted item's origin kind, item type, and persisted tags without waking
 // any plugin. Results are sorted by Priority desc, plugin order asc, Key asc,

@@ -23,11 +23,6 @@ var WindowsPNG []byte
 //go:embed tray-cat@2x.png
 var TrayPNG []byte
 
-// MacTrayPNG is the default cat rendered at the macOS status item size.
-//
-//go:embed tray-cat-macos.png
-var MacTrayPNG []byte
-
 //go:embed tray-cat-amber-tabby@2x.png
 var trayCatAmberTabbyPNG []byte
 
@@ -87,35 +82,6 @@ func TrayCatPNG(style string) ([]byte, bool) {
 //
 //go:embed tray-glyph.svg
 var TrayGlyphSVG []byte
-
-//go:generate go run generate_tray_glyph.go
-
-//go:embed tray-glyph-16.png
-var trayGlyph16 []byte
-
-//go:embed tray-glyph-22.png
-var trayGlyph22 []byte
-
-//go:embed tray-glyph-36.png
-var trayGlyph36 []byte
-
-//go:embed tray-glyph-96.png
-var trayGlyph96 []byte
-
-// TrayGlyphMask returns a rasterized glyph at the requested standard size
-// or the high-resolution source for scaling to other sizes.
-func TrayGlyphMask(size int) []byte {
-	switch size {
-	case 16:
-		return trayGlyph16
-	case 22:
-		return trayGlyph22
-	case 36:
-		return trayGlyph36
-	default:
-		return trayGlyph96
-	}
-}
 
 // LogoSVG is the canonical black-field, white pixel-cat vector logo.
 //

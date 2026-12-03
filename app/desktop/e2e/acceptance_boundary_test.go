@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,28 +42,6 @@ func scenarioProductionBoundary(t *testing.T) {
 		t.Fatal("production imports demo code")
 	}
 	checks = append(checks, "production uses desktopui and i18n without desktopdemo")
-	const module = "github.com/uniclipboard/unic/"
-	forbidden := []string{
-		module + "engine", module + "internal/store", "modernc.org/sqlite",
-		module + "internal/tcnet", "github.com/tailscale/tailcat",
-		module + "internal/localapi", module + "internal/localconfig", module + "internal/observability",
-		"go.opentelemetry.io", "github.com/posthog/posthog-go", module + "internal/v1migration",
-		"github.com/egoist/mygo/ui", prefix + "boardui", prefix + "internal/desktopui",
-		prefix + "internal/desktopkit", prefix + "internal/desktopdemo", prefix + "internal/windowchrome",
-	}
-	trayGraphs := map[string][]string{}
-	for _, tags := range []string{"", "desktop_e2e,desktop_split_tray,bench_probe"} {
-		packages := strings.Fields(run("list", "-deps", "-tags", tags, "./app/desktop/cmd/unic-helper"))
-		for _, pkg := range packages {
-			for _, blocked := range forbidden {
-				if pkg == blocked || strings.HasPrefix(pkg, blocked+"/") {
-					t.Fatalf("private tray links %s with tags %q", pkg, tags)
-				}
-			}
-		}
-		trayGraphs[tags] = packages
-	}
-	checks = append(checks, "tray and its isolated probe exclude Engine, SQLite, Tailcat, telemetry and window rendering packages")
 	shared := run("list", "-deps", "./app/desktop/internal/desktopui")
 	if strings.Contains(shared, prefix+"internal/desktopdemo") {
 		t.Fatal("shared renderer imports fixture data")
@@ -92,28 +69,13 @@ func scenarioProductionBoundary(t *testing.T) {
 	private := os.Getenv("UNIC_DESKTOP_E2E_CASE_PRIVATE")
 	must(t, os.MkdirAll(private, 0700))
 	binaries := map[string]string{}
-	suffix := ""
-	if runtime.GOOS == "windows" {
-		suffix = ".exe"
-	}
-	for _, name := range []string{"unic-desktop", "unic-desktop-demo", "unic-helper"} {
-		path := filepath.Join(private, name+suffix)
-		args := []string{"build"}
-		if runtime.GOOS != "windows" || runtime.GOARCH != "arm64" {
-			args = append(args, "-race")
-		}
-		run(append(args, "-o", path, "./app/desktop/cmd/"+name)...)
+	for _, name := range []string{"unic-desktop", "unic-desktop-demo"} {
+		path := filepath.Join(private, name)
+		run("build", "-race", "-o", path, "./app/desktop/cmd/"+name)
 		binaries[name] = hash(t, path)
 	}
-	checks = append(checks, "production, private helper and demo commands build independently")
-	trayVersion, err := exec.Command(filepath.Join(private, "unic-helper"+suffix), "--version", "--json").Output()
-	must(t, err)
-	var identity struct{ Program, Product string }
-	must(t, json.Unmarshal(trayVersion, &identity))
-	if identity.Program != "unic-helper" || identity.Product != "desktop" {
-		t.Fatalf("unexpected private helper version identity: %s", trayVersion)
-	}
-	cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"+suffix), "--help")
+	checks = append(checks, "production and demo commands build independently")
+	cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"), "--help")
 	out, err := cmd.CombinedOutput()
 	must(t, err)
 	if !strings.Contains(string(out), "-page") || !strings.Contains(string(out), "-theme") {
@@ -121,7 +83,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	}
 	checks = append(checks, "demo help exits without opening a native window")
 	for _, page := range []string{"setup", "unlock", "startup", "recovery"} {
-		cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"+suffix), "--page", page)
+		cmd := exec.Command(filepath.Join(private, "unic-desktop-demo"), "--page", page)
 		out, err := cmd.CombinedOutput()
 		if err == nil || !strings.Contains(string(out), "unknown demo page") {
 			t.Fatalf("removed page %s accepted: %v %s", page, err, out)
@@ -129,7 +91,7 @@ func scenarioProductionBoundary(t *testing.T) {
 	}
 	checks = append(checks, "removed entry pages remain rejected by the independent demo command")
 
-	manifest := map[string]any{"status": "passed", "checks": checks, "binary_sha256": binaries, "tray_dependencies": trayGraphs, "native_window_opened": false}
+	manifest := map[string]any{"status": "passed", "checks": checks, "binary_sha256": binaries, "native_window_opened": false}
 	raw, err := json.MarshalIndent(manifest, "", "  ")
 	must(t, err)
 	must(t, os.WriteFile(filepath.Join(private, "manifest.json"), raw, 0600))

@@ -35,6 +35,8 @@ type Profile struct {
 	ConfigPath   string
 	UnicBin      string
 	UnicdBin     string
+	ExtraEnv     []string
+	StripEnvKeys []string
 	ownsDir      bool
 
 	daemonCmd  *exec.Cmd
@@ -189,8 +191,15 @@ enabled = false
 // Env returns an isolated process environment bound solely to this profile,
 // isolating HOME/APPDATA/LOCALAPPDATA/XDG_* so v1 discovery never reads real user data.
 func (p *Profile) Env() []string {
+	strip := map[string]bool{}
+	for _, k := range p.StripEnvKeys {
+		strip[k] = true
+	}
 	var env []string
 	for _, entry := range os.Environ() {
+		if key, _, ok := strings.Cut(entry, "="); ok && strip[key] {
+			continue
+		}
 		if strings.HasPrefix(entry, "UNIC_HOME=") ||
 			strings.HasPrefix(entry, "UNIC_SOCK=") ||
 			strings.HasPrefix(entry, "UNIC_PROFILE=") ||
@@ -209,7 +218,7 @@ func (p *Profile) Env() []string {
 	if disc == "" {
 		disc = p.HomeDir + "-disc"
 	}
-	return append(env,
+	out := append(env,
 		"UNIC_HOME="+p.HomeDir,
 		"UNIC_SOCK="+p.SocketPath,
 		"HOME="+disc,
@@ -220,6 +229,7 @@ func (p *Profile) Env() []string {
 		"XDG_DATA_HOME="+filepath.Join(disc, "data"),
 		"XDG_CACHE_HOME="+filepath.Join(disc, "cache"),
 	)
+	return append(out, p.ExtraEnv...)
 }
 
 // StartDaemon launches unicd bound to this isolated profile and waits until /v1/service responds.

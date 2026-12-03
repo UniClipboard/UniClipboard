@@ -93,5 +93,9 @@ func ExecuteOpenEffect(target, value string) error {
 			cmd = exec.Command("xdg-open", dir)
 		}
 	}
-	return cmd.Start()
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	go func() { _ = cmd.Wait() }()
+	return nil
 }

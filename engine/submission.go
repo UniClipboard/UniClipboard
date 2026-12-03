@@ -301,6 +301,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		if processed.policy.Persist {
 			// A record that cannot be stored means the commit failed: nothing is sent.
 			historyID, failure = e.persistHistory(ctx, processed, nil)
+			if failure == nil {
+				e.publishCue(historyID, processed)
+			}
 		}
 		if failure == nil {
 			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed)

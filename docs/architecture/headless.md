@@ -2,7 +2,6 @@
 paths:
   - app/service
   - app/desktop/cmd/unic-desktop
-  - app/desktop/cmd/unic-helper
   - internal/localapi
   - internal/localconfig
   - internal/cloudauth
@@ -16,10 +15,6 @@ paths:
   - app/desktop/internal/lifecycle
   - app/desktop/internal/desktopprocess
   - app/desktop/internal/setupflow
-  - app/desktop/internal/setupstate
-  - app/desktop/internal/trayapi
-  - app/desktop/internal/trayconfig
-  - app/desktop/internal/trayicon
   - app/desktop/internal/setupui
   - app/desktop/internal/quickpanel
   - internal/localcontent
@@ -42,7 +37,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-In the default Desktop distribution, `unic-desktop` runs separate helper, GUI, Quick Panel, Cue, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. The helper owns event subscription, shortcut, notification, and optional system tray integration. The GUI, Quick Panel, Cue, and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
+`unic-desktop` runs separate Helper, GUI, Quick Panel, Cue, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -56,7 +51,7 @@ Neither headless program imports the desktop application or a UI toolkit, direct
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter
                                           +-- Desktop update checks and selection
-unic-desktop --role tray -- local IPC --+
+unic-desktop --role helper -- local IPC --+
       +-- shortcut / menu / notifications
 unic-desktop --role gui --- local IPC --+
 unic-desktop --role update -- local IPC -+
@@ -192,7 +187,6 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/cmd/unicd` | Service lifecycle, socket server and opt-in native clipboard adapter |
 | `app/service/internal/host` | Engine assembly, session ownership, local request handling |
 | `app/desktop/cmd/unic-desktop` | Launcher and independent tray, GUI and quick-panel roles |
-| `app/desktop/cmd/unic-helper` | Private helper role in the isolated split build |
 | `app/desktop/internal/desktopprocess` | Profile-scoped role locks, private activation IPC and OS peer executable verification |
 | `app/desktop/internal/board` | Local Linux explicit-copy fallback and desktop fixture board |
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
@@ -261,7 +255,7 @@ The tray's Open main window command starts or activates the GUI. Normal GUI clos
 
 A user-initiated lightweight window close opens a confirmation unless the profile has suppressed it. The confirmation can save the suppression and close the window, or switch back to normal mode and keep the window open. Use **Stop service & quit** in settings or `unic daemon stop` to stop the background service explicitly.
 
-`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
+`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role helper|gui|quick-panel|cue|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
 The launcher resolves `unicd` beside its executable. The profile transition lock serializes service acquisition by Desktop, CLI commands and the CLI login entry. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service and an enabled CLI login entry, Desktop starts standalone `unicd`. The CLI login entry then reuses that generation if it starts later. Otherwise Desktop starts `unicd --desktop-owned` and retains the exclusive stdin lifetime pipe. The launcher verifies PID, directory and ownership mode. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 
@@ -272,16 +266,6 @@ Desktop also releases the owned generation on exit if CLI login startup was enab
 Role ownership uses live kernel locks and private IPC rather than PID files. Unix endpoints are owner-only sockets in a private per-user runtime directory. Windows endpoints are named pipes restricted to the current user SID. Requests bind the canonical profile, role, executable path and SHA-256. The transport verifies the peer PID and executable through the OS, reusing the cached executable SHA-256 only while the resolved path keeps its initial OS file identity (device/volume, inode/file index, size and timestamps) and re-hashing on any change. A different profile, installation or executable build cannot activate an existing role. Runtime state stays profile-scoped; Engine remains the only history owner.
 
 A GUI or quick-panel crash leaves tray integration active. The next request creates the missing UI role. A tray crash releases its native registrations and closes its owned-service pipe. Existing UI clients reconnect after a later desktop launch recreates the tray. Service recovery renews the adapter session and establishes a fresh clipboard baseline; it never applies disconnected backlog. See the [process design](../exec/desktop-process-design.md) for ownership and failure policy. Native focus, tray clicks and receiving-application paste require separate platform evidence.
-
-### Isolated independent tray build
-
-`make build-desktop-tray-slice` builds an independent `unic-helper` and a `unic-desktop` launcher with the `desktop_split_tray` tag. It writes both binaries and their role manifest to `dist/desktop-tray-slice/`. The development runner accepts `--split-tray` for this build and selects a separate development profile. The default Desktop build and install paths continue to use the complete helper from `unic-desktop`.
-
-The private tray owns a mygo icon and menu, service ownership and recovery, and GUI activation. Its menu labels are generated from the Desktop translation catalogue. It reads setup receipts and the Desktop subset of the saved configuration. It uses the existing service socket for lifecycle and clipboard enablement. `unicd` keeps Engine and its data. The split launcher rejects a direct `--role tray` entry and accepts `--role tray --command` as a control client.
-
-The split build requires `desktop-roles.json`. Flat builds record the SHA-256 of both fixed-name executables. A macOS bundle reads its manifest from `Contents/Resources` and verifies the bundle's code seal. The manifest must include the tray digest. The role transport uses the existing private endpoints and locks. Each peer verifies the other process against the kernel-reported PID and executable, the pinned installation files, and the canonical profile. A changed manifest or replaced role file fails verification.
-
-The [Desktop process case](../../app/desktop/e2e/README.md#independent-desktop-processes) exercises the split build with a real manifest and a nonvisual host. The split build covers opening and reopening the main GUI, first-install admission, borrowing and supervising `unicd`, owned shutdown, and lightweight handoff. Full native tray integration and package staging are outside this build's current acceptance scope.
 
 Migration pauses tray integration and closes the quick panel before offline import. Tray admission serializes pause with panel activation and persists pending setup before import. It stops only its owned service; an independent service blocks migration. Completion requires explicit entry and a ready service. Cancellation keeps the pending setup marker.
 

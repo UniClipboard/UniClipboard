@@ -29,6 +29,7 @@ import type {
   MigrationProgress,
   MigrationRunResult,
   PairingCode,
+  PickAndCommitFileResult,
   ReceivedContent,
   SensitiveTicket,
   SetupFlowState,
@@ -130,10 +131,10 @@ interface EngineStoreState {
 
   readHistoryFullText: (historyID: string) => Promise<string>;
   saveIncomingShare: (id: string) => Promise<ClipboardItem | null | undefined>;
-  commitText: (text: string, deviceIds?: string[]) => Promise<void>;
-  pickAndCommitFile: (deviceIds?: string[]) => Promise<{ cancelled: boolean }>;
+  commitText: (text: string, deviceIds?: string[]) => Promise<SubmissionResult>;
+  pickAndCommitFile: (deviceIds?: string[]) => Promise<PickAndCommitFileResult>;
   resendHistoryItem: (historyID: string, deviceIds: string[]) => Promise<SubmissionResult>;
-  readSystemClipboardAndCommit: () => Promise<{ skipped?: boolean; reason?: string }>;
+  readSystemClipboardAndCommit: () => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
   applyToClipboard: (historyID: string) => Promise<void>;
   applyReceivedToClipboard: (receiptID: string) => Promise<void>;
   dismissReceived: (receiptID: string) => Promise<void>;
@@ -1176,8 +1177,9 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   },
 
   commitText: async (text, deviceIds) => {
-    await unicEngineNative.commitText(text, deviceIds);
+    const res = await unicEngineNative.commitText(text, deviceIds);
     await get().refreshHistory();
+    return res;
   },
 
   pickAndCommitFile: async (deviceIds) => {
@@ -1185,7 +1187,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     if (!res.cancelled) {
       await get().refreshHistory();
     }
-    return { cancelled: res.cancelled };
+    return res;
   },
 
   resendHistoryItem: async (historyID, deviceIds) => {

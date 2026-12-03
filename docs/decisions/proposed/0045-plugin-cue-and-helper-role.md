@@ -1,4 +1,4 @@
-# 0044 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role
+# 0045 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role
 
 - Status — Accepted, pending implementation.
 - Date — 2026-12-03.
@@ -116,7 +116,7 @@ Ship an in-process built-in Go plugin `builtin.openurl` (enabled by default, use
 
 ### 3. Desktop Session Agent: Rename `tray` to `unic-helper`
 
-Rename the private background Desktop role/executable from `tray` (`app/desktop/cmd/unic-tray`) to **`unic-helper`** (`app/desktop/cmd/unic-helper`, role `helper`), preserving the strict single-direction dependency Desktop → `unicd`:
+Rename the private background Desktop role from `tray` to `helper`. The single `unic-desktop` executable runs this role under the process name `unic-helper`. The dependency direction remains Desktop → `unicd`:
 
 - `unic-helper` is a lightweight, **windowless, zero-GPU-context** desktop session agent running inside the user's graphical session.
 - Responsibilities:
@@ -128,8 +128,8 @@ Rename the private background Desktop role/executable from `tray` (`app/desktop/
   - Honors existing `desktop.tray` user setting ("显示托盘图标") and degrades cleanly when the OS/compositor has no tray host (e.g., niri, Sway, Hyprland).
   - Tray initialization failure logs a non-fatal notice and never prevents `unic-helper` from running, handling shortcuts, or showing Cue.
 - **Upgrade & packaging transition**:
-  - Update `desktopprocess` role constants, installation manifest (`unic-helper` SHA-256), split builds, and release packaging.
-  - On first launch after upgrade, `unic-helper` / `unic-desktop` retires any legacy stale `tray` process/lock cleanly.
+  - Keep the single Desktop executable and existing release packaging.
+  - Helper shares the previous tray profile lock. On upgrade, the Desktop verifies the legacy endpoint owner before retiring a replaced build and waits for the kernel lock before starting Helper.
 - **Lightweight mode boundary**:
   - In `desktop.mode = "lightweight"`, closing the main window still retires `unic-helper` and leaves only `unicd`. While `unic-helper` is not running, automatic Cue popups are inactive; `unic-desktop --cue-trigger` still works against `unicd` if invoked manually.
 

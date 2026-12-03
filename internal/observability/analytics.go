@@ -50,6 +50,7 @@ type analyticsGeneration struct {
 	dailyStop      chan struct{}
 	dailyDone      chan struct{}
 	daily          [2]dailySlot
+	excLimiter     *exceptionLimiter
 }
 
 func normalizeProduct(product string) string {
@@ -81,7 +82,14 @@ func (c *Controller) newAnalytics(defaultProduct string) (*analyticsGeneration, 
 	// APIfy lazily probes OS information in this SDK release. Warm its cache
 	// on the lifecycle/control path so the first business Enqueue never does I/O.
 	_ = (posthog.Capture{}).APIfy()
-	g := &analyticsGeneration{c: c, ctx: ctx, cancel: cancel, identity: id, defaultProduct: normalizeProduct(defaultProduct), host: analyticsHost(c.endpoint), active: true, transport: &http.Transport{Proxy: http.ProxyFromEnvironment, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 3 * time.Second}}
+	g := &analyticsGeneration{
+		c: c, ctx: ctx, cancel: cancel, identity: id,
+		defaultProduct: normalizeProduct(defaultProduct),
+		host:           analyticsHost(c.endpoint),
+		active:         true,
+		transport:      &http.Transport{Proxy: http.ProxyFromEnvironment, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 3 * time.Second},
+		excLimiter:     newExceptionLimiter(c.opts.ExceptionCooldown, c.opts.ExceptionHourlyCap),
+	}
 	interval := 5 * time.Second
 	if c.opts.AnalyticsInterval > 0 {
 		interval = c.opts.AnalyticsInterval
@@ -251,14 +259,32 @@ func (g *analyticsGeneration) RoundTrip(req *http.Request) (*http.Response, erro
 		return nil, errors.New("invalid analytics batch")
 	}
 	var batch struct {
-		APIKey string                 `json:"api_key"`
-		Events []posthog.CaptureInApi `json:"batch"`
+		APIKey string            `json:"api_key"`
+		Events []json.RawMessage `json:"batch"`
 	}
 	if json.Unmarshal(b, &batch) != nil || len(batch.Events) > 64 {
 		return nil, errors.New("invalid analytics batch")
 	}
+	filtered := make([]json.RawMessage, 0, len(batch.Events))
 	for i := range batch.Events {
-		ev := &batch.Events[i]
+		var header struct {
+			Event string `json:"event"`
+		}
+		if json.Unmarshal(batch.Events[i], &header) != nil {
+			return nil, errors.New("invalid analytics batch")
+		}
+		if header.Event == "$exception" {
+			encoded, err := filterExceptionBatchEvent(batch.Events[i], g.identity)
+			if err != nil {
+				return nil, err
+			}
+			filtered = append(filtered, encoded)
+			continue
+		}
+		var ev posthog.CaptureInApi
+		if json.Unmarshal(batch.Events[i], &ev) != nil {
+			return nil, errors.New("invalid analytics batch")
+		}
 		p := posthog.Properties{}
 		for _, key := range []string{"schema_version", "product", "product_version", "os", "arch", "result", "code", "content_kind", "backend", "action_category", "source_kind"} {
 			if v, ok := ev.Properties[key]; ok {
@@ -268,11 +294,13 @@ func (g *analyticsGeneration) RoundTrip(req *http.Request) (*http.Response, erro
 		p["$process_person_profile"] = false
 		p["$geoip_disable"] = true
 		ev.Properties = p
-		encoded, _ := json.Marshal(ev)
-		if len(encoded) > 2048 {
+		encoded, err := json.Marshal(&ev)
+		if err != nil || len(encoded) > 2048 {
 			return nil, errors.New("oversize analytics event")
 		}
+		filtered = append(filtered, encoded)
 	}
+	batch.Events = filtered
 	b, err = json.Marshal(batch)
 	if err != nil {
 		return nil, errors.New("invalid analytics batch")
@@ -486,6 +514,7 @@ func (c *Controller) applyAnalytics(cfg Config) {
 		if g != nil {
 			g.stop(false, context.Background())
 		}
+		ClearPendingCrashes(c.opts.Dir)
 		err := clearAnalyticsIdentity(c.opts.Dir)
 		if dailyErr := clearDailyMarker(c.opts.Dir); err == nil {
 			err = dailyErr

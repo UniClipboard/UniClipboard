@@ -952,6 +952,15 @@ class UnicEngineModule : Module() {
       requireEngine().exportRecentDiagnosticLogs()
     }.runOnQueue(engineScope)
 
+    AsyncFunction("recordException") { payloadJSON: String ->
+      val eng = requireEngine()
+      try {
+        eng.recordException(payloadJSON)
+      } catch (error: Exception) {
+        throw moduleException(error)
+      }
+    }.runOnQueue(engineScope)
+
     AsyncFunction("getDiagnosticLogLevelState") { ->
       val eng = requireEngine()
       try {

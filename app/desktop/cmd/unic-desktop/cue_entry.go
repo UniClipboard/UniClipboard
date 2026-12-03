@@ -10,6 +10,8 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -143,23 +145,45 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 		return nil
 	}
 
+	type cueIdentity struct {
+		CueID string `json:"cue_id"`
+	}
+	var visible atomic.Value
+	visible.Store("")
 	signals := make(chan cue.Signal, 8)
-	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Cue, func(_ context.Context, cmd string, _ json.RawMessage) (any, error) {
+	owner, err := desktopprocess.Acquire(ctx, dir, desktopprocess.Cue, func(commandCtx context.Context, cmd string, payload json.RawMessage) (any, error) {
 		switch cmd {
-		case "refresh":
-			select {
-			case signals <- cue.Signal{Refresh: true}:
-			default:
+		case "refresh", "clear":
+			var identity cueIdentity
+			if len(payload) != 0 {
+				if err := json.Unmarshal(payload, &identity); err != nil {
+					return nil, errors.New("invalid cue command payload")
+				}
 			}
-			return map[string]bool{"ok": true}, nil
-		case "clear", "quit":
-			select {
-			case signals <- cue.Signal{Clear: true}:
-			default:
+			if cmd == "clear" && identity.CueID == "" {
+				return nil, errors.New("clear requires a cue id")
 			}
+			rctx, rcancel := context.WithTimeout(commandCtx, 2*time.Second)
+			defer rcancel()
+			shown := make(chan string, 1)
+			select {
+			case signals <- cue.Signal{Context: rctx, CueID: identity.CueID, Clear: cmd == "clear", Shown: shown}:
+			case <-rctx.Done():
+				return nil, rctx.Err()
+			}
+			if cmd == "clear" {
+				return map[string]bool{"ok": true}, nil
+			}
+			select {
+			case id := <-shown:
+				return cueIdentity{CueID: id}, nil
+			case <-rctx.Done():
+				return nil, rctx.Err()
+			}
+		case "quit":
 			return desktopprocess.ReplyAfter(map[string]bool{"ok": true}, cancel), nil
 		case "status":
-			return map[string]bool{"active": true}, nil
+			return cueIdentity{CueID: visible.Load().(string)}, nil
 		default:
 			return nil, errors.New("unknown cue command")
 		}
@@ -175,5 +199,25 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 	}
 	defer func() { _ = owner.Close() }()
 
-	return cue.RunWindow(ctx, c, settings.Current().Desktop, *st.Slot, signals)
+	var notices sync.WaitGroup
+	defer func() {
+		cancel()
+		notices.Wait()
+	}()
+	notify := func(command, id string) {
+		notices.Go(func() {
+			nctx, ncancel := context.WithTimeout(context.Background(), 250*time.Millisecond)
+			defer ncancel()
+			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cueIdentity{CueID: id}, nil)
+		})
+	}
+	return cue.RunWindow(ctx, c, settings.Current().Desktop, *st.Slot, signals, func(id string) {
+		old := visible.Swap(id).(string)
+		if old != "" {
+			notify("cue-hidden", old)
+		}
+		if id != "" {
+			notify("cue-visible", id)
+		}
+	})
 }

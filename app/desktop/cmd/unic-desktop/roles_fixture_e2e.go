@@ -59,7 +59,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 		}
 		defer func() { _ = owner.Close() }()
 		defer r.close()
-		reporter := startRoleResourceReporter(ctx, "helper", socket, settings, "background")
+		reporter := startRoleResourceReporter(ctx, "tray", socket, settings, "background")
 		defer reporter.Close()
 		settings.OnChange = func(_, current config.Config, err error) {
 			if err == nil {

@@ -275,7 +275,6 @@ func (r *trayRuntime) clearAsyncStartup() {
 func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, startup *desktopStartup) (resultErr error) {
 	ctx, closeLog := observability.WithStartupLog(ctx, r.dir, observability.StartupTray)
 	defer closeLog()
-	ctx = lifecycle.WithStartupStatus(ctx, observability.StartupStatus)
 	endStart := observability.StartupPhase(ctx, "runtime_start")
 	defer func() { endStart(resultErr) }()
 	entering := mode != startNormally
@@ -798,7 +797,7 @@ func (r *trayRuntime) handler(ctx context.Context, command string, raw json.RawM
 			r.state.Shortcut = state
 			r.mu.Unlock()
 		}
-		err := r.closeViews(ctx, desktopprocess.QuickPanel)
+		err := r.closeViews(ctx, desktopprocess.QuickPanel, desktopprocess.Cue)
 		if err == nil {
 			err = r.pause(true)
 		}
@@ -963,7 +962,7 @@ func (r *trayRuntime) close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	if closeAll || ownsService {
-		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel)
+		_ = r.closeViews(ctx, desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue)
 	}
 	release, done := context.WithTimeout(context.Background(), 30*time.Second)
 	defer done()
@@ -993,7 +992,7 @@ func (r *trayRuntime) restart(restartService bool, action string) error {
 	closeCtx, cancelClose := context.WithTimeout(r.ctx, 8*time.Second)
 	defer cancelClose()
 	if restartService {
-		if err := r.closeViews(closeCtx, desktopprocess.QuickPanel); err != nil {
+		if err := r.closeViews(closeCtx, desktopprocess.QuickPanel, desktopprocess.Cue); err != nil {
 			return err
 		}
 	}

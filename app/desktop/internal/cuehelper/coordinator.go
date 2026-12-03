@@ -1,6 +1,4 @@
-// Package cuehelper coordinates ephemeral Cue window lifecycle and shortcuts
-// from the desktop helper role (both single-binary unic-desktop --role helper
-// and split unic-helper).
+// Package cuehelper coordinates the ephemeral Cue window and its native shortcut.
 package cuehelper
 
 import (
@@ -8,271 +6,267 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
-	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"runtime"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
-	"github.com/uniclipboard/unic/app/desktop/internal/trayapi"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
-// Config holds the live Cue settings queried on each cue.updated event.
-type Config struct {
-	Enabled    bool
-	DurationMs int
-	Shortcut   string
+// Visibility identifies a Cue across private Desktop role calls.
+type Visibility struct {
+	CueID string `json:"cue_id"`
 }
 
-// Options configure a Coordinator.
-type Options struct {
-	Dir            string
-	Socket         string
-	Client         *trayapi.Client
-	Config         func() Config
-	Env            func(dir string) []string
-	NativeShortcut bool
+type binding struct {
+	cueID   string
+	key     string
+	expires time.Time
 }
 
-// Coordinator subscribes to unicd /v1/events for cue.updated / cue.cleared,
-// spawns or refreshes unic-desktop --role cue on demand, and manages the
-// ephemeral Cue shortcut strictly while a Cue is visible.
+// Coordinator uses the Helper's existing event stream. The service owns the
+// active slot and the Cue process confirms window visibility.
 type Coordinator struct {
-	opts Options
+	dir, socket string
+	client      *api.Client
+	config      func() config.DesktopCue
+	wake        chan struct{}
 
-	mu            sync.Mutex
-	activeCueID   string
-	registeredKey string
-	fallbackTimer *time.Timer
-	stopped       bool
+	mu        sync.Mutex
+	candidate string
+	hidden    bool
+	desired   binding
+	stopped   bool
+
+	queued     atomic.Bool
+	registered binding // mygo main thread only
 }
 
-// New constructs a Coordinator.
-func New(opts Options) *Coordinator {
-	if opts.Client == nil && opts.Socket != "" {
-		opts.Client = trayapi.NewClient(opts.Socket)
-	}
-	if opts.Env == nil {
-		opts.Env = func(string) []string { return os.Environ() }
-	}
-	return &Coordinator{opts: opts}
+func New(dir, socket string, client *api.Client, cueConfig func() config.DesktopCue) *Coordinator {
+	return &Coordinator{dir: dir, socket: socket, client: client, config: cueConfig, wake: make(chan struct{}, 1)}
 }
 
-// Run subscribes to unicd events until ctx is canceled.
+// Wake coalesces events. The worker reconciles against the service instead of
+// treating an event payload as authoritative.
+func (c *Coordinator) Wake() {
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
+func (c *Coordinator) Observe(ev api.Event) {
+	switch ev.Kind {
+	case "cue.cleared":
+		c.Hidden(ev.Info)
+		c.Wake()
+	case "cue.updated":
+		c.Wake()
+	}
+}
+
+// Hidden releases only the shortcut that belongs to the hidden window.
+func (c *Coordinator) Hidden(cueID string) {
+	if cueID == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.candidate == cueID {
+		c.hidden = true
+		c.desired = binding{}
+	}
+	c.mu.Unlock()
+	c.queueShortcut()
+}
+
 func (c *Coordinator) Run(ctx context.Context) {
-	defer c.unregisterShortcut()
+	var shown string
+	var timer *time.Timer
+	var expiry <-chan time.Time
+	defer func() {
+		if timer != nil {
+			timer.Stop()
+		}
+	}()
+	c.Wake()
 	for {
-		if ctx.Err() != nil {
-			return
-		}
-		err := c.opts.Client.SubscribeEvents(ctx, func(kind, info string) {
-			switch kind {
-			case "cue.updated":
-				c.onCueUpdated(ctx, info)
-			case "cue.cleared":
-				c.onCueCleared(info)
-			}
-		})
-		if ctx.Err() != nil {
-			return
-		}
-		_ = err
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(time.Second):
+		case <-c.wake:
+		case <-expiry:
+		}
+		if timer != nil {
+			timer.Stop()
+			timer, expiry = nil, nil
+		}
+		next := c.reconcile(ctx, &shown)
+		if !next.IsZero() {
+			timer = time.NewTimer(time.Until(next))
+			expiry = timer.C
 		}
 	}
 }
 
-func (c *Coordinator) onCueUpdated(parentCtx context.Context, cueID string) {
-	cfg := c.opts.Config()
-	if !cfg.Enabled {
-		return
+// reconcile runs on one worker so stale event delivery cannot spawn another
+// window or clear a replacement. Each native binding is tied to the matching ID.
+func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
+	cfg := c.config()
+	if !cfg.EnabledOrDefault() {
+		c.clearWindow(ctx, shown)
+		return time.Time{}
 	}
-	durationMs := cfg.DurationMs
-	if durationMs <= 0 {
-		durationMs = 5000
+	read, cancelRead := context.WithTimeout(ctx, time.Second)
+	state, err := c.client.Cue(read)
+	cancelRead()
+	if err != nil || state.Slot == nil {
+		c.clearWindow(ctx, shown)
+		return time.Time{}
 	}
 
-	// Spawn or refresh unic-desktop --role cue immediately without waiting on
-	// global shortcut registration (which may hit a slow/unavailable portal on Wayland).
-	go func() {
-		ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
-		defer cancel()
-		if err := desktopprocess.Call(ctx, c.opts.Dir, desktopprocess.Cue, "refresh", nil, nil); err == nil {
-			return
-		}
-		_, err := desktopprocess.LaunchEnv(ctx, c.opts.Dir, c.opts.Socket, desktopprocess.Cue, c.opts.Env(c.opts.Dir))
-		if errors.Is(err, desktopprocess.ErrStaleBuild) {
-			if retired, rerr := desktopprocess.RetireStale(ctx, c.opts.Dir, desktopprocess.Cue); rerr == nil && retired {
-				_, _ = desktopprocess.LaunchEnv(ctx, c.opts.Dir, c.opts.Socket, desktopprocess.Cue, c.opts.Env(c.opts.Dir))
-			}
-		}
-	}()
-
-	// Register ephemeral shortcut asynchronously strictly while Cue is active.
-	go c.registerShortcut(cueID, cfg.Shortcut, time.Duration(durationMs)*time.Millisecond+35*time.Second)
-}
-
-func (c *Coordinator) onCueCleared(cueID string) {
+	id := state.Slot.CueID
+	expires := time.UnixMilli(state.Slot.ExpiresAtMs)
+	if !time.Now().Before(expires) {
+		c.clearWindow(ctx, shown)
+		return time.Time{}
+	}
 	c.mu.Lock()
-	match := cueID == "" || c.activeCueID == "" || c.activeCueID == cueID
-	c.mu.Unlock()
-	if !match {
-		return
+	if c.candidate != id {
+		c.candidate, c.hidden, c.desired = id, false, binding{}
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_ = desktopprocess.Call(ctx, c.opts.Dir, desktopprocess.Cue, "clear", nil, nil)
-	}()
-	go c.unregisterShortcut()
+	c.mu.Unlock()
+	c.queueShortcut()
+
+	windowCtx, cancelWindow := context.WithDeadline(ctx, expires)
+	defer cancelWindow()
+	var visible Visibility
+	if *shown == id {
+		probe, cancel := context.WithTimeout(windowCtx, time.Second)
+		_ = desktopprocess.Call(probe, c.dir, desktopprocess.Cue, "status", nil, &visible)
+		cancel()
+	} else {
+		err := c.show(windowCtx, id, &visible)
+		if err == nil && visible.CueID == id {
+			*shown = id
+		}
+	}
+
+	c.mu.Lock()
+	if visible.CueID == id && !c.hidden {
+		c.desired = binding{cueID: id, key: cfg.Shortcut, expires: expires}
+	} else {
+		c.desired = binding{}
+	}
+	c.mu.Unlock()
+	c.queueShortcut()
+	return expires
 }
 
-func (c *Coordinator) registerShortcut(cueID, shortcut string, maxHold time.Duration) {
+func (c *Coordinator) show(ctx context.Context, cueID string, visible *Visibility) error {
+	in := Visibility{CueID: cueID}
+	err := desktopprocess.Call(ctx, c.dir, desktopprocess.Cue, "refresh", in, visible)
+	if errors.Is(err, desktopprocess.ErrStaleBuild) {
+		if retired, retireErr := desktopprocess.RetireStale(ctx, c.dir, desktopprocess.Cue); retireErr != nil {
+			return retireErr
+		} else if retired {
+			err = desktopprocess.ErrUnavailable
+		}
+	}
+	if !errors.Is(err, desktopprocess.ErrUnavailable) {
+		return err
+	}
+	if _, err := desktopprocess.Launch(ctx, c.dir, c.socket, desktopprocess.Cue); err != nil {
+		return err
+	}
+	return desktopprocess.Call(ctx, c.dir, desktopprocess.Cue, "refresh", in, visible)
+}
+
+func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
 	c.mu.Lock()
-	if c.stopped {
-		c.mu.Unlock()
-		return
-	}
-	prevKey := c.registeredKey
-	if c.fallbackTimer != nil {
-		c.fallbackTimer.Stop()
-		c.fallbackTimer = nil
-	}
-	c.activeCueID = cueID
-	c.registeredKey = ""
+	c.candidate, c.hidden, c.desired = "", false, binding{}
 	c.mu.Unlock()
-
-	if prevKey != "" && c.opts.NativeShortcut {
-		mygo.RunOnMain(func() { mygo.GlobalShortcut.Unregister(prevKey) })
-	}
-	if shortcut == "" || !c.opts.NativeShortcut {
+	c.queueShortcut()
+	if *shown == "" {
 		return
 	}
+	clear, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	_ = desktopprocess.Call(clear, c.dir, desktopprocess.Cue, "clear", Visibility{CueID: *shown}, nil)
+	*shown = ""
+}
 
-	mygo.RunOnMain(func() {
-		err := mygo.GlobalShortcut.Register(shortcut, func() {
-			c.handleShortcutPress(cueID)
-		})
-		if err != nil {
-			fmt.Fprintf(os.Stderr, "unic-helper: ephemeral cue shortcut %q unavailable, continuing with pointer/command trigger: %v\n", shortcut, err)
-			return
-		}
-		c.mu.Lock()
-		if c.stopped || c.activeCueID != cueID {
-			c.mu.Unlock()
-			mygo.GlobalShortcut.Unregister(shortcut)
-			return
-		}
-		c.registeredKey = shortcut
-		c.fallbackTimer = time.AfterFunc(maxHold, func() {
-			c.unregisterShortcut()
-		})
-		c.mu.Unlock()
+func (c *Coordinator) currentBinding() binding {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.stopped || !time.Now().Before(c.desired.expires) {
+		return binding{}
+	}
+	return c.desired
+}
+
+func (c *Coordinator) queueShortcut() {
+	if !c.queued.CompareAndSwap(false, true) {
+		return
+	}
+	go mygo.RunOnMain(func() {
+		c.queued.Store(false)
+		c.applyShortcut()
 	})
 }
 
-func (c *Coordinator) unregisterShortcut() {
-	c.mu.Lock()
-	key := c.registeredKey
-	c.registeredKey = ""
-	c.activeCueID = ""
-	if c.fallbackTimer != nil {
-		c.fallbackTimer.Stop()
-		c.fallbackTimer = nil
+func (c *Coordinator) applyShortcut() {
+	next := c.currentBinding()
+	if c.registered.cueID == next.cueID && c.registered.key == next.key {
+		return
 	}
-	c.mu.Unlock()
-
-	if key != "" && c.opts.NativeShortcut {
-		mygo.RunOnMain(func() { mygo.GlobalShortcut.Unregister(key) })
+	if c.registered.key != "" {
+		mygo.GlobalShortcut.Unregister(c.registered.key)
+		c.registered = binding{}
 	}
+	if next.key == "" {
+		return
+	}
+	if err := mygo.GlobalShortcut.Register(next.key, func() { c.trigger(next.cueID) }); err != nil {
+		return // Pointer and command activation remain available.
+	}
+	current := c.currentBinding()
+	if current.cueID != next.cueID || current.key != next.key {
+		mygo.GlobalShortcut.Unregister(next.key)
+		return
+	}
+	c.registered = next
 }
 
-// Stop releases any active ephemeral shortcut and prevents further registrations.
+// Stop runs on the mygo main thread during Helper shutdown.
 func (c *Coordinator) Stop() {
 	c.mu.Lock()
-	c.stopped = true
+	c.stopped, c.desired = true, binding{}
 	c.mu.Unlock()
-	c.unregisterShortcut()
+	c.applyShortcut()
 }
 
-func (c *Coordinator) handleShortcutPress(cueID string) {
-	// Immediately release the ephemeral shortcut so Space is never held longer than needed.
-	c.unregisterShortcut()
+func (c *Coordinator) trigger(cueID string) {
+	if c.currentBinding().cueID != cueID {
+		return
+	}
+	c.Hidden(cueID)
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		var b [12]byte
-		_, _ = rand.Read(b[:])
-		res, err := c.opts.Client.TriggerCue(ctx, cueID, "helper-cue-"+hex.EncodeToString(b[:]))
-		if err != nil || !res.Triggered {
-			return
-		}
-		if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpen {
-			_ = openEffect(res.Result.Effect.Target, res.Result.Effect.Value)
+		var nonce [12]byte
+		_, _ = rand.Read(nonce[:])
+		resp, err := c.client.TriggerCue(ctx, api.CueTriggerRequest{
+			CueID: cueID, RequestID: "helper-cue-" + hex.EncodeToString(nonce[:]),
+		})
+		if err == nil && resp.Triggered && resp.Result != nil &&
+			resp.Result.Effect != nil && resp.Result.Effect.Kind == plugin.ActionEffectOpen {
+			_ = cue.ExecuteOpenEffect(resp.Result.Effect.Target, resp.Result.Effect.Value)
 		}
 	}()
-}
-
-func openEffect(target, value string) error {
-	switch target {
-	case plugin.OpenEffectTargetURI:
-		if err := plugin.ValidateOpenURI(value); err != nil {
-			return err
-		}
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", value)
-		case "windows":
-			cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", value)
-		default:
-			cmd = exec.Command("xdg-open", value)
-		}
-		return cmd.Start()
-	case plugin.OpenEffectTargetFile:
-		if err := plugin.ValidateOpenFilePath(value); err != nil {
-			return err
-		}
-		value = filepath.Clean(value)
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", value)
-		case "windows":
-			cmd = exec.Command("rundll32", "shell32.dll,ShellExec_RunDLL", value)
-		default:
-			cmd = exec.Command("xdg-open", value)
-		}
-		return cmd.Start()
-	case plugin.OpenEffectTargetReveal:
-		if err := plugin.ValidateRevealPath(value); err != nil {
-			return err
-		}
-		value = filepath.Clean(value)
-		var cmd *exec.Cmd
-		switch runtime.GOOS {
-		case "darwin":
-			cmd = exec.Command("open", "-R", value)
-		case "windows":
-			cmd = exec.Command("explorer.exe", "/select,"+value)
-		default:
-			dir := value
-			if err := plugin.ValidateOpenFilePath(value); err == nil {
-				dir = filepath.Dir(value)
-			}
-			cmd = exec.Command("xdg-open", dir)
-		}
-		return cmd.Start()
-	default:
-		return errors.New("unknown open effect target")
-	}
 }

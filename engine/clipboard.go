@@ -3,12 +3,15 @@ package engine
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"os"
+	"sort"
 	"strconv"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
-
-	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -146,25 +149,59 @@ type applyDone struct {
 	resent  bool
 }
 
+// hashContentParts computes the same SHA-256 digest as clip.Snapshot.Hash
+// without loading disk-backed representation blobs into memory.
+func hashContentParts(parts []*partRec) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	var reps []*partRec
+	var files []*partRec
+	for _, p := range parts {
+		if p.desc.Kind == PartFile {
+			files = append(files, p)
+		} else {
+			reps = append(reps, p)
+		}
+	}
+	sort.Slice(reps, func(i, j int) bool { return reps[i].desc.MIME < reps[j].desc.MIME })
+	sort.Slice(files, func(i, j int) bool { return files[i].desc.Name < files[j].desc.Name })
+	h := sha256.New()
+	for _, p := range reps {
+		switch {
+		case p.data != nil:
+			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.desc.MIME), p.desc.MIME, len(p.data))
+			h.Write(p.data)
+		case p.path != "":
+			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.desc.MIME), p.desc.MIME, p.desc.Size)
+			if f, err := os.Open(p.path); err == nil {
+				_, _ = io.CopyN(h, f, p.desc.Size)
+				_ = f.Close()
+			}
+		default:
+			_, _ = fmt.Fprintf(h, "P%d:%s:0:", len(p.desc.MIME), p.desc.MIME)
+		}
+	}
+	for _, f := range files {
+		_, _ = fmt.Fprintf(h, "F%d:%s:%d:", len(f.desc.Name), f.desc.Name, f.desc.Size)
+	}
+	return hex.EncodeToString(h.Sum(nil))
+}
+
 // contentKey identifies content for de-duplication: equal content gives an
 // equal key on every device. Files count by name and size only.
 func contentKey(c *contentObj) string {
 	if c == nil {
 		return ""
 	}
-	var snap clip.Snapshot
-	for _, p := range c.parts {
-		if p.desc.Kind == PartFile {
-			snap.Files = append(snap.Files, clip.File{Name: p.desc.Name, Size: p.desc.Size})
-		} else {
-			snap.Parts = append(snap.Parts, clip.Part{Format: p.desc.MIME, Data: p.data})
-		}
-	}
+	h := hashContentParts(c.parts)
 	if directoryReference(c) {
-		return snap.Hash() + "/copy/" + c.copyID
+		return h + "/copy/" + c.copyID
 	}
-	snap.FileImagePNG = c.fileImagePNG
-	return snap.ObservationHash()
+	if len(c.fileImagePNG) > 0 {
+		return h + "/image/" + fmt.Sprintf("%x", sha256.Sum256(c.fileImagePNG))
+	}
+	return h
 }
 
 // contentOf finds the content of a lease; an empty lease is an empty clipboard.

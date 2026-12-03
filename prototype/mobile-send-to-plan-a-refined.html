@@ -1,0 +1,1726 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-m3-seed="baseline">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>UniClipboard · 方案 A（轻触直发网格）iOS &amp; Android 双端细化交互原型</title>
+<style>
+:root {
+  /* Workbench */
+  --stage-bg: #eceff4;
+  --stage-dot: rgba(15, 23, 42, 0.06);
+  --bar-bg: rgba(255, 255, 255, 0.88);
+  --bar-border: rgba(15, 23, 42, 0.09);
+  --bar-text: #14171f;
+  --bar-muted: #5a6475;
+  --bar-faint: #8b95a7;
+  --bar-surface: #f4f6fa;
+  --bar-accent: #15171c;
+  --bar-on-accent: #ffffff;
+  --card-panel: rgba(255, 255, 255, 0.92);
+  --card-shadow: 0 18px 46px -16px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+  /* ========== iOS Liquid Glass + SwiftUI insetGrouped (Light) ========== */
+  --ios-home-bg: #f2f2f7;
+  --ios-grouped-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-fill-primary: rgba(120, 120, 128, 0.20);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.15);
+  --ios-fill-tertiary: rgba(118, 118, 128, 0.11);
+  --ios-fill-quaternary: rgba(116, 116, 128, 0.07);
+  --ios-label: #000000;
+  --ios-secondary-label: rgba(60, 60, 67, 0.62);
+  --ios-tertiary-label: rgba(60, 60, 67, 0.34);
+  --ios-separator: rgba(60, 60, 67, 0.16);
+  --ios-accent: #15171c;
+  --ios-on-accent: #ffffff;
+  --ios-glass-bg: rgba(255, 255, 255, 0.78);
+  --ios-glass-border: rgba(0, 0, 0, 0.07);
+  --ios-glass-shadow: 0 8px 24px rgba(0, 0, 0, 0.09), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --ios-blue: #007aff;
+  --ios-blue-soft: rgba(0, 122, 255, 0.12);
+  --ios-green: #248a3d;
+  --ios-green-bright: #34c759;
+  --ios-green-soft: #e6f4ea;
+  --ios-orange: #ff9500;
+  --ios-orange-soft: #fff4e5;
+  --ios-red: #ff3b30;
+  --ios-red-soft: #f9dedc;
+  --ios-purple: #af52de;
+  --ios-purple-soft: rgba(175, 82, 222, 0.13);
+  --ios-backdrop: rgba(0, 0, 0, 0.42);
+
+  /* ========== Android Material 3 Expressive (Light Baseline) ========== */
+  --m3-primary: #6750a4;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #eaddff;
+  --m3-on-primary-container: #21005d;
+  --m3-bg: #fef7ff;
+  --m3-surface-lowest: #ffffff;
+  --m3-surface-low: #f7f2fa;
+  --m3-surface-mid: #f3edf7;
+  --m3-surface-high: #ece6f0;
+  --m3-surface-highest: #e6e0e9;
+  --m3-on-surface: #1d1b20;
+  --m3-on-surface-variant: #49454f;
+  --m3-outline: #79747e;
+  --m3-outline-variant: #cac4d0;
+  --m3-inverse-surface: #322f35;
+  --m3-inverse-on-surface: #f5eff7;
+  --m3-ripple: rgba(29, 27, 32, 0.11);
+  --m3-scrim: rgba(0, 0, 0, 0.36);
+  --m3-success: #146c2e;
+  --m3-success-container: #c4efc6;
+  --m3-on-success-container: #002107;
+  --m3-info: #0b57d0;
+  --m3-info-container: #d3e3fd;
+  --m3-on-info-container: #041e49;
+  --m3-warning: #8b5000;
+  --m3-warning-container: #ffdcbe;
+  --m3-on-warning-container: #2c1600;
+  --m3-error: #b3261e;
+  --m3-error-container: #f9dedc;
+  --m3-on-error-container: #410e0b;
+
+  --font-ios: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", system-ui, sans-serif;
+  --font-android: "Roboto", "Noto Sans SC", "PingFang SC", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Material You Dynamic Seed Overrides (Light) */
+[data-m3-seed="ocean"] {
+  --m3-primary: #006684;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #c0e8ff;
+  --m3-on-primary-container: #001e2a;
+  --m3-bg: #f6fafe;
+  --m3-surface-low: #f0f4f8;
+  --m3-surface-mid: #eaeef3;
+  --m3-surface-high: #e4e9ee;
+  --m3-surface-highest: #dfe3e8;
+}
+[data-m3-seed="terracotta"] {
+  --m3-primary: #9c4234;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #ffdad4;
+  --m3-on-primary-container: #410002;
+  --m3-bg: #fff8f7;
+  --m3-surface-low: #fff0ee;
+  --m3-surface-mid: #fceae7;
+  --m3-surface-high: #f6e4e1;
+  --m3-surface-highest: #f0dfdc;
+}
+
+/* Dark Theme */
+[data-theme="dark"] {
+  --stage-bg: #0b0d12;
+  --stage-dot: rgba(255, 255, 255, 0.05);
+  --bar-bg: rgba(19, 21, 28, 0.88);
+  --bar-border: rgba(255, 255, 255, 0.09);
+  --bar-text: #f3f5f8;
+  --bar-muted: #98a2b3;
+  --bar-faint: #667085;
+  --bar-surface: #191c25;
+  --bar-accent: #f4f2ee;
+  --bar-on-accent: #14171f;
+  --card-panel: rgba(21, 23, 30, 0.92);
+  --card-shadow: 0 22px 54px -16px rgba(0, 0, 0, 0.6), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  /* iOS Dark */
+  --ios-home-bg: #000000;
+  --ios-grouped-bg: #000000;
+  --ios-card: #1c1c1e;
+  --ios-fill-primary: rgba(120, 120, 128, 0.36);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.28);
+  --ios-fill-tertiary: rgba(118, 118, 128, 0.22);
+  --ios-fill-quaternary: rgba(116, 116, 128, 0.16);
+  --ios-label: #ffffff;
+  --ios-secondary-label: rgba(235, 235, 245, 0.64);
+  --ios-tertiary-label: rgba(235, 235, 245, 0.34);
+  --ios-separator: rgba(84, 84, 88, 0.56);
+  --ios-accent: #f4f2ee;
+  --ios-on-accent: #15171c;
+  --ios-glass-bg: rgba(34, 34, 38, 0.78);
+  --ios-glass-border: rgba(255, 255, 255, 0.12);
+  --ios-glass-shadow: 0 10px 28px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  --ios-blue: #0a84ff;
+  --ios-blue-soft: rgba(10, 132, 255, 0.20);
+  --ios-green: #30d158;
+  --ios-green-bright: #30d158;
+  --ios-green-soft: #14331d;
+  --ios-orange: #ff9f0a;
+  --ios-orange-soft: #3b2a0f;
+  --ios-red: #ff453a;
+  --ios-red-soft: #4a1514;
+  --ios-purple: #bf5af2;
+  --ios-purple-soft: rgba(191, 90, 242, 0.20);
+  --ios-backdrop: rgba(0, 0, 0, 0.62);
+
+  /* Android Dark Baseline */
+  --m3-primary: #d0bcff;
+  --m3-on-primary: #381e72;
+  --m3-primary-container: #4f378b;
+  --m3-on-primary-container: #eaddff;
+  --m3-bg: #141218;
+  --m3-surface-lowest: #0f0d13;
+  --m3-surface-low: #1d1b20;
+  --m3-surface-mid: #211f26;
+  --m3-surface-high: #2b2930;
+  --m3-surface-highest: #36343b;
+  --m3-on-surface: #e6e0e9;
+  --m3-on-surface-variant: #cac4d0;
+  --m3-outline: #938f99;
+  --m3-outline-variant: #49454f;
+  --m3-inverse-surface: #e6e0e9;
+  --m3-inverse-on-surface: #322f35;
+  --m3-ripple: rgba(230, 224, 233, 0.14);
+  --m3-scrim: rgba(0, 0, 0, 0.56);
+  --m3-success: #88d98e;
+  --m3-success-container: #00531d;
+  --m3-on-success-container: #c4efc6;
+  --m3-info: #a8c7fa;
+  --m3-info-container: #0842a0;
+  --m3-on-info-container: #d3e3fd;
+  --m3-warning: #ffb870;
+  --m3-warning-container: #693c00;
+  --m3-on-warning-container: #ffdcbe;
+  --m3-error: #f2b8b5;
+  --m3-error-container: #8c1d18;
+  --m3-on-error-container: #f9dedc;
+}
+[data-theme="dark"][data-m3-seed="ocean"] {
+  --m3-primary: #71d2ff;
+  --m3-on-primary: #003546;
+  --m3-primary-container: #004d65;
+  --m3-on-primary-container: #c0e8ff;
+  --m3-bg: #0f1417;
+  --m3-surface-low: #171c20;
+  --m3-surface-mid: #1b2024;
+  --m3-surface-high: #252b2f;
+  --m3-surface-highest: #30363a;
+}
+[data-theme="dark"][data-m3-seed="terracotta"] {
+  --m3-primary: #ffb4a7;
+  --m3-on-primary: #5f150c;
+  --m3-primary-container: #7d2b1f;
+  --m3-on-primary-container: #ffdad4;
+  --m3-bg: #1a1110;
+  --m3-surface-low: #231918;
+  --m3-surface-mid: #271d1c;
+  --m3-surface-high: #322726;
+  --m3-surface-highest: #3d3230;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  font-family: var(--font-ios);
+  color: var(--bar-text);
+  background:
+    radial-gradient(var(--stage-dot) 1px, transparent 1px),
+    var(--stage-bg);
+  background-size: 22px 22px;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Workbench Header */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 60;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--bar-border);
+  padding: 11px 20px;
+}
+.topbar-inner {
+  max-width: 1360px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 30px; height: 30px; border-radius: 9px;
+  background: var(--bar-accent); color: var(--bar-on-accent);
+  display: grid; place-items: center; font-weight: 800; font-size: 14px;
+}
+.brand-title { font-size: 14px; font-weight: 700; }
+.brand-sub { font-size: 11px; color: var(--bar-muted); }
+
+.ctrl-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.seg-group {
+  display: inline-flex;
+  background: var(--bar-surface);
+  border: 1px solid var(--bar-border);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.seg-btn {
+  border: none;
+  background: transparent;
+  color: var(--bar-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  white-space: nowrap;
+}
+.seg-btn:hover { color: var(--bar-text); }
+.seg-btn.active {
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+}
+.seed-dot {
+  width: 10px; height: 10px; border-radius: 99px; display: inline-block; vertical-align: -1px; margin-right: 4px;
+}
+
+/* Sub-toolbar for Scenarios */
+.scenario-bar {
+  max-width: 1360px;
+  margin: 16px auto 0;
+  padding: 0 20px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.scenario-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.scenario-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--bar-faint);
+}
+
+/* Main Dual-Device Stage */
+.stage {
+  max-width: 1360px;
+  margin: 0 auto;
+  padding: 20px 20px 48px;
+}
+.devices-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(360px, 430px));
+  justify-content: center;
+  gap: 36px;
+  align-items: start;
+}
+.devices-row.single {
+  grid-template-columns: minmax(360px, 430px);
+}
+@media (max-width: 900px) {
+  .devices-row { grid-template-columns: minmax(320px, 400px); gap: 28px; }
+}
+
+.device-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.device-col.hidden { display: none; }
+.device-caption {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px;
+}
+.device-caption-title {
+  font-size: 14px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.platform-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 99px;
+}
+.platform-pill.ios { background: rgba(0, 122, 255, 0.12); color: var(--ios-blue); }
+.platform-pill.android { background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
+
+/* =========================================================
+   iOS DEVICE FRAME & LIQUID GLASS + INSETGROUPED UI
+   ========================================================= */
+.ios-frame {
+  width: 393px;
+  height: 816px;
+  border-radius: 54px;
+  padding: 11px;
+  background: linear-gradient(145deg, #2d3038, #14161b 45%, #242730);
+  box-shadow: 0 32px 68px -18px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+  position: relative;
+  user-select: none;
+}
+.ios-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 44px;
+  overflow: hidden;
+  background: var(--ios-home-bg);
+  position: relative;
+  font-family: var(--font-ios);
+}
+.ios-status {
+  position: absolute; top: 0; left: 0; right: 0; height: 50px;
+  padding: 14px 26px 0;
+  display: flex; justify-content: space-between; align-items: center;
+  z-index: 40; pointer-events: none;
+  color: var(--ios-label); font-size: 14px; font-weight: 600;
+}
+.ios-island {
+  position: absolute; top: 11px; left: 50%; transform: translateX(-50%);
+  width: 118px; height: 33px; border-radius: 20px; background: #000;
+  z-index: 45; display: flex; align-items: center; justify-content: center;
+  color: #fff; font-size: 11px; font-weight: 600; gap: 6px;
+  transition: width 0.32s cubic-bezier(.22, 1, .36, 1), padding 0.32s ease;
+  overflow: hidden;
+}
+.ios-island.expanded { width: 242px; padding: 0 13px; justify-content: space-between; }
+.ios-home-bar {
+  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  width: 132px; height: 5px; border-radius: 99px;
+  background: var(--ios-label); opacity: 0.26; z-index: 45; pointer-events: none;
+}
+
+/* Mock home behind sheet */
+.mock-bg {
+  position: absolute; inset: 0; padding: 58px 16px 24px;
+  display: flex; flex-direction: column; gap: 12px;
+  transition: transform 0.34s cubic-bezier(.22, 1, .36, 1), filter 0.34s ease;
+}
+.mock-bg.dimmed { transform: scale(0.94) translateY(6px); border-radius: 18px; filter: brightness(0.76); }
+.ios-backdrop {
+  position: absolute; inset: 0; background: var(--ios-backdrop);
+  z-index: 20; opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+}
+.ios-backdrop.open { opacity: 1; pointer-events: auto; }
+
+.ios-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 89%;
+  z-index: 30; background: var(--ios-grouped-bg);
+  border-radius: 30px 30px 0 0;
+  box-shadow: 0 -10px 36px rgba(0, 0, 0, 0.22);
+  display: flex; flex-direction: column; overflow: hidden;
+  transform: translateY(104%);
+  transition: transform 0.36s cubic-bezier(.22, 1, .36, 1);
+}
+.ios-sheet.open { transform: translateY(0); }
+
+.ios-grabber {
+  width: 36px; height: 5px; border-radius: 99px;
+  background: var(--ios-tertiary-label); margin: 8px auto 2px; flex-shrink: 0;
+}
+.ios-header {
+  padding: 6px 18px 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-shrink: 0;
+}
+.ios-title {
+  font-size: 19px; font-weight: 700; letter-spacing: -0.02em; color: var(--ios-label);
+}
+.ios-glass-circle {
+  width: 32px; height: 32px; border-radius: 99px;
+  border: 0.5px solid var(--ios-glass-border);
+  background: var(--ios-glass-bg);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--ios-glass-shadow);
+  color: var(--ios-label); display: grid; place-items: center;
+  cursor: pointer; transition: transform 0.14s ease;
+}
+.ios-glass-circle:active { transform: scale(0.9); }
+.ios-glass-pill {
+  height: 32px; padding: 0 13px; border-radius: 99px;
+  border: 0.5px solid var(--ios-glass-border);
+  background: var(--ios-glass-bg);
+  backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px);
+  box-shadow: var(--ios-glass-shadow);
+  color: var(--ios-label); font-family: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; transition: all 0.18s ease;
+}
+.ios-glass-pill.active {
+  background: var(--ios-accent); color: var(--ios-on-accent); border-color: transparent;
+}
+
+.ios-body {
+  flex: 1; overflow-y: auto; padding: 4px 16px 14px;
+  display: flex; flex-direction: column; gap: 14px; scrollbar-width: none;
+}
+.ios-body::-webkit-scrollbar { display: none; }
+
+.ios-inset-card {
+  background: var(--ios-card);
+  border-radius: 16px;
+  padding: 11px 13px;
+  display: flex; align-items: center; gap: 11px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+}
+.ios-kind-icon {
+  width: 42px; height: 42px; border-radius: 11px; flex-shrink: 0;
+  display: grid; place-items: center; overflow: hidden;
+}
+.ios-compose-group {
+  background: var(--ios-card); border-radius: 16px; overflow: hidden;
+}
+.ios-compose-input {
+  width: 100%; min-height: 62px; padding: 11px 14px;
+  border: none; outline: none; resize: none; background: transparent;
+  color: var(--ios-label); font-family: inherit; font-size: 14px; line-height: 1.45;
+}
+.ios-compose-divider { height: 0.5px; background: var(--ios-separator); margin-left: 14px; }
+.ios-compose-actions { display: flex; }
+.ios-compose-action {
+  flex: 1; border: none; background: transparent; padding: 10px 12px;
+  font-family: inherit; font-size: 12.5px; font-weight: 600;
+  color: var(--ios-blue); cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px;
+}
+.ios-compose-action + .ios-compose-action { border-left: 0.5px solid var(--ios-separator); }
+
+.ios-sec-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px;
+}
+.ios-sec-label {
+  font-size: 12.5px; font-weight: 500; color: var(--ios-secondary-label);
+}
+.ios-sec-hint {
+  font-size: 11.5px; font-weight: 500; color: var(--ios-tertiary-label);
+}
+
+/* iOS Tile Grid */
+.ios-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 11px;
+}
+.ios-tile {
+  position: relative;
+  background: var(--ios-card);
+  border-radius: 18px;
+  padding: 15px 12px 13px;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 7px;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.04);
+  border: 1.5px solid transparent;
+  transition: transform 0.22s cubic-bezier(.22, 1, .36, 1), border-color 0.2s ease, background 0.2s ease;
+}
+.ios-tile:active { transform: scale(0.95); }
+.ios-tile.selected {
+  border-color: var(--ios-accent);
+  background: var(--ios-card);
+}
+.ios-tile.offline { opacity: 0.56; }
+.ios-tile.phase-success { border-color: rgba(52, 199, 89, 0.45); }
+.ios-tile.phase-relay_stored { border-color: rgba(0, 122, 255, 0.42); }
+.ios-tile.phase-failed { border-color: rgba(255, 59, 48, 0.55); }
+
+.ios-tile-check {
+  position: absolute; top: 10px; right: 10px;
+  width: 21px; height: 21px; border-radius: 99px;
+  border: 1.5px solid var(--ios-tertiary-label);
+  display: grid; place-items: center; font-size: 11px; font-weight: 800;
+  color: var(--ios-on-accent); transition: all 0.18s ease;
+}
+.ios-tile.selected .ios-tile-check {
+  background: var(--ios-accent); border-color: var(--ios-accent);
+}
+.ios-tile-route-dot {
+  position: absolute; top: 12px; left: 12px;
+  width: 7px; height: 7px; border-radius: 99px;
+}
+.ios-ring-wrap {
+  position: relative; width: 64px; height: 64px; display: grid; place-items: center;
+}
+.ios-ring-svg { position: absolute; inset: 0; width: 64px; height: 64px; transform: rotate(-90deg); }
+.ios-ring-track { fill: none; stroke: var(--ios-fill-tertiary); stroke-width: 2.5; }
+.ios-ring-fill { fill: none; stroke-width: 2.5; stroke-linecap: round; transition: stroke-dashoffset 0.16s linear, stroke 0.2s ease; }
+.ios-avatar-circle {
+  width: 52px; height: 52px; border-radius: 99px;
+  background: var(--ios-fill-quaternary);
+  display: grid; place-items: center; color: var(--ios-label);
+  position: relative;
+}
+.avatar-corner-badge {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ios-card);
+  background: var(--ios-card);
+  color: var(--ios-secondary-label);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+  z-index: 4;
+  transition: transform 0.2s cubic-bezier(.34, 1.56, .64, 1), background 0.2s ease, color 0.2s ease;
+}
+.avatar-corner-badge svg { width: 11px; height: 11px; }
+.avatar-corner-badge.st-success { background: var(--ios-green-bright); color: #fff; }
+.avatar-corner-badge.st-relay { background: var(--ios-blue); color: #fff; }
+.avatar-corner-badge.st-failed { background: var(--ios-red); color: #fff; }
+.ios-tile-name {
+  font-size: 14px; font-weight: 600; color: var(--ios-label);
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.ios-tile-status {
+  font-size: 11.5px; font-weight: 500; color: var(--ios-secondary-label);
+  min-height: 15px;
+}
+.ios-tile.phase-sending .ios-tile-status,
+.ios-tile.phase-confirming .ios-tile-status { color: var(--ios-blue); }
+.ios-tile.phase-success .ios-tile-status { color: var(--ios-green); }
+.ios-tile.phase-relay_stored .ios-tile-status { color: var(--ios-blue); }
+.ios-tile.phase-failed .ios-tile-status { color: var(--ios-red); }
+
+.ios-broadcast-row {
+  margin-top: auto;
+  background: var(--ios-card);
+  border-radius: 16px;
+  padding: 11px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.ios-capsule-cta {
+  width: 100%; height: 48px; border-radius: 99px; border: none;
+  background: var(--ios-accent); color: var(--ios-on-accent);
+  font-family: inherit; font-size: 15px; font-weight: 600;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+  transition: transform 0.14s ease, opacity 0.18s ease, background 0.2s ease;
+}
+.ios-capsule-cta:active:not(:disabled) { transform: scale(0.98); }
+.ios-capsule-cta:disabled { opacity: 0.35; cursor: default; }
+.ios-capsule-cta.done { background: var(--ios-green-bright); color: #fff; }
+.ios-footer { padding: 10px 18px 26px; flex-shrink: 0; }
+
+/* =========================================================
+   ANDROID DEVICE FRAME & MATERIAL 3 EXPRESSIVE UI
+   ========================================================= */
+.android-frame {
+  width: 393px;
+  height: 816px;
+  border-radius: 44px;
+  padding: 10px;
+  background: linear-gradient(145deg, #2b2a30, #16151a 50%, #242329);
+  box-shadow: 0 32px 68px -18px rgba(0, 0, 0, 0.34), 0 0 0 1px rgba(255, 255, 255, 0.12) inset;
+  position: relative;
+  user-select: none;
+}
+.android-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 35px;
+  overflow: hidden;
+  background: var(--m3-bg);
+  position: relative;
+  font-family: var(--font-android);
+}
+.android-status {
+  position: absolute; top: 0; left: 0; right: 0; height: 38px;
+  padding: 10px 22px 0;
+  display: flex; justify-content: space-between; align-items: center;
+  z-index: 40; pointer-events: none;
+  color: var(--m3-on-surface); font-size: 13px; font-weight: 500;
+}
+.android-camera {
+  position: absolute; top: 12px; left: 50%; transform: translateX(-50%);
+  width: 13px; height: 13px; border-radius: 99px; background: #0d0d10; z-index: 45;
+}
+.android-nav-pill {
+  position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%);
+  width: 108px; height: 4px; border-radius: 99px;
+  background: var(--m3-on-surface); opacity: 0.32; z-index: 45; pointer-events: none;
+}
+.m3-scrim {
+  position: absolute; inset: 0; background: var(--m3-scrim);
+  z-index: 20; opacity: 0; pointer-events: none; transition: opacity 0.25s ease;
+}
+.m3-scrim.open { opacity: 1; pointer-events: auto; }
+
+.m3-sheet {
+  position: absolute; left: 0; right: 0; bottom: 0; height: 90%;
+  z-index: 30; background: var(--m3-surface-low);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.20);
+  display: flex; flex-direction: column; overflow: hidden;
+  transform: translateY(104%);
+  transition: transform 0.36s cubic-bezier(.2, 0, 0, 1);
+}
+.m3-sheet.open { transform: translateY(0); }
+
+.m3-handle {
+  width: 32px; height: 4px; border-radius: 99px;
+  background: var(--m3-outline); opacity: 0.45;
+  margin: 12px auto 6px; flex-shrink: 0;
+}
+.m3-header {
+  padding: 6px 16px 10px;
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  flex-shrink: 0;
+}
+.m3-title {
+  font-size: 21px; font-weight: 500; letter-spacing: 0; color: var(--m3-on-surface);
+}
+.m3-tonal-chip {
+  height: 34px; padding: 0 14px; border-radius: 99px; border: none;
+  background: var(--m3-surface-high); color: var(--m3-on-surface);
+  font-family: inherit; font-size: 12.5px; font-weight: 600;
+  cursor: pointer; display: inline-flex; align-items: center; gap: 5px;
+  transition: all 0.2s cubic-bezier(.2, 0, 0, 1);
+}
+.m3-tonal-chip.active {
+  background: var(--m3-primary-container); color: var(--m3-on-primary-container);
+  border-radius: 12px; /* Expressive shape morph! */
+}
+.m3-icon-btn {
+  width: 36px; height: 36px; border-radius: 99px; border: none;
+  background: transparent; color: var(--m3-on-surface-variant);
+  display: grid; place-items: center; cursor: pointer;
+  transition: background 0.15s ease;
+}
+.m3-icon-btn:hover { background: var(--m3-ripple); }
+
+.m3-body {
+  flex: 1; overflow-y: auto; padding: 4px 16px 14px;
+  display: flex; flex-direction: column; gap: 14px; scrollbar-width: none;
+}
+.m3-body::-webkit-scrollbar { display: none; }
+
+.m3-preview-card {
+  background: var(--m3-surface-high);
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex; align-items: center; gap: 12px;
+}
+.m3-compose-card {
+  background: var(--m3-surface-lowest);
+  border: 1px solid var(--m3-outline-variant);
+  border-radius: 20px;
+  padding: 12px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.m3-compose-input {
+  width: 100%; min-height: 54px; border: none; outline: none; resize: none;
+  background: transparent; color: var(--m3-on-surface);
+  font-family: inherit; font-size: 14px; line-height: 1.45;
+}
+.m3-compose-chips { display: flex; gap: 8px; }
+.m3-assist-chip {
+  flex: 1; height: 34px; border-radius: 10px;
+  border: 1px solid var(--m3-outline-variant);
+  background: var(--m3-surface-low); color: var(--m3-on-surface);
+  font-family: inherit; font-size: 12px; font-weight: 500;
+  cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+
+.m3-sec-head {
+  display: flex; align-items: center; justify-content: space-between; padding: 0 2px;
+}
+.m3-sec-label {
+  font-size: 12.5px; font-weight: 600; color: var(--m3-primary);
+}
+.m3-sec-hint {
+  font-size: 11.5px; color: var(--m3-on-surface-variant);
+}
+
+/* M3 Expressive Tile Grid with Shape Morphing + Ripple */
+.m3-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 10px;
+}
+.m3-tile {
+  position: relative;
+  overflow: hidden;
+  background: var(--m3-surface-lowest);
+  border-radius: 24px; /* Expressive resting corner */
+  padding: 15px 12px 14px;
+  display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px;
+  cursor: pointer;
+  border: 1.5px solid transparent;
+  transition:
+    border-radius 0.28s cubic-bezier(.34, 1.56, .64, 1),
+    background 0.22s ease,
+    border-color 0.22s ease,
+    transform 0.16s ease;
+}
+.m3-tile:active { transform: scale(0.97); }
+/* M3 Expressive Shape Morph on selected / active states */
+.m3-tile.selected {
+  border-radius: 16px;
+  background: var(--m3-primary-container);
+  border-color: var(--m3-primary);
+}
+.m3-tile.phase-sending,
+.m3-tile.phase-confirming {
+  border-radius: 18px;
+  background: var(--m3-surface-mid);
+}
+.m3-tile.phase-success {
+  border-radius: 20px;
+  background: var(--m3-success-container);
+}
+.m3-tile.phase-relay_stored {
+  border-radius: 20px;
+  background: var(--m3-info-container);
+}
+.m3-tile.phase-failed {
+  border-radius: 16px;
+  background: var(--m3-error-container);
+}
+.m3-tile.offline { opacity: 0.56; }
+
+.m3-tile-check {
+  position: absolute; top: 10px; right: 10px;
+  width: 20px; height: 20px; border-radius: 6px; /* M3 rounded square checkbox */
+  border: 1.8px solid var(--m3-outline);
+  display: grid; place-items: center; font-size: 12px; font-weight: 800;
+  color: var(--m3-on-primary); transition: all 0.18s ease;
+}
+.m3-tile.selected .m3-tile-check {
+  background: var(--m3-primary); border-color: var(--m3-primary);
+}
+.m3-avatar-box {
+  position: relative; width: 66px; height: 66px; display: grid; place-items: center;
+}
+.m3-ring-svg { position: absolute; inset: 0; width: 66px; height: 66px; transform: rotate(-90deg); }
+.m3-ring-track { fill: none; stroke: var(--m3-surface-highest); stroke-width: 4; }
+.m3-ring-fill { fill: none; stroke-width: 4; stroke-linecap: round; transition: stroke-dashoffset 0.16s linear, stroke 0.2s ease; }
+
+.m3-squircle {
+  width: 52px; height: 52px; border-radius: 16px; /* Expressive squircle */
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface);
+  display: grid; place-items: center;
+  position: relative;
+  transition: border-radius 0.28s cubic-bezier(.34, 1.56, .64, 1), background 0.2s ease;
+}
+.m3-tile.selected .m3-squircle {
+  border-radius: 26px; /* Morphs to circle when selected */
+  background: var(--m3-surface-lowest);
+}
+.m3-tile.phase-success .m3-squircle { background: var(--m3-surface-lowest); border-radius: 26px; }
+.m3-tile.phase-relay_stored .m3-squircle { background: var(--m3-surface-lowest); border-radius: 26px; }
+.m3-tile.phase-failed .m3-squircle { background: var(--m3-surface-lowest); border-radius: 14px; }
+
+.m3-corner-badge {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--m3-surface-lowest);
+  background: var(--m3-primary-container);
+  color: var(--m3-on-primary-container);
+  z-index: 4;
+}
+.m3-corner-badge svg { width: 11px; height: 11px; }
+.m3-corner-badge.st-success { background: var(--m3-success); color: #fff; }
+.m3-corner-badge.st-relay { background: var(--m3-info); color: #fff; }
+.m3-corner-badge.st-failed { background: var(--m3-error); color: #fff; }
+
+.m3-tile-name {
+  font-size: 14px; font-weight: 600; color: var(--m3-on-surface);
+  max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.m3-tile.selected .m3-tile-name { color: var(--m3-on-primary-container); }
+.m3-tile.phase-success .m3-tile-name { color: var(--m3-on-success-container); }
+.m3-tile.phase-relay_stored .m3-tile-name { color: var(--m3-on-info-container); }
+.m3-tile.phase-failed .m3-tile-name { color: var(--m3-on-error-container); }
+
+.m3-tile-badge {
+  font-size: 11px; font-weight: 600;
+  padding: 2px 8px; border-radius: 99px;
+  background: var(--m3-surface-high);
+  color: var(--m3-on-surface-variant);
+}
+.m3-tile.selected .m3-tile-badge { background: rgba(0,0,0,0.08); color: var(--m3-on-primary-container); }
+.m3-tile.phase-success .m3-tile-badge { background: rgba(0,0,0,0.08); color: var(--m3-on-success-container); }
+.m3-tile.phase-relay_stored .m3-tile-badge { background: rgba(0,0,0,0.08); color: var(--m3-on-info-container); }
+.m3-tile.phase-failed .m3-tile-badge { background: rgba(0,0,0,0.08); color: var(--m3-on-error-container); }
+
+/* M3 Ripple effect */
+.ripple-circle {
+  position: absolute; border-radius: 99px;
+  background: var(--m3-ripple); transform: scale(0);
+  animation: m3Ripple 0.52s ease-out forwards; pointer-events: none;
+}
+@keyframes m3Ripple {
+  to { transform: scale(3.2); opacity: 0; }
+}
+
+.m3-broadcast-bar {
+  margin-top: auto;
+  background: var(--m3-surface-high);
+  border-radius: 24px;
+  padding: 10px 10px 10px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.m3-tonal-btn {
+  height: 40px; padding: 0 18px; border-radius: 99px; border: none;
+  background: var(--m3-primary-container); color: var(--m3-on-primary-container);
+  font-family: inherit; font-size: 13px; font-weight: 600;
+  cursor: pointer; white-space: nowrap;
+}
+.m3-tonal-btn:disabled { opacity: 0.4; cursor: default; }
+
+.m3-footer {
+  padding: 10px 16px 24px;
+  display: flex; gap: 10px; flex-shrink: 0;
+}
+.m3-filled-btn {
+  flex: 1; height: 48px; border-radius: 99px; border: none;
+  background: var(--m3-primary); color: var(--m3-on-primary);
+  font-family: inherit; font-size: 14.5px; font-weight: 600;
+  cursor: pointer; display: flex; align-items: center; justify-content: center; gap: 8px;
+  transition: opacity 0.16s ease, transform 0.12s ease;
+}
+.m3-filled-btn:active:not(:disabled) { transform: scale(0.98); }
+.m3-filled-btn:disabled { opacity: 0.36; cursor: default; }
+
+/* M3 Snackbar */
+.m3-snackbar {
+  position: absolute; left: 14px; right: 14px; bottom: 24px; z-index: 55;
+  background: var(--m3-inverse-surface); color: var(--m3-inverse-on-surface);
+  border-radius: 12px; padding: 12px 16px; font-size: 13px; font-weight: 500;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.28);
+  transform: translateY(80px); opacity: 0; pointer-events: none;
+  transition: all 0.25s cubic-bezier(.2, 0, 0, 1);
+}
+.m3-snackbar.show { transform: translateY(0); opacity: 1; }
+
+/* iOS Toast */
+.ios-toast {
+  position: absolute; top: 54px; left: 50%; transform: translateX(-50%) translateY(-14px);
+  background: rgba(24, 24, 28, 0.90); color: #fff;
+  font-size: 12px; font-weight: 600; padding: 7px 14px; border-radius: 99px;
+  z-index: 55; opacity: 0; pointer-events: none; white-space: nowrap;
+  transition: all 0.22s cubic-bezier(.22, 1, .36, 1);
+}
+.ios-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Spec Comparison Card below phones */
+.spec-section {
+  max-width: 960px;
+  margin: 32px auto 0;
+  background: var(--card-panel);
+  backdrop-filter: blur(14px);
+  border-radius: 22px;
+  padding: 22px 24px;
+  box-shadow: var(--card-shadow);
+}
+.spec-section h3 {
+  margin: 0 0 14px;
+  font-size: 16px;
+  font-weight: 800;
+}
+.spec-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.spec-table th, .spec-table td {
+  padding: 10px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--bar-border);
+  vertical-align: top;
+}
+.spec-table th {
+  font-size: 11.5px;
+  color: var(--bar-faint);
+  font-weight: 700;
+}
+.spec-table td:first-child { font-weight: 700; width: 120px; }
+code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--bar-surface);
+}
+.spinner {
+  width: 15px; height: 15px; border: 2px solid currentColor;
+  border-top-color: transparent; border-radius: 99px;
+  animation: spin 0.75s linear infinite; display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-mark">A</div>
+      <div>
+        <div class="brand-title">方案 A · 轻触直发网格 — iOS &amp; Android 双端细化原型</div>
+        <div class="brand-sub">iOS Liquid Glass + SwiftUI insetGrouped · Android Material 3 Expressive + Material You</div>
+      </div>
+    </div>
+
+    <div class="ctrl-strip">
+      <div class="seg-group" id="viewModeGroup">
+        <button class="seg-btn active" data-view="both">双端对比</button>
+        <button class="seg-btn" data-view="ios">仅看 iOS</button>
+        <button class="seg-btn" data-view="android">仅看 Android</button>
+      </div>
+      <div class="seg-group" id="seedGroup" title="Android Material You 动态壁纸取色">
+        <button class="seg-btn active" data-seed="baseline"><span class="seed-dot" style="background:#6750a4"></span>品牌紫</button>
+        <button class="seg-btn" data-seed="ocean"><span class="seed-dot" style="background:#006684"></span>海盐青</button>
+        <button class="seg-btn" data-seed="terracotta"><span class="seed-dot" style="background:#9c4234"></span>暖陶红</button>
+      </div>
+      <button class="seg-btn" style="border:1px solid var(--bar-border);background:var(--bar-surface)" id="btnTheme">☾ 深色</button>
+      <button class="seg-btn" style="border:1px solid var(--bar-border);background:var(--bar-surface)" id="btnReset">↻ 重置</button>
+    </div>
+  </div>
+</header>
+
+<section class="scenario-bar">
+  <div class="scenario-group">
+    <span class="scenario-label">内容场景：</span>
+    <div class="seg-group" id="payloadGroup">
+      <button class="seg-btn active" data-payload="text">📝 文本链接</button>
+      <button class="seg-btn" data-payload="image">🖼️ 图片 (2.4MB)</button>
+      <button class="seg-btn" data-payload="file">📦 大文件 (48.6MB)</button>
+      <button class="seg-btn" data-payload="compose">✏️ 新建/剪贴板</button>
+    </div>
+  </div>
+  <div class="scenario-group">
+    <span class="scenario-label">网络模拟：</span>
+    <div class="seg-group" id="netGroup">
+      <button class="seg-btn active" data-net="normal">⚡ 正常送达</button>
+      <button class="seg-btn" data-net="slow">🐢 弱网慢速</button>
+      <button class="seg-btn" data-net="partial_fail">⚠️ 部分失败重试</button>
+      <button class="seg-btn" data-net="empty">📵 无可用设备</button>
+    </div>
+  </div>
+</section>
+
+<main class="stage">
+  <div class="devices-row" id="devicesRow">
+    <!-- ==================== iOS COLUMN ==================== -->
+    <div class="device-col" id="colIos">
+      <div class="device-caption">
+        <div class="device-caption-title">iOS · SwiftUI + Liquid Glass <span class="platform-pill ios">单色墨 #15171C</span></div>
+        <button class="seg-btn" style="border:1px solid var(--bar-border);background:var(--bar-surface)" onclick="openPlatform('ios')">打开面板</button>
+      </div>
+      <div class="ios-frame">
+        <div class="ios-screen">
+          <div class="ios-status"><span>17:58</span><span>5G · 96%</span></div>
+          <div class="ios-island" id="iosIsland"></div>
+          <div class="ios-toast" id="iosToast"></div>
+
+          <div class="mock-bg dimmed" id="iosMockBg" style="background:var(--ios-home-bg)">
+            <div style="font-size:26px;font-weight:800;color:var(--ios-label)">剪贴板</div>
+            <div style="height:36px;border-radius:11px;background:var(--ios-fill-tertiary);display:flex;align-items:center;padding:0 12px;font-size:13px;color:var(--ios-secondary-label)">搜索历史记录…</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div style="background:var(--ios-card);border-radius:14px;padding:12px;height:110px"></div>
+              <div style="background:var(--ios-card);border-radius:14px;padding:12px;height:110px"></div>
+            </div>
+            <button class="ios-capsule-cta" style="margin-top:auto;margin-bottom:20px" onclick="openPlatform('ios')">打开 iOS「发送到」</button>
+          </div>
+
+          <div class="ios-backdrop open" id="iosBackdrop" onclick="closePlatform('ios')"></div>
+          <div class="ios-sheet open" id="iosSheet"></div>
+          <div class="ios-home-bar"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== ANDROID COLUMN ==================== -->
+    <div class="device-col" id="colAndroid">
+      <div class="device-caption">
+        <div class="device-caption-title">Android · Material 3 Expressive <span class="platform-pill android">Material You 动态色</span></div>
+        <button class="seg-btn" style="border:1px solid var(--bar-border);background:var(--bar-surface)" onclick="openPlatform('android')">打开面板</button>
+      </div>
+      <div class="android-frame">
+        <div class="android-screen">
+          <div class="android-status"><span>17:58</span><span>5G · 96%</span></div>
+          <div class="android-camera"></div>
+          <div class="m3-snackbar" id="m3Snackbar"></div>
+
+          <div class="mock-bg dimmed" id="androidMockBg" style="background:var(--m3-bg);padding-top:48px">
+            <div style="font-size:24px;font-weight:500;color:var(--m3-on-surface)">剪贴板</div>
+            <div style="height:44px;border-radius:99px;background:var(--m3-surface-high);display:flex;align-items:center;padding:0 16px;font-size:13.5px;color:var(--m3-on-surface-variant)">搜索剪贴板内容…</div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div style="background:var(--m3-surface-lowest);border-radius:18px;padding:12px;height:110px"></div>
+              <div style="background:var(--m3-surface-lowest);border-radius:18px;padding:12px;height:110px"></div>
+            </div>
+            <button class="m3-filled-btn" style="margin-top:auto;margin-bottom:20px;flex:none" onclick="openPlatform('android')">打开 Android「发送到」</button>
+          </div>
+
+          <div class="m3-scrim open" id="androidBackdrop" onclick="closePlatform('android')"></div>
+          <div class="m3-sheet open" id="androidSheet"></div>
+          <div class="android-nav-pill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Design Spec Table -->
+  <section class="spec-section">
+    <h3>方案 A（轻触直发网格）· iOS 与 Android 双端细化规范对照</h3>
+    <table class="spec-table">
+      <thead>
+        <tr>
+          <th>设计维度</th>
+          <th>iOS（Liquid Glass + SwiftUI <code>insetGrouped</code>）</th>
+          <th>Android（Material 3 Expressive + Jetpack Compose）</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>容器与表面</td>
+          <td><code>IosBottomSheet</code>（<code>systemGroupedBackground</code> 底），卡片采用 <code>secondarySystemGroupedBackground</code>，顶部操作按钮采用 Liquid Glass 半透明磨砂胶囊。</td>
+          <td><code>ModalBottomSheet</code>（<code>surfaceContainerLow</code> 底 + 28dp 顶圆角 + 32×4dp Drag Handle），磁贴用 <code>surfaceContainerLowest</code>，内容预览用 <code>surfaceContainerHigh</code>。</td>
+        </tr>
+        <tr>
+          <td>色彩与强调</td>
+          <td><strong>单色墨（Monochrome Ink）</strong> <code>#15171C</code> / <code>#F4F2EE</code> 主控按钮与多选边框；链路与状态仅在语义点位使用 <code>systemGreen</code> / <code>systemBlue</code> / <code>systemRed</code>。</td>
+          <td><strong>Material You 动态取色</strong>（随系统壁纸或品牌紫 <code>#6750A4</code>）：选中磁贴填充 <code>primaryContainer</code>，成功/中转/失败分别切至 <code>successContainer</code> / <code>infoContainer</code> / <code>errorContainer</code>。</td>
+        </tr>
+        <tr>
+          <td>磁贴形态与动效</td>
+          <td>18pt 固定圆角 + 圆形头像内嵌设备专属<strong>像素小猫（<code>PixelCatSvg</code>）</strong> + 右下角设备类型/回执小徽章 + <code>2.5pt</code> 精密环形进度；按压弹簧缩放（<code>0.95</code>），长按触发中强度 Haptics 切入多选。</td>
+          <td><strong>M3 Expressive 圆角形变（Shape Morphing）</strong>：默认 <code>24dp</code> 卡片 + <code>16dp</code> 柔方容器内嵌设备<strong>像素小猫</strong> + <code>primaryContainer</code> 设备角标；多选态卡片收缩为 <code>16dp</code>、头像容器形变为正圆；叠加真实 Ripple 水波纹与 <code>4dp</code> 粗轨环形进度。</td>
+        </tr>
+        <tr>
+          <td>单发与多选切换</td>
+          <td>单击在线磁贴即发（原位环形进度 + 灵动岛状态联动）；长按磁贴或点右上玻璃「多选」胶囊切入多选，底部滑出 48pt 单色墨胶囊主按钮。</td>
+          <td>单击在线磁贴即发（原位进度 + M3 Snackbar 反馈）；长按或点右上 <code>FilledTonal</code>「多选」切换为 Contextual Top Bar（「已选 N 台」），底部固定 <code>FilledButton</code> + <code>Tonal</code> 取消/全选。</td>
+        </tr>
+        <tr>
+          <td>一键群发与失败重试</td>
+          <td>非多选态底部保留 <code>insetGrouped</code>「全部可用设备」行 + 单色墨小胶囊「一键群发」；单台失败红环标示，轻触磁贴原位重发。</td>
+          <td>非多选态底部采用 <code>24dp</code> <code>surfaceContainerHigh</code> 快捷条 + <code>FilledTonalButton</code>「全部发送」；单台失败整卡切 <code>errorContainer</code>，点击原位重试并弹 Snackbar。</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+
+<script>
+const SVG_ICONS = {
+  laptop: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>`,
+  tablet: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`,
+  desktop: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>`,
+  terminal: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`,
+  check: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  cloud: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`,
+  alert: `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  close: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  refresh: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`
+};
+
+const PAYLOADS = {
+  text: { type: 'Text', emoji: '📝', iosTint: 'var(--ios-blue)', iosSoft: 'var(--ios-blue-soft)', title: 'https://github.com/UniClipboard/uniclipboard/pull/412', meta: '文本 · 56 字符 · 本机', sizeMB: 0.01, isCompose: false },
+  image: { type: 'Image', emoji: '🖼️', iosTint: 'var(--ios-green)', iosSoft: 'var(--ios-green-soft)', title: 'IMG_4829_截图.png', meta: '图片 · 2.4 MB · 1179×2556', sizeMB: 2.4, isCompose: false },
+  file: { type: 'File', emoji: '📦', iosTint: 'var(--ios-orange)', iosSoft: 'var(--ios-orange-soft)', title: 'design-spec-v2.zip', meta: '文件 · 48.6 MB · 分块加密', sizeMB: 48.6, isCompose: false },
+  compose: { type: 'Compose', emoji: '✏️', iosTint: 'var(--ios-purple)', iosSoft: 'var(--ios-purple-soft)', title: '新建发送', meta: '输入文本 / 读剪贴板 / 选文件', sizeMB: 0.1, isCompose: true }
+};
+
+// Exact 6-feature pixel cat renderer aligned with app/expo/src/screens/pairing/FingerprintCatSvg.tsx
+const CAT_PALETTE = {
+  c: '#e8a45c', d: '#c9803a', i: '#2a2330', p: '#f4a6b7', w: '#ffffff',
+  y: '#f5c518', r: '#e5484d', b: '#3e7bfa', v: '#8e4ec6', k: '#4f4a56',
+  l: '#39343f', q: '#d9d6d2', s: '#b9bdc8', t: '#777e8b', a: '#eed6ae',
+  h: '#b08b63', n: '#6b4a3c',
+};
+const CAT_COAT_BASE = [
+  ['k', 'l'], ['c', 'd'], ['k', 'l'], ['w', 'q'],
+  ['s', 't'], ['a', 'h'], ['k', 'l'], ['a', 'h'],
+];
+
+function renderPixelCatSvg(f, size = 38) {
+  const W = 20, H = 18;
+  const g = Array.from({ length: H }, () => Array(W).fill(null));
+  const px = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) g[y][x] = c; };
+  const rect = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); };
+  const mirror = (x, y, w, h, c) => { rect(x, y, w, h, c); rect(W - x - w, y, w, h, c); };
+
+  if (f.tail === 0) { rect(16, 5, 2, 12, 'c'); rect(15, 15, 1, 2, 'c'); }
+  else if (f.tail === 1) { rect(15, 14, 5, 2, 'c'); }
+  else if (f.tail === 2) { rect(15, 15, 4, 2, 'c'); rect(18, 11, 2, 5, 'c'); rect(16, 11, 3, 2, 'c'); }
+  else { rect(15, 15, 2, 2, 'c'); }
+
+  rect(5, 12, 10, 6, 'c');
+  rect(5, 17, 10, 1, 'd');
+  rect(4, 4, 12, 8, 'c');
+
+  if (f.ears === 0) {
+    mirror(4, 3, 4, 1, 'c'); mirror(4, 2, 3, 1, 'c'); mirror(4, 1, 2, 1, 'c'); mirror(4, 0, 1, 1, 'c'); mirror(5, 2, 1, 2, 'p');
+  } else if (f.ears === 1) {
+    mirror(5, 0, 2, 1, 'c'); mirror(4, 1, 4, 3, 'c'); mirror(5, 2, 2, 1, 'p');
+  } else if (f.ears === 2) {
+    mirror(4, 3, 4, 1, 'c'); mirror(3, 2, 5, 1, 'c'); mirror(2, 1, 3, 1, 'c'); mirror(2, 2, 1, 1, 'c'); mirror(5, 2, 1, 1, 'p');
+  } else {
+    mirror(4, 0, 1, 1, 'c'); mirror(6, 0, 1, 1, 'c'); mirror(4, 1, 4, 3, 'c'); mirror(5, 2, 2, 1, 'p');
+  }
+
+  const [base, shadow] = CAT_COAT_BASE[f.coat];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const pixel = g[y][x];
+      if (pixel !== 'c' && pixel !== 'd') continue;
+      const isPoint = f.coat === 7 && (y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16);
+      g[y][x] = isPoint ? 'n' : pixel === 'c' ? base : shadow;
+    }
+  }
+  if (f.coat === 1) { rect(6, 4, 8, 2, 'd'); rect(5, 14, 10, 1, 'd'); rect(5, 16, 10, 1, 'd'); }
+  else if (f.coat === 2) { rect(4, 9, 12, 3, 'w'); rect(6, 14, 8, 3, 'w'); }
+  else if (f.coat === 3) { rect(4, 4, 5, 5, 'k'); rect(11, 14, 4, 4, 'k'); rect(11, 4, 5, 5, 'c'); rect(5, 12, 4, 6, 'c'); }
+  else if (f.coat === 4) { rect(4, 4, 3, 2, 't'); rect(13, 4, 3, 2, 't'); mirror(5, 14, 3, 2, 't'); }
+  else if (f.coat === 6) { rect(4, 4, 5, 2, 'c'); rect(13, 9, 3, 3, 'c'); rect(5, 12, 4, 6, 'c'); rect(12, 15, 3, 3, 'c'); }
+  else if (f.coat === 7) { rect(5, 5, 10, 7, 'n'); }
+
+  const darkMouth = f.coat === 0 || f.coat === 6 || f.coat === 7;
+  const darkEyes = darkMouth || f.coat === 2;
+  const leftEye = darkEyes || f.coat === 3 ? 'w' : 'i';
+  const rightEye = darkEyes ? 'w' : 'i';
+  const mouth = darkMouth ? 'w' : 'i';
+  const eyeOpen = (x, ink) => { rect(x, 6, 2, 3, ink); px(x, 6, ink === 'w' ? 'i' : 'w'); };
+  const eyeClosed = (x, ink) => { px(x - 1, 6, ink); px(x, 7, ink); px(x + 1, 7, ink); px(x + 2, 6, ink); };
+  if (f.eyes === 0) { eyeOpen(6, leftEye); eyeOpen(12, rightEye); }
+  else if (f.eyes === 1) { rect(5, 7, 4, 1, leftEye); rect(11, 7, 4, 1, rightEye); }
+  else if (f.eyes === 2) { eyeClosed(6, leftEye); eyeClosed(12, rightEye); }
+  else { eyeOpen(6, leftEye); eyeClosed(12, rightEye); }
+
+  rect(9, 8, 2, 1, 'p');
+  if (f.mouth === 0) { px(7, 9, mouth); px(12, 9, mouth); rect(8, 10, 4, 1, mouth); }
+  else if (f.mouth === 1) { rect(8, 9, 4, 3, mouth); rect(9, 11, 2, 1, 'p'); }
+  else if (f.mouth === 2) { px(7, 9, mouth); px(12, 9, mouth); rect(8, 10, 4, 1, mouth); rect(9, 11, 2, 1, 'p'); }
+  else { rect(8, 10, 4, 1, mouth); }
+
+  if (f.accessory === 1) { rect(6, 12, 8, 1, 'r'); rect(9, 13, 2, 2, 'y'); px(9, 13, 'w'); }
+  else if (f.accessory === 2) { rect(5, 12, 10, 2, 'b'); rect(12, 14, 2, 3, 'b'); }
+  else if (f.accessory === 3) { rect(7, 12, 2, 2, 'v'); rect(11, 12, 2, 2, 'v'); rect(9, 12, 2, 2, 'r'); }
+
+  let rects = '';
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const code = g[y][x];
+      if (code && CAT_PALETTE[code]) {
+        rects += `<rect x="${x}" y="${y}" width="1.05" height="1.05" fill="${CAT_PALETTE[code]}"/>`;
+      }
+    }
+  }
+  const h = Math.round((size * 21) / 23);
+  return `<svg width="${size}" height="${h}" viewBox="-1.5 -1.5 23 21" shape-rendering="crispEdges">${rects}</svg>`;
+}
+
+const DEVICE_CATS = {
+  mac:   { ears: 0, eyes: 0, mouth: 0, tail: 0, accessory: 1, coat: 1 }, // 橘猫 + 铃铛
+  ipad:  { ears: 1, eyes: 3, mouth: 2, tail: 2, accessory: 3, coat: 3 }, // 三花 + 眨眼 + 领结
+  win:   { ears: 2, eyes: 0, mouth: 0, tail: 1, accessory: 2, coat: 7 }, // 暹罗 + 蓝围巾
+  linux: { ears: 3, eyes: 1, mouth: 3, tail: 3, accessory: 0, coat: 2 }, // 奶牛/燕尾服猫
+};
+
+function createDevices(empty = false) {
+  if (empty) {
+    return [
+      { id: 'mac', name: 'MacBook Pro', icon: 'laptop', cat: DEVICE_CATS.mac, route: 'offline', routeText: '离线或正在连接', phase: 'idle', progress: 0 },
+      { id: 'win', name: 'Win 工作室台式', icon: 'desktop', cat: DEVICE_CATS.win, route: 'offline', routeText: '离线或正在连接', phase: 'idle', progress: 0 }
+    ];
+  }
+  return [
+    { id: 'mac', name: 'MacBook Pro', icon: 'laptop', cat: DEVICE_CATS.mac, route: 'p2p', routeText: 'P2P 直连', phase: 'idle', progress: 0 },
+    { id: 'ipad', name: 'iPad Air', icon: 'tablet', cat: DEVICE_CATS.ipad, route: 'p2p', routeText: 'P2P 直连', phase: 'idle', progress: 0 },
+    { id: 'win', name: 'Win 工作室台式', icon: 'desktop', cat: DEVICE_CATS.win, route: 'relay', routeText: '可中转发送', phase: 'idle', progress: 0 },
+    { id: 'linux', name: 'Arch 开发机', icon: 'terminal', cat: DEVICE_CATS.linux, route: 'offline', routeText: '离线', phase: 'idle', progress: 0 }
+  ];
+}
+
+const app = {
+  view: 'both',
+  payloadKey: 'text',
+  netMode: 'normal',
+  draftText: '把这版方案 A 的双端设计细节同步到开发群里',
+  ios: { open: true, multi: false, selected: new Set(), devices: createDevices(), timers: new Map(), toastTimer: null },
+  android: { open: true, multi: false, selected: new Set(), devices: createDevices(), timers: new Map(), toastTimer: null }
+};
+
+function notify(platform, msg) {
+  const st = app[platform];
+  const el = document.getElementById(platform === 'ios' ? 'iosToast' : 'm3Snackbar');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(st.toastTimer);
+  st.toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+}
+
+function statusText(dev) {
+  switch (dev.phase) {
+    case 'preparing': return '准备发送…';
+    case 'sending': return dev.route === 'relay' ? `中转 ${dev.progress}%` : `发送中 ${dev.progress}%`;
+    case 'confirming': return '等待确认…';
+    case 'success': return '已送达';
+    case 'relay_stored': return '已暂存中转';
+    case 'failed': return '失败 · 点此重试';
+    default: return dev.routeText;
+  }
+}
+
+function updateIosIsland() {
+  const el = document.getElementById('iosIsland');
+  const active = app.ios.devices.filter(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const done = app.ios.devices.filter(d => ['success', 'relay_stored'].includes(d.phase));
+  if (active.length > 0) {
+    const avg = Math.round(active.reduce((s, d) => s + d.progress, 0) / active.length);
+    el.classList.add('expanded');
+    el.innerHTML = `<span style="color:#30d158">●</span><span>正在发送到 ${active.length} 台</span><span style="font-family:var(--font-mono)">${avg}%</span>`;
+  } else if (done.length > 0 && !app.ios.open) {
+    el.classList.add('expanded');
+    el.innerHTML = `<span style="color:#30d158">✓</span><span>已送达 ${done.length} 台设备</span><span></span>`;
+  } else {
+    el.classList.remove('expanded');
+    el.innerHTML = '';
+  }
+}
+
+window.openPlatform = function(p) {
+  app[p].open = true;
+  document.getElementById(`${p}Sheet`).classList.add('open');
+  document.getElementById(`${p}Backdrop`).classList.add('open');
+  document.getElementById(`${p}MockBg`).classList.add('dimmed');
+  if (p === 'ios') updateIosIsland();
+};
+window.closePlatform = function(p) {
+  app[p].open = false;
+  document.getElementById(`${p}Sheet`).classList.remove('open');
+  document.getElementById(`${p}Backdrop`).classList.remove('open');
+  document.getElementById(`${p}MockBg`).classList.remove('dimmed');
+  if (p === 'ios') updateIosIsland();
+};
+
+function startSend(platform, ids) {
+  const st = app[platform];
+  const payload = PAYLOADS[app.payloadKey];
+  if (payload.isCompose && !app.draftText.trim()) {
+    notify(platform, '请先输入文本或读取剪贴板');
+    return;
+  }
+  const targets = ids.map(id => st.devices.find(d => d.id === id)).filter(Boolean);
+  if (targets.length === 0) return;
+
+  targets.forEach((dev, idx) => {
+    if (['preparing', 'sending', 'confirming'].includes(dev.phase)) return;
+    if (dev.route === 'offline') {
+      dev.phase = 'failed';
+      dev.progress = 0;
+      notify(platform, `${dev.name} 当前离线，无法发送`);
+      return;
+    }
+    dev.phase = 'preparing';
+    dev.progress = 5;
+
+    const step = app.netMode === 'slow' ? 4 : (payload.sizeMB > 10 ? 8 : 16);
+    const ms = app.netMode === 'slow' ? 160 : 95;
+    const shouldFail = app.netMode === 'partial_fail' && (dev.id === 'ipad' || (targets.length === 1 && idx === 0 && dev.id === 'win'));
+
+    if (st.timers.has(dev.id)) clearInterval(st.timers.get(dev.id));
+    const t = setInterval(() => {
+      if (dev.phase === 'preparing') {
+        dev.phase = 'sending';
+        dev.progress = Math.min(22, dev.progress + step);
+      } else if (dev.phase === 'sending') {
+        dev.progress = Math.min(100, dev.progress + step + Math.round(Math.random() * 5));
+        if (shouldFail && dev.progress >= 56) {
+          dev.phase = 'failed';
+          clearInterval(t);
+          st.timers.delete(dev.id);
+          notify(platform, `${dev.name} 发送失败，点击磁贴可重试`);
+        } else if (dev.progress >= 100) {
+          dev.progress = 100;
+          dev.phase = 'confirming';
+        }
+      } else if (dev.phase === 'confirming') {
+        dev.phase = dev.route === 'relay' ? 'relay_stored' : 'success';
+        clearInterval(t);
+        st.timers.delete(dev.id);
+      }
+      renderPlatform(platform);
+      if (platform === 'ios') updateIosIsland();
+    }, ms);
+    st.timers.set(dev.id, t);
+  });
+
+  renderPlatform(platform);
+  if (platform === 'ios') updateIosIsland();
+}
+
+// Long-press helper for both platforms
+let lpTimer = null;
+let lpTriggered = false;
+window.tilePointerDown = function(e, platform, id) {
+  lpTriggered = false;
+  if (platform === 'android') spawnRipple(e);
+  if (app[platform].multi) return;
+  lpTimer = setTimeout(() => {
+    lpTriggered = true;
+    app[platform].multi = true;
+    app[platform].selected = new Set([id]);
+    notify(platform, platform === 'ios' ? '触感震动 · 已进入多选模式' : '已进入多选模式');
+    renderPlatform(platform);
+  }, 400);
+};
+window.tilePointerCancel = function() { clearTimeout(lpTimer); };
+window.tilePointerUp = function(e, platform, id) {
+  clearTimeout(lpTimer);
+  if (lpTriggered) return;
+  const st = app[platform];
+  if (st.multi) {
+    if (st.selected.has(id)) st.selected.delete(id);
+    else st.selected.add(id);
+    renderPlatform(platform);
+  } else {
+    startSend(platform, [id]);
+  }
+};
+
+function spawnRipple(e) {
+  const tile = e.currentTarget;
+  if (!tile) return;
+  const rect = tile.getBoundingClientRect();
+  const r = document.createElement('span');
+  r.className = 'ripple-circle';
+  const size = Math.max(rect.width, rect.height);
+  r.style.width = r.style.height = `${size}px`;
+  r.style.left = `${e.clientX - rect.left - size / 2}px`;
+  r.style.top = `${e.clientY - rect.top - size / 2}px`;
+  tile.appendChild(r);
+  setTimeout(() => r.remove(), 540);
+}
+
+window.toggleMulti = function(p) {
+  app[p].multi = !app[p].multi;
+  if (!app[p].multi) app[p].selected.clear();
+  renderPlatform(p);
+};
+window.sendAllAvail = function(p) {
+  const ids = app[p].devices.filter(d => d.route !== 'offline').map(d => d.id);
+  startSend(p, ids);
+};
+window.sendSelected = function(p) {
+  startSend(p, [...app[p].selected]);
+};
+window.fillClipboard = function(p) {
+  app.draftText = '已读取剪贴板：https://unic.app/download';
+  notify(p, '已读取系统剪贴板');
+  renderAll();
+};
+window.pickFile = function(p) {
+  app.payloadKey = 'file';
+  syncToolbar();
+  notify(p, '已选择 design-spec-v2.zip (48.6 MB)');
+  renderAll();
+};
+
+// ==================== RENDER iOS ====================
+function renderIos() {
+  const st = app.ios;
+  const p = PAYLOADS[app.payloadKey];
+  const avail = st.devices.filter(d => d.route !== 'offline');
+  const anyBusy = st.devices.some(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const selCount = st.selected.size;
+  const allDone = selCount > 0 && [...st.selected].every(id => {
+    const d = st.devices.find(x => x.id === id);
+    return d && ['success', 'relay_stored'].includes(d.phase);
+  });
+
+  const contentHtml = p.isCompose ? `
+    <div class="ios-compose-group">
+      <textarea class="ios-compose-input" id="iosDraft" placeholder="输入要保存或发送的文本内容…">${app.draftText}</textarea>
+      <div class="ios-compose-divider"></div>
+      <div class="ios-compose-actions">
+        <button class="ios-compose-action" onclick="fillClipboard('ios')">读取剪贴板</button>
+        <button class="ios-compose-action" onclick="pickFile('ios')">选择文件</button>
+      </div>
+    </div>
+  ` : `
+    <div class="ios-inset-card">
+      <div class="ios-kind-icon" style="${p.type === 'Image' ? 'background:linear-gradient(135deg,#0ea5e9,#6366f1 55%,#ec4899)' : `background:${p.iosSoft};color:${p.iosTint};font-size:19px`}">
+        ${p.type === 'Image' ? '' : p.emoji}
+      </div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:14px;font-weight:600;color:var(--ios-label);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.title}</div>
+        <div style="font-size:12px;color:var(--ios-secondary-label);margin-top:2px">${p.meta}</div>
+      </div>
+    </div>
+  `;
+
+  const circ = 2 * Math.PI * 29.5;
+  const tilesHtml = st.devices.map(d => {
+    const sel = st.selected.has(d.id);
+    const offset = circ * (1 - d.progress / 100);
+    let stroke = 'var(--ios-blue)';
+    if (d.phase === 'success') stroke = 'var(--ios-green-bright)';
+    else if (d.phase === 'failed') stroke = 'var(--ios-red)';
+    const dotColor = d.route === 'p2p' ? 'var(--ios-green-bright)' : d.route === 'relay' ? 'var(--ios-blue)' : 'var(--ios-tertiary-label)';
+
+    let badgeClass = '';
+    let badgeSvg = SVG_ICONS[d.icon];
+    if (d.phase === 'success') { badgeClass = 'st-success'; badgeSvg = SVG_ICONS.check; }
+    else if (d.phase === 'relay_stored') { badgeClass = 'st-relay'; badgeSvg = SVG_ICONS.cloud; }
+    else if (d.phase === 'failed') { badgeClass = 'st-failed'; badgeSvg = SVG_ICONS.alert; }
+
+    return `
+      <div class="ios-tile ${d.route} phase-${d.phase} ${st.multi && sel ? 'selected' : ''}"
+           onpointerdown="tilePointerDown(event,'ios','${d.id}')"
+           onpointerup="tilePointerUp(event,'ios','${d.id}')"
+           onpointerleave="tilePointerCancel()">
+        <span class="ios-tile-route-dot" style="background:${dotColor}"></span>
+        ${st.multi ? `<span class="ios-tile-check">${sel ? '✓' : ''}</span>` : ''}
+        <div class="ios-ring-wrap">
+          <svg class="ios-ring-svg" viewBox="0 0 64 64">
+            <circle class="ios-ring-track" cx="32" cy="32" r="29.5"></circle>
+            ${d.phase !== 'idle' ? `<circle class="ios-ring-fill" cx="32" cy="32" r="29.5" stroke="${stroke}" stroke-dasharray="${circ}" stroke-dashoffset="${d.phase === 'failed' ? 0 : offset}"></circle>` : ''}
+          </svg>
+          <div class="ios-avatar-circle">
+            ${renderPixelCatSvg(d.cat, 38)}
+            <span class="avatar-corner-badge ${badgeClass}">${badgeSvg}</span>
+          </div>
+        </div>
+        <div class="ios-tile-name">${d.name}</div>
+        <div class="ios-tile-status">${statusText(d)}</div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('iosSheet').innerHTML = `
+    <div class="ios-grabber"></div>
+    <div class="ios-header">
+      <div class="ios-title">${st.multi ? `已选 ${selCount} 台` : '发送到'}</div>
+      <div style="display:flex;align-items:center;gap:8px">
+        <button class="ios-glass-pill ${st.multi ? 'active' : ''}" onclick="toggleMulti('ios')">${st.multi ? '完成' : '多选'}</button>
+        <button class="ios-glass-circle" onclick="closePlatform('ios')">${SVG_ICONS.close}</button>
+      </div>
+    </div>
+    <div class="ios-body">
+      ${contentHtml}
+      <div class="ios-sec-head">
+        <span class="ios-sec-label">发送到设备 (${avail.length}/${st.devices.length} 可用)</span>
+        <span class="ios-sec-hint">${st.multi ? '点选设备' : '轻触直发 · 长按多选'}</span>
+      </div>
+      <div class="ios-grid">${tilesHtml}</div>
+      ${!st.multi ? `
+        <div class="ios-broadcast-row">
+          <div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--ios-label)">全部可用设备 (${avail.length} 台)</div>
+            <div style="font-size:11.5px;color:var(--ios-secondary-label)">${avail.length > 0 ? '自动走 P2P 直连或 E2EE 中转' : '暂无在线或可中转设备'}</div>
+          </div>
+          <button class="ios-glass-pill active" style="height:34px;padding:0 14px" onclick="sendAllAvail('ios')" ${avail.length === 0 || anyBusy ? 'disabled' : ''}>一键群发</button>
+        </div>
+      ` : ''}
+    </div>
+    ${st.multi ? `
+      <div class="ios-footer">
+        <button class="ios-capsule-cta ${allDone ? 'done' : ''}"
+                onclick="${allDone ? "closePlatform('ios')" : "sendSelected('ios')"}"
+                ${selCount === 0 || anyBusy ? 'disabled' : ''}>
+          ${anyBusy ? '<span class="spinner"></span> 发送中…' : allDone ? '✓ 发送完成' : `发送到 ${selCount} 台设备`}
+        </button>
+      </div>
+    ` : '<div style="height:16px"></div>'}
+  `;
+
+  const input = document.getElementById('iosDraft');
+  if (input) input.addEventListener('input', e => { app.draftText = e.target.value; });
+}
+
+// ==================== RENDER ANDROID ====================
+function renderAndroid() {
+  const st = app.android;
+  const p = PAYLOADS[app.payloadKey];
+  const avail = st.devices.filter(d => d.route !== 'offline');
+  const anyBusy = st.devices.some(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const selCount = st.selected.size;
+  const allDone = selCount > 0 && [...st.selected].every(id => {
+    const d = st.devices.find(x => x.id === id);
+    return d && ['success', 'relay_stored'].includes(d.phase);
+  });
+
+  const contentHtml = p.isCompose ? `
+    <div class="m3-compose-card">
+      <textarea class="m3-compose-input" id="androidDraft" placeholder="输入要保存或发送的文本内容…">${app.draftText}</textarea>
+      <div class="m3-compose-chips">
+        <button class="m3-assist-chip" onclick="fillClipboard('android')">📋 读取剪贴板</button>
+        <button class="m3-assist-chip" onclick="pickFile('android')">📁 选择文件</button>
+      </div>
+    </div>
+  ` : `
+    <div class="m3-preview-card">
+      <div class="ios-kind-icon" style="border-radius:14px;${p.type === 'Image' ? 'background:linear-gradient(135deg,#0ea5e9,#6366f1 55%,#ec4899)' : 'background:var(--m3-primary-container);color:var(--m3-on-primary-container);font-size:19px'}">
+        ${p.type === 'Image' ? '' : p.emoji}
+      </div>
+      <div style="flex:1;min-width:0">
+        <div style="font-size:14px;font-weight:600;color:var(--m3-on-surface);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${p.title}</div>
+        <div style="font-size:12px;color:var(--m3-on-surface-variant);margin-top:2px">${p.meta}</div>
+      </div>
+    </div>
+  `;
+
+  const circ = 2 * Math.PI * 29.5;
+  const tilesHtml = st.devices.map(d => {
+    const sel = st.selected.has(d.id);
+    const offset = circ * (1 - d.progress / 100);
+    let stroke = 'var(--m3-primary)';
+    if (d.phase === 'success') stroke = 'var(--m3-success)';
+    else if (d.phase === 'relay_stored') stroke = 'var(--m3-info)';
+    else if (d.phase === 'failed') stroke = 'var(--m3-error)';
+
+    let badgeClass = '';
+    let badgeSvg = SVG_ICONS[d.icon];
+    if (d.phase === 'success') { badgeClass = 'st-success'; badgeSvg = SVG_ICONS.check; }
+    else if (d.phase === 'relay_stored') { badgeClass = 'st-relay'; badgeSvg = SVG_ICONS.cloud; }
+    else if (d.phase === 'failed') { badgeClass = 'st-failed'; badgeSvg = SVG_ICONS.alert; }
+
+    return `
+      <div class="m3-tile ${d.route} phase-${d.phase} ${st.multi && sel ? 'selected' : ''}"
+           onpointerdown="tilePointerDown(event,'android','${d.id}')"
+           onpointerup="tilePointerUp(event,'android','${d.id}')"
+           onpointerleave="tilePointerCancel()">
+        ${st.multi ? `<span class="m3-tile-check">${sel ? '✓' : ''}</span>` : ''}
+        <div class="m3-avatar-box">
+          <svg class="m3-ring-svg" viewBox="0 0 66 66">
+            <circle class="m3-ring-track" cx="33" cy="33" r="29.5"></circle>
+            ${d.phase !== 'idle' ? `<circle class="m3-ring-fill" cx="33" cy="33" r="29.5" stroke="${stroke}" stroke-dasharray="${circ}" stroke-dashoffset="${d.phase === 'failed' ? 0 : offset}"></circle>` : ''}
+          </svg>
+          <div class="m3-squircle">
+            ${renderPixelCatSvg(d.cat, 38)}
+            <span class="m3-corner-badge ${badgeClass}">${badgeSvg}</span>
+          </div>
+        </div>
+        <div class="m3-tile-name">${d.name}</div>
+        <div class="m3-tile-badge">${statusText(d)}</div>
+      </div>
+    `;
+  }).join('');
+
+  document.getElementById('androidSheet').innerHTML = `
+    <div class="m3-handle"></div>
+    <div class="m3-header">
+      <div class="m3-title">${st.multi ? `已选 ${selCount} 台设备` : '发送到'}</div>
+      <div style="display:flex;align-items:center;gap:6px">
+        <button class="m3-tonal-chip ${st.multi ? 'active' : ''}" onclick="toggleMulti('android')">${st.multi ? '完成' : '多选'}</button>
+        <button class="m3-icon-btn" onclick="closePlatform('android')" title="关闭">${SVG_ICONS.close}</button>
+      </div>
+    </div>
+    <div class="m3-body">
+      ${contentHtml}
+      <div class="m3-sec-head">
+        <span class="m3-sec-label">已配对设备 · ${avail.length}/${st.devices.length} 可用</span>
+        <span class="m3-sec-hint">${st.multi ? '圆角形变多选' : '轻触直发 · 长按多选'}</span>
+      </div>
+      <div class="m3-grid">${tilesHtml}</div>
+      ${!st.multi ? `
+        <div class="m3-broadcast-bar">
+          <div>
+            <div style="font-size:13.5px;font-weight:600;color:var(--m3-on-surface)">全部可用设备 (${avail.length} 台)</div>
+            <div style="font-size:11.5px;color:var(--m3-on-surface-variant)">${avail.length > 0 ? '直连优先，离线自动走 E2EE 中转' : '暂无可用设备'}</div>
+          </div>
+          <button class="m3-tonal-btn" onclick="sendAllAvail('android')" ${avail.length === 0 || anyBusy ? 'disabled' : ''}>全部发送</button>
+        </div>
+      ` : ''}
+    </div>
+    ${st.multi ? `
+      <div class="m3-footer">
+        <button class="m3-tonal-btn" style="height:48px" onclick="toggleMulti('android')">取消</button>
+        <button class="m3-filled-btn"
+                onclick="${allDone ? "closePlatform('android')" : "sendSelected('android')"}"
+                ${selCount === 0 || anyBusy ? 'disabled' : ''}>
+          ${anyBusy ? '<span class="spinner"></span> 发送中…' : allDone ? '✓ 完成' : `发送到 ${selCount} 台`}
+        </button>
+      </div>
+    ` : '<div style="height:16px"></div>'}
+  `;
+
+  const input = document.getElementById('androidDraft');
+  if (input) input.addEventListener('input', e => { app.draftText = e.target.value; });
+}
+
+function renderPlatform(p) {
+  if (p === 'ios') renderIos();
+  else renderAndroid();
+}
+
+function renderAll() {
+  renderIos();
+  renderAndroid();
+  updateIosIsland();
+}
+
+function resetBoth() {
+  ['ios', 'android'].forEach(p => {
+    app[p].timers.forEach(t => clearInterval(t));
+    app[p].timers.clear();
+    app[p].devices = createDevices(app.netMode === 'empty');
+    app[p].selected.clear();
+    app[p].multi = false;
+    openPlatform(p);
+  });
+  renderAll();
+}
+
+function syncToolbar() {
+  document.querySelectorAll('#viewModeGroup .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.view === app.view));
+  document.querySelectorAll('#payloadGroup .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.payload === app.payloadKey));
+  document.querySelectorAll('#netGroup .seg-btn').forEach(b => b.classList.toggle('active', b.dataset.net === app.netMode));
+  const row = document.getElementById('devicesRow');
+  row.classList.toggle('single', app.view !== 'both');
+  document.getElementById('colIos').classList.toggle('hidden', app.view === 'android');
+  document.getElementById('colAndroid').classList.toggle('hidden', app.view === 'ios');
+}
+
+// Toolbar bindings
+document.querySelectorAll('#viewModeGroup .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => { app.view = btn.dataset.view; syncToolbar(); });
+});
+document.querySelectorAll('#seedGroup .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.documentElement.setAttribute('data-m3-seed', btn.dataset.seed);
+    document.querySelectorAll('#seedGroup .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+  });
+});
+document.querySelectorAll('#payloadGroup .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => { app.payloadKey = btn.dataset.payload; syncToolbar(); resetBoth(); });
+});
+document.querySelectorAll('#netGroup .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => { app.netMode = btn.dataset.net; syncToolbar(); resetBoth(); });
+});
+document.getElementById('btnTheme').addEventListener('click', (e) => {
+  const dark = document.documentElement.getAttribute('data-theme') === 'dark';
+  document.documentElement.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.currentTarget.textContent = dark ? '☾ 深色' : '☀ 浅色';
+});
+document.getElementById('btnReset').addEventListener('click', resetBoth);
+
+syncToolbar();
+renderAll();
+</script>
+</body>
+</html>

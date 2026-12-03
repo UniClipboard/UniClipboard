@@ -137,6 +137,7 @@ func run() error {
 	suffix := ""
 	if targetOS == "windows" {
 		suffix = ".exe"
+		linker += " -s -w"
 	}
 	if e := os.MkdirAll(*output, 0755); e != nil {
 		return e

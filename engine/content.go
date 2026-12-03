@@ -669,8 +669,10 @@ func (e *Engine) LocalFilePath(ctx context.Context, lease LeaseID, part PartID) 
 		return "", perr
 	}
 	path := p.path
+	kind := p.desc.Kind
+	src := p.src
 	e.cs.mu.Unlock()
-	if path == "" || p.src != nil {
+	if kind != PartFile || path == "" || src != nil {
 		return "", newErr(CodeUnsupported, "this file is managed by the host; use FileReference")
 	}
 

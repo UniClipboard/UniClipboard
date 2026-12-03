@@ -88,7 +88,35 @@ func runTray(settings *config.Manager) (resultErr error) {
 		}
 	}()
 	r.quit = mygo.App.Quit
-	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Helper, r.handler)
+	serviceClient := api.NewClient(r.socket)
+	cueCoord := cuehelper.New(r.dir, r.socket, serviceClient, func() config.DesktopCue {
+		value := settings.Current().Desktop.Cue
+		r.mu.Lock()
+		blocked := r.paused || r.retiring
+		r.mu.Unlock()
+		if blocked {
+			disabled := false
+			value.Enabled = &disabled
+		}
+		return value
+	})
+	owner, err := desktopprocess.Acquire(ctx, r.dir, desktopprocess.Helper, func(call context.Context, command string, raw json.RawMessage) (any, error) {
+		switch command {
+		case "cue-visible", "cue-hidden":
+			var in cuehelper.Visibility
+			if err := json.Unmarshal(raw, &in); err != nil || in.CueID == "" {
+				return nil, errors.New("missing cue_id")
+			}
+			if command == "cue-hidden" {
+				cueCoord.Hidden(in.CueID)
+			} else {
+				cueCoord.Wake()
+			}
+			return nil, nil
+		default:
+			return r.handler(call, command, raw)
+		}
+	})
 	if errors.Is(err, desktopprocess.ErrRunning) {
 		return nil
 	}
@@ -97,7 +125,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 	}
 	defer func() { _ = owner.Close() }()
 	defer r.close()
-	reporter := startRoleResourceReporter(ctx, "helper", r.socket, settings, "background")
+	reporter := startRoleResourceReporter(ctx, "tray", r.socket, settings, "background")
 	defer reporter.Close()
 	configureNativeRole(r.dir, settings.Current().Desktop.ColorMode)
 	r.checkUpdates = r.checkForUpdates
@@ -143,6 +171,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 		Config:     func() config.Desktop { return settings.Current().Desktop },
 		OnNavigate: openDesktopRoute,
 		OnError:    func(error) { logHostFailure() },
+		OnEvent:    cueCoord.Observe,
 	})
 	r.testNotification = notifier.SendTest
 	mygo.App.OnNotificationClick(notifier.HandleClick)
@@ -299,19 +328,6 @@ func runTray(settings *config.Manager) (resultErr error) {
 		trayCtrl = setupTray(ctx, settings.Current().Desktop)
 		trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 		stopWake := watchSystemWake(ctx, r.socket)
-		cueCoord := cuehelper.New(cuehelper.Options{
-			Dir:            r.dir,
-			Socket:         r.socket,
-			NativeShortcut: true,
-			Config: func() cuehelper.Config {
-				cfg := settings.Current().Desktop.Cue
-				return cuehelper.Config{
-					Enabled:    cfg.EnabledOrDefault(),
-					DurationMs: cfg.DurationOrDefault(),
-					Shortcut:   cfg.Shortcut,
-				}
-			},
-		})
 		go cueCoord.Run(ctx)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
 			cueCoord.Stop()
@@ -337,6 +353,10 @@ func runTray(settings *config.Manager) (resultErr error) {
 		}
 		settings.OnChange = func(previous, current config.Config, err error) {
 			if err == nil {
+				if previous.Desktop.Cue.EnabledOrDefault() != current.Desktop.Cue.EnabledOrDefault() ||
+					previous.Desktop.Cue.Shortcut != current.Desktop.Cue.Shortcut {
+					cueCoord.Wake()
+				}
 				reporter.SetEnabled(current.Telemetry.Enabled && current.Telemetry.Metrics.Enabled)
 				mygo.RunOnMain(func() {
 					mygo.Theme.SetSource(mygo.ThemeSource(current.Desktop.ColorMode))
@@ -350,7 +370,7 @@ func runTray(settings *config.Manager) (resultErr error) {
 		}
 		go apply()
 		go func() { _ = settings.Watch(ctx) }()
-		go notifier.Watch(ctx, api.NewClient(r.socket), func(summary notifications.PendingSummary) {
+		go notifier.Watch(ctx, serviceClient, func(summary notifications.PendingSummary) {
 			mygo.RunOnMain(func() {
 				trayCtrl.updatePending(summary)
 				mygo.App.SetBadgeCount(summary.Count)

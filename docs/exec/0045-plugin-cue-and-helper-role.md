@@ -1,8 +1,8 @@
-# 执行计划：0044 可插拔 Cue 轻提示、宿主意图 Action 与 `unic-helper` 角色
+# 执行计划：0045 可插拔 Cue 轻提示、宿主意图 Action 与 `unic-helper` 角色
 
 - 状态：P0–P4 工程实现与自动化测试已完成；P5 真机/VM 原生图形会话验收已完成 N02（Windows 11 ARM64）、N03（Linux X11 无托盘）、N04（Linux Wayland `niri 25.11` 无托盘）、N05（升级与轻量模式）全部通过，N01（macOS 27.0 arm64）完成不抢焦点、`Space` 热键注册、`--cue-trigger` 打开浏览器与自动过期零残留验证（解锁桌面下的真实物理 `Space` 触发与悬停待人工复核）。
 - 日期：2026-12-03
-- 决策：[0044 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role](../decisions/proposed/0044-plugin-cue-and-helper-role.md)
+- 决策：[0045 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role](../decisions/proposed/0045-plugin-cue-and-helper-role.md)
 - 原型：[`prototype/cue.html`](../../prototype/cue.html)
 - 代码基线：`a4bbc463f46d8741b3e6572de4faabeb74f0506a`（分支 `design/plugin-action-prompt`）
 - 阶段提交回执：
@@ -13,6 +13,15 @@
   - **P4**：`54118fcf0` — 落地短命 `unic-desktop --cue`（BoardUI Floating Pill、`Panel: true` + `ShowInactive()`）、`--cue-trigger`、`unic-helper` 临时 `Space` 热键动态注册与立即注销、`desktopui` `open_url` 历史菜单执行、Cue 设置项与内置 `builtin.openurl` 开关（`app/desktop/...` 测试与 `unic-helper` 依赖边界检查全通过）。
 - 落地目标：[Action 契约](../contracts/clipboard-action-contract.md)、[插件契约](../contracts/plugin-contract.md)、[插件 RPC 契约](../contracts/plugin-rpc-contract.md)、[本机服务契约](../contracts/local-service-contract.md)、[流水线与本机历史](../architecture/pipeline.md)、[桌面运行时架构](../architecture/desktop-runtime.md)
 - 授权与证据边界：本文档为分阶段实施与验收计划，不代表任何功能或真机原生验收已完成；无头进程测试仅证明协议与状态机，不替代真实图形会话（不抢焦点、热键动态注销、无托盘 Linux、默认浏览器拉起）的原生验收。
+
+> The receipts below describe the builds under test at the time. The follow-up integration uses the current single-binary Desktop distribution. The legacy tray and Helper share the same profile lock. The previous split-build and native results apply to their recorded builds.
+
+## Follow-up integration verification
+
+- The production headless acceptance runs two paired service processes. It checks that a received URL produces a Cue for an available history item, that consumption returns one open intent, and that a retry neither consumes another Cue nor creates another history item.
+- The Desktop process acceptance runs with a nonvisual host. The separate two-build upgrade fixture checks retirement of a verified legacy tray, acquisition of the same lock inode by Helper, and retention of unrelated or unverified processes.
+- The Engine and affected packages run their existing race checks on macOS ARM64. The single-binary Desktop and the two headless executables build for macOS, Linux, and Windows ARM64.
+- Native pointer pass-through, foreground focus, and physical shortcut delivery for the follow-up build remain pending. The earlier native receipts below identify their own builds.
 
 ---
 
@@ -141,7 +150,7 @@
 
 #### 活文档与归档收口
 - 按实测结果更新：`docs/architecture/pipeline.md`、`docs/architecture/desktop-runtime.md`、`docs/architecture/overview.md` 及对应契约页，补齐 `Docs-Verified` 尾注并运行 `go run ./tools/docscheck`。
-- 全部真机验收通过后，经 `/maintain-docs` 流程将 `0044` 归档至 `docs/decisions/archive/`。
+- 全部真机验收通过后，经 `/maintain-docs` 流程将 `0045` 归档至 `docs/decisions/archive/`。
 
 ---
 

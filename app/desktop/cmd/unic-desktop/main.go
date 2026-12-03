@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 
@@ -57,11 +58,6 @@ func main() {
 }
 
 func runDesktop(args []string, started time.Time) error {
-	if desktopprocess.SplitTrayBuild {
-		if err := desktopprocess.VerifyInstallation(); err != nil {
-			return err
-		}
-	}
 	if len(args) == 2 && args[0] == backgroundUpdateCommand {
 		registerBackgroundUpdate(args[1])
 		return nil
@@ -78,9 +74,9 @@ func runDesktop(args []string, started time.Time) error {
 		}
 	}
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
+	cueFlag := flags.Bool("cue", false, "show the current Action Cue")
+	cueTrigger := flags.Bool("cue-trigger", false, "trigger the current Action Cue")
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
-	cueFlag := flags.Bool("cue", false, "show ephemeral Action Cue pill for active unicd slot")
-	cueTriggerFlag := flags.Bool("cue-trigger", false, "trigger the active Action Cue primary action and exit")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
 	role := flags.String("role", "", "helper, gui, quick-panel, cue or update")
@@ -91,29 +87,27 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	setFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
-	if *quickPanel {
-		if flags.NArg() != 0 || setFlags["cue"] || setFlags["cue-trigger"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return fmt.Errorf("--quick-panel cannot be combined with --cue, --cue-trigger, --role, --command, --payload, --background, --mode, or positional arguments")
+	if *cueFlag || *cueTrigger {
+		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
+			setFlags["background"] || setFlags["mode"] || (*cueFlag && setFlags["cue-trigger"]) {
+			return errors.New("--cue and --cue-trigger must be used alone")
 		}
-		return runQuickPanelEntry()
-	}
-	if *cueFlag {
-		if flags.NArg() != 0 || setFlags["cue-trigger"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return fmt.Errorf("--cue cannot be combined with other flags or positional arguments")
-		}
-		return runCueEntry()
-	}
-	if *cueTriggerFlag {
-		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return fmt.Errorf("--cue-trigger cannot be combined with other flags or positional arguments")
+		if *cueFlag {
+			return runCueEntry()
 		}
 		return runCueTriggerEntry()
 	}
+	if *role == "tray" {
+		*role = string(desktopprocess.Helper)
+	}
+	if *quickPanel {
+		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return fmt.Errorf("--quick-panel cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
+		}
+		return runQuickPanelEntry()
+	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional argument")
-	}
-	if desktopprocess.SplitTrayBuild && *role == string(desktopprocess.Helper) && *command == "" {
-		return errors.New("the helper role runs in the private unic-helper executable; use --command to contact it")
 	}
 	if *command != "" {
 		dir, err := paths.Dir()
@@ -156,6 +150,18 @@ func runDesktop(args []string, started time.Time) error {
 	if *role != "" {
 		selectedRole := desktopprocess.Role(*role)
 		setRoleProcessName(selectedRole)
+		crashRole := desktopCrashRole(selectedRole)
+		if dir, derr := paths.Dir(); derr == nil {
+			if closeCrash, cerr := observability.InstallCrashOutput(dir, crashRole); cerr == nil {
+				defer closeCrash()
+			}
+			defer func() {
+				if rec := recover(); rec != nil {
+					reportDesktopPanic(dir, crashRole, rec)
+					panic(rec)
+				}
+			}()
+		}
 		return runRole(selectedRole, settings)
 	}
 	dir, err := paths.Dir()
@@ -229,6 +235,9 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Helper); err == nil {
 		return false, nil
 	} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
+		return false, err
+	}
+	if held, err := desktopprocess.BackgroundRoleOwnsLock(dir); held || err != nil {
 		return false, err
 	}
 	executable, err := lifecycle.Sibling()
@@ -382,4 +391,32 @@ func trunc(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+func desktopCrashRole(role desktopprocess.Role) string {
+	switch role {
+	case desktopprocess.Helper:
+		return "tray"
+	case desktopprocess.GUI:
+		return "gui"
+	case desktopprocess.QuickPanel:
+		return "quick_panel"
+	case desktopprocess.Update:
+		return "update"
+	default:
+		return "gui"
+	}
+}
+
+func reportDesktopPanic(dir, role string, recovered any) {
+	report := observability.BuildPanicReport("desktop", role, recovered, 2)
+	if cli, err := client(); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		err = cli.SendException(ctx, report)
+		cancel()
+		if err == nil {
+			return
+		}
+	}
+	_ = observability.WritePendingException(dir, report)
 }

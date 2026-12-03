@@ -1,0 +1,2462 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>UniClipboard · 移动端「发送到」界面 4 套交互重设计原型</title>
+<style>
+:root {
+  /* Workbench tokens */
+  --stage-bg: #eef0f5;
+  --stage-grid: rgba(15, 23, 42, 0.04);
+  --bar-bg: rgba(255, 255, 255, 0.86);
+  --bar-border: rgba(15, 23, 42, 0.09);
+  --bar-text: #14171f;
+  --bar-muted: #5c6575;
+  --bar-faint: #8c95a6;
+  --bar-surface: #f4f6fa;
+  --bar-accent: #15171c;
+  --bar-on-accent: #ffffff;
+  --panel-bg: rgba(255, 255, 255, 0.92);
+  --panel-shadow: 0 20px 50px -16px rgba(15, 23, 42, 0.14), 0 0 0 1px rgba(15, 23, 42, 0.06);
+
+  /* Phone / iOS native tokens */
+  --ios-bg: #ffffff;
+  --ios-grouped-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-card-elevated: #ffffff;
+  --ios-fill-primary: rgba(120, 120, 128, 0.20);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.14);
+  --ios-fill-tertiary: rgba(118, 118, 128, 0.10);
+  --ios-fill-quaternary: rgba(116, 116, 128, 0.06);
+  --ios-label: #000000;
+  --ios-secondary-label: rgba(60, 60, 67, 0.64);
+  --ios-tertiary-label: rgba(60, 60, 67, 0.36);
+  --ios-separator: rgba(60, 60, 67, 0.16);
+  --ios-accent: #15171c;
+  --ios-on-accent: #ffffff;
+  --ios-blue: #007aff;
+  --ios-blue-soft: rgba(0, 122, 255, 0.12);
+  --ios-cyan: #0891b2;
+  --ios-cyan-soft: rgba(8, 145, 178, 0.12);
+  --ios-green: #248a3d;
+  --ios-green-bright: #34c759;
+  --ios-green-soft: rgba(52, 199, 89, 0.14);
+  --ios-orange: #ff9500;
+  --ios-orange-soft: rgba(255, 149, 0, 0.14);
+  --ios-red: #ff3b30;
+  --ios-red-soft: rgba(255, 59, 48, 0.13);
+  --ios-purple: #af52de;
+  --ios-purple-soft: rgba(175, 82, 222, 0.13);
+  --ios-glass: rgba(255, 255, 255, 0.78);
+  --ios-glass-border: rgba(0, 0, 0, 0.08);
+  --ios-backdrop: rgba(0, 0, 0, 0.42);
+  --ios-home-bg: #f2f2f7;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --stage-bg: #0c0e13;
+  --stage-grid: rgba(255, 255, 255, 0.035);
+  --bar-bg: rgba(20, 22, 29, 0.86);
+  --bar-border: rgba(255, 255, 255, 0.09);
+  --bar-text: #f3f5f8;
+  --bar-muted: #9aa3b2;
+  --bar-faint: #677080;
+  --bar-surface: #1b1e27;
+  --bar-accent: #f4f2ee;
+  --bar-on-accent: #14171f;
+  --panel-bg: rgba(22, 24, 31, 0.90);
+  --panel-shadow: 0 24px 60px -16px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.08);
+
+  --ios-bg: #000000;
+  --ios-grouped-bg: #0f0f12;
+  --ios-card: #1c1c1e;
+  --ios-card-elevated: #242428;
+  --ios-fill-primary: rgba(120, 120, 128, 0.36);
+  --ios-fill-secondary: rgba(120, 120, 128, 0.28);
+  --ios-fill-tertiary: rgba(118, 118, 128, 0.22);
+  --ios-fill-quaternary: rgba(116, 116, 128, 0.15);
+  --ios-label: #ffffff;
+  --ios-secondary-label: rgba(235, 235, 245, 0.64);
+  --ios-tertiary-label: rgba(235, 235, 245, 0.34);
+  --ios-separator: rgba(84, 84, 88, 0.55);
+  --ios-accent: #f4f2ee;
+  --ios-on-accent: #15171c;
+  --ios-blue: #0a84ff;
+  --ios-blue-soft: rgba(10, 132, 255, 0.20);
+  --ios-cyan: #22d3ee;
+  --ios-cyan-soft: rgba(34, 211, 238, 0.18);
+  --ios-green: #30d158;
+  --ios-green-bright: #30d158;
+  --ios-green-soft: rgba(48, 209, 88, 0.18);
+  --ios-orange: #ff9f0a;
+  --ios-orange-soft: rgba(255, 159, 10, 0.18);
+  --ios-red: #ff453a;
+  --ios-red-soft: rgba(255, 69, 58, 0.20);
+  --ios-purple: #bf5af2;
+  --ios-purple-soft: rgba(191, 90, 242, 0.20);
+  --ios-glass: rgba(32, 32, 36, 0.80);
+  --ios-glass-border: rgba(255, 255, 255, 0.11);
+  --ios-backdrop: rgba(0, 0, 0, 0.58);
+  --ios-home-bg: #000000;
+}
+
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100vh;
+  font-family: var(--font-sans);
+  color: var(--bar-text);
+  background:
+    radial-gradient(circle at 20% 0%, rgba(0, 122, 255, 0.06), transparent 40%),
+    radial-gradient(circle at 80% 100%, rgba(52, 199, 89, 0.05), transparent 40%),
+    linear-gradient(var(--stage-grid) 1px, transparent 1px),
+    linear-gradient(90deg, var(--stage-grid) 1px, transparent 1px),
+    var(--stage-bg);
+  background-size: 100% 100%, 100% 100%, 28px 28px, 28px 28px, 100% 100%;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Top Workbench Bar */
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  background: var(--bar-bg);
+  border-bottom: 1px solid var(--bar-border);
+  padding: 12px 20px;
+}
+.topbar-inner {
+  max-width: 1280px;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.brand-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  font-size: 14px;
+  letter-spacing: -0.02em;
+}
+.brand-title {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.brand-sub {
+  font-size: 11px;
+  color: var(--bar-muted);
+}
+
+.proposal-tabs {
+  display: flex;
+  background: var(--bar-surface);
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--bar-border);
+  gap: 3px;
+  flex-wrap: wrap;
+}
+.proposal-tab {
+  border: none;
+  background: transparent;
+  color: var(--bar-muted);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 7px 12px;
+  border-radius: 8px;
+  cursor: pointer;
+  transition: all 0.18s ease;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.proposal-tab:hover { color: var(--bar-text); }
+.proposal-tab.active {
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+}
+.proposal-tab .tag {
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 99px;
+  background: rgba(0, 122, 255, 0.14);
+  color: var(--ios-blue);
+  font-weight: 700;
+}
+.proposal-tab.active .tag {
+  background: rgba(255, 255, 255, 0.22);
+  color: inherit;
+}
+
+.toolbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.tool-btn {
+  border: 1px solid var(--bar-border);
+  background: var(--bar-surface);
+  color: var(--bar-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  transition: transform 0.12s ease, background 0.15s ease;
+}
+.tool-btn:hover { background: var(--panel-bg); }
+.tool-btn:active { transform: scale(0.97); }
+
+/* Main Stage */
+.stage {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px 20px 44px;
+  display: grid;
+  grid-template-columns: 420px minmax(320px, 1fr);
+  gap: 28px;
+  align-items: start;
+}
+@media (max-width: 960px) {
+  .stage {
+    grid-template-columns: 1fr;
+    justify-items: center;
+  }
+  .side-panel { width: 100%; max-width: 560px; }
+}
+
+/* iPhone 16 Pro Frame */
+.phone-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+.phone-frame {
+  width: 393px;
+  height: 812px;
+  border-radius: 52px;
+  padding: 11px;
+  background: linear-gradient(145deg, #2b2e36, #14161b 45%, #23262e);
+  box-shadow:
+    0 34px 70px -18px rgba(0, 0, 0, 0.36),
+    0 0 0 1px rgba(255, 255, 255, 0.14) inset,
+    0 0 0 2px rgba(0, 0, 0, 0.45);
+  position: relative;
+  user-select: none;
+}
+@media (max-width: 440px) {
+  .phone-frame {
+    width: 100%;
+    max-width: 393px;
+    height: 760px;
+    border-radius: 38px;
+    padding: 8px;
+  }
+}
+.phone-screen {
+  width: 100%;
+  height: 100%;
+  border-radius: 42px;
+  overflow: hidden;
+  background: var(--ios-home-bg);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Status Bar & Dynamic Island */
+.status-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 50px;
+  padding: 14px 26px 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  z-index: 40;
+  pointer-events: none;
+  color: var(--ios-label);
+  font-size: 14px;
+  font-weight: 600;
+}
+.dynamic-island {
+  position: absolute;
+  top: 11px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 118px;
+  height: 33px;
+  border-radius: 20px;
+  background: #000000;
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: width 0.35s cubic-bezier(.22, 1, .36, 1), height 0.35s cubic-bezier(.22, 1, .36, 1);
+  overflow: hidden;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+}
+.dynamic-island.expanded {
+  width: 248px;
+  height: 38px;
+  padding: 0 14px;
+  justify-content: space-between;
+}
+.home-indicator {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 132px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--ios-label);
+  opacity: 0.28;
+  z-index: 45;
+  pointer-events: none;
+}
+
+/* Mock Underlying Home Screen (History Grid) */
+.mock-home {
+  position: absolute;
+  inset: 0;
+  padding: 58px 16px 24px;
+  background: var(--ios-home-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: transform 0.36s cubic-bezier(.22, 1, .36, 1), filter 0.36s ease, border-radius 0.36s ease;
+}
+.mock-home.dimmed {
+  transform: scale(0.94) translateY(6px);
+  border-radius: 18px;
+  filter: brightness(0.75);
+}
+.mock-home-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mock-home-title {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--ios-label);
+}
+.mock-search {
+  height: 36px;
+  border-radius: 11px;
+  background: var(--ios-fill-tertiary);
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  gap: 8px;
+  font-size: 14px;
+  color: var(--ios-secondary-label);
+}
+.mock-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.mock-card {
+  background: var(--ios-card);
+  border-radius: 14px;
+  padding: 12px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.mock-card:active { transform: scale(0.97); }
+.mock-card-kind {
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  width: fit-content;
+}
+.mock-card-text {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--ios-label);
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.mock-card-meta {
+  font-size: 10.5px;
+  color: var(--ios-secondary-label);
+  margin-top: auto;
+}
+.mock-reopen-btn {
+  margin-top: auto;
+  margin-bottom: 18px;
+  align-self: center;
+  border: none;
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 12px 22px;
+  border-radius: 99px;
+  cursor: pointer;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Sheet Backdrop & Container */
+.sheet-backdrop {
+  position: absolute;
+  inset: 0;
+  background: var(--ios-backdrop);
+  z-index: 20;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.28s ease;
+}
+.sheet-backdrop.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sheet {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  background: var(--ios-grouped-bg);
+  border-radius: 28px 28px 0 0;
+  box-shadow: 0 -10px 40px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transform: translateY(104%);
+  transition: transform 0.36s cubic-bezier(.22, 1, .36, 1), height 0.34s cubic-bezier(.22, 1, .36, 1);
+}
+.sheet.open { transform: translateY(0); }
+.sheet.detent-large { height: 89%; }
+.sheet.detent-medium { height: 59%; }
+
+.sheet-grabber-wrap {
+  padding: 9px 0 4px;
+  display: flex;
+  justify-content: center;
+  cursor: grab;
+  flex-shrink: 0;
+}
+.sheet-grabber-wrap:active { cursor: grabbing; }
+.sheet-grabber {
+  width: 38px;
+  height: 5px;
+  border-radius: 99px;
+  background: var(--ios-tertiary-label);
+}
+
+.sheet-header {
+  padding: 6px 18px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-shrink: 0;
+}
+.sheet-title {
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--ios-label);
+  letter-spacing: -0.02em;
+}
+.sheet-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.circle-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 99px;
+  border: none;
+  background: var(--ios-fill-tertiary);
+  color: var(--ios-secondary-label);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 700;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+.circle-btn:hover { background: var(--ios-fill-secondary); }
+.circle-btn:active { transform: scale(0.92); }
+.pill-toggle-btn {
+  border: none;
+  background: var(--ios-fill-tertiary);
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.pill-toggle-btn.active {
+  background: var(--ios-blue);
+  color: #ffffff;
+}
+
+.sheet-body {
+  flex: 1;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 4px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  scrollbar-width: none;
+}
+.sheet-body::-webkit-scrollbar { display: none; }
+
+/* Content Preview Capsule */
+.content-preview {
+  background: var(--ios-card);
+  border-radius: 16px;
+  padding: 11px 13px;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.04);
+  border: 1px solid var(--ios-separator);
+}
+.content-thumb {
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  overflow: hidden;
+}
+.content-thumb.img-thumb {
+  background: linear-gradient(135deg, #0ea5e9, #6366f1 55%, #ec4899);
+  position: relative;
+}
+.content-thumb.img-thumb::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 30% 30%, rgba(255,255,255,0.45), transparent 55%);
+}
+.content-info {
+  min-width: 0;
+  flex: 1;
+}
+.content-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ios-label);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.content-meta {
+  font-size: 11.5px;
+  color: var(--ios-secondary-label);
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.compose-box {
+  background: var(--ios-card);
+  border-radius: 16px;
+  padding: 11px 13px;
+  border: 1px solid var(--ios-separator);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.compose-textarea {
+  width: 100%;
+  min-height: 58px;
+  border: none;
+  outline: none;
+  resize: none;
+  background: transparent;
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.compose-textarea::placeholder { color: var(--ios-tertiary-label); }
+.compose-quick-row {
+  display: flex;
+  gap: 8px;
+}
+.compose-chip {
+  flex: 1;
+  border: none;
+  background: var(--ios-fill-quaternary);
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 10px;
+  border-radius: 10px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: background 0.15s ease;
+}
+.compose-chip:hover { background: var(--ios-fill-tertiary); }
+
+/* Route badges */
+.route-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 99px;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.route-dot.p2p { background: var(--ios-green-bright); box-shadow: 0 0 0 3px var(--ios-green-soft); }
+.route-dot.relay { background: var(--ios-blue); box-shadow: 0 0 0 3px var(--ios-blue-soft); }
+.route-dot.offline { background: var(--ios-tertiary-label); }
+
+.route-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 99px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.route-badge.p2p { background: var(--ios-green-soft); color: var(--ios-green); }
+.route-badge.relay { background: var(--ios-blue-soft); color: var(--ios-blue); }
+.route-badge.offline { background: var(--ios-fill-tertiary); color: var(--ios-secondary-label); }
+
+/* =========================================================
+   PROPOSAL A: 轻触直发网格 (AirDrop-inspired Tile Grid)
+   ========================================================= */
+.a-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px;
+}
+.a-section-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+.a-hint {
+  font-size: 11px;
+  color: var(--ios-blue);
+  font-weight: 600;
+}
+.a-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px;
+}
+.a-tile {
+  position: relative;
+  background: var(--ios-card);
+  border-radius: 20px;
+  padding: 15px 12px 13px;
+  border: 1.5px solid var(--ios-separator);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 0.16s cubic-bezier(.22, 1, .36, 1), border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease;
+}
+.a-tile:active { transform: scale(0.96); }
+.a-tile.selected {
+  border-color: var(--ios-blue);
+  background: var(--ios-blue-soft);
+}
+.a-tile.offline { opacity: 0.62; }
+.a-tile.phase-success { border-color: var(--ios-green-bright); }
+.a-tile.phase-relay_stored { border-color: var(--ios-blue); }
+.a-tile.phase-failed { border-color: var(--ios-red); }
+
+.a-tile-check {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  border: 1.5px solid var(--ios-tertiary-label);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  color: #fff;
+  transition: all 0.16s ease;
+}
+.a-tile.selected .a-tile-check {
+  background: var(--ios-blue);
+  border-color: var(--ios-blue);
+}
+
+.a-avatar-ring {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+}
+.a-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 58px;
+  height: 58px;
+  transform: rotate(-90deg);
+}
+.a-ring-track {
+  fill: none;
+  stroke: var(--ios-fill-tertiary);
+  stroke-width: 3.5;
+}
+.a-ring-progress {
+  fill: none;
+  stroke: var(--ios-blue);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.18s linear, stroke 0.2s ease;
+}
+.a-avatar-core {
+  width: 46px;
+  height: 46px;
+  border-radius: 99px;
+  background: var(--ios-fill-quaternary);
+  display: grid;
+  place-items: center;
+  font-size: 21px;
+  color: var(--ios-label);
+  position: relative;
+  z-index: 2;
+}
+.a-tile-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ios-label);
+  max-width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.a-tile-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+  min-height: 16px;
+}
+.a-tile.phase-sending .a-tile-status,
+.a-tile.phase-confirming .a-tile-status { color: var(--ios-blue); }
+.a-tile.phase-success .a-tile-status { color: var(--ios-green); }
+.a-tile.phase-relay_stored .a-tile-status { color: var(--ios-blue); }
+.a-tile.phase-failed .a-tile-status { color: var(--ios-red); }
+
+.a-broadcast-bar {
+  margin-top: auto;
+  background: var(--ios-card);
+  border: 1px solid var(--ios-separator);
+  border-radius: 16px;
+  padding: 11px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.a-broadcast-btn {
+  border: none;
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.a-broadcast-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* =========================================================
+   PROPOSAL B: 轨道推射台 (Spatial Drag & Launchpad)
+   ========================================================= */
+.b-stage {
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 490px;
+}
+.b-broadcast-zone {
+  border: 1.5px dashed var(--ios-separator);
+  border-radius: 16px;
+  padding: 10px 14px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+  background: var(--ios-fill-quaternary);
+  transition: all 0.2s cubic-bezier(.22, 1, .36, 1);
+  cursor: pointer;
+}
+.b-broadcast-zone.hot {
+  border-color: var(--ios-blue);
+  background: var(--ios-blue-soft);
+  color: var(--ios-blue);
+  transform: scale(1.03);
+}
+
+.b-orbit-area {
+  position: relative;
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  align-content: center;
+  padding: 6px 2px;
+}
+.b-target {
+  position: relative;
+  background: var(--ios-card);
+  border: 1.5px solid var(--ios-separator);
+  border-radius: 22px;
+  padding: 14px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.2s cubic-bezier(.22, 1, .36, 1), border-color 0.2s ease, box-shadow 0.2s ease, background 0.2s ease;
+}
+.b-target:active { transform: scale(0.95); }
+.b-target.hot {
+  transform: scale(1.07);
+  border-color: var(--ios-blue);
+  background: var(--ios-blue-soft);
+  box-shadow: 0 12px 28px rgba(0, 122, 255, 0.22);
+  z-index: 4;
+}
+.b-target.offline { opacity: 0.55; }
+.b-target-pulse {
+  position: relative;
+  width: 50px;
+  height: 50px;
+  border-radius: 99px;
+  background: var(--ios-fill-quaternary);
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+}
+.b-target.p2p .b-target-pulse::before,
+.b-target.relay .b-target-pulse::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 99px;
+  border: 2px solid var(--ios-green-bright);
+  opacity: 0.35;
+  animation: radarPulse 2.4s ease-out infinite;
+}
+.b-target.relay .b-target-pulse::before {
+  border-color: var(--ios-blue);
+}
+@keyframes radarPulse {
+  0% { transform: scale(0.92); opacity: 0.55; }
+  70% { transform: scale(1.18); opacity: 0; }
+  100% { transform: scale(1.18); opacity: 0; }
+}
+.b-target-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ios-label);
+}
+.b-target-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+.b-target-bar {
+  width: 82%;
+  height: 4px;
+  border-radius: 99px;
+  background: var(--ios-fill-tertiary);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.b-target-bar-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--ios-blue);
+  border-radius: 99px;
+  transition: width 0.16s linear, background 0.2s ease;
+}
+
+.b-dock-wrap {
+  position: relative;
+  padding-top: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+.b-drag-hint {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.b-payload-card {
+  width: 100%;
+  background: var(--ios-card-elevated);
+  border: 1.5px solid var(--ios-blue);
+  border-radius: 20px;
+  padding: 13px 14px;
+  box-shadow: 0 12px 30px rgba(0, 122, 255, 0.15);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  cursor: grab;
+  touch-action: none;
+  position: relative;
+  z-index: 15;
+  transition: box-shadow 0.2s ease, transform 0.26s cubic-bezier(.22, 1, .36, 1);
+}
+.b-payload-card.dragging {
+  cursor: grabbing;
+  transition: none;
+  box-shadow: 0 22px 44px rgba(0, 122, 255, 0.30);
+  transform-origin: center;
+}
+.b-drag-badge {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ios-blue);
+  background: var(--ios-blue-soft);
+  padding: 4px 8px;
+  border-radius: 8px;
+  flex-shrink: 0;
+}
+
+/* =========================================================
+   PROPOSAL C: 液态进度列表 + 快捷芯片 (Enhanced List)
+   ========================================================= */
+.c-chips {
+  display: flex;
+  gap: 7px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+}
+.c-chips::-webkit-scrollbar { display: none; }
+.c-chip {
+  border: 1px solid var(--ios-separator);
+  background: var(--ios-card);
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 99px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+.c-chip.active {
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+  border-color: var(--ios-accent);
+}
+.c-list {
+  background: var(--ios-card);
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--ios-separator);
+}
+.c-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 13px 14px;
+  cursor: pointer;
+  overflow: hidden;
+  border-bottom: 1px solid var(--ios-separator);
+  transition: background 0.15s ease;
+}
+.c-row:last-child { border-bottom: none; }
+.c-row.offline { opacity: 0.62; }
+.c-row-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  background: var(--ios-blue-soft);
+  pointer-events: none;
+  transition: width 0.16s linear, background 0.22s ease;
+}
+.c-row.phase-success .c-row-fill { background: var(--ios-green-soft); }
+.c-row.phase-relay_stored .c-row-fill { background: var(--ios-blue-soft); }
+.c-row.phase-failed .c-row-fill { background: var(--ios-red-soft); }
+
+.c-row > *:not(.c-row-fill) { position: relative; z-index: 2; }
+.c-row-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--ios-fill-quaternary);
+  display: grid;
+  place-items: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.c-row-info {
+  flex: 1;
+  min-width: 0;
+}
+.c-row-name {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.c-row-sub {
+  font-size: 11.5px;
+  color: var(--ios-secondary-label);
+  margin-top: 2px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.c-quick-bolt {
+  border: none;
+  background: var(--ios-fill-tertiary);
+  color: var(--ios-label);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 99px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.c-quick-bolt:hover {
+  background: var(--ios-blue);
+  color: #fff;
+}
+.c-check {
+  width: 22px;
+  height: 22px;
+  border-radius: 99px;
+  border: 1.5px solid var(--ios-tertiary-label);
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  color: #fff;
+  flex-shrink: 0;
+  transition: all 0.15s ease;
+}
+.c-row.selected .c-check {
+  background: var(--ios-blue);
+  border-color: var(--ios-blue);
+}
+
+/* =========================================================
+   PROPOSAL D: 悬浮半屏速发抽屉 (Half-Sheet Thumb Arc + Live Pill)
+   ========================================================= */
+.d-rail {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  padding: 4px 2px 6px;
+  scrollbar-width: none;
+}
+.d-rail::-webkit-scrollbar { display: none; }
+.d-card {
+  flex: 0 0 98px;
+  background: var(--ios-card);
+  border: 1.5px solid var(--ios-separator);
+  border-radius: 18px;
+  padding: 12px 8px 10px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+  cursor: pointer;
+  position: relative;
+  transition: all 0.18s cubic-bezier(.22, 1, .36, 1);
+}
+.d-card:active { transform: scale(0.95); }
+.d-card.selected {
+  border-color: var(--ios-blue);
+  background: var(--ios-blue-soft);
+}
+.d-card.offline { opacity: 0.56; }
+.d-card-avatar {
+  width: 42px;
+  height: 42px;
+  border-radius: 99px;
+  background: var(--ios-fill-quaternary);
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  position: relative;
+}
+.d-card-dot {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 11px;
+  height: 11px;
+  border-radius: 99px;
+  border: 2px solid var(--ios-card);
+}
+.d-card-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ios-label);
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.d-card-meta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--ios-secondary-label);
+}
+
+.d-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--ios-card);
+  border-radius: 14px;
+  padding: 10px 13px;
+  border: 1px solid var(--ios-separator);
+  font-size: 12.5px;
+  color: var(--ios-label);
+}
+.ios-switch {
+  width: 42px;
+  height: 25px;
+  border-radius: 99px;
+  background: var(--ios-fill-primary);
+  position: relative;
+  cursor: pointer;
+  border: none;
+  transition: background 0.2s ease;
+}
+.ios-switch.on { background: var(--ios-green-bright); }
+.ios-switch::after {
+  content: "";
+  position: absolute;
+  top: 2.5px;
+  left: 2.5px;
+  width: 20px;
+  height: 20px;
+  border-radius: 99px;
+  background: #fff;
+  box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+  transition: transform 0.2s cubic-bezier(.22, 1, .36, 1);
+}
+.ios-switch.on::after { transform: translateX(17px); }
+
+/* Floating Live Transfer Pill (for Proposal D collapsed state) */
+.live-pill {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 26px;
+  z-index: 35;
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+  border-radius: 99px;
+  padding: 11px 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.28);
+  cursor: pointer;
+  transform: translateY(120px);
+  opacity: 0;
+  pointer-events: none;
+  transition: all 0.34s cubic-bezier(.22, 1, .36, 1);
+}
+.live-pill.visible {
+  transform: translateY(0);
+  opacity: 1;
+  pointer-events: auto;
+}
+.live-pill-bar {
+  width: 54px;
+  height: 5px;
+  border-radius: 99px;
+  background: rgba(128, 128, 128, 0.35);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.live-pill-bar > div {
+  height: 100%;
+  background: var(--ios-green-bright);
+  transition: width 0.16s linear;
+}
+
+/* Sheet Pinned Footer */
+.sheet-footer {
+  padding: 10px 18px 26px;
+  background: linear-gradient(to top, var(--ios-grouped-bg) 78%, transparent);
+  flex-shrink: 0;
+}
+.primary-cta {
+  width: 100%;
+  height: 48px;
+  border-radius: 99px;
+  border: none;
+  background: var(--ios-accent);
+  color: var(--ios-on-accent);
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  transition: transform 0.14s ease, opacity 0.18s ease, background 0.2s ease;
+}
+.primary-cta:active:not(:disabled) { transform: scale(0.98); }
+.primary-cta:disabled { opacity: 0.36; cursor: default; }
+.primary-cta.done { background: var(--ios-green); color: #fff; }
+.primary-cta.warn { background: var(--ios-orange); color: #fff; }
+
+/* Right-side Design Inspector Panel */
+.side-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.info-card {
+  background: var(--panel-bg);
+  backdrop-filter: blur(14px);
+  border-radius: 20px;
+  padding: 20px;
+  box-shadow: var(--panel-shadow);
+}
+.info-card h2 {
+  margin: 0 0 6px;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.info-card .subtitle {
+  margin: 0 0 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--bar-muted);
+}
+.try-box {
+  background: var(--ios-blue-soft);
+  border: 1px solid rgba(0, 122, 255, 0.22);
+  border-radius: 13px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--bar-text);
+  margin-bottom: 14px;
+}
+.try-box strong { color: var(--ios-blue); }
+
+.control-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.control-group-label {
+  font-size: 11.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bar-faint);
+  margin-bottom: 6px;
+}
+.seg-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.seg-btn {
+  border: 1px solid var(--bar-border);
+  background: var(--bar-surface);
+  color: var(--bar-muted);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 7px 11px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.seg-btn:hover { color: var(--bar-text); }
+.seg-btn.active {
+  background: var(--bar-accent);
+  color: var(--bar-on-accent);
+  border-color: var(--bar-accent);
+}
+
+.pros-cons {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 560px) { .pros-cons { grid-template-columns: 1fr; } }
+.pc-box {
+  background: var(--bar-surface);
+  border-radius: 12px;
+  padding: 11px 13px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.pc-box h4 {
+  margin: 0 0 5px;
+  font-size: 12px;
+  font-weight: 700;
+}
+.pc-box ul {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--bar-muted);
+}
+.pc-box li { margin-bottom: 3px; }
+
+/* Comparison Table */
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.compare-table th, .compare-table td {
+  padding: 8px 8px;
+  text-align: left;
+  border-bottom: 1px solid var(--bar-border);
+}
+.compare-table th {
+  color: var(--bar-faint);
+  font-weight: 700;
+  font-size: 11px;
+}
+.compare-table tr.current-row {
+  background: var(--ios-blue-soft);
+}
+.compare-table tr { cursor: pointer; }
+.compare-table tr:hover { background: var(--bar-surface); }
+
+/* Toast inside phone */
+.phone-toast {
+  position: absolute;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-16px);
+  background: rgba(20, 22, 28, 0.92);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 8px 14px;
+  border-radius: 99px;
+  z-index: 60;
+  opacity: 0;
+  pointer-events: none;
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  transition: all 0.24s cubic-bezier(.22, 1, .36, 1);
+}
+.phone-toast.show {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 99px;
+  animation: spin 0.75s linear infinite;
+  display: inline-block;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <div class="brand">
+      <div class="brand-badge">U</div>
+      <div>
+        <div class="brand-title">UniClipboard · 移动端「发送到」重设计</div>
+        <div class="brand-sub">4 套可交互高保真原型 · 支持直连 P2P / E2EE 中转 / 分阶段回执模拟</div>
+      </div>
+    </div>
+
+    <nav class="proposal-tabs" id="proposalTabs">
+      <button class="proposal-tab active" data-plan="A">方案 A · 轻触直发网格 <span class="tag">推荐</span></button>
+      <button class="proposal-tab" data-plan="B">方案 B · 轨道推射台</button>
+      <button class="proposal-tab" data-plan="C">方案 C · 液态进度列表</button>
+      <button class="proposal-tab" data-plan="D">方案 D · 半屏速发抽屉</button>
+    </nav>
+
+    <div class="toolbar-actions">
+      <button class="tool-btn" id="btnReset">↻ 重置演示</button>
+      <button class="tool-btn" id="btnTheme">☾ 深色模式</button>
+    </div>
+  </div>
+</header>
+
+<main class="stage">
+  <!-- Interactive iPhone Frame -->
+  <section class="phone-wrap">
+    <div class="phone-frame">
+      <div class="phone-screen" id="phoneScreen">
+        <div class="status-bar">
+          <span>17:42</span>
+          <span>5G · 94%</span>
+        </div>
+        <div class="dynamic-island" id="dynamicIsland"></div>
+        <div class="phone-toast" id="phoneToast"></div>
+
+        <!-- Underlying Clipboard History Screen -->
+        <div class="mock-home dimmed" id="mockHome">
+          <div class="mock-home-header">
+            <div class="mock-home-title">剪贴板</div>
+            <span style="font-size:12px;font-weight:600;color:var(--ios-green)">● 3 台设备就绪</span>
+          </div>
+          <div class="mock-search">🔍 搜索文本、文件或标签…</div>
+          <div class="mock-grid">
+            <div class="mock-card" onclick="reopenSheet('text')">
+              <span class="mock-card-kind" style="background:var(--ios-blue-soft);color:var(--ios-blue)">文本</span>
+              <div class="mock-card-text">https://github.com/UniClipboard/uniclipboard/pull/412</div>
+              <div class="mock-card-meta">刚刚 · 本机</div>
+            </div>
+            <div class="mock-card" onclick="reopenSheet('image')">
+              <span class="mock-card-kind" style="background:var(--ios-green-soft);color:var(--ios-green)">图片</span>
+              <div style="height:46px;border-radius:8px;background:linear-gradient(135deg,#0ea5e9,#6366f1 55%,#ec4899)"></div>
+              <div class="mock-card-meta">2 分钟前 · 2.4 MB</div>
+            </div>
+            <div class="mock-card" onclick="reopenSheet('file')">
+              <span class="mock-card-kind" style="background:var(--ios-orange-soft);color:var(--ios-orange)">文件</span>
+              <div class="mock-card-text">design-spec-v2.zip</div>
+              <div class="mock-card-meta">14 分钟前 · 48.6 MB</div>
+            </div>
+            <div class="mock-card" onclick="reopenSheet('compose')">
+              <span class="mock-card-kind" style="background:var(--ios-purple-soft);color:var(--ios-purple)">新建</span>
+              <div class="mock-card-text">输入文本、读取剪贴板或选择文件发送…</div>
+              <div class="mock-card-meta">快捷入口</div>
+            </div>
+          </div>
+          <button class="mock-reopen-btn" onclick="openSheet()">↑ 打开「发送到」面板</button>
+        </div>
+
+        <!-- Backdrop -->
+        <div class="sheet-backdrop open" id="sheetBackdrop" onclick="closeSheet()"></div>
+
+        <!-- Live Transfer Pill (Proposal D minimized state) -->
+        <div class="live-pill" id="livePill" onclick="openSheet()">
+          <span id="livePillIcon">⚡</span>
+          <div style="flex:1;min-width:0">
+            <div id="livePillTitle" style="font-size:12.5px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">正在发送…</div>
+            <div id="livePillSub" style="font-size:10.5px;opacity:.72">点击展开详情</div>
+          </div>
+          <div class="live-pill-bar"><div id="livePillBarFill" style="width:0%"></div></div>
+        </div>
+
+        <!-- Active Send Sheet -->
+        <div class="sheet open detent-large" id="sendSheet"></div>
+
+        <div class="home-indicator"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Right Inspector & Simulator Controls -->
+  <aside class="side-panel">
+    <div class="info-card" id="planMetaCard"></div>
+
+    <div class="info-card">
+      <div class="control-grid">
+        <div>
+          <div class="control-group-label">1. 发送内容场景（实时切换）</div>
+          <div class="seg-row" id="payloadSegs">
+            <button class="seg-btn active" data-payload="text">📝 文本链接</button>
+            <button class="seg-btn" data-payload="image">🖼️ 高清图片 (2.4MB)</button>
+            <button class="seg-btn" data-payload="file">📦 大文件 (48.6MB)</button>
+            <button class="seg-btn" data-payload="compose">✏️ 新建/剪贴板发送</button>
+          </div>
+        </div>
+
+        <div>
+          <div class="control-group-label">2. 传输网络与结果模拟</div>
+          <div class="seg-row" id="networkSegs">
+            <button class="seg-btn active" data-net="normal">⚡ 正常送达 (P2P + Relay)</button>
+            <button class="seg-btn" data-net="slow">🐢 弱网慢速（观察进度）</button>
+            <button class="seg-btn" data-net="partial_fail">⚠️ 部分失败（测试重试）</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="info-card">
+      <div class="control-group-label" style="margin-bottom:10px">4 套方案横向对比（点击切换）</div>
+      <table class="compare-table" id="compareTable">
+        <thead>
+          <tr>
+            <th>方案</th>
+            <th>单设备步数</th>
+            <th>多设备群发</th>
+            <th>核心交互特色</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr data-plan="A" class="current-row">
+            <td><strong>A · 轻触直发网格</strong></td>
+            <td>1 步</td>
+            <td>长按/切换多选</td>
+            <td>AirDrop 式环形进度，效率最高</td>
+          </tr>
+          <tr data-plan="B">
+            <td><strong>B · 轨道推射台</strong></td>
+            <td>1 拖 / 1 点</td>
+            <td>拖至顶部广播区</td>
+            <td>物理磁吸拖拽，空间直觉最强</td>
+          </tr>
+          <tr data-plan="C">
+            <td><strong>C · 液态进度列表</strong></td>
+            <td>1 步（闪电）</td>
+            <td>快捷芯片一键勾</td>
+            <td>行内液态填充，信息密度最清晰</td>
+          </tr>
+          <tr data-plan="D">
+            <td><strong>D · 半屏速发抽屉</strong></td>
+            <td>1~2 步</td>
+            <td>横滑勾选+可收起</td>
+            <td>拇指热区+灵动胶囊，不打断浏览</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </aside>
+</main>
+
+<script>
+const PAYLOADS = {
+  text: {
+    type: 'Text',
+    icon: '📝',
+    tint: 'var(--ios-blue)',
+    soft: 'var(--ios-blue-soft)',
+    title: 'https://github.com/UniClipboard/uniclipboard/pull/412',
+    meta: '文本 · 56 字符 · 来自本机',
+    sizeMB: 0.01,
+    isCompose: false
+  },
+  image: {
+    type: 'Image',
+    icon: '🖼️',
+    tint: 'var(--ios-green)',
+    soft: 'var(--ios-green-soft)',
+    title: 'IMG_4829_截图.png',
+    meta: '图片 · 2.4 MB · 1179×2556',
+    sizeMB: 2.4,
+    isCompose: false
+  },
+  file: {
+    type: 'File',
+    icon: '📦',
+    tint: 'var(--ios-orange)',
+    soft: 'var(--ios-orange-soft)',
+    title: 'design-spec-v2.zip',
+    meta: '压缩包 · 48.6 MB · 分块加密传输',
+    sizeMB: 48.6,
+    isCompose: false
+  },
+  compose: {
+    type: 'Compose',
+    icon: '✏️',
+    tint: 'var(--ios-purple)',
+    soft: 'var(--ios-purple-soft)',
+    title: '新建发送',
+    meta: '输入文本 / 读取剪贴板 / 选择文件',
+    sizeMB: 0.1,
+    isCompose: true
+  }
+};
+
+const INITIAL_DEVICES = [
+  { id: 'mac', name: 'MacBook Pro', icon: '💻', route: 'p2p', routeText: 'P2P 直连 · 11ms', recent: true },
+  { id: 'ipad', name: 'iPad Air', icon: '📱', route: 'p2p', routeText: 'P2P 直连 · 24ms', recent: true },
+  { id: 'win', name: 'Win 工作室台式', icon: '🖥️', route: 'relay', routeText: '可立即中转发送', recent: false },
+  { id: 'linux', name: 'Arch 开发机', icon: '🐧', route: 'offline', routeText: '离线或正在连接', recent: false }
+];
+
+const PLAN_META = {
+  A: {
+    title: '方案 A · 轻触直发网格',
+    badge: '推荐 · 效率优先',
+    subtitle: '借鉴 AirDrop 的心智模型：把最常见的「发给单台设备」从 2 步压缩为 1 步轻触直发，磁贴内原位显示环形传输进度与送达回执；需要群发时可长按或点右上角进入多选。',
+    tryText: '直接<strong>点击任意在线设备磁贴</strong>立即单发；试试点击右上角「多选」或<strong>长按磁贴</strong>进入批量模式；也可以点击底部「全部可用设备」一键群发。',
+    pros: ['单台高频发送仅需 1 次点击，路径最短', '环形进度 + 原位状态回执，视觉反馈极强', '天然兼容 2~6 台设备，一屏尽览'],
+    cons: ['设备超过 8 台时需要滚动网格', '从单发切换到多选需要一个轻量开关']
+  },
+  B: {
+    title: '方案 B · 轨道推射台',
+    badge: '空间物理交互',
+    subtitle: '将内容实体化为底部可抓取卡片，目标设备作为上方接收靶点。拖拽卡片靠近设备时产生磁吸高亮，松手即发射；拖至顶部虚线区可一键广播。同时支持直接点击设备发射。',
+    tryText: '<strong>按住底部蓝色边框的内容卡片</strong>，向上拖到任意设备（如 MacBook Pro）或顶部「广播全部」区松手！也可以直接点击任意设备靶点快速发射。',
+    pros: ['「把东西递给某台设备」的空间隐喻最直观', '拖拽磁吸与雷达波纹极具趣味与互动性', '单手大拇指上推即可完成发送'],
+    cons: ['批量精准勾选 2~3 台设备不如列表直接', '在新建输入（键盘弹出）模式下需自动折叠舞台']
+  },
+  C: {
+    title: '方案 C · 液态进度列表',
+    badge: '稳健增强 · 零学习成本',
+    subtitle: '在最熟悉的原生列表结构上全面升级：顶部增加「上次常用 / 全部在线」快捷芯片，每行右侧提供独立的「⚡快发」按钮，传输时整行背景呈现真实平滑推进的液态进度条。',
+    tryText: '试试点顶部<strong>「全部在线」芯片</strong>一键多选再点底部主按钮；或者直接点击某一行右侧的<strong>「⚡」按钮</strong>跳过底部按钮直接单发；失败时可在行内单独点「重试」。',
+    pros: ['同时兼顾 1 步单发（⚡）与高效多选（芯片）', '行内液态进度条能清晰展示字节/阶段与单独重试', '最贴合现有 SwiftUI insetGrouped 与 M3 规范'],
+    cons: ['视觉惊艳度相对方案 A/B 更偏工具理性']
+  },
+  D: {
+    title: '方案 D · 半屏速发抽屉',
+    badge: '单手拇指热区 · 不打断浏览',
+    subtitle: '默认以半屏（Medium Detent）弹出，上方露出剪贴板上下文；设备以横向圆卡轨落在拇指区。发送开始后可自动折叠为底部「灵动传输胶囊」，让用户继续浏览历史不卡顿。',
+    tryText: '拖动顶部<strong>灰色把手</strong>（或点右上展开按钮）在半屏与全屏间切换；选中设备点击发送后，观察它自动收起为底部<strong>灵动胶囊</strong>，点击胶囊可随时展开查看进度！',
+    pros: ['单手大拇指覆盖率最高，呼出轻量无压迫感', '传输中可最小化为灵动胶囊，真正后台无阻塞', '与 iOS 原生 Sheet Detents 契合度极高'],
+    cons: ['设备较多时横向滑动不如纵向/网格一目了然']
+  }
+};
+
+const state = {
+  plan: 'A',
+  payloadKey: 'text',
+  networkMode: 'normal',
+  sheetOpen: true,
+  draftText: '今晚 8 点一起过一下移动端发送界面的设计稿',
+  multiSelectA: false,
+  detentD: 'medium', // 'medium' | 'large'
+  autoCollapseD: true,
+  selectedIds: new Set(['mac']),
+  devices: INITIAL_DEVICES.map(d => ({ ...d, phase: 'idle', progress: 0 })),
+  timers: new Map(),
+  toastTimer: null
+};
+
+// --- Helpers ---
+function showToast(msg) {
+  const el = document.getElementById('phoneToast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => el.classList.remove('show'), 2100);
+}
+
+function updateDynamicIsland() {
+  const di = document.getElementById('dynamicIsland');
+  const active = state.devices.filter(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const done = state.devices.filter(d => ['success', 'relay_stored'].includes(d.phase));
+  if (active.length > 0) {
+    const avg = Math.round(active.reduce((s, d) => s + d.progress, 0) / active.length);
+    di.classList.add('expanded');
+    di.innerHTML = `<span style="color:#30d158">●</span><span>发送到 ${active.length} 台设备</span><span style="font-family:var(--font-mono)">${avg}%</span>`;
+  } else if (done.length > 0 && !state.sheetOpen) {
+    di.classList.add('expanded');
+    di.innerHTML = `<span style="color:#30d158">✓</span><span>已送达 ${done.length} 台设备</span><span></span>`;
+  } else {
+    di.classList.remove('expanded');
+    di.innerHTML = '';
+  }
+}
+
+function updateLivePill() {
+  const pill = document.getElementById('livePill');
+  const shouldShow = state.plan === 'D' && !state.sheetOpen && state.devices.some(d => d.phase !== 'idle');
+  pill.classList.toggle('visible', shouldShow);
+  if (!shouldShow) return;
+
+  const active = state.devices.filter(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const succeeded = state.devices.filter(d => ['success', 'relay_stored'].includes(d.phase));
+  const failed = state.devices.filter(d => d.phase === 'failed');
+
+  const icon = document.getElementById('livePillIcon');
+  const title = document.getElementById('livePillTitle');
+  const sub = document.getElementById('livePillSub');
+  const fill = document.getElementById('livePillBarFill');
+
+  if (active.length > 0) {
+    const avg = Math.round(active.reduce((s, d) => s + d.progress, 0) / active.length);
+    icon.textContent = '⚡';
+    title.textContent = `正在发送到 ${active.map(d => d.name).join('、')}`;
+    sub.textContent = `传输进度 ${avg}% · 点击展开`;
+    fill.style.width = `${avg}%`;
+    fill.style.background = 'var(--ios-blue)';
+  } else if (failed.length > 0) {
+    icon.textContent = '⚠️';
+    title.textContent = `${succeeded.length} 台成功，${failed.length} 台失败`;
+    sub.textContent = '点击展开重试失败设备';
+    fill.style.width = '100%';
+    fill.style.background = 'var(--ios-orange)';
+  } else {
+    icon.textContent = '✓';
+    title.textContent = `已全部送达 (${succeeded.length} 台设备)`;
+    sub.textContent = '点击查看送达回执';
+    fill.style.width = '100%';
+    fill.style.background = 'var(--ios-green-bright)';
+  }
+}
+
+function phaseText(dev) {
+  switch (dev.phase) {
+    case 'preparing': return '准备加密分块…';
+    case 'sending': return dev.route === 'relay' ? `中转上传 ${dev.progress}%` : `直连传输 ${dev.progress}%`;
+    case 'confirming': return '等待设备确认…';
+    case 'success': return '已送达 ✓';
+    case 'relay_stored': return '已暂存中转 ☁️';
+    case 'failed': return '发送失败 · 点此重试';
+    default: return dev.routeText;
+  }
+}
+
+function clearAllTimers() {
+  state.timers.forEach(id => clearInterval(id));
+  state.timers.clear();
+}
+
+function resetDemo(keepSelection = false) {
+  clearAllTimers();
+  state.devices = INITIAL_DEVICES.map(d => ({ ...d, phase: 'idle', progress: 0 }));
+  if (!keepSelection) {
+    state.selectedIds = new Set(state.plan === 'A' ? [] : ['mac']);
+    state.multiSelectA = false;
+  }
+  openSheet();
+  renderAll();
+}
+
+function openSheet() {
+  state.sheetOpen = true;
+  document.getElementById('sendSheet').classList.add('open');
+  document.getElementById('sheetBackdrop').classList.add('open');
+  document.getElementById('mockHome').classList.add('dimmed');
+  updateDynamicIsland();
+  updateLivePill();
+}
+
+function closeSheet() {
+  state.sheetOpen = false;
+  document.getElementById('sendSheet').classList.remove('open');
+  document.getElementById('sheetBackdrop').classList.remove('open');
+  document.getElementById('mockHome').classList.remove('dimmed');
+  updateDynamicIsland();
+  updateLivePill();
+}
+
+window.reopenSheet = function(payloadKey) {
+  state.payloadKey = payloadKey;
+  syncSegButtons();
+  resetDemo(true);
+};
+
+function startSendToDevices(ids) {
+  const payload = PAYLOADS[state.payloadKey];
+  if (payload.isCompose && !state.draftText.trim()) {
+    showToast('请先输入文本，或点击读取剪贴板');
+    return;
+  }
+  const targets = ids
+    .map(id => state.devices.find(d => d.id === id))
+    .filter(Boolean);
+
+  if (targets.length === 0) {
+    showToast('请至少选择一台设备');
+    return;
+  }
+
+  let started = 0;
+  targets.forEach((dev, idx) => {
+    if (['preparing', 'sending', 'confirming'].includes(dev.phase)) return;
+    if (dev.route === 'offline') {
+      dev.phase = 'failed';
+      dev.progress = 0;
+      showToast(`${dev.name} 当前离线`);
+      return;
+    }
+    started++;
+    dev.phase = 'preparing';
+    dev.progress = 4;
+
+    const baseStep = state.networkMode === 'slow' ? 4 : (payload.sizeMB > 10 ? 7 : 16);
+    const intervalMs = state.networkMode === 'slow' ? 160 : 95;
+    const willFail = state.networkMode === 'partial_fail' && (dev.id === 'ipad' || (targets.length === 1 && idx === 0 && dev.id === 'win'));
+
+    if (state.timers.has(dev.id)) clearInterval(state.timers.get(dev.id));
+
+    const timer = setInterval(() => {
+      if (dev.phase === 'preparing') {
+        dev.phase = 'sending';
+        dev.progress = Math.min(20, dev.progress + baseStep);
+      } else if (dev.phase === 'sending') {
+        const jitter = Math.round(Math.random() * 5);
+        dev.progress = Math.min(100, dev.progress + baseStep + jitter);
+        if (willFail && dev.progress >= 58) {
+          dev.phase = 'failed';
+          clearInterval(timer);
+          state.timers.delete(dev.id);
+          showToast(`${dev.name} 传输中断，可单独重试`);
+        } else if (dev.progress >= 100) {
+          dev.progress = 100;
+          dev.phase = 'confirming';
+        }
+      } else if (dev.phase === 'confirming') {
+        dev.phase = dev.route === 'relay' ? 'relay_stored' : 'success';
+        clearInterval(timer);
+        state.timers.delete(dev.id);
+      }
+      renderSheet();
+      updateDynamicIsland();
+      updateLivePill();
+    }, intervalMs);
+    state.timers.set(dev.id, timer);
+  });
+
+  if (started > 0 && state.plan === 'D' && state.autoCollapseD) {
+    setTimeout(() => {
+      if (state.plan === 'D' && state.sheetOpen) {
+        closeSheet();
+        showToast('已转入底部灵动胶囊，可继续浏览');
+      }
+    }, 520);
+  }
+
+  renderSheet();
+  updateDynamicIsland();
+  updateLivePill();
+}
+
+// --- Shared Content Preview Renderer ---
+function renderContentBlock() {
+  const p = PAYLOADS[state.payloadKey];
+  if (p.isCompose) {
+    return `
+      <div class="compose-box">
+        <textarea class="compose-textarea" id="composeInput" placeholder="输入要保存或发送的文本内容…">${state.draftText}</textarea>
+        <div class="compose-quick-row">
+          <button class="compose-chip" onclick="fillFromClipboard()">📋 读取系统剪贴板</button>
+          <button class="compose-chip" onclick="pickMockFile()">📁 选择文件</button>
+        </div>
+      </div>
+    `;
+  }
+  const thumbHtml = p.type === 'Image'
+    ? `<div class="content-thumb img-thumb"></div>`
+    : `<div class="content-thumb" style="background:${p.soft};color:${p.tint}">${p.icon}</div>`;
+  return `
+    <div class="content-preview">
+      ${thumbHtml}
+      <div class="content-info">
+        <div class="content-title">${p.title}</div>
+        <div class="content-meta">${p.meta}</div>
+      </div>
+    </div>
+  `;
+}
+
+window.fillFromClipboard = function() {
+  state.draftText = '已从系统剪贴板读取：curl -fsSL https://unic.app/install.sh | sh';
+  showToast('已读取系统剪贴板内容');
+  renderSheet();
+};
+window.pickMockFile = function() {
+  state.payloadKey = 'file';
+  syncSegButtons();
+  showToast('已选择文件 design-spec-v2.zip (48.6 MB)');
+  renderSheet();
+};
+
+// --- Plan Renderers ---
+function renderPlanA(sheet) {
+  sheet.className = `sheet ${state.sheetOpen ? 'open' : ''} detent-large`;
+  const availDevices = state.devices.filter(d => d.route !== 'offline');
+  const selectedCount = state.selectedIds.size;
+  const anyBusy = state.devices.some(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const allSelectedDone = selectedCount > 0 && [...state.selectedIds].every(id => {
+    const d = state.devices.find(x => x.id === id);
+    return d && ['success', 'relay_stored'].includes(d.phase);
+  });
+
+  const circ = 2 * Math.PI * 26;
+  const tilesHtml = state.devices.map(d => {
+    const sel = state.selectedIds.has(d.id);
+    const offset = circ * (1 - (d.progress / 100));
+    let ringColor = 'var(--ios-blue)';
+    if (d.phase === 'success') ringColor = 'var(--ios-green-bright)';
+    else if (d.phase === 'failed') ringColor = 'var(--ios-red)';
+
+    return `
+      <div class="a-tile ${d.route} phase-${d.phase} ${sel && state.multiSelectA ? 'selected' : ''}"
+           data-dev="${d.id}"
+           onpointerdown="aTileDown(event, '${d.id}')"
+           onpointerup="aTileUp(event, '${d.id}')"
+           onpointerleave="aTileCancel()">
+        ${state.multiSelectA ? `<div class="a-tile-check">${sel ? '✓' : ''}</div>` : ''}
+        <div class="a-avatar-ring">
+          <svg class="a-ring-svg" viewBox="0 0 58 58">
+            <circle class="a-ring-track" cx="29" cy="29" r="26"></circle>
+            ${d.phase !== 'idle' ? `<circle class="a-ring-progress" cx="29" cy="29" r="26" stroke="${ringColor}" stroke-dasharray="${circ}" stroke-dashoffset="${d.phase === 'failed' ? 0 : offset}"></circle>` : ''}
+          </svg>
+          <div class="a-avatar-core">
+            ${d.phase === 'success' ? '✓' : d.phase === 'relay_stored' ? '☁️' : d.phase === 'failed' ? '!' : d.icon}
+          </div>
+        </div>
+        <div class="a-tile-name">${d.name}</div>
+        <div class="a-tile-status">${phaseText(d)}</div>
+      </div>
+    `;
+  }).join('');
+
+  sheet.innerHTML = `
+    <div class="sheet-grabber-wrap"><div class="sheet-grabber"></div></div>
+    <div class="sheet-header">
+      <div class="sheet-title">发送到</div>
+      <div class="sheet-header-actions">
+        <button class="pill-toggle-btn ${state.multiSelectA ? 'active' : ''}" onclick="toggleMultiA()">
+          ${state.multiSelectA ? '完成多选' : '多选'}
+        </button>
+        <button class="circle-btn" onclick="closeSheet()">✕</button>
+      </div>
+    </div>
+    <div class="sheet-body">
+      ${renderContentBlock()}
+      <div class="a-section-head">
+        <span class="a-section-label">已配对设备 (${availDevices.length}/${state.devices.length} 可用)</span>
+        <span class="a-hint">${state.multiSelectA ? '勾选多台后底部群发' : '轻触即发 · 长按多选'}</span>
+      </div>
+      <div class="a-grid">${tilesHtml}</div>
+      ${!state.multiSelectA ? `
+        <div class="a-broadcast-bar">
+          <div>
+            <div style="font-size:13px;font-weight:700;color:var(--ios-label)">全部可用设备 (${availDevices.length} 台)</div>
+            <div style="font-size:11px;color:var(--ios-secondary-label)">包含 P2P 直连与 E2EE 中转就绪</div>
+          </div>
+          <button class="a-broadcast-btn" onclick="sendAllAvailable()" ${anyBusy ? 'disabled' : ''}>一键群发</button>
+        </div>
+      ` : ''}
+    </div>
+    ${state.multiSelectA ? `
+      <div class="sheet-footer">
+        <button class="primary-cta ${allSelectedDone ? 'done' : ''}"
+                onclick="${allSelectedDone ? 'closeSheet()' : 'sendSelected()'}"
+                ${selectedCount === 0 || anyBusy ? 'disabled' : ''}>
+          ${anyBusy ? '<span class="spinner"></span> 正在发送…' : allSelectedDone ? '✓ 全部发送完成 · 关闭' : `发送到 ${selectedCount} 台设备`}
+        </button>
+      </div>
+    ` : `<div style="height:14px"></div>`}
+  `;
+}
+
+let longPressTimer = null;
+let longPressFired = false;
+window.aTileDown = function(e, id) {
+  longPressFired = false;
+  if (state.multiSelectA) return;
+  longPressTimer = setTimeout(() => {
+    longPressFired = true;
+    state.multiSelectA = true;
+    state.selectedIds = new Set([id]);
+    showToast('已进入多选模式');
+    renderSheet();
+  }, 420);
+};
+window.aTileCancel = function() { clearTimeout(longPressTimer); };
+window.aTileUp = function(e, id) {
+  clearTimeout(longPressTimer);
+  if (longPressFired) return;
+  if (state.multiSelectA) {
+    if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+    else state.selectedIds.add(id);
+    renderSheet();
+  } else {
+    startSendToDevices([id]);
+  }
+};
+window.toggleMultiA = function() {
+  state.multiSelectA = !state.multiSelectA;
+  if (!state.multiSelectA) state.selectedIds.clear();
+  renderSheet();
+};
+window.sendAllAvailable = function() {
+  const ids = state.devices.filter(d => d.route !== 'offline').map(d => d.id);
+  startSendToDevices(ids);
+};
+window.sendSelected = function() {
+  startSendToDevices([...state.selectedIds]);
+};
+
+// --- Plan B: Spatial Drag & Launchpad ---
+function renderPlanB(sheet) {
+  sheet.className = `sheet ${state.sheetOpen ? 'open' : ''} detent-large`;
+  const p = PAYLOADS[state.payloadKey];
+  const availCount = state.devices.filter(d => d.route !== 'offline').length;
+
+  const targetsHtml = state.devices.map(d => {
+    let fillColor = 'var(--ios-blue)';
+    if (d.phase === 'success') fillColor = 'var(--ios-green-bright)';
+    else if (d.phase === 'failed') fillColor = 'var(--ios-red)';
+    const w = d.phase === 'failed' ? 100 : d.progress;
+    return `
+      <div class="b-target ${d.route}" data-drop-id="${d.id}" onclick="startSendToDevices(['${d.id}'])">
+        <div class="b-target-pulse">
+          ${d.phase === 'success' ? '✓' : d.phase === 'relay_stored' ? '☁️' : d.phase === 'failed' ? '!' : d.icon}
+        </div>
+        <div class="b-target-name">${d.name}</div>
+        <div class="b-target-sub" style="color:${d.phase === 'success' ? 'var(--ios-green)' : d.phase === 'failed' ? 'var(--ios-red)' : d.phase !== 'idle' ? 'var(--ios-blue)' : 'var(--ios-secondary-label)'}">
+          ${phaseText(d)}
+        </div>
+        <div class="b-target-bar">
+          <div class="b-target-bar-fill" style="width:${w}%;background:${fillColor}"></div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  sheet.innerHTML = `
+    <div class="sheet-grabber-wrap"><div class="sheet-grabber"></div></div>
+    <div class="sheet-header">
+      <div class="sheet-title">推射发送</div>
+      <div class="sheet-header-actions">
+        <button class="circle-btn" onclick="resetDemo(true)" title="重置">↻</button>
+        <button class="circle-btn" onclick="closeSheet()">✕</button>
+      </div>
+    </div>
+    <div class="sheet-body" style="overflow:hidden">
+      <div class="b-stage" id="bStage">
+        <div class="b-broadcast-zone" data-drop-id="ALL" onclick="sendAllAvailable()">
+          📡 拖至此处 或 点击广播给全部可用设备 (${availCount} 台)
+        </div>
+
+        <div class="b-orbit-area">
+          ${targetsHtml}
+        </div>
+
+        <div class="b-dock-wrap">
+          <div class="b-drag-hint">☝️ 按住下方卡片拖向设备发射，或直接点击上方设备</div>
+          ${p.isCompose ? renderContentBlock() : ''}
+          <div class="b-payload-card" id="bPayloadCard">
+            <div class="content-thumb ${p.type === 'Image' ? 'img-thumb' : ''}" style="${p.type !== 'Image' ? `background:${p.soft};color:${p.tint}` : ''}">
+              ${p.type === 'Image' ? '' : p.icon}
+            </div>
+            <div class="content-info">
+              <div class="content-title">${p.isCompose ? (state.draftText || '空文本') : p.title}</div>
+              <div class="content-meta">${p.meta}</div>
+            </div>
+            <span class="b-drag-badge">拖拽 ↑</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+  attachDragBehaviorB();
+}
+
+function attachDragBehaviorB() {
+  const card = document.getElementById('bPayloadCard');
+  if (!card) return;
+  let startX = 0, startY = 0, dragging = false, activeDrop = null;
+
+  const getTargets = () => [...document.querySelectorAll('[data-drop-id]')];
+
+  card.addEventListener('pointerdown', (e) => {
+    dragging = true;
+    startX = e.clientX;
+    startY = e.clientY;
+    card.setPointerCapture(e.pointerId);
+    card.classList.add('dragging');
+  });
+
+  card.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const scale = Math.max(0.84, 1 - Math.abs(dy) / 1400);
+    card.style.transform = `translate(${dx}px, ${dy}px) scale(${scale})`;
+
+    activeDrop = null;
+    getTargets().forEach(el => {
+      const r = el.getBoundingClientRect();
+      const hit = e.clientX >= r.left - 10 && e.clientX <= r.right + 10 && e.clientY >= r.top - 10 && e.clientY <= r.bottom + 10;
+      el.classList.toggle('hot', hit);
+      if (hit) activeDrop = el.getAttribute('data-drop-id');
+    });
+  });
+
+  const finishDrag = () => {
+    if (!dragging) return;
+    dragging = false;
+    card.classList.remove('dragging');
+    card.style.transform = '';
+    getTargets().forEach(el => el.classList.remove('hot'));
+    if (activeDrop === 'ALL') {
+      sendAllAvailable();
+    } else if (activeDrop) {
+      startSendToDevices([activeDrop]);
+    }
+    activeDrop = null;
+  };
+
+  card.addEventListener('pointerup', finishDrag);
+  card.addEventListener('pointercancel', finishDrag);
+}
+
+// --- Plan C: Liquid Progress List + Quick Chips ---
+function renderPlanC(sheet) {
+  sheet.className = `sheet ${state.sheetOpen ? 'open' : ''} detent-large`;
+  const onlineIds = state.devices.filter(d => d.route === 'p2p').map(d => d.id);
+  const availIds = state.devices.filter(d => d.route !== 'offline').map(d => d.id);
+  const recentIds = state.devices.filter(d => d.recent).map(d => d.id);
+
+  const isSetEq = (arr) => arr.length === state.selectedIds.size && arr.every(id => state.selectedIds.has(id));
+  const selectedCount = state.selectedIds.size;
+  const anyBusy = state.devices.some(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const allSelectedDone = selectedCount > 0 && [...state.selectedIds].every(id => {
+    const d = state.devices.find(x => x.id === id);
+    return d && ['success', 'relay_stored'].includes(d.phase);
+  });
+
+  const rowsHtml = state.devices.map(d => {
+    const sel = state.selectedIds.has(d.id);
+    const fillW = d.phase === 'idle' ? 0 : (d.phase === 'failed' ? 100 : d.progress);
+    const routeBadge = d.route === 'p2p'
+      ? `<span class="route-badge p2p">P2P 直连</span>`
+      : d.route === 'relay'
+        ? `<span class="route-badge relay">E2EE 中转</span>`
+        : `<span class="route-badge offline">离线</span>`;
+
+    let trailing = '';
+    if (d.phase === 'sending' || d.phase === 'preparing' || d.phase === 'confirming') {
+      trailing = `<span style="font-size:12px;font-weight:700;color:var(--ios-blue);font-family:var(--font-mono)">${d.progress}%</span>`;
+    } else if (d.phase === 'success') {
+      trailing = `<span style="color:var(--ios-green);font-weight:800;font-size:15px">✓</span>`;
+    } else if (d.phase === 'relay_stored') {
+      trailing = `<span style="color:var(--ios-blue);font-weight:700;font-size:12px">☁️ 已暂存</span>`;
+    } else if (d.phase === 'failed') {
+      trailing = `<button class="c-quick-bolt" style="background:var(--ios-red);color:#fff" onclick="event.stopPropagation();startSendToDevices(['${d.id}'])">重试</button>`;
+    } else {
+      trailing = `
+        ${d.route !== 'offline' ? `<button class="c-quick-bolt" onclick="event.stopPropagation();startSendToDevices(['${d.id}'])">⚡ 快发</button>` : ''}
+        <div class="c-check">${sel ? '✓' : ''}</div>
+      `;
+    }
+
+    return `
+      <div class="c-row ${d.route} phase-${d.phase} ${sel ? 'selected' : ''}" onclick="toggleSelect('${d.id}')">
+        <div class="c-row-fill" style="width:${fillW}%"></div>
+        <div class="c-row-icon">${d.icon}</div>
+        <div class="c-row-info">
+          <div class="c-row-name">${d.name} ${routeBadge}</div>
+          <div class="c-row-sub">${phaseText(d)}</div>
+        </div>
+        ${trailing}
+      </div>
+    `;
+  }).join('');
+
+  sheet.innerHTML = `
+    <div class="sheet-grabber-wrap"><div class="sheet-grabber"></div></div>
+    <div class="sheet-header">
+      <div class="sheet-title">发送到设备</div>
+      <div class="sheet-header-actions">
+        <button class="circle-btn" onclick="closeSheet()">✕</button>
+      </div>
+    </div>
+    <div class="sheet-body">
+      ${renderContentBlock()}
+      <div class="c-chips">
+        <button class="c-chip ${isSetEq(recentIds) ? 'active' : ''}" onclick="selectPreset('recent')">★ 上次常用 (${recentIds.length})</button>
+        <button class="c-chip ${isSetEq(onlineIds) ? 'active' : ''}" onclick="selectPreset('p2p')">● 直连在线 (${onlineIds.length})</button>
+        <button class="c-chip ${isSetEq(availIds) ? 'active' : ''}" onclick="selectPreset('avail')">☁️ 全部可用 (${availIds.length})</button>
+      </div>
+      <div class="c-list">${rowsHtml}</div>
+    </div>
+    <div class="sheet-footer">
+      <button class="primary-cta ${allSelectedDone ? 'done' : ''}"
+              onclick="${allSelectedDone ? 'closeSheet()' : 'sendSelected()'}"
+              ${selectedCount === 0 || anyBusy ? 'disabled' : ''}>
+        ${anyBusy ? '<span class="spinner"></span> 正在发送…' : allSelectedDone ? '✓ 发送完成 · 关闭' : `发送到已选 ${selectedCount} 台设备`}
+      </button>
+    </div>
+  `;
+}
+
+window.toggleSelect = function(id) {
+  if (state.selectedIds.has(id)) state.selectedIds.delete(id);
+  else state.selectedIds.add(id);
+  renderSheet();
+};
+window.selectPreset = function(preset) {
+  if (preset === 'recent') state.selectedIds = new Set(state.devices.filter(d => d.recent).map(d => d.id));
+  if (preset === 'p2p') state.selectedIds = new Set(state.devices.filter(d => d.route === 'p2p').map(d => d.id));
+  if (preset === 'avail') state.selectedIds = new Set(state.devices.filter(d => d.route !== 'offline').map(d => d.id));
+  renderSheet();
+};
+
+// --- Plan D: Half-Sheet Thumb Arc + Live Pill ---
+function renderPlanD(sheet) {
+  sheet.className = `sheet ${state.sheetOpen ? 'open' : ''} detent-${state.detentD}`;
+  const selectedCount = state.selectedIds.size;
+  const anyBusy = state.devices.some(d => ['preparing', 'sending', 'confirming'].includes(d.phase));
+  const allSelectedDone = selectedCount > 0 && [...state.selectedIds].every(id => {
+    const d = state.devices.find(x => x.id === id);
+    return d && ['success', 'relay_stored'].includes(d.phase);
+  });
+
+  const railHtml = state.devices.map(d => {
+    const sel = state.selectedIds.has(d.id);
+    const dotBg = d.route === 'p2p' ? 'var(--ios-green-bright)' : d.route === 'relay' ? 'var(--ios-blue)' : 'var(--ios-tertiary-label)';
+    const sub = d.phase === 'idle'
+      ? (d.route === 'p2p' ? '直连' : d.route === 'relay' ? '中转就绪' : '离线')
+      : (d.phase === 'sending' ? `${d.progress}%` : d.phase === 'success' ? '已送达 ✓' : d.phase === 'relay_stored' ? '已暂存' : d.phase === 'failed' ? '失败' : '确认中');
+    return `
+      <div class="d-card ${d.route} ${sel ? 'selected' : ''}" onclick="toggleSelect('${d.id}')">
+        <div class="d-card-avatar">
+          ${d.icon}
+          <span class="d-card-dot" style="background:${dotBg}"></span>
+        </div>
+        <div class="d-card-name">${d.name}</div>
+        <div class="d-card-meta" style="color:${d.phase === 'success' ? 'var(--ios-green)' : d.phase === 'failed' ? 'var(--ios-red)' : sel ? 'var(--ios-blue)' : 'var(--ios-secondary-label)'}">${sub}</div>
+      </div>
+    `;
+  }).join('');
+
+  const detailProgressHtml = state.detentD === 'large' ? `
+    <div style="font-size:12px;font-weight:600;color:var(--ios-secondary-label);margin-top:2px">传输回执详情</div>
+    <div class="c-list">
+      ${state.devices.map(d => `
+        <div class="c-row phase-${d.phase}" style="padding:10px 13px;cursor:default">
+          <div class="c-row-fill" style="width:${d.phase === 'idle' ? 0 : d.progress}%"></div>
+          <span style="font-size:16px">${d.icon}</span>
+          <div class="c-row-info">
+            <div class="c-row-name" style="font-size:13.5px">${d.name}</div>
+            <div class="c-row-sub">${phaseText(d)}</div>
+          </div>
+          ${d.phase === 'failed' ? `<button class="c-quick-bolt" style="background:var(--ios-red);color:#fff" onclick="startSendToDevices(['${d.id}'])">重试</button>` : ''}
+        </div>
+      `).join('')}
+    </div>
+  ` : '';
+
+  sheet.innerHTML = `
+    <div class="sheet-grabber-wrap" id="dGrabber" onclick="toggleDetentD()" title="点击或拖动切换半屏/全屏">
+      <div class="sheet-grabber"></div>
+    </div>
+    <div class="sheet-header">
+      <div class="sheet-title">快速发送</div>
+      <div class="sheet-header-actions">
+        <button class="pill-toggle-btn" onclick="toggleDetentD()">
+          ${state.detentD === 'medium' ? '⤢ 展开详情' : '⤡ 收起半屏'}
+        </button>
+        <button class="circle-btn" onclick="closeSheet()">✕</button>
+      </div>
+    </div>
+    <div class="sheet-body">
+      ${renderContentBlock()}
+      <div class="a-section-head">
+        <span class="a-section-label">最近设备（拇指热区横滑选择）</span>
+        <span class="a-hint" style="cursor:pointer" onclick="selectPreset('avail')">全选可用</span>
+      </div>
+      <div class="d-rail">${railHtml}</div>
+      <div class="d-options-row">
+        <div>
+          <div style="font-weight:600">发送后自动收起为灵动胶囊</div>
+          <div style="font-size:11px;color:var(--ios-secondary-label)">不打断继续浏览剪贴板历史</div>
+        </div>
+        <button class="ios-switch ${state.autoCollapseD ? 'on' : ''}" onclick="toggleAutoCollapseD()"></button>
+      </div>
+      ${detailProgressHtml}
+    </div>
+    <div class="sheet-footer">
+      <button class="primary-cta ${allSelectedDone ? 'done' : ''}"
+              onclick="${allSelectedDone ? 'closeSheet()' : 'sendSelected()'}"
+              ${selectedCount === 0 || anyBusy ? 'disabled' : ''}>
+        ${anyBusy ? '<span class="spinner"></span> 传输中…' : allSelectedDone ? '✓ 已全部送达 · 关闭' : `发送到 ${selectedCount} 台设备`}
+      </button>
+    </div>
+  `;
+}
+
+window.toggleDetentD = function() {
+  state.detentD = state.detentD === 'medium' ? 'large' : 'medium';
+  renderSheet();
+};
+window.toggleAutoCollapseD = function() {
+  state.autoCollapseD = !state.autoCollapseD;
+  renderSheet();
+};
+
+// --- Main Render ---
+function renderSheet() {
+  const sheet = document.getElementById('sendSheet');
+  if (state.plan === 'A') renderPlanA(sheet);
+  else if (state.plan === 'B') renderPlanB(sheet);
+  else if (state.plan === 'C') renderPlanC(sheet);
+  else renderPlanD(sheet);
+
+  const composeInput = document.getElementById('composeInput');
+  if (composeInput) {
+    composeInput.addEventListener('input', (e) => {
+      state.draftText = e.target.value;
+    });
+  }
+}
+
+function renderMetaCard() {
+  const m = PLAN_META[state.plan];
+  document.getElementById('planMetaCard').innerHTML = `
+    <h2>${m.title} <span style="font-size:11px;padding:3px 9px;border-radius:99px;background:var(--ios-blue-soft);color:var(--ios-blue);font-weight:700">${m.badge}</span></h2>
+    <p class="subtitle">${m.subtitle}</p>
+    <div class="try-box"><strong>🎮 交互体验指南：</strong>${m.tryText}</div>
+    <div class="pros-cons">
+      <div class="pc-box">
+        <h4 style="color:var(--ios-green)">✓ 优势</h4>
+        <ul>${m.pros.map(x => `<li>${x}</li>`).join('')}</ul>
+      </div>
+      <div class="pc-box">
+        <h4 style="color:var(--ios-orange)">△ 权衡</h4>
+        <ul>${m.cons.map(x => `<li>${x}</li>`).join('')}</ul>
+      </div>
+    </div>
+  `;
+}
+
+function syncSegButtons() {
+  document.querySelectorAll('#proposalTabs .proposal-tab').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.plan === state.plan);
+  });
+  document.querySelectorAll('#payloadSegs .seg-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.payload === state.payloadKey);
+  });
+  document.querySelectorAll('#networkSegs .seg-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.net === state.networkMode);
+  });
+  document.querySelectorAll('#compareTable tbody tr').forEach(tr => {
+    tr.classList.toggle('current-row', tr.dataset.plan === state.plan);
+  });
+}
+
+function renderAll() {
+  syncSegButtons();
+  renderMetaCard();
+  renderSheet();
+  updateDynamicIsland();
+  updateLivePill();
+}
+
+// --- Event Listeners ---
+document.querySelectorAll('#proposalTabs .proposal-tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.plan = btn.dataset.plan;
+    resetDemo(false);
+  });
+});
+document.querySelectorAll('#compareTable tbody tr').forEach(tr => {
+  tr.addEventListener('click', () => {
+    state.plan = tr.dataset.plan;
+    resetDemo(false);
+  });
+});
+document.querySelectorAll('#payloadSegs .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.payloadKey = btn.dataset.payload;
+    resetDemo(true);
+  });
+});
+document.querySelectorAll('#networkSegs .seg-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    state.networkMode = btn.dataset.net;
+    resetDemo(true);
+  });
+});
+document.getElementById('btnReset').addEventListener('click', () => resetDemo(false));
+document.getElementById('btnTheme').addEventListener('click', (e) => {
+  const root = document.documentElement;
+  const dark = root.getAttribute('data-theme') === 'dark';
+  root.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.currentTarget.textContent = dark ? '☾ 深色模式' : '☀ 浅色模式';
+});
+
+renderAll();
+</script>
+</body>
+</html>

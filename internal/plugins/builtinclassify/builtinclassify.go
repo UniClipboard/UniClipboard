@@ -146,7 +146,7 @@ func (p *Plugin) Process(ctx context.Context, c plugin.ProcessContext) error {
 			return err
 		}
 	}
-	if appLinkPattern.MatchString(text) {
+	if strings.Contains(text, "://") && appLinkPattern.MatchString(text) {
 		if err := c.AddTag(plugin.TagAppLink); err != nil {
 			return err
 		}

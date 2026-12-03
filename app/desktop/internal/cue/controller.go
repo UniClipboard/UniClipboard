@@ -7,6 +7,8 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+const maxVisibleCueLifetime = 30 * time.Second
+
 // Controller owns the ephemeral Action Cue state machine: countdown, hover
 // pause with bounded keepalive notification, and in-place slot refresh.
 type Controller struct {
@@ -15,6 +17,7 @@ type Controller struct {
 	total         time.Duration
 	remaining     time.Duration
 	lastTick      time.Time
+	deadline      time.Time
 	hovered       bool
 	keepAliveFor  string
 	lastKeepAlive time.Time
@@ -56,10 +59,10 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 	}
 	cp := slot
 	cp.Actions = append([]api.CueActionItem(nil), slot.Actions...)
-	rem := time.Until(time.UnixMilli(slot.ExpiresAtMs))
-	if !now.IsZero() {
-		rem = time.UnixMilli(slot.ExpiresAtMs).Sub(now)
+	if now.IsZero() {
+		now = time.Now()
 	}
+	rem := time.UnixMilli(slot.ExpiresAtMs).Sub(now)
 	if rem < 0 {
 		rem = 0
 	}
@@ -71,6 +74,7 @@ func (c *Controller) Update(slot api.CueSlot, now time.Time) {
 	c.total = total
 	c.remaining = rem
 	c.lastTick = now
+	c.deadline = now.Add(maxVisibleCueLifetime)
 	c.keepAliveFor = ""
 	c.pulseSeq++
 }
@@ -111,11 +115,17 @@ func (c *Controller) SetHovered(hovered bool, now time.Time) {
 // has expired or been closed. While hovered, it periodically renews the
 // bounded keepalive with unicd (capped at 30s by unicd).
 func (c *Controller) Tick(now time.Time) bool {
+	expired, _ := c.advance(now)
+	return expired
+}
+
+func (c *Controller) advance(now time.Time) (expired, changed bool) {
 	c.mu.Lock()
-	if c.closed || c.slot == nil {
+	if c.closed || c.slot == nil || !now.Before(c.deadline) {
 		c.mu.Unlock()
-		return true
+		return true, false
 	}
+	remaining := c.remaining
 	var renewID string
 	var fn func(string)
 	if c.hovered {
@@ -139,13 +149,15 @@ func (c *Controller) Tick(now time.Time) bool {
 			}
 		}
 	}
-	c.lastTick = now
-	expired := c.remaining <= 0
+	if now.After(c.lastTick) {
+		c.lastTick = now
+	}
+	expired, changed = c.remaining <= 0, c.remaining != remaining
 	c.mu.Unlock()
 	if renewID != "" && fn != nil {
 		fn(renewID)
 	}
-	return expired
+	return expired, changed
 }
 
 // Close marks the controller closed so subsequent ticks terminate the Cue.

@@ -480,7 +480,7 @@ def stage(args):
                 )
             linker += f" -X github.com/egoist/mygo.packageUpdateFeed=https://release.uniclipboard.app/v1/desktop/stable.json -X github.com/egoist/mygo.packageUpdateKey={update_key} -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.PublicKey={update_key}"
         if os_name == "windows":
-            linker += " -H windowsgui"
+            linker += " -H windowsgui -s -w"
         env = dict(os.environ, GOOS=os_name, GOARCH=arch)
         if os_name != "darwin":
             env["CGO_ENABLED"] = "0"

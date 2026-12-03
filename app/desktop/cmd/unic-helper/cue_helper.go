@@ -63,10 +63,8 @@ func (c *cueCoordinator) onCueUpdated(cueID string) {
 		return
 	}
 
-	// Register ephemeral shortcut strictly while Cue is active.
-	c.registerShortcut(cueID, cfg.Shortcut, time.Duration(cfg.DurationOrDefault())*time.Millisecond+35*time.Second)
-
-	// Spawn or refresh unic-desktop --role cue asynchronously.
+	// Spawn or refresh unic-desktop --role cue immediately without waiting on
+	// global shortcut registration (which may hit a slow/unavailable portal on Wayland).
 	go func() {
 		ctx, cancel := context.WithTimeout(c.r.ctx, 10*time.Second)
 		defer cancel()
@@ -80,6 +78,9 @@ func (c *cueCoordinator) onCueUpdated(cueID string) {
 			}
 		}
 	}()
+
+	// Register ephemeral shortcut asynchronously strictly while Cue is active.
+	go c.registerShortcut(cueID, cfg.Shortcut, time.Duration(cfg.DurationOrDefault())*time.Millisecond+35*time.Second)
 }
 
 func (c *cueCoordinator) onCueCleared(cueID string) {
@@ -89,12 +90,12 @@ func (c *cueCoordinator) onCueCleared(cueID string) {
 	if !match {
 		return
 	}
-	c.unregisterShortcut()
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer cancel()
 		_ = desktopprocess.Call(ctx, c.r.dir, desktopprocess.Cue, "clear", nil, nil)
 	}()
+	go c.unregisterShortcut()
 }
 
 func (c *cueCoordinator) registerShortcut(cueID, shortcut string, maxHold time.Duration) {

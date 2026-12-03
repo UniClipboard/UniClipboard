@@ -10,17 +10,18 @@ import (
 // Controller owns the ephemeral Action Cue state machine: countdown, hover
 // pause with bounded keepalive notification, and in-place slot refresh.
 type Controller struct {
-	mu           sync.Mutex
-	slot         *api.CueSlot
-	total        time.Duration
-	remaining    time.Duration
-	lastTick     time.Time
-	hovered      bool
-	keepAliveFor string
-	pulseSeq     int
-	shortcut     string
-	closed       bool
-	onKeepAlive  func(cueID string)
+	mu            sync.Mutex
+	slot          *api.CueSlot
+	total         time.Duration
+	remaining     time.Duration
+	lastTick      time.Time
+	hovered       bool
+	keepAliveFor  string
+	lastKeepAlive time.Time
+	pulseSeq      int
+	shortcut      string
+	closed        bool
+	onKeepAlive   func(cueID string)
 }
 
 // PillState is a thread-safe render snapshot for the Floating Pill UI.
@@ -95,6 +96,7 @@ func (c *Controller) SetHovered(hovered bool, now time.Time) {
 	var notifyID string
 	if hovered && c.slot != nil && c.keepAliveFor != c.slot.CueID && c.onKeepAlive != nil {
 		c.keepAliveFor = c.slot.CueID
+		c.lastKeepAlive = now
 		notifyID = c.slot.CueID
 	}
 	fn := c.onKeepAlive
@@ -106,14 +108,30 @@ func (c *Controller) SetHovered(hovered bool, now time.Time) {
 }
 
 // Tick advances the countdown when not hovered and reports whether the Cue
-// has expired or been closed.
+// has expired or been closed. While hovered, it periodically renews the
+// bounded keepalive with unicd (capped at 30s by unicd).
 func (c *Controller) Tick(now time.Time) bool {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed || c.slot == nil {
+		c.mu.Unlock()
 		return true
 	}
-	if !c.hovered && !c.lastTick.IsZero() && !now.IsZero() {
+	var renewID string
+	var fn func(string)
+	if c.hovered {
+		if c.onKeepAlive != nil && !now.IsZero() {
+			interval := c.total / 2
+			if interval < 500*time.Millisecond {
+				interval = 500 * time.Millisecond
+			}
+			if c.lastKeepAlive.IsZero() || now.Sub(c.lastKeepAlive) >= interval {
+				c.keepAliveFor = c.slot.CueID
+				c.lastKeepAlive = now
+				renewID = c.slot.CueID
+				fn = c.onKeepAlive
+			}
+		}
+	} else if !c.lastTick.IsZero() && !now.IsZero() {
 		if dt := now.Sub(c.lastTick); dt > 0 {
 			c.remaining -= dt
 			if c.remaining < 0 {
@@ -122,7 +140,12 @@ func (c *Controller) Tick(now time.Time) bool {
 		}
 	}
 	c.lastTick = now
-	return c.remaining <= 0
+	expired := c.remaining <= 0
+	c.mu.Unlock()
+	if renewID != "" && fn != nil {
+		fn(renewID)
+	}
+	return expired
 }
 
 // Close marks the controller closed so subsequent ticks terminate the Cue.

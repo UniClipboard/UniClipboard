@@ -52,12 +52,18 @@ func (n *Node) onCueMatch(m engine.CueMatch) {
 	now := time.Now()
 	actions := make([]api.CueActionItem, 0, len(m.Actions))
 	for _, a := range m.Actions {
+		if !cfg.PluginEnabled(string(a.PluginID)) {
+			continue
+		}
 		actions = append(actions, api.CueActionItem{
 			Key:      a.Key,
 			PluginID: string(a.PluginID),
 			Title:    a.Title,
 			Icon:     a.Icon,
 		})
+	}
+	if len(actions) == 0 {
+		return
 	}
 	slot := &api.CueSlot{
 		CueID:       randomID(),

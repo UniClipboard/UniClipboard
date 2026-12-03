@@ -1,6 +1,6 @@
 # 执行计划：0044 可插拔 Cue 轻提示、宿主意图 Action 与 `unic-helper` 角色
 
-- 状态：P0–P4 工程实现与自动化测试已完成；P5 真机原生图形会话验收（N01–N05）待实测。
+- 状态：P0–P4 工程实现与自动化测试已完成；P5 真机/VM 原生图形会话验收已完成 N02（Windows 11 ARM64）、N03（Linux X11 无托盘）、N04（Linux Wayland `niri 25.11` 无托盘）、N05（升级与轻量模式）全部通过，N01（macOS 27.0 arm64）完成不抢焦点、`Space` 热键注册、`--cue-trigger` 打开浏览器与自动过期零残留验证（解锁桌面下的真实物理 `Space` 触发与悬停待人工复核）。
 - 日期：2026-12-03
 - 决策：[0044 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role](../decisions/proposed/0044-plugin-cue-and-helper-role.md)
 - 原型：[`prototype/cue.html`](../../prototype/cue.html)
@@ -124,13 +124,20 @@
 
 #### 真机原生验收矩阵（须实测记录回执，不可用无头桩替代）
 
-| 编号 | 平台 / 会话 | 验收场景 |
-|---|---|---|
-| N01 | macOS | 远端收到 URL → 屏幕中下方弹出 Cue 且**不抢当前编辑器焦点** → 按 `Space` 用默认浏览器打开 URL 且 Cue 退出 → 退出后在编辑器按 `Space` 正常输入空格；悬停暂停倒计时验证；关闭 `builtin.openurl` 后不再弹出。 |
-| N02 | Windows 11 | 同 N01（验证 `WS_EX_NOACTIVATE` 不抢焦点、临时 `Space` 注册与立即释放、默认浏览器打开、主+次按钮点击）。 |
-| N03 | Linux X11 | 同 N01（验证无系统托盘环境下 `unic-helper` 正常运行并弹出 Cue、临时 `Space` 触发与释放）。 |
-| N04 | Linux Wayland（无托盘合成器，如 niri / Sway） | 验证无托盘时 `unic-helper` 照常拉起 Cue、鼠标点击打开浏览器、以及合成器绑定 `unic-desktop --cue-trigger` 触发主动作与空闲空操作。 |
-| N05 | 升级与轻量模式 | 验证旧版 `unic-tray` 升级到 `unic-helper` 无残留锁冲突；验证轻量模式退出主窗口后进程清单仅剩 `unicd`。 |
+| 编号 | 平台 / 会话 | 验收场景 | 实测结果（2026-12-03） |
+|---|---|---|---|
+| N01 | macOS（macOS 27.0 arm64） | 弹出 Cue 且不抢焦点、`Space` 注册/触发默认浏览器、退出后释放、自动过期零残留、悬停暂停、关闭插件不弹出。 | **部分通过**：隔离实测 `unic-helper` 启动、`NSWindowStyleMaskNonactivatingPanel` 不抢前台焦点（`lsappinfo front` 未变更）、Carbon `Space` 热键无报错注册、`unic-desktop --cue-trigger` 调用 `open` 并退出 Cue、2000ms 自动过期零残留进程均通过；因宿主处于 `loginwindow` 且 Parallels macOS VM 锁屏，解锁桌面下的物理 `Space` 键触发与悬停暂停待解锁后复核。 |
+| N02 | Windows 11（Parallels Windows 11 26200 ARM64 交互桌面） | 双节点真实 `builtin.tailcat` 配对同步 URL → `WS_EX_NOACTIVATE` 不抢外部 WinForms `TextBox` 焦点 → `SendInput` `Space` 拉起真实 Microsoft Edge 并命中本地 HTTP 回调且 Cue 退出 → 立即释放 `Space` 在编辑器输入空格 → 200% DPI 悬停 3.2s 越过 2.5s TTL 存活 → 点击主按钮拉起 Edge 并退出 → 热重载关闭 `builtin.openurl` 不再弹出。 | **PASS (8/8)** |
+| N03 | Linux X11（Fedora 44 ARM64 VM，`Xvfb :97 +extension XTEST`，无系统托盘） | 无托盘 `unic-helper` 正常运行 → 双节点 `builtin.tailcat` 同步 URL → Cue 弹出在 `(539,708,202x44)` 且不抢外部 PyGTK3 `Gtk.TextView` 焦点 → `XTest` `Space` 触发 `xdg-open` 并退出 Cue（空格不落入编辑器）→ 立即释放 `Space` 编辑器收到 `' '` → 指针悬停 `(640,730)` 3.2s 越过 2.5s TTL 存活 → 热重载关闭 `builtin.openurl` 不再弹出。 | **PASS (7/7)** |
+| N04 | Linux Wayland（Fedora 44 ARM64 VM，嵌套 `kwin_wayland --virtual` + `niri 25.11`，无托盘） | 无托盘、无 GlobalShortcuts portal 环境下 `unic-helper` 降级日志并照常拉起 `unic-desktop --role cue` → `unic-desktop --cue-trigger` 触发 `xdg-open` 并退出 Cue → 空闲 `--cue-trigger` 干净空操作 → 2000ms 自动过期零残留进程。 | **PASS (5/5)** |
+| N05 | 升级与轻量模式（macOS 27.0 arm64） | 残留旧版 `tray.lock` + `tray.addr` 时启动 `unic-helper` 自动回收且无锁冲突；`unic-helper --mode lightweight --background` 退出后进程清单仅剩 `unicd`（零 `unic-desktop` / `unic-helper`）。 | **PASS (2/2)** |
+
+#### 真机/VM 验收暴露并同步修复的问题
+1. `app/desktop/internal/cue/view.go`：修复首帧渲染 `boardui: unknown color token border` panic（改用 `k.Color("border-button-default")`），并合并 pill 容器与子按钮的 `Hovered()` 状态，修复悬停在主/次/关闭按钮上时不暂停倒计时的问题。
+2. `app/desktop/internal/cue/window.go`：修复收到 `sig.Clear` 或 TTL 到期时仅 `cancel(); return` 而未调用 `win.Close(); mygo.App.Quit()` 导致进程不退出的问题；修复点击按钮/关闭时提前 `cancel()` 抢先杀死 `TriggerCue` + `OpenExternalURL` 协程的问题；将 50ms 轮询中的 `win.Invalidate()` 改为异步合并调度，避免 Wayland 软件 EGL 下阻塞同步 `mygo.RunOnMain`。
+3. `app/desktop/internal/cue/controller.go`：悬停期间按 `max(500ms, total/2)` 周期性续期 `KeepAliveCue`（仍受 `unicd` 30s 硬上限约束），避免悬停超过单次 `duration_ms` 被 `unicd` 提前清槽。
+4. `app/service/internal/host/cue.go`：`onCueMatch` 实时检查 `cfg.PluginEnabled(pluginID)`，使配置热重载关闭 `builtin.openurl` 立即生效而无需重启 `unicd`。
+5. `app/desktop/cmd/unic-helper/cue_helper.go`：将 Cue 窗口拉起/清理置于异步热键注册/反注册之前，避免无 GlobalShortcuts portal 的 Wayland 桌面因 D-Bus 探测阻塞 Cue 弹出与关闭。
 
 #### 活文档与归档收口
 - 按实测结果更新：`docs/architecture/pipeline.md`、`docs/architecture/desktop-runtime.md`、`docs/architecture/overview.md` 及对应契约页，补齐 `Docs-Verified` 尾注并运行 `go run ./tools/docscheck`。

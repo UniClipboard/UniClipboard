@@ -27,6 +27,7 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 	primary := slot.Actions[0]
 
 	k.UiRoot(c, func() {
+		childHovered := false
 		pill := ui.Row(c.Key("cue-pill")).
 			Height(44).
 			Padding(5, 6, 5, 6).
@@ -34,18 +35,22 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 			AlignItems(ui.Center).
 			Radius(22).
 			Background(k.CardSurface()).
-			Border(1, k.Color("border")).
+			Border(1, k.Color("border-button-default")).
 			Children(func() {
 				// Primary Accent button + inline shortcut badge
 				primaryLabel := primary.Title
 				if state.Shortcut != "" {
 					primaryLabel = fmt.Sprintf("%s  %s", primary.Title, state.Shortcut)
 				}
-				if k.Button(c.Key("cue-primary-"+primary.Key), primaryLabel, desktopkit.ButtonProps{
+				primaryBtn := k.Button(c.Key("cue-primary-"+primary.Key), primaryLabel, desktopkit.ButtonProps{
 					Variant: desktopkit.Primary,
 					Size:    desktopkit.SizeSmall,
 					Icon:    desktopkit.IconName(primary.Icon),
-				}).Clicked() && cb.OnTrigger != nil {
+				})
+				if primaryBtn.Hovered() {
+					childHovered = true
+				}
+				if primaryBtn.Clicked() && cb.OnTrigger != nil {
 					cb.OnTrigger(slot.CueID, primary.Key)
 				}
 
@@ -59,27 +64,35 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 					}
 					for _, act := range slot.Actions[1:limit] {
 						act := act
-						if k.Button(c.Key("cue-sec-"+act.Key), act.Title, desktopkit.ButtonProps{
+						secBtn := k.Button(c.Key("cue-sec-"+act.Key), act.Title, desktopkit.ButtonProps{
 							Variant: desktopkit.Subtle,
 							Size:    desktopkit.SizeSmall,
 							Icon:    desktopkit.IconName(act.Icon),
-						}).Clicked() && cb.OnTrigger != nil {
+						})
+						if secBtn.Hovered() {
+							childHovered = true
+						}
+						if secBtn.Clicked() && cb.OnTrigger != nil {
 							cb.OnTrigger(slot.CueID, act.Key)
 						}
 					}
 				}
 
 				// Circular close button
-				if k.Button(c.Key("cue-dismiss"), "×", desktopkit.ButtonProps{
+				dismissBtn := k.Button(c.Key("cue-dismiss"), "×", desktopkit.ButtonProps{
 					Variant: desktopkit.Subtle,
 					Size:    desktopkit.SizeSmall,
-				}).Clicked() && cb.OnDismiss != nil {
+				})
+				if dismissBtn.Hovered() {
+					childHovered = true
+				}
+				if dismissBtn.Clicked() && cb.OnDismiss != nil {
 					cb.OnDismiss(slot.CueID)
 				}
 			})
 
 		if cb.OnHover != nil {
-			cb.OnHover(pill.Hovered())
+			cb.OnHover(pill.Hovered() || childHovered)
 		}
 	})
 }

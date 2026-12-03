@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -46,10 +47,22 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 	mygo.App.OnWindowAllClosed(func() { cancel(); mygo.App.Quit() })
 
 	var win *mygo.Window
+	var acting atomic.Bool
+
+	quitWindow := func() {
+		mygo.RunOnMain(func() {
+			if win != nil {
+				win.Close()
+			}
+			mygo.App.Quit()
+		})
+	}
 
 	trigger := func(cueID, actionKey string) {
+		if !acting.CompareAndSwap(false, true) {
+			return
+		}
 		ctrl.Close()
-		cancel()
 		go func() {
 			tctx, tcancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer tcancel()
@@ -63,28 +76,22 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 			if err == nil && res.Triggered && res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == "open_url" {
 				_ = OpenExternalURL(res.Result.Effect.URL)
 			}
-			mygo.RunOnMain(func() {
-				if win != nil {
-					win.Close()
-				}
-				mygo.App.Quit()
-			})
+			cancel()
+			quitWindow()
 		}()
 	}
 
 	dismiss := func(cueID string) {
+		if !acting.CompareAndSwap(false, true) {
+			return
+		}
 		ctrl.Close()
-		cancel()
 		go func() {
 			dctx, dcancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer dcancel()
 			_ = client.DismissCue(dctx, cueID)
-			mygo.RunOnMain(func() {
-				if win != nil {
-					win.Close()
-				}
-				mygo.App.Quit()
-			})
+			cancel()
+			quitWindow()
 		}()
 	}
 
@@ -122,23 +129,23 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 		win.ShowInactive()
 
 		// Countdown ticker + IPC signal watcher.
+		var invalidatePending atomic.Bool
 		go func() {
 			ticker := time.NewTicker(50 * time.Millisecond)
 			defer ticker.Stop()
 			for {
 				select {
 				case <-ctx.Done():
-					mygo.RunOnMain(func() {
-						if win != nil {
-							win.Close()
-						}
-						mygo.App.Quit()
-					})
+					quitWindow()
 					return
 				case sig, ok := <-signals:
 					if !ok || sig.Clear {
+						if acting.Load() {
+							continue
+						}
 						ctrl.Close()
 						cancel()
+						quitWindow()
 						return
 					}
 					if sig.Refresh {
@@ -148,10 +155,11 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 						if err != nil || st.Slot == nil {
 							ctrl.Close()
 							cancel()
+							quitWindow()
 							return
 						}
 						ctrl.Update(*st.Slot, time.Now())
-						mygo.RunOnMain(func() {
+						go mygo.RunOnMain(func() {
 							if win != nil {
 								nextW := EstimatePillWidth(ctrl.Snapshot())
 								nx, ny := bottomCenterPosition(nextW, pillH)
@@ -161,16 +169,25 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 						})
 					}
 				case now := <-ticker.C:
+					if acting.Load() {
+						continue
+					}
 					if ctrl.Tick(now) {
 						ctrl.Close()
 						cancel()
+						quitWindow()
 						return
 					}
-					mygo.RunOnMain(func() {
-						if win != nil {
-							win.Invalidate()
-						}
-					})
+					if invalidatePending.CompareAndSwap(false, true) {
+						go func() {
+							defer invalidatePending.Store(false)
+							mygo.RunOnMain(func() {
+								if win != nil {
+									win.Invalidate()
+								}
+							})
+						}()
+					}
 				}
 			}
 		}()

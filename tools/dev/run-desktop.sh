@@ -89,6 +89,7 @@ fi
 
 export UNIC_HOME="$home"
 export UNIC_SOCK="$socket"
+export UNIC_DEV_CUE=1
 mkdir -p "$home" "$runtime"
 
 # Process matching keeps one session tied to this checkout; without it the

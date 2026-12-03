@@ -97,3 +97,37 @@ func TestCueHTTPRoutes(t *testing.T) {
 		t.Fatalf("dismiss status=%d dismissed=%q", rec.Code, fb.dismissed)
 	}
 }
+
+func (f *fakeCueBackend) DevTriggerCue(_ context.Context, text string, actions []api.CueActionItem) (api.CueState, error) {
+	if len(actions) == 0 {
+		actions = []api.CueActionItem{{Key: "builtin.open/url", PluginID: "builtin.open", Title: "打开网页", Icon: "globe"}}
+	}
+	f.slot = &api.CueSlot{
+		CueID:       "dev-cue-1",
+		HistoryID:   "hist-dev",
+		Actions:     actions,
+		ExpiresAtMs: 9999999999999,
+	}
+	return api.CueState{Slot: f.slot}, nil
+}
+
+func TestDevCueRouteGated(t *testing.T) {
+	fb := &fakeCueBackend{fake: &fake{}}
+
+	t.Setenv("UNIC_DEV_CUE", "")
+	hOff := Handler(fb, nil)
+	if rec := do(t, hOff, "POST", "/v1/dev/cue", `{"text":"https://example.com"}`); rec.Code != 404 {
+		t.Fatalf("expected 404 when UNIC_DEV_CUE is unset, got %d", rec.Code)
+	}
+
+	t.Setenv("UNIC_DEV_CUE", "1")
+	hOn := Handler(fb, nil)
+	rec := do(t, hOn, "POST", "/v1/dev/cue", `{"text":"https://example.com"}`)
+	if rec.Code != 200 {
+		t.Fatalf("expected 200 when UNIC_DEV_CUE=1, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	var st api.CueState
+	if err := json.Unmarshal(rec.Body.Bytes(), &st); err != nil || st.Slot == nil || st.Slot.CueID != "dev-cue-1" {
+		t.Fatalf("unexpected dev cue response: %s", rec.Body.String())
+	}
+}

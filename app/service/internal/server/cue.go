@@ -1,12 +1,18 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
+
+type devCueBackend interface {
+	DevTriggerCue(ctx context.Context, text string, actions []api.CueActionItem) (api.CueState, error)
+}
 
 func cueRoutes(mux *http.ServeMux, b api.Backend) {
 	c, ok := b.(api.CueBackend)
@@ -55,4 +61,26 @@ func cueRoutes(mux *http.ServeMux, b api.Backend) {
 		}
 		reply(w, 200, res)
 	})
+	if os.Getenv("UNIC_DEV_CUE") == "1" {
+		if dc, ok := b.(devCueBackend); ok {
+			mux.HandleFunc("POST /v1/dev/cue", func(w http.ResponseWriter, r *http.Request) {
+				var req struct {
+					Text    string              `json:"text"`
+					Actions []api.CueActionItem `json:"actions"`
+				}
+				d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8<<10))
+				d.DisallowUnknownFields()
+				if err := d.Decode(&req); err != nil && err != io.EOF {
+					fail(w, 400, &api.Error{Message: "invalid dev cue request", Reason: "invalid_argument"})
+					return
+				}
+				state, err := dc.DevTriggerCue(r.Context(), req.Text, req.Actions)
+				if err != nil {
+					fail(w, 500, err)
+					return
+				}
+				reply(w, 200, state)
+			})
+		}
+	}
 }

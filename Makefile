@@ -11,6 +11,11 @@ run-desktop:
 	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop ./app/desktop/cmd/unic-helper
 	@bash tools/dev/run-desktop.sh
 
+# Trigger a Cue on the running `make run-desktop` session (CUE=url|app|multi|<text>).
+.PHONY: trigger-cue
+trigger-cue:
+	@bash tools/dev/trigger-cue.sh "$(CUE)"
+
 # Keep the independent tray in a separate, manifest-bound development build.
 .PHONY: build-desktop-tray-slice
 build-desktop-tray-slice:

@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -248,4 +249,53 @@ func (n *Node) TriggerCue(ctx context.Context, req api.CueTriggerRequest) (api.C
 		return api.CueTriggerResponse{}, err
 	}
 	return api.CueTriggerResponse{Triggered: true, Result: &out}, nil
+}
+
+// DevTriggerCue synthesizes a Cue slot for local development (gated by UNIC_DEV_CUE=1).
+// It commits text into history so clicking or pressing Space executes the real Action.
+func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueActionItem) (api.CueState, error) {
+	if text == "" {
+		text = "https://uniclipboard.app"
+	}
+	h, err := n.e.ImportContent(ctx, engine.ContentInput{
+		Representations: []engine.RepresentationInput{{
+			MIME:   engine.MimeText,
+			Reader: strings.NewReader(text),
+			Size:   int64(len(text)),
+		}},
+	})
+	if err != nil {
+		return api.CueState{}, err
+	}
+	sub, err := n.e.CommitContent(ctx, engine.CommitRequest{
+		RequestID: engine.RequestID("dev-cue-" + randomID()),
+		LeaseID:   h.LeaseID,
+	})
+	if err != nil {
+		return api.CueState{}, err
+	}
+	var matched []engine.CueAction
+	if len(custom) > 0 {
+		for _, a := range custom {
+			matched = append(matched, engine.CueAction{
+				Key:      a.Key,
+				PluginID: engine.PluginID(a.PluginID),
+				Title:    a.Title,
+				Icon:     a.Icon,
+			})
+		}
+	} else {
+		item, gerr := n.e.GetItem(ctx, sub.HistoryID)
+		if gerr == nil {
+			matched = n.e.MatchCueActions("remote_device", "text", item.Tags)
+		}
+	}
+	if len(matched) == 0 {
+		return api.CueState{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "no cue actions matched"}
+	}
+	n.onCueMatch(engine.CueMatch{
+		HistoryID: sub.HistoryID,
+		Actions:   matched,
+	})
+	return n.Cue(ctx)
 }

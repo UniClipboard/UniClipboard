@@ -78,7 +78,10 @@ process 参数包含 event、generation、Item 快照和 Policy 快照；正文�
 
 patch 不含正文字段：processor 不能改写内容，出现 text 或 origin 等未知字段整份拒绝。字符串/标签限制按 UTF-8 字节校验，不仅按 Schema 的字符数。
 
-plugin.run_action 参数为 action_id、generation 和只读 Item 快照（text/plain 通过 process_text 流提供，与 process 相同）；成功结果为同一 generation 加 `text` 流描述，purpose 为 action_text，由插件经反向 stream.open 声明，parent_request_id 指向 run_action 根请求。Engine 校验 UTF-8、非空、64 MiB 硬上限及用户限制后才创建新条目，字节在根请求结束前不进入历史；未返回文本、重复返回或流未 END 视为失败。action 没有 Policy，也不能返回标签。Go 默认期限 10 秒，超时先取消再终止，规则同 process。
+plugin.run_action 参数为 action_id、generation 和只读 Item 快照（text/plain 通过 process_text 流提供，与 process 相同）；成功结果包含同一 generation，以及按 Action 声明 `effect` 对应的唯一载荷：
+- `commit_text`（默认）：`text` 流描述（purpose 为 `action_text`，由插件经反向 `stream.open` 声明，`parent_request_id` 指向 `run_action` 根请求）。Engine 校验 UTF-8、非空、64 MiB 硬上限及用户限制后才创建新条目，字节在根请求结束前不进入历史；未返回文本、重复返回或流未 END 视为失败。
+- `open_url`：`effect: "open_url"` 与 `url` 字符串（不打开 `action_text` 流，不得同时携带 `text` 流描述）。Engine 校验 UTF-8、非空、长度 ≤ 8 KiB、无控制字符/空白及严格 `http://`/`https://` + 非空 host；不创建历史条目，不记录 URL 日志。
+省略 `effect` 等价于 `commit_text`，保持旧插件向后兼容。action 没有 Policy，也不能返回标签。Go 默认期限 10 秒，超时先取消再终止，规则同 process。
 
 generation 来自 Engine 本次回调，每次重试/热替换重新分配；请求会话、generation、插件实例代次、父提交代次全部匹配才原子采纳全部变更。某个字段无效、流未完成、过期、取消、panic 或方法失败则整份 patch 回滚，后续 continue/block_sync 按插件契约处理。
 
@@ -137,11 +140,13 @@ Action completion, cancellation and session shutdown. Mid-stream source failure
 closes the session; it cannot produce a successful Action result.
 
 Handshake Action declarations require non-empty unique `placements` from
-`{history.item_menu, history.toolbar, quick_panel}`, non-empty unique
-`post_actions` from `{copy, notify, present, select, none}` (`none` exclusive),
-and include optional integer `timeout_ms` in 0..300000. Zero means 10 seconds.
+`{history.item_menu, history.toolbar, quick_panel, cue}`, optional `icon` (bundled glyph name),
+optional `effect` (`commit_text` default or `open_url`), optional `cue` (`{origins, required_tags?, priority?}`,
+required iff `placements` contains `cue`), `post_actions` from `{copy, notify, present, select, none}`
+(`none` exclusive; required for `commit_text`, optional defaulting to `["none"]` and restricted to `none`/`notify` for `open_url`),
+and optional integer `timeout_ms` in 0..300000. Zero means 10 seconds.
 The selected Action deadline also bounds the Engine and proxy. General RPC
-maximum request duration remains 300000ms.
+maximum request duration remains 300000ms. Omitting `icon`, `effect`, and `cue` preserves backward compatibility.
 
 ### Early release of an Action source part
 

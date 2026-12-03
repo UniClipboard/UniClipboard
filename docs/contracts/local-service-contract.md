@@ -668,3 +668,18 @@ revision-checked update and removal routes. Channel IDs carry no device trust.
 Missing or expired history items return HTTP 404 (`not_found`). Asset reads share the existing local content stream pool and never expose filesystem paths. Annotation payloads and asset bytes never enter service logs, events, or telemetry.
 
 External Go plugins declaring only `enricher` (or `action` + `enricher`) also report `live_start: true` and support runtime `POST /v1/plugins/{id}/start` and live marketplace updates without restarting the service.
+
+## Action Cue slot
+
+`unicd` owns the single in-memory Action Cue slot while remaining strictly headless (never spawning GUI processes or opening URLs). Request bodies reject unknown fields and trailing JSON.
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/cue` | None | `{slot?: CueSlot}` (`slot` omitted when none/expired) |
+| `POST /v1/cue/{cue_id}/dismiss` | Empty | `{ok:true}` (idempotent no-op if already cleared or superseded) |
+| `POST /v1/cue/trigger` | `{cue_id?, action_key?, request_id}` (≤ 4 KiB) | `{triggered: bool, result?: ActionResult}` |
+
+- `CueSlot` carries `{cue_id, history_id, actions: [{key, plugin_id, title, icon?}], expires_at_ms}` (1..3 actions; `actions[0]` is primary). Neither `CueSlot` nor `/v1/events` (`cue.updated`, `cue.cleared`) carries clipboard text, URLs, or file paths.
+- When `desktop.cue.enabled` is false, `unicd` does not publish Cue slots. Otherwise a matching persisted commit atomically replaces the active slot with TTL = `desktop.cue.duration_ms` (default 5000, range 2000..15000) and broadcasts `cue.updated`.
+- Expiry, dismissal, or trigger consumption clears the slot and broadcasts `cue.cleared`.
+- `POST /v1/cue/trigger` atomically consumes the slot before executing `RunAction`, ensuring concurrent click and shortcut triggers execute at most once. When `cue_id` is supplied it must match the active slot; when omitted it targets the active slot and returns `{triggered: false}` if none is active. When `action_key` is omitted it selects `actions[0]`. Any validated `open_url` intent is returned only in the synchronous response's `result.effect.url` and executed by the graphical-session Desktop caller.

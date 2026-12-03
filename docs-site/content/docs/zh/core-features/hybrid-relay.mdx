@@ -213,7 +213,13 @@ relay.example.com {
 }
 ```
 
-**验证与旧版本兼容性**：`/healthz` 只验证服务存活，不能证明 WebSocket 已连通。请用支持 WebSocket 的客户端通过公网反代完成一次中转接收测试。仅支持 WebSocket 的中转服务会对旧客户端的 SSE 订阅返回 `426 Upgrade Required`，旧客户端因此收不到实时信箱通知；启动时的 HTTP 信箱查询仍是独立请求，P2P 直连不受此协议变更影响。自部署升级前，请确认需要使用中转的客户端已支持 WebSocket。
+**验证与旧版本兼容性**：`/healthz` 只验证服务存活，不能证明 WebSocket 已连通。请用支持 WebSocket 的客户端通过公网反代完成一次中转接收测试。仅支持 WebSocket 的中转服务会对旧客户端的 SSE 订阅返回 `426 Upgrade Required`，旧客户端因此收不到实时信箱通知；启动时的 HTTP 信箱查询仍是独立请求，P2P 直连不受此协议变更影响。下表是按发布标签核对的示例，不是最低版本清单。自部署中转切到仅支持 WebSocket 前，请先核对各设备实际安装的构建，并协调客户端和中转服务的升级。
+
+| 平台 | Stable 示例：SSE | Alpha 示例：WebSocket |
+| --- | --- | --- |
+| 桌面端 | [2.1.0 build 9](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.1.0-build.9/internal/relayclient/client.go#L1486) | [2.2.0 build 1](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.1/internal/relayclient/client.go#L1549) |
+| Android | [3.0.1 build 215](https://github.com/UniClipboard/UniClipboard/blob/android/v3.0.1-build.215/internal/relayclient/client.go#L1430) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/android/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
+| iOS | [3.0.0 build 217](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.0.0-build.217/internal/relayclient/client.go#L1486) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
 
 ## 自部署方案二：Cloudflare Workers + Durable Objects 一键部署
 

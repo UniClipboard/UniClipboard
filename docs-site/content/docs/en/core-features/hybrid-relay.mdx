@@ -213,7 +213,13 @@ relay.example.com {
 }
 ```
 
-**Verification and older clients**: `/healthz` checks service health, not WebSocket connectivity. Verify a relayed receive through the public proxy with a WebSocket-capable client. A WebSocket-only relay returns `426 Upgrade Required` to older SSE clients, so those clients no longer get live mailbox notifications. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by this protocol change. Before upgrading a self-hosted relay, make sure the clients that rely on it support WebSocket.
+**Verification and older clients**: `/healthz` checks service health, not WebSocket connectivity. Verify a relayed receive through the public proxy with a WebSocket-capable client. A WebSocket-only relay returns `426 Upgrade Required` to older SSE clients, so those clients no longer get live mailbox notifications. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by this protocol change. The table shows examples verified against the tagged client source, not a minimum-version list. Before switching a self-hosted relay to WebSocket-only, check the installed builds on every device that relies on it, and coordinate client and relay upgrades.
+
+| Platform | Stable example: SSE | Alpha example: WebSocket |
+| --- | --- | --- |
+| Desktop | [2.1.0 build 9](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.1.0-build.9/internal/relayclient/client.go#L1486) | [2.2.0 build 1](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.1/internal/relayclient/client.go#L1549) |
+| Android | [3.0.1 build 215](https://github.com/UniClipboard/UniClipboard/blob/android/v3.0.1-build.215/internal/relayclient/client.go#L1430) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/android/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
+| iOS | [3.0.0 build 217](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.0.0-build.217/internal/relayclient/client.go#L1486) | [3.2.0 build 220](https://github.com/UniClipboard/UniClipboard/blob/ios/v3.2.0-build.220/internal/relayclient/client.go#L1549) |
 
 ## Option 2: One-Click Deploy on Cloudflare Workers + Durable Objects
 

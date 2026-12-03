@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"syscall"
+	"unsafe"
 
 	winio "github.com/tailscale/go-winio"
 	"golang.org/x/sys/windows"
@@ -96,7 +97,7 @@ func statFileStamp(path string) (fileStamp, bool) {
 	if err != nil {
 		return fileStamp{}, false
 	}
-	handle, err := windows.CreateFile(name, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	handle, err := windows.CreateFile(name, windows.FILE_READ_ATTRIBUTES, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
 	if err != nil {
 		return fileStamp{}, false
 	}
@@ -113,12 +114,20 @@ func handleFileStamp(handle windows.Handle) (fileStamp, bool) {
 	if err := windows.GetFileInformationByHandle(handle, &info); err != nil {
 		return fileStamp{}, false
 	}
+	var basic struct {
+		CreationTime, LastAccessTime, LastWriteTime, ChangeTime int64
+		FileAttributes                                          uint32
+		_                                                       uint32
+	}
+	if err := windows.GetFileInformationByHandleEx(handle, windows.FileBasicInfo, (*byte)(unsafe.Pointer(&basic)), uint32(unsafe.Sizeof(basic))); err != nil {
+		return fileStamp{}, false
+	}
 	return fileStamp{
-		dev:       uint64(info.VolumeSerialNumber),
-		ino:       (uint64(info.FileIndexHigh) << 32) | uint64(info.FileIndexLow),
-		size:      int64((uint64(info.FileSizeHigh) << 32) | uint64(info.FileSizeLow)),
-		mtimeSec:  int64(info.LastWriteTime.HighDateTime),
-		mtimeNsec: int64(info.LastWriteTime.LowDateTime),
+		dev:      uint64(info.VolumeSerialNumber),
+		ino:      (uint64(info.FileIndexHigh) << 32) | uint64(info.FileIndexLow),
+		size:     int64((uint64(info.FileSizeHigh) << 32) | uint64(info.FileSizeLow)),
+		mtimeSec: basic.LastWriteTime,
+		ctimeSec: basic.ChangeTime,
 	}, true
 }
 

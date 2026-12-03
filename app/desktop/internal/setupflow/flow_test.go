@@ -135,6 +135,7 @@ func TestDismissedAnnouncementsPersistence(t *testing.T) {
 	if !slices.Equal(reopened.State().DismissedAnnouncements, []string{"notice-1", "notice-2"}) {
 		t.Fatalf("dismissed=%v want [notice-1 notice-2]", reopened.State().DismissedAnnouncements)
 	}
+	const maxDismissedAnnouncements = 200
 	for i := 0; i < maxDismissedAnnouncements+25; i++ {
 		if err := reopened.DismissAnnouncement(fmt.Sprintf("bulk-%d", i)); err != nil {
 			t.Fatal(err)

@@ -117,7 +117,7 @@ jobs:
       matrix:
         include:
           - platform: ios
-            runner: macos-26
+            runner: xcode-27
           - platform: android
             runner: ubuntu-latest
     runs-on: ${{ matrix.runner }}
@@ -141,11 +141,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Select Xcode 26.6
+      - name: Select Xcode 27.2
         if: matrix.platform == 'ios'
         run: |
-          xcode_dir=/Applications/Xcode_26.6.app/Contents/Developer
+          xcode_dir=/Applications/Xcode_27.2.app/Contents/Developer
           DEVELOPER_DIR="$xcode_dir" xcodebuild -version
+          DEVELOPER_DIR="$xcode_dir" xcrun --sdk iphoneos --show-sdk-version
           echo "DEVELOPER_DIR=$xcode_dir" >> "$GITHUB_ENV"
       - name: Set up Android SDK
         if: matrix.platform == 'android'
@@ -191,7 +192,7 @@ jobs:
             -derivedDataPath "$RUNNER_TEMP/unic-ios" ARCHS=arm64 CODE_SIGN_IDENTITY=-
           app="$RUNNER_TEMP/unic-ios/Build/Products/Release-iphonesimulator/UniClipboardUIShell.app"
           codesign --verify --strict "$app"
-          device=$(xcrun simctl create 'UniClipboard CI' com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro com.apple.CoreSimulator.SimRuntime.iOS-26-5)
+          device=$(xcrun simctl create 'UniClipboard CI' com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro com.apple.CoreSimulator.SimRuntime.iOS-27-2)
           xcrun simctl boot "$device"
           xcrun simctl bootstatus "$device" -b
           xcrun simctl spawn "$device" defaults write com.apple.Preferences DidShowContinuousPathIntroduction -bool true || true

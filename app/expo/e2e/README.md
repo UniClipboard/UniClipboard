@@ -86,3 +86,5 @@ automated. No native flow was executed as part of the initial migration.
 CLI options and artifact behavior follow the
 [Maestro CLI reference](https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options)
 and [artifact reference](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts).
+
+For automated smoothness and frame-timing benchmarks (`dumpsys gfxinfo` / Flashlight on Android and `xcrun xctrace` Animation Hitches on iOS), see [perf/README.md](perf/README.md).

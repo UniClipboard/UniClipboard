@@ -1,0 +1,62 @@
+appId: ${APP_ID}
+name: Smoothness benchmark - Tab and detail transitions
+---
+- extendedWaitUntil:
+    visible:
+      id: "history-card-.*"
+    timeout: 15000
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: "history-card-.*"
+          index: 0
+      - extendedWaitUntil:
+          visible:
+            id: detail-back
+          timeout: 10000
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - tapOn:
+          id: detail-back
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "设备|Devices|Устройства|Dispositivos"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: main-tab-Devices
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "设置|Settings|Настройки|Configurações"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: main-tab-Preferences
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - tapOn: "剪贴板|Clipboard|Буфер обмена|Área de transferência"
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn:
+                id: main-tab-Clipboard
+      - waitForAnimationToEnd:
+          timeout: 1500

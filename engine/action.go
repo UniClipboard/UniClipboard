@@ -23,13 +23,47 @@ import (
 
 // ActionInfo describes one action a plugin offers.
 type ActionInfo struct {
-	Key         string   `json:"key"` // plugin ID + "/" + action ID
-	PluginID    PluginID `json:"plugin_id"`
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Accepts     []string `json:"accepts"`      // text, image, files
-	Placements  []string `json:"placements"`   // history.item_menu, history.toolbar, quick_panel
-	PostActions []string `json:"post_actions"` // copy, notify, present, select, none
+	Key         string                `json:"key"` // plugin ID + "/" + action ID
+	PluginID    PluginID              `json:"plugin_id"`
+	ID          string                `json:"id"`
+	Title       string                `json:"title"`
+	Icon        string                `json:"icon,omitempty"`
+	Accepts     []string              `json:"accepts"` // text, image, files
+	Effect      string                `json:"effect,omitempty"`
+	Placements  []string              `json:"placements"`   // history.item_menu, history.toolbar, quick_panel, cue
+	PostActions []string              `json:"post_actions"` // copy, notify, present, select, none
+	Cue         *plugin.ActionCueSpec `json:"cue,omitempty"`
+}
+
+// ActionEffect carries a bounded host-executed intent returned by RunAction
+// (such as "open_url"). It is returned only in the synchronous response to the
+// triggering caller and never written to events, logs, or telemetry.
+type ActionEffect struct {
+	Kind string `json:"kind"`
+	URL  string `json:"url,omitempty"`
+}
+
+func cloneActionEffect(e *ActionEffect) *ActionEffect {
+	if e == nil {
+		return nil
+	}
+	cp := *e
+	return &cp
+}
+
+// CueAction is one content-free matched Cue action metadata entry.
+type CueAction struct {
+	Key      string   `json:"key"`
+	PluginID PluginID `json:"plugin_id"`
+	Title    string   `json:"title"`
+	Icon     string   `json:"icon,omitempty"`
+}
+
+// CueMatch is emitted when a persisted history commit matches enabled Cue
+// actions. It never carries clipboard text, URLs, or file paths.
+type CueMatch struct {
+	HistoryID HistoryID   `json:"history_id"`
+	Actions   []CueAction `json:"actions"`
 }
 
 // RunActionRequest names an action and the history item to run it on. The
@@ -41,10 +75,11 @@ type RunActionRequest struct {
 	HistoryID       HistoryID
 }
 
-// ActionResult is the commit of the new item. HistoryID is always set on
-// success, because action results are always persisted.
+// ActionResult is the commit of the new item (for commit_text) or the validated
+// host intent (for open_url, where HistoryID is empty).
 type ActionResult struct {
 	SubmissionResult
+	Effect *ActionEffect `json:"effect,omitempty"`
 }
 
 // actionTimeout bounds one run; tests shorten it.
@@ -62,17 +97,25 @@ func newActionPlugin(id PluginID) *actionPlugin {
 
 type pipelineAction struct {
 	plugin      *actionPlugin
+	pluginOrder int
 	hostOwned   bool
 	id          string
 	title       string
+	icon        string
 	accepts     []string
+	effect      string
 	placements  []string
 	postActions []string
+	cue         *plugin.ActionCueSpec
 	timeout     time.Duration
 	run         func(context.Context, *actionContext) error
 }
 
 func (a *pipelineAction) key() string { return string(a.plugin.id) + "/" + a.id }
+
+func (a *pipelineAction) effectiveEffect() string {
+	return plugin.EffectiveActionEffect(a.effect)
+}
 
 func (a *pipelineAction) info() ActionInfo {
 	return ActionInfo{
@@ -80,9 +123,12 @@ func (a *pipelineAction) info() ActionInfo {
 		PluginID:    a.plugin.id,
 		ID:          a.id,
 		Title:       a.title,
+		Icon:        a.icon,
 		Accepts:     slices.Clone(a.accepts),
+		Effect:      a.effectiveEffect(),
 		Placements:  slices.Clone(a.placements),
 		PostActions: slices.Clone(a.postActions),
+		Cue:         cloneActionCueSpec(a.cue),
 	}
 }
 
@@ -97,8 +143,10 @@ type actionContext struct {
 	mu     sync.Mutex
 	active bool
 	key    string
+	effect string
 	item   pipelineItem
 	text   *string
+	url    *string
 	fault  *Error
 	parts  []plugin.ActionPart
 	open   func(context.Context, int) (io.ReadCloser, error)
@@ -127,8 +175,8 @@ func (c *actionContext) Item() pipelineItem {
 	return clonePipelineItem(c.item)
 }
 
-// SetText supplies the one result. A second call, bad UTF-8 or an empty or
-// oversized text fails the whole run.
+// SetText supplies the one commit_text result. A second call, calling on an
+// open_url action, bad UTF-8 or an empty or oversized text fails the whole run.
 func (c *actionContext) SetText(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -137,7 +185,9 @@ func (c *actionContext) SetText(text string) error {
 		return newErr(CodeResourceExpired, "the action has ended")
 	case c.fault != nil:
 		return c.fault
-	case c.text != nil:
+	case c.effect != plugin.ActionEffectCommitText:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return text")
+	case c.text != nil || c.url != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case text == "" || !utf8.ValidString(text):
 		c.fault = newErr(CodeInvalidArgument, "the result must be non-empty UTF-8 text")
@@ -149,6 +199,89 @@ func (c *actionContext) SetText(text string) error {
 	}
 	c.text = &text
 	return nil
+}
+
+// OpenURL supplies the one open_url host intent. A second call, calling on a
+// commit_text action, or an invalid/non-HTTP(S) URL fails the whole run.
+func (c *actionContext) OpenURL(raw string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case !c.active:
+		return newErr(CodeResourceExpired, "the action has ended")
+	case c.fault != nil:
+		return c.fault
+	case c.effect != plugin.ActionEffectOpenURL:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return an open_url intent")
+	case c.text != nil || c.url != nil:
+		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
+	case plugin.ValidateOpenURL(raw) != nil:
+		c.fault = newErr(CodeInvalidArgument, "the result must be a valid http or https URL")
+	}
+	if c.fault != nil {
+		return c.fault
+	}
+	c.url = &raw
+	return nil
+}
+
+const maxCueActions = 3
+
+// MatchCueActions evaluates enabled Cue actions purely in memory against a
+// persisted item's origin kind, item type, and persisted tags without waking
+// any plugin. Results are sorted by Priority desc, plugin order asc, Key asc,
+// and capped to at most 3 actions.
+func (e *Engine) MatchCueActions(originKind, itemType string, tags []string) []CueAction {
+	e.mu.Lock()
+	var matched []*pipelineAction
+	for _, a := range e.actions {
+		if a.cue == nil {
+			continue
+		}
+		if !slices.Contains(a.cue.Origins, originKind) {
+			continue
+		}
+		if !slices.Contains(a.accepts, itemType) {
+			continue
+		}
+		allTags := true
+		for _, reqTag := range a.cue.RequiredTags {
+			if !slices.Contains(tags, reqTag) {
+				allTags = false
+				break
+			}
+		}
+		if !allTags {
+			continue
+		}
+		matched = append(matched, a)
+	}
+	e.mu.Unlock()
+	if len(matched) == 0 {
+		return nil
+	}
+	slices.SortFunc(matched, func(a, b *pipelineAction) int {
+		if a.cue.Priority != b.cue.Priority {
+			return b.cue.Priority - a.cue.Priority
+		}
+		if a.pluginOrder != b.pluginOrder {
+			return a.pluginOrder - b.pluginOrder
+		}
+		return strings.Compare(a.key(), b.key())
+	})
+	if len(matched) > maxCueActions {
+		matched = matched[:maxCueActions]
+	}
+	out := make([]CueAction, 0, len(matched))
+	for _, a := range matched {
+		out = append(out, CueAction{
+			Key:      a.key(),
+			PluginID: a.plugin.id,
+			Title:    a.title,
+			Icon:     a.icon,
+		})
+	}
+	return out
 }
 
 func (e *Engine) findAction(key string) *pipelineAction {
@@ -240,25 +373,25 @@ func (e *Engine) submitAction(ctx context.Context, req RunActionRequest, act *pi
 	case <-entry.done:
 		r := entry.result(req.RequestID)
 		if r.Error != nil {
-			return ActionResult{r}, cloneError(r.Error)
+			return ActionResult{SubmissionResult: r}, cloneError(r.Error)
 		}
-		return ActionResult{r}, nil
+		return ActionResult{SubmissionResult: r, Effect: cloneActionEffect(entry.effect)}, nil
 	case <-ctx.Done():
 		return ActionResult{}, ctxErr(ctx.Err())
 	}
 }
 
-// produce loads the source, runs the action and returns the new content,
-// holding one reference.
-func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Error) {
+// produce loads the source, runs the action and returns either the new content
+// (holding one reference, for commit_text) or a validated host intent (for open_url).
+func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *ActionEffect, *Error) {
 	src, lerr := e.loadHistoryContent(r.source)
 	if lerr != nil {
-		return nil, lerr
+		return nil, nil, lerr
 	}
 	item := describePipelineItem(e.newID(), src, pipelineOrigin{kind: "explicit"}) // the user chose this item
 	defer e.cs.unref(src)
 	if !slices.Contains(r.act.accepts, item.Type) {
-		return nil, newErr(CodeUnsupported, "this action does not accept this item")
+		return nil, nil, newErr(CodeUnsupported, "this action does not accept this item")
 	}
 	timeout := r.act.timeout
 	if timeout == 0 {
@@ -271,16 +404,17 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Error
 		defer func() { <-r.act.plugin.gate }()
 	case <-callCtx.Done():
 		if ctx.Err() != nil {
-			return nil, ctxErr(ctx.Err())
+			return nil, nil, ctxErr(ctx.Err())
 		}
-		return nil, newErr(CodeTimeout, "the action's plugin is busy")
+		return nil, nil, newErr(CodeTimeout, "the action's plugin is busy")
 	}
 	handle, herr := e.RetainContent(callCtx, src.id)
 	if herr != nil {
-		return nil, newErr(CodeResourceExpired, "source unavailable")
+		return nil, nil, newErr(CodeResourceExpired, "source unavailable")
 	}
 	defer func() { _ = e.ReleaseContent(context.WithoutCancel(callCtx), handle.LeaseID) }()
-	ac := &actionContext{active: true, key: r.act.key(), item: item}
+	effect := r.act.effectiveEffect()
+	ac := &actionContext{active: true, key: r.act.key(), effect: effect, item: item}
 	for _, p := range handle.Content.Parts {
 		ac.parts = append(ac.parts, plugin.ActionPart{MIME: p.MIME, File: p.Kind == PartFile, Name: p.Name, Size: p.Size})
 	}
@@ -340,42 +474,52 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Error
 	stopSource()
 	ac.mu.Lock()
 	ac.active = false
-	text, fault := ac.text, ac.fault
+	text, urlVal, fault := ac.text, ac.url, ac.fault
 	ac.mu.Unlock()
 	var remoteError *rpc.Error
 	timedOut := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &remoteError) && remoteError.Code == rpc.CodeTimeout)
 	switch {
 	case ctx.Err() != nil:
-		return nil, ctxErr(ctx.Err())
+		return nil, nil, ctxErr(ctx.Err())
 	case fault != nil:
-		return nil, fault
+		return nil, nil, fault
 	case callCtx.Err() != nil:
-		return nil, newErr(CodeTimeout, "the action took too long")
+		return nil, nil, newErr(CodeTimeout, "the action took too long")
 	case timedOut:
-		return nil, newErr(CodeTimeout, "the action took too long")
+		return nil, nil, newErr(CodeTimeout, "the action took too long")
 	case err != nil:
-		return nil, newErr(CodeInternal, "the action failed") // its message may carry content
-	case text == nil:
-		return nil, newErr(CodeInvalidArgument, "the action produced no result")
+		if errors.Is(err, plugin.ErrInvalidArgument) || (errors.As(err, &remoteError) && remoteError.Code == rpc.CodeInvalidArgument) {
+			return nil, nil, newErr(CodeInvalidArgument, "the action rejected the input")
+		}
+		return nil, nil, newErr(CodeInternal, "the action failed") // its message may carry content
+	}
+	if effect == plugin.ActionEffectOpenURL {
+		if urlVal == nil || plugin.ValidateOpenURL(*urlVal) != nil {
+			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid URL")
+		}
+		return nil, &ActionEffect{Kind: plugin.ActionEffectOpenURL, URL: *urlVal}, nil
+	}
+	if text == nil {
+		return nil, nil, newErr(CodeInvalidArgument, "the action produced no result")
 	}
 	h, ierr := e.ImportContent(ctx, ContentInput{Representations: []RepresentationInput{{MIME: MimeText, Reader: strings.NewReader(*text), Size: int64(len(*text))}}})
 	if ierr != nil {
 		var ee *Error
 		if errors.As(ierr, &ee) {
-			return nil, ee
+			return nil, nil, ee
 		}
-		return nil, newErr(CodeInternal, "storing the result failed")
+		return nil, nil, newErr(CodeInternal, "storing the result failed")
 	}
 	// Take a working reference, then let the temporary lease go.
 	c, cerr := e.contentOf(h.LeaseID)
 	if cerr != nil {
-		return nil, cerr
+		return nil, nil, cerr
 	}
 	e.cs.mu.Lock()
 	c.refs++
 	e.cs.mu.Unlock()
 	_ = e.ReleaseContent(ctx, h.LeaseID)
-	return c, nil
+	return c, nil, nil
 }
 
 func invokeAction(ctx context.Context, a *pipelineAction, c *actionContext) (err error) {

@@ -294,6 +294,8 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 		return invalidPlugin(s.ID, "builtin.preview is reserved")
 	case s.ID == "builtin.security" && !in.Builtin:
 		return invalidPlugin(s.ID, "builtin.security is reserved")
+	case s.ID == "builtin.openurl" && !in.Builtin:
+		return invalidPlugin(s.ID, "builtin.openurl is reserved")
 	case s.APIVersion != 1:
 		return invalidPlugin(s.ID, "unsupported API version")
 	case s.Version == "" || len(s.Version) > 64:
@@ -373,19 +375,22 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 	}
 	ids := map[string]bool{}
 	for _, a := range s.Actions {
+		effect := plugin.EffectiveActionEffect(a.Effect)
 		switch {
 		case len(a.ID) > 64 || !actionIDRe.MatchString(a.ID) || ids[a.ID]:
 			return invalidPlugin(s.ID, "invalid or repeated action ID")
 		case a.Title == "" || len(a.Title) > 64 || !utf8.ValidString(a.Title) || strings.ContainsFunc(a.Title, func(r rune) bool { return r < 0x20 || r == 0x7f }):
 			return invalidPlugin(s.ID, "invalid action title")
+		case a.Icon != "" && !plugin.ValidActionIcon(a.Icon):
+			return invalidPlugin(s.ID, "invalid action icon")
+		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpenURL:
+			return invalidPlugin(s.ID, "invalid action effect")
 		case a.TimeoutMS < 0 || a.TimeoutMS > 300000:
 			return invalidPlugin(s.ID, "action timeout is outside 0..300000ms")
 		case len(a.Accepts) == 0 || len(a.Accepts) > 3:
 			return invalidPlugin(s.ID, "invalid action input types")
-		case len(a.Placements) == 0 || len(a.Placements) > 3:
+		case len(a.Placements) == 0 || len(a.Placements) > 4:
 			return invalidPlugin(s.ID, "invalid action placements")
-		case len(a.PostActions) == 0 || len(a.PostActions) > 4:
-			return invalidPlugin(s.ID, "invalid action post actions")
 		}
 		seenKinds := map[string]bool{}
 		for _, kind := range a.Accepts {
@@ -397,7 +402,7 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 		seenPlacements := map[string]bool{}
 		for _, placement := range a.Placements {
 			switch placement {
-			case plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementQuickPanel:
+			case plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementQuickPanel, plugin.ActionPlacementCue:
 			default:
 				return invalidPlugin(s.ID, "invalid action placement")
 			}
@@ -406,20 +411,56 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			}
 			seenPlacements[placement] = true
 		}
-		seenPost := map[string]bool{}
-		for _, post := range a.PostActions {
-			switch post {
-			case plugin.ActionPostCopy, plugin.ActionPostNotify, plugin.ActionPostPresent, plugin.ActionPostSelect, plugin.ActionPostNone:
-			default:
-				return invalidPlugin(s.ID, "invalid action post action")
-			}
-			if seenPost[post] {
-				return invalidPlugin(s.ID, "repeated action post action")
-			}
-			seenPost[post] = true
+		hasCuePlacement := seenPlacements[plugin.ActionPlacementCue]
+		if hasCuePlacement && a.Cue == nil {
+			return invalidPlugin(s.ID, "cue placement requires a cue block")
 		}
-		if seenPost[plugin.ActionPostNone] && len(a.PostActions) != 1 {
-			return invalidPlugin(s.ID, "post action none cannot be combined with other post actions")
+		if !hasCuePlacement && a.Cue != nil {
+			return invalidPlugin(s.ID, "cue block requires cue placement")
+		}
+		if a.Cue != nil {
+			if err := validateActionCueSpec(s.ID, *a.Cue); err != nil {
+				return err
+			}
+		}
+		if effect == plugin.ActionEffectOpenURL {
+			if len(a.PostActions) > 2 {
+				return invalidPlugin(s.ID, "invalid action post actions for open_url")
+			}
+			seenPost := map[string]bool{}
+			for _, post := range a.PostActions {
+				switch post {
+				case plugin.ActionPostNone, plugin.ActionPostNotify:
+				default:
+					return invalidPlugin(s.ID, "open_url action only supports none or notify post actions")
+				}
+				if seenPost[post] {
+					return invalidPlugin(s.ID, "repeated action post action")
+				}
+				seenPost[post] = true
+			}
+			if seenPost[plugin.ActionPostNone] && len(a.PostActions) != 1 {
+				return invalidPlugin(s.ID, "post action none cannot be combined with other post actions")
+			}
+		} else {
+			if len(a.PostActions) == 0 || len(a.PostActions) > 4 {
+				return invalidPlugin(s.ID, "invalid action post actions")
+			}
+			seenPost := map[string]bool{}
+			for _, post := range a.PostActions {
+				switch post {
+				case plugin.ActionPostCopy, plugin.ActionPostNotify, plugin.ActionPostPresent, plugin.ActionPostSelect, plugin.ActionPostNone:
+				default:
+					return invalidPlugin(s.ID, "invalid action post action")
+				}
+				if seenPost[post] {
+					return invalidPlugin(s.ID, "repeated action post action")
+				}
+				seenPost[post] = true
+			}
+			if seenPost[plugin.ActionPostNone] && len(a.PostActions) != 1 {
+				return invalidPlugin(s.ID, "post action none cannot be combined with other post actions")
+			}
 		}
 		ids[a.ID] = true
 	}
@@ -527,11 +568,72 @@ func (e *Engine) registerEnricher(spec plugin.Spec, enr plugin.Enricher) {
 	e.enrichers = append(e.enrichers, newPipelineEnricher(spec, enr))
 }
 
+func validateActionCueSpec(id string, cs plugin.ActionCueSpec) *Error {
+	if cs.Priority < -1000 || cs.Priority > 1000 {
+		return invalidPlugin(id, "action cue priority must be within -1000..1000")
+	}
+	if len(cs.Origins) == 0 || len(cs.Origins) > 4 {
+		return invalidPlugin(id, "action cue origins must be non-empty")
+	}
+	seenOrigins := map[string]bool{}
+	for _, o := range cs.Origins {
+		switch o {
+		case "local_system", "remote_device", "explicit", "external":
+		default:
+			return invalidPlugin(id, "invalid action cue origin")
+		}
+		if seenOrigins[o] {
+			return invalidPlugin(id, "repeated action cue origin")
+		}
+		seenOrigins[o] = true
+	}
+	if len(cs.RequiredTags) > rpc.MaxTags {
+		return invalidPlugin(id, "too many action cue required tags")
+	}
+	seenTags := map[string]bool{}
+	for _, tag := range cs.RequiredTags {
+		if tag == "" || len(tag) > rpc.MaxTagBytes || !utf8.ValidString(tag) || seenTags[tag] {
+			return invalidPlugin(id, "invalid or repeated action cue required tag")
+		}
+		seenTags[tag] = true
+	}
+	return nil
+}
+
+func cloneActionCueSpec(cs *plugin.ActionCueSpec) *plugin.ActionCueSpec {
+	if cs == nil {
+		return nil
+	}
+	return &plugin.ActionCueSpec{
+		Origins:      slices.Clone(cs.Origins),
+		RequiredTags: slices.Clone(cs.RequiredTags),
+		Priority:     cs.Priority,
+	}
+}
+
 func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 	ap := newActionPlugin(PluginID(spec.ID))
+	pluginOrder := len(e.actions)
 	for _, as := range spec.Actions {
-		e.actions = append(e.actions, &pipelineAction{plugin: ap, id: as.ID, title: as.Title, accepts: slices.Clone(as.Accepts), placements: slices.Clone(as.Placements), postActions: slices.Clone(as.PostActions), timeout: time.Duration(as.TimeoutMS) * time.Millisecond,
-			run: func(ctx context.Context, c *actionContext) error { return a.Run(ctx, actionView{c, as.ID}) }})
+		effect := plugin.EffectiveActionEffect(as.Effect)
+		postActions := slices.Clone(as.PostActions)
+		if effect == plugin.ActionEffectOpenURL && len(postActions) == 0 {
+			postActions = []string{plugin.ActionPostNone}
+		}
+		e.actions = append(e.actions, &pipelineAction{
+			plugin:      ap,
+			pluginOrder: pluginOrder,
+			id:          as.ID,
+			title:       as.Title,
+			icon:        as.Icon,
+			accepts:     slices.Clone(as.Accepts),
+			effect:      effect,
+			placements:  slices.Clone(as.Placements),
+			postActions: postActions,
+			cue:         cloneActionCueSpec(as.Cue),
+			timeout:     time.Duration(as.TimeoutMS) * time.Millisecond,
+			run:         func(ctx context.Context, c *actionContext) error { return a.Run(ctx, actionView{c, as.ID}) },
+		})
 	}
 }
 
@@ -640,6 +742,7 @@ func (v actionView) OpenPart(ctx context.Context, index int) (io.ReadCloser, err
 func (v actionView) Action() string         { return v.id }
 func (v actionView) Item() plugin.Item      { return publicItem(v.c.Item()) }
 func (v actionView) SetText(s string) error { return v.c.SetText(s) }
+func (v actionView) OpenURL(s string) error { return v.c.OpenURL(s) }
 
 // pluginHost serves Notify: short, rate limited, never logged.
 type pluginHost struct {

@@ -6,7 +6,12 @@ package plugin
 import (
 	"context"
 	"io"
+	"net/url"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -113,7 +118,61 @@ const (
 	ActionPlacementHistoryItemMenu = "history.item_menu"
 	ActionPlacementHistoryToolbar  = "history.toolbar"
 	ActionPlacementQuickPanel      = "quick_panel"
+	ActionPlacementCue             = "cue"
 )
+
+// Action effects declare the bounded result kind produced by RunAction.
+const (
+	ActionEffectCommitText = "commit_text" // default when omitted
+	ActionEffectOpenURL    = "open_url"
+)
+
+// EffectiveActionEffect normalizes an omitted action effect to "commit_text".
+func EffectiveActionEffect(effect string) string {
+	if effect == "" {
+		return ActionEffectCommitText
+	}
+	return effect
+}
+
+// MaxOpenURLBytes bounds the URL returned by an open_url action.
+const MaxOpenURLBytes = 8192
+
+var validActionIcons = []string{
+	"chat", "code", "devices", "edit", "file", "filter", "folder", "globe",
+	"image", "link", "lock", "package", "send", "shield", "tag", "text",
+}
+
+// ValidActionIcon reports whether name is a recognized bundled glyph name.
+func ValidActionIcon(name string) bool {
+	return slices.Contains(validActionIcons, name)
+}
+
+// ValidateOpenURL checks that raw is a non-empty, valid UTF-8 HTTP(S) URL
+// within MaxOpenURLBytes without control characters or whitespace.
+func ValidateOpenURL(raw string) error {
+	if raw == "" || len(raw) > MaxOpenURLBytes || !utf8.ValidString(raw) {
+		return ErrInvalidArgument
+	}
+	for _, r := range raw {
+		if r <= 0x20 || r == 0x7f || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	lower := strings.ToLower(raw)
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		return ErrInvalidArgument
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ErrInvalidArgument
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if (scheme != "http" && scheme != "https") || u.Host == "" || u.Hostname() == "" {
+		return ErrInvalidArgument
+	}
+	return nil
+}
 
 // Action post-actions declare bounded host follow-up behavior after an action
 // commits its new history item. ActionPostNone is mutually exclusive with the
@@ -126,15 +185,25 @@ const (
 	ActionPostNone    = "none"
 )
 
+// ActionCueSpec declares zero-wake matching metadata for an Action placed in "cue".
+type ActionCueSpec struct {
+	Origins      []string `json:"origins,omitempty" toml:"origins"`
+	RequiredTags []string `json:"required_tags,omitempty" toml:"required_tags"`
+	Priority     int      `json:"priority,omitempty" toml:"priority"`
+}
+
 // ActionSpec declares one user-invoked action. Its key outside the plugin is
 // Spec.ID + "/" + ID.
 type ActionSpec struct {
-	ID          string   `json:"id" toml:"id"`
-	Title       string   `json:"title" toml:"title"`
-	Accepts     []string `json:"accepts" toml:"accepts"`                 // text, image, files
-	Placements  []string `json:"placements" toml:"placements"`           // required non-empty unique subset of ActionPlacement*
-	PostActions []string `json:"post_actions" toml:"post_actions"`       // required non-empty unique subset of ActionPost* ("none" exclusive)
-	TimeoutMS   int64    `json:"timeout_ms,omitempty" toml:"timeout_ms"` // zero: 10s; maximum: 300000
+	ID          string         `json:"id" toml:"id"`
+	Title       string         `json:"title" toml:"title"`
+	Icon        string         `json:"icon,omitempty" toml:"icon"`
+	Accepts     []string       `json:"accepts" toml:"accepts"`                     // text, image, files
+	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open_url
+	Placements  []string       `json:"placements" toml:"placements"`               // required non-empty unique subset of ActionPlacement*
+	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open_url
+	Cue         *ActionCueSpec `json:"cue,omitempty" toml:"cue"`                   // required iff Placements contains "cue"
+	TimeoutMS   int64          `json:"timeout_ms,omitempty" toml:"timeout_ms"`     // zero: 10s; maximum: 300000
 }
 
 // Config holds plugin-specific settings as JSON values.
@@ -292,8 +361,10 @@ type ProcessContext interface {
 type ActionContext interface {
 	Action() string // the ActionSpec.ID being run
 	Item() Item
-	// SetText supplies the result. Call it exactly once.
+	// SetText supplies a commit_text result. Call it exactly once.
 	SetText(string) error
+	// OpenURL supplies an open_url host intent. Call it exactly once.
+	OpenURL(string) error
 }
 
 // ActionPart describes source bytes without exposing a host path.

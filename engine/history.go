@@ -449,6 +449,11 @@ func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup
 	e.historyChanged(append([]string{it.ID}, evicted...)...)
 	e.notifyObservers(plugin.EventDeleted, evicted...)
 	e.enqueueCommitEnrichment(it.ID, it.Kind, it.Tags)
+	if e.opts.OnCueMatch != nil {
+		if actions := e.MatchCueActions(pc.item.Origin.kind, pc.item.Type, it.Tags); len(actions) > 0 {
+			e.opts.OnCueMatch(CueMatch{HistoryID: HistoryID(it.ID), Actions: actions})
+		}
+	}
 	return HistoryID(it.ID), nil
 }
 

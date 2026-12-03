@@ -61,7 +61,24 @@ func ServeIO(ctx context.Context, p Plugin, r io.Reader, w io.Writer) error {
 func wireSpec(s Spec) rpc.Spec {
 	out := rpc.Spec{ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
 	for _, a := range s.Actions {
-		out.Actions = append(out.Actions, rpc.ActionSpec{ID: a.ID, Title: a.Title, Accepts: slices.Clone(a.Accepts), Placements: slices.Clone(a.Placements), PostActions: slices.Clone(a.PostActions), TimeoutMS: a.TimeoutMS})
+		ra := rpc.ActionSpec{
+			ID:          a.ID,
+			Title:       a.Title,
+			Icon:        a.Icon,
+			Accepts:     slices.Clone(a.Accepts),
+			Effect:      a.Effect,
+			Placements:  slices.Clone(a.Placements),
+			PostActions: slices.Clone(a.PostActions),
+			TimeoutMS:   a.TimeoutMS,
+		}
+		if a.Cue != nil {
+			ra.Cue = &rpc.ActionCueSpec{
+				Origins:      slices.Clone(a.Cue.Origins),
+				RequiredTags: slices.Clone(a.Cue.RequiredTags),
+				Priority:     a.Cue.Priority,
+			}
+		}
+		out.Actions = append(out.Actions, ra)
 	}
 	if s.Enricher != nil {
 		out.Enricher = &rpc.EnricherSpec{
@@ -342,9 +359,11 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 	if err := s.started(); err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(s.spec.Actions, func(a ActionSpec) bool { return a.ID == in.ActionID }) {
+	idx := slices.IndexFunc(s.spec.Actions, func(a ActionSpec) bool { return a.ID == in.ActionID })
+	if idx < 0 {
 		return nil, rpc.NewError(rpc.CodeNotFound)
 	}
+	effect := EffectiveActionEffect(s.spec.Actions[idx].Effect)
 	text, err := s.readText(ctx, c, in.Item.Text)
 	if err != nil {
 		return nil, err
@@ -356,11 +375,20 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 
 	actionCtxLife, cancelAction := context.WithCancel(ctx)
 	defer cancelAction()
-	ac := &actionCtx{id: in.ActionID, item: publicItem(in.Item, text), parts: in.Parts, call: c, ctx: actionCtxLife}
+	ac := &actionCtx{id: in.ActionID, effect: effect, item: publicItem(in.Item, text), parts: in.Parts, call: c, ctx: actionCtxLife}
 	if err := safely(func() error { return act.Run(ctx, ac) }); err != nil {
 		return nil, err
 	}
-	if !ac.set || ac.text == "" || len(ac.text) > MaxTextBytes {
+	if ac.fault != nil {
+		return nil, rpc.NewError(rpc.CodeInvalidArgument)
+	}
+	if effect == ActionEffectOpenURL {
+		if !ac.urlSet || ac.set || ValidateOpenURL(ac.url) != nil {
+			return nil, rpc.NewError(rpc.CodeInvalidArgument)
+		}
+		return rpc.ActionResult{Generation: in.Generation, Effect: ActionEffectOpenURL, URL: ac.url}, nil
+	}
+	if !ac.set || ac.urlSet || ac.text == "" || len(ac.text) > MaxTextBytes {
 		return nil, rpc.NewError(rpc.CodeInvalidArgument)
 	}
 	// Stream the result back; the host accepts it before any byte flows.
@@ -377,7 +405,7 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 	if err := ss.Close(); err != nil {
 		return nil, err
 	}
-	return rpc.ActionResult{Generation: in.Generation, Text: desc}, nil
+	return rpc.ActionResult{Generation: in.Generation, Text: &desc}, nil
 }
 
 // procCtx implements ProcessContext and records changes as a patch.
@@ -495,22 +523,35 @@ func (p *procCtx) patch(gen rpc.U64) rpc.Patch {
 }
 
 type actionCtx struct {
-	parts []rpc.ActionPart
-	call  *rpc.Call
-	ctx   context.Context
-	id    string
-	item  Item
-	text  string
-	set   bool
+	parts  []rpc.ActionPart
+	call   *rpc.Call
+	ctx    context.Context
+	id     string
+	effect string
+	item   Item
+	text   string
+	url    string
+	set    bool
+	urlSet bool
+	fault  error
 }
 
 func (a *actionCtx) Action() string { return a.id }
 func (a *actionCtx) Item() Item     { return a.item }
 func (a *actionCtx) SetText(s string) error {
-	if a.set || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
+	if a.fault != nil || a.effect != ActionEffectCommitText || a.set || a.urlSet || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
+		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
 	a.text, a.set = s, true
+	return nil
+}
+func (a *actionCtx) OpenURL(s string) error {
+	if a.fault != nil || a.effect != ActionEffectOpenURL || a.set || a.urlSet || ValidateOpenURL(s) != nil {
+		a.fault = ErrInvalidArgument
+		return ErrInvalidArgument
+	}
+	a.url, a.urlSet = s, true
 	return nil
 }
 

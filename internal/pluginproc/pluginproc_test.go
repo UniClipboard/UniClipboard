@@ -182,16 +182,22 @@ func newProc(text string) *fakeProc {
 }
 
 type fakeAction struct {
-	id   string
-	item plugin.Item
-	text string
-	set  int
+	id     string
+	item   plugin.Item
+	text   string
+	url    string
+	set    int
+	urlSet int
 }
 
 func (f *fakeAction) Action() string    { return f.id }
 func (f *fakeAction) Item() plugin.Item { return f.item }
 func (f *fakeAction) SetText(s string) error {
 	f.text, f.set = s, f.set+1
+	return nil
+}
+func (f *fakeAction) OpenURL(s string) error {
+	f.url, f.urlSet = s, f.urlSet+1
 	return nil
 }
 

@@ -154,6 +154,20 @@ func (b *base) load(ctx context.Context, src string) (*lua.Sandbox, *lua.LTable,
 				if s, ok := e.RawGetString("title").(lua.LString); ok {
 					as.Title = string(s)
 				}
+				if v := e.RawGetString("icon"); v != lua.LNil {
+					s, ok := v.(lua.LString)
+					if !ok {
+						return fail(fmt.Errorf("%w: bad action icon", ErrFailed))
+					}
+					as.Icon = string(s)
+				}
+				if v := e.RawGetString("effect"); v != lua.LNil {
+					s, ok := v.(lua.LString)
+					if !ok {
+						return fail(fmt.Errorf("%w: bad action effect", ErrFailed))
+					}
+					as.Effect = string(s)
+				}
 				if ac, ok := e.RawGetString("accepts").(*lua.LTable); ok {
 					for j := 1; j <= ac.Len(); j++ {
 						if s, ok := ac.RawGetInt(j).(lua.LString); ok {
@@ -178,6 +192,47 @@ func (b *base) load(ctx context.Context, src string) (*lua.Sandbox, *lua.LTable,
 						}
 						as.PostActions = append(as.PostActions, string(s))
 					}
+				}
+				if cv := e.RawGetString("cue"); cv != lua.LNil {
+					ct, ok := cv.(*lua.LTable)
+					if !ok {
+						return fail(fmt.Errorf("%w: bad action cue", ErrFailed))
+					}
+					cs := &plugin.ActionCueSpec{}
+					if ov := ct.RawGetString("origins"); ov != lua.LNil {
+						ot, ok := ov.(*lua.LTable)
+						if !ok {
+							return fail(fmt.Errorf("%w: bad action cue origins", ErrFailed))
+						}
+						for j := 1; j <= ot.Len(); j++ {
+							s, ok := ot.RawGetInt(j).(lua.LString)
+							if !ok {
+								return fail(fmt.Errorf("%w: bad action cue origin", ErrFailed))
+							}
+							cs.Origins = append(cs.Origins, string(s))
+						}
+					}
+					if tv := ct.RawGetString("required_tags"); tv != lua.LNil {
+						tt, ok := tv.(*lua.LTable)
+						if !ok {
+							return fail(fmt.Errorf("%w: bad action cue required_tags", ErrFailed))
+						}
+						for j := 1; j <= tt.Len(); j++ {
+							s, ok := tt.RawGetInt(j).(lua.LString)
+							if !ok {
+								return fail(fmt.Errorf("%w: bad action cue required_tag", ErrFailed))
+							}
+							cs.RequiredTags = append(cs.RequiredTags, string(s))
+						}
+					}
+					if pv := ct.RawGetString("priority"); pv != lua.LNil {
+						pn, ok := pv.(lua.LNumber)
+						if !ok || float64(int(pn)) != float64(pn) {
+							return fail(fmt.Errorf("%w: bad action cue priority", ErrFailed))
+						}
+						cs.Priority = int(pn)
+					}
+					as.Cue = cs
 				}
 				if !slices.Equal(as.Accepts, []string{"text"}) {
 					return fail(fmt.Errorf("%w: Lua Actions accept text only", ErrFailed))
@@ -303,7 +358,19 @@ func (b *base) Reload(ctx context.Context, src string, cfg plugin.Config, commit
 		}
 	}()
 	if !slices.EqualFunc(ps.Actions, b.pspec.Actions, func(a, c plugin.ActionSpec) bool {
-		return a.ID == c.ID && a.Title == c.Title && slices.Equal(a.Accepts, c.Accepts) && slices.Equal(a.Placements, c.Placements) && slices.Equal(a.PostActions, c.PostActions)
+		if a.ID != c.ID || a.Title != c.Title || a.Icon != c.Icon || plugin.EffectiveActionEffect(a.Effect) != plugin.EffectiveActionEffect(c.Effect) ||
+			!slices.Equal(a.Accepts, c.Accepts) || !slices.Equal(a.Placements, c.Placements) || !slices.Equal(a.PostActions, c.PostActions) {
+			return false
+		}
+		if (a.Cue == nil) != (c.Cue == nil) {
+			return false
+		}
+		if a.Cue != nil {
+			return a.Cue.Priority == c.Cue.Priority &&
+				slices.Equal(a.Cue.Origins, c.Cue.Origins) &&
+				slices.Equal(a.Cue.RequiredTags, c.Cue.RequiredTags)
+		}
+		return true
 	}) {
 		return fmt.Errorf("%w: actions cannot change on reload", ErrFailed)
 	}
@@ -379,6 +446,12 @@ func (m actM) Run(ctx context.Context, ac plugin.ActionContext) error {
 	t.RawSetString("item", itemTable(L, ac.Item()))
 	t.RawSetString("set_text", L.NewFunction(func(L *lua.LState) int {
 		if err := ac.SetText(L.CheckString(2)); err != nil {
+			L.RaiseError("%s", "context call failed")
+		}
+		return 0
+	}))
+	t.RawSetString("open_url", L.NewFunction(func(L *lua.LState) int {
+		if err := ac.OpenURL(L.CheckString(2)); err != nil {
 			L.RaiseError("%s", "context call failed")
 		}
 		return 0

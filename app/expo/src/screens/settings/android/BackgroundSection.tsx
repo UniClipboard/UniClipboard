@@ -471,6 +471,14 @@ export const BackgroundSection = memo(function BackgroundSection() {
     }
   };
 
+  const handleToggleExcludeFromRecents = async (enabled: boolean) => {
+    try {
+      await applyConfig({ exclude_from_recents: enabled });
+    } catch (error: unknown) {
+      showError(error);
+    }
+  };
+
   const handleSetClipboardAccessMethod = async (method: ClipboardAccessMethod) => {
     if (!status || method === status.clipboard_access_method) return;
     try {
@@ -718,6 +726,14 @@ export const BackgroundSection = memo(function BackgroundSection() {
           description={t('advanced.battery.desc')}
           value={status.ignoring_battery_optimizations}
           onValueChange={() => void handleToggleBattery()}
+        />
+        <SettingsSwitchRow
+          key="excludeFromRecents"
+          testID="background-exclude-from-recents"
+          title={t('advanced.excludeFromRecents.title')}
+          description={t('advanced.excludeFromRecents.desc')}
+          value={status.exclude_from_recents}
+          onValueChange={(enabled) => void handleToggleExcludeFromRecents(enabled)}
         />
         <SettingsListRow
           key="background-system-settings"

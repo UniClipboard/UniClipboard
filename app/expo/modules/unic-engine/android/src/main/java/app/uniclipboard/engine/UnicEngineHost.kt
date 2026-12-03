@@ -617,6 +617,7 @@ internal object UnicEngineHost {
       .put("background_upload", BackgroundSyncPrefs.backgroundUpload(app))
       .put("network", BackgroundSyncPrefs.network(app).wireValue)
       .put("clipboard_access_method", method.wireValue)
+      .put("exclude_from_recents", BackgroundSyncPrefs.excludeFromRecents(app))
       .put("ignoring_battery_optimizations", isIgnoringBatteryOptimizations(app))
       .put("notification_permission_granted", notifGranted)
       .put("application_id", app.packageName)
@@ -657,6 +658,9 @@ internal object UnicEngineHost {
         app,
         ClipboardAccessMethod.fromWire(patch.optString("clipboard_access_method")),
       )
+    }
+    if (patch.has("exclude_from_recents")) {
+      BackgroundSyncPrefs.setExcludeFromRecents(app, patch.getBoolean("exclude_from_recents"))
     }
 
     val shouldRunService =

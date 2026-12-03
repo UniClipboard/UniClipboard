@@ -1,7 +1,10 @@
 package app.uniclipboard.engine
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import java.io.File
 
 internal enum class ClipboardAccessMethod(val wireValue: String) {
@@ -43,6 +46,7 @@ internal object BackgroundSyncPrefs {
   private const val KEY_AUTO_APPLY_RECEIVED = "auto_apply_received"
   private const val KEY_AUTOMATIC_CAPTURE = "automatic_capture"
   private const val KEY_DEVICE_NAME = "device_name"
+  private const val KEY_EXCLUDE_FROM_RECENTS = "exclude_from_recents"
 
   /**
    * Process-scoped pause flag triggered by the notification's "Pause" action.
@@ -121,7 +125,47 @@ internal object BackgroundSyncPrefs {
     }.apply()
   }
 
+  fun excludeFromRecents(context: Context): Boolean =
+    prefs(context).getBoolean(KEY_EXCLUDE_FROM_RECENTS, false)
+
+  fun setExcludeFromRecents(context: Context, value: Boolean) {
+    prefs(context).edit().putBoolean(KEY_EXCLUDE_FROM_RECENTS, value).apply()
+  }
+
   fun isEffectivelyEnabled(context: Context): Boolean = enabled(context) && !tempDisabled
+}
+
+internal object BackgroundSyncRecents {
+  fun apply(context: Context, activity: Activity? = null) {
+    val exclude = BackgroundSyncPrefs.excludeFromRecents(context)
+    val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+    val tasks = runCatching { am.appTasks }.getOrNull() ?: return
+    if (tasks.isEmpty()) return
+
+    val targetTaskId = activity?.taskId
+    var applied = false
+    if (targetTaskId != null && targetTaskId != -1) {
+      for (task in tasks) {
+        val info = runCatching { task.taskInfo }.getOrNull() ?: continue
+        val id = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          info.taskId
+        } else {
+          @Suppress("DEPRECATION")
+          info.id
+        }
+        if (id == targetTaskId) {
+          runCatching { task.setExcludeFromRecents(exclude) }
+          applied = true
+          break
+        }
+      }
+    }
+    if (!applied) {
+      for (task in tasks) {
+        runCatching { task.setExcludeFromRecents(exclude) }
+      }
+    }
+  }
 }
 
 internal object ServiceStopRecord {

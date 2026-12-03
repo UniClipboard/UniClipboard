@@ -17,6 +17,10 @@
       "title": "Ignore battery optimization",
       "desc": "Prevents battery saver from interrupting background sync"
     },
+    "excludeFromRecents": {
+      "title": "Hide from recent apps",
+      "desc": "Hide the app card from the system recents list. Reopen from the home screen or notification"
+    },
     "network": {
       "title": "Continue background sync on mobile data",
       "desc": "When off, background sync runs only on Wi-Fi"

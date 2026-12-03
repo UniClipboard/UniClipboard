@@ -521,6 +521,7 @@ export interface BackgroundSyncStatus {
   background_upload: boolean;
   network: BackgroundSyncNetwork;
   clipboard_access_method: ClipboardAccessMethod;
+  exclude_from_recents: boolean;
   ignoring_battery_optimizations: boolean;
   notification_permission_granted: boolean;
   application_id: string;
@@ -537,6 +538,7 @@ export interface BackgroundSyncConfigPatch {
   background_upload?: boolean;
   network?: BackgroundSyncNetwork;
   clipboard_access_method?: ClipboardAccessMethod;
+  exclude_from_recents?: boolean;
 }
 
 export interface KeyboardExtensionStatus {

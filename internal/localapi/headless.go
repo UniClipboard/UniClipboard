@@ -29,6 +29,7 @@ type ActionInput struct {
 type ActionOutput struct {
 	Item       HistoryItem             `json:"item"`
 	Submission engine.SubmissionResult `json:"submission"`
+	Effect     *engine.ActionEffect    `json:"effect,omitempty"`
 	Applied    bool                    `json:"applied"`
 	ApplyError *engine.Error           `json:"apply_error,omitempty"`
 }

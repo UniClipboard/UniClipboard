@@ -126,6 +126,10 @@ func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionI
 		return out, apiErr(e, false)
 	}
 	out.Submission = r.SubmissionResult
+	out.Effect = r.Effect
+	if r.HistoryID == "" {
+		return out, nil
+	}
 	out.Item, e = n.GetHistory(ctx, string(r.HistoryID))
 	if e != nil {
 		return out, e

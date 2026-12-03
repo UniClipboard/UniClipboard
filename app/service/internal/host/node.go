@@ -24,6 +24,7 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
+	"github.com/uniclipboard/unic/internal/plugins/builtinopenurl"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
@@ -75,6 +76,7 @@ type Node struct {
 	adapter       adapterState
 	submissions   submissionState
 	transfers     transferState
+	cue           cueState
 	runCtx        context.Context
 	logf          func(string, ...any)
 	customReceive bool
@@ -162,6 +164,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		History: c.HistoryOptions(),
 		// History remembers files by path; they are never copied.
 		ResolveFileRef: resolveDesktopFile,
+		OnCueMatch:     n.onCueMatch,
 	}
 	if c.PluginEnabled(string(engine.BackendTailcat)) {
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: peer, Builtin: true})
@@ -199,6 +202,9 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			return nil, err
 		}
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: previewer, Builtin: true})
+	}
+	if c.PluginEnabled(builtinopenurl.ID) {
+		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: builtinopenurl.New(), Builtin: true})
 	}
 	opts.Plugins = append(opts.Plugins, o.Plugins...)
 	if o.LuaDir != "" {
@@ -360,6 +366,7 @@ func (n *Node) Close(ctx context.Context) error {
 		n.cancel()
 	}
 	n.submissions.close()
+	n.cue.close()
 	n.wg.Wait()
 	n.adapter.close()
 	err := n.e.Close(ctx)

@@ -28,6 +28,7 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 	panelApplyRoutes(mux, b)
 	diagnosticRoutes(mux, b)
 	headlessRoutes(mux, b)
+	cueRoutes(mux, b)
 	transferRoutes(mux, b)
 	searchRoutes(mux, b)
 	annotationRoutes(mux, b)

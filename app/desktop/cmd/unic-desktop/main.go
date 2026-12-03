@@ -79,9 +79,11 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
+	cueFlag := flags.Bool("cue", false, "show ephemeral Action Cue pill for active unicd slot")
+	cueTriggerFlag := flags.Bool("cue-trigger", false, "trigger the active Action Cue primary action and exit")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
-	role := flags.String("role", "", "tray, gui, quick-panel or update")
+	role := flags.String("role", "", "helper, gui, quick-panel, cue or update")
 	command := flags.String("command", "", "send a private desktop role command")
 	payload := flags.String("payload", "null", "JSON command payload")
 	if err := flags.Parse(args); err != nil {
@@ -90,10 +92,22 @@ func runDesktop(args []string, started time.Time) error {
 	setFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
 	if *quickPanel {
-		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
-			return fmt.Errorf("--quick-panel cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
+		if flags.NArg() != 0 || setFlags["cue"] || setFlags["cue-trigger"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return fmt.Errorf("--quick-panel cannot be combined with --cue, --cue-trigger, --role, --command, --payload, --background, --mode, or positional arguments")
 		}
 		return runQuickPanelEntry()
+	}
+	if *cueFlag {
+		if flags.NArg() != 0 || setFlags["cue-trigger"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return fmt.Errorf("--cue cannot be combined with other flags or positional arguments")
+		}
+		return runCueEntry()
+	}
+	if *cueTriggerFlag {
+		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
+			return fmt.Errorf("--cue-trigger cannot be combined with other flags or positional arguments")
+		}
+		return runCueTriggerEntry()
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional argument")

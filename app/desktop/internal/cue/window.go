@@ -1,0 +1,197 @@
+package cue
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"runtime"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
+)
+
+// Signal represents an out-of-band IPC event sent to a running --cue process.
+type Signal struct {
+	Refresh bool
+	Clear   bool
+}
+
+// RunWindow displays the ephemeral Action Cue Floating Pill until the slot
+// expires, is dismissed, is triggered, or is cleared, then exits mygo.App.
+func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, initial api.CueSlot, signals <-chan Signal) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	dur := time.Duration(cfg.Cue.DurationOrDefault()) * time.Millisecond
+	ctrl := NewController(dur, cfg.Cue.Shortcut, func(cueID string) {
+		go func() {
+			kctx, kcancel := context.WithTimeout(ctx, 2*time.Second)
+			defer kcancel()
+			_, _ = client.KeepAliveCue(kctx, cueID)
+		}()
+	})
+	ctrl.Update(initial, time.Now())
+
+	if runtime.GOOS == "darwin" {
+		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
+	}
+	if cfg.ColorMode != "" && cfg.ColorMode != "system" {
+		mygo.Theme.SetSource(mygo.ThemeSource(cfg.ColorMode))
+	}
+	mygo.App.OnWindowAllClosed(func() { cancel(); mygo.App.Quit() })
+
+	var win *mygo.Window
+
+	trigger := func(cueID, actionKey string) {
+		ctrl.Close()
+		cancel()
+		go func() {
+			tctx, tcancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer tcancel()
+			var b [12]byte
+			_, _ = rand.Read(b[:])
+			res, err := client.TriggerCue(tctx, api.CueTriggerRequest{
+				CueID:     cueID,
+				ActionKey: actionKey,
+				RequestID: "cue-" + hex.EncodeToString(b[:]),
+			})
+			if err == nil && res.Triggered && res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == "open_url" {
+				_ = OpenExternalURL(res.Result.Effect.URL)
+			}
+			mygo.RunOnMain(func() {
+				if win != nil {
+					win.Close()
+				}
+				mygo.App.Quit()
+			})
+		}()
+	}
+
+	dismiss := func(cueID string) {
+		ctrl.Close()
+		cancel()
+		go func() {
+			dctx, dcancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer dcancel()
+			_ = client.DismissCue(dctx, cueID)
+			mygo.RunOnMain(func() {
+				if win != nil {
+					win.Close()
+				}
+				mygo.App.Quit()
+			})
+		}()
+	}
+
+	mygo.App.WhenReady(func() {
+		snap := ctrl.Snapshot()
+		pillW := EstimatePillWidth(snap)
+		const pillH = 44
+
+		x, y := bottomCenterPosition(pillW, pillH)
+		win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
+			Title:             "UniClipboard Cue",
+			Width:             pillW,
+			Height:            pillH,
+			X:                 x,
+			Y:                 y,
+			Hidden:            true,
+			Panel:             true,
+			AlwaysOnTop:       true,
+			SkipTaskbar:       true,
+			Transparent:       true,
+			CornerRadius:      22,
+			DisableResize:     true,
+			DisableMove:       true,
+			DisableMinimize:   true,
+			DisableMaximize:   true,
+			DisableFullScreen: true,
+			Content: ui.View(func(c *ui.Context) {
+				RenderPill(c, ctrl.Snapshot(), PillCallbacks{
+					OnTrigger: trigger,
+					OnDismiss: dismiss,
+					OnHover:   func(h bool) { ctrl.SetHovered(h, time.Now()) },
+				})
+			}),
+		})
+		win.ShowInactive()
+
+		// Countdown ticker + IPC signal watcher.
+		go func() {
+			ticker := time.NewTicker(50 * time.Millisecond)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					mygo.RunOnMain(func() {
+						if win != nil {
+							win.Close()
+						}
+						mygo.App.Quit()
+					})
+					return
+				case sig, ok := <-signals:
+					if !ok || sig.Clear {
+						ctrl.Close()
+						cancel()
+						return
+					}
+					if sig.Refresh {
+						rctx, rcancel := context.WithTimeout(ctx, 2*time.Second)
+						st, err := client.Cue(rctx)
+						rcancel()
+						if err != nil || st.Slot == nil {
+							ctrl.Close()
+							cancel()
+							return
+						}
+						ctrl.Update(*st.Slot, time.Now())
+						mygo.RunOnMain(func() {
+							if win != nil {
+								nextW := EstimatePillWidth(ctrl.Snapshot())
+								nx, ny := bottomCenterPosition(nextW, pillH)
+								win.SetBounds(mygo.Rectangle{X: nx, Y: ny, Width: nextW, Height: pillH})
+								win.Invalidate()
+							}
+						})
+					}
+				case now := <-ticker.C:
+					if ctrl.Tick(now) {
+						ctrl.Close()
+						cancel()
+						return
+					}
+					mygo.RunOnMain(func() {
+						if win != nil {
+							win.Invalidate()
+						}
+					})
+				}
+			}
+		}()
+	})
+
+	return mygo.App.Run()
+}
+
+func bottomCenterPosition(width, height int) (int, int) {
+	disp := mygo.Screen.PrimaryDisplay()
+	wa := disp.WorkArea
+	if wa.Width <= 0 || wa.Height <= 0 {
+		wa = disp.Bounds
+	}
+	if wa.Width <= 0 || wa.Height <= 0 {
+		return 0, 0
+	}
+	x := wa.X + (wa.Width-width)/2
+	y := wa.Y + wa.Height - height - 48
+	if y < wa.Y+16 {
+		y = wa.Y + 16
+	}
+	return x, y
+}

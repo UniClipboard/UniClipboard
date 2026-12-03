@@ -56,6 +56,8 @@ func runNativeRole(role desktopprocess.Role, settings *config.Manager) error {
 		return runGUI(settings)
 	case desktopprocess.QuickPanel:
 		return runPanel(settings)
+	case desktopprocess.Cue:
+		return runCueRole(settings)
 	case desktopprocess.Update:
 		return runUpdate(settings)
 	default:

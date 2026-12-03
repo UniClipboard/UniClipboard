@@ -355,6 +355,62 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 				})
 			})
 		}
+		group("action-cue", d.tr("动作轻提示"), func() {
+			cueOn := cfg.Desktop.Cue.EnabledOrDefault()
+			k.SettingsRow(c.Key("cue-enabled"), desktopkit.SettingsRowProps{
+				Label:       d.tr("启用动作轻提示"),
+				Description: d.tr("匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。"),
+			}, nil, func() {
+				if k.Switch(c.Key("cue-enabled-switch"), &cueOn, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
+					v := cueOn
+					cfg.Desktop.Cue.Enabled = &v
+					changed = true
+				}
+			})
+			durVal := fmt.Sprintf("%d", cfg.Desktop.Cue.DurationOrDefault())
+			k.SettingsRow(c.Key("cue-duration"), desktopkit.SettingsRowProps{
+				Label:       d.tr("显示时长"),
+				Description: d.tr("未悬停时自动消失前的倒计时长度。"),
+			}, nil, func() {
+				if k.Select(c.Key("cue-duration-select"), desktopkit.SelectProps{
+					Label:    d.tr("显示时长"),
+					Value:    &durVal,
+					Disabled: l.showBusy() || !cueOn,
+					Items: []desktopkit.SelectItem{
+						{Value: "3000", Label: d.tr("3 秒")},
+						{Value: "5000", Label: d.tr("5 秒")},
+						{Value: "8000", Label: d.tr("8 秒")},
+						{Value: "10000", Label: d.tr("10 秒")},
+						{Value: "15000", Label: d.tr("15 秒")},
+					},
+				}).Changed && !l.busy {
+					var ms int
+					if _, err := fmt.Sscanf(durVal, "%d", &ms); err == nil && ms >= config.MinCueDurationMS && ms <= config.MaxCueDurationMS {
+						cfg.Desktop.Cue.DurationMS = ms
+						changed = true
+					}
+				}
+			})
+			cueKey := cfg.Desktop.Cue.Shortcut
+			k.SettingsRow(c.Key("cue-shortcut"), desktopkit.SettingsRowProps{
+				Label:       d.tr("临时触发快捷键"),
+				Description: d.tr("仅在轻提示可见期间临时生效，消失后立即释放。"),
+			}, nil, func() {
+				if k.Select(c.Key("cue-shortcut-select"), desktopkit.SelectProps{
+					Label:    d.tr("临时触发快捷键"),
+					Value:    &cueKey,
+					Disabled: l.showBusy() || !cueOn,
+					Items: []desktopkit.SelectItem{
+						{Value: "Space", Label: "Space"},
+						{Value: "Alt+Space", Label: "Alt+Space"},
+						{Value: "", Label: d.tr("关闭")},
+					},
+				}).Changed && !l.busy {
+					cfg.Desktop.Cue.Shortcut = cueKey
+					changed = true
+				}
+			})
+		})
 		d.shortcutPermissionSettings(c, k)
 
 	case "notifications":

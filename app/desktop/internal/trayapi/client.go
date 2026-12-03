@@ -11,6 +11,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"strings"
 
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
@@ -125,4 +126,77 @@ func (c *Client) EnableDesktopNotifications(ctx context.Context) (enabled bool, 
 
 func (c *Client) DisableDesktopNotifications(ctx context.Context) error {
 	return c.do(ctx, http.MethodPost, "/v1/desktop/notifications/disable", nil, nil)
+}
+
+// CueTriggerResult is the minimal response returned by POST /v1/cue/trigger.
+type CueTriggerResult struct {
+	Triggered bool `json:"triggered"`
+	Result    *struct {
+		Effect *struct {
+			Kind string `json:"kind"`
+			URL  string `json:"url,omitempty"`
+		} `json:"effect,omitempty"`
+	} `json:"result,omitempty"`
+}
+
+// TriggerCue atomically consumes the active Cue slot and returns any host-intent effect.
+func (c *Client) TriggerCue(ctx context.Context, cueID, requestID string) (out CueTriggerResult, err error) {
+	body := map[string]string{"request_id": requestID}
+	if cueID != "" {
+		body["cue_id"] = cueID
+	}
+	err = c.do(ctx, http.MethodPost, "/v1/cue/trigger", body, &out)
+	return
+}
+
+// SubscribeEvents reads content-free SSE events from GET /v1/events until ctx ends or the stream closes.
+func (c *Client) SubscribeEvents(ctx context.Context, onEvent func(kind, info string)) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://unic/v1/events", nil)
+	if err != nil {
+		return err
+	}
+	var dial net.Dialer
+	conn, err := dial.DialContext(ctx, "unix", c.socket)
+	if err != nil {
+		var op *net.OpError
+		if errors.As(err, &op) && op.Op == "dial" {
+			return ErrNoDaemon
+		}
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	defer stop()
+	if err := req.Write(conn); err != nil {
+		return err
+	}
+	br := bufio.NewReader(conn)
+	resp, err := http.ReadResponse(br, req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return &responseError{message: resp.Status}
+	}
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 4096), 64<<10)
+	for scanner.Scan() {
+		line := scanner.Text()
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		raw := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if raw == "" {
+			continue
+		}
+		var ev struct {
+			Kind string `json:"kind"`
+			Info string `json:"info"`
+		}
+		if json.Unmarshal([]byte(raw), &ev) == nil && ev.Kind != "" {
+			onEvent(ev.Kind, ev.Info)
+		}
+	}
+	return scanner.Err()
 }

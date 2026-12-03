@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/plugins/builtinopenurl"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 )
@@ -61,6 +62,8 @@ var builtinPluginEntries = []builtinPluginEntry{
 		capabilities: []string{"异步富化"}},
 	{id: "builtin.classify", name: "内容分类", description: "自动为文本、图片、文件、文件夹和链接添加基础类型标签。", icon: desktopkit.IconTag, tone: "accent",
 		capabilities: []string{"自动标注"}, events: []string{"clipboard.captured", "clipboard.received"}},
+	{id: builtinopenurl.ID, name: "打开链接", description: "收到远端网页链接时弹出轻提示，支持点击或按快捷键在默认浏览器中打开。", icon: desktopkit.IconLink, tone: "accent",
+		capabilities: []string{"动作"}},
 }
 
 func (d *viewState) pluginsToolbarActions(c *ui.Context, k desktopkit.Kit) {

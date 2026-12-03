@@ -34,6 +34,24 @@ type Desktop struct {
 	QuickPanelShortcut  string              `toml:"quick_panel_shortcut"`
 	QuickPanelDoubleTap string              `toml:"quick_panel_double_tap"`
 	Notifications       Notifications       `toml:"notifications"`
+	Cue                 Cue                 `toml:"cue"`
+}
+
+type Cue struct {
+	Enabled    *bool  `toml:"enabled"`
+	DurationMS int    `toml:"duration_ms"`
+	Shortcut   string `toml:"shortcut"`
+}
+
+func (c Cue) EnabledOrDefault() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+func (c Cue) DurationOrDefault() int {
+	if c.DurationMS < 2000 || c.DurationMS > 15000 {
+		return 5000
+	}
+	return c.DurationMS
 }
 
 type Notifications struct {
@@ -59,6 +77,7 @@ func defaults() Config {
 	c := Config{Desktop: Desktop{
 		Mode: "normal", ColorMode: "system", TrayIcon: trayicon.DefaultStyle,
 		QuickPanelShortcut: defaultShortcut(),
+		Cue:                Cue{DurationMS: 5000, Shortcut: "Space"},
 	}}
 	c.Telemetry.Enabled = true
 	c.Telemetry.Metrics.Enabled = true

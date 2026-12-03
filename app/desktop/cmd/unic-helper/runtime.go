@@ -38,6 +38,7 @@ type trayRuntime struct {
 	owned                *lifecycle.Process
 	active               servicelifecycle.Instance
 	clipboardUnavailable bool
+	cue                  *cueCoordinator
 }
 
 type trayStatus struct {
@@ -258,6 +259,8 @@ func (r *trayRuntime) requestQuit() {
 
 func (r *trayRuntime) entered() {
 	close(r.hostReady)
+	r.cue = &cueCoordinator{r: r}
+	go r.cue.run(r.ctx)
 	go r.supervise()
 	if !r.launcher {
 		go r.runAsync(func(ctx context.Context) error {
@@ -329,6 +332,9 @@ func (r *trayRuntime) checkService() {
 }
 
 func (r *trayRuntime) close() {
+	if r.cue != nil {
+		r.cue.stop()
+	}
 	r.cancel()
 	r.opening.Lock()
 	r.transition.Lock()
@@ -339,7 +345,7 @@ func (r *trayRuntime) close() {
 	r.opening.Unlock()
 	if retiring || owned != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
-		roles := []desktopprocess.Role{desktopprocess.GUI, desktopprocess.QuickPanel}
+		roles := []desktopprocess.Role{desktopprocess.GUI, desktopprocess.QuickPanel, desktopprocess.Cue}
 		if quitRequested {
 			roles = append(roles, desktopprocess.Update)
 		}

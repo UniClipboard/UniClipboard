@@ -114,12 +114,13 @@ func (k Kit) ToolbarQuietButton(c *ui.Context, text string, p ToolbarQuietButton
 
 // ToolbarIconMenuProps configures a quiet 28×28 neutral icon menu trigger in the top toolbar.
 type ToolbarIconMenuProps struct {
-	Items    []MenuEntry
-	Icon     IconName
-	Label    string
-	Tooltip  string
-	Disabled bool
-	Open     *bool
+	Items     []MenuEntry
+	ItemsFunc func() []MenuEntry
+	Icon      IconName
+	Label     string
+	Tooltip   string
+	Disabled  bool
+	Open      *bool
 }
 
 // ToolbarIconMenu renders a quiet 28×28 neutral toolbar menu trigger backed by MenuBase.
@@ -129,7 +130,7 @@ func (k Kit) ToolbarIconMenu(c *ui.Context, p ToolbarIconMenuProps) (trigger ui.
 		open := ui.Local(host, "desktopkit.toolbar.menu.open", func() bool { return false })
 		host.Children(func() {
 			trigger, chosen = k.ToolbarIconMenu(c, ToolbarIconMenuProps{
-				Items: p.Items, Icon: p.Icon, Label: p.Label, Tooltip: p.Tooltip,
+				Items: p.Items, ItemsFunc: p.ItemsFunc, Icon: p.Icon, Label: p.Label, Tooltip: p.Tooltip,
 				Disabled: p.Disabled, Open: open,
 			})
 		})
@@ -145,7 +146,11 @@ func (k Kit) ToolbarIconMenu(c *ui.Context, p ToolbarIconMenuProps) (trigger ui.
 	})
 	m.Popup(func(panel ui.Element) {
 		k.popupSurface(panel)
-		k.menuEntriesInto(c, m, p.Items, &chosen)
+		items := p.Items
+		if len(items) == 0 && p.ItemsFunc != nil {
+			items = p.ItemsFunc()
+		}
+		k.menuEntriesInto(c, m, items, &chosen)
 	})
 	return trigger, chosen
 }

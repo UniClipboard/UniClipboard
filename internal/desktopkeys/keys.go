@@ -45,7 +45,13 @@ type Action struct {
 	Defaults         []string
 }
 
+var platformActions = buildActionsForPlatform()
+
 func ActionsForPlatform() []Action {
+	return platformActions
+}
+
+func buildActionsForPlatform() []Action {
 	sidebar := "super+ctrl+s"
 	if runtime.GOOS == "linux" {
 		sidebar = "ctrl+b"

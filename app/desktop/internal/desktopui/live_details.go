@@ -104,15 +104,34 @@ func (l *liveState) dropDetail(d *viewState, id string) {
 	l.contentSerial++
 }
 
+// releaseSelectedOriginal drops any cached full-resolution selected image
+// (edge == 0) and cancels in-flight full-resolution reads when leaving the
+// History workspace so non-history pages do not retain a full-size preview.
+func (l *liveState) releaseSelectedOriginal(d *viewState) {
+	for id, read := range l.detailReads {
+		if read.edge == 0 {
+			read.obsolete = true
+			read.cancel()
+		}
+		_ = id
+	}
+	for id, v := range l.details {
+		if v.picture != nil && v.picture.edge == 0 {
+			l.dropDetail(d, id)
+		}
+	}
+}
+
 // All cache and scheduler changes run on the view thread. Canceled reads keep
 // their slot until completion, bounding work even during rapid scrolling.
 func (l *liveState) loadDetail(d *viewState) {
 	if l.key != d.liveQueryKey() || l.ctx.Err() != nil || (l.foregroundLoading && l.key != l.displayedKey) {
 		return
 	}
+	onHistory := d.page == "" || d.page == "history"
 	edge := thumbnailEdge(len(l.detailWindow) + 1)
 	wantedEdge := func(id string) int {
-		if id == d.selected {
+		if onHistory && id == d.selected {
 			return 0
 		}
 		return edge
@@ -135,7 +154,7 @@ func (l *liveState) loadDetail(d *viewState) {
 		}
 	}
 	for id, v := range l.details {
-		if !l.detailWanted(d, id) || (id != d.selected && v.picture != nil && !v.picture.matches(edge)) {
+		if !l.detailWanted(d, id) || (v.picture != nil && !v.picture.matches(wantedEdge(id))) {
 			l.dropDetail(d, id)
 		}
 	}
@@ -150,7 +169,7 @@ func (l *liveState) loadDetail(d *viewState) {
 	// Reserve the next per-view job for selection instead of leaving it behind
 	// four neighbors waiting for the process-wide request slot. Cancelled jobs
 	// keep their slot until completion, so the four-job bound remains intact.
-	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(0)) || needsPreviews(d.selected, selectedDetail))
+	selectionNeedsRead := exists && (!cached || (selectedDetail.picture != nil && !selectedDetail.picture.matches(wantedEdge(d.selected))) || needsPreviews(d.selected, selectedDetail))
 	if selectionNeedsRead {
 		if l.detailLoadingSince.IsZero() || prevDetailKey != d.selected {
 			l.detailLoadingSince = time.Now()

@@ -105,7 +105,7 @@ func (k Kit) toolbarSegmentedControl(c *ui.Context, value *string, p SegmentedCo
 			}
 			e.TextColor(ink)
 			if dur > 0 {
-				e.Transition(ui.ElementTransition{Duration: dur, Ease: ui.CubicBezier(.25, .1, .25, 1), Colors: true})
+				e.Transition(ui.ElementTransition{Duration: dur, Ease: easeSegmented, Colors: true})
 			}
 			e.Children(func() {
 				if selected {
@@ -117,7 +117,7 @@ func (k Kit) toolbarSegmentedControl(c *ui.Context, value *string, p SegmentedCo
 					if dur > 0 {
 						thumb.Transition(ui.ElementTransition{
 							Duration: dur,
-							Ease:     ui.CubicBezier(.25, .1, .25, 1),
+							Ease:     easeSegmented,
 							Position: true,
 							Size:     true,
 							Match:    toolbarSegmentedSurface{track.ID()},

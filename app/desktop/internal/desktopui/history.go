@@ -19,6 +19,11 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
+var (
+	easeHistorySlider = ui.CubicBezier(.32, .72, 0, 1)
+	easeHistoryStage  = ui.CubicBezier(.22, 1, .36, 1)
+)
+
 func (d *viewState) sidebar(c *ui.Context, k desktopkit.Kit) {
 	favoriteCount := ""
 	if d.live == nil {
@@ -208,7 +213,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 				}
 				sliderP := sliderHost.AnimateTo("slider-p", targetP, ui.Animation{
 					Duration: sliderDur,
-					Ease:     ui.CubicBezier(.32, .72, 0, 1),
+					Ease:     easeHistorySlider,
 				})
 				if sliderP > 0.01 {
 					sliderHost.Width(124*sliderP).Margin(0, 6*sliderP, 0, 0).Opacity(sliderP)
@@ -260,7 +265,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 			v3Dur = 0
 			stage.Jump("v3-p", 1)
 		}
-		v3P := stage.AnimateTo("v3-p", 1, ui.Animation{Duration: v3Dur, Ease: ui.CubicBezier(.22, 1, .36, 1)})
+		v3P := stage.AnimateTo("v3-p", 1, ui.Animation{Duration: v3Dur, Ease: easeHistoryStage})
 		if v3P < 0.999 {
 			stage.Translate(28*st.dir*(1-v3P), 0).Opacity(0.55 + 0.45*v3P)
 		}
@@ -298,7 +303,7 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 				}
 				resAnim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
 				if rsw.scopeShift {
-					resAnim = ui.Animation{Duration: 165 * time.Millisecond, Ease: ui.CubicBezier(.22, 1, .36, 1)}
+					resAnim = ui.Animation{Duration: 165 * time.Millisecond, Ease: easeHistoryStage}
 				}
 				if c.Preferences().ReduceMotion {
 					resAnim.Duration = 0
@@ -711,11 +716,11 @@ func (d *viewState) historyCommands(c *ui.Context, k desktopkit.Kit, tm desktopk
 	}
 	if !tm.UltraNarrow {
 		_, command := k.ToolbarIconMenu(c.Key("send"), desktopkit.ToolbarIconMenuProps{
-			Label:    d.tr("发送到设备"),
-			Open:     &d.historySendMenu,
-			Icon:     desktopkit.IconSend,
-			Disabled: v == nil,
-			Items:    d.sendMenuItems(),
+			Label:     d.tr("发送到设备"),
+			Open:      &d.historySendMenu,
+			Icon:      desktopkit.IconSend,
+			Disabled:  v == nil,
+			ItemsFunc: d.sendMenuItems,
 		})
 		if command != "" {
 			d.sendTo(command)
@@ -1221,7 +1226,7 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 		ds1Dur = 0
 		detailStage.Jump("ds1-p", 1)
 	}
-	ds1P := detailStage.AnimateTo("ds1-p", 1, ui.Animation{Duration: ds1Dur, Ease: ui.CubicBezier(.22, 1, .36, 1)})
+	ds1P := detailStage.AnimateTo("ds1-p", 1, ui.Animation{Duration: ds1Dur, Ease: easeHistoryStage})
 	detailStaleTarget := float32(1)
 	if d.live != nil && d.live.showForegroundLoading() {
 		detailStaleTarget = 0.78
@@ -1483,7 +1488,7 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 		swDur = 0
 		root.Jump("s1-p", 1)
 	}
-	swP := root.AnimateTo("s1-p", 1, ui.Animation{Duration: swDur, Ease: ui.CubicBezier(.22, 1, .36, 1)})
+	swP := root.AnimateTo("s1-p", 1, ui.Animation{Duration: swDur, Ease: easeHistoryStage})
 	if swP >= 0.999 && sw.prevEntry != nil {
 		sw.prevEntry = nil
 	}

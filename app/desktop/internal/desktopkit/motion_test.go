@@ -55,14 +55,21 @@ func TestSnappyMorphBoxSpringAndReducedMotion(t *testing.T) {
 
 func TestSnappyErrorShake(t *testing.T) {
 	seq := 0
+	builds := 0
 	var offset float32
 	view := func(c *ui.Context) {
+		builds++
 		box := ui.Box(c.Key("shake"))
 		offset = SnappyErrorShake(box, "err", seq, c.Preferences().ReduceMotion)
 	}
 	tt := ui.NewTesterWith(view, 300, 200, ui.TesterOptions{})
 	if offset != 0 {
 		t.Fatalf("initial shake offset=%v, want 0", offset)
+	}
+	buildsAtRest := builds
+	tt.Advance(500 * time.Millisecond)
+	if builds != buildsAtRest {
+		t.Fatalf("expected 0 view builds while shake is idle, got %d extra builds", builds-buildsAtRest)
 	}
 	seq = 1
 	tt.Frame()

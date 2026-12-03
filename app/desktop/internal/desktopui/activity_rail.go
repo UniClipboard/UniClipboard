@@ -49,6 +49,10 @@ func (d *viewState) settingsHasWarning() bool {
 }
 
 func (d *viewState) switchWorkspace(target string) {
+	prevPage := d.page
+	if prevPage == "" {
+		prevPage = "history"
+	}
 	if target == "settings" && d.page != "settings" && d.page != "" {
 		d.prevWorkspace = d.page
 	}
@@ -56,6 +60,23 @@ func (d *viewState) switchWorkspace(target string) {
 	d.shortcutEditor = shortcutEditor{}
 	d.renaming = false
 	d.deviceDetailOpen = false
+	if prevPage != target {
+		switch prevPage {
+		case "history":
+			d.dockPickerOpen = false
+			d.historySendMenu = false
+			d.historyActionsMenu = false
+			d.quickLook = false
+			if d.live != nil {
+				d.live.releaseSelectedOriginal(d)
+			}
+		case "devices":
+			d.clearPairingQR()
+		case "plugins":
+			d.pluginSettings.form = nil
+			d.pluginSettings.channelPair = weTypePairing{}
+		}
+	}
 	if d.deviceTask != "" && target != "devices" {
 		d.setDeviceTask("")
 	}

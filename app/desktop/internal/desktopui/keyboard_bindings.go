@@ -120,6 +120,18 @@ func (s *shortcutSequence) take(stroke shortcutStroke, commands []shortcutComman
 	return false
 }
 
+var shortcutModReplacer = newShortcutModReplacer()
+
+func newShortcutModReplacer() *strings.Replacer {
+	super := "Super+"
+	if ui.Cmd == ui.Super {
+		super = "⌘"
+	} else if runtime.GOOS == "windows" {
+		super = "Win+"
+	}
+	return strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+", "super+", super)
+}
+
 func formatShortcutBindings(values []string) string {
 	labels := make([]string, 0, len(values))
 	for _, value := range values {
@@ -130,14 +142,7 @@ func formatShortcutBindings(values []string) string {
 		}
 		strokes := strings.Fields(desktopkeys.Physical(normalized))
 		for i, stroke := range strokes {
-			stroke = desktopkeys.Accelerator(stroke)
-			super := "Super+"
-			if ui.Cmd == ui.Super {
-				super = "⌘"
-			} else if runtime.GOOS == "windows" {
-				super = "Win+"
-			}
-			stroke = strings.NewReplacer("ctrl+", "Ctrl+", "alt+", "Alt+", "shift+", "Shift+", "super+", super).Replace(stroke)
+			stroke = shortcutModReplacer.Replace(desktopkeys.Accelerator(stroke))
 			if last := stroke[len(stroke)-1:]; last >= "a" && last <= "z" && (len(stroke) == 1 || strings.HasSuffix(stroke[:len(stroke)-1], "+") || strings.HasSuffix(stroke[:len(stroke)-1], "⌘")) {
 				stroke = stroke[:len(stroke)-1] + strings.ToUpper(last)
 			}
@@ -159,83 +164,123 @@ func shortcutHint(overrides map[string][]string, id string) string {
 
 func zoomScale(step int) float32 { return 1 + float32(step)/10 }
 
+func (d *viewState) hasKeyboardAction(actionID string) bool {
+	switch actionID {
+	case desktopkeys.Settings, desktopkeys.ZoomIn, desktopkeys.ZoomOut,
+		desktopkeys.All, desktopkeys.Favorites, desktopkeys.Devices:
+		return true
+	case desktopkeys.Sidebar, desktopkeys.Search, desktopkeys.Favorite,
+		desktopkeys.Tags, desktopkeys.Layout, desktopkeys.Send, desktopkeys.Actions:
+		return d.page == "history"
+	default:
+		return false
+	}
+}
+
+func (d *viewState) runKeyboardAction(actionID string) {
+	switch actionID {
+	case desktopkeys.Settings:
+		if d.page == "settings" {
+			d.page = d.shortcutReturnPage
+			if d.page == "" {
+				d.page = "history"
+			}
+		} else {
+			d.shortcutReturnPage, d.page = d.page, "settings"
+		}
+	case desktopkeys.ZoomIn:
+		d.zoomStep = min(5, d.zoomStep+1)
+	case desktopkeys.ZoomOut:
+		d.zoomStep = max(-3, d.zoomStep-1)
+	case desktopkeys.All:
+		d.openHistoryLibrary("all")
+	case desktopkeys.Favorites:
+		d.openHistoryLibrary("pinned")
+	case desktopkeys.Devices:
+		d.page = "devices"
+	case desktopkeys.Sidebar:
+		d.sidebarHidden = !d.sidebarHidden
+	case desktopkeys.Search:
+		d.narrowSearchOpen = true
+		d.search.restore = true
+		d.search.hadActivity = false
+		d.filterOpen = false
+	case desktopkeys.Favorite:
+		if item := d.current(); item != nil {
+			d.toggleFavorites([]string{item.id})
+		}
+	case desktopkeys.Tags:
+		d.openTagEditor()
+	case desktopkeys.Layout:
+		if d.layout == "grid" {
+			d.layout = "list"
+		} else {
+			d.layout = "grid"
+		}
+		d.inspector, d.detailOpen = false, false
+	case desktopkeys.Send:
+		d.historySendMenu, d.historyActionsMenu = !d.historySendMenu, false
+	case desktopkeys.Actions:
+		d.historyActionsMenu, d.historySendMenu = !d.historyActionsMenu, false
+	case "history:pin":
+		d.togglePin()
+	case "history:copy-hover":
+		if id := d.list.Hovered(d.layout == "grid"); id != "" {
+			d.selectEntry(id)
+			d.useEntry()
+		}
+	case "history:delete-hover":
+		if id := d.list.Hovered(d.layout == "grid"); id != "" {
+			d.requestDelete([]string{id})
+		}
+	case "history:quicklook":
+		if item := d.current(); item != nil && (item.kind == desktopkit.KindImage || item.image != nil) {
+			d.quickLook = true
+		}
+	case "history:inspector":
+		if d.layout == "grid" && d.current() != nil {
+			d.inspector = !d.inspector
+		}
+	}
+}
+
 func (d *viewState) bindKeyboardCommands(c *ui.Context) {
 	var overrides map[string][]string
 	if d.live != nil {
 		overrides = d.live.config.Config.Desktop.Shortcuts
 	}
-	commands := map[string]func(){
-		desktopkeys.Settings: func() {
-			if d.page == "settings" {
-				d.page = d.shortcutReturnPage
-				if d.page == "" {
-					d.page = "history"
-				}
-			} else {
-				d.shortcutReturnPage, d.page = d.page, "settings"
+	actions := desktopkeys.ActionsForPlatform()
+	bindings := make([]shortcutCommand, 0, len(actions)+6)
+	for _, action := range actions {
+		if !d.hasKeyboardAction(action.ID) {
+			continue
+		}
+		actionID := action.ID
+		for _, value := range desktopkeys.Bindings(overrides, action) {
+			normalized, err := desktopkeys.Normalize(value)
+			if err != nil {
+				continue
 			}
-		},
-		desktopkeys.ZoomIn:    func() { d.zoomStep = min(5, d.zoomStep+1) },
-		desktopkeys.ZoomOut:   func() { d.zoomStep = max(-3, d.zoomStep-1) },
-		desktopkeys.All:       func() { d.openHistoryLibrary("all") },
-		desktopkeys.Favorites: func() { d.openHistoryLibrary("pinned") },
-		desktopkeys.Devices:   func() { d.page = "devices" },
+			first, second, _ := strings.Cut(normalized, " ")
+			bindings = append(bindings, shortcutCommand{
+				first:  parseStroke(first),
+				second: parseStroke(second),
+				run:    func() { d.runKeyboardAction(actionID) },
+			})
+		}
 	}
-	if d.page == "history" {
-		commands[desktopkeys.Sidebar] = func() { d.sidebarHidden = !d.sidebarHidden }
-		commands[desktopkeys.Search] = func() {
-			d.narrowSearchOpen = true
-			d.search.restore = true
-			d.search.hadActivity = false
-			d.filterOpen = false
-		}
-		commands[desktopkeys.Favorite] = func() {
-			if item := d.current(); item != nil {
-				d.toggleFavorites([]string{item.id})
-			}
-		}
-		commands[desktopkeys.Tags] = d.openTagEditor
-		commands[desktopkeys.Layout] = func() {
-			if d.layout == "grid" {
-				d.layout = "list"
-			} else {
-				d.layout = "grid"
-			}
-			d.inspector, d.detailOpen = false, false
-		}
-		commands[desktopkeys.Send] = func() { d.historySendMenu, d.historyActionsMenu = !d.historySendMenu, false }
-		commands[desktopkeys.Actions] = func() { d.historyActionsMenu, d.historySendMenu = !d.historyActionsMenu, false }
-	}
-	bindings := shortcutCommands(overrides, commands)
 	if d.page == "history" {
 		bindings = append(bindings,
 			shortcutCommand{first: shortcutStroke{ui.Cmd, ui.KeyP}, run: d.togglePin},
-			shortcutCommand{first: shortcutStroke{key: ui.KeyC}, run: func() {
-				if id := d.list.Hovered(d.layout == "grid"); id != "" {
-					d.selectEntry(id)
-					d.useEntry()
-				}
-			}},
-			shortcutCommand{first: shortcutStroke{key: ui.KeyD}, run: func() {
-				if id := d.list.Hovered(d.layout == "grid"); id != "" {
-					d.requestDelete([]string{id})
-				}
-			}},
-			shortcutCommand{first: shortcutStroke{key: ui.KeySpace}, run: func() {
-				if item := d.current(); item != nil && (item.kind == desktopkit.KindImage || item.image != nil) {
-					d.quickLook = true
-				}
-			}},
-			shortcutCommand{first: shortcutStroke{ui.Cmd | ui.Alt, ui.KeyI}, run: func() {
-				if d.layout == "grid" && d.current() != nil {
-					d.inspector = !d.inspector
-				}
-			}},
+			shortcutCommand{first: shortcutStroke{key: ui.KeyC}, run: func() { d.runKeyboardAction("history:copy-hover") }},
+			shortcutCommand{first: shortcutStroke{key: ui.KeyD}, run: func() { d.runKeyboardAction("history:delete-hover") }},
+			shortcutCommand{first: shortcutStroke{key: ui.KeySpace}, run: func() { d.runKeyboardAction("history:quicklook") }},
+			shortcutCommand{first: shortcutStroke{ui.Cmd | ui.Alt, ui.KeyI}, run: func() { d.runKeyboardAction("history:inspector") }},
 		)
 	}
-	seen := map[shortcutStroke]bool{}
+	seen := make(map[shortcutStroke]bool, len(bindings))
 	for _, command := range bindings {
-		for _, stroke := range []shortcutStroke{command.first, command.second} {
+		for _, stroke := range [2]shortcutStroke{command.first, command.second} {
 			if stroke.key == ui.KeyUnknown || seen[stroke] {
 				continue
 			}

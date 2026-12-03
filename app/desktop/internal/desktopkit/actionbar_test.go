@@ -2,6 +2,7 @@ package desktopkit
 
 import (
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -217,4 +218,65 @@ func TestActionDockAdaptive1DAnd2D(t *testing.T) {
 			t.Fatalf("retry failed: err=%v retried=%v", err, retried)
 		}
 	})
+}
+
+func TestActionDockIdleMountHasNoPhantomSpringAndPickerMorphs(t *testing.T) {
+	k := Kit{Dark: false}
+	pickerOpen := false
+	builds := 0
+	targets := []ActionDockTarget{
+		{ID: "a", Name: "MacBook Pro", Online: true, LinkTag: "P2P"},
+		{ID: "b", Name: "iPhone", Online: true, LinkTag: "P2P"},
+		{ID: "c", Name: "iPad", Online: false, LinkTag: "中转待取"},
+		{ID: "d", Name: "Windows", Online: true, LinkTag: "P2P"},
+	}
+	view := func(c *ui.Context) {
+		builds++
+		k.Apply(c)
+		ui.Column(c).Fill().Children(func() {
+			k.ActionDock(c, ActionDockProps{
+				Floating:      true,
+				CopyLabel:     "复制",
+				CopiedLabel:   "已复制",
+				CopyShortcut:  "↩",
+				SendMenuLabel: "发送到…",
+				QuickSendPref: "发给 ",
+				AllLabel:      "所有设备",
+				OnlineGroup:   "在线设备",
+				OfflineGroup:  "离线设备",
+				Targets:       targets,
+				PickerOpen:    &pickerOpen,
+				ShowPin:       true,
+				PinLabel:      "收藏",
+			})
+		})
+	}
+
+	// Motion enabled: mounting in idle must not trigger a phantom spring rebuild loop.
+	tt := ui.NewTesterWith(view, 700, 480, ui.TesterOptions{})
+	buildsAfterMount := builds
+	tt.Advance(500 * time.Millisecond)
+	if builds != buildsAfterMount {
+		t.Fatalf("expected 0 phantom spring view builds on idle mount, got %d extra builds", builds-buildsAfterMount)
+	}
+
+	// Opening the 2D picker should morph smoothly and then settle cleanly.
+	trig, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到…")
+	if !ok {
+		t.Fatal("send picker trigger missing")
+	}
+	tt.ClickAt(trig.Bounds.X+trig.Bounds.W/2, trig.Bounds.Y+trig.Bounds.H/2)
+	if !pickerOpen {
+		t.Fatal("expected pickerOpen=true")
+	}
+	buildsAfterOpen := builds
+	tt.Advance(800 * time.Millisecond)
+	if builds <= buildsAfterOpen {
+		t.Fatalf("expected morph spring to advance frames when opening picker, builds=%d afterOpen=%d", builds, buildsAfterOpen)
+	}
+	buildsSettled := builds
+	tt.Advance(500 * time.Millisecond)
+	if builds != buildsSettled {
+		t.Fatalf("expected settled picker to stop rebuilding, got %d extra builds", builds-buildsSettled)
+	}
 }

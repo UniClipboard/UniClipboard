@@ -298,7 +298,7 @@ func (k Kit) deliveryRow(c *ui.Context, index int, it DeliveryTargetItem, compac
 	}
 
 	accent := k.Color("accent-500")
-	ease := ui.CubicBezier(.4, 0, .2, 1)
+	ease := easeStandard
 	row.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
 		if index > 0 {
 			pt.Fill(ui.Rect{X: rc.X, Y: rc.Y, W: rc.W, H: 1}, border, 0)

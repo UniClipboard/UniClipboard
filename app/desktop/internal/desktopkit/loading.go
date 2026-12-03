@@ -91,7 +91,7 @@ func (k Kit) TopHairlineProgress(c *ui.Context, active bool) {
 		return
 	}
 	accent := k.Color("accent-500")
-	ease := ui.CubicBezier(.4, 0, .2, 1)
+	ease := easeStandard
 	bar.Draw(func(p *ui.Painter, r ui.Rect) {
 		if r.W <= 0 || r.H <= 0 {
 			return

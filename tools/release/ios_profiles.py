@@ -25,7 +25,10 @@ PREFERRED_PROFILE_NAMES = {
     "": "UniClipboard App Store",
     ".Share": "UniClipboard Share App Store",
     ".Keyboard": "UniClipboard Keyboard App Store",
+    ".LiveActivity": "UniClipboard LiveActivity App Store",
 }
+PRODUCTION_SUFFIXES = ("", ".Share", ".Keyboard", ".LiveActivity")
+SHARE_GROUP_SUFFIXES = ("", ".Share", ".Keyboard")
 
 
 def decode_private_key(raw: str) -> bytes:
@@ -96,7 +99,7 @@ def validate_profile_plist(profile: dict, app: str, bundle: str, team: str | Non
     if entitlements["application-identifier"] != identifier + "." + bundle:
         raise ValueError(f"iOS production profile application identifier mismatch for {bundle}")
     groups = entitlements.get("com.apple.security.application-groups", [])
-    if group not in groups:
+    if bundle in {app + suffix for suffix in SHARE_GROUP_SUFFIXES} and group not in groups:
         raise ValueError(f"iOS production share group ({group}) is missing from profile for {bundle}")
     if bundle == app and legacy_group not in groups:
         raise ValueError(f"iOS production legacy history App Group ({legacy_group}) is missing from app profile")
@@ -117,9 +120,9 @@ def install_profile_bytes(uuid: str, content: bytes, destinations: list[Path] | 
 
 def validate_local_files(paths: list[str], metadata_path: Path = METADATA, destinations: list[Path] | None = None) -> dict:
     app = mobile_metadata("ios", metadata_path)["application_id"]
-    bundles = (app, app + ".Share", app + ".Keyboard")
+    bundles = tuple(app + suffix for suffix in PRODUCTION_SUFFIXES)
     if len(paths) != len(bundles):
-        raise ValueError("expected three mobileprovision paths (app, share, keyboard)")
+        raise ValueError("expected four mobileprovision paths (app, share, keyboard, live-activity)")
     profiles = {}
     team = None
     for bundle, raw_path in zip(bundles, paths, strict=True):
@@ -141,7 +144,7 @@ def fetch_asc_profiles(
     decode_fn=decode_mobileprovision,
 ) -> dict:
     app = mobile_metadata("ios", metadata_path)["application_id"]
-    bundles = (app, app + ".Share", app + ".Keyboard")
+    bundles = tuple(app + suffix for suffix in PRODUCTION_SUFFIXES)
     token = make_asc_jwt(key_id, issuer_id, key_path)
     payload = asc_request(
         api_base,
@@ -351,8 +354,8 @@ def publish_testflight_notes(
 
 def main():
     # Preserve backwards-compatible positional invocation:
-    #   ios_profiles.py <app.mobileprovision> <share.mobileprovision> <keyboard.mobileprovision>
-    if len(sys.argv) == 4 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key", "testflight-notes"}:
+    #   ios_profiles.py <app.mobileprovision> <share.mobileprovision> <keyboard.mobileprovision> <live-activity.mobileprovision>
+    if len(sys.argv) == 5 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key", "testflight-notes"}:
         print(json.dumps(validate_local_files(sys.argv[1:])))
         return
 
@@ -360,7 +363,7 @@ def main():
     sub = cli.add_subparsers(dest="command", required=True)
 
     val = sub.add_parser("validate")
-    val.add_argument("profiles", nargs=3)
+    val.add_argument("profiles", nargs=4)
     val.add_argument("--metadata", type=Path, default=METADATA)
 
     dec = sub.add_parser("decode-key")

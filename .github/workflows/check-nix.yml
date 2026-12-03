@@ -27,6 +27,10 @@ on:
       - '!**/README*.md'
       - '!**/AGENTS.md'
   workflow_dispatch:
+  # Weekly: the flake has no flake.lock, so a nixpkgs change can break the
+  # build with no change in this repository.
+  schedule:
+    - cron: '40 4 * * 1'
 
 permissions:
   contents: read
@@ -40,6 +44,7 @@ jobs:
     name: Source-built Nix flake (linux-amd64)
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    if: ${{ github.event_name != 'schedule' || github.repository == 'UniClipboard/UniClipboard' }}
     steps:
       - uses: actions/checkout@v6
         with:

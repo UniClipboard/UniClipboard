@@ -27,6 +27,9 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	if err := configureStartupScenario(&opts); err != nil {
 		return nil, err
 	}
+	if err := configureUnicdImageScenarios(&opts); err != nil {
+		return nil, err
+	}
 	if opts.Repetitions < 1 {
 		opts.Repetitions = 1
 	}
@@ -275,6 +278,38 @@ func (r *runner) executeScenario(ctx context.Context, id string) ([]report.Scena
 
 	case ScenarioFgStartup:
 		return []report.ScenarioResult{r.runFgStartup(ctx)}, nil
+
+	case ScenarioUnicdImage:
+		var out []report.ScenarioResult
+		if wantProd {
+			res := r.runRepeated(ctx, id, string(TrackProduction), fixture.Preset("six-1536px-png"), r.opts.Repetitions, func(round int) (report.ScenarioResult, error) {
+				return r.runUnicdImageOnce(ctx, TrackProduction, round)
+			})
+			out = append(out, res)
+		}
+		if wantInter {
+			res := r.runRepeated(ctx, id, string(TrackInteractive), fixture.Preset("six-1536px-png"), r.opts.Repetitions, func(round int) (report.ScenarioResult, error) {
+				return r.runUnicdImageOnce(ctx, TrackInteractive, round)
+			})
+			out = append(out, res)
+		}
+		return out, nil
+
+	case ScenarioUnicdImagePaired:
+		var out []report.ScenarioResult
+		if wantProd {
+			res := r.runRepeated(ctx, id, string(TrackProduction), fixture.Preset("six-1536px-png"), r.opts.Repetitions, func(round int) (report.ScenarioResult, error) {
+				return r.runUnicdImagePairedOnce(ctx, TrackProduction, round)
+			})
+			out = append(out, res)
+		}
+		if wantInter {
+			res := r.runRepeated(ctx, id, string(TrackInteractive), fixture.Preset("six-1536px-png"), r.opts.Repetitions, func(round int) (report.ScenarioResult, error) {
+				return r.runUnicdImagePairedOnce(ctx, TrackInteractive, round)
+			})
+			out = append(out, res)
+		}
+		return out, nil
 
 	default:
 		return nil, fmt.Errorf("unsupported scenario %q", id)

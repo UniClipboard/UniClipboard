@@ -347,6 +347,18 @@ func persistentRef(p *partRec) string {
 // Blobs are written first and the record second, so a failure leaves earlier
 // history intact; eviction happens only after the new record exists.
 func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup *store.Dedup) (HistoryID, *Error) {
+	return e.persistHistoryMode(ctx, pc, dedup, false)
+}
+
+// persistHistoryAndDetachBlobs persists a freshly received, unpublished content
+// object and switches its blob-backed representation parts from in-memory slices
+// to the persisted history blobs so the received list does not pin large images
+// in the heap.
+func (e *Engine) persistHistoryAndDetachBlobs(ctx context.Context, pc *processedContent, dedup *store.Dedup) (HistoryID, *Error) {
+	return e.persistHistoryMode(ctx, pc, dedup, true)
+}
+
+func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, dedup *store.Dedup, detachRepBlobs bool) (HistoryID, *Error) {
 	h := e.hist
 	c := pc.c
 	metadata := c.source.Encode()
@@ -441,11 +453,32 @@ func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup
 		h.mu.Unlock()
 		return fail(historyStoreErr(err))
 	}
+	var heldRepBlobs []string
+	if detachRepBlobs {
+		for i, sp := range it.Parts {
+			if sp.Kind == "rep" && sp.Blob != "" && i < len(c.parts) {
+				heldRepBlobs = append(heldRepBlobs, sp.Blob)
+			}
+		}
+		if len(heldRepBlobs) > 0 {
+			h.blob.hold(heldRepBlobs)
+		}
+	}
 	h.refresh(e.st)
 	evicted := e.evictHistoryLocked(seq)
 	h.refresh(e.st)
 	e.reapCachedFiles()
 	h.mu.Unlock()
+	if len(heldRepBlobs) > 0 {
+		for i, sp := range it.Parts {
+			if sp.Kind == "rep" && sp.Blob != "" && i < len(c.parts) {
+				c.parts[i].path = filepath.Join(h.dir, sp.Blob, "data")
+				c.parts[i].data = nil
+			}
+		}
+		c.blobs = append(c.blobs, heldRepBlobs...)
+		c.hist = h.blob
+	}
 	e.historyChanged(append([]string{it.ID}, evicted...)...)
 	e.notifyObservers(plugin.EventDeleted, evicted...)
 	e.enqueueCommitEnrichment(it.ID, it.Kind, it.Tags)
@@ -674,12 +707,18 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 			p.path = filepath.Join(h.dir, sp.Blob, sp.Name)
 			c.blobs = append(c.blobs, sp.Blob)
 		case sp.Blob != "":
-			data, rerr := readBlob(filepath.Join(h.dir, sp.Blob, "data"), sp.Size)
-			if rerr != nil {
+			path := filepath.Join(h.dir, sp.Blob, "data")
+			st, serr := os.Stat(path)
+			if serr != nil {
 				e.cache.release(c.cached)
-				return nil, rerr
+				return nil, newErr(CodeResourceExpired, "the stored content is gone")
 			}
-			p.data = data
+			if st.Size() < sp.Size {
+				e.cache.release(c.cached)
+				return nil, newErr(CodeResourceExpired, "the stored content is damaged")
+			}
+			p.path = path
+			c.blobs = append(c.blobs, sp.Blob)
 		default:
 			p.data = sp.Inline
 		}

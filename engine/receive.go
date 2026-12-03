@@ -579,7 +579,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	dedup := e.dedupRecord(t.key)
 	if processed.policy.Persist {
 		var perr *Error
-		if hid, perr = e.persistHistory(workCtx, processed, &dedup); perr != nil {
+		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup); perr != nil {
 			outcome, code = diagnosticOutcome(perr)
 			return // no half-published entry; the receive fails without a record
 		}

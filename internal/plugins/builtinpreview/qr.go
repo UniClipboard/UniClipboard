@@ -3,6 +3,7 @@ package builtinpreview
 import (
 	"bytes"
 	"context"
+	"image"
 	"image/png"
 	"io"
 	"strings"
@@ -39,15 +40,15 @@ func (qrPreviewProvider) Enrich(ctx context.Context, item plugin.Item, source pl
 		if err != nil {
 			return providerOutput{}, false, err
 		}
-		raw, err := io.ReadAll(io.LimitReader(r, MaxQRImageBytes+1))
+		img, readErr := decodeQRImage(r)
 		_ = r.Close()
-		if err != nil {
-			return providerOutput{}, false, err
+		if readErr != nil {
+			return providerOutput{}, false, readErr
 		}
-		if len(raw) > MaxQRImageBytes || ctx.Err() != nil {
+		if img == nil || ctx.Err() != nil {
 			break
 		}
-		if text := decodeQR(raw); ValidQRText(text) {
+		if text := decodeQRFromImage(img); ValidQRText(text) {
 			return previewAnnotation(QRAnnotation, text)
 		}
 		break
@@ -62,16 +63,43 @@ func ValidQRText(text string) bool {
 		})
 }
 
-func decodeQR(raw []byte) string {
-	cfg, err := png.DecodeConfig(bytes.NewReader(raw))
-	if err != nil || cfg.Width < 21 || cfg.Height < 21 || cfg.Width > 8192 || cfg.Height > 8192 ||
+type errCaptureReader struct {
+	r   io.Reader
+	err error
+}
+
+func (e *errCaptureReader) Read(p []byte) (int, error) {
+	n, err := e.r.Read(p)
+	if err != nil && err != io.EOF && e.err == nil {
+		e.err = err
+	}
+	return n, err
+}
+
+func decodeQRImage(r io.Reader) (image.Image, error) {
+	rec := &errCaptureReader{r: r}
+	limited := &io.LimitedReader{R: rec, N: MaxQRImageBytes + 1}
+	var header bytes.Buffer
+	cfg, err := png.DecodeConfig(io.TeeReader(limited, &header))
+	if rec.err != nil {
+		return nil, rec.err
+	}
+	if err != nil || limited.N == 0 ||
+		cfg.Width < 21 || cfg.Height < 21 || cfg.Width > 8192 || cfg.Height > 8192 ||
 		int64(cfg.Width)*int64(cfg.Height) > maxQRPixels {
-		return ""
+		return nil, nil
 	}
-	img, err := png.Decode(bytes.NewReader(raw))
-	if err != nil {
-		return ""
+	img, err := png.Decode(io.MultiReader(&header, limited))
+	if rec.err != nil {
+		return nil, rec.err
 	}
+	if err != nil || limited.N == 0 {
+		return nil, nil
+	}
+	return img, nil
+}
+
+func decodeQRFromImage(img image.Image) string {
 	bitmap, err := gozxing.NewBinaryBitmapFromImage(img)
 	if err != nil {
 		return ""

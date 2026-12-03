@@ -128,7 +128,7 @@ BENCH_REPS ?= 3
 VM ?= Windows 11
 BENCH_ARCH ?= arm64
 
-.PHONY: bench-mac bench-win-vm bench-compare bench-html
+.PHONY: bench-mac bench-unicd-image bench-win-vm bench-compare bench-html
 bench-mac:
 	go run ./tools/bench/cmd/unic-bench run \
 		--suite "$(BENCH_SUITE)" \
@@ -137,6 +137,14 @@ bench-mac:
 		--profile "$(BENCH_PROFILE)" \
 		--repetitions "$(BENCH_REPS)" \
 		--output "$(or $(BENCH_OUT),.build/bench/mac-$(BENCH_PROFILE))"
+
+bench-unicd-image:
+	go run ./tools/bench/cmd/unic-bench run \
+		--suite "unicd-image,unicd-image-paired" \
+		--track "production" \
+		--profile "$(BENCH_PROFILE)" \
+		--repetitions "$(BENCH_REPS)" \
+		--output "$(or $(BENCH_OUT),.build/bench/unicd-image-$(BENCH_PROFILE))"
 
 bench-win-vm:
 	python3 tools/bench/vm/run_parallels.py \

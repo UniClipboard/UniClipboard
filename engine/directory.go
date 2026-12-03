@@ -39,7 +39,15 @@ func directoryManifest(c *contentObj) (*directory.Manifest, *Error) {
 			if data != nil {
 				return nil, newErr(CodeInvalidArgument, "duplicate directory manifest")
 			}
-			data = p.data
+			if p.data != nil {
+				data = p.data
+			} else if p.path != "" {
+				var rerr *Error
+				data, rerr = readBlob(p.path, p.desc.Size)
+				if rerr != nil {
+					return nil, rerr
+				}
+			}
 		}
 	}
 	if data == nil {

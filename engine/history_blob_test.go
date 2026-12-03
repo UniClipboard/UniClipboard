@@ -1,0 +1,295 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"image"
+	"image/color"
+	"image/png"
+	"io"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func largeSyntheticPNG(t *testing.T, minBytes int) []byte {
+	t.Helper()
+	// Use a non-uniform pattern so PNG compression keeps the payload > historyInlineMax.
+	w, h := 640, 640
+	img := image.NewRGBA(image.Rect(0, 0, w, h))
+	var state uint32 = 0x12345678
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			state ^= state << 13
+			state ^= state >> 17
+			state ^= state << 5
+			img.SetRGBA(x, y, color.RGBA{
+				R: byte(state),
+				G: byte(state >> 8),
+				B: byte(state >> 16),
+				A: 255,
+			})
+		}
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatalf("png.Encode: %v", err)
+	}
+	if buf.Len() <= minBytes {
+		t.Fatalf("synthetic PNG too small: %d <= %d", buf.Len(), minBytes)
+	}
+	return buf.Bytes()
+}
+
+func TestHistoryImageBlobOnDemandReadDeleteCancelResend(t *testing.T) {
+	n := newContentNode(t, nil)
+	start(t, n)
+
+	pngBytes := largeSyntheticPNG(t, historyInlineMax+64<<10)
+
+	in, err := n.e.ImportContent(bg, ContentInput{
+		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+	})
+	if err != nil {
+		t.Fatalf("ImportContent: %v", err)
+	}
+	origObj, oerr := n.e.contentOf(in.LeaseID)
+	if oerr != nil {
+		t.Fatalf("contentOf(import): %v", oerr)
+	}
+	origKey := contentKey(origObj)
+
+	committed, err := n.e.CommitContent(bg, CommitRequest{RequestID: "big-img-1", LeaseID: in.LeaseID})
+	if err != nil {
+		t.Fatalf("CommitContent: %v", err)
+	}
+	if err := n.e.ReleaseContent(bg, in.LeaseID); err != nil {
+		t.Fatalf("ReleaseContent(import): %v", err)
+	}
+
+	// 1. Retaining the history image must not load the blob into p.data.
+	h, err := n.e.RetainHistoryContent(bg, committed.HistoryID)
+	if err != nil {
+		t.Fatalf("RetainHistoryContent: %v", err)
+	}
+	obj, oerr := n.e.contentOf(h.LeaseID)
+	if oerr != nil {
+		t.Fatalf("contentOf(history): %v", oerr)
+	}
+	if len(obj.parts) != 1 {
+		t.Fatalf("parts = %d, want 1", len(obj.parts))
+	}
+	p := obj.parts[0]
+	if p.data != nil {
+		t.Fatalf("history blob part eagerly loaded %d bytes into heap", len(p.data))
+	}
+	if p.path == "" {
+		t.Fatal("history blob part missing disk path")
+	}
+	blobDir := filepath.Dir(p.path)
+
+	// LocalFilePath must still reject non-file representations.
+	if _, err := n.e.LocalFilePath(bg, h.LeaseID, h.Content.Parts[0].ID); code(err) != CodeUnsupported {
+		t.Fatalf("LocalFilePath on image part = %v, want CodeUnsupported", err)
+	}
+
+	// contentKey and buildSendSet must match the original in-memory content hash.
+	if gotKey := contentKey(obj); gotKey != origKey {
+		t.Fatalf("contentKey mismatch: disk-backed=%s, in-memory=%s", gotKey, origKey)
+	}
+	set := buildSendSet(obj, DefaultBackendPolicy())
+	if set.hash != origKey {
+		t.Fatalf("buildSendSet hash mismatch: got=%s, want=%s", set.hash, origKey)
+	}
+
+	// 2. Cancelled context passed to ReadContent fails with CodeCancelled.
+	cctx, cancel := context.WithCancel(bg)
+	cancel()
+	if _, err := n.e.ReadContent(cctx, h.LeaseID, h.Content.Parts[0].ID); code(err) != CodeCancelled {
+		t.Fatalf("ReadContent with cancelled ctx = %v, want CodeCancelled", err)
+	}
+
+	// 3. Open two readers: one reads to completion after deletion, one is closed early (cancelled mid-read).
+	rdFull, err := n.e.ReadContent(bg, h.LeaseID, h.Content.Parts[0].ID)
+	if err != nil {
+		t.Fatalf("ReadContent(full): %v", err)
+	}
+	rdEarly, err := n.e.ReadContent(bg, h.LeaseID, h.Content.Parts[0].ID)
+	if err != nil {
+		t.Fatalf("ReadContent(early): %v", err)
+	}
+
+	// Read a small prefix from both readers before deleting history and releasing the lease.
+	prefix := make([]byte, 4096)
+	if _, err := io.ReadFull(rdFull, prefix); err != nil {
+		t.Fatalf("ReadFull(prefix): %v", err)
+	}
+	if !bytes.Equal(prefix, pngBytes[:len(prefix)]) {
+		t.Fatal("prefix bytes mismatch")
+	}
+	earlyBuf := make([]byte, 1024)
+	if _, err := io.ReadFull(rdEarly, earlyBuf); err != nil {
+		t.Fatalf("ReadFull(early): %v", err)
+	}
+
+	// Release the lease and delete the history item while readers are still active.
+	if err := n.e.ReleaseContent(bg, h.LeaseID); err != nil {
+		t.Fatalf("ReleaseContent(history): %v", err)
+	}
+	if err := n.e.DeleteItem(bg, DeleteItemRequest{ID: committed.HistoryID, ExpectedRevision: 1}); err != nil {
+		t.Fatalf("DeleteItem: %v", err)
+	}
+
+	// Blob directory must stay alive while readers hold references.
+	if _, err := os.Stat(blobDir); err != nil {
+		t.Fatalf("blob removed while readers still active: %v", err)
+	}
+
+	// Close early reader mid-stream: blob must still stay alive for rdFull.
+	if err := rdEarly.Close(); err != nil {
+		t.Fatalf("rdEarly.Close: %v", err)
+	}
+	if _, err := os.Stat(blobDir); err != nil {
+		t.Fatalf("blob removed while rdFull still active: %v", err)
+	}
+
+	// Finish reading the rest of the image from rdFull.
+	rest, err := io.ReadAll(rdFull)
+	if err != nil {
+		t.Fatalf("ReadAll(rest): %v", err)
+	}
+	got := append(prefix, rest...)
+	if !bytes.Equal(got, pngBytes) {
+		t.Fatalf("streamed image bytes mismatch: got %d bytes, want %d", len(got), len(pngBytes))
+	}
+	if err := rdFull.Close(); err != nil {
+		t.Fatalf("rdFull.Close: %v", err)
+	}
+
+	// After the last reader closes, the doomed blob must be removed from disk.
+	if _, err := os.Stat(blobDir); !os.IsNotExist(err) {
+		t.Fatalf("doomed blob still exists after all readers closed: err=%v", err)
+	}
+
+	// 4. Re-sending a disk-backed history image via RetainHistoryForSend + CommitContent works.
+	in2, err := n.e.ImportContent(bg, ContentInput{
+		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+	})
+	if err != nil {
+		t.Fatalf("ImportContent(2): %v", err)
+	}
+	c2, err := n.e.CommitContent(bg, CommitRequest{RequestID: "big-img-2", LeaseID: in2.LeaseID})
+	if err != nil {
+		t.Fatalf("CommitContent(2): %v", err)
+	}
+	_ = n.e.ReleaseContent(bg, in2.LeaseID)
+
+	sendLease, err := n.e.RetainHistoryForSend(bg, c2.HistoryID)
+	if err != nil {
+		t.Fatalf("RetainHistoryForSend: %v", err)
+	}
+	defer func() { _ = n.e.ReleaseContent(bg, sendLease.LeaseID) }()
+	resent, err := n.e.CommitContent(bg, CommitRequest{RequestID: "big-img-resend", LeaseID: sendLease.LeaseID})
+	if err != nil {
+		t.Fatalf("CommitContent(resend): %v", err)
+	}
+	if resent.HistoryID == "" {
+		t.Fatal("resent HistoryID is empty")
+	}
+	rh, err := n.e.RetainHistoryContent(bg, resent.HistoryID)
+	if err != nil {
+		t.Fatalf("RetainHistoryContent(resent): %v", err)
+	}
+	defer func() { _ = n.e.ReleaseContent(bg, rh.LeaseID) }()
+	rrd, err := n.e.ReadContent(bg, rh.LeaseID, rh.Content.Parts[0].ID)
+	if err != nil {
+		t.Fatalf("ReadContent(resent): %v", err)
+	}
+	defer func() { _ = rrd.Close() }()
+	resentBytes, err := io.ReadAll(rrd)
+	if err != nil {
+		t.Fatalf("ReadAll(resent): %v", err)
+	}
+	if !bytes.Equal(resentBytes, pngBytes) {
+		t.Fatalf("resent image bytes mismatch: got %d, want %d", len(resentBytes), len(pngBytes))
+	}
+}
+
+func TestReceivedImageDetachesBlobFromHeap(t *testing.T) {
+	a, b := pairedPair(t, nil)
+
+	pngBytes := largeSyntheticPNG(t, historyInlineMax+64<<10)
+	in, err := a.e.ImportContent(bg, ContentInput{
+		Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(pngBytes)), Reader: bytes.NewReader(pngBytes)}},
+	})
+	if err != nil {
+		t.Fatalf("ImportContent: %v", err)
+	}
+	if _, err := a.e.CommitContent(bg, CommitRequest{RequestID: "send-big-img", LeaseID: in.LeaseID}); err != nil {
+		t.Fatalf("CommitContent: %v", err)
+	}
+	_ = a.e.ReleaseContent(bg, in.LeaseID)
+
+	var got ReceivedContent
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		list, err := b.e.ListReceived(bg)
+		if err == nil && len(list) > 0 {
+			got = list[0]
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got.ReceiptID == "" {
+		t.Fatal("timed out waiting for receiver to get big image")
+	}
+
+	// The received entry in b.e.recv must be backed by the persisted history blob, not pinned in p.data.
+	b.e.mu.Lock()
+	if len(b.e.recv) != 1 || len(b.e.recv[0].c.parts) != 1 {
+		b.e.mu.Unlock()
+		t.Fatalf("unexpected recv state: len=%d", len(b.e.recv))
+	}
+	rp := b.e.recv[0].c.parts[0]
+	if rp.data != nil {
+		b.e.mu.Unlock()
+		t.Fatalf("received image part still pinned %d bytes in heap", len(rp.data))
+	}
+	if rp.path == "" {
+		b.e.mu.Unlock()
+		t.Fatal("received image part missing history blob path")
+	}
+	blobDir := filepath.Dir(rp.path)
+	b.e.mu.Unlock()
+
+	// Deleting the history item while the receipt is still in e.recv must keep the blob readable.
+	if err := b.e.DeleteItem(bg, DeleteItemRequest{ID: got.HistoryID, ExpectedRevision: 1}); err != nil {
+		t.Fatalf("DeleteItem(received history): %v", err)
+	}
+	rh, err := b.e.RetainContent(bg, got.Content.ID)
+	if err != nil {
+		t.Fatalf("RetainContent(received): %v", err)
+	}
+	rd, err := b.e.ReadContent(bg, rh.LeaseID, rh.Content.Parts[0].ID)
+	if err != nil {
+		t.Fatalf("ReadContent(received): %v", err)
+	}
+	readBytes, err := io.ReadAll(rd)
+	if err != nil {
+		t.Fatalf("ReadAll(received): %v", err)
+	}
+	_ = rd.Close()
+	_ = b.e.ReleaseContent(bg, rh.LeaseID)
+	if !bytes.Equal(readBytes, pngBytes) {
+		t.Fatalf("received image bytes mismatch: got %d, want %d", len(readBytes), len(pngBytes))
+	}
+
+	// Dismissing the receipt releases the last blob holder and removes the doomed blob from disk.
+	if err := b.e.DismissReceived(bg, got.ReceiptID); err != nil {
+		t.Fatalf("DismissReceived: %v", err)
+	}
+	if _, err := os.Stat(blobDir); !os.IsNotExist(err) {
+		t.Fatalf("doomed blob still exists after DismissReceived: err=%v", err)
+	}
+}

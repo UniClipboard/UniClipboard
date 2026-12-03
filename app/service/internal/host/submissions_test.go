@@ -90,8 +90,7 @@ func TestSubmitDigestZeroCopyAndSensitivity(t *testing.T) {
 	}
 
 	// Verify submitDigest does not allocate a JSON/base64 copy of the 4 MiB image.
-	var res testing.BenchmarkResult
-	res = testing.Benchmark(func(b *testing.B) {
+	res := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
 			_ = submitDigest(base)

@@ -47,7 +47,7 @@ func StartLoopbackDERP() (*LoopbackDERP, error) {
 	tcpAddr, ok := tlsSrv.Listener.Addr().(*net.TCPAddr)
 	if !ok {
 		tlsSrv.Close()
-		d.Close()
+		_ = d.Close()
 		return nil, errors.New("unexpected DERP listener address type")
 	}
 	regions := map[tailcfg.DERPRegionID]*tailcfg.DERPRegion{
@@ -98,7 +98,7 @@ func (d *LoopbackDERP) Close() {
 		d.tlsSrv.Close()
 	}
 	if d.derpSrv != nil {
-		d.derpSrv.Close()
+		_ = d.derpSrv.Close()
 	}
 }
 

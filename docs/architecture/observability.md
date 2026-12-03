@@ -76,6 +76,7 @@ paths:
   - app/expo/src/screens/settings/useDiagnosticCapture.ts
   - app/expo/src/screens/settings/ios/DiagnosticsPage.tsx
   - app/expo/src/screens/settings/android/DiagnosticsSection.tsx
+  - app/expo/src/lib/errorTracking.tsx
 ---
 # Client logs, metrics, traces and product analytics
 
@@ -249,6 +250,7 @@ The service is the sole exporter; Desktop does not receive the analytics identif
 `analytics.go` uses the official PostHog Go SDK with one aggregate 1024-event admission bound, 64-event batches, five-second batching, no retries and a three-second HTTP timeout.
 A final transport filter removes SDK-added system properties. The transport bounds response reads and rejects destinations other than the selected origin and `/batch/`.
 Person processing and GeoIP are disabled. A separate random profile identifier supports installation retention without using device identity.
+The same PostHog channel also exports sanitized `$exception` error-tracking events (`internal/observability/exceptions.go` and `crash_output.go`), gated by `telemetry.enabled && telemetry.analytics.enabled` on CLI/Desktop and `mobile-telemetry.json` on Mobile. `unicd`, `unic-desktop` roles, and `unic-mobile` bind `runtime/debug.SetCrashOutput` to private files under `<profile>/logs/` so unrecovered panics and fatal crashes are parsed, sanitized, uploaded on next startup, and deleted; `unic-desktop` forwards recovered panics over `POST /v1/diagnostics/exception` (falling back to a sanitized pending file if `unicd` is unreachable), and Expo JS forwards unhandled exceptions over `UnicEngineModule` (`app/expo/src/lib/errorTracking.tsx` → `bindings/mobile`). Raw panic/error text outside allowlisted runtime prefixes is replaced with `"redacted"`, local filesystem prefixes are stripped from stack frames, and per-fingerprint cooldown plus hourly caps bound volume. See [section 17 of the observability contract](../contracts/observability-contract.md#17-error-tracking-and-crash-reporting-exception).
 The identifier persists while enabled, rotates after disable, and is never attached to logs or metrics. A CLI-temporary service start counts as a process start (`app_started`), not an installation; the identifier persists across temporary restarts. Disabling the telemetry master or analytics switch suppresses product events and analytics-identifier creation.
 An invalidation marker prevents reuse after an interrupted identity cleanup where it can be persisted.
 
@@ -277,6 +279,7 @@ The exact settings and public hook are defined in the [observability contract](.
 | `internal/observability/analytics_daily.go` | Worker-owned private daily admission marker |
 | `internal/syncdiag`, `internal/session/observability.go`, `internal/tcnet/path.go`, `internal/observability/sync.go` | Finite built-in records, session/recovery ownership, passive reduction and OTLP instruments |
 | `internal/observability/analytics.go`, `deployment.go` | SDK lifecycle, private identity, final event filtering and release endpoint/token binding |
+| `internal/observability/exceptions.go`, `crash_output.go` | Sanitized PostHog `$exception` pipeline, rate limiter, `debug.SetCrashOutput` persistence and startup crash pickup |
 | `e2e/cli/posthog_e2e_test.go` | Local TLS, delta aggregation, product events, privacy, faults and queue/generation acceptance |
 | `engine/diagnostics.go` | Public record types, categorical content/backend mapping, callback isolation, apply termination |
 | `engine/submission.go`, `pipeline.go`, `peersend.go`, `receive.go`, `clipboard.go` | Business execution points and measurements |

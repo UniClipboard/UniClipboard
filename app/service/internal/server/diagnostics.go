@@ -78,6 +78,29 @@ func diagnosticRoutes(mux *http.ServeMux, b api.Backend) {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	})
+	mux.HandleFunc("POST /v1/diagnostics/exception", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(io.LimitReader(r.Body, observability.MaxExceptionPayloadBytes+1))
+		if err != nil || len(body) == 0 || len(body) > observability.MaxExceptionPayloadBytes {
+			fail(w, 400, "invalid_argument")
+			return
+		}
+		report, err := decodeExceptionReport(body)
+		if err != nil {
+			fail(w, 400, "invalid_argument")
+			return
+		}
+		if err := controller.RecordException(report); err != nil {
+			status := 400
+			reason := "invalid_argument"
+			if err.Error() == "unavailable" {
+				status = 503
+				reason = "unavailable"
+			}
+			fail(w, status, reason)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
 	mux.HandleFunc("PUT /v1/diagnostics/log-level", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(io.LimitReader(r.Body, 4097))
 		if err != nil || len(body) > 4096 {
@@ -388,4 +411,23 @@ func decodeQuickPanelSample(b []byte) (observability.QuickPanelSample, error) {
 		return observability.QuickPanelSample{}, errors.New("missing event")
 	}
 	return s, nil
+}
+
+func decodeExceptionReport(body []byte) (observability.ExceptionReport, error) {
+	dec := json.NewDecoder(bytes.NewReader(body))
+	dec.DisallowUnknownFields()
+	var r observability.ExceptionReport
+	if err := dec.Decode(&r); err != nil {
+		return observability.ExceptionReport{}, err
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return observability.ExceptionReport{}, errors.New("trailing input")
+	}
+	if r.Type == "" {
+		return observability.ExceptionReport{}, errors.New("missing type")
+	}
+	if !observability.ValidProcessRole(r.ProcessRole) {
+		return observability.ExceptionReport{}, errors.New("invalid process_role")
+	}
+	return r, nil
 }

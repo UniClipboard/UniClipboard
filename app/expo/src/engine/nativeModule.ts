@@ -96,6 +96,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getTelemetryState(): Promise<string>;
   setTelemetryEnabled(enabled: boolean): Promise<string>;
   exportRecentDiagnosticLogs(): Promise<string>;
+  recordException?(payloadJSON: string): Promise<void>;
   getDiagnosticLogLevelState(): Promise<string>;
   setLocalLogLevelOverride(level: string, durationSeconds: number, reset: boolean): Promise<string>;
   exportDiagnosticArchive(action: string): Promise<string>;
@@ -429,6 +430,32 @@ export const unicEngineNative = {
   getTelemetryState: () => callJSON<TelemetryState>(() => requireMod().getTelemetryState()),
   setTelemetryEnabled: (enabled: boolean) => callJSON<TelemetryState>(() => requireMod().setTelemetryEnabled(enabled)),
   exportRecentDiagnosticLogs: () => callString(() => requireMod().exportRecentDiagnosticLogs()),
+  recordException: async (payload: {
+    process_role?: string;
+    type: string;
+    value?: string;
+    handled: boolean;
+    fingerprint?: string;
+    frames?: Array<{
+      function: string;
+      filename?: string;
+      lineno?: number;
+      colno?: number;
+      in_app?: boolean;
+      platform?: string;
+      lang?: string;
+    }>;
+  }) => {
+    const mod = nativeMod;
+    if (!mod || typeof mod.recordException !== "function") {
+      return;
+    }
+    try {
+      await mod.recordException(JSON.stringify(payload));
+    } catch {
+      // Telemetry failures must never disrupt or recurse on app execution.
+    }
+  },
   getDiagnosticLogLevelState: () =>
     callJSON<DiagnosticLogLevelState>(() => requireMod().getDiagnosticLogLevelState()),
   setLocalLogLevelOverride: (level: string, durationSeconds: number, reset: boolean) =>

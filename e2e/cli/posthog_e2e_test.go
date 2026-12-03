@@ -48,6 +48,56 @@ func TestPostHog(t *testing.T) {
 		}
 		h.assertPostHogPrivacy(t)
 	})
+	h.run(t, "error-tracking-and-crash-pickup", func(t *testing.T) {
+		beforeExc := 0
+		for _, ev := range h.analytics() {
+			if ev["event"] == "$exception" {
+				beforeExc++
+			}
+		}
+		status, _ := h.request(t, "POST", "/v1/diagnostics/exception", `{"type":"runtime.Panic","unknown_field":true}`)
+		if status != 400 {
+			t.Fatalf("expected 400 for unknown field, got %d", status)
+		}
+		status, _ = h.request(t, "POST", "/v1/diagnostics/exception", `{"product":"desktop","process_role":"gui","type":"runtime.Panic","value":"posthog-private-clipboard-canary","handled":true,"fingerprint":"e2e.desktop.gui","frames":[{"function":"main.runDesktop","filename":"/Users/dev/github.com/uniclipboard/unic/app/desktop/cmd/unic-desktop/main.go","lineno":42,"platform":"go","lang":"go"}]}`)
+		if status != 204 {
+			t.Fatalf("expected 204 for valid exception, got %d", status)
+		}
+		h.eventually(t, func() bool {
+			n := 0
+			for _, ev := range h.analytics() {
+				if ev["event"] == "$exception" {
+					n++
+				}
+			}
+			return n >= beforeExc+1
+		})
+		// Simulate a fatal crash file left by debug.SetCrashOutput and restart unicd.
+		h.stop(t)
+		logsDir := filepath.Join(h.home, "logs")
+		if err := os.MkdirAll(logsDir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		crashPath := filepath.Join(logsDir, "crash-unicd-999999-1.txt")
+		crashBody := "panic: posthog-private-clipboard-canary\n\ngoroutine 1 [running]:\ngithub.com/uniclipboard/unic/engine.(*Engine).Start()\n\t/Users/dev/github.com/uniclipboard/unic/engine/engine.go:88 +0x10\n"
+		if err := os.WriteFile(crashPath, []byte(crashBody), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.startConfig(t, cfg+textToolsConfig)
+		h.eventually(t, func() bool {
+			n := 0
+			for _, ev := range h.analytics() {
+				if ev["event"] == "$exception" {
+					n++
+				}
+			}
+			return n >= beforeExc+2
+		})
+		if _, err := os.Stat(crashPath); !os.IsNotExist(err) {
+			t.Fatalf("expected crash file deleted after pickup, err=%v", err)
+		}
+		h.assertPostHogPrivacy(t)
+	})
 	var oldID string
 	h.run(t, "disable-barrier-and-identity", func(t *testing.T) {
 		oldID = h.analytics()[0]["distinct_id"].(string)
@@ -205,6 +255,14 @@ func (h *observabilityRun) assertPostHogPrivacy(t *testing.T) {
 			t.Fatal("person or GeoIP processing enabled")
 		}
 		for k := range p {
+			if e["event"] == "$exception" {
+				switch k {
+				case "distinct_id", "schema_version", "product", "product_version", "os", "arch", "process_role", "code", "$exception_list", "$exception_fingerprint", "$process_person_profile", "$geoip_disable":
+				default:
+					t.Fatalf("unexpected $exception SDK property %q", k)
+				}
+				continue
+			}
 			switch k {
 			case "schema_version", "product", "product_version", "os", "arch", "result", "code", "content_kind", "backend", "action_category", "source_kind", "$process_person_profile", "$geoip_disable":
 			default:

@@ -21,6 +21,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupflow"
 	config "github.com/uniclipboard/unic/internal/localconfig"
+	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 
@@ -142,6 +143,18 @@ func runDesktop(args []string, started time.Time) error {
 	if *role != "" {
 		selectedRole := desktopprocess.Role(*role)
 		setRoleProcessName(selectedRole)
+		crashRole := desktopCrashRole(selectedRole)
+		if dir, derr := paths.Dir(); derr == nil {
+			if closeCrash, cerr := observability.InstallCrashOutput(dir, crashRole); cerr == nil {
+				defer closeCrash()
+			}
+			defer func() {
+				if rec := recover(); rec != nil {
+					reportDesktopPanic(dir, crashRole, rec)
+					panic(rec)
+				}
+			}()
+		}
 		return runRole(selectedRole, settings)
 	}
 	dir, err := paths.Dir()
@@ -368,4 +381,32 @@ func trunc(s string, n int) string {
 		return s
 	}
 	return s[:n]
+}
+
+func desktopCrashRole(role desktopprocess.Role) string {
+	switch role {
+	case desktopprocess.Tray:
+		return "tray"
+	case desktopprocess.GUI:
+		return "gui"
+	case desktopprocess.QuickPanel:
+		return "quick_panel"
+	case desktopprocess.Update:
+		return "update"
+	default:
+		return "gui"
+	}
+}
+
+func reportDesktopPanic(dir, role string, recovered any) {
+	report := observability.BuildPanicReport("desktop", role, recovered, 2)
+	if cli, err := client(); err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		err = cli.SendException(ctx, report)
+		cancel()
+		if err == nil {
+			return
+		}
+	}
+	_ = observability.WritePendingException(dir, report)
 }

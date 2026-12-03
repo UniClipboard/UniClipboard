@@ -94,4 +94,8 @@ Then import `homeManagerModules.default` in `home.nix`:
 
 ### Keeping `vendorHash` up to date
 
-Both packages set `proxyVendor = true`, so `vendorHash` depends only on `go.mod` and `go.sum`, not on which packages the code imports. When `go.mod` or `go.sum` changes, update `vendorHash` in [package.nix](package.nix) and [unic.nix](unic.nix). Setting `vendorHash = lib.fakeHash;` and running `nix build .#unic.goModules` will print the expected SRI hash, which is also checked by `.github/workflows/check-nix.yml`.
+Both packages set `proxyVendor = true`, so `vendorHash` depends only on `go.mod` and `go.sum`, not on which packages the code imports. When `go.mod` or `go.sum` changes, update `vendorHash` in [package.nix](package.nix) and [unic.nix](unic.nix). Setting `vendorHash = lib.fakeHash;` and running `nix build .#unic.goModules` will print the expected SRI hash.
+
+- [Nix vendorHash check](../.github/workflows/check-nix-vendor.yml) runs for Go changes on pull requests and pushes to `main`. It builds `.#unic.goModules` and `.#uniclipboard.goModules` to verify the dependency hashes, without compiling or testing either application.
+- [Nix flake check](../.github/workflows/check-nix.yml) builds the source flake and runs package smoke checks on Linux x86_64. It runs for selected paths, weekly upstream, and on demand. A normal Go-only change outside its watched paths does not trigger this full check.
+- [Release Nix flake](../.github/workflows/release-nix.yml) separately checks the locked prebuilt release bundle. Neither a source build nor a prebuilt version smoke test exercises the Quick Panel on Hyprland. Validate shortcut activation, focus and paste in a real Hyprland session with the exact package being tested.

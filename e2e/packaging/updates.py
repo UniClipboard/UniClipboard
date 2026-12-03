@@ -36,29 +36,18 @@ report = {
 }
 
 
-def run(args, env=None, passed=True, timeout=180):
+def run(args, env=None, passed=True):
     r = subprocess.run(
         list(map(str, args)),
         cwd=ROOT,
         env=env,
         encoding="utf-8",
         capture_output=True,
-        timeout=timeout,
+        timeout=180,
     )
     if (r.returncode == 0) != passed:
         raise RuntimeError(r.stderr[-3000:])
     return r.stdout
-
-
-def build_fixture(output, package, *flags):
-    started = time.monotonic()
-    # Match the package build flags to reuse its Go cache. A cold compile
-    # has its own deadline so the update process checks keep their limit.
-    run(
-        ["go", "build", "-trimpath", "-buildvcs=false", *flags, "-o", output, package],
-        timeout=600,
-    )
-    print(f"Built {package} in {time.monotonic() - started:.1f}s", flush=True)
 
 
 prebuilt = json.loads((a.prebuilt / "input.json").read_text()) if a.prebuilt else None
@@ -99,7 +88,7 @@ try:
             shutil.copyfile(a.prebuilt / signer.name, signer)
             shutil.copytree(a.prebuilt / "keys", temp / "keys")
         else:
-            build_fixture(signer, "./tools/release/update-sign")
+            run(["go", "build", "-o", signer, "./tools/release/update-sign"])
             run([signer, "-keygen", temp / "keys"])
         key = (temp / "keys/public.key").read_text().strip()
         env = dict(
@@ -134,7 +123,17 @@ try:
                 raise ValueError("prebuilt updater fixture target mismatch")
             shutil.copyfile(a.prebuilt / probe.name, probe)
         else:
-            build_fixture(probe, "./app/desktop/e2e/updateprobe", "-ldflags", linker)
+            run(
+                [
+                    "go",
+                    "build",
+                    "-ldflags",
+                    linker,
+                    "-o",
+                    probe,
+                    "./app/desktop/e2e/updateprobe",
+                ]
+            )
         for marker, content, expected in [
             ("update-owner", "winget", "winget"),
             ("install.json", "{}", "Scoop"),

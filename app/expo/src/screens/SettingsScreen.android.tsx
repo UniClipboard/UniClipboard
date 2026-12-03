@@ -441,6 +441,14 @@ export function SettingsScreen() {
               summary={t('settings:hub.summary.about', { version: versionText })}
               onNavigate={handleNavigate}
             />
+            <HubRow
+              key="developer"
+              section="developer"
+              icon={ICONS.diagnostics}
+              label={t('settings:category.developer')}
+              summary={t('settings:categoryDescription.developer')}
+              onNavigate={handleNavigate}
+            />
           </SettingsSectionItem>
         </LazyColumn>
       </Host>

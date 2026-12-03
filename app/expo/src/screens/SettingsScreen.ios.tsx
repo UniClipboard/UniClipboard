@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet } from 'react-native';
 import { Host, NavigationDestination, NavigationStack, ZStack } from '@expo/ui/swift-ui';
 import { frame, tint } from '@expo/ui/swift-ui/modifiers';
 
 import { IosPageChromeProvider, type IosPageChrome } from '@/components/ui';
+import { unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import { useHideTabBarOnSubPage } from '@/navigation/ios/useHideTabBarOnSubPage';
 import { iosAccentColor } from '@/theme/iosDesignTokens';
@@ -12,6 +13,7 @@ import { AboutPage } from './settings/ios/AboutPage';
 import { AccountPage } from './settings/ios/AccountPage';
 import { ClipboardAccessPage } from './settings/ios/ClipboardAccessPage';
 import { ClipboardSettingsGuideSheet } from './settings/ios/ClipboardSettingsGuideSheet';
+import { DeveloperPage } from './settings/ios/DeveloperPage';
 import { DiagnosticsPage } from './settings/ios/DiagnosticsPage';
 import { HistoryPage } from './settings/ios/HistoryPage';
 import { KeyboardPage } from './settings/ios/KeyboardPage';
@@ -40,6 +42,11 @@ export function SettingsScreen() {
   const [shareGuideVisible, setShareGuideVisible] = useState(false);
   const [fieldEdit, setFieldEdit] = useState<IosSettingFieldEdit | null>(null);
   useHideTabBarOnSubPage(path);
+
+  useEffect(() => {
+    const active = path[path.length - 1];
+    unicEngineNative.setSmoothnessScreen(active ? `SettingsSub:${active}` : 'Settings');
+  }, [path]);
 
   const openSubPage = useCallback((page: IosSettingsPage) => {
     if (page === 'root') return;
@@ -92,6 +99,9 @@ export function SettingsScreen() {
             </NavigationDestination>
             <NavigationDestination value="about">
               <AboutPage />
+            </NavigationDestination>
+            <NavigationDestination value="developer">
+              <DeveloperPage />
             </NavigationDestination>
           </NavigationStack>
         </IosPageChromeProvider>

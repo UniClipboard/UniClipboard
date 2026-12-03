@@ -23,6 +23,7 @@ import { AboutSection } from './android/AboutSection';
 import { AccountSection } from './android/AccountSection';
 import { BackgroundSection } from './android/BackgroundSection';
 import { ClipboardAccessSection } from './android/ClipboardAccessSection';
+import { DeveloperSection } from './android/DeveloperSection';
 import { DiagnosticsSection } from './android/DiagnosticsSection';
 import { HistorySection } from './android/HistorySection';
 import { NetworkSection } from './android/NetworkSection';
@@ -82,6 +83,7 @@ export function SettingsSubScreen() {
             {section === 'diagnostics' ? <DiagnosticsSection /> : null}
             {section === 'privacy' ? <PrivacySection /> : null}
             {section === 'about' ? <AboutSection /> : null}
+            {section === 'developer' ? <DeveloperSection /> : null}
           </LazyColumn>
         </Host>
 

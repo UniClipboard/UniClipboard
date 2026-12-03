@@ -233,5 +233,22 @@
       "sync_disabled": "Sincronização desativada",
       "not_running": "Engine parado"
     }
+  },
+  "developerSmoothness": {
+    "sectionTitle": "Monitor de fluidez",
+    "footer": "Medição de quadros em primeiro plano (iOS CADisplayLink / Android FrameMetrics) por tela. Meta: Hitch < 5 ms/s, Janky < 5%, Frozen = 0.",
+    "refreshRate": "Taxa / Orçamento de quadro",
+    "overall": "Sessão geral",
+    "perScreen": "Por tela",
+    "hitchRatio": "Taxa de Hitch",
+    "jankyFrames": "Quadros lentos",
+    "framePercentiles": "Quadro P95 / P99",
+    "frozenFrames": "Congelados (>700ms)",
+    "totalFrames": "Quadros medidos",
+    "refresh": "Atualizar métricas",
+    "reset": "Redefinir métricas",
+    "resetDone": "Métricas de fluidez redefinidas",
+    "unavailable": "A coleta nativa de quadros não está disponível neste ambiente",
+    "noScreens": "Role ou navegue entre telas para registrar métricas por tela"
   }
 }

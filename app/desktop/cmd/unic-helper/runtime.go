@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
 	"github.com/uniclipboard/unic/app/desktop/internal/setupstate"
@@ -38,7 +39,7 @@ type trayRuntime struct {
 	owned                *lifecycle.Process
 	active               servicelifecycle.Instance
 	clipboardUnavailable bool
-	cue                  *cueCoordinator
+	cue                  *cuehelper.Coordinator
 }
 
 type trayStatus struct {
@@ -259,8 +260,22 @@ func (r *trayRuntime) requestQuit() {
 
 func (r *trayRuntime) entered() {
 	close(r.hostReady)
-	r.cue = &cueCoordinator{r: r}
-	go r.cue.run(r.ctx)
+	r.cue = cuehelper.New(cuehelper.Options{
+		Dir:            r.dir,
+		Socket:         r.socket,
+		Client:         r.client,
+		Env:            guiEnvironment,
+		NativeShortcut: nativeAdapters,
+		Config: func() cuehelper.Config {
+			cfg := r.settings.Current().Desktop.Cue
+			return cuehelper.Config{
+				Enabled:    cfg.EnabledOrDefault(),
+				DurationMs: cfg.DurationOrDefault(),
+				Shortcut:   cfg.Shortcut,
+			}
+		},
+	})
+	go r.cue.Run(r.ctx)
 	go r.supervise()
 	if !r.launcher {
 		go r.runAsync(func(ctx context.Context) error {
@@ -333,7 +348,7 @@ func (r *trayRuntime) checkService() {
 
 func (r *trayRuntime) close() {
 	if r.cue != nil {
-		r.cue.stop()
+		r.cue.Stop()
 	}
 	r.cancel()
 	r.opening.Lock()

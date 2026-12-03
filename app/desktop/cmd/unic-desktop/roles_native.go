@@ -12,6 +12,7 @@ import (
 
 	"github.com/egoist/mygo"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cuehelper"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
 	"github.com/uniclipboard/unic/app/desktop/internal/lifecycle"
@@ -298,7 +299,22 @@ func runTray(settings *config.Manager) (resultErr error) {
 		trayCtrl = setupTray(ctx, settings.Current().Desktop)
 		trayCtrl.updateUpdateCheck(r.currentUpdater().Supported)
 		stopWake := watchSystemWake(ctx, r.socket)
+		cueCoord := cuehelper.New(cuehelper.Options{
+			Dir:            r.dir,
+			Socket:         r.socket,
+			NativeShortcut: true,
+			Config: func() cuehelper.Config {
+				cfg := settings.Current().Desktop.Cue
+				return cuehelper.Config{
+					Enabled:    cfg.EnabledOrDefault(),
+					DurationMs: cfg.DurationOrDefault(),
+					Shortcut:   cfg.Shortcut,
+				}
+			},
+		})
+		go cueCoord.Run(ctx)
 		mygo.App.OnWillQuit(func(*mygo.QuitEvent) {
+			cueCoord.Stop()
 			if stopWake != nil {
 				stopWake()
 			}

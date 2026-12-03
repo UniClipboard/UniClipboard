@@ -1,10 +1,16 @@
 # 执行计划：0044 可插拔 Cue 轻提示、宿主意图 Action 与 `unic-helper` 角色
 
-- 状态：待实施（规划已定稿）。
+- 状态：P0–P4 工程实现与自动化测试已完成；P5 真机原生图形会话验收（N01–N05）待实测。
 - 日期：2026-12-03
 - 决策：[0044 · Pluggable Action Cue, Host-Intent Actions, and `unic-helper` Role](../decisions/proposed/0044-plugin-cue-and-helper-role.md)
 - 原型：[`prototype/cue.html`](../../prototype/cue.html)
 - 代码基线：`a4bbc463f46d8741b3e6572de4faabeb74f0506a`（分支 `design/plugin-action-prompt`）
+- 阶段提交回执：
+  - **P0**：`f80cd40` — 冻结 4 份公共契约并落地 `desktop.cue` 配置与越界校验（`go test -race ./internal/localconfig/...`、`docscheck` 通过）。
+  - **P1**：`f2e3feb41` — 落地插件 SDK / RPC / Lua / Engine 静态校验、零唤醒 Cue 匹配、`open_url` 宿主意图与内置 `builtin.openurl`（`plugin` / `pluginproc` / `luaplugin` / `builtinopenurl` / `engine` `-race` 全通过）。
+  - **P2**：`395302c50` — 落地 `unicd` 纯内存单槽位 Cue、TTL 与悬停 keepalive、`cue.updated`/`cue.cleared` 无正文事件、`/v1/cue*` 路由与原子触发并发防重（`localconfig` / `localapi` / `app/service` `-race` 与 `make build-headless` 全通过）。
+  - **P3**：`b3f88dc12` — 完成 `unic-tray` → `unic-helper` / `desktopprocess.Helper` 重命名、旧版 `tray` 残留清理（`RetireLegacyTray`）与可选系统托盘降级（`app/desktop/...` 测试与标准/split 构建全通过）。
+  - **P4**：`54118fcf0` — 落地短命 `unic-desktop --cue`（BoardUI Floating Pill、`Panel: true` + `ShowInactive()`）、`--cue-trigger`、`unic-helper` 临时 `Space` 热键动态注册与立即注销、`desktopui` `open_url` 历史菜单执行、Cue 设置项与内置 `builtin.openurl` 开关（`app/desktop/...` 测试与 `unic-helper` 依赖边界检查全通过）。
 - 落地目标：[Action 契约](../contracts/clipboard-action-contract.md)、[插件契约](../contracts/plugin-contract.md)、[插件 RPC 契约](../contracts/plugin-rpc-contract.md)、[本机服务契约](../contracts/local-service-contract.md)、[流水线与本机历史](../architecture/pipeline.md)、[桌面运行时架构](../architecture/desktop-runtime.md)
 - 授权与证据边界：本文档为分阶段实施与验收计划，不代表任何功能或真机原生验收已完成；无头进程测试仅证明协议与状态机，不替代真实图形会话（不抢焦点、热键动态注销、无托盘 Linux、默认浏览器拉起）的原生验收。
 

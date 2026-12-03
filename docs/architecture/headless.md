@@ -2,7 +2,7 @@
 paths:
   - app/service
   - app/desktop/cmd/unic-desktop
-  - app/desktop/cmd/unic-tray
+  - app/desktop/cmd/unic-helper
   - internal/localapi
   - internal/localconfig
   - internal/cloudauth
@@ -42,7 +42,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-In the default Desktop distribution, `unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
+In the default Desktop distribution, `unic-desktop` runs separate helper, GUI, Quick Panel, Cue, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. The helper owns event subscription, shortcut, notification, and optional system tray integration. The GUI, Quick Panel, Cue, and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -192,7 +192,7 @@ configuration, credentials, databases or history. See section 12 of the
 | `app/service/cmd/unicd` | Service lifecycle, socket server and opt-in native clipboard adapter |
 | `app/service/internal/host` | Engine assembly, session ownership, local request handling |
 | `app/desktop/cmd/unic-desktop` | Launcher and independent tray, GUI and quick-panel roles |
-| `app/desktop/cmd/unic-tray` | Private tray role in the isolated split build |
+| `app/desktop/cmd/unic-helper` | Private helper role in the isolated split build |
 | `app/desktop/internal/desktopprocess` | Profile-scoped role locks, private activation IPC and OS peer executable verification |
 | `app/desktop/internal/board` | Local Linux explicit-copy fallback and desktop fixture board |
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
@@ -275,7 +275,7 @@ A GUI or quick-panel crash leaves tray integration active. The next request crea
 
 ### Isolated independent tray build
 
-`make build-desktop-tray-slice` builds an independent `unic-tray` and a `unic-desktop` launcher with the `desktop_split_tray` tag. It writes both binaries and their role manifest to `dist/desktop-tray-slice/`. The development runner accepts `--split-tray` for this build and selects a separate development profile. The default Desktop build and install paths continue to use the complete tray from `unic-desktop`.
+`make build-desktop-tray-slice` builds an independent `unic-helper` and a `unic-desktop` launcher with the `desktop_split_tray` tag. It writes both binaries and their role manifest to `dist/desktop-tray-slice/`. The development runner accepts `--split-tray` for this build and selects a separate development profile. The default Desktop build and install paths continue to use the complete helper from `unic-desktop`.
 
 The private tray owns a mygo icon and menu, service ownership and recovery, and GUI activation. Its menu labels are generated from the Desktop translation catalogue. It reads setup receipts and the Desktop subset of the saved configuration. It uses the existing service socket for lifecycle and clipboard enablement. `unicd` keeps Engine and its data. The split launcher rejects a direct `--role tray` entry and accepts `--role tray --command` as a control client.
 

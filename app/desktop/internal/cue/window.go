@@ -97,14 +97,13 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 
 	mygo.App.WhenReady(func() {
 		snap := ctrl.Snapshot()
-		pillW := EstimatePillWidth(snap)
-		const pillH = 44
+		winW, winH := WindowSize(snap)
 
-		x, y := bottomCenterPosition(pillW, pillH)
+		x, y := bottomCenterPosition(winW, winH)
 		win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
 			Title:             "UniClipboard Cue",
-			Width:             pillW,
-			Height:            pillH,
+			Width:             winW,
+			Height:            winH,
 			X:                 x,
 			Y:                 y,
 			Hidden:            true,
@@ -112,7 +111,7 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 			AlwaysOnTop:       true,
 			SkipTaskbar:       true,
 			Transparent:       true,
-			CornerRadius:      22,
+			DisableShadow:     true,
 			DisableResize:     true,
 			DisableMove:       true,
 			DisableMinimize:   true,
@@ -128,10 +127,10 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 		})
 		win.ShowInactive()
 
-		// Countdown ticker + IPC signal watcher.
+		// 60fps countdown ticker + IPC signal watcher for smooth ring animation.
 		var invalidatePending atomic.Bool
 		go func() {
-			ticker := time.NewTicker(50 * time.Millisecond)
+			ticker := time.NewTicker(16 * time.Millisecond)
 			defer ticker.Stop()
 			for {
 				select {
@@ -161,9 +160,9 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 						ctrl.Update(*st.Slot, time.Now())
 						go mygo.RunOnMain(func() {
 							if win != nil {
-								nextW := EstimatePillWidth(ctrl.Snapshot())
-								nx, ny := bottomCenterPosition(nextW, pillH)
-								win.SetBounds(mygo.Rectangle{X: nx, Y: ny, Width: nextW, Height: pillH})
+								nextW, nextH := WindowSize(ctrl.Snapshot())
+								nx, ny := bottomCenterPosition(nextW, nextH)
+								win.SetBounds(mygo.Rectangle{X: nx, Y: ny, Width: nextW, Height: nextH})
 								win.Invalidate()
 							}
 						})
@@ -196,7 +195,7 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 	return mygo.App.Run()
 }
 
-func bottomCenterPosition(width, height int) (int, int) {
+func bottomCenterPosition(winW, winH int) (int, int) {
 	disp := mygo.Screen.PrimaryDisplay()
 	wa := disp.WorkArea
 	if wa.Width <= 0 || wa.Height <= 0 {
@@ -205,10 +204,12 @@ func bottomCenterPosition(width, height int) (int, int) {
 	if wa.Width <= 0 || wa.Height <= 0 {
 		return 0, 0
 	}
-	x := wa.X + (wa.Width-width)/2
-	y := wa.Y + wa.Height - height - 48
-	if y < wa.Y+16 {
-		y = wa.Y + 16
+	x := wa.X + (wa.Width-winW)/2
+	// Position so the visible 44px pill itself floats 48 DIPs above the bottom
+	// of the work area, accounting for the transparent top shadow padding.
+	y := wa.Y + wa.Height - PillHeight - 48 - ShadowPadTop
+	if y < wa.Y+8 {
+		y = wa.Y + 8
 	}
 	return x, y
 }

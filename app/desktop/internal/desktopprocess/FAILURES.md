@@ -79,3 +79,10 @@ executable in the same installation directory, terminates only that verified
 process, and waits until the role endpoint becomes `ErrUnavailable`. Live
 current-build roles, the `tray` role, and unrecognized binaries in the same
 directory are never retired.
+
+## Independent tray installation checks
+
+- A split launcher or private tray has no role manifest. Refuse role startup and IPC.
+- A manifest or role path refers to a symbolic link, an unknown entry or a mismatched digest. Refuse the installation before acquiring a role lock.
+- A running peer sees a changed manifest or a replacement role file. Reject IPC. Preserve the existing update recognition rules for previous view executables.
+- A peer presents the role or profile of another process. Require the kernel-reported PID and executable to match the pinned role installation and the request identity.

@@ -58,6 +58,11 @@ func main() {
 }
 
 func runDesktop(args []string, started time.Time) error {
+	if desktopprocess.SplitTrayBuild {
+		if err := desktopprocess.VerifyInstallation(); err != nil {
+			return err
+		}
+	}
 	if len(args) == 2 && args[0] == backgroundUpdateCommand {
 		registerBackgroundUpdate(args[1])
 		return nil
@@ -93,6 +98,9 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	if flags.NArg() != 0 {
 		return fmt.Errorf("unexpected positional argument")
+	}
+	if desktopprocess.SplitTrayBuild && *role == string(desktopprocess.Tray) && *command == "" {
+		return errors.New("the tray role runs in the private unic-tray executable; use --command to contact it")
 	}
 	if *command != "" {
 		dir, err := paths.Dir()

@@ -12,15 +12,30 @@ import (
 	"sync"
 	"time"
 
-	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/internal/observability"
+	"github.com/uniclipboard/unic/app/desktop/internal/trayapi"
 	"github.com/uniclipboard/unic/internal/releaseinfo"
 	"github.com/uniclipboard/unic/internal/serviceautostart"
 	"github.com/uniclipboard/unic/internal/servicelaunch"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/internal/startuptrace"
 )
 
 const maxDaemonLogBytes int64 = 2 << 20
+
+type startupStatusKey struct{}
+
+// WithStartupStatus lets a caller report categorical lifecycle records to its
+// startup log. Timed phases use the separate startuptrace context observer.
+func WithStartupStatus(ctx context.Context, record func(context.Context, string, string, string)) context.Context {
+	return context.WithValue(ctx, startupStatusKey{}, record)
+}
+
+func startupStatus(ctx context.Context, phase, result, code string) {
+	record, _ := ctx.Value(startupStatusKey{}).(func(context.Context, string, string, string))
+	if record != nil {
+		record(ctx, phase, result, code)
+	}
+}
 
 func openDaemonLog(dir string) (*os.File, error) {
 	path := filepath.Join(dir, "desktop-daemon.log")
@@ -59,7 +74,7 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 	}
 	startupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	lock := observability.StartupPhase(startupCtx, "transition_lock")
+	lock := startuptrace.Phase(startupCtx, "transition_lock")
 	unlock, err := servicelaunch.LockContext(startupCtx, dir)
 	lock(err)
 	if err != nil {
@@ -67,14 +82,14 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 	}
 	defer unlock()
 	if admit != nil {
-		admission := observability.StartupPhase(startupCtx, "profile_admission")
+		admission := startuptrace.Phase(startupCtx, "profile_admission")
 		err := admit(dir)
 		admission(err)
 		if err != nil {
 			return nil, err
 		}
 	}
-	c := api.NewClient(socket)
+	c := trayapi.NewClient(socket)
 	var endRetirement func(error)
 	tracedSpawn := false
 	defer func() {
@@ -86,13 +101,13 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 		firstAttempt := endRetirement == nil
 		var endProbe func(error)
 		if firstAttempt {
-			endProbe = observability.StartupPhase(startupCtx, "existing_service")
+			endProbe = startuptrace.Phase(startupCtx, "existing_service")
 		}
 		probe, stopProbe := context.WithTimeout(startupCtx, time.Second)
 		existing, err := c.Service(probe)
 		stopProbe()
 		if endProbe != nil {
-			if errors.Is(err, api.ErrNoDaemon) {
+			if errors.Is(err, trayapi.ErrNoDaemon) {
 				endProbe(nil)
 			} else {
 				endProbe(err)
@@ -101,13 +116,13 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 		waitCode := "retiring"
 		if err == nil {
 			if existing.Directory != dir {
-				observability.StartupStatus(startupCtx, "existing_service", "rejected", "profile_mismatch")
+				startupStatus(startupCtx, "existing_service", "rejected", "profile_mismatch")
 				return nil, errors.New("socket belongs to a different state directory")
 			}
 			switch existing.Mode {
 			case servicelifecycle.ModeStandalone:
 				if !existing.Retiring {
-					observability.StartupStatus(startupCtx, "existing_service", "reused", "standalone")
+					startupStatus(startupCtx, "existing_service", "reused", "standalone")
 					if acquired != nil {
 						acquired(true)
 					}
@@ -115,17 +130,17 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 				}
 			case servicelifecycle.ModeDesktop:
 				if !existing.Retiring {
-					observability.StartupStatus(startupCtx, "existing_service", "rejected", "desktop_owned")
+					startupStatus(startupCtx, "existing_service", "rejected", "desktop_owned")
 					return nil, errors.New("a desktop already owns this service; retry after it exits")
 				}
 			case servicelifecycle.ModeCLITemporary:
-				observability.StartupStatus(startupCtx, "existing_service", "rejected", "cli_temporary")
+				startupStatus(startupCtx, "existing_service", "rejected", "cli_temporary")
 				return nil, errors.New("a unic command is using a temporary service; retry after it finishes")
 			default:
-				observability.StartupStatus(startupCtx, "existing_service", "rejected", "unknown_mode")
+				startupStatus(startupCtx, "existing_service", "rejected", "unknown_mode")
 				return nil, errors.New("unrecognized service ownership mode")
 			}
-		} else if !errors.Is(err, api.ErrNoDaemon) {
+		} else if !errors.Is(err, trayapi.ErrNoDaemon) {
 			return nil, fmt.Errorf("inspect existing unicd: %w", err)
 		} else {
 			// When the CLI login entry is enabled, Desktop can be the first
@@ -133,7 +148,7 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 			// entry can share it and Desktop Quit leaves it running.
 			var endLoginCheck func(error)
 			if !tracedSpawn {
-				endLoginCheck = observability.StartupPhase(startupCtx, "cli_login_check")
+				endLoginCheck = startuptrace.Phase(startupCtx, "cli_login_check")
 			}
 			enabled, loginErr := cliLoginEnabled(startupCtx, dir, socket)
 			if endLoginCheck != nil {
@@ -151,8 +166,8 @@ func AcquireService(ctx context.Context, dir, socket, executable string, admit f
 			waitCode = "directory_in_use"
 		}
 		if firstAttempt {
-			endRetirement = observability.StartupPhase(startupCtx, "service_retirement")
-			observability.StartupStatus(startupCtx, "service_retirement", "waiting", waitCode)
+			endRetirement = startuptrace.Phase(startupCtx, "service_retirement")
+			startupStatus(startupCtx, "service_retirement", "waiting", waitCode)
 		}
 		// A retiring generation may have closed its listener before Engine
 		// releases the profile. Never remove its socket or send it a stop request.
@@ -188,7 +203,7 @@ func Start(ctx context.Context, dir, socket, executable string, normal bool) (*P
 		return nil, err
 	}
 	defer unlock()
-	c := api.NewClient(socket)
+	c := trayapi.NewClient(socket)
 	probe, cancel := context.WithTimeout(ctx, time.Second)
 	existing, err := c.Service(probe)
 	cancel()
@@ -217,7 +232,7 @@ func Start(ctx context.Context, dir, socket, executable string, normal bool) (*P
 		}); err != nil {
 			return nil, fmt.Errorf("wait for previous unicd shutdown: %w", err)
 		}
-	} else if !errors.Is(err, api.ErrNoDaemon) {
+	} else if !errors.Is(err, trayapi.ErrNoDaemon) {
 		// An unrecognized listener is never killed or unlinked by the launcher.
 		return nil, fmt.Errorf("inspect existing unicd: %w", err)
 	}
@@ -242,13 +257,13 @@ func Start(ctx context.Context, dir, socket, executable string, normal bool) (*P
 }
 
 func startProcess(ctx context.Context, dir, socket, executable string, normal, traceStartup bool) (_ *Process, resultErr error) {
-	c := api.NewClient(socket)
+	c := trayapi.NewClient(socket)
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	var endSpawn func(error)
 	if traceStartup {
-		endSpawn = observability.StartupPhase(ctx, "service_spawn")
+		endSpawn = startuptrace.Phase(ctx, "service_spawn")
 		defer func() {
 			if endSpawn != nil {
 				endSpawn(resultErr)
@@ -302,7 +317,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 	defer readyCancel()
 	var endReady func(error)
 	if traceStartup {
-		endReady = observability.StartupPhase(readyCtx, "service_ready")
+		endReady = startuptrace.Phase(readyCtx, "service_ready")
 	}
 	reportedMismatch := false
 	err = servicelaunch.Wait(readyCtx, func() (bool, error) {
@@ -322,7 +337,7 @@ func startProcess(ctx context.Context, dir, socket, executable string, normal, t
 			p.instance = instance
 		} else if err == nil && traceStartup && !reportedMismatch {
 			reportedMismatch = true
-			observability.StartupStatus(readyCtx, "service_ready", "waiting", "identity_mismatch")
+			startupStatus(readyCtx, "service_ready", "waiting", "identity_mismatch")
 		}
 		return ready, nil
 	})
@@ -392,7 +407,7 @@ func (p *Process) Detach(ctx context.Context) error {
 		}
 		probe, stopProbe := context.WithTimeout(queryCtx, time.Second)
 		defer stopProbe()
-		current, err := api.NewClient(p.socket).Service(probe)
+		current, err := trayapi.NewClient(p.socket).Service(probe)
 		if err != nil {
 			return false, nil // an uncertain result permits only another query
 		}

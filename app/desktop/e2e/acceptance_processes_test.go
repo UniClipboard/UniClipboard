@@ -663,6 +663,287 @@ func scenarioDesktopProcesses(t *testing.T) {
 	receipt["setup_migration"] = "NOT_RUN in this process scenario; separate canonical first-install-setup and native setup cases"
 	receipt["shortcut_permission_failure"] = "NOT_RUN in this process scenario; requires explicit fixture/native failure injection"
 	receipt["service_restart"] = "PASS: real owned unicd crash and replacement"
+	split := map[string]any{}
+	receipt["independent_tray"] = split
+	t.Run("manifest-bound-tray", func(t *testing.T) {
+		checkIndependentTray(t, root, filepath.Join(private, "split"), binary, base, suffix, race, split)
+	})
+}
+
+func checkIndependentTray(t *testing.T, root, bin, legacyDesktop, base, suffix string, race bool, receipt map[string]any) {
+	t.Helper()
+	must(t, os.MkdirAll(bin, 0700))
+	bin, err := filepath.EvalSymlinks(bin)
+	must(t, err)
+	// Reuse the exact service from the same process case.
+	serviceBinary := filepath.Join(bin, "unicd"+suffix)
+	serviceBytes, err := os.ReadFile(filepath.Join(filepath.Dir(legacyDesktop), "unicd"+suffix))
+	must(t, err)
+	must(t, os.WriteFile(serviceBinary, serviceBytes, 0700))
+	args := []string{"build", "-tags", "desktop_e2e,desktop_split_tray,unic_e2e"}
+	if race {
+		args = append(args, "-race")
+	}
+	args = append(args, "-o", bin+string(os.PathSeparator), "./app/desktop/cmd/unic-desktop", "./app/desktop/cmd/unic-tray")
+	build := exec.Command("go", args...)
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build isolated tray pair: %v\n%s", err, out)
+	}
+	desktop, tray := filepath.Join(bin, "unic-desktop"+suffix), filepath.Join(bin, "unic-tray"+suffix)
+	desktopHash, trayHash := hash(t, desktop), hash(t, tray)
+	manifest, err := json.Marshal(map[string]any{"version": 1, "desktop_sha256": desktopHash, "tray_sha256": trayHash})
+	must(t, err)
+	manifestPath := filepath.Join(bin, "desktop-roles.json")
+	receipt["binary_sha256"] = map[string]string{"unic-desktop": desktopHash, "unic-tray": trayHash, "unicd": hash(t, serviceBinary)}
+	receipt["manifest"] = json.RawMessage(manifest)
+	receipt["status"] = "FAIL"
+	checks := []string{}
+	roles := []desktopRoleIdentity{}
+	services := []servicelifecycle.Instance{}
+	defer func() {
+		receipt["checks"], receipt["roles"], receipt["services"] = checks, roles, services
+		if !t.Failed() {
+			receipt["status"] = "PASS"
+		}
+	}()
+	discovery := filepath.Join(base, "split-discovery")
+	envFor := func(home string) []string {
+		env := []string{}
+		for _, value := range os.Environ() {
+			if !strings.HasPrefix(value, "UNIC_") && !strings.HasPrefix(value, "MYGO_") && !strings.HasPrefix(value, "UC_PROFILE=") {
+				env = append(env, value)
+			}
+		}
+		return append(env, "UNIC_HOME="+home, "UNIC_SOCK="+filepath.Join(home, "unic.sock"),
+			"UNIC_DESKTOP_E2E_PROFILE="+home, "UNIC_DESKTOP_E2E_PROCESS_FIXTURE=1", "MYGO_AUTOMATION=",
+			"UNIC_E2E_SERVICE_AUTOSTART="+filepath.Join(discovery, "cli-login"), "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1",
+			"HOME="+discovery, "USERPROFILE="+discovery, "APPDATA="+filepath.Join(discovery, "roaming"),
+			"LOCALAPPDATA="+filepath.Join(discovery, "local"), "XDG_CONFIG_HOME="+filepath.Join(discovery, "config"),
+			"XDG_DATA_HOME="+filepath.Join(discovery, "data"), "GORACE=atexit_sleep_ms=0")
+	}
+	prep := func(name string, initialized bool) string {
+		t.Helper()
+		home := filepath.Join(base, name)
+		must(t, os.MkdirAll(home, 0700))
+		must(t, os.WriteFile(filepath.Join(home, "e2e-owner"), []byte("desktop-e2e"), 0600))
+		must(t, os.WriteFile(filepath.Join(home, "config.toml"), []byte(
+			"[desktop]\nmode=\"normal\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600))
+		if initialized {
+			must(t, os.WriteFile(filepath.Join(home, "cli-migration.json"), []byte(`{"status":"complete","outcome":"fresh"}`), 0600))
+		}
+		return home
+	}
+	run := func(home, program string, args ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), 35*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, program, args...)
+		cmd.Env = envFor(home)
+		return cmd.CombinedOutput()
+	}
+	result := func(home string, args ...string) []byte {
+		t.Helper()
+		out, err := run(home, desktop, args...)
+		if err != nil {
+			t.Fatalf("split Desktop %v: %v\n%s", args, err, out)
+		}
+		return out
+	}
+	reject := func(home, program, reason string, args ...string) {
+		t.Helper()
+		out, err := run(home, program, args...)
+		if err == nil || !strings.Contains(string(out), reason) {
+			t.Fatalf("expected %s refusal containing %q: %v %s", filepath.Base(program), reason, err, out)
+		}
+	}
+	readService := func(home string) (servicelifecycle.Instance, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		defer cancel()
+		return api.NewClient(filepath.Join(home, "unic.sock")).Service(ctx)
+	}
+	waitService := func(home string, mode servicelifecycle.Mode) servicelifecycle.Instance {
+		t.Helper()
+		var svc servicelifecycle.Instance
+		eventually(t, func() bool {
+			var err error
+			svc, err = readService(home)
+			return err == nil && svc.PID > 0 && svc.Directory == home && svc.Mode == mode && !svc.Retiring
+		})
+		services = append(services, svc)
+		return svc
+	}
+	probe := func(home, role, path, digest string) desktopRoleIdentity {
+		t.Helper()
+		var info desktopRoleIdentity
+		must(t, json.Unmarshal(result(home, "--role", role, "--command", "probe"), &info))
+		if info.Role != role || info.PID <= 0 || info.Profile != home || info.BinaryPath != path || info.BinarySHA256 != digest {
+			t.Fatalf("split owner mismatch: %+v", info)
+		}
+		roles = append(roles, info)
+		return info
+	}
+	waitGone := func(home string, role desktopRoleIdentity) {
+		t.Helper()
+		eventually(t, func() bool {
+			_, err := run(home, desktop, "--role", role.Role, "--command", "probe")
+			return err != nil
+		})
+		exited(t, role.PID)
+	}
+	fresh := prep("split-fresh", false)
+	borrow := prep("split-borrow", true)
+	defer func() {
+		for _, home := range []string{fresh, borrow} {
+			for _, role := range []string{"tray", "gui"} {
+				_, _ = run(home, desktop, "--role", role, "--command", "quit")
+			}
+			if svc, err := readService(home); err == nil && svc.Directory == home {
+				ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+				_ = api.NewClient(filepath.Join(home, "unic.sock")).StopService(ctx, svc.ID)
+				cancel()
+				exited(t, svc.PID)
+			}
+		}
+	}()
+	control := []string{"--role", "tray", "--command", "status"}
+	reject(fresh, desktop, "requires a desktop role manifest", control...)
+	reject(fresh, tray, "requires a desktop role manifest", "--background")
+	must(t, os.WriteFile(manifestPath, append(bytes.TrimSuffix(bytes.Clone(manifest), []byte("}")), []byte(`,"other":"../foreign"}`)...), 0600))
+	reject(fresh, desktop, "invalid desktop role manifest", control...)
+	must(t, os.WriteFile(manifestPath, []byte(strings.Replace(string(manifest), trayHash, strings.Repeat("0", 64), 1)), 0600))
+	reject(fresh, tray, "does not match its manifest", "--background")
+	if runtime.GOOS != "windows" {
+		linked := filepath.Join(bin, "linked.json")
+		must(t, os.Rename(manifestPath, linked))
+		must(t, os.Symlink(linked, manifestPath))
+		reject(fresh, desktop, "invalid desktop role manifest file", control...)
+		must(t, os.Remove(manifestPath))
+		checks = append(checks, "a symlinked manifest is rejected")
+	}
+	must(t, os.WriteFile(manifestPath, manifest, 0600))
+	reject(fresh, desktop, "private unic-tray executable", "--role", "tray")
+	checks = append(checks, "both split executables require the manifest and reject an unknown entry or mismatched digest; desktop refuses resident tray mode")
+
+	result(fresh)
+	firstTray := probe(fresh, "tray", tray, trayHash)
+	firstGUI := probe(fresh, "gui", desktop, desktopHash)
+	if firstTray.PID == firstGUI.PID {
+		t.Fatal("split tray and GUI share an OS process")
+	}
+	if _, err := readService(fresh); err == nil {
+		t.Fatal("fresh split tray started a service before setup completed")
+	}
+	result(fresh, "--role", "gui", "--command", "complete-setup")
+	owned := waitService(fresh, servicelifecycle.ModeDesktop)
+	checks = append(checks, "tray opens the GUI, GUI completes setup over reverse IPC, and only explicit setup starts unicd")
+
+	// Two manual/background launchers must converge on the existing owner.
+	var wg sync.WaitGroup
+	failures := make(chan error, 3)
+	for _, launchArgs := range [][]string{{}, {"--background"}, {}} {
+		wg.Go(func() {
+			out, err := run(fresh, desktop, launchArgs...)
+			if err != nil {
+				failures <- fmt.Errorf("split concurrent launcher: %w %s", err, out)
+			}
+		})
+	}
+	wg.Wait()
+	close(failures)
+	for err := range failures {
+		must(t, err)
+	}
+	if probe(fresh, "tray", tray, trayHash).PID != firstTray.PID || waitService(fresh, servicelifecycle.ModeDesktop).ID != owned.ID {
+		t.Fatal("concurrent launch replaced the tray or service")
+	}
+	result(fresh, "--role", "gui", "--command", "close")
+	waitGone(fresh, firstGUI)
+	result(fresh, "--role", "tray", "--command", "open-gui")
+	reopenedGUI := probe(fresh, "gui", desktop, desktopHash)
+	if reopenedGUI.PID == firstGUI.PID {
+		t.Fatal("normal GUI reopen did not create a new process")
+	}
+	result(fresh, "--role", "tray", "--command", "quit")
+	waitGone(fresh, firstTray)
+	waitGone(fresh, reopenedGUI)
+	exited(t, owned.PID)
+	checks = append(checks, "concurrent launch retains one tray and service; GUI close/reopen replaces only the GUI; quit stops owned unicd")
+	result(fresh, "--background")
+	supervisingTray := probe(fresh, "tray", tray, trayHash)
+	beforeCrash := waitService(fresh, servicelifecycle.ModeDesktop)
+	process, err := os.FindProcess(beforeCrash.PID)
+	must(t, err)
+	must(t, process.Kill())
+	eventually(t, func() bool {
+		current, err := readService(fresh)
+		return err == nil && current.ID != beforeCrash.ID && current.Mode == servicelifecycle.ModeDesktop
+	})
+	afterCrash := waitService(fresh, servicelifecycle.ModeDesktop)
+	if probe(fresh, "tray", tray, trayHash).PID != supervisingTray.PID {
+		t.Fatal("unicd recovery replaced the tray")
+	}
+	process, err = os.FindProcess(supervisingTray.PID)
+	must(t, err)
+	must(t, process.Kill())
+	waitGone(fresh, supervisingTray)
+	exited(t, afterCrash.PID)
+	eventually(t, func() bool { _, err := readService(fresh); return err != nil })
+	checks = append(checks, "tray supervises a crashed unicd; killing the tray closes the owner pipe and stops the recovered unicd")
+
+	// Lightweight GUI close must hand off the original service without a restart.
+	result(borrow)
+	lightTray := probe(borrow, "tray", tray, trayHash)
+	lightGUI := probe(borrow, "gui", desktop, desktopHash)
+	lightOwned := waitService(borrow, servicelifecycle.ModeDesktop)
+	configPath := filepath.Join(borrow, "config.toml")
+	writeConfig := func(raw string) {
+		t.Helper()
+		must(t, os.WriteFile(configPath+".new", []byte(raw), 0600))
+		must(t, os.Rename(configPath+".new", configPath))
+	}
+	writeConfig("[desktop]\nmode=\"lightweight\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n")
+	eventually(t, func() bool { return bytes.Contains(result(borrow, control...), []byte(`"mode":"lightweight"`)) })
+	writeConfig("[desktop]\nmode=[invalid")
+	result(borrow, "--role", "gui", "--command", "close")
+	waitGone(borrow, lightGUI)
+	waitGone(borrow, lightTray)
+	detached := waitService(borrow, servicelifecycle.ModeStandalone)
+	if detached.ID != lightOwned.ID || detached.PID != lightOwned.PID {
+		t.Fatal("lightweight handoff replaced the original generation")
+	}
+	checks = append(checks, "atomic config saves update the live tray; malformed config retains lightweight close and detaches the same generation")
+
+	writeConfig("[desktop]\nmode=\"normal\"\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n")
+	result(borrow, "--background")
+	borrowedTray := probe(borrow, "tray", tray, trayHash)
+	if waitService(borrow, servicelifecycle.ModeStandalone).ID != detached.ID {
+		t.Fatal("standalone service was replaced on borrow")
+	}
+	must(t, os.WriteFile(manifestPath, append(bytes.Clone(manifest), '\n'), 0600))
+	_, changed := run(borrow, desktop, control...)
+	must(t, os.WriteFile(manifestPath, manifest, 0600))
+	if changed == nil {
+		t.Fatal("running tray accepted a changed manifest")
+	}
+	// The public executable is idle. Replace it with an identical file at
+	// the same pathname to exercise the running tray's pinned file identity.
+	beforeReplace := desktop + ".backup"
+	desktopBytes, err := os.ReadFile(desktop)
+	must(t, err)
+	must(t, os.Rename(desktop, beforeReplace))
+	func() {
+		defer func() { must(t, os.Rename(beforeReplace, desktop)) }()
+		must(t, os.WriteFile(desktop, desktopBytes, 0700))
+		if _, err := run(borrow, desktop, control...); err == nil {
+			t.Fatal("running tray accepted a replaced Desktop executable")
+		}
+	}()
+	result(borrow, "--role", "tray", "--command", "quit")
+	waitGone(borrow, borrowedTray)
+	if waitService(borrow, servicelifecycle.ModeStandalone).ID != detached.ID {
+		t.Fatal("standalone service was stopped on quit")
+	}
+	checks = append(checks, "running tray rejects a changed manifest and a replaced Desktop executable; borrowing and quitting preserve standalone unicd")
 }
 
 type startupEvent struct {

@@ -41,12 +41,14 @@ type peerProcBackend struct {
 	att      map[string]*attempt
 	nonces   map[string]time.Time
 	sess     map[string]*session
-	q        map[string]*peerQueue
 	rx       rxState
 	stateRev uint64 // the revision the backend confirmed last
 
 	// Highest generation successfully published for an authorized peer.
 	peerRuntimeGenerations map[string]uint64 // guarded by am
+
+	queueMu sync.Mutex // guards q; never held with am
+	q       map[string]*peerQueue
 }
 
 func (b *peerProcBackend) ID() PluginID        { return b.id }

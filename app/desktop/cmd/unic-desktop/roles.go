@@ -275,6 +275,7 @@ func (r *trayRuntime) clearAsyncStartup() {
 func (r *trayRuntime) startMeasured(ctx context.Context, mode runtimeStartMode, startup *desktopStartup) (resultErr error) {
 	ctx, closeLog := observability.WithStartupLog(ctx, r.dir, observability.StartupTray)
 	defer closeLog()
+	ctx = lifecycle.WithStartupStatus(ctx, observability.StartupStatus)
 	endStart := observability.StartupPhase(ctx, "runtime_start")
 	defer func() { endStart(resultErr) }()
 	entering := mode != startNormally

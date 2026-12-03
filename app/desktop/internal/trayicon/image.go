@@ -9,15 +9,15 @@ import (
 	"image/color"
 	"image/draw"
 	"image/png"
+	"runtime"
 
-	"github.com/egoist/mygo/ui"
 	xdraw "golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/appicons"
-	config "github.com/uniclipboard/unic/internal/localconfig"
 )
 
-var glyph = ui.MustParseSVG(appicons.TrayGlyphSVG)
+// DefaultStyle is the tray artwork used when no style was published.
+const DefaultStyle = "cat"
 
 type spec struct {
 	size, glyph, cat int
@@ -27,13 +27,25 @@ type spec struct {
 
 // Render returns a PNG in the platform's tray geometry and current palette.
 func Render(style string) ([]byte, bool, error) {
+	if runtime.GOOS == "darwin" && style == DefaultStyle {
+		return bytes.Clone(appicons.MacTrayPNG), false, nil
+	}
 	s := platformSpec()
 	img := image.NewNRGBA(image.Rect(0, 0, s.size, s.size))
 	template := s.template
 	if style == "glyph" {
-		source := glyph.Image(s.glyph, s.glyph, s.foreground)
+		mask, err := png.Decode(bytes.NewReader(appicons.TrayGlyphMask(s.glyph)))
+		if err != nil {
+			return nil, false, err
+		}
+		if mask.Bounds().Dx() != s.glyph {
+			scaled := image.NewAlpha(image.Rect(0, 0, s.glyph, s.glyph))
+			xdraw.CatmullRom.Scale(scaled, scaled.Bounds(), mask, mask.Bounds(), draw.Src, nil)
+			mask = scaled
+		}
 		offset := (s.size - s.glyph) / 2
-		draw.Draw(img, source.Bounds().Add(image.Pt(offset, offset)), source, image.Point{}, draw.Src)
+		draw.DrawMask(img, mask.Bounds().Add(image.Pt(offset, offset)), image.NewUniform(s.foreground),
+			image.Point{}, mask, mask.Bounds().Min, draw.Src)
 	} else if raw, ok := appicons.TrayCatPNG(style); ok {
 		source, err := png.Decode(bytes.NewReader(raw))
 		if err != nil {
@@ -46,7 +58,10 @@ func Render(style string) ([]byte, bool, error) {
 		return nil, false, errors.New("invalid tray icon style")
 	}
 	var out bytes.Buffer
-	if err := png.Encode(&out, img); err != nil {
+	// Tray images are small. Avoid allocating deflate tables every time a
+	// platform prepares or refreshes an icon.
+	encoder := png.Encoder{CompressionLevel: png.NoCompression}
+	if err := encoder.Encode(&out, img); err != nil {
 		return nil, false, err
 	}
 	return out.Bytes(), template, nil
@@ -74,7 +89,7 @@ func (i *Icon) SetStyle(style string) error {
 func (i *Icon) Refresh() error {
 	style := i.shown
 	if style == "" {
-		style = config.DefaultTrayIcon
+		style = DefaultStyle
 	}
 	return i.put(style)
 }

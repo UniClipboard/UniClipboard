@@ -334,20 +334,10 @@ func (d *viewState) view(c *ui.Context) {
 				})
 			}
 		}
-		switch d.page {
-		case "history":
-			d.history(c, k)
-		case "devices":
-			d.devicesPage(c, k)
-		case "plugins":
-			d.pluginsPage(c, k)
-		case "settings":
-			d.settingsPage(c, k)
-		case "quick-panel":
+		if d.page == "quick-panel" {
 			d.quickPanel(c, k)
-		default:
-			d.page = "history"
-			d.history(c, k)
+		} else {
+			d.renderWorkspaceShell(c, k)
 		}
 		d.deviceTaskSheet(c.Key("devices"), k)
 		d.tagSheet(c.Key("tags"), k)
@@ -360,6 +350,50 @@ func (d *viewState) view(c *ui.Context) {
 	})
 	if d.decorateRoot != nil {
 		d.decorateRoot(c, root, scale, dark)
+	}
+}
+
+type workspaceView struct {
+	props   desktopkit.SplitViewProps
+	body    func()
+	overlay func()
+}
+
+func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
+	leading := d.leadingToolbar(c)
+	trailing := d.trailingToolbar(c)
+	var ws workspaceView
+	switch d.page {
+	case "history":
+		ws = d.historyWorkspace(c, k, leading, trailing)
+	case "devices":
+		ws = d.devicesWorkspace(c, k, leading, trailing)
+	case "plugins":
+		ws = d.pluginsWorkspace(c, k)
+	case "settings":
+		ws = d.settingsWorkspace(c, k)
+	default:
+		d.page = "history"
+		ws = d.historyWorkspace(c, k, leading, trailing)
+	}
+	ws.props.ContentScale = zoomScale(d.zoomStep)
+	ws.props.ToolbarLeadingControls = leading
+	ws.props.ToolbarTrailing = trailing
+	ws.props.HostLeadingWidth = d.hostLeadingW
+	ws.props.HostTrailingWidth = d.hostTrailingW
+	ws.props.ActivityRail = func() { d.renderActivityRail(c.Key("activity-rail"), k, false) }
+	ws.props.ActivityRailHidden = d.ultraNarrow
+	ws.props.SidebarHidden = &d.sidebarHidden
+	ws.props.SidebarOverlay = d.compact
+	if ws.props.SidebarToggleLabel == "" {
+		ws.props.SidebarToggleLabel = d.tr("切换侧栏")
+	}
+	ws.props.SidebarBadge = d.workspaceSidebarBadge()
+	ws.props.SidebarHeader = d.ultraNarrowRailHeader(c, k)
+
+	k.SplitView(c.Key("workspace-shell"), ws.props, ws.body)
+	if ws.overlay != nil {
+		ws.overlay()
 	}
 }
 

@@ -261,7 +261,7 @@ func (k Kit) TokenSearchField(c *ui.Context, p TokenSearchFieldProps) TokenSearc
 		if state.Open {
 			target = 460
 		}
-		width = row.AnimateTo("width", target, ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.CubicBezier(.2, 0, 0, 1)})
+		width = row.AnimateTo("width", target, ui.Animation{Duration: 280 * time.Millisecond, Ease: easeSearchWidth})
 		row.Padding(0).Gap(0).Height(32).Width(width).MinWidth(32).MaxWidth(width).Shrink(1).Radius(pal.radius).Clip()
 	} else if p.Toolbar {
 		row.Grow(1).MinWidth(80)

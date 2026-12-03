@@ -296,15 +296,15 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		overlayTarget = 1
 	}
 	overlayDur := 280 * time.Millisecond
-	overlayEase := ui.CubicBezier(.32, .72, 0, 1)
+	overlayEase := easeDrawerSlide
 	if unifiedTop {
 		// Proposal 2 (Crisp Edge Slide): snappy deceleration on enter, clean acceleration on exit.
 		if overlayOpen {
 			overlayDur = 230 * time.Millisecond
-			overlayEase = ui.CubicBezier(.2, .9, .2, 1)
+			overlayEase = easeOverlayIn
 		} else {
 			overlayDur = 170 * time.Millisecond
-			overlayEase = ui.CubicBezier(.4, 0, 1, 1)
+			overlayEase = easeOverlayOut
 		}
 	} else if !overlayOpen {
 		overlayDur = 210 * time.Millisecond
@@ -349,7 +349,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	}
 	drawerProgress := root.AnimateTo("drawer-visibility", drawerTarget, ui.Animation{
 		Duration: drawerDur,
-		Ease:     ui.CubicBezier(.32, .72, 0, 1),
+		Ease:     easeDrawerSlide,
 	})
 	if drawerState.present && !drawerOpen && drawerProgress <= 0.001 {
 		drawerState.present = false

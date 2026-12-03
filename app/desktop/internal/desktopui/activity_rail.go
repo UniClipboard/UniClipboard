@@ -49,6 +49,10 @@ func (d *viewState) settingsHasWarning() bool {
 }
 
 func (d *viewState) switchWorkspace(target string) {
+	prevPage := d.page
+	if prevPage == "" {
+		prevPage = "history"
+	}
 	if target == "settings" && d.page != "settings" && d.page != "" {
 		d.prevWorkspace = d.page
 	}
@@ -56,6 +60,23 @@ func (d *viewState) switchWorkspace(target string) {
 	d.shortcutEditor = shortcutEditor{}
 	d.renaming = false
 	d.deviceDetailOpen = false
+	if prevPage != target {
+		switch prevPage {
+		case "history":
+			d.dockPickerOpen = false
+			d.historySendMenu = false
+			d.historyActionsMenu = false
+			d.quickLook = false
+			if d.live != nil {
+				d.live.releaseSelectedOriginal(d)
+			}
+		case "devices":
+			d.clearPairingQR()
+		case "plugins":
+			d.pluginSettings.form = nil
+			d.pluginSettings.channelPair = weTypePairing{}
+		}
+	}
 	if d.deviceTask != "" && target != "devices" {
 		d.setDeviceTask("")
 	}
@@ -207,7 +228,7 @@ func (d *viewState) ultraNarrowRailHeader(c *ui.Context, k desktopkit.Kit) func(
 	}
 }
 
-func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	p := &d.pluginSettings
 	title := d.tr("插件")
 	var titleLeading func()
@@ -284,67 +305,58 @@ func (d *viewState) pluginsPage(c *ui.Context, k desktopkit.Kit) {
 		})
 	}
 
-	k.SplitView(c, desktopkit.SplitViewProps{
-		ContentScale:           zoomScale(d.zoomStep),
-		Toolbar:                toolbar,
-		ToolbarLeadingControls: d.leadingToolbar(c),
-		ToolbarTrailing:        d.trailingToolbar(c),
-		HostLeadingWidth:       d.hostLeadingW,
-		HostTrailingWidth:      d.hostTrailingW,
-		Title:                  title,
-		TitleLeading:           titleLeading,
-		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
-		ActivityRailHidden:     d.ultraNarrow,
-		SidebarHidden:          &d.sidebarHidden,
-		SidebarOverlay:         d.compact,
-		SidebarToggleLabel:     d.tr("切换侧栏"),
-		SidebarBadge:           d.workspaceSidebarBadge(),
-		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
-		Sidebar: func() {
-			k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
-				Label:    d.tr("插件"),
-				Sections: sections,
-				Announcement: func() desktopkit.AnnouncementResult {
-					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-				},
-			}).Grow(1)
-			if d.pluginsNav.Changed() {
-				p.id = ""
-				p.form = nil
-				p.channelPair = weTypePairing{}
-				switch d.pluginsNav.Value {
-				case "marketplace":
-					p.view = "marketplace"
-					if d.live != nil {
-						d.ensureMarketplaceLoaded(false)
+	return workspaceView{
+		props: desktopkit.SplitViewProps{
+			Toolbar:      toolbar,
+			Title:        title,
+			TitleLeading: titleLeading,
+			Sidebar: func() {
+				k.SidebarNav(c.Key("plugins-nav"), &d.pluginsNav, desktopkit.SidebarNavProps{
+					Label:    d.tr("插件"),
+					Sections: sections,
+					Announcement: func() desktopkit.AnnouncementResult {
+						return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
+					},
+				}).Grow(1)
+				if d.pluginsNav.Changed() {
+					p.id = ""
+					p.form = nil
+					p.channelPair = weTypePairing{}
+					switch d.pluginsNav.Value {
+					case "marketplace":
+						p.view = "marketplace"
+						if d.live != nil {
+							d.ensureMarketplaceLoaded(false)
+						}
+					case "advanced":
+						p.view = "advanced"
+					default:
+						p.view = ""
 					}
-				case "advanced":
-					p.view = "advanced"
-				default:
-					p.view = ""
+					if d.compact {
+						d.sidebarHidden = true
+					}
 				}
-				if d.compact {
-					d.sidebarHidden = true
-				}
-			}
+			},
 		},
-	}, func() {
-		k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-			if d.live == nil {
-				k.SettingsContent(c.Key("plugins-demo"), desktopkit.SettingsContentProps{Label: title}, func() {
-					d.demoPluginsContent(c, k)
+		body: func() {
+			k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
+				if d.live == nil {
+					k.SettingsContent(c.Key("plugins-demo"), desktopkit.SettingsContentProps{Label: title}, func() {
+						d.demoPluginsContent(c, k)
+					})
+					return
+				}
+				if p.view == "marketplace" && p.id == "" {
+					d.pluginsMarketplaceWorkspace(c, k)
+					return
+				}
+				k.SettingsContent(c.Key("plugins-live"), desktopkit.SettingsContentProps{Label: title}, func() {
+					d.builtinPluginsContent(c, k)
 				})
-				return
-			}
-			if p.view == "marketplace" && p.id == "" {
-				d.pluginsMarketplaceWorkspace(c, k)
-				return
-			}
-			k.SettingsContent(c.Key("plugins-live"), desktopkit.SettingsContentProps{Label: title}, func() {
-				d.builtinPluginsContent(c, k)
 			})
-		})
-	})
+		},
+	}
 }
 
 func (d *viewState) demoPluginsContent(c *ui.Context, k desktopkit.Kit) {

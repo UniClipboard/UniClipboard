@@ -42,8 +42,7 @@ type ActivityRailProps struct {
 	CompactStrip bool
 }
 
-type activityRailSelectionMatch struct{ rail uint64 }
-type activityRailIndicatorMatch struct{ rail uint64 }
+var activityRailEase = ui.CubicBezier(.22, 1, .36, 1)
 
 // ActivityRail renders the persistent global workspace rail (vertical docked rail
 // or horizontal compact strip inside an ultra-narrow drawer) and returns the ID
@@ -63,14 +62,46 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 			Padding(6, 8).Gap(4).AlignItems(ui.Center).Shrink(0).
 			Background(k.activityRailSurface()).
 			InsetShadow(0, -1, 0, 0, k.Color("separator-border"))
+		total := len(p.TopItems) + len(p.BottomItems)
+		activeIdx := -1
+		for i, it := range p.TopItems {
+			if it.Active {
+				activeIdx = i
+				break
+			}
+		}
+		if activeIdx < 0 {
+			for i, it := range p.BottomItems {
+				if it.Active {
+					activeIdx = len(p.TopItems) + i
+					break
+				}
+			}
+		}
+		stripW := strip.LayoutBounds().W
 		strip.Children(func() {
+			if activeIdx >= 0 && stripW > 0 && total > 0 {
+				innerW := max(0, stripW-16-float32(max(0, total-1))*4)
+				btnW := innerW / float32(total)
+				targetX := 8 + float32(activeIdx)*(btnW+4)
+				pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(6).Width(btnW).Height(40).
+					Radius(8).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
+				if !k.Dark {
+					pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
+				}
+				if dur > 0 {
+					pill.AnimatePose(ui.Pose{X: targetX}, ui.Animation{Duration: dur, Ease: activityRailEase})
+				} else {
+					pill.Translate(targetX, 0)
+				}
+			}
 			for _, it := range p.TopItems {
-				if k.activityRailStripButton(c.Key(it.ID), strip.ID(), it, dur) {
+				if k.activityRailStripButton(c.Key(it.ID), it, dur, stripW <= 0) {
 					clicked = it.ID
 				}
 			}
 			for _, it := range p.BottomItems {
-				if k.activityRailStripButton(c.Key(it.ID), strip.ID(), it, dur) {
+				if k.activityRailStripButton(c.Key(it.ID), it, dur, stripW <= 0) {
 					clicked = it.ID
 				}
 			}
@@ -83,21 +114,43 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 		AlignItems(ui.Center).Padding(8, 0, 10, 0).Gap(6).
 		Background(k.activityRailSurface()).
 		InsetShadow(-1, 0, 0, 0, k.Color("separator-border"))
+	railH := rail.LayoutBounds().H
+	activeY, hasActiveY := activityRailActiveY(p.TopItems, p.BottomItems, railH)
 	rail.Children(func() {
-		top := ui.Column(c.Key("rail-top")).AlignItems(ui.Center).Gap(6).Shrink(0)
+		if hasActiveY {
+			// Single persistent selection capsule & left accent indicator animated via
+			// paint-only AnimatePose so workspace switches do not rebuild the full view.
+			pillX := float32(ActivityRailWidth-44) / 2
+			pill := ui.Box(c.Key("selection")).Absolute().Left(pillX).Top(0).Size(44, 44).
+				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
+			if !k.Dark {
+				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
+			}
+			ind := ui.Box(c.Key("indicator")).Absolute().Left(pillX-5).Top(12).Size(2.5, 20).
+				Radius(1.25).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
+			if dur > 0 {
+				anim := ui.Animation{Duration: dur, Ease: activityRailEase}
+				pill.AnimatePose(ui.Pose{Y: activeY}, anim)
+				ind.AnimatePose(ui.Pose{Y: activeY}, anim)
+			} else {
+				pill.Translate(0, activeY)
+				ind.Translate(0, activeY)
+			}
+		}
+		top := ui.Column(c.Key("rail-top")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
 		top.Children(func() {
 			for _, it := range p.TopItems {
-				if k.activityRailButton(c.Key(it.ID), rail.ID(), it, dur) {
+				if k.activityRailButton(c.Key(it.ID), it, dur, !hasActiveY) {
 					clicked = it.ID
 				}
 			}
 		})
 		ui.Box(c.Key("rail-spacer")).Grow(1).MinHeight(8)
 		if len(p.BottomItems) > 0 {
-			bot := ui.Column(c.Key("rail-bottom")).AlignItems(ui.Center).Gap(6).Shrink(0)
+			bot := ui.Column(c.Key("rail-bottom")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
 			bot.Children(func() {
 				for _, it := range p.BottomItems {
-					if k.activityRailButton(c.Key(it.ID), rail.ID(), it, dur) {
+					if k.activityRailButton(c.Key(it.ID), it, dur, !hasActiveY) {
 						clicked = it.ID
 					}
 				}
@@ -107,6 +160,33 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 	return clicked
 }
 
+func activityRailActiveY(topItems, bottomItems []ActivityRailItem, railH float32) (float32, bool) {
+	const (
+		padTop = float32(8)
+		padBot = float32(10)
+		btnH   = float32(44)
+		gap    = float32(6)
+	)
+	for i, it := range topItems {
+		if it.Active {
+			return padTop + float32(i)*(btnH+gap), true
+		}
+	}
+	for i, it := range bottomItems {
+		if it.Active {
+			if railH <= 0 {
+				return 0, false
+			}
+			botH := float32(len(bottomItems))*btnH + float32(max(0, len(bottomItems)-1))*gap
+			topH := float32(len(topItems))*btnH + float32(max(0, len(topItems)-1))*gap
+			minBotTop := padTop + topH + gap + 8 + gap
+			botTop := max(minBotTop, railH-padBot-botH)
+			return botTop + float32(i)*(btnH+gap), true
+		}
+	}
+	return 0, false
+}
+
 func (k Kit) activityRailSurface() ui.Color {
 	if k.Dark {
 		return ui.RGB(16, 16, 18)
@@ -114,7 +194,7 @@ func (k Kit) activityRailSurface() ui.Color {
 	return ui.RGB(239, 239, 242)
 }
 
-func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailItem, dur time.Duration) bool {
+func (k Kit) activityRailButton(c *ui.Context, item ActivityRailItem, dur time.Duration, fallbackSelection bool) bool {
 	accLabel := item.Label
 	if item.Badge != "" {
 		accLabel = item.Label + ", " + item.Badge
@@ -145,21 +225,13 @@ func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailI
 		textColor = k.Color("text-primary")
 	}
 
+	// Tactile press-down micro-scale via paint-only AnimatePose (0 view rebuilds).
 	if dur > 0 {
-		btn.Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, Colors: true})
-	}
-
-	// Tactile press-down micro-scale (respects ReduceMotion).
-	pressScale := float32(1)
-	if btn.Pressed() && dur > 0 {
-		pressScale = 0.93
-	}
-	pressDur := 90 * time.Millisecond
-	if dur == 0 {
-		pressDur = 0
-	}
-	if s := btn.AnimateTo("rail-press-scale", pressScale, ui.Animation{Duration: pressDur, Ease: ui.EaseOut}); s != 1 {
-		btn.Scale(s, s)
+		pressScale := float32(1)
+		if btn.Pressed() {
+			pressScale = 0.93
+		}
+		btn.AnimatePose(ui.Pose{Scale: pressScale}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
 	}
 
 	btn.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
@@ -169,45 +241,19 @@ func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailI
 	})
 
 	btn.Children(func() {
-		if item.Active {
-			// Sliding selection capsule shared across all buttons in this ActivityRail.
+		if item.Active && fallbackSelection {
 			pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
 			if !k.Dark {
 				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
 			}
-			if dur > 0 {
-				pill.Transition(ui.ElementTransition{
-					Duration: dur,
-					Ease:     ui.CubicBezier(.22, 1, .36, 1),
-					Position: true,
-					Size:     true,
-					Match:    activityRailSelectionMatch{railID},
-				})
-			}
-
-			// Sliding left-edge accent indicator bar inset 2 DIP from the window edge.
-			ind := ui.Box(c.Key("indicator")).Absolute().Left(-5).Top(12).Width(2.5).Bottom(12).
+			ui.Box(c.Key("indicator")).Absolute().Left(-5).Top(12).Width(2.5).Bottom(12).
 				Radius(1.25).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
-			if dur > 0 {
-				ind.Transition(ui.ElementTransition{
-					Duration: dur,
-					Ease:     ui.CubicBezier(.22, 1, .36, 1),
-					Position: true,
-					Size:     true,
-					Match:    activityRailIndicatorMatch{railID},
-				})
-			}
 		}
 
 		ui.Column(c.Key("content")).AlignItems(ui.Center).Justify(ui.Center).Gap(2).ZIndex(1).Children(func() {
-			ic := k.Icon(c.Key("icon"), item.Icon, 17).TextColor(iconColor).AccessHidden(true)
-			lbl := ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
-			if dur > 0 {
-				tr := ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, Colors: true}
-				ic.Transition(tr)
-				lbl.Transition(tr)
-			}
+			k.Icon(c.Key("icon"), item.Icon, 17).TextColor(iconColor).AccessHidden(true)
+			ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
 		})
 		if item.Badge != "" {
 			tone := item.BadgeTone
@@ -224,7 +270,7 @@ func (k Kit) activityRailButton(c *ui.Context, railID uint64, item ActivityRailI
 	return btn.Clicked()
 }
 
-func (k Kit) activityRailStripButton(c *ui.Context, stripID uint64, item ActivityRailItem, dur time.Duration) bool {
+func (k Kit) activityRailStripButton(c *ui.Context, item ActivityRailItem, dur time.Duration, fallbackSelection bool) bool {
 	accLabel := item.Label
 	if item.Badge != "" {
 		accLabel = item.Label + ", " + item.Badge
@@ -252,19 +298,11 @@ func (k Kit) activityRailStripButton(c *ui.Context, stripID uint64, item Activit
 	}
 
 	if dur > 0 {
-		btn.Transition(ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, Colors: true})
-	}
-
-	pressScale := float32(1)
-	if btn.Pressed() && dur > 0 {
-		pressScale = 0.94
-	}
-	pressDur := 90 * time.Millisecond
-	if dur == 0 {
-		pressDur = 0
-	}
-	if s := btn.AnimateTo("rail-strip-press", pressScale, ui.Animation{Duration: pressDur, Ease: ui.EaseOut}); s != 1 {
-		btn.Scale(s, s)
+		pressScale := float32(1)
+		if btn.Pressed() {
+			pressScale = 0.94
+		}
+		btn.AnimatePose(ui.Pose{Scale: pressScale}, ui.Animation{Duration: 90 * time.Millisecond, Ease: ui.EaseOut})
 	}
 
 	btn.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
@@ -274,31 +312,17 @@ func (k Kit) activityRailStripButton(c *ui.Context, stripID uint64, item Activit
 	})
 
 	btn.Children(func() {
-		if item.Active {
+		if item.Active && fallbackSelection {
 			pill := ui.Box(c.Key("selection")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
 				Radius(8).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
 			if !k.Dark {
 				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
 			}
-			if dur > 0 {
-				pill.Transition(ui.ElementTransition{
-					Duration: dur,
-					Ease:     ui.CubicBezier(.22, 1, .36, 1),
-					Position: true,
-					Size:     true,
-					Match:    activityRailSelectionMatch{stripID},
-				})
-			}
 		}
 
 		ui.Column(c.Key("content")).AlignItems(ui.Center).Justify(ui.Center).Gap(2).ZIndex(1).Children(func() {
-			ic := k.Icon(c.Key("icon"), item.Icon, 15).TextColor(iconColor).AccessHidden(true)
-			lbl := ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
-			if dur > 0 {
-				tr := ui.ElementTransition{Duration: 150 * time.Millisecond, Ease: ui.EaseOut, Colors: true}
-				ic.Transition(tr)
-				lbl.Transition(tr)
-			}
+			k.Icon(c.Key("icon"), item.Icon, 15).TextColor(iconColor).AccessHidden(true)
+			ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
 		})
 		if item.Badge != "" {
 			tone := item.BadgeTone

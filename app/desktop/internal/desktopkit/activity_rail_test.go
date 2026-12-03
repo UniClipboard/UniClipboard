@@ -63,3 +63,43 @@ func TestActivityRailMatchedTransitionAndSwitch(t *testing.T) {
 		t.Fatal("expected ActivityRail matched transition to animate pixels between 80ms and settled frame")
 	}
 }
+
+func TestActivityRailSwitchDoesNotRebuildViewDuringSlide(t *testing.T) {
+	active := "history"
+	builds := 0
+	k := Kit{Dark: false}
+	view := func(c *ui.Context) {
+		builds++
+		k.Apply(c)
+		ui.Row(c).Fill().Children(func() {
+			if clicked := k.ActivityRail(c, ActivityRailProps{
+				Label: "工作区",
+				TopItems: []ActivityRailItem{
+					{ID: "history", Label: "历史", Icon: IconHistory, Active: active == "history"},
+					{ID: "devices", Label: "设备", Icon: IconDevices, Active: active == "devices"},
+					{ID: "plugins", Label: "插件", Icon: IconPlugins, Active: active == "plugins"},
+				},
+				BottomItems: []ActivityRailItem{
+					{ID: "settings", Label: "设置", Icon: IconGear, Active: active == "settings"},
+				},
+			}); clicked != "" {
+				active = clicked
+			}
+		})
+	}
+
+	tt := ui.NewTesterWith(view, 320, 480, ui.TesterOptions{})
+	setBtn, ok := tt.AccessByRole(ui.RoleButton, "设置")
+	if !ok {
+		t.Fatal("设置 button missing")
+	}
+	tt.ClickAt(setBtn.Bounds.X+setBtn.Bounds.W/2, setBtn.Bounds.Y+setBtn.Bounds.H/2)
+	if active != "settings" {
+		t.Fatalf("expected active=settings, got %q", active)
+	}
+	buildsAfterClick := builds
+	tt.Advance(400 * time.Millisecond)
+	if builds != buildsAfterClick {
+		t.Fatalf("expected paint-only rail slide with 0 extra view builds, got %d extra builds", builds-buildsAfterClick)
+	}
+}

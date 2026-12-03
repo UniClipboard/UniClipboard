@@ -226,12 +226,16 @@ type ActionDockResult struct {
 }
 
 type actionDockState struct {
+	initialized bool
+	morphing    bool
+	seedMorph   bool
 	pickerOpen  bool
 	moreOpen    bool
 	search      string
 	activeIndex int
 	lastPhase   string
 	lastRowW    float32
+	lastBox     MorphBox
 }
 
 const (
@@ -258,7 +262,7 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 		wrap.Absolute().Left(0).Right(0).Bottom(16).ZIndex(2).PassThrough()
 	}
 	st := ui.Local(wrap, "desktopkit.actiondock.state", func() actionDockState {
-		return actionDockState{lastRowW: 320}
+		return actionDockState{}
 	})
 	pickerOpen := &st.pickerOpen
 	if p.PickerOpen != nil {
@@ -285,24 +289,38 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 		st.moreOpen = false
 	}
 
-	// Reset search & active highlight whenever entering pick.
-	if phase == "pick" && st.lastPhase != "pick" {
-		st.search = ""
-		st.activeIndex = 0
-	}
-	st.lastPhase = phase
-
 	// Escape closes the morphing picker cleanly without sending.
 	if *pickerOpen && c.KeyDown(ui.KeyEscape) {
 		*pickerOpen = false
 		phase = "idle"
-		st.lastPhase = "idle"
+	}
+
+	if !st.initialized {
+		st.initialized = true
+		st.lastPhase = phase
+	} else if phase != st.lastPhase {
+		if phase == "pick" {
+			st.search = ""
+			st.activeIndex = 0
+		}
+		st.lastPhase = phase
+		if !reduceMotion {
+			st.morphing = true
+			st.seedMorph = true
+		}
+	}
+	if reduceMotion {
+		st.morphing = false
+		st.seedMorph = false
 	}
 
 	useSheet := phase == "pick" && len(p.Targets) > actionDockInlineLimit
-	filtered := filterDockTargets(p.Targets, p.LastTargetID, st.search)
-	if st.activeIndex >= len(filtered) {
-		st.activeIndex = max(0, len(filtered)-1)
+	var filtered []ActionDockTarget
+	if phase == "pick" {
+		filtered = filterDockTargets(p.Targets, p.LastTargetID, st.search)
+		if st.activeIndex >= len(filtered) {
+			st.activeIndex = max(0, len(filtered)-1)
+		}
 	}
 
 	// Keyboard shortcuts when the morphing picker is open.
@@ -326,12 +344,11 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 		}
 	}
 
-	// Compute target MorphBox for the Snappy spring glass surface.
+	// Compute sheet width and (only while morphing) target MorphBox.
 	sheetW := actionDockSheetWidth
 	if availW := wrap.LayoutBounds().W; availW > 0 {
 		sheetW = min(actionDockSheetWidth, max(260, availW-24))
 	}
-	targetBox := estimateDockBox(phase, useSheet, sheetW, p, filtered, st.lastRowW)
 
 	wrap.Children(func() {
 		if p.Status != "" && phase == "idle" && !p.Copied {
@@ -345,23 +362,43 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 		}
 
 		host := ui.Box(c.Key("dock-host")).Shrink(0)
-		animBox := SnappyMorphBox(host, "dock.morph", targetBox, reduceMotion)
 		shakeX := SnappyErrorShake(host, "dock.shake", p.Transfer.FailedSeq, reduceMotion)
 		if shakeX != 0 {
 			host.Translate(shakeX, 0)
 		}
 
 		host.Children(func() {
-			// Spring-animated glass surface anchored at bottom-center behind content.
-			bg := ui.Box(c.Key("glass-bg")).Absolute().Bottom(0).ZIndex(0).
-				Width(animBox.Width).Height(animBox.Height).PassThrough()
-			// Center backdrop horizontally relative to the content box.
-			if w := host.LayoutBounds().W; w > 0 {
-				bg.Left((w - animBox.Width) / 2)
+			var bg ui.Element
+			if st.morphing {
+				if st.seedMorph {
+					st.seedMorph = false
+					if st.lastBox.Width > 0 && st.lastBox.Height > 0 {
+						seedSnappyMorphBox(host, "dock.morph", st.lastBox)
+					}
+				}
+				targetBox := estimateDockBox(phase, useSheet, sheetW, p, filtered, st.lastRowW)
+				animBox := SnappyMorphBox(host, "dock.morph", targetBox, false)
+				bg = ui.Box(c.Key("glass-bg")).Absolute().Bottom(0).ZIndex(0).
+					Width(animBox.Width).Height(animBox.Height).PassThrough()
+				if w := host.LayoutBounds().W; w > 0 {
+					bg.Left((w - animBox.Width) / 2)
+				} else {
+					bg.Left(0)
+				}
+				k.dockSurface(bg, animBox.Radius)
+				if math.Abs(float64(animBox.Width-targetBox.Width)) <= 0.3 &&
+					math.Abs(float64(animBox.Height-targetBox.Height)) <= 0.3 &&
+					math.Abs(float64(animBox.Radius-targetBox.Radius)) <= 0.3 {
+					st.morphing = false
+				}
 			} else {
-				bg.Left(0)
+				radius := actionDockPillRadius
+				if useSheet {
+					radius = actionDockSheetRadius
+				}
+				bg = ui.Box(c.Key("glass-bg")).Absolute().Left(0).Top(0).Right(0).Bottom(0).ZIndex(0).PassThrough()
+				k.dockSurface(bg, radius)
 			}
-			k.dockSurface(bg, animBox.Radius)
 			switch phase {
 			case "sent":
 				bg.Border(1, k.Color("notification-success-foreground").Alpha(.42))
@@ -369,39 +406,50 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 				bg.Border(1, k.Color("border-error-default").Alpha(.55))
 			}
 
-			// Active content layer with Snappy blur+scale transition, strictly above glass-bg.
-			layer := ui.Box(c.Key("layer-" + phase + boolTag(useSheet))).ZIndex(1).
-				Transition(SnappyMorphTransition(reduceMotion))
+			// Active content layer strictly above glass-bg; only attach crossfade
+			// transition while actively morphing between phases.
+			layer := ui.Box(c.Key("layer-" + phase + boolTag(useSheet))).ZIndex(1)
+			if st.morphing {
+				layer.Transition(SnappyMorphTransition(false))
+			}
 			layer.Children(func() {
 				switch phase {
 				case "sending":
 					row := k.renderDockSending(c, p.Transfer, &res)
 					if w := row.LayoutBounds().W; w > 0 {
 						st.lastRowW = w
+						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
 					}
 				case "sent":
 					row := k.renderDockSent(c, p.Transfer)
 					if w := row.LayoutBounds().W; w > 0 {
 						st.lastRowW = w
+						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
 					}
 				case "failed":
 					row := k.renderDockFailed(c, p.Transfer, &res)
 					if w := row.LayoutBounds().W; w > 0 {
 						st.lastRowW = w
+						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
 					}
 				case "pick":
 					if useSheet {
 						k.renderDockSheetPicker(c, sheetW, p, st, pickerOpen, filtered, &res)
+						if b := host.LayoutBounds(); b.W > 0 && b.H > 0 {
+							st.lastBox = MorphBox{Width: b.W, Height: b.H, Radius: actionDockSheetRadius}
+						}
 					} else {
 						row := k.renderDockInlinePicker(c, p, pickerOpen, filtered, &res)
 						if w := row.LayoutBounds().W; w > 0 {
 							st.lastRowW = w
+							st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
 						}
 					}
 				default:
 					row := k.renderDockIdle(c, p, st, pickerOpen, &res)
 					if w := row.LayoutBounds().W; w > 0 {
 						st.lastRowW = w
+						st.lastBox = MorphBox{Width: w, Height: actionDockPillHeight, Radius: actionDockPillRadius}
 					}
 				}
 			})

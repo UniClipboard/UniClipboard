@@ -398,7 +398,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
         )
 
     def test_pr_2413_desktop_quickpanel_and_localconfig(self):
@@ -410,7 +410,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
         )
 
     def test_pure_desktop_ui_runs_pr_checks_and_codeql(self):
@@ -418,7 +418,10 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
             "app/desktop/internal/desktopui/live.go",
             "app/desktop/boardui/button.go",
         ]
-        self.assertEqual(pr_trigger_workflows(files), {"codeql.yml", "pr-checks.yml", "repo-docs-check.yml"})
+        self.assertEqual(
+            pr_trigger_workflows(files),
+            {"codeql.yml", "pr-checks.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
+        )
 
     def test_pure_repo_docs_runs_repo_docs_check_and_codeql(self):
         self.assertEqual(
@@ -441,7 +444,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
     def test_pure_nix_change_runs_check_nix_and_codeql(self):
         self.assertEqual(
             pr_trigger_workflows(["nix/package.nix"]),
-            {"codeql.yml", "check-nix.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "check-nix.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
         )
 
     def test_gitcode_mirror_change_runs_release_checks_and_codeql(self):
@@ -455,11 +458,18 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
     def test_desktop_only_internal_does_not_trigger_mobile(self):
         self.assertEqual(
             pr_trigger_workflows(["internal/localapi/api.go"]),
-            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
         )
         self.assertEqual(
             pr_trigger_workflows(["internal/desktopupdate/updater.go"]),
-            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "package-acceptance.yml", "repo-docs-check.yml"},
+            {
+                "codeql.yml",
+                "pr-checks.yml",
+                "build-cli.yml",
+                "check-nix-vendor.yml",
+                "package-acceptance.yml",
+                "repo-docs-check.yml",
+            },
         )
 
 

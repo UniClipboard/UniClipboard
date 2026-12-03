@@ -55,8 +55,8 @@ func (k Kit) Sheet(c *ui.Context, p SheetProps, body func()) (done bool) {
 		target = 1
 	}
 	duration := time.Duration(boardui.Number("dialog-ms")) * time.Millisecond
-	progress := owner.AnimateTo("sheet-visibility", target, ui.Animation{Duration: duration, Ease: ui.CubicBezier(.32, .72, 0, 1)})
-	scrimProgress := owner.AnimateTo("sheet-backdrop", target, ui.Animation{Duration: duration, Ease: ui.CubicBezier(0, 0, .2, 1)})
+	progress := owner.AnimateTo("sheet-visibility", target, ui.Animation{Duration: duration, Ease: easeDrawerSlide})
+	scrimProgress := owner.AnimateTo("sheet-backdrop", target, ui.Animation{Duration: duration, Ease: easePopoverOut})
 	if state.present && !*open && progress == 0 && scrimProgress == 0 {
 		state.present = false
 		if p.OnClosed != nil {
@@ -90,7 +90,7 @@ func (k Kit) Sheet(c *ui.Context, p SheetProps, body func()) (done bool) {
 		k.shadowed(panel, "xs")
 		// Native layout transitions resize live content. Position and size share the
 		// same curve, so the centered parent keeps both axes centered during resize.
-		panel.Transition(ui.ElementTransition{Duration: duration, Ease: ui.CubicBezier(.32, .72, 0, 1), Position: true, Size: true})
+		panel.Transition(ui.ElementTransition{Duration: duration, Ease: easeDrawerSlide, Position: true, Size: true})
 		scale := float32(.85) + .15*progress
 		panel.Scale(scale, scale).Opacity(progress).Blur(4 * (1 - progress))
 		if p.Title != "" || p.Header != nil {

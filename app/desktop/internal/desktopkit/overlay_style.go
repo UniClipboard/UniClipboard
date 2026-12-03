@@ -35,7 +35,7 @@ func (k Kit) popupSurface(panel ui.Element) ui.Element {
 	panel.Padding(boardui.Number("select-popup-padding")).Radius(boardui.Number("select-popup-radius")).
 		Background(k.Color("background-popover")).Border(1, k.Color("separator-border")).
 		MinWidth(200).TextColor(k.Color("text-primary"))
-	panel.AttachedOrigin().Transition(ui.ElementTransition{Duration: time.Duration(boardui.Number("popover-ms")) * time.Millisecond, Ease: ui.CubicBezier(0, 0, .2, 1), Colors: true, Enter: &ui.Motion{Scale: .95, Opacity: 0}})
+	panel.AttachedOrigin().Transition(ui.ElementTransition{Duration: time.Duration(boardui.Number("popover-ms")) * time.Millisecond, Ease: easePopoverOut, Colors: true, Enter: &ui.Motion{Scale: .95, Opacity: 0}})
 	return k.shadowed(panel, "dropdown")
 }
 func (k Kit) dialogSurface(panel ui.Element) ui.Element {

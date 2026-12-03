@@ -256,38 +256,15 @@ func (d *viewState) submitTagEdit() {
 	m.editing, m.name, m.error = "", "", ""
 }
 
+var tagColorPalette = [][2]string{{"blue", "蓝色"}, {"purple", "紫色"}, {"green", "绿色"}, {"orange", "橙色"}, {"gray", "灰色"}}
+
 func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 	m := &d.tagManager
 	if m.newColor == "" {
 		m.newColor = "blue"
 	}
-	palette := [][2]string{{"blue", "蓝色"}, {"purple", "紫色"}, {"green", "绿色"}, {"orange", "橙色"}, {"gray", "灰色"}}
-	shown := slices.Clone(d.tags)
-	shown = slices.DeleteFunc(shown, func(tag historyTag) bool {
-		return !strings.Contains(strings.ToLower(d.tagLabel(tag.id)), strings.ToLower(strings.TrimSpace(m.filter)))
-	})
-	var custom, builtin []historyTag
-	for _, tag := range shown {
-		if tag.builtin {
-			builtin = append(builtin, tag)
-		} else {
-			custom = append(custom, tag)
-		}
-	}
-	slices.SortStableFunc(custom, func(a, b historyTag) int {
-		switch m.sort {
-		case "mostUsed":
-			if n := d.tagCount(b.id) - d.tagCount(a.id); n != 0 {
-				return n
-			}
-		case "newest":
-			return slices.IndexFunc(d.tags, func(t historyTag) bool { return t.id == b.id }) - slices.IndexFunc(d.tags, func(t historyTag) bool { return t.id == a.id })
-		}
-		return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
-	})
-
-	selectedCustom := d.localTagIDs(m.selected)
 	foot := func() {
+		selectedCustom := d.localTagIDs(m.selected)
 		if len(selectedCustom) > 0 && d.live == nil {
 			k.Text(c.Key("bulk-count"), fmt.Sprintf(d.tr("已选择 %d 项"), len(selectedCustom)), desktopkit.TextProps{Role: desktopkit.RoleCallout, Emphasized: true}).Shrink(0)
 			if k.Button(c.Key("delete"), d.tr("删除选中标签"), desktopkit.ButtonProps{Variant: desktopkit.Destructive, Size: desktopkit.SizeSmall, Icon: desktopkit.IconDelete}).Clicked() {
@@ -321,6 +298,33 @@ func (d *viewState) tagSheet(c *ui.Context, k desktopkit.Kit) {
 			m.editing, m.name, m.error, m.colorPop = "", "", "", ""
 		},
 	}, func() {
+		palette := tagColorPalette
+		shown := slices.Clone(d.tags)
+		filter := strings.ToLower(strings.TrimSpace(m.filter))
+		if filter != "" {
+			shown = slices.DeleteFunc(shown, func(tag historyTag) bool {
+				return !strings.Contains(strings.ToLower(d.tagLabel(tag.id)), filter)
+			})
+		}
+		var custom, builtin []historyTag
+		for _, tag := range shown {
+			if tag.builtin {
+				builtin = append(builtin, tag)
+			} else {
+				custom = append(custom, tag)
+			}
+		}
+		slices.SortStableFunc(custom, func(a, b historyTag) int {
+			switch m.sort {
+			case "mostUsed":
+				if n := d.tagCount(b.id) - d.tagCount(a.id); n != 0 {
+					return n
+				}
+			case "newest":
+				return slices.IndexFunc(d.tags, func(t historyTag) bool { return t.id == b.id }) - slices.IndexFunc(d.tags, func(t historyTag) bool { return t.id == a.id })
+			}
+			return strings.Compare(strings.ToLower(a.name), strings.ToLower(b.name))
+		})
 		ui.Column(c.Key("tag-manager-body")).Gap(12).Children(func() {
 			// Controls row: search, sort, and inline create trigger.
 			ui.Row(c.Key("controls")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {

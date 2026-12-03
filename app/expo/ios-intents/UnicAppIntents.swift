@@ -137,6 +137,7 @@ struct SyncContentToUnicIntent: AppIntent {
     case emptyContent
     case notInitialized
     case noDevices
+    case targetUnavailable
     case busy
     case tooLarge
     case savedLocally
@@ -153,6 +154,7 @@ struct SyncContentToUnicIntent: AppIntent {
       case .emptyContent: return "剪贴板为空，没有可同步的内容。"
       case .notInitialized: return "请先打开 Unic 完成初始化设置。"
       case .noDevices: return "已保存到 Unic，但尚未配对其他设备。"
+      case .targetUnavailable: return "目标设备不可用。"
       case .busy: return "Unic 正忙，请稍后重试。"
       case .tooLarge: return "内容过大，超出快捷指令同步限制。"
       case .savedLocally: return "已保存到 Unic，目标设备当前离线。"
@@ -163,6 +165,7 @@ struct SyncContentToUnicIntent: AppIntent {
     case .emptyContent: return "Clipboard is empty."
     case .notInitialized: return "Open Unic first to finish setup."
     case .noDevices: return "Saved to Unic, but no paired devices were found."
+    case .targetUnavailable: return "Target device is unavailable."
     case .busy: return "Unic is busy. Please try again."
     case .tooLarge: return "Content is too large to sync via Shortcuts."
     case .savedLocally: return "Saved to Unic. Target device is currently offline."
@@ -186,6 +189,8 @@ struct SyncContentToUnicIntent: AppIntent {
       return localized(.savedLocally)
     case .noDevices:
       return localized(.noDevices)
+    case .targetUnavailable:
+      return localized(.targetUnavailable)
     case .notInitialized:
       return localized(.notInitialized)
     case .busy:

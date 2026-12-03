@@ -15,7 +15,7 @@ The unic ecosystem has **two orthogonal, independently deployed** relay programs
 
 | Dimension | Tailcat P2P / DERP Relay | Hyper Hybrid Relay (`UniClipboard/relay`) |
 |---|---|---|
-| **Layer** | Transport / tunnel layer: assists `builtin.tailcat` with NAT traversal and real-time WireGuard packet forwarding | Application / chunk layer: zero-wait E2EE temporary chunk control plane + SSE push notifications |
+| **Layer** | Transport / tunnel layer: assists `builtin.tailcat` with NAT traversal and real-time WireGuard packet forwarding | Application / chunk layer: zero-wait E2EE temporary chunk control plane + WebSocket notifications |
 | **Stores payloads?** | No — live online byte forwarding only; both peers must be online to complete the tunnel handshake | Yes — ciphertext chunks are staged in object storage via presigned URLs (10 min default TTL) and deleted on ACK |
 | **Ciphertext data path** | Encrypted tunnel traffic transits the DERP node | **Direct-to-S3**: ciphertext chunks go directly between devices and S3/R2/COS/OSS/MinIO, **never through the relay server** |
 | **Self-hosting boundary** | Owned by `builtin.tailcat`; completely decoupled from Hybrid Relay | Standalone HTTP service (Go container or Cloudflare Workers); can be self-hosted independently of or alongside DERP |
@@ -30,14 +30,14 @@ flowchart LR
   R -->|2. Return short-lived SigV4 PUT URLs| S
   S -->|3. Upload AES-256-GCM chunks directly| O["Object Storage (R2 / COS / S3 / MinIO)"]
   S -->|4. Commit & verify| R
-  R -->|5. Real-time SSE push| D["Receiver Device"]
+  R -->|5. Real-time WebSocket notification| D["Receiver Device"]
   D -->|6. Fetch presigned GET URL & decrypt| O
   D -->|7. ACK & delete immediately| R
 ```
 
 - **Zero relay overhead when P2P is online**: If a peer already has an active P2P session, transfers go straight over P2P with zero HTTP relay requests.
 - **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.
-- **Direct-to-S3 control/data split & geo-routed storage**: Official hosting uses a single global origin (`https://relay.uniclipboard.app`), keeping `relay_origin` and `mailbox_id` identical across borders and proxy switches. The control plane handles only small JSON messages, Ed25519 auth, SSE push, and short-lived AWS SigV4 presigned URLs, while object storage routes by region per transfer (**Tencent Cloud COS in mainland China, Cloudflare R2 overseas**) with transparent cross-region download. Self-hosted setups work with any S3-compatible bucket so even a 1 vCPU / 1 Mbps VM handles large transfers cleanly.
+- **Direct-to-S3 control/data split & geo-routed storage**: Official hosting uses a single global origin (`https://relay.uniclipboard.app`), keeping `relay_origin` and `mailbox_id` identical across borders and proxy switches. The control plane handles Ed25519 authentication, WebSocket event notifications, and short-lived AWS SigV4 presigned URLs, while object storage routes by region per transfer (**Tencent Cloud COS in mainland China, Cloudflare R2 overseas**) with transparent cross-region download. Self-hosted setups work with any S3-compatible bucket so even a 1 vCPU / 1 Mbps VM handles large transfers cleanly.
 - **Mid-transfer P2P handoff for large payloads**: Payloads larger than 2 MiB are split into 1 MiB independently encrypted chunks. If P2P comes online mid-upload, both devices reconcile received chunks via bitmaps, stream only the remaining chunks over P2P into the same assembly buffer, and clean up cloud chunks once committed. If P2P drops mid-handoff, the transfer seamlessly falls back to HTTP without losing already-received chunks.
 - **Zero-knowledge E2EE**: Reuses existing paired Ed25519 device keys (mapped to X25519) with a fresh per-transfer AES-256-GCM content key (CEK). Existing devices can use the same pairing. Unpairing a device or pausing sync immediately cancels in-flight relay transfers and revokes that peer's delivery token.
 
@@ -119,7 +119,7 @@ Hyper Relay works with any S3-compatible object storage supporting standard AWS 
 
 ## Option 1: Docker Compose (VPS / Cloud VM / NAS)
 
-Recommended for VPS, Tencent Cloud Lighthouse / CVM, Kubernetes, or a NAS with a public reverse proxy. The image (`ghcr.io/uniclipboard/hyper-relay:latest`) is a minimal distroless Go binary with very low memory overhead for long-lived SSE streams and predictable flat-rate hosting.
+Recommended for VPS, Tencent Cloud Lighthouse / CVM, Kubernetes, or a NAS with a public reverse proxy. The image (`ghcr.io/uniclipboard/hyper-relay:latest`) is a minimal distroless Go binary with very low memory overhead for long-lived WebSocket connections and predictable flat-rate hosting.
 
 ### 1. Prepare `.env`
 
@@ -169,11 +169,16 @@ curl --fail http://127.0.0.1:8080/healthz
 # Expected: {"service":"hyper-relay","status":"ok","storage":"s3-direct"}
 ```
 
-### 3. Configure Reverse Proxy for SSE
+### 3. Configure the Reverse Proxy for WebSocket
 
-Terminate TLS in front of `127.0.0.1:8080`. With **Nginx**, disable proxy buffering and extend the read timeout on the SSE stream path (`/v1/relay/mailboxes/*/events`) so notifications are pushed immediately:
+Terminate TLS in front of `127.0.0.1:8080`. Keep the client relay URL as `https://relay.example.com`; the client uses `wss://` to subscribe to `/v1/relay/mailboxes/{mailbox_id}/events`. With **Nginx**, forward the HTTP/1.1 `Upgrade` and `Connection` request headers on that path and set a read timeout for long-lived connections. Place the following configuration inside the `http` block:
 
 ```nginx
+map $http_upgrade $unic_relay_connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
 server {
     listen 443 ssl http2;
     server_name relay.example.com;
@@ -183,11 +188,10 @@ server {
     location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $unic_relay_connection_upgrade;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_buffering off;
-        proxy_cache off;
         proxy_read_timeout 1h;
     }
 
@@ -201,15 +205,15 @@ server {
 }
 ```
 
-With **Caddy**, streaming works out of the box:
+**Caddy** handles WebSocket upgrades automatically with `reverse_proxy`. No streaming buffer setting is required:
 
 ```text
 relay.example.com {
-    reverse_proxy 127.0.0.1:8080 {
-        flush_interval -1
-    }
+    reverse_proxy 127.0.0.1:8080
 }
 ```
+
+**Verification and older clients**: `/healthz` checks service health, not WebSocket connectivity. Verify a relayed receive through the public proxy with a WebSocket-capable client. A WebSocket-only relay returns `426 Upgrade Required` to older SSE clients, so those clients no longer get live mailbox notifications. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by this protocol change. Before upgrading a self-hosted relay, make sure the clients that rely on it support WebSocket.
 
 ## Option 2: One-Click Deploy on Cloudflare Workers + Durable Objects
 
@@ -272,7 +276,7 @@ Avoid relying on the default `*.workers.dev` subdomain for production use: it is
 </Callout>
 
 <Callout>
-About Tencent Cloud Serverless: EdgeOne Pages Functions, SCF, and CloudBase Run lack a native Durable Objects equivalent for stateful single-writer per-mailbox coordination and long-lived SSE fan-out, so no one-click Tencent Cloud serverless template is provided. On Tencent Cloud, run **Docker Compose on Lighthouse / CVM with Tencent Cloud COS**, or pair **Cloudflare Workers with Tencent Cloud COS**.
+This project does not currently provide a one-click Tencent Cloud Serverless template. On Tencent Cloud, run **Docker Compose on Lighthouse / CVM with Tencent Cloud COS**, or pair **Cloudflare Workers with Tencent Cloud COS**.
 </Callout>
 
 ## Preventing Unauthorized Use & Hardening
@@ -288,7 +292,7 @@ Publicly reachable self-hosted instances support two **zero-knowledge-compatible
 
 ### 2. Device Public-Key Allowlist (`RELAY_ALLOWED_PUBKEYS`)
 
-- **Server**: Provide a comma-separated list of allowed device Ed25519 public keys (unpadded base64url). Only allowlisted keys can pass Owner Auth (register/revoke delivery tokens, subscribe to SSE, download chunks, or acknowledge transfers).
+- **Server**: Provide a comma-separated list of allowed device Ed25519 public keys (unpadded base64url). Only allowlisted keys can pass Owner Auth (register/revoke delivery tokens, subscribe to WebSocket events, download chunks, or acknowledge transfers).
 - Even if someone discovers your relay hostname, they cannot create mailboxes or trigger object storage writes.
 - **Recommended setup**: Start with `RELAY_ACCESS_KEY` to block all unauthenticated traffic at the edge, and optionally layer `RELAY_ALLOWED_PUBKEYS` to pin access to specific devices.
 

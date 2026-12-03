@@ -144,7 +144,7 @@
     "syncFiles": "同步文件",
     "syncIntroductions": "推荐设备",
     "capture": "检测剪贴板变化",
-    "captureHint": "在 iOS 上，确认后才读取检测到的剪贴板内容。",
+    "captureHint": "开启「自动推送本机剪贴板」时，打开应用会自动读取新内容；未开启时，检测到新内容会在首页提示并由你点击后读取。",
     "cleanup": "自动清理历史",
     "retention": "保留天数",
     "excludedTags": "清理时排除的标签",

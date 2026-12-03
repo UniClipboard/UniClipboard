@@ -144,7 +144,7 @@
     "syncFiles": "Sync files",
     "syncIntroductions": "Recommend devices",
     "capture": "Detect clipboard changes",
-    "captureHint": "On iOS, confirm before reading a detected clipboard change.",
+    "captureHint": "When Auto-push clipboard is on, opening the app reads new clipboard content automatically; when off, you are prompted on Home before reading.",
     "cleanup": "Clean up history automatically",
     "retention": "Retention in days",
     "excludedTags": "Tags excluded from cleanup",

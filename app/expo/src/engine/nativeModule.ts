@@ -190,7 +190,9 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   dismissReceived(receiptID: string): Promise<void>;
   applyReceivedToClipboard(receiptID: string): Promise<string>;
   applyHistoryToClipboard(historyID: string): Promise<string>;
-  readSystemClipboardAndCommit(): Promise<string>;
+  readSystemClipboardAndCommit(explicit?: boolean, expectedChangeCount?: number): Promise<string>;
+  requestClipboardPastePermission(): Promise<void>;
+  probeSystemClipboard?(): Promise<void>;
 
   listActions(): Promise<string>;
   runAction(reqJSON: string): Promise<string>;
@@ -673,10 +675,19 @@ export const unicEngineNative = {
     callJSON<{ applied: boolean }>(() => requireMod().applyReceivedToClipboard(receiptID)),
   applyHistoryToClipboard: (historyID: string) =>
     callJSON<{ applied: boolean }>(() => requireMod().applyHistoryToClipboard(historyID)),
-  readSystemClipboardAndCommit: () =>
+  readSystemClipboardAndCommit: (explicit = true, expectedChangeCount?: number) =>
     callJSON<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>(() =>
-      requireMod().readSystemClipboardAndCommit(),
+      expectedChangeCount === undefined
+        ? requireMod().readSystemClipboardAndCommit(explicit)
+        : requireMod().readSystemClipboardAndCommit(explicit, expectedChangeCount),
     ),
+  requestClipboardPastePermission: () =>
+    callVoid(() => requireMod().requestClipboardPastePermission()),
+  probeSystemClipboard: async () => {
+    const mod = nativeMod;
+    if (!mod?.probeSystemClipboard) return;
+    await callVoid(() => mod.probeSystemClipboard!());
+  },
 
   listActions: () => callJSON<ActionInfo[]>(() => requireMod().listActions()),
   runAction: (req: { request_id: string; key: string; history_id: string }) =>

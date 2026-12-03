@@ -25,7 +25,11 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
   }
 
   func sceneDidBecomeActive(_ scene: UIScene) {
-    UIPasteboard.general.string = "Unic Mobile E2E"
+    if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
+      UIPasteboard.general.string = text
+    } else {
+      UIPasteboard.general.items = []
+    }
     status.text = "Clipboard fixture ready"
   }
 }

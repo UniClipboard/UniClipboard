@@ -573,6 +573,8 @@ export function useHomeController(
     },
     handleSyncHistory: () =>
       runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit()),
+    handleReadDetectedClipboard: (changeCount: number) =>
+      runHistoryAction(() => useEngineStore.getState().readSystemClipboardAndCommit(false, changeCount)),
     receiveEntryCount: engineMode === "live" ? engineReceived.length : 0,
     receiveResultsOpen,
     setReceiveResultsOpen: (open: boolean) => {

@@ -145,7 +145,7 @@
     "syncFiles": "Sincronizar arquivos",
     "syncIntroductions": "Recomendar dispositivos",
     "capture": "Detectar alterações na área de transferência",
-    "captureHint": "No iOS, confirme antes de ler o novo conteúdo detectado.",
+    "captureHint": "Com o envio automático ativado, abrir o app lê o novo conteúdo automaticamente; quando desativado, o app pede confirmação na tela inicial.",
     "cleanup": "Limpar histórico automaticamente",
     "retention": "Retenção em dias",
     "excludedTags": "Etiquetas excluídas da limpeza",

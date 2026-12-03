@@ -488,7 +488,7 @@ export interface EngineStateSnapshot {
 }
 
 export interface ClipboardChangedEvent {
-  changeCount?: number;
+  changeCount: number;
   hasStrings?: boolean;
   hasImages?: boolean;
 }

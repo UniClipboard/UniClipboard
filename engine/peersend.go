@@ -33,7 +33,7 @@ type peerQueue struct {
 // enqueue runs j now, or parks it behind the send in flight (replacing, and
 // superseding, an older parked one).
 func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) bool {
-	b.am.Lock()
+	b.queueMu.Lock()
 	if b.q == nil {
 		b.q = map[string]*peerQueue{}
 	}
@@ -45,32 +45,34 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 	if q.busy {
 		old := q.pending
 		q.pending = j
-		b.am.Unlock()
+		b.queueMu.Unlock()
 		if old != nil {
 			old.supersede()
 		}
 		return true
 	}
-	if !b.e.startPeerWork() { // admitted together with Stop, which waits for it
+	// Worker admission takes Engine.mu. Keep it independent of the session
+	// lock: device-info updates already acquire Engine.mu before that lock.
+	if !b.e.startPeerWork() {
 		if len(b.q) > 0 && !q.busy {
 			delete(b.q, peer)
 		}
-		b.am.Unlock()
+		b.queueMu.Unlock()
 		return false
 	}
 	q.busy = true
-	b.am.Unlock()
+	b.queueMu.Unlock()
 	go func() {
 		defer b.e.opWG.Done()
 		for j != nil {
 			j.run(ctx)
-			b.am.Lock()
+			b.queueMu.Lock()
 			j, q.pending = q.pending, nil
 			if j == nil {
 				q.busy = false
 				delete(b.q, peer)
 			}
-			b.am.Unlock()
+			b.queueMu.Unlock()
 		}
 	}()
 	return true

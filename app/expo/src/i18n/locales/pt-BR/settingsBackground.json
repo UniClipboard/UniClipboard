@@ -17,6 +17,10 @@
       "title": "Ignorar otimização de bateria",
       "desc": "Impede que a economia de bateria interrompa a sincronização em segundo plano"
     },
+    "excludeFromRecents": {
+      "title": "Ocultar dos apps recentes",
+      "desc": "Oculta o cartão do app na lista de apps recentes. Reabra pelo ícone na tela inicial ou pela notificação"
+    },
     "network": {
       "title": "Continuar a sincronização em segundo plano com dados móveis",
       "desc": "Quando desativado, a sincronização em segundo plano funciona apenas no Wi-Fi"

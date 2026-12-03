@@ -508,6 +508,9 @@ class UnicEngineModule : Module() {
     OnCreate {
       appContext.reactContext?.let { ctx ->
         UnicEngineHost.attachUi(ctx, uiListener)
+        mainHandler.post {
+          BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
+        }
       }
     }
 
@@ -568,7 +571,14 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("updateBackgroundSyncConfig") { patchJSON: String ->
       try {
-        UnicEngineHost.updateBackgroundSyncConfig(appContextOrThrow(), patchJSON)
+        val ctx = appContextOrThrow()
+        val result = UnicEngineHost.updateBackgroundSyncConfig(ctx, patchJSON)
+        if (JSONObject(patchJSON).has("exclude_from_recents")) {
+          mainHandler.post {
+            BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
+          }
+        }
+        result
       } catch (error: Throwable) {
         throw if (error is CodedException) error else moduleException(error)
       }
@@ -602,6 +612,7 @@ class UnicEngineModule : Module() {
       UnicStartup.didEnterForeground()
       val context = appContext.reactContext
       if (context != null) {
+        BackgroundSyncRecents.apply(context, appContext.currentActivity)
         UnicEngineHost.onActivityEntersForeground(context) {
           appContext.currentActivity?.hasWindowFocus() ?: false
         }

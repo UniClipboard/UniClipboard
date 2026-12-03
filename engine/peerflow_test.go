@@ -5,6 +5,7 @@ import (
 	"context"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -206,4 +207,53 @@ func TestPeerSendQueueSupersedes(t *testing.T) {
 	})
 	close(fa.hold)
 	eventually(t, "third dispatched", func() bool { return fa.sends.Load() == 2 })
+}
+
+// Holding the session lock models the side of the original lock cycle that
+// was held by peer authentication. Enqueue and worker cleanup must not need it.
+func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
+	e := &Engine{life: LifecycleRunning}
+	b := &peerProcBackend{e: e}
+	done := make(chan bool, 1)
+	ran := make(chan struct{})
+	b.am.Lock()
+	go func() {
+		if !b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) { close(ran) }}) {
+			done <- false
+			return
+		}
+		e.opWG.Wait()
+		done <- true
+	}()
+
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	var admitted, completed bool
+	select {
+	case admitted = <-done:
+		completed = true
+	case <-timer.C:
+	}
+	b.am.Unlock()
+	if !completed {
+		t.Fatal("peer send queue did not drain while the session lock was held")
+	}
+	if !admitted {
+		t.Fatal("running engine rejected the peer send")
+	}
+	select {
+	case <-ran:
+	default:
+		t.Fatal("peer send was not run")
+	}
+
+	e.mu.Lock()
+	e.life = LifecycleStopping
+	e.mu.Unlock()
+	if b.enqueue(t.Context(), "peer", &peerJob{run: func(context.Context) {
+		t.Error("stopping engine ran a new peer send")
+	}}) {
+		e.opWG.Wait()
+		t.Fatal("stopping engine admitted a new peer send")
+	}
 }

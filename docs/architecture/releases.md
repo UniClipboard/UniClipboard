@@ -107,7 +107,7 @@ on the release page and links to both source files. FlareRelease and the generat
 
 The **iOS release** workflow
 runs on `macos-26` (Xcode 26.6), fetches and validates the active App Store
-provisioning profiles for the main app, `.Share`, and `.Keyboard` targets via
+provisioning profiles for the main app, `.Share`, `.Keyboard`, and `.LiveActivity` targets via
 App Store Connect API (or optional static profile secrets), checks build-number
 availability on App Store Connect before archiving when `publish` is enabled,
 and exports the signed IPA and dSYMs. With `publish` enabled, it validates the

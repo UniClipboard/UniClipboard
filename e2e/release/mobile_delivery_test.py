@@ -752,6 +752,7 @@ def test_ios_asc_profiles(temp: Path):
                         {"type": "bundleIds", "id": "b-app", "attributes": {"identifier": app}},
                         {"type": "bundleIds", "id": "b-share", "attributes": {"identifier": app + ".Share"}},
                         {"type": "bundleIds", "id": "b-kbd", "attributes": {"identifier": app + ".Keyboard"}},
+                        {"type": "bundleIds", "id": "b-live", "attributes": {"identifier": app + ".LiveActivity"}},
                     ],
                     "data": [
                         {
@@ -796,6 +797,20 @@ def test_ios_asc_profiles(temp: Path):
                             },
                             "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": "b-kbd"}}},
                         },
+                        {
+                            "id": "p-live",
+                            "attributes": {
+                                "name": "UniClipboard LiveActivity App Store",
+                                "expirationDate": "2027-01-01T00:00:00Z",
+                                "profileContent": make_profile_bytes(
+                                    "44444444-4444-4444-4444-444444444444",
+                                    "UniClipboard LiveActivity App Store",
+                                    app + ".LiveActivity",
+                                    [],
+                                ),
+                            },
+                            "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": "b-live"}}},
+                        },
                     ],
                 })
             if parsed.path == "/v1/apps":
@@ -820,8 +835,8 @@ def test_ios_asc_profiles(temp: Path):
             decode_fn=lambda p: plistlib.loads(p.read_bytes()),
         )
         assert result["team"] == "8XG39X5CL8"
-        assert set(result["profiles"]) == {app, app + ".Share", app + ".Keyboard"}
-        assert len(list(dest.glob("*.mobileprovision"))) == 3
+        assert set(result["profiles"]) == {app, app + ".Share", app + ".Keyboard", app + ".LiveActivity"}
+        assert len(list(dest.glob("*.mobileprovision"))) == 4
 
         avail = ios_profiles.check_asc_build("KEY123", "ISSUER456", key_path, api_base=base)
         assert avail["available"] is True

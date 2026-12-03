@@ -134,6 +134,7 @@ jobs:
           IOS_APP_PROFILE: ${{ secrets.IOS_APP_PROFILE }}
           IOS_SHARE_PROFILE: ${{ secrets.IOS_SHARE_PROFILE }}
           IOS_KEYBOARD_PROFILE: ${{ secrets.IOS_KEYBOARD_PROFILE }}
+          IOS_LIVE_ACTIVITY_PROFILE: ${{ secrets.IOS_LIVE_ACTIVITY_PROFILE }}
         shell: bash
         run: |
           : "${IOS_DISTRIBUTION_P12:?}" "${IOS_DISTRIBUTION_PASSWORD:?}"
@@ -150,13 +151,14 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain"
           security find-identity -v -p codesigning "$keychain"
-          if [[ -n "$IOS_APP_PROFILE" || -n "$IOS_SHARE_PROFILE" || -n "$IOS_KEYBOARD_PROFILE" ]]; then
-            : "${IOS_APP_PROFILE:?}" "${IOS_SHARE_PROFILE:?}" "${IOS_KEYBOARD_PROFILE:?}"
+          if [[ -n "$IOS_APP_PROFILE" || -n "$IOS_SHARE_PROFILE" || -n "$IOS_KEYBOARD_PROFILE" || -n "$IOS_LIVE_ACTIVITY_PROFILE" ]]; then
+            : "${IOS_APP_PROFILE:?}" "${IOS_SHARE_PROFILE:?}" "${IOS_KEYBOARD_PROFILE:?}" "${IOS_LIVE_ACTIVITY_PROFILE:?}"
             printf '%s' "$IOS_APP_PROFILE" | base64 -D > "$signing/app.mobileprovision"
             printf '%s' "$IOS_SHARE_PROFILE" | base64 -D > "$signing/share.mobileprovision"
             printf '%s' "$IOS_KEYBOARD_PROFILE" | base64 -D > "$signing/keyboard.mobileprovision"
+            printf '%s' "$IOS_LIVE_ACTIVITY_PROFILE" | base64 -D > "$signing/live-activity.mobileprovision"
             python3 -B tools/release/ios_profiles.py validate \
-              "$signing/app.mobileprovision" "$signing/share.mobileprovision" "$signing/keyboard.mobileprovision" \
+              "$signing/app.mobileprovision" "$signing/share.mobileprovision" "$signing/keyboard.mobileprovision" "$signing/live-activity.mobileprovision" \
               > "$signing/profiles.json"
           else
             : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"

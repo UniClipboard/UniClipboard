@@ -169,6 +169,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	var (
 		traceMu             sync.Mutex
 		relayTraces         []relayTraceEntry
+		quotaRequests       atomic.Int64
 		officialManagedHits atomic.Int64
 		officialHostEnvHits atomic.Int64
 		selfhostManagedLeak atomic.Int64
@@ -286,6 +287,11 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	cloudSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
+		case r.URL.Path == "/api/relay/v2/usage" && r.Method == http.MethodGet:
+			quotaRequests.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"quota_bytes": 1 << 30, "used_bytes": 1 << 29, "remaining_bytes": 1 << 29,
+			})
 		case r.URL.Path == "/api/auth/refresh" && r.Method == http.MethodPost:
 			if cloudReturn503.Load() {
 				http.Error(w, "temporarily unavailable", http.StatusServiceUnavailable)
@@ -604,6 +610,9 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if beforeForge.Config.Sync.Relay.OfficialMode == nil || !*beforeForge.Config.Sync.Relay.OfficialMode {
+		t.Fatal("expected the default hosted relay to project official_mode=true")
+	}
 	if _, serr := client.SaveConfig(ctx, beforeForge.Revision, []byte("[sync.relay]\nenv_access_key_set = true\n")); serr == nil {
 		t.Fatal("expected forged sync.relay.env_access_key_set in PUT /v1/config TOML to return error")
 	}
@@ -612,6 +621,75 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		t.Fatalf("forged TOML altered state: before=%+v after=%+v err=%v", beforeForge.Revision, afterForge, err)
 	}
 	checks = append(checks, "PUT /v1/config rejects forged sync.relay.env_access_key_set in TOML cleanly without altering revision")
+
+	// A host-only custom URL never becomes a saved URL or a Cloud quota target.
+	homeCustom, clientCustom, stopCustom := startDaemon("home-env-custom", "", "UNIC_RELAY_URL="+selfhostRelaySrv.URL)
+	defer stopCustom()
+	customState, err := clientCustom.Config(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertCustomMode := func(st config.State, err error) {
+		t.Helper()
+		relay := st.Config.Sync.Relay
+		if err != nil || relay.URL != "" || relay.OfficialMode == nil || *relay.OfficialMode {
+			t.Fatalf("expected projected custom mode with an empty saved URL, got %+v, err=%v", relay, err)
+		}
+	}
+	assertCustomMode(customState, nil)
+	transport := &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", clientCustom.Path)
+	}}
+	defer transport.CloseIdleConnections()
+	body := fmt.Sprintf(`{"revision":%q,"toml":"[sync.relay]\nofficial_mode = true\n"}`, customState.Revision)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPut, "http://unic/v1/config", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := (&http.Client{Transport: transport}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected HTTP 400 for forged official_mode, got %d", resp.StatusCode)
+	}
+	customAfterForge, err := clientCustom.Config(ctx)
+	if err != nil || customAfterForge.Revision != customState.Revision {
+		t.Fatalf("forged official_mode changed revision, err=%v", err)
+	}
+	assertCustomMode(clientCustom.SaveConfig(ctx, customState.Revision, []byte("[telemetry]\nenabled = false\n[sync]\nenabled = true\n")))
+	if err := cloudauth.SaveSession(homeCustom, cloudauth.Session{
+		State: cloudauth.SessionStateActive, CloudURL: cloudSrv.URL,
+		AccessToken: "synth-jwt-token", AccessExpiresAtMs: time.Now().Add(time.Hour).UnixMilli(),
+		RefreshToken: "synth-refresh-token", User: cloudauth.User{Email: "alice@example.com"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	customDesktop, customTester, _, _, _, captureCustom := newBoundDesktop(clientCustom, nil)
+	defer customDesktop.Close()
+	requestsBeforeCustom := quotaRequests.Load()
+	assertAbsentTexts(t, captureCustom("00-env-custom-sync"), "本月用量", "正在读取官方中转额度")
+	if !customDesktop.d.cloud.signedIn {
+		t.Fatal("custom relay quota suppression must be exercised while signed in")
+	}
+	customDesktop.d.settings.Value = "cloud"
+	assertAbsentTexts(t, captureCustom("00-env-custom-cloud"), "刷新用量", "额度已用完")
+	customDesktop.d.cloud.usageLoaded = true
+	customDesktop.d.cloud.usage = cloudauth.RelayUsage{QuotaBytes: 1 << 30, UsedBytes: 1 << 30}
+	sections, _ := customDesktop.d.settingsSidebarSections()
+	for _, section := range sections {
+		for _, item := range section.Items {
+			if item.ID == "cloud" && item.Indicator != nil {
+				t.Fatal("host-only custom relay must hide cached official quota warning")
+			}
+		}
+	}
+	customTester.Frame()
+	if customDesktop.d.cloud.usageLoading || quotaRequests.Load() != requestsBeforeCustom {
+		t.Fatal("host-only custom relay triggered a Cloud usage request")
+	}
+	checks = append(checks, "host-only custom relay projects official_mode=false on GET and PUT, rejects a TOML override, and suppresses quota fetches and indicators")
 
 	var loginCalls atomic.Int32
 	desktop, tt, pump, clickSwitch, _, capture := newBoundDesktop(client, &loginCalls)
@@ -741,8 +819,10 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 
 	d.settings.Value = "cloud"
+	tt.Frame()
+	pump("official quota loaded", func() bool { return d.cloud.usageLoaded })
 	t3 := capture("03-cloud-account-signed-in")
-	assertPresentTexts(t, t3, "alice@example.com", "退出登录", "混合中转", "已开启", "设置")
+	assertPresentTexts(t, t3, "alice@example.com", "退出登录", "混合中转", "已开启", "设置", "本月已用")
 	checks = append(checks, "reopened Desktop and Cloud tab keep official state with TLS advertised relay_url")
 
 	// 4. Simulate background session expiration (reauth_required) cleanly detected by desktopui.
@@ -855,7 +935,11 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		"UNIC_RELAY_URL="+officialRelayA.URL,
 		"UNIC_CLOUD_URL="+cloudSrv.URL,
 	)
-	defer stopHost()
+	defer func() {
+		if stopHost != nil {
+			stopHost()
+		}
+	}()
 
 	desktopHost, ttHost, pumpHost, clickHostSwitch, clickHostBtn, captureHost := newBoundDesktop(clientHost, &hostLoginCalls)
 	defer func() {
@@ -908,6 +992,10 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	}
 	desktopHost.Close()
 	desktopHost = nil
+	// The next scenario counts all requests at origin A. Retire this
+	// independent daemon before starting the expiry outage window.
+	stopHost()
+	stopHost = nil
 	checks = append(checks, "host-only UNIC_RELAY_ACCESS_KEY drives fallback note, direct enable, authenticated request, logout preservation, and reopen without Desktop env")
 
 	// 10. Advertised TLS origin A expiry during Cloud 503 outage -> recovery to TLS origin B

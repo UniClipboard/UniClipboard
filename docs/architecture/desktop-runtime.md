@@ -281,6 +281,14 @@ written into `config.toml`; visual disabled/busy states across both `liveState` 
 `cloudAccountState` follow the `120ms` `showBusy()` threshold while write handlers
 guard concurrency via `busy`.
 
+The Cloud and Sync pages show official monthly relay usage for a signed-in
+account. The service projects its effective relay mode through the
+[local configuration API](../contracts/local-service-contract.md#hybrid-relay-host-status-projection).
+A saved custom URL or a service-host environment override to a custom relay
+suppresses quota requests and quota indicators, including the Cloud sidebar
+indicator. The sidebar still reports sign-in recovery. Desktop discards
+pending usage results when the profile or sign-in changes.
+
 Settings > Notifications exposes `desktop.notifications.enabled` and `desktop.notifications.device_pairing` (both defaulting on and applying immediately without a restart), passive system notification status reading, an explicit test notification trigger, and an Open System Settings action. When pending device or sync-path approval requests exist, the GUI highlights the Manage Devices sidebar entry with a red numeric badge (and a red dot on the collapsed sidebar toggle and compact navigation rail), updates the Dock/app badge count, shows a dismissible actionable guidance toast with a direct jump to fingerprint verification when viewing other pages, and surfaces a top tray menu shortcut.
 
 Settings > Appearance exposes `desktop.color_mode` as `system`, `light` or

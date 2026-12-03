@@ -11,6 +11,7 @@ import { useTheme } from '@/hooks/useTheme';
 import { useAppLanguage } from '@/i18n/useAppLanguage';
 import { resolvePreference } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { computeRelayQuotaMetrics } from '@/lib/relayQuota';
 import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
 import { useCloudStore } from '@/stores/cloudStore';
 import {
@@ -36,6 +37,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
     useShallow((s) => ({
       status: s.status,
       busy: s.busy,
+      usage: s.usage,
       hydrate: s.hydrate,
       signIn: s.signIn,
     }))
@@ -104,13 +106,25 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
           footer={<SwiftUIText>{t('settings:live.cloudFooter')}</SwiftUIText>}
         >
           {cloud.status?.signed_in ? (
-            <SettingsNavRow
-              testID="cloud-account"
-              icon="icloud"
-              iconColor={settingsTileColors.blue}
-              title={cloudStatusLabel(cloud.status)}
-              onPress={() => onNavigate('account')}
-            />
+            (() => {
+              const relayUrl = state.settings?.sync.relay?.url?.trim() ?? '';
+              const quotaExhausted =
+                !relayUrl &&
+                cloud.usage &&
+                cloud.usage.quota_bytes > 0 &&
+                computeRelayQuotaMetrics(cloud.usage).level === 'err';
+              return (
+                <SettingsNavRow
+                  testID="cloud-account"
+                  icon="icloud"
+                  iconColor={settingsTileColors.blue}
+                  title={cloudStatusLabel(cloud.status)}
+                  value={quotaExhausted ? t('settings:live.relayQuotaExhaustedShort') : undefined}
+                  valueColor={quotaExhausted ? settingsTileColors.red : undefined}
+                  onPress={() => onNavigate('account')}
+                />
+              );
+            })()
           ) : cloud.status?.reauth_required ? (
             <SettingsNavRow
               testID="cloud-account"

@@ -4,7 +4,8 @@
  */
 import { memo, useCallback } from 'react';
 import { Alert } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
   Column,
   Row,
@@ -24,6 +25,13 @@ import { useShallow } from 'zustand/react/shallow';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import {
+  computeRelayQuotaMetrics,
+  formatRelayBytes,
+  formatRelayResetTime,
+} from '@/lib/relayQuota';
+import type { RootStackParamList } from '@/navigation/AppNavigator.types';
+import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useCloudStore } from '@/stores/cloudStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
 import type { AndroidSettingFieldEdit } from './SettingsFieldDialog';
@@ -47,14 +55,18 @@ export const NetworkSection = memo(function NetworkSection({
 }: {
   onEdit: (edit: AndroidSettingFieldEdit) => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const { theme } = useTheme();
   const colors = useMaterialColors();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const cloud = useCloudStore(
     useShallow((s) => ({
       status: s.status,
       busy: s.busy,
+      usage: s.usage,
+      usageLoading: s.usageLoading,
       hydrate: s.hydrate,
+      refreshUsage: s.refreshUsage,
       signIn: s.signIn,
       ensureRelay: s.ensureRelay,
     }))
@@ -70,7 +82,9 @@ export const NetworkSection = memo(function NetworkSection({
   useFocusEffect(
     useCallback(() => {
       void useEngineStore.getState().refreshSnapshot();
-      void cloud.hydrate();
+      void cloud.hydrate().then(() => {
+        void useCloudStore.getState().refreshUsage(false);
+      });
     }, [cloud.hydrate])
   );
 
@@ -173,6 +187,16 @@ export const NetworkSection = memo(function NetworkSection({
             {relay.enabled ? (
               <ComposeText color={isActive ? colors.onPrimaryContainer : colors.onSurfaceVariant}>
                 {`${t('settings:live.relaySection')} · ${relayReadyText}`}
+              </ComposeText>
+            ) : null}
+            {relay.enabled &&
+            isOfficialRelay &&
+            cloud.status?.signed_in &&
+            cloud.usage &&
+            cloud.usage.quota_bytes > 0 &&
+            computeRelayQuotaMetrics(cloud.usage).level === 'err' ? (
+              <ComposeText color={colors.error}>
+                {t('settings:live.relayQuotaHeroExhausted')}
               </ComposeText>
             ) : null}
           </Column>
@@ -329,16 +353,57 @@ export const NetworkSection = memo(function NetworkSection({
             />
             {isOfficialRelay ? (
               cloud.status?.signed_in ? (
-                <SettingsListRow
-                  key="relay-cloud-login"
-                  testID="relay-cloud-login"
-                  title={cloudStatusLabel(cloud.status)}
-                  description={t('settings:live.cloudSignedIn')}
-                  trailing={{
-                    text: t('settings:live.cloudSignedIn'),
-                    color: theme.colors.success as string,
-                  }}
-                />
+                <>
+                  {(() => {
+                    const usageMetrics =
+                      cloud.usage && cloud.usage.quota_bytes > 0
+                        ? computeRelayQuotaMetrics(cloud.usage)
+                        : null;
+                    const resetText = formatRelayResetTime(cloud.usage?.period_end, i18n.language);
+                    const valColor =
+                      usageMetrics?.level === 'err'
+                        ? colors.error
+                        : usageMetrics?.level === 'warn'
+                          ? (theme.colors.warning as string)
+                          : undefined;
+                    const desc =
+                      usageMetrics?.level === 'err'
+                        ? t('settings:live.relayQuotaExhaustedShortDesc')
+                        : usageMetrics
+                          ? t('settings:live.relayQuotaResetShort', { reset: resetText })
+                          : cloud.usageLoading
+                            ? t('settings:live.relayQuotaLoading')
+                            : undefined;
+                    return (
+                      <SettingsListRow
+                        key="relay-monthly-usage"
+                        testID="relay-monthly-usage"
+                        title={t('settings:live.relayQuotaMonthly')}
+                        description={desc}
+                        trailing={{
+                          text: usageMetrics
+                            ? `${formatRelayBytes(usageMetrics.usedBytes)} / ${formatRelayBytes(usageMetrics.quotaBytes)}`
+                            : cloud.usageLoading
+                              ? t('common:state.loading')
+                              : '—',
+                          color: valColor,
+                          chevron: true,
+                        }}
+                        onPress={() => pushSettingsSub(navigation, { section: 'account' })}
+                      />
+                    );
+                  })()}
+                  <SettingsListRow
+                    key="relay-cloud-login"
+                    testID="relay-cloud-login"
+                    title={cloudStatusLabel(cloud.status)}
+                    description={t('settings:live.cloudSignedIn')}
+                    trailing={{
+                      text: t('settings:live.cloudSignedIn'),
+                      color: theme.colors.success as string,
+                    }}
+                  />
+                </>
               ) : cloud.status?.reauth_required ? (
                 <SettingsListRow
                   key="relay-cloud-login"

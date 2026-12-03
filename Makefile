@@ -6,10 +6,15 @@ build:
 # Build and run Desktop with a persistent, isolated development profile.
 # Logs stay in the terminal and Ctrl-C stops the whole session (tray, GUI,
 # Quick Panel and the unicd generation the tray owns).
-.PHONY: run-desktop
+.PHONY: run-desktop run-ios
 run-desktop:
 	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
 	@bash tools/dev/run-desktop.sh
+
+# Boot an iOS Simulator, build the current Go XCFramework + Expo iOS app,
+# install the freshly built .app onto the simulator, and launch it.
+run-ios:
+	@bash tools/dev/run-ios.sh
 
 test:
 	go test -race ./...

@@ -139,6 +139,12 @@ func (s Session) Clone() Session {
 	return cp
 }
 
+// SameSignIn compares the persisted identity of a login across token rotations.
+func (s Session) SameSignIn(other Session) bool {
+	return s.CloudURL == other.CloudURL && s.User.ClerkUserID == other.User.ClerkUserID &&
+		s.SignedInAtMs == other.SignedInAtMs
+}
+
 // HasActiveCredential reports whether s holds an active session with an
 // unexpired managed relay credential bound to a valid HTTPS origin at now.
 func (s Session) HasActiveCredential(now time.Time) bool {
@@ -183,6 +189,21 @@ type StatusSnapshot struct {
 	CredentialPrefix        string `json:"credential_prefix,omitempty"`
 	CredentialExpiresAtMs   int64  `json:"credential_expires_at_ms,omitempty"`
 	CredentialRotateAfterMs int64  `json:"credential_rotate_after_ms,omitempty"`
+}
+
+// RelayUsage holds the secret-free monthly hybrid relay usage snapshot
+// returned by UniClipboard Cloud GET /api/relay/v2/usage, enriched with
+// locally known device credential limits.
+type RelayUsage struct {
+	Tier             string `json:"tier,omitempty"`
+	QuotaBytes       int64  `json:"quota_bytes"`
+	UsedBytes        int64  `json:"used_bytes"`
+	RemainingBytes   int64  `json:"remaining_bytes"`
+	PeriodStart      string `json:"period_start,omitempty"`
+	PeriodEnd        string `json:"period_end,omitempty"`
+	SubscribedAt     string `json:"subscribed_at,omitempty"`
+	MaxTransferBytes int64  `json:"max_transfer_bytes,omitempty"`
+	FetchedAtMs      int64  `json:"fetched_at_ms"`
 }
 
 // Status returns a redacted StatusSnapshot for s.
@@ -847,6 +868,64 @@ func deleteAccount(ctx context.Context, cli *http.Client, cloudURL, accessToken 
 		Op:     "cloud account deletion",
 	}
 	return apiErr, apiErr
+}
+
+func getRelayUsage(ctx context.Context, cli *http.Client, cloudURL, accessToken string) (RelayUsage, *APIError, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, cloudURL+"/api/relay/v2/usage", nil)
+	if err != nil {
+		return RelayUsage{}, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+	resp, err := doCloudRequest(cli, cloudURL, req)
+	if err != nil {
+		return RelayUsage{}, nil, errors.New("cloud relay usage request failed")
+	}
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, maxJSONRespBytes))
+	if err != nil {
+		return RelayUsage{}, &APIError{Status: resp.StatusCode, Op: "cloud relay usage"}, errors.New("failed to read cloud relay usage response")
+	}
+	if resp.StatusCode != http.StatusOK {
+		apiErr := &APIError{
+			Status: resp.StatusCode,
+			Code:   parseCloudErrorCode(body),
+			Op:     "cloud relay usage",
+		}
+		return RelayUsage{}, apiErr, apiErr
+	}
+	var raw struct {
+		Tier           string  `json:"tier"`
+		QuotaBytes     int64   `json:"quota_bytes"`
+		UsedBytes      int64   `json:"used_bytes"`
+		RemainingBytes int64   `json:"remaining_bytes"`
+		PeriodStart    string  `json:"period_start"`
+		PeriodEnd      string  `json:"period_end"`
+		SubscribedAt   *string `json:"subscribed_at"`
+	}
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return RelayUsage{}, &APIError{Status: resp.StatusCode, Op: "cloud relay usage"}, errors.New("cloud returned invalid relay usage")
+	}
+	if raw.QuotaBytes < 0 {
+		raw.QuotaBytes = 0
+	}
+	if raw.UsedBytes < 0 {
+		raw.UsedBytes = 0
+	}
+	if raw.RemainingBytes < 0 {
+		raw.RemainingBytes = 0
+	}
+	out := RelayUsage{
+		Tier:           strings.TrimSpace(raw.Tier),
+		QuotaBytes:     raw.QuotaBytes,
+		UsedBytes:      raw.UsedBytes,
+		RemainingBytes: raw.RemainingBytes,
+		PeriodStart:    strings.TrimSpace(raw.PeriodStart),
+		PeriodEnd:      strings.TrimSpace(raw.PeriodEnd),
+	}
+	if raw.SubscribedAt != nil {
+		out.SubscribedAt = strings.TrimSpace(*raw.SubscribedAt)
+	}
+	return out, nil, nil
 }
 
 var allowedCloudErrorCodes = map[string]bool{

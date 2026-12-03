@@ -1412,9 +1412,26 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.updateSettings(reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("getCloudStatus") { () -> String in
+    AsyncFunction("getCloudStatus") { (promise: Promise) in
       let eng = try self.requireEngine()
-      return try callGoString { eng.getCloudStatus($0) }
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          promise.resolve(try callGoString { eng.getCloudStatus($0) })
+        } catch {
+          promise.reject(error)
+        }
+      }
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("getCloudRelayUsage") { (promise: Promise) in
+      let eng = try self.requireEngine()
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          promise.resolve(try callGoString { eng.getCloudRelayUsage($0) })
+        } catch {
+          promise.reject(error)
+        }
+      }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("finishCloudLogin") { [self] (reqJSON: String, promise: Promise) throws in

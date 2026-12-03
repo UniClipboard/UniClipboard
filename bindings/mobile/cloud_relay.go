@@ -46,6 +46,7 @@ type mobileCloudRelay struct {
 	deviceNameV     string
 
 	loopMu     sync.Mutex
+	loopCtx    context.Context
 	loopCancel context.CancelFunc
 	loopWG     sync.WaitGroup
 	wake       chan struct{}
@@ -350,6 +351,7 @@ func (c *mobileCloudRelay) start() {
 		return
 	}
 	ctx, cancel := context.WithCancel(context.Background())
+	c.loopCtx = ctx
 	c.loopCancel = cancel
 	c.loopWG.Add(2)
 	c.loopMu.Unlock()
@@ -370,6 +372,7 @@ func (c *mobileCloudRelay) stop() {
 	}
 	c.loopMu.Lock()
 	cancel := c.loopCancel
+	c.loopCtx = nil
 	c.loopCancel = nil
 	c.loopMu.Unlock()
 	if cancel != nil {
@@ -698,6 +701,27 @@ func (m *Engine) GetCloudStatus() (string, error) {
 		return "", wrapErr(err)
 	}
 	return marshalJSON(st)
+}
+
+// GetCloudRelayUsage fetches the signed-in account's monthly hybrid relay usage
+// from UniClipboard Cloud GET /api/relay/v2/usage and returns it as JSON.
+func (m *Engine) GetCloudRelayUsage() (string, error) {
+	if m == nil || m.cloudRelay == nil || m.cloudRelay.mgr == nil {
+		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cloud relay controller not initialized"})
+	}
+	m.cloudRelay.loopMu.Lock()
+	lifecycle := m.cloudRelay.loopCtx
+	m.cloudRelay.loopMu.Unlock()
+	if lifecycle == nil {
+		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cloud relay controller is stopped"})
+	}
+	ctx, cancel := context.WithTimeout(lifecycle, 15*time.Second)
+	defer cancel()
+	usage, _, err := m.cloudRelay.mgr.GetRelayUsage(ctx)
+	if err != nil {
+		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: err.Error(), Retryable: true})
+	}
+	return marshalJSON(usage)
 }
 
 // FinishCloudLogin completes PKCE code exchange in Go, persists cloud-session.json

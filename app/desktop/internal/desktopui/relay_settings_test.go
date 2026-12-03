@@ -436,3 +436,111 @@ func TestCloudAccountLoginPersistsSessionAndProvisionsRelay(t *testing.T) {
 		t.Fatalf("expected persisted cloud session with device credential, got (%+v, %v, %v)", loaded, ok, err)
 	}
 }
+
+func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
+	dir := t.TempDir()
+	cfg := config.Default()
+	cfg.Sync.Enabled = true
+	cfg.Sync.Relay.Enabled = true
+	cfg.Sync.Relay.MaxBytes = 50 << 20
+
+	sess := cloudauth.Session{
+		State:             cloudauth.SessionStateActive,
+		CloudURL:          "https://cloud.uniclipboard.app",
+		AccessToken:       "jwt-test",
+		AccessExpiresAtMs: time.Now().Add(time.Hour).UnixMilli(),
+		RefreshToken:      "refresh-test",
+		User:              cloudauth.User{ClerkUserID: "u1", Email: "mark@uniclipboard.app"},
+		SignedInAtMs:      time.Now().UnixMilli(),
+		DeviceCredential: &cloudauth.DeviceCredential{
+			ID:               "dc-1",
+			KeyPrefix:        "uc_dc_1",
+			Credential:       "uc_dc_secret",
+			RelayURL:         "https://relay.uniclipboard.app",
+			MaxTransferBytes: 25 << 20,
+			ExpiresAtMs:      time.Now().Add(24 * time.Hour).UnixMilli(),
+		},
+	}
+	if err := cloudauth.SaveSession(dir, sess); err != nil {
+		t.Fatalf("SaveSession: %v", err)
+	}
+
+	d := &viewState{
+		language: "zh-CN",
+		live: &liveState{
+			ctx:     context.Background(),
+			results: make(chan func(), 4),
+			config:  config.State{Config: cfg, Path: filepath.Join(dir, "config.toml")},
+		},
+		cloud: cloudAccountState{
+			signedIn: true,
+			session:  sess,
+			usageFetchFn: func(_ context.Context, s cloudauth.Session) (cloudauth.RelayUsage, cloudauth.Session, error) {
+				return cloudauth.RelayUsage{
+					Tier:             "default",
+					QuotaBytes:       5 << 30,
+					UsedBytes:        4500 << 20, // ~87.9% -> warning
+					RemainingBytes:   620 << 20,
+					PeriodEnd:        "2027-01-01T00:00:00Z",
+					MaxTransferBytes: 25 << 20,
+					FetchedAtMs:      time.Now().UnixMilli(),
+				}, s, nil
+			},
+		},
+	}
+
+	k := desktopkit.Kit{}
+	tester := ui.NewTester(func(c *ui.Context) {
+		k.Apply(c)
+		ui.Column(c).Children(func() {
+			d.cloudSettingsContent(c, k, &cfg)
+		})
+	}, 960, 800)
+	tester.Frame()
+
+	select {
+	case fn := <-d.live.results:
+		fn()
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for cloud usage fetch")
+	}
+	tester.Frame()
+
+	texts := strings.Join(tester.Texts(), " | ")
+	for _, want := range []string{"Free", "本月已用", "剩余可用", "下次重置（本地时间）", "服务端单次上限", "管理额度 ↗", "即将用完"} {
+		if !strings.Contains(texts, want) {
+			t.Fatalf("expected cloud page to contain %q, got: %s", want, texts)
+		}
+	}
+
+	// Switch to exhausted (100%) and verify sidebar indicator + sync summary row.
+	d.cloud.usage.UsedBytes = 5 << 30
+	d.cloud.usage.RemainingBytes = 0
+	sections, _ := d.settingsSidebarSections()
+	foundCrit := false
+	for _, sec := range sections {
+		for _, it := range sec.Items {
+			if it.ID == "cloud" && it.Indicator != nil && *it.Indicator == desktopkit.StatusCritical {
+				foundCrit = true
+			}
+		}
+	}
+	if !foundCrit {
+		t.Fatal("expected sidebar cloud item to have StatusCritical indicator when quota exhausted")
+	}
+
+	changed := false
+	syncTester := ui.NewTester(func(c *ui.Context) {
+		k.Apply(c)
+		ui.Column(c).Children(func() {
+			d.relaySettingsGroup(c, k, &cfg, &changed)
+		})
+	}, 960, 800)
+	syncTester.Frame()
+	syncTexts := strings.Join(syncTester.Texts(), " | ")
+	for _, want := range []string{"本月用量", "已用完", "当前套餐服务端单次上限为", "详情"} {
+		if !strings.Contains(syncTexts, want) {
+			t.Fatalf("expected sync page to contain %q, got: %s", want, syncTexts)
+		}
+	}
+}

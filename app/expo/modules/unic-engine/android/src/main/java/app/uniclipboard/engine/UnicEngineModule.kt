@@ -1072,13 +1072,25 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("getCloudStatus") { ->
-      try {
-        requireEngine().getCloudStatus()
-      } catch (ce: CodedException) {
-        throw ce
-      } catch (t: Throwable) {
-        throw moduleException(t)
+    AsyncFunction("getCloudStatus") { promise: Promise ->
+      val eng = requireEngine()
+      engineScope.launch(Dispatchers.IO) {
+        try {
+          promise.resolve(eng.getCloudStatus())
+        } catch (error: Exception) {
+          promise.reject(if (error is CodedException) error else moduleException(error))
+        }
+      }
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("getCloudRelayUsage") { promise: Promise ->
+      val eng = requireEngine()
+      engineScope.launch(Dispatchers.IO) {
+        try {
+          promise.resolve(eng.getCloudRelayUsage())
+        } catch (error: Exception) {
+          promise.reject(if (error is CodedException) error else moduleException(error))
+        }
       }
     }.runOnQueue(engineScope)
 

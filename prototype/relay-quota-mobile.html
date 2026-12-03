@@ -1,0 +1,1102 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light" data-seed="baseline">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 移动端混合中转用量额度原型（iOS & Android）</title>
+<!--
+  High-fidelity interactive HTML prototype for Mobile Hybrid Relay Quota & Usage Display:
+    - iOS: SwiftUI insetGrouped AccountPage / NetworkPage / SettingsRootPage
+    - Android: Material 3 Expressive AccountSection (SettingsHeroCard) / NetworkSection / SettingsScreen
+  Follows exact tokens from prototype/relay-settings-mobile.html & app/expo/src/screens/settings/*.
+  Open directly in any browser. Zero external dependencies.
+-->
+<style>
+:root {
+  --stage-bg: #e8eaef;
+  --bar-bg: rgba(255,255,255,.90);
+  --bar-border: #dce0e8;
+  --bar-text: #1b1d22;
+  --bar-muted: #667080;
+  --bar-surface: #f2f4f8;
+  --bar-accent: #15171c;
+  --bar-on-accent: #ffffff;
+
+  /* iOS Native Semantic Tokens */
+  --ios-grouped-bg: #f2f2f7;
+  --ios-card: #ffffff;
+  --ios-label: #000000;
+  --ios-secondary-label: rgba(60,60,67,.60);
+  --ios-tertiary-label: rgba(60,60,67,.35);
+  --ios-separator: rgba(60,60,67,.20);
+  --ios-track: rgba(120,120,128,.18);
+  --ios-blue: #007aff;
+  --ios-green: #34c759;
+  --ios-status-green: #248a3d;
+  --ios-orange: #ff9500;
+  --ios-status-orange: #c93400;
+  --ios-red: #ff3b30;
+  --ios-red-bg: #fff1f0;
+  --ios-orange-bg: #fff7eb;
+
+  /* Android Material 3 Expressive Baseline Light */
+  --m3-primary: #6750a4;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #eaddff;
+  --m3-on-primary-container: #21005d;
+  --m3-tertiary: #7d5260;
+  --m3-bg: #fef7ff;
+  --m3-surface-low: #f7f2fa;
+  --m3-surface-mid: #f3edf7;
+  --m3-surface-highest: #e6e0e9;
+  --m3-on-surface: #1d1b20;
+  --m3-on-surface-variant: #49454f;
+  --m3-outline-variant: #cac4d0;
+  --m3-error: #b3261e;
+  --m3-error-container: #f9dedc;
+  --m3-on-error-container: #410e0b;
+  --m3-warning: #b25e00;
+  --m3-warning-container: #ffdcbe;
+  --m3-on-warning-container: #2c1600;
+  --m3-success: #146c2e;
+}
+
+[data-seed="ocean"] {
+  --m3-primary: #1c5fa8; --m3-primary-container: #d4e3ff; --m3-on-primary-container: #001c3a;
+  --m3-tertiary: #535e78; --m3-bg: #f8f9ff; --m3-surface-low: #f2f4fa; --m3-surface-mid: #eceef5; --m3-surface-highest: #e0e3ea;
+}
+[data-seed="sage"] {
+  --m3-primary: #35693e; --m3-primary-container: #b7f1ba; --m3-on-primary-container: #002109;
+  --m3-tertiary: #3d6472; --m3-bg: #f7fbf2; --m3-surface-low: #f1f5ec; --m3-surface-mid: #ebefe6; --m3-surface-highest: #e0e4db;
+}
+
+[data-theme="dark"] {
+  --stage-bg: #0d0e11;
+  --bar-bg: rgba(24,25,29,.92);
+  --bar-border: #2b2e36;
+  --bar-text: #eceef2;
+  --bar-muted: #9aa1ad;
+  --bar-surface: #23262d;
+  --bar-accent: #f4f2ee;
+  --bar-on-accent: #15171c;
+
+  --ios-grouped-bg: #000000;
+  --ios-card: #1c1c1e;
+  --ios-label: #ffffff;
+  --ios-secondary-label: rgba(235,235,245,.60);
+  --ios-tertiary-label: rgba(235,235,245,.34);
+  --ios-separator: rgba(84,84,88,.62);
+  --ios-track: rgba(120,120,128,.36);
+  --ios-blue: #0a84ff;
+  --ios-green: #30d158;
+  --ios-status-green: #30d158;
+  --ios-orange: #ff9f0a;
+  --ios-status-orange: #ff9f0a;
+  --ios-red: #ff453a;
+  --ios-red-bg: rgba(255,69,58,.16);
+  --ios-orange-bg: rgba(255,159,10,.16);
+
+  --m3-primary: #d0bcff;
+  --m3-on-primary: #381e72;
+  --m3-primary-container: #4f378b;
+  --m3-on-primary-container: #eaddff;
+  --m3-tertiary: #efb8c8;
+  --m3-bg: #141218;
+  --m3-surface-low: #1d1b20;
+  --m3-surface-mid: #211f26;
+  --m3-surface-highest: #36343b;
+  --m3-on-surface: #e6e0e9;
+  --m3-on-surface-variant: #cac4d0;
+  --m3-outline-variant: #49454f;
+  --m3-error: #f2b8b5;
+  --m3-error-container: #8c1d18;
+  --m3-on-error-container: #f9dedc;
+  --m3-warning: #ffb870;
+  --m3-warning-container: #693c00;
+  --m3-on-warning-container: #ffdcbe;
+  --m3-success: #88d98e;
+}
+[data-theme="dark"][data-seed="ocean"] {
+  --m3-primary: #a4c8ff; --m3-primary-container: #004785; --m3-on-primary-container: #d4e3ff;
+  --m3-bg: #111318; --m3-surface-low: #191c20; --m3-surface-mid: #1d2024; --m3-surface-highest: #33353a;
+}
+[data-theme="dark"][data-seed="sage"] {
+  --m3-primary: #9cd4a0; --m3-primary-container: #1c5128; --m3-on-primary-container: #b7f1ba;
+  --m3-bg: #10140f; --m3-surface-low: #181d17; --m3-surface-mid: #1c211b; --m3-surface-highest: #313630;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--stage-bg);
+  color: var(--bar-text);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Roboto", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background .18s ease, color .18s ease;
+}
+button { font: inherit; color: inherit; cursor: pointer; }
+svg { display: block; flex: none; }
+
+/* ---------------- Control Bar ---------------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 40;
+  background: var(--bar-bg);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--bar-border);
+  padding: 9px 18px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.proto-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.proto-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 7px; margin-right: 4px; }
+.proto-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--bar-surface); color: var(--bar-muted); border: 1px solid var(--bar-border);
+}
+.proto-grp { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.proto-lbl { font-size: 11.5px; color: var(--bar-muted); margin-right: 2px; }
+.chip {
+  border: 1px solid var(--bar-border);
+  background: var(--bar-surface);
+  color: var(--bar-text);
+  padding: 3.5px 9.5px;
+  border-radius: 999px;
+  font-size: 12px; font-weight: 500;
+  transition: all .14s ease;
+}
+.chip:hover { filter: brightness(.96); }
+.chip.active { background: var(--bar-accent); border-color: var(--bar-accent); color: var(--bar-on-accent); }
+.spacer { flex: 1; }
+
+/* ---------------- Stage & Phone Frames ---------------- */
+.stage {
+  padding: 24px 20px 48px;
+  display: flex; flex-direction: column; align-items: center; gap: 18px;
+}
+.phones {
+  display: flex; flex-wrap: wrap; justify-content: center; gap: 28px;
+  width: 100%; max-width: 920px;
+}
+.phone-col { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.phone-caption {
+  font-size: 12px; font-weight: 600; color: var(--bar-muted);
+  display: flex; align-items: center; gap: 7px;
+}
+.phone {
+  width: 390px;
+  height: 780px;
+  border-radius: 44px;
+  padding: 10px;
+  background: #141519;
+  box-shadow: 0 24px 58px -12px rgba(0,0,0,.35), 0 0 0 1px rgba(255,255,255,.10);
+  display: flex;
+}
+.screen {
+  flex: 1;
+  border-radius: 34px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ---------------- iOS SwiftUI Screen ---------------- */
+.ios-screen {
+  background: var(--ios-grouped-bg);
+  color: var(--ios-label);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+}
+.ios-status {
+  height: 44px; padding: 12px 24px 0;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 13px; font-weight: 600; flex: none;
+}
+.ios-island {
+  width: 104px; height: 26px; border-radius: 999px; background: #000;
+  position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+}
+.ios-nav {
+  height: 44px; padding: 0 14px;
+  display: flex; align-items: center; justify-content: space-between;
+  flex: none;
+}
+.ios-back {
+  border: 0; background: transparent; color: var(--ios-blue);
+  font-size: 15px; display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+}
+.ios-nav-title { font-size: 16px; font-weight: 600; }
+.ios-scroll {
+  flex: 1; overflow-y: auto; padding: 8px 16px 28px;
+  display: flex; flex-direction: column; gap: 20px;
+}
+
+.ios-sec { display: flex; flex-direction: column; }
+.ios-sec-hdr {
+  font-size: 12.5px; color: var(--ios-secondary-label);
+  padding: 0 14px 6px;
+}
+.ios-sec-ftr {
+  font-size: 12px; color: var(--ios-secondary-label);
+  padding: 6px 14px 0; line-height: 1.4;
+}
+.ios-group {
+  background: var(--ios-card);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.ios-row {
+  min-height: 44px;
+  padding: 10px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  position: relative;
+  background: transparent; border: 0; width: 100%; text-align: left;
+}
+.ios-row + .ios-row::before {
+  content: ""; position: absolute; top: 0; left: 14px; right: 0; height: .5px;
+  background: var(--ios-separator);
+}
+.ios-row-title { font-size: 15px; color: var(--ios-label); }
+.ios-row-val {
+  font-size: 15px; color: var(--ios-secondary-label);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.ios-row-val.green { color: var(--ios-status-green); }
+.ios-row-val.orange { color: var(--ios-status-orange); }
+.ios-row-val.red { color: var(--ios-red); }
+.ios-row-val.blue { color: var(--ios-blue); }
+.ios-row-action { color: var(--ios-blue); font-size: 15px; }
+.ios-row-danger { color: var(--ios-red); font-size: 15px; }
+.ios-chev { color: var(--ios-tertiary-label); font-size: 15px; font-weight: 600; }
+
+/* iOS Quota Block */
+.ios-quota {
+  padding: 13px 14px 14px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.ios-quota.dimmed { opacity: .55; }
+.ios-quota-top {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+}
+.ios-quota-big { font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+.ios-quota-unit { font-size: 13px; color: var(--ios-secondary-label); margin-left: 4px; font-weight: 400; }
+.ios-quota-cap { font-size: 13px; color: var(--ios-secondary-label); font-variant-numeric: tabular-nums; }
+.ios-progress {
+  width: 100%; height: 6px; border-radius: 999px;
+  background: var(--ios-track); overflow: hidden; display: flex;
+}
+.ios-progress-fill { height: 100%; border-radius: 999px; transition: width .25s ease; }
+.ios-progress-fill.ok { background: var(--ios-blue); }
+.ios-progress-fill.warn { background: var(--ios-orange); }
+.ios-progress-fill.err { background: var(--ios-red); }
+.ios-progress-held { height: 100%; opacity: .38; }
+.ios-quota-meta {
+  font-size: 12px; color: var(--ios-secondary-label);
+  display: flex; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+}
+.ios-alert-strip {
+  margin-top: 2px; padding: 8px 10px; border-radius: 8px;
+  font-size: 12px; line-height: 1.4;
+}
+.ios-alert-strip.warn { background: var(--ios-orange-bg); color: var(--ios-status-orange); }
+.ios-alert-strip.err { background: var(--ios-red-bg); color: var(--ios-red); }
+
+.ios-tile {
+  width: 28px; height: 28px; border-radius: 7px;
+  display: flex; align-items: center; justify-content: center; color: #fff; flex: none;
+}
+.ios-switch {
+  width: 46px; height: 28px; border-radius: 999px; background: var(--ios-track); padding: 2px;
+  position: relative; flex: none;
+}
+.ios-switch.on { background: var(--ios-green); }
+.ios-switch::after {
+  content: ""; display: block; width: 24px; height: 24px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.22);
+  transform: translateX(0); transition: transform .15s ease;
+}
+.ios-switch.on::after { transform: translateX(18px); }
+
+/* ---------------- Android M3 Expressive Screen ---------------- */
+.m3-screen {
+  background: var(--m3-bg);
+  color: var(--m3-on-surface);
+  font-family: "Roboto", -apple-system, "PingFang SC", sans-serif;
+}
+.m3-status {
+  height: 36px; padding: 10px 20px 0;
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 12px; font-weight: 500; color: var(--m3-on-surface-variant); flex: none;
+}
+.m3-topbar {
+  height: 56px; padding: 0 12px 0 8px;
+  display: flex; align-items: center; gap: 6px; flex: none;
+}
+.m3-back {
+  width: 40px; height: 40px; border-radius: 50%; border: 0; background: transparent;
+  display: flex; align-items: center; justify-content: center; color: var(--m3-on-surface);
+}
+.m3-title { font-size: 20px; font-weight: 500; }
+.m3-scroll {
+  flex: 1; overflow-y: auto; padding: 4px 16px 28px;
+  display: flex; flex-direction: column; gap: 16px;
+}
+
+.m3-hero {
+  background: var(--m3-surface-low);
+  border-radius: 24px;
+  padding: 18px;
+  display: flex; flex-direction: column; gap: 12px;
+}
+.m3-hero.primary { background: var(--m3-primary-container); color: var(--m3-on-primary-container); }
+.m3-hero.dimmed { opacity: .58; }
+.m3-hero-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.m3-headline { font-size: 28px; font-weight: 500; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.m3-pct-badge {
+  font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 999px;
+  background: var(--m3-primary-container); color: var(--m3-on-primary-container);
+  font-variant-numeric: tabular-nums;
+}
+.m3-pct-badge.warn { background: var(--m3-warning-container); color: var(--m3-on-warning-container); }
+.m3-pct-badge.err { background: var(--m3-error-container); color: var(--m3-on-error-container); }
+.m3-sub { font-size: 13px; color: var(--m3-on-surface-variant); }
+
+/* M3 12dp segmented rounded bar (aligned with StorageSection.tsx) */
+.m3-bar {
+  width: 100%; height: 12px; border-radius: 6px;
+  overflow: hidden; display: flex; gap: 3px;
+  background: transparent;
+}
+.m3-bar.empty { background: var(--m3-surface-highest); }
+.m3-seg { height: 100%; transition: flex-grow .25s ease; }
+.m3-seg.used-ok { background: var(--m3-primary); }
+.m3-seg.used-warn { background: var(--m3-warning); }
+.m3-seg.used-err { background: var(--m3-error); }
+.m3-seg.held { background: var(--m3-tertiary); }
+.m3-seg.free { background: var(--m3-surface-highest); }
+
+.m3-legend { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.m3-leg-item { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--m3-on-surface-variant); }
+.m3-dot { width: 8px; height: 8px; border-radius: 50%; }
+
+.m3-alert {
+  padding: 10px 12px; border-radius: 14px; font-size: 12px; line-height: 1.45;
+}
+.m3-alert.warn { background: var(--m3-warning-container); color: var(--m3-on-warning-container); }
+.m3-alert.err { background: var(--m3-error-container); color: var(--m3-on-error-container); }
+
+.m3-sec-title {
+  font-size: 12.5px; font-weight: 600; color: var(--m3-primary);
+  padding: 0 8px 6px;
+}
+.m3-sec-ftr {
+  font-size: 12px; color: var(--m3-on-surface-variant);
+  padding: 6px 8px 0; line-height: 1.4;
+}
+.m3-group {
+  display: flex; flex-direction: column; gap: 2px;
+}
+.m3-row {
+  background: var(--m3-surface-low);
+  padding: 13px 16px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  border: 0; width: 100%; text-align: left;
+  border-radius: 4px;
+}
+.m3-row:first-child { border-top-left-radius: 18px; border-top-right-radius: 18px; }
+.m3-row:last-child { border-bottom-left-radius: 18px; border-bottom-right-radius: 18px; }
+.m3-row-text { flex: 1; min-width: 0; }
+.m3-row-title { font-size: 15px; font-weight: 500; color: var(--m3-on-surface); }
+.m3-row-desc { font-size: 12.5px; color: var(--m3-on-surface-variant); margin-top: 2px; }
+.m3-row-val { font-size: 13.5px; font-weight: 500; color: var(--m3-on-surface-variant); font-variant-numeric: tabular-nums; flex: none; }
+.m3-row-val.ok { color: var(--m3-success); }
+.m3-row-val.warn { color: var(--m3-warning); }
+.m3-row-val.err { color: var(--m3-error); }
+.m3-row-val.primary { color: var(--m3-primary); }
+.m3-row-danger { color: var(--m3-error); }
+
+.m3-icon-circle {
+  width: 38px; height: 38px; border-radius: 50%;
+  background: var(--m3-primary-container); color: var(--m3-on-primary-container);
+  display: flex; align-items: center; justify-content: center; flex: none;
+}
+.m3-switch {
+  width: 48px; height: 28px; border-radius: 999px;
+  background: var(--m3-surface-highest); border: 2px solid var(--m3-outline-variant);
+  padding: 2px; position: relative; flex: none;
+}
+.m3-switch.on { background: var(--m3-primary); border-color: var(--m3-primary); }
+.m3-switch::after {
+  content: ""; display: block; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--m3-on-surface-variant); transform: translateX(0); transition: transform .15s ease;
+}
+.m3-switch.on::after { background: var(--m3-on-primary); transform: translateX(20px); }
+
+/* Mobile Banner Toast inside phone */
+.phone-toast {
+  position: absolute; left: 14px; right: 14px; bottom: 18px;
+  border-radius: 14px; padding: 11px 13px;
+  font-size: 12px; line-height: 1.4;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  box-shadow: 0 12px 28px rgba(0,0,0,.28);
+  transform: translateY(20px); opacity: 0; pointer-events: none;
+  transition: all .2s ease;
+  z-index: 20;
+}
+.phone-toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+.ios-screen .phone-toast { background: #1c1c1e; color: #fff; }
+.m3-screen .phone-toast { background: #322f35; color: #f5eff7; }
+.phone-toast button {
+  border: 0; background: transparent; color: #60a5fa; font-weight: 600; flex: none; padding: 4px 6px;
+}
+
+.spin { animation: spin .75s linear infinite; display: inline-block; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.spec-hint {
+  max-width: 920px; width: 100%;
+  font-size: 12px; color: var(--bar-muted);
+  display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-row">
+    <div class="proto-title">
+      <span>UniClipboard · 移动端混合中转用量额度</span>
+      <span class="proto-badge">iOS SwiftUI &amp; Android M3</span>
+    </div>
+    <div class="proto-grp">
+      <span class="proto-lbl">页面：</span>
+      <button class="chip active" data-page="account">账号（主展示位）</button>
+      <button class="chip" data-page="network">高级网络（摘要位）</button>
+      <button class="chip" data-page="root">设置根页（轻提示）</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="proto-grp">
+      <span class="proto-lbl">Android 配色：</span>
+      <button class="chip active" data-seed-btn="baseline">Baseline</button>
+      <button class="chip" data-seed-btn="ocean">Ocean</button>
+      <button class="chip" data-seed-btn="sage">Sage</button>
+      <button class="chip" id="btnSim429">模拟 429 提示</button>
+      <button class="chip" id="btnTheme">深色模式</button>
+    </div>
+  </div>
+  <div class="proto-row">
+    <div class="proto-grp">
+      <span class="proto-lbl">场景态：</span>
+      <button class="chip active" data-sc="normal">正常 (28%)</button>
+      <button class="chip" data-sc="held">含预留中 (+12 MB)</button>
+      <button class="chip" data-sc="warn">预警 (86%)</button>
+      <button class="chip" data-sc="exhausted">已耗尽 (100% / 429)</button>
+      <button class="chip" data-sc="reauth">需重新登录</button>
+      <button class="chip" data-sc="selfHosted">自建服务</button>
+      <button class="chip" data-sc="loading">加载中</button>
+      <button class="chip" data-sc="errorCached">离线/刷新失败</button>
+    </div>
+  </div>
+</div>
+
+<div class="stage">
+  <div class="phones">
+    <!-- iOS Phone -->
+    <div class="phone-col">
+      <div class="phone-caption">iOS · SwiftUI insetGrouped</div>
+      <div class="phone">
+        <div class="screen ios-screen">
+          <div class="ios-island"></div>
+          <div class="ios-status">
+            <span>21:15</span>
+            <span>5G 100%</span>
+          </div>
+          <div class="ios-nav">
+            <button class="ios-back" id="iosBack" type="button">‹ 设置</button>
+            <div class="ios-nav-title" id="iosNavTitle">账号</div>
+            <div style="width:52px"></div>
+          </div>
+          <div class="ios-scroll" id="iosRoot"></div>
+          <div class="phone-toast" id="iosToast">
+            <span>本月混合中转额度已用完，P2P 直连不受影响。</span>
+            <button type="button" data-toast-go="account">查看</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Android Phone -->
+    <div class="phone-col">
+      <div class="phone-caption">Android · Material 3 Expressive</div>
+      <div class="phone">
+        <div class="screen m3-screen">
+          <div class="m3-status">
+            <span>21:15</span>
+            <span>5G · 94%</span>
+          </div>
+          <div class="m3-topbar">
+            <button class="m3-back" id="m3Back" type="button" aria-label="返回">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 12H5m7-7-7 7 7 7"/></svg>
+            </button>
+            <div class="m3-title" id="m3NavTitle">账号</div>
+          </div>
+          <div class="m3-scroll" id="m3Root"></div>
+          <div class="phone-toast" id="m3Toast">
+            <span>本月混合中转额度已用完，P2P 直连不受影响。</span>
+            <button type="button" data-toast-go="account">查看额度</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-hint">
+    <span>iOS 遵循 App Store 审核边界：账号页仅提供只读用量与「刷新用量」，不放置付费升级外链。</span>
+    <span>Android 复用 <code>StorageSection.tsx</code> 的 <code>SettingsHeroCard</code> + 12dp 圆角双段进度条。</span>
+  </div>
+</div>
+
+<script>
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+
+const SCENARIOS = {
+  normal: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  held: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 20 * GB, used: 6.8 * GB, held: 12 * MB, maxTransfer: 50 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  warn: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 5 * GB, used: 4.3 * GB, held: 0, maxTransfer: 25 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '2 分钟前更新', loading: false, err: ''
+  },
+  exhausted: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 5 * GB, used: 5 * GB, held: 0, maxTransfer: 25 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  reauth: {
+    signedIn: false, reauth: true, selfHosted: false, relayEnabled: false,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '3 小时前缓存（已过期）', loading: false, err: ''
+  },
+  selfHosted: {
+    signedIn: true, reauth: false, selfHosted: true, relayEnabled: true,
+    relayUrl: 'https://relay.myhome.lan',
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 0, used: 0, held: 0, maxTransfer: 100 * MB,
+    resetText: '', updatedText: '', loading: false, err: ''
+  },
+  loading: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 0, used: 0, held: 0, maxTransfer: 25 * MB,
+    resetText: '', updatedText: '', loading: true, err: ''
+  },
+  errorCached: {
+    signedIn: true, reauth: false, selfHosted: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', device: 'iPhone 16 Pro / Pixel 9',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB,
+    resetText: '1 月 1 日 08:00', updatedText: '18 分钟前更新', loading: false,
+    err: '刷新失败，当前显示上次缓存快照。'
+  }
+};
+
+let currentPage = 'account';
+let currentScKey = 'normal';
+let refreshing = false;
+
+function fmtBytes(bytes) {
+  if (!bytes || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const v = bytes / Math.pow(1024, i);
+  const s = v >= 100 || Number.isInteger(v) ? Math.round(v).toString() : parseFloat(v.toFixed(2)).toString();
+  return `${s} ${units[i]}`;
+}
+
+function metrics(sc) {
+  const totalUsed = sc.used + sc.held;
+  const pctRaw = sc.quota > 0 ? Math.min(100, (totalUsed / sc.quota) * 100) : 0;
+  const pctUsed = sc.quota > 0 ? Math.min(100, (sc.used / sc.quota) * 100) : 0;
+  const pctHeld = sc.quota > 0 ? Math.min(100 - pctUsed, (sc.held / sc.quota) * 100) : 0;
+  const remaining = Math.max(0, sc.quota - totalUsed);
+  const level = pctRaw >= 100 ? 'err' : pctRaw >= 80 ? 'warn' : 'ok';
+  const pctLabel = pctRaw > 0 && pctRaw < 1 ? '<1%' : `${parseFloat(pctRaw.toFixed(1))}%`;
+  return { totalUsed, pctRaw, pctUsed, pctHeld, remaining, level, pctLabel };
+}
+
+/* ==================== iOS Renderers ==================== */
+function renderIosAccount(sc) {
+  const m = metrics(sc);
+  const isSpin = sc.loading || refreshing;
+
+  let quotaSec = '';
+  if (!sc.selfHosted) {
+    let body = '';
+    if (sc.loading) {
+      body = `
+        <div class="ios-quota">
+          <div class="ios-quota-meta"><span>正在读取本月混合中转用量…</span></div>
+          <div class="ios-progress"><div class="ios-progress-fill ok" style="width:35%;opacity:.45"></div></div>
+        </div>`;
+    } else if (sc.quota > 0) {
+      const heldNote = sc.held > 0 ? ` · +${fmtBytes(sc.held)} 预留中` : '';
+      body = `
+        <div class="ios-quota ${sc.reauth ? 'dimmed' : ''}">
+          <div class="ios-quota-top">
+            <div><span class="ios-quota-big">${fmtBytes(sc.used)}</span><span class="ios-quota-unit">已用${heldNote}</span></div>
+            <div class="ios-quota-cap">共 ${fmtBytes(sc.quota)} · ${m.pctLabel}</div>
+          </div>
+          <div class="ios-progress">
+            <div class="ios-progress-fill ${m.level}" style="width:${m.pctUsed}%"></div>
+            ${m.pctHeld > 0 ? `<div class="ios-progress-fill ${m.level} ios-progress-held" style="width:${m.pctHeld}%"></div>` : ''}
+          </div>
+          <div class="ios-quota-meta">
+            <span>剩余 ${fmtBytes(m.remaining)}</span>
+            <span>${sc.resetText} 重置</span>
+          </div>
+          ${sc.err ? `<div class="ios-alert-strip warn">${sc.err}（${sc.updatedText}）</div>` : ''}
+          ${!sc.reauth && m.level === 'warn' ? `<div class="ios-alert-strip warn">本月额度即将用完；设备在线时优先 P2P 直连，不消耗额度。</div>` : ''}
+          ${!sc.reauth && m.level === 'err' ? `<div class="ios-alert-strip err">本月混合中转额度已用完，P2P 直连不受影响。</div>` : ''}
+        </div>`;
+    }
+
+    const refreshRow = sc.signedIn ? `
+      <button class="ios-row" type="button" data-refresh-quota ${isSpin ? 'disabled' : ''}>
+        <span class="ios-row-action">${isSpin ? '正在刷新用量…' : '刷新用量'}</span>
+        <span class="ios-row-val">${isSpin ? '<span class="spin">↻</span>' : sc.updatedText}</span>
+      </button>` : '';
+
+    quotaSec = `
+      <div class="ios-sec">
+        <div class="ios-sec-hdr">混合中转用量</div>
+        <div class="ios-group">${body}${refreshRow}</div>
+        <div class="ios-sec-ftr">所有登录同一账号的设备共享月度额度，按月（UTC）自动重置；设备在线时优先 P2P 直连，不消耗额度。</div>
+      </div>`;
+  }
+
+  return `
+    <div class="ios-sec">
+      <div class="ios-sec-hdr">账号</div>
+      <div class="ios-group">
+        <div class="ios-row">
+          <span class="ios-row-title">邮箱</span>
+          <span class="ios-row-val">${sc.email}</span>
+        </div>
+        <div class="ios-row">
+          <span class="ios-row-title">状态</span>
+          <span class="ios-row-val ${sc.signedIn ? 'green' : 'orange'}">${sc.signedIn ? '已登录' : '需重新登录'}</span>
+        </div>
+        <div class="ios-row">
+          <span class="ios-row-title">当前设备</span>
+          <span class="ios-row-val">iPhone 16 Pro</span>
+        </div>
+        ${sc.reauth ? `
+          <button class="ios-row" type="button">
+            <span class="ios-row-action">重新登录</span>
+            <span class="ios-chev">›</span>
+          </button>` : ''}
+      </div>
+      ${sc.reauth ? `<div class="ios-sec-ftr">登录已失效，请重新登录以恢复官方服务并同步最新额度。</div>` : ''}
+    </div>
+
+    ${quotaSec}
+
+    <div class="ios-sec">
+      <div class="ios-group">
+        <button class="ios-row" type="button"><span class="ios-row-title">退出登录</span></button>
+      </div>
+    </div>
+    <div class="ios-sec">
+      <div class="ios-sec-hdr">危险操作</div>
+      <div class="ios-group">
+        <button class="ios-row" type="button"><span class="ios-row-danger">删除账号</span></button>
+      </div>
+    </div>
+  `;
+}
+
+function renderIosNetwork(sc) {
+  const m = metrics(sc);
+  const valColor = m.level === 'err' ? 'red' : m.level === 'warn' ? 'orange' : '';
+  const showQuotaRow = !sc.selfHosted && sc.signedIn;
+
+  return `
+    <div class="ios-sec">
+      <div class="ios-group">
+        <div class="ios-row"><span class="ios-row-title">运行状态</span><span class="ios-row-val green">运行中</span></div>
+        <div class="ios-row"><span class="ios-row-title">直连通道</span><span class="ios-row-val">1/2 已连接</span></div>
+        <div class="ios-row"><span class="ios-row-title">中转就绪</span><span class="ios-row-val green">2/2 已就绪</span></div>
+      </div>
+    </div>
+
+    <div class="ios-sec">
+      <div class="ios-sec-hdr">混合中转</div>
+      <div class="ios-group">
+        <div class="ios-row">
+          <span class="ios-row-title">启用混合中转</span>
+          <div class="ios-switch ${sc.relayEnabled ? 'on' : ''}"></div>
+        </div>
+        <div class="ios-row">
+          <span class="ios-row-title">服务地址</span>
+          <span class="ios-row-val">${sc.selfHosted ? sc.relayUrl : '官方默认'} <span class="ios-chev">›</span></span>
+        </div>
+        <div class="ios-row">
+          <span class="ios-row-title">单次大小上限</span>
+          <span class="ios-row-val">${fmtBytes(sc.maxTransfer)} <span class="ios-chev">›</span></span>
+        </div>
+        ${showQuotaRow ? `
+          <button class="ios-row" type="button" data-go="account">
+            <span class="ios-row-title">本月用量</span>
+            <span class="ios-row-val ${valColor}">
+              ${sc.loading ? '加载中…' : `${fmtBytes(sc.used)} / ${fmtBytes(sc.quota)}`}
+              <span class="ios-chev">›</span>
+            </span>
+          </button>` : ''}
+        ${!sc.selfHosted ? `
+          <div class="ios-row">
+            <span class="ios-row-title">${sc.email}</span>
+            <span class="ios-row-val ${sc.signedIn ? 'green' : 'orange'}">${sc.signedIn ? '已登录' : '需重新登录'}</span>
+          </div>` : `
+          <div class="ios-row">
+            <span class="ios-row-title">接入密钥</span>
+            <span class="ios-row-val green">已配置 <span class="ios-chev">›</span></span>
+          </div>`}
+      </div>
+      <div class="ios-sec-ftr">
+        ${sc.selfHosted
+          ? '自建中转服务不消耗官方月度额度。'
+          : (m.level === 'err' ? '本月官方中转额度已用完，设备在线时 P2P 直连不受影响。' : '设备在线时优先直连，离线时自动加密暂存转发。')}
+      </div>
+    </div>
+  `;
+}
+
+function renderIosRoot(sc) {
+  const m = metrics(sc);
+  const badge = sc.reauth
+    ? `<span class="ios-row-val orange">需重新登录 <span class="ios-chev">›</span></span>`
+    : (!sc.selfHosted && sc.signedIn && m.level === 'err')
+      ? `<span class="ios-row-val red">额度已用完 <span class="ios-chev">›</span></span>`
+      : `<span class="ios-chev">›</span>`;
+
+  return `
+    <div class="ios-sec">
+      <div class="ios-sec-hdr">UniClipboard Cloud</div>
+      <div class="ios-group">
+        <button class="ios-row" type="button" data-go="account">
+          <div style="display:flex;align-items:center;gap:11px">
+            <div class="ios-tile" style="background:${sc.reauth ? 'var(--ios-orange)' : 'var(--ios-blue)'}">☁</div>
+            <span class="ios-row-title">${sc.email}</span>
+          </div>
+          ${badge}
+        </button>
+      </div>
+      <div class="ios-sec-ftr">用于官方混合中转与跨设备云服务。</div>
+    </div>
+
+    <div class="ios-sec">
+      <div class="ios-sec-hdr">通用</div>
+      <div class="ios-group">
+        <div class="ios-row"><span class="ios-row-title">历史记录</span><span class="ios-chev">›</span></div>
+        <div class="ios-row"><span class="ios-row-title">存储</span><span class="ios-chev">›</span></div>
+        <button class="ios-row" type="button" data-go="network">
+          <span class="ios-row-title">高级网络</span>
+          <span class="ios-row-val">${sc.relayEnabled ? '混合中转已开' : '仅直连'} <span class="ios-chev">›</span></span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+/* ==================== Android M3 Renderers ==================== */
+function renderM3Account(sc) {
+  const m = metrics(sc);
+  const isSpin = sc.loading || refreshing;
+
+  let quotaCard = '';
+  if (!sc.selfHosted) {
+    if (sc.loading) {
+      quotaCard = `
+        <div class="m3-hero">
+          <div class="m3-headline" style="font-size:20px">加载中…</div>
+          <div class="m3-sub">正在读取本月混合中转用量</div>
+          <div class="m3-bar empty"></div>
+        </div>`;
+    } else if (sc.quota > 0) {
+      const remWeight = Math.max(0, sc.quota - sc.used - sc.held);
+      const badgeCls = m.level === 'err' ? 'err' : m.level === 'warn' ? 'warn' : '';
+      quotaCard = `
+        <div class="m3-hero ${sc.reauth ? 'dimmed' : ''}">
+          <div class="m3-hero-head">
+            <div class="m3-headline">${fmtBytes(sc.used)}</div>
+            <span class="m3-pct-badge ${badgeCls}">${m.pctLabel}</span>
+          </div>
+          <div class="m3-sub">本月混合中转用量 · 总额度 ${fmtBytes(sc.quota)}</div>
+
+          <div class="m3-bar ${m.totalUsed === 0 ? 'empty' : ''}">
+            ${sc.used > 0 ? `<div class="m3-seg used-${m.level}" style="flex:${sc.used}"></div>` : ''}
+            ${sc.held > 0 ? `<div class="m3-seg held" style="flex:${sc.held}"></div>` : ''}
+            ${remWeight > 0 ? `<div class="m3-seg free" style="flex:${remWeight}"></div>` : ''}
+          </div>
+
+          <div class="m3-legend">
+            <span class="m3-leg-item"><span class="m3-dot" style="background:var(--m3-${m.level === 'err' ? 'error' : m.level === 'warn' ? 'warning' : 'primary'})"></span>已用 ${fmtBytes(sc.used)}</span>
+            ${sc.held > 0 ? `<span class="m3-leg-item"><span class="m3-dot" style="background:var(--m3-tertiary)"></span>预留 ${fmtBytes(sc.held)}</span>` : ''}
+            <span class="m3-leg-item"><span class="m3-dot" style="background:var(--m3-surface-highest)"></span>剩余 ${fmtBytes(m.remaining)}</span>
+          </div>
+
+          <div class="m3-sub" style="font-size:12px">下次重置：${sc.resetText}（本地时间） · ${sc.updatedText}</div>
+
+          ${sc.err ? `<div class="m3-alert warn">${sc.err}</div>` : ''}
+          ${!sc.reauth && m.level === 'warn' ? `<div class="m3-alert warn">本月额度即将用完；设备在线时优先 P2P 直连，不消耗额度。</div>` : ''}
+          ${!sc.reauth && m.level === 'err' ? `<div class="m3-alert err">本月混合中转额度已用完，P2P 直连不受影响。</div>` : ''}
+        </div>
+
+        ${sc.signedIn ? `
+          <div>
+            <div class="m3-group">
+              <button class="m3-row" type="button" data-refresh-quota ${isSpin ? 'disabled' : ''}>
+                <div class="m3-row-text">
+                  <div class="m3-row-title">${isSpin ? '正在刷新用量…' : '刷新用量'}</div>
+                  <div class="m3-row-desc">从官方中转读取实时月度账本</div>
+                </div>
+                <span class="m3-row-val primary">${isSpin ? '<span class="spin">↻</span>' : '刷新'}</span>
+              </button>
+              <button class="m3-row" type="button" data-manage-cloud>
+                <div class="m3-row-text">
+                  <div class="m3-row-title">在网页端管理额度</div>
+                  <div class="m3-row-desc">查看套餐详情与设备凭据</div>
+                </div>
+                <span class="m3-row-val">↗</span>
+              </button>
+            </div>
+            <div class="m3-sec-ftr">所有登录同一账号的设备共享月度额度；设备在线时优先 P2P 直连，不消耗额度。</div>
+          </div>` : ''}`;
+    }
+  }
+
+  return `
+    <div>
+      <div class="m3-sec-title">账号</div>
+      <div class="m3-group">
+        <div class="m3-row">
+          <div class="m3-row-text"><div class="m3-row-title">邮箱</div><div class="m3-row-desc">${sc.email}</div></div>
+        </div>
+        <div class="m3-row">
+          <div class="m3-row-text"><div class="m3-row-title">状态</div></div>
+          <span class="m3-row-val ${sc.signedIn ? 'ok' : 'warn'}">${sc.signedIn ? '已登录' : '需重新登录'}</span>
+        </div>
+        <div class="m3-row">
+          <div class="m3-row-text"><div class="m3-row-title">当前设备</div><div class="m3-row-desc">Pixel 9 Pro</div></div>
+        </div>
+      </div>
+    </div>
+
+    ${quotaCard}
+
+    <div class="m3-group">
+      <button class="m3-row" type="button"><div class="m3-row-title">退出登录</div></button>
+      <button class="m3-row" type="button"><div class="m3-row-title m3-row-danger">删除账号</div></button>
+    </div>
+  `;
+}
+
+function renderM3Network(sc) {
+  const m = metrics(sc);
+  const valCls = m.level === 'err' ? 'err' : m.level === 'warn' ? 'warn' : '';
+  const showQuotaRow = !sc.selfHosted && sc.signedIn;
+
+  return `
+    <div class="m3-hero primary">
+      <div style="display:flex;align-items:center;gap:12px">
+        <div class="m3-icon-circle" style="background:rgba(255,255,255,.28)">📶</div>
+        <div>
+          <div style="font-size:19px;font-weight:600">运行中</div>
+          <div style="font-size:13px;opacity:.85">直连通道 · 1/2 已连接</div>
+          <div style="font-size:13px;opacity:.85">混合中转 · 2/2 已就绪</div>
+          ${showQuotaRow && m.level === 'err' ? `<div style="font-size:12.5px;font-weight:600;color:var(--m3-error);margin-top:3px">⚠ 本月官方中转额度已用完（P2P 正常）</div>` : ''}
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="m3-sec-title">混合中转</div>
+      <div class="m3-group">
+        <div class="m3-row">
+          <div class="m3-row-text">
+            <div class="m3-row-title">启用混合中转</div>
+            <div class="m3-row-desc">在线优先直连，离线自动加密暂存转发</div>
+          </div>
+          <div class="m3-switch ${sc.relayEnabled ? 'on' : ''}"></div>
+        </div>
+        <div class="m3-row">
+          <div class="m3-row-text"><div class="m3-row-title">服务地址</div></div>
+          <span class="m3-row-val">${sc.selfHosted ? sc.relayUrl : '官方默认'} ›</span>
+        </div>
+        <div class="m3-row">
+          <div class="m3-row-text"><div class="m3-row-title">单次大小上限</div></div>
+          <span class="m3-row-val">${fmtBytes(sc.maxTransfer)} ›</span>
+        </div>
+        ${showQuotaRow ? `
+          <button class="m3-row" type="button" data-go="account">
+            <div class="m3-row-text">
+              <div class="m3-row-title">本月用量</div>
+              <div class="m3-row-desc">${m.level === 'err' ? '已用完，P2P 直连不受影响' : `将于 ${sc.resetText} 重置`}</div>
+            </div>
+            <span class="m3-row-val ${valCls}">${sc.loading ? '加载中…' : `${fmtBytes(sc.used)} / ${fmtBytes(sc.quota)}`} ›</span>
+          </button>` : ''}
+      </div>
+    </div>
+  `;
+}
+
+function renderM3Root(sc) {
+  const m = metrics(sc);
+  const summary = sc.reauth
+    ? '需重新登录以恢复官方服务'
+    : (!sc.selfHosted && sc.signedIn && m.level === 'err')
+      ? '本月混合中转额度已用完'
+      : '已登录 · 官方混合中转可用';
+
+  return `
+    <div>
+      <div class="m3-sec-title">账号</div>
+      <div class="m3-group">
+        <button class="m3-row" type="button" data-go="account">
+          <div class="m3-icon-circle">👤</div>
+          <div class="m3-row-text">
+            <div class="m3-row-title">${sc.email}</div>
+            <div class="m3-row-desc" style="${!sc.selfHosted && m.level === 'err' ? 'color:var(--m3-error);font-weight:500' : ''}">${summary}</div>
+          </div>
+          <span class="m3-row-val">›</span>
+        </button>
+      </div>
+    </div>
+
+    <div>
+      <div class="m3-sec-title">通用</div>
+      <div class="m3-group">
+        <div class="m3-row">
+          <div class="m3-icon-circle">🕒</div>
+          <div class="m3-row-text"><div class="m3-row-title">历史记录</div><div class="m3-row-desc">最多保留 500 条</div></div>
+          <span class="m3-row-val">›</span>
+        </div>
+        <button class="m3-row" type="button" data-go="network">
+          <div class="m3-icon-circle">📶</div>
+          <div class="m3-row-text">
+            <div class="m3-row-title">高级网络</div>
+            <div class="m3-row-desc">${sc.relayEnabled ? '混合中转已开启' : '仅 P2P 直连'}</div>
+          </div>
+          <span class="m3-row-val">›</span>
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function render() {
+  const sc = SCENARIOS[currentScKey];
+  const titles = { account: '账号', network: '高级网络', root: '设置' };
+  document.getElementById('iosNavTitle').textContent = titles[currentPage];
+  document.getElementById('m3NavTitle').textContent = titles[currentPage];
+  document.getElementById('iosBack').style.visibility = currentPage === 'root' ? 'hidden' : 'visible';
+  document.getElementById('m3Back').style.visibility = currentPage === 'root' ? 'hidden' : 'visible';
+
+  document.querySelectorAll('[data-page]').forEach(b => b.classList.toggle('active', b.dataset.page === currentPage));
+  document.querySelectorAll('[data-sc]').forEach(b => b.classList.toggle('active', b.dataset.sc === currentScKey));
+
+  const iosRoot = document.getElementById('iosRoot');
+  const m3Root = document.getElementById('m3Root');
+  if (currentPage === 'account') {
+    iosRoot.innerHTML = renderIosAccount(sc);
+    m3Root.innerHTML = renderM3Account(sc);
+  } else if (currentPage === 'network') {
+    iosRoot.innerHTML = renderIosNetwork(sc);
+    m3Root.innerHTML = renderM3Network(sc);
+  } else {
+    iosRoot.innerHTML = renderIosRoot(sc);
+    m3Root.innerHTML = renderM3Root(sc);
+  }
+
+  document.querySelectorAll('[data-go]').forEach(el => {
+    el.addEventListener('click', () => { currentPage = el.dataset.go; render(); });
+  });
+  document.querySelectorAll('[data-refresh-quota]').forEach(el => {
+    el.addEventListener('click', () => {
+      if (refreshing) return;
+      refreshing = true;
+      render();
+      setTimeout(() => {
+        refreshing = false;
+        if (currentScKey === 'errorCached') {
+          currentScKey = 'normal';
+        } else {
+          SCENARIOS[currentScKey].updatedText = '刚刚刷新';
+        }
+        render();
+      }, 750);
+    });
+  });
+  document.querySelectorAll('[data-manage-cloud]').forEach(el => {
+    el.addEventListener('click', () => alert('将在浏览器打开：https://cloud.uniclipboard.app/account'));
+  });
+}
+
+document.getElementById('iosBack').addEventListener('click', () => { currentPage = 'root'; render(); });
+document.getElementById('m3Back').addEventListener('click', () => { currentPage = 'root'; render(); });
+document.querySelectorAll('[data-page]').forEach(b => b.addEventListener('click', () => { currentPage = b.dataset.page; render(); }));
+document.querySelectorAll('[data-sc]').forEach(b => b.addEventListener('click', () => { currentScKey = b.dataset.sc; render(); }));
+document.querySelectorAll('[data-seed-btn]').forEach(b => {
+  b.addEventListener('click', () => {
+    document.documentElement.setAttribute('data-seed', b.dataset.seedBtn);
+    document.querySelectorAll('[data-seed-btn]').forEach(x => x.classList.toggle('active', x === b));
+  });
+});
+
+document.getElementById('btnTheme').addEventListener('click', (e) => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '深色模式' : '浅色模式';
+});
+
+const iosToast = document.getElementById('iosToast');
+const m3Toast = document.getElementById('m3Toast');
+let toastTimer;
+document.getElementById('btnSim429').addEventListener('click', () => {
+  currentScKey = 'exhausted';
+  render();
+  iosToast.classList.add('show');
+  m3Toast.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    iosToast.classList.remove('show');
+    m3Toast.classList.remove('show');
+  }, 5500);
+});
+document.querySelectorAll('[data-toast-go]').forEach(b => {
+  b.addEventListener('click', () => {
+    iosToast.classList.remove('show');
+    m3Toast.classList.remove('show');
+    currentPage = b.dataset.toastGo;
+    render();
+  });
+});
+
+render();
+</script>
+</body>
+</html>

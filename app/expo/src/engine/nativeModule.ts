@@ -6,6 +6,7 @@ import {
   type BackgroundSyncStatus,
   type Capabilities,
   type ClipboardChangedEvent,
+  type CloudRelayUsageSnapshot,
   type CloudStatusSnapshot,
   type CustomSourceSelectionResult,
   type DeviceBinding,
@@ -103,6 +104,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getCapabilities(): Promise<string>;
   updateSettings(reqJSON: string): Promise<string>;
   getCloudStatus(): Promise<string>;
+  getCloudRelayUsage?(): Promise<string>;
   finishCloudLogin(reqJSON: string): Promise<string>;
   ensureCloudRelay(): Promise<string>;
   refreshRelay(): Promise<void>;
@@ -470,6 +472,14 @@ export const unicEngineNative = {
   updateSettings: (req: { expected_revision: string; value: EngineSettings; relay_access_key?: string }) =>
     callJSON<SettingsState>(() => requireMod().updateSettings(JSON.stringify(req))),
   getCloudStatus: () => callJSON<CloudStatusSnapshot>(() => requireMod().getCloudStatus()),
+  getCloudRelayUsage: () =>
+    callJSON<CloudRelayUsageSnapshot>(() => {
+      const mod = requireMod();
+      if (!mod.getCloudRelayUsage) {
+        throw new Error('getCloudRelayUsage is unavailable in this native build');
+      }
+      return mod.getCloudRelayUsage();
+    }),
   finishCloudLogin: (req: {
     cloud_url?: string;
     code: string;

@@ -7,19 +7,29 @@ import { useShallow } from 'zustand/react/shallow';
 import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { useEngineStore } from '@/engine/store';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { computeRelayQuotaMetrics, formatRelayBytes } from '@/lib/relayQuota';
 import { useCloudStore } from '@/stores/cloudStore';
-import { SettingsNavRow, SettingsToggle, statusGreen, statusOrange } from './common';
+import { SettingsNavRow, SettingsToggle, settingsTileColors, statusGreen, statusOrange } from './common';
 import type { IosSettingFieldEdit } from './types';
 
 const DEFAULT_RELAY_MAX_MB = 25;
 
-export function NetworkPage({ onEdit }: { onEdit: (edit: IosSettingFieldEdit) => void }) {
+export function NetworkPage({
+  onEdit,
+  onOpenAccount,
+}: {
+  onEdit: (edit: IosSettingFieldEdit) => void;
+  onOpenAccount?: () => void;
+}) {
   const { t } = useTranslation();
   const cloud = useCloudStore(
     useShallow((s) => ({
       status: s.status,
       busy: s.busy,
+      usage: s.usage,
+      usageLoading: s.usageLoading,
       hydrate: s.hydrate,
+      refreshUsage: s.refreshUsage,
       signIn: s.signIn,
       ensureRelay: s.ensureRelay,
     }))
@@ -34,7 +44,9 @@ export function NetworkPage({ onEdit }: { onEdit: (edit: IosSettingFieldEdit) =>
 
   useEffect(() => {
     void useEngineStore.getState().refreshSnapshot();
-    void cloud.hydrate();
+    void cloud.hydrate().then(() => {
+      void useCloudStore.getState().refreshUsage(false);
+    });
   }, [cloud.hydrate]);
 
   const settings = state.snapshot?.settings.value;
@@ -248,13 +260,42 @@ export function NetworkPage({ onEdit }: { onEdit: (edit: IosSettingFieldEdit) =>
               />
               {isOfficialRelay ? (
                 cloud.status?.signed_in ? (
-                  <SettingsNavRow
-                    testID="relay-cloud-login"
-                    title={cloudStatusLabel(cloud.status)}
-                    value={t('settings:live.cloudSignedIn')}
-                    valueColor={statusGreen}
-                    readOnly
-                  />
+                  <>
+                    {(() => {
+                      const usageMetrics =
+                        cloud.usage && cloud.usage.quota_bytes > 0
+                          ? computeRelayQuotaMetrics(cloud.usage)
+                          : null;
+                      const valueColor =
+                        usageMetrics?.level === 'err'
+                          ? settingsTileColors.red
+                          : usageMetrics?.level === 'warn'
+                            ? statusOrange
+                            : undefined;
+                      const valueText = usageMetrics
+                        ? `${formatRelayBytes(usageMetrics.usedBytes)} / ${formatRelayBytes(usageMetrics.quotaBytes)}`
+                        : cloud.usageLoading
+                          ? t('settings:live.loading')
+                          : '—';
+                      return (
+                        <SettingsNavRow
+                          testID="relay-monthly-usage"
+                          title={t('settings:live.relayQuotaMonthly')}
+                          value={valueText}
+                          valueColor={valueColor}
+                          showsChevron={Boolean(onOpenAccount)}
+                          onPress={onOpenAccount ?? (() => void cloud.refreshUsage(true))}
+                        />
+                      );
+                    })()}
+                    <SettingsNavRow
+                      testID="relay-cloud-login"
+                      title={cloudStatusLabel(cloud.status)}
+                      value={t('settings:live.cloudSignedIn')}
+                      valueColor={statusGreen}
+                      readOnly
+                    />
+                  </>
                 ) : cloud.status?.reauth_required ? (
                   <SettingsNavRow
                     testID="relay-cloud-login"

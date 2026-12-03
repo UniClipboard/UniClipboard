@@ -178,5 +178,59 @@
       "failed": "Could not complete the action. Please try again.",
       "unavailable": "Unavailable until the service is ready."
     }
+  },
+  "shortcuts": {
+    "title": "Shortcuts",
+    "hero": {
+      "title": "One-tap clipboard sync",
+      "description": "Pass your clipboard to Unic from Apple Shortcuts to sync silently in the background without switching apps or hitting iOS pasteboard limits."
+    },
+    "flow": {
+      "getClipboard": "Get Clipboard",
+      "syncToUnic": "Sync to Unic",
+      "instantDone": "Synced silently"
+    },
+    "importButton": "Add Shortcut",
+    "openShortcutsButton": "Open Shortcuts to Create",
+    "openFailedTitle": "Couldn't open Shortcuts",
+    "openFailedBody": "Make sure the Apple Shortcuts app is installed, then open it manually.",
+    "target": {
+      "sectionTitle": "Default target device",
+      "label": "Sync target",
+      "allDevices": "All paired devices",
+      "footer": "Used whenever the Shortcut action leaves Target Device empty.",
+      "saveFailed": "Could not save default target device"
+    },
+    "steps": {
+      "sectionTitle": "Set up in 2 steps",
+      "step1": {
+        "title": "Add \"Get Clipboard\"",
+        "detail": "Create a new shortcut in Apple Shortcuts and add the built-in \"Get Clipboard\" action."
+      },
+      "step2": {
+        "title": "Add \"Sync to Unic\"",
+        "detail": "Search for Unic and add \"Sync to Unic\". Its input connects automatically to Clipboard (supports text, links, images, and files)."
+      },
+      "step3": {
+        "title": "Tap \"Always Allow\" once",
+        "detail": "iOS asks for confirmation only on the first run. After that, it runs silently in the background."
+      },
+      "relayNote": "Enabling Hybrid Relay (UniClipboard Cloud or a self-hosted relay) lets background runs upload immediately without waiting for P2P reconnection."
+    },
+    "triggers": {
+      "sectionTitle": "Fast ways to trigger",
+      "actionButton": {
+        "title": "Action Button",
+        "detail": "Assign the shortcut in Settings → Action Button → Shortcut to sync with one press."
+      },
+      "backTap": {
+        "title": "Back Tap",
+        "detail": "Assign it in Settings → Accessibility → Touch → Back Tap to sync with a double tap."
+      },
+      "controlCenter": {
+        "title": "Control Center / Widgets",
+        "detail": "Add the shortcut to Control Center or your Home Screen for one-tap sending."
+      }
+    }
   }
 }

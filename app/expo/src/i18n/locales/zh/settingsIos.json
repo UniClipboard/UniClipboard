@@ -178,5 +178,59 @@
       "failed": "操作未完成，请重试。",
       "unavailable": "暂时无法开启，请等待服务就绪。"
     }
+  },
+  "shortcuts": {
+    "title": "快捷指令",
+    "hero": {
+      "title": "一键同步剪贴板",
+      "description": "在系统「快捷指令」中把剪贴板交给 Unic 后台静默同步，无需切回 App，也不受后台读取剪贴板限制。"
+    },
+    "flow": {
+      "getClipboard": "获取剪贴板",
+      "syncToUnic": "同步到 Unic",
+      "instantDone": "后台完成"
+    },
+    "importButton": "添加快捷指令",
+    "openShortcutsButton": "打开「快捷指令」创建",
+    "openFailedTitle": "无法打开「快捷指令」",
+    "openFailedBody": "请确认系统已安装 Apple「快捷指令」App，然后手动打开配置。",
+    "target": {
+      "sectionTitle": "默认目标设备",
+      "label": "同步目标",
+      "allDevices": "所有已配对设备",
+      "footer": "未在快捷指令动作中单独指定设备时，将使用此默认目标。",
+      "saveFailed": "无法保存默认目标设备"
+    },
+    "steps": {
+      "sectionTitle": "2 步配置后台一键同步",
+      "step1": {
+        "title": "添加「获取剪贴板」",
+        "detail": "在「快捷指令」新建快捷指令，先添加系统动作「获取剪贴板」。"
+      },
+      "step2": {
+        "title": "添加「Sync to Unic」",
+        "detail": "紧接着搜索并添加 Unic 的「Sync to Unic」动作，输入会自动连接上一步的剪贴板内容（支持文本、链接、图片与文件）。"
+      },
+      "step3": {
+        "title": "首次运行时点「始终允许」",
+        "detail": "系统仅在首次触发时询问权限，允许后即可在后台一键静默同步。"
+      },
+      "relayNote": "开启混合中转（登录 UniClipboard Cloud 或配置自托管中转）后，后台触发可 0 等待秒发；未开启中转时需等 P2P 直连恢复。"
+    },
+    "triggers": {
+      "sectionTitle": "推荐触发方式",
+      "actionButton": {
+        "title": "操作按钮（Action Button）",
+        "detail": "在系统「设置 → 操作按钮 → 快捷指令」绑定该快捷指令，长按即可同步。"
+      },
+      "backTap": {
+        "title": "轻点背面",
+        "detail": "在系统「设置 → 辅助功能 → 触控 → 轻点背面」中选择该快捷指令，轻点两下即可同步。"
+      },
+      "controlCenter": {
+        "title": "控制中心 / 锁屏小组件",
+        "detail": "添加到控制中心或主屏幕，随时一键把当前剪贴板发送到电脑。"
+      }
+    }
   }
 }

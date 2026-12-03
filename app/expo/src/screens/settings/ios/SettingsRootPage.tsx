@@ -247,6 +247,13 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
             title={t('settings:ios.extensions.share')}
             onPress={() => onNavigate('share')}
           />
+          <SettingsNavRow
+            testID="shortcuts"
+            icon="bolt.fill"
+            iconColor={settingsTileColors.purple}
+            title={t('settings:ios.extensions.shortcuts')}
+            onPress={() => onNavigate('shortcuts')}
+          />
         </Section>
 
         {/* ── 支持（在电脑使用 / 诊断日志） ── */}

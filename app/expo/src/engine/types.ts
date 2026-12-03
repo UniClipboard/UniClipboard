@@ -536,3 +536,7 @@ export interface KeyboardExtensionStatus {
   auto_sync_enabled: boolean;
   extension_bundle_id?: string;
 }
+
+export interface ShortcutPreferences {
+  default_target_device_id: string | null;
+}

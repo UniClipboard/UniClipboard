@@ -967,9 +967,8 @@ func (d *viewState) devicesBack(singlePane bool) {
 	d.returnToHistory()
 }
 
-// devicesPage renders the full-window Device Management overview with a
-// refined 3-tier surface hierarchy, left overview canvas, and 380-DIP inspector.
-func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
+// devicesWorkspace builds the Device Management workspace for the unified shell.
+func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, trailing func()) workspaceView {
 	d.ensureDeviceSelection()
 	w, _ := c.Size()
 	scale := zoomScale(d.zoomStep)
@@ -988,8 +987,6 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		}
 	}
 
-	leading := d.leadingToolbar(c)
-	trailing := d.trailingToolbar(c)
 	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
 	if trailing != nil && hostTrailingW <= 0 {
 		hostTrailingW = 144
@@ -1014,86 +1011,77 @@ func (d *viewState) devicesPage(c *ui.Context, k desktopkit.Kit) {
 		summaryText = d.tr("仅本地模式")
 	}
 
-	k.SplitView(c, desktopkit.SplitViewProps{
-		ContentScale:           scale,
-		ToolbarLeadingControls: leading,
-		ToolbarTrailing:        trailing,
-		HostLeadingWidth:       d.hostLeadingW,
-		HostTrailingWidth:      d.hostTrailingW,
-		Title:                  d.tr("设备管理"),
-		Subtitle:               summaryText,
-		ToolbarLabel:           d.tr("设备管理"),
-		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
-		ActivityRailHidden:     d.ultraNarrow,
-		SidebarHidden:          &d.sidebarHidden,
-		SidebarOverlay:         d.compact,
-		SidebarToggleLabel:     d.tr("切换侧栏"),
-		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
-		SidebarBadge:           d.workspaceSidebarBadge(),
-		DetailOpen:             &d.deviceDetailOpen,
-		BackLabel:              d.tr("设备"),
-		Sidebar:                func() { d.devicesSidebar(c, k, singlePane) },
-		Toolbar: func() {
-			refreshLabel := d.tr("刷新状态")
-			refreshBusy := d.refreshingDevices && d.refreshingDeviceID == ""
-			if refreshBusy {
-				refreshLabel = d.tr("检测中…")
-			}
-			refreshDisabled := d.refreshingDevices || (d.live != nil && d.live.showBusy())
-			if tm.Narrow {
-				if k.ToolbarIconButton(c.Key("refresh-devices"), desktopkit.ToolbarIconButtonProps{
+	return workspaceView{
+		props: desktopkit.SplitViewProps{
+			Title:        d.tr("设备管理"),
+			Subtitle:     summaryText,
+			ToolbarLabel: d.tr("设备管理"),
+			DetailOpen:   &d.deviceDetailOpen,
+			BackLabel:    d.tr("设备"),
+			Sidebar:      func() { d.devicesSidebar(c, k, singlePane) },
+			Toolbar: func() {
+				refreshLabel := d.tr("刷新状态")
+				refreshBusy := d.refreshingDevices && d.refreshingDeviceID == ""
+				if refreshBusy {
+					refreshLabel = d.tr("检测中…")
+				}
+				refreshDisabled := d.refreshingDevices || (d.live != nil && d.live.showBusy())
+				if tm.Narrow {
+					if k.ToolbarIconButton(c.Key("refresh-devices"), desktopkit.ToolbarIconButtonProps{
+						Icon:     desktopkit.IconRetry,
+						Label:    refreshLabel,
+						Tooltip:  refreshLabel,
+						Busy:     refreshBusy,
+						Disabled: refreshDisabled,
+					}).Clicked() {
+						if d.live != nil {
+							d.refreshLiveDevices("")
+						}
+					}
+				} else if k.Button(c.Key("refresh-devices"), refreshLabel, desktopkit.ButtonProps{
+					Variant:  desktopkit.Subtle,
+					Size:     desktopkit.SizeSmall,
 					Icon:     desktopkit.IconRetry,
-					Label:    refreshLabel,
-					Tooltip:  refreshLabel,
-					Busy:     refreshBusy,
 					Disabled: refreshDisabled,
 				}).Clicked() {
 					if d.live != nil {
 						d.refreshLiveDevices("")
 					}
 				}
-			} else if k.Button(c.Key("refresh-devices"), refreshLabel, desktopkit.ButtonProps{
-				Variant:  desktopkit.Subtle,
-				Size:     desktopkit.SizeSmall,
-				Icon:     desktopkit.IconRetry,
-				Disabled: refreshDisabled,
-			}).Clicked() {
-				if d.live != nil {
-					d.refreshLiveDevices("")
+				if k.Button(c.Key("add-device"), d.tr("添加设备"), desktopkit.ButtonProps{
+					Variant: desktopkit.Primary,
+					Size:    desktopkit.SizeSmall,
+					Icon:    desktopkit.IconAdd,
+				}).Clicked() {
+					d.openPairingSheet("", "")
 				}
-			}
-			if k.Button(c.Key("add-device"), d.tr("添加设备"), desktopkit.ButtonProps{
-				Variant: desktopkit.Primary,
-				Size:    desktopkit.SizeSmall,
-				Icon:    desktopkit.IconAdd,
-			}).Clicked() {
-				d.openPairingSheet("", "")
-			}
+			},
 		},
-	}, func() {
-		// Body: left overview canvas + right 380-DIP inspector.
-		ui.Row(c.Key("devices-body")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
-			if !singlePane || !d.deviceDetailOpen {
-				d.deviceOverviewCanvas(c.Key("overview"), k, logicalW-navW)
-			}
-			if !singlePane || d.deviceDetailOpen {
-				inspector := ui.Column(c.Key("inspector")).MinHeight(0).MinWidth(0).
-					Background(deviceInspectorBg(k)).
-					InsetShadow(1, 0, 0, 0, k.Color("separator-border")).
-					Role(ui.RoleRegion).Label(d.tr("设备详情"))
-				if singlePane {
-					inspector.Grow(1)
-				} else {
-					inspector.Width(380).Shrink(0)
+		body: func() {
+			// Body: left overview canvas + right 380-DIP inspector.
+			ui.Row(c.Key("devices-body")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Background(deviceCanvasBg(k)).Children(func() {
+				if !singlePane || !d.deviceDetailOpen {
+					d.deviceOverviewCanvas(c.Key("overview"), k, logicalW-navW)
 				}
-				inspector.Children(func() {
-					k.Scroll(c.Key("inspector-scroll")).Grow(1).MinHeight(0).Padding(18, 18, 28, 18).Children(func() {
-						d.deviceDetail(c, k)
+				if !singlePane || d.deviceDetailOpen {
+					inspector := ui.Column(c.Key("inspector")).MinHeight(0).MinWidth(0).
+						Background(deviceInspectorBg(k)).
+						InsetShadow(1, 0, 0, 0, k.Color("separator-border")).
+						Role(ui.RoleRegion).Label(d.tr("设备详情"))
+					if singlePane {
+						inspector.Grow(1)
+					} else {
+						inspector.Width(380).Shrink(0)
+					}
+					inspector.Children(func() {
+						k.Scroll(c.Key("inspector-scroll")).Grow(1).MinHeight(0).Padding(18, 18, 28, 18).Children(func() {
+							d.deviceDetail(c, k)
+						})
 					})
-				})
-			}
-		})
-	})
+				}
+			})
+		},
+	}
 }
 
 func (d *viewState) syncChannelsStrip(c *ui.Context, k desktopkit.Kit) {

@@ -104,45 +104,37 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.pluginSettings = builtinPluginSettings{id: instanceID}
 }
 
-func (d *viewState) settingsPage(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	if d.settings.Value == "" || d.settings.Value == "plugins" {
 		d.settings.Value = "general"
 	}
 	sections, title := d.settingsSidebarSections()
-	k.SplitView(c, desktopkit.SplitViewProps{
-		ContentScale:           zoomScale(d.zoomStep),
-		ToolbarLeadingControls: d.leadingToolbar(c),
-		ToolbarTrailing:        d.trailingToolbar(c),
-		HostLeadingWidth:       d.hostLeadingW,
-		HostTrailingWidth:      d.hostTrailingW,
-		Title:                  title,
-		ActivityRail:           func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
-		ActivityRailHidden:     d.ultraNarrow,
-		SidebarHidden:          &d.sidebarHidden,
-		SidebarOverlay:         d.compact,
-		SidebarToggleLabel:     d.tr("切换设置侧栏"),
-		SidebarBadge:           d.workspaceSidebarBadge(),
-		SidebarHeader:          d.ultraNarrowRailHeader(c, k),
-		Sidebar: func() {
-			k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
-				Label:    d.tr("设置"),
-				Sections: sections,
-				Announcement: func() desktopkit.AnnouncementResult {
-					return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-				},
-			}).Grow(1)
-			if d.settings.Changed() {
-				d.shortcutEditor = shortcutEditor{}
-				if d.compact {
-					d.sidebarHidden = true
+	return workspaceView{
+		props: desktopkit.SplitViewProps{
+			Title:              title,
+			SidebarToggleLabel: d.tr("切换设置侧栏"),
+			Sidebar: func() {
+				k.SidebarNav(c, &d.settings, desktopkit.SidebarNavProps{
+					Label:    d.tr("设置"),
+					Sections: sections,
+					Announcement: func() desktopkit.AnnouncementResult {
+						return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
+					},
+				}).Grow(1)
+				if d.settings.Changed() {
+					d.shortcutEditor = shortcutEditor{}
+					if d.compact {
+						d.sidebarHidden = true
+					}
 				}
-			}
+			},
 		},
-	}, func() {
-		k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
-			k.SettingsContent(c.Key(d.settings.Value), desktopkit.SettingsContentProps{Label: title}, func() { d.settingsContent(c, k) })
-		})
-	})
+		body: func() {
+			k.Pane(c, desktopkit.PaneProps{Kind: desktopkit.PaneMain, Label: title}, func() {
+				k.SettingsContent(c.Key(d.settings.Value), desktopkit.SettingsContentProps{Label: title}, func() { d.settingsContent(c, k) })
+			})
+		},
+	}
 }
 
 func (d *viewState) switchRow(c *ui.Context, k desktopkit.Kit, id, label, description string) {

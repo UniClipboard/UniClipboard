@@ -116,7 +116,7 @@ func (d *viewState) sidebarDeviceItem(v device) desktopkit.SidebarNavItem {
 	return desktopkit.SidebarNavItem{ID: "device:" + v.id, Label: v.name, Icon: icon, IconLabel: label, StatusIcon: &status}
 }
 
-func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
+func (d *viewState) historyWorkspace(c *ui.Context, k desktopkit.Kit, leading, trailing func()) workspaceView {
 	items := d.filtered()
 	if d.current() == nil || (d.live == nil && !slices.ContainsFunc(items, func(v entry) bool { return v.id == d.selected })) {
 		d.selectEntry("")
@@ -124,8 +124,6 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 			d.selectEntry(items[0].id)
 		}
 	}
-	leading := d.leadingToolbar(c)
-	trailing := d.trailingToolbar(c)
 	hostLeadingW, hostTrailingW := d.hostLeadingW, d.hostTrailingW
 	if trailing != nil && hostTrailingW <= 0 {
 		hostTrailingW = 144
@@ -167,216 +165,219 @@ func (d *viewState) history(c *ui.Context, k desktopkit.Kit) {
 		subtitle = ""
 	}
 	subtitleMuted := !coldLoading && d.live != nil && d.live.showForegroundLoading() && d.live.displayedKey != d.liveQueryKey()
-	k.SplitView(c, desktopkit.SplitViewProps{ContentScale: zoomScale(d.zoomStep),
-		ToolbarLeadingControls: leading, ToolbarTrailing: trailing,
-		HostLeadingWidth: d.hostLeadingW, HostTrailingWidth: d.hostTrailingW,
-		Title: d.historyHeadingTitle(), Subtitle: subtitle, SubtitleMuted: subtitleMuted,
-		ToolbarLabel:       d.tr("工具栏"),
-		ToolbarLoading:     d.live != nil && d.live.showForegroundLoading(),
-		ActivityRail:       func() { d.renderActivityRail(c.Key("activity-rail"), k, false) },
-		ActivityRailHidden: d.ultraNarrow,
-		SidebarHeader:      d.ultraNarrowRailHeader(c, k),
-		Sidebar:            func() { d.sidebar(c, k) }, SidebarHidden: &d.sidebarHidden, SidebarOverlay: d.compact,
-		SidebarToggleLabel: d.tr("切换侧栏"), SidebarBadge: d.workspaceSidebarBadge(), DetailOpen: detailOpen, BackLabel: d.tr("返回历史"),
-		DrawerOpen:       gridDrawerOpen,
-		DrawerLabel:      d.tr("历史详情"),
-		DrawerWidth:      436,
-		DrawerInset:      8,
-		DrawerRadius:     12,
-		SearchCentered:   true,
-		SearchTakeover:   tm.Narrow && d.narrowSearchOpen,
-		SearchCloseLabel: d.tr("收起搜索"),
-		OnSearchClose: func() {
-			d.narrowSearchOpen = false
-			d.filterOpen = false
-			d.search.open = false
-			d.search.returnFocus = true
-			c.Invalidate()
-		},
-		Drawer: func() {
-			d.gridDetailDrawer(c.Key("grid-drawer"), k, items)
-		},
-		Search: func() {
-			d.historySearch(c.Key("search"), k, tm)
-		},
-		ToolbarLeading: func() {
-			ui.Row(c.Key("layout-controls")).AlignItems(ui.Center).Shrink(0).Children(func() {
-				showSlider := d.layout == "grid" && !d.compact && len(items) > 0
-				sliderHost := ui.Row(c.Key("card-size-reveal")).Height(30).AlignItems(ui.Center).Clip().Shrink(0).AccessHidden(!showSlider)
-				sliderDur := 220 * time.Millisecond
-				if c.Preferences().ReduceMotion {
-					sliderDur = 0
-				}
-				targetP := float32(0)
-				if showSlider {
-					targetP = 1
-				}
-				sliderP := sliderHost.AnimateTo("slider-p", targetP, ui.Animation{
-					Duration: sliderDur,
-					Ease:     easeHistorySlider,
-				})
-				if sliderP > 0.01 {
-					sliderHost.Width(124*sliderP).Margin(0, 6*sliderP, 0, 0).Opacity(sliderP)
-					sliderHost.Children(func() {
-						ui.Row(c.Key("card-size-group")).Width(124).Gap(7).PaddingX(4).Height(30).AlignItems(ui.Center).Shrink(0).Children(func() {
-							k.Icon(c.Key("small"), desktopkit.IconGrid, 13).TextColor(k.Color("text-tertiary"))
-							k.Slider(c.Key("card-size"), &d.gridSize, desktopkit.SliderProps{Label: d.tr("卡片大小"), Min: 0, Max: 1, Step: .05, Compact: true}).Width(74)
-							ui.Box(c.Key("large")).Size(13, 13).Radius(2.5).Border(1.4, k.Color("text-tertiary")).Shrink(0).AccessHidden(true)
-						})
+	return workspaceView{
+		props: desktopkit.SplitViewProps{
+			Title:            d.historyHeadingTitle(),
+			Subtitle:         subtitle,
+			SubtitleMuted:    subtitleMuted,
+			ToolbarLabel:     d.tr("工具栏"),
+			ToolbarLoading:   d.live != nil && d.live.showForegroundLoading(),
+			Sidebar:          func() { d.sidebar(c, k) },
+			DetailOpen:       detailOpen,
+			BackLabel:        d.tr("返回历史"),
+			DrawerOpen:       gridDrawerOpen,
+			DrawerLabel:      d.tr("历史详情"),
+			DrawerWidth:      436,
+			DrawerInset:      8,
+			DrawerRadius:     12,
+			SearchCentered:   true,
+			SearchTakeover:   tm.Narrow && d.narrowSearchOpen,
+			SearchCloseLabel: d.tr("收起搜索"),
+			OnSearchClose: func() {
+				d.narrowSearchOpen = false
+				d.filterOpen = false
+				d.search.open = false
+				d.search.returnFocus = true
+				c.Invalidate()
+			},
+			Drawer: func() {
+				d.gridDetailDrawer(c.Key("grid-drawer"), k, items)
+			},
+			Search: func() {
+				d.historySearch(c.Key("search"), k, tm)
+			},
+			ToolbarLeading: func() {
+				ui.Row(c.Key("layout-controls")).AlignItems(ui.Center).Shrink(0).Children(func() {
+					showSlider := d.layout == "grid" && !d.compact && len(items) > 0
+					sliderHost := ui.Row(c.Key("card-size-reveal")).Height(30).AlignItems(ui.Center).Clip().Shrink(0).AccessHidden(!showSlider)
+					sliderDur := 220 * time.Millisecond
+					if c.Preferences().ReduceMotion {
+						sliderDur = 0
+					}
+					targetP := float32(0)
+					if showSlider {
+						targetP = 1
+					}
+					sliderP := sliderHost.AnimateTo("slider-p", targetP, ui.Animation{
+						Duration: sliderDur,
+						Ease:     easeHistorySlider,
 					})
-				} else {
-					sliderHost.Width(0)
-				}
-				r := k.SegmentedControl(c.Key("layout"), desktopkit.SegmentedControlProps{Label: d.tr("显示方式"), Value: &d.layout, Toolbar: true, Items: []desktopkit.SegmentedItem{{Value: "list", Label: d.tr("列表"), Icon: desktopkit.IconList, IconOnly: true}, {Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true}}})
-				if r.Changed {
-					d.inspector, d.detailOpen = false, false
-				}
-			})
+					if sliderP > 0.01 {
+						sliderHost.Width(124*sliderP).Margin(0, 6*sliderP, 0, 0).Opacity(sliderP)
+						sliderHost.Children(func() {
+							ui.Row(c.Key("card-size-group")).Width(124).Gap(7).PaddingX(4).Height(30).AlignItems(ui.Center).Shrink(0).Children(func() {
+								k.Icon(c.Key("small"), desktopkit.IconGrid, 13).TextColor(k.Color("text-tertiary"))
+								k.Slider(c.Key("card-size"), &d.gridSize, desktopkit.SliderProps{Label: d.tr("卡片大小"), Min: 0, Max: 1, Step: .05, Compact: true}).Width(74)
+								ui.Box(c.Key("large")).Size(13, 13).Radius(2.5).Border(1.4, k.Color("text-tertiary")).Shrink(0).AccessHidden(true)
+							})
+						})
+					} else {
+						sliderHost.Width(0)
+					}
+					r := k.SegmentedControl(c.Key("layout"), desktopkit.SegmentedControlProps{Label: d.tr("显示方式"), Value: &d.layout, Toolbar: true, Items: []desktopkit.SegmentedItem{{Value: "list", Label: d.tr("列表"), Icon: desktopkit.IconList, IconOnly: true}, {Value: "grid", Label: d.tr("网格"), Icon: desktopkit.IconGrid, IconOnly: true}}})
+					if r.Changed {
+						d.inspector, d.detailOpen = false, false
+					}
+				})
+			},
+			Toolbar: func() { k.ToolbarGroup(c, func() { d.historyCommands(c, k, tm) }) },
 		},
-		Toolbar: func() { k.ToolbarGroup(c, func() { d.historyCommands(c, k, tm) }) },
-	}, func() {
-		// V3 Segmented Directional Slide between List and Grid views (±28 DIP).
-		stage := ui.Row(c.Key("v3-layout-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip().
-			Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
-		if d.search.focusHistory {
-			d.search.focusHistory = false
-			stage.Focus(ui.FocusOptions{PreventScroll: true})
-		}
-		st := ui.Local(stage, "v3-switch", func() layoutSwitchState { return layoutSwitchState{} })
-		if !st.initialized {
-			stage.Jump("v3-p", 1)
-			st.initialized = true
-			st.lastLayout = d.layout
-		} else if d.layout != st.lastLayout {
-			if !c.Preferences().ReduceMotion {
-				if d.layout == "grid" {
-					st.dir = 1
+		body: func() {
+			// V3 Segmented Directional Slide between List and Grid views (±28 DIP).
+			stage := ui.Row(c.Key("v3-layout-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch).Clip().
+				Role(ui.RoleRegion).Label(d.historyHeadingTitle()).TabStop(false)
+			if d.search.focusHistory {
+				d.search.focusHistory = false
+				stage.Focus(ui.FocusOptions{PreventScroll: true})
+			}
+			st := ui.Local(stage, "v3-switch", func() layoutSwitchState { return layoutSwitchState{} })
+			if !st.initialized {
+				stage.Jump("v3-p", 1)
+				st.initialized = true
+				st.lastLayout = d.layout
+			} else if d.layout != st.lastLayout {
+				if !c.Preferences().ReduceMotion {
+					if d.layout == "grid" {
+						st.dir = 1
+					} else {
+						st.dir = -1
+					}
+					stage.Jump("v3-p", 0)
 				} else {
-					st.dir = -1
+					stage.Jump("v3-p", 1)
 				}
-				stage.Jump("v3-p", 0)
-			} else {
+				st.lastLayout = d.layout
+			}
+			v3Dur := 230 * time.Millisecond
+			if c.Preferences().ReduceMotion {
+				v3Dur = 0
 				stage.Jump("v3-p", 1)
 			}
-			st.lastLayout = d.layout
-		}
-		v3Dur := 230 * time.Millisecond
-		if c.Preferences().ReduceMotion {
-			v3Dur = 0
-			stage.Jump("v3-p", 1)
-		}
-		v3P := stage.AnimateTo("v3-p", 1, ui.Animation{Duration: v3Dur, Ease: easeHistoryStage})
-		if v3P < 0.999 {
-			stage.Translate(28*st.dir*(1-v3P), 0).Opacity(0.55 + 0.45*v3P)
-		}
-		stage.Children(func() {
-			empty := len(items) == 0
-			coldLoading := empty && d.live != nil && d.live.foregroundLoading && !d.live.loaded
-			initialLoading := empty && d.live != nil && d.live.foregroundLoading
-			showColdSplit := coldLoading && d.layout == "list" && !d.compact
-			pane := desktopkit.PaneList
-			if d.layout == "grid" || (empty && !showColdSplit) {
-				pane = desktopkit.PaneMain
+			v3P := stage.AnimateTo("v3-p", 1, ui.Animation{Duration: v3Dur, Ease: easeHistoryStage})
+			if v3P < 0.999 {
+				stage.Translate(28*st.dir*(1-v3P), 0).Opacity(0.55 + 0.45*v3P)
 			}
-			k.Pane(c.Key("browse"), desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen}, func() {
-				resultsStage := ui.Column(c.Key("results-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
-				rsw := ui.Local(resultsStage, "results-transition", func() resultsTransitionState { return resultsTransitionState{} })
-				resultKey := d.resultsTransitionKey(empty)
-				if !rsw.initialized {
-					resultsStage.Jump("res-p", 1)
-					resultsStage.Jump("stale-a", 1)
-					rsw.initialized = true
-					rsw.lastKey = resultKey
-					rsw.wasEmpty = empty
-					rsw.lastScope = d.liveScopeKey()
-				} else if resultKey != rsw.lastKey {
-					scopeShift := rsw.wasEmpty != empty || d.isScopeResultTransition(rsw.lastScope)
-					rsw.scopeShift = scopeShift
-					rsw.wasEmpty = empty
-					rsw.lastScope = d.liveScopeKey()
-					if !c.Preferences().ReduceMotion {
-						resultsStage.Jump("res-p", 0)
-					} else {
+			stage.Children(func() {
+				empty := len(items) == 0
+				coldLoading := empty && d.live != nil && d.live.foregroundLoading && !d.live.loaded
+				initialLoading := empty && d.live != nil && d.live.foregroundLoading
+				showColdSplit := coldLoading && d.layout == "list" && !d.compact
+				pane := desktopkit.PaneList
+				if d.layout == "grid" || (empty && !showColdSplit) {
+					pane = desktopkit.PaneMain
+				}
+				k.Pane(c.Key("browse"), desktopkit.PaneProps{Kind: pane, Label: d.tr("历史列表"), DetailOpen: detailOpen}, func() {
+					resultsStage := ui.Column(c.Key("results-stage")).Grow(1).MinWidth(0).MinHeight(0).AlignItems(ui.Stretch)
+					rsw := ui.Local(resultsStage, "results-transition", func() resultsTransitionState { return resultsTransitionState{} })
+					resultKey := d.resultsTransitionKey(empty)
+					if !rsw.initialized {
+						resultsStage.Jump("res-p", 1)
+						resultsStage.Jump("stale-a", 1)
+						rsw.initialized = true
+						rsw.lastKey = resultKey
+						rsw.wasEmpty = empty
+						rsw.lastScope = d.liveScopeKey()
+					} else if resultKey != rsw.lastKey {
+						scopeShift := rsw.wasEmpty != empty || d.isScopeResultTransition(rsw.lastScope)
+						rsw.scopeShift = scopeShift
+						rsw.wasEmpty = empty
+						rsw.lastScope = d.liveScopeKey()
+						if !c.Preferences().ReduceMotion {
+							resultsStage.Jump("res-p", 0)
+						} else {
+							resultsStage.Jump("res-p", 1)
+						}
+						rsw.lastKey = resultKey
+					}
+					resAnim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
+					if rsw.scopeShift {
+						resAnim = ui.Animation{Duration: 165 * time.Millisecond, Ease: easeHistoryStage}
+					}
+					if c.Preferences().ReduceMotion {
+						resAnim.Duration = 0
 						resultsStage.Jump("res-p", 1)
 					}
-					rsw.lastKey = resultKey
-				}
-				resAnim := ui.Animation{Duration: 115 * time.Millisecond, Ease: ui.EaseOut, NonMotion: true}
-				if rsw.scopeShift {
-					resAnim = ui.Animation{Duration: 165 * time.Millisecond, Ease: easeHistoryStage}
-				}
-				if c.Preferences().ReduceMotion {
-					resAnim.Duration = 0
-					resultsStage.Jump("res-p", 1)
-				}
-				resP := resultsStage.AnimateTo("res-p", 1, resAnim)
-				staleTarget := float32(1)
-				if d.live != nil && d.live.showForegroundLoading() && !empty {
-					staleTarget = 0.78
-				}
-				staleA := resultsStage.AnimateTo("stale-a", staleTarget, ui.Animation{
-					Duration:  140 * time.Millisecond,
-					Ease:      ui.EaseOut,
-					NonMotion: true,
-				})
-				baseOpacity := float32(0.88) + 0.12*resP
-				if rsw.scopeShift {
-					baseOpacity = 0.68 + 0.32*resP
-				}
-				opacity := baseOpacity * staleA
-				if rsw.scopeShift && resP < 0.999 {
-					resultsStage.Translate(0, 4*(1-resP))
-				}
-				if opacity < 0.999 {
-					resultsStage.Opacity(opacity)
-				}
-				resultsStage.Children(func() {
-					if coldLoading {
-						if d.live.showForegroundLoading() {
-							if d.layout == "grid" {
-								d.coldStartGridSkeleton(c.Key("cold-grid"), k)
-							} else {
-								d.coldStartListSkeleton(c.Key("cold-list"), k)
+					resP := resultsStage.AnimateTo("res-p", 1, resAnim)
+					staleTarget := float32(1)
+					if d.live != nil && d.live.showForegroundLoading() && !empty {
+						staleTarget = 0.78
+					}
+					staleA := resultsStage.AnimateTo("stale-a", staleTarget, ui.Animation{
+						Duration:  140 * time.Millisecond,
+						Ease:      ui.EaseOut,
+						NonMotion: true,
+					})
+					baseOpacity := float32(0.88) + 0.12*resP
+					if rsw.scopeShift {
+						baseOpacity = 0.68 + 0.32*resP
+					}
+					opacity := baseOpacity * staleA
+					if rsw.scopeShift && resP < 0.999 {
+						resultsStage.Translate(0, 4*(1-resP))
+					}
+					if opacity < 0.999 {
+						resultsStage.Opacity(opacity)
+					}
+					resultsStage.Children(func() {
+						if coldLoading {
+							if d.live.showForegroundLoading() {
+								if d.layout == "grid" {
+									d.coldStartGridSkeleton(c.Key("cold-grid"), k)
+								} else {
+									d.coldStartListSkeleton(c.Key("cold-list"), k)
+								}
 							}
+						} else if initialLoading {
+							if d.live.showForegroundLoading() {
+								ui.Column(c.Key("history-loading")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
+									ui.Spinner(c.Key("spin")).Size(18, 18).TextColor(k.Color("text-tertiary"))
+									k.Text(c.Key("lbl"), d.tr("正在读取历史…"), secondary)
+								})
+							}
+						} else if empty {
+							d.historyEmptyState(c, k)
+						} else {
+							d.historyList(c, k, items)
 						}
-					} else if initialLoading {
+					})
+				})
+				if showColdSplit {
+					k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() {
 						if d.live.showForegroundLoading() {
-							ui.Column(c.Key("history-loading")).Grow(1).FillWidth().AlignItems(ui.Center).Justify(ui.Center).Gap(10).Children(func() {
-								ui.Spinner(c.Key("spin")).Size(18, 18).TextColor(k.Color("text-tertiary"))
-								k.Text(c.Key("lbl"), d.tr("正在读取历史…"), secondary)
-							})
+							d.coldStartDetailSkeleton(c.Key("cold-detail"), k)
 						}
-					} else if empty {
-						d.historyEmptyState(c, k)
-					} else {
-						d.historyList(c, k, items)
-					}
-				})
+					})
+				} else if !empty && d.layout == "list" {
+					k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() { d.detail(c, k) })
+				}
 			})
-			if showColdSplit {
-				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() {
-					if d.live.showForegroundLoading() {
-						d.coldStartDetailSkeleton(c.Key("cold-detail"), k)
-					}
-				})
-			} else if !empty && d.layout == "list" {
-				k.Pane(c.Key("detail"), desktopkit.PaneProps{Kind: desktopkit.PaneDetail, Label: d.tr("历史详情"), DetailOpen: detailOpen}, func() { d.detail(c, k) })
+		},
+		overlay: func() {
+			if d.quickLook && d.current() != nil {
+				copyLabel := "复制图片"
+				if d.current().kind == desktopkit.KindFile {
+					copyLabel = "复制文件"
+				}
+				image := d.entryImage(*d.current())
+				r := k.QuickLook(c.Key("quick-look"), desktopkit.QuickLookProps{
+					Open: &d.quickLook, Title: d.entryTitle(*d.current()), CloseLabel: d.tr("关闭预览"),
+					Src: image.source, Alt: d.current().title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
+				}, nil)
+				if r.Primary {
+					d.useEntry()
+				}
 			}
-		})
-	})
-	if d.quickLook && d.current() != nil {
-		copyLabel := "复制图片"
-		if d.current().kind == desktopkit.KindFile {
-			copyLabel = "复制文件"
-		}
-		image := d.entryImage(*d.current())
-		r := k.QuickLook(c.Key("quick-look"), desktopkit.QuickLookProps{
-			Open: &d.quickLook, Title: d.entryTitle(*d.current()), CloseLabel: d.tr("关闭预览"),
-			Src: image.source, Alt: d.current().title, ImageDrawOver: image.drawOver(), PrimaryLabel: d.tr(copyLabel),
-		}, nil)
-		if r.Primary {
-			d.useEntry()
-		}
+		},
 	}
 }
 

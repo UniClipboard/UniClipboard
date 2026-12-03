@@ -841,6 +841,10 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	t4 := capture("04-official-reauth-required")
 	assertPresentTexts(t, t4, "需重新登录", "重新登录", "登录已失效，请重新登录。")
 	assertNoAccessKeyRow(t, tt.Texts())
+	reauthButton, ok := tt.AccessByRole(ui.RoleButton, "重新登录")
+	if !ok {
+		t.Fatal("missing Sync reauthentication button")
+	}
 	d.settings.Value = "cloud"
 	t4Cloud := capture("04b-cloud-reauth-required")
 	assertPresentTexts(t, t4Cloud, "需重新登录", "重新登录", "登录已失效，请重新登录以恢复官方服务。")
@@ -854,6 +858,11 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 		return !d.cloud.busy && d.cloud.signedIn && !d.live.busy && credSeq.Load() >= 2
 	})
 	tt.Frame()
+	logoutButton, ok := tt.AccessByRole(ui.RoleButton, "退出登录")
+	deltaY := logoutButton.Bounds.Y + logoutButton.Bounds.H/2 - (reauthButton.Bounds.Y + reauthButton.Bounds.H/2)
+	if !ok || deltaY < -1 || deltaY > 1 {
+		t.Fatalf("loading quota shifted the Sync account action vertically: reauth=%+v logout=%+v", reauthButton.Bounds, logoutButton.Bounds)
+	}
 	clickEnabledButton("退出登录")
 	pump("logout disables official relay", func() bool {
 		return !d.cloud.busy && !d.cloud.signedIn && !d.live.busy && !d.live.config.Config.Sync.Relay.Enabled
@@ -861,7 +870,7 @@ func scenarioSettingsCloudRelay(t *testing.T) {
 	if revokeCalls.Load() == 0 {
 		t.Fatal("expected logout to attempt remote credential revocation")
 	}
-	checks = append(checks, "reauth recovers and logout revokes credential and disables unbacked official relay")
+	checks = append(checks, "reauth keeps the account action in place while quota loads; logout revokes the credential and disables unbacked official relay")
 
 	// 6. Configure explicit self-hosted TLS URL while signed out -> access key row appears and managed cred never hits selfhost.
 	d.relay.urlDraft = selfhostRelaySrv.URL + "/"

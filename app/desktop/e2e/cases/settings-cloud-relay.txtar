@@ -2,7 +2,7 @@
 # Mode: view
 # Purpose: Verify official credential origin binding, static fallback isolation, and the host relay mode used by the Desktop quota display.
 # Steps: Start private unicd processes and TLS Cloud and Relay fixtures. Exercise official sign-in and logout, credential expiry and recovery, host-only custom UNIC_RELAY_URL, host-only fallback keys, legacy config responses, forged TOML projections, and the Cloud busy threshold.
-# Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
+# Expected: Official relay keeps the saved URL empty and binds managed credentials to their HTTPS origin. Static fallback never reaches an expired advertised origin. Host-only custom relay projects official_mode=false on GET and PUT and suppresses quota requests and indicators. Quota loading keeps the account action in place. Forged projection keys return HTTP 400. Screenshots and receipts contain no secrets.
 # Forbidden: Native OS window, real Clerk credentials, real cloud tokens, plain-HTTP production exceptions, leaked uc_dc_ strings, or inferring host env from Desktop process.
 
 acceptance desktopui settings-cloud-relay

@@ -538,7 +538,7 @@ func TestCloudRelayUsageQuotaDisplay(t *testing.T) {
 	}, 960, 800)
 	syncTester.Frame()
 	syncTexts := strings.Join(syncTester.Texts(), " | ")
-	for _, want := range []string{"本月用量", "已用完", "当前套餐服务端单次上限为", "详情"} {
+	for _, want := range []string{"本月用量", "已用完", "当前套餐服务端单次上限为", "查看详情"} {
 		if !strings.Contains(syncTexts, want) {
 			t.Fatalf("expected sync page to contain %q, got: %s", want, syncTexts)
 		}

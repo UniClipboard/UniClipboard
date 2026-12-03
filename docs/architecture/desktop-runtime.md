@@ -288,6 +288,8 @@ A saved custom URL or a service-host environment override to a custom relay
 suppresses quota requests and quota indicators, including the Cloud sidebar
 indicator. The sidebar still reports sign-in recovery. Desktop discards
 pending usage results when the profile or sign-in changes.
+The Sync page places monthly usage after the account controls so an async
+usage result keeps sign-in and sign-out controls in place.
 
 Settings > Notifications exposes `desktop.notifications.enabled` and `desktop.notifications.device_pairing` (both defaulting on and applying immediately without a restart), passive system notification status reading, an explicit test notification trigger, and an Open System Settings action. When pending device or sync-path approval requests exist, the GUI highlights the Manage Devices sidebar entry with a red numeric badge (and a red dot on the collapsed sidebar toggle and compact navigation rail), updates the Dock/app badge count, shows a dismissible actionable guidance toast with a direct jump to fingerprint verification when viewing other pages, and surfaces a top tray menu shortcut.
 

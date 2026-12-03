@@ -8,14 +8,8 @@ build:
 # Quick Panel and the unicd generation the tray owns).
 .PHONY: run-desktop
 run-desktop:
-	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop ./app/desktop/cmd/unic-tray
+	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
 	@bash tools/dev/run-desktop.sh
-
-# Keep the independent tray in a separate, manifest-bound development build.
-.PHONY: build-desktop-tray-slice
-build-desktop-tray-slice:
-	go build -tags desktop_split_tray -o dist/desktop-tray-slice/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop ./app/desktop/cmd/unic-tray
-	@bash tools/dev/run-desktop.sh --prepare-split-tray
 
 test:
 	go test -race ./...

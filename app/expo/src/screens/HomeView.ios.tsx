@@ -232,15 +232,16 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
                 topBar={
                   <View
                     pointerEvents="box-none"
-                    style={[styles.topBar, { paddingTop: c.insets.top, height: searchTopBarHeight }]}
+                    style={[
+                      c.isSelectMode ? styles.topBar : styles.searchFilterTopBar,
+                      { paddingTop: c.insets.top, height: searchTopBarHeight },
+                    ]}
                   >
                     {c.isSelectMode ? (
                       selectModeTopBar
                     ) : // 筛选行只在结果视图里出现,空查询时是「建议」
                     search?.gridOverlay ? null : (
-                      <View style={styles.filterBar}>
-                        <HomeSearchFilterBar c={c} />
-                      </View>
+                      <HomeSearchFilterBar c={c} />
                     )}
                   </View>
                 }
@@ -274,5 +275,5 @@ const styles = StyleSheet.create({
   titleBar: { flexDirection: 'row', alignItems: 'center', paddingEnd: 20 },
   heading: { flex: 1, minWidth: 0 },
   topBar: { paddingHorizontal: 16 },
-  filterBar: { paddingTop: 4 },
+  searchFilterTopBar: { justifyContent: 'center' },
 });

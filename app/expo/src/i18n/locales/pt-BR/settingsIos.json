@@ -178,5 +178,59 @@
       "failed": "Não foi possível concluir. Tente novamente.",
       "unavailable": "Indisponível até o serviço estar pronto."
     }
+  },
+  "shortcuts": {
+    "title": "Atalhos",
+    "hero": {
+      "title": "Sincronizar área de transferência em um toque",
+      "description": "Envie a área de transferência ao Unic pelo app Atalhos da Apple em segundo plano, sem trocar de app nem esbarrar nas restrições do iOS."
+    },
+    "flow": {
+      "getClipboard": "Obter área de transf.",
+      "syncToUnic": "Sync to Unic",
+      "instantDone": "Em segundo plano"
+    },
+    "importButton": "Adicionar atalho",
+    "openShortcutsButton": "Abrir Atalhos para criar",
+    "openFailedTitle": "Não foi possível abrir o Atalhos",
+    "openFailedBody": "Verifique se o app Atalhos da Apple está instalado e abra-o manualmente.",
+    "target": {
+      "sectionTitle": "Dispositivo padrão",
+      "label": "Destino",
+      "allDevices": "Todos os dispositivos pareados",
+      "footer": "Usado quando a ação do atalho não especifica um dispositivo.",
+      "saveFailed": "Não foi possível salvar o dispositivo padrão"
+    },
+    "steps": {
+      "sectionTitle": "Configure em 2 passos",
+      "step1": {
+        "title": "Adicione \"Obter Área de Transferência\"",
+        "detail": "Crie um novo atalho no app Atalhos e adicione a ação nativa \"Obter Área de Transferência\"."
+      },
+      "step2": {
+        "title": "Adicione \"Sync to Unic\"",
+        "detail": "Procure o Unic e adicione \"Sync to Unic\". A entrada se conecta automaticamente à área de transferência (texto, links, imagens e arquivos)."
+      },
+      "step3": {
+        "title": "Toque em \"Sempre Permitir\" uma vez",
+        "detail": "O iOS pede confirmação apenas na primeira execução; depois o envio ocorre silenciosamente em segundo plano."
+      },
+      "relayNote": "Com o Relay Híbrido ativado (UniClipboard Cloud ou servidor próprio), o envio em segundo plano começa imediatamente sem esperar a reconexão P2P."
+    },
+    "triggers": {
+      "sectionTitle": "Formas rápidas de acionar",
+      "actionButton": {
+        "title": "Botão de Ação",
+        "detail": "Configure em Ajustes → Botão de Ação → Atalho para sincronizar com um toque."
+      },
+      "backTap": {
+        "title": "Tocar Atrás",
+        "detail": "Configure em Ajustes → Acessibilidade → Toque → Tocar Atrás."
+      },
+      "controlCenter": {
+        "title": "Central de Controle / Widgets",
+        "detail": "Adicione à Central de Controle ou à Tela de Início para enviar rapidamente."
+      }
+    }
   }
 }

@@ -107,6 +107,7 @@
       "footer": "The share extension lets you send items to Unic directly from the iOS share sheet in other apps.",
       "keyboard": "Keyboard",
       "share": "Share",
+      "shortcuts": "Shortcuts",
       "clipboardAccess": "Clipboard access"
     },
     "keyboardHint": {

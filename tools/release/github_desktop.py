@@ -2,6 +2,7 @@
 """Render v1-style Desktop pages and stage immutable GitHub Release assets."""
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -824,6 +825,67 @@ def matching_receipt(path, m, args, status, manifest_sha):
         raise ValueError("Release promotion channel mismatch")
 
 
+def stage_attachments(
+    gh, prefix, tag, source_sha, release_id, files, assets, receipt, fixture
+):
+    upload = GitHub(gh.base if fixture else "https://uploads.github.com")
+    for name in sorted(set(files) - set(assets)):
+        a = upload.api(
+            "POST",
+            prefix + f"/releases/{release_id}/assets?name={quote(name)}",
+            upload=files[name],
+        )
+        assets[name] = a
+        with tempfile.TemporaryDirectory(prefix="unic-gh-upload-") as temporary:
+            downloaded = Path(temporary) / name
+            gh.api("GET", prefix + f"/releases/assets/{a['id']}", download=downloaded)
+            if release.package.sha(downloaded) != receipt["assets"][name]:
+                raise ValueError("uploaded Release attachment read-back mismatch")
+    current_assets = gh.api(
+        "GET", prefix + f"/releases/{release_id}/assets?per_page=100"
+    )
+    expected_assets = {
+        name: (assets[name]["id"], path.stat().st_size) for name, path in files.items()
+    }
+    observed_assets = {a["name"]: (a["id"], a["size"]) for a in current_assets}
+    if len(current_assets) != len(files) or observed_assets != expected_assets:
+        raise ValueError("Release attachment set changed during staging")
+    if any(
+        a.get("digest") and a["digest"] != "sha256:" + receipt["assets"][a["name"]]
+        for a in current_assets
+    ):
+        raise ValueError("Release attachment digest changed during staging")
+    current_ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""))
+    if (current_ref["object"].get("type"), current_ref["object"].get("sha")) != (
+        "commit",
+        source_sha,
+    ):
+        raise ValueError("Desktop tag source changed during staging")
+
+
+def publish_origin(args, notes):
+    command = [
+        sys.executable,
+        Path(__file__).with_name("desktop_release.py"),
+        "publish",
+        "--manifest",
+        args.manifest,
+        "--cli-manifest",
+        args.cli_manifest,
+        "--notes",
+        notes,
+        "--endpoint",
+        os.environ["R2_ENDPOINT"],
+        "--admin",
+        os.environ["RELEASE_ADMIN"],
+        "--receipt",
+        args.publish_origin,
+    ]
+    if args.fixture:
+        command.extend(["--fixture", "--public", args.api_base])
+    subprocess.run(command, check=True)
+
+
 def run(args):
     parsed = urlparse(args.api_base)
     if args.fixture:
@@ -972,39 +1034,16 @@ def run(args):
                 "make_latest": "false",
             },
         )
-    upload = GitHub(args.api_base if args.fixture else "https://uploads.github.com")
-    for name in sorted(set(files) - set(assets)):
-        a = upload.api(
-            "POST",
-            prefix + f"/releases/{existing['id']}/assets?name={quote(name)}",
-            upload=files[name],
-        )
-        assets[name] = a
-        with tempfile.TemporaryDirectory(prefix="unic-gh-upload-") as temporary:
-            downloaded = Path(temporary) / name
-            gh.api("GET", prefix + f"/releases/assets/{a['id']}", download=downloaded)
-            if release.package.sha(downloaded) != receipt["assets"][name]:
-                raise ValueError("uploaded Release attachment read-back mismatch")
-    current_assets = gh.api(
-        "GET", prefix + f"/releases/{existing['id']}/assets?per_page=100"
+    attachment_args = (
+        gh, prefix, tag, m["source_sha"], existing["id"], files, assets, receipt, args.fixture
     )
-    expected_assets = {
-        name: (assets[name]["id"], path.stat().st_size) for name, path in files.items()
-    }
-    observed_assets = {a["name"]: (a["id"], a["size"]) for a in current_assets}
-    if len(current_assets) != len(files) or observed_assets != expected_assets:
-        raise ValueError("Release attachment set changed during staging")
-    if any(
-        a.get("digest") and a["digest"] != "sha256:" + receipt["assets"][a["name"]]
-        for a in current_assets
-    ):
-        raise ValueError("Release attachment digest changed during staging")
-    current_ref = gh.api("GET", prefix + "/git/ref/tags/" + quote(tag, safe=""))
-    if (current_ref["object"].get("type"), current_ref["object"].get("sha")) != (
-        "commit",
-        m["source_sha"],
-    ):
-        raise ValueError("Desktop tag source changed during staging")
+    if args.publish_origin:
+        with ThreadPoolExecutor(max_workers=1) as delivery:
+            origin = delivery.submit(publish_origin, args, files["desktop-notes.json"])
+            stage_attachments(*attachment_args)
+            origin.result()
+    else:
+        stage_attachments(*attachment_args)
     if args.operation == "publish":
         gh.api(
             "PATCH",
@@ -1044,6 +1083,10 @@ def main():
     p.add_argument("--previous-tag", default="")
     p.add_argument("--generated-notes", default="")
     p.add_argument("--publication")
+    p.add_argument(
+        "--publish-origin",
+        help="Publish numbered R2 objects while staging the draft and save the availability receipt here",
+    )
     p.add_argument("--promotion")
     p.add_argument("--api-base", default=API)
     p.add_argument("--fixture", action="store_true")
@@ -1051,6 +1094,11 @@ def main():
     args = p.parse_args()
     if args.operation == "update-body" and args.notes is None:
         p.error("update-body requires the previously accepted --notes attachment")
+    if args.publish_origin:
+        if args.operation != "draft":
+            p.error("--publish-origin requires the draft operation")
+        if not os.environ.get("R2_ENDPOINT") or not os.environ.get("RELEASE_ADMIN"):
+            p.error("--publish-origin requires R2_ENDPOINT and RELEASE_ADMIN")
     try:
         result = run(args)
     except BaseException as error:

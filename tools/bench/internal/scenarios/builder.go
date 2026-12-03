@@ -48,6 +48,7 @@ func FindRepoRoot(start string) (string, error) {
 func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.BinaryInfo, error) {
 	needProd := opts.Track == TrackProduction || opts.Track == TrackBoth
 	needInteractive := opts.Track == TrackInteractive || opts.Track == TrackBoth
+	needDesktop := !isHeadlessOnlySuite(opts.Suite)
 
 	prodDir := filepath.Join(opts.OutputDir, "bin", "prod")
 	probeDir := filepath.Join(opts.OutputDir, "bin", "e2e-probe")
@@ -101,18 +102,20 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 			}
 			opts.Binaries.Unicd = dst
 		}
-		if opts.Binaries.Desktop == "" {
-			dst := filepath.Join(prodDir, "unic-desktop"+exeExt)
-			if opts.Logf != nil {
-				opts.Logf("building production unic-desktop -> %s", dst)
+		if needDesktop {
+			if opts.Binaries.Desktop == "" {
+				dst := filepath.Join(prodDir, "unic-desktop"+exeExt)
+				if opts.Logf != nil {
+					opts.Logf("building production unic-desktop -> %s", dst)
+				}
+				if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", nil, true); err != nil {
+					return nil, err
+				}
+				opts.Binaries.Desktop = dst
 			}
-			if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", nil, true); err != nil {
+			if err := ensureSiblingPair(opts.Binaries.Desktop, opts.Binaries.Unicd, "unicd"+exeExt); err != nil {
 				return nil, err
 			}
-			opts.Binaries.Desktop = dst
-		}
-		if err := ensureSiblingPair(opts.Binaries.Desktop, opts.Binaries.Unicd, "unicd"+exeExt); err != nil {
-			return nil, err
 		}
 	}
 
@@ -127,18 +130,20 @@ func PrepareBinaries(ctx context.Context, opts *Options) (map[string]report.Bina
 			}
 			opts.Binaries.UnicdProbe = dst
 		}
-		if opts.Binaries.DesktopE2EProbe == "" {
-			dst := filepath.Join(probeDir, "unic-desktop"+exeExt)
-			if opts.Logf != nil {
-				opts.Logf("building desktop_e2e,bench_probe unic-desktop -> %s", dst)
+		if needDesktop {
+			if opts.Binaries.DesktopE2EProbe == "" {
+				dst := filepath.Join(probeDir, "unic-desktop"+exeExt)
+				if opts.Logf != nil {
+					opts.Logf("building desktop_e2e,bench_probe unic-desktop -> %s", dst)
+				}
+				if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", []string{"desktop_e2e", "bench_probe"}, true); err != nil {
+					return nil, err
+				}
+				opts.Binaries.DesktopE2EProbe = dst
 			}
-			if err := buildOne(dst, "./app/desktop/cmd/unic-desktop", []string{"desktop_e2e", "bench_probe"}, true); err != nil {
+			if err := ensureSiblingPair(opts.Binaries.DesktopE2EProbe, opts.Binaries.UnicdProbe, "unicd"+exeExt); err != nil {
 				return nil, err
 			}
-			opts.Binaries.DesktopE2EProbe = dst
-		}
-		if err := ensureSiblingPair(opts.Binaries.DesktopE2EProbe, opts.Binaries.UnicdProbe, "unicd"+exeExt); err != nil {
-			return nil, err
 		}
 	}
 

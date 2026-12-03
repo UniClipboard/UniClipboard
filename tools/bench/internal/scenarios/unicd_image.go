@@ -1,0 +1,625 @@
+package scenarios
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/uniclipboard/unic/tools/bench/internal/fixture"
+	"github.com/uniclipboard/unic/tools/bench/internal/report"
+	"github.com/uniclipboard/unic/tools/bench/internal/sampler"
+)
+
+const unicdImageSampleInterval = 200 * time.Millisecond
+
+type unicdImageFixture struct {
+	raw     []byte
+	sha256  [32]byte
+	payload []byte // pre-encoded JSON body for POST /v1/submissions
+}
+
+func isUnicdImageScenario(id string) bool {
+	return id == ScenarioUnicdImage || id == ScenarioUnicdImagePaired
+}
+
+func isHeadlessOnlySuite(suite []string) bool {
+	if len(suite) == 0 {
+		return false
+	}
+	for _, id := range suite {
+		if !isUnicdImageScenario(id) {
+			return false
+		}
+	}
+	return true
+}
+
+func configureUnicdImageScenarios(opts *Options) error {
+	if !isHeadlessOnlySuite(opts.Suite) {
+		return nil
+	}
+	if opts.Track == TrackBoth || opts.Track == "" {
+		opts.Track = TrackProduction
+	}
+	return nil
+}
+
+func buildUnicdImageFixtures(count int) ([]unicdImageFixture, error) {
+	out := make([]unicdImageFixture, 0, count)
+	for i := 0; i < count; i++ {
+		raw, sum, err := fixture.DeterministicImagePNG(i, fixture.UnicdImageWidth, fixture.UnicdImageHeight)
+		if err != nil {
+			return nil, fmt.Errorf("generate image %d: %w", i, err)
+		}
+		body, err := json.Marshal(map[string]any{
+			"request_id": fmt.Sprintf("bench-image-%d", i),
+			"snapshot": map[string]any{
+				"Parts": []map[string]any{{
+					"Format": "image/png",
+					"Data":   base64.StdEncoding.EncodeToString(raw),
+				}},
+			},
+		})
+		if err != nil {
+			return nil, fmt.Errorf("marshal submission %d: %w", i, err)
+		}
+		out = append(out, unicdImageFixture{raw: raw, sha256: sum, payload: body})
+	}
+	return out, nil
+}
+
+func (r *runner) unicdImagePhaseDurations() (idle, idleDiscard, settle030, settle3050 time.Duration) {
+	idle = 12 * time.Second
+	idleDiscard = 7 * time.Second
+	settle030 = 30 * time.Second
+	settle3050 = 20 * time.Second
+	if r.opts.Profile == ProfileSoak {
+		settle3050 = 150 * time.Second
+	}
+	return idle, idleDiscard, settle030, settle3050
+}
+
+func (r *runner) unicdImageBinary(track Track) string {
+	if track == TrackInteractive && r.opts.Binaries.UnicdProbe != "" {
+		return r.opts.Binaries.UnicdProbe
+	}
+	return r.opts.Binaries.Unicd
+}
+
+// startLiveSampler samples rolePIDs at interval in a background goroutine until
+// stop() is called, returning all collected GroupSamples.
+func startLiveSampler(ctx context.Context, phase string, rolePIDs map[string]int, expectedRoles []string, interval time.Duration) (stop func() []sampler.GroupSample) {
+	if interval <= 0 {
+		interval = unicdImageSampleInterval
+	}
+	var mu sync.Mutex
+	var samples []sampler.GroupSample
+	done := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		start := time.Now()
+		idx := 0
+		take := func() {
+			elapsed := time.Since(start).Seconds()
+			gs, err := sampler.SampleGroup(idx, phase, elapsed, rolePIDs, expectedRoles)
+			idx++
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			samples = append(samples, gs)
+			mu.Unlock()
+		}
+		take()
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				take()
+			}
+		}
+	}()
+	return func() []sampler.GroupSample {
+		close(done)
+		wg.Wait()
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(samples)
+	}
+}
+
+func (r *runner) sampleIntervalWindow(ctx context.Context, phase string, rolePIDs map[string]int, expectedRoles []string, dur, interval time.Duration) ([]sampler.GroupSample, error) {
+	stop := startLiveSampler(ctx, phase, rolePIDs, expectedRoles, interval)
+	timer := time.NewTimer(dur)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		stop()
+		return nil, ctx.Err()
+	case <-timer.C:
+	}
+	return stop(), nil
+}
+
+func (r *runner) runUnicdImageOnce(ctx context.Context, track Track, round int) (report.ScenarioResult, error) {
+	res := report.ScenarioResult{
+		ID:             ScenarioUnicdImage,
+		Dataset:        "six-1536px-png",
+		Track:          string(track),
+		Preset:         string(r.opts.Profile),
+		Status:         "PASS",
+		ExpectedRoles:  []string{"unicd"},
+		Latencies:      map[string]report.LatencyMetric{},
+		DerivedMetrics: map[string]float64{},
+	}
+	clipBefore, clipAvail, _ := r.checkClipBefore(&res)
+
+	images, err := buildUnicdImageFixtures(fixture.UnicdImageCount)
+	if err != nil {
+		return res, err
+	}
+	derp, err := fixture.StartLoopbackDERP()
+	if err != nil {
+		return res, fmt.Errorf("start loopback DERP: %w", err)
+	}
+	defer derp.Close()
+
+	prof, err := fixture.InitSyncProfile(ctx, fixture.SyncProfileOptions{
+		UnicBin:    r.opts.Binaries.Unic,
+		UnicdBin:   r.unicdImageBinary(track),
+		DeviceName: fmt.Sprintf("bench-local-r%d", round),
+		DERPMapURL: derp.URL(),
+	})
+	if err != nil {
+		return res, err
+	}
+	defer func() {
+		if !r.opts.KeepProfile {
+			_ = prof.Cleanup()
+		} else {
+			_ = prof.StopDaemon(context.Background())
+		}
+	}()
+
+	pid, err := prof.StartDaemon(ctx)
+	if err != nil {
+		return res, err
+	}
+	client := prof.HTTPClient(30 * time.Second)
+	if err := waitLocalStatus(ctx, client, 25*time.Second); err != nil {
+		return res, fmt.Errorf("wait for unicd status: %w", err)
+	}
+
+	rolePIDs := map[string]int{"unicd": pid}
+	idleDur, idleDiscard, settle030Dur, settle3050Dur := r.unicdImagePhaseDurations()
+
+	idleSamples, err := r.sampleIntervalWindow(ctx, "idle", rolePIDs, res.ExpectedRoles, idleDur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	idleSum := sampler.SummarizePhase("idle", idleSamples, res.ExpectedRoles, idleDiscard.Seconds(), idleDiscard.Seconds())
+	if attr, aerr := sampler.CaptureAttribution(ctx, "idle", rolePIDs); aerr == nil && attr != nil {
+		res.Attribution = append(res.Attribution, *attr)
+	}
+
+	stopLoad := startLiveSampler(ctx, "image_load", rolePIDs, res.ExpectedRoles, unicdImageSampleInterval)
+	var imageMs []float64
+	for i, img := range images {
+		start := time.Now()
+		var sub struct {
+			Phase     string `json:"phase"`
+			HistoryID string `json:"history_id"`
+		}
+		if err := doUnixJSON(ctx, client, http.MethodPost, "/v1/submissions", img.payload, &sub); err != nil {
+			stopLoad()
+			return res, fmt.Errorf("submit image %d: %w", i, err)
+		}
+		if sub.Phase != "committed" || sub.HistoryID == "" {
+			stopLoad()
+			return res, fmt.Errorf("submit image %d: unexpected phase=%q history_id=%q", i, sub.Phase, sub.HistoryID)
+		}
+		raw, err := doUnixRaw(ctx, client, http.MethodGet, "/v1/history/"+sub.HistoryID+"/content?part=0")
+		if err != nil {
+			stopLoad()
+			return res, fmt.Errorf("read history image %d: %w", i, err)
+		}
+		if got := sha256.Sum256(raw); got != img.sha256 {
+			stopLoad()
+			return res, fmt.Errorf("history image %d SHA-256 mismatch: got %x, want %x", i, got, img.sha256)
+		}
+		imageMs = append(imageMs, float64(time.Since(start).Microseconds())/1000.0)
+	}
+	loadSamples := stopLoad()
+	loadSum := sampler.SummarizePhase("image_load", loadSamples, res.ExpectedRoles, 0, 0)
+
+	settle030Samples, err := r.sampleIntervalWindow(ctx, "settle_0_30", rolePIDs, res.ExpectedRoles, settle030Dur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	settle030Sum := sampler.SummarizePhase("settle_0_30", settle030Samples, res.ExpectedRoles, 0, 0)
+
+	settle3050Samples, err := r.sampleIntervalWindow(ctx, "settle_30_50", rolePIDs, res.ExpectedRoles, settle3050Dur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	settle3050Sum := sampler.SummarizePhase("settle_30_50", settle3050Samples, res.ExpectedRoles, 0, 0)
+	if attr, aerr := sampler.CaptureAttribution(ctx, "settle_30_50", rolePIDs); aerr == nil && attr != nil {
+		res.Attribution = append(res.Attribution, *attr)
+	}
+
+	res.Phases = []sampler.PhaseSummary{idleSum, loadSum, settle030Sum, settle3050Sum}
+	res.Latencies["submit_and_read_ms"] = summarizeLatency("submit_and_read_ms", imageMs, "POST /v1/submissions + GET /v1/history/{id}/content?part=0 + SHA-256 verification per 1536x1536 PNG")
+	const mib = 1024 * 1024
+	if ps, ok := idleSum.ByRole["unicd"]; ok {
+		res.DerivedMetrics["idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	if ps, ok := loadSum.ByRole["unicd"]; ok {
+		res.DerivedMetrics["image_load_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
+	}
+	if ps, ok := settle3050Sum.ByRole["unicd"]; ok {
+		res.DerivedMetrics["recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	res.DerivedMetrics["verified_images"] = float64(len(imageMs))
+
+	verifyClipAfter(clipBefore, clipAvail, &res)
+	return res, nil
+}
+
+func (r *runner) runUnicdImagePairedOnce(ctx context.Context, track Track, round int) (report.ScenarioResult, error) {
+	res := report.ScenarioResult{
+		ID:             ScenarioUnicdImagePaired,
+		Dataset:        "six-1536px-png",
+		Track:          string(track),
+		Preset:         string(r.opts.Profile),
+		Status:         "PASS",
+		ExpectedRoles:  []string{"unicd-sender", "unicd-receiver"},
+		Latencies:      map[string]report.LatencyMetric{},
+		DerivedMetrics: map[string]float64{},
+	}
+	clipBefore, clipAvail, _ := r.checkClipBefore(&res)
+
+	images, err := buildUnicdImageFixtures(fixture.UnicdImageCount)
+	if err != nil {
+		return res, err
+	}
+	derp, err := fixture.StartLoopbackDERP()
+	if err != nil {
+		return res, fmt.Errorf("start loopback DERP: %w", err)
+	}
+	defer derp.Close()
+
+	unicdBin := r.unicdImageBinary(track)
+	senderProf, err := fixture.InitSyncProfile(ctx, fixture.SyncProfileOptions{
+		UnicBin:    r.opts.Binaries.Unic,
+		UnicdBin:   unicdBin,
+		DeviceName: fmt.Sprintf("bench-sender-r%d", round),
+		DERPMapURL: derp.URL(),
+	})
+	if err != nil {
+		return res, fmt.Errorf("init sender profile: %w", err)
+	}
+	defer func() {
+		if !r.opts.KeepProfile {
+			_ = senderProf.Cleanup()
+		} else {
+			_ = senderProf.StopDaemon(context.Background())
+		}
+	}()
+
+	receiverProf, err := fixture.InitSyncProfile(ctx, fixture.SyncProfileOptions{
+		UnicBin:    r.opts.Binaries.Unic,
+		UnicdBin:   unicdBin,
+		DeviceName: fmt.Sprintf("bench-receiver-r%d", round),
+		DERPMapURL: derp.URL(),
+	})
+	if err != nil {
+		return res, fmt.Errorf("init receiver profile: %w", err)
+	}
+	defer func() {
+		if !r.opts.KeepProfile {
+			_ = receiverProf.Cleanup()
+		} else {
+			_ = receiverProf.StopDaemon(context.Background())
+		}
+	}()
+
+	senderPID, err := senderProf.StartDaemon(ctx)
+	if err != nil {
+		return res, fmt.Errorf("start sender unicd: %w", err)
+	}
+	receiverPID, err := receiverProf.StartDaemon(ctx)
+	if err != nil {
+		return res, fmt.Errorf("start receiver unicd: %w", err)
+	}
+	senderClient := senderProf.HTTPClient(30 * time.Second)
+	receiverClient := receiverProf.HTTPClient(30 * time.Second)
+	if err := waitLocalStatus(ctx, senderClient, 25*time.Second); err != nil {
+		return res, fmt.Errorf("wait sender status: %w", err)
+	}
+	if err := waitLocalStatus(ctx, receiverClient, 25*time.Second); err != nil {
+		return res, fmt.Errorf("wait receiver status: %w", err)
+	}
+	if err := pairLocalDaemons(ctx, senderClient, receiverClient); err != nil {
+		return res, fmt.Errorf("pair daemons: %w", err)
+	}
+
+	rolePIDs := map[string]int{
+		"unicd-sender":   senderPID,
+		"unicd-receiver": receiverPID,
+	}
+	idleDur, idleDiscard, settle030Dur, settle3050Dur := r.unicdImagePhaseDurations()
+
+	idleSamples, err := r.sampleIntervalWindow(ctx, "connected_idle", rolePIDs, res.ExpectedRoles, idleDur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	idleSum := sampler.SummarizePhase("connected_idle", idleSamples, res.ExpectedRoles, idleDiscard.Seconds(), idleDiscard.Seconds())
+
+	stopSend := startLiveSampler(ctx, "send", rolePIDs, res.ExpectedRoles, unicdImageSampleInterval)
+	var imageMs []float64
+	for i, img := range images {
+		start := time.Now()
+		var sub struct {
+			Phase       string `json:"phase"`
+			OperationID string `json:"operation_id"`
+		}
+		if err := doUnixJSON(ctx, senderClient, http.MethodPost, "/v1/submissions", img.payload, &sub); err != nil {
+			stopSend()
+			return res, fmt.Errorf("submit paired image %d: %w", i, err)
+		}
+		if sub.Phase != "committed" || sub.OperationID == "" {
+			stopSend()
+			return res, fmt.Errorf("submit paired image %d: unexpected phase=%q op=%q", i, sub.Phase, sub.OperationID)
+		}
+		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
+			raw, err := doUnixRaw(ctx, senderClient, http.MethodGet, "/v1/operations/"+sub.OperationID)
+			if err != nil {
+				return false, nil
+			}
+			return strings.Contains(string(raw), "remote_received"), nil
+		}); err != nil {
+			stopSend()
+			return res, fmt.Errorf("wait remote_received for image %d: %w", i, err)
+		}
+		var newestID string
+		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
+			var page struct {
+				Items []struct {
+					ID string `json:"id"`
+				} `json:"items"`
+			}
+			if err := doUnixJSON(ctx, receiverClient, http.MethodGet, "/v1/history?limit=20", nil, &page); err != nil {
+				return false, nil
+			}
+			if len(page.Items) < i+1 {
+				return false, nil
+			}
+			newestID = page.Items[0].ID
+			return newestID != "", nil
+		}); err != nil {
+			stopSend()
+			return res, fmt.Errorf("wait receiver history for image %d: %w", i, err)
+		}
+		raw, err := doUnixRaw(ctx, receiverClient, http.MethodGet, "/v1/history/"+newestID+"/content?part=0")
+		if err != nil {
+			stopSend()
+			return res, fmt.Errorf("read receiver image %d: %w", i, err)
+		}
+		if got := sha256.Sum256(raw); got != img.sha256 {
+			stopSend()
+			return res, fmt.Errorf("receiver image %d SHA-256 mismatch: got %x, want %x", i, got, img.sha256)
+		}
+		imageMs = append(imageMs, float64(time.Since(start).Microseconds())/1000.0)
+	}
+	sendSamples := stopSend()
+	sendSum := sampler.SummarizePhase("send", sendSamples, res.ExpectedRoles, 0, 0)
+
+	settle030Samples, err := r.sampleIntervalWindow(ctx, "settle_0_30", rolePIDs, res.ExpectedRoles, settle030Dur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	settle030Sum := sampler.SummarizePhase("settle_0_30", settle030Samples, res.ExpectedRoles, 0, 0)
+
+	settle3050Samples, err := r.sampleIntervalWindow(ctx, "settle_30_50", rolePIDs, res.ExpectedRoles, settle3050Dur, unicdImageSampleInterval)
+	if err != nil {
+		return res, err
+	}
+	settle3050Sum := sampler.SummarizePhase("settle_30_50", settle3050Samples, res.ExpectedRoles, 0, 0)
+	if attr, aerr := sampler.CaptureAttribution(ctx, "settle_30_50", rolePIDs); aerr == nil && attr != nil {
+		res.Attribution = append(res.Attribution, *attr)
+	}
+
+	res.Phases = []sampler.PhaseSummary{idleSum, sendSum, settle030Sum, settle3050Sum}
+	res.Latencies["paired_image_ms"] = summarizeLatency("paired_image_ms", imageMs, "Sender submit through remote_received receipt and receiver history SHA-256 verification per 1536x1536 PNG")
+	const mib = 1024 * 1024
+	if ps, ok := idleSum.ByRole["unicd-sender"]; ok {
+		res.DerivedMetrics["sender_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	if ps, ok := idleSum.ByRole["unicd-receiver"]; ok {
+		res.DerivedMetrics["receiver_idle_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	if ps, ok := sendSum.ByRole["unicd-receiver"]; ok {
+		res.DerivedMetrics["receiver_send_peak_mib"] = float64(ps.PeakPrimaryMemory) / mib
+	}
+	if ps, ok := settle3050Sum.ByRole["unicd-sender"]; ok {
+		res.DerivedMetrics["sender_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	if ps, ok := settle3050Sum.ByRole["unicd-receiver"]; ok {
+		res.DerivedMetrics["receiver_recovery_30_50_mib"] = ps.PrimaryMemoryBytes.Median / mib
+	}
+	res.DerivedMetrics["verified_images"] = float64(len(imageMs))
+
+	verifyClipAfter(clipBefore, clipAvail, &res)
+	return res, nil
+}
+
+func pairLocalDaemons(ctx context.Context, sender, receiver *http.Client) error {
+	var ticketResp struct {
+		Ticket string `json:"ticket"`
+	}
+	if err := doUnixJSON(ctx, receiver, http.MethodPost, "/v1/pairing-ticket", nil, &ticketResp); err != nil {
+		return fmt.Errorf("create pairing ticket: %w", err)
+	}
+	if ticketResp.Ticket == "" {
+		return errors.New("empty pairing ticket")
+	}
+	peerBody, _ := json.Marshal(map[string]string{"addr": ticketResp.Ticket})
+	if err := doUnixJSON(ctx, sender, http.MethodPost, "/v1/peers", peerBody, nil); err != nil {
+		return fmt.Errorf("join pairing ticket: %w", err)
+	}
+
+	approve := func(name string, c *http.Client) error {
+		var pending []struct {
+			ID          string          `json:"id"`
+			Fingerprint string          `json:"fingerprint"`
+			Revision    json.RawMessage `json:"revision"`
+			Bindings    json.RawMessage `json:"bindings"`
+		}
+		if err := waitUntil(ctx, 25*time.Second, func() (bool, error) {
+			pending = nil
+			if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/pending", nil, &pending); err != nil {
+				return false, nil
+			}
+			return len(pending) > 0, nil
+		}); err != nil {
+			return fmt.Errorf("wait %s pending approval: %w", name, err)
+		}
+		p := pending[0]
+		body, _ := json.Marshal(map[string]any{
+			"fingerprint": p.Fingerprint,
+			"revision":    p.Revision,
+			"bindings":    p.Bindings,
+		})
+		if err := doUnixJSON(ctx, c, http.MethodPost, "/v1/pending/"+p.ID+"/approve", body, nil); err != nil {
+			return fmt.Errorf("approve %s pending %s: %w", name, p.ID, err)
+		}
+		return nil
+	}
+	if err := approve("sender", sender); err != nil {
+		return err
+	}
+	if err := approve("receiver", receiver); err != nil {
+		return err
+	}
+
+	waitConnected := func(name string, c *http.Client) error {
+		return waitUntil(ctx, 25*time.Second, func() (bool, error) {
+			var st struct {
+				Peers []struct {
+					Connected bool `json:"connected"`
+				} `json:"peers"`
+			}
+			if err := doUnixJSON(ctx, c, http.MethodGet, "/v1/status", nil, &st); err != nil {
+				return false, nil
+			}
+			for _, p := range st.Peers {
+				if p.Connected {
+					return true, nil
+				}
+			}
+			return false, nil
+		})
+	}
+	if err := waitConnected("sender", sender); err != nil {
+		return fmt.Errorf("wait sender connected: %w", err)
+	}
+	if err := waitConnected("receiver", receiver); err != nil {
+		return fmt.Errorf("wait receiver connected: %w", err)
+	}
+	return nil
+}
+
+func waitLocalStatus(ctx context.Context, c *http.Client, timeout time.Duration) error {
+	return waitUntil(ctx, timeout, func() (bool, error) {
+		_, err := doUnixRaw(ctx, c, http.MethodGet, "/v1/status")
+		return err == nil, nil
+	})
+}
+
+func waitUntil(ctx context.Context, timeout time.Duration, fn func() (bool, error)) error {
+	deadline := time.Now().Add(timeout)
+	for time.Now().Before(deadline) {
+		ok, err := fn()
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return fmt.Errorf("timed out after %s", timeout)
+}
+
+func doUnixRaw(ctx context.Context, c *http.Client, method, path string) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, method, "http://unic"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%s %s HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	return data, nil
+}
+
+func doUnixJSON(ctx context.Context, c *http.Client, method, path string, body []byte, out any) error {
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://unic"+path, r)
+	if err != nil {
+		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	data, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return fmt.Errorf("%s %s HTTP %d: %s", method, path, resp.StatusCode, strings.TrimSpace(string(data)))
+	}
+	if out != nil && len(bytes.TrimSpace(data)) > 0 {
+		if err := json.Unmarshal(data, out); err != nil {
+			return fmt.Errorf("decode %s %s: %w", method, path, err)
+		}
+	}
+	return nil
+}

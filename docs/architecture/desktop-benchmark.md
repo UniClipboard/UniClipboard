@@ -54,10 +54,27 @@ The `bench_probe` build records milestones in an isolated directory for each rep
 
 The interactive build uses its isolated directory clipboard. Read the raw samples, p50, p95 and maximum in `report.json`, or use `report.md` and `report.html`. Verify the report files against `SHA256SUMS`. The default benchmark suite and scheduled jobs keep their existing scope.
 
+## Headless `unicd` image memory (`unicd-image`, `unicd-image-paired`)
+
+Run the opt-in headless `unicd` image memory scenarios (without building or launching `unic-desktop`):
+
+```sh
+make bench-unicd-image
+# or directly:
+go run ./tools/bench/cmd/unic-bench run --suite unicd-image,unicd-image-paired --track production --repetitions 3 --output .build/bench/unicd-image
+```
+
+Both scenarios run production `unicd` with default Go GC, telemetry disabled, Smart Preview enabled, and Tailcat pointed at an in-process loopback DERP server (`fixture.StartLoopbackDERP` on `127.0.0.1`, never touching external relays or cloud services):
+
+- **`unicd-image`**: Submits six deterministic 1536 × 1536 RGB PNG images via `POST /v1/submissions`, reads each persisted image back through `GET /v1/history/{id}/content?part=0`, verifies its SHA-256 digest, and samples `idle`, `image_load`, `settle_0_30`, and `settle_30_50` (30–50 s post-load recovery; 30–180 s under `--profile soak`). Multi-round runs select the median round by `settle_30_50` primary memory.
+- **`unicd-image-paired`**: Starts two isolated `unicd` instances (`unicd-sender` and `unicd-receiver`), pairs and approves both fixture identities over loopback DERP, submits the same six PNG images on `unicd-sender`, verifies the `remote_received` operation receipt on the sender and the history image SHA-256 digest on `unicd-receiver`, and samples `connected_idle`, `send`, `settle_0_30`, and `settle_30_50` for both roles.
+
+Both scenarios remain opt-in and do not alter the default desktop suite (`AllScenarioIDs`) or scheduled workflows.
+
 ## 不变量
 
 - **生产构建零污染**：默认 `unicd` 与 `unic-desktop` 构建（无 `bench_probe`、`desktop_e2e` tag）绝不包含探针代码、不开启 `automation.sock`、不产生额外 goroutine；跨 OS 编译与 `production-boundary` 测试守住 `desktopdemo` 与核心 `engine/`/`internal/` 无依赖回流。
-- **全量隔离与剪贴板无损（F1–F12）**：所有运行使用独立临时 `UNIC_HOME` 并强制 `Sync.Enabled=false`；禁止触碰或杀掉用户常规剪贴板或既有非本轮创建的 `unic*` 进程（仅按精确 PID 生命周期清理）；Track A 与 Track B 前后校验系统剪贴板序列号不变（`clipboard_unchanged=true`）。
+- **全量隔离与剪贴板无损（F1–F12）**：所有运行使用独立临时 `UNIC_HOME`；桌面默认场景强制 `Sync.Enabled=false`，可选无头场景 `unicd-image` / `unicd-image-paired` 仅连接进程内 `127.0.0.1` 回环 DERP 夹具且屏蔽外部中继与云端地址；禁止触碰或杀掉用户常规剪贴板或既有非本轮创建的 `unic*` 进程（仅按精确 PID 生命周期清理）；Track A 与 Track B 前后校验系统剪贴板序列号不变（`clipboard_unchanged=true`）。
 - **Parallels VM 状态自动还原与产物核验**：`tools/bench/vm/run_parallels.py` 通过 `prlctl` 探测 VM 初始状态（如 `suspended`/`stopped`/`running`），仅当脚本主动恢复/启动了 VM 时才在结束/异常退出后恢复原状，避免干扰独立任务；宿主机交叉编译的 Track A/B 二进制须经 SHA-256 与 PE 架构校验后拷贝至 Guest 本地路径运行，最终报告输出至 `.build/bench/` 下的 Git 忽略目录。
 - **严谨比较口径**：禁止跨越不同构建轨、不同数据集、不同样本平台或仿真态直接宣布绝对内存回归；`unic-bench compare` 仅对同平台/同配置基线对比相对变化与 `LeakCheck` 斜率阈值，且不在同一基准任务中混入生产代码优化改动。
 - **零外链离线 HTML 可视化看板与受控 Pages 发布**：
@@ -77,7 +94,7 @@ The interactive build uses its isolated directory clipboard. Read the raw sample
 | `tools/bench/ci/publish_pages.py`、`test_publish_pages.py` | GitHub Pages `/bench/` 目录纯标准库发布工具（`index.html`、`history.html`、`manifest.json`、30 轮归档裁剪与严格路径/XSS/CSP/git 隔离单测） |
 | `app/service/cmd/unicd/bench_probe.go` | `//go:build bench_probe` 纯标准库 `runtime/metrics` JSONL 探针（零 UI 依赖） |
 | `app/desktop/cmd/unic-desktop/bench_probe.go`、`app/desktop/internal/desktopui/bench_probe*.go` | `//go:build bench_probe` 桌面 UI `runtime/metrics` + `weak.Pointer` 缓存归因与无探针 noop 桩 |
-| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
+| `Makefile`、`.github/workflows/desktop-benchmark.yml` | 本地 `bench-mac` / `bench-unicd-image` / `bench-win-vm` / `bench-compare` / `bench-html` 入口，以及 Nightly 定时 + 手动跨端 CI Workflow（`prepare`、`benchmark`、`dashboard` 与受控 `publish` 作业） |
 
 ## 规格与背景
 

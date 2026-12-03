@@ -186,25 +186,26 @@ type deviceCandidate struct {
 }
 
 type viewState struct {
-	jsonDetail      jsonDetailState
-	colors          *boardui.ColorTheme
-	toolbarLeading  func(*ui.Context)
-	toolbarTrailing func(*ui.Context)
-	hostLeadingW    float32
-	hostTrailingW   float32
-	decorateRoot    func(*ui.Context, ui.Element, float32, bool)
-	windowFrame     *bool
-	pluginSettings  builtinPluginSettings
-	pluginImages    map[string]ui.ImageSource
-	about           aboutState
-	storage         storageSettingsState
-	diagnostics     diagnosticsState
-	backup          backupSettingsState
-	shortcuts       shortcutSettingsState
-	notifications   notificationSettingsState
-	cli             cliInstallState
-	cloud           cloudAccountState
-	relay           relaySettingsState
+	jsonDetail         jsonDetailState
+	colors             *boardui.ColorTheme
+	toolbarLeading     func(*ui.Context)
+	toolbarTrailing    func(*ui.Context)
+	hostLeadingW       float32
+	hostTrailingW      float32
+	decorateRoot       func(*ui.Context, ui.Element, float32, bool)
+	windowCornerRadius func() float32
+	windowFrame        *bool
+	pluginSettings     builtinPluginSettings
+	pluginImages       map[string]ui.ImageSource
+	about              aboutState
+	storage            storageSettingsState
+	diagnostics        diagnosticsState
+	backup             backupSettingsState
+	shortcuts          shortcutSettingsState
+	notifications      notificationSettingsState
+	cli                cliInstallState
+	cloud              cloudAccountState
+	relay              relaySettingsState
 
 	reference                                                               string
 	previewImage                                                            ui.ImageSource
@@ -376,7 +377,13 @@ func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
 		d.page = "history"
 		ws = d.historyWorkspace(c, k, leading, trailing)
 	}
-	ws.props.ContentScale = zoomScale(d.zoomStep)
+	scale := zoomScale(d.zoomStep)
+	ws.props.ContentScale = scale
+	if d.windowCornerRadius != nil {
+		if r := d.windowCornerRadius(); r > 0 {
+			ws.props.WorkspaceCornerRadius = r / scale
+		}
+	}
 	ws.props.ToolbarLeadingControls = leading
 	ws.props.ToolbarTrailing = trailing
 	ws.props.HostLeadingWidth = d.hostLeadingW

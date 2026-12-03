@@ -1877,13 +1877,15 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 	}
 
 	copied := d.dockCopiedID == v.id && time.Now().Before(d.dockCopiedUntil)
+	if copied {
+		c.After(time.Until(d.dockCopiedUntil) + 16*time.Millisecond)
+	}
 	pinLabel := d.tr("收藏")
 	if v.pinned {
 		pinLabel = d.tr("取消收藏")
 	}
 	res := k.ActionDock(c, desktopkit.ActionDockProps{
 		Floating:      true,
-		Status:        d.actionBarStatus(),
 		CopyLabel:     d.tr("复制"),
 		CopiedLabel:   d.tr("已复制"),
 		CopyShortcut:  "↩",
@@ -1910,8 +1912,6 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 		Transfer:      transfer,
 	})
 	if res.Copied {
-		d.dockCopiedID = v.id
-		d.dockCopiedUntil = time.Now().Add(1500 * time.Millisecond)
 		d.useEntry()
 	}
 	if res.SendTargetID != "" {

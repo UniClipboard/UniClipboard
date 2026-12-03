@@ -112,8 +112,7 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 	rail := ui.Column(c.Key("activity-rail")).Role(ui.RoleNavigation).Label(label).
 		Width(ActivityRailWidth).Shrink(0).MinHeight(0).ZIndex(22).
 		AlignItems(ui.Center).Padding(8, 0, 10, 0).Gap(6).
-		Background(k.activityRailSurface()).
-		InsetShadow(-1, 0, 0, 0, k.Color("separator-border"))
+		Background(k.activityRailSurface())
 	railH := rail.LayoutBounds().H
 	activeY, hasActiveY := activityRailActiveY(p.TopItems, p.BottomItems, railH)
 	rail.Children(func() {

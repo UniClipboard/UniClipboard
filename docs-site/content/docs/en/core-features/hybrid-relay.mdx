@@ -218,7 +218,7 @@ server {
 
 With **Caddy**, `flush_interval -1` sends SSE responses without buffering:
 
-```caddyfile
+```text
 relay.example.com {
     reverse_proxy 127.0.0.1:8080 {
         flush_interval -1

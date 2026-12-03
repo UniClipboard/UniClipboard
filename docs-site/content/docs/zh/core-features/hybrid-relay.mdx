@@ -218,7 +218,7 @@ server {
 
 **Caddy** 可用 `flush_interval -1` 立即转发 SSE 响应：
 
-```caddyfile
+```text
 relay.example.com {
     reverse_proxy 127.0.0.1:8080 {
         flush_interval -1

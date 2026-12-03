@@ -11,48 +11,22 @@ import (
 type ActionBarProps struct {
 	// Hint is an optional display-only hint when used inline.
 	Hint string
-	// Status displays transient action feedback in a pill above the floating dock
-	// without resizing or mutating primary action buttons.
-	Status string
-	// Floating overlays the centered pill dock above the parent pane's bottom
-	// edge with a soft content fade that clears the scrollbar lane.
+	// Floating overlays the centered pill dock above the parent pane's bottom edge.
 	Floating bool
 }
 
 func (k Kit) dockSurface(e ui.Element, radius float32) {
-	if k.Dark {
-		e.Background(k.Color("dock-background")).
-			Border(1, k.Color("dock-border")).
-			Shadow(0, 12, 28, 0, k.Color("dock-shadow-far")).
-			Shadow(0, 1, 4, 0, k.Color("dock-shadow-near")).
-			Radius(radius)
-		return
-	}
 	e.Background(k.Color("dock-background")).
 		Border(1, k.Color("dock-border")).
-		Shadow(0, 8, 24, 0, k.Color("dock-shadow-far")).
-		Shadow(0, 1, 3, 0, k.Color("dock-shadow-near")).
 		Radius(radius)
 }
 
 func (k Kit) ActionBar(c *ui.Context, p ActionBarProps, body func()) ui.Element {
-	if p.Floating {
-		k.dockBottomFade(c)
-	}
 	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
 	if p.Floating {
 		wrap.Absolute().Left(0).Right(0).Bottom(16).ZIndex(2).PassThrough()
 	}
 	wrap.Children(func() {
-		if p.Status != "" {
-			toast := ui.Row(c.Key("status")).Height(26).Padding(0, 11).Gap(5).AlignItems(ui.Center).Shrink(0).PassThrough()
-			k.dockSurface(toast, 13)
-			toast.Children(func() {
-				k.glyph(c, "checkCircle", 13).TextColor(k.Color("notification-success-foreground")).Shrink(0)
-				k.native().Text(c, p.Status, "caption-1-medium").TextColor(k.Color("text-primary")).
-					Label(p.Status).SingleLine()
-			})
-		}
 		dock := ui.Row(c.Key("dock")).Padding(4).Gap(4).AlignItems(ui.Center).Shrink(0)
 		k.dockSurface(dock, 20)
 		dock.Children(func() {
@@ -66,19 +40,6 @@ func (k Kit) ActionBar(c *ui.Context, p ActionBarProps, body func()) ui.Element 
 		})
 	})
 	return wrap
-}
-
-func (k Kit) dockBottomFade(c *ui.Context) {
-	base := k.Color("background-full")
-	ui.Box(c.Key("fade")).Absolute().Left(0).Right(10).Bottom(0).Height(76).ZIndex(1).PassThrough().
-		LinearGradient(ui.LinearGradient{
-			Angle: 180,
-			Stops: []ui.GradientStop{
-				{Color: base.Alpha(0), At: 0},
-				{Color: base.Alpha(.90), At: .72},
-				{Color: base, At: 1},
-			},
-		})
 }
 
 // ActionDockPrimary draws the primary capsule button inside a floating ActionBar dock.
@@ -177,7 +138,6 @@ type ActionDockTransfer struct {
 // ActionDockProps configures the Proposal A2 adaptive morphing floating dock.
 type ActionDockProps struct {
 	Floating bool
-	Status   string
 
 	// Primary copy button (fixed width to avoid jitter between Copy and Copied).
 	CopyLabel    string
@@ -252,9 +212,6 @@ const (
 // grouped, keyboard-navigable device sheet.
 func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 	var res ActionDockResult
-	if p.Floating {
-		k.dockBottomFade(c)
-	}
 	reduceMotion := c.Preferences().ReduceMotion
 
 	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
@@ -351,16 +308,6 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 	}
 
 	wrap.Children(func() {
-		if p.Status != "" && phase == "idle" && !p.Copied {
-			toast := ui.Row(c.Key("status")).Height(26).Padding(0, 11).Gap(5).AlignItems(ui.Center).Shrink(0).PassThrough()
-			k.dockSurface(toast, 13)
-			toast.Children(func() {
-				k.glyph(c, "checkCircle", 13).TextColor(k.Color("notification-success-foreground")).Shrink(0)
-				k.native().Text(c, p.Status, "caption-1-medium").TextColor(k.Color("text-primary")).
-					Label(p.Status).SingleLine()
-			})
-		}
-
 		host := ui.Box(c.Key("dock-host")).Shrink(0)
 		shakeX := SnappyErrorShake(host, "dock.shake", p.Transfer.FailedSeq, reduceMotion)
 		if shakeX != 0 {

@@ -32,26 +32,27 @@ type desktopRuntime struct {
 // desktopSession serializes setup and ordinary runtime ownership on the view
 // thread. Only the startup/shutdown worker touches a service in transition.
 type desktopSession struct {
-	windowFrame           bool
-	windowControls        func(*ui.Context)
-	leadingWindowControls func(*ui.Context)
-	hostLeadingW          float32
-	hostTrailingW         float32
-	g                     *gui
-	ctx                   context.Context
-	settings              *config.Manager
-	flow                  *setupflow.Flow
-	dir                   string
-	startup               *desktopStartupClient
-	setup                 *setupui.Screen
-	runtime               *desktopRuntime
-	starting, closing     bool
-	exportingStartupLogs  bool
-	message               string
-	toasts                desktopkit.ToastStore
-	pendingAction         string
-	closeWindow           func()
-	workers               sync.WaitGroup
+	windowFrame            bool
+	windowControls         func(*ui.Context)
+	leadingWindowControls  func(*ui.Context)
+	hostLeadingW           float32
+	hostTrailingW          float32
+	lastWindowCornerRadius float32
+	g                      *gui
+	ctx                    context.Context
+	settings               *config.Manager
+	flow                   *setupflow.Flow
+	dir                    string
+	startup                *desktopStartupClient
+	setup                  *setupui.Screen
+	runtime                *desktopRuntime
+	starting, closing      bool
+	exportingStartupLogs   bool
+	message                string
+	toasts                 desktopkit.ToastStore
+	pendingAction          string
+	closeWindow            func()
+	workers                sync.WaitGroup
 }
 
 const (
@@ -72,6 +73,23 @@ func (s *desktopSession) decorateRoot(c *ui.Context, root ui.Element, scale floa
 		return
 	}
 	windowchrome.DecorateWindowRoot(s.g.win, s.windowFrame, c, root, scale, dark)
+}
+
+func (s *desktopSession) windowCornerRadius() float32 {
+	var win *mygo.Window
+	if s.g != nil {
+		win = s.g.win
+	}
+	if win != nil {
+		if live := float32(win.CornerRadius()); live > 0 {
+			s.lastWindowCornerRadius = live
+			return live
+		}
+	}
+	if s.lastWindowCornerRadius > 0 {
+		return s.lastWindowCornerRadius
+	}
+	return windowchrome.WindowCornerRadius(win, s.windowFrame)
 }
 
 func (s *desktopSession) showSetup(migrationOnly bool) {
@@ -200,6 +218,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })
 			screen.SetWindowToolbar(s.windowFrame, s.windowControls)
 			screen.SetWindowChrome(s.leadingWindowControls, s.hostLeadingW, s.hostTrailingW, s.decorateRoot)
+			screen.SetWindowCornerRadius(s.windowCornerRadius)
 			r := &desktopRuntime{screen: screen, cancel: cancel}
 			s.runtime = r
 			s.navigate(s.pendingAction)

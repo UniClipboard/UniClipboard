@@ -314,7 +314,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				if n.Role == "button" && n.Label == "收起搜索" {
 					takeover = true
 				}
-				if n.Label != "显示方式" && n.Label != "搜索历史" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
+				if n.Label != "显示方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
 					continue
 				}
 				b := n.Bounds
@@ -357,7 +357,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			} else {
 				core := 0
 				for _, n := range controls {
-					if n.Label == "显示方式" || n.Role == "search" || (n.Role == "button" && n.Label == "搜索历史") {
+					if n.Label == "显示方式" || n.Role == "search" {
 						core++
 					}
 				}

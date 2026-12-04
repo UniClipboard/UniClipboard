@@ -115,7 +115,7 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 	done := e.refreshOpLocked(o)
 	e.mu.Unlock()
 	if st.final() {
-		e.auditRecordTargetFinal(traceID, attemptID, id, targetSnap)
+		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap)
 	}
 	if done != nil {
 		e.cs.unref(done)

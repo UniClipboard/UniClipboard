@@ -138,6 +138,8 @@ type applyTicket struct {
 	content            ContentID
 	lease              LeaseID
 	rc                 *receipt
+	auditTraceID       string
+	auditAttemptID     string
 	dirty              bool // a local change happened since BeginApply
 	dead               bool // suspended, stopped, or the abilities went away
 }
@@ -427,6 +429,7 @@ func (e *Engine) killTicketLocked() {
 	}
 	t.dead = true
 	t.ended = time.Now()
+	e.auditFinishApply(t, ApplyFailed, CodeCancelled)
 	if t.rc != nil {
 		t.rc.locked, t.rc.ApplyState = false, ApplyAvailable
 	}
@@ -501,6 +504,7 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 	parentTrace := rc.traceCtx
 	t := &applyTicket{started: time.Now(), kind: kind, token: ApplyToken(e.newID()), receipt: rc.ReceiptID, content: rc.c.id, rc: rc}
 	t.lease = e.newLease(rc.c)
+	e.auditBeginApply(t, rc.c)
 	rc.locked, rc.ApplyState = true, ApplyApplying
 	e.ticket = t
 	e.commitLocked(EventApply, EventReceived)
@@ -622,6 +626,8 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		if t.dead {
 			result = "cancelled"
 			code = CodeCancelled
+		} else {
+			e.auditFinishApply(t, state, code)
 		}
 		diagnostic, endTrace = e.claimApplyDiagnosticLocked(t, result, code)
 		restored = t.userRestore && !t.dead && state == ApplyApplied

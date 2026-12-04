@@ -90,6 +90,16 @@ The WeType marketplace detail opens the installed plugin's shared-space setup af
 
 The history toolbar (`history.toolbar`) and the history list/grid right-click context menu "动作" submenu (`history.item_menu`) expose matching plugin Actions filtered by both declared `Accepts` and `Placements`, displaying each Action's plugin provenance subtitle. When a single item has no matching Actions (or multiple items are selected), the context menu hides the "动作" submenu. Desktop honors each Action's declared `PostActions`: `copy` requests clipboard application through the active adapter, `notify` shows a window-level status toast (with running cancellation), `present` opens a BoardUI result dialog with copy, view-item, explicit `http(s)://` open-link controls, and a locally generated QR code (expanded by default) for non-loopback `http(s)://` URLs within scannable length bounds, `select` focuses the new history item, and `none` commits silently to history. A clipboard failure leaves the committed result in history. See the [settings contract](../contracts/plugin-settings-contract.md) and [Action contract](../contracts/clipboard-action-contract.md).
 
+## Audit Log
+
+Open Audit Log from the Activity Rail. The view queries the service for local
+trace details, related Action traces and collection availability. The management
+menu exports the selected trace or the current filter results in JSONL or CSV,
+sets the audit retention period, and asks for confirmation before clearing.
+Desktop owns the save dialog and publishes the destination file after the
+service confirms a complete stream. Clearing invalidates the current view and
+reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+
 ## Main-window decoration
 
 `windowchrome` creates application-owned Desktop windows and selects the frame

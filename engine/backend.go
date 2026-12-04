@@ -56,9 +56,10 @@ type BackendSubmissionResult struct {
 
 // targetKey names one target of one backend. id is public and opaque.
 type targetKey struct {
-	backend PluginID
-	kind    SyncTargetKind
-	id      string
+	backend         PluginID
+	kind            SyncTargetKind
+	id              string
+	providerOwnedID bool // the provider supplied the identifier instead of the host
 }
 
 // backendView is what one backend is asked to send: the final content

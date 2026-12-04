@@ -239,7 +239,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
 	}
 	hist.cleanup = opts.Settings.History
-	hist.sweep(st)                                     // expired records go before anyone can ask for them
+	expiredHistory := hist.sweep(st)                   // expired records go before anyone can ask for them
 	_, _ = st.InterruptPending(time.Now().UnixMilli()) // unfinished sends are not resumed
 	endHistory(nil)
 
@@ -282,6 +282,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 			}
 		} else {
 			e.audit = rec
+			e.auditExpiredHistory(e.auditGeneration(), expiredHistory)
 		}
 	}
 	rv := opts.rendezvous

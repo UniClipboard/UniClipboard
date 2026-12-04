@@ -413,7 +413,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 

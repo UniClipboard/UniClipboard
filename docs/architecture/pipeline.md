@@ -51,6 +51,8 @@ paths:
   - engine/plugins.go
   - engine/observers.go
   - engine/audit.go
+  - engine/audit_evidence.go
+  - engine/audit_management.go
   - internal/audit/
   - plugin/plugin.go
   - internal/store/history.go
@@ -300,8 +302,10 @@ not change RequestID deduplication. See the [Action contract](../contracts/clipb
 Engine maintains an independent, local-only `audit.sqlite` inside the Engine
 profile directory (`internal/audit/`, `engine/audit.go`). Business paths
 enqueue strictly allowlisted metadata non-blockingly to a single background
-writer with bounded queue (1,024 events), metadata (2 KiB), per-trace steps
-(128), retention (30 days default) and disk (256 MiB) caps. Audit records hold
+writer with bounds for the queue (1,024 events), metadata (2 KiB) and steps
+per trace (128). Retention defaults to 30 days. The writer prunes against a
+256 MiB disk target. A database transaction can temporarily grow the journal.
+Audit records hold
 only weak `history_id` references so deleting or expiring history preserves
 audit evidence. Overflow, cap hits, or write failures never block primary
 clipboard operations and instead mark affected traces incomplete or persist
@@ -310,3 +314,17 @@ steps transition to `unknown` with `incomplete_reason=service_restart`. Audit
 data never includes clipboard content, filenames/paths, raw plugin/OS errors,
 credentials or provider URLs, and never enters sync, OTLP, PostHog or diagnostic
 bundles.
+
+An accepted host application report provides local write evidence. Audit keeps
+the application request and result as separate steps. Action invocation and
+completion attach to the source trace. A committed Action result has its own
+trace with a weak parent reference. When the plugin contract supplies no proof
+of an external effect, audit records the effect as unknown when it could have
+occurred. Confirmed local trust and channel mutations and aggregate history
+cleanup are system records.
+
+The audit writer owns the retention setting and stores it in `audit.sqlite`.
+Users can select 7, 30, or 90 days. Clear writes its receipt and advances the
+generation in one transaction. Queued and late results keep the generation of
+their operation. Export releases each bounded read before writing the batch to
+the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).

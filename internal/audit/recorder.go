@@ -2,7 +2,10 @@ package audit
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -80,17 +83,19 @@ type targetInput struct {
 }
 
 type writeOp struct {
-	kind        opKind
-	trace       TraceSummary
-	traceUpdate traceUpdate
-	step        stepInput
-	attempt     attemptInput
-	target      targetInput
-	traceID     string
-	reason      string
-	atMs        int64
-	gap         GapWindow
-	flushDone   chan struct{}
+	kind          opKind
+	generation    int64
+	ensureHistory bool
+	trace         TraceSummary
+	traceUpdate   traceUpdate
+	step          stepInput
+	attempt       attemptInput
+	target        targetInput
+	traceID       string
+	reason        string
+	atMs          int64
+	gap           GapWindow
+	flushDone     chan struct{}
 }
 
 func (op writeOp) associatedTraceID() string {
@@ -139,8 +144,10 @@ type Config struct {
 type Recorder struct {
 	st          *store
 	ch          chan writeOp
+	management  chan func()
 	queueCap    int
 	retention   time.Duration
+	generation  atomic.Int64
 	maxDiskByte int64
 	onChange    func()
 	beforeWrite func(ctx context.Context) error
@@ -157,7 +164,6 @@ type Recorder struct {
 	droppedTotal      int64
 	pendingGap        *GapWindow
 	pendingIncomplete map[string]string // traceID -> reason, bounded to 256
-	historyToTrace    map[string]string // bounded recent history_id -> trace_id cache for immediate association
 	writesSincePrune  int
 }
 
@@ -183,24 +189,30 @@ func Open(cfg Config) (*Recorder, error) {
 		cfg.Retention = DefaultRetention
 	}
 
-	st, err := openStore(path, cfg.MaxStepsPerTrace, cfg.MaxEventMetaBytes, cfg.MaxDiskBytes, cfg.Retention)
+	st, err := openStore(path, cfg.MaxStepsPerTrace, cfg.MaxEventMetaBytes, cfg.MaxDiskBytes)
 	if err != nil {
+		return nil, err
+	}
+	generation, retention, err := st.settings(cfg.Retention)
+	if err != nil {
+		_ = st.Close()
 		return nil, err
 	}
 
 	r := &Recorder{
 		st:                st,
 		ch:                make(chan writeOp, cfg.MaxQueueLen),
+		management:        make(chan func()),
 		queueCap:          cfg.MaxQueueLen,
-		retention:         cfg.Retention,
+		retention:         retention,
 		maxDiskByte:       cfg.MaxDiskBytes,
 		onChange:          cfg.OnChange,
 		beforeWrite:       cfg.BeforeWrite,
 		stopCh:            make(chan struct{}),
 		doneCh:            make(chan struct{}),
 		pendingIncomplete: make(map[string]string),
-		historyToTrace:    make(map[string]string),
 	}
+	r.generation.Store(generation)
 	go r.run()
 	return r, nil
 }
@@ -250,16 +262,30 @@ func (r *Recorder) enqueue(op writeOp) {
 	if r == nil || r.closed.Load() {
 		return
 	}
+	refGeneration, _, _ := parseTraceRef(op.associatedTraceID())
+	if refGeneration != 0 {
+		op.generation = refGeneration
+	}
+	current := r.Generation()
+	if op.generation == 0 {
+		op.generation = current
+	}
+	if op.generation != current {
+		return
+	}
 	select {
 	case r.ch <- op:
 	default:
-		r.recordOverflow(op.associatedTraceID(), time.Now().UnixMilli())
+		r.recordOverflow(op, time.Now().UnixMilli())
 	}
 }
 
-func (r *Recorder) recordOverflow(traceID string, nowMs int64) {
+func (r *Recorder) recordOverflow(op writeOp, nowMs int64) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
+	if op.generation != r.Generation() {
+		return
+	}
 	r.droppedTotal++
 	r.degraded = true
 	r.lastErrorReason = ReasonQueueOverflow
@@ -274,7 +300,7 @@ func (r *Recorder) recordOverflow(traceID string, nowMs int64) {
 		r.pendingGap.EndedMs = nowMs
 		r.pendingGap.DroppedCount++
 	}
-	if traceID != "" && len(r.pendingIncomplete) < 256 {
+	if traceID := op.associatedTraceID(); traceID != "" && len(r.pendingIncomplete) < 256 {
 		if _, exists := r.pendingIncomplete[traceID]; !exists {
 			r.pendingIncomplete[traceID] = ReasonQueueOverflow
 		}
@@ -320,11 +346,11 @@ func (r *Recorder) drainRecoveryOps(nowMs int64) []writeOp {
 	}
 	out := make([]writeOp, 0, len(r.pendingIncomplete)+1)
 	if r.pendingGap != nil {
-		out = append(out, writeOp{kind: opRecordGap, gap: *r.pendingGap})
+		out = append(out, writeOp{kind: opRecordGap, generation: r.Generation(), gap: *r.pendingGap})
 		r.pendingGap = nil
 	}
 	for tid, reason := range r.pendingIncomplete {
-		out = append(out, writeOp{kind: opMarkIncomplete, traceID: tid, reason: reason, atMs: nowMs})
+		out = append(out, writeOp{kind: opMarkIncomplete, generation: r.Generation(), traceID: tid, reason: reason, atMs: nowMs})
 	}
 	clear(r.pendingIncomplete)
 	return out
@@ -367,6 +393,14 @@ func (r *Recorder) run() {
 	var flushes []chan struct{}
 
 	flushBatch := func() {
+		generation := r.Generation()
+		current := batch[:0]
+		for _, op := range batch {
+			if op.generation == generation {
+				current = append(current, op)
+			}
+		}
+		batch = current
 		nowMs := time.Now().UnixMilli()
 		recovery := r.drainRecoveryOps(nowMs)
 		if len(batch) == 0 && len(recovery) == 0 {
@@ -414,7 +448,7 @@ func (r *Recorder) run() {
 			r.stateMu.Unlock()
 
 			if shouldPrune {
-				_, _ = r.st.prune(time.Now())
+				_, _ = r.st.prune(time.Now(), r.retention)
 			}
 			if r.onChange != nil && len(batch) > 0 {
 				r.onChange()
@@ -453,8 +487,10 @@ func (r *Recorder) run() {
 		case op := <-r.ch:
 			drainAvailable(op)
 			flushBatch()
+		case manage := <-r.management:
+			manage()
 		case <-pruneTicker.C:
-			_, _ = r.st.prune(time.Now())
+			_, _ = r.st.prune(time.Now(), r.retention)
 		case <-r.stopCh:
 			// Drain remaining queued items before exit.
 			for {
@@ -479,7 +515,75 @@ func (r *Recorder) run() {
 
 // UpsertTrace enqueues creation or update of a trace header.
 func (r *Recorder) UpsertTrace(tr TraceSummary) {
+	r.upsertTrace(tr, false)
+}
+
+// Generation returns the current audit generation for binding newly accepted work.
+func (r *Recorder) Generation() int64 {
+	if r == nil {
+		return 0
+	}
+	return r.generation.Load()
+}
+
+// ResolveHistory enqueues association with the retained primary trace, or creates
+// the supplied fallback when history predates its audit evidence. The returned
+// reference is private to the recorder and can be used without SQLite reads.
+func (r *Recorder) ResolveHistory(generation int64, fallback TraceSummary) string {
+	ref := r.HistoryRef(generation, fallback.HistoryID)
+	if ref == "" {
+		return ""
+	}
+	fallback.Generation = generation
+	fallback.TraceID = NewID("trc_")
+	r.upsertTrace(fallback, true)
+	return ref
+}
+
+// HistoryRef returns a generation-qualified reference to a retained primary trace.
+// Operations addressed to a missing trace do not create a replacement.
+func (r *Recorder) HistoryRef(generation int64, historyID string) string {
+	return r.traceRef(generation, historyID, "@history:")
+}
+
+// TraceRef ties operations on a known trace ID to the generation that accepted it.
+func (r *Recorder) TraceRef(generation int64, traceID string) string {
+	return r.traceRef(generation, traceID, "@trace:")
+}
+
+func (r *Recorder) traceRef(generation int64, id, prefix string) string {
+	id = SanitizeToken(id, MaxIDBytes)
+	if generation == 0 || generation != r.Generation() || id == "" {
+		return ""
+	}
+	return prefix + strconv.FormatInt(generation, 10) + ":" + id
+}
+
+func parseTraceRef(ref string) (int64, string, string) {
+	prefix, rest, ok := strings.Cut(ref, ":")
+	if !ok || prefix != "@history" && prefix != "@trace" {
+		return 0, "", ""
+	}
+	gen, id, _ := strings.Cut(rest, ":")
+	n, _ := strconv.ParseInt(gen, 10, 64)
+	return n, id, prefix
+}
+
+func sanitizeTraceRef(ref string) string {
+	if generation, id, prefix := parseTraceRef(ref); generation > 0 && id != "" {
+		return prefix + ":" + strconv.FormatInt(generation, 10) + ":" + SanitizeToken(id, MaxIDBytes)
+	}
+	return SanitizeToken(ref, MaxIDBytes)
+}
+
+func (r *Recorder) upsertTrace(tr TraceSummary, ensureHistory bool) {
 	if r == nil || tr.TraceID == "" {
+		return
+	}
+	if tr.Generation == 0 {
+		tr.Generation = r.Generation()
+	}
+	if tr.Generation != r.Generation() {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
@@ -496,11 +600,11 @@ func (r *Recorder) UpsertTrace(tr TraceSummary) {
 	tr.Origin = NormalizeOrigin(tr.Origin)
 	tr.EntryType = SanitizeToken(tr.EntryType, 32)
 	tr.HistoryID = SanitizeToken(tr.HistoryID, MaxIDBytes)
-	tr.ParentTraceID = SanitizeToken(tr.ParentTraceID, MaxIDBytes)
-	tr.RequestID = SanitizeToken(tr.RequestID, MaxRequestIDBytes)
-	tr.SourceAppID = SanitizeToken(tr.SourceAppID, MaxSourceAppIDBytes)
-	tr.SourceAppName = SanitizeToken(tr.SourceAppName, MaxSourceAppNameBytes)
-	tr.SourceAppPlatform = SanitizeToken(tr.SourceAppPlatform, 32)
+	tr.ParentTraceID = sanitizeTraceRef(tr.ParentTraceID)
+	tr.RequestID = ""
+	tr.SourceAppID = sourceAppID(tr.SourceAppID)
+	tr.SourceAppName = ""
+	tr.SourceAppPlatform = sanitizeEnum(tr.SourceAppPlatform, "darwin", "macos", "windows", "linux", "android", "ios")
 	tr.OSMarker = NormalizeOSMarker(tr.OSMarker)
 	tr.ContentType = sanitizeOptionalContentType(tr.ContentType)
 	if tr.PrimaryReason != "" {
@@ -512,25 +616,7 @@ func (r *Recorder) UpsertTrace(tr TraceSummary) {
 	if tr.Impact == "" {
 		tr.Impact = ImpactLocalOnly
 	}
-	if tr.HistoryID != "" {
-		r.cacheHistoryTrace(tr.HistoryID, tr.TraceID)
-	}
-	r.enqueue(writeOp{kind: opUpsertTrace, trace: tr})
-}
-
-func (r *Recorder) cacheHistoryTrace(historyID, traceID string) {
-	if historyID == "" || traceID == "" {
-		return
-	}
-	r.stateMu.Lock()
-	defer r.stateMu.Unlock()
-	if _, exists := r.historyToTrace[historyID]; exists {
-		return
-	}
-	if len(r.historyToTrace) >= 4096 {
-		clear(r.historyToTrace)
-	}
-	r.historyToTrace[historyID] = traceID
+	r.enqueue(writeOp{kind: opUpsertTrace, generation: tr.Generation, trace: tr, ensureHistory: ensureHistory})
 }
 
 // UpdateTrace enqueues a partial update to an existing trace header.
@@ -538,12 +624,13 @@ func (r *Recorder) UpdateTrace(traceID string, fn func(*TraceUpdate)) {
 	if r == nil || traceID == "" || fn == nil {
 		return
 	}
+	generation := r.Generation()
 	var pub TraceUpdate
 	fn(&pub)
 	u := traceUpdate{
-		TraceID:         SanitizeToken(traceID, MaxIDBytes),
+		TraceID:         sanitizeTraceRef(traceID),
 		HistoryID:       SanitizeToken(pub.HistoryID, MaxIDBytes),
-		ParentTraceID:   SanitizeToken(pub.ParentTraceID, MaxIDBytes),
+		ParentTraceID:   sanitizeTraceRef(pub.ParentTraceID),
 		Impact:          pub.Impact,
 		Incomplete:      pub.Incomplete,
 		StageCapture:    pub.StageCapture,
@@ -563,10 +650,7 @@ func (r *Recorder) UpdateTrace(traceID string, fn func(*TraceUpdate)) {
 	if u.UpdatedMs == 0 {
 		u.UpdatedMs = time.Now().UnixMilli()
 	}
-	if u.HistoryID != "" {
-		r.cacheHistoryTrace(u.HistoryID, u.TraceID)
-	}
-	r.enqueue(writeOp{kind: opUpdateTrace, traceUpdate: u})
+	r.enqueue(writeOp{kind: opUpdateTrace, generation: generation, traceUpdate: u})
 }
 
 // TraceUpdate carries fields to merge onto an existing trace header.
@@ -602,7 +686,7 @@ func (r *Recorder) AppendStep(traceID string, st StepRecord) {
 	r.enqueue(writeOp{
 		kind: opAppendStep,
 		step: stepInput{
-			TraceID:     SanitizeToken(traceID, MaxIDBytes),
+			TraceID:     sanitizeTraceRef(traceID),
 			Stage:       st.Stage,
 			Type:        st.Type,
 			Status:      st.Status,
@@ -634,8 +718,7 @@ func (r *Recorder) UpsertAttempt(traceID string, a AttemptRecord) {
 		kind: opUpsertAttempt,
 		attempt: attemptInput{
 			AttemptID:   SanitizeToken(a.AttemptID, MaxIDBytes),
-			TraceID:     SanitizeToken(traceID, MaxIDBytes),
-			RequestID:   SanitizeToken(a.RequestID, MaxRequestIDBytes),
+			TraceID:     sanitizeTraceRef(traceID),
 			OperationID: SanitizeToken(a.OperationID, MaxIDBytes),
 			Trigger:     sanitizeEnum(a.Trigger, "auto", "explicit", "retry", "restore", "history_send"),
 			Disposition: SanitizeToken(a.Disposition, 32),
@@ -668,7 +751,7 @@ func (r *Recorder) UpsertTarget(traceID, attemptID string, tg TargetRecord) {
 		kind: opUpsertTarget,
 		target: targetInput{
 			AttemptID:    SanitizeToken(attemptID, MaxIDBytes),
-			TraceID:      SanitizeToken(traceID, MaxIDBytes),
+			TraceID:      sanitizeTraceRef(traceID),
 			TargetID:     SanitizeToken(tg.TargetID, MaxIDBytes),
 			TargetKind:   kind,
 			BackendID:    SanitizeToken(tg.BackendID, MaxIDBytes),
@@ -687,15 +770,10 @@ func (r *Recorder) FindTraceByHistoryID(ctx context.Context, historyID string) (
 	if r == nil || historyID == "" {
 		return "", false
 	}
-	r.stateMu.Lock()
-	if tid, ok := r.historyToTrace[historyID]; ok {
-		r.stateMu.Unlock()
-		return tid, true
-	}
-	r.stateMu.Unlock()
+	generation := r.Generation()
 	tid, ok := r.st.findTraceByHistoryID(ctx, historyID)
-	if ok {
-		r.cacheHistoryTrace(historyID, tid)
+	if generation != r.Generation() {
+		return "", false
 	}
 	return tid, ok
 }
@@ -709,6 +787,7 @@ func (r *Recorder) Availability(ctx context.Context) Availability {
 	degraded := r.degraded
 	dropped := r.droppedTotal
 	lastErr := r.lastErrorReason
+	retentionDays := int(r.retention / (24 * time.Hour))
 	var pendingGap *GapWindow
 	if r.pendingGap != nil {
 		g := *r.pendingGap
@@ -731,7 +810,7 @@ func (r *Recorder) Availability(ctx context.Context) Availability {
 		DroppedCount:    dropped,
 		QueueDepth:      len(r.ch),
 		QueueCapacity:   r.queueCap,
-		RetentionDays:   int(r.retention / (24 * time.Hour)),
+		RetentionDays:   retentionDays,
 		DiskBytes:       r.st.diskBytes(),
 		DiskLimitBytes:  r.maxDiskByte,
 		LastErrorReason: lastErr,
@@ -747,7 +826,7 @@ func (r *Recorder) ListTraces(ctx context.Context, q ListQuery) (ListResult, err
 			Availability: Availability{Status: "unavailable"},
 		}, nil
 	}
-	traces, next, err := r.st.listTraces(ctx, q)
+	traces, next, err := r.st.listTraces(ctx, r.st.readDB, q, 0)
 	if err != nil {
 		return ListResult{
 			Traces:       []TraceSummary{},
@@ -769,7 +848,16 @@ func (r *Recorder) GetTrace(ctx context.Context, traceID string) (TraceDetail, b
 	if r == nil || traceID == "" {
 		return TraceDetail{}, false, nil
 	}
-	return r.st.getTrace(ctx, traceID)
+	tx, err := r.st.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return TraceDetail{}, false, err
+	}
+	defer tx.Rollback()
+	detail, ok, err := r.st.getTrace(ctx, tx, traceID)
+	if err != nil || !ok {
+		return TraceDetail{}, false, err
+	}
+	return detail, true, tx.Commit()
 }
 
 // PruneNow triggers immediate retention and disk-cap pruning (primarily for tests).
@@ -777,5 +865,11 @@ func (r *Recorder) PruneNow(now time.Time) (int64, error) {
 	if r == nil {
 		return 0, nil
 	}
-	return r.st.prune(now)
+	var deleted int64
+	err := r.manage(context.Background(), func() error {
+		var err error
+		deleted, err = r.st.prune(now, r.retention)
+		return err
+	})
+	return deleted, err
 }

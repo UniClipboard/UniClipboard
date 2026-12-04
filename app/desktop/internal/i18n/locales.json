@@ -11303,6 +11303,318 @@
     "pt-BR": "Mantido por %d dias por padrão",
     "ru": "Хранится по умолчанию %d дн."
   },
+  "管理审计日志": {
+    "en": "Manage Audit Log",
+    "ja": "監査ログを管理",
+    "pt-BR": "Gerenciar registro de auditoria",
+    "ru": "Управление журналом аудита"
+  },
+  "导出审计日志": {
+    "en": "Export Audit Log",
+    "ja": "監査ログを書き出す",
+    "pt-BR": "Exportar registro de auditoria",
+    "ru": "Экспорт журнала аудита"
+  },
+  "导出审计日志…": {
+    "en": "Export Audit Log…",
+    "ja": "監査ログを書き出す…",
+    "pt-BR": "Exportar registro de auditoria…",
+    "ru": "Экспорт журнала аудита…"
+  },
+  "审计日志保留期…": {
+    "en": "Audit Log Retention…",
+    "ja": "監査ログの保存期間…",
+    "pt-BR": "Prazo de retenção do registro de auditoria…",
+    "ru": "Срок хранения журнала аудита…"
+  },
+  "审计日志保留期": {
+    "en": "Audit Log Retention",
+    "ja": "監査ログの保存期間",
+    "pt-BR": "Prazo de retenção do registro de auditoria",
+    "ru": "Срок хранения журнала аудита"
+  },
+  "清空审计日志…": {
+    "en": "Clear Audit Log…",
+    "ja": "監査ログを消去…",
+    "pt-BR": "Limpar registro de auditoria…",
+    "ru": "Очистить журнал аудита…"
+  },
+  "清空审计日志？": {
+    "en": "Clear the Audit Log?",
+    "ja": "監査ログを消去しますか？",
+    "pt-BR": "Limpar o registro de auditoria?",
+    "ru": "Очистить журнал аудита?"
+  },
+  "此操作将删除本机审计记录并保留一条清空回执。此操作无法撤销。": {
+    "en": "This deletes the audit records on this device and keeps a record of the clear operation. You can’t undo this action.",
+    "ja": "このデバイスの監査記録を削除し、消去操作の記録を1件残します。この操作は取り消せません。",
+    "pt-BR": "Isso exclui os registros de auditoria deste dispositivo e preserva um registro da limpeza. Esta ação não pode ser desfeita.",
+    "ru": "Записи аудита на этом устройстве будут удалены. В журнале останется запись об очистке. Отменить это действие нельзя."
+  },
+  "选择保存位置…": {
+    "en": "Choose Save Location…",
+    "ja": "保存先を選択…",
+    "pt-BR": "Escolher local para salvar…",
+    "ru": "Выбрать папку для сохранения…"
+  },
+  "当前筛选结果": {
+    "en": "Current filter results",
+    "ja": "現在の絞り込み結果",
+    "pt-BR": "Resultados do filtro atual",
+    "ru": "Результаты текущего фильтра"
+  },
+  "当前追踪": {
+    "en": "Selected trace",
+    "ja": "選択中のトレース",
+    "pt-BR": "Registro selecionado",
+    "ru": "Выбранная запись"
+  },
+  "导出范围": {
+    "en": "Export scope",
+    "ja": "書き出す範囲",
+    "pt-BR": "Registros a exportar",
+    "ru": "Записи для экспорта"
+  },
+  "文件格式": {
+    "en": "File format",
+    "ja": "ファイル形式",
+    "pt-BR": "Formato de arquivo",
+    "ru": "Формат файла"
+  },
+  "超过保留期的审计记录会被删除。": {
+    "en": "Audit records older than the retention period are deleted.",
+    "ja": "保存期間を過ぎた監査記録は削除されます。",
+    "pt-BR": "Os registros de auditoria são excluídos após o prazo de retenção.",
+    "ru": "По истечении срока хранения записи аудита удаляются."
+  },
+  "无法导出审计日志。请重试。": {
+    "en": "Couldn’t export the audit log. Try again.",
+    "ja": "監査ログを書き出せませんでした。もう一度お試しください。",
+    "pt-BR": "Não foi possível exportar o registro de auditoria. Tente novamente.",
+    "ru": "Не удалось экспортировать журнал аудита. Повторите попытку."
+  },
+  "已导出审计日志": {
+    "en": "Audit log exported",
+    "ja": "監査ログを書き出しました",
+    "pt-BR": "Registro de auditoria exportado",
+    "ru": "Журнал аудита экспортирован"
+  },
+  "无法保存审计日志保留期。请重试。": {
+    "en": "Couldn’t save the audit log retention period. Try again.",
+    "ja": "監査ログの保存期間を保存できませんでした。もう一度お試しください。",
+    "pt-BR": "Não foi possível salvar o prazo de retenção do registro de auditoria. Tente novamente.",
+    "ru": "Не удалось сохранить срок хранения журнала аудита. Повторите попытку."
+  },
+  "已清空审计日志": {
+    "en": "Audit log cleared",
+    "ja": "監査ログを消去しました",
+    "pt-BR": "Registro de auditoria limpo",
+    "ru": "Журнал аудита очищен"
+  },
+  "无法清空审计日志。请重试。": {
+    "en": "Couldn’t clear the audit log. Try again.",
+    "ja": "監査ログを消去できませんでした。もう一度お試しください。",
+    "pt-BR": "Não foi possível limpar o registro de auditoria. Tente novamente.",
+    "ru": "Не удалось очистить журнал аудита. Повторите попытку."
+  },
+  "保留 %d 天": {
+    "en": "Retained for %d days",
+    "ja": "保存期間：%d日間",
+    "pt-BR": "Retenção de %d dias",
+    "ru": "Срок хранения в днях — %d"
+  },
+  "追踪详情不可用。": {
+    "en": "Trace details are unavailable.",
+    "ja": "トレース詳細を表示できません。",
+    "pt-BR": "Os detalhes do registro estão indisponíveis.",
+    "ru": "Подробности записи недоступны."
+  },
+  "返回原追踪": {
+    "en": "Back to original trace",
+    "ja": "元のトレースに戻る",
+    "pt-BR": "Voltar ao registro original",
+    "ru": "К исходной записи"
+  },
+  "原始历史条目不可用。": {
+    "en": "The original history item is unavailable.",
+    "ja": "元の履歴項目を利用できません。",
+    "pt-BR": "O item original do histórico está indisponível.",
+    "ru": "Исходный элемент истории недоступен."
+  },
+  "来源追踪 %s": {
+    "en": "Source trace %s",
+    "ja": "元のトレース %s",
+    "pt-BR": "Registro de origem %s",
+    "ru": "Исходная запись %s"
+  },
+  "来源追踪 %s 已不可用": {
+    "en": "Source trace %s is unavailable",
+    "ja": "元のトレース %s を利用できません",
+    "pt-BR": "O registro de origem %s está indisponível",
+    "ru": "Исходная запись %s недоступна"
+  },
+  "结果追踪 %s": {
+    "en": "Result trace %s",
+    "ja": "結果のトレース %s",
+    "pt-BR": "Registro do resultado %s",
+    "ru": "Запись результата %s"
+  },
+  "已确认外部效应": {
+    "en": "External effect confirmed",
+    "ja": "外部への作用を確認済み",
+    "pt-BR": "Efeito externo confirmado",
+    "ru": "Внешний эффект подтверждён"
+  },
+  "外部效应未知": {
+    "en": "External effect unknown",
+    "ja": "外部への作用は不明",
+    "pt-BR": "Efeito externo desconhecido",
+    "ru": "Внешний эффект неизвестен"
+  },
+  "清理了 %d 条历史记录": {
+    "en": "History records removed — %d",
+    "ja": "削除した履歴項目：%d件",
+    "pt-BR": "Itens do histórico removidos — %d",
+    "ru": "Удалено записей из истории — %d"
+  },
+  "系统事件": {
+    "en": "System event",
+    "ja": "システムイベント",
+    "pt-BR": "Evento do sistema",
+    "ru": "Системное событие"
+  },
+  "关联历史已过期": {
+    "en": "Related history item expired",
+    "ja": "関連する履歴項目の期限切れ",
+    "pt-BR": "Item vinculado do histórico expirado",
+    "ru": "Срок хранения связанного элемента истории истёк"
+  },
+  "请求写入本机剪贴板": {
+    "en": "Local clipboard write requested",
+    "ja": "このデバイスのクリップボードへの書き込みを要求",
+    "pt-BR": "Gravação na área de transferência local solicitada",
+    "ru": "Запрошена запись в локальный буфер обмена"
+  },
+  "已写入本机剪贴板": {
+    "en": "Written to the local clipboard",
+    "ja": "このデバイスのクリップボードに書き込み済み",
+    "pt-BR": "Gravado na área de transferência local",
+    "ru": "Записано в локальный буфер обмена"
+  },
+  "本机剪贴板写入失败": {
+    "en": "Local clipboard write failed",
+    "ja": "このデバイスのクリップボードへの書き込みに失敗",
+    "pt-BR": "Falha ao gravar na área de transferência local",
+    "ru": "Не удалось записать в локальный буфер обмена"
+  },
+  "本机剪贴板写入已推迟": {
+    "en": "Local clipboard write deferred",
+    "ja": "このデバイスのクリップボードへの書き込みを保留",
+    "pt-BR": "Gravação na área de transferência local adiada",
+    "ru": "Запись в локальный буфер обмена отложена"
+  },
+  "写入本机剪贴板的请求已失效": {
+    "en": "Local clipboard write request invalidated",
+    "ja": "このデバイスのクリップボードへの書き込み要求は無効",
+    "pt-BR": "Solicitação de gravação na área de transferência local invalidada",
+    "ru": "Запрос на запись в локальный буфер обмена недействителен"
+  },
+  "已调用操作": {
+    "en": "Action invoked",
+    "ja": "アクションを呼び出し済み",
+    "pt-BR": "Ação iniciada",
+    "ru": "Действие запущено"
+  },
+  "操作结果": {
+    "en": "Action result",
+    "ja": "アクションの結果",
+    "pt-BR": "Resultado da ação",
+    "ru": "Результат действия"
+  },
+  "已清理历史记录": {
+    "en": "History cleaned up",
+    "ja": "履歴を整理しました",
+    "pt-BR": "Histórico limpo",
+    "ru": "Выполнена очистка истории"
+  },
+  "已信任设备": {
+    "en": "Device trusted",
+    "ja": "デバイスを信頼済み",
+    "pt-BR": "Dispositivo confiável",
+    "ru": "Устройство отмечено как доверенное"
+  },
+  "已批准设备": {
+    "en": "Device approved",
+    "ja": "デバイスを承認済み",
+    "pt-BR": "Dispositivo aprovado",
+    "ru": "Устройство одобрено"
+  },
+  "已撤销设备信任": {
+    "en": "Device trust revoked",
+    "ja": "デバイスへの信頼を取り消し済み",
+    "pt-BR": "Confiança no dispositivo revogada",
+    "ru": "Доверие к устройству отозвано"
+  },
+  "已授权设备关联": {
+    "en": "Device connection authorized",
+    "ja": "デバイスの関連付けを許可済み",
+    "pt-BR": "Vínculo do dispositivo autorizado",
+    "ru": "Связь с устройством разрешена"
+  },
+  "已更新设备关联": {
+    "en": "Device connection updated",
+    "ja": "デバイスの関連付けを更新済み",
+    "pt-BR": "Vínculo do dispositivo atualizado",
+    "ru": "Связь с устройством обновлена"
+  },
+  "已移除设备关联": {
+    "en": "Device connection removed",
+    "ja": "デバイスの関連付けを解除済み",
+    "pt-BR": "Vínculo do dispositivo removido",
+    "ru": "Связь с устройством удалена"
+  },
+  "已添加渠道": {
+    "en": "Channel added",
+    "ja": "チャネルを追加済み",
+    "pt-BR": "Canal adicionado",
+    "ru": "Канал добавлен"
+  },
+  "已更新渠道": {
+    "en": "Channel updated",
+    "ja": "チャネルを更新済み",
+    "pt-BR": "Canal atualizado",
+    "ru": "Канал обновлён"
+  },
+  "已启用渠道": {
+    "en": "Channel enabled",
+    "ja": "チャネルを有効化済み",
+    "pt-BR": "Canal ativado",
+    "ru": "Канал включён"
+  },
+  "已停用渠道": {
+    "en": "Channel disabled",
+    "ja": "チャネルを無効化済み",
+    "pt-BR": "Canal desativado",
+    "ru": "Канал отключён"
+  },
+  "已启用渠道的自动写入": {
+    "en": "Automatic clipboard writes enabled for the channel",
+    "ja": "チャネルからクリップボードへの自動書き込みを有効化済み",
+    "pt-BR": "Gravação automática na área de transferência ativada para este canal",
+    "ru": "Для канала включена автоматическая запись в буфер обмена"
+  },
+  "已停用渠道的自动写入": {
+    "en": "Automatic clipboard writes disabled for the channel",
+    "ja": "チャネルからクリップボードへの自動書き込みを無効化済み",
+    "pt-BR": "Gravação automática na área de transferência desativada para este canal",
+    "ru": "Для канала отключена автоматическая запись в буфер обмена"
+  },
+  "已移除渠道": {
+    "en": "Channel removed",
+    "ja": "チャネルを削除済み",
+    "pt-BR": "Canal removido",
+    "ru": "Канал удалён"
+  },
   "结构化字段": {
     "en": "Structured fields",
     "ja": "構造化フィールド",

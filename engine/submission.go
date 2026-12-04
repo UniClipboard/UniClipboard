@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -16,6 +17,7 @@ type submissionEntry struct {
 	stage    string
 	cancel   context.CancelFunc
 	started  time.Time
+	auditGen int64
 	hash     [sha256.Size]byte
 	done     chan struct{}
 	item     ItemID
@@ -171,7 +173,7 @@ func (e *Engine) startSubmissionLocked(req SubmitRequest) (*submissionEntry, *Er
 		}
 		delete(e.submissions, oldest)
 	}
-	entry := &submissionEntry{started: now, hash: hash, item: ItemID(e.newID()), done: make(chan struct{})}
+	entry := &submissionEntry{started: now, auditGen: e.auditGeneration(), hash: hash, item: ItemID(e.newID()), done: make(chan struct{})}
 	if e.submissions == nil {
 		e.submissions = make(map[RequestID]*submissionEntry)
 	}
@@ -218,6 +220,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	var rootEnd func(TraceSpanFinish)
 	var actionCategory string
+	actionEvidence := actionAudit{generation: entry.auditGen, started: entry.started}
 	var failure *Error
 	switch {
 	case req.action != nil:
@@ -227,7 +230,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		}
 		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})
 		origin = pipelineOrigin{kind: "action", pluginID: string(req.action.act.plugin.id)}
-		c, failure = req.action.produce(ctx, e)
+		c, failure = req.action.produce(ctx, e, &actionEvidence)
 	case req.Origin == OriginClipboard:
 		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.observe", ContentKind: commitKind})
 	}
@@ -243,7 +246,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	var traceID, attemptID string
 	if failure == nil {
-		traceID, attemptID = e.auditStartSubmission(req, c)
+		traceID, attemptID = e.auditStartSubmission(entry.auditGen, req, c)
 	}
 	if failure == nil && directoryReference(c) {
 		e.mu.Lock()
@@ -278,6 +281,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	var syncErr *Error
 	historyID := req.history
 	gateHeld := false
+	var committedActionTrace string
 	if failure == nil {
 		e.commitGate.RLock()
 		gateHeld = true
@@ -289,10 +293,19 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	if failure == nil {
 		if processed.policy.Persist {
 			// A record that cannot be stored means the commit failed: nothing is sent.
-			historyID, failure = e.persistHistory(ctx, processed, nil)
+			historyID, failure = e.persistHistory(ctx, processed, nil, entry.auditGen)
 		}
 		if req.history == "" {
 			e.auditRecordCommit(traceID, historyID, processed.policy.Persist, failure, guardReason)
+		}
+		if failure == nil && processed.policy.Persist {
+			e.enqueueCommitEnrichment(entry.auditGen, string(historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
+		}
+		if req.action != nil && failure == nil && historyID != "" && traceID != "" {
+			committedActionTrace = traceID
+			e.audit.UpdateTrace(traceID, func(update *audit.TraceUpdate) {
+				update.ParentTraceID = actionEvidence.sourceTrace
+			})
 		}
 		if failure == nil {
 			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed, traceID, attemptID)
@@ -301,6 +314,14 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 			}
 		}
 		e.cs.unref(processed.c)
+	}
+	if req.action != nil {
+		actionFailure := failure
+		if historyID != "" {
+			// History commit establishes the local Action result independently of sync.
+			actionFailure = nil
+		}
+		actionEvidence.finish(e, req.action, committedActionTrace, actionFailure)
 	}
 	if historyID != "" && failure == nil {
 		e.linkHistory(historyID, id, results)

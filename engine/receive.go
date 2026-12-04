@@ -27,11 +27,13 @@ func (e *Engine) recvDir() string { return filepath.Join(e.opts.InboxDir, recvDi
 // receipt is an entry of the received list; it holds a reference on its content.
 type receipt struct {
 	ReceivedContent
-	c        *contentObj
-	backend  PluginID        // the backend it came through; its policy decides what can be applied
-	traceCtx context.Context // optional local trace parent from unic.sync.receive
-	expires  time.Time
-	locked   bool // being applied: must not be evicted (set by the apply flow)
+	c            *contentObj
+	backend      PluginID        // the backend it came through; its policy decides what can be applied
+	traceCtx     context.Context // optional local trace parent from unic.sync.receive
+	expires      time.Time
+	locked       bool // being applied: must not be evicted (set by the apply flow)
+	auditGen     int64
+	auditTraceID string
 }
 
 // receiveRequest is what a backend tells Engine about an incoming clip before
@@ -99,6 +101,7 @@ type receiveTicket struct {
 	cacheReserved     int64
 	backendPolicy     BackendSyncPolicy
 	admittedPolicy    BackendSyncPolicy
+	auditGen          int64
 }
 
 func (e *Engine) dedupRecord(k store.DedupKey) store.Dedup {
@@ -223,6 +226,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	id := hedgeIdentity{srcKey, req.transfer}
 	var shared *hedgeReceive
 	var release func()
+	var auditGen int64
 	if req.hedgeView != "" {
 		var claimed receiveResult
 		shared, release, claimed = e.claimHedge(id, req.hedgeView, req.hedgeRoute)
@@ -230,6 +234,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			return receiveAdmission{}, claimed
 		}
 		key = hedgeCommitKey(id, req.hedgeView)
+		auditGen = shared.auditGen
 	} else {
 		e.mu.Lock()
 		_, inflight := e.dedupInflight[key]
@@ -255,6 +260,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			return receiveAdmission{}, receiveAlreadyProcessed
 		}
 		e.dedupInflight[key] = struct{}{}
+		auditGen = e.auditGeneration()
 		e.mu.Unlock()
 		release = func() {
 			e.mu.Lock()
@@ -311,6 +317,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		cacheReserved:     cacheBytes,
 		backendPolicy:     backendPol,
 		admittedPolicy:    pol,
+		auditGen:          auditGen,
 	}
 	var once sync.Once
 	var committed receiveResult
@@ -579,17 +586,16 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	dedup := e.dedupRecord(t.key)
 	if processed.policy.Persist {
 		var perr *Error
-		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup); perr != nil {
+		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup, t.auditGen); perr != nil {
 			outcome, code = diagnosticOutcome(perr)
-			e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", false, perr)
+			e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", perr)
 			return // no half-published entry; the receive fails without a record
 		}
 	} else if err := e.st.PutDedup(dedup); err != nil {
 		return // the receive is not recorded as done, so it is not delivered either
 	}
-	e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, false, nil)
 	now := time.Now()
-	rc := &receipt{c: c, backend: t.backend, traceCtx: t.traceCtx, expires: now.Add(e.res.ReceivedTTL), ReceivedContent: ReceivedContent{
+	rc := &receipt{c: c, backend: t.backend, traceCtx: t.traceCtx, expires: now.Add(e.res.ReceivedTTL), auditGen: t.auditGen, ReceivedContent: ReceivedContent{
 		ReceiptID: ReceiptID(e.newID()), Content: desc, PeerID: peer, ChannelID: t.channel, AutoApply: autoApply, ReceivedAtMs: now.UnixMilli(),
 		ExpiresAtMs: now.Add(e.res.ReceivedTTL).UnixMilli(), ApplyState: ApplyAvailable, HistoryID: hid,
 	}}
@@ -605,8 +611,10 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		} else {
 			_ = e.st.DeleteDedup(t.key)
 		}
+		e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", newErr(CodePermissionDenied, "receive authorization changed"))
 		return
 	}
+	rc.auditTraceID = e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, nil)
 	e.cs.mu.Lock()
 	c.refs++ // Received has its own reference before processing ends
 	e.cs.mu.Unlock()
@@ -620,6 +628,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.rescheduleRecvLocked()
 	e.mu.Unlock()
 	if hid != "" {
+		e.enqueueCommitEnrichment(t.auditGen, string(hid), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
 		e.notifyObservers(plugin.EventCommitted, string(hid))
 	}
 	outcome, code = "succeeded", ""

@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -19,42 +21,10 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 	}
 
 	mux.Handle("GET /v1/audit/traces", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		qs := r.URL.Query()
-		q := engine.AuditListQuery{
-			Kind:        strings.TrimSpace(qs.Get("kind")),
-			TraceID:     strings.TrimSpace(qs.Get("trace_id")),
-			HistoryID:   strings.TrimSpace(qs.Get("history_id")),
-			Origin:      strings.TrimSpace(qs.Get("origin")),
-			ContentType: strings.TrimSpace(qs.Get("content_type")),
-			TargetID:    strings.TrimSpace(qs.Get("target")),
-			Impact:      strings.TrimSpace(qs.Get("impact")),
-			ReasonCode:  strings.TrimSpace(qs.Get("reason")),
-			Search:      strings.TrimSpace(qs.Get("q")),
-			Cursor:      strings.TrimSpace(qs.Get("cursor")),
-		}
-		if v := strings.TrimSpace(qs.Get("since_ms")); v != "" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n < 0 {
-				fail(w, 400, &api.Error{Message: "invalid since_ms", Reason: "invalid_argument"})
-				return
-			}
-			q.SinceMs = n
-		}
-		if v := strings.TrimSpace(qs.Get("until_ms")); v != "" {
-			n, err := strconv.ParseInt(v, 10, 64)
-			if err != nil || n < 0 {
-				fail(w, 400, &api.Error{Message: "invalid until_ms", Reason: "invalid_argument"})
-				return
-			}
-			q.UntilMs = n
-		}
-		if v := strings.TrimSpace(qs.Get("limit")); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n <= 0 {
-				fail(w, 400, &api.Error{Message: "invalid limit", Reason: "invalid_argument"})
-				return
-			}
-			q.Limit = n
+		q, err := auditQuery(r.URL.Query())
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
 		}
 
 		res, err := ab.ListAuditTraces(r.Context(), q)
@@ -108,4 +78,168 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 		}
 		reply(w, 200, map[string]string{"trace_id": tid})
 	}), 8))
+
+	if management, ok := b.(api.AuditManagementBackend); ok {
+		auditManagementRoutes(mux, management)
+	}
+}
+
+func auditQuery(qs url.Values) (engine.AuditListQuery, error) {
+	q := engine.AuditListQuery{
+		Kind:        strings.TrimSpace(qs.Get("kind")),
+		TraceID:     strings.TrimSpace(qs.Get("trace_id")),
+		HistoryID:   strings.TrimSpace(qs.Get("history_id")),
+		Origin:      strings.TrimSpace(qs.Get("origin")),
+		ContentType: strings.TrimSpace(qs.Get("content_type")),
+		TargetID:    strings.TrimSpace(qs.Get("target")),
+		Impact:      strings.TrimSpace(qs.Get("impact")),
+		ReasonCode:  strings.TrimSpace(qs.Get("reason")),
+		Search:      strings.TrimSpace(qs.Get("q")),
+		Cursor:      strings.TrimSpace(qs.Get("cursor")),
+	}
+	for _, field := range []struct {
+		name string
+		dest *int64
+	}{{"since_ms", &q.SinceMs}, {"until_ms", &q.UntilMs}} {
+		if v := strings.TrimSpace(qs.Get(field.name)); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n < 0 {
+				return q, &api.Error{Message: "invalid " + field.name, Reason: "invalid_argument"}
+			}
+			*field.dest = n
+		}
+	}
+	if v := strings.TrimSpace(qs.Get("limit")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n <= 0 {
+			return q, &api.Error{Message: "invalid limit", Reason: "invalid_argument"}
+		}
+		q.Limit = n
+	}
+	return q, nil
+}
+
+func auditManagementRoutes(mux *http.ServeMux, backend api.AuditManagementBackend) {
+	mux.Handle("POST /v1/audit/export", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Format string `json:"format"`
+		}
+		if !decodeAuditRequest(w, r, &request) {
+			return
+		}
+		values := r.URL.Query()
+		values.Del("cursor")
+		values.Del("limit")
+		q, err := auditQuery(values)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		var mime string
+		switch request.Format {
+		case "jsonl":
+			mime = "application/x-ndjson"
+		case "csv":
+			mime = "text/csv; charset=utf-8"
+		default:
+			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid audit export format", Reason: "invalid_argument"})
+			return
+		}
+		rc := http.NewResponseController(w)
+		_ = rc.SetWriteDeadline(time.Now().Add(30 * time.Second))
+		header := w.Header()
+		header.Set("Content-Type", mime)
+		header.Set("Content-Disposition", "attachment; filename=unic-audit."+request.Format)
+		header.Set("Cache-Control", "no-store")
+		header.Set("Trailer", api.AuditExportStatusTrailer)
+		writer := auditResponseWriter{w: w}
+		err = backend.ExportAudit(r.Context(), request.Format, q, &writer)
+		if err != nil && !writer.started {
+			header.Del("Trailer")
+			header.Del("Content-Disposition")
+			auditManagementFailure(w, err)
+			return
+		}
+		// Flush an empty JSONL export as a chunked response so its trailer is sent.
+		if !writer.started {
+			if err := rc.Flush(); err != nil {
+				return
+			}
+		}
+		status := "complete"
+		if err != nil {
+			status = api.ReasonOf(err)
+			if status == "" {
+				status = "unavailable"
+			}
+		}
+		header.Set(api.AuditExportStatusTrailer, status)
+	}), 2))
+
+	mux.Handle("POST /v1/audit/clear", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 || len(r.TransferEncoding) != 0 {
+			fail(w, http.StatusBadRequest, &api.Error{Message: "audit clear takes no request body", Reason: "invalid_argument"})
+			return
+		}
+		receipt, err := backend.ClearAudit(r.Context())
+		if err != nil {
+			auditManagementFailure(w, err)
+			return
+		}
+		reply(w, http.StatusOK, receipt)
+	}), 1))
+
+	mux.Handle("PUT /v1/audit/retention", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			Days int `json:"days"`
+		}
+		if !decodeAuditRequest(w, r, &request) {
+			return
+		}
+		if err := backend.SetAuditRetention(r.Context(), request.Days); err != nil {
+			auditManagementFailure(w, err)
+			return
+		}
+		reply(w, http.StatusOK, request)
+	}), 1))
+}
+
+func decodeAuditRequest(w http.ResponseWriter, r *http.Request, value any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(value); err != nil || !errors.Is(dec.Decode(new(any)), io.EOF) {
+		fail(w, http.StatusBadRequest, &api.Error{Message: "invalid audit request", Reason: "invalid_argument"})
+		return false
+	}
+	return true
+}
+
+func auditManagementFailure(w http.ResponseWriter, err error) {
+	status := http.StatusServiceUnavailable
+	switch api.ReasonOf(err) {
+	case "invalid_argument":
+		status = http.StatusBadRequest
+	case "conflict":
+		status = http.StatusConflict
+	case "limit_exceeded":
+		status = http.StatusRequestEntityTooLarge
+	case "timeout":
+		status = http.StatusGatewayTimeout
+	}
+	fail(w, status, err)
+}
+
+// Delay starting the response until export validation and its first read succeed.
+type auditResponseWriter struct {
+	w       http.ResponseWriter
+	started bool
+}
+
+func (w *auditResponseWriter) Write(p []byte) (int, error) {
+	w.started = true
+	n, err := w.w.Write(p)
+	if err == nil {
+		err = http.NewResponseController(w.w).Flush()
+	}
+	return n, err
 }

@@ -78,6 +78,7 @@ type AuditStepMeta struct {
 	TargetID         string   `json:"target_id,omitempty"`
 	TargetKind       string   `json:"target_kind,omitempty"`
 	BackendID        string   `json:"backend_id,omitempty"`
+	BindingID        string   `json:"binding_id,omitempty"`
 	Route            string   `json:"route,omitempty"`
 	RouteOutcome     string   `json:"route_outcome,omitempty"`
 	ReceiptStage     string   `json:"receipt_stage,omitempty"`
@@ -98,6 +99,7 @@ type AuditStepMeta struct {
 	ConfirmedCount   *int     `json:"confirmed_count,omitempty"`
 	RelayStoredCount *int     `json:"relay_stored_count,omitempty"`
 	FailedCount      *int     `json:"failed_count,omitempty"`
+	RemovedCount     *int     `json:"removed_count,omitempty"`
 }
 
 // AuditStep is one ordered step inside an AuditTraceDetail.
@@ -144,10 +146,11 @@ type AuditAttempt struct {
 
 // AuditTraceDetail is the full response of GetAuditTrace.
 type AuditTraceDetail struct {
-	Trace         AuditTraceSummary `json:"trace"`
-	Steps         []AuditStep       `json:"steps"`
-	Attempts      []AuditAttempt    `json:"attempts,omitempty"`
-	ChildTraceIDs []string          `json:"child_trace_ids,omitempty"`
+	ParentTraceAvailable bool              `json:"parent_trace_available"`
+	Trace                AuditTraceSummary `json:"trace"`
+	Steps                []AuditStep       `json:"steps"`
+	Attempts             []AuditAttempt    `json:"attempts,omitempty"`
+	ChildTraceIDs        []string          `json:"child_trace_ids,omitempty"`
 }
 
 // AuditGapWindow describes a known collection gap window.
@@ -264,21 +267,7 @@ func (e *Engine) ListAuditTraces(ctx context.Context, q AuditListQuery) (AuditLi
 			Availability: AuditAvailability{Status: "unavailable"},
 		}, nil
 	}
-	res, err := e.audit.ListTraces(ctx, audit.ListQuery{
-		SinceMs:     q.SinceMs,
-		UntilMs:     q.UntilMs,
-		Kind:        audit.TraceKind(q.Kind),
-		TraceID:     q.TraceID,
-		HistoryID:   q.HistoryID,
-		Origin:      q.Origin,
-		ContentType: q.ContentType,
-		TargetID:    q.TargetID,
-		Impact:      audit.Impact(q.Impact),
-		ReasonCode:  q.ReasonCode,
-		Search:      q.Search,
-		Cursor:      q.Cursor,
-		Limit:       q.Limit,
-	})
+	res, err := e.audit.ListTraces(ctx, toAuditListQuery(q))
 	if err != nil {
 		return AuditListResult{
 			Traces:       []AuditTraceSummary{},
@@ -358,8 +347,10 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 		appPlatform = rep.SourceApplication.Platform
 	}
 
+	generation := e.auditGeneration()
 	tid := audit.NewID("trc_")
 	e.audit.UpsertTrace(audit.TraceSummary{
+		Generation:        generation,
 		TraceID:           tid,
 		Kind:              audit.KindCopy,
 		Origin:            "host_block",
@@ -383,7 +374,8 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 			End:        audit.StageTerminated,
 		},
 	})
-	e.audit.AppendStep(tid, audit.StepRecord{
+	ref := e.audit.TraceRef(generation, tid)
+	e.audit.AppendStep(ref, audit.StepRecord{
 		Stage:      audit.StageCapture,
 		Type:       audit.StepCaptureBlocked,
 		Status:     audit.StepBlocked,
@@ -396,7 +388,7 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 			SourceAppName: appName,
 		},
 	})
-	e.audit.AppendStep(tid, audit.StepRecord{
+	e.audit.AppendStep(ref, audit.StepRecord{
 		Stage:      audit.StageEnd,
 		Type:       audit.StepEndTerminated,
 		Status:     audit.StepBlocked,
@@ -448,58 +440,24 @@ func auditContentSummary(c *contentObj) (contentType string, sizeBytes int64, it
 	return contentType, total, itemCount
 }
 
-func (e *Engine) auditStartSubmission(req SubmitRequest, c *contentObj) (traceID, attemptID string) {
-	if e.audit == nil {
+func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *contentObj) (traceID, attemptID string) {
+	if generation == 0 || generation != e.auditGeneration() {
 		return "", ""
 	}
 	nowMs := time.Now().UnixMilli()
 	attemptID = audit.NewID("att_")
-
-	// Sending an existing history item appends an attempt to its primary trace.
 	if req.history != "" {
-		if existing, ok := e.audit.FindTraceByHistoryID(context.Background(), string(req.history)); ok {
-			return existing, attemptID
-		}
-		// Legacy history without an earlier trace gets one with earlier stages unavailable.
-		ct, sz, cnt := auditContentSummary(c)
-		traceID = audit.NewID("trc_")
-		e.audit.UpsertTrace(audit.TraceSummary{
-			TraceID:     traceID,
-			Kind:        audit.KindCopy,
-			Origin:      "legacy_history",
-			EntryType:   "legacy",
-			HistoryID:   string(req.history),
-			ContentType: ct,
-			SizeBytes:   sz,
-			ItemCount:   cnt,
-			Impact:      audit.ImpactLocalOnly,
-			CreatedMs:   nowMs,
-			UpdatedMs:   nowMs,
-			Stages: audit.StageSummary{
-				Capture:    audit.StageUnavailable,
-				Processing: audit.StageUnavailable,
-				Commit:     audit.StageOK,
-				Sync:       audit.StageUnavailable,
-				Use:        audit.StageUnavailable,
-				End:        audit.StageActive,
-			},
-		})
-		return traceID, attemptID
+		return e.auditHistoryTrace(generation, req.history, c), attemptID
 	}
 
-	traceID = audit.NewID("trc_")
+	id := audit.NewID("trc_")
+	traceID = e.audit.TraceRef(generation, id)
 	origin := "explicit"
 	entryType := "commit"
-	var parentTraceID string
 	switch {
 	case req.action != nil:
 		origin = "action"
 		entryType = "action"
-		if req.action.source != "" {
-			if pid, ok := e.audit.FindTraceByHistoryID(context.Background(), string(req.action.source)); ok {
-				parentTraceID = pid
-			}
-		}
 	case req.Origin == OriginClipboard:
 		origin = "local_system"
 		entryType = "observe"
@@ -516,12 +474,11 @@ func (e *Engine) auditStartSubmission(req SubmitRequest, c *contentObj) (traceID
 		appPlatform = c.source.Platform
 	}
 	e.audit.UpsertTrace(audit.TraceSummary{
-		TraceID:           traceID,
+		TraceID:           id,
 		Kind:              audit.KindCopy,
 		Origin:            origin,
 		EntryType:         entryType,
-		ParentTraceID:     parentTraceID,
-		RequestID:         string(req.RequestID),
+		Generation:        generation,
 		SourceAppID:       appID,
 		SourceAppName:     appName,
 		SourceAppPlatform: appPlatform,
@@ -554,7 +511,6 @@ func (e *Engine) auditStartSubmission(req SubmitRequest, c *contentObj) (traceID
 			ContentType:   ct,
 			SizeBytes:     &szCopy,
 			ItemCount:     &cntCopy,
-			ParentTraceID: parentTraceID,
 		},
 	})
 	return traceID, attemptID
@@ -750,7 +706,6 @@ func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitReq
 	if attemptID != "" {
 		e.audit.UpsertAttempt(traceID, audit.AttemptRecord{
 			AttemptID:   attemptID,
-			RequestID:   string(req.RequestID),
 			Trigger:     trigger,
 			Disposition: string(disp),
 			ReasonCode:  rc,
@@ -792,7 +747,6 @@ func (e *Engine) auditRecordOpRegistered(traceID, attemptID string, req SubmitRe
 	trigger := auditTriggerForRequest(req)
 	e.audit.UpsertAttempt(traceID, audit.AttemptRecord{
 		AttemptID:   attemptID,
-		RequestID:   string(req.RequestID),
 		OperationID: string(opID),
 		Trigger:     trigger,
 		Disposition: string(SyncQueued),
@@ -800,13 +754,13 @@ func (e *Engine) auditRecordOpRegistered(traceID, attemptID string, req SubmitRe
 		InFlight:    true,
 	})
 	for _, k := range targets {
-		tk := "device"
-		if k.kind == TargetGroup {
-			tk = "channel"
+		id, kind := auditTargetIdentity(k)
+		if id == "" {
+			continue
 		}
 		e.audit.UpsertTarget(traceID, attemptID, audit.TargetRecord{
-			TargetID:   k.id,
-			TargetKind: tk,
+			TargetID:   id,
+			TargetKind: kind,
 			BackendID:  string(k.backend),
 			Status:     "queued",
 			UpdatedMs:  nowMs,
@@ -833,17 +787,27 @@ func (e *Engine) auditRecordOpRegistered(traceID, attemptID string, req SubmitRe
 	})
 }
 
+func auditTargetIdentity(k targetKey) (id, kind string) {
+	switch {
+	case k.kind == TargetRepository:
+		return "", "repository"
+	case k.providerOwnedID:
+		return "", "provider"
+	case k.kind == TargetGroup:
+		return k.id, "channel"
+	default:
+		return k.id, "device"
+	}
+}
+
 func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, route TransportRoute) {
 	if e.audit == nil || traceID == "" || attemptID == "" || route == "" {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
-	tk := "device"
-	if k.kind == TargetGroup {
-		tk = "channel"
-	}
+	id, tk := auditTargetIdentity(k)
 	tg := audit.TargetRecord{
-		TargetID:   k.id,
+		TargetID:   id,
 		TargetKind: tk,
 		BackendID:  string(k.backend),
 		Status:     "sending",
@@ -871,10 +835,10 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 		Status:     audit.StepInFlight,
 		AtMs:       nowMs,
 		DurationMs: 0,
-		ActorID:    k.id,
+		ActorID:    id,
 		AttemptID:  attemptID,
 		Meta: &audit.StepMeta{
-			TargetID:     k.id,
+			TargetID:     id,
 			TargetKind:   tk,
 			BackendID:    string(k.backend),
 			Route:        routeName,
@@ -888,12 +852,12 @@ func (e *Engine) auditRecordTargetProgress(traceID, attemptID string, k targetKe
 		return
 	}
 	nowMs := time.Now().UnixMilli()
-	tk := "device"
-	if k.kind == TargetGroup {
-		tk = "channel"
+	id, tk := auditTargetIdentity(k)
+	if id == "" {
+		return
 	}
 	tg := audit.TargetRecord{
-		TargetID:     k.id,
+		TargetID:     id,
 		TargetKind:   tk,
 		BackendID:    string(k.backend),
 		Status:       "sending",
@@ -925,19 +889,12 @@ func (e *Engine) auditRecordTargetProgress(traceID, attemptID string, k targetKe
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 }
 
-func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID OperationID, t TargetStatus) {
+func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID OperationID, k targetKey, t TargetStatus) {
 	if e.audit == nil || traceID == "" || attemptID == "" {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
-	tk := "device"
-	if t.TargetKind == TargetGroup {
-		tk = "channel"
-	}
-	targetID := t.TargetID
-	if targetID == "" {
-		targetID = string(t.PeerID)
-	}
+	targetID, tk := auditTargetIdentity(k)
 	rs := mapReceiptStage(t.ReceiptStage)
 	status := "sent"
 	stepStatus := audit.StepOK
@@ -995,7 +952,9 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 			tg.RelayOutcome = audit.RouteCancelled
 		}
 	} else {
-		if t.TargetKind == TargetGroup {
+		if targetID == "" {
+			routeName = ""
+		} else if t.TargetKind == TargetGroup {
 			routeName = "channel"
 		}
 		switch {
@@ -1106,9 +1065,9 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 	})
 }
 
-func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []auditProcessorRecord, policy pipelinePolicy, historyID HistoryID, dedup bool, failure *Error) {
-	if e.audit == nil {
-		return
+func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []auditProcessorRecord, policy pipelinePolicy, historyID HistoryID, failure *Error) string {
+	if t.auditGen == 0 || t.auditGen != e.auditGeneration() {
+		return ""
 	}
 	nowMs := time.Now().UnixMilli()
 	origin := "remote"
@@ -1127,9 +1086,11 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		appName = t.sourceApplication.Name
 		appPlatform = t.sourceApplication.Platform
 	}
-	traceID := audit.NewID("trc_")
+	id := audit.NewID("trc_")
+	traceID := e.audit.TraceRef(t.auditGen, id)
 	e.audit.UpsertTrace(audit.TraceSummary{
-		TraceID:           traceID,
+		Generation:        t.auditGen,
+		TraceID:           id,
 		Kind:              audit.KindCopy,
 		Origin:            origin,
 		EntryType:         entryType,
@@ -1173,23 +1134,17 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		},
 	})
 	reason := e.auditRecordProcessing(traceID, procRecs, policy)
-	if dedup {
-		d := true
+	if failure == nil && !policy.Persist {
 		e.audit.AppendStep(traceID, audit.StepRecord{
 			Stage:      audit.StageCommit,
-			Type:       audit.StepCommitDedup,
-			Status:     audit.StepOK,
-			AtMs:       nowMs,
-			DurationMs: 0,
-			ReasonCode: audit.ReasonDeduplicated,
-			Meta:       &audit.StepMeta{Deduplicated: &d},
+			Type:       audit.StepCommitSkipped,
+			Status:     audit.StepSkipped,
+			ReasonCode: audit.ReasonNotPersisted,
 		})
 		e.audit.UpdateTrace(traceID, func(u *audit.TraceUpdate) {
-			u.StageCommit = audit.StageDedup
-			u.Impact = audit.ImpactReceived
-			u.UpdatedMs = nowMs
+			u.StageCommit = audit.StageSkipped
 		})
-		return
+		return traceID
 	}
 	e.auditRecordCommit(traceID, historyID, policy.Persist, failure, reason)
 	if failure == nil && policy.Persist {
@@ -1198,14 +1153,12 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 			u.UpdatedMs = nowMs
 		})
 	}
+	return traceID
 }
 
-func (e *Engine) auditRecordEnrichment(historyID HistoryID, pluginID PluginID, durationMs int64, err error) {
-	if e.audit == nil || historyID == "" {
-		return
-	}
-	traceID, ok := e.audit.FindTraceByHistoryID(context.Background(), string(historyID))
-	if !ok {
+func (e *Engine) auditRecordEnrichment(generation int64, historyID HistoryID, pluginID PluginID, durationMs int64, err error) {
+	traceID := e.audit.HistoryRef(generation, string(historyID))
+	if traceID == "" {
 		return
 	}
 	nowMs := time.Now().UnixMilli()
@@ -1224,28 +1177,6 @@ func (e *Engine) auditRecordEnrichment(historyID HistoryID, pluginID PluginID, d
 		st.ReasonCode = audit.ReasonPluginError
 	}
 	e.audit.AppendStep(traceID, st)
-}
-
-func (e *Engine) auditRecordHistoryDeleted(historyID HistoryID) {
-	if e.audit == nil || historyID == "" {
-		return
-	}
-	traceID, ok := e.audit.FindTraceByHistoryID(context.Background(), string(historyID))
-	if !ok {
-		return
-	}
-	nowMs := time.Now().UnixMilli()
-	e.audit.AppendStep(traceID, audit.StepRecord{
-		Stage:      audit.StageEnd,
-		Type:       audit.StepEndHistoryDeleted,
-		Status:     audit.StepOK,
-		AtMs:       nowMs,
-		DurationMs: 0,
-	})
-	e.audit.UpdateTrace(traceID, func(u *audit.TraceUpdate) {
-		u.StageEnd = audit.StageDeleted
-		u.UpdatedMs = nowMs
-	})
 }
 
 func auditTriggerForRequest(req SubmitRequest) string {
@@ -1387,10 +1318,11 @@ func toPublicTraceDetail(d audit.TraceDetail) AuditTraceDetail {
 		}
 	}
 	return AuditTraceDetail{
-		Trace:         toPublicTraceSummary(d.Trace),
-		Steps:         steps,
-		Attempts:      attempts,
-		ChildTraceIDs: d.ChildTraceIDs,
+		ParentTraceAvailable: d.ParentTraceAvailable,
+		Trace:                toPublicTraceSummary(d.Trace),
+		Steps:                steps,
+		Attempts:             attempts,
+		ChildTraceIDs:        d.ChildTraceIDs,
 	}
 }
 

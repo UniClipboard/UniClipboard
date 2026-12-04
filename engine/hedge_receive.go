@@ -21,6 +21,7 @@ type hedgeReceive struct {
 	committed       atomic.Bool
 	ctx             context.Context
 	cancel          context.CancelFunc
+	auditGen        int64
 }
 
 const (
@@ -72,7 +73,7 @@ func (e *Engine) claimHedge(id hedgeIdentity, view string, route uint8) (*hedgeR
 			return nil, nil, receiveExplicitlyDiscarded
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		d = &hedgeReceive{view: view, ctx: ctx, cancel: cancel}
+		d = &hedgeReceive{view: view, ctx: ctx, cancel: cancel, auditGen: e.auditGeneration()}
 		d.committed.Store(seen)
 		if e.hedgeReceives == nil {
 			e.hedgeReceives = make(map[hedgeIdentity]*hedgeReceive)

@@ -1,12 +1,17 @@
 package desktopui
 
 import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
 func TestAuditWorkspaceReadOnlyView(t *testing.T) {
@@ -126,4 +131,91 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Exercise the production audit workspace and local API with an isolated unicd.
+// The export destination stands in for the native save dialog.
+func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, spin func(string, func() bool)) (string, []byte) {
+	t.Helper()
+	d := desktop.d
+	type exportResult struct {
+		data []byte
+		err  error
+	}
+	exports := make(chan exportResult, 1)
+	desktop.SetAuditExporter(func(ctx context.Context, format string, q engine.AuditListQuery) (string, error) {
+		var output bytes.Buffer
+		err := client.ExportAudit(ctx, format, q, &output)
+		exports <- exportResult{output.Bytes(), err}
+		return "audit.csv", err
+	})
+	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose := func(role ui.Role, trigger, option string) {
+		t.Helper()
+		control, ok := tt.AccessByRole(role, trigger)
+		if !ok || control.Disabled || control.Offscreen {
+			t.Fatalf("audit control %q unavailable", trigger)
+		}
+		tt.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		if err := boarduiChooseMenu(tt, option); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("审计日志")
+	spin("audit workspace loaded", func() bool {
+		tt.Frame()
+		return d.audit.detail != nil && !d.audit.loading
+	})
+	selected := d.audit.selectedID
+	choose(ui.RoleMenuButton, "管理审计日志", "导出审计日志…")
+	choose(ui.RolePopUpButton, "导出范围", "当前追踪")
+	choose(ui.RolePopUpButton, "文件格式", "CSV")
+	click("选择保存位置…")
+	spin("audit export completed", func() bool {
+		tt.Frame()
+		return len(exports) == 1 && d.audit.management.exportSince.IsZero()
+	})
+	exported := <-exports
+	if exported.err != nil {
+		t.Fatal(exported.err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(exported.data)).ReadAll()
+	if err != nil || len(rows) != 2 || len(rows[1]) != 7 || rows[1][0] != selected {
+		t.Fatalf("CSV export did not contain just the selected trace: %v", err)
+	}
+	var exportedDetail engine.AuditTraceDetail
+	if err := json.Unmarshal([]byte(rows[1][6]), &exportedDetail); err != nil || exportedDetail.Trace.TraceID != selected {
+		t.Fatalf("CSV step evidence missing: %v", err)
+	}
+
+	choose(ui.RoleMenuButton, "管理审计日志", "审计日志保留期…")
+	choose(ui.RolePopUpButton, "审计日志保留期", "7 天")
+	click("保存")
+	spin("retention visible", func() bool {
+		tt.Frame()
+		return !d.audit.management.retentionOpen && d.audit.availability.RetentionDays == 7 && !d.audit.loading
+	})
+	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
+	click("取消")
+	if _, err := client.GetAuditTrace(ctx, selected); err != nil {
+		t.Fatalf("cancel changed an audit record: %v", err)
+	}
+	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
+	click("清空")
+	spin("clear receipt visible", func() bool {
+		tt.Frame()
+		return !d.audit.management.clearOpen && !d.audit.loading && d.audit.detail != nil && d.audit.detail.Trace.EntryType == "audit.cleared"
+	})
+	if len(d.audit.traces) != 1 || d.audit.selectedID == selected {
+		t.Fatal("cleared audit records are still visible")
+	}
+	receiptID := d.audit.selectedID
+	click("历史")
+	return receiptID, exported.data
 }

@@ -24,6 +24,8 @@ import (
 
 type actor struct{}
 
+const syntheticResultURL = "https://example.invalid/action-result?private=synthetic"
+
 func (actor) Spec() plugin.Spec {
 	p := []string{plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar}
 	post := []string{plugin.ActionPostCopy, plugin.ActionPostPresent}
@@ -34,6 +36,7 @@ func (actor) Spec() plugin.Spec {
 		{ID: "close", Title: "Close parts", Accepts: []string{"files"}, Placements: p, PostActions: post, TimeoutMS: 3000},
 		{ID: "blocked", Title: "Blocked source", Accepts: []string{"files"}, Placements: p, PostActions: post, TimeoutMS: 3000},
 		{ID: "pid", Title: "Process identity", Accepts: []string{"files"}, Placements: p, PostActions: post, TimeoutMS: 3000},
+		{ID: "url", Title: "Return URL text", Accepts: []string{"text"}, Placements: p, PostActions: post},
 	}}
 }
 func (actor) Init(context.Context, plugin.Host, plugin.Config) error { return nil }
@@ -43,6 +46,9 @@ func (actor) Run(ctx context.Context, ac plugin.ActionContext) error {
 	mark := func() error { return os.WriteFile(os.Getenv("UNIC_ACTION_ADMISSION_FILE"), []byte(ac.Action()), 0600) }
 	if ac.Action() == "pid" {
 		return ac.SetText(strconv.Itoa(os.Getpid()))
+	}
+	if ac.Action() == "url" {
+		return ac.SetText(syntheticResultURL)
 	}
 	if ac.Action() == "close" {
 		source := ac.(plugin.ActionSource)
@@ -153,6 +159,7 @@ func TestContentProcessE2E(t *testing.T) {
 		{"files", engine.ContentInput{Files: []engine.FileInput{{Name: "large.bin", Reader: bytes.NewReader(blob), Size: int64(len(blob))}, {Name: "empty.txt", Reader: bytes.NewReader(nil), Size: 0}}}, blob},
 	}
 	receipts := map[string]string{}
+	var actionAuditVerified bool
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			h, err := e.ImportContent(ctx, tc.in)
@@ -234,6 +241,49 @@ func TestContentProcessE2E(t *testing.T) {
 				if _, err = e.RunAction(ctx, slow); !hasCode(err, engine.CodeCancelled) {
 					t.Fatal("admitted cancellation must be cached", err)
 				}
+				if markerBytes, err := os.ReadFile(marker); err != nil || string(markerBytes) != "waitcancel" {
+					t.Fatal("synthetic external effect must survive local cancellation", err)
+				}
+				link, err := e.RunAction(ctx, engine.RunActionRequest{RequestID: "url", Key: "example.content/url", HistoryID: src.HistoryID})
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := e.FlushAudit(ctx); err != nil {
+					t.Fatal(err)
+				}
+				sourceTrace := auditedHistory(t, ctx, e, src.HistoryID)
+				childTrace := auditedHistory(t, ctx, e, link.HistoryID)
+				if !childTrace.ParentTraceAvailable || childTrace.Trace.ParentTraceID != sourceTrace.Trace.TraceID {
+					t.Fatal("committed Action result lost its source trace")
+				}
+				var linked, cancelled, replayed int
+				for _, step := range sourceTrace.Steps {
+					if step.Type != "use.action_finished" || step.Meta == nil {
+						continue
+					}
+					switch step.Meta.ActionKey {
+					case "example.content/url":
+						if step.Status == "ok" && step.Meta.ExternalEffect == "unknown" && step.Meta.ChildTraceID == childTrace.Trace.TraceID {
+							linked++
+						}
+					case "example.content/waitcancel":
+						if step.Status == "failed" && step.Meta.ExternalEffect == "unknown" && step.Meta.ChildTraceID == "" {
+							cancelled++
+						}
+					case "example.content/hash":
+						replayed++
+					}
+				}
+				if linked != 1 || cancelled != 1 || replayed != 1 {
+					t.Fatalf("Action audit lineage/outcome/replay counts = %d/%d/%d", linked, cancelled, replayed)
+				}
+				for _, trace := range []engine.AuditTraceDetail{sourceTrace, childTrace} {
+					data, err := json.Marshal(trace)
+					if err != nil || bytes.Contains(data, []byte(syntheticResultURL)) || bytes.Contains(data, []byte(marker)) {
+						t.Fatal("private Action material entered audit", err)
+					}
+				}
+				actionAuditVerified = true
 				req.RequestID = "after-cancel"
 				if _, err = e.RunAction(ctx, req); err != nil {
 					t.Fatal("plugin unusable after cancellation", err)
@@ -323,7 +373,10 @@ func TestContentProcessE2E(t *testing.T) {
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	b, err := json.MarshalIndent(map[string]any{"status": "passed", "hashes": receipts, "replay": "go test -race ./e2e/actioncontent -count=1 -v"}, "", "  ")
+	b, err := json.MarshalIndent(map[string]any{
+		"status": "passed", "hashes": receipts, "action_audit": actionAuditVerified,
+		"replay": "go test -race ./e2e/actioncontent -count=1 -v",
+	}, "", "  ")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -331,6 +384,19 @@ func TestContentProcessE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	fmt.Println("Action content process E2E completed")
+}
+
+func auditedHistory(t *testing.T, ctx context.Context, e *engine.Engine, id engine.HistoryID) engine.AuditTraceDetail {
+	t.Helper()
+	list, err := e.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(id)})
+	if err != nil || len(list.Traces) != 1 {
+		t.Fatalf("expected one audit trace for history, got %d: %v", len(list.Traces), err)
+	}
+	detail, ok, err := e.GetAuditTrace(ctx, list.Traces[0].TraceID)
+	if err != nil || !ok {
+		t.Fatal("could not read Action audit trace", err)
+	}
+	return detail
 }
 
 func hasCode(err error, code engine.Code) bool {

@@ -13,6 +13,7 @@ import (
 )
 
 type auditWorkspaceState struct {
+	management             auditManagementState
 	nav                    desktopkit.NavState
 	search                 string
 	targetFilter           string
@@ -24,6 +25,9 @@ type auditWorkspaceState struct {
 	detail                 *engine.AuditTraceDetail
 	detailLoadedID         string
 	detailHistoryAvailable bool
+	detailError            string
+	returnTraceID          string
+	readRevision           uint64
 	loading                bool
 	detailLoading          bool
 	loaded                 bool
@@ -75,6 +79,8 @@ func (d *viewState) auditQuery() engine.AuditListQuery {
 		q.Impact = "received"
 	case "unknown":
 		q.Impact = "unknown"
+	case "system":
+		q.Kind = "system"
 	}
 	return q
 }
@@ -123,12 +129,19 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 	d.audit.dirty = false
 	d.audit.lastQueryKey = key
 	appendPage := cursor != ""
-	l.enqueue(func(ctx context.Context) func() {
+	revision := d.audit.readRevision
+	if !l.enqueue(func(ctx context.Context) func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		res, err := l.client.ListAuditTraces(reqCtx, q)
 		return func() {
+			if d.audit.readRevision != revision {
+				return
+			}
 			d.audit.loading = false
+			if d.auditQueryKey() != key {
+				return
+			}
 			d.audit.loaded = true
 			if err != nil {
 				d.audit.errMsg = err.Error()
@@ -142,7 +155,7 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 			} else {
 				d.audit.traces = res.Traces
 			}
-			if d.audit.selectedID != "" {
+			if d.audit.selectedID != "" && d.audit.returnTraceID == "" {
 				found := false
 				for _, tr := range d.audit.traces {
 					if tr.TraceID == d.audit.selectedID {
@@ -151,9 +164,7 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 					}
 				}
 				if !found {
-					d.audit.selectedID = ""
-					d.audit.detail = nil
-					d.audit.detailLoadedID = ""
+					d.selectAuditTrace("")
 				}
 			}
 			if d.audit.selectedID == "" && len(d.audit.traces) > 0 {
@@ -163,7 +174,10 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 				l.loadAuditDetail(d, d.audit.selectedID, true)
 			}
 		}
-	})
+	}) {
+		d.audit.loading = false
+		d.audit.dirty = true
+	}
 }
 
 func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
@@ -174,7 +188,8 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 		return
 	}
 	d.audit.detailLoading = true
-	l.enqueue(func(ctx context.Context) func() {
+	revision := d.audit.readRevision
+	if !l.enqueue(func(ctx context.Context) func() {
 		reqCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
 		detail, err := l.client.GetAuditTrace(reqCtx, traceID)
@@ -185,18 +200,26 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 			}
 		}
 		return func() {
-			d.audit.detailLoading = false
-			if err != nil {
+			if d.audit.readRevision != revision {
 				return
 			}
+			d.audit.detailLoading = false
 			if d.audit.selectedID != traceID {
 				return
 			}
+			if err != nil {
+				d.audit.detail = nil
+				d.audit.detailError = d.tr("追踪详情不可用。")
+				return
+			}
+			d.audit.detailError = ""
 			d.audit.detail = &detail
 			d.audit.detailLoadedID = traceID
 			d.audit.detailHistoryAvailable = histAvail
 		}
-	})
+	}) {
+		d.audit.detailLoading = false
+	}
 }
 
 func auditCaption(c *ui.Context, k desktopkit.Kit, text string) ui.Element {
@@ -206,6 +229,9 @@ func auditCaption(c *ui.Context, k desktopkit.Kit, text string) ui.Element {
 func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	if d.live != nil {
 		d.live.loadAudit(d, false, "")
+		if d.audit.detailError == "" {
+			d.live.loadAuditDetail(d, d.audit.selectedID, false)
+		}
 	}
 	d.auditNavValue()
 
@@ -217,6 +243,7 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 			{ID: "failed", Label: d.tr("发送失败"), Icon: desktopkit.IconWarning},
 			{ID: "unknown", Label: d.tr("状态未知"), Icon: desktopkit.IconUnknown},
 			{ID: "received", Label: d.tr("对端接收"), Icon: desktopkit.IconDownload},
+			{ID: "system", Label: d.tr("系统事件"), Icon: desktopkit.IconSettings},
 		}
 		ui.Column(c.Key("audit-nav-wrap")).Grow(1).Gap(12).Children(func() {
 			k.SidebarNav(c.Key("audit-nav"), &d.audit.nav, desktopkit.SidebarNavProps{
@@ -231,7 +258,7 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 					retDays = 30
 				}
 				auditCaption(c.Key("audit-foot-1"), k, d.tr("仅保留在本机，不同步或上报"))
-				auditCaption(c.Key("audit-foot-2"), k, fmt.Sprintf(d.tr("默认保留 %d 天"), retDays))
+				auditCaption(c.Key("audit-foot-2"), k, fmt.Sprintf(d.tr("保留 %d 天"), retDays))
 			})
 		})
 	}
@@ -251,6 +278,7 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 			}).Clicked() {
 				d.refreshAudit(true)
 			}
+			d.renderAuditManagementMenu(c.Key("audit-management"), k)
 		})
 	}
 
@@ -277,7 +305,8 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 			Sidebar: sidebar,
 			Toolbar: toolbar,
 		},
-		body: body,
+		body:    body,
+		overlay: func() { d.renderAuditManagementDialogs(c.Key("audit-dialogs"), k) },
 	}
 }
 
@@ -426,26 +455,39 @@ func (d *viewState) renderAuditTraceRow(c *ui.Context, k desktopkit.Kit, tr engi
 					d.renderSmallChip(c.Key("inc"), k, d.tr("记录不完整"), desktopkit.StatusWarning)
 				}
 			})
-			ui.Row(c.Key("stages")).Gap(4).AlignItems(ui.Center).Children(func() {
-				d.renderStageDot(c.Key("s1"), k, tr.Stages.Capture)
-				d.renderStageDot(c.Key("s2"), k, tr.Stages.Processing)
-				d.renderStageDot(c.Key("s3"), k, tr.Stages.Commit)
-				d.renderStageDot(c.Key("s4"), k, tr.Stages.Sync)
-				d.renderStageDot(c.Key("s5"), k, tr.Stages.Use)
-				d.renderStageDot(c.Key("s6"), k, tr.Stages.End)
-				ui.Box(c.Key("sp")).Grow(1)
-				if tr.HistoryID != "" {
-					auditCaption(c.Key("hid"), k, "#"+shortID(tr.HistoryID))
-				}
-			})
+			if tr.Kind != "system" {
+				ui.Row(c.Key("stages")).Gap(4).AlignItems(ui.Center).Children(func() {
+					d.renderStageDot(c.Key("s1"), k, tr.Stages.Capture)
+					d.renderStageDot(c.Key("s2"), k, tr.Stages.Processing)
+					d.renderStageDot(c.Key("s3"), k, tr.Stages.Commit)
+					d.renderStageDot(c.Key("s4"), k, tr.Stages.Sync)
+					d.renderStageDot(c.Key("s5"), k, tr.Stages.Use)
+					d.renderStageDot(c.Key("s6"), k, tr.Stages.End)
+					ui.Box(c.Key("sp")).Grow(1)
+					if tr.HistoryID != "" {
+						auditCaption(c.Key("hid"), k, "#"+shortID(tr.HistoryID))
+					}
+				})
+			}
 		})
 	if btn.Clicked() {
-		d.audit.selectedID = tr.TraceID
+		d.audit.returnTraceID = ""
+		d.selectAuditTrace(tr.TraceID)
 		d.audit.detailOpen = true
 		if d.live != nil {
 			d.live.loadAuditDetail(d, tr.TraceID, false)
 		}
 	}
+}
+
+func (d *viewState) selectAuditTrace(traceID string) {
+	if d.audit.selectedID == traceID {
+		return
+	}
+	d.audit.selectedID = traceID
+	d.audit.detail = nil
+	d.audit.detailLoadedID = ""
+	d.audit.detailError = ""
 }
 
 func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit) {
@@ -456,9 +498,20 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit) {
 		})
 		return
 	}
+	if d.audit.returnTraceID != "" {
+		if k.Button(c.Key("return-trace"), d.tr("返回原追踪"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Icon: desktopkit.IconBack, Size: desktopkit.SizeSmall}).Clicked() {
+			d.selectAuditTrace(d.audit.returnTraceID)
+			d.audit.returnTraceID = ""
+			return
+		}
+	}
 	if d.audit.detail == nil || d.audit.detail.Trace.TraceID != d.audit.selectedID {
 		ui.Column(c.Key("loading")).Padding(32, 16).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), d.tr("正在加载追踪详情…")).TextColor(k.Color("text-secondary")).FontSize(13)
+			label := d.audit.detailError
+			if label == "" {
+				label = d.tr("正在加载追踪详情…")
+			}
+			ui.Text(c.Key("t"), label).TextColor(k.Color("text-secondary")).FontSize(13)
 		})
 		return
 	}
@@ -480,6 +533,7 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit) {
 			d.renderAuditBannerBox(c.Key("inc-warn"), k, desktopkit.StatusWarning,
 				fmt.Sprintf(d.tr("审计记录不完整（%s）：受影响阶段的最终结果未知。"), d.auditReasonLabel(tr.IncompleteReason)))
 		}
+		d.renderAuditLineage(c.Key("lineage"), k, det)
 
 		// Recovery action row (reuse existing history send path)
 		if tr.HistoryID != "" {
@@ -499,11 +553,23 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit) {
 						Size:     desktopkit.SizeSmall,
 						Disabled: true,
 					})
-					auditCaption(c.Key("hgone"), k, d.tr("原始历史条目已删除或过期，本机审计证据已保留"))
+					auditCaption(c.Key("hgone"), k, d.tr("原始历史条目不可用。"))
 				}
 			})
 		}
 	})
+
+	if tr.Kind == "system" {
+		ui.Column(c.Key("system-events")).Gap(6).Children(func() {
+			for _, st := range det.Steps {
+				d.renderAuditStepRow(c.Key(fmt.Sprintf("step-%d", st.Seq)), k, st)
+			}
+		})
+		if d.audit.showStructured {
+			d.renderAuditStructuredFields(c.Key("structured"), k, tr)
+		}
+		return
+	}
 
 	// 6-stage lifecycle timeline
 	stages := []struct {
@@ -529,6 +595,33 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit) {
 	if d.audit.showStructured {
 		d.renderAuditStructuredFields(c.Key("structured"), k, tr)
 	}
+}
+
+func (d *viewState) renderAuditLineage(c *ui.Context, k desktopkit.Kit, det *engine.AuditTraceDetail) {
+	parent := det.Trace.ParentTraceID
+	if parent == "" && len(det.ChildTraceIDs) == 0 {
+		return
+	}
+	ui.Column(c).Gap(5).Children(func() {
+		link := func(id, label string) {
+			if k.Button(c.Key(id), label, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Icon: desktopkit.IconLink, Size: desktopkit.SizeSmall}).Clicked() {
+				if d.audit.returnTraceID == "" {
+					d.audit.returnTraceID = d.audit.selectedID
+				}
+				d.selectAuditTrace(id)
+			}
+		}
+		if parent != "" {
+			if det.ParentTraceAvailable {
+				link(parent, fmt.Sprintf(d.tr("来源追踪 %s"), shortID(parent)))
+			} else {
+				auditCaption(c.Key("parent-unavailable"), k, fmt.Sprintf(d.tr("来源追踪 %s 已不可用"), shortID(parent)))
+			}
+		}
+		for _, child := range det.ChildTraceIDs {
+			link(child, fmt.Sprintf(d.tr("结果追踪 %s"), shortID(child)))
+		}
+	})
 }
 
 func (d *viewState) renderAuditStageCard(c *ui.Context, k desktopkit.Kit, stageKey, label, state string, det *engine.AuditTraceDetail) {
@@ -642,18 +735,37 @@ func (d *viewState) renderAuditTargetRow(c *ui.Context, k desktopkit.Kit, tg eng
 }
 
 func (d *viewState) renderAuditStepRow(c *ui.Context, k desktopkit.Kit, st engine.AuditStep) {
-	ui.Row(c).Padding(6, 8).Gap(8).AlignItems(ui.Center).Background(k.SubtleCardSurface()).Radius(6).Children(func() {
-		ui.Text(c.Key("type"), d.auditStepTypeLabel(st.Type)).FontSize(12).TextColor(k.Color("text-primary")).Grow(1)
-		if st.ActorID != "" {
-			auditCaption(c.Key("actor"), k, st.ActorID)
+	ui.Column(c).Padding(6, 8).Gap(4).Background(k.SubtleCardSurface()).Radius(6).Children(func() {
+		ui.Row(c.Key("result")).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c.Key("type"), d.auditStepTypeLabel(st.Type)).FontSize(12).TextColor(k.Color("text-primary")).Grow(1)
+			if st.ActorID != "" {
+				auditCaption(c.Key("actor"), k, st.ActorID)
+			}
+			if st.ReasonCode != "" {
+				auditCaption(c.Key("reason"), k, d.auditReasonLabel(st.ReasonCode))
+			}
+			if st.DurationMs > 0 {
+				auditCaption(c.Key("dur"), k, fmt.Sprintf("%d ms", st.DurationMs))
+			}
+			d.renderSmallChip(c.Key("st"), k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
+		})
+		if st.Meta != nil {
+			if st.Meta.ActionKey != "" {
+				auditCaption(c.Key("action"), k, st.Meta.ActionKey)
+			}
+			switch st.Meta.ExternalEffect {
+			case "confirmed":
+				auditCaption(c.Key("effect"), k, d.tr("已确认外部效应"))
+			case "unknown":
+				auditCaption(c.Key("effect"), k, d.tr("外部效应未知"))
+			}
+			if st.Meta.TargetID != "" && st.Meta.TargetID != st.ActorID && st.Type != "sync.target_result" && st.Type != "sync.target_route" {
+				auditCaption(c.Key("target"), k, st.Meta.TargetID)
+			}
+			if st.Meta.RemovedCount != nil {
+				auditCaption(c.Key("removed"), k, fmt.Sprintf(d.tr("清理了 %d 条历史记录"), *st.Meta.RemovedCount))
+			}
 		}
-		if st.ReasonCode != "" {
-			auditCaption(c.Key("reason"), k, d.auditReasonLabel(st.ReasonCode))
-		}
-		if st.DurationMs >= 0 {
-			auditCaption(c.Key("dur"), k, fmt.Sprintf("%d ms", st.DurationMs))
-		}
-		d.renderSmallChip(c.Key("st"), k, d.auditStageStateLabel(st.Status), stageStateTone(st.Status))
 	})
 }
 
@@ -715,6 +827,8 @@ func (d *viewState) renderImpactBadge(c *ui.Context, k desktopkit.Kit, impact, r
 	case "received":
 		label = d.tr("对端接收")
 		tone = desktopkit.StatusInfo
+	case "system":
+		label = d.tr("系统事件")
 	default:
 		label = d.tr("仅本机")
 		tone = desktopkit.StatusNeutral
@@ -789,6 +903,9 @@ func receiptTone(stage, status string) desktopkit.StatusTone {
 }
 
 func (d *viewState) auditTraceTitle(tr engine.AuditTraceSummary) string {
+	if tr.Kind == "system" {
+		return d.auditStepTypeLabel(tr.EntryType)
+	}
 	app := tr.SourceAppName
 	if app == "" {
 		app = tr.SourceAppID
@@ -849,6 +966,8 @@ func (d *viewState) auditOriginLabel(origin string) string {
 		return d.tr("预读拦截")
 	case "legacy_history":
 		return d.tr("既有历史")
+	case "system":
+		return d.tr("系统事件")
 	default:
 		return origin
 	}
@@ -971,6 +1090,52 @@ func (d *viewState) auditStepTypeLabel(tp string) string {
 		return d.tr("按策略终止")
 	case "end.history_deleted":
 		return d.tr("关联历史已删除")
+	case "end.history_expired":
+		return d.tr("关联历史已过期")
+	case "use.apply_requested":
+		return d.tr("请求写入本机剪贴板")
+	case "use.applied":
+		return d.tr("已写入本机剪贴板")
+	case "use.apply_failed":
+		return d.tr("本机剪贴板写入失败")
+	case "use.apply_deferred":
+		return d.tr("本机剪贴板写入已推迟")
+	case "use.apply_invalidated":
+		return d.tr("写入本机剪贴板的请求已失效")
+	case "use.action_invoked":
+		return d.tr("已调用操作")
+	case "use.action_finished":
+		return d.tr("操作结果")
+	case "history.cleanup":
+		return d.tr("已清理历史记录")
+	case "trust.device_trusted":
+		return d.tr("已信任设备")
+	case "trust.device_approved":
+		return d.tr("已批准设备")
+	case "trust.device_revoked":
+		return d.tr("已撤销设备信任")
+	case "trust.binding_authorized":
+		return d.tr("已授权设备关联")
+	case "trust.binding_updated":
+		return d.tr("已更新设备关联")
+	case "trust.binding_removed":
+		return d.tr("已移除设备关联")
+	case "channel.added":
+		return d.tr("已添加渠道")
+	case "channel.updated":
+		return d.tr("已更新渠道")
+	case "channel.enabled":
+		return d.tr("已启用渠道")
+	case "channel.disabled":
+		return d.tr("已停用渠道")
+	case "channel.auto_apply_enabled":
+		return d.tr("已启用渠道的自动写入")
+	case "channel.auto_apply_disabled":
+		return d.tr("已停用渠道的自动写入")
+	case "channel.removed":
+		return d.tr("已移除渠道")
+	case "audit.cleared":
+		return d.tr("已清空审计日志")
 	default:
 		return tp
 	}

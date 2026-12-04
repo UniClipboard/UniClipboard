@@ -500,6 +500,22 @@ independent Action application and exclusive desktop adapter generations.
 A missing clipboard adapter does not restrict Engine import, commit, receive, history reads or export.
 Service restart invalidates local sessions and content leases.
 
+## Local audit
+
+`ListAuditTraces` reports the current collection availability and filtered
+metadata. `GetAuditTrace` returns ordered evidence and weak related trace IDs.
+Audit applies the same privacy boundary to queries and `ExportAudit`. A host
+application request records a pending step. `ReportApplyResult` records a
+successful write only after it accepts an applied outcome for the current
+ticket. Replayed results do not add another step.
+
+`ClearAudit` returns a durable clear receipt. Operations that began in the
+previous audit generation cannot restore removed traces. `SetAuditRetention`
+persists 7, 30, or 90 days for the profile with a 30-day default. Audit
+management has no effect on history content, sync, or the system clipboard.
+See the [pipeline architecture](../architecture/pipeline.md#local-audit-log)
+and [local service contract](local-service-contract.md#local-audit-log).
+
 ## Receive admission and temporary startup cleanup
 
 All receive adapters provide the exact byte size of every part before admission.

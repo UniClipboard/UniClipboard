@@ -212,6 +212,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			bindStorageActions(screen, s.dir)
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 			bindBackupActions(screen, s.currentLanguage)
+			bindAuditActions(screen, s.g.c, s.currentLanguage)
 			bindDesktopShortcutPermissions(screen)
 			bindDesktopNotifications(screen, s.dir)
 			bindCLIInstallActions(screen)

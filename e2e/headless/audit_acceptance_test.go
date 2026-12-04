@@ -1,0 +1,231 @@
+package headless
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/csv"
+	"encoding/json"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/sqldb"
+)
+
+func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, artifacts string, historyID engine.HistoryID, sourceID, actionID string, setupGeneration func(string)) []string {
+	t.Helper()
+	checks := []string{}
+	hasStep := func(d engine.AuditTraceDetail, stepType string) bool {
+		return slices.ContainsFunc(d.Steps, func(step engine.AuditStep) bool { return step.Type == stepType })
+	}
+	find := func(q engine.AuditListQuery, match func(engine.AuditTraceDetail) bool) engine.AuditTraceDetail {
+		t.Helper()
+		var detail engine.AuditTraceDetail
+		until(t, "audit evidence for "+q.HistoryID+" "+q.Kind, func() bool {
+			page, err := c.ListAuditTraces(ctx, q)
+			if err != nil {
+				return false
+			}
+			for _, trace := range page.Traces {
+				got, err := c.GetAuditTrace(ctx, trace.TraceID)
+				if err == nil && match(got) {
+					detail = got
+					return true
+				}
+			}
+			return false
+		})
+		return detail
+	}
+	applied := find(engine.AuditListQuery{HistoryID: string(historyID)}, func(d engine.AuditTraceDetail) bool {
+		return hasStep(d, "use.apply_requested") && hasStep(d, "use.applied") && hasStep(d, "use.apply_failed")
+	})
+	parent := find(engine.AuditListQuery{HistoryID: sourceID}, func(d engine.AuditTraceDetail) bool {
+		return hasStep(d, "use.action_invoked") && hasStep(d, "use.action_finished")
+	})
+	child := find(engine.AuditListQuery{HistoryID: actionID}, func(d engine.AuditTraceDetail) bool {
+		return d.Trace.ParentTraceID == parent.Trace.TraceID && d.ParentTraceAvailable
+	})
+	if !slices.Contains(parent.ChildTraceIDs, child.Trace.TraceID) {
+		t.Fatal("committed Action lineage is missing from its source")
+	}
+	trust := find(engine.AuditListQuery{Kind: "system"}, func(d engine.AuditTraceDetail) bool {
+		return hasStep(d, "trust.device_approved")
+	})
+	checks = append(checks, "audit records reported local application, failed application, Action lineage and trust approval")
+
+	sourceItem, err := c.GetHistory(ctx, sourceID)
+	need(t, err)
+	need(t, c.DeleteHistory(ctx, sourceID, sourceItem.Revision))
+	parent = find(engine.AuditListQuery{HistoryID: sourceID}, func(d engine.AuditTraceDetail) bool {
+		return hasStep(d, "end.history_deleted")
+	})
+	checks = append(checks, "history removal preserves its audit evidence")
+
+	var jsonl, csvOutput, empty bytes.Buffer
+	need(t, c.ExportAudit(ctx, "jsonl", engine.AuditListQuery{HistoryID: sourceID}, &jsonl))
+	need(t, c.ExportAudit(ctx, "csv", engine.AuditListQuery{HistoryID: sourceID}, &csvOutput))
+	need(t, c.ExportAudit(ctx, "jsonl", engine.AuditListQuery{TraceID: "trc_absent"}, &empty))
+	if empty.Len() != 0 {
+		t.Fatal("empty filtered export produced data")
+	}
+	for _, sensitive := range []string{"mail me@example.com", "MAIL ME@EXAMPLE.COM", home, "request_id"} {
+		if bytes.Contains(jsonl.Bytes(), []byte(sensitive)) || bytes.Contains(csvOutput.Bytes(), []byte(sensitive)) {
+			t.Fatal("audit export exposed a field outside the allowlist")
+		}
+	}
+	var detail engine.AuditTraceDetail
+	need(t, json.Unmarshal(jsonl.Bytes(), &detail))
+	if detail.Trace.TraceID != parent.Trace.TraceID || !hasStep(detail, "use.action_finished") || !hasStep(detail, "end.history_deleted") {
+		t.Fatal("JSONL export omitted selected trace evidence")
+	}
+	rows, err := csv.NewReader(bytes.NewReader(csvOutput.Bytes())).ReadAll()
+	need(t, err)
+	if len(rows) != 2 || rows[0][0] != "trace_id" || rows[0][6] != "detail_json" || rows[1][0] != detail.Trace.TraceID {
+		t.Fatal("invalid CSV export")
+	}
+	var csvDetail engine.AuditTraceDetail
+	need(t, json.Unmarshal([]byte(rows[1][6]), &csvDetail))
+	if !hasStep(csvDetail, "use.action_finished") || csvDetail.Trace.TraceID != detail.Trace.TraceID {
+		t.Fatal("CSV export omitted selected trace evidence")
+	}
+	need(t, os.WriteFile(filepath.Join(artifacts, "audit-export.jsonl"), jsonl.Bytes(), 0600))
+	need(t, os.WriteFile(filepath.Join(artifacts, "audit-export.csv"), csvOutput.Bytes(), 0600))
+	checks = append(checks, "filtered JSONL and CSV export with completion receipt and allowlist")
+
+	need(t, c.SetAuditRetention(ctx, 90))
+	old, err := c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{
+		OSMarker: "concealed", AtMs: time.Now().Add(-10 * 24 * time.Hour).UnixMilli(),
+	})
+	need(t, err)
+	find(engine.AuditListQuery{TraceID: old}, func(engine.AuditTraceDetail) bool { return true })
+	if err := c.SetAuditRetention(ctx, 14); api.ReasonOf(err) != "invalid_argument" {
+		t.Fatalf("invalid audit retention: %v", err)
+	}
+	need(t, c.SetAuditRetention(ctx, 7))
+	page, err := c.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: old})
+	need(t, err)
+	if page.Availability.RetentionDays != 7 || len(page.Traces) != 0 {
+		t.Fatalf("retention did not prune the old trace: %+v", page)
+	}
+	checks = append(checks, "invalid retention rejected and saved shorter retention prunes old audit data")
+
+	db, err := sql.Open(sqldb.Driver, "file:"+filepath.Join(home, "audit.sqlite")+sqldb.WriteOptions)
+	need(t, err)
+	defer func() { _ = db.Close() }()
+	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_audit_clear BEFORE DELETE ON audit_traces BEGIN SELECT RAISE(ABORT, 'synthetic clear failure'); END`)
+	need(t, err)
+	var generationBefore, generationAfter string
+	need(t, db.QueryRowContext(ctx, "SELECT v FROM audit_meta WHERE k = 'generation'").Scan(&generationBefore))
+	if _, err := c.ClearAudit(ctx); api.ReasonOf(err) != "unavailable" {
+		t.Fatalf("clear rollback error: %v", err)
+	}
+	need(t, db.QueryRowContext(ctx, "SELECT v FROM audit_meta WHERE k = 'generation'").Scan(&generationAfter))
+	_, err = c.GetAuditTrace(ctx, parent.Trace.TraceID)
+	need(t, err)
+	if generationBefore != generationAfter {
+		t.Fatal("failed clear advanced the audit generation")
+	}
+	_, err = db.ExecContext(ctx, "DROP TRIGGER fail_audit_clear")
+	need(t, err)
+	checks = append(checks, "failed clear retains data and generation")
+
+	const slowExportTraceCount = 400
+	const captureBatchSize = 40
+	for recorded := 0; recorded < slowExportTraceCount; recorded += captureBatchSize {
+		for range captureBatchSize {
+			_, err = c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: "concealed"})
+			need(t, err)
+		}
+		want := recorded + captureBatchSize
+		var count int
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			need(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_traces WHERE entry_type = 'capture_block'").Scan(&count))
+			if count == want {
+				break
+			}
+			if time.Now().After(deadline) {
+				page, err := c.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 1})
+				need(t, err)
+				t.Fatalf("slow-export fixture committed %d of %d traces: %+v", count, want, page.Availability)
+			}
+			time.Sleep(25 * time.Millisecond)
+		}
+	}
+	var adapterGeneration string
+	need(t, c.AdapterCall(ctx, "", "register", nil, &adapterGeneration))
+	setupGeneration(adapterGeneration)
+	var late engine.ApplyTicket
+	need(t, c.AdapterCall(ctx, adapterGeneration, "apply-history", engine.ApplyHistoryRequest{
+		HistoryID: historyID, ExpectedEpoch: "fixture-" + adapterGeneration, ExpectedSequence: 1,
+	}, &late))
+
+	streamClient := &http.Client{
+		Timeout: 25 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", c.Path)
+			},
+		},
+	}
+	defer streamClient.CloseIdleConnections()
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://unic/v1/audit/export?origin=host_block", bytes.NewBufferString(`{"format":"jsonl"}`))
+	need(t, err)
+	resp, err := streamClient.Do(req)
+	if err != nil {
+		t.Fatalf("start slow export: %v", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("slow export HTTP status: %s", resp.Status)
+	}
+	prefix := make([]byte, 64)
+	if _, err := io.ReadFull(resp.Body, prefix); err != nil {
+		t.Fatalf("read initial export data: %v", err)
+	}
+	started := time.Now()
+	workCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	_, err = c.Submit(workCtx, api.SubmitInput{RequestID: "during-slow-export", Snapshot: snapshot("audit fixture business submission")})
+	need(t, err)
+	submitMs := time.Since(started).Milliseconds()
+	started = time.Now()
+	cleared, err := c.ClearAudit(workCtx)
+	need(t, err)
+	clearMs := time.Since(started).Milliseconds()
+	if !hasStep(cleared, "audit.cleared") {
+		t.Fatal("clear did not return its durable receipt")
+	}
+	need(t, c.AdapterCall(ctx, adapterGeneration, "report", engine.ApplyResult{Token: late.Token, Outcome: engine.ApplyOutcomeFailed}, nil))
+	need(t, c.AdapterCall(ctx, adapterGeneration, "close", nil, nil))
+	if _, err := io.Copy(io.Discard, resp.Body); err != nil {
+		t.Fatalf("read export after clear: %v", err)
+	}
+	if resp.Trailer.Get(api.AuditExportStatusTrailer) != "conflict" {
+		t.Fatalf("clear did not interrupt previous-generation export: %v", resp.Trailer)
+	}
+	page, err = c.ListAuditTraces(ctx, engine.AuditListQuery{})
+	need(t, err)
+	if len(page.Traces) != 1 || page.Traces[0].TraceID != cleared.Trace.TraceID {
+		t.Fatal("old operation restored cleared evidence")
+	}
+	_, err = c.GetHistory(ctx, string(historyID))
+	need(t, err)
+	snapshot, err := json.MarshalIndent(map[string]any{
+		"applied": applied, "action_child": child, "trust": trust, "clear": cleared,
+		"slow_export_traces": slowExportTraceCount, "slow_export_status": resp.Trailer.Get(api.AuditExportStatusTrailer),
+		"submit_during_slow_export_ms": submitMs, "clear_during_slow_export_ms": clearMs,
+	}, "", "  ")
+	need(t, err)
+	need(t, os.WriteFile(filepath.Join(artifacts, "audit-evidence.json"), snapshot, 0600))
+	return append(checks, "slow export allows primary submission, stops on atomic clear, and late application cannot restore cleared evidence")
+}

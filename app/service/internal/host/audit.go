@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"io"
 
 	"github.com/uniclipboard/unic/engine"
 )
@@ -16,4 +17,16 @@ func (n *Node) GetAuditTrace(ctx context.Context, traceID string) (engine.AuditT
 
 func (n *Node) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
 	return n.e.RecordCaptureBlock(ctx, rep)
+}
+
+func (n *Node) ExportAudit(ctx context.Context, format string, q engine.AuditListQuery, dst io.Writer) error {
+	return n.e.ExportAudit(ctx, format, q, dst)
+}
+
+func (n *Node) ClearAudit(ctx context.Context) (engine.AuditTraceDetail, error) {
+	return n.e.ClearAudit(ctx)
+}
+
+func (n *Node) SetAuditRetention(ctx context.Context, days int) error {
+	return n.e.SetAuditRetention(ctx, days)
 }

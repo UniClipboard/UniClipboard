@@ -206,6 +206,7 @@ type viewState struct {
 	cli                cliInstallState
 	cloud              cloudAccountState
 	relay              relaySettingsState
+	audit              auditWorkspaceState
 
 	reference                                                               string
 	previewImage                                                            ui.ImageSource
@@ -371,6 +372,8 @@ func (d *viewState) renderWorkspaceShell(c *ui.Context, k desktopkit.Kit) {
 		ws = d.devicesWorkspace(c, k, leading, trailing)
 	case "plugins":
 		ws = d.pluginsWorkspace(c, k)
+	case "audit":
+		ws = d.auditWorkspace(c, k)
 	case "settings":
 		ws = d.settingsWorkspace(c, k)
 	default:

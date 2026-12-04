@@ -1020,6 +1020,7 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	}
 	e.historyChanged(string(req.ID))
 	e.notifyObservers(plugin.EventDeleted, string(req.ID))
+	e.auditRecordHistoryDeleted(req.ID)
 	return nil
 }
 

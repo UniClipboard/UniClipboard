@@ -5087,34 +5087,174 @@
     "pt-BR": "Gato de pareamento",
     "ru": "Кот сопряжения"
   },
-  "尖耳": { "en": "Pointed ears", "ja": "尖った耳", "pt-BR": "Orelhas pontudas", "ru": "Острые уши" },
-  "圆耳": { "en": "Round ears", "ja": "丸い耳", "pt-BR": "Orelhas redondas", "ru": "Круглые уши" },
-  "折耳": { "en": "Folded ears", "ja": "垂れ耳", "pt-BR": "Orelhas dobradas", "ru": "Вислоухий" },
-  "缺口耳": { "en": "Notched ears", "ja": "欠け耳", "pt-BR": "Orelhas chanfradas", "ru": "С выемкой" },
-  "睁眼": { "en": "Open eyes", "ja": "開いた目", "pt-BR": "Olhos abertos", "ru": "Открытые глаза" },
-  "眯眼": { "en": "Narrowed eyes", "ja": "細めた目", "pt-BR": "Olhos semicerrados", "ru": "Прищуренные глаза" },
-  "闭眼": { "en": "Closed eyes", "ja": "閉じた目", "pt-BR": "Olhos fechados", "ru": "Закрытые глаза" },
-  "眨眼": { "en": "Wink", "ja": "ウインク", "pt-BR": "Piscadela", "ru": "Подмигивание" },
-  "微笑": { "en": "Smile", "ja": "微笑み", "pt-BR": "Sorriso", "ru": "Улыбка" },
-  "张嘴": { "en": "Open mouth", "ja": "開いた口", "pt-BR": "Boca aberta", "ru": "Открытый рот" },
-  "吐舌": { "en": "Tongue out", "ja": "舌出し", "pt-BR": "Língua de fora", "ru": "Высунутый язык" },
-  "直线嘴": { "en": "Straight mouth", "ja": "一文字の口", "pt-BR": "Boca reta", "ru": "Прямой рот" },
-  "竖尾": { "en": "Raised tail", "ja": "立てた尻尾", "pt-BR": "Cauda erguida", "ru": "Поднятый хвост" },
-  "平尾": { "en": "Straight tail", "ja": "まっすぐな尻尾", "pt-BR": "Cauda reta", "ru": "Прямой хвост" },
-  "卷尾": { "en": "Curled tail", "ja": "巻いた尻尾", "pt-BR": "Cauda enrolada", "ru": "Закрученный хвост" },
-  "短尾": { "en": "Short tail", "ja": "短い尻尾", "pt-BR": "Cauda curta", "ru": "Короткий хвост" },
-  "无配饰": { "en": "No accessory", "ja": "装飾なし", "pt-BR": "Sem acessório", "ru": "Без аксессуара" },
-  "铃铛": { "en": "Bell", "ja": "鈴", "pt-BR": "Sino", "ru": "Колокольчик" },
-  "围巾": { "en": "Scarf", "ja": "マフラー", "pt-BR": "Cachecol", "ru": "Шарф" },
-  "领结": { "en": "Bow tie", "ja": "蝶ネクタイ", "pt-BR": "Gravata borboleta", "ru": "Бабочка" },
-  "纯黑": { "en": "Solid black", "ja": "黒一色", "pt-BR": "Preto sólido", "ru": "Сплошной чёрный окрас" },
-  "橘虎斑": { "en": "Orange tabby", "ja": "茶トラ", "pt-BR": "Laranja tigrado", "ru": "Рыжий полосатый окрас" },
-  "黑白": { "en": "Black and white", "ja": "白黒", "pt-BR": "Preto e branco", "ru": "Чёрно-белый окрас" },
-  "三花": { "en": "Calico", "ja": "三毛", "pt-BR": "Tricolor", "ru": "Трёхцветный окрас" },
-  "银虎斑": { "en": "Silver tabby", "ja": "サバトラ", "pt-BR": "Prateado tigrado", "ru": "Серебристый табби" },
-  "奶油白": { "en": "Cream", "ja": "クリーム", "pt-BR": "Creme", "ru": "Кремовый окрас" },
-  "玳瑁": { "en": "Tortoiseshell", "ja": "サビ", "pt-BR": "Escama de tartaruga", "ru": "Черепаховый окрас" },
-  "重点色": { "en": "Colorpoint", "ja": "ポイントカラー", "pt-BR": "Colorpoint", "ru": "Колор-пойнт" },
+  "尖耳": {
+    "en": "Pointed ears",
+    "ja": "尖った耳",
+    "pt-BR": "Orelhas pontudas",
+    "ru": "Острые уши"
+  },
+  "圆耳": {
+    "en": "Round ears",
+    "ja": "丸い耳",
+    "pt-BR": "Orelhas redondas",
+    "ru": "Круглые уши"
+  },
+  "折耳": {
+    "en": "Folded ears",
+    "ja": "垂れ耳",
+    "pt-BR": "Orelhas dobradas",
+    "ru": "Вислоухий"
+  },
+  "缺口耳": {
+    "en": "Notched ears",
+    "ja": "欠け耳",
+    "pt-BR": "Orelhas chanfradas",
+    "ru": "С выемкой"
+  },
+  "睁眼": {
+    "en": "Open eyes",
+    "ja": "開いた目",
+    "pt-BR": "Olhos abertos",
+    "ru": "Открытые глаза"
+  },
+  "眯眼": {
+    "en": "Narrowed eyes",
+    "ja": "細めた目",
+    "pt-BR": "Olhos semicerrados",
+    "ru": "Прищуренные глаза"
+  },
+  "闭眼": {
+    "en": "Closed eyes",
+    "ja": "閉じた目",
+    "pt-BR": "Olhos fechados",
+    "ru": "Закрытые глаза"
+  },
+  "眨眼": {
+    "en": "Wink",
+    "ja": "ウインク",
+    "pt-BR": "Piscadela",
+    "ru": "Подмигивание"
+  },
+  "微笑": {
+    "en": "Smile",
+    "ja": "微笑み",
+    "pt-BR": "Sorriso",
+    "ru": "Улыбка"
+  },
+  "张嘴": {
+    "en": "Open mouth",
+    "ja": "開いた口",
+    "pt-BR": "Boca aberta",
+    "ru": "Открытый рот"
+  },
+  "吐舌": {
+    "en": "Tongue out",
+    "ja": "舌出し",
+    "pt-BR": "Língua de fora",
+    "ru": "Высунутый язык"
+  },
+  "直线嘴": {
+    "en": "Straight mouth",
+    "ja": "一文字の口",
+    "pt-BR": "Boca reta",
+    "ru": "Прямой рот"
+  },
+  "竖尾": {
+    "en": "Raised tail",
+    "ja": "立てた尻尾",
+    "pt-BR": "Cauda erguida",
+    "ru": "Поднятый хвост"
+  },
+  "平尾": {
+    "en": "Straight tail",
+    "ja": "まっすぐな尻尾",
+    "pt-BR": "Cauda reta",
+    "ru": "Прямой хвост"
+  },
+  "卷尾": {
+    "en": "Curled tail",
+    "ja": "巻いた尻尾",
+    "pt-BR": "Cauda enrolada",
+    "ru": "Закрученный хвост"
+  },
+  "短尾": {
+    "en": "Short tail",
+    "ja": "短い尻尾",
+    "pt-BR": "Cauda curta",
+    "ru": "Короткий хвост"
+  },
+  "无配饰": {
+    "en": "No accessory",
+    "ja": "装飾なし",
+    "pt-BR": "Sem acessório",
+    "ru": "Без аксессуара"
+  },
+  "铃铛": {
+    "en": "Bell",
+    "ja": "鈴",
+    "pt-BR": "Sino",
+    "ru": "Колокольчик"
+  },
+  "围巾": {
+    "en": "Scarf",
+    "ja": "マフラー",
+    "pt-BR": "Cachecol",
+    "ru": "Шарф"
+  },
+  "领结": {
+    "en": "Bow tie",
+    "ja": "蝶ネクタイ",
+    "pt-BR": "Gravata borboleta",
+    "ru": "Бабочка"
+  },
+  "纯黑": {
+    "en": "Solid black",
+    "ja": "黒一色",
+    "pt-BR": "Preto sólido",
+    "ru": "Сплошной чёрный окрас"
+  },
+  "橘虎斑": {
+    "en": "Orange tabby",
+    "ja": "茶トラ",
+    "pt-BR": "Laranja tigrado",
+    "ru": "Рыжий полосатый окрас"
+  },
+  "黑白": {
+    "en": "Black and white",
+    "ja": "白黒",
+    "pt-BR": "Preto e branco",
+    "ru": "Чёрно-белый окрас"
+  },
+  "三花": {
+    "en": "Calico",
+    "ja": "三毛",
+    "pt-BR": "Tricolor",
+    "ru": "Трёхцветный окрас"
+  },
+  "银虎斑": {
+    "en": "Silver tabby",
+    "ja": "サバトラ",
+    "pt-BR": "Prateado tigrado",
+    "ru": "Серебристый табби"
+  },
+  "奶油白": {
+    "en": "Cream",
+    "ja": "クリーム",
+    "pt-BR": "Creme",
+    "ru": "Кремовый окрас"
+  },
+  "玳瑁": {
+    "en": "Tortoiseshell",
+    "ja": "サビ",
+    "pt-BR": "Escama de tartaruga",
+    "ru": "Черепаховый окрас"
+  },
+  "重点色": {
+    "en": "Colorpoint",
+    "ja": "ポイントカラー",
+    "pt-BR": "Colorpoint",
+    "ru": "Колор-пойнт"
+  },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",
@@ -11114,5 +11254,689 @@
     "ja": "現在のプランのサーバー1回上限は %s です。これを超えるデータは P2P 直接接続のみで送信されます。",
     "pt-BR": "O limite por envio do seu plano é %s. Conteúdos maiores serão enviados apenas via P2P direto.",
     "ru": "Лимит одной передачи вашего тарифа — %s. Более крупные данные передаются только напрямую по P2P."
+  },
+  "审计日志": {
+    "en": "Audit Log",
+    "ja": "監査ログ",
+    "pt-BR": "Registro de auditoria",
+    "ru": "Журнал аудита"
+  },
+  "全部追踪": {
+    "en": "All traces",
+    "ja": "すべてのトレース",
+    "pt-BR": "Todos os registros",
+    "ru": "Все записи"
+  },
+  "策略拦截": {
+    "en": "Blocked by policy",
+    "ja": "ポリシーでブロック",
+    "pt-BR": "Bloqueado por política",
+    "ru": "Заблокировано политикой"
+  },
+  "对端接收": {
+    "en": "Received from peer",
+    "ja": "相手から受信",
+    "pt-BR": "Recebido de outro dispositivo",
+    "ru": "Получено с устройства"
+  },
+  "审计视图": {
+    "en": "Audit views",
+    "ja": "監査ビュー",
+    "pt-BR": "Visualizações de auditoria",
+    "ru": "Разделы аудита"
+  },
+  "追踪视图": {
+    "en": "Traces",
+    "ja": "トレース",
+    "pt-BR": "Rastreamentos",
+    "ru": "Записи"
+  },
+  "仅保留在本机，不同步或上报": {
+    "en": "Stored locally only; never synced or uploaded",
+    "ja": "ローカルのみに保存され、同期・送信されません",
+    "pt-BR": "Armazenado apenas localmente; nunca sincronizado ou enviado",
+    "ru": "Хранится только локально; не синхронизируется и не отправляется"
+  },
+  "默认保留 %d 天": {
+    "en": "Retained for %d days by default",
+    "ja": "既定の保持期間: %d日間",
+    "pt-BR": "Mantido por %d dias por padrão",
+    "ru": "Хранится по умолчанию %d дн."
+  },
+  "结构化字段": {
+    "en": "Structured fields",
+    "ja": "構造化フィールド",
+    "pt-BR": "Campos estruturados",
+    "ru": "Структурированные поля"
+  },
+  "追踪详情": {
+    "en": "Trace details",
+    "ja": "トレース詳細",
+    "pt-BR": "Detalhes do registro",
+    "ru": "Подробности записи"
+  },
+  "返回列表": {
+    "en": "Back to list",
+    "ja": "一覧に戻る",
+    "pt-BR": "Voltar à lista",
+    "ru": "К списку"
+  },
+  "搜索审计记录": {
+    "en": "Search audit log",
+    "ja": "監査ログを検索",
+    "pt-BR": "Pesquisar registro de auditoria",
+    "ru": "Поиск в журнале аудита"
+  },
+  "搜索追踪 ID、历史 ID、目标或原因码…": {
+    "en": "Search trace ID, history ID, target, or reason…",
+    "ja": "トレースID・履歴ID・宛先・理由コードで検索…",
+    "pt-BR": "Pesquisar ID, histórico, destino ou motivo…",
+    "ru": "Поиск по ID записи, истории, цели или причине…"
+  },
+  "24 小时": {
+    "en": "24 hours",
+    "ja": "24時間",
+    "pt-BR": "24 horas",
+    "ru": "24 часа"
+  },
+  "无法读取本地审计日志：": {
+    "en": "Unable to read local audit log: ",
+    "ja": "ローカル監査ログを読み込めません: ",
+    "pt-BR": "Não foi possível ler o registro local de auditoria: ",
+    "ru": "Не удалось прочитать локальный журнал аудита: "
+  },
+  "本机审计采集当前不可用，无法确认该时段内的操作记录。": {
+    "en": "Local audit collection is currently unavailable; operations during this period cannot be verified.",
+    "ja": "ローカル監査の収集が現在利用できないため、この期間の操作記録は確認できません。",
+    "pt-BR": "A coleta local de auditoria está indisponível no momento; operações neste período não podem ser confirmadas.",
+    "ru": "Локальный сбор аудита недоступен; операции за этот период не могут быть подтверждены."
+  },
+  "部分时段存在审计采集缺口或写入降级，受影响的操作结果可能不完整。": {
+    "en": "Audit collection had gaps or degraded writes; affected records may be incomplete.",
+    "ja": "一部期間で監査収集の欠損または書き込み低下が発生し、該当記録が不完全な場合があります。",
+    "pt-BR": "Houve lacunas na coleta de auditoria; os registros afetados podem estar incompletos.",
+    "ru": "В сборе аудита были пробелы или ошибки записи; затронутые записи могут быть неполными."
+  },
+  "审计队列溢出或写入失败，已丢弃 %d 条事件。受影响的操作已标为不完整。": {
+    "en": "Audit queue overflowed or write failed (%d events dropped). Affected traces are marked incomplete.",
+    "ja": "監査キューの溢れまたは書き込み失敗により %d 件のイベントが破棄されました。該当トレースは不完全と表示されます。",
+    "pt-BR": "A fila de auditoria transbordou ou falhou ao gravar (%d eventos descartados). Os registros afetados foram marcados como incompletos.",
+    "ru": "Очередь аудита переполнена или произошла ошибка записи (пропущено %d событий). Затронутые записи отмечены как неполные."
+  },
+  "当前筛选条件下未找到匹配的审计记录。": {
+    "en": "No matching audit records found.",
+    "ja": "条件に一致する監査記録はありません。",
+    "pt-BR": "Nenhum registro de auditoria correspondente encontrado.",
+    "ru": "Подходящие записи аудита не найдены."
+  },
+  "正在加载审计记录…": {
+    "en": "Loading audit records…",
+    "ja": "監査記録を読み込み中…",
+    "pt-BR": "Carregando registros de auditoria…",
+    "ru": "Загрузка записей аудита…"
+  },
+  "空列表仅表示未找到匹配记录，不代表不存在未落盘的操作。": {
+    "en": "An empty list only indicates no matching records were found.",
+    "ja": "空の一覧は一致する記録がないことのみを示します。",
+    "pt-BR": "Uma lista vazia indica apenas que nenhum registro correspondente foi encontrado.",
+    "ru": "Пустой список означает лишь отсутствие подходящих записей."
+  },
+  "加载更多": {
+    "en": "Load more",
+    "ja": "さらに読み込む",
+    "pt-BR": "Carregar mais",
+    "ru": "Загрузить ещё"
+  },
+  "记录不完整": {
+    "en": "Incomplete",
+    "ja": "不完全",
+    "pt-BR": "Incompleto",
+    "ru": "Неполная запись"
+  },
+  "选择左侧一条追踪记录以查看本机核验的生命周期证据": {
+    "en": "Select a trace to inspect locally verified lifecycle evidence",
+    "ja": "左の一覧からトレースを選択すると、ローカルで確認されたライフサイクル証跡を表示します",
+    "pt-BR": "Selecione um registro para ver as evidências locais do ciclo de vida",
+    "ru": "Выберите запись слева для просмотра локально подтверждённых данных"
+  },
+  "正在加载追踪详情…": {
+    "en": "Loading trace details…",
+    "ja": "トレース詳細を読み込み中…",
+    "pt-BR": "Carregando detalhes do registro…",
+    "ru": "Загрузка подробностей записи…"
+  },
+  "审计记录不完整（%s）：受影响阶段的最终结果未知。": {
+    "en": "Audit record incomplete (%s): affected outcome is unknown.",
+    "ja": "監査記録が不完全です（%s）：該当段階の最終結果は不明です。",
+    "pt-BR": "Registro de auditoria incompleto (%s): o resultado afetado é desconhecido.",
+    "ru": "Запись аудита неполна (%s): итоговый результат неизвестен."
+  },
+  "重新发送此历史条目": {
+    "en": "Resend history item",
+    "ja": "この履歴項目を再送信",
+    "pt-BR": "Reenviar item do histórico",
+    "ru": "Отправить элемент истории снова"
+  },
+  "将通过现有发送路径向已连接设备追加一次新的发送尝试": {
+    "en": "Appends a new send attempt using the existing history item",
+    "ja": "既存の送信経路を使用して新しい送信試行を追加します",
+    "pt-BR": "Adiciona uma nova tentativa de envio usando o item de histórico original",
+    "ru": "Добавит новую попытку отправки через существующий элемент истории"
+  },
+  "重新发送不可用": {
+    "en": "Resend unavailable",
+    "ja": "再送信できません",
+    "pt-BR": "Reenvio indisponível",
+    "ru": "Повторная отправка недоступна"
+  },
+  "原始历史条目已删除或过期，本机审计证据已保留": {
+    "en": "Original history item is unavailable; local audit evidence is preserved.",
+    "ja": "元の履歴項目は削除または期限切れですが、監査証跡は保持されています。",
+    "pt-BR": "O item original do histórico não está mais disponível; as evidências de auditoria foram mantidas.",
+    "ru": "Исходный элемент истории удалён или истёк; данные аудита сохранены."
+  },
+  "① Capture · 捕获 / 接收": {
+    "en": "1. Capture / Receive",
+    "ja": "1. キャプチャ / 受信",
+    "pt-BR": "1. Captura / Recebimento",
+    "ru": "1. Захват / Получение"
+  },
+  "② Processing · 流水线处理": {
+    "en": "2. Processing",
+    "ja": "2. パイプライン処理",
+    "pt-BR": "2. Processamento",
+    "ru": "2. Обработка"
+  },
+  "③ Commit · 本地落库": {
+    "en": "3. Commit",
+    "ja": "3. ローカル保存",
+    "pt-BR": "3. Gravação local",
+    "ru": "3. Сохранение"
+  },
+  "④ Sync · 多端同步分发": {
+    "en": "4. Sync",
+    "ja": "4. 同期配信",
+    "pt-BR": "4. Sincronização",
+    "ru": "4. Синхронизация"
+  },
+  "⑤ Use · 消费与衍生": {
+    "en": "5. Use",
+    "ja": "5. 利用・アクション",
+    "pt-BR": "5. Uso",
+    "ru": "5. Использование"
+  },
+  "⑥ End · 生命周期状态": {
+    "en": "6. End",
+    "ja": "6. 終了状態",
+    "pt-BR": "6. Encerramento",
+    "ru": "6. Завершение"
+  },
+  "该阶段无本机记录。": {
+    "en": "No local steps recorded for this stage.",
+    "ja": "この段階のローカル記録はありません。",
+    "pt-BR": "Nenhuma etapa local registrada para esta fase.",
+    "ru": "Для этого этапа нет локальных записей."
+  },
+  "该阶段不在当前版本覆盖范围内或未捕获到早期证据（不可用）。": {
+    "en": "Stage outside current coverage or earlier evidence unavailable.",
+    "ja": "この段階は現在の対象外、または初期証跡が利用できません。",
+    "pt-BR": "Fase fora da cobertura atual ou sem evidências anteriores disponíveis.",
+    "ru": "Этап не покрыт текущей версией или ранние данные недоступны."
+  },
+  "操作中断且无终态证据，结果未知。": {
+    "en": "Operation interrupted with no terminal evidence; outcome is unknown.",
+    "ja": "操作が中断され完了証跡がないため、結果は不明です。",
+    "pt-BR": "Operação interrompida sem evidência final; resultado desconhecido.",
+    "ru": "Операция прервана без итогового подтверждения; результат неизвестен."
+  },
+  "已跳过该阶段。": {
+    "en": "Stage skipped.",
+    "ja": "この段階はスキップされました。",
+    "pt-BR": "Fase ignorada.",
+    "ru": "Этап пропущен."
+  },
+  "发送尝试 %s（%s）": {
+    "en": "Send attempt %s (%s)",
+    "ja": "送信試行 %s（%s）",
+    "pt-BR": "Tentativa de envio %s (%s)",
+    "ru": "Попытка отправки %s (%s)"
+  },
+  "进行中": {
+    "en": "In flight",
+    "ja": "実行中",
+    "pt-BR": "Em andamento",
+    "ru": "Выполняется"
+  },
+  "未知（中断）": {
+    "en": "Unknown (interrupted)",
+    "ja": "不明（中断）",
+    "pt-BR": "Desconhecido (interrompido)",
+    "ru": "Неизвестно (прервано)"
+  },
+  "白名单结构化字段": {
+    "en": "Allowlisted structured fields",
+    "ja": "許可済み構造化フィールド",
+    "pt-BR": "Campos estruturados permitidos",
+    "ru": "Разрешённые структурированные поля"
+  },
+  "待确认": {
+    "en": "Pending confirmation",
+    "ja": "確認待ち",
+    "pt-BR": "Aguardando confirmação",
+    "ru": "Ожидает подтверждения"
+  },
+  "结果未知": {
+    "en": "Unknown outcome",
+    "ja": "結果不明",
+    "pt-BR": "Resultado desconhecido",
+    "ru": "Неизвестный результат"
+  },
+  "仅本机": {
+    "en": "Local only",
+    "ja": "ローカルのみ",
+    "pt-BR": "Somente local",
+    "ru": "Только локально"
+  },
+  "%s 剪贴板捕获已拦截": {
+    "en": "Clipboard capture blocked (%s)",
+    "ja": "%s からのクリップボード取得をブロック",
+    "pt-BR": "Captura da área de transferência bloqueada (%s)",
+    "ru": "Захват буфера обмена заблокирован (%s)"
+  },
+  "本机剪贴板捕获已拦截（未读取正文）": {
+    "en": "Local clipboard capture blocked (content unread)",
+    "ja": "ローカルのクリップボード取得をブロック（内容未読取）",
+    "pt-BR": "Captura local bloqueada (conteúdo não lido)",
+    "ru": "Локальный захват заблокирован (содержимое не прочитано)"
+  },
+  "收到远端%s%s": {
+    "en": "Received %s%s",
+    "ja": "リモートから%sを受信%s",
+    "pt-BR": "Recebido: %s%s",
+    "ru": "Получено: %s%s"
+  },
+  "%s 复制%s%s": {
+    "en": "%s copied %s%s",
+    "ja": "%s が%sをコピー%s",
+    "pt-BR": "%s copiou %s%s",
+    "ru": "%s скопировал %s%s"
+  },
+  "Action 生成%s%s": {
+    "en": "Action created %s%s",
+    "ja": "アクションが%sを生成%s",
+    "pt-BR": "Ação gerou %s%s",
+    "ru": "Действие создало %s%s"
+  },
+  "本机%s%s": {
+    "en": "Local %s%s",
+    "ja": "ローカル%s%s",
+    "pt-BR": "Local: %s%s",
+    "ru": "Локально: %s%s"
+  },
+  "混合内容": {
+    "en": "Mixed content",
+    "ja": "混合コンテンツ",
+    "pt-BR": "Conteúdo misto",
+    "ru": "Смешанное содержимое"
+  },
+  "系统剪贴板": {
+    "en": "System clipboard",
+    "ja": "システムクリップボード",
+    "pt-BR": "Área de transferência do sistema",
+    "ru": "Системный буфер обмена"
+  },
+  "主动提交": {
+    "en": "Explicit submission",
+    "ja": "明示的送信",
+    "pt-BR": "Envio explícito",
+    "ru": "Явная отправка"
+  },
+  "Action 衍生": {
+    "en": "Action result",
+    "ja": "アクション結果",
+    "pt-BR": "Resultado de ação",
+    "ru": "Результат действия"
+  },
+  "已配对设备": {
+    "en": "Paired device",
+    "ja": "ペアリング済みデバイス",
+    "pt-BR": "Dispositivo pareado",
+    "ru": "Сопряжённое устройство"
+  },
+  "预读拦截": {
+    "en": "Pre-read block",
+    "ja": "読み取り前ブロック",
+    "pt-BR": "Bloqueio pré-leitura",
+    "ru": "Блокировка до чтения"
+  },
+  "既有历史": {
+    "en": "Existing history",
+    "ja": "既存履歴",
+    "pt-BR": "Histórico existente",
+    "ru": "Существующая история"
+  },
+  "已拦截": {
+    "en": "Blocked",
+    "ja": "ブロック済み",
+    "pt-BR": "Bloqueado",
+    "ru": "Заблокировано"
+  },
+  "有警告": {
+    "en": "Warning",
+    "ja": "警告あり",
+    "pt-BR": "Aviso",
+    "ru": "Предупреждение"
+  },
+  "已去重": {
+    "en": "Deduplicated",
+    "ja": "重複除外",
+    "pt-BR": "Deduplicado",
+    "ru": "Дедуплицировано"
+  },
+  "已跳过": {
+    "en": "Skipped",
+    "ja": "スキップ",
+    "pt-BR": "Ignorado",
+    "ru": "Пропущено"
+  },
+  "历史有效": {
+    "en": "History available",
+    "ja": "履歴有効",
+    "pt-BR": "Histórico disponível",
+    "ru": "История доступна"
+  },
+  "历史已删": {
+    "en": "History deleted",
+    "ja": "履歴削除済み",
+    "pt-BR": "Histórico excluído",
+    "ru": "История удалена"
+  },
+  "历史过期": {
+    "en": "History expired",
+    "ja": "履歴期限切れ",
+    "pt-BR": "Histórico expirado",
+    "ru": "История истекла"
+  },
+  "已终止": {
+    "en": "Terminated",
+    "ja": "終了",
+    "pt-BR": "Encerrado",
+    "ru": "Завершено"
+  },
+  "对端已确认接收": {
+    "en": "Peer confirmed receipt",
+    "ja": "相手が受信を確認",
+    "pt-BR": "Recebimento confirmado pelo par",
+    "ru": "Получатель подтвердил доставку"
+  },
+  "对端已确认丢弃": {
+    "en": "Peer confirmed discard",
+    "ja": "相手が破棄を確認",
+    "pt-BR": "Descarte confirmado pelo par",
+    "ru": "Получатель подтвердил отклонение"
+  },
+  "中转已存储（对端未确认）": {
+    "en": "Stored by Relay (unconfirmed)",
+    "ja": "リレーに保存済み（未確認）",
+    "pt-BR": "Armazenado no Relay (não confirmado)",
+    "ru": "Сохранено на Relay (не подтверждено)"
+  },
+  "本机已发出（待确认）": {
+    "en": "Sent locally (confirmation pending)",
+    "ja": "ローカル送信済み（確認待ち）",
+    "pt-BR": "Enviado localmente (aguardando confirmação)",
+    "ru": "Отправлено локально (ожидает подтверждения)"
+  },
+  "对端确认接收": {
+    "en": "Peer confirmed",
+    "ja": "受信確認済み",
+    "pt-BR": "Confirmado pelo par",
+    "ru": "Подтверждено получателем"
+  },
+  "对端确认丢弃": {
+    "en": "Peer discarded",
+    "ja": "相手が破棄",
+    "pt-BR": "Descartado pelo par",
+    "ru": "Отклонено получателем"
+  },
+  "中转已存储": {
+    "en": "Stored by Relay",
+    "ja": "リレー保存済み",
+    "pt-BR": "Armazenado no Relay",
+    "ru": "Сохранено на Relay"
+  },
+  "本机已写入": {
+    "en": "Written locally",
+    "ja": "ローカル書き込み済み",
+    "pt-BR": "Gravado localmente",
+    "ru": "Записано локально"
+  },
+  "已尝试": {
+    "en": "Attempted",
+    "ja": "試行済み",
+    "pt-BR": "Tentado",
+    "ru": "Предпринята попытка"
+  },
+  "本机捕获准入": {
+    "en": "Local capture admitted",
+    "ja": "ローカル取得を受け入れ",
+    "pt-BR": "Captura local admitida",
+    "ru": "Локальный захват принят"
+  },
+  "宿主预读拦截（未读正文）": {
+    "en": "Host pre-read block (content unread)",
+    "ja": "ホスト読み取り前ブロック（内容未読取）",
+    "pt-BR": "Bloqueio pré-leitura do host",
+    "ru": "Блокировка хостом до чтения"
+  },
+  "入站接收准入": {
+    "en": "Inbound receive admitted",
+    "ja": "受信を受け入れ",
+    "pt-BR": "Recebimento admitido",
+    "ru": "Входящая передача принята"
+  },
+  "安全守卫处理（guard）": {
+    "en": "Security guard processing",
+    "ja": "セキュリティガード処理",
+    "pt-BR": "Processamento de guarda de segurança",
+    "ru": "Проверка защитным фильтром"
+  },
+  "标注处理（annotate）": {
+    "en": "Annotation processing",
+    "ja": "アノテーション処理",
+    "pt-BR": "Processamento de anotação",
+    "ru": "Обработка аннотаций"
+  },
+  "异步增强完成": {
+    "en": "Async enrichment completed",
+    "ja": "非同期エンリッチメント完了",
+    "pt-BR": "Enriquecimento assíncrono concluído",
+    "ru": "Асинхронное обогащение завершено"
+  },
+  "异步增强失败": {
+    "en": "Async enrichment failed",
+    "ja": "非同期エンリッチメント失敗",
+    "pt-BR": "Falha no enriquecimento assíncrono",
+    "ru": "Ошибка асинхронного обогащения"
+  },
+  "写入本地历史": {
+    "en": "Committed to local history",
+    "ja": "ローカル履歴に保存",
+    "pt-BR": "Salvo no histórico local",
+    "ru": "Сохранено в локальную историю"
+  },
+  "内容去重命中": {
+    "en": "Deduplicated",
+    "ja": "重複コンテンツを検出",
+    "pt-BR": "Conteúdo duplicado ignorado",
+    "ru": "Совпадение при дедупликации"
+  },
+  "未写入本地历史": {
+    "en": "Not persisted to local history",
+    "ja": "ローカル履歴に保存せず",
+    "pt-BR": "Não salvo no histórico local",
+    "ru": "Не сохранено в локальную историю"
+  },
+  "落库失败": {
+    "en": "Commit failed",
+    "ja": "保存に失敗",
+    "pt-BR": "Falha ao salvar",
+    "ru": "Ошибка сохранения"
+  },
+  "未发起同步": {
+    "en": "Sync not started",
+    "ja": "同期未開始",
+    "pt-BR": "Sincronização não iniciada",
+    "ru": "Синхронизация не запускалась"
+  },
+  "开始同步发送尝试": {
+    "en": "Sync send attempt started",
+    "ja": "同期送信試行を開始",
+    "pt-BR": "Tentativa de envio iniciada",
+    "ru": "Начата попытка отправки"
+  },
+  "传输路由观察": {
+    "en": "Transport route observed",
+    "ja": "転送経路を記録",
+    "pt-BR": "Rota de transporte observada",
+    "ru": "Зафиксирован маршрут передачи"
+  },
+  "目标投递结果": {
+    "en": "Target delivery result",
+    "ja": "宛先への配信結果",
+    "pt-BR": "Resultado de entrega ao destino",
+    "ru": "Результат доставки получателю"
+  },
+  "同步尝试结束": {
+    "en": "Sync attempt finished",
+    "ja": "同期試行が完了",
+    "pt-BR": "Tentativa de envio concluída",
+    "ru": "Попытка отправки завершена"
+  },
+  "按策略终止": {
+    "en": "Terminated by policy",
+    "ja": "ポリシーにより終了",
+    "pt-BR": "Encerrado por política",
+    "ru": "Завершено по политике"
+  },
+  "关联历史已删除": {
+    "en": "Associated history deleted",
+    "ja": "関連履歴を削除済み",
+    "pt-BR": "Histórico associado excluído",
+    "ru": "Связанная запись истории удалена"
+  },
+  "受限应用": {
+    "en": "Blocked app",
+    "ja": "制限対象アプリ",
+    "pt-BR": "Aplicativo bloqueado",
+    "ru": "Заблокированное приложение"
+  },
+  "系统敏感标记": {
+    "en": "OS concealed marker",
+    "ja": "OS機密マーカー",
+    "pt-BR": "Marcador sigiloso do sistema",
+    "ru": "Системная метка скрытых данных"
+  },
+  "密码管理器": {
+    "en": "Password manager",
+    "ja": "パスワードマネージャー",
+    "pt-BR": "Gerenciador de senhas",
+    "ru": "Менеджер паролей"
+  },
+  "私钥": {
+    "en": "Private key",
+    "ja": "秘密鍵",
+    "pt-BR": "Chave privada",
+    "ru": "Приватный ключ"
+  },
+  "API 令牌": {
+    "en": "API token",
+    "ja": "APIトークン",
+    "pt-BR": "Token de API",
+    "ru": "API-токен"
+  },
+  "连接串": {
+    "en": "Connection string",
+    "ja": "接続文字列",
+    "pt-BR": "String de conexão",
+    "ru": "Строка подключения"
+  },
+  "凭据": {
+    "en": "Credential",
+    "ja": "認証情報",
+    "pt-BR": "Credencial",
+    "ru": "Учётные данные"
+  },
+  "敏感文件": {
+    "en": "Sensitive file",
+    "ja": "機密ファイル",
+    "pt-BR": "Arquivo confidencial",
+    "ru": "Конфиденциальный файл"
+  },
+  "自定义规则": {
+    "en": "Custom pattern",
+    "ja": "カスタムルール",
+    "pt-BR": "Regra personalizada",
+    "ru": "Пользовательское правило"
+  },
+  "策略禁止": {
+    "en": "Disallowed by policy",
+    "ja": "ポリシーにより禁止",
+    "pt-BR": "Proibido por política",
+    "ru": "Запрещено политикой"
+  },
+  "同步未启用": {
+    "en": "Sync disabled",
+    "ja": "同期無効",
+    "pt-BR": "Sincronização desativada",
+    "ru": "Синхронизация отключена"
+  },
+  "无可用目标": {
+    "en": "No targets available",
+    "ja": "送信先なし",
+    "pt-BR": "Nenhum destino disponível",
+    "ru": "Нет доступных получателей"
+  },
+  "无同步后端": {
+    "en": "No sync backend",
+    "ja": "同期バックエンドなし",
+    "pt-BR": "Sem backend de sincronização",
+    "ru": "Нет бэкенда синхронизации"
+  },
+  "中转待对端确认": {
+    "en": "Stored by Relay; receipt unconfirmed",
+    "ja": "リレー保存済み・受信未確認",
+    "pt-BR": "No Relay; recebimento não confirmado",
+    "ru": "На Relay; получение не подтверждено"
+  },
+  "对端丢弃": {
+    "en": "Discarded by peer",
+    "ja": "相手が破棄",
+    "pt-BR": "Descartado pelo par",
+    "ru": "Отклонено получателем"
+  },
+  "服务重启中断": {
+    "en": "Interrupted by service restart",
+    "ja": "サービス再起動により中断",
+    "pt-BR": "Interrompido por reinicialização do serviço",
+    "ru": "Прервано перезапуском службы"
+  },
+  "队列溢出": {
+    "en": "Queue overflow",
+    "ja": "キュー溢れ",
+    "pt-BR": "Transbordamento de fila",
+    "ru": "Переполнение очереди"
+  },
+  "步骤数达上限": {
+    "en": "Step limit reached",
+    "ja": "ステップ上限到達",
+    "pt-BR": "Limite de etapas atingido",
+    "ru": "Достигнут лимит шагов"
+  },
+  "写入失败": {
+    "en": "Write failure",
+    "ja": "書き込み失敗",
+    "pt-BR": "Falha de gravação",
+    "ru": "Ошибка записи"
   }
 }

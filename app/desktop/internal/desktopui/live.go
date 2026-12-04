@@ -40,7 +40,7 @@ type Desktop struct {
 func NewDesktop(ctx context.Context, client *api.Client) *Desktop {
 	d := &viewState{page: "history", theme: "system", layout: "list", nav: desktopkit.NavState{Value: "all"}, settings: desktopkit.NavState{Value: "general"}, deviceList: desktopkit.SourceState{Value: "local"}, gridSize: .4, options: map[string]bool{}, choices: map[string]string{}}
 	ctx, cancel := context.WithCancel(ctx)
-	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, pluginInstalls: map[string]*pluginInstallTask{}}
+	d.live = &liveState{ctx: ctx, cancel: cancel, client: client, jobs: make(chan func(context.Context) func(), 16), results: make(chan func(), 32), changed: make(chan struct{}, 1), opsChanged: make(chan struct{}, 1), auditChanged: make(chan struct{}, 1), opsDirty: true, recovery: make(chan struct{}, 1), searchSlots: make(chan struct{}, 1), items: map[string]api.HistoryItem{}, details: map[string]entry{}, pending: map[string]api.PendingPeer{}, opsByHistory: map[string]engine.Operation{}, discardedReceives: map[string]struct{}{}, pluginInstalls: map[string]*pluginInstallTask{}}
 	context.AfterFunc(ctx, d.live.stopWake)
 	go d.live.work()
 	go d.live.follow()
@@ -193,6 +193,7 @@ type liveState struct {
 	results                                      chan func()
 	changed                                      chan struct{}
 	opsChanged                                   chan struct{}
+	auditChanged                                 chan struct{}
 	opsLoading, opsDirty                         bool
 	opsNextRefresh                               time.Time
 	activeOps                                    []engine.Operation
@@ -264,6 +265,9 @@ func (l *liveState) follow() {
 			case "operations":
 				l.markOperationsDirty()
 				return
+			case "audit":
+				l.markAuditDirty()
+				return
 			case "history", "sent":
 				l.markOperationsDirty()
 			case "config", "peer-up", "peer-down", "peers", "pending", "code", "candidates", "channel", "received":
@@ -330,10 +334,16 @@ drained:
 	default:
 	}
 	select {
+	case <-l.auditChanged:
+		d.audit.dirty = true
+	default:
+	}
+	select {
 	case <-l.recovery:
 		l.historyInvalid = true
 		l.invalidateSearch()
 		l.opsDirty = true
+		d.audit.dirty = true
 		dirty = true
 	default:
 	}

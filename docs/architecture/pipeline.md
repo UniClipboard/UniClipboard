@@ -50,6 +50,8 @@ paths:
   - engine/history_import.go
   - engine/plugins.go
   - engine/observers.go
+  - engine/audit.go
+  - internal/audit/
   - plugin/plugin.go
   - internal/store/history.go
   - internal/store/annotations.go
@@ -292,3 +294,19 @@ Results remain new text history items; failed uploads create no success item.
 Action declarations may select a deadline up to five minutes. The ordinary
 default remains ten seconds. Explicit caller cancellation is opt-in and does
 not change RequestID deduplication. See the [Action contract](../contracts/clipboard-action-contract.md#go-action-source-content).
+
+## Local audit log
+
+Engine maintains an independent, local-only `audit.sqlite` inside the Engine
+profile directory (`internal/audit/`, `engine/audit.go`). Business paths
+enqueue strictly allowlisted metadata non-blockingly to a single background
+writer with bounded queue (1,024 events), metadata (2 KiB), per-trace steps
+(128), retention (30 days default) and disk (256 MiB) caps. Audit records hold
+only weak `history_id` references so deleting or expiring history preserves
+audit evidence. Overflow, cap hits, or write failures never block primary
+clipboard operations and instead mark affected traces incomplete or persist
+collection gap windows. On restart, previously persisted in-flight attempts and
+steps transition to `unknown` with `incomplete_reason=service_restart`. Audit
+data never includes clipboard content, filenames/paths, raw plugin/OS errors,
+credentials or provider URLs, and never enters sync, OTLP, PostHog or diagnostic
+bundles.

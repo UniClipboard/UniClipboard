@@ -306,10 +306,18 @@ func (e *Engine) opFinished(id OperationID) {
 	if record {
 		o.recorded = true
 	}
+	auditFinish := o.traceID != "" && !o.auditRecorded
+	if auditFinish {
+		o.auditRecorded = true
+	}
+	traceID, attemptID, opSnap := o.traceID, o.attemptID, o.op.clone()
 	hid, results, targets := o.history, o.results, append([]TargetStatus(nil), o.op.Targets...)
 	e.mu.Unlock()
 	if record {
 		e.recordSync(hid, results, targets)
+	}
+	if auditFinish {
+		e.auditRecordOpFinished(traceID, attemptID, opSnap)
 	}
 	if event != nil {
 		e.productEvent(context.Background(), *event)

@@ -672,3 +672,13 @@ revision-checked update and removal routes. Channel IDs carry no device trust.
 Missing or expired history items return HTTP 404 (`not_found`). Asset reads share the existing local content stream pool and never expose filesystem paths. Annotation payloads and asset bytes never enter service logs, events, or telemetry.
 
 External Go plugins declaring only `enricher` (or `action` + `enricher`) also report `live_start: true` and support runtime `POST /v1/plugins/{id}/start` and live marketplace updates without restarting the service.
+
+## Local audit log (Phase 1)
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/audit/traces` | Query params: `since_ms`, `until_ms`, `kind`, `trace_id`, `history_id`, `origin`, `content_type`, `target`, `impact`, `reason`, `q`, `cursor`, `limit` | `{traces, next_cursor?, availability}` |
+| `GET /v1/audit/traces/{id}` | None | `{trace, steps, attempts?, child_trace_ids?}` or 404 (`not_found`) |
+| `POST /v1/audit/capture-block` | `{source_application?, os_marker?, reason_code?, at_ms?}` (≤ 4 KiB) | `{trace_id}` |
+
+`GET /v1/events` emits a content-free `{"kind":"audit"}` refresh hint when new local audit records commit. Clients reconcile from `GET /v1/audit/traces` on workspace open, reconnect, and notification. Collection `availability` (including `degraded`, `dropped_count`, and known `gaps`) is returned independently of whether the filtered trace list has matches. All fields follow the typed allowlist and exclude clipboard content, paths, credentials, and raw errors.

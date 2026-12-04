@@ -581,11 +581,13 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		var perr *Error
 		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup); perr != nil {
 			outcome, code = diagnosticOutcome(perr)
+			e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", false, perr)
 			return // no half-published entry; the receive fails without a record
 		}
 	} else if err := e.st.PutDedup(dedup); err != nil {
 		return // the receive is not recorded as done, so it is not delivered either
 	}
+	e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, hid, false, nil)
 	now := time.Now()
 	rc := &receipt{c: c, backend: t.backend, traceCtx: t.traceCtx, expires: now.Add(e.res.ReceivedTTL), ReceivedContent: ReceivedContent{
 		ReceiptID: ReceiptID(e.newID()), Content: desc, PeerID: peer, ChannelID: t.channel, AutoApply: autoApply, ReceivedAtMs: now.UnixMilli(),

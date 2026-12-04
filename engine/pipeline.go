@@ -86,19 +86,29 @@ func newStagedPipelineProcessor(id, stage string, events []pipelineEvent, blockS
 // processedContent owns exactly one content reference. Publication/dispatch
 // acquires its own reference before this working reference is released.
 type processedContent struct {
-	c       *contentObj
-	item    pipelineItem
-	policy  pipelinePolicy
-	blocked bool
+	c         *contentObj
+	item      pipelineItem
+	policy    pipelinePolicy
+	blocked   bool
+	auditRecs []auditProcessorRecord
 }
 
 type processingContext struct {
-	mu     sync.Mutex
-	active bool
-	event  pipelineEvent
-	item   pipelineItem
-	policy pipelinePolicy
-	fault  *Error // method failure invalidates the whole patch, even if ignored
+	mu          sync.Mutex
+	active      bool
+	event       pipelineEvent
+	item        pipelineItem
+	policy      pipelinePolicy
+	fault       *Error // method failure invalidates the whole patch, even if ignored
+	auditReason string
+}
+
+func (c *processingContext) SetAuditReason(code string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.active && code != "" && c.auditReason == "" {
+		c.auditReason = code
+	}
 }
 
 func clonePipelineItem(i pipelineItem) pipelineItem {
@@ -248,13 +258,29 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 				return nil, ctxErr(ctx.Err())
 			}
 			w.blocked = w.blocked || p.blockSync
+			w.auditRecs = append(w.auditRecs, auditProcessorRecord{
+				pluginID:      p.id,
+				stage:         p.stage,
+				durationMs:    200,
+				timedOut:      true,
+				blockSync:     p.blockSync,
+				persistBefore: w.policy.Persist,
+				persistAfter:  w.policy.Persist,
+				syncBefore:    w.policy.Sync,
+				syncAfter:     w.policy.Sync && !p.blockSync,
+			})
 			continue
 		}
+		persistBefore := w.policy.Persist
+		syncBefore := w.policy.Sync
+		tagsBefore := len(w.policy.Tags)
 		pc := &processingContext{active: true, event: event, item: clonePipelineItem(w.item), policy: clonePipelinePolicy(w.policy)}
 		started := time.Now()
 		err := invokeProcessor(callCtx, p, pc)
+		elapsedMs := time.Since(started).Milliseconds()
 		pc.mu.Lock()
 		pc.active = false
+		timedOut := errors.Is(callCtx.Err(), context.DeadlineExceeded)
 		if err == nil {
 			if pc.fault != nil {
 				err = pc.fault
@@ -262,14 +288,38 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 				err = callCtx.Err()
 			}
 		}
+		var addedTags []string
+		var expireSec int64
+		reasonCode := pc.auditReason
 		if err == nil {
 			w.item, w.policy = clonePipelineItem(pc.item), clonePipelinePolicy(pc.policy)
+			if len(w.policy.Tags) > tagsBefore {
+				addedTags = slices.Clone(w.policy.Tags[tagsBefore:])
+			}
+			if w.policy.ExpireAfter > 0 {
+				expireSec = int64(w.policy.ExpireAfter / time.Second)
+			}
 		} else {
 			w.blocked = w.blocked || p.blockSync
 		}
 		pc.mu.Unlock()
 		<-p.gate
 		cancel()
+		w.auditRecs = append(w.auditRecs, auditProcessorRecord{
+			pluginID:      p.id,
+			stage:         p.stage,
+			durationMs:    elapsedMs,
+			err:           err,
+			timedOut:      timedOut,
+			blockSync:     p.blockSync,
+			persistBefore: persistBefore,
+			persistAfter:  w.policy.Persist,
+			syncBefore:    syncBefore,
+			syncAfter:     w.policy.Sync && !w.blocked,
+			addedTags:     addedTags,
+			expireSeconds: expireSec,
+			reasonCode:    reasonCode,
+		})
 		outcome, code := diagnosticOutcome(err)
 		e.diagnostic(ctx, DiagnosticRecord{Stage: "process", Result: outcome, Backend: "none", ContentKind: diagnosticKind(c), Code: code, Duration: time.Since(started)})
 	}

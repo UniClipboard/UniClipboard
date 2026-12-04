@@ -114,6 +114,23 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 			return
 		}
 	}
+	if blocker, ok := c.board.(interface {
+		CheckPreReadBlock() (engine.CaptureBlockReport, string, bool)
+	}); ok && c.epoch != "" {
+		if rep, generation, blocked := blocker.CheckPreReadBlock(); blocked {
+			if generation == "" || generation != c.seenCopyID {
+				if generation != "" {
+					c.seenCopyID = generation
+				}
+				if rec, ok := c.e.(interface {
+					RecordCaptureBlock(context.Context, engine.CaptureBlockReport) (string, error)
+				}); ok {
+					_, _ = rec.RecordCaptureBlock(ctx, rep)
+				}
+			}
+			return
+		}
+	}
 	s, err := c.board.Read()
 	if err != nil {
 		return // transient: the owner changed mid-read, or the board is locked

@@ -241,6 +241,10 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	if c != nil {
 		commitKind = diagnosticKind(c)
 	}
+	var traceID, attemptID string
+	if failure == nil {
+		traceID, attemptID = e.auditStartSubmission(req, c)
+	}
 	if failure == nil && directoryReference(c) {
 		e.mu.Lock()
 		sy := e.settings.Value.Sync
@@ -254,6 +258,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	e.setSubmissionStage(entry, "processing")
 	var processed *processedContent
+	var guardReason string
 	if failure == nil {
 		if req.history != "" {
 			processed = &processedContent{c: c, policy: pipelinePolicy{Sync: true}}
@@ -262,6 +267,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		}
 		if failure == nil && req.action != nil {
 			processed.policy.Persist = true // the host applies the result through its history item
+		}
+		if failure == nil && req.history == "" {
+			guardReason = e.auditRecordProcessing(traceID, processed.auditRecs, processed.policy)
 		}
 	}
 	var id OperationID
@@ -283,8 +291,14 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 			// A record that cannot be stored means the commit failed: nothing is sent.
 			historyID, failure = e.persistHistory(ctx, processed, nil)
 		}
+		if req.history == "" {
+			e.auditRecordCommit(traceID, historyID, processed.policy.Persist, failure, guardReason)
+		}
 		if failure == nil {
-			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed)
+			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed, traceID, attemptID)
+			if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
+				e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
+			}
 		}
 		e.cs.unref(processed.c)
 	}

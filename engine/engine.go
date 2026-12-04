@@ -26,6 +26,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/rendezvous"
 	"github.com/uniclipboard/unic/internal/startuptrace"
@@ -41,12 +42,14 @@ type Engine struct {
 	res            ResourcePolicy
 	log            *slog.Logger
 
-	lock            *dirLock
-	ident           *identity.Identity // unified device identity
-	st              *store.Store
-	instLocks       []*dirLock // runtime.lock of each backend instance
-	defName         string
-	localDeviceInfo DeviceInfo
+	lock              *dirLock
+	ident             *identity.Identity // unified device identity
+	st                *store.Store
+	audit             *audit.Recorder
+	auditLastNotifyMs atomic.Int64
+	instLocks         []*dirLock // runtime.lock of each backend instance
+	defName           string
+	localDeviceInfo   DeviceInfo
 
 	use           sync.RWMutex  // held (read) by every call; Close takes it to free the store
 	ctl           chan struct{} // serializes suspend/resume
@@ -272,6 +275,15 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	e.relay = newRelayCoordinator(e)
 	e.enrich = newEnrichmentScheduler(e)
+	if !opts.MigrationMode {
+		if rec, aerr := openEngineAudit(opts.DataDir, opts.Audit, e.notifyAuditChanged); aerr != nil {
+			if e.log != nil {
+				e.log.Warn("audit store unavailable; continuing without local audit log")
+			}
+		} else {
+			e.audit = rec
+		}
+	}
 	rv := opts.rendezvous
 	if rv == nil {
 		rv = rendezvous.NewWithURL("") // the production service; settings.RendezvousURL overrides it, the environment does not
@@ -682,6 +694,9 @@ func (e *Engine) finalize() {
 		_ = e.cache.root.Close()
 	}
 	_ = os.RemoveAll(e.recvDir())
+	if e.audit != nil {
+		_ = e.audit.Close()
+	}
 	_ = e.st.Close()
 	for _, l := range e.instLocks {
 		l.release()

@@ -62,8 +62,10 @@ type ActionSpec struct {
 	ID          string   // [a-z][a-z0-9_-]*, ≤64 bytes, unique within plugin
 	Title       string   // 1..64 bytes plain text
 	Accepts     []string // Non-empty subset of text, image, files
-	Placements  []string // Non-empty subset of history.item_menu, history.toolbar, quick_panel
-	PostActions []string // Non-empty subset of copy, notify, present, select, none (none is mutually exclusive)
+	Placements  []string // Non-empty subset of history.item_menu, history.toolbar, quick_panel, cue
+	Effect      string        // commit_text (default), open_url, or notify
+	Cue         *ActionCueSpec // Required for cue placement
+	PostActions []string      // Follow-up actions allowed by Effect
 	TimeoutMS   int64    // 0 means 10s; max 300000
 }
 
@@ -123,8 +125,10 @@ type ProcessContext interface {
 
 type ActionContext interface {
 	Action() string // Triggered ActionSpec.ID
+	OpenURL(string) error   // Result for open_url
+	SetNotice(string) error // Result for notify
 	Item() Item
-	SetText(string) error // Must be called exactly once
+	SetText(string) error // Result for commit_text
 }
 
 // For Go Actions reading source bytes: type-assert ActionContext.

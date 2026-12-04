@@ -62,8 +62,10 @@ type ActionSpec struct {
 	ID          string   // [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
 	Title       string   // 1..64 字节纯文本
 	Accepts     []string // text、image、files 的非空子集
-	Placements  []string // history.item_menu、history.toolbar、quick_panel 的非空子集
-	PostActions []string // copy、notify、present、select、none（none 互斥）的非空子集
+	Placements  []string // history.item_menu、history.toolbar、quick_panel、cue 的非空子集
+	Effect      string        // commit_text（默认）、open_url 或 notify
+	Cue         *ActionCueSpec // 声明 cue 位置时必填
+	PostActions []string      // Effect 允许的后续动作
 	TimeoutMS   int64    // 0 表示 10 秒；最大 300000
 }
 
@@ -123,8 +125,10 @@ type ProcessContext interface {
 
 type ActionContext interface {
 	Action() string // 被触发的 ActionSpec.ID
+	OpenURL(string) error   // open_url 的结果
+	SetNotice(string) error // notify 的结果
 	Item() Item
-	SetText(string) error // 必须恰好调用一次
+	SetText(string) error // commit_text 的结果
 }
 
 // Go Action 读取来源字节：对 ActionContext 做类型断言。

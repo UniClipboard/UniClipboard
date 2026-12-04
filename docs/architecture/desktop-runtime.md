@@ -73,7 +73,10 @@ the local service. The on-demand Cue role shows a non-activating window and
 limits pointer input to the visible pill. Helper registers its Cue shortcut only
 for the confirmed visible slot. It releases the shortcut when that slot clears,
 hides, expires, or is replaced. A pointer action can complete after the service
-consumes its slot and broadcasts the clear event.
+consumes its slot and broadcasts the clear event. Settings > Shortcuts exposes
+`desktop.cue.*` (including `allow_local_copy`, defaulting to false) and the six
+host-owned Quick Open toggles (`desktop.quick_open.*`), while Settings > Plugins
+excludes host Quick Open from the built-in plugin list.
 
 The single Desktop executable runs Helper as `--role helper`. Helper and the
 previous `tray` role share the profile's kernel lock. On upgrade the new build

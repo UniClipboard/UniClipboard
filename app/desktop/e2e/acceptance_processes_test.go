@@ -965,7 +965,7 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	success("unic-desktop") // Manual user launch, even with saved background intent.
 	gui := waitRole("gui")
-	tray := waitRole("tray")
+	tray := waitRole("helper")
 	var status map[string]any
 	command("gui", "status", &status)
 	if status["visible"] != true {
@@ -982,7 +982,7 @@ func scenarioLightweightClose(t *testing.T) {
 		if lastValid.Config.Desktop.Mode != "lightweight" {
 			t.Fatal("production CLI did not establish valid lightweight mode")
 		}
-		command("tray", "open-quick-panel", nil)
+		command("helper", "open-quick-panel", nil)
 		waitRole("quick-panel")
 		configPath := filepath.Join(profile, "config.toml")
 		validRaw, err := os.ReadFile(configPath)
@@ -1014,7 +1014,7 @@ func scenarioLightweightClose(t *testing.T) {
 		checks = append(checks, "malformed TOML does not override the last valid lightweight close policy: every UI process and endpoint exits while the independent service identity remains")
 		return
 	}
-	command("tray", "open-quick-panel", nil)
+	command("helper", "open-quick-panel", nil)
 	panel := waitRole("quick-panel")
 	if gui.PID == tray.PID || gui.PID == panel.PID || tray.PID == panel.PID || service.PID == gui.PID || service.PID == tray.PID || service.PID == panel.PID {
 		t.Fatal("roles did not have independent OS processes")
@@ -1035,7 +1035,7 @@ func scenarioLightweightClose(t *testing.T) {
 	checks = append(checks, "lightweight GUI window close terminates GUI, tray and panel OS processes and IPC while retaining the exact service PID and generation")
 	success("unic-desktop")
 	reopened := waitRole("gui")
-	waitRole("tray")
+	waitRole("helper")
 	command("gui", "status", &status)
 	if reopened.PID == gui.PID && reopened.StartedAt.Equal(gui.StartedAt) {
 		t.Fatal("manual reopening retained the exited GUI process identity")
@@ -1045,7 +1045,7 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	sameService()
 	checks = append(checks, "a later no-argument manual launch creates a fresh visible GUI and preserves the independent service")
-	command("tray", "quit", nil)
+	command("helper", "quit", nil)
 	sameService()
 	checks = append(checks, "explicit Quit also preserves the independently started service")
 
@@ -1070,8 +1070,8 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	success("unic-desktop")
 	ownedGUI := waitRole("gui")
-	waitRole("tray")
-	command("tray", "open-quick-panel", nil)
+	waitRole("helper")
+	command("helper", "open-quick-panel", nil)
 	waitRole("quick-panel")
 	probeCtx, probeCancel := context.WithTimeout(context.Background(), 3*time.Second)
 	ownedService, err := c.Service(probeCtx)
@@ -1106,7 +1106,7 @@ func scenarioLightweightClose(t *testing.T) {
 	checks = append(checks, "lightweight GUI close detaches its tray-owned service without changing PID or generation and ends every UI process")
 	success("unic-desktop")
 	nextGUI := waitRole("gui")
-	waitRole("tray")
+	waitRole("helper")
 	sameService()
 	if nextGUI.PID == ownedGUI.PID && nextGUI.StartedAt.Equal(ownedGUI.StartedAt) {
 		t.Fatal("owned-service reopening reused the exited GUI identity")
@@ -1127,7 +1127,7 @@ func scenarioLightweightClose(t *testing.T) {
 	}
 	must(t, reopenError)
 	concurrentGUI := waitRole("gui")
-	waitRole("tray")
+	waitRole("helper")
 	command("gui", "status", &status)
 	if concurrentGUI.PID == nextGUI.PID && concurrentGUI.StartedAt.Equal(nextGUI.StartedAt) {
 		t.Fatal("concurrent reopen retained the closing GUI identity")
@@ -1151,7 +1151,7 @@ func scenarioLightweightClose(t *testing.T) {
 	must(t, os.WriteFile(configPath, []byte("[desktop]\nmode='normal'\nstart_in_background=true\nquick_panel_shortcut=''\n[telemetry]\nenabled=false\n[sync]\nenabled=false\n"), 0600))
 	success("unic", "config", "apply", configPath)
 	success("unic-desktop", "--background")
-	normalTray := waitRole("tray")
+	normalTray := waitRole("helper")
 	if _, err := probe("gui"); err == nil {
 		t.Fatal("normal background launch created an unwanted GUI process")
 	}
@@ -1175,14 +1175,14 @@ func scenarioLightweightClose(t *testing.T) {
 		}
 	}
 	cancel()
-	retainedTray, err := probe("tray")
+	retainedTray, err := probe("helper")
 	must(t, err)
 	if retainedTray.PID != normalTray.PID || !retainedTray.StartedAt.Equal(normalTray.StartedAt) {
 		t.Fatal("normal GUI close changed the background tray identity")
 	}
 	sameService()
 	checks = append(checks, "explicit normal background launch retains tray, service and hidden panel; manual activation shows GUI and normal close preserves tray")
-	command("tray", "quit", nil)
+	command("helper", "quit", nil)
 	sameService()
 
 	// A mode save affects the next window-close decision without restarting
@@ -1207,8 +1207,8 @@ func scenarioLightweightClose(t *testing.T) {
 	must(t, err)
 	success("unic-desktop")
 	waitRole("gui")
-	waitRole("tray")
-	command("tray", "open-quick-panel", nil)
+	waitRole("helper")
+	command("helper", "open-quick-panel", nil)
 	waitRole("quick-panel")
 	probeCtx, probeCancel = context.WithTimeout(context.Background(), 3*time.Second)
 	service, err = c.Service(probeCtx)
@@ -1298,7 +1298,7 @@ func scenarioLightweightClose(t *testing.T) {
 		cancel()
 		serviceRelease()
 		must(t, err)
-		for _, role := range []string{"gui", "tray", "quick-panel"} {
+		for _, role := range []string{"gui", "helper", "quick-panel"} {
 			if _, err := probe(role); err == nil {
 				t.Fatalf("cold race %d began with an existing %s role", round, role)
 			}
@@ -1354,7 +1354,7 @@ func scenarioLightweightClose(t *testing.T) {
 		}
 		observerStart := len(observers)
 		concurrentColdGUI := waitRole("gui")
-		concurrentColdTray := waitRole("tray")
+		concurrentColdTray := waitRole("helper")
 		command("gui", "status", &status)
 		if status["visible"] != true {
 			t.Fatalf("cold race %d lost manual visible GUI intent", round)
@@ -1377,7 +1377,7 @@ func scenarioLightweightClose(t *testing.T) {
 			cancel()
 			must(t, err)
 		}
-		for _, role := range []string{"gui", "tray", "quick-panel"} {
+		for _, role := range []string{"gui", "helper", "quick-panel"} {
 			if _, err := probe(role); err == nil {
 				t.Fatalf("cold race %d lightweight close retained %s IPC", round, role)
 			}

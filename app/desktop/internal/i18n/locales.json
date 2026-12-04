@@ -5087,34 +5087,174 @@
     "pt-BR": "Gato de pareamento",
     "ru": "Кот сопряжения"
   },
-  "尖耳": { "en": "Pointed ears", "ja": "尖った耳", "pt-BR": "Orelhas pontudas", "ru": "Острые уши" },
-  "圆耳": { "en": "Round ears", "ja": "丸い耳", "pt-BR": "Orelhas redondas", "ru": "Круглые уши" },
-  "折耳": { "en": "Folded ears", "ja": "垂れ耳", "pt-BR": "Orelhas dobradas", "ru": "Вислоухий" },
-  "缺口耳": { "en": "Notched ears", "ja": "欠け耳", "pt-BR": "Orelhas chanfradas", "ru": "С выемкой" },
-  "睁眼": { "en": "Open eyes", "ja": "開いた目", "pt-BR": "Olhos abertos", "ru": "Открытые глаза" },
-  "眯眼": { "en": "Narrowed eyes", "ja": "細めた目", "pt-BR": "Olhos semicerrados", "ru": "Прищуренные глаза" },
-  "闭眼": { "en": "Closed eyes", "ja": "閉じた目", "pt-BR": "Olhos fechados", "ru": "Закрытые глаза" },
-  "眨眼": { "en": "Wink", "ja": "ウインク", "pt-BR": "Piscadela", "ru": "Подмигивание" },
-  "微笑": { "en": "Smile", "ja": "微笑み", "pt-BR": "Sorriso", "ru": "Улыбка" },
-  "张嘴": { "en": "Open mouth", "ja": "開いた口", "pt-BR": "Boca aberta", "ru": "Открытый рот" },
-  "吐舌": { "en": "Tongue out", "ja": "舌出し", "pt-BR": "Língua de fora", "ru": "Высунутый язык" },
-  "直线嘴": { "en": "Straight mouth", "ja": "一文字の口", "pt-BR": "Boca reta", "ru": "Прямой рот" },
-  "竖尾": { "en": "Raised tail", "ja": "立てた尻尾", "pt-BR": "Cauda erguida", "ru": "Поднятый хвост" },
-  "平尾": { "en": "Straight tail", "ja": "まっすぐな尻尾", "pt-BR": "Cauda reta", "ru": "Прямой хвост" },
-  "卷尾": { "en": "Curled tail", "ja": "巻いた尻尾", "pt-BR": "Cauda enrolada", "ru": "Закрученный хвост" },
-  "短尾": { "en": "Short tail", "ja": "短い尻尾", "pt-BR": "Cauda curta", "ru": "Короткий хвост" },
-  "无配饰": { "en": "No accessory", "ja": "装飾なし", "pt-BR": "Sem acessório", "ru": "Без аксессуара" },
-  "铃铛": { "en": "Bell", "ja": "鈴", "pt-BR": "Sino", "ru": "Колокольчик" },
-  "围巾": { "en": "Scarf", "ja": "マフラー", "pt-BR": "Cachecol", "ru": "Шарф" },
-  "领结": { "en": "Bow tie", "ja": "蝶ネクタイ", "pt-BR": "Gravata borboleta", "ru": "Бабочка" },
-  "纯黑": { "en": "Solid black", "ja": "黒一色", "pt-BR": "Preto sólido", "ru": "Сплошной чёрный окрас" },
-  "橘虎斑": { "en": "Orange tabby", "ja": "茶トラ", "pt-BR": "Laranja tigrado", "ru": "Рыжий полосатый окрас" },
-  "黑白": { "en": "Black and white", "ja": "白黒", "pt-BR": "Preto e branco", "ru": "Чёрно-белый окрас" },
-  "三花": { "en": "Calico", "ja": "三毛", "pt-BR": "Tricolor", "ru": "Трёхцветный окрас" },
-  "银虎斑": { "en": "Silver tabby", "ja": "サバトラ", "pt-BR": "Prateado tigrado", "ru": "Серебристый табби" },
-  "奶油白": { "en": "Cream", "ja": "クリーム", "pt-BR": "Creme", "ru": "Кремовый окрас" },
-  "玳瑁": { "en": "Tortoiseshell", "ja": "サビ", "pt-BR": "Escama de tartaruga", "ru": "Черепаховый окрас" },
-  "重点色": { "en": "Colorpoint", "ja": "ポイントカラー", "pt-BR": "Colorpoint", "ru": "Колор-пойнт" },
+  "尖耳": {
+    "en": "Pointed ears",
+    "ja": "尖った耳",
+    "pt-BR": "Orelhas pontudas",
+    "ru": "Острые уши"
+  },
+  "圆耳": {
+    "en": "Round ears",
+    "ja": "丸い耳",
+    "pt-BR": "Orelhas redondas",
+    "ru": "Круглые уши"
+  },
+  "折耳": {
+    "en": "Folded ears",
+    "ja": "垂れ耳",
+    "pt-BR": "Orelhas dobradas",
+    "ru": "Вислоухий"
+  },
+  "缺口耳": {
+    "en": "Notched ears",
+    "ja": "欠け耳",
+    "pt-BR": "Orelhas chanfradas",
+    "ru": "С выемкой"
+  },
+  "睁眼": {
+    "en": "Open eyes",
+    "ja": "開いた目",
+    "pt-BR": "Olhos abertos",
+    "ru": "Открытые глаза"
+  },
+  "眯眼": {
+    "en": "Narrowed eyes",
+    "ja": "細めた目",
+    "pt-BR": "Olhos semicerrados",
+    "ru": "Прищуренные глаза"
+  },
+  "闭眼": {
+    "en": "Closed eyes",
+    "ja": "閉じた目",
+    "pt-BR": "Olhos fechados",
+    "ru": "Закрытые глаза"
+  },
+  "眨眼": {
+    "en": "Wink",
+    "ja": "ウインク",
+    "pt-BR": "Piscadela",
+    "ru": "Подмигивание"
+  },
+  "微笑": {
+    "en": "Smile",
+    "ja": "微笑み",
+    "pt-BR": "Sorriso",
+    "ru": "Улыбка"
+  },
+  "张嘴": {
+    "en": "Open mouth",
+    "ja": "開いた口",
+    "pt-BR": "Boca aberta",
+    "ru": "Открытый рот"
+  },
+  "吐舌": {
+    "en": "Tongue out",
+    "ja": "舌出し",
+    "pt-BR": "Língua de fora",
+    "ru": "Высунутый язык"
+  },
+  "直线嘴": {
+    "en": "Straight mouth",
+    "ja": "一文字の口",
+    "pt-BR": "Boca reta",
+    "ru": "Прямой рот"
+  },
+  "竖尾": {
+    "en": "Raised tail",
+    "ja": "立てた尻尾",
+    "pt-BR": "Cauda erguida",
+    "ru": "Поднятый хвост"
+  },
+  "平尾": {
+    "en": "Straight tail",
+    "ja": "まっすぐな尻尾",
+    "pt-BR": "Cauda reta",
+    "ru": "Прямой хвост"
+  },
+  "卷尾": {
+    "en": "Curled tail",
+    "ja": "巻いた尻尾",
+    "pt-BR": "Cauda enrolada",
+    "ru": "Закрученный хвост"
+  },
+  "短尾": {
+    "en": "Short tail",
+    "ja": "短い尻尾",
+    "pt-BR": "Cauda curta",
+    "ru": "Короткий хвост"
+  },
+  "无配饰": {
+    "en": "No accessory",
+    "ja": "装飾なし",
+    "pt-BR": "Sem acessório",
+    "ru": "Без аксессуара"
+  },
+  "铃铛": {
+    "en": "Bell",
+    "ja": "鈴",
+    "pt-BR": "Sino",
+    "ru": "Колокольчик"
+  },
+  "围巾": {
+    "en": "Scarf",
+    "ja": "マフラー",
+    "pt-BR": "Cachecol",
+    "ru": "Шарф"
+  },
+  "领结": {
+    "en": "Bow tie",
+    "ja": "蝶ネクタイ",
+    "pt-BR": "Gravata borboleta",
+    "ru": "Бабочка"
+  },
+  "纯黑": {
+    "en": "Solid black",
+    "ja": "黒一色",
+    "pt-BR": "Preto sólido",
+    "ru": "Сплошной чёрный окрас"
+  },
+  "橘虎斑": {
+    "en": "Orange tabby",
+    "ja": "茶トラ",
+    "pt-BR": "Laranja tigrado",
+    "ru": "Рыжий полосатый окрас"
+  },
+  "黑白": {
+    "en": "Black and white",
+    "ja": "白黒",
+    "pt-BR": "Preto e branco",
+    "ru": "Чёрно-белый окрас"
+  },
+  "三花": {
+    "en": "Calico",
+    "ja": "三毛",
+    "pt-BR": "Tricolor",
+    "ru": "Трёхцветный окрас"
+  },
+  "银虎斑": {
+    "en": "Silver tabby",
+    "ja": "サバトラ",
+    "pt-BR": "Prateado tigrado",
+    "ru": "Серебристый табби"
+  },
+  "奶油白": {
+    "en": "Cream",
+    "ja": "クリーム",
+    "pt-BR": "Creme",
+    "ru": "Кремовый окрас"
+  },
+  "玳瑁": {
+    "en": "Tortoiseshell",
+    "ja": "サビ",
+    "pt-BR": "Escama de tartaruga",
+    "ru": "Черепаховый окрас"
+  },
+  "重点色": {
+    "en": "Colorpoint",
+    "ja": "ポイントカラー",
+    "pt-BR": "Colorpoint",
+    "ru": "Колор-пойнт"
+  },
   "请先在「设置 → 插件」中启用支持设备配对的同步渠道并重启桌面端。": {
     "en": "Enable a pairable sync channel in Settings › Plugins and restart Desktop first.",
     "ja": "先に「設定 → プラグイン」でペアリング対応の同期チャネルを有効にして再起動してください。",
@@ -11114,5 +11254,167 @@
     "ja": "現在のプランのサーバー1回上限は %s です。これを超えるデータは P2P 直接接続のみで送信されます。",
     "pt-BR": "O limite por envio do seu plano é %s. Conteúdos maiores serão enviados apenas via P2P direto.",
     "ru": "Лимит одной передачи вашего тарифа — %s. Более крупные данные передаются только напрямую по P2P."
+  },
+  "已执行「%s」": {
+    "en": "Ran \"%s\"",
+    "ja": "「%s」を実行しました",
+    "pt-BR": "\"%s\" executado",
+    "ru": "Выполнено «%s»"
+  },
+  "动作轻提示": {
+    "en": "Action Cue",
+    "ja": "アクションキュー",
+    "pt-BR": "Sugestão de ação",
+    "ru": "Быстрая подсказка действий"
+  },
+  "启用动作轻提示": {
+    "en": "Enable Action Cue",
+    "ja": "アクションキューを有効にする",
+    "pt-BR": "Ativar sugestão de ação",
+    "ru": "Включить быструю подсказку действий"
+  },
+  "匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。": {
+    "en": "Show a non-activating floating pill at the bottom of the screen when enabled Cue actions match.",
+    "ja": "有効なキューアクションに一致すると、フォーカスを奪わないフローティングピルを画面下部に表示します。",
+    "pt-BR": "Exibe uma pílula flutuante sem roubar o foco na parte inferior da tela quando ações ativadas correspondem.",
+    "ru": "Показывать неперехватывающую фокус плавающую панель внизу экрана при совпадении включённых действий."
+  },
+  "显示时长": {
+    "en": "Display duration",
+    "ja": "表示時間",
+    "pt-BR": "Duração da exibição",
+    "ru": "Длительность показа"
+  },
+  "未悬停时自动消失前的倒计时长度。": {
+    "en": "Countdown duration before auto-dismissing when not hovered.",
+    "ja": "ホバーしていないときに自動で閉じるまでのカウントダウン時間です。",
+    "pt-BR": "Tempo da contagem regressiva antes de desaparecer automaticamente sem o cursor sobre ela.",
+    "ru": "Время обратного отсчёта до автоматического скрытия без наведения курсора."
+  },
+  "3 秒": {
+    "en": "3 s",
+    "ja": "3 秒",
+    "pt-BR": "3 s",
+    "ru": "3 с"
+  },
+  "5 秒": {
+    "en": "5 s",
+    "ja": "5 秒",
+    "pt-BR": "5 s",
+    "ru": "5 с"
+  },
+  "8 秒": {
+    "en": "8 s",
+    "ja": "8 秒",
+    "pt-BR": "8 s",
+    "ru": "8 с"
+  },
+  "10 秒": {
+    "en": "10 s",
+    "ja": "10 秒",
+    "pt-BR": "10 s",
+    "ru": "10 с"
+  },
+  "15 秒": {
+    "en": "15 s",
+    "ja": "15 秒",
+    "pt-BR": "15 s",
+    "ru": "15 с"
+  },
+  "临时触发快捷键": {
+    "en": "Ephemeral trigger shortcut",
+    "ja": "一時トリガーショートカット",
+    "pt-BR": "Atalho temporário de acionamento",
+    "ru": "Временное сочетание клавиш"
+  },
+  "仅在轻提示可见期间临时生效，消失后立即释放。": {
+    "en": "Active only while the Cue is visible and released immediately once dismissed.",
+    "ja": "キューが表示されている間だけ一時的に有効になり、閉じるとすぐに解放されます。",
+    "pt-BR": "Ativo apenas enquanto a sugestão está visível e liberado imediatamente ao fechar.",
+    "ru": "Действует только пока видна подсказка и сразу освобождается после закрытия."
+  },
+  "允许本机复制触发轻提示": {
+    "en": "Allow local copies to trigger Cue",
+    "ja": "ローカルコピーでキューを表示",
+    "pt-BR": "Permitir cópias locais na sugestão",
+    "ru": "Показывать подсказку при локальном копировании"
+  },
+  "默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。": {
+    "en": "By default Cue appears only for items synced from other devices; when enabled, plugins declaring local copy support can also trigger it.",
+    "ja": "既定では他デバイスから同期された項目のみ表示します。有効にすると、ローカルコピー対応を宣言したプラグインでも表示されます。",
+    "pt-BR": "Por padrão a sugestão aparece apenas para itens sincronizados de outros dispositivos; ao ativar, plugins compatíveis também podem acioná-la em cópias locais.",
+    "ru": "По умолчанию подсказка появляется только для элементов с других устройств; при включении её также смогут вызывать плагины с поддержкой локального копирования."
+  },
+  "快捷打开": {
+    "en": "Quick Open",
+    "ja": "クイックオープン",
+    "pt-BR": "Abertura rápida",
+    "ru": "Быстрое открытие"
+  },
+  "网页链接": {
+    "en": "Web links",
+    "ja": "Web リンク",
+    "pt-BR": "Links da web",
+    "ru": "Веб-ссылки"
+  },
+  "收到其他设备同步的网页链接时，提示在默认浏览器中打开。": {
+    "en": "Prompt to open synced web links in the default browser.",
+    "ja": "他デバイスから同期された Web リンクを既定のブラウザで開くよう提案します。",
+    "pt-BR": "Sugere abrir links da web sincronizados no navegador padrão.",
+    "ru": "Предлагать открыть синхронизированные веб-ссылки в браузере по умолчанию."
+  },
+  "收到文件或文件夹时，提示在系统文件管理器中定位。": {
+    "en": "Prompt to reveal synced files or folders in the system file manager.",
+    "ja": "同期されたファイルやフォルダをファイルマネージャで表示するよう提案します。",
+    "pt-BR": "Sugere revelar arquivos ou pastas sincronizados no gerenciador de arquivos.",
+    "ru": "Предлагать показать синхронизированные файлы или папки в файловом менеджере."
+  },
+  "打开文件": {
+    "en": "Open file",
+    "ja": "ファイルを開く",
+    "pt-BR": "Abrir arquivo",
+    "ru": "Открыть файл"
+  },
+  "收到安全类型的文件时，提示用系统默认应用直接打开。": {
+    "en": "Prompt to open safe received files with the system default app.",
+    "ja": "安全な種類の受信ファイルを既定のアプリで開くよう提案します。",
+    "pt-BR": "Sugere abrir arquivos seguros recebidos com o aplicativo padrão do sistema.",
+    "ru": "Предлагать открыть безопасные полученные файлы в приложении по умолчанию."
+  },
+  "应用深链": {
+    "en": "App deep links",
+    "ja": "アプリディープリンク",
+    "pt-BR": "Links profundos de apps",
+    "ru": "Ссылки приложений"
+  },
+  "收到白名单内的应用链接（如 VS Code、Obsidian）时提示打开。": {
+    "en": "Prompt to open allowlisted app links such as VS Code or Obsidian.",
+    "ja": "許可リスト内のアプリリンク（VS Code、Obsidian など）を開くよう提案します。",
+    "pt-BR": "Sugere abrir links de aplicativos permitidos como VS Code ou Obsidian.",
+    "ru": "Предлагать открывать разрешённые ссылки приложений, например VS Code или Obsidian."
+  },
+  "本地路径文本": {
+    "en": "Local path text",
+    "ja": "ローカルパステキスト",
+    "pt-BR": "Texto de caminho local",
+    "ru": "Текст локального пути"
+  },
+  "收到本机存在的绝对路径文本时，提示在文件夹中显示。": {
+    "en": "Prompt to reveal existing local absolute paths received as text.",
+    "ja": "テキストとして受信した既存のローカル絶対パスをフォルダで表示するよう提案します。",
+    "pt-BR": "Sugere mostrar na pasta caminhos absolutos locais recebidos como texto.",
+    "ru": "Предлагать показать в папке существующие локальные абсолютные пути, полученные как текст."
+  },
+  "邮件地址": {
+    "en": "Email addresses",
+    "ja": "メールアドレス",
+    "pt-BR": "Endereços de e-mail",
+    "ru": "Адреса эл. почты"
+  },
+  "收到邮箱地址时，提示调用默认邮件客户端写信。": {
+    "en": "Prompt to compose mail in the default mail client for received email addresses.",
+    "ja": "メールアドレスを受信したとき、既定のメールクライアントで作成するよう提案します。",
+    "pt-BR": "Sugere redigir um e-mail no cliente padrão ao receber endereços de e-mail.",
+    "ru": "Предлагать создать письмо в почтовом клиенте по умолчанию для полученных адресов."
   }
 }

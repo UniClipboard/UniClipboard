@@ -215,7 +215,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 
 	cleanup = func() {
 		for _, h := range homes {
-			for _, role := range []string{"gui", "quick-panel", "tray"} {
+			for _, role := range []string{"gui", "quick-panel", "helper"} {
 				_, _ = run(h, "unic-desktop", "--role", role, "--command", "quit")
 				if live, err := probe(h, role); err == nil && live.Profile == h && live.BinarySHA256 == binaries["unic-desktop"] {
 					if p, err := os.FindProcess(live.PID); err == nil {
@@ -261,7 +261,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	if out, err := run(mainHome, "unic-desktop", "--quick-panel"); err == nil {
 		t.Fatalf("F02: expected absent unicd to fail, output=%s", out)
 	}
-	for _, role := range []string{"tray", "gui", "quick-panel"} {
+	for _, role := range []string{"helper", "gui", "quick-panel"} {
 		if _, err := probe(mainHome, role); err == nil {
 			t.Fatalf("F02: rejected --quick-panel started %s", role)
 		}
@@ -379,7 +379,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	if err != nil || panelInfo.PID <= 0 {
 		t.Fatalf("F05: quick-panel not running after --quick-panel: %v", err)
 	}
-	if _, err := probe(mainHome, "tray"); err == nil {
+	if _, err := probe(mainHome, "helper"); err == nil {
 		t.Fatal("F05: standalone --quick-panel unexpectedly started tray")
 	}
 	if _, err := probe(mainHome, "gui"); err == nil {
@@ -490,9 +490,9 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	checks = append(checks, "F09/F13: standalone panel copied rich text, plain Action, image, and file, rejected HTML-only plain, and survived dismissal + external replacement")
 
 	// F10: Start tray alongside standalone unicd and panel; verify zero capture echo on panel apply.
-	trayProc := launch(mainHome, "unic-desktop", "--role", "tray", "--mode", "normal", "--background")
+	trayProc := launch(mainHome, "unic-desktop", "--role", "helper", "--mode", "normal", "--background")
 	eventually(t, func() bool {
-		_, err := probe(mainHome, "tray")
+		_, err := probe(mainHome, "helper")
 		if err != nil {
 			return false
 		}
@@ -522,7 +522,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	checks = append(checks, "F10: panel apply alongside active tray adapter wrote once with zero capture echo")
 
 	// F11: Exit tray alone (SIGTERM while borrowing standalone unicd); panel and unicd survive and panel copy still works.
-	trayInfo, err := probe(mainHome, "tray")
+	trayInfo, err := probe(mainHome, "helper")
 	must(t, err)
 	must(t, trayProc.cmd.Process.Signal(syscall.SIGTERM))
 	select {
@@ -582,7 +582,7 @@ func scenarioStandaloneQuickPanelLifecycle(t *testing.T) {
 	must(t, roleCall(mainHome, "quick-panel", "panel-open-main", `"main"`, nil))
 	eventually(t, func() bool {
 		_, errGUI := probe(mainHome, "gui")
-		_, errTray := probe(mainHome, "tray")
+		_, errTray := probe(mainHome, "helper")
 		return errGUI == nil && errTray == nil
 	})
 	checks = append(checks, "F07: standalone panel opened main window through standard launcher without pre-existing tray")

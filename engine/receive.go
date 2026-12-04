@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
@@ -41,6 +42,7 @@ type receiveRequest struct {
 	ctx               context.Context // optional transport receive lifetime
 	hedgeView         string
 	hedgeRoute        uint8
+	relay             *relayReceiveCommit
 	sourceApplication *sourceapp.Application
 	traceParent       string
 	backend           PluginID
@@ -59,6 +61,22 @@ type receivePart struct {
 	file bool
 	size int64
 	mime string // formats only
+}
+
+// relayReceiveCommit keeps the receipt bound to its verified envelope and
+// orders a user discard against the receive commit under Engine.mu.
+type relayReceiveCommit struct {
+	signature string
+	discarded atomic.Bool
+	committed bool // guarded by Engine.mu
+}
+
+func (r *relayReceiveCommit) markDiscard() bool {
+	if r.committed {
+		return false
+	}
+	r.discarded.Store(true)
+	return true
 }
 
 type receiveResult uint8
@@ -83,6 +101,7 @@ type receiveAdmission struct {
 // receiveTicket follows one admitted receive until it ends.
 type receiveTicket struct {
 	hedge             *hedgeReceive
+	relay             *relayReceiveCommit
 	workCtx           context.Context
 	runCtx            context.Context
 	sourceApplication *sourceapp.Application
@@ -295,6 +314,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	}
 	t := receiveTicket{
 		hedge:             shared,
+		relay:             req.relay,
 		workCtx:           workCtx,
 		runCtx:            runCtx,
 		sourceApplication: req.sourceApplication.Clone(),
@@ -540,11 +560,11 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	live := func() bool {
 		return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
 			e.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
-			(t.hedge == nil || !t.hedge.discarded.Load())
+			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load())
 	}
 	allowed := func() (bool, error) {
 		ok, err := e.allowedPeerOn(string(t.backend), string(peer))
-		if !ok || err != nil || t.hedge == nil {
+		if !ok || err != nil || (t.hedge == nil && t.relay == nil) {
 			return ok, err
 		}
 		binding, err := e.st.InstanceBinding(string(peer), string(t.backend))
@@ -577,6 +597,9 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 
 	var hid HistoryID
 	dedup := e.dedupRecord(t.key)
+	if t.relay != nil && t.hedge == nil {
+		dedup.RelaySignature = t.relay.signature
+	}
 	if processed.policy.Persist {
 		var perr *Error
 		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup); perr != nil {
@@ -613,6 +636,9 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.recv = append(e.recv, rc)
 	if t.hedge != nil {
 		t.hedge.committed.Store(true)
+	}
+	if t.relay != nil {
+		t.relay.committed = true
 	}
 	e.commitObjsLocked([]ObjectRef{{Type: "received", ID: string(rc.ReceiptID)}}, EventReceived)
 	e.rescheduleRecvLocked()

@@ -3,7 +3,7 @@ title: Hybrid Relay & Self-Hosting
 description: How P2P-first, zero-wait zero-knowledge E2EE temporary relay works, how to configure it, and how to self-host with Docker Compose or Cloudflare Workers.
 ---
 
-When paired devices are online and reachable directly, unic always **prefers direct P2P** with zero relay traffic. Only when a target device is temporarily offline or cold-starting (such as waking a mobile app from the background or sharing over cellular) does unic automatically use **Hybrid Relay (Hyper Relay)** to start sending with **zero wait** while waking P2P in the background.
+When paired devices are online and direct P2P is healthy, unic always **prefers direct P2P** with zero relay traffic. When a target device is temporarily offline or cold-starting (such as waking a mobile app from the background or sharing over cellular)—or when an eligible online P2P transfer disconnects, stalls (3 s without chunk confirmation), or sustains low throughput (`< 256 KiB/s` with `≥ 256 KiB` remaining and `> 2 s` ETA)—unic automatically uses **Hybrid Relay (Hyper Relay)** for **zero-wait offline delivery** or **seamless P2P-to-Relay chunked continuation**.
 
 <Callout>
 Hybrid Relay is only for short-lived, end-to-end encrypted temporary staging (10-minute default TTL, deleted immediately after delivery confirmation). It is **not** a cloud clipboard history store. Neither the relay server nor object storage can read your plaintext, file names, MIME types, or source app names.
@@ -35,10 +35,12 @@ flowchart LR
   D -->|7. ACK & delete immediately| R
 ```
 
-- **Zero relay overhead when P2P is online**: If a peer already has an active P2P session, transfers go straight over P2P with zero HTTP relay requests.
+- **Zero relay overhead when P2P is healthy**: When a peer has an active, healthy P2P session, transfers go straight over P2P with zero HTTP relay requests.
 - **Zero-wait offline fallback**: When a peer has no active P2P session and the payload fits within the per-transfer cap (official default **25 MB**), unic starts encrypted HTTPS upload immediately while asynchronously waking P2P reconnection.
 - **Direct-to-S3 control/data split & geo-routed storage**: Official hosting uses a single global origin (`https://relay.uniclipboard.app`), keeping `relay_origin` and `mailbox_id` identical across borders and proxy switches. The control plane handles Ed25519 authentication, mailbox event notifications, and short-lived AWS SigV4 presigned URLs, while object storage routes by region per transfer (**Tencent Cloud COS in mainland China, Cloudflare R2 overseas**) with transparent cross-region download. Self-hosted setups work with any S3-compatible bucket so even a 1 vCPU / 1 Mbps VM handles large transfers cleanly.
-- **Mid-transfer P2P handoff for large payloads**: Payloads larger than 2 MiB are split into 1 MiB independently encrypted chunks. If P2P comes online mid-upload, both devices reconcile received chunks via bitmaps, stream only the remaining chunks over P2P into the same assembly buffer, and clean up cloud chunks once committed. If P2P drops mid-handoff, the transfer seamlessly falls back to HTTP without losing already-received chunks.
+- **Bidirectional mid-transfer chunked continuation (Relay ↔ P2P)**:
+  - **Relay → P2P**: Offline relay transfers larger than 2 MiB are split into 1 MiB independently encrypted chunks. If P2P comes online mid-upload, both devices reconcile received chunks via bitmaps, stream only the remaining chunks over P2P into the same assembly buffer, and clean up cloud chunks once committed.
+  - **P2P → Relay**: Online P2P transfers use adaptive encrypted chunks (256 KiB for 256 KiB–2 MiB payloads, 1 MiB above 2 MiB). If P2P disconnects, stalls for 3 s without chunk confirmation, or sustains low speed, the sender uploads only the unconfirmed missing chunks via Relay while the receiver merges everything into one history entry (note that current Relay admission still accounts for the full envelope ciphertext size on creation).
 - **Zero-knowledge E2EE**: Reuses existing paired Ed25519 device keys (mapped to X25519) with a fresh per-transfer AES-256-GCM content key (CEK). Existing devices can use the same pairing. Unpairing a device or pausing sync immediately cancels in-flight relay transfers and revokes that peer's delivery token.
 
 ## Client Setup & Unic Cloud Sign-In

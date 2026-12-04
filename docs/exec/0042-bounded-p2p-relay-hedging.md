@@ -88,4 +88,70 @@ A separate real-time expiry case at Engine test commit `2e9f73e2b315eabb67d3eaf6
 
 Reproduce with the same loopback fixture, `UNIC_0042_WORKER_CASES=cancel_expiry`, and a fresh results path. Allow `-timeout=13m` for the production envelope deadline and object cleanup alarm. The raw expiry receipt has SHA-256 `4ccace46e7babec27d5b593c661aa06a1dcd86fb4d124a282566175daacc0fa9`.
 
-Phase 1 is complete for local code and process acceptance. Physical-device timing, native clipboard application, mobile weak-network behavior, official quota, and production deployment remain separate. Phase 2 remains proposed.
+Phase 1 is complete for local code and process acceptance. Physical-device timing, native clipboard application, mobile weak-network behavior, official quota, and production deployment remain separate.
+
+## Phase 2 local process acceptance
+
+Two independent Engine processes exchanged files through real Tailcat sessions and a loopback DERP. The reference Relay exercised signed create, presigned PUT and GET, chunk commit, WebSocket catch-up, and owner consumption ACK. The process fixture injects failures at framed writes and on specific local Relay requests. Each scenario compares the complete receiver file SHA-256 with the deterministic source fixture. It also checks receiver history uniqueness, the stable envelope, staged resource cleanup, and the expected route and receipt.
+
+Run from the repository root on macOS. Each invocation needs a fresh receipt path.
+
+```sh
+receipt_dir=$(mktemp -d /private/tmp/unic-0042-phase2.XXXXXXXX)
+TMPDIR=/private/tmp GOWORK=off UNIC_0042_PHASE2_RESULTS="$receipt_dir/receipt.ndjson" \
+  go test -race -count=1 -timeout=8m -run '^TestPhase2ProcessE2E$' -v ./engine \
+  > "$receipt_dir/race.log" 2>&1
+shasum -a 256 "$receipt_dir/receipt.ndjson" "$receipt_dir/race.log"
+```
+
+The first reference run delivered all 14 files. Three tests failed because the sender also attempted to delete the transfer after the receiver acknowledged consumption. The correction leaves normal consumption cleanup with the receiver. The first receipt SHA-256 is `d0b31b3ee6366395c7681362d4195cfaa0545dcf0857b9a3cf2c72166c8d91c4`. The first restart test also failed (receipt SHA-256 `c3130e30c301d5b258f1091d27d0cf7637584be4541208e61ca82c582d139f6c`). The new process received the result query but lacked an envelope-bound commit record. The deduplication transaction now stores that binding. A targeted restart run and the integrated 16-case matrix subsequently passed.
+
+The final reference run passed 18 of 18 scenarios with Go 1.27.4 on macOS ARM64. It built the working-tree source over commit `b5dc000e57084897282e65e6aa034b73d08e388a`. The tracked Go diff SHA-256 was `ed203125d861adf7475d85a3b57e52732a57aafb1872a751eadeca00bfb754a5`. The before and after source inventories, including new Go files, matched. The source inventory SHA-256 was `69ebca1df6a14e018ecaeb87c297c1a504ec386da74dc81738ce3206e8296523`. The raw receipt SHA-256 was `656a055e010b6e3c4d17f0a5fc6840134057a0c307400e5156f7dca5cb9d1f94`.
+
+All transfers created one matching receiver history entry. The run reported 13 P2P routes, four hybrid routes, and one Relay route. Sixteen targets reported `remote_received` and two reported `relay_stored`. Each healthy file and the Relay-disabled delivery made zero Relay HTTP requests during transfer. The restart test recovered the final receipt without any Relay transfer work. Its new receiver process made independent mailbox startup and reconnect requests. After an HTTP 429, one recovery chunk took 4.020 seconds over P2P and the transfer still committed without a Relay PUT.
+
+Across the matrix, Relay PUTs carried 6,812,088 ciphertext bytes. Two cases overlapped one chunk each, for 1,310,752 duplicate ciphertext bytes in total. The sender and receiver probes observed 27,009 and 13,917 control-frame bytes respectively. The receipt records each scenario's payload hash, route, observed timing, transferred indices and cleanup state. Reference Relay measures object state and transport bytes. Worker quota is measured separately below.
+
+| Observation | Samples | P50 (ms) | P95 (ms) | P99 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Receiver history commit | 18 | 750.111 | 5,599.350 | 5,599.350 |
+| Sender terminal state | 18 | 830.212 | 5,599.384 | 5,599.384 |
+
+The timings use nearest rank, with one sample per distinct fault scenario. They include polling delay. They describe this loopback fixture and do not measure production latency.
+
+The race-enabled Engine, store, session, wire, Relay crypto, and Relay client regressions passed on the same source. The reference Relay package built and has no direct test files. The process matrix exercised its Relay server.
+
+### Isolated Worker accounting
+
+Use the unchanged Worker bundle from Relay revision `300407ad487cc0a1b09358edcbff157ded27f226` and Node 22.23.4. The release-path source and dependency lock matched Relay revision `9206be4ded7708f72f4642b1a014cf8b1658b409` at verification. The final Worker bundle SHA-256 was `13564b1a3a3ffffb37beb11c84798c40b495d1e3ffa63ee9b1f4b2263bbf8584`. The bundle contains build-directory path comments, which can change its digest between fixture directories. SQLite-backed Durable Objects and the fixture's SigV4 object endpoint handled real Worker requests. The local TLS fixture originally returned HTTP 426 because it stripped WebSocket upgrade headers. Apply the [fixture bridge patch](../../e2e/syncpath/relay-fixture-websocket.patch) only in an isolated copy. It forwards WebSocket traffic to the loopback Worker while preserving the signed URL and production Worker code.
+
+Run `npm ci --no-audit --no-fund` in the chosen Relay checkout's `deploy/cloudflare` if its dependencies are missing. Then run the following from the UniClipboard repository root. Set `relay_checkout` to the absolute path of the isolated Relay checkout.
+
+```sh
+relay_fixture="$relay_checkout/deploy/cloudflare"
+worker_run=$(mktemp -d /private/tmp/unic-0042-worker.XXXXXXXX)
+mkdir -p "$worker_run/bridge/fixture"
+cp "$relay_fixture/fixture/server.mjs" "$worker_run/bridge/fixture/"
+ln -s "$relay_fixture/fixture/worker.mjs" "$relay_fixture/fixture/storage.mjs" "$worker_run/bridge/fixture/"
+ln -s "$relay_fixture/src" "$relay_fixture/node_modules" "$worker_run/bridge/"
+patch "$worker_run/bridge/fixture/server.mjs" < e2e/syncpath/relay-fixture-websocket.patch
+node "$worker_run/bridge/fixture/server.mjs" "$worker_run/runtime" > "$worker_run/worker.log" 2>&1 &
+worker_pid=$!
+trap 'kill "$worker_pid" 2>/dev/null || true' EXIT
+for attempt in $(seq 1 100); do
+  [ -f "$worker_run/runtime/ready.json" ] && break
+  sleep 0.1
+done
+test -f "$worker_run/runtime/ready.json" || exit 1
+TMPDIR=/private/tmp GOWORK=off UNIC_0042_WORKER_READY="$worker_run/runtime/ready.json" \
+  UNIC_0042_PHASE2_WORKER_RESULTS="$worker_run/receipt.ndjson" \
+  go test -race -count=1 -timeout=3m -run '^TestPhase2WorkerE2E$' -v ./engine \
+  > "$worker_run/race.log" 2>&1
+shasum -a 256 "$worker_run/receipt.ndjson" "$worker_run/race.log"
+```
+
+Healthy P2P made zero Relay transfer requests and used zero quota. When the sender measured low progress, P2P supplied chunk 0. Relay PUT, commit, and receiver GET used only indices 1 through 3, for 785,704 uploaded ciphertext bytes. The ledger and asynchronous settlement each recorded 1,047,864 bytes for the full envelope. The run ended with zero held quota and one receiver consumption ACK. Both files committed once and returned `remote_received`. The final Worker run passed both cases with the race detector. Its receipt SHA-256 is `3bca5ebcb84a81e25d3bcb56b1ddd35a383bc8b66b26682944729ef996d842f4`.
+
+Physical devices, native clipboard application, production Relay, live object storage, and representative shared-uplink latency remain outside this receipt.
+
+Docs-Verified: docs/architecture/pipeline.md

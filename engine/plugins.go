@@ -217,7 +217,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 						e.relay.onHandoffOffer,
 						e.relay.onHandoffChunk,
 						e.relay.onPeerConnected,
-						e.relay.onPeerDisconnected,
+						nil,
 					)
 				}
 				if bridge, ok := in.Plugin.(hedgeBridge); ok && in.Builtin && e.relay != nil {

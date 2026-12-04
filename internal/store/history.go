@@ -108,6 +108,9 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
   PRIMARY KEY (item_seq, backend_id, target_kind, target_id)
 ) WITHOUT ROWID;`),
 	migrateEarlyV2Schema,
+	func(tx *sql.Tx) error {
+		return ensureColumn(tx, "sync_dedup", "relay_signature", "TEXT NOT NULL DEFAULT ''")
+	},
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {
@@ -914,19 +917,20 @@ func (s *Store) InterruptPending(nowMs int64) (ids []string, err error) {
 // authenticated sender, never a value the peer merely claims.
 type DedupKey struct{ Source, Transfer, View string }
 
-// Dedup is a success record plus the bounds that apply when it is written.
+// Dedup is a terminal receive record plus the bounds applied when it is written.
 type Dedup struct {
-	Key   DedupKey
-	NowMs int64
-	TTLMs int64
-	Max   int
+	Key            DedupKey
+	RelaySignature string // verified signed envelope, empty for other receipts
+	NowMs          int64
+	TTLMs          int64
+	Max            int
 }
 
 func putDedup(tx *sql.Tx, d Dedup, historyCommitted bool) error {
-	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed) VALUES (?, ?, ?, ?, ?)
-ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed
+	if _, err := tx.Exec(`INSERT INTO sync_dedup (source, transfer_id, view_hash, created_ms, history_committed, relay_signature) VALUES (?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, transfer_id, view_hash) DO UPDATE SET created_ms = excluded.created_ms, history_committed = excluded.history_committed, relay_signature = excluded.relay_signature
 WHERE sync_dedup.created_ms <= ? OR (sync_dedup.history_committed = 0 AND excluded.history_committed = 1)`,
-		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.NowMs-d.TTLMs); err != nil {
+		d.Key.Source, d.Key.Transfer, d.Key.View, d.NowMs, historyCommitted, d.RelaySignature, d.NowMs-d.TTLMs); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM sync_dedup WHERE created_ms <= ?`, d.NowMs-d.TTLMs); err != nil {
@@ -955,6 +959,39 @@ func (s *Store) PutDedup(d Dedup) error {
 func (s *Store) HasDedup(k DedupKey, nowMs, ttlMs int64) (bool, error) {
 	seen, _, err := s.LookupDedup(k, nowMs, ttlMs)
 	return seen, err
+}
+
+// RelayReceipt is the terminal result of one authenticated Relay envelope.
+type RelayReceipt int
+
+const (
+	RelayReceiptUnknown RelayReceipt = iota
+	RelayReceiptConflict
+	RelayReceiptDiscarded
+	RelayReceiptTemporary
+	RelayReceiptHistory
+)
+
+const relayDiscardViewPrefix = "relay-discard:"
+
+// RelayDiscardKey identifies the explicit discard of one envelope.
+func RelayDiscardKey(sender, transfer, signature string) DedupKey {
+	return DedupKey{Source: sender, Transfer: transfer, View: relayDiscardViewPrefix + signature}
+}
+
+// LookupRelayReceipt binds the result to the exact signed envelope.
+// Older dedup entries without a signature still deduplicate normal receives.
+func (s *Store) LookupRelayReceipt(sender, transfer, signature string, nowMs, ttlMs int64) (RelayReceipt, error) {
+	var receipt RelayReceipt
+	err := s.db.QueryRow(`SELECT COALESCE(MAX(CASE
+		WHEN relay_signature <> ? THEN ?
+		WHEN view_hash = ? THEN ?
+		WHEN history_committed = 1 THEN ?
+		ELSE ? END), ?)
+		FROM sync_dedup WHERE source = ? AND transfer_id = ? AND created_ms > ? AND relay_signature <> ''`,
+		signature, RelayReceiptConflict, relayDiscardViewPrefix+signature, RelayReceiptDiscarded,
+		RelayReceiptHistory, RelayReceiptTemporary, RelayReceiptUnknown, sender, transfer, nowMs-ttlMs).Scan(&receipt)
+	return receipt, err
 }
 
 // LookupDedup distinguishes a known history commit from a temporary receive or

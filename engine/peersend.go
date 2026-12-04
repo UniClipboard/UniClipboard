@@ -283,6 +283,27 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					}
 					return
 				}
+				continuationStarted := time.Now()
+				if res, err, handled := b.sendP2PFirst(ctx, s, pv, targetClip.TraceParent, k, h, queued); handled {
+					h.ReportRoute(k, res.route)
+					if err != nil {
+						e.mu.Lock()
+						sendOutcome, sendCode = diagnosticOutcome(e.sendFailure(err))
+						e.mu.Unlock()
+						h.ReportReceipt(k, TargetFailed, res.receiptStage, err)
+					} else {
+						sendOutcome, sendCode = "succeeded", ""
+						if res.state == TargetDiscarded {
+							sendOutcome = "discarded"
+						}
+						h.ReportReceipt(k, res.state, res.receiptStage, nil)
+					}
+					e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: sendOutcome, Backend: backend, ContentKind: kind, Code: sendCode, Duration: time.Since(continuationStarted)})
+					if sendOutcome == "failed" {
+						e.logPipelineFailure(ctx, "send", sendOutcome, backend, kind, sendCode)
+					}
+					return
+				}
 				// A duplicate connection to the same peer is resolved shortly
 				// after both ends connect: the loser ends before its first byte.
 				// A send that was refused before authorization moves to the

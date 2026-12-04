@@ -29,11 +29,39 @@ func (s *Desktop) SetAuditExporter(export func(context.Context, string, engine.A
 	s.d.audit.management.export = export
 }
 
+func (d *viewState) auditManagementStatus() (unavailable, writing, exporting bool) {
+	m := &d.audit.management
+	unavailable = d.live == nil || !d.audit.loaded || d.audit.availability.Status == "unavailable"
+	writing = !m.writeSince.IsZero() && time.Since(m.writeSince) >= foregroundLoadingIndicatorDelay
+	exporting = !m.exportSince.IsZero() && time.Since(m.exportSince) >= foregroundLoadingIndicatorDelay
+	return unavailable, writing, exporting
+}
+
+func (d *viewState) openAuditExport(scope string) {
+	m := &d.audit.management
+	if m.exportSince.IsZero() {
+		m.format, m.scope, m.exportOpen = "jsonl", scope, true
+	}
+}
+
+func (d *viewState) openAuditRetention(days int) {
+	m := &d.audit.management
+	if m.writeSince.IsZero() && (d.live == nil || !d.live.busy) {
+		m.retention = strconv.Itoa(days)
+		m.writeError, m.retentionOpen = "", true
+	}
+}
+
+func (d *viewState) openAuditClear() {
+	m := &d.audit.management
+	if m.writeSince.IsZero() && (d.live == nil || !d.live.busy) {
+		m.writeError, m.clearOpen = "", true
+	}
+}
+
 func (d *viewState) renderAuditManagementMenu(c *ui.Context, k desktopkit.Kit) {
 	m := &d.audit.management
-	unavailable := d.live == nil || !d.audit.loaded || d.audit.availability.Status == "unavailable"
-	writing := !m.writeSince.IsZero() && time.Since(m.writeSince) >= foregroundLoadingIndicatorDelay
-	exporting := !m.exportSince.IsZero() && time.Since(m.exportSince) >= foregroundLoadingIndicatorDelay
+	unavailable, writing, exporting := d.auditManagementStatus()
 	_, choice := k.Menu(c, desktopkit.MenuProps{
 		Label:    d.tr("管理审计日志"),
 		Icon:     desktopkit.IconMore,
@@ -51,18 +79,11 @@ func (d *viewState) renderAuditManagementMenu(c *ui.Context, k desktopkit.Kit) {
 	}
 	switch choice {
 	case "export":
-		if m.exportSince.IsZero() {
-			m.format, m.scope, m.exportOpen = "jsonl", "filtered", true
-		}
+		d.openAuditExport("filtered")
 	case "retention":
-		if m.writeSince.IsZero() && !d.live.busy {
-			m.retention = strconv.Itoa(d.audit.availability.RetentionDays)
-			m.writeError, m.retentionOpen = "", true
-		}
+		d.openAuditRetention(d.audit.availability.RetentionDays)
 	case "clear":
-		if m.writeSince.IsZero() && !d.live.busy {
-			m.writeError, m.clearOpen = "", true
-		}
+		d.openAuditClear()
 	}
 }
 
@@ -205,6 +226,7 @@ func (d *viewState) clearAudit() {
 				d.selectAuditTrace(receipt.Trace.TraceID)
 				d.audit.detail = &receipt
 				d.audit.detailLoadedID = receipt.Trace.TraceID
+				d.audit.cacheDetail(receipt.Trace.TraceID, receipt, false)
 			}
 			d.toastSuccess(d.tr("已清空审计日志"), desktopkit.ToastOptions{ID: "audit-clear"})
 		}, nil
@@ -240,7 +262,8 @@ func (d *viewState) runAuditWrite(work func(context.Context) (func(), error), fa
 func (d *viewState) invalidateAuditReads() {
 	d.audit.readRevision++
 	d.audit.loading = false
-	d.audit.detailLoading = false
+	d.audit.clearDetailLoading()
+	d.audit.clearDetailCache()
 	d.audit.dirty = true
 	d.audit.nextCursor = ""
 }

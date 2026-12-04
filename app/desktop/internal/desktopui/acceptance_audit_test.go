@@ -5,6 +5,9 @@ import (
 	"context"
 	"encoding/csv"
 	"encoding/json"
+	"image/png"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -218,4 +221,452 @@ func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, c
 	receiptID := d.audit.selectedID
 	click("历史")
 	return receiptID, exported.data
+}
+
+func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	yestMs := now.Add(-26 * time.Hour).UnixMilli()
+	boolTrue := true
+	boolFalse := false
+	shotDir := os.Getenv("UNIC_AUDIT_SCREENSHOT_DIR")
+
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newDemo("audit", theme)
+			d.audit.loaded = true
+			d.audit.availability = engine.AuditAvailability{
+				Status:        "ok",
+				RetentionDays: 30,
+			}
+			d.devices = []device{
+				{id: "dev-iphone", name: "iPhone 16 Pro"},
+				{id: "dev-win", name: "Windows 台式机"},
+			}
+			d.channels = []externalChannel{
+				{id: "external:wetype", name: "微信输入法"},
+			}
+			d.audit.traces = []engine.AuditTraceSummary{
+				{
+					TraceID:           "trc_89214_abcdef01",
+					Kind:              "copy",
+					Origin:            "local_system",
+					HistoryID:         "hist_89214",
+					SourceAppID:       "pl.maketheweb.cleanshotx",
+					SourceAppName:     "CleanShot X",
+					SourceAppPlatform: "macOS",
+					ContentType:       "image",
+					SizeBytes:         1908408,
+					Impact:            "synced",
+					CreatedMs:         nowMs - 120000,
+					UpdatedMs:         nowMs - 118000,
+					TargetIDs:         []string{"dev-iphone", "dev-win", "external:wetype"},
+					AttemptCount:      1,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "ok",
+						Commit:     "ok",
+						Sync:       "pending",
+						Use:        "ok",
+						End:        "active",
+					},
+				},
+				{
+					TraceID:       "trc_block_01_998877",
+					Kind:          "copy",
+					Origin:        "host_block",
+					SourceAppID:   "com.1password.1password",
+					SourceAppName: "1Password",
+					OSMarker:      "org.nspasteboard.ConcealedType",
+					ContentType:   "text",
+					SizeBytes:     -1,
+					Impact:        "blocked",
+					PrimaryReason: "concealed_type",
+					CreatedMs:     nowMs - 300000,
+					UpdatedMs:     nowMs - 300000,
+					Stages: engine.AuditStageSummary{
+						Capture:    "blocked",
+						Processing: "skipped",
+						Commit:     "skipped",
+						Sync:       "skipped",
+						Use:        "skipped",
+						End:        "terminated",
+					},
+				},
+				{
+					TraceID:       "trc_89195_token001",
+					Kind:          "copy",
+					Origin:        "local_system",
+					HistoryID:     "hist_89195",
+					SourceAppID:   "com.apple.Terminal",
+					SourceAppName: "Terminal",
+					ContentType:   "text",
+					SizeBytes:     56,
+					Impact:        "blocked",
+					PrimaryReason: "api_token",
+					CreatedMs:     nowMs - 3600000,
+					UpdatedMs:     nowMs - 3600000,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "blocked",
+						Commit:     "ok",
+						Sync:       "blocked",
+						Use:        "skipped",
+						End:        "active",
+					},
+				},
+				{
+					TraceID:          "trc_89132_timeout",
+					Kind:             "copy",
+					Origin:           "local_system",
+					HistoryID:        "hist_89132",
+					SourceAppID:      "company.thebrowser.Browser",
+					SourceAppName:    "Arc",
+					ContentType:      "text",
+					SizeBytes:        146,
+					Impact:           "failed",
+					Incomplete:       true,
+					IncompleteReason: "service_restart",
+					CreatedMs:        yestMs,
+					UpdatedMs:        yestMs,
+					TargetIDs:        []string{"dev-iphone", "dev-win"},
+					AttemptCount:     2,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "failed",
+						Commit:     "ok",
+						Sync:       "unknown",
+						Use:        "skipped",
+						End:        "active",
+					},
+				},
+			}
+			d.audit.selectedID = d.audit.traces[0].TraceID
+			d.audit.detailLoadedID = d.audit.traces[0].TraceID
+			d.audit.detailHistoryAvailable = true
+			d.audit.detail = &engine.AuditTraceDetail{
+				Trace: d.audit.traces[0],
+				Steps: []engine.AuditStep{
+					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 120000, DurationMs: 2},
+					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engine.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
+					{Seq: 3, Stage: "processing", Type: "processor.annotate", Status: "ok", AtMs: nowMs - 119997, DurationMs: 3, ActorID: "builtin.classify", Meta: &engine.AuditStepMeta{AddedTags: []string{"#截图", "#图片"}}},
+					{Seq: 4, Stage: "processing", Type: "enrich.completed", Status: "ok", AtMs: nowMs - 119980, DurationMs: 14, ActorID: "builtin.preview"},
+					{Seq: 5, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 119990, DurationMs: 5},
+					{Seq: 6, Stage: "use", Type: "use.action_finished", Status: "ok", AtMs: nowMs - 60000, DurationMs: 420, ActorID: "unic.wenshushu", Meta: &engine.AuditStepMeta{ActionKey: "share.temp_link", ExternalEffect: "confirmed"}},
+				},
+				Attempts: []engine.AuditAttempt{
+					{
+						AttemptID:   "att_89214_1",
+						OperationID: "op_89214_1",
+						Trigger:     "auto",
+						Disposition: "partial",
+						StartedMs:   nowMs - 119985,
+						FinishedMs:  nowMs - 118565,
+						Targets: []engine.AuditTarget{
+							{TargetID: "dev-iphone", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "remote_received", P2POutcome: "remote_received", UpdatedMs: nowMs - 119967},
+							{TargetID: "dev-win", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "relay_stored", P2POutcome: "timeout", RelayOutcome: "relay_stored", UpdatedMs: nowMs - 118565},
+							{TargetID: "external:wetype", TargetKind: "channel", BackendID: "external.wetype", Status: "skipped", ReasonCode: "policy_filtered", UpdatedMs: nowMs - 119985},
+						},
+					},
+				},
+				ChildTraceIDs: []string{"trc_89215_child"},
+			}
+			_ = boolFalse
+
+			var copied string
+			d.copyText = func(s string) error { copied = s; return nil }
+
+			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+			tt.Frame()
+
+			if !tt.HasText("复制生命周期追踪") {
+				t.Fatalf("missing workspace header title")
+			}
+			if !tt.HasText("捕获") || !tt.HasText("同步") || !tt.HasText("终结") {
+				t.Fatalf("missing 6-stage interactive ribbon")
+			}
+			if !tt.HasText("时间线") || !tt.HasText("白名单 JSON") {
+				t.Fatalf("missing inspector view mode segmented control")
+			}
+			if !tt.HasText("本机存储") {
+				t.Fatalf("missing sidebar storage card")
+			}
+
+			if shotDir != "" {
+				if err := os.MkdirAll(shotDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(shotDir, "audit-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, tt.Image()); err != nil {
+					_ = f.Close()
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Test Copy Trace ID pill
+			if err := tt.Click("复制 Trace ID"); err != nil {
+				t.Fatalf("click copy trace ID: %v", err)
+			}
+			if copied != d.audit.traces[0].TraceID {
+				t.Fatalf("copied=%q, want %q", copied, d.audit.traces[0].TraceID)
+			}
+
+			// Test switching to Allowlisted JSON view
+			if err := tt.Click("白名单 JSON"); err != nil {
+				t.Fatalf("click json mode: %v", err)
+			}
+			if !d.audit.showStructured {
+				t.Fatalf("expected showStructured=true after clicking 白名单 JSON")
+			}
+			if !tt.HasText("复制 JSON") {
+				t.Fatalf("missing copy JSON button in structured view")
+			}
+
+			// Verify medium split width (1080x760) & narrow single-pane (920x760)
+			if theme == "dark" {
+				d.audit.showStructured = false
+				d.audit.detailOpen = false
+				tt1080 := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true})
+				tt1080.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt1080.Frame()
+				tt1080.Frame()
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-1080-split.png"))
+					if err == nil {
+						_ = png.Encode(f, tt1080.Image())
+						_ = f.Close()
+					}
+				}
+
+				tt920 := ui.NewTesterWith(d.view, 920, 760, ui.TesterOptions{Dark: true})
+				tt920.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt920.Frame()
+				tt920.Frame()
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-920-list.png"))
+					if err == nil {
+						_ = png.Encode(f, tt920.Image())
+						_ = f.Close()
+					}
+				}
+				// Click first trace to enter full-width detail view
+				if err := tt920.Click("CleanShot X 复制图片 · 1.8 MB"); err != nil {
+					t.Fatalf("click trace in 920px single pane: %v", err)
+				}
+				tt920.Frame()
+				if !d.audit.detailOpen || !tt920.HasText("← 返回追踪列表") {
+					t.Fatalf("expected single-pane detail view with back button at 920px")
+				}
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-920-detail.png"))
+					if err == nil {
+						_ = png.Encode(f, tt920.Image())
+						_ = f.Close()
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
+	nowMs := time.Now().UnixMilli()
+	traceA := engine.AuditTraceSummary{
+		TraceID:       "trc_switch_a",
+		Kind:          "copy",
+		Origin:        "local_system",
+		SourceAppName: "AlphaApp",
+		ContentType:   "text",
+		SizeBytes:     42,
+		Impact:        "synced",
+		CreatedMs:     nowMs - 2000,
+		UpdatedMs:     nowMs - 2000,
+		Stages: engine.AuditStageSummary{
+			Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "skipped", End: "active",
+		},
+	}
+	traceB := engine.AuditTraceSummary{
+		TraceID:       "trc_switch_b",
+		Kind:          "copy",
+		Origin:        "local_system",
+		SourceAppName: "BetaApp",
+		ContentType:   "image",
+		SizeBytes:     2048,
+		Impact:        "blocked",
+		PrimaryReason: "api_token",
+		CreatedMs:     nowMs - 1000,
+		UpdatedMs:     nowMs - 1000,
+		Stages: engine.AuditStageSummary{
+			Capture: "ok", Processing: "blocked", Commit: "skipped", Sync: "blocked", Use: "skipped", End: "terminated",
+		},
+	}
+	detailA := engine.AuditTraceDetail{
+		Trace: traceA,
+		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 2000}},
+	}
+	detailB := engine.AuditTraceDetail{
+		Trace: traceB,
+		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000}},
+	}
+
+	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+
+		regBefore, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region before switch")
+		}
+
+		// Switch A -> B: cached detail appears immediately without a loading placeholder,
+		// and uses stationary fade-in without shifting horizontally away from the divider.
+		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+			t.Fatalf("click trace B: %v", err)
+		}
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading flash when switching to cached audit trace")
+		}
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceB.TraceID {
+			t.Fatalf("expected detail B immediately, got %+v", d.audit.detail)
+		}
+		regMid, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region mid-switch")
+		}
+		if regMid.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected stationary inspector without horizontal gap: before.X=%v mid.X=%v", regBefore.Bounds.X, regMid.Bounds.X)
+		}
+
+		tt.Advance(300 * time.Millisecond)
+		regAfter, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region after switch")
+		}
+		if regAfter.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected inspector to settle at X=%v, got %v", regBefore.Bounds.X, regAfter.Bounds.X)
+		}
+
+		// Switch B -> A back and forth: still no loading flash.
+		if err := tt.Click(d.auditTraceTitle(traceA)); err != nil {
+			t.Fatalf("click trace A: %v", err)
+		}
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading flash when switching back to trace A")
+		}
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected detail A immediately, got %+v", d.audit.detail)
+		}
+	})
+
+	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.live = &liveState{}
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+
+		// Select uncached traceB in live mode: previous detail stays visible (no blank flash).
+		d.selectAuditTrace(traceB.TraceID)
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.detail)
+		}
+		d.live = nil // keep render self-contained without a live API client
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading placeholder while previous detail is kept visible")
+		}
+		if !tt.HasText("AlphaApp") {
+			t.Fatal("expected previous trace detail content to remain stable while loading")
+		}
+	})
+
+	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+		regBefore, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+
+		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+			t.Fatalf("click trace B: %v", err)
+		}
+		regAfter, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if regAfter.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected no horizontal slide under ReduceMotion: before.X=%v after.X=%v", regBefore.Bounds.X, regAfter.Bounds.X)
+		}
+	})
+
+	t.Run("header-height-stays-fixed-across-long-and-short-sources", func(t *testing.T) {
+		shortTrace := traceA
+		shortTrace.TraceID = "trc_short_src"
+		shortTrace.HistoryID = "50ed40e7f32fd77"
+		shortTrace.SourceAppName = "ai.lody.desktop"
+		longTrace := traceB
+		longTrace.TraceID = "trc_long_src"
+		longTrace.HistoryID = "99ab12cd34ef56"
+		longTrace.SourceAppName = "com.parallels.desktop.console.very.long.bundle.identifier"
+
+		shortDet := engine.AuditTraceDetail{Trace: shortTrace, Steps: detailA.Steps}
+		longDet := engine.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
+
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{shortTrace, longTrace}
+		d.audit.selectedID = shortTrace.TraceID
+		d.audit.detail = &shortDet
+		d.audit.detailLoadedID = shortTrace.TraceID
+		d.audit.detailHistoryAvailable = true
+		d.audit.cacheDetail(shortTrace.TraceID, shortDet, true)
+		d.audit.cacheDetail(longTrace.TraceID, longDet, true)
+
+		tt := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+
+		segBefore, ok := tt.AccessByRole(ui.RoleToggleButton, "时间线")
+		if !ok {
+			t.Fatal("missing timeline toggle before switch")
+		}
+		if err := tt.Click(d.auditTraceTitle(longTrace)); err != nil {
+			t.Fatalf("click long-source trace: %v", err)
+		}
+		segAfter, ok := tt.AccessByRole(ui.RoleToggleButton, "时间线")
+		if !ok {
+			t.Fatal("missing timeline toggle after switch")
+		}
+		if segAfter.Bounds.Y != segBefore.Bounds.Y {
+			t.Fatalf("inspector header height shifted on long source name: before.Y=%v after.Y=%v", segBefore.Bounds.Y, segAfter.Bounds.Y)
+		}
+	})
 }

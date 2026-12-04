@@ -23,7 +23,7 @@ on:
           - AFTER_APPROVAL
         default: MANUAL
       submit_for_review:
-        description: 'Submit for App Store Review (false = stage version, build, and What'\''s New only)'
+        description: "Submit for App Store Review (false = stage version, build, and What's New only)"
         required: true
         type: boolean
         default: false

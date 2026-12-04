@@ -17,6 +17,8 @@ import (
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
+var runDaemonPlatform = runDaemon
+
 func logDaemonStderr(format string, args ...any) {
 	ts := time.Now().UTC().Format(time.RFC3339)
 	msg := fmt.Sprintf(format, args...)
@@ -48,7 +50,7 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if err := runDaemon(mode, login); err != nil {
+	if err := runDaemonPlatform(mode, login); err != nil {
 		logDaemonStderr("%v", err)
 		var engineError *engine.Error
 		if errors.As(err, &engineError) && engineError.Code == engine.CodeInUse {

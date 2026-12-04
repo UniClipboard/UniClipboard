@@ -54,6 +54,7 @@ paths:
   - .github/workflows/release-android.yml
   - .github/workflows/release-ios.yml
   - .github/workflows/prepare-ios-appstore-notes.yml
+  - .github/workflows/submit-ios-appstore.yml
   - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
   - .github/workflows/release-on-merge.yml
@@ -156,7 +157,13 @@ notes, `.github/workflows/prepare-ios-appstore-notes.yml` runs
 changelogs and commits since the previous iOS marketing version into plain-text
 `release/changelogs/ios/v<version>.md` and `v<version>.zh.md` files (validated
 against App Store Connect's plain-text and 4,000-character rules) and opens a
-review PR on `ios-appstore/v<version>`.
+review PR on `ios-appstore/v<version>`. Once merged,
+`.github/workflows/submit-ios-appstore.yml` runs
+`tools/release/ios_appstore_submit.py` to create or reuse the iOS
+`appStoreVersions` record, attach the target TestFlight build, upload and
+read-back-verify the localized `en-US` and `zh-Hans` What's New text, and
+optionally submit the version through the App Store Connect Review Submissions
+API (`submit_for_review=true`, supporting `MANUAL` or `AFTER_APPROVAL`).
 
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
@@ -462,7 +469,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

@@ -1,0 +1,15 @@
+appId: app.uniclipboard.e2e.clipboard
+name: Share synthetic text through the iOS system share sheet
+---
+- tapOn: Share fixture text
+- extendedWaitUntil:
+    visible: '^Unic$'
+    timeout: 15000
+- waitForAnimationToEnd
+- takeScreenshot: conflict-ios-system-share
+- tapOn:
+    point: "38%,74%"
+- extendedWaitUntil:
+    visible:
+      id: send-close
+    timeout: 30000

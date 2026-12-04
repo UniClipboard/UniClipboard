@@ -1,0 +1,24 @@
+appId: app.uniclipboard.shell
+name: Verify that the expected clipboard item reached mobile history
+---
+- tapOn:
+    text: 'Allow Paste|允许粘贴'
+    optional: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: '^Clipboard$|^剪贴板$|^History$|^历史$'
+          optional: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: main-tab-Clipboard
+          optional: true
+- extendedWaitUntil:
+    visible: '.*${HISTORY_TEXT}.*'
+    timeout: 30000
+- takeScreenshot: conflict-history

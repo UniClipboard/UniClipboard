@@ -172,6 +172,8 @@ type PartMeta struct {
 
 // Clip announces a clipboard change made on Origin.
 type Clip struct {
+	SendSeq           uint64                 `json:"send_seq,omitempty"`
+	SendIntent        string                 `json:"send_intent,omitempty"`
 	Hedged            bool                   `json:"hedged,omitempty"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	TraceParent       string                 `json:"traceparent,omitempty"`
@@ -182,6 +184,11 @@ type Clip struct {
 	Hash              string                 `json:"hash"`
 	Parts             []PartMeta             `json:"parts"`
 }
+
+const (
+	SendIntentAutomatic = "automatic"
+	SendIntentExplicit  = "explicit"
+)
 
 // SanitizeTraceParent returns s if it is a valid W3C Trace Context v00
 // traceparent with non-zero trace and span IDs, or empty otherwise.
@@ -350,6 +357,9 @@ func (c *Conn) SendRelayChunk(transferID string, index int, ct []byte) error {
 
 // Validate checks a Clip message against the size limits before any blob is read.
 func (m *Clip) Validate() error {
+	if m.SendIntent != "" && m.SendIntent != SendIntentAutomatic && m.SendIntent != SendIntentExplicit {
+		return errors.New("wire: invalid send intent")
+	}
 	if m.SourceApplication.Validate() != nil {
 		return errors.New("wire: invalid source application metadata")
 	}

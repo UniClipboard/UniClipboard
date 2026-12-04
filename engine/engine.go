@@ -94,22 +94,23 @@ type Engine struct {
 	stopped  chan struct{} // closed when teardown is complete
 	closedCh chan struct{} // closed when Close is complete
 
-	cs            *contentStore
-	cache         *fileCache
-	hist          *history
-	syncBackends  []syncBackend
-	hedgeReceives map[hedgeIdentity]*hedgeReceive
-	hedgeActive   int                         // guarded by mu
-	dedupInflight map[store.DedupKey]struct{} // receives being read right now; guarded by mu
-	syncMu        sync.Mutex                  // orders writes of a record's sync summary
-	recv          []*receipt                  // the received list, oldest first
-	recvReserved  int                         // list slots set aside for receives being stored; guarded by mu
-	recvTimer     *time.Timer
-	histTimer     *time.Timer // next expiry sweep; guarded by mu
-	obsMu         sync.Mutex  // serializes observation and application
-	obs           observation
-	ticket        *applyTicket
-	lastApply     applyDone
+	cs                 *contentStore
+	cache              *fileCache
+	hist               *history
+	syncBackends       []syncBackend
+	hedgeReceives      map[hedgeIdentity]*hedgeReceive
+	hedgeActive        int                         // guarded by mu
+	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
+	syncMu             sync.Mutex                  // orders writes of a record's sync summary
+	recv               []*receipt                  // the received list, oldest first
+	recvReserved       int                         // list slots set aside for receives being stored; guarded by mu
+	recvTimer          *time.Timer
+	histTimer          *time.Timer // next expiry sweep; guarded by mu
+	obsMu              sync.Mutex  // serializes observation and application
+	obs                observation
+	ticket             *applyTicket
+	lastApply          applyDone
+	lastAutoAppliedSeq map[DeviceID]uint64 // per-peer successful automatic application, guarded by mu
 
 	processors      []*pipelineProcessor // private adapters, fixed before Start
 	actions         []*pipelineAction    // header guarded by mu; published elements are immutable

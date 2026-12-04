@@ -223,7 +223,14 @@ public final class UnicEngineModule: Module {
   private var observationEpoch: String = ""
   private var observationSequence: UInt64 = 0
   private var lastProbedChangeCount: Int = -1
+  private var lastObservedChangeCount: Int = -1
   private var lastAppliedChangeCount: Int = -1
+  private var localClipboardChanged = false
+  private var shareSessionActive = false
+  private var offeredShareIDs = Set<String>()
+  private var shareReceipts = Set<String>()
+  private var manualClipboardChangeCount: Int?
+  private var shareExitProbePending = false
   private var initialClipboardProbeReady: Bool = false
   private var isForeground: Bool = true
   private var diagnosticShareActive = false
@@ -326,15 +333,20 @@ public final class UnicEngineModule: Module {
   }
 
   private func observeCurrentPasteboardChange(_ eng: MobileEngine, explicit: Bool, expectedChangeCount: Int?) throws -> String {
+    if !explicit && self.isShareSessionActiveLocked() {
+      return "{\"skipped\":true,\"reason\":\"share_session\"}"
+    }
     let currentChangeCount: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
     let stale = "{\"skipped\":true,\"reason\":\"stale\"}"
     if let expectedChangeCount, expectedChangeCount != currentChangeCount { return stale }
+    if !explicit && currentChangeCount == self.manualClipboardChangeCount { return stale }
     self.lastProbedChangeCount = currentChangeCount
     if !explicit && ((currentChangeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0) ||
        self.keyboardBridge.isChangeCountHandled(currentChangeCount)) {
       return "{\"skipped\":true,\"reason\":\"self_applied\"}"
     }
     let read: (changeCount: Int, text: String?, image: UIImage?, hasSupportedType: Bool)? = DispatchQueue.main.sync {
+      if !explicit && self.isShareSessionActiveLocked() { return nil }
       let pb = UIPasteboard.general
       let cc = pb.changeCount
       if let expectedChangeCount, expectedChangeCount != cc { return nil }
@@ -396,6 +408,9 @@ public final class UnicEngineModule: Module {
       let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
       res = try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
     } else {
+      if self.isShareSessionActiveLocked() {
+        return "{\"skipped\":true,\"reason\":\"share_session\"}"
+      }
       try self.ensureEmptyObservationBaseline(eng)
       let nextSeq = self.observationSequence + 1
       let obsReq: [String: Any] = [
@@ -406,24 +421,66 @@ public final class UnicEngineModule: Module {
       ]
       let obsData = try JSONSerialization.data(withJSONObject: obsReq)
       let obsJSON = String(data: obsData, encoding: .utf8) ?? "{}"
-      self.observationSequence = nextSeq
       res = try callGoString { eng.observeClipboard(obsJSON, error: $0) }
+      self.observationSequence = nextSeq
     }
+    self.lastObservedChangeCount = changeCount
+    self.localClipboardChanged = true
     self.keyboardBridge.recordPasteboardState(changeCount: changeCount, contentSHA256: contentHash, origin: "captured")
     return res
   }
 
+  private func isShareSessionActiveLocked() -> Bool {
+    if !self.shareSessionActive &&
+      (IncomingShare.hasHandoff() || IncomingShare().ids().contains(where: { !self.offeredShareIDs.contains($0) })) {
+      self.shareSessionActive = true
+    }
+    return self.shareSessionActive
+  }
+
+  private func endShareSessionLocked() {
+    guard self.shareSessionActive, !IncomingShare.hasHandoff(),
+          !IncomingShare().ids().contains(where: { !self.offeredShareIDs.contains($0) }) else { return }
+    if let eng = self.engine, let raw = try? callGoString({ eng.listReceived($0) }),
+       let entries = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]] {
+      self.shareReceipts = Set(entries.compactMap { $0["receipt_id"] as? String })
+    }
+    self.shareSessionActive = false
+    self.shareExitProbePending = true
+    self.probePasteboardIfNeededLocked()
+  }
+
+  private func mayWriteReceivedClipboard(_ clipboard: UIPasteboard, automatic: Bool, catchup: Bool) -> Bool {
+    guard automatic else { return true }
+    guard self.isForeground, !self.isShareSessionActiveLocked() else { return false }
+    let changeCount = clipboard.changeCount
+    let known = changeCount == self.lastObservedChangeCount || changeCount == self.lastAppliedChangeCount ||
+      self.keyboardBridge.isChangeCountHandled(changeCount)
+    return (known || clipboard.numberOfItems == 0) && !(catchup && self.localClipboardChanged)
+  }
+
   private func probePasteboardIfNeededLocked(consumeShortcutRequest: Bool = false) {
-    guard self.isForeground, self.initialClipboardProbeReady, self.engine != nil else { return }
+    guard self.isForeground, self.initialClipboardProbeReady, self.engine != nil,
+          !self.isShareSessionActiveLocked() else { return }
     let forcedShortcutSync = consumeShortcutRequest && UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
     guard self.automaticCapture || forcedShortcutSync else { return }
-    let probe: (Int, Bool, Bool) = DispatchQueue.main.sync {
+    let probe: (Int, Bool, Bool, Bool) = DispatchQueue.main.sync {
       let pb = UIPasteboard.general
-      return (pb.changeCount, pb.hasStrings, pb.hasImages)
+      return (pb.changeCount, pb.hasStrings, pb.hasImages, pb.numberOfItems == 0)
     }
     let changeCount = probe.0
+    let manualOnly = self.shareExitProbePending
+    self.shareExitProbePending = false
+    if manualOnly { self.manualClipboardChangeCount = changeCount }
+    let handled = changeCount == self.lastObservedChangeCount || changeCount == self.lastAppliedChangeCount ||
+      self.keyboardBridge.isChangeCountHandled(changeCount)
+    if !handled && (probe.1 || probe.2 || (probe.3 && self.lastObservedChangeCount >= 0)) {
+      self.localClipboardChanged = true
+    }
+    if probe.3 { self.lastObservedChangeCount = changeCount }
     if !forcedShortcutSync && (changeCount == self.lastAppliedChangeCount ||
-       changeCount == self.lastProbedChangeCount ||
+       (!manualOnly && changeCount == self.lastProbedChangeCount) ||
+       (manualOnly && handled) ||
        self.keyboardBridge.isChangeCountHandled(changeCount)) {
       self.lastProbedChangeCount = changeCount
       return
@@ -434,6 +491,7 @@ public final class UnicEngineModule: Module {
       "changeCount": changeCount,
       "hasStrings": probe.1,
       "hasImages": probe.2,
+      "manualOnly": manualOnly,
     ])
   }
 
@@ -458,10 +516,10 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func reportApplyFailure(_ eng: MobileEngine, token: String, errorCode: String) {
+  private func reportApplyFailure(_ eng: MobileEngine, token: String, errorCode: String, outcome: String = "failed") {
     let payload: [String: Any] = [
       "token": token,
-      "outcome": "failed",
+      "outcome": outcome,
       "error_code": errorCode,
     ]
     if let data = try? JSONSerialization.data(withJSONObject: payload),
@@ -1026,7 +1084,9 @@ public final class UnicEngineModule: Module {
     OnAppBecomesActive { [weak self] in
       guard let self = self else { return }
       self.engineQueue.async {
+        if !self.isForeground { self.localClipboardChanged = false }
         self.isForeground = true
+        _ = self.isShareSessionActiveLocked()
         self.endBackgroundTaskLocked()
         let eng: MobileEngine
         do {
@@ -1264,7 +1324,19 @@ public final class UnicEngineModule: Module {
     AsyncFunction("listIncomingShares") { () -> String in
       // Wait for the diagnostic share sheet to dismiss before presenting Send To.
       guard self.isForeground, !self.diagnosticShareActive else { return "[]" }
-      return try IncomingShare().list()
+      let ids = IncomingShare().ids()
+      let handoff = IncomingShare.hasHandoff(consume: true)
+      self.offeredShareIDs = Set(ids)
+      if handoff || !ids.isEmpty { self.shareSessionActive = true }
+      return String(decoding: try JSONSerialization.data(withJSONObject: ids), as: UTF8.self)
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("setShareSessionActive") { (active: Bool) in
+      if active {
+        self.shareSessionActive = true
+      } else if !self.diagnosticShareActive {
+        self.endShareSessionLocked()
+      }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("saveIncomingShare") { (id: String) -> String in
@@ -1943,7 +2015,7 @@ public final class UnicEngineModule: Module {
       }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("applyReceivedToClipboard") { (receiptID: String) -> String in
+    AsyncFunction("applyReceivedToClipboard") { (receiptID: String, automatic: Bool?) -> String in
       do {
         let eng = try self.requireEngine()
         let recvJSON = try callGoString { eng.listReceived($0) }
@@ -1954,6 +2026,11 @@ public final class UnicEngineModule: Module {
               let parts = content["parts"] as? [[String: Any]] else {
           throw UnicModuleException("[unic:not_found] {\"code\":\"not_found\",\"message\":\"received item not found\"}")
         }
+        let automatic = automatic ?? false
+        if automatic && (self.isShareSessionActiveLocked() || self.shareReceipts.contains(receiptID)) {
+          return "{\"applied\":false}"
+        }
+        let catchup = entry["delivery_mode"] as? String == "catchup"
 
         let expectedEpoch = self.observationEpoch
         let expectedSeq = String(self.observationSequence)
@@ -1961,6 +2038,7 @@ public final class UnicEngineModule: Module {
           "receipt_id": receiptID,
           "expected_epoch": expectedEpoch,
           "expected_sequence": expectedSeq,
+          "automatic": automatic,
         ]
         let beginData = try JSONSerialization.data(withJSONObject: beginPayload)
         let beginJSON = String(data: beginData, encoding: .utf8) ?? "{}"
@@ -1980,8 +2058,20 @@ public final class UnicEngineModule: Module {
           try? eng.releaseContent(leaseID)
         }
 
-        var applied = false
+        var attemptedChangeCount: Int?
         var appliedHash = ""
+        var deferred = false
+        func write(_ assign: (UIPasteboard) -> Void) {
+          DispatchQueue.main.sync {
+            let clipboard = UIPasteboard.general
+            guard self.mayWriteReceivedClipboard(clipboard, automatic: automatic, catchup: catchup) else {
+              deferred = true
+              return
+            }
+            assign(clipboard)
+            attemptedChangeCount = clipboard.changeCount
+          }
+        }
         if let imgPart = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }),
            let partID = imgPart["id"] as? String {
           let cacheDir = try self.cacheDirectoryPath()
@@ -1990,11 +2080,8 @@ public final class UnicEngineModule: Module {
           try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
           defer { try? FileManager.default.removeItem(at: dest) }
           if let imgData = try? Data(contentsOf: dest), let image = UIImage(data: imgData) {
-            DispatchQueue.main.sync {
-              UIPasteboard.general.image = image
-            }
             appliedHash = KeyboardBridge.sha256Hex(of: imgData)
-            applied = true
+            write { $0.image = image }
           }
         } else if let txtPart = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html") }),
                   let partID = txtPart["id"] as? String {
@@ -2003,16 +2090,18 @@ public final class UnicEngineModule: Module {
              let pObj = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
              let text = pObj["text"] as? String,
              !text.isEmpty {
-            DispatchQueue.main.sync {
-              UIPasteboard.general.string = text
-            }
             appliedHash = KeyboardBridge.sha256Hex(ofText: text)
-            applied = true
+            write { $0.string = text }
           }
         }
 
-        let afterChangeCount: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
-        if !applied {
+        if deferred {
+          self.reportApplyFailure(eng, token: token, errorCode: "conflict", outcome: "deferred")
+          reported = true
+          self.probePasteboardIfNeededLocked()
+          return "{\"applied\":false}"
+        }
+        guard let afterChangeCount = attemptedChangeCount else {
           self.reportApplyFailure(eng, token: token, errorCode: "unsupported")
           reported = true
           throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"received content cannot be applied to clipboard\"}")

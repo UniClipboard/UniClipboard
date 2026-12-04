@@ -47,6 +47,7 @@ import java.io.File
 import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicBoolean
 
 private const val REQ_PICK_SETUP_FOLDER = 0x5501
 private const val REQ_PICK_UPLOAD_FILE = 0x5502
@@ -61,7 +62,7 @@ class UnicEngineModule : Module() {
   private var stagedMigrationSource: File? = null
   private var stagedMigrationURI: Uri? = null
   private val incomingShare by lazy { IncomingShare(appContextOrThrow()) }
-  private var coldShareCaptured = false
+  private val coldShareCaptured = AtomicBoolean()
   @Volatile private var activeMigrationCancel: CancelToken? = null
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val appUpdateManager = AppUpdateManager()
@@ -466,6 +467,24 @@ class UnicEngineModule : Module() {
     if (UnicEngineHost.isForeground) commit() else pendingPickerCommit = commit
   }
 
+  private fun captureColdIncomingShare() {
+    val intent = appContext.currentActivity?.intent ?: return
+    if (coldShareCaptured.compareAndSet(false, true)) stageIncomingShare(intent)
+  }
+
+  private fun stageIncomingShare(intent: Intent) {
+    if (!isShareIntent(intent)) return
+    UnicEngineHost.beginIncomingShare()
+    engineScope.launch {
+      try {
+        runCatching { incomingShare.stage(intent) }
+      } finally {
+        UnicEngineHost.finishIncomingShare()
+        sendEvent("onIncomingShare", emptyMap<String, Any>())
+      }
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("UnicEngine")
 
@@ -479,20 +498,14 @@ class UnicEngineModule : Module() {
       "onUpdateDownloadProgress",
     )
 
-    OnNewIntent { intent ->
-      engineScope.launch {
-        if (runCatching { incomingShare.stage(intent) }.getOrDefault(false)) {
-          sendEvent("onIncomingShare", emptyMap<String, Any>())
-        }
-      }
-    }
+    OnNewIntent { intent -> stageIncomingShare(intent) }
 
     AsyncFunction("listIncomingShares") { ->
-      if (!coldShareCaptured) {
-        coldShareCaptured = true
-        appContext.currentActivity?.intent?.let { runCatching { incomingShare.stage(it) } }
-      }
-      incomingShare.list()
+      incomingShare.list().also { if (it != "[]") UnicEngineHost.setShareSessionActive(true) }
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("setShareSessionActive") { active: Boolean ->
+      UnicEngineHost.setShareSessionActive(active)
     }.runOnQueue(engineScope)
 
     AsyncFunction("saveIncomingShare") { id: String ->
@@ -510,6 +523,7 @@ class UnicEngineModule : Module() {
       appContext.reactContext?.let { ctx ->
         UnicEngineHost.attachUi(ctx, uiListener)
         mainHandler.post {
+          captureColdIncomingShare()
           BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
         }
       }
@@ -610,8 +624,9 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     OnActivityEntersForeground {
+      captureColdIncomingShare()
       UnicStartup.didEnterForeground()
-      val context = appContext.reactContext
+      val context = appContext.reactContext ?: appContext.currentActivity?.applicationContext
       if (context != null) {
         BackgroundSyncRecents.apply(context, appContext.currentActivity)
         UnicEngineHost.onActivityEntersForeground(context) {
@@ -898,6 +913,7 @@ class UnicEngineModule : Module() {
     AsyncFunction("initializeEngine") { deviceName: String? ->
       UnicStartup.phase("engine")
       try {
+        captureColdIncomingShare()
         val ctx = appContextOrThrow()
         UnicEngineHost.attachUi(ctx, uiListener)
         val snapshot = UnicEngineHost.initializeEngine(
@@ -1539,9 +1555,9 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("applyReceivedToClipboard") { receiptID: String ->
+    AsyncFunction("applyReceivedToClipboard") { receiptID: String, automatic: Boolean? ->
       try {
-        UnicEngineHost.applyReceivedToClipboard(appContextOrThrow(), receiptID)
+        UnicEngineHost.applyReceivedToClipboard(appContextOrThrow(), receiptID, automatic = automatic == true)
       } catch (ce: CodedException) {
         throw ce
       } catch (e: NoSuchElementException) {

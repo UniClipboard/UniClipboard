@@ -155,6 +155,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   openShizukuAppOrGuide?(): Promise<boolean>;
   resolveBackgroundClipboardRestriction?(): Promise<boolean>;
   listIncomingShares(): Promise<string>;
+  setShareSessionActive(active: boolean): Promise<void>;
   saveIncomingShare(id: string): Promise<string>;
   getKeyboardExtensionStatus?(): Promise<string>;
   setKeyboardPreferences?(
@@ -188,7 +189,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   resendHistoryItem(reqJSON: string): Promise<string>;
   listReceived(): Promise<string>;
   dismissReceived(receiptID: string): Promise<void>;
-  applyReceivedToClipboard(receiptID: string): Promise<string>;
+  applyReceivedToClipboard(receiptID: string, automatic?: boolean): Promise<string>;
   applyHistoryToClipboard(historyID: string): Promise<string>;
   readSystemClipboardAndCommit(explicit?: boolean, expectedChangeCount?: number): Promise<string>;
   requestClipboardPastePermission(): Promise<void>;
@@ -379,6 +380,7 @@ export const unicEngineNative = {
     return nativeMod.addListener("onBackgroundSyncStateChanged", ({ reason }) => cb(reason));
   },
   listIncomingShares: () => callJSON<string[]>(() => requireMod().listIncomingShares()),
+  setShareSessionActive: (active: boolean) => callVoid(() => requireMod().setShareSessionActive(active)),
   saveIncomingShare: (id: string) => callJSON<SubmissionResult | null>(
     () => requireMod().saveIncomingShare(id),
   ),
@@ -671,8 +673,8 @@ export const unicEngineNative = {
   listReceived: () => callJSON<ReceivedContent[]>(() => requireMod().listReceived()),
   dismissReceived: (receiptID: string) =>
     callVoid(() => requireMod().dismissReceived(receiptID)),
-  applyReceivedToClipboard: (receiptID: string) =>
-    callJSON<{ applied: boolean }>(() => requireMod().applyReceivedToClipboard(receiptID)),
+  applyReceivedToClipboard: (receiptID: string, automatic = false) =>
+    callJSON<{ applied: boolean }>(() => requireMod().applyReceivedToClipboard(receiptID, automatic)),
   applyHistoryToClipboard: (historyID: string) =>
     callJSON<{ applied: boolean }>(() => requireMod().applyHistoryToClipboard(historyID)),
   readSystemClipboardAndCommit: (explicit = true, expectedChangeCount?: number) =>

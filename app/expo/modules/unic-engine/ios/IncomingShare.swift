@@ -1,7 +1,25 @@
 import Foundation
 
 struct IncomingShare {
+  private static let handoffLock = NSLock()
+  private static var pendingHandoff = false
   private let fileManager = FileManager.default
+
+  static func noteHandoff(_ url: URL?) {
+    guard let url, url.scheme?.lowercased() == Bundle.main.bundleIdentifier?.lowercased(),
+          url.host?.lowercased() == "share" else { return }
+    handoffLock.lock()
+    pendingHandoff = true
+    handoffLock.unlock()
+  }
+
+  static func hasHandoff(consume: Bool = false) -> Bool {
+    handoffLock.lock()
+    defer { handoffLock.unlock() }
+    let pending = pendingHandoff
+    if consume { pendingHandoff = false }
+    return pending
+  }
 
   private var root: URL? {
     guard let bundleID = Bundle.main.bundleIdentifier else { return nil }
@@ -17,19 +35,18 @@ struct IncomingShare {
     return url
   }
 
-  func list() throws -> String {
-    guard let root else { return "[]" }
+  func ids() -> [String] {
+    guard let root else { return [] }
     let entries = (try? fileManager.contentsOfDirectory(at: root, includingPropertiesForKeys: [.creationDateKey])) ?? []
     let ordered = entries.sorted { lhs, rhs in
       let left = (try? lhs.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
       let right = (try? rhs.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .distantPast
       return left == right ? lhs.lastPathComponent < rhs.lastPathComponent : left < right
     }
-    let ids = ordered.compactMap { url -> String? in
+    return ordered.compactMap { url -> String? in
       let id = url.lastPathComponent
       return item(id) == nil ? nil : id
     }
-    return String(decoding: try JSONSerialization.data(withJSONObject: ids), as: UTF8.self)
   }
 
   func remove(_ id: String) throws {

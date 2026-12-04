@@ -1154,6 +1154,14 @@ func (c *Client) grantUsable(grant *ChunkUploadGrant) bool {
 // using the supplied inline grant (or requesting/refreshing a fresh presigned URL)
 // and then commits the chunk with the relay control plane.
 func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
+	if err := c.PutChunk(ctx, mailboxID, deliveryToken, transferID, index, ciphertext, grant); err != nil {
+		return err
+	}
+	return c.CommitChunk(ctx, mailboxID, deliveryToken, transferID, index)
+}
+
+// PutChunk writes ciphertext to storage. The relay does not publish it until CommitChunk.
+func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
 	usedCached := c.grantUsable(grant)
 	var effective ChunkUploadGrant
 	if usedCached {
@@ -1181,7 +1189,7 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 			return err
 		}
 	}
-	return c.CommitChunk(ctx, mailboxID, deliveryToken, transferID, index)
+	return nil
 }
 
 // ListTransfers retrieves unexpired pending transfers for mailboxID.

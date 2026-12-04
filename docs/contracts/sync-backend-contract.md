@@ -240,6 +240,15 @@ Built-in `peer_sessions` connections support lightweight authenticated control f
 - Engine sets `traceparent` only when the outbound `unic.sync.send` span is sampled; unsampled sends omit the field.
 - The built-in session layer sanitizes inbound `wire.Clip.TraceParent` before `sync_host.receive_open`: malformed peer values are silently discarded as empty and never reject a valid clip.
 - External `peer_sessions` backends may omit or pass through `traceparent` on `rpc.Clip`; protocol compatibility with older peers and plugins is preserved. See section 13 of the [observability contract](observability-contract.md#13-sampled-distributed-pipeline-and-mobile-traces).
+
+### Peer send ordering
+
+The sequenced clip adds optional `send_seq` and `send_intent`. The RPC DTO
+uses a decimal string for `send_seq`. The session wire uses a JSON number.
+The intent is `automatic` or `explicit`. Zero or omission indicates an
+unsequenced send. Wire v1 receivers ignore unfamiliar JSON keys. The Engine
+sends these RPC fields only to an in-process backend that opts in. External
+plugins continue to receive the existing shape through the strict decoder.
 - Optional in-process capability `plugin.PeerLinkInspector` (`LinkSnapshots`, `ProbePeers`) exposes sanitized per-peer link status (`connected` / `connecting` / `disconnected`, finite path category `direct` / `derp` / `peer_relay` / `unknown`, `latency_ms`, and `last_checked_ms`) for explicit user-triggered connection refreshes. For `builtin.tailcat`, incoming paths use fresh `Server.Status()` snapshots and outgoing active checks may run one bounded `Client.DiscoPing` exclusively during explicit manual refresh, reducing the result to a finite category inside `internal/tcnet` without feeding passive OTLP path metrics. Backends that do not implement `PeerLinkInspector` continue to work unchanged.
 
 ## Transfer progress reporting and remote receipt ACK (0034)

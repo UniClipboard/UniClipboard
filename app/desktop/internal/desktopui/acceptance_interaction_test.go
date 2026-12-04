@@ -39,11 +39,13 @@ func scenarioInteractionMotion(t *testing.T) {
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
 		read := func() ui.Rect {
-			a, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
-			if !ok {
-				t.Fatal("pin missing")
+			for _, label := range []string{"收藏", "取消收藏"} {
+				if a, ok := tt.AccessByRole(ui.RoleButton, label); ok {
+					return a.Bounds
+				}
 			}
-			return a.Bounds
+			t.Fatal("pin missing")
+			return ui.Rect{}
 		}
 		r := read()
 		initialPinned := d.current().pinned
@@ -124,7 +126,7 @@ func scenarioInteractionMotion(t *testing.T) {
 		d := newDemo("history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
 		proof.Capture(t, tt)
-		if err := tt.Click("更多操作"); err != nil {
+		if err := tt.Click("更多动作"); err != nil {
 			t.Fatal(err)
 		}
 		first := boarduiMenuItems(tt)
@@ -141,24 +143,32 @@ func scenarioInteractionMotion(t *testing.T) {
 		d := newDemo("history", "dark")
 		tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
 		proof.Capture(t, tt)
-		b, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
+		findPin := func() (ui.Rect, bool) {
+			for _, label := range []string{"收藏", "取消收藏"} {
+				if a, ok := tt.AccessByRole(ui.RoleButton, label); ok {
+					return a.Bounds, true
+				}
+			}
+			return ui.Rect{}, false
+		}
+		b, ok := findPin()
 		if !ok {
 			t.Fatal("pin missing")
 		}
-		tt.Press(b.Bounds.X+b.Bounds.W/2, b.Bounds.Y+b.Bounds.H/2)
+		tt.Press(b.X+b.W/2, b.Y+b.H/2)
 		tt.Advance(220 * time.Millisecond)
-		p, _ := tt.AccessByRole(ui.RoleButton, "切换收藏")
-		if p.Bounds != b.Bounds {
+		p, _ := findPin()
+		if p != b {
 			t.Error("press scales with Reduce Motion enabled")
 		}
 		tt.Release(0, 0)
-		if err := tt.Click("更多操作"); err != nil {
+		if err := tt.Click("更多动作"); err != nil {
 			t.Fatal(err)
 		}
 		if len(boarduiMenuItems(tt)) == 0 {
 			t.Fatal("BoardUI popup missing")
 		}
-		results["reduce-motion"] = []ui.Rect{b.Bounds, p.Bounds}
+		results["reduce-motion"] = []ui.Rect{b, p}
 		if len(boarduiMenuItems(tt)) == 0 {
 			t.Error("reduced-motion popup has no accessible items")
 		}

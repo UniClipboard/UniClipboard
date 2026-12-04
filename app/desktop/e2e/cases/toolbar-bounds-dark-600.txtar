@@ -24,6 +24,8 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click button '搜索历史'
+ui-click button '筛选条件'
 screenshot menu
+ui-key Escape
 ui-key Escape

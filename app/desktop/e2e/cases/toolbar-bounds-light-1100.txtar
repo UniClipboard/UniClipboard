@@ -23,6 +23,6 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click menuButton '更多动作'
 screenshot menu
 ui-key Escape

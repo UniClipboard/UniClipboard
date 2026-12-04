@@ -446,9 +446,9 @@ rpm2cpio %{{payload}} | cpio -idm
                     ).read_text(),
                 )
                 put(
-                    "aur/PKGBUILD",
-                    f"""# Fixed binary release recipe; source -git builds require a separate source receipt.
-pkgname=uniclipboard-bin
+                    "aur/uniclipboard-official-bin/PKGBUILD",
+                    f"""# Maintainer: UniClipboard <release at uniclipboard dot app>
+pkgname=uniclipboard-official-bin
 pkgver={version}
 pkgrel={build}
 pkgdesc='Cross-device clipboard synchronization'
@@ -457,15 +457,20 @@ url='https://uniclipboard.app'
 license=('AGPL-3.0-only')
 depends=('gtk3' 'libappindicator-gtk3' 'gtk-layer-shell')
 provides=('uniclipboard')
-conflicts=('uniclipboard' 'uniclipboard-git')
-source_x86_64=('uniclipboard.deb::{items["amd64"]["url"]}')
+conflicts=('uniclipboard' 'uniclipboard-bin' 'uniclipboard-git')
+options=('!strip' '!debug')
+_deb_x86_64='{items["amd64"]["file"]}'
+_deb_aarch64='{items["arm64"]["file"]}'
+source_x86_64=('{items["amd64"]["url"]}')
 sha256sums_x86_64=('{items["amd64"]["sha256"]}')
-source_aarch64=('uniclipboard.deb::{items["arm64"]["url"]}')
+source_aarch64=('{items["arm64"]["url"]}')
 sha256sums_aarch64=('{items["arm64"]["sha256"]}')
-noextract=('uniclipboard.deb')
+noextract=("$_deb_x86_64" "$_deb_aarch64")
 package() {{
+  local deb="$_deb_x86_64"
+  [[ $CARCH == aarch64 ]] && deb="$_deb_aarch64"
   cd "$srcdir"
-  bsdtar -xf uniclipboard.deb
+  bsdtar -xf "$deb"
   bsdtar -xf data.tar.* -C "$pkgdir"
 }}
 """,

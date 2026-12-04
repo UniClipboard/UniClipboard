@@ -16,6 +16,10 @@ on:
         description: Publish or submit a verified Stable build (Alpha always previews)
         type: boolean
         default: false
+      publish_binary:
+        description: Also publish uniclipboard-official-bin (requires publish)
+        type: boolean
+        default: false
 permissions:
   actions: read
   contents: read
@@ -59,13 +63,35 @@ jobs:
             runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
             chown -R "$uid:$gid" /work
           '
+      - name: Build uniclipboard-official-bin and generate its AUR metadata
+        run: |
+          binary_recipe="$PWD/dist/aur-binary"
+          mkdir "$binary_recipe"
+          cp dist/channel/aur/uniclipboard-official-bin/PKGBUILD "$binary_recipe/"
+          docker run --rm -v "$binary_recipe:/work" archlinux:base-devel bash -ec '
+            uid=$(stat -c %u /work/PKGBUILD)
+            gid=$(stat -c %g /work/PKGBUILD)
+            useradd -m builder
+            chown -R builder:builder /work
+            cd /work
+            runuser -u builder -- makepkg --nodeps --noconfirm
+            runuser -u builder -- makepkg --printsrcinfo > .SRCINFO
+            chown -R "$uid:$gid" /work
+          '
       - name: Publish the project-owned rolling source recipe
         if: inputs.publish && steps.release.outputs.publish == 'true'
         env:
           AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
           AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
           RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
-        run: bash tools/release/package-aur.sh
+        run: bash tools/release/package-aur.sh uniclipboard-git
+      - name: Publish uniclipboard-official-bin
+        if: inputs.publish_binary && steps.release.outputs.publish == 'true'
+        env:
+          AUR_SSH_PRIVATE_KEY: ${{ secrets.AUR_SSH_PRIVATE_KEY }}
+          AUR_HOST_FINGERPRINTS: ${{ vars.AUR_HOST_FINGERPRINTS }}
+          RELEASE_IDENTITY: ${{ steps.release.outputs.version }}-build.${{ steps.release.outputs.build }}
+        run: bash tools/release/package-aur.sh uniclipboard-official-bin
       - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
@@ -73,10 +99,12 @@ jobs:
           path: |
             dist/channel/release-manifest.json
             dist/channel/channels.json
-            dist/channel/aur/PKGBUILD
             dist/channel/aur/uniclipboard-git/PKGBUILD
             dist/aur-build/PKGBUILD
             dist/aur-build/.SRCINFO
             dist/aur-build/*.pkg.tar.zst
+            dist/aur-binary/PKGBUILD
+            dist/aur-binary/.SRCINFO
+            dist/aur-binary/*.pkg.tar.zst
           overwrite: true
           if-no-files-found: error

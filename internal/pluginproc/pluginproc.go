@@ -327,8 +327,9 @@ func wireSpec(s plugin.Spec) rpc.Spec {
 // copy, not the original, closes the gap between verifying a file and running
 // it: replacing the original afterwards changes nothing. Files next to the
 // original are not covered; plugins find their own resources through
-// UNIC_PLUGIN_DIR. The returned cleanup removes the copy.
-func stageExecutable(path, want string) (string, func(), error) {
+// UNIC_PLUGIN_DIR. The Engine validates pluginID before startup. The returned
+// cleanup removes the copy.
+func stageExecutable(path, want, pluginID string) (string, func(), error) {
 	wantB, err := hex.DecodeString(want)
 	if err != nil || len(wantB) != sha256.Size {
 		return "", nil, errors.New("pluginproc: SHA256 must be 64 hex digits")
@@ -343,7 +344,7 @@ func stageExecutable(path, want string) (string, func(), error) {
 		return "", nil, errors.New("pluginproc: cannot stage the plugin executable")
 	}
 	cleanup := func() { _ = os.RemoveAll(dir) }
-	dst := filepath.Join(dir, "plugin"+filepath.Ext(path))
+	dst := filepath.Join(dir, "unic-plugin-"+pluginID+filepath.Ext(path))
 	f, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
 	if err != nil {
 		cleanup()
@@ -367,7 +368,7 @@ func stageExecutable(path, want string) (string, func(), error) {
 
 // spawn starts the process and completes the handshake.
 func (p *Proxy) spawn(ctx context.Context) (*session, error) {
-	exe, cleanup, err := stageExecutable(p.spec.Path, p.spec.SHA256)
+	exe, cleanup, err := stageExecutable(p.spec.Path, p.spec.SHA256, p.spec.Expected.ID)
 	if err != nil {
 		return nil, err
 	}

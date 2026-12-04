@@ -26,7 +26,7 @@ Clipboard history is stored in a local database. You control how long it is kept
 
 ## Local Audit Log
 
-The desktop app includes an **Audit Log** workspace in the left activity rail to inspect the full lifecycle of each copied item (capture, processing, commit, sync, use, and end) alongside system and trust events such as pairing, approval, revocation, and configuration changes:
+Open **Audit Log** from the desktop activity rail to inspect recorded clipboard lifecycle events and system events such as pairing, approval, revocation, and configuration changes. Collection failures can leave gaps in a trace.
 
 - **Local-only storage**: Stored in segmented SQLite databases inside the local data directory; never synced to other devices and never included in telemetry uploads or diagnostic log archives.
 - **Allowlisted metadata only**: Records controlled metadata such as content kind, byte size, source application, policy reason codes, and delivery outcomes—**never clipboard payloads, file paths, credentials, device addresses, or raw error text**.

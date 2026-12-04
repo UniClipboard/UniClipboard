@@ -48,6 +48,12 @@ Desktop settings; the CLI service only persists them.
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Also supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or an empty string |
 | `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
+| `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
+| `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
+| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while the pill is visible; `""` disables keyboard trigger |
+| `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
+| `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open actions: web links, reveal received files/folders, open safe files |
+| `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |
 
 `tag_colors` and `tag_sidebar` are managed automatically by the desktop app (keyed by tag name hash without storing tag names) and generally do not need manual editing.
 
@@ -139,6 +145,7 @@ Per-plugin instance settings:
 | `on_error` | Overrides global `on_error`; applies only to processor plugins |
 | `config` | Plugin-specific settings table; stored here and preserved across installs/upgrades; requires restart |
 | `implementation` | Plugin program for an external sync backend instance |
+| `cue_allow_local_copy` | Overrides `desktop.cue.allow_local_copy` for this plugin instance |
 
 Built-in plugin settings:
 

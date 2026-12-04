@@ -24,6 +24,15 @@ Target app names, window identifiers, and clipboard fingerprints used by the Qui
 
 Clipboard history is stored in a local database. You control how long it is kept and can configure automatic cleanup; see [History & Search](./history-and-search). Tags and expiration settings are never synced to other devices.
 
+## Local Audit Log
+
+The desktop app includes an **Audit Log** workspace in the left activity rail to inspect the full lifecycle of each copied item (capture, processing, commit, sync, use, and end) alongside system and trust events such as pairing, approval, revocation, and configuration changes:
+
+- **Local-only storage**: Stored in segmented SQLite databases inside the local data directory; never synced to other devices and never included in telemetry uploads or diagnostic log archives.
+- **Allowlisted metadata only**: Records controlled metadata such as content kind, byte size, source application, policy reason codes, and delivery outcomes—**never clipboard payloads, file paths, credentials, device addresses, or raw error text**.
+- **Explicit evidence boundaries**: Distinguishes local transport write (`local_written`), relay storage (`relay_stored`), and peer receipt confirmation (`remote_received`) so sending is never conflated with delivery.
+- **Retention and management**: Retained for 30 days by default (configurable to 7, 30, or 90 days) with a 512 MiB storage cap; exportable as JSONL or CSV from Desktop and clearable at any time (clearing leaves a single `audit.cleared` receipt).
+
 ## Telemetry & Diagnostics
 
 unic enables four diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% root sampling), and product analytics events.

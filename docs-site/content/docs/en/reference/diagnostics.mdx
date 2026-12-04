@@ -38,6 +38,14 @@ unic dev logs export --output ./logs.tar.gz
 
 The archive contains only the retained log segments and their SHA-256 manifest, ready to attach to bug reports. The output path cannot be inside the log directory.
 
+## Local Audit Log
+
+The Local Audit Log is separate from the local diagnostic logs above:
+
+- **Different purpose**: Diagnostic logs (`$UNIC_HOME/logs/`) are for troubleshooting and bug reports; the **Audit Log** provides per-copy lifecycle traces and system/trust event evidence.
+- **Separate storage**: Stored in segmented SQLite databases inside the local data directory with a default 30-day retention (7 / 30 / 90 days) and a 512 MiB cap. It is **never** bundled by `unic dev logs export` and **never** uploaded via telemetry.
+- **Viewing and export**: Open **Audit Log** from the desktop activity rail to filter by impact, export JSONL or CSV, adjust retention, or clear local audit records. See [Privacy & Security](../core-features/privacy-and-security#local-audit-log).
+
 ## Telemetry
 
 Client telemetry is enabled by default, including remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. Product analytics uses a separate random identifier that is not attached to logs or metrics.

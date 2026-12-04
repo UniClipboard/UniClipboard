@@ -69,7 +69,7 @@ export function ClipboardAccessPage({ onOpenSettingsGuide }: { onOpenSettingsGui
 
   const triggerPastePermission = async () => {
     try {
-      await unicEngineNative.readSystemClipboardAndCommit();
+      await unicEngineNative.requestClipboardPastePermission();
     } catch {
       // ignore empty clipboard or cancelled prompt
     } finally {

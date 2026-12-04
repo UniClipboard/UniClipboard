@@ -104,12 +104,12 @@ export function HomeView({ onOpenSettings, onImmersiveModeChange, searchRequestI
   );
 
   const handleReadDetectedClipboard = useCallback(() => {
-    if (readingClipboard) return;
+    if (readingClipboard || !clipboardHint) return;
     setReadingClipboard(true);
-    void c.handleSyncHistory().finally(() => {
+    void c.handleReadDetectedClipboard(clipboardHint.changeCount).finally(() => {
       if (mountedRef.current) setReadingClipboard(false);
     });
-  }, [c.handleSyncHistory, readingClipboard]);
+  }, [c.handleReadDetectedClipboard, clipboardHint, readingClipboard]);
 
   const showClipboardPrompt = clipboardHint != null && !immersive;
   const clipboardPromptLabel = readingClipboard

@@ -5,18 +5,108 @@ name: Live Engine history intake and search
     when:
       platform: iOS
     commands:
+      - tapOn: "Settings|设置"
+      - extendedWaitUntil:
+          visible:
+            id: settings-auto-push
+          timeout: 20000
+      - runFlow:
+          when:
+            visible:
+              id: settings-auto-push
+              checked: true
+          commands:
+            - tapOn:
+                id: settings-auto-push
+                point: "91%,50%"
+      - assertVisible:
+          id: settings-auto-push
+          checked: false
+      - tapOn: "^(Clipboard|剪贴板)$"
       - launchApp:
           appId: app.uniclipboard.e2e.clipboard
+          arguments:
+            clipboardText: Unic Mobile Permission E2E
       - assertVisible: Clipboard fixture ready
       - launchApp:
-          appId: app.uniclipboard.shell
-      - assertNotVisible: ".*Unic Mobile E2E.*"
+          stopApp: false
+      - extendedWaitUntil:
+          visible:
+            id: home-read-detected-clipboard
+          timeout: 25000
+      - tapOn: "Settings|设置"
+      - scrollUntilVisible:
+          element:
+            id: clipboard
+          direction: DOWN
       - tapOn:
-          id: home-add-menu
-      - tapOn: "Upload clipboard|上传剪贴板"
+          id: clipboard
       - tapOn:
-          text: "Allow Paste|允许粘贴"
+          id: clipboard-access-trigger
+      - extendedWaitUntil:
+          visible: "^(Allow Paste|允许粘贴|Show it again|再弹一次)$"
+          timeout: 25000
+      - tapOn:
+          text: "^(Allow Paste|允许粘贴)$"
           optional: true
+      - assertVisible: "Show it again|再弹一次"
+      - launchApp
+      - extendedWaitUntil:
+          visible:
+            id: home-read-detected-clipboard
+          timeout: 25000
+      - assertNotVisible: ".*Unic Mobile Permission E2E.*"
+      - launchApp:
+          appId: app.uniclipboard.e2e.clipboard
+          arguments:
+            clipboardText: Unic Mobile Confirmed E2E
+      - assertVisible: Clipboard fixture ready
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible:
+            id: home-read-detected-clipboard
+          timeout: 25000
+      - assertNotVisible: ".*Unic Mobile Confirmed E2E.*"
+      - tapOn:
+          id: home-read-detected-clipboard
+      - extendedWaitUntil:
+          visible: "^(Allow Paste|允许粘贴)$|.*Unic Mobile Confirmed E2E.*"
+          timeout: 25000
+      - tapOn:
+          text: "^(Allow Paste|允许粘贴)$"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*Unic Mobile Confirmed E2E.*"
+          timeout: 25000
+      - takeScreenshot: live-history-clipboard-confirmed
+      - tapOn: "Settings|设置"
+      - tapOn:
+          id: settings-auto-push
+          point: "91%,50%"
+      - assertVisible:
+          id: settings-auto-push
+          checked: true
+      - tapOn: "^(Clipboard|剪贴板)$"
+      - launchApp:
+          appId: app.uniclipboard.e2e.clipboard
+          arguments:
+            clipboardText: Unic Mobile E2E
+      - assertVisible: Clipboard fixture ready
+      - launchApp:
+          stopApp: false
+      - extendedWaitUntil:
+          visible: "^(Allow Paste|允许粘贴)$|.*Unic Mobile E2E.*"
+          timeout: 25000
+      - tapOn:
+          text: "^(Allow Paste|允许粘贴)$"
+          optional: true
+      - extendedWaitUntil:
+          visible: ".*Unic Mobile E2E.*"
+          timeout: 25000
+      - assertNotVisible:
+          id: home-read-detected-clipboard
+      - takeScreenshot: live-history-clipboard-automatic
 - runFlow:
     when:
       platform: Android

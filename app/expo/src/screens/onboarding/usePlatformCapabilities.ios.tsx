@@ -75,7 +75,7 @@ export function usePlatformCapabilities(active: boolean): PlatformCapabilitiesCo
       return;
     }
     try {
-      await unicEngineNative.readSystemClipboardAndCommit();
+      await unicEngineNative.requestClipboardPastePermission();
     } catch {
       // Empty clipboard or user dismissed prompt; still reveal settings guide next.
     } finally {

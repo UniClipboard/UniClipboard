@@ -1565,14 +1565,18 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("readSystemClipboardAndCommit") { ->
+    AsyncFunction("readSystemClipboardAndCommit") { explicit: Boolean? ->
       try {
-        UnicEngineHost.observeCurrentForegroundClipboard(appContextOrThrow(), explicit = true)
+        UnicEngineHost.observeCurrentForegroundClipboard(appContextOrThrow(), explicit = explicit ?: true)
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
         throw moduleException(t)
       }
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("probeSystemClipboard") { ->
+      // Android observes foreground clipboard changes directly in UnicEngineHost.
     }.runOnQueue(engineScope)
 
     // ---- Actions ----

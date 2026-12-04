@@ -134,7 +134,7 @@ interface EngineStoreState {
   commitText: (text: string, deviceIds?: string[]) => Promise<SubmissionResult>;
   pickAndCommitFile: (deviceIds?: string[]) => Promise<PickAndCommitFileResult>;
   resendHistoryItem: (historyID: string, deviceIds: string[]) => Promise<SubmissionResult>;
-  readSystemClipboardAndCommit: () => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
+  readSystemClipboardAndCommit: (explicit?: boolean, expectedChangeCount?: number) => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
   applyToClipboard: (historyID: string) => Promise<void>;
   applyReceivedToClipboard: (receiptID: string) => Promise<void>;
   dismissReceived: (receiptID: string) => Promise<void>;
@@ -487,15 +487,34 @@ async function startLiveEngineAndSubscribe(
     wasBackgrounded = false;
     void current.refreshAll();
   });
+  let latestClipboardChange: ClipboardChangedEvent | null = null;
   const subClipboard = unicEngineNative.addClipboardChangedListener((payload) => {
-    if (get().automaticCapture && get().bootStage === "main") {
+    const state = get();
+    if (!state.automaticCapture || state.bootStage !== "main") return;
+    latestClipboardChange = payload;
+    const autoPush = state.snapshot?.settings.value.sync.automatic ?? false;
+    if (autoPush) {
+      set({ pendingClipboardHint: null });
+      const restoreHint = () => {
+        const current = get();
+        if (latestClipboardChange === payload && current.automaticCapture && current.bootStage === "main") {
+          set({ pendingClipboardHint: payload });
+        }
+      };
+      void state.readSystemClipboardAndCommit(false, payload.changeCount).then((result) => {
+        if (result.reason === "read_unavailable") restoreHint();
+      }, restoreHint);
+    } else {
       set({ pendingClipboardHint: payload });
     }
   });
   unsubscribeFns.push(
     () => subEvt.remove(),
     () => subResync.remove(),
-    () => subClipboard.remove(),
+    () => {
+      latestClipboardChange = null;
+      subClipboard.remove();
+    },
     () => subAppState.remove(),
   );
 
@@ -512,6 +531,7 @@ async function startLiveEngineAndSubscribe(
   });
 
   if (targetBootStage === "main") {
+    void unicEngineNative.probeSystemClipboard().catch(() => {});
     await get().refreshAll();
   } else {
     await Promise.all([get().refreshSnapshot(), get().refreshDevicesAndCandidates()]);
@@ -775,6 +795,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
       set({ setupState });
       if (get().snapshot !== null) {
         set({ bootStage: "main" });
+        void unicEngineNative.probeSystemClipboard().catch(() => {});
         await get().refreshAll();
       } else {
         await startLiveEngineAndSubscribe(set, get, "main");
@@ -1198,10 +1219,14 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     });
   },
 
-  readSystemClipboardAndCommit: async () => {
-    const res = await unicEngineNative.readSystemClipboardAndCommit();
-    set({ pendingClipboardHint: null });
-    await get().refreshHistory();
+  readSystemClipboardAndCommit: async (explicit = true, expectedChangeCount?: number) => {
+    const hint = get().pendingClipboardHint;
+    const res = await unicEngineNative.readSystemClipboardAndCommit(explicit, expectedChangeCount);
+    if (hint && (expectedChangeCount === undefined || hint.changeCount === expectedChangeCount) &&
+        res.reason !== "read_unavailable" && get().pendingClipboardHint === hint) {
+      set({ pendingClipboardHint: null });
+    }
+    if (!res.skipped) await get().refreshHistory();
     return res;
   },
 

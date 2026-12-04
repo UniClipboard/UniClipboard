@@ -6,6 +6,9 @@ name: Live Engine first install
       platform: iOS
     commands:
       - launchApp:
+          appId: app.uniclipboard.e2e.clipboard
+      - assertVisible: Clipboard fixture ready
+      - launchApp:
           clearState: true
 - extendedWaitUntil:
     visible:

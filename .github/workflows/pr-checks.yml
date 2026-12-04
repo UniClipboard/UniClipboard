@@ -6,6 +6,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.golangci.yml'
+      - '.golangci-strict.yml'
       - '.golangci-lint-version'
       - 'Makefile'
       - 'engine/**'
@@ -32,6 +33,7 @@ on:
       - 'go.mod'
       - 'go.sum'
       - '.golangci.yml'
+      - '.golangci-strict.yml'
       - '.golangci-lint-version'
       - 'Makefile'
       - 'engine/**'
@@ -111,12 +113,17 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
       - uses: golangci/golangci-lint-action@v9
         with:
           version-file: .golangci-lint-version
+      - name: Strict Go best-practices lint (changed lines)
+        if: github.event_name == 'pull_request'
+        run: golangci-lint run -c .golangci-strict.yml --new-from-rev="origin/${{ github.base_ref }}" ./...
       - name: Check formatting
         run: golangci-lint fmt --diff --diff-colored=false
 

@@ -1,0 +1,24 @@
+# Managed by Lefthook (https://lefthook.dev).
+# Run `lefthook install` once per clone to activate hooks across all linked worktrees.
+
+pre-commit:
+  parallel: true
+  commands:
+    gofmt:
+      glob: "*.go"
+      exclude: "^internal/luavm/"
+      run: bash tools/hooks/pre-commit-gofmt.sh
+    golangci-lint-strict:
+      glob: "*.go"
+      exclude: "^internal/luavm/"
+      run: bash tools/hooks/pre-commit-lint.sh
+
+commit-msg:
+  commands:
+    conventional-commit:
+      run: bash tools/hooks/commit-msg.sh {1}
+
+pre-push:
+  commands:
+    verify-commits:
+      run: bash tools/hooks/pre-push.sh

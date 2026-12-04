@@ -4,7 +4,7 @@ set -euo pipefail
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
 
 check_commit() (
-    local commit=$1 snapshot pin version lint cache var
+    local commit=$1 snapshot
     snapshot=$(mktemp -d "${TMPDIR:-/tmp}/unic-pre-push.XXXXXX")
     trap 'git --git-dir="$common_dir" worktree remove --force "$snapshot"' EXIT
     git -c core.hooksPath=/dev/null worktree add --quiet --detach "$snapshot" "$commit"
@@ -18,22 +18,9 @@ check_commit() (
     printf 'pre-push: checking %s with docscheck\n' "$commit"
     go run ./tools/docscheck
 
-    pin=$(cat .golangci-lint-version)
-    version=${pin#v}
-    lint=golangci-lint
-    if ! "$lint" --version 2>/dev/null | grep -Fq "version $version "; then
-        cache="$common_dir/unic-tools/golangci-lint/$pin"
-        lint="$cache/golangci-lint$(go env GOEXE)"
-        if [[ ! -x "$lint" ]]; then
-            printf 'pre-push: installing golangci-lint %s\n' "$pin"
-            mkdir -p "$cache"
-            GOBIN="$cache" go install "github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$pin"
-        fi
-    fi
-
-    printf 'pre-push: checking %s with golangci-lint %s\n' "$commit" "$pin"
-    "$lint" run --allow-serial-runners ./...
-    "$lint" fmt --diff --diff-colored=false
+    printf 'pre-push: checking %s with golangci-lint\n' "$commit"
+    bash tools/hooks/golangci-lint.sh run --allow-serial-runners ./...
+    bash tools/hooks/golangci-lint.sh fmt --diff --diff-colored=false
 )
 
 # Each input line identifies a ref this push would update.

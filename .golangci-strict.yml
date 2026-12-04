@@ -1,0 +1,117 @@
+version: "2"
+
+# Strict Go best-practices configuration enforced on incremental changes
+# (pre-commit via lefthook with --new-from-rev=HEAD, and PR CI with --new-from-rev=origin/<base>).
+# Full-repo baseline remains in .golangci.yml.
+
+run:
+  timeout: 5m
+  modules-download-mode: readonly
+
+linters:
+  default: none
+  enable:
+    # Baseline correctness (matches .golangci.yml)
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - misspell
+    - nolintlint
+
+    # Dead code, redundancy & modern Go idioms
+    - unparam
+    - unconvert
+    - wastedassign
+    - modernize
+    - perfsprint
+
+    # Go best practices, error handling & resource safety
+    - revive
+    - gocritic
+    - errorlint
+    - nilerr
+    - bodyclose
+    - sqlclosecheck
+    - rowserrcheck
+
+    # Anti-bloat / complexity guardrails
+    - gocognit
+    - nestif
+
+  settings:
+    nolintlint:
+      allow-unused: false
+      require-explanation: true
+      require-specific: true
+
+    gocognit:
+      min-complexity: 30
+
+    nestif:
+      min-complexity: 6
+
+    gocritic:
+      enabled-tags:
+        - diagnostic
+        - style
+        - performance
+      disabled-checks:
+        - commentFormatting
+        - hugeParam
+        - ifElseChain
+        - rangeValCopy
+        - unnamedResult
+        - whyNoLint
+
+    revive:
+      rules:
+        - name: blank-imports
+        - name: context-as-argument
+        - name: context-keys-type
+        - name: dot-imports
+        - name: empty-block
+        - name: error-naming
+        - name: error-return
+        - name: error-strings
+        - name: errorf
+        - name: indent-error-flow
+        - name: range
+        - name: receiver-naming
+        - name: superfluous-else
+        - name: time-naming
+        - name: unnecessary-stmt
+        - name: unreachable-code
+        - name: var-declaration
+
+  exclusions:
+    # internal/luavm is a port of gopher-lua kept close to upstream; its style
+    # and unused code are not ours to clean up.
+    paths:
+      - internal/luavm
+    rules:
+      # Relax complexity and style rules in tests where table-driven helpers are common.
+      - path: _test\.go$
+        linters:
+          - gocognit
+          - nestif
+          - unparam
+          - perfsprint
+          - bodyclose
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  exclusions:
+    paths:
+      - internal/luavm
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/uniclipboard/unic/
+
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0

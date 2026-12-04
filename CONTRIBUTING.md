@@ -37,41 +37,33 @@ go run ./tools/docscheck
 Prefer end-to-end acceptance for behavior changes and retain a reproducible
 acceptance receipt. The [CLI case catalog](e2e/cli/CASES.md) documents existing
 coverage. Native visual acceptance is separate from build and process checks.
-Install the version in [.golangci-lint-version](.golangci-lint-version) for linting:
+Install the version in [.golangci-lint-version](.golangci-lint-version) for linting, and follow the [Go development guidelines](docs/guidelines/go-development.md):
 
 ```sh
 golangci-lint run ./...
 golangci-lint fmt --diff
 ```
 
-### Enable Git checks in worktrees
+### Enable Git checks with Lefthook
 
-Set the hooks path once per clone or bare repository. Linked worktrees share
-this setting and load the scripts from their own checkout.
+Git hooks are managed by [Lefthook](https://lefthook.dev) via [lefthook.yml](lefthook.yml)
+and scripts under `tools/hooks/`. Install Lefthook once, then activate hooks in
+your clone (linked worktrees share the installed hooks automatically):
 
 ```sh
-git config --local core.hooksPath .githooks
+git config --local --unset-all core.hooksPath 2>/dev/null || true
+lefthook install
 ```
 
-If you use custom hooks, call `.githooks/pre-commit`, `.githooks/pre-push`,
-and `.githooks/commit-msg` from the corresponding custom hooks. Pass the commit
-message file argument to `commit-msg`. Pass the `pre-push` input and arguments
-through. Remove any old call to `.githooks/post-commit` during migration.
-The hooks run in Bash. The formatting and lint hooks require the Go toolchain.
+The hooks run in Bash and require the Go toolchain:
 
-- The commit hook checks the staged content of changed Go files with `gofmt`.
-  A format error blocks the commit. Format the listed files and stage the
-  corrected changes before you commit again.
-- The push hook runs `go run ./tools/docscheck` before lint and formatting
-  checks. It checks each
-  distinct commit that will become a remote branch tip in a detached worktree
-  with access to its Git history. It uses the pinned linter and caches the
-  binary under the shared Git directory when needed. A failed check blocks
-  the push. The hook skips tag updates and branch deletions.
+- `pre-commit` runs two checks in parallel on staged Go files (excluding `internal/luavm/`):
+  - `gofmt` verifies staged formatting. Format the listed files and stage the changes before committing again.
+  - `golangci-lint-strict` runs the pinned `golangci-lint` with [.golangci-strict.yml](.golangci-strict.yml) and `--new-from-rev=HEAD` on the staged packages so new and modified code follows Go best practices immediately.
+- `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
+- `pre-push` runs `go run ./tools/docscheck`, full-repo `golangci-lint run ./...`, and `golangci-lint fmt --diff` in a detached worktree snapshot for each distinct branch tip being pushed. It caches the pinned linter binary under the shared Git directory when needed and skips tag updates and branch deletions.
 
-- The message hook rejects subjects that do not follow the format below.
-
-GitHub runs the same lint and formatting checks when you update a pull request.
+GitHub runs the same baseline lint, incremental strict lint, and formatting checks when you update a pull request.
 
 ## Submit a change
 

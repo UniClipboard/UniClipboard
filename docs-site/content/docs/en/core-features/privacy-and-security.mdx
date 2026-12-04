@@ -33,6 +33,8 @@ Open **Audit Log** from the desktop activity rail to inspect recorded clipboard 
 - **Explicit evidence boundaries**: Distinguishes local transport write (`local_written`), relay storage (`relay_stored`), and peer receipt confirmation (`remote_received`) so sending is never conflated with delivery.
 - **Retention and management**: Retained for 30 days by default (configurable to 7, 30, or 90 days) with a 512 MiB storage cap; exportable as JSONL or CSV from Desktop and clearable at any time (clearing leaves a single `audit.cleared` receipt).
 
+See [Local Audit Log](./audit-log) for the Desktop walkthrough and examples of transfer evidence.
+
 ## Telemetry & Diagnostics
 
 unic enables four diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% root sampling), and product analytics events.

@@ -112,7 +112,7 @@ type Engine struct {
 	lastApply     applyDone
 
 	processors      []*pipelineProcessor // private adapters, fixed before Start
-	actions         []*pipelineAction
+	actions         []*pipelineAction    // header guarded by mu; published elements are immutable
 	enrichers       []*pipelineEnricher
 	enrich          *enrichmentScheduler
 	relay           *relayCoordinator

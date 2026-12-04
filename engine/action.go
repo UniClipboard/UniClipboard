@@ -273,6 +273,9 @@ func (e *Engine) publishCue(historyID HistoryID, pc *processedContent) {
 	if onMatch == nil || pc.item.Origin.kind == "action" {
 		return
 	}
+	if enabled := e.opts.CueEnabled; enabled != nil && !enabled() {
+		return
+	}
 	var totalBytes int64
 	if pc.c != nil {
 		for _, p := range pc.c.parts {
@@ -335,10 +338,13 @@ func matchesCueMIME(formats, patterns []string) bool {
 // desc, plugin order asc, Key asc.
 func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 	e.mu.Lock()
+	actions := e.actions
+	e.mu.Unlock()
+
 	var matched []*pipelineAction
 	scanned := ""
 	scannedReady := false
-	for _, a := range e.actions {
+	for _, a := range actions {
 		if a.cue == nil {
 			continue
 		}
@@ -383,7 +389,6 @@ func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 		}
 		matched = append(matched, a)
 	}
-	e.mu.Unlock()
 	if len(matched) == 0 {
 		return nil
 	}

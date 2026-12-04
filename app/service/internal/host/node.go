@@ -163,6 +163,7 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		History: c.HistoryOptions(),
 		// History remembers files by path; they are never copied.
 		ResolveFileRef: resolveDesktopFile,
+		CueEnabled:     func() bool { return n.cfg.Current().Desktop.Cue.EnabledOrDefault() },
 		OnCueMatch:     n.onCueMatch,
 	}
 	if c.PluginEnabled(string(engine.BackendTailcat)) {

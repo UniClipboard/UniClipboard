@@ -81,9 +81,11 @@ type Options struct {
 	// PluginNotify shows a plugin's short message to the user. It must not
 	// block. Nil: messages are dropped.
 	PluginNotify func(plugin PluginID, message string)
-	// OnCueMatch is called when a persisted history commit matches one or more
-	// enabled Cue actions. It carries only action metadata (never content or
-	// URLs) and must not block. Nil: matches are ignored.
+	// CueEnabled controls automatic Cue matching and publication. It may be
+	// called concurrently and must return promptly. Nil permits matching.
+	CueEnabled func() bool
+	// OnCueMatch receives content-free match metadata after a history commit,
+	// even when no plugin action matches. It must not block. Nil skips matching.
 	OnCueMatch func(CueMatch)
 	// RelayAuth supplies dynamic X-Unic-Relay-Key credentials (e.g. Cloud-managed
 	// device credentials) for an active relay origin without persisting secrets

@@ -1,6 +1,6 @@
 ---
 title: Mobile (iOS & Android)
-description: Use UniClipboard on iPhone, iPad, and Android—iOS keyboard live sync and Share Sheet, Android background clipboard access methods, media sending, and migration.
+description: Use UniClipboard on iPhone, iPad, and Android—iOS keyboard live sync, Share Sheet, and Shortcuts, plus Android background clipboard access, media sending, and migration.
 ---
 
 The UniClipboard mobile app (iOS and Android) embeds the full sync engine with a local SQLite history database on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted links.
@@ -20,7 +20,7 @@ The [Plugin Marketplace](../plugins/marketplace) is currently available on Deskt
 
 ## iOS Highlights
 
-Because iOS restricts background execution and clipboard reads, UniClipboard provides three complementary ways to work smoothly:
+Because iOS restricts background execution and clipboard access, UniClipboard supports the following workflows:
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
@@ -58,6 +58,24 @@ Long-press the globe key in a supported text field and choose **Unic**. In the a
 Tap **Share** in any app and choose **Unic** to send text, links, images, or files directly to selected paired devices without copying first.
 
 - Unic appears in the Share Sheet automatically after installation. You can follow the guide in **Settings → Share** to pin Unic to Favorites at the front of the share row.
+
+### 4. Sync the Clipboard with Shortcuts
+
+Use a version that includes the target device fix, first included in iOS `v3.2.0-build.225` (Alpha). Open Unic, complete setup, and [pair the receiving device](./devices).
+
+**Set up the shortcut**
+
+1. Create a shortcut in Apple Shortcuts. Add the built-in **Get Clipboard** action.
+2. Add Unic’s **Sync to Unic** action immediately after it. Check that **Content** uses the clipboard output from the previous action.
+3. Select a paired device in **Target Device**. If you leave it empty, the action uses the selection in **Unic → Settings → Shortcuts → Default target device**. To send to all paired devices, select **All paired devices** there and leave **Target Device** empty in the action.
+
+**Verify receipt**
+
+1. Keep the receiving device online. On the sending device, copy a unique test string such as `Unic Shortcuts test 01`. Use a new number for each retry.
+2. Run the shortcut in Apple Shortcuts. If the system asks for access to the clipboard, allow it.
+3. Open UniClipboard history on the receiving device. A new entry with the exact test string confirms receipt. The **Synced** message on the sending device can appear once the send is queued. Use the receiving device’s history to confirm delivery.
+
+If you see **Target device is unavailable**, check the pairing and select the target again. The fixed version stops the send. If the test string still does not appear, check the device connection or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
 
 ## Android Highlights
 

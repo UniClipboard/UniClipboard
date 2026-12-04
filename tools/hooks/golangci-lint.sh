@@ -5,7 +5,8 @@ set -euo pipefail
 # then exec it with all arguments.
 
 common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-pin=$(cat .golangci-lint-version)
+root=$(git rev-parse --show-toplevel)
+pin=$(cat "$root/.golangci-lint-version")
 version=${pin#v}
 
 lint=golangci-lint

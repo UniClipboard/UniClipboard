@@ -72,6 +72,7 @@ type ApplyRequest struct {
 	ReceiptID        ReceiptID
 	ExpectedEpoch    string
 	ExpectedSequence uint64
+	Automatic        bool // enforce peer send ordering for this automatic write
 }
 
 // ApplyTicket entitles the host to write the content. LeaseID keeps it
@@ -140,6 +141,7 @@ type applyTicket struct {
 	rc                 *receipt
 	auditTraceID       string
 	auditAttemptID     string
+	automatic          bool
 	dirty              bool // a local change happened since BeginApply
 	dead               bool // suspended, stopped, or the abilities went away
 }
@@ -496,13 +498,17 @@ func (e *Engine) BeginApply(ctx context.Context, req ApplyRequest) (ApplyTicket,
 		unlock()
 		return ApplyTicket{}, newErr(CodeNotFound, "no such received content (it may have expired)")
 	}
+	if req.Automatic && e.autoApplySupersededLocked(rc, time.Now()) {
+		unlock()
+		return ApplyTicket{}, newErr(CodeConflict, "a newer send from this device takes precedence")
+	}
 	if !e.appliable(rc.c, e.policyLocked(rc.backend)) {
 		unlock()
 		return ApplyTicket{}, newErr(CodeUnsupported, "nothing in this content can be applied here")
 	}
 	kind := diagnosticKind(rc.c)
 	parentTrace := rc.traceCtx
-	t := &applyTicket{started: time.Now(), kind: kind, token: ApplyToken(e.newID()), receipt: rc.ReceiptID, content: rc.c.id, rc: rc}
+	t := &applyTicket{started: time.Now(), kind: kind, token: ApplyToken(e.newID()), receipt: rc.ReceiptID, content: rc.c.id, rc: rc, automatic: req.Automatic}
 	t.lease = e.newLease(rc.c)
 	e.auditBeginApply(t, rc.c)
 	rc.locked, rc.ApplyState = true, ApplyApplying
@@ -666,6 +672,12 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 		}
 		if observing {
 			e.obs.seq, e.obs.baseline, e.obs.last = r.Sequence, key, nil
+		}
+		if t.automatic && t.rc != nil && t.rc.PeerID != "" && t.rc.SendSeq > e.lastAutoAppliedSeq[t.rc.PeerID] {
+			if e.lastAutoAppliedSeq == nil {
+				e.lastAutoAppliedSeq = make(map[DeviceID]uint64)
+			}
+			e.lastAutoAppliedSeq[t.rc.PeerID] = t.rc.SendSeq
 		}
 		finish(ApplyApplied)
 		if t.history != "" {

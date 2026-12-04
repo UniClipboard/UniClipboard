@@ -84,6 +84,7 @@ type Service struct {
 	configFn   func() config.Desktop
 	onNavigate func(route string)
 	onError    func(error)
+	onEvent    func(api.Event)
 	cooldown   time.Duration
 	now        func() time.Time
 
@@ -98,6 +99,7 @@ type Options struct {
 	Config     func() config.Desktop
 	OnNavigate func(route string)
 	OnError    func(error)
+	OnEvent    func(api.Event)
 	Cooldown   time.Duration
 }
 
@@ -120,6 +122,7 @@ func New(opts Options) *Service {
 		configFn:   cfgFn,
 		onNavigate: opts.OnNavigate,
 		onError:    opts.OnError,
+		onEvent:    opts.OnEvent,
 		cooldown:   cooldown,
 		now:        time.Now,
 		routes:     make(map[string]string),
@@ -297,6 +300,9 @@ func (s *Service) Watch(ctx context.Context, client *api.Client, onPending func(
 	for ctx.Err() == nil {
 		syncPending()
 		_ = client.Events(ctx, func(ev api.Event) {
+			if s.onEvent != nil {
+				s.onEvent(ev)
+			}
 			switch ev.Kind {
 			case "pending":
 				pending := syncPending()

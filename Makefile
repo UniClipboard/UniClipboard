@@ -11,6 +11,10 @@ run-desktop:
 	go build -o dist/ ./app/service/cmd/unic ./app/service/cmd/unicd ./app/desktop/cmd/unic-desktop
 	@bash tools/dev/run-desktop.sh
 
+.PHONY: trigger-cue
+trigger-cue:
+	@bash tools/dev/trigger-cue.sh "$${CUE}"
+
 # Boot an iOS Simulator, build the current Go XCFramework + Expo iOS app,
 # install the freshly built .app onto the simulator, and launch it.
 run-ios:

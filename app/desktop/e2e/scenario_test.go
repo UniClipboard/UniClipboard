@@ -294,7 +294,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			}
 			var bar *desktopNode
 			for i := range nodes {
-				if nodes[i].Role == "toolbar" && nodes[i].Label == "全部" {
+				if nodes[i].Role == "toolbar" && (nodes[i].Label == "工具栏" || nodes[i].Label == "全部") {
 					bar = &nodes[i]
 					break
 				}
@@ -314,7 +314,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				if n.Role == "button" && n.Label == "收起搜索" {
 					takeover = true
 				}
-				if n.Label != "显示方式" && n.Label != "发送到设备" && n.Label != "切换收藏" && n.Label != "动作" && n.Label != "更多操作" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
+				if n.Label != "显示方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
 					continue
 				}
 				b := n.Bounds
@@ -357,12 +357,12 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			} else {
 				core := 0
 				for _, n := range controls {
-					if n.Label == "显示方式" || n.Label == "发送到设备" || n.Label == "切换收藏" || n.Label == "更多操作" || n.Role == "search" {
+					if n.Label == "显示方式" || n.Role == "search" {
 						core++
 					}
 				}
-				if core != 5 {
-					return fmt.Errorf("toolbar controls=%d, want 5", core)
+				if core != 2 {
+					return fmt.Errorf("toolbar controls=%d, want 2", core)
 				}
 			}
 			data, err := json.MarshalIndent(nodes, "", "  ")
@@ -1059,7 +1059,7 @@ func (s *desktopScenario) stopApp() error {
 		}
 		var cleanupErr error
 		var observed []observedRole
-		for _, role := range []string{"gui", "quick-panel", "tray"} {
+		for _, role := range []string{"gui", "quick-panel", "helper"} {
 			raw, err := s.roleCommand(role, "probe")
 			if err != nil {
 				continue
@@ -1120,7 +1120,7 @@ func (s *desktopScenario) stopApp() error {
 		wait func(context.Context) error
 	}
 	var observed []observedRole
-	for _, role := range []string{"gui", "quick-panel", "tray"} {
+	for _, role := range []string{"gui", "quick-panel", "helper"} {
 		raw, err := s.roleCommand(role, "probe")
 		if err != nil {
 			continue
@@ -1142,8 +1142,8 @@ func (s *desktopScenario) stopApp() error {
 	// App-scoped Quit crosses the actual view shortcut without physical input.
 	_ = s.callAt(context.Background(), filepath.Join(s.home, "automation.sock"), "input", map[string]any{"window": s.mainWindow, "events": []any{map[string]any{"type": "key", "key": "CmdOrCtrl+Q"}}}, nil)
 	// The GUI may already have exited through its window close action. Close the
-	// persistent tray explicitly so its adapter and owned service also retire.
-	_, _ = s.roleCommand("tray", "quit")
+	// persistent helper explicitly so its adapter and owned service also retire.
+	_, _ = s.roleCommand("helper", "quit")
 	select {
 	case err := <-s.appDone:
 		if err != nil {

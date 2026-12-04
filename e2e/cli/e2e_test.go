@@ -135,13 +135,14 @@ func (l *lockedBuffer) Bytes() []byte {
 func (l *lockedBuffer) String() string { return string(l.Bytes()) }
 
 type node struct {
-	name        string
-	initialized bool
-	home        string
-	sock        string
-	cmd         *exec.Cmd
-	done        chan struct{}
-	rv          string
+	name            string
+	initialized     bool
+	nativeClipboard bool
+	home            string
+	sock            string
+	cmd             *exec.Cmd
+	done            chan struct{}
+	rv              string
 }
 
 func (n *node) env() []string {
@@ -149,8 +150,12 @@ func (n *node) env() []string {
 	if rv == "" {
 		rv = "http://127.0.0.1:1" // unreachable: codes are unavailable unless a script starts a service
 	}
+	boardDir := filepath.Join(n.home, "board")
+	if n.nativeClipboard {
+		boardDir = ""
+	}
 	return append(os.Environ(), "UNIC_HOME="+n.home, "UNIC_SOCK="+n.sock,
-		"UNIC_MOCK_CLIPBOARD_DIR="+filepath.Join(n.home, "board"), "UNIC_RENDEZVOUS_URL="+rv)
+		"UNIC_MOCK_CLIPBOARD_DIR="+boardDir, "UNIC_RENDEZVOUS_URL="+rv)
 }
 
 func setup(env *testscript.Env) error {
@@ -296,7 +301,8 @@ func cmdNodeStart(ts *testscript.TestScript, neg bool, args []string) {
 	st.mu.Lock()
 	n := st.nodes[args[0]]
 	if n == nil {
-		n = &node{name: args[0], home: filepath.Join(st.work, args[0]), rv: st.rv}
+		nativeNode, _ := ts.Value("nativeClipboardNode").(string)
+		n = &node{name: args[0], home: filepath.Join(st.work, args[0]), rv: st.rv, nativeClipboard: args[0] == nativeNode}
 		n.sock = filepath.Join(st.work, "."+args[0]+".sock")
 		st.nodes[args[0]] = n
 	}

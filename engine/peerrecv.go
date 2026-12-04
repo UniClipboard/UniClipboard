@@ -97,6 +97,7 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 	}
 	adm, ok := b.e.admitReceive(receiveRequest{
 		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
+		sendSeq: uint64(o.Clip.SendSeq), sendIntent: o.Clip.SendIntent,
 		sourceApplication: o.Clip.SourceApplication, traceParent: o.Clip.TraceParent, backend: b.id, source: DeviceID(peer), origin: o.Clip.Origin,
 		transfer: o.Clip.WireID, view: o.Clip.Hash, total: total, parts: parts,
 	})

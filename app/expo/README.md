@@ -13,7 +13,7 @@ which files were adapted during migration.
 - Original history cards, list/compact layouts, search, filters, multi-selection,
   context menus, word selection, phone detail pages and tablet workspace.
 - Original theme, translations, onboarding artwork and platform UI components.
-- In-process Go Engine integration via `modules/unic-engine` (wrapping
+- Go Engine integration via `modules/unic-engine` (wrapping
   `bindings/mobile` as `UnicCore.xcframework` on iOS and `unic-engine.aar` on
   Android) and `src/engine/`, including native iOS/Android first-install and
   offline v1 migration setup (`src/screens/setup/`), SQLite-backed history,
@@ -61,6 +61,16 @@ The source's pinned `react-native-screens` search-tab and animation patches rema
 mandatory. `npm ci` applies them and fails on a dependency mismatch. The two
 Xcode 27 plugins retain the source's Scene lifecycle and Pod deployment-target
 adaptation. `expo-system-ui` enables Android theme handling.
+
+## Android process ownership
+
+The private `:sync` process hosts the Go Engine, the optional foreground
+service, boot recovery, and background clipboard access. The Expo process
+binds to the Engine through an app-private Binder interface. With the
+foreground sync service running, stopping the Activity releases the Expo
+surface and React instance. When the Activity stays stopped and the UI has
+no pending work, the UI process exits. Reopening the app binds to the running
+Engine and loads its history and transfer state.
 
 ## Live settings and media
 

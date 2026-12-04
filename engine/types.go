@@ -327,7 +327,7 @@ const (
 	TargetSent        TargetState = "sent"      // reached delivery stage indicated by ReceiptStage
 	TargetDiscarded   TargetState = "discarded" // remote peer cleanly received and discarded under its policy/dedup
 	TargetFailed      TargetState = "failed"
-	TargetSuperseded  TargetState = "superseded"  // a newer submission replaced it before it started
+	TargetSuperseded  TargetState = "superseded"  // another submission took priority
 	TargetInterrupted TargetState = "interrupted" // in-flight when the instance stopped; never resumed
 )
 
@@ -473,6 +473,14 @@ const (
 	ApplyDeferred  ApplyState = "deferred"
 )
 
+// DeliveryMode describes how the receiver first admitted a delivery.
+type DeliveryMode string
+
+const (
+	DeliveryLive    DeliveryMode = "live"
+	DeliveryCatchup DeliveryMode = "catchup"
+)
+
 // ReceivedContent is content that arrived from a paired device. It is listed
 // for a limited time and count; it is not a history and does not survive a
 // restart. Read it through RetainContent and ReadContent.
@@ -483,11 +491,16 @@ type ReceivedContent struct {
 	// ChannelID is set instead of PeerID when the content came from an
 	// external channel; AutoApply then says the host should write it to the
 	// clipboard right away (the channel's setting when it arrived).
-	ChannelID    string     `json:"channel_id,omitempty"`
-	AutoApply    bool       `json:"auto_apply,omitempty"`
-	ReceivedAtMs int64      `json:"received_at_ms"`
-	ExpiresAtMs  int64      `json:"expires_at_ms"`
-	ApplyState   ApplyState `json:"apply_state"`
+	ChannelID    string       `json:"channel_id,omitempty"`
+	AutoApply    bool         `json:"auto_apply,omitempty"`
+	ReceivedAtMs int64        `json:"received_at_ms"`
+	ExpiresAtMs  int64        `json:"expires_at_ms"`
+	ApplyState   ApplyState   `json:"apply_state"`
+	DeliveryMode DeliveryMode `json:"delivery_mode"`
+	SendSeq      uint64       `json:"send_seq,omitempty"` // zero for unsequenced peers
+	SendIntent   string       `json:"send_intent,omitempty"`
+	// AutoApplySuperseded blocks automatic writes while keeping manual use available.
+	AutoApplySuperseded bool `json:"auto_apply_superseded,omitempty"`
 	// HistoryID links the persisted record; empty when persist was off. The
 	// record may be gone already, so GetItem can return not_found.
 	HistoryID HistoryID `json:"history_id,omitempty"`

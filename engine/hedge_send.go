@@ -13,12 +13,12 @@ import (
 )
 
 const (
-	hedgeLead       = 350 * time.Millisecond
-	hedgeSilence    = 450 * time.Millisecond
-	hedgeReserve    = 3 * time.Second
-	hedgeDeadline   = 12 * time.Second
-	maxHedgeSends   = 4
-	maxHedgeQueries = 6
+	hedgeLead           = 350 * time.Millisecond
+	hedgeSilence        = 450 * time.Millisecond
+	hedgeReserve        = 3 * time.Second
+	hedgeDeadline       = 12 * time.Second
+	maxOnlineRelaySends = 4
+	maxHedgeQueries     = 6
 )
 
 type hedgeBridge interface {
@@ -84,23 +84,23 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	}
 }
 
-func (e *Engine) startHedge(c *contentObj) bool {
+func (e *Engine) startOnlineRelaySend(c *contentObj) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.hedgeActive >= maxHedgeSends {
+	if e.onlineRelaySends >= maxOnlineRelaySends {
 		return false
 	}
-	e.hedgeActive++
+	e.onlineRelaySends++
 	e.cs.mu.Lock()
 	c.refs++
 	e.cs.mu.Unlock()
 	return true
 }
 
-func (e *Engine) finishHedge(c *contentObj) {
+func (e *Engine) finishOnlineRelaySend(c *contentObj) {
 	e.cs.unref(c)
 	e.mu.Lock()
-	e.hedgeActive--
+	e.onlineRelaySends--
 	e.mu.Unlock()
 }
 
@@ -121,10 +121,10 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 	rv.devices = []DeviceID{DeviceID(initial.peerID)}
 	rv.filtered = nil
 	plans, _ := b.planRelayFallbacks(rv, nil)
-	if len(plans) != 1 || plans[0].view.set.hash != v.set.hash || !e.startHedge(v.set.c) {
+	if len(plans) != 1 || plans[0].view.set.hash != v.set.hash || !e.startOnlineRelaySend(v.set.c) {
 		return "", "", false
 	}
-	defer e.finishHedge(v.set.c)
+	defer e.finishOnlineRelaySend(v.set.c)
 	plan := plans[0]
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
@@ -149,7 +149,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 	pDone := make(chan hedgeP2PResult, 1)
 	rDone := make(chan bool, 1)
 	var workers sync.WaitGroup
-	var keepStored bool
+	var keepStored, preservePossibleCommit bool
 	defer func() { stop(); close(terminal); workers.Wait() }()
 	workers.Go(func() {
 		src := &peerSendSource{b: b, v: v, conn: initial.conn, token: initial.token, h: h, key: k, totalBytes: v.set.total, partCount: len(v.set.parts)}
@@ -168,14 +168,21 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 			plan.reservationCleanup = func(fn func()) { cleanup = fn }
 			res, err := b.sendViaRelay(ctx, plan, h, queued)
 
-			rDone <- err == nil && res.receiptStage == ReceiptStageRelayStored
+			confirmedStored := err == nil && res.receiptStage == ReceiptStageRelayStored
+			rDone <- confirmedStored
 			<-terminal
-			if cleanup != nil && (!keepStored || err != nil) {
+			if cleanup != nil && (!keepStored || err != nil) &&
+				(!preservePossibleCommit || (!confirmedStored && !res.possibleCommit)) {
 				cleanup()
 			}
 		})
 	}
 	report := func(state TargetState, receipt ReceiptStage, route TransportRoute, err error) (DiagnosticResult, Code, bool) {
+		if state == TargetFailed && context.Cause(parent) == errPeerSendSuperseded {
+			preservePossibleCommit = true
+			h.Report(k, TargetSuperseded, nil)
+			return "superseded", "", true
+		}
 		if route != "" {
 			h.ReportRoute(k, route)
 		}
@@ -202,10 +209,32 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 	var nextQuery time.Time
 	backoff := 200 * time.Millisecond
 	queryCount := 0
-	pFinished := false
+	pFinished, rFinished := false, false
 	for {
 		select {
 		case <-ctx.Done():
+			if context.Cause(parent) == errPeerSendSuperseded {
+				// Both workers observe ctx and publish their results before cleanup.
+				if !pFinished {
+					result := <-pDone
+					if result.err == nil && b.hedgeAuthorized(initial) {
+						switch result.stage {
+						case rpc.ReceiptRemoteReceived:
+							return report(TargetSent, ReceiptStageRemoteReceived, RouteP2P, nil)
+						case rpc.ReceiptRemoteDiscarded:
+							return report(TargetDiscarded, ReceiptStageRemoteDiscarded, RouteP2P, nil)
+						}
+					}
+				}
+				if started && !rFinished {
+					stored = <-rDone
+				}
+				if stored && b.peerDeliveryAuthorized(initial) {
+					keepStored = true
+					return report(TargetSent, ReceiptStageRelayStored, RouteRelay, nil)
+				}
+				return report(TargetFailed, "", "", ctx.Err())
+			}
 			if !started {
 				return report(TargetFailed, "", "", ctx.Err())
 			}
@@ -213,7 +242,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 			case stored = <-rDone:
 			default:
 			}
-			if stored && parent.Err() == nil && b.hedgePeerStillAuthorized(initial) {
+			if stored && parent.Err() == nil && b.peerDeliveryAuthorized(initial) {
 				keepStored = true
 				return report(TargetSent, ReceiptStageRelayStored, RouteRelay, nil)
 			}
@@ -222,7 +251,8 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 			startRelay()
 		case result := <-pDone:
 			pFinished = true
-			if result.err == nil && ctx.Err() == nil && b.hedgeAuthorized(initial) {
+			superseded := context.Cause(parent) == errPeerSendSuperseded
+			if result.err == nil && (ctx.Err() == nil || superseded) && b.hedgeAuthorized(initial) {
 				switch result.stage {
 				case rpc.ReceiptRemoteReceived:
 					return report(TargetSent, ReceiptStageRemoteReceived, RouteP2P, nil)
@@ -230,13 +260,17 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 					return report(TargetDiscarded, ReceiptStageRemoteDiscarded, RouteP2P, nil)
 				}
 			}
-			if result.err != nil && !recoverableHedgeError(result.err) {
+			if superseded {
+				continue
+			}
+			if result.err != nil && !recoverablePeerSendError(result.err) {
 				return report(TargetFailed, "", "", result.err)
 			}
 			startRelay()
 		case stored = <-rDone:
+			rFinished = true
 		case now := <-poll.C:
-			if !b.hedgePeerStillAuthorized(initial) {
+			if !b.peerDeliveryAuthorized(initial) {
 				return report(TargetFailed, "", "", newErr(CodePermissionDenied, "peer binding no longer allows this transfer"))
 			}
 			if !b.hedgeAuthorized(active) {
@@ -295,7 +329,7 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 	}
 }
 
-func (b *peerProcBackend) hedgePeerStillAuthorized(s session) bool {
+func (b *peerProcBackend) peerDeliveryAuthorized(s session) bool {
 	rev, ok := b.trustRevision(s.peerID)
 	b.e.mu.Lock()
 	enabled := b.e.life == LifecycleRunning && b.e.runtime == RuntimeActive && b.e.settings.Value.Sync.Enabled
@@ -303,7 +337,7 @@ func (b *peerProcBackend) hedgePeerStillAuthorized(s session) bool {
 	return enabled && ok && rev == s.trustRev && b.syncEnabled(s.peerID)
 }
 
-func recoverableHedgeError(err error) bool {
+func recoverablePeerSendError(err error) bool {
 	return isRPCCode(err, rpc.CodeUnavailable) || isRPCCode(err, rpc.CodeTimeout) ||
 		isRPCCode(err, rpc.CodeNotFound) || isRPCCode(err, rpc.CodeConflict) || errors.Is(err, peerbackend.ErrSessionClosed)
 }

@@ -88,7 +88,7 @@ the Engine collector bypassed. It submits synthetic clipboard content to the
 real local service and records commit latency, process resources, audit query
 latency, and audit storage. Run it separately from the Desktop scenarios.
 
-See the [Audit Log benchmark receipt](../exec/0045-audit-resource-benchmark.md)
+See the [Audit Log benchmark receipt](../exec/0047-audit-resource-benchmark.md)
 for commands, results, and measurement limits.
 
 ## 不变量

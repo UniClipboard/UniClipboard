@@ -1,0 +1,879 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>方案 B · 标签切换 + 搜索筛选边栏（Tabbed & Filterable Side）— UniClipboard 设备管理</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root {
+  --bg-outer: #e9eaee;
+  --bg-window: #ffffff;
+  --bg-rail: #f7f7f9;
+  --bg-side: #fbfbfc;
+  --bg-canvas: #f5f5f7;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-hover: #f0f1f4;
+  --bg-active: #eef4ff;
+  --bg-inset: #efeff3;
+  --sep: #e6e6eb;
+  --card-border: #e5e5ea;
+  --text-primary: #111114;
+  --text-secondary: #686870;
+  --text-tertiary: #9898a2;
+  --accent: #1d6bf3;
+  --accent-hover: #1559d6;
+  --accent-soft: #eaf2ff;
+  --accent-border: #bfd7ff;
+  --green-bg: #e9f8d2;
+  --green-fg: #345c00;
+  --green-dot: #5ea500;
+  --amber-bg: #fef3c7;
+  --amber-fg: #92400e;
+  --amber-dot: #d97706;
+  --amber-border: #fde68a;
+  --amber-soft: #fffbeb;
+  --red-bg: #ffe4e6;
+  --red-fg: #c41022;
+  --red-border: #fecdd3;
+  --cat-bg: #f6f2ec;
+  --cat-border: rgba(160, 128, 90, 0.22);
+  --shadow-win: 0 22px 60px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+[data-theme="dark"] {
+  --bg-outer: #09090b;
+  --bg-window: #18181b;
+  --bg-rail: #141417;
+  --bg-side: #1a1a1e;
+  --bg-canvas: #131316;
+  --bg-card: #202025;
+  --bg-card-subtle: #1c1c21;
+  --bg-hover: #27272d;
+  --bg-active: rgba(59, 130, 246, 0.16);
+  --bg-inset: #131317;
+  --sep: #2a2a30;
+  --card-border: rgba(255, 255, 255, 0.085);
+  --text-primary: #f4f4f6;
+  --text-secondary: #9d9da6;
+  --text-tertiary: #6a6a73;
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.38);
+  --green-bg: rgba(74, 140, 20, 0.26);
+  --green-fg: #b8ee62;
+  --green-dot: #a3e635;
+  --amber-bg: rgba(245, 158, 11, 0.22);
+  --amber-fg: #fcd34d;
+  --amber-dot: #f59e0b;
+  --amber-border: rgba(245, 158, 11, 0.32);
+  --amber-soft: rgba(245, 158, 11, 0.10);
+  --red-bg: rgba(239, 68, 68, 0.18);
+  --red-fg: #fca5a5;
+  --red-border: rgba(239, 68, 68, 0.30);
+  --cat-bg: #27231e;
+  --cat-border: rgba(232, 164, 92, 0.20);
+  --shadow-win: 0 28px 80px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-card: none;
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--bg-outer);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 18px 20px;
+  gap: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; }
+
+.proto-bar {
+  width: 100%;
+  max-width: 1200px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card);
+}
+.proto-title { display: flex; align-items: center; gap: 10px; }
+.proto-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.proto-desc { color: var(--text-secondary); font-size: 12px; }
+.proto-actions { display: flex; align-items: center; gap: 8px; }
+.proto-btn {
+  padding: 5px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--card-border);
+}
+.proto-btn:hover { background: var(--bg-hover); }
+.proto-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+.app-window {
+  width: 100%;
+  max-width: 1200px;
+  flex: 1;
+  min-height: 680px;
+  max-height: 820px;
+  background: var(--bg-window);
+  border-radius: 14px;
+  box-shadow: var(--shadow-win);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.titlebar {
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 10px; }
+.page-title { font-size: 15px; font-weight: 600; }
+.page-meta { font-size: 12px; color: var(--text-secondary); }
+.win-icon-btn { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; color: var(--text-secondary); }
+.win-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-ghost { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: 12.5px; font-weight: 500; }
+.btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-primary { height: 32px; padding: 0 14px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 500; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-secondary { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; background: var(--bg-card); border: 1px solid var(--card-border); font-size: 12.5px; font-weight: 500; }
+.btn-secondary:hover { background: var(--bg-hover); }
+.btn-danger { height: 32px; padding: 0 12px; border-radius: 8px; display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--red-border); color: var(--red-fg); font-size: 12.5px; font-weight: 500; }
+.btn-danger:hover { background: var(--red-bg); }
+.win-controls { display: flex; gap: 4px; margin-left: 8px; color: var(--text-secondary); }
+.win-ctrl { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; }
+.win-ctrl:hover { background: var(--bg-hover); }
+
+.app-body { flex: 1; display: flex; min-height: 0; }
+
+.nav-rail {
+  width: 60px;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--sep);
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.rail-group { display: flex; flex-direction: column; gap: 6px; width: 100%; align-items: center; }
+.rail-item {
+  width: 46px; height: 46px; border-radius: 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: var(--text-secondary); font-size: 10.5px; font-weight: 500; position: relative;
+}
+.rail-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.rail-item.active { background: var(--accent-soft); color: var(--accent); }
+.rail-item.active::before {
+  content: ""; position: absolute; left: -6px; top: 11px; bottom: 11px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+}
+
+/* Col 2: Tabbed & Filterable Side */
+.side-panel {
+  width: 288px;
+  background: var(--bg-side);
+  border-right: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 0;
+}
+.side-top {
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.side-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--bg-inset);
+  gap: 3px;
+}
+.side-tab {
+  height: 30px;
+  border-radius: 7.5px;
+  font-size: 12.5px;
+  font-weight: 550;
+  color: var(--text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background 0.15s, color 0.15s;
+}
+.side-tab.active {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.08);
+}
+.tab-badge {
+  padding: 0 6px;
+  height: 17px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 650;
+  display: inline-flex;
+  align-items: center;
+  background: var(--bg-hover);
+  color: var(--text-secondary);
+}
+.tab-badge.amber {
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+}
+
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-box svg {
+  position: absolute;
+  left: 10px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.search-input {
+  width: 100%;
+  height: 32px;
+  padding: 0 10px 0 30px;
+  border-radius: 8px;
+  border: 1px solid var(--card-border);
+  background: var(--bg-card);
+  font-size: 12.5px;
+  outline: none;
+}
+.search-input:focus { border-color: var(--accent); }
+
+.filter-pills {
+  display: flex;
+  gap: 5px;
+}
+.filter-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+}
+.filter-pill:hover { background: var(--bg-hover); }
+.filter-pill.active {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+.side-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.side-group-label {
+  padding: 0 8px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  display: flex;
+  justify-content: space-between;
+}
+.side-row {
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  margin-bottom: 2px;
+}
+.side-row:hover { background: var(--bg-hover); }
+.side-row.active { background: var(--bg-active); border-color: var(--accent-border); }
+.side-row-info { flex: 1; min-width: 0; }
+.side-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.side-row-name { font-size: 13px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.side-row-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dot-green { background: var(--green-dot); }
+.dot-gray { background: var(--text-tertiary); }
+.dot-amber { background: var(--amber-dot); }
+
+.cat-avatar {
+  width: 34px; height: 34px; border-radius: 9px;
+  background: var(--cat-bg); border: 1px solid var(--cat-border);
+  display: grid; place-items: center; flex-shrink: 0;
+}
+.cat-avatar.lg { width: 52px; height: 52px; border-radius: 13px; }
+.wx-avatar {
+  width: 34px; height: 34px; border-radius: 9px; background: #10b981; color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 14px; flex-shrink: 0;
+}
+.wx-avatar.lg { width: 52px; height: 52px; border-radius: 13px; font-size: 20px; }
+.mini-tag { font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 5px; background: var(--green-bg); color: var(--green-fg); }
+.mini-tag.amber { background: var(--amber-bg); color: var(--amber-fg); }
+.mini-tag.neutral { background: var(--bg-inset); color: var(--text-secondary); }
+
+.side-footer {
+  padding: 10px 12px;
+  border-top: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ch-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+.ch-item { display: inline-flex; align-items: center; gap: 4px; color: var(--text-primary); font-weight: 500; }
+
+/* Main Detail Area */
+.main-pane {
+  flex: 1;
+  background: var(--bg-canvas);
+  overflow-y: auto;
+  padding: 22px 28px 32px;
+}
+.detail-container { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+}
+.hero-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hero-left { display: flex; align-items: center; gap: 14px; }
+.hero-name { font-size: 18px; font-weight: 650; }
+.hero-meta-row { display: flex; gap: 8px; margin-top: 6px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 5px; padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600; }
+.pill-green { background: var(--green-bg); color: var(--green-fg); }
+.pill-amber { background: var(--amber-bg); color: var(--amber-fg); }
+.pill-neutral { background: var(--bg-inset); color: var(--text-secondary); }
+.spec-chip { padding: 3px 8px; border-radius: 7px; background: var(--bg-card-subtle); border: 1px solid var(--card-border); font-size: 11.5px; color: var(--text-secondary); }
+.spec-chip strong { color: var(--text-primary); }
+.section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.section-title { font-size: 13.5px; font-weight: 650; }
+.section-hint { font-size: 12px; color: var(--text-secondary); }
+.sub-card { padding: 14px 16px; border-radius: 11px; background: var(--bg-card-subtle); border: 1px solid var(--card-border); display: flex; flex-direction: column; gap: 12px; }
+.setting-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-top: 10px; border-top: 1px solid var(--sep); }
+.seg { display: inline-flex; padding: 3px; border-radius: 9px; background: var(--bg-inset); gap: 2px; }
+.seg-btn { padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.seg-btn.active { background: var(--bg-card); color: var(--text-primary); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+.switch { width: 36px; height: 20px; border-radius: 999px; background: var(--sep); position: relative; transition: background 0.18s; }
+.switch::after { content: ""; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform 0.18s; }
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(16px); }
+.fp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.fp-cell { padding: 8px; border-radius: 8px; background: var(--bg-card-subtle); border: 1px solid var(--card-border); text-align: center; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; font-weight: 600; }
+.id-box { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 10px; background: var(--bg-card-subtle); border: 1px solid var(--card-border); font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
+.empty-side { padding: 32px 14px; text-align: center; color: var(--text-secondary); font-size: 12px; }
+.toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%) translateY(20px); padding: 8px 14px; border-radius: 10px; background: #18181b; color: #fff; font-size: 12.5px; opacity: 0; pointer-events: none; transition: opacity 0.2s, transform 0.2s; }
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-title">
+    <span class="proto-badge">方案 B · 标签切换 + 筛选边栏</span>
+    <strong>Tabbed &amp; Filterable Side</strong>
+    <span class="proto-desc">Side 顶部用「设备 / 待审核」分段切换严格隔离信任域与审核流，支持搜索与在线筛选，适合多设备用户</span>
+  </div>
+  <div class="proto-actions">
+    <button class="proto-btn" id="togglePendingBtn">模拟待批准：2 条</button>
+    <button class="proto-btn" id="toggleThemeBtn">切换深色模式</button>
+  </div>
+</div>
+
+<div class="app-window">
+  <header class="titlebar">
+    <div class="titlebar-left">
+      <button class="win-icon-btn">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="6" y1="2.5" x2="6" y2="13.5"/></svg>
+      </button>
+      <span class="page-title">设备管理</span>
+      <span class="page-meta">2 台在线 · 共 3 台</span>
+    </div>
+    <div class="titlebar-right">
+      <button class="btn-ghost" onclick="showToast('已刷新设备与渠道状态')">刷新状态</button>
+      <button class="btn-primary" onclick="showToast('打开添加设备弹窗')">+ 添加设备</button>
+      <div class="win-controls">
+        <span class="win-ctrl">−</span><span class="win-ctrl">□</span><span class="win-ctrl">×</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <aside class="nav-rail">
+      <div class="rail-group">
+        <button class="rail-item" onclick="showToast('切换至：历史')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/></svg>
+          <span>历史</span>
+        </button>
+        <button class="rail-item active">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="8.5" height="7" rx="1.4"/><rect x="9.5" y="6.5" width="4.5" height="6.5" rx="1.2"/></svg>
+          <span>设备</span>
+        </button>
+        <button class="rail-item" onclick="showToast('切换至：插件')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6.5 2.5h3v2.2h2.8v3h-2.2a1.4 1.4 0 1 0 0 2.8h2.2v3H9.5v-2.2a1.4 1.4 0 1 0-2.8 0v2.2H3.5v-3h2.2a1.4 1.4 0 1 0 0-2.8H3.5v-3h3V2.5z"/></svg>
+          <span>插件</span>
+        </button>
+      </div>
+      <div class="rail-group">
+        <button class="rail-item" onclick="showToast('切换至：设置')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3"/></svg>
+          <span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Col 2: Tabbed Side -->
+    <aside class="side-panel">
+      <div class="side-top">
+        <div class="side-tabs">
+          <button class="side-tab" id="tabDevices" onclick="switchTab('devices')">
+            设备 <span class="tab-badge" id="devCountBadge">4</span>
+          </button>
+          <button class="side-tab" id="tabReview" onclick="switchTab('review')">
+            待审核 <span class="tab-badge amber" id="reviewCountBadge">4</span>
+          </button>
+        </div>
+        <div class="search-box" id="searchWrap">
+          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.8"/><path d="M10.8 10.8L14 14"/></svg>
+          <input class="search-input" id="searchInput" placeholder="搜索设备或外部渠道..." oninput="state.query=this.value;renderSide();">
+        </div>
+        <div class="filter-pills" id="filterPills">
+          <button class="filter-pill active" onclick="setFilter('all')">全部</button>
+          <button class="filter-pill" onclick="setFilter('online')">仅在线</button>
+          <button class="filter-pill" onclick="setFilter('external')">外部渠道</button>
+        </div>
+      </div>
+
+      <div class="side-scroll" id="sideList"></div>
+
+      <div class="side-footer">
+        <div class="ch-strip">
+          <span class="ch-item"><span class="status-dot dot-green"></span>Tailcat</span>
+          <span class="ch-item"><span class="status-dot dot-green"></span>wxime</span>
+        </div>
+        <button class="proto-btn" style="padding:3px 8px;font-size:11.5px;" onclick="showToast('打开同步渠道管理面板')">渠道管理</button>
+      </div>
+    </aside>
+
+    <main class="main-pane">
+      <div class="detail-container" id="detailPane"></div>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  tab: 'devices', // 'devices' | 'review'
+  filter: 'all',
+  query: '',
+  selectedType: 'device',
+  selectedId: 'local',
+  showPending: true,
+  devices: [
+    { id: 'local', name: 'LNG-8XN9C54', isLocal: true, os: 'Windows', kind: '电脑', online: true, status: '本机', catSeed: 'win', deviceId: 'cqpa4oiprnl55b2cvbspdwth3m' },
+    { id: 'mac-mini', name: 'Mac-mini.local', isLocal: false, os: 'macOS', kind: '电脑', online: true, status: '在线 · 直连', lastSeen: '10 分钟前', catSeed: 'mac', direction: 'both', enabled: true, fingerprint: ['4F9A','82C1','D03E','7B44','91AC','2E5F','C810','6D2B'] },
+    { id: 'iphone', name: 'iPhone', isLocal: false, os: 'iOS', kind: '手机', online: true, status: '在线 · 中继', lastSeen: '7 分钟前', catSeed: 'ios', direction: 'both', enabled: true, fingerprint: ['8A12','E4C9','33B0','F721','19D4','5C8E','A03B','44F2'] }
+  ],
+  externals: [
+    { id: 'wetype', name: 'WeType', provider: 'unic.wxime', enabled: true, autoWrite: true }
+  ],
+  pendings: [
+    { id: 'p1', name: 'iPad-Pro', os: 'iPadOS', channel: 'Tailcat 同步', time: '刚刚', catSeed: 'ipad', fingerprint: ['C21F','90AB','4E77','1B3D','88E2','501C','A94F','72D0'] },
+    { id: 'p2', name: 'Office-MacBook', os: 'macOS', channel: 'Tailcat 同步', time: '3 分钟前', catSeed: 'mbp', fingerprint: ['77B1','0F4A','E291','5C68','D43A','118E','6B20','9F55'] }
+  ],
+  candidates: [
+    { id: 'markea46', name: 'MARKEA46', os: 'Windows', introducedBy: 'Mac-mini.local', channel: 'Tailcat 同步' },
+    { id: 'work-linux', name: 'Work-Linux', os: 'Linux', introducedBy: 'Mac-mini.local', channel: 'Tailcat 同步' }
+  ]
+};
+
+function catSvg(seed, size = 24) {
+  const palettes = {
+    win: { fur: '#3f3f46', ear: '#f472b6', acc: '#3b82f6' },
+    mac: { fur: '#52525b', ear: '#fb923c', acc: '#10b981' },
+    ios: { fur: '#71717a', ear: '#a78bfa', acc: '#6366f1' },
+    ipad: { fur: '#475569', ear: '#38bdf8', acc: '#f59e0b' },
+    mbp: { fur: '#374151', ear: '#fb7185', acc: '#8b5cf6' }
+  };
+  const p = palettes[seed] || palettes.win;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" shape-rendering="crispEdges">
+    <rect x="3" y="2" width="2" height="3" fill="${p.fur}"/><rect x="11" y="2" width="2" height="3" fill="${p.fur}"/>
+    <rect x="4" y="3" width="1" height="2" fill="${p.ear}"/><rect x="11" y="3" width="1" height="2" fill="${p.ear}"/>
+    <rect x="3" y="5" width="10" height="7" fill="${p.fur}"/><rect x="4" y="6" width="8" height="5" fill="#e4e4e7"/>
+    <rect x="5" y="7" width="2" height="2" fill="#18181b"/><rect x="9" y="7" width="2" height="2" fill="#18181b"/>
+    <rect x="7" y="9" width="2" height="1" fill="${p.ear}"/><rect x="4" y="12" width="8" height="2" fill="${p.acc}"/>
+  </svg>`;
+}
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg; el.classList.add('show');
+  clearTimeout(window._t); window._t = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function switchTab(tab) {
+  state.tab = tab;
+  if (tab === 'review') {
+    const pends = state.showPending ? state.pendings : [];
+    if (pends.length) { state.selectedType = 'pending'; state.selectedId = pends[0].id; }
+    else if (state.candidates.length) { state.selectedType = 'candidate'; state.selectedId = state.candidates[0].id; }
+    else { state.selectedType = 'pending-empty'; state.selectedId = ''; }
+  } else {
+    state.selectedType = 'device';
+    state.selectedId = state.devices[0].id;
+  }
+  render();
+}
+
+function setFilter(f) {
+  state.filter = f;
+  render();
+}
+
+function selectItem(type, id) {
+  state.selectedType = type;
+  state.selectedId = id;
+  render();
+}
+
+function renderSide() {
+  const pends = state.showPending ? state.pendings : [];
+  document.getElementById('tabDevices').classList.toggle('active', state.tab === 'devices');
+  document.getElementById('tabReview').classList.toggle('active', state.tab === 'review');
+  document.getElementById('devCountBadge').textContent = state.devices.length + state.externals.length;
+  const revCount = pends.length + state.candidates.length;
+  const rb = document.getElementById('reviewCountBadge');
+  rb.textContent = revCount;
+  rb.classList.toggle('amber', pends.length > 0);
+
+  document.getElementById('searchWrap').style.display = state.tab === 'devices' ? 'flex' : 'none';
+  document.getElementById('filterPills').style.display = state.tab === 'devices' ? 'flex' : 'none';
+  document.querySelectorAll('.filter-pill').forEach((el, idx) => {
+    const keys = ['all', 'online', 'external'];
+    el.classList.toggle('active', state.filter === keys[idx]);
+  });
+
+  const side = document.getElementById('sideList');
+  let html = '';
+
+  if (state.tab === 'devices') {
+    const q = state.query.trim().toLowerCase();
+    const showDevs = state.filter !== 'external' ? state.devices.filter(d => (!q || d.name.toLowerCase().includes(q) || d.os.toLowerCase().includes(q)) && (state.filter !== 'online' || d.online)) : [];
+    const showExts = state.filter !== 'online' ? state.externals.filter(e => !q || e.name.toLowerCase().includes(q) || e.provider.toLowerCase().includes(q)) : [];
+
+    if (showDevs.length) {
+      html += `<div><div class="side-group-label"><span>我的设备</span><span>${showDevs.length}</span></div>`;
+      showDevs.forEach(d => {
+        const active = state.selectedType === 'device' && state.selectedId === d.id;
+        html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('device','${d.id}')">
+          <div class="cat-avatar">${catSvg(d.catSeed, 24)}</div>
+          <div class="side-row-info">
+            <div class="side-row-top">
+              <span class="side-row-name">${d.name}</span>
+              ${d.isLocal ? '<span class="mini-tag">本机</span>' : `<span class="status-dot ${d.online ? 'dot-green' : 'dot-gray'}"></span>`}
+            </div>
+            <div class="side-row-sub">${d.os} · ${d.isLocal ? 'Tailcat、wxime' : d.status}</div>
+          </div>
+        </button>`;
+      });
+      html += `</div>`;
+    }
+
+    if (showExts.length) {
+      html += `<div><div class="side-group-label"><span>外部渠道</span><span>${showExts.length}</span></div>`;
+      showExts.forEach(e => {
+        const active = state.selectedType === 'external' && state.selectedId === e.id;
+        html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('external','${e.id}')">
+          <div class="wx-avatar">W</div>
+          <div class="side-row-info">
+            <div class="side-row-top">
+              <span class="side-row-name">${e.name}</span>
+              <span class="status-dot dot-green"></span>
+            </div>
+            <div class="side-row-sub">${e.provider} · 自动写入剪贴板</div>
+          </div>
+        </button>`;
+      });
+      html += `</div>`;
+    }
+
+    if (!showDevs.length && !showExts.length) {
+      html = `<div class="empty-side">未找到匹配的设备或渠道</div>`;
+    }
+  } else {
+    // Review Tab: 待批准请求 + 可能认识
+    html += `<div><div class="side-group-label"><span>待批准请求</span><span>${pends.length}</span></div>`;
+    if (pends.length === 0) {
+      html += `<div class="empty-side" style="padding:14px 8px;">暂无待批准请求</div>`;
+    } else {
+      pends.forEach(p => {
+        const active = state.selectedType === 'pending' && state.selectedId === p.id;
+        html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('pending','${p.id}')">
+          <div class="cat-avatar">${catSvg(p.catSeed, 24)}</div>
+          <div class="side-row-info">
+            <div class="side-row-top">
+              <span class="side-row-name">${p.name}</span>
+              <span class="mini-tag amber">待批准</span>
+            </div>
+            <div class="side-row-sub">${p.os} · ${p.time}</div>
+          </div>
+        </button>`;
+      });
+    }
+    html += `</div>`;
+
+    html += `<div><div class="side-group-label"><span>可能认识（由信任设备介绍）</span><span>${state.candidates.length}</span></div>`;
+    state.candidates.forEach(c => {
+      const active = state.selectedType === 'candidate' && state.selectedId === c.id;
+      html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('candidate','${c.id}')">
+        <div class="cat-avatar" style="background:var(--bg-inset);border-color:var(--card-border);">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="3" width="11.6" height="8" rx="1.5"/><path d="M5.5 13h5"/></svg>
+        </div>
+        <div class="side-row-info">
+          <div class="side-row-top">
+            <span class="side-row-name">${c.name}</span>
+            <span class="mini-tag neutral">候选</span>
+          </div>
+          <div class="side-row-sub">由 ${c.introducedBy} 介绍</div>
+        </div>
+      </button>`;
+    });
+    html += `</div>`;
+  }
+
+  side.innerHTML = html;
+}
+
+function renderDetail() {
+  const pane = document.getElementById('detailPane');
+  if (state.selectedType === 'device') {
+    const d = state.devices.find(x => x.id === state.selectedId) || state.devices[0];
+    if (d.isLocal) {
+      pane.innerHTML = `
+        <div class="card hero-card">
+          <div class="hero-left">
+            <div class="cat-avatar lg">${catSvg(d.catSeed, 36)}</div>
+            <div>
+              <div style="display:flex;align-items:center;gap:8px;"><span class="hero-name">${d.name}</span><span class="pill pill-green"><span class="status-dot dot-green"></span>本机</span></div>
+              <div class="hero-meta-row"><span class="spec-chip">类别 <strong>${d.kind}</strong></span><span class="spec-chip">系统 <strong>${d.os}</strong></span></div>
+            </div>
+          </div>
+          <button class="btn-secondary" onclick="showToast('重命名本机')">重命名</button>
+        </div>
+        <div class="card">
+          <div class="section-head"><div class="section-title">本机设备 ID</div><button class="btn-secondary" onclick="showToast('已复制设备 ID')">复制</button></div>
+          <div class="id-box"><span>${d.deviceId}</span><span class="pill pill-neutral">Ed25519</span></div>
+          <div class="section-hint" style="margin-top:8px;">配对安全指纹由双方公钥共同派生，请在具体远端设备详情中核对。</div>
+        </div>
+        <div class="card">
+          <div class="section-head"><div class="section-title">活跃同步渠道</div></div>
+          <div class="sub-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <div><strong>Tailcat 同步</strong><div class="section-hint">builtin.tailcat · 文本 · 图片 · 文件</div></div>
+              <span class="pill pill-green">运行中</span>
+            </div>
+            <div class="setting-row">
+              <div><strong>unic.wxime</strong><div class="section-hint">第三方渠道 · 文本 · 图片 · 文件</div></div>
+              <span class="pill pill-green">运行中</span>
+            </div>
+          </div>
+        </div>`;
+      return;
+    }
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="cat-avatar lg">${catSvg(d.catSeed, 36)}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;"><span class="hero-name">${d.name}</span><span class="pill pill-green">${d.status}</span></div>
+            <div class="hero-meta-row"><span class="spec-chip">系统 <strong>${d.os}</strong></span><span class="spec-chip">最近同步 <strong>${d.lastSeen}</strong></span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" onclick="showToast('重命名设备')">重命名</button>
+          <button class="btn-danger" onclick="showToast('移除信任确认')">移除</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-head"><div class="section-title">Tailcat 同步策略</div><button class="switch ${d.enabled?'on':''}" onclick="dToggle('${d.id}')"></button></div>
+        <div class="sub-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <div><strong>同步方向</strong><div class="section-hint">双向同步或单向限制</div></div>
+            <div class="seg">
+              <button class="seg-btn ${d.direction==='both'?'active':''}" onclick="dDir('${d.id}','both')">双向</button>
+              <button class="seg-btn ${d.direction==='send'?'active':''}" onclick="dDir('${d.id}','send')">仅发送</button>
+              <button class="seg-btn ${d.direction==='recv'?'active':''}" onclick="dDir('${d.id}','recv')">仅接收</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-head"><div class="section-title">安全指纹</div><button class="btn-secondary" onclick="showToast('已复制指纹')">复制</button></div>
+        <div class="fp-grid">${d.fingerprint.map(c=>`<div class="fp-cell">${c}</div>`).join('')}</div>
+      </div>`;
+    return;
+  }
+
+  if (state.selectedType === 'external') {
+    const e = state.externals[0];
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="wx-avatar lg">W</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;"><span class="hero-name">${e.name}</span><span class="pill pill-green">已启用</span></div>
+            <div class="hero-meta-row"><span class="spec-chip">渠道 <strong>${e.provider}</strong></span><span class="spec-chip">无设备指纹</span></div>
+          </div>
+        </div>
+        <button class="btn-danger" onclick="showToast('移除外部渠道')">移除</button>
+      </div>
+      <div class="card">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <div><strong>自动写入本机剪贴板</strong><div class="section-hint">来自第三方渠道的内容将标记 external: 来源</div></div>
+          <button class="switch ${e.autoWrite?'on':''}" onclick="state.externals[0].autoWrite=!state.externals[0].autoWrite;render();"></button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (state.selectedType === 'pending') {
+    const pends = state.showPending ? state.pendings : [];
+    const p = pends.find(x => x.id === state.selectedId) || pends[0];
+    if (!p) {
+      pane.innerHTML = `<div class="card" style="text-align:center;padding:44px;color:var(--text-secondary);">暂无待批准请求</div>`;
+      return;
+    }
+    pane.innerHTML = `
+      <div class="card hero-card" style="border-color:var(--amber-border);">
+        <div class="hero-left">
+          <div class="cat-avatar lg">${catSvg(p.catSeed, 36)}</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;"><span class="hero-name">${p.name}</span><span class="pill pill-amber">等待批准 · ${p.time}</span></div>
+            <div class="hero-meta-row"><span class="spec-chip">系统 <strong>${p.os}</strong></span><span class="spec-chip">渠道 <strong>${p.channel}</strong></span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" onclick="resolvePending('${p.id}',false)">拒绝</button>
+          <button class="btn-primary" onclick="resolvePending('${p.id}',true)">批准并信任</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-head"><div class="section-title">核对配对安全指纹</div><span class="section-hint">请确认对端屏幕显示完全一致</span></div>
+        <div class="fp-grid">${p.fingerprint.map(c=>`<div class="fp-cell">${c}</div>`).join('')}</div>
+      </div>`;
+    return;
+  }
+
+  if (state.selectedType === 'candidate') {
+    const c = state.candidates.find(x => x.id === state.selectedId) || state.candidates[0];
+    if (!c) return;
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="cat-avatar lg" style="background:var(--bg-inset);border-color:var(--card-border);">💻</div>
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;"><span class="hero-name">${c.name}</span><span class="pill pill-neutral">可能认识</span></div>
+            <div class="hero-meta-row"><span class="spec-chip">由 <strong>${c.introducedBy}</strong> 介绍</span><span class="spec-chip">${c.channel}</span></div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" onclick="showToast('已忽略 ${c.name}')">忽略</button>
+          <button class="btn-primary" onclick="showToast('已向 ${c.name} 发起配对连接')">连接</button>
+        </div>
+      </div>`;
+  }
+}
+
+function dToggle(id) {
+  const d = state.devices.find(x => x.id === id);
+  d.enabled = !d.enabled;
+  d.status = d.enabled ? '在线 · 直连' : '已暂停';
+  render();
+}
+function dDir(id, dir) {
+  state.devices.find(x => x.id === id).direction = dir;
+  render();
+}
+function resolvePending(id, ok) {
+  const p = state.pendings.find(x => x.id === id);
+  state.pendings = state.pendings.filter(x => x.id !== id);
+  if (ok && p) {
+    state.devices.push({ id: 'dev-' + p.id, name: p.name, isLocal: false, os: p.os, kind: '设备', online: true, status: '在线 · 直连', lastSeen: '刚刚', catSeed: p.catSeed, direction: 'both', enabled: true, fingerprint: p.fingerprint });
+    showToast(`已批准 ${p.name}`);
+  } else if (p) {
+    showToast(`已拒绝 ${p.name}`);
+  }
+  const rest = state.showPending ? state.pendings : [];
+  if (rest.length) { state.selectedType = 'pending'; state.selectedId = rest[0].id; }
+  else if (state.candidates.length) { state.selectedType = 'candidate'; state.selectedId = state.candidates[0].id; }
+  render();
+}
+
+function render() {
+  const btn = document.getElementById('togglePendingBtn');
+  btn.textContent = state.showPending ? `模拟待批准：${state.pendings.length} 条` : '模拟待批准：0 条';
+  btn.classList.toggle('active', state.showPending);
+  renderSide();
+  renderDetail();
+}
+
+document.getElementById('togglePendingBtn').onclick = () => { state.showPending = !state.showPending; render(); };
+document.getElementById('toggleThemeBtn').onclick = (e) => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '切换深色模式' : '切换浅色模式';
+};
+
+render();
+</script>
+</body>
+</html>

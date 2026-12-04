@@ -617,8 +617,8 @@ func TestHistoryItemContextMenuPluginActions(t *testing.T) {
 		t.Fatalf("unexpected plugin subtitles: %+v", textMenu[3].Children)
 	}
 
-	// 2. Toolbar filtering respects history.toolbar placement.
-	toolbarEntries := d.historyActionsFor("note", plugin.ActionPlacementHistoryToolbar, "")
+	// 2. ActionDock more menu filtering respects history.actionbar_more / history.toolbar placement.
+	toolbarEntries := d.historyActionsFor("note", "", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar)
 	var toolbarIDs []string
 	for _, it := range toolbarEntries {
 		toolbarIDs = append(toolbarIDs, it.ID)

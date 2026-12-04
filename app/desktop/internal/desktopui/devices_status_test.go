@@ -3,6 +3,8 @@ package desktopui
 import (
 	"testing"
 
+	"github.com/egoist/mygo/ui"
+
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 )
 
@@ -67,5 +69,27 @@ func TestDeviceAggregateStatusDetailedStates(t *testing.T) {
 				t.Fatalf("got (%q, %v, %v), want (%q, %v, %v)", gotText, gotTone, gotOnline, tc.wantText, tc.wantTone, tc.wantOnline)
 			}
 		})
+	}
+}
+
+func TestTrustedDeviceShowsConnectionAndChannelLimit(t *testing.T) {
+	d := newDemo("devices", "light")
+	d.deviceList.Value = "linux"
+	tt := ui.NewTester(d.view, 1120, 760)
+	if !tt.HasText("中继 · 42 ms · 检测于 刚刚") {
+		t.Fatalf("trusted hero is missing the connection path, latency or check time: %v", tt.Texts())
+	}
+	if err := tt.Click("展开或收起同步策略 Tailcat 同步"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("渠道自动文件上限：100 MiB") {
+		t.Fatal("expanded path did not show its channel's automatic file limit")
+	}
+	if err := tt.Click("插件设置"); err != nil {
+		t.Fatal(err)
+	}
+	if d.page != "plugins" || d.pluginSettings.id != "builtin.tailcat" {
+		t.Fatalf("file limit settings opened %s / %s", d.page, d.pluginSettings.id)
 	}
 }

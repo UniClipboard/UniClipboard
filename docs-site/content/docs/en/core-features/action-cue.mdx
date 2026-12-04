@@ -1,0 +1,79 @@
+---
+title: Action Cue
+description: A non-activating floating pill at the bottom of the screen that surfaces one-click or one-key follow-up actions for synced links, files, and matching plugin actions.
+---
+
+Action Cue is a lightweight floating capsule in the desktop app (`unic-desktop`). When your clipboard receives a matching item—such as a web link or file synced from another device—a non-activating pill floats near the bottom center of the screen so you can press one key or click once to open the link, reveal or open the file, or run an enabled plugin action. Headless / CLI-only deployments do not show Action Cue.
+
+![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
+
+## Pill Anatomy & Interaction
+
+The capsule uses a compact single-row layout that **shows only action titles and icons—never raw clipboard text or URLs**—and surfaces up to 3 candidate actions at a time:
+
+| Element | Behavior |
+|---|---|
+| Primary action button (accent pill on the left) | Highest-priority action with the ephemeral shortcut badge (default `Space`); click or press the shortcut to run immediately |
+| Secondary action buttons (right of the hairline divider) | Up to 2 additional actions (for example, both "Reveal in folder" and "Open file"); click to run |
+| Circular countdown close button (`×` on the right) | Clockwise draining ring showing remaining time before auto-dismiss; click to dismiss immediately |
+
+- **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
+- **Hover to pause**: Hovering over the pill pauses the countdown and keeps the Cue slot alive until you move the pointer away.
+- **Ephemeral shortcut**: The default trigger shortcut (`Space`) is active **only while the pill is visible** and is released immediately once triggered, dismissed, or expired, so normal typing is unaffected.
+
+![Action Cue floating cleanly at the bottom center of a Windows 11 desktop without stealing focus from the foreground window](/images/docs/core-features/action-cue-desktop.png)
+
+## Built-in Quick Open Actions
+
+The desktop host includes built-in **Quick Open** actions that work out of the box without installing extra plugins:
+
+| Type | Config key (`[desktop.quick_open]`) | Default | When it appears |
+|---|---|---|---|
+| Web links | `url` | On | Synced web URLs (`http` / `https`) to open in the default browser |
+| Reveal in folder | `reveal` | On | Received files or folders to reveal in Finder / Explorer / file manager |
+| Open file | `file` | On | Safe received files to open with the system default app |
+| App deep links | `app` | Off | Allowlisted app links (such as VS Code or Obsidian) |
+| Local path text | `reveal_path` | Off | Existing local absolute paths received as plain text |
+| Email addresses | `email` | Off | Synced email addresses to compose in the default mail client |
+
+<Callout>
+To prevent popups every time you copy locally, Action Cue triggers **only for items synced from other devices** by default.
+</Callout>
+
+## Plugin Extensions & Local-Copy Gate
+
+Enabled action plugins can also declare lightweight match rules (by MIME type, size, tags, or RE2 regex) in their manifest. `unicd` evaluates matches in memory without waking the plugin until you actually click a button or press the trigger shortcut.
+
+If you want plugins that declare local-copy support to also trigger Action Cue when copying on the same machine:
+
+- Turn on **Allow local copies to trigger Cue** under **Settings > Quick Panel > Action Cue**; or
+- Enable `cue_allow_local_copy = true` under `[plugins.instances."<ID>"]` in `config.toml` for a specific plugin instance.
+
+## Settings & Configuration
+
+Open **Settings > Quick Panel** in the desktop app and scroll to the **Action Cue** and **Quick Open** groups to configure display duration (`3 s`, `5 s`, `8 s`, `10 s`, or `15 s`), ephemeral shortcut (`Space`, `Alt+Space`, or disabled), local-copy behavior, and individual Quick Open toggles.
+
+Corresponding `config.toml` keys (hot-reloaded on save):
+
+```toml
+[desktop.cue]
+enabled = true           # enable the Action Cue floating pill (default: true)
+duration_ms = 5000       # auto-dismiss TTL in ms when not hovered, 2000–15000 (default: 5000)
+shortcut = "Space"       # ephemeral trigger shortcut while visible; "" disables keyboard trigger
+allow_local_copy = false # allow local_system copies to trigger eligible plugin cues (default: false)
+
+[desktop.quick_open]
+url = true               # web links
+reveal = true            # reveal received files or folders
+file = true              # open safe received files
+app = false              # allowlisted app deep links
+reveal_path = false      # existing local absolute path text
+email = false            # email addresses
+```
+
+See [Configuration](../reference/configuration) for the full reference.
+
+## Privacy & Ephemeral Process Model
+
+- **Content-free UI and IPC**: The pill displays action titles and icons only—never clipboard text, file paths, or URLs—and IPC notifications carry only an opaque `cue_id`.
+- **On-demand window lifecycle**: The Cue window (`unic-desktop --cue`) is launched on demand and exits automatically once triggered, dismissed, or expired so it keeps no idle GUI window around.

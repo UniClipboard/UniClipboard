@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/benchstartup"
@@ -843,47 +845,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						})
 						continue
 					}
-					bindings := make([]deviceBinding, 0, len(p.Bindings))
-					for _, b := range p.Bindings {
-						impl := implByID[b.InstanceID]
-						if impl == "" {
-							impl = b.InstanceID
-						}
-						bindings = append(bindings, deviceBinding{
-							id:               b.ID,
-							instanceID:       b.InstanceID,
-							implementationID: impl,
-							state:            b.State,
-							syncEnabled:      b.SyncEnabled,
-							policy:           b.Policy.Normalized(),
-							connection:       string(b.Connection),
-							connectionPath:   b.ConnectionPath,
-							latencyMs:        b.LatencyMs,
-							lastChecked:      formatLastActiveMs(b.LastCheckedMs),
-							revision:         b.Revision,
-							lastActive:       formatLastActiveMs(b.LastActiveMs),
-							lastError:        b.LastError,
-							relayRouteReady:  b.RelayRouteReady,
-						})
-					}
-					var info *engine.DeviceInfo
-					if p.DeviceInfo != nil {
-						norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
-						info = &norm
-					}
-					d.devices = append(d.devices, device{
-						id:           p.ID,
-						name:         p.Name,
-						userName:     p.UserName,
-						reportedName: p.ReportedName,
-						icon:         deviceKindIcon(info),
-						deviceInfo:   info,
-						online:       p.Connected,
-						lastSeen:     formatSeen(p.LastSeen),
-						fingerprint:  p.Fingerprint,
-						revision:     p.Revision,
-						bindings:     bindings,
-					})
+					d.devices = append(d.devices, projectLivePeer(p, implByID))
 				}
 				d.pending = nil
 				l.pending = map[string]api.PendingPeer{}
@@ -938,6 +900,50 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	}()
 
 }
+func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
+	bindings := make([]deviceBinding, 0, len(p.Bindings))
+	for _, b := range p.Bindings {
+		impl := implByID[b.InstanceID]
+		if impl == "" {
+			impl = b.InstanceID
+		}
+		bindings = append(bindings, deviceBinding{
+			id:               b.ID,
+			instanceID:       b.InstanceID,
+			implementationID: impl,
+			state:            b.State,
+			syncEnabled:      b.SyncEnabled,
+			policy:           b.Policy.Normalized(),
+			connection:       string(b.Connection),
+			connectionPath:   b.ConnectionPath,
+			latencyMs:        b.LatencyMs,
+			lastChecked:      formatLastActiveMs(b.LastCheckedMs),
+			revision:         b.Revision,
+			lastActive:       formatLastActiveMs(b.LastActiveMs),
+			lastError:        b.LastError,
+			relayRouteReady:  b.RelayRouteReady,
+		})
+	}
+	var info *engine.DeviceInfo
+	if p.DeviceInfo != nil {
+		norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
+		info = &norm
+	}
+	return device{
+		id:           p.ID,
+		name:         p.Name,
+		userName:     p.UserName,
+		reportedName: p.ReportedName,
+		icon:         deviceKindIcon(info),
+		deviceInfo:   info,
+		online:       p.Connected,
+		lastSeen:     formatSeen(p.LastSeen),
+		fingerprint:  p.Fingerprint,
+		revision:     p.Revision,
+		bindings:     bindings,
+	}
+}
+
 func localDeviceInfo() engine.DeviceInfo {
 	switch runtime.GOOS {
 	case "windows":
@@ -1112,6 +1118,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	if !seen["builtin.tailcat"] {
@@ -1128,6 +1135,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	for _, pl := range l.externalPlugins {
@@ -1148,6 +1156,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	d.syncChannels = channels
@@ -1778,6 +1787,27 @@ func (d *viewState) runHistoryAction(id, key string) {
 		var resultURL string
 		var qrImg *image.NRGBA
 		var truncated bool
+		var exportedPath string
+		var exportedMIME string
+		var exportCancelled bool
+		var exportErr error
+		if err == nil && result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile && result.Effect.Export != nil {
+			exp := result.Effect.Export
+			exportedMIME = exp.MIME
+			destPath, pickErr := d.pickExportDestination(title, exp.SuggestedName, exp.MIME)
+			switch {
+			case pickErr != nil:
+				exportErr = pickErr
+			case destPath == "":
+				exportCancelled = true
+			default:
+				if werr := writeExportedHistoryPart(callCtx, client, string(exp.HistoryID), exp.PartIndex, destPath); werr != nil {
+					exportErr = werr
+				} else {
+					exportedPath = destPath
+				}
+			}
+		}
 		if err == nil && wantPresent && result.Item.ID != "" {
 			if rc, cerr := client.HistoryContent(callCtx, result.Item.ID, 0); cerr == nil {
 				raw, rerr := io.ReadAll(io.LimitReader(rc, presentMaxBytes+1))
@@ -1821,6 +1851,96 @@ func (d *viewState) runHistoryAction(id, key string) {
 					Description: d.tr(l.message),
 					Status:      desktopkit.ToastError,
 					Duration:    4 * time.Second,
+				})
+				return
+			}
+
+			if result.HostOpen != nil {
+				var openErr error
+				if result.HostOpen.Target == "uri" {
+					openErr = d.openExternalURL(result.HostOpen.Value)
+				} else {
+					openErr = cue.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
+				}
+				if openErr != nil {
+					l.message = liveErrorMessage(openErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				d.toastDismiss(toastIDActionRun)
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpenURL {
+				if openErr := d.openExternalURL(result.Effect.URL); openErr != nil {
+					l.message = liveErrorMessage(openErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				if wantNotify {
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
+						Status:   desktopkit.ToastSuccess,
+						Duration: 3 * time.Second,
+					})
+				} else {
+					d.toastDismiss(toastIDActionRun)
+				}
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectNotify {
+				d.toasts.Update(toastIDActionRun, result.Effect.Notice, desktopkit.ToastOptions{
+					Status:   desktopkit.ToastSuccess,
+					Duration: 3 * time.Second,
+				})
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile {
+				if exportCancelled {
+					l.message = ""
+					d.notice = ""
+					d.toastDismiss(toastIDActionRun)
+					return
+				}
+				if exportErr != nil {
+					l.message = liveErrorMessage(exportErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				l.message = ""
+				d.notice = ""
+				successTitle := d.tr("已导出文件")
+				if strings.HasPrefix(strings.ToLower(exportedMIME), "image/") {
+					successTitle = d.tr("已导出图片")
+				}
+				savedPath := exportedPath
+				d.toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
+					Description: filepath.Base(savedPath),
+					Status:      desktopkit.ToastSuccess,
+					Duration:    5 * time.Second,
+					Actions: []desktopkit.ToastAction{{
+						Label:   d.revealInFolderLabel(),
+						Variant: "secondary",
+						OnClick: func() {
+							_ = d.revealExportedFile(savedPath)
+						},
+					}},
 				})
 				return
 			}

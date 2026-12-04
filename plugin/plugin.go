@@ -6,7 +6,14 @@ package plugin
 import (
 	"context"
 	"io"
+	"mime"
+	"net/url"
+	"path/filepath"
+	"slices"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/sourceapp"
 )
@@ -110,10 +117,98 @@ type Spec struct {
 // Action placements declare where a host may expose a user-invoked action.
 // Hosts render the placements they support and ignore unsupported ones.
 const (
-	ActionPlacementHistoryItemMenu = "history.item_menu"
-	ActionPlacementHistoryToolbar  = "history.toolbar"
-	ActionPlacementQuickPanel      = "quick_panel"
+	ActionPlacementHistoryItemMenu      = "history.item_menu"      // right-click "Actions" submenu
+	ActionPlacementHistoryContextMenu   = "history.context_menu"   // right-click top-level context menu
+	ActionPlacementHistoryToolbar       = "history.toolbar"        // legacy toolbar / detail action bar
+	ActionPlacementHistoryActionBarMore = "history.actionbar_more" // detail action bar "..." more menu
+	ActionPlacementQuickPanel           = "quick_panel"
+	ActionPlacementCue                  = "cue"
 )
+
+// Action effects declare the bounded result kind produced by RunAction.
+const (
+	ActionEffectCommitText = "commit_text" // default when omitted
+	ActionEffectOpenURL    = "open_url"    // validated http(s) or mailto URL intent; creates no history
+	ActionEffectNotify     = "notify"      // bounded single-line status notice; creates no history
+	ActionEffectExportFile = "export_file" // validated host-owned file export intent from a source part; creates no history
+)
+
+// EffectiveActionEffect normalizes an omitted action effect to "commit_text".
+func EffectiveActionEffect(effect string) string {
+	if effect == "" {
+		return ActionEffectCommitText
+	}
+	return effect
+}
+
+// Bounds for Action effects and declarative Cue matching.
+const (
+	MaxOpenValueBytes    = 8192
+	MaxActionNoticeBytes = 256
+	MaxCueRegexBytes     = 512
+	CueRegexScanLimit    = 64 << 10
+)
+
+var validActionIcons = []string{
+	"chat", "code", "devices", "download", "edit", "file", "filter", "folder", "globe",
+	"image", "link", "lock", "package", "send", "shield", "tag", "text",
+}
+
+// ValidActionIcon reports whether name is a recognized bundled glyph name.
+func ValidActionIcon(name string) bool {
+	return slices.Contains(validActionIcons, name)
+}
+
+// ValidatePluginOpenURL checks that raw is a non-empty, valid UTF-8 URL within
+// MaxOpenValueBytes without control characters or whitespace, using strictly
+// http://, https://, or mailto:.
+func ValidatePluginOpenURL(raw string) error {
+	if raw == "" || len(raw) > MaxOpenValueBytes || !utf8.ValidString(raw) {
+		return ErrInvalidArgument
+	}
+	for _, r := range raw {
+		if r <= 0x20 || r == 0x7f || unicode.IsSpace(r) || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ErrInvalidArgument
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
+		if u.Host == "" || u.Hostname() == "" {
+			return ErrInvalidArgument
+		}
+		return nil
+	case "mailto":
+		addr := strings.TrimSpace(u.Opaque)
+		at := strings.IndexByte(addr, '@')
+		if at <= 0 || at >= len(addr)-1 || strings.ContainsAny(addr, " \t\r\n") {
+			return ErrInvalidArgument
+		}
+		return nil
+	default:
+		return ErrInvalidArgument
+	}
+}
+
+// ValidateActionNotice checks that msg is a non-empty, single-line valid UTF-8
+// string within MaxActionNoticeBytes without control characters.
+func ValidateActionNotice(msg string) error {
+	if msg == "" || len(msg) > MaxActionNoticeBytes || !utf8.ValidString(msg) {
+		return ErrInvalidArgument
+	}
+	if strings.TrimSpace(msg) == "" {
+		return ErrInvalidArgument
+	}
+	for _, r := range msg {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	return nil
+}
 
 // Action post-actions declare bounded host follow-up behavior after an action
 // commits its new history item. ActionPostNone is mutually exclusive with the
@@ -126,15 +221,35 @@ const (
 	ActionPostNone    = "none"
 )
 
+// ActionCueMatch declares zero-wake predicates evaluated in memory by Engine
+// before surfacing an Action in Cue.
+type ActionCueMatch struct {
+	RequiredTags []string `json:"required_tags,omitempty" toml:"required_tags"`
+	Regex        string   `json:"regex,omitempty" toml:"regex"`
+	MinBytes     int64    `json:"min_bytes,omitempty" toml:"min_bytes"`
+	MaxBytes     int64    `json:"max_bytes,omitempty" toml:"max_bytes"`
+	MIME         []string `json:"mime,omitempty" toml:"mime"`
+}
+
+// ActionCueSpec declares zero-wake matching metadata for an Action placed in "cue".
+type ActionCueSpec struct {
+	Origins  []string        `json:"origins,omitempty" toml:"origins"`
+	Priority int             `json:"priority,omitempty" toml:"priority"`
+	Match    *ActionCueMatch `json:"match,omitempty" toml:"match"`
+}
+
 // ActionSpec declares one user-invoked action. Its key outside the plugin is
 // Spec.ID + "/" + ID.
 type ActionSpec struct {
-	ID          string   `json:"id" toml:"id"`
-	Title       string   `json:"title" toml:"title"`
-	Accepts     []string `json:"accepts" toml:"accepts"`                 // text, image, files
-	Placements  []string `json:"placements" toml:"placements"`           // required non-empty unique subset of ActionPlacement*
-	PostActions []string `json:"post_actions" toml:"post_actions"`       // required non-empty unique subset of ActionPost* ("none" exclusive)
-	TimeoutMS   int64    `json:"timeout_ms,omitempty" toml:"timeout_ms"` // zero: 10s; maximum: 300000
+	ID          string         `json:"id" toml:"id"`
+	Title       string         `json:"title" toml:"title"`
+	Icon        string         `json:"icon,omitempty" toml:"icon"`
+	Accepts     []string       `json:"accepts" toml:"accepts"`                     // text, image, files
+	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open_url | notify
+	Placements  []string       `json:"placements" toml:"placements"`               // required non-empty unique subset of ActionPlacement*
+	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open_url; optional (none) for notify
+	Cue         *ActionCueSpec `json:"cue,omitempty" toml:"cue"`                   // required iff Placements contains "cue"
+	TimeoutMS   int64          `json:"timeout_ms,omitempty" toml:"timeout_ms"`     // zero: 10s; maximum: 300000
 }
 
 // Config holds plugin-specific settings as JSON values.
@@ -288,12 +403,58 @@ type ProcessContext interface {
 	SetExpire(time.Duration) error
 }
 
+// ExportFileSpec describes a validated host-owned file export intent for one
+// source history part (effect="export_file"). The host presents a save dialog
+// and streams the part bytes directly from history storage; plugins never write
+// to arbitrary host paths.
+type ExportFileSpec struct {
+	PartIndex     int    `json:"part_index"`
+	SuggestedName string `json:"suggested_name"`
+	MIME          string `json:"mime"`
+}
+
+// ValidateExportFileSpec checks that spec names a valid non-negative part index,
+// a single safe UTF-8 filename (<= 255 bytes, no path separators or control
+// characters), and a valid MIME media type.
+func ValidateExportFileSpec(spec ExportFileSpec) error {
+	if spec.PartIndex < 0 {
+		return ErrInvalidArgument
+	}
+	name := spec.SuggestedName
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) {
+		return ErrInvalidArgument
+	}
+	if name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") {
+		return ErrInvalidArgument
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	mt := strings.TrimSpace(spec.MIME)
+	if mt == "" || len(mt) > 128 || !utf8.ValidString(mt) {
+		return ErrInvalidArgument
+	}
+	parsed, _, err := mime.ParseMediaType(mt)
+	if err != nil || !strings.Contains(parsed, "/") {
+		return ErrInvalidArgument
+	}
+	return nil
+}
+
 // ActionContext gives an action its source item and takes its one result.
 type ActionContext interface {
 	Action() string // the ActionSpec.ID being run
 	Item() Item
-	// SetText supplies the result. Call it exactly once.
+	// SetText supplies a commit_text result. Call it exactly once.
 	SetText(string) error
+	// OpenURL supplies an open_url result (http://, https://, or mailto:). Call it exactly once.
+	OpenURL(string) error
+	// SetNotice supplies a notify result (single-line status toast, no history). Call it exactly once.
+	SetNotice(string) error
+	// ExportFile supplies an export_file result (host-owned save dialog for one source part, no history). Call it exactly once.
+	ExportFile(ExportFileSpec) error
 }
 
 // ActionPart describes source bytes without exposing a host path.

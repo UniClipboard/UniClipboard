@@ -65,10 +65,10 @@ func TestRoleProcesses(t *testing.T) {
 		t.Fatalf("role %s unavailable", role)
 		return nil
 	}
-	tray := launch("tray")
+	tray := launch("helper")
 	gui := launch("gui")
 	panel := launch("quick-panel")
-	receipt := map[string]any{"native_ui": false, "processes": []any{wait("tray"), wait("gui"), wait("quick-panel")}}
+	receipt := map[string]any{"native_ui": false, "processes": []any{wait("helper"), wait("gui"), wait("quick-panel")}}
 	sources := map[string]string{}
 	for _, path := range []string{"process.go", "process_e2e_test.go", "testdata/role.go", "FAILURES.md"} {
 		raw, err := os.ReadFile(path)
@@ -117,14 +117,14 @@ func TestRoleProcesses(t *testing.T) {
 	if raw, err := exec.Command("go", "build", "-o", rogue, "./testdata/rogue").CombinedOutput(); err != nil {
 		t.Fatalf("build rogue: %v %s", err, raw)
 	}
-	identity, _ := json.Marshal(wait("tray"))
+	identity, _ := json.Marshal(wait("helper"))
 	attack := exec.Command(rogue)
 	attack.Stdin = bytes.NewReader(identity)
 	if raw, err := attack.CombinedOutput(); err != nil {
 		t.Fatalf("peer binary forgery was accepted: %v %s", err, raw)
 	}
 	receipt["forged_binary_identity"] = "rejected"
-	duplicate := launch("tray")
+	duplicate := launch("helper")
 	done := make(chan error, 1)
 	go func() { done <- duplicate.Wait() }()
 	select {
@@ -141,16 +141,16 @@ func TestRoleProcesses(t *testing.T) {
 	if result := wait("gui"); int(result["pid"].(float64)) != gui.Process.Pid {
 		t.Fatal("stale GUI owner")
 	}
-	if result := wait("tray"); int(result["pid"].(float64)) != tray.Process.Pid {
+	if result := wait("helper"); int(result["pid"].(float64)) != tray.Process.Pid {
 		t.Fatal("GUI crash changed tray")
 	}
-	for _, role := range []string{"gui", "quick-panel", "tray"} {
+	for _, role := range []string{"gui", "quick-panel", "helper"} {
 		if _, err := call(role, "close"); err != nil {
 			t.Fatal(err)
 		}
 	}
 	time.Sleep(250 * time.Millisecond)
-	if _, err := call("tray", "status"); err == nil {
+	if _, err := call("helper", "status"); err == nil {
 		t.Fatal("closed tray still accepts commands")
 	}
 	receipt["cleanup"] = "role endpoints closed"

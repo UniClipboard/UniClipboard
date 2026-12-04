@@ -7,8 +7,9 @@ interface IClipboardUserService {
     void init(in IBinder callerToken);
     String getPrimaryClipStamp();
     String getPrimaryClipJson();
+    @nullable String getPrimaryClipVersion();
     boolean copyPrimaryClipToFile(in ParcelFileDescriptor destination);
-    boolean setPrimaryClipText(String text);
+    @nullable String setPrimaryClipText(String text, @nullable String expectedVersion);
     boolean resolveBackgroundClipboardRestriction();
     void destroy();
 }

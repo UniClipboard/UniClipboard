@@ -22,6 +22,7 @@ import (
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
+	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -106,6 +107,8 @@ type Desktop struct {
 	StartInBackground   bool                 `toml:"start_in_background" json:"start_in_background"`
 	SystemWindowFrame   bool                 `toml:"system_window_frame" json:"system_window_frame"`
 	Notifications       DesktopNotifications `toml:"notifications" json:"notifications"`
+	Cue                 DesktopCue           `toml:"cue" json:"cue"`
+	QuickOpen           DesktopQuickOpen     `toml:"quick_open" json:"quick_open"`
 }
 
 // QuickPanelShortcutForPlatform resolves the stored preset for the current OS.
@@ -148,6 +151,124 @@ func (n DesktopNotifications) EnabledOrDefault() bool {
 // DevicePairingEnabled reports whether pairing/approval notifications are enabled.
 func (n DesktopNotifications) DevicePairingEnabled() bool {
 	return n.EnabledOrDefault() && (n.DevicePairing == nil || *n.DevicePairing)
+}
+
+const (
+	// DefaultCueDurationMS is the default display TTL for the Action Cue pill.
+	DefaultCueDurationMS = 5000
+	// MinCueDurationMS is the minimum allowed Action Cue TTL in milliseconds.
+	MinCueDurationMS = 2000
+	// MaxCueDurationMS is the maximum allowed Action Cue TTL in milliseconds.
+	MaxCueDurationMS = 15000
+	// DefaultCueShortcut is the default ephemeral Cue trigger shortcut.
+	DefaultCueShortcut = "Space"
+)
+
+// DesktopCue configures the ephemeral Action Cue floating pill.
+// Enabled defaults to true; DurationMS defaults to 5000 (2000..15000);
+// Shortcut defaults to "Space" ("" disables keyboard triggering);
+// AllowLocalCopy defaults to false to prevent local-copy Cue spam.
+type DesktopCue struct {
+	Enabled        *bool  `toml:"enabled,omitempty" json:"enabled,omitempty"`
+	DurationMS     int    `toml:"duration_ms" json:"duration_ms"`
+	Shortcut       string `toml:"shortcut" json:"shortcut"`
+	AllowLocalCopy *bool  `toml:"allow_local_copy,omitempty" json:"allow_local_copy,omitempty"`
+}
+
+// EnabledOrDefault reports whether Action Cue is enabled.
+func (c DesktopCue) EnabledOrDefault() bool {
+	return c.Enabled == nil || *c.Enabled
+}
+
+// AllowLocalCopyOrDefault reports whether plugins may trigger Cue on local_system copies.
+func (c DesktopCue) AllowLocalCopyOrDefault() bool {
+	return c.AllowLocalCopy != nil && *c.AllowLocalCopy
+}
+
+// DesktopQuickOpen configures host-owned Quick Open actions surfaced in Cue
+// (remote_device by default) and History menus.
+// URL, Reveal, and File default to true; App, RevealPath, and Email default to false.
+type DesktopQuickOpen struct {
+	URL        *bool `toml:"url,omitempty" json:"url,omitempty"`
+	Reveal     *bool `toml:"reveal,omitempty" json:"reveal,omitempty"`
+	File       *bool `toml:"file,omitempty" json:"file,omitempty"`
+	App        *bool `toml:"app,omitempty" json:"app,omitempty"`
+	RevealPath *bool `toml:"reveal_path,omitempty" json:"reveal_path,omitempty"`
+	Email      *bool `toml:"email,omitempty" json:"email,omitempty"`
+}
+
+func (q DesktopQuickOpen) URLOrDefault() bool        { return q.URL == nil || *q.URL }
+func (q DesktopQuickOpen) RevealOrDefault() bool     { return q.Reveal == nil || *q.Reveal }
+func (q DesktopQuickOpen) FileOrDefault() bool       { return q.File == nil || *q.File }
+func (q DesktopQuickOpen) AppOrDefault() bool        { return q.App != nil && *q.App }
+func (q DesktopQuickOpen) RevealPathOrDefault() bool { return q.RevealPath != nil && *q.RevealPath }
+func (q DesktopQuickOpen) EmailOrDefault() bool      { return q.Email != nil && *q.Email }
+
+// DurationOrDefault returns DurationMS if within bounds, otherwise DefaultCueDurationMS.
+func (c DesktopCue) DurationOrDefault() int {
+	if c.DurationMS < MinCueDurationMS || c.DurationMS > MaxCueDurationMS {
+		return DefaultCueDurationMS
+	}
+	return c.DurationMS
+}
+
+func validCueShortcut(shortcut string) bool {
+	if shortcut == "" {
+		return true
+	}
+	if len(shortcut) > 64 {
+		return false
+	}
+	parts := strings.Split(shortcut, "+")
+	if len(parts) == 0 || len(parts) > 5 {
+		return false
+	}
+	seenMod := make(map[string]bool, len(parts)-1)
+	for i := 0; i < len(parts)-1; i++ {
+		tok := strings.ToLower(parts[i])
+		if tok == "" || parts[i] != strings.TrimSpace(parts[i]) {
+			return false
+		}
+		var canonical string
+		switch tok {
+		case "ctrl", "control":
+			canonical = "ctrl"
+		case "alt", "option":
+			canonical = "alt"
+		case "shift":
+			canonical = "shift"
+		case "cmd", "meta", "super", "win", "cmdorctrl", "mod":
+			canonical = "meta"
+		default:
+			return false
+		}
+		if seenMod[canonical] {
+			return false
+		}
+		seenMod[canonical] = true
+	}
+	key := parts[len(parts)-1]
+	if key == "" || key != strings.TrimSpace(key) {
+		return false
+	}
+	for i := 0; i < len(key); i++ {
+		if key[i] < 0x21 || key[i] > 0x7e {
+			return false
+		}
+	}
+	lowerKey := strings.ToLower(key)
+	if len(lowerKey) == 1 {
+		b := lowerKey[0]
+		if (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') {
+			return true
+		}
+		switch b {
+		case '-', '=', ',', '.', '/', ';', '\'', '[', ']', '\\', '`':
+			return true
+		}
+		return false
+	}
+	return slices.Contains(desktopkeys.NamedKeys, lowerKey)
 }
 
 // History configures live cleanup and the startup storage budget.
@@ -242,6 +363,16 @@ type Instance struct {
 	Preview *builtinpreview.Settings `toml:"preview,omitempty" json:"preview,omitempty"`
 	// Security belongs to the built-in Sensitive Content Guard processor ("builtin.security").
 	Security *builtinsecurity.Settings `toml:"security,omitempty" json:"security,omitempty"`
+	// CueAllowLocalCopy optionally overrides desktop.cue.allow_local_copy for this plugin.
+	CueAllowLocalCopy *bool `toml:"cue_allow_local_copy,omitempty" json:"cue_allow_local_copy,omitempty"`
+}
+
+// CueLocalCopyAllowed reports whether pluginID is permitted to trigger Cue on local_system copies.
+func (c Config) CueLocalCopyAllowed(pluginID string) bool {
+	if in, ok := c.Plugins.Instances[pluginID]; ok && in.CueAllowLocalCopy != nil {
+		return *in.CueAllowLocalCopy
+	}
+	return c.Desktop.Cue.AllowLocalCopyOrDefault()
 }
 
 // PluginImplementation resolves a local instance to its installed program.
@@ -377,7 +508,18 @@ func IsValidTrayIcon(style string) bool {
 func Default() Config {
 	cleanup := engine.DefaultSettings().History
 	return Config{
-		Desktop: Desktop{ColorMode: "system", TrayIcon: DefaultTrayIcon, UpdateChannel: "stable", Language: "", Mode: "normal", QuickPanelShortcut: defaultQuickPanelShortcut()},
+		Desktop: Desktop{
+			ColorMode:          "system",
+			TrayIcon:           DefaultTrayIcon,
+			UpdateChannel:      "stable",
+			Language:           "",
+			Mode:               "normal",
+			QuickPanelShortcut: defaultQuickPanelShortcut(),
+			Cue: DesktopCue{
+				DurationMS: DefaultCueDurationMS,
+				Shortcut:   DefaultCueShortcut,
+			},
+		},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
 		Limits: Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: HardMaxTotal},
 		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
@@ -533,6 +675,12 @@ func (c Config) Validate() error {
 	if c.Desktop.Mode != "normal" && c.Desktop.Mode != "lightweight" {
 		return errors.New(`desktop.mode: must be "normal" or "lightweight"`)
 	}
+	if c.Desktop.Cue.DurationMS < MinCueDurationMS || c.Desktop.Cue.DurationMS > MaxCueDurationMS {
+		return fmt.Errorf("desktop.cue.duration_ms: must be between %d and %d", MinCueDurationMS, MaxCueDurationMS)
+	}
+	if !validCueShortcut(c.Desktop.Cue.Shortcut) {
+		return errors.New("desktop.cue.shortcut: invalid shortcut")
+	}
 	if err := c.Observability().Validate(); err != nil {
 		return err
 	}
@@ -608,12 +756,12 @@ func (c Config) Validate() error {
 			if in.Sync != (BackendSync{}) {
 				return fmt.Errorf("plugins.instances.%q: this plugin has no sync settings", id)
 			}
-		case builtinpreview.ID:
+		case builtinpreview.ID, builtinexport.ID:
 			if in.Sync != (BackendSync{}) {
 				return fmt.Errorf("plugins.instances.%q: this plugin has no sync settings", id)
 			}
 			if in.OnError != "" {
-				return fmt.Errorf("plugins.instances.%q: an enricher is not a processor", id)
+				return fmt.Errorf("plugins.instances.%q: this plugin is not a processor", id)
 			}
 		default:
 			if !dormantExternalPlugin(id, in) {
@@ -674,6 +822,10 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # [desktop.notifications]
 # enabled = true         # master switch for desktop system notifications
 # device_pairing = true  # notify when a device requests to join or add a sync path
+# [desktop.cue]
+# enabled = true         # show ephemeral Action Cue pill for matching clipboard items
+# duration_ms = 5000     # 2000..15000 ms display duration
+# shortcut = "Space"     # ephemeral shortcut while Cue is visible; "" disables keyboard trigger
 
 # Logging and PostHog/OTLP upload. All four remote signals default on.
 # Traces use a fixed 1% root sample when enabled.

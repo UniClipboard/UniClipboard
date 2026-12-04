@@ -66,6 +66,24 @@ Saved-but-not-applied failures remain visible. Native login status remains a sep
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).
 
+## Action Cue
+
+Helper uses the notification event stream to reconcile the current Cue slot with
+the local service. The on-demand Cue role shows a non-activating window and
+limits pointer input to the visible pill. Helper registers its Cue shortcut only
+for the confirmed visible slot. It releases the shortcut when that slot clears,
+hides, expires, or is replaced. A pointer action can complete after the service
+consumes its slot and broadcasts the clear event. Settings > Shortcuts exposes
+`desktop.cue.*` (including `allow_local_copy`, defaulting to false) and the six
+host-owned Quick Open toggles (`desktop.quick_open.*`), while Settings > Plugins
+excludes host Quick Open from the built-in plugin list.
+
+The single Desktop executable runs Helper as `--role helper`. Helper and the
+previous `tray` role share the profile's kernel lock. On upgrade the new build
+verifies a live legacy endpoint against the installed executable identity before
+requesting retirement. It waits for the shared lock before opening its endpoint.
+Existing resource metrics and crash reports keep the `tray` role label.
+
 ## Built-in plugin management
 
 Settings > Plugins lists Tailcat sync, the Sensitive Content Guard, Smart Preview, and content classification. Plugin details use a compact back icon immediately before the toolbar title. The icon retains the translated “Back to plugins” accessible name and tooltip; the plugin list has no back icon. The detail pages edit the existing configuration through the revision-checked local API. Plugin maps and pointer values are copied before editing; failed writes retain the authoritative service snapshot. A successful save publishes the returned configuration on the view thread before controls accept another write. Saved-but-unapplied and invalid-file states remain visible. The list shows capability tags, the plugin ID, an inline enable switch (Tailcat is fixed on) and a name or ID filter. A detail page has an entity header, and an overview with capability, event and run-state facts.
@@ -88,7 +106,7 @@ The detail and list names come from the manifest's text for the current UI langu
 
 The WeType marketplace detail opens the installed plugin's shared-space setup after enablement. Once the service runs the plugin, Desktop accepts the six-digit WeType code on the plugin detail and submits it to the existing channel pairing endpoint using the selected instance. The first space uses the installed default instance. The form clears the code on submission and shows the joined space when the service reports its external channel. Connection options contain explicit recovery of an existing provider pairing and creation of additional instances for other spaces.
 
-The history toolbar (`history.toolbar`) and the history list/grid right-click context menu "动作" submenu (`history.item_menu`) expose matching plugin Actions filtered by both declared `Accepts` and `Placements`, displaying each Action's plugin provenance subtitle. When a single item has no matching Actions (or multiple items are selected), the context menu hides the "动作" submenu. Desktop honors each Action's declared `PostActions`: `copy` requests clipboard application through the active adapter, `notify` shows a window-level status toast (with running cancellation), `present` opens a BoardUI result dialog with copy, view-item, explicit `http(s)://` open-link controls, and a locally generated QR code (expanded by default) for non-loopback `http(s)://` URLs within scannable length bounds, `select` focuses the new history item, and `none` commits silently to history. A clipboard failure leaves the committed result in history. See the [settings contract](../contracts/plugin-settings-contract.md) and [Action contract](../contracts/clipboard-action-contract.md).
+The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legacy `history.toolbar`, deduplicated by key), the history list/grid right-click top-level context menu (`history.context_menu`), and the right-click "动作" submenu (`history.item_menu`) expose matching plugin Actions filtered by both declared `Accepts` and `Placements`, displaying each Action's bundled icon and plugin provenance subtitle (the duplicated per-item top history toolbar buttons are removed). When a single item has no matching Actions (or multiple items are selected), the context menu hides the "动作" submenu. For `export_file` effects (such as `builtin.export/export_image`), Desktop opens a native save dialog with format filters, streams the original history part atomically to the chosen path, and shows a completion toast with a "Show in Finder" / "Show in Folder" reveal action. Desktop honors each Action's declared `PostActions`: `copy` requests clipboard application through the active adapter, `notify` shows a window-level status toast (with running cancellation), `present` opens a BoardUI result dialog with copy, view-item, explicit `http(s)://` open-link controls, and a locally generated QR code (expanded by default) for non-loopback `http(s)://` URLs within scannable length bounds, `select` focuses the new history item, and `none` commits silently to history. A clipboard failure leaves the committed result in history. See the [settings contract](../contracts/plugin-settings-contract.md) and [Action contract](../contracts/clipboard-action-contract.md).
 
 ## Audit Log
 

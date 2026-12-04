@@ -21,7 +21,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
-import android.provider.Settings
 import android.system.Os
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -33,26 +32,24 @@ import mobile.AndroidNetworkInterfaces
 import mobile.CancelToken
 import mobile.Engine
 import mobile.EventSink
-import mobile.FileOpener
-import mobile.FileStream
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
 import java.net.NetworkInterface
 import java.net.SocketException
-import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 internal interface UnicEngineUiListener {
   fun onEngineEvent(eventJSON: String)
   fun onEngineResync(reason: String)
   fun onBackgroundSyncStateChanged(reason: String)
 }
+
 
 /**
  * Process-scoped owner of the in-process Go Engine, network callbacks, system clipboard observer,
@@ -132,6 +129,16 @@ internal object UnicEngineHost {
   private var observationSequence: Long = 0L
   private var lastObservedFingerprint: String? = null
   private var lastAppliedFingerprint: String? = null
+  @Volatile private var observedClipboardVersion: String? = null
+  private var localClipboardChanged = false
+  private val shareLock = Any()
+  @Volatile private var shareSessionActive = false
+  private var stagingShares = 0
+  private var baselineAfterShare = false
+  private var shareEndedAtMs = 0L
+  private var shareReceipts = emptySet<String>()
+  @Volatile private var foregroundClipboardNeedsSync = true
+  @Volatile private var foregroundFocusProvider: (() -> Boolean)? = null
   private var resolvedDataDir: String? = null
   private var resolvedCacheDir: String? = null
   private var bgDrainJob: kotlinx.coroutines.Job? = null
@@ -152,6 +159,7 @@ internal object UnicEngineHost {
     if (overlayController == null) {
       overlayController = OverlayClipboardController(
         appContext = app,
+        canReadAutomatically = { !shareSessionActive },
         onBackgroundClipCaptured = { snapshot ->
           handleBackgroundClipCaptured(app, snapshot)
         },
@@ -160,25 +168,34 @@ internal object UnicEngineHost {
         },
       )
     }
-    if (shizukuController == null) {
-      shizukuController = ShizukuClipboardController(
-        appContext = app,
-        onBackgroundClipCaptured = { snapshot ->
-          handleBackgroundClipCaptured(app, snapshot)
-        },
-        onStateChanged = { state ->
-          resourceCollector?.recordStateSnapshot()
-          engineScope.launch {
-            reconcileBackgroundMonitors(app)
-            refreshHostCapabilities(app)
-          }
-          notifyBackgroundSyncStateChanged(app, "shizuku:$state")
-        },
-      ).also { it.registerListeners() }
+    if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU) {
+      shizuku(app)
     }
     return app
   }
 
+  @Synchronized
+  private fun shizuku(app: Context): ShizukuClipboardController =
+    shizukuController ?: ShizukuClipboardController(
+      appContext = app,
+      canReadAutomatically = { !shareSessionActive },
+      onBackgroundClipCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
+      onStateChanged = { state ->
+        resourceCollector?.recordStateSnapshot()
+        engineScope.launch {
+          reconcileBackgroundMonitors(app)
+          refreshHostCapabilities(app)
+        }
+        notifyBackgroundSyncStateChanged(app, "shizuku:$state")
+      },
+    ).also {
+      shizukuController = it
+      it.setForegroundState(isForeground)
+      it.setScreenInteractive(isScreenInteractive(app))
+      it.registerListeners()
+    }
+
+  @Synchronized
   fun attachUi(context: Context, listener: UnicEngineUiListener) {
     val app = ensureInitialized(context)
     uiAttached = true
@@ -190,18 +207,21 @@ internal object UnicEngineHost {
     }
   }
 
+  @Synchronized
   fun detachUi(listener: UnicEngineUiListener) {
-    if (uiListener === listener) {
-      uiListener = null
-    }
+    if (uiListener !== listener) return
+    uiListener = null
     uiAttached = false
+    foregroundFocusProvider = null
     hasActivityWindowFocus = false
     isForeground = false
+    synchronized(shareLock) { stagingShares = 0 }
     val app = appContext ?: return
     overlayController?.setForegroundState(false)
     shizukuController?.setForegroundState(false)
     resourceCollector?.recordStateSnapshot()
     engineScope.launch {
+      if (!uiAttached) setShareSessionActive(false)
       if (!serviceRetained && !BackgroundSyncService.running && !shouldKeepAliveWithoutService(app)) {
         shutdownEngineInternal()
       } else {
@@ -260,6 +280,8 @@ internal object UnicEngineHost {
   }
 
   fun onActivityEntersForeground(context: Context, hasFocusProvider: () -> Boolean) {
+    foregroundFocusProvider = hasFocusProvider
+    foregroundClipboardNeedsSync = true
     isForeground = true
     overlayController?.setForegroundState(true)
     shizukuController?.setForegroundState(true)
@@ -276,6 +298,10 @@ internal object UnicEngineHost {
     engineScope.launch {
       val app = ensureInitialized(rawApp)
       val eng = engine ?: return@launch
+      localClipboardChanged = false
+      if (!shareSessionActive) {
+        syncForegroundClipboard(app, eng, hasFocusProvider)
+      }
       resourceCollector?.onStateTransition(eng)
       reconcileRuntimeState(app)
       reconcileBackgroundMonitors(app)
@@ -286,7 +312,7 @@ internal object UnicEngineHost {
         val app = ensureInitialized(rawApp)
         val eng = engine ?: return@launch
         if (!isForeground) return@launch
-        syncForegroundClipboard(app, eng, isResume = true, hasFocusProvider = hasFocusProvider)
+        syncForegroundClipboard(app, eng, hasFocusProvider)
       }
     }, 150L)
   }
@@ -326,6 +352,7 @@ internal object UnicEngineHost {
     derpMapUrl: String? = null,
     hasFocusProvider: () -> Boolean,
   ): String {
+    foregroundFocusProvider = hasFocusProvider
     val app = ensureInitialized(context)
     resolvedDataDir = dataDir
     resolvedCacheDir = cacheDir
@@ -343,7 +370,7 @@ internal object UnicEngineHost {
           engineScope.launch {
             val eng = engine ?: return@launch
             if (isForeground) {
-              syncForegroundClipboard(app, eng, isResume = false, hasFocusProvider = hasFocusProvider)
+              syncForegroundClipboard(app, eng, hasFocusProvider)
             }
           }
         }, 150L)
@@ -360,7 +387,7 @@ internal object UnicEngineHost {
         engineScope.launch {
           val eng = engine ?: return@launch
           if (isForeground) {
-            syncForegroundClipboard(app, eng, isResume = false, hasFocusProvider = hasFocusProvider)
+            syncForegroundClipboard(app, eng, hasFocusProvider)
           }
         }
       }, 150L)
@@ -503,8 +530,30 @@ internal object UnicEngineHost {
     observationEpoch = ""
     observationSequence = 0L
 
-    reconcileRuntimeState(app)
+    val deferActiveForForegroundClip = isForeground && !shareSessionActive && foregroundClipboardNeedsSync
+    if (deferActiveForForegroundClip) {
+      isEngineSuspended = true
+      runCatching { eng.setRuntimeState("suspended") }
+    } else {
+      reconcileRuntimeState(app)
+    }
     eng.start(null)
+    if (deferActiveForForegroundClip) {
+      val provider = foregroundFocusProvider
+      if (provider != null) {
+        val deadline = System.currentTimeMillis() + 800L
+        while (isForeground && !shareSessionActive && foregroundClipboardNeedsSync && System.currentTimeMillis() < deadline) {
+          syncForegroundClipboard(app, eng, provider)
+          if (!foregroundClipboardNeedsSync) break
+          try {
+            Thread.sleep(25L)
+          } catch (_: InterruptedException) {
+            break
+          }
+        }
+      }
+      reconcileRuntimeState(app)
+    }
     startNetworkMonitor(app)
     startClipboardListener(app)
     startScreenReceiver(app)
@@ -547,38 +596,17 @@ internal object UnicEngineHost {
     return pm.isIgnoringBatteryOptimizations(context.packageName)
   }
 
-  fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
-    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-      data = Uri.parse("package:${context.packageName}")
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-      context.applicationContext.startActivity(intent)
-      true
-    } catch (_: Exception) {
-      false
-    }
-  }
-
-  fun requestOverlayPermission(context: Context): Boolean {
-    ensureInitialized(context)
-    return overlayController?.requestOverlayPermission() == true
-  }
-
   fun requestShizukuPermission(context: Context): Boolean {
-    ensureInitialized(context)
-    return shizukuController?.requestPermission() == true
+    return shizuku(ensureInitialized(context)).requestPermission()
   }
 
   fun openShizukuAppOrGuide(context: Context): Boolean {
-    ensureInitialized(context)
-    return shizukuController?.openShizukuAppOrGuide() == true
+    return shizuku(ensureInitialized(context)).openShizukuAppOrGuide()
   }
 
   fun resolveBackgroundClipboardRestriction(context: Context): Boolean {
-    ensureInitialized(context)
-    val ok = shizukuController?.resolveBackgroundClipboardRestrictionSync() == true
-    val app = context.applicationContext
+    val app = ensureInitialized(context)
+    val ok = shizuku(app).resolveBackgroundClipboardRestrictionSync()
     engineScope.launch {
       reconcileBackgroundMonitors(app)
       refreshHostCapabilities(app)
@@ -701,10 +729,10 @@ internal object UnicEngineHost {
         }
       }
       ClipboardAccessMethod.SHIZUKU -> {
-        val shizuku = shizukuController
-        val restricted = shizuku?.isBackgroundClipboardRestricted() == true
-        val available = shizuku?.isAvailable() == true
-        val authorized = shizuku?.hasPermission() == true
+        val shizuku = shizuku(app)
+        val restricted = shizuku.isBackgroundClipboardRestricted()
+        val available = shizuku.isAvailable()
+        val authorized = shizuku.hasPermission()
         when {
           restricted -> {
             obj.put("status", "incompatible")
@@ -878,7 +906,6 @@ internal object UnicEngineHost {
 
   private fun reconcileBackgroundMonitors(app: Context) {
     val overlay = overlayController ?: return
-    val shizuku = shizukuController ?: return
     val shouldMonitor =
       engine != null &&
         isBackgroundSyncPermittedNow(app) &&
@@ -887,7 +914,7 @@ internal object UnicEngineHost {
 
     if (!shouldMonitor) {
       overlay.stopAll()
-      shizuku.stopMonitoring()
+      shizukuController?.stopMonitoring()
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
@@ -895,18 +922,18 @@ internal object UnicEngineHost {
 
     when (BackgroundSyncPrefs.clipboardAccessMethod(app)) {
       ClipboardAccessMethod.OVERLAY_POLLING -> {
-        shizuku.stopMonitoring()
+        shizukuController?.stopMonitoring()
         overlay.stopEventMonitor()
         overlay.startPolling()
       }
       ClipboardAccessMethod.OVERLAY_EVENT -> {
-        shizuku.stopMonitoring()
+        shizukuController?.stopMonitoring()
         overlay.stopPolling()
         overlay.startEventMonitor()
       }
       ClipboardAccessMethod.SHIZUKU -> {
         overlay.stopAll()
-        shizuku.startMonitoring()
+        shizuku(app).startMonitoring()
       }
     }
     resourceCollector?.recordStateSnapshot()
@@ -938,6 +965,40 @@ internal object UnicEngineHost {
   // System clipboard observation, staging & background auto-apply
   // ---------------------------------------------------------------------------
 
+  fun beginIncomingShare() = synchronized(shareLock) {
+    stagingShares++
+    shareSessionActive = true
+  }
+
+  fun finishIncomingShare() = synchronized(shareLock) {
+    stagingShares = (stagingShares - 1).coerceAtLeast(0)
+    Unit
+  }
+
+  fun setShareSessionActive(active: Boolean) {
+    if (active) {
+      synchronized(shareLock) { shareSessionActive = true }
+      return
+    }
+    if (!shareSessionActive) return
+    val received = runCatching { engine?.let { JSONArray(it.listReceived()) } }.getOrNull()
+    val receipts = received?.let { list ->
+      (0 until list.length()).mapNotNull { list.optJSONObject(it)?.optString("receipt_id") }.toSet()
+    }.orEmpty()
+    synchronized(shareLock) {
+      if (stagingShares != 0) return
+      shareReceipts = receipts
+      baselineAfterShare = true
+      shareEndedAtMs = System.currentTimeMillis()
+      foregroundClipboardNeedsSync = true
+      shareSessionActive = false
+    }
+    val app = appContext ?: return
+    val eng = engine ?: return
+    val hasFocus = foregroundFocusProvider ?: return
+    if (isForeground) syncForegroundClipboard(app, eng, hasFocus)
+  }
+
   fun markSelfAppliedText(text: String) {
     val fp = "text:${sha256Hex(text.toByteArray(Charsets.UTF_8))}"
     lastAppliedFingerprint = fp
@@ -948,22 +1009,34 @@ internal object UnicEngineHost {
   fun observeCurrentForegroundClipboard(context: Context, explicit: Boolean): String {
     val app = ensureInitialized(context)
     val eng = engine ?: throw IllegalStateException("engine is not initialized")
-    val snap = readAndroidClipboardSnapshot(app)
-    return observeClipSnapshot(app, eng, snap, explicit = explicit)
+    if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
+    if (!explicit && foregroundClipboardNeedsSync) {
+      foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
+      return "{\"skipped\":true,\"reason\":\"baseline\"}"
+    }
+    val (snapshot, version) = readAndroidClipboard(app)
+    val result = observeClipSnapshot(app, eng, snapshot, explicit = explicit)
+    rememberClipboardRead(snapshot, version, result)
+    return result
   }
 
   private fun handleBackgroundClipCaptured(app: Context, snapshot: AndroidClipSnapshot) {
     engineScope.launch {
       try {
         val eng = engine ?: return@launch
-        if (isForeground) return@launch
+        if (isForeground || shareSessionActive) return@launch
         if (!isBackgroundSyncPermittedNow(app) ||
           !BackgroundSyncPrefs.backgroundUpload(app) ||
           !BackgroundSyncPrefs.automaticCapture(app)
         ) {
           return@launch
         }
-        observeClipSnapshot(app, eng, snapshot, explicit = false)
+        val copiedAt = snapshot.copiedAtMs
+        if (baselineAfterShare && copiedAt > 0 && copiedAt <= shareEndedAtMs) return@launch
+        val result = observeClipSnapshot(
+          app, eng, snapshot, explicit = false, baselineOnly = baselineAfterShare && copiedAt <= 0,
+        )
+        if (rememberClipboardRead(snapshot, snapshot.version, result)) baselineAfterShare = false
       } catch (error: Exception) {
         Log.w(TAG, "Background clipboard observe failed: ${error.javaClass.simpleName}")
       } finally {
@@ -979,7 +1052,9 @@ internal object UnicEngineHost {
     eng: Engine,
     snap: AndroidClipSnapshot,
     explicit: Boolean,
+    baselineOnly: Boolean = false,
   ): String {
+    if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
     if (snap is AndroidClipSnapshot.Empty) {
       return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     }
@@ -987,6 +1062,12 @@ internal object UnicEngineHost {
       ?: return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     val (fp, leaseID) = staged
     try {
+      if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
+      if (baselineOnly) {
+        setObservationBaseline(eng, leaseID)
+        lastObservedFingerprint = fp
+        return "{\"skipped\":true,\"reason\":\"baseline\"}"
+      }
       if (fp == lastAppliedFingerprint) {
         return "{\"skipped\":true,\"reason\":\"self_applied\"}"
       }
@@ -1003,6 +1084,7 @@ internal object UnicEngineHost {
       val res = eng.observeClipboard(obsReq.toString())
       observationSequence = nextSeq
       lastObservedFingerprint = fp
+      localClipboardChanged = true
       return res
     } finally {
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
@@ -1012,20 +1094,36 @@ internal object UnicEngineHost {
   private fun syncForegroundClipboard(
     ctx: Context,
     eng: Engine,
-    isResume: Boolean,
     hasFocusProvider: () -> Boolean,
   ) {
     val hasFocus = onMainSync { hasFocusProvider() }
     hasActivityWindowFocus = hasFocus
     refreshHostCapabilities(ctx)
-    if (!hasFocus) return
-    if (!BackgroundSyncPrefs.automaticCapture(ctx)) return
-
-    val snap = readAndroidClipboardSnapshot(ctx)
-    if (snap is AndroidClipSnapshot.Empty) {
-      if (observationEpoch.isEmpty()) {
-        try { ensureEmptyObservationBaseline(eng) } catch (_: Exception) {}
+    if (!hasFocus || shareSessionActive || !foregroundClipboardNeedsSync) return
+    val (snap, version) = readAndroidClipboard(ctx)
+    val previous = observedClipboardVersion
+    if (previous != version && (previous != null || snap !is AndroidClipSnapshot.Empty)) {
+      localClipboardChanged = true
+    }
+    if (!BackgroundSyncPrefs.automaticCapture(ctx)) {
+      val readable = version == EMPTY_CLIPBOARD_VERSION || (version != null && snap !is AndroidClipSnapshot.Empty)
+      if (readable) {
+        if (version == EMPTY_CLIPBOARD_VERSION || (baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs)) {
+          observedClipboardVersion = version
+        }
+        baselineAfterShare = false
       }
+      foregroundClipboardNeedsSync = baselineAfterShare
+      return
+    }
+
+    if (snap is AndroidClipSnapshot.Empty) {
+      if (version == EMPTY_CLIPBOARD_VERSION) {
+        try { ensureEmptyObservationBaseline(eng) } catch (_: Exception) {}
+        observedClipboardVersion = version
+      }
+      baselineAfterShare = false
+      foregroundClipboardNeedsSync = false
       return
     }
     val staged = try {
@@ -1035,11 +1133,11 @@ internal object UnicEngineHost {
     } ?: return
     val (fp, leaseID) = staged
     try {
-      val changedWhileAway = isResume &&
-        lastObservedFingerprint != null &&
-        fp != lastObservedFingerprint &&
-        fp != lastAppliedFingerprint
-      if (changedWhileAway && BackgroundSyncPrefs.automaticCapture(ctx)) {
+      if (shareSessionActive) return
+      val changedWhileAway = (version == null || version != previous) &&
+        fp != lastObservedFingerprint && fp != lastAppliedFingerprint
+      val predatesShareExit = baselineAfterShare && snap.copiedAtMs <= shareEndedAtMs
+      if (changedWhileAway && !predatesShareExit) {
         ensureEmptyObservationBaseline(eng)
         val nextSeq = observationSequence + 1L
         val obsReq = JSONObject()
@@ -1049,18 +1147,13 @@ internal object UnicEngineHost {
           .put("lease_id", leaseID)
         eng.observeClipboard(obsReq.toString())
         observationSequence = nextSeq
-      } else if (observationEpoch.isEmpty()) {
-        val newEpoch = "android-${UUID.randomUUID().toString().take(12)}"
-        val baseReq = JSONObject()
-          .put("epoch", newEpoch)
-          .put("sequence", "1")
-          .put("mode", "baseline")
-          .put("lease_id", leaseID)
-        eng.observeClipboard(baseReq.toString())
-        observationEpoch = newEpoch
-        observationSequence = 1L
+      } else if (observationEpoch.isEmpty() || baselineAfterShare) {
+        setObservationBaseline(eng, leaseID)
       }
       lastObservedFingerprint = fp
+      observedClipboardVersion = version
+      baselineAfterShare = false
+      foregroundClipboardNeedsSync = false
     } catch (_: Exception) {
     } finally {
       try { eng.releaseContent(leaseID) } catch (_: Exception) {}
@@ -1074,13 +1167,13 @@ internal object UnicEngineHost {
       return
     }
     if (kind != "received") return
-    if (isForeground) return
+    if (isForeground || shareSessionActive || baselineAfterShare) return
     if (!BackgroundSyncPrefs.autoApplyReceived(app)) return
     if (!canApplyInBackground(app)) return
 
     engineScope.launch {
       val eng = engine ?: return@launch
-      if (isForeground) return@launch
+      if (isForeground || shareSessionActive || baselineAfterShare) return@launch
       tryAutoApplyLatestReceivedInBackground(app, eng)
     }
   }
@@ -1088,20 +1181,27 @@ internal object UnicEngineHost {
   private fun tryAutoApplyLatestReceivedInBackground(app: Context, eng: Engine) {
     try {
       val list = JSONArray(eng.listReceived())
-      if (list.length() == 0) return
-      val newest = list.optJSONObject(0) ?: return
-      if (newest.optString("apply_state", "") != "available") return
-      val receiptID = newest.optString("receipt_id", "")
+      val candidate = (0 until list.length()).asSequence().mapNotNull(list::optJSONObject).firstOrNull {
+        !it.optBoolean("auto_apply_superseded")
+      }
+      if (candidate?.optString("apply_state") != "available") return
+      val receiptID = candidate.optString("receipt_id")
       if (receiptID.isEmpty()) return
-      applyReceivedToClipboard(app, receiptID)
+      applyReceivedToClipboard(app, receiptID, automatic = true)
     } catch (error: Exception) {
       Log.w(TAG, "Background auto-apply skipped: ${error.javaClass.simpleName}")
     }
   }
 
-  fun applyReceivedToClipboard(context: Context, receiptID: String): String {
+  fun applyReceivedToClipboard(context: Context, receiptID: String, automatic: Boolean): String {
     val app = ensureInitialized(context)
     val eng = engine ?: throw IllegalStateException("engine is not initialized")
+    if (automatic && (shareSessionActive || receiptID in shareReceipts)) {
+      return "{\"applied\":false}"
+    }
+    if (automatic && isForeground && foregroundClipboardNeedsSync) {
+      foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
+    }
     val list = JSONArray(eng.listReceived())
     var entry: JSONObject? = null
     for (i in 0 until list.length()) {
@@ -1111,8 +1211,9 @@ internal object UnicEngineHost {
         break
       }
     }
-    val parts = entry?.optJSONObject("content")?.optJSONArray("parts")
-      ?: throw NoSuchElementException("received item not found")
+    val item = entry ?: throw NoSuchElementException("received item not found")
+    val parts = item.getJSONObject("content").getJSONArray("parts")
+    val catchup = item.optString("delivery_mode") == "catchup"
 
     val expectedEpoch = observationEpoch
     val expectedSeq = observationSequence.toString()
@@ -1120,13 +1221,26 @@ internal object UnicEngineHost {
       .put("receipt_id", receiptID)
       .put("expected_epoch", expectedEpoch)
       .put("expected_sequence", expectedSeq)
+      .put("automatic", automatic)
     val ticket = JSONObject(eng.beginApply(beginReq.toString()))
     val token = ticket.getString("token")
     val leaseID = ticket.getString("lease_id")
 
+    val canWrite = AtomicBoolean(true)
     var reported = false
     try {
       var applied = false
+      var deferred = false
+      val startedInForeground = isForeground
+      val allowWrite: ((String?) -> Boolean)? = if (automatic) { version ->
+        val allowed = canWrite.get() && version != null && version == observedClipboardVersion &&
+          !shareSessionActive && receiptID !in shareReceipts &&
+          !baselineAfterShare && !(catchup && localClipboardChanged) &&
+          isForeground == startedInForeground && (!startedInForeground ||
+            (!foregroundClipboardNeedsSync && foregroundFocusProvider?.invoke() == true))
+        deferred = !allowed
+        allowed
+      } else null
       var imgPart: JSONObject? = null
       var txtPart: JSONObject? = null
       for (i in 0 until parts.length()) {
@@ -1150,9 +1264,12 @@ internal object UnicEngineHost {
         eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
         val imgBytes = destFile.readBytes()
         val appliedFp = "img:${sha256Hex(imgBytes)}"
-        lastAppliedFingerprint = appliedFp
-        lastObservedFingerprint = appliedFp
-        applied = writeImageToClipboardAware(app, destFile)
+        applied = writeImageToClipboardAware(app, destFile, allowWrite)
+        if (applied && observedClipboardVersion != null) {
+          lastAppliedFingerprint = appliedFp
+          lastObservedFingerprint = appliedFp
+        }
+        // A write can time out after Android took ownership of the URI.
         cleanupOldClipboardFiles(clipDir)
       } else if (txtPart != null) {
         val partID = txtPart.optString("id", "")
@@ -1160,13 +1277,30 @@ internal object UnicEngineHost {
         val text = JSONObject(previewJSON).optString("text", "")
         if (text.isNotEmpty()) {
           val appliedFp = "text:${sha256Hex(text.toByteArray(Charsets.UTF_8))}"
-          lastAppliedFingerprint = appliedFp
-          lastObservedFingerprint = appliedFp
-          applied = writeTextToClipboardAware(app, text)
+          applied = writeTextToClipboardAware(app, text, allowWrite)
+          if (applied && observedClipboardVersion != null) {
+            lastAppliedFingerprint = appliedFp
+            lastObservedFingerprint = appliedFp
+          }
         }
       }
 
+      if (applied && observedClipboardVersion == null) {
+        reportUnverifiedClipboardWrite(app, eng, token)
+        reported = true
+        return "{\"applied\":false}"
+      }
+
       if (!applied) {
+        if (deferred) {
+          reportApplyFailure(eng, token, "conflict", outcome = "deferred")
+          reported = true
+          if (isForeground && !shareSessionActive && !baselineAfterShare) {
+            foregroundClipboardNeedsSync = true
+            foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
+          }
+          return "{\"applied\":false}"
+        }
         reportApplyFailure(eng, token, if (!isForeground) "permission_denied" else "unsupported")
         reported = true
         throw UnsupportedOperationException("received content cannot be applied to clipboard")
@@ -1192,6 +1326,7 @@ internal object UnicEngineHost {
       reported = true
       return "{\"applied\":true}"
     } finally {
+      canWrite.set(false)
       if (!reported) {
         reportApplyFailure(eng, token, "internal")
       }
@@ -1212,6 +1347,7 @@ internal object UnicEngineHost {
     var reported = false
     try {
       var applied = false
+      var appliedFingerprint: String? = null
       val itemObj = JSONObject(eng.getHistoryItem(historyID))
       val kind = itemObj.optString("kind", "")
       if (kind == "image") {
@@ -1228,18 +1364,14 @@ internal object UnicEngineHost {
           tmpFile
         }
         val imgBytes = finalFile.readBytes()
-        val fp = "img:${sha256Hex(imgBytes)}"
-        lastAppliedFingerprint = fp
-        lastObservedFingerprint = fp
+        appliedFingerprint = "img:${sha256Hex(imgBytes)}"
         applied = writeImageToClipboardAware(app, finalFile)
         cleanupOldClipboardFiles(clipDir)
       } else {
         val previewJSON = eng.readHistoryFullText(historyID, 4194304L)
         val text = JSONObject(previewJSON).optString("text", "")
         if (text.isNotEmpty()) {
-          val fp = "text:${sha256Hex(text.toByteArray(Charsets.UTF_8))}"
-          lastAppliedFingerprint = fp
-          lastObservedFingerprint = fp
+          appliedFingerprint = "text:${sha256Hex(text.toByteArray(Charsets.UTF_8))}"
           applied = writeTextToClipboardAware(app, text)
         }
       }
@@ -1249,6 +1381,14 @@ internal object UnicEngineHost {
         reported = true
         throw UnsupportedOperationException("clipboard content could not be applied")
       }
+
+      if (observedClipboardVersion == null) {
+        reportUnverifiedClipboardWrite(app, eng, token)
+        reported = true
+        return "{\"applied\":false}"
+      }
+      lastAppliedFingerprint = appliedFingerprint
+      lastObservedFingerprint = appliedFingerprint
 
       val reportPayload = if (expectedEpoch.isEmpty()) {
         JSONObject()
@@ -1277,38 +1417,65 @@ internal object UnicEngineHost {
     }
   }
 
-  private fun writeTextToClipboardAware(app: Context, text: String): Boolean {
+  private fun writeTextToClipboardAware(
+    app: Context,
+    text: String,
+    allowWrite: ((String?) -> Boolean)? = null,
+  ): Boolean {
     overlayController?.suppressLogcatBriefly()
     if (!isForeground) {
       val method = BackgroundSyncPrefs.clipboardAccessMethod(app)
       if (method == ClipboardAccessMethod.SHIZUKU && shizukuController?.hasPermission() == true) {
-        if (shizukuController?.writeTextSync(text) == true) return true
+        if (shizukuController?.writeTextSync(text, allowWrite, ::rememberClipboardWrite) == true) return true
       } else if (overlayController?.hasOverlayPermission() == true) {
-        if (overlayController?.writeTextSync(text) == true) return true
+        if (overlayController?.writeTextSync(text, allowWrite, ::rememberClipboardWrite) == true) return true
       }
       return false
     }
-    return onMainSync {
-      val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@onMainSync false
-      cm.setPrimaryClip(ClipData.newPlainText("UniClipboard", text))
-      true
-    }
+    val clip = ClipData.newPlainText("UniClipboard", text)
+    return writeForegroundClipboard(app, clip, allowWrite)
   }
 
-  private fun writeImageToClipboardAware(app: Context, destFile: File): Boolean {
+  private fun writeImageToClipboardAware(
+    app: Context,
+    destFile: File,
+    allowWrite: ((String?) -> Boolean)? = null,
+  ): Boolean {
     overlayController?.suppressLogcatBriefly()
     val contentUri = FileProvider.getUriForFile(app, "${app.packageName}.unic.fileprovider", destFile)
     if (!isForeground) {
       if (overlayController?.hasOverlayPermission() == true) {
-        return overlayController?.writeImageUriSync(contentUri) == true
+        return overlayController?.writeImageUriSync(contentUri, allowWrite, ::rememberClipboardWrite) == true
       }
       return false
     }
-    return onMainSync {
+    val clip = ClipData.newUri(app.contentResolver, "UniClipboard", contentUri)
+    return writeForegroundClipboard(app, clip, allowWrite)
+  }
+
+  private fun writeForegroundClipboard(app: Context, clip: ClipData, allowWrite: ((String?) -> Boolean)?): Boolean =
+    onMainSync {
       val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@onMainSync false
-      cm.setPrimaryClip(ClipData.newUri(app.contentResolver, "UniClipboard", contentUri))
+      val writeId = clip.markClipboardWrite()
+      if (allowWrite != null) {
+        val version = runCatching { androidClipboardVersion(cm.primaryClip) }.getOrNull()
+        if (!allowWrite(version)) return@onMainSync false
+      }
+      cm.setPrimaryClip(clip)
+      rememberClipboardWrite(runCatching { verifiedClipboardWriteVersion(cm.primaryClip, writeId) }.getOrNull())
       true
     }
+
+  private fun rememberClipboardWrite(version: String?) {
+    observedClipboardVersion = version
+  }
+
+  private fun reportUnverifiedClipboardWrite(app: Context, eng: Engine, token: String) {
+    reportApplyFailure(eng, token, "conflict", outcome = "deferred")
+    lastAppliedFingerprint = null
+    lastObservedFingerprint = null
+    foregroundClipboardNeedsSync = true
+    if (isForeground) foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
   }
 
   // ---------------------------------------------------------------------------
@@ -1370,6 +1537,7 @@ internal object UnicEngineHost {
       if (clipListener != null) return@post
       val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@post
       val listener = ClipboardManager.OnPrimaryClipChangedListener {
+        if (shareSessionActive) return@OnPrimaryClipChangedListener
         if (!isForeground) {
           // While backgrounded, attempting to inspect primaryClip is what prompts Android's
           // ClipboardService to log the denial line for our package when `overlay-event` is active.
@@ -1380,11 +1548,17 @@ internal object UnicEngineHost {
         }
         engineScope.launch {
           val eng = engine ?: return@launch
-          if (!isForeground) return@launch
+          if (!isForeground || shareSessionActive) return@launch
           if (BackgroundSyncPrefs.automaticCapture(app)) {
             try {
-              val snap = readAndroidClipboardSnapshot(app)
-              observeClipSnapshot(app, eng, snap, explicit = false)
+              if (foregroundClipboardNeedsSync) {
+                foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
+              } else {
+                if (!onMainSync { foregroundFocusProvider?.invoke() == true }) return@launch
+                val (snapshot, version) = readAndroidClipboard(app)
+                val result = observeClipSnapshot(app, eng, snapshot, explicit = false)
+                rememberClipboardRead(snapshot, version, result)
+              }
             } catch (_: Exception) {
             }
           }
@@ -1456,10 +1630,13 @@ internal object UnicEngineHost {
   }
 
   private fun updateScreenInteractiveState(app: Context) {
+    applyScreenInteractiveState(isScreenInteractive(app))
+  }
+
+  private fun isScreenInteractive(app: Context): Boolean {
     val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val km = app.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-    val interactive = (pm?.isInteractive ?: true) && (km?.isKeyguardLocked != true)
-    applyScreenInteractiveState(interactive)
+    return (pm?.isInteractive ?: true) && (km?.isKeyguardLocked != true)
   }
 
   // ---------------------------------------------------------------------------
@@ -1468,40 +1645,59 @@ internal object UnicEngineHost {
 
   private fun ensureEmptyObservationBaseline(eng: Engine) {
     if (observationEpoch.isNotEmpty()) return
+    setObservationBaseline(eng)
+  }
+
+  private fun setObservationBaseline(eng: Engine, leaseID: String? = null) {
     val newEpoch = "android-${UUID.randomUUID().toString().take(12)}"
     val req = JSONObject()
       .put("epoch", newEpoch)
       .put("sequence", "1")
       .put("mode", "baseline")
+      .put("lease_id", leaseID)
     eng.observeClipboard(req.toString())
     observationEpoch = newEpoch
     observationSequence = 1L
   }
 
-  private fun readAndroidClipboardSnapshot(ctx: Context): AndroidClipSnapshot {
+  private fun rememberClipboardRead(snapshot: AndroidClipSnapshot, version: String?, result: String): Boolean {
+    if (version == null) return false
+    val reason = JSONObject(result).optString("reason")
+    if (version == EMPTY_CLIPBOARD_VERSION ||
+      (snapshot !is AndroidClipSnapshot.Empty && reason != "empty_or_unsupported" && reason != "share_session")
+    ) {
+      if (observedClipboardVersion != version) localClipboardChanged = true
+      observedClipboardVersion = version
+      return true
+    }
+    return false
+  }
+
+  private fun readAndroidClipboard(ctx: Context): Pair<AndroidClipSnapshot, String?> {
     return onMainSync {
       val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        ?: return@onMainSync AndroidClipSnapshot.Empty
+        ?: return@onMainSync AndroidClipSnapshot.Empty to null
       val clip = try {
         cm.primaryClip
       } catch (_: Exception) {
-        null
-      } ?: return@onMainSync AndroidClipSnapshot.Empty
-      if (clip.itemCount <= 0) return@onMainSync AndroidClipSnapshot.Empty
+        return@onMainSync AndroidClipSnapshot.Empty to null
+      }
+      val version = androidClipboardVersion(clip)
+      if (clip == null || clip.itemCount <= 0) return@onMainSync AndroidClipSnapshot.Empty to version
       val item = clip.getItemAt(0)
       val uri = item.uri
       if (uri != null) {
         val resolvedMime = ctx.contentResolver.getType(uri)
           ?: (if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else null)
         if (resolvedMime != null && resolvedMime.startsWith("image/", ignoreCase = true)) {
-          return@onMainSync AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase())
+          return@onMainSync AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase(), version) to version
         }
       }
       val text = item.coerceToText(ctx)?.toString()
       if (!text.isNullOrEmpty() && !text.trim().startsWith("unic-pair:")) {
-        return@onMainSync AndroidClipSnapshot.Text(text, item.htmlText ?: "")
+        return@onMainSync AndroidClipSnapshot.Text(text, item.htmlText ?: "", version) to version
       }
-      AndroidClipSnapshot.Empty
+      AndroidClipSnapshot.Empty to version
     }
   }
 
@@ -1563,7 +1759,7 @@ internal object UnicEngineHost {
           }
           if (fileSize <= 0L) return null
           val fp = "img-uri:${sha256Hex("${snap.uri}:$fileSize".toByteArray(Charsets.UTF_8))}"
-          val opener = HostFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}")
+          val opener = AndroidContentFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}")
           val handleJSON = eng.importFileSource(displayName, snap.mime, true, opener)
           val leaseID = JSONObject(handleJSON).optString("lease_id", "")
           return if (leaseID.isEmpty()) null else Pair(fp, leaseID)
@@ -1603,11 +1799,11 @@ internal object UnicEngineHost {
     return if (finalLease.isEmpty()) null else Pair(fp, finalLease)
   }
 
-  private fun reportApplyFailure(eng: Engine, token: String, errorCode: String) {
+  private fun reportApplyFailure(eng: Engine, token: String, errorCode: String, outcome: String = "failed") {
     try {
       val payload = JSONObject()
         .put("token", token)
-        .put("outcome", "failed")
+        .put("outcome", outcome)
         .put("error_code", errorCode)
       eng.reportApplyResult(payload.toString())
     } catch (_: Exception) {
@@ -1631,15 +1827,6 @@ internal object UnicEngineHost {
     }
   }
 
-  private fun sha256Hex(bytes: ByteArray): String {
-    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
-    val sb = StringBuilder(digest.size * 2)
-    for (b in digest) {
-      sb.append(String.format("%02x", b))
-    }
-    return sb.toString()
-  }
-
   private fun <T> onMainSync(block: () -> T): T {
     if (Looper.myLooper() == Looper.getMainLooper()) {
       return block()
@@ -1660,37 +1847,5 @@ internal object UnicEngineHost {
     failure?.let { throw it }
     @Suppress("UNCHECKED_CAST")
     return value as T
-  }
-
-  private class HostFileOpener(
-    private val context: Context,
-    private val uri: Uri,
-    private val fileSize: Long,
-    private val fileVersion: String,
-  ) : FileOpener {
-    override fun open(): FileStream {
-      val stream: InputStream = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalStateException("cannot open content uri")
-      return object : FileStream {
-        @Volatile private var closed = false
-        override fun readChunk(maxBytes: Long): ByteArray {
-          if (closed || maxBytes <= 0) return ByteArray(0)
-          val size = maxBytes.coerceAtMost(262144L).toInt()
-          val buf = ByteArray(size)
-          val n = stream.read(buf, 0, size)
-          if (n <= 0) return ByteArray(0)
-          return if (n == size) buf else buf.copyOf(n)
-        }
-
-        override fun close() {
-          if (closed) return
-          closed = true
-          try { stream.close() } catch (_: Exception) {}
-        }
-      }
-    }
-
-    override fun size(): Long = fileSize
-    override fun version(): String = fileVersion
   }
 }

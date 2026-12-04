@@ -5,7 +5,7 @@ description: Sync clipboard content with third-party services that do not have a
 
 **External channels** are a special kind of sync target: the other side is not a device running unic, but a third-party service or app (such as a clipboard sync group in an input method). Because they have no unic device keys and cannot verify fingerprints, unic does not treat them as devices and instead manages them separately as "channels".
 
-Install SyncClipboard or the WeType clipboard plugin from the [Plugin Marketplace](./marketplace). After you configure the plugin, open **Devices** in Desktop to view and manage external channels.
+Install SyncClipboard or the WeType clipboard plugin from the [Plugin Marketplace](./marketplace). After you configure the plugin, open **Devices** in Desktop. Select a channel under **External channel** in the sidebar.
 
 ## How They Differ from Devices
 
@@ -16,14 +16,14 @@ Install SyncClipboard or the WeType clipboard plugin from the [Plugin Marketplac
 | Send target | Single device | A group; group members are shown for display only and cannot be authorized individually |
 | Removal | Revokes trust and disconnects the peer | Local-only effect (depends on backend capability) |
 
-In the peer list, channels and devices are displayed together, with details indicating the backend and target type.
+The channel details show its source plugin and whether sync is enabled.
 
 <Callout type="info" title="Screenshot Placeholder">
 **Target path**: `/images/docs/plugins/external-channels-in-devices.png`
 
-**Screenshot prompt**: After configuring SyncClipboard or WeType Clipboard, open **Devices** in the desktop app and capture an external channel listed alongside regular unic devices, showing its detail pane with backend identifier, target type (group), and the **Auto-write to clipboard** toggle.
+**Screenshot prompt**: After configuring SyncClipboard or WeType Clipboard, select a channel under **External channel**. Capture the sidebar and the channel details, including the source plugin and **Auto-apply received items to clipboard**.
 
-**Caption**: An external channel displayed alongside paired devices in Desktop **Devices**.
+**Caption**: The external channel section and the selected channel's controls in Desktop Devices.
 </Callout>
 
 ## Pairing and Enabling
@@ -43,7 +43,7 @@ Content sent to an external channel enters a third-party service. Available cont
 
 ## Received Content
 
-- Channels have an "Auto-write to clipboard" toggle, enabled by default. When disabled, received items are saved to history only and not written to the clipboard.
+- **Auto-apply received items to clipboard** is on by default. If you turn it off, unic saves received items in history only.
 - Received items go through processor plugins and enter history as usual, with their origin marked as `external:<backend-instance>`, not attributed to any device.
 - If the same content arrives via both tailcat and an external channel, it is saved only once.
 - The meaning of delivery receipts depends on the backend. For example, some services' receipts only mean "delivered to server", not that the peer has written it to their clipboard.

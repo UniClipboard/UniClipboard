@@ -166,7 +166,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 		waiting := time.AfterFunc(5*time.Second, func() {
 			observability.StartupWaiting(s.ctx, "tray_request", time.Since(started))
 		})
-		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "start-runtime", request, nil)
+		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Helper, "start-runtime", request, nil)
 		waiting.Stop()
 		finish(err)
 		finishGUI := observability.StartupPhase(s.ctx, "gui_prepare")
@@ -230,7 +230,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			screen.SetLightweightCloseHandler(flow.State().DismissedLightweightClosePrompt, s.confirmLightweightClose)
 			screen.SetQuickPanelOpener(func(string) {
 				nativeAsync(func(ctx context.Context) error {
-					return desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, "open-quick-panel", nil, nil)
+					return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "open-quick-panel", nil, nil)
 				})
 			})
 			screen.SetLoginStatus(func() (bool, string) { s.g.mu.Lock(); defer s.g.mu.Unlock(); return s.g.loginEnabled, s.g.loginError }, func() { s.g.applyLoginSettings(s.settings.Current().Desktop.LaunchAtLogin, true) })
@@ -256,7 +256,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 						checkCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 						defer cancel()
 						var status updateStatus
-						err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Tray, "resolve-update-owner", nil, &status)
+						err := desktopprocess.Call(checkCtx, s.dir, desktopprocess.Helper, "resolve-update-owner", nil, &status)
 						if err == nil && status.Supported {
 							socket, pathErr := paths.Socket()
 							if pathErr != nil {
@@ -296,7 +296,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 					req := updatePrefsRequest{AutoCheckUpdate: autoCheck, AutoDownloadUpdate: autoDownload}
 					nativeAsync(func(ctx context.Context) error {
 						var st updateStatus
-						err := desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, "set-update-prefs", req, &st)
+						err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "set-update-prefs", req, &st)
 						if err == nil {
 							s.g.mu.Lock()
 							s.g.updates = desktopui.UpdateStatus{
@@ -321,7 +321,7 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 				return s.g.shortcut.Effective, s.g.shortcut.Error
 			}, func() {
 				nativeAsync(func(ctx context.Context) error {
-					return desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, "retry-shortcut", nil, nil)
+					return desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, "retry-shortcut", nil, nil)
 				})
 			})
 			go s.followHost(ctx)
@@ -370,7 +370,7 @@ func (s *desktopSession) followHost(ctx context.Context) {
 	for {
 		var state roleStatus
 		probe, cancel := context.WithTimeout(ctx, time.Second)
-		err := desktopprocess.Call(probe, s.dir, desktopprocess.Tray, "status", nil, &state)
+		err := desktopprocess.Call(probe, s.dir, desktopprocess.Helper, "status", nil, &state)
 		cancel()
 		if err == nil {
 			nextUpdates := desktopui.UpdateStatus{
@@ -434,7 +434,7 @@ func (s *desktopSession) restart(restartService bool, done func(error)) {
 		defer s.workers.Done()
 		ctx, cancel := context.WithTimeout(s.ctx, 12*time.Second)
 		defer cancel()
-		err := desktopprocess.Call(ctx, s.dir, desktopprocess.Tray, command, nil, nil)
+		err := desktopprocess.Call(ctx, s.dir, desktopprocess.Helper, command, nil, nil)
 		if done != nil && s.ctx.Err() == nil {
 			done(err)
 		}
@@ -496,7 +496,7 @@ func (s *desktopSession) migrate() {
 	s.workers.Add(1)
 	go func() {
 		defer s.workers.Done()
-		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Tray, "pause-runtime", nil, nil)
+		err := desktopprocess.Call(s.ctx, s.dir, desktopprocess.Helper, "pause-runtime", nil, nil)
 		mygo.RunOnMain(func() {
 			s.starting = false
 			if s.closing {

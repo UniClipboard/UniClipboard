@@ -41,6 +41,7 @@
 ### 3. 开发、文档与提交门禁
 - **未发版变更禁止做迁移**：未正式发版或仅属于当前分支/PR 的数据/协议/配置变更，严禁写迁移脚本、双读双写或兼容兜底，必须直接完整推倒重做。细则见 [no-migration-for-unreleased-changes](.agents/rules/no-migration-for-unreleased-changes.md)。
 - **强制 Go pre-commit 门禁**：仓库通过 [lefthook.yml](lefthook.yml) + [.golangci-strict.yml](.golangci-strict.yml) 在每次 `git commit` 自动拦截不合规代码；**严禁** `--no-verify`、`LEFTHOOK=0` 或无正当理由的 `//nolint`。细则见 [go-lint-strict-precommit](.agents/rules/go-lint-strict-precommit.md)。
-- **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md) 按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 处置。
+- **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md) 按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 处置。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **多语言与图片交付**：Desktop 翻译（`app/desktop/internal/i18n/locales.json`）须采用目标语言平台标准术语而非直译；Lody 对话中向用户展示图片须用 `lody_upload` 内联上传。
+- **决策落地与归档**：已实现决策按 [maintain-docs](.agents/skills/maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。

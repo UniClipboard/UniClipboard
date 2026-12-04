@@ -4,7 +4,8 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
+import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -43,6 +44,7 @@ import java.util.concurrent.TimeUnit
 internal class OverlayClipboardController(
   private val appContext: Context,
   private val onBackgroundClipCaptured: (AndroidClipSnapshot) -> Unit,
+  private val canReadAutomatically: () -> Boolean,
   private val onMonitorStateChanged: (() -> Unit)? = null,
 ) {
   companion object {
@@ -84,7 +86,7 @@ internal class OverlayClipboardController(
   // Polling state (accessed on main thread).
   @Volatile private var pollingDesired = false
   @Volatile private var screenInteractive = true
-  @Volatile private var appInForeground = true
+  @Volatile private var appInForeground = false
   @Volatile private var cachedOverlayPermission = false
   @Volatile private var cachedReadLogsPermission = false
   private var pollReadInFlight = false
@@ -92,7 +94,7 @@ internal class OverlayClipboardController(
   private val pollRunnable = object : Runnable {
     override fun run() {
       if (!shouldRunPollTick()) return
-      if (!pollReadInFlight && hasOverlayPermission()) {
+      if (!pollReadInFlight && hasOverlayPermission() && canReadAutomatically()) {
         pollReadInFlight = true
         readSnapshotAsync("poll") { snapshot ->
           pollReadInFlight = false
@@ -119,7 +121,7 @@ internal class OverlayClipboardController(
   private val logcatTriggerRunnable = Runnable {
     burstStartElapsedMs = 0L
     if (!eventMonitorDesired || appInForeground) return@Runnable
-    if (!hasOverlayPermission()) return@Runnable
+    if (!hasOverlayPermission() || !canReadAutomatically()) return@Runnable
     readSnapshotAsync("logcat") { snapshot ->
       if (snapshot != null && snapshot !is AndroidClipSnapshot.Empty) {
         onBackgroundClipCaptured(snapshot)
@@ -145,23 +147,6 @@ internal class OverlayClipboardController(
     }
     cachedReadLogsPermission = granted
     return granted
-  }
-
-  fun requestOverlayPermission(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-    val intent = Intent(
-      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-      Uri.parse("package:${appContext.packageName}")
-    ).apply {
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-      appContext.startActivity(intent)
-      true
-    } catch (error: Exception) {
-      Log.w(TAG, "Failed to launch overlay permission settings: ${error.javaClass.simpleName}")
-      false
-    }
   }
 
   fun suppressLogcatBriefly() {
@@ -261,7 +246,11 @@ internal class OverlayClipboardController(
    * Synchronously writes text to the Android clipboard using overlay window focus.
    * Must NOT be called on the main thread.
    */
-  fun writeTextSync(text: String): Boolean {
+  fun writeTextSync(
+    text: String,
+    allowWrite: ((String?) -> Boolean)?,
+    onWritten: (String?) -> Unit,
+  ): Boolean {
     if (!hasOverlayPermission()) return false
     suppressLogcatBriefly()
     val latch = CountDownLatch(1)
@@ -270,7 +259,8 @@ internal class OverlayClipboardController(
       tag = "write-text",
       onError = { latch.countDown() },
       op = { context, done ->
-        writeClipWithRetry(context, ClipData.newPlainText("UniClipboard", text), expectedText = text, attempt = 0) { ok ->
+        val clip = ClipData.newPlainText("UniClipboard", text)
+        writeClipWithRetry(context, clip, clip.markClipboardWrite(), 0, allowWrite, onWritten) { ok ->
           success = ok
           done()
           latch.countDown()
@@ -288,7 +278,11 @@ internal class OverlayClipboardController(
    * Synchronously writes an image content URI to the Android clipboard using overlay window focus.
    * Must NOT be called on the main thread.
    */
-  fun writeImageUriSync(contentUri: Uri): Boolean {
+  fun writeImageUriSync(
+    contentUri: Uri,
+    allowWrite: ((String?) -> Boolean)?,
+    onWritten: (String?) -> Unit,
+  ): Boolean {
     if (!hasOverlayPermission()) return false
     suppressLogcatBriefly()
     val latch = CountDownLatch(1)
@@ -298,7 +292,7 @@ internal class OverlayClipboardController(
       onError = { latch.countDown() },
       op = { context, done ->
         val clip = ClipData.newUri(context.contentResolver, "UniClipboard", contentUri)
-        writeClipWithRetry(context, clip, expectedText = null, expectedUri = contentUri, attempt = 0) { ok ->
+        writeClipWithRetry(context, clip, clip.markClipboardWrite(), 0, allowWrite, onWritten) { ok ->
           success = ok
           done()
           latch.countDown()
@@ -348,18 +342,19 @@ internal class OverlayClipboardController(
 
   private fun extractSnapshot(context: Context, clip: ClipData?): AndroidClipSnapshot {
     if (clip == null || clip.itemCount <= 0) return AndroidClipSnapshot.Empty
+    val version = androidClipboardVersion(clip)
     val item = clip.getItemAt(0)
     val uri = item.uri
     if (uri != null) {
       val resolvedMime = context.contentResolver.getType(uri)
         ?: (if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else null)
       if (resolvedMime != null && resolvedMime.startsWith("image/", ignoreCase = true)) {
-        return AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase())
+        return AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase(), version)
       }
     }
     val text = item.coerceToText(context)?.toString()
     if (!text.isNullOrEmpty() && !text.trim().startsWith("unic-pair:")) {
-      return AndroidClipSnapshot.Text(text, item.htmlText ?: "")
+      return AndroidClipSnapshot.Text(text, item.htmlText ?: "", version)
     }
     return AndroidClipSnapshot.Empty
   }
@@ -460,7 +455,16 @@ internal class OverlayClipboardController(
 
     return try {
       val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return null
-      val view = View(appContext).apply {
+      // A window without an Activity inherits the application's acceleration flag.
+      // The one-pixel focus window only needs a software surface.
+      val viewContext = object : ContextWrapper(appContext) {
+        private val info = ApplicationInfo(appContext.applicationInfo).apply {
+          flags = flags and ApplicationInfo.FLAG_HARDWARE_ACCELERATED.inv()
+        }
+
+        override fun getApplicationInfo(): ApplicationInfo = info
+      }
+      val view = View(viewContext).apply {
         isFocusable = true
         isFocusableInTouchMode = true
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -573,6 +577,10 @@ internal class OverlayClipboardController(
   }
 
   private fun readClipWithRetry(context: Context, attempt: Int, callback: (ClipData?) -> Unit) {
+    if (!canReadAutomatically()) {
+      callback(null)
+      return
+    }
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     val clip = try {
       cm?.primaryClip
@@ -589,9 +597,10 @@ internal class OverlayClipboardController(
   private fun writeClipWithRetry(
     context: Context,
     clipData: ClipData,
-    expectedText: String?,
-    expectedUri: Uri? = null,
+    writeId: String,
     attempt: Int,
+    allowWrite: ((String?) -> Boolean)?,
+    onWritten: (String?) -> Unit,
     callback: (Boolean) -> Unit,
   ) {
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -599,28 +608,30 @@ internal class OverlayClipboardController(
       callback(false)
       return
     }
+    if (allowWrite != null) {
+      val version = if (canReadAutomatically() && screenInteractive && persistentView?.hasWindowFocus() == true) {
+        runCatching { androidClipboardVersion(cm.primaryClip) }.getOrNull()
+      } else null
+      if (!allowWrite(version)) {
+        callback(false)
+        return
+      }
+    }
     try {
       cm.setPrimaryClip(clipData)
     } catch (_: Exception) {
+      if (attempt < MAX_RETRIES) {
+        mainHandler.postDelayed(
+          { writeClipWithRetry(context, clipData, writeId, attempt + 1, allowWrite, onWritten, callback) },
+          RETRY_DELAY_MS,
+        )
+      } else callback(false)
+      return
     }
-    val current = try {
-      cm.primaryClip
-    } catch (_: Exception) {
-      null
-    }
-    val verified = current != null && current.itemCount > 0 && when {
-      expectedText != null -> current.getItemAt(0).coerceToText(context)?.toString() == expectedText
-      expectedUri != null -> current.getItemAt(0).uri == expectedUri
-      else -> true
-    }
-    if (verified || attempt >= MAX_RETRIES) {
-      callback(verified)
-    } else {
-      mainHandler.postDelayed(
-        { writeClipWithRetry(context, clipData, expectedText, expectedUri, attempt + 1, callback) },
-        RETRY_DELAY_MS,
-      )
-    }
+    // The OS call returned. An unrelated clip in the readback does not authorize a retry.
+    val version = runCatching { verifiedClipboardWriteVersion(cm.primaryClip, writeId) }.getOrNull()
+    onWritten(version)
+    callback(true)
   }
 
   // ---------------------------------------------------------------------------

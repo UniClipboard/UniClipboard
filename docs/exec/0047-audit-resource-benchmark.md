@@ -1,8 +1,8 @@
-# 0045 · Audit Log resource benchmark
+# 0047 · Audit Log resource benchmark
 
 This receipt measures the local service and native Desktop page navigation.
 See the [benchmark architecture](../architecture/desktop-benchmark.md#audit-log-resource-benchmarks)
-and the [0045 performance criteria](../decisions/proposed/0045-clipboard-lifecycle-audit-log.md#performance-acceptance).
+and the [0047 performance criteria](../decisions/proposed/0047-clipboard-lifecycle-audit-log.md#performance-acceptance).
 
 ## Service results
 
@@ -42,7 +42,7 @@ peak by 4.95–5.69 MiB and CPU time by 30.47–78.98% across the three matched
 rounds. Submit p95 changed by +5.07, +13.06, and −6.96 ms. The
 shared host ran other development workloads during sampling. The results
 characterize this local run. The short idle window and unpaired local
-submissions cover a subset of the 0045 performance criteria.
+submissions cover a subset of the 0047 performance criteria.
 
 After recovery, 150 audit first-page requests had 3.47 ms p95 latency.
 The 150 detail requests had 1.88 ms p95 latency. The combined SQLite files

@@ -98,7 +98,7 @@ The inline search slot requests 456 DIP before the toolbar distributes spare wid
 
 The history tag registry is shared by sidebar visibility, search candidates, list/detail badges and assignment. The management table preserves filtering, sorting and fixed-column behavior. Column growth remains bounded by the viewport and keeps a flexible trailing column where needed. Application modals/sheets use mygo focus scopes and source-bound surfaces; they are product compositions, not claims of the source-unavailable generic BoardUI Modal API.
 
-Below 900 DIP (`desktopkit.SidebarOverlayWidth`) the sidebar collapses into an overlay drawer with layered depth enter/exit motion and gentle canvas recede matching the floating detail drawer (respecting `ReduceMotion`, with transparent light-dismiss and Escape handling). Below 760 DIP history list/detail share one pane. Device management opens as a full-window page (`devices`, sibling to Settings) combining a 2-column device card overview with a right-hand inspector (collapsing to single-pane below 760 DIP) and a focused task Sheet for pairing/adding devices; window-scoped Escape dismisses active menus/dialogs/sheets or inline rename first, steps back from single-pane device detail to the overview, and returns from the overview to history even when no control holds focus. Approving a pending device requires explicit review of the complete fingerprint. See [pairing cat traits](identity-and-trust.md#pairing-cat-traits). The animated sidebar viewport owns clipping while its inner body owns padding, so collapse does not leave a final padding jump.
+Below 900 DIP (`desktopkit.SidebarOverlayWidth`) the sidebar collapses into an overlay drawer with layered depth enter/exit motion and gentle canvas recede matching the floating detail drawer (respecting `ReduceMotion`, with transparent light-dismiss and Escape handling). Below 760 DIP history list/detail share one pane. Device management opens as a full-window page. Its sidebar has a fixed approval queue entry, a scrollable roster, and a fixed sync channel entry. Selecting a row opens its details in a centered workspace up to 780 DIP wide. Below 760 DIP the roster and workspace share one pane. The pairing sheet handles invitations and pairing. Escape closes the active menu, sheet, dialog, or inline rename first. In single-pane mode Escape returns from the details to the roster. Otherwise Escape returns to history even when no control has focus. Compare the complete fingerprint before accepting a pending device. See [pairing cat traits](identity-and-trust.md#pairing-cat-traits). The animated sidebar viewport owns clipping while its inner body owns padding, so collapse does not leave a final padding jump.
 
 Application scroll, list and grid factories share centralized indicator policy in `desktopkit/scroll_indicator.go`: show after position changes and hide after 600ms idle; hover alone does not reveal indicators. Each container owns its own state. History list/grid retain a scrollbar gutter, stable IDs and viewport reporting. The 52-DIP history toolbar integrates a centered unified search-and-filter omnibar (`SplitViewProps.SearchCentered`, `TokenSearchFieldProps.Unified`) combining live token search (`#`, `@`, `/`, `on:`, `ext:`), inline removable condition chips and a built-in filter funnel popover with live prospective counts, replacing the former standalone second filter row. Toolbar density adapts deterministically to effective available content width (`desktopkit.ToolbarLayout`, accounting for docked sidebar, zoom scale, macOS traffic-light clearance and Windows host caption buttons): compact widths (`< 600` DIP) tighten spacing, hide decorative shortcut pills and compact the single-pane back button; narrow widths (`< 480` DIP) collapse idle search to a compact trigger (or accent active-condition badge) leaving draggable titlebar space, and expand into a full-width search takeover with a collapse button (`收起搜索`) on click, `⌘F`/`Ctrl+F` or filter interaction while preserving host caption controls and collapsing cleanly on empty Escape or outside blur without discarding active filters; ultra-narrow zoomed widths (`< 360` DIP) fold secondary history commands into the overflow menu. Switching between list and grid plays a directional horizontal slide (`±28` DIP, respecting `ReduceMotion`) while smoothly revealing/hiding the compact grid card-size slider. In history list mode, `GroupedList` renders inset rounded rows (`ItemListItem.CardRow`) with soft blue tinted border selection, source application icons with content-kind corner badges (or image thumbnails), deduplicated single-line excerpts, user tags and hover quick copy, paired with a detail pane that shares the semantic link card, 3-column facts strip, subtle micro-slide switch and floating pill dock. In history grid mode, `GroupedGrid` renders semantic source-first cards (origin application icon/name or content-kind fallback, deduplicated short text, inset code/link/file previews, full-bleed image thumbnails, user tags, pinned mark and hover quick actions), and clicking a card opens a floating inset full-height detail card (`8` DIP margin, `12` DIP radius) covering the trailing titlebar band (`SplitViewProps.Drawer`) with layered depth enter/exit motion (exit-retained slide + gentle canvas recede, respecting `ReduceMotion`), a 48-DIP integrated top bar, pager, direction-aware micro-slide content switching, semantic preview, compact facts, tags, delivery status and the floating pill action dock.
 
@@ -259,14 +259,40 @@ dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. About shows the available version and active download progress.
 
-In native builds (`modules/unic-engine`), the app embeds the root Go Engine
-in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
-+ `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live
+Native builds (`modules/unic-engine`) embed the root Go Engine via
+`bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
+Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`
+process. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
 actions and streaming file commits. When the native `UnicEngine` module is not
 loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
 and retains the in-memory `src/shell` presentation with explicit unavailable notices.
+
+Android's `:sync` process owns the Engine, profile setup and migration, sync
+preferences, and the native clipboard controllers. The foreground service and
+boot/SMS receivers run in that process. The foreground service retains its own
+start, pause, and stop lifecycle. A separate, app-private bound service maps
+the Expo native module's requests and events to the existing host and Engine.
+Binder passes large JSON messages through owned file descriptors. Image and
+document bytes use the Android content resolver or app-private files. The UI
+process owns Activity-only permission and picker flows, and reports window
+focus to the Engine owner. The `:sync` process skips React Native initialization.
+A cold background start enables the selected clipboard monitor. The overlay
+uses a one-pixel software surface. The Shizuku clipboard worker starts when
+the selected access method or an explicit permission request needs it.
+Android release builds use R8 to reduce the code mapped by the background
+process.
+
+When the foreground service is active, an ordinary Home transition releases
+the stopped Activity's React surface and instance after checking pending
+picker, authorization and other UI-owned work. The UI process exits after
+teardown if the Activity stays stopped with no pending intent. Reopening
+connects to the existing Engine. The app's steady-state target on the reference Xiaomi
+14 is at most 69 MiB of total resident PSS across its processes, both after
+boot recovery and after opening History and pressing Home. The acceptance
+procedure records the unchanged foreground-service identity and samples
+resident PSS separately from proportional swap.
 
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
@@ -420,6 +446,22 @@ They do not submit it to the Engine.
 The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.
+
+The mobile host detects a system share before it resumes automatic clipboard
+work. Send To holds the share session through import and dismissal. While the
+session is active, automatic clipboard capture and application pause. Remote
+receipts remain available for manual copy. On Android, the UI reports the
+share session to the Engine owner before it reports foreground activation.
+After dismissal, iOS offers manual
+capture for the clipboard content that was already present. Android uses the
+next readable clipboard snapshot as a baseline. Subsequent copies use the
+ordinary capture path.
+
+Immediately before an automatic write, each mobile host checks for an
+unobserved local clipboard change. The host defers the write on a conflict.
+It also defers application of a Relay catch-up receipt after a local clipboard
+change in the current foreground session. The clipboard and an explicit send
+can progress independently of mailbox download and local receipt commit.
 
 Android can capture verification codes from new incoming SMS broadcasts.
 The setting defaults off and requires the operating system's incoming SMS

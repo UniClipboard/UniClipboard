@@ -12513,7 +12513,7 @@
     "en": "Export",
     "ja": "エクスポート",
     "pt-BR": "Exportar",
-    "ru": "Экспортировать"
+    "ru": "Экспорт"
   },
   "导出此追踪": {
     "en": "Export this trace",
@@ -12898,5 +12898,389 @@
     "ja": "ローカルの監査ログを読み取れませんでした。もう一度お試しください。",
     "pt-BR": "Não foi possível ler o registro de auditoria local. Tente novamente.",
     "ru": "Не удалось прочитать локальный журнал аудита. Повторите попытку."
+  },
+  "已执行「%s」": {
+    "en": "Ran \"%s\"",
+    "ja": "「%s」を実行しました",
+    "pt-BR": "\"%s\" executado",
+    "ru": "Выполнено «%s»"
+  },
+  "动作轻提示": {
+    "en": "Action Cue",
+    "ja": "アクションキュー",
+    "pt-BR": "Sugestão de ação",
+    "ru": "Быстрая подсказка действий"
+  },
+  "启用动作轻提示": {
+    "en": "Enable Action Cue",
+    "ja": "アクションキューを有効にする",
+    "pt-BR": "Ativar sugestão de ação",
+    "ru": "Включить быструю подсказку действий"
+  },
+  "匹配已启用的轻提示插件动作时，在屏幕下方弹出不抢占焦点的胶囊提示。": {
+    "en": "Show a non-activating floating pill at the bottom of the screen when enabled Cue actions match.",
+    "ja": "有効なキューアクションに一致すると、フォーカスを奪わないフローティングピルを画面下部に表示します。",
+    "pt-BR": "Exibe uma pílula flutuante sem roubar o foco na parte inferior da tela quando ações ativadas correspondem.",
+    "ru": "Показывать неперехватывающую фокус плавающую панель внизу экрана при совпадении включённых действий."
+  },
+  "显示时长": {
+    "en": "Display duration",
+    "ja": "表示時間",
+    "pt-BR": "Duração da exibição",
+    "ru": "Длительность показа"
+  },
+  "未悬停时自动消失前的倒计时长度。": {
+    "en": "Countdown duration before auto-dismissing when not hovered.",
+    "ja": "ホバーしていないときに自動で閉じるまでのカウントダウン時間です。",
+    "pt-BR": "Tempo da contagem regressiva antes de desaparecer automaticamente sem o cursor sobre ela.",
+    "ru": "Время обратного отсчёта до автоматического скрытия без наведения курсора."
+  },
+  "3 秒": {
+    "en": "3 s",
+    "ja": "3 秒",
+    "pt-BR": "3 s",
+    "ru": "3 с"
+  },
+  "5 秒": {
+    "en": "5 s",
+    "ja": "5 秒",
+    "pt-BR": "5 s",
+    "ru": "5 с"
+  },
+  "8 秒": {
+    "en": "8 s",
+    "ja": "8 秒",
+    "pt-BR": "8 s",
+    "ru": "8 с"
+  },
+  "10 秒": {
+    "en": "10 s",
+    "ja": "10 秒",
+    "pt-BR": "10 s",
+    "ru": "10 с"
+  },
+  "15 秒": {
+    "en": "15 s",
+    "ja": "15 秒",
+    "pt-BR": "15 s",
+    "ru": "15 с"
+  },
+  "临时触发快捷键": {
+    "en": "Ephemeral trigger shortcut",
+    "ja": "一時トリガーショートカット",
+    "pt-BR": "Atalho temporário de acionamento",
+    "ru": "Временное сочетание клавиш"
+  },
+  "仅在轻提示可见期间临时生效，消失后立即释放。": {
+    "en": "Active only while the Cue is visible and released immediately once dismissed.",
+    "ja": "キューが表示されている間だけ一時的に有効になり、閉じるとすぐに解放されます。",
+    "pt-BR": "Ativo apenas enquanto a sugestão está visível e liberado imediatamente ao fechar.",
+    "ru": "Действует только пока видна подсказка и сразу освобождается после закрытия."
+  },
+  "允许本机复制触发轻提示": {
+    "en": "Allow local copies to trigger Cue",
+    "ja": "ローカルコピーでキューを表示",
+    "pt-BR": "Permitir cópias locais na sugestão",
+    "ru": "Показывать подсказку при локальном копировании"
+  },
+  "默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。": {
+    "en": "By default Cue appears only for items synced from other devices; when enabled, plugins declaring local copy support can also trigger it.",
+    "ja": "既定では他デバイスから同期された項目のみ表示します。有効にすると、ローカルコピー対応を宣言したプラグインでも表示されます。",
+    "pt-BR": "Por padrão a sugestão aparece apenas para itens sincronizados de outros dispositivos; ao ativar, plugins compatíveis também podem acioná-la em cópias locais.",
+    "ru": "По умолчанию подсказка появляется только для элементов с других устройств; при включении её также смогут вызывать плагины с поддержкой локального копирования."
+  },
+  "快捷打开": {
+    "en": "Quick Open",
+    "ja": "クイックオープン",
+    "pt-BR": "Abertura rápida",
+    "ru": "Быстрое открытие"
+  },
+  "网页链接": {
+    "en": "Web links",
+    "ja": "Web リンク",
+    "pt-BR": "Links da web",
+    "ru": "Веб-ссылки"
+  },
+  "收到其他设备同步的网页链接时，提示在默认浏览器中打开。": {
+    "en": "Prompt to open synced web links in the default browser.",
+    "ja": "他デバイスから同期された Web リンクを既定のブラウザで開くよう提案します。",
+    "pt-BR": "Sugere abrir links da web sincronizados no navegador padrão.",
+    "ru": "Предлагать открыть синхронизированные веб-ссылки в браузере по умолчанию."
+  },
+  "收到文件或文件夹时，提示在系统文件管理器中定位。": {
+    "en": "Prompt to reveal synced files or folders in the system file manager.",
+    "ja": "同期されたファイルやフォルダをファイルマネージャで表示するよう提案します。",
+    "pt-BR": "Sugere revelar arquivos ou pastas sincronizados no gerenciador de arquivos.",
+    "ru": "Предлагать показать синхронизированные файлы или папки в файловом менеджере."
+  },
+  "打开文件": {
+    "en": "Open file",
+    "ja": "ファイルを開く",
+    "pt-BR": "Abrir arquivo",
+    "ru": "Открыть файл"
+  },
+  "收到安全类型的文件时，提示用系统默认应用直接打开。": {
+    "en": "Prompt to open safe received files with the system default app.",
+    "ja": "安全な種類の受信ファイルを既定のアプリで開くよう提案します。",
+    "pt-BR": "Sugere abrir arquivos seguros recebidos com o aplicativo padrão do sistema.",
+    "ru": "Предлагать открыть безопасные полученные файлы в приложении по умолчанию."
+  },
+  "应用深链": {
+    "en": "App deep links",
+    "ja": "アプリディープリンク",
+    "pt-BR": "Links profundos de apps",
+    "ru": "Ссылки приложений"
+  },
+  "收到白名单内的应用链接（如 VS Code、Obsidian）时提示打开。": {
+    "en": "Prompt to open allowlisted app links such as VS Code or Obsidian.",
+    "ja": "許可リスト内のアプリリンク（VS Code、Obsidian など）を開くよう提案します。",
+    "pt-BR": "Sugere abrir links de aplicativos permitidos como VS Code ou Obsidian.",
+    "ru": "Предлагать открывать разрешённые ссылки приложений, например VS Code или Obsidian."
+  },
+  "本地路径文本": {
+    "en": "Local path text",
+    "ja": "ローカルパステキスト",
+    "pt-BR": "Texto de caminho local",
+    "ru": "Текст локального пути"
+  },
+  "收到本机存在的绝对路径文本时，提示在文件夹中显示。": {
+    "en": "Prompt to reveal existing local absolute paths received as text.",
+    "ja": "テキストとして受信した既存のローカル絶対パスをフォルダで表示するよう提案します。",
+    "pt-BR": "Sugere mostrar na pasta caminhos absolutos locais recebidos como texto.",
+    "ru": "Предлагать показать в папке существующие локальные абсолютные пути, полученные как текст."
+  },
+  "邮件地址": {
+    "en": "Email addresses",
+    "ja": "メールアドレス",
+    "pt-BR": "Endereços de e-mail",
+    "ru": "Адреса эл. почты"
+  },
+  "收到邮箱地址时，提示调用默认邮件客户端写信。": {
+    "en": "Prompt to compose mail in the default mail client for received email addresses.",
+    "ja": "メールアドレスを受信したとき、既定のメールクライアントで作成するよう提案します。",
+    "pt-BR": "Sugere redigir um e-mail no cliente padrão ao receber endereços de e-mail.",
+    "ru": "Предлагать создать письмо в почтовом клиенте по умолчанию для полученных адресов."
+  },
+  "检测于 %s": {
+    "en": "Checked %s",
+    "ja": "%sに確認",
+    "pt-BR": "Verificado %s",
+    "ru": "Проверка: %s"
+  },
+  "无额外上限": {
+    "en": "No additional limit",
+    "ja": "追加の上限なし",
+    "pt-BR": "Sem limite adicional",
+    "ru": "Без дополнительного ограничения"
+  },
+  "渠道自动文件上限：%s": {
+    "en": "Channel limit for automatic file sync: %s",
+    "ja": "チャネルのファイル自動同期上限：%s",
+    "pt-BR": "Limite do canal para sincronização automática de arquivos: %s",
+    "ru": "Лимит канала для автосинхронизации файлов: %s"
+  },
+  "查看所有请求": {
+    "en": "View all requests",
+    "ja": "すべてのリクエストを表示",
+    "pt-BR": "Ver todas as solicitações",
+    "ru": "Все запросы"
+  },
+  "暂无待批准请求": {
+    "en": "No pending requests",
+    "ja": "承認待ちのリクエストはありません",
+    "pt-BR": "Nenhuma solicitação pendente",
+    "ru": "Нет запросов на одобрение"
+  },
+  "批准前，请扫描猫码或核对完整指纹，确认两端完全一致。": {
+    "en": "Before accepting, scan the verification QR or compare the complete fingerprint on both devices.",
+    "ja": "承認する前に、確認用QRコードを読み取るか、両方のデバイスでフィンガープリント全体を照合してください。",
+    "pt-BR": "Antes de aceitar, escaneie o QR de verificação ou compare a impressão digital completa nos dois dispositivos.",
+    "ru": "Перед одобрением отсканируйте QR-код проверки или сравните полный отпечаток на обоих устройствах."
+  },
+  "发起连接": {
+    "en": "Connect",
+    "ja": "接続する",
+    "pt-BR": "Conectar",
+    "ru": "Подключиться"
+  },
+  "%d 个渠道运行中": {
+    "en": "Active channels: %d",
+    "ja": "稼働中のチャネル：%d",
+    "pt-BR": "Canais ativos: %d",
+    "ru": "Активных каналов: %d"
+  },
+  "候选": {
+    "en": "Suggested",
+    "ja": "候補",
+    "pt-BR": "Sugerido",
+    "ru": "Предложено"
+  },
+  "同步渠道运行状态": {
+    "en": "Sync channel status",
+    "ja": "同期チャネルの状態",
+    "pt-BR": "Status dos canais de sincronização",
+    "ru": "Состояние каналов синхронизации"
+  },
+  "同步渠道管理": {
+    "en": "Manage sync channels",
+    "ja": "同期チャネルの管理",
+    "pt-BR": "Gerenciar canais de sincronização",
+    "ru": "Управление каналами синхронизации"
+  },
+  "关联设备：%s": {
+    "en": "Linked devices: %s",
+    "ja": "関連付けられたデバイス：%s",
+    "pt-BR": "Dispositivos vinculados: %s",
+    "ru": "Связанные устройства: %s"
+  },
+  "外部渠道：%s": {
+    "en": "External channels: %s",
+    "ja": "外部チャネル：%s",
+    "pt-BR": "Canais externos: %s",
+    "ru": "Внешние каналы: %s"
+  },
+  "指纹核验二维码": {
+    "en": "Fingerprint verification QR code",
+    "ja": "フィンガープリント確認用QRコード",
+    "pt-BR": "Código QR de verificação da impressão digital",
+    "ru": "QR-код проверки отпечатка"
+  },
+  "用另一台设备扫描猫码以核对完整指纹。": {
+    "en": "Scan this QR code with the other device to compare the complete fingerprint.",
+    "ja": "もう一方のデバイスでこのQRコードを読み取り、フィンガープリント全体を照合してください。",
+    "pt-BR": "Escaneie este código QR com o outro dispositivo para comparar a impressão digital completa.",
+    "ru": "Отсканируйте QR-код другим устройством, чтобы сравнить полный отпечаток."
+  },
+  "已核对 %d/8 组": {
+    "en": "Groups checked: %d/8",
+    "ja": "照合済み：%d/8 グループ",
+    "pt-BR": "Grupos conferidos: %d/8",
+    "ru": "Проверено групп: %d/8"
+  },
+  "复制指纹": {
+    "en": "Copy fingerprint",
+    "ja": "フィンガープリントをコピー",
+    "pt-BR": "Copiar impressão digital",
+    "ru": "Скопировать отпечаток"
+  },
+  "像素猫": {
+    "en": "Pixel cat",
+    "ja": "ピクセル猫",
+    "pt-BR": "Gato pixelado",
+    "ru": "Пиксельный кот"
+  },
+  "核对猫码": {
+    "en": "Verification QR",
+    "ja": "確認用QRコード",
+    "pt-BR": "QR de verificação",
+    "ru": "QR-код проверки"
+  },
+  "耳朵": {
+    "en": "Ears",
+    "ja": "耳",
+    "pt-BR": "Orelhas",
+    "ru": "Уши"
+  },
+  "眼睛": {
+    "en": "Eyes",
+    "ja": "目",
+    "pt-BR": "Olhos",
+    "ru": "Глаза"
+  },
+  "嘴巴": {
+    "en": "Mouth",
+    "ja": "口",
+    "pt-BR": "Boca",
+    "ru": "Рот"
+  },
+  "尾巴": {
+    "en": "Tail",
+    "ja": "しっぽ",
+    "pt-BR": "Cauda",
+    "ru": "Хвост"
+  },
+  "配饰": {
+    "en": "Accessory",
+    "ja": "アクセサリー",
+    "pt-BR": "Acessório",
+    "ru": "Аксессуар"
+  },
+  "使用另一台设备扫描此核对猫码": {
+    "en": "Scan this verification QR code with the other device",
+    "ja": "もう一方のデバイスでこの確認用QRコードを読み取る",
+    "pt-BR": "Escaneie este código QR de verificação com o outro dispositivo",
+    "ru": "Отсканируйте этот QR-код проверки на другом устройстве"
+  },
+  "返回像素猫": {
+    "en": "Back to pixel cat",
+    "ja": "ピクセル猫に戻る",
+    "pt-BR": "Voltar ao gato em pixels",
+    "ru": "Назад к пиксельному коту"
+  },
+  "6 项指纹特征": {
+    "en": "6 fingerprint traits",
+    "ja": "フィンガープリントの特徴6項目",
+    "pt-BR": "6 características da impressão digital",
+    "ru": "6 признаков отпечатка"
+  },
+  "悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。": {
+    "en": "Hover over a trait to highlight it on the cat. Use Verification QR or Full fingerprint to compare all 128 bits.",
+    "ja": "特徴のラベルにカーソルを合わせると、猫の該当箇所が強調表示されます。128ビットすべてを照合するには、確認用QRまたは完全なフィンガープリントを選択してください。",
+    "pt-BR": "Passe o ponteiro sobre uma característica para destacá-la no gato. Use o QR de verificação ou a impressão digital completa para comparar os 128 bits.",
+    "ru": "Наведите указатель на признак, чтобы выделить его на коте. Чтобы сравнить все 128 бит, выберите QR-код проверки или полный отпечаток."
+  },
+  "单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。": {
+    "en": "Use a path's switch to pause or resume it. The policy controls automatic sync and incoming transfers on this device. You can still send items manually.",
+    "ja": "経路ごとのスイッチで一時停止と再開を切り替えます。ポリシーはこのデバイスの自動同期と受信に適用されます。手動送信は引き続き使えます。",
+    "pt-BR": "Use o controle de cada rota para pausá-la ou retomá-la. A política controla a sincronização automática e o recebimento neste dispositivo. Você ainda pode enviar itens manualmente.",
+    "ru": "Переключатель маршрута приостанавливает или возобновляет его работу. Политика управляет автоматической синхронизацией и приёмом на этом устройстве. Отправка вручную по-прежнему доступна."
+  },
+  "由双方公钥共同派生，两端应完全一致": {
+    "en": "Derived from both public keys. It must match on both devices.",
+    "ja": "両方の公開鍵から生成されます。両方のデバイスで完全に一致する必要があります。",
+    "pt-BR": "Derivada das duas chaves públicas. Deve ser idêntica nos dois dispositivos.",
+    "ru": "Создаётся из открытых ключей обоих устройств. Отпечаток должен совпадать на обоих устройствах."
+  },
+  "来源插件": {
+    "en": "Source plugin",
+    "ja": "提供元プラグイン",
+    "pt-BR": "Plugin de origem",
+    "ru": "Плагин-источник"
+  },
+  "同步路径": {
+    "en": "Sync path",
+    "ja": "同期経路",
+    "pt-BR": "Rota de sincronização",
+    "ru": "Маршрут синхронизации"
+  },
+  "导出图片": {
+    "en": "Export Image",
+    "ja": "画像をエクスポート",
+    "pt-BR": "Exportar imagem",
+    "ru": "Экспортировать изображение"
+  },
+  "将剪贴板中的图片原样导出为本地图片文件。": {
+    "en": "Export clipboard images directly as local image files.",
+    "ja": "クリップボードの画像を元の形式でローカルの画像ファイルとしてエクスポートします。",
+    "pt-BR": "Exporta imagens da área de transferência diretamente como arquivos locais.",
+    "ru": "Экспортирует изображения из буфера обмена в локальные файлы без изменений."
+  },
+  "已导出图片": {
+    "en": "Image exported",
+    "ja": "画像をエクスポートしました",
+    "pt-BR": "Imagem exportada",
+    "ru": "Изображение экспортировано"
+  },
+  "已导出文件": {
+    "en": "File exported",
+    "ja": "ファイルをエクスポートしました",
+    "pt-BR": "Arquivo exportado",
+    "ru": "Файл экспортирован"
+  },
+  "在访达中显示": {
+    "en": "Show in Finder",
+    "ja": "Finder で表示",
+    "pt-BR": "Mostrar no Finder",
+    "ru": "Показать в Finder"
   }
 }

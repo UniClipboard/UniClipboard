@@ -648,6 +648,9 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	if err := e.st.RevokeDevice(req.ID, req.ExpectedRevision); err != nil {
 		return deviceStoreErr(err)
 	}
+	e.mu.Lock()
+	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
+	e.mu.Unlock()
 	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
 	_ = e.st.DropIntroducer(req.ID) // what a removed device vouched for no longer counts
 	if e.relay != nil {

@@ -153,7 +153,7 @@ func systemClipboardCommands() map[string]func(*desktopScenario, []string) error
 					if _, err := s.roleCommand("gui", "probe"); err == nil {
 						return false
 					}
-					if _, err := s.roleCommand("tray", "probe"); err != nil {
+					if _, err := s.roleCommand("helper", "probe"); err != nil {
 						return false
 					}
 					_, err := s.client.Service(s.ctx)

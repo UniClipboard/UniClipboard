@@ -71,10 +71,18 @@ type backendView struct {
 	set           sendSet
 	id            string
 	tsMs          int64
+	sendSeq       uint64     // one durable sequence shared by every route of this dispatch
 	devices       []DeviceID // non-empty: only these devices receive it
 	manual        bool       // explicit send: bypasses per-binding automatic direction/type policy
 	backendPolicy BackendSyncPolicy
 	filtered      *bool // set when connected peers were skipped only by per-binding policy
+}
+
+func (v backendView) sendIntent() string {
+	if v.manual {
+		return wire.SendIntentExplicit
+	}
+	return wire.SendIntentAutomatic
 }
 
 // backendHost is handed to a backend for one submission.
@@ -298,6 +306,24 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 		return "", SyncNoBackend, nil, nil, nil
 	}
 
+	var sendSeq uint64
+	for _, b := range backends {
+		if b.Kind() != TransportPeerSessions {
+			continue
+		}
+		var err error
+		sendSeq, err = e.st.NextSendSequence(ctx)
+		if err != nil {
+			failure := historyStoreErr(err)
+			results := all(BackendFailed)
+			for i := range results {
+				results[i].Error = failure
+			}
+			return "", SyncFailed, results, failure, nil
+		}
+		break
+	}
+
 	c := processed.c
 	cs := e.cs
 	cs.mu.Lock()
@@ -345,6 +371,7 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 				set:           set,
 				id:            transfer,
 				tsMs:          tsMs,
+				sendSeq:       sendSeq,
 				devices:       req.DeviceIDs,
 				manual:        manual,
 				backendPolicy: pol,

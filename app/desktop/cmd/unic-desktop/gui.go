@@ -211,7 +211,7 @@ func runGUI(settings *config.Manager) error {
 			notifyGUIClosed(dir)
 		}
 	}()
-	if _, err = launchDesktopRole(context.Background(), dir, socket, desktopprocess.Tray, "--background"); err != nil {
+	if _, err = launchDesktopRole(context.Background(), dir, socket, desktopprocess.Helper, "--background"); err != nil {
 		return err
 	}
 	reporter := startRoleResourceReporter(ctx, "gui", socket, settings, "foreground")
@@ -223,7 +223,7 @@ func runGUI(settings *config.Manager) error {
 		quitting = !e.DefaultPrevented()
 		if !e.DefaultPrevented() && !closeOnly && ctx.Err() == nil {
 			quitCtx, quitCancel := context.WithTimeout(context.Background(), 2*time.Second)
-			_ = desktopprocess.Call(quitCtx, dir, desktopprocess.Tray, "quit", nil, nil)
+			_ = desktopprocess.Call(quitCtx, dir, desktopprocess.Helper, "quit", nil, nil)
 			quitCancel()
 		}
 

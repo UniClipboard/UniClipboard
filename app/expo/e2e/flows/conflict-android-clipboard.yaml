@@ -1,0 +1,7 @@
+appId: app.uniclipboard.e2e.clipboard
+name: Read the Android system clipboard from a focused application
+---
+- extendedWaitUntil:
+    visible: '^Clipboard: ${CLIPBOARD_TEXT}$'
+    timeout: 15000
+- takeScreenshot: conflict-clipboard

@@ -1,12 +1,16 @@
 package desktopui
 
 import (
+	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
+	"math/bits"
 	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/skip2/go-qrcode"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
@@ -312,66 +316,293 @@ const (
 	fpVisualTrusted
 )
 
-// fingerprintVisualPanel renders the BoardUI-styled pixel cat + expandable
-// 8-group manual fingerprint grid for pairing approval, initiator wait, and trusted detail.
+type fingerprintPanelState struct {
+	tab         int
+	checked     uint8
+	feature     int
+	highlighted [5]*ui.Bitmap
+	qr          *ui.Bitmap
+}
+
+func (d *viewState) fingerprintSectionCard(c *ui.Context, k desktopkit.Kit, stateKey, title, subtitle, fp string, mode fpVisualMode) {
+	card := deviceSectionCard(c, k).Gap(14)
+	state := ui.Local(card, "fp-card:"+stateKey+":"+fp, func() fingerprintPanelState { return fingerprintPanelState{feature: -1} })
+	card.Children(func() {
+		deviceSectionHeader(c.Key("head"), k, title, subtitle, func() {
+			if _, err := identity.CatFeaturesFromFingerprint(fp); err == nil {
+				d.fingerprintModeSwitcher(c.Key("switcher"), k, state)
+			}
+		})
+		d.fingerprintVisualBody(c.Key("body"), k, fp, true, mode, state)
+	})
+}
+
 func (d *viewState) fingerprintVisualPanel(c *ui.Context, k desktopkit.Kit, stateKey, fp string, inInspector bool, mode fpVisualMode) {
-	f, err := identity.CatFeaturesFromFingerprint(fp)
-	if err != nil {
-		d.fingerprintGrid(c, k, fp, inInspector)
+	if _, err := identity.CatFeaturesFromFingerprint(fp); err != nil {
+		if fp != "" {
+			k.Text(c, fp, desktopkit.TextProps{Monospace: true})
+		}
 		return
 	}
-	if d.options == nil {
-		d.options = map[string]bool{}
-	}
-	hexKey := "fp-hex:" + stateKey
-	showHex := mode == fpVisualTrusted || d.options[hexKey]
+	panel := ui.Column(c.Key(stateKey + ":" + fp)).Gap(10)
+	state := ui.Local(panel, "verification", func() fingerprintPanelState { return fingerprintPanelState{feature: -1} })
+	panel.Children(func() {
+		d.fingerprintModeSwitcher(c.Key("fingerprint-modes"), k, state).AlignSelf(ui.End)
+		d.fingerprintVisualBody(c.Key("body"), k, fp, inInspector, mode, state)
+	})
+}
 
-	catSizeW, catSizeH := float32(88), float32(80)
-	if mode == fpVisualTrusted {
-		catSizeW, catSizeH = 66, 60
-	}
-
-	ui.Column(c.Key("fp-vis")).Gap(8).Children(func() {
-		ui.Row(c.Key("top")).Gap(12).AlignItems(ui.Center).Children(func() {
-			ui.Box(c.Key("cat-stage")).Padding(8).Radius(12).
-				Background(deviceInsetBg(k, inInspector)).
-				Border(1, deviceCardBorder(k)).Shrink(0).Children(func() {
-				ui.Image(c.Key("cat-img"), catBitmap(f)).Size(catSizeW, catSizeH).Fit(ui.Contain).
-					Role(ui.RoleImage).Label(d.catAccessibilityLabel(f))
-			})
-			ui.Column(c.Key("meta")).Gap(6).Grow(1).MinWidth(0).Children(func() {
-				switch mode {
-				case fpVisualApproval:
-					k.Text(c.Key("prompt"), d.tr("和对方屏幕上的猫一样吗？"), desktopkit.TextProps{Emphasized: true})
-				case fpVisualWait:
-					k.Text(c.Key("prompt"), d.tr("在对方设备上核对同一只猫"), desktopkit.TextProps{Emphasized: true})
-				case fpVisualTrusted:
-					k.Text(c.Key("prompt"), d.tr("设备配对小猫"), desktopkit.TextProps{Emphasized: true})
+func (d *viewState) fingerprintModeSwitcher(c *ui.Context, k desktopkit.Kit, state *fingerprintPanelState) ui.Element {
+	return ui.Row(c).Wrap().Gap(2).Padding(3).Radius(9).Shrink(0).
+		Background(k.Color("background-tertiary-default")).Children(func() {
+		for tab, source := range []string{"像素猫", "核对猫码", "完整指纹"} {
+			label := d.tr(source)
+			selected := state.tab == tab
+			btn := ui.ButtonBase(c.Key(tab)).Label(label).AccessSelected(selected).
+				Height(26).Padding(0, 10).Radius(7).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+			fg := k.Color("text-secondary")
+			if selected {
+				btn.Background(deviceCardBg(k))
+				if !k.Dark {
+					btn.Shadow(0, 1, 2, 0, ui.RGBA(0, 0, 0, 0.08))
 				}
-				k.Text(c.Key("coat"), d.tr(catCoatNames[f.Coat&7]), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-				ui.Row(c.Key("tools")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
-					if mode != fpVisualTrusted {
-						hexLabel := d.tr("完整指纹")
-						if showHex {
-							hexLabel = d.tr("收起指纹")
-						}
-						if k.Button(c.Key("toggle-hex"), hexLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall}).Clicked() {
-							d.options[hexKey] = !showHex
-						}
-					}
-					if showHex {
-						if k.Button(c.Key("copy-fp"), d.tr("复制"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy}).Clicked() {
-							d.copyDeviceText(fp, "已复制设备指纹")
-						}
-					}
-				})
+				fg = k.Color("text-primary")
+			} else if btn.Hovered() {
+				fg = k.Color("text-primary")
+			}
+			btn.Children(func() {
+				k.Text(c, label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: selected}).TextColor(fg).SingleLine()
 			})
-		})
-
-		if showHex {
-			d.fingerprintGrid(c.Key("hex-grid"), k, fp, inInspector)
+			if btn.Clicked() {
+				state.tab = tab
+			}
 		}
 	})
+}
+
+func (d *viewState) fingerprintVisualBody(c *ui.Context, k desktopkit.Kit, fp string, inInspector bool, mode fpVisualMode, state *fingerprintPanelState) {
+	features, err := identity.CatFeaturesFromFingerprint(fp)
+	if err != nil {
+		if fp != "" {
+			k.Text(c, fp, desktopkit.TextProps{Monospace: true})
+		}
+		return
+	}
+	deviceSubCard(c, k).Padding(16, 18).Gap(12).Children(func() {
+		switch state.tab {
+		case 0:
+			d.fingerprintCatStage(c, k, features, mode, state)
+		case 1:
+			if state.qr == nil {
+				state.qr = ui.NewBitmap(fingerprintQRImage(fp, features)).Pixelated()
+			}
+			ui.Row(c.Key("verification-code")).Wrap().Gap(20).AlignItems(ui.Center).Children(func() {
+				qrBox := ui.Box(c.Key("qr-frame")).Padding(10).Radius(14).Shrink(0).Background(ui.RGB(255, 255, 255))
+				if !k.Dark {
+					qrBox.Shadow(0, 2, 10, 0, ui.RGBA(0, 0, 0, 0.06))
+				}
+				qrBox.Children(func() {
+					ui.Image(c.Key("qr"), state.qr).Size(128, 128).Fit(ui.Contain).
+						Role(ui.RoleImage).Label(d.tr("指纹核验二维码"))
+				})
+				ui.Column(c.Key("instructions")).Grow(1).MinWidth(180).Gap(8).Children(func() {
+					ui.Text(c.Key("title"), d.tr("使用另一台设备扫描此核对猫码")).FontSize(14).FontWeight(650).TextColor(k.Color("text-primary"))
+					k.Text(c.Key("desc"), d.tr("用另一台设备扫描猫码以核对完整指纹。"), footnote)
+					ui.Row(c.Key("acts")).Wrap().Gap(8).Padding(2, 0, 0, 0).AlignItems(ui.Center).Children(func() {
+						d.fingerprintCopyButton(c, k, fp)
+						if k.Button(c.Key("back-cat"), d.tr("返回像素猫"), desktopkit.ButtonProps{
+							Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall,
+						}).Clicked() {
+							state.tab = 0
+						}
+					})
+				})
+			})
+		case 2:
+			ui.Row(c.Key("hex-tools")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				k.Text(c, fmt.Sprintf(d.tr("已核对 %d/8 组"), bits.OnesCount8(state.checked)), footnote).Grow(1)
+				d.fingerprintCopyButton(c, k, fp)
+			})
+			d.fingerprintGrid(c.Key("hex-grid"), k, fp, inInspector, &state.checked)
+		}
+	})
+}
+
+func (d *viewState) fingerprintCatStage(c *ui.Context, k desktopkit.Kit, f identity.CatFeatures, mode fpVisualMode, state *fingerprintPanelState) {
+	traits := []struct{ label, value string }{
+		{"耳朵", catEarNames[f.Ears&3]},
+		{"眼睛", catEyeNames[f.Eyes&3]},
+		{"嘴巴", catMouNames[f.Mouth&3]},
+		{"尾巴", catTaiNames[f.Tail&3]},
+		{"配饰", catAccNames[f.Accessory&3]},
+	}
+	stageSize := float32(118)
+	catW := float32(88)
+	if mode == fpVisualApproval {
+		stageSize = 108
+		catW = 80
+	}
+	catH := catW * 20 / 22
+
+	stageBg := ui.RGB(0xFF, 0xF3, 0xE2)
+	_, stageEdge := deviceCatTileSurface(k)
+	if k.Dark {
+		stageBg = ui.RGB(0x34, 0x28, 0x1B)
+	}
+
+	ui.Row(c.Key("cat-view")).Wrap().Gap(20).AlignItems(ui.Center).Children(func() {
+		stage := ui.Box(c.Key("cat-stage")).Size(stageSize, stageSize).Radius(stageSize/2).Shrink(0).
+			AlignItems(ui.Center).Justify(ui.Center).Background(stageBg).Border(1, stageEdge)
+		hovered := -1
+		ui.Column(c.Key("traits")).Grow(1).MinWidth(180).Gap(10).Children(func() {
+			ui.Row(c.Key("coat-row")).Wrap().Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Text(c.Key("coat"), d.tr(catCoatNames[f.Coat&7])).FontSize(15).FontWeight(650).TextColor(k.Color("text-primary"))
+				d.inlineBadge(c.Key("feat-count"), k, d.tr("6 项指纹特征"), desktopkit.StatusInfo)
+			})
+			ui.Row(c.Key("capsules")).Wrap().Gap(6).Children(func() {
+				for i, trait := range traits {
+					accessLabel := d.tr(trait.label) + " · " + d.tr(trait.value)
+					selected := state.feature == i
+					chip := ui.ButtonBase(c.Key(i)).Label(accessLabel).AccessSelected(selected).
+						Height(28).Padding(0, 10).Radius(8).Gap(5).AlignItems(ui.Center).Justify(ui.Center).Shrink(0).
+						FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+					isHovered := chip.Hovered()
+					if isHovered {
+						hovered = i
+					}
+					active := selected || isHovered
+					labelFg := k.Color("text-secondary")
+					valueFg := k.Color("text-primary")
+					if active {
+						bg, _ := deviceAccentSurface(k)
+						chip.Background(bg).Border(1, k.Color("accent-500"))
+						labelFg = k.Color("accent-500")
+						valueFg = k.Color("accent-500")
+					} else {
+						chip.Background(deviceCardBg(k)).Border(1, deviceCardBorder(k))
+					}
+					chip.Children(func() {
+						ui.Text(c.Key("k"), d.tr(trait.label)).FontSize(12).FontWeight(500).TextColor(labelFg).SingleLine()
+						ui.Text(c.Key("v"), d.tr(trait.value)).FontSize(12).FontWeight(600).TextColor(valueFg).SingleLine()
+					})
+					if chip.Clicked() {
+						if state.feature == i {
+							state.feature = -1
+						} else {
+							state.feature = i
+						}
+					}
+				}
+			})
+			switch mode {
+			case fpVisualApproval:
+				k.Text(c, d.tr("和对方屏幕上的猫一样吗？"), footnote)
+			case fpVisualWait:
+				k.Text(c, d.tr("在对方设备上核对同一只猫"), footnote)
+			default:
+				k.Text(c, d.tr("悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。"), footnote)
+			}
+		})
+		feature := state.feature
+		if hovered >= 0 {
+			feature = hovered
+		}
+		bitmap := catBitmap(f)
+		if feature >= 0 {
+			if state.highlighted[feature] == nil {
+				state.highlighted[feature] = highlightedCatBitmap(f, feature)
+			}
+			bitmap = state.highlighted[feature]
+		}
+		stage.Children(func() {
+			ui.Image(c.Key("cat-img"), bitmap).Size(catW, catH).Fit(ui.Contain).
+				Role(ui.RoleImage).Label(d.catAccessibilityLabel(f))
+		})
+	})
+}
+
+func highlightedCatBitmap(f identity.CatFeatures, feature int) *ui.Bitmap {
+	regions := [...]image.Rectangle{
+		image.Rect(0, 0, 20, 4), image.Rect(5, 6, 15, 9), image.Rect(7, 9, 13, 12),
+		image.Rect(15, 4, 20, 18), image.Rect(5, 12, 15, 17),
+	}
+	img := renderCatImage(f, 1)
+	region := regions[feature].Add(image.Pt(catPadX, catPadY))
+	for y := 0; y < img.Bounds().Dy(); y++ {
+		for x := 0; x < img.Bounds().Dx(); x++ {
+			if !image.Pt(x, y).In(region) {
+				img.Pix[img.PixOffset(x, y)+3] /= 3
+			}
+		}
+	}
+	return ui.NewBitmap(img).Pixelated()
+}
+
+func fingerprintQRImage(fp string, f identity.CatFeatures) *image.NRGBA {
+	payload, err := identity.VerificationQRPayload(fp)
+	if err != nil {
+		return nil
+	}
+	img := encodeQRMatrixImage(payload, qrcode.Highest, pairingQRMinPixels)
+	if img == nil {
+		return nil
+	}
+	cat := renderCatImage(f, 3)
+	at := img.Bounds().Max.Sub(cat.Bounds().Size()).Div(2)
+	logo := cat.Bounds().Add(at)
+	draw.Draw(img, logo, image.White, image.Point{}, draw.Src)
+	draw.Draw(img, logo, cat, image.Point{}, draw.Over)
+	return img
+}
+
+func (d *viewState) fingerprintGrid(c *ui.Context, k desktopkit.Kit, fp string, _ bool, checked *uint8) {
+	compact, _ := identity.NormalizeFingerprint(fp)
+	okBg, okFg, okDot := statusPillColors(k, desktopkit.StatusPositive)
+	ui.Column(c).Gap(8).Children(func() {
+		for start := 0; start < 8; start += 4 {
+			ui.Row(c.Key(start)).Gap(8).Children(func() {
+				for i := start; i < start+4; i++ {
+					group := strings.ToUpper(compact[i*4 : (i+1)*4])
+					mask := uint8(1 << i)
+					selected := *checked&mask != 0
+					bg, edge, fg := deviceCardBg(k), deviceCardBorder(k), k.Color("text-primary")
+					borderW := float32(1.5)
+					if selected {
+						bg, edge, fg = okBg, okDot, okFg
+					}
+					cell := ui.ButtonBase(c.Key(i)).Label(group).AccessSelected(selected).
+						Grow(1).Basis(0).MinWidth(0).Height(36).Radius(9).
+						Justify(ui.Center).AlignItems(ui.Center).Background(bg).Border(borderW, edge).
+						FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
+					if !selected && cell.Hovered() {
+						_, hoverEdge := deviceAccentSurface(k)
+						cell.Border(borderW, hoverEdge)
+					}
+					cell.Children(func() {
+						k.Text(c, group, desktopkit.TextProps{Monospace: true, Emphasized: true, Role: desktopkit.RoleCallout}).TextColor(fg)
+						if selected {
+							ui.Box(c.Key("check-wrap")).Absolute().Right(6).Top(4).PassThrough().AccessHidden(true).Children(func() {
+								k.Icon(c.Key("check"), desktopkit.IconCheck, 10).TextColor(okFg).AccessHidden(true)
+							})
+						}
+					})
+					if cell.Clicked() {
+						*checked ^= mask
+					}
+				}
+			})
+		}
+	})
+}
+
+func (d *viewState) fingerprintCopyButton(c *ui.Context, k desktopkit.Kit, fp string) {
+	if k.Button(c.Key("copy-fp"), d.tr("复制指纹"), desktopkit.ButtonProps{
+		Size: desktopkit.SizeSmall, Icon: desktopkit.IconCopy,
+	}).AlignSelf(ui.Start).Clicked() {
+		d.copyDeviceText(fp, "已复制设备指纹")
+		d.toastSuccess(d.tr(d.deviceNote), desktopkit.ToastOptions{ID: "device-fingerprint-copied"})
+	}
 }
 
 // localAvatarCatFeatures derives a deterministic pixel-cat avatar for the local

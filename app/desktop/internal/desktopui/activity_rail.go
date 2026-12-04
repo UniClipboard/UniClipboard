@@ -2,7 +2,6 @@ package desktopui
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/ui"
 
@@ -393,55 +392,4 @@ func (d *viewState) demoPluginsContent(c *ui.Context, k desktopkit.Kit) {
 			})
 		}
 	})
-}
-
-func (d *viewState) devicesSidebar(c *ui.Context, k desktopkit.Kit, singlePane bool) {
-	pendingItem := desktopkit.SidebarNavItem{ID: "pending", Label: d.tr("待批准请求"), Icon: desktopkit.IconShield, Count: "0"}
-	if n := len(d.pending); n > 0 {
-		pendingItem.Count = ""
-		pendingItem.Badge = fmt.Sprint(n)
-		pendingItem.BadgeTone = desktopkit.StatusCritical
-	}
-
-	if strings.HasPrefix(d.deviceList.Value, "pending:") {
-		d.devicesNav.Value = "pending"
-	} else {
-		d.devicesNav.Value = "overview"
-	}
-
-	sections := []desktopkit.SidebarNavSection{
-		{
-			ID:    "devices-overview",
-			Title: d.tr("设备管理"),
-			Items: []desktopkit.SidebarNavItem{
-				{ID: "overview", Label: d.tr("全部设备"), Icon: desktopkit.IconDevices, Count: fmt.Sprint(len(d.devices))},
-				pendingItem,
-			},
-		},
-	}
-
-	k.SidebarNav(c.Key("devices-nav"), &d.devicesNav, desktopkit.SidebarNavProps{
-		Label:    d.tr("设备管理"),
-		Sections: sections,
-		Announcement: func() desktopkit.AnnouncementResult {
-			return d.sidebarAnnouncement(c.Key("sidebar-announcement"), k)
-		},
-	}).Grow(1)
-
-	if d.devicesNav.Changed() {
-		switch d.devicesNav.Value {
-		case "pending":
-			if len(d.pending) > 0 {
-				d.openPendingDevice("")
-			}
-		default:
-			if strings.HasPrefix(d.deviceList.Value, "pending:") {
-				d.deviceList.Value = "local"
-			}
-			d.deviceDetailOpen = false
-		}
-		if d.compact {
-			d.sidebarHidden = true
-		}
-	}
 }

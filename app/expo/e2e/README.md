@@ -97,3 +97,32 @@ CLI options and artifact behavior follow the
 and [artifact reference](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts).
 
 For automated smoothness and frame-timing benchmarks (`dumpsys gfxinfo` / Flashlight on Android and `xcrun xctrace` Animation Hitches on iOS), see [perf/README.md](perf/README.md).
+
+## Android background sync memory
+
+Use the same physical device, isolated Release application, history, and
+background clipboard mode for each comparison. Complete setup and enable
+background sync and its foreground notification. Reboot the phone, unlock to
+the system launcher, and leave the app unopened. Keep the display awake and
+use the same network and power source throughout.
+
+```sh
+node e2e/android-background-memory.mjs --device SERIAL \
+  --app-id app.uniclipboard.shell --out /tmp/unic-android-memory-1
+```
+
+Run from `app/expo` for three independent reboots. Use a new output directory
+each time. The runner verifies the `HEADLESS_RECOVERY` foreground service and
+its native Engine startup log. It measures five samples, opens the app,
+presses normal Home, and measures five more samples after a 60-second wait. It sums resident PSS across
+the package processes by subtracting SwapPSS from each process's total PSS.
+Each phase must have a median at or below 69 MiB. The foreground service
+record, service PID, display state, power sources, and default network must
+match throughout.
+
+`--phase boot` captures only the unopened app. `--phase home` requires an
+already-running foreground service and exercises the Home phase only. Use the
+full run for startup and Home acceptance on an emulator or physical device.
+The runner writes `receipt.json`, `samples.csv`, and raw PSS summaries in the
+output directory. It uses the installed build and leaves installation, reboot,
+application settings, and permissions to the operator.

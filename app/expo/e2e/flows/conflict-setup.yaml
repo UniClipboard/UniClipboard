@@ -1,0 +1,140 @@
+appId: app.uniclipboard.shell
+name: Enable automatic clipboard sync and isolated Relay
+---
+- extendedWaitUntil:
+    visible:
+      id: setup-start-clean
+    timeout: 60000
+- tapOn:
+    id: setup-start-clean
+- extendedWaitUntil:
+    visible:
+      id: onboarding-telemetry-decline
+    timeout: 20000
+- tapOn:
+    id: onboarding-telemetry-decline
+- tapOn:
+    text: 'Allow Paste|允许粘贴'
+    optional: true
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: "Settings|设置"
+          timeout: 60000
+      - tapOn: "Settings|设置"
+      - runFlow:
+          when:
+            visible:
+              id: settings-auto-apply
+              checked: false
+          commands:
+            - tapOn:
+                id: settings-auto-apply
+                point: "91%,50%"
+      - runFlow:
+          when:
+            visible:
+              id: settings-auto-push
+              checked: false
+          commands:
+            - tapOn:
+                id: settings-auto-push
+                point: "91%,50%"
+      - assertVisible:
+          id: settings-auto-apply
+          checked: true
+      - assertVisible:
+          id: settings-auto-push
+          checked: true
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - extendedWaitUntil:
+          visible:
+            id: main-tab-Preferences
+          timeout: 60000
+      - tapOn:
+          id: main-tab-Preferences
+      - runFlow:
+          when:
+            visible:
+              id: auto-apply
+              checked: false
+          commands:
+            - tapOn:
+                id: auto-apply
+                point: "91%,50%"
+      - runFlow:
+          when:
+            visible:
+              id: auto-push
+              checked: false
+          commands:
+            - tapOn:
+                id: auto-push
+                point: "91%,50%"
+      - assertVisible:
+          id: auto-apply
+          checked: true
+      - assertVisible:
+          id: auto-push
+          checked: true
+- scrollUntilVisible:
+    element:
+      id: network
+    direction: DOWN
+    centerElement: true
+- tapOn:
+    id: network
+- scrollUntilVisible:
+    element:
+      id: relay-url
+    direction: DOWN
+- tapOn:
+    id: relay-url
+- tapOn:
+    id: relay-url-input
+- eraseText
+- inputText: "${RELAY_URL}"
+- tapOn:
+    id: setting-save
+- runFlow:
+    when:
+      visible:
+        id: relay-enabled
+        checked: false
+    commands:
+      - tapOn:
+          id: relay-enabled
+          point: "91%,50%"
+- assertVisible:
+    id: relay-enabled
+    checked: true
+- takeScreenshot: conflict-relay-settings
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: BackButton
+      - extendedWaitUntil:
+          visible: "^Devices$|^设备$"
+          timeout: 15000
+      - tapOn: "^Devices$|^设备$"
+      - extendedWaitUntil:
+          visible:
+            id: devices-join
+          timeout: 15000
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: settings-back
+      - extendedWaitUntil:
+          visible:
+            id: main-tab-Devices
+          timeout: 15000

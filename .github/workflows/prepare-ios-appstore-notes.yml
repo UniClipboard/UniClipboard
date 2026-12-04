@@ -1,0 +1,311 @@
+name: Prepare iOS App Store Release Notes
+run-name: prepare-ios-appstore-notes-${{ inputs.version || 'current' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target iOS marketing version (e.g. 3.2.0). Leave empty to use release/products.toml.'
+        required: false
+        type: string
+        default: ''
+      base_branch:
+        description: 'Base branch for the App Store notes PR (default: main)'
+        required: false
+        type: string
+        default: 'main'
+
+concurrency:
+  group: prepare-ios-appstore-notes-${{ inputs.version || 'current' }}-${{ inputs.base_branch || 'main' }}
+  cancel-in-progress: false
+
+env:
+  BASE_BRANCH: ${{ inputs.base_branch || 'main' }}
+
+jobs:
+  prepare:
+    name: Plan App Store changelog rollup
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      branch: ${{ steps.plan.outputs.branch }}
+      base_sha: ${{ steps.base.outputs.sha }}
+      release_date: ${{ steps.base.outputs.date }}
+      previous_tag: ${{ steps.plan.outputs.previous_tag }}
+      previous_version: ${{ steps.plan.outputs.previous_version }}
+      range_expression: ${{ steps.plan.outputs.range_expression }}
+      changelog_en: ${{ steps.plan.outputs.changelog_en }}
+      changelog_zh: ${{ steps.plan.outputs.changelog_zh }}
+      build_count: ${{ steps.plan.outputs.build_count }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ inputs.base_branch || 'main' }}
+          token: ${{ secrets.REPO_BOT_TOKEN }}
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Pin release base
+        id: base
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+
+      - name: Resolve version, baseline tag, and build changelogs
+        id: plan
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+        run: |
+          python3 -B tools/release/ios_appstore_changelog.py plan \
+            --version "$TARGET_VERSION" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Check target branch does not exist
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+        run: |
+          if git ls-remote --heads origin "refs/heads/$BRANCH" | grep -q "refs/heads/$BRANCH"; then
+            echo "Error: Branch $BRANCH already exists on remote; delete or merge it before re-generating." >&2
+            exit 1
+          fi
+
+      - name: Create App Store notes branch and skeletons
+        env:
+          BRANCH: ${{ steps.plan.outputs.branch }}
+          VERSION: ${{ steps.plan.outputs.version }}
+          RELEASE_DATE: ${{ steps.base.outputs.date }}
+        run: |
+          git checkout -b "$BRANCH"
+          python3 -B tools/release/ios_appstore_changelog.py init \
+            --version "$VERSION" \
+            --date "$RELEASE_DATE"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add release/changelogs/ios/
+          git commit -m "chore(release): initialize iOS App Store release notes for v${VERSION}"
+
+      - name: Save checkpoint bundle
+        env:
+          BASE_SHA: ${{ steps.base.outputs.sha }}
+        run: git bundle create "$RUNNER_TEMP/appstore-notes.bundle" HEAD "^$BASE_SHA"
+
+      - name: Upload checkpoint bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-appstore-notes-init
+          path: ${{ runner.temp }}/appstore-notes.bundle
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  generate:
+    name: Synthesize App Store notes with Codex
+    needs: prepare
+    # Ubuntu 24.04 is required for codex-action drop-sudo socket ACL compatibility.
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      RELEASE_DATE: ${{ needs.prepare.outputs.release_date }}
+      PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+      PREVIOUS_VERSION: ${{ needs.prepare.outputs.previous_version }}
+      RANGE_EXPRESSION: ${{ needs.prepare.outputs.range_expression }}
+      CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
+      CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
+      CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
+    steps:
+      - name: Checkout pinned base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          token: ${{ secrets.REPO_BOT_TOKEN }}
+          fetch-depth: 0
+
+      - name: Download checkpoint bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-appstore-notes-init
+          path: ${{ runner.temp }}/checkpoint
+
+      - name: Restore branch
+        run: |
+          git fetch "$RUNNER_TEMP/checkpoint/appstore-notes.bundle" HEAD
+          git checkout -B "$BRANCH" FETCH_HEAD
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Render Codex App Store synthesis prompt
+        if: env.CODEX_API_KEY != ''
+        id: render-prompt
+        run: |
+          python3 -B tools/release/ios_appstore_changelog.py render-prompt \
+            --version "$VERSION" \
+            --previous-tag "$PREVIOUS_TAG" \
+            --previous-version "$PREVIOUS_VERSION" \
+            --range-expression "$RANGE_EXPRESSION" \
+            --date "$RELEASE_DATE" \
+            --github-output "$GITHUB_OUTPUT"
+
+      - name: Codex synthesize App Store release notes
+        if: env.CODEX_API_KEY != ''
+        uses: openai/codex-action@v1
+        with:
+          safety-strategy: drop-sudo
+          model: gpt-5.6-luna
+          responses-api-endpoint: ${{ secrets.CODEX_API_ENDPOINT || 'https://api.openai.com/v1/responses' }}
+          openai-api-key: ${{ env.CODEX_API_KEY }}
+          prompt: ${{ steps.render-prompt.outputs.prompt }}
+
+      - name: Validate synthesized App Store notes
+        run: |
+          if [ -z "${CODEX_API_KEY}" ]; then
+            echo "CODEX_API_KEY is required to synthesize App Store release notes." >&2
+            exit 1
+          fi
+
+          # Ensure Codex only modified the two expected App Store changelog files.
+          CHANGED=$(git status --porcelain | awk '{print $NF}' | sort)
+          EXPECTED=$(printf '%s\n%s\n' "$CHANGELOG_EN" "$CHANGELOG_ZH" | sort)
+          if [ "$CHANGED" != "$EXPECTED" ]; then
+            echo "Error: Codex modified unexpected files:" >&2
+            git status --short >&2
+            exit 1
+          fi
+
+          python3 -B tools/release/ios_appstore_changelog.py validate --version "$VERSION"
+
+      - name: Commit synthesized App Store notes
+        run: |
+          git add "$CHANGELOG_EN" "$CHANGELOG_ZH"
+          git commit -m "docs(release): synthesize iOS App Store release notes for v${VERSION}"
+
+      - name: Save finalized bundle
+        run: git bundle create "$RUNNER_TEMP/appstore-notes-final.bundle" HEAD "^$BASE_SHA"
+
+      - name: Upload finalized bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-appstore-notes-final
+          path: ${{ runner.temp }}/appstore-notes-final.bundle
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  publish-pr:
+    name: Open App Store release notes PR
+    needs: [prepare, generate]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      BRANCH: ${{ needs.prepare.outputs.branch }}
+      BASE_SHA: ${{ needs.prepare.outputs.base_sha }}
+      PREVIOUS_TAG: ${{ needs.prepare.outputs.previous_tag }}
+      BUILD_COUNT: ${{ needs.prepare.outputs.build_count }}
+      CHANGELOG_EN: ${{ needs.prepare.outputs.changelog_en }}
+      CHANGELOG_ZH: ${{ needs.prepare.outputs.changelog_zh }}
+    steps:
+      - name: Checkout pinned base
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.prepare.outputs.base_sha }}
+          token: ${{ secrets.REPO_BOT_TOKEN }}
+          fetch-depth: 0
+
+      - name: Download finalized bundle
+        uses: actions/download-artifact@v4
+        with:
+          name: ios-appstore-notes-final
+          path: ${{ runner.temp }}/checkpoint
+
+      - name: Restore finalized branch
+        run: |
+          git fetch "$RUNNER_TEMP/checkpoint/appstore-notes-final.bundle" HEAD
+          git checkout -B "$BRANCH" FETCH_HEAD
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Check repository documentation
+        run: go run ./tools/docscheck
+
+      - name: Push branch
+        run: |
+          REMOTE_SHA=$(git ls-remote --heads origin "refs/heads/$BRANCH" | cut -f1)
+          if [ -n "$REMOTE_SHA" ] && [ "$REMOTE_SHA" != "$(git rev-parse HEAD)" ]; then
+            echo "Remote branch $BRANCH differs from finalized checkpoint; refusing to overwrite." >&2
+            exit 1
+          fi
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+      - name: Create pull request
+        env:
+          GITHUB_TOKEN: ${{ secrets.REPO_BOT_TOKEN }}
+        run: |
+          PR_URL=$(gh pr list --state open --base "$BASE_BRANCH" --head "$BRANCH" --json url --jq '.[0].url // empty')
+          if [ -n "$PR_URL" ]; then
+            echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
+            exit 0
+          fi
+
+          {
+            cat <<EOF
+          ## iOS App Store Release Notes for v${VERSION}
+
+          Synthesized from **${BUILD_COUNT}** build changelog(s) and commits since \`${PREVIOUS_TAG}\` for App Store Connect submission.
+
+          ### Files
+          - \`${CHANGELOG_EN}\`
+          - \`${CHANGELOG_ZH}\`
+
+          ### English Preview (\`en-US\`)
+
+          EOF
+            tail -n +2 "$CHANGELOG_EN"
+            printf '\n\n### 中文预览 (\`zh-Hans\`)\n\n'
+            tail -n +2 "$CHANGELOG_ZH"
+            cat <<EOF
+
+
+          ### Next Steps
+          1. Review and tweak wording if needed directly in this PR.
+          2. Merge this PR to \`${BASE_BRANCH}\`.
+          3. Proceed to App Store submission with the finalized v${VERSION} release notes.
+          EOF
+          } > "$RUNNER_TEMP/pr-body.md"
+
+          PR_URL=$(gh pr create \
+            --title "docs(ios): App Store release notes for v${VERSION}" \
+            --body-file "$RUNNER_TEMP/pr-body.md" \
+            --base "$BASE_BRANCH" \
+            --head "$BRANCH")
+          echo "PR_URL=$PR_URL" >> "$GITHUB_ENV"
+
+      - name: Summary
+        run: |
+          {
+            echo "## iOS App Store Release Notes PR Ready"
+            echo ""
+            echo "- **Version:** v${VERSION}"
+            echo "- **Branch:** \`${BRANCH}\`"
+            echo "- **PR:** ${PR_URL}"
+          } >> "$GITHUB_STEP_SUMMARY"

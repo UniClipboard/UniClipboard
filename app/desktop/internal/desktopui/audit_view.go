@@ -858,7 +858,7 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 			d.renderAuditStatusPill(c.Key("rcpt"), k, d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))
 		})
 
-		// Separate route evidence pills (P2P + Relay shown independently per 0045 §1)
+		// Separate route evidence pills (P2P + Relay shown independently per 0047 §1)
 		ui.Row(c.Key("routes")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			if tg.P2POutcome != "" {
 				d.renderAuditRoutePill(c.Key("p2p"), k, pal, "P2P", d.auditRouteOutcomeLabel(tg.P2POutcome), routeOutcomeTone(tg.P2POutcome))

@@ -90,6 +90,7 @@ type labConn struct {
 	once          sync.Once
 	body          int64
 	nextBodyWrite time.Time
+	continuation  phase2Body
 }
 
 func newLabConn(c net.Conn) *labConn {
@@ -183,6 +184,9 @@ func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion, re
 	stdout, err := cmd.StdoutPipe()
 	labMust(t, err)
 	cmd.Stderr = io.Discard
+	if os.Getenv("UNIC_0042_PHASE2_RESULTS") != "" {
+		cmd.Stderr = os.Stderr
+	}
 	labMust(t, cmd.Start())
 	dec := json.NewDecoder(stdout)
 	stop := sync.OnceFunc(func() {
@@ -220,6 +224,7 @@ type phaseProbe struct {
 	ackDropped, queries, progress int
 	worker                        workerWire
 	lateCreate                    func()
+	continuation                  phase2Wire
 }
 
 var phaseActive atomic.Pointer[phaseProbe]
@@ -228,6 +233,9 @@ func (c *labConn) Write(p []byte) (int, error) {
 	probe := phaseActive.Load()
 	if probe == nil {
 		return c.Conn.Write(p)
+	}
+	if strings.HasPrefix(probe.scenario, "phase2_") {
+		return c.writePhase2(probe, p)
 	}
 	if c.body > 0 {
 		switch probe.scenario {
@@ -351,6 +359,7 @@ type labCommand struct {
 	Peer     string
 	Scenario string
 	MIME     string
+	FileSize int
 }
 
 type labReply struct {
@@ -367,6 +376,7 @@ type labReply struct {
 	Hash                                                  string
 	Claims, Slots, Assemblies, Pending, SendWorkers, Temp int
 	AckDropped, Queries, Progress                         int
+	Continuation                                          *phase2Wire `json:",omitempty"`
 }
 
 type legacyTailcat struct{ *tcplugin.Plugin }
@@ -407,6 +417,9 @@ func TestPhase1EngineNode(t *testing.T) {
 		cli, err = relayclient.New(cfg)
 		labMust(t, err)
 		settings.Sync.Relay = RelaySyncSettings{Enabled: true, URL: cli.Origin(), MaxBytes: 1 << 20}
+		if os.Getenv("UNIC_0042_PHASE2_NODE") != "" {
+			settings.Sync.Relay.MaxBytes = phase2RelayLimit
+		}
 	}
 	e, err := New(ctx, Options{DataDir: dir, Settings: settings, relayClient: cli, Plugins: []PluginInstance{instance}})
 	labMust(t, err)
@@ -467,6 +480,13 @@ func TestPhase1EngineNode(t *testing.T) {
 			go func() { defer close(send); send <- phaseSend(t, e, cmd) }()
 		case "end":
 			answer = <-send
+		case "poll_end":
+			select {
+			case result, ok := <-send:
+				answer = result
+				answer.Ready = ok
+			default:
+			}
 		case "send_status":
 			answer.Ready = phaseSendStatus(ctx, e, OperationID(cmd.Peer), &answer)
 		case "snapshot":
@@ -531,8 +551,15 @@ func TestPhase1EngineNode(t *testing.T) {
 
 func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	ctx := context.Background()
-	data := labFixture(cmd.MIME)
-	lease, err := e.ImportContent(ctx, ContentInput{Representations: []RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}})
+	var input ContentInput
+	if cmd.FileSize > 0 {
+		data := phase2File(cmd.FileSize, cmd.Scenario)
+		input = ContentInput{Files: []FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+	} else {
+		data := labFixture(cmd.MIME)
+		input = ContentInput{Representations: []RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+	}
+	lease, err := e.ImportContent(ctx, input)
 	labMust(t, err)
 	defer func() { _ = e.ReleaseContent(ctx, lease.LeaseID) }()
 	out := labReply{Start: time.Now().UnixNano()}
@@ -566,7 +593,7 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 	ctx := context.Background()
 	var out labReply
 	e.mu.Lock()
-	out.Claims, out.Slots, out.SendWorkers = len(e.hedgeReceives), e.recvReserved, e.hedgeActive
+	out.Claims, out.Slots, out.SendWorkers = len(e.hedgeReceives), e.recvReserved, e.onlineRelaySends
 	e.mu.Unlock()
 	e.relay.mu.Lock()
 	out.Assemblies = len(e.relay.assemblies)
@@ -583,6 +610,10 @@ func phaseSnapshot(t *testing.T, e *Engine) labReply {
 		probe.mu.Lock()
 		out.AckDropped, out.Queries, out.Progress = probe.ackDropped, probe.queries, probe.progress
 		out.Worker = probe.worker
+		if strings.HasPrefix(probe.scenario, "phase2_") {
+			snapshot := probe.continuation.snapshot()
+			out.Continuation = &snapshot
+		}
 		probe.mu.Unlock()
 	}
 	list, err := e.ListHistory(ctx, ListHistoryRequest{Limit: 200})

@@ -1,0 +1,511 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniClipboard · Cue 轻提示最终定稿原型（Floating Pill + Accent 主按钮）</title>
+<style>
+:root {
+  /* Light Theme — BoardUI v2 */
+  --bg-page: #f2f2f5;
+  --bg-window: #ffffff;
+  --bg-subtle: #f4f4f7;
+  --bg-subtle-hover: #e9e9ef;
+
+  --cue-bg: rgba(255, 255, 255, 0.90);
+  --cue-border: rgba(10, 10, 14, 0.10);
+  --cue-highlight: rgba(255, 255, 255, 0.95);
+  --cue-shadow: 0 12px 32px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.06);
+
+  --border: rgba(10, 10, 14, 0.08);
+  --border-strong: rgba(10, 10, 14, 0.14);
+
+  --text-primary: #111115;
+  --text-secondary: #62626e;
+
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+
+  --ok-bg: rgba(22, 163, 74, 0.12);
+  --ok-fg: #15803d;
+
+  --stage-bg: linear-gradient(155deg, #e8ecf4 0%, #dde3ef 48%, #e9e6f0 100%);
+  --stage-app-bg: #ffffff;
+  --stage-app-sidebar: #f6f7f9;
+  --stage-app-line: rgba(10, 10, 14, 0.07);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-page: #0c0c0e;
+  --bg-window: #18181b;
+  --bg-subtle: #25252a;
+  --bg-subtle-hover: #303037;
+
+  --cue-bg: rgba(30, 30, 35, 0.88);
+  --cue-border: rgba(255, 255, 255, 0.11);
+  --cue-highlight: rgba(255, 255, 255, 0.07);
+  --cue-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), 0 2px 8px rgba(0, 0, 0, 0.36);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9b9ba6;
+
+  --accent-500: #3392ff;
+  --accent-600: #1f74f5;
+
+  --ok-bg: rgba(52, 211, 153, 0.16);
+  --ok-fg: #6ee7b7;
+
+  --stage-bg: linear-gradient(155deg, #13151b 0%, #171a22 50%, #14151c 100%);
+  --stage-app-bg: #1a1b20;
+  --stage-app-sidebar: #14151a;
+  --stage-app-line: rgba(255, 255, 255, 0.06);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+button:focus-visible { box-shadow: 0 0 0 2px var(--accent-500); }
+
+.topbar {
+  background: var(--bg-window);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: var(--accent-500); color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 12px;
+}
+.brand-title { font-weight: 600; font-size: 14px; }
+.brand-sub { color: var(--text-secondary); font-size: 12px; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg {
+  display: inline-flex; background: var(--bg-subtle);
+  border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px;
+}
+.seg button {
+  padding: 5px 10px; border-radius: 6px; font-size: 12px; color: var(--text-secondary);
+}
+.seg button.active {
+  background: var(--bg-window); color: var(--text-primary); font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.12);
+}
+.ctrl-btn {
+  padding: 6px 11px; border-radius: 8px; background: var(--bg-subtle);
+  border: 1px solid var(--border); font-size: 12px; color: var(--text-primary);
+}
+.ctrl-btn:hover { background: var(--bg-subtle-hover); border-color: var(--border-strong); }
+.ctrl-btn.accent { background: var(--accent-500); border-color: transparent; color: #fff; font-weight: 500; }
+.ctrl-btn.accent:hover { background: var(--accent-600); }
+
+.wrap { max-width: 1040px; margin: 0 auto; padding: 24px; }
+
+.stage {
+  position: relative;
+  height: 520px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--stage-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 34px;
+}
+.stage-mock {
+  position: absolute;
+  inset: 24px 42px 54px;
+  border-radius: 12px;
+  background: var(--stage-app-bg);
+  border: 1px solid var(--stage-app-line);
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  overflow: hidden;
+  opacity: 0.80;
+  pointer-events: none;
+}
+.stage-mock-side {
+  background: var(--stage-app-sidebar);
+  border-right: 1px solid var(--stage-app-line);
+  padding: 16px 14px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.stage-mock-main {
+  padding: 18px 22px;
+  display: flex; flex-direction: column; gap: 11px;
+}
+.mock-line { height: 8px; border-radius: 4px; background: var(--stage-app-line); }
+
+.stage-feedback {
+  position: absolute; top: 16px; right: 16px; z-index: 20;
+  padding: 6px 12px; border-radius: 8px;
+  background: var(--ok-bg); color: var(--ok-fg);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  font-size: 12px; font-weight: 500;
+  opacity: 0; transform: translateY(-6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+  pointer-events: none;
+}
+.stage-feedback.show { opacity: 1; transform: translateY(0); }
+
+.stage-paused {
+  position: absolute; top: 16px; left: 16px; z-index: 15;
+  padding: 4px 9px; border-radius: 6px;
+  background: var(--cue-bg); border: 1px solid var(--cue-border);
+  color: var(--text-secondary); font-size: 11px;
+  opacity: 0; transition: opacity 140ms ease; pointer-events: none;
+}
+.stage-paused.show { opacity: 1; }
+
+.cue-slot {
+  position: relative;
+  z-index: 10;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cue-slot.dismissed {
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
+  pointer-events: none;
+}
+.cue-slot.pulse { animation: cueSwap 220ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes cueSwap {
+  0% { transform: translateY(4px) scale(0.985); }
+  50% { transform: translateY(-2px) scale(1.012); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+.ico { width: 14px; height: 14px; flex-shrink: 0; display: inline-block; }
+.ico-sm { width: 12px; height: 12px; flex-shrink: 0; display: inline-block; }
+
+/* Final Cue Spec: Floating Pill + Accent Primary Button */
+.cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px;
+  border-radius: 999px;
+  background: var(--cue-bg);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--cue-border);
+  box-shadow: inset 0 1px 0 var(--cue-highlight), var(--cue-shadow);
+}
+.cue .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px 0 12px;
+  border-radius: 999px;
+  background: var(--accent-500);
+  color: #ffffff;
+  font-weight: 500;
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: background 120ms ease, transform 100ms ease;
+}
+.cue .btn-primary:hover { background: var(--accent-600); }
+.cue .btn-primary:active { transform: scale(0.98); }
+.cue .btn-primary .keycap {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.20);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+.cue .sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}
+.cue .btn-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: background 120ms ease;
+}
+.cue .btn-sec:hover { background: var(--bg-subtle-hover); }
+.cue .btn-close-ring {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease;
+}
+.cue .btn-close-ring:hover {
+  background: var(--bg-subtle-hover);
+  color: var(--text-primary);
+}
+.cue .ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 30px;
+  height: 30px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+}
+.cue .ring-track { fill: none; stroke: var(--border); stroke-width: 1.75; }
+.cue .ring-prog { fill: none; stroke: var(--accent-500); stroke-width: 1.75; stroke-linecap: round; }
+
+.spec-note {
+  margin-top: 16px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  justify-content: space-between;
+}
+.spec-note strong { color: var(--text-primary); font-weight: 500; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">U</div>
+    <div>
+      <div class="brand-title">UniClipboard · Cue 轻提示最终定稿原型</div>
+      <div class="brand-sub">Floating Pill 胶囊结构 + Accent 蓝色主按钮</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="scenarioSeg">
+      <button data-scenario="single">单动作</button>
+      <button data-scenario="dual" class="active">主 + 1 次要</button>
+      <button data-scenario="triple">主 + 2 次要</button>
+    </div>
+    <button class="ctrl-btn accent" id="btnReplay">模拟远端同步</button>
+    <button class="ctrl-btn" id="btnReplace">模拟新内容覆盖</button>
+    <button class="ctrl-btn" id="btnTriggerKey">模拟按 Space</button>
+    <button class="ctrl-btn" id="btnTheme">切换明/暗</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stage">
+    <div class="stage-mock">
+      <div class="stage-mock-side">
+        <div class="mock-line" style="width:60%; height:10px; margin-bottom:8px;"></div>
+        <div class="mock-line" style="width:78%"></div>
+        <div class="mock-line" style="width:64%"></div>
+        <div class="mock-line" style="width:84%"></div>
+        <div class="mock-line" style="width:52%"></div>
+      </div>
+      <div class="stage-mock-main">
+        <div class="mock-line" style="width:32%; height:11px; margin-bottom:10px;"></div>
+        <div class="mock-line" style="width:88%"></div>
+        <div class="mock-line" style="width:80%"></div>
+        <div class="mock-line" style="width:92%"></div>
+        <div class="mock-line" style="width:66%"></div>
+        <div class="mock-line" style="width:76%; margin-top:14px;"></div>
+        <div class="mock-line" style="width:84%"></div>
+        <div class="mock-line" style="width:54%"></div>
+      </div>
+    </div>
+    <div class="stage-paused" id="pausedBadge">悬停暂停</div>
+    <div class="stage-feedback" id="feedbackBadge"></div>
+    <div class="cue-slot" id="cueSlot"></div>
+  </section>
+
+  <div class="spec-note">
+    <div><strong>定位与尺寸：</strong>屏幕中下方悬浮，高 44px，全圆角胶囊（999px），不抢占当前窗口焦点。</div>
+    <div><strong>快捷键：</strong>Cue 存在期间按 Space 触发主动作，Esc 关闭，R 重播；悬停暂停 5s 倒计时。</div>
+  </div>
+</main>
+
+<script>
+const ICONS = {
+  link: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`,
+  share: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`,
+  qr: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v7"/><path d="M14 20h3"/></svg>`,
+  text: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg>`,
+  code: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+  close: `<svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`
+};
+
+const SCENARIOS = {
+  single: [
+    { title: '打开链接', icon: 'link', effect: '使用默认浏览器打开 URL' }
+  ],
+  dual: [
+    { title: '打开链接', icon: 'link', effect: '使用默认浏览器打开 URL' },
+    { title: '文叔叔分享', icon: 'share', effect: '上传并复制分享链接' }
+  ],
+  triple: [
+    { title: '打开链接', icon: 'link', effect: '使用默认浏览器打开 URL' },
+    { title: '生成二维码', icon: 'qr', effect: '展示本地二维码弹窗' },
+    { title: '转纯文本', icon: 'text', effect: '生成纯文本历史并复制' }
+  ]
+};
+const REPLACE_SCENARIO = [
+  { title: '打开工单', icon: 'code', effect: '使用默认浏览器打开工单 URL' },
+  { title: '复制编号', icon: 'text', effect: '提取编号并写入剪贴板' }
+];
+
+const TTL_MS = 5000;
+const RING_CIRC = 2 * Math.PI * 13;
+const slotEl = document.getElementById('cueSlot');
+const pausedEl = document.getElementById('pausedBadge');
+const feedbackEl = document.getElementById('feedbackBadge');
+
+const state = { scenario: 'dual', replaced: false, remaining: TTL_MS, paused: false, dismissed: false };
+function actions() { return state.replaced ? REPLACE_SCENARIO : SCENARIOS[state.scenario]; }
+
+function mount(pulse = false) {
+  const [primary, ...secondary] = actions();
+  const secHTML = secondary.length
+    ? `<span class="sep"></span>` + secondary.map((a, i) =>
+        `<button class="btn-sec" data-act="${i + 1}">${ICONS[a.icon]}<span>${a.title}</span></button>`
+      ).join('')
+    : '';
+  slotEl.innerHTML = `
+    <div class="cue">
+      <button class="btn-primary" data-act="0">
+        ${ICONS[primary.icon]}
+        <span>${primary.title}</span>
+        <span class="keycap">Space</span>
+      </button>
+      ${secHTML}
+      <button class="btn-close-ring" data-close="1" aria-label="关闭">
+        <svg class="ring-svg" viewBox="0 0 30 30">
+          <circle class="ring-track" cx="15" cy="15" r="13"></circle>
+          <circle class="ring-prog" cx="15" cy="15" r="13" stroke-dasharray="${RING_CIRC}" stroke-dashoffset="0"></circle>
+        </svg>
+        ${ICONS.close}
+      </button>
+    </div>`;
+  state.remaining = TTL_MS;
+  state.dismissed = false;
+  state.paused = false;
+  pausedEl.classList.remove('show');
+  slotEl.classList.remove('dismissed');
+  if (pulse) {
+    slotEl.classList.remove('pulse');
+    void slotEl.offsetWidth;
+    slotEl.classList.add('pulse');
+  }
+  slotEl.querySelectorAll('[data-act]').forEach(btn =>
+    btn.addEventListener('click', () => trigger(Number(btn.dataset.act), false))
+  );
+  slotEl.querySelector('[data-close]').addEventListener('click', () => dismiss('已关闭 Cue（进程退出）'));
+}
+
+slotEl.addEventListener('mouseenter', () => {
+  if (!state.dismissed) { state.paused = true; pausedEl.classList.add('show'); }
+});
+slotEl.addEventListener('mouseleave', () => {
+  state.paused = false; pausedEl.classList.remove('show');
+});
+
+function showFeedback(msg) {
+  feedbackEl.textContent = msg;
+  feedbackEl.classList.add('show');
+  clearTimeout(feedbackEl._t);
+  feedbackEl._t = setTimeout(() => feedbackEl.classList.remove('show'), 1800);
+}
+
+function dismiss(msg) {
+  if (state.dismissed) return;
+  state.dismissed = true;
+  state.remaining = 0;
+  slotEl.classList.add('dismissed');
+  pausedEl.classList.remove('show');
+  if (msg) showFeedback(msg);
+}
+
+function trigger(idx, viaKey) {
+  if (state.dismissed) return;
+  const act = actions()[idx];
+  if (!act) return;
+  dismiss(`${viaKey ? '快捷键触发' : '点击触发'}「${act.title}」→ ${act.effect}`);
+}
+
+let lastTs = performance.now();
+function tick(now) {
+  const dt = Math.min(now - lastTs, 100);
+  lastTs = now;
+  if (!state.dismissed && !state.paused) {
+    state.remaining = Math.max(0, state.remaining - dt);
+    const ratio = state.remaining / TTL_MS;
+    const ring = slotEl.querySelector('.ring-prog');
+    if (ring) ring.style.strokeDashoffset = String(RING_CIRC * (1 - ratio));
+    if (state.remaining <= 0) dismiss('倒计时结束（Cue 进程自动退出）');
+  }
+  requestAnimationFrame(tick);
+}
+
+document.getElementById('scenarioSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-scenario]');
+  if (!btn) return;
+  state.scenario = btn.dataset.scenario;
+  state.replaced = false;
+  document.querySelectorAll('#scenarioSeg button').forEach(b => b.classList.toggle('active', b === btn));
+  mount(true);
+});
+document.getElementById('btnReplay').addEventListener('click', () => { state.replaced = false; mount(false); });
+document.getElementById('btnReplace').addEventListener('click', () => { state.replaced = !state.replaced; mount(true); });
+document.getElementById('btnTriggerKey').addEventListener('click', () => trigger(0, true));
+document.getElementById('btnTheme').addEventListener('click', () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+});
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space') { e.preventDefault(); trigger(0, true); }
+  else if (e.key === 'Escape') { e.preventDefault(); dismiss('Esc 关闭 Cue（进程退出）'); }
+  else if (e.key === 'r' || e.key === 'R') { e.preventDefault(); state.replaced = false; mount(false); }
+});
+
+mount(false);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

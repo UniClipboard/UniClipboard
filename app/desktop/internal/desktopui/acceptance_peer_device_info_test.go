@@ -185,6 +185,9 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 
 		d.approveLive(pend.id, true)
 		spin("local approval", func() bool { return !d.live.busy })
+		if d.deviceList.Value != pend.id || !d.deviceDetailOpen || len(d.pending) != 0 || d.deviceByID(pend.id) == nil {
+			t.Fatal("local approval did not select the newly trusted peer and remove the pending request")
+		}
 
 		var requests []api.PendingPeer
 		deadline = time.Now().Add(15 * time.Second)
@@ -405,7 +408,7 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 				d.deviceList.Value = "peer-win"
 				tt.Frame()
 				for _, want := range []string{"Windows", "Android", "iOS", "Linux", "未知系统", "电脑", "类别", "系统"} {
-					if !tt.HasText(want) {
+					if !slices.ContainsFunc(tt.Texts(), func(label string) bool { return strings.Contains(label, want) }) {
 						t.Fatalf("missing expected label %q in %s view; texts=%v", want, theme, tt.Texts())
 					}
 				}
@@ -476,27 +479,32 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 							t.Fatal(err)
 						}
 						tt.Frame()
-						zeroGroups := 0
-						for _, text := range tt.Texts() {
-							if text == "0000" {
+						zeroGroups, suffixGroups := 0, 0
+						for _, node := range tt.AccessAll() {
+							if node.Role != ui.RoleButton || node.Offscreen {
+								continue
+							}
+							switch node.Name {
+							case "0000":
 								zeroGroups++
+							case coat.suffix:
+								suffixGroups++
 							}
 						}
-						if zeroGroups != 7 || !tt.HasText(coat.suffix) {
-							t.Fatalf("expected seven 0000 groups and %s; texts=%v", coat.suffix, tt.Texts())
+						if zeroGroups != 7 || suffixGroups != 1 {
+							t.Fatalf("expected seven clickable 0000 groups and one %s, got %d and %d", coat.suffix, zeroGroups, suffixGroups)
 						}
 					})
 				}
 
 				// 4. External channel retains IconChat and omits cat avatar / category / OS specs.
-				d.deviceList.Value = "ch:ch-wetype"
+				d.deviceList.Value = "channel:ch-wetype"
 				tt.Frame()
 				if !tt.HasText("外部渠道") {
 					t.Fatal("external channel inspector did not open")
 				}
-				if _, hasLocalCat := tt.AccessByRole(ui.RoleImage, "本机头像"); !hasLocalCat {
-					// Local card on left still has 本机头像; ensure no 配对小猫 in channel inspector.
-					t.Fatal("expected local card avatar to remain visible")
+				if localRow, ok := tt.AccessByRole(ui.RoleButton, "Local Desktop"); !ok || localRow.Offscreen {
+					t.Fatal("local device sidebar row did not remain visible")
 				}
 				if tt.HasText("类别") || tt.HasText("未知设备") {
 					t.Fatalf("external channel inspector must not render category specs; texts=%v", tt.Texts())
@@ -531,14 +539,19 @@ func scenarioPeerDeviceInfo(t *testing.T) {
 					desktop := NewPreview(fixtures.Desktop("devices", theme))
 					tt := ui.NewTesterWith(desktop.View, width, 760, ui.TesterOptions{Dark: theme == "dark"})
 					proof.Capture(t, tt)
-					if width >= 960 {
-						if !tt.HasText("Windows") || !tt.HasText("Linux") || !tt.HasText("Android") || !tt.HasText("未知系统") {
-							t.Fatalf("demo devices view missing OS chips; texts=%v", tt.Texts())
+					for _, os := range []string{"Windows", "Linux", "Android", "未知系统"} {
+						if !slices.ContainsFunc(tt.Texts(), func(label string) bool { return strings.HasPrefix(label, os+" · ") }) {
+							t.Fatalf("demo roster is missing an OS label for %s: %v", os, tt.Texts())
 						}
 					}
-					if _, ok := tt.AccessByRole(ui.RoleImage, "本机头像"); !ok && width >= 960 {
-						t.Fatal("demo devices view missing local avatar")
+					if err := tt.Click("MacBook Pro"); err != nil {
+						t.Fatal(err)
 					}
+					tt.Frame()
+					if _, ok := tt.AccessByRole(ui.RoleImage, "本机头像"); !ok {
+						t.Fatal("demo local device detail is missing its avatar")
+					}
+					proof.Capture(t, tt)
 				})
 			}
 		}

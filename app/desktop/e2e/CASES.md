@@ -583,8 +583,8 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
 ui-wait button 设备
 ui-click button 设备
-ui-wait button 邀请设备
-ui-click button 邀请设备
+ui-wait button 添加设备
+ui-click button 添加设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据
@@ -695,19 +695,19 @@ submit ordinary '普通记录：仍在全部项目中'
 ui-wait listItem '收藏验证：保留这条记录'
 ui-wait listItem '普通记录：仍在全部项目中'
 ui-click listItem '收藏验证：保留这条记录'
-ui-enabled button '切换收藏'
-ui-click button '切换收藏'
-ui-click listItem '已收藏'
+ui-enabled button '收藏'
+ui-click button '收藏'
+ui-click listItem '~^已收藏(, .*)?$'
 ui-wait listItem '收藏验证：保留这条记录'
 ui-absent listItem '普通记录：仍在全部项目中'
 screenshot favorites-filter
-ui-click listItem '全部项目'
+ui-click listItem '~^全部项目(, .*)?$'
 ui-wait listItem '普通记录：仍在全部项目中'
 ui-wait listItem '收藏验证：保留这条记录'
 screenshot all-items-after-favoriting
 restart-desktop
-ui-wait listItem '已收藏'
-ui-click listItem '已收藏'
+ui-wait listItem '~^已收藏(, .*)?$'
+ui-click listItem '~^已收藏(, .*)?$'
 ui-wait listItem '收藏验证：保留这条记录'
 ui-absent listItem '普通记录：仍在全部项目中'
 screenshot favorites-after-restart
@@ -716,11 +716,11 @@ ui-wait text '~系统类型.*'
 ui-absent text '#favorite'
 screenshot tag-manager
 ui-click button '完成'
-ui-enabled button '切换收藏'
-ui-click button '切换收藏'
+ui-enabled button '取消收藏'
+ui-click button '取消收藏'
 ui-wait heading '还没有收藏的内容'
 screenshot favorite-removed
-ui-click listItem '全部项目'
+ui-click listItem '~^全部项目(, .*)?$'
 ui-wait listItem '收藏验证：保留这条记录'
 ui-wait listItem '普通记录：仍在全部项目中'
 ```
@@ -908,7 +908,7 @@ Peer device information presentation
 
 Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
 
-Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, OS chips, and specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
+Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, sidebar OS labels, and detail specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
 
 Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 
@@ -1683,8 +1683,10 @@ screenshot narrow-search
 ui-set comboBox 搜索历史 ''
 system-key Escape
 system-key Escape
-ui-click menuButton 更多操作
+ui-click button 搜索历史
+ui-click button 筛选条件
 screenshot native-command-menu
+system-key Escape
 system-key Escape
 history-count 1
 ```
@@ -1715,8 +1717,10 @@ screenshot narrow-search
 ui-set comboBox 搜索历史 ''
 system-key Escape
 system-key Escape
-ui-click menuButton 更多操作
+ui-click button 搜索历史
+ui-click button 筛选条件
 screenshot native-command-menu
+system-key Escape
 system-key Escape
 history-count 1
 ```
@@ -1981,7 +1985,7 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click button '筛选条件'
 screenshot menu
 ui-key Escape
 ```
@@ -2016,8 +2020,10 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click button '搜索历史'
+ui-click button '筛选条件'
 screenshot menu
+ui-key Escape
 ui-key Escape
 ```
 
@@ -2050,7 +2056,7 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click button '筛选条件'
 screenshot menu
 ui-key Escape
 ```
@@ -2085,8 +2091,10 @@ ui-key Escape
 ui-click toggleButton '网格'
 ui-toolbar-contained
 screenshot grid
-ui-click menuButton '更多操作'
+ui-click button '搜索历史'
+ui-click button '筛选条件'
 screenshot menu
+ui-key Escape
 ui-key Escape
 ```
 

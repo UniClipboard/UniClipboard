@@ -9,7 +9,7 @@ import (
 )
 
 // AuditOptions configures the local audit recorder owned by Engine.
-// Zero values use decision 0045 defaults (enabled, 30-day retention, 512 MiB disk target).
+// Zero values use decision 0047 defaults (enabled, 30-day retention, 512 MiB disk target).
 type AuditOptions struct {
 	// Disabled bypasses audit collection (used by control runs in benchmarks).
 	Disabled bool

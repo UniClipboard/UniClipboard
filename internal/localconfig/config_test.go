@@ -431,3 +431,82 @@ func TestPluginMirrorURLAppliesWithoutRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopCueConfigDefaultsOverridesAndValidation(t *testing.T) {
+	def := Default()
+	if !def.Desktop.Cue.EnabledOrDefault() {
+		t.Fatal("expected desktop.cue enabled by default")
+	}
+	if def.Desktop.Cue.DurationMS != DefaultCueDurationMS || def.Desktop.Cue.DurationOrDefault() != DefaultCueDurationMS {
+		t.Fatalf("default duration_ms = %d, want %d", def.Desktop.Cue.DurationMS, DefaultCueDurationMS)
+	}
+	if def.Desktop.Cue.Shortcut != DefaultCueShortcut {
+		t.Fatalf("default shortcut = %q, want %q", def.Desktop.Cue.Shortcut, DefaultCueShortcut)
+	}
+
+	// Partial override preserves other defaults.
+	c, err := Parse([]byte(`
+[desktop.cue]
+duration_ms = 7500
+`))
+	if err != nil {
+		t.Fatalf("parse partial desktop.cue: %v", err)
+	}
+	if !c.Desktop.Cue.EnabledOrDefault() || c.Desktop.Cue.DurationMS != 7500 || c.Desktop.Cue.Shortcut != DefaultCueShortcut {
+		t.Fatalf("unexpected partial desktop.cue: %+v", c.Desktop.Cue)
+	}
+
+	// Explicit disable and empty shortcut (disables keyboard trigger).
+	c2, err := Parse([]byte(`
+[desktop.cue]
+enabled = false
+duration_ms = 2000
+shortcut = ""
+`))
+	if err != nil {
+		t.Fatalf("parse disabled desktop.cue: %v", err)
+	}
+	if c2.Desktop.Cue.EnabledOrDefault() || c2.Desktop.Cue.DurationMS != 2000 || c2.Desktop.Cue.Shortcut != "" {
+		t.Fatalf("unexpected disabled desktop.cue: %+v", c2.Desktop.Cue)
+	}
+
+	// Valid modifier combo and upper bound.
+	c3, err := Parse([]byte(`
+[desktop.cue]
+enabled = true
+duration_ms = 15000
+shortcut = "Ctrl+Shift+Space"
+`))
+	if err != nil {
+		t.Fatalf("parse combo desktop.cue: %v", err)
+	}
+	if !c3.Desktop.Cue.EnabledOrDefault() || c3.Desktop.Cue.DurationMS != 15000 || c3.Desktop.Cue.Shortcut != "Ctrl+Shift+Space" {
+		t.Fatalf("unexpected combo desktop.cue: %+v", c3.Desktop.Cue)
+	}
+
+	// Changing desktop.cue does not require a service restart.
+	m := Static(Default())
+	m.cur = c3
+	if rr := m.State().RestartRequired; len(rr) != 0 {
+		t.Fatalf("desktop.cue changes must not require restart, got %v", rr)
+	}
+
+	// Invalid cases must be rejected.
+	for name, in := range map[string]string{
+		"duration zero":      "[desktop.cue]\nduration_ms = 0",
+		"duration too low":   "[desktop.cue]\nduration_ms = 1999",
+		"duration too high":  "[desktop.cue]\nduration_ms = 15001",
+		"duration negative":  "[desktop.cue]\nduration_ms = -5000",
+		"shortcut spaces":    "[desktop.cue]\nshortcut = \"  \"",
+		"shortcut trailing+": "[desktop.cue]\nshortcut = \"Ctrl+\"",
+		"shortcut leading+":  "[desktop.cue]\nshortcut = \"+Space\"",
+		"shortcut bad mod":   "[desktop.cue]\nshortcut = \"Hyper+Space\"",
+		"shortcut dup mod":   "[desktop.cue]\nshortcut = \"Ctrl+Control+Space\"",
+		"shortcut unknown":   "[desktop.cue]\nshortcut = \"UnknownKey\"",
+		"shortcut control":   "[desktop.cue]\nshortcut = \"Space\\n\"",
+	} {
+		if _, err := Parse([]byte(in)); err == nil {
+			t.Errorf("%s: expected validation error", name)
+		}
+	}
+}

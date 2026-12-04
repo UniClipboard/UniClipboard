@@ -165,13 +165,9 @@ var historyNow = time.Now
 // asked to) and then the oldest history items that store bytes of their own.
 func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
 	for {
-		e.cs.mu.Lock()
-		if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n <= e.res.MaxStoredBytes {
-			e.cs.stored += n
-			e.cs.mu.Unlock()
+		if e.tryReserveStored(n) {
 			return true
 		}
-		e.cs.mu.Unlock()
 		if evictReceived && e.evictOldest(true) {
 			continue
 		}
@@ -179,6 +175,16 @@ func (e *Engine) reserveStored(n int64, evictReceived bool) bool {
 			return false
 		}
 	}
+}
+
+func (e *Engine) tryReserveStored(n int64) bool {
+	e.cs.mu.Lock()
+	defer e.cs.mu.Unlock()
+	if e.cs.stored+e.hist.bytes.Load()+e.cachedBytes()+n > e.res.MaxStoredBytes {
+		return false
+	}
+	e.cs.stored += n
+	return true
 }
 
 // evictOwnedHistory removes the oldest record that frees storage.
@@ -485,6 +491,7 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	e.historyChanged(append([]string{it.ID}, evicted...)...)
 	e.notifyObservers(plugin.EventDeleted, evicted...)
+	pc.policy.Tags = it.Tags // reuse the committed tags at publication
 	return HistoryID(it.ID), nil
 }
 

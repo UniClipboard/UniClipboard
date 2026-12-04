@@ -20,11 +20,15 @@ type Entry struct {
 type SyncChannel struct {
 	ID, ImplementationID, TransportKind, State, Policy string
 	Pairing, ExternalChannels, Restart                 bool
+	NoText, NoImages, NoFiles                          bool
+	AutoFileMaxBytes                                   int64
 }
 type DeviceBinding struct {
 	ID, InstanceID, ImplementationID, State string
 	SyncEnabled                             bool
-	Connection, LastActive, LastError       string
+	Connection, ConnectionPath, LastChecked string
+	LastActive, LastError                   string
+	LatencyMs                               int64
 }
 type Device struct {
 	ID, Name, UserName, ReportedName, DeviceID string

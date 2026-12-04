@@ -159,7 +159,8 @@ func (e *Engine) publishExternalReplacements(changes []externalReplacement) {
 			e.syncBackends[slices.Index(e.syncBackends, syncBackend(change.oldBackend))] = change.nextBackend
 			change.nextBackend.preparing.Store(false)
 		} else {
-			e.actions = slices.DeleteFunc(e.actions, func(a *pipelineAction) bool { return a.plugin.id == change.id })
+			// Cue matching can still read the previous action list outside mu.
+			e.actions = slices.DeleteFunc(slices.Clone(e.actions), func(a *pipelineAction) bool { return a.plugin.id == change.id })
 			if a, ok := change.next.(plugin.Actor); ok {
 				e.registerActions(change.next.Spec(), a)
 			}

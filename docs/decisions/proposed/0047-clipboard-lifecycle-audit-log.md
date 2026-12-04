@@ -1,4 +1,4 @@
-# 0045 · Local audit log and clipboard lifecycle tracing
+# 0047 · Local audit log and clipboard lifecycle tracing
 
 - Status: Accepted. Phase 1 and Phase 2 functional implementation. Performance acceptance is open.
 - Date: 2026-12-04
@@ -6,7 +6,7 @@
 - Contract targets: [Engine](../../contracts/engine-contract.md), [local service](../../contracts/local-service-contract.md)
 - Related contracts: [Pipeline](../../contracts/pipeline-contract.md), [history](../../contracts/history-contract.md), [hybrid Relay](../../contracts/hybrid-relay-contract.md), [Actions](../../contracts/clipboard-action-contract.md), [observability](../../contracts/observability-contract.md)
 - Desktop prototype: [Audit log](../../../prototype/audit-log.html), with synthetic records and simulated operations
-- Acceptance: [Phase 2 receipt](../../exec/0045-audit-phase-2.md)
+- Acceptance: [Phase 2 receipt](../../exec/0047-audit-phase-2.md)
 
 ## Context
 

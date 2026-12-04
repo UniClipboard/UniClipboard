@@ -28,11 +28,13 @@ internal enum class BackgroundSyncNetwork(val wireValue: String) {
   }
 }
 
-internal sealed class AndroidClipSnapshot {
-  object Empty : AndroidClipSnapshot()
-  data class Text(val text: String, val html: String) : AndroidClipSnapshot()
-  data class ImageUri(val uri: Uri, val mime: String) : AndroidClipSnapshot()
-  data class StagedImageFile(val file: File, val mime: String) : AndroidClipSnapshot()
+internal sealed class AndroidClipSnapshot(open val version: String?) {
+  val copiedAtMs: Long get() = version?.substringBefore(':')?.toLongOrNull() ?: 0L
+
+  object Empty : AndroidClipSnapshot(null)
+  data class Text(val text: String, val html: String, override val version: String? = null) : AndroidClipSnapshot(version)
+  data class ImageUri(val uri: Uri, val mime: String, override val version: String? = null) : AndroidClipSnapshot(version)
+  data class StagedImageFile(val file: File, val mime: String, override val version: String? = null) : AndroidClipSnapshot(version)
 }
 
 internal object BackgroundSyncPrefs {
@@ -136,8 +138,7 @@ internal object BackgroundSyncPrefs {
 }
 
 internal object BackgroundSyncRecents {
-  fun apply(context: Context, activity: Activity? = null) {
-    val exclude = BackgroundSyncPrefs.excludeFromRecents(context)
+  fun apply(context: Context, activity: Activity?, exclude: Boolean) {
     val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
     val tasks = runCatching { am.appTasks }.getOrNull() ?: return
     if (tasks.isEmpty()) return

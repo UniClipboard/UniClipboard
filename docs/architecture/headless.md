@@ -37,7 +37,7 @@ All programs expose `--version --json` before configuration and host initializat
 
 The product has three runtime programs and two development distributions.
 `unic` is a command-line client. `unicd` is the Engine owner and local service.
-`unic-desktop` runs separate tray, GUI, Quick Panel, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-tray`, `unic-gui`, `unic-panel`, or `unic-update`) without changing `/proc/<pid>/exe`. The tray owns menu, shortcut and notification integration. The GUI, Quick Panel and Update roles own their respective views. `unicd` runs independently and contains no UI toolkit.
+`unic-desktop` runs separate Helper, GUI, Quick Panel, Cue, and Update roles from one executable. On Linux each role sets its process/thread name via `PR_SET_NAME` (`unic-helper`, `unic-gui`, `unic-panel`, `unic-cue`, or `unic-update`) without changing `/proc/<pid>/exe`. Helper owns the optional tray, shortcuts, and notification integration. The GUI, Quick Panel, Cue, and Update roles own their views. `unicd` runs independently and contains no UI toolkit.
 The headless distribution includes `unic` and `unicd`.
 The desktop distribution includes those same binary files plus `unic-desktop`.
 Both archives expose `uniclip` as an alias of `unic`.
@@ -51,7 +51,7 @@ Neither headless program imports the desktop application or a UI toolkit, direct
 unic ------------------- local IPC -- unicd -- Engine / history / plugins / network
                                           +-- opt-in native clipboard adapter
                                           +-- Desktop update checks and selection
-unic-desktop --role tray -- local IPC --+
+unic-desktop --role helper -- local IPC --+
       +-- shortcut / menu / notifications
 unic-desktop --role gui --- local IPC --+
 unic-desktop --role update -- local IPC -+
@@ -173,6 +173,7 @@ configuration, credentials, databases or history. See section 12 of the
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
 - Desktop explicitly enables the native clipboard adapter in `unicd` over the owner-only local socket. Platform access is limited to the active macOS console user, an interactive Windows session, or a supported local Linux display session. Windows uses clipboard notifications and skips unchanged, verified generations. Linux prefers native Wayland data control and falls back to local X11 selection and INCR transfers, including through XWayland. The compositor determines which clipboard contents it bridges to XWayland. Settings reports sessions without background support. Explicit Linux history copy can use the local Desktop board on those sessions.
+- Before the bundled macOS service first opens the native clipboard, it requests the background-only activation policy on the main OS thread. The daemon keeps its Go service loop. If macOS declines the policy, the clipboard adapter continues through ordinary admission and error handling.
 - The tray owns menus, shortcuts and target capture. A bundled macOS service may take over system pairing notifications when the tray hands off. Desktop retains OS focus and input handling.
 - Reconnect establishes a baseline and does not apply disconnected backlog.
 - A lost write result is uncertain and is never automatically retried.
@@ -255,7 +256,7 @@ The tray's Open main window command starts or activates the GUI. Normal GUI clos
 
 A user-initiated lightweight window close opens a confirmation unless the profile has suppressed it. The confirmation can save the suppression and close the window, or switch back to normal mode and keep the window open. Use **Stop service & quit** in settings or `unic daemon stop` to stop the background service explicitly.
 
-`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role tray|gui|quick-panel|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
+`unic-desktop --mode normal|lightweight` selects a background startup policy without changing the saved mode. `--background` selects background entry explicitly. `--quick-panel` is a public Desktop entry (mutually exclusive with `--mode`, `--background`, `--role`, `--command`, `--payload`, and positional arguments) that probes an existing non-temporary same-profile `unicd`, checks setup/migration read-only, and opens or focuses the profile's single Quick Panel without requiring a tray. The no-role manual entry requests a visible GUI regardless of saved mode or background intent. Internal `--role helper|gui|quick-panel|cue|update` entries use the same executable. The Update role can open on demand while lightweight mode retains only the registered service. `unic-desktop-demo` remains an independent fixture and manages no service.
 
 The launcher resolves `unicd` beside its executable. The profile transition lock serializes service acquisition by Desktop, CLI commands and the CLI login entry. The tray validates the sibling and service directory before acquisition. It adopts an existing standalone generation and returns no owned-service handle. A live desktop-owned or CLI-temporary generation is refused. With no service and an enabled CLI login entry, Desktop starts standalone `unicd`. The CLI login entry then reuses that generation if it starts later. Otherwise Desktop starts `unicd --desktop-owned` and retains the exclusive stdin lifetime pipe. The launcher verifies PID, directory and ownership mode. Only directory-in-use exits from a retiring service receive a bounded retry. Unknown listeners and mismatched profiles are never stopped or unlinked.
 

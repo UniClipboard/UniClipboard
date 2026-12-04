@@ -116,10 +116,10 @@ func TestRetireStaleViewRole(t *testing.T) {
 		t.Fatalf("expected stale build classification after swap, got %v", probe)
 	}
 
-	// Tray retirement is refused.
-	trayRetire := runCmd(bin, "tray", "retire-stale")
-	if trayRetire["retired"] != false || trayRetire["error"] == "" {
-		t.Fatalf("expected tray retirement refusal, got %v", trayRetire)
+	// Helper retirement is refused.
+	helperRetire := runCmd(bin, "helper", "retire-stale")
+	if helperRetire["retired"] != false || helperRetire["error"] == "" {
+		t.Fatalf("expected helper retirement refusal, got %v", helperRetire)
 	}
 
 	// Retiring the stale quick-panel must terminate v1 and release the endpoint.

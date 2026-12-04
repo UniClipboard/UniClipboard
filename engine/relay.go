@@ -3,7 +3,6 @@ package engine
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io"
@@ -65,7 +64,7 @@ type relayCoordinator struct {
 	wg                sync.WaitGroup
 	registered        map[string]bool // origin + ":" + tokenHash
 	assemblies        map[string]*relayAssembly
-	completed         map[string]int64 // asmKey -> unix ms committed
+	completed         map[string]relayAssemblyOutcome
 	peerUpWake        map[string]map[chan struct{}]struct{}
 	authWake          chan struct{}
 	reconnectWake     chan struct{} // present only during the current SSE reconnect delay
@@ -75,32 +74,35 @@ type relayCoordinator struct {
 }
 
 type relayAssembly struct {
-	r          *relayCoordinator
-	transferID string
-	senderID   string
-	backendID  PluginID
-	ve         relaycrypto.VerifiedEnvelope
-	cc         *relaycrypto.ChunkCipher
+	r            *relayCoordinator
+	transferID   string
+	senderID     string
+	backendID    PluginID
+	deliveryMode DeliveryMode
+	ve           relaycrypto.VerifiedEnvelope
+	cc           *relaycrypto.ChunkCipher
 
-	opID      OperationID
-	cancel    context.CancelFunc
-	discarded atomic.Bool
+	opID   OperationID
+	cancel context.CancelFunc
+	relayReceiveCommit
 
-	mu            sync.Mutex
-	stageFile     *os.File // nil when TotalChunks == 1
-	stagePath     string
-	memSingle     []byte // used when TotalChunks == 1
-	have          []byte // verified & written chunks
-	haveCount     int
-	plainBytes    int64
-	available     []byte // chunks known available on HTTP relay
-	p2pWanted     []byte // chunks currently requested over P2P
-	httpInflight  map[int]bool
-	downloadGrant *relayclient.PresignedDownload // single-chunk live authorization, consumed once
-	inlineChunk   []byte                         // bounded single-chunk live ciphertext staged for runAssembly, consumed once
-	p2pUsed       bool
-	closed        bool
-	chunkWake     chan struct{}
+	mu             sync.Mutex
+	stageFile      *os.File // nil when TotalChunks == 1
+	stagePath      string
+	memSingle      []byte // used when TotalChunks == 1
+	have           []byte // verified & written chunks
+	haveCount      int
+	plainBytes     int64
+	available      []byte // chunks known available on HTTP relay
+	httpIndex      int
+	cancelDownload context.CancelFunc
+	downloadGrant  *relayclient.PresignedDownload // single-chunk live authorization, consumed once
+	inlineChunk    []byte                         // bounded single-chunk live ciphertext staged for runAssembly, consumed once
+	p2pUsed        bool
+	p2pRecorded    bool
+	relayAnnounced bool
+	closed         bool
+	chunkWake      chan struct{}
 }
 
 type relayAssemblyResult uint8
@@ -110,12 +112,21 @@ const (
 	relayAssemblyRetained
 	relayAssemblyCommitted
 	relayAssemblyYielded
+	relayAssemblyRejected
+	relayAssemblyDiscarded
 )
 
+type relayAssemblyOutcome struct {
+	signature string
+	expiresMs int64
+	result    relayAssemblyResult
+}
+
 type relaySendResult struct {
-	state        TargetState
-	receiptStage ReceiptStage
-	route        TransportRoute
+	state          TargetState
+	receiptStage   ReceiptStage
+	route          TransportRoute
+	possibleCommit bool
 }
 
 func asmKey(senderID, transferID string) string { return senderID + ":" + transferID }
@@ -125,7 +136,7 @@ func newRelayCoordinator(e *Engine) *relayCoordinator {
 		e:           e,
 		registered:  map[string]bool{},
 		assemblies:  map[string]*relayAssembly{},
-		completed:   map[string]int64{},
+		completed:   map[string]relayAssemblyOutcome{},
 		peerUpWake:  map[string]map[chan struct{}]struct{}{},
 		authWake:    make(chan struct{}, 1),
 		mailboxWake: make(chan string, 1),
@@ -273,10 +284,17 @@ func (r *relayCoordinator) reconcile() {
 	oldCancel := r.cancel
 	r.active = false
 	r.cancel = nil
+	var asmCancels []context.CancelFunc
+	for _, asm := range r.assemblies {
+		asmCancels = append(asmCancels, asm.cancel)
+	}
 	r.mu.Unlock()
 
 	if oldCancel != nil {
 		oldCancel()
+	}
+	for _, cancel := range asmCancels {
+		cancel()
 	}
 	r.wg.Wait()
 
@@ -635,19 +653,33 @@ func (r *relayCoordinator) pollPending(ctx context.Context, cli *relayclient.Cli
 		if berr != nil {
 			continue
 		}
-		// Wait for live events or a handoff to advance incomplete uploads
-		// without giving them priority over a ready mailbox entry.
-		ready := true
-		for i := 0; i < sum.Envelope.TotalChunks; i++ {
-			if !relaycrypto.HasBit(bm, i) {
-				ready = false
-				break
+		key := asmKey(sum.Envelope.SenderID, sum.Envelope.TransferID)
+		r.mu.Lock()
+		active := r.assemblies[key]
+		outcome := r.completed[key]
+		if active != nil {
+			if active.ve.Envelope.Sig == sum.Envelope.Sig {
+				active.mu.Lock()
+				active.mergeRelayAvailability(bm)
+				active.mu.Unlock()
+				active.wake()
 			}
-		}
-		if !ready {
+			r.mu.Unlock()
 			continue
 		}
-		r.admitAssembly(ctx, cli, mailboxID, origin, sum.Envelope, bm)
+		r.mu.Unlock()
+		// Wait for live events or a handoff to advance incomplete uploads
+		// without giving them priority over a ready mailbox entry.
+		if relaycrypto.CountBits(bm, sum.Envelope.TotalChunks) != sum.Envelope.TotalChunks {
+			now := time.Now()
+			if outcome.expiresMs <= now.UnixMilli() {
+				outcome, _ = r.loadAssemblyOutcome(sum.Envelope, now)
+			}
+			if outcome.signature != sum.Envelope.Sig || outcome.expiresMs <= now.UnixMilli() {
+				continue
+			}
+		}
+		r.admitAssembly(ctx, cli, mailboxID, origin, sum.Envelope, bm, nil, DeliveryCatchup)
 	}
 	return nil
 }
@@ -664,7 +696,7 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 		if err != nil {
 			bm, _ = relaycrypto.NewBitmap(ev.Envelope.TotalChunks)
 		}
-		r.admitAssemblyWithInline(ctx, cli, mailboxID, origin, *ev.Envelope, bm, ev.InlineChunk)
+		r.admitAssembly(ctx, cli, mailboxID, origin, *ev.Envelope, bm, ev.InlineChunk, DeliveryLive)
 	case "chunk_ready":
 		if ev.TransferID == "" {
 			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
@@ -678,26 +710,28 @@ func (r *relayCoordinator) handleSSEEvent(ctx context.Context, cli *relayclient.
 				break
 			}
 		}
-		r.mu.Unlock()
 		if asm == nil {
+			r.mu.Unlock()
 			// Announced before we connected; poll to pick up envelope.
 			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "catch_up", nil)
 			r.wakeMailbox("reconnect")
 			return
 		}
+		asm.mu.Lock()
+		r.mu.Unlock()
 		if ev.ChunkIndex == nil {
 			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "ignored", nil, slog.String("relay_code", "invalid_response"))
 		} else if *ev.ChunkIndex == 0 {
 			relayclient.LogReceiveStep(ctx, r.e.log, "chunk_ready", "succeeded", nil)
 		}
-		asm.mu.Lock()
-		if ev.ChunkIndex != nil {
+		if ev.ChunkIndex != nil && *ev.ChunkIndex >= 0 && *ev.ChunkIndex < asm.ve.Envelope.TotalChunks {
 			index := *ev.ChunkIndex
+			asm.relayAnnounced = true
 			relaycrypto.SetBit(asm.available, index)
 			env := asm.ve.Envelope
 			if grant := ev.DownloadGrant; grant != nil && env.TotalChunks == 1 && index == 0 &&
 				grant.Size == env.TotalCiphertextBytes && !asm.closed && !asm.discarded.Load() &&
-				!relaycrypto.HasBit(asm.have, index) && !asm.httpInflight[index] {
+				!relaycrypto.HasBit(asm.have, index) && asm.httpIndex != index {
 				asm.downloadGrant = grant
 			}
 		}
@@ -710,6 +744,14 @@ func (a *relayAssembly) wake() {
 	select {
 	case a.chunkWake <- struct{}{}:
 	default:
+	}
+}
+
+// mergeRelayAvailability is called with a.mu held.
+func (a *relayAssembly) mergeRelayAvailability(bitmap []byte) {
+	a.relayAnnounced = true
+	for i := range min(len(a.available), len(bitmap)) {
+		a.available[i] |= bitmap[i]
 	}
 }
 
@@ -770,47 +812,27 @@ func (r *relayCoordinator) onPeerConnected(peerID string, handoffCap, _ bool) {
 	r.mu.Unlock()
 }
 
-func (r *relayCoordinator) onPeerDisconnected(peerID string) {
-	if peerID == "" {
-		return
-	}
-	r.mu.Lock()
-	var matching []*relayAssembly
-	for _, asm := range r.assemblies {
-		if asm.senderID == peerID {
-			matching = append(matching, asm)
-		}
-	}
-	r.mu.Unlock()
-	for _, asm := range matching {
-		asm.mu.Lock()
-		for i := range asm.p2pWanted {
-			asm.p2pWanted[i] = 0
-		}
-		asm.mu.Unlock()
-		asm.wake()
-	}
-}
-
-func (r *relayCoordinator) isCompleted(senderID, transferID string) bool {
+func (r *relayCoordinator) assemblyOutcome(senderID, transferID string) relayAssemblyResult {
 	key := asmKey(senderID, transferID)
 	r.mu.Lock()
-	_, ok := r.completed[key]
+	outcome := r.completed[key]
 	r.mu.Unlock()
-	return ok
+	if outcome.expiresMs <= time.Now().UnixMilli() {
+		return relayAssemblyRetry
+	}
+	return outcome.result
 }
 
-func (r *relayCoordinator) markCompleted(senderID, transferID string) {
-	key := asmKey(senderID, transferID)
-	now := time.Now().UnixMilli()
+func (r *relayCoordinator) recordAssemblyOutcome(env relaycrypto.Envelope, result relayAssemblyResult) {
+	key := asmKey(env.SenderID, env.TransferID)
 	r.mu.Lock()
-	r.completed[key] = now
+	r.completed[key] = relayAssemblyOutcome{signature: env.Sig, expiresMs: env.ExpiresMs, result: result}
 	if len(r.completed) > maxCompletedAssemblies {
 		var oldestKey string
-		var oldestTs int64
-		for k, ts := range r.completed {
-			if oldestKey == "" || ts < oldestTs {
-				oldestKey, oldestTs = k, ts
+		var oldestExpiry int64
+		for k, outcome := range r.completed {
+			if oldestKey == "" || outcome.expiresMs < oldestExpiry {
+				oldestKey, oldestExpiry = k, outcome.expiresMs
 			}
 		}
 		if oldestKey != "" {
@@ -818,6 +840,26 @@ func (r *relayCoordinator) markCompleted(senderID, transferID string) {
 		}
 	}
 	r.mu.Unlock()
+}
+
+// loadAssemblyOutcome is also used as a mailbox scan hint. The caller must
+// verify the envelope and current authorization before using it as a result.
+func (r *relayCoordinator) loadAssemblyOutcome(env relaycrypto.Envelope, now time.Time) (relayAssemblyOutcome, error) {
+	receipt, err := r.e.st.LookupRelayReceipt(env.SenderID, env.TransferID, env.Sig, now.UnixMilli(), r.e.res.SyncDedupTTL.Milliseconds())
+	outcome := relayAssemblyOutcome{signature: env.Sig, expiresMs: env.ExpiresMs}
+	switch receipt {
+	case store.RelayReceiptHistory:
+		outcome.result = relayAssemblyCommitted
+	case store.RelayReceiptTemporary:
+		outcome.result = relayAssemblyRetained
+	case store.RelayReceiptDiscarded:
+		outcome.result = relayAssemblyDiscarded
+	case store.RelayReceiptConflict:
+		outcome.signature = ""
+	default:
+		return relayAssemblyOutcome{}, err
+	}
+	return outcome, err
 }
 
 // onHandoffOffer handles a Level 3 relay_handoff_offer received over an
@@ -837,22 +879,6 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 	if env.TransferID != offer.TransferID || env.SenderID != peerID {
 		return reject("invalid_argument")
 	}
-	if r.isCompleted(peerID, env.TransferID) {
-		allOnes, _ := relaycrypto.NewBitmap(env.TotalChunks)
-		allZeros, _ := relaycrypto.NewBitmap(env.TotalChunks)
-		for i := 0; i < env.TotalChunks; i++ {
-			relaycrypto.SetBit(allOnes, i)
-		}
-		if bid, allowed := r.e.authorizedPeerBackend(peerID); allowed {
-			r.sendClipAck(bid, peerID, env.TransferID, wire.ClipAckReceived)
-		}
-		return plugin.RelayHandoffAck{
-			TransferID:    env.TransferID,
-			Accept:        true,
-			HaveBitmap:    relaycrypto.EncodeBitmap(allOnes),
-			WantP2PBitmap: relaycrypto.EncodeBitmap(allZeros),
-		}
-	}
 	relayUploadedBM, err := relaycrypto.DecodeBitmap(offer.RelayUploadedBitmap, env.TotalChunks)
 	if err != nil {
 		relayUploadedBM, _ = relaycrypto.NewBitmap(env.TotalChunks)
@@ -863,7 +889,7 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 	if baseCtx == nil {
 		return reject("unavailable")
 	}
-	asm, alreadyDone, rejReason := r.admitOrGetAssembly(baseCtx, cli, mailboxID, cli.Origin(), env, relayUploadedBM, true)
+	asm, alreadyDone, rejReason := r.admitOrGetAssembly(baseCtx, cli, mailboxID, cli.Origin(), env, relayUploadedBM, true, nil, DeliveryLive)
 	if alreadyDone {
 		allOnes, _ := relaycrypto.NewBitmap(env.TotalChunks)
 		allZeros, _ := relaycrypto.NewBitmap(env.TotalChunks)
@@ -893,11 +919,6 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 		return reject("discarded")
 	}
 	asm.p2pUsed = true
-	for i := 0; i < env.TotalChunks; i++ {
-		if relaycrypto.HasBit(relayUploadedBM, i) {
-			relaycrypto.SetBit(asm.available, i)
-		}
-	}
 	haveCopy := append([]byte(nil), asm.have...)
 	wantBM, _ := relaycrypto.NewBitmap(env.TotalChunks)
 	for i := 0; i < env.TotalChunks; i++ {
@@ -911,7 +932,6 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 			relaycrypto.SetBit(wantBM, i)
 		}
 	}
-	asm.p2pWanted = append([]byte(nil), wantBM...)
 	asm.mu.Unlock()
 	asm.wake()
 
@@ -927,28 +947,21 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 // TransferAssembly (idempotent with HTTP downloads) and returns the verified
 // single-chunk acknowledgment for CapRelayChunkAck peers (0040).
 func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
-	if r.isCompleted(peerID, transferID) {
-		return plugin.RelayChunkAck{
-			TransferID: transferID,
-			Index:      index,
-			Status:     wire.RelayChunkAckCompleted,
-		}
-	}
 	r.mu.Lock()
 	asm := r.assemblies[asmKey(peerID, transferID)]
 	r.mu.Unlock()
 	if asm == nil {
-		if r.isCompleted(peerID, transferID) {
-			return plugin.RelayChunkAck{
-				TransferID: transferID,
-				Index:      index,
-				Status:     wire.RelayChunkAckCompleted,
-			}
+		status := wire.RelayChunkAckRejected
+		switch r.assemblyOutcome(peerID, transferID) {
+		case relayAssemblyCommitted, relayAssemblyRetained:
+			status = wire.RelayChunkAckCompleted
+		case relayAssemblyDiscarded:
+			status = wire.RelayChunkAckDiscarded
 		}
 		return plugin.RelayChunkAck{
 			TransferID: transferID,
 			Index:      index,
-			Status:     wire.RelayChunkAckRejected,
+			Status:     status,
 		}
 	}
 	if asm.discarded.Load() {
@@ -958,7 +971,7 @@ func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, 
 			Status:     wire.RelayChunkAckDiscarded,
 		}
 	}
-	accepted, allDone, haveBM, err := asm.writeChunkWithBitmap(index, ciphertext)
+	accepted, allDone, haveBM, err := asm.writeChunkWithBitmap(index, ciphertext, true)
 	if errors.Is(err, errReceiveDiscarded) {
 		return plugin.RelayChunkAck{
 			TransferID: transferID,
@@ -999,11 +1012,11 @@ func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, 
 }
 
 func (a *relayAssembly) writeChunk(idx int, ct []byte) (accepted bool, allDone bool, err error) {
-	accepted, allDone, _, err = a.writeChunkWithBitmap(idx, ct)
+	accepted, allDone, _, err = a.writeChunkWithBitmap(idx, ct, false)
 	return accepted, allDone, err
 }
 
-func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool, allDone bool, haveCopy []byte, err error) {
+func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool) (accepted bool, allDone bool, haveCopy []byte, err error) {
 	if a.discarded.Load() {
 		return false, false, nil, errReceiveDiscarded
 	}
@@ -1024,11 +1037,10 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool,
 	if oerr != nil {
 		return false, false, nil, oerr
 	}
-	if idx < env.TotalChunks-1 && len(pt) != env.ChunkSize {
-		return false, false, nil, newErr(CodeInvalidArgument, "unexpected intermediate chunk plaintext size")
-	}
-	if idx == env.TotalChunks-1 && (len(pt) == 0 || len(pt) > env.ChunkSize) {
-		return false, false, nil, newErr(CodeInvalidArgument, "unexpected final chunk plaintext size")
+	stride := int64(env.ChunkSize + relaycrypto.GCMTagSize)
+	want := min(stride, env.TotalCiphertextBytes-int64(idx)*stride) - relaycrypto.GCMTagSize
+	if int64(len(pt)) != want {
+		return false, false, nil, newErr(CodeInvalidArgument, "chunk size differs from the signed envelope")
 	}
 
 	a.mu.Lock()
@@ -1051,7 +1063,12 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool,
 		a.memSingle = append([]byte(nil), pt...)
 	}
 	relaycrypto.SetBit(a.have, idx)
-	relaycrypto.ClearBit(a.p2pWanted, idx)
+	if viaP2P {
+		a.p2pRecorded = true
+		if a.httpIndex == idx {
+			a.cancelDownload()
+		}
+	}
 	a.haveCount++
 	a.plainBytes += int64(len(pt))
 	opID := a.opID
@@ -1065,12 +1082,8 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte) (accepted bool,
 	return true, done, haveCopy, nil
 }
 
-func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM []byte) {
-	r.admitAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, nil)
-}
-
-func (r *relayCoordinator) admitAssemblyWithInline(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM, inlineCT []byte) {
-	_, _, reason := r.admitOrGetAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, false, inlineCT)
+func (r *relayCoordinator) admitAssembly(parentCtx context.Context, cli *relayclient.Client, mailboxID, origin string, env relaycrypto.Envelope, initialBM, inlineCT []byte, deliveryMode DeliveryMode) {
+	_, _, reason := r.admitOrGetAssembly(parentCtx, cli, mailboxID, origin, env, initialBM, false, inlineCT, deliveryMode)
 	switch reason {
 	case "duplicate":
 		relayclient.LogReceiveStep(parentCtx, r.e.log, "assembly_admit", "duplicate", nil)
@@ -1088,22 +1101,9 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	env relaycrypto.Envelope,
 	initialBM []byte,
 	fromP2P bool,
-) (asm *relayAssembly, alreadyDone bool, rejectReason string) {
-	return r.admitOrGetAssemblyWithInline(parentCtx, cli, mailboxID, origin, env, initialBM, fromP2P, nil)
-}
-
-func (r *relayCoordinator) admitOrGetAssemblyWithInline(
-	parentCtx context.Context,
-	cli *relayclient.Client,
-	mailboxID, origin string,
-	env relaycrypto.Envelope,
-	initialBM []byte,
-	fromP2P bool,
 	inlineCT []byte,
+	deliveryMode DeliveryMode,
 ) (asm *relayAssembly, alreadyDone bool, rejectReason string) {
-	if fromP2P && r.isCompleted(env.SenderID, env.TransferID) {
-		return nil, true, ""
-	}
 	// Step 1: Validate sender trust and authorization before any decryption or disk I/O.
 	d, err := r.e.st.Device(env.SenderID)
 	if err != nil || d.Trust != store.TrustTrusted {
@@ -1117,6 +1117,12 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 	if err != nil {
 		return nil, false, "invalid_argument"
 	}
+	stride := int64(env.ChunkSize + relaycrypto.GCMTagSize)
+	lastCiphertextBytes := env.TotalCiphertextBytes - int64(env.TotalChunks-1)*stride
+	if lastCiphertextBytes <= relaycrypto.GCMTagSize || lastCiphertextBytes > stride {
+		return nil, false, "invalid_argument"
+	}
+	relayAnnounced := !fromP2P || relaycrypto.CountBits(initialBM, env.TotalChunks) != 0
 	r.e.mu.Lock()
 	lim := r.e.settings.Value.Limits
 	syncOn := r.e.settings.Value.Sync.Enabled
@@ -1127,7 +1133,9 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 	// Ciphertext includes GCM tag per chunk; reject oversized envelopes up front.
 	maxAllowedCT := lim.MaxTotalBytes + int64(wire.MaxControl) + int64(env.TotalChunks)*relaycrypto.GCMTagSize
 	if env.TotalCiphertextBytes > maxAllowedCT {
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
+		if !fromP2P {
+			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
+		}
 		return nil, false, "limit_exceeded"
 	}
 	cek, err := relaycrypto.OpenCEK(r.e.ident, origin, ve)
@@ -1145,16 +1153,50 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 		r.mu.Unlock()
 		return nil, false, "unavailable"
 	}
-	if _, done := r.completed[key]; fromP2P && done {
-		r.mu.Unlock()
-		return nil, true, ""
+	existing := r.assemblies[key]
+	now := time.Now()
+	outcome := r.completed[key]
+	if existing == nil && outcome.expiresMs <= now.UnixMilli() {
+		// Never expose a persisted result while an assembly can still roll
+		// back its history transaction.
+		outcome, err = r.loadAssemblyOutcome(env, now)
+		if err != nil {
+			r.mu.Unlock()
+			return nil, false, "unavailable"
+		}
 	}
-	if existing := r.assemblies[key]; existing != nil {
-		existing.mu.Lock()
-		for i := 0; i < env.TotalChunks; i++ {
-			if relaycrypto.HasBit(initialBM, i) {
-				relaycrypto.SetBit(existing.available, i)
+	if outcome.expiresMs > now.UnixMilli() {
+		if outcome.signature != env.Sig {
+			r.mu.Unlock()
+			return nil, false, "invalid_argument"
+		}
+		if fromP2P {
+			r.mu.Unlock()
+			if outcome.result == relayAssemblyDiscarded {
+				return nil, false, "discarded"
 			}
+			return nil, true, ""
+		}
+		if existing == nil {
+			clean := !now.Before(r.deferred[key])
+			if clean {
+				r.deferRelayAssembly(key, now.Add(relayCleanupTimeout+relayReconnectMinBackoff))
+			}
+			r.mu.Unlock()
+			if clean {
+				r.cleanRelayAssembly(cli, mailboxID, env.TransferID, outcome.result)
+			}
+			return nil, false, "duplicate"
+		}
+	}
+	if existing != nil {
+		if existing.ve.Envelope.Sig != env.Sig {
+			r.mu.Unlock()
+			return nil, false, "invalid_argument"
+		}
+		existing.mu.Lock()
+		if relayAnnounced {
+			existing.mergeRelayAvailability(initialBM)
 		}
 		if fromP2P {
 			existing.p2pUsed = true
@@ -1169,12 +1211,17 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 		existing.wake()
 		return existing, false, ""
 	}
-	if !fromP2P && time.Now().Before(r.deferred[key]) {
+	if !fromP2P && now.Before(r.deferred[key]) {
 		r.mu.Unlock()
 		return nil, false, "duplicate"
 	}
 	if len(r.assemblies) != 0 {
-		r.scanAfterAssembly = true
+		if relayAnnounced {
+			r.scanAfterAssembly = true
+			for _, assembly := range r.assemblies {
+				assembly.wake()
+			}
+		}
 		r.mu.Unlock()
 		return nil, false, "resource_exhausted"
 	}
@@ -1196,7 +1243,6 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 	}
 
 	haveBM, _ := relaycrypto.NewBitmap(env.TotalChunks)
-	wantBM, _ := relaycrypto.NewBitmap(env.TotalChunks)
 	availBM := append([]byte(nil), initialBM...)
 	if len(availBM) < len(haveBM) {
 		availBM, _ = relaycrypto.NewBitmap(env.TotalChunks)
@@ -1219,22 +1265,24 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 	}
 
 	asm = &relayAssembly{
-		r:            r,
-		transferID:   env.TransferID,
-		senderID:     env.SenderID,
-		backendID:    backendID,
-		ve:           ve,
-		cc:           cc,
-		cancel:       asmCancel,
-		stageFile:    stageFile,
-		stagePath:    stagePath,
-		have:         haveBM,
-		available:    availBM,
-		p2pWanted:    wantBM,
-		httpInflight: map[int]bool{},
-		inlineChunk:  stagedInline,
-		p2pUsed:      fromP2P,
-		chunkWake:    make(chan struct{}, 1),
+		r:                  r,
+		transferID:         env.TransferID,
+		senderID:           env.SenderID,
+		backendID:          backendID,
+		deliveryMode:       deliveryMode,
+		ve:                 ve,
+		cc:                 cc,
+		cancel:             asmCancel,
+		relayReceiveCommit: relayReceiveCommit{signature: env.Sig},
+		stageFile:          stageFile,
+		stagePath:          stagePath,
+		have:               haveBM,
+		available:          availBM,
+		httpIndex:          -1,
+		inlineChunk:        stagedInline,
+		p2pUsed:            fromP2P,
+		relayAnnounced:     relayAnnounced,
+		chunkWake:          make(chan struct{}, 1),
 	}
 	r.assemblies[key] = asm
 	r.wg.Add(1)
@@ -1252,11 +1300,18 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 		},
 	}, func() {
 		asm.discarded.Store(true)
+		r.recordAssemblyOutcome(env, relayAssemblyDiscarded)
 		r.e.discardHedge(hedgeIdentity{asm.senderID, asm.transferID}, asm.backendID)
 		asm.mu.Lock()
 		usedP2P := asm.p2pUsed
 		asm.mu.Unlock()
 		if usedP2P {
+			key := store.RelayDiscardKey(env.SenderID, env.TransferID, env.Sig)
+			dedup := r.e.dedupRecord(key)
+			dedup.RelaySignature = env.Sig
+			if err := r.e.st.PutDedup(dedup); err != nil {
+				r.e.logPipelineFailure(context.Background(), "receive", "failed", diagnosticBackend(backendID), "unknown", CodeInternal)
+			}
 			r.sendClipAck(backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
 		}
 		asmCancel()
@@ -1264,20 +1319,20 @@ func (r *relayCoordinator) admitOrGetAssemblyWithInline(
 	asm.mu.Lock()
 	asm.opID = opID
 	asm.mu.Unlock()
+	r.e.receiveDiscardGuard(opID, asm.markDiscard)
 
 	go func() {
 		defer r.wg.Done()
 		result := r.runAssembly(asmCtx, asm, cli, mailboxID)
 		asmCancel()
-		r.releaseAssembly(key, asm, result)
-		if result == relayAssemblyCommitted {
-			r.bestEffortAck(cli, mailboxID, env.TransferID)
+		if r.releaseAssembly(key, asm, result) {
+			r.cleanRelayAssembly(cli, mailboxID, env.TransferID, result)
 		}
 	}()
 	return asm, false, ""
 }
 
-func (r *relayCoordinator) releaseAssembly(key string, asm *relayAssembly, result relayAssemblyResult) {
+func (r *relayCoordinator) releaseAssembly(key string, asm *relayAssembly, result relayAssemblyResult) (announced bool) {
 	asm.mu.Lock()
 	asm.closed = true
 	asm.inlineChunk = nil
@@ -1292,18 +1347,37 @@ func (r *relayCoordinator) releaseAssembly(key string, asm *relayAssembly, resul
 	if sp != "" {
 		_ = os.Remove(sp)
 	}
+	r.mu.Lock()
+	asm.mu.Lock()
+	announced = asm.relayAnnounced
+	asm.mu.Unlock()
 	now := time.Now()
 	until := now.Add(relayReconnectMinBackoff)
 	switch result {
 	case relayAssemblyRetained:
 		until = time.UnixMilli(asm.ve.Envelope.ExpiresMs)
-	case relayAssemblyCommitted:
+	case relayAssemblyCommitted, relayAssemblyDiscarded:
 		// A scan can run while the first acknowledgment is in flight.
-		until = now.Add(relayCleanupTimeout + relayReconnectMinBackoff)
+		until = now
+		if announced {
+			until = now.Add(relayCleanupTimeout + relayReconnectMinBackoff)
+		}
 	case relayAssemblyYielded:
 		until = now
 	}
-	r.mu.Lock()
+	r.deferRelayAssembly(key, until)
+	delete(r.assemblies, key)
+	scan := r.scanAfterAssembly
+	r.scanAfterAssembly = false
+	r.mu.Unlock()
+	if scan {
+		r.wakeMailbox("reconnect")
+	}
+	return announced
+}
+
+// deferRelayAssembly is called with r.mu held.
+func (r *relayCoordinator) deferRelayAssembly(key string, until time.Time) {
 	if len(r.deferred) >= maxCompletedAssemblies {
 		var earliest string
 		for k, deadline := range r.deferred {
@@ -1314,13 +1388,6 @@ func (r *relayCoordinator) releaseAssembly(key string, asm *relayAssembly, resul
 		delete(r.deferred, earliest)
 	}
 	r.deferred[key] = until
-	delete(r.assemblies, key)
-	scan := r.scanAfterAssembly
-	r.scanAfterAssembly = false
-	r.mu.Unlock()
-	if scan {
-		r.wakeMailbox("reconnect")
-	}
 }
 
 func (r *relayCoordinator) runAssembly(
@@ -1337,32 +1404,33 @@ func (r *relayCoordinator) runAssembly(
 
 	for {
 		if asm.discarded.Load() {
-			r.handleAssemblyAbort(asm, cli, mailboxID, errReceiveDiscarded)
-			return
+			return r.handleAssemblyAbort(asm, errReceiveDiscarded)
 		}
 		asm.mu.Lock()
 		allDone := asm.haveCount == env.TotalChunks
 		var inlineCT []byte
 		nextHTTP := -1
 		var grant *relayclient.PresignedDownload
+		var downloadCtx context.Context
 		if !allDone {
 			if !relaycrypto.HasBit(asm.have, 0) && len(asm.inlineChunk) > 0 {
 				inlineCT = asm.inlineChunk
 				asm.inlineChunk = nil
 			} else {
 				for i := 0; i < env.TotalChunks; i++ {
-					if !relaycrypto.HasBit(asm.have, i) &&
-						relaycrypto.HasBit(asm.available, i) &&
-						!asm.httpInflight[i] {
+					if !relaycrypto.HasBit(asm.have, i) && relaycrypto.HasBit(asm.available, i) {
 						nextHTTP = i
-						asm.httpInflight[i] = true
+						asm.httpIndex = i
+						downloadCtx, asm.cancelDownload = context.WithCancel(ctx)
 						grant, asm.downloadGrant = asm.downloadGrant, nil
 						break
 					}
 				}
 			}
 		}
-		p2pActive := asm.p2pUsed
+		usedP2P := asm.p2pUsed
+		relayAnnounced := asm.relayAnnounced
+		recordedP2P := asm.p2pRecorded
 		haveCount := asm.haveCount
 		asm.mu.Unlock()
 		if haveCount != lastHaveCount {
@@ -1377,8 +1445,7 @@ func (r *relayCoordinator) runAssembly(
 			_, _, werr := asm.writeChunk(0, inlineCT)
 			relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", werr)
 			if werr != nil && (asm.discarded.Load() || ctx.Err() != nil || errors.Is(werr, errReceiveDiscarded)) {
-				r.handleAssemblyAbort(asm, cli, mailboxID, werr)
-				return
+				return r.handleAssemblyAbort(asm, werr)
 			}
 			continue
 		}
@@ -1389,96 +1456,125 @@ func (r *relayCoordinator) runAssembly(
 			var ct []byte
 			var derr error
 			if grant != nil {
-				ct, derr = cli.DownloadGrantedChunk(ctx, grant, maxChunkCT)
+				ct, derr = cli.DownloadGrantedChunk(downloadCtx, grant, maxChunkCT)
 				if derr == nil {
 					_, _, derr = asm.writeChunk(nextHTTP, ct)
 				}
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", derr)
 			}
 			wroteInline := grant != nil && derr == nil
-			if grant == nil || !wroteInline && ctx.Err() == nil && !asm.discarded.Load() {
-				ct, derr = cli.DownloadChunk(ctx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+			if grant == nil || !wroteInline && downloadCtx.Err() == nil && !asm.discarded.Load() {
+				ct, derr = cli.DownloadChunk(downloadCtx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
 			}
 			if firstDownload || derr != nil {
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "", derr)
 				firstDownload = false
 			}
 			asm.mu.Lock()
-			delete(asm.httpInflight, nextHTTP)
+			asm.cancelDownload()
+			asm.cancelDownload, asm.httpIndex = nil, -1
 			usedP2PNow := asm.p2pUsed
 			alreadyHave := relaycrypto.HasBit(asm.have, nextHTTP)
+			if derr != nil && usedP2PNow {
+				// Relay may disappear during P2P recovery. Retry only after
+				// a fresh event or poll instead of spinning on the old bit.
+				relaycrypto.ClearBit(asm.available, nextHTTP)
+			}
 			asm.mu.Unlock()
 			if derr != nil {
 				if asm.discarded.Load() || ctx.Err() != nil {
-					r.handleAssemblyAbort(asm, cli, mailboxID, derr)
-					return
+					return r.handleAssemblyAbort(asm, derr)
 				}
 				// If P2P handoff delivered it concurrently or is active, continue loop.
 				if alreadyHave || usedP2PNow {
 					continue
 				}
-				r.handleAssemblyAbort(asm, cli, mailboxID, derr)
-				return
+				return r.handleAssemblyAbort(asm, derr)
 			}
 			if !wroteInline {
 				if _, _, werr := asm.writeChunk(nextHTTP, ct); werr != nil {
-					r.handleAssemblyAbort(asm, cli, mailboxID, werr)
-					return
+					return r.handleAssemblyAbort(asm, werr)
 				}
 			}
 			continue
 		}
 
-		// Wait for either an SSE chunk_ready, a P2P relay_chunk_data, or poll tick.
-		if !p2pActive && time.Since(progressAt) >= relayAssemblyIdle {
+		// Yield an idle slot to a waiting transfer only if doing so
+		// cannot lose any chunks the sender may have omitted from Relay.
+		var idleWait time.Duration
+		if !recordedP2P {
 			r.mu.Lock()
 			anotherWaiting := r.scanAfterAssembly
 			r.mu.Unlock()
 			if anotherWaiting {
-				r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
-				return relayAssemblyYielded
+				idleWait = relayAssemblyIdle - time.Since(progressAt)
+				if idleWait <= 0 {
+					asm.mu.Lock()
+					yield := !asm.p2pRecorded && asm.haveCount == haveCount
+					if yield {
+						asm.closed = true
+					}
+					asm.mu.Unlock()
+					if yield {
+						r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeUnavailable, "waiting for relay upload"))
+						return relayAssemblyYielded
+					}
+					continue
+				}
 			}
 		}
-		t := time.NewTimer(relayChunkWaitPoll)
+		// Without a Relay announcement, a local idle timer can wake
+		// the assembly but it cannot cause a mailbox query.
+		var tick <-chan time.Time
+		var timer *time.Timer
+		if relayAnnounced {
+			timer = time.NewTimer(relayChunkWaitPoll)
+		} else if idleWait > 0 {
+			timer = time.NewTimer(idleWait)
+		}
+		if timer != nil {
+			tick = timer.C
+		}
 		select {
 		case <-ctx.Done():
-			t.Stop()
-			r.handleAssemblyAbort(asm, cli, mailboxID, ctx.Err())
-			return
+			if timer != nil {
+				timer.Stop()
+			}
+			return r.handleAssemblyAbort(asm, ctx.Err())
 		case <-asm.chunkWake:
-			t.Stop()
-		case <-t.C:
+			if timer != nil {
+				timer.Stop()
+			}
+		case <-tick:
+			if !relayAnnounced {
+				continue
+			}
 			listCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			sums, err := cli.ListTransfers(listCtx, r.e.ident, mailboxID)
 			cancel()
 			if err == nil {
 				found := false
 				for _, sum := range sums {
-					if sum.TransferID != env.TransferID {
+					if sum.Envelope.TransferID != env.TransferID || sum.Envelope.SenderID != env.SenderID ||
+						sum.Envelope.Sig != env.Sig {
 						continue
 					}
 					found = true
 					if bm, berr := relaycrypto.DecodeBitmap(sum.AvailableBitmap, env.TotalChunks); berr == nil {
 						asm.mu.Lock()
-						for j := 0; j < env.TotalChunks; j++ {
-							if relaycrypto.HasBit(bm, j) {
-								relaycrypto.SetBit(asm.available, j)
-							}
-						}
+						asm.mergeRelayAvailability(bm)
 						asm.mu.Unlock()
 					}
 				}
-				if !found && !p2pActive {
-					r.handleAssemblyAbort(asm, cli, mailboxID, newErr(CodeNotFound, "relay transfer no longer available"))
-					return
+				if !found && !usedP2P {
+					return r.handleAssemblyAbort(asm, newErr(CodeNotFound, "relay transfer no longer available"))
 				}
 			}
 		}
 	}
 
 	if asm.discarded.Load() {
-		r.handleAssemblyAbort(asm, cli, mailboxID, errReceiveDiscarded)
-		return
+		return r.handleAssemblyAbort(asm, errReceiveDiscarded)
 	}
 
 	r.e.mu.Lock()
@@ -1492,8 +1588,7 @@ func (r *relayCoordinator) runAssembly(
 		}
 	}
 	if err := ctx.Err(); err != nil {
-		r.handleAssemblyAbort(asm, cli, mailboxID, err)
-		return
+		return r.handleAssemblyAbort(asm, err)
 	}
 
 	asm.mu.Lock()
@@ -1522,11 +1617,10 @@ func (r *relayCoordinator) runAssembly(
 	clipMsg, herr := relaycrypto.ReadPlaintextHeader(plainReader)
 	if herr != nil || clipMsg.ID != env.TransferID || clipMsg.Origin != env.SenderID {
 		r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "malformed relay clip header"))
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
-		return
+		return relayAssemblyRejected
 	}
 
 	// Build rpc.ClipPart list for shared limit & admission checks.
@@ -1545,28 +1639,17 @@ func (r *relayCoordinator) runAssembly(
 		recvParts[i] = receivePart{file: p.Kind == "file", mime: cp.MIME, size: p.Size}
 	}
 	if err := checkClipLimits(rpcParts, r.e); err != nil {
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-		if p2pUsed {
-			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
-		}
-		return
+		return r.discardRelayAssembly(asm)
 	}
 	// Re-check peer authorization immediately before admission.
 	if _, ok := r.e.authorizedPeerBackend(env.SenderID); !ok {
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-		if p2pUsed {
-			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
-		}
-		return
+		return r.discardRelayAssembly(asm)
 	}
 	var hedgeView string
 	if clipMsg.Hedged {
 		if !clipMsg.HedgeEligible() || env.TotalChunks != 1 {
 			r.e.finishReceiveOp(asm.opID, ReceiveFailed, newErr(CodeInvalidArgument, "invalid hedged delivery"))
-			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-			return
+			return relayAssemblyRejected
 		}
 		hedgeView = clipMsg.HedgeView()
 	}
@@ -1574,7 +1657,12 @@ func (r *relayCoordinator) runAssembly(
 		ctx:               ctx,
 		hedgeView:         hedgeView,
 		hedgeRoute:        hedgeReceiveRelay,
+		relay:             &asm.relayReceiveCommit,
+		deliveryMode:      asm.deliveryMode,
+		sendSeq:           clipMsg.SendSeq,
+		sendIntent:        clipMsg.SendIntent,
 		sourceApplication: clipMsg.SourceApplication,
+		traceParent:       clipMsg.TraceParent,
 		backend:           asm.backendID,
 		source:            DeviceID(env.SenderID),
 		origin:            clipMsg.Origin,
@@ -1586,28 +1674,23 @@ func (r *relayCoordinator) runAssembly(
 	switch admission {
 	case receiveAdmitted:
 	case receiveExplicitlyDiscarded, receiveConflictingView:
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		if p2pUsed {
-			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
-		}
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-		return
+		return r.discardRelayAssembly(asm)
 	case receiveAlreadyCommittedHistory:
-		r.markCompleted(env.SenderID, env.TransferID)
+		r.recordAssemblyOutcome(env, relayAssemblyCommitted)
 		r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
 		return relayAssemblyCommitted
 	case receiveAlreadyProcessed:
+		r.recordAssemblyOutcome(env, relayAssemblyRetained)
 		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
 		if p2pUsed {
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 		}
 		return relayAssemblyRetained
 	default:
-		r.handleAssemblyAbort(asm, cli, mailboxID, newErr(CodeUnavailable, "relay receive admission did not complete"))
-		return
+		return r.handleAssemblyAbort(asm, newErr(CodeUnavailable, "relay receive admission did not complete"))
 	}
 
 	r.e.receiveDiscardGuard(asm.opID, adm.MarkDiscard)
@@ -1620,12 +1703,7 @@ func (r *relayCoordinator) runAssembly(
 		if dir != "" {
 			_ = os.RemoveAll(dir)
 		}
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-		if p2pUsed {
-			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckDiscarded)
-		}
-		return
+		return r.discardRelayAssembly(asm)
 	}
 	invalidHash := rerr == nil && snap.Hash() != clipMsg.Hash
 	if invalidHash {
@@ -1641,7 +1719,7 @@ func (r *relayCoordinator) runAssembly(
 			r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckFailed)
 		}
 		if invalidHash {
-			r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
+			return relayAssemblyRejected
 		}
 		return
 	}
@@ -1649,47 +1727,62 @@ func (r *relayCoordinator) runAssembly(
 	committed := adm.finish(snap, dir, true, nil)
 	switch committed {
 	case receiveExplicitlyDiscarded:
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		r.bestEffortDeleteOwner(cli, mailboxID, env.TransferID)
-		return
+		return r.discardRelayAssembly(asm)
 	case receiveCommittedHistory, receiveCommittedTemporary, receiveAlreadyCommittedHistory, receiveAlreadyProcessed:
 		if hedgeView != "" {
 			r.e.sendHedgeNotice(asm.backendID, hedgeIdentity{env.SenderID, env.TransferID}, hedgeView, "committed")
 		}
 	default:
 		if asm.discarded.Load() {
-			r.handleAssemblyAbort(asm, cli, mailboxID, errReceiveDiscarded)
-		} else {
-			r.handleAssemblyAbort(asm, cli, mailboxID, newErr(CodeUnavailable, "relay receive did not commit"))
+			return r.discardRelayAssembly(asm)
 		}
-		return
+		return r.handleAssemblyAbort(asm, newErr(CodeUnavailable, "relay receive did not commit"))
 	}
-	r.markCompleted(env.SenderID, env.TransferID)
+	result = relayAssemblyRetained
+	if committed == receiveCommittedHistory || committed == receiveAlreadyCommittedHistory {
+		result = relayAssemblyCommitted
+	}
+	r.recordAssemblyOutcome(env, result)
 	r.e.finishReceiveOp(asm.opID, ReceiveCommitted, nil)
 	if p2pUsed {
 		r.sendClipAck(asm.backendID, env.SenderID, env.TransferID, wire.ClipAckReceived)
 	}
-	if committed == receiveCommittedHistory || committed == receiveAlreadyCommittedHistory {
-		return relayAssemblyCommitted
-	}
-	return relayAssemblyRetained
+	return result
 }
 
-func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, cli *relayclient.Client, mailboxID string, err error) {
+func (r *relayCoordinator) discardRelayAssembly(asm *relayAssembly) relayAssemblyResult {
+	asm.discarded.Store(true)
+	r.recordAssemblyOutcome(asm.ve.Envelope, relayAssemblyDiscarded)
+	r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
 	asm.mu.Lock()
 	usedP2P := asm.p2pUsed
 	asm.mu.Unlock()
-	if asm.discarded.Load() {
-		r.e.finishReceiveOp(asm.opID, ReceiveDiscarded, nil)
-		if usedP2P {
-			r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckDiscarded)
-		}
-		r.bestEffortDeleteOwner(cli, mailboxID, asm.transferID)
-		return
+	if usedP2P {
+		r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckDiscarded)
 	}
+	return relayAssemblyDiscarded
+}
+
+func (r *relayCoordinator) handleAssemblyAbort(asm *relayAssembly, err error) relayAssemblyResult {
+	if asm.discarded.Load() {
+		return r.discardRelayAssembly(asm)
+	}
+	asm.mu.Lock()
+	usedP2P := asm.p2pUsed
+	asm.mu.Unlock()
 	r.e.finishReceiveOp(asm.opID, ReceiveFailed, err)
 	if usedP2P {
 		r.sendClipAck(asm.backendID, asm.senderID, asm.transferID, wire.ClipAckFailed)
+	}
+	return relayAssemblyRetry
+}
+
+func (r *relayCoordinator) cleanRelayAssembly(cli *relayclient.Client, mailboxID, transferID string, result relayAssemblyResult) {
+	switch result {
+	case relayAssemblyCommitted:
+		r.bestEffortAck(cli, mailboxID, transferID)
+	case relayAssemblyRejected, relayAssemblyDiscarded:
+		r.bestEffortDeleteOwner(cli, mailboxID, transferID)
 	}
 }
 
@@ -1873,6 +1966,9 @@ func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 		TS:                max(v.tsMs, 0),
 		Hash:              v.set.hash,
 	}
+	if v.sendSeq != 0 {
+		c.SendSeq, c.SendIntent = v.sendSeq, v.sendIntent()
+	}
 	for _, p := range v.set.parts {
 		pm := wire.PartMeta{Size: p.desc.Size}
 		if p.desc.Kind == PartFile {
@@ -1940,31 +2036,6 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 	checked := time.Now()
 
-	// Open all parts upfront so source_changed is detected before upload starts.
-	hs := make([]io.ReadCloser, len(plan.view.set.parts))
-	closeAll := func() {
-		for _, rc := range hs {
-			if rc != nil {
-				_ = rc.Close()
-			}
-		}
-	}
-	defer closeAll()
-	for i, p := range plan.view.set.parts {
-		if p.data != nil {
-			hs[i] = io.NopCloser(bytes.NewReader(p.data))
-			continue
-		}
-		octx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		rc, oerr := e.openPart(octx, p)
-		cancel()
-		if oerr != nil {
-			return relaySendResult{}, oerr
-		}
-		hs[i] = rc
-	}
-	opened := time.Now()
-
 	hdrBytes, err := relaycrypto.EncodePlaintextHeader(plan.clip)
 	if err != nil {
 		return relaySendResult{}, err
@@ -1974,72 +2045,16 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	if err != nil {
 		return relaySendResult{}, newErr(CodeLimitExceeded, "content too large for relay chunking")
 	}
-
-	cek := make([]byte, relaycrypto.CEKSize)
-	if _, err := rand.Read(cek); err != nil {
-		return relaySendResult{}, newErr(CodeInternal, "random key generation failed")
-	}
-	cc, err := relaycrypto.NewChunkCipher(cek, plan.clip.ID, e.ident.DeviceID(), plan.peerID, totalChunks)
-	if err != nil {
-		return relaySendResult{}, err
-	}
-
-	// Build unified sequential plaintext reader: header || part[0] || ...
-	readers := make([]io.Reader, 0, 1+len(hs))
-	readers = append(readers, bytes.NewReader(hdrBytes))
-	for i, rc := range hs {
-		readers = append(readers, io.LimitReader(rc, plan.view.set.parts[i].desc.Size))
-	}
-	seq := io.MultiReader(readers...)
-
-	// Encrypt chunks sequentially to compute exact chunk_hashes for the signed envelope.
 	cts := make([][]byte, totalChunks)
-	hashes := make([][32]byte, totalChunks)
-	var totalCT int64
-	buf := make([]byte, chunkSize)
-	for i := 0; i < totalChunks; i++ {
-		if err := ctx.Err(); err != nil {
-			return relaySendResult{}, ctxErr(err)
-		}
-		want := chunkSize
-		if rem := plainTotal - int64(i)*int64(chunkSize); rem < int64(want) {
-			want = int(rem)
-		}
-		if _, err := io.ReadFull(seq, buf[:want]); err != nil {
-			return relaySendResult{}, err
-		}
-		ct, hsum, err := cc.SealChunk(i, buf[:want])
-		if err != nil {
-			return relaySendResult{}, err
-		}
-		cts[i] = ct
-		hashes[i] = hsum
-		totalCT += int64(len(ct))
-	}
-	if totalCT > plan.effectiveMax+int64(wire.MaxControl)+int64(totalChunks)*relaycrypto.GCMTagSize {
-		return relaySendResult{}, newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
-	}
-
-	now := time.Now()
-	env, err := relaycrypto.SealEnvelope(e.ident, relaycrypto.SealEnvelopeInput{
-		RelayOrigin:          cli.Origin(),
-		TransferID:           plan.clip.ID,
-		RecipientPK:          plan.peerPK,
-		CreatedMs:            now.UnixMilli(),
-		ExpiresMs:            now.Add(relaycrypto.DefaultTTL).UnixMilli(),
-		ChunkSize:            chunkSize,
-		TotalChunks:          totalChunks,
-		TotalCiphertextBytes: totalCT,
-		ChunkHashes:          hashes,
-		CEK:                  cek,
+	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, func(index int, ciphertext []byte) error {
+		cts[index] = ciphertext
+		return nil
 	})
 	if err != nil {
 		return relaySendResult{}, err
 	}
-
-	prep := &relayclient.CreatePreparation{
-		Queue: started.Sub(queued), Checks: checked.Sub(started), Open: opened.Sub(checked), Encrypt: time.Since(opened),
-	}
+	totalCT := env.TotalCiphertextBytes
+	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
 	var createResp relayclient.CreateTransferResponse
 	if plan.clip.Hedged {
 		if totalChunks != 1 || plan.reservationCleanup == nil {
@@ -2080,18 +2095,45 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		return &g
 	}
 
-	deleteOnAbort := func() {
+	var stateMu sync.Mutex
+	commitAttempted, _ := relaycrypto.NewBitmap(totalChunks)
+	uploadChunk := func(uploadCtx context.Context, idx int) error {
+		if err := cli.PutChunk(uploadCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); err != nil {
+			return err
+		}
+		if err := uploadCtx.Err(); err != nil {
+			return err
+		}
+		stateMu.Lock()
+		relaycrypto.SetBit(commitAttempted, idx)
+		stateMu.Unlock()
+		return cli.CommitChunk(uploadCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx)
+	}
+	mayBeCommitted := func() bool {
+		stateMu.Lock()
+		defer stateMu.Unlock()
+		return relaycrypto.CountBits(commitAttempted, totalChunks) == totalChunks
+	}
+	deleteTransfer := func() {
 		delCtx, cancel := context.WithTimeout(context.Background(), relayCleanupTimeout)
 		_ = cli.DeleteTransferAsSender(delCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID)
 		cancel()
 	}
+	deleteOnAbort := func() {
+		// The legacy DELETE can erase an already committed transfer. Once every
+		// commit may have reached Relay, leave an uncertain result to the mailbox TTL.
+		if context.Cause(ctx) != errPeerSendSuperseded || !mayBeCommitted() {
+			deleteTransfer()
+		}
+	}
 
 	// Single-chunk path (≤ 2 MiB): direct PUT chunk 0 + commit.
 	if totalChunks == 1 {
-		if err := cli.UploadChunk(ctx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, 0, cts[0], grantFor(0)); err != nil {
-			if !plan.clip.Hedged {
-				deleteOnAbort()
+		if err := uploadChunk(ctx, 0); err != nil {
+			if plan.clip.Hedged {
+				return relaySendResult{possibleCommit: mayBeCommitted()}, err
 			}
+			deleteOnAbort()
 			return relaySendResult{}, err
 		}
 		h.ReportProgress(plan.key, "", TransferProgress{BytesSent: plan.view.set.total, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})
@@ -2101,7 +2143,6 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	httpUploaded, _ := relaycrypto.NewBitmap(totalChunks)
 	remoteHave, _ := relaycrypto.NewBitmap(totalChunks)
 	var (
-		stateMu          sync.Mutex
 		maxReportedPlain int64
 		usedHybrid       bool
 		switches         int
@@ -2271,6 +2312,14 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				pendingHandoff.cleanupAck()
 				pendingHandoff = nil
 			}
+			if context.Cause(ctx) == errPeerSendSuperseded {
+				stateMu.Lock()
+				stored := relaycrypto.CountBits(httpUploaded, totalChunks) == totalChunks
+				stateMu.Unlock()
+				if stored {
+					return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRelayStored, route: routeOf()}, nil
+				}
+			}
 			deleteOnAbort()
 			return relaySendResult{}, ctxErr(err)
 		}
@@ -2342,7 +2391,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 					cleanupAck()
 					switch offerAck.Reason {
 					case "discarded", "policy", "limit_exceeded", "permission_denied":
-						deleteOnAbort()
+						deleteTransfer()
 						return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
 					case "resource_exhausted":
 						if fromRecovery && offerRetries < maxHandoffOfferRetries {
@@ -2415,7 +2464,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 					case wire.ClipAckReceived:
 						return true, relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
 					case wire.ClipAckDiscarded:
-						deleteOnAbort()
+						deleteTransfer()
 						return true, relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
 					default:
 						return true, relaySendResult{}, newErr(CodeUnavailable, "peer failed to receive handoff transfer")
@@ -2480,7 +2529,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 			}
 			stateMu.Unlock()
 			for _, idx := range uncovered {
-				if uerr := cli.UploadChunk(ctx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); uerr != nil {
+				if uerr := uploadChunk(ctx, idx); uerr != nil {
 					cleanupChunkAck()
 					cleanupAck()
 					deleteOnAbort()
@@ -2513,7 +2562,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				case wire.ClipAckReceived:
 					return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil
 				case wire.ClipAckDiscarded:
-					deleteOnAbort()
+					deleteTransfer()
 					return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
 				default:
 					return relaySendResult{}, newErr(CodeUnavailable, "peer failed to commit handoff transfer")
@@ -2996,7 +3045,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 					httpInflight[idx] = true
 					stateMu.Unlock()
 
-					uerr := cli.UploadChunk(httpCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx))
+					uerr := uploadChunk(httpCtx, idx)
 
 					stateMu.Lock()
 					delete(httpInflight, idx)
@@ -3033,7 +3082,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 
 		switch pOutcome {
 		case probeDiscarded:
-			deleteOnAbort()
+			deleteTransfer()
 			return relaySendResult{state: TargetDiscarded, receiptStage: ReceiptStageRemoteDiscarded, route: RouteHybrid}, nil
 		case probeCompleted:
 			return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRemoteReceived, route: RouteHybrid}, nil

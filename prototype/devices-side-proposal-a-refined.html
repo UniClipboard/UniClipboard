@@ -1,0 +1,1740 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<title>方案 A 深度优化版 · 经典主从分栏 + 像素猫指纹核验 — UniClipboard</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root {
+  /* BoardUI 3-Tier Light Surface Hierarchy */
+  --bg-outer: #e7e8ec;
+  --bg-window: #ffffff;
+  --bg-rail: #f7f7f9;
+  --bg-side: #fbfbfc;
+  --bg-canvas: #f5f5f7;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-hover: #f0f1f5;
+  --bg-active: #eef4ff;
+  --bg-inset: #f0f0f4;
+  --sep: #e6e6eb;
+  --card-border: #e5e5ea;
+  --border-hover: #cfcfd8;
+
+  --text-primary: #111114;
+  --text-secondary: #666670;
+  --text-tertiary: #9696a0;
+
+  --accent: #1d6bf3;
+  --accent-hover: #1558d6;
+  --accent-soft: #eaf2ff;
+  --accent-border: #bed6ff;
+
+  --green-bg: #eaf9d0;
+  --green-fg: #365900;
+  --green-dot: #5ea500;
+  --green-border: #c5e898;
+
+  --amber-bg: #fef3c7;
+  --amber-fg: #92400e;
+  --amber-dot: #d97706;
+  --amber-border: #fde087;
+  --amber-soft: #fffbeb;
+
+  --red-bg: #ffe4e6;
+  --red-fg: #c41022;
+  --red-border: #fecdd3;
+
+  /* 0039 Pixel Cat Warm Stage */
+  --cat-stage-1: #fff7ec;
+  --cat-stage-2: #ffebd2;
+  --cat-tile-bg: #f8f3ec;
+  --cat-tile-border: rgba(176, 134, 88, 0.22);
+
+  --shadow-win: 0 24px 64px rgba(15, 23, 42, 0.13), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.035);
+  --shadow-modal: 0 20px 50px rgba(15, 23, 42, 0.22), 0 0 0 1px rgba(15, 23, 42, 0.06);
+  --scrim: rgba(15, 23, 42, 0.34);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-theme="dark"] {
+  --bg-outer: #09090b;
+  --bg-window: #18181b;
+  --bg-rail: #141417;
+  --bg-side: #1a1a1f;
+  --bg-canvas: #131316;
+  --bg-card: #212126;
+  --bg-card-subtle: #1c1c21;
+  --bg-hover: #28282f;
+  --bg-active: rgba(59, 130, 246, 0.16);
+  --bg-inset: #16161b;
+  --sep: #2a2a31;
+  --card-border: rgba(255, 255, 255, 0.085);
+  --border-hover: rgba(255, 255, 255, 0.18);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #6a6a74;
+
+  --accent: #3b82f6;
+  --accent-hover: #60a5fa;
+  --accent-soft: rgba(59, 130, 246, 0.16);
+  --accent-border: rgba(59, 130, 246, 0.38);
+
+  --green-bg: rgba(74, 140, 20, 0.26);
+  --green-fg: #b8ee62;
+  --green-dot: #a3e635;
+  --green-border: rgba(163, 230, 53, 0.28);
+
+  --amber-bg: rgba(245, 158, 11, 0.22);
+  --amber-fg: #fcd34d;
+  --amber-dot: #f59e0b;
+  --amber-border: rgba(245, 158, 11, 0.34);
+  --amber-soft: rgba(245, 158, 11, 0.10);
+
+  --red-bg: rgba(239, 68, 68, 0.18);
+  --red-fg: #fca5a5;
+  --red-border: rgba(239, 68, 68, 0.32);
+
+  --cat-stage-1: #2f261b;
+  --cat-stage-2: #3c2e1c;
+  --cat-tile-bg: #27221c;
+  --cat-tile-border: rgba(232, 164, 92, 0.20);
+
+  --shadow-win: 0 28px 84px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.09);
+  --shadow-card: none;
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.10);
+  --scrim: rgba(0, 0, 0, 0.60);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Inter", "Segoe UI", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text-primary);
+  background: var(--bg-outer);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 18px 20px;
+  gap: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; border: none; background: none; }
+
+/* ---- Prototype Control Bar ---- */
+.proto-bar {
+  width: 100%;
+  max-width: 1220px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-card);
+}
+.proto-title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.proto-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.proto-desc { color: var(--text-secondary); font-size: 12px; }
+.proto-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.proto-btn {
+  padding: 5px 11px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--card-border);
+  transition: background 0.15s, border-color 0.15s;
+}
+.proto-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.proto-btn.active { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+
+/* ---- Desktop Window Frame ---- */
+.app-window {
+  width: 100%;
+  max-width: 1220px;
+  flex: 1;
+  min-height: 700px;
+  max-height: 840px;
+  background: var(--bg-window);
+  border-radius: 14px;
+  box-shadow: var(--shadow-win);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+}
+
+/* ---- Titlebar ---- */
+.titlebar {
+  height: 52px;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: var(--bg-window);
+  flex-shrink: 0;
+}
+.titlebar-left, .titlebar-right { display: flex; align-items: center; gap: 10px; }
+.win-icon-btn {
+  width: 30px; height: 30px; border-radius: 8px;
+  display: grid; place-items: center; color: var(--text-secondary);
+  transition: background 0.15s, color 0.15s;
+}
+.win-icon-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
+.win-icon-btn.active { background: var(--accent-soft); color: var(--accent); }
+.page-title { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.page-meta { font-size: 12px; color: var(--text-secondary); }
+
+.btn-ghost {
+  height: 32px; padding: 0 11px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  color: var(--text-secondary); font-size: 12.5px; font-weight: 500;
+  transition: background 0.15s, color 0.15s;
+}
+.btn-ghost:hover { background: var(--bg-hover); color: var(--text-primary); }
+.btn-primary {
+  height: 32px; padding: 0 14px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--accent); color: #fff; font-size: 12.5px; font-weight: 550;
+  transition: background 0.15s, transform 0.1s;
+}
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-primary:active { transform: scale(0.98); }
+.btn-secondary {
+  height: 32px; padding: 0 12px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  font-size: 12.5px; font-weight: 500;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn-secondary:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.btn-danger {
+  height: 32px; padding: 0 12px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  border: 1px solid var(--red-border); color: var(--red-fg);
+  font-size: 12.5px; font-weight: 500;
+  transition: background 0.15s;
+}
+.btn-danger:hover { background: var(--red-bg); }
+.btn-ok {
+  height: 32px; padding: 0 14px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 6px;
+  background: #3e8e22; color: #fff; font-size: 12.5px; font-weight: 550;
+  transition: filter 0.15s;
+}
+.btn-ok:hover { filter: brightness(1.06); }
+.btn-icon-sm {
+  width: 28px; height: 28px; border-radius: 7px;
+  display: inline-grid; place-items: center; color: var(--text-secondary);
+  transition: background 0.15s, color 0.15s;
+}
+.btn-icon-sm:hover { background: var(--bg-hover); color: var(--text-primary); }
+
+.win-controls { display: flex; align-items: center; gap: 2px; margin-left: 6px; color: var(--text-secondary); }
+.win-ctrl { width: 28px; height: 28px; border-radius: 6px; display: grid; place-items: center; font-size: 13px; }
+.win-ctrl:hover { background: var(--bg-hover); }
+
+/* ---- 3-Column Layout ---- */
+.app-body { flex: 1; display: flex; min-height: 0; }
+
+/* Col 1: Narrow Navigation Rail */
+.nav-rail {
+  width: 60px;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--sep);
+  padding: 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+.rail-group { display: flex; flex-direction: column; gap: 6px; width: 100%; align-items: center; }
+.rail-item {
+  width: 46px; height: 46px; border-radius: 10px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+  color: var(--text-secondary); font-size: 10.5px; font-weight: 500; position: relative;
+  transition: background 0.15s, color 0.15s;
+}
+.rail-item:hover { background: var(--bg-hover); color: var(--text-primary); }
+.rail-item.active { background: var(--accent-soft); color: var(--accent); }
+.rail-item.active::before {
+  content: ""; position: absolute; left: -6px; top: 11px; bottom: 11px;
+  width: 3px; border-radius: 0 3px 3px 0; background: var(--accent);
+}
+
+/* Col 2: Master Side Panel (Collapsible) */
+.side-panel {
+  width: 280px;
+  background: var(--bg-side);
+  border-right: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 0;
+  transition: width 0.24s var(--ease), opacity 0.2s ease, border-color 0.2s;
+  overflow: hidden;
+}
+.side-panel.collapsed {
+  width: 0;
+  opacity: 0;
+  border-right-color: transparent;
+}
+.side-inner {
+  width: 280px;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.side-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.side-scroll::-webkit-scrollbar { width: 5px; }
+.side-scroll::-webkit-scrollbar-thumb { background: transparent; border-radius: 99px; }
+.side-scroll:hover::-webkit-scrollbar-thumb { background: var(--sep); }
+
+.side-section { display: flex; flex-direction: column; gap: 3px; }
+.side-section-header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 9px 4px; font-size: 11px; font-weight: 600;
+  color: var(--text-tertiary); letter-spacing: 0.02em;
+}
+
+.side-row {
+  width: 100%;
+  padding: 8px 9px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  border: 1px solid transparent;
+  position: relative;
+  transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.side-row:hover { background: var(--bg-hover); }
+.side-row.active {
+  background: var(--bg-active);
+  border-color: var(--accent-border);
+}
+.side-row.pending-highlight {
+  background: var(--amber-soft);
+  border-color: var(--amber-border);
+}
+.side-row.pending-highlight.active {
+  box-shadow: 0 0 0 1.5px var(--amber-dot);
+  border-color: var(--amber-dot);
+}
+
+.side-icon-box {
+  width: 34px; height: 34px; border-radius: 9px;
+  display: grid; place-items: center;
+  background: var(--bg-inset); color: var(--text-secondary); flex-shrink: 0;
+}
+.side-row.pending-highlight .side-icon-box { background: var(--amber-bg); color: var(--amber-fg); }
+.side-row.active .side-icon-box { background: var(--accent-soft); color: var(--accent); }
+.side-row.pending-highlight.active .side-icon-box { background: var(--amber-bg); color: var(--amber-fg); }
+
+.side-row-info { flex: 1; min-width: 0; }
+.side-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.side-row-name {
+  font-size: 13px; font-weight: 560; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.side-row-sub {
+  font-size: 11.5px; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  margin-top: 1px;
+}
+
+.count-pill {
+  min-width: 20px; height: 19px; padding: 0 6px; border-radius: 999px;
+  font-size: 11px; font-weight: 650;
+  display: inline-flex; align-items: center; justify-content: center;
+  background: var(--bg-inset); color: var(--text-secondary);
+}
+.count-pill.amber { background: var(--amber-bg); color: var(--amber-fg); }
+
+.status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.dot-green { background: var(--green-dot); }
+.dot-gray { background: var(--text-tertiary); }
+.dot-amber { background: var(--amber-dot); }
+.dot-pulse { box-shadow: 0 0 0 3px var(--amber-bg); }
+
+.mini-tag {
+  font-size: 10px; font-weight: 600; padding: 1px 6px; border-radius: 5px;
+  background: var(--green-bg); color: var(--green-fg); flex-shrink: 0;
+}
+.mini-tag.neutral { background: var(--bg-inset); color: var(--text-secondary); }
+
+/* Cat Avatar Tiles */
+.cat-tile {
+  width: 36px; height: 36px; border-radius: 10px;
+  background: var(--cat-tile-bg);
+  border: 1px solid var(--cat-tile-border);
+  display: grid; place-items: center;
+  position: relative; flex-shrink: 0;
+}
+.cat-tile.lg { width: 54px; height: 54px; border-radius: 14px; }
+.os-corner {
+  position: absolute; right: -4px; bottom: -4px;
+  width: 17px; height: 17px; border-radius: 50%;
+  background: var(--bg-card); border: 1.5px solid var(--bg-side);
+  display: grid; place-items: center; color: var(--accent);
+  box-shadow: 0 1px 2px rgba(0,0,0,0.12);
+}
+.side-row.active .os-corner { border-color: var(--bg-active); }
+
+.wx-tile {
+  width: 36px; height: 36px; border-radius: 10px;
+  background: linear-gradient(135deg, #10b981, #059669);
+  color: #fff; display: grid; place-items: center;
+  font-weight: 700; font-size: 14px; flex-shrink: 0;
+}
+.wx-tile.lg { width: 54px; height: 54px; border-radius: 14px; font-size: 21px; }
+
+/* Side Footer: Sync Channels */
+.side-footer {
+  padding: 10px;
+  border-top: 1px solid var(--sep);
+  background: var(--bg-side);
+}
+.channel-footer-btn {
+  width: 100%; padding: 9px 10px; border-radius: 10px;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  text-align: left; transition: background 0.15s, border-color 0.15s;
+}
+.channel-footer-btn:hover { background: var(--bg-hover); border-color: var(--border-hover); }
+.channel-footer-btn.active { background: var(--bg-active); border-color: var(--accent-border); }
+.ch-dot-label { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 550; }
+
+/* ---- Col 3: Main Detail Workbench ---- */
+.main-pane {
+  flex: 1;
+  background: var(--bg-canvas);
+  overflow-y: auto;
+  padding: 22px 28px 36px;
+  min-width: 0;
+}
+.detail-container {
+  max-width: 780px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: fadeSlide 0.22s var(--ease);
+}
+@keyframes fadeSlide {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-card);
+}
+.hero-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.hero-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.hero-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.hero-name { font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
+.hero-meta-row { display: flex; align-items: center; gap: 7px; margin-top: 6px; flex-wrap: wrap; }
+
+.rename-input {
+  height: 30px; padding: 0 9px; border-radius: 7px;
+  border: 1.5px solid var(--accent); background: var(--bg-card);
+  font-size: 15px; font-weight: 600; outline: none; width: 200px;
+}
+
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 600;
+}
+.pill-green { background: var(--green-bg); color: var(--green-fg); }
+.pill-amber { background: var(--amber-bg); color: var(--amber-fg); }
+.pill-neutral { background: var(--bg-inset); color: var(--text-secondary); }
+.pill-accent { background: var(--accent-soft); color: var(--accent); }
+
+.spec-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 8px; border-radius: 7px;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  font-size: 11.5px; color: var(--text-secondary);
+}
+.spec-chip strong { color: var(--text-primary); font-weight: 600; }
+
+.section-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.section-title { font-size: 14px; font-weight: 650; color: var(--text-primary); }
+.section-hint { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+.link-btn { font-size: 12px; font-weight: 550; color: var(--accent); }
+.link-btn:hover { text-decoration: underline; }
+
+.id-box {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 13px; border-radius: 10px;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+@media (max-width: 960px) { .grid-2 { grid-template-columns: 1fr; } }
+
+.sub-card {
+  padding: 14px 16px; border-radius: 12px;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.sub-card-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.policy-body { display: flex; flex-direction: column; gap: 12px; transition: opacity 0.2s; }
+.policy-body.muted { opacity: 0.48; pointer-events: none; }
+.setting-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  padding-top: 11px; border-top: 1px solid var(--sep);
+}
+.setting-label { font-size: 12.5px; font-weight: 560; }
+.setting-sub { font-size: 11.5px; color: var(--text-secondary); margin-top: 1px; }
+
+/* Segmented Control */
+.seg {
+  display: inline-flex; padding: 3px; border-radius: 9px;
+  background: var(--bg-inset); gap: 2px;
+}
+.seg-btn {
+  padding: 4px 10px; border-radius: 7px; font-size: 12px; font-weight: 500;
+  color: var(--text-secondary); display: inline-flex; align-items: center; gap: 5px;
+  transition: background 0.15s, color 0.15s, box-shadow 0.15s;
+}
+.seg-btn:hover { color: var(--text-primary); }
+.seg-btn.active {
+  background: var(--bg-card); color: var(--text-primary); font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+}
+
+/* Switch */
+.switch {
+  width: 38px; height: 21px; border-radius: 999px;
+  background: var(--sep); position: relative; transition: background 0.18s; flex-shrink: 0;
+}
+.switch::after {
+  content: ""; position: absolute; top: 2.5px; left: 2.5px;
+  width: 16px; height: 16px; border-radius: 50%; background: #fff;
+  transition: transform 0.2s var(--ease); box-shadow: 0 1px 2px rgba(0,0,0,0.22);
+}
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(17px); }
+
+/* Toggle Chips */
+.chip-group { display: flex; gap: 6px; flex-wrap: wrap; }
+.toggle-chip {
+  padding: 4px 11px; border-radius: 8px; font-size: 12px; font-weight: 500;
+  border: 1px solid var(--card-border); background: var(--bg-card); color: var(--text-secondary);
+  transition: all 0.15s;
+}
+.toggle-chip:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.toggle-chip.on { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+
+/* ---- 0039 Pixel Cat Fingerprint Showcase ---- */
+.cat-fp-layout {
+  display: flex;
+  align-items: center;
+  gap: 22px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--card-border);
+}
+.cat-stage {
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, var(--cat-stage-1), var(--cat-stage-2));
+  border: 1px solid var(--cat-tile-border);
+  display: grid;
+  place-items: center;
+  position: relative;
+  flex-shrink: 0;
+  transition: transform 0.25s var(--ease);
+}
+.cat-stage:hover { transform: scale(1.03); }
+.cat-stage.sm { width: 112px; height: 112px; }
+.cat-svg { display: block; }
+.cat-pulse { animation: catPulse 1.3s ease-in-out infinite; }
+@keyframes catPulse { 50% { opacity: 0.28; } }
+
+.cat-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.cat-coat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.cat-coat-name { font-size: 15px; font-weight: 650; }
+.feature-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.feat-chip {
+  padding: 4px 10px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s;
+}
+.feat-chip strong { color: var(--text-primary); font-weight: 600; }
+.feat-chip:hover, .feat-chip.hl {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+  transform: translateY(-1px);
+}
+.feat-chip:hover strong, .feat-chip.hl strong { color: var(--accent); }
+
+/* Verification QR View */
+.qr-fp-layout {
+  display: flex; align-items: center; gap: 22px;
+  padding: 16px 18px; border-radius: 12px;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+}
+.qr-frame {
+  background: #ffffff; border-radius: 14px; padding: 10px;
+  position: relative; display: inline-flex; flex-shrink: 0;
+  box-shadow: 0 2px 10px rgba(0,0,0,0.06);
+}
+.qr-mid-cat {
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffff; border-radius: 8px; padding: 3px;
+}
+
+/* Interactive Manual 8-Cell Fingerprint Grid */
+.fp-manual-wrap {
+  padding: 14px 16px; border-radius: 12px;
+  background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  display: flex; flex-direction: column; gap: 12px;
+}
+.fp-manual-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fp-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.fp-cell {
+  padding: 9px 6px; border-radius: 9px;
+  background: var(--bg-card); border: 1.5px solid var(--card-border);
+  text-align: center; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px; font-weight: 650; letter-spacing: 0.06em;
+  position: relative; transition: all 0.15s;
+}
+.fp-cell:hover { border-color: var(--accent-border); }
+.fp-cell.checked {
+  border-color: var(--green-dot);
+  background: var(--green-bg);
+  color: var(--green-fg);
+}
+.fp-cell.checked::after {
+  content: "✓";
+  position: absolute; right: 6px; top: 4px; font-size: 10px; font-weight: 700;
+}
+
+/* Pending Approval Cards */
+.approval-card {
+  background: var(--bg-card);
+  border: 1px solid var(--amber-border);
+  border-radius: 14px;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: var(--shadow-card);
+}
+.empty-state {
+  padding: 52px 24px; text-align: center; color: var(--text-secondary);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+
+/* Modal Sheet */
+.modal-scrim {
+  position: absolute; inset: 0; background: var(--scrim);
+  display: none; place-items: center; z-index: 40;
+  backdrop-filter: blur(2px);
+}
+.modal-scrim.open { display: grid; animation: fadeIn 0.16s ease; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+.modal-dialog {
+  width: 420px; max-width: calc(100% - 32px);
+  background: var(--bg-card); border-radius: 16px;
+  box-shadow: var(--shadow-modal); padding: 20px 22px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.pair-code-box {
+  display: flex; justify-content: center; gap: 8px; padding: 14px;
+  border-radius: 12px; background: var(--bg-card-subtle); border: 1px solid var(--card-border);
+  font-family: ui-monospace, Menlo, monospace; font-size: 26px; font-weight: 750; letter-spacing: 0.14em;
+}
+
+/* Toast */
+.toast {
+  position: fixed; bottom: 24px; left: 50%;
+  transform: translateX(-50%) translateY(16px);
+  padding: 8px 15px; border-radius: 10px;
+  background: #18181b; color: #fff; font-size: 12.5px; font-weight: 500;
+  opacity: 0; pointer-events: none;
+  transition: opacity 0.18s, transform 0.18s var(--ease); z-index: 60;
+  box-shadow: 0 8px 24px rgba(0,0,0,0.24);
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+</style>
+</head>
+<body>
+
+<div class="proto-bar">
+  <div class="proto-title">
+    <span class="proto-badge">方案 A · 深度优化版</span>
+    <strong>Master-Detail Side + 0039 像素猫指纹核验</strong>
+    <span class="proto-desc">指纹默认以 0039 像素猫呈现（悬停特征胶囊高亮对应部位），支持平滑切换猫码 / 逐组核对，Side 支持折叠</span>
+  </div>
+  <div class="proto-actions">
+    <button class="proto-btn" id="togglePendingBtn">模拟待批准：2 条</button>
+    <button class="proto-btn" id="toggleThemeBtn">切换深色模式</button>
+  </div>
+</div>
+
+<div class="app-window">
+  <!-- Window Titlebar -->
+  <header class="titlebar">
+    <div class="titlebar-left">
+      <button class="win-icon-btn" id="sideToggleBtn" title="展开/收起侧边设备列表">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="2.5" width="12" height="11" rx="2"/><line x1="6" y1="2.5" x2="6" y2="13.5"/></svg>
+      </button>
+      <span class="page-title">设备管理</span>
+      <span class="page-meta" id="headerMeta">2 台在线 · 共 3 台</span>
+    </div>
+    <div class="titlebar-right">
+      <button class="btn-ghost" onclick="refreshStatus()">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M13.5 8a5.5 5.5 0 1 1-1.4-3.7M13.5 2.5v2.8h-2.8"/></svg>
+        刷新状态
+      </button>
+      <button class="btn-primary" onclick="openAddModal()">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3v10M3 8h10"/></svg>
+        添加设备
+      </button>
+      <div class="win-controls">
+        <span class="win-ctrl">−</span>
+        <span class="win-ctrl">□</span>
+        <span class="win-ctrl">×</span>
+      </div>
+    </div>
+  </header>
+
+  <div class="app-body">
+    <!-- Col 1: Navigation Rail -->
+    <aside class="nav-rail">
+      <div class="rail-group">
+        <button class="rail-item" onclick="showToast('切换至：历史')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="5.8"/><path d="M8 4.8V8l2.2 1.4"/></svg>
+          <span>历史</span>
+        </button>
+        <button class="rail-item active">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2" y="3" width="8.5" height="7" rx="1.4"/><rect x="9.5" y="6.5" width="4.5" height="6.5" rx="1.2"/></svg>
+          <span>设备</span>
+        </button>
+        <button class="rail-item" onclick="showToast('切换至：插件')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M6.5 2.5h3v2.2h2.8v3h-2.2a1.4 1.4 0 1 0 0 2.8h2.2v3H9.5v-2.2a1.4 1.4 0 1 0-2.8 0v2.2H3.5v-3h2.2a1.4 1.4 0 1 0 0-2.8H3.5v-3h3V2.5z"/></svg>
+          <span>插件</span>
+        </button>
+      </div>
+      <div class="rail-group">
+        <button class="rail-item" onclick="showToast('切换至：设置')">
+          <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="2.2"/><path d="M8 2.2v1.3M8 12.5v1.3M2.2 8h1.3M12.5 8h1.3M3.9 3.9l.9.9M11.2 11.2l.9.9M12.1 3.9l-.9.9M4.8 11.2l-.9.9"/></svg>
+          <span>设置</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Col 2: Master Side Panel -->
+    <aside class="side-panel" id="sidePanel">
+      <div class="side-inner">
+        <div class="side-scroll" id="sideList"></div>
+        <div class="side-footer">
+          <button class="channel-footer-btn" id="channelsFooterBtn" onclick="selectItem('channels', 'overview')">
+            <div>
+              <div style="font-size:11px;color:var(--text-tertiary);margin-bottom:4px;">同步渠道 · 2 个运行中</div>
+              <div style="display:flex;align-items:center;gap:10px;">
+                <span class="ch-dot-label"><span class="status-dot dot-green"></span>Tailcat</span>
+                <span class="ch-dot-label"><span class="status-dot dot-green"></span>unic.wxime</span>
+              </div>
+            </div>
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" style="color:var(--text-tertiary)"><path d="M6 3.5L10.5 8 6 12.5"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Col 3: Spacious Detail Workbench -->
+    <main class="main-pane">
+      <div class="detail-container" id="detailPane"></div>
+    </main>
+  </div>
+
+  <!-- Add Device Modal -->
+  <div class="modal-scrim" id="addModal" onclick="if(event.target===this)closeAddModal()">
+    <div class="modal-dialog">
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:15px;font-weight:650;">添加新设备</div>
+          <div class="section-hint">在另一台设备上输入配对码或扫描二维码</div>
+        </div>
+        <button class="btn-icon-sm" onclick="closeAddModal()">✕</button>
+      </div>
+      <div class="pair-code-box">482-915</div>
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--text-secondary);">
+        <span>当前渠道：Tailcat 同步</span>
+        <span>有效期 04:52</span>
+      </div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+        <button class="btn-secondary" onclick="showToast('已复制配对码 482-915')">复制配对码</button>
+        <button class="btn-primary" onclick="closeAddModal()">完成</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Remove Confirm Modal -->
+  <div class="modal-scrim" id="removeModal" onclick="if(event.target===this)closeRemoveModal()">
+    <div class="modal-dialog">
+      <div style="font-size:15px;font-weight:650;">移除信任设备？</div>
+      <div class="section-hint" id="removeModalDesc">移除后将立即断开与该设备的同步连接，本机保留的历史剪贴板不会被删除。</div>
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:6px;">
+        <button class="btn-secondary" onclick="closeRemoveModal()">取消</button>
+        <button class="btn-danger" style="background:var(--red-bg);" onclick="confirmRemoveDevice()">确认移除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================= 0039 Authentic SHA-256 + Pixel Cat Renderer ================= */
+function sha256(bytes) {
+  const Pr = []; for (let n = 2; Pr.length < 64; n++) { if (Pr.every(p => n % p)) Pr.push(n); }
+  const fr = x => Math.floor((x - Math.floor(x)) * 4294967296);
+  const K = Pr.map(p => fr(Math.cbrt(p))), H = Pr.slice(0, 8).map(p => fr(Math.sqrt(p)));
+  const l = bytes.length, pad = new Uint8Array(((l + 9 + 63) >> 6) << 6); pad.set(bytes); pad[l] = 0x80;
+  const dv = new DataView(pad.buffer); dv.setUint32(pad.length - 4, l * 8 >>> 0); dv.setUint32(pad.length - 8, Math.floor(l * 8 / 4294967296));
+  const r = (x, n) => (x >>> n) | (x << (32 - n));
+  for (let o = 0; o < pad.length; o += 64) {
+    const w = new Uint32Array(64); for (let i = 0; i < 16; i++) w[i] = dv.getUint32(o + i * 4);
+    for (let i = 16; i < 64; i++) {
+      const a = r(w[i - 15], 7) ^ r(w[i - 15], 18) ^ (w[i - 15] >>> 3);
+      const b = r(w[i - 2], 17) ^ r(w[i - 2], 19) ^ (w[i - 2] >>> 10);
+      w[i] = (w[i - 16] + a + w[i - 7] + b) >>> 0;
+    }
+    let [a, b, c, d, e, f, g, h] = H;
+    for (let i = 0; i < 64; i++) {
+      const S1 = r(e, 6) ^ r(e, 11) ^ r(e, 25), ch = (e & f) ^ (~e & g), t1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+      const S0 = r(a, 2) ^ r(a, 13) ^ r(a, 22), mj = (a & b) ^ (a & c) ^ (b & c), t2 = (S0 + mj) >>> 0;
+      h = g; g = f; f = e; e = (d + t1) >>> 0; d = c; c = b; b = a; a = (t1 + t2) >>> 0;
+    }
+    [a, b, c, d, e, f, g, h].forEach((v, i) => H[i] = (H[i] + v) >>> 0);
+  }
+  const out = new Uint8Array(32); H.forEach((v, i) => new DataView(out.buffer).setUint32(i * 4, v)); return out;
+}
+
+function featuresOf(fp) {
+  const hex = fp.replace(/\s+/g, '');
+  const b = []; for (let i = 0; i < 32; i += 2) b.push(parseInt(hex.substr(i, 2), 16));
+  const pre = new TextEncoder().encode('unic/fingerprint-cat/v1');
+  const inp = new Uint8Array(pre.length + 1 + 16); inp.set(pre); inp.set(b, pre.length + 1);
+  const d = sha256(inp);
+  const coat = ((d[1] >> 4) & 3) | ((d[1] & 8) >> 1);
+  return [d[0] >> 6 & 3, d[0] >> 4 & 3, d[0] >> 2 & 3, d[0] & 3, d[1] >> 6 & 3, coat];
+}
+
+const FEAT_META = [
+  { label: '耳朵', vals: ['尖耳', '圆耳', '折耳', '缺口耳'] },
+  { label: '眼睛', vals: ['睁眼', '眯眼', '闭眼', '眨眼'] },
+  { label: '嘴巴', vals: ['微笑', '张嘴', '吐舌', '直线嘴'] },
+  { label: '尾巴', vals: ['竖尾', '平尾', '卷尾', '短尾'] },
+  { label: '配饰', vals: ['无配饰', '铃铛', '围巾', '领结'] }
+];
+const COAT_NAMES = ['纯黑', '橘虎斑', '黑白', '三花', '银虎斑', '奶油白', '玳瑁', '重点色'];
+const COL = { c: '#e8a45c', d: '#c9803a', i: '#2a2330', p: '#f4a6b7', w: '#ffffff', y: '#f5c518', r: '#e5484d', b: '#3e7bfa', v: '#8e4ec6', k: '#4f4a56', l: '#39343f', q: '#d9d6d2', s: '#b9bdc8', t: '#777e8b', a: '#eed6ae', h: '#b08b63', n: '#6b4a3c' };
+const HL_BOXES = [[10, 1.6, 9.2, 2.8], [10, 7.2, 6.6, 2.3], [10, 10.4, 3.6, 2.1], [17.6, 11.5, 3.0, 6.8], [10, 13.4, 6.2, 2.3]];
+
+function catSVG(f, size = 94, hlIndex = null) {
+  const W = 20, Hh = 18, g = Array.from({ length: Hh }, () => Array(W).fill(null));
+  const px = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < Hh) g[y][x] = c; };
+  const R = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); };
+  const M = (x, y, w, h, c) => { R(x, y, w, h, c); R(W - x - w, y, w, h, c); };
+  [() => { R(16, 5, 2, 12, 'c'); R(15, 15, 1, 2, 'c'); }, () => { R(15, 14, 5, 2, 'c'); }, () => { R(15, 15, 4, 2, 'c'); R(18, 11, 2, 5, 'c'); R(16, 11, 3, 2, 'c'); }, () => { R(15, 15, 2, 2, 'c'); }][f[3]]();
+  R(5, 12, 10, 6, 'c'); R(5, 17, 10, 1, 'd'); R(4, 4, 12, 8, 'c');
+  [() => { M(4, 3, 4, 1, 'c'); M(4, 2, 3, 1, 'c'); M(4, 1, 2, 1, 'c'); M(4, 0, 1, 1, 'c'); M(5, 2, 1, 2, 'p'); },
+   () => { M(5, 0, 2, 1, 'c'); M(4, 1, 4, 3, 'c'); M(5, 2, 2, 1, 'p'); },
+   () => { M(4, 3, 4, 1, 'c'); M(3, 2, 5, 1, 'c'); M(2, 1, 3, 1, 'c'); M(2, 2, 1, 1, 'c'); M(5, 2, 1, 1, 'p'); },
+   () => { M(4, 0, 1, 1, 'c'); M(6, 0, 1, 1, 'c'); M(4, 1, 4, 3, 'c'); M(5, 2, 2, 1, 'p'); }][f[0]]();
+  const coat = f[5];
+  const [base, shadow] = ['kl', 'cd', 'kl', 'wq', 'st', 'ah', 'kl', 'ah'][coat];
+  if (coat !== 1) for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const pixel = g[y][x];
+    if (pixel !== 'c' && pixel !== 'd') continue;
+    const extremity = y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16;
+    g[y][x] = coat === 7 && extremity ? 'n' : pixel === 'c' ? base : shadow;
+  }
+  if (coat === 1) { R(6, 4, 8, 2, 'd'); R(5, 14, 10, 1, 'd'); R(5, 16, 10, 1, 'd'); }
+  if (coat === 2) { R(4, 9, 12, 3, 'w'); R(6, 14, 8, 3, 'w'); }
+  if (coat === 3) { R(4, 4, 5, 5, 'k'); R(11, 14, 4, 4, 'k'); R(11, 4, 5, 5, 'c'); R(5, 12, 4, 6, 'c'); }
+  if (coat === 4) { R(4, 4, 3, 2, 't'); R(13, 4, 3, 2, 't'); M(5, 14, 3, 2, 't'); }
+  if (coat === 6) { R(4, 4, 5, 2, 'c'); R(13, 9, 3, 3, 'c'); R(5, 12, 4, 6, 'c'); R(12, 15, 3, 3, 'c'); }
+  if (coat === 7) R(5, 5, 10, 7, 'n');
+  const darkFace = coat === 0 || coat === 6 || coat === 7;
+  const leftInk = darkFace || coat === 2 || coat === 3 ? 'w' : 'i';
+  const rightInk = darkFace || coat === 2 ? 'w' : 'i';
+  const eo = (x, ink) => { R(x, 6, 2, 3, ink); px(x, 6, ink === 'w' ? 'i' : 'w'); };
+  const ec = (x, ink) => { px(x - 1, 6, ink); px(x, 7, ink); px(x + 1, 7, ink); px(x + 2, 6, ink); };
+  [() => { eo(6, leftInk); eo(12, rightInk); }, () => { R(5, 7, 4, 1, leftInk); R(11, 7, 4, 1, rightInk); }, () => { ec(6, leftInk); ec(12, rightInk); }, () => { eo(6, leftInk); ec(12, rightInk); }][f[1]]();
+  R(9, 8, 2, 1, 'p');
+  const mouthInk = darkFace ? 'w' : 'i';
+  [() => { px(7, 9, mouthInk); px(12, 9, mouthInk); R(8, 10, 4, 1, mouthInk); }, () => { R(8, 9, 4, 3, mouthInk); R(9, 11, 2, 1, 'p'); }, () => { px(7, 9, mouthInk); px(12, 9, mouthInk); R(8, 10, 4, 1, mouthInk); R(9, 11, 2, 1, 'p'); }, () => { R(8, 10, 4, 1, mouthInk); }][f[2]]();
+  [() => {}, () => { R(6, 12, 8, 1, 'r'); R(9, 13, 2, 2, 'y'); px(9, 13, 'w'); }, () => { R(5, 12, 10, 2, 'b'); R(12, 14, 2, 3, 'b'); }, () => { R(7, 12, 2, 2, 'v'); R(11, 12, 2, 2, 'v'); R(9, 12, 2, 2, 'r'); }][f[4]]();
+
+  let s = '';
+  for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
+    const c = g[y][x];
+    if (c) s += `<rect x="${x}" y="${y}" width="1.03" height="1.03" fill="${COL[c]}"/>`;
+  }
+  if (hlIndex !== null && HL_BOXES[hlIndex]) {
+    const [cx, cy, rx, ry] = HL_BOXES[hlIndex];
+    s += `<ellipse class="cat-pulse" cx="${cx + 0.5}" cy="${cy + 0.5}" rx="${rx}" ry="${ry}" fill="none" stroke="var(--accent)" stroke-width="0.65" stroke-dasharray="1.2 0.8"/>`;
+  }
+  const alt = '配对小猫：' + FEAT_META.map((m, i) => m.vals[f[i]]).join('，') + '，' + COAT_NAMES[f[5]];
+  return `<svg class="cat-svg" role="img" aria-label="${alt}" width="${size}" height="${Math.round(size * 21 / 23)}" viewBox="-1.5 -1.5 23 21" shape-rendering="crispEdges">${s}</svg>`;
+}
+
+function qrSVG(fp, size = 128) {
+  const n = 25; let s = 0;
+  for (const ch of fp) s = (s * 131 + ch.charCodeAt(0)) >>> 0;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s >>>= 0; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  let r = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const fx = x < 7 ? x : x >= n - 7 ? x - (n - 7) : -1;
+    const fy = y < 7 ? y : y >= n - 7 ? y - (n - 7) : -1;
+    let on;
+    if (fx >= 0 && fy >= 0 && !(x >= n - 7 && y >= n - 7)) on = fx === 0 || fx === 6 || fy === 0 || fy === 6 || (fx >= 2 && fx <= 4 && fy >= 2 && fy <= 4);
+    else if ((x === 7 || y === 7 || x === n - 8 || y === n - 8) && (x < 8 || y < 8)) on = false;
+    else if (x >= 9 && x <= 15 && y >= 9 && y <= 15) on = false;
+    else on = rnd() > 0.52;
+    if (on) r += `<rect x="${x}" y="${y}" width="1" height="1"/>`;
+  }
+  const mid = `<span class="qr-mid-cat">${catSVG(featuresOf(fp), Math.round(size * 0.25))}</span>`;
+  return `<span class="qr-frame"><svg width="${size}" height="${size}" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" fill="#111">${r}</svg>${mid}</span>`;
+}
+
+function osMiniIcon(os) {
+  if (os === 'iOS' || os === 'iPadOS') {
+    return `<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="1.8" width="8" height="12.4" rx="1.6"/><line x1="7" y1="11.8" x2="9" y2="11.8"/></svg>`;
+  }
+  return `<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="2" y="3" width="12" height="8" rx="1.4"/><line x1="5.5" y1="13.2" x2="10.5" y2="13.2"/></svg>`;
+}
+
+/* ================= Application State ================= */
+const state = {
+  selectedType: 'device', // 'device' | 'external' | 'candidate' | 'pending' | 'channels'
+  selectedId: 'mac-mini',
+  showPending: true,
+  sideCollapsed: false,
+  renamingId: null,
+  removingId: null,
+  fpModeById: {},       // id -> 'cat' | 'qr' | 'hex'
+  fpCheckedById: {},    // id -> Set of indices 0..7
+  hlFeatureById: {},    // id -> 0..4 | null
+  devices: [
+    {
+      id: 'local',
+      name: 'LNG-8XN9C54',
+      isLocal: true,
+      os: 'Windows',
+      kind: '电脑',
+      status: '本机',
+      online: true,
+      deviceId: 'cqpa4oiprnl55b2cvbspdwth3m',
+      fp: '9E15 B3D0 62A7 F18C 04E9 AB57 3C86 D1F2'
+    },
+    {
+      id: 'mac-mini',
+      name: 'Mac-mini.local',
+      isLocal: false,
+      os: 'macOS',
+      kind: '电脑',
+      status: '在线 · 直连',
+      online: true,
+      lastSeen: '10 分钟前',
+      fp: '4A8C 2E91 7B30 D6F5 08B1 E49A 53C2 7F6D',
+      bindings: [{
+        id: 'builtin.tailcat',
+        name: 'Tailcat 同步',
+        state: '已连接 · 直连 12ms',
+        enabled: true,
+        direction: 'both',
+        types: { text: true, image: true, file: true },
+        autoFileMB: 100
+      }]
+    },
+    {
+      id: 'iphone',
+      name: 'iPhone',
+      isLocal: false,
+      os: 'iOS',
+      kind: '手机',
+      status: '在线 · 中继',
+      online: true,
+      lastSeen: '7 分钟前',
+      fp: 'C2D4 7A19 0E5B 86F3 91AA 3D07 B5E2 6C48',
+      bindings: [{
+        id: 'builtin.tailcat',
+        name: 'Tailcat 同步',
+        state: '已连接 · DERP 中继 48ms',
+        enabled: true,
+        direction: 'both',
+        types: { text: true, image: true, file: false },
+        autoFileMB: 50
+      }]
+    }
+  ],
+  externals: [
+    {
+      id: 'wetype',
+      name: 'WeType',
+      provider: 'unic.wxime',
+      enabled: true,
+      autoWrite: true,
+      desc: '第三方输入法跨设备剪贴板同步渠道。不包含 unic 设备身份指纹，移除仅在本地生效。'
+    }
+  ],
+  candidates: [
+    { id: 'markea46', name: 'MARKEA46', os: 'Windows', introducedBy: 'Mac-mini.local', channel: 'Tailcat 同步' },
+    { id: 'work-linux', name: 'Work-Linux', os: 'Linux', introducedBy: 'Mac-mini.local', channel: 'Tailcat 同步' }
+  ],
+  pendings: [
+    {
+      id: 'p1',
+      name: 'iPad-Pro',
+      os: 'iPadOS',
+      channel: 'Tailcat 同步',
+      time: '刚刚',
+      fp: '71F0 3B84 9C2A 5D1E A408 6E93 2F7B 10C4'
+    },
+    {
+      id: 'p2',
+      name: 'Office-MacBook',
+      os: 'macOS',
+      channel: 'Tailcat 同步',
+      time: '3 分钟前',
+      fp: '38E2 9A14 D06C 4F71 B528 0C9E 61A3 8D40'
+    }
+  ]
+};
+
+function showToast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+}
+
+function getActivePendings() { return state.showPending ? state.pendings : []; }
+function getFpMode(id) { return state.fpModeById[id] || 'cat'; }
+function setFpMode(id, mode) { state.fpModeById[id] = mode; renderDetail(); }
+function toggleFpCell(id, idx) {
+  if (!state.fpCheckedById[id]) state.fpCheckedById[id] = new Set();
+  const s = state.fpCheckedById[id];
+  if (s.has(idx)) s.delete(idx); else s.add(idx);
+  renderDetail();
+}
+function setHighlightFeature(id, idx) {
+  state.hlFeatureById[id] = idx;
+  const stageEl = document.getElementById('cat-stage-' + id);
+  const fp = findFpById(id);
+  if (stageEl && fp) {
+    const size = stageEl.classList.contains('sm') ? 82 : 96;
+    stageEl.innerHTML = catSVG(featuresOf(fp), size, idx);
+  }
+  document.querySelectorAll(`[data-feat-id="${id}"]`).forEach(el => {
+    el.classList.toggle('hl', idx !== null && Number(el.dataset.featIdx) === idx);
+  });
+}
+function findFpById(id) {
+  const d = state.devices.find(x => x.id === id);
+  if (d) return d.fp;
+  const p = state.pendings.find(x => x.id === id);
+  return p ? p.fp : null;
+}
+
+function selectItem(type, id) {
+  state.selectedType = type;
+  state.selectedId = id;
+  state.renamingId = null;
+  render();
+}
+
+/* ================= Reusable 0039 Fingerprint Module ================= */
+function renderFingerprintModule(id, fp, deviceName, isPending = false) {
+  const mode = getFpMode(id);
+  const feats = featuresOf(fp);
+  const coatName = COAT_NAMES[feats[5]];
+  const checkedSet = state.fpCheckedById[id] || new Set();
+  const cells = fp.split(' ');
+
+  const switcher = `
+    <div class="seg">
+      <button class="seg-btn ${mode === 'cat' ? 'active' : ''}" onclick="setFpMode('${id}','cat')">像素猫</button>
+      <button class="seg-btn ${mode === 'qr' ? 'active' : ''}" onclick="setFpMode('${id}','qr')">核对猫码</button>
+      <button class="seg-btn ${mode === 'hex' ? 'active' : ''}" onclick="setFpMode('${id}','hex')">完整指纹</button>
+    </div>`;
+
+  let body = '';
+  if (mode === 'cat') {
+    body = `
+      <div class="cat-fp-layout">
+        <div class="cat-stage ${isPending ? 'sm' : ''}" id="cat-stage-${id}">
+          ${catSVG(feats, isPending ? 82 : 96, state.hlFeatureById[id] ?? null)}
+        </div>
+        <div class="cat-meta">
+          <div class="cat-coat-row">
+            <span class="cat-coat-name">${coatName}</span>
+            <span class="pill pill-accent">6 项指纹特征</span>
+          </div>
+          <div class="feature-chips">
+            ${FEAT_META.map((m, idx) => `
+              <button class="feat-chip" data-feat-id="${id}" data-feat-idx="${idx}"
+                onmouseenter="setHighlightFeature('${id}', ${idx})"
+                onmouseleave="setHighlightFeature('${id}', null)"
+                onfocus="setHighlightFeature('${id}', ${idx})"
+                onblur="setHighlightFeature('${id}', null)">
+                <span>${m.label}</span><strong>${m.vals[feats[idx]]}</strong>
+              </button>
+            `).join('')}
+          </div>
+          <div class="section-hint">
+            ${isPending
+              ? `请先比对 <strong>${deviceName}</strong> 屏幕上的像素猫与毛色；确认一致后，可点击「核对猫码」或「完整指纹」完成 128 位核验。`
+              : `悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。`}
+          </div>
+        </div>
+      </div>`;
+  } else if (mode === 'qr') {
+    body = `
+      <div class="qr-fp-layout">
+        ${qrSVG(fp, 126)}
+        <div class="cat-meta">
+          <div style="font-weight:650;font-size:14px;">使用另一台设备扫描此核对猫码</div>
+          <div class="section-hint">该二维码仅包含当前配对的 128 位完整指纹，不含设备地址或配对票据。扫描后本地自动比对全部位数，避免手动抄录出错。</div>
+          <div style="display:flex;gap:8px;margin-top:4px;">
+            <button class="btn-secondary" onclick="showToast('已复制完整指纹文本')">复制文本指纹</button>
+            <button class="btn-ghost" onclick="setFpMode('${id}','cat')">返回像素猫</button>
+          </div>
+        </div>
+      </div>`;
+  } else {
+    body = `
+      <div class="fp-manual-wrap">
+        <div class="fp-manual-top">
+          <span class="section-hint">点击每组字符可逐项打勾核对（已核对 <strong>${checkedSet.size}/8</strong> 组）</span>
+          <button class="btn-secondary" style="height:28px;font-size:12px;" onclick="showToast('已复制完整 32 位指纹')">复制完整指纹</button>
+        </div>
+        <div class="fp-grid">
+          ${cells.map((cell, idx) => `
+            <button class="fp-cell ${checkedSet.has(idx) ? 'checked' : ''}" onclick="toggleFpCell('${id}', ${idx})">${cell}</button>
+          `).join('')}
+        </div>
+      </div>`;
+  }
+
+  return { switcher, body };
+}
+
+/* ================= Render Side Panel ================= */
+function renderSide() {
+  const pendings = getActivePendings();
+  const side = document.getElementById('sideList');
+  document.getElementById('channelsFooterBtn').classList.toggle('active', state.selectedType === 'channels');
+
+  let html = '';
+
+  // 1. 待批准请求
+  html += `<div class="side-section">
+    <button class="side-row ${pendings.length > 0 ? 'pending-highlight' : ''} ${state.selectedType === 'pending' ? 'active' : ''}" onclick="selectItem('pending', 'queue')">
+      <div class="side-icon-box">
+        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 2l5 2.2v3.6c0 3.1-2.1 5.3-5 6.2-2.9-.9-5-3.1-5-6.2V4.2L8 2z"/></svg>
+      </div>
+      <div class="side-row-info">
+        <div class="side-row-top">
+          <span class="side-row-name">待批准请求</span>
+          <span class="count-pill ${pendings.length > 0 ? 'amber' : ''}">${pendings.length}</span>
+        </div>
+        <div class="side-row-sub">${pendings.length > 0 ? pendings.map(p => p.name).join('、') : '暂无待审核请求'}</div>
+      </div>
+    </button>
+  </div>`;
+
+  // 2. 我的设备
+  html += `<div class="side-section">
+    <div class="side-section-header"><span>我的设备</span><span>${state.devices.length}</span></div>`;
+  state.devices.forEach(d => {
+    const active = state.selectedType === 'device' && state.selectedId === d.id;
+    html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('device', '${d.id}')">
+      <div class="cat-tile">
+        ${catSVG(featuresOf(d.fp), 26)}
+        <span class="os-corner">${osMiniIcon(d.os)}</span>
+      </div>
+      <div class="side-row-info">
+        <div class="side-row-top">
+          <span class="side-row-name">${d.name}</span>
+          ${d.isLocal ? '<span class="mini-tag">本机</span>' : `<span class="status-dot ${d.online ? 'dot-green' : 'dot-gray'}"></span>`}
+        </div>
+        <div class="side-row-sub">${d.os} · ${d.isLocal ? '2 个渠道运行中' : d.status}</div>
+      </div>
+    </button>`;
+  });
+  html += `</div>`;
+
+  // 3. 外部渠道
+  html += `<div class="side-section">
+    <div class="side-section-header"><span>外部渠道</span><span>${state.externals.length}</span></div>`;
+  state.externals.forEach(ex => {
+    const active = state.selectedType === 'external' && state.selectedId === ex.id;
+    html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('external', '${ex.id}')">
+      <div class="wx-tile">W</div>
+      <div class="side-row-info">
+        <div class="side-row-top">
+          <span class="side-row-name">${ex.name}</span>
+          <span class="status-dot ${ex.enabled ? 'dot-green' : 'dot-gray'}"></span>
+        </div>
+        <div class="side-row-sub">${ex.provider} · 第三方</div>
+      </div>
+    </button>`;
+  });
+  html += `</div>`;
+
+  // 4. 可能认识
+  if (state.candidates.length > 0) {
+    html += `<div class="side-section">
+      <div class="side-section-header"><span>可能认识</span><span>${state.candidates.length}</span></div>`;
+    state.candidates.forEach(c => {
+      const active = state.selectedType === 'candidate' && state.selectedId === c.id;
+      html += `<button class="side-row ${active ? 'active' : ''}" onclick="selectItem('candidate', '${c.id}')">
+        <div class="side-icon-box">
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="3" width="11.6" height="8" rx="1.5"/><path d="M5.5 13h5"/></svg>
+        </div>
+        <div class="side-row-info">
+          <div class="side-row-top">
+            <span class="side-row-name">${c.name}</span>
+            <span class="mini-tag neutral">候选</span>
+          </div>
+          <div class="side-row-sub">由 ${c.introducedBy} 介绍</div>
+        </div>
+      </button>`;
+    });
+    html += `</div>`;
+  }
+
+  side.innerHTML = html;
+}
+
+/* ================= Render Main Detail Workbench ================= */
+function renderDetail() {
+  const pane = document.getElementById('detailPane');
+  pane.style.animation = 'none';
+  void pane.offsetWidth;
+  pane.style.animation = '';
+
+  if (state.selectedType === 'device') {
+    const d = state.devices.find(x => x.id === state.selectedId) || state.devices[0];
+    const isRenaming = state.renamingId === d.id;
+
+    const nameBlock = isRenaming
+      ? `<input class="rename-input" id="renameInput" value="${d.name}" onkeydown="if(event.key==='Enter')commitRename('${d.id}');if(event.key==='Escape'){state.renamingId=null;renderDetail();}">
+         <button class="btn-primary" style="height:28px;padding:0 10px;font-size:12px;" onclick="commitRename('${d.id}')">保存</button>`
+      : `<span class="hero-name">${d.name}</span>
+         <button class="btn-icon-sm" title="重命名" onclick="startRename('${d.id}')">
+           <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M11.2 2.4l2.4 2.4L5.2 13.2 2.4 13.6l.4-2.8 8.4-8.4z"/></svg>
+         </button>`;
+
+    if (d.isLocal) {
+      pane.innerHTML = `
+        <div class="card hero-card">
+          <div class="hero-left">
+            <div class="cat-tile lg">${catSVG(featuresOf(d.fp), 40)}</div>
+            <div>
+              <div class="hero-title-row">
+                ${nameBlock}
+                <span class="pill pill-green"><span class="status-dot dot-green"></span>本机</span>
+              </div>
+              <div class="hero-meta-row">
+                <span class="spec-chip">类别 <strong>${d.kind}</strong></span>
+                <span class="spec-chip">系统 <strong>${d.os}</strong></span>
+                <span class="spec-chip">端到端加密 <strong>已启用</strong></span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">本机设备 ID</div>
+              <div class="section-hint">配对安全指纹由双方公钥共同派生，请在具体远端设备详情中查看像素猫与完整指纹。</div>
+            </div>
+            <button class="btn-secondary" onclick="showToast('已复制本机设备 ID')">复制 ID</button>
+          </div>
+          <div class="id-box">
+            <span>${d.deviceId}</span>
+            <span class="pill pill-neutral">Ed25519</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="section-head">
+            <div>
+              <div class="section-title">同步渠道运行概览</div>
+              <div class="section-hint">本机已启用的同步后端与第三方渠道</div>
+            </div>
+            <button class="link-btn" onclick="showToast('跳转至插件设置')">前往插件设置 →</button>
+          </div>
+          <div class="grid-2">
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <div>
+                  <div style="font-weight:650;">Tailcat 同步</div>
+                  <div class="section-hint">builtin.tailcat · 文本 · 图片 · 文件</div>
+                </div>
+                <span class="pill pill-green"><span class="status-dot dot-green"></span>运行中</span>
+              </div>
+            </div>
+            <div class="sub-card">
+              <div class="sub-card-head">
+                <div>
+                  <div style="font-weight:650;">unic.wxime</div>
+                  <div class="section-hint">第三方外部渠道 · 文本 · 图片 · 文件</div>
+                </div>
+                <span class="pill pill-green"><span class="status-dot dot-green"></span>运行中</span>
+              </div>
+            </div>
+          </div>
+        </div>`;
+      if (isRenaming) setTimeout(() => document.getElementById('renameInput')?.focus(), 10);
+      return;
+    }
+
+    // Remote trusted device
+    const b = d.bindings[0];
+    const fpMod = renderFingerprintModule(d.id, d.fp, d.name, false);
+
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="cat-tile lg">${catSVG(featuresOf(d.fp), 40)}</div>
+          <div>
+            <div class="hero-title-row">
+              ${nameBlock}
+              <span class="pill ${b.enabled ? 'pill-green' : 'pill-neutral'}"><span class="status-dot ${b.enabled ? 'dot-green' : 'dot-gray'}"></span>${d.status}</span>
+            </div>
+            <div class="hero-meta-row">
+              <span class="spec-chip">类别 <strong>${d.kind}</strong></span>
+              <span class="spec-chip">系统 <strong>${d.os}</strong></span>
+              <span class="spec-chip">最近同步 <strong>${d.lastSeen}</strong></span>
+            </div>
+          </div>
+        </div>
+        <button class="btn-danger" onclick="openRemoveModal('${d.id}')">移除设备</button>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <div class="section-title">同步路径与策略</div>
+            <div class="section-hint">针对 ${d.name} 的同步方向、内容类型与自动文件阈值独立生效</div>
+          </div>
+          <button class="link-btn" onclick="showToast('打开添加同步路径弹窗')">+ 添加路径</button>
+        </div>
+        <div class="sub-card">
+          <div class="sub-card-head">
+            <div>
+              <div style="font-weight:650;display:flex;align-items:center;gap:8px;">
+                ${b.name}
+                <span class="pill ${b.enabled ? 'pill-green' : 'pill-neutral'}">${b.enabled ? b.state : '已暂停同步'}</span>
+              </div>
+              <div class="section-hint">端到端加密传输 · 优先直连，失败自动中继</div>
+            </div>
+            <button class="switch ${b.enabled ? 'on' : ''}" onclick="toggleBinding('${d.id}')" title="启停此路径同步"></button>
+          </div>
+
+          <div class="policy-body ${b.enabled ? '' : 'muted'}">
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">同步方向</div>
+                <div class="setting-sub">控制本机与 ${d.name} 之间的剪贴板流向</div>
+              </div>
+              <div class="seg">
+                <button class="seg-btn ${b.direction === 'both' ? 'active' : ''}" onclick="setDirection('${d.id}','both')">双向</button>
+                <button class="seg-btn ${b.direction === 'send' ? 'active' : ''}" onclick="setDirection('${d.id}','send')">仅发送</button>
+                <button class="seg-btn ${b.direction === 'recv' ? 'active' : ''}" onclick="setDirection('${d.id}','recv')">仅接收</button>
+              </div>
+            </div>
+
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">自动同步内容类型</div>
+                <div class="setting-sub">关闭某类型后跳过自动同步，仍可手动发送</div>
+              </div>
+              <div class="chip-group">
+                <button class="toggle-chip ${b.types.text ? 'on' : ''}" onclick="toggleType('${d.id}','text')">文本</button>
+                <button class="toggle-chip ${b.types.image ? 'on' : ''}" onclick="toggleType('${d.id}','image')">图片</button>
+                <button class="toggle-chip ${b.types.file ? 'on' : ''}" onclick="toggleType('${d.id}','file')">文件</button>
+              </div>
+            </div>
+
+            ${b.types.file ? `
+            <div class="setting-row">
+              <div>
+                <div class="setting-label">自动文件同步上限</div>
+                <div class="setting-sub">超出上限的大文件仅同步元数据，需手动下载</div>
+              </div>
+              <div class="seg">
+                ${[25, 50, 100].map(mb => `<button class="seg-btn ${b.autoFileMB === mb ? 'active' : ''}" onclick="setFileLimit('${d.id}',${mb})">${mb} MB</button>`).join('')}
+              </div>
+            </div>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <div class="section-title">安全指纹核对</div>
+            <div class="section-hint">由本机与 ${d.name} 双方公钥共同派生，两端应完全一致</div>
+          </div>
+          ${fpMod.switcher}
+        </div>
+        ${fpMod.body}
+      </div>`;
+    if (isRenaming) setTimeout(() => document.getElementById('renameInput')?.focus(), 10);
+    return;
+  }
+
+  if (state.selectedType === 'pending') {
+    const pendings = getActivePendings();
+    if (pendings.length === 0) {
+      pane.innerHTML = `
+        <div class="card empty-state">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.3" style="color:var(--text-tertiary)"><path d="M12 3l7.5 3.2v5.4c0 4.6-3.2 7.9-7.5 9.4-4.3-1.5-7.5-4.8-7.5-9.4V6.2L12 3z"/><path d="M9 12l2 2 4-4"/></svg>
+          <div style="font-size:15px;font-weight:650;color:var(--text-primary);">暂无待批准请求</div>
+          <div>当有新设备输入你的配对码或扫码发起连接时，会在这里通过像素猫与完整指纹进行核验。</div>
+        </div>`;
+      return;
+    }
+
+    pane.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between;">
+        <div>
+          <div style="font-size:16px;font-weight:650;">待批准请求（${pendings.length}）</div>
+          <div class="section-hint">默认展示配对像素猫帮助快速发现异常；确认一致后请核对猫码或完整指纹再批准</div>
+        </div>
+      </div>
+      ${pendings.map(p => {
+        const fpMod = renderFingerprintModule(p.id, p.fp, p.name, true);
+        return `
+          <div class="approval-card">
+            <div class="hero-card">
+              <div class="hero-left">
+                <div class="cat-tile lg">${catSVG(featuresOf(p.fp), 40)}</div>
+                <div>
+                  <div class="hero-title-row">
+                    <span class="hero-name" style="font-size:16px;">${p.name}</span>
+                    <span class="pill pill-amber"><span class="status-dot dot-amber dot-pulse"></span>等待批准 · ${p.time}</span>
+                  </div>
+                  <div class="hero-meta-row">
+                    <span class="spec-chip">系统 <strong>${p.os}</strong></span>
+                    <span class="spec-chip">请求渠道 <strong>${p.channel}</strong></span>
+                  </div>
+                </div>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;">
+                ${fpMod.switcher}
+              </div>
+            </div>
+            ${fpMod.body}
+            <div style="display:flex;align-items:center;justify-content:space-between;padding-top:10px;border-top:1px solid var(--sep);">
+              <span class="section-hint">任何特征与对端不一致时，请立即拒绝此请求</span>
+              <div style="display:flex;gap:8px;">
+                <button class="btn-danger" onclick="resolvePending('${p.id}', false)">不一样，拒绝</button>
+                <button class="btn-ok" onclick="resolvePending('${p.id}', true)">核对一致并批准</button>
+              </div>
+            </div>
+          </div>`;
+      }).join('')}`;
+    return;
+  }
+
+  if (state.selectedType === 'external') {
+    const ex = state.externals[0];
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="wx-tile lg">W</div>
+          <div>
+            <div class="hero-title-row">
+              <span class="hero-name">${ex.name}</span>
+              <span class="pill ${ex.enabled ? 'pill-green' : 'pill-neutral'}">${ex.enabled ? '已启用' : '已暂停'}</span>
+            </div>
+            <div class="hero-meta-row">
+              <span class="spec-chip">类型 <strong>外部渠道</strong></span>
+              <span class="spec-chip">来源插件 <strong>${ex.provider}</strong></span>
+              <span class="spec-chip">安全指纹 <strong>无（第三方对端）</strong></span>
+            </div>
+          </div>
+        </div>
+        <button class="btn-danger" onclick="showToast('本地移除外部渠道')">移除渠道</button>
+      </div>
+      <div class="card">
+        <div class="section-head"><div class="section-title">接收行为配置</div></div>
+        <p style="margin:0 0 14px;color:var(--text-secondary);">${ex.desc}</p>
+        <div class="setting-row">
+          <div>
+            <div class="setting-label">自动写入本机剪贴板</div>
+            <div class="setting-sub">收到来自 WeType 的内容时自动写入系统剪贴板并标记 external: 来源</div>
+          </div>
+          <button class="switch ${ex.autoWrite ? 'on' : ''}" onclick="state.externals[0].autoWrite=!state.externals[0].autoWrite;render();"></button>
+        </div>
+      </div>`;
+    return;
+  }
+
+  if (state.selectedType === 'candidate') {
+    const c = state.candidates.find(x => x.id === state.selectedId) || state.candidates[0];
+    if (!c) { selectItem('device', 'local'); return; }
+    pane.innerHTML = `
+      <div class="card hero-card">
+        <div class="hero-left">
+          <div class="side-icon-box" style="width:54px;height:54px;border-radius:14px;">
+            <svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="2.2" y="3" width="11.6" height="8" rx="1.5"/><path d="M5.5 13h5"/></svg>
+          </div>
+          <div>
+            <div class="hero-title-row">
+              <span class="hero-name">${c.name}</span>
+              <span class="pill pill-neutral">可能认识</span>
+            </div>
+            <div class="hero-meta-row">
+              <span class="spec-chip">介绍人 <strong>${c.introducedBy}</strong></span>
+              <span class="spec-chip">发现渠道 <strong>${c.channel}</strong></span>
+              <span class="spec-chip">系统 <strong>${c.os}</strong></span>
+            </div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;">
+          <button class="btn-secondary" onclick="dismissCandidate('${c.id}')">忽略</button>
+          <button class="btn-primary" onclick="connectCandidate('${c.id}')">发起连接</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="section-title" style="margin-bottom:6px;">由已信任设备介绍 · 仍需双方核验批准</div>
+        <div class="section-hint">该设备已与你信任的 <strong>${c.introducedBy}</strong> 建立连接。点击「发起连接」后，将生成配对像素猫并进入待批准流程，双方确认一致后才会同步剪贴板。</div>
+      </div>`;
+    return;
+  }
+
+  if (state.selectedType === 'channels') {
+    pane.innerHTML = `
+      <div class="card">
+        <div class="section-head">
+          <div>
+            <div class="section-title" style="font-size:16px;">同步渠道管理</div>
+            <div class="section-hint">当前共 2 个运行中的同步渠道，驱动本机与远端设备的剪贴板传输</div>
+          </div>
+          <button class="btn-secondary" onclick="showToast('跳转至插件市场')">管理插件</button>
+        </div>
+        <div class="grid-2">
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <div>
+                <div style="font-weight:650;">Tailcat 同步</div>
+                <div class="section-hint">builtin.tailcat · P2P 直连 + DERP + 混合中转</div>
+              </div>
+              <span class="pill pill-green"><span class="status-dot dot-green"></span>运行中</span>
+            </div>
+            <div class="setting-row">
+              <span class="setting-sub">已关联设备：Mac-mini.local、iPhone</span>
+              <button class="link-btn" onclick="showToast('打开 Tailcat 渠道配置')">配置</button>
+            </div>
+          </div>
+          <div class="sub-card">
+            <div class="sub-card-head">
+              <div>
+                <div style="font-weight:650;">unic.wxime</div>
+                <div class="section-hint">第三方外部渠道 · 微信输入法跨端同步</div>
+              </div>
+              <span class="pill pill-green"><span class="status-dot dot-green"></span>运行中</span>
+            </div>
+            <div class="setting-row">
+              <span class="setting-sub">已关联外部渠道：WeType</span>
+              <button class="link-btn" onclick="selectItem('external','wetype')">查看渠道</button>
+            </div>
+          </div>
+        </div>
+      </div>`;
+  }
+}
+
+/* ================= Interactive Actions ================= */
+function startRename(id) { state.renamingId = id; renderDetail(); }
+function commitRename(id) {
+  const input = document.getElementById('renameInput');
+  const val = input ? input.value.trim() : '';
+  if (val) {
+    const d = state.devices.find(x => x.id === id);
+    if (d) d.name = val;
+    showToast(`已重命名为 ${val}`);
+  }
+  state.renamingId = null;
+  render();
+}
+function toggleBinding(devId) {
+  const d = state.devices.find(x => x.id === devId);
+  const b = d.bindings[0];
+  b.enabled = !b.enabled;
+  d.online = b.enabled;
+  d.status = b.enabled ? '在线 · 直连' : '已暂停';
+  render();
+  showToast(b.enabled ? `已恢复与 ${d.name} 的同步` : `已暂停与 ${d.name} 的同步`);
+}
+function setDirection(devId, dir) {
+  state.devices.find(x => x.id === devId).bindings[0].direction = dir;
+  renderDetail();
+}
+function toggleType(devId, key) {
+  const b = state.devices.find(x => x.id === devId).bindings[0];
+  b.types[key] = !b.types[key];
+  renderDetail();
+}
+function setFileLimit(devId, mb) {
+  state.devices.find(x => x.id === devId).bindings[0].autoFileMB = mb;
+  renderDetail();
+}
+function dismissCandidate(id) {
+  state.candidates = state.candidates.filter(c => c.id !== id);
+  selectItem('device', 'local');
+  showToast('已忽略该候选设备');
+}
+function connectCandidate(id) {
+  const c = state.candidates.find(x => x.id === id);
+  state.candidates = state.candidates.filter(x => x.id !== id);
+  state.pendings.unshift({
+    id: 'p-' + Date.now(),
+    name: c.name,
+    os: c.os,
+    channel: c.channel,
+    time: '刚刚',
+    fp: '5B19 E820 4C7A 91D3 F062 8A34 1E5B 7C90'
+  });
+  state.showPending = true;
+  selectItem('pending', 'queue');
+  showToast(`已向 ${c.name} 发起连接，请核对像素猫指纹`);
+}
+function resolvePending(id, approved) {
+  const p = state.pendings.find(x => x.id === id);
+  state.pendings = state.pendings.filter(x => x.id !== id);
+  if (approved && p) {
+    const newDev = {
+      id: 'dev-' + p.id,
+      name: p.name,
+      isLocal: false,
+      os: p.os,
+      kind: p.os === 'iPadOS' ? '平板' : '电脑',
+      status: '在线 · 直连',
+      online: true,
+      lastSeen: '刚刚',
+      fp: p.fp,
+      bindings: [{
+        id: 'builtin.tailcat',
+        name: p.channel,
+        state: '已连接 · 直连 16ms',
+        enabled: true,
+        direction: 'both',
+        types: { text: true, image: true, file: true },
+        autoFileMB: 100
+      }]
+    };
+    state.devices.push(newDev);
+    selectItem('device', newDev.id);
+    showToast(`已批准 ${p.name} 加入信任设备`);
+    return;
+  } else if (p) {
+    showToast(`已拒绝 ${p.name} 的配对请求`);
+  }
+  render();
+}
+function openAddModal() { document.getElementById('addModal').classList.add('open'); }
+function closeAddModal() { document.getElementById('addModal').classList.remove('open'); }
+function openRemoveModal(id) {
+  const d = state.devices.find(x => x.id === id);
+  state.removingId = id;
+  document.getElementById('removeModalDesc').textContent = `确认移除「${d.name}」的信任关系？移除后将立即停止同步，本机已有历史记录不受影响。`;
+  document.getElementById('removeModal').classList.add('open');
+}
+function closeRemoveModal() { document.getElementById('removeModal').classList.remove('open'); state.removingId = null; }
+function confirmRemoveDevice() {
+  const d = state.devices.find(x => x.id === state.removingId);
+  state.devices = state.devices.filter(x => x.id !== state.removingId);
+  closeRemoveModal();
+  selectItem('device', 'local');
+  if (d) showToast(`已移除信任设备 ${d.name}`);
+}
+function refreshStatus() { showToast('已刷新所有同步渠道与设备在线状态'); }
+
+function render() {
+  const onlineCount = state.devices.filter(d => !d.isLocal && d.online).length;
+  document.getElementById('headerMeta').textContent = `${onlineCount} 台在线 · 共 ${state.devices.length} 台`;
+  const btn = document.getElementById('togglePendingBtn');
+  btn.textContent = state.showPending ? `模拟待批准：${state.pendings.length} 条` : '模拟待批准：0 条';
+  btn.classList.toggle('active', state.showPending);
+  renderSide();
+  renderDetail();
+}
+
+document.getElementById('sideToggleBtn').onclick = () => {
+  state.sideCollapsed = !state.sideCollapsed;
+  document.getElementById('sidePanel').classList.toggle('collapsed', state.sideCollapsed);
+  document.getElementById('sideToggleBtn').classList.toggle('active', state.sideCollapsed);
+};
+document.getElementById('togglePendingBtn').onclick = () => { state.showPending = !state.showPending; render(); };
+document.getElementById('toggleThemeBtn').onclick = (e) => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '切换深色模式' : '切换浅色模式';
+};
+
+render();
+</script>
+</body>
+</html>

@@ -81,6 +81,8 @@ def asc_request(base: str, path: str, token: str, *, method="GET", body=None) ->
         data = response.read((8 << 20) + 1)
     if len(data) > 8 << 20:
         raise ValueError("App Store Connect response exceeds size limit")
+    if not data.strip():
+        return {}
     return json.loads(data)
 
 
@@ -352,10 +354,306 @@ def publish_testflight_notes(
     }
 
 
+ACTIVE_BETA_REVIEW_STATES = ("WAITING_FOR_REVIEW", "IN_REVIEW")
+APPROVED_EXTERNAL_BUILD_STATES = ("BETA_APPROVED", "IN_BETA_TESTING", "READY_FOR_BETA_TESTING")
+IN_REVIEW_EXTERNAL_BUILD_STATES = ("WAITING_FOR_BETA_REVIEW", "IN_BETA_REVIEW")
+
+
+def parse_beta_group_names(raw: str) -> list[str]:
+    names = []
+    seen = set()
+    for part in raw.split(","):
+        name = part.strip()
+        if name and name not in seen:
+            names.append(name)
+            seen.add(name)
+    return names
+
+
+def asc_get_all(base: str, path: str, token: str, *, max_pages: int = 10) -> tuple[list[dict], list[dict]]:
+    data: list[dict] = []
+    included: list[dict] = []
+    next_path: str | None = path
+    for _ in range(max_pages):
+        payload = asc_request(base, next_path, token)
+        data.extend(payload.get("data", []))
+        included.extend(payload.get("included", []))
+        next_url = (payload.get("links") or {}).get("next")
+        if not next_url:
+            return data, included
+        if next_url.startswith(base.rstrip("/")):
+            next_path = next_url[len(base.rstrip("/")):]
+        elif next_url.startswith("/"):
+            next_path = next_url
+        else:
+            raise ValueError(f"unexpected App Store Connect pagination URL: {next_url}")
+    raise ValueError(f"App Store Connect pagination exceeded {max_pages} pages for {path}")
+
+
+def app_beta_groups(base: str, app_id: str, token: str) -> list[dict]:
+    query = urlencode({"filter[app]": app_id, "limit": 200})
+    rows, _ = asc_get_all(base, f"/v1/betaGroups?{query}", token)
+    return rows
+
+
+def build_beta_group_ids(base: str, build_id: str, token: str) -> set[str]:
+    rows, _ = asc_get_all(base, f"/v1/builds/{quote(build_id, safe='')}/betaGroups?limit=200", token)
+    return {row["id"] for row in rows}
+
+
+def build_external_state(base: str, build_id: str, token: str) -> str:
+    payload = asc_request(base, f"/v1/builds/{quote(build_id, safe='')}/buildBetaDetail", token)
+    return (payload.get("data") or {}).get("attributes", {}).get("externalBuildState", "")
+
+
+def ios_builds_with_review_states(
+    base: str,
+    app_id: str,
+    states: tuple[str, ...],
+    token: str,
+    *,
+    version: str | None = None,
+) -> list[dict]:
+    params = {
+        "filter[app]": app_id,
+        "filter[betaAppReviewSubmission.betaReviewState]": ",".join(states),
+        "include": "preReleaseVersion,betaAppReviewSubmission",
+        "limit": 200,
+    }
+    if version is not None:
+        params["filter[preReleaseVersion.version]"] = version
+    rows, included = asc_get_all(base, f"/v1/builds?{urlencode(params)}", token)
+    trains = {
+        row["id"]: row.get("attributes") or {}
+        for row in included
+        if row.get("type") == "preReleaseVersions"
+    }
+    submissions = {
+        row["id"]: (row.get("attributes") or {}).get("betaReviewState", "")
+        for row in included
+        if row.get("type") == "betaAppReviewSubmissions"
+    }
+    matches = []
+    for row in rows:
+        rels = row.get("relationships") or {}
+        train_id = ((rels.get("preReleaseVersion") or {}).get("data") or {}).get("id", "")
+        train_attrs = trains.get(train_id)
+        if not train_attrs or train_attrs.get("platform") != "IOS":
+            continue
+        train_version = train_attrs.get("version", "")
+        if version is not None and train_version != version:
+            continue
+        sub_id = ((rels.get("betaAppReviewSubmission") or {}).get("data") or {}).get("id", "")
+        matches.append({
+            "id": row["id"],
+            "version": train_version,
+            "build_number": (row.get("attributes") or {}).get("version", ""),
+            "review_state": submissions.get(sub_id, ""),
+        })
+    return matches
+
+
+def attach_beta_groups(base: str, build_id: str, group_ids: list[str], token: str) -> None:
+    if not group_ids:
+        return
+    asc_request(
+        base,
+        f"/v1/builds/{quote(build_id, safe='')}/relationships/betaGroups",
+        token,
+        method="POST",
+        body={"data": [{"type": "betaGroups", "id": gid} for gid in group_ids]},
+    )
+
+
+def submit_beta_app_review(base: str, build_id: str, token: str) -> dict:
+    return asc_request(
+        base,
+        "/v1/betaAppReviewSubmissions",
+        token,
+        method="POST",
+        body={
+            "data": {
+                "type": "betaAppReviewSubmissions",
+                "relationships": {
+                    "build": {"data": {"type": "builds", "id": build_id}},
+                },
+            }
+        },
+    )
+
+
+def distribute_testflight_build(
+    key_id: str,
+    issuer_id: str,
+    key_path: Path,
+    repo_root: Path,
+    api_base: str,
+    wait_seconds: int,
+    beta_groups_raw: str,
+    *,
+    build_id: str = "",
+) -> dict:
+    product = mobile_metadata("ios", repo_root / "release/products.toml")
+    version, build_number = product["version"], product["build_number"]
+    bundle_id = product["application_id"]
+    requested_names = parse_beta_group_names(beta_groups_raw)
+    if not requested_names:
+        return {
+            "status": "skipped",
+            "reason": "no_beta_groups_configured",
+            "bundle_id": bundle_id,
+            "version": version,
+            "build_number": build_number,
+        }
+
+    token = make_asc_jwt(key_id, issuer_id, key_path)
+    app_id = asc_app_id(api_base, bundle_id, token)
+    resolved_build_id = build_id.strip() or wait_for_build(api_base, app_id, product, token, wait_seconds)
+
+    all_groups = app_beta_groups(api_base, app_id, token)
+    groups_by_name: dict[str, list[dict]] = {}
+    for group in all_groups:
+        name = (group.get("attributes") or {}).get("name", "")
+        groups_by_name.setdefault(name, []).append(group)
+
+    resolved_groups: list[dict] = []
+    missing_names: list[str] = []
+    for name in requested_names:
+        matches = groups_by_name.get(name, [])
+        if not matches:
+            missing_names.append(name)
+            continue
+        if len(matches) > 1:
+            raise ValueError(f"ambiguous TestFlight beta group name {name!r} in App Store Connect")
+        resolved_groups.append(matches[0])
+    if missing_names:
+        available = sorted(k for k in groups_by_name if k)
+        raise ValueError(
+            f"TestFlight beta group(s) not found in App Store Connect: {', '.join(missing_names)} "
+            f"(available: {', '.join(available) or 'none'})"
+        )
+
+    internal_groups = [g for g in resolved_groups if (g.get("attributes") or {}).get("isInternalGroup")]
+    external_groups = [g for g in resolved_groups if not (g.get("attributes") or {}).get("isInternalGroup")]
+
+    existing_group_ids = build_beta_group_ids(api_base, resolved_build_id, token)
+    external_state = build_external_state(api_base, resolved_build_id, token)
+
+    attached_now: list[str] = []
+    missing_internal = [g["id"] for g in internal_groups if g["id"] not in existing_group_ids]
+    if missing_internal:
+        attach_beta_groups(api_base, resolved_build_id, missing_internal, token)
+        attached_now.extend(missing_internal)
+        existing_group_ids.update(missing_internal)
+
+    review_status = "not_needed_internal_only"
+    overall_status = "distributed"
+    blocking_review_build = None
+    submission_id = ""
+    submission_state = ""
+
+    if external_groups:
+        active_reviews = ios_builds_with_review_states(
+            api_base, app_id, ACTIVE_BETA_REVIEW_STATES, token
+        )
+        current_active = next((b for b in active_reviews if b["id"] == resolved_build_id), None)
+        other_active = next((b for b in active_reviews if b["id"] != resolved_build_id), None)
+
+        approved_same_version = ios_builds_with_review_states(
+            api_base, app_id, ("APPROVED",), token, version=version
+        )
+        version_already_approved = bool(approved_same_version) or (
+            external_state in APPROVED_EXTERNAL_BUILD_STATES
+        )
+        missing_external = [g["id"] for g in external_groups if g["id"] not in existing_group_ids]
+
+        if version_already_approved:
+            if missing_external:
+                attach_beta_groups(api_base, resolved_build_id, missing_external, token)
+                attached_now.extend(missing_external)
+            review_status = "not_needed_version_approved"
+            overall_status = "distributed"
+        elif current_active is not None or external_state in IN_REVIEW_EXTERNAL_BUILD_STATES:
+            if missing_external:
+                attach_beta_groups(api_base, resolved_build_id, missing_external, token)
+                attached_now.extend(missing_external)
+            review_status = "already_in_review"
+            overall_status = "waiting_for_review"
+            submission_state = (current_active or {}).get("review_state", external_state)
+        elif other_active is not None:
+            # App Store Connect allows only one build in Beta App Review at a time.
+            # Defer external group submission cleanly rather than failing the release.
+            review_status = "blocked_by_active_review"
+            overall_status = "deferred_active_review"
+            blocking_review_build = other_active
+        else:
+            if missing_external:
+                attach_beta_groups(api_base, resolved_build_id, missing_external, token)
+                attached_now.extend(missing_external)
+            try:
+                submission = submit_beta_app_review(api_base, resolved_build_id, token)
+            except HTTPError as error:
+                if error.code != 409:
+                    raise
+                # Handle race condition where another build entered review just before POST.
+                rechecked = ios_builds_with_review_states(
+                    api_base, app_id, ACTIVE_BETA_REVIEW_STATES, token
+                )
+                raced_other = next((b for b in rechecked if b["id"] != resolved_build_id), None)
+                if raced_other is None:
+                    raise
+                review_status = "blocked_by_active_review"
+                overall_status = "deferred_active_review"
+                blocking_review_build = raced_other
+            else:
+                sub_data = submission.get("data") or {}
+                submission_id = sub_data.get("id", "")
+                submission_state = (sub_data.get("attributes") or {}).get("betaReviewState", "")
+                review_status = "submitted"
+                overall_status = "waiting_for_review"
+
+    observed_group_ids = build_beta_group_ids(api_base, resolved_build_id, token)
+    expected_attached = [g["id"] for g in internal_groups]
+    if overall_status != "deferred_active_review":
+        expected_attached.extend(g["id"] for g in external_groups)
+    missing_after_write = [gid for gid in expected_attached if gid not in observed_group_ids]
+    if missing_after_write:
+        raise ValueError(
+            f"TestFlight beta group read-back missing group ID(s): {', '.join(missing_after_write)}"
+        )
+
+    receipt = {
+        "status": overall_status,
+        "review_status": review_status,
+        "bundle_id": bundle_id,
+        "version": version,
+        "build_number": build_number,
+        "app_store_connect_build_id": resolved_build_id,
+        "external_build_state": external_state,
+        "requested_beta_groups": [
+            {
+                "id": g["id"],
+                "name": (g.get("attributes") or {}).get("name", ""),
+                "is_internal": bool((g.get("attributes") or {}).get("isInternalGroup")),
+            }
+            for g in resolved_groups
+        ],
+        "attached_beta_group_ids": sorted(observed_group_ids & {g["id"] for g in resolved_groups}),
+        "newly_attached_beta_group_ids": sorted(attached_now),
+    }
+    if submission_id:
+        receipt["beta_app_review_submission_id"] = submission_id
+    if submission_state:
+        receipt["beta_review_state"] = submission_state
+    if blocking_review_build is not None:
+        receipt["blocking_review_build"] = blocking_review_build
+    return receipt
+
+
 def main():
     # Preserve backwards-compatible positional invocation:
     #   ios_profiles.py <app.mobileprovision> <share.mobileprovision> <keyboard.mobileprovision> <live-activity.mobileprovision>
-    if len(sys.argv) == 5 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key", "testflight-notes"}:
+    if len(sys.argv) == 5 and not sys.argv[1].startswith("-") and sys.argv[1] not in {"validate", "fetch", "check-build", "decode-key", "testflight-notes", "testflight-distribute"}:
         print(json.dumps(validate_local_files(sys.argv[1:])))
         return
 
@@ -387,6 +685,17 @@ def main():
     notes.add_argument("--wait-seconds", type=int, default=900)
     notes.add_argument("--receipt", type=Path, required=True)
 
+    dist = sub.add_parser("testflight-distribute")
+    dist.add_argument("--key-id", required=True)
+    dist.add_argument("--issuer-id", required=True)
+    dist.add_argument("--key-path", type=Path, required=True)
+    dist.add_argument("--repo-root", type=Path, default=METADATA.parents[1])
+    dist.add_argument("--api-base", default=ASC_API)
+    dist.add_argument("--wait-seconds", type=int, default=900)
+    dist.add_argument("--beta-groups", default="")
+    dist.add_argument("--build-id", default="")
+    dist.add_argument("--receipt", type=Path, required=True)
+
     args = cli.parse_args()
     if args.command == "validate":
         print(json.dumps(validate_local_files(args.profiles, args.metadata)))
@@ -410,6 +719,22 @@ def main():
         )
         args.receipt.parent.mkdir(parents=True, exist_ok=True)
         args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+    elif args.command == "testflight-distribute":
+        if not 0 <= args.wait_seconds <= 900:
+            cli.error("--wait-seconds must be between 0 and 900")
+        receipt = distribute_testflight_build(
+            args.key_id,
+            args.issuer_id,
+            args.key_path,
+            args.repo_root,
+            args.api_base,
+            args.wait_seconds,
+            args.beta_groups,
+            build_id=args.build_id,
+        )
+        args.receipt.parent.mkdir(parents=True, exist_ok=True)
+        args.receipt.write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+        print(json.dumps(receipt))
 
 
 if __name__ == "__main__":

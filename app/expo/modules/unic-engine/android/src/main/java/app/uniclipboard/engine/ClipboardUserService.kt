@@ -137,15 +137,16 @@ class ClipboardUserService : IClipboardUserService.Stub {
       mimeType.startsWith("image/") && uri != null -> "image"
       uri != null -> "files"
       item.text != null -> "text"
-      else -> return ""
+      else -> "unsupported"
     }
     val content = if (type == "text") item.text?.toString().orEmpty() else uri.toString()
 
     return JSONObject().apply {
       put("type", type)
-      put("content", content)
+      if (type != "unsupported") put("content", content)
       put("html", item.htmlText ?: "")
       put("mimeType", mimeType)
+      put("version", androidClipboardVersion(clip))
       if (uri != null) put("displayName", queryDisplayName(uri))
     }.toString()
   }
@@ -166,8 +167,19 @@ class ClipboardUserService : IClipboardUserService.Stub {
     }
   }
 
-  override fun setPrimaryClipText(text: String): Boolean {
-    return invokeClipboard("setPrimaryClip", ClipData.newPlainText("UniClipboard", text)) != null
+  override fun getPrimaryClipVersion(): String? {
+    // A null IClipboard result can also mean that the OS denied the read.
+    val clip = invokeClipboard("getPrimaryClip") as? ClipData ?: return null
+    return androidClipboardVersion(clip)
+  }
+
+  override fun setPrimaryClipText(text: String, expectedVersion: String?): String? {
+    val clip = ClipData.newPlainText("UniClipboard", text)
+    val writeId = clip.markClipboardWrite()
+    if (expectedVersion != null && getPrimaryClipVersion() != expectedVersion) return CLIPBOARD_WRITE_CONFLICT
+    if (invokeClipboard("setPrimaryClip", clip) == null) return null
+    val current = invokeClipboard("getPrimaryClip") as? ClipData
+    return verifiedClipboardWriteVersion(current, writeId).orEmpty()
   }
 
   override fun resolveBackgroundClipboardRestriction(): Boolean {

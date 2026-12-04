@@ -219,9 +219,12 @@ func (d *viewState) runKeyboardAction(actionID string) {
 		}
 		d.inspector, d.detailOpen = false, false
 	case desktopkeys.Send:
-		d.historySendMenu, d.historyActionsMenu = !d.historySendMenu, false
+		if d.current() != nil {
+			d.dockPickerOpen = !d.dockPickerOpen
+		}
+		d.historySendMenu, d.historyActionsMenu = false, false
 	case desktopkeys.Actions:
-		d.historyActionsMenu, d.historySendMenu = !d.historyActionsMenu, false
+		d.historyActionsMenu, d.historySendMenu = false, false
 	case "history:pin":
 		d.togglePin()
 	case "history:copy-hover":

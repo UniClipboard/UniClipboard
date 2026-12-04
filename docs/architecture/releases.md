@@ -53,6 +53,8 @@ paths:
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
   - .github/workflows/release-ios.yml
+  - .github/workflows/prepare-ios-appstore-notes.yml
+  - .github/workflows/submit-ios-appstore.yml
   - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
   - .github/workflows/release-on-merge.yml
@@ -61,6 +63,7 @@ paths:
   - .github/workflows/check-nix.yml
   - .github/workflows/check-nix-vendor.yml
   - .github/prompts/prepare-release-changelog.codex.md
+  - .github/prompts/ios-appstore-changelog.codex.md
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
@@ -114,9 +117,20 @@ and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
 iOS Markdown files, uploads the IPA, and waits for App Store Connect to process
 that app, version, and build number. A separate job writes and reads back the
 English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
-the two Markdown bodies with section-heading markers removed. Its receipt
-records the App Store Connect build ID and the text digest for each language.
-The App Store Connect key needs permission to edit TestFlight build metadata.
+the two Markdown bodies with section-heading markers removed, then runs
+`tools/release/ios_profiles.py testflight-distribute` when
+`IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
+internal Beta groups directly; for external Beta groups, if the current
+marketing version already has an approved TestFlight Beta build it attaches the
+external groups without creating a new review submission, if another iOS build
+is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers
+external submission cleanly with a `deferred_active_review` receipt and warning
+(respecting App Store Connect's single-active-review limit), and otherwise it
+attaches the external groups and submits the build to Beta App Review. Its
+receipts record the App Store Connect build ID, the text digest for each
+language, and the Beta group / review submission state.
+The App Store Connect key needs permission to edit TestFlight build metadata and
+manage Beta groups / Beta App Review submissions.
 
 After TestFlight processing and notes verification, the `Production` delivery
 job checks the original candidate and first registers the numbered iOS build in
@@ -136,7 +150,20 @@ latest. Delivery receipts record the FlareRelease registration ID and attempts
 as well as the GitHub tag, source commit, channel, and IPA digest.
 Retry failed TestFlight notes or delivery jobs with the original build
 artifact. TestFlight availability, submission for review, and App Store
-publication have their own acceptance states.
+publication have their own acceptance states. For App Store production release
+notes, `.github/workflows/prepare-ios-appstore-notes.yml` runs
+`tools/release/ios_appstore_changelog.py` and Codex
+(`.github/prompts/ios-appstore-changelog.codex.md`) to synthesize all per-build
+changelogs and commits since the previous iOS marketing version into plain-text
+`release/changelogs/ios/v<version>.md` and `v<version>.zh.md` files (validated
+against App Store Connect's plain-text and 4,000-character rules) and opens a
+review PR on `ios-appstore/v<version>`. Once merged,
+`.github/workflows/submit-ios-appstore.yml` runs
+`tools/release/ios_appstore_submit.py` to create or reuse the iOS
+`appStoreVersions` record, attach the target TestFlight build, upload and
+read-back-verify the localized `en-US` and `zh-Hans` What's New text, and
+optionally submit the version through the App Store Connect Review Submissions
+API (`submit_for_review=true`, supporting `MANUAL` or `AFTER_APPROVAL`).
 
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
@@ -226,7 +253,7 @@ The joint release summary records both publication results and both dispatch res
 
 Alpha runs prepare definitions and build preview packages. COPR submits to its separate Alpha project. Stable runs can publish or submit after rechecking the current Stable selection and native acceptance. Each workflow can be retried independently against the same joint run. Registry review and public package availability have separate outcomes.
 
-The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project-owned AUR source package, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
+The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop Extras, Chocolatey, WinGet, the project AUR packages, the signed x86_64 pacman repository, COPR and the Snap Store. Nix and Flatpak publish versioned first-party assets through GitHub Releases. See the [delivery runbook](../exec/0018-desktop-release-runbook.md#package-manager-distribution) for credentials, retry inputs and first-party installation.
 
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
@@ -268,8 +295,9 @@ It copies accepted CLI/service files unchanged. It rejects moving source, change
 `--development` permits a dirty construction candidate and records that state; it does not establish a release or a separate installation identity.
 Use isolated homes for all construction candidates. Version-`dev` executables use the separate development identity and default data directory.
 
-Windows packaging links `unic`, `unicd`, and `unic-desktop` with `-s -w` on amd64 and arm64.
-These flags omit the COFF symbol table and DWARF data from the distributed executables.
+Versioned CLI candidates and Desktop stages link `unic`, `unicd`, and `unic-desktop` with `-s -w` on Linux, macOS, and Windows.
+The linker omits symbol and DWARF debug data before packaging hashes or signs the executables.
+Desktop copies the CLI and service executables byte for byte from its locked CLI candidate, so their size follows that candidate.
 
 Desktop packaging uses the platform assets in `app/desktop/internal/appicons`. macOS declares the multi-resolution ICNS through `CFBundleIconFile`. Windows executables embed the multi-resolution ICO and PE `VERSIONINFO` metadata (`Unic` description/product name and numeric version from `release/products.toml`) through architecture-specific `.syso` resources, and the NSIS installer uses the same ICO. Linux native packages and the source AUR recipe install scalable SVG and 48- and 512-pixel PNG icons under the hicolor theme. AppImage carries the 512-pixel PNG at its root. The stage manifest digests each staged icon. See the [asset guide](../../app/desktop/internal/appicons/README.md) for regeneration.
 
@@ -279,6 +307,7 @@ Every Desktop stage also retains the root AGPL license and `licenses/BOARDUI-MIT
 
 The format constructor supplies DEB, RPM, pacman packages, NSIS setup EXE, portable ZIP, macOS DMG/application archive and AppImage/update archive entrypoints.
 macOS DMG construction (`tools/package/macos_dmg.py`) emits a `ULFO` (LZFSE) disk image with `UniClipboard.app` copied via `ditto`, an `Applications` symlink, a volume icon (`app/desktop/internal/appicons/icon.icns`), the checked-in text-free BoardUI Retina background (`packaging/macos/dmg-background.tiff`, regenerated via `tools/package/macos-dmg-assets.py`), and a programmatically generated `.DS_Store` without Finder GUI/AppleScript automation.
+If `hdiutil create` reports `Resource busy`, the packager retries up to twice with a fresh temporary image path. Other creation errors fail immediately.
 The writable staging image is hidden from Finder browsing. The constructor detaches it by the device identifier returned at attachment and reports the native error if detachment fails.
 Only tested construction/lifecycle states count as acceptance; see the [package delivery receipt](../exec/0018-v2-package-channel-receipt.md).
 Linux uses the pinned mygo GTK3 native-view path and a tray indicator library. These recipes do not inherit v1's GTK4/Wails/WebKitGTK dependency set.
@@ -296,7 +325,7 @@ macOS bundles retain `app.uniclipboard.desktop`. The Windows installer retains t
 Actual v1 installer replacement and GUI behavior of a formally installed package remain unverified. Source-built Windows ARM64 native role/lifecycle acceptance is recorded separately in the [process receipt](../exec/desktop-process-lifecycle.md).
 
 `tools/package/channels.py` renders twelve channel definitions from exact local artifact hashes. Mixed builds, missing inputs, unsafe filenames and modified files fail.
-The self-managed Tap retains both CLI Formula and Desktop Cask roles. AUR includes a source `-git` recipe and a generated binary recipe; their provenance remains distinct.
+The self-managed Tap retains both CLI Formula and Desktop Cask roles. The AUR workflow builds `uniclipboard-git` from source and repackages a verified Desktop Debian artifact as `uniclipboard-official-bin`. The binary recipe pins the x86_64 and aarch64 artifacts by SHA-256. The workflow builds the x86_64 package and generates its `.SRCINFO` before any push. Binary publication requires an explicit `publish_binary` dispatch input, a current verified Stable release, and AUR write access.
 The renderer records definition hashes and pending publication states. Separate channel workflows consume its output and own submission, signing and publication.
 `tools/package/pacman.py` requires an exact package lifecycle receipt, clean production provenance and an explicit signing key environment before repository signing.
 The lifecycle attachment entrypoint verifies the package digest and required observations before updating acceptance metadata.
@@ -442,7 +471,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-// Hard resource limits defined by decision 0045.
+// Hard resource limits defined by decision 0047.
 const (
 	DefaultMaxQueueLen       = 1024
 	DefaultMaxEventMetaBytes = 2048

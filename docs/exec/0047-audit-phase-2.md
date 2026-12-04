@@ -1,4 +1,4 @@
-# 0045 Phase 2 acceptance
+# 0047 Phase 2 acceptance
 
 This receipt covers local audit evidence and management. See the
 [pipeline architecture](../architecture/pipeline.md#local-audit-log) and the

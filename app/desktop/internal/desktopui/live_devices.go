@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
@@ -18,33 +19,58 @@ func (d *viewState) approveLive(id string, accept bool) {
 	if !ok {
 		return
 	}
-	client := d.live.client
+	l := d.live
+	client := l.client
+	if !accept {
+		d.mutateWithinOnSuccess(func(ctx context.Context) error {
+			return client.Reject(ctx, id)
+		}, "请求已处理", 15*time.Second, func() {
+			d.removeLivePending(id)
+		})
+		return
+	}
 	// Preserve the exact displayed approval snapshot across the asynchronous call.
 	approval := api.Approval{Fingerprint: p.Fingerprint, Revision: p.Revision, Bindings: append([]api.BindingApproval{}, p.Bindings...)}
-	d.mutate(func(ctx context.Context) error {
-		if !accept {
-			return client.Reject(ctx, id)
-		}
-		peer, err := client.Approve(ctx, id, approval)
-		if err == nil {
-			// The approved device ends the pairing task.
-			select {
-			case d.live.results <- func() {
-				if d.deviceTask == "invite" || d.deviceTask == "wait" {
-					d.deviceTask = ""
-					d.deviceTaskForID = ""
-					d.live.join = nil
-					d.clearPairingQR()
-					d.deviceList.Value, d.deviceDetailOpen = peer.ID, false
-				}
-			}:
-				d.live.wake()
-			case <-ctx.Done():
-				return ctx.Err()
-			}
-		}
+	var peer api.PeerStatus
+	d.mutateWithinOnSuccess(func(ctx context.Context) error {
+		var err error
+		peer, err = client.Approve(ctx, id, approval)
 		return err
-	}, "请求已处理")
+	}, "请求已处理", 15*time.Second, func() {
+		if peer.ID == "" {
+			return
+		}
+		if l.peers == nil {
+			l.peers = map[string]api.PeerStatus{}
+		}
+		l.peers[peer.ID] = peer
+		implByID := make(map[string]string, len(d.syncChannels))
+		for _, ch := range d.syncChannels {
+			implByID[ch.id] = ch.implementationID
+		}
+		projected := projectLivePeer(peer, implByID)
+		if existing := d.deviceByID(peer.ID); existing != nil {
+			*existing = projected
+		} else {
+			d.devices = append(d.devices, projected)
+		}
+		d.removeLivePending(id)
+		if d.deviceTask == "invite" || d.deviceTask == "wait" {
+			d.deviceTask, d.deviceTaskForID = "", ""
+			l.join = nil
+			d.clearPairingQR()
+			if d.page == "devices" {
+				d.selectDeviceDetail(peer.ID)
+			}
+		} else if d.page == "devices" && (d.deviceList.Value == pendingQueue || d.deviceList.Value == "pending:"+id) {
+			d.selectDeviceDetail(peer.ID)
+		}
+	})
+}
+
+func (d *viewState) removeLivePending(id string) {
+	delete(d.live.pending, id)
+	d.pending = slices.DeleteFunc(d.pending, func(p pendingDevice) bool { return p.id == id })
 }
 
 // rejectLivePendingPaths removes only pending bindings on an already-trusted device,
@@ -75,14 +101,21 @@ func (d *viewState) rejectLivePendingPaths(id string) {
 		return
 	}
 	client := d.live.client
-	d.mutate(func(ctx context.Context) error {
+	d.mutateWithinOnSuccess(func(ctx context.Context) error {
 		for _, t := range targets {
 			if err := client.RemoveBinding(ctx, t.id, t.rev); err != nil {
 				return err
 			}
 		}
 		return nil
-	}, "已拒绝新增路径请求")
+	}, "已拒绝新增路径请求", 15*time.Second, func() {
+		d.removeLivePending(id)
+		if dev := d.deviceByID(id); dev != nil {
+			dev.bindings = slices.DeleteFunc(dev.bindings, func(b deviceBinding) bool {
+				return b.state == "pending" && slices.ContainsFunc(targets, func(t target) bool { return t.id == b.id })
+			})
+		}
+	})
 }
 
 func (d *viewState) findDeviceBinding(bindingID string) (*device, *deviceBinding) {

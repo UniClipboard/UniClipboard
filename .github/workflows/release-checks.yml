@@ -10,21 +10,29 @@ name: Release checks
       - 'tools/release/android_release.py'
       - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
+      - 'tools/release/ios_appstore_changelog.py'
+      - 'tools/release/ios_appstore_submit.py'
       - 'tools/release/ios_release.py'
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/ios_testflight_notes.py'
+      - 'e2e/release/ios_testflight_distribute_test.py'
+      - 'e2e/release/ios_appstore_changelog_test.py'
+      - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/prepare-ios-appstore-notes.yml'
+      - '.github/workflows/submit-ios-appstore.yml'
       - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
+      - '.github/prompts/ios-appstore-changelog.codex.md'
       - '.github/release-notes/android.md.tmpl'
   push:
     branches: [main]
@@ -36,21 +44,29 @@ name: Release checks
       - 'tools/release/android_release.py'
       - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
+      - 'tools/release/ios_appstore_changelog.py'
+      - 'tools/release/ios_appstore_submit.py'
       - 'tools/release/ios_release.py'
       - 'tools/release/requirements.txt'
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
       - 'e2e/release/ios_testflight_notes.py'
+      - 'e2e/release/ios_testflight_distribute_test.py'
+      - 'e2e/release/ios_appstore_changelog_test.py'
+      - 'e2e/release/ios_appstore_submit_test.py'
       - 'e2e/release/ios_flarerelease_test.py'
       - 'e2e/release/gitcode_mirror_test.py'
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
       - '.github/workflows/release-ios.yml'
+      - '.github/workflows/prepare-ios-appstore-notes.yml'
+      - '.github/workflows/submit-ios-appstore.yml'
       - '.github/workflows/mirror-gitcode.yml'
       - '.github/workflows/release-checks.yml'
       - '.github/prompts/prepare-release-changelog.codex.md'
+      - '.github/prompts/ios-appstore-changelog.codex.md'
       - '.github/release-notes/android.md.tmpl'
   workflow_dispatch:
 
@@ -87,6 +103,12 @@ jobs:
           python3 e2e/release/mobile_delivery_test.py --output "$RUNNER_TEMP/mobile-delivery-e2e"
       - name: Test TestFlight notes delivery
         run: python3 e2e/release/ios_testflight_notes.py --receipt "$RUNNER_TEMP/ios-testflight-notes-e2e.json"
+      - name: Test TestFlight Beta distribution and review rules
+        run: python3 -m unittest e2e/release/ios_testflight_distribute_test.py
+      - name: Test iOS App Store changelog rollup tooling
+        run: python3 -m unittest e2e/release/ios_appstore_changelog_test.py
+      - name: Test iOS App Store version staging and submission
+        run: python3 -m unittest e2e/release/ios_appstore_submit_test.py
       - name: Test iOS FlareRelease registration
         run: python3 -m unittest e2e/release/ios_flarerelease_test.py
       - uses: actions/upload-artifact@v4

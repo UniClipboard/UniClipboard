@@ -79,7 +79,7 @@ func (op writeOp) associatedTraceID() string {
 	}
 }
 
-// Config configures a local audit Recorder. Zero values use 0045 defaults.
+// Config configures a local audit Recorder. Zero values use 0047 defaults.
 type Config struct {
 	// DataDir contains the audit catalogue and data segments.
 	DataDir string

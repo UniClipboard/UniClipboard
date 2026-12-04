@@ -708,124 +708,8 @@ func listRowExcerpt(v entry, title string) string {
 	}
 }
 
-func (d *viewState) historyCommands(c *ui.Context, k desktopkit.Kit, tm desktopkit.ToolbarMetrics) {
+func (d *viewState) historyCommands(c *ui.Context, k desktopkit.Kit, _ desktopkit.ToolbarMetrics) {
 	d.toolbarTransferStatus(c, k)
-	v := d.current()
-	var actions []desktopkit.MenuEntry
-	if d.live != nil && v != nil {
-		actions = d.historyActionsFor(v.id, plugin.ActionPlacementHistoryToolbar, "")
-	}
-	if !tm.UltraNarrow {
-		_, command := k.ToolbarIconMenu(c.Key("send"), desktopkit.ToolbarIconMenuProps{
-			Label:     d.tr("发送到设备"),
-			Open:      &d.historySendMenu,
-			Icon:      desktopkit.IconSend,
-			Disabled:  v == nil,
-			ItemsFunc: d.sendMenuItems,
-		})
-		if command != "" {
-			d.sendTo(command)
-		}
-		if k.ToolbarIconButton(c.Key("pin"), desktopkit.ToolbarIconButtonProps{
-			Icon:        desktopkit.IconPin,
-			Label:       d.tr("切换收藏"),
-			Active:      v != nil && v.pinned,
-			ActiveColor: k.Color("status-orange-text"),
-			Disabled:    v == nil || d.live != nil && d.live.showBusy(),
-		}).Clicked() {
-			d.togglePin()
-		}
-		if len(actions) > 0 {
-			if d.live.busy {
-				d.historyActionsMenu = false
-			}
-			_, key := k.ToolbarIconMenu(c.Key("history-actions"), desktopkit.ToolbarIconMenuProps{
-				Label:    d.tr("动作"),
-				Open:     &d.historyActionsMenu,
-				Icon:     desktopkit.IconEdit,
-				Disabled: d.live.showBusy(),
-				Items:    actions,
-			})
-			if key != "" && !d.live.busy {
-				d.runHistoryAction(v.id, key)
-			}
-		} else {
-			d.historyActionsMenu = false
-		}
-	} else {
-		d.historySendMenu = false
-		d.historyActionsMenu = false
-	}
-
-	moreItems := make([]desktopkit.MenuEntry, 0, 8)
-	if tm.UltraNarrow {
-		rawSend := d.sendMenuItems()
-		sendChildren := make([]desktopkit.MenuEntry, len(rawSend))
-		for i, it := range rawSend {
-			if !it.Separator {
-				it.ID = "overflow:send:" + it.ID
-			}
-			sendChildren[i] = it
-		}
-		sendDisabled := v == nil || len(sendChildren) == 0 || sendChildren[0].Disabled
-		moreItems = append(moreItems, desktopkit.MenuEntry{
-			ID: "overflow:send", Label: d.tr("发送到设备"), Icon: desktopkit.IconSend, Disabled: sendDisabled, Children: sendChildren,
-		})
-		pinLabel := d.tr("收藏")
-		if v != nil && v.pinned {
-			pinLabel = d.tr("取消收藏")
-		}
-		moreItems = append(moreItems, desktopkit.MenuEntry{
-			ID: "overflow:pin", Label: pinLabel, Icon: desktopkit.IconPin, Disabled: v == nil || d.live != nil && d.live.showBusy(),
-		})
-		if len(actions) > 0 {
-			actionChildren := make([]desktopkit.MenuEntry, len(actions))
-			for i, it := range actions {
-				if !it.Separator {
-					it.ID = "overflow:action:" + it.ID
-				}
-				actionChildren[i] = it
-			}
-			moreItems = append(moreItems, desktopkit.MenuEntry{
-				ID: "overflow:actions", Label: d.tr("动作"), Icon: desktopkit.IconEdit, Disabled: d.live.showBusy(), Children: actionChildren,
-			})
-		}
-		moreItems = append(moreItems, desktopkit.MenuSeparator("overflow-sep"))
-	}
-	moreItems = append(moreItems,
-		desktopkit.MenuEntry{ID: "tags", Label: d.tr("管理标签"), Icon: desktopkit.IconTag},
-		desktopkit.MenuEntry{ID: "delete", Label: d.tr("删除"), Icon: desktopkit.IconDelete, Destructive: true, Disabled: v == nil},
-		desktopkit.MenuSeparator("sep"),
-		desktopkit.MenuEntry{ID: "quick-panel", Label: d.tr("查看快捷面板")},
-	)
-
-	_, command := k.ToolbarIconMenu(c.Key("more"), desktopkit.ToolbarIconMenuProps{
-		Label: d.tr("更多操作"),
-		Icon:  desktopkit.IconMore,
-		Items: moreItems,
-	})
-	switch {
-	case command == "overflow:pin":
-		d.togglePin()
-	case strings.HasPrefix(command, "overflow:send:"):
-		d.sendTo(strings.TrimPrefix(command, "overflow:send:"))
-	case strings.HasPrefix(command, "overflow:action:"):
-		if v != nil && d.live != nil && !d.live.busy {
-			d.runHistoryAction(v.id, strings.TrimPrefix(command, "overflow:action:"))
-		}
-	case command == "tags":
-		d.tagsOpen = true
-	case command == "delete":
-		if v != nil {
-			d.requestDelete(d.list.Selection())
-		}
-	case command == "quick-panel":
-		if d.openQuickPanel != nil {
-			d.openQuickPanel()
-		} else {
-			d.page = command
-		}
-	}
 }
 
 func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) {
@@ -1100,8 +984,49 @@ func (d *viewState) actionPluginLabel(pluginID string) string {
 	return pluginID
 }
 
-func (d *viewState) historyActionsFor(id, placement, idPrefix string) []desktopkit.MenuEntry {
-	if d.live == nil {
+func actionIconName(icon string) desktopkit.IconName {
+	switch icon {
+	case "chat":
+		return desktopkit.IconChat
+	case "code":
+		return desktopkit.IconCode
+	case "devices":
+		return desktopkit.IconDevices
+	case "download":
+		return desktopkit.IconDownload
+	case "edit":
+		return desktopkit.IconEdit
+	case "file":
+		return desktopkit.IconFile
+	case "filter":
+		return desktopkit.IconFilter
+	case "folder":
+		return desktopkit.IconFolder
+	case "globe":
+		return desktopkit.IconGlobe
+	case "image":
+		return desktopkit.IconImage
+	case "link":
+		return desktopkit.IconLink
+	case "lock":
+		return desktopkit.IconLock
+	case "package":
+		return desktopkit.IconPackage
+	case "send":
+		return desktopkit.IconSend
+	case "shield":
+		return desktopkit.IconShield
+	case "tag":
+		return desktopkit.IconTag
+	case "text":
+		return desktopkit.IconText
+	default:
+		return ""
+	}
+}
+
+func (d *viewState) historyActionsFor(id, idPrefix string, placements ...string) []desktopkit.MenuEntry {
+	if d.live == nil || len(placements) == 0 {
 		return nil
 	}
 	item, ok := d.live.items[id]
@@ -1109,15 +1034,29 @@ func (d *viewState) historyActionsFor(id, placement, idPrefix string) []desktopk
 		return nil
 	}
 	var actions []desktopkit.MenuEntry
+	seen := make(map[string]bool)
 	for _, action := range d.live.actions {
-		if slices.Contains(action.Accepts, item.Kind) && slices.Contains(action.Placements, placement) {
-			actions = append(actions, desktopkit.MenuEntry{
-				ID:       idPrefix + action.Key,
-				Label:    d.tr(action.Title),
-				Subtitle: d.actionPluginLabel(action.PluginID),
-				Disabled: d.live.showBusy(),
-			})
+		if seen[action.Key] || !slices.Contains(action.Accepts, item.Kind) {
+			continue
 		}
+		matched := false
+		for _, p := range placements {
+			if slices.Contains(action.Placements, p) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			continue
+		}
+		seen[action.Key] = true
+		actions = append(actions, desktopkit.MenuEntry{
+			ID:       idPrefix + action.Key,
+			Label:    d.tr(action.Title),
+			Subtitle: d.actionPluginLabel(action.PluginID),
+			Icon:     actionIconName(action.Icon),
+			Disabled: d.live.showBusy(),
+		})
 	}
 	return actions
 }
@@ -1142,7 +1081,10 @@ func (d *viewState) historyItemMenu(ids []string) []desktopkit.MenuEntry {
 		{ID: "send", Label: d.tr("发送到"), Icon: desktopkit.IconSend, Disabled: sendDisabled, Children: sendChildren},
 	}
 	if len(ids) == 1 {
-		if actionChildren := d.historyActionsFor(ids[0], plugin.ActionPlacementHistoryItemMenu, "action:"); len(actionChildren) > 0 {
+		if directActions := d.historyActionsFor(ids[0], "action:", plugin.ActionPlacementHistoryContextMenu); len(directActions) > 0 {
+			entries = append(entries, directActions...)
+		}
+		if actionChildren := d.historyActionsFor(ids[0], "action:", plugin.ActionPlacementHistoryItemMenu); len(actionChildren) > 0 {
 			entries = append(entries, desktopkit.MenuEntry{
 				ID:       "actions",
 				Label:    d.tr("动作"),
@@ -1804,7 +1746,7 @@ func (d *viewState) renderDetailActionDock(c *ui.Context, k desktopkit.Kit, v *e
 
 	moreItems := make([]desktopkit.MenuEntry, 0, 6)
 	if d.live != nil {
-		if acts := d.historyActionsFor(v.id, plugin.ActionPlacementHistoryToolbar, "action:"); len(acts) > 0 {
+		if acts := d.historyActionsFor(v.id, "action:", plugin.ActionPlacementHistoryActionBarMore, plugin.ActionPlacementHistoryToolbar); len(acts) > 0 {
 			moreItems = append(moreItems, acts...)
 			moreItems = append(moreItems, desktopkit.MenuSeparator("dock-act-sep"))
 		}

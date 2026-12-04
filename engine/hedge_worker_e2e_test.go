@@ -121,6 +121,8 @@ type workerWire struct {
 	ExpiresMs                                                                               int64
 	Cancellation                                                                            workerCancellation
 	PNGProgress                                                                             []workerProgressSample
+	MailboxScans                                                                            int
+	Continuation                                                                            phase2WorkerHTTP
 }
 
 type workerTransport struct{ base *http.Transport }
@@ -132,6 +134,9 @@ func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	p := phaseActive.Load()
 	if p == nil {
 		return c.base.RoundTrip(req)
+	}
+	if strings.HasPrefix(p.scenario, "phase2_") {
+		return c.observeContinuation(p, req)
 	}
 	isReserved := req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/reserved-transfers")
 	isLegacy := req.Method == http.MethodPost && strings.HasSuffix(req.URL.Path, "/transfers")
@@ -197,6 +202,9 @@ func (c workerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		p.worker.RegisterStatus = resp.StatusCode
 	case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/transfers"):
 		p.worker.ListStatus = resp.StatusCode
+		if resp.StatusCode == http.StatusOK {
+			p.worker.MailboxScans++
+		}
 	case req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, "/events"):
 		p.worker.EventStatus = resp.StatusCode
 	}

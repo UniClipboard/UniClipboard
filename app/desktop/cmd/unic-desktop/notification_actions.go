@@ -26,7 +26,7 @@ func bindDesktopNotifications(screen *desktopui.Desktop, dir string) {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		err := desktopprocess.Call(ctx, dir, desktopprocess.Tray, "test-notification", nil, nil)
+		err := desktopprocess.Call(ctx, dir, desktopprocess.Helper, "test-notification", nil, nil)
 		if errors.Is(err, desktopprocess.ErrUnavailable) {
 			return errors.ErrUnsupported
 		}

@@ -48,6 +48,12 @@ Desktop settings; the CLI service only persists them.
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Also supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or an empty string |
 | `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
+| `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
+| `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
+| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while the pill is visible; `""` disables keyboard trigger |
+| `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
+| `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open actions: web links, reveal received files/folders, open safe files |
+| `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |
 
 `tag_colors` and `tag_sidebar` are managed automatically by the desktop app (keyed by tag name hash without storing tag names) and generally do not need manual editing.
 
@@ -92,7 +98,7 @@ Zero-knowledge end-to-end encrypted temporary HTTP relay settings (completely se
 
 | Key | Default | Description |
 |---|---|---|
-| `enabled` | `false` | Whether to use zero-wait temporary relay when a peer is offline over P2P; enabled automatically after `unic cloud login` (only when saved TOML `url` is empty and `--no-relay` is not passed; does not toggle `sync.enabled`) or when configured for self-hosting |
+| `enabled` | `false` | Whether to enable zero-knowledge temporary relay for zero-wait offline delivery and mid-transfer P2P-to-Relay continuation when online P2P disconnects, stalls, or sustains low speed; enabled automatically after `unic cloud login` (only when saved TOML `url` is empty and `--no-relay` is not passed; does not toggle `sync.enabled`) or when configured for self-hosting |
 | `url` | `""` (empty) | Empty uses `$UNIC_RELAY_URL` on `unicd` if set, otherwise official hosted mode (`https://relay.uniclipboard.app` or a strict `https://` Cloud-advertised origin kept in memory). Explicit self-hosted URLs (`NormalizeRelayOrigin`) accept canonical `https://` or `http://` and may target a private network (loopback HTTP for local testing; HTTPS recommended publicly). Changing `url` via `PUT /v1/config` (`unic config set`, Desktop UI, or `unic config apply`) drops an omitted previous `access_key`, whereas an `apply` file containing an `access_key` line supplies it explicitly and direct on-disk `config.toml` edits trigger `Reload()` verbatim (clear or replace `access_key` in the same save). `UNIC_RELAY_ACCESS_KEY` env fallback stays independent; `UNIC_CLOUD_URL` has no TOML key |
 | `access_key` | `$UNIC_RELAY_ACCESS_KEY`, empty by default | Write-only manual scoped Cloud API key (`uc_ak_...`, with `relay` scope) or self-hosted `X-Unic-Relay-Key`; never stores Cloud-managed `uc_dc_...` device credentials (which stay in `cloud-session.json`), hidden in official UI when `url` is empty, incompatible with legacy unscoped keys, and never echoed or logged |
 | `max_bytes` | `"25MB"` | Maximum payload size per relay transfer; cannot exceed `limits.max_total_bytes` (max 4 GiB) |
@@ -139,6 +145,7 @@ Per-plugin instance settings:
 | `on_error` | Overrides global `on_error`; applies only to processor plugins |
 | `config` | Plugin-specific settings table; stored here and preserved across installs/upgrades; requires restart |
 | `implementation` | Plugin program for an external sync backend instance |
+| `cue_allow_local_copy` | Overrides `desktop.cue.allow_local_copy` for this plugin instance |
 
 Built-in plugin settings:
 

@@ -73,17 +73,13 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	tt.Frame()
 	baselineImg := cloneRGBA(tt.Image())
 
-	actionsBtnBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
+	moreBtnBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
 	if !ok {
-		t.Fatal("expected 动作 toolbar button before copy")
+		t.Fatal("expected 更多动作 dock button before copy")
 	}
 	searchBefore, ok := tt.AccessByRole(ui.RoleSearch, "")
 	if !ok {
 		t.Fatal("expected search field before copy")
-	}
-	pinBtnBefore, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
-	if !ok {
-		t.Fatal("expected 切换收藏 toolbar button before copy")
 	}
 	addTagBefore, ok := tt.AccessByRole(ui.RoleButton, "添加标签")
 	if !ok {
@@ -112,20 +108,16 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if tt.HasText("正在处理…") {
 		t.Fatal("fast copy flashed 正在处理… status pill")
 	}
-	actionsBtnFast, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
+	moreBtnFast, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
 	if !ok {
-		t.Fatal("动作 toolbar button unmounted during fast copy")
+		t.Fatal("更多动作 dock button unmounted during fast copy")
 	}
-	if actionsBtnFast.Bounds != actionsBtnBefore.Bounds {
-		t.Fatalf("动作 button moved during fast copy: before=%+v after=%+v", actionsBtnBefore.Bounds, actionsBtnFast.Bounds)
+	if moreBtnFast.Bounds != moreBtnBefore.Bounds {
+		t.Fatalf("更多动作 button moved during fast copy: before=%+v after=%+v", moreBtnBefore.Bounds, moreBtnFast.Bounds)
 	}
 	searchFast, ok := tt.AccessByRole(ui.RoleSearch, "")
 	if !ok || searchFast.Bounds != searchBefore.Bounds {
 		t.Fatalf("search field moved during fast copy: ok=%v before=%+v after=%+v", ok, searchBefore.Bounds, searchFast.Bounds)
-	}
-	pinBtnFast, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
-	if !ok || pinBtnFast.Bounds != pinBtnBefore.Bounds {
-		t.Fatalf("切换收藏 button moved during fast copy: ok=%v before=%+v after=%+v", ok, pinBtnBefore.Bounds, pinBtnFast.Bounds)
 	}
 	addTagFast, ok := tt.AccessByRole(ui.RoleButton, "添加标签")
 	if !ok || addTagFast.Bounds != addTagBefore.Bounds {
@@ -156,23 +148,19 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if !live.showBusy() {
 		t.Fatal("expected live.showBusy() after delay threshold")
 	}
-	actionsBtnSlow, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
+	moreBtnSlow, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
 	if !ok {
-		t.Fatal("动作 toolbar button unmounted during slow mutation")
+		t.Fatal("更多动作 dock button unmounted during slow mutation")
 	}
-	if actionsBtnSlow.Bounds != actionsBtnBefore.Bounds {
-		t.Fatalf("动作 button shifted during slow mutation: before=%+v after=%+v", actionsBtnBefore.Bounds, actionsBtnSlow.Bounds)
+	if moreBtnSlow.Bounds != moreBtnBefore.Bounds {
+		t.Fatalf("更多动作 button shifted during slow mutation: before=%+v after=%+v", moreBtnBefore.Bounds, moreBtnSlow.Bounds)
 	}
 	searchSlow, ok := tt.AccessByRole(ui.RoleSearch, "")
 	if !ok || searchSlow.Bounds != searchBefore.Bounds {
 		t.Fatalf("search field shifted during slow mutation: ok=%v before=%+v after=%+v", ok, searchBefore.Bounds, searchSlow.Bounds)
 	}
-	if !actionsBtnSlow.Disabled {
-		t.Fatal("expected 动作 button to be disabled during slow mutation")
-	}
-	pinBtnSlow, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
-	if !ok || pinBtnSlow.Bounds != pinBtnBefore.Bounds || !pinBtnSlow.Disabled {
-		t.Fatalf("切换收藏 button shifted or not disabled during slow mutation: ok=%v bounds=%+v disabled=%v", ok, pinBtnSlow.Bounds, pinBtnSlow.Disabled)
+	if !moreBtnSlow.Disabled {
+		t.Fatal("expected 更多动作 button to be disabled during slow mutation")
 	}
 	addTagSlow, ok := tt.AccessByRole(ui.RoleButton, "添加标签")
 	if !ok || addTagSlow.Bounds != addTagBefore.Bounds || !addTagSlow.Disabled {
@@ -190,8 +178,8 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if tt.HasText("正在处理…") {
 		t.Fatal("expected busy status to clear after completion")
 	}
-	if actionsBtnAfter, ok := tt.AccessByRole(ui.RoleMenuButton, "动作"); !ok || actionsBtnAfter.Disabled {
-		t.Fatalf("expected 动作 button to re-enable after completion: ok=%v disabled=%v", ok, actionsBtnAfter.Disabled)
+	if moreBtnAfter, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作"); !ok || moreBtnAfter.Disabled {
+		t.Fatalf("expected 更多动作 button to re-enable after completion: ok=%v disabled=%v", ok, moreBtnAfter.Disabled)
 	}
 }
 
@@ -371,17 +359,13 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 			len(live.actions) == 1
 	})
 
-	actionsBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
+	moreBefore, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作")
 	if !ok {
-		t.Fatal("expected 动作 button before favorite")
+		t.Fatal("expected 更多动作 button before favorite")
 	}
 	searchBefore, ok := tt.AccessByRole(ui.RoleSearch, "")
 	if !ok {
 		t.Fatal("expected search field before favorite")
-	}
-	pinBefore, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
-	if !ok {
-		t.Fatal("expected 切换收藏 button before favorite")
 	}
 	addTagBefore, ok := tt.AccessByRole(ui.RoleButton, "添加标签")
 	if !ok {
@@ -404,14 +388,11 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 		if d.current() == nil || d.current().text != "https://github.com/UniClipboard/UniClipboard/releases" {
 			t.Fatalf("%s: text detail was wiped during favorite: %+v", stage, d.current())
 		}
-		if a, ok := tt.AccessByRole(ui.RoleMenuButton, "动作"); !ok || a.Bounds != actionsBefore.Bounds {
-			t.Fatalf("%s: 动作 button shifted or unmounted: ok=%v before=%+v got=%+v", stage, ok, actionsBefore.Bounds, a.Bounds)
+		if a, ok := tt.AccessByRole(ui.RoleMenuButton, "更多动作"); !ok || a.Bounds != moreBefore.Bounds {
+			t.Fatalf("%s: 更多动作 button shifted or unmounted: ok=%v before=%+v got=%+v", stage, ok, moreBefore.Bounds, a.Bounds)
 		}
 		if s, ok := tt.AccessByRole(ui.RoleSearch, ""); !ok || s.Bounds != searchBefore.Bounds {
 			t.Fatalf("%s: search field shifted: ok=%v before=%+v got=%+v", stage, ok, searchBefore.Bounds, s.Bounds)
-		}
-		if p, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); !ok || p.Bounds != pinBefore.Bounds {
-			t.Fatalf("%s: 切换收藏 button shifted: ok=%v before=%+v got=%+v", stage, ok, pinBefore.Bounds, p.Bounds)
 		}
 		if r, ok := tt.AccessByRole(ui.RoleButton, "移除 #custom-tag"); !ok || r.Bounds != removeTagBefore.Bounds {
 			t.Fatalf("%s: custom tag remove button shifted: ok=%v before=%+v got=%+v", stage, ok, removeTagBefore.Bounds, r.Bounds)

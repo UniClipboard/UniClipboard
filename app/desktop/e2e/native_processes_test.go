@@ -138,7 +138,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			if len(args) != 0 {
 				return errors.New("role-open-panel takes no arguments")
 			}
-			if _, err := s.roleCommand("tray", "open-quick-panel"); err != nil {
+			if _, err := s.roleCommand("helper", "open-quick-panel"); err != nil {
 				return err
 			}
 			if err := s.selectNativeRole("quick-panel"); err != nil {
@@ -328,7 +328,7 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			if !ok {
 				return errors.New("GUI baseline identity is missing")
 			}
-			if _, err := s.roleCommand("tray", "open-gui"); err != nil {
+			if _, err := s.roleCommand("helper", "open-gui"); err != nil {
 				return err
 			}
 			if err := s.selectNativeRole("gui"); err != nil {
@@ -502,8 +502,8 @@ func nativeProcessCommands() map[string]func(*desktopScenario, []string) error {
 			if len(args) != 0 {
 				return errors.New("standalone-panel-only-check takes no arguments")
 			}
-			if _, err := s.roleCommand("tray", "probe"); err == nil {
-				return errors.New("tray role unexpectedly running in standalone panel scenario")
+			if _, err := s.roleCommand("helper", "probe"); err == nil {
+				return errors.New("helper role unexpectedly running in standalone panel scenario")
 			}
 			if _, err := s.roleCommand("gui", "probe"); err == nil {
 				return errors.New("gui role unexpectedly running in standalone panel scenario")
@@ -563,16 +563,16 @@ func (s *desktopScenario) selectNativeRole(role string) error {
 }
 
 func (s *desktopScenario) checkNativeBackground() error {
-	raw, err := s.roleCommand("tray", "probe")
+	raw, err := s.roleCommand("helper", "probe")
 	if err != nil {
 		return err
 	}
-	var tray desktopRoleIdentity
-	if err = json.Unmarshal(raw, &tray); err != nil {
+	var helper desktopRoleIdentity
+	if err = json.Unmarshal(raw, &helper); err != nil {
 		return err
 	}
-	if baseline, ok := s.nativeRoleBaseline["tray"]; !ok || tray.PID != baseline.PID || tray.StartedAt != baseline.StartedAt {
-		return errors.New("GUI lifecycle changed the tray identity")
+	if baseline, ok := s.nativeRoleBaseline["helper"]; !ok || helper.PID != baseline.PID || helper.StartedAt != baseline.StartedAt {
+		return errors.New("GUI lifecycle changed the helper identity")
 	}
 	service, err := s.client.Service(s.ctx)
 	if err != nil {
@@ -589,10 +589,10 @@ func (s *desktopScenario) nativeRoleCheckpoint(name string) error {
 		return errors.New("native role checkpoint requires isolated native directory-board acceptance")
 	}
 	roles := map[string]desktopRoleIdentity{}
-	for _, role := range []string{"tray", "gui", "quick-panel"} {
+	for _, role := range []string{"helper", "gui", "quick-panel"} {
 		raw, err := s.roleCommand(role, "probe")
 		if err != nil {
-			if role == "tray" {
+			if role == "helper" {
 				return err
 			}
 			continue

@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/directory"
@@ -43,6 +44,10 @@ type receiveRequest struct {
 	ctx               context.Context // optional transport receive lifetime
 	hedgeView         string
 	hedgeRoute        uint8
+	relay             *relayReceiveCommit
+	deliveryMode      DeliveryMode
+	sendSeq           uint64
+	sendIntent        string
 	sourceApplication *sourceapp.Application
 	traceParent       string
 	backend           PluginID
@@ -61,6 +66,22 @@ type receivePart struct {
 	file bool
 	size int64
 	mime string // formats only
+}
+
+// relayReceiveCommit keeps the receipt bound to its verified envelope and
+// orders a user discard against the receive commit under Engine.mu.
+type relayReceiveCommit struct {
+	signature string
+	discarded atomic.Bool
+	committed bool // guarded by Engine.mu
+}
+
+func (r *relayReceiveCommit) markDiscard() bool {
+	if r.committed {
+		return false
+	}
+	r.discarded.Store(true)
+	return true
 }
 
 type receiveResult uint8
@@ -85,6 +106,7 @@ type receiveAdmission struct {
 // receiveTicket follows one admitted receive until it ends.
 type receiveTicket struct {
 	hedge             *hedgeReceive
+	relay             *relayReceiveCommit
 	workCtx           context.Context
 	runCtx            context.Context
 	sourceApplication *sourceapp.Application
@@ -95,6 +117,9 @@ type receiveTicket struct {
 	backend           PluginID
 	source            DeviceID
 	channel           string
+	deliveryMode      DeliveryMode
+	sendSeq           uint64
+	sendIntent        string
 	ephemeral         bool
 	key               store.DedupKey
 	reserved          int64
@@ -301,6 +326,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 	}
 	t := receiveTicket{
 		hedge:             shared,
+		relay:             req.relay,
 		workCtx:           workCtx,
 		runCtx:            runCtx,
 		sourceApplication: req.sourceApplication.Clone(),
@@ -311,6 +337,9 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		backend:           req.backend,
 		source:            req.source,
 		channel:           req.channel,
+		deliveryMode:      req.deliveryMode,
+		sendSeq:           req.sendSeq,
+		sendIntent:        req.sendIntent,
 		ephemeral:         req.ephemeral,
 		key:               key,
 		reserved:          reservation,
@@ -547,11 +576,11 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	live := func() bool {
 		return e.life == LifecycleRunning && e.runtime == RuntimeActive && e.settings.Value.Sync.Enabled &&
 			e.runCtx == t.runCtx && e.policyLocked(t.backend) == t.backendPolicy && workCtx.Err() == nil &&
-			(t.hedge == nil || !t.hedge.discarded.Load())
+			(t.hedge == nil || !t.hedge.discarded.Load()) && (t.relay == nil || !t.relay.discarded.Load())
 	}
 	allowed := func() (bool, error) {
 		ok, err := e.allowedPeerOn(string(t.backend), string(peer))
-		if !ok || err != nil || t.hedge == nil {
+		if !ok || err != nil || (t.hedge == nil && t.relay == nil) {
 			return ok, err
 		}
 		binding, err := e.st.InstanceBinding(string(peer), string(t.backend))
@@ -584,6 +613,9 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 
 	var hid HistoryID
 	dedup := e.dedupRecord(t.key)
+	if t.relay != nil && t.hedge == nil {
+		dedup.RelaySignature = t.relay.signature
+	}
 	if processed.policy.Persist {
 		var perr *Error
 		if hid, perr = e.persistHistoryAndDetachBlobs(workCtx, processed, &dedup, t.auditGen); perr != nil {
@@ -595,9 +627,14 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return // the receive is not recorded as done, so it is not delivered either
 	}
 	now := time.Now()
+	deliveryMode := t.deliveryMode
+	if deliveryMode == "" {
+		deliveryMode = DeliveryLive
+	}
 	rc := &receipt{c: c, backend: t.backend, traceCtx: t.traceCtx, expires: now.Add(e.res.ReceivedTTL), auditGen: t.auditGen, ReceivedContent: ReceivedContent{
 		ReceiptID: ReceiptID(e.newID()), Content: desc, PeerID: peer, ChannelID: t.channel, AutoApply: autoApply, ReceivedAtMs: now.UnixMilli(),
-		ExpiresAtMs: now.Add(e.res.ReceivedTTL).UnixMilli(), ApplyState: ApplyAvailable, HistoryID: hid,
+		ExpiresAtMs: now.Add(e.res.ReceivedTTL).UnixMilli(), ApplyState: ApplyAvailable, HistoryID: hid, DeliveryMode: deliveryMode,
+		SendSeq: t.sendSeq, SendIntent: t.sendIntent,
 	}}
 	// The commit point: state and trust may have moved on while the record was
 	// written, in which case the record and the dedup entry are taken back.
@@ -624,12 +661,16 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	if t.hedge != nil {
 		t.hedge.committed.Store(true)
 	}
+	if t.relay != nil {
+		t.relay.committed = true
+	}
 	e.commitObjsLocked([]ObjectRef{{Type: "received", ID: string(rc.ReceiptID)}}, EventReceived)
 	e.rescheduleRecvLocked()
 	e.mu.Unlock()
 	if hid != "" {
 		e.enqueueCommitEnrichment(t.auditGen, string(hid), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
 		e.notifyObservers(plugin.EventCommitted, string(hid))
+		e.publishCue(hid, processed)
 	}
 	outcome, code = "succeeded", ""
 	if hid != "" {
@@ -708,12 +749,34 @@ func (e *Engine) expireReceived() {
 	}
 }
 
+// autoApplySupersededLocked checks both completed applications and coalesced
+// arrivals from the same device. It does not use the remote clock or affect
+// manual use. The received list is bounded by the Engine's resource policy.
+func (e *Engine) autoApplySupersededLocked(r *receipt, now time.Time) bool {
+	if r.PeerID == "" || r.SendSeq == 0 {
+		return false
+	}
+	if r.SendSeq < e.lastAutoAppliedSeq[r.PeerID] {
+		return true
+	}
+	for _, newer := range e.recv {
+		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
+			newer.ApplyState == ApplyAvailable && now.Before(newer.expires) &&
+			e.appliable(newer.c, e.policyLocked(newer.backend)) {
+			return true
+		}
+	}
+	return false
+}
+
 // receivedLocked lists the entries that have not expired, newest first.
 func (e *Engine) receivedLocked(now time.Time) []ReceivedContent {
 	out := make([]ReceivedContent, 0, len(e.recv))
 	for i := len(e.recv) - 1; i >= 0; i-- {
 		if r := e.recv[i]; r.locked || now.Before(r.expires) { // being applied keeps an entry listed
-			out = append(out, r.ReceivedContent)
+			item := r.ReceivedContent
+			item.AutoApplySuperseded = e.autoApplySupersededLocked(r, now)
+			out = append(out, item)
 		}
 	}
 	return out

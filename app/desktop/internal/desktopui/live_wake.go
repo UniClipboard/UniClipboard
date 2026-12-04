@@ -69,7 +69,7 @@ func (l *liveState) scheduleWake(d *viewState) {
 		}
 	}
 	if d.page == "audit" {
-		for _, started := range []time.Time{d.audit.management.writeSince, d.audit.management.exportSince} {
+		for _, started := range []time.Time{d.audit.management.writeSince, d.audit.management.exportSince, d.audit.detailLoadingSince} {
 			showAt := started.Add(foregroundLoadingIndicatorDelay)
 			if !started.IsZero() && time.Now().Before(showAt) && (due.IsZero() || showAt.Before(due)) {
 				due = showAt

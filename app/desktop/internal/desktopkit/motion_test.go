@@ -81,3 +81,54 @@ func TestSnappyErrorShake(t *testing.T) {
 		t.Fatalf("expected shake to settle back to 0, got %v", offset)
 	}
 }
+
+func TestDetailSwitchProgressAndReducedMotion(t *testing.T) {
+	t.Run("animates-on-key-change", func(t *testing.T) {
+		active := "trace-a"
+		var got float32
+		view := func(c *ui.Context) {
+			stage := ui.Column(c.Key("stage")).Grow(1)
+			got = DetailSwitchProgress(stage, "detail", active, c.Preferences().ReduceMotion)
+			stage.Children(func() {
+				content := ui.Box(c.Key(active)).Size(100, 40)
+				ApplyDetailSwitchMotion(content, got)
+			})
+		}
+		tt := ui.NewTesterWith(view, 400, 300, ui.TesterOptions{})
+		if got != 1 {
+			t.Fatalf("first frame should start settled at 1, got %v", got)
+		}
+
+		active = "trace-b"
+		tt.Frame()
+		if got >= 0.999 {
+			t.Fatalf("expected switch to reset progress below 1, got %v", got)
+		}
+		tt.Advance(60 * time.Millisecond)
+		mid := got
+		if mid <= 0 || mid >= 1 {
+			t.Fatalf("expected mid-flight progress in (0,1), got %v", mid)
+		}
+		tt.Advance(300 * time.Millisecond)
+		if got < 0.999 {
+			t.Fatalf("expected progress to settle at 1, got %v", got)
+		}
+	})
+
+	t.Run("reduce-motion-jumps-immediately", func(t *testing.T) {
+		active := "trace-a"
+		var got float32
+		view := func(c *ui.Context) {
+			stage := ui.Column(c.Key("stage")).Grow(1)
+			got = DetailSwitchProgress(stage, "detail", active, c.Preferences().ReduceMotion)
+		}
+		tt := ui.NewTesterWith(view, 400, 300, ui.TesterOptions{
+			Preferences: ui.Preferences{ReduceMotion: true},
+		})
+		active = "trace-b"
+		tt.Frame()
+		if got != 1 {
+			t.Fatalf("reduce-motion should jump immediately to 1, got %v", got)
+		}
+	})
+}

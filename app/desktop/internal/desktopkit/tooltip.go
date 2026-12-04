@@ -14,6 +14,20 @@ func (k Kit) WithTooltip(c *ui.Context, anchor ui.Element, text string) ui.Eleme
 	return anchor
 }
 
+// WithRightTooltip attaches a hover/focus tooltip placed to the right of anchor.
+func (k Kit) WithRightTooltip(c *ui.Context, anchor ui.Element, text string) ui.Element {
+	if text == "" {
+		return anchor
+	}
+	anchor.Description(text)
+	ui.TooltipBase(c, anchor, func(tip ui.Element) {
+		tip.AttachTo(anchor, ui.AnchorRight, ui.AnchorLeft).MarginStart(8)
+		k.tooltipSurface(tip)
+		tip.Children(func() { ui.Text(c, text).FontSize(k.tooltipFont()) })
+	})
+	return anchor
+}
+
 // WithRichTooltip attaches a styled multi-line hover tooltip surface to anchor.
 func (k Kit) WithRichTooltip(c *ui.Context, anchor ui.Element, description string, body func()) ui.Element {
 	if body == nil {

@@ -15,7 +15,9 @@ import java.util.concurrent.TimeUnit
 internal object UnicStartup {
   private val worker = ThreadPoolExecutor(0, 1, 15, TimeUnit.SECONDS, LinkedBlockingQueue())
   private var activitySeen = false // Activity and service lifecycle callbacks run on the main thread.
-  private var backgroundEntry = false
+  @Volatile var uiEntryUptimeMs: Long = 0L
+    private set
+  @Volatile private var backgroundEntry = false
   private var nativeEntry: Long? = null // Accessed on worker only.
   private var attempt: Startup? = null
   private var currentKind = "normal"
@@ -28,24 +30,24 @@ internal object UnicStartup {
     if (!activitySeen) backgroundEntry = true
   }
 
-  fun firstActivity(activity: Activity) {
-    if (activitySeen) return
-    activitySeen = true
-    val restored = backgroundEntry
-    val started = if (!restored && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+  fun firstActivity() {
+    uiEntryUptimeMs = if (!activitySeen && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
       Process.getStartUptimeMillis()
     } else {
       SystemClock.uptimeMillis()
     }
-    val override = runCatching { mobileLaunchOverride(activity, "UNIC_MOBILE_DATA_DIR") }.getOrNull()
-    val context = activity.applicationContext
+    activitySeen = true
+  }
+
+  fun beginUiActivity(path: String, started: Long) {
+    if (started <= 0L) return
     worker.execute {
+      if (nativeEntry == started) return@execute
+      attempt = null
       nativeEntry = started
-      if (restored) currentKind = "restore"
-      runCatching {
-        val directory = override?.let { File(it) } ?: File(context.filesDir, "unic-v2")
-        if (directory.isDirectory) begin(directory.canonicalPath)
-      }
+      currentKind = if (backgroundEntry || homeReached) "restore" else "normal"
+      backgrounded = false
+      if (File(path).isDirectory) begin(path)
     }
   }
 

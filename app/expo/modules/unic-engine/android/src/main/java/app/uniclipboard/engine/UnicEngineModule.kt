@@ -20,6 +20,7 @@ import android.os.PersistableBundle
 import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.content.FileProvider
 import expo.modules.interfaces.permissions.PermissionsStatus
@@ -27,27 +28,19 @@ import expo.modules.kotlin.Promise
 import expo.modules.kotlin.exception.CodedException
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import expo.modules.kotlin.functions.Queues
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
-import mobile.CancelToken
-import mobile.Engine
-import mobile.FileOpener
-import mobile.FileStream
-import mobile.MigrationProgressSink
-import mobile.MigrationSession
-import mobile.Mobile
-import mobile.SecretProvider
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 private const val REQ_PICK_SETUP_FOLDER = 0x5501
 private const val REQ_PICK_UPLOAD_FILE = 0x5502
@@ -55,15 +48,21 @@ private const val REQ_PICK_IMAGE = 0x5503
 private const val REQ_SAVE_FILES = 0x5504
 
 class UnicEngineModule : Module() {
-  private val engineScope get() = UnicEngineHost.engineScope
+  private val engineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
   private val mainHandler = Handler(Looper.getMainLooper())
 
-  private var setupSession: MigrationSession? = null
   private var stagedMigrationSource: File? = null
   private var stagedMigrationURI: Uri? = null
   private val incomingShare by lazy { IncomingShare(appContextOrThrow()) }
   private val coldShareCaptured = AtomicBoolean()
-  @Volatile private var activeMigrationCancel: CancelToken? = null
+  @Volatile private var shareSessionActive = false
+  @Volatile private var migrationRunning = false
+  @Volatile private var updateRunning = false
+  @Volatile private var foreground = false
+  private var bridge: EngineBridgeConnection? = null
+  private var destroyed = false
+  private val engineClient = AndroidEngineClient(::remote)
+  private val pendingUiWork = AtomicInteger()
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val appUpdateManager = AppUpdateManager()
   private val smoothnessMonitor = AndroidSmoothnessMonitor()
@@ -84,18 +83,62 @@ class UnicEngineModule : Module() {
   private var pendingImage: ImageRequest? = null
   private var pendingExport: ExportRequest? = null
 
-  private val uiListener = object : UnicEngineUiListener {
-    override fun onEngineEvent(eventJSON: String) {
-      runCatching { sendEvent("onEngineEvent", mapOf("event" to eventJSON)) }
+  private val uiListener = object : IEngineUi.Stub() {
+    override fun hasWindowFocus(): Boolean = AndroidUiLifecycle.windowFocused
+
+    override fun event(value: String) {
+      runCatching { sendEvent("onEngineEvent", mapOf("event" to value)) }
     }
 
-    override fun onEngineResync(reason: String) {
+    override fun resync(reason: String) {
       runCatching { sendEvent("onEngineResync", mapOf("reason" to reason)) }
     }
 
-    override fun onBackgroundSyncStateChanged(reason: String) {
+    override fun backgroundChanged(reason: String) {
+      engineScope.launch { runCatching { refreshBackgroundStatus() } }
       runCatching { sendEvent("onBackgroundSyncStateChanged", mapOf("reason" to reason)) }
     }
+
+    override fun migrationProgress(stage: String, processed: Long, total: Long) {
+      runCatching {
+        sendEvent("onMigrationProgress", mapOf("stage" to stage, "processed" to processed, "total" to total))
+      }
+    }
+  }
+
+  @Synchronized
+  private fun connection(): EngineBridgeConnection {
+    check(!destroyed) { "engine client is closed" }
+    return bridge ?: EngineBridgeConnection(
+      appContextOrThrow(), uiListener, { foreground }, { shareSessionActive },
+    ) {
+      AndroidUiLifecycle.setBackgroundServiceRunning(false)
+      uiListener.resync("service_disconnected")
+    }.also { bridge = it }
+  }
+
+  private fun remote(method: String, args: JSONArray): String = connection().call(method, args)
+
+  private fun remote(method: String, vararg args: Any?): String = remote(method, bridgeArgs(*args))
+
+  private fun setup(method: String, vararg args: Any?): String =
+    remote(method, dataDirectoryPath(), defaultV1DirectoryPath(), legacyMobileConfigJSON(), *args)
+
+  private fun refreshBackgroundStatus(): String =
+    remote("getBackgroundSyncStatus").also(::applyBackgroundStatus)
+
+  private fun applyBackgroundStatus(value: String) {
+    val status = JSONObject(value)
+    AndroidUiLifecycle.setBackgroundServiceRunning(status.optBoolean("running"))
+    val exclude = status.optBoolean("exclude_from_recents")
+    mainHandler.post {
+      val activity = appContext.currentActivity ?: return@post
+      BackgroundSyncRecents.apply(activity, activity, exclude)
+    }
+  }
+
+  private fun startup(method: String, vararg args: Any?) {
+    engineScope.launch { runCatching { remote(method, *args) } }
   }
 
   private fun formatGoError(err: Throwable): String {
@@ -120,6 +163,13 @@ class UnicEngineModule : Module() {
   private fun rawCodeException(code: String, message: String): CodedException {
     val json = JSONObject().put("code", code).put("message", message).toString()
     return CodedException("UnicEngineError", "[unic:$code] $json", null)
+  }
+
+  private fun launchSystemSettings(action: String): Boolean {
+    val activity = appContext.currentActivity ?: return false
+    return runCatching {
+      activity.startActivity(Intent(action, Uri.parse("package:${activity.packageName}")))
+    }.isSuccess
   }
 
   private fun appContextOrThrow(): Context {
@@ -196,20 +246,7 @@ class UnicEngineModule : Module() {
       .toString()
   }
 
-  private fun ensureSetupSession(): MigrationSession {
-    setupSession?.let { return it }
-    File(appContextOrThrow().cacheDir, "unic-migration-source").deleteRecursively()
-    val dataDir = dataDirectoryPath()
-    UnicStartup.profileResolved(dataDir)
-    val created = Mobile.openSetupFlow(dataDir, defaultV1DirectoryPath())
-    created.configureLegacyMobile(legacyMobileConfigJSON())
-    setupSession = created
-    return created
-  }
-
-  private fun requireEngine(): Engine {
-    return UnicEngineHost.engine ?: throw rawCodeException("invalid_state", "engine is not initialized")
-  }
+  private fun requireEngine(): AndroidEngineClient = engineClient
 
   private fun setKeepScreenOn(enabled: Boolean) {
     val activity = appContext.currentActivity ?: return
@@ -245,11 +282,10 @@ class UnicEngineModule : Module() {
   }
 
   private fun selectMigrationTree(uri: Uri): JSONObject {
-    val session = ensureSetupSession()
     val context = appContextOrThrow()
     val staged = stageMigrationTree(context, uri, File(context.cacheDir, "unic-migration-source"))
     try {
-      val result = JSONObject(session.selectSource(staged.canonicalPath))
+      val result = JSONObject(setup("selectSetupSource", staged.canonicalPath))
       clearStagedMigrationSource()
       stagedMigrationSource = staged
       stagedMigrationURI = uri
@@ -262,44 +298,6 @@ class UnicEngineModule : Module() {
   private fun clearStagedMigrationSource() {
     stagedMigrationSource?.deleteRecursively()
     stagedMigrationSource = null
-  }
-
-  private inner class AndroidFileOpener(
-    private val context: Context,
-    private val uri: Uri,
-    private val fileSize: Long,
-    private val fileVersion: String,
-  ) : FileOpener {
-    override fun open(): FileStream {
-      val stream: InputStream = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalStateException("cannot open content uri")
-      return object : FileStream {
-        @Volatile private var closed = false
-        override fun readChunk(maxBytes: Long): ByteArray {
-          if (closed || maxBytes <= 0) return ByteArray(0)
-          val size = maxBytes.coerceAtMost(262144L).toInt()
-          val buf = ByteArray(size)
-          val n = stream.read(buf, 0, size)
-          if (n <= 0) return ByteArray(0)
-          return if (n == size) buf else buf.copyOf(n)
-        }
-
-        override fun close() {
-          if (closed) return
-          closed = true
-          try { stream.close() } catch (_: Exception) {}
-        }
-      }
-    }
-
-    override fun size(): Long = fileSize
-    override fun version(): String = fileVersion
-  }
-
-  private inner class NoStoredSecretProvider : SecretProvider {
-    override fun readSecret(service: String?, account: String?): ByteArray {
-      throw IllegalStateException("v1 secret must be entered via passphrase on android")
-    }
   }
 
   private fun stageExport(id: String, imagesOnly: Boolean): StagedExport {
@@ -337,24 +335,28 @@ class UnicEngineModule : Module() {
       resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
         ?: throw rawCodeException("invalid_argument", "cannot decode image")
     }
-    val png = try {
-      ByteArrayOutputStream().use { output ->
-        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-          throw rawCodeException("internal", "cannot encode image")
+    val png = File.createTempFile("unic-picked-image-", ".png", appContextOrThrow().cacheDir)
+    try {
+      try {
+        png.outputStream().use { output ->
+          if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+            throw rawCodeException("internal", "cannot encode image")
+          }
         }
-        output.toByteArray()
+      } finally {
+        bitmap.recycle()
+      }
+      val eng = requireEngine()
+      val lease = JSONObject(eng.importImage(png.canonicalPath)).getString("lease_id")
+      try {
+        val request = JSONObject().put("request_id", "mobile-image-${UUID.randomUUID()}").put("lease_id", lease)
+        return JSONObject().put("cancelled", false)
+          .put("submission", JSONObject(eng.commitContent(null, request.toString()))).toString()
+      } finally {
+        try { eng.releaseContent(lease) } catch (_: Exception) {}
       }
     } finally {
-      bitmap.recycle()
-    }
-    val eng = requireEngine()
-    val lease = JSONObject(eng.importBytes("image/png", "", png)).getString("lease_id")
-    try {
-      val request = JSONObject().put("request_id", "mobile-image-${UUID.randomUUID()}").put("lease_id", lease)
-      return JSONObject().put("cancelled", false)
-        .put("submission", JSONObject(eng.commitContent(null, request.toString()))).toString()
-    } finally {
-      try { eng.releaseContent(lease) } catch (_: Exception) {}
+      png.delete()
     }
   }
 
@@ -453,9 +455,36 @@ class UnicEngineModule : Module() {
     }
   }
 
+  private fun launchUiWork(block: () -> Unit) {
+    pendingUiWork.incrementAndGet()
+    engineScope.launch { block() }.invokeOnCompletion { pendingUiWork.decrementAndGet() }
+  }
+
+  private inline fun <T> withUiWork(block: () -> T): T {
+    pendingUiWork.incrementAndGet()
+    try {
+      return block()
+    } finally {
+      pendingUiWork.decrementAndGet()
+    }
+  }
+
+  private fun stageIncomingShare(intent: Intent): Boolean {
+    if (!incomingShare.stage(intent)) return false
+    // The task retains its launch intent when Android recreates the Activity.
+    onMainSync {
+      intent.action = Intent.ACTION_MAIN
+      intent.removeExtra(Intent.EXTRA_STREAM)
+      intent.removeExtra(Intent.EXTRA_TEXT)
+      intent.removeExtra(Intent.EXTRA_HTML_TEXT)
+      intent.clipData = null
+    }
+    return true
+  }
+
   private fun commitAfterResume(promise: Promise, action: () -> Unit) {
     val commit = {
-      engineScope.launch {
+      launchUiWork {
         try {
           action()
         } catch (error: Exception) {
@@ -464,24 +493,28 @@ class UnicEngineModule : Module() {
       }
       Unit
     }
-    if (UnicEngineHost.isForeground) commit() else pendingPickerCommit = commit
+    if (foreground) commit() else pendingPickerCommit = commit
   }
 
-  private fun captureColdIncomingShare() {
-    val intent = appContext.currentActivity?.intent ?: return
-    if (coldShareCaptured.compareAndSet(false, true)) stageIncomingShare(intent)
+  private fun takeColdIncomingShare(): Intent? = appContext.currentActivity?.intent?.takeIf {
+    isShareIntent(it) && coldShareCaptured.compareAndSet(false, true)
   }
 
-  private fun stageIncomingShare(intent: Intent) {
+  private fun enqueueIncomingShare(intent: Intent) {
     if (!isShareIntent(intent)) return
-    UnicEngineHost.beginIncomingShare()
-    engineScope.launch {
-      try {
-        runCatching { incomingShare.stage(intent) }
-      } finally {
-        UnicEngineHost.finishIncomingShare()
-        sendEvent("onIncomingShare", emptyMap<String, Any>())
-      }
+    if (appContext.currentActivity?.intent === intent) coldShareCaptured.set(true)
+    shareSessionActive = true
+    launchUiWork { captureIncomingShare(intent) }
+  }
+
+  private fun captureIncomingShare(intent: Intent) {
+    shareSessionActive = true
+    val guarded = runCatching { remote("beginIncomingShare") }.isSuccess
+    try {
+      runCatching { stageIncomingShare(intent) }
+    } finally {
+      if (guarded) runCatching { remote("finishIncomingShare") }
+      sendEvent("onIncomingShare", emptyMap<String, Any>())
     }
   }
 
@@ -498,14 +531,22 @@ class UnicEngineModule : Module() {
       "onUpdateDownloadProgress",
     )
 
-    OnNewIntent { intent -> stageIncomingShare(intent) }
+    OnNewIntent { intent -> enqueueIncomingShare(intent) }
 
     AsyncFunction("listIncomingShares") { ->
-      incomingShare.list().also { if (it != "[]") UnicEngineHost.setShareSessionActive(true) }
+      takeColdIncomingShare()?.let { withUiWork { captureIncomingShare(it) } }
+      incomingShare.list().also {
+        if (it != "[]") {
+          shareSessionActive = true
+          remote("setShareSessionActive", true)
+        }
+      }
     }.runOnQueue(engineScope)
 
     AsyncFunction("setShareSessionActive") { active: Boolean ->
-      UnicEngineHost.setShareSessionActive(active)
+      shareSessionActive = active
+      remote("setShareSessionActive", active)
+      Unit
     }.runOnQueue(engineScope)
 
     AsyncFunction("saveIncomingShare") { id: String ->
@@ -520,11 +561,17 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     OnCreate {
-      appContext.reactContext?.let { ctx ->
-        UnicEngineHost.attachUi(ctx, uiListener)
-        mainHandler.post {
-          captureColdIncomingShare()
-          BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
+      AndroidUiLifecycle.setPendingWorkCheck(this@UnicEngineModule) {
+        shareSessionActive || pendingUiWork.get() > 0 || migrationRunning || updateRunning ||
+          pendingFolderPromise != null || pendingFilePromise != null || pendingImage != null ||
+          pendingExport != null || pendingPickerCommit != null
+      }
+      takeColdIncomingShare()?.let(::enqueueIncomingShare)
+      engineScope.launch {
+        runCatching {
+          remote("startupEntry", dataDirectoryPath(), UnicStartup.uiEntryUptimeMs)
+          File(appContextOrThrow().cacheDir, "unic-migration-source").deleteRecursively()
+          refreshBackgroundStatus()
         }
       }
     }
@@ -532,26 +579,25 @@ class UnicEngineModule : Module() {
     // ---- Background Sync & Clipboard Access Methods (Android) ----
 
     AsyncFunction("getSmsCodeAutoCaptureEnabled") { ->
-      SmsCodeCaptureSetting.isEnabled(appContextOrThrow())
+      remote("getSmsCodeAutoCaptureEnabled").toBooleanStrict()
     }.runOnQueue(engineScope)
 
     AsyncFunction("setSmsCodeAutoCaptureEnabled") { enabled: Boolean ->
-      SmsCodeCaptureSetting.setEnabled(appContextOrThrow(), enabled)
+      remote("setSmsCodeAutoCaptureEnabled", enabled).toBooleanStrict()
     }.runOnQueue(engineScope)
 
     AsyncFunction("getBackgroundSyncEnabled") { ->
-      BackgroundSyncPrefs.isEffectivelyEnabled(appContextOrThrow())
-    }
+      remote("getBackgroundSyncEnabled").toBooleanStrict()
+    }.runOnQueue(engineScope)
 
     AsyncFunction("setBackgroundSyncEnabled") { enabled: Boolean, promise: Promise ->
-      val context = appContextOrThrow()
       val apply = {
         engineScope.launch {
           try {
             val patch = JSONObject()
               .put("enabled", enabled)
               .put("temp_disabled", false)
-            UnicEngineHost.updateBackgroundSyncConfig(context, patch.toString())
+            applyBackgroundStatus(remote("updateBackgroundSyncConfig", patch.toString()))
             promise.resolve(enabled)
           } catch (error: Exception) {
             promise.reject(moduleException(error))
@@ -578,7 +624,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("getBackgroundSyncStatus") { ->
       try {
-        UnicEngineHost.getBackgroundSyncStatusJSON(appContextOrThrow())
+        refreshBackgroundStatus()
       } catch (error: Throwable) {
         throw if (error is CodedException) error else moduleException(error)
       }
@@ -586,51 +632,46 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("updateBackgroundSyncConfig") { patchJSON: String ->
       try {
-        val ctx = appContextOrThrow()
-        val result = UnicEngineHost.updateBackgroundSyncConfig(ctx, patchJSON)
-        if (JSONObject(patchJSON).has("exclude_from_recents")) {
-          mainHandler.post {
-            BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
-          }
-        }
-        result
+        remote("updateBackgroundSyncConfig", patchJSON).also(::applyBackgroundStatus)
       } catch (error: Throwable) {
         throw if (error is CodedException) error else moduleException(error)
       }
     }.runOnQueue(engineScope)
 
     AsyncFunction("requestIgnoreBatteryOptimizations") { ->
-      UnicEngineHost.requestIgnoreBatteryOptimizations(appContextOrThrow())
-    }
+      launchSystemSettings(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("requestOverlayPermission") { ->
-      UnicEngineHost.requestOverlayPermission(appContextOrThrow())
-    }
+      launchSystemSettings(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+    }.runOnQueue(Queues.MAIN)
 
     AsyncFunction("requestShizukuPermission") { ->
-      UnicEngineHost.requestShizukuPermission(appContextOrThrow())
-    }
+      AndroidUiLifecycle.holdForExternalUi()
+      remote("requestShizukuPermission").toBooleanStrict()
+    }.runOnQueue(engineScope)
 
     AsyncFunction("openShizukuAppOrGuide") { ->
-      UnicEngineHost.openShizukuAppOrGuide(appContextOrThrow())
-    }
+      AndroidUiLifecycle.holdForExternalUi()
+      remote("openShizukuAppOrGuide").toBooleanStrict()
+    }.runOnQueue(engineScope)
 
     AsyncFunction("resolveBackgroundClipboardRestriction") { ->
       try {
-        UnicEngineHost.resolveBackgroundClipboardRestriction(appContextOrThrow())
+        remote("resolveBackgroundClipboardRestriction").toBooleanStrict()
       } catch (error: Throwable) {
         throw if (error is CodedException) error else moduleException(error)
       }
     }.runOnQueue(engineScope)
 
     OnActivityEntersForeground {
-      captureColdIncomingShare()
-      UnicStartup.didEnterForeground()
-      val context = appContext.reactContext ?: appContext.currentActivity?.applicationContext
-      if (context != null) {
-        BackgroundSyncRecents.apply(context, appContext.currentActivity)
-        UnicEngineHost.onActivityEntersForeground(context) {
-          appContext.currentActivity?.hasWindowFocus() ?: false
+      takeColdIncomingShare()?.let(::enqueueIncomingShare)
+      foreground = true
+      engineScope.launch {
+        runCatching {
+          remote("foreground", true)
+          remote("startupForeground")
+          refreshBackgroundStatus()
         }
       }
       pendingPickerCommit?.invoke()
@@ -638,21 +679,26 @@ class UnicEngineModule : Module() {
     }
 
     OnActivityEntersBackground {
-      UnicStartup.cancelOnBackground()
-      val context = appContext.reactContext
-      if (context != null) {
-        UnicEngineHost.onActivityEntersBackground(context)
+      foreground = false
+      engineScope.launch {
+        runCatching {
+          remote("foreground", false)
+          remote("startupBackground")
+        }
       }
     }
 
     OnDestroy {
-      activeMigrationCancel?.cancel()
+      AndroidUiLifecycle.clearPendingWorkCheck(this@UnicEngineModule)
       appUpdateManager.cancelDownload()
       updateScope.cancel()
+      engineScope.cancel()
       setKeepScreenOn(false)
-      // Detach UI only; BackgroundSyncService retains UnicEngineHost so the Go Engine and
-      // background clipboard monitor keep running after Activity / JS teardown.
-      UnicEngineHost.detachUi(uiListener)
+      synchronized(this@UnicEngineModule) {
+        destroyed = true
+        bridge?.close()
+        bridge = null
+      }
       pendingImage?.cameraFile?.delete()
       pendingExport?.staged?.directory?.deleteRecursively()
     }
@@ -667,7 +713,7 @@ class UnicEngineModule : Module() {
             return@OnActivityResult
           }
           val uri = payload.data!!.data!!
-          engineScope.launch {
+          launchUiWork {
             try {
               val selected = selectMigrationTree(uri)
               val response = JSONObject()
@@ -715,7 +761,7 @@ class UnicEngineModule : Module() {
             request.promise.resolve(request.resultBuilder?.invoke(false) ?: false)
             return@OnActivityResult
           }
-          engineScope.launch {
+          launchUiWork {
             try {
               writeDocumentExport(request.staged, uri)
               request.promise.resolve(request.resultBuilder?.invoke(true) ?: true)
@@ -757,8 +803,7 @@ class UnicEngineModule : Module() {
               }
               val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
               val version = "size:$fileSize;uri:${uri.hashCode()}"
-              val opener = AndroidFileOpener(ctx, uri, fileSize, version)
-              val handleJSON = eng.importFileSource(displayName, mime, true, opener)
+              val handleJSON = eng.importFileSource(displayName, mime, uri.toString(), fileSize, version)
               val leaseID = JSONObject(handleJSON).optString("lease_id", "")
               if (leaseID.isEmpty()) {
                 throw rawCodeException("internal", "invalid file handle")
@@ -793,7 +838,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("openSetupFlow") { ->
       try {
-        ensureSetupSession().state
+        setup("setupState")
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
@@ -803,7 +848,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("getSetupState") { ->
       try {
-        ensureSetupSession().state
+        setup("setupState")
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
@@ -813,7 +858,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("detectSetupSource") { dir: String ->
       try {
-        val result = ensureSetupSession().detectSource(dir)
+        val result = setup("detectSetupSource", dir)
         val selected = JSONObject(result).optString("source")
         val stagedPath = stagedMigrationSource?.canonicalPath
         val insideStaged = stagedPath != null && (selected == stagedPath || selected.startsWith("$stagedPath${File.separator}"))
@@ -845,8 +890,8 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("beginLaterMigration") { ->
       try {
-        UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())
-        ensureSetupSession().beginLaterMigration()
+        setup("beginLaterMigration")
+        Unit
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
@@ -855,50 +900,34 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("runSetupMigration") { passphrase: String? ->
-      UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())
+      migrationRunning = true
       setKeepScreenOn(true)
       try {
-        val sess = ensureSetupSession()
+        remote("shutdown")
         if (stagedMigrationSource == null) stagedMigrationURI?.let(::selectMigrationTree)
-        val token = Mobile.newCancelToken()
-        activeMigrationCancel = token
-        val pwBytes = if (!passphrase.isNullOrEmpty()) passphrase.toByteArray(Charsets.UTF_8) else null
-        val sink = MigrationProgressSink { stage, processed, total ->
-          sendEvent(
-            "onMigrationProgress",
-            mapOf(
-              "stage" to stage,
-              "processed" to processed,
-              "total" to total,
-            ),
-          )
+        val result = setup("runSetupMigration", passphrase)
+        if (JSONObject(result).optString("status") in setOf("complete", "done", "cancelled")) {
+          clearStagedMigrationSource()
         }
-        try {
-          val result = sess.run(token, pwBytes, NoStoredSecretProvider(), sink)
-          if (JSONObject(result).optString("status") in setOf("complete", "done", "cancelled")) {
-            clearStagedMigrationSource()
-          }
-          result
-        } finally {
-          pwBytes?.fill(0)
-        }
+        result
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
         throw moduleException(t)
       } finally {
-        activeMigrationCancel = null
+        migrationRunning = false
         setKeepScreenOn(false)
       }
     }.runOnQueue(engineScope)
 
     AsyncFunction("cancelSetupMigration") { ->
-      activeMigrationCancel?.cancel()
-    }
+      remote("cancelSetupMigration")
+      Unit
+    }.runOnQueue(updateScope)
 
     AsyncFunction("markSetupComplete") { ->
       try {
-        ensureSetupSession().markComplete()
+        setup("markSetupComplete")
         clearStagedMigrationSource()
         stagedMigrationURI = null
       } catch (ce: CodedException) {
@@ -911,20 +940,13 @@ class UnicEngineModule : Module() {
     // ---- Engine Lifecycle ----
 
     AsyncFunction("initializeEngine") { deviceName: String? ->
-      UnicStartup.phase("engine")
       try {
-        captureColdIncomingShare()
-        val ctx = appContextOrThrow()
-        UnicEngineHost.attachUi(ctx, uiListener)
-        val snapshot = UnicEngineHost.initializeEngine(
-          context = ctx,
-          dataDir = dataDirectoryPath(),
-          cacheDir = cacheDirectoryPath(),
-          deviceName = deviceName,
-          derpMapUrl = privateDerpMapOverride(),
-          hasFocusProvider = { appContext.currentActivity?.hasWindowFocus() ?: false },
+        takeColdIncomingShare()?.let { withUiWork { captureIncomingShare(it) } }
+        remote("startupPhase", "engine")
+        val snapshot = remote(
+          "initialize", dataDirectoryPath(), cacheDirectoryPath(), deviceName, privateDerpMapOverride(),
         )
-        UnicStartup.phase("history")
+        remote("startupPhase", "history")
         snapshot
       } catch (ce: CodedException) {
         throw ce
@@ -935,14 +957,14 @@ class UnicEngineModule : Module() {
 
     Function("recordStartup") { marker: String, code: String ->
       when (marker) {
-        "" -> UnicStartup.finish(code)
-        "history" -> UnicStartup.phase("history")
-        "setup", "migration" -> UnicStartup.kind(marker)
+        "" -> startup("startupFinish", code)
+        "history" -> startup("startupPhase", "history")
+        "setup", "migration" -> startup("startupKind", marker)
         else -> Unit
       }
     }
 
-    Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
+    Function("beginStartupResume") { startup("startupResume") }
 
     Function("setSmoothnessScreen") { screen: String ->
       smoothnessMonitor.setScreen(screen, appContext.currentActivity)
@@ -957,7 +979,8 @@ class UnicEngineModule : Module() {
     }
 
     AsyncFunction("shutdownEngine") { ->
-      UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())
+      remote("shutdown")
+      Unit
     }.runOnQueue(engineScope)
 
     AsyncFunction("getState") { ->
@@ -1179,11 +1202,13 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("setAutomaticCapture") { enabled: Boolean ->
-      UnicEngineHost.setAutomaticCapture(appContextOrThrow(), enabled)
+      remote("setAutomaticCapture", enabled)
+      Unit
     }.runOnQueue(engineScope)
 
     AsyncFunction("setAutoApplyReceived") { enabled: Boolean ->
-      UnicEngineHost.setAutoApplyReceived(appContextOrThrow(), enabled)
+      remote("setAutoApplyReceived", enabled)
+      Unit
     }.runOnQueue(engineScope)
 
     AsyncFunction("clearHistoryPreviews") { ->
@@ -1207,11 +1232,10 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("copyPairingTicket") { text: String, expiresAtMs: Double ->
-      requireEngine()
       if (System.currentTimeMillis() >= expiresAtMs) {
         throw rawCodeException("expired", "pairing ticket expired")
       }
-      UnicEngineHost.markSelfAppliedText(text)
+      remote("markSelfAppliedText", text)
       val context = appContextOrThrow()
       onMainSync {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -1223,9 +1247,8 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("copyPlainText") { text: String ->
-      requireEngine()
       val ctx = appContextOrThrow()
-      UnicEngineHost.markSelfAppliedText(text)
+      remote("markSelfAppliedText", text)
       onMainSync {
         val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         clipboard.setPrimaryClip(ClipData.newPlainText("UniClipboard", text))
@@ -1484,29 +1507,31 @@ class UnicEngineModule : Module() {
     }.runOnQueue(engineScope)
 
     AsyncFunction("commitText") { text: String, deviceIdsJson: String? ->
-      try {
-        val eng = requireEngine()
-        val handleJSON = eng.importText(text, "", "")
-        val leaseID = JSONObject(handleJSON).optString("lease_id", "")
-        if (leaseID.isEmpty()) {
-          throw rawCodeException("internal", "invalid content handle")
-        }
+      withUiWork {
         try {
-          val commitReq = JSONObject()
-            .put("request_id", "mobile-text-${UUID.randomUUID()}")
-            .put("lease_id", leaseID)
-          if (!deviceIdsJson.isNullOrEmpty()) {
-            val ids = JSONArray(deviceIdsJson)
-            if (ids.length() > 0) commitReq.put("device_ids", ids)
+          val eng = requireEngine()
+          val handleJSON = eng.importText(text, "", "")
+          val leaseID = JSONObject(handleJSON).optString("lease_id", "")
+          if (leaseID.isEmpty()) {
+            throw rawCodeException("internal", "invalid content handle")
           }
-          eng.commitContent(null, commitReq.toString())
-        } finally {
-          try { eng.releaseContent(leaseID) } catch (_: Exception) {}
+          try {
+            val commitReq = JSONObject()
+              .put("request_id", "mobile-text-${UUID.randomUUID()}")
+              .put("lease_id", leaseID)
+            if (!deviceIdsJson.isNullOrEmpty()) {
+              val ids = JSONArray(deviceIdsJson)
+              if (ids.length() > 0) commitReq.put("device_ids", ids)
+            }
+            eng.commitContent(null, commitReq.toString())
+          } finally {
+            try { eng.releaseContent(leaseID) } catch (_: Exception) {}
+          }
+        } catch (ce: CodedException) {
+          throw ce
+        } catch (t: Throwable) {
+          throw moduleException(t)
         }
-      } catch (ce: CodedException) {
-        throw ce
-      } catch (t: Throwable) {
-        throw moduleException(t)
       }
     }.runOnQueue(engineScope)
 
@@ -1557,7 +1582,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("applyReceivedToClipboard") { receiptID: String, automatic: Boolean? ->
       try {
-        UnicEngineHost.applyReceivedToClipboard(appContextOrThrow(), receiptID, automatic = automatic == true)
+        remote("applyReceivedToClipboard", receiptID, automatic == true)
       } catch (ce: CodedException) {
         throw ce
       } catch (e: NoSuchElementException) {
@@ -1571,7 +1596,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("applyHistoryToClipboard") { historyID: String ->
       try {
-        UnicEngineHost.applyHistoryToClipboard(appContextOrThrow(), historyID)
+        remote("applyHistoryToClipboard", historyID)
       } catch (ce: CodedException) {
         throw ce
       } catch (e: UnsupportedOperationException) {
@@ -1583,7 +1608,7 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("readSystemClipboardAndCommit") { explicit: Boolean? ->
       try {
-        UnicEngineHost.observeCurrentForegroundClipboard(appContextOrThrow(), explicit = explicit ?: true)
+        remote("observeCurrentForegroundClipboard", explicit ?: true)
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
@@ -1784,6 +1809,7 @@ class UnicEngineModule : Module() {
     }.runOnQueue(updateScope)
 
     AsyncFunction("downloadAndInstallAndroidUpdate") { url: String, filename: String, expectedSha256: String?, versionKey: String ->
+      updateRunning = true
       try {
         appUpdateManager.downloadAndInstallApk(
           context = appContextOrThrow(),
@@ -1813,6 +1839,8 @@ class UnicEngineModule : Module() {
         throw rawCodeException("invalid_argument", e.message ?: "invalid update download request")
       } catch (t: Throwable) {
         throw rawCodeException("network", t.message ?: "update download failed")
+      } finally {
+        updateRunning = false
       }
     }.runOnQueue(updateScope)
 

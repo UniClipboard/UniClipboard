@@ -4,7 +4,8 @@ import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
+import android.content.ContextWrapper
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.net.Uri
@@ -85,7 +86,7 @@ internal class OverlayClipboardController(
   // Polling state (accessed on main thread).
   @Volatile private var pollingDesired = false
   @Volatile private var screenInteractive = true
-  @Volatile private var appInForeground = true
+  @Volatile private var appInForeground = false
   @Volatile private var cachedOverlayPermission = false
   @Volatile private var cachedReadLogsPermission = false
   private var pollReadInFlight = false
@@ -146,23 +147,6 @@ internal class OverlayClipboardController(
     }
     cachedReadLogsPermission = granted
     return granted
-  }
-
-  fun requestOverlayPermission(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
-    val intent = Intent(
-      Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-      Uri.parse("package:${appContext.packageName}")
-    ).apply {
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-      appContext.startActivity(intent)
-      true
-    } catch (error: Exception) {
-      Log.w(TAG, "Failed to launch overlay permission settings: ${error.javaClass.simpleName}")
-      false
-    }
   }
 
   fun suppressLogcatBriefly() {
@@ -471,7 +455,16 @@ internal class OverlayClipboardController(
 
     return try {
       val wm = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager ?: return null
-      val view = View(appContext).apply {
+      // A window without an Activity inherits the application's acceleration flag.
+      // The one-pixel focus window only needs a software surface.
+      val viewContext = object : ContextWrapper(appContext) {
+        private val info = ApplicationInfo(appContext.applicationInfo).apply {
+          flags = flags and ApplicationInfo.FLAG_HARDWARE_ACCELERATED.inv()
+        }
+
+        override fun getApplicationInfo(): ApplicationInfo = info
+      }
+      val view = View(viewContext).apply {
         isFocusable = true
         isFocusableInTouchMode = true
         addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {

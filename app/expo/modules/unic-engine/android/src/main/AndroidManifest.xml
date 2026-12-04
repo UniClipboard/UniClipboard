@@ -22,13 +22,20 @@
   <application>
     <service
       android:name=".BackgroundSyncService"
+      android:process=":sync"
       android:enabled="true"
       android:exported="false"
       android:foregroundServiceType="connectedDevice"
       android:stopWithTask="false" />
 
+    <service
+      android:name=".EngineBridgeService"
+      android:exported="false"
+      android:process=":sync" />
+
     <receiver
       android:name=".BootRecoveryReceiver"
+      android:process=":sync"
       android:enabled="true"
       android:exported="false">
       <intent-filter>
@@ -39,6 +46,7 @@
 
     <receiver
       android:name=".SmsCodeReceiver"
+      android:process=":sync"
       android:enabled="false"
       android:exported="true"
       android:permission="android.permission.BROADCAST_SMS">
@@ -49,6 +57,7 @@
 
     <provider
       android:name="rikka.shizuku.ShizukuProvider"
+      android:process=":sync"
       android:authorities="${applicationId}.shizuku"
       android:enabled="true"
       android:exported="true"
@@ -57,6 +66,7 @@
 
     <provider
       android:name="androidx.core.content.FileProvider"
+      android:process=":sync"
       android:authorities="${applicationId}.unic.fileprovider"
       android:exported="false"
       android:grantUriPermissions="true">

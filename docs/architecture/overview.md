@@ -259,14 +259,40 @@ dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. About shows the available version and active download progress.
 
-In native builds (`modules/unic-engine`), the app embeds the root Go Engine
-in-process via `bindings/mobile` (`UnicCore.xcframework` on iOS; unpacked `classes.jar`
-+ `jni/libgojni.so` from `unic-engine.aar` on Android). `src/engine/` drives live
+Native builds (`modules/unic-engine`) embed the root Go Engine via
+`bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
+Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`
+process. `src/engine/` drives live
 setup/v1 migration (`MigrationSession`), history queries/previews, pairing code
 and ticket approval with mandatory fingerprint review, device sync management,
 actions and streaming file commits. When the native `UnicEngine` module is not
 loaded (JS-only/shell runs), `useEngineStore` explicitly enters `mode: "unavailable"`
 and retains the in-memory `src/shell` presentation with explicit unavailable notices.
+
+Android's `:sync` process owns the Engine, profile setup and migration, sync
+preferences, and the native clipboard controllers. The foreground service and
+boot/SMS receivers run in that process. The foreground service retains its own
+start, pause, and stop lifecycle. A separate, app-private bound service maps
+the Expo native module's requests and events to the existing host and Engine.
+Binder passes large JSON messages through owned file descriptors. Image and
+document bytes use the Android content resolver or app-private files. The UI
+process owns Activity-only permission and picker flows, and reports window
+focus to the Engine owner. The `:sync` process skips React Native initialization.
+A cold background start enables the selected clipboard monitor. The overlay
+uses a one-pixel software surface. The Shizuku clipboard worker starts when
+the selected access method or an explicit permission request needs it.
+Android release builds use R8 to reduce the code mapped by the background
+process.
+
+When the foreground service is active, an ordinary Home transition releases
+the stopped Activity's React surface and instance after checking pending
+picker, authorization and other UI-owned work. The UI process exits after
+teardown if the Activity stays stopped with no pending intent. Reopening
+connects to the existing Engine. The app's steady-state target on the reference Xiaomi
+14 is at most 69 MiB of total resident PSS across its processes, both after
+boot recovery and after opening History and pressing Home. The acceptance
+procedure records the unchanged foreground-service identity and samples
+resident PSS separately from proportional swap.
 
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
@@ -424,7 +450,9 @@ conditions reported by the host.
 The mobile host detects a system share before it resumes automatic clipboard
 work. Send To holds the share session through import and dismissal. While the
 session is active, automatic clipboard capture and application pause. Remote
-receipts remain available for manual copy. After dismissal, iOS offers manual
+receipts remain available for manual copy. On Android, the UI reports the
+share session to the Engine owner before it reports foreground activation.
+After dismissal, iOS offers manual
 capture for the clipboard content that was already present. Android uses the
 next readable clipboard snapshot as a baseline. Subsequent copies use the
 ordinary capture path.

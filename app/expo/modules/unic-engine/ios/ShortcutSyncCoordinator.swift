@@ -29,6 +29,7 @@ public struct UnicShortcutSyncOutcome: Sendable {
     case synced
     case savedLocally
     case noDevices
+    case targetUnavailable
     case notInitialized
     case busy
     case emptyContent
@@ -312,23 +313,23 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     deadline: Date
   ) -> UnicShortcutSyncOutcome {
     let trustedDevices = self.readTrustedDeviceIDs(engine: engine)
-    if trustedDevices.isEmpty {
-      // Still save locally? Check if a target was explicitly requested or no paired devices exist.
-      guard let leaseID = self.importPayload(engine: engine, payload: payload) else {
-        return UnicShortcutSyncOutcome(status: .failed("import_failed"))
+    let explicitIDs: [String]?
+    if let requestedID = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !requestedID.isEmpty {
+      guard trustedDevices.contains(requestedID) else {
+        return UnicShortcutSyncOutcome(status: .targetUnavailable)
       }
-      defer { try? engine.releaseContent(leaseID) }
-      _ = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: nil)
-      return UnicShortcutSyncOutcome(status: .noDevices)
+      explicitIDs = [requestedID]
+    } else {
+      if trustedDevices.isEmpty {
+        guard let leaseID = self.importPayload(engine: engine, payload: payload) else {
+          return UnicShortcutSyncOutcome(status: .failed("import_failed"))
+        }
+        defer { try? engine.releaseContent(leaseID) }
+        _ = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: nil)
+        return UnicShortcutSyncOutcome(status: .noDevices)
+      }
+      explicitIDs = nil
     }
-
-    let explicitIDs: [String]? = {
-      guard let id = targetDeviceID, !id.isEmpty else { return nil }
-      if trustedDevices.contains(id) {
-        return [id]
-      }
-      return nil
-    }()
 
     guard let leaseID = self.importPayload(engine: engine, payload: payload) else {
       return UnicShortcutSyncOutcome(status: .failed("import_failed"))

@@ -1,35 +1,47 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Collect unique package directories containing staged Go files (excluding internal/luavm).
-pkgs=()
-while IFS= read -r -d '' path; do
-    dir=$(dirname "$path")
-    pkg="./$dir"
-    if [[ "$dir" == "." ]]; then
-        pkg="."
-    fi
-    found=0
-    for existing in "${pkgs[@]+"${pkgs[@]}"}"; do
-        if [[ "$existing" == "$pkg" ]]; then
-            found=1
-            break
-        fi
-    done
-    if [[ "$found" -eq 0 ]]; then
-        pkgs+=("$pkg")
-    fi
-done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' ':!internal/luavm/**')
-
-if [[ "${#pkgs[@]}" -eq 0 ]]; then
-    exit 0
-fi
-
+root=$(git rev-parse --show-toplevel)
+cd "$root"
 export GOWORK=off
-args=(run -c .golangci-strict.yml --allow-serial-runners)
+args=(run -c "$root/.golangci-strict.yml" --allow-serial-runners)
 if git rev-parse --verify HEAD >/dev/null 2>&1; then
     args+=(--new-from-rev=HEAD)
 fi
-args+=("${pkgs[@]}")
 
-exec bash tools/hooks/golangci-lint.sh "${args[@]}"
+# Process each staged package once and run it from its owning Go module.
+packages=()
+modules=()
+while IFS= read -r -d '' path; do
+    package=$(dirname "$path")
+    for existing in "${packages[@]+"${packages[@]}"}"; do
+        [[ "$existing" != "$package" ]] || continue 2
+    done
+    packages+=("$package")
+    module=$package
+    while [[ "$module" != "." && ! -f "$module/go.mod" ]]; do
+        module=$(dirname "$module")
+    done
+    modules+=("$module")
+done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.go' ':!internal/luavm/**')
+
+checked=()
+for module in "${modules[@]+"${modules[@]}"}"; do
+    for existing in "${checked[@]+"${checked[@]}"}"; do
+        [[ "$existing" != "$module" ]] || continue 2
+    done
+    checked+=("$module")
+    targets=()
+    for index in "${!packages[@]}"; do
+        [[ "${modules[index]}" == "$module" ]] || continue
+        package=${packages[index]}
+        if [[ "$package" == "$module" ]]; then
+            targets+=(".")
+        elif [[ "$module" == "." ]]; then
+            targets+=("./$package")
+        else
+            targets+=("./${package#"$module"/}")
+        fi
+    done
+    (cd "$module" && bash "$root/tools/hooks/golangci-lint.sh" "${args[@]}" "${targets[@]}")
+done

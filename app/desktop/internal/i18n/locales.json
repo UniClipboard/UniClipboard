@@ -11561,6 +11561,54 @@
     "pt-BR": "Acessório",
     "ru": "Аксессуар"
   },
+  "使用另一台设备扫描此核对猫码": {
+    "en": "Scan this verification QR code with the other device",
+    "ja": "もう一方のデバイスでこの確認用QRコードを読み取る",
+    "pt-BR": "Escaneie este código QR de verificação com o outro dispositivo",
+    "ru": "Отсканируйте этот QR-код проверки на другом устройстве"
+  },
+  "返回像素猫": {
+    "en": "Back to pixel cat",
+    "ja": "ピクセル猫に戻る",
+    "pt-BR": "Voltar ao gato em pixels",
+    "ru": "Назад к пиксельному коту"
+  },
+  "6 项指纹特征": {
+    "en": "6 fingerprint traits",
+    "ja": "フィンガープリントの特徴6項目",
+    "pt-BR": "6 características da impressão digital",
+    "ru": "6 признаков отпечатка"
+  },
+  "悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。": {
+    "en": "Hover over a trait to highlight it on the cat. Use Verification QR or Full fingerprint to compare all 128 bits.",
+    "ja": "特徴のラベルにカーソルを合わせると、猫の該当箇所が強調表示されます。128ビットすべてを照合するには、確認用QRまたは完全なフィンガープリントを選択してください。",
+    "pt-BR": "Passe o ponteiro sobre uma característica para destacá-la no gato. Use o QR de verificação ou a impressão digital completa para comparar os 128 bits.",
+    "ru": "Наведите указатель на признак, чтобы выделить его на коте. Чтобы сравнить все 128 бит, выберите QR-код проверки или полный отпечаток."
+  },
+  "单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。": {
+    "en": "Use a path's switch to pause or resume it. The policy controls automatic sync and incoming transfers on this device. You can still send items manually.",
+    "ja": "経路ごとのスイッチで一時停止と再開を切り替えます。ポリシーはこのデバイスの自動同期と受信に適用されます。手動送信は引き続き使えます。",
+    "pt-BR": "Use o controle de cada rota para pausá-la ou retomá-la. A política controla a sincronização automática e o recebimento neste dispositivo. Você ainda pode enviar itens manualmente.",
+    "ru": "Переключатель маршрута приостанавливает или возобновляет его работу. Политика управляет автоматической синхронизацией и приёмом на этом устройстве. Отправка вручную по-прежнему доступна."
+  },
+  "由双方公钥共同派生，两端应完全一致": {
+    "en": "Derived from both public keys. It must match on both devices.",
+    "ja": "両方の公開鍵から生成されます。両方のデバイスで完全に一致する必要があります。",
+    "pt-BR": "Derivada das duas chaves públicas. Deve ser idêntica nos dois dispositivos.",
+    "ru": "Создаётся из открытых ключей обоих устройств. Отпечаток должен совпадать на обоих устройствах."
+  },
+  "来源插件": {
+    "en": "Source plugin",
+    "ja": "提供元プラグイン",
+    "pt-BR": "Plugin de origem",
+    "ru": "Плагин-источник"
+  },
+  "同步路径": {
+    "en": "Sync path",
+    "ja": "同期経路",
+    "pt-BR": "Rota de sincronização",
+    "ru": "Маршрут синхронизации"
+  },
   "导出": {
     "en": "Export",
     "ja": "エクスポート",

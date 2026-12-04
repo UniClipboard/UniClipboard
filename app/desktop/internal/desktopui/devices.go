@@ -313,24 +313,6 @@ func isDefaultBindingPolicy(p engine.BindingSyncPolicy) bool {
 	return p.Normalized() == engine.DefaultBindingSyncPolicy()
 }
 
-func (d *viewState) bindingPolicyShortTag(b deviceBinding) string {
-	p := b.policy.Normalized()
-	if isDefaultBindingPolicy(p) {
-		return ""
-	}
-	if p.Text == p.Images && p.Images == p.Files {
-		switch p.Text {
-		case engine.SyncDirectionSendOnly:
-			return d.tr("仅发送")
-		case engine.SyncDirectionReceiveOnly:
-			return d.tr("仅接收")
-		case engine.SyncDirectionDisabled:
-			return d.tr("不同步")
-		}
-	}
-	return d.tr("自定义")
-}
-
 func (d *viewState) bindingDirectionShortLabel(dir engine.SyncDirection) string {
 	switch dir {
 	case engine.SyncDirectionSendOnly:
@@ -1381,7 +1363,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 						}
 						expanded := d.bindingExpanded(b, len(auth))
 						customized := !isDefaultBindingPolicy(b.policy)
-						ui.Column(c.Key("path-" + b.id)).Radius(12).Background(deviceInspectorCardBg(k)).
+						ui.Column(c.Key("path-"+b.id)).Radius(12).Background(deviceInspectorCardBg(k)).
 							Border(1, deviceCardBorder(k)).Clip().Children(func() {
 							ui.Row(c.Key("head")).Padding(12, 14).Gap(8).AlignItems(ui.Center).Children(func() {
 								toggle := ui.ButtonBase(c.Key("toggle-expand")).Label(d.tr("展开或收起同步策略") + " " + d.channelDisplayName(b.instanceID)).

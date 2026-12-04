@@ -452,7 +452,7 @@ func (d *viewState) fingerprintCatStage(c *ui.Context, k desktopkit.Kit, f ident
 	}
 
 	ui.Row(c.Key("cat-view")).Wrap().Gap(20).AlignItems(ui.Center).Children(func() {
-		stage := ui.Box(c.Key("cat-stage")).Size(stageSize, stageSize).Radius(stageSize / 2).Shrink(0).
+		stage := ui.Box(c.Key("cat-stage")).Size(stageSize, stageSize).Radius(stageSize/2).Shrink(0).
 			AlignItems(ui.Center).Justify(ui.Center).Background(stageBg).Border(1, stageEdge)
 		hovered := -1
 		ui.Column(c.Key("traits")).Grow(1).MinWidth(180).Gap(10).Children(func() {

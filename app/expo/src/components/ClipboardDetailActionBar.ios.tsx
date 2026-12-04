@@ -1,6 +1,8 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import { Pressable, StyleSheet, Text, View, type ColorValue } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import {
+  Check,
   CheckCircle2,
   Copy,
   Download,
@@ -42,6 +44,8 @@ const MENU_IMAGES: Record<string, MenuAction['image']> = {
 
 export function ClipboardDetailActionBar({
   primary,
+  primaryCopied = false,
+  copiedLabel,
   quick,
   overflow,
   quickLabels,
@@ -50,6 +54,13 @@ export function ClipboardDetailActionBar({
 }: ClipboardDetailActionBarProps) {
   const { colors } = theme;
   const { compact, handleLayout } = useDetailActionBarBehavior();
+  const prevCopiedRef = useRef(primaryCopied);
+  useEffect(() => {
+    if (primaryCopied && !prevCopiedRef.current) {
+      void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    }
+    prevCopiedRef.current = primaryCopied;
+  }, [primaryCopied]);
   const menuActions = useMemo<MenuAction[]>(
     () =>
       overflow.map((action) => ({
@@ -79,8 +90,10 @@ export function ClipboardDetailActionBar({
       {primary ? (
         <ActionButton
           action={primary}
-          color={colors.onAccent}
-          backgroundColor={colors.accent}
+          color={primaryCopied ? colors.onSuccess : colors.onAccent}
+          backgroundColor={primaryCopied ? colors.success : colors.accent}
+          iconOverride={primaryCopied ? Check : undefined}
+          label={primaryCopied && copiedLabel ? copiedLabel : primary.label}
           primary
         />
       ) : null}
@@ -116,6 +129,7 @@ function ActionButton({
   action,
   color,
   backgroundColor,
+  iconOverride,
   primary,
   showLabel,
   label = action.label,
@@ -123,16 +137,17 @@ function ActionButton({
   action: ClipboardDetailActionBarProps['quick'][number];
   color: ColorValue;
   backgroundColor: ColorValue;
+  iconOverride?: LucideIcon;
   primary?: boolean;
   showLabel?: boolean;
   label?: string;
 }) {
-  const Icon = ACTION_ICONS[action.key] ?? CheckCircle2;
+  const Icon = iconOverride ?? ACTION_ICONS[action.key] ?? CheckCircle2;
   return (
     <Pressable
       onPress={action.onPress}
       accessibilityRole="button"
-      accessibilityLabel={action.label}
+      accessibilityLabel={label}
       style={({ pressed }) => [
         primary ? styles.primary : styles.secondary,
         showLabel && styles.secondaryExpanded,

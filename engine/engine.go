@@ -99,7 +99,7 @@ type Engine struct {
 	hist               *history
 	syncBackends       []syncBackend
 	hedgeReceives      map[hedgeIdentity]*hedgeReceive
-	hedgeActive        int                         // guarded by mu
+	onlineRelaySends   int                         // guarded by mu
 	dedupInflight      map[store.DedupKey]struct{} // receives being read right now; guarded by mu
 	syncMu             sync.Mutex                  // orders writes of a record's sync summary
 	recv               []*receipt                  // the received list, oldest first

@@ -1,7 +1,7 @@
 # 0042 Bounded P2P and Relay hedging
 
-- Status: Phase 1 implemented and verified in local process acceptance. Physical-device and production acceptance remain open. Phase 2 remains proposed.
-- Date: 2026-12-01
+- Status: Phase 1 implemented and verified in local process acceptance. Physical-device and production acceptance remain open. Phase 2 implemented. See the [local process receipt](../../exec/0042-bounded-p2p-relay-hedging.md#phase-2-local-process-acceptance).
+- Date: 2026-12-04
 - Target living docs: [Pipeline architecture](../../architecture/pipeline.md), [hybrid Relay contract](../../contracts/hybrid-relay-contract.md), [sync backend contract](../../contracts/sync-backend-contract.md), and [observability contract](../../contracts/observability-contract.md).
 
 ## Context
@@ -53,13 +53,39 @@ On session replacement, allow bounded recovery of the result over the new authen
 
 Keep one operation and one target outcome. Apply cancellation, discard, suspension, and trust revocation to the logical delivery. Handle late writes and commits with bounded, idempotent cleanup and expiry. Release each route's leases and temporary resources after its last consumer exits.
 
-### Phase 2 — Large-file P2P-to-Relay continuation
+### Phase 2 — Medium and large payload P2P-to-Relay continuation
 
-Start eligible large-file deliveries with one transfer identity, immutable chunk manifest, and shared receiver assembly from the first P2P chunk. Reuse the verified chunk progress and bounded handoff work from Decision 0040 where applicable. A verified progress record means the receiver checked and recorded that specific chunk. A slow P2P route can continue while verified progress advances.
+Phase 1 covers only single `text/plain` (`<= 4 KiB`) and `image/png` (`<= 32 KiB`) representations. To eliminate the gap for medium payloads (such as a 1 MiB file or screenshot) as well as multi-megabyte files, Phase 2 applies to **every** online delivery that is not handled by Phase 1 and whose encrypted payload fits within `effective_relay_max_bytes` (default `25 MiB`), whenever Relay is enabled, a valid `relay_profile` exists, and the active peer session negotiates `CapRelayHandoff`, `CapRelayChunkAck`, and `CapClipAck`. Payloads above `effective_relay_max_bytes` remain on ordinary streaming P2P with zero upfront chunking overhead.
 
-If P2P stalls or disconnects, stop scheduling new P2P chunks and let eligible Relay send only chunks the receiver has yet to confirm. Preserve recorded chunks. Reconcile in-flight chunks with the receiver bitmap and bound overlap. If no chunks are confirmed, Relay can send the full missing set within admission and resource limits. If every chunk is confirmed and only the final receipt is missing, query the delivery result before planning any further payload work.
+#### Adaptive P2P-first chunking and healthy-path zero-Relay rule
 
-If Relay cannot admit the remaining work, recover P2P within the original deadline where possible. Report the outcome with the applicable route or limit reason. Define how the initial P2P manifest and assembly map to Relay admission and settlement before implementing this phase. Validate this direction separately from the existing Relay-to-P2P handoff.
+Start eligible deliveries with one `transfer_id`, immutable signed `Envelope`, and shared receiver `TransferAssembly` from chunk 0—**without** calling any Relay HTTP endpoint before continuation triggers:
+
+- **Adaptive chunk size (P2P-first only; offline Relay-first keeps the existing `2 MiB` single-chunk 1-RTT path):**
+  - `plainTotal > 2 MiB`: `chunk_size = 1 MiB` (`DefaultChunkSize`), `N = ceil(plainTotal / 1 MiB)`.
+  - `256 KiB < plainTotal <= 2 MiB` (e.g., a 1 MiB file): `chunk_size = 256 KiB` (`MinChunkSize`, already admitted by `relaycrypto` and Relay servers), `N = ceil(plainTotal / 256 KiB)` (e.g., four chunks for 1 MiB of plaintext). The plaintext includes the clip header, so a file of exactly 1 MiB has a fifth, short tail chunk. This allows slowness or stall detection after the first `256 KiB` rather than waiting for the whole file.
+  - `plainTotal <= 256 KiB` (non-Phase-1 payloads such as small files or non-PNG images): `N = 1`, `chunk_size = plainTotal`, still admitted into `TransferAssembly` so a stall or disconnect can hand off cleanly to Relay with receiver-side deduplication.
+- **Verified progress only:** Sender sends `relay_handoff_offer` (with `relay_uploaded_bitmap` all-zeros), waits for `relay_handoff_ack`, and pushes `relay_chunk_data` with at most one in-flight chunk. Only `relay_chunk_ack{status: "recorded", have_bitmap}` counts as verified chunk progress.
+- **Zero Relay traffic when P2P succeeds:** While a P2P-started `TransferAssembly` has not been announced on Relay (`relayAnnounced == false`), the receiver MUST NOT poll `ListTransfers` on assembly wait ticks and MUST NOT issue `POST .../ack` or `DELETE` on completion or abort.
+
+#### Stall, disconnect, and sustained low-speed continuation
+
+Stop scheduling new P2P chunks and hand remaining unconfirmed chunks (`!remoteHave[i]`) to Relay when `remaining_chunks > 0` and any of the following triggers:
+
+1. **Disconnect or transport failure** during `relay_handoff_offer`, `relay_chunk_data`, or session loss.
+2. **Progress stall:** no new `relay_chunk_ack{status: "recorded"}` advances `remoteHave` for `P2P_CHUNK_STALL_TIMEOUT` (initial default `3s`).
+3. **Sustained low speed:** at least one chunk has been confirmed via `relay_chunk_ack{status: "recorded"}`, remaining unconfirmed bytes `>= P2P_SLOW_SWITCH_MIN_REMAINING_BYTES` (`256 KiB`), verified P2P throughput `< P2P_SLOW_SWITCH_MIN_BPS` (`256 KiB/s`), and estimated remaining P2P time `remaining_bytes / verified_bps > P2P_SLOW_SWITCH_MIN_ETA` (`2s`).
+
+At most one in-flight P2P chunk may overlap with Relay upload; the receiver `TransferAssembly` deduplicates chunks idempotently and preserves all previously recorded chunks. If every chunk is already confirmed in `remoteHave` and only the final `clip_ack` is missing, query the delivery result (via `relay_handoff_offer` on a surviving or reconnected session) before planning any Relay work.
+
+#### Mapping to Relay admission, settlement, and fallback
+
+- **Initial rollout (zero Relay server changes):** When continuation triggers, the sender calls the existing `POST /v1/relay/mailboxes/{mailbox_id}/transfers` with the same immutable signed `Envelope`, then uploads and commits **only** the missing chunks (`!remoteHave[i]`). Under this path, Relay admits and deducts `env.total_ciphertext_bytes` at creation under existing account/mailbox limits. Partial-chunk reservation/settlement (charging only the missing subset's committed bytes) is deferred as a backward-compatible server follow-up that keeps the same `Envelope` and `TransferAssembly` identity.
+- **Receiver catch-up on partial Relay uploads:** Live WebSocket `transfer_announced` / `chunk_ready` events merge into the existing `TransferAssembly` and download only missing chunks. During `pollPending`, an incomplete `available_bitmap` still does not create a new assembly (§4.5), but if a matching active `TransferAssembly` already exists locally, `pollPending` merges `available_bitmap` into `asm.available` and wakes `runAssembly` so a transient WebSocket blip cannot strand a partial continuation.
+- **Route and receipt reporting:** Report `TransportRoute = "hybrid"` when at least one chunk was confirmed via P2P and Relay supplied the remainder, or `"relay"` when zero chunks were confirmed via P2P. If Relay commits all remaining chunks and no P2P `clip_ack` arrives, retain `TargetSent` + `ReceiptStageRelayStored`; if P2P delivers `clip_ack`, upgrade to `ReceiptStageRemoteReceived` (or `TargetDiscarded` / `ReceiptStageRemoteDiscarded`).
+- **Relay rejection or unavailability:** If Relay rejects (`429`, `503`, `413`) or is unreachable, keep confirmed receiver chunks intact and attempt bounded P2P recovery within the original delivery deadline. Report the outcome with the applicable route or limit reason.
+
+Validate this P2P-to-Relay direction separately from the existing Relay-to-P2P handoff.
 
 ### Compatibility, quota, and rollout
 
@@ -82,5 +108,5 @@ Bound extra requests, payload and control bytes, and concurrent work per target 
 
 - **Phase 1 correctness.** Cover stalls before and after the P2P header, a stall after progress, delayed or missing feedback, simultaneous validation, lost receipts, successor sessions, receiver restart, and legacy peers. Verify one row, the matching content hash, no repeat clipboard application, and bounded cleanup. Exercise Relay rejection, quota exhaustion, user cancellation, receiver discard, and trust revocation.
 - **Phase 1 rollout.** Compare current routing, immediate hedging, fixed lead, and receiver-progress hedging on identical fixtures. Run on two physical devices under representative shared uplink and weak-network conditions. Measure mobile resource use where applicable. Agree on tail latency and resource limits before choosing defaults. Verify the agreed accounting rule on an isolated production-equivalent ledger.
-- **Phase 2 correctness.** Stall P2P after verified chunks have landed. Assert Relay sends only the missing set, with bounded overlap for in-flight chunks. Cover a stall before any chunk, a lost final receipt, an unavailable Relay, and an over-limit file. Verify one history row, the full file hash, and cleanup.
+- **Phase 2 correctness.** Cover: (a) healthy online P2P for both 1 MiB (`256 KiB` chunks) and multi-megabyte (`1 MiB` chunks) files with zero Relay HTTP requests; (b) P2P stall after verified chunks have landed, asserting Relay uploads only the missing set with at most 1 overlapping in-flight chunk; (c) sustained low-speed P2P on a file near 1 MiB triggering continuation after chunk 0 confirms; (d) stall or disconnect before chunk 0; (e) lost final `clip_ack` after all chunks are confirmed (result recovery without Relay upload); (f) unavailable or quota-exhausted Relay falling back to P2P recovery; (g) over-limit files (`> effective_relay_max_bytes`) staying on ordinary streaming P2P; and (h) receiver WebSocket blip during partial Relay continuation recovered via `pollPending` merge. Verify one history row, exact full-file SHA-256, and bounded cleanup in every case.
 - **Evidence for each phase.** Record delivery rate, receiver commit latency, sender confirmation separately, P50/P95/P99 with sample counts, route and feedback bytes, duplicate bytes, and quota deltas. Produce a repeatable end-to-end receipt with build identities, fixture hashes, network conditions, and the observed results. [Real-machine verification](../../architecture/real-machine-testing.md)

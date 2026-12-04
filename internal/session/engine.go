@@ -268,7 +268,8 @@ func (b *Backend) SendRelayHandoffOffer(ctx context.Context, peerID string, offe
 		}
 		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeUnavailable)
 	}
-	_ = s.conn.SetWriteDeadline(time.Now().Add(eventTimeout))
+	deadline, _ := writeCtx.Deadline()
+	_ = s.conn.SetWriteDeadline(deadline)
 	err := s.w.WriteJSON(wire.RelayHandoffOffer{
 		T:                   "relay_handoff_offer",
 		V:                   1,
@@ -284,17 +285,16 @@ func (b *Backend) SendRelayHandoffOffer(ctx context.Context, peerID string, offe
 	}
 	s.markTx()
 
-	timer := time.NewTimer(eventTimeout)
-	defer timer.Stop()
 	select {
 	case ack := <-ch:
 		keepAck = ack.Accept
 		return ack, nil
 	case <-s.done:
 		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeUnavailable)
-	case <-ctx.Done():
-		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeCancelled)
-	case <-timer.C:
+	case <-writeCtx.Done():
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeCancelled)
+		}
 		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeTimeout)
 	}
 }

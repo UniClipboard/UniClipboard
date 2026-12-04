@@ -1,0 +1,54 @@
+--- a/deploy/cloudflare/fixture/server.mjs
++++ b/deploy/cloudflare/fixture/server.mjs
+@@ -7,6 +7,7 @@
+ import { createServer as httpServer } from "node:http";
+ import { createServer as httpsServer } from "node:https";
+ import { join, resolve } from "node:path";
++import { connect } from "node:net";
+ import { Readable } from "node:stream";
+ import { pipeline } from "node:stream/promises";
+ import { fileURLToPath } from "node:url";
+@@ -264,6 +265,43 @@
+ 
+ const unix = httpServer(bridge(control));
+ const https = httpsServer(tls, bridge(publicRequest));
++
++// Pass the real WebSocket upgrade through TLS to the local workerd listener.
++https.on("upgrade", async (req, downstream, head) => {
++  const trial = active;
++  if (!trial || resetting || req.method !== "GET" || req.headers.host !== new URL(relayOrigin).host ||
++      !/^\/v1\/relay\/mailboxes\/[^/?]+\/events(?:\?[^#]*)?$/.test(req.url ?? "")) {
++    downstream.end("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
++    return;
++  }
++  let upstream;
++  downstream.on("error", () => downstream.destroy());
++  downstream.on("close", () => upstream?.destroy());
++  try {
++    const url = await trial.mf.ready;
++    if (url.protocol !== "http:" || url.hostname !== loopback || !url.port || trial !== active || downstream.destroyed) {
++      downstream.destroy();
++      return;
++    }
++    upstream = connect({ host: loopback, port: Number(url.port) });
++    upstream.on("error", () => downstream.destroy());
++    upstream.on("close", () => downstream.destroy());
++    upstream.once("connect", () => {
++      const request = [`GET ${req.url} HTTP/1.1`, `MF-Original-URL: ${relayOrigin + req.url}`];
++      for (let i = 0; i < req.rawHeaders.length; i += 2) {
++        const name = req.rawHeaders[i];
++        if (!name.toLowerCase().startsWith("mf-")) request.push(`${name}: ${req.rawHeaders[i + 1]}`);
++      }
++      upstream.write(request.join("\r\n") + "\r\n\r\n");
++      if (head.length) upstream.write(head);
++      downstream.pipe(upstream);
++      upstream.pipe(downstream);
++    });
++  } catch {
++    downstream.destroy();
++  }
++});
++
+ unix.listen(socket);
+ https.listen(0, loopback);
+ await Promise.all([once(unix, "listening"), once(https, "listening")]);

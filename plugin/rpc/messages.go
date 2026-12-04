@@ -466,12 +466,19 @@ type OpenActionPart struct {
 	Index int `json:"index"`
 }
 
+type ActionExportFile struct {
+	PartIndex     int    `json:"part_index"`
+	SuggestedName string `json:"suggested_name"`
+	MIME          string `json:"mime"`
+}
+
 type ActionResult struct {
-	Generation U64         `json:"generation"`
-	Effect     string      `json:"effect,omitempty"`
-	Text       *StreamDesc `json:"text,omitempty"`
-	URL        string      `json:"url,omitempty"`
-	Notice     string      `json:"notice,omitempty"`
+	Generation U64               `json:"generation"`
+	Effect     string            `json:"effect,omitempty"`
+	Text       *StreamDesc       `json:"text,omitempty"`
+	URL        string            `json:"url,omitempty"`
+	Notice     string            `json:"notice,omitempty"`
+	Export     *ActionExportFile `json:"export,omitempty"`
 }
 
 const (

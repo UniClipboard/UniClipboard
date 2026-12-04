@@ -296,7 +296,7 @@ on_error = "block_sync"
 		}
 		actions, err := a.Actions(ctx)
 		need(t, err)
-		if len(actions) != 0 {
+		if len(actions) != 1 || actions[0].Key != "builtin.export/export_image" {
 			t.Fatalf("unexpected Action without text tools: %v", actions)
 		}
 		_, err = a.ExecuteAction(ctx, item.ID, "builtin.text/upper", api.ActionInput{RequestID: request + "-retired"})
@@ -339,6 +339,7 @@ on_error = "block_sync"
 		switch action.PluginID {
 		case "example.texttools":
 			exampleActions++
+		case "builtin.export":
 		default:
 			t.Fatalf("unexpected Action ownership: %v", action)
 		}

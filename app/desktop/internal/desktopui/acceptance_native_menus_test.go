@@ -48,8 +48,7 @@ func scenarioBoardUIMenus(t *testing.T) {
 			{"来源设备", "Linux 工作站", func(d *viewState) string { return d.source }, "linux"},
 			{"标签筛选", "设计", func(d *viewState) string { return d.tag }, "设计"},
 			{"时间范围", "今天", func(d *viewState) string { return d.timeRange }, "today"},
-			{"发送到设备", "工作电脑", func(d *viewState) string { return d.notice }, "演示：已发送到工作电脑"},
-			{"更多操作", "管理标签", func(d *viewState) string {
+			{"更多动作", "管理标签", func(d *viewState) string {
 				if d.tagsOpen {
 					return "open"
 				}

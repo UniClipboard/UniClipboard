@@ -25,12 +25,14 @@ func NewWindow(opts mygo.WindowOptions, systemFrame bool) *mygo.Window {
 // NewFramelessWindow creates a window whose content owns its frame.
 func NewFramelessWindow(opts mygo.WindowOptions) *mygo.Window {
 	opts.Frameless = true
-	return withLinuxChrome(true, func() *mygo.Window {
+	win := withLinuxChrome(true, func() *mygo.Window {
 		if runtime.GOOS == "linux" {
 			Configure(&opts, runtime.GOOS, false)
 		}
 		return mygo.NewWindow(opts)
 	})
+	configureWindowsFramelessWindow(win, opts)
+	return win
 }
 
 // NewFlyout keeps the native parent, placement and focus behavior.

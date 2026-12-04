@@ -930,17 +930,26 @@ func (p *Proxy) run(ctx context.Context, ac plugin.ActionContext) error {
 	}
 	switch effect {
 	case plugin.ActionEffectOpenURL:
-		if opened || res.Text != nil || res.Notice != "" || res.URL == "" {
+		if opened || res.Text != nil || res.Notice != "" || res.Export != nil || res.URL == "" {
 			return rpc.NewError(rpc.CodeInvalidState)
 		}
 		return ac.OpenURL(res.URL)
 	case plugin.ActionEffectNotify:
-		if opened || res.Text != nil || res.URL != "" || res.Notice == "" {
+		if opened || res.Text != nil || res.URL != "" || res.Export != nil || res.Notice == "" {
 			return rpc.NewError(rpc.CodeInvalidState)
 		}
 		return ac.SetNotice(res.Notice)
+	case plugin.ActionEffectExportFile:
+		if opened || res.Text != nil || res.URL != "" || res.Notice != "" || res.Export == nil {
+			return rpc.NewError(rpc.CodeInvalidState)
+		}
+		return ac.ExportFile(plugin.ExportFileSpec{
+			PartIndex:     res.Export.PartIndex,
+			SuggestedName: res.Export.SuggestedName,
+			MIME:          res.Export.MIME,
+		})
 	}
-	if res.URL != "" || res.Notice != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
+	if res.URL != "" || res.Notice != "" || res.Export != nil || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
 	select {

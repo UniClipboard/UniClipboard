@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"path/filepath"
 	"runtime"
 	"slices"
 	"strings"
@@ -1769,6 +1770,27 @@ func (d *viewState) runHistoryAction(id, key string) {
 		var resultURL string
 		var qrImg *image.NRGBA
 		var truncated bool
+		var exportedPath string
+		var exportedMIME string
+		var exportCancelled bool
+		var exportErr error
+		if err == nil && result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile && result.Effect.Export != nil {
+			exp := result.Effect.Export
+			exportedMIME = exp.MIME
+			destPath, pickErr := d.pickExportDestination(title, exp.SuggestedName, exp.MIME)
+			switch {
+			case pickErr != nil:
+				exportErr = pickErr
+			case destPath == "":
+				exportCancelled = true
+			default:
+				if werr := writeExportedHistoryPart(callCtx, client, string(exp.HistoryID), exp.PartIndex, destPath); werr != nil {
+					exportErr = werr
+				} else {
+					exportedPath = destPath
+				}
+			}
+		}
 		if err == nil && wantPresent && result.Item.ID != "" {
 			if rc, cerr := client.HistoryContent(callCtx, result.Item.ID, 0); cerr == nil {
 				raw, rerr := io.ReadAll(io.LimitReader(rc, presentMaxBytes+1))
@@ -1863,6 +1885,45 @@ func (d *viewState) runHistoryAction(id, key string) {
 				d.toasts.Update(toastIDActionRun, result.Effect.Notice, desktopkit.ToastOptions{
 					Status:   desktopkit.ToastSuccess,
 					Duration: 3 * time.Second,
+				})
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectExportFile {
+				if exportCancelled {
+					l.message = ""
+					d.notice = ""
+					d.toastDismiss(toastIDActionRun)
+					return
+				}
+				if exportErr != nil {
+					l.message = liveErrorMessage(exportErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				l.message = ""
+				d.notice = ""
+				successTitle := d.tr("已导出文件")
+				if strings.HasPrefix(strings.ToLower(exportedMIME), "image/") {
+					successTitle = d.tr("已导出图片")
+				}
+				savedPath := exportedPath
+				d.toasts.Update(toastIDActionRun, successTitle, desktopkit.ToastOptions{
+					Description: filepath.Base(savedPath),
+					Status:      desktopkit.ToastSuccess,
+					Duration:    5 * time.Second,
+					Actions: []desktopkit.ToastAction{{
+						Label:   d.revealInFolderLabel(),
+						Variant: "secondary",
+						OnClick: func() {
+							_ = d.revealExportedFile(savedPath)
+						},
+					}},
 				})
 				return
 			}

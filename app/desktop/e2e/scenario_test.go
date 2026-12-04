@@ -294,7 +294,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			}
 			var bar *desktopNode
 			for i := range nodes {
-				if nodes[i].Role == "toolbar" && nodes[i].Label == "全部" {
+				if nodes[i].Role == "toolbar" && (nodes[i].Label == "工具栏" || nodes[i].Label == "全部") {
 					bar = &nodes[i]
 					break
 				}
@@ -314,7 +314,7 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 				if n.Role == "button" && n.Label == "收起搜索" {
 					takeover = true
 				}
-				if n.Label != "显示方式" && n.Label != "发送到设备" && n.Label != "切换收藏" && n.Label != "动作" && n.Label != "更多操作" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
+				if n.Label != "显示方式" && n.Label != "收起搜索" && n.Label != "最小化" && n.Label != "最大化" && n.Label != "还原" && n.Label != "关闭" && n.Role != "search" {
 					continue
 				}
 				b := n.Bounds
@@ -357,12 +357,12 @@ func desktopCommands() map[string]func(*testscript.TestScript, bool, []string) {
 			} else {
 				core := 0
 				for _, n := range controls {
-					if n.Label == "显示方式" || n.Label == "发送到设备" || n.Label == "切换收藏" || n.Label == "更多操作" || n.Role == "search" {
+					if n.Label == "显示方式" || n.Role == "search" {
 						core++
 					}
 				}
-				if core != 5 {
-					return fmt.Errorf("toolbar controls=%d, want 5", core)
+				if core != 2 {
+					return fmt.Errorf("toolbar controls=%d, want 2", core)
 				}
 			}
 			data, err := json.MarshalIndent(nodes, "", "  ")

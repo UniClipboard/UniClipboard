@@ -37,13 +37,24 @@ type ActionInfo struct {
 	Cue         *plugin.ActionCueSpec `json:"cue,omitempty"`
 }
 
+// ActionExportFile describes a validated host-owned file export intent for one
+// source history part (effect="export_file").
+type ActionExportFile struct {
+	HistoryID     HistoryID `json:"history_id"`
+	PartIndex     int       `json:"part_index"`
+	SuggestedName string    `json:"suggested_name"`
+	MIME          string    `json:"mime"`
+}
+
 // ActionEffect carries a bounded non-history result returned by RunAction
-// ("open_url" or "notify"). It is returned only in the synchronous response to
-// the triggering caller and never written to events, logs, or telemetry.
+// ("open_url", "notify", or "export_file"). It is returned only in the
+// synchronous response to the triggering caller and never written to events,
+// logs, or telemetry.
 type ActionEffect struct {
-	Kind   string `json:"kind"`             // open_url | notify
-	URL    string `json:"url,omitempty"`    // validated http(s) or mailto URL (effect="open_url")
-	Notice string `json:"notice,omitempty"` // validated single-line status notice (effect="notify")
+	Kind   string            `json:"kind"`             // open_url | notify | export_file
+	URL    string            `json:"url,omitempty"`    // validated http(s) or mailto URL (effect="open_url")
+	Notice string            `json:"notice,omitempty"` // validated single-line status notice (effect="notify")
+	Export *ActionExportFile `json:"export,omitempty"` // validated source-part export intent (effect="export_file")
 }
 
 func cloneActionEffect(e *ActionEffect) *ActionEffect {
@@ -51,6 +62,10 @@ func cloneActionEffect(e *ActionEffect) *ActionEffect {
 		return nil
 	}
 	cp := *e
+	if e.Export != nil {
+		ex := *e.Export
+		cp.Export = &ex
+	}
 	return &cp
 }
 
@@ -166,6 +181,7 @@ type actionContext struct {
 	text   *string
 	url    *string
 	notice *string
+	export *plugin.ExportFileSpec
 	fault  *Error
 	parts  []plugin.ActionPart
 	open   func(context.Context, int) (io.ReadCloser, error)
@@ -206,7 +222,7 @@ func (c *actionContext) SetText(text string) error {
 		return c.fault
 	case c.effect != plugin.ActionEffectCommitText:
 		c.fault = newErr(CodeInvalidArgument, "this action does not return text")
-	case c.text != nil || c.url != nil || c.notice != nil:
+	case c.text != nil || c.url != nil || c.notice != nil || c.export != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case text == "" || !utf8.ValidString(text):
 		c.fault = newErr(CodeInvalidArgument, "the result must be non-empty UTF-8 text")
@@ -232,7 +248,7 @@ func (c *actionContext) OpenURL(raw string) error {
 		return c.fault
 	case c.effect != plugin.ActionEffectOpenURL:
 		c.fault = newErr(CodeInvalidArgument, "this action does not return an open_url intent")
-	case c.text != nil || c.url != nil || c.notice != nil:
+	case c.text != nil || c.url != nil || c.notice != nil || c.export != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case plugin.ValidatePluginOpenURL(raw) != nil:
 		c.fault = newErr(CodeInvalidArgument, "the open URL is invalid or not permitted")
@@ -256,7 +272,7 @@ func (c *actionContext) SetNotice(msg string) error {
 		return c.fault
 	case c.effect != plugin.ActionEffectNotify:
 		c.fault = newErr(CodeInvalidArgument, "this action does not return a notice")
-	case c.text != nil || c.url != nil || c.notice != nil:
+	case c.text != nil || c.url != nil || c.notice != nil || c.export != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case plugin.ValidateActionNotice(msg) != nil:
 		c.fault = newErr(CodeInvalidArgument, "the notice must be non-empty single-line UTF-8 within 256 bytes")
@@ -265,6 +281,32 @@ func (c *actionContext) SetNotice(msg string) error {
 		return c.fault
 	}
 	c.notice = &msg
+	return nil
+}
+
+// ExportFile supplies the one export_file host intent (no history item).
+// A second call, calling on another effect, an out-of-range part index, or an
+// invalid spec fails the whole run.
+func (c *actionContext) ExportFile(spec plugin.ExportFileSpec) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case !c.active:
+		return newErr(CodeResourceExpired, "the action has ended")
+	case c.fault != nil:
+		return c.fault
+	case c.effect != plugin.ActionEffectExportFile:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return an export_file intent")
+	case c.text != nil || c.url != nil || c.notice != nil || c.export != nil:
+		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
+	case plugin.ValidateExportFileSpec(spec) != nil || spec.PartIndex >= len(c.parts):
+		c.fault = newErr(CodeInvalidArgument, "the export_file spec is invalid or out of range")
+	}
+	if c.fault != nil {
+		return c.fault
+	}
+	cp := spec
+	c.export = &cp
 	return nil
 }
 
@@ -604,7 +646,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 	stopSource()
 	ac.mu.Lock()
 	ac.active = false
-	text, urlVal, noticeVal, fault := ac.text, ac.url, ac.notice, ac.fault
+	text, urlVal, noticeVal, exportVal, fault := ac.text, ac.url, ac.notice, ac.export, ac.fault
 	ac.mu.Unlock()
 	var remoteError *rpc.Error
 	timedOut := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &remoteError) && remoteError.Code == rpc.CodeTimeout)
@@ -634,6 +676,19 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid notice")
 		}
 		return nil, &ActionEffect{Kind: plugin.ActionEffectNotify, Notice: *noticeVal}, nil
+	case plugin.ActionEffectExportFile:
+		if exportVal == nil || plugin.ValidateExportFileSpec(*exportVal) != nil || exportVal.PartIndex >= len(handle.Content.Parts) {
+			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid export_file intent")
+		}
+		return nil, &ActionEffect{
+			Kind: plugin.ActionEffectExportFile,
+			Export: &ActionExportFile{
+				HistoryID:     r.source,
+				PartIndex:     exportVal.PartIndex,
+				SuggestedName: exportVal.SuggestedName,
+				MIME:          exportVal.MIME,
+			},
+		}, nil
 	}
 	if text == nil {
 		return nil, nil, newErr(CodeInvalidArgument, "the action produced no result")

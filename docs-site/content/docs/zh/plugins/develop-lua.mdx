@@ -70,7 +70,7 @@ return {
     id = "title",                       -- [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
     title = "Title Case",               -- 1..64 字节纯文本（单语言）
     accepts = { "text" },               -- Lua 只支持 text
-    placements = { "history.item_menu", "history.toolbar" }, -- 还可用 "quick_panel"，或用 "cue" 并声明 cue 配置块
+    placements = { "history.item_menu", "history.toolbar" }, -- 还可用 "history.context_menu"、"history.actionbar_more"、"quick_panel"，或用 "cue" 并声明 cue 配置块
     post_actions = { "copy", "notify" },-- copy/notify/present/select/none（none 互斥）
   } },
 
@@ -300,7 +300,7 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**验证**：复制一段测试文本，在历史中查看标签；Action 在历史条目菜单或工具栏中触发。插件不可用时 `unic plugin list` 会显示状态。可以用 `UNIC_HOME=/tmp/unicA` 启动一个独立的测试节点，避免影响日常数据。
+**验证**：复制一段测试文本，在历史中查看标签；Action 在历史条目右键菜单或底部操作栏「…」菜单中触发。插件不可用时 `unic plugin list` 会显示状态。可以用 `UNIC_HOME=/tmp/unicA` 启动一个独立的测试节点，避免影响日常数据。
 
 </Step>
 </Steps>

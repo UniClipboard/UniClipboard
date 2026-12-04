@@ -158,9 +158,6 @@ func TestNarrowTitlebarWindowsAllActionsAndDetail(t *testing.T) {
 					if _, ok := tt.AccessByRole(ui.RoleButton, "搜索历史"); !ok {
 						t.Fatal("expected collapsed search trigger button in narrow idle toolbar")
 					}
-					if _, ok := tt.AccessByRole(ui.RoleMenuButton, "动作"); !ok {
-						t.Fatal("expected 4th command button (动作) visible in narrow idle toolbar")
-					}
 
 					// Open single-pane detail view (adds Back icon button) and verify still zero overlap.
 					d.detailOpen = true
@@ -250,9 +247,9 @@ func TestNarrowTitlebarSearchTakeoverInteraction(t *testing.T) {
 	}
 	assertToolbarNoOverlap(t, tt, "工具栏", 600)
 	saveOptionalCapture(t, tt, "win-600-dark-active-pill")
-	// Commands (list/grid, pin, more) are immediately reachable while search/filter stays active!
-	if _, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); !ok {
-		t.Fatal("pin command should be reachable after collapsing takeover with active filter")
+	// Layout toggle remains immediately reachable while search/filter stays active!
+	if _, ok := tt.AccessByRole(ui.RoleGroup, "显示方式"); !ok {
+		t.Fatal("layout switcher should be reachable after collapsing takeover with active filter")
 	}
 
 	// 5. Cmd/Ctrl+F re-opens takeover with existing query & filter intact.
@@ -328,15 +325,12 @@ func TestNarrowTitlebarUltraNarrowZoomOverflow(t *testing.T) {
 	d.zoomStep = 5
 	tt := ui.NewTesterWith(d.view, 600, 480, ui.TesterOptions{Dark: true})
 	assertToolbarNoOverlapScaled(t, tt, "工具栏", 600, zoomScale(d.zoomStep))
-	// Secondary commands fold into "更多操作" so nothing overflows.
+	// Duplicated per-item top toolbar controls are removed; titlebar stays clean without overflow.
 	if _, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); ok {
-		t.Fatal("expected 切换收藏 folded into overflow menu in ultra-narrow zoomed toolbar")
+		t.Fatal("did not expect duplicated 切换收藏 button in history top toolbar")
 	}
-	if err := tt.Click("更多操作"); err != nil {
-		t.Fatal(err)
-	}
-	if !tt.HasText("发送到设备") || !tt.HasText("管理标签") {
-		t.Fatalf("expected folded commands inside 更多操作 menu, texts=%v", tt.Texts())
+	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "更多操作"); ok {
+		t.Fatal("did not expect duplicated 更多操作 button in history top toolbar")
 	}
 }
 

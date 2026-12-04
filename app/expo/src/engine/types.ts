@@ -285,6 +285,9 @@ export interface ReceivedContent {
   peer_id?: string;
   channel_id?: string;
   auto_apply?: boolean;
+  delivery_mode?: "live" | "catchup";
+  send_seq?: number;
+  auto_apply_superseded?: boolean;
   received_at_ms: number;
   expires_at_ms: number;
   apply_state: "available" | "applying" | "applied" | "failed" | "deferred" | string;
@@ -491,6 +494,7 @@ export interface ClipboardChangedEvent {
   changeCount: number;
   hasStrings?: boolean;
   hasImages?: boolean;
+  manualOnly?: boolean;
 }
 
 export interface EngineEvent {

@@ -81,6 +81,7 @@ interface EngineStoreState {
   candidates: EngineCandidate[];
   received: ReceivedContent[];
   autoApplyReceived: boolean;
+  shareSessionActive: boolean;
   automaticCapture: boolean;
   fileCache: FileCacheState | null;
   pendingClipboardHint: ClipboardChangedEvent | null;
@@ -119,6 +120,7 @@ interface EngineStoreState {
   refreshAll: (reason?: "reopened") => Promise<void>;
   clearError: () => void;
   setAutoApplyReceived: (enabled: boolean) => Promise<void>;
+  setShareSessionActive: (active: boolean) => Promise<void>;
   setAutomaticCapture: (enabled: boolean) => Promise<void>;
   updateSettings: (
     mutator: (settings: EngineSettings) => EngineSettings,
@@ -491,9 +493,10 @@ async function startLiveEngineAndSubscribe(
   const subClipboard = unicEngineNative.addClipboardChangedListener((payload) => {
     const state = get();
     if (!state.automaticCapture || state.bootStage !== "main") return;
+    if (state.shareSessionActive) return;
     latestClipboardChange = payload;
     const autoPush = state.snapshot?.settings.value.sync.automatic ?? false;
-    if (autoPush) {
+    if (autoPush && !payload.manualOnly) {
       set({ pendingClipboardHint: null });
       const restoreHint = () => {
         const current = get();
@@ -564,6 +567,7 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   candidates: [],
   received: [],
   autoApplyReceived: false,
+  shareSessionActive: false,
   automaticCapture: true,
   fileCache: null,
   pendingClipboardHint: null,
@@ -1011,27 +1015,28 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
   refreshReceived: async () => {
     if (get().mode !== "live" || get().bootStage !== "main") return;
     try {
-      const received = await unicEngineNative.listReceived();
-      set({ received: received ?? [] });
-      const activeIds = new Set((received ?? []).map((item) => item.receipt_id));
+      const received = (await unicEngineNative.listReceived()) ?? [];
+      set({ received });
+      const activeIds = new Set(received.map((item) => item.receipt_id));
       for (const id of autoAppliedReceiptIds) {
         if (!activeIds.has(id)) autoAppliedReceiptIds.delete(id);
       }
 
-      const { autoApplyReceived, capabilities } = get();
+      const { autoApplyReceived, capabilities, shareSessionActive } = get();
       if (
         autoApplyReceived &&
         capabilities?.effective?.apply === "available" &&
-        received?.length > 0
+        !shareSessionActive &&
+        received.length > 0
       ) {
-        const newest = received[0];
+        const candidate = received.find((entry) => !entry.auto_apply_superseded);
         if (
-          newest.apply_state === "available" &&
-          !autoAppliedReceiptIds.has(newest.receipt_id)
+          candidate?.apply_state === "available" &&
+          !autoAppliedReceiptIds.has(candidate.receipt_id)
         ) {
-          autoAppliedReceiptIds.add(newest.receipt_id);
+          autoAppliedReceiptIds.add(candidate.receipt_id);
           try {
-            await unicEngineNative.applyReceivedToClipboard(newest.receipt_id);
+            await unicEngineNative.applyReceivedToClipboard(candidate.receipt_id, true);
             const updated = await unicEngineNative.listReceived();
             set({ received: updated });
           } catch {
@@ -1171,6 +1176,11 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     await unicEngineNative.setAutoApplyReceived(enabled);
     set({ autoApplyReceived: enabled });
     if (enabled) await get().refreshReceived();
+  },
+
+  setShareSessionActive: async (active) => {
+    set({ shareSessionActive: active });
+    await unicEngineNative.setShareSessionActive(active);
   },
 
   setAutomaticCapture: async (enabled) => {

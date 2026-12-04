@@ -196,6 +196,9 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if generations, ok := in.Plugin.(interface{ SupportsPeerRuntimeGeneration() bool }); ok && in.Builtin {
 					pp.supportsRuntimeGeneration = generations.SupportsPeerRuntimeGeneration()
 				}
+				if sequencing, ok := in.Plugin.(interface{ SupportsSendSequence() bool }); ok && in.Builtin {
+					pp.supportsSendSequence = sequencing.SupportsSendSequence()
+				}
 				if aa, ok := in.Plugin.(plugin.PeerAuthorityAware); ok {
 					aa.SetPeerAuthority(pp)
 				}

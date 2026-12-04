@@ -1,0 +1,10 @@
+appId: app.uniclipboard.shell
+name: Verify explicit share sheet contents
+---
+- extendedWaitUntil:
+    visible:
+      id: send-close
+    timeout: 30000
+- assertVisible: ".*${SHARED_TEXT}.*"
+- assertNotVisible: 'Allow Paste|允许粘贴'
+- takeScreenshot: conflict-send-sheet

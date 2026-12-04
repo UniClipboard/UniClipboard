@@ -114,9 +114,20 @@ and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
 iOS Markdown files, uploads the IPA, and waits for App Store Connect to process
 that app, version, and build number. A separate job writes and reads back the
 English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
-the two Markdown bodies with section-heading markers removed. Its receipt
-records the App Store Connect build ID and the text digest for each language.
-The App Store Connect key needs permission to edit TestFlight build metadata.
+the two Markdown bodies with section-heading markers removed, then runs
+`tools/release/ios_profiles.py testflight-distribute` when
+`IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
+internal Beta groups directly; for external Beta groups, if the current
+marketing version already has an approved TestFlight Beta build it attaches the
+external groups without creating a new review submission, if another iOS build
+is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers
+external submission cleanly with a `deferred_active_review` receipt and warning
+(respecting App Store Connect's single-active-review limit), and otherwise it
+attaches the external groups and submits the build to Beta App Review. Its
+receipts record the App Store Connect build ID, the text digest for each
+language, and the Beta group / review submission state.
+The App Store Connect key needs permission to edit TestFlight build metadata and
+manage Beta groups / Beta App Review submissions.
 
 After TestFlight processing and notes verification, the `Production` delivery
 job checks the original candidate and first registers the numbered iOS build in
@@ -442,7 +453,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

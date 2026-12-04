@@ -70,7 +70,7 @@ return {
     id = "title",                       -- [a-z][a-z0-9_-]*, ≤64 bytes, unique within plugin
     title = "Title Case",               -- 1..64 bytes plain text (single language)
     accepts = { "text" },               -- Lua supports text only
-    placements = { "history.item_menu", "history.toolbar" }, -- "quick_panel" also available
+    placements = { "history.item_menu", "history.toolbar" }, -- "quick_panel" or "cue" with a cue block
     post_actions = { "copy", "notify" },-- copy/notify/present/select/none (none is mutually exclusive)
   } },
 
@@ -112,7 +112,7 @@ If any method fails or the callback throws an error, **all changes from that cal
 ### run_action(ctx)
 
 - `ctx.action` is the triggered Action ID; `ctx.item` is as above (read-only).
-- Must call `ctx:set_text(s)` **exactly once**; the result becomes a new history item with `origin=action`, and the host then copies or notifies according to `post_actions`.
+- Call the result method for the declared `effect` exactly once. Use `ctx:set_text(s)` for `commit_text` (the default), `ctx:open_url(s)` for `open_url`, or `ctx:set_notice(s)` for `notify`. Only `commit_text` creates a history item.
 - `ctx:notify(msg)` is available.
 
 ### on_event(ev)
@@ -327,6 +327,6 @@ unic plugin enable yourname.demo
 | Config error on startup | `init` encountered an unknown key or wrong type; manifest `[config]` does not match schema |
 | Manifest rejected | Invalid `id` format, mismatch with script return value, `name`/`summary` too long, or invalid i18n key |
 | Plugin becomes unavailable | Timeout, instruction/memory budget exceeded, or runtime error; fix the script and save to reload |
-| Action not shown | Missing `action` capability or `actions` declaration; `accepts` is not `{"text"}`; `placements`/`post_actions` is empty |
-| Action fails | `ctx:set_text` not called or called more than once |
+| Action not shown | Missing `action` capability or `actions` declaration; `accepts` is not `{"text"}`; invalid `placements`, `cue`, or `post_actions` |
+| Action fails | The result method does not match `effect` or was called zero or multiple times |
 | Error using `print`, `os.time`, `require` | Unavailable in sandbox; use `ctx:notify` or remove the dependency |

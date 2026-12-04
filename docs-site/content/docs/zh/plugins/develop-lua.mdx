@@ -70,7 +70,7 @@ return {
     id = "title",                       -- [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
     title = "Title Case",               -- 1..64 字节纯文本（单语言）
     accepts = { "text" },               -- Lua 只支持 text
-    placements = { "history.item_menu", "history.toolbar" }, -- 还可用 "quick_panel"
+    placements = { "history.item_menu", "history.toolbar" }, -- 还可用 "quick_panel"，或用 "cue" 并声明 cue 配置块
     post_actions = { "copy", "notify" },-- copy/notify/present/select/none（none 互斥）
   } },
 
@@ -112,7 +112,7 @@ return {
 ### run_action(ctx)
 
 - `ctx.action` 是被触发的 Action ID；`ctx.item` 同上（只读）。
-- 必须**恰好调用一次** `ctx:set_text(s)`；结果作为来源为 `action` 的新历史条目，之后按 `post_actions` 由宿主复制或提示。
+- 按声明的 `effect` 恰好调用一次结果方法。`commit_text`（默认）调用 `ctx:set_text(s)`，`open_url` 调用 `ctx:open_url(s)`，`notify` 调用 `ctx:set_notice(s)`。只有 `commit_text` 会创建历史条目。
 - `ctx:notify(msg)` 可用。
 
 ### on_event(ev)
@@ -327,6 +327,6 @@ unic plugin enable yourname.demo
 | 启动报配置错误 | `init` 遇到未知键，或配置类型不对；清单 `[config]` 与 Schema 不一致 |
 | 清单被拒绝 | `id` 格式错误、与脚本返回值不一致、`name`/`summary` 超长或 i18n 键非法 |
 | 插件变为不可用 | 超时、超指令/内存预算或运行时报错；修复脚本并保存以重新加载 |
-| Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`/`post_actions` 为空 |
-| Action 失败 | 没有调用或多次调用 `ctx:set_text` |
+| Action 不显示 | 缺少 `action` 能力或 `actions` 声明；`accepts` 不是 `{"text"}`；`placements`、`cue` 或 `post_actions` 无效 |
+| Action 失败 | 结果方法与 `effect` 不符，或调用次数不是一次 |
 | 使用 `print`、`os.time`、`require` 报错 | 沙箱中不可用，改用 `ctx:notify` 或去掉依赖 |

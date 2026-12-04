@@ -32,6 +32,7 @@ monorepo：平台无关的 Go 核心在根（`engine/` 是公开 SDK，`internal
 
 - 改了行为，就在同一次改动里更新对应的架构页或契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`。
 - Before pushing a branch or opening a pull request, follow the [documentation preflight](CONTRIBUTING.md#submit-a-change). Stop if it fails.
+- 每次创建 PR（`gh pr create` 或新建 Draft PR）前，必须先触发 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md) 子代理扫描 `docs-site/` 对外文档一致性（功能行为、操作流程、截图、术语与中英文镜像），按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 处置后再提 PR。
 - 决策实现完成后必须“落地”再归档：结论合并进架构页/契约/本文件“约定”，再移入 `archive/`。流程用 `/maintain-docs`。
 - 代码注释、README、各端 AGENTS.md 只链接架构页与契约，不链接 `archive/`。新决策写进 `docs/decisions/proposed/`，按编号命名并登记到台账。
 - 开发闭环编排：Lody Agent Roles 维护了 `Coordinator`、`Planner`、`Implementer`、`Verifier` 四个角色，完整 S/M/L 通道、交接单、门禁与熔断见 [dev-loop](.agents/skills/dev-loop/SKILL.md)。

@@ -53,6 +53,8 @@ paths:
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
   - .github/workflows/release-ios.yml
+  - .github/workflows/prepare-ios-appstore-notes.yml
+  - .github/workflows/submit-ios-appstore.yml
   - .github/workflows/mirror-gitcode.yml
   - .github/workflows/prepare-release.yml
   - .github/workflows/release-on-merge.yml
@@ -61,6 +63,7 @@ paths:
   - .github/workflows/check-nix.yml
   - .github/workflows/check-nix-vendor.yml
   - .github/prompts/prepare-release-changelog.codex.md
+  - .github/prompts/ios-appstore-changelog.codex.md
   - tools/ci
   - app/expo/app.config.js
   - app/expo/plugins/withUnsignedAndroidRelease.js
@@ -114,9 +117,20 @@ and exports the signed IPA and dSYMs. With `publish` enabled, it validates the
 iOS Markdown files, uploads the IPA, and waits for App Store Connect to process
 that app, version, and build number. A separate job writes and reads back the
 English (`en-US`) and Simplified Chinese (`zh-Hans`) **What to Test** text from
-the two Markdown bodies with section-heading markers removed. Its receipt
-records the App Store Connect build ID and the text digest for each language.
-The App Store Connect key needs permission to edit TestFlight build metadata.
+the two Markdown bodies with section-heading markers removed, then runs
+`tools/release/ios_profiles.py testflight-distribute` when
+`IOS_TESTFLIGHT_BETA_GROUPS` is configured. Distribution attaches any configured
+internal Beta groups directly; for external Beta groups, if the current
+marketing version already has an approved TestFlight Beta build it attaches the
+external groups without creating a new review submission, if another iOS build
+is already in Beta App Review (`WAITING_FOR_REVIEW` or `IN_REVIEW`) it defers
+external submission cleanly with a `deferred_active_review` receipt and warning
+(respecting App Store Connect's single-active-review limit), and otherwise it
+attaches the external groups and submits the build to Beta App Review. Its
+receipts record the App Store Connect build ID, the text digest for each
+language, and the Beta group / review submission state.
+The App Store Connect key needs permission to edit TestFlight build metadata and
+manage Beta groups / Beta App Review submissions.
 
 After TestFlight processing and notes verification, the `Production` delivery
 job checks the original candidate and first registers the numbered iOS build in
@@ -136,7 +150,20 @@ latest. Delivery receipts record the FlareRelease registration ID and attempts
 as well as the GitHub tag, source commit, channel, and IPA digest.
 Retry failed TestFlight notes or delivery jobs with the original build
 artifact. TestFlight availability, submission for review, and App Store
-publication have their own acceptance states.
+publication have their own acceptance states. For App Store production release
+notes, `.github/workflows/prepare-ios-appstore-notes.yml` runs
+`tools/release/ios_appstore_changelog.py` and Codex
+(`.github/prompts/ios-appstore-changelog.codex.md`) to synthesize all per-build
+changelogs and commits since the previous iOS marketing version into plain-text
+`release/changelogs/ios/v<version>.md` and `v<version>.zh.md` files (validated
+against App Store Connect's plain-text and 4,000-character rules) and opens a
+review PR on `ios-appstore/v<version>`. Once merged,
+`.github/workflows/submit-ios-appstore.yml` runs
+`tools/release/ios_appstore_submit.py` to create or reuse the iOS
+`appStoreVersions` record, attach the target TestFlight build, upload and
+read-back-verify the localized `en-US` and `zh-Hans` What's New text, and
+optionally submit the version through the App Store Connect Review Submissions
+API (`submit_for_review=true`, supporting `MANUAL` or `AFTER_APPROVAL`).
 
 Android release jobs restore Gradle dependencies and task outputs through
 `setup-gradle`. Both APK and AAB builds enable Gradle's task-output cache. Only
@@ -443,7 +470,7 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 | Nix vendorHash check | `.github/workflows/check-nix-vendor.yml` | Any `*.go` file, `go.mod`, `go.sum`, `flake.nix`, `nix/**` and workflow changes. Builds only the vendored Go modules of both Nix packages, so a stale `vendorHash` fails in the pull request that causes it. |
 | Docs Check (`docs-site`) | `.github/workflows/docs-check.yml` | `docs-site/**` and workflow changes. |
 | Repo docs check | `.github/workflows/repo-docs-check.yml` | All PRs and main-branch pushes. Checks documentation links, architecture freshness, and [review trailers](README.md#verification). |
-| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
+| Release checks | `.github/workflows/release-checks.yml` | `release/**`, `prepare-release` / `prepare-ios-appstore-notes` / `submit-ios-appstore` / `release-on-merge` / mobile release / `mirror-gitcode` workflows, prompt/templates and `tools/release/{prepare_release,mobile,android_release,gitcode_mirror,ios_profiles,ios_appstore_changelog,ios_appstore_submit,ios_release}.py`. Runs metadata, notes, and branch validation (`tools/ci/validate_release.py`) plus `prepare_release_test.py`, `mobile_delivery_test.py`, `ios_testflight_notes.py`, `ios_testflight_distribute_test.py`, `ios_appstore_changelog_test.py`, `ios_appstore_submit_test.py`, `ios_flarerelease_test.py`, and `gitcode_mirror_test.py`. |
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 

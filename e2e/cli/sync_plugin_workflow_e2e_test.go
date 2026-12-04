@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -242,6 +243,16 @@ sha256="%x"
 			t.Fatal("temporary settings service did not release its owner")
 		}
 		start(n)
+		wantProcesses := 1
+		if multi {
+			wantProcesses = 2
+		}
+		const processName = "unic-plugin-e2e.tcp"
+		children, err := exec.Command("pgrep", "-P", strconv.Itoa(n.cmd.Process.Pid), "-f", regexp.QuoteMeta("/"+processName)+"$").Output()
+		if got := len(strings.Fields(string(children))); err != nil || got != wantProcesses {
+			t.Fatalf("%s: found %d %s children, want %d: %v", n.name, got, processName, wantProcesses, err)
+		}
+		record(fmt.Sprintf("%s: verified %d %s child processes", n.name, wantProcesses, processName))
 		if multi {
 			for _, instance := range []string{"e2e." + name, "e2e.second_" + name} {
 				data, err := os.ReadFile(filepath.Join(n.home, "plugin-data", instance, "marker"))

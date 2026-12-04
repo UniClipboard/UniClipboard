@@ -17,6 +17,7 @@ import (
 )
 
 var openDesktopBoard = func() (clipboardintegration.Board, error) { return nativeboard.New() }
+var prepareDesktopClipboard = func(context.Context) bool { return true }
 
 func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service, applyPlain func(context.Context, string, string) error) func() {
 	var mu sync.Mutex
@@ -33,6 +34,11 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 			return
 		}
 		if board == nil {
+			if !prepareDesktopClipboard(ctx) {
+				mu.Unlock()
+				http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
+				return
+			}
 			native, err := openDesktopBoard()
 			if err != nil {
 				mu.Unlock()

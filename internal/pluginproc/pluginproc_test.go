@@ -507,7 +507,7 @@ func TestStagedExecutableIsWhatWasHashed(t *testing.T) {
 	sum := sha256.Sum256([]byte("good bytes"))
 	want := hex.EncodeToString(sum[:])
 
-	staged, cleanup, err := stageExecutable(src, want)
+	staged, cleanup, err := stageExecutable(src, want, "example.helper")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,7 +527,7 @@ func TestStagedExecutableIsWhatWasHashed(t *testing.T) {
 		t.Fatalf("copy not removed: %v", err)
 	}
 	// A mismatch leaves nothing behind.
-	if _, _, err := stageExecutable(src, want); err == nil {
+	if _, _, err := stageExecutable(src, want, "example.helper"); err == nil {
 		t.Fatal("accepted modified bytes")
 	}
 }

@@ -16,21 +16,40 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 
 - 全限定键 `Key = pluginID + "/" + actionID`，实例内唯一；ID 为 `[a-z][a-z0-9_-]*`、最多 64 字节；Title 为纯 UTF-8、1..64 字节，不含控制字符。
 - `Accepts` is a non-empty unique subset of `{text, image, files}` for Go Actions. Input type must match the selected history item. Results remain text. Lua input remains text-only.
-- `Placements` (`placements` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{history.item_menu, history.toolbar, quick_panel}`. Omitting `placements` or declaring unknown or duplicate values is rejected as `invalid_config`. Semantic placements are shared across platforms and mapped by each host to its native entry point:
+- `Placements` (`placements` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{history.item_menu, history.toolbar, quick_panel, cue}`. Omitting `placements` or declaring unknown or duplicate values is rejected as `invalid_config`. Semantic placements are shared across platforms and mapped by each host to its native entry point:
   - `history.item_menu`: history item context menu (Desktop list/grid right-click "动作" submenu; Mobile card long-press context menu).
   - `history.toolbar`: history toolbar / detail action bar (Desktop History toolbar "动作" menu; Mobile history detail action bar).
   - `quick_panel`: quick panel action list (Desktop Quick Panel; ignored on hosts without one).
+  - `cue`: ephemeral time-bounded floating prompt (Desktop Cue; ignored on hosts without one). Declaring `cue` requires a valid `Cue` (`cue`) block; declaring `Cue` without `cue` in `Placements` is rejected as `invalid_config`.
   Hosts render only the placements they support and ignore unsupported ones. CLI lists and executes all enabled Actions regardless of UI placement.
-- `PostActions` (`post_actions` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{copy, notify, present, select, none}` declaring bounded host follow-up behavior after the new history item commits. Omitting `post_actions`, declaring unknown/duplicate values, or combining `none` with any other value is rejected as `invalid_config`:
+- Optional `Icon` (`icon` in manifests, Lua and RPC) names a recognized bundled glyph (same vocabulary as [plugin display icons](plugin-contract.md#display-icon)); hosts fall back to the plugin's icon or a default glyph. Unknown or malformed icon names are rejected as `invalid_config`.
+- Optional `Effect` (`effect` in manifests, Lua and RPC) selects the bounded result kind:
+  - `commit_text` (default when omitted): the plugin calls `SetText(string)` once to commit a new `origin=action` history item.
+  - `open_url`: the plugin calls `OpenURL(string)` once (`ctx:open_url(s)` in Lua) to return a validated URL intent without creating a new history item. Engine validates non-empty valid UTF-8, length ≤ 8 KiB, no ASCII control characters or whitespace, and strict `http://`, `https://`, or `mailto:` scheme. Calling the wrong method for `Effect`, calling neither, or calling more than once fails with `invalid_argument`.
+  - `notify`: the plugin calls `SetNotice(string)` once (`ctx:set_notice(s)` in Lua) to return a single-line valid UTF-8 status notice (≤ 256 bytes, no control characters) without creating a new history item.
+- `PostActions` (`post_actions` in manifests, Lua and RPC):
+  - When `Effect` is `commit_text` (or omitted): **required**, non-empty unique subset of `{copy, notify, present, select, none}` (`none` exclusive).
+  - When `Effect` is `open_url`: optional (omitted defaults to `["none"]`) and may contain only `none` or `notify` (`none` exclusive); `copy`, `present`, and `select` require a newly committed history item and are rejected as `invalid_config`.
+  - When `Effect` is `notify`: optional (omitted defaults to `["none"]`) and may contain only `none`.
+  Bounded host follow-up values:
   - `copy`: automatically apply the new history item to the system clipboard (Desktop passes `Apply: true`; CLI keeps explicit `--apply` control).
   - `notify`: show a lightweight completion/status toast visible across layouts.
   - `present`: open a host result modal/sheet displaying the committed result text (read through the bounded history content endpoint, never logged), plugin provenance, clipboard status, copy/view-item buttons, an explicit user-clicked "Open Link" button when the result is a valid `http://` or `https://` URL (no silent automatic browser launch), and—on desktop hosts—a locally generated QR code (expanded by default, never using external services or logging the URL) when that URL is non-loopback and within scannable length bounds.
   - `select`: select and focus the newly created history item.
-  - `none`: commit to history only, with no clipboard write or extra host follow-up UI.
+  - `none`: commit to history only (or execute the host intent only for `open_url`), with no clipboard write or extra host follow-up UI.
+- Optional `Cue` (`cue` in manifests, Lua and RPC, required iff `placements` contains `cue`): declarative zero-wake matching metadata `{Origins, Priority?, Match?}`:
+  - `Origins` (`origins`): required, non-empty unique subset of `{local_system, remote_device, explicit, external}` (`action` is excluded to prevent self-triggering loops). `local_system` triggers remain gated by user config (`desktop.cue.allow_local_copy` / per-plugin `cue_allow_local_copy`, default `false`).
+  - `Priority` (`priority`): optional integer in `[-1000, 1000]`, default `0`.
+  - `Match` (`match`): optional zero-wake predicate block `{RequiredTags?, Regex?, MinBytes?, MaxBytes?, MIME?}` (at least one narrowing predicate is required for `text`-only Cue actions):
+    - `RequiredTags` (`required_tags`): optional unique list of non-empty tags (≤ 32 entries, each ≤ 64 UTF-8 bytes); every listed tag must be present on the persisted item.
+    - `Regex` (`regex`): optional linear-time RE2 pattern (≤ 512 bytes UTF-8) compiled at registration and evaluated against the first 64 KiB of text.
+    - `MinBytes` / `MaxBytes` (`min_bytes`, `max_bytes`): optional non-negative payload size bounds.
+    - `MIME` (`mime`): optional unique list (≤ 16 entries) of exact MIME types or prefixes ending in `/` (e.g. `"image/"`).
+  After a **persisted** history item commits (`Persist=false` items such as `builtin.security` blocks and deduplicated receipts never trigger Cue), Engine matches enabled `cue` Actions purely in memory without waking any plugin, sorted by `Priority` descending → `plugins.order` → `Key` ascending. `unicd` merges matched plugin Actions with enabled host-owned Quick Open actions (`desktop.quick_open.*`) into a single 3-action Cue slot (plugin actions rank ahead of host Quick Open on equal priority).
 - Optional `TimeoutMS` (`timeout_ms` in manifests and RPC) is 0..300000. Zero uses 10 seconds. Positive values select a bounded Go invocation deadline, including plugin gate wait. Lua budgets remain unchanged.
 - 无参数。需要参数的变换首版不提供。
 
-`ListActions(ctx) ([]ActionInfo, error)` 返回当前已启动且具备 action 能力的插件声明（Key、PluginID、ID、Title、Accepts、Placements、PostActions），按 Key 排序。Engine 运行中可用；列表随插件启用状态变化，无需事件，宿主需要时重新查询。
+`ListActions(ctx) ([]ActionInfo, error)` 返回当前已启动且具备 action 能力的插件声明（Key、PluginID、ID、Title、Icon、Accepts、Effect、Placements、PostActions、Cue），按 Key 排序。Engine 运行中可用；列表随插件启用状态变化，无需事件，宿主需要时重新查询。
 
 ## 3. RunAction
 
@@ -38,17 +57,19 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 func (e *Engine) RunAction(ctx context.Context, req RunActionRequest) (ActionResult, error)
 ```
 
-`RunActionRequest{RequestID, Key, HistoryID, CancelOnContext}`，字段类型见[SDK 扩展类型契约](sdk-extension-contract.md)。`ActionResult{ItemID, HistoryID, Phase, SyncDisposition, OperationID, BackendResults, SyncError}`，后几项与 SubmissionResult 同义：结果条目的提交与同步各自独立表达，网络失败不使 action 失败。
+`RunActionRequest{RequestID, Key, HistoryID, CancelOnContext}`，字段类型见[SDK 扩展类型契约](sdk-extension-contract.md)。`ActionResult{ItemID, HistoryID, Phase, SyncDisposition, OperationID, BackendResults, SyncError, Effect}`，其中 `Effect *ActionEffect`（`{Kind: "open_url", URL: "..."}`）仅在 `effect == "open_url"` 时填充（此时 `ItemID`/`HistoryID` 为空、不建历史记录、不触发同步）；其余字段与 SubmissionResult 同义：结果条目的提交与同步各自独立表达，网络失败不使 action 失败。
 
 **来源校验**：HistoryID 必须是仍存在、未过期的历史条目，类型匹配 Accepts；不存在为 not_found，类型不匹配为 unsupported。来源条目在整个过程中保持不变，包括标签和过期。
 
-**Execution**: Read the selected source and invoke the plugin through `Run`（Go 经 `plugin.run_action`，Lua 经 `plugin:run_action`）。同一插件实例的 action 与处理器共用串行门；Go uses the declared timeout (10 seconds by default, at most 5 minutes). Lua 沿用[Lua 运行时契约](lua-runtime-contract.md)预算。ActionContext 提供只读 Item 快照（含 Text）、`SetText`、`Host.Notify`，没有标签/策略方法。必须恰好调用一次 SetText：未调用、重复调用、非 UTF-8、空串或超出表示/用户限制，均为失败（invalid_argument 或 limit_exceeded）。
+**Execution**: Read the selected source and invoke the plugin through `Run`（Go 经 `plugin.run_action`，Lua 经 `plugin:run_action`）。同一插件实例的 action 与处理器共用串行门；Go uses the declared timeout (10 seconds by default, at most 5 minutes). Lua 沿用[Lua 运行时契约](lua-runtime-contract.md)预算。ActionContext 提供只读 Item 快照（含 Text）、`SetText`、`OpenURL`、`Host.Notify`，没有标签/策略方法。每次调用必须按声明的 `Effect` 恰好调用一次对应方法（`commit_text` 调 `SetText`，`open_url` 调 `OpenURL`）：未调用、调用错方法、重复调用、非 UTF-8、空串、非法 URL 或超出限制，均为失败（`invalid_argument` 或 `limit_exceeded`）。
 
-**结果落地**：成功时 Engine 以返回文本建立**新条目**，来源类型 `action`（PluginID 为该插件），经与显式提交相同的流水线 commit：
-- captured 处理器照常运行（它们只标注，不会形成循环）。
-- action 结果总是入历史，处理器设置 persist=false 对它无效，否则宿主无法应用。
-- 同步按普通显式提交的策略与各后端设置决定，等同用户自己复制了一份。
-- 发出该条目的 history 事件；没有新的事件类型。
+**结果落地**：
+- `commit_text`：成功时 Engine 以返回文本建立**新条目**，来源类型 `action`（PluginID 为该插件），经与显式提交相同的流水线 commit：
+  - captured 处理器照常运行（它们只标注，不会形成循环）。
+  - action 结果总是入历史，处理器设置 persist=false 对它无效，否则宿主无法应用。
+  - 同步按普通显式提交的策略与各后端设置决定，等同用户自己复制了一份。
+  - 发出该条目的 history 事件；没有新的事件类型。
+- `open_url`：不创建历史条目、不触发同步、不发 history 事件；校验通过的 URL 仅通过本次 `RunAction` 的同步返回值 `ActionResult.Effect.URL` 返回给触发方，绝不写入事件、Cue 槽位、日志或遥测。`open_url` 仅在显式用户触发 `RunAction` 时产生，自动 `captured`/`received` 阶段绝不静默打开 URL。
 
 Engine 不写剪贴板。宿主拿到 HistoryID 后调用 BeginApplyHistory 写入系统剪贴板，回读并报告结果；回声由 AppliedToken 抑制，不产生第二条历史。
 

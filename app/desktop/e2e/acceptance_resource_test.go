@@ -263,7 +263,7 @@ func scenarioResourceTelemetry(t *testing.T) {
 	decodedCopy := append([]json.RawMessage(nil), decodedReqs...)
 	mu.Unlock()
 
-	_ = desktopprocess.Call(t.Context(), home, desktopprocess.Tray, "quit", nil, nil)
+	_ = desktopprocess.Call(t.Context(), home, desktopprocess.Helper, "quit", nil, nil)
 	if decodedBytes, merr := json.MarshalIndent(decodedCopy, "", "  "); merr == nil {
 		must(t, os.WriteFile(filepath.Join(private, "otlp-decoded.json"), decodedBytes, 0600))
 	}

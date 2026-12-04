@@ -12,6 +12,7 @@ import re
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import time
 
@@ -618,6 +619,35 @@ def _set_file_attr(attr: str, path: Path):
         _run([setfile, "-a", attr, path])
 
 
+def _create_writable_dmg(staging: Path, volume_name: str) -> Path:
+    cmd = [
+        "hdiutil",
+        "create",
+        "-fs",
+        "HFS+",
+        "-fsargs",
+        "-c c=64,a=16,e=16",
+        "-volname",
+        volume_name,
+        "-srcfolder",
+        staging,
+        "-format",
+        "UDRW",
+    ]
+    for attempt in (1, 2, 3):
+        # A failed create can leave a partial image in the private work directory.
+        image = staging.parent / f"rw-{attempt}.dmg"
+        try:
+            _run([*cmd, image])
+        except RuntimeError as error:
+            if attempt == 3 or "stderr: hdiutil: create failed - Resource busy" not in str(error):
+                raise
+            print(f"{error}; retrying DMG creation in {attempt}s", file=sys.stderr)
+            time.sleep(attempt)
+        else:
+            return image
+
+
 def build_dmg(
     bundle: Path,
     output_dmg: Path,
@@ -662,24 +692,7 @@ def build_dmg(
         # Reserve space on HFS+ for the real .DS_Store and .fseventsd/no_log before sizing.
         (staging / ".DS_Store").write_bytes(b"\x00" * 65536)
 
-        rw_dmg = work / "rw.dmg"
-        _run(
-            [
-                "hdiutil",
-                "create",
-                "-fs",
-                "HFS+",
-                "-fsargs",
-                "-c c=64,a=16,e=16",
-                "-volname",
-                volume_name,
-                "-srcfolder",
-                staging,
-                "-format",
-                "UDRW",
-                rw_dmg,
-            ]
-        )
+        rw_dmg = _create_writable_dmg(staging, volume_name)
 
         mountpoint = work / "mnt"
         mountpoint.mkdir()

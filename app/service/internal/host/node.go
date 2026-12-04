@@ -75,6 +75,7 @@ type Node struct {
 	adapter       adapterState
 	submissions   submissionState
 	transfers     transferState
+	cue           cueState
 	runCtx        context.Context
 	logf          func(string, ...any)
 	customReceive bool
@@ -162,6 +163,8 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 		History: c.HistoryOptions(),
 		// History remembers files by path; they are never copied.
 		ResolveFileRef: resolveDesktopFile,
+		CueEnabled:     func() bool { return n.cfg.Current().Desktop.Cue.EnabledOrDefault() },
+		OnCueMatch:     n.onCueMatch,
 	}
 	if c.PluginEnabled(string(engine.BackendTailcat)) {
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: peer, Builtin: true})
@@ -360,6 +363,7 @@ func (n *Node) Close(ctx context.Context) error {
 		n.cancel()
 	}
 	n.submissions.close()
+	n.cue.close()
 	n.wg.Wait()
 	n.adapter.close()
 	err := n.e.Close(ctx)

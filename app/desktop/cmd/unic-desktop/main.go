@@ -74,10 +74,12 @@ func runDesktop(args []string, started time.Time) error {
 		}
 	}
 	flags := flag.NewFlagSet("unic-desktop", flag.ContinueOnError)
+	cueFlag := flags.Bool("cue", false, "show the current Action Cue")
+	cueTrigger := flags.Bool("cue-trigger", false, "trigger the current Action Cue")
 	quickPanel := flags.Bool("quick-panel", false, "open or focus Quick Panel using an already running unicd")
 	mode := flags.String("mode", "", "normal or lightweight background startup policy; defaults to desktop.mode")
 	background := flags.Bool("background", false, "start without a GUI after setup; lightweight runs only unicd")
-	role := flags.String("role", "", "tray, gui, quick-panel or update")
+	role := flags.String("role", "", "helper, gui, quick-panel, cue or update")
 	command := flags.String("command", "", "send a private desktop role command")
 	payload := flags.String("payload", "null", "JSON command payload")
 	if err := flags.Parse(args); err != nil {
@@ -85,6 +87,19 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	setFlags := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+	if *cueFlag || *cueTrigger {
+		if flags.NArg() != 0 || setFlags["quick-panel"] || setFlags["role"] || setFlags["command"] || setFlags["payload"] ||
+			setFlags["background"] || setFlags["mode"] || (*cueFlag && setFlags["cue-trigger"]) {
+			return errors.New("--cue and --cue-trigger must be used alone")
+		}
+		if *cueFlag {
+			return runCueEntry()
+		}
+		return runCueTriggerEntry()
+	}
+	if *role == "tray" {
+		*role = string(desktopprocess.Helper)
+	}
 	if *quickPanel {
 		if flags.NArg() != 0 || setFlags["role"] || setFlags["command"] || setFlags["payload"] || setFlags["background"] || setFlags["mode"] {
 			return fmt.Errorf("--quick-panel cannot be combined with --role, --command, --payload, --background, --mode, or positional arguments")
@@ -188,7 +203,7 @@ func runDesktop(args []string, started time.Time) error {
 	}
 	measure := !backgroundLaunch && desktopStartupEnabled(settings)
 	for {
-		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Tray, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
+		if _, err = launchDesktopRoleWithEnv(ctx, dir, socket, desktopprocess.Helper, []string{"UNIC_DESKTOP_LAUNCHER_STARTUP=1"}, trayArgs...); err != nil {
 			if measure {
 				recordTrayLaunchFailure(dir, flow, time.Since(started), err)
 			}
@@ -198,7 +213,7 @@ func runDesktop(args []string, started time.Time) error {
 		if measure {
 			startup = desktopStartupRequest{Elapsed: time.Since(started)}
 		}
-		err = desktopprocess.Call(ctx, dir, desktopprocess.Tray, startupCommand, startup, nil)
+		err = desktopprocess.Call(ctx, dir, desktopprocess.Helper, startupCommand, startup, nil)
 		if !errors.Is(err, desktopprocess.ErrUnavailable) {
 			return err
 		}
@@ -217,9 +232,12 @@ func startLightweightBackground(ctx context.Context, dir, socket string) (bool, 
 	}
 	defer unlock()
 	// A duplicate login/background request must not close an active UI.
-	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Tray); err == nil {
+	if _, err := desktopprocess.Probe(ctx, dir, desktopprocess.Helper); err == nil {
 		return false, nil
 	} else if !errors.Is(err, desktopprocess.ErrUnavailable) {
+		return false, err
+	}
+	if held, err := desktopprocess.BackgroundRoleOwnsLock(dir); held || err != nil {
 		return false, err
 	}
 	executable, err := lifecycle.Sibling()
@@ -353,7 +371,7 @@ func runQuickPanelEntry() error {
 	}
 	trayProbeCtx, cancelTray := context.WithTimeout(context.Background(), 2*time.Second)
 	var trayState roleStatus
-	trayErr := desktopprocess.Call(trayProbeCtx, dir, desktopprocess.Tray, "status", nil, &trayState)
+	trayErr := desktopprocess.Call(trayProbeCtx, dir, desktopprocess.Helper, "status", nil, &trayState)
 	cancelTray()
 	if trayErr == nil {
 		if trayState.Paused {
@@ -377,7 +395,7 @@ func trunc(s string, n int) string {
 
 func desktopCrashRole(role desktopprocess.Role) string {
 	switch role {
-	case desktopprocess.Tray:
+	case desktopprocess.Helper:
 		return "tray"
 	case desktopprocess.GUI:
 		return "gui"

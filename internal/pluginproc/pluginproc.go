@@ -308,7 +308,32 @@ func (p *Proxy) ReplacementSource() (Spec, Options, plugin.Config) {
 func wireSpec(s plugin.Spec) rpc.Spec {
 	out := rpc.Spec{ID: s.ID, Version: s.Version, APIVersion: s.APIVersion, SettingsSHA256: s.SettingsSHA256, Capabilities: slices.Clone(s.Capabilities), ProcessorStage: s.ProcessorStage, TransportKind: s.TransportKind, ExternalChannels: s.ExternalChannels, RemoteRevocation: s.RemoteRevocation}
 	for _, a := range s.Actions {
-		out.Actions = append(out.Actions, rpc.ActionSpec{ID: a.ID, Title: a.Title, Accepts: slices.Clone(a.Accepts), Placements: slices.Clone(a.Placements), PostActions: slices.Clone(a.PostActions), TimeoutMS: a.TimeoutMS})
+		ra := rpc.ActionSpec{
+			ID:          a.ID,
+			Title:       a.Title,
+			Icon:        a.Icon,
+			Accepts:     slices.Clone(a.Accepts),
+			Effect:      a.Effect,
+			Placements:  slices.Clone(a.Placements),
+			PostActions: slices.Clone(a.PostActions),
+			TimeoutMS:   a.TimeoutMS,
+		}
+		if a.Cue != nil {
+			ra.Cue = &rpc.ActionCueSpec{
+				Origins:  slices.Clone(a.Cue.Origins),
+				Priority: a.Cue.Priority,
+			}
+			if a.Cue.Match != nil {
+				ra.Cue.Match = &rpc.ActionCueMatch{
+					RequiredTags: slices.Clone(a.Cue.Match.RequiredTags),
+					Regex:        a.Cue.Match.Regex,
+					MinBytes:     a.Cue.Match.MinBytes,
+					MaxBytes:     a.Cue.Match.MaxBytes,
+					MIME:         slices.Clone(a.Cue.Match.MIME),
+				}
+			}
+		}
+		out.Actions = append(out.Actions, ra)
 	}
 	if s.Enricher != nil {
 		out.Enricher = &rpc.EnricherSpec{
@@ -863,9 +888,14 @@ func (p *Proxy) run(ctx context.Context, ac plugin.ActionContext) error {
 	col := &collector{done: make(chan struct{}), ctx: ctx, readParts: map[int]bool{}, partTransfers: map[int]*actionPartTransfer{}}
 	col.source, _ = ac.(plugin.ActionSource)
 	timeout := p.opts.ActionTimeout
+	effect := plugin.ActionEffectCommitText
 	for _, a := range p.spec.Expected.Actions {
-		if a.ID == ac.Action() && a.TimeoutMS > 0 {
-			timeout = time.Duration(a.TimeoutMS) * time.Millisecond
+		if a.ID == ac.Action() {
+			effect = plugin.EffectiveActionEffect(a.Effect)
+			if a.TimeoutMS > 0 {
+				timeout = time.Duration(a.TimeoutMS) * time.Millisecond
+			}
+			break
 		}
 	}
 	var res rpc.ActionResult
@@ -895,7 +925,22 @@ func (p *Proxy) run(ctx context.Context, ac plugin.ActionContext) error {
 	col.mu.Lock()
 	opened, sid, size := col.opened, col.id, col.size
 	col.mu.Unlock()
-	if uint64(res.Generation) != gen || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
+	if uint64(res.Generation) != gen || plugin.EffectiveActionEffect(res.Effect) != effect {
+		return rpc.NewError(rpc.CodeInvalidState)
+	}
+	switch effect {
+	case plugin.ActionEffectOpenURL:
+		if opened || res.Text != nil || res.Notice != "" || res.URL == "" {
+			return rpc.NewError(rpc.CodeInvalidState)
+		}
+		return ac.OpenURL(res.URL)
+	case plugin.ActionEffectNotify:
+		if opened || res.Text != nil || res.URL != "" || res.Notice == "" {
+			return rpc.NewError(rpc.CodeInvalidState)
+		}
+		return ac.SetNotice(res.Notice)
+	}
+	if res.URL != "" || res.Notice != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
 	select {

@@ -31,7 +31,7 @@ func TestSetRoleProcessNameLinux(t *testing.T) {
 		t.Fatalf("os.Executable before: %v", err)
 	}
 
-	for _, role := range []desktopprocess.Role{desktopprocess.Tray, desktopprocess.GUI, desktopprocess.QuickPanel} {
+	for _, role := range []desktopprocess.Role{desktopprocess.Helper, desktopprocess.GUI, desktopprocess.QuickPanel} {
 		setRoleProcessName(role)
 		gotRaw, err := os.ReadFile(commPath)
 		if err != nil {

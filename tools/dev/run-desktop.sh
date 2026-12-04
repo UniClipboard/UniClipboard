@@ -55,6 +55,7 @@ fi
 
 export UNIC_HOME="$home"
 export UNIC_SOCK="$socket"
+export UNIC_DEV_CUE=1
 mkdir -p "$home" "$runtime"
 
 # Process matching keeps one session tied to this checkout; without it the
@@ -70,7 +71,7 @@ fi
 # `--mode`, so this never matches the `--role tray --command ...` helpers that
 # this script starts.
 tray_pids() {
-	pgrep -f "$desktop --role tray --mode" 2>/dev/null || true
+	pgrep -f "$desktop --role (helper|tray) --mode" 2>/dev/null || true
 }
 tray_running() { [ -n "$(tray_pids)" ]; }
 
@@ -215,7 +216,8 @@ start_logs() {
 		cd "$home" || exit 1
 		exec tail -n 0 -F \
 			desktop-daemon.log \
-			desktop-runtime/tray.log \
+			desktop-runtime/helper.log \
+			desktop-runtime/cue.log \
 			desktop-runtime/gui.log \
 			desktop-runtime/quick-panel.log
 	) &

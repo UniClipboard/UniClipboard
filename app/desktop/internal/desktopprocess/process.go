@@ -25,10 +25,12 @@ import (
 type Role string
 
 const (
-	Tray       Role = "tray"
+	Helper     Role = "helper"
 	GUI        Role = "gui"
 	QuickPanel Role = "quick-panel"
+	Cue        Role = "cue"
 	Update     Role = "update"
+	legacyTray Role = "tray"
 )
 
 var ErrRunning = errors.New("desktop role already running")
@@ -92,7 +94,7 @@ type Owner struct {
 }
 
 func validRole(role Role) bool {
-	return role == Tray || role == GUI || role == QuickPanel || role == Update
+	return role == Helper || role == GUI || role == QuickPanel || role == Cue || role == Update
 }
 
 func identity(dir string, role Role) (Info, error) {
@@ -338,7 +340,19 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 	if err != nil {
 		return nil, err
 	}
-	unlock, err := lock(filepath.Join(root, string(role)+".lock"))
+	lockRole := role
+	if role == Helper {
+		// Old and new builds must contend on the same kernel lock.
+		lockRole = legacyTray
+	}
+	lockPath := filepath.Join(root, string(lockRole)+".lock")
+	unlock, err := lock(lockPath)
+	if role == Helper && errors.Is(err, ErrRunning) {
+		unlock, err = acquireHelperAfterUpgrade(ctx, root, lockPath, info)
+		if err != nil {
+			return nil, err
+		}
+	}
 	if err != nil {
 		if errors.Is(err, ErrRunning) {
 			// The winning launcher may still be opening its endpoint.
@@ -429,6 +443,55 @@ func Acquire(ctx context.Context, dir string, role Role, handler Handler) (*Owne
 		}
 	}()
 	return owner, nil
+}
+
+func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info Info) (func(), error) {
+	ready, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	legacy := info
+	legacy.Role = legacyTray
+	var unlock func()
+	err := servicelaunch.Wait(ready, func() (bool, error) {
+		release, err := lock(lockPath)
+		if !errors.Is(err, ErrRunning) {
+			unlock = release
+			return err == nil, err
+		}
+		if _, err := Probe(ready, info.Profile, Helper); !errors.Is(err, ErrUnavailable) {
+			if err == nil {
+				return false, ErrRunning
+			}
+			return false, err
+		}
+		conn, err := dial(ready, root, legacyTray)
+		if err != nil {
+			return false, nil // A launcher may still be opening its endpoint.
+		}
+		defer func() { _ = conn.Close() }()
+		retired, err := retireStalePeer(ready, conn, root, legacy)
+		if err == nil && !retired {
+			err = errors.New("the previous desktop background role is still running")
+		}
+		return false, err // Wait for the actual lock release after retirement.
+	})
+	return unlock, err
+}
+
+// BackgroundRoleOwnsLock reports whether a helper or a legacy tray owns the profile.
+func BackgroundRoleOwnsLock(dir string) (bool, error) {
+	root, err := runtimeDir(dir)
+	if err != nil {
+		return false, err
+	}
+	unlock, err := lock(filepath.Join(root, string(legacyTray)+".lock"))
+	if errors.Is(err, ErrRunning) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	unlock()
+	return false, nil
 }
 
 // Info identifies this role owner. StartedAt is the role acquisition timestamp.
@@ -544,7 +607,7 @@ func Probe(ctx context.Context, dir string, role Role) (Info, error) {
 // this profile's private IPC endpoint after an executable replacement. It
 // refuses unrecognized executables and never touches a live current-build role.
 func RetireStale(ctx context.Context, dir string, role Role) (bool, error) {
-	if role != GUI && role != QuickPanel && role != Update {
+	if role != GUI && role != QuickPanel && role != Cue && role != Update {
 		return false, errors.New("stale retirement is limited to view roles")
 	}
 	info, err := identity(dir, role)
@@ -600,7 +663,7 @@ func LaunchEnvWithExit(ctx context.Context, dir, socket string, role Role, envir
 	} else if !errors.Is(err, ErrUnavailable) {
 		return Info{}, nil, err
 	}
-	if role == Tray {
+	if role == Helper {
 		unlock, err := HoldUpdateInstallation(ctx, dir)
 		if err != nil {
 			return Info{}, nil, err

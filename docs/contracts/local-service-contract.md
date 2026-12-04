@@ -672,3 +672,19 @@ revision-checked update and removal routes. Channel IDs carry no device trust.
 Missing or expired history items return HTTP 404 (`not_found`). Asset reads share the existing local content stream pool and never expose filesystem paths. Annotation payloads and asset bytes never enter service logs, events, or telemetry.
 
 External Go plugins declaring only `enricher` (or `action` + `enricher`) also report `live_start: true` and support runtime `POST /v1/plugins/{id}/start` and live marketplace updates without restarting the service.
+
+## Action Cue slot
+
+`unicd` owns the single in-memory Action Cue slot while remaining strictly headless (never spawning GUI processes or opening URLs). Request bodies reject unknown fields and trailing JSON.
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/cue` | None | `{slot?: CueSlot}` (`slot` omitted when none/expired) |
+| `POST /v1/cue/{cue_id}/dismiss` | Empty | `{ok:true}` (idempotent no-op if already cleared or superseded) |
+| `POST /v1/cue/{cue_id}/keepalive` | Empty | `{slot?: CueSlot}` (extends TTL while hovered, capped at 30s) |
+| `POST /v1/cue/trigger` | `{cue_id?, action_key?, request_id}` (≤ 4 KiB) | `{triggered: bool, result?: ActionOutput}` |
+
+- `CueSlot` carries `{cue_id, history_id, actions: [{key, kind, plugin_id?, title, icon?}], expires_at_ms}` (1..3 actions; `actions[0]` is primary; `kind` is `"host_open"` or `"plugin_action"`). Neither `CueSlot` nor `/v1/events` (`cue.updated`, `cue.cleared`) carries clipboard text, URLs, notices, or file paths.
+- When `desktop.cue.enabled` is false, `unicd` does not publish Cue slots. Otherwise `unicd` merges enabled plugin Cue matches (suppressing `local_system` unless allowed by `desktop.cue.allow_local_copy` or per-plugin `cue_allow_local_copy`) with enabled host-owned Quick Open actions (`desktop.quick_open.*`, `remote_device` only), sorts by priority descending (plugin actions ahead of host Quick Open on ties), caps at 3 items, replaces the active slot with TTL = `desktop.cue.duration_ms` (default 5000, range 2000..15000), and broadcasts `cue.updated`.
+- Expiry, dismissal, or trigger consumption clears the slot and broadcasts `cue.cleared`.
+- `POST /v1/cue/trigger` atomically consumes the slot before execution, ensuring concurrent click and shortcut triggers execute at most once. When `cue_id` is supplied it must match the active slot; when omitted it targets the active slot and returns `{triggered: false}` if none is active. When `action_key` is omitted it selects `actions[0]`. Host Quick Open returns a validated `result.host_open` (`{target: "uri"|"file"|"reveal", value}`); plugin actions return `result.effect` (`open_url` or `notify`) or a committed `commit_text` item, executed by the graphical-session Desktop caller.

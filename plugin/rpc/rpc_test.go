@@ -468,4 +468,32 @@ func TestHandshake(t *testing.T) {
 	if procDefault.Equal(procGuard) || procAnnotate.Equal(procGuard) {
 		t.Fatal("Spec.Equal ignored differing processor_stage")
 	}
+
+	actEffectDefault := actA
+	actEffectExplicit := actA
+	actEffectExplicit.Actions = []ActionSpec{{ID: "do", Title: "Do", Accepts: []string{"text"}, Effect: "commit_text", Placements: []string{"history.item_menu"}, PostActions: []string{"copy"}}}
+	if !actEffectDefault.Equal(actEffectExplicit) {
+		t.Fatal("Spec.Equal should treat omitted and commit_text effect as equivalent")
+	}
+	actCueA := actA
+	actCueA.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open_url", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, Priority: 100, Match: &ActionCueMatch{RequiredTags: []string{"builtin:link"}, Regex: `PROJ-\d+`}}}}
+	actCueB := actA
+	actCueB.Actions = []ActionSpec{{ID: "do", Title: "Do", Icon: "link", Effect: "open_url", Accepts: []string{"text"}, Placements: []string{"cue"}, Cue: &ActionCueSpec{Origins: []string{"remote_device"}, Priority: 50, Match: &ActionCueMatch{RequiredTags: []string{"builtin:link"}, Regex: `PROJ-\d+`}}}}
+	if actCueA.Equal(actCueB) {
+		t.Fatal("Spec.Equal ignored differing action cue priority")
+	}
+	var openRes ActionResult
+	if err := Decode([]byte(`{"generation":"7","effect":"open_url","url":"https://example.com"}`), &openRes); err != nil {
+		t.Fatalf("Decode open_url ActionResult failed: %v", err)
+	}
+	if openRes.Generation != 7 || openRes.Effect != "open_url" || openRes.URL != "https://example.com" || openRes.Notice != "" || openRes.Text != nil {
+		t.Fatalf("unexpected decoded open_url ActionResult: %+v", openRes)
+	}
+	var notifyRes ActionResult
+	if err := Decode([]byte(`{"generation":"8","effect":"notify","notice":"Saved to Notion"}`), &notifyRes); err != nil {
+		t.Fatalf("Decode notify ActionResult failed: %v", err)
+	}
+	if notifyRes.Generation != 8 || notifyRes.Effect != "notify" || notifyRes.Notice != "Saved to Notion" || notifyRes.URL != "" || notifyRes.Text != nil {
+		t.Fatalf("unexpected decoded notify ActionResult: %+v", notifyRes)
+	}
 }

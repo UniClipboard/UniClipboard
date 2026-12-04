@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/richtext"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/benchstartup"
@@ -1811,6 +1812,57 @@ func (d *viewState) runHistoryAction(id, key string) {
 					Description: d.tr(l.message),
 					Status:      desktopkit.ToastError,
 					Duration:    4 * time.Second,
+				})
+				return
+			}
+
+			if result.HostOpen != nil {
+				var openErr error
+				if result.HostOpen.Target == "uri" {
+					openErr = d.openExternalURL(result.HostOpen.Value)
+				} else {
+					openErr = cue.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
+				}
+				if openErr != nil {
+					l.message = liveErrorMessage(openErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				d.toastDismiss(toastIDActionRun)
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpenURL {
+				if openErr := d.openExternalURL(result.Effect.URL); openErr != nil {
+					l.message = liveErrorMessage(openErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				if wantNotify {
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("已执行「%s」"), title), desktopkit.ToastOptions{
+						Status:   desktopkit.ToastSuccess,
+						Duration: 3 * time.Second,
+					})
+				} else {
+					d.toastDismiss(toastIDActionRun)
+				}
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectNotify {
+				d.toasts.Update(toastIDActionRun, result.Effect.Notice, desktopkit.ToastOptions{
+					Status:   desktopkit.ToastSuccess,
+					Duration: 3 * time.Second,
 				})
 				return
 			}

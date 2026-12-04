@@ -66,6 +66,24 @@ Saved-but-not-applied failures remain visible. Native login status remains a sep
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).
 
+## Action Cue
+
+Helper uses the notification event stream to reconcile the current Cue slot with
+the local service. The on-demand Cue role shows a non-activating window and
+limits pointer input to the visible pill. Helper registers its Cue shortcut only
+for the confirmed visible slot. It releases the shortcut when that slot clears,
+hides, expires, or is replaced. A pointer action can complete after the service
+consumes its slot and broadcasts the clear event. Settings > Shortcuts exposes
+`desktop.cue.*` (including `allow_local_copy`, defaulting to false) and the six
+host-owned Quick Open toggles (`desktop.quick_open.*`), while Settings > Plugins
+excludes host Quick Open from the built-in plugin list.
+
+The single Desktop executable runs Helper as `--role helper`. Helper and the
+previous `tray` role share the profile's kernel lock. On upgrade the new build
+verifies a live legacy endpoint against the installed executable identity before
+requesting retirement. It waits for the shared lock before opening its endpoint.
+Existing resource metrics and crash reports keep the `tray` role label.
+
 ## Built-in plugin management
 
 Settings > Plugins lists Tailcat sync, the Sensitive Content Guard, Smart Preview, and content classification. Plugin details use a compact back icon immediately before the toolbar title. The icon retains the translated “Back to plugins” accessible name and tooltip; the plugin list has no back icon. The detail pages edit the existing configuration through the revision-checked local API. Plugin maps and pointer values are copied before editing; failed writes retain the authoritative service snapshot. A successful save publishes the returned configuration on the view thread before controls accept another write. Saved-but-unapplied and invalid-file states remain visible. The list shows capability tags, the plugin ID, an inline enable switch (Tailcat is fixed on) and a name or ID filter. A detail page has an entity header, and an overview with capability, event and run-state facts.

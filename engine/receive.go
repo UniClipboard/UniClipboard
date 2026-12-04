@@ -619,6 +619,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 	e.mu.Unlock()
 	if hid != "" {
 		e.notifyObservers(plugin.EventCommitted, string(hid))
+		e.publishCue(hid, processed)
 	}
 	outcome, code = "succeeded", ""
 	if hid != "" {

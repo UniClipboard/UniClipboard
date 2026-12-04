@@ -44,7 +44,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 	if err != nil {
 		return err
 	}
-	if role == desktopprocess.Tray {
+	if role == desktopprocess.Helper {
 		r, err := newTrayRuntime(ctx, cancel, settings)
 		if err != nil {
 			return err
@@ -179,7 +179,7 @@ func runProcessFixture(role desktopprocess.Role, settings *config.Manager) error
 			}
 			return desktopprocess.ReplyAfter(nil, cancel), nil
 		case "complete-setup":
-			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Tray, "start-runtime", finishSetup, nil)
+			return nil, desktopprocess.Call(ctx, dir, desktopprocess.Helper, "start-runtime", finishSetup, nil)
 		default:
 			return nil, errors.New("unknown fixture role command")
 		}

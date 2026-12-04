@@ -23,9 +23,10 @@ type submissionEntry struct {
 	id       OperationID
 	disp     SyncDisposition // set at commit; empty while processing or failed
 	results  []BackendSubmissionResult
-	syncErr  *Error    // only disp == SyncFailed
-	err      *Error    // terminal failure before commit
-	finished time.Time // zero while processing; guarded by Engine.mu
+	syncErr  *Error        // only disp == SyncFailed
+	effect   *ActionEffect // non-nil only for host-intent actions (e.g. open_url)
+	err      *Error        // terminal failure before commit
+	finished time.Time     // zero while processing; guarded by Engine.mu
 }
 
 // legacyErr maps the committed result back to the old SubmitContent contract:
@@ -218,18 +219,36 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 	}
 	var rootEnd func(TraceSpanFinish)
 	var actionCategory string
+	var actionEffect *ActionEffect
 	var failure *Error
 	switch {
 	case req.action != nil:
 		actionCategory = "external"
-		if req.action.act.hostOwned {
+		if req.action.act.hostOwned || strings.HasPrefix(string(req.action.act.plugin.id), "builtin.") {
 			actionCategory = "builtin"
 		}
 		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.action"})
 		origin = pipelineOrigin{kind: "action", pluginID: string(req.action.act.plugin.id)}
-		c, failure = req.action.produce(ctx, e)
+		c, actionEffect, failure = req.action.produce(ctx, e)
 	case req.Origin == OriginClipboard:
 		ctx, rootEnd = e.startSpan(ctx, TraceSpanSpec{Name: "unic.observe", ContentKind: commitKind})
+	}
+	// Host-intent actions (e.g. open_url) do not commit a new history item or sync.
+	if req.action != nil && actionEffect != nil && failure == nil {
+		outcome, code := diagnosticOutcome(nil)
+		if rootEnd != nil {
+			rootEnd(TraceSpanFinish{Result: outcome, Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+		}
+		e.mu.Lock()
+		entry.item = ""
+		entry.stage = "complete"
+		entry.effect = actionEffect
+		entry.finished = time.Now()
+		close(entry.done)
+		e.mu.Unlock()
+		e.productEvent(ctx, ProductEvent{Name: "action_completed", Result: string(outcome), Code: code, ContentKind: commitKind, ActionCategory: actionCategory})
+		e.diagnostic(ctx, DiagnosticRecord{Stage: "commit", Result: outcome, Backend: "none", ContentKind: commitKind, Code: code, Duration: time.Since(entry.started)})
+		return
 	}
 	var commitEnd func(TraceSpanFinish)
 	if failure == nil {
@@ -282,6 +301,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		if processed.policy.Persist {
 			// A record that cannot be stored means the commit failed: nothing is sent.
 			historyID, failure = e.persistHistory(ctx, processed, nil)
+			if failure == nil {
+				e.publishCue(historyID, processed)
+			}
 		}
 		if failure == nil {
 			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed)

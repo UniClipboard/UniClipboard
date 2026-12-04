@@ -133,7 +133,7 @@ func runUpdate(settings *config.Manager) error {
 	// A service-owned offer can also start while only unicd is running.
 	var installOwner string
 	probe, done := context.WithTimeout(ctx, 3*time.Second)
-	err = desktopprocess.Call(probe, dir, desktopprocess.Tray, "update-owner", nil, &installOwner)
+	err = desktopprocess.Call(probe, dir, desktopprocess.Helper, "update-owner", nil, &installOwner)
 	var identity *api.DesktopUpdateRequest
 	if desktopLaunchBackground && (errors.Is(err, desktopprocess.ErrUnavailable) || err == nil && installOwner == "") {
 		_, identity = installedDesktopUpdate(probe)
@@ -452,7 +452,7 @@ func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {
 	u.releaseInstall = unlock
 	ctx, cancel := context.WithTimeout(ctx, 29*time.Second)
 	defer cancel()
-	err = desktopprocess.Call(ctx, u.dir, desktopprocess.Tray, "prepare-update", nil, nil)
+	err = desktopprocess.Call(ctx, u.dir, desktopprocess.Helper, "prepare-update", nil, nil)
 	if errors.Is(err, desktopprocess.ErrUnavailable) {
 		// In lightweight mode the updater and unicd can run without a tray.
 		r := trayRuntime{dir: u.dir}
@@ -463,7 +463,7 @@ func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {
 	}
 	u.restoreTray = true
 	return servicelaunch.Wait(ctx, func() (bool, error) {
-		_, err := desktopprocess.Probe(ctx, u.dir, desktopprocess.Tray)
+		_, err := desktopprocess.Probe(ctx, u.dir, desktopprocess.Helper)
 		if errors.Is(err, desktopprocess.ErrUnavailable) {
 			return true, nil
 		}
@@ -474,9 +474,9 @@ func (u *desktopUpdateWindow) prepareInstall(ctx context.Context) error {
 func (u *desktopUpdateWindow) resumeTray() {
 	ctx, cancel := context.WithTimeout(u.ctx, 25*time.Second)
 	defer cancel()
-	_, err := launchDesktopRole(ctx, u.dir, u.socket, desktopprocess.Tray, "--background")
+	_, err := launchDesktopRole(ctx, u.dir, u.socket, desktopprocess.Helper, "--background")
 	if err == nil {
-		err = desktopprocess.Call(ctx, u.dir, desktopprocess.Tray, "background", nil, nil)
+		err = desktopprocess.Call(ctx, u.dir, desktopprocess.Helper, "background", nil, nil)
 	}
 	if err != nil {
 		logHostFailure()

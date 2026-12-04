@@ -482,6 +482,7 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	e.historyChanged(append([]string{it.ID}, evicted...)...)
 	e.notifyObservers(plugin.EventDeleted, evicted...)
 	e.enqueueCommitEnrichment(it.ID, it.Kind, it.Tags)
+	pc.policy.Tags = it.Tags // reuse the committed tags at publication
 	return HistoryID(it.ID), nil
 }
 

@@ -1059,7 +1059,7 @@ func (s *desktopScenario) stopApp() error {
 		}
 		var cleanupErr error
 		var observed []observedRole
-		for _, role := range []string{"gui", "quick-panel", "tray"} {
+		for _, role := range []string{"gui", "quick-panel", "helper"} {
 			raw, err := s.roleCommand(role, "probe")
 			if err != nil {
 				continue
@@ -1120,7 +1120,7 @@ func (s *desktopScenario) stopApp() error {
 		wait func(context.Context) error
 	}
 	var observed []observedRole
-	for _, role := range []string{"gui", "quick-panel", "tray"} {
+	for _, role := range []string{"gui", "quick-panel", "helper"} {
 		raw, err := s.roleCommand(role, "probe")
 		if err != nil {
 			continue
@@ -1142,8 +1142,8 @@ func (s *desktopScenario) stopApp() error {
 	// App-scoped Quit crosses the actual view shortcut without physical input.
 	_ = s.callAt(context.Background(), filepath.Join(s.home, "automation.sock"), "input", map[string]any{"window": s.mainWindow, "events": []any{map[string]any{"type": "key", "key": "CmdOrCtrl+Q"}}}, nil)
 	// The GUI may already have exited through its window close action. Close the
-	// persistent tray explicitly so its adapter and owned service also retire.
-	_, _ = s.roleCommand("tray", "quit")
+	// persistent helper explicitly so its adapter and owned service also retire.
+	_, _ = s.roleCommand("helper", "quit")
 	select {
 	case err := <-s.appDone:
 		if err != nil {

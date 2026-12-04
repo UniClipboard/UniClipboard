@@ -1,13 +1,13 @@
 # Desktop application
 
-`unic-desktop` supplies independent tray, GUI, Quick Panel, and Update OS processes from one executable. The tray owns global shortcuts, notifications and login registration. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
+`unic-desktop` supplies independent Helper, GUI, Quick Panel, Cue, and Update OS processes from one executable. Helper owns global shortcuts, notifications, login registration, and the optional system tray. The Update role owns the independent update window. Desktop enables the native clipboard adapter in unicd on supported macOS, Windows and Linux sessions.
 `unicd` runs separately and owns Engine, history, configuration, networking, and Desktop update checks.
 The UI-free `unic` CLI and `unicd` live in [the service application](../service/README.md).
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
 
 ```text
 unic -----------+-- local socket -- unicd -- Engine / network / history
-unic-desktop --role tray -- adapter IPC --+
+unic-desktop --role helper -- adapter IPC --+
      +-- clipboard observer / shortcut / notifications
 unic-desktop --role gui -------- local IPC -- unicd
 unic-desktop --quick-panel / --role quick-panel --+

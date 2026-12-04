@@ -52,14 +52,33 @@ func Negotiate(a, b Limits) Limits {
 	}
 }
 
+// ActionCueMatch is the wire form of zero-wake declarative cue predicates.
+type ActionCueMatch struct {
+	RequiredTags []string `json:"required_tags,omitempty"`
+	Regex        string   `json:"regex,omitempty"`
+	MinBytes     int64    `json:"min_bytes,omitempty"`
+	MaxBytes     int64    `json:"max_bytes,omitempty"`
+	MIME         []string `json:"mime,omitempty"`
+}
+
+// ActionCueSpec is the wire form of declarative cue matching metadata.
+type ActionCueSpec struct {
+	Origins  []string        `json:"origins,omitempty"`
+	Priority int             `json:"priority,omitempty"`
+	Match    *ActionCueMatch `json:"match,omitempty"`
+}
+
 // ActionSpec is the wire form of a declared action.
 type ActionSpec struct {
-	ID          string   `json:"id"`
-	Title       string   `json:"title"`
-	Accepts     []string `json:"accepts"`
-	Placements  []string `json:"placements"`
-	PostActions []string `json:"post_actions"`
-	TimeoutMS   int64    `json:"timeout_ms,omitempty"`
+	ID          string         `json:"id"`
+	Title       string         `json:"title"`
+	Icon        string         `json:"icon,omitempty"`
+	Accepts     []string       `json:"accepts"`
+	Effect      string         `json:"effect,omitempty"`
+	Placements  []string       `json:"placements"`
+	PostActions []string       `json:"post_actions,omitempty"`
+	Cue         *ActionCueSpec `json:"cue,omitempty"`
+	TimeoutMS   int64          `json:"timeout_ms,omitempty"`
 }
 
 // EnricherSpec is the wire form of a declared enricher capability.
@@ -95,6 +114,13 @@ func normProcessorStage(stage string) string {
 	return stage
 }
 
+func normActionEffect(effect string) string {
+	if effect == "" {
+		return "commit_text"
+	}
+	return effect
+}
+
 // Equal compares ID, version, API, capabilities (as a set), processor stage, actions and enricher.
 func (s Spec) Equal(o Spec) bool {
 	if s.ID != o.ID || s.Version != o.Version || s.APIVersion != o.APIVersion || s.SettingsSHA256 != o.SettingsSHA256 || normProcessorStage(s.ProcessorStage) != normProcessorStage(o.ProcessorStage) || s.TransportKind != o.TransportKind || s.ExternalChannels != o.ExternalChannels || s.RemoteRevocation != o.RemoteRevocation {
@@ -106,8 +132,28 @@ func (s Spec) Equal(o Spec) bool {
 	}
 	for i, a := range s.Actions {
 		b := o.Actions[i]
-		if a.ID != b.ID || a.Title != b.Title || a.TimeoutMS != b.TimeoutMS || !slices.Equal(a.Accepts, b.Accepts) || !slices.Equal(a.Placements, b.Placements) || !slices.Equal(a.PostActions, b.PostActions) {
+		if a.ID != b.ID || a.Title != b.Title || a.Icon != b.Icon || normActionEffect(a.Effect) != normActionEffect(b.Effect) || a.TimeoutMS != b.TimeoutMS || !slices.Equal(a.Accepts, b.Accepts) || !slices.Equal(a.Placements, b.Placements) || !slices.Equal(a.PostActions, b.PostActions) {
 			return false
+		}
+		if (a.Cue == nil) != (b.Cue == nil) {
+			return false
+		}
+		if a.Cue != nil {
+			if a.Cue.Priority != b.Cue.Priority ||
+				!slices.Equal(norm(a.Cue.Origins), norm(b.Cue.Origins)) {
+				return false
+			}
+			am, bm := a.Cue.Match, b.Cue.Match
+			if (am == nil) != (bm == nil) {
+				return false
+			}
+			if am != nil {
+				if am.Regex != bm.Regex || am.MinBytes != bm.MinBytes || am.MaxBytes != bm.MaxBytes ||
+					!slices.Equal(norm(am.RequiredTags), norm(bm.RequiredTags)) ||
+					!slices.Equal(norm(am.MIME), norm(bm.MIME)) {
+					return false
+				}
+			}
 		}
 	}
 	if (s.Enricher == nil) != (o.Enricher == nil) {
@@ -421,8 +467,11 @@ type OpenActionPart struct {
 }
 
 type ActionResult struct {
-	Generation U64        `json:"generation"`
-	Text       StreamDesc `json:"text"`
+	Generation U64         `json:"generation"`
+	Effect     string      `json:"effect,omitempty"`
+	Text       *StreamDesc `json:"text,omitempty"`
+	URL        string      `json:"url,omitempty"`
+	Notice     string      `json:"notice,omitempty"`
 }
 
 const (

@@ -9,6 +9,8 @@ import { usePopoverTransition } from './usePopoverTransition';
 
 export function ClipboardDetailActionBar({
   primary,
+  primaryCopied = false,
+  copiedLabel,
   quick,
   overflow,
   quickLabels,
@@ -39,13 +41,26 @@ export function ClipboardDetailActionBar({
         <Pressable
           onPress={primary.onPress}
           accessibilityRole="button"
-          accessibilityLabel={primary.label}
+          accessibilityLabel={primaryCopied && copiedLabel ? copiedLabel : primary.label}
           android_ripple={{ color: colors.fillSecondary as string }}
-          style={[styles.primary, { backgroundColor: colors.accent }]}
+          style={[
+            styles.primary,
+            { backgroundColor: primaryCopied ? colors.success : colors.accent },
+          ]}
         >
-          <Ionicons name={primary.icon as never} size={19} color={colors.onAccent} />
-          <Text style={[styles.primaryLabel, { color: colors.onAccent }]} numberOfLines={1}>
-            {primary.label}
+          <Ionicons
+            name={(primaryCopied ? 'checkmark' : primary.icon) as never}
+            size={19}
+            color={primaryCopied ? colors.onSuccess : colors.onAccent}
+          />
+          <Text
+            style={[
+              styles.primaryLabel,
+              { color: primaryCopied ? colors.onSuccess : colors.onAccent },
+            ]}
+            numberOfLines={1}
+          >
+            {primaryCopied && copiedLabel ? copiedLabel : primary.label}
           </Text>
         </Pressable>
       ) : null}

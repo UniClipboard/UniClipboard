@@ -1,11 +1,14 @@
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { HistoryFolderEntries } from "@/components/HistoryFolderEntries";
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useHistoryItemText } from '@/hooks/useHistoryItemText';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Button as SwiftUIButton, Host, Menu, Section } from '@expo/ui/swift-ui';
 import {
   ArrowUpRight,
+  Check,
   ChevronLeft,
   Copy,
   Download,
@@ -127,6 +130,31 @@ export function ClipboardDetailPage({ c, item, onClose }: ClipboardDetailPagePro
       );
     return getDetailPageActionLayout(actions, displayKind);
   }, [c, item, displayKind, onClose]);
+
+  const copyItemWithHaptics = useCallback(
+    async (target: ClipboardItem) => {
+      const copied = await c.handleItemCopy(target);
+      if (copied) {
+        void Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      }
+      return copied;
+    },
+    [c.handleItemCopy]
+  );
+  const { justCopied, copy: handlePrimaryCopy } = useCopyFeedback(
+    item,
+    copyItemWithHaptics,
+    `${item.profileHash}:${item.timestamp}`
+  );
+  const handlePrimaryPress = useCallback(() => {
+    if (!layout.primary) return;
+    if (layout.primary.key === 'copy') {
+      void handlePrimaryCopy();
+      return;
+    }
+    layout.primary.onPress();
+  }, [layout.primary, handlePrimaryCopy]);
+  const isPrimaryCopied = justCopied && layout.primary?.key === 'copy';
 
   const deviceLabel = item.deviceName
     ? c.t('detail.fromDevice', { device: item.deviceName })
@@ -259,13 +287,30 @@ export function ClipboardDetailPage({ c, item, onClose }: ClipboardDetailPagePro
         {layout.primary ? (
           <Pressable
             testID="detail-copy"
-            onPress={layout.primary.onPress}
+            onPress={handlePrimaryPress}
             accessibilityRole="button"
-            style={[styles.primaryButton, { backgroundColor: colors.accent }]}
+            accessibilityLabel={isPrimaryCopied ? c.t('card.copied') : layout.primary.label}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              {
+                backgroundColor: isPrimaryCopied ? colors.success : colors.accent,
+                opacity: pressed ? 0.8 : 1,
+                transform: [{ scale: pressed ? 0.96 : 1 }],
+              },
+            ]}
           >
-            <Copy size={20} strokeWidth={2} color={colors.inverseAccent} />
-            <Text style={[styles.primaryLabel, { color: colors.inverseAccent }]}>
-              {layout.primary.label}
+            {isPrimaryCopied ? (
+              <Check size={20} strokeWidth={2.4} color={colors.onSuccess} />
+            ) : (
+              <Copy size={20} strokeWidth={2} color={colors.inverseAccent} />
+            )}
+            <Text
+              style={[
+                styles.primaryLabel,
+                { color: isPrimaryCopied ? colors.onSuccess : colors.inverseAccent },
+              ]}
+            >
+              {isPrimaryCopied ? c.t('card.copied') : layout.primary.label}
             </Text>
           </Pressable>
         ) : null}

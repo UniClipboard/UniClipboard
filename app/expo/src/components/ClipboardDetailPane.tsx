@@ -1,5 +1,6 @@
+import { useCopyFeedback } from '@/hooks/useCopyFeedback';
 import { useHistoryImagePreview } from '@/hooks/useHistoryImagePreview';
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View,
   Text,
@@ -74,6 +75,26 @@ export function ClipboardDetailPane({
     () => (displayKind ? getDetailActionLayout(actions, displayKind) : null),
     [actions, displayKind]
   );
+
+  const copyPaneItem = useCallback(
+    async (target: ClipboardItem | null) => (target ? c.handleItemCopy(target) : false),
+    [c.handleItemCopy]
+  );
+  const { justCopied, copy: handlePrimaryCopy } = useCopyFeedback(
+    item,
+    copyPaneItem,
+    item ? `${item.profileHash}:${item.timestamp}` : '__empty__'
+  );
+  const primaryAction = useMemo<ActionMenuItem | null>(() => {
+    const primary = actionLayout?.primary ?? null;
+    if (!primary || primary.key !== 'copy') return primary;
+    return {
+      ...primary,
+      onPress: () => {
+        void handlePrimaryCopy();
+      },
+    };
+  }, [actionLayout?.primary, handlePrimaryCopy]);
 
   // profileHash 可能在不同条目间重复(见网格去重逻辑),叠加 timestamp 作为身份,
   // 保证在两条 hash 相同但实为不同的条目间切换时,overflow 浮层也会复位。
@@ -166,7 +187,9 @@ export function ClipboardDetailPane({
 
       {actionLayout ? (
         <ClipboardDetailActionBar
-          primary={actionLayout.primary}
+          primary={primaryAction}
+          primaryCopied={justCopied && primaryAction?.key === 'copy'}
+          copiedLabel={c.t('card.copied')}
           quick={actionLayout.quick}
           overflow={actionLayout.overflow}
           quickLabels={{

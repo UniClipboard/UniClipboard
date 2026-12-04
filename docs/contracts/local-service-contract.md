@@ -427,16 +427,20 @@ service stores the value without importing or initializing a graphical host.
 
 ## Hybrid relay host status projection
 
-Local HTTP v1 `GET /v1/config` and `PUT /v1/config` responses project two
+Local HTTP v1 `GET /v1/config` and `PUT /v1/config` responses project
 output-only redacted boolean indicators under `config.sync.relay`:
 `access_key_set` (true when a persisted `sync.relay.access_key` exists in
 `config.toml`) and the optional `env_access_key_set` (true when a non-empty
 `UNIC_RELAY_ACCESS_KEY` is present in the running service host process
-environment; omitted when false, attached dynamically via `ConfigState` and
-`AfterConfigReplace`). Neither field reveals any credential value, and
-neither may be written to `config.toml`; `PUT /v1/config` TOML payloads that
-attempt to set `sync.relay.env_access_key_set` are rejected with HTTP 400 while
-retaining the existing configuration revision. Omitting `sync.relay.access_key`
+environment; omitted when false). The service also projects `official_mode`
+using its effective relay mode resolver. It includes both true and false
+values, even when relay is disabled. A saved custom URL or a host-only custom
+`UNIC_RELAY_URL` yields false. The response does not expose the host-only URL
+or credential values. Older responses can omit `official_mode`. Desktop then
+uses the saved URL to decide whether to show official quota. These indicators
+are not TOML settings. A `PUT /v1/config` TOML payload that attempts to set
+`sync.relay.env_access_key_set` or `sync.relay.official_mode` returns HTTP 400
+and preserves the configuration revision. Omitting `sync.relay.access_key`
 in a service-backed `PUT /v1/config` TOML save (`localconfig.Manager.Replace`,
 used by Desktop UI, `unic config set`, and `unic config apply`) preserves an
 existing persisted key only while the canonicalized `sync.relay.url` remains

@@ -1,6 +1,7 @@
 package desktopkit
 
 import (
+	"image/color"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -152,4 +153,124 @@ func TestSplitViewTitleLeadingAlignment(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestSplitViewRailFrameSeamlessCorner(t *testing.T) {
+	layEach(t, func(t *testing.T, k Kit) {
+		hidden := false
+		view := func(c *ui.Context) {
+			k.UiRoot(c, func() {
+				k.SplitView(c, SplitViewProps{
+					Title:              "History",
+					Sidebar:            func() { k.Text(c, "SB", TextProps{}) },
+					SidebarHidden:      &hidden,
+					SidebarToggleLabel: "Toggle sidebar",
+					ActivityRail: func() {
+						k.ActivityRail(c, ActivityRailProps{
+							Label: "Workspace",
+							TopItems: []ActivityRailItem{
+								{ID: "history", Label: "History", Icon: IconHistory, Active: true},
+							},
+						})
+					},
+				}, func() {
+					k.Pane(c.Key("l"), PaneProps{Kind: PaneList, Label: "List"}, func() { k.Text(c, "ListBody", TextProps{}) })
+				})
+			})
+		}
+		tt := ui.NewTesterWith(view, 1000, 600, ui.TesterOptions{Dark: k.Dark})
+		im := tt.Image()
+		scale := im.Bounds().Dx() / 1000
+		if scale < 1 {
+			scale = 1
+		}
+		at := func(x, y int) color.RGBA {
+			return im.RGBAAt(x*scale, y*scale)
+		}
+
+		// Reference color of the seamless top-bar + ActivityRail L-frame.
+		railBg := at(10, 10)
+		// 1. No horizontal divider line between the top toolbar and the ActivityRail (y=51..52, x < ActivityRailWidth).
+		for x := 4; x < ActivityRailWidth-2; x += 4 {
+			for _, y := range []int{50, 51, 52, 53} {
+				if got := at(x, y); got != railBg {
+					t.Fatalf("unexpected seam pixel at (%d,%d) between toolbar and ActivityRail: got %v, want rail bg %v", x, y, got, railBg)
+				}
+			}
+		}
+		// 2. Top-left corner (x=ActivityRailWidth, y=52) is rounded, while bottom-left stays square.
+		sidebarBg := at(ActivityRailWidth+40, 80)
+		if sidebarBg == railBg {
+			t.Fatalf("expected sidebar background %v to differ from rail background %v", sidebarBg, railBg)
+		}
+		if got := at(ActivityRailWidth+1, 53); got != railBg {
+			t.Fatalf("expected rounded top-left corner at (%d,53) to reveal rail background %v, got %v (sidebar=%v)", ActivityRailWidth+1, railBg, got, sidebarBg)
+		}
+		if got := at(ActivityRailWidth+2, 598); got != sidebarBg {
+			t.Fatalf("expected square bottom-left corner at (%d,598) to keep sidebar background %v, got %v (rail=%v)", ActivityRailWidth+2, sidebarBg, got, railBg)
+		}
+		// 3. The hairline border continues along the top edge after the corner arc and down the left edge below it.
+		if got := at(ActivityRailWidth+40, 52); got == railBg || got == sidebarBg {
+			t.Fatalf("expected top workspace hairline at (%d,52), got %v (rail=%v sidebar=%v)", ActivityRailWidth+40, got, railBg, sidebarBg)
+		}
+		if got := at(ActivityRailWidth, 90); got == railBg || got == sidebarBg {
+			t.Fatalf("expected left workspace hairline at (%d,90), got %v (rail=%v sidebar=%v)", ActivityRailWidth, got, railBg, sidebarBg)
+		}
+	})
+}
+
+func TestDefaultWorkspaceCornerRadiusPerPlatform(t *testing.T) {
+	if got := DefaultWorkspaceCornerRadius("darwin"); got != 10 {
+		t.Fatalf("darwin default radius = %v, want 10", got)
+	}
+	if got := DefaultWorkspaceCornerRadius("windows"); got != 8 {
+		t.Fatalf("windows default radius = %v, want 8", got)
+	}
+	if got := DefaultWorkspaceCornerRadius("linux"); got != 12 {
+		t.Fatalf("linux default radius = %v, want 12", got)
+	}
+}
+
+func TestSplitViewWorkspaceCornerRadiusOverride(t *testing.T) {
+	k := Kit{Dark: true}
+	render := func(radius float32) (railBg, sidebarBg, probeTop color.RGBA) {
+		hidden := false
+		view := func(c *ui.Context) {
+			k.UiRoot(c, func() {
+				k.SplitView(c, SplitViewProps{
+					Title:                 "History",
+					Sidebar:               func() { k.Text(c, "SB", TextProps{}) },
+					SidebarHidden:         &hidden,
+					SidebarToggleLabel:    "Toggle sidebar",
+					WorkspaceCornerRadius: radius,
+					ActivityRail: func() {
+						k.ActivityRail(c, ActivityRailProps{
+							Label: "Workspace",
+							TopItems: []ActivityRailItem{
+								{ID: "history", Label: "History", Icon: IconHistory, Active: true},
+							},
+						})
+					},
+				}, func() {
+					k.Pane(c.Key("l"), PaneProps{Kind: PaneList, Label: "List"}, func() { k.Text(c, "ListBody", TextProps{}) })
+				})
+			})
+		}
+		tt := ui.NewTesterWith(view, 1000, 600, ui.TesterOptions{Dark: true})
+		im := tt.Image()
+		scale := max(1, im.Bounds().Dx()/1000)
+		at := func(x, y int) color.RGBA { return im.RGBAAt(x*scale, y*scale) }
+		// Point (ActivityRailWidth+3, 55) is inside an 8-DIP arc (sidebarBg)
+		// and outside a 16-DIP arc (railBg).
+		return at(10, 10), at(ActivityRailWidth+40, 80), at(ActivityRailWidth+3, 55)
+	}
+
+	rail8, side8, top8 := render(8)
+	if top8 != side8 {
+		t.Fatalf("expected 8-DIP radius to keep (rail+3,55) inside sidebar=%v, got top=%v rail=%v", side8, top8, rail8)
+	}
+	rail16, side16, top16 := render(16)
+	if top16 != rail16 {
+		t.Fatalf("expected 16-DIP radius to clip (rail+3,55) to rail=%v, got top=%v sidebar=%v", rail16, top16, side16)
+	}
 }

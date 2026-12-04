@@ -143,6 +143,10 @@ type SplitViewProps struct {
 	ActivityRail       func()
 	ActivityRailWidth  float32
 	ActivityRailHidden bool
+	// WorkspaceCornerRadius overrides the top-left inner corner radius of the
+	// workspace container nested inside the unified top bar + ActivityRail frame.
+	// Zero falls back to DefaultWorkspaceCornerRadius(runtime.GOOS).
+	WorkspaceCornerRadius float32
 	// Sidebar is drawn on the sidebar window region. Leave nil for a window without one.
 	Sidebar func()
 	// SidebarWidth overrides the default sidebar width (250 DIP standalone, or
@@ -241,13 +245,7 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 	detail := single && *p.DetailOpen
 
 	unifiedTop := p.ActivityRail != nil
-	railW := p.ActivityRailWidth
-	if railW <= 0 {
-		railW = ActivityRailWidth
-	}
-	if !unifiedTop || p.ActivityRailHidden {
-		railW = 0
-	}
+	railFrame := unifiedTop && !p.ActivityRailHidden
 
 	sidebarW := p.SidebarWidth
 	if sidebarW <= 0 {
@@ -269,7 +267,11 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		target = 0
 	}
 
-	root := ui.Column(c).Grow(1).MinHeight(0).AlignSelf(ui.Stretch).Clip().Background(t.Window).AlignItems(ui.Stretch)
+	rootBg := t.Window
+	if railFrame {
+		rootBg = k.activityRailSurface()
+	}
+	root := ui.Column(c).Grow(1).MinHeight(0).AlignSelf(ui.Stretch).Clip().Background(rootBg).AlignItems(ui.Stretch)
 	motion := ui.Animation{Duration: 280 * time.Millisecond, Ease: ui.EaseOut}
 
 	curW := root.AnimateTo("sidebar", target, motion)
@@ -548,7 +550,10 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			// so top bar + left rail read as one cohesive outer frame.
 			barBg = k.activityRailSurface()
 		}
-		bar.Padding(0, padRight, 0, padLeft).Background(barBg).InsetShadow(0, -1, 0, 0, t.Border)
+		bar.Padding(0, padRight, 0, padLeft).Background(barBg)
+		if !railFrame {
+			bar.InsetShadow(0, -1, 0, 0, t.Border)
+		}
 		bar.DragWindow()
 		bar.Children(func() {
 			if !dockedLeading && p.ToolbarLeadingControls != nil {
@@ -777,14 +782,63 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		})
 	}
 
+	overlayClip := func(clipLeft, clipTop float32) {
+		clip := ui.Box(c.Key("split-overlay-clip")).Absolute().Left(clipLeft).Top(clipTop).Right(0).Bottom(0).Clip().ZIndex(20)
+		if !overlayOpen {
+			clip.PassThrough()
+		}
+		clip.Children(func() {
+			if overlayOpen {
+				alpha := float32(0.06)
+				if k.Dark {
+					alpha = 0.16
+				}
+				scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
+					Background(ui.RGBA(0, 0, 0, alpha*overlayProgress)).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
+				if scrim.Clicked() && p.SidebarHidden != nil {
+					*p.SidebarHidden = true
+					res.SidebarToggled = true
+				}
+				c.OnWindowShortcut(0, ui.KeyEscape, func() {
+					if p.SidebarHidden != nil {
+						*p.SidebarHidden = true
+						res.SidebarToggled = true
+					}
+				})
+			}
+			sidebar(sidebarW, true)
+		})
+	}
+
 	root.Children(func() {
 		if unifiedTop {
 			toolbar()
 		}
 
 		ui.Row(c.Key("split-body")).Grow(1).MinHeight(0).AlignItems(ui.Stretch).Children(func() {
-			if unifiedTop && !p.ActivityRailHidden {
+			if railFrame {
 				p.ActivityRail()
+				cornerR := p.WorkspaceCornerRadius
+				if cornerR <= 0 {
+					cornerR = DefaultWorkspaceCornerRadius(runtime.GOOS)
+				}
+				ws := ui.Row(c.Key("split-workspace")).Grow(1).MinWidth(0).MinHeight(0).
+					AlignItems(ui.Stretch).Background(t.Window).Radius(cornerR, 0, 0, 0).Clip()
+				ws.DrawOver(func(pt *ui.Painter, rc ui.Rect) {
+					drawWorkspaceFrameBorder(pt, rc, cornerR, t.Border)
+				})
+				ws.Children(func() {
+					if !overlay && p.Sidebar != nil {
+						// Keep the viewport mounted at zero width, preserving navigation
+						// state and avoiding a structural jump at the end of the motion.
+						sidebar(max(0, curW), false)
+					}
+					panes()
+					if overlay && overlayState.present {
+						overlayClip(0, 0)
+					}
+				})
+				return
 			}
 			if !overlay && p.Sidebar != nil {
 				// Keep the viewport mounted at zero width, preserving navigation
@@ -794,39 +848,9 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 			panes()
 		})
 
-		if overlay && overlayState.present {
+		if !railFrame && overlay && overlayState.present {
 			if unifiedTop {
-				clipLeft := float32(0)
-				clipTop := float32(0)
-				if !p.ActivityRailHidden {
-					clipLeft = railW
-					clipTop = headerHeight
-				}
-				clip := ui.Box(c.Key("split-overlay-clip")).Absolute().Left(clipLeft).Top(clipTop).Right(0).Bottom(0).Clip().ZIndex(20)
-				if !overlayOpen {
-					clip.PassThrough()
-				}
-				clip.Children(func() {
-					if overlayOpen {
-						alpha := float32(0.06)
-						if k.Dark {
-							alpha = 0.16
-						}
-						scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
-							Background(ui.RGBA(0, 0, 0, alpha*overlayProgress)).ZIndex(20).Label(p.SidebarToggleLabel).TabStop(false)
-						if scrim.Clicked() && p.SidebarHidden != nil {
-							*p.SidebarHidden = true
-							res.SidebarToggled = true
-						}
-						c.OnWindowShortcut(0, ui.KeyEscape, func() {
-							if p.SidebarHidden != nil {
-								*p.SidebarHidden = true
-								res.SidebarToggled = true
-							}
-						})
-					}
-					sidebar(sidebarW, true)
-				})
+				overlayClip(0, 0)
 			} else {
 				if overlayOpen {
 					scrim := ui.ButtonBase(c.Key("split-scrim")).Absolute().Left(0).Top(0).Right(0).Bottom(0).
@@ -901,4 +925,42 @@ func (k Kit) SplitView(c *ui.Context, p SplitViewProps, body func()) SplitViewRe
 		}
 	})
 	return res
+}
+
+// DefaultWorkspaceCornerRadius returns the platform-aligned workspace corner radius
+// in DIPs when the host window does not report a live OS corner radius.
+func DefaultWorkspaceCornerRadius(goos string) float32 {
+	switch goos {
+	case "darwin":
+		return 10
+	case "windows":
+		return 8
+	case "linux":
+		return 12
+	default:
+		return 10
+	}
+}
+
+// drawWorkspaceFrameBorder strokes a continuous 1-DIP hairline along the left edge,
+// top-left rounded corner, and top edge of the workspace container nested inside the
+// unified top bar + ActivityRail L-frame.
+func drawWorkspaceFrameBorder(pt *ui.Painter, rc ui.Rect, radius float32, border ui.Color) {
+	if rc.W <= 0 || rc.H <= 0 {
+		return
+	}
+	r := min(radius, min(rc.W, rc.H))
+	x := rc.X + 0.5
+	topY := rc.Y + 0.5
+	arcR := max(0, r-0.5)
+	const kappa = float32(0.55228475)
+	k := arcR * kappa
+	var path ui.Path
+	path.MoveTo(x, rc.Y+rc.H)
+	path.LineTo(x, topY+arcR)
+	if arcR > 0 {
+		path.CubeTo(x, topY+arcR-k, x+arcR-k, topY, x+arcR, topY)
+	}
+	path.LineTo(rc.X+rc.W, topY)
+	pt.StrokePath(&path, 1, border)
 }

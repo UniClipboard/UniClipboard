@@ -191,6 +191,10 @@ func builtinPluginCommands() map[string]func(*desktopScenario, []string) error {
 				if e != nil {
 					return false
 				}
+				// Match the persisted key presence, then exclude host-only projections.
+				disk.Sync.Relay.AccessKeySet = strings.TrimSpace(disk.Sync.Relay.AccessKey) != ""
+				st.Config.Sync.Relay.EnvAccessKeySet = false
+				st.Config.Sync.Relay.OfficialMode = nil
 				encoded, _ = json.Marshal(disk)
 				effective, _ := json.Marshal(st.Config)
 				return bytes.Equal(encoded, effective)

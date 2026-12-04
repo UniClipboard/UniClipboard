@@ -48,9 +48,18 @@ diagnostic ZIP. Use an ad hoc signed build with App Group entitlements and a
 fresh iPhone 17 Pro simulator on iOS 26.3, where the Unic tile is in the second
 slot. On iOS, the runner builds
 and installs a separate clipboard fixture app on the selected simulator. The
-fixture writes synthetic text through UIKit. Maestro switches to the test app
-and checks that its Upload clipboard action adds the text to history. On
-Android, the runner uses SDK adb to launch the app and deliver the text through
+fixture clears the clipboard before Setup and writes distinct synthetic values
+for the history flow. With Auto-push off, Maestro checks that requesting paste
+permission leaves history empty. It then checks that Home offers a
+read action and adds the next value to history after a tap. With Auto-push on,
+Maestro checks that the final value appears in history on return to the
+foreground. The flow accepts iOS paste prompts when the system presents them.
+To verify denial and retry, use an isolated simulator with the app's Paste from
+Other Apps setting set to Ask. Decline a foreground paste attempt with
+Auto-push on and verify that Home offers the read action for the same value.
+Tap the action and allow paste. Verify that the value appears in history once.
+
+On Android, the runner uses SDK adb to launch the app and deliver the text through
 a targeted share intent. Maestro checks that the shared send sheet opens,
 that sending is disabled without a device, and that closing the sheet leaves
 the imported content in history. Maestro checks live history search on both
@@ -86,3 +95,5 @@ automated. No native flow was executed as part of the initial migration.
 CLI options and artifact behavior follow the
 [Maestro CLI reference](https://docs.maestro.dev/maestro-cli/maestro-cli-commands-and-options)
 and [artifact reference](https://docs.maestro.dev/maestro-flows/workspace-management/test-reports-and-artifacts).
+
+For automated smoothness and frame-timing benchmarks (`dumpsys gfxinfo` / Flashlight on Android and `xcrun xctrace` Animation Hitches on iOS), see [perf/README.md](perf/README.md).

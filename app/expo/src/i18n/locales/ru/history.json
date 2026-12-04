@@ -123,7 +123,7 @@
     "clipboardChanged": "Прочитать новое содержимое буфера обмена",
     "clipboardChangedText": "Прочитать новый текст",
     "clipboardChangedImage": "Прочитать новое изображение",
-    "clipboardChangedSubtitle": "Нажмите, чтобы разрешить",
+    "clipboardChangedSubtitle": "Нажмите, чтобы прочитать содержимое буфера обмена",
     "clipboardReading": "Чтение…",
     "invalidLink": "Нужна действительная ссылка HTTP или HTTPS.",
     "textTooLong": "Текст слишком длинный для этого действия.",

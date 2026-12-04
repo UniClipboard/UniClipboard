@@ -208,6 +208,7 @@ public final class UnicEngineModule: Module {
   private let keyboardBridge = KeyboardBridge()
   private let resourceCollector = ResourcePowerCollector()
   private let metricKitSubscriber = MetricKitSubscriber()
+  private let smoothnessMonitor = SmoothnessMonitor()
   private var keyboardSyncWorkItem: DispatchWorkItem?
   private var engine: MobileEngine?
   private var setupSession: MobileMigrationSession?
@@ -223,6 +224,7 @@ public final class UnicEngineModule: Module {
   private var observationSequence: UInt64 = 0
   private var lastProbedChangeCount: Int = -1
   private var lastAppliedChangeCount: Int = -1
+  private var initialClipboardProbeReady: Bool = false
   private var isForeground: Bool = true
   private var diagnosticShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
@@ -265,6 +267,7 @@ public final class UnicEngineModule: Module {
       self.keyboardSyncWorkItem?.cancel()
       self.keyboardSyncWorkItem = nil
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
+      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
       self.updateHostCapabilities(eng, foreground: false)
       // Release unic.lock + SQLite + tailcat cleanly before suspension so
       // the iOS Keyboard Extension can acquire the shared DataDir without 0xdead10cc.
@@ -322,45 +325,60 @@ public final class UnicEngineModule: Module {
     self.observationSequence = 1
   }
 
-  private func observeCurrentPasteboardChange(_ eng: MobileEngine) throws -> String {
+  private func observeCurrentPasteboardChange(_ eng: MobileEngine, explicit: Bool, expectedChangeCount: Int?) throws -> String {
     let currentChangeCount: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
+    let stale = "{\"skipped\":true,\"reason\":\"stale\"}"
+    if let expectedChangeCount, expectedChangeCount != currentChangeCount { return stale }
     self.lastProbedChangeCount = currentChangeCount
-    if (currentChangeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0) ||
-       self.keyboardBridge.isChangeCountHandled(currentChangeCount) {
+    if !explicit && ((currentChangeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0) ||
+       self.keyboardBridge.isChangeCountHandled(currentChangeCount)) {
       return "{\"skipped\":true,\"reason\":\"self_applied\"}"
     }
-    let pbResult: (Int, String?, UIImage?) = DispatchQueue.main.sync {
+    let read: (changeCount: Int, text: String?, image: UIImage?, hasSupportedType: Bool)? = DispatchQueue.main.sync {
       let pb = UIPasteboard.general
-      return (pb.changeCount, pb.string, pb.image)
+      let cc = pb.changeCount
+      if let expectedChangeCount, expectedChangeCount != cc { return nil }
+      let hasStrings = pb.hasStrings
+      if hasStrings, let str = pb.string, !str.isEmpty {
+        return (cc, str, nil, true)
+      }
+      let hasImages = pb.hasImages
+      if hasImages, let img = pb.image {
+        return (cc, nil, img, true)
+      }
+      return (cc, nil, nil, hasStrings || hasImages)
     }
-    let changeCount = pbResult.0
+    guard let pbResult = read else { return stale }
+    let changeCount = pbResult.changeCount
     self.lastProbedChangeCount = changeCount
-    if changeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0 {
+    if !explicit && changeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0 {
       return "{\"skipped\":true,\"reason\":\"self_applied\"}"
     }
     var leaseID: String?
     var contentHash = ""
-    if let text = pbResult.1, !text.isEmpty {
+    if let text = pbResult.text {
       if text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("unic-pair:") {
         return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
       }
       contentHash = KeyboardBridge.sha256Hex(ofText: text)
-      if self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
+      if !explicit && self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
         return "{\"skipped\":true,\"reason\":\"self_applied\"}"
       }
       let hJSON = try callGoString { eng.importText(text, html: "", obsKey: "ios-pb:\(changeCount)", error: $0) }
       if let d = hJSON.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
         leaseID = obj["lease_id"] as? String
       }
-    } else if let img = pbResult.2, let png = img.pngData() {
+    } else if let img = pbResult.image, let png = img.pngData() {
       contentHash = KeyboardBridge.sha256Hex(of: png)
-      if self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
+      if !explicit && self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
         return "{\"skipped\":true,\"reason\":\"self_applied\"}"
       }
       let hJSON = try callGoString { eng.importBytes("image/png", fileName: "", data: png, error: $0) }
       if let d = hJSON.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
         leaseID = obj["lease_id"] as? String
       }
+    } else if pbResult.hasSupportedType && pbResult.image == nil {
+      return "{\"skipped\":true,\"reason\":\"read_unavailable\"}"
     } else {
       return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     }
@@ -368,20 +386,55 @@ public final class UnicEngineModule: Module {
       throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"failed to stage clipboard lease\"}")
     }
     defer { try? eng.releaseContent(lid) }
-    try self.ensureEmptyObservationBaseline(eng)
-    let nextSeq = self.observationSequence + 1
-    let obsReq: [String: Any] = [
-      "epoch": self.observationEpoch,
-      "sequence": String(nextSeq),
-      "mode": "change",
-      "lease_id": lid,
-    ]
-    let obsData = try JSONSerialization.data(withJSONObject: obsReq)
-    let obsJSON = String(data: obsData, encoding: .utf8) ?? "{}"
-    let res = try callGoString { eng.observeClipboard(obsJSON, error: $0) }
-    self.observationSequence = nextSeq
+    let res: String
+    if explicit {
+      let commitReq: [String: Any] = [
+        "request_id": "mobile-clipboard-\(UUID().uuidString)",
+        "lease_id": lid,
+      ]
+      let reqData = try JSONSerialization.data(withJSONObject: commitReq)
+      let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
+      res = try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
+    } else {
+      try self.ensureEmptyObservationBaseline(eng)
+      let nextSeq = self.observationSequence + 1
+      let obsReq: [String: Any] = [
+        "epoch": self.observationEpoch,
+        "sequence": String(nextSeq),
+        "mode": "change",
+        "lease_id": lid,
+      ]
+      let obsData = try JSONSerialization.data(withJSONObject: obsReq)
+      let obsJSON = String(data: obsData, encoding: .utf8) ?? "{}"
+      self.observationSequence = nextSeq
+      res = try callGoString { eng.observeClipboard(obsJSON, error: $0) }
+    }
     self.keyboardBridge.recordPasteboardState(changeCount: changeCount, contentSHA256: contentHash, origin: "captured")
     return res
+  }
+
+  private func probePasteboardIfNeededLocked(consumeShortcutRequest: Bool = false) {
+    guard self.isForeground, self.initialClipboardProbeReady, self.engine != nil else { return }
+    let forcedShortcutSync = consumeShortcutRequest && UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
+    guard self.automaticCapture || forcedShortcutSync else { return }
+    let probe: (Int, Bool, Bool) = DispatchQueue.main.sync {
+      let pb = UIPasteboard.general
+      return (pb.changeCount, pb.hasStrings, pb.hasImages)
+    }
+    let changeCount = probe.0
+    if !forcedShortcutSync && (changeCount == self.lastAppliedChangeCount ||
+       changeCount == self.lastProbedChangeCount ||
+       self.keyboardBridge.isChangeCountHandled(changeCount)) {
+      self.lastProbedChangeCount = changeCount
+      return
+    }
+    self.lastProbedChangeCount = changeCount
+    guard probe.1 || probe.2 else { return }
+    self.sendEvent("onClipboardChanged", [
+      "changeCount": changeCount,
+      "hasStrings": probe.1,
+      "hasImages": probe.2,
+    ])
   }
 
   private func startPasteboardObserver() {
@@ -393,24 +446,7 @@ public final class UnicEngineModule: Module {
     ) { [weak self] _ in
       guard let self = self else { return }
       self.engineQueue.async {
-        guard self.isForeground, self.automaticCapture, self.engine != nil else { return }
-        let probe: (Int, Bool, Bool) = DispatchQueue.main.sync {
-          let pb = UIPasteboard.general
-          return (pb.changeCount, pb.hasStrings, pb.hasImages)
-        }
-        let changeCount = probe.0
-        if changeCount == self.lastAppliedChangeCount ||
-           changeCount == self.lastProbedChangeCount ||
-           self.keyboardBridge.isChangeCountHandled(changeCount) {
-          return
-        }
-        self.lastProbedChangeCount = changeCount
-        guard probe.1 || probe.2 else { return }
-        self.sendEvent("onClipboardChanged", [
-          "changeCount": changeCount,
-          "hasStrings": probe.1,
-          "hasImages": probe.2,
-        ])
+        self.probePasteboardIfNeededLocked()
       }
     }
   }
@@ -735,7 +771,6 @@ public final class UnicEngineModule: Module {
       self.engineShouldResumeOnForeground = true
       self.observationEpoch = ""
       self.observationSequence = 0
-      self.lastProbedChangeCount = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
       self.startNetworkMonitor()
       self.startPasteboardObserver()
       if self.keyboardBridge.drainPendingActions(engine: eng) > 0 {
@@ -790,6 +825,7 @@ public final class UnicEngineModule: Module {
   private func shutdownEngineInternal(keepResumeIntent: Bool = false) {
     if !keepResumeIntent {
       engineShouldResumeOnForeground = false
+      initialClipboardProbeReady = false
       self.settlePendingCloudLogin(.failure(
         UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"engine was shut down during cloud sign-in\"}")
       ))
@@ -810,9 +846,30 @@ public final class UnicEngineModule: Module {
     let work = DispatchWorkItem { [weak self] in
       guard let self, let eng = self.engine else { return }
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
+      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
     }
     keyboardSyncWorkItem = work
     engineQueue.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  func runShortcutSyncIfEngineOpen(
+    payload: UnicShortcutSyncPayload,
+    targetDeviceID: String?
+  ) -> UnicShortcutSyncOutcome? {
+    let eng: MobileEngine? = engineQueue.sync { self.engine }
+    guard let eng else { return nil }
+    let deadline = Date().addingTimeInterval(12.0)
+    let outcome = UnicShortcutSyncCoordinator.shared.commitAndWait(
+      engine: eng,
+      payload: payload,
+      targetDeviceID: targetDeviceID,
+      allowP2PConnectGrace: false,
+      deadline: deadline
+    )
+    engineQueue.async { [weak self] in
+      self?.scheduleKeyboardSnapshotPublish(delay: 0.25)
+    }
+    return outcome
   }
 
   private func startNetworkMonitor() {
@@ -961,6 +1018,11 @@ public final class UnicEngineModule: Module {
 
     Events("onEngineEvent", "onEngineResync", "onMigrationProgress", "onClipboardChanged", "onIncomingShare")
 
+    OnCreate { [weak self] in
+      guard let self else { return }
+      UnicShortcutSyncCoordinator.shared.attachModule(self)
+    }
+
     OnAppBecomesActive { [weak self] in
       guard let self = self else { return }
       self.engineQueue.async {
@@ -983,22 +1045,7 @@ public final class UnicEngineModule: Module {
         } else {
           self.scheduleKeyboardSnapshotPublish(delay: 0.4)
         }
-        let probe: (Int, Bool, Bool) = DispatchQueue.main.sync {
-          let pb = UIPasteboard.general
-          return (pb.changeCount, pb.hasStrings, pb.hasImages)
-        }
-        let changeCount = probe.0
-        if self.automaticCapture && changeCount != self.lastProbedChangeCount &&
-           changeCount != self.lastAppliedChangeCount &&
-           !self.keyboardBridge.isChangeCountHandled(changeCount) &&
-           (probe.1 || probe.2) {
-          self.lastProbedChangeCount = changeCount
-          self.sendEvent("onClipboardChanged", [
-            "changeCount": changeCount,
-            "hasStrings": probe.1,
-            "hasImages": probe.2,
-          ])
-        }
+        self.probePasteboardIfNeededLocked(consumeShortcutRequest: true)
         self.settlePendingCloudLogin(.success(eng))
         self.sendEvent("onIncomingShare", [:])
       }
@@ -1041,6 +1088,7 @@ public final class UnicEngineModule: Module {
 
     OnDestroy { [weak self] in
       guard let self = self else { return }
+      UnicShortcutSyncCoordinator.shared.detachModule(self)
       self.activeMigrationCancel?.cancel()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
@@ -1190,6 +1238,20 @@ public final class UnicEngineModule: Module {
 
     Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
 
+    Function("setSmoothnessScreen") { (screen: String) in
+      self.smoothnessMonitor.start()
+      self.smoothnessMonitor.setScreen(screen)
+    }
+
+    AsyncFunction("getSmoothnessSnapshot") { () -> String in
+      self.smoothnessMonitor.start()
+      return self.smoothnessMonitor.snapshotJSON()
+    }
+
+    Function("resetSmoothnessMetrics") { () in
+      self.smoothnessMonitor.reset()
+    }
+
     AsyncFunction("shutdownEngine") { () in
       self.endBackgroundTaskLocked()
       self.stopPasteboardObserver()
@@ -1240,11 +1302,67 @@ public final class UnicEngineModule: Module {
       let eng = try self.requireEngine()
       do {
         let count = try self.keyboardBridge.publishSnapshot(engine: eng)
+        UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
         return "{\"count\":\(count)}"
       } catch {
         throw UnicModuleException(formatGoError(error))
       }
     }.runOnQueue(engineQueue)
+
+    // ---- iOS Shortcuts / App Intents Bridge ----
+
+    AsyncFunction("getShortcutPreferences") { () -> String in
+      let targetID = UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID()
+      let payload: [String: Any] = [
+        "default_target_device_id": targetID as Any
+      ]
+      let data = try JSONSerialization.data(withJSONObject: payload)
+      return String(data: data, encoding: .utf8) ?? "{}"
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("setShortcutDefaultTargetDevice") { (deviceID: String?) -> String in
+      UnicShortcutSyncCoordinator.shared.setDefaultTargetDeviceID(deviceID)
+      let saved = UnicShortcutSyncCoordinator.shared.defaultTargetDeviceID()
+      let payload: [String: Any] = [
+        "default_target_device_id": saved as Any
+      ]
+      let data = try JSONSerialization.data(withJSONObject: payload)
+      return String(data: data, encoding: .utf8) ?? "{}"
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("openShortcutsApp") { (importURL: String?, promise: Promise) in
+      DispatchQueue.main.async {
+        var candidates: [URL] = []
+        if let raw = importURL?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !raw.isEmpty,
+           let url = URL(string: raw) {
+          candidates.append(url)
+        }
+        if let createURL = URL(string: "shortcuts://create-shortcut") {
+          candidates.append(createURL)
+        }
+        if let rootURL = URL(string: "shortcuts://") {
+          candidates.append(rootURL)
+        }
+
+        func tryNext(_ index: Int) {
+          guard index < candidates.count else {
+            promise.resolve(false)
+            return
+          }
+          let candidate = candidates[index]
+          UIApplication.shared.open(candidate, options: [:]) { opened in
+            if opened {
+              promise.resolve(true)
+            } else {
+              tryNext(index + 1)
+            }
+          }
+        }
+
+        tryNext(0)
+      }
+    }
 
     AsyncFunction("getState") { () -> String in
       let eng = try self.requireEngine()
@@ -1412,9 +1530,26 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.updateSettings(reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("getCloudStatus") { () -> String in
+    AsyncFunction("getCloudStatus") { (promise: Promise) in
       let eng = try self.requireEngine()
-      return try callGoString { eng.getCloudStatus($0) }
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          promise.resolve(try callGoString { eng.getCloudStatus($0) })
+        } catch {
+          promise.reject(error)
+        }
+      }
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("getCloudRelayUsage") { (promise: Promise) in
+      let eng = try self.requireEngine()
+      DispatchQueue.global(qos: .utility).async {
+        do {
+          promise.resolve(try callGoString { eng.getCloudRelayUsage($0) })
+        } catch {
+          promise.reject(error)
+        }
+      }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("finishCloudLogin") { [self] (reqJSON: String, promise: Promise) throws in
@@ -2015,9 +2150,23 @@ public final class UnicEngineModule: Module {
       }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("readSystemClipboardAndCommit") { () -> String in
+    AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?) -> String in
       let eng = try self.requireEngine()
-      return try self.observeCurrentPasteboardChange(eng)
+      return try self.observeCurrentPasteboardChange(eng, explicit: explicit ?? true, expectedChangeCount: expectedChangeCount)
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("requestClipboardPastePermission") { () in
+      let pb = UIPasteboard.general
+      if pb.hasStrings {
+        _ = pb.string
+      } else if pb.hasImages {
+        _ = pb.image
+      }
+    }.runOnQueue(.main)
+
+    AsyncFunction("probeSystemClipboard") { () in
+      self.initialClipboardProbeReady = true
+      self.probePasteboardIfNeededLocked(consumeShortcutRequest: true)
     }.runOnQueue(engineQueue)
 
     // ---- Actions ----

@@ -1,0 +1,1202 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 桌面端混合中转用量额度原型（BoardUI v2）</title>
+<!--
+  High-fidelity interactive HTML prototype for Desktop Hybrid Relay Quota & Usage Display.
+  Follows BoardUI v2 visual tokens & structure from:
+    - prototype/relay-settings-desktop.html
+    - app/desktop/internal/desktopui/cloud_settings.go
+    - app/desktop/internal/desktopui/relay_settings.go
+    - app/desktop/internal/desktopui/settings_storage.go
+  Open directly in any browser. Zero external dependencies.
+-->
+<style>
+:root {
+  --bg-canvas-outer: #e7e7eb;
+  --bg-sidebar: #f6f6f8;
+  --bg-nav-active: #ffffff;
+  --bg-nav-hover: #ededf0;
+  --bg-workspace: #ffffff;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-inset: #f2f2f5;
+  --bg-tertiary: #ececef;
+
+  --sep: #ececef;
+  --border-sidebar: #e5e5e8;
+  --card-border: #e4e4e8;
+  --border-btn: #dcdce2;
+  --border-hover: #c5c5cd;
+
+  --text-primary: #111114;
+  --text-secondary: #686870;
+  --text-tertiary: #96969e;
+
+  --accent-50: #f0f6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bfd8ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+
+  --ok-bg: #eaf9d0;
+  --ok-fg: #2f5700;
+  --ok-dot: #5ea500;
+  --ok-border: #c5e898;
+  --warn-bg: #fffbeb;
+  --warn-pill-bg: #fef3c7;
+  --warn-fg: #92400e;
+  --warn-border: #fde68a;
+  --warn-dot: #d97706;
+  --err-bg: #fff1f2;
+  --err-pill-bg: #ffe4e6;
+  --err-fg: #be123c;
+  --err-border: #fecdd3;
+  --err-dot: #e11d48;
+  --danger: #d92d20;
+  --neutral-bg: #f1f1f4;
+  --neutral-fg: #52525b;
+  --neutral-border: #e2e2e8;
+
+  --sw-off: #dcdce0;
+  --sw-on-start: #2b7fff;
+  --sw-on-end: #155dfc;
+
+  --shadow-window: 0 24px 64px rgba(0,0,0,.13), 0 0 0 1px rgba(0,0,0,.07);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.03);
+  --shadow-nav: 0 1px 2px rgba(0,0,0,.05), 0 0 0 1px rgba(0,0,0,.04);
+  --shadow-toast: 0 14px 36px rgba(0,0,0,.16), 0 0 0 1px rgba(0,0,0,.07);
+}
+
+[data-theme="dark"] {
+  --bg-canvas-outer: #09090b;
+  --bg-sidebar: #161618;
+  --bg-nav-active: rgba(255,255,255,.10);
+  --bg-nav-hover: rgba(255,255,255,.05);
+  --bg-workspace: #1d1d20;
+  --bg-card: #242428;
+  --bg-card-subtle: #1f1f23;
+  --bg-inset: #19191c;
+  --bg-tertiary: #2d2d33;
+
+  --sep: rgba(255,255,255,.075);
+  --border-sidebar: rgba(255,255,255,.08);
+  --card-border: rgba(255,255,255,.09);
+  --border-btn: rgba(255,255,255,.14);
+  --border-hover: rgba(255,255,255,.24);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #6e6e78;
+
+  --accent-50: rgba(43,127,255,.14);
+  --accent-100: rgba(43,127,255,.22);
+  --accent-200: rgba(77,160,255,.36);
+  --accent-500: #4da0ff;
+  --accent-600: #3b8eff;
+
+  --ok-bg: rgba(94,165,0,.22);
+  --ok-fg: #a3e635;
+  --ok-dot: #84cc16;
+  --ok-border: rgba(132,204,22,.32);
+  --warn-bg: rgba(217,119,6,.14);
+  --warn-pill-bg: rgba(245,158,11,.20);
+  --warn-fg: #fbbf24;
+  --warn-border: rgba(245,158,11,.32);
+  --warn-dot: #f59e0b;
+  --err-bg: rgba(244,63,94,.14);
+  --err-pill-bg: rgba(244,63,94,.22);
+  --err-fg: #fda4af;
+  --err-border: rgba(244,63,94,.32);
+  --err-dot: #fb7185;
+  --danger: #f87171;
+  --neutral-bg: rgba(255,255,255,.08);
+  --neutral-fg: #a1a1aa;
+  --neutral-border: rgba(255,255,255,.12);
+
+  --sw-off: #3a3a42;
+  --sw-on-start: #3b8eff;
+  --sw-on-end: #2563eb;
+
+  --shadow-window: 0 28px 72px rgba(0,0,0,.62), 0 0 0 1px rgba(255,255,255,.09);
+  --shadow-card: 0 1px 2px rgba(0,0,0,.22);
+  --shadow-nav: none;
+  --shadow-toast: 0 18px 44px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.12);
+}
+
+* { box-sizing: border-box; }
+html, body { min-height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg-canvas-outer);
+  color: var(--text-primary);
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  transition: background .18s ease, color .18s ease;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+
+/* ---------------- Review Control Bar ---------------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg-workspace) 92%, transparent);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-sidebar);
+  padding: 9px 20px;
+  display: flex; flex-direction: column; gap: 7px;
+}
+.proto-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.proto-title { font-weight: 700; font-size: 13.5px; display: flex; align-items: center; gap: 7px; margin-right: 4px; }
+.proto-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-200);
+}
+.proto-grp { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.proto-lbl { font-size: 11.5px; color: var(--text-secondary); margin-right: 2px; }
+.chip {
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card);
+  color: var(--text-primary);
+  padding: 3.5px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  transition: all .14s ease;
+}
+.chip:hover { border-color: var(--border-hover); background: var(--bg-nav-hover); }
+.chip.active {
+  background: var(--accent-500);
+  border-color: var(--accent-500);
+  color: #ffffff;
+}
+.chip.warn-chip.active { background: var(--warn-dot); border-color: var(--warn-dot); }
+.chip.err-chip.active { background: var(--err-dot); border-color: var(--err-dot); }
+.spacer { flex: 1; }
+
+/* ---------------- Stage & Desktop Window ---------------- */
+.stage {
+  padding: 26px 24px 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16px;
+}
+.app-window {
+  width: min(1040px, 100%);
+  min-height: 700px;
+  background: var(--bg-workspace);
+  border-radius: 14px;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  display: flex;
+  position: relative;
+}
+
+/* ---------------- Sidebar ---------------- */
+.sidebar {
+  width: 232px;
+  flex: none;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-sidebar);
+  display: flex;
+  flex-direction: column;
+  padding: 14px 10px 14px;
+  user-select: none;
+}
+.traffic {
+  display: flex; align-items: center; gap: 7px;
+  padding: 2px 8px 14px;
+}
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl.r { background: #ff5f57; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); }
+.tl.y { background: #febc2e; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); }
+.tl.g { background: #28c840; box-shadow: inset 0 0 0 .5px rgba(0,0,0,.15); }
+.brand-sub { margin-left: auto; font-size: 11px; color: var(--text-tertiary); font-weight: 500; }
+
+.nav-sec { margin-bottom: 14px; }
+.nav-sec-title {
+  font-size: 11px; font-weight: 600; color: var(--text-tertiary);
+  padding: 0 10px 5px; letter-spacing: .02em;
+}
+.nav-item {
+  width: 100%;
+  border: 0; background: transparent;
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  font-size: 13px; font-weight: 500;
+  color: var(--text-secondary);
+  text-align: left;
+  transition: background .12s ease, color .12s ease;
+}
+.nav-item:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+.nav-item.active {
+  background: var(--bg-nav-active);
+  color: var(--text-primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-nav);
+}
+.nav-item svg { width: 15px; height: 15px; opacity: .78; }
+.nav-item.active svg { opacity: 1; color: var(--accent-500); }
+.nav-dot {
+  margin-left: auto;
+  width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warn-dot);
+  box-shadow: 0 0 0 2px var(--warn-pill-bg);
+}
+.nav-dot.err {
+  background: var(--err-dot);
+  box-shadow: 0 0 0 2px var(--err-pill-bg);
+}
+
+/* ---------------- Main Workspace ---------------- */
+.main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-workspace);
+}
+.main-topbar {
+  height: 52px;
+  padding: 0 28px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; justify-content: space-between;
+  flex: none;
+}
+.main-title { font-size: 15px; font-weight: 700; letter-spacing: -.01em; }
+.main-sub { font-size: 12px; color: var(--text-tertiary); }
+.scroll-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 24px 28px 36px;
+}
+.settings-col {
+  max-width: 720px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* ---------------- BoardUI SettingsGroup & SettingsRow ---------------- */
+.sg { display: flex; flex-direction: column; }
+.sg-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 4px 8px; gap: 8px;
+}
+.sg-title {
+  font-size: 12px; font-weight: 600; color: var(--text-secondary);
+}
+.sg-body {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.sg-body > * + * { border-top: 1px solid var(--sep); }
+.sg-footer {
+  padding: 7px 6px 0;
+  font-size: 11.5px; color: var(--text-tertiary); line-height: 1.45;
+}
+
+.srow {
+  min-height: 54px;
+  padding: 12px 16px;
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 16px; flex-wrap: wrap;
+}
+.srow.dim { opacity: .58; }
+.srow-text { flex: 1; min-width: 210px; display: flex; flex-direction: column; gap: 2px; }
+.srow-label {
+  font-size: 13px; font-weight: 600; color: var(--text-primary);
+  display: flex; align-items: center; gap: 7px; flex-wrap: wrap;
+}
+.srow-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.4; }
+.srow-ctrl { display: flex; align-items: center; gap: 8px; flex: none; }
+
+/* ---------------- Pills & Buttons ---------------- */
+.pill {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 2px 8px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 600;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.pill .dot { width: 6px; height: 6px; border-radius: 50%; }
+.pill.ok { background: var(--ok-bg); color: var(--ok-fg); border-color: var(--ok-border); }
+.pill.ok .dot { background: var(--ok-dot); }
+.pill.warn { background: var(--warn-pill-bg); color: var(--warn-fg); border-color: var(--warn-border); }
+.pill.warn .dot { background: var(--warn-dot); }
+.pill.err { background: var(--err-pill-bg); color: var(--err-fg); border-color: var(--err-border); }
+.pill.err .dot { background: var(--err-dot); }
+.pill.neutral { background: var(--neutral-bg); color: var(--neutral-fg); border-color: var(--neutral-border); }
+.pill.accent { background: var(--accent-50); color: var(--accent-600); border-color: var(--accent-200); }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 28px; padding: 0 11px; border-radius: 7px;
+  font-size: 12px; font-weight: 500;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-card); color: var(--text-primary);
+  transition: all .12s ease;
+}
+.btn:hover:not(:disabled) { border-color: var(--border-hover); background: var(--bg-nav-hover); }
+.btn:disabled { opacity: .48; cursor: not-allowed; }
+.btn.primary { background: var(--accent-500); border-color: var(--accent-500); color: #fff; }
+.btn.primary:hover:not(:disabled) { background: var(--accent-600); border-color: var(--accent-600); }
+.btn.subtle { background: transparent; border-color: transparent; color: var(--text-secondary); }
+.btn.subtle:hover:not(:disabled) { background: var(--bg-nav-hover); color: var(--text-primary); }
+.btn.destructive { color: var(--danger); border-color: var(--err-border); background: var(--err-bg); }
+.btn.destructive:hover:not(:disabled) { filter: brightness(.97); }
+.btn svg { width: 13px; height: 13px; }
+.spin { animation: spin .75s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* Switch & Input & Select */
+.switch {
+  width: 38px; height: 22px; border-radius: 999px; border: 0; padding: 2px;
+  background: var(--sw-off); position: relative; transition: background .16s ease;
+}
+.switch.on { background: linear-gradient(135deg, var(--sw-on-start), var(--sw-on-end)); }
+.switch::after {
+  content: ""; display: block; width: 18px; height: 18px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.22);
+  transform: translateX(0); transition: transform .16s ease;
+}
+.switch.on::after { transform: translateX(16px); }
+
+.field {
+  height: 28px; padding: 0 9px; border-radius: 7px;
+  border: 1px solid var(--border-btn); background: var(--bg-inset);
+  font-size: 12px; width: 220px; color: var(--text-primary);
+}
+.sel {
+  height: 28px; padding: 0 24px 0 9px; border-radius: 7px;
+  border: 1px solid var(--border-btn); background: var(--bg-card);
+  font-size: 12px; color: var(--text-primary);
+}
+
+/* ---------------- Quota Meter Block (aligned with settings_storage.go) ---------------- */
+.meter-block {
+  padding: 15px 16px 16px;
+  display: flex; flex-direction: column; gap: 11px;
+}
+.meter-block.dimmed { opacity: .62; }
+.meter-head {
+  display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.meter-primary-wrap { display: flex; align-items: baseline; gap: 7px; flex-wrap: wrap; }
+.meter-big {
+  font-size: 20px; font-weight: 700; letter-spacing: -.02em;
+  font-variant-numeric: tabular-nums;
+}
+.meter-sub { font-size: 12px; color: var(--text-secondary); }
+.meter-cap {
+  font-size: 12px; color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  display: flex; align-items: center; gap: 6px;
+}
+.meter-bar {
+  width: 100%; height: 8px; border-radius: 999px;
+  background: var(--bg-tertiary);
+  overflow: hidden;
+  display: flex;
+}
+.meter-seg { height: 100%; transition: width .28s ease, background .2s ease; }
+.meter-seg.used-ok { background: var(--accent-500); }
+.meter-seg.used-warn { background: var(--warn-dot); }
+.meter-seg.used-err { background: var(--err-dot); }
+.meter-seg.held-ok { background: color-mix(in srgb, var(--accent-500) 38%, transparent); }
+.meter-seg.held-warn { background: color-mix(in srgb, var(--warn-dot) 42%, transparent); }
+.meter-seg.held-err { background: color-mix(in srgb, var(--err-dot) 42%, transparent); }
+
+.meter-bar.loading-bar {
+  position: relative;
+}
+.meter-bar.loading-bar::after {
+  content: ""; position: absolute; inset: 0; width: 38%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent-500) 45%, transparent), transparent);
+  animation: shimmer 1.15s ease-in-out infinite;
+}
+@keyframes shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(300%); }
+}
+
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.fact-tile {
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--bg-card-subtle);
+  border: 1px solid var(--border-btn);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.fact-lbl { font-size: 11.5px; color: var(--text-secondary); }
+.fact-val {
+  font-size: 13.5px; font-weight: 600; color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.fact-val.warn-txt { color: var(--warn-fg); }
+.fact-val.err-txt { color: var(--err-fg); }
+
+.meter-foot-row {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.meter-updated { font-size: 11.5px; color: var(--text-tertiary); }
+
+.note-row {
+  padding: 10px 16px;
+  font-size: 12px; line-height: 1.45;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.note-row.warn { background: var(--warn-bg); color: var(--warn-fg); }
+.note-row.err { background: var(--err-bg); color: var(--err-fg); }
+.note-row.neutral { background: var(--bg-card-subtle); color: var(--text-secondary); }
+
+/* Mini progress in Sync summary row */
+.mini-wrap { display: flex; align-items: center; gap: 10px; }
+.mini-bar {
+  width: 72px; height: 6px; border-radius: 999px;
+  background: var(--bg-tertiary); overflow: hidden; display: flex;
+}
+.mini-val { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mini-val.warn-txt { color: var(--warn-fg); }
+.mini-val.err-txt { color: var(--err-fg); }
+
+/* ---------------- Floating 429 Toast ---------------- */
+.toast {
+  position: absolute;
+  right: 20px; bottom: 20px;
+  width: 350px;
+  background: var(--bg-card);
+  border: 1px solid var(--err-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-toast);
+  padding: 12px 14px;
+  display: flex; gap: 10px; align-items: flex-start;
+  transform: translateY(14px); opacity: 0; pointer-events: none;
+  transition: all .2s ease;
+  z-index: 30;
+}
+.toast.show { transform: translateY(0); opacity: 1; pointer-events: auto; }
+.toast-icon {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: var(--err-pill-bg); color: var(--err-dot);
+  display: flex; align-items: center; justify-content: center; flex: none; margin-top: 1px;
+}
+.toast-body { flex: 1; min-width: 0; }
+.toast-title { font-size: 12.5px; font-weight: 700; color: var(--text-primary); }
+.toast-desc { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; line-height: 1.4; }
+.toast-actions { display: flex; gap: 6px; margin-top: 8px; }
+
+/* ---------------- Spec Note Footer ---------------- */
+.spec-hint {
+  width: min(1040px, 100%);
+  font-size: 12px; color: var(--text-secondary);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding: 0 4px;
+}
+</style>
+</head>
+<body>
+
+<!-- External Review Control Bar -->
+<div class="proto-bar">
+  <div class="proto-row">
+    <div class="proto-title">
+      <span>UniClipboard · 桌面端混合中转用量额度</span>
+      <span class="proto-badge">BoardUI v2 原型</span>
+    </div>
+    <div class="proto-grp">
+      <span class="proto-lbl">页面：</span>
+      <button class="chip active" data-page="cloud">云服务（主展示位）</button>
+      <button class="chip" data-page="sync">同步 → 混合中转（摘要位）</button>
+    </div>
+    <div class="spacer"></div>
+    <div class="proto-grp">
+      <button class="chip" id="btnSim429">模拟 429 耗尽提示</button>
+      <button class="chip" id="btnTheme">深色模式</button>
+    </div>
+  </div>
+  <div class="proto-row">
+    <div class="proto-grp">
+      <span class="proto-lbl">场景态：</span>
+      <button class="chip active" data-sc="normal">正常 (28%)</button>
+      <button class="chip" data-sc="held">含预留中 (+12 MB)</button>
+      <button class="chip warn-chip" data-sc="warn">预警 (86%)</button>
+      <button class="chip err-chip" data-sc="exhausted">已耗尽 (100% / 429)</button>
+      <button class="chip" data-sc="manualKey">手动密钥 (uc_ak_)</button>
+      <button class="chip" data-sc="reauth">需重新登录</button>
+      <button class="chip" data-sc="signedOut">未登录</button>
+      <button class="chip" data-sc="selfHosted">自建服务</button>
+      <button class="chip" data-sc="loading">加载中</button>
+      <button class="chip" data-sc="errorCached">离线/刷新失败</button>
+    </div>
+  </div>
+</div>
+
+<!-- Main Desktop Window Stage -->
+<div class="stage">
+  <div class="app-window">
+    <!-- Left Settings Sidebar -->
+    <aside class="sidebar">
+      <div class="traffic">
+        <span class="tl r"></span>
+        <span class="tl y"></span>
+        <span class="tl g"></span>
+        <span class="brand-sub">设置</span>
+      </div>
+
+      <div class="nav-sec">
+        <div class="nav-sec-title">常规与体验</div>
+        <button class="nav-item" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          通用
+        </button>
+        <button class="nav-item" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>
+          外观
+        </button>
+      </div>
+
+      <div class="nav-sec">
+        <div class="nav-sec-title">同步与数据</div>
+        <button class="nav-item active" type="button" data-nav="cloud">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+          <span>云服务</span>
+          <span class="nav-dot" id="sidebarCloudDot" style="display:none"></span>
+        </button>
+        <button class="nav-item" type="button" data-nav="sync">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+          <span>同步</span>
+        </button>
+        <button class="nav-item" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+          <span>存储与备份</span>
+        </button>
+      </div>
+
+      <div class="nav-sec">
+        <div class="nav-sec-title">排错与系统</div>
+        <button class="nav-item" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+          诊断与隐私
+        </button>
+        <button class="nav-item" type="button" disabled>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4m0-4h.01"/></svg>
+          关于
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Settings Content -->
+    <main class="main">
+      <header class="main-topbar">
+        <div>
+          <div class="main-title" id="mainTitle">云服务</div>
+        </div>
+        <div class="main-sub" id="mainSub">UniClipboard Cloud · 官方托管中转</div>
+      </header>
+      <div class="scroll-body">
+        <div class="settings-col" id="settingsRoot"></div>
+      </div>
+    </main>
+
+    <!-- 429 Quota Exhausted Toast -->
+    <div class="toast" id="quotaToast" role="status" aria-live="polite">
+      <div class="toast-icon">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+      </div>
+      <div class="toast-body">
+        <div class="toast-title">本月混合中转额度已用完</div>
+        <div class="toast-desc">离线暂存发送失败（429 resource_exhausted）。设备在线时仍可通过 P2P 直连同步，不受影响。</div>
+        <div class="toast-actions">
+          <button class="btn primary" id="toastGoCloud">查看额度</button>
+          <button class="btn subtle" id="toastClose">知道了</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="spec-hint">
+    <span>视觉基准：复用 <code>settings_storage.go</code> 的 8px 圆角双段进度条与 3 列 SubtleCard 指标卡，零后台轮询。</span>
+    <span>点击「刷新用量」可体验节流加载态；点击同步页「详情」可直接跳转至「云服务」。</span>
+  </div>
+</div>
+
+<script>
+const MB = 1024 * 1024;
+const GB = 1024 * MB;
+
+const SCENARIOS = {
+  normal: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  held: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Pro',
+    quota: 20 * GB, used: 6.8 * GB, held: 12 * MB, maxTransfer: 50 * MB, localMaxMB: 100,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  warn: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 5 * GB, used: 4.3 * GB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '2 分钟前更新', loading: false, err: ''
+  },
+  exhausted: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 5 * GB, used: 5 * GB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '刚刚更新', loading: false, err: ''
+  },
+  manualKey: {
+    signedIn: false, reauth: false, selfHosted: false, manualKey: true, relayEnabled: true,
+    email: '', plan: 'API Key',
+    quota: 5 * GB, used: 820 * MB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '1 分钟前更新', loading: false, err: ''
+  },
+  reauth: {
+    signedIn: false, reauth: true, selfHosted: false, manualKey: false, relayEnabled: false,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '3 小时前缓存（已过期）', loading: false, err: ''
+  },
+  signedOut: {
+    signedIn: false, reauth: false, selfHosted: false, manualKey: false, relayEnabled: false,
+    email: '', plan: '',
+    quota: 0, used: 0, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '', updatedText: '', loading: false, err: ''
+  },
+  selfHosted: {
+    signedIn: false, reauth: false, selfHosted: true, manualKey: true, relayEnabled: true,
+    relayUrl: 'https://relay.myhome.lan',
+    email: '', plan: '',
+    quota: 0, used: 0, held: 0, maxTransfer: 100 * MB, localMaxMB: 100,
+    resetText: '', updatedText: '', loading: false, err: ''
+  },
+  loading: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 0, used: 0, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '', updatedText: '', loading: true, err: ''
+  },
+  errorCached: {
+    signedIn: true, reauth: false, selfHosted: false, manualKey: false, relayEnabled: true,
+    email: 'mark@uniclipboard.app', plan: 'Free',
+    quota: 5 * GB, used: 1.42 * GB, held: 0, maxTransfer: 25 * MB, localMaxMB: 25,
+    resetText: '1 月 1 日 08:00', updatedText: '18 分钟前更新', loading: false,
+    err: '无法连接到中转服务，当前显示上次缓存的用量快照。'
+  }
+};
+
+let currentPage = 'cloud';
+let currentScKey = 'normal';
+let refreshing = false;
+
+function fmtBytes(bytes) {
+  if (!bytes || bytes <= 0) return '0 B';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  const v = bytes / Math.pow(1024, i);
+  const s = v >= 100 || Number.isInteger(v) ? Math.round(v).toString() : parseFloat(v.toFixed(2)).toString();
+  return `${s} ${units[i]}`;
+}
+
+function quotaMetrics(sc) {
+  const totalUsed = sc.used + sc.held;
+  const pctRaw = sc.quota > 0 ? Math.min(100, (totalUsed / sc.quota) * 100) : 0;
+  const pctUsed = sc.quota > 0 ? Math.min(100, (sc.used / sc.quota) * 100) : 0;
+  const pctHeld = sc.quota > 0 ? Math.min(100 - pctUsed, (sc.held / sc.quota) * 100) : 0;
+  const remaining = Math.max(0, sc.quota - totalUsed);
+  const level = pctRaw >= 100 ? 'err' : pctRaw >= 80 ? 'warn' : 'ok';
+  const pctLabel = pctRaw > 0 && pctRaw < 1 ? '<1%' : `${parseFloat(pctRaw.toFixed(1))}%`;
+  return { totalUsed, pctRaw, pctUsed, pctHeld, remaining, level, pctLabel };
+}
+
+function refreshIcon(spinning) {
+  return `<svg class="${spinning ? 'spin' : ''}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/></svg>`;
+}
+
+function updateSidebar() {
+  const sc = SCENARIOS[currentScKey];
+  const dot = document.getElementById('sidebarCloudDot');
+  if (!sc.selfHosted && (sc.signedIn || sc.manualKey) && sc.quota > 0) {
+    const m = quotaMetrics(sc);
+    if (m.pctRaw >= 90 || sc.reauth) {
+      dot.style.display = '';
+      dot.className = 'nav-dot' + (m.level === 'err' ? ' err' : '');
+    } else {
+      dot.style.display = 'none';
+    }
+  } else if (sc.reauth) {
+    dot.style.display = '';
+    dot.className = 'nav-dot';
+  } else {
+    dot.style.display = 'none';
+  }
+
+  document.querySelectorAll('[data-nav]').forEach(el => {
+    el.classList.toggle('active', el.dataset.nav === currentPage);
+  });
+  document.querySelectorAll('[data-page]').forEach(el => {
+    el.classList.toggle('active', el.dataset.page === currentPage);
+  });
+  document.getElementById('mainTitle').textContent = currentPage === 'cloud' ? '云服务' : '同步';
+  document.getElementById('mainSub').textContent = sc.selfHosted
+    ? `自建中转 · ${sc.relayUrl}`
+    : 'UniClipboard Cloud · 官方托管中转';
+}
+
+function renderCloudPage(sc) {
+  const m = quotaMetrics(sc);
+  const canShowQuota = !sc.selfHosted && (sc.signedIn || sc.manualKey);
+  const isSpin = sc.loading || refreshing;
+
+  // 1. Account Group
+  let acctPill = `<span class="pill neutral">未登录</span>`;
+  let acctRow = `
+    <div class="srow">
+      <div class="srow-text">
+        <div class="srow-label">登录账号</div>
+        <div class="srow-desc">${sc.manualKey ? '当前使用手动配置的接入密钥（uc_ak_...），也可登录云账号自动托管凭据。' : '登录后可使用官方混合中转等云服务功能。'}</div>
+      </div>
+      <div class="srow-ctrl">
+        <button class="btn primary" type="button">登录</button>
+      </div>
+    </div>`;
+
+  if (sc.signedIn) {
+    acctPill = `<span class="pill ok"><span class="dot"></span>已登录</span>`;
+    acctRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">${sc.email} ${sc.plan ? `<span class="pill accent">${sc.plan}</span>` : ''}</div>
+          <div class="srow-desc">已连接，可使用官方混合中转等云服务。</div>
+        </div>
+        <div class="srow-ctrl">
+          <button class="btn destructive" type="button">退出登录</button>
+        </div>
+      </div>`;
+  } else if (sc.reauth) {
+    acctPill = `<span class="pill warn"><span class="dot"></span>需重新登录</span>`;
+    acctRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">${sc.email}</div>
+          <div class="srow-desc">登录已失效，请重新登录以恢复官方服务并查看最新额度。</div>
+        </div>
+        <div class="srow-ctrl">
+          <button class="btn primary" type="button">重新登录</button>
+        </div>
+      </div>`;
+  }
+
+  // 2. Services + Quota Meter Block
+  let svcHeaderTrailing = '';
+  if (canShowQuota) {
+    svcHeaderTrailing = `<button class="btn subtle" id="btnRefreshQuota" ${isSpin ? 'disabled' : ''}>${refreshIcon(isSpin)}<span>${isSpin ? '刷新中…' : '刷新用量'}</span></button>`;
+  }
+
+  let svcRow = '';
+  if (sc.selfHosted) {
+    svcRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">混合中转</div>
+          <div class="srow-desc">当前使用自建服务（${sc.relayUrl}），不占用官方月度额度。</div>
+        </div>
+        <div class="srow-ctrl">
+          <button class="btn" type="button" data-jump="sync">前往同步</button>
+        </div>
+      </div>`;
+  } else if (canShowQuota) {
+    const statusPill = m.level === 'err'
+      ? `<span class="pill err"><span class="dot"></span>额度已用完</span>`
+      : m.level === 'warn'
+        ? `<span class="pill warn"><span class="dot"></span>即将用完</span>`
+        : `<span class="pill ok"><span class="dot"></span>已开启</span>`;
+    svcRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">混合中转 ${sc.manualKey ? `<span class="pill neutral">手动密钥</span>` : ''}</div>
+          <div class="srow-desc">设备离线时加密暂存，上线后自动接收。</div>
+        </div>
+        <div class="srow-ctrl">
+          ${statusPill}
+          <button class="btn" type="button" data-jump="sync">设置</button>
+        </div>
+      </div>`;
+  } else if (sc.reauth) {
+    svcRow = `
+      <div class="srow dim">
+        <div class="srow-text">
+          <div class="srow-label">混合中转</div>
+          <div class="srow-desc">登录已失效，重新登录后恢复官方中转与额度统计。</div>
+        </div>
+        <div class="srow-ctrl">
+          <span class="pill warn"><span class="dot"></span>需重新登录</span>
+        </div>
+      </div>`;
+  } else {
+    svcRow = `
+      <div class="srow dim">
+        <div class="srow-text">
+          <div class="srow-label">混合中转</div>
+          <div class="srow-desc">设备离线时加密暂存，登录后即可开启并查看月度额度。</div>
+        </div>
+        <div class="srow-ctrl">
+          <span class="pill neutral">需登录</span>
+        </div>
+      </div>`;
+  }
+
+  let meterBlock = '';
+  if (canShowQuota && sc.loading) {
+    meterBlock = `
+      <div class="meter-block">
+        <div class="meter-head">
+          <div class="meter-primary-wrap">
+            <span class="meter-sub">正在读取本月混合中转用量…</span>
+          </div>
+        </div>
+        <div class="meter-bar loading-bar"></div>
+      </div>`;
+  } else if ((canShowQuota || sc.reauth) && sc.quota > 0) {
+    const heldText = sc.held > 0 ? ` · + ${fmtBytes(sc.held)} 传输预留中` : '';
+    const remClass = m.level === 'err' ? 'err-txt' : m.level === 'warn' ? 'warn-txt' : '';
+    meterBlock = `
+      <div class="meter-block ${sc.reauth ? 'dimmed' : ''}">
+        <div class="meter-head">
+          <div class="meter-primary-wrap">
+            <span class="meter-big">${fmtBytes(sc.used)}</span>
+            <span class="meter-sub">本月已用${heldText}</span>
+          </div>
+          <div class="meter-cap">
+            <span>额度 ${fmtBytes(sc.quota)} (${m.pctLabel})</span>
+          </div>
+        </div>
+
+        <div class="meter-bar" role="progressbar" aria-valuenow="${Math.round(m.pctRaw)}" aria-valuemin="0" aria-valuemax="100">
+          <div class="meter-seg used-${m.level}" style="width:${m.pctUsed}%"></div>
+          ${m.pctHeld > 0 ? `<div class="meter-seg held-${m.level}" style="width:${m.pctHeld}%"></div>` : ''}
+        </div>
+
+        <div class="facts-grid">
+          <div class="fact-tile">
+            <span class="fact-lbl">剩余可用</span>
+            <span class="fact-val ${remClass}">${fmtBytes(m.remaining)}</span>
+          </div>
+          <div class="fact-tile">
+            <span class="fact-lbl">下次重置（本地时间）</span>
+            <span class="fact-val">${sc.resetText}</span>
+          </div>
+          <div class="fact-tile">
+            <span class="fact-lbl">服务端单次上限</span>
+            <span class="fact-val">${fmtBytes(sc.maxTransfer)}</span>
+          </div>
+        </div>
+
+        <div class="meter-foot-row">
+          <span class="meter-updated">${sc.updatedText}</span>
+          ${sc.signedIn ? `<button class="btn subtle" type="button" id="btnManageCloud">管理额度 ↗</button>` : ''}
+        </div>
+      </div>`;
+
+    if (sc.err) {
+      meterBlock += `
+        <div class="note-row warn">
+          <span>${sc.err}</span>
+          <button class="btn" type="button" id="btnRetryQuota">重试</button>
+        </div>`;
+    } else if (!sc.reauth && m.level === 'err') {
+      meterBlock += `
+        <div class="note-row err">
+          <span>本月混合中转额度已用完。设备在线时仍优先 P2P 直连同步，不受影响；您也可切换自建中转。</span>
+          <button class="btn" type="button" data-jump="sync">切换自建</button>
+        </div>`;
+    } else if (!sc.reauth && m.level === 'warn') {
+      meterBlock += `
+        <div class="note-row warn">
+          <span>本月额度即将用完（已用 ${m.pctLabel}）。设备在线时优先 P2P 直连，不消耗中转额度。</span>
+        </div>`;
+    }
+  }
+
+  return `
+    <section class="sg">
+      <div class="sg-head">
+        <div class="sg-title">账号</div>
+        <div>${acctPill}</div>
+      </div>
+      <div class="sg-body">${acctRow}</div>
+    </section>
+
+    <section class="sg">
+      <div class="sg-head">
+        <div class="sg-title">可用服务</div>
+        <div>${svcHeaderTrailing}</div>
+      </div>
+      <div class="sg-body">
+        ${svcRow}
+        ${meterBlock}
+      </div>
+      <div class="sg-footer">
+        ${sc.selfHosted
+          ? '自建中转服务独立于 UniClipboard Cloud 账号与月度配额体系。'
+          : '额度按月（UTC）自动重置，所有登录同一账号的设备共享；设备在线时优先 P2P 直连，不消耗中转额度。'}
+      </div>
+    </section>
+  `;
+}
+
+function renderSyncPage(sc) {
+  const m = quotaMetrics(sc);
+  const canShowQuota = !sc.selfHosted && (sc.signedIn || sc.manualKey) && sc.quota > 0;
+  const maxConflict = !sc.selfHosted && sc.localMaxMB * MB > sc.maxTransfer;
+
+  const statusPill = sc.relayEnabled
+    ? `<span class="pill ok"><span class="dot"></span>2/2 台已就绪</span>`
+    : `<span class="pill neutral">已关闭</span>`;
+
+  let quotaSummaryRow = '';
+  if (canShowQuota) {
+    const valCls = m.level === 'err' ? 'err-txt' : m.level === 'warn' ? 'warn-txt' : '';
+    const desc = m.level === 'err'
+      ? '本月额度已用完，P2P 直连不受影响。'
+      : `将于 ${sc.resetText} 重置 · 共享账号月度额度`;
+    quotaSummaryRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">
+            本月用量
+            ${m.level === 'err' ? `<span class="pill err"><span class="dot"></span>已用完</span>` : ''}
+            ${m.level === 'warn' ? `<span class="pill warn"><span class="dot"></span>偏高</span>` : ''}
+          </div>
+          <div class="srow-desc">${desc}</div>
+        </div>
+        <div class="srow-ctrl">
+          <div class="mini-wrap">
+            <div class="mini-bar">
+              <div class="meter-seg used-${m.level}" style="width:${m.pctUsed}%"></div>
+              ${m.pctHeld > 0 ? `<div class="meter-seg held-${m.level}" style="width:${m.pctHeld}%"></div>` : ''}
+            </div>
+            <span class="mini-val ${valCls}">${fmtBytes(sc.used)} / ${fmtBytes(sc.quota)}</span>
+            <button class="btn" type="button" data-jump="cloud">详情</button>
+          </div>
+        </div>
+      </div>`;
+  } else if (!sc.selfHosted && sc.loading) {
+    quotaSummaryRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">本月用量</div>
+          <div class="srow-desc">正在读取官方中转额度…</div>
+        </div>
+        <div class="srow-ctrl"><span class="meter-sub">—</span></div>
+      </div>`;
+  }
+
+  let authRow = '';
+  if (sc.selfHosted) {
+    authRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">接入密钥 <span class="pill ok"><span class="dot"></span>已配置</span></div>
+          <div class="srow-desc">用于自建中转服务鉴权（仅写入不回显）。</div>
+        </div>
+        <div class="srow-ctrl">
+          <button class="btn" type="button">更新密钥</button>
+          <button class="btn subtle" type="button">清除</button>
+        </div>
+      </div>`;
+  } else if (sc.signedIn) {
+    authRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">云服务账号</div>
+          <div class="srow-desc">已登录 ${sc.email}</div>
+        </div>
+        <div class="srow-ctrl">
+          <span class="pill ok"><span class="dot"></span>已登录</span>
+          <button class="btn subtle" type="button" data-jump="cloud">管理</button>
+        </div>
+      </div>`;
+  } else if (sc.reauth) {
+    authRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">云服务账号</div>
+          <div class="srow-desc">登录已失效，请重新登录。</div>
+        </div>
+        <div class="srow-ctrl">
+          <span class="pill warn"><span class="dot"></span>需重新登录</span>
+          <button class="btn primary" type="button">重新登录</button>
+        </div>
+      </div>`;
+  } else {
+    authRow = `
+      <div class="srow">
+        <div class="srow-text">
+          <div class="srow-label">云服务账号</div>
+          <div class="srow-desc">${sc.manualKey ? '当前使用手动配置的接入密钥，也可登录云账号。' : '官方服务需登录账号后使用。'}</div>
+        </div>
+        <div class="srow-ctrl">
+          <button class="btn primary" type="button">登录</button>
+        </div>
+      </div>`;
+  }
+
+  return `
+    <section class="sg">
+      <div class="sg-head">
+        <div class="sg-title">混合中转</div>
+        <div>${statusPill}</div>
+      </div>
+      <div class="sg-body">
+        <div class="srow">
+          <div class="srow-text">
+            <div class="srow-label">启用混合中转</div>
+            <div class="srow-desc">设备在线时优先直连，离线时自动加密暂存转发。</div>
+          </div>
+          <div class="srow-ctrl">
+            <button class="switch ${sc.relayEnabled ? 'on' : ''}" type="button" aria-label="启用混合中转"></button>
+          </div>
+        </div>
+
+        <div class="srow">
+          <div class="srow-text">
+            <div class="srow-label">服务地址</div>
+            <div class="srow-desc">留空使用官方服务，也可填写自建地址。</div>
+          </div>
+          <div class="srow-ctrl">
+            <input class="field" readonly value="${sc.selfHosted ? sc.relayUrl : ''}" placeholder="https://relay.uniclipboard.app">
+            <button class="btn" type="button" disabled>保存</button>
+          </div>
+        </div>
+
+        <div class="srow ${sc.relayEnabled ? '' : 'dim'}">
+          <div class="srow-text">
+            <div class="srow-label">单次大小上限</div>
+            <div class="srow-desc">超出后仅在设备在线时直连发送。</div>
+          </div>
+          <div class="srow-ctrl">
+            <select class="sel" ${sc.relayEnabled ? '' : 'disabled'}>
+              <option ${sc.localMaxMB === 25 ? 'selected' : ''}>25 MB（默认）</option>
+              <option ${sc.localMaxMB === 50 ? 'selected' : ''}>50 MB</option>
+              <option ${sc.localMaxMB === 100 ? 'selected' : ''}>100 MB</option>
+            </select>
+          </div>
+        </div>
+        ${maxConflict ? `
+          <div class="note-row warn">
+            <span>当前套餐服务端单次上限为 ${fmtBytes(sc.maxTransfer)}，高于该上限的载荷将仅通过 P2P 直连发送。</span>
+          </div>` : ''}
+
+        ${quotaSummaryRow}
+        ${authRow}
+      </div>
+    </section>
+  `;
+}
+
+function render() {
+  updateSidebar();
+  const sc = SCENARIOS[currentScKey];
+  const root = document.getElementById('settingsRoot');
+  root.innerHTML = currentPage === 'cloud' ? renderCloudPage(sc) : renderSyncPage(sc);
+
+  root.querySelectorAll('[data-jump]').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentPage = btn.dataset.jump;
+      render();
+    });
+  });
+
+  const refreshBtn = document.getElementById('btnRefreshQuota') || document.getElementById('btnRetryQuota');
+  if (refreshBtn) {
+    refreshBtn.addEventListener('click', () => {
+      if (refreshing) return;
+      refreshing = true;
+      render();
+      setTimeout(() => {
+        refreshing = false;
+        if (currentScKey === 'errorCached') {
+          currentScKey = 'normal';
+          syncScenarioChips();
+        } else if (SCENARIOS[currentScKey]) {
+          SCENARIOS[currentScKey].updatedText = '刚刚刷新';
+        }
+        render();
+      }, 750);
+    });
+  }
+
+  const manageBtn = document.getElementById('btnManageCloud');
+  if (manageBtn) {
+    manageBtn.addEventListener('click', () => {
+      alert('将在系统浏览器打开：https://cloud.uniclipboard.app/account');
+    });
+  }
+}
+
+function syncScenarioChips() {
+  document.querySelectorAll('[data-sc]').forEach(c => {
+    c.classList.toggle('active', c.dataset.sc === currentScKey);
+  });
+}
+
+document.querySelectorAll('[data-page]').forEach(btn => {
+  btn.addEventListener('click', () => { currentPage = btn.dataset.page; render(); });
+});
+document.querySelectorAll('[data-nav]').forEach(btn => {
+  btn.addEventListener('click', () => { currentPage = btn.dataset.nav; render(); });
+});
+document.querySelectorAll('[data-sc]').forEach(btn => {
+  btn.addEventListener('click', () => {
+    currentScKey = btn.dataset.sc;
+    syncScenarioChips();
+    render();
+  });
+});
+
+const toast = document.getElementById('quotaToast');
+document.getElementById('btnSim429').addEventListener('click', () => {
+  currentScKey = 'exhausted';
+  syncScenarioChips();
+  render();
+  toast.classList.add('show');
+});
+document.getElementById('toastClose').addEventListener('click', () => toast.classList.remove('show'));
+document.getElementById('toastGoCloud').addEventListener('click', () => {
+  toast.classList.remove('show');
+  currentPage = 'cloud';
+  render();
+});
+
+document.getElementById('btnTheme').addEventListener('click', (e) => {
+  const html = document.documentElement;
+  const dark = html.getAttribute('data-theme') === 'dark';
+  html.setAttribute('data-theme', dark ? 'light' : 'dark');
+  e.target.textContent = dark ? '深色模式' : '浅色模式';
+});
+
+render();
+</script>
+</body>
+</html>

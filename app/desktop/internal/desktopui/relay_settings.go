@@ -90,6 +90,7 @@ func (d *viewState) relaySettingsGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 			d.relay.accessKeyErr = ""
 			d.cloud.err = ""
 			d.cloud.lastStatAt = time.Time{}
+			d.clearCloudUsage()
 			cfg.Sync.Relay.AccessKeySet = false
 			if trimmed == "" && !d.cloud.signedIn && !cfg.Sync.Relay.EnvAccessKeySet {
 				cfg.Sync.Relay.Enabled = false
@@ -345,6 +346,74 @@ func (d *viewState) relaySettingsGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 					}
 				})
 			})
+		}
+
+		if showsOfficialRelayQuota(*cfg) {
+			if d.cloud.signedIn {
+				d.ensureCloudUsageLoaded(*cfg)
+			}
+			if d.cloud.signedIn && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
+				m := d.relayUsageMetrics()
+				if m.maxBytes > 0 && int64(cfg.Sync.Relay.MaxBytes) > m.maxBytes {
+					ui.Row(c.Key("relay-max-conflict")).Wrap().Padding(10, 16).GapX(12).GapY(8).AlignItems(ui.Center).
+						Background(k.Color("status-yellow-background")).MinWidth(0).Children(func() {
+						ui.Text(c.Key("msg"), fmt.Sprintf(d.tr("当前套餐服务端单次上限为 %s，高于该上限的载荷将仅通过 P2P 直连发送。"), humanBytes(m.maxBytes))).
+							FontSize(12).TextColor(k.Color("status-yellow-text")).Basis(180).Grow(1).MinWidth(0)
+					})
+				}
+
+				u := d.cloud.usage
+				fillCol := k.Color("accent-500")
+				valCol := k.Color("text-primary")
+				var pillExtra func()
+				desc := fmt.Sprintf(d.tr("将于 %s 重置 · 共享账号月度额度"), m.resetText)
+				switch m.level {
+				case "warn":
+					fillCol = k.Color("status-yellow-text")
+					valCol = k.Color("status-yellow-text")
+					pillExtra = func() {
+						settingsPill(c.Key("relay-quota-pill"), k, d.tr("偏高"), desktopkit.StatusWarning, true, false)
+					}
+				case "err":
+					fillCol = k.Color("text-error-primary")
+					valCol = k.Color("text-error-primary")
+					desc = d.tr("本月额度已用完，P2P 直连不受影响。")
+					pillExtra = func() {
+						settingsPill(c.Key("relay-quota-pill"), k, d.tr("已用完"), desktopkit.StatusCritical, true, false)
+					}
+				}
+				remPct := max(0, 100-m.pct)
+				k.SettingsRow(c.Key("relay-quota-summary"), desktopkit.SettingsRowProps{
+					Label:       d.tr("本月用量"),
+					Description: desc,
+					Dim:         syncPaused,
+				}, pillExtra, func() {
+					ui.Row(c.Key("relay-quota-ctrl")).Gap(10).AlignItems(ui.Center).Children(func() {
+						ui.Row(c.Key("mini-bar")).Width(72).Height(6).Radius(3).Clip().Background(k.Color("background-tertiary-default")).AccessHidden(true).Children(func() {
+							if m.pct > 0 {
+								ui.Box(c.Key("used")).Grow(float32(m.pct)).FillHeight().Background(fillCol)
+							}
+							if remPct > 0 {
+								ui.Box(c.Key("rem")).Grow(float32(remPct)).FillHeight()
+							}
+						})
+						ui.Text(c.Key("val"), humanBytes(u.UsedBytes)+" / "+humanBytes(u.QuotaBytes)).FontSize(12).FontWeight(600).TextColor(valCol).SingleLine()
+						if k.Button(c.Key("detail"), d.tr("查看详情"), desktopkit.ButtonProps{
+							Size: desktopkit.SizeSmall,
+						}).Clicked() {
+							d.settings.Value = "cloud"
+						}
+					})
+				})
+			} else if d.cloud.signedIn && d.cloud.usageLoading {
+				k.SettingsRow(c.Key("relay-quota-loading"), desktopkit.SettingsRowProps{
+					Label:       d.tr("本月用量"),
+					Description: d.tr("正在读取官方中转额度…"),
+					Dim:         syncPaused,
+				}, nil, func() {
+					k.Text(c.Key("dash"), "—", desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+				})
+			}
 		}
 
 		if !relayDim && totalDevices > 0 && readyDevices < totalDevices {

@@ -214,6 +214,34 @@ func DetectCurrentSessionCaps(systemFrame bool) SessionCaps {
 	)
 }
 
+// ResolveWorkspaceCornerRadius resolves the inner workspace corner radius (in DIPs)
+// aligned with the host platform's native window corner radius.
+func ResolveWorkspaceCornerRadius(platform string, liveRadius float32, caps SessionCaps) float32 {
+	if liveRadius > 0 {
+		return liveRadius
+	}
+	if platform == "linux" && caps.CornerRadius > 0 {
+		return caps.CornerRadius
+	}
+	return desktopkit.DefaultWorkspaceCornerRadius(platform)
+}
+
+// WindowCornerRadius returns the window corner radius (in DIPs) for aligning
+// nested workspace chrome with the OS window corners on macOS, Windows, and Linux.
+func WindowCornerRadius(win *mygo.Window, systemFrame bool) float32 {
+	var live float32
+	if win != nil {
+		if r := win.CornerRadius(); r > 0 && !math.IsNaN(r) && !math.IsInf(r, 0) {
+			live = float32(r)
+		}
+	}
+	var caps SessionCaps
+	if runtime.GOOS == "linux" && !systemFrame {
+		caps = linuxWindowSurfaceCaps(false)
+	}
+	return ResolveWorkspaceCornerRadius(runtime.GOOS, live, caps)
+}
+
 func linuxWindowSurfaceCaps(floating bool) SessionCaps {
 	caps := DetectCurrentSessionCaps(false)
 	if floating && caps.Decoration == DecorationCompositorSSD {

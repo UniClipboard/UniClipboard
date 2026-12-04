@@ -65,6 +65,7 @@ class UnicEngineModule : Module() {
   @Volatile private var activeMigrationCancel: CancelToken? = null
   private val updateScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
   private val appUpdateManager = AppUpdateManager()
+  private val smoothnessMonitor = AndroidSmoothnessMonitor()
 
   private var pendingFolderPromise: Promise? = null
   private var pendingFilePromise: Pair<Promise, String?>? = null
@@ -508,6 +509,9 @@ class UnicEngineModule : Module() {
     OnCreate {
       appContext.reactContext?.let { ctx ->
         UnicEngineHost.attachUi(ctx, uiListener)
+        mainHandler.post {
+          BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
+        }
       }
     }
 
@@ -568,7 +572,14 @@ class UnicEngineModule : Module() {
 
     AsyncFunction("updateBackgroundSyncConfig") { patchJSON: String ->
       try {
-        UnicEngineHost.updateBackgroundSyncConfig(appContextOrThrow(), patchJSON)
+        val ctx = appContextOrThrow()
+        val result = UnicEngineHost.updateBackgroundSyncConfig(ctx, patchJSON)
+        if (JSONObject(patchJSON).has("exclude_from_recents")) {
+          mainHandler.post {
+            BackgroundSyncRecents.apply(ctx, appContext.currentActivity)
+          }
+        }
+        result
       } catch (error: Throwable) {
         throw if (error is CodedException) error else moduleException(error)
       }
@@ -602,6 +613,7 @@ class UnicEngineModule : Module() {
       UnicStartup.didEnterForeground()
       val context = appContext.reactContext
       if (context != null) {
+        BackgroundSyncRecents.apply(context, appContext.currentActivity)
         UnicEngineHost.onActivityEntersForeground(context) {
           appContext.currentActivity?.hasWindowFocus() ?: false
         }
@@ -916,6 +928,18 @@ class UnicEngineModule : Module() {
 
     Function("beginStartupResume") { UnicStartup.resumeFocusedHome() }
 
+    Function("setSmoothnessScreen") { screen: String ->
+      smoothnessMonitor.setScreen(screen, appContext.currentActivity)
+    }
+
+    AsyncFunction("getSmoothnessSnapshot") { ->
+      smoothnessMonitor.snapshotJson(appContext.currentActivity)
+    }
+
+    Function("resetSmoothnessMetrics") { ->
+      smoothnessMonitor.reset()
+    }
+
     AsyncFunction("shutdownEngine") { ->
       UnicEngineHost.shutdownForMigrationOrExplicitStop(appContextOrThrow())
     }.runOnQueue(engineScope)
@@ -1072,13 +1096,25 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("getCloudStatus") { ->
-      try {
-        requireEngine().getCloudStatus()
-      } catch (ce: CodedException) {
-        throw ce
-      } catch (t: Throwable) {
-        throw moduleException(t)
+    AsyncFunction("getCloudStatus") { promise: Promise ->
+      val eng = requireEngine()
+      engineScope.launch(Dispatchers.IO) {
+        try {
+          promise.resolve(eng.getCloudStatus())
+        } catch (error: Exception) {
+          promise.reject(if (error is CodedException) error else moduleException(error))
+        }
+      }
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("getCloudRelayUsage") { promise: Promise ->
+      val eng = requireEngine()
+      engineScope.launch(Dispatchers.IO) {
+        try {
+          promise.resolve(eng.getCloudRelayUsage())
+        } catch (error: Exception) {
+          promise.reject(if (error is CodedException) error else moduleException(error))
+        }
       }
     }.runOnQueue(engineScope)
 
@@ -1529,14 +1565,18 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("readSystemClipboardAndCommit") { ->
+    AsyncFunction("readSystemClipboardAndCommit") { explicit: Boolean? ->
       try {
-        UnicEngineHost.observeCurrentForegroundClipboard(appContextOrThrow(), explicit = true)
+        UnicEngineHost.observeCurrentForegroundClipboard(appContextOrThrow(), explicit = explicit ?: true)
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
         throw moduleException(t)
       }
+    }.runOnQueue(engineScope)
+
+    AsyncFunction("probeSystemClipboard") { ->
+      // Android observes foreground clipboard changes directly in UnicEngineHost.
     }.runOnQueue(engineScope)
 
     // ---- Actions ----

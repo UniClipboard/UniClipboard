@@ -616,3 +616,104 @@ func TestManagerDeleteAccount(t *testing.T) {
 		t.Fatalf("expected reauth_required after session_revoked, got st=%+v err=%v", st, err)
 	}
 }
+
+func TestManagerGetRelayUsage(t *testing.T) {
+	var mode atomic.Int32 // 0: 401 -> refresh -> 200, 1: 401 session_revoked
+	var refreshCalls atomic.Int32
+	var usageCalls atomic.Int32
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/auth/refresh" && r.Method == http.MethodPost:
+			refreshCalls.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token":  "jwt-fresh",
+				"refresh_token": "refresh-2",
+				"expires_in":    900,
+			})
+		case r.URL.Path == "/api/relay/v2/usage" && r.Method == http.MethodGet:
+			usageCalls.Add(1)
+			switch mode.Load() {
+			case 0:
+				if r.Header.Get("Authorization") != "Bearer jwt-fresh" {
+					w.WriteHeader(http.StatusUnauthorized)
+					_ = json.NewEncoder(w).Encode(map[string]string{"error": "unauthorized"})
+					return
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"tier":            "default",
+					"quota_bytes":     int64(5 << 30),
+					"used_bytes":      int64(1 << 30),
+					"remaining_bytes": int64(4 << 30),
+					"period_start":    "2026-12-01T00:00:00.000Z",
+					"period_end":      "2027-01-01T00:00:00.000Z",
+					"subscribed_at":   nil,
+				})
+			case 1:
+				w.WriteHeader(http.StatusUnauthorized)
+				_ = json.NewEncoder(w).Encode(map[string]string{"error": "session_revoked"})
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	var revokedCount atomic.Int32
+	mgr := NewManager(dir, ManagerOptions{
+		HTTPClient: srv.Client(),
+		OnRevoked:  func() { revokedCount.Add(1) },
+	})
+	_, err := mgr.SetSession(Session{
+		State:             SessionStateActive,
+		CloudURL:          srv.URL,
+		AccessToken:       "jwt-old",
+		AccessExpiresAtMs: time.Now().Add(10 * time.Minute).UnixMilli(),
+		RefreshToken:      "refresh-1",
+		User:              User{ClerkUserID: "user_usage", Email: "usage@example.com"},
+		SignedInAtMs:      time.Now().UnixMilli(),
+		DeviceCredential: &DeviceCredential{
+			ID:               "cred_1",
+			KeyPrefix:        "uc_dc_1",
+			Credential:       "uc_dc_secret",
+			RelayURL:         "https://relay.uniclipboard.app",
+			MaxTransferBytes: 25 << 20,
+			ExpiresAtMs:      time.Now().Add(24 * time.Hour).UnixMilli(),
+		},
+	})
+	if err != nil {
+		t.Fatalf("SetSession: %v", err)
+	}
+
+	// 1. 401 unauthorized refreshes access token and returns enriched RelayUsage.
+	mode.Store(0)
+	usage, sess, err := mgr.GetRelayUsage(context.Background())
+	if err != nil {
+		t.Fatalf("GetRelayUsage: %v", err)
+	}
+	if refreshCalls.Load() != 1 || usageCalls.Load() != 2 {
+		t.Fatalf("expected 1 refresh and 2 usage calls, got refresh=%d usage=%d", refreshCalls.Load(), usageCalls.Load())
+	}
+	if usage.Tier != "default" || usage.QuotaBytes != 5<<30 || usage.UsedBytes != 1<<30 || usage.RemainingBytes != 4<<30 {
+		t.Fatalf("unexpected usage: %+v", usage)
+	}
+	if usage.MaxTransferBytes != 25<<20 || usage.FetchedAtMs <= 0 {
+		t.Fatalf("expected enriched max_transfer_bytes and fetched_at_ms, got %+v", usage)
+	}
+	if sess.AccessToken != "jwt-fresh" {
+		t.Fatalf("expected refreshed session, got %q", sess.AccessToken)
+	}
+
+	// 2. 401 session_revoked transitions session to reauth_required.
+	mode.Store(1)
+	if _, _, err := mgr.GetRelayUsage(context.Background()); err == nil {
+		t.Fatal("expected session_revoked error")
+	}
+	if revokedCount.Load() != 1 {
+		t.Fatalf("expected onRevoked once, got %d", revokedCount.Load())
+	}
+	if st, err := mgr.Status(); err != nil || st.SignedIn || !st.ReauthRequired {
+		t.Fatalf("expected reauth_required, got st=%+v err=%v", st, err)
+	}
+}

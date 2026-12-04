@@ -332,7 +332,14 @@ The JS login flow hands only temporary authorization parameters to the
 Go binding and receives secret-free status snapshots without retaining tokens or
 relay keys in JS storage, while official relay settings hide manual key
 controls and self-hosted URLs keep write-only key entry (separate from Cloud web
-`/account/api-keys` and `/account/devices` acceptance). Emulator/simulator UI
+`/account/api-keys` and `/account/devices` acceptance). The native bridges run
+Cloud status and monthly relay usage reads outside the serial Engine queues.
+Engine shutdown cancels pending usage reads. Cloud serializes token refresh
+and revocation with session changes, and performs the usage GET outside the
+session lock. The settings cache belongs to the current sign-in.
+Replacing the session drops pending usage results, and Engine `operations`
+events make cached usage eligible for refresh on the next settings read.
+Emulator/simulator UI
 and cold-start checks over preset interrupted disk states pass, whereas live
 mid-write `SIGKILL` crash injection, exhaustive filesystem error recovery,
 native browser PKCE callback redirects, signed App Group / Keyboard Extension
@@ -399,6 +406,17 @@ requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. Dismissing the sheet keeps the history
 record. Both entry points require an explicit device selection, and sending
 reuses the stored record. The sheet reads transfer status from the Engine.
+
+When clipboard detection is enabled, the iOS host probes for text or images
+after the main screen subscribes and when the application returns to the
+foreground. Auto-push reads eligible new content through the Engine clipboard
+observation pipeline. With Auto-push off, Home offers a manual read. If an
+automatic read cannot obtain the content or the observation fails, Home offers
+the same manual read. Both paths follow the Engine automatic sync policy and
+suppress clipboard writes made by the app or its keyboard. The paste permission
+buttons in onboarding and Settings read and discard the clipboard payload.
+They do not submit it to the Engine.
+
 The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.

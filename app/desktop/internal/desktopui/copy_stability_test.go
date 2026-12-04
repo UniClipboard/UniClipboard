@@ -112,9 +112,6 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if tt.HasText("正在处理…") {
 		t.Fatal("fast copy flashed 正在处理… status pill")
 	}
-	if !tt.HasText("已复制") {
-		t.Fatal("fast copy cleared existing 已复制 status pill before delay")
-	}
 	actionsBtnFast, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
 	if !ok {
 		t.Fatal("动作 toolbar button unmounted during fast copy")
@@ -159,9 +156,6 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	if !live.showBusy() {
 		t.Fatal("expected live.showBusy() after delay threshold")
 	}
-	if !tt.HasText("正在处理…") {
-		t.Fatal("expected 正在处理… status pill once mutation exceeds delay threshold")
-	}
 	actionsBtnSlow, ok := tt.AccessByRole(ui.RoleMenuButton, "动作")
 	if !ok {
 		t.Fatal("动作 toolbar button unmounted during slow mutation")
@@ -193,8 +187,11 @@ func TestCopyMutationPreservesLayoutAndAvoidsFastBusyFlash(t *testing.T) {
 	live.stopBusy()
 	d.notice = "已复制"
 	tt.Frame()
-	if tt.HasText("正在处理…") || !tt.HasText("已复制") {
-		t.Fatal("expected status pill to return to 已复制 after completion")
+	if tt.HasText("正在处理…") {
+		t.Fatal("expected busy status to clear after completion")
+	}
+	if actionsBtnAfter, ok := tt.AccessByRole(ui.RoleMenuButton, "动作"); !ok || actionsBtnAfter.Disabled {
+		t.Fatalf("expected 动作 button to re-enable after completion: ok=%v disabled=%v", ok, actionsBtnAfter.Disabled)
 	}
 }
 
@@ -486,6 +483,45 @@ func TestFavoriteAndTagMutationPreservesLayoutAndDetailCache(t *testing.T) {
 	sameContent.Tags = []string{plugin.TagFavorite}
 	if historyContentChanged(newItem, sameContent) {
 		t.Fatal("expected metadata-only favorite change not to count as content change")
+	}
+}
+
+func TestEnterCopyTriggersDockButtonFeedback(t *testing.T) {
+	d := newDemo("history", "dark")
+	tt := ui.NewTesterWith(d.view, 1100, 720, ui.TesterOptions{Dark: true})
+
+	first := d.entries[0]
+	row, ok := tt.AccessByRole(ui.RoleListItem, first.title)
+	if !ok {
+		// Fall back to clicking the first history entry via list focus + Enter.
+		for _, n := range tt.AccessAll() {
+			if n.Role == ui.RoleListItem && n.Bounds.X > 260 && n.Bounds.Y > 60 {
+				row = n
+				ok = true
+				break
+			}
+		}
+	}
+	if !ok {
+		t.Fatal("first history list item missing")
+	}
+	tt.ClickAt(row.Bounds.X+row.Bounds.W/2, row.Bounds.Y+row.Bounds.H/2)
+	if tt.HasText("已复制") {
+		t.Fatal("expected Copy button to start in idle state before pressing Enter")
+	}
+	tt.Key(0, ui.KeyEnter)
+	tt.Frame()
+	if d.dockCopiedID != d.selected {
+		t.Fatalf("expected Enter copy to set dockCopiedID=%q, got %q", d.selected, d.dockCopiedID)
+	}
+	if !tt.HasText("已复制") {
+		t.Fatal("expected Copy button to display 已复制 feedback after pressing Enter")
+	}
+	// Expiring the feedback window restores the idle Copy label.
+	d.dockCopiedUntil = time.Now().Add(-time.Second)
+	tt.Frame()
+	if tt.HasText("已复制") {
+		t.Fatal("expected Copy button to return to idle state after feedback timeout")
 	}
 }
 

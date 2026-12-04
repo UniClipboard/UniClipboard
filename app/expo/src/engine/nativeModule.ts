@@ -6,6 +6,7 @@ import {
   type BackgroundSyncStatus,
   type Capabilities,
   type ClipboardChangedEvent,
+  type CloudRelayUsageSnapshot,
   type CloudStatusSnapshot,
   type CustomSourceSelectionResult,
   type DeviceBinding,
@@ -25,6 +26,7 @@ import {
   type HistorySearchPage,
   type ImagePreviewResult,
   type KeyboardExtensionStatus,
+  type ShortcutPreferences,
   type MigrationProgress,
   type MigrationRunResult,
   type PairingCode,
@@ -78,9 +80,34 @@ export type DiagnosticArchiveResult = {
   warnings: string[];
 };
 
+export type SmoothnessBucketMetrics = {
+  total_frames: number;
+  janky_frames: number;
+  janky_pct: number;
+  frozen_frames: number;
+  hitch_ms: number;
+  elapsed_seconds: number;
+  hitch_time_ratio_ms_per_sec: number;
+  p95_ms: number;
+  p99_ms: number;
+  max_frame_ms: number;
+};
+
+export type SmoothnessSnapshot = {
+  platform: "ios" | "android";
+  active_screen: string;
+  refresh_rate_hz: number;
+  frame_budget_ms: number;
+  overall: SmoothnessBucketMetrics;
+  screens: Record<string, SmoothnessBucketMetrics>;
+};
+
 declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   recordStartup?(marker: string, code: string): void;
   beginStartupResume?(): void;
+  setSmoothnessScreen?(screen: string): void;
+  getSmoothnessSnapshot?(): Promise<string>;
+  resetSmoothnessMetrics?(): void;
   openSetupFlow(): Promise<string>;
   getSetupState(): Promise<string>;
   detectSetupSource(dir: string): Promise<string>;
@@ -103,6 +130,7 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   getCapabilities(): Promise<string>;
   updateSettings(reqJSON: string): Promise<string>;
   getCloudStatus(): Promise<string>;
+  getCloudRelayUsage?(): Promise<string>;
   finishCloudLogin(reqJSON: string): Promise<string>;
   ensureCloudRelay(): Promise<string>;
   refreshRelay(): Promise<void>;
@@ -135,6 +163,9 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
     autoSyncEnabled: boolean,
   ): Promise<string>;
   syncKeyboardSnapshot?(): Promise<string>;
+  getShortcutPreferences?(): Promise<string>;
+  setShortcutDefaultTargetDevice?(deviceId: string | null): Promise<string>;
+  openShortcutsApp?(importUrl: string | null): Promise<boolean>;
   copyPlainText(text: string): Promise<void>;
   copyPairingTicket(text: string, expiresAtMs: number): Promise<void>;
   pickAndCommitImage(camera: boolean): Promise<string>;
@@ -159,7 +190,9 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   dismissReceived(receiptID: string): Promise<void>;
   applyReceivedToClipboard(receiptID: string): Promise<string>;
   applyHistoryToClipboard(historyID: string): Promise<string>;
-  readSystemClipboardAndCommit(): Promise<string>;
+  readSystemClipboardAndCommit(explicit?: boolean, expectedChangeCount?: number): Promise<string>;
+  requestClipboardPastePermission(): Promise<void>;
+  probeSystemClipboard?(): Promise<void>;
 
   listActions(): Promise<string>;
   runAction(reqJSON: string): Promise<string>;
@@ -388,6 +421,41 @@ export const unicEngineNative = {
     if (!mod?.syncKeyboardSnapshot) return { count: 0 };
     return callJSON<{ count: number }>(() => mod.syncKeyboardSnapshot!());
   },
+  getShortcutPreferences: async (): Promise<ShortcutPreferences> => {
+    const mod = nativeMod;
+    if (!mod?.getShortcutPreferences) {
+      return { default_target_device_id: null };
+    }
+    const raw = await callJSON<{ default_target_device_id?: string | null }>(() =>
+      mod.getShortcutPreferences!(),
+    );
+    return {
+      default_target_device_id: raw.default_target_device_id ?? null,
+    };
+  },
+  setShortcutDefaultTargetDevice: async (
+    deviceId: string | null,
+  ): Promise<ShortcutPreferences> => {
+    const mod = requireMod();
+    if (!mod.setShortcutDefaultTargetDevice) {
+      throw new EngineError({ code: "unsupported", message: "shortcut preferences unavailable" });
+    }
+    const raw = await callJSON<{ default_target_device_id?: string | null }>(() =>
+      mod.setShortcutDefaultTargetDevice!(deviceId),
+    );
+    return {
+      default_target_device_id: raw.default_target_device_id ?? null,
+    };
+  },
+  openShortcutsApp: async (importUrl: string | null = null): Promise<boolean> => {
+    const mod = nativeMod;
+    if (!mod?.openShortcutsApp) return false;
+    try {
+      return await mod.openShortcutsApp(importUrl);
+    } catch {
+      return false;
+    }
+  },
   addEventListener: (cb: (eventJSON: string) => void) => {
     if (!nativeMod) return { remove: () => {} };
     return nativeMod.addListener("onEngineEvent", ({ event }) => cb(event));
@@ -411,6 +479,21 @@ export const unicEngineNative = {
   },
   beginStartupResume: () => {
     nativeMod?.beginStartupResume?.();
+  },
+  setSmoothnessScreen: (screen: string) => {
+    nativeMod?.setSmoothnessScreen?.(screen);
+  },
+  getSmoothnessSnapshot: async (): Promise<SmoothnessSnapshot | null> => {
+    if (!nativeMod?.getSmoothnessSnapshot) return null;
+    try {
+      const raw = await nativeMod.getSmoothnessSnapshot();
+      return JSON.parse(raw) as SmoothnessSnapshot;
+    } catch {
+      return null;
+    }
+  },
+  resetSmoothnessMetrics: () => {
+    nativeMod?.resetSmoothnessMetrics?.();
   },
   getSetupState: () => callJSON<SetupFlowState>(() => requireMod().getSetupState()),
   detectSetupSource: (dir = "") =>
@@ -470,6 +553,14 @@ export const unicEngineNative = {
   updateSettings: (req: { expected_revision: string; value: EngineSettings; relay_access_key?: string }) =>
     callJSON<SettingsState>(() => requireMod().updateSettings(JSON.stringify(req))),
   getCloudStatus: () => callJSON<CloudStatusSnapshot>(() => requireMod().getCloudStatus()),
+  getCloudRelayUsage: () =>
+    callJSON<CloudRelayUsageSnapshot>(() => {
+      const mod = requireMod();
+      if (!mod.getCloudRelayUsage) {
+        throw new Error('getCloudRelayUsage is unavailable in this native build');
+      }
+      return mod.getCloudRelayUsage();
+    }),
   finishCloudLogin: (req: {
     cloud_url?: string;
     code: string;
@@ -584,10 +675,19 @@ export const unicEngineNative = {
     callJSON<{ applied: boolean }>(() => requireMod().applyReceivedToClipboard(receiptID)),
   applyHistoryToClipboard: (historyID: string) =>
     callJSON<{ applied: boolean }>(() => requireMod().applyHistoryToClipboard(historyID)),
-  readSystemClipboardAndCommit: () =>
+  readSystemClipboardAndCommit: (explicit = true, expectedChangeCount?: number) =>
     callJSON<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>(() =>
-      requireMod().readSystemClipboardAndCommit(),
+      expectedChangeCount === undefined
+        ? requireMod().readSystemClipboardAndCommit(explicit)
+        : requireMod().readSystemClipboardAndCommit(explicit, expectedChangeCount),
     ),
+  requestClipboardPastePermission: () =>
+    callVoid(() => requireMod().requestClipboardPastePermission()),
+  probeSystemClipboard: async () => {
+    const mod = nativeMod;
+    if (!mod?.probeSystemClipboard) return;
+    await callVoid(() => mod.probeSystemClipboard!());
+  },
 
   listActions: () => callJSON<ActionInfo[]>(() => requireMod().listActions()),
   runAction: (req: { request_id: string; key: string; history_id: string }) =>

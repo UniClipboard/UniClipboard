@@ -31,6 +31,7 @@ import {
   type LanguagePreference,
 } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { computeRelayQuotaMetrics } from '@/lib/relayQuota';
 import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
 import type { RootStackParamList, SettingsSubSection } from '@/navigation/AppNavigator.types';
 import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
@@ -114,6 +115,7 @@ export function SettingsScreen() {
     useShallow((s) => ({
       status: s.status,
       busy: s.busy,
+      usage: s.usage,
       hydrate: s.hydrate,
       signIn: s.signIn,
       signOut: s.signOut,
@@ -239,15 +241,37 @@ export function SettingsScreen() {
             footer={t('settings:live.cloudFooter')}
           >
             {cloud.status?.signed_in ? (
-              <SettingsListRow
-                key="cloud-account"
-                testID="cloud-account"
-                icon={ICONS.account}
-                title={cloudStatusLabel(cloud.status)}
-                description={t('settings:live.cloudSignedIn')}
-                trailing="chevron"
-                onPress={() => pushSettingsSub(navigation, { section: 'account' })}
-              />
+              (() => {
+                const relayUrl = settings?.sync.relay?.url?.trim() ?? '';
+                const quotaExhausted =
+                  !relayUrl &&
+                  cloud.usage &&
+                  cloud.usage.quota_bytes > 0 &&
+                  computeRelayQuotaMetrics(cloud.usage).level === 'err';
+                return (
+                  <SettingsListRow
+                    key="cloud-account"
+                    testID="cloud-account"
+                    icon={ICONS.account}
+                    title={cloudStatusLabel(cloud.status)}
+                    description={
+                      quotaExhausted
+                        ? t('settings:live.relayQuotaExhaustedShortDesc')
+                        : t('settings:live.cloudSignedIn')
+                    }
+                    trailing={
+                      quotaExhausted
+                        ? {
+                            text: t('settings:live.relayQuotaExhaustedShort'),
+                            color: theme.colors.error as string,
+                            chevron: true,
+                          }
+                        : 'chevron'
+                    }
+                    onPress={() => pushSettingsSub(navigation, { section: 'account' })}
+                  />
+                );
+              })()
             ) : cloud.status?.reauth_required ? (
               <SettingsListRow
                 key="cloud-account"
@@ -439,6 +463,14 @@ export function SettingsScreen() {
               icon={ICONS.about}
               label={t('settings:category.about')}
               summary={t('settings:hub.summary.about', { version: versionText })}
+              onNavigate={handleNavigate}
+            />
+            <HubRow
+              key="developer"
+              section="developer"
+              icon={ICONS.diagnostics}
+              label={t('settings:category.developer')}
+              summary={t('settings:categoryDescription.developer')}
               onNavigate={handleNavigate}
             />
           </SettingsSectionItem>

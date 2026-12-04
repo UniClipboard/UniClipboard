@@ -90,6 +90,12 @@ func (s *Desktop) SetWindowChrome(leading func(*ui.Context), leadingWidth, trail
 	s.d.decorateRoot = decorate
 }
 
+// SetWindowCornerRadius registers a host callback returning the OS window corner radius
+// in physical DIPs so nested workspace corners stay aligned across platforms.
+func (s *Desktop) SetWindowCornerRadius(fn func() float32) {
+	s.d.windowCornerRadius = fn
+}
+
 func (d *viewState) leadingToolbar(c *ui.Context) func() {
 	if d.toolbarLeading == nil {
 		return nil
@@ -1241,21 +1247,14 @@ func (l *liveState) showBusy() bool {
 	return time.Since(l.busySince) >= foregroundLoadingIndicatorDelay
 }
 
-func (d *viewState) actionBarStatus() string {
-	if d.live != nil && d.live.showBusy() && d.live.busyNotice != "" {
-		return d.tr(d.live.busyNotice)
-	}
-	if d.notice != "" {
-		return d.tr(d.notice)
-	}
-	return ""
-}
-
 // mutate queues one user intent. Writes are never automatically replayed.
 func (d *viewState) mutate(work func(context.Context) error, success string) {
 	d.mutateWithin(work, success, 15*time.Second)
 }
 func (d *viewState) mutateWithin(work func(context.Context) error, success string, budget time.Duration) {
+	d.mutateWithinOnSuccess(work, success, budget, nil)
+}
+func (d *viewState) mutateWithinOnSuccess(work func(context.Context) error, success string, budget time.Duration, onSuccess func()) {
 	l := d.live
 	if l.busy {
 		return
@@ -1276,6 +1275,9 @@ func (d *viewState) mutateWithin(work func(context.Context) error, success strin
 			} else {
 				l.message = ""
 				d.notice = success
+				if onSuccess != nil {
+					onSuccess()
+				}
 			}
 			if d.selected != selected {
 				d.notice = ""
@@ -1285,17 +1287,25 @@ func (d *viewState) mutateWithin(work func(context.Context) error, success strin
 		l.stopBusy()
 	}
 }
+func (d *viewState) markDockCopied(id string) {
+	d.dockCopiedID = id
+	d.dockCopiedUntil = time.Now().Add(1500 * time.Millisecond)
+}
 func (d *viewState) useEntry() {
-	if d.current() == nil {
+	cur := d.current()
+	if cur == nil {
 		return
 	}
 	if d.live == nil {
+		d.markDockCopied(cur.id)
 		d.notice = "演示：已复制"
 		return
 	}
 	id := d.selected
 	request := "desktop-" + newRequestID()
-	d.mutate(d.live.copyHistory(id, request), "已复制")
+	d.mutateWithinOnSuccess(d.live.copyHistory(id, request), "已复制", 15*time.Second, func() {
+		d.markDockCopied(id)
+	})
 }
 func (l *liveState) copyHistory(id, request string) func(context.Context) error {
 	if l.clipboardUnavailable != nil && l.clipboardUnavailable() {

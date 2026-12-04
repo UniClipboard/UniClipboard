@@ -41,7 +41,7 @@ func scenarioThemeEndToEnd(t *testing.T) {
 			if public.Button(c, "Save theme", boardui.ButtonProps{}).Clicked() {
 				clicks++
 			}
-			k.ActionBar(c, desktopkit.ActionBarProps{Status: "Saved"}, func() { public.Text(c, name, "body-regular") })
+			k.ActionBar(c, desktopkit.ActionBarProps{}, func() { public.Text(c, name, "body-regular") })
 		})
 	}
 	tt := ui.NewTesterWith(view, 640, 480, ui.TesterOptions{})

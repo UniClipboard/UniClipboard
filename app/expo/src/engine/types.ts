@@ -401,6 +401,18 @@ export interface CloudStatusSnapshot {
   credential_rotate_after_ms?: number;
 }
 
+export interface CloudRelayUsageSnapshot {
+  tier?: string;
+  quota_bytes: number;
+  used_bytes: number;
+  remaining_bytes: number;
+  period_start?: string;
+  period_end?: string;
+  subscribed_at?: string;
+  max_transfer_bytes?: number;
+  fetched_at_ms: number;
+}
+
 export interface SyncSettings {
   directories: DirectorySyncSettings;
   relay?: RelaySyncSettings;
@@ -476,7 +488,7 @@ export interface EngineStateSnapshot {
 }
 
 export interface ClipboardChangedEvent {
-  changeCount?: number;
+  changeCount: number;
   hasStrings?: boolean;
   hasImages?: boolean;
 }
@@ -509,6 +521,7 @@ export interface BackgroundSyncStatus {
   background_upload: boolean;
   network: BackgroundSyncNetwork;
   clipboard_access_method: ClipboardAccessMethod;
+  exclude_from_recents: boolean;
   ignoring_battery_optimizations: boolean;
   notification_permission_granted: boolean;
   application_id: string;
@@ -525,6 +538,7 @@ export interface BackgroundSyncConfigPatch {
   background_upload?: boolean;
   network?: BackgroundSyncNetwork;
   clipboard_access_method?: ClipboardAccessMethod;
+  exclude_from_recents?: boolean;
 }
 
 export interface KeyboardExtensionStatus {
@@ -535,4 +549,8 @@ export interface KeyboardExtensionStatus {
   haptic_enabled: boolean;
   auto_sync_enabled: boolean;
   extension_bundle_id?: string;
+}
+
+export interface ShortcutPreferences {
+  default_target_device_id: string | null;
 }

@@ -115,7 +115,7 @@
     "clipboardChanged": "Ler novo conteúdo da área de transferência",
     "clipboardChangedText": "Ler novo texto",
     "clipboardChangedImage": "Ler nova imagem",
-    "clipboardChangedSubtitle": "Toque para permitir e sincronizar",
+    "clipboardChangedSubtitle": "Toque para ler o conteúdo da área de transferência",
     "clipboardReading": "Lendo…",
     "invalidLink": "É necessário um link HTTP ou HTTPS válido.",
     "textTooLong": "O texto é longo demais para esta ação.",

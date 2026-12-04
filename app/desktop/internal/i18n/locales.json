@@ -10946,5 +10946,173 @@
     "ja": "unic と uniclip を削除しました。",
     "pt-BR": "unic e uniclip removidos.",
     "ru": "Команды unic и uniclip удалены."
+  },
+  "刚刚更新": {
+    "en": "Updated just now",
+    "ja": "たった今更新",
+    "pt-BR": "Atualizado agora",
+    "ru": "Обновлено только что"
+  },
+  "%d 分钟前更新": {
+    "en": "Updated %d min ago",
+    "ja": "%d 分前に更新",
+    "pt-BR": "Atualizado há %d min",
+    "ru": "Обновлено %d мин назад"
+  },
+  "%d 小时前更新": {
+    "en": "Updated %d hr ago",
+    "ja": "%d 時間前に更新",
+    "pt-BR": "Atualizado há %d h",
+    "ru": "Обновлено %d ч назад"
+  },
+  "刷新用量": {
+    "en": "Refresh usage",
+    "ja": "使用量を更新",
+    "pt-BR": "Atualizar uso",
+    "ru": "Обновить расход"
+  },
+  "刷新中…": {
+    "en": "Refreshing…",
+    "ja": "更新中…",
+    "pt-BR": "Atualizando…",
+    "ru": "Обновление…"
+  },
+  "额度已用完": {
+    "en": "Quota exhausted",
+    "ja": "上限に達しました",
+    "pt-BR": "Cota esgotada",
+    "ru": "Лимит исчерпан"
+  },
+  "即将用完": {
+    "en": "Almost full",
+    "ja": "残りわずか",
+    "pt-BR": "Quase esgotada",
+    "ru": "Почти исчерпан"
+  },
+  "本月已用": {
+    "en": "Used this month",
+    "ja": "今月の使用量",
+    "pt-BR": "Usado neste mês",
+    "ru": "Использовано за месяц"
+  },
+  "额度": {
+    "en": "Quota",
+    "ja": "上限",
+    "pt-BR": "Cota",
+    "ru": "Лимит"
+  },
+  "剩余可用": {
+    "en": "Remaining",
+    "ja": "残り容量",
+    "pt-BR": "Disponível",
+    "ru": "Осталось"
+  },
+  "下次重置（本地时间）": {
+    "en": "Next reset (local)",
+    "ja": "次回リセット（現地時間）",
+    "pt-BR": "Próxima renovação (local)",
+    "ru": "Следующий сброс (местное)"
+  },
+  "服务端单次上限": {
+    "en": "Server transfer limit",
+    "ja": "サーバー1回上限",
+    "pt-BR": "Limite por envio",
+    "ru": "Лимит передачи сервера"
+  },
+  "管理额度 ↗": {
+    "en": "Manage quota ↗",
+    "ja": "上限を管理 ↗",
+    "pt-BR": "Gerenciar cota ↗",
+    "ru": "Управлять лимитом ↗"
+  },
+  "正在读取本月混合中转用量…": {
+    "en": "Loading monthly relay usage…",
+    "ja": "今月のリレー使用量を読み込み中…",
+    "pt-BR": "Carregando uso mensal do relay…",
+    "ru": "Загрузка месячного расхода ретрансляции…"
+  },
+  "无法连接到云服务，当前显示上次缓存的用量快照。": {
+    "en": "Could not reach Cloud. Showing the last cached usage snapshot.",
+    "ja": "クラウドに接続できませんでした。前回キャッシュした使用量を表示しています。",
+    "pt-BR": "Não foi possível conectar à nuvem. Exibindo o último snapshot em cache.",
+    "ru": "Не удалось подключиться к облаку. Показан последний кэшированный снимок."
+  },
+  "暂无法获取混合中转用量，请稍后重试。": {
+    "en": "Unable to fetch relay usage right now. Please try again later.",
+    "ja": "リレー使用量を取得できませんでした。後ほど再試行してください。",
+    "pt-BR": "Não foi possível obter o uso do relay agora. Tente novamente mais tarde.",
+    "ru": "Не удалось получить расход ретрансляции. Повторите попытку позже."
+  },
+  "本月混合中转额度已用完。设备在线时仍优先 P2P 直连同步，不受影响；您也可切换自建中转。": {
+    "en": "Monthly relay quota is exhausted. Direct P2P sync still works when devices are online, or you can switch to a self-hosted relay.",
+    "ja": "今月のリレー上限に達しました。オンライン時の P2P 直接同期は影響を受けません。自前リレーに切り替えることもできます。",
+    "pt-BR": "A cota mensal do relay foi esgotada. A sincronização direta P2P continua funcionando online, ou você pode usar um relay próprio.",
+    "ru": "Месячный лимит ретрансляции исчерпан. Прямая P2P-синхронизация онлайн продолжает работать, либо переключитесь на свой сервер."
+  },
+  "切换自建": {
+    "en": "Use self-hosted",
+    "ja": "自前へ切替",
+    "pt-BR": "Usar próprio",
+    "ru": "Свой сервер"
+  },
+  "本月额度即将用完（已用 %s）。设备在线时优先 P2P 直连，不消耗中转额度。": {
+    "en": "Monthly quota is almost full (%s used). Direct P2P sync is preferred when devices are online and uses no relay quota.",
+    "ja": "今月の上限が近づいています（%s 使用済み）。オンライン時は P2P 直接同期が優先され、上限を消費しません。",
+    "pt-BR": "A cota mensal está quase cheia (%s usado). A conexão direta P2P tem prioridade online e não consome cota.",
+    "ru": "Месячный лимит почти исчерпан (использовано %s). При наличии сети используется прямое P2P-соединение без расхода лимита."
+  },
+  "所有登录同一账号的设备共享月度额度，按月（UTC）自动重置；用量统计可能存在短暂结算延迟；设备在线时优先 P2P 直连，不消耗额度。": {
+    "en": "Monthly quota is shared across devices on the same account and resets monthly (UTC). Usage may reflect a brief settlement delay. Direct P2P sync uses no relay quota.",
+    "ja": "月間上限は同一アカウントの全デバイスで共有され、毎月（UTC）リセットされます。集計にはわずかな遅延が生じる場合があります。P2P 直接同期は上限を消費しません。",
+    "pt-BR": "A cota mensal é compartilhada entre dispositivos da mesma conta e renovada mensalmente (UTC). Pode haver breve atraso na contabilização. P2P direto não consome cota.",
+    "ru": "Месячный лимит общий для всех устройств аккаунта и сбрасывается ежемесячно (UTC). Возможна небольшая задержка учета. Прямая P2P-синхронизация лимит не расходует."
+  },
+  "自建中转服务独立于 UniClipboard Cloud 账号与月度配额体系。": {
+    "en": "Self-hosted relay servers are independent of UniClipboard Cloud accounts and monthly quotas.",
+    "ja": "自前リレーサーバーは UniClipboard Cloud のアカウントおよび月間上限とは独立しています。",
+    "pt-BR": "Servidores relay próprios são independentes das contas e cotas mensais do UniClipboard Cloud.",
+    "ru": "Собственный сервер ретрансляции не зависит от аккаунта UniClipboard Cloud и месячных лимитов."
+  },
+  "本月用量": {
+    "en": "Monthly usage",
+    "ja": "今月の使用量",
+    "pt-BR": "Uso mensal",
+    "ru": "Расход за месяц"
+  },
+  "偏高": {
+    "en": "High",
+    "ja": "高め",
+    "pt-BR": "Alto",
+    "ru": "Высокий"
+  },
+  "已用完": {
+    "en": "Exhausted",
+    "ja": "上限到達",
+    "pt-BR": "Esgotada",
+    "ru": "Исчерпан"
+  },
+  "将于 %s 重置 · 共享账号月度额度": {
+    "en": "Resets %s · Shared monthly account quota",
+    "ja": "%s にリセット · アカウント共有の月間上限",
+    "pt-BR": "Renova em %s · Cota mensal compartilhada",
+    "ru": "Сброс %s · Общий месячный лимит аккаунта"
+  },
+  "本月额度已用完，P2P 直连不受影响。": {
+    "en": "Monthly quota exhausted. Direct P2P sync is unaffected.",
+    "ja": "今月の上限に達しました。P2P 直接同期は影響を受けません。",
+    "pt-BR": "Cota mensal esgotada. A sincronização direta P2P não é afetada.",
+    "ru": "Месячный лимит исчерпан. Прямая P2P-синхронизация работает как обычно."
+  },
+  "正在读取官方中转额度…": {
+    "en": "Loading official relay quota…",
+    "ja": "公式リレー上限を読み込み中…",
+    "pt-BR": "Carregando cota do relay oficial…",
+    "ru": "Загрузка лимита официальной ретрансляции…"
+  },
+  "当前套餐服务端单次上限为 %s，高于该上限的载荷将仅通过 P2P 直连发送。": {
+    "en": "Your plan's server transfer limit is %s. Larger payloads will only send via direct P2P.",
+    "ja": "現在のプランのサーバー1回上限は %s です。これを超えるデータは P2P 直接接続のみで送信されます。",
+    "pt-BR": "O limite por envio do seu plano é %s. Conteúdos maiores serão enviados apenas via P2P direto.",
+    "ru": "Лимит одной передачи вашего тарифа — %s. Более крупные данные передаются только напрямую по P2P."
   }
 }

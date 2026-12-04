@@ -42,6 +42,7 @@ var settingsSections = []settingsSectionSpec{
 
 func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, string) {
 	warnTone := desktopkit.StatusWarning
+	critTone := desktopkit.StatusCritical
 	qpWarn := d.shortcuts.status == "denied"
 	if !qpWarn && d.quickShortcutStatus != nil {
 		if _, msg := d.quickShortcutStatus(); msg != "" {
@@ -50,6 +51,18 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 	}
 	storageWarn := d.storage.message != ""
 	diagActive := d.diagnostics.loaded && (d.diagnostics.levels.Local.Expires != nil || d.diagnostics.levels.Remote.Expires != nil)
+	var cloudIndicator *desktopkit.StatusTone
+	if d.cloud.reauthRequired {
+		cloudIndicator = &warnTone
+	} else if d.live != nil && showsOfficialRelayQuota(d.live.config.Config) &&
+		d.cloud.signedIn && d.cloud.usageLoaded && d.cloud.usage.QuotaBytes > 0 {
+		m := d.relayUsageMetrics()
+		if m.level == "err" {
+			cloudIndicator = &critTone
+		} else if m.pct >= 90 {
+			cloudIndicator = &warnTone
+		}
+	}
 
 	sections := make([]desktopkit.SidebarNavSection, 0, len(settingsSections))
 	title := d.tr("通用")
@@ -58,6 +71,10 @@ func (d *viewState) settingsSidebarSections() ([]desktopkit.SidebarNavSection, s
 		for i, it := range spec.items {
 			it.Label = d.tr(it.Label)
 			switch it.ID {
+			case "cloud":
+				if cloudIndicator != nil {
+					it.Indicator = cloudIndicator
+				}
 			case "quickPanel":
 				if qpWarn {
 					it.Indicator = &warnTone

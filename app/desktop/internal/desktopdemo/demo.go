@@ -88,6 +88,19 @@ func Run(args []string) error {
 		}
 		systemFrame := runtime.GOOS != "darwin" && runtime.GOOS != "linux"
 		win = windowchrome.NewWindow(opts, systemFrame)
+		var lastCornerRadius float32
+		screen.SetWindowCornerRadius(func() float32 {
+			if win != nil {
+				if live := float32(win.CornerRadius()); live > 0 {
+					lastCornerRadius = live
+					return live
+				}
+			}
+			if lastCornerRadius > 0 {
+				return lastCornerRadius
+			}
+			return windowchrome.WindowCornerRadius(win, systemFrame)
+		})
 		var quick *desktopui.QuickPreview
 		screen.SetQuickPanelOpener(func(theme string) {
 			if quick == nil {

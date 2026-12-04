@@ -3,7 +3,7 @@ import { create } from 'zustand';
 
 import { isNativeEngineAvailable, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
-import type { CloudStatusSnapshot, EngineEvent } from '@/engine/types';
+import type { CloudRelayUsageSnapshot, CloudStatusSnapshot, EngineEvent } from '@/engine/types';
 import { authorizeCloudLogin, clearLegacyCloudSession } from '@/lib/cloudAuth';
 
 const SIGNED_OUT_STATUS: CloudStatusSnapshot = {
@@ -11,13 +11,23 @@ const SIGNED_OUT_STATUS: CloudStatusSnapshot = {
   state: 'signed_out',
 };
 
+const USAGE_TTL_MS = 30_000;
+const USAGE_COOLDOWN_MS = 3_000;
+
 interface CloudStoreState {
   loaded: boolean;
   busy: boolean;
   deleting: boolean;
   status: CloudStatusSnapshot | null;
+  usage: CloudRelayUsageSnapshot | null;
+  usageLoading: boolean;
+  usageError: string | null;
+  usageStale: boolean;
+  usageLastTryAt: number;
   hydrate: () => Promise<void>;
   refreshStatus: () => Promise<CloudStatusSnapshot>;
+  refreshUsage: (force?: boolean) => Promise<CloudRelayUsageSnapshot | null>;
+  markUsageStale: () => void;
   signIn: (options?: { autoEnableRelay?: boolean }) => Promise<CloudStatusSnapshot>;
   ensureRelay: () => Promise<CloudStatusSnapshot>;
   signOut: () => Promise<void>;
@@ -25,12 +35,43 @@ interface CloudStoreState {
 }
 
 let listenersAttached = false;
+let sessionGeneration = 0;
+
+function setCloudStatus(status: CloudStatusSnapshot, newSignIn = false) {
+  const current = useCloudStore.getState().status;
+  const sessionChanged =
+    newSignIn ||
+    current?.cloud_url !== status.cloud_url ||
+    current?.email !== status.email ||
+    current?.signed_in_at_ms !== status.signed_in_at_ms;
+  const resetUsage = sessionChanged || status.state === 'signed_out';
+  const stopped = current?.signed_in && !status.signed_in;
+  if (resetUsage || stopped) {
+    sessionGeneration += 1;
+    useCloudStore.setState({
+      status,
+      loaded: true,
+      usage: resetUsage ? null : useCloudStore.getState().usage,
+      usageLoading: false,
+      usageError: null,
+      usageStale: !resetUsage,
+      usageLastTryAt: 0,
+    });
+    return;
+  }
+  useCloudStore.setState({ status, loaded: true });
+}
 
 export const useCloudStore = create<CloudStoreState>((set, get) => ({
   loaded: false,
   busy: false,
   deleting: false,
   status: null,
+  usage: null,
+  usageLoading: false,
+  usageError: null,
+  usageStale: false,
+  usageLastTryAt: 0,
 
   hydrate: async () => {
     await clearLegacyCloudSession();
@@ -41,6 +82,8 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
           const ev = JSON.parse(eventJSON) as EngineEvent;
           if (ev.kind === 'settings') {
             void get().refreshStatus();
+          } else if (ev.kind === 'operations') {
+            get().markUsageStale();
           }
         } catch {
           // ignore malformed event payload
@@ -60,17 +103,74 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
 
   refreshStatus: async () => {
     if (!isNativeEngineAvailable()) {
-      set({ status: SIGNED_OUT_STATUS, loaded: true });
+      setCloudStatus(SIGNED_OUT_STATUS);
       return SIGNED_OUT_STATUS;
     }
     try {
+      const generation = sessionGeneration;
       const status = await unicEngineNative.getCloudStatus();
-      set({ status, loaded: true });
-      return status;
+      if (generation === sessionGeneration) setCloudStatus(status);
+      return get().status ?? SIGNED_OUT_STATUS;
     } catch {
       const current = get().status ?? SIGNED_OUT_STATUS;
       set({ status: current, loaded: true });
       return current;
+    }
+  },
+
+  markUsageStale: () => {
+    if (get().usage || get().usageLoading) {
+      set({ usageStale: true });
+    }
+  },
+
+  refreshUsage: async (force = false) => {
+    const state = get();
+    if (!isNativeEngineAvailable() || !state.status?.signed_in) {
+      return state.usage;
+    }
+    const relayUrl = useEngineStore.getState().snapshot?.settings.value.sync.relay?.url?.trim() ?? '';
+    if (relayUrl) {
+      return null;
+    }
+    if (state.usageLoading) {
+      return state.usage;
+    }
+    const now = Date.now();
+    if (!force) {
+      if (state.usageError && now - state.usageLastTryAt < USAGE_COOLDOWN_MS) {
+        return state.usage;
+      }
+      if (
+        state.usage &&
+        !state.usageStale &&
+        state.usage.fetched_at_ms > 0 &&
+        now - state.usage.fetched_at_ms < USAGE_TTL_MS
+      ) {
+        return state.usage;
+      }
+    }
+    const generation = sessionGeneration;
+    set({ usageLoading: true, usageStale: false, usageLastTryAt: now });
+    try {
+      const usage = await unicEngineNative.getCloudRelayUsage();
+      if (generation !== sessionGeneration) return null;
+      set({
+        usage,
+        usageLoading: false,
+        usageError: null,
+      });
+      return usage;
+    } catch (err) {
+      if (generation !== sessionGeneration) return null;
+      await get().refreshStatus();
+      if (generation !== sessionGeneration) return null;
+      set({
+        usageLoading: false,
+        usageStale: true,
+        usageError: err instanceof Error ? err.message : 'failed to fetch usage',
+      });
+      return get().usage;
     }
   },
 
@@ -97,8 +197,9 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
         device_name: grant.deviceName,
         auto_enable_relay: autoEnableRelay,
       });
-      set({ status, loaded: true });
+      setCloudStatus(status, true);
       await useEngineStore.getState().refreshSnapshot();
+      void get().refreshUsage();
       return status;
     } finally {
       set({ busy: false });
@@ -115,7 +216,7 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
     set({ busy: true });
     try {
       const status = await unicEngineNative.ensureCloudRelay();
-      set({ status, loaded: true });
+      setCloudStatus(status);
       await useEngineStore.getState().refreshSnapshot();
       return status;
     } catch (err) {
@@ -133,11 +234,11 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
     try {
       await clearLegacyCloudSession();
       if (!isNativeEngineAvailable()) {
-        set({ status: SIGNED_OUT_STATUS, loaded: true });
+        setCloudStatus(SIGNED_OUT_STATUS);
         return;
       }
       const status = await unicEngineNative.logoutCloud();
-      set({ status, loaded: true });
+      setCloudStatus(status);
       await useEngineStore.getState().refreshSnapshot();
     } finally {
       set({ busy: false });
@@ -155,7 +256,7 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
     try {
       const status = await unicEngineNative.deleteCloudAccount();
       await clearLegacyCloudSession();
-      set({ status, loaded: true });
+      setCloudStatus(status);
       await useEngineStore.getState().refreshSnapshot();
       return status;
     } catch (err) {

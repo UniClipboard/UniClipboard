@@ -17,6 +17,7 @@
         "ITSAppUsesNonExemptEncryption": false,
         "NSSupportsLiveActivities": true,
         "NSSupportsLiveActivitiesFrequentUpdates": true,
+        "LSApplicationQueriesSchemes": ["shortcuts"],
         "NSCameraUsageDescription": "Take a photo for clipboard history or scan a pairing code.",
         "NSPhotoLibraryAddUsageDescription": "Save an image from clipboard history to Photos.",
         "UIApplicationSceneManifest": {
@@ -53,6 +54,7 @@
       "./plugins/withAndroidIncomingShare.js",
       "./plugins/withAndroidSplashScreen.js",
       "./plugins/withKeyboardUnicCore.js",
+      "./plugins/withAppIntents.js",
       "@bacons/apple-targets",
       "./plugins/withXcode27SceneLifecycle.js",
       "./plugins/withXcode27DeploymentTargets.js",

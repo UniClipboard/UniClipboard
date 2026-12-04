@@ -117,3 +117,28 @@ func TestApplyRootFrameClippingModes(t *testing.T) {
 		t.Fatalf("expected opaque corner alpha=255 when transparent=false, got %d", cornerA)
 	}
 }
+
+func TestResolveWorkspaceCornerRadius(t *testing.T) {
+	cases := []struct {
+		name       string
+		platform   string
+		liveRadius float32
+		caps       SessionCaps
+		want       float32
+	}{
+		{name: "macOS 26 live", platform: "darwin", liveRadius: 16, want: 16},
+		{name: "macOS 15 live", platform: "darwin", liveRadius: 10, want: 10},
+		{name: "macOS fallback", platform: "darwin", liveRadius: 0, want: 10},
+		{name: "Windows 11 live", platform: "windows", liveRadius: 8, want: 8},
+		{name: "Windows fallback", platform: "windows", liveRadius: 0, want: 8},
+		{name: "Linux CSD caps", platform: "linux", liveRadius: 0, caps: SessionCaps{CornerRadius: 12}, want: 12},
+		{name: "Linux fallback", platform: "linux", liveRadius: 0, want: 12},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ResolveWorkspaceCornerRadius(tc.platform, tc.liveRadius, tc.caps); got != tc.want {
+				t.Fatalf("ResolveWorkspaceCornerRadius(%q, %v, %+v) = %v, want %v", tc.platform, tc.liveRadius, tc.caps, got, tc.want)
+			}
+		})
+	}
+}

@@ -82,6 +82,11 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
 
     const rows = useMemo(() => buildHistoryListRows(items, keyExtractor), [items, keyExtractor]);
 
+    const contentContainerStyle = useMemo(
+      () => ({ ...styles.content, paddingTop, paddingBottom }),
+      [paddingTop, paddingBottom]
+    );
+
     const renderItem = useCallback(
       ({ item: row, index }: ListRenderItemInfo<Row>) => {
         if (row.type === 'header') {
@@ -96,8 +101,7 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
         }
         return (
           <HistoryListRow
-            // 回收复用时按条目重建行:滑动位移、「已复制」状态都不能串到另一条上
-            key={row.key}
+            // 不在 renderItem 内传 React key 以保留 FlashList 单元格复用；滑动位移与「已复制」状态在行内按 rowKey 复位
             rowKey={row.key}
             item={row.item}
             density={density}
@@ -126,7 +130,7 @@ export const HistoryList = forwardRef<AnimatedCardGridHandle, HistoryListProps>(
           getItemType={rowType}
           extraData={renderItem}
           ListHeaderComponent={header ? <View>{header}</View> : undefined}
-          contentContainerStyle={{ ...styles.content, paddingTop, paddingBottom }}
+          contentContainerStyle={contentContainerStyle}
           refreshControl={refreshControl}
           onEndReached={onEndReached}
           onEndReachedThreshold={0.5}

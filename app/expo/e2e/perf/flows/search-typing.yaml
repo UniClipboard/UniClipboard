@@ -1,0 +1,35 @@
+appId: ${APP_ID}
+name: Smoothness benchmark - Live search typing and filtering
+---
+- extendedWaitUntil:
+    visible:
+      id: "history-card-.*"
+    timeout: 15000
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn: "搜索|Search|Поиск|Pesquisar|Buscar"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: history-search-open
+- repeat:
+    times: 3
+    commands:
+      - tapOn:
+          id: history-search-input
+      - inputText: "Meeting"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - eraseText: 7
+      - inputText: "Clipboard"
+      - waitForAnimationToEnd:
+          timeout: 1500
+      - eraseText: 9
+- tapOn:
+    id: history-search-close
+- waitForAnimationToEnd:
+    timeout: 1500

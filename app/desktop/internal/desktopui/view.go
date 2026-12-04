@@ -101,6 +101,7 @@ type syncChannel struct {
 	noText           bool
 	noImages         bool
 	noFiles          bool
+	autoFileMaxBytes int64
 }
 
 type deviceBinding struct {
@@ -232,7 +233,7 @@ type viewState struct {
 	tagManager                                                              tagManagerState
 	search                                                                  historySearchState
 	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout string
-	nav, settings, pluginsNav, devicesNav                                   desktopkit.NavState
+	nav, settings, pluginsNav                                               desktopkit.NavState
 	list                                                                    desktopkit.ListState
 	deviceList                                                              desktopkit.SourceState
 	entries                                                                 []entry

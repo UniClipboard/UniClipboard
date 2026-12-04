@@ -2,12 +2,16 @@ package desktopui
 
 import (
 	"bytes"
+	"image"
 	"image/png"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/makiuchi-d/gozxing"
+	"github.com/makiuchi-d/gozxing/qrcode"
+	"golang.org/x/image/draw"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/internal/identity"
@@ -31,6 +35,87 @@ func TestRenderCatImageDistinctSingleFeature(t *testing.T) {
 		img := renderCatImage(v, 4)
 		if bytes.Equal(baseImg.Pix, img.Pix) {
 			t.Fatalf("variant %d produced identical pixels to base", i)
+		}
+	}
+}
+
+func TestFingerprintPanelSwitchesModesAndChecksGroups(t *testing.T) {
+	for _, selection := range []string{"linux", "pending:p1"} {
+		t.Run(selection, func(t *testing.T) {
+			d := newDemo("devices", "light")
+			d.deviceList.Value = selection
+			fingerprint := d.pending[1].fingerprint
+			if peer := d.deviceByID(selection); peer != nil {
+				fingerprint = peer.fingerprint
+			}
+			features, err := identity.CatFeaturesFromFingerprint(fingerprint)
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt := ui.NewTester(d.view, 1120, 920)
+			group := fingerprint[:4]
+			catName := d.catAccessibilityLabel(features)
+			if cat, ok := tt.AccessByRole(ui.RoleImage, catName); !ok || cat.Offscreen || tt.HasText(group) {
+				t.Fatal("the pairing cat must be visible before the hex grid is opened")
+			}
+			trait := "耳朵 · " + catEarNames[features.Ears]
+			if err := tt.Click(trait); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("核对猫码"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if qr, ok := tt.AccessByRole(ui.RoleImage, "指纹核验二维码"); !ok || qr.Offscreen || !tt.HasText("复制指纹") || tt.HasText(group) {
+				t.Fatal("verification QR view did not render with the copy action")
+			}
+			if err := tt.Click("完整指纹"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click(group); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("已核对 1/8 组") {
+				t.Fatalf("checking %q did not update the progress", group)
+			}
+			if err := tt.Click("像素猫"); err != nil {
+				t.Fatal(err)
+			}
+			if err := tt.Click("完整指纹"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			if !tt.HasText("已核对 1/8 组") {
+				t.Fatal("progress was lost when switching modes")
+			}
+		})
+	}
+}
+
+func TestFingerprintQRDecodesWithCenterCat(t *testing.T) {
+	for _, fp := range []string{
+		"8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
+		"0000 0000 0000 0000 0000 0000 0000 0000",
+		"FFFF FFFF FFFF FFFF FFFF FFFF FFFF FFFF",
+	} {
+		f, err := identity.CatFeaturesFromFingerprint(fp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		img := fingerprintQRImage(fp, f)
+		preview := image.NewNRGBA(image.Rect(0, 0, 164, 164))
+		draw.NearestNeighbor.Scale(preview, preview.Bounds(), img, img.Bounds(), draw.Src, nil)
+		bitmap, err := gozxing.NewBinaryBitmapFromImage(preview)
+		if err != nil {
+			t.Fatal(err)
+		}
+		decoded, err := qrcode.NewQRCodeReader().Decode(bitmap, nil)
+		if err != nil {
+			t.Fatalf("decode displayed QR for %s: %v", fp, err)
+		}
+		if got := identity.VerifyQRPayload(decoded.GetText(), fp); got != identity.VerificationMatch {
+			t.Fatalf("decoded QR does not contain the matching fingerprint: %v", got)
 		}
 	}
 }
@@ -63,6 +148,7 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 
 	// 1. Light: Pending approval in inspector (collapsed — cat only)
 	d := newDemo("devices", "light")
+	d.deviceList.Value = "pending:p1"
 	tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{})
 	tt.Frame()
 	save(tt, "desktop-pending-collapsed")
@@ -81,11 +167,11 @@ func TestCaptureFingerprintCatScreenshots(t *testing.T) {
 	ttWait.Frame()
 	save(ttWait, "desktop-wait-dialog")
 
-	// 4. Dark: Trusted device inspector (cat + 8-group fingerprint)
+	// 4. Dark: Trusted device detail with the default cat view
 	dDark := newDemo("devices", "dark")
 	for _, dev := range dDark.devices {
 		if dev.id != "local" && dev.id != "work" && dev.fingerprint != "" {
-			dDark.selected = dev.id
+			dDark.deviceList.Value = dev.id
 			break
 		}
 	}

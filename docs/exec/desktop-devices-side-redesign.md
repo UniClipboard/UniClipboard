@@ -1,7 +1,7 @@
 # 桌面端「设备管理」Side 重构与像素猫指纹核验执行计划
 
 - 日期：2026-12-04
-- 状态：Planned
+- 状态：Implemented
 - 参考原型：[devices-side-proposal-a-refined.html](../../prototype/devices-side-proposal-a-refined.html)
 - 相关契约：[Native BoardUI component contract](../contracts/boardui-native-contract.md)、[设备与后端关联契约](../contracts/device-contract.md)
 

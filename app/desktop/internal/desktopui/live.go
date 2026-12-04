@@ -834,47 +834,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						})
 						continue
 					}
-					bindings := make([]deviceBinding, 0, len(p.Bindings))
-					for _, b := range p.Bindings {
-						impl := implByID[b.InstanceID]
-						if impl == "" {
-							impl = b.InstanceID
-						}
-						bindings = append(bindings, deviceBinding{
-							id:               b.ID,
-							instanceID:       b.InstanceID,
-							implementationID: impl,
-							state:            b.State,
-							syncEnabled:      b.SyncEnabled,
-							policy:           b.Policy.Normalized(),
-							connection:       string(b.Connection),
-							connectionPath:   b.ConnectionPath,
-							latencyMs:        b.LatencyMs,
-							lastChecked:      formatLastActiveMs(b.LastCheckedMs),
-							revision:         b.Revision,
-							lastActive:       formatLastActiveMs(b.LastActiveMs),
-							lastError:        b.LastError,
-							relayRouteReady:  b.RelayRouteReady,
-						})
-					}
-					var info *engine.DeviceInfo
-					if p.DeviceInfo != nil {
-						norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
-						info = &norm
-					}
-					d.devices = append(d.devices, device{
-						id:           p.ID,
-						name:         p.Name,
-						userName:     p.UserName,
-						reportedName: p.ReportedName,
-						icon:         deviceKindIcon(info),
-						deviceInfo:   info,
-						online:       p.Connected,
-						lastSeen:     formatSeen(p.LastSeen),
-						fingerprint:  p.Fingerprint,
-						revision:     p.Revision,
-						bindings:     bindings,
-					})
+					d.devices = append(d.devices, projectLivePeer(p, implByID))
 				}
 				d.pending = nil
 				l.pending = map[string]api.PendingPeer{}
@@ -929,6 +889,50 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 	}()
 
 }
+func projectLivePeer(p api.PeerStatus, implByID map[string]string) device {
+	bindings := make([]deviceBinding, 0, len(p.Bindings))
+	for _, b := range p.Bindings {
+		impl := implByID[b.InstanceID]
+		if impl == "" {
+			impl = b.InstanceID
+		}
+		bindings = append(bindings, deviceBinding{
+			id:               b.ID,
+			instanceID:       b.InstanceID,
+			implementationID: impl,
+			state:            b.State,
+			syncEnabled:      b.SyncEnabled,
+			policy:           b.Policy.Normalized(),
+			connection:       string(b.Connection),
+			connectionPath:   b.ConnectionPath,
+			latencyMs:        b.LatencyMs,
+			lastChecked:      formatLastActiveMs(b.LastCheckedMs),
+			revision:         b.Revision,
+			lastActive:       formatLastActiveMs(b.LastActiveMs),
+			lastError:        b.LastError,
+			relayRouteReady:  b.RelayRouteReady,
+		})
+	}
+	var info *engine.DeviceInfo
+	if p.DeviceInfo != nil {
+		norm := engine.NormalizeDeviceInfo(*p.DeviceInfo)
+		info = &norm
+	}
+	return device{
+		id:           p.ID,
+		name:         p.Name,
+		userName:     p.UserName,
+		reportedName: p.ReportedName,
+		icon:         deviceKindIcon(info),
+		deviceInfo:   info,
+		online:       p.Connected,
+		lastSeen:     formatSeen(p.LastSeen),
+		fingerprint:  p.Fingerprint,
+		revision:     p.Revision,
+		bindings:     bindings,
+	}
+}
+
 func localDeviceInfo() engine.DeviceInfo {
 	switch runtime.GOOS {
 	case "windows":
@@ -1103,6 +1107,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	if !seen["builtin.tailcat"] {
@@ -1119,6 +1124,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	for _, pl := range l.externalPlugins {
@@ -1139,6 +1145,7 @@ func (d *viewState) projectLiveSyncChannels() {
 			noText:           boolOff(sc.Text),
 			noImages:         boolOff(sc.Images),
 			noFiles:          boolOff(sc.Files),
+			autoFileMaxBytes: int64(sc.AutoFileMaxBytes),
 		})
 	}
 	d.syncChannels = channels

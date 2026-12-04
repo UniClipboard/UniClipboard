@@ -20,7 +20,7 @@ description: 用 Go SDK 编写独立进程的 unic 插件：接口签名、清�
 | 能力 | 接口 | 运行时机 | 能做什么 |
 |---|---|---|---|
 | `processor` | `plugin.Processor` | 复制/收到内容时自动 | 只能标注：标签、过期、持久、同步；**不能改正文** |
-| `action` | `plugin.Actor` | 只在用户触发时 | 读取来源内容（文本/图片/文件），产出一条新的**文本**历史 |
+| `action` | `plugin.Actor` | 只在用户触发时 | 读取来源内容（文本/图片/文件），产出新文本历史或有界宿主意图（`commit_text`、`open_url`、`notify`、`export_file`） |
 | `observer` | `plugin.Observer` | 历史变化事件后 | 只读通知，只含历史 ID |
 | `sync_backend` | `plugin.SyncBackend` | 同步 | 同步后端（含[外部渠道](./external-channels)），接口仍在演进 |
 
@@ -59,14 +59,15 @@ type Spec struct {
 }
 
 type ActionSpec struct {
-	ID          string   // [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
-	Title       string   // 1..64 字节纯文本
-	Accepts     []string // text、image、files 的非空子集
-	Placements  []string // history.item_menu、history.toolbar、quick_panel、cue 的非空子集
-	Effect      string        // commit_text（默认）、open_url 或 notify
+	ID          string         // [a-z][a-z0-9_-]*，≤64 字节，插件内唯一
+	Title       string         // 1..64 字节纯文本
+	Icon        string         // 可选，内置图标名（如 download、image、text 等）
+	Accepts     []string       // text、image、files 的非空子集
+	Placements  []string       // history.item_menu、history.context_menu、history.toolbar、history.actionbar_more、quick_panel、cue 的非空子集
+	Effect      string         // commit_text（默认）、open_url、notify 或 export_file
 	Cue         *ActionCueSpec // 声明 cue 位置时必填
-	PostActions []string      // Effect 允许的后续动作
-	TimeoutMS   int64    // 0 表示 10 秒；最大 300000
+	PostActions []string       // Effect 允许的后续动作（export_file/open_url 可选，仅支持 none 或 notify）
+	TimeoutMS   int64          // 0 表示 10 秒；最大 300000
 }
 
 type Config map[string]any // 只含 JSON 值
@@ -123,12 +124,19 @@ type ProcessContext interface {
 	SetExpire(time.Duration) error // 正的整毫秒
 }
 
+type ExportFileSpec struct {
+	PartIndex     int    // 来源分片索引
+	SuggestedName string // 建议文件名（不含路径分隔符）
+	MIME          string // 内容 MIME 类型
+}
+
 type ActionContext interface {
-	Action() string // 被触发的 ActionSpec.ID
-	OpenURL(string) error   // open_url 的结果
-	SetNotice(string) error // notify 的结果
+	Action() string                // 被触发的 ActionSpec.ID
 	Item() Item
-	SetText(string) error // commit_text 的结果
+	SetText(string) error          // commit_text 的结果
+	OpenURL(string) error          // open_url 的结果
+	SetNotice(string) error        // notify 的结果
+	ExportFile(ExportFileSpec) error // export_file 的结果（由宿主弹保存框流式导出，不建历史）
 }
 
 // Go Action 读取来源字节：对 ActionContext 做类型断言。
@@ -250,7 +258,7 @@ func (*upper) Run(ctx context.Context, ac plugin.ActionContext) error {
 }
 ```
 
-接受图片或文件的 Action 用 `ac.(plugin.ActionSource)` 读取来源字节：遍历 `Parts()`，用 `OpenPart(ctx, i)` 打开并在用完后 `Close`。读取器只在本次调用内有效，调用结束或取消即失效；不会暴露本机文件路径。结果仍然只能是文本（例如文叔叔插件返回下载链接）。
+接受图片或文件的 Action 用 `ac.(plugin.ActionSource)` 读取来源字节：遍历 `Parts()`，用 `OpenPart(ctx, i)` 打开并在用完后 `Close`。读取器只在本次调用内有效，调用结束或取消即失效；不会暴露本机文件路径。结果按声明的 `Effect` 决定：`commit_text` 返回新文本历史（例如文叔叔插件返回下载链接），`open_url` 返回打开网址意图，`notify` 返回单行状态提示，`export_file` 返回由宿主弹保存框并流式写出的导出意图（不创建新历史）。
 
 ## 清单 spec.toml
 
@@ -490,6 +498,6 @@ stderr 会被丢弃、错误文本不跨进程，所以排查问题主要依靠�
 | 插件已启用但未运行 | 未重启 `unicd`；或必填设置缺失（列表显示需要设置） |
 | 能力被拒绝 | 声明的能力与实现的接口不一致；声明了 Actions 却没有 `action` 能力 |
 | 处理总是超时 | 回调没有检查 `ctx`，或做了网络请求；处理器默认只有 200ms |
-| Action 失败 | 未调用或多次调用 `SetText`；超过 `TimeoutMS` |
+| Action 失败 | 未调用、调错或多次调用对应 `Effect` 的结果方法（`SetText` / `OpenURL` / `SetNotice` / `ExportFile`）；超过 `TimeoutMS` |
 | 插件反复变为不可用 | 60 秒内崩溃超过 3 次；修复后需手动重启插件或服务 |
 | 同一 ID 无法安装 | 已从其他仓库安装了相同 ID；不会静默替换，先卸载 |

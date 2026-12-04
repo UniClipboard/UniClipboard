@@ -85,11 +85,11 @@ func scenarioToolbarAlignment(t *testing.T) {
 							tt.Advance(350 * time.Millisecond)
 						}
 						proof.Capture(t, tt)
-						pin, ok := tt.AccessByRole(ui.RoleButton, "切换收藏")
+						layoutGrp, ok := tt.AccessByRole(ui.RoleGroup, "显示方式")
 						if !ok {
-							t.Fatal("pin missing")
+							t.Fatal("layout switcher missing")
 						}
-						results[name] = map[string]ui.Rect{"pin": pin.Bounds}
+						results[name] = map[string]ui.Rect{"layout": layoutGrp.Bounds}
 						bar, ok := tt.AccessByRole(ui.RoleToolbar, "工具栏")
 						if !ok {
 							t.Fatal("toolbar missing")
@@ -105,7 +105,6 @@ func scenarioToolbarAlignment(t *testing.T) {
 								name string
 							}{
 								{ui.RoleGroup, "显示方式"}, {ui.RoleSearch, ""},
-								{ui.RoleMenuButton, "发送到设备"}, {ui.RoleMenuButton, "更多操作"},
 							} {
 								info, ok := tt.AccessByRole(target.role, target.name)
 								if !ok {
@@ -153,23 +152,13 @@ func scenarioToolbarAlignment(t *testing.T) {
 							t.Errorf("toolbar height=%v, want 52", bar.Bounds.H)
 						}
 						for _, a := range tt.AccessAll() {
-							if a.Name != "切换收藏" && a.Name != "发送到设备" && a.Name != "更多操作" && a.Name != "显示方式" && a.Role != ui.RoleSearch {
+							if a.Name != "显示方式" && a.Role != ui.RoleSearch {
 								continue
 							}
 							results[name][string(a.Role)+":"+a.Name] = a.Bounds
 							b := a.Bounds
 							if b.X < bar.Bounds.X || b.X+b.W > bar.Bounds.X+bar.Bounds.W+.1 || b.Y < bar.Bounds.Y+8 || b.Y+b.H > bar.Bounds.Y+bar.Bounds.H-8+.1 {
 								t.Errorf("%s outside toolbar insets: control=%+v toolbar=%+v", a.Name, b, bar.Bounds)
-							}
-						}
-						for _, label := range []string{"发送到设备", "更多操作"} {
-							a, ok := tt.AccessByRole(ui.RoleMenuButton, label)
-							if !ok {
-								t.Fatalf("trigger missing: %s", label)
-							}
-							results[name][label] = a.Bounds
-							if math.Abs(float64(a.Bounds.Y+a.Bounds.H/2-pin.Bounds.Y-pin.Bounds.H/2)) > .1 {
-								t.Errorf("%s is not centered with pin: menu=%+v pin=%+v", label, a.Bounds, pin.Bounds)
 							}
 						}
 					})

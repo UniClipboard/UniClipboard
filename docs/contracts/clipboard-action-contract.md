@@ -16,20 +16,23 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 
 - 全限定键 `Key = pluginID + "/" + actionID`，实例内唯一；ID 为 `[a-z][a-z0-9_-]*`、最多 64 字节；Title 为纯 UTF-8、1..64 字节，不含控制字符。
 - `Accepts` is a non-empty unique subset of `{text, image, files}` for Go Actions. Input type must match the selected history item. Results remain text. Lua input remains text-only.
-- `Placements` (`placements` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{history.item_menu, history.toolbar, quick_panel, cue}`. Omitting `placements` or declaring unknown or duplicate values is rejected as `invalid_config`. Semantic placements are shared across platforms and mapped by each host to its native entry point:
-  - `history.item_menu`: history item context menu (Desktop list/grid right-click "动作" submenu; Mobile card long-press context menu).
-  - `history.toolbar`: history toolbar / detail action bar (Desktop History toolbar "动作" menu; Mobile history detail action bar).
+- `Placements` (`placements` in manifests, Lua and RPC) is a **required**, non-empty unique subset of `{history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue}`. Omitting `placements` or declaring unknown or duplicate values is rejected as `invalid_config`. Semantic placements are shared across platforms and mapped by each host to its native entry point:
+  - `history.item_menu`: history item context menu "动作" submenu (Desktop list/grid right-click "动作" submenu; Mobile card long-press context menu).
+  - `history.context_menu`: history item top-level context menu (Desktop list/grid right-click menu directly alongside Copy/Pin/Send).
+  - `history.toolbar`: legacy history toolbar / detail action bar (mapped to Desktop ActionDock `...` more menu; Mobile history detail action bar).
+  - `history.actionbar_more`: detail action bar `...` more menu (Desktop floating ActionDock `...` menu; deduplicated with `history.toolbar` if both are declared).
   - `quick_panel`: quick panel action list (Desktop Quick Panel; ignored on hosts without one).
   - `cue`: ephemeral time-bounded floating prompt (Desktop Cue; ignored on hosts without one). Declaring `cue` requires a valid `Cue` (`cue`) block; declaring `Cue` without `cue` in `Placements` is rejected as `invalid_config`.
   Hosts render only the placements they support and ignore unsupported ones. CLI lists and executes all enabled Actions regardless of UI placement.
-- Optional `Icon` (`icon` in manifests, Lua and RPC) names a recognized bundled glyph (same vocabulary as [plugin display icons](plugin-contract.md#display-icon)); hosts fall back to the plugin's icon or a default glyph. Unknown or malformed icon names are rejected as `invalid_config`.
+- Optional `Icon` (`icon` in manifests, Lua and RPC) names a recognized bundled glyph (same vocabulary as [plugin display icons](plugin-contract.md#display-icon), including `download`); hosts fall back to the plugin's icon or a default glyph. Unknown or malformed icon names are rejected as `invalid_config`.
 - Optional `Effect` (`effect` in manifests, Lua and RPC) selects the bounded result kind:
   - `commit_text` (default when omitted): the plugin calls `SetText(string)` once to commit a new `origin=action` history item.
   - `open_url`: the plugin calls `OpenURL(string)` once (`ctx:open_url(s)` in Lua) to return a validated URL intent without creating a new history item. Engine validates non-empty valid UTF-8, length ≤ 8 KiB, no ASCII control characters or whitespace, and strict `http://`, `https://`, or `mailto:` scheme. Calling the wrong method for `Effect`, calling neither, or calling more than once fails with `invalid_argument`.
   - `notify`: the plugin calls `SetNotice(string)` once (`ctx:set_notice(s)` in Lua) to return a single-line valid UTF-8 status notice (≤ 256 bytes, no control characters) without creating a new history item.
+  - `export_file` (Go plugins): the plugin calls `ExportFile(ExportFileSpec)` once to return a validated host-owned file export intent `{PartIndex, SuggestedName, MIME}` for one source history part without creating a new history item or writing to arbitrary host paths. Engine validates `0 ≤ PartIndex < len(parts)`, safe single UTF-8 filename (≤ 255 bytes, no path separators or control characters), and valid MIME type. The host presents a native save dialog and streams the part bytes from history storage to the user-selected destination.
 - `PostActions` (`post_actions` in manifests, Lua and RPC):
   - When `Effect` is `commit_text` (or omitted): **required**, non-empty unique subset of `{copy, notify, present, select, none}` (`none` exclusive).
-  - When `Effect` is `open_url`: optional (omitted defaults to `["none"]`) and may contain only `none` or `notify` (`none` exclusive); `copy`, `present`, and `select` require a newly committed history item and are rejected as `invalid_config`.
+  - When `Effect` is `open_url` or `export_file`: optional (omitted defaults to `["none"]`) and may contain only `none` or `notify` (`none` exclusive); `copy`, `present`, and `select` require a newly committed history item and are rejected as `invalid_config`.
   - When `Effect` is `notify`: optional (omitted defaults to `["none"]`) and may contain only `none`.
   Bounded host follow-up values:
   - `copy`: automatically apply the new history item to the system clipboard (Desktop passes `Apply: true`; CLI keeps explicit `--apply` control).

@@ -206,6 +206,9 @@ func (f *fakeAction) SetNotice(msg string) error {
 	f.notice, f.noticeSet = msg, f.noticeSet+1
 	return nil
 }
+func (f *fakeAction) ExportFile(spec plugin.ExportFileSpec) error {
+	return nil
+}
 
 type fakeHost struct {
 	mu   sync.Mutex

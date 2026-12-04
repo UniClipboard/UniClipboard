@@ -22,7 +22,9 @@ screenshot narrow-search
 ui-set comboBox 搜索历史 ''
 system-key Escape
 system-key Escape
-ui-click menuButton 更多操作
+ui-click button 搜索历史
+ui-click button 筛选条件
 screenshot native-command-menu
+system-key Escape
 system-key Escape
 history-count 1

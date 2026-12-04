@@ -225,6 +225,8 @@ type viewState struct {
 	openURL                                                                 func(string) error
 	copyText                                                                func(string) error
 	openQuickPanel                                                          func()
+	saveExportFile                                                          func(title, defaultName, mime string) (string, error)
+	revealFile                                                              func(string) error
 	announcement                                                            announcementState
 	lightweightClose                                                        lightweightCloseState
 	quick                                                                   *quickPanelState

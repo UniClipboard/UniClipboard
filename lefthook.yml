@@ -12,6 +12,8 @@ pre-commit:
       glob: "*.go"
       exclude: "^internal/luavm/"
       run: bash tools/hooks/pre-commit-lint.sh
+    desktop-i18n:
+      run: bash tools/hooks/pre-commit-i18n.sh
 
 commit-msg:
   commands:

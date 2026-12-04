@@ -57,9 +57,10 @@ lefthook install
 
 The hooks run in Bash and require the Go toolchain:
 
-- `pre-commit` runs two checks in parallel on staged Go files (excluding `internal/luavm/`):
+- `pre-commit` runs these checks in parallel:
   - `gofmt` verifies staged formatting. Format the listed files and stage the changes before committing again.
   - `golangci-lint-strict` runs the pinned `golangci-lint` with [.golangci-strict.yml](.golangci-strict.yml) and `--new-from-rev=HEAD` on the staged packages so new and modified code follows Go best practices immediately.
+  - `desktop-i18n` checks staged Desktop UI sources and the translation catalogue for missing keys, missing translations, and changed format arguments. Run `go run ./tools/i18ncheck` to check the working tree. The Go format and lint checks exclude `internal/luavm/`.
 - `commit-msg` rejects subjects that do not follow the Conventional Commits format below.
 - `pre-push` runs `go run ./tools/docscheck`, full-repo `golangci-lint run ./...`, and `golangci-lint fmt --diff` in a detached worktree snapshot for each distinct branch tip being pushed. It caches the pinned linter binary under the shared Git directory when needed and skips tag updates and branch deletions.
 

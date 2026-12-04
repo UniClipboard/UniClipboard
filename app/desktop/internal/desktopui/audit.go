@@ -33,7 +33,7 @@ type auditWorkspaceState struct {
 	detail                 *engine.AuditTraceDetail
 	detailLoadedID         string
 	detailHistoryAvailable bool
-	detailError            string
+	detailFailed           bool
 	detailCache            map[string]cachedAuditDetail
 	detailCacheOrder       []string
 	detailLoadingID        string
@@ -45,7 +45,7 @@ type auditWorkspaceState struct {
 	detailLoading          bool
 	loaded                 bool
 	dirty                  bool
-	errMsg                 string
+	listFailed             bool
 	lastQueryKey           string
 	showStructured         bool
 	detailOpen             bool
@@ -207,11 +207,10 @@ func (l *liveState) loadAudit(d *viewState, force bool, cursor string) {
 				return
 			}
 			d.audit.loaded = true
+			d.audit.listFailed = err != nil
 			if err != nil {
-				d.audit.errMsg = err.Error()
 				return
 			}
-			d.audit.errMsg = ""
 			d.audit.availability = res.Availability
 			d.audit.nextCursor = res.NextCursor
 			if appendPage {
@@ -292,10 +291,10 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 			if err != nil {
 				d.audit.detail = nil
 				d.audit.detailLoadedID = ""
-				d.audit.detailError = d.tr("追踪详情不可用。")
+				d.audit.detailFailed = true
 				return
 			}
-			d.audit.detailError = ""
+			d.audit.detailFailed = false
 			d.audit.detail = &detail
 			d.audit.detailLoadedID = traceID
 			d.audit.detailHistoryAvailable = histAvail
@@ -310,7 +309,7 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
 	if d.live != nil {
 		d.live.loadAudit(d, false, "")
-		if d.audit.detailError == "" {
+		if !d.audit.detailFailed {
 			d.live.loadAuditDetail(d, d.audit.selectedID, false)
 		}
 	}
@@ -637,8 +636,8 @@ func (d *viewState) renderAuditSidebarFooter(c *ui.Context, k desktopkit.Kit, pa
 
 func (d *viewState) renderAuditAvailabilityBanner(c *ui.Context, k desktopkit.Kit) {
 	av := d.audit.availability
-	if d.audit.errMsg != "" {
-		d.renderAuditBannerBox(c.Key("err"), k, desktopkit.StatusCritical, d.tr("无法读取本地审计日志：")+d.audit.errMsg)
+	if d.audit.listFailed {
+		d.renderAuditBannerBox(c.Key("err"), k, desktopkit.StatusCritical, d.tr("无法读取本地审计日志。请重试。"))
 		return
 	}
 	if av.Status == "unavailable" && d.audit.loaded {
@@ -760,7 +759,7 @@ func (d *viewState) selectAuditTrace(traceID string) {
 		return
 	}
 	d.audit.selectedID = traceID
-	d.audit.detailError = ""
+	d.audit.detailFailed = false
 	if traceID == "" {
 		d.audit.detail = nil
 		d.audit.detailLoadedID = ""
@@ -788,7 +787,7 @@ func (d *viewState) selectAuditTrace(traceID string) {
 func (d *viewState) renderAuditInspectorPane(c *ui.Context, k desktopkit.Kit, pal auditPalette, singlePane bool, inspectorW float32) {
 	stage := ui.Column(c.Key("detail-stage")).Grow(1).MinWidth(0).MinHeight(0).Background(pal.workspaceBg).Clip()
 	activeKey := ""
-	if d.audit.selectedID != "" && d.audit.detailError == "" && d.audit.detail != nil {
+	if d.audit.selectedID != "" && !d.audit.detailFailed && d.audit.detail != nil {
 		activeKey = d.audit.detail.Trace.TraceID
 	}
 	switchP := desktopkit.DetailSwitchProgress(stage, "audit-detail", activeKey, c.Preferences().ReduceMotion)
@@ -802,7 +801,7 @@ func (d *viewState) renderAuditInspectorPane(c *ui.Context, k desktopkit.Kit, pa
 	scrollKey := "detail-empty"
 	if activeKey != "" {
 		scrollKey = "detail-" + activeKey
-	} else if d.audit.detailError != "" {
+	} else if d.audit.detailFailed {
 		scrollKey = "detail-error"
 	}
 	stage.Children(func() {

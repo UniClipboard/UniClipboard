@@ -271,9 +271,9 @@ func (d *viewState) renderAuditInspector(c *ui.Context, k desktopkit.Kit, pal au
 		})
 		return
 	}
-	if d.audit.detailError != "" {
+	if d.audit.detailFailed {
 		ui.Column(c.Key("loading")).Padding(48, 24).Gap(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c.Key("t"), d.audit.detailError).TextColor(k.Color("text-secondary")).FontSize(13)
+			ui.Text(c.Key("t"), d.tr("追踪详情不可用。")).TextColor(k.Color("text-secondary")).FontSize(13)
 		})
 		return
 	}
@@ -864,10 +864,10 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 				d.renderAuditRoutePill(c.Key("p2p"), k, pal, "P2P", d.auditRouteOutcomeLabel(tg.P2POutcome), routeOutcomeTone(tg.P2POutcome))
 			}
 			if tg.RelayOutcome != "" {
-				d.renderAuditRoutePill(c.Key("relay"), k, pal, "Relay", d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
+				d.renderAuditRoutePill(c.Key("relay"), k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
 			}
 			if tg.ReasonCode != "" {
-				d.renderAuditRoutePill(c.Key("reason"), k, pal, "Policy", d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
+				d.renderAuditRoutePill(c.Key("reason"), k, pal, d.tr("策略"), d.auditReasonLabel(tg.ReasonCode), desktopkit.StatusWarning)
 			}
 			if tg.P2POutcome == "" && tg.RelayOutcome == "" && tg.ReasonCode == "" {
 				d.renderAuditRoutePill(c.Key("st"), k, pal, auditTargetPhaseTag(tg), d.auditReceiptLabel(tg.ReceiptStage, tg.Status), receiptTone(tg.ReceiptStage, tg.Status))

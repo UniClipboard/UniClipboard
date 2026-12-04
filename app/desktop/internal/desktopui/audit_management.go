@@ -129,7 +129,7 @@ func (d *viewState) renderAuditManagementDialogs(c *ui.Context, k desktopkit.Kit
 		KeepOpenOnConfirm: true,
 		ConfirmDisabled:   m.retention == strconv.Itoa(d.audit.availability.RetentionDays),
 		BusyLabel:         retentionBusy,
-		Error:             m.writeError,
+		Error:             d.tr(m.writeError),
 	}, func() {
 		k.Select(c.Key("days"), desktopkit.SelectProps{Label: d.tr("审计日志保留期"), Value: &m.retention, Disabled: retentionBusy != "", Items: []desktopkit.SelectItem{
 			{Value: "7", Label: d.tr("7 天")},
@@ -148,7 +148,7 @@ func (d *viewState) renderAuditManagementDialogs(c *ui.Context, k desktopkit.Kit
 		Destructive:       true,
 		KeepOpenOnConfirm: true,
 		BusyLabel:         clearBusy,
-		Error:             m.writeError,
+		Error:             d.tr(m.writeError),
 	}, nil); r.Confirmed {
 		d.clearAudit()
 	}
@@ -245,7 +245,7 @@ func (d *viewState) runAuditWrite(work func(context.Context) (func(), error), fa
 		apply, err := work(ctx)
 		return func() {
 			if err != nil {
-				m.writeError = d.tr(failure)
+				m.writeError = failure
 			} else {
 				apply()
 			}
@@ -253,7 +253,7 @@ func (d *viewState) runAuditWrite(work func(context.Context) (func(), error), fa
 		}
 	}) {
 		m.writeSince = time.Time{}
-		m.writeError = d.tr(failure)
+		m.writeError = failure
 		return
 	}
 	l.scheduleWake(d)

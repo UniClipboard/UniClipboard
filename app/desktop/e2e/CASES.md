@@ -583,8 +583,8 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
 ui-wait button 设备
 ui-click button 设备
-ui-wait button 邀请设备
-ui-click button 邀请设备
+ui-wait button 添加设备
+ui-click button 添加设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据
@@ -908,7 +908,7 @@ Peer device information presentation
 
 Steps: Drive the production Desktop binding against isolated real unicd services (including real pairing) and a controlled synthetic /v1 unix-socket service, plus render the independent demo preview across wide and narrow layouts in light and dark themes.
 
-Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, OS chips, and specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
+Expected: Local uses a domain-separated DeviceID avatar with a computer badge and host OS; paired devices render category badges, sidebar OS labels, and detail specs from DeviceInfo; omitted/unknown falls back to unknown labels; pending requests with the same five original traits render eight distinct grayscale coats with visible and accessible names and show the complete fingerprint on demand; pending and external channels omit category badges and OS; live peers events update device_info in place.
 
 Forbidden: Native window launch, name-based device icon guessing, category badges or OS on pending approvals or external channels, or demo fixtures linked into production.
 

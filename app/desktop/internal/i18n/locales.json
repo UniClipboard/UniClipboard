@@ -11417,6 +11417,198 @@
     "pt-BR": "Sugere redigir um e-mail no cliente padrão ao receber endereços de e-mail.",
     "ru": "Предлагать создать письмо в почтовом клиенте по умолчанию для полученных адресов."
   },
+  "检测于 %s": {
+    "en": "Checked %s",
+    "ja": "%sに確認",
+    "pt-BR": "Verificado %s",
+    "ru": "Проверка: %s"
+  },
+  "无额外上限": {
+    "en": "No additional limit",
+    "ja": "追加の上限なし",
+    "pt-BR": "Sem limite adicional",
+    "ru": "Без дополнительного ограничения"
+  },
+  "渠道自动文件上限：%s": {
+    "en": "Channel limit for automatic file sync: %s",
+    "ja": "チャネルのファイル自動同期上限：%s",
+    "pt-BR": "Limite do canal para sincronização automática de arquivos: %s",
+    "ru": "Лимит канала для автосинхронизации файлов: %s"
+  },
+  "查看所有请求": {
+    "en": "View all requests",
+    "ja": "すべてのリクエストを表示",
+    "pt-BR": "Ver todas as solicitações",
+    "ru": "Все запросы"
+  },
+  "暂无待批准请求": {
+    "en": "No pending requests",
+    "ja": "承認待ちのリクエストはありません",
+    "pt-BR": "Nenhuma solicitação pendente",
+    "ru": "Нет запросов на одобрение"
+  },
+  "批准前，请扫描猫码或核对完整指纹，确认两端完全一致。": {
+    "en": "Before accepting, scan the verification QR or compare the complete fingerprint on both devices.",
+    "ja": "承認する前に、確認用QRコードを読み取るか、両方のデバイスでフィンガープリント全体を照合してください。",
+    "pt-BR": "Antes de aceitar, escaneie o QR de verificação ou compare a impressão digital completa nos dois dispositivos.",
+    "ru": "Перед одобрением отсканируйте QR-код проверки или сравните полный отпечаток на обоих устройствах."
+  },
+  "发起连接": {
+    "en": "Connect",
+    "ja": "接続する",
+    "pt-BR": "Conectar",
+    "ru": "Подключиться"
+  },
+  "%d 个渠道运行中": {
+    "en": "Active channels: %d",
+    "ja": "稼働中のチャネル：%d",
+    "pt-BR": "Canais ativos: %d",
+    "ru": "Активных каналов: %d"
+  },
+  "候选": {
+    "en": "Suggested",
+    "ja": "候補",
+    "pt-BR": "Sugerido",
+    "ru": "Предложено"
+  },
+  "同步渠道运行状态": {
+    "en": "Sync channel status",
+    "ja": "同期チャネルの状態",
+    "pt-BR": "Status dos canais de sincronização",
+    "ru": "Состояние каналов синхронизации"
+  },
+  "同步渠道管理": {
+    "en": "Manage sync channels",
+    "ja": "同期チャネルの管理",
+    "pt-BR": "Gerenciar canais de sincronização",
+    "ru": "Управление каналами синхронизации"
+  },
+  "关联设备：%s": {
+    "en": "Linked devices: %s",
+    "ja": "関連付けられたデバイス：%s",
+    "pt-BR": "Dispositivos vinculados: %s",
+    "ru": "Связанные устройства: %s"
+  },
+  "外部渠道：%s": {
+    "en": "External channels: %s",
+    "ja": "外部チャネル：%s",
+    "pt-BR": "Canais externos: %s",
+    "ru": "Внешние каналы: %s"
+  },
+  "指纹核验二维码": {
+    "en": "Fingerprint verification QR code",
+    "ja": "フィンガープリント確認用QRコード",
+    "pt-BR": "Código QR de verificação da impressão digital",
+    "ru": "QR-код проверки отпечатка"
+  },
+  "用另一台设备扫描猫码以核对完整指纹。": {
+    "en": "Scan this QR code with the other device to compare the complete fingerprint.",
+    "ja": "もう一方のデバイスでこのQRコードを読み取り、フィンガープリント全体を照合してください。",
+    "pt-BR": "Escaneie este código QR com o outro dispositivo para comparar a impressão digital completa.",
+    "ru": "Отсканируйте QR-код другим устройством, чтобы сравнить полный отпечаток."
+  },
+  "已核对 %d/8 组": {
+    "en": "Groups checked: %d/8",
+    "ja": "照合済み：%d/8 グループ",
+    "pt-BR": "Grupos conferidos: %d/8",
+    "ru": "Проверено групп: %d/8"
+  },
+  "复制指纹": {
+    "en": "Copy fingerprint",
+    "ja": "フィンガープリントをコピー",
+    "pt-BR": "Copiar impressão digital",
+    "ru": "Скопировать отпечаток"
+  },
+  "像素猫": {
+    "en": "Pixel cat",
+    "ja": "ピクセル猫",
+    "pt-BR": "Gato pixelado",
+    "ru": "Пиксельный кот"
+  },
+  "核对猫码": {
+    "en": "Verification QR",
+    "ja": "確認用QRコード",
+    "pt-BR": "QR de verificação",
+    "ru": "QR-код проверки"
+  },
+  "耳朵": {
+    "en": "Ears",
+    "ja": "耳",
+    "pt-BR": "Orelhas",
+    "ru": "Уши"
+  },
+  "眼睛": {
+    "en": "Eyes",
+    "ja": "目",
+    "pt-BR": "Olhos",
+    "ru": "Глаза"
+  },
+  "嘴巴": {
+    "en": "Mouth",
+    "ja": "口",
+    "pt-BR": "Boca",
+    "ru": "Рот"
+  },
+  "尾巴": {
+    "en": "Tail",
+    "ja": "しっぽ",
+    "pt-BR": "Cauda",
+    "ru": "Хвост"
+  },
+  "配饰": {
+    "en": "Accessory",
+    "ja": "アクセサリー",
+    "pt-BR": "Acessório",
+    "ru": "Аксессуар"
+  },
+  "使用另一台设备扫描此核对猫码": {
+    "en": "Scan this verification QR code with the other device",
+    "ja": "もう一方のデバイスでこの確認用QRコードを読み取る",
+    "pt-BR": "Escaneie este código QR de verificação com o outro dispositivo",
+    "ru": "Отсканируйте этот QR-код проверки на другом устройстве"
+  },
+  "返回像素猫": {
+    "en": "Back to pixel cat",
+    "ja": "ピクセル猫に戻る",
+    "pt-BR": "Voltar ao gato em pixels",
+    "ru": "Назад к пиксельному коту"
+  },
+  "6 项指纹特征": {
+    "en": "6 fingerprint traits",
+    "ja": "フィンガープリントの特徴6項目",
+    "pt-BR": "6 características da impressão digital",
+    "ru": "6 признаков отпечатка"
+  },
+  "悬停上方特征标签可在小猫身上高亮对应部位；完整 128 位核验请切换「核对猫码」或「完整指纹」。": {
+    "en": "Hover over a trait to highlight it on the cat. Use Verification QR or Full fingerprint to compare all 128 bits.",
+    "ja": "特徴のラベルにカーソルを合わせると、猫の該当箇所が強調表示されます。128ビットすべてを照合するには、確認用QRまたは完全なフィンガープリントを選択してください。",
+    "pt-BR": "Passe o ponteiro sobre uma característica para destacá-la no gato. Use o QR de verificação ou a impressão digital completa para comparar os 128 bits.",
+    "ru": "Наведите указатель на признак, чтобы выделить его на коте. Чтобы сравнить все 128 бит, выберите QR-код проверки или полный отпечаток."
+  },
+  "单路径开关控制是否暂停该路径；策略仅控制本机自动同步与接收，手动发送不受限制。": {
+    "en": "Use a path's switch to pause or resume it. The policy controls automatic sync and incoming transfers on this device. You can still send items manually.",
+    "ja": "経路ごとのスイッチで一時停止と再開を切り替えます。ポリシーはこのデバイスの自動同期と受信に適用されます。手動送信は引き続き使えます。",
+    "pt-BR": "Use o controle de cada rota para pausá-la ou retomá-la. A política controla a sincronização automática e o recebimento neste dispositivo. Você ainda pode enviar itens manualmente.",
+    "ru": "Переключатель маршрута приостанавливает или возобновляет его работу. Политика управляет автоматической синхронизацией и приёмом на этом устройстве. Отправка вручную по-прежнему доступна."
+  },
+  "由双方公钥共同派生，两端应完全一致": {
+    "en": "Derived from both public keys. It must match on both devices.",
+    "ja": "両方の公開鍵から生成されます。両方のデバイスで完全に一致する必要があります。",
+    "pt-BR": "Derivada das duas chaves públicas. Deve ser idêntica nos dois dispositivos.",
+    "ru": "Создаётся из открытых ключей обоих устройств. Отпечаток должен совпадать на обоих устройствах."
+  },
+  "来源插件": {
+    "en": "Source plugin",
+    "ja": "提供元プラグイン",
+    "pt-BR": "Plugin de origem",
+    "ru": "Плагин-источник"
+  },
+  "同步路径": {
+    "en": "Sync path",
+    "ja": "同期経路",
+    "pt-BR": "Rota de sincronização",
+    "ru": "Маршрут синхронизации"
+  },
   "导出": {
     "en": "Export",
     "ja": "エクスポート",

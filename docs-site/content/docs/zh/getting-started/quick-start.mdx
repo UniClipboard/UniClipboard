@@ -26,12 +26,12 @@ UniClipboard（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、
   <Tab value="电脑 ↔ 电脑（Windows / Linux / macOS）">
     在第二台电脑的桌面端点击 **设备管理 → 添加设备 → 输入配对码**，填入 6 位数字。
 
-    ![在桌面端生成 6 位配对码与二维码，并在配对后核对像素猫指纹批准](/images/docs/getting-started/pairing-code-and-approve.png)
+    如果审批界面已关闭，请在两台电脑的设备侧栏打开「待批准请求」。选择「完整指纹」，逐组比对两台电脑上的 8 组字符。全部一致后，在两台电脑上分别点击「接受」。
   </Tab>
   <Tab value="电脑 ↔ 手机（iOS / Android）">
     在 iPhone 或 Android 手机上打开 **设备 → 添加设备**，直接**扫描桌面端屏幕上的二维码**，或手动输入 6 位配对码。
 
-    找到对方后，手机端会弹出**核对配对指纹**页面，展示一只唯一的像素猫头像：
+    找到对方后，手机端打开「核对配对指纹」页面，并显示像素猫：
 
     <div className="my-4 flex justify-center">
       <img
@@ -59,7 +59,7 @@ UniClipboard（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、
 </Tabs>
 
 <Callout type="warn">
-配对码只用于发现彼此，**两台设备都必须手动核对像素猫或 8 组十六进制指纹并点击「接受 / 批准并允许同步」**，才会真正建立信任并开始同步。
+配对码用于发现设备。请核对完整指纹，再在两台设备上分别批准。像素猫可帮助发现差异。两台设备都批准后才会开始同步。
 </Callout>
 </Step>
 

@@ -56,6 +56,7 @@ func NewPreview(data preview.Desktop) *Desktop {
 			id: ch.ID, implementationID: ch.ImplementationID, transportKind: ch.TransportKind,
 			state: ch.State, pairing: ch.Pairing, externalChannels: ch.ExternalChannels,
 			restart: ch.Restart, policy: ch.Policy,
+			noText: ch.NoText, noImages: ch.NoImages, noFiles: ch.NoFiles, autoFileMaxBytes: ch.AutoFileMaxBytes,
 		})
 	}
 	for _, ch := range d.syncChannels {
@@ -83,6 +84,7 @@ func NewPreview(data preview.Desktop) *Desktop {
 			item.bindings = append(item.bindings, deviceBinding{
 				id: b.ID, instanceID: b.InstanceID, implementationID: b.ImplementationID,
 				state: b.State, syncEnabled: b.SyncEnabled, connection: b.Connection,
+				connectionPath: b.ConnectionPath, latencyMs: b.LatencyMs, lastChecked: b.LastChecked,
 				lastActive: b.LastActive, lastError: b.LastError,
 			})
 		}

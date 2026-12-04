@@ -247,6 +247,19 @@ func (s *session) startPath(epoch uint64) string {
 	return o.path
 }
 
+func (s *session) transferPath(epoch uint64) string {
+	s.b.mu.Lock()
+	defer s.b.mu.Unlock()
+	o := s.observation
+	if epoch != 0 && o.epoch == epoch && !o.sampled.IsZero() && time.Since(o.sampled) <= 10*time.Second && syncdiag.KnownPath(o.path) {
+		return o.path
+	}
+	if syncdiag.KnownPath(s.link.path) {
+		return s.link.path
+	}
+	return "unknown"
+}
+
 // endObservation is called once by serve after the connection's close claim.
 func (b *Backend) endObservation(s *session) {
 	currentEpoch := b.epoch()

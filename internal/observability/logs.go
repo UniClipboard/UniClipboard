@@ -277,6 +277,52 @@ func (c *Controller) LogSyncConnection(r syncdiag.Record) {
 	}
 }
 
+// LogSyncTransfer accepts only finite, local P2P transfer diagnostics. It
+// bypasses the remote log bridge and respects the local debug override.
+func (c *Controller) LogSyncTransfer(r syncdiag.Record) {
+	if !r.ValidTransferLog() {
+		return
+	}
+	c.mu.Lock()
+	expired := c.expireLevelsLocked()
+	defer func() {
+		if expired {
+			c.changed()
+		}
+	}()
+	defer c.mu.Unlock()
+	if c.closed || c.levelLocked(0).Effective != "debug" {
+		return
+	}
+	obj := map[string]any{
+		"time":              time.Now().UTC().Format(time.RFC3339Nano),
+		"level":             "DEBUG",
+		"msg":               "sync.transfer",
+		"direction":         r.Direction,
+		"content_kind":      r.ContentKind,
+		"result":            r.Result,
+		"path":              r.Path,
+		"declared_bytes":    r.Declared,
+		"transferred_bytes": r.Bytes,
+		"total_ms":          r.Duration.Milliseconds(),
+		"body_ms":           r.BodyDuration.Milliseconds(),
+	}
+	if r.Direction == "outgoing" {
+		obj["write_slot_ms"] = r.WriteSlotWait.Milliseconds()
+		obj["ack_ms"] = r.AckWait.Milliseconds()
+	}
+	if r.ReceiptStage != "" {
+		obj["receipt_stage"] = r.ReceiptStage
+	}
+	if r.Reason != "" {
+		obj["reason"] = r.Reason
+	}
+	encoded, err := json.Marshal(obj)
+	if err == nil {
+		c.enqueueLocalLogLocked(append(encoded, '\n'))
+	}
+}
+
 func (c *Controller) enqueueLocalLogLocked(encoded []byte) {
 	if len(encoded) > 8192 {
 		c.states[0].Dropped++

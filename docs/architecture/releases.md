@@ -295,8 +295,9 @@ It copies accepted CLI/service files unchanged. It rejects moving source, change
 `--development` permits a dirty construction candidate and records that state; it does not establish a release or a separate installation identity.
 Use isolated homes for all construction candidates. Version-`dev` executables use the separate development identity and default data directory.
 
-Windows packaging links `unic`, `unicd`, and `unic-desktop` with `-s -w` on amd64 and arm64.
-These flags omit the COFF symbol table and DWARF data from the distributed executables.
+Versioned CLI candidates and Desktop stages link `unic`, `unicd`, and `unic-desktop` with `-s -w` on Linux, macOS, and Windows.
+The linker omits symbol and DWARF debug data before packaging hashes or signs the executables.
+Desktop copies the CLI and service executables byte for byte from its locked CLI candidate, so their size follows that candidate.
 
 Desktop packaging uses the platform assets in `app/desktop/internal/appicons`. macOS declares the multi-resolution ICNS through `CFBundleIconFile`. Windows executables embed the multi-resolution ICO and PE `VERSIONINFO` metadata (`Unic` description/product name and numeric version from `release/products.toml`) through architecture-specific `.syso` resources, and the NSIS installer uses the same ICO. Linux native packages and the source AUR recipe install scalable SVG and 48- and 512-pixel PNG icons under the hicolor theme. AppImage carries the 512-pixel PNG at its root. The stage manifest digests each staged icon. See the [asset guide](../../app/desktop/internal/appicons/README.md) for regeneration.
 

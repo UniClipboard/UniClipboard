@@ -25,8 +25,7 @@ object AndroidSplashController {
   private var timeoutRunnable: Runnable? = null
 
   fun install(activity: Activity) {
-    UnicStartup.firstActivity(activity)
-    BackgroundSyncRecents.apply(activity, activity)
+    UnicStartup.firstActivity()
     val splashScreen = activity.installSplashScreen()
     activeActivityRef = WeakReference(activity)
 

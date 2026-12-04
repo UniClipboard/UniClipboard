@@ -21,7 +21,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.provider.OpenableColumns
-import android.provider.Settings
 import android.system.Os
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -33,14 +32,11 @@ import mobile.AndroidNetworkInterfaces
 import mobile.CancelToken
 import mobile.Engine
 import mobile.EventSink
-import mobile.FileOpener
-import mobile.FileStream
 import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.io.InputStream
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.util.UUID
@@ -172,26 +168,34 @@ internal object UnicEngineHost {
         },
       )
     }
-    if (shizukuController == null) {
-      shizukuController = ShizukuClipboardController(
-        appContext = app,
-        canReadAutomatically = { !shareSessionActive },
-        onBackgroundClipCaptured = { snapshot ->
-          handleBackgroundClipCaptured(app, snapshot)
-        },
-        onStateChanged = { state ->
-          resourceCollector?.recordStateSnapshot()
-          engineScope.launch {
-            reconcileBackgroundMonitors(app)
-            refreshHostCapabilities(app)
-          }
-          notifyBackgroundSyncStateChanged(app, "shizuku:$state")
-        },
-      ).also { it.registerListeners() }
+    if (BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU) {
+      shizuku(app)
     }
     return app
   }
 
+  @Synchronized
+  private fun shizuku(app: Context): ShizukuClipboardController =
+    shizukuController ?: ShizukuClipboardController(
+      appContext = app,
+      canReadAutomatically = { !shareSessionActive },
+      onBackgroundClipCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
+      onStateChanged = { state ->
+        resourceCollector?.recordStateSnapshot()
+        engineScope.launch {
+          reconcileBackgroundMonitors(app)
+          refreshHostCapabilities(app)
+        }
+        notifyBackgroundSyncStateChanged(app, "shizuku:$state")
+      },
+    ).also {
+      shizukuController = it
+      it.setForegroundState(isForeground)
+      it.setScreenInteractive(isScreenInteractive(app))
+      it.registerListeners()
+    }
+
+  @Synchronized
   fun attachUi(context: Context, listener: UnicEngineUiListener) {
     val app = ensureInitialized(context)
     uiAttached = true
@@ -203,18 +207,21 @@ internal object UnicEngineHost {
     }
   }
 
+  @Synchronized
   fun detachUi(listener: UnicEngineUiListener) {
-    if (uiListener === listener) {
-      uiListener = null
-    }
+    if (uiListener !== listener) return
+    uiListener = null
     uiAttached = false
+    foregroundFocusProvider = null
     hasActivityWindowFocus = false
     isForeground = false
+    synchronized(shareLock) { stagingShares = 0 }
     val app = appContext ?: return
     overlayController?.setForegroundState(false)
     shizukuController?.setForegroundState(false)
     resourceCollector?.recordStateSnapshot()
     engineScope.launch {
+      if (!uiAttached) setShareSessionActive(false)
       if (!serviceRetained && !BackgroundSyncService.running && !shouldKeepAliveWithoutService(app)) {
         shutdownEngineInternal()
       } else {
@@ -589,38 +596,17 @@ internal object UnicEngineHost {
     return pm.isIgnoringBatteryOptimizations(context.packageName)
   }
 
-  fun requestIgnoreBatteryOptimizations(context: Context): Boolean {
-    val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-      data = Uri.parse("package:${context.packageName}")
-      addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-    }
-    return try {
-      context.applicationContext.startActivity(intent)
-      true
-    } catch (_: Exception) {
-      false
-    }
-  }
-
-  fun requestOverlayPermission(context: Context): Boolean {
-    ensureInitialized(context)
-    return overlayController?.requestOverlayPermission() == true
-  }
-
   fun requestShizukuPermission(context: Context): Boolean {
-    ensureInitialized(context)
-    return shizukuController?.requestPermission() == true
+    return shizuku(ensureInitialized(context)).requestPermission()
   }
 
   fun openShizukuAppOrGuide(context: Context): Boolean {
-    ensureInitialized(context)
-    return shizukuController?.openShizukuAppOrGuide() == true
+    return shizuku(ensureInitialized(context)).openShizukuAppOrGuide()
   }
 
   fun resolveBackgroundClipboardRestriction(context: Context): Boolean {
-    ensureInitialized(context)
-    val ok = shizukuController?.resolveBackgroundClipboardRestrictionSync() == true
-    val app = context.applicationContext
+    val app = ensureInitialized(context)
+    val ok = shizuku(app).resolveBackgroundClipboardRestrictionSync()
     engineScope.launch {
       reconcileBackgroundMonitors(app)
       refreshHostCapabilities(app)
@@ -743,10 +729,10 @@ internal object UnicEngineHost {
         }
       }
       ClipboardAccessMethod.SHIZUKU -> {
-        val shizuku = shizukuController
-        val restricted = shizuku?.isBackgroundClipboardRestricted() == true
-        val available = shizuku?.isAvailable() == true
-        val authorized = shizuku?.hasPermission() == true
+        val shizuku = shizuku(app)
+        val restricted = shizuku.isBackgroundClipboardRestricted()
+        val available = shizuku.isAvailable()
+        val authorized = shizuku.hasPermission()
         when {
           restricted -> {
             obj.put("status", "incompatible")
@@ -920,7 +906,6 @@ internal object UnicEngineHost {
 
   private fun reconcileBackgroundMonitors(app: Context) {
     val overlay = overlayController ?: return
-    val shizuku = shizukuController ?: return
     val shouldMonitor =
       engine != null &&
         isBackgroundSyncPermittedNow(app) &&
@@ -929,7 +914,7 @@ internal object UnicEngineHost {
 
     if (!shouldMonitor) {
       overlay.stopAll()
-      shizuku.stopMonitoring()
+      shizukuController?.stopMonitoring()
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
@@ -937,18 +922,18 @@ internal object UnicEngineHost {
 
     when (BackgroundSyncPrefs.clipboardAccessMethod(app)) {
       ClipboardAccessMethod.OVERLAY_POLLING -> {
-        shizuku.stopMonitoring()
+        shizukuController?.stopMonitoring()
         overlay.stopEventMonitor()
         overlay.startPolling()
       }
       ClipboardAccessMethod.OVERLAY_EVENT -> {
-        shizuku.stopMonitoring()
+        shizukuController?.stopMonitoring()
         overlay.stopPolling()
         overlay.startEventMonitor()
       }
       ClipboardAccessMethod.SHIZUKU -> {
         overlay.stopAll()
-        shizuku.startMonitoring()
+        shizuku(app).startMonitoring()
       }
     }
     resourceCollector?.recordStateSnapshot()
@@ -986,7 +971,7 @@ internal object UnicEngineHost {
   }
 
   fun finishIncomingShare() = synchronized(shareLock) {
-    stagingShares--
+    stagingShares = (stagingShares - 1).coerceAtLeast(0)
     Unit
   }
 
@@ -1645,10 +1630,13 @@ internal object UnicEngineHost {
   }
 
   private fun updateScreenInteractiveState(app: Context) {
+    applyScreenInteractiveState(isScreenInteractive(app))
+  }
+
+  private fun isScreenInteractive(app: Context): Boolean {
     val pm = app.getSystemService(Context.POWER_SERVICE) as? PowerManager
     val km = app.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-    val interactive = (pm?.isInteractive ?: true) && (km?.isKeyguardLocked != true)
-    applyScreenInteractiveState(interactive)
+    return (pm?.isInteractive ?: true) && (km?.isKeyguardLocked != true)
   }
 
   // ---------------------------------------------------------------------------
@@ -1771,7 +1759,7 @@ internal object UnicEngineHost {
           }
           if (fileSize <= 0L) return null
           val fp = "img-uri:${sha256Hex("${snap.uri}:$fileSize".toByteArray(Charsets.UTF_8))}"
-          val opener = HostFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}")
+          val opener = AndroidContentFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}")
           val handleJSON = eng.importFileSource(displayName, snap.mime, true, opener)
           val leaseID = JSONObject(handleJSON).optString("lease_id", "")
           return if (leaseID.isEmpty()) null else Pair(fp, leaseID)
@@ -1859,37 +1847,5 @@ internal object UnicEngineHost {
     failure?.let { throw it }
     @Suppress("UNCHECKED_CAST")
     return value as T
-  }
-
-  private class HostFileOpener(
-    private val context: Context,
-    private val uri: Uri,
-    private val fileSize: Long,
-    private val fileVersion: String,
-  ) : FileOpener {
-    override fun open(): FileStream {
-      val stream: InputStream = context.contentResolver.openInputStream(uri)
-        ?: throw IllegalStateException("cannot open content uri")
-      return object : FileStream {
-        @Volatile private var closed = false
-        override fun readChunk(maxBytes: Long): ByteArray {
-          if (closed || maxBytes <= 0) return ByteArray(0)
-          val size = maxBytes.coerceAtMost(262144L).toInt()
-          val buf = ByteArray(size)
-          val n = stream.read(buf, 0, size)
-          if (n <= 0) return ByteArray(0)
-          return if (n == size) buf else buf.copyOf(n)
-        }
-
-        override fun close() {
-          if (closed) return
-          closed = true
-          try { stream.close() } catch (_: Exception) {}
-        }
-      }
-    }
-
-    override fun size(): Long = fileSize
-    override fun version(): String = fileVersion
   }
 }

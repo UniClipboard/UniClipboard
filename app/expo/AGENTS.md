@@ -5,8 +5,10 @@ Read [README.md](README.md) and the
 
 - This is one Expo application for Android and iOS. Do not place its generated
   native projects in the sibling `app/ios` or `app/android` directories.
-- Native builds integrate the Go Engine in-process via `modules/unic-engine`
-  (`bindings/mobile`). When `UnicEngine` is absent in JS-only runs, keep demo
+- Native builds integrate the Go Engine via `modules/unic-engine`
+  (`bindings/mobile`). The Android `:sync` process owns the Engine and sync
+  settings. The Android Expo module uses the private Binder bridge. iOS embeds
+  the Engine in its native host. When `UnicEngine` is absent in JS-only runs, keep demo
   operations explicit via `mode: "unavailable"` and never report a real pair,
   transfer, copy or sync success.
 - Keep `app/expo/package.json` `dependencies` and `devDependencies` pinned to the

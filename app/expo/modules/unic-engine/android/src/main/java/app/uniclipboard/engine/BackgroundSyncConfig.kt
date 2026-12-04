@@ -138,8 +138,7 @@ internal object BackgroundSyncPrefs {
 }
 
 internal object BackgroundSyncRecents {
-  fun apply(context: Context, activity: Activity? = null) {
-    val exclude = BackgroundSyncPrefs.excludeFromRecents(context)
+  fun apply(context: Context, activity: Activity?, exclude: Boolean) {
     val am = context.applicationContext.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
     val tasks = runCatching { am.appTasks }.getOrNull() ?: return
     if (tasks.isEmpty()) return

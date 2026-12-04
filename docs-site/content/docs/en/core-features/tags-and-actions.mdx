@@ -54,11 +54,11 @@ Install and enable the `example.texttools` example plugin to use the following t
 
 ### Using in Desktop
 
-Select an Action from the **Actions** submenu in a history item's context menu, or from the **Actions** menu in the history toolbar. Plugin-declared Actions may also appear in the [Quick Panel](./quick-panel). Depending on the plugin's declaration, the desktop app may automatically copy the result, show a notification, open a result window, or select the new item.
+Select an Action from a history item's right-click context menu (top-level or **Actions** submenu), or from the bottom action bar `...` more menu. Plugin-declared Actions may also appear in the [Quick Panel](./quick-panel). The default-enabled built-in export plugin (`builtin.export`) adds an **Export Image** action for image items: clicking it opens the native save dialog to write the original image file, then shows a toast with a button to reveal the file in Finder/Folder. For Actions that commit a new history item, Desktop may automatically copy the result, show a notification, open a result window, or select the new item according to the plugin's declaration.
 
 ![Triggering a plugin Action from a history item's Actions context submenu](/images/docs/core-features/actions-context-menu.png)
 
-If a new history item matches an enabled Action Cue rule, Desktop can show a brief prompt. Click an action to run it, or press Space while the prompt is visible to run the first action. Configure Action Cue and Quick Open under **Settings → Shortcuts**. Plugin Action Cue rules for local copies are off by default.
+If a new history item matches an enabled [Action Cue](./action-cue) rule, Desktop floats a brief capsule at the bottom of the screen: click an action to run it, or press `Space` (configurable) while the prompt is visible to run the first action. Configure Action Cue and Quick Open under **Settings > Quick Panel**. Plugin Action Cue rules for local copies are off by default.
 
 ### Using in CLI
 
@@ -72,7 +72,7 @@ Actions are identified as `<plugin-id>/<action-id>`. The CLI can run any enabled
 
 ### Behavior
 
-- Actions preserve the original history item, including its tags and expiration. A text result creates a new item with origin `action`. Opening a URL or showing a notice leaves history unchanged.
+- Actions preserve the original history item, including its tags and expiration. A text result creates a new item with origin `action`. Opening a URL, showing a notice, or exporting a file leaves history unchanged.
 - Like a normal copy, the new item is auto-tagged and synced according to your sync settings; a sync failure does not affect the Action's own success.
 - If a plugin fails, times out, or returns an invalid result, no item is created. The default timeout is 10 seconds, and Go plugins can declare up to 5 minutes.
 - External Go plugin Actions can process text, images, and files, while Lua plugin Actions process text only.

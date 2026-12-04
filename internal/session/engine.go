@@ -1976,6 +1976,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	}
 	stop := context.AfterFunc(ctx, func() { sess.closeWith("cancellation") }) // a cancelled write leaves the stream out of step
 	writeErr := sess.w.SendClip(wire.Clip{T: "clip", ID: m.Clip.WireID, Origin: m.Clip.Origin, TS: int64(m.Clip.AtMs), Hash: m.Clip.Hash,
+		SendSeq: uint64(m.Clip.SendSeq), SendIntent: m.Clip.SendIntent,
 		SourceApplication: m.Clip.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.Clip.TraceParent),
 		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != ""}, out, &body)
 	stop()
@@ -2154,7 +2155,8 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		return discardAndAck()
 	}
 	o := rpc.ReceiveOpen{ConnectionID: s.connID, SessionToken: s.token,
-		Clip: rpc.Clip{SourceApplication: m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent), WireID: m.ID, Origin: m.Origin, AtMs: rpc.U64(max(m.TS, 0)), Hash: m.Hash}}
+		Clip: rpc.Clip{SourceApplication: m.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.TraceParent), WireID: m.ID, Origin: m.Origin, AtMs: rpc.U64(max(m.TS, 0)), Hash: m.Hash,
+			SendSeq: rpc.U64(m.SendSeq), SendIntent: m.SendIntent}}
 	for i, p := range m.Parts {
 		cp := rpc.ClipPart{Index: i, Size: rpc.U64(p.Size)}
 		if p.Kind == "file" {

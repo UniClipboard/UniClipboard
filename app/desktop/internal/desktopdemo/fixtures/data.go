@@ -43,9 +43,9 @@ func Desktop(page, theme string) preview.Desktop {
 		d.Entries = append(d.Entries, preview.Entry{ID: fmt.Sprintf("older-%d", i), Title: title, Text: title, Source: "local", Date: fmt.Sprintf("昨天 %02d:20", 15-i), Kind: desktopkit.KindText})
 	}
 	d.SyncChannels = []preview.SyncChannel{
-		{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", TransportKind: "peer_sessions", State: "running", Pairing: true, Policy: "文本 · 图片 · 文件 ≤100 MB"},
-		{ID: "e2e.work", ImplementationID: "acme.lan-sync", TransportKind: "peer_sessions", State: "running", Pairing: true, Policy: "文本 · 图片"},
-		{ID: "wx.bridge", ImplementationID: "community.wechat-ime", TransportKind: "external", State: "running", ExternalChannels: true, Policy: "文本 · 图片"},
+		{ID: "builtin.tailcat", ImplementationID: "builtin.tailcat", TransportKind: "peer_sessions", State: "running", Pairing: true, Policy: "文本 · 图片 · 文件 ≤100 MB", AutoFileMaxBytes: 100 << 20},
+		{ID: "e2e.work", ImplementationID: "acme.lan-sync", TransportKind: "peer_sessions", State: "running", Pairing: true, Policy: "文本 · 图片", NoFiles: true},
+		{ID: "wx.bridge", ImplementationID: "community.wechat-ime", TransportKind: "external", State: "running", ExternalChannels: true, Policy: "文本 · 图片", NoFiles: true},
 		{ID: "e2e.backup", ImplementationID: "acme.lan-sync", TransportKind: "peer_sessions", State: "disabled", Pairing: true, Policy: "已停用"},
 	}
 	d.Devices = []preview.Device{
@@ -54,7 +54,7 @@ func Desktop(page, theme string) preview.Desktop {
 			ID: "windows", Name: "工作电脑", UserName: "工作电脑", ReportedName: "DESKTOP-8K2F1", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSWindows}, Online: true, LastSeen: "2 分钟前",
 			Fingerprint: "8A42 7C91 2F60 B3D8 41E5 9A0C 7D12 5F3E",
 			Bindings: []preview.DeviceBinding{
-				{ID: "b1", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", LastActive: "2 分钟前"},
+				{ID: "b1", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", ConnectionPath: "direct", LatencyMs: 4, LastChecked: "刚刚", LastActive: "2 分钟前"},
 				{ID: "b2", InstanceID: "e2e.work", ImplementationID: "acme.lan-sync", State: "pending", SyncEnabled: true, Connection: "disconnected"},
 			},
 		},
@@ -62,7 +62,7 @@ func Desktop(page, theme string) preview.Desktop {
 			ID: "linux", Name: "Linux 工作站", ReportedName: "Linux 工作站", Icon: desktopkit.IconDesktop, DeviceInfo: &engine.DeviceInfo{Kind: engine.DeviceKindComputer, OS: engine.DeviceOSLinux}, Online: true, LastSeen: "18 分钟前",
 			Fingerprint: "E310 4B6A 92CF 7D05 18A3 CC42 6F9B 20D7",
 			Bindings: []preview.DeviceBinding{
-				{ID: "b3", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", LastActive: "18 分钟前"},
+				{ID: "b3", InstanceID: "builtin.tailcat", ImplementationID: "builtin.tailcat", State: "authorized", SyncEnabled: true, Connection: "connected", ConnectionPath: "derp", LatencyMs: 42, LastChecked: "刚刚", LastActive: "18 分钟前"},
 				{ID: "b4", InstanceID: "e2e.work", ImplementationID: "acme.lan-sync", State: "authorized", SyncEnabled: true, Connection: "disconnected", LastActive: "昨天 18:02", LastError: "unreachable"},
 			},
 		},

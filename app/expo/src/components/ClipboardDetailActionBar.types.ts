@@ -3,6 +3,8 @@ import type { Theme } from '@/theme';
 
 export interface ClipboardDetailActionBarProps {
   primary: ActionMenuItem | null;
+  primaryCopied?: boolean;
+  copiedLabel?: string;
   quick: ActionMenuItem[];
   overflow: ActionMenuItem[];
   quickLabels: Record<string, string>;

@@ -20,7 +20,7 @@ internal class IncomingShare(private val context: Context) {
 
   @Suppress("DEPRECATION")
   fun stage(intent: Intent): Boolean {
-    if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return false
+    if (!isShareIntent(intent)) return false
     val streams = linkedSetOf<Uri>()
     if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
       intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)?.let(streams::addAll)
@@ -117,3 +117,6 @@ internal class IncomingShare(private val context: Context) {
 
   private fun isShareID(id: String): Boolean = runCatching { UUID.fromString(id).toString() == id }.getOrDefault(false)
 }
+
+internal fun isShareIntent(intent: Intent?): Boolean =
+  intent?.action == Intent.ACTION_SEND || intent?.action == Intent.ACTION_SEND_MULTIPLE

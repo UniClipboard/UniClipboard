@@ -4,9 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"io"
-	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -333,22 +333,37 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			d := newDemo("devices", theme)
 			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
 
-			// Sync channels status strip and quick jump.
-			if !tt.HasText("同步渠道") || !tt.HasText("管理同步渠道") {
-				t.Fatal("missing sync channels status strip")
+			for _, label := range []string{"待批准请求", "我的设备", "外部渠道", "可能认识", "同步渠道运行状态"} {
+				if !tt.HasText(label) {
+					t.Fatalf("missing device sidebar label %q", label)
+				}
 			}
-			// No legacy hardcoded placeholder text.
-			if tt.HasText("未提供") {
-				t.Fatal("legacy placeholder '未提供' leaked into devices view")
+			for _, row := range []struct {
+				name, id, detail string
+			}{
+				{"MacBook Pro", "local", "本机设备 ID"},
+				{"Linux 工作站", "linux", "安全核对（设备指纹）"},
+				{"书房 iMac", "candidate:c1", "发起连接"},
+				{"微信输入法 · 个人组", "channel:ch-wx", "收到时自动写入剪贴板"},
+				{"同步渠道运行状态", channelsOverview, "同步渠道管理"},
+			} {
+				if err := tt.Click(row.name); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if d.deviceList.Value != row.id || !tt.HasText(row.detail) {
+					t.Fatalf("click %q selected %q, missing detail %q", row.name, d.deviceList.Value, row.detail)
+				}
 			}
-
-			// Clicking a channel chip jumps directly to the Plugins workspace with pluginSettings.id set.
-			if err := tt.Click("e2e.work"); err != nil {
+			if !tt.HasText("关联设备：工作电脑 · Linux 工作站 · 我的手机") || !tt.HasText("外部渠道：微信输入法 · 个人组") {
+				t.Fatalf("channel overview is missing related devices or channels: %v", tt.Texts())
+			}
+			if err := tt.Click("插件设置"); err != nil {
 				t.Fatal(err)
 			}
 			tt.Frame()
-			if d.page != "plugins" || d.pluginSettings.id != "e2e.work" {
-				t.Fatalf("channel chip jump failed: page=%q plugin=%q", d.page, d.pluginSettings.id)
+			if d.page != "plugins" || d.pluginSettings.id != "builtin.tailcat" {
+				t.Fatalf("channel card jump failed: page=%q plugin=%q", d.page, d.pluginSettings.id)
 			}
 
 			// Return to devices and check global sync disabled warning + one-click re-enable.
@@ -367,7 +382,7 @@ func TestDevicesPageInteractionsLightAndDark(t *testing.T) {
 			}
 
 			// External channel inspector renders without fingerprint.
-			d.deviceList.Value = "ch:ch-wx"
+			d.deviceList.Value = "channel:ch-wx"
 			tt.Frame()
 			if !tt.HasText("外部渠道") || !tt.HasText("收到时自动写入剪贴板") {
 				t.Fatal("external channel inspector missing expected controls")
@@ -573,84 +588,65 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	})
 }
 
-func TestDeviceCardsTwoColumnAndSingleColumnAlignment(t *testing.T) {
-	// Odd device count (3 cards: local + 2 peers, matching a 2+1 two-column grid)
-	// with different content lengths and a selected card on row 2.
-	makeState := func() *viewState {
-		d := newDemo("devices", "light")
-		d.pending = nil
-		d.channels = nil
-		d.candidates = nil
-		d.syncChannels = []syncChannel{
-			{id: "builtin.tailcat", implementationID: "builtin.tailcat", state: "running", pairing: true},
-			{id: "unic.wxime", implementationID: "unic.wxime", state: "running", externalChannels: true},
-		}
-		d.devices = []device{
-			{id: "local", name: "LNG-8XN9C54", icon: desktopkit.IconDesktop},
-			{
-				id: "peer-1", name: "Mac-mini.local", icon: desktopkit.IconDesktop, lastSeen: "今天 10:57",
-				bindings: []deviceBinding{{id: "b1", instanceID: "builtin.tailcat", implementationID: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "disconnected"}},
-			},
-			{
-				id: "peer-2", name: "M02 Physical", icon: desktopkit.IconDesktop, lastSeen: "今天 13:18",
-				bindings: []deviceBinding{{id: "b2", instanceID: "builtin.tailcat", implementationID: "builtin.tailcat", state: "authorized", syncEnabled: true, connection: "disconnected"}},
-			},
-		}
-		d.deviceList.Value = "peer-2"
-		return d
+func TestDevicesPendingQueueApprovalAndEmptyState(t *testing.T) {
+	d := newDemo("devices", "light")
+	d.pending = d.pending[1:]
+	request := d.pending[0]
+	tt := ui.NewTester(d.view, 1120, 760)
+	if err := tt.Click("待批准请求"); err != nil {
+		t.Fatal(err)
 	}
+	tt.Frame()
+	if d.deviceList.Value != pendingQueue || !tt.HasText(request.name) || !tt.HasText("新设备请求加入") {
+		t.Fatalf("pending queue did not show the request: selection=%q", d.deviceList.Value)
+	}
+	if err := tt.Click("接受"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(d.pending) != 0 || d.deviceList.Value != "a"+request.id || d.deviceByID(d.deviceList.Value) == nil {
+		t.Fatalf("approval did not select the newly trusted device: selection=%q pending=%d", d.deviceList.Value, len(d.pending))
+	}
+	if !tt.HasText("安全核对（设备指纹）") {
+		t.Fatal("trusted detail is missing after approval")
+	}
+	if err := tt.Click("待批准请求"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if d.deviceList.Value != pendingQueue || !tt.HasText("暂无待批准请求") || tt.HasText("接受") {
+		t.Fatal("zero pending requests did not open the empty queue")
+	}
+}
 
-	t.Run("two-column odd count aligns left column and equalizes widths", func(t *testing.T) {
-		d := makeState()
-		tt := ui.NewTesterWith(d.view, 1370, 760, ui.TesterOptions{})
-		tt.Frame()
-
-		c0, ok0 := tt.AccessByRole(ui.RoleListItem, "LNG-8XN9C54")
-		c1, ok1 := tt.AccessByRole(ui.RoleListItem, "Mac-mini.local")
-		c2, ok2 := tt.AccessByRole(ui.RoleListItem, "M02 Physical")
-		if !ok0 || !ok1 || !ok2 {
-			t.Fatalf("missing device cards: ok0=%v ok1=%v ok2=%v", ok0, ok1, ok2)
-		}
-
-		// Row 1 cards must share identical width and top Y, separated by the 11px gap.
-		if math.Abs(float64(c0.Bounds.Y-c1.Bounds.Y)) > 0.5 {
-			t.Fatalf("row 1 Y mismatch: c0=%+v c1=%+v", c0.Bounds, c1.Bounds)
-		}
-		if math.Abs(float64(c0.Bounds.W-c1.Bounds.W)) > 0.5 {
-			t.Fatalf("row 1 width mismatch: c0=%+v c1=%+v", c0.Bounds, c1.Bounds)
-		}
-		// Row 2 lone card must match column 0 X, width, and height exactly.
-		if math.Abs(float64(c2.Bounds.X-c0.Bounds.X)) > 0.5 {
-			t.Fatalf("row 2 X mismatch with column 0: c0=%+v c2=%+v", c0.Bounds, c2.Bounds)
-		}
-		if math.Abs(float64(c2.Bounds.W-c0.Bounds.W)) > 0.5 {
-			t.Fatalf("row 2 lone card width mismatch with column 0: c0=%+v c2=%+v", c0.Bounds, c2.Bounds)
-		}
-		if math.Abs(float64(c2.Bounds.H-c0.Bounds.H)) > 0.5 {
-			t.Fatalf("selected card height mismatch with unselected card: c0=%+v c2=%+v", c0.Bounds, c2.Bounds)
-		}
-	})
-
-	t.Run("single-column cards share identical X, width, and height", func(t *testing.T) {
-		d := makeState()
-		tt := ui.NewTesterWith(d.view, 860, 760, ui.TesterOptions{})
-		tt.Frame()
-
-		c0, ok0 := tt.AccessByRole(ui.RoleListItem, "LNG-8XN9C54")
-		c1, ok1 := tt.AccessByRole(ui.RoleListItem, "Mac-mini.local")
-		c2, ok2 := tt.AccessByRole(ui.RoleListItem, "M02 Physical")
-		if !ok0 || !ok1 || !ok2 {
-			t.Fatalf("missing single-column device cards: ok0=%v ok1=%v ok2=%v", ok0, ok1, ok2)
-		}
-		for _, pair := range [][2]ui.Rect{{c0.Bounds, c1.Bounds}, {c0.Bounds, c2.Bounds}} {
-			if math.Abs(float64(pair[0].X-pair[1].X)) > 0.5 || math.Abs(float64(pair[0].W-pair[1].W)) > 0.5 {
-				t.Fatalf("single-column alignment mismatch: a=%+v b=%+v", pair[0], pair[1])
+func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
+	for _, width := range []float32{640, 1540} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			d := newDemo("devices", "light")
+			d.candidates = nil
+			tt := ui.NewTester(d.view, int(width), 760)
+			local, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
+			peer, peerOK := tt.AccessByRole(ui.RoleButton, "Linux 工作站")
+			if !ok || !peerOK || local.Bounds.X != peer.Bounds.X || local.Bounds.W != peer.Bounds.W || local.Bounds.Y >= peer.Bounds.Y {
+				t.Fatalf("device rows are not in a vertical list: local=%+v peer=%+v", local, peer)
 			}
-			if math.Abs(float64(pair[0].H-pair[1].H)) > 0.5 {
-				t.Fatalf("single-column height mismatch: a=%+v b=%+v", pair[0], pair[1])
+			if tt.HasText("可能认识") {
+				t.Fatal("empty candidate group is visible")
 			}
-		}
-	})
+			if err := tt.Click("MacBook Pro"); err != nil {
+				t.Fatal(err)
+			}
+			tt.Frame()
+			detail, ok := tt.AccessByRole(ui.RoleRegion, "设备详情")
+			id, idOK := tt.AccessByRole(ui.RoleButton, "复制")
+			if !ok || !idOK || id.Bounds.X+id.Bounds.W >= detail.Bounds.X+detail.Bounds.W {
+				t.Fatalf("local detail is outside its workspace: detail=%+v copy=%+v", detail, id)
+			}
+			if width > 900 && (detail.Bounds.X <= peer.Bounds.X+peer.Bounds.W || id.Bounds.X+id.Bounds.W-detail.Bounds.X >= detail.Bounds.W-40) {
+				t.Fatalf("wide detail is not centered and capped: workspace=%+v copy=%+v", detail.Bounds, id.Bounds)
+			}
+		})
+	}
 }
 
 func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {

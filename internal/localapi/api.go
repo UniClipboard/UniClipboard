@@ -213,6 +213,7 @@ type Action struct {
 	Key         string   `json:"key"` // e.g. "example.texttools/upper"
 	PluginID    string   `json:"plugin_id"`
 	Title       string   `json:"title"`
+	Icon        string   `json:"icon,omitempty"`
 	Accepts     []string `json:"accepts"`
 	Placements  []string `json:"placements"`
 	PostActions []string `json:"post_actions"`

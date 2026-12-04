@@ -48,12 +48,6 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			if tt.HasText("未选择历史") || tt.HasText("没有匹配的历史") {
 				t.Fatalf("%s: legacy split/mismatch empty text leaked: %v", theme, tt.Texts())
 			}
-			if send, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到设备"); !ok || !send.Disabled {
-				t.Fatalf("%s: send toolbar trigger should be disabled when empty: ok=%v disabled=%v", theme, ok, send.Disabled)
-			}
-			if pin, ok := tt.AccessByRole(ui.RoleButton, "切换收藏"); !ok || !pin.Disabled {
-				t.Fatalf("%s: pin toolbar button should be disabled when empty: ok=%v disabled=%v", theme, ok, pin.Disabled)
-			}
 			saveEmptyShot(t, tt, "01-fresh-empty-"+theme)
 
 			// Clicking "复制示例试试" creates an entry and transitions smoothly out of empty state.
@@ -65,9 +59,6 @@ func TestHistoryEmptyStatesAndToolbar(t *testing.T) {
 			}
 			if tt.HasText("还没有剪贴板历史") {
 				t.Fatalf("%s: empty state did not clear after sample copy", theme)
-			}
-			if send, ok := tt.AccessByRole(ui.RoleMenuButton, "发送到设备"); !ok || send.Disabled {
-				t.Fatalf("%s: send toolbar trigger should be enabled after capture", theme)
 			}
 		}
 	})

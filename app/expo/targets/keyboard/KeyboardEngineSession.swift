@@ -895,6 +895,7 @@ final class KeyboardEngineSession {
 
     // Process oldest-first so if multiple arrive at once, newest wins the system clipboard.
     for entry in list.reversed() {
+      if entry["auto_apply_superseded"] as? Bool == true { continue }
       guard let rid = entry["receipt_id"] as? String, !seenReceiptIDs.contains(rid) else { continue }
       seenReceiptIDs.insert(rid)
 
@@ -908,7 +909,7 @@ final class KeyboardEngineSession {
         return strings.remoteDeviceFallback
       }()
 
-      let beginReq = "{\"receipt_id\":\"\(rid)\",\"expected_epoch\":\"\",\"expected_sequence\":\"0\"}"
+      let beginReq = "{\"receipt_id\":\"\(rid)\",\"expected_epoch\":\"\",\"expected_sequence\":\"0\",\"automatic\":true}"
       var bErr: NSError?
       let ticketJSON = eng.beginApply(beginReq, error: &bErr)
       guard bErr == nil,

@@ -200,6 +200,14 @@ The Relay receiver requires proof that a local history transaction committed the
 
 ### 7.4 Use、End 与恢复
 
+For a peer-session dispatch, Engine reserves a durable `send_seq` before
+starting transport work. Retries and alternate routes of the same dispatch
+reuse it. An explicit resend or restore dispatch reserves a new sequence.
+Durable allocation errors end synchronization with `failed` and preserve
+the local commit. Received ordering and the delivery mode affect automatic
+clipboard application. They leave receive admission, persistence policy,
+deduplication, and manual application independent.
+
 应用不重新进入 captured/received，不再 commit 或同步。应用成功、失败或 deferred 只影响对应票据/视图；既有历史与同步结果保持。系统真实粘贴不可观测，不能把网络 sent、receive completed 或写入系统剪贴板当作用户已粘贴。
 
 End 不是整个 Item 的单一终态：历史删除、Received 移除、目标结束和租约释放各自终结。只有全部引用释放后内容才可回收；删除历史并不取消既有独立任务。receive.completed 表示本机接收 commit 成功，应用结果另循应用协议，不代表远端 ACK。

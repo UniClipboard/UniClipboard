@@ -27,6 +27,14 @@ export function SendSheetHost() {
     let disposed = false;
     let running = false;
     let requested = false;
+    const syncShareSession = () => {
+      const active = useSendSheetStore.getState().queue.length > 0;
+      if (!active && running) return;
+      void useEngineStore.getState().setShareSessionActive(active).catch(() => {});
+    };
+    const unsubscribeQueue = useSendSheetStore.subscribe((state, previous) => {
+      if (Boolean(state.queue.length) !== Boolean(previous.queue.length)) syncShareSession();
+    });
     const reportFailure = (error: unknown) => {
       Alert.alert(i18n.t("share:incoming.failed"), i18n.t(`errors:engine.${parseEngineError(error).code}`, {
         defaultValue: i18n.t("errors:engine.internal"),
@@ -57,6 +65,7 @@ export function SendSheetHost() {
         if (!disposed) reportFailure(error);
       } finally {
         running = false;
+        if (!disposed) syncShareSession();
       }
     };
     const incoming = unicEngineNative.addIncomingShareListener(() => void importShares());
@@ -69,6 +78,7 @@ export function SendSheetHost() {
     void importShares();
     return () => {
       disposed = true;
+      unsubscribeQueue();
       incoming.remove();
       link.remove();
       app.remove();

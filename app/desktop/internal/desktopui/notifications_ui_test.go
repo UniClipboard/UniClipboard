@@ -89,6 +89,9 @@ func TestPendingDeviceSidebarBadgeGuidanceToastAndNavigation(t *testing.T) {
 	if d.deviceList.Value != "pending:dev-m02" || !d.deviceDetailOpen {
 		t.Fatalf("device selection = (%q, detailOpen=%v), want (pending:dev-m02, true)", d.deviceList.Value, d.deviceDetailOpen)
 	}
+	if !tt.HasText("新设备请求加入") || !tt.HasText("查看所有请求") {
+		t.Fatal("notification did not show the individual approval workspace")
+	}
 	// On the devices page, the guidance toast is dismissed automatically.
 	if tt.HasText("前往核对") {
 		t.Fatal("guidance toast remained visible on devices page")

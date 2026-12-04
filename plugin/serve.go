@@ -392,7 +392,7 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 	}
 	switch effect {
 	case ActionEffectOpenURL:
-		if !ac.urlSet || ac.set || ac.noticeSet || ValidatePluginOpenURL(ac.url) != nil {
+		if !ac.urlSet || ac.set || ac.noticeSet || ac.exportSet || ValidatePluginOpenURL(ac.url) != nil {
 			return nil, rpc.NewError(rpc.CodeInvalidArgument)
 		}
 		return rpc.ActionResult{
@@ -401,7 +401,7 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 			URL:        ac.url,
 		}, nil
 	case ActionEffectNotify:
-		if !ac.noticeSet || ac.set || ac.urlSet || ValidateActionNotice(ac.notice) != nil {
+		if !ac.noticeSet || ac.set || ac.urlSet || ac.exportSet || ValidateActionNotice(ac.notice) != nil {
 			return nil, rpc.NewError(rpc.CodeInvalidArgument)
 		}
 		return rpc.ActionResult{
@@ -409,8 +409,21 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 			Effect:     ActionEffectNotify,
 			Notice:     ac.notice,
 		}, nil
+	case ActionEffectExportFile:
+		if !ac.exportSet || ac.set || ac.urlSet || ac.noticeSet || ValidateExportFileSpec(ac.exportSpec) != nil {
+			return nil, rpc.NewError(rpc.CodeInvalidArgument)
+		}
+		return rpc.ActionResult{
+			Generation: in.Generation,
+			Effect:     ActionEffectExportFile,
+			Export: &rpc.ActionExportFile{
+				PartIndex:     ac.exportSpec.PartIndex,
+				SuggestedName: ac.exportSpec.SuggestedName,
+				MIME:          ac.exportSpec.MIME,
+			},
+		}, nil
 	}
-	if !ac.set || ac.urlSet || ac.noticeSet || ac.text == "" || len(ac.text) > MaxTextBytes {
+	if !ac.set || ac.urlSet || ac.noticeSet || ac.exportSet || ac.text == "" || len(ac.text) > MaxTextBytes {
 		return nil, rpc.NewError(rpc.CodeInvalidArgument)
 	}
 	// Stream the result back; the host accepts it before any byte flows.
@@ -545,25 +558,27 @@ func (p *procCtx) patch(gen rpc.U64) rpc.Patch {
 }
 
 type actionCtx struct {
-	parts     []rpc.ActionPart
-	call      *rpc.Call
-	ctx       context.Context
-	id        string
-	effect    string
-	item      Item
-	text      string
-	url       string
-	notice    string
-	set       bool
-	urlSet    bool
-	noticeSet bool
-	fault     error
+	parts      []rpc.ActionPart
+	call       *rpc.Call
+	ctx        context.Context
+	id         string
+	effect     string
+	item       Item
+	text       string
+	url        string
+	notice     string
+	exportSpec ExportFileSpec
+	set        bool
+	urlSet     bool
+	noticeSet  bool
+	exportSet  bool
+	fault      error
 }
 
 func (a *actionCtx) Action() string { return a.id }
 func (a *actionCtx) Item() Item     { return a.item }
 func (a *actionCtx) SetText(s string) error {
-	if a.fault != nil || a.effect != ActionEffectCommitText || a.set || a.urlSet || a.noticeSet || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
+	if a.fault != nil || a.effect != ActionEffectCommitText || a.set || a.urlSet || a.noticeSet || a.exportSet || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
 		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
@@ -571,7 +586,7 @@ func (a *actionCtx) SetText(s string) error {
 	return nil
 }
 func (a *actionCtx) OpenURL(u string) error {
-	if a.fault != nil || a.effect != ActionEffectOpenURL || a.set || a.urlSet || a.noticeSet || ValidatePluginOpenURL(u) != nil {
+	if a.fault != nil || a.effect != ActionEffectOpenURL || a.set || a.urlSet || a.noticeSet || a.exportSet || ValidatePluginOpenURL(u) != nil {
 		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
@@ -579,11 +594,19 @@ func (a *actionCtx) OpenURL(u string) error {
 	return nil
 }
 func (a *actionCtx) SetNotice(msg string) error {
-	if a.fault != nil || a.effect != ActionEffectNotify || a.set || a.urlSet || a.noticeSet || ValidateActionNotice(msg) != nil {
+	if a.fault != nil || a.effect != ActionEffectNotify || a.set || a.urlSet || a.noticeSet || a.exportSet || ValidateActionNotice(msg) != nil {
 		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
 	a.notice, a.noticeSet = msg, true
+	return nil
+}
+func (a *actionCtx) ExportFile(spec ExportFileSpec) error {
+	if a.fault != nil || a.effect != ActionEffectExportFile || a.set || a.urlSet || a.noticeSet || a.exportSet || ValidateExportFileSpec(spec) != nil {
+		a.fault = ErrInvalidArgument
+		return ErrInvalidArgument
+	}
+	a.exportSpec, a.exportSet = spec, true
 	return nil
 }
 

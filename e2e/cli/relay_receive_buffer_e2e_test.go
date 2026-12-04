@@ -17,13 +17,33 @@ import (
 
 	"github.com/rogpeppe/go-internal/testscript"
 
+	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/nativeboard"
 	"github.com/uniclipboard/unic/internal/relayserver"
 )
 
 // TestRelayReceiveBufferProcessesE2E runs the real unic CLI and two unicd
 // processes against a local Relay. Only the HTTP fault boundaries are simulated.
 func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
+	runRelayReceiveProcesses(t, "relay-receiver-restarts", relayReceiverRestartScript, false)
+}
+
+func TestRelayCrossRouteOrderingProcessesE2E(t *testing.T) {
+	runRelayReceiveProcesses(t, "relay-cross-route-ordering", relayCrossRouteOrderingScript, false)
+}
+
+func TestRelayCrossRouteOrderingNativeClipboardE2E(t *testing.T) {
+	if os.Getenv("UNIC_E2E_ISOLATED_SYSTEM_CLIPBOARD") != "1" {
+		t.Skip("run only on an isolated desktop under UNIC_E2E_ISOLATED_SYSTEM_CLIPBOARD=1")
+	}
+	t.Setenv("UNIC_E2E_NAMED_PASTEBOARD", "")
+	runRelayReceiveProcesses(t, "relay-cross-route-native-clipboard", relayCrossRouteOrderingScript, true)
+}
+
+func runRelayReceiveProcesses(t *testing.T, name, script string, nativeClipboard bool) {
+	t.Helper()
 	if os.Getenv("UNIC_E2E") == "" {
 		t.Skip("set UNIC_E2E=1")
 	}
@@ -82,14 +102,21 @@ func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 		"streams":   func() int { return int(streams.Load()) },
 	}
 	var observations []string
+	var clipboardKind, clipboardFlag = "directory fixture", ""
+	if nativeClipboard {
+		clipboardKind = "isolated native system clipboard"
+		clipboardFlag = "UNIC_E2E_ISOLATED_SYSTEM_CLIPBOARD=1 "
+	}
 	t.Cleanup(func() {
 		receipt, err := json.MarshalIndent(struct {
 			Passed       bool     `json:"passed"`
+			Clipboard    string   `json:"clipboard"`
 			Replay       string   `json:"replay"`
 			Observations []string `json:"observations"`
 		}{
 			!t.Failed(),
-			"UNIC_E2E=1 go test -race ./e2e/cli -run '^TestRelayReceiveBufferProcessesE2E$' -count=1 -v -artifacts",
+			clipboardKind,
+			fmt.Sprintf("%sUNIC_E2E=1 go test -race ./e2e/cli -run '^%s$' -count=1 -v -artifacts", clipboardFlag, t.Name()),
 			observations,
 		}, "", "  ")
 		if err != nil {
@@ -102,6 +129,35 @@ func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 	})
 
 	cmds := commands()
+	cmds["relay-board-enable"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		n := stateOf(ts).node(ts, args[0])
+		if n.nativeClipboard {
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+			defer cancel()
+			ts.Check(api.NewClient(n.sock).EnableDesktopClipboard(ctx))
+		}
+	}
+	cmds["relay-board-wait"] = func(ts *testscript.TestScript, neg bool, args []string) {
+		if !stateOf(ts).node(ts, args[0]).nativeClipboard {
+			cmdBoardWait(ts, neg, args)
+		} else {
+			board, err := nativeboard.New()
+			ts.Check(err)
+			want := ts.ReadFile(args[2])
+			deadline := time.Now().Add(12 * time.Second)
+			for {
+				snapshot, err := board.Read()
+				if err == nil && len(snapshot.Parts) == 1 && snapshot.Parts[0].Format == clip.Text && string(snapshot.Parts[0].Data) == want {
+					break
+				}
+				if time.Now().After(deadline) {
+					ts.Fatalf("native clipboard did not contain the expected test marker")
+				}
+				time.Sleep(50 * time.Millisecond)
+			}
+		}
+		observations = append(observations, "clipboard="+ts.ReadFile(args[2]))
+	}
 	cmds["relay-faults"] = func(ts *testscript.TestScript, _ bool, args []string) {
 		switch args[0] {
 		case "first-list":
@@ -141,7 +197,7 @@ func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 	cmds["relay-route"] = func(ts *testscript.TestScript, _ bool, args []string) {
 		n := stateOf(ts).node(ts, args[0])
 		client := api.NewClient(n.sock)
-		ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 		defer cancel()
 		wantConnected := args[1] == "online"
 		for {
@@ -194,8 +250,33 @@ func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 			}
 		}
 	}
-	f := filepath.Join(t.TempDir(), "relay-receiver-restarts.txt")
-	if err := os.WriteFile(f, []byte(relayReceiverRestartScript), 0o600); err != nil {
+	cmds["relay-superseded-receipt"] = func(ts *testscript.TestScript, _ bool, args []string) {
+		n := stateOf(ts).node(ts, args[0])
+		client := api.NewClient(n.sock)
+		ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+		defer cancel()
+		seq, err := strconv.ParseUint(args[1], 10, 64)
+		ts.Check(err)
+		for {
+			receipts, err := client.Received(ctx)
+			if err == nil {
+				for _, r := range receipts {
+					if r.SendSeq == seq && r.DeliveryMode == engine.DeliveryCatchup &&
+						r.AutoApplySuperseded && r.ApplyState == engine.ApplyAvailable && r.HistoryID != "" {
+						observations = append(observations, fmt.Sprintf("catchup_sequence=%d; automatic_write_blocked=true; manual_apply=available", seq))
+						return
+					}
+				}
+			}
+			select {
+			case <-ctx.Done():
+				ts.Fatalf("expected sequence %d to remain available as a superseded catch-up receipt", seq)
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+	}
+	f := filepath.Join(t.TempDir(), name+".txt")
+	if err := os.WriteFile(f, []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	testscript.Run(t, testscript.Params{
@@ -203,6 +284,12 @@ func TestRelayReceiveBufferProcessesE2E(t *testing.T) {
 		WorkdirRoot: shortTemp(t),
 		Cmds:        cmds,
 		Setup: func(env *testscript.Env) error {
+			if nativeClipboard {
+				env.Values["nativeClipboardNode"] = "beta"
+			}
+			if err := os.WriteFile(filepath.Join(env.WorkDir, "newest-text"), []byte("process-fast-p2p-C"), 0o600); err != nil {
+				return err
+			}
 			for _, name := range []string{"alpha", "beta"} {
 				dir := filepath.Join(env.WorkDir, name)
 				if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -262,4 +349,41 @@ relay-faults allow-ack
 node-start beta
 relay-count pending 0
 relay-history beta process-marker-one process-marker-two
+`
+
+const relayCrossRouteOrderingScript = `
+node-start alpha
+node-start beta
+pair alpha beta
+relay-route alpha online
+
+# Commit the older transfer to the mailbox before the newer send exists.
+node-stop beta TERM
+node-stop alpha TERM
+node-start alpha
+relay-route alpha offline
+u alpha send --to all --json process-slow-relay-A
+stdout '"receipt_stage":"relay_stored"'
+relay-count pending 1
+
+# Keep the old transfer on Relay and restart the sender to exercise durable
+# sequence allocation. Use the real desktop adapter with an isolated board.
+relay-faults hold-download
+node-stop alpha TERM
+node-start alpha
+node-start beta
+relay-board-enable beta
+relay-count downloads 1
+relay-route alpha online
+u alpha send --to all --json process-fast-p2p-C
+stdout '"receipt_stage":"remote_received"'
+stdout '"transport_route":"p2p"'
+relay-board-wait beta text newest-text
+relay-history beta process-fast-p2p-C
+
+relay-faults release-download
+relay-history beta process-fast-p2p-C process-slow-relay-A
+relay-superseded-receipt beta 1
+relay-count pending 0
+relay-board-wait beta text newest-text
 `

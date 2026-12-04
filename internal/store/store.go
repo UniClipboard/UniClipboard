@@ -5,13 +5,18 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
+	"encoding/binary"
 	"errors"
 	"strconv"
+	"sync"
 
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
-type Store struct{ db, search *sql.DB }
+type Store struct {
+	db, search *sql.DB
+	sendSeqMu  sync.Mutex
+}
 
 const schema = `
 CREATE TABLE IF NOT EXISTS file_cache (
@@ -76,6 +81,33 @@ const setMetaSQL = `INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDA
 func (s *Store) SetMeta(k string, v []byte) error {
 	_, err := s.db.Exec(setMetaSQL, k, v)
 	return err
+}
+
+// NextSendSequence allocates a sequence before any route can publish a send.
+// The Engine holds the exclusive data-directory lock for this store.
+func (s *Store) NextSendSequence(ctx context.Context) (uint64, error) {
+	const key = "sync.send_sequence"
+	s.sendSeqMu.Lock()
+	defer s.sendSeqMu.Unlock()
+
+	raw, err := s.Meta(key)
+	if err != nil {
+		return 0, err
+	}
+	seq := uint64(1)
+	if raw != nil {
+		if len(raw) != 8 {
+			return 0, errors.New("invalid stored send sequence")
+		}
+		seq = binary.BigEndian.Uint64(raw) + 1
+		if seq <= 1 {
+			return 0, errors.New("invalid or exhausted send sequence")
+		}
+	}
+	if err := s.SetMetaDurable(ctx, key, binary.BigEndian.AppendUint64(nil, seq)); err != nil {
+		return 0, err
+	}
+	return seq, nil
 }
 
 // SetMetaDurable commits a value with at least FULL synchronous mode on the

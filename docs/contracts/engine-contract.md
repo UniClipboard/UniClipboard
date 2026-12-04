@@ -270,7 +270,7 @@ Paired device queries include the optional `Device.Info` field (`device_info` in
 - 无在线目标报 `no_targets`，不创建排队任务，不做离线补发。
 - 提交点为创建 operation 并持有内部内容引用；返回后调用者可释放 LeaseID。显式提交即使内容相同也可发送一次。
 - `Operation` 含 ID、RequestID、Kind、可选 HistoryID（关联持久历史条目）、CreatedAtMs、UpdatedAtMs、Phase、Targets、Outcome、Error。发送 Targets 中每项有 BackendID、TargetKind、TargetID、PeerID、State、可选 ReceiptStage（`local_written`/`remote_received`/`remote_discarded`）、可选内存态 Progress（`BytesSent`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径）与结构化错误；State 为 `queued`/`sending`/`sent`/`discarded`/`failed`/`superseded`。运行中总 Phase 为 queued/sending，全部目标终止后为 completed；Outcome 为 success/partial/failed/superseded，只有全部 sent 才为 success，全部 superseded 才为 superseded，sent 和其他终态（含 discarded）混合为 partial，其余为 failed。
-- 每个设备最多一个在途、一个待发内容；新提交替换同设备未开始的待发项，被替换目标标记 superseded。不能静默丢任务。
+- Each peer-session backend keeps one active and one waiting send per device. A newer send replaces the waiting send when its priority is equal or higher. Explicit sends have higher priority. An automatic send submitted behind a waiting explicit send completes that target as `superseded`. A new explicit send requests cancellation of an active automatic send to the same device. Cancellation closes the target as `superseded` when it wins. A verified sent or discarded result that wins keeps its receipt. Cancellation leaves other targets and the local history record independent.
 - `ReceiptStage=remote_received` 表示对端 Engine 已完整接收、校验并提交；`ReceiptStage=local_written` 表示仅完成本地传输层写出（例如旧版对端不支持回执，或写完后等待回执失败/超时时的不确定远端结果）。两者均不能显示为“对方已复制”或“已粘贴”。连接中断或等待回执超时的发送失败，重连不自动重发。纯进度更新对 `EventOperations` 按 200 ms 合并节流，离散状态切换与终态立即发布。
 - 入站 `peer_sessions` 传输同样由内存态 `Operation`（`Kind=receive`、`Phase=receiving` → `completed`）跟踪：`Operation.Receive` 携带 `BackendID`、`PeerID`、`State`（`receiving`/`committed`/`discarded`/`failed`）、`ContentKind`、`FileCount` 与 `ReceiveProgress`（`BytesReceived`/`TotalBytes`/`PartIndex`/`PartCount`，不写 SQLite 且不含文件名/路径/正文）。调用 `DiscardReceive(ctx, id)` 可中止在途接收：立即停止写盘、清理未发布暂存与预留、将操作转为 `discarded` 并向后端返回 `outcome=discarded`（未知 ID 返回 `not_found`，非接收操作返回 `invalid_argument`，已提交完成返回 `conflict`，已放弃幂等成功）。
 - Submit、Join、Pair 的 RequestID 必填，实例内幂等：保留期内相同类型和语义参数返回相同 OperationID，不重复执行；参数不同报 conflict。重复识别先于租约有效性验证；内部仅保留敏感参数的不可逆校验值，不存储到公共 DTO。超出保留期后调用者须用新 RequestID，不承诺去重。
@@ -313,6 +313,7 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 
 - 导入先按声明总大小预留配额，失败释放；接收在完整分配前检查。配额不足只清理已过期或可驱逐资源；不能删除租约、读取句柄或在途传输持有的资源。仍不足则失败；入站读完丢弃并保持协议流同步。
 - `ReceivedContent{ReceiptID, Content, PeerID, ReceivedAtMs, ExpiresAtMs, ApplyState}`。完整接收且验证成功、经同步过滤后非空才入列表，列表持有内部引用；部分文件和失败接收不得暴露。
+- `ReceivedContent.DeliveryMode` is `catchup` for transfers first admitted from a Relay pending-mailbox query and `live` for the other receive paths. `SendSeq` is the authenticated sender's optional dispatch sequence. Zero identifies an unsequenced send. `SendIntent`, when present, is `automatic` or `explicit`. `AutoApplySuperseded` reports that a sequenced receipt is ineligible for automatic application. The receipt keeps its normal position in the arrival-ordered list.
 - 接收列表满时驱逐最早条目；到期或 DismissReceived 移除列表引用。正在应用的条目不能驱逐，容量被全部占用时丢弃新接收并报告资源不足。
 - RetainContent 将仍有效的 ContentID 转为宿主持有租约；列表移除不影响该租约。若已清理返回 resource_expired。DismissReceived 对不存在条目幂等成功。
 - 桌面已写入剪贴板的文件须持有租约，直到宿主确认被替换。ReadContent 不导出路径。需要把接收的文件交给系统剪贴板的宿主调用 `LocalFilePath(lease, part)`，它只对核心拥有的文件返回绝对路径（引用的文件宿主本来就知道路径，返回 unsupported），路径仅在租约有效期间有效，不进入任何 DTO、事件或日志。宿主据此可以不再复制一份；也可以自行物化并负责清理。
@@ -338,6 +339,14 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 3. 宿主在平台线程写入内容；若平台支持变更计数/来源标记，须检查写入和回读之间是否出现其他复制。无法确认来源的回读不得标记为本次远端应用。
 4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, ErrorCode}`：Outcome 为 applied/failed/deferred。applied 需提供实际写入后回读基线（空剪贴板可为空 LeaseID）和新的观察序号；SDK 原子更新观察基线并完成 ticket，返回后宿主释放回读租约。只有经宿主确认来自本次写入的结果才能推进基线。
 5. failed/deferred 不推进成功基线；错误只传稳定 code，不传平台原始错误。所有结果结束 ticket 并解锁条目；再次应用必须重新 BeginApply。ticket 租约仍由宿主显式释放，文件继续在剪贴板时必须保留。
+
+Automatic callers set `BeginApply.Automatic=true`. For a receipt with a
+nonzero send sequence, Engine returns `conflict` if a newer receipt from the
+same device is available and applicable, or if a higher sequence from that
+device has already been applied automatically. A successful automatic
+`ReportApplyResult` advances the device high-water mark for this Engine
+instance. Unpairing clears it. Manual callers omit `Automatic` and can still
+apply the older receipt under the ordinary policy and observation checks.
 
 ReportApplyResult 对同 token、相同结果幂等；不同结果或过期代次报 conflict。ticket 未完成期间，宿主可携带 AppliedToken 报告确认属于本次写入的观察，SDK 返回 echo 且不广播；其他本地变化正常处理，并使旧 ticket 的成功确认冲突。宿主不可仅因“时间接近”就给变化附 token。
 

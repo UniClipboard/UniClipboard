@@ -35,6 +35,8 @@ type ClipPart struct {
 
 // Clip is the wire clip header the backend writes after being authorized.
 type Clip struct {
+	SendSeq           U64                    `json:"send_seq,omitempty"`
+	SendIntent        string                 `json:"send_intent,omitempty"`
 	SourceApplication *sourceapp.Application `json:"source_application,omitempty"`
 	TraceParent       string                 `json:"traceparent,omitempty"`
 	WireID            string                 `json:"wire_id"`
@@ -73,6 +75,9 @@ func validTraceParent(s string) bool {
 }
 
 func (c Clip) Validate() error {
+	if c.SendIntent != "" && c.SendIntent != "automatic" && c.SendIntent != "explicit" {
+		return NewError(CodeInvalidArgument)
+	}
 	if c.SourceApplication.Validate() != nil {
 		return NewError(CodeInvalidArgument)
 	}

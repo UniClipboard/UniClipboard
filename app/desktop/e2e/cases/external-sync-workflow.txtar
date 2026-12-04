@@ -43,8 +43,8 @@ ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
 ui-wait button 设备
 ui-click button 设备
-ui-wait button 邀请设备
-ui-click button 邀请设备
+ui-wait button 添加设备
+ui-click button 添加设备
 ui-wait button '跨网或命令行配对？改用完整票据 →'
 ui-click button '跨网或命令行配对？改用完整票据 →'
 ui-wait button 复制票据

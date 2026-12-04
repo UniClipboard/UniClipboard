@@ -1872,6 +1872,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if sess.connID != m.ConnectionID || subtle.ConstantTimeCompare([]byte(sess.token), []byte(m.SessionToken)) != 1 {
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeConflict)
 	}
+	sendStart := time.Now()
 	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
 	if err != nil {
 		return rpc.SendResult{}, err
@@ -1880,7 +1881,10 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	size, kind := clipMeasurement(m.Clip.Parts)
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer_size", Direction: "outgoing", Declared: size, ContentKind: kind})
 	startPath := sess.startPath(epoch)
+	logPath := sess.transferPath(epoch)
 	var body wire.BodyObservation
+	var writeSlotWait time.Duration
+	var ackWait time.Duration
 	var lastReportedBytes int64 = -1
 	var lastReportedAt time.Time
 	body.OnProgress = func(bytesSent int64, partIndex int) {
@@ -1904,13 +1908,30 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	}
 	defer func() {
 		res := "succeeded"
+		why := ""
 		if failure != nil {
 			res = "failed"
 			if ctx.Err() != nil {
 				res = "cancelled"
 			}
+			why = reason(failure)
 		}
 		b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer", Direction: "outgoing", Result: res, Declared: size, Bytes: body.Bytes, Duration: body.Duration(), Path: startPath})
+		syncdiag.LogTransfer(b.cfg.Observer, syncdiag.Record{
+			Kind:          "transfer",
+			Direction:     "outgoing",
+			ContentKind:   kind,
+			Result:        res,
+			Reason:        why,
+			Path:          logPath,
+			Declared:      size,
+			Bytes:         body.Bytes,
+			Duration:      time.Since(sendStart),
+			WriteSlotWait: writeSlotWait,
+			BodyDuration:  body.Duration(),
+			AckWait:       ackWait,
+			ReceiptStage:  result.ReceiptStage,
+		})
 	}()
 	var open []io.Closer
 	defer func() {
@@ -1940,12 +1961,15 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		ackCh, cleanupAck = sess.registerAckWaiter(m.Clip.WireID)
 		defer cleanupAck()
 	}
+	writeSlotStart := time.Now()
 	if !sess.acquireWrite(ctx) {
+		writeSlotWait = time.Since(writeSlotStart)
 		if ctx.Err() != nil {
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
 		}
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
+	writeSlotWait = time.Since(writeSlotStart)
 	sess.bodyActive.Store(true)
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = true
@@ -1990,10 +2014,12 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		BytesSent:  rpc.U64(size),
 		TotalBytes: rpc.U64(size),
 	})
+	ackStart := time.Now()
 	ackTimer := time.NewTimer(b.ackBudget())
 	defer ackTimer.Stop()
 	select {
 	case status := <-ackCh:
+		ackWait = time.Since(ackStart)
 		switch status {
 		case wire.ClipAckReceived:
 			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
@@ -2003,10 +2029,13 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 		}
 	case <-sess.done:
+		ackWait = time.Since(ackStart)
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 	case <-ctx.Done():
+		ackWait = time.Since(ackStart)
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
 	case <-ackTimer.C:
+		ackWait = time.Since(ackStart)
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeTimeout)
 	}
 }
@@ -2155,9 +2184,11 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	if err != nil || g.Decision != rpc.DecisionAccept || g.ReceiveID == nil {
 		return discardAndAck()
 	}
+	recvStart := time.Now()
 	epoch := b.epoch()
 	size, kind := clipMeasurement(o.Clip.Parts)
 	path := s.startPath(epoch)
+	logPath := s.transferPath(epoch)
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer_size", Direction: "incoming", Declared: size, ContentKind: kind})
 	body := &bodyObservation{}
 	if m.Hedged && m.Parts[0].Name == "image/png" {
@@ -2195,13 +2226,27 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		drainErr = rpc.NewError(rpc.CodeUnavailable)
 	}
 	status := "succeeded"
+	why := ""
 	if recvErr != nil || result != rpc.OutcomeCommit || drainErr != nil {
 		status = "failed"
 		if ctx.Err() != nil {
 			status = "cancelled"
 		}
+		why = reason(drainErr)
 	}
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer", Direction: "incoming", Result: status, Declared: size, Bytes: body.bytes, Duration: body.duration(), Path: path})
+	syncdiag.LogTransfer(b.cfg.Observer, syncdiag.Record{
+		Kind:         "transfer",
+		Direction:    "incoming",
+		ContentKind:  kind,
+		Result:       status,
+		Reason:       why,
+		Path:         logPath,
+		Declared:     size,
+		Bytes:        body.bytes,
+		Duration:     time.Since(recvStart),
+		BodyDuration: body.duration(),
+	})
 	return drainErr
 }
 

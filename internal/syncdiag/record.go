@@ -13,20 +13,24 @@ type Observer interface {
 }
 
 type Record struct {
-	Epoch       uint64
-	Kind        string
-	Phase       string
-	Direction   string
-	Result      string
-	Reason      string
-	Expected    bool
-	Duration    time.Duration
-	Path        string
-	From        string
-	To          string
-	ContentKind string
-	Declared    int64
-	Bytes       int64
+	Epoch         uint64
+	Kind          string
+	Phase         string
+	Direction     string
+	Result        string
+	Reason        string
+	Expected      bool
+	Duration      time.Duration
+	WriteSlotWait time.Duration
+	BodyDuration  time.Duration
+	AckWait       time.Duration
+	ReceiptStage  string
+	Path          string
+	From          string
+	To            string
+	ContentKind   string
+	Declared      int64
+	Bytes         int64
 }
 
 // LogConnection delivers a local connection record when the observer supports
@@ -36,6 +40,46 @@ func LogConnection(o Observer, r Record) {
 		defer func() { _ = recover() }()
 		logger.LogSyncConnection(r)
 	}
+}
+
+// LogTransfer delivers a local transfer record when the observer supports
+// local logs. Its delivery is independent of the metrics epoch.
+func LogTransfer(o Observer, r Record) {
+	if logger, ok := o.(interface{ LogSyncTransfer(Record) }); ok {
+		defer func() { _ = recover() }()
+		logger.LogSyncTransfer(r)
+	}
+}
+
+func (r Record) ValidTransferLog() bool {
+	if r.Duration < 0 || r.WriteSlotWait < 0 || r.BodyDuration < 0 || r.AckWait < 0 || r.Declared < 0 || r.Bytes < 0 {
+		return false
+	}
+	if r.Direction != "incoming" && r.Direction != "outgoing" {
+		return false
+	}
+	if !contentKind(r.ContentKind) || !Path(r.Path) {
+		return false
+	}
+	switch r.Result {
+	case "succeeded", "failed", "cancelled":
+	default:
+		return false
+	}
+	if r.Reason != "" && !Reason(r.Reason) {
+		return false
+	}
+	if r.ReceiptStage != "" {
+		if r.Direction != "outgoing" {
+			return false
+		}
+		switch r.ReceiptStage {
+		case "remote_received", "remote_discarded", "local_written":
+		default:
+			return false
+		}
+	}
+	return true
 }
 
 func (r Record) ValidConnectionLog() bool {

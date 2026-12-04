@@ -1185,6 +1185,12 @@
     "sync_clip": {
       "type": "object",
       "properties": {
+        "send_seq": {
+          "$ref": "#/$defs/uint64"
+        },
+        "send_intent": {
+          "enum": ["automatic", "explicit"]
+        },
         "wire_id": {
           "type": "string",
           "maxLength": 128

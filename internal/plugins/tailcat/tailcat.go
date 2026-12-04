@@ -45,6 +45,9 @@ func NewOn(tr session.Transport) *Plugin { return &Plugin{tr: tr} }
 // in-process handshake authority.
 func (*Plugin) SupportsPeerRuntimeGeneration() bool { return true }
 
+// SupportsSendSequence opts the built-in backend into sequenced clip metadata.
+func (*Plugin) SupportsSendSequence() bool { return true }
+
 func (p *Plugin) Spec() plugin.Spec {
 	return plugin.Spec{ID: ID, Version: "1", APIVersion: 1, Capabilities: []string{plugin.CapSyncBackend}, TransportKind: plugin.TransportPeerSessions}
 }

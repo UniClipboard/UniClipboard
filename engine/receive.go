@@ -41,6 +41,9 @@ type receiveRequest struct {
 	ctx               context.Context // optional transport receive lifetime
 	hedgeView         string
 	hedgeRoute        uint8
+	deliveryMode      DeliveryMode
+	sendSeq           uint64
+	sendIntent        string
 	sourceApplication *sourceapp.Application
 	traceParent       string
 	backend           PluginID
@@ -93,6 +96,9 @@ type receiveTicket struct {
 	backend           PluginID
 	source            DeviceID
 	channel           string
+	deliveryMode      DeliveryMode
+	sendSeq           uint64
+	sendIntent        string
 	ephemeral         bool
 	key               store.DedupKey
 	reserved          int64
@@ -305,6 +311,9 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		backend:           req.backend,
 		source:            req.source,
 		channel:           req.channel,
+		deliveryMode:      req.deliveryMode,
+		sendSeq:           req.sendSeq,
+		sendIntent:        req.sendIntent,
 		ephemeral:         req.ephemeral,
 		key:               key,
 		reserved:          reservation,
@@ -587,9 +596,14 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return // the receive is not recorded as done, so it is not delivered either
 	}
 	now := time.Now()
+	deliveryMode := t.deliveryMode
+	if deliveryMode == "" {
+		deliveryMode = DeliveryLive
+	}
 	rc := &receipt{c: c, backend: t.backend, traceCtx: t.traceCtx, expires: now.Add(e.res.ReceivedTTL), ReceivedContent: ReceivedContent{
 		ReceiptID: ReceiptID(e.newID()), Content: desc, PeerID: peer, ChannelID: t.channel, AutoApply: autoApply, ReceivedAtMs: now.UnixMilli(),
-		ExpiresAtMs: now.Add(e.res.ReceivedTTL).UnixMilli(), ApplyState: ApplyAvailable, HistoryID: hid,
+		ExpiresAtMs: now.Add(e.res.ReceivedTTL).UnixMilli(), ApplyState: ApplyAvailable, HistoryID: hid, DeliveryMode: deliveryMode,
+		SendSeq: t.sendSeq, SendIntent: t.sendIntent,
 	}}
 	// The commit point: state and trust may have moved on while the record was
 	// written, in which case the record and the dedup entry are taken back.
@@ -698,12 +712,34 @@ func (e *Engine) expireReceived() {
 	}
 }
 
+// autoApplySupersededLocked checks both completed applications and coalesced
+// arrivals from the same device. It does not use the remote clock or affect
+// manual use. The received list is bounded by the Engine's resource policy.
+func (e *Engine) autoApplySupersededLocked(r *receipt, now time.Time) bool {
+	if r.PeerID == "" || r.SendSeq == 0 {
+		return false
+	}
+	if r.SendSeq < e.lastAutoAppliedSeq[r.PeerID] {
+		return true
+	}
+	for _, newer := range e.recv {
+		if newer.PeerID == r.PeerID && newer.SendSeq > r.SendSeq &&
+			newer.ApplyState == ApplyAvailable && now.Before(newer.expires) &&
+			e.appliable(newer.c, e.policyLocked(newer.backend)) {
+			return true
+		}
+	}
+	return false
+}
+
 // receivedLocked lists the entries that have not expired, newest first.
 func (e *Engine) receivedLocked(now time.Time) []ReceivedContent {
 	out := make([]ReceivedContent, 0, len(e.recv))
 	for i := len(e.recv) - 1; i >= 0; i-- {
 		if r := e.recv[i]; r.locked || now.Before(r.expires) { // being applied keeps an entry listed
-			out = append(out, r.ReceivedContent)
+			item := r.ReceivedContent
+			item.AutoApplySuperseded = e.autoApplySupersededLocked(r, now)
+			out = append(out, item)
 		}
 	}
 	return out

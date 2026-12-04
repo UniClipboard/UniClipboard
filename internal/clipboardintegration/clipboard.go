@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -231,7 +232,13 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 			delete(c.tried, id)
 		}
 	}
-	r := rs[0] // newest
+	i := slices.IndexFunc(rs, func(candidate engine.ReceivedContent) bool {
+		return !candidate.AutoApplySuperseded
+	})
+	if i < 0 {
+		return
+	}
+	r := rs[i]
 	if r.ApplyState != engine.ApplyAvailable || c.tried[r.ReceiptID] {
 		return
 	}
@@ -246,7 +253,7 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	if c.epoch == "" || (before != "" && before != c.seen) {
 		return
 	}
-	tk, err := c.e.BeginApply(ctx, engine.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
+	tk, err := c.e.BeginApply(ctx, engine.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq, Automatic: true})
 	if err != nil {
 		if c.lost(err) {
 			c.epoch = ""

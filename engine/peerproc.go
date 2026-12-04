@@ -30,6 +30,7 @@ type peerProcBackend struct {
 	bindingID      string
 
 	supportsRuntimeGeneration bool
+	supportsSendSequence      bool
 
 	pm   sync.Mutex // serializes pushes and guards the rest
 	rev  uint64

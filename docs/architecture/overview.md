@@ -421,6 +421,20 @@ The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.
 
+The mobile host detects a system share before it resumes automatic clipboard
+work. Send To holds the share session through import and dismissal. While the
+session is active, automatic clipboard capture and application pause. Remote
+receipts remain available for manual copy. After dismissal, iOS offers manual
+capture for the clipboard content that was already present. Android uses the
+next readable clipboard snapshot as a baseline. Subsequent copies use the
+ordinary capture path.
+
+Immediately before an automatic write, each mobile host checks for an
+unobserved local clipboard change. The host defers the write on a conflict.
+It also defers application of a Relay catch-up receipt after a local clipboard
+change in the current foreground session. The clipboard and an explicit send
+can progress independently of mailbox download and local receipt commit.
+
 Android can capture verification codes from new incoming SMS broadcasts.
 The setting defaults off and requires the operating system's incoming SMS
 permission. The native receiver accepts only a single unambiguous code. It

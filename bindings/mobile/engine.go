@@ -1450,6 +1450,7 @@ type applyReqDTO struct {
 	ReceiptID        engine.ReceiptID `json:"receipt_id"`
 	ExpectedEpoch    string           `json:"expected_epoch"`
 	ExpectedSequence json.RawMessage  `json:"expected_sequence"`
+	Automatic        bool             `json:"automatic,omitempty"`
 }
 
 func marshalApplyTicket(t engine.ApplyTicket) (string, error) {
@@ -1474,6 +1475,7 @@ func (m *Engine) BeginApply(reqJSON string) (string, error) {
 		ReceiptID:        dto.ReceiptID,
 		ExpectedEpoch:    dto.ExpectedEpoch,
 		ExpectedSequence: seq,
+		Automatic:        dto.Automatic,
 	})
 	if err != nil {
 		return "", wrapErr(err)

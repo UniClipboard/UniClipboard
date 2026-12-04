@@ -1,0 +1,24 @@
+appId: app.uniclipboard.shell
+name: Verify the Relay receipt remains available on mobile
+---
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          id: home-menu
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn:
+          id: history-layout-menu
+- tapOn: 'Transfer results|传输结果'
+- extendedWaitUntil:
+    visible:
+      id: receive-results-close
+    timeout: 15000
+- assertVisible: '.*${DEVICE_NAME}.*${RELAY_TEXT_SIZE}.*'
+- takeScreenshot: conflict-received
+- tapOn:
+    id: receive-results-close

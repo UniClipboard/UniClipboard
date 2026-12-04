@@ -40,6 +40,7 @@ internal class ShizukuClipboardController(
   private val appContext: Context,
   private val onBackgroundClipCaptured: (AndroidClipSnapshot) -> Unit,
   private val onStateChanged: (String) -> Unit,
+  private val canReadAutomatically: () -> Boolean,
 ) {
   companion object {
     private const val TAG = "UnicShizukuClip"
@@ -79,6 +80,7 @@ internal class ShizukuClipboardController(
 
   private var lastStamp = ""
   private var lastSnapshotJson = ""
+  private var lastWrittenVersion: String? = null
 
   private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
     Shizuku.UserServiceArgs(
@@ -87,7 +89,7 @@ internal class ShizukuClipboardController(
       .daemon(false)
       .processNameSuffix("clipboard")
       .debuggable(BuildConfig.DEBUG)
-      .version(3)
+      .version(4)
   }
 
   private val serviceConnection = object : ServiceConnection {
@@ -170,6 +172,10 @@ internal class ShizukuClipboardController(
   private val pollRunnable = object : Runnable {
     override fun run() {
       if (!shouldRunPollTick()) return
+      if (!canReadAutomatically()) {
+        scheduleNextPoll()
+        return
+      }
       val service = clipboardService
       if (service == null) {
         if (hasPermission()) {
@@ -325,18 +331,27 @@ internal class ShizukuClipboardController(
     }
   }
 
-  fun writeTextSync(text: String): Boolean {
+  fun writeTextSync(
+    text: String,
+    allowWrite: ((String?) -> Boolean)?,
+    onWritten: (String?) -> Unit,
+  ): Boolean {
     if (!hasPermission()) return false
     val latch = CountDownLatch(1)
     var ok = false
     workerHandler.post {
       try {
-        val service = ensureConnectedInternal()
-        ok = service?.setPrimaryClipText(text) == true
-        if (ok) {
-          // Refresh baseline so our own write isn't re-emitted on the next poll tick.
-          seedBaselineFromService(service)
+        val service = ensureConnectedInternal() ?: return@post
+        val expected = if (allowWrite == null || !canReadAutomatically()) null else service.primaryClipVersion
+        if (allowWrite != null && !allowWrite(expected)) return@post
+        val result = service.setPrimaryClipText(text, expected) ?: return@post
+        if (result == CLIPBOARD_WRITE_CONFLICT) {
+          allowWrite?.invoke(null)
+          return@post
         }
+        lastWrittenVersion = result.takeIf { it.isNotEmpty() }
+        onWritten(lastWrittenVersion)
+        ok = true
       } catch (_: DeadObjectException) {
         synchronized(stateLock) {
           clipboardService = null
@@ -481,7 +496,7 @@ internal class ShizukuClipboardController(
   }
 
   private fun seedBaselineFromService(service: IClipboardUserService?) {
-    if (service == null) return
+    if (service == null || !canReadAutomatically()) return
     try {
       lastStamp = service.primaryClipStamp.orEmpty()
       lastSnapshotJson = service.primaryClipJson.orEmpty()
@@ -495,13 +510,15 @@ internal class ShizukuClipboardController(
     } catch (_: Exception) {
       return
     }
+    val version = obj.optString("version").takeIf { it.isNotEmpty() }
+    if (version != null && version == lastWrittenVersion) return
     val type = obj.optString("type", "")
     when (type) {
       "text" -> {
         val text = obj.optString("content", "")
         val html = obj.optString("html", "")
         if (text.isNotEmpty() && !text.trim().startsWith("unic-pair:")) {
-          onBackgroundClipCaptured(AndroidClipSnapshot.Text(text, html))
+          onBackgroundClipCaptured(AndroidClipSnapshot.Text(text, html, version))
         }
       }
       "image" -> {
@@ -526,7 +543,7 @@ internal class ShizukuClipboardController(
           false
         }
         if (copied && dest.length() > 0L) {
-          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mime))
+          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mime, version))
         } else {
           runCatching { dest.delete() }
         }

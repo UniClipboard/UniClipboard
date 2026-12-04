@@ -12,9 +12,17 @@ public final class UnicStartupSubscriber: ExpoAppDelegateSubscriber {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil
   ) -> Bool {
+    IncomingShare.noteHandoff(launchOptions?[.url] as? URL)
     if application.applicationState != .background {
       UnicStartup.prepareExistingProfile()
     }
+    return false
+  }
+
+  public func application(
+    _ app: UIApplication, open url: URL, options: [UIApplication.OpenURLOptionsKey: Any] = [:]
+  ) -> Bool {
+    IncomingShare.noteHandoff(url)
     return false
   }
 

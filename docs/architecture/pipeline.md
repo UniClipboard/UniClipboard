@@ -109,6 +109,9 @@ are Action, Enricher, Action plus Enricher, and external-channel backend.
 Engine assembles the verified child process before registering its capabilities
 or publishing the backend and its policy. An inactive,
 enabled instance can activate when the user saves its required settings.
+Engine runs each external Go plugin from a verified private copy named
+`unic-plugin-<plugin-id>` with the original executable extension. Instances
+of the same plugin share the executable name and run as separate processes.
 External Go plugin subprocesses receive a minimal allowlisted environment
 (`UNIC_PLUGIN_PROTOCOL`, `UNIC_PLUGIN_DIR`, OS temporary-directory and Windows
 system-root variables, Unix TLS certificate variables, and outbound HTTP proxy

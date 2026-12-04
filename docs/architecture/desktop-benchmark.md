@@ -71,6 +71,26 @@ Both scenarios run production `unicd` with default Go GC, telemetry disabled, Sm
 
 Both scenarios remain opt-in and do not alter the default desktop suite (`AllScenarioIDs`) or scheduled workflows.
 
+## Audit Log resource benchmarks
+
+The interactive suite can compare repeated visits to Audit Log with repeated
+visits to Settings. Both scenarios start in History, exercise the native main
+window, and record `gui` and `unicd` physical memory and CPU separately. Use
+the same standard corpus and the same interactive build options for both
+scenarios. Measure the Settings scenario on the last revision before Audit Log
+and again on the target revision. Then measure the Audit Log scenario on the
+target revision. The first comparison measures the change in ordinary
+browsing. The second compares the two workloads on the same build.
+
+The standalone service benchmark compares the production daemon before Audit
+Log, the target daemon with collection active, and a target daemon built with
+the Engine collector bypassed. It submits synthetic clipboard content to the
+real local service and records commit latency, process resources, audit query
+latency, and audit storage. Run it separately from the Desktop scenarios.
+
+See the [Audit Log benchmark receipt](../exec/0045-audit-resource-benchmark.md)
+for commands, results, and measurement limits.
+
 ## 不变量
 
 - **生产构建零污染**：默认 `unicd` 与 `unic-desktop` 构建（无 `bench_probe`、`desktop_e2e` tag）绝不包含探针代码、不开启 `automation.sock`、不产生额外 goroutine；跨 OS 编译与 `production-boundary` 测试守住 `desktopdemo` 与核心 `engine/`/`internal/` 无依赖回流。

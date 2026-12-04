@@ -299,15 +299,27 @@ not change RequestID deduplication. See the [Action contract](../contracts/clipb
 
 ## Local audit log
 
-Engine maintains an independent, local-only `audit.sqlite` inside the Engine
-profile directory (`internal/audit/`, `engine/audit.go`). Business paths
+Engine maintains a local audit catalogue at `audit-catalog.sqlite` and data
+segments in `audit-segments/` inside the Engine profile (`internal/audit/`,
+`engine/audit.go`).
+Business paths
 enqueue strictly allowlisted metadata non-blockingly to a single background
 writer with bounds for the queue (1,024 events), metadata (2 KiB) and steps
 per trace (128). Retention defaults to 30 days. The writer prunes against a
-256 MiB disk target. A database transaction can temporarily grow the journal.
-Audit records hold
-only weak `history_id` references so deleting or expiring history preserves
-audit evidence. Overflow, cap hits, or write failures never block primary
+512 MiB disk target by default. Desktop uses the local service default.
+The Desktop settings let users change retention days. Engine embedders can
+override the disk target with `AuditOptions.MaxDiskBytes`. The audit writer
+starts a new segment on a new UTC day or when the latest file needs rotation.
+Each segment contains complete trace records and their evidence. Late steps
+return to the segment that owns the trace. The read path merges segment
+results using the public sort keys and cursor.
+Write admission reserves capacity for main pages, WAL frames and checkpoint
+growth. If the journal cannot be reused safely, audit collection reports a
+capacity gap and retries on future activity. The primary clipboard path
+continues independently.
+Audit records hold weak `history_id` references so deleting or expiring history
+preserves audit evidence. Exact lookups by a nonempty history ID use the
+partial history index. Overflow, cap hits, or write failures never block primary
 clipboard operations and instead mark affected traces incomplete or persist
 collection gap windows. On restart, previously persisted in-flight attempts and
 steps transition to `unknown` with `incomplete_reason=service_restart`. Audit
@@ -323,10 +335,12 @@ of an external effect, audit records the effect as unknown when it could have
 occurred. Confirmed local trust and channel mutations and aggregate history
 cleanup are system records.
 
-The audit writer owns the retention setting and stores it in `audit.sqlite`.
-Users can select 7, 30, or 90 days. Clear reserves journal space before it starts
-and releases whole audit tables for reuse. This limits the pages written to the
-WAL during clear. One durable transaction removes the records, advances the
-generation and writes the receipt. Queued and late results keep the generation
-of their operation. Export releases each bounded read before writing the batch
-to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+The catalogue owns the retention setting. Users can select 7, 30, or 90 days.
+Retention removes a wholly expired segment as a file and prunes a partially
+expired segment in bounded batches.
+
+Clear advances the generation, removes the old segment registrations and
+writes the receipt in one durable catalogue transaction. Pruning and startup
+remove unregistered audit segment files. Queued and late results keep the
+generation of their operation. Export releases each bounded read before
+writing the batch to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).

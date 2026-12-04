@@ -29,6 +29,7 @@ type autoWindow struct {
 
 type autoNode struct {
 	ID     string          `json:"id"`
+	Parent string          `json:"parent"`
 	Role   string          `json:"role"`
 	Label  string          `json:"label"`
 	Value  string          `json:"value"`

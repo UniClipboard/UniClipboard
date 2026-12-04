@@ -58,6 +58,17 @@ builds passed.
 
 ## Near-capacity clear
 
+The original capacity measurements in this receipt use the earlier 256 MiB
+default. The local service now reports a default target of 512 MiB for both
+fresh and existing profiles. An existing profile kept its saved 90-day
+retention after restart with the new build.
+
+At the 512 MiB target, three production clear runs started with 463.50 MiB
+of database and WAL after pruning 200 expired traces in each run. The clear
+requests returned in 321.10, 338.80, and 386.66 ms. The combined database,
+WAL, SHM and rollback journal peaked at 464.08 MiB. Every clear receipt
+survived restart.
+
 On macOS ARM64, three production service runs started from a 243,286,016-byte
 audit database. The retention request removed 200 expired traces before each
 clear. The three clear requests returned in 1841.29, 1942.25, and 1839.11 ms.
@@ -130,17 +141,137 @@ retry runs completed 13,200 measured operations with zero business failures.
 
 The audit history lookup scanned the fixture's trace table in a separate
 query-plan check. An explicit nonempty history-ID predicate selected the
-existing partial index. A timed experiment is needed to measure its effect
-on writer throughput and clear latency.
+existing partial index. The writer and exact history-ID queries now use that
+predicate.
+
+An instrumented follow-up used a single binary with the old lookup in one arm
+and the indexed lookup in the other. Each arm processed 240 operations with
+audit enabled. Sender write batches of at least 5 ms fell from 162 to 13.
+Both arms completed every business operation and recorded zero drops. The
+indexed arm spent 1,171.86 ms of its 1,173.48 ms clear request in the transaction
+body and 0.018 ms waiting for the writer. The experiment did not reproduce
+the previous 5.84-second clear.
+
+### Indexed matched rerun
+
+The same macOS host repeated all 18 arms with the indexed queries. The run
+completed 10,800 measured operations with zero business failures. All three
+slow-export arms ran through the full sample window with zero audit drops.
+The concurrent clear requests returned in 102.57, 101.30, and 526.70 ms. All
+backlog arms confirmed a persisted gap after the queue reached 1,024 events.
+They drained within 130 ms after releasing the writer.
+
+| Workload | Submit p95 off → on | Receive receipt p95 off → on | Clipboard apply p95 off → on | Pairs passing p95 and p99 limits |
+|---|---:|---:|---:|---:|
+| Slow export | 7.31 → 7.49 | 6.93 → 6.84 | 3.67 → 3.65 | 3 / 3 |
+| Concurrent clear | 8.55 → 8.43 | 7.52 → 7.55 | 3.90 → 3.95 | 2 / 3 |
+| Write backlog | 8.57 → 11.28 | 8.43 → 13.34 | 4.68 → 8.18 | 2 / 3 |
+
+The third concurrent clear pair exceeded the receive receipt p95 and p99
+limits. Its slowest receipts occurred outside the clear interval. The third
+backlog pair exceeded the submission, receipt and application limits. Its
+largest p95 differences occurred after the writer pause ended.
+All paired runs met the active memory limit. The greatest peak physical
+footprint increase was 21.69 MiB. At least one node in every pair exceeded
+the 15% active CPU time limit. The greatest increase was 142.33%.
+
+The connected idle comparison ran for five minutes in each mode. Both nodes
+met the CPU and memory limits. The measured median physical footprint
+increased by 3.70 MiB on the sender and 3.03 MiB on the receiver. The
+one-core CPU percentage-point change stayed below 0.01 on both nodes.
+
+### Steady audit visibility and query shapes
+
+At a measured rate of 20 business submissions per second, both arms completed
+600 submissions and peer receipts. All 600 audited sender traces became
+query-visible with zero recorded drops on either node. From enqueue to first
+query visibility, p95 was 25.98 ms and p99 was 30.33 ms. The audited filtered
+50-row list and 128-step detail each returned the expected result in all 120
+requests. Their p95 latencies were 12.55 ms and 16.78 ms respectively.
+
+The synchronous burst offered 1,000 requests to each arm at 100 per second.
+The audited arm committed 1,000 submissions, delivered 968 peer receipts, and
+reported 32 superseded sends. Both writers drained within 29 ms with zero
+recorded drops. The control committed 942 submissions, delivered 657 receipts,
+and reported 285 superseded sends. Its remaining 58 requests hit the local API
+concurrency limit. The control failure prevents a matched terminal-outcome
+claim for this workload.
+
+A bounded retry used the existing asynchronous submission option and read the
+committed results afterward. Both arms accepted 1,000 submissions at the same
+measured rate, with zero HTTP rejections or unexpected business outcomes.
+The control recorded 935 receipts and 65 superseded sends. The audited arm
+recorded 921 receipts and 79 superseded sends. Both audited writers drained
+within 83 ms and reported zero drops. The peer contract permits a newer send
+to supersede an earlier pending send.
+
+## Global storage capacity baseline
+
+A production daemon at `b072c1753` started each workload from a separate copy
+of a 254.17 MiB audit database. The sampler followed the audit database and
+sidecars from setup through shutdown. The three workloads exceeded the
+256 MiB limit without failing a service request.
+
+| Workload | Peak including audit sidecars | Observed outcome |
+|---|---:|---|
+| Ordinary audit writes | 259.87 MiB | A post-write prune removed about 8,000 retained traces. |
+| Pinned SQLite read snapshot | 259.63 MiB | The reader kept a stable snapshot while the WAL grew. |
+| Large retention sweep | 482.90 MiB | The retention request removed 17,005 expired traces. |
+
+The previous clear fix stays within the measured bound for its own workload.
+The storage gate remains open for the wider writer and maintenance workload.
+The indexed matched-run binary reproduced all three failures. Its sampled
+peaks including sidecars were 259.86, 259.86, and 482.90 MiB respectively.
+An isolated macOS ARM64 SQLite VFS probe rejected WAL growth at a 640 KiB
+test budget. The pinned reader kept its snapshot. After it released the
+snapshot, the writer checkpointed, resumed, and reopened with a valid value
+and successful `quick_check`. This probe uses a synthetic database and clean
+reopen. The production audit store still uses its existing file handling.
+
+## Segmented SQLite acceptance
+
+The final development format starts a new audit catalogue and segments. It
+ignores any `audit.sqlite` from the earlier development prototype. The
+prototype file stays in place and its data and settings are outside the new
+catalogue. A macOS ARM64 real-daemon check covers rollover, query, expiry,
+clear and restart under the new format. The original file kept the same hash
+after the new store was cleared and restarted. The 512 MiB run observed a
+9.47 MiB peak and returned the committed clear receipt in 3.71 ms.
+
+The final catalogue uses active membership for both reads and file cleanup.
+A replay recreated an owned segment file after clear committed. Startup
+removed it and preserved an unrelated file in the segments directory. The
+segmented read path resolves lineage once. The production schema omits the
+unused request ID and source application name columns.
+
+An 8 MiB test-only override repeated the sequence with a pinned SQLite
+reader. The service recorded a `disk_cap` gap. The snapshot stayed stable,
+and the writer committed a new record after release. The sampled peak was
+1.88 MiB. Clear returned in 2.26 ms and the receipt survived restart.
+
+A short follow-up used one audit-off/audit-on pair per workload, a ten-second
+warmup and 240 operations per arm. All 1,440 business operations completed.
+The slow export and concurrent clear pairs met the latency thresholds. The
+clear receipt took 6.44 ms and overlapped one business operation. The backlog
+pair recorded its persisted overflow gap and drained within 163 ms. Its
+submission, confirmed receipt and end-to-end application latency exceeded
+the thresholds. This short comparison measured the original segmented
+prototype. The final development format requires a fresh performance run.
 
 ## Acceptance limits
 
-Native Desktop save dialogs and system clipboard behavior remain unverified
-in this receipt. The headless application check uses a separate adapter
-process and a directory-backed clipboard fixture. The near-capacity run
+An isolated named macOS pasteboard verified end-to-end native clipboard
+application in standalone and Desktop-owned service lifecycles. Both paths
+read back the exact bytes and returned ordered audit application steps for
+the same attempt. The general pasteboard, graphical save dialogs, and native
+Desktop display performance remain open. Linux and Windows runtime acceptance
+remains open. The headless application check uses a separate adapter process
+and a directory-backed clipboard fixture. The near-capacity run
 measures the clear and retention operations against an isolated, seeded
-database. The global disk bound for ordinary writer growth and other
-maintenance transactions requires separate measurements.
+database. The historical global disk failures were measured before segmentation.
+The segmented acceptance covers its listed workloads, one pinned snapshot,
+and process restart. Sustained 512 MiB growth and cross-platform crash
+recovery remain open.
 
 Docs-Verified: docs/architecture/pipeline.md
 Docs-Verified: docs/architecture/desktop-runtime.md

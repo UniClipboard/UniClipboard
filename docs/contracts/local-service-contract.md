@@ -702,9 +702,11 @@ body starts, the trailer reports `complete` or a fixed error reason. Clients
 must discard partial output when the trailer is missing or differs from
 `complete`.
 
-Clear removes traces, related steps and collection gaps in the same transaction
-that advances the audit generation and adds the clear receipt. A failed
-transaction preserves the previous generation and records. Operations accepted
+Clear makes traces, related steps and collection gaps inaccessible in the
+same catalogue transaction that advances the audit generation and adds the
+clear receipt. The service removes retired files after commit and retries
+incomplete cleanup. A failed transaction preserves the previous generation
+and records. Operations accepted
 in the previous generation cannot restore cleared records. An older export stops
 before its next batch. Bytes already delivered to a client remain outside the
 clear operation. History and its files use a separate retention policy.

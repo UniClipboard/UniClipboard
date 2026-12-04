@@ -59,6 +59,7 @@ type benchSession struct {
 	interactive bool
 	metricsDir  string
 	startupDir  string
+	windowSize  string
 	trackedPIDs map[int]string // pid -> expected executable path
 }
 
@@ -119,9 +120,13 @@ func (s *benchSession) env(forLauncher bool) []string {
 	}
 	out = append(out, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
 	if s.interactive {
+		windowSize := s.windowSize
+		if windowSize == "" {
+			windowSize = "1100x720"
+		}
 		out = append(out,
 			"UNIC_DESKTOP_E2E_PROFILE="+s.profile.HomeDir,
-			"UNIC_DESKTOP_E2E_WINDOW=1100x720",
+			"UNIC_DESKTOP_E2E_WINDOW="+windowSize,
 			"UNIC_DESKTOP_E2E_THEME=light",
 			"MYGO_AUTOMATION=",
 		)

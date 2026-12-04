@@ -13,15 +13,17 @@ import (
 
 // Canonical scenario identifiers.
 const (
-	ScenarioBgIdleNormal      = "bg-idle-normal"
-	ScenarioBgIdleLightweight = "bg-idle-lightweight"
-	ScenarioFgVisibleIdle     = "fg-visible-idle"
-	ScenarioFgInteractive     = "fg-interactive"
-	ScenarioFgCloseReclaim    = "fg-close-reclaim"
-	ScenarioQpLifecycle       = "qp-lifecycle"
-	ScenarioFgStartup         = "fg-startup"
-	ScenarioUnicdImage        = "unicd-image"
-	ScenarioUnicdImagePaired  = "unicd-image-paired"
+	ScenarioBgIdleNormal          = "bg-idle-normal"
+	ScenarioBgIdleLightweight     = "bg-idle-lightweight"
+	ScenarioFgVisibleIdle         = "fg-visible-idle"
+	ScenarioFgInteractive         = "fg-interactive"
+	ScenarioFgAuditInteractive    = "fg-audit-interactive"
+	ScenarioFgSettingsInteractive = "fg-settings-interactive"
+	ScenarioFgCloseReclaim        = "fg-close-reclaim"
+	ScenarioQpLifecycle           = "qp-lifecycle"
+	ScenarioFgStartup             = "fg-startup"
+	ScenarioUnicdImage            = "unicd-image"
+	ScenarioUnicdImagePaired      = "unicd-image-paired"
 )
 
 // Track identifies whether a run exercises production binaries or E2E/probe binaries.
@@ -118,7 +120,7 @@ func ParseScenarios(raw string) ([]string, error) {
 	if trimmed == "" || strings.EqualFold(trimmed, "all") {
 		return AllScenarioIDs(), nil
 	}
-	scenarios := append(AllScenarioIDs(), ScenarioFgStartup, ScenarioUnicdImage, ScenarioUnicdImagePaired)
+	scenarios := append(AllScenarioIDs(), ScenarioFgStartup, ScenarioUnicdImage, ScenarioUnicdImagePaired, ScenarioFgAuditInteractive, ScenarioFgSettingsInteractive)
 	valid := map[string]bool{}
 	for _, id := range scenarios {
 		valid[id] = true

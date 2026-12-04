@@ -30,6 +30,9 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	if err := configureUnicdImageScenarios(&opts); err != nil {
 		return nil, err
 	}
+	if err := configureWorkspaceScenarios(&opts); err != nil {
+		return nil, err
+	}
 	if opts.Repetitions < 1 {
 		opts.Repetitions = 1
 	}
@@ -169,7 +172,8 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 	}); err != nil {
 		return nil, err
 	}
-	if _, err := report.WriteSHA256SUMS(opts.OutputDir, "report.json", "report.md", "report.html"); err != nil {
+	files := append([]string{"report.json", "report.md", "report.html"}, runRunner.workspaceArtifacts...)
+	if _, err := report.WriteSHA256SUMS(opts.OutputDir, files...); err != nil {
 		return nil, err
 	}
 
@@ -182,10 +186,11 @@ func Run(ctx context.Context, opts Options) (*report.Report, error) {
 }
 
 type runner struct {
-	opts        Options
-	timings     Timings
-	manifests   map[fixture.Preset]*fixture.Manifest
-	fixtureDirs map[fixture.Preset]string
+	opts               Options
+	timings            Timings
+	manifests          map[fixture.Preset]*fixture.Manifest
+	fixtureDirs        map[fixture.Preset]string
+	workspaceArtifacts []string
 }
 
 func (r *runner) logf(format string, args ...any) {
@@ -255,6 +260,12 @@ func (r *runner) executeScenario(ctx context.Context, id string) ([]report.Scena
 		}
 		ds := r.preferredStandardDataset()
 		res := r.runFgInteractiveOnce(ctx, ds)
+		return []report.ScenarioResult{res}, nil
+
+	case ScenarioFgAuditInteractive, ScenarioFgSettingsInteractive:
+		res := r.runRepeated(ctx, id, string(TrackInteractive), fixture.PresetStandard, r.opts.Repetitions, func(round int) (report.ScenarioResult, error) {
+			return r.runWorkspaceOnce(ctx, id, round), nil
+		})
 		return []report.ScenarioResult{res}, nil
 
 	case ScenarioFgCloseReclaim:

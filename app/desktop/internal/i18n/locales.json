@@ -11560,5 +11560,41 @@
     "ja": "アクセサリー",
     "pt-BR": "Acessório",
     "ru": "Аксессуар"
+  },
+  "导出": {
+    "en": "Export",
+    "ja": "エクスポート",
+    "pt-BR": "Exportar",
+    "ru": "Экспорт"
+  },
+  "导出图片": {
+    "en": "Export Image",
+    "ja": "画像をエクスポート",
+    "pt-BR": "Exportar imagem",
+    "ru": "Экспортировать изображение"
+  },
+  "将剪贴板中的图片原样导出为本地图片文件。": {
+    "en": "Export clipboard images directly as local image files.",
+    "ja": "クリップボードの画像を元の形式でローカルの画像ファイルとしてエクスポートします。",
+    "pt-BR": "Exporta imagens da área de transferência diretamente como arquivos locais.",
+    "ru": "Экспортирует изображения из буфера обмена в локальные файлы без изменений."
+  },
+  "已导出图片": {
+    "en": "Image exported",
+    "ja": "画像をエクスポートしました",
+    "pt-BR": "Imagem exportada",
+    "ru": "Изображение экспортировано"
+  },
+  "已导出文件": {
+    "en": "File exported",
+    "ja": "ファイルをエクスポートしました",
+    "pt-BR": "Arquivo exportado",
+    "ru": "Файл экспортирован"
+  },
+  "在访达中显示": {
+    "en": "Show in Finder",
+    "ja": "Finder で表示",
+    "pt-BR": "Mostrar no Finder",
+    "ru": "Показать в Finder"
   }
 }

@@ -10,7 +10,12 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { ClipboardDetailPane } from './ClipboardDetailPane';
-import { ClipboardDetailPage } from './ios/ClipboardDetailPage';
+import { ConnectedMessageToast } from './ConnectedMessageToast';
+import {
+  ClipboardDetailPage,
+  DETAIL_TOOLBAR_HEIGHT,
+  detailToolbarBottom,
+} from './ios/ClipboardDetailPage';
 import type { ClipboardItem } from '@/types/clipboard';
 import type { ClipboardDetailModalProps } from './ClipboardDetailModal.types';
 
@@ -43,6 +48,7 @@ function DetailSheet({ visible, onDismiss, c, item, containerColor }: ClipboardD
     >
       <View style={[styles.fill, { backgroundColor: containerColor ?? c.theme.colors.background }]}>
         <ClipboardDetailPane c={c} item={item ?? c.detailItem} onClose={onDismiss} />
+        <ConnectedMessageToast />
       </View>
     </Modal>
   );
@@ -108,6 +114,9 @@ function DetailPushPage({ visible, onDismiss, c, item }: ClipboardDetailModalPro
       <GestureDetector gesture={edgeSwipe}>
         <Animated.View style={[styles.fill, styles.pageShadow, pageStyle]}>
           <ClipboardDetailPage c={c} item={page} onClose={onDismiss} />
+          <ConnectedMessageToast
+            bottomOffset={detailToolbarBottom(c.insets.bottom) + DETAIL_TOOLBAR_HEIGHT + 12}
+          />
         </Animated.View>
       </GestureDetector>
     </View>

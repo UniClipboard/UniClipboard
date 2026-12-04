@@ -70,7 +70,7 @@ return {
     id = "title",                       -- [a-z][a-z0-9_-]*, ≤64 bytes, unique within plugin
     title = "Title Case",               -- 1..64 bytes plain text (single language)
     accepts = { "text" },               -- Lua supports text only
-    placements = { "history.item_menu", "history.toolbar" }, -- "quick_panel" or "cue" with a cue block
+    placements = { "history.item_menu", "history.toolbar" }, -- also "history.context_menu", "history.actionbar_more", "quick_panel", or "cue" with a cue block
     post_actions = { "copy", "notify" },-- copy/notify/present/select/none (none is mutually exclusive)
   } },
 
@@ -300,7 +300,7 @@ unic plugin enable yourname.demo
 </Step>
 <Step>
 
-**Verify**: Copy some test text and check tags in history; trigger Actions from the history item menu or toolbar. When a plugin is unavailable, `unic plugin list` shows its status. You can start an isolated test node with `UNIC_HOME=/tmp/unicA` to avoid affecting daily data.
+**Verify**: Copy some test text and check tags in history; trigger Actions from the history item context menu or the bottom action bar `...` menu. When a plugin is unavailable, `unic plugin list` shows its status. You can start an isolated test node with `UNIC_HOME=/tmp/unicA` to avoid affecting daily data.
 
 </Step>
 </Steps>

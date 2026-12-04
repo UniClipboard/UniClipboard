@@ -44,7 +44,7 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if initialW < 180 || initialW > 460 {
 		t.Errorf("initial unified omnibar width=%v, want within [180, 460]", initialW)
 	}
-	pin, _ := tt.AccessByRole(ui.RoleButton, "切换收藏")
+	layoutBefore, _ := tt.AccessByRole(ui.RoleGroup, "显示方式")
 	if err := tt.Click("搜索历史"); err != nil {
 		t.Fatal(err)
 	}
@@ -54,9 +54,9 @@ func scenarioSearchDisclosure(t *testing.T) {
 	if w := read(); w != initialW {
 		t.Errorf("focusing unified omnibar shifted width: got %v want %v", w, initialW)
 	}
-	after, _ := tt.AccessByRole(ui.RoleButton, "切换收藏")
-	if after.Bounds != pin.Bounds {
-		t.Error("search moved the command group")
+	layoutAfter, _ := tt.AccessByRole(ui.RoleGroup, "显示方式")
+	if layoutAfter.Bounds != layoutBefore.Bounds {
+		t.Error("search moved the layout switcher")
 	}
 	tt.Type("HTTP 服务示例")
 	if d.query != "HTTP 服务示例" || len(d.filtered()) != 1 {

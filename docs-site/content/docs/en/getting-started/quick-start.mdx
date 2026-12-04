@@ -26,12 +26,12 @@ On the first device, open **Devices → Add Device** to display a one-time **6-d
   <Tab value="Desktop ↔ Desktop (Windows / Linux / macOS)">
     On the second computer, open **Devices → Add Device → Enter Code** and type the 6-digit pairing code.
 
-    ![Generating a 6-digit pairing code and QR code, then verifying the pixel-cat fingerprint to approve](/images/docs/getting-started/pairing-code-and-approve.png)
+    On each computer, open **Pending requests** in the device sidebar if the approval screen is closed. Select **Full fingerprint** and compare all eight groups on the two computers. If they match, select **Accept** on each computer.
   </Tab>
   <Tab value="Desktop ↔ Mobile (iOS / Android)">
     On iPhone or Android, open **Devices → Add Device** and **scan the QR code** on your desktop screen, or type the 6-digit code manually.
 
-    Once discovered, the phone opens the **Verify Pairing Fingerprint** sheet with a unique pixel-cat avatar:
+    When the phone finds the other device, it opens **Verify Pairing Fingerprint** and shows the pixel cat:
 
     <div className="my-4 flex justify-center">
       <img
@@ -59,7 +59,7 @@ On the first device, open **Devices → Add Device** to display a one-time **6-d
 </Tabs>
 
 <Callout type="warn">
-Pairing codes only help devices find each other. **Both devices must manually verify the pixel-cat avatar or 8-group hex fingerprint and click Accept / Approve** before trust is established and sync begins.
+Pairing codes help devices find each other. Verify the full fingerprint before approving on each device. The pixel cat helps you spot differences. Sync starts after both devices approve.
 </Callout>
 </Step>
 

@@ -47,7 +47,7 @@ unic device approve <device-id> '<fingerprint-shown-on-other-device>' # Non-inte
 Any device joining via a pairing code or ticket requires your manual approval; unic provides no option to skip approval. Rejecting (`unic device reject <id>`) is equivalent to removing.
 </Callout>
 
-In Desktop, select **Pending requests** in the device sidebar. Review the pixel cat to spot visible differences. Before you accept, use **Verification QR** or compare all eight groups under **Full fingerprint**. Select each matching group to track your progress.
+In Desktop, select **Pending requests** in the device sidebar. The pixel cat helps you spot differences. Compare all eight groups under **Full fingerprint** before you accept. Select each matching group to track your progress. **Verification QR** displays a code that contains the full fingerprint.
 
 ### Full Ticket Without a Server
 
@@ -68,7 +68,7 @@ The rendezvous service URL can be set via `rendezvous_url` in config or the `UNI
 unic device list [--refresh] [--json]
 ```
 
-Use `--refresh` to check connections before listing devices. In Desktop, choose **Refresh Status** in the device list or **Check Connection** in the details for a supported device. A path shows its transport, latency, and last check time when the backend provides them.
+Use `--refresh` to check connections before listing devices. In Desktop, choose **Refresh Status** in the Devices toolbar or **Check Connection** in the details for a supported device. A path shows its transport, latency, and last check time when the backend provides them.
 
 Device states are Pending, Trusted, and Removed. A device can connect over multiple sync backends; each connection is a "path" that can be paused independently:
 
@@ -81,7 +81,7 @@ To specify a backend instance when pairing, use `unic device add … --backend <
 
 The name you assign to a peer device is stored separately from the name it advertises. To change the name this device advertises to others, set `device_name` in config (defaults to hostname; takes effect on next connection).
 
-Select a device under **My devices** to open its details. Expand a sync path to set the direction for text, images, and files. To edit the channel's automatic file limit, open **Plugin settings** from the path. Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
+Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The path shows the channel's automatic file limit. For `builtin.tailcat`, select **Plugin settings** to change the limit. For other channels, see the [configuration reference](../reference/configuration). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
 
 ## Remove a Device
 

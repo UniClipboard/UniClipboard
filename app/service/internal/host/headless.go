@@ -3,6 +3,7 @@ package host
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
@@ -113,6 +114,9 @@ func (n *Node) ReceivedContent(ctx context.Context, id string, part int) (api.Hi
 	return api.HistoryContent{}, &api.Error{Status: 404, Reason: "not_found", Message: "receipt expired or absent"}
 }
 func (n *Node) ExecuteAction(ctx context.Context, id, key string, in api.ActionInput) (out api.ActionOutput, err error) {
+	if strings.HasPrefix(key, HostOpenPrefix) {
+		return n.executeHostQuickOpen(ctx, id, key)
+	}
 	if in.RequestID == "" {
 		in.RequestID = randomID()
 	}

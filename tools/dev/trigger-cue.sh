@@ -29,7 +29,7 @@ case "$mode" in
 		payload='{"text":"vscode://file/tmp/demo.go"}'
 		;;
 	multi)
-		payload='{"text":"https://uniclipboard.app","actions":[{"key":"builtin.open/url","plugin_id":"builtin.open","title":"打开网页","icon":"globe"},{"key":"builtin.open/reveal","plugin_id":"builtin.open","title":"在文件夹中显示","icon":"folder"},{"key":"builtin.open/file","plugin_id":"builtin.open","title":"打开文件","icon":"file"}]}'
+		payload='{"text":"https://uniclipboard.app","actions":[{"key":"host.open/url","kind":"host_open","title":"打开网页","icon":"globe"},{"key":"host.open/reveal","kind":"host_open","title":"在文件夹中显示","icon":"folder"},{"key":"host.open/file","kind":"host_open","title":"打开文件","icon":"file"}]}'
 		;;
 	*)
 		payload="$(python3 -c 'import json,sys; print(json.dumps({"text": sys.argv[1]}))' "$mode")"

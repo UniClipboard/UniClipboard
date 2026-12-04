@@ -1806,14 +1806,29 @@ func (d *viewState) runHistoryAction(id, key string) {
 				return
 			}
 
-			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpen {
+			if result.HostOpen != nil {
 				var openErr error
-				if result.Effect.Target == plugin.OpenEffectTargetURI {
-					openErr = d.openExternalURL(result.Effect.Value)
+				if result.HostOpen.Target == "uri" {
+					openErr = d.openExternalURL(result.HostOpen.Value)
 				} else {
-					openErr = cue.ExecuteOpenEffect(result.Effect.Target, result.Effect.Value)
+					openErr = cue.ExecuteOpenEffect(result.HostOpen.Target, result.HostOpen.Value)
 				}
 				if openErr != nil {
+					l.message = liveErrorMessage(openErr)
+					d.notice = "操作失败"
+					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
+						Description: d.tr(l.message),
+						Status:      desktopkit.ToastError,
+						Duration:    4 * time.Second,
+					})
+					return
+				}
+				d.toastDismiss(toastIDActionRun)
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectOpenURL {
+				if openErr := d.openExternalURL(result.Effect.URL); openErr != nil {
 					l.message = liveErrorMessage(openErr)
 					d.notice = "操作失败"
 					d.toasts.Update(toastIDActionRun, fmt.Sprintf(d.tr("「%s」执行失败"), title), desktopkit.ToastOptions{
@@ -1831,6 +1846,14 @@ func (d *viewState) runHistoryAction(id, key string) {
 				} else {
 					d.toastDismiss(toastIDActionRun)
 				}
+				return
+			}
+
+			if result.Effect != nil && result.Effect.Kind == plugin.ActionEffectNotify {
+				d.toasts.Update(toastIDActionRun, result.Effect.Notice, desktopkit.ToastOptions{
+					Status:   desktopkit.ToastSuccess,
+					Duration: 3 * time.Second,
+				})
 				return
 			}
 

@@ -11,7 +11,10 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
-const maxCueLifetime = 30 * time.Second
+const (
+	maxCueLifetime = 30 * time.Second
+	maxCueActions  = 3
+)
 
 type cueState struct {
 	mu        sync.Mutex
@@ -42,7 +45,7 @@ func cloneCueSlot(slot *api.CueSlot) *api.CueSlot {
 }
 
 func (n *Node) onCueMatch(m engine.CueMatch) {
-	if len(m.Actions) == 0 || m.HistoryID == "" {
+	if m.HistoryID == "" {
 		return
 	}
 	cfg := n.cfg.Current()
@@ -51,24 +54,58 @@ func (n *Node) onCueMatch(m engine.CueMatch) {
 	}
 	ttl := time.Duration(cfg.Desktop.Cue.DurationOrDefault()) * time.Millisecond
 	now := time.Now()
-	actions := make([]api.CueActionItem, 0, len(m.Actions))
+
+	var candidates []cueCandidate
 	for _, a := range m.Actions {
-		if !cfg.PluginEnabled(string(a.PluginID)) {
+		pluginID := string(a.PluginID)
+		if !cfg.PluginEnabled(pluginID) {
 			continue
 		}
-		actions = append(actions, api.CueActionItem{
-			Key:      a.Key,
-			PluginID: string(a.PluginID),
-			Title:    a.Title,
-			Icon:     a.Icon,
+		if m.OriginKind == "local_system" && !cfg.CueLocalCopyAllowed(pluginID) {
+			continue
+		}
+		candidates = append(candidates, cueCandidate{
+			item: api.CueActionItem{
+				Key:      a.Key,
+				Kind:     api.CueActionKindPluginAction,
+				PluginID: pluginID,
+				Title:    a.Title,
+				Icon:     a.Icon,
+			},
+			priority: a.Priority,
+			isPlugin: true,
 		})
 	}
-	if len(actions) == 0 {
+	candidates = append(candidates, matchHostQuickOpen(cfg, m.OriginKind, m.ItemType, m.Tags)...)
+	if len(candidates) == 0 {
 		return
 	}
+	slices.SortStableFunc(candidates, func(a, b cueCandidate) int {
+		if a.priority != b.priority {
+			return b.priority - a.priority
+		}
+		if a.isPlugin != b.isPlugin {
+			if a.isPlugin {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(a.item.Key, b.item.Key)
+	})
+	if len(candidates) > maxCueActions {
+		candidates = candidates[:maxCueActions]
+	}
+	actions := make([]api.CueActionItem, 0, len(candidates))
+	for _, c := range candidates {
+		actions = append(actions, c.item)
+	}
+	n.publishCueSlot(string(m.HistoryID), actions, now, ttl)
+}
+
+func (n *Node) publishCueSlot(historyID string, actions []api.CueActionItem, now time.Time, ttl time.Duration) {
 	slot := &api.CueSlot{
 		CueID:       randomID(),
-		HistoryID:   string(m.HistoryID),
+		HistoryID:   historyID,
 		Actions:     actions,
 		ExpiresAtMs: now.Add(ttl).UnixMilli(),
 	}
@@ -277,28 +314,37 @@ func (n *Node) DevTriggerCue(ctx context.Context, text string, custom []api.CueA
 	if err != nil {
 		return api.CueState{}, err
 	}
-	var matched []engine.CueAction
 	if len(custom) > 0 {
-		for _, a := range custom {
-			matched = append(matched, engine.CueAction{
-				Key:      a.Key,
-				PluginID: engine.PluginID(a.PluginID),
-				Title:    a.Title,
-				Icon:     a.Icon,
-			})
-		}
-	} else {
-		item, gerr := n.e.GetItem(ctx, sub.HistoryID)
-		if gerr == nil {
-			matched = n.e.MatchCueActions("remote_device", "text", item.Tags)
-		}
+		cfg := n.cfg.Current()
+		ttl := time.Duration(cfg.Desktop.Cue.DurationOrDefault()) * time.Millisecond
+		n.publishCueSlot(string(sub.HistoryID), slices.Clone(custom), time.Now(), ttl)
+		return n.Cue(ctx)
 	}
-	if len(matched) == 0 {
+	item, gerr := n.e.GetItem(ctx, sub.HistoryID)
+	if gerr != nil {
+		return api.CueState{}, apiErr(gerr, false)
+	}
+	matched := n.e.MatchCueActions(engine.CueMatchInput{
+		OriginKind: "remote_device",
+		ItemType:   "text",
+		Tags:       item.Tags,
+		Text:       text,
+		SizeBytes:  int64(len(text)),
+		Formats:    []string{engine.MimeText},
+	})
+	n.onCueMatch(engine.CueMatch{
+		HistoryID:  sub.HistoryID,
+		OriginKind: "remote_device",
+		ItemType:   "text",
+		Tags:       item.Tags,
+		Actions:    matched,
+	})
+	state, err := n.Cue(ctx)
+	if err != nil {
+		return api.CueState{}, err
+	}
+	if state.Slot == nil {
 		return api.CueState{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "no cue actions matched"}
 	}
-	n.onCueMatch(engine.CueMatch{
-		HistoryID: sub.HistoryID,
-		Actions:   matched,
-	})
-	return n.Cue(ctx)
+	return state, nil
 }

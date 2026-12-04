@@ -5,13 +5,28 @@ import (
 	"net/url"
 )
 
+const (
+	// CueActionKindHostOpen identifies a host-owned Quick Open action (key prefix "host.open/").
+	CueActionKindHostOpen = "host_open"
+	// CueActionKindPluginAction identifies a plugin-declared Action.
+	CueActionKindPluginAction = "plugin_action"
+)
+
 // CueActionItem is one matched Action surfaced in the active Cue slot.
-// It carries only display metadata, never clipboard text or URLs.
+// It carries only display metadata, never clipboard text, URLs, or local paths.
 type CueActionItem struct {
 	Key      string `json:"key"`
-	PluginID string `json:"plugin_id"`
+	Kind     string `json:"kind,omitempty"`
+	PluginID string `json:"plugin_id,omitempty"`
 	Title    string `json:"title"`
 	Icon     string `json:"icon,omitempty"`
+}
+
+// HostOpenEffect carries a validated host-owned Quick Open target resolved by
+// unicd and executed by the graphical-session desktop process.
+type HostOpenEffect struct {
+	Target string `json:"target"` // uri | file | reveal
+	Value  string `json:"value"`  // validated URI or cleaned absolute local path
 }
 
 // CueSlot is the single active in-memory Cue state owned by unicd.

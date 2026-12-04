@@ -27,7 +27,6 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
 	"github.com/uniclipboard/unic/internal/texttoolsfixture"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 func TestAdapterProcess(t *testing.T) {
@@ -297,10 +296,8 @@ on_error = "block_sync"
 		}
 		actions, err := a.Actions(ctx)
 		need(t, err)
-		for _, action := range actions {
-			if action.PluginID != "builtin.open" {
-				t.Fatalf("unexpected Action without text tools: %v", action)
-			}
+		if len(actions) != 0 {
+			t.Fatalf("unexpected Action without text tools: %v", actions)
 		}
 		_, err = a.ExecuteAction(ctx, item.ID, "builtin.text/upper", api.ActionInput{RequestID: request + "-retired"})
 		if api.ReasonOf(err) != "not_found" {
@@ -342,7 +339,6 @@ on_error = "block_sync"
 		switch action.PluginID {
 		case "example.texttools":
 			exampleActions++
-		case "builtin.open":
 		default:
 			t.Fatalf("unexpected Action ownership: %v", action)
 		}
@@ -463,7 +459,7 @@ on_error = "block_sync"
 		slot = state.Slot
 		return err == nil && slot != nil
 	})
-	if len(slot.Actions) != 1 || slot.Actions[0].Key != "builtin.open/url" {
+	if len(slot.Actions) != 1 || slot.Actions[0].Key != "host.open/url" || slot.Actions[0].Kind != api.CueActionKindHostOpen {
 		t.Fatalf("unexpected URL Cue Actions: %v", slot.Actions)
 	}
 	beforeCue, e := b.ListHistory(ctx, "", "")
@@ -475,8 +471,8 @@ on_error = "block_sync"
 	opened, e := b.TriggerCue(ctx, request)
 	need(t, e)
 	if !opened.Triggered || opened.Result == nil || opened.Result.Applied || opened.Result.Submission.HistoryID != "" ||
-		opened.Result.Effect == nil || opened.Result.Effect.Kind != plugin.ActionEffectOpen ||
-		opened.Result.Effect.Target != plugin.OpenEffectTargetURI || opened.Result.Effect.Value != cueURL {
+		opened.Result.HostOpen == nil ||
+		opened.Result.HostOpen.Target != "uri" || opened.Result.HostOpen.Value != cueURL {
 		t.Fatalf("unexpected headless Cue result: %+v", opened)
 	}
 	cueRetry, e := b.TriggerCue(ctx, request)

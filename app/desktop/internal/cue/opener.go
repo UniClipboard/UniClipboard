@@ -9,8 +9,25 @@ import (
 	"runtime"
 	"sync"
 
+	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/quickopen"
 	"github.com/uniclipboard/unic/plugin"
 )
+
+// ExecuteActionOutput executes the bounded host-side effect of a triggered
+// Cue or Action output (host Quick Open or plugin open_url).
+func ExecuteActionOutput(out *api.ActionOutput) error {
+	if out == nil {
+		return nil
+	}
+	if out.HostOpen != nil {
+		return ExecuteOpenEffect(out.HostOpen.Target, out.HostOpen.Value)
+	}
+	if out.Effect != nil && out.Effect.Kind == plugin.ActionEffectOpenURL {
+		return ExecuteOpenEffect(quickopen.TargetURI, out.Effect.URL)
+	}
+	return nil
+}
 
 var (
 	openEffectMu sync.RWMutex
@@ -34,17 +51,17 @@ func SetOpenEffectForTest(fn func(target, value string) error) (restore func()) 
 // and launches the appropriate OS handler in the current graphical session.
 func ExecuteOpenEffect(target, value string) error {
 	switch target {
-	case plugin.OpenEffectTargetURI:
-		if err := plugin.ValidateOpenURI(value); err != nil {
+	case quickopen.TargetURI:
+		if err := quickopen.ValidateURI(value); err != nil {
 			return errors.New("unsupported or invalid URI")
 		}
-	case plugin.OpenEffectTargetFile:
-		if err := plugin.ValidateOpenFilePath(value); err != nil {
+	case quickopen.TargetFile:
+		if err := quickopen.ValidateFilePath(value); err != nil {
 			return errors.New("file cannot be opened directly")
 		}
 		value = filepath.Clean(value)
-	case plugin.OpenEffectTargetReveal:
-		if err := plugin.ValidateRevealPath(value); err != nil {
+	case quickopen.TargetReveal:
+		if err := quickopen.ValidateRevealPath(value); err != nil {
 			return errors.New("path to reveal does not exist or is invalid")
 		}
 		value = filepath.Clean(value)
@@ -61,7 +78,7 @@ func ExecuteOpenEffect(target, value string) error {
 
 	var cmd *exec.Cmd
 	switch target {
-	case plugin.OpenEffectTargetURI:
+	case quickopen.TargetURI:
 		switch runtime.GOOS {
 		case "darwin":
 			cmd = exec.Command("open", value)
@@ -70,7 +87,7 @@ func ExecuteOpenEffect(target, value string) error {
 		default:
 			cmd = exec.Command("xdg-open", value)
 		}
-	case plugin.OpenEffectTargetFile:
+	case quickopen.TargetFile:
 		switch runtime.GOOS {
 		case "darwin":
 			cmd = exec.Command("open", value)
@@ -79,7 +96,7 @@ func ExecuteOpenEffect(target, value string) error {
 		default:
 			cmd = exec.Command("xdg-open", value)
 		}
-	case plugin.OpenEffectTargetReveal:
+	case quickopen.TargetReveal:
 		switch runtime.GOOS {
 		case "darwin":
 			cmd = exec.Command("open", "-R", value)
@@ -87,7 +104,7 @@ func ExecuteOpenEffect(target, value string) error {
 			cmd = exec.Command("explorer.exe", "/select,"+value)
 		default:
 			dir := value
-			if err := plugin.ValidateOpenFilePath(value); err == nil {
+			if err := quickopen.ValidateFilePath(value); err == nil {
 				dir = filepath.Dir(value)
 			}
 			cmd = exec.Command("xdg-open", dir)

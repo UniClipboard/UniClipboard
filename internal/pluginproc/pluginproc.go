@@ -320,9 +320,17 @@ func wireSpec(s plugin.Spec) rpc.Spec {
 		}
 		if a.Cue != nil {
 			ra.Cue = &rpc.ActionCueSpec{
-				Origins:      slices.Clone(a.Cue.Origins),
-				RequiredTags: slices.Clone(a.Cue.RequiredTags),
-				Priority:     a.Cue.Priority,
+				Origins:  slices.Clone(a.Cue.Origins),
+				Priority: a.Cue.Priority,
+			}
+			if a.Cue.Match != nil {
+				ra.Cue.Match = &rpc.ActionCueMatch{
+					RequiredTags: slices.Clone(a.Cue.Match.RequiredTags),
+					Regex:        a.Cue.Match.Regex,
+					MinBytes:     a.Cue.Match.MinBytes,
+					MaxBytes:     a.Cue.Match.MaxBytes,
+					MIME:         slices.Clone(a.Cue.Match.MIME),
+				}
 			}
 		}
 		out.Actions = append(out.Actions, ra)
@@ -919,13 +927,19 @@ func (p *Proxy) run(ctx context.Context, ac plugin.ActionContext) error {
 	if uint64(res.Generation) != gen || plugin.EffectiveActionEffect(res.Effect) != effect {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
-	if effect == plugin.ActionEffectOpen {
-		if opened || res.Text != nil || res.OpenKind == "" {
+	switch effect {
+	case plugin.ActionEffectOpenURL:
+		if opened || res.Text != nil || res.Notice != "" || res.URL == "" {
 			return rpc.NewError(rpc.CodeInvalidState)
 		}
-		return ac.Open(plugin.OpenTarget{Kind: res.OpenKind, Value: res.OpenValue})
+		return ac.OpenURL(res.URL)
+	case plugin.ActionEffectNotify:
+		if opened || res.Text != nil || res.URL != "" || res.Notice == "" {
+			return rpc.NewError(rpc.CodeInvalidState)
+		}
+		return ac.SetNotice(res.Notice)
 	}
-	if res.OpenKind != "" || res.OpenValue != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
+	if res.URL != "" || res.Notice != "" || res.Text == nil || !opened || uint64(res.Text.StreamID) != sid || uint64(res.Text.Size) != size {
 		return rpc.NewError(rpc.CodeInvalidState)
 	}
 	select {

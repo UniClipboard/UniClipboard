@@ -294,8 +294,6 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 		return invalidPlugin(s.ID, "builtin.preview is reserved")
 	case s.ID == "builtin.security" && !in.Builtin:
 		return invalidPlugin(s.ID, "builtin.security is reserved")
-	case s.ID == "builtin.open" && !in.Builtin:
-		return invalidPlugin(s.ID, "builtin.open is reserved")
 	case s.APIVersion != 1:
 		return invalidPlugin(s.ID, "unsupported API version")
 	case s.Version == "" || len(s.Version) > 64:
@@ -383,7 +381,7 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			return invalidPlugin(s.ID, "invalid action title")
 		case a.Icon != "" && !plugin.ValidActionIcon(a.Icon):
 			return invalidPlugin(s.ID, "invalid action icon")
-		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpen:
+		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpenURL && effect != plugin.ActionEffectNotify:
 			return invalidPlugin(s.ID, "invalid action effect")
 		case a.TimeoutMS < 0 || a.TimeoutMS > 300000:
 			return invalidPlugin(s.ID, "action timeout is outside 0..300000ms")
@@ -419,13 +417,14 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			return invalidPlugin(s.ID, "cue block requires cue placement")
 		}
 		if a.Cue != nil {
-			if err := validateActionCueSpec(s.ID, *a.Cue); err != nil {
+			if err := validateActionCueSpec(s.ID, a.Accepts, *a.Cue); err != nil {
 				return err
 			}
 		}
-		if effect == plugin.ActionEffectOpen {
+		switch effect {
+		case plugin.ActionEffectOpenURL:
 			if len(a.PostActions) > 2 {
-				return invalidPlugin(s.ID, "invalid action post actions for open")
+				return invalidPlugin(s.ID, "invalid action post actions for open_url")
 			}
 			seenPost := map[string]bool{}
 			for _, post := range a.PostActions {
@@ -442,7 +441,16 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			if seenPost[plugin.ActionPostNone] && len(a.PostActions) != 1 {
 				return invalidPlugin(s.ID, "post action none cannot be combined with other post actions")
 			}
-		} else {
+		case plugin.ActionEffectNotify:
+			if len(a.PostActions) > 1 {
+				return invalidPlugin(s.ID, "notify action only supports none post action")
+			}
+			for _, post := range a.PostActions {
+				if post != plugin.ActionPostNone {
+					return invalidPlugin(s.ID, "notify action only supports none post action")
+				}
+			}
+		default:
 			if len(a.PostActions) == 0 || len(a.PostActions) > 4 {
 				return invalidPlugin(s.ID, "invalid action post actions")
 			}
@@ -568,7 +576,7 @@ func (e *Engine) registerEnricher(spec plugin.Spec, enr plugin.Enricher) {
 	e.enrichers = append(e.enrichers, newPipelineEnricher(spec, enr))
 }
 
-func validateActionCueSpec(id string, cs plugin.ActionCueSpec) *Error {
+func validateActionCueSpec(id string, accepts []string, cs plugin.ActionCueSpec) *Error {
 	if cs.Priority < -1000 || cs.Priority > 1000 {
 		return invalidPlugin(id, "action cue priority must be within -1000..1000")
 	}
@@ -587,15 +595,50 @@ func validateActionCueSpec(id string, cs plugin.ActionCueSpec) *Error {
 		}
 		seenOrigins[o] = true
 	}
-	if len(cs.RequiredTags) > rpc.MaxTags {
-		return invalidPlugin(id, "too many action cue required tags")
-	}
-	seenTags := map[string]bool{}
-	for _, tag := range cs.RequiredTags {
-		if tag == "" || len(tag) > rpc.MaxTagBytes || !utf8.ValidString(tag) || seenTags[tag] {
-			return invalidPlugin(id, "invalid or repeated action cue required tag")
+	var hasNarrowing bool
+	if m := cs.Match; m != nil {
+		if len(m.RequiredTags) > rpc.MaxTags {
+			return invalidPlugin(id, "too many action cue required tags")
 		}
-		seenTags[tag] = true
+		seenTags := map[string]bool{}
+		for _, tag := range m.RequiredTags {
+			if tag == "" || len(tag) > rpc.MaxTagBytes || !utf8.ValidString(tag) || seenTags[tag] {
+				return invalidPlugin(id, "invalid or repeated action cue required tag")
+			}
+			seenTags[tag] = true
+		}
+		if len(m.RequiredTags) > 0 {
+			hasNarrowing = true
+		}
+		if m.Regex != "" {
+			if len(m.Regex) > plugin.MaxCueRegexBytes || !utf8.ValidString(m.Regex) {
+				return invalidPlugin(id, "action cue regex exceeds limit or is not valid UTF-8")
+			}
+			if _, err := regexp.Compile(m.Regex); err != nil {
+				return invalidPlugin(id, "invalid action cue regex")
+			}
+			hasNarrowing = true
+		}
+		if m.MinBytes < 0 || m.MaxBytes < 0 || (m.MinBytes > 0 && m.MaxBytes > 0 && m.MinBytes > m.MaxBytes) {
+			return invalidPlugin(id, "invalid action cue byte bounds")
+		}
+		if m.MinBytes > 0 || m.MaxBytes > 0 {
+			hasNarrowing = true
+		}
+		if len(m.MIME) > 16 {
+			return invalidPlugin(id, "too many action cue mime patterns")
+		}
+		seenMIME := map[string]bool{}
+		for _, mt := range m.MIME {
+			norm := strings.ToLower(strings.TrimSpace(mt))
+			if norm == "" || len(norm) > 128 || !utf8.ValidString(norm) || seenMIME[norm] {
+				return invalidPlugin(id, "invalid or repeated action cue mime pattern")
+			}
+			seenMIME[norm] = true
+		}
+	}
+	if slices.Equal(accepts, []string{"text"}) && !hasNarrowing {
+		return invalidPlugin(id, "text-only cue action must declare at least one match predicate (required_tags, regex, min_bytes, or max_bytes)")
 	}
 	return nil
 }
@@ -604,11 +647,20 @@ func cloneActionCueSpec(cs *plugin.ActionCueSpec) *plugin.ActionCueSpec {
 	if cs == nil {
 		return nil
 	}
-	return &plugin.ActionCueSpec{
-		Origins:      slices.Clone(cs.Origins),
-		RequiredTags: slices.Clone(cs.RequiredTags),
-		Priority:     cs.Priority,
+	out := &plugin.ActionCueSpec{
+		Origins:  slices.Clone(cs.Origins),
+		Priority: cs.Priority,
 	}
+	if cs.Match != nil {
+		out.Match = &plugin.ActionCueMatch{
+			RequiredTags: slices.Clone(cs.Match.RequiredTags),
+			Regex:        cs.Match.Regex,
+			MinBytes:     cs.Match.MinBytes,
+			MaxBytes:     cs.Match.MaxBytes,
+			MIME:         slices.Clone(cs.Match.MIME),
+		}
+	}
+	return out
 }
 
 func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
@@ -617,8 +669,12 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 	for _, as := range spec.Actions {
 		effect := plugin.EffectiveActionEffect(as.Effect)
 		postActions := slices.Clone(as.PostActions)
-		if effect == plugin.ActionEffectOpen && len(postActions) == 0 {
+		if (effect == plugin.ActionEffectOpenURL || effect == plugin.ActionEffectNotify) && len(postActions) == 0 {
 			postActions = []string{plugin.ActionPostNone}
+		}
+		var cueRegex *regexp.Regexp
+		if as.Cue != nil && as.Cue.Match != nil && as.Cue.Match.Regex != "" {
+			cueRegex = regexp.MustCompile(as.Cue.Match.Regex)
 		}
 		e.actions = append(e.actions, &pipelineAction{
 			plugin:      ap,
@@ -631,6 +687,7 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 			placements:  slices.Clone(as.Placements),
 			postActions: postActions,
 			cue:         cloneActionCueSpec(as.Cue),
+			cueRegex:    cueRegex,
 			timeout:     time.Duration(as.TimeoutMS) * time.Millisecond,
 			run:         func(ctx context.Context, c *actionContext) error { return a.Run(ctx, actionView{c, as.ID}) },
 		})
@@ -739,10 +796,11 @@ func (v actionView) OpenPart(ctx context.Context, index int) (io.ReadCloser, err
 	return v.c.OpenPart(ctx, index)
 }
 
-func (v actionView) Action() string                 { return v.id }
-func (v actionView) Item() plugin.Item              { return publicItem(v.c.Item()) }
-func (v actionView) SetText(s string) error         { return v.c.SetText(s) }
-func (v actionView) Open(t plugin.OpenTarget) error { return v.c.Open(t) }
+func (v actionView) Action() string           { return v.id }
+func (v actionView) Item() plugin.Item        { return publicItem(v.c.Item()) }
+func (v actionView) SetText(s string) error   { return v.c.SetText(s) }
+func (v actionView) OpenURL(u string) error   { return v.c.OpenURL(u) }
+func (v actionView) SetNotice(m string) error { return v.c.SetNotice(m) }
 
 // pluginHost serves Notify: short, rate limited, never logged.
 type pluginHost struct {

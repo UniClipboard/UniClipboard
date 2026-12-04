@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -36,14 +37,13 @@ type ActionInfo struct {
 	Cue         *plugin.ActionCueSpec `json:"cue,omitempty"`
 }
 
-// ActionEffect carries a bounded host-executed intent returned by RunAction
-// (such as "open" with Target "uri" | "file" | "reveal"). It is returned only
-// in the synchronous response to the triggering caller and never written to
-// events, logs, or telemetry.
+// ActionEffect carries a bounded non-history result returned by RunAction
+// ("open_url" or "notify"). It is returned only in the synchronous response to
+// the triggering caller and never written to events, logs, or telemetry.
 type ActionEffect struct {
-	Kind   string `json:"kind"`
-	Target string `json:"target,omitempty"` // uri | file | reveal
-	Value  string `json:"value,omitempty"`  // validated URI or resolved absolute local path
+	Kind   string `json:"kind"`             // open_url | notify
+	URL    string `json:"url,omitempty"`    // validated http(s) or mailto URL (effect="open_url")
+	Notice string `json:"notice,omitempty"` // validated single-line status notice (effect="notify")
 }
 
 func cloneActionEffect(e *ActionEffect) *ActionEffect {
@@ -54,19 +54,33 @@ func cloneActionEffect(e *ActionEffect) *ActionEffect {
 	return &cp
 }
 
-// CueAction is one content-free matched Cue action metadata entry.
+// CueAction is one content-free matched plugin Cue action metadata entry.
 type CueAction struct {
 	Key      string   `json:"key"`
 	PluginID PluginID `json:"plugin_id"`
 	Title    string   `json:"title"`
 	Icon     string   `json:"icon,omitempty"`
+	Priority int      `json:"priority,omitempty"`
 }
 
-// CueMatch is emitted when a persisted history commit matches enabled Cue
-// actions. It never carries clipboard text, URLs, or file paths.
+// CueMatch is emitted when a persisted history commit completes. It never
+// carries clipboard text, URLs, notices, or file paths.
 type CueMatch struct {
-	HistoryID HistoryID   `json:"history_id"`
-	Actions   []CueAction `json:"actions"`
+	HistoryID  HistoryID   `json:"history_id"`
+	OriginKind string      `json:"origin_kind"`
+	ItemType   string      `json:"item_type"`
+	Tags       []string    `json:"tags,omitempty"`
+	Actions    []CueAction `json:"actions,omitempty"`
+}
+
+// CueMatchInput describes a persisted item for zero-wake in-memory Cue matching.
+type CueMatchInput struct {
+	OriginKind string
+	ItemType   string
+	Tags       []string
+	Text       string
+	SizeBytes  int64
+	Formats    []string
 }
 
 // RunActionRequest names an action and the history item to run it on. The
@@ -110,6 +124,7 @@ type pipelineAction struct {
 	placements  []string
 	postActions []string
 	cue         *plugin.ActionCueSpec
+	cueRegex    *regexp.Regexp
 	timeout     time.Duration
 	run         func(context.Context, *actionContext) error
 }
@@ -143,16 +158,17 @@ type actionRun struct {
 }
 
 type actionContext struct {
-	mu         sync.Mutex
-	active     bool
-	key        string
-	effect     string
-	item       pipelineItem
-	text       *string
-	openTarget *plugin.OpenTarget
-	fault      *Error
-	parts      []plugin.ActionPart
-	open       func(context.Context, int) (io.ReadCloser, error)
+	mu     sync.Mutex
+	active bool
+	key    string
+	effect string
+	item   pipelineItem
+	text   *string
+	url    *string
+	notice *string
+	fault  *Error
+	parts  []plugin.ActionPart
+	open   func(context.Context, int) (io.ReadCloser, error)
 }
 
 func (c *actionContext) Parts() []plugin.ActionPart {
@@ -178,8 +194,8 @@ func (c *actionContext) Item() pipelineItem {
 	return clonePipelineItem(c.item)
 }
 
-// SetText supplies the one commit_text result. A second call, calling on an
-// open action, bad UTF-8 or an empty or oversized text fails the whole run.
+// SetText supplies the one commit_text result. A second call, calling on a
+// non-commit_text action, bad UTF-8 or an empty or oversized text fails the whole run.
 func (c *actionContext) SetText(text string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -190,7 +206,7 @@ func (c *actionContext) SetText(text string) error {
 		return c.fault
 	case c.effect != plugin.ActionEffectCommitText:
 		c.fault = newErr(CodeInvalidArgument, "this action does not return text")
-	case c.text != nil || c.openTarget != nil:
+	case c.text != nil || c.url != nil || c.notice != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
 	case text == "" || !utf8.ValidString(text):
 		c.fault = newErr(CodeInvalidArgument, "the result must be non-empty UTF-8 text")
@@ -204,9 +220,9 @@ func (c *actionContext) SetText(text string) error {
 	return nil
 }
 
-// Open supplies the one open host intent (URI, safe item file, or reveal).
-// A second call, calling on a commit_text action, or an invalid target fails the whole run.
-func (c *actionContext) Open(target plugin.OpenTarget) error {
+// OpenURL supplies the one open_url host intent (http://, https://, or mailto:).
+// A second call, calling on another effect, or an invalid URL fails the whole run.
+func (c *actionContext) OpenURL(raw string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	switch {
@@ -214,59 +230,156 @@ func (c *actionContext) Open(target plugin.OpenTarget) error {
 		return newErr(CodeResourceExpired, "the action has ended")
 	case c.fault != nil:
 		return c.fault
-	case c.effect != plugin.ActionEffectOpen:
-		c.fault = newErr(CodeInvalidArgument, "this action does not return an open intent")
-	case c.text != nil || c.openTarget != nil:
+	case c.effect != plugin.ActionEffectOpenURL:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return an open_url intent")
+	case c.text != nil || c.url != nil || c.notice != nil:
 		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
-	case plugin.ValidateOpenTarget(target) != nil:
-		c.fault = newErr(CodeInvalidArgument, "the open target is invalid or not permitted")
+	case plugin.ValidatePluginOpenURL(raw) != nil:
+		c.fault = newErr(CodeInvalidArgument, "the open URL is invalid or not permitted")
 	}
 	if c.fault != nil {
 		return c.fault
 	}
-	cp := target
-	c.openTarget = &cp
+	c.url = &raw
 	return nil
 }
 
-const maxCueActions = 3
+// SetNotice supplies the one notify status toast message (no history item).
+// A second call, calling on another effect, or an invalid notice fails the whole run.
+func (c *actionContext) SetNotice(msg string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch {
+	case !c.active:
+		return newErr(CodeResourceExpired, "the action has ended")
+	case c.fault != nil:
+		return c.fault
+	case c.effect != plugin.ActionEffectNotify:
+		c.fault = newErr(CodeInvalidArgument, "this action does not return a notice")
+	case c.text != nil || c.url != nil || c.notice != nil:
+		c.fault = newErr(CodeInvalidArgument, "the action already produced a result")
+	case plugin.ValidateActionNotice(msg) != nil:
+		c.fault = newErr(CodeInvalidArgument, "the notice must be non-empty single-line UTF-8 within 256 bytes")
+	}
+	if c.fault != nil {
+		return c.fault
+	}
+	c.notice = &msg
+	return nil
+}
 
 func (e *Engine) publishCue(historyID HistoryID, pc *processedContent) {
 	onMatch := e.opts.OnCueMatch
 	if onMatch == nil || pc.item.Origin.kind == "action" {
 		return
 	}
-	if actions := e.MatchCueActions(pc.item.Origin.kind, pc.item.Type, pc.policy.Tags); len(actions) > 0 {
-		onMatch(CueMatch{HistoryID: historyID, Actions: actions})
+	var totalBytes int64
+	if pc.c != nil {
+		for _, p := range pc.c.parts {
+			totalBytes += p.desc.Size
+		}
 	}
+	if totalBytes == 0 && pc.item.Text != "" {
+		totalBytes = int64(len(pc.item.Text))
+	}
+	actions := e.MatchCueActions(CueMatchInput{
+		OriginKind: pc.item.Origin.kind,
+		ItemType:   pc.item.Type,
+		Tags:       pc.policy.Tags,
+		Text:       pc.item.Text,
+		SizeBytes:  totalBytes,
+		Formats:    pc.item.Formats,
+	})
+	onMatch(CueMatch{
+		HistoryID:  historyID,
+		OriginKind: pc.item.Origin.kind,
+		ItemType:   pc.item.Type,
+		Tags:       slices.Clone(pc.policy.Tags),
+		Actions:    actions,
+	})
+}
+
+func limitCueText(text string) string {
+	if len(text) <= plugin.CueRegexScanLimit {
+		return text
+	}
+	cut := plugin.CueRegexScanLimit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut]
+}
+
+func matchesCueMIME(formats, patterns []string) bool {
+	for _, pat := range patterns {
+		p := strings.ToLower(strings.TrimSpace(pat))
+		if p == "" {
+			continue
+		}
+		for _, f := range formats {
+			fl := strings.ToLower(strings.TrimSpace(f))
+			if strings.HasSuffix(p, "/") {
+				if strings.HasPrefix(fl, p) {
+					return true
+				}
+			} else if fl == p {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // MatchCueActions evaluates enabled Cue actions purely in memory against a
-// persisted item's origin kind, item type, and persisted tags without waking
-// any plugin. Results are sorted by Priority desc, plugin order asc, Key asc,
-// and capped to at most 3 actions.
-func (e *Engine) MatchCueActions(originKind, itemType string, tags []string) []CueAction {
+// persisted item without waking any plugin. Results are sorted by Priority
+// desc, plugin order asc, Key asc.
+func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 	e.mu.Lock()
 	var matched []*pipelineAction
+	scanned := ""
+	scannedReady := false
 	for _, a := range e.actions {
 		if a.cue == nil {
 			continue
 		}
-		if !slices.Contains(a.cue.Origins, originKind) {
+		if !slices.Contains(a.cue.Origins, in.OriginKind) {
 			continue
 		}
-		if !slices.Contains(a.accepts, itemType) {
+		if !slices.Contains(a.accepts, in.ItemType) {
 			continue
 		}
-		allTags := true
-		for _, reqTag := range a.cue.RequiredTags {
-			if !slices.Contains(tags, reqTag) {
-				allTags = false
-				break
+		if m := a.cue.Match; m != nil {
+			allTags := true
+			for _, reqTag := range m.RequiredTags {
+				if !slices.Contains(in.Tags, reqTag) {
+					allTags = false
+					break
+				}
 			}
-		}
-		if !allTags {
-			continue
+			if !allTags {
+				continue
+			}
+			if m.MinBytes > 0 && in.SizeBytes < m.MinBytes {
+				continue
+			}
+			if m.MaxBytes > 0 && in.SizeBytes > m.MaxBytes {
+				continue
+			}
+			if len(m.MIME) > 0 && !matchesCueMIME(in.Formats, m.MIME) {
+				continue
+			}
+			if a.cueRegex != nil {
+				if in.Text == "" {
+					continue
+				}
+				if !scannedReady {
+					scanned = limitCueText(in.Text)
+					scannedReady = true
+				}
+				if !a.cueRegex.MatchString(scanned) {
+					continue
+				}
+			}
 		}
 		matched = append(matched, a)
 	}
@@ -283,9 +396,6 @@ func (e *Engine) MatchCueActions(originKind, itemType string, tags []string) []C
 		}
 		return strings.Compare(a.key(), b.key())
 	})
-	if len(matched) > maxCueActions {
-		matched = matched[:maxCueActions]
-	}
 	out := make([]CueAction, 0, len(matched))
 	for _, a := range matched {
 		out = append(out, CueAction{
@@ -293,6 +403,7 @@ func (e *Engine) MatchCueActions(originKind, itemType string, tags []string) []C
 			PluginID: a.plugin.id,
 			Title:    a.title,
 			Icon:     a.icon,
+			Priority: a.cue.Priority,
 		})
 	}
 	return out
@@ -488,7 +599,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 	stopSource()
 	ac.mu.Lock()
 	ac.active = false
-	text, openTarget, fault := ac.text, ac.openTarget, ac.fault
+	text, urlVal, noticeVal, fault := ac.text, ac.url, ac.notice, ac.fault
 	ac.mu.Unlock()
 	var remoteError *rpc.Error
 	timedOut := errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &remoteError) && remoteError.Code == rpc.CodeTimeout)
@@ -507,15 +618,17 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 		}
 		return nil, nil, newErr(CodeInternal, "the action failed") // its message may carry content
 	}
-	if effect == plugin.ActionEffectOpen {
-		if openTarget == nil || plugin.ValidateOpenTarget(*openTarget) != nil {
-			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid open target")
+	switch effect {
+	case plugin.ActionEffectOpenURL:
+		if urlVal == nil || plugin.ValidatePluginOpenURL(*urlVal) != nil {
+			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid open_url")
 		}
-		resolved, rerr := resolveOpenActionEffect(*openTarget, src)
-		if rerr != nil {
-			return nil, nil, rerr
+		return nil, &ActionEffect{Kind: plugin.ActionEffectOpenURL, URL: *urlVal}, nil
+	case plugin.ActionEffectNotify:
+		if noticeVal == nil || plugin.ValidateActionNotice(*noticeVal) != nil {
+			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid notice")
 		}
-		return nil, resolved, nil
+		return nil, &ActionEffect{Kind: plugin.ActionEffectNotify, Notice: *noticeVal}, nil
 	}
 	if text == nil {
 		return nil, nil, newErr(CodeInvalidArgument, "the action produced no result")
@@ -584,52 +697,27 @@ func (r *actionReader) Read(b []byte) (int, error) {
 
 func (r *actionReader) Close() error { r.once.Do(func() { r.err = r.close() }); return r.err }
 
-func resolveOpenActionEffect(target plugin.OpenTarget, src *contentObj) (*ActionEffect, *Error) {
-	switch target.Kind {
-	case plugin.OpenTargetURI:
-		if plugin.ValidateOpenURI(target.Value) != nil {
-			return nil, newErr(CodeInvalidArgument, "the open URI is invalid or not permitted")
-		}
-		return &ActionEffect{
-			Kind:   plugin.ActionEffectOpen,
-			Target: plugin.OpenEffectTargetURI,
-			Value:  target.Value,
-		}, nil
-	case plugin.OpenTargetPathReveal:
-		if plugin.ValidateRevealPath(target.Value) != nil {
-			return nil, newErr(CodeInvalidArgument, "the path to reveal does not exist or is invalid")
-		}
-		return &ActionEffect{
-			Kind:   plugin.ActionEffectOpen,
-			Target: plugin.OpenEffectTargetReveal,
-			Value:  filepath.Clean(target.Value),
-		}, nil
-	case plugin.OpenTargetItemReveal:
-		p := resolveContentOpenPath(src)
-		if p == "" || plugin.ValidateRevealPath(p) != nil {
-			return nil, newErr(CodeUnavailable, "source file or directory is not available on disk")
-		}
-		return &ActionEffect{
-			Kind:   plugin.ActionEffectOpen,
-			Target: plugin.OpenEffectTargetReveal,
-			Value:  filepath.Clean(p),
-		}, nil
-	case plugin.OpenTargetItemFile:
-		p := resolveContentOpenPath(src)
-		if p == "" {
-			return nil, newErr(CodeUnavailable, "source file is not available on disk")
-		}
-		if plugin.ValidateOpenFilePath(p) != nil {
-			return nil, newErr(CodeInvalidArgument, "source file cannot be opened directly")
-		}
-		return &ActionEffect{
-			Kind:   plugin.ActionEffectOpen,
-			Target: plugin.OpenEffectTargetFile,
-			Value:  filepath.Clean(p),
-		}, nil
-	default:
-		return nil, newErr(CodeInvalidArgument, "unknown open target kind")
+// ResolveHistoryOpenPath returns the existing absolute local file or directory
+// path backing a stored history item for host-owned Quick Open.
+func (e *Engine) ResolveHistoryOpenPath(ctx context.Context, id HistoryID) (string, error) {
+	release, gerr := e.enter(ctx)
+	if gerr != nil {
+		return "", gerr
 	}
+	defer release()
+	if id == "" {
+		return "", newErr(CodeInvalidArgument, "HistoryID is required")
+	}
+	src, lerr := e.loadHistoryContent(id)
+	if lerr != nil {
+		return "", lerr
+	}
+	defer e.cs.unref(src)
+	p := resolveContentOpenPath(src)
+	if p == "" {
+		return "", newErr(CodeUnavailable, "source file or directory is not available on disk")
+	}
+	return filepath.Clean(p), nil
 }
 
 func resolveContentOpenPath(src *contentObj) string {

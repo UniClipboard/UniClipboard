@@ -410,6 +410,39 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 					changed = true
 				}
 			})
+			allowLocal := cfg.Desktop.Cue.AllowLocalCopyOrDefault()
+			k.SettingsRow(c.Key("cue-allow-local"), desktopkit.SettingsRowProps{
+				Label:       d.tr("允许本机复制触发轻提示"),
+				Description: d.tr("默认仅对其他设备同步的内容弹出轻提示；开启后，声明支持本机复制的插件也会在复制时提示。"),
+				Dim:         !cueOn,
+			}, nil, func() {
+				if k.Switch(c.Key("cue-allow-local-switch"), &allowLocal, desktopkit.SwitchProps{Disabled: l.showBusy() || !cueOn}).Changed() && !l.busy {
+					v := allowLocal
+					cfg.Desktop.Cue.AllowLocalCopy = &v
+					changed = true
+				}
+			})
+		})
+		group("quick-open", d.tr("快捷打开"), func() {
+			qo := &cfg.Desktop.QuickOpen
+			quickToggle := func(key, label, desc string, val bool, set func(bool)) {
+				v := val
+				k.SettingsRow(c.Key(key), desktopkit.SettingsRowProps{
+					Label:       d.tr(label),
+					Description: d.tr(desc),
+				}, nil, func() {
+					if k.Switch(c.Key(key+"-switch"), &v, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
+						set(v)
+						changed = true
+					}
+				})
+			}
+			quickToggle("qo-url", "网页链接", "收到其他设备同步的网页链接时，提示在默认浏览器中打开。", qo.URLOrDefault(), func(v bool) { qo.URL = &v })
+			quickToggle("qo-reveal", "在文件夹中显示", "收到文件或文件夹时，提示在系统文件管理器中定位。", qo.RevealOrDefault(), func(v bool) { qo.Reveal = &v })
+			quickToggle("qo-file", "打开文件", "收到安全类型的文件时，提示用系统默认应用直接打开。", qo.FileOrDefault(), func(v bool) { qo.File = &v })
+			quickToggle("qo-app", "应用深链", "收到白名单内的应用链接（如 VS Code、Obsidian）时提示打开。", qo.AppOrDefault(), func(v bool) { qo.App = &v })
+			quickToggle("qo-reveal-path", "本地路径文本", "收到本机存在的绝对路径文本时，提示在文件夹中显示。", qo.RevealPathOrDefault(), func(v bool) { qo.RevealPath = &v })
+			quickToggle("qo-email", "邮件地址", "收到邮箱地址时，提示调用默认邮件客户端写信。", qo.EmailOrDefault(), func(v bool) { qo.Email = &v })
 		})
 		d.shortcutPermissionSettings(c, k)
 

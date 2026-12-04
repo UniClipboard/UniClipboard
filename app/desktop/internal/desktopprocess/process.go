@@ -467,7 +467,7 @@ func acquireHelperAfterUpgrade(ctx context.Context, root, lockPath string, info 
 		if err != nil {
 			return false, nil // A launcher may still be opening its endpoint.
 		}
-		defer conn.Close()
+		defer func() { _ = conn.Close() }()
 		retired, err := retireStalePeer(ready, conn, root, legacy)
 		if err == nil && !retired {
 			err = errors.New("the previous desktop background role is still running")

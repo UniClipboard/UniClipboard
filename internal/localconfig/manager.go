@@ -21,7 +21,6 @@ import (
 	"github.com/fsnotify/fsnotify"
 
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
-	"github.com/uniclipboard/unic/internal/plugins/builtinopen"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -116,8 +115,7 @@ func (m *Manager) State() State {
 	if m.cur.PluginEnabled("builtin.tailcat") != m.started.PluginEnabled("builtin.tailcat") ||
 		m.cur.PluginEnabled(builtinsecurity.ID) != m.started.PluginEnabled(builtinsecurity.ID) ||
 		m.cur.PluginEnabled(builtinclassify.ID) != m.started.PluginEnabled(builtinclassify.ID) ||
-		m.cur.PluginEnabled(builtinpreview.ID) != m.started.PluginEnabled(builtinpreview.ID) ||
-		m.cur.PluginEnabled(builtinopen.ID) != m.started.PluginEnabled(builtinopen.ID) {
+		m.cur.PluginEnabled(builtinpreview.ID) != m.started.PluginEnabled(builtinpreview.ID) {
 		s.RestartRequired = append(s.RestartRequired, "plugins")
 	}
 	if !reflect.DeepEqual(m.cur.processorSettingsKey(), m.started.processorSettingsKey()) {

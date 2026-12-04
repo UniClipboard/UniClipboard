@@ -35,7 +35,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 					CueID:     "cue-single",
 					HistoryID: "h1",
 					Actions: []api.CueActionItem{
-						{Key: "builtin.open/url", PluginID: "builtin.open", Title: "打开网页", Icon: "link"},
+						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开网页", Icon: "globe"},
 					},
 				},
 			},
@@ -49,7 +49,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 					CueID:     "cue-dual",
 					HistoryID: "h2",
 					Actions: []api.CueActionItem{
-						{Key: "builtin.open/url", PluginID: "builtin.open", Title: "打开链接", Icon: "link"},
+						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开链接", Icon: "globe"},
 						{Key: "wenshushu/share", PluginID: "wenshushu", Title: "文叔叔分享", Icon: "share"},
 					},
 				},
@@ -64,7 +64,7 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 					CueID:     "cue-triple",
 					HistoryID: "h3",
 					Actions: []api.CueActionItem{
-						{Key: "builtin.open/url", PluginID: "builtin.open", Title: "打开链接", Icon: "link"},
+						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开链接", Icon: "globe"},
 						{Key: "qr/show", PluginID: "qr", Title: "生成二维码", Icon: "qr"},
 						{Key: "text/plain", PluginID: "text", Title: "转纯文本", Icon: "text"},
 					},

@@ -52,11 +52,20 @@ func Negotiate(a, b Limits) Limits {
 	}
 }
 
+// ActionCueMatch is the wire form of zero-wake declarative cue predicates.
+type ActionCueMatch struct {
+	RequiredTags []string `json:"required_tags,omitempty"`
+	Regex        string   `json:"regex,omitempty"`
+	MinBytes     int64    `json:"min_bytes,omitempty"`
+	MaxBytes     int64    `json:"max_bytes,omitempty"`
+	MIME         []string `json:"mime,omitempty"`
+}
+
 // ActionCueSpec is the wire form of declarative cue matching metadata.
 type ActionCueSpec struct {
-	Origins      []string `json:"origins,omitempty"`
-	RequiredTags []string `json:"required_tags,omitempty"`
-	Priority     int      `json:"priority,omitempty"`
+	Origins  []string        `json:"origins,omitempty"`
+	Priority int             `json:"priority,omitempty"`
+	Match    *ActionCueMatch `json:"match,omitempty"`
 }
 
 // ActionSpec is the wire form of a declared action.
@@ -131,9 +140,19 @@ func (s Spec) Equal(o Spec) bool {
 		}
 		if a.Cue != nil {
 			if a.Cue.Priority != b.Cue.Priority ||
-				!slices.Equal(norm(a.Cue.Origins), norm(b.Cue.Origins)) ||
-				!slices.Equal(norm(a.Cue.RequiredTags), norm(b.Cue.RequiredTags)) {
+				!slices.Equal(norm(a.Cue.Origins), norm(b.Cue.Origins)) {
 				return false
+			}
+			am, bm := a.Cue.Match, b.Cue.Match
+			if (am == nil) != (bm == nil) {
+				return false
+			}
+			if am != nil {
+				if am.Regex != bm.Regex || am.MinBytes != bm.MinBytes || am.MaxBytes != bm.MaxBytes ||
+					!slices.Equal(norm(am.RequiredTags), norm(bm.RequiredTags)) ||
+					!slices.Equal(norm(am.MIME), norm(bm.MIME)) {
+					return false
+				}
 			}
 		}
 	}
@@ -451,8 +470,8 @@ type ActionResult struct {
 	Generation U64         `json:"generation"`
 	Effect     string      `json:"effect,omitempty"`
 	Text       *StreamDesc `json:"text,omitempty"`
-	OpenKind   string      `json:"open_kind,omitempty"`
-	OpenValue  string      `json:"open_value,omitempty"`
+	URL        string      `json:"url,omitempty"`
+	Notice     string      `json:"notice,omitempty"`
 }
 
 const (

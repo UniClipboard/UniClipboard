@@ -16,7 +16,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 // Visibility identifies a Cue across private Desktop role calls.
@@ -264,9 +263,8 @@ func (c *Coordinator) trigger(cueID string) {
 		resp, err := c.client.TriggerCue(ctx, api.CueTriggerRequest{
 			CueID: cueID, RequestID: "helper-cue-" + hex.EncodeToString(nonce[:]),
 		})
-		if err == nil && resp.Triggered && resp.Result != nil &&
-			resp.Result.Effect != nil && resp.Result.Effect.Kind == plugin.ActionEffectOpen {
-			_ = cue.ExecuteOpenEffect(resp.Result.Effect.Target, resp.Result.Effect.Value)
+		if err == nil && resp.Triggered && resp.Result != nil {
+			_ = cue.ExecuteActionOutput(resp.Result)
 		}
 	}()
 }

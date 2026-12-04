@@ -73,9 +73,17 @@ func wireSpec(s Spec) rpc.Spec {
 		}
 		if a.Cue != nil {
 			ra.Cue = &rpc.ActionCueSpec{
-				Origins:      slices.Clone(a.Cue.Origins),
-				RequiredTags: slices.Clone(a.Cue.RequiredTags),
-				Priority:     a.Cue.Priority,
+				Origins:  slices.Clone(a.Cue.Origins),
+				Priority: a.Cue.Priority,
+			}
+			if a.Cue.Match != nil {
+				ra.Cue.Match = &rpc.ActionCueMatch{
+					RequiredTags: slices.Clone(a.Cue.Match.RequiredTags),
+					Regex:        a.Cue.Match.Regex,
+					MinBytes:     a.Cue.Match.MinBytes,
+					MaxBytes:     a.Cue.Match.MaxBytes,
+					MIME:         slices.Clone(a.Cue.Match.MIME),
+				}
 			}
 		}
 		out.Actions = append(out.Actions, ra)
@@ -382,18 +390,27 @@ func (s *server) runAction(ctx context.Context, c *rpc.Call) (any, error) {
 	if ac.fault != nil {
 		return nil, rpc.NewError(rpc.CodeInvalidArgument)
 	}
-	if effect == ActionEffectOpen {
-		if !ac.openSet || ac.set || ValidateOpenTarget(ac.openTarget) != nil {
+	switch effect {
+	case ActionEffectOpenURL:
+		if !ac.urlSet || ac.set || ac.noticeSet || ValidatePluginOpenURL(ac.url) != nil {
 			return nil, rpc.NewError(rpc.CodeInvalidArgument)
 		}
 		return rpc.ActionResult{
 			Generation: in.Generation,
-			Effect:     ActionEffectOpen,
-			OpenKind:   ac.openTarget.Kind,
-			OpenValue:  ac.openTarget.Value,
+			Effect:     ActionEffectOpenURL,
+			URL:        ac.url,
+		}, nil
+	case ActionEffectNotify:
+		if !ac.noticeSet || ac.set || ac.urlSet || ValidateActionNotice(ac.notice) != nil {
+			return nil, rpc.NewError(rpc.CodeInvalidArgument)
+		}
+		return rpc.ActionResult{
+			Generation: in.Generation,
+			Effect:     ActionEffectNotify,
+			Notice:     ac.notice,
 		}, nil
 	}
-	if !ac.set || ac.openSet || ac.text == "" || len(ac.text) > MaxTextBytes {
+	if !ac.set || ac.urlSet || ac.noticeSet || ac.text == "" || len(ac.text) > MaxTextBytes {
 		return nil, rpc.NewError(rpc.CodeInvalidArgument)
 	}
 	// Stream the result back; the host accepts it before any byte flows.
@@ -528,35 +545,45 @@ func (p *procCtx) patch(gen rpc.U64) rpc.Patch {
 }
 
 type actionCtx struct {
-	parts      []rpc.ActionPart
-	call       *rpc.Call
-	ctx        context.Context
-	id         string
-	effect     string
-	item       Item
-	text       string
-	openTarget OpenTarget
-	set        bool
-	openSet    bool
-	fault      error
+	parts     []rpc.ActionPart
+	call      *rpc.Call
+	ctx       context.Context
+	id        string
+	effect    string
+	item      Item
+	text      string
+	url       string
+	notice    string
+	set       bool
+	urlSet    bool
+	noticeSet bool
+	fault     error
 }
 
 func (a *actionCtx) Action() string { return a.id }
 func (a *actionCtx) Item() Item     { return a.item }
 func (a *actionCtx) SetText(s string) error {
-	if a.fault != nil || a.effect != ActionEffectCommitText || a.set || a.openSet || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
+	if a.fault != nil || a.effect != ActionEffectCommitText || a.set || a.urlSet || a.noticeSet || s == "" || len(s) > MaxTextBytes || !utf8.ValidString(s) {
 		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
 	a.text, a.set = s, true
 	return nil
 }
-func (a *actionCtx) Open(t OpenTarget) error {
-	if a.fault != nil || a.effect != ActionEffectOpen || a.set || a.openSet || ValidateOpenTarget(t) != nil {
+func (a *actionCtx) OpenURL(u string) error {
+	if a.fault != nil || a.effect != ActionEffectOpenURL || a.set || a.urlSet || a.noticeSet || ValidatePluginOpenURL(u) != nil {
 		a.fault = ErrInvalidArgument
 		return ErrInvalidArgument
 	}
-	a.openTarget, a.openSet = t, true
+	a.url, a.urlSet = u, true
+	return nil
+}
+func (a *actionCtx) SetNotice(msg string) error {
+	if a.fault != nil || a.effect != ActionEffectNotify || a.set || a.urlSet || a.noticeSet || ValidateActionNotice(msg) != nil {
+		a.fault = ErrInvalidArgument
+		return ErrInvalidArgument
+	}
+	a.notice, a.noticeSet = msg, true
 	return nil
 }
 

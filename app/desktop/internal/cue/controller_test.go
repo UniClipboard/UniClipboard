@@ -5,7 +5,7 @@ import (
 	"time"
 
 	api "github.com/uniclipboard/unic/internal/localapi"
-	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/internal/quickopen"
 )
 
 func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
@@ -17,7 +17,7 @@ func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
 	slot1 := api.CueSlot{
 		CueID:       "cue-1",
 		HistoryID:   "hist-1",
-		Actions:     []api.CueActionItem{{Key: "builtin.openurl/open", Title: "打开链接", Icon: "link"}},
+		Actions:     []api.CueActionItem{{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开网页", Icon: "globe"}},
 		ExpiresAtMs: t0.Add(5 * time.Second).UnixMilli(),
 	}
 	ctrl.Update(slot1, t0)
@@ -52,7 +52,7 @@ func TestControllerCountdownHoverAndInPlaceRefresh(t *testing.T) {
 	slot2 := api.CueSlot{
 		CueID:       "cue-2",
 		HistoryID:   "hist-2",
-		Actions:     []api.CueActionItem{{Key: "builtin.openurl/open", Title: "打开链接"}},
+		Actions:     []api.CueActionItem{{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开网页"}},
 		ExpiresAtMs: t0.Add(20 * time.Second).UnixMilli(),
 	}
 	ctrl.Update(slot2, t0.Add(15*time.Second))
@@ -70,20 +70,20 @@ func TestExecuteOpenEffectValidation(t *testing.T) {
 	})
 	defer restore()
 
-	if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, "https://uniclipboard.app/docs"); err != nil {
+	if err := ExecuteOpenEffect(quickopen.TargetURI, "https://uniclipboard.app/docs"); err != nil {
 		t.Fatalf("valid https rejected: %v", err)
 	}
 	if gotTarget != "uri" || gotValue != "https://uniclipboard.app/docs" {
 		t.Fatalf("got = (%q, %q)", gotTarget, gotValue)
 	}
 
-	if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, "vscode://file/tmp/a.go"); err != nil {
+	if err := ExecuteOpenEffect(quickopen.TargetURI, "vscode://file/tmp/a.go"); err != nil {
 		t.Fatalf("valid allowlisted app scheme rejected: %v", err)
 	}
 
 	for _, bad := range []string{"", "javascript:alert(1)", "file:///etc/passwd", "ftp://example.com", "https://example.com/a\nb"} {
 		gotValue = ""
-		if err := ExecuteOpenEffect(plugin.OpenEffectTargetURI, bad); err == nil {
+		if err := ExecuteOpenEffect(quickopen.TargetURI, bad); err == nil {
 			t.Errorf("expected error for %q", bad)
 		}
 		if gotValue != "" {

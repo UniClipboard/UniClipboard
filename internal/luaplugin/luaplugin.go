@@ -212,25 +212,67 @@ func (b *base) load(ctx context.Context, src string) (*lua.Sandbox, *lua.LTable,
 							cs.Origins = append(cs.Origins, string(s))
 						}
 					}
-					if tv := ct.RawGetString("required_tags"); tv != lua.LNil {
-						tt, ok := tv.(*lua.LTable)
-						if !ok {
-							return fail(fmt.Errorf("%w: bad action cue required_tags", ErrFailed))
-						}
-						for j := 1; j <= tt.Len(); j++ {
-							s, ok := tt.RawGetInt(j).(lua.LString)
-							if !ok {
-								return fail(fmt.Errorf("%w: bad action cue required_tag", ErrFailed))
-							}
-							cs.RequiredTags = append(cs.RequiredTags, string(s))
-						}
-					}
 					if pv := ct.RawGetString("priority"); pv != lua.LNil {
 						pn, ok := pv.(lua.LNumber)
 						if !ok || float64(int(pn)) != float64(pn) {
 							return fail(fmt.Errorf("%w: bad action cue priority", ErrFailed))
 						}
 						cs.Priority = int(pn)
+					}
+					if mv := ct.RawGetString("match"); mv != lua.LNil {
+						mt, ok := mv.(*lua.LTable)
+						if !ok {
+							return fail(fmt.Errorf("%w: bad action cue match", ErrFailed))
+						}
+						cm := &plugin.ActionCueMatch{}
+						if tv := mt.RawGetString("required_tags"); tv != lua.LNil {
+							tt, ok := tv.(*lua.LTable)
+							if !ok {
+								return fail(fmt.Errorf("%w: bad action cue required_tags", ErrFailed))
+							}
+							for j := 1; j <= tt.Len(); j++ {
+								s, ok := tt.RawGetInt(j).(lua.LString)
+								if !ok {
+									return fail(fmt.Errorf("%w: bad action cue required_tag", ErrFailed))
+								}
+								cm.RequiredTags = append(cm.RequiredTags, string(s))
+							}
+						}
+						if rv := mt.RawGetString("regex"); rv != lua.LNil {
+							rs, ok := rv.(lua.LString)
+							if !ok {
+								return fail(fmt.Errorf("%w: bad action cue regex", ErrFailed))
+							}
+							cm.Regex = string(rs)
+						}
+						if minv := mt.RawGetString("min_bytes"); minv != lua.LNil {
+							mn, ok := minv.(lua.LNumber)
+							if !ok || float64(int64(mn)) != float64(mn) {
+								return fail(fmt.Errorf("%w: bad action cue min_bytes", ErrFailed))
+							}
+							cm.MinBytes = int64(mn)
+						}
+						if maxv := mt.RawGetString("max_bytes"); maxv != lua.LNil {
+							mn, ok := maxv.(lua.LNumber)
+							if !ok || float64(int64(mn)) != float64(mn) {
+								return fail(fmt.Errorf("%w: bad action cue max_bytes", ErrFailed))
+							}
+							cm.MaxBytes = int64(mn)
+						}
+						if mmv := mt.RawGetString("mime"); mmv != lua.LNil {
+							mmt, ok := mmv.(*lua.LTable)
+							if !ok {
+								return fail(fmt.Errorf("%w: bad action cue mime", ErrFailed))
+							}
+							for j := 1; j <= mmt.Len(); j++ {
+								s, ok := mmt.RawGetInt(j).(lua.LString)
+								if !ok {
+									return fail(fmt.Errorf("%w: bad action cue mime item", ErrFailed))
+								}
+								cm.MIME = append(cm.MIME, string(s))
+							}
+						}
+						cs.Match = cm
 					}
 					as.Cue = cs
 				}
@@ -366,9 +408,17 @@ func (b *base) Reload(ctx context.Context, src string, cfg plugin.Config, commit
 			return false
 		}
 		if a.Cue != nil {
-			return a.Cue.Priority == c.Cue.Priority &&
-				slices.Equal(a.Cue.Origins, c.Cue.Origins) &&
-				slices.Equal(a.Cue.RequiredTags, c.Cue.RequiredTags)
+			if a.Cue.Priority != c.Cue.Priority || !slices.Equal(a.Cue.Origins, c.Cue.Origins) {
+				return false
+			}
+			am, cm := a.Cue.Match, c.Cue.Match
+			if (am == nil) != (cm == nil) {
+				return false
+			}
+			if am != nil {
+				return am.Regex == cm.Regex && am.MinBytes == cm.MinBytes && am.MaxBytes == cm.MaxBytes &&
+					slices.Equal(am.RequiredTags, cm.RequiredTags) && slices.Equal(am.MIME, cm.MIME)
+			}
 		}
 		return true
 	}) {
@@ -450,10 +500,14 @@ func (m actM) Run(ctx context.Context, ac plugin.ActionContext) error {
 		}
 		return 0
 	}))
-	t.RawSetString("open", L.NewFunction(func(L *lua.LState) int {
-		kind := L.CheckString(2)
-		val := L.OptString(3, "")
-		if err := ac.Open(plugin.OpenTarget{Kind: kind, Value: val}); err != nil {
+	t.RawSetString("open_url", L.NewFunction(func(L *lua.LState) int {
+		if err := ac.OpenURL(L.CheckString(2)); err != nil {
+			L.RaiseError("%s", "context call failed")
+		}
+		return 0
+	}))
+	t.RawSetString("set_notice", L.NewFunction(func(L *lua.LState) int {
+		if err := ac.SetNotice(L.CheckString(2)); err != nil {
 			L.RaiseError("%s", "context call failed")
 		}
 		return 0

@@ -24,7 +24,6 @@ import (
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
-	"github.com/uniclipboard/unic/internal/plugins/builtinopen"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
@@ -202,9 +201,6 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 			return nil, err
 		}
 		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: previewer, Builtin: true})
-	}
-	if c.PluginEnabled(builtinopen.ID) {
-		opts.Plugins = append(opts.Plugins, engine.PluginInstance{Plugin: builtinopen.New(), Builtin: true})
 	}
 	opts.Plugins = append(opts.Plugins, o.Plugins...)
 	if o.LuaDir != "" {

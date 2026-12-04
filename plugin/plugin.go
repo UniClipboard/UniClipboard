@@ -7,9 +7,6 @@ import (
 	"context"
 	"io"
 	"net/url"
-	"os"
-	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"time"
@@ -127,7 +124,8 @@ const (
 // Action effects declare the bounded result kind produced by RunAction.
 const (
 	ActionEffectCommitText = "commit_text" // default when omitted
-	ActionEffectOpen       = "open"        // unified host-open intent (URI, safe file, or reveal in folder)
+	ActionEffectOpenURL    = "open_url"    // validated http(s) or mailto URL intent; creates no history
+	ActionEffectNotify     = "notify"      // bounded single-line status notice; creates no history
 )
 
 // EffectiveActionEffect normalizes an omitted action effect to "commit_text".
@@ -138,29 +136,13 @@ func EffectiveActionEffect(effect string) string {
 	return effect
 }
 
-// OpenTargetKind values supplied by a plugin calling ActionContext.Open.
+// Bounds for Action effects and declarative Cue matching.
 const (
-	OpenTargetURI        = "uri"         // http(s), mailto, or allowlisted app deep-link URI
-	OpenTargetItemFile   = "item_file"   // open the source history item's own safe non-executable file/image
-	OpenTargetItemReveal = "item_reveal" // reveal the source history item's own file/directory in file manager
-	OpenTargetPathReveal = "path_reveal" // reveal an existing local absolute path extracted from text
+	MaxOpenValueBytes    = 8192
+	MaxActionNoticeBytes = 256
+	MaxCueRegexBytes     = 512
+	CueRegexScanLimit    = 64 << 10
 )
-
-// OpenEffectTarget values returned in the resolved Engine ActionEffect for effect="open".
-const (
-	OpenEffectTargetURI    = "uri"    // validated URI to open with OS handler
-	OpenEffectTargetFile   = "file"   // validated existing safe regular file to open with OS default app
-	OpenEffectTargetReveal = "reveal" // validated existing file or directory path to reveal in file manager
-)
-
-// OpenTarget is the host-open intent supplied by an effect="open" Action.
-type OpenTarget struct {
-	Kind  string `json:"kind"`            // uri | item_file | item_reveal | path_reveal
-	Value string `json:"value,omitempty"` // required for uri/path_reveal; must be empty for item_file/item_reveal
-}
-
-// MaxOpenValueBytes bounds the URI or path returned by an open action.
-const MaxOpenValueBytes = 8192
 
 var validActionIcons = []string{
 	"chat", "code", "devices", "edit", "file", "filter", "folder", "globe",
@@ -172,21 +154,10 @@ func ValidActionIcon(name string) bool {
 	return slices.Contains(validActionIcons, name)
 }
 
-var allowedAppURISchemes = []string{
-	"vscode", "vscode-insiders", "cursor", "obsidian", "notion", "figma",
-	"linear", "slack", "discord", "tg", "zoommtg", "raycast", "iterm2",
-	"warp", "zed", "weixin",
-}
-
-// AllowedAppURIScheme reports whether scheme is a recognized safe desktop app deep-link scheme.
-func AllowedAppURIScheme(scheme string) bool {
-	return slices.Contains(allowedAppURISchemes, strings.ToLower(scheme))
-}
-
-// ValidateOpenURI checks that raw is a non-empty, valid UTF-8 URI within
-// MaxOpenValueBytes without control characters or whitespace, using http(s),
-// mailto, or an allowlisted app deep-link scheme.
-func ValidateOpenURI(raw string) error {
+// ValidatePluginOpenURL checks that raw is a non-empty, valid UTF-8 URL within
+// MaxOpenValueBytes without control characters or whitespace, using strictly
+// http://, https://, or mailto:.
+func ValidatePluginOpenURL(raw string) error {
 	if raw == "" || len(raw) > MaxOpenValueBytes || !utf8.ValidString(raw) {
 		return ErrInvalidArgument
 	}
@@ -199,95 +170,39 @@ func ValidateOpenURI(raw string) error {
 	if err != nil {
 		return ErrInvalidArgument
 	}
-	scheme := strings.ToLower(u.Scheme)
-	switch {
-	case scheme == "http" || scheme == "https":
+	switch strings.ToLower(u.Scheme) {
+	case "http", "https":
 		if u.Host == "" || u.Hostname() == "" {
 			return ErrInvalidArgument
 		}
 		return nil
-	case scheme == "mailto":
+	case "mailto":
 		addr := strings.TrimSpace(u.Opaque)
 		at := strings.IndexByte(addr, '@')
 		if at <= 0 || at >= len(addr)-1 || strings.ContainsAny(addr, " \t\r\n") {
 			return ErrInvalidArgument
 		}
 		return nil
-	case AllowedAppURIScheme(scheme):
-		if u.Host == "" && u.Opaque == "" && strings.TrimLeft(u.Path, "/") == "" {
-			return ErrInvalidArgument
-		}
-		return nil
 	default:
 		return ErrInvalidArgument
 	}
 }
 
-var blockedOpenFileExts = map[string]struct{}{
-	".exe": {}, ".msi": {}, ".msix": {}, ".bat": {}, ".cmd": {}, ".com": {},
-	".ps1": {}, ".vbs": {}, ".vbe": {}, ".js": {}, ".jse": {}, ".wsf": {},
-	".wsh": {}, ".scr": {}, ".pif": {}, ".cpl": {}, ".reg": {}, ".lnk": {},
-	".inf": {}, ".hta": {}, ".app": {}, ".command": {}, ".dmg": {}, ".pkg": {},
-	".mpkg": {}, ".workflow": {}, ".action": {}, ".sh": {}, ".bash": {},
-	".zsh": {}, ".ksh": {}, ".csh": {}, ".run": {}, ".appimage": {},
-	".deb": {}, ".rpm": {}, ".jar": {}, ".py": {}, ".rb": {}, ".pl": {}, ".php": {},
-}
-
-// ValidateRevealPath checks that raw is a cleanable, existing absolute local path.
-func ValidateRevealPath(raw string) error {
-	if raw == "" || len(raw) > MaxOpenValueBytes || !utf8.ValidString(raw) {
+// ValidateActionNotice checks that msg is a non-empty, single-line valid UTF-8
+// string within MaxActionNoticeBytes without control characters.
+func ValidateActionNotice(msg string) error {
+	if msg == "" || len(msg) > MaxActionNoticeBytes || !utf8.ValidString(msg) {
 		return ErrInvalidArgument
 	}
-	for _, r := range raw {
+	if strings.TrimSpace(msg) == "" {
+		return ErrInvalidArgument
+	}
+	for _, r := range msg {
 		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
 			return ErrInvalidArgument
 		}
 	}
-	if !filepath.IsAbs(raw) {
-		return ErrInvalidArgument
-	}
-	if _, err := os.Stat(filepath.Clean(raw)); err != nil {
-		return ErrInvalidArgument
-	}
 	return nil
-}
-
-// ValidateOpenFilePath checks that raw is an existing absolute local regular
-// file that is not an executable, script, or installer.
-func ValidateOpenFilePath(raw string) error {
-	if err := ValidateRevealPath(raw); err != nil {
-		return err
-	}
-	cleaned := filepath.Clean(raw)
-	info, err := os.Stat(cleaned)
-	if err != nil || !info.Mode().IsRegular() {
-		return ErrInvalidArgument
-	}
-	ext := strings.ToLower(filepath.Ext(cleaned))
-	if _, blocked := blockedOpenFileExts[ext]; blocked {
-		return ErrInvalidArgument
-	}
-	if runtime.GOOS != "windows" && info.Mode().Perm()&0111 != 0 {
-		return ErrInvalidArgument
-	}
-	return nil
-}
-
-// ValidateOpenTarget validates a plugin-supplied OpenTarget.
-func ValidateOpenTarget(t OpenTarget) error {
-	switch t.Kind {
-	case OpenTargetURI:
-		return ValidateOpenURI(t.Value)
-	case OpenTargetPathReveal:
-		return ValidateRevealPath(t.Value)
-	case OpenTargetItemFile, OpenTargetItemReveal:
-		if t.Value != "" {
-			return ErrInvalidArgument
-		}
-		return nil
-	default:
-		return ErrInvalidArgument
-	}
 }
 
 // Action post-actions declare bounded host follow-up behavior after an action
@@ -301,11 +216,21 @@ const (
 	ActionPostNone    = "none"
 )
 
+// ActionCueMatch declares zero-wake predicates evaluated in memory by Engine
+// before surfacing an Action in Cue.
+type ActionCueMatch struct {
+	RequiredTags []string `json:"required_tags,omitempty" toml:"required_tags"`
+	Regex        string   `json:"regex,omitempty" toml:"regex"`
+	MinBytes     int64    `json:"min_bytes,omitempty" toml:"min_bytes"`
+	MaxBytes     int64    `json:"max_bytes,omitempty" toml:"max_bytes"`
+	MIME         []string `json:"mime,omitempty" toml:"mime"`
+}
+
 // ActionCueSpec declares zero-wake matching metadata for an Action placed in "cue".
 type ActionCueSpec struct {
-	Origins      []string `json:"origins,omitempty" toml:"origins"`
-	RequiredTags []string `json:"required_tags,omitempty" toml:"required_tags"`
-	Priority     int      `json:"priority,omitempty" toml:"priority"`
+	Origins  []string        `json:"origins,omitempty" toml:"origins"`
+	Priority int             `json:"priority,omitempty" toml:"priority"`
+	Match    *ActionCueMatch `json:"match,omitempty" toml:"match"`
 }
 
 // ActionSpec declares one user-invoked action. Its key outside the plugin is
@@ -315,9 +240,9 @@ type ActionSpec struct {
 	Title       string         `json:"title" toml:"title"`
 	Icon        string         `json:"icon,omitempty" toml:"icon"`
 	Accepts     []string       `json:"accepts" toml:"accepts"`                     // text, image, files
-	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open
+	Effect      string         `json:"effect,omitempty" toml:"effect"`             // commit_text (default) | open_url | notify
 	Placements  []string       `json:"placements" toml:"placements"`               // required non-empty unique subset of ActionPlacement*
-	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open
+	PostActions []string       `json:"post_actions,omitempty" toml:"post_actions"` // required for commit_text; optional (none|notify) for open_url; optional (none) for notify
 	Cue         *ActionCueSpec `json:"cue,omitempty" toml:"cue"`                   // required iff Placements contains "cue"
 	TimeoutMS   int64          `json:"timeout_ms,omitempty" toml:"timeout_ms"`     // zero: 10s; maximum: 300000
 }
@@ -479,8 +404,10 @@ type ActionContext interface {
 	Item() Item
 	// SetText supplies a commit_text result. Call it exactly once.
 	SetText(string) error
-	// Open supplies an open host intent (URI, safe item file, or reveal). Call it exactly once.
-	Open(OpenTarget) error
+	// OpenURL supplies an open_url result (http://, https://, or mailto:). Call it exactly once.
+	OpenURL(string) error
+	// SetNotice supplies a notify result (single-line status toast, no history). Call it exactly once.
+	SetNotice(string) error
 }
 
 // ActionPart describes source bytes without exposing a host path.

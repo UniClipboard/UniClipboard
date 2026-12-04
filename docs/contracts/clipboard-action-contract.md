@@ -25,21 +25,27 @@ Action 从不订阅事件，只有 `RunAction` 才会调用它。Engine 从不�
 - Optional `Icon` (`icon` in manifests, Lua and RPC) names a recognized bundled glyph (same vocabulary as [plugin display icons](plugin-contract.md#display-icon)); hosts fall back to the plugin's icon or a default glyph. Unknown or malformed icon names are rejected as `invalid_config`.
 - Optional `Effect` (`effect` in manifests, Lua and RPC) selects the bounded result kind:
   - `commit_text` (default when omitted): the plugin calls `SetText(string)` once to commit a new `origin=action` history item.
-  - `open_url`: the plugin calls `OpenURL(string)` once (`ctx:open_url(s)` in Lua) to return a validated URL intent without creating a new history item. Engine validates non-empty valid UTF-8, length ≤ 8 KiB, no ASCII control characters or whitespace, and strict `http://` or `https://` scheme with a non-empty host. Calling the wrong method for `Effect`, calling neither, or calling more than once fails with `invalid_argument`.
+  - `open_url`: the plugin calls `OpenURL(string)` once (`ctx:open_url(s)` in Lua) to return a validated URL intent without creating a new history item. Engine validates non-empty valid UTF-8, length ≤ 8 KiB, no ASCII control characters or whitespace, and strict `http://`, `https://`, or `mailto:` scheme. Calling the wrong method for `Effect`, calling neither, or calling more than once fails with `invalid_argument`.
+  - `notify`: the plugin calls `SetNotice(string)` once (`ctx:set_notice(s)` in Lua) to return a single-line valid UTF-8 status notice (≤ 256 bytes, no control characters) without creating a new history item.
 - `PostActions` (`post_actions` in manifests, Lua and RPC):
   - When `Effect` is `commit_text` (or omitted): **required**, non-empty unique subset of `{copy, notify, present, select, none}` (`none` exclusive).
   - When `Effect` is `open_url`: optional (omitted defaults to `["none"]`) and may contain only `none` or `notify` (`none` exclusive); `copy`, `present`, and `select` require a newly committed history item and are rejected as `invalid_config`.
+  - When `Effect` is `notify`: optional (omitted defaults to `["none"]`) and may contain only `none`.
   Bounded host follow-up values:
   - `copy`: automatically apply the new history item to the system clipboard (Desktop passes `Apply: true`; CLI keeps explicit `--apply` control).
   - `notify`: show a lightweight completion/status toast visible across layouts.
   - `present`: open a host result modal/sheet displaying the committed result text (read through the bounded history content endpoint, never logged), plugin provenance, clipboard status, copy/view-item buttons, an explicit user-clicked "Open Link" button when the result is a valid `http://` or `https://` URL (no silent automatic browser launch), and—on desktop hosts—a locally generated QR code (expanded by default, never using external services or logging the URL) when that URL is non-loopback and within scannable length bounds.
   - `select`: select and focus the newly created history item.
   - `none`: commit to history only (or execute the host intent only for `open_url`), with no clipboard write or extra host follow-up UI.
-- Optional `Cue` (`cue` in manifests, Lua and RPC, required iff `placements` contains `cue`): declarative zero-wake matching metadata `{Origins, RequiredTags?, Priority?}`:
-  - `Origins` (`origins`): required, non-empty unique subset of `{local_system, remote_device, explicit, external}` (`action` is excluded to prevent self-triggering loops).
-  - `RequiredTags` (`required_tags`): optional unique list of non-empty tags (≤ 32 entries, each ≤ 64 UTF-8 bytes); every listed tag must be present on the persisted item.
+- Optional `Cue` (`cue` in manifests, Lua and RPC, required iff `placements` contains `cue`): declarative zero-wake matching metadata `{Origins, Priority?, Match?}`:
+  - `Origins` (`origins`): required, non-empty unique subset of `{local_system, remote_device, explicit, external}` (`action` is excluded to prevent self-triggering loops). `local_system` triggers remain gated by user config (`desktop.cue.allow_local_copy` / per-plugin `cue_allow_local_copy`, default `false`).
   - `Priority` (`priority`): optional integer in `[-1000, 1000]`, default `0`.
-  After a **persisted** history item commits (`Persist=false` items such as `builtin.security` blocks and deduplicated receipts never trigger Cue), Engine matches enabled `cue` Actions purely in memory without waking any plugin, sorts by `Priority` descending → `plugins.order` → `Key` ascending, and caps surfaced Cue actions at 3 (1 primary + up to 2 secondary).
+  - `Match` (`match`): optional zero-wake predicate block `{RequiredTags?, Regex?, MinBytes?, MaxBytes?, MIME?}` (at least one narrowing predicate is required for `text`-only Cue actions):
+    - `RequiredTags` (`required_tags`): optional unique list of non-empty tags (≤ 32 entries, each ≤ 64 UTF-8 bytes); every listed tag must be present on the persisted item.
+    - `Regex` (`regex`): optional linear-time RE2 pattern (≤ 512 bytes UTF-8) compiled at registration and evaluated against the first 64 KiB of text.
+    - `MinBytes` / `MaxBytes` (`min_bytes`, `max_bytes`): optional non-negative payload size bounds.
+    - `MIME` (`mime`): optional unique list (≤ 16 entries) of exact MIME types or prefixes ending in `/` (e.g. `"image/"`).
+  After a **persisted** history item commits (`Persist=false` items such as `builtin.security` blocks and deduplicated receipts never trigger Cue), Engine matches enabled `cue` Actions purely in memory without waking any plugin, sorted by `Priority` descending → `plugins.order` → `Key` ascending. `unicd` merges matched plugin Actions with enabled host-owned Quick Open actions (`desktop.quick_open.*`) into a single 3-action Cue slot (plugin actions rank ahead of host Quick Open on equal priority).
 - Optional `TimeoutMS` (`timeout_ms` in manifests and RPC) is 0..300000. Zero uses 10 seconds. Positive values select a bounded Go invocation deadline, including plugin gate wait. Lua budgets remain unchanged.
 - 无参数。需要参数的变换首版不提供。
 

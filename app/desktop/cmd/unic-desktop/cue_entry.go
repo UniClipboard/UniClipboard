@@ -21,7 +21,6 @@ import (
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 func resolveRunningCueService() (dir, socket string, err error) {
@@ -115,8 +114,8 @@ func runCueTriggerEntry() error {
 	if !res.Triggered {
 		return nil
 	}
-	if res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpen {
-		return cue.ExecuteOpenEffect(res.Result.Effect.Target, res.Result.Effect.Value)
+	if res.Result != nil {
+		return cue.ExecuteActionOutput(res.Result)
 	}
 	return nil
 }

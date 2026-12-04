@@ -182,12 +182,14 @@ func newProc(text string) *fakeProc {
 }
 
 type fakeAction struct {
-	id     string
-	item   plugin.Item
-	text   string
-	url    string
-	set    int
-	urlSet int
+	id        string
+	item      plugin.Item
+	text      string
+	url       string
+	set       int
+	urlSet    int
+	notice    string
+	noticeSet int
 }
 
 func (f *fakeAction) Action() string    { return f.id }
@@ -196,8 +198,12 @@ func (f *fakeAction) SetText(s string) error {
 	f.text, f.set = s, f.set+1
 	return nil
 }
-func (f *fakeAction) Open(t plugin.OpenTarget) error {
-	f.url, f.urlSet = t.Value, f.urlSet+1
+func (f *fakeAction) OpenURL(u string) error {
+	f.url, f.urlSet = u, f.urlSet+1
+	return nil
+}
+func (f *fakeAction) SetNotice(msg string) error {
+	f.notice, f.noticeSet = msg, f.noticeSet+1
 	return nil
 }
 

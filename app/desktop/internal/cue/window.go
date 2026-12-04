@@ -15,7 +15,6 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
-	"github.com/uniclipboard/unic/plugin"
 )
 
 // Signal is a private IPC request to refresh or clear the Cue window.
@@ -132,8 +131,8 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 				ActionKey: actionKey,
 				RequestID: "cue-" + hex.EncodeToString(b[:]),
 			})
-			if err == nil && res.Triggered && res.Result != nil && res.Result.Effect != nil && res.Result.Effect.Kind == plugin.ActionEffectOpen {
-				_ = ExecuteOpenEffect(res.Result.Effect.Target, res.Result.Effect.Value)
+			if err == nil && res.Triggered && res.Result != nil {
+				_ = ExecuteActionOutput(res.Result)
 			}
 		})
 	}

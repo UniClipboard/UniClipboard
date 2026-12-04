@@ -22,6 +22,7 @@ import (
 	"github.com/uniclipboard/unic/internal/desktopkeys"
 	"github.com/uniclipboard/unic/internal/observability"
 	"github.com/uniclipboard/unic/internal/plugins/builtinclassify"
+	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -755,7 +756,7 @@ func (c Config) Validate() error {
 			if in.Sync != (BackendSync{}) {
 				return fmt.Errorf("plugins.instances.%q: this plugin has no sync settings", id)
 			}
-		case builtinpreview.ID:
+		case builtinpreview.ID, builtinexport.ID:
 			if in.Sync != (BackendSync{}) {
 				return fmt.Errorf("plugins.instances.%q: this plugin has no sync settings", id)
 			}

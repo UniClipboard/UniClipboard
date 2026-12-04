@@ -6,7 +6,9 @@ package plugin
 import (
 	"context"
 	"io"
+	"mime"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -115,10 +117,12 @@ type Spec struct {
 // Action placements declare where a host may expose a user-invoked action.
 // Hosts render the placements they support and ignore unsupported ones.
 const (
-	ActionPlacementHistoryItemMenu = "history.item_menu"
-	ActionPlacementHistoryToolbar  = "history.toolbar"
-	ActionPlacementQuickPanel      = "quick_panel"
-	ActionPlacementCue             = "cue"
+	ActionPlacementHistoryItemMenu      = "history.item_menu"      // right-click "Actions" submenu
+	ActionPlacementHistoryContextMenu   = "history.context_menu"   // right-click top-level context menu
+	ActionPlacementHistoryToolbar       = "history.toolbar"        // legacy toolbar / detail action bar
+	ActionPlacementHistoryActionBarMore = "history.actionbar_more" // detail action bar "..." more menu
+	ActionPlacementQuickPanel           = "quick_panel"
+	ActionPlacementCue                  = "cue"
 )
 
 // Action effects declare the bounded result kind produced by RunAction.
@@ -126,6 +130,7 @@ const (
 	ActionEffectCommitText = "commit_text" // default when omitted
 	ActionEffectOpenURL    = "open_url"    // validated http(s) or mailto URL intent; creates no history
 	ActionEffectNotify     = "notify"      // bounded single-line status notice; creates no history
+	ActionEffectExportFile = "export_file" // validated host-owned file export intent from a source part; creates no history
 )
 
 // EffectiveActionEffect normalizes an omitted action effect to "commit_text".
@@ -145,7 +150,7 @@ const (
 )
 
 var validActionIcons = []string{
-	"chat", "code", "devices", "edit", "file", "filter", "folder", "globe",
+	"chat", "code", "devices", "download", "edit", "file", "filter", "folder", "globe",
 	"image", "link", "lock", "package", "send", "shield", "tag", "text",
 }
 
@@ -398,6 +403,46 @@ type ProcessContext interface {
 	SetExpire(time.Duration) error
 }
 
+// ExportFileSpec describes a validated host-owned file export intent for one
+// source history part (effect="export_file"). The host presents a save dialog
+// and streams the part bytes directly from history storage; plugins never write
+// to arbitrary host paths.
+type ExportFileSpec struct {
+	PartIndex     int    `json:"part_index"`
+	SuggestedName string `json:"suggested_name"`
+	MIME          string `json:"mime"`
+}
+
+// ValidateExportFileSpec checks that spec names a valid non-negative part index,
+// a single safe UTF-8 filename (<= 255 bytes, no path separators or control
+// characters), and a valid MIME media type.
+func ValidateExportFileSpec(spec ExportFileSpec) error {
+	if spec.PartIndex < 0 {
+		return ErrInvalidArgument
+	}
+	name := spec.SuggestedName
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) {
+		return ErrInvalidArgument
+	}
+	if name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, "/\\\x00") {
+		return ErrInvalidArgument
+	}
+	for _, r := range name {
+		if r < 0x20 || r == 0x7f || unicode.IsControl(r) {
+			return ErrInvalidArgument
+		}
+	}
+	mt := strings.TrimSpace(spec.MIME)
+	if mt == "" || len(mt) > 128 || !utf8.ValidString(mt) {
+		return ErrInvalidArgument
+	}
+	parsed, _, err := mime.ParseMediaType(mt)
+	if err != nil || !strings.Contains(parsed, "/") {
+		return ErrInvalidArgument
+	}
+	return nil
+}
+
 // ActionContext gives an action its source item and takes its one result.
 type ActionContext interface {
 	Action() string // the ActionSpec.ID being run
@@ -408,6 +453,8 @@ type ActionContext interface {
 	OpenURL(string) error
 	// SetNotice supplies a notify result (single-line status toast, no history). Call it exactly once.
 	SetNotice(string) error
+	// ExportFile supplies an export_file result (host-owned save dialog for one source part, no history). Call it exactly once.
+	ExportFile(ExportFileSpec) error
 }
 
 // ActionPart describes source bytes without exposing a host path.

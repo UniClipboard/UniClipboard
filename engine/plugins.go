@@ -381,13 +381,13 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			return invalidPlugin(s.ID, "invalid action title")
 		case a.Icon != "" && !plugin.ValidActionIcon(a.Icon):
 			return invalidPlugin(s.ID, "invalid action icon")
-		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpenURL && effect != plugin.ActionEffectNotify:
+		case effect != plugin.ActionEffectCommitText && effect != plugin.ActionEffectOpenURL && effect != plugin.ActionEffectNotify && effect != plugin.ActionEffectExportFile:
 			return invalidPlugin(s.ID, "invalid action effect")
 		case a.TimeoutMS < 0 || a.TimeoutMS > 300000:
 			return invalidPlugin(s.ID, "action timeout is outside 0..300000ms")
 		case len(a.Accepts) == 0 || len(a.Accepts) > 4:
 			return invalidPlugin(s.ID, "invalid action input types")
-		case len(a.Placements) == 0 || len(a.Placements) > 4:
+		case len(a.Placements) == 0 || len(a.Placements) > 6:
 			return invalidPlugin(s.ID, "invalid action placements")
 		}
 		seenKinds := map[string]bool{}
@@ -400,7 +400,9 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 		seenPlacements := map[string]bool{}
 		for _, placement := range a.Placements {
 			switch placement {
-			case plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementQuickPanel, plugin.ActionPlacementCue:
+			case plugin.ActionPlacementHistoryItemMenu, plugin.ActionPlacementHistoryContextMenu,
+				plugin.ActionPlacementHistoryToolbar, plugin.ActionPlacementHistoryActionBarMore,
+				plugin.ActionPlacementQuickPanel, plugin.ActionPlacementCue:
 			default:
 				return invalidPlugin(s.ID, "invalid action placement")
 			}
@@ -422,16 +424,16 @@ func validateSpec(s plugin.Spec, in PluginInstance) *Error {
 			}
 		}
 		switch effect {
-		case plugin.ActionEffectOpenURL:
+		case plugin.ActionEffectOpenURL, plugin.ActionEffectExportFile:
 			if len(a.PostActions) > 2 {
-				return invalidPlugin(s.ID, "invalid action post actions for open_url")
+				return invalidPlugin(s.ID, "invalid action post actions for "+effect)
 			}
 			seenPost := map[string]bool{}
 			for _, post := range a.PostActions {
 				switch post {
 				case plugin.ActionPostNone, plugin.ActionPostNotify:
 				default:
-					return invalidPlugin(s.ID, "open_url action only supports none or notify post actions")
+					return invalidPlugin(s.ID, effect+" action only supports none or notify post actions")
 				}
 				if seenPost[post] {
 					return invalidPlugin(s.ID, "repeated action post action")
@@ -669,7 +671,7 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 	for _, as := range spec.Actions {
 		effect := plugin.EffectiveActionEffect(as.Effect)
 		postActions := slices.Clone(as.PostActions)
-		if (effect == plugin.ActionEffectOpenURL || effect == plugin.ActionEffectNotify) && len(postActions) == 0 {
+		if (effect == plugin.ActionEffectOpenURL || effect == plugin.ActionEffectNotify || effect == plugin.ActionEffectExportFile) && len(postActions) == 0 {
 			postActions = []string{plugin.ActionPostNone}
 		}
 		var cueRegex *regexp.Regexp
@@ -801,6 +803,9 @@ func (v actionView) Item() plugin.Item        { return publicItem(v.c.Item()) }
 func (v actionView) SetText(s string) error   { return v.c.SetText(s) }
 func (v actionView) OpenURL(u string) error   { return v.c.OpenURL(u) }
 func (v actionView) SetNotice(m string) error { return v.c.SetNotice(m) }
+func (v actionView) ExportFile(spec plugin.ExportFileSpec) error {
+	return v.c.ExportFile(spec)
+}
 
 // pluginHost serves Notify: short, rate limited, never logged.
 type pluginHost struct {

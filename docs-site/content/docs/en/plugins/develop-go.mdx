@@ -20,7 +20,7 @@ Start a new `unic-plugin-<slug>` repository by clicking **Use this template** on
 | Capability | Interface | When it runs | What it can do |
 |---|---|---|---|
 | `processor` | `plugin.Processor` | Automatically when content is copied/received | Annotate only: tags, expiration, persistence, sync; **cannot modify content** |
-| `action` | `plugin.Actor` | Only when triggered by the user | Read source content (text/image/files) and produce a new **text** history item |
+| `action` | `plugin.Actor` | Only when triggered by the user | Read source content (text/image/files) and produce a new text history item or a bounded host intent (`commit_text`, `open_url`, `notify`, `export_file`) |
 | `observer` | `plugin.Observer` | After history change events | Read-only notifications, history ID only |
 | `sync_backend` | `plugin.SyncBackend` | Sync | Sync backend (including [External Channels](./external-channels)), interface still evolving |
 
@@ -59,14 +59,15 @@ type Spec struct {
 }
 
 type ActionSpec struct {
-	ID          string   // [a-z][a-z0-9_-]*, ≤64 bytes, unique within plugin
-	Title       string   // 1..64 bytes plain text
-	Accepts     []string // Non-empty subset of text, image, files
-	Placements  []string // Non-empty subset of history.item_menu, history.toolbar, quick_panel, cue
-	Effect      string        // commit_text (default), open_url, or notify
+	ID          string         // [a-z][a-z0-9_-]*, ≤64 bytes, unique within plugin
+	Title       string         // 1..64 bytes plain text
+	Icon        string         // Optional bundled glyph name (e.g. download, image, text)
+	Accepts     []string       // Non-empty subset of text, image, files
+	Placements  []string       // Non-empty subset of history.item_menu, history.context_menu, history.toolbar, history.actionbar_more, quick_panel, cue
+	Effect      string         // commit_text (default), open_url, notify, or export_file
 	Cue         *ActionCueSpec // Required for cue placement
-	PostActions []string      // Follow-up actions allowed by Effect
-	TimeoutMS   int64    // 0 means 10s; max 300000
+	PostActions []string       // Follow-up actions allowed by Effect (optional none/notify for open_url and export_file)
+	TimeoutMS   int64          // 0 means 10s; max 300000
 }
 
 type Config map[string]any // JSON values only
@@ -123,12 +124,19 @@ type ProcessContext interface {
 	SetExpire(time.Duration) error // Positive whole milliseconds
 }
 
+type ExportFileSpec struct {
+	PartIndex     int    // Source part index
+	SuggestedName string // Safe suggested filename (no path separators)
+	MIME          string // Content MIME type
+}
+
 type ActionContext interface {
-	Action() string // Triggered ActionSpec.ID
-	OpenURL(string) error   // Result for open_url
-	SetNotice(string) error // Result for notify
+	Action() string                  // Triggered ActionSpec.ID
 	Item() Item
-	SetText(string) error // Result for commit_text
+	SetText(string) error            // Result for commit_text
+	OpenURL(string) error            // Result for open_url
+	SetNotice(string) error          // Result for notify
+	ExportFile(ExportFileSpec) error // Result for export_file (host save dialog + streaming write, no history)
 }
 
 // For Go Actions reading source bytes: type-assert ActionContext.
@@ -250,7 +258,7 @@ func (*upper) Run(ctx context.Context, ac plugin.ActionContext) error {
 }
 ```
 
-Actions that accept images or files read source bytes via `ac.(plugin.ActionSource)`: iterate `Parts()`, open with `OpenPart(ctx, i)`, and `Close` when done. Readers are valid only for the current call and are invalidated when the call ends or is cancelled; local file paths are never exposed. The output must still be text (for example, the Wenshushu plugin returns a download link).
+Actions that accept images or files read source bytes via `ac.(plugin.ActionSource)`: iterate `Parts()`, open with `OpenPart(ctx, i)`, and `Close` when done. Readers are valid only for the current call and are invalidated when the call ends or is cancelled; local file paths are never exposed. The result follows the declared `Effect`: `commit_text` commits a new text history item (for example, the Wenshushu plugin returns a download link), `open_url` returns a URL intent, `notify` returns a single-line notice, and `export_file` returns a host-owned save-dialog export intent for a source part without creating history.
 
 ## Manifest spec.toml
 
@@ -490,6 +498,6 @@ stderr is discarded and error text does not cross process boundaries, so debuggi
 | Plugin enabled but not running | `unicd` not restarted; or required settings missing (list shows settings required) |
 | Capability rejected | Declared capabilities do not match implemented interfaces; Actions declared without `action` capability |
 | Processor always times out | Callback does not check `ctx` or makes network requests; processors default to 200ms |
-| Action fails | `SetText` not called or called multiple times; exceeded `TimeoutMS` |
+| Action fails | Result method for the declared `Effect` (`SetText` / `OpenURL` / `SetNotice` / `ExportFile`) not called, mismatched, or called multiple times; exceeded `TimeoutMS` |
 | Plugin repeatedly becomes unavailable | Crashed more than 3 times in 60s; fix and manually restart the plugin or service |
 | Cannot install same ID | Same ID already installed from another repo; never silently replaced—uninstall first |

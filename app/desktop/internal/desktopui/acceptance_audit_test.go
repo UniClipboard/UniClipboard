@@ -670,3 +670,58 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 		}
 	})
 }
+
+func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
+	d := newDemo("plugins", "dark")
+	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: true})
+	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+	tt.Frame()
+
+	pluginHeading, ok := tt.AccessByRole(ui.RoleHeading, "插件")
+	if !ok {
+		t.Fatal("missing plugins sidebar heading")
+	}
+	pluginItem, ok := tt.AccessByRole(ui.RoleListItem, "插件市场")
+	if !ok {
+		t.Fatal("missing plugins sidebar item")
+	}
+
+	if err := tt.Click("审计日志"); err != nil {
+		t.Fatalf("switch to audit workspace: %v", err)
+	}
+	tt.Frame()
+
+	auditHeading, ok := tt.AccessByRole(ui.RoleHeading, "视图")
+	if !ok {
+		t.Fatal("missing audit sidebar heading")
+	}
+	auditTabItem, ok := tt.AccessByRole(ui.RoleListItem, "复制生命周期")
+	if !ok {
+		t.Fatal("missing audit tab sidebar item")
+	}
+	auditImpactItem, ok := tt.AccessByRole(ui.RoleListItem, "全部追踪")
+	if !ok {
+		t.Fatal("missing audit impact sidebar item")
+	}
+	clearBtn, ok := tt.AccessByRole(ui.RoleButton, "清空本地审计")
+	if !ok {
+		t.Fatal("missing audit clear button in footer")
+	}
+
+	if auditHeading.Bounds.X != pluginHeading.Bounds.X || auditHeading.Bounds.Y != pluginHeading.Bounds.Y {
+		t.Fatalf("audit sidebar heading mismatch: audit=(%v,%v) plugins=(%v,%v)",
+			auditHeading.Bounds.X, auditHeading.Bounds.Y, pluginHeading.Bounds.X, pluginHeading.Bounds.Y)
+	}
+	if auditTabItem.Bounds.X != pluginItem.Bounds.X || auditTabItem.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit tab item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
+			auditTabItem.Bounds.X, auditTabItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+	if auditImpactItem.Bounds.X != pluginItem.Bounds.X || auditImpactItem.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit impact item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
+			auditImpactItem.Bounds.X, auditImpactItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+	if clearBtn.Bounds.X != pluginItem.Bounds.X || clearBtn.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit footer button geometry mismatch: footer=(x=%v,w=%v) nav=(x=%v,w=%v)",
+			clearBtn.Bounds.X, clearBtn.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+}

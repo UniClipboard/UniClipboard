@@ -506,70 +506,56 @@ func (d *viewState) renderAuditToolbarFilters(c *ui.Context, k desktopkit.Kit, c
 }
 
 func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal auditPalette) {
-	ui.Column(c).Grow(1).MinHeight(0).Children(func() {
-		k.Scroll(c.Key("scroll")).Grow(1).MinHeight(0).Children(func() {
-			ui.Column(c.Key("sections")).Padding(8, 10, 12, 10).Gap(2).Children(func() {
-				d.renderAuditSidebarTabs(c, k)
-				if d.auditTabValue() == "copy" {
-					d.renderAuditSidebarImpacts(c, k)
-				}
-			})
+	sections := []desktopkit.SidebarNavSection{
+		{
+			ID:    "sec-persp",
+			Title: d.tr("视图"),
+			State: &d.audit.tabNav,
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "copy", Label: d.tr("复制生命周期"), Icon: desktopkit.IconList},
+				{ID: "system", Label: d.tr("系统与信任"), Icon: desktopkit.IconLock},
+			},
+		},
+	}
+	if d.auditTabValue() == "copy" {
+		infoTone := desktopkit.StatusInfo
+		okTone := desktopkit.StatusPositive
+		warnTone := desktopkit.StatusWarning
+		errTone := desktopkit.StatusCritical
+		sections = append(sections, desktopkit.SidebarNavSection{
+			ID:    "sec-impact",
+			Title: d.tr("按影响面筛选"),
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "all", Label: d.tr("全部追踪"), Status: &infoTone},
+				{ID: "synced", Label: d.tr("有传输记录"), Status: &okTone},
+				{ID: "blocked", Label: d.tr("策略 / 安全拦截"), Status: &warnTone},
+				{ID: "failed", Label: d.tr("发送失败"), Status: &errTone},
+				{ID: "unknown", Label: d.tr("结果未知"), Status: &warnTone},
+				{ID: "received", Label: d.tr("对端接收"), Status: &infoTone},
+			},
 		})
-		d.renderAuditSidebarFooter(c, k, pal)
-	})
-}
+	}
 
-func (d *viewState) renderAuditSidebarTabs(c *ui.Context, k desktopkit.Kit) {
-	ui.Box(c.Key("sec-persp")).Padding(6, 8, 4, 8).Children(func() {
-		ui.Text(c.Key("t"), d.tr("视图")).FontSize(10.5).FontWeight(600).TextColor(k.Color("text-tertiary"))
-	})
-	prevTab := d.audit.tabNav.Value
-	k.SidebarNavEntry(c.Key("tab-copy"), &d.audit.tabNav, desktopkit.SidebarNavItem{
-		ID:    "copy",
-		Label: d.tr("复制生命周期"),
-		Icon:  desktopkit.IconList,
-	})
-	k.SidebarNavEntry(c.Key("tab-system"), &d.audit.tabNav, desktopkit.SidebarNavItem{
-		ID:    "system",
-		Label: d.tr("系统与信任"),
-		Icon:  desktopkit.IconLock,
-	})
-	if d.audit.tabNav.Value == prevTab {
-		return
-	}
-	if d.audit.tabNav.Value == "system" {
-		d.audit.nav.Value = "system"
-	} else if d.audit.nav.Value == "system" || d.audit.nav.Value == "" {
-		d.audit.nav.Value = "all"
-	}
-	d.audit.returnTraceID = ""
-	d.audit.detailOpen = false
-	d.selectAuditTrace("")
-	d.refreshAudit(true)
-}
+	k.SidebarNav(c, &d.audit.nav, desktopkit.SidebarNavProps{
+		Label:    d.tr("审计日志"),
+		Sections: sections,
+		FooterContent: func() {
+			d.renderAuditSidebarFooter(c, k, pal)
+		},
+	}).Grow(1)
 
-func (d *viewState) renderAuditSidebarImpacts(c *ui.Context, k desktopkit.Kit) {
-	infoTone := desktopkit.StatusInfo
-	okTone := desktopkit.StatusPositive
-	warnTone := desktopkit.StatusWarning
-	errTone := desktopkit.StatusCritical
-
-	ui.Box(c.Key("sec-impact")).Padding(12, 8, 4, 8).Children(func() {
-		ui.Text(c.Key("t"), d.tr("按影响面筛选")).FontSize(10.5).FontWeight(600).TextColor(k.Color("text-tertiary"))
-	})
-	prevNav := d.audit.nav.Value
-	impactItems := []desktopkit.SidebarNavItem{
-		{ID: "all", Label: d.tr("全部追踪"), Status: &infoTone},
-		{ID: "synced", Label: d.tr("有传输记录"), Status: &okTone},
-		{ID: "blocked", Label: d.tr("策略 / 安全拦截"), Status: &warnTone},
-		{ID: "failed", Label: d.tr("发送失败"), Status: &errTone},
-		{ID: "unknown", Label: d.tr("结果未知"), Status: &warnTone},
-		{ID: "received", Label: d.tr("对端接收"), Status: &infoTone},
-	}
-	for _, item := range impactItems {
-		k.SidebarNavEntry(c.Key("imp-"+item.ID), &d.audit.nav, item)
-	}
-	if d.audit.nav.Value != prevNav {
+	switch {
+	case d.audit.tabNav.Changed():
+		if d.audit.tabNav.Value == "system" {
+			d.audit.nav.Value = "system"
+		} else if d.audit.nav.Value == "system" || d.audit.nav.Value == "" {
+			d.audit.nav.Value = "all"
+		}
+		d.audit.returnTraceID = ""
+		d.audit.detailOpen = false
+		d.selectAuditTrace("")
+		d.refreshAudit(true)
+	case d.audit.nav.Changed():
 		d.audit.returnTraceID = ""
 		d.audit.detailOpen = false
 		d.selectAuditTrace("")
@@ -594,7 +580,7 @@ func (d *viewState) renderAuditSidebarFooter(c *ui.Context, k desktopkit.Kit, pa
 	}
 	unavailable, writing, _ := d.auditManagementStatus()
 
-	ui.Column(c.Key("foot")).Padding(10, 10, 10, 10).Gap(7).InsetShadow(0, 1, 0, 0, pal.sep).Children(func() {
+	ui.Column(c.Key("foot")).Gap(7).Children(func() {
 		card := ui.Column(c.Key("storage-card")).Padding(9, 10).Gap(6).Radius(9).
 			Background(pal.cardBg).Border(1, pal.cardBorder)
 		if !unavailable && card.Hovered() {

@@ -466,7 +466,7 @@ def stage(args):
             )
         else:
             (payload / "uniclip").symlink_to("unic")
-        linker = f"-X github.com/uniclipboard/unic/internal/releaseinfo.Version={record['version']} -X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber={record['build_number']} -X github.com/uniclipboard/unic/internal/releaseinfo.Source={source} -X main.desktopAppName={APP_NAME} -X github.com/uniclipboard/unic/internal/observability.ProductVersion={record['version']}"
+        linker = f"-s -w -X github.com/uniclipboard/unic/internal/releaseinfo.Version={record['version']} -X github.com/uniclipboard/unic/internal/releaseinfo.BuildNumber={record['build_number']} -X github.com/uniclipboard/unic/internal/releaseinfo.Source={source} -X main.desktopAppName={APP_NAME} -X github.com/uniclipboard/unic/internal/observability.ProductVersion={record['version']}"
         if os_name != "darwin":
             # Existing Windows Run values and Linux autostart files derive their key from mygo's previous name.
             linker += " -X github.com/egoist/mygo.packageIdentifier=UniClipboard"
@@ -480,7 +480,7 @@ def stage(args):
                 )
             linker += f" -X github.com/egoist/mygo.packageUpdateFeed=https://release.uniclipboard.app/v1/desktop/stable.json -X github.com/egoist/mygo.packageUpdateKey={update_key} -X github.com/uniclipboard/unic/app/desktop/internal/appupdates.PublicKey={update_key}"
         if os_name == "windows":
-            linker += " -H windowsgui -s -w"
+            linker += " -H windowsgui"
         env = dict(os.environ, GOOS=os_name, GOARCH=arch)
         if os_name != "darwin":
             env["CGO_ENABLED"] = "0"

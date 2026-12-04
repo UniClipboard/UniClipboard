@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strconv"
 	"strings"
@@ -29,9 +28,7 @@ CREATE TABLE IF NOT EXISTS audit_traces (
 	entry_type TEXT NOT NULL DEFAULT '',
 	history_id TEXT NOT NULL DEFAULT '',
 	parent_trace_id TEXT NOT NULL DEFAULT '',
-	request_id TEXT NOT NULL DEFAULT '',
 	source_app_id TEXT NOT NULL DEFAULT '',
-	source_app_name TEXT NOT NULL DEFAULT '',
 	source_app_platform TEXT NOT NULL DEFAULT '',
 	os_marker TEXT NOT NULL DEFAULT '',
 	content_type TEXT NOT NULL DEFAULT '',
@@ -78,7 +75,6 @@ CREATE TABLE IF NOT EXISTS audit_steps (
 CREATE TABLE IF NOT EXISTS audit_attempts (
 	attempt_id TEXT PRIMARY KEY,
 	trace_id TEXT NOT NULL REFERENCES audit_traces(trace_id) ON DELETE CASCADE,
-	request_id TEXT NOT NULL DEFAULT '',
 	operation_id TEXT NOT NULL DEFAULT '',
 	trigger TEXT NOT NULL DEFAULT 'auto',
 	disposition TEXT NOT NULL DEFAULT 'queued',
@@ -126,10 +122,9 @@ type store struct {
 	readDB      *sql.DB
 	maxSteps    int
 	maxMetaByte int
-	maxDiskByte int64
 }
 
-func openStore(path string, maxSteps, maxMetaByte int, maxDiskByte int64) (*store, error) {
+func openStore(path string, maxSteps, maxMetaByte int) (*store, error) {
 	wdb, err := sql.Open(sqldb.Driver, "file:"+path+sqldb.WriteOptions)
 	if err != nil {
 		return nil, err
@@ -139,7 +134,7 @@ func openStore(path string, maxSteps, maxMetaByte int, maxDiskByte int64) (*stor
 		_ = wdb.Close()
 		return nil, err
 	}
-	if _, err := wdb.Exec(`INSERT OR IGNORE INTO audit_meta(k, v) VALUES ('generation', '1'), ('schema_version', '3')`); err != nil {
+	if _, err := wdb.Exec(`INSERT OR IGNORE INTO audit_meta(k, v) VALUES ('generation', '1')`); err != nil {
 		_ = wdb.Close()
 		return nil, err
 	}
@@ -149,11 +144,6 @@ func openStore(path string, maxSteps, maxMetaByte int, maxDiskByte int64) (*stor
 		writeDB:     wdb,
 		maxSteps:    maxSteps,
 		maxMetaByte: maxMetaByte,
-		maxDiskByte: maxDiskByte,
-	}
-	if err := s.migrateAllowlist(); err != nil {
-		_ = wdb.Close()
-		return nil, err
 	}
 	if err := s.recoverInFlightOnRestart(time.Now().UnixMilli()); err != nil {
 		_ = wdb.Close()
@@ -168,69 +158,6 @@ func openStore(path string, maxSteps, maxMetaByte int, maxDiskByte int64) (*stor
 	rdb.SetMaxOpenConns(4)
 	s.readDB = rdb
 	return s, nil
-}
-
-func (s *store) migrateAllowlist() error {
-	var version int
-	if err := s.writeDB.QueryRow(`SELECT v FROM audit_meta WHERE k = 'schema_version'`).Scan(&version); err != nil || version >= 3 {
-		return err
-	}
-	tx, err := s.writeDB.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	for _, query := range []string{
-		`UPDATE audit_traces SET source_app_name = '', request_id = '' WHERE source_app_name != '' OR request_id != ''`,
-		`UPDATE audit_attempts SET request_id = '' WHERE request_id != ''`,
-		`UPDATE audit_steps SET meta_json = json_remove(meta_json, '$.added_tags', '$.source_app_name')
-		 WHERE json_type(meta_json, '$.added_tags') IS NOT NULL OR json_type(meta_json, '$.source_app_name') IS NOT NULL`,
-	} {
-		if _, err := tx.Exec(query); err != nil {
-			return err
-		}
-	}
-	if err := redactLegacyTargetIDs(tx); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`UPDATE audit_meta SET v = '3' WHERE k = 'schema_version'`); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-// Phase 1 conflated verified device IDs with plugin-defined target names.
-// Its built-in peer backend and host-validated channels have known provenance.
-func redactLegacyTargetIDs(tx *sql.Tx) error {
-	hostID := func(column, kind, backend string) string {
-		return `((` + kind + ` = 'device' AND ` + backend + ` = 'builtin.tailcat'
-			AND length(` + column + `) = 26 AND ` + column + ` NOT GLOB '*[^a-z2-7]*')
-			OR (` + kind + ` = 'channel' AND length(` + column + `) = 33 AND substr(` + column + `, 17, 1) = '-'
-			AND length(replace(` + column + `, '-', '')) = 32
-			AND replace(` + column + `, '-', '') NOT GLOB '*[^0-9a-f]*'))`
-	}
-	stepTarget := `COALESCE(json_extract(meta_json, '$.target_id'), '')`
-	stepKind := `COALESCE(json_extract(meta_json, '$.target_kind'), '')`
-	stepBackend := `COALESCE(json_extract(meta_json, '$.backend_id'), '')`
-	badActor := `actor_id != '' AND NOT ` + hostID("actor_id", stepKind, stepBackend)
-	badStepTarget := stepTarget + ` != '' AND NOT ` + hostID(stepTarget, stepKind, stepBackend)
-	badStep := `stage = 'sync' AND step_type IN ('sync.target_route', 'sync.target_result') AND ((` + badActor + `) OR (` + badStepTarget + `))`
-	badTarget := `NOT ` + hostID("target_id", "target_kind", "backend_id")
-	_, err := tx.Exec(`UPDATE audit_traces SET incomplete = 1,
-		incomplete_reason = CASE WHEN incomplete_reason = '' THEN ? ELSE incomplete_reason END
-		WHERE trace_id IN (SELECT trace_id FROM audit_targets WHERE `+badTarget+`
-		UNION SELECT trace_id FROM audit_steps WHERE `+badStep+`)`, ReasonTargetIDUnavailable)
-	if err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`DELETE FROM audit_targets WHERE ` + badTarget); err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE audit_steps
-		SET actor_id = CASE WHEN ` + badActor + ` THEN '' ELSE actor_id END,
-		    meta_json = CASE WHEN ` + badStepTarget + ` THEN json_remove(meta_json, '$.target_id') ELSE meta_json END
-		WHERE ` + badStep)
-	return err
 }
 
 func (s *store) Close() error {
@@ -305,9 +232,9 @@ func (s *store) recoverInFlightOnRestart(nowMs int64) error {
 
 func (s *store) diskBytes() int64 {
 	var total int64
-	for _, suffix := range []string{"", "-wal", "-shm", "-journal"} {
-		if fi, err := os.Stat(s.path + suffix); err == nil {
-			total += fi.Size()
+	for _, suffix := range auditFileSuffixes {
+		if n, err := auditFileBytes(s.path + suffix); err == nil {
+			total += n
 		}
 	}
 	return total
@@ -333,24 +260,7 @@ func (s *store) settings(retention time.Duration) (int64, time.Duration, error) 
 	return generation, retention, nil
 }
 
-func (s *store) applyBatch(ops []writeOp) error {
-	if len(ops) == 0 {
-		return nil
-	}
-	tx, err := s.writeDB.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-
-	for _, op := range ops {
-		if err := s.applyOpTx(tx, op); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
+// applyOpTx persists an operation whose trace references the writer resolved.
 func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 	switch op.kind {
 	case opUpsertTrace:
@@ -358,24 +268,14 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 		if t.TraceID == "" {
 			return nil
 		}
-		if op.ensureHistory {
-			id, err := historyTraceID(tx, op.generation, t.HistoryID)
-			if err != nil || id != "" {
-				return err
-			}
-		}
-		parent, err := resolveTraceRef(tx, op.generation, t.ParentTraceID)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(`
+		_, err := tx.Exec(`
 			INSERT INTO audit_traces (
-				trace_id, generation, kind, origin, entry_type, history_id, parent_trace_id, request_id,
-				source_app_id, source_app_name, source_app_platform, os_marker,
+				trace_id, generation, kind, origin, entry_type, history_id, parent_trace_id,
+				source_app_id, source_app_platform, os_marker,
 				content_type, size_bytes, item_count, impact, primary_reason,
 				incomplete, incomplete_reason, created_ms, updated_ms,
 				stage_capture, stage_processing, stage_commit, stage_sync, stage_use, stage_end, step_count
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
 			ON CONFLICT(trace_id) DO UPDATE SET
 				history_id = CASE WHEN excluded.history_id != '' THEN excluded.history_id ELSE audit_traces.history_id END,
 				parent_trace_id = CASE WHEN excluded.parent_trace_id != '' THEN excluded.parent_trace_id ELSE audit_traces.parent_trace_id END,
@@ -392,8 +292,8 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 				stage_use = CASE WHEN excluded.stage_use != '' AND excluded.stage_use != 'unavailable' THEN excluded.stage_use ELSE audit_traces.stage_use END,
 				stage_end = CASE WHEN excluded.stage_end != '' AND excluded.stage_end != 'unavailable' THEN excluded.stage_end ELSE audit_traces.stage_end END
 		`,
-			t.TraceID, op.generation, string(t.Kind), t.Origin, t.EntryType, t.HistoryID, parent, t.RequestID,
-			t.SourceAppID, t.SourceAppName, t.SourceAppPlatform, t.OSMarker,
+			t.TraceID, op.generation, string(t.Kind), t.Origin, t.EntryType, t.HistoryID, t.ParentTraceID,
+			t.SourceAppID, t.SourceAppPlatform, t.OSMarker,
 			t.ContentType, t.SizeBytes, t.ItemCount, string(t.Impact), t.PrimaryReason,
 			boolToInt(t.Incomplete), t.IncompleteReason, t.CreatedMs, t.UpdatedMs,
 			stageOrUnavailable(t.Stages.Capture),
@@ -407,15 +307,10 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 
 	case opUpdateTrace:
 		u := op.traceUpdate
-		id, err := resolveTraceRef(tx, op.generation, u.TraceID)
-		if err != nil || id == "" {
-			return err
+		if u.TraceID == "" {
+			return nil
 		}
-		parent, err := resolveTraceRef(tx, op.generation, u.ParentTraceID)
-		if err != nil {
-			return err
-		}
-		_, err = tx.Exec(`
+		_, err := tx.Exec(`
 			UPDATE audit_traces SET
 				history_id = CASE WHEN ? != '' THEN ? ELSE history_id END,
 				parent_trace_id = CASE WHEN ? != '' THEN ? ELSE parent_trace_id END,
@@ -433,7 +328,7 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 			WHERE trace_id = ?
 		`,
 			u.HistoryID, u.HistoryID,
-			parent, parent,
+			u.ParentTraceID, u.ParentTraceID,
 			string(u.Impact), string(u.Impact),
 			u.PrimaryReason, u.PrimaryReason,
 			boolToInt(u.Incomplete),
@@ -445,18 +340,17 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 			string(u.StageUse), string(u.StageUse),
 			string(u.StageEnd), string(u.StageEnd),
 			u.UpdatedMs,
-			id,
+			u.TraceID,
 		)
 		return err
 
 	case opAppendStep:
 		st := op.step
-		id, err := resolveTraceRef(tx, op.generation, st.TraceID)
-		if err != nil || id == "" {
-			return err
+		if st.TraceID == "" {
+			return nil
 		}
 		var count int
-		err = tx.QueryRow(`SELECT step_count FROM audit_traces WHERE trace_id = ?`, id).Scan(&count)
+		err := tx.QueryRow(`SELECT step_count FROM audit_traces WHERE trace_id = ?`, st.TraceID).Scan(&count)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -470,22 +364,13 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 				    incomplete_reason = CASE WHEN incomplete_reason = '' THEN 'step_limit' ELSE incomplete_reason END,
 				    updated_ms = MAX(updated_ms, ?)
 				WHERE trace_id = ?
-			`, st.AtMs, id)
+			`, st.AtMs, st.TraceID)
 			return err
 		}
 		metaJSON := "{}"
 		truncated := false
 		if st.Meta != nil {
-			meta := *st.Meta
-			meta.ParentTraceID, err = resolveTraceRef(tx, op.generation, meta.ParentTraceID)
-			if err != nil {
-				return err
-			}
-			meta.ChildTraceID, err = resolveTraceRef(tx, op.generation, meta.ChildTraceID)
-			if err != nil {
-				return err
-			}
-			metaJSON, truncated = meta.Encode(s.maxMetaByte)
+			metaJSON, truncated = st.Meta.Encode(s.maxMetaByte)
 		}
 		nextSeq := count + 1
 		if _, err := tx.Exec(`
@@ -494,7 +379,7 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 				actor_id, attempt_id, operation_id, reason_code, meta_json
 			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`,
-			id, nextSeq, string(st.Stage), string(st.Type), string(st.Status),
+			st.TraceID, nextSeq, string(st.Stage), string(st.Type), string(st.Status),
 			st.AtMs, st.DurationMs, st.ActorID, st.AttemptID, st.OperationID, st.ReasonCode, metaJSON,
 		); err != nil {
 			return err
@@ -502,7 +387,7 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 		if st.AttemptID != "" && terminalStep(st.Type) {
 			if _, err := tx.Exec(`UPDATE audit_steps SET status = 'ok'
 				WHERE trace_id = ? AND attempt_id = ? AND stage = ? AND status = 'in_flight' AND seq < ?`,
-				id, st.AttemptID, st.Stage, nextSeq); err != nil {
+				st.TraceID, st.AttemptID, st.Stage, nextSeq); err != nil {
 				return err
 			}
 		}
@@ -519,20 +404,19 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 			    incomplete_reason = CASE WHEN ? != '' AND incomplete_reason = '' THEN ? ELSE incomplete_reason END,
 			    updated_ms = MAX(updated_ms, ?)
 			WHERE trace_id = ?
-		`, nextSeq, incFlag, incReason, incReason, st.AtMs, id)
+		`, nextSeq, incFlag, incReason, incReason, st.AtMs, st.TraceID)
 		return err
 
 	case opUpsertAttempt:
 		a := op.attempt
-		id, err := resolveTraceRef(tx, op.generation, a.TraceID)
-		if err != nil || a.AttemptID == "" || id == "" {
-			return err
+		if a.AttemptID == "" || a.TraceID == "" {
+			return nil
 		}
-		_, err = tx.Exec(`
+		_, err := tx.Exec(`
 			INSERT INTO audit_attempts (
-				attempt_id, trace_id, request_id, operation_id, trigger,
+				attempt_id, trace_id, operation_id, trigger,
 				disposition, reason_code, started_ms, finished_ms, in_flight
-			) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+			) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?
 			WHERE EXISTS (SELECT 1 FROM audit_traces WHERE trace_id = ?)
 			ON CONFLICT(attempt_id) DO UPDATE SET
 				operation_id = CASE WHEN excluded.operation_id != '' THEN excluded.operation_id ELSE audit_attempts.operation_id END,
@@ -541,22 +425,21 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 				finished_ms = CASE WHEN excluded.finished_ms > 0 THEN excluded.finished_ms ELSE audit_attempts.finished_ms END,
 				in_flight = excluded.in_flight
 		`,
-			a.AttemptID, id, a.RequestID, a.OperationID, a.Trigger,
-			a.Disposition, a.ReasonCode, a.StartedMs, a.FinishedMs, boolToInt(a.InFlight), id,
+			a.AttemptID, a.TraceID, a.OperationID, a.Trigger,
+			a.Disposition, a.ReasonCode, a.StartedMs, a.FinishedMs, boolToInt(a.InFlight), a.TraceID,
 		)
 		return err
 
 	case opUpsertTarget:
 		tg := op.target
-		id, err := resolveTraceRef(tx, op.generation, tg.TraceID)
-		if err != nil || tg.AttemptID == "" || id == "" || tg.TargetID == "" {
-			return err
+		if tg.AttemptID == "" || tg.TraceID == "" || tg.TargetID == "" {
+			return nil
 		}
 		// Preserve separate P2P and Relay route outcomes (never overwrite a confirmed
 		// Relay upload when P2P later completes delivery) and retain highest verified
 		// receipt stage.
 		var curReceipt, curP2P, curRelay string
-		err = tx.QueryRow(`
+		err := tx.QueryRow(`
 			SELECT receipt_stage, p2p_outcome, relay_outcome
 			FROM audit_targets
 			WHERE attempt_id = ? AND target_id = ? AND backend_id = ?
@@ -582,25 +465,24 @@ func (s *store) applyOpTx(tx *sql.Tx, op writeOp) error {
 				reason_code = CASE WHEN excluded.reason_code != '' THEN excluded.reason_code ELSE audit_targets.reason_code END,
 				updated_ms = MAX(audit_targets.updated_ms, excluded.updated_ms)
 		`,
-			tg.AttemptID, id, tg.TargetID, tg.TargetKind, tg.BackendID,
+			tg.AttemptID, tg.TraceID, tg.TargetID, tg.TargetKind, tg.BackendID,
 			tg.Status, string(mergedReceipt), string(mergedP2P), string(mergedRelay), tg.ReasonCode, tg.UpdatedMs,
-			tg.AttemptID, id,
+			tg.AttemptID, tg.TraceID,
 			string(mergedReceipt), string(mergedP2P), string(mergedRelay),
 		)
 		return err
 
 	case opMarkIncomplete:
-		id, err := resolveTraceRef(tx, op.generation, op.traceID)
-		if err != nil || id == "" {
-			return err
+		if op.traceID == "" {
+			return nil
 		}
-		_, err = tx.Exec(`
+		_, err := tx.Exec(`
 			UPDATE audit_traces
 			SET incomplete = 1,
 			    incomplete_reason = CASE WHEN incomplete_reason = '' THEN ? ELSE incomplete_reason END,
 			    updated_ms = MAX(updated_ms, ?)
 			WHERE trace_id = ?
-		`, NormalizeReason(op.reason), op.atMs, id)
+		`, NormalizeReason(op.reason), op.atMs, op.traceID)
 		return err
 
 	case opRecordGap:
@@ -621,30 +503,6 @@ func terminalStep(kind StepType) bool {
 	default:
 		return false
 	}
-}
-
-func resolveTraceRef(tx *sql.Tx, generation int64, ref string) (string, error) {
-	gen, id, kind := parseTraceRef(ref)
-	if gen == 0 {
-		return ref, nil
-	}
-	if gen != generation {
-		return "", nil
-	}
-	if kind == "@trace" {
-		return id, nil
-	}
-	return historyTraceID(tx, gen, id)
-}
-
-func historyTraceID(tx *sql.Tx, generation int64, id string) (string, error) {
-	var traceID string
-	err := tx.QueryRow(`SELECT trace_id FROM audit_traces WHERE history_id = ? AND generation = ?
-		ORDER BY created_ms ASC, trace_id ASC LIMIT 1`, id, generation).Scan(&traceID)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
-	return traceID, err
 }
 
 func receiptRank(r ReceiptStage) int {
@@ -692,70 +550,10 @@ func mergeRouteOutcome(cur, next RouteOutcome) RouteOutcome {
 		return cur
 	}
 	// Once relay_stored is confirmed, keep it visible unless upgraded to remote_received/remote_discarded.
-	if cur == RouteRelayStored && routeRank(next) < routeRank(cur) {
-		return cur
-	}
 	if routeRank(next) >= routeRank(cur) {
 		return next
 	}
 	return cur
-}
-
-func (s *store) prune(now time.Time, retention time.Duration) (int64, error) {
-	var deleted int64
-	if retention > 0 {
-		cutoffMs := now.Add(-retention).UnixMilli()
-		res, err := s.writeDB.Exec(`DELETE FROM audit_traces WHERE created_ms < ?`, cutoffMs)
-		if err != nil {
-			return 0, err
-		}
-		if n, _ := res.RowsAffected(); n > 0 {
-			deleted += n
-		}
-		_, _ = s.writeDB.Exec(`DELETE FROM audit_gaps WHERE ended_ms < ?`, cutoffMs)
-	}
-
-	if s.maxDiskByte > 0 && s.diskBytes() > s.maxDiskByte {
-		targetBytes := (s.maxDiskByte * 85) / 100
-		for round := 0; round < 32 && s.diskBytes() > targetBytes; round++ {
-			res, err := s.writeDB.Exec(`
-				DELETE FROM audit_traces
-				WHERE trace_id IN (
-					SELECT trace_id FROM audit_traces ORDER BY updated_ms ASC, trace_id ASC LIMIT 256
-				)
-			`)
-			if err != nil {
-				return deleted, err
-			}
-			n, _ := res.RowsAffected()
-			deleted += n
-			if n == 0 {
-				break
-			}
-			_, _ = s.writeDB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-		}
-		if s.diskBytes() > s.maxDiskByte {
-			_, _ = s.writeDB.Exec(`PRAGMA wal_checkpoint(TRUNCATE)`)
-		}
-	}
-	return deleted, nil
-}
-
-func (s *store) findTraceByHistoryID(ctx context.Context, historyID string) (string, bool) {
-	if historyID == "" {
-		return "", false
-	}
-	var traceID string
-	err := s.readDB.QueryRowContext(ctx, `
-		SELECT trace_id FROM audit_traces
-		WHERE history_id = ?
-		ORDER BY created_ms ASC
-		LIMIT 1
-	`, historyID).Scan(&traceID)
-	if err != nil {
-		return "", false
-	}
-	return traceID, true
 }
 
 func (s *store) listGaps(ctx context.Context, limit int) ([]GapWindow, error) {
@@ -793,16 +591,46 @@ const (
 	maxDetailAttempts = 128
 	maxDetailTargets  = 1024
 	maxDetailChildren = 64
+
+	traceSelectColumns = `
+		t.trace_id, t.kind, t.origin, t.entry_type, t.history_id, t.parent_trace_id,
+		t.source_app_id, t.source_app_platform, t.os_marker,
+		t.content_type, t.size_bytes, t.item_count, t.impact, t.primary_reason,
+		t.incomplete, t.incomplete_reason, t.created_ms, t.updated_ms,
+		t.stage_capture, t.stage_processing, t.stage_commit, t.stage_sync, t.stage_use, t.stage_end,
+		t.step_count`
 )
 
-func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, generation int64) ([]TraceSummary, string, error) {
-	limit := q.Limit
+func clampPageLimit(limit int) int {
 	if limit <= 0 {
-		limit = DefaultPageLimit
+		return DefaultPageLimit
 	}
-	if limit > MaxPageLimit {
-		limit = MaxPageLimit
+	return min(limit, MaxPageLimit)
+}
+
+func scanTraceSummary(scan func(...any) error, extra ...any) (TraceSummary, error) {
+	var tr TraceSummary
+	var inc int
+	dest := make([]any, 0, 25+len(extra))
+	dest = append(dest,
+		&tr.TraceID, &tr.Kind, &tr.Origin, &tr.EntryType, &tr.HistoryID, &tr.ParentTraceID,
+		&tr.SourceAppID, &tr.SourceAppPlatform, &tr.OSMarker,
+		&tr.ContentType, &tr.SizeBytes, &tr.ItemCount, &tr.Impact, &tr.PrimaryReason,
+		&inc, &tr.IncompleteReason, &tr.CreatedMs, &tr.UpdatedMs,
+		&tr.Stages.Capture, &tr.Stages.Processing, &tr.Stages.Commit, &tr.Stages.Sync, &tr.Stages.Use, &tr.Stages.End,
+		&tr.StepCount,
+	)
+	dest = append(dest, extra...)
+	if err := scan(dest...); err != nil {
+		return TraceSummary{}, err
 	}
+	tr.Incomplete = inc != 0
+	tr.SourceAppID = sourceAppID(tr.SourceAppID)
+	return tr, nil
+}
+
+func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, generation int64) ([]TraceSummary, string, error) {
+	limit := clampPageLimit(q.Limit)
 
 	var where []string
 	var args []any
@@ -834,7 +662,7 @@ func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, gen
 		args = append(args, q.TraceID)
 	}
 	if q.HistoryID != "" {
-		where = append(where, "t.history_id = ?")
+		where = append(where, "t.history_id = ? AND t.history_id != ''")
 		args = append(args, q.HistoryID)
 	}
 	if q.Origin != "" {
@@ -865,11 +693,10 @@ func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, gen
 			t.history_id LIKE ? OR
 			t.primary_reason LIKE ? OR
 			t.source_app_id LIKE ? OR
-			t.source_app_name LIKE ? OR
 			EXISTS (SELECT 1 FROM audit_targets tg WHERE tg.trace_id = t.trace_id AND tg.target_id LIKE ?) OR
 			(t.kind = 'system' AND EXISTS (SELECT 1 FROM audit_steps st WHERE st.trace_id = t.trace_id AND st.stage = 'system' AND st.actor_id LIKE ?))
 		)`)
-		args = append(args, like, like, like, like, like, like, like)
+		args = append(args, like, like, like, like, like, like)
 	}
 	if q.Cursor != "" {
 		if cursorMs, cursorID, ok := parseCursor(q.Cursor); ok {
@@ -878,17 +705,9 @@ func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, gen
 		}
 	}
 
-	query := `
-		SELECT
-			t.trace_id, t.kind, t.origin, t.entry_type, t.history_id, t.parent_trace_id, t.request_id,
-			t.source_app_id, t.source_app_name, t.source_app_platform, t.os_marker,
-			t.content_type, t.size_bytes, t.item_count, t.impact, t.primary_reason,
-			t.incomplete, t.incomplete_reason, t.created_ms, t.updated_ms,
-			t.stage_capture, t.stage_processing, t.stage_commit, t.stage_sync, t.stage_use, t.stage_end,
-			t.step_count,
+	query := "SELECT " + traceSelectColumns + `,
 			(SELECT COUNT(*) FROM audit_attempts a WHERE a.trace_id = t.trace_id)
-		FROM audit_traces t
-	`
+		FROM audit_traces t`
 	if len(where) > 0 {
 		query += " WHERE " + strings.Join(where, " AND ")
 	}
@@ -903,20 +722,12 @@ func (s *store) listTraces(ctx context.Context, db queryReader, q ListQuery, gen
 
 	traces := make([]TraceSummary, 0, min(limit, 32))
 	for rows.Next() {
-		var tr TraceSummary
-		var inc int
-		if err := rows.Scan(
-			&tr.TraceID, &tr.Kind, &tr.Origin, &tr.EntryType, &tr.HistoryID, &tr.ParentTraceID, &tr.RequestID,
-			&tr.SourceAppID, &tr.SourceAppName, &tr.SourceAppPlatform, &tr.OSMarker,
-			&tr.ContentType, &tr.SizeBytes, &tr.ItemCount, &tr.Impact, &tr.PrimaryReason,
-			&inc, &tr.IncompleteReason, &tr.CreatedMs, &tr.UpdatedMs,
-			&tr.Stages.Capture, &tr.Stages.Processing, &tr.Stages.Commit, &tr.Stages.Sync, &tr.Stages.Use, &tr.Stages.End,
-			&tr.StepCount, &tr.AttemptCount,
-		); err != nil {
+		var attemptCount int
+		tr, err := scanTraceSummary(rows.Scan, &attemptCount)
+		if err != nil {
 			return nil, "", err
 		}
-		tr.Incomplete = inc != 0
-		tr.SourceAppID = sourceAppID(tr.SourceAppID)
+		tr.AttemptCount = attemptCount
 		traces = append(traces, tr)
 	}
 	if err := rows.Err(); err != nil {
@@ -985,35 +796,14 @@ func markDetailLimit(tr *TraceSummary) {
 }
 
 func (s *store) getTrace(ctx context.Context, db queryReader, traceID string) (TraceDetail, bool, error) {
-	var tr TraceSummary
-	var inc int
-	var parentAvailable bool
-	err := db.QueryRowContext(ctx, `
-		SELECT
-			trace_id, kind, origin, entry_type, history_id, parent_trace_id, request_id,
-			source_app_id, source_app_name, source_app_platform, os_marker,
-			content_type, size_bytes, item_count, impact, primary_reason,
-			incomplete, incomplete_reason, created_ms, updated_ms,
-			stage_capture, stage_processing, stage_commit, stage_sync, stage_use, stage_end,
-			step_count, EXISTS (SELECT 1 FROM audit_traces p WHERE p.trace_id = t.parent_trace_id)
-		FROM audit_traces t
-		WHERE trace_id = ?
-	`, traceID).Scan(
-		&tr.TraceID, &tr.Kind, &tr.Origin, &tr.EntryType, &tr.HistoryID, &tr.ParentTraceID, &tr.RequestID,
-		&tr.SourceAppID, &tr.SourceAppName, &tr.SourceAppPlatform, &tr.OSMarker,
-		&tr.ContentType, &tr.SizeBytes, &tr.ItemCount, &tr.Impact, &tr.PrimaryReason,
-		&inc, &tr.IncompleteReason, &tr.CreatedMs, &tr.UpdatedMs,
-		&tr.Stages.Capture, &tr.Stages.Processing, &tr.Stages.Commit, &tr.Stages.Sync, &tr.Stages.Use, &tr.Stages.End,
-		&tr.StepCount, &parentAvailable,
-	)
+	row := db.QueryRowContext(ctx, "SELECT "+traceSelectColumns+" FROM audit_traces t WHERE t.trace_id = ?", traceID)
+	tr, err := scanTraceSummary(row.Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return TraceDetail{}, false, nil
 	}
 	if err != nil {
 		return TraceDetail{}, false, err
 	}
-	tr.Incomplete = inc != 0
-	tr.SourceAppID = sourceAppID(tr.SourceAppID)
 
 	// Steps (bounded by MaxStepsPerTrace).
 	stepRows, err := db.QueryContext(ctx, `
@@ -1053,7 +843,7 @@ func (s *store) getTrace(ctx context.Context, db queryReader, traceID string) (T
 
 	// Attempts and per-target outcomes.
 	attRows, err := db.QueryContext(ctx, `
-		SELECT attempt_id, request_id, operation_id, trigger, disposition, reason_code, started_ms, finished_ms, in_flight
+		SELECT attempt_id, operation_id, trigger, disposition, reason_code, started_ms, finished_ms, in_flight
 		FROM audit_attempts
 		WHERE trace_id = ?
 		ORDER BY started_ms ASC, attempt_id ASC
@@ -1070,7 +860,7 @@ func (s *store) getTrace(ctx context.Context, db queryReader, traceID string) (T
 		var a AttemptRecord
 		var inFlight int
 		if err := attRows.Scan(
-			&a.AttemptID, &a.RequestID, &a.OperationID, &a.Trigger,
+			&a.AttemptID, &a.OperationID, &a.Trigger,
 			&a.Disposition, &a.ReasonCode, &a.StartedMs, &a.FinishedMs, &inFlight,
 		); err != nil {
 			return TraceDetail{}, false, err
@@ -1135,36 +925,10 @@ func (s *store) getTrace(ctx context.Context, db queryReader, traceID string) (T
 		slices.Sort(tr.TargetIDs)
 	}
 
-	// Child traces (e.g. Action results).
-	var children []string
-	cRows, err := db.QueryContext(ctx, `
-		SELECT trace_id FROM audit_traces WHERE parent_trace_id = ? ORDER BY created_ms ASC, trace_id ASC LIMIT ?
-	`, traceID, maxDetailChildren+1)
-	if err != nil {
-		return TraceDetail{}, false, err
-	}
-	defer cRows.Close()
-	for cRows.Next() {
-		if len(children) == maxDetailChildren {
-			markDetailLimit(&tr)
-			break
-		}
-		var cid string
-		if err := cRows.Scan(&cid); err != nil {
-			return TraceDetail{}, false, err
-		}
-		children = append(children, cid)
-	}
-	if err := cRows.Err(); err != nil {
-		return TraceDetail{}, false, err
-	}
-
 	return TraceDetail{
-		Trace:                tr,
-		Steps:                steps,
-		Attempts:             attempts,
-		ChildTraceIDs:        children,
-		ParentTraceAvailable: parentAvailable,
+		Trace:    tr,
+		Steps:    steps,
+		Attempts: attempts,
 	}, true, nil
 }
 

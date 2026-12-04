@@ -259,21 +259,18 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 			}
 			w.blocked = w.blocked || p.blockSync
 			w.auditRecs = append(w.auditRecs, auditProcessorRecord{
-				pluginID:      p.id,
-				stage:         p.stage,
-				durationMs:    200,
-				timedOut:      true,
-				blockSync:     p.blockSync,
-				persistBefore: w.policy.Persist,
-				persistAfter:  w.policy.Persist,
-				syncBefore:    w.policy.Sync,
-				syncAfter:     w.policy.Sync && !p.blockSync,
+				pluginID:     p.id,
+				stage:        p.stage,
+				durationMs:   200,
+				timedOut:     true,
+				blockSync:    p.blockSync,
+				persistAfter: w.policy.Persist,
+				syncBefore:   w.policy.Sync,
+				syncAfter:    w.policy.Sync && !p.blockSync,
 			})
 			continue
 		}
-		persistBefore := w.policy.Persist
 		syncBefore := w.policy.Sync
-		tagsBefore := len(w.policy.Tags)
 		pc := &processingContext{active: true, event: event, item: clonePipelineItem(w.item), policy: clonePipelinePolicy(w.policy)}
 		started := time.Now()
 		err := invokeProcessor(callCtx, p, pc)
@@ -288,14 +285,10 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 				err = callCtx.Err()
 			}
 		}
-		var addedTags []string
 		var expireSec int64
 		reasonCode := pc.auditReason
 		if err == nil {
 			w.item, w.policy = clonePipelineItem(pc.item), clonePipelinePolicy(pc.policy)
-			if len(w.policy.Tags) > tagsBefore {
-				addedTags = slices.Clone(w.policy.Tags[tagsBefore:])
-			}
 			if w.policy.ExpireAfter > 0 {
 				expireSec = int64(w.policy.ExpireAfter / time.Second)
 			}
@@ -312,11 +305,9 @@ func (e *Engine) processContent(ctx context.Context, event pipelineEvent, c *con
 			err:           err,
 			timedOut:      timedOut,
 			blockSync:     p.blockSync,
-			persistBefore: persistBefore,
 			persistAfter:  w.policy.Persist,
 			syncBefore:    syncBefore,
 			syncAfter:     w.policy.Sync && !w.blocked,
-			addedTags:     addedTags,
 			expireSeconds: expireSec,
 			reasonCode:    reasonCode,
 		})

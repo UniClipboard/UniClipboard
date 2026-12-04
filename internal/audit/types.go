@@ -1,5 +1,5 @@
 // Package audit implements the local-only clipboard lifecycle audit log backed
-// by a private SQLite database (audit.sqlite) with a single non-blocking writer,
+// by private SQLite segments with a single non-blocking writer,
 // hard resource bounds, and a strict typed field allowlist.
 package audit
 
@@ -18,17 +18,12 @@ const (
 	DefaultMaxQueueLen       = 1024
 	DefaultMaxEventMetaBytes = 2048
 	DefaultMaxStepsPerTrace  = 128
-	DefaultMaxDiskBytes      = 256 << 20 // 256 MiB
+	DefaultMaxDiskBytes      = 512 << 20 // 512 MiB
 	DefaultRetention         = 30 * 24 * time.Hour
 	DefaultPageLimit         = 50
 	MaxPageLimit             = 200
-	MaxRequestIDBytes        = 128
 	MaxIDBytes               = 128
 	MaxSourceAppIDBytes      = 256
-	MaxSourceAppNameBytes    = 128
-	MaxMetaStringBytes       = 128
-	MaxMetaTagsCount         = 16
-	MaxMetaTagBytes          = 64
 )
 
 // TraceKind distinguishes clipboard lifecycle traces from system events.
@@ -417,8 +412,8 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		BackendID:        SanitizeToken(m.BackendID, MaxIDBytes),
 		BindingID:        SanitizeToken(m.BindingID, MaxIDBytes),
 		Route:            sanitizeEnum(m.Route, "p2p", "relay", "channel"),
-		RouteOutcome:     string(RouteOutcome(SanitizeToken(m.RouteOutcome, 32))),
-		ReceiptStage:     string(ReceiptStage(SanitizeToken(m.ReceiptStage, 32))),
+		RouteOutcome:     SanitizeToken(m.RouteOutcome, 32),
+		ReceiptStage:     SanitizeToken(m.ReceiptStage, 32),
 		Disposition:      SanitizeToken(m.Disposition, 32),
 		Trigger:          sanitizeEnum(m.Trigger, "auto", "explicit", "retry", "restore", "history_send"),
 		Replayed:         m.Replayed,
@@ -428,7 +423,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		ParentTraceID:    SanitizeToken(m.ParentTraceID, MaxIDBytes),
 		OSMarker:         NormalizeOSMarker(m.OSMarker),
 		SourceAppID:      sourceAppID(m.SourceAppID),
-		ContentType:      sanitizeOptionalContentType(m.ContentType),
+		ContentType:      NormalizeContentType(m.ContentType),
 		SizeBytes:        m.SizeBytes,
 		ItemCount:        m.ItemCount,
 		TargetCount:      m.TargetCount,
@@ -480,14 +475,6 @@ func sanitizeEnum(v string, allowed ...string) string {
 		}
 	}
 	return ""
-}
-
-func sanitizeOptionalContentType(v string) string {
-	v = strings.TrimSpace(strings.ToLower(v))
-	if v == "" {
-		return ""
-	}
-	return NormalizeContentType(v)
 }
 
 // StageSummary holds the 6-stage state vector for a trace.
@@ -615,7 +602,7 @@ type ListQuery struct {
 	TargetID       string
 	Impact         Impact
 	ReasonCode     string
-	Search         string // matches trace_id, history_id, target_id, reason_code, or source_app_id/name
+	Search         string // matches trace_id, history_id, target_id, reason_code, or source_app_id
 	Cursor         string
 	Limit          int
 	ExportBeforeMs int64 // creation-time upper bound for export batches

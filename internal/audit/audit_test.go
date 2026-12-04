@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -279,7 +278,7 @@ func TestRecorderQueueOverflowAndWriteFailureRecovery(t *testing.T) {
 	failWrites.Store(true)
 
 	rec, err := Open(Config{
-		Path:        filepath.Join(t.TempDir(), "audit.sqlite"),
+		DataDir:     t.TempDir(),
 		MaxQueueLen: 4,
 		BeforeWrite: func(ctx context.Context) error {
 			select {

@@ -227,7 +227,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 		t.Fatalf("attempt 2 target mismatch: %+v", tg)
 	}
 
-	// 5. Strict data-boundary check: neither API JSON nor audit.sqlite bytes may contain clipboard content sentinels!
+	// 5. Clipboard content sentinels must stay out of the API and audit storage.
 	allList, err := e.ListAuditTraces(ctx, AuditListQuery{Limit: 100})
 	if err != nil {
 		t.Fatalf("ListAuditTraces all: %v", err)
@@ -239,11 +239,22 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 			t.Fatalf("clipboard sentinel %q leaked into audit API response!", sentinel)
 		}
 	}
-	dbBytes, err := os.ReadFile(filepath.Join(dir, "audit.sqlite"))
-	if err == nil {
+	segments, err := filepath.Glob(filepath.Join(dir, "audit-segments", "*.sqlite*"))
+	if err != nil || len(segments) == 0 {
+		t.Fatalf("inspect audit segment files: paths=%v err=%v", segments, err)
+	}
+	catalogFiles, err := filepath.Glob(filepath.Join(dir, "audit-catalog.sqlite*"))
+	if err != nil || len(catalogFiles) == 0 {
+		t.Fatalf("inspect audit catalog files: paths=%v err=%v", catalogFiles, err)
+	}
+	for _, path := range append(segments, catalogFiles...) {
+		dbBytes, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read audit file %s: %v", filepath.Base(path), err)
+		}
 		for _, sentinel := range []string{secretSentinel, normalSentinel} {
 			if bytes.Contains(dbBytes, []byte(sentinel)) {
-				t.Fatalf("clipboard sentinel %q leaked into audit.sqlite!", sentinel)
+				t.Fatalf("clipboard sentinel leaked into audit file %s", filepath.Base(path))
 			}
 		}
 	}

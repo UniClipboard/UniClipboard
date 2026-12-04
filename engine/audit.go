@@ -2,15 +2,14 @@ package engine
 
 import (
 	"context"
-	"path/filepath"
-	"sync/atomic"
 	"time"
 
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/directory"
 )
 
 // AuditOptions configures the local audit recorder owned by Engine.
-// Zero values use decision 0045 defaults (enabled, 30-day retention, 256 MiB cap).
+// Zero values use decision 0045 defaults (enabled, 30-day retention, 512 MiB disk target).
 type AuditOptions struct {
 	// Disabled bypasses audit collection (used by control runs in benchmarks).
 	Disabled bool
@@ -20,7 +19,7 @@ type AuditOptions struct {
 	MaxEventMetaBytes int
 	// MaxStepsPerTrace overrides the default 128-step bound when > 0.
 	MaxStepsPerTrace int
-	// MaxDiskBytes overrides the default 256 MiB disk bound when > 0.
+	// MaxDiskBytes overrides the default disk target when positive.
 	MaxDiskBytes int64
 	// Retention overrides the default 30-day retention when > 0.
 	Retention time.Duration
@@ -214,11 +213,9 @@ type auditProcessorRecord struct {
 	err           error
 	timedOut      bool
 	blockSync     bool
-	persistBefore bool
 	persistAfter  bool
 	syncBefore    bool
 	syncAfter     bool
-	addedTags     []string
 	expireSeconds int64
 	reasonCode    string
 }
@@ -228,7 +225,7 @@ func openEngineAudit(dataDir string, opts *AuditOptions, onChange func()) (*audi
 		return nil, nil
 	}
 	cfg := audit.Config{
-		Path:     filepath.Join(dataDir, "audit.sqlite"),
+		DataDir:  dataDir,
 		OnChange: onChange,
 	}
 	if opts != nil {
@@ -338,14 +335,7 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 			reason = audit.ReasonPolicyBlocked
 		}
 	}
-	reason = audit.NormalizeReason(reason)
-
-	var appID, appName, appPlatform string
-	if rep.SourceApplication != nil {
-		appID = rep.SourceApplication.Identifier
-		appName = rep.SourceApplication.Name
-		appPlatform = rep.SourceApplication.Platform
-	}
+	appID, appPlatform := auditSourceApp(rep.SourceApplication)
 
 	generation := e.auditGeneration()
 	tid := audit.NewID("trc_")
@@ -356,7 +346,6 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 		Origin:            "host_block",
 		EntryType:         "capture_block",
 		SourceAppID:       appID,
-		SourceAppName:     appName,
 		SourceAppPlatform: appPlatform,
 		OSMarker:          marker,
 		ContentType:       "",
@@ -380,12 +369,10 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 		Type:       audit.StepCaptureBlocked,
 		Status:     audit.StepBlocked,
 		AtMs:       atMs,
-		DurationMs: 0,
 		ReasonCode: reason,
 		Meta: &audit.StepMeta{
-			OSMarker:      marker,
-			SourceAppID:   appID,
-			SourceAppName: appName,
+			OSMarker:    marker,
+			SourceAppID: appID,
 		},
 	})
 	e.audit.AppendStep(ref, audit.StepRecord{
@@ -393,7 +380,6 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 		Type:       audit.StepEndTerminated,
 		Status:     audit.StepBlocked,
 		AtMs:       atMs,
-		DurationMs: 0,
 		ReasonCode: reason,
 	})
 	return tid, nil
@@ -401,13 +387,17 @@ func (e *Engine) RecordCaptureBlock(ctx context.Context, rep CaptureBlockReport)
 
 // FlushAudit waits until all previously enqueued audit records are processed.
 func (e *Engine) FlushAudit(ctx context.Context) error {
-	if e.audit == nil {
-		return nil
-	}
 	return e.audit.Flush(ctx)
 }
 
 // ---- internal recording helpers (non-blocking, safe with nil e.audit) ----
+
+func auditSourceApp(src *SourceApplication) (id, platform string) {
+	if src == nil {
+		return "", ""
+	}
+	return src.Identifier, src.Platform
+}
 
 func auditContentSummary(c *contentObj) (contentType string, sizeBytes int64, itemCount int) {
 	if c == nil {
@@ -418,7 +408,7 @@ func auditContentSummary(c *contentObj) (contentType string, sizeBytes int64, it
 		contentType = "directory"
 	} else {
 		for _, p := range c.parts {
-			if p.desc.MIME == "application/vnd.unic.directory+json" {
+			if p.desc.MIME == directory.MIME {
 				contentType = "directory"
 				break
 			}
@@ -467,12 +457,11 @@ func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *co
 	}
 
 	ct, sz, cnt := auditContentSummary(c)
-	var appID, appName, appPlatform string
-	if c != nil && c.source != nil {
-		appID = c.source.Identifier
-		appName = c.source.Name
-		appPlatform = c.source.Platform
+	var src *SourceApplication
+	if c != nil {
+		src = c.source
 	}
+	appID, appPlatform := auditSourceApp(src)
 	e.audit.UpsertTrace(audit.TraceSummary{
 		TraceID:           id,
 		Kind:              audit.KindCopy,
@@ -480,7 +469,6 @@ func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *co
 		EntryType:         entryType,
 		Generation:        generation,
 		SourceAppID:       appID,
-		SourceAppName:     appName,
 		SourceAppPlatform: appPlatform,
 		ContentType:       ct,
 		SizeBytes:         sz,
@@ -497,20 +485,16 @@ func (e *Engine) auditStartSubmission(generation int64, req SubmitRequest, c *co
 			End:        audit.StageActive,
 		},
 	})
-	szCopy := sz
-	cntCopy := cnt
 	e.audit.AppendStep(traceID, audit.StepRecord{
-		Stage:      audit.StageCapture,
-		Type:       audit.StepCaptureAdmitted,
-		Status:     audit.StepOK,
-		AtMs:       nowMs,
-		DurationMs: 0,
+		Stage:  audit.StageCapture,
+		Type:   audit.StepCaptureAdmitted,
+		Status: audit.StepOK,
+		AtMs:   nowMs,
 		Meta: &audit.StepMeta{
-			SourceAppID:   appID,
-			SourceAppName: appName,
-			ContentType:   ct,
-			SizeBytes:     &szCopy,
-			ItemCount:     &cntCopy,
+			SourceAppID: appID,
+			ContentType: ct,
+			SizeBytes:   &sz,
+			ItemCount:   &cnt,
 		},
 	})
 	return traceID, attemptID
@@ -557,18 +541,14 @@ func (e *Engine) auditRecordProcessing(traceID string, recs []auditProcessorReco
 				primaryReason = reason
 			}
 		}
-		pAfter := r.persistAfter
-		sAfter := r.syncAfter
 		meta := &audit.StepMeta{
 			ProcessorStage: r.stage,
-			Persist:        &pAfter,
-			Sync:           &sAfter,
-			AddedTags:      r.addedTags,
+			Persist:        &r.persistAfter,
+			Sync:           &r.syncAfter,
 			OnErrorPolicy:  onErr,
 		}
 		if r.expireSeconds > 0 {
-			exp := r.expireSeconds
-			meta.ExpireSeconds = &exp
+			meta.ExpireSeconds = &r.expireSeconds
 		}
 		e.audit.AppendStep(traceID, audit.StepRecord{
 			Stage:      audit.StageProcessing,
@@ -732,7 +712,7 @@ func (e *Engine) auditRecordSyncSkipped(traceID, attemptID string, req SubmitReq
 		if impact == audit.ImpactFailed {
 			u.Impact = impact
 		}
-		if u.PrimaryReason == "" && (stageSync == audit.StageBlocked || stageSync == audit.StageFailed) {
+		if stageSync == audit.StageBlocked || stageSync == audit.StageFailed {
 			u.PrimaryReason = rc
 		}
 		u.UpdatedMs = nowMs
@@ -847,45 +827,59 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 	})
 }
 
+func applyTargetRouteOutcome(tg *audit.TargetRecord, route TransportRoute, kind SyncTargetKind, state TargetState, rs audit.ReceiptStage) string {
+	var outcome audit.RouteOutcome
+	switch {
+	case rs == audit.ReceiptRemoteReceived:
+		outcome = audit.RouteRemoteReceived
+	case rs == audit.ReceiptRemoteDiscarded:
+		outcome = audit.RouteRemoteDiscarded
+	case rs == audit.ReceiptRelayStored:
+		tg.RelayOutcome = audit.RouteRelayStored
+		return "relay"
+	case rs == audit.ReceiptLocalWritten:
+		if route == RouteRelay {
+			outcome = audit.RouteAttempted
+		} else {
+			outcome = audit.RouteLocalWritten
+		}
+	case state == TargetFailed:
+		outcome = audit.RouteFailed
+	case state == TargetSuperseded:
+		outcome = audit.RouteCancelled
+	}
+	if route == RouteRelay {
+		tg.RelayOutcome = outcome
+		return "relay"
+	}
+	tg.P2POutcome = outcome
+	if tg.TargetID == "" {
+		return ""
+	}
+	if kind == TargetGroup {
+		return "channel"
+	}
+	return "p2p"
+}
+
 func (e *Engine) auditRecordTargetProgress(traceID, attemptID string, k targetKey, route TransportRoute, stage ReceiptStage) {
 	if e.audit == nil || traceID == "" || attemptID == "" || stage == "" {
 		return
 	}
-	nowMs := time.Now().UnixMilli()
 	id, tk := auditTargetIdentity(k)
 	if id == "" {
 		return
 	}
+	rs := mapReceiptStage(stage)
 	tg := audit.TargetRecord{
 		TargetID:     id,
 		TargetKind:   tk,
 		BackendID:    string(k.backend),
 		Status:       "sending",
-		ReceiptStage: mapReceiptStage(stage),
-		UpdatedMs:    nowMs,
+		ReceiptStage: rs,
+		UpdatedMs:    time.Now().UnixMilli(),
 	}
-	switch stage {
-	case ReceiptStageRelayStored:
-		tg.RelayOutcome = audit.RouteRelayStored
-	case ReceiptStageLocalWritten:
-		if route == RouteRelay {
-			tg.RelayOutcome = audit.RouteAttempted
-		} else {
-			tg.P2POutcome = audit.RouteLocalWritten
-		}
-	case ReceiptStageRemoteReceived:
-		if route == RouteRelay {
-			tg.RelayOutcome = audit.RouteRemoteReceived
-		} else {
-			tg.P2POutcome = audit.RouteRemoteReceived
-		}
-	case ReceiptStageRemoteDiscarded:
-		if route == RouteRelay {
-			tg.RelayOutcome = audit.RouteRemoteDiscarded
-		} else {
-			tg.P2POutcome = audit.RouteRemoteDiscarded
-		}
-	}
+	applyTargetRouteOutcome(&tg, route, k.kind, "", rs)
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 }
 
@@ -901,15 +895,11 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 	reason := ""
 	switch t.State {
 	case TargetSent:
-		status = "sent"
 		if rs == audit.ReceiptRelayStored {
 			stepStatus = audit.StepPending
 			reason = audit.ReasonRelayUnconfirmed
-		} else if rs == audit.ReceiptLocalWritten {
-			stepStatus = audit.StepOK
 		}
 	case TargetDiscarded:
-		status = "sent"
 		stepStatus = audit.StepBlocked
 		rs = audit.ReceiptRemoteDiscarded
 		reason = audit.ReasonRemoteDiscarded
@@ -936,50 +926,13 @@ func (e *Engine) auditRecordTargetFinal(traceID, attemptID string, opID Operatio
 		ReasonCode:   reason,
 		UpdatedMs:    nowMs,
 	}
-	routeName := "p2p"
-	if t.TransportRoute == RouteRelay {
-		routeName = "relay"
-		switch {
-		case rs == audit.ReceiptRemoteReceived:
-			tg.RelayOutcome = audit.RouteRemoteReceived
-		case rs == audit.ReceiptRemoteDiscarded:
-			tg.RelayOutcome = audit.RouteRemoteDiscarded
-		case rs == audit.ReceiptRelayStored:
-			tg.RelayOutcome = audit.RouteRelayStored
-		case t.State == TargetFailed:
-			tg.RelayOutcome = audit.RouteFailed
-		case t.State == TargetSuperseded:
-			tg.RelayOutcome = audit.RouteCancelled
-		}
-	} else {
-		if targetID == "" {
-			routeName = ""
-		} else if t.TargetKind == TargetGroup {
-			routeName = "channel"
-		}
-		switch {
-		case rs == audit.ReceiptRemoteReceived:
-			tg.P2POutcome = audit.RouteRemoteReceived
-		case rs == audit.ReceiptRemoteDiscarded:
-			tg.P2POutcome = audit.RouteRemoteDiscarded
-		case rs == audit.ReceiptLocalWritten:
-			tg.P2POutcome = audit.RouteLocalWritten
-		case rs == audit.ReceiptRelayStored:
-			routeName = "relay"
-			tg.RelayOutcome = audit.RouteRelayStored
-		case t.State == TargetFailed:
-			tg.P2POutcome = audit.RouteFailed
-		case t.State == TargetSuperseded:
-			tg.P2POutcome = audit.RouteCancelled
-		}
-	}
+	routeName := applyTargetRouteOutcome(&tg, t.TransportRoute, t.TargetKind, t.State, rs)
 	e.audit.UpsertTarget(traceID, attemptID, tg)
 	e.audit.AppendStep(traceID, audit.StepRecord{
 		Stage:       audit.StageSync,
 		Type:        audit.StepSyncTargetResult,
 		Status:      stepStatus,
 		AtMs:        nowMs,
-		DurationMs:  0,
 		ActorID:     targetID,
 		AttemptID:   attemptID,
 		OperationID: string(opID),
@@ -999,7 +952,7 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 		return
 	}
 	nowMs := time.Now().UnixMilli()
-	var confirmed, relayStored, localOnly, failed int
+	var confirmed, relayStored, failed int
 	for _, t := range op.Targets {
 		switch {
 		case t.State == TargetFailed:
@@ -1008,8 +961,6 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 			confirmed++
 		case t.ReceiptStage == ReceiptStageRelayStored:
 			relayStored++
-		case t.State == TargetSent:
-			localOnly++
 		}
 	}
 	stageSync := audit.StageOK
@@ -1032,9 +983,6 @@ func (e *Engine) auditRecordOpFinished(traceID, attemptID string, op Operation) 
 		stageSync = audit.StagePending
 		impact = audit.ImpactPartial
 		stepStatus = audit.StepPending
-	case confirmed == 0 && localOnly > 0:
-		stageSync = audit.StageOK
-		impact = audit.ImpactSynced
 	}
 
 	e.audit.UpsertAttempt(traceID, audit.AttemptRecord{
@@ -1080,12 +1028,7 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		entryType = "receive"
 	}
 	ct, sz, cnt := auditContentSummary(c)
-	var appID, appName, appPlatform string
-	if t.sourceApplication != nil {
-		appID = t.sourceApplication.Identifier
-		appName = t.sourceApplication.Name
-		appPlatform = t.sourceApplication.Platform
-	}
+	appID, appPlatform := auditSourceApp(t.sourceApplication)
 	id := audit.NewID("trc_")
 	traceID := e.audit.TraceRef(t.auditGen, id)
 	e.audit.UpsertTrace(audit.TraceSummary{
@@ -1096,7 +1039,6 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		EntryType:         entryType,
 		HistoryID:         string(historyID),
 		SourceAppID:       appID,
-		SourceAppName:     appName,
 		SourceAppPlatform: appPlatform,
 		ContentType:       ct,
 		SizeBytes:         sz,
@@ -1113,8 +1055,6 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 			End:        audit.StageActive,
 		},
 	})
-	szCopy := sz
-	cntCopy := cnt
 	actor := string(t.source)
 	if actor == "" {
 		actor = t.channel
@@ -1129,8 +1069,8 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		Meta: &audit.StepMeta{
 			BackendID:   string(t.backend),
 			ContentType: ct,
-			SizeBytes:   &szCopy,
-			ItemCount:   &cntCopy,
+			SizeBytes:   &sz,
+			ItemCount:   &cnt,
 		},
 	})
 	reason := e.auditRecordProcessing(traceID, procRecs, policy)
@@ -1329,12 +1269,7 @@ func toPublicTraceDetail(d audit.TraceDetail) AuditTraceDetail {
 func toPublicAvailability(a audit.Availability) AuditAvailability {
 	gaps := make([]AuditGapWindow, len(a.Gaps))
 	for i, g := range a.Gaps {
-		gaps[i] = AuditGapWindow{
-			StartedMs:    g.StartedMs,
-			EndedMs:      g.EndedMs,
-			Reason:       g.Reason,
-			DroppedCount: g.DroppedCount,
-		}
+		gaps[i] = AuditGapWindow(g)
 	}
 	return AuditAvailability{
 		Status:          a.Status,
@@ -1349,6 +1284,3 @@ func toPublicAvailability(a audit.Availability) AuditAvailability {
 		Gaps:            gaps,
 	}
 }
-
-// Keep unused import check satisfied if atomic is used in Engine struct.
-var _ atomic.Int64

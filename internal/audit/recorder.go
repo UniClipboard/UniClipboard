@@ -2,8 +2,7 @@ package audit
 
 import (
 	"context"
-	"database/sql"
-	"path/filepath"
+	"errors"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,61 +24,24 @@ const (
 )
 
 type traceUpdate struct {
-	TraceID          string
-	HistoryID        string
-	ParentTraceID    string
-	Impact           Impact
-	PrimaryReason    string
-	Incomplete       bool
-	IncompleteReason string
-	StageCapture     StageState
-	StageProcessing  StageState
-	StageCommit      StageState
-	StageSync        StageState
-	StageUse         StageState
-	StageEnd         StageState
-	UpdatedMs        int64
+	TraceID string
+	TraceUpdate
 }
 
 type stepInput struct {
-	TraceID     string
-	Stage       Stage
-	Type        StepType
-	Status      StepStatus
-	AtMs        int64
-	DurationMs  int64
-	ActorID     string
-	AttemptID   string
-	OperationID string
-	ReasonCode  string
-	Meta        *StepMeta
+	TraceID string
+	StepRecord
 }
 
 type attemptInput struct {
-	AttemptID   string
-	TraceID     string
-	RequestID   string
-	OperationID string
-	Trigger     string
-	Disposition string
-	ReasonCode  string
-	StartedMs   int64
-	FinishedMs  int64
-	InFlight    bool
+	TraceID string
+	AttemptRecord
 }
 
 type targetInput struct {
-	AttemptID    string
-	TraceID      string
-	TargetID     string
-	TargetKind   string
-	BackendID    string
-	Status       string
-	ReceiptStage ReceiptStage
-	P2POutcome   RouteOutcome
-	RelayOutcome RouteOutcome
-	ReasonCode   string
-	UpdatedMs    int64
+	AttemptID string
+	TraceID   string
+	TargetRecord
 }
 
 type writeOp struct {
@@ -119,9 +81,7 @@ func (op writeOp) associatedTraceID() string {
 
 // Config configures a local audit Recorder. Zero values use 0045 defaults.
 type Config struct {
-	// Path is the SQLite file path. If empty, DataDir/audit.sqlite is used.
-	Path string
-	// DataDir is used when Path is empty.
+	// DataDir contains the audit catalogue and data segments.
 	DataDir string
 	// MaxQueueLen defaults to DefaultMaxQueueLen (1024).
 	MaxQueueLen int
@@ -129,7 +89,7 @@ type Config struct {
 	MaxEventMetaBytes int
 	// MaxStepsPerTrace defaults to DefaultMaxStepsPerTrace (128).
 	MaxStepsPerTrace int
-	// MaxDiskBytes defaults to DefaultMaxDiskBytes (256 MiB).
+	// MaxDiskBytes defaults to DefaultMaxDiskBytes.
 	MaxDiskBytes int64
 	// Retention defaults to DefaultRetention (30 days).
 	Retention time.Duration
@@ -142,7 +102,7 @@ type Config struct {
 
 // Recorder owns the single asynchronous audit writer and read-only query pool.
 type Recorder struct {
-	st          *store
+	st          *segmentedStore
 	ch          chan writeOp
 	management  chan func()
 	queueCap    int
@@ -167,12 +127,8 @@ type Recorder struct {
 	writesSincePrune  int
 }
 
-// Open creates or opens audit.sqlite and starts the single background writer.
+// Open loads the audit catalogue and starts the single background writer.
 func Open(cfg Config) (*Recorder, error) {
-	path := cfg.Path
-	if path == "" && cfg.DataDir != "" {
-		path = filepath.Join(cfg.DataDir, "audit.sqlite")
-	}
 	if cfg.MaxQueueLen <= 0 {
 		cfg.MaxQueueLen = DefaultMaxQueueLen
 	}
@@ -189,7 +145,7 @@ func Open(cfg Config) (*Recorder, error) {
 		cfg.Retention = DefaultRetention
 	}
 
-	st, err := openStore(path, cfg.MaxStepsPerTrace, cfg.MaxEventMetaBytes, cfg.MaxDiskBytes)
+	st, err := openSegmentedStore(cfg.DataDir, cfg.MaxStepsPerTrace, cfg.MaxEventMetaBytes, cfg.MaxDiskBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -286,33 +242,23 @@ func (r *Recorder) recordOverflow(op writeOp, nowMs int64) {
 	if op.generation != r.Generation() {
 		return
 	}
-	r.droppedTotal++
-	r.degraded = true
-	r.lastErrorReason = ReasonQueueOverflow
-	if r.pendingGap == nil {
-		r.pendingGap = &GapWindow{
-			StartedMs:    nowMs,
-			EndedMs:      nowMs,
-			Reason:       ReasonQueueOverflow,
-			DroppedCount: 1,
-		}
-	} else {
-		r.pendingGap.EndedMs = nowMs
-		r.pendingGap.DroppedCount++
-	}
-	if traceID := op.associatedTraceID(); traceID != "" && len(r.pendingIncomplete) < 256 {
-		if _, exists := r.pendingIncomplete[traceID]; !exists {
-			r.pendingIncomplete[traceID] = ReasonQueueOverflow
-		}
-	}
+	r.recordDroppedLocked([]writeOp{op}, nowMs, ReasonQueueOverflow)
 }
 
-func (r *Recorder) recordWriteFailure(ops []writeOp, nowMs int64) {
+func (r *Recorder) recordWriteFailure(ops []writeOp, nowMs int64, err error) {
 	r.stateMu.Lock()
 	defer r.stateMu.Unlock()
+	reason := ReasonWriteError
+	if errors.Is(err, errAuditDiskCap) {
+		reason = ReasonDiskCap
+	}
+	r.recordDroppedLocked(ops, nowMs, reason)
+}
+
+func (r *Recorder) recordDroppedLocked(ops []writeOp, nowMs int64, reason string) {
 	r.degraded = true
-	r.lastErrorReason = ReasonWriteError
-	dropped := int64(0)
+	r.lastErrorReason = reason
+	var dropped int64
 	for _, op := range ops {
 		if op.kind == opFlush {
 			continue
@@ -320,7 +266,7 @@ func (r *Recorder) recordWriteFailure(ops []writeOp, nowMs int64) {
 		dropped++
 		if tid := op.associatedTraceID(); tid != "" && len(r.pendingIncomplete) < 256 {
 			if _, exists := r.pendingIncomplete[tid]; !exists {
-				r.pendingIncomplete[tid] = ReasonWriteError
+				r.pendingIncomplete[tid] = reason
 			}
 		}
 	}
@@ -329,7 +275,7 @@ func (r *Recorder) recordWriteFailure(ops []writeOp, nowMs int64) {
 		r.pendingGap = &GapWindow{
 			StartedMs:    nowMs,
 			EndedMs:      nowMs,
-			Reason:       ReasonWriteError,
+			Reason:       reason,
 			DroppedCount: dropped,
 		}
 	} else {
@@ -392,7 +338,23 @@ func (r *Recorder) run() {
 	batch := make([]writeOp, 0, maxBatch)
 	var flushes []chan struct{}
 
+	addOp := func(op writeOp) {
+		if op.kind == opFlush {
+			flushes = append(flushes, op.flushDone)
+		} else {
+			batch = append(batch, op)
+		}
+	}
+
 	flushBatch := func() {
+		defer func() {
+			for _, ch := range flushes {
+				close(ch)
+			}
+			flushes = flushes[:0]
+			batch = batch[:0]
+		}()
+
 		generation := r.Generation()
 		current := batch[:0]
 		for _, op := range batch {
@@ -404,10 +366,6 @@ func (r *Recorder) run() {
 		nowMs := time.Now().UnixMilli()
 		recovery := r.drainRecoveryOps(nowMs)
 		if len(batch) == 0 && len(recovery) == 0 {
-			for _, ch := range flushes {
-				close(ch)
-			}
-			flushes = flushes[:0]
 			return
 		}
 
@@ -416,6 +374,7 @@ func (r *Recorder) run() {
 		combined = append(combined, batch...)
 
 		var writeErr error
+		committed := 0
 		if r.beforeWrite != nil {
 			ctx, cancel := context.WithCancel(context.Background())
 			go func() {
@@ -429,12 +388,12 @@ func (r *Recorder) run() {
 			cancel()
 		}
 		if writeErr == nil {
-			writeErr = r.st.applyBatch(combined)
+			committed, writeErr = r.st.applyBatch(combined)
 		}
 
 		if writeErr != nil {
-			r.restoreRecoveryOps(recovery)
-			r.recordWriteFailure(batch, nowMs)
+			r.restoreRecoveryOps(recovery[min(committed, len(recovery)):])
+			r.recordWriteFailure(batch[max(0, committed-len(recovery)):], nowMs, writeErr)
 		} else {
 			r.stateMu.Lock()
 			if r.pendingGap == nil && len(r.pendingIncomplete) == 0 {
@@ -454,28 +413,14 @@ func (r *Recorder) run() {
 				r.onChange()
 			}
 		}
-
-		for _, ch := range flushes {
-			close(ch)
-		}
-		flushes = flushes[:0]
-		batch = batch[:0]
 	}
 
 	drainAvailable := func(first writeOp) {
-		if first.kind == opFlush {
-			flushes = append(flushes, first.flushDone)
-		} else {
-			batch = append(batch, first)
-		}
+		addOp(first)
 		for len(batch) < maxBatch {
 			select {
 			case op := <-r.ch:
-				if op.kind == opFlush {
-					flushes = append(flushes, op.flushDone)
-				} else {
-					batch = append(batch, op)
-				}
+				addOp(op)
 			default:
 				return
 			}
@@ -496,11 +441,7 @@ func (r *Recorder) run() {
 			for {
 				select {
 				case op := <-r.ch:
-					if op.kind == opFlush {
-						flushes = append(flushes, op.flushDone)
-					} else {
-						batch = append(batch, op)
-					}
+					addOp(op)
 					if len(batch) >= maxBatch {
 						flushBatch()
 					}
@@ -580,12 +521,6 @@ func (r *Recorder) upsertTrace(tr TraceSummary, ensureHistory bool) {
 	if r == nil || tr.TraceID == "" {
 		return
 	}
-	if tr.Generation == 0 {
-		tr.Generation = r.Generation()
-	}
-	if tr.Generation != r.Generation() {
-		return
-	}
 	nowMs := time.Now().UnixMilli()
 	if tr.CreatedMs == 0 {
 		tr.CreatedMs = nowMs
@@ -606,13 +541,9 @@ func (r *Recorder) upsertTrace(tr TraceSummary, ensureHistory bool) {
 	tr.SourceAppName = ""
 	tr.SourceAppPlatform = sanitizeEnum(tr.SourceAppPlatform, "darwin", "macos", "windows", "linux", "android", "ios")
 	tr.OSMarker = NormalizeOSMarker(tr.OSMarker)
-	tr.ContentType = sanitizeOptionalContentType(tr.ContentType)
-	if tr.PrimaryReason != "" {
-		tr.PrimaryReason = NormalizeReason(tr.PrimaryReason)
-	}
-	if tr.IncompleteReason != "" {
-		tr.IncompleteReason = NormalizeReason(tr.IncompleteReason)
-	}
+	tr.ContentType = NormalizeContentType(tr.ContentType)
+	tr.PrimaryReason = NormalizeReason(tr.PrimaryReason)
+	tr.IncompleteReason = NormalizeReason(tr.IncompleteReason)
 	if tr.Impact == "" {
 		tr.Impact = ImpactLocalOnly
 	}
@@ -624,33 +555,19 @@ func (r *Recorder) UpdateTrace(traceID string, fn func(*TraceUpdate)) {
 	if r == nil || traceID == "" || fn == nil {
 		return
 	}
-	generation := r.Generation()
 	var pub TraceUpdate
 	fn(&pub)
-	u := traceUpdate{
-		TraceID:         sanitizeTraceRef(traceID),
-		HistoryID:       SanitizeToken(pub.HistoryID, MaxIDBytes),
-		ParentTraceID:   sanitizeTraceRef(pub.ParentTraceID),
-		Impact:          pub.Impact,
-		Incomplete:      pub.Incomplete,
-		StageCapture:    pub.StageCapture,
-		StageProcessing: pub.StageProcessing,
-		StageCommit:     pub.StageCommit,
-		StageSync:       pub.StageSync,
-		StageUse:        pub.StageUse,
-		StageEnd:        pub.StageEnd,
-		UpdatedMs:       pub.UpdatedMs,
+	pub.HistoryID = SanitizeToken(pub.HistoryID, MaxIDBytes)
+	pub.ParentTraceID = sanitizeTraceRef(pub.ParentTraceID)
+	pub.PrimaryReason = NormalizeReason(pub.PrimaryReason)
+	pub.IncompleteReason = NormalizeReason(pub.IncompleteReason)
+	if pub.UpdatedMs == 0 {
+		pub.UpdatedMs = time.Now().UnixMilli()
 	}
-	if pub.PrimaryReason != "" {
-		u.PrimaryReason = NormalizeReason(pub.PrimaryReason)
-	}
-	if pub.IncompleteReason != "" {
-		u.IncompleteReason = NormalizeReason(pub.IncompleteReason)
-	}
-	if u.UpdatedMs == 0 {
-		u.UpdatedMs = time.Now().UnixMilli()
-	}
-	r.enqueue(writeOp{kind: opUpdateTrace, generation: generation, traceUpdate: u})
+	r.enqueue(writeOp{
+		kind:        opUpdateTrace,
+		traceUpdate: traceUpdate{TraceID: sanitizeTraceRef(traceID), TraceUpdate: pub},
+	})
 }
 
 // TraceUpdate carries fields to merge onto an existing trace header.
@@ -675,29 +592,16 @@ func (r *Recorder) AppendStep(traceID string, st StepRecord) {
 	if r == nil || traceID == "" {
 		return
 	}
-	atMs := st.AtMs
-	if atMs == 0 {
-		atMs = time.Now().UnixMilli()
+	if st.AtMs == 0 {
+		st.AtMs = time.Now().UnixMilli()
 	}
-	reason := ""
-	if st.ReasonCode != "" {
-		reason = NormalizeReason(st.ReasonCode)
-	}
+	st.ActorID = SanitizeToken(st.ActorID, MaxIDBytes)
+	st.AttemptID = SanitizeToken(st.AttemptID, MaxIDBytes)
+	st.OperationID = SanitizeToken(st.OperationID, MaxIDBytes)
+	st.ReasonCode = NormalizeReason(st.ReasonCode)
 	r.enqueue(writeOp{
 		kind: opAppendStep,
-		step: stepInput{
-			TraceID:     sanitizeTraceRef(traceID),
-			Stage:       st.Stage,
-			Type:        st.Type,
-			Status:      st.Status,
-			AtMs:        atMs,
-			DurationMs:  st.DurationMs,
-			ActorID:     SanitizeToken(st.ActorID, MaxIDBytes),
-			AttemptID:   SanitizeToken(st.AttemptID, MaxIDBytes),
-			OperationID: SanitizeToken(st.OperationID, MaxIDBytes),
-			ReasonCode:  reason,
-			Meta:        st.Meta,
-		},
+		step: stepInput{TraceID: sanitizeTraceRef(traceID), StepRecord: st},
 	})
 }
 
@@ -706,27 +610,18 @@ func (r *Recorder) UpsertAttempt(traceID string, a AttemptRecord) {
 	if r == nil || traceID == "" || a.AttemptID == "" {
 		return
 	}
-	startedMs := a.StartedMs
-	if startedMs == 0 {
-		startedMs = time.Now().UnixMilli()
+	if a.StartedMs == 0 {
+		a.StartedMs = time.Now().UnixMilli()
 	}
-	reason := ""
-	if a.ReasonCode != "" {
-		reason = NormalizeReason(a.ReasonCode)
-	}
+	a.AttemptID = SanitizeToken(a.AttemptID, MaxIDBytes)
+	a.RequestID = ""
+	a.OperationID = SanitizeToken(a.OperationID, MaxIDBytes)
+	a.Trigger = sanitizeEnum(a.Trigger, "auto", "explicit", "retry", "restore", "history_send")
+	a.Disposition = SanitizeToken(a.Disposition, 32)
+	a.ReasonCode = NormalizeReason(a.ReasonCode)
 	r.enqueue(writeOp{
-		kind: opUpsertAttempt,
-		attempt: attemptInput{
-			AttemptID:   SanitizeToken(a.AttemptID, MaxIDBytes),
-			TraceID:     sanitizeTraceRef(traceID),
-			OperationID: SanitizeToken(a.OperationID, MaxIDBytes),
-			Trigger:     sanitizeEnum(a.Trigger, "auto", "explicit", "retry", "restore", "history_send"),
-			Disposition: SanitizeToken(a.Disposition, 32),
-			ReasonCode:  reason,
-			StartedMs:   startedMs,
-			FinishedMs:  a.FinishedMs,
-			InFlight:    a.InFlight,
-		},
+		kind:    opUpsertAttempt,
+		attempt: attemptInput{TraceID: sanitizeTraceRef(traceID), AttemptRecord: a},
 	})
 }
 
@@ -735,32 +630,23 @@ func (r *Recorder) UpsertTarget(traceID, attemptID string, tg TargetRecord) {
 	if r == nil || traceID == "" || attemptID == "" || tg.TargetID == "" {
 		return
 	}
-	updatedMs := tg.UpdatedMs
-	if updatedMs == 0 {
-		updatedMs = time.Now().UnixMilli()
+	if tg.UpdatedMs == 0 {
+		tg.UpdatedMs = time.Now().UnixMilli()
 	}
-	reason := ""
-	if tg.ReasonCode != "" {
-		reason = NormalizeReason(tg.ReasonCode)
+	tg.TargetID = SanitizeToken(tg.TargetID, MaxIDBytes)
+	tg.TargetKind = sanitizeEnum(tg.TargetKind, "device", "channel")
+	if tg.TargetKind == "" {
+		tg.TargetKind = "device"
 	}
-	kind := sanitizeEnum(tg.TargetKind, "device", "channel")
-	if kind == "" {
-		kind = "device"
-	}
+	tg.BackendID = SanitizeToken(tg.BackendID, MaxIDBytes)
+	tg.Status = SanitizeToken(tg.Status, 32)
+	tg.ReasonCode = NormalizeReason(tg.ReasonCode)
 	r.enqueue(writeOp{
 		kind: opUpsertTarget,
 		target: targetInput{
 			AttemptID:    SanitizeToken(attemptID, MaxIDBytes),
 			TraceID:      sanitizeTraceRef(traceID),
-			TargetID:     SanitizeToken(tg.TargetID, MaxIDBytes),
-			TargetKind:   kind,
-			BackendID:    SanitizeToken(tg.BackendID, MaxIDBytes),
-			Status:       SanitizeToken(tg.Status, 32),
-			ReceiptStage: tg.ReceiptStage,
-			P2POutcome:   tg.P2POutcome,
-			RelayOutcome: tg.RelayOutcome,
-			ReasonCode:   reason,
-			UpdatedMs:    updatedMs,
+			TargetRecord: tg,
 		},
 	})
 }
@@ -771,7 +657,7 @@ func (r *Recorder) FindTraceByHistoryID(ctx context.Context, historyID string) (
 		return "", false
 	}
 	generation := r.Generation()
-	tid, ok := r.st.findTraceByHistoryID(ctx, historyID)
+	tid, ok := r.st.findHistory(ctx, historyID)
 	if generation != r.Generation() {
 		return "", false
 	}
@@ -795,7 +681,7 @@ func (r *Recorder) Availability(ctx context.Context) Availability {
 	}
 	r.stateMu.Unlock()
 
-	gaps, _ := r.st.listGaps(ctx, 20)
+	gaps, _ := r.st.gaps(ctx, 20)
 	if pendingGap != nil {
 		gaps = append([]GapWindow{*pendingGap}, gaps...)
 	}
@@ -826,7 +712,7 @@ func (r *Recorder) ListTraces(ctx context.Context, q ListQuery) (ListResult, err
 			Availability: Availability{Status: "unavailable"},
 		}, nil
 	}
-	traces, next, err := r.st.listTraces(ctx, r.st.readDB, q, 0)
+	traces, next, err := r.st.list(ctx, q)
 	if err != nil {
 		return ListResult{
 			Traces:       []TraceSummary{},
@@ -848,16 +734,7 @@ func (r *Recorder) GetTrace(ctx context.Context, traceID string) (TraceDetail, b
 	if r == nil || traceID == "" {
 		return TraceDetail{}, false, nil
 	}
-	tx, err := r.st.readDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
-	if err != nil {
-		return TraceDetail{}, false, err
-	}
-	defer tx.Rollback()
-	detail, ok, err := r.st.getTrace(ctx, tx, traceID)
-	if err != nil || !ok {
-		return TraceDetail{}, false, err
-	}
-	return detail, true, tx.Commit()
+	return r.st.detail(ctx, traceID)
 }
 
 // PruneNow triggers immediate retention and disk-cap pruning (primarily for tests).

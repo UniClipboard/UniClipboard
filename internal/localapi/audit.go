@@ -36,41 +36,27 @@ func (c *Client) ListAuditTraces(ctx context.Context, q engine.AuditListQuery) (
 
 func auditQueryPath(path string, q engine.AuditListQuery) string {
 	vals := url.Values{}
+	for _, kv := range []struct{ k, v string }{
+		{"kind", q.Kind},
+		{"trace_id", q.TraceID},
+		{"history_id", q.HistoryID},
+		{"origin", q.Origin},
+		{"content_type", q.ContentType},
+		{"target", q.TargetID},
+		{"impact", q.Impact},
+		{"reason", q.ReasonCode},
+		{"q", q.Search},
+		{"cursor", q.Cursor},
+	} {
+		if kv.v != "" {
+			vals.Set(kv.k, kv.v)
+		}
+	}
 	if q.SinceMs > 0 {
 		vals.Set("since_ms", strconv.FormatInt(q.SinceMs, 10))
 	}
 	if q.UntilMs > 0 {
 		vals.Set("until_ms", strconv.FormatInt(q.UntilMs, 10))
-	}
-	if q.Kind != "" {
-		vals.Set("kind", q.Kind)
-	}
-	if q.TraceID != "" {
-		vals.Set("trace_id", q.TraceID)
-	}
-	if q.HistoryID != "" {
-		vals.Set("history_id", q.HistoryID)
-	}
-	if q.Origin != "" {
-		vals.Set("origin", q.Origin)
-	}
-	if q.ContentType != "" {
-		vals.Set("content_type", q.ContentType)
-	}
-	if q.TargetID != "" {
-		vals.Set("target", q.TargetID)
-	}
-	if q.Impact != "" {
-		vals.Set("impact", q.Impact)
-	}
-	if q.ReasonCode != "" {
-		vals.Set("reason", q.ReasonCode)
-	}
-	if q.Search != "" {
-		vals.Set("q", q.Search)
-	}
-	if q.Cursor != "" {
-		vals.Set("cursor", q.Cursor)
 	}
 	if q.Limit > 0 {
 		vals.Set("limit", strconv.Itoa(q.Limit))

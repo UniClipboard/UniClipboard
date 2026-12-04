@@ -61,14 +61,7 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 
 	mux.Handle("POST /v1/audit/capture-block", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var rep engine.CaptureBlockReport
-		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&rep); err != nil {
-			fail(w, 400, &api.Error{Message: "invalid capture block report", Reason: "invalid_argument"})
-			return
-		}
-		if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-			fail(w, 400, &api.Error{Message: "invalid capture block report", Reason: "invalid_argument"})
+		if !decodeAuditRequest(w, r, &rep) {
 			return
 		}
 		tid, err := ab.RecordCaptureBlock(r.Context(), rep)

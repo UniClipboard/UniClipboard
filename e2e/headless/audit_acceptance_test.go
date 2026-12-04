@@ -118,10 +118,11 @@ func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, a
 	}
 	checks = append(checks, "invalid retention rejected and saved shorter retention prunes old audit data")
 
-	db, err := sql.Open(sqldb.Driver, "file:"+filepath.Join(home, "audit.sqlite")+sqldb.WriteOptions)
+	db, err := sql.Open(sqldb.Driver, "file:"+filepath.Join(home, "audit-catalog.sqlite")+sqldb.WriteOptions)
 	need(t, err)
 	defer func() { _ = db.Close() }()
-	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_audit_clear BEFORE DELETE ON audit_traces BEGIN SELECT RAISE(ABORT, 'synthetic clear failure'); END`)
+	_, err = db.ExecContext(ctx, `CREATE TRIGGER fail_audit_clear BEFORE UPDATE OF v ON audit_meta
+		WHEN OLD.k = 'generation' BEGIN SELECT RAISE(ABORT, 'synthetic clear failure'); END`)
 	need(t, err)
 	var generationBefore, generationAfter string
 	need(t, db.QueryRowContext(ctx, "SELECT v FROM audit_meta WHERE k = 'generation'").Scan(&generationBefore))
@@ -141,25 +142,31 @@ func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, a
 	const slowExportTraceCount = 400
 	const captureBatchSize = 40
 	for recorded := 0; recorded < slowExportTraceCount; recorded += captureBatchSize {
+		var lastCapture string
 		for range captureBatchSize {
-			_, err = c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: "concealed"})
+			lastCapture, err = c.RecordCaptureBlock(ctx, engine.CaptureBlockReport{OSMarker: "concealed"})
 			need(t, err)
 		}
-		want := recorded + captureBatchSize
-		var count int
-		deadline := time.Now().Add(2 * time.Second)
-		for {
-			need(t, db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_traces WHERE entry_type = 'capture_block'").Scan(&count))
-			if count == want {
-				break
-			}
-			if time.Now().After(deadline) {
-				page, err := c.ListAuditTraces(ctx, engine.AuditListQuery{Limit: 1})
-				need(t, err)
-				t.Fatalf("slow-export fixture committed %d of %d traces: %+v", count, want, page.Availability)
-			}
-			time.Sleep(25 * time.Millisecond)
+		find(engine.AuditListQuery{TraceID: lastCapture}, func(d engine.AuditTraceDetail) bool {
+			return hasStep(d, "end.terminated")
+		})
+	}
+	var count int
+	query := engine.AuditListQuery{Origin: "host_block", Limit: 50}
+	for {
+		page, err := c.ListAuditTraces(ctx, query)
+		need(t, err)
+		count += len(page.Traces)
+		if count > slowExportTraceCount || page.NextCursor != "" && page.NextCursor == query.Cursor {
+			t.Fatalf("invalid capture trace pagination: count=%d cursor=%q", count, page.NextCursor)
 		}
+		if page.NextCursor == "" {
+			break
+		}
+		query.Cursor = page.NextCursor
+	}
+	if count != slowExportTraceCount {
+		t.Fatalf("slow-export fixture committed %d of %d traces", count, slowExportTraceCount)
 	}
 	var adapterGeneration string
 	need(t, c.AdapterCall(ctx, "", "register", nil, &adapterGeneration))

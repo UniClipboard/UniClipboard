@@ -324,7 +324,9 @@ occurred. Confirmed local trust and channel mutations and aggregate history
 cleanup are system records.
 
 The audit writer owns the retention setting and stores it in `audit.sqlite`.
-Users can select 7, 30, or 90 days. Clear writes its receipt and advances the
-generation in one transaction. Queued and late results keep the generation of
-their operation. Export releases each bounded read before writing the batch to
-the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+Users can select 7, 30, or 90 days. Clear reserves journal space before it starts
+and releases whole audit tables for reuse. This limits the pages written to the
+WAL during clear. One durable transaction removes the records, advances the
+generation and writes the receipt. Queued and late results keep the generation
+of their operation. Export releases each bounded read before writing the batch
+to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).

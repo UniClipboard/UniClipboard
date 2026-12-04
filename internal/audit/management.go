@@ -3,7 +3,9 @@ package audit
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"os"
 	"strconv"
 	"time"
 )
@@ -67,7 +69,51 @@ func (r *Recorder) Clear(ctx context.Context) (TraceDetail, error) {
 }
 
 func (s *store) clear(ctx context.Context, generation int64) (TraceDetail, error) {
-	tx, err := s.writeDB.BeginTx(ctx, nil)
+	conn, err := s.writeDB.Conn(ctx)
+	if err != nil {
+		return TraceDetail{}, err
+	}
+	defer conn.Close()
+	if err := s.reserveClearSpace(ctx, conn); err != nil {
+		return TraceDetail{}, err
+	}
+	var secureDelete, synchronous, cacheSpill int
+	if err := conn.QueryRowContext(ctx, `PRAGMA secure_delete`).Scan(&secureDelete); err != nil {
+		return TraceDetail{}, err
+	}
+	if err := conn.QueryRowContext(ctx, `PRAGMA synchronous`).Scan(&synchronous); err != nil {
+		return TraceDetail{}, err
+	}
+	if err := conn.QueryRowContext(ctx, `PRAGMA cache_spill`).Scan(&cacheSpill); err != nil {
+		return TraceDetail{}, err
+	}
+	defer func() {
+		for _, query := range []string{
+			`PRAGMA foreign_keys = ON`,
+			`PRAGMA secure_delete = ` + strconv.Itoa(secureDelete),
+			`PRAGMA synchronous = ` + strconv.Itoa(synchronous),
+			`PRAGMA cache_spill = ` + strconv.Itoa(cacheSpill),
+		} {
+			if _, err := conn.ExecContext(context.Background(), query); err != nil {
+				// Discard a connection whose normal write settings cannot be restored.
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+				return
+			}
+		}
+	}()
+	// Clear every child table explicitly. With foreign-key and secure-delete
+	// processing off, SQLite can return whole trees to the freelist without
+	// journaling every freed page. Disabling spill journals each changed page
+	// once at commit. The receipt uses a durable commit.
+	for _, query := range []string{
+		`PRAGMA foreign_keys = OFF`, `PRAGMA secure_delete = OFF`,
+		`PRAGMA cache_spill = OFF`, `PRAGMA synchronous = FULL`,
+	} {
+		if _, err := conn.ExecContext(ctx, query); err != nil {
+			return TraceDetail{}, err
+		}
+	}
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return TraceDetail{}, err
 	}
@@ -112,6 +158,88 @@ func (s *store) clear(ctx context.Context, generation int64) (TraceDetail, error
 		return TraceDetail{}, err
 	}
 	return detail, nil
+}
+
+func (s *store) reserveClearSpace(ctx context.Context, conn *sql.Conn) error {
+	var pageSize, pageCount, roots, autoVacuum int64
+	var hasTriggers bool
+	if err := conn.QueryRowContext(ctx, `SELECT page_size, page_count, auto_vacuum,
+		(SELECT count(*) FROM sqlite_schema WHERE rootpage > 0),
+		EXISTS (SELECT 1 FROM sqlite_schema WHERE type = 'trigger')
+		FROM pragma_page_size(), pragma_page_count(), pragma_auto_vacuum()`).Scan(
+		&pageSize, &pageCount, &autoVacuum, &roots, &hasTriggers); err != nil {
+		return err
+	}
+	// A freelist trunk needs four bytes per freed page. Leave space for
+	// SQLite's reserved page bytes, its freelist header, the receipt and meta
+	// pages, and a pre-existing partially filled trunk. Other database modes
+	// or triggers can dirty more pages, so allow for the full database there.
+	const receiptPages = 16
+	leavesPerTrunk := (pageSize-255)/4 - 8
+	pages := roots + receiptPages + 2 + pageCount/leavesPerTrunk
+	if hasTriggers || autoVacuum != 0 {
+		pages = pageCount + receiptPages
+	}
+	// WAL frames have a 24-byte header. FULL sync may pad the commit up to
+	// the next sector with duplicate frames. Allow an extra index region
+	// at a boundary. SQLite WAL index regions hold roughly 4,000 frames.
+	frameSize := pageSize + 24
+	frames := pages + 1 + (64<<10)/frameSize
+	reserve := 32 + frames*frameSize + (1+frames/4000)*(32<<10)
+	projected, err := s.projectedClearDiskBytes(pageSize * pageCount)
+	if err != nil {
+		return err
+	}
+	if projected+reserve <= s.maxDiskByte {
+		return nil
+	}
+	if projected > s.maxDiskByte {
+		return errors.New("insufficient checkpoint space for audit clear")
+	}
+	if err := checkpointForClear(ctx, conn); err != nil {
+		return err
+	}
+	projected, err = s.projectedClearDiskBytes(pageSize * pageCount)
+	if err != nil {
+		return err
+	}
+	if projected+reserve > s.maxDiskByte {
+		return errors.New("insufficient journal space for audit clear")
+	}
+	return nil
+}
+
+func (s *store) projectedClearDiskBytes(logicalDatabaseBytes int64) (int64, error) {
+	info, err := os.Stat(s.path)
+	if err != nil {
+		return 0, err
+	}
+	// A checkpoint can extend the main database before it truncates the WAL.
+	return s.diskBytes() + max(0, logicalDatabaseBytes-info.Size()), nil
+}
+
+func checkpointForClear(ctx context.Context, conn *sql.Conn) (err error) {
+	var timeout int
+	if err := conn.QueryRowContext(ctx, `PRAGMA busy_timeout`).Scan(&timeout); err != nil {
+		return err
+	}
+	defer func() {
+		if _, restoreErr := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA busy_timeout = `+strconv.Itoa(timeout)); restoreErr != nil {
+			_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			err = errors.Join(err, restoreErr)
+		}
+	}()
+	if _, err := conn.ExecContext(ctx, `PRAGMA busy_timeout = 0`); err != nil {
+		return err
+	}
+	var busy, log, checkpointed int
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &log, &checkpointed); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("audit checkpoint is busy")
+	}
+	return nil
 }
 
 func validRetention(days int) bool {

@@ -264,10 +264,36 @@ jobs:
           python3 -B tools/release/ios_profiles.py testflight-notes \
             --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key" \
             --receipt "$RUNNER_TEMP/testflight-notes.json"
+      - name: Distribute TestFlight build to Beta groups and submit review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          IOS_TESTFLIGHT_BETA_GROUPS: ${{ vars.IOS_TESTFLIGHT_BETA_GROUPS }}
+        shell: bash
+        run: |
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          build_id=$(jq -er .app_store_connect_build_id "$RUNNER_TEMP/testflight-notes.json")
+          python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+          python3 -B tools/release/ios_profiles.py testflight-distribute \
+            --key-id "$ASC_KEY_ID" --issuer-id "$ASC_ISSUER_ID" --key-path "$key" \
+            --build-id "$build_id" \
+            --beta-groups "$IOS_TESTFLIGHT_BETA_GROUPS" \
+            --receipt "$RUNNER_TEMP/testflight-distribute.json"
+          status=$(jq -er .status "$RUNNER_TEMP/testflight-distribute.json")
+          if [[ "$status" == "deferred_active_review" ]]; then
+            blocking=$(jq -r '.blocking_review_build | "\(.version) (\(.build_number)) [\(.review_state)]"' "$RUNNER_TEMP/testflight-distribute.json")
+            echo "::warning::Deferred TestFlight external Beta submission because build ${blocking} is currently in Beta App Review. Re-run testflight-distribute after approval."
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: testflight-notes-${{ needs.build.outputs.source_sha }}-attempt-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/testflight-notes.json
+          path: |
+            ${{ runner.temp }}/testflight-notes.json
+            ${{ runner.temp }}/testflight-distribute.json
           if-no-files-found: error
 
   deliver:

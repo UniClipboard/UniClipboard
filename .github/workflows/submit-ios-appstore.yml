@@ -1,0 +1,107 @@
+name: Submit iOS to App Store
+run-name: submit-ios-appstore-${{ inputs.version || 'current' }}-${{ inputs.submit_for_review && 'submit' || 'stage' }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target iOS marketing version (e.g. 3.2.0). Leave empty to use release/products.toml.'
+        required: false
+        type: string
+        default: ''
+      build_number:
+        description: 'Target TestFlight build number (e.g. 224). Leave empty to use release/products.toml.'
+        required: false
+        type: string
+        default: ''
+      release_type:
+        description: 'App Store release mode after approval'
+        required: true
+        type: choice
+        options:
+          - MANUAL
+          - AFTER_APPROVAL
+        default: MANUAL
+      submit_for_review:
+        description: 'Submit for App Store Review (false = stage version, build, and What'\''s New only)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-appstore-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    name: Stage and submit iOS App Store version
+    runs-on: ubuntu-24.04
+    environment: mobile-ios
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+
+      - name: Stage / submit App Store Connect version
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_PRIVATE_KEY: ${{ secrets.ASC_PRIVATE_KEY }}
+          TARGET_VERSION: ${{ inputs.version }}
+          TARGET_BUILD_NUMBER: ${{ inputs.build_number }}
+          RELEASE_TYPE: ${{ inputs.release_type }}
+          SUBMIT_FOR_REVIEW: ${{ inputs.submit_for_review }}
+        shell: bash
+        run: |
+          : "${ASC_KEY_ID:?}" "${ASC_ISSUER_ID:?}" "${ASC_PRIVATE_KEY:?}"
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          python3 -B tools/release/ios_profiles.py decode-key --env ASC_PRIVATE_KEY --output "$key"
+          args=(
+            --key-id "$ASC_KEY_ID"
+            --issuer-id "$ASC_ISSUER_ID"
+            --key-path "$key"
+            --version "$TARGET_VERSION"
+            --build-number "$TARGET_BUILD_NUMBER"
+            --release-type "$RELEASE_TYPE"
+            --receipt "$RUNNER_TEMP/ios-appstore-submit.json"
+          )
+          if [[ "$SUBMIT_FOR_REVIEW" == true ]]; then
+            args+=(--submit)
+          fi
+          python3 -B tools/release/ios_appstore_submit.py "${args[@]}"
+
+      - name: Upload App Store submission receipt
+        uses: actions/upload-artifact@v4
+        with:
+          name: ios-appstore-submit-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/ios-appstore-submit.json
+          if-no-files-found: error
+
+      - name: Summary
+        run: |
+          receipt="$RUNNER_TEMP/ios-appstore-submit.json"
+          {
+            echo "## iOS App Store Submission Receipt"
+            echo ""
+            echo "- **Status:** \`$(jq -r .status "$receipt")\`"
+            echo "- **Version:** \`v$(jq -r .version "$receipt")\` (build \`$(jq -r .build_number "$receipt")\`)"
+            echo "- **Release Type:** \`$(jq -r .release_type "$receipt")\`"
+            echo "- **App Store Version ID:** \`$(jq -r .app_store_version_id "$receipt")\`"
+            echo "- **Build ID:** \`$(jq -r .app_store_connect_build_id "$receipt")\`"
+            sub_id=$(jq -r '.review_submission_id // empty' "$receipt")
+            if [ -n "$sub_id" ]; then
+              echo "- **Review Submission ID:** \`$sub_id\` (\`$(jq -r .review_submission_state "$receipt")\`)"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

@@ -25,7 +25,7 @@ Pick the operation from the user's request. If ambiguous, run `go run ./tools/do
 
 1. Next number = highest in `docs/decisions/proposed/` + `archive/` + 1. File `docs/decisions/proposed/NNNN-<slug>.md`, status `- 状态：草案` or `已采纳，待实现`. Cover context, options, the choice and why.
 2. Add a row to the ledger table in `docs/decisions/README.md` (target page column = the architecture page that will absorb it).
-3. Add a row to the 进行中的决策 table in `AGENTS.md`. Progress tracking goes in `docs/exec/`, not in the decision.
+3. Record the decision in `docs/decisions/README.md` (single ledger; do not duplicate into `AGENTS.md`). Progress tracking goes in `docs/exec/`, not in the decision.
 
 ## Operation: land (decision implemented → living docs)
 
@@ -36,7 +36,7 @@ Precondition: implementation and its tests are done. If something is unimplement
 3. **Independent fact-check**: spawn a fresh `Explore` or `general-purpose` agent. Give it the drafted page and the code paths, not the decision's conclusions, and ask it to list every claim that is wrong, unverifiable, or missing (entry points, invariants violated by code, stale names). Fix the findings. This is what keeps pages true; do not skip it for non-trivial pages.
 4. **Move contract-level detail and hard rules**: exact DTOs/protocols → `docs/contracts/` (update the existing contract, don't duplicate into the page). Cross-cutting rules every contributor must follow → `AGENTS.md` 约定 (sparingly, one line each).
 5. **Repoint references**: grep the repo for the decision's number/path (`grep -rn "NNNN-" --exclude-dir=.git .`) in code comments, READMEs, contracts, `docs/exec/`, AGENTS.md; replace each with the architecture page or contract that now carries the fact. Contract "依据" lines that cite the decision should cite the page/contract instead.
-6. Register the page in the 索引 list of `docs/architecture/README.md`, and remove the decision's row from AGENTS.md's 进行中的决策 table (add a line for the page under 文档目录 if the topic is new).
+6. Register the page in the 索引 list of `docs/architecture/README.md` (and update `docs/contracts/README.md` if a contract was added).
 7. Record a `Docs-Verified` trailer for the reviewed page in the PR description and final commit message.
 8. Continue with **archive**.
 

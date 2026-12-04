@@ -42,7 +42,7 @@ func (k Kit) SidebarNavCompact(c *ui.Context, st *NavState, p SidebarNavProps) u
 			entry(it)
 		}
 	})
-	k.navKeys(rail, st, navOrder(p))
+	k.navKeys(rail, st, navOrder(st, p))
 	return rail
 }
 

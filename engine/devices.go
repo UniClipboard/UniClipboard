@@ -7,6 +7,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -472,8 +473,12 @@ func (e *Engine) TrustDevice(ctx context.Context, req TrustDeviceRequest) (Devic
 	if normFingerprint(req.ExpectedFingerprint) != normFingerprint(want) {
 		return Device{}, newErr(CodeIdentityMismatch, "the fingerprint does not match this device")
 	}
+	generation := e.auditGeneration()
 	if _, err := e.st.TrustDevice(req.ID, req.ExpectedRevision); err != nil {
 		return Device{}, deviceStoreErr(err)
+	}
+	if d.Trust != store.TrustTrusted {
+		e.auditDeviceChange(generation, audit.StepDeviceTrusted, req.ID, "", "")
 	}
 	e.reconcile()
 	e.deviceChanged(req.ID)
@@ -512,9 +517,14 @@ func (e *Engine) ApproveDevice(ctx context.Context, req ApproveDeviceRequest) (D
 	if normFingerprint(req.ExpectedFingerprint) != normFingerprint(identity.Fingerprint(e.ident.Public(), d.PublicKey)) {
 		return Device{}, newErr(CodeIdentityMismatch, "the fingerprint does not match this device")
 	}
+	generation := e.auditGeneration()
 	if err := e.st.ApproveDevice(req.ID, req.ExpectedRevision, bindings); err != nil {
 		return Device{}, deviceStoreErr(err)
 	}
+	count := len(bindings)
+	e.auditRecordSystem(generation, audit.StepDeviceApproved, req.ID, "", &audit.StepMeta{
+		TargetID: req.ID, TargetKind: "device", TargetCount: &count,
+	})
 	e.reconcile()
 	e.deviceChanged(req.ID)
 	if d.Trust != store.TrustTrusted {
@@ -529,14 +539,14 @@ func normFingerprint(s string) string {
 
 // AuthorizeBinding lets one path of a trusted device carry content.
 func (e *Engine) AuthorizeBinding(ctx context.Context, req BindingRequest) (DeviceBinding, error) {
-	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, true, func() (store.Binding, error) {
+	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, audit.StepBindingAuthorized, true, func() (store.Binding, error) {
 		return e.st.AuthorizeBinding(req.ID, req.ExpectedRevision)
 	})
 }
 
 // SetBindingSync pauses or resumes content sync on one path only.
 func (e *Engine) SetBindingSync(ctx context.Context, req SetBindingSyncRequest) (DeviceBinding, error) {
-	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, true, func() (store.Binding, error) {
+	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, audit.StepBindingUpdated, true, func() (store.Binding, error) {
 		return e.st.SetBindingSync(req.ID, req.ExpectedRevision, req.Enabled)
 	})
 }
@@ -547,7 +557,7 @@ func (e *Engine) SetBindingPolicy(ctx context.Context, req SetBindingPolicyReque
 	if !req.Policy.Valid() {
 		return DeviceBinding{}, newErr(CodeInvalidArgument, "valid text, images and files sync directions are required")
 	}
-	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, false, func() (store.Binding, error) {
+	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, audit.StepBindingUpdated, false, func() (store.Binding, error) {
 		return e.st.SetBindingPolicy(req.ID, req.ExpectedRevision, toStoreBindingPolicy(req.Policy))
 	})
 }
@@ -566,12 +576,12 @@ func (e *Engine) UpdateBinding(ctx context.Context, req UpdateBindingRequest) (D
 		p := toStoreBindingPolicy(*req.Policy)
 		sp = &p
 	}
-	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, req.Enabled != nil, func() (store.Binding, error) {
+	return e.bindingOp(ctx, req.ID, req.ExpectedRevision, audit.StepBindingUpdated, req.Enabled != nil, func() (store.Binding, error) {
 		return e.st.UpdateBinding(req.ID, req.ExpectedRevision, req.Enabled, sp)
 	})
 }
 
-func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, reconcile bool, do func() (store.Binding, error)) (DeviceBinding, error) {
+func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, step audit.StepType, reconcile bool, do func() (store.Binding, error)) (DeviceBinding, error) {
 	release, gerr := e.historyGate(ctx, true, false)
 	if gerr != nil {
 		return DeviceBinding{}, gerr
@@ -580,10 +590,12 @@ func (e *Engine) bindingOp(ctx context.Context, id string, rev int64, reconcile 
 	if id == "" || rev == 0 {
 		return DeviceBinding{}, newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
+	generation := e.auditGeneration()
 	b, err := do()
 	if err != nil {
 		return DeviceBinding{}, deviceStoreErr(err)
 	}
+	e.auditDeviceChange(generation, step, b.DeviceID, b.ID, b.InstanceID)
 	if reconcile {
 		e.reconcile()
 		if !b.SyncEnabled && e.relay != nil {
@@ -608,9 +620,11 @@ func (e *Engine) RemoveBinding(ctx context.Context, req BindingRequest) error {
 	if err != nil {
 		return deviceStoreErr(err)
 	}
+	generation := e.auditGeneration()
 	if err := e.st.RemoveBinding(req.ID, req.ExpectedRevision); err != nil {
 		return deviceStoreErr(err)
 	}
+	e.auditDeviceChange(generation, audit.StepBindingRemoved, b.DeviceID, b.ID, b.InstanceID)
 	if e.relay != nil {
 		e.relay.revokePeer(b.DeviceID, true)
 	}
@@ -630,12 +644,14 @@ func (e *Engine) UnpairDevice(ctx context.Context, req UnpairDeviceRequest) erro
 	if req.ID == "" || req.ExpectedRevision == 0 {
 		return newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
+	generation := e.auditGeneration()
 	if err := e.st.RevokeDevice(req.ID, req.ExpectedRevision); err != nil {
 		return deviceStoreErr(err)
 	}
 	e.mu.Lock()
 	delete(e.lastAutoAppliedSeq, DeviceID(req.ID))
 	e.mu.Unlock()
+	e.auditDeviceChange(generation, audit.StepDeviceRevoked, req.ID, "", "")
 	_ = e.st.DropIntroducer(req.ID) // what a removed device vouched for no longer counts
 	if e.relay != nil {
 		e.relay.revokePeer(req.ID, true)

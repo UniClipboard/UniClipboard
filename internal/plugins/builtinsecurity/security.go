@@ -261,6 +261,9 @@ func (p *Plugin) Process(ctx context.Context, c plugin.ProcessContext) error {
 	if !sensitive {
 		return nil
 	}
+	if ar, ok := c.(interface{ SetAuditReason(string) }); ok {
+		ar.SetAuditReason(string(match.Category))
+	}
 
 	switch p.settings.EffectiveMode() {
 	case ModeBlock:

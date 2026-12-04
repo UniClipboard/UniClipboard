@@ -117,23 +117,19 @@ func (k Kit) ActivityRail(c *ui.Context, p ActivityRailProps) string {
 	activeY, hasActiveY := activityRailActiveY(p.TopItems, p.BottomItems, railH)
 	rail.Children(func() {
 		if hasActiveY {
-			// Single persistent selection capsule & left accent indicator animated via
-			// paint-only AnimatePose so workspace switches do not rebuild the full view.
+			// Single persistent selection capsule animated via paint-only AnimatePose
+			// so workspace switches do not rebuild the full view.
 			pillX := float32(ActivityRailWidth-44) / 2
 			pill := ui.Box(c.Key("selection")).Absolute().Left(pillX).Top(0).Size(44, 44).
 				Radius(10).Background(k.navSelectedFill()).PassThrough().AccessHidden(true)
 			if !k.Dark {
 				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
 			}
-			ind := ui.Box(c.Key("indicator")).Absolute().Left(pillX-5).Top(12).Size(2.5, 20).
-				Radius(1.25).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
 			if dur > 0 {
 				anim := ui.Animation{Duration: dur, Ease: activityRailEase}
 				pill.AnimatePose(ui.Pose{Y: activeY}, anim)
-				ind.AnimatePose(ui.Pose{Y: activeY}, anim)
 			} else {
 				pill.Translate(0, activeY)
-				ind.Translate(0, activeY)
 			}
 		}
 		top := ui.Column(c.Key("rail-top")).AlignItems(ui.Center).Gap(6).Shrink(0).ZIndex(1)
@@ -204,24 +200,21 @@ func (k Kit) activityRailButton(c *ui.Context, item ActivityRailItem, dur time.D
 	}
 	btn := ui.ButtonBase(c).Size(44, 44).Radius(10).Shrink(0).
 		AlignItems(ui.Center).Justify(ui.Center).
-		Label(accLabel).Tooltip(tip).
+		Label(accLabel).
 		FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(2)
 	btn.AccessSelected(item.Active)
+	k.WithRightTooltip(c.Key("tip"), btn, tip)
 
 	iconColor := k.Color("foreground-icon-secondary")
-	textColor := k.Color("text-secondary")
 	if item.Active {
 		if k.Dark {
 			iconColor = k.Color("accent-400")
-			textColor = k.Color("accent-400")
 		} else {
 			iconColor = k.Color("accent-600")
-			textColor = k.Color("accent-600")
 		}
 	} else if btn.Hovered() {
 		btn.Background(k.navHoverFill())
 		iconColor = k.Color("foreground-icon-primary")
-		textColor = k.Color("text-primary")
 	}
 
 	// Tactile press-down micro-scale via paint-only AnimatePose (0 view rebuilds).
@@ -246,14 +239,9 @@ func (k Kit) activityRailButton(c *ui.Context, item ActivityRailItem, dur time.D
 			if !k.Dark {
 				pill.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
 			}
-			ui.Box(c.Key("indicator")).Absolute().Left(-5).Top(12).Width(2.5).Bottom(12).
-				Radius(1.25).Background(k.Color("accent-500")).PassThrough().AccessHidden(true)
 		}
 
-		ui.Column(c.Key("content")).AlignItems(ui.Center).Justify(ui.Center).Gap(2).ZIndex(1).Children(func() {
-			k.Icon(c.Key("icon"), item.Icon, 17).TextColor(iconColor).AccessHidden(true)
-			ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
-		})
+		k.Icon(c.Key("icon"), item.Icon, 18).TextColor(iconColor).ZIndex(1).AccessHidden(true)
 		if item.Badge != "" {
 			tone := item.BadgeTone
 			if tone == StatusNeutral {
@@ -281,19 +269,15 @@ func (k Kit) activityRailStripButton(c *ui.Context, item ActivityRailItem, dur t
 	btn.AccessSelected(item.Active)
 
 	iconColor := k.Color("foreground-icon-secondary")
-	textColor := k.Color("text-secondary")
 	if item.Active {
 		if k.Dark {
 			iconColor = k.Color("accent-400")
-			textColor = k.Color("accent-400")
 		} else {
 			iconColor = k.Color("accent-600")
-			textColor = k.Color("accent-600")
 		}
 	} else if btn.Hovered() {
 		btn.Background(k.navHoverFill())
 		iconColor = k.Color("foreground-icon-primary")
-		textColor = k.Color("text-primary")
 	}
 
 	if dur > 0 {
@@ -319,10 +303,7 @@ func (k Kit) activityRailStripButton(c *ui.Context, item ActivityRailItem, dur t
 			}
 		}
 
-		ui.Column(c.Key("content")).AlignItems(ui.Center).Justify(ui.Center).Gap(2).ZIndex(1).Children(func() {
-			k.Icon(c.Key("icon"), item.Icon, 15).TextColor(iconColor).AccessHidden(true)
-			ui.Text(c.Key("lbl"), item.Label).FontSize(10).FontWeight(600).TextColor(textColor).SingleLine().AccessHidden(true)
-		})
+		k.Icon(c.Key("icon"), item.Icon, 16).TextColor(iconColor).ZIndex(1).AccessHidden(true)
 		if item.Badge != "" {
 			tone := item.BadgeTone
 			if tone == StatusNeutral {

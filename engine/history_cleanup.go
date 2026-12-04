@@ -4,12 +4,13 @@ import (
 	"strings"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/plugin"
 )
 
 // cleanupHistoryLocked applies only the unified age/count policy. The same
 // mutex protects tag changes, policy changes, and all record deletions.
-func (e *Engine) cleanupHistoryLocked(keep int64) (ids []string) {
+func (e *Engine) cleanupHistoryLocked(keep int64, auditGen int64) (ids []string) {
 	h := e.hist
 	p := h.cleanup
 	if !p.AutoCleanup || e.opts.MigrationMode {
@@ -27,8 +28,10 @@ func (e *Engine) cleanupHistoryLocked(keep int64) (ids []string) {
 	if p.RetentionDays > 0 {
 		cutoff = historyNow().Add(-time.Duration(p.RetentionDays) * 24 * time.Hour).UnixMilli()
 	}
+	var expired, overLimit int
 	for _, it := range candidates {
-		if (cutoff <= 0 || it.CreatedMs > cutoff) && (p.MaxItems <= 0 || n <= p.MaxItems) {
+		pastCutoff := cutoff > 0 && it.CreatedMs <= cutoff
+		if !pastCutoff && (p.MaxItems <= 0 || n <= p.MaxItems) {
 			break
 		}
 		blobs, _, err := e.st.DeleteHistory(it.ID, 0)
@@ -37,8 +40,18 @@ func (e *Engine) cleanupHistoryLocked(keep int64) (ids []string) {
 		}
 		h.dropUnreferenced(e.st, blobs)
 		ids = append(ids, it.ID)
+		reason := audit.ReasonHistoryCountLimit
+		if pastCutoff {
+			reason = audit.ReasonHistoryRetention
+			expired++
+		} else {
+			overLimit++
+		}
+		e.auditHistoryRemoval(e.audit.HistoryRef(auditGen, it.ID), reason)
 		n--
 	}
+	e.auditHistoryCleanup(auditGen, expired, audit.ReasonHistoryRetention)
+	e.auditHistoryCleanup(auditGen, overLimit, audit.ReasonHistoryCountLimit)
 	h.refresh(e.st)
 	e.reapCachedFiles()
 	return ids
@@ -49,7 +62,7 @@ func (e *Engine) cleanupHistory() {
 		return
 	}
 	e.hist.mu.Lock()
-	ids := e.cleanupHistoryLocked(0)
+	ids := e.cleanupHistoryLocked(0, e.auditGeneration())
 	e.hist.mu.Unlock()
 	if len(ids) > 0 {
 		e.historyChanged(ids...)
@@ -60,6 +73,7 @@ func (e *Engine) cleanupHistory() {
 // reserveCachedFiles applies the quota without a payload-only eviction path.
 // Held files stay charged even after their record is removed.
 func (e *Engine) reserveCachedFiles(n int64) bool {
+	auditGen := e.auditGeneration()
 	e.hist.mu.Lock()
 	defer e.hist.mu.Unlock()
 	e.mu.Lock()
@@ -81,6 +95,7 @@ func (e *Engine) reserveCachedFiles(n int64) bool {
 	var ids []string
 	defer func() {
 		if len(ids) > 0 {
+			e.auditHistoryCleanup(auditGen, len(ids), audit.ReasonHistoryFileCacheLimit)
 			e.historyChanged(ids...)
 			e.notifyObservers(plugin.EventDeleted, ids...)
 		}
@@ -111,6 +126,7 @@ func (e *Engine) reserveCachedFiles(n int64) bool {
 		e.hist.dropUnreferenced(e.st, blobs)
 		e.hist.refresh(e.st)
 		ids = append(ids, it.ID)
+		e.auditHistoryRemoval(e.audit.HistoryRef(auditGen, it.ID), audit.ReasonHistoryFileCacheLimit)
 		e.reapCachedFiles()
 		if e.cache.reserve(n, policy) {
 			return true

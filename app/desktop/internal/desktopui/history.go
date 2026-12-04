@@ -1151,44 +1151,13 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 	}
 	border := k.Color("separator-border")
 	detailStage := ui.Column(c.Key("detail-s1-stage")).Grow(1).MinHeight(0).Clip()
-	dsw := ui.Local(detailStage, "detail-s1-state", func() layoutSwitchState { return layoutSwitchState{} })
-	if !dsw.initialized {
-		detailStage.Jump("ds1-p", 1)
-		dsw.initialized = true
-		dsw.lastLayout = v.id
-	} else if v.id != dsw.lastLayout {
-		if dsw.lastLayout != "" && !c.Preferences().ReduceMotion {
-			detailStage.Jump("ds1-p", 0)
-		} else {
-			detailStage.Jump("ds1-p", 1)
-		}
-		dsw.lastLayout = v.id
-	}
-	ds1Dur := 180 * time.Millisecond
-	if c.Preferences().ReduceMotion {
-		ds1Dur = 0
-		detailStage.Jump("ds1-p", 1)
-	}
-	ds1P := detailStage.AnimateTo("ds1-p", 1, ui.Animation{Duration: ds1Dur, Ease: easeHistoryStage})
-	detailStaleTarget := float32(1)
-	if d.live != nil && d.live.showForegroundLoading() {
-		detailStaleTarget = 0.78
-	}
-	detailStaleA := detailStage.AnimateTo("detail-stale-a", detailStaleTarget, ui.Animation{
-		Duration:  140 * time.Millisecond,
-		Ease:      ui.EaseOut,
-		NonMotion: true,
-	})
-	if detailStaleA < 0.999 {
-		detailStage.Opacity(detailStaleA)
-	}
+	ds1P := desktopkit.DetailSwitchProgress(detailStage, "detail-s1", v.id, c.Preferences().ReduceMotion)
+	desktopkit.ApplyStaleDimming(detailStage, "detail-s1", d.live != nil && d.live.showForegroundLoading())
 	highlightTerms := d.historyHighlightTerms(*v)
 	sourceName := d.historySourceName(*v)
 	detailStage.Children(func() {
 		detailScroll := k.Scroll(c.Key(v.id)).Grow(1).MinHeight(0)
-		if ds1P < 0.999 {
-			detailScroll.Translate(14*(1-ds1P), 0).Opacity(0.45 + 0.55*ds1P)
-		}
+		desktopkit.ApplyDetailSwitchMotion(detailScroll, ds1P)
 		detailScroll.Children(func() {
 			ui.Column(c).Padding(4, 24, 88).Gap(16).Children(func() {
 				// Main-toolbar actions own pin/delete on every platform.

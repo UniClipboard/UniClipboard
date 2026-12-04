@@ -56,9 +56,10 @@ type BackendSubmissionResult struct {
 
 // targetKey names one target of one backend. id is public and opaque.
 type targetKey struct {
-	backend PluginID
-	kind    SyncTargetKind
-	id      string
+	backend         PluginID
+	kind            SyncTargetKind
+	id              string
+	providerOwnedID bool // the provider supplied the identifier instead of the host
 }
 
 // backendView is what one backend is asked to send: the final content
@@ -112,24 +113,28 @@ type syncBackend interface {
 // dispatchHost is the backendHost of one commit. All backends of the commit
 // share it, so their targets end up in one operation.
 type dispatchHost struct {
-	e    *Engine
-	req  SubmitRequest
-	hash [sha256.Size]byte
-	c    *contentObj
-	op   *opEntry // set by the first Register; guarded by e.mu
+	e         *Engine
+	req       SubmitRequest
+	hash      [sha256.Size]byte
+	c         *contentObj
+	traceID   string
+	attemptID string
+	op        *opEntry // set by the first Register; guarded by e.mu
 }
 
 func (h *dispatchHost) Register(keys []targetKey) *Error {
 	e := h.e
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	if h.op == nil {
 		o, _, err := e.newOpLocked(OperationSend, h.req.RequestID, h.hash, PhaseQueued)
 		if err != nil {
+			e.mu.Unlock()
 			return err
 		}
 		o.manual = h.req.Origin == OriginExplicit && h.req.action == nil && !h.req.restored
 		o.kind = diagnosticKind(h.c)
+		o.traceID = h.traceID
+		o.attemptID = h.attemptID
 		if h.req.history != "" {
 			o.op.HistoryID = h.req.history
 		}
@@ -146,7 +151,10 @@ func (h *dispatchHost) Register(keys []targetKey) *Error {
 		}
 		h.op.op.Targets = append(h.op.op.Targets, ts)
 	}
-	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(h.op.op.ID)}}, EventOperations)
+	opID := h.op.op.ID
+	e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(opID)}}, EventOperations)
+	e.mu.Unlock()
+	e.auditRecordOpRegistered(h.traceID, h.attemptID, h.req, opID, keys)
 	return nil
 }
 
@@ -256,7 +264,7 @@ func fileTooLarge(set sendSet, max int64) bool {
 // cancelled). Otherwise the per-backend results and the aggregate follow
 // 0007 §4: any queued backend makes the commit queued; else the first of
 // disabled, not requested, no backend, failed, no targets, policy filtered.
-func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
+func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash [sha256.Size]byte, processed *processedContent, traceID, attemptID string) (id OperationID, disp SyncDisposition, results []BackendSubmissionResult, syncErr, commitFail *Error) {
 	e.mu.Lock()
 	if err := ctx.Err(); err != nil {
 		e.mu.Unlock()
@@ -321,7 +329,7 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 	cs.mu.Lock()
 	c.refs++ // dispatch owns a reference until an operation takes it over
 	cs.mu.Unlock()
-	host := &dispatchHost{e: e, req: req, hash: hash, c: c}
+	host := &dispatchHost{e: e, req: req, hash: hash, c: c, traceID: traceID, attemptID: attemptID}
 	transfer, tsMs := wire.NewID(), time.Now().UnixMilli()
 	dispatchTrace := e.inheritTrace(context.Background(), ctx)
 	manual := req.Origin == OriginExplicit

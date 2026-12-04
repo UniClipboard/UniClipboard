@@ -1,0 +1,64 @@
+---
+title: Local Audit Log
+description: Inspect a clipboard trace on Desktop, understand delivery receipts, and manage local audit records.
+---
+
+Open **Audit Log** from the shield icon in the Desktop activity rail. Use it to see which steps the app recorded for a clipboard item and where a transfer stopped. Use the **System and trust** view to inspect recorded events such as device pairing, approval, revocation, and configuration changes.
+
+## Inspect a clipboard trace
+
+```mermaid
+flowchart LR
+  A["Open Audit Log"] --> B["Choose Clipboard lifecycle"]
+  B --> C["Filter or search"]
+  C --> D["Select a trace"]
+  D --> E["Expand the step you want to inspect"]
+```
+
+1. Select **Clipboard lifecycle**. To investigate a transfer that failed, choose **Send failed**. To investigate one without a confirmed outcome, choose **Unknown outcome**.
+2. Narrow the list by time, device, or channel. You can also search by trace ID, history ID, or reason code.
+3. Select a trace. Expand the relevant stage in the detail pane to inspect its steps. Stages can include capture or receipt, processing, saving to local history, sync, use, and the end of the item's lifecycle.
+4. If the linked history item still exists, open it from the trace. Use **Resend** to start another send from the existing history item.
+
+### Read the transfer evidence
+
+| Recorded evidence | What it confirms |
+| --- | --- |
+| Local transport write (`local_written`) | The sender finished writing to its local transport. Receipt by the peer remains unconfirmed. |
+| Relay storage (`relay_stored`) | The relay stored the item temporarily. Receipt by the peer remains unconfirmed. |
+| Peer receipt (`remote_received`) | The peer acknowledged receipt. This receipt does not establish that the peer wrote the item to its system clipboard or that someone pasted it. |
+
+For example, when a trace shows relay storage and no peer receipt, report the item as **stored on the relay, with peer receipt unconfirmed**. Collection can also have gaps. If the trace is incomplete or the workspace reports a collection gap, treat the missing outcome as unknown.
+
+## Manage local audit records
+
+```mermaid
+flowchart TD
+  A["Clipboard, system, and trust events"] -->|"Allowlisted metadata only"| B["Local audit storage"]
+  B --> C["Audit Log workspace"]
+  C -->|"You choose the scope and destination"| D["JSONL or CSV file"]
+```
+
+The audit log stores fields such as content type, byte size, policy reason, and delivery outcome. It excludes clipboard content, file paths, credentials, device addresses, and raw error messages. Audit records stay on the device. Sync, telemetry, and diagnostic archives exclude them.
+
+Open **Manage Audit Log** in the toolbar:
+
+| Action | What you can do |
+| --- | --- |
+| **Export Audit Log…** | Export the selected trace or the current filter results. Choose JSONL or CSV, then choose a save location. |
+| **Audit Log Retention…** | Keep records for 7, 30, or 90 days. The default is 30 days. Desktop uses a 512 MiB audit storage limit. |
+| **Clear Audit Log…** | Delete existing audit records and leave one clear receipt. Clearing cannot be undone. Clipboard history remains available according to its own retention settings. |
+
+Audit records and clipboard history have separate retention. A trace can remain visible after its linked history item is deleted or expires.
+
+## What changed in PR #2694
+
+Earlier versions showed sync status in clipboard history and provided separate diagnostic logs. This PR adds a dedicated workspace for inspecting the recorded steps and receipts for one item. A background writer collects audit metadata and stores it in local SQLite segments. If collection falls behind, the clipboard operation can continue and the audit log can report a gap.
+
+Desktop reads and manages audit records through the local service. The PR adds a shield icon to the activity rail, uses tooltips for the icon-only navigation, and adds separate service and Desktop resource benchmarks. [View PR #2694](https://github.com/UniClipboard/UniClipboard/pull/2694).
+
+## Related reading
+
+- [Clipboard Sync](./sync) explains how items reach paired devices.
+- [Privacy & Security](./privacy-and-security#local-audit-log) describes the audit data boundary.
+- [Diagnostics](../reference/diagnostics#local-audit-log) explains how to collect diagnostic logs.

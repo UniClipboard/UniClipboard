@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -168,6 +169,7 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 	if !ok {
 		return Channel{}, newErr(CodeUnsupported, "this backend does not support channel pairing")
 	}
+	generation := e.auditGeneration()
 	remote, name, err := pairer.PairChannel(ctx, req.Code)
 	if ctx.Err() != nil {
 		return Channel{}, ctxErr(ctx.Err())
@@ -193,7 +195,7 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 	if b.preparing.Load() {
 		return Channel{}, newErr(CodeUnavailable, "the backend changed during pairing")
 	}
-	return e.AddChannel(ctx, AddChannelRequest{BackendID: req.BackendID, RemoteContext: remote, ReportedName: name})
+	return e.addChannel(ctx, AddChannelRequest{BackendID: req.BackendID, RemoteContext: remote, ReportedName: name}, generation)
 }
 
 func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (string, error) {
@@ -225,6 +227,10 @@ func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (stri
 }
 
 func (e *Engine) AddChannel(ctx context.Context, req AddChannelRequest) (Channel, error) {
+	return e.addChannel(ctx, req, e.auditGeneration())
+}
+
+func (e *Engine) addChannel(ctx context.Context, req AddChannelRequest, generation int64) (Channel, error) {
 	release, gerr := e.historyGate(ctx, true, false)
 	if gerr != nil {
 		return Channel{}, gerr
@@ -236,9 +242,13 @@ func (e *Engine) AddChannel(ctx context.Context, req AddChannelRequest) (Channel
 	if len(req.RemoteContext) == 0 || len(req.RemoteContext) > 256 || !validDeviceName(req.ReportedName) {
 		return Channel{}, newErr(CodeInvalidArgument, "invalid remote context or name")
 	}
-	c, err := e.st.AddChannel(e.newID(), string(req.BackendID), req.RemoteContext, req.ReportedName)
+	id := e.newID()
+	c, err := e.st.AddChannel(id, string(req.BackendID), req.RemoteContext, req.ReportedName)
 	if err != nil {
 		return Channel{}, channelStoreErr(err)
+	}
+	if c.ID == id {
+		e.auditChannelChange(generation, audit.StepChannelAdded, c.ID, c.InstanceID)
 	}
 	e.channelChanged(c.ID)
 	return e.toChannel(c), nil
@@ -304,7 +314,7 @@ func (e *Engine) ListPeers(ctx context.Context) ([]Peer, error) {
 	return out, nil
 }
 
-func (e *Engine) channelOp(ctx context.Context, id string, rev int64, do func() (store.Channel, error)) (Channel, error) {
+func (e *Engine) channelOp(ctx context.Context, id string, rev int64, step audit.StepType, do func() (store.Channel, error)) (Channel, error) {
 	release, gerr := e.historyGate(ctx, true, false)
 	if gerr != nil {
 		return Channel{}, gerr
@@ -313,10 +323,12 @@ func (e *Engine) channelOp(ctx context.Context, id string, rev int64, do func() 
 	if id == "" || rev == 0 {
 		return Channel{}, newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
+	generation := e.auditGeneration()
 	c, err := do()
 	if err != nil {
 		return Channel{}, channelStoreErr(err)
 	}
+	e.auditChannelChange(generation, step, c.ID, c.InstanceID)
 	e.channelChanged(c.ID)
 	return e.toChannel(c), nil
 }
@@ -325,7 +337,7 @@ func (e *Engine) RenameChannel(ctx context.Context, req RenameChannelRequest) (C
 	if !validDeviceName(req.Name) {
 		return Channel{}, newErr(CodeInvalidArgument, "name: at most 64 characters, one line")
 	}
-	return e.channelOp(ctx, req.ID, req.ExpectedRevision, func() (store.Channel, error) {
+	return e.channelOp(ctx, req.ID, req.ExpectedRevision, audit.StepChannelUpdated, func() (store.Channel, error) {
 		return e.st.SetChannelName(req.ID, req.ExpectedRevision, req.Name)
 	})
 }
@@ -333,13 +345,21 @@ func (e *Engine) RenameChannel(ctx context.Context, req RenameChannelRequest) (C
 // SetChannelEnabled pauses or resumes the channel. Once it returns, the
 // channel is no longer offered to the backend.
 func (e *Engine) SetChannelEnabled(ctx context.Context, req SetChannelEnabledRequest) (Channel, error) {
-	return e.channelOp(ctx, req.ID, req.ExpectedRevision, func() (store.Channel, error) {
+	step := audit.StepChannelDisabled
+	if req.Enabled {
+		step = audit.StepChannelEnabled
+	}
+	return e.channelOp(ctx, req.ID, req.ExpectedRevision, step, func() (store.Channel, error) {
 		return e.st.SetChannelEnabled(req.ID, req.ExpectedRevision, req.Enabled)
 	})
 }
 
 func (e *Engine) SetChannelAutoApply(ctx context.Context, req SetChannelAutoApplyRequest) (Channel, error) {
-	return e.channelOp(ctx, req.ID, req.ExpectedRevision, func() (store.Channel, error) {
+	step := audit.StepChannelAutoApplyOff
+	if req.AutoApply {
+		step = audit.StepChannelAutoApplyOn
+	}
+	return e.channelOp(ctx, req.ID, req.ExpectedRevision, step, func() (store.Channel, error) {
 		return e.st.SetChannelAutoApply(req.ID, req.ExpectedRevision, req.AutoApply)
 	})
 }
@@ -364,6 +384,7 @@ func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) er
 	if c.Revision != req.ExpectedRevision {
 		return channelStoreErr(store.ErrChannelConflict)
 	}
+	generation := e.auditGeneration()
 	if b := e.channelBackend(PluginID(c.InstanceID)); b != nil && b.spec.RemoteRevocation {
 		if c.Enabled {
 			nc, err := e.st.SetChannelEnabled(c.ID, c.Revision, false) // stop sending before leaving
@@ -371,6 +392,7 @@ func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) er
 				return channelStoreErr(err)
 			}
 			c = nc
+			e.auditChannelChange(generation, audit.StepChannelDisabled, c.ID, c.InstanceID)
 			e.channelChanged(c.ID)
 		}
 		if lv, ok := b.sb.(plugin.ChannelLeaver); ok {
@@ -384,6 +406,7 @@ func (e *Engine) RemoveChannel(ctx context.Context, req RemoveChannelRequest) er
 	if err := e.st.RemoveChannel(c.ID, c.Revision); err != nil {
 		return channelStoreErr(err)
 	}
+	e.auditChannelChange(generation, audit.StepChannelRemoved, c.ID, c.InstanceID)
 	e.channelChanged(c.ID)
 	return nil
 }

@@ -35,7 +35,7 @@ func (f *fakeBackend) Submit(_ context.Context, v backendView, h backendHost) (b
 	}
 	keys := make([]targetKey, len(f.targets))
 	for i, t := range f.targets {
-		keys[i] = targetKey{f.id, TargetDevice, t}
+		keys[i] = targetKey{backend: f.id, kind: TargetDevice, id: t}
 	}
 	if err := h.Register(keys); err != nil {
 		return false, err

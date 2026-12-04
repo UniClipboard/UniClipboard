@@ -673,6 +673,44 @@ Missing or expired history items return HTTP 404 (`not_found`). Asset reads shar
 
 External Go plugins declaring only `enricher` (or `action` + `enricher`) also report `live_start: true` and support runtime `POST /v1/plugins/{id}/start` and live marketplace updates without restarting the service.
 
+## Local audit log
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/audit/traces` | Query params: `since_ms`, `until_ms`, `kind`, `trace_id`, `history_id`, `origin`, `content_type`, `target`, `impact`, `reason`, `q`, `cursor`, `limit` | `{traces, next_cursor?, availability}` |
+| `GET /v1/audit/traces/{id}` | None | `{trace, steps, attempts?, child_trace_ids?}` or 404 (`not_found`) |
+| `POST /v1/audit/capture-block` | `{source_application?, os_marker?, reason_code?, at_ms?}` (≤ 4 KiB) | `{trace_id}` |
+| `POST /v1/audit/export` | `{format}` (≤ 4 KiB). Use the trace-list query filters in the URL. The export ignores page size and cursor. | Stream with an `Unic-Audit-Export-Status` trailer. |
+| `POST /v1/audit/clear` | Empty request body. | The committed `audit.cleared` trace detail. |
+| `PUT /v1/audit/retention` | `{days}` (≤ 4 KiB). Accepts 7, 30, or 90. | `{days}` after saving the setting and pruning expired audit data. |
+
+`GET /v1/events` emits a content-free `{"kind":"audit"}` refresh hint when new local audit records commit. Clients reconcile from `GET /v1/audit/traces` on workspace open, reconnect, and notification. Collection `availability` (including `degraded`, `dropped_count`, and known `gaps`) is returned independently of whether the filtered trace list has matches. All fields follow the typed allowlist and exclude clipboard content, paths, credentials, and raw errors.
+
+Trace detail includes the ordered steps and related trace IDs. When a child has
+a parent ID, `parent_trace_available` indicates whether the parent is currently
+retained. An unavailable parent can follow retention or a collection gap.
+Application requests and application results are separate steps. A successful
+local write requires an accepted host application report.
+
+Export format `jsonl` uses `application/x-ndjson` with one trace detail per line.
+Format `csv` uses `text/csv` with a header and one row per trace. Its
+`detail_json` column carries the same typed trace detail. Export reads bounded
+batches from one audit generation and releases each database read before
+writing to the client. The stream has a 30-second deadline and a 64 MiB limit.
+An error before the body starts uses the normal JSON error response. Once the
+body starts, the trailer reports `complete` or a fixed error reason. Clients
+must discard partial output when the trailer is missing or differs from
+`complete`.
+
+Clear makes traces, related steps and collection gaps inaccessible in the
+same catalogue transaction that advances the audit generation and adds the
+clear receipt. The service removes retired files after commit and retries
+incomplete cleanup. A failed transaction preserves the previous generation
+and records. Operations accepted
+in the previous generation cannot restore cleared records. An older export stops
+before its next batch. Bytes already delivered to a client remain outside the
+clear operation. History and its files use a separate retention policy.
+
 ## Action Cue slot
 
 `unicd` owns the single in-memory Action Cue slot while remaining strictly headless (never spawning GUI processes or opening URLs). Request bodies reject unknown fields and trailing JSON.

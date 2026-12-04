@@ -225,7 +225,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		}
 		planned = append(planned, plannedTarget{
 			s:    s,
-			key:  targetKey{b.id, TargetDevice, s.peerID},
+			key:  targetKey{backend: b.id, kind: TargetDevice, id: s.peerID},
 			view: pv,
 			clip: b.clipOf(pv),
 		})

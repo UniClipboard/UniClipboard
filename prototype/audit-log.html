@@ -1,0 +1,2684 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 本地审计日志原型（BoardUI v2）</title>
+<!--
+  Redesigned interactive HTML prototype for UniClipboard Desktop Local Audit Log (0047).
+  Follows BoardUI v2 surface hierarchy & color tokens (Light + Dark).
+  Covers Phase 1 & Phase 2 capabilities:
+    - 6-stage Clipboard Lifecycle (Capture/Receive -> Processing -> Commit -> Sync -> Use -> End)
+    - Multi-route P2P + Relay evidence, Send Attempts vs Retries, Evidence Boundaries
+    - Weak history references (deleted/expired history disables resend while preserving audit evidence)
+    - Action lineage (parent <-> child trace) & separate local/external effect evidence
+    - System & Trust events, Collection Gap warnings, Incomplete trace states
+    - Retention (7/30/90d), JSONL/CSV allowlisted export, Atomic Local Clear (audit.cleared)
+  Open directly in any browser. Zero external dependencies.
+-->
+<style>
+:root {
+  /* BoardUI v2 Light Surface Hierarchy */
+  --stage-bg: #ebedf2;
+  --stage-dot: rgba(15, 23, 42, .05);
+  --bg-rail: #efefef;
+  --bg-sidebar: #f7f7f7;
+  --bg-nav-active: #ffffff;
+  --bg-nav-hover: #ebebee;
+  --bg-workspace: #ffffff;
+  --bg-canvas: #f5f5f7;
+  --bg-card: #ffffff;
+  --bg-card-subtle: #f7f7f9;
+  --bg-card-hover: #fafafa;
+  --bg-inset: #f2f2f5;
+  --bg-sheet: #ffffff;
+  --bg-tertiary: #ebebee;
+  --bg-row-selected: #f0f6ff;
+
+  --sep: #ebebee;
+  --border-sidebar: #e5e5e8;
+  --card-border: #e5e5e8;
+  --border-btn: #dcdce2;
+  --border-hover: #c5c5cd;
+
+  --text-primary: #0a0a0a;
+  --text-secondary: #686870;
+  --text-tertiary: #96969e;
+
+  --accent-50: #eff6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bedbff;
+  --accent-400: #3392ff;
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+
+  /* Semantic tokens */
+  --ok-bg: #eaf9d0;
+  --ok-fg: #365900;
+  --ok-dot: #5ea500;
+  --ok-border: #c5e898;
+  --warn-bg: #fffbeb;
+  --warn-pill-bg: #fef3c7;
+  --warn-fg: #92400e;
+  --warn-border: #fde68a;
+  --warn-dot: #d97706;
+  --info-bg: #eff6ff;
+  --info-fg: #1d4ed8;
+  --info-border: #bfdbfe;
+  --relay-bg: #ecfeff;
+  --relay-fg: #0e7490;
+  --relay-border: #a5f3fc;
+  --relay-dot: #06b6d4;
+  --purple-bg: #f3e8ff;
+  --purple-fg: #7e22ce;
+  --purple-dot: #9810fa;
+  --err-bg: #fff1f2;
+  --err-fg: #be123c;
+  --err-border: #fecdd3;
+  --danger: #e7000b;
+  --skip-bar: #dcdce2;
+
+  /* Origin icon tints */
+  --tint-blue-bg: #e0edff;   --tint-blue-fg: #155dfc;
+  --tint-green-bg: #eaf9d0;  --tint-green-fg: #365900;
+  --tint-orange-bg: #ffedd5; --tint-orange-fg: #c2410c;
+  --tint-purple-bg: #f3e8ff; --tint-purple-fg: #7e22ce;
+  --tint-red-bg: #ffe4e6;    --tint-red-fg: #be123c;
+  --tint-gray-bg: #ececef;   --tint-gray-fg: #52525b;
+
+  --shadow-window: 0 24px 64px -12px rgba(15, 23, 42, .16), 0 0 0 1px rgba(15, 23, 42, .07);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .03);
+  --shadow-nav: 0 1px 2px rgba(0, 0, 0, .05), 0 0 0 1px rgba(0, 0, 0, .04);
+  --shadow-modal: 0 24px 60px rgba(0, 0, 0, .20), 0 0 0 1px rgba(0, 0, 0, .07);
+  --scrim: rgba(10, 10, 14, .34);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, Monaco, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --stage-bg: #09090b;
+  --stage-dot: rgba(255, 255, 255, .035);
+  --bg-rail: #101012;
+  --bg-sidebar: #161618;
+  --bg-nav-active: rgba(255, 255, 255, .10);
+  --bg-nav-hover: rgba(255, 255, 255, .055);
+  --bg-workspace: #1a1a1d;
+  --bg-canvas: #131316;
+  --bg-card: #212125;
+  --bg-card-subtle: #1c1c20;
+  --bg-card-hover: #27272c;
+  --bg-inset: #17171a;
+  --bg-sheet: #202024;
+  --bg-tertiary: #2b2b31;
+  --bg-row-selected: rgba(43, 127, 255, .13);
+
+  --sep: rgba(255, 255, 255, .075);
+  --border-sidebar: rgba(255, 255, 255, .08);
+  --card-border: rgba(255, 255, 255, .09);
+  --border-btn: rgba(255, 255, 255, .14);
+  --border-hover: rgba(255, 255, 255, .24);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9c9ca6;
+  --text-tertiary: #6a6a74;
+
+  --accent-50: rgba(43, 127, 255, .14);
+  --accent-100: rgba(43, 127, 255, .22);
+  --accent-200: rgba(77, 160, 255, .36);
+  --accent-400: #4da0ff;
+  --accent-500: #3392ff;
+  --accent-600: #5aa8ff;
+
+  --ok-bg: rgba(94, 165, 0, .20);
+  --ok-fg: #bbf451;
+  --ok-dot: #84cc16;
+  --ok-border: rgba(132, 204, 22, .28);
+  --warn-bg: rgba(217, 119, 6, .13);
+  --warn-pill-bg: rgba(245, 158, 11, .18);
+  --warn-fg: #fbbf24;
+  --warn-border: rgba(245, 158, 11, .30);
+  --warn-dot: #f59e0b;
+  --info-bg: rgba(43, 127, 255, .16);
+  --info-fg: #8ec5ff;
+  --info-border: rgba(77, 160, 255, .30);
+  --relay-bg: rgba(6, 182, 212, .16);
+  --relay-fg: #67e8f9;
+  --relay-border: rgba(6, 182, 212, .32);
+  --relay-dot: #22d3ee;
+  --purple-bg: rgba(168, 85, 247, .20);
+  --purple-fg: #d8b4fe;
+  --purple-dot: #c084fc;
+  --err-bg: rgba(244, 63, 94, .18);
+  --err-fg: #fda4af;
+  --err-border: rgba(244, 63, 94, .32);
+  --danger: #ff6467;
+  --skip-bar: #34343c;
+
+  --tint-blue-bg: rgba(43, 127, 255, .18);   --tint-blue-fg: #8ec5ff;
+  --tint-green-bg: rgba(132, 204, 22, .18);  --tint-green-fg: #bbf451;
+  --tint-orange-bg: rgba(249, 115, 22, .18); --tint-orange-fg: #fdba74;
+  --tint-purple-bg: rgba(168, 85, 247, .20); --tint-purple-fg: #d8b4fe;
+  --tint-red-bg: rgba(244, 63, 94, .18);     --tint-red-fg: #fda4af;
+  --tint-gray-bg: rgba(255, 255, 255, .08);  --tint-gray-fg: #a1a1aa;
+
+  --shadow-window: 0 28px 72px -10px rgba(0, 0, 0, .68), 0 0 0 1px rgba(255, 255, 255, .09);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .24);
+  --shadow-nav: none;
+  --shadow-modal: 0 24px 64px rgba(0, 0, 0, .68), 0 0 0 1px rgba(255, 255, 255, .11);
+  --scrim: rgba(0, 0, 0, .58);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--stage-bg);
+  background-image: radial-gradient(var(--stage-dot) 1px, transparent 1px);
+  background-size: 16px 16px;
+  color: var(--text-primary);
+  font: 13px/1.45 var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  display: flex; flex-direction: column;
+  transition: background-color .18s ease, color .18s ease;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: not-allowed; opacity: .48; }
+svg { display: block; flex: none; }
+
+/* ---------------- Prototype Top Bar ---------------- */
+.proto-bar {
+  position: sticky; top: 0; z-index: 40;
+  background: color-mix(in srgb, var(--bg-workspace) 90%, transparent);
+  backdrop-filter: blur(14px);
+  border-bottom: 1px solid var(--border-sidebar);
+  padding: 8px 18px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+}
+.proto-left, .proto-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.proto-title { font-weight: 700; font-size: 13px; display: flex; align-items: center; gap: 7px; }
+.proto-badge {
+  font-size: 10.5px; font-weight: 600; padding: 1px 7px; border-radius: 999px;
+  background: var(--accent-50); color: var(--accent-600); border: 1px solid var(--accent-200);
+}
+.seg {
+  display: inline-flex; background: var(--bg-inset); padding: 2px; border-radius: 8px;
+  border: 1px solid var(--card-border); gap: 2px;
+}
+.seg button {
+  border: 0; background: transparent; color: var(--text-secondary);
+  font-size: 11.5px; font-weight: 500; padding: 4px 9px; border-radius: 6px;
+  transition: .14s; white-space: nowrap;
+}
+.seg button:hover { color: var(--text-primary); }
+.seg button.active {
+  background: var(--bg-card); color: var(--text-primary); font-weight: 600;
+  box-shadow: var(--shadow-nav);
+}
+.proto-btn {
+  border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-primary);
+  font-size: 11.5px; font-weight: 500; padding: 5px 10px; border-radius: 7px;
+  display: inline-flex; align-items: center; gap: 5px; transition: .14s;
+}
+.proto-btn:hover { border-color: var(--border-hover); background: var(--bg-card-hover); }
+
+/* ---------------- Stage & App Window ---------------- */
+.stage {
+  flex: 1; display: flex; flex-direction: column; align-items: center;
+  padding: 16px 20px 24px; gap: 10px; min-height: 0;
+}
+.app-window {
+  width: 100%; max-width: 1380px;
+  height: calc(100vh - 86px); min-height: 660px; max-height: 860px;
+  background: var(--bg-workspace);
+  border-radius: 14px;
+  box-shadow: var(--shadow-window);
+  overflow: hidden;
+  display: flex;
+  position: relative;
+  transition: width .22s cubic-bezier(.2,.8,.2,1);
+}
+.drawer-scrim {
+  position: absolute; inset: 0; z-index: 28;
+  background: var(--scrim); backdrop-filter: blur(1.5px);
+  opacity: 0; pointer-events: none; transition: opacity .18s ease;
+}
+.app-window.drawer-open .drawer-scrim { opacity: 1; pointer-events: auto; }
+
+/* ---------------- Far-Left Activity Rail ---------------- */
+.rail {
+  width: 56px; flex: none;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--border-sidebar);
+  display: flex; flex-direction: column; align-items: center;
+  padding: 14px 0 12px;
+}
+.traffic-lights { display: flex; gap: 6px; margin-bottom: 18px; }
+.tl { width: 10px; height: 10px; border-radius: 50%; }
+.tl.r { background: #ff5f57; } .tl.y { background: #febc2e; } .tl.g { background: #28c840; }
+
+.rail-group { display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; }
+.rail-spacer { flex: 1; }
+.rail-btn {
+  width: 36px; height: 36px; border-radius: 9px; border: 0;
+  background: transparent; color: var(--text-secondary);
+  display: flex; align-items: center; justify-content: center;
+  position: relative; transition: .14s;
+}
+.rail-btn:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+.rail-btn.active { background: var(--bg-nav-active); color: var(--accent-600); box-shadow: var(--shadow-nav); }
+.rail-btn .dot {
+  position: absolute; top: 6px; right: 6px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--warn-dot); box-shadow: 0 0 0 2px var(--bg-rail);
+}
+.rail-btn .dot.err { background: var(--danger); }
+
+/* ---------------- Collapsible Context Sidebar ---------------- */
+.sidebar {
+  width: 206px; flex: none;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--border-sidebar);
+  display: flex; flex-direction: column;
+  padding: 12px 9px 10px;
+  overflow-y: auto;
+  transition: width .18s ease, padding .18s ease, opacity .15s ease;
+}
+.sidebar.collapsed {
+  width: 0; padding: 0; border-right: 0; opacity: 0; overflow: hidden;
+}
+.sidebar-head {
+  padding: 2px 7px 10px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.sidebar-title { font-size: 13.5px; font-weight: 700; letter-spacing: -0.01em; }
+.sidebar-sec {
+  font-size: 10.5px; font-weight: 600; color: var(--text-tertiary);
+  padding: 12px 8px 4px; letter-spacing: .03em; text-transform: uppercase;
+}
+.nav-item {
+  width: 100%; border: 0; background: transparent;
+  display: flex; align-items: center; gap: 8px;
+  padding: 6.5px 8px; border-radius: 8px;
+  color: var(--text-secondary); font-size: 12.5px; font-weight: 500;
+  text-align: left; transition: .12s; white-space: nowrap;
+}
+.nav-item:hover { background: var(--bg-nav-hover); color: var(--text-primary); }
+.nav-item.active {
+  background: var(--bg-nav-active); color: var(--text-primary); font-weight: 600;
+  box-shadow: var(--shadow-nav);
+}
+.nav-count {
+  margin-left: auto; font-size: 11px; font-variant-numeric: tabular-nums;
+  color: var(--text-tertiary); padding: 0 5px; border-radius: 999px;
+}
+.nav-item.active .nav-count { color: var(--accent-600); background: var(--accent-50); }
+.nav-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+
+.sidebar-footer {
+  margin-top: auto; padding-top: 10px;
+  border-top: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 7px;
+}
+.storage-card {
+  padding: 9px 10px; border-radius: 9px;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  display: flex; flex-direction: column; gap: 6px;
+  cursor: pointer; transition: border-color .14s;
+}
+.storage-card:hover { border-color: var(--border-hover); }
+.storage-top { display: flex; align-items: center; justify-content: space-between; font-size: 11px; }
+.storage-top strong { color: var(--text-primary); font-weight: 600; }
+.storage-top span { color: var(--text-tertiary); font-family: var(--font-mono); font-size: 10.5px; }
+.storage-bar { height: 4px; border-radius: 999px; background: var(--bg-inset); overflow: hidden; }
+.storage-fill { height: 100%; border-radius: 999px; background: var(--accent-500); transition: width .25s ease; }
+.storage-meta { display: flex; align-items: center; justify-content: space-between; font-size: 10.5px; color: var(--text-secondary); }
+
+.sidebar-actions { display: flex; gap: 6px; }
+.sidebar-actions .btn { flex: 1; justify-content: center; padding: 5px 6px; font-size: 11.5px; }
+
+/* ---------------- Main Workspace ---------------- */
+.workspace { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--bg-workspace); }
+
+.ws-header {
+  height: 50px; flex: none;
+  padding: 0 16px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.ws-head-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ws-title { font-size: 14.5px; font-weight: 700; letter-spacing: -0.015em; margin: 0; white-space: nowrap; }
+.ws-meta-pill {
+  font-size: 11px; color: var(--text-secondary);
+  background: var(--bg-inset); padding: 2px 8px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+}
+.ws-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+
+/* Buttons */
+.btn {
+  border: 1px solid var(--border-btn); background: var(--bg-card); color: var(--text-primary);
+  font-size: 12px; font-weight: 500; padding: 5.5px 10px; border-radius: 8px;
+  display: inline-flex; align-items: center; gap: 5px; transition: .13s; white-space: nowrap;
+}
+.btn:hover:not(:disabled) { border-color: var(--border-hover); background: var(--bg-card-hover); }
+.btn.subtle { background: var(--bg-inset); border-color: transparent; }
+.btn.subtle:hover:not(:disabled) { background: var(--bg-tertiary); }
+.btn.primary { background: var(--accent-500); border-color: var(--accent-500); color: #fff; font-weight: 600; }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); }
+.btn.danger { color: var(--danger); }
+.btn.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; font-weight: 600; }
+.btn.danger-solid:hover:not(:disabled) { filter: brightness(1.06); }
+.icon-btn {
+  width: 28px; height: 28px; border-radius: 7px; border: 1px solid transparent;
+  background: transparent; color: var(--text-secondary);
+  display: inline-flex; align-items: center; justify-content: center; transition: .12s;
+}
+.icon-btn:hover { background: var(--bg-inset); color: var(--text-primary); }
+
+/* Filter Bar */
+.filter-bar {
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--sep);
+  background: var(--bg-card-subtle);
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.search-wrap { position: relative; flex: 1; min-width: 200px; max-width: 340px; }
+.search-wrap svg {
+  position: absolute; left: 9px; top: 50%; transform: translateY(-50%);
+  color: var(--text-tertiary); pointer-events: none;
+}
+.search-input {
+  width: 100%; height: 30px; padding: 0 28px 0 29px;
+  border-radius: 8px; border: 1px solid var(--card-border);
+  background: var(--bg-card); color: var(--text-primary);
+  font-size: 12px; outline: none; transition: .14s;
+}
+.search-input:focus { border-color: var(--accent-500); box-shadow: 0 0 0 2px var(--accent-100); }
+.search-kbd {
+  position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+  font: 10.5px/1.4 var(--font-mono); color: var(--text-tertiary);
+  background: var(--bg-inset); border: 1px solid var(--card-border);
+  padding: 0 5px; border-radius: 4px; pointer-events: none;
+}
+.search-clear {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  border: 0; background: var(--bg-inset); color: var(--text-secondary);
+  width: 17px; height: 17px; border-radius: 50%; display: none;
+  align-items: center; justify-content: center; font-size: 12px; line-height: 1;
+}
+.search-clear.show { display: flex; }
+.select-pill {
+  height: 30px; padding: 0 9px; border-radius: 8px;
+  border: 1px solid var(--card-border); background: var(--bg-card);
+  color: var(--text-primary); font-size: 12px; outline: none; cursor: pointer;
+}
+.filter-spacer { flex: 1; }
+.filter-count { font-size: 11.5px; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+
+/* Collection Gap Warning Banner */
+.gap-banner {
+  padding: 8px 16px;
+  background: var(--warn-bg);
+  border-bottom: 1px solid var(--warn-border);
+  color: var(--warn-fg);
+  font-size: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+}
+.gap-banner[hidden] { display: none; }
+.gap-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.gap-left strong { font-weight: 650; }
+
+/* ---------------- Master-Detail Split ---------------- */
+.content-split { flex: 1; min-height: 0; display: flex; overflow: hidden; }
+
+/* Left Master List: Calm, High-Signal, 376px */
+.trace-list-pane {
+  width: 376px; flex: none;
+  border-right: 1px solid var(--sep);
+  overflow-y: auto;
+  background: var(--bg-workspace);
+}
+.day-head {
+  position: sticky; top: 0; z-index: 4;
+  padding: 6px 14px;
+  background: color-mix(in srgb, var(--bg-card-subtle) 94%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--sep);
+  font-size: 11px; font-weight: 650; color: var(--text-secondary);
+  display: flex; align-items: center; justify-content: space-between;
+}
+
+.trace-row {
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: flex-start; gap: 10px;
+  cursor: pointer; transition: background .11s;
+  position: relative;
+}
+.trace-row:hover { background: var(--bg-card-subtle); }
+.trace-row.selected { background: var(--bg-row-selected); }
+.trace-row.selected::before {
+  content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px;
+  background: var(--accent-500);
+}
+.trace-row.fresh { animation: freshFlash 1.4s ease; }
+@keyframes freshFlash { 0% { background: var(--accent-100); } 100% { background: transparent; } }
+
+.origin-tile {
+  width: 28px; height: 28px; border-radius: 8px; flex: none; margin-top: 1px;
+  display: flex; align-items: center; justify-content: center;
+}
+.origin-tile.blue { background: var(--tint-blue-bg); color: var(--tint-blue-fg); }
+.origin-tile.green { background: var(--tint-green-bg); color: var(--tint-green-fg); }
+.origin-tile.orange { background: var(--tint-orange-bg); color: var(--tint-orange-fg); }
+.origin-tile.purple { background: var(--tint-purple-bg); color: var(--tint-purple-fg); }
+.origin-tile.red { background: var(--tint-red-bg); color: var(--tint-red-fg); }
+.origin-tile.gray { background: var(--tint-gray-bg); color: var(--tint-gray-fg); }
+
+.trace-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.trace-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.trace-title {
+  font-size: 12.5px; font-weight: 650; color: var(--text-primary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.trace-time { font: 11px/1.2 var(--font-mono); color: var(--text-tertiary); flex: none; font-variant-numeric: tabular-nums; }
+.trace-sub {
+  font-size: 11.5px; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.trace-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 2px;
+}
+
+/* Compact 6-segment micro-bar (replaces noisy labeled dots) */
+.micro-bar { display: inline-flex; align-items: center; gap: 3px; }
+.micro-seg {
+  width: 16px; height: 3.5px; border-radius: 999px;
+  background: var(--skip-bar);
+  transition: transform .12s;
+}
+.micro-seg.ok { background: var(--ok-dot); }
+.micro-seg.blocked { background: var(--warn-dot); }
+.micro-seg.unknown { background: var(--warn-dot); background-image: repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(255,255,255,.45) 2px, rgba(255,255,255,.45) 4px); }
+.micro-seg.failed { background: var(--danger); }
+.micro-seg.pending, .micro-seg.active { background: var(--accent-500); }
+.micro-seg.ended { background: var(--text-tertiary); }
+
+/* Status Pills */
+.status-pill {
+  font-size: 10.5px; font-weight: 600; padding: 1.5px 7px; border-radius: 999px;
+  display: inline-flex; align-items: center; gap: 4px; flex: none; white-space: nowrap;
+}
+.status-pill .s-dot { width: 5px; height: 5px; border-radius: 50%; flex: none; }
+.status-pill.ok { background: var(--ok-bg); color: var(--ok-fg); }
+.status-pill.ok .s-dot { background: var(--ok-dot); }
+.status-pill.blocked, .status-pill.unknown { background: var(--warn-pill-bg); color: var(--warn-fg); }
+.status-pill.blocked .s-dot, .status-pill.unknown .s-dot { background: var(--warn-dot); }
+.status-pill.failed { background: var(--err-bg); color: var(--err-fg); }
+.status-pill.failed .s-dot { background: var(--danger); }
+.status-pill.pending, .status-pill.info { background: var(--info-bg); color: var(--info-fg); }
+.status-pill.pending .s-dot, .status-pill.info .s-dot { background: var(--accent-500); }
+.status-pill.relay { background: var(--relay-bg); color: var(--relay-fg); }
+.status-pill.relay .s-dot { background: var(--relay-dot); }
+.status-pill.purple { background: var(--purple-bg); color: var(--purple-fg); }
+.status-pill.purple .s-dot { background: var(--purple-dot); }
+.status-pill.neutral { background: var(--bg-inset); color: var(--text-secondary); }
+.status-pill.neutral .s-dot { background: var(--text-tertiary); }
+
+.mono-tag {
+  font: 10.5px/1.4 var(--font-mono); color: var(--text-secondary);
+  background: var(--bg-inset); border: 1px solid var(--sep);
+  padding: 1px 6px; border-radius: 5px;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+
+/* ---------------- Right Inspector (Spacious Hero Area) ---------------- */
+.inspector {
+  flex: 1; min-width: 0;
+  background: var(--bg-canvas);
+  display: flex; flex-direction: column;
+  overflow-y: auto;
+}
+.insp-head {
+  position: sticky; top: 0; z-index: 6;
+  padding: 15px 22px 14px;
+  background: color-mix(in srgb, var(--bg-workspace) 95%, transparent);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 11px;
+}
+.insp-head-top {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+}
+.insp-id-row {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 5px;
+}
+.insp-id-btn {
+  border: 1px solid var(--card-border); background: var(--bg-inset); color: var(--text-secondary);
+  font: 11px/1.3 var(--font-mono); padding: 1.5px 7px; border-radius: 5px;
+  display: inline-flex; align-items: center; gap: 4px; transition: .12s;
+}
+.insp-id-btn:hover { border-color: var(--border-hover); color: var(--text-primary); }
+.insp-title { font-size: 16px; font-weight: 700; letter-spacing: -0.015em; line-height: 1.3; margin: 0; }
+.insp-meta {
+  font-size: 11.5px; color: var(--text-secondary); margin-top: 4px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+}
+.insp-head-actions { display: flex; align-items: center; gap: 7px; flex: none; }
+
+/* Compact Single-Row 6-Stage Interactive Ribbon (replaces bulky 6-card grid) */
+.pipeline-strip {
+  display: flex; align-items: center; gap: 4px; flex-wrap: wrap; padding-top: 2px;
+}
+.pipe-step {
+  height: 24px; padding: 0 8px; border-radius: 6px;
+  border: 1px solid var(--sep); background: var(--bg-card-subtle);
+  display: inline-flex; align-items: center; gap: 5px;
+  transition: border-color .13s, background .13s;
+}
+.pipe-step:hover { border-color: var(--border-hover); background: var(--bg-card); }
+.pipe-step.skipped { opacity: .55; }
+.pipe-step-name { font-size: 11px; font-weight: 500; color: var(--text-primary); white-space: nowrap; }
+.pipe-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--skip-bar); }
+.pipe-dot.ok { background: var(--ok-dot); }
+.pipe-dot.blocked, .pipe-dot.unknown { background: var(--warn-dot); }
+.pipe-dot.failed { background: var(--danger); }
+.pipe-dot.pending, .pipe-dot.active { background: var(--accent-500); }
+.pipe-dot.ended { background: var(--text-tertiary); }
+.pipe-sep { width: 8px; height: 1px; background: var(--sep); flex: none; }
+
+/* Inspector Body */
+.insp-body {
+  padding: 16px 22px 28px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+
+.insp-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.insp-section-label { font-size: 11.5px; font-weight: 650; color: var(--text-secondary); }
+
+/* Incomplete Trace Inline Notice */
+.warn-callout {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--warn-bg); border: 1px solid var(--warn-border);
+  color: var(--warn-fg); font-size: 12px; line-height: 1.5;
+  display: flex; align-items: flex-start; gap: 9px;
+}
+.info-callout {
+  padding: 10px 12px; border-radius: 10px;
+  background: var(--info-bg); border: 1px solid var(--info-border);
+  color: var(--info-fg); font-size: 12px; line-height: 1.5;
+  display: flex; align-items: flex-start; gap: 9px;
+}
+
+/* Lineage Banner (Parent / Child Trace) */
+.lineage-bar {
+  padding: 9px 12px; border-radius: 9px;
+  background: var(--accent-50); border: 1px solid var(--accent-200);
+  color: var(--accent-600); font-size: 12px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.link-btn {
+  border: 0; background: transparent; color: var(--accent-600);
+  font-size: 12px; font-weight: 600; padding: 0;
+  display: inline-flex; align-items: center; gap: 4px;
+}
+.link-btn:hover { text-decoration: underline; }
+
+/* Vertical Stage Timeline */
+.timeline { display: flex; flex-direction: column; gap: 10px; }
+.stage-node { display: flex; gap: 12px; position: relative; }
+.stage-rail { width: 22px; flex: none; display: flex; flex-direction: column; align-items: center; padding-top: 9px; }
+.stage-marker {
+  width: 20px; height: 20px; border-radius: 50%; flex: none;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 700; z-index: 2;
+  background: var(--bg-card); border: 1.5px solid var(--skip-bar); color: var(--text-tertiary);
+}
+.stage-marker.ok { background: var(--ok-bg); border-color: var(--ok-dot); color: var(--ok-fg); }
+.stage-marker.blocked, .stage-marker.unknown { background: var(--warn-pill-bg); border-color: var(--warn-dot); color: var(--warn-fg); }
+.stage-marker.failed { background: var(--err-bg); border-color: var(--danger); color: var(--err-fg); }
+.stage-marker.pending, .stage-marker.active { background: var(--info-bg); border-color: var(--accent-500); color: var(--info-fg); }
+.stage-marker.ended { background: var(--bg-inset); border-color: var(--text-tertiary); color: var(--text-secondary); }
+
+.stage-stem {
+  width: 1.5px; flex: 1; min-height: 12px; margin: 4px 0 -19px;
+  background: var(--sep);
+}
+.stage-node:last-child .stage-stem { display: none; }
+
+.stage-card {
+  flex: 1; min-width: 0;
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  border-radius: 10px; overflow: hidden;
+  box-shadow: var(--shadow-card);
+  transition: border-color .14s;
+}
+.stage-card.highlight { border-color: var(--accent-500); box-shadow: 0 0 0 2px var(--accent-100); }
+.stage-card.skipped { background: var(--bg-card-subtle); border-style: dashed; opacity: .78; }
+
+.stage-head {
+  padding: 10px 14px;
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  cursor: pointer; user-select: none;
+}
+.stage-head:hover { background: var(--bg-card-hover); }
+.stage-head-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.stage-name { font-size: 12.5px; font-weight: 650; white-space: nowrap; }
+.stage-summary {
+  font-size: 12px; color: var(--text-secondary);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stage-head-right { display: flex; align-items: center; gap: 8px; flex: none; }
+.stage-dur { font: 11px/1 var(--font-mono); color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.chevron { font-size: 11px; color: var(--text-tertiary); transition: transform .14s; }
+.stage-card.collapsed .chevron { transform: rotate(-90deg); }
+
+.stage-body {
+  padding: 11px 14px 13px;
+  border-top: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 10px;
+}
+.stage-card.collapsed .stage-body { display: none; }
+
+/* Clean 2-column Key-Value Grid */
+.kv-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 18px;
+}
+.kv-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.kv-k { font-size: 11px; color: var(--text-tertiary); }
+.kv-v { font-size: 12px; color: var(--text-primary); font-weight: 500; word-break: break-word; }
+.kv-v.mono { font-family: var(--font-mono); font-size: 11.5px; }
+
+/* Processing Steps (guard -> annotate) */
+.step-list { display: flex; flex-direction: column; gap: 6px; }
+.step-row {
+  padding: 8px 10px; border-radius: 8px;
+  background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+}
+.step-left { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.step-title { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.step-desc { font-size: 11.5px; color: var(--text-secondary); }
+.step-right { display: flex; align-items: center; gap: 7px; flex: none; }
+
+.phase-tag {
+  font: 10px/1.4 var(--font-mono); font-weight: 600;
+  padding: 1px 5px; border-radius: 4px;
+  background: var(--bg-inset); color: var(--text-secondary); border: 1px solid var(--card-border);
+}
+.phase-tag.guard { background: var(--warn-pill-bg); color: var(--warn-fg); border-color: transparent; }
+.phase-tag.annotate { background: var(--purple-bg); color: var(--purple-fg); border-color: transparent; }
+.phase-tag.action { background: var(--info-bg); color: var(--info-fg); border-color: transparent; }
+
+/* Sync Attempt Group & Multi-Route Rows */
+.attempt-box {
+  border: 1px solid var(--sep); border-radius: 9px; overflow: hidden;
+  background: var(--bg-card-subtle);
+}
+.attempt-head {
+  padding: 7px 11px;
+  background: var(--bg-inset);
+  border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.attempt-head-left { display: flex; align-items: center; gap: 7px; font-weight: 600; }
+.attempt-targets { display: flex; flex-direction: column; }
+.target-row {
+  padding: 9px 11px;
+  border-bottom: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 6px;
+}
+.target-row:last-child { border-bottom: 0; }
+.target-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.target-name { font-size: 12.5px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+.route-strip { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.route-pill {
+  font-size: 11px; padding: 2px 8px; border-radius: 6px;
+  border: 1px solid var(--card-border); background: var(--bg-card);
+  color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 5px;
+}
+.route-pill strong { font-family: var(--font-mono); font-size: 10.5px; color: var(--text-primary); }
+.route-pill.ok { border-color: var(--ok-border); background: var(--ok-bg); color: var(--ok-fg); }
+.route-pill.ok strong { color: var(--ok-fg); }
+.route-pill.relay { border-color: var(--relay-border); background: var(--relay-bg); color: var(--relay-fg); }
+.route-pill.relay strong { color: var(--relay-fg); }
+.route-pill.warn { border-color: var(--warn-border); background: var(--warn-bg); color: var(--warn-fg); }
+.route-pill.warn strong { color: var(--warn-fg); }
+
+.evidence-note {
+  font-size: 11px; color: var(--text-tertiary);
+  display: flex; align-items: center; gap: 6px;
+  padding-top: 2px;
+}
+
+/* Action 3-part Evidence Strip */
+.action-evidence {
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px;
+}
+.ae-cell {
+  padding: 8px 10px; border-radius: 8px;
+  background: var(--bg-card-subtle); border: 1px solid var(--sep);
+  display: flex; flex-direction: column; gap: 3px;
+}
+.ae-k { font-size: 10.5px; color: var(--text-tertiary); }
+.ae-v { font-size: 12px; font-weight: 600; color: var(--text-primary); }
+
+/* Structured JSON View */
+.json-panel {
+  background: var(--bg-card); border: 1px solid var(--card-border);
+  border-radius: 10px; overflow: hidden;
+}
+.json-panel-head {
+  padding: 9px 14px; border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+}
+.json-pre {
+  margin: 0; padding: 14px;
+  background: var(--bg-inset);
+  font: 11.5px/1.55 var(--font-mono); color: var(--text-secondary);
+  overflow-x: auto; white-space: pre;
+}
+
+/* Empty State */
+.empty-state {
+  height: 100%; min-height: 360px;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 36px; gap: 10px;
+}
+.empty-icon {
+  width: 46px; height: 46px; border-radius: 13px;
+  background: var(--bg-inset); color: var(--text-tertiary);
+  display: flex; align-items: center; justify-content: center;
+}
+
+/* ---------------- Modals & Toast ---------------- */
+.modal-scrim {
+  position: absolute; inset: 0; z-index: 50;
+  background: var(--scrim);
+  display: none; align-items: center; justify-content: center; padding: 20px;
+}
+.modal-scrim.open { display: flex; }
+.modal-card {
+  width: 100%; max-width: 460px;
+  background: var(--bg-sheet); border-radius: 14px;
+  box-shadow: var(--shadow-modal); overflow: hidden;
+}
+.modal-head {
+  padding: 14px 18px 12px; border-bottom: 1px solid var(--sep);
+  display: flex; align-items: center; justify-content: space-between;
+}
+.modal-title { font-size: 14.5px; font-weight: 700; }
+.modal-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 13px; }
+.modal-foot {
+  padding: 11px 18px; border-top: 1px solid var(--sep);
+  background: var(--bg-card-subtle);
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px;
+}
+.field-label { font-size: 11.5px; font-weight: 600; color: var(--text-secondary); margin-bottom: 5px; display: block; }
+.export-preview {
+  background: var(--bg-inset); border: 1px solid var(--card-border);
+  border-radius: 8px; padding: 9px 10px;
+  font: 10.5px/1.5 var(--font-mono); color: var(--text-secondary);
+  max-height: 118px; overflow: auto; white-space: pre; margin: 0;
+}
+.bullet-list {
+  margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px;
+  font-size: 12px; color: var(--text-secondary); line-height: 1.5;
+}
+.toast {
+  position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%) translateY(10px);
+  z-index: 60; background: #18181b; color: #fafafa;
+  padding: 8px 14px; border-radius: 9px; font-size: 12px; font-weight: 500;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, .28);
+  opacity: 0; pointer-events: none; transition: .18s ease;
+}
+.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+/* Back button (shown only in single-column Detail view) */
+.insp-back-btn {
+  display: none; align-items: center; gap: 5px;
+  border: 0; background: transparent; color: var(--accent-600);
+  font-size: 12.5px; font-weight: 600; padding: 2px 0 4px; width: fit-content;
+}
+.insp-back-btn:hover { text-decoration: underline; }
+
+/* ---------------- 4-Tier Responsive System (Aligned with Desktop Shell) ----------------
+   1. tier-wide    (>= 1080px): Docked Rail + Docked Collapsible Sidebar + Master-Detail Split
+   2. tier-overlay (760..1079px): Docked Rail + Overlay Sidebar Drawer + Master-Detail Split
+   3. tier-single  (540..759px): Docked Rail + Overlay Sidebar Drawer + Single-Column List <-> Detail
+   4. tier-ultra   (< 540px):   Combined Overlay Drawer (Rail + Sidebar) + Single-Column List <-> Detail
+*/
+
+/* Tier 2: Overlay (760px - 1079px) */
+.app-window.tier-overlay .sidebar,
+.app-window.tier-single .sidebar {
+  position: absolute; top: 0; bottom: 0; left: 56px; z-index: 32;
+  width: 214px; padding: 12px 9px 10px;
+  box-shadow: 10px 0 32px rgba(0, 0, 0, .18);
+  transform: translateX(-110%); opacity: 0; pointer-events: none;
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), opacity .16s ease;
+}
+.app-window.tier-overlay.drawer-open .sidebar,
+.app-window.tier-single.drawer-open .sidebar {
+  transform: translateX(0); opacity: 1; pointer-events: auto;
+}
+.app-window.tier-overlay .trace-list-pane { width: 310px; }
+.app-window.tier-overlay .pipeline-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app-window.tier-overlay .ws-meta-pill { display: none; }
+.app-window.tier-overlay .insp-head { padding: 13px 16px 12px; }
+.app-window.tier-overlay .insp-body { padding: 14px 16px 24px; }
+
+/* Tier 3: Single-Column (540px - 759px) */
+.app-window.tier-single .ws-meta-pill,
+.app-window.tier-ultra .ws-meta-pill { display: none; }
+.app-window.tier-single .trace-list-pane,
+.app-window.tier-ultra .trace-list-pane {
+  width: 100%; border-right: 0;
+}
+.app-window.tier-single .inspector,
+.app-window.tier-ultra .inspector {
+  display: none; width: 100%;
+}
+.app-window.tier-single.detail-open .trace-list-pane,
+.app-window.tier-ultra.detail-open .trace-list-pane { display: none; }
+.app-window.tier-single.detail-open .inspector,
+.app-window.tier-ultra.detail-open .inspector { display: flex; }
+.app-window.tier-single.detail-open .insp-back-btn,
+.app-window.tier-ultra.detail-open .insp-back-btn { display: inline-flex; }
+.app-window.tier-single .pipeline-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.app-window.tier-single .insp-head,
+.app-window.tier-ultra .insp-head { padding: 12px 14px; }
+.app-window.tier-single .insp-body,
+.app-window.tier-ultra .insp-body { padding: 12px 14px 22px; }
+.app-window.tier-single .filter-count,
+.app-window.tier-ultra .filter-count { display: none; }
+
+/* Tier 4: Ultra-Narrow (< 540px) — Combined Rail + Sidebar Drawer */
+.app-window.tier-ultra .rail {
+  position: absolute; top: 0; bottom: 0; left: 0; z-index: 33;
+  transform: translateX(-110%); opacity: 0; pointer-events: none;
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), opacity .16s ease;
+}
+.app-window.tier-ultra .sidebar {
+  position: absolute; top: 0; bottom: 0; left: 56px; z-index: 32;
+  width: 204px; padding: 12px 9px 10px;
+  box-shadow: 10px 0 32px rgba(0, 0, 0, .22);
+  transform: translateX(-140%); opacity: 0; pointer-events: none;
+  transition: transform .2s cubic-bezier(.2,.8,.2,1), opacity .16s ease;
+}
+.app-window.tier-ultra.drawer-open .rail,
+.app-window.tier-ultra.drawer-open .sidebar {
+  transform: translateX(0); opacity: 1; pointer-events: auto;
+}
+.app-window.tier-ultra .pipeline-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-window.tier-ultra .kv-grid,
+.app-window.tier-ultra .action-evidence { grid-template-columns: 1fr; }
+.app-window.tier-ultra .insp-head-top { flex-direction: column; gap: 9px; }
+.app-window.tier-ultra .ws-header { padding: 0 10px; }
+.app-window.tier-ultra .ws-title { font-size: 13.5px; }
+.app-window.tier-ultra #retentionBtnLabel { display: none; }
+.app-window.tier-ultra .filter-bar { padding: 8px 10px; gap: 6px; }
+.app-window.tier-ultra .search-wrap { min-width: 100%; max-width: none; }
+.app-window.tier-ultra .select-pill { flex: 1; min-width: 0; }
+.app-window.tier-ultra .gap-banner { flex-direction: column; align-items: flex-start; gap: 6px; padding: 8px 12px; }
+</style>
+</head>
+<body>
+
+<!-- ==================== Top Prototype Control Bar ==================== -->
+<div class="proto-bar">
+  <div class="proto-left">
+    <div class="proto-title">
+      <span>UniClipboard · 本地审计日志</span>
+      <span class="proto-badge">0047 · BoardUI v2</span>
+    </div>
+    <div class="seg" id="scenarioSeg">
+      <button class="active" data-scenario="all">完整示例</button>
+      <button data-scenario="anomalies">拦截与异常</button>
+      <button data-scenario="gap">采集缺口</button>
+      <button data-scenario="empty">空状态</button>
+    </div>
+    <div class="seg" id="sizeSeg" title="切换窗口宽度预览 4 档响应式交互">
+      <button class="active" data-width="auto">自适应</button>
+      <button data-width="1280">宽 1280</button>
+      <button data-width="920">中 920</button>
+      <button data-width="660">窄 660</button>
+      <button data-width="430">超窄 430</button>
+    </div>
+    <span class="proto-badge" id="tierBadge" style="font-family:var(--font-mono);">Wide</span>
+  </div>
+  <div class="proto-right">
+    <button class="proto-btn" id="btnSimCopy">
+      <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+      模拟新事件
+    </button>
+    <button class="proto-btn" id="btnResetDemo" title="恢复初始示例数据">重置示例</button>
+    <div class="seg" id="themeSeg">
+      <button class="active" data-theme="light">浅色</button>
+      <button data-theme="dark">深色</button>
+    </div>
+  </div>
+</div>
+
+<!-- ==================== Desktop Window Stage ==================== -->
+<div class="stage">
+  <div class="app-window tier-wide" id="appWindow">
+    <div class="drawer-scrim" id="drawerScrim" onclick="closeDrawer()"></div>
+
+    <!-- Far-Left Activity Rail -->
+    <aside class="rail" aria-label="主导航">
+      <div class="traffic-lights"><span class="tl r"></span><span class="tl y"></span><span class="tl g"></span></div>
+      <div class="rail-group">
+        <button class="rail-btn" title="剪贴板历史" onclick="showToast('当前原型聚焦「审计日志」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M9 12h6M9 16h4"/></svg>
+        </button>
+        <button class="rail-btn" title="设备与渠道" onclick="showToast('当前原型聚焦「审计日志」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M6 18h6M18 8h2a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-4a2 2 0 0 1-2-2v-2"/></svg>
+        </button>
+        <button class="rail-btn" title="插件与扩展" onclick="showToast('当前原型聚焦「审计日志」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+        </button>
+        <button class="rail-btn active" title="审计日志">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="M9 12l2 2 4-4"/></svg>
+          <span class="dot err" id="railDot"></span>
+        </button>
+      </div>
+      <div class="rail-spacer"></div>
+      <div class="rail-group">
+        <button class="rail-btn" title="设置" onclick="openRetentionModal()">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Collapsible Context Sidebar -->
+    <aside class="sidebar" id="sidebar"></aside>
+
+    <!-- Main Workspace -->
+    <main class="workspace">
+      <header class="ws-header">
+        <div class="ws-head-left">
+          <button class="icon-btn" id="btnToggleSidebar" title="折叠/展开侧栏" onclick="toggleSidebar()">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+          </button>
+          <h1 class="ws-title" id="wsTitle">复制生命周期追踪</h1>
+          <span class="ws-meta-pill" id="wsMetaPill">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="var(--ok-dot)" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            仅存本机 · 零明文
+          </span>
+        </div>
+        <div class="ws-actions">
+          <button class="btn subtle" onclick="openRetentionModal()">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/></svg>
+            <span id="retentionBtnLabel">保留 30 天</span>
+          </button>
+          <button class="btn" onclick="openExportModal('filtered')">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            导出
+          </button>
+        </div>
+      </header>
+
+      <!-- Filter Bar -->
+      <section class="filter-bar">
+        <div class="search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="search-input" id="searchInput" type="text" placeholder="搜索 Trace ID、历史 ID、来源应用、原因码…">
+          <span class="search-kbd" id="searchKbd">/</span>
+          <button class="search-clear" id="searchClear" aria-label="清除搜索">×</button>
+        </div>
+        <select class="select-pill" id="deviceSelect" aria-label="按涉及设备筛选">
+          <option value="all">全部设备与渠道</option>
+          <option value="iPhone 16 Pro">iPhone 16 Pro</option>
+          <option value="Windows 台式机">Windows 台式机</option>
+          <option value="iPad Pro M4">iPad Pro M4</option>
+          <option value="微信输入法">外部渠道 · 微信输入法</option>
+          <option value="仅本机">仅本机记录</option>
+        </select>
+        <select class="select-pill" id="timeSelect" aria-label="按时间范围筛选">
+          <option value="24h">最近 24 小时</option>
+          <option value="7d" selected>最近 7 天</option>
+          <option value="30d">最近 30 天</option>
+        </select>
+        <button class="btn subtle" id="btnReset" style="display:none; padding:4px 8px; font-size:11.5px;" onclick="resetFilters()">重置筛选</button>
+        <span class="filter-spacer"></span>
+        <span class="filter-count" id="filterCount"></span>
+      </section>
+
+      <!-- Collection Gap Warning Banner (independent of match count per 0047 §4) -->
+      <div class="gap-banner" id="auditGap" role="status" hidden>
+        <div class="gap-left">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <span><strong>存在审计采集缺口：</strong>昨日 16:04–16:06 期间服务异常退出或写入队列满载，部分在途事件未落盘，相关步骤已标记为「未知」。</span>
+        </div>
+        <button class="btn subtle" style="font-size:11px; padding:3px 8px; color:var(--warn-fg);" onclick="jumpToTrace('trc_89132')">定位受影响追踪</button>
+      </div>
+
+      <!-- Master-Detail Split -->
+      <div class="content-split">
+        <div class="trace-list-pane" id="traceListPane" role="listbox" aria-label="审计追踪列表"></div>
+        <section class="inspector" id="inspectorPane" aria-label="生命周期详情"></section>
+      </div>
+    </main>
+
+    <!-- ==================== Export Modal (JSONL & CSV) ==================== -->
+    <div class="modal-scrim" id="exportModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="exportModalTitle">
+        <div class="modal-head">
+          <div class="modal-title" id="exportModalTitle">导出本地审计记录</div>
+          <button class="icon-btn" onclick="closeModal('exportModal')">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="info-callout">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-top:2px"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            <span>仅导出白名单结构化字段（Trace ID、阶段状态、原因码、已确认回执）。不含剪贴板正文、文件路径、设备地址或外部链接。</span>
+          </div>
+          <div>
+            <span class="field-label">导出格式</span>
+            <div class="seg" id="exportFormatSeg" style="width:100%">
+              <button class="active" data-fmt="jsonl" style="flex:1">JSONL（每行一条结构化记录）</button>
+              <button data-fmt="csv" style="flex:1">CSV（表格摘要）</button>
+            </div>
+          </div>
+          <div>
+            <label class="field-label" for="exportScope">导出范围</label>
+            <select class="select-pill" style="width:100%" id="exportScope" onchange="updateExportPreview()">
+              <option value="current">仅当前选中的追踪</option>
+              <option value="filtered">当前筛选列表中的全部记录</option>
+            </select>
+          </div>
+          <div>
+            <span class="field-label">输出预览（白名单字段）</span>
+            <pre class="export-preview" id="exportPreview"></pre>
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" onclick="closeModal('exportModal')">取消</button>
+          <button class="btn primary" id="btnConfirmExport" onclick="confirmExport()">下载 JSONL</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== Retention & Storage Modal ==================== -->
+    <div class="modal-scrim" id="retentionModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="retentionModalTitle">
+        <div class="modal-head">
+          <div class="modal-title" id="retentionModalTitle">本地审计保留与存储</div>
+          <button class="icon-btn" onclick="closeModal('retentionModal')">✕</button>
+        </div>
+        <div class="modal-body">
+          <div>
+            <span class="field-label">保留周期（独立于剪贴板历史与收藏）</span>
+            <div class="seg" id="retentionSeg" style="width:100%">
+              <button data-days="7" style="flex:1">7 天</button>
+              <button class="active" data-days="30" style="flex:1">30 天（默认）</button>
+              <button data-days="90" style="flex:1">90 天</button>
+            </div>
+          </div>
+          <div style="padding:11px 12px; border-radius:9px; background:var(--bg-card-subtle); border:1px solid var(--sep); display:flex; flex-direction:column; gap:7px;">
+            <div class="storage-top">
+              <strong>分段 SQLite 存储占用</strong>
+              <span id="modalStorageVal">18.4 MB / 512 MB</span>
+            </div>
+            <div class="storage-bar"><div class="storage-fill" id="modalStorageFill" style="width:3.6%"></div></div>
+            <div class="storage-meta">
+              <span>按 UTC 天分段轮转 · 整段回收空间</span>
+              <span>写入队列 0 / 1,024</span>
+            </div>
+          </div>
+          <div style="font-size:11.5px; color:var(--text-secondary); line-height:1.5;">
+            审计记录仅保存在本机 Profile 目录，不会进入同步、OTLP 遥测、PostHog 错误追踪或诊断包。
+          </div>
+        </div>
+        <div class="modal-foot" style="justify-content:space-between;">
+          <button class="btn danger" onclick="closeModal('retentionModal'); openClearModal();">清空本机审计…</button>
+          <button class="btn primary" onclick="closeModal('retentionModal')">完成</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== Clear Local Audit Modal (0047 §5) ==================== -->
+    <div class="modal-scrim" id="clearModal">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="clearModalTitle">
+        <div class="modal-head">
+          <div class="modal-title" id="clearModalTitle">清空本机审计记录？</div>
+          <button class="icon-btn" onclick="closeModal('clearModal')">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="warn-callout">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-top:2px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+            <span>此操作不可撤销。将立即退役当前审计代次并删除所有本地分段文件。</span>
+          </div>
+          <ul class="bullet-list">
+            <li>清空成功后，将在新代次自动写入一条 <code>audit.cleared</code> 清空回执。</li>
+            <li>清空前已在途的异步结果不会恢复已被清空的旧追踪记录。</li>
+            <li>本操作不会删除剪贴板历史，也不影响此前已导出的文件或对端设备记录。</li>
+          </ul>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" onclick="closeModal('clearModal')">取消</button>
+          <button class="btn danger-solid" onclick="confirmClearAudit()">确认清空</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="toast" id="toast"></div>
+  </div>
+</div>
+
+<script>
+// ==================== Curated Synthetic Dataset (0047 Phase 1 + Phase 2) ====================
+const STAGE_LABELS = ["捕获/接收", "处理", "落库", "同步", "使用", "终结"];
+
+function createBaseTraces() {
+  return [
+    {
+      id: "trc_89214",
+      kind: "copy",
+      day: "今天",
+      time: "11:09:48",
+      ageHours: 0.2,
+      tint: "blue",
+      icon: "image",
+      title: "CleanShot X 复制截图 · PNG 1.82 MB",
+      subtitle: "iPhone 接收确认 · Windows 中转已存储 · 衍生 Action #89215",
+      origin: "local_system",
+      sourceApp: "CleanShot X",
+      contentMeta: "image/png · 1.82 MB",
+      historyId: "hist_89214",
+      historyAvailable: true,
+      devices: ["iPhone 16 Pro", "Windows 台式机", "微信输入法"],
+      flags: { synced: true, blocked: false, anomaly: false, hasAction: true },
+      badge: { text: "1 接收确认 · 1 中转待确认", tone: "ok" },
+      stageStates: ["ok", "ok", "ok", "pending", "ok", "active"],
+      stageSub: ["2 ms", "3 步放行", "#89214", "1 确认 / 1 中转", "1 次 Action", "历史可用"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 本机捕获", status: "ok", dur: "2 ms",
+          summary: "CleanShot X · image/png (1.82 MB)",
+          kv: {
+            "入口类型": "ObserveClipboard (local_system)",
+            "来源应用": "CleanShot X (cc.ffitch.shottr-compat)",
+            "内容类型与大小": "image/png · 1.82 MB",
+            "OS 敏感标记": "无（允许进入流水线）"
+          }
+        },
+        {
+          key: "processing", label: "② Processing · 流水线处理", status: "ok", dur: "6 ms",
+          summary: "guard 放行 → annotate 标注分类与缩略图元数据",
+          steps: [
+            { phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "未命中敏感规则或忽略应用 · persist=true, sync=true" },
+            { phase: "annotate", name: "builtin.classify", status: "ok", dur: "3 ms", desc: "补充分类元数据（未改动正文）" },
+            { phase: "annotate", name: "builtin.preview (异步)", status: "ok", dur: "14 ms", desc: "生成分辨率与缩略图元数据" }
+          ]
+        },
+        {
+          key: "commit", label: "③ Commit · 本地落库", status: "ok", dur: "5 ms",
+          summary: "新内容已写入本地历史 #89214",
+          kv: {
+            "历史弱引用": "hist_89214 (当前仍可用)",
+            "去重判定": "新条目 · 写入 SQLite + 本地 Blob"
+          }
+        },
+        {
+          key: "sync", label: "④ Sync · 多端分发", status: "pending", dur: "1.42 s",
+          summary: "1 次发送尝试 · 1 个接收确认，1 个中转已存储，1 个策略跳过",
+          attempts: [
+            {
+              id: "attempt_89214_1",
+              opId: "op_91a4f2",
+              label: "首次自动分发",
+              targets: [
+                {
+                  name: "iPhone 16 Pro",
+                  backend: "builtin.tailcat",
+                  status: "ok",
+                  statusLabel: "对端确认接收",
+                  receipt: "remote_received",
+                  routes: [
+                    { kind: "P2P", tone: "ok", text: "直连完成 · 18 ms · remote_received" },
+                    { kind: "Relay", tone: "relay", text: "对冲已上传 · 210 ms（已保留中转证据）" }
+                  ]
+                },
+                {
+                  name: "Windows 台式机",
+                  backend: "builtin.tailcat",
+                  status: "relay",
+                  statusLabel: "中转已存储",
+                  receipt: "relay_stored",
+                  routes: [
+                    { kind: "P2P", tone: "warn", text: "探测超时 · 350 ms" },
+                    { kind: "Relay", tone: "relay", text: "E2EE 直传已存储 · 1.42 s · 等待对端拉取" }
+                  ]
+                },
+                {
+                  name: "微信输入法",
+                  backend: "external:wetype",
+                  status: "blocked",
+                  statusLabel: "策略跳过",
+                  receipt: "policy_filtered",
+                  routes: [
+                    { kind: "Policy", tone: "warn", text: "policy_filtered · 该外部渠道未开启图片自动投递" }
+                  ]
+                }
+              ]
+            }
+          ],
+          evidenceNote: "证据边界：remote_received 仅证明对端 Engine 已确认接收，不证明对端已写入系统剪贴板或粘贴；relay_stored 表示密文已存中转，对端接收尚未确认。"
+        },
+        {
+          key: "use", label: "⑤ Use · 消费与衍生 Action", status: "ok", dur: "1 次",
+          summary: "触发 unic.wenshushu 生成临时分享并产生子追踪 #89215",
+          actionEvidence: {
+            plugin: "unic.wenshushu",
+            invoked: "11:10:11 已调用（内容交付前记录）",
+            localResult: "本机成功 · 生成 #89215",
+            externalEffect: "已确认上传（outcome=share_created，已省略 URL）"
+          },
+          childTraceId: "trc_89215"
+        },
+        {
+          key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中",
+          summary: "关联历史仍可查询 · 审计按 30 天独立保留",
+          kv: {
+            "历史状态": "可用（支持从历史重发）",
+            "审计保留策略": "默认 30 天（与历史收藏无关）"
+          }
+        }
+      ]
+    },
+    {
+      id: "trc_89215",
+      kind: "copy",
+      day: "今天",
+      time: "11:10:12",
+      ageHours: 0.18,
+      tint: "purple",
+      icon: "plugin",
+      title: "衍生 Action · unic.wenshushu 返回文本",
+      subtitle: "由 #89214 衍生 · 本机剪贴板已确认写入 · iPhone 接收确认",
+      origin: "action",
+      sourceApp: "unic.wenshushu",
+      contentMeta: "text/plain · 48 B",
+      historyId: "hist_89215",
+      historyAvailable: true,
+      devices: ["iPhone 16 Pro"],
+      flags: { synced: true, blocked: false, anomaly: false, hasAction: true },
+      badge: { text: "Action 结果 · 已接收", tone: "purple" },
+      stageStates: ["ok", "ok", "ok", "ok", "ok", "active"],
+      stageSub: ["1.24 s", "放行", "#89215", "1 确认", "已写剪贴板", "历史可用"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · Action 结果入口", status: "ok", dur: "1.24 s",
+          summary: "RunAction (origin=action) · 插件 unic.wenshushu",
+          parentTraceId: "trc_89214",
+          kv: {
+            "父追踪": "trc_89214 (hist_89214)",
+            "插件 ID": "unic.wenshushu (v0.4.2)",
+            "内容类型与大小": "text/plain · 48 B（已省略正文与 URL）"
+          }
+        },
+        {
+          key: "processing", label: "② Processing · 流水线处理", status: "ok", dur: "4 ms",
+          summary: "guard 放行 → builtin.preview 异步解析链接卡片",
+          steps: [
+            { phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "放行 · persist=true, sync=true" },
+            { phase: "annotate", name: "builtin.preview (异步)", status: "ok", dur: "180 ms", desc: "生成 Smart Preview 元数据" }
+          ]
+        },
+        {
+          key: "commit", label: "③ Commit · 本地落库", status: "ok", dur: "3 ms",
+          summary: "写入历史 #89215 (origin=action)",
+          kv: { "历史弱引用": "hist_89215", "来源标记": "action:unic.wenshushu" }
+        },
+        {
+          key: "sync", label: "④ Sync · 多端分发", status: "ok", dur: "12 ms",
+          summary: "iPhone 16 Pro 已确认接收",
+          attempts: [
+            {
+              id: "attempt_89215_1",
+              opId: "op_91a501",
+              label: "自动分发",
+              targets: [
+                {
+                  name: "iPhone 16 Pro",
+                  backend: "builtin.tailcat",
+                  status: "ok",
+                  statusLabel: "对端确认接收",
+                  receipt: "remote_received",
+                  routes: [{ kind: "P2P", tone: "ok", text: "直连完成 · 12 ms · remote_received" }]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          key: "use", label: "⑤ Use · 本机剪贴板应用", status: "ok", dur: "1 ms",
+          summary: "宿主通过 ReportApplyResult 确认写入本机系统剪贴板",
+          kv: {
+            "申请票据": "BeginApplyHistory 已签发",
+            "宿主回执": "ReportApplyResult · applied（已确认写入本机剪贴板）"
+          }
+        },
+        {
+          key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中",
+          summary: "关联历史仍可查询",
+          kv: { "当前状态": "活跃" }
+        }
+      ]
+    },
+    {
+      id: "trc_block_01",
+      kind: "copy",
+      day: "今天",
+      time: "11:14:22",
+      ageHours: 0.1,
+      tint: "orange",
+      icon: "shield",
+      title: "1Password 捕获前拦截 · concealed_type",
+      subtitle: "宿主检测到系统敏感标记，在读取剪贴板正文前终止",
+      origin: "local_system",
+      sourceApp: "1Password",
+      contentMeta: "未读取内容",
+      historyId: null,
+      historyAvailable: false,
+      devices: ["仅本机"],
+      flags: { synced: false, blocked: true, anomaly: false, hasAction: false },
+      badge: { text: "捕获前拦截", tone: "blocked" },
+      stageStates: ["blocked", "skip", "skip", "skip", "skip", "blocked"],
+      stageSub: ["已拦截", "未进入", "未落库", "未同步", "无记录", "安全终止"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 捕获前阻断", status: "blocked", dur: "<1 ms",
+          summary: "宿主在读取正文前拦截（无内容类型与大小）",
+          kv: {
+            "来源应用": "1Password (com.1password.1password)",
+            "OS 固定标记": "org.nspasteboard.ConcealedType",
+            "固定原因码": "concealed_type",
+            "采集边界": "未读取剪贴板正文，未进入 Engine 流水线"
+          }
+        },
+        { key: "processing", label: "② Processing · 未进入", status: "skip", dur: "—", summary: "所有 Go/Lua 插件均未接触该事件" },
+        { key: "commit", label: "③ Commit · 未落库", status: "skip", dur: "—", summary: "未产生本地历史条目" },
+        { key: "sync", label: "④ Sync · 未发起同步", status: "skip", dur: "—", summary: "在同步前已阻断" },
+        { key: "use", label: "⑤ Use · 无记录", status: "skip", dur: "—", summary: "无本机应用或 Action 记录" },
+        {
+          key: "end", label: "⑥ End · 策略终止", status: "blocked", dur: "已结束",
+          summary: "仅保留此条无正文审计回执",
+          kv: { "终结原因": "capture_blocked (concealed_type)" }
+        }
+      ]
+    },
+    {
+      id: "trc_89195",
+      kind: "copy",
+      day: "今天",
+      time: "09:47:11",
+      ageHours: 1.6,
+      tint: "orange",
+      icon: "key",
+      title: "Terminal 命中敏感规则 · api_token",
+      subtitle: "guard 阶段阻断同步（sync=false），仅保留在本地历史 #89195",
+      origin: "local_system",
+      sourceApp: "Terminal",
+      contentMeta: "text/plain · 56 B",
+      historyId: "hist_89195",
+      historyAvailable: true,
+      devices: ["仅本机"],
+      flags: { synced: false, blocked: true, anomaly: false, hasAction: false },
+      badge: { text: "阻断同步 · 仅本机", tone: "blocked" },
+      stageStates: ["ok", "blocked", "ok", "blocked", "skip", "active"],
+      stageSub: ["1 ms", "api_token", "#89195", "未发起", "无记录", "仅本机"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 本机捕获", status: "ok", dur: "1 ms",
+          summary: "Terminal · text/plain (56 B)",
+          kv: { "来源应用": "Terminal (com.apple.Terminal)", "内容类型与大小": "text/plain · 56 B" }
+        },
+        {
+          key: "processing", label: "② Processing · guard 策略干预", status: "blocked", dur: "2 ms",
+          summary: "builtin.security 命中 api_token，强制 sync=false",
+          steps: [
+            { phase: "guard", name: "builtin.security", status: "blocked", dur: "2 ms", desc: "原因码 api_token · 提交策略变更 sync=false（允许本地落库）" }
+          ]
+        },
+        {
+          key: "commit", label: "③ Commit · 仅本地落库", status: "ok", dur: "3 ms",
+          summary: "已写入本地历史 #89195",
+          kv: { "历史弱引用": "hist_89195", "同步策略": "sync=false" }
+        },
+        {
+          key: "sync", label: "④ Sync · 本次未发起同步", status: "blocked", dur: "0 ms",
+          summary: "Engine 策略在分发前禁止同步，未接触任何传输后端或中转",
+          kv: { "处置结果": "sync_not_started (policy: api_token)" }
+        },
+        { key: "use", label: "⑤ Use · 无记录", status: "skip", dur: "—", summary: "暂未通过快捷面板或 Action 消费" },
+        {
+          key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中",
+          summary: "历史仍在本机可用",
+          kv: { "当前状态": "活跃（仅本机）" }
+        }
+      ]
+    },
+    {
+      id: "trc_89132",
+      kind: "copy",
+      day: "昨天",
+      time: "16:04:51",
+      ageHours: 19.5,
+      tint: "red",
+      icon: "warn",
+      title: "Arc 复制文本 · Lua 超时且部分结果未知",
+      subtitle: "首次发送期间服务退出，Windows 结果未知；已记录第 2 次手动重试",
+      incomplete: true,
+      incompleteReason: "服务在 attempt_89132_1 发送途中重启，Windows 台式机未记录终态结果（标记为「未知」）。下方单独记录了新的手动重试 attempt_89132_2。",
+      origin: "local_system",
+      sourceApp: "Arc",
+      contentMeta: "text/plain · 146 B",
+      historyId: "hist_89132",
+      historyAvailable: true,
+      devices: ["iPhone 16 Pro", "Windows 台式机"],
+      flags: { synced: true, blocked: false, anomaly: true, hasAction: false },
+      badge: { text: "记录不完整 · 1 未知", tone: "failed" },
+      stageStates: ["ok", "failed", "ok", "unknown", "skip", "active"],
+      stageSub: ["1 ms", "Lua 超时", "#89132", "2 次尝试", "无记录", "历史可用"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 本机捕获", status: "ok", dur: "1 ms",
+          summary: "Arc · text/plain (146 B)",
+          kv: { "来源应用": "Arc (company.thebrowser.Browser)", "内容类型与大小": "text/plain · 146 B" }
+        },
+        {
+          key: "processing", label: "② Processing · 插件超时已降级", status: "failed", dur: "204 ms",
+          summary: "lua.strip-utm 触发 200ms 预算熔断（on_error=continue）",
+          steps: [
+            { phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "放行" },
+            { phase: "annotate", name: "lua.strip-utm", status: "failed", dur: "200 ms", desc: "ERR_LUA_BUDGET · 丢弃插件变更并继续主流程" }
+          ]
+        },
+        {
+          key: "commit", label: "③ Commit · 本地落库", status: "ok", dur: "3 ms",
+          summary: "已写入本地历史 #89132（发送异常不回滚历史）",
+          kv: { "历史弱引用": "hist_89132" }
+        },
+        {
+          key: "sync", label: "④ Sync · 2 次发送尝试（含未知结果）", status: "unknown", dur: "2 次尝试",
+          summary: "首次尝试在途中断；手动重试已由本机写出，等待对端回执",
+          attempts: [
+            {
+              id: "attempt_89132_1",
+              opId: "op_88c102",
+              label: "首次自动分发",
+              targets: [
+                {
+                  name: "iPhone 16 Pro",
+                  backend: "builtin.tailcat",
+                  status: "ok",
+                  statusLabel: "对端确认接收",
+                  receipt: "remote_received",
+                  routes: [{ kind: "P2P", tone: "ok", text: "直连完成 · 21 ms · remote_received" }]
+                },
+                {
+                  name: "Windows 台式机",
+                  backend: "builtin.tailcat",
+                  status: "unknown",
+                  statusLabel: "结果未知",
+                  receipt: "unknown",
+                  routes: [{ kind: "P2P", tone: "warn", text: "在途期间服务退出 · 无终态证据" }]
+                }
+              ]
+            },
+            {
+              id: "attempt_89132_2",
+              opId: "op_88c219",
+              label: "手动重试（新 Request ID · 复用 #89132）",
+              targets: [
+                {
+                  name: "Windows 台式机",
+                  backend: "builtin.tailcat",
+                  status: "pending",
+                  statusLabel: "本机已发 · 待确认",
+                  receipt: "local_written",
+                  routes: [{ kind: "P2P", tone: "warn", text: "local_written · 22 ms · 对端接收回执待确认" }]
+                }
+              ]
+            }
+          ],
+          evidenceNote: "重试（新 Request ID）与同 Request ID 的幂等重放分别记录；local_written 仅表示本机已写出，尚未收到对端确认。"
+        },
+        { key: "use", label: "⑤ Use · 无记录", status: "skip", dur: "—", summary: "暂未消费" },
+        { key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中", summary: "关联历史仍可查询，可继续发起重发" }
+      ]
+    },
+    {
+      id: "trc_89088",
+      kind: "copy",
+      day: "昨天",
+      time: "14:22:05",
+      ageHours: 21.2,
+      tint: "purple",
+      icon: "plugin",
+      title: "Finder 复制文件 · Action 本机取消（外部效果未知）",
+      subtitle: "用户中途取消 unic.wenshushu，外部服务商是否完成上传无法确认",
+      incomplete: false,
+      origin: "local_system",
+      sourceApp: "Finder",
+      contentMeta: "file · 12.4 MB",
+      historyId: "hist_89088",
+      historyAvailable: true,
+      devices: ["仅本机"],
+      flags: { synced: false, blocked: false, anomaly: true, hasAction: true },
+      badge: { text: "外部效果未知", tone: "unknown" },
+      stageStates: ["ok", "ok", "ok", "blocked", "unknown", "active"],
+      stageSub: ["3 ms", "放行", "#89088", "超阈值跳过", "已取消/未知", "历史可用"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 本机捕获", status: "ok", dur: "3 ms",
+          summary: "Finder · 文件条目 (12.4 MB，已省略文件名与路径)",
+          kv: { "来源应用": "Finder", "内容类型与大小": "file · 12.4 MB" }
+        },
+        {
+          key: "processing", label: "② Processing · 放行", status: "ok", dur: "1 ms",
+          summary: "builtin.security 放行",
+          steps: [{ phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "放行" }]
+        },
+        {
+          key: "commit", label: "③ Commit · 本地落库", status: "ok", dur: "4 ms",
+          summary: "已写入本地历史 #89088",
+          kv: { "历史弱引用": "hist_89088" }
+        },
+        {
+          key: "sync", label: "④ Sync · 超过自动文件阈值", status: "blocked", dur: "0 ms",
+          summary: "文件大小超过当前后端自动同步阈值，未自动外发",
+          kv: { "处置结果": "sync_not_started (auto_file_limit)" }
+        },
+        {
+          key: "use", label: "⑤ Use · Action 调用与外部效果", status: "unknown", dur: "已取消",
+          summary: "本机已取消 unic.wenshushu，但内容已交付插件，外部效果记为「未知」",
+          actionEvidence: {
+            plugin: "unic.wenshushu",
+            invoked: "14:22:18 已调用（内容已交付插件）",
+            localResult: "本机取消 · 未写入衍生历史",
+            externalEffect: "未知（external_effect=unknown · 取消前可能已发出网络请求）"
+          }
+        },
+        { key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中", summary: "关联历史仍可查询" }
+      ]
+    },
+    {
+      id: "trc_89110",
+      kind: "copy",
+      day: "昨天",
+      time: "11:05:33",
+      ageHours: 24.5,
+      tint: "gray",
+      icon: "trash",
+      title: "Safari 复制文本 · 关联历史已删除（弱引用保留）",
+      subtitle: "用户已从历史中删除 #89110，但本地审计证据完整保留，重发已禁用",
+      origin: "local_system",
+      sourceApp: "Safari",
+      contentMeta: "text/plain · 312 B",
+      historyId: "hist_89110",
+      historyAvailable: false,
+      devices: ["iPad Pro M4"],
+      flags: { synced: true, blocked: false, anomaly: false, hasAction: false },
+      badge: { text: "历史已移除", tone: "neutral" },
+      stageStates: ["ok", "ok", "ok", "ok", "skip", "ended"],
+      stageSub: ["1 ms", "放行", "已移除", "1 确认", "无记录", "已终结"],
+      stages: [
+        {
+          key: "capture", label: "① Capture · 本机捕获", status: "ok", dur: "1 ms",
+          summary: "Safari · text/plain (312 B)",
+          kv: { "来源应用": "Safari (com.apple.Safari)", "内容类型与大小": "text/plain · 312 B" }
+        },
+        {
+          key: "processing", label: "② Processing · 放行", status: "ok", dur: "1 ms",
+          summary: "builtin.security 放行",
+          steps: [{ phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "放行" }]
+        },
+        {
+          key: "commit", label: "③ Commit · 本地落库（弱引用失效）", status: "ok", dur: "2 ms",
+          summary: "曾写入 #89110（当前该历史条目已不可用）",
+          kv: { "历史弱引用": "hist_89110（不可用 · 已移除）" }
+        },
+        {
+          key: "sync", label: "④ Sync · 多端分发", status: "ok", dur: "16 ms",
+          summary: "iPad Pro M4 已确认接收",
+          attempts: [
+            {
+              id: "attempt_89110_1",
+              opId: "op_87e410",
+              label: "自动分发",
+              targets: [
+                {
+                  name: "iPad Pro M4",
+                  backend: "builtin.tailcat",
+                  status: "ok",
+                  statusLabel: "对端确认接收",
+                  receipt: "remote_received",
+                  routes: [{ kind: "P2P", tone: "ok", text: "直连完成 · 16 ms · remote_received" }]
+                }
+              ]
+            }
+          ]
+        },
+        { key: "use", label: "⑤ Use · 无记录", status: "skip", dur: "—", summary: "未记录本机应用或 Action" },
+        {
+          key: "end", label: "⑥ End · 历史已移除", status: "ended", dur: "昨天 18:40",
+          summary: "Engine 观测到用户手动删除历史 #89110；审计证据继续独立保留",
+          kv: {
+            "终结原因": "history_deleted (user_action)",
+            "恢复限制": "正文已不可用，已禁用「跳转历史」与「重新发送」"
+          }
+        }
+      ]
+    },
+    // ---- System & Trust Events ----
+    {
+      id: "sys_trust_01",
+      kind: "system",
+      day: "昨天",
+      time: "22:35:19",
+      ageHours: 13.0,
+      tint: "green",
+      icon: "trust",
+      title: "新设备配对完成 · iPad Pro M4",
+      subtitle: "完成完整公钥指纹核验并写入本地 devices 信任表",
+      origin: "system",
+      sourceApp: "设备与信任",
+      contentMeta: "trust.paired",
+      historyId: null,
+      historyAvailable: false,
+      devices: ["iPad Pro M4"],
+      flags: { synced: false, blocked: false, anomaly: false, hasAction: false },
+      badge: { text: "信任已建立", tone: "ok" },
+      stageStates: ["ok", "ok", "ok"],
+      stageSub: ["候选发现", "指纹确认", "已持久化"],
+      stages: [
+        { key: "discover", label: "① 候选发现", status: "ok", dur: "—", summary: "通过二维码发现候选设备（未记录配对票据）" },
+        { key: "verify", label: "② 指纹核验", status: "ok", dur: "—", summary: "用户在本机确认设备指纹一致" },
+        { key: "bind", label: "③ 持久化信任", status: "ok", dur: "42 ms", summary: "写入本地 devices 表并启用 builtin.tailcat 关联" }
+      ]
+    },
+    {
+      id: "sys_trust_02",
+      kind: "system",
+      day: "昨天",
+      time: "09:45:10",
+      ageHours: 25.5,
+      tint: "orange",
+      icon: "shield",
+      title: "撤销设备信任 · 旧款 MacBook Air",
+      subtitle: "已移除信任记录并触发全路径撤销屏障，中断 1 条活跃会话",
+      origin: "system",
+      sourceApp: "设备与信任",
+      contentMeta: "trust.revoked",
+      historyId: null,
+      historyAvailable: false,
+      devices: ["仅本机"],
+      flags: { synced: false, blocked: true, anomaly: false, hasAction: false },
+      badge: { text: "全路径已撤销", tone: "blocked" },
+      stageStates: ["ok", "blocked", "blocked"],
+      stageSub: ["发起撤销", "撤销屏障", "断开会话"],
+      stages: [
+        { key: "req", label: "① 用户确认撤销", status: "ok", dur: "—", summary: "在设备管理详情页确认移除旧款 MacBook Air" },
+        { key: "barrier", label: "② 写入撤销屏障", status: "blocked", dur: "4 ms", summary: "移除 devices 记录并同步撤销快照至所有传输后端" },
+        { key: "drop", label: "③ 中断活跃会话", status: "blocked", dur: "9 ms", summary: "强制关闭 1 条 tailcat 会话，后续重连将被拒绝" }
+      ]
+    },
+    {
+      id: "sys_audit_01",
+      kind: "system",
+      day: "3 天前",
+      time: "08:15:00",
+      ageHours: 72,
+      tint: "blue",
+      icon: "shield",
+      title: "本机审计记录已清空 · audit.cleared",
+      subtitle: "原子切换审计代次并提交清空回执",
+      origin: "system",
+      sourceApp: "本机审计",
+      contentMeta: "audit.cleared",
+      historyId: null,
+      historyAvailable: false,
+      devices: ["仅本机"],
+      flags: { synced: false, blocked: false, anomaly: false, hasAction: false },
+      badge: { text: "清空回执", tone: "info" },
+      stageStates: ["ok"],
+      stageSub: ["代次 #3"],
+      stages: [
+        {
+          key: "audit.cleared", label: "清空回执 · Generation #3", status: "ok", dur: "18 ms",
+          summary: "旧代次分段文件已退役并移除；此前启动的在途结果不会恢复旧记录。",
+          kv: { "审计代次": "generation = 3", "回执保留": "按正常审计保留周期保留" }
+        }
+      ]
+    }
+  ];
+}
+
+// ==================== App State ====================
+let state = {
+  tab: "copy",             // 'copy' | 'system'
+  impact: "all",           // 'all' | 'synced' | 'blocked' | 'anomaly' | 'action'
+  scenario: "all",         // 'all' | 'anomalies' | 'gap' | 'empty'
+  device: "all",
+  timeRange: "7d",
+  query: "",
+  selectedId: "trc_89214",
+  inspectorMode: "timeline", // 'timeline' | 'json'
+  sidebarCollapsed: false,
+  drawerOpen: false,
+  detailOpen: false,
+  tier: "wide",            // 'wide' | 'overlay' | 'single' | 'ultra'
+  retentionDays: 30,
+  storageMB: 18.4,
+  generation: 3,
+  exportFormat: "jsonl",
+  collapsedStages: {},
+  traces: createBaseTraces(),
+  simCount: 0
+};
+
+// ==================== Helpers ====================
+function tileIcon(type) {
+  switch (type) {
+    case "image": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg>`;
+    case "shield": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`;
+    case "key": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5 19 11"/></svg>`;
+    case "plugin": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>`;
+    case "phone": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="6" y="2" width="12" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>`;
+    case "trash": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/></svg>`;
+    case "trust": return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>`;
+    default: return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`;
+  }
+}
+
+function stageGlyph(status) {
+  if (status === "ok") return "✓";
+  if (status === "blocked") return "!";
+  if (status === "failed") return "×";
+  if (status === "unknown") return "?";
+  if (status === "active" || status === "pending") return "●";
+  if (status === "ended") return "—";
+  return "·";
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function scenarioTraces() {
+  if (state.scenario === "empty") return [];
+  if (state.scenario === "anomalies") {
+    return state.traces.filter(t => t.flags.blocked || t.flags.anomaly || t.incomplete);
+  }
+  return state.traces;
+}
+
+function filteredTraces() {
+  const base = scenarioTraces().filter(t => t.kind === state.tab);
+  const q = state.query.trim().toLowerCase();
+  const maxH = state.timeRange === "24h" ? 24 : state.timeRange === "7d" ? 168 : 720;
+
+  return base.filter(t => {
+    if (t.ageHours > maxH) return false;
+    if (state.tab === "copy") {
+      if (state.impact === "synced" && !t.flags.synced) return false;
+      if (state.impact === "blocked" && !t.flags.blocked) return false;
+      if (state.impact === "anomaly" && !(t.flags.anomaly || t.incomplete)) return false;
+      if (state.impact === "action" && !t.flags.hasAction) return false;
+    }
+    if (state.device !== "all" && !t.devices.includes(state.device)) return false;
+    if (q) {
+      const hay = [t.id, t.historyId || "", t.sourceApp, t.title, t.subtitle, ...t.devices].join(" ").toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+// ==================== Render ====================
+function renderSidebar() {
+  const all = scenarioTraces();
+  const copies = all.filter(t => t.kind === "copy");
+  const systems = all.filter(t => t.kind === "system");
+  const sb = document.getElementById("sidebar");
+  const pct = Math.min(100, (state.storageMB / 512) * 100).toFixed(1);
+
+  sb.classList.toggle("collapsed", state.sidebarCollapsed);
+  sb.innerHTML = `
+    <div class="sidebar-head"><span class="sidebar-title">审计日志</span></div>
+
+    <div class="sidebar-sec">视图</div>
+    <button class="nav-item ${state.tab === 'copy' ? 'active' : ''}" onclick="switchTab('copy')">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>
+      <span>复制生命周期</span>
+      <span class="nav-count">${copies.length}</span>
+    </button>
+    <button class="nav-item ${state.tab === 'system' ? 'active' : ''}" onclick="switchTab('system')">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+      <span>系统与信任</span>
+      <span class="nav-count">${systems.length}</span>
+    </button>
+
+    ${state.tab === "copy" ? `
+      <div class="sidebar-sec">按影响面筛选</div>
+      <button class="nav-item ${state.impact === 'all' ? 'active' : ''}" onclick="setImpact('all')">
+        <span class="nav-dot" style="background:var(--accent-500)"></span>
+        <span>全部追踪</span>
+        <span class="nav-count">${copies.length}</span>
+      </button>
+      <button class="nav-item ${state.impact === 'synced' ? 'active' : ''}" onclick="setImpact('synced')">
+        <span class="nav-dot" style="background:var(--ok-dot)"></span>
+        <span>有传输记录</span>
+        <span class="nav-count">${copies.filter(t => t.flags.synced).length}</span>
+      </button>
+      <button class="nav-item ${state.impact === 'blocked' ? 'active' : ''}" onclick="setImpact('blocked')">
+        <span class="nav-dot" style="background:var(--warn-dot)"></span>
+        <span>策略 / 安全拦截</span>
+        <span class="nav-count">${copies.filter(t => t.flags.blocked).length}</span>
+      </button>
+      <button class="nav-item ${state.impact === 'anomaly' ? 'active' : ''}" onclick="setImpact('anomaly')">
+        <span class="nav-dot" style="background:var(--danger)"></span>
+        <span>异常与未知结果</span>
+        <span class="nav-count">${copies.filter(t => t.flags.anomaly || t.incomplete).length}</span>
+      </button>
+      <button class="nav-item ${state.impact === 'action' ? 'active' : ''}" onclick="setImpact('action')">
+        <span class="nav-dot" style="background:var(--purple-dot)"></span>
+        <span>插件 Action</span>
+        <span class="nav-count">${copies.filter(t => t.flags.hasAction).length}</span>
+      </button>
+    ` : ""}
+
+    <div class="sidebar-footer">
+      <div class="storage-card" onclick="openRetentionModal()" title="管理本地审计保留周期与存储">
+        <div class="storage-top">
+          <strong>本机存储</strong>
+          <span>${state.storageMB.toFixed(1)} / 512 MB</span>
+        </div>
+        <div class="storage-bar"><div class="storage-fill" style="width:${pct}%"></div></div>
+        <div class="storage-meta">
+          <span>保留 ${state.retentionDays} 天</span>
+          <span>代次 #${state.generation}</span>
+        </div>
+      </div>
+      <div class="sidebar-actions">
+        <button class="btn subtle danger" onclick="openClearModal()">清空本地审计</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("wsTitle").textContent = state.tab === "copy" ? "复制生命周期追踪" : "系统与信任事件";
+  document.getElementById("retentionBtnLabel").textContent = `保留 ${state.retentionDays} 天`;
+  const hasFilter = state.impact !== "all" || state.device !== "all" || state.query.trim() !== "";
+  document.getElementById("btnReset").style.display = hasFilter ? "inline-flex" : "none";
+}
+
+function renderMicroBar(trace) {
+  const labels = trace.kind === "copy" ? STAGE_LABELS : trace.stageSub;
+  return `<div class="micro-bar" title="生命周期阶段进度">${trace.stageStates.map((st, idx) =>
+    `<span class="micro-seg ${st}" title="${labels[idx] || ''}: ${st}"></span>`
+  ).join("")}</div>`;
+}
+
+function renderList() {
+  const pane = document.getElementById("traceListPane");
+  const list = filteredTraces();
+  document.getElementById("filterCount").textContent = `共 ${list.length} 条`;
+
+  if (list.length === 0) {
+    pane.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-icon">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+        <div style="font-size:13.5px; font-weight:650;">暂无匹配的审计记录</div>
+        <div style="font-size:12px; color:var(--text-secondary); max-width:260px;">空列表仅表示当前筛选条件下没有匹配记录。</div>
+      </div>
+    `;
+    state.selectedId = null;
+    renderInspector();
+    return;
+  }
+
+  if (!list.some(t => t.id === state.selectedId)) {
+    state.selectedId = list[0].id;
+  }
+
+  const groups = [];
+  const gmap = new Map();
+  for (const t of list) {
+    if (!gmap.has(t.day)) {
+      const g = { day: t.day, items: [] };
+      gmap.set(t.day, g);
+      groups.push(g);
+    }
+    gmap.get(t.day).items.push(t);
+  }
+
+  pane.innerHTML = groups.map(g => `
+    <div class="day-head"><span>${g.day}</span><span>${g.items.length} 条</span></div>
+    ${g.items.map(t => `
+      <div class="trace-row ${t.id === state.selectedId ? 'selected' : ''} ${t._fresh ? 'fresh' : ''}"
+           role="option" aria-selected="${t.id === state.selectedId}"
+           onclick="selectTrace('${t.id}')">
+        <div class="origin-tile ${t.tint}">${tileIcon(t.icon)}</div>
+        <div class="trace-main">
+          <div class="trace-top">
+            <div class="trace-title">${t.title}</div>
+            <span class="trace-time">${t.time}</span>
+          </div>
+          <div class="trace-sub">${t.subtitle}</div>
+          <div class="trace-foot">
+            ${renderMicroBar(t)}
+            <span class="status-pill ${t.badge.tone}"><span class="s-dot"></span>${t.badge.text}</span>
+          </div>
+        </div>
+      </div>
+    `).join("")}
+  `).join("");
+
+  list.forEach(t => { delete t._fresh; });
+  renderInspector();
+}
+
+function renderInspector() {
+  const pane = document.getElementById("inspectorPane");
+  const t = filteredTraces().find(x => x.id === state.selectedId);
+  if (!t) {
+    pane.innerHTML = `
+      <div class="empty-state">
+        <div style="font-size:13px; color:var(--text-tertiary);">选择左侧追踪，查看本机可核验的生命周期证据。</div>
+      </div>
+    `;
+    return;
+  }
+
+  const canRecover = t.kind === "copy" && t.historyId && t.historyAvailable;
+  const recoveryTitle = !t.historyId
+    ? "该事件未写入本地历史"
+    : t.historyAvailable
+      ? `跳转到历史 ${t.historyId} 或重新发送`
+      : `历史条目 ${t.historyId} 已删除或过期，无法重发（审计证据仍完整保留）`;
+
+  pane.innerHTML = `
+    <div class="insp-head">
+      <button class="insp-back-btn" onclick="closeDetailView()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+        返回追踪列表
+      </button>
+      <div class="insp-head-top" style="align-items:center;">
+        <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+          <h2 class="insp-title" style="font-size:14.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${t.title}</h2>
+          <span class="status-pill ${t.badge.tone}"><span class="s-dot"></span>${t.badge.text}</span>
+        </div>
+        <div class="insp-head-actions">
+          ${t.kind === "copy" ? `
+            <button class="btn subtle" style="height:28px;" ${canRecover ? "" : "disabled"} title="${recoveryTitle}" onclick="simulateResend('${t.id}')">
+              重新发送
+            </button>
+          ` : ""}
+          <button class="btn" style="height:28px;" onclick="openExportModal('current')">导出</button>
+        </div>
+      </div>
+
+      <div class="insp-meta" style="margin-top:0;">
+        <span>${t.day} ${t.time}</span>
+        <span>·</span>
+        <span>来源：${t.sourceApp}</span>
+        <button class="insp-id-btn" onclick="copyText('${t.id}', '已复制 Trace ID：${t.id}')" title="点击复制 Trace ID">
+          ${t.id}
+          <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+        </button>
+        ${t.historyId ? `<span class="mono-tag">${t.historyId}${t.historyAvailable ? '' : ' · 已移除'}</span>` : ""}
+      </div>
+
+      ${t.kind === "copy" ? `
+        <div class="pipeline-strip" role="navigation" aria-label="6 阶段快捷跳转">
+          ${t.stages.map((s, i) => `
+            <button class="pipe-step ${s.status === 'skip' ? 'skipped' : ''}" onclick="focusStage('${t.id}', '${s.key}')" title="${STAGE_LABELS[i]}：${t.stageSub[i] || s.dur}">
+              <span class="pipe-dot ${s.status}"></span>
+              <span class="pipe-step-name">${["捕获","处理","落库","同步","使用","终结"][i]}</span>
+            </button>
+            ${i < t.stages.length - 1 ? '<span class="pipe-sep"></span>' : ''}
+          `).join("")}
+        </div>
+      ` : ""}
+    </div>
+
+    <div class="insp-body">
+      ${t.incomplete ? `
+        <div class="warn-callout">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="margin-top:2px"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+          <div><strong>审计记录不完整：</strong>${t.incompleteReason}</div>
+        </div>
+      ` : ""}
+
+      <div class="insp-toolbar">
+        <span class="insp-section-label">${state.inspectorMode === 'timeline' ? '阶段证据时间线' : '白名单结构化字段（与导出格式一致）'}</span>
+        <div class="seg">
+          <button class="${state.inspectorMode === 'timeline' ? 'active' : ''}" onclick="setInspectorMode('timeline')">时间线</button>
+          <button class="${state.inspectorMode === 'json' ? 'active' : ''}" onclick="setInspectorMode('json')">白名单 JSON</button>
+        </div>
+      </div>
+
+      ${state.inspectorMode === "timeline" ? renderTimeline(t) : renderJsonView(t)}
+    </div>
+  `;
+}
+
+function renderTimeline(t) {
+  return `
+    <div class="timeline">
+      ${t.stages.map(s => {
+        const cKey = `${t.id}:${s.key}`;
+        const isSkip = s.status === "skip";
+        const isCollapsed = state.collapsedStages[cKey] ?? isSkip;
+        return `
+          <div class="stage-node" id="stage-${s.key}">
+            <div class="stage-rail">
+              <div class="stage-marker ${s.status}">${stageGlyph(s.status)}</div>
+              <div class="stage-stem"></div>
+            </div>
+            <div class="stage-card ${isSkip ? 'skipped' : ''} ${isCollapsed ? 'collapsed' : ''}" id="card-${s.key}">
+              <div class="stage-head" onclick="toggleStage('${cKey}')">
+                <div class="stage-head-left">
+                  <span class="stage-name">${s.label}</span>
+                  <span class="stage-summary">${s.summary}</span>
+                </div>
+                <div class="stage-head-right">
+                  <span class="stage-dur">${s.dur}</span>
+                  <span class="chevron">▾</span>
+                </div>
+              </div>
+              <div class="stage-body">
+                ${s.parentTraceId ? `
+                  <div class="lineage-bar">
+                    <span>衍生自父追踪 <strong>${s.parentTraceId}</strong></span>
+                    <button class="link-btn" onclick="jumpToTrace('${s.parentTraceId}')">回到父追踪 →</button>
+                  </div>
+                ` : ""}
+
+                ${s.kv ? `
+                  <div class="kv-grid">
+                    ${Object.entries(s.kv).map(([k, v]) => `
+                      <div class="kv-item">
+                        <span class="kv-k">${k}</span>
+                        <span class="kv-v ${String(v).includes('=') || String(v).startsWith('hist_') ? 'mono' : ''}">${v}</span>
+                      </div>
+                    `).join("")}
+                  </div>
+                ` : ""}
+
+                ${s.steps ? `
+                  <div class="step-list">
+                    ${s.steps.map(st => `
+                      <div class="step-row">
+                        <div class="step-left">
+                          <div class="step-title">
+                            <span class="phase-tag ${st.phase}">${st.phase}</span>
+                            <span>${st.name}</span>
+                          </div>
+                          <div class="step-desc">${st.desc}</div>
+                        </div>
+                        <div class="step-right">
+                          <span class="stage-dur">${st.dur}</span>
+                          <span class="status-pill ${st.status}">${{ ok: "放行", blocked: "干预", failed: "熔断" }[st.status] || st.status}</span>
+                        </div>
+                      </div>
+                    `).join("")}
+                  </div>
+                ` : ""}
+
+                ${s.attempts ? s.attempts.map(att => `
+                  <div class="attempt-box">
+                    <div class="attempt-head">
+                      <div class="attempt-head-left">
+                        <span>${att.label}</span>
+                        <span class="mono-tag">${att.id}</span>
+                      </div>
+                      <span class="mono-tag">op=${att.opId}</span>
+                    </div>
+                    <div class="attempt-targets">
+                      ${att.targets.map(tg => `
+                        <div class="target-row">
+                          <div class="target-top">
+                            <div class="target-name">
+                              <span>${tg.name}</span>
+                              <span class="mono-tag">${tg.backend}</span>
+                            </div>
+                            <span class="status-pill ${tg.status}"><span class="s-dot"></span>${tg.statusLabel}</span>
+                          </div>
+                          <div class="route-strip">
+                            ${tg.routes.map(r => `
+                              <span class="route-pill ${r.tone}"><strong>${r.kind}</strong> ${r.text}</span>
+                            `).join("")}
+                          </div>
+                        </div>
+                      `).join("")}
+                    </div>
+                  </div>
+                `).join("") : ""}
+
+                ${s.actionEvidence ? `
+                  <div class="action-evidence">
+                    <div class="ae-cell">
+                      <span class="ae-k">调用记录（${s.actionEvidence.plugin}）</span>
+                      <span class="ae-v">${s.actionEvidence.invoked}</span>
+                    </div>
+                    <div class="ae-cell">
+                      <span class="ae-k">本机结果</span>
+                      <span class="ae-v">${s.actionEvidence.localResult}</span>
+                    </div>
+                    <div class="ae-cell">
+                      <span class="ae-k">外部效果证据</span>
+                      <span class="ae-v">${s.actionEvidence.externalEffect}</span>
+                    </div>
+                  </div>
+                ` : ""}
+
+                ${s.childTraceId ? `
+                  <div class="lineage-bar">
+                    <span>此 Action 产生了衍生追踪 <strong>${s.childTraceId}</strong></span>
+                    <button class="link-btn" onclick="jumpToTrace('${s.childTraceId}')">查看衍生追踪 →</button>
+                  </div>
+                ` : ""}
+
+                ${s.evidenceNote ? `<div class="evidence-note">ⓘ ${s.evidenceNote}</div>` : ""}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join("")}
+    </div>
+  `;
+}
+
+function renderJsonView(t) {
+  const json = JSON.stringify(allowlistedRecord(t), null, 2);
+  return `
+    <div class="json-panel">
+      <div class="json-panel-head">
+        <span style="font-size:11.5px; color:var(--text-secondary);">仅含白名单字段 · 零剪贴板正文 / 路径 / 设备地址 / 分享 URL</span>
+        <button class="btn subtle" style="padding:3px 9px; font-size:11.5px;" onclick="copyText(document.getElementById('rawJsonPre').textContent, '已复制白名单 JSON')">复制 JSON</button>
+      </div>
+      <pre class="json-pre" id="rawJsonPre">${escapeHtml(json)}</pre>
+    </div>
+  `;
+}
+
+function allowlistedRecord(t) {
+  return {
+    trace_id: t.id,
+    kind: t.kind,
+    origin: t.origin,
+    source_app: t.sourceApp,
+    history_id: t.historyId || undefined,
+    history_available: t.historyId ? t.historyAvailable : undefined,
+    incomplete: t.incomplete === true,
+    generation: state.generation,
+    stages: t.stages.map(s => ({
+      stage: s.key,
+      status: s.status,
+      attempts: s.attempts ? s.attempts.map(a => ({
+        attempt_id: a.id,
+        operation_id: a.opId,
+        targets: a.targets.map(tg => ({
+          backend: tg.backend,
+          receipt_stage: tg.receipt,
+          routes: tg.routes.map(r => r.kind.toLowerCase())
+        }))
+      })) : undefined
+    }))
+  };
+}
+
+function renderAll() {
+  const showGap = state.scenario === "gap" || state.scenario === "anomalies";
+  document.getElementById("auditGap").hidden = !showGap;
+  renderSidebar();
+  renderList();
+}
+
+// ==================== Responsive Tiers & Navigation ====================
+function applyWindowClasses() {
+  const win = document.getElementById("appWindow");
+  win.classList.remove("tier-wide", "tier-overlay", "tier-single", "tier-ultra");
+  win.classList.add(`tier-${state.tier}`);
+  win.classList.toggle("drawer-open", state.drawerOpen && state.tier !== "wide");
+  win.classList.toggle("detail-open", state.detailOpen && (state.tier === "single" || state.tier === "ultra"));
+}
+
+function updateTierFromWidth(w) {
+  const next = w >= 1080 ? "wide" : w >= 760 ? "overlay" : w >= 540 ? "single" : "ultra";
+  const labels = {
+    wide: `${Math.round(w)}px · Wide 双栏`,
+    overlay: `${Math.round(w)}px · Overlay 抽屉`,
+    single: `${Math.round(w)}px · Single 单栏`,
+    ultra: `${Math.round(w)}px · Ultra 合并抽屉`
+  };
+  document.getElementById("tierBadge").textContent = labels[next];
+  if (next !== state.tier) {
+    state.tier = next;
+    state.drawerOpen = false;
+    if (next === "wide" || next === "overlay") state.detailOpen = false;
+    applyWindowClasses();
+  }
+}
+
+function toggleSidebar() {
+  if (state.tier === "wide") {
+    state.sidebarCollapsed = !state.sidebarCollapsed;
+    renderSidebar();
+  } else {
+    state.drawerOpen = !state.drawerOpen;
+    applyWindowClasses();
+  }
+}
+function closeDrawer() {
+  state.drawerOpen = false;
+  applyWindowClasses();
+}
+function closeDetailView() {
+  state.detailOpen = false;
+  applyWindowClasses();
+}
+function switchTab(tab) {
+  state.tab = tab;
+  state.impact = "all";
+  state.selectedId = null;
+  state.drawerOpen = false;
+  state.detailOpen = false;
+  applyWindowClasses();
+  renderAll();
+}
+function setImpact(f) {
+  state.impact = f;
+  state.drawerOpen = false;
+  state.detailOpen = false;
+  applyWindowClasses();
+  renderAll();
+}
+function selectTrace(id) {
+  state.selectedId = id;
+  if (state.tier === "single" || state.tier === "ultra") {
+    state.detailOpen = true;
+    applyWindowClasses();
+  }
+  renderList();
+}
+function setInspectorMode(mode) {
+  state.inspectorMode = mode;
+  renderInspector();
+}
+function jumpToTrace(id) {
+  const found = state.traces.find(x => x.id === id);
+  if (!found) return;
+  if (state.scenario === "empty") state.scenario = "all";
+  state.tab = found.kind;
+  state.impact = "all";
+  state.selectedId = id;
+  if (state.tier === "single" || state.tier === "ultra") state.detailOpen = true;
+  state.drawerOpen = false;
+  applyWindowClasses();
+  renderAll();
+  showToast(`已定位至 ${id}`);
+}
+function toggleStage(cKey) {
+  const t = filteredTraces().find(x => x.id === state.selectedId);
+  const s = t && t.stages.find(st => `${t.id}:${st.key}` === cKey);
+  const cur = state.collapsedStages[cKey] ?? (s && s.status === "skip");
+  state.collapsedStages[cKey] = !cur;
+  renderInspector();
+}
+function focusStage(traceId, stageKey) {
+  state.inspectorMode = "timeline";
+  state.collapsedStages[`${traceId}:${stageKey}`] = false;
+  renderInspector();
+  const card = document.getElementById(`card-${stageKey}`);
+  if (card) {
+    card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    card.classList.add("highlight");
+    setTimeout(() => card.classList.remove("highlight"), 900);
+  }
+}
+function resetFilters() {
+  state.impact = "all";
+  state.device = "all";
+  state.query = "";
+  document.getElementById("deviceSelect").value = "all";
+  document.getElementById("searchInput").value = "";
+  document.getElementById("searchClear").classList.remove("show");
+  document.getElementById("searchKbd").style.display = "";
+  renderAll();
+}
+
+function simulateResend(traceId) {
+  const t = state.traces.find(x => x.id === traceId);
+  if (!t || !t.historyAvailable) return;
+  const syncStage = t.stages.find(s => s.key === "sync");
+  if (syncStage && syncStage.attempts) {
+    const n = syncStage.attempts.length + 1;
+    syncStage.attempts.push({
+      id: `attempt_${t.id.replace("trc_", "")}_${n}`,
+      opId: `op_retry_${Math.floor(1000 + Math.random() * 9000)}`,
+      label: `手动重发 #${n}（新 Request ID · 复用 ${t.historyId}）`,
+      targets: [
+        {
+          name: "Windows 台式机",
+          backend: "builtin.tailcat",
+          status: "ok",
+          statusLabel: "对端确认接收",
+          receipt: "remote_received",
+          routes: [{ kind: "P2P", tone: "ok", text: "直连完成 · 19 ms · remote_received" }]
+        }
+      ]
+    });
+    syncStage.status = "ok";
+    syncStage.summary = `${syncStage.attempts.length} 次发送尝试 · 最新重发已确认接收`;
+    t.stageStates[3] = "ok";
+    t.stageSub[3] = `${syncStage.attempts.length} 次尝试`;
+    renderAll();
+    focusStage(t.id, "sync");
+    showToast(`已基于 ${t.historyId} 追加新的发送尝试`);
+  } else {
+    showToast(`已从历史 ${t.historyId} 发起重发请求`);
+  }
+}
+
+function simulateCopy() {
+  if (state.scenario === "empty") {
+    state.scenario = "all";
+    document.querySelectorAll("#scenarioSeg button").forEach(b => b.classList.toggle("active", b.dataset.scenario === "all"));
+  }
+  state.tab = "copy";
+  state.impact = "all";
+  state.simCount++;
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const ts = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const idNum = 89220 + state.simCount;
+
+  const item = {
+    id: `trc_live_${idNum}`,
+    kind: "copy",
+    day: "今天",
+    time: ts,
+    ageHours: 0,
+    tint: "green",
+    icon: "phone",
+    title: "来自 iPhone 16 Pro · 接收验证码文本",
+    subtitle: "P2P 接收准入 → Smart Preview 识别 → 本机剪贴板已确认写入",
+    origin: "delivered",
+    sourceApp: "iPhone 16 Pro",
+    contentMeta: "text/plain · 6 B（验证码）",
+    historyId: `hist_${idNum}`,
+    historyAvailable: true,
+    devices: ["iPhone 16 Pro"],
+    flags: { synced: true, blocked: false, anomaly: false, hasAction: false },
+    badge: { text: "已接收 · 已写本机", tone: "ok" },
+    stageStates: ["ok", "ok", "ok", "skip", "ok", "active"],
+    stageSub: ["14 ms", "验证码", `#${idNum}`, "不转发", "已写剪贴板", "历史可用"],
+    stages: [
+      { key: "capture", label: "① Receive · 远端接收准入", status: "ok", dur: "14 ms", summary: "来自 iPhone 16 Pro (P2P Direct)", kv: { "来源设备": "iPhone 16 Pro", "内容类型": "text/plain · verification_code" } },
+      { key: "processing", label: "② Processing · 流水线处理", status: "ok", dur: "3 ms", summary: "guard 放行 → Smart Preview 识别验证码", steps: [
+        { phase: "guard", name: "builtin.security", status: "ok", dur: "1 ms", desc: "放行" },
+        { phase: "annotate", name: "builtin.preview", status: "ok", dur: "2 ms", desc: "标注为 verification_code（不存储明文）" }
+      ] },
+      { key: "commit", label: "③ Commit · 本地落库", status: "ok", dur: "2 ms", summary: `写入本地历史 #${idNum}`, kv: { "历史弱引用": `hist_${idNum}` } },
+      { key: "sync", label: "④ Sync · 远端接收不转发", status: "skip", dur: "—", summary: "遵循不变量：远端接收内容不二次转发" },
+      { key: "use", label: "⑤ Use · 本机剪贴板应用", status: "ok", dur: "1 ms", summary: "宿主通过 ReportApplyResult 确认写入", kv: { "宿主回执": "ReportApplyResult · applied" } },
+      { key: "end", label: "⑥ End · 终结与保留", status: "active", dur: "活跃中", summary: "关联历史仍可查询" }
+    ],
+    _fresh: true
+  };
+  state.traces.unshift(item);
+  state.selectedId = item.id;
+  state.storageMB = +(state.storageMB + 0.1).toFixed(1);
+  renderAll();
+  showToast(`已记录新的生命周期追踪 ${item.id}`);
+}
+
+// ==================== Export / Retention / Clear Modals ====================
+function openExportModal(scope) {
+  document.getElementById("exportScope").value = scope || "filtered";
+  updateExportPreview();
+  document.getElementById("exportModal").classList.add("open");
+}
+function openRetentionModal() {
+  document.getElementById("modalStorageVal").textContent = `${state.storageMB.toFixed(1)} MB / 512 MB`;
+  document.getElementById("modalStorageFill").style.width = `${Math.min(100, (state.storageMB / 512) * 100).toFixed(1)}%`;
+  document.getElementById("retentionModal").classList.add("open");
+}
+function openClearModal() {
+  document.getElementById("clearModal").classList.add("open");
+}
+function closeModal(id) {
+  document.getElementById(id).classList.remove("open");
+}
+
+function getExportRecords() {
+  const list = filteredTraces();
+  const scope = document.getElementById("exportScope").value;
+  return scope === "current" ? list.filter(x => x.id === state.selectedId) : list;
+}
+
+function buildExportContent(records, fmt) {
+  if (!records.length) return "// 当前范围无可导出记录";
+  if (fmt === "csv") {
+    const head = "trace_id,kind,origin,source_app,history_id,incomplete,status";
+    const rows = records.map(t =>
+      [t.id, t.kind, t.origin, `"${t.sourceApp}"`, t.historyId || "", t.incomplete ? "true" : "false", `"${t.badge.text}"`].join(",")
+    );
+    return [head, ...rows].join("\n") + "\n";
+  }
+  return records.map(t => JSON.stringify(allowlistedRecord(t))).join("\n") + "\n";
+}
+
+function updateExportPreview() {
+  const recs = getExportRecords();
+  const text = buildExportContent(recs, state.exportFormat);
+  document.getElementById("exportPreview").textContent = text;
+  document.getElementById("btnConfirmExport").textContent =
+    state.exportFormat === "csv" ? `下载 CSV（${recs.length} 条）` : `下载 JSONL（${recs.length} 条）`;
+}
+
+function confirmExport() {
+  const recs = getExportRecords();
+  closeModal("exportModal");
+  if (!recs.length) { showToast("没有可导出的记录"); return; }
+  const text = buildExportContent(recs, state.exportFormat);
+  const mime = state.exportFormat === "csv" ? "text/csv;charset=utf-8" : "application/x-ndjson";
+  const ext = state.exportFormat === "csv" ? "csv" : "jsonl";
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `unic-audit-gen${state.generation}.${ext}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  showToast(`已导出 ${recs.length} 条白名单记录（.${ext}）`);
+}
+
+function confirmClearAudit() {
+  closeModal("clearModal");
+  state.generation += 1;
+  state.storageMB = 0.1;
+  const now = new Date();
+  const pad = n => String(n).padStart(2, "0");
+  const ts = `${pad(now.getHours())}:${pad(now.getMinutes())}:${pad(now.getSeconds())}`;
+  const receipt = {
+    id: `sys_clear_${state.generation}`,
+    kind: "system",
+    day: "今天",
+    time: ts,
+    ageHours: 0,
+    tint: "blue",
+    icon: "shield",
+    title: `本机审计记录已清空 · audit.cleared`,
+    subtitle: `原子切换至代次 #${state.generation} 并提交清空回执`,
+    origin: "system",
+    sourceApp: "本机审计",
+    contentMeta: "audit.cleared",
+    historyId: null,
+    historyAvailable: false,
+    devices: ["仅本机"],
+    flags: { synced: false, blocked: false, anomaly: false, hasAction: false },
+    badge: { text: "清空已确认", tone: "ok" },
+    stageStates: ["ok"],
+    stageSub: [`代次 #${state.generation}`],
+    stages: [
+      {
+        key: "audit.cleared",
+        label: `清空回执 · Generation #${state.generation}`,
+        status: "ok",
+        dur: "14 ms",
+        summary: "旧代次分段文件已退役并删除；清空前在途结果不会恢复旧记录。",
+        kv: {
+          "新审计代次": `generation = ${state.generation}`,
+          "影响范围": "仅本机审计库（剪贴板历史与既有导出文件不受影响）"
+        }
+      }
+    ],
+    _fresh: true
+  };
+  state.traces = [receipt];
+  state.tab = "system";
+  state.selectedId = receipt.id;
+  renderAll();
+  showToast(`已清空本机审计并写入代次 #${state.generation} 回执`);
+}
+
+function copyText(txt, msg) {
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(() => {});
+  showToast(msg);
+}
+
+let toastTimer = null;
+function showToast(msg) {
+  const el = document.getElementById("toast");
+  el.textContent = msg;
+  el.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove("show"), 2400);
+}
+
+// ==================== Event Wiring ====================
+document.getElementById("scenarioSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.scenario = btn.dataset.scenario;
+  document.querySelectorAll("#scenarioSeg button").forEach(b => b.classList.toggle("active", b === btn));
+  state.selectedId = null;
+  renderAll();
+});
+
+document.getElementById("themeSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  document.documentElement.dataset.theme = btn.dataset.theme;
+  document.querySelectorAll("#themeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+});
+
+document.getElementById("exportFormatSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.exportFormat = btn.dataset.fmt;
+  document.querySelectorAll("#exportFormatSeg button").forEach(b => b.classList.toggle("active", b === btn));
+  updateExportPreview();
+});
+
+document.getElementById("retentionSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  state.retentionDays = Number(btn.dataset.days);
+  document.querySelectorAll("#retentionSeg button").forEach(b => b.classList.toggle("active", b === btn));
+  renderSidebar();
+  showToast(`本机审计保留周期已设为 ${state.retentionDays} 天`);
+});
+
+document.getElementById("btnSimCopy").addEventListener("click", simulateCopy);
+document.getElementById("btnResetDemo").addEventListener("click", () => {
+  state.traces = createBaseTraces();
+  state.tab = "copy";
+  state.impact = "all";
+  state.scenario = "all";
+  state.storageMB = 18.4;
+  state.generation = 3;
+  state.selectedId = "trc_89214";
+  document.querySelectorAll("#scenarioSeg button").forEach(b => b.classList.toggle("active", b.dataset.scenario === "all"));
+  resetFilters();
+  showToast("已恢复初始示例数据");
+});
+
+const sIn = document.getElementById("searchInput");
+const sClr = document.getElementById("searchClear");
+const sKbd = document.getElementById("searchKbd");
+sIn.addEventListener("input", () => {
+  state.query = sIn.value;
+  const has = sIn.value.length > 0;
+  sClr.classList.toggle("show", has);
+  sKbd.style.display = has ? "none" : "";
+  renderAll();
+});
+sClr.addEventListener("click", () => {
+  sIn.value = ""; state.query = "";
+  sClr.classList.remove("show"); sKbd.style.display = "";
+  renderAll(); sIn.focus();
+});
+
+document.getElementById("deviceSelect").addEventListener("change", e => { state.device = e.target.value; renderAll(); });
+document.getElementById("timeSelect").addEventListener("change", e => { state.timeRange = e.target.value; renderAll(); });
+
+["exportModal", "retentionModal", "clearModal"].forEach(id => {
+  document.getElementById(id).addEventListener("click", e => { if (e.target.id === id) closeModal(id); });
+});
+
+document.getElementById("sizeSeg").addEventListener("click", e => {
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  document.querySelectorAll("#sizeSeg button").forEach(b => b.classList.toggle("active", b === btn));
+  const win = document.getElementById("appWindow");
+  if (btn.dataset.width === "auto") {
+    win.style.width = "100%";
+  } else {
+    win.style.width = `${btn.dataset.width}px`;
+  }
+});
+
+new ResizeObserver(entries => {
+  for (const entry of entries) {
+    updateTierFromWidth(entry.contentRect.width);
+  }
+}).observe(document.getElementById("appWindow"));
+
+document.addEventListener("keydown", e => {
+  const inInput = document.activeElement && (document.activeElement.tagName === "INPUT" || document.activeElement.tagName === "SELECT");
+  if (e.key === "/" && !inInput) { e.preventDefault(); sIn.focus(); return; }
+  if (e.key === "Escape") {
+    const anyModal = ["exportModal", "retentionModal", "clearModal"].some(id => document.getElementById(id).classList.contains("open"));
+    ["exportModal", "retentionModal", "clearModal"].forEach(closeModal);
+    if (state.drawerOpen) { closeDrawer(); return; }
+    if (!anyModal && state.detailOpen && (state.tier === "single" || state.tier === "ultra")) { closeDetailView(); return; }
+    if (inInput) sIn.blur();
+    return;
+  }
+  if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !inInput) {
+    const list = filteredTraces();
+    if (!list.length) return;
+    e.preventDefault();
+    const idx = list.findIndex(x => x.id === state.selectedId);
+    const next = e.key === "ArrowDown" ? Math.min(list.length - 1, idx + 1) : Math.max(0, idx - 1);
+    state.selectedId = list[next].id;
+    renderList();
+  }
+});
+
+renderAll();
+</script>
+</body>
+</html>

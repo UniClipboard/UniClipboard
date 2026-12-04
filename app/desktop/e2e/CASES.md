@@ -413,7 +413,7 @@ Desktop data binding
 
 Steps: Execute the registered production-process suite and validate its receipt.
 
-Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request.
+Expected: The suite runs, passes its assertions and emits a successful receipt. Built-in and custom tag colors persist through a refresh and Desktop reopen. Send to and Retry preserve history IDs. Retry spins in place and hands off to the existing progress bar without moving the toolbar or other device rows. The transfer inspector cancels the admitted request. Audit Log exports the selected trace as CSV. Cancel preserves the records. Confirmed clear shows the receipt. The receipt and retention survive restart.
 
 Forbidden: A skipped suite, a missing receipt, or labeling fixtures as native OS acceptance.
 
@@ -789,9 +789,9 @@ acceptance desktopui history-smart-previews
 
 Desktop languages
 
-Steps: Select each language through settings, navigate to history, filter files, verify switches have one visible row caption and retain accessible names and mouse/keyboard behavior, and render quick-panel actions in BoardUI and both themes.
+Steps: Select each language through settings, navigate to history, filter files, verify switches have one visible row caption and retain accessible names and mouse/keyboard behavior, open an Audit Log trace, and render quick-panel actions in BoardUI and both themes.
 
-Expected: Navigation and actions use the selected language; content and filter identities remain unchanged; catalogues and format arguments are complete.
+Expected: Navigation, audit timeline labels and actions use the selected language; content, audit source application names and filter identities remain unchanged; catalogues and format arguments are complete.
 
 Forbidden: Missing translations or translated user content.
 

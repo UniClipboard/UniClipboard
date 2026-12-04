@@ -16,6 +16,15 @@ type Remote struct {
 	Session string
 }
 
+func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
+	if r.Client == nil {
+		return "", nil
+	}
+	request, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	return r.Client.RecordCaptureBlock(request, rep)
+}
+
 func (r *Remote) call(ctx context.Context, m string, in, out any) error {
 	request, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

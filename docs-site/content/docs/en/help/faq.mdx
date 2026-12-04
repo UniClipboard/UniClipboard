@@ -13,7 +13,7 @@ No. v2 manages trust per device: devices are added via pairing codes and each on
 
 ## Where is data stored?
 
-Everything is stored in the local data directory (database, config, logs, received files); see [Environment Variables](../reference/environment#default-data-directory) for locations. No history is stored in the cloud.
+Everything is stored in the local data directory (history database, local audit log SQLite segments, config, diagnostic logs, and received files); see [Environment Variables](../reference/environment#default-data-directory) for locations. No history is stored in the cloud; local audit logs are retained for 30 days by default and can be cleared anytime from Desktop.
 
 ## Does everything copied on one device sync to other devices?
 

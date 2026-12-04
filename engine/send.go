@@ -110,8 +110,13 @@ func (e *Engine) reportTargetReceipt(id OperationID, k targetKey, st TargetState
 	if st == TargetFailed {
 		t.Error = e.sendFailure(cause)
 	}
+	traceID, attemptID := o.traceID, o.attemptID
+	targetSnap := *t
 	done := e.refreshOpLocked(o)
 	e.mu.Unlock()
+	if st.final() {
+		e.auditRecordTargetFinal(traceID, attemptID, id, k, targetSnap)
+	}
 	if done != nil {
 		e.cs.unref(done)
 		e.opFinished(id)
@@ -123,21 +128,30 @@ func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportR
 		return
 	}
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	o := e.ops.byID[id]
 	if o == nil {
+		e.mu.Unlock()
 		return
 	}
+	var traceID, attemptID string
+	changed := false
 	for i := range o.op.Targets {
 		if x := &o.op.Targets[i]; x.BackendID == k.backend && x.TargetKind == k.kind && x.TargetID == k.id {
 			if x.TransportRoute == route {
+				e.mu.Unlock()
 				return
 			}
 			x.TransportRoute = route
 			o.op.UpdatedAtMs = time.Now().UnixMilli()
 			e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(id)}}, EventOperations)
-			return
+			traceID, attemptID = o.traceID, o.attemptID
+			changed = true
+			break
 		}
+	}
+	e.mu.Unlock()
+	if changed {
+		e.auditRecordTargetRoute(traceID, attemptID, k, route)
 	}
 }
 
@@ -145,9 +159,9 @@ func (e *Engine) reportTargetRoute(id OperationID, k targetKey, route TransportR
 // target and coalesces EventOperations notifications to avoid event-queue floods.
 func (e *Engine) reportTargetProgress(id OperationID, k targetKey, stage ReceiptStage, p TransferProgress) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 	o := e.ops.byID[id]
 	if o == nil {
+		e.mu.Unlock()
 		return
 	}
 	var t *TargetStatus
@@ -157,12 +171,15 @@ func (e *Engine) reportTargetProgress(id OperationID, k targetKey, stage Receipt
 		}
 	}
 	if t == nil || t.State.final() {
+		e.mu.Unlock()
 		return
 	}
 	if p.TotalBytes < 0 || p.BytesSent < 0 || p.BytesSent > p.TotalBytes {
+		e.mu.Unlock()
 		return
 	}
 	if t.Progress != nil && p.BytesSent < t.Progress.BytesSent {
+		e.mu.Unlock()
 		return
 	}
 	stageChanged := stage != "" && stage != t.ReceiptStage
@@ -173,9 +190,14 @@ func (e *Engine) reportTargetProgress(id OperationID, k targetKey, stage Receipt
 	t.Progress = &cp
 	now := time.Now()
 	o.op.UpdatedAtMs = now.UnixMilli()
+	traceID, attemptID, route := o.traceID, o.attemptID, t.TransportRoute
 	if stageChanged || o.lastProgressEvent.IsZero() || now.Sub(o.lastProgressEvent) >= opProgressEventInterval {
 		o.lastProgressEvent = now
 		e.commitObjsLocked([]ObjectRef{{Type: "operation", ID: string(o.op.ID)}}, EventOperations)
+	}
+	e.mu.Unlock()
+	if stageChanged {
+		e.auditRecordTargetProgress(traceID, attemptID, k, route, stage)
 	}
 }
 

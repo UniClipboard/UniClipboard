@@ -127,6 +127,11 @@ func TestProductionHeadless(t *testing.T) {
 	source, e := sourceHashes(root)
 	need(t, e)
 	manifest["source_sha256"] = source
+	head := exec.CommandContext(ctx, "git", "rev-parse", "HEAD")
+	head.Dir = root
+	if revision, err := head.Output(); err == nil {
+		manifest["source_commit"] = strings.TrimSpace(string(revision))
+	}
 	t.Cleanup(func() {
 		after, e := sourceHashes(root)
 		unchanged := e == nil && reflect.DeepEqual(source, after)
@@ -601,6 +606,12 @@ on_error = "block_sync"
 	if !isEngineCode(e, engine.CodeInUse) {
 		t.Fatalf("second adapter: %v", e)
 	}
+	need(t, a.UseHistory(ctx, string(first.HistoryID)))
+	restored, e := os.ReadFile(filepath.Join(board, "text"))
+	need(t, e)
+	if string(restored) != text {
+		t.Fatal("adapter did not restore the selected history item")
+	}
 	value := "explicit clipboard"
 	need(t, a.SetClipboard(ctx, api.SetClipboard{Text: &value}))
 	data, e := os.ReadFile(filepath.Join(board, "text"))
@@ -736,6 +747,8 @@ on_error = "block_sync"
 		_ = reader.Close()
 	}
 	checks = append(checks, "shared four-stream bound and session cleanup do not block service status")
+	auditChecks := verifyAuditPhase2(t, ctx, a, homes[0], artifacts, first.HistoryID, sourceItem.ID, action.Item.ID, setupGeneration)
+	checks = append(checks, auditChecks...)
 	// Service restart keeps identity/history and invalidates old session handles.
 	old, e := a.Status(ctx)
 	need(t, e)
@@ -744,6 +757,12 @@ on_error = "block_sync"
 	until(t, "restart", func() bool { s, e := a.Status(ctx); return e == nil && s.ID == old.ID })
 	_, e = a.GetHistory(ctx, string(first.HistoryID))
 	need(t, e)
+	auditPage, e := a.ListAuditTraces(ctx, engine.AuditListQuery{})
+	need(t, e)
+	if auditPage.Availability.RetentionDays != 7 || len(auditPage.Traces) != 1 || auditPage.Traces[0].EntryType != "audit.cleared" {
+		t.Fatalf("audit retention and clear receipt did not survive restart: %+v", auditPage)
+	}
+	checks = append(checks, "audit retention and clear receipt survive daemon restart")
 	checks = append(checks, "restart preserves identity and history")
 	for _, p := range procs {
 		p.stop()

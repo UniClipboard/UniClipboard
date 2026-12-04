@@ -91,6 +91,8 @@ func (n *Node) pumpEvents(ctx context.Context) {
 				}
 			case engine.EventPairingCode:
 				n.hub.emit(api.Event{Kind: "code"})
+			case engine.EventAudit:
+				n.hub.emit(api.Event{Kind: "audit"})
 			}
 		}
 		_ = sub.Close()

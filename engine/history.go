@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/audit"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -188,6 +189,7 @@ func (e *Engine) tryReserveStored(n int64) bool {
 
 // evictOwnedHistory removes the oldest record that frees storage.
 func (e *Engine) evictOwnedHistory() bool {
+	generation := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
 	if !h.cleanup.AutoCleanup {
@@ -214,6 +216,8 @@ func (e *Engine) evictOwnedHistory() bool {
 	if err != nil {
 		return false
 	}
+	e.auditHistoryRemoval(e.audit.HistoryRef(generation, id), audit.ReasonHistoryStorageLimit)
+	e.auditHistoryCleanup(generation, 1, audit.ReasonHistoryStorageLimit)
 	e.historyChanged(id)
 	e.notifyObservers(plugin.EventDeleted, id)
 	return true
@@ -352,19 +356,19 @@ func persistentRef(p *partRec) string {
 // persistHistory commits a processed item to the history and returns its ID.
 // Blobs are written first and the record second, so a failure leaves earlier
 // history intact; eviction happens only after the new record exists.
-func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup *store.Dedup) (HistoryID, *Error) {
-	return e.persistHistoryMode(ctx, pc, dedup, false)
+func (e *Engine) persistHistory(ctx context.Context, pc *processedContent, dedup *store.Dedup, auditGen int64) (HistoryID, *Error) {
+	return e.persistHistoryMode(ctx, pc, dedup, false, auditGen)
 }
 
 // persistHistoryAndDetachBlobs persists a freshly received, unpublished content
 // object and switches its blob-backed representation parts from in-memory slices
 // to the persisted history blobs so the received list does not pin large images
 // in the heap.
-func (e *Engine) persistHistoryAndDetachBlobs(ctx context.Context, pc *processedContent, dedup *store.Dedup) (HistoryID, *Error) {
-	return e.persistHistoryMode(ctx, pc, dedup, true)
+func (e *Engine) persistHistoryAndDetachBlobs(ctx context.Context, pc *processedContent, dedup *store.Dedup, auditGen int64) (HistoryID, *Error) {
+	return e.persistHistoryMode(ctx, pc, dedup, true, auditGen)
 }
 
-func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, dedup *store.Dedup, detachRepBlobs bool) (HistoryID, *Error) {
+func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, dedup *store.Dedup, detachRepBlobs bool, auditGen int64) (HistoryID, *Error) {
 	h := e.hist
 	c := pc.c
 	metadata := c.source.Encode()
@@ -471,7 +475,7 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 		}
 	}
 	h.refresh(e.st)
-	evicted := e.evictHistoryLocked(seq)
+	evicted := e.evictHistoryLocked(seq, auditGen)
 	h.refresh(e.st)
 	e.reapCachedFiles()
 	h.mu.Unlock()
@@ -487,15 +491,14 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	e.historyChanged(append([]string{it.ID}, evicted...)...)
 	e.notifyObservers(plugin.EventDeleted, evicted...)
-	e.enqueueCommitEnrichment(it.ID, it.Kind, it.Tags)
 	pc.policy.Tags = it.Tags // reuse the committed tags at publication
 	return HistoryID(it.ID), nil
 }
 
 // evictHistoryLocked drops the oldest records (never keep) until the limits
 // hold. Failures are retried at the next commit. h.mu held.
-func (e *Engine) evictHistoryLocked(keep int64) []string {
-	return e.cleanupHistoryLocked(keep)
+func (e *Engine) evictHistoryLocked(keep int64, auditGen int64) []string {
+	return e.cleanupHistoryLocked(keep, auditGen)
 }
 
 // dropUnreferenced removes blobs no record shares any more.
@@ -852,6 +855,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 	kind := diagnosticKind(c)
 	t := &applyTicket{started: time.Now(), kind: kind, token: ApplyToken(e.newID()), content: c.id, history: req.HistoryID, userRestore: req.UserRestore, sourceKind: productSource(item.OriginKind)}
 	t.lease = e.newLease(c)
+	e.auditBeginApply(t, c)
 	e.ticket = t
 	e.commitLocked(EventApply)
 	out := ApplyTicket{Token: t.token, ContentID: t.content, LeaseID: t.lease}
@@ -929,9 +933,11 @@ func (e *Engine) sweepTick() {
 		return
 	}
 	e.opWG.Add(1) // admitted together with Stop, which waits for it
+	auditGen := e.auditGeneration()
 	e.mu.Unlock()
 	defer e.opWG.Done()
 	ids := e.hist.sweep(e.st)
+	e.auditExpiredHistory(auditGen, ids)
 	e.reapCachedFiles()
 	e.cleanupHistory()
 	e.mu.Lock()
@@ -1013,6 +1019,7 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	if req.ID == "" || req.ExpectedRevision == 0 {
 		return newErr(CodeInvalidArgument, "ID and a non-zero ExpectedRevision are required")
 	}
+	auditGen := e.auditGeneration()
 	h := e.hist
 	h.mu.Lock()
 	blobs, _, err := e.st.DeleteHistory(string(req.ID), req.ExpectedRevision)
@@ -1027,6 +1034,7 @@ func (e *Engine) DeleteItem(ctx context.Context, req DeleteItemRequest) error {
 	}
 	e.historyChanged(string(req.ID))
 	e.notifyObservers(plugin.EventDeleted, string(req.ID))
+	e.auditHistoryRemoval(e.auditHistoryTrace(auditGen, req.ID, nil), "")
 	return nil
 }
 

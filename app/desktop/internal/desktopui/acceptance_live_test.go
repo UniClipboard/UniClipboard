@@ -763,6 +763,10 @@ func scenarioDesktopLiveData(t *testing.T) {
 	}
 	d.page, d.pluginSettings = "history", builtinPluginSettings{}
 	checks = append(checks, "processor failure policy dropdown chooses inherit/continue/block through the BoardUI menu and persists each choice")
+	auditClearID, auditCSV := checkAuditManagement(t, ctx, desktop, client, spin)
+	receipt["audit_export_sha256"] = hash(auditCSV)
+	receipt["audit_clear_trace_id"] = auditClearID
+	checks = append(checks, "Audit Log exports the selected trace as CSV; retention updates in place; cancel preserves audit data; confirm clears audit and shows its receipt")
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
 	spin("disconnect", func() bool { return !d.live.connected })
@@ -791,6 +795,11 @@ func scenarioDesktopLiveData(t *testing.T) {
 		return d.live.connected && !d.live.loading && d.live.readError == "" && len(d.entries) == 55
 	})
 	checks = append(checks, "real service restart recovers authoritative history without foreground loading")
+	retainedAudit, e := client.ListAuditTraces(ctx, engine.AuditListQuery{TraceID: auditClearID})
+	if e != nil || retainedAudit.Availability.RetentionDays != 7 || len(retainedAudit.Traces) != 1 || retainedAudit.Traces[0].TraceID != auditClearID {
+		t.Fatalf("clear receipt or retention missing after restart: %v", e)
+	}
+	checks = append(checks, "audit retention and clear receipt survive service restart")
 }
 
 type historySendTransport func(*http.Request) (*http.Response, error)

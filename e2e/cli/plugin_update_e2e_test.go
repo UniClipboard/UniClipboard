@@ -319,6 +319,7 @@ post_actions = ["none"]`)
 			t.Fatalf("expected only the active action declaration, got %v", titles)
 		}
 	}
+	channelAudit := verifyChannelAudit(t, ctx, client, channel)
 	if dest := os.Getenv("UNIC_E2E_ARTIFACTS"); dest != "" {
 		if err := os.MkdirAll(dest, 0700); err != nil {
 			t.Fatal(err)
@@ -329,6 +330,7 @@ post_actions = ["none"]`)
 			"failed_candidate_rejected": true, "action_replaced": true, "restart_required": false,
 			"interrupted_transfers_resolved":   true,
 			"capability_gated_clipboard_image": true,
+			"channel_audit":                    channelAudit,
 		}, "", "  ")
 		if err != nil {
 			t.Fatal(err)
@@ -337,4 +339,64 @@ post_actions = ["none"]`)
 			t.Fatal(err)
 		}
 	}
+}
+
+func verifyChannelAudit(t *testing.T, ctx context.Context, client *api.Client, channel api.PeerStatus) []engine.AuditTraceDetail {
+	t.Helper()
+	off := false
+	paused, err := client.UpdateChannel(ctx, channel.ID, api.ChannelUpdate{Revision: channel.Revision, AutoApply: &off})
+	if err != nil || paused.AutoApply {
+		t.Fatalf("channel policy change: %+v: %v", paused, err)
+	}
+	if err := client.RemoveChannel(ctx, channel.ID, channel.Revision); api.ReasonOf(err) != "conflict" {
+		t.Fatalf("stale channel removal: %v", err)
+	}
+	if err := client.RemoveChannel(ctx, channel.ID, paused.Revision); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); {
+		page, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Kind: "system"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var details []engine.AuditTraceDetail
+		var added, changed, removed int
+		for _, summary := range page.Traces {
+			detail, err := client.GetAuditTrace(ctx, summary.TraceID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, step := range detail.Steps {
+				if step.Meta == nil || step.Meta.TargetID != channel.ID {
+					continue
+				}
+				switch step.Type {
+				case "channel.added":
+					added++
+				case "channel.auto_apply_disabled":
+					changed++
+				case "channel.removed":
+					removed++
+				default:
+					continue
+				}
+				details = append(details, detail)
+			}
+		}
+		if added == 1 && changed == 1 && removed == 1 {
+			data, err := json.Marshal(details)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, secret := range []string{`"012345"`, "synthetic-group", "Synthetic group"} {
+				if bytes.Contains(data, []byte(secret)) {
+					t.Fatal("channel audit contains provider metadata outside the allowlist")
+				}
+			}
+			return details
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	t.Fatal("channel audit did not contain one record per committed change")
+	return nil
 }

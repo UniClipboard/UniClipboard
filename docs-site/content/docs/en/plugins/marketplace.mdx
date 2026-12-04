@@ -17,13 +17,14 @@ Go plugins run as standalone processes on your computer. Process isolation is **
 
 ## Desktop Plugin Marketplace
 
-Open **Settings → Plugins** in the desktop app:
+Open the **Plugins** workspace from the left activity rail in the desktop app:
 
-- At the top is the **Plugin Marketplace** entry, where you can search by name or browse by category (All, Official Picks, Share & Export, Text Productivity, Smart Organization, Sync Extensions).
-- Below are two lists: **Installed Plugins** and **Built-in Features**.
+- The sidebar provides **Installed**, **Plugin Marketplace**, and **Execution order & advanced** views; in **Plugin Marketplace**, you can search by name or browse by category (All, Official Picks, Share & Export, Text Productivity, Smart Organization, Sync Extensions).
+- **Installed** shows two lists: **Installed Plugins** and **Built-in Features**.
 - Click a plugin to view its summary, usage steps, and privacy notes, and to install, enable, configure, update, or uninstall it.
 - Plugins that require no configuration (such as Wenshushu temporary share) do not show an empty settings form.
-- Execution order, error handling policy, source info, rollback, and "Manual install from URL (Developer)" are tucked into the top-right more menu and collapsible details section.
+- Open **Execution order & advanced** to configure execution order, error handling, and the marketplace download source. Open an installed plugin's details for its source information and rollback options.
+- To install from a link, use **Developer: install manually from URL** at the bottom of the **Plugin Marketplace** list.
 
 Plugin names and summaries are displayed in your UI language when translations are provided; otherwise they fall back to the marketplace entry name and then the plugin ID.
 
@@ -31,7 +32,9 @@ Plugin names and summaries are displayed in your UI language when translations a
 The Plugin Marketplace is currently available only on desktop; mobile is not supported yet.
 </Callout>
 
-![Desktop Settings → Plugins showing the Plugin Marketplace and built-in features](/images/docs/plugins/marketplace-overview.png)
+The following screenshots show an earlier Desktop layout.
+
+![Plugin Marketplace and built-in features in the earlier Desktop Settings layout](/images/docs/plugins/marketplace-overview.png)
 
 ![Plugin Marketplace catalog and plugin detail view](/images/docs/plugins/plugin-detail-and-settings.png)
 
@@ -43,7 +46,7 @@ The marketplace reads the static registry from the official mirror by default.
 https://plugins.uniclipboard.app/registry.json
 ```
 
-- The marketplace falls back to GitHub if the mirror request fails. In **Settings > Plugins**, open **More > Execution order & advanced** and use **Download source** to select direct GitHub or a custom mirror.
+- The marketplace falls back to GitHub if the mirror request fails. In **Plugins**, open **Execution order & advanced** and use **Download source** to select direct GitHub or a custom mirror.
 - Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.
 - When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. The UI indicates the current source (Remote, Cached, or Built-in).
 - The `UNIC_PLUGIN_REGISTRY_URL` environment variable overrides the registry URL; setting it to empty, `off`, or `none` disables network requests and uses only the built-in registry. Remote URLs must use HTTPS (HTTP is allowed only for local loopback test servers).

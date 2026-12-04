@@ -553,13 +553,14 @@ func (e *Engine) submitAction(ctx context.Context, req RunActionRequest, act *pi
 	}
 }
 
-// produce loads the source, runs the action and returns either the new content
-// (holding one reference, for commit_text) or a validated host intent (for open_url).
-func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *ActionEffect, *Error) {
+// produce loads the source, runs the action and returns either new content with one reference
+// or a validated host intent.
+func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*contentObj, *ActionEffect, *Error) {
 	src, lerr := e.loadHistoryContent(r.source)
 	if lerr != nil {
 		return nil, nil, lerr
 	}
+	rec.sourceTrace = e.auditHistoryTrace(rec.generation, r.source, src)
 	item := describePipelineItem(e.newID(), src, pipelineOrigin{kind: "explicit"}) // the user chose this item
 	defer e.cs.unref(src)
 	if !slices.Contains(r.act.accepts, item.Type) {
@@ -642,6 +643,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine) (*contentObj, *Actio
 		context.AfterFunc(merged, func() { _ = reader.Close() })
 		return reader, nil
 	}
+	rec.invoke(e, r)
 	err := invokeAction(callCtx, r.act, ac)
 	stopSource()
 	ac.mu.Lock()

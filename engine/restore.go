@@ -32,6 +32,7 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 	}
 	e.lastApply.resent = true
 	on := e.settings.Value.Sync.OnRestore
+	auditGen := e.auditGeneration()
 	e.mu.Unlock()
 	if !on {
 		return out, nil
@@ -47,14 +48,18 @@ func (e *Engine) SyncRestoredHistory(ctx context.Context, token ApplyToken, leas
 		return out, nil
 	}
 	defer e.cs.unref(c)
-	req := SubmitRequest{RequestID: RequestID("restore-" + string(token)), Origin: OriginExplicit, restored: true}
+	req := SubmitRequest{RequestID: RequestID("restore-" + string(token)), Origin: OriginExplicit, restored: true, history: done.history}
+	traceID, attemptID := e.auditStartSubmission(auditGen, req, c)
 	pc := &processedContent{c: c, policy: pipelinePolicy{Sync: !it.SyncBlocked}}
-	id, disp, results, syncErr, fail := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc)
+	id, disp, results, syncErr, fail := e.dispatchProcessed(ctx, req, sha256.Sum256([]byte(req.RequestID)), pc, traceID, attemptID)
 	out.OperationID, out.SyncDisposition, out.SyncError = id, disp, syncErr
 	if fail != nil {
 		out.SyncDisposition, out.SyncError = SyncFailed, fail
 	}
 	if fail == nil {
+		if id == "" {
+			e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, "")
+		}
 		e.linkHistory(done.history, id, results)
 	}
 	return out, nil

@@ -90,7 +90,9 @@ type pluginSyncHost struct {
 	spans       map[string]func(TraceSpanFinish)
 }
 
-func (s pluginSyncHost) key(t string) targetKey { return targetKey{s.b.id, s.kind, t} }
+func (s pluginSyncHost) key(t string) targetKey {
+	return targetKey{backend: s.b.id, kind: s.kind, id: t, providerOwnedID: s.kind != TargetGroup}
+}
 
 func (s pluginSyncHost) finishRemaining(result DiagnosticResult, code Code) {
 	s.mu.Lock()

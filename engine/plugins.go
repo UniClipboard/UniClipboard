@@ -789,6 +789,7 @@ func (v processView) AddTag(t string) error           { return v.c.AddTag(t) }
 func (v processView) RemoveTag(t string) error        { return v.c.RemoveTag(t) }
 func (v processView) SetPersist(b bool) error         { return v.c.SetPersist(b) }
 func (v processView) SetSync(b bool) error            { return v.c.SetSync(b) }
+func (v processView) SetAuditReason(code string)      { v.c.SetAuditReason(code) }
 func (v processView) SetExpire(d time.Duration) error { return v.c.SetExpire(d) }
 
 type actionView struct {

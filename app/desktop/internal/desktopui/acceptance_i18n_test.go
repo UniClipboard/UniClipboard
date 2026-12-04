@@ -1,12 +1,8 @@
 package desktopui
 
 import (
-	"encoding/json"
 	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
-	"strconv"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -14,60 +10,26 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	"github.com/uniclipboard/unic/engine"
 )
 
 // Failure inventory: missing catalogue entries; lost format arguments;
 // translated content, device names, tags or filter IDs; stale navigation after
 // switching; unsupported persisted languages; selection not applied.
 func scenarioI18n(t *testing.T) {
-	raw, err := os.ReadFile("../i18n/locales.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var translations map[string]map[string]string
-	if err := json.Unmarshal(raw, &translations); err != nil {
-		t.Fatal(err)
-	}
-	formats := regexp.MustCompile(`%[-+.#0-9]*[dfs]`)
-	for key, values := range translations {
-		for _, code := range []string{"en", "ja", "pt-BR", "ru"} {
-			text := values[code]
-			if text == "" {
-				t.Fatalf("missing translation %s: %s", code, key)
-			}
-			if strings.Join(formats.FindAllString(text, -1), ",") != strings.Join(formats.FindAllString(key, -1), ",") {
-				t.Fatalf("format mismatch %s: %s", code, key)
-			}
-		}
-	}
-	sources, err := filepath.Glob("*.go")
-	if err != nil {
-		t.Fatal(err)
-	}
-	literals := regexp.MustCompile(`\.tr\(("(?:[^"\\]|\\.)*")\)`)
-	for _, path := range sources {
-		if strings.HasSuffix(path, "_test.go") {
-			continue
-		}
-		source, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, match := range literals.FindAllSubmatch(source, -1) {
-			key, err := strconv.Unquote(string(match[1]))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if translations[key] == nil {
-				t.Fatalf("uncatalogued source in %s: %s", path, key)
-			}
-		}
+	cmd := exec.CommandContext(t.Context(), "go", "run", "./tools/i18ncheck")
+	cmd.Dir = "../../../.."
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("desktop i18n check failed: %v\n%s", err, output)
 	}
 	for _, skin := range []string{"boardui"} {
 		for _, theme := range []string{"light", "dark"} {
-			for _, language := range []struct{ code, general, history, native string }{
-				{"zh-CN", "通用", "资料库", "简体中文"}, {"en", "General", "Library", "English"},
-				{"ja", "一般", "ライブラリ", "日本語"}, {"pt-BR", "Geral", "Biblioteca", "Português (Brasil)"}, {"ru", "Общие", "Библиотека", "Русский"},
+			for _, language := range []struct{ code, general, history, native, auditTitle string }{
+				{"zh-CN", "通用", "资料库", "简体中文", "复制生命周期追踪"},
+				{"en", "General", "Library", "English", "Clipboard Lifecycle Traces"},
+				{"ja", "一般", "ライブラリ", "日本語", "クリップボードのライフサイクルトレース"},
+				{"pt-BR", "Geral", "Biblioteca", "Português (Brasil)", "Rastreamentos da área de transferência"},
+				{"ru", "Общие", "Библиотека", "Русский", "Трассировки буфера обмена"},
 			} {
 				t.Run(skin+"/"+theme+"/"+language.code, func(t *testing.T) {
 
@@ -166,6 +128,33 @@ func scenarioI18n(t *testing.T) {
 					if strings.Contains(fmt.Sprintf(d.tr("已选择 %d 项"), 2), "%!") {
 						t.Fatal("invalid formatted label")
 					}
+					t.Run("audit", func(t *testing.T) {
+						trace := engine.AuditTraceSummary{
+							TraceID: "i18n-audit-trace", Kind: "copy", Origin: "local_system",
+							SourceAppName: "示例应用", ContentType: "text", CreatedMs: time.Now().UnixMilli(),
+							Stages: engine.AuditStageSummary{Capture: "ok"},
+						}
+						d.audit.loaded = true
+						d.audit.traces = []engine.AuditTraceSummary{trace}
+						d.audit.cacheDetail(trace.TraceID, engine.AuditTraceDetail{Trace: trace}, false)
+						if err := tt.Click(d.tr("审计日志")); err != nil {
+							t.Fatal(err)
+						}
+						tt.Advance(400 * time.Millisecond)
+						if err := tt.Click(d.auditTraceTitle(trace)); err != nil {
+							t.Fatal(err)
+						}
+						tt.Advance(400 * time.Millisecond)
+						for _, label := range []string{language.auditTitle, d.tr("阶段证据时间线"), d.tr("① Capture · 本机捕获")} {
+							if !tt.HasText(label) {
+								t.Fatalf("missing audit label: %s", label)
+							}
+						}
+						if !tt.HasText(d.auditTraceTitle(trace)) || !strings.Contains(d.auditTraceTitle(trace), trace.SourceAppName) {
+							t.Fatal("audit source application name changed")
+						}
+						proof.Capture(t, tt)
+					})
 					p := newQuickDemo(theme, "history")
 					p.language = language.code
 					qt := ui.NewTesterWith(p.panel, 380, 366, ui.TesterOptions{Dark: theme == "dark"})

@@ -90,6 +90,9 @@ func (d *viewState) switchWorkspace(target string) {
 		}
 	case "plugins":
 		d.openPluginSettings("")
+	case "audit":
+		d.page = "audit"
+		d.refreshAudit(true)
 	case "settings":
 		d.page = "settings"
 		if d.settings.Value == "" || d.settings.Value == "plugins" {
@@ -172,6 +175,17 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		pluginsItem.BadgeTone = desktopkit.StatusInfo
 	}
 
+	auditItem := desktopkit.ActivityRailItem{
+		ID:     "audit",
+		Label:  d.tr("审计日志"),
+		Icon:   desktopkit.IconShield,
+		Active: d.page == "audit",
+	}
+	if d.audit.availability.Degraded {
+		warn := desktopkit.StatusWarning
+		auditItem.Indicator = &warn
+	}
+
 	settingsItem := desktopkit.ActivityRailItem{
 		ID:           "settings",
 		Label:        d.tr("设置"),
@@ -184,7 +198,7 @@ func (d *viewState) activityRailItems() ([]desktopkit.ActivityRailItem, []deskto
 		settingsItem.Indicator = &warn
 	}
 
-	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem}, []desktopkit.ActivityRailItem{settingsItem}
+	return []desktopkit.ActivityRailItem{historyItem, devicesItem, pluginsItem, auditItem}, []desktopkit.ActivityRailItem{settingsItem}
 }
 
 func (d *viewState) renderActivityRail(c *ui.Context, k desktopkit.Kit, compactStrip bool) {

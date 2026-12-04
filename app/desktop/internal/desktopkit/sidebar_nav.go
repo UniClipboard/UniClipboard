@@ -55,6 +55,8 @@ type SidebarNavSection struct {
 	ID    string
 	Title string
 	Items []SidebarNavItem
+	// State 可选地为该分区指定独立的选中状态；为空时沿用 SidebarNav 的默认 NavState。
+	State *NavState
 	// Action 是标题上的命令（图标按钮），More 是条目后的链接行。
 	Action      *NavAction
 	More        *NavAction
@@ -72,6 +74,9 @@ type SidebarNavProps struct {
 	Announcement func() AnnouncementResult
 	// Footer 固定在底部（如设置），与其他条目一样选中。
 	Footer []SidebarNavItem
+	// FooterContent renders custom footer content pinned below the scroll area,
+	// aligned to the same 12-DIP sidebar grid as the navigation rows.
+	FooterContent func()
 	// FooterIcons lays out the footer as one row of equal-width icon buttons.
 	FooterIcons bool
 	Compact     bool
@@ -249,10 +254,13 @@ func (k Kit) navFont() float32 {
 	return 14
 }
 
-// navOrder 列出可选条目 id（按显示顺序，跳过收起分区的条目）。
-func navOrder(p SidebarNavProps) []string {
+// navOrder 列出可选条目 id（按显示顺序，跳过收起分区或使用独立 NavState 的分区）。
+func navOrder(st *NavState, p SidebarNavProps) []string {
 	var ids []string
 	for _, s := range p.Sections {
+		if s.State != nil && s.State != st {
+			continue
+		}
 		if s.Collapse != nil && s.Collapse.Collapsed {
 			continue
 		}
@@ -269,6 +277,11 @@ func navOrder(p SidebarNavProps) []string {
 // SidebarNav renders single-selection navigation with keyboard-focusable rows.
 func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Element {
 	st.changed, st.cmd, st.cmdSec = false, NavNoCommand, ""
+	for _, s := range p.Sections {
+		if s.State != nil && s.State != st {
+			s.State.changed, s.State.cmd, s.State.cmdSec = false, NavNoCommand, ""
+		}
+	}
 	if p.Compact {
 		return k.SidebarNavCompact(c, st, p)
 	}
@@ -283,7 +296,11 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 		body := k.Scroll(c).Grow(1).MinHeight(0).Gap(14).Padding(0, 12, 0, 0)
 		body.Children(func() {
 			for _, s := range p.Sections {
-				k.navSection(c, st, s, lk, p.Label)
+				secState := st
+				if s.State != nil {
+					secState = s.State
+				}
+				k.navSection(c, secState, s, lk, p.Label)
 			}
 		})
 		if p.Announcement != nil {
@@ -293,6 +310,10 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 					res.Margin(8, 0, 4, 0)
 				}
 			})
+		}
+		if p.FooterContent != nil {
+			ui.Box(c.Key("footer-sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(6, 12, 6, 0)
+			ui.Column(c.Key("footer-content")).Shrink(0).Padding(0, 12, 4, 0).Children(p.FooterContent)
 		}
 		if len(p.Footer) > 0 {
 			var foot ui.Element
@@ -310,7 +331,7 @@ func (k Kit) SidebarNav(c *ui.Context, st *NavState, p SidebarNavProps) ui.Eleme
 			})
 		}
 	})
-	k.navKeys(nav, st, navOrder(p))
+	k.navKeys(nav, st, navOrder(st, p))
 	return nav
 }
 

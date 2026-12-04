@@ -1946,7 +1946,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 			peerPK:       append([]byte(nil), d.PublicKey...),
 			route:        route,
 			effectiveMax: effMax,
-			key:          targetKey{b.id, TargetDevice, d.ID},
+			key:          targetKey{backend: b.id, kind: TargetDevice, id: d.ID},
 			view:         pv,
 			clip:         b.wireClipOf(pv),
 		})

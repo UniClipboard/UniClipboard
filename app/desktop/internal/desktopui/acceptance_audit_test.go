@@ -1,0 +1,727 @@
+package desktopui
+
+import (
+	"bytes"
+	"context"
+	"encoding/csv"
+	"encoding/json"
+	"image/png"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/engine"
+	api "github.com/uniclipboard/unic/internal/localapi"
+)
+
+func TestAuditWorkspaceReadOnlyView(t *testing.T) {
+	nowMs := time.Now().UnixMilli()
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newDemo("history", theme)
+			d.audit.loaded = true
+			d.audit.availability = engine.AuditAvailability{
+				Status:        "degraded",
+				Degraded:      true,
+				DroppedCount:  3,
+				RetentionDays: 30,
+			}
+			d.audit.traces = []engine.AuditTraceSummary{
+				{
+					TraceID:       "trc_blocked_1",
+					Kind:          "copy",
+					Origin:        "local_system",
+					SourceAppID:   "com.agilebits.onepassword7",
+					SourceAppName: "1Password",
+					ContentType:   "text",
+					SizeBytes:     32,
+					Impact:        "blocked",
+					PrimaryReason: "api_token",
+					CreatedMs:     nowMs,
+					UpdatedMs:     nowMs,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "blocked",
+						Commit:     "blocked",
+						Sync:       "blocked",
+						Use:        "unavailable",
+						End:        "terminated",
+					},
+				},
+				{
+					TraceID:          "trc_restart_2",
+					Kind:             "copy",
+					Origin:           "explicit",
+					HistoryID:        "hist_deleted_1",
+					ContentType:      "image",
+					SizeBytes:        4096,
+					Impact:           "unknown",
+					Incomplete:       true,
+					IncompleteReason: "service_restart",
+					CreatedMs:        nowMs - 1000,
+					UpdatedMs:        nowMs - 1000,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "ok",
+						Commit:     "ok",
+						Sync:       "unknown",
+						Use:        "unavailable",
+						End:        "deleted",
+					},
+				},
+			}
+			d.audit.selectedID = "trc_restart_2"
+			d.audit.detailLoadedID = "trc_restart_2"
+			d.audit.detailHistoryAvailable = false
+			d.audit.showStructured = true
+			d.audit.detail = &engine.AuditTraceDetail{
+				Trace: d.audit.traces[1],
+				Steps: []engine.AuditStep{
+					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000, DurationMs: 1},
+					{Seq: 2, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 995, DurationMs: 2},
+					{Seq: 3, Stage: "sync", Type: "sync.attempt_started", Status: "unknown", AtMs: nowMs - 990, DurationMs: 0, ReasonCode: "service_restart"},
+					{Seq: 4, Stage: "end", Type: "end.history_deleted", Status: "ok", AtMs: nowMs - 500, DurationMs: 0},
+				},
+				Attempts: []engine.AuditAttempt{
+					{
+						AttemptID:   "att_1",
+						OperationID: "op_1",
+						Trigger:     "explicit",
+						Disposition: "unknown",
+						ReasonCode:  "service_restart",
+						StartedMs:   nowMs - 990,
+						InFlight:    false,
+						Targets: []engine.AuditTarget{
+							{
+								TargetID:     "peer-alpha",
+								TargetKind:   "device",
+								BackendID:    "builtin.tailcat",
+								Status:       "sent",
+								ReceiptStage: "remote_received",
+								P2POutcome:   "remote_received",
+								RelayOutcome: "relay_stored",
+								UpdatedMs:    nowMs - 950,
+							},
+						},
+					},
+				},
+			}
+
+			tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+
+			// Activity Rail must expose "审计日志" and switch to the audit workspace.
+			if _, ok := tt.AccessByRole(ui.RoleTab, "审计日志"); !ok {
+				if _, ok2 := tt.AccessByRole(ui.RoleButton, "审计日志"); !ok2 {
+					t.Fatalf("Activity Rail missing 审计日志 item")
+				}
+			}
+			tt.Click("审计日志")
+			if d.page != "audit" {
+				t.Fatalf("expected page=audit after clicking rail item, got %q", d.page)
+			}
+
+			// Verify resend is disabled when original history is unavailable.
+			btn, ok := tt.AccessByRole(ui.RoleButton, "重新发送不可用")
+			if !ok {
+				t.Fatalf("expected disabled resend button when original history is unavailable")
+			}
+			if !btn.Disabled {
+				t.Fatalf("expected resend button to be disabled when history is unavailable")
+			}
+		})
+	}
+}
+
+// Exercise the production audit workspace and local API with an isolated unicd.
+// The export destination stands in for the native save dialog.
+func checkAuditManagement(t *testing.T, ctx context.Context, desktop *Desktop, client *api.Client, spin func(string, func() bool)) (string, []byte) {
+	t.Helper()
+	d := desktop.d
+	type exportResult struct {
+		data []byte
+		err  error
+	}
+	exports := make(chan exportResult, 1)
+	desktop.SetAuditExporter(func(ctx context.Context, format string, q engine.AuditListQuery) (string, error) {
+		var output bytes.Buffer
+		err := client.ExportAudit(ctx, format, q, &output)
+		exports <- exportResult{output.Bytes(), err}
+		return "audit.csv", err
+	})
+	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, TextScale: 1}})
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatal(err)
+		}
+	}
+	choose := func(role ui.Role, trigger, option string) {
+		t.Helper()
+		control, ok := tt.AccessByRole(role, trigger)
+		if !ok || control.Disabled || control.Offscreen {
+			t.Fatalf("audit control %q unavailable", trigger)
+		}
+		tt.ClickAt(control.Bounds.X+control.Bounds.W/2, control.Bounds.Y+control.Bounds.H/2)
+		if err := boarduiChooseMenu(tt, option); err != nil {
+			t.Fatal(err)
+		}
+	}
+	click("审计日志")
+	spin("audit workspace loaded", func() bool {
+		tt.Frame()
+		return d.audit.detail != nil && !d.audit.loading
+	})
+	selected := d.audit.selectedID
+	choose(ui.RoleMenuButton, "管理审计日志", "导出审计日志…")
+	choose(ui.RolePopUpButton, "导出范围", "当前追踪")
+	choose(ui.RolePopUpButton, "文件格式", "CSV")
+	click("选择保存位置…")
+	spin("audit export completed", func() bool {
+		tt.Frame()
+		return len(exports) == 1 && d.audit.management.exportSince.IsZero()
+	})
+	exported := <-exports
+	if exported.err != nil {
+		t.Fatal(exported.err)
+	}
+	rows, err := csv.NewReader(bytes.NewReader(exported.data)).ReadAll()
+	if err != nil || len(rows) != 2 || len(rows[1]) != 7 || rows[1][0] != selected {
+		t.Fatalf("CSV export did not contain just the selected trace: %v", err)
+	}
+	var exportedDetail engine.AuditTraceDetail
+	if err := json.Unmarshal([]byte(rows[1][6]), &exportedDetail); err != nil || exportedDetail.Trace.TraceID != selected {
+		t.Fatalf("CSV step evidence missing: %v", err)
+	}
+
+	choose(ui.RoleMenuButton, "管理审计日志", "审计日志保留期…")
+	choose(ui.RolePopUpButton, "审计日志保留期", "7 天")
+	click("保存")
+	spin("retention visible", func() bool {
+		tt.Frame()
+		return !d.audit.management.retentionOpen && d.audit.availability.RetentionDays == 7 && !d.audit.loading
+	})
+	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
+	click("取消")
+	if _, err := client.GetAuditTrace(ctx, selected); err != nil {
+		t.Fatalf("cancel changed an audit record: %v", err)
+	}
+	choose(ui.RoleMenuButton, "管理审计日志", "清空审计日志…")
+	click("清空")
+	spin("clear receipt visible", func() bool {
+		tt.Frame()
+		return !d.audit.management.clearOpen && !d.audit.loading && d.audit.detail != nil && d.audit.detail.Trace.EntryType == "audit.cleared"
+	})
+	if len(d.audit.traces) != 1 || d.audit.selectedID == selected {
+		t.Fatal("cleared audit records are still visible")
+	}
+	receiptID := d.audit.selectedID
+	click("历史")
+	return receiptID, exported.data
+}
+
+func TestAuditWorkspacePrototypeVisualParity(t *testing.T) {
+	now := time.Now()
+	nowMs := now.UnixMilli()
+	yestMs := now.Add(-26 * time.Hour).UnixMilli()
+	boolTrue := true
+	boolFalse := false
+	shotDir := os.Getenv("UNIC_AUDIT_SCREENSHOT_DIR")
+
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newDemo("audit", theme)
+			d.audit.loaded = true
+			d.audit.availability = engine.AuditAvailability{
+				Status:        "ok",
+				RetentionDays: 30,
+			}
+			d.devices = []device{
+				{id: "dev-iphone", name: "iPhone 16 Pro"},
+				{id: "dev-win", name: "Windows 台式机"},
+			}
+			d.channels = []externalChannel{
+				{id: "external:wetype", name: "微信输入法"},
+			}
+			d.audit.traces = []engine.AuditTraceSummary{
+				{
+					TraceID:           "trc_89214_abcdef01",
+					Kind:              "copy",
+					Origin:            "local_system",
+					HistoryID:         "hist_89214",
+					SourceAppID:       "pl.maketheweb.cleanshotx",
+					SourceAppName:     "CleanShot X",
+					SourceAppPlatform: "macOS",
+					ContentType:       "image",
+					SizeBytes:         1908408,
+					Impact:            "synced",
+					CreatedMs:         nowMs - 120000,
+					UpdatedMs:         nowMs - 118000,
+					TargetIDs:         []string{"dev-iphone", "dev-win", "external:wetype"},
+					AttemptCount:      1,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "ok",
+						Commit:     "ok",
+						Sync:       "pending",
+						Use:        "ok",
+						End:        "active",
+					},
+				},
+				{
+					TraceID:       "trc_block_01_998877",
+					Kind:          "copy",
+					Origin:        "host_block",
+					SourceAppID:   "com.1password.1password",
+					SourceAppName: "1Password",
+					OSMarker:      "org.nspasteboard.ConcealedType",
+					ContentType:   "text",
+					SizeBytes:     -1,
+					Impact:        "blocked",
+					PrimaryReason: "concealed_type",
+					CreatedMs:     nowMs - 300000,
+					UpdatedMs:     nowMs - 300000,
+					Stages: engine.AuditStageSummary{
+						Capture:    "blocked",
+						Processing: "skipped",
+						Commit:     "skipped",
+						Sync:       "skipped",
+						Use:        "skipped",
+						End:        "terminated",
+					},
+				},
+				{
+					TraceID:       "trc_89195_token001",
+					Kind:          "copy",
+					Origin:        "local_system",
+					HistoryID:     "hist_89195",
+					SourceAppID:   "com.apple.Terminal",
+					SourceAppName: "Terminal",
+					ContentType:   "text",
+					SizeBytes:     56,
+					Impact:        "blocked",
+					PrimaryReason: "api_token",
+					CreatedMs:     nowMs - 3600000,
+					UpdatedMs:     nowMs - 3600000,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "blocked",
+						Commit:     "ok",
+						Sync:       "blocked",
+						Use:        "skipped",
+						End:        "active",
+					},
+				},
+				{
+					TraceID:          "trc_89132_timeout",
+					Kind:             "copy",
+					Origin:           "local_system",
+					HistoryID:        "hist_89132",
+					SourceAppID:      "company.thebrowser.Browser",
+					SourceAppName:    "Arc",
+					ContentType:      "text",
+					SizeBytes:        146,
+					Impact:           "failed",
+					Incomplete:       true,
+					IncompleteReason: "service_restart",
+					CreatedMs:        yestMs,
+					UpdatedMs:        yestMs,
+					TargetIDs:        []string{"dev-iphone", "dev-win"},
+					AttemptCount:     2,
+					Stages: engine.AuditStageSummary{
+						Capture:    "ok",
+						Processing: "failed",
+						Commit:     "ok",
+						Sync:       "unknown",
+						Use:        "skipped",
+						End:        "active",
+					},
+				},
+			}
+			d.audit.selectedID = d.audit.traces[0].TraceID
+			d.audit.detailLoadedID = d.audit.traces[0].TraceID
+			d.audit.detailHistoryAvailable = true
+			d.audit.detail = &engine.AuditTraceDetail{
+				Trace: d.audit.traces[0],
+				Steps: []engine.AuditStep{
+					{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 120000, DurationMs: 2},
+					{Seq: 2, Stage: "processing", Type: "processor.guard", Status: "ok", AtMs: nowMs - 119998, DurationMs: 1, ActorID: "builtin.security", Meta: &engine.AuditStepMeta{Persist: &boolTrue, Sync: &boolTrue}},
+					{Seq: 3, Stage: "processing", Type: "processor.annotate", Status: "ok", AtMs: nowMs - 119997, DurationMs: 3, ActorID: "builtin.classify", Meta: &engine.AuditStepMeta{AddedTags: []string{"#截图", "#图片"}}},
+					{Seq: 4, Stage: "processing", Type: "enrich.completed", Status: "ok", AtMs: nowMs - 119980, DurationMs: 14, ActorID: "builtin.preview"},
+					{Seq: 5, Stage: "commit", Type: "commit.stored", Status: "ok", AtMs: nowMs - 119990, DurationMs: 5},
+					{Seq: 6, Stage: "use", Type: "use.action_finished", Status: "ok", AtMs: nowMs - 60000, DurationMs: 420, ActorID: "unic.wenshushu", Meta: &engine.AuditStepMeta{ActionKey: "share.temp_link", ExternalEffect: "confirmed"}},
+				},
+				Attempts: []engine.AuditAttempt{
+					{
+						AttemptID:   "att_89214_1",
+						OperationID: "op_89214_1",
+						Trigger:     "auto",
+						Disposition: "partial",
+						StartedMs:   nowMs - 119985,
+						FinishedMs:  nowMs - 118565,
+						Targets: []engine.AuditTarget{
+							{TargetID: "dev-iphone", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "remote_received", P2POutcome: "remote_received", UpdatedMs: nowMs - 119967},
+							{TargetID: "dev-win", TargetKind: "device", BackendID: "builtin.tailcat", Status: "sent", ReceiptStage: "relay_stored", P2POutcome: "timeout", RelayOutcome: "relay_stored", UpdatedMs: nowMs - 118565},
+							{TargetID: "external:wetype", TargetKind: "channel", BackendID: "external.wetype", Status: "skipped", ReasonCode: "policy_filtered", UpdatedMs: nowMs - 119985},
+						},
+					},
+				},
+				ChildTraceIDs: []string{"trc_89215_child"},
+			}
+			_ = boolFalse
+
+			var copied string
+			d.copyText = func(s string) error { copied = s; return nil }
+
+			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{Dark: theme == "dark"})
+			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+			tt.Frame()
+
+			if !tt.HasText("复制生命周期追踪") {
+				t.Fatalf("missing workspace header title")
+			}
+			if !tt.HasText("捕获") || !tt.HasText("同步") || !tt.HasText("终结") {
+				t.Fatalf("missing 6-stage interactive ribbon")
+			}
+			if !tt.HasText("时间线") || !tt.HasText("白名单 JSON") {
+				t.Fatalf("missing inspector view mode segmented control")
+			}
+			if !tt.HasText("本机存储") {
+				t.Fatalf("missing sidebar storage card")
+			}
+
+			if shotDir != "" {
+				if err := os.MkdirAll(shotDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(shotDir, "audit-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, tt.Image()); err != nil {
+					_ = f.Close()
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Test Copy Trace ID pill
+			if err := tt.Click("复制 Trace ID"); err != nil {
+				t.Fatalf("click copy trace ID: %v", err)
+			}
+			if copied != d.audit.traces[0].TraceID {
+				t.Fatalf("copied=%q, want %q", copied, d.audit.traces[0].TraceID)
+			}
+
+			// Test switching to Allowlisted JSON view
+			if err := tt.Click("白名单 JSON"); err != nil {
+				t.Fatalf("click json mode: %v", err)
+			}
+			if !d.audit.showStructured {
+				t.Fatalf("expected showStructured=true after clicking 白名单 JSON")
+			}
+			if !tt.HasText("复制 JSON") {
+				t.Fatalf("missing copy JSON button in structured view")
+			}
+
+			// Verify medium split width (1080x760) & narrow single-pane (920x760)
+			if theme == "dark" {
+				d.audit.showStructured = false
+				d.audit.detailOpen = false
+				tt1080 := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true})
+				tt1080.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt1080.Frame()
+				tt1080.Frame()
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-1080-split.png"))
+					if err == nil {
+						_ = png.Encode(f, tt1080.Image())
+						_ = f.Close()
+					}
+				}
+
+				tt920 := ui.NewTesterWith(d.view, 920, 760, ui.TesterOptions{Dark: true})
+				tt920.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+				tt920.Frame()
+				tt920.Frame()
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-920-list.png"))
+					if err == nil {
+						_ = png.Encode(f, tt920.Image())
+						_ = f.Close()
+					}
+				}
+				// Click first trace to enter full-width detail view
+				if err := tt920.Click("CleanShot X 复制图片 · 1.8 MB"); err != nil {
+					t.Fatalf("click trace in 920px single pane: %v", err)
+				}
+				tt920.Frame()
+				if !d.audit.detailOpen || !tt920.HasText("← 返回追踪列表") {
+					t.Fatalf("expected single-pane detail view with back button at 920px")
+				}
+				if shotDir != "" {
+					f, err := os.Create(filepath.Join(shotDir, "audit-920-detail.png"))
+					if err == nil {
+						_ = png.Encode(f, tt920.Image())
+						_ = f.Close()
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
+	nowMs := time.Now().UnixMilli()
+	traceA := engine.AuditTraceSummary{
+		TraceID:       "trc_switch_a",
+		Kind:          "copy",
+		Origin:        "local_system",
+		SourceAppName: "AlphaApp",
+		ContentType:   "text",
+		SizeBytes:     42,
+		Impact:        "synced",
+		CreatedMs:     nowMs - 2000,
+		UpdatedMs:     nowMs - 2000,
+		Stages: engine.AuditStageSummary{
+			Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "skipped", End: "active",
+		},
+	}
+	traceB := engine.AuditTraceSummary{
+		TraceID:       "trc_switch_b",
+		Kind:          "copy",
+		Origin:        "local_system",
+		SourceAppName: "BetaApp",
+		ContentType:   "image",
+		SizeBytes:     2048,
+		Impact:        "blocked",
+		PrimaryReason: "api_token",
+		CreatedMs:     nowMs - 1000,
+		UpdatedMs:     nowMs - 1000,
+		Stages: engine.AuditStageSummary{
+			Capture: "ok", Processing: "blocked", Commit: "skipped", Sync: "blocked", Use: "skipped", End: "terminated",
+		},
+	}
+	detailA := engine.AuditTraceDetail{
+		Trace: traceA,
+		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 2000}},
+	}
+	detailB := engine.AuditTraceDetail{
+		Trace: traceB,
+		Steps: []engine.AuditStep{{Seq: 1, Stage: "capture", Type: "capture.admitted", Status: "ok", AtMs: nowMs - 1000}},
+	}
+
+	t.Run("cached-switch-animates-without-loading-flash", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+
+		regBefore, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region before switch")
+		}
+
+		// Switch A -> B: cached detail appears immediately without a loading placeholder,
+		// and uses stationary fade-in without shifting horizontally away from the divider.
+		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+			t.Fatalf("click trace B: %v", err)
+		}
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading flash when switching to cached audit trace")
+		}
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceB.TraceID {
+			t.Fatalf("expected detail B immediately, got %+v", d.audit.detail)
+		}
+		regMid, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region mid-switch")
+		}
+		if regMid.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected stationary inspector without horizontal gap: before.X=%v mid.X=%v", regBefore.Bounds.X, regMid.Bounds.X)
+		}
+
+		tt.Advance(300 * time.Millisecond)
+		regAfter, ok := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if !ok {
+			t.Fatal("missing inspector region after switch")
+		}
+		if regAfter.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected inspector to settle at X=%v, got %v", regBefore.Bounds.X, regAfter.Bounds.X)
+		}
+
+		// Switch B -> A back and forth: still no loading flash.
+		if err := tt.Click(d.auditTraceTitle(traceA)); err != nil {
+			t.Fatalf("click trace A: %v", err)
+		}
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading flash when switching back to trace A")
+		}
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected detail A immediately, got %+v", d.audit.detail)
+		}
+	})
+
+	t.Run("uncached-live-switch-keeps-previous-detail-until-loaded", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.live = &liveState{}
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+
+		// Select uncached traceB in live mode: previous detail stays visible (no blank flash).
+		d.selectAuditTrace(traceB.TraceID)
+		if d.audit.detail == nil || d.audit.detail.Trace.TraceID != traceA.TraceID {
+			t.Fatalf("expected previous detail A to stay visible while B loads, got %+v", d.audit.detail)
+		}
+		d.live = nil // keep render self-contained without a live API client
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+		if tt.HasText("正在加载追踪详情…") {
+			t.Fatal("unexpected loading placeholder while previous detail is kept visible")
+		}
+		if !tt.HasText("AlphaApp") {
+			t.Fatal("expected previous trace detail content to remain stable while loading")
+		}
+	})
+
+	t.Run("reduce-motion-disables-slide", func(t *testing.T) {
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{traceA, traceB}
+		d.audit.selectedID = traceA.TraceID
+		d.audit.detail = &detailA
+		d.audit.detailLoadedID = traceA.TraceID
+		d.audit.cacheDetail(traceA.TraceID, detailA, true)
+		d.audit.cacheDetail(traceB.TraceID, detailB, false)
+
+		tt := ui.NewTesterWith(d.view, 1280, 800, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+		regBefore, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+
+		if err := tt.Click(d.auditTraceTitle(traceB)); err != nil {
+			t.Fatalf("click trace B: %v", err)
+		}
+		regAfter, _ := tt.AccessByRole(ui.RoleRegion, "追踪详情")
+		if regAfter.Bounds.X != regBefore.Bounds.X {
+			t.Fatalf("expected no horizontal slide under ReduceMotion: before.X=%v after.X=%v", regBefore.Bounds.X, regAfter.Bounds.X)
+		}
+	})
+
+	t.Run("header-height-stays-fixed-across-long-and-short-sources", func(t *testing.T) {
+		shortTrace := traceA
+		shortTrace.TraceID = "trc_short_src"
+		shortTrace.HistoryID = "50ed40e7f32fd77"
+		shortTrace.SourceAppName = "ai.lody.desktop"
+		longTrace := traceB
+		longTrace.TraceID = "trc_long_src"
+		longTrace.HistoryID = "99ab12cd34ef56"
+		longTrace.SourceAppName = "com.parallels.desktop.console.very.long.bundle.identifier"
+
+		shortDet := engine.AuditTraceDetail{Trace: shortTrace, Steps: detailA.Steps}
+		longDet := engine.AuditTraceDetail{Trace: longTrace, Steps: detailB.Steps}
+
+		d := newDemo("audit", "dark")
+		d.audit.loaded = true
+		d.audit.traces = []engine.AuditTraceSummary{shortTrace, longTrace}
+		d.audit.selectedID = shortTrace.TraceID
+		d.audit.detail = &shortDet
+		d.audit.detailLoadedID = shortTrace.TraceID
+		d.audit.detailHistoryAvailable = true
+		d.audit.cacheDetail(shortTrace.TraceID, shortDet, true)
+		d.audit.cacheDetail(longTrace.TraceID, longDet, true)
+
+		tt := ui.NewTesterWith(d.view, 1080, 760, ui.TesterOptions{Dark: true, Preferences: ui.Preferences{ReduceMotion: true}})
+		tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+		tt.Frame()
+
+		segBefore, ok := tt.AccessByRole(ui.RoleToggleButton, "时间线")
+		if !ok {
+			t.Fatal("missing timeline toggle before switch")
+		}
+		if err := tt.Click(d.auditTraceTitle(longTrace)); err != nil {
+			t.Fatalf("click long-source trace: %v", err)
+		}
+		segAfter, ok := tt.AccessByRole(ui.RoleToggleButton, "时间线")
+		if !ok {
+			t.Fatal("missing timeline toggle after switch")
+		}
+		if segAfter.Bounds.Y != segBefore.Bounds.Y {
+			t.Fatalf("inspector header height shifted on long source name: before.Y=%v after.Y=%v", segBefore.Bounds.Y, segAfter.Bounds.Y)
+		}
+	})
+}
+
+func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
+	d := newDemo("plugins", "dark")
+	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: true})
+	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+	tt.Frame()
+
+	pluginHeading, ok := tt.AccessByRole(ui.RoleHeading, "插件")
+	if !ok {
+		t.Fatal("missing plugins sidebar heading")
+	}
+	pluginItem, ok := tt.AccessByRole(ui.RoleListItem, "插件市场")
+	if !ok {
+		t.Fatal("missing plugins sidebar item")
+	}
+
+	if err := tt.Click("审计日志"); err != nil {
+		t.Fatalf("switch to audit workspace: %v", err)
+	}
+	tt.Frame()
+
+	auditHeading, ok := tt.AccessByRole(ui.RoleHeading, "视图")
+	if !ok {
+		t.Fatal("missing audit sidebar heading")
+	}
+	auditTabItem, ok := tt.AccessByRole(ui.RoleListItem, "复制生命周期")
+	if !ok {
+		t.Fatal("missing audit tab sidebar item")
+	}
+	auditImpactItem, ok := tt.AccessByRole(ui.RoleListItem, "全部追踪")
+	if !ok {
+		t.Fatal("missing audit impact sidebar item")
+	}
+	clearBtn, ok := tt.AccessByRole(ui.RoleButton, "清空本地审计")
+	if !ok {
+		t.Fatal("missing audit clear button in footer")
+	}
+
+	if auditHeading.Bounds.X != pluginHeading.Bounds.X || auditHeading.Bounds.Y != pluginHeading.Bounds.Y {
+		t.Fatalf("audit sidebar heading mismatch: audit=(%v,%v) plugins=(%v,%v)",
+			auditHeading.Bounds.X, auditHeading.Bounds.Y, pluginHeading.Bounds.X, pluginHeading.Bounds.Y)
+	}
+	if auditTabItem.Bounds.X != pluginItem.Bounds.X || auditTabItem.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit tab item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
+			auditTabItem.Bounds.X, auditTabItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+	if auditImpactItem.Bounds.X != pluginItem.Bounds.X || auditImpactItem.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit impact item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
+			auditImpactItem.Bounds.X, auditImpactItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+	if clearBtn.Bounds.X != pluginItem.Bounds.X || clearBtn.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit footer button geometry mismatch: footer=(x=%v,w=%v) nav=(x=%v,w=%v)",
+			clearBtn.Bounds.X, clearBtn.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+}

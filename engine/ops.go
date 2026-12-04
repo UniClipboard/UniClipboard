@@ -28,6 +28,9 @@ type opEntry struct {
 	productRecorded   bool
 	kind              DiagnosticContentKind
 	recorded          bool // the final summary was written
+	auditRecorded     bool // the final audit op summary was written
+	traceID           string
+	attemptID         string
 	lastProgressEvent time.Time
 }
 

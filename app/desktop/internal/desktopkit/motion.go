@@ -23,6 +23,19 @@ var SnappySpring = ui.Animation{
 // layout morphs.
 const SnappyFadeDuration = 200 * time.Millisecond
 
+const (
+	// DetailSwitchDuration is the shared duration for master-detail content switches.
+	DetailSwitchDuration = 180 * time.Millisecond
+	// DetailSwitchSlideDistance is the horizontal entrance offset (in DIPs) for detail switches.
+	DetailSwitchSlideDistance float32 = 14
+	// DetailSwitchMinOpacity is the starting opacity for detail switches.
+	DetailSwitchMinOpacity float32 = 0.45
+	// DetailFadeMinOpacity is the starting opacity for stationary (no-translate) detail crossfades.
+	DetailFadeMinOpacity float32 = 0.72
+	// DetailStaleOpacity is the dimmed opacity while a detail pane is refreshing stale content.
+	DetailStaleOpacity float32 = 0.78
+)
+
 var (
 	snappyFadeEase  = ui.CubicBezier(.22, 1, .36, 1)
 	easeDrawerSlide = ui.CubicBezier(.32, .72, 0, 1)
@@ -140,4 +153,71 @@ func SnappyErrorShake(el ui.Element, key string, seq int, reduceMotion bool) flo
 		st.active = false
 	}
 	return x
+}
+
+type detailSwitchState struct {
+	initialized bool
+	lastKey     string
+}
+
+// DetailSwitchProgress tracks a master-detail item switch on host (a stable
+// outer container) and returns the entrance progress in [0, 1].
+// On first render, when activeKey or the previous key is empty, or when
+// reduceMotion is true, it returns 1 immediately without animating.
+func DetailSwitchProgress(host ui.Element, keyPrefix, activeKey string, reduceMotion bool) float32 {
+	st := ui.Local(host, keyPrefix+".state", func() detailSwitchState { return detailSwitchState{} })
+	pKey := keyPrefix + ".p"
+	if !st.initialized {
+		host.Jump(pKey, 1)
+		st.initialized = true
+		st.lastKey = activeKey
+	} else if activeKey != st.lastKey {
+		if st.lastKey != "" && activeKey != "" && !reduceMotion {
+			host.Jump(pKey, 0)
+		} else {
+			host.Jump(pKey, 1)
+		}
+		st.lastKey = activeKey
+	}
+	if reduceMotion {
+		host.Jump(pKey, 1)
+		return 1
+	}
+	return host.AnimateTo(pKey, 1, ui.Animation{Duration: DetailSwitchDuration, Ease: snappyFadeEase})
+}
+
+// ApplyDetailSwitchMotion applies the shared master-detail horizontal slide and
+// fade-in transform for progress p returned by DetailSwitchProgress onto target.
+func ApplyDetailSwitchMotion(target ui.Element, p float32) {
+	if p < 0.999 {
+		target.Translate(DetailSwitchSlideDistance*(1-p), 0).
+			Opacity(DetailSwitchMinOpacity + (1-DetailSwitchMinOpacity)*p)
+	}
+}
+
+// ApplyDetailFadeMotion applies a stationary opacity fade-in (no spatial shift)
+// for progress p returned by DetailSwitchProgress. Use this for full-bleed
+// master-detail inspectors where horizontal translation would open a gap along
+// the split divider.
+func ApplyDetailFadeMotion(target ui.Element, p float32) {
+	if p < 0.999 {
+		target.Opacity(DetailFadeMinOpacity + (1-DetailFadeMinOpacity)*p)
+	}
+}
+
+// ApplyStaleDimming smoothly dims host to DetailStaleOpacity while stale is true.
+// It uses NonMotion so pending refresh feedback still appears under ReduceMotion.
+func ApplyStaleDimming(host ui.Element, keyPrefix string, stale bool) {
+	target := float32(1)
+	if stale {
+		target = DetailStaleOpacity
+	}
+	a := host.AnimateTo(keyPrefix+".stale", target, ui.Animation{
+		Duration:  140 * time.Millisecond,
+		Ease:      ui.EaseOut,
+		NonMotion: true,
+	})
+	if a < 0.999 {
+		host.Opacity(a)
+	}
 }

@@ -113,6 +113,7 @@ type enrichTask struct {
 	pluginID  PluginID
 	trigger   string
 	force     bool
+	auditGen  int64
 }
 
 type enrichmentScheduler struct {
@@ -269,7 +270,7 @@ func (s *enrichmentScheduler) loop() {
 	}
 }
 
-func (e *Engine) enqueueCommitEnrichment(historyID, kind string, tags []string) {
+func (e *Engine) enqueueCommitEnrichment(generation int64, historyID, kind string, tags []string) {
 	e.mu.Lock()
 	if len(e.enrichers) == 0 {
 		e.mu.Unlock()
@@ -282,6 +283,7 @@ func (e *Engine) enqueueCommitEnrichment(historyID, kind string, tags []string) 
 				historyID: historyID,
 				pluginID:  pe.id,
 				trigger:   plugin.EnrichTriggerOnCommit,
+				auditGen:  generation,
 			})
 		}
 	}
@@ -459,6 +461,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		Code:        code,
 		Duration:    time.Since(started),
 	})
+	e.auditRecordEnrichment(task.auditGen, HistoryID(task.historyID), task.pluginID, time.Since(started).Milliseconds(), callErr)
 
 	finishNow := historyNow().UnixMilli()
 	if callErr != nil {
@@ -971,6 +974,7 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 		trigger = plugin.EnrichTriggerManual
 	}
 	matchedPlugin := false
+	auditGen := e.auditGeneration()
 	for _, pe := range enrichers {
 		if req.PluginID != "" && pe.id != req.PluginID {
 			continue
@@ -982,6 +986,7 @@ func (e *Engine) EnrichHistory(ctx context.Context, req HistoryEnrichRequest) er
 				pluginID:  pe.id,
 				trigger:   trigger,
 				force:     req.Force,
+				auditGen:  auditGen,
 			}, true)
 		}
 	}

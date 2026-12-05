@@ -183,19 +183,14 @@ func (a *adapterState) command(ctx context.Context, c api.DesktopCommand) (api.D
 	}
 }
 func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.AdapterReply {
-	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
-	defer cancel()
-	var out any
-	var err error
 	a := &n.adapter
-	select {
-	case a.gate <- struct{}{}:
-		defer func() { <-a.gate }()
-	default:
+	ctx, finish, ok := a.startCall(ctx)
+	if !ok {
 		return api.AdapterReply{Error: adapterError(engine.CodeResourceExhausted)}
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
+	defer finish()
+	var out any
+	var err error
 	decode := func(v any) bool {
 		if json.Unmarshal(in.Value, v) != nil {
 			err = adapterError(engine.CodeInvalidArgument)
@@ -315,22 +310,10 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 		case "import":
 			var s api.AdapterImport
 			if decode(&s) {
-				if len(a.leases) >= 128 {
-					err = adapterError(engine.CodeResourceExhausted)
-					break
-				}
-				var input engine.ContentInput
 				s.Snapshot.FileImagePNG = s.FileImagePNG
-				input, err = contentInput(s.Snapshot)
-				if err == nil {
-					var h engine.ContentHandle
-					h, err = n.e.ImportContent(ctx, input)
-					if err == nil {
-						a.leases[h.LeaseID] = true
-						a.leaseContent[h.LeaseID] = h.Content.ID
-						out = h
-					}
-				}
+				out, err = a.importLocked(ctx, func() (engine.ContentInput, error) {
+					return contentInput(s.Snapshot)
+				})
 			}
 		case "tree-references":
 			var l engine.LeaseID
@@ -559,16 +542,69 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 replyOut:
 	reply := api.AdapterReply{}
 	if err != nil {
-		var ee *engine.Error
-		if errors.As(err, &ee) {
-			reply.Error = ee
-		} else {
-			reply.Error = adapterError(engine.CodeUnavailable)
-		}
+		reply.Error = adapterReplyError(err)
 	} else {
 		reply.Value, _ = json.Marshal(out)
 	}
 	return reply
+}
+
+func (a *adapterState) startCall(ctx context.Context) (context.Context, func(), bool) {
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	select {
+	case a.gate <- struct{}{}:
+	default:
+		cancel()
+		return ctx, nil, false
+	}
+	a.mu.Lock()
+	return ctx, func() {
+		a.mu.Unlock()
+		<-a.gate
+		cancel()
+	}, true
+}
+
+// ImportAdapterContent imports a built-in clipboard snapshot for its active session.
+func (n *Node) ImportAdapterContent(ctx context.Context, session string, in engine.ContentInput) (engine.ContentHandle, error) {
+	a := &n.adapter
+	ctx, finish, ok := a.startCall(ctx)
+	if !ok {
+		return engine.ContentHandle{}, adapterError(engine.CodeResourceExhausted)
+	}
+	defer finish()
+	if !a.validLocked(session) {
+		return engine.ContentHandle{}, adapterError(engine.CodeResourceExpired)
+	}
+	h, err := a.importLocked(ctx, func() (engine.ContentInput, error) { return in, nil })
+	if err != nil {
+		return engine.ContentHandle{}, adapterReplyError(err)
+	}
+	return h, nil
+}
+
+func (a *adapterState) importLocked(ctx context.Context, input func() (engine.ContentInput, error)) (engine.ContentHandle, error) {
+	if len(a.leases) >= 128 {
+		return engine.ContentHandle{}, adapterError(engine.CodeResourceExhausted)
+	}
+	in, err := input()
+	if err != nil {
+		return engine.ContentHandle{}, err
+	}
+	h, err := a.n.e.ImportContent(ctx, in)
+	if err != nil {
+		return engine.ContentHandle{}, err
+	}
+	a.leases[h.LeaseID] = true
+	a.leaseContent[h.LeaseID] = h.Content.ID
+	return h, nil
+}
+
+func adapterReplyError(err error) *engine.Error {
+	if ee, ok := errors.AsType[*engine.Error](err); ok {
+		return ee
+	}
+	return adapterError(engine.CodeUnavailable)
 }
 
 type remoteDesktop struct{ n *Node }

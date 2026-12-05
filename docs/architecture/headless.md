@@ -88,6 +88,10 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+The built-in adapter imports text, HTML, and PNG snapshots without file
+references directly into the service. Both import paths use the same adapter
+session and Engine lease checks. Snapshots with file references use the
+local socket and undergo service-side path validation.
 The macOS adapter checks pasteboard types before reading content for capture. It
 treats `org.nspasteboard.ConcealedType` as a request to keep the copy out of
 history and sync. The adapter observes an empty baseline or change for that

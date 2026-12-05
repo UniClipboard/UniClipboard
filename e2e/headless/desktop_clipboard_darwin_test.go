@@ -120,7 +120,8 @@ mode = "block"
 			}
 			daemon := exec.CommandContext(ctx, binary, args...)
 			daemon.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket,
-				"UNIC_E2E_NAMED_PASTEBOARD="+name, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+				"UNIC_E2E_NAMED_PASTEBOARD="+name, "UNIC_E2E_REQUIRE_LOCAL_CLIPBOARD_IMPORT=1",
+				"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
 			stdin, err := daemon.StdinPipe()
 			need(t, err)
 			log, err := os.OpenFile(filepath.Join(artifacts, tc.name+".log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
@@ -192,11 +193,28 @@ mode = "block"
 				{Format: clip.PNG, Data: pngBytes.Bytes()},
 			}}
 			need(t, board.Write(content))
-			until(t, "native clipboard capture", func() bool {
+			until(t, "native clipboard capture with HTTP image import disabled", func() bool {
 				page, err = client.ListHistory(ctx, "", "")
 				return err == nil && len(page.Items) == 1 && len(page.Items[0].Parts) == 3
 			})
 			first := page.Items[0].ID
+			wantHashes := make(map[string][sha256.Size]byte, len(content.Parts))
+			for _, part := range content.Parts {
+				wantHashes[part.Format] = sha256.Sum256(part.Data)
+			}
+			for index, part := range page.Items[0].Parts {
+				want, ok := wantHashes[part.MIME]
+				if !ok {
+					t.Fatal("history returned an unexpected representation")
+				}
+				got := sha256.New()
+				need(t, client.CopyHistoryContent(ctx, first, index, got))
+				if !bytes.Equal(got.Sum(nil), want[:]) {
+					t.Fatal("history stored different representation bytes")
+				}
+				delete(wantHashes, part.MIME)
+			}
+			checks = append(checks, tc.name+": native capture preserves the representation hashes with HTTP image import disabled")
 			path := filepath.Join(dir, "file.txt")
 			need(t, os.WriteFile(path, []byte("hello"), 0600))
 			need(t, board.Write(clip.Snapshot{Files: []clip.File{{Name: "file.txt", Size: 5, Path: path}}}))

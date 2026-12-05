@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/app/service/internal/host"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
@@ -19,7 +20,7 @@ import (
 var openDesktopBoard = func() (clipboardintegration.Board, error) { return nativeboard.New() }
 var prepareDesktopClipboard = func(context.Context) bool { return true }
 
-func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service, applyPlain func(context.Context, string, string) error) func() {
+func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket string, lifecycle *servicelifecycle.Service, n *host.Node) func() {
 	var mu sync.Mutex
 	var board *clipboardintegration.TrackedBoard
 	var stopped chan struct{}
@@ -60,21 +61,12 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 			ready = make(chan struct{})
 			go func() {
 				defer close(stopped)
-				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready)
+				_ = clipboardintegration.RunRemoteReady(ctx, client, tracked, ready, n.ImportAdapterContent)
 			}()
 		}
 		awaitReady := ready
 		mu.Unlock()
-		deadline, cancel := context.WithTimeout(r.Context(), 10*time.Second)
-		defer cancel()
-		select {
-		case <-awaitReady:
-			w.WriteHeader(http.StatusOK)
-		case <-deadline.Done():
-			http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
-		case <-ctx.Done():
-			http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
-		}
+		replyWhenClipboardReady(ctx, w, r, awaitReady)
 	})
 	getBoard := func() *clipboardintegration.TrackedBoard {
 		mu.Lock()
@@ -89,7 +81,7 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		}
 		out := api.ClipboardApplication{Failure: "clipboard"}
 		if tracked := getBoard(); tracked != nil {
-			mark, err := tracked.Apply(r.Context(), client, req.ID, req.Plain, applyPlain)
+			mark, err := tracked.Apply(r.Context(), client, req.ID, req.Plain, n.ApplyPlainTextHistory)
 			switch {
 			case err == nil:
 				out = api.ClipboardApplication{Mark: mark}
@@ -119,5 +111,18 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 		if done != nil {
 			<-done
 		}
+	}
+}
+
+func replyWhenClipboardReady(ctx context.Context, w http.ResponseWriter, r *http.Request, ready <-chan struct{}) {
+	deadline, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	select {
+	case <-ready:
+		w.WriteHeader(http.StatusOK)
+	case <-deadline.Done():
+		http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
+	case <-ctx.Done():
+		http.Error(w, "desktop clipboard is unavailable", http.StatusServiceUnavailable)
 	}
 }

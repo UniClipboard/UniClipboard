@@ -12,9 +12,12 @@ import (
 )
 
 type Remote struct {
-	Client  *api.Client
-	Session string
+	Client      *api.Client
+	Session     string
+	importLocal localImport
 }
+
+type localImport func(context.Context, string, engine.ContentInput) (engine.ContentHandle, error)
 
 func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
 	if r.Client == nil {
@@ -31,6 +34,9 @@ func (r *Remote) call(ctx context.Context, m string, in, out any) error {
 	return r.Client.AdapterCall(request, r.Session, m, in, out)
 }
 func (r *Remote) ImportContent(ctx context.Context, in engine.ContentInput) (out engine.ContentHandle, err error) {
+	if r.importLocal != nil && len(in.Files) == 0 {
+		return r.importLocal(ctx, r.Session, in)
+	}
 	s := clip.Snapshot{CopyID: in.ObservationKey, SourceApplication: in.SourceApplication.Clone()}
 	for _, p := range in.Representations {
 		if p.Size > 64<<20 {
@@ -67,15 +73,16 @@ func (r *Remote) ReadContent(ctx context.Context, l engine.LeaseID, p engine.Par
 
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
-	return runRemote(ctx, c, b, emit, nil)
+	return runRemote(ctx, c, b, emit, nil, nil)
 }
 
 // RunRemoteReady closes ready when the initial baseline and session are ready.
-func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}) error {
-	return runRemote(ctx, c, b, nil, ready)
+// The built-in adapter imports data-only snapshots through importLocal.
+func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport) error {
+	return runRemote(ctx, c, b, nil, ready, importLocal)
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}) error {
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport) error {
 	registration := api.AdapterRegistration{LaunchID: randID()}
 	for ctx.Err() == nil {
 		var session string
@@ -88,7 +95,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 		}
 		run, stop := context.WithCancel(ctx)
-		r := &Remote{c, session}
+		r := &Remote{Client: c, Session: session, importLocal: importLocal}
 		caps := engine.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable}
 		if err := r.call(run, "capabilities", caps, nil); err != nil {
 			stop()
@@ -106,23 +113,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 		cb.Initialize(run)
 		done := make(chan struct{})
 
-		heart := make(chan struct{})
-		go func() {
-			defer close(heart)
-			t := time.NewTicker(2 * time.Second)
-			defer t.Stop()
-			for {
-				select {
-				case <-run.Done():
-					return
-				case <-t.C:
-					if r.call(run, "heartbeat", nil, nil) != nil {
-						stop()
-						return
-					}
-				}
-			}
-		}()
+		heart := r.startHeartbeat(run, stop)
 		// Establish the real baseline before accepting commands.
 		var oldReceipts []engine.ReceiptID
 		if cb.Ready() && r.call(run, "ready", nil, &oldReceipts) == nil {
@@ -139,44 +130,7 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			close(done)
 			stop()
 		}
-		for run.Err() == nil {
-			var cmd api.DesktopCommand
-			if err := r.call(run, "next", nil, &cmd); err != nil {
-				stop()
-				break
-			}
-			if cmd.ID == "" {
-				continue
-			}
-			result := api.DesktopResult{ID: cmd.ID}
-			var err error
-			switch cmd.Kind {
-			case "read":
-				result.Snapshot, err = cb.Read(run)
-			case "copy":
-				err = cb.Send(run, cmd.Snapshot)
-			case "external-copy":
-				result.Sequence, err = cb.copyExternal(run, r, cmd)
-			case "apply":
-				err = cb.UseHistory(run, cmd.HistoryID)
-			case "restore":
-				result.Restore, err = cb.RestoreHistory(run, cmd.HistoryID, cmd.RequestID)
-			default:
-				err = &engine.Error{Code: engine.CodeUnsupported, Message: "unknown desktop command"}
-			}
-			if err != nil {
-				var ee *engine.Error
-				if errors.As(err, &ee) {
-					result.Error = ee
-				} else {
-					result.Error = &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard operation failed"}
-				}
-			}
-			if r.call(run, "result", result, nil) != nil {
-				stop()
-				break
-			}
-		}
+		r.runCommands(run, cb)
 		stop()
 		<-done
 		<-heart
@@ -185,6 +139,65 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 		cancel()
 	}
 	return nil
+}
+
+func (r *Remote) startHeartbeat(ctx context.Context, stop context.CancelFunc) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		t := time.NewTicker(2 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				if r.call(ctx, "heartbeat", nil, nil) != nil {
+					stop()
+					return
+				}
+			}
+		}
+	}()
+	return done
+}
+
+func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
+	for ctx.Err() == nil {
+		var cmd api.DesktopCommand
+		if err := r.call(ctx, "next", nil, &cmd); err != nil {
+			return
+		}
+		if cmd.ID == "" {
+			continue
+		}
+		result := api.DesktopResult{ID: cmd.ID}
+		var err error
+		switch cmd.Kind {
+		case "read":
+			result.Snapshot, err = cb.Read(ctx)
+		case "copy":
+			err = cb.Send(ctx, cmd.Snapshot)
+		case "external-copy":
+			result.Sequence, err = cb.copyExternal(ctx, r, cmd)
+		case "apply":
+			err = cb.UseHistory(ctx, cmd.HistoryID)
+		case "restore":
+			result.Restore, err = cb.RestoreHistory(ctx, cmd.HistoryID, cmd.RequestID)
+		default:
+			err = &engine.Error{Code: engine.CodeUnsupported, Message: "unknown desktop command"}
+		}
+		if err != nil {
+			if ee, ok := errors.AsType[*engine.Error](err); ok {
+				result.Error = ee
+			} else {
+				result.Error = &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard operation failed"}
+			}
+		}
+		if r.call(ctx, "result", result, nil) != nil {
+			return
+		}
+	}
 }
 
 func (r *Remote) RetainContent(ctx context.Context, id engine.ContentID) (out engine.ContentHandle, err error) {

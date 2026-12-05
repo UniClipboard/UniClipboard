@@ -1,6 +1,7 @@
 package localcontent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,8 +50,8 @@ func (p PathSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, e
 // carry (a folder, a vanished file, only vendor formats).
 var errUnrepresentable = errors.New("clipboard content cannot be synced")
 
-// contentInput converts a clipboard snapshot. Only the formats that travel
-// between devices are kept; files are referenced, not copied.
+// Input converts a clipboard snapshot into readers for supported formats and
+// references to files. Keep the snapshot bytes unchanged until import returns.
 func Input(s clip.Snapshot) (engine.ContentInput, error) {
 	in := engine.ContentInput{ObservationKey: s.CopyID, SourceApplication: s.SourceApplication.Clone(), FileImagePNG: s.FileImagePNG}
 	if len(s.Files) > directory.MaxRoots {
@@ -87,7 +88,7 @@ func Input(s clip.Snapshot) (engine.ContentInput, error) {
 		if len(p.Data) == 0 {
 			continue
 		}
-		in.Representations = append(in.Representations, engine.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytesReader(p.Data)})
+		in.Representations = append(in.Representations, engine.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytes.NewReader(p.Data)})
 	}
 	for _, f := range s.Files {
 		if !filepath.IsAbs(f.Path) && !IsDirectoryRef(f.Path) {
@@ -116,5 +117,3 @@ func Input(s clip.Snapshot) (engine.ContentInput, error) {
 	}
 	return in, nil
 }
-
-func bytesReader(b []byte) io.Reader { return strings.NewReader(string(b)) }

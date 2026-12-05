@@ -99,16 +99,7 @@ enabled = false
 
 ## 外部剪贴板接口
 
-常驻 `unicd` 可以在回环地址上提供 HTTP 请求和 SSE 剪贴板通知。监听默认关闭。在桌面端，打开 **设置 → 同步与数据 → 外部接口**。在已初始化配置目录的无头主机上，运行以下命令。
-
-```sh
-unic daemon start
-unic config set external_api.enabled true
-api_token=$(unic api token show)
-curl -H "Authorization: Bearer $api_token" http://127.0.0.1:17420/ext/v1/health
-```
-
-在无头主机上，使用 `GET /ext/v1/clipboard?source=received` 读取最近收到的远端内容。使用 `PUT /ext/v1/clipboard?mode=sync` 向同步与历史流水线提交内容。使用 `GET /ext/v1/events` 订阅变更通知。每个请求都需要访问令牌。在[配置参考](../reference/configuration#external_api)中查看如何分别设置读取和写入权限。
+常驻 `unicd` 可以为本机程序提供 HTTP 剪贴板操作和 SSE 变更通知。监听默认关闭。参见[外部剪贴板接口指南](./external-clipboard-api)，了解如何在无头主机上启用监听、读取收到的内容并提交新内容。
 
 ## 已知限制
 

@@ -1,0 +1,202 @@
+---
+title: External Clipboard API
+description: Read, write and subscribe to clipboard changes from local programs over HTTP and Server-Sent Events.
+---
+
+The External Clipboard API lets a program on the same machine use UniClipboard through HTTP. A script can read copied text, an editor can put a snippet on the clipboard, and an automation can listen for a change before fetching the content. A headless service can also expose recent content received from paired devices and submit new content to the sync and history pipeline.
+
+The listener defaults to off and accepts only loopback connections. Each request needs the profile's bearer token. Device pairing, history browsing, configuration management and service control stay on the private control socket.
+
+## Enable and connect
+
+In Desktop, open **Settings → Sync & Data → External API** and turn on **Enable external API**. The page shows the configured address and separate read and write switches.
+
+On a headless machine, [initialize your profile](./installation#initial-setup), then start a persistent service and enable the API.
+
+```sh
+unic daemon start
+unic config set external_api.enabled true
+```
+
+Use the same profile for the daemon, the configuration command and the token command. Standalone and Desktop-owned services can host the listener. Temporary CLI services always skip it.
+
+The examples below use a POSIX shell and the default address. Keep the token private. Send it only in an `Authorization: Bearer` header. The API rejects nonempty `Origin` headers and accepts the configured port with a loopback `Host`. Use a script or local backend for browser-based tools that need access.
+
+```sh
+api='http://127.0.0.1:17420/ext/v1'
+token=$(unic api token show)
+
+api_curl() {
+  curl --noproxy '*' --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer $token" "$@"
+}
+
+api_curl "$api/health"
+```
+
+`unic api token show` prints the token and creates one if needed. Use `unic api token rotate` to issue a new token and disconnect streams using the previous token. After rotation, read the new token before reconnecting. The token lives in the profile's private `external-api.token` file.
+
+## Endpoints
+
+| Method and path | Permission | Purpose |
+|---|---|---|
+| `GET /ext/v1/health` | Bearer token | Check that the listener responds and discover its capabilities |
+| `GET /ext/v1/clipboard` | Read | Inspect clipboard parts or fetch text or PNG directly |
+| `GET /ext/v1/clipboard/parts/{index}` | Read | Download one part as bytes |
+| `PUT /ext/v1/clipboard` | Write | Write to the system clipboard or submit content for history and sync |
+| `GET /ext/v1/events` | Read | Subscribe to clipboard and received-content change notifications |
+
+### Check availability
+
+`GET /health` returns `200` with the response below. `read` and `write` reflect the configured permissions. `system_clipboard` shows whether a system clipboard adapter is ready.
+
+```json
+{
+  "ok": true,
+  "capabilities": {
+    "read": true,
+    "write": true,
+    "system_clipboard": false
+  }
+}
+```
+
+### Read clipboard content
+
+Use `GET /clipboard` with one of these sources. The part download endpoint accepts the same source options.
+
+| Source | Behavior |
+|---|---|
+| `system` (default) | Read the current OS clipboard. Returns `503 clipboard_unavailable` when no adapter is ready. |
+| `received` | Read the newest entry in the temporary received queue. Add `ref` to select a specific receipt. The queue keeps up to 32 entries for up to 30 minutes by default. |
+| `auto` | Read the OS clipboard when an adapter is ready. Otherwise read the received queue. |
+
+The default JSON response contains the actual `source`, a sequence `seq`, an opaque `ref` for received content, and `parts`. Each part contains a zero-based `index`, `kind`, `mime`, `size` in bytes and a display `name` for files. A read with no available content returns `204 No Content`.
+
+```sh
+# Inspect the latest remotely received item
+api_curl "$api/clipboard?source=received"
+
+# Read the current OS clipboard as plain text
+api_curl -H 'Accept: text/plain' "$api/clipboard?source=system"
+
+# Save a PNG representation
+api_curl -H 'Accept: image/png' --output clipboard.png "$api/clipboard?source=system"
+```
+
+Use `Accept: application/json` to request the metadata explicitly. Use `Accept: text/plain` or `Accept: image/png` to receive that representation directly. An unavailable requested format returns `406`.
+
+### Download an individual part
+
+Use `GET /clipboard/parts/{index}` for a file, HTML or another part listed in the JSON response. It streams bytes with `Content-Type`, `Content-Length` and `Content-Disposition`. Choose an output path on the client.
+
+```sh
+# Replace RECEIPT_ID and 0 with the values from the metadata
+api_curl --output received-part.bin \
+  "$api/clipboard/parts/0?source=received&ref=RECEIPT_ID"
+```
+
+Reuse the receipt's `ref` when you download parts from the received queue. This selects the same receipt even when newer content arrives. For system clipboard downloads, read the metadata with `api_curl -i "$api/clipboard?source=system"`. Copy the returned `ETag` value, including its quotes, into the `If-Match` header on the part request. If the clipboard changed, the service returns `409 clipboard_changed`. Fetch fresh metadata before retrying.
+
+### Write clipboard content
+
+Use `PUT /clipboard` with the mode that matches your program's intent.
+
+| Mode | Behavior |
+|---|---|
+| `auto` (default) | Write to the system clipboard when an adapter is ready. Otherwise submit through the headless pipeline. |
+| `system` | Write to the OS clipboard through the active adapter. Returns `503 clipboard_unavailable` without an adapter. |
+| `sync` | Submit to the history and sync pipeline while leaving the local OS clipboard untouched. |
+
+Sync follows the profile's policies. Use `sync=false` for a local-only commit. History retention still follows the profile's history policies.
+
+| Content-Type | Request body | Maximum |
+|---|---|---|
+| `text/plain` | UTF-8 text | 4 MiB |
+| `application/json` | One or more of `text`, `html` or base64-encoded `png` | 4 MiB |
+| `image/png` | PNG bytes | 16 MiB |
+| `multipart/form-data` | One or more `file` fields | 64 MiB and 20 files |
+
+The profile's content and per-file limits also apply. Use safe file names without path separators, traversal markers or control characters. Files travel as bytes. For multipart requests, supply optional `mode` and `sync` in the query or in form fields.
+
+```sh
+# Put text on the desktop clipboard without sending it to peers
+api_curl -X PUT -H 'Content-Type: text/plain' \
+  --data-binary 'Text from a script' "$api/clipboard?mode=system&sync=false"
+
+# Submit rich text through the headless pipeline. Choose a new key for each write.
+api_curl -X PUT -H 'Content-Type: application/json' -H 'Idempotency-Key: notes-001' \
+  --data-binary '{"text":"Hello","html":"<p>Hello</p>"}' "$api/clipboard?mode=sync"
+
+# Submit a PNG through the headless pipeline
+api_curl -X PUT -H 'Content-Type: image/png' \
+  --data-binary @image.png "$api/clipboard?mode=sync"
+
+# Upload two files through the headless pipeline
+api_curl -X PUT -F 'file=@report.pdf' -F 'file=@notes.txt' "$api/clipboard?mode=sync"
+```
+
+A successful response contains `ok`, the selected `mode`, `seq`, `client_write_id` and `sync_disposition`. A disposition of `queued` indicates that sync was scheduled. `not_requested` indicates a local-only result. Remote delivery and clipboard application happen separately. A verified OS write can return `sync_disposition: "failed"` if the following commit fails.
+
+To retry a write safely, choose one `Idempotency-Key` per logical write and reuse it with the same content and options. The key can be at most 128 bytes. The listener returns the first result for that key. Changing the content or options with the same key returns `409`. Completed keys expire after 30 minutes, and restarting the listener clears its cache.
+
+### Subscribe to changes with SSE
+
+```sh
+api_curl --no-buffer "$api/events"
+```
+
+The response is a `text/event-stream`. Read these event types.
+
+| Event | Meaning |
+|---|---|
+| `ready` | The stream is open. The payload contains the current `seq` and `capabilities`. |
+| `clipboard.changed` | Clipboard or received content changed. The payload includes `seq`, `source`, `origin`, `kind`, `formats`, `part_count` and `timestamp_ms`. Received events include a receipt `ref`. System events from this API include their `client_write_id`. |
+| `resync` | The cursor fell outside the replay window or a subscriber queue overflowed. Fetch the current content again. |
+
+Events carry metadata only. Read content through the clipboard endpoints and use `client_write_id` to ignore notifications caused by your own writes. Use the event's `source` when fetching. For a received event, pass its `ref` with `source=received`.
+
+Save the last SSE `id` you processed and send it in `Last-Event-ID` when reconnecting. The listener can replay its last 64 changes. Each connection queues up to 32 events. Comment heartbeats arrive every 20 seconds.
+
+```sh
+# Replace LAST_ID with the last event ID you processed
+api_curl --no-buffer -H 'Last-Event-ID: LAST_ID' "$api/events"
+```
+
+## Configure and troubleshoot
+
+The profile's `config.toml` has these defaults.
+
+```toml
+[external_api]
+enabled = false
+listen = "127.0.0.1:17420"
+allow_read = true
+allow_write = true
+```
+
+Use `127.0.0.1`, `localhost` or `[::1]` with a port from 1 to 65535. The service resolves the configured `localhost` to `127.0.0.1`. For multiple local profiles, assign each enabled listener a different port. Saving changes applies them immediately. Changing the address or permissions restarts the listener and closes open streams.
+
+```sh
+# Allow a watcher to read and subscribe, and disable writes for this profile
+unic config set external_api.allow_read true
+unic config set external_api.allow_write false
+
+# Use a different local port
+unic config set external_api.listen '"127.0.0.1:17421"'
+
+# Disable the listener
+unic config set external_api.enabled false
+```
+
+| Result | What to check |
+|---|---|
+| Connection refused | Check the address, the selected profile, the persistent service and `external_api.enabled`. If enabling reported an apply error, check whether another process holds the port. |
+| `401` | Refresh the bearer token for this profile. |
+| `403` | Check the requested read or write permission, the loopback `Host` and the `Origin` header. |
+| `409` | Read fresh metadata for a stale `ETag`, or use the original body with the same idempotency key. |
+| `413` or `415` | Check the request size or `Content-Type`. |
+| `429` | Reduce parallel requests or close unused event streams. The listener admits up to four reads, four writes and eight event streams at once. |
+| `503 clipboard_unavailable` | Use a ready Desktop adapter for system operations. On a headless host, use `source=received` for reads or `mode=sync` for writes. |
+
+Read and write requests and individual SSE frame writes have an eight-second deadline.

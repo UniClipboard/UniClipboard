@@ -50,6 +50,14 @@ type peerProcBackend struct {
 
 	queueMu sync.Mutex // guards q; never held with am
 	q       map[string]*peerQueue
+
+	p2pSlowMu sync.Mutex
+	p2pSlow   map[string]p2pSlowEntry
+}
+
+type p2pSlowEntry struct {
+	conn  string
+	until time.Time
 }
 
 func (b *peerProcBackend) ID() PluginID        { return b.id }

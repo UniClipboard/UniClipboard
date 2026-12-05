@@ -123,6 +123,8 @@ type Client struct {
 	inlineMu  sync.Mutex
 	inlineCap inlineCapState
 	inlineMax int64
+	directCap inlineCapState
+	directMax int64
 }
 
 // New creates a Client for cfg.BaseURL (defaults to DefaultURL when empty).
@@ -385,8 +387,63 @@ func (c *Client) setInlineDisabled() {
 	c.inlineMu.Unlock()
 }
 
+// DirectMaxBytes reports the server's advertised maximum 1-RTT edge direct
+// ciphertext size and whether the server's direct capability has been observed.
+func (c *Client) DirectMaxBytes() (int64, bool) {
+	c.inlineMu.Lock()
+	defer c.inlineMu.Unlock()
+	switch c.directCap {
+	case inlineCapEnabled:
+		return c.directMax, true
+	case inlineCapDisabled:
+		return 0, true
+	default:
+		return 0, false
+	}
+}
+
+func (c *Client) setDirectDisabled() {
+	c.inlineMu.Lock()
+	c.directCap = inlineCapDisabled
+	c.directMax = 0
+	c.inlineMu.Unlock()
+}
+
+func (c *Client) observeDirectCapability(resp *http.Response) {
+	if resp == nil {
+		return
+	}
+	raw := strings.TrimSpace(resp.Header.Get(relaycrypto.DirectCapabilityHeader))
+	if raw != "" {
+		n, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil {
+			return
+		}
+		if n > relaycrypto.MaxDirectMaxBytes {
+			n = relaycrypto.MaxDirectMaxBytes
+		}
+		c.inlineMu.Lock()
+		if n <= 0 {
+			c.directCap = inlineCapDisabled
+			c.directMax = 0
+		} else {
+			c.directCap = inlineCapEnabled
+			c.directMax = n
+		}
+		c.inlineMu.Unlock()
+		return
+	}
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		c.setDirectDisabled()
+	}
+}
+
 func (c *Client) observeInlineCapability(resp *http.Response) {
-	if resp == nil || c.disableInline {
+	if resp == nil {
+		return
+	}
+	c.observeDirectCapability(resp)
+	if c.disableInline {
 		return
 	}
 	raw := strings.TrimSpace(resp.Header.Get(relaycrypto.InlineCapabilityHeader))
@@ -474,11 +531,34 @@ func networkDiagnosticCode(err error) string {
 	}
 }
 
-func (c *Client) logSendStep(ctx context.Context, step string, logSuccess bool, err error) {
+type logChunkSuccessKey struct{}
+
+// WithLogChunkSuccess instructs chunk upload helpers to emit local debug
+// success diagnostics even when index != 0 (for example, the first chunk
+// uploaded over Relay after P2P-to-Relay continuation).
+func WithLogChunkSuccess(ctx context.Context) context.Context {
+	return context.WithValue(ctx, logChunkSuccessKey{}, true)
+}
+
+func shouldLogChunkSuccess(ctx context.Context, index int) bool {
+	if index == 0 {
+		return true
+	}
+	v, _ := ctx.Value(logChunkSuccessKey{}).(bool)
+	return v
+}
+
+func (c *Client) logSendStep(ctx context.Context, step string, logSuccess bool, err error, extra ...slog.Attr) {
 	if err == nil && !logSuccess {
 		return
 	}
-	logRelayStep(ctx, c.logger, "sync.relay_send", step, "", err)
+	logRelayStep(ctx, c.logger, "sync.relay_send", step, "", err, extra...)
+}
+
+// LogSendStep writes a local send diagnostic. Callers pass only fixed step and
+// result values and allowlisted attributes, never request data.
+func LogSendStep(ctx context.Context, logger *slog.Logger, step, result string, err error, attrs ...slog.Attr) {
+	logRelayStep(ctx, logger, "sync.relay_send", step, result, err, attrs...)
 }
 
 // LogReceiveStep writes a local receive diagnostic. Callers pass only
@@ -1055,9 +1135,100 @@ func (c *Client) CreateTransferInline(ctx context.Context, mailboxID, deliveryTo
 	return out, nil
 }
 
+func isDirectUploadBusy(status int, body []byte) bool {
+	if status != http.StatusTooManyRequests {
+		return false
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	var errObj struct {
+		Error string `json:"error"`
+	}
+	return json.Unmarshal(trimmed, &errObj) == nil && errObj.Error == "upload_busy"
+}
+
+// CreateTransferDirect announces a single-chunk transfer (<= 2 MiB + 16 B) with
+// a binary frame (EncodeSingleFrame) so the edge Worker can create, store in R2,
+// and commit in 1 RTT ("direct") or downgrade to "presigned" in the same RTT.
+func (c *Client) CreateTransferDirect(ctx context.Context, mailboxID, deliveryToken string, env relaycrypto.Envelope, ciphertext0 []byte, prepare *CreatePreparation) (_ CreateTransferResponse, err error) {
+	if maxDirect, known := c.DirectMaxBytes(); !known || maxDirect <= 0 || int64(len(ciphertext0)) > maxDirect {
+		return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
+	}
+	var timing *createTiming
+	if c.logger != nil && c.logger.Enabled(ctx, slog.LevelDebug) {
+		timing = newCreateTiming(prepare)
+	}
+	defer func() {
+		if timing != nil {
+			timing.attrs = append(timing.attrs, durationAttr("duration_us", time.Since(timing.started)))
+			logRelayStep(ctx, c.logger, "sync.relay_send", "transfer_create", "", err, timing.attrs...)
+			return
+		}
+		c.logSendStep(ctx, "transfer_create", true, err)
+	}()
+	frame, err := relaycrypto.EncodeSingleFrame(env, ciphertext0)
+	if err != nil {
+		return CreateTransferResponse{}, err
+	}
+	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers", mailboxID)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, bytes.NewReader(frame))
+	if err != nil {
+		return CreateTransferResponse{}, &Error{Code: "invalid_argument"}
+	}
+	req.Header.Set("Content-Type", relaycrypto.DirectContentType)
+	req.Header.Set("Authorization", "Bearer "+deliveryToken)
+	httpStarted := time.Now()
+	resp, err := c.doControl(req, timing)
+	if timing != nil {
+		timing.attrs = append(timing.attrs,
+			durationAttr("request_build_us", httpStarted.Sub(timing.started)),
+			durationAttr("request_http_us", time.Since(httpStarted)))
+	}
+	if err != nil {
+		return CreateTransferResponse{}, err
+	}
+	if timing != nil {
+		if ray := c.responseRay(resp); ray != "" {
+			timing.attrs = append(timing.attrs, slog.String("relay_ray", ray))
+		}
+	}
+	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
+		hasCapHeader := strings.TrimSpace(resp.Header.Get(relaycrypto.DirectCapabilityHeader)) != ""
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+		if !hasCapHeader && isLegacyInlineFormatReject(resp.StatusCode, errBody) {
+			c.setDirectDisabled()
+			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
+		}
+		if isDirectUploadBusy(resp.StatusCode, errBody) {
+			return c.CreateTransfer(ctx, mailboxID, deliveryToken, env, prepare)
+		}
+		return CreateTransferResponse{}, mapHTTPStatus(resp.StatusCode)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var out CreateTransferResponse
+	decodeStarted := time.Now()
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, 512<<10)).Decode(&out)
+	if timing != nil {
+		timing.attrs = append(timing.attrs, durationAttr("response_decode_us", time.Since(decodeStarted)))
+	}
+	if decodeErr != nil {
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	if out.UploadMode != "direct" && out.UploadMode != "presigned" {
+		return CreateTransferResponse{}, &Error{Code: "unavailable", diagnosticCode: "invalid_response"}
+	}
+	return out, nil
+}
+
 // RequestChunkUploadURL issues or refreshes a short-lived presigned PUT URL for chunk index.
 func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (_ ChunkUploadGrant, err error) {
-	defer func() { c.logSendStep(ctx, "upload_grant", index == 0, err) }()
+	started := time.Now()
+	defer func() {
+		c.logSendStep(ctx, "upload_grant", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
+	}()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/upload-url", mailboxID, transferID, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
@@ -1086,7 +1257,10 @@ func (c *Client) RequestChunkUploadURL(ctx context.Context, mailboxID, deliveryT
 
 // CommitChunk notifies the relay control plane that chunk index was uploaded to S3.
 func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int) (err error) {
-	defer func() { c.logSendStep(ctx, "chunk_commit", index == 0, err) }()
+	started := time.Now()
+	defer func() {
+		c.logSendStep(ctx, "chunk_commit", shouldLogChunkSuccess(ctx, index), err, durationAttr("duration_us", time.Since(started)))
+	}()
 	path := fmt.Sprintf("/v1/relay/mailboxes/%s/transfers/%s/chunks/%d/commit", mailboxID, transferID, index)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.origin+path, nil)
 	if err != nil {
@@ -1107,7 +1281,14 @@ func (c *Client) CommitChunk(ctx context.Context, mailboxID, deliveryToken, tran
 
 func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGrant, ciphertext []byte, logSuccess bool) (err error) {
 	step := "storage_url"
-	defer func() { c.logSendStep(ctx, step, logSuccess, err) }()
+	var putStarted time.Time
+	defer func() {
+		if step == "object_put" && !putStarted.IsZero() {
+			c.logSendStep(ctx, step, logSuccess, err, durationAttr("duration_us", time.Since(putStarted)))
+			return
+		}
+		c.logSendStep(ctx, step, logSuccess, err)
+	}()
 	method := strings.ToUpper(strings.TrimSpace(grant.Method))
 	if method == "" {
 		method = http.MethodPut
@@ -1125,6 +1306,7 @@ func (c *Client) uploadToPresignedURL(ctx context.Context, grant ChunkUploadGran
 	}
 	c.logSendStep(ctx, step, logSuccess, nil)
 	step = "object_put"
+	putStarted = time.Now()
 	req.ContentLength = int64(len(ciphertext))
 	applySafeStorageHeaders(req.Header, grant.Headers)
 
@@ -1162,11 +1344,12 @@ func (c *Client) UploadChunk(ctx context.Context, mailboxID, deliveryToken, tran
 
 // PutChunk writes ciphertext to storage. The relay does not publish it until CommitChunk.
 func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transferID string, index int, ciphertext []byte, grant *ChunkUploadGrant) error {
+	logSuccess := shouldLogChunkSuccess(ctx, index)
 	usedCached := c.grantUsable(grant)
 	var effective ChunkUploadGrant
 	if usedCached {
 		effective = *grant
-		c.logSendStep(ctx, "upload_grant", index == 0, nil)
+		c.logSendStep(ctx, "upload_grant", logSuccess, nil)
 	} else {
 		var err error
 		effective, err = c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
@@ -1175,14 +1358,14 @@ func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transfe
 		}
 	}
 
-	if err := c.uploadToPresignedURL(ctx, effective, ciphertext, index == 0); err != nil {
+	if err := c.uploadToPresignedURL(ctx, effective, ciphertext, logSuccess); err != nil {
 		var re *Error
 		if usedCached && errors.As(err, &re) && (re.Status == http.StatusForbidden || re.Status == http.StatusUnauthorized) {
 			fresh, rerr := c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
 			if rerr != nil {
 				return rerr
 			}
-			if err = c.uploadToPresignedURL(ctx, fresh, ciphertext, index == 0); err != nil {
+			if err = c.uploadToPresignedURL(ctx, fresh, ciphertext, logSuccess); err != nil {
 				return err
 			}
 		} else {

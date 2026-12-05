@@ -1,64 +1,89 @@
 ---
 title: Local Audit Log
-description: Inspect a clipboard trace on Desktop, understand delivery receipts, and manage local audit records.
+description: Trace how each clipboard item moved on Desktop, verify delivery receipts across devices, confirm sensitive blocks, and manage local audit records.
 ---
 
-Open **Audit Log** from the shield icon in the Desktop activity rail. Use it to see which steps the app recorded for a clipboard item and where a transfer stopped. Use the **System and trust** view to inspect recorded events such as device pairing, approval, revocation, and configuration changes.
+When copying across devices, you may want clear answers to everyday questions: "Did that screenshot reach my phone and PC?" "Did unic read the password I copied from my password manager?" "Which device was approved recently?"
 
-## Inspect a clipboard trace
+**Local Audit Log** is your local activity trail on Desktop. It walks through every recorded step of a clipboard item—from capture and security checks to local history and cross-device sync—while **staying strictly on your device and never storing clipboard content**.
 
-```mermaid
-flowchart LR
-  A["Open Audit Log"] --> B["Choose Clipboard lifecycle"]
-  B --> C["Filter or search"]
-  C --> D["Select a trace"]
-  D --> E["Expand the step you want to inspect"]
-```
+![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
-1. Select **Clipboard lifecycle**. To investigate a transfer that failed, choose **Send failed**. To investigate one without a confirmed outcome, choose **Unknown outcome**.
-2. Narrow the list by time, device, or channel. You can also search by trace ID, history ID, or reason code.
-3. Select a trace. Expand the relevant stage in the detail pane to inspect its steps. Stages can include capture or receipt, processing, saving to local history, sync, use, and the end of the item's lifecycle.
-4. If the linked history item still exists, open it from the trace. Use **Resend** to start another send from the existing history item.
+## Trace a clipboard item in 3 steps
 
-### Read the transfer evidence
+<Steps>
+<Step>
+### Open Audit Log
 
-| Recorded evidence | What it confirms |
+Click the **shield icon** in the Desktop activity rail to open **Audit Log** (which defaults to the **Clipboard lifecycle** view).
+</Step>
+<Step>
+### Filter or search by scenario
+
+- **Filter by impact (left sidebar)**: Quickly narrow down to **With transfer records**, **Policy or security blocks**, **Send failed**, **Unknown outcome**, or **Received from peer**.
+- **Top toolbar**: Narrow by **device or external channel** and **time range** (Last 24 hours / 7 days / 30 days / All time), or search by trace ID, history ID, or reason code.
+</Step>
+<Step>
+### Inspect the 6-stage timeline
+
+Select any trace to see its full timeline across 6 stages: **Capture → Processing → Commit → Sync → Use → End**. Click any stage pill in the header ribbon to jump straight to that card.
+
+- If the linked clipboard history item still exists, open it from the **Commit** card or click **Resend** in the top-right to start a new transfer.
+- Switch to **Allowed JSON fields** in the detail toolbar whenever you want to inspect or copy the structured fields.
+</Step>
+</Steps>
+
+## Read delivery receipts: sent does not mean received
+
+In the **Sync** stage, unic shows P2P and relay results separately for each target device and distinguishes what the local device can actually confirm:
+
+| Receipt status | What it confirms |
 | --- | --- |
-| Local transport write (`local_written`) | The sender finished writing to its local transport. Receipt by the peer remains unconfirmed. |
-| Relay storage (`relay_stored`) | The relay stored the item temporarily. Receipt by the peer remains unconfirmed. |
-| Peer receipt (`remote_received`) | The peer acknowledged receipt. This receipt does not establish that the peer wrote the item to its system clipboard or that someone pasted it. |
+| **Sent locally (confirmation pending)** (`local_written`) | This device finished writing to its local transport. Whether the peer received it is still unconfirmed. |
+| **Stored by Relay (unconfirmed)** (`relay_stored`) | Direct P2P did not complete (for example, the peer was offline or locked), so the encrypted payload was stored temporarily on the relay. Receipt by the peer remains unconfirmed. |
+| **Peer confirmed receipt** (`remote_received`) | unic on the peer device acknowledged receipt. This confirms delivery to the app, not that the peer wrote it to its system clipboard or pasted it. |
 
-For example, when a trace shows relay storage and no peer receipt, report the item as **stored on the relay, with peer receipt unconfirmed**. Collection can also have gaps. If the trace is incomplete or the workspace reports a collection gap, treat the missing outcome as unknown.
+In the screenshot above, the same 1.8 MB screenshot was sent to multiple targets: `iPhone 16 Pro` completed over direct P2P (**Peer confirmed receipt**), while `Windows Desktop` fell back to relay after a P2P timeout (**Stored by Relay (unconfirmed)**)—so you can tell at a glance which device already has it and which one is still waiting.
 
-## Manage local audit records
+<Callout>
+If the background service restarts mid-flight or a burst of events triggers collection protection, unic keeps your everyday copying responsive, shows a collection-gap notice, and marks unconfirmed steps as **Unknown outcome** rather than guessing.
+</Callout>
 
-```mermaid
-flowchart TD
-  A["Clipboard, system, and trust events"] -->|"Allowlisted metadata only"| B["Local audit storage"]
-  B --> C["Audit Log workspace"]
-  C -->|"You choose the scope and destination"| D["JSONL or CSV file"]
-```
+## Verify that passwords and sensitive items were blocked
 
-The audit log stores fields such as content type, byte size, policy reason, and delivery outcome. It excludes clipboard content, file paths, credentials, device addresses, and raw error messages. Audit records stay on the device. Sync, telemetry, and diagnostic archives exclude them.
+Choose **Policy or security blocks** in the left sidebar to verify that sensitive copies were stopped before leaving your device:
 
-Open **Manage Audit Log** in the toolbar:
+![Desktop Audit Log security block detail showing a 1Password copy blocked before reading clipboard content](/images/docs/core-features/audit-log-security-block-en.png)
 
-| Action | What you can do |
+- **Blocked before reading**: When you copy from an app that marks content as concealed (such as 1Password), unic stops before reading the clipboard body—nothing is saved to history or synced.
+- **Blocked by security rules**: When text matches a security guard rule (such as an API token or private key), processing blocks sync and records the reason code in the timeline.
+
+<Callout type="info">
+**Privacy boundary**: The audit log only stores allowlisted metadata such as content type, byte size, source app, policy reason, and delivery outcome. **It never stores clipboard text, file paths, credentials, device addresses, or raw error messages.** Records stay on this device and are excluded from sync, telemetry, and diagnostic bundles.
+</Callout>
+
+## Review device approvals and system changes
+
+Switch to **System and trust** at the top of the left sidebar to review local trust and management events—including device approvals and revocations, external channel toggles, automatic history cleanup, and audit log clear receipts.
+
+![Desktop Audit Log System and trust view listing device approvals, enabled channels, and history cleanup events](/images/docs/core-features/audit-log-system-trust-en.png)
+
+## Export, retention, and clearing records
+
+The **Local storage** card at the bottom-left shows current disk usage and retention (click the card to change the retention period), with a quick **Clear local audit log** button right below it.
+
+Open the **More (`···`)** menu in the top-right toolbar for full management options:
+
+| Action | What it does |
 | --- | --- |
-| **Export Audit Log…** | Export the selected trace or the current filter results. Choose JSONL or CSV, then choose a save location. |
-| **Audit Log Retention…** | Keep records for 7, 30, or 90 days. The default is 30 days. Desktop uses a 512 MiB audit storage limit. |
-| **Clear Audit Log…** | Delete existing audit records and leave one clear receipt. Clearing cannot be undone. Clipboard history remains available according to its own retention settings. |
+| **Export Audit Log…** | Export the selected trace or current filter results as **JSONL** or **CSV** to a location you choose (exported files also exclude clipboard content). |
+| **Audit Log Retention…** | Keep records for **7**, **30** (default), or **90 days**. Desktop enforces a **512 MiB** local storage cap and automatically removes the oldest records first. |
+| **Clear Audit Log…** | Permanently delete existing local audit records and leave a single clear receipt. This cannot be undone, and **does not delete your clipboard history**. |
 
-Audit records and clipboard history have separate retention. A trace can remain visible after its linked history item is deleted or expires.
-
-## What changed in PR #2694
-
-Earlier versions showed sync status in clipboard history and provided separate diagnostic logs. This PR adds a dedicated workspace for inspecting the recorded steps and receipts for one item. A background writer collects audit metadata and stores it in local SQLite segments. If collection falls behind, the clipboard operation can continue and the audit log can report a gap.
-
-Desktop reads and manages audit records through the local service. The PR adds a shield icon to the activity rail, uses tooltips for the icon-only navigation, and adds separate service and Desktop resource benchmarks. [View PR #2694](https://github.com/UniClipboard/UniClipboard/pull/2694).
+Audit records and clipboard history have independent retention. Even after a history item is deleted or expires, its audit trace remains visible until the audit retention window passes (only the **Resend** button becomes unavailable).
 
 ## Related reading
 
-- [Clipboard Sync](./sync) explains how items reach paired devices.
-- [Privacy & Security](./privacy-and-security#local-audit-log) describes the audit data boundary.
-- [Diagnostics](../reference/diagnostics#local-audit-log) explains how to collect diagnostic logs.
+- [Clipboard Sync](./sync) explains how items travel between paired devices over P2P or relay.
+- [Privacy & Security](./privacy-and-security#local-audit-log) outlines the audit data boundary and local-only guarantee.
+- [Diagnostics](../reference/diagnostics#local-audit-log) explains how to collect diagnostic logs when troubleshooting.

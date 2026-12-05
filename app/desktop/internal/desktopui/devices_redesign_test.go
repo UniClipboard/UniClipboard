@@ -649,6 +649,76 @@ func TestDevicesSidebarRowsAndWorkspaceWidth(t *testing.T) {
 	}
 }
 
+func TestDevicesSidebarMatchesWorkspaceWidthAndGrid(t *testing.T) {
+	railW := float32(desktopkit.ActivityRailWidth)
+	totalNavW := float32(desktopkit.ActivityRailWidth + desktopkit.ActivitySidebarWidth)
+	wantLeft := railW + 12
+	wantRight := totalNavW - 12
+
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newDemo("history", theme)
+			tt := ui.NewTesterWith(d.view, 1120, 760, ui.TesterOptions{Dark: theme == "dark"})
+			tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
+
+			histItem, ok := tt.AccessByRole(ui.RoleListItem, "全部项目, 22")
+			if !ok {
+				t.Fatal("history sidebar item missing")
+			}
+
+			d.page = "devices"
+			tt.Frame()
+			// Let any sidebar width animation settle if it were triggered; it must stay constant.
+			tt.Advance(400 * time.Millisecond)
+
+			pendingRow, ok := tt.AccessByRole(ui.RoleButton, "待批准请求")
+			if !ok {
+				t.Fatal("devices pending row missing")
+			}
+			localRow, ok := tt.AccessByRole(ui.RoleButton, "MacBook Pro")
+			if !ok {
+				t.Fatal("devices local row missing")
+			}
+			footerRow, ok := tt.AccessByRole(ui.RoleButton, "同步渠道运行状态")
+			if !ok {
+				t.Fatal("devices footer card missing")
+			}
+			detail, ok := tt.AccessByRole(ui.RoleRegion, "设备详情")
+			if !ok {
+				t.Fatal("devices detail region missing")
+			}
+
+			for name, rc := range map[string]ui.Rect{
+				"pending": pendingRow.Bounds,
+				"local":   localRow.Bounds,
+				"footer":  footerRow.Bounds,
+			} {
+				if rc.X != wantLeft || rc.X+rc.W != wantRight {
+					t.Errorf("%s row bounds = %+v, want X=%v Right=%v (history item=%+v)", name, rc, wantLeft, wantRight, histItem.Bounds)
+				}
+			}
+			if pendingRow.Bounds.H != 30 {
+				t.Errorf("pending row height = %v, want 30 (matching SidebarNav)", pendingRow.Bounds.H)
+			}
+			if detail.Bounds.X != totalNavW {
+				t.Errorf("devices detail X = %v, want %v (matching ActivityRail + ActivitySidebarWidth)", detail.Bounds.X, totalNavW)
+			}
+
+			// Switch to settings and verify identical sidebar grid width.
+			d.page = "settings"
+			tt.Frame()
+			tt.Advance(400 * time.Millisecond)
+			settingsItem, ok := tt.AccessByRole(ui.RoleListItem, "通用")
+			if !ok {
+				t.Fatal("settings sidebar item missing")
+			}
+			if settingsItem.Bounds.X != localRow.Bounds.X || settingsItem.Bounds.W != localRow.Bounds.W {
+				t.Errorf("devices row (%+v) width/X differs from settings row (%+v)", localRow.Bounds, settingsItem.Bounds)
+			}
+		})
+	}
+}
+
 func TestBindingPolicyPlanAInteractionsAndLivePayload(t *testing.T) {
 	t.Run("demo plan A presets, per-type directions, upper ceiling and reset", func(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {

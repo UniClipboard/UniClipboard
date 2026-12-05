@@ -150,6 +150,7 @@ try:
         (user / "preserve.txt").write_text("synthetic-user-data")
         (payload / "obsolete.txt").write_text("old-owned-file")
         (payload / ".mygo-files").write_text(probe.name + "\nobsolete.txt\n")
+        archive_route = "/artifacts/desktop/2.0.0/build.2/archive.tar.gz"
         state = {}
 
         class Server(BaseHTTPRequestHandler):
@@ -158,16 +159,76 @@ try:
 
             def do_GET(self):
                 request = urlsplit(self.path)
+                if request.path in (archive_route, "/archive.tar.gz", "/mirror"):
+                    self.serve_archive(request)
+                    return
                 feed = state["feed"]
                 if parse_qs(request.query).get("from") == ["2.0.0-build.1"]:
                     feed = {**feed, "notes": state.get("cumulative_notes", feed["notes"])}
-                data = (
-                    state["archive"]
-                    if request.path == "/archive.tar.gz"
-                    else json.dumps(feed).encode()
-                )
-                self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
+                self.write_response(200, json.dumps(feed).encode())
+
+            def serve_archive(self, request):
+                data = state["archive"]
+                scenario = state.get("scenario")
+                if not scenario:
+                    self.write_response(200, data)
+                    return
+                source = parse_qs(request.query).get("source", [""])[0]
+                range_header = self.headers.get("Range", "")
+                scenario["requests"].append([request.path, source, range_header])
+                mode = scenario["mode"]
+                split = len(data) // 2
+                if mode in (
+                    "mirror missing",
+                    "mirror corrupt",
+                    "mirror interrupted",
+                    "unmarked redirect",
+                ):
+                    if source == "origin":
+                        self.write_response(200, data)
+                    elif request.path != "/mirror":
+                        redirect = {"Location": "/mirror"}
+                        if mode != "unmarked redirect":
+                            redirect["X-Flare-Release-Source"] = "mirror"
+                        self.write_response(302, b"", redirect)
+                    elif mode in ("mirror missing", "unmarked redirect"):
+                        self.write_response(404, b"")
+                    elif mode == "mirror corrupt":
+                        self.write_response(200, b"!" + data[1:])
+                    else:
+                        self.write_response(200, b"!" + data[1:split], length=len(data))
+                    return
+                if mode == "unterminated archive":
+                    if len(scenario["requests"]) == 1:
+                        self.protocol_version = "HTTP/1.1"
+                        self.send_response(200)
+                        self.send_header("Transfer-Encoding", "chunked")
+                        self.end_headers()
+                        self.wfile.write(f"{len(data):x}\r\n".encode() + data + b"\r\n")
+                        self.close_connection = True
+                    else:
+                        self.write_response(200, data)
+                    return
+                if not range_header:
+                    self.write_response(200, data[:split], length=len(data))
+                    if mode == "cancel":
+                        self.wfile.flush()
+                        time.sleep(2)
+                elif mode == "ignored range":
+                    self.write_response(200, data)
+                else:
+                    start = split - 1 if mode == "invalid range" else split
+                    self.write_response(
+                        206,
+                        data[split:],
+                        {"Content-Range": f"bytes {start}-{len(data) - 1}/{len(data)}"},
+                    )
+
+            def write_response(self, status, data, headers=None, length=None):
+                self.send_response(status)
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
+                self.send_header("Content-Length", str(len(data) if length is None else length))
                 self.end_headers()
                 try:
                     self.wfile.write(data)
@@ -214,7 +275,7 @@ try:
                     tar.addfile(entry, io.BytesIO(content))
             return data.getvalue()
 
-        def select(blob):
+        def select(blob, route=archive_route):
             state["archive"] = blob
             path = temp / "archive.tar.gz"
             path.write_bytes(blob)
@@ -232,7 +293,7 @@ try:
                             if target.startswith("darwin")
                             else "update.tar.gz"
                         ),
-                        "downloadUrl": base + "/archive.tar.gz",
+                        "downloadUrl": base + route,
                         "updater": True,
                         **{k: signature[k] for k in ("sha256", "size", "signature")},
                     }
@@ -250,6 +311,41 @@ try:
         command = [probe, "-base", base, "-key", key]
         run(command, env=probe_env)
         report["checks"].append("valid signed archive accepted")
+        first = [archive_route, "", ""]
+        resume = [archive_route, "", f"bytes={len(valid) // 2}-"]
+        mirror = ["/mirror", "", ""]
+        origin = [archive_route, "origin", ""]
+        report["download_scenarios"] = []
+        for mode, route, passed, requests in [
+            ("resume", archive_route, True, [first, resume]),
+            ("ignored range", archive_route, True, [first, resume]),
+            ("invalid range", archive_route, False, [first, resume]),
+            ("unterminated archive", archive_route, True, [first, first]),
+            ("cancel", archive_route, False, [first]),
+            ("mirror missing", archive_route, True, [first, mirror, origin]),
+            ("mirror interrupted", archive_route, True, [first, mirror, origin]),
+            ("mirror corrupt", archive_route, False, [first, mirror]),
+            ("unmarked redirect", archive_route, False, [first, mirror]),
+            (
+                "mirror missing",
+                "/archive.tar.gz",
+                False,
+                [["/archive.tar.gz", "", ""], mirror],
+            ),
+        ]:
+            select(valid, route)
+            scenario = {"mode": mode, "route": route, "requests": []}
+            state["scenario"] = scenario
+            report["download_scenarios"].append(scenario)
+            try:
+                options = ["-timeout", "500ms"] if mode == "cancel" else []
+                run(command + options, env=probe_env, passed=passed)
+                assert scenario["requests"] == requests, scenario
+                assert not list(downloads.iterdir()), "private download files remain"
+                scenario["passed"] = True
+            finally:
+                del state["scenario"]
+        state["feed"] = copy.deepcopy(original)
         report["release_notes"] = []
         for language, notes, expected in [
             ("zh-CN", "Latest\n\n<!-- zh -->\n\n最新", "最新"),

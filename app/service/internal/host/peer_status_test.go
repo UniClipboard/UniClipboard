@@ -183,7 +183,7 @@ func TestStatusPeerProjectionTrustedDevice(t *testing.T) {
 func TestStatusPeerProjectionExternalChannel(t *testing.T) {
 	fb := &failingLeaveBackend{}
 	h := newHostWith(t, false, []engine.PluginInstance{{Plugin: fb}})
-	settle(h)
+	waitForClipboardBaseline(t, h)
 
 	const remoteCtxSecret = "secret-remote-context-group-999"
 	ch, err := h.n.e.AddChannel(bg, engine.AddChannelRequest{

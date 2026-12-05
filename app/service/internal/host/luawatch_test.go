@@ -63,7 +63,7 @@ func TestLuaScriptsLoadAndHotReload(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = n.Close(context.Background()) })
 	h := &host{n: n, board: b, cfg: m}
-	settle(h)
+	waitForClipboardBaseline(t, h)
 
 	// A new copy is made on each attempt until the script in effect tags it:
 	// a reload takes a moment to follow the file write.

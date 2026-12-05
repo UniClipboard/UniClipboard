@@ -292,13 +292,48 @@ func isImmersiveLinkCard(it GridItem) bool {
 		it.LinkImage != nil && (it.LinkTitle != "" || it.LinkDescription != "")
 }
 
+func isImmersiveTextLinkCard(it GridItem) bool {
+	return it.Kind != KindImage && it.Media == nil && !it.ImageLoading &&
+		it.LinkImage == nil && (it.LinkTitle != "" || it.LinkDescription != "")
+}
+
+func isImmersiveVideoCard(it GridItem) bool {
+	return it.Kind != KindImage && it.Media == nil && !it.ImageLoading &&
+		it.VideoPreview != nil
+}
+
+func gridQAReserve(it GridItem, hovered bool) float32 {
+	if !hovered {
+		return 0
+	}
+	btns := b2i(it.OnCopy != nil) + b2i(it.OnPin != nil)
+	if btns == 1 {
+		return 40
+	}
+	if btns >= 2 {
+		return 66
+	}
+	return 0
+}
+
 func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH float32) {
 	selected := st.sel.Has(it.ID)
 	immersiveLink := isImmersiveLinkCard(it)
+	immersiveTextLink := isImmersiveTextLinkCard(it)
+	immersiveVideo := isImmersiveVideoCard(it)
+	darkCanvas := immersiveLink || immersiveVideo
 	rad := float32(12)
 
 	surface := k.CardSurface()
-	if selected {
+	// Paint text-only previews on the card surface to avoid a second full-card fill.
+	switch {
+	case immersiveTextLink && k.Dark:
+		surface = ui.RGB(21, 26, 38)
+	case immersiveTextLink:
+		surface = ui.RGB(248, 250, 254)
+	case immersiveVideo && !immersiveLink:
+		surface = ui.RGB(24, 19, 44)
+	case selected:
 		alpha := float32(.06)
 		if k.Dark {
 			alpha = .13
@@ -311,7 +346,7 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 	card.AccessSelected(selected)
 
 	border := k.Color("separator-border")
-	if immersiveLink {
+	if darkCanvas {
 		if k.Dark {
 			border = ui.RGBA(255, 255, 255, .14)
 		} else {
@@ -325,12 +360,14 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 	hovered := rawHovered && !st.menuOpen
 	if hovered {
 		if !selected {
-			if immersiveLink {
+			if darkCanvas {
 				if k.Dark {
 					border = ui.RGBA(255, 255, 255, .30)
 				} else {
 					border = ui.RGBA(0, 0, 0, .24)
 				}
+			} else if immersiveTextLink {
+				border = k.Color("border-button-hover")
 			} else {
 				card.Background(k.Color("background-primary-hover").MixOklab(surface, .55))
 				border = k.Color("border-button-hover")
@@ -346,6 +383,7 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 		}
 	})
 
+	qaReserve := gridQAReserve(it, hovered)
 	actionConsumed := false
 	card.Children(func() {
 		switch {
@@ -353,9 +391,13 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 			k.gridImageBody(c, it)
 			k.gridA1Footer(c, it)
 		case immersiveLink:
-			k.gridImmersiveLinkCard(c, it, hovered, hovered && (it.OnCopy != nil || it.OnPin != nil))
+			k.gridImmersiveLinkCard(c, it, hovered, qaReserve > 0)
+		case immersiveTextLink:
+			k.gridImmersiveTextLinkCard(c, it, cardH, qaReserve)
+		case immersiveVideo:
+			k.gridImmersiveVideoCard(c, it, cardH, hovered, qaReserve)
 		default:
-			k.gridA1Header(c, it, hovered && (it.OnCopy != nil || it.OnPin != nil))
+			k.gridA1Header(c, it, qaReserve)
 			k.gridSemanticBody(c, it)
 			k.gridA1Footer(c, it)
 		}
@@ -366,7 +408,7 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 		}
 		if hovered && (it.OnCopy != nil || it.OnPin != nil) {
 			pillBg := k.Color("background-primary-default").Alpha(.95)
-			qa := ui.Row(c.Key("qa")).Absolute().Top(7).Right(7).Padding(2).Gap(2).Radius(8).
+			qa := ui.Row(c.Key("qa")).Absolute().Top(5).Right(8).Padding(2).Gap(2).Radius(7).
 				Background(pillBg).Border(1, k.Color("border-button-default")).ZIndex(4)
 			k.shadowed(qa, "xs")
 			qa.Children(func() {
@@ -375,13 +417,13 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 					if lbl == "" {
 						lbl = "Copy"
 					}
-					b := ui.ButtonBase(c.Key("copy")).Size(24, 24).Radius(6).Center().Label(lbl).Tooltip(lbl).TabStop(false)
+					b := ui.ButtonBase(c.Key("copy")).Size(22, 22).Radius(5.5).Center().Label(lbl).Tooltip(lbl).TabStop(false)
 					ic := k.Color("text-secondary")
 					if b.Hovered() {
 						b.Background(k.Color("background-secondary-hover"))
 						ic = k.Color("text-primary")
 					}
-					b.Children(func() { k.Icon(c, IconCopy, 13).TextColor(ic) })
+					b.Children(func() { k.Icon(c, IconCopy, 12.5).TextColor(ic) })
 					if b.Clicked() {
 						actionConsumed = true
 						it.OnCopy()
@@ -392,7 +434,7 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 					if lbl == "" {
 						lbl = "Pin"
 					}
-					b := ui.ButtonBase(c.Key("pin")).Size(24, 24).Radius(6).Center().Label(lbl).Tooltip(lbl).TabStop(false)
+					b := ui.ButtonBase(c.Key("pin")).Size(22, 22).Radius(5.5).Center().Label(lbl).Tooltip(lbl).TabStop(false)
 					ic := k.Color("text-secondary")
 					if it.Pinned {
 						ic = k.Color("status-orange-text")
@@ -403,7 +445,7 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 							ic = k.Color("text-primary")
 						}
 					}
-					b.Children(func() { k.Icon(c, IconPin, 13).TextColor(ic) })
+					b.Children(func() { k.Icon(c, IconPin, 12.5).TextColor(ic) })
 					if b.Clicked() {
 						actionConsumed = true
 						it.OnPin()
@@ -439,8 +481,13 @@ func (k Kit) gridCard(c *ui.Context, st *ListState, it GridItem, i int, cardH fl
 	}
 }
 
-func (k Kit) gridA1Header(c *ui.Context, it GridItem, hideTrailing bool) {
-	ui.Row(c.Key("head")).Padding(9, 11, 4, 11).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+func (k Kit) gridA1Header(c *ui.Context, it GridItem, qaReserve float32) {
+	hideTrailing := qaReserve > 0
+	padRight := float32(11)
+	if qaReserve > padRight {
+		padRight = qaReserve
+	}
+	ui.Row(c.Key("head")).Height(34).Padding(6, padRight, 4, 11).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
 		if it.SourceAppName != "" {
 			ui.Row(c.Key("src-app")).Grow(1).MinWidth(0).Gap(6).AlignItems(ui.Center).Children(func() {
 				if it.SourceAppIcon != nil {
@@ -456,15 +503,7 @@ func (k Kit) gridA1Header(c *ui.Context, it GridItem, hideTrailing bool) {
 				}
 			})
 		} else {
-			bg, fg := k.gridKindTint(it.Kind)
-			label := it.KindLabel
-			if label == "" {
-				label = defaultKindLabel(it.Kind)
-			}
-			ui.Row(c.Key("kind-pill")).Height(20).PaddingX(6.5).Radius(6).Gap(4).AlignItems(ui.Center).Background(bg).Shrink(0).Children(func() {
-				k.Icon(c, kindIcon(it.Kind), 11).TextColor(fg)
-				ui.Text(c.Key("kl"), label).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
-			})
+			k.gridA1KindPill(c, it)
 			ui.Spacer(c)
 		}
 		if !hideTrailing {
@@ -477,6 +516,47 @@ func (k Kit) gridA1Header(c *ui.Context, it GridItem, hideTrailing bool) {
 				}
 			})
 		}
+	})
+}
+
+func (k Kit) gridA1KindPill(c *ui.Context, it GridItem) {
+	bg, fg := k.gridHeaderKindTint(it)
+	label := it.KindLabel
+	if label == "" {
+		label = defaultKindLabel(it.Kind)
+	}
+	ui.Row(c.Key("kind-pill")).Height(20).PaddingX(6.5).Radius(6).Gap(4).AlignItems(ui.Center).Background(bg).Shrink(0).Children(func() {
+		switch {
+		case it.VideoPreview != nil:
+			drawPlayGlyph(c.Key("ico"), 9, fg)
+		case it.LinkTitle != "" || it.LinkDescription != "":
+			k.Icon(c, IconLink, 10.5).TextColor(fg)
+		default:
+			k.Icon(c, kindIcon(it.Kind), 11).TextColor(fg)
+		}
+		ui.Text(c.Key("kl"), label).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+	})
+}
+
+func (k Kit) gridHeaderKindTint(it GridItem) (bg, ink ui.Color) {
+	switch {
+	case it.VideoPreview != nil:
+		return k.TagTint("purple")
+	case it.LinkTitle != "" || it.LinkDescription != "":
+		return k.TagTint("blue")
+	default:
+		return k.gridKindTint(it.Kind)
+	}
+}
+
+func drawPlayGlyph(c *ui.Context, size float32, color ui.Color) {
+	ui.Box(c).Size(size, size).Shrink(0).AccessHidden(true).Draw(func(pt *ui.Painter, r ui.Rect) {
+		var path ui.Path
+		path.MoveTo(r.X+r.W*0.24, r.Y+r.H*0.14)
+		path.LineTo(r.X+r.W*0.86, r.Y+r.H*0.50)
+		path.LineTo(r.X+r.W*0.24, r.Y+r.H*0.86)
+		path.Close()
+		pt.FillPath(&path, color)
 	})
 }
 
@@ -665,7 +745,7 @@ func (k Kit) gridImmersiveLinkCard(c *ui.Context, it GridItem, hovered, hideTrai
 					if len(it.Tags) > 0 {
 						ui.Row(c.Key("tags")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 							limit := min(2, len(it.Tags))
-							for idx := 0; idx < limit; idx++ {
+							for idx := range limit {
 								tag := it.Tags[idx]
 								ui.Row(c.Key(idx)).Height(17).PaddingX(6).Radius(9).Gap(4).AlignItems(ui.Center).
 									Background(ui.RGBA(255, 255, 255, .15)).Children(func() {
@@ -678,6 +758,290 @@ func (k Kit) gridImmersiveLinkCard(c *ui.Context, it GridItem, hovered, hideTrai
 				})
 			}
 		})
+	})
+}
+
+func (k Kit) gridImmersiveTextLinkCard(c *ui.Context, it GridItem, cardH, qaReserve float32) {
+	host, path := splitLinkPreview(it.Text)
+	siteLabel := it.LinkSite
+	if siteLabel == "" {
+		siteLabel = host
+	}
+	cardTitle := it.LinkTitle
+	if cardTitle == "" && it.Title != "" && it.Title != it.Text {
+		cardTitle = it.Title
+	}
+	_, blueFg := k.TagTint("blue")
+
+	padRight := max(float32(11), qaReserve)
+	ui.Column(c.Key("link-fg")).Grow(1).Basis(0).MinHeight(0).ZIndex(1).Children(func() {
+		k.gridImmersiveLinkTop(c, it, siteLabel, blueFg, padRight, qaReserve == 0)
+		k.gridImmersiveLinkBody(c, it, cardTitle, path, cardH)
+		k.gridImmersiveLinkFooter(c, it)
+	})
+}
+
+func (k Kit) gridImmersiveLinkTop(c *ui.Context, it GridItem, siteLabel string, blueFg ui.Color, padRight float32, showTrailing bool) {
+	pillBg := ui.RGBA(255, 255, 255, .86)
+	pillBorder := blueFg.Alpha(.18)
+	if k.Dark {
+		pillBg = ui.RGBA(255, 255, 255, .09)
+		pillBorder = ui.RGBA(255, 255, 255, .14)
+	}
+	ui.Row(c.Key("link-head")).Padding(9, padRight, 0, 11).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if siteLabel != "" || it.LinkFavicon != nil {
+			ui.Row(c.Key("host")).Height(22).Padding(0, 8, 0, 5).Radius(999).Gap(5).
+				AlignItems(ui.Center).Shrink(1).MinWidth(0).
+				Background(pillBg).Border(1, pillBorder).Children(func() {
+				if it.LinkFavicon != nil {
+					ui.Image(c.Key("fav"), it.LinkFavicon).Size(13, 13).Radius(3).Shrink(0).Fit(ui.Contain).Label(siteLabel)
+				} else {
+					k.Icon(c.Key("fav-ico"), IconLink, 10.5).TextColor(blueFg).Shrink(0)
+				}
+				if siteLabel != "" {
+					k.HighlightedText(c.Key("h"), siteLabel, it.Highlight, HighlightTextProps{
+						FontSize:   10.5,
+						FontWeight: 600,
+						TextColor:  blueFg,
+						SingleLine: true,
+					}).MinWidth(0)
+				}
+			})
+		}
+		ui.Spacer(c)
+		if showTrailing && (it.Pinned || it.Time != "") {
+			ui.Row(c.Key("trail")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				if it.Pinned {
+					k.Icon(c.Key("pin"), IconPin, 11).TextColor(k.Color("status-orange-text"))
+				}
+				if it.Time != "" {
+					ui.Text(c.Key("time"), it.Time).FontSize(10.5).TextColor(k.Color("text-tertiary")).SingleLine()
+				}
+			})
+		}
+	})
+}
+
+func (k Kit) gridImmersiveLinkBody(c *ui.Context, it GridItem, cardTitle, path string, cardH float32) {
+	padTop := float32(8)
+	if cardH >= 175 {
+		padTop = 10
+	}
+	ui.Column(c.Key("link-body")).Grow(1).MinHeight(0).Padding(padTop, 12, 4, 12).Gap(4.5).Clip().Children(func() {
+		if cardTitle != "" {
+			titleProps := HighlightTextProps{
+				FontSize:   14,
+				FontWeight: 700,
+				TextColor:  k.Color("text-primary"),
+				MaxLines:   2,
+			}
+			if it.LinkDescription != "" && cardH < 162 {
+				titleProps.SingleLine = true
+				titleProps.MaxLines = 0
+			}
+			k.HighlightedText(c.Key("t"), cardTitle, it.Highlight, titleProps).Shrink(0)
+		}
+		desc := it.LinkDescription
+		mono := false
+		descColor := k.Color("text-secondary")
+		descSize := float32(11.5)
+		maxLines := 2
+		if cardH >= 195 {
+			maxLines = 3
+		}
+		if desc == "" {
+			mono = true
+			descColor = k.Color("text-tertiary")
+			descSize = 11
+			desc = path
+			if desc == "" {
+				desc = it.Text
+			}
+		}
+		if desc != "" {
+			k.HighlightedText(c.Key("u"), desc, it.Highlight, HighlightTextProps{
+				FontSize:  descSize,
+				TextColor: descColor,
+				Monospace: mono,
+				MaxLines:  maxLines,
+			})
+		}
+	})
+}
+
+func (k Kit) gridImmersiveLinkFooter(c *ui.Context, it GridItem) {
+	meta := it.Meta
+	if meta == "" {
+		meta = it.Subtitle
+	}
+	if it.SourceAppName != "" {
+		if meta != "" {
+			meta = it.SourceAppName + " · " + meta
+		} else {
+			meta = it.SourceAppName
+		}
+	}
+	ui.Row(c.Key("foot")).Padding(4, 12, 9, 12).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if meta != "" {
+			switch {
+			case it.SourceAppIcon != nil:
+				ui.Image(c.Key("app-icon"), it.SourceAppIcon).Size(13, 13).Radius(3).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			case it.SourceIcon != nil:
+				ui.Image(c.Key("source-icon"), it.SourceIcon).Size(13, 13).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			}
+			ui.Text(c.Key("meta"), meta).FontSize(10).TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).MinWidth(0)
+		} else {
+			ui.Spacer(c)
+		}
+		if len(it.Tags) > 0 {
+			ui.Row(c.Key("tags")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				limit := min(2, len(it.Tags))
+				for idx := range limit {
+					tag := it.Tags[idx]
+					ui.Row(c.Key(idx)).Height(17).PaddingX(6).Radius(9).Gap(4).AlignItems(ui.Center).
+						Background(k.Color("background-tertiary-default")).Children(func() {
+						ui.Box(c.Key("dot")).Size(5, 5).Radius(2.5).Background(k.SwatchColor(tag.Color)).Shrink(0).AccessHidden(true)
+						ui.Text(c.Key("lbl"), tag.Label).FontSize(9.5).FontWeight(500).TextColor(k.Color("text-secondary")).SingleLine()
+					})
+				}
+			})
+		}
+	})
+}
+
+func (k Kit) gridImmersiveVideoCard(c *ui.Context, it GridItem, cardH float32, hovered bool, qaReserve float32) {
+	vp := it.VideoPreview
+	padRight := max(float32(10), qaReserve)
+	ui.Column(c.Key("video-fg")).Grow(1).Basis(0).MinHeight(0).ZIndex(1).Children(func() {
+		k.gridImmersiveVideoTop(c, it, vp, padRight, qaReserve == 0)
+		k.gridImmersiveVideoCenter(c, cardH, hovered)
+		k.gridImmersiveVideoBottom(c, it, vp)
+	})
+}
+
+func (k Kit) gridImmersiveVideoTop(c *ui.Context, it GridItem, vp *GridVideoPreview, padRight float32, showTrailing bool) {
+	ui.Row(c.Key("video-head")).Padding(9, padRight, 0, 10).Gap(5).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if vp.Container != "" {
+			ui.Box(c.Key("cont")).Height(20).PaddingX(7).Radius(999).Center().Shrink(0).
+				Background(ui.RGBA(255, 255, 255, .14)).Border(1, ui.RGBA(255, 255, 255, .20)).Children(func() {
+				ui.Text(c, strings.ToUpper(vp.Container)).FontSize(9.5).FontWeight(700).Font("monospace").
+					TextColor(ui.RGBA(255, 255, 255, .94)).SingleLine()
+			})
+		}
+		badge := vp.Resolution
+		if badge == "" && vp.Portrait {
+			badge = vp.RatioLabel
+		}
+		if badge != "" {
+			ui.Box(c.Key("res")).Height(20).PaddingX(6.5).Radius(999).Center().Shrink(0).
+				Background(ui.RGBA(168, 128, 255, .24)).Border(1, ui.RGBA(196, 165, 255, .30)).Children(func() {
+				ui.Text(c, badge).FontSize(9.5).FontWeight(600).TextColor(ui.RGB(233, 213, 255)).SingleLine()
+			})
+		}
+		ui.Spacer(c)
+		if showTrailing && (it.Pinned || it.Time != "") {
+			ui.Row(c.Key("trail")).Height(20).PaddingX(6.5).Radius(999).Gap(4).
+				AlignItems(ui.Center).Shrink(0).
+				Background(ui.RGBA(12, 14, 18, .44)).Border(1, ui.RGBA(255, 255, 255, .12)).Children(func() {
+				if it.Pinned {
+					k.Icon(c.Key("pin"), IconPin, 10.5).TextColor(k.Color("status-orange-text"))
+				}
+				if it.Time != "" {
+					ui.Text(c.Key("time"), it.Time).FontSize(10).FontWeight(500).
+						TextColor(ui.RGBA(255, 255, 255, .84)).SingleLine()
+				}
+			})
+		}
+	})
+}
+
+func (k Kit) gridImmersiveVideoCenter(c *ui.Context, cardH float32, hovered bool) {
+	playSize := float32(36)
+	if cardH >= 180 {
+		playSize = 40
+	}
+	emblemBg := ui.RGBA(255, 255, 255, .16)
+	emblemBorder := ui.RGBA(255, 255, 255, .34)
+	if hovered {
+		emblemBg = ui.RGBA(255, 255, 255, .24)
+		emblemBorder = ui.RGBA(255, 255, 255, .48)
+	}
+	ui.Box(c.Key("stage")).Grow(1).MinHeight(40).FillWidth().Center().AccessHidden(true).Children(func() {
+		ui.Box(c.Key("play-emblem")).Size(playSize, playSize).Radius(playSize/2).Center().
+			Background(emblemBg).Border(1.2, emblemBorder).Children(func() {
+			drawPlayGlyph(c.Key("play"), playSize*0.40, ui.RGB(255, 255, 255))
+		})
+	})
+}
+
+func (k Kit) gridImmersiveVideoBottom(c *ui.Context, it GridItem, vp *GridVideoPreview) {
+	meta := it.Meta
+	if meta == "" {
+		meta = it.Subtitle
+	}
+	ui.Column(c.Key("video-content")).Padding(4, 11, 9, 11).Gap(2.5).Shrink(0).Children(func() {
+		if it.Title != "" || vp.Duration != "" {
+			ui.Row(c.Key("title-row")).Gap(6).AlignItems(ui.Center).Children(func() {
+				if it.Title != "" {
+					titleProps := HighlightTextProps{
+						FontSize:   13,
+						FontWeight: 600,
+						TextColor:  ui.RGB(255, 255, 255),
+						OnDark:     true,
+					}
+					if vp.SpecLine != "" || vp.Duration != "" {
+						titleProps.SingleLine = true
+					} else {
+						titleProps.MaxLines = 2
+					}
+					k.HighlightedText(c.Key("t"), it.Title, it.Highlight, titleProps).Grow(1).MinWidth(0)
+				}
+				if vp.Duration != "" {
+					ui.Box(c.Key("dur-badge")).Padding(1.5, 6).Radius(5).Shrink(0).
+						Background(ui.RGBA(255, 255, 255, .15)).Border(1, ui.RGBA(255, 255, 255, .18)).Children(func() {
+						ui.Text(c.Key("dur"), vp.Duration).FontSize(10.5).FontWeight(700).Font("monospace").
+							TextColor(ui.RGB(255, 255, 255)).SingleLine()
+					})
+				}
+			})
+		}
+		if vp.SpecLine != "" {
+			k.HighlightedText(c.Key("spec"), vp.SpecLine, it.Highlight, HighlightTextProps{
+				FontSize:   10.5,
+				TextColor:  ui.RGBA(255, 255, 255, .74),
+				SingleLine: true,
+				OnDark:     true,
+			})
+		}
+		if meta != "" || len(it.Tags) > 0 {
+			k.gridImmersiveDarkFooter(c, it, meta)
+		}
+	})
+}
+
+func (k Kit) gridImmersiveDarkFooter(c *ui.Context, it GridItem, meta string) {
+	ui.Row(c.Key("foot")).Padding(3, 0, 0, 0).Gap(6).AlignItems(ui.Center).Shrink(0).Children(func() {
+		if meta != "" {
+			if it.SourceIcon != nil {
+				ui.Image(c.Key("source-icon"), it.SourceIcon).Size(13, 13).Fit(ui.Contain).Shrink(0).AccessHidden(true)
+			}
+			ui.Text(c.Key("meta"), meta).FontSize(10).TextColor(ui.RGBA(255, 255, 255, .58)).SingleLine().Grow(1).MinWidth(0)
+		} else {
+			ui.Spacer(c)
+		}
+		if len(it.Tags) > 0 {
+			ui.Row(c.Key("tags")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
+				limit := min(2, len(it.Tags))
+				for idx := range limit {
+					tag := it.Tags[idx]
+					ui.Row(c.Key(idx)).Height(17).PaddingX(6).Radius(9).Gap(4).AlignItems(ui.Center).
+						Background(ui.RGBA(255, 255, 255, .15)).Children(func() {
+						ui.Box(c.Key("dot")).Size(5, 5).Radius(2.5).Background(k.SwatchColor(tag.Color)).Shrink(0).AccessHidden(true)
+						ui.Text(c.Key("lbl"), tag.Label).FontSize(9.5).FontWeight(500).TextColor(ui.RGBA(255, 255, 255, .90)).SingleLine()
+					})
+				}
+			})
+		}
 	})
 }
 
@@ -703,143 +1067,8 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 					OnDark:    true,
 				})
 			})
-		case it.LinkTitle != "" || it.LinkDescription != "":
-			host, path := splitLinkPreview(it.Text)
-			siteLabel := it.LinkSite
-			if siteLabel == "" {
-				siteLabel = host
-			}
-			cardTitle := it.LinkTitle
-			if cardTitle == "" && it.Title != "" && it.Title != it.Text {
-				cardTitle = it.Title
-			}
-			linkCard := ui.Column(c.Key("link")).Grow(1).MinHeight(0).Radius(8).Clip().
-				Background(k.Color("background-secondary-default")).Border(1, k.Color("separator-border"))
-			linkCard.Padding(8, 10).Justify(ui.SpaceBetween).Gap(3).Children(func() {
-				if siteLabel != "" || it.LinkFavicon != nil {
-					bg, fg := k.TagTint("blue")
-					ui.Row(c.Key("host")).Gap(6).AlignItems(ui.Center).Children(func() {
-						if it.LinkFavicon != nil {
-							ui.Image(c.Key("fav"), it.LinkFavicon).Size(15, 15).Radius(4).Shrink(0).Fit(ui.Contain).Label(siteLabel)
-						} else {
-							ui.Box(c.Key("fav")).Size(15, 15).Radius(4).Background(bg).Center().Shrink(0).Children(func() {
-								k.Icon(c, IconLink, 9.5).TextColor(fg)
-							})
-						}
-						k.HighlightedText(c.Key("h"), siteLabel, it.Highlight, HighlightTextProps{
-							FontSize:   11,
-							FontWeight: 600,
-							TextColor:  fg,
-							SingleLine: true,
-						}).MinWidth(0)
-					})
-				}
-				if cardTitle != "" {
-					k.HighlightedText(c.Key("t"), cardTitle, it.Highlight, HighlightTextProps{
-						FontSize:   12.5,
-						FontWeight: 600,
-						TextColor:  k.Color("text-primary"),
-						SingleLine: true,
-					})
-				}
-				urlText := it.LinkDescription
-				mono := false
-				if urlText == "" {
-					mono = true
-					urlText = path
-					if urlText == "" {
-						urlText = it.Text
-					}
-				}
-				k.HighlightedText(c.Key("u"), urlText, it.Highlight, HighlightTextProps{
-					FontSize:   10.5,
-					TextColor:  k.Color("text-tertiary"),
-					Monospace:  mono,
-					SingleLine: true,
-				})
-			})
-		case it.VideoPreview != nil:
-			vp := it.VideoPreview
-			bg, fg := k.TagTint("purple")
-			tile := ui.Column(c.Key("video-lite")).Grow(1).MinHeight(0).Radius(8).Clip().
-				Background(k.Color("background-secondary-default")).Border(1, k.Color("separator-border")).
-				Padding(9, 10).Justify(ui.SpaceBetween).Gap(4)
-			tile.Children(func() {
-				ui.Row(c.Key("top")).AlignItems(ui.Center).Gap(6).Children(func() {
-					fw, fh := float32(34), float32(22)
-					if vp.Portrait {
-						fw, fh = 18, 28
-					}
-					ui.Box(c.Key("aspect")).Size(fw, fh).Radius(4).Background(bg).Border(1.2, fg).
-						Center().Shrink(0).AccessHidden(true).Children(func() {
-						ui.Box(c.Key("play")).Size(9, 9).Draw(func(pt *ui.Painter, r ui.Rect) {
-							var path ui.Path
-							path.MoveTo(r.X+2.2, r.Y+1.2)
-							path.LineTo(r.X+7.8, r.Y+4.5)
-							path.LineTo(r.X+2.2, r.Y+7.8)
-							path.Close()
-							pt.FillPath(&path, fg)
-						})
-					})
-					if vp.Container != "" {
-						ui.Box(c.Key("cont")).Padding(1.5, 5).Radius(4).Background(bg).Shrink(0).Children(func() {
-							ui.Text(c, strings.ToUpper(vp.Container)).FontSize(9.5).FontWeight(700).Font("monospace").TextColor(fg).SingleLine()
-						})
-					}
-					ui.Spacer(c)
-					if vp.Duration != "" {
-						ui.Text(c.Key("dur"), vp.Duration).FontSize(14).FontWeight(700).Font("monospace").
-							TextColor(k.Color("text-primary")).SingleLine().Shrink(0)
-					}
-				})
-				ui.Column(c.Key("info")).Gap(2).Children(func() {
-					if it.Title != "" {
-						k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
-							FontSize:   12,
-							FontWeight: 600,
-							TextColor:  k.Color("text-primary"),
-							SingleLine: true,
-						})
-					}
-					if vp.SpecLine != "" {
-						k.HighlightedText(c.Key("spec"), vp.SpecLine, it.Highlight, HighlightTextProps{
-							FontSize:   10.5,
-							TextColor:  k.Color("text-tertiary"),
-							SingleLine: true,
-						})
-					}
-				})
-			})
 		case it.Kind == KindFile || it.Kind == KindFolder:
-			if it.Title != "" {
-				k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
-					FontSize:   12.5,
-					FontWeight: 600,
-					TextColor:  k.Color("text-primary"),
-					SingleLine: true,
-				})
-			}
-			names := nonEmptyLines(it.Text)
-			if len(names) > 0 {
-				ui.Column(c.Key("files")).Gap(4).Children(func() {
-					limit := min(3, len(names))
-					for idx := 0; idx < limit; idx++ {
-						name := names[idx]
-						ext, ebg, efg := k.fileExtBadge(name, it.Kind == KindFolder)
-						ui.Row(c.Key(idx)).Padding(3, 7).Radius(6).Gap(6).AlignItems(ui.Center).
-							Background(k.Color("background-secondary-default")).Children(func() {
-							ui.Box(c.Key("ext")).Padding(1, 4).Radius(4).Background(ebg).Shrink(0).Children(func() {
-								ui.Text(c, ext).FontSize(9).FontWeight(700).TextColor(efg).SingleLine()
-							})
-							k.HighlightedText(c.Key("fn"), name, it.Highlight, HighlightTextProps{
-								FontSize:   11,
-								TextColor:  k.Color("text-primary"),
-								SingleLine: true,
-							}).MinWidth(0).Grow(1)
-						})
-					}
-				})
-			}
+			k.gridFileBody(c, it)
 		default:
 			trimmedTitle := strings.TrimSpace(it.Title)
 			trimmedText := strings.TrimSpace(it.Text)
@@ -878,6 +1107,39 @@ func (k Kit) gridSemanticBody(c *ui.Context, it GridItem) {
 	})
 }
 
+func (k Kit) gridFileBody(c *ui.Context, it GridItem) {
+	if it.Title != "" {
+		k.HighlightedText(c.Key("t"), it.Title, it.Highlight, HighlightTextProps{
+			FontSize:   12.5,
+			FontWeight: 600,
+			TextColor:  k.Color("text-primary"),
+			SingleLine: true,
+		})
+	}
+	names := nonEmptyLines(it.Text)
+	if len(names) == 0 {
+		return
+	}
+	ui.Column(c.Key("files")).Gap(4).Children(func() {
+		limit := min(3, len(names))
+		for idx := range limit {
+			name := names[idx]
+			ext, ebg, efg := k.fileExtBadge(name, it.Kind == KindFolder)
+			ui.Row(c.Key(idx)).Padding(3, 7).Radius(6).Gap(6).AlignItems(ui.Center).
+				Background(k.Color("background-secondary-default")).Children(func() {
+				ui.Box(c.Key("ext")).Padding(1, 4).Radius(4).Background(ebg).Shrink(0).Children(func() {
+					ui.Text(c, ext).FontSize(9).FontWeight(700).TextColor(efg).SingleLine()
+				})
+				k.HighlightedText(c.Key("fn"), name, it.Highlight, HighlightTextProps{
+					FontSize:   11,
+					TextColor:  k.Color("text-primary"),
+					SingleLine: true,
+				}).MinWidth(0).Grow(1)
+			})
+		}
+	})
+}
+
 func (k Kit) gridA1Footer(c *ui.Context, it GridItem) {
 	meta := it.Meta
 	if meta == "" {
@@ -895,7 +1157,7 @@ func (k Kit) gridA1Footer(c *ui.Context, it GridItem) {
 		if len(it.Tags) > 0 {
 			ui.Row(c.Key("tags")).Gap(4).AlignItems(ui.Center).Shrink(0).Children(func() {
 				limit := min(2, len(it.Tags))
-				for idx := 0; idx < limit; idx++ {
+				for idx := range limit {
 					tag := it.Tags[idx]
 					ui.Row(c.Key(idx)).Height(18).PaddingX(6).Radius(9).Gap(4).AlignItems(ui.Center).
 						Background(k.Color("background-tertiary-default")).Children(func() {

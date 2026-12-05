@@ -120,7 +120,7 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 				}
 			}
 			if err := tt.Click("审计日志"); err != nil {
-				t.Fatal(err)
+				t.Fatalf("switch to audit workspace: %v", err)
 			}
 			if d.page != "audit" {
 				t.Fatalf("expected page=audit after clicking rail item, got %q", d.page)

@@ -787,6 +787,7 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 				}
 			}
 			if v.linkPreview != nil {
+				card.KindLabel = d.tr("链接")
 				card.LinkSite = v.linkPreview.siteName
 				card.LinkTitle = v.linkPreview.title
 				card.LinkDescription = v.linkPreview.description
@@ -913,6 +914,9 @@ func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) 
 					d.list.Select(entryItem.id)
 					d.useEntry()
 				},
+			}
+			if v.linkPreview != nil {
+				row.KindLabel = d.tr("链接")
 			}
 			if v.colorPreview != nil {
 				swatch := displayColor(*v.colorPreview)

@@ -27,7 +27,7 @@ func (c *chanBackend) Submit(context.Context, plugin.SyncView, plugin.SyncHost) 
 func TestExternalChannelInPeerListAndAutoApply(t *testing.T) {
 	cb := &chanBackend{}
 	h := newHostWith(t, false, []engine.PluginInstance{{Plugin: cb}})
-	settle(h)
+	waitForClipboardBaseline(t, h)
 	ch, err := h.n.e.AddChannel(bg, engine.AddChannelRequest{BackendID: "test.wx", RemoteContext: []byte("grp"), ReportedName: "WeType"})
 	if err != nil {
 		t.Fatal(err)

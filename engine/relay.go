@@ -93,6 +93,8 @@ type relayAssembly struct {
 	have           []byte // verified & written chunks
 	haveCount      int
 	plainBytes     int64
+	p2pEvidence    relayPathEvidence
+	relayEvidence  relayPathEvidence
 	available      []byte // chunks known available on HTTP relay
 	httpIndex      int
 	cancelDownload context.CancelFunc
@@ -103,6 +105,55 @@ type relayAssembly struct {
 	relayAnnounced bool
 	closed         bool
 	chunkWake      chan struct{}
+}
+
+const unknownReceiveDuration time.Duration = -1
+
+type relayPathEvidence struct {
+	chunks   int
+	bytes    int64
+	duration time.Duration
+}
+
+func (p *relayPathEvidence) record(size int, duration time.Duration) {
+	p.chunks++
+	p.bytes += int64(size)
+	if duration < 0 {
+		p.duration = unknownReceiveDuration
+	} else if p.duration >= 0 {
+		p.duration += duration
+	}
+}
+
+func (p relayPathEvidence) auditPath() *AuditReceivePath {
+	if p.chunks == 0 {
+		return nil
+	}
+	path := &AuditReceivePath{Chunks: &p.chunks, Bytes: p.bytes}
+	if p.duration >= 0 {
+		ms := p.duration.Milliseconds()
+		path.DurationMs = &ms
+	}
+	return path
+}
+
+// auditTransfer is called with the assembly lock held after all chunks arrived.
+func (a *relayAssembly) auditTransfer() *AuditReceiveTransfer {
+	p2p, relay := a.p2pEvidence.auditPath(), a.relayEvidence.auditPath()
+	var route TransportRoute
+	switch {
+	case p2p != nil && relay != nil:
+		route = RouteHybrid
+	case p2p != nil:
+		route = RouteP2P
+	case relay != nil:
+		route = RouteRelay
+	default:
+		return nil
+	}
+	return &AuditReceiveTransfer{
+		Route: string(route), DeliveryMode: string(a.deliveryMode), P2P: p2p, Relay: relay,
+	}
 }
 
 type relayAssemblyResult uint8
@@ -946,7 +997,7 @@ func (r *relayCoordinator) onHandoffOffer(peerID string, offer plugin.RelayHando
 // onHandoffChunk ingests one encrypted chunk pushed over P2P into the shared
 // TransferAssembly (idempotent with HTTP downloads) and returns the verified
 // single-chunk acknowledgment for CapRelayChunkAck peers (0040).
-func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
+func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, ciphertext []byte, readDuration time.Duration) plugin.RelayChunkAck {
 	r.mu.Lock()
 	asm := r.assemblies[asmKey(peerID, transferID)]
 	r.mu.Unlock()
@@ -971,7 +1022,7 @@ func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, 
 			Status:     wire.RelayChunkAckDiscarded,
 		}
 	}
-	accepted, allDone, haveBM, err := asm.writeChunkWithBitmap(index, ciphertext, true)
+	accepted, allDone, haveBM, err := asm.writeChunkWithBitmap(index, ciphertext, true, readDuration)
 	if errors.Is(err, errReceiveDiscarded) {
 		return plugin.RelayChunkAck{
 			TransferID: transferID,
@@ -1011,12 +1062,12 @@ func (r *relayCoordinator) onHandoffChunk(peerID, transferID string, index int, 
 	}
 }
 
-func (a *relayAssembly) writeChunk(idx int, ct []byte) (accepted bool, allDone bool, err error) {
-	accepted, allDone, _, err = a.writeChunkWithBitmap(idx, ct, false)
-	return accepted, allDone, err
+func (a *relayAssembly) writeRelayChunk(idx int, ct []byte, readDuration time.Duration) error {
+	_, _, _, err := a.writeChunkWithBitmap(idx, ct, false, readDuration)
+	return err
 }
 
-func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool) (accepted bool, allDone bool, haveCopy []byte, err error) {
+func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool, readDuration time.Duration) (accepted, allDone bool, haveCopy []byte, err error) {
 	if a.discarded.Load() {
 		return false, false, nil, errReceiveDiscarded
 	}
@@ -1063,6 +1114,13 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool) (a
 		a.memSingle = append([]byte(nil), pt...)
 	}
 	relaycrypto.SetBit(a.have, idx)
+	if a.auditGen != 0 {
+		evidence := &a.relayEvidence
+		if viaP2P {
+			evidence = &a.p2pEvidence
+		}
+		evidence.record(len(ct), readDuration)
+	}
 	if viaP2P {
 		a.p2pRecorded = true
 		if a.httpIndex == idx {
@@ -1265,25 +1323,25 @@ func (r *relayCoordinator) admitOrGetAssembly(
 	}
 
 	asm = &relayAssembly{
-		r:                  r,
-		transferID:         env.TransferID,
-		senderID:           env.SenderID,
-		backendID:          backendID,
-		deliveryMode:       deliveryMode,
-		ve:                 ve,
-		cc:                 cc,
-		cancel:             asmCancel,
-		relayReceiveCommit: relayReceiveCommit{signature: env.Sig},
-		stageFile:          stageFile,
-		stagePath:          stagePath,
-		have:               haveBM,
-		available:          availBM,
-		httpIndex:          -1,
-		inlineChunk:        stagedInline,
-		p2pUsed:            fromP2P,
-		relayAnnounced:     relayAnnounced,
-		chunkWake:          make(chan struct{}, 1),
+		r:              r,
+		transferID:     env.TransferID,
+		senderID:       env.SenderID,
+		backendID:      backendID,
+		deliveryMode:   deliveryMode,
+		ve:             ve,
+		cc:             cc,
+		cancel:         asmCancel,
+		stageFile:      stageFile,
+		stagePath:      stagePath,
+		have:           haveBM,
+		available:      availBM,
+		httpIndex:      -1,
+		inlineChunk:    stagedInline,
+		p2pUsed:        fromP2P,
+		relayAnnounced: relayAnnounced,
+		chunkWake:      make(chan struct{}, 1),
 	}
+	asm.relayReceiveCommit = relayReceiveCommit{signature: env.Sig, auditGen: r.e.auditGeneration()}
 	r.assemblies[key] = asm
 	r.wg.Add(1)
 	r.mu.Unlock()
@@ -1442,7 +1500,7 @@ func (r *relayCoordinator) runAssembly(
 			break
 		}
 		if len(inlineCT) > 0 {
-			_, _, werr := asm.writeChunk(0, inlineCT)
+			werr := asm.writeRelayChunk(0, inlineCT, unknownReceiveDuration)
 			relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", werr)
 			if werr != nil && (asm.discarded.Load() || ctx.Err() != nil || errors.Is(werr, errReceiveDiscarded)) {
 				return r.handleAssemblyAbort(asm, werr)
@@ -1455,16 +1513,20 @@ func (r *relayCoordinator) runAssembly(
 			}
 			var ct []byte
 			var derr error
+			var duration time.Duration
 			if grant != nil {
+				started := time.Now()
 				ct, derr = cli.DownloadGrantedChunk(downloadCtx, grant, maxChunkCT)
 				if derr == nil {
-					_, _, derr = asm.writeChunk(nextHTTP, ct)
+					derr = asm.writeRelayChunk(nextHTTP, ct, time.Since(started))
 				}
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_inline", "", derr)
 			}
 			wroteInline := grant != nil && derr == nil
 			if grant == nil || !wroteInline && downloadCtx.Err() == nil && !asm.discarded.Load() {
+				started := time.Now()
 				ct, derr = cli.DownloadChunk(downloadCtx, r.e.ident, mailboxID, env.TransferID, nextHTTP, maxChunkCT)
+				duration = time.Since(started)
 			}
 			if firstDownload || derr != nil {
 				relayclient.LogReceiveStep(ctx, r.e.log, "download_chunk", "", derr)
@@ -1492,7 +1554,7 @@ func (r *relayCoordinator) runAssembly(
 				return r.handleAssemblyAbort(asm, derr)
 			}
 			if !wroteInline {
-				if _, _, werr := asm.writeChunk(nextHTTP, ct); werr != nil {
+				if werr := asm.writeRelayChunk(nextHTTP, ct, duration); werr != nil {
 					return r.handleAssemblyAbort(asm, werr)
 				}
 			}
@@ -1595,6 +1657,7 @@ func (r *relayCoordinator) runAssembly(
 	asm.closed = true
 	asm.downloadGrant = nil
 	p2pUsed := asm.p2pUsed
+	auditTransfer := asm.auditTransfer()
 	plainTotal := asm.plainBytes
 	sf := asm.stageFile
 	single := asm.memSingle
@@ -1659,6 +1722,7 @@ func (r *relayCoordinator) runAssembly(
 		hedgeRoute:        hedgeReceiveRelay,
 		relay:             &asm.relayReceiveCommit,
 		deliveryMode:      asm.deliveryMode,
+		auditTransfer:     auditTransfer,
 		sendSeq:           clipMsg.SendSeq,
 		sendIntent:        clipMsg.SendIntent,
 		sourceApplication: clipMsg.SourceApplication,

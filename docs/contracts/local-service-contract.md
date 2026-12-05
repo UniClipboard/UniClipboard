@@ -692,6 +692,31 @@ retained. An unavailable parent can follow retention or a collection gap.
 Application requests and application results are separate steps. A successful
 local write requires an accepted host application report.
 
+On a paired-device `receive.admitted` step, optional
+`meta.receive_transfer` records the receiver's payload evidence. Its
+`route` is `p2p`, `relay`, or `hybrid`. The latter requires both paths to
+contribute accepted chunks. The P2P path uses the peer session, including
+sessions carried through DERP. `delivery_mode` is `live` or `catchup`.
+Each contributing path has a `p2p` or `relay` object with `bytes` and
+optional `chunks` and `duration_ms`.
+
+- For chunked transfers, credit the first path to validate and stage each
+  chunk. Count its ciphertext body bytes. Exclude duplicate, invalid and
+  abandoned chunks and control frames.
+- For an ordinary peer stream, count the accepted content body bytes. Omit
+  `chunks` because the stream has no application-level chunk count.
+- The per-path duration is measured on the receiver. It sums the body read
+  durations for credited P2P chunks or the successful request durations for
+  credited Relay downloads. An ordinary stream reports its local body read and
+  staging duration. The durations can overlap and exclude inter-chunk waits.
+  Omit duration when a credited chunk has no timing sample, including inline
+  Relay event payloads. Zero milliseconds is a measured duration.
+
+A path object that is absent from available transfer evidence contributed
+no payload. An absent `receive_transfer` field means no path evidence was
+recorded. The receive step's existing `duration_ms` measures its lifecycle
+stage and uses a different time window.
+
 Export format `jsonl` uses `application/x-ndjson` with one trace detail per line.
 Format `csv` uses `text/csv` with a header and one row per trace. Its
 `detail_json` column carries the same typed trace detail. Export reads bounded

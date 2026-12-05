@@ -218,10 +218,17 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if hb, ok := in.Plugin.(plugin.PeerRelayHandoffBridge); ok && e.relay != nil {
 					hb.SetRelayHandoffCallbacks(
 						e.relay.onHandoffOffer,
-						e.relay.onHandoffChunk,
+						func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck {
+							return e.relay.onHandoffChunk(peerID, transferID, index, ciphertext, unknownReceiveDuration)
+						},
 						e.relay.onPeerConnected,
 						nil,
 					)
+					if timed, ok := in.Plugin.(interface {
+						SetTimedRelayHandoffChunkReceiver(func(string, string, int, []byte, time.Duration) plugin.RelayChunkAck)
+					}); ok && in.Builtin {
+						timed.SetTimedRelayHandoffChunkReceiver(e.relay.onHandoffChunk)
+					}
 				}
 				if bridge, ok := in.Plugin.(hedgeBridge); ok && in.Builtin && e.relay != nil {
 					bridge.SetHedgeHandler(pp.handleHedgeControl)

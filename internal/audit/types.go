@@ -357,41 +357,70 @@ func SanitizeToken(s string, maxBytes int) string {
 	return b.String()
 }
 
+// ReceivePath records the payload credited to one contributing route.
+type ReceivePath struct {
+	Chunks     *int   `json:"chunks,omitempty"`
+	Bytes      int64  `json:"bytes"`
+	DurationMs *int64 `json:"duration_ms,omitempty"`
+}
+
+// ReceiveTransfer records the payload paths observed by the local receiver.
+type ReceiveTransfer struct {
+	Route        string       `json:"route"`
+	DeliveryMode string       `json:"delivery_mode,omitempty"`
+	P2P          *ReceivePath `json:"p2p,omitempty"`
+	Relay        *ReceivePath `json:"relay,omitempty"`
+}
+
+func (t *ReceiveTransfer) sanitized() *ReceiveTransfer {
+	if t == nil {
+		return nil
+	}
+	clean := *t
+	clean.Route = sanitizeEnum(t.Route, "p2p", "relay", "hybrid")
+	clean.DeliveryMode = sanitizeEnum(t.DeliveryMode, "live", "catchup")
+	if clean.Route == "" {
+		return nil
+	}
+	return &clean
+}
+
 // StepMeta is the strictly typed, allowlisted metadata payload for an audit step.
 // No arbitrary map or free-form error text is permitted.
 type StepMeta struct {
-	ProcessorStage   string   `json:"processor_stage,omitempty"` // guard | annotate | enricher
-	Persist          *bool    `json:"persist,omitempty"`
-	Sync             *bool    `json:"sync,omitempty"`
-	ExpireSeconds    *int64   `json:"expire_seconds,omitempty"`
-	AddedTags        []string `json:"added_tags,omitempty"`
-	OnErrorPolicy    string   `json:"on_error_policy,omitempty"` // continue | block_sync
-	Deduplicated     *bool    `json:"deduplicated,omitempty"`
-	TargetID         string   `json:"target_id,omitempty"`
-	TargetKind       string   `json:"target_kind,omitempty"` // device | channel | repository | provider
-	BackendID        string   `json:"backend_id,omitempty"`
-	BindingID        string   `json:"binding_id,omitempty"`
-	Route            string   `json:"route,omitempty"` // p2p | relay | channel
-	RouteOutcome     string   `json:"route_outcome,omitempty"`
-	ReceiptStage     string   `json:"receipt_stage,omitempty"`
-	Disposition      string   `json:"disposition,omitempty"`
-	Trigger          string   `json:"trigger,omitempty"` // auto | explicit | retry | restore | history_send
-	Replayed         *bool    `json:"replayed,omitempty"`
-	ActionKey        string   `json:"action_key,omitempty"`
-	ExternalEffect   string   `json:"external_effect,omitempty"` // none | confirmed | unknown
-	ChildTraceID     string   `json:"child_trace_id,omitempty"`
-	ParentTraceID    string   `json:"parent_trace_id,omitempty"`
-	OSMarker         string   `json:"os_marker,omitempty"`
-	SourceAppID      string   `json:"source_app_id,omitempty"`
-	SourceAppName    string   `json:"source_app_name,omitempty"`
-	ContentType      string   `json:"content_type,omitempty"`
-	SizeBytes        *int64   `json:"size_bytes,omitempty"`
-	ItemCount        *int     `json:"item_count,omitempty"`
-	TargetCount      *int     `json:"target_count,omitempty"`
-	ConfirmedCount   *int     `json:"confirmed_count,omitempty"`
-	RelayStoredCount *int     `json:"relay_stored_count,omitempty"`
-	FailedCount      *int     `json:"failed_count,omitempty"`
-	RemovedCount     *int     `json:"removed_count,omitempty"`
+	ProcessorStage   string           `json:"processor_stage,omitempty"` // guard | annotate | enricher
+	Persist          *bool            `json:"persist,omitempty"`
+	Sync             *bool            `json:"sync,omitempty"`
+	ExpireSeconds    *int64           `json:"expire_seconds,omitempty"`
+	AddedTags        []string         `json:"added_tags,omitempty"`
+	OnErrorPolicy    string           `json:"on_error_policy,omitempty"` // continue | block_sync
+	Deduplicated     *bool            `json:"deduplicated,omitempty"`
+	TargetID         string           `json:"target_id,omitempty"`
+	TargetKind       string           `json:"target_kind,omitempty"` // device | channel | repository | provider
+	BackendID        string           `json:"backend_id,omitempty"`
+	BindingID        string           `json:"binding_id,omitempty"`
+	Route            string           `json:"route,omitempty"` // p2p | relay | channel
+	RouteOutcome     string           `json:"route_outcome,omitempty"`
+	ReceiptStage     string           `json:"receipt_stage,omitempty"`
+	Disposition      string           `json:"disposition,omitempty"`
+	Trigger          string           `json:"trigger,omitempty"` // auto | explicit | retry | restore | history_send
+	Replayed         *bool            `json:"replayed,omitempty"`
+	ActionKey        string           `json:"action_key,omitempty"`
+	ExternalEffect   string           `json:"external_effect,omitempty"` // none | confirmed | unknown
+	ChildTraceID     string           `json:"child_trace_id,omitempty"`
+	ParentTraceID    string           `json:"parent_trace_id,omitempty"`
+	OSMarker         string           `json:"os_marker,omitempty"`
+	SourceAppID      string           `json:"source_app_id,omitempty"`
+	SourceAppName    string           `json:"source_app_name,omitempty"`
+	ContentType      string           `json:"content_type,omitempty"`
+	SizeBytes        *int64           `json:"size_bytes,omitempty"`
+	ItemCount        *int             `json:"item_count,omitempty"`
+	TargetCount      *int             `json:"target_count,omitempty"`
+	ConfirmedCount   *int             `json:"confirmed_count,omitempty"`
+	RelayStoredCount *int             `json:"relay_stored_count,omitempty"`
+	FailedCount      *int             `json:"failed_count,omitempty"`
+	RemovedCount     *int             `json:"removed_count,omitempty"`
+	ReceiveTransfer  *ReceiveTransfer `json:"receive_transfer,omitempty"`
 }
 
 // Encode sanitizes StepMeta into bounded allowlisted JSON. If the encoded JSON
@@ -431,6 +460,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		RelayStoredCount: m.RelayStoredCount,
 		FailedCount:      m.FailedCount,
 		RemovedCount:     m.RemovedCount,
+		ReceiveTransfer:  m.ReceiveTransfer.sanitized(),
 	}
 	raw, err := json.Marshal(clean)
 	if err != nil {

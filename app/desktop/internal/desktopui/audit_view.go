@@ -643,6 +643,9 @@ func (d *viewState) renderAuditTimelineStage(c *ui.Context, k desktopkit.Kit, pa
 
 	summary := d.auditStageSummary(stageKey, state, det, stageSteps)
 	dur := d.auditStageDuration(stageKey, state, stageSteps)
+	if stageKey == "capture" && det.Trace.Origin == "remote" && dur != "—" {
+		dur = fmt.Sprintf(d.tr("接收阶段耗时 %s"), dur)
+	}
 	highlighted := d.audit.highlightStage == stageKey && time.Now().Before(d.audit.highlightUntil)
 
 	ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
@@ -712,6 +715,14 @@ func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal au
 		d.renderAuditKVGrid(c.Key("kv"), k, kvs, narrow)
 	}
 
+	// 1b. Remote receive chunked transfer breakdown surface
+	hasReceiveTransfer := stageKey == "capture" && tr.Origin == "remote"
+	if hasReceiveTransfer {
+		d.renderAuditReceiveTransferBox(c.Key("recv-transfer"), k, pal, auditReceiveTransfer(stageSteps), narrow)
+		ui.Text(c.Key("recv-note"), d.tr("ⓘ 归属规则：同一块经两条路径到达时，仅计入最先通过校验并写入组装的路径；各路径累计耗时与顶部「接收阶段耗时」口径独立。")).
+			FontSize(11).TextColor(k.Color("text-tertiary"))
+	}
+
 	// 2. Sync attempts grouped into Attempt Boxes with separate P2P & Relay route pills
 	hasSyncAttempts := stageKey == "sync" && len(det.Attempts) > 0
 	if hasSyncAttempts {
@@ -731,7 +742,7 @@ func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal au
 	}
 
 	// Empty state fallback if nothing rendered
-	if len(kvs) == 0 && !hasSyncAttempts && (!showSteps || len(stageSteps) == 0) {
+	if len(kvs) == 0 && !hasReceiveTransfer && !hasSyncAttempts && (!showSteps || len(stageSteps) == 0) {
 		ui.Text(c.Key("empty"), d.auditStageEmptyMessage(state)).FontSize(11.5).TextColor(k.Color("text-secondary"))
 	}
 
@@ -1226,6 +1237,10 @@ func (d *viewState) auditStageSummary(stageKey, state string, det *engine.AuditT
 		if tr.Origin == "host_block" {
 			return d.tr("宿主在读取正文前拦截")
 		}
+		if tr.Origin == "remote" {
+			route := d.auditReceiveRouteLabel(auditReceiveTransfer(steps))
+			return fmt.Sprintf("%s · %s", route, d.auditContentTypeLabel(tr.ContentType))
+		}
 		return fmt.Sprintf("%s · %s", d.auditOriginLabel(tr.Origin), d.auditContentTypeLabel(tr.ContentType))
 	case "processing":
 		if isAuditStageSkipped(state) {
@@ -1289,15 +1304,373 @@ func (d *viewState) auditStageDuration(stageKey, state string, steps []engine.Au
 		totalMs += s.DurationMs
 	}
 	if totalMs > 0 {
-		if totalMs >= 1000 {
-			return fmt.Sprintf("%.2f s", float64(totalMs)/1000.0)
-		}
-		return fmt.Sprintf("%d ms", totalMs)
+		return auditDuration(totalMs)
 	}
 	if stageKey == "use" && len(steps) > 0 {
 		return fmt.Sprintf(d.tr("%d 次"), len(steps))
 	}
 	return "—"
+}
+
+func auditDuration(ms int64) string {
+	if ms >= 1000 {
+		return fmt.Sprintf("%.2f s", float64(ms)/1000)
+	}
+	return fmt.Sprintf("%d ms", ms)
+}
+
+func auditReceiveTransfer(steps []engine.AuditStep) *engine.AuditReceiveTransfer {
+	for _, step := range steps {
+		if step.Type == "receive.admitted" && step.Meta != nil {
+			return step.Meta.ReceiveTransfer
+		}
+	}
+	return nil
+}
+
+func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer) string {
+	if transfer != nil {
+		switch transfer.Route {
+		case string(engine.RouteP2P):
+			return d.tr("仅 P2P")
+		case string(engine.RouteRelay):
+			return d.tr("仅中转")
+		case string(engine.RouteHybrid):
+			return d.tr("P2P + 中转")
+		}
+	}
+	return d.tr("未记录")
+}
+
+func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) (bg, fg, dot ui.Color, hybrid bool) {
+	if transfer != nil {
+		switch transfer.Route {
+		case string(engine.RouteP2P):
+			bg, fg, dot = auditToneColors(k, desktopkit.StatusPositive)
+			return bg, fg, dot, false
+		case string(engine.RouteRelay):
+			bg, fg, dot = auditToneColors(k, desktopkit.StatusInfo)
+			return bg, fg, dot, false
+		case string(engine.RouteHybrid):
+			return k.Color("status-purple-background"), k.Color("status-purple-text"), k.Color("status-purple-text"), true
+		}
+	}
+	bg, fg, dot = auditToneColors(k, desktopkit.StatusNeutral)
+	return bg, fg, dot, false
+}
+
+func auditReceiveByteShare(partBytes, totalBytes int64) string {
+	if totalBytes <= 0 || partBytes <= 0 {
+		return "0%"
+	}
+	pct := float64(partBytes) * 100.0 / float64(totalBytes)
+	if pct >= 99.95 {
+		return "100%"
+	}
+	if pct < 0.1 {
+		return "<0.1%"
+	}
+	return fmt.Sprintf("%.1f%%", pct)
+}
+
+func (d *viewState) renderAuditReceiveRoutePill(c *ui.Context, k desktopkit.Kit, transfer *engine.AuditReceiveTransfer) {
+	bg, fg, dot, hybrid := auditReceiveRouteColors(k, transfer)
+	ui.Row(c).Padding(2, 8).Gap(5).AlignItems(ui.Center).Radius(999).
+		Background(bg).Border(1, fg.Alpha(0.24)).Shrink(0).Children(func() {
+		if hybrid {
+			_, _, p2pDot := auditToneColors(k, desktopkit.StatusPositive)
+			_, _, relayDot := auditToneColors(k, desktopkit.StatusInfo)
+			ui.Row(c.Key("split-dot")).Gap(1).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Box(c.Key("d1")).Size(5, 5).Radius(999).Background(p2pDot).Shrink(0)
+				ui.Box(c.Key("d2")).Size(5, 5).Radius(999).Background(relayDot).Shrink(0)
+			})
+		} else {
+			ui.Box(c.Key("dot")).Size(5.5, 5.5).Radius(999).Background(dot).Shrink(0)
+		}
+		ui.Text(c.Key("lbl"), d.auditReceiveRouteLabel(transfer)).
+			FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+	})
+}
+
+type auditReceiveStats struct {
+	p2pChunks   int
+	relayChunks int
+	p2pBytes    int64
+	relayBytes  int64
+	chunked     bool
+}
+
+func (s auditReceiveStats) totalChunks() int  { return s.p2pChunks + s.relayChunks }
+func (s auditReceiveStats) totalBytes() int64 { return s.p2pBytes + s.relayBytes }
+
+func computeAuditReceiveStats(transfer *engine.AuditReceiveTransfer) auditReceiveStats {
+	var st auditReceiveStats
+	if transfer == nil {
+		return st
+	}
+	if transfer.P2P != nil {
+		st.p2pBytes = transfer.P2P.Bytes
+		if transfer.P2P.Chunks != nil {
+			st.chunked = true
+			st.p2pChunks = *transfer.P2P.Chunks
+		}
+	}
+	if transfer.Relay != nil {
+		st.relayBytes = transfer.Relay.Bytes
+		if transfer.Relay.Chunks != nil {
+			st.chunked = true
+			st.relayChunks = *transfer.Relay.Chunks
+		}
+	}
+	return st
+}
+
+func (d *viewState) renderAuditReceiveTransferBox(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, narrow bool) {
+	st := computeAuditReceiveStats(transfer)
+	ui.Column(c).Radius(9).Border(1, pal.sep).Background(pal.cardSubtleBg).Clip().Children(func() {
+		d.renderAuditReceiveTransferHeader(c.Key("head"), k, pal, transfer, st)
+
+		if transfer == nil {
+			ui.Column(c.Key("legacy")).Padding(10, 11).Gap(4).Children(func() {
+				ui.Text(c.Key("t"), d.tr("传输路径")+" · "+d.tr("未记录")).
+					FontSize(12).FontWeight(600).TextColor(k.Color("text-primary"))
+				ui.Text(c.Key("desc"), d.tr("旧记录未采集传输路径与分块明细。")).
+					FontSize(11.5).TextColor(k.Color("text-secondary"))
+			})
+			return
+		}
+
+		ui.Column(c.Key("inner")).Padding(10, 11).Gap(9).Children(func() {
+			d.renderAuditReceiveChunkBar(c.Key("viz"), k, pal, transfer, st, narrow)
+			d.renderAuditReceivePathCards(c.Key("cards"), k, pal, transfer, st, narrow)
+		})
+	})
+}
+
+func (d *viewState) renderAuditReceiveTransferHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats) {
+	ui.Row(c).Padding(7, 11).Gap(8).AlignItems(ui.Center).Wrap().
+		Background(pal.insetBg).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+		ui.Row(c.Key("left")).Gap(6).AlignItems(ui.Center).Grow(1).MinWidth(0).Wrap().Children(func() {
+			d.renderAuditReceiveRoutePill(c.Key("route"), k, transfer)
+			if transfer != nil {
+				d.renderAuditReceiveDeliveryChip(c.Key("mode"), k, pal, transfer.DeliveryMode)
+			}
+		})
+
+		if transfer == nil {
+			ui.Text(c.Key("sum"), d.tr("传输路径")).FontSize(11).
+				TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+			return
+		}
+		summary := humanBytes(st.totalBytes())
+		if st.chunked {
+			summary = fmt.Sprintf(d.tr("共 %d 块"), st.totalChunks()) + " · " + summary
+		}
+		ui.Text(c.Key("sum"), summary).FontSize(11).FontWeight(600).FontFeatures("tnum").
+			TextColor(k.Color("text-secondary")).SingleLine().Shrink(0)
+	})
+}
+
+func (d *viewState) renderAuditReceiveDeliveryChip(c *ui.Context, k desktopkit.Kit, pal auditPalette, mode string) {
+	switch mode {
+	case string(engine.DeliveryLive):
+		d.renderAuditNeutralChip(c, k, pal, d.tr("实时接收"))
+	case string(engine.DeliveryCatchup):
+		bg, fg, _ := auditToneColors(k, desktopkit.StatusWarning)
+		ui.Box(c).Padding(1.5, 6).Radius(5).Background(bg).Border(1, fg.Alpha(0.26)).Shrink(0).Children(func() {
+			ui.Text(c.Key("t"), d.tr("补收")).FontSize(10.5).FontWeight(600).TextColor(fg).SingleLine()
+		})
+	}
+}
+
+func (d *viewState) renderAuditReceiveChunkBar(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+	p2pBg, p2pFg, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
+	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
+	totalBytes := st.totalBytes()
+
+	if !st.chunked {
+		barBg, barFg, label := p2pBg, p2pFg, d.tr("普通 P2P 直连流（未启用分块）")
+		if transfer.Route == string(engine.RouteRelay) {
+			barBg, barFg, label = relayBg, relayFg, d.tr("普通中转流（未启用分块）")
+		}
+		ui.Row(c).Height(24).Padding(0, 10).Gap(8).AlignItems(ui.Center).Radius(6).
+			Background(barBg).Border(1, barFg.Alpha(0.24)).Children(func() {
+			ui.Text(c.Key("lbl"), label).FontSize(11).FontWeight(600).TextColor(barFg).SingleLine().Grow(1).MinWidth(0)
+			ui.Text(c.Key("sz"), humanBytes(totalBytes)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(barFg).SingleLine().Shrink(0)
+		})
+		return
+	}
+
+	var shareParts []string
+	if st.p2pBytes > 0 {
+		shareParts = append(shareParts, "P2P "+auditReceiveByteShare(st.p2pBytes, totalBytes))
+	}
+	if st.relayBytes > 0 {
+		shareParts = append(shareParts, d.tr("中转")+" "+auditReceiveByteShare(st.relayBytes, totalBytes))
+	}
+
+	ui.Column(c).Gap(5).Children(func() {
+		ui.Row(c.Key("hdr")).Gap(8).AlignItems(ui.Center).Children(func() {
+			ui.Text(c.Key("lbl"), d.tr("分块路径归属汇总")).FontSize(11).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(0).SingleLine()
+			if len(shareParts) > 0 {
+				ui.Text(c.Key("pct"), strings.Join(shareParts, " · ")).FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0)
+			}
+		})
+
+		d.renderAuditReceiveChunkBlocks(c.Key("blocks"), k, st, narrow)
+
+		if totalBytes > 0 {
+			ui.Row(c.Key("ratio")).Height(4).Gap(2).Radius(999).Background(pal.insetBg).Clip().Children(func() {
+				if st.p2pBytes > 0 {
+					ui.Box(c.Key("p2p")).Grow(float32(st.p2pBytes)).MinWidth(4).Height(4).Radius(999).Background(p2pBar)
+				}
+				if st.relayBytes > 0 {
+					ui.Box(c.Key("rly")).Grow(float32(st.relayBytes)).MinWidth(4).Height(4).Radius(999).Background(relayBar)
+				}
+			})
+		}
+	})
+}
+
+func (d *viewState) renderAuditReceiveChunkBlocks(c *ui.Context, k desktopkit.Kit, st auditReceiveStats, narrow bool) {
+	p2pBg, p2pFg, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
+	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
+	maxDiscrete := 12
+	if narrow {
+		maxDiscrete = 8
+	}
+
+	ui.Row(c).Gap(3).AlignItems(ui.Center).Children(func() {
+		total := st.totalChunks()
+		if total <= maxDiscrete {
+			for i := 0; i < st.p2pChunks; i++ {
+				ui.Row(c.Key(fmt.Sprintf("p2p-%d", i))).Grow(1).MinWidth(0).Height(18).Radius(4).Center().Clip().
+					Background(p2pBg).Border(1, p2pBar.Alpha(0.45)).Children(func() {
+					ui.Text(c.Key("t"), "P2P").FontSize(9.5).FontWeight(700).TextColor(p2pFg).SingleLine()
+				})
+			}
+			for i := 0; i < st.relayChunks; i++ {
+				ui.Row(c.Key(fmt.Sprintf("rly-%d", i))).Grow(1).MinWidth(0).Height(18).Radius(4).Center().Clip().
+					Background(relayBg).Border(1, relayBar.Alpha(0.45)).Children(func() {
+					ui.Text(c.Key("t"), d.tr("中转")).FontSize(9.5).FontWeight(700).TextColor(relayFg).SingleLine()
+				})
+			}
+			return
+		}
+		renderGroupedChunkSegment(c.Key("p2p-grp"), st.p2pChunks, total, "P2P · "+fmt.Sprintf(d.tr("%d 块"), st.p2pChunks), p2pBg, p2pFg, p2pBar)
+		renderGroupedChunkSegment(c.Key("rly-grp"), st.relayChunks, total, d.tr("中转")+" · "+fmt.Sprintf(d.tr("%d 块"), st.relayChunks), relayBg, relayFg, relayBar)
+	})
+}
+
+func renderGroupedChunkSegment(c *ui.Context, count, total int, label string, bg, fg, bar ui.Color) {
+	if count <= 0 || total <= 0 {
+		return
+	}
+	const minLabelRatio = 0.18
+	showLabel := float64(count)/float64(total) >= minLabelRatio
+	ui.Row(c).Grow(float32(count)).MinWidth(8).Height(18).Radius(4).Center().Clip().
+		Background(bg).Border(1, bar.Alpha(0.45)).Children(func() {
+		if showLabel {
+			ui.Text(c.Key("t"), label).FontSize(9.5).FontWeight(700).FontFeatures("tnum").TextColor(fg).SingleLine()
+		}
+	})
+}
+
+func (d *viewState) renderAuditReceivePathCards(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
+	totalBytes := st.totalBytes()
+	renderBoth := func(parent *ui.Context, grow bool) {
+		d.renderAuditReceivePathCard(parent.Key("p2p"), k, pal, d.tr("P2P 接收"), transfer.P2P, desktopkit.StatusPositive, st.chunked, totalBytes, grow)
+		d.renderAuditReceivePathCard(parent.Key("relay"), k, pal, d.tr("中转接收"), transfer.Relay, desktopkit.StatusInfo, st.chunked, totalBytes, grow)
+	}
+	if narrow {
+		ui.Column(c).Gap(8).Children(func() {
+			renderBoth(c, false)
+		})
+		return
+	}
+	ui.Row(c).Gap(8).AlignItems(ui.Stretch).Children(func() {
+		renderBoth(c, true)
+	})
+}
+
+func (d *viewState) renderAuditReceivePathCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, title string, path *engine.AuditReceivePath, tone desktopkit.StatusTone, chunked bool, totalBytes int64, grow bool) {
+	toneBg, toneFg, toneDot := auditToneColors(k, tone)
+	active := path != nil
+
+	cardBg, borderCol, dotCol := pal.cardSubtleBg, pal.sep, pal.skipDot
+	shareText, shareBg, shareFg := "0%", pal.insetBg, k.Color("text-tertiary")
+	if active {
+		cardBg, borderCol, dotCol = pal.cardBg, toneFg.Alpha(0.26), toneDot
+		shareText = auditReceiveByteShare(path.Bytes, totalBytes)
+		shareBg, shareFg = toneBg, toneFg
+	}
+
+	card := ui.Column(c).Radius(8).Border(1, borderCol).Background(cardBg).Clip()
+	if grow {
+		card.Grow(1).MinWidth(0)
+	}
+	if !active {
+		card.Opacity(0.75)
+	}
+
+	card.Children(func() {
+		if active {
+			ui.Box(c.Key("bar")).Absolute().Left(0).Top(0).Bottom(0).Width(3).Background(toneDot)
+		}
+
+		ui.Column(c.Key("pad")).Padding(8, 10, 8, 12).Gap(6).Children(func() {
+			ui.Row(c.Key("top")).Gap(6).AlignItems(ui.Center).Children(func() {
+				ui.Row(c.Key("name")).Gap(5).AlignItems(ui.Center).Grow(1).MinWidth(0).Children(func() {
+					ui.Box(c.Key("d")).Size(6, 6).Radius(999).Background(dotCol).Shrink(0)
+					ui.Text(c.Key("t"), title).FontSize(11.5).FontWeight(600).TextColor(k.Color("text-primary")).SingleLine()
+				})
+				ui.Box(c.Key("share")).Padding(1, 6).Radius(999).Background(shareBg).Shrink(0).Children(func() {
+					ui.Text(c.Key("t"), shareText).FontSize(10).FontWeight(600).FontFeatures("tnum").TextColor(shareFg).SingleLine()
+				})
+			})
+
+			d.renderAuditReceivePathMetrics(c.Key("metrics"), k, path, chunked)
+
+			ui.Row(c.Key("foot")).Padding(5, 0, 0, 0).Gap(6).AlignItems(ui.Center).
+				InsetShadow(0, 1, 0, 0, pal.sep).Children(func() {
+				ui.Text(c.Key("k"), d.tr("累计耗时")).FontSize(11).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(0).SingleLine()
+				ui.Text(c.Key("v"), d.auditReceivePathDuration(path)).FontSize(11).FontWeight(600).FontFeatures("tnum").TextColor(k.Color("text-secondary")).SingleLine().Shrink(0)
+			})
+		})
+	})
+}
+
+func (d *viewState) renderAuditReceivePathMetrics(c *ui.Context, k desktopkit.Kit, path *engine.AuditReceivePath, chunked bool) {
+	if path == nil {
+		unusedText := d.tr("未使用")
+		if chunked {
+			unusedText = fmt.Sprintf(d.tr("%d 块"), 0) + " · " + unusedText
+		}
+		ui.Text(c.Key("unused"), unusedText).FontSize(12).FontWeight(500).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
+		return
+	}
+	chunkLabel := d.tr("分块不适用")
+	chunkFontSize := float32(12)
+	if path.Chunks != nil {
+		chunkLabel = fmt.Sprintf(d.tr("%d 块"), *path.Chunks)
+		chunkFontSize = 14.5
+	}
+	ui.Row(c.Key("primary")).Gap(6).AlignItems(ui.Baseline).Wrap().Children(func() {
+		ui.Text(c.Key("chunks"), chunkLabel).FontSize(chunkFontSize).FontWeight(700).FontFeatures("tnum").
+			TextColor(k.Color("text-primary")).SingleLine()
+		ui.Text(c.Key("bytes"), humanBytes(path.Bytes)).FontSize(11.5).FontWeight(500).FontFeatures("tnum").
+			TextColor(k.Color("text-secondary")).SingleLine()
+	})
+}
+
+func (d *viewState) auditReceivePathDuration(path *engine.AuditReceivePath) string {
+	if path == nil {
+		return "—"
+	}
+	if path.DurationMs == nil {
+		return d.tr("未记录")
+	}
+	return auditDuration(*path.DurationMs)
 }
 
 func (d *viewState) auditStageKV(stageKey string, det *engine.AuditTraceDetail, steps []engine.AuditStep) [][2]string {

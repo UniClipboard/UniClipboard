@@ -335,10 +335,11 @@ func makeSmallPNG(t *testing.T, w, h int) []byte {
 	return buf.Bytes()
 }
 
-func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int) {
+func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText string, wantCount int) engine.HistoryID {
 	t.Helper()
 	ctx := context.Background()
 	wantSum := sha256.Sum256([]byte(wantText))
+	var historyID engine.HistoryID
 	waitUntil(t, 5*time.Second, "receiver history "+wantText[:min(len(wantText), 16)], func() bool {
 		page, err := eng.ListHistory(ctx, engine.ListHistoryRequest{Limit: 20})
 		if err != nil || len(page.Items) != wantCount {
@@ -361,11 +362,42 @@ func waitForHistoryText(t *testing.T, eng *engine.Engine, senderID, wantText str
 			_ = rc.Close()
 			_ = eng.ReleaseContent(ctx, ret.LeaseID)
 			if sha256.Sum256(got) == wantSum {
+				historyID = it.ID
 				return true
 			}
 		}
 		return false
 	})
+	return historyID
+}
+
+func verifyInlineReceiveAudit(t *testing.T, receiver *engine.Engine, historyID engine.HistoryID, mode engine.DeliveryMode) *engine.AuditReceiveTransfer {
+	t.Helper()
+	ctx := context.Background()
+	if err := receiver.FlushAudit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	page, err := receiver.ListAuditTraces(ctx, engine.AuditListQuery{HistoryID: string(historyID), Origin: "remote"})
+	if err != nil || len(page.Traces) != 1 {
+		t.Fatalf("expected one receive audit trace: count=%d, error=%v", len(page.Traces), err)
+	}
+	detail, found, err := receiver.GetAuditTrace(ctx, page.Traces[0].TraceID)
+	if err != nil || !found {
+		t.Fatalf("receive trace detail unavailable: %v", err)
+	}
+	for _, step := range detail.Steps {
+		if step.Type == "receive.admitted" && step.Meta != nil {
+			transfer := step.Meta.ReceiveTransfer
+			if transfer == nil || transfer.Route != string(engine.RouteRelay) || transfer.DeliveryMode != string(mode) ||
+				transfer.P2P != nil || transfer.Relay == nil || transfer.Relay.Chunks == nil || *transfer.Relay.Chunks != 1 ||
+				transfer.Relay.Bytes <= 0 || (transfer.Relay.DurationMs != nil) != (mode == engine.DeliveryCatchup) {
+				t.Fatalf("unexpected Relay receive evidence for %s: %+v", mode, transfer)
+			}
+			return transfer
+		}
+	}
+	t.Fatal("receive trace missing the admission step")
+	return nil
 }
 
 func TestRelayShortTextInlineE2E(t *testing.T) {
@@ -471,12 +503,13 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 			op.Targets[0].ReceiptStage == engine.ReceiptStageRelayStored &&
 			op.Targets[0].TransportRoute == engine.RouteRelay
 	})
-	waitForHistoryText(t, mac, phoneID, privateSecretText, 2)
+	inlineHistoryID := waitForHistoryText(t, mac, phoneID, privateSecretText, 2)
 	waitUntil(t, 5*time.Second, "inline ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.inlineCreateReqs.Load() != 1 || proxy.chunkDirectGets.Load() != 0 {
 		t.Fatalf("online inline expected 0 S3 ops & 1 inline create & 0 chunk GETs; got put=%d get=%d del=%d inline=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
 	}
+	inlineAudit := verifyInlineReceiveAudit(t, mac, inlineHistoryID, engine.DeliveryLive)
 
 	// 3. Disconnected catch-up after successful inline commit -> 0 S3 ops, uses GET /chunks/0 direct octet-stream!
 	proxy.resetCounts()
@@ -485,12 +518,13 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	proxy.mu.Unlock()
 	const catchUpText = "inline-secret-catch-up-after-commit"
 	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-catchup", catchUpText, engine.TargetSent)
-	waitForHistoryText(t, mac, phoneID, catchUpText, 3)
+	catchupHistoryID := waitForHistoryText(t, mac, phoneID, catchUpText, 3)
 	waitUntil(t, 5*time.Second, "catch-up ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.chunkDirectGets.Load() != 1 {
 		t.Fatalf("catch-up expected 0 S3 ops and 1 direct chunk GET; got put=%d get=%d del=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.chunkDirectGets.Load())
 	}
+	catchupAudit := verifyInlineReceiveAudit(t, mac, catchupHistoryID, engine.DeliveryCatchup)
 
 	// 4. Corrupted SSE inline_chunk_b64 -> falls back seamlessly to GET /chunks/0 direct octet-stream (0 S3 ops)!
 	proxy.resetCounts()
@@ -677,6 +711,8 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 		"scenario":                    "short_text_inline_e2e",
 		"online_zero_s3_verified":     true,
 		"catchup_zero_s3_verified":    true,
+		"inline_receive_audit":        inlineAudit,
+		"catchup_receive_audit":       catchupAudit,
 		"corrupt_fallback_verified":   true,
 		"image_presigned_verified":    true,
 		"oversize_presigned_verified": true,

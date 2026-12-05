@@ -17,6 +17,153 @@ import (
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
+func TestAuditRemoteReceiveTimeline(t *testing.T) {
+	shotDir := os.Getenv("UNIC_AUDIT_SCREENSHOT_DIR")
+	p2pChunks, relayChunks, manyP2P, manyRelay, skewP2P, skewRelay := 2, 1, 14, 6, 998, 2
+	p2pTime, relayTime := int64(245), int64(0)
+	for _, tc := range []struct {
+		name     string
+		theme    string
+		width    int
+		transfer *engine.AuditReceiveTransfer
+		want     []string
+	}{
+		{
+			name:  "mixed",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
+				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
+			},
+			want: []string{
+				"P2P + 中转", "实时接收", "共 3 块 · 3.0 KB", "分块路径归属汇总",
+				"P2P 接收", "2 块", "2.0 KB", "66.7%", "245 ms",
+				"中转接收", "1 块", "1.0 KB", "33.3%", "0 ms",
+			},
+		},
+		{
+			name:  "p2p_chunked_dark_narrow",
+			theme: "dark",
+			width: 720,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				P2P: &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime},
+			},
+			want: []string{
+				"仅 P2P", "实时接收", "共 2 块 · 2.0 KB",
+				"P2P 接收", "2 块", "100%", "245 ms",
+				"中转接收", "0 块 · 未使用",
+			},
+		},
+		{
+			name:  "ordinary_stream",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime},
+			},
+			want: []string{
+				"仅 P2P", "普通 P2P 直连流（未启用分块）",
+				"分块不适用", "512 B", "245 ms", "未使用",
+			},
+		},
+		{
+			name:  "relay_catchup",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteRelay), DeliveryMode: string(engine.DeliveryCatchup),
+				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024},
+			},
+			want: []string{
+				"仅中转", "补收", "共 1 块 · 1.0 KB",
+				"0 块 · 未使用", "1 块", "1.0 KB", "未记录",
+			},
+		},
+		{
+			name:  "high_chunk_count",
+			theme: "dark",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				P2P:   &engine.AuditReceivePath{Chunks: &manyP2P, Bytes: 14336, DurationMs: &p2pTime},
+				Relay: &engine.AuditReceivePath{Chunks: &manyRelay, Bytes: 6144, DurationMs: &relayTime},
+			},
+			want: []string{
+				"P2P + 中转", "共 20 块 · 20.0 KB",
+				"P2P · 14 块", "中转 · 6 块",
+			},
+		},
+		{
+			name:  "extreme_skew_1000_chunks",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				P2P:   &engine.AuditReceivePath{Chunks: &skewP2P, Bytes: 998 * 1024, DurationMs: &p2pTime},
+				Relay: &engine.AuditReceivePath{Chunks: &skewRelay, Bytes: 2 * 1024, DurationMs: &relayTime},
+			},
+			want: []string{
+				"P2P + 中转", "共 1000 块 · 1000.0 KB",
+				"P2P · 998 块", "99.8%", "0.2%", "998 块", "2 块",
+			},
+		},
+		{
+			name:  "old_record",
+			theme: "light",
+			width: 1320,
+			want:  []string{"传输路径", "未记录", "旧记录未采集传输路径与分块明细。"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDemo("history", tc.theme)
+			d.page = "audit"
+			trace := engine.AuditTraceSummary{
+				TraceID: "trc_receive", Kind: "copy", Origin: "remote", EntryType: "receive",
+				ContentType: "image", SizeBytes: 3072, Impact: "received",
+				Stages: engine.AuditStageSummary{
+					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "skipped", Use: "unavailable", End: "active",
+				},
+			}
+			d.audit.loaded = true
+			d.audit.traces = []engine.AuditTraceSummary{trace}
+			d.audit.selectedID = trace.TraceID
+			d.audit.detailLoadedID = trace.TraceID
+			d.audit.detailOpen = true
+			d.audit.detail = &engine.AuditTraceDetail{Trace: trace, Steps: []engine.AuditStep{{
+				Seq: 1, Stage: "capture", Type: "receive.admitted", Status: "ok", DurationMs: 7310,
+				Meta: &engine.AuditStepMeta{ReceiveTransfer: tc.transfer},
+			}}}
+			tt := ui.NewTesterWith(d.view, tc.width, 820, ui.TesterOptions{})
+			tt.Frame()
+			if shotDir != "" {
+				if err := os.MkdirAll(shotDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(shotDir, "receive-"+tc.name+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, tt.Image()); err != nil {
+					_ = f.Close()
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for _, want := range append(tc.want, "接收阶段耗时 7.31 s") {
+				if !tt.HasText(want) {
+					t.Errorf("receive timeline missing %q", want)
+				}
+			}
+		})
+	}
+}
+
 func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 	nowMs := time.Now().UnixMilli()
 	for _, theme := range []string{"light", "dark"} {

@@ -10,6 +10,7 @@ package tailcat
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/uniclipboard/unic/internal/session"
 	"github.com/uniclipboard/unic/internal/syncdiag"
@@ -141,6 +142,14 @@ func (p *Plugin) SetRelayHandoffCallbacks(
 ) {
 	if p.b != nil {
 		p.b.SetRelayHandoffCallbacks(onOffer, onChunk, onPeerConnected, onPeerDisconnected)
+	}
+}
+
+// SetTimedRelayHandoffChunkReceiver passes local receive timing to Engine.
+// It does not change the plugin or wire protocol.
+func (p *Plugin) SetTimedRelayHandoffChunkReceiver(onChunk func(string, string, int, []byte, time.Duration) plugin.RelayChunkAck) {
+	if p.b != nil {
+		p.b.SetTimedRelayHandoffChunkReceiver(onChunk)
 	}
 }
 func (p *Plugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckCap, chunkAckCap bool) {

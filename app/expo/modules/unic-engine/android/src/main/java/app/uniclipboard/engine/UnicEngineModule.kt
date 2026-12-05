@@ -68,8 +68,9 @@ class UnicEngineModule : Module() {
   private val smoothnessMonitor = AndroidSmoothnessMonitor()
 
   private var pendingFolderPromise: Promise? = null
-  private var pendingFilePromise: Pair<Promise, String?>? = null
+  private var pendingFile: FileRequest? = null
 
+  private data class FileRequest(val promise: Promise, val deviceIdsJSON: String?, val sendSessionID: String?)
   private data class ImageRequest(val promise: Promise, val cameraFile: File? = null)
   private data class ExportFile(val source: File, val name: String, val mime: String)
   private data class StagedExport(val directory: File, val files: List<ExportFile>)
@@ -351,7 +352,7 @@ class UnicEngineModule : Module() {
       try {
         val request = JSONObject().put("request_id", "mobile-image-${UUID.randomUUID()}").put("lease_id", lease)
         return JSONObject().put("cancelled", false)
-          .put("submission", JSONObject(eng.commitContent(null, request.toString()))).toString()
+          .put("submission", JSONObject(eng.commitContent(request.toString()))).toString()
       } finally {
         try { eng.releaseContent(lease) } catch (_: Exception) {}
       }
@@ -563,7 +564,7 @@ class UnicEngineModule : Module() {
     OnCreate {
       AndroidUiLifecycle.setPendingWorkCheck(this@UnicEngineModule) {
         shareSessionActive || pendingUiWork.get() > 0 || migrationRunning || updateRunning ||
-          pendingFolderPromise != null || pendingFilePromise != null || pendingImage != null ||
+          pendingFolderPromise != null || pendingFile != null || pendingImage != null ||
           pendingExport != null || pendingPickerCommit != null
       }
       takeColdIncomingShare()?.let(::enqueueIncomingShare)
@@ -774,10 +775,8 @@ class UnicEngineModule : Module() {
         }
 
         REQ_PICK_UPLOAD_FILE -> {
-          val pending = pendingFilePromise ?: return@OnActivityResult
-          pendingFilePromise = null
-          val promise = pending.first
-          val deviceIdsJson = pending.second
+          val (promise, deviceIdsJson, sendSessionID) = pendingFile ?: return@OnActivityResult
+          pendingFile = null
           if (payload.resultCode != Activity.RESULT_OK || payload.data?.data == null) {
             promise.resolve("{\"cancelled\":true}")
             return@OnActivityResult
@@ -803,7 +802,7 @@ class UnicEngineModule : Module() {
               }
               val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
               val version = "size:$fileSize;uri:${uri.hashCode()}"
-              val handleJSON = eng.importFileSource(displayName, mime, uri.toString(), fileSize, version)
+              val handleJSON = eng.importFileSource(displayName, mime, uri.toString(), fileSize, version, sendSessionID)
               val leaseID = JSONObject(handleJSON).optString("lease_id", "")
               if (leaseID.isEmpty()) {
                 throw rawCodeException("internal", "invalid file handle")
@@ -816,7 +815,7 @@ class UnicEngineModule : Module() {
                   val ids = JSONArray(deviceIdsJson)
                   if (ids.length() > 0) commitReq.put("device_ids", ids)
                 }
-                val subJSON = eng.commitContent(null, commitReq.toString())
+                val subJSON = eng.commitContent(commitReq.toString(), sendSessionID)
                 val out = JSONObject()
                   .put("cancelled", false)
                   .put("submission", JSONObject(subJSON))
@@ -1506,11 +1505,28 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("commitText") { text: String, deviceIdsJson: String? ->
+    AsyncFunction("beginSendSession") { ->
+      try {
+        remote("beginSendSession")
+      } catch (error: Exception) {
+        throw moduleException(error)
+      }
+    }.runOnQueue(appContext.backgroundCoroutineScope)
+
+    AsyncFunction("cancelSendSession") { sendSessionID: String ->
+      try {
+        remote("cancelSendSession", sendSessionID)
+        Unit
+      } catch (error: Exception) {
+        throw moduleException(error)
+      }
+    }.runOnQueue(appContext.backgroundCoroutineScope)
+
+    AsyncFunction("commitText") { text: String, deviceIdsJson: String?, sendSessionID: String? ->
       withUiWork {
         try {
           val eng = requireEngine()
-          val handleJSON = eng.importText(text, "", "")
+          val handleJSON = eng.importText(text, "", "", sendSessionID)
           val leaseID = JSONObject(handleJSON).optString("lease_id", "")
           if (leaseID.isEmpty()) {
             throw rawCodeException("internal", "invalid content handle")
@@ -1523,7 +1539,7 @@ class UnicEngineModule : Module() {
               val ids = JSONArray(deviceIdsJson)
               if (ids.length() > 0) commitReq.put("device_ids", ids)
             }
-            eng.commitContent(null, commitReq.toString())
+            eng.commitContent(commitReq.toString(), sendSessionID)
           } finally {
             try { eng.releaseContent(leaseID) } catch (_: Exception) {}
           }
@@ -1535,24 +1551,32 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("pickAndCommitFile") { deviceIdsJson: String?, promise: Promise ->
+    AsyncFunction("pickAndCommitFile") { deviceIdsJson: String?, sendSessionID: String?, promise: Promise ->
       val activity = appContext.currentActivity
       if (activity == null) {
         promise.reject(rawCodeException("invalid_state", "no foreground activity"))
         return@AsyncFunction
       }
-      pendingFilePromise?.first?.resolve("{\"cancelled\":true}")
-      pendingFilePromise = Pair(promise, deviceIdsJson)
+      if (pendingFile != null) {
+        promise.resolve("{\"cancelled\":true}")
+        return@AsyncFunction
+      }
+      pendingFile = FileRequest(promise, deviceIdsJson, sendSessionID)
       val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
         addCategory(Intent.CATEGORY_OPENABLE)
         type = "*/*"
       }
-      activity.startActivityForResult(intent, REQ_PICK_UPLOAD_FILE)
-    }
-
-    AsyncFunction("resendHistoryItem") { reqJSON: String ->
       try {
-        requireEngine().resendHistoryItem(null, reqJSON)
+        activity.startActivityForResult(intent, REQ_PICK_UPLOAD_FILE)
+      } catch (error: Exception) {
+        pendingFile = null
+        promise.reject(moduleException(error))
+      }
+    }.runOnQueue(Queues.MAIN)
+
+    AsyncFunction("resendHistoryItem") { reqJSON: String, sendSessionID: String? ->
+      try {
+        requireEngine().resendHistoryItem(reqJSON, sendSessionID)
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {
@@ -1606,9 +1630,9 @@ class UnicEngineModule : Module() {
       }
     }.runOnQueue(engineScope)
 
-    AsyncFunction("readSystemClipboardAndCommit") { explicit: Boolean? ->
+    AsyncFunction("readSystemClipboardAndCommit") { explicit: Boolean?, _: Int?, sendSessionID: String? ->
       try {
-        remote("observeCurrentForegroundClipboard", explicit ?: true)
+        remote("observeCurrentForegroundClipboard", explicit ?: true, sendSessionID)
       } catch (ce: CodedException) {
         throw ce
       } catch (t: Throwable) {

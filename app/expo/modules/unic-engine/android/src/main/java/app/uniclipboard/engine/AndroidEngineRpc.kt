@@ -2,17 +2,19 @@ package app.uniclipboard.engine
 
 import android.content.Context
 import android.net.Uri
+import mobile.CancelToken
 import mobile.Engine
 import mobile.FileOpener
 import mobile.FileStream
 import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 
 /** Engine operations used by the Android UI without loading the Go binding there. */
 @Suppress("UNUSED_PARAMETER") // The original UI calls pass null for these cancellation tokens.
 internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> String) {
-  private fun call(method: String, vararg args: Any): String =
-    invoke(method, JSONArray(args.toList()))
+  private fun call(method: String, vararg args: Any?): String =
+    invoke(method, bridgeArgs(*args))
 
   private fun command(method: String, vararg args: Any) {
     call(method, *args)
@@ -40,22 +42,23 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   fun logoutCloud(): String = call("logoutCloud")
   fun deleteCloudAccount(): String = call("deleteCloudAccount")
 
-  fun importText(text: String, html: String, observationKey: String): String =
-    call("importText", text, html, observationKey)
+  fun importText(text: String, html: String, observationKey: String, sendSessionID: String? = null): String =
+    call("importText", text, html, observationKey, sendSessionID)
 
   fun importImage(path: String): String = call("importImage", path)
-  fun importFileSource(name: String, mime: String, uri: String, size: Long, version: String): String =
-    call("importFileSource", name, mime, uri, size, version)
+  fun importFileSource(
+    name: String, mime: String, uri: String, size: Long, version: String, sendSessionID: String? = null,
+  ): String = call("importFileSource", name, mime, uri, size, version, sendSessionID)
 
   fun releaseContent(leaseID: String) = command("releaseContent", leaseID)
-  fun commitContent(token: Nothing?, requestJSON: String): String =
-    call("commitContent", requestJSON)
+  fun commitContent(requestJSON: String, sendSessionID: String? = null): String =
+    call("commitContent", requestJSON, sendSessionID)
 
   fun commitSharedItem(path: String, deviceIDsJSON: String): String =
     call("commitSharedItem", path, deviceIDsJSON)
 
-  fun resendHistoryItem(token: Nothing?, requestJSON: String): String =
-    call("resendHistoryItem", requestJSON)
+  fun resendHistoryItem(requestJSON: String, sendSessionID: String?): String =
+    call("resendHistoryItem", requestJSON, sendSessionID)
 
   fun clearHistoryPreviews() = command("clearHistoryPreviews")
   fun reconcileHistoryPreviews() = command("reconcileHistoryPreviews")
@@ -113,7 +116,9 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
 
 /** Explicit dispatch for the private Android Engine transport. */
 internal object AndroidEngineRpc {
-  fun invoke(context: Context, engine: Engine, method: String, args: JSONArray): String =
+  fun invoke(
+    context: Context, engine: Engine, method: String, args: JSONArray, sendToken: CancelToken? = null,
+  ): String =
     when (method) {
       "getState" -> engine.state
       "getCapabilities" -> engine.capabilities
@@ -146,9 +151,9 @@ internal object AndroidEngineRpc {
         engine.importFileSource(args.getString(0), args.getString(1), true, opener)
       }
       "releaseContent" -> command { engine.releaseContent(args.getString(0)) }
-      "commitContent" -> engine.commitContent(null, args.getString(0))
+      "commitContent" -> engine.commitContent(sendToken, sendRequest(args, sendToken))
       "commitSharedItem" -> engine.commitSharedItem(args.getString(0), args.getString(1))
-      "resendHistoryItem" -> engine.resendHistoryItem(null, args.getString(0))
+      "resendHistoryItem" -> engine.resendHistoryItem(sendToken, sendRequest(args, sendToken))
       "clearHistoryPreviews" -> command { engine.clearHistoryPreviews() }
       "reconcileHistoryPreviews" -> command { engine.reconcileHistoryPreviews() }
       "refreshRelay" -> command { engine.refreshRelay() }
@@ -187,6 +192,12 @@ internal object AndroidEngineRpc {
       "ignoreCandidate" -> command { engine.ignoreCandidate(args.getString(0), args.getBoolean(1)) }
       else -> throw IllegalArgumentException("unknown Android Engine method")
     }
+
+  private fun sendRequest(args: JSONArray, sendToken: CancelToken?): String {
+    val request = args.getString(0)
+    if (sendToken == null) return request
+    return JSONObject(request).put("cancel_on_context", true).toString()
+  }
 
   private inline fun command(action: () -> Unit): String {
     action()

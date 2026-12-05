@@ -7,15 +7,14 @@ import (
 
 // CancelToken bridges cancellation across the gomobile boundary.
 type CancelToken struct {
-	mu        sync.Mutex
-	cancelled bool
-	cancels   map[int]context.CancelFunc
-	nextID    int
+	once   sync.Once
+	ctx    context.Context
+	cancel context.CancelFunc
 }
 
 // NewCancelToken creates a new cancellable token.
 func NewCancelToken() *CancelToken {
-	return &CancelToken{cancels: make(map[int]context.CancelFunc)}
+	return &CancelToken{}
 }
 
 // Cancel marks the token as cancelled and aborts all associated active calls.
@@ -23,47 +22,28 @@ func (t *CancelToken) Cancel() {
 	if t == nil {
 		return
 	}
-	t.mu.Lock()
-	if t.cancelled {
-		t.mu.Unlock()
-		return
+	t.context()
+	t.cancel()
+}
+
+func (t *CancelToken) context() context.Context {
+	if t == nil {
+		return context.Background()
 	}
-	t.cancelled = true
-	fns := make([]context.CancelFunc, 0, len(t.cancels))
-	for _, fn := range t.cancels {
-		fns = append(fns, fn)
-	}
-	t.cancels = nil
-	t.mu.Unlock()
-	for _, fn := range fns {
-		fn()
-	}
+	t.once.Do(func() {
+		t.ctx, t.cancel = context.WithCancel(context.Background())
+	})
+	return t.ctx
 }
 
 func withToken(t *CancelToken) (context.Context, context.CancelFunc) {
-	ctx, cancel := context.WithCancel(context.Background())
-	if t == nil {
-		return ctx, cancel
+	return context.WithCancel(t.context())
+}
+
+func withSubmissionToken(t *CancelToken, cancelOnContext bool) (context.Context, context.CancelFunc) {
+	if t != nil && cancelOnContext {
+		// The host owns queued work after the bridge call returns.
+		return t.context(), func() {}
 	}
-	t.mu.Lock()
-	if t.cancelled {
-		t.mu.Unlock()
-		cancel()
-		return ctx, cancel
-	}
-	t.nextID++
-	id := t.nextID
-	if t.cancels == nil {
-		t.cancels = make(map[int]context.CancelFunc)
-	}
-	t.cancels[id] = cancel
-	t.mu.Unlock()
-	return ctx, func() {
-		t.mu.Lock()
-		if t.cancels != nil {
-			delete(t.cancels, id)
-		}
-		t.mu.Unlock()
-		cancel()
-	}
+	return withToken(t)
 }

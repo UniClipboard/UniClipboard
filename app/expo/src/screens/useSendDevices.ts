@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useEngineStore } from "@/engine/store";
 import type { EngineDevice } from "@/engine/types";
+import { getSendDeviceUsage } from "./sendDeviceUsage";
 
 export function isDeviceConnected(device: EngineDevice): boolean {
   return Boolean(device.bindings?.some((b) => b.connection === "connected"));
@@ -14,23 +15,23 @@ export function isDeviceAvailable(device: EngineDevice): boolean {
   return isDeviceConnected(device) || isDeviceRelayReady(device);
 }
 
-function deviceAvailabilityRank(device: EngineDevice): number {
-  if (isDeviceConnected(device)) return 0;
-  if (isDeviceRelayReady(device)) return 1;
-  return 2;
-}
-
 export function useSendDevices(visible: boolean) {
   const devices = useEngineStore((state) => state.devices);
   const [selection, setSelection] = useState<string[]>([]);
   const [multiSelect, setMultiSelect] = useState(false);
+  const [ranking, setRanking] = useState(() => ({ visible, counts: getSendDeviceUsage() }));
+
+  // Freeze the usage counts for this opening while the device details stay live.
+  if (ranking.visible !== visible) {
+    setRanking({ visible, counts: visible ? getSendDeviceUsage() : ranking.counts });
+  }
 
   const trustedDevices = useMemo(
     () =>
       devices
         .filter((device) => device.trust === "trusted")
-        .sort((a, b) => deviceAvailabilityRank(a) - deviceAvailabilityRank(b)),
-    [devices],
+        .sort((a, b) => (ranking.counts.get(b.id) ?? 0) - (ranking.counts.get(a.id) ?? 0)),
+    [devices, ranking.counts],
   );
 
   const availableDevices = useMemo(

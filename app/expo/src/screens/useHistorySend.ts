@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { useTranslation } from "react-i18next";
 import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import type { EngineOperation } from "@/engine/types";
+import { recordSendDeviceUsage } from "./sendDeviceUsage";
+import type { SendSession } from "./sendSession";
 
 export type HistorySendPhase =
   | "idle"
@@ -34,15 +36,13 @@ function isTerminalOperation(op?: EngineOperation): boolean {
   return Boolean(op && TERMINAL_OP_PHASES.has(op.phase));
 }
 
-export function useHistorySend(visible: boolean, historyID?: string) {
+export function useHistorySend(visible: boolean, sendSession?: SendSession, historyID?: string) {
   const { t } = useTranslation();
-  const session = useRef(0);
   const [slots, setSlots] = useState<Record<string, DeviceSendSlot>>({});
   const [operations, setOperations] = useState<Record<string, EngineOperation>>({});
 
   useEffect(() => {
     if (visible) return;
-    session.current++;
     setSlots({});
     setOperations({});
   }, [visible]);
@@ -220,11 +220,10 @@ export function useHistorySend(visible: boolean, historyID?: string) {
 
   const send = useCallback(
     async (deviceIds: string[]) => {
-      if (!historyID || deviceIds.length === 0) return;
+      if (!sendSession || sendSession.closed || !historyID || deviceIds.length === 0) return;
       const eligible = deviceIds.filter((id) => !ACTIVE_PHASES.has(phaseFor(id)));
       if (eligible.length === 0) return;
 
-      const current = session.current;
       setSlots((prev) => {
         const next = { ...prev };
         for (const id of eligible) {
@@ -234,10 +233,13 @@ export function useHistorySend(visible: boolean, historyID?: string) {
       });
 
       try {
-        const result = await useEngineStore.getState().resendHistoryItem(historyID, eligible);
-        if (session.current !== current) return;
-        if (result.sync_disposition === "queued" && result.operation_id) {
-          const opID = result.operation_id;
+        const result = await sendSession.run((id) =>
+          useEngineStore.getState().resendHistoryItem(historyID, eligible, id),
+        );
+        if (!result || sendSession.closed) return;
+        const opID = result.sync_disposition === "queued" ? result.operation_id : undefined;
+        if (opID) {
+          recordSendDeviceUsage(eligible);
           setSlots((prev) => {
             const next = { ...prev };
             for (const id of eligible) {
@@ -262,7 +264,7 @@ export function useHistorySend(visible: boolean, historyID?: string) {
           Alert.alert(t("share:send.notStarted"), detail);
         }
       } catch (error) {
-        if (session.current !== current) return;
+        if (sendSession.closed) return;
         setSlots((prev) => {
           const next = { ...prev };
           for (const id of eligible) {
@@ -278,7 +280,7 @@ export function useHistorySend(visible: boolean, historyID?: string) {
         );
       }
     },
-    [historyID, phaseFor, t],
+    [historyID, phaseFor, sendSession, t],
   );
 
   const trackedIds = Object.keys(slots);

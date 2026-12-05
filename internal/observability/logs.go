@@ -31,7 +31,8 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 	switch a.Key {
 	case "relay_step":
 		switch v {
-		case "transfer_create", "transfer_create_http", "upload_grant", "storage_url", "object_put", "chunk_commit", "transfer_cleanup":
+		case "transfer_create", "transfer_create_http", "upload_grant", "storage_url", "object_put", "chunk_commit", "transfer_cleanup",
+			"p2p_attempt", "relay_upload":
 			return a, !receive
 		case "sse_connect", "sse_heartbeat", "sse_disconnect", "sse_decode", "transfer_announced", "transfer_single_ready",
 			"chunk_ready", "mailbox_poll", "assembly_admit", "download_chunk", "download_inline":
@@ -58,9 +59,17 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 		return a, err == nil && len(v) == 3 && status >= 100 && status <= 599
 	case "duration_us", "queue_us", "prepare_checks_us", "prepare_open_us", "prepare_encrypt_us", "request_build_us",
 		"request_http_us", "response_decode_us", "auth_refresh_us", "before_get_conn_us", "get_conn_us", "dns_us", "tcp_us", "tls_us",
-		"request_write_us", "response_wait_us", "response_headers_us":
+		"request_write_us", "response_wait_us", "response_headers_us", "offer_us", "chunks_duration_us", "verified_bps":
 		_, err := strconv.ParseUint(v, 10, 63)
 		return a, !receive && len(v) <= 19 && err == nil
+	case "total_chunks", "p2p_chunks", "relay_chunks", "workers":
+		_, err := strconv.ParseUint(v, 10, 16)
+		return a, !receive && len(v) <= 5 && err == nil
+	case "switch_reason":
+		switch v {
+		case "none", "slow", "offer_failed", "offer_refused", "chunk_failed", "disconnected", "timeout", "policy", "high_rtt", "slow_cooldown":
+			return a, !receive
+		}
 	case "http_attempt":
 		return a, !receive && (v == "1" || v == "2")
 	case "connection_count":

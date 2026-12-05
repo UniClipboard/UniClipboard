@@ -168,7 +168,7 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			t.Errorf("missing successful %s diagnostic", step)
 		}
 	}
-	var prepared, httpMeasured bool
+	var prepared, httpMeasured, putMeasured, commitMeasured bool
 	for _, record := range records {
 		if record["result"] != "succeeded" || record["level"] != "DEBUG" {
 			continue
@@ -184,6 +184,12 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			if record["http_attempt"] != "1" || record["http_status"] != "200" {
 				t.Errorf("unexpected create HTTP attempt: %v", record)
 			}
+		case "object_put":
+			fields = []string{"duration_us"}
+			putMeasured = true
+		case "chunk_commit":
+			fields = []string{"duration_us"}
+			commitMeasured = true
 		}
 		for _, field := range fields {
 			if _, err := strconv.ParseUint(record[field], 10, 63); err != nil {
@@ -191,8 +197,8 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 			}
 		}
 	}
-	if !prepared || !httpMeasured {
-		t.Errorf("missing local prepare or HTTP timing: prepared=%t http=%t", prepared, httpMeasured)
+	if !prepared || !httpMeasured || !putMeasured || !commitMeasured {
+		t.Errorf("missing local prepare or HTTP timing: prepared=%t http=%t put=%t commit=%t", prepared, httpMeasured, putMeasured, commitMeasured)
 	}
 }
 

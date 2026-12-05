@@ -17,7 +17,7 @@ The unic ecosystem has **two orthogonal, independently deployed** relay programs
 |---|---|---|
 | **Layer** | Transport / tunnel layer: assists `builtin.tailcat` with NAT traversal and real-time WireGuard packet forwarding | Application / chunk layer: zero-wait E2EE temporary chunk control plane + live mailbox notifications (WebSocket or SSE, depending on backend) |
 | **Stores payloads?** | No — live online byte forwarding only; both peers must be online to complete the tunnel handshake | Yes — ciphertext chunks are staged in object storage via presigned URLs (10 min default TTL) and deleted on ACK |
-| **Ciphertext data path** | Encrypted tunnel traffic transits the DERP node | **Direct-to-S3**: ciphertext chunks go directly between devices and S3/R2/COS/OSS/MinIO, **never through the relay server** |
+| **Ciphertext data path** | Encrypted tunnel traffic transits the DERP node | **Direct-to-S3 primary**: multi-chunk payloads go directly between devices and S3/R2/COS/OSS/MinIO; eligible single-chunk ciphertext (`<= 2 MiB`) may use 1-RTT edge streaming into object storage |
 | **Self-hosting boundary** | Owned by `builtin.tailcat`; completely decoupled from Hybrid Relay | Standalone HTTP service (Go container or Cloudflare Workers); can be self-hosted independently of or alongside DERP |
 
 Unless otherwise noted, "Hybrid Relay" below refers to **Hyper Relay** (open-source repository: [UniClipboard/relay](https://github.com/UniClipboard/relay)).
@@ -313,6 +313,59 @@ Publicly reachable self-hosted instances support two **zero-knowledge-compatible
 
 - **Quotas & rate limiting**: Tune `HYPER_MAX_TRANSFER_BYTES`, `HYPER_MAX_TRANSFERS`, and reverse-proxy or Cloudflare Rate Limiting rules to cap request bursts.
 - **Health monitoring**: Probe `GET /healthz` and monitor bucket object counts; under normal operation, object count returns to zero within minutes as transfers are acknowledged or expire.
+
+## Self-Hosted Server Environment Variables
+
+The tables below list the non-secret variables and secrets used to self-host `UniClipboard/relay` (Docker Go container and Cloudflare Workers). When deploying on Cloudflare Workers with R2, you can also attach a native `r2_buckets` binding (`binding: "R2_BUCKET"`) in `wrangler.jsonc` to enable 1-RTT edge streaming uploads and reduce storage round-trips.
+
+### 1. Core Settings & Quotas
+
+| Variable | Backend | Required | Default | Description |
+|---|---|---|---|---|
+| `HYPER_ORIGIN` | Docker (Go) | Yes | — | Canonical public HTTPS origin without a trailing slash (for example `https://relay.example.com`); must match client configuration |
+| `RELAY_ORIGIN` | Cloudflare Workers | Yes | — | Canonical public origin of the Worker (no trailing slash) used for origin and envelope binding checks |
+| `HYPER_MAX_TRANSFER_BYTES` | Both | No | `26214400` (25 MiB) | Maximum ciphertext byte size permitted for a single transfer |
+| `HYPER_DEFAULT_TTL` / `HYPER_DEFAULT_TTL_SEC` | Docker / Worker | No | `10m` / `600` | Default retention TTL for staged transfers and chunks (Go duration for Docker, seconds for Worker) |
+| `HYPER_MAX_TTL` / `HYPER_MAX_TTL_SEC` | Docker / Worker | No | `30m` / `1800` | Maximum allowed retention TTL per transfer |
+| `HYPER_MAX_SENDERS` | Both | No | `64` | Maximum authorized sender tokens per mailbox |
+| `HYPER_MAX_TRANSFERS` | Both | No | `32` | Maximum concurrent active transfers per mailbox |
+
+### 2. Primary Object Storage (`global` / S3-Compatible)
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `S3_ENDPOINT` | Var | Yes | — | S3-compatible API endpoint (for example R2 `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`, COS `https://cos.<region>.myqcloud.com`) |
+| `S3_PUBLIC_ENDPOINT` | Var | No | Same as `S3_ENDPOINT` | Optional public or accelerated endpoint used only when signing client presigned PUT/GET URLs (such as local MinIO or COS global acceleration) |
+| `S3_REGION` | Var | No | `auto` | Storage region (`auto` for R2, `ap-guangzhou` for COS, `us-east-1` for AWS S3) |
+| `S3_BUCKET` | Var | Yes | — | Private bucket name (Tencent Cloud COS uses `<name>-<appid>`) |
+| `S3_FORCE_PATH_STYLE` | Var | No | `false` | Force path-style addressing (`true` for R2 / MinIO; `false` for COS / S3 / OSS) |
+| `S3_KEY_PREFIX` | Var | No | `mailboxes` | Ciphertext object key prefix; keep aligned with the 1-day bucket expiration rule |
+| `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | No | `5m` / `300` | Validity window for presigned PUT/GET URLs (duration for Docker, seconds for Worker) |
+| `S3_ACCESS_KEY_ID` | **Secret** | Yes | — | Object storage Access Key ID with read/write/delete scope (inject via `wrangler secret put` on Cloudflare) |
+| `S3_SECRET_ACCESS_KEY` | **Secret** | Yes | — | Object storage Secret Access Key (inject via `wrangler secret put` on Cloudflare) |
+
+### 3. Optional China Geo-Routed Storage (`cn` Profile, Cloudflare Workers)
+
+When configured alongside the primary `global` profile, new transfers created from mainland China (`request.cf.country === "CN"`) automatically stage in the `cn` bucket (such as Tencent Cloud COS) while other regions use `global`, with transparent cross-region downloads:
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `S3_CN_ENDPOINT` | Var | Required if `cn` enabled | — | China S3/COS server-side API endpoint (for example `https://cos.ap-guangzhou.myqcloud.com`) |
+| `S3_CN_PUBLIC_ENDPOINT` | Var | No | Same as `S3_CN_ENDPOINT` | Optional public/accelerated endpoint for client presigned URLs (for example `https://cos.accelerate.myqcloud.com`) |
+| `S3_CN_REGION` | Var | Required if `cn` enabled | — | China storage region (for example `ap-guangzhou`) |
+| `S3_CN_BUCKET` | Var | Required if `cn` enabled | — | Private China bucket name (for example `<bucket>-<appid>`) |
+| `S3_CN_FORCE_PATH_STYLE` | Var | No | `false` | Use path-style addressing for the `cn` bucket (`false` for Tencent Cloud COS) |
+| `S3_CN_KEY_PREFIX` | Var | No | Same as `S3_KEY_PREFIX` | Object key prefix for the `cn` bucket (defaults to `mailboxes`) |
+| `S3_CN_PRESIGN_TTL_SEC` | Var | No | Same as `S3_PRESIGN_TTL_SEC` | Presigned URL TTL in seconds for the `cn` bucket (defaults to `300`) |
+| `S3_CN_ACCESS_KEY_ID` | **Secret** | Required if `cn` enabled | — | Access Key ID for the `cn` bucket |
+| `S3_CN_SECRET_ACCESS_KEY` | **Secret** | Required if `cn` enabled | — | Secret Access Key for the `cn` bucket |
+
+### 4. Instance Admission & Abuse Protection
+
+| Variable | Kind | Required | Default | Description |
+|---|---|---|---|---|
+| `RELAY_ACCESS_KEY` | **Secret** | Strongly recommended | Empty | Shared instance access key checked in constant time against `X-Unic-Relay-Key` on all control-plane requests |
+| `RELAY_ALLOWED_PUBKEYS` | Var / Secret | Optional | Empty | Comma-separated allowlist of device Ed25519 public keys (unpadded base64url) permitted to manage mailboxes |
 
 ## Related Pages
 

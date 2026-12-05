@@ -17,7 +17,7 @@ unic 生态中存在**两类职责完全正交、独立部署**的中继程序�
 |---|---|---|
 | **作用层次** | 传输 / 隧道层：协助 `builtin.tailcat` 完成 NAT 穿透与 WireGuard 实时字节转发 | 应用 / 分块层：对端离线时的 0 等待 E2EE 临时分块控制面 + 信箱实时通知（WebSocket 或 SSE，取决于后端） |
 | **是否暂存载荷** | 否，纯在线实时转发，要求两端同时在线完成隧道握手 | 是，密文分块经预签名 URL 暂存于对象存储（默认 10 分钟 TTL），领取确认即删 |
-| **密文数据流向** | 经由 DERP 节点转发加密隧道流量 | **Direct-to-S3**：密文分块直连客户端与 S3/COS/R2/OSS/MinIO，**不经过中转服务器** |
+| **密文数据流向** | 经由 DERP 节点转发加密隧道流量 | **Direct-to-S3 为主**：大载荷/多分块直连客户端与 S3/COS/R2/OSS/MinIO；符合条件的单块密文（`<= 2 MiB`）可走边缘 1-RTT 流式直写对象存储 |
 | **独立与自部署关系** | 归属 `builtin.tailcat` 传输栈，与混合中转完全解耦 | 独立 HTTP 服务（Go 容器或 Cloudflare Workers），可与 DERP 各自独立自部署或同时自部署 |
 
 下文如无特别说明，“混合中转”均指 **Hyper 混合中转服务**（开源仓库：[UniClipboard/relay](https://github.com/UniClipboard/relay)）。
@@ -313,6 +313,59 @@ curl --fail https://relay.example.com/healthz
 
 - **配额与限流**：合理设置 `HYPER_MAX_TRANSFER_BYTES`、`HYPER_MAX_TRANSFERS` 与反向代理/Cloudflare 速率限制（Rate Limiting），防止突发流量打满对象存储请求数。
 - **监控健康检查**：定期探测 `GET /healthz` 并关注存储桶对象数量；正常情况下对象数量会在几分钟内随消费确认或 TTL 自动归零。
+
+## 自部署服务端环境变量参考
+
+下表汇总了自部署 `UniClipboard/relay`（Docker Go 容器与 Cloudflare Workers）常用的非敏感变量与 Secret。使用 Cloudflare Workers 且存储为 R2 时，还可在 `wrangler.jsonc` 中绑定原生 `r2_buckets`（`binding: "R2_BUCKET"`），以启用 1-RTT 边缘流式直传并减少对象存储控制面往返。
+
+### 1. 基础配置与配额
+
+| 变量名 | 适用后端 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `HYPER_ORIGIN` | Docker (Go) | 是 | — | 对外访问的规范 HTTPS 源地址（不含尾斜杠，如 `https://relay.example.com`），需与客户端配置一致 |
+| `RELAY_ORIGIN` | Cloudflare Workers | 是 | — | Worker 对外源地址（不含尾斜杠），用于校验请求来源与信封绑定 |
+| `HYPER_MAX_TRANSFER_BYTES` | 两者 | 否 | `26214400` (25 MiB) | 单次中转允许的最大密文字节数 |
+| `HYPER_DEFAULT_TTL` / `HYPER_DEFAULT_TTL_SEC` | Docker / Worker | 否 | `10m` / `600` | 中转记录与分块的默认保留时长（Docker 用 Go duration，Worker 用秒数） |
+| `HYPER_MAX_TTL` / `HYPER_MAX_TTL_SEC` | Docker / Worker | 否 | `30m` / `1800` | 单次中转允许的最大保留时长 |
+| `HYPER_MAX_SENDERS` | 两者 | 否 | `64` | 单个信箱最多绑定的授权发送端数量 |
+| `HYPER_MAX_TRANSFERS` | 两者 | 否 | `32` | 单个信箱最多同时存在的活跃传输数 |
+
+### 2. 默认对象存储（`global` / S3 兼容）
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `S3_ENDPOINT` | Var | 是 | — | S3 兼容 API 端点（如 R2 `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`、COS `https://cos.<region>.myqcloud.com`） |
+| `S3_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_ENDPOINT` | 可选的公网/加速访问端点，仅用于签发给客户端直传/直下的预签名 URL（如本地 MinIO 或 COS 全球加速域名） |
+| `S3_REGION` | Var | 否 | `auto` | 对象存储区域（R2 填 `auto`，COS 填如 `ap-guangzhou`，AWS 填如 `us-east-1`） |
+| `S3_BUCKET` | Var | 是 | — | 私有存储桶名称（腾讯云 COS 需包含 `<name>-<appid>`） |
+| `S3_FORCE_PATH_STYLE` | Var | 否 | `false` | 是否强制 Path-Style 访问（R2 / MinIO 设 `true`，COS / S3 / OSS 设 `false`） |
+| `S3_KEY_PREFIX` | Var | 否 | `mailboxes` | 密文对象键前缀，建议与存储桶 1 天生命周期规则前缀保持一致 |
+| `S3_PRESIGN_TTL` / `S3_PRESIGN_TTL_SEC` | Var | 否 | `5m` / `300` | 预签名 PUT/GET URL 的有效期（Docker 用 duration，Worker 用秒数） |
+| `S3_ACCESS_KEY_ID` | **Secret** | 是 | — | 对象存储读写删 Access Key ID（Cloudflare 请用 `wrangler secret put` 注入） |
+| `S3_SECRET_ACCESS_KEY` | **Secret** | 是 | — | 对象存储读写删 Secret Access Key（Cloudflare 请用 `wrangler secret put` 注入） |
+
+### 3. 可选中国区双存储分流（`cn` Profile，仅 Cloudflare Workers）
+
+当同时配置以下变量时，来自中国大陆（`request.cf.country === "CN"`）的新建传输会自动路由到中国区对象存储（例如腾讯云 COS），其余地区继续走默认 `global` 存储，且跨区设备间可透明互通：
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `S3_CN_ENDPOINT` | Var | 启用 `cn` 时必填 | — | 中国区 S3/COS 服务端 API 端点（如 `https://cos.ap-guangzhou.myqcloud.com`） |
+| `S3_CN_PUBLIC_ENDPOINT` | Var | 否 | 同 `S3_CN_ENDPOINT` | 可选的客户端预签名公网/加速端点（如 `https://cos.accelerate.myqcloud.com`） |
+| `S3_CN_REGION` | Var | 启用 `cn` 时必填 | — | 中国区存储区域（如 `ap-guangzhou`） |
+| `S3_CN_BUCKET` | Var | 启用 `cn` 时必填 | — | 中国区私有存储桶名称（如 `<bucket>-<appid>`） |
+| `S3_CN_FORCE_PATH_STYLE` | Var | 否 | `false` | 中国区存储是否使用 Path-Style（腾讯云 COS 设为 `false`） |
+| `S3_CN_KEY_PREFIX` | Var | 否 | 同 `S3_KEY_PREFIX` | 中国区对象键前缀（默认 `mailboxes`） |
+| `S3_CN_PRESIGN_TTL_SEC` | Var | 否 | 同 `S3_PRESIGN_TTL_SEC` | 中国区预签名 URL 有效期（秒，默认 `300`） |
+| `S3_CN_ACCESS_KEY_ID` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Access Key ID |
+| `S3_CN_SECRET_ACCESS_KEY` | **Secret** | 启用 `cn` 时必填 | — | 中国区对象存储 Secret Access Key |
+
+### 4. 实例准入与防白嫖
+
+| 变量名 | 类型 | 必填 | 默认值 | 说明 |
+|---|---|---|---|---|
+| `RELAY_ACCESS_KEY` | **Secret** | 强烈建议 | 空 | 共享实例接入密钥，所有控制面请求需通过 `X-Unic-Relay-Key` 常量时间校验 |
+| `RELAY_ALLOWED_PUBKEYS` | Var / Secret | 可选 | 空 | 逗号分隔的允许设备 Ed25519 公钥白名单（无填充 base64url），仅白名单设备可管理信箱 |
 
 ## 相关页面
 

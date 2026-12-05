@@ -314,8 +314,14 @@ The extension recalculates during layout and stores no display dimensions.
 Before the display is available, it uses the fixed fallback height. iPad keeps
 its fixed height.
 
-The iOS Keyboard Extension sends captures through the Engine and keeps a
-bounded send queue while it is open. For the current capture, the keyboard
+The iOS main app and Keyboard Extension use local-only pasteboard writes for
+received content and history application. They relate a successful write to its
+native snapshot and share the observation state through the App Group. See the
+[clipboard observation and application contract](../contracts/engine-contract.md#8-剪贴板观察应用与防回环).
+
+The iOS Keyboard Extension observes captures through the Engine and keeps a
+bounded send queue while it is open. A capture retained as local only stays out
+of that queue. For the current capture, the keyboard
 resends the existing history item once to each peer whose initial relay send
 failed with a retryable error and whose peer session is now connected. It
 checks both operation and device events, so either event can arrive first.

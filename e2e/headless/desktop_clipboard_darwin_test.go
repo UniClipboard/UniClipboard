@@ -234,17 +234,17 @@ mode = "block"
 					return err == nil && info.Mode == servicelifecycle.ModeStandalone && info.ID == service.ID && info.PID == service.PID
 				})
 			}
-			write("new copy")
+			need(t, board.Write(content))
 			match, err = client.MatchDesktopClipboard(ctx, out.Mark)
 			need(t, err)
 			if match {
-				t.Fatal("stale paste ownership match")
+				t.Fatal("a same-content copy reused a stale paste ownership mark")
 			}
 			until(t, "native capture after startup or handoff, without write-back echo", func() bool {
 				page, err = client.ListHistory(ctx, "", "")
 				return err == nil && len(page.Items) == 4
 			})
-			checks = append(checks, tc.name+": stale receipt rejected and capture continues without echo")
+			checks = append(checks, tc.name+": a new native generation with unchanged bytes invalidates the paste mark and enters history once")
 
 			const text = "E2E concealed sample"
 			need(t, board.WriteConcealedTextForE2E(text))

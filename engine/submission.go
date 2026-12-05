@@ -272,7 +272,7 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		e.mu.Lock()
 		sy := e.settings.Value.Sync
 		e.mu.Unlock()
-		if req.Origin == OriginExplicit || (sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
+		if req.Origin == OriginExplicit || (!req.localOnly && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic) {
 			prepared, err := e.prepareDirectory(ctx, c, entry)
 			e.cs.unref(c)
 			c = prepared

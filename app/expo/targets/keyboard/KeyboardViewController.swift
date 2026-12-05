@@ -566,13 +566,19 @@ final class KeyboardViewController: UIInputViewController {
     flashActed(itemID: item.id)
 
     if item.kind == .image {
-      if let image = store.copyableImage(for: item) {
-        UIPasteboard.general.image = image
-        let afterCC = UIPasteboard.general.changeCount
-        let hash = image.pngData().map { KeyboardSnapshotStore.sha256Hex(of: $0) } ?? ""
-        store.recordPasteboardState(changeCount: afterCC, contentSHA256: hash, origin: "applied")
+      guard let image = store.copyableImage(for: item) else {
+        showToast(strings.toastImageUnavailable)
+        return
+      }
+      switch IOSClipboard.write(.image(image), to: UIPasteboard.general) {
+      case .applied(let snapshot):
+        store.recordPasteboardState(snapshot.version, handling: .applied)
         showToast(strings.toastImageCopied)
-      } else {
+      case .unconfirmed(let snapshot):
+        if let snapshot { store.recordPasteboardState(snapshot.version, handling: .unconfirmed) }
+        engineSession.retainUnconfirmedClipboardWrite(snapshot)
+        showToast(strings.toastImageUnavailable)
+      case .unavailable:
         showToast(strings.toastImageUnavailable)
       }
       return

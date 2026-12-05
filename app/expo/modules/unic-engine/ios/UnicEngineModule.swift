@@ -228,11 +228,10 @@ public final class UnicEngineModule: Module {
   private var activePickerCoordinator: DocumentPickerCoordinator?
   private var securityScopedSetupURL: URL?
 
-  private var observationEpoch: String = ""
-  private var observationSequence: UInt64 = 0
-  private var lastProbedChangeCount: Int = -1
-  private var lastObservedChangeCount: Int = -1
-  private var lastAppliedChangeCount: Int = -1
+  private var clipboardObservation = IOSClipboardObservation()
+  private var unconfirmedClipboardWrite: IOSClipboard.UnconfirmedWrite?
+  private var lastProbedPasteboardMetadata: IOSClipboard.Metadata?
+  private var lastObservedPasteboardVersion: IOSClipboard.Version?
   private var localClipboardChanged = false
   private var shareSessionActive = false
   private var offeredShareIDs = Set<String>()
@@ -323,119 +322,119 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func ensureEmptyObservationBaseline(_ eng: MobileEngine) throws {
-    if !self.observationEpoch.isEmpty {
-      return
-    }
-    let newEpoch = "ios-\(UUID().uuidString.prefix(12))"
-    let req: [String: Any] = [
-      "epoch": newEpoch,
-      "sequence": "1",
-      "mode": "baseline",
-    ]
-    let data = try JSONSerialization.data(withJSONObject: req)
-    let json = String(data: data, encoding: .utf8) ?? "{}"
-    _ = try callGoString { eng.observeClipboard(json, error: $0) }
-    self.observationEpoch = newEpoch
-    self.observationSequence = 1
-  }
-
   private func observeCurrentPasteboardChange(_ eng: MobileEngine, explicit: Bool, expectedChangeCount: Int?) throws -> String {
     if !explicit && self.isShareSessionActiveLocked() {
-      return "{\"skipped\":true,\"reason\":\"share_session\"}"
+      return #"{"skipped":true,"reason":"share_session"}"#
     }
-    let currentChangeCount: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
-    let stale = "{\"skipped\":true,\"reason\":\"stale\"}"
-    if let expectedChangeCount, expectedChangeCount != currentChangeCount { return stale }
-    if !explicit && currentChangeCount == self.manualClipboardChangeCount { return stale }
-    self.lastProbedChangeCount = currentChangeCount
-    if !explicit && ((currentChangeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0) ||
-       self.keyboardBridge.isChangeCountHandled(currentChangeCount)) {
-      return "{\"skipped\":true,\"reason\":\"self_applied\"}"
+    let stale = #"{"skipped":true,"reason":"stale"}"#
+    let boardVersion = DispatchQueue.main.sync { () -> IOSClipboard.Version? in
+      let board = UIPasteboard.general
+      let count = board.changeCount
+      if let expectedChangeCount, expectedChangeCount != count { return nil }
+      if !explicit && count == self.manualClipboardChangeCount { return nil }
+      return IOSClipboard.version(of: board)
     }
-    let read: (changeCount: Int, text: String?, image: UIImage?, hasSupportedType: Bool)? = DispatchQueue.main.sync {
-      if !explicit && self.isShareSessionActiveLocked() { return nil }
-      let pb = UIPasteboard.general
-      let cc = pb.changeCount
-      if let expectedChangeCount, expectedChangeCount != cc { return nil }
-      let hasStrings = pb.hasStrings
-      if hasStrings, let str = pb.string, !str.isEmpty {
-        return (cc, str, nil, true)
-      }
-      let hasImages = pb.hasImages
-      if hasImages, let img = pb.image {
-        return (cc, nil, img, true)
-      }
-      return (cc, nil, nil, hasStrings || hasImages)
+    guard let version = boardVersion else { return stale }
+    if let expectedChangeCount, expectedChangeCount != version.changeCount { return stale }
+    if !explicit && version.changeCount == self.manualClipboardChangeCount { return stale }
+    let handling = self.keyboardBridge.pasteboardHandling(for: version)
+    if !explicit && (handling == .applied || handling == .captured) {
+      return #"{"skipped":true,"reason":"self_applied"}"#
     }
-    guard let pbResult = read else { return stale }
-    let changeCount = pbResult.changeCount
-    self.lastProbedChangeCount = changeCount
-    if !explicit && changeCount == self.lastAppliedChangeCount && self.lastAppliedChangeCount >= 0 {
-      return "{\"skipped\":true,\"reason\":\"self_applied\"}"
+    guard let snapshot = DispatchQueue.main.sync(execute: { IOSClipboard.read(UIPasteboard.general, expected: version) }) else {
+      return stale
     }
-    var leaseID: String?
-    var contentHash = ""
-    if let text = pbResult.text {
-      if text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("unic-pair:") {
-        return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
+    self.lastProbedPasteboardMetadata = snapshot.metadata
+    let localOnly = !explicit && (handling == .unconfirmed || self.unconfirmedClipboardWrite?.includes(version) == true)
+    return try self.observePasteboardSnapshot(eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly)
+  }
+
+  private func observePasteboardSnapshot(_ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, explicit: Bool, localOnly: Bool) throws -> String {
+    let version = snapshot.version
+    let leaseID: String?
+    if let content = snapshot.content {
+      guard let staged = try IOSClipboard.stage(content, in: eng, copyID: version.copyID) else {
+        return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
       }
-      contentHash = KeyboardBridge.sha256Hex(ofText: text)
-      if !explicit && self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
-        return "{\"skipped\":true,\"reason\":\"self_applied\"}"
-      }
-      let hJSON = try callGoString { eng.importText(text, html: "", obsKey: "ios-pb:\(changeCount)", error: $0) }
-      if let d = hJSON.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-        leaseID = obj["lease_id"] as? String
-      }
-    } else if let img = pbResult.image, let png = img.pngData() {
-      contentHash = KeyboardBridge.sha256Hex(of: png)
-      if !explicit && self.keyboardBridge.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
-        return "{\"skipped\":true,\"reason\":\"self_applied\"}"
-      }
-      let hJSON = try callGoString { eng.importBytes("image/png", fileName: "", data: png, error: $0) }
-      if let d = hJSON.data(using: .utf8), let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] {
-        leaseID = obj["lease_id"] as? String
-      }
-    } else if pbResult.hasSupportedType && pbResult.image == nil {
-      return "{\"skipped\":true,\"reason\":\"read_unavailable\"}"
+      leaseID = staged
+    } else if snapshot.hasSupportedType {
+      return #"{"skipped":true,"reason":"read_unavailable"}"#
+    } else if snapshot.isEmpty && !explicit {
+      leaseID = nil
     } else {
-      return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
+      return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
     }
-    guard let lid = leaseID else {
-      throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"failed to stage clipboard lease\"}")
+    defer { if let leaseID { try? eng.releaseContent(leaseID) } }
+    if !explicit && self.isShareSessionActiveLocked() {
+      return #"{"skipped":true,"reason":"share_session"}"#
     }
-    defer { try? eng.releaseContent(lid) }
-    let res: String
-    if explicit {
-      let commitReq: [String: Any] = [
-        "request_id": "mobile-clipboard-\(UUID().uuidString)",
-        "lease_id": lid,
-      ]
-      let reqData = try JSONSerialization.data(withJSONObject: commitReq)
-      let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-      res = try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
+    let result: String
+    if explicit, let leaseID {
+      let request = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
+      let data = try JSONSerialization.data(withJSONObject: request)
+      result = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
     } else {
-      if self.isShareSessionActiveLocked() {
-        return "{\"skipped\":true,\"reason\":\"share_session\"}"
-      }
-      try self.ensureEmptyObservationBaseline(eng)
-      let nextSeq = self.observationSequence + 1
-      let obsReq: [String: Any] = [
-        "epoch": self.observationEpoch,
-        "sequence": String(nextSeq),
-        "mode": "change",
-        "lease_id": lid,
-      ]
-      let obsData = try JSONSerialization.data(withJSONObject: obsReq)
-      let obsJSON = String(data: obsData, encoding: .utf8) ?? "{}"
-      res = try callGoString { eng.observeClipboard(obsJSON, error: $0) }
-      self.observationSequence = nextSeq
+      result = try self.clipboardObservation.observe(eng, leaseID: leaseID, version: version, localOnly: localOnly)
     }
-    self.lastObservedChangeCount = changeCount
+    self.unconfirmedClipboardWrite = nil
+    self.lastObservedPasteboardVersion = version
     self.localClipboardChanged = true
-    self.keyboardBridge.recordPasteboardState(changeCount: changeCount, contentSHA256: contentHash, origin: "captured")
-    return res
+    self.keyboardBridge.recordPasteboardState(version, handling: .captured)
+    return result
+  }
+
+  private func retainUnconfirmedClipboardWrite(_ eng: MobileEngine, readback: IOSClipboard.Snapshot?) {
+    let candidate = readback ?? DispatchQueue.main.sync { IOSClipboard.read(UIPasteboard.general) }
+    self.unconfirmedClipboardWrite = IOSClipboard.UnconfirmedWrite(version: candidate?.version)
+    guard let snapshot = candidate else { return }
+    self.keyboardBridge.recordPasteboardState(snapshot.version, handling: .unconfirmed)
+    _ = try? self.observePasteboardSnapshot(eng, snapshot: snapshot, explicit: false, localOnly: true)
+  }
+
+  private func recordLocalClipboardWrite(_ eng: MobileEngine, result: IOSClipboard.WriteResult) {
+    switch result {
+    case .unavailable:
+      return
+    case .unconfirmed(let snapshot):
+      self.retainUnconfirmedClipboardWrite(eng, readback: snapshot)
+    case .applied(let snapshot):
+      self.unconfirmedClipboardWrite = nil
+      self.lastObservedPasteboardVersion = snapshot.version
+      self.lastProbedPasteboardMetadata = snapshot.metadata
+      self.keyboardBridge.recordPasteboardState(snapshot.version, handling: .applied)
+    }
+  }
+
+  private func completeClipboardApply(_ eng: MobileEngine, token: String, result: IOSClipboard.WriteResult) throws -> Bool {
+    switch result {
+    case .unavailable:
+      IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
+      return false
+    case .unconfirmed(let snapshot):
+      IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+      self.retainUnconfirmedClipboardWrite(eng, readback: snapshot)
+      return false
+    case .applied(let snapshot):
+      self.recordLocalClipboardWrite(eng, result: result)
+      guard let content = snapshot.content,
+            let baseline = try IOSClipboard.stage(content, in: eng, copyID: snapshot.version.copyID) else {
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
+        return false
+      }
+      defer { try? eng.releaseContent(baseline) }
+      let current = DispatchQueue.main.sync { IOSClipboard.version(of: UIPasteboard.general) }
+      guard current == snapshot.version else {
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+        if current != nil {
+          self.probePasteboardIfNeededLocked()
+        } else {
+          self.retainUnconfirmedClipboardWrite(eng, readback: nil)
+        }
+        return false
+      }
+      try self.clipboardObservation.reportApplied(eng, token: token, leaseID: baseline, version: snapshot.version)
+      return true
+    }
   }
 
   private func isShareSessionActiveLocked() -> Bool {
@@ -458,12 +457,11 @@ public final class UnicEngineModule: Module {
     self.probePasteboardIfNeededLocked()
   }
 
-  private func mayWriteReceivedClipboard(_ clipboard: UIPasteboard, automatic: Bool, catchup: Bool) -> Bool {
+  private func mayWriteReceivedClipboard(_ clipboard: UIPasteboard, version: IOSClipboard.Version, automatic: Bool, catchup: Bool) -> Bool {
     guard automatic else { return true }
-    guard self.isForeground, !self.isShareSessionActiveLocked() else { return false }
-    let changeCount = clipboard.changeCount
-    let known = changeCount == self.lastObservedChangeCount || changeCount == self.lastAppliedChangeCount ||
-      self.keyboardBridge.isChangeCountHandled(changeCount)
+    guard self.isForeground, !self.isShareSessionActiveLocked(), self.unconfirmedClipboardWrite?.includes(version) != true else { return false }
+    let handling = self.keyboardBridge.pasteboardHandling(for: version)
+    let known = version == self.lastObservedPasteboardVersion || handling == .captured || handling == .applied
     return (known || clipboard.numberOfItems == 0) && !(catchup && self.localClipboardChanged)
   }
 
@@ -472,33 +470,35 @@ public final class UnicEngineModule: Module {
           !self.isShareSessionActiveLocked() else { return }
     let forcedShortcutSync = consumeShortcutRequest && UnicShortcutSyncCoordinator.shared.consumePendingForegroundClipboardSync()
     guard self.automaticCapture || forcedShortcutSync else { return }
-    let probe: (Int, Bool, Bool, Bool) = DispatchQueue.main.sync {
-      let pb = UIPasteboard.general
-      return (pb.changeCount, pb.hasStrings, pb.hasImages, pb.numberOfItems == 0)
-    }
-    let changeCount = probe.0
+    // The UI probe only reads metadata. Content and the private write marker
+    // are read when the host actually handles an observation or application.
+    let metadata = DispatchQueue.main.sync { IOSClipboard.metadata(of: UIPasteboard.general) }
+    guard let metadata else { return }
+    let changeCount = metadata.changeCount
     let manualOnly = self.shareExitProbePending
     self.shareExitProbePending = false
     if manualOnly { self.manualClipboardChangeCount = changeCount }
-    let handled = changeCount == self.lastObservedChangeCount || changeCount == self.lastAppliedChangeCount ||
-      self.keyboardBridge.isChangeCountHandled(changeCount)
-    if !handled && (probe.1 || probe.2 || (probe.3 && self.lastObservedChangeCount >= 0)) {
+    let state = self.keyboardBridge.pasteboardState()
+    let alreadyHandled = state.map { $0.handling != .unconfirmed && metadata.matches($0.version) } ?? false
+    let known = self.lastObservedPasteboardVersion.map(metadata.matches) == true || alreadyHandled
+    if !known && (metadata.hasStrings || metadata.hasImages || (metadata.isEmpty && self.lastObservedPasteboardVersion != nil)) {
       self.localClipboardChanged = true
     }
-    if probe.3 { self.lastObservedChangeCount = changeCount }
-    if !forcedShortcutSync && (changeCount == self.lastAppliedChangeCount ||
-       (!manualOnly && changeCount == self.lastProbedChangeCount) ||
-       (manualOnly && handled) ||
-       self.keyboardBridge.isChangeCountHandled(changeCount)) {
-      self.lastProbedChangeCount = changeCount
+    if metadata.isEmpty {
+      self.lastObservedPasteboardVersion = IOSClipboard.Version(changeCount: changeCount, writeID: nil)
+    }
+    if !forcedShortcutSync && (alreadyHandled ||
+       (!manualOnly && metadata == self.lastProbedPasteboardMetadata) ||
+       (manualOnly && known)) {
+      self.lastProbedPasteboardMetadata = metadata
       return
     }
-    self.lastProbedChangeCount = changeCount
-    guard probe.1 || probe.2 else { return }
+    self.lastProbedPasteboardMetadata = metadata
+    guard metadata.hasStrings || metadata.hasImages else { return }
     self.sendEvent("onClipboardChanged", [
       "changeCount": changeCount,
-      "hasStrings": probe.1,
-      "hasImages": probe.2,
+      "hasStrings": metadata.hasStrings,
+      "hasImages": metadata.hasImages,
       "manualOnly": manualOnly,
     ])
   }
@@ -524,15 +524,179 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func reportApplyFailure(_ eng: MobileEngine, token: String, errorCode: String, outcome: String = "failed") {
-    let payload: [String: Any] = [
-      "token": token,
-      "outcome": outcome,
-      "error_code": errorCode,
-    ]
-    if let data = try? JSONSerialization.data(withJSONObject: payload),
-       let json = String(data: data, encoding: .utf8) {
-      try? eng.reportApplyResult(json)
+  private func applyClipboardContent(_ eng: MobileEngine, token: String, content: IOSClipboard.Content, expectedVersion: IOSClipboard.Version, automatic: Bool = false, catchup: Bool = false) throws -> Bool {
+    let write = DispatchQueue.main.sync { () -> IOSClipboard.WriteResult? in
+      let board = UIPasteboard.general
+      guard IOSClipboard.version(of: board) == expectedVersion,
+            self.mayWriteReceivedClipboard(board, version: expectedVersion, automatic: automatic, catchup: catchup) else {
+        return nil
+      }
+      return IOSClipboard.write(content, to: board, expected: expectedVersion)
+    }
+    guard let write else {
+      IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+      self.probePasteboardIfNeededLocked()
+      return false
+    }
+    return try self.completeClipboardApply(eng, token: token, result: write)
+  }
+
+  private func copyLocalClipboardText(_ text: String, expires: Date? = nil) throws {
+    let eng = try self.requireEngine()
+    if let expires, expires <= Date() {
+      throw UnicModuleException("[unic:expired] {\"code\":\"expired\",\"message\":\"pairing ticket expired\"}")
+    }
+    let result = DispatchQueue.main.sync {
+      IOSClipboard.write(.text(text), to: UIPasteboard.general, expires: expires)
+    }
+    self.recordLocalClipboardWrite(eng, result: result)
+    guard case .applied = result else {
+      throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard write could not be confirmed\"}")
+    }
+  }
+
+  private func applyReceivedToClipboard(_ receiptID: String, automatic: Bool?) throws -> String {
+    do {
+      let eng = try self.requireEngine()
+      let recvJSON = try callGoString { eng.listReceived($0) }
+      guard let recvData = recvJSON.data(using: .utf8),
+            let list = try? JSONSerialization.jsonObject(with: recvData) as? [[String: Any]],
+            let entry = list.first(where: { ($0["receipt_id"] as? String) == receiptID }),
+            let content = entry["content"] as? [String: Any],
+            let parts = content["parts"] as? [[String: Any]] else {
+        throw UnicModuleException("[unic:not_found] {\"code\":\"not_found\",\"message\":\"received item not found\"}")
+      }
+      let automatic = automatic ?? false
+      if automatic && (self.isShareSessionActiveLocked() || self.shareReceipts.contains(receiptID)) {
+        return #"{"applied":false}"#
+      }
+      guard let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) }) else {
+        if automatic { return #"{"applied":false}"# }
+        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
+      }
+      try self.clipboardObservation.begin(eng)
+      let beginPayload: [String: Any] = [
+        "receipt_id": receiptID,
+        "expected_epoch": self.clipboardObservation.epoch,
+        "expected_sequence": String(self.clipboardObservation.sequence),
+        "automatic": automatic,
+      ]
+      let beginData = try JSONSerialization.data(withJSONObject: beginPayload)
+      let ticketJSON = try callGoString { eng.beginApply(String(decoding: beginData, as: UTF8.self), error: $0) }
+      guard let ticket = try JSONSerialization.jsonObject(with: Data(ticketJSON.utf8)) as? [String: Any],
+            let token = ticket["token"] as? String,
+            let leaseID = ticket["lease_id"] as? String else {
+        throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid apply ticket\"}")
+      }
+
+      var reported = false
+      defer {
+        if !reported {
+          IOSClipboardObservation.endApply(eng, token: token, errorCode: "internal", outcome: "failed")
+        }
+        try? eng.releaseContent(leaseID)
+      }
+
+      let payload: IOSClipboard.Content?
+      if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }),
+         let partID = image["id"] as? String {
+        let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
+        let dest = cacheDir.appendingPathComponent("apply-recv-\(UUID().uuidString).img")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        var written: Int64 = 0
+        try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
+        payload = try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
+      } else if let text = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html") }),
+                let partID = text["id"] as? String {
+        let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
+        let preview = try JSONSerialization.jsonObject(with: Data(textJSON.utf8)) as? [String: Any]
+        payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      } else {
+        payload = nil
+      }
+
+      guard let payload else {
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
+        reported = true
+        throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"received content cannot be applied to clipboard\"}")
+      }
+
+      let applied = try self.applyClipboardContent(
+        eng, token: token, content: payload, expectedVersion: expectedVersion,
+        automatic: automatic, catchup: entry["delivery_mode"] as? String == "catchup"
+      )
+      reported = true
+      if !automatic && !applied {
+        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
+      }
+      return "{\"applied\":\(applied)}"
+    } catch let err as UnicModuleException {
+      throw err
+    } catch {
+      throw UnicModuleException(formatGoError(error))
+    }
+  }
+
+  private func applyHistoryToClipboard(_ historyID: String) throws -> String {
+    do {
+      let eng = try self.requireEngine()
+      guard let expectedVersion = DispatchQueue.main.sync(execute: { IOSClipboard.version(of: UIPasteboard.general) }) else {
+        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard changed before copy\"}")
+      }
+      try self.clipboardObservation.begin(eng)
+      let ticketJSON = try callGoString {
+        eng.beginApplyHistory(
+          historyID, expectedEpoch: self.clipboardObservation.epoch,
+          expectedSequence: String(self.clipboardObservation.sequence), userRestore: true, error: $0
+        )
+      }
+      guard let ticket = try JSONSerialization.jsonObject(with: Data(ticketJSON.utf8)) as? [String: Any],
+            let token = ticket["token"] as? String,
+            let leaseID = ticket["lease_id"] as? String else {
+        throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid apply ticket\"}")
+      }
+
+      var reported = false
+      defer {
+        if !reported {
+          IOSClipboardObservation.endApply(eng, token: token, errorCode: "internal", outcome: "failed")
+        }
+        try? eng.releaseContent(leaseID)
+      }
+
+      let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
+      let item = try JSONSerialization.jsonObject(with: Data(itemJSON.utf8)) as? [String: Any]
+      let payload: IOSClipboard.Content?
+      if item?["kind"] as? String == "image" {
+        let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
+        let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
+        defer { try? FileManager.default.removeItem(at: dest) }
+        _ = try callGoString {
+          eng.exportHistoryPart(toFile: historyID, mimePrefix: "image/", destPath: dest.path, error: $0)
+        }
+        payload = try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
+      } else {
+        let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
+        let preview = try JSONSerialization.jsonObject(with: Data(previewJSON.utf8)) as? [String: Any]
+        payload = (preview?["text"] as? String).flatMap { $0.isEmpty ? nil : .text($0) }
+      }
+
+      guard let payload else {
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
+        reported = true
+        throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"clipboard content could not be applied\"}")
+      }
+
+      let applied = try self.applyClipboardContent(eng, token: token, content: payload, expectedVersion: expectedVersion)
+      reported = true
+      guard applied else {
+        throw UnicModuleException("[unic:conflict] {\"code\":\"conflict\",\"message\":\"clipboard write could not be confirmed\"}")
+      }
+      return #"{"applied":true}"#
+    } catch let err as UnicModuleException {
+      throw err
+    } catch {
+      throw UnicModuleException(formatGoError(error))
     }
   }
 
@@ -835,8 +999,7 @@ public final class UnicEngineModule: Module {
       self.metricKitSubscriber.attach(engine: eng, queue: self.engineQueue, cacheDir: cacheDir, telemetryEnabled: telemetryEnabled)
       self.lastInitDeviceName = resolvedName
       self.engineShouldResumeOnForeground = true
-      self.observationEpoch = ""
-      self.observationSequence = 0
+      self.clipboardObservation = IOSClipboardObservation()
       self.startNetworkMonitor()
       self.startPasteboardObserver()
       if self.keyboardBridge.drainPendingActions(engine: eng) > 0 {
@@ -1184,8 +1347,7 @@ public final class UnicEngineModule: Module {
         self.bgTaskID = granted
         self.isForeground = false
         self.resourceCollector.notifyLifecycleTransition(appState: "background", engine: self.engine)
-        self.observationEpoch = ""
-        self.observationSequence = 0
+        self.clipboardObservation = IOSClipboardObservation()
         self.stopPasteboardObserver()
         if let eng = self.engine, granted != .invalid, eng.hasActiveSends() {
           self.keyboardSyncWorkItem?.cancel()
@@ -1372,8 +1534,7 @@ public final class UnicEngineModule: Module {
       self.endBackgroundTaskLocked()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
-      self.observationEpoch = ""
-      self.observationSequence = 0
+      self.clipboardObservation = IOSClipboardObservation()
       self.shutdownEngineInternal(keepResumeIntent: false)
     }.runOnQueue(engineQueue)
 
@@ -1746,35 +1907,12 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.listHistoryFolder(id, limit: limit, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("copyPairingTicket") { (text: String, expiresAtMs: Double) in
-      _ = try self.requireEngine()
-      let expires = Date(timeIntervalSince1970: expiresAtMs / 1000)
-      guard expires > Date() else {
-        throw UnicModuleException("[unic:expired] {\"code\":\"expired\",\"message\":\"pairing ticket expired\"}")
-      }
-      let cc = DispatchQueue.main.sync {
-        let clipboard = UIPasteboard.general
-        clipboard.setItems([[UTType.utf8PlainText.identifier: text]], options: [.localOnly: true, .expirationDate: expires])
-        return clipboard.changeCount
-      }
-      self.lastAppliedChangeCount = cc
-      self.lastProbedChangeCount = cc
-      self.keyboardBridge.recordPasteboardState(changeCount: cc, contentSHA256: "", origin: "applied")
+    AsyncFunction("copyPairingTicket") { (text: String, expiresAtMs: Double) throws -> Void in
+      try self.copyLocalClipboardText(text, expires: Date(timeIntervalSince1970: expiresAtMs / 1000))
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("copyPlainText") { (text: String) in
-      _ = try self.requireEngine()
-      let cc = DispatchQueue.main.sync {
-        UIPasteboard.general.string = text
-        return UIPasteboard.general.changeCount
-      }
-      self.lastAppliedChangeCount = cc
-      self.lastProbedChangeCount = cc
-      self.keyboardBridge.recordPasteboardState(
-        changeCount: cc,
-        contentSHA256: KeyboardBridge.sha256Hex(ofText: text),
-        origin: "applied"
-      )
+    AsyncFunction("copyPlainText") { (text: String) throws -> Void in
+      try self.copyLocalClipboardText(text)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("pickAndCommitImage") { (camera: Bool, promise: Promise) in
@@ -2072,227 +2210,11 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("applyReceivedToClipboard") { (receiptID: String, automatic: Bool?) -> String in
-      do {
-        let eng = try self.requireEngine()
-        let recvJSON = try callGoString { eng.listReceived($0) }
-        guard let recvData = recvJSON.data(using: .utf8),
-              let list = try? JSONSerialization.jsonObject(with: recvData) as? [[String: Any]],
-              let entry = list.first(where: { ($0["receipt_id"] as? String) == receiptID }),
-              let content = entry["content"] as? [String: Any],
-              let parts = content["parts"] as? [[String: Any]] else {
-          throw UnicModuleException("[unic:not_found] {\"code\":\"not_found\",\"message\":\"received item not found\"}")
-        }
-        let automatic = automatic ?? false
-        if automatic && (self.isShareSessionActiveLocked() || self.shareReceipts.contains(receiptID)) {
-          return "{\"applied\":false}"
-        }
-        let catchup = entry["delivery_mode"] as? String == "catchup"
-
-        let expectedEpoch = self.observationEpoch
-        let expectedSeq = String(self.observationSequence)
-        let beginPayload: [String: Any] = [
-          "receipt_id": receiptID,
-          "expected_epoch": expectedEpoch,
-          "expected_sequence": expectedSeq,
-          "automatic": automatic,
-        ]
-        let beginData = try JSONSerialization.data(withJSONObject: beginPayload)
-        let beginJSON = String(data: beginData, encoding: .utf8) ?? "{}"
-        let ticketJSON = try callGoString { eng.beginApply(beginJSON, error: $0) }
-        guard let tData = ticketJSON.data(using: .utf8),
-              let ticket = try JSONSerialization.jsonObject(with: tData) as? [String: Any],
-              let token = ticket["token"] as? String,
-              let leaseID = ticket["lease_id"] as? String else {
-          throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid apply ticket\"}")
-        }
-
-        var reported = false
-        defer {
-          if !reported {
-            self.reportApplyFailure(eng, token: token, errorCode: "internal")
-          }
-          try? eng.releaseContent(leaseID)
-        }
-
-        var attemptedChangeCount: Int?
-        var appliedHash = ""
-        var deferred = false
-        func write(_ assign: (UIPasteboard) -> Void) {
-          DispatchQueue.main.sync {
-            let clipboard = UIPasteboard.general
-            guard self.mayWriteReceivedClipboard(clipboard, automatic: automatic, catchup: catchup) else {
-              deferred = true
-              return
-            }
-            assign(clipboard)
-            attemptedChangeCount = clipboard.changeCount
-          }
-        }
-        if let imgPart = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }),
-           let partID = imgPart["id"] as? String {
-          let cacheDir = try self.cacheDirectoryPath()
-          let dest = URL(fileURLWithPath: cacheDir, isDirectory: true).appendingPathComponent("apply-recv-\(UUID().uuidString).img")
-          var written: Int64 = 0
-          try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
-          defer { try? FileManager.default.removeItem(at: dest) }
-          if let imgData = try? Data(contentsOf: dest), let image = UIImage(data: imgData) {
-            appliedHash = KeyboardBridge.sha256Hex(of: imgData)
-            write { $0.image = image }
-          }
-        } else if let txtPart = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html") }),
-                  let partID = txtPart["id"] as? String {
-          let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
-          if let pData = textJSON.data(using: .utf8),
-             let pObj = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
-             let text = pObj["text"] as? String,
-             !text.isEmpty {
-            appliedHash = KeyboardBridge.sha256Hex(ofText: text)
-            write { $0.string = text }
-          }
-        }
-
-        if deferred {
-          self.reportApplyFailure(eng, token: token, errorCode: "conflict", outcome: "deferred")
-          reported = true
-          self.probePasteboardIfNeededLocked()
-          return "{\"applied\":false}"
-        }
-        guard let afterChangeCount = attemptedChangeCount else {
-          self.reportApplyFailure(eng, token: token, errorCode: "unsupported")
-          reported = true
-          throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"received content cannot be applied to clipboard\"}")
-        }
-
-        self.lastAppliedChangeCount = afterChangeCount
-        self.lastProbedChangeCount = afterChangeCount
-        self.keyboardBridge.recordPasteboardState(changeCount: afterChangeCount, contentSHA256: appliedHash, origin: "applied")
-
-        let reportPayload: [String: Any]
-        if expectedEpoch.isEmpty {
-          reportPayload = [
-            "token": token,
-            "outcome": "applied",
-            "epoch": "",
-            "sequence": "0",
-          ]
-        } else {
-          let nextSeq = self.observationSequence + 1
-          reportPayload = [
-            "token": token,
-            "outcome": "applied",
-            "baseline_lease_id": leaseID,
-            "epoch": expectedEpoch,
-            "sequence": String(nextSeq),
-          ]
-          self.observationSequence = nextSeq
-        }
-        let reportData = try JSONSerialization.data(withJSONObject: reportPayload)
-        try eng.reportApplyResult(String(data: reportData, encoding: .utf8) ?? "{}")
-        reported = true
-        return "{\"applied\":true}"
-      } catch let err as UnicModuleException {
-        throw err
-      } catch {
-        throw UnicModuleException(formatGoError(error))
-      }
+      try self.applyReceivedToClipboard(receiptID, automatic: automatic)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("applyHistoryToClipboard") { (historyID: String) -> String in
-      do {
-        let eng = try self.requireEngine()
-        let expectedEpoch = self.observationEpoch
-        let expectedSeq = String(self.observationSequence)
-        let ticketJSON = try callGoString {
-          eng.beginApplyHistory(historyID, expectedEpoch: expectedEpoch, expectedSequence: expectedSeq, userRestore: true, error: $0)
-        }
-        guard let tData = ticketJSON.data(using: .utf8),
-              let ticket = try JSONSerialization.jsonObject(with: tData) as? [String: Any],
-              let token = ticket["token"] as? String,
-              let leaseID = ticket["lease_id"] as? String else {
-          throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid apply ticket\"}")
-        }
-
-        var reported = false
-        defer {
-          if !reported {
-            self.reportApplyFailure(eng, token: token, errorCode: "internal")
-          }
-          try? eng.releaseContent(leaseID)
-        }
-
-        let itemJSON = try callGoString { eng.getHistoryItem(historyID, error: $0) }
-        var applied = false
-        var appliedHash = ""
-        if let itemData = itemJSON.data(using: .utf8),
-           let itemObj = try? JSONSerialization.jsonObject(with: itemData) as? [String: Any],
-           let kind = itemObj["kind"] as? String,
-           kind == "image" {
-          let cacheDir = try self.cacheDirectoryPath()
-          let dest = URL(fileURLWithPath: cacheDir, isDirectory: true).appendingPathComponent("apply-\(UUID().uuidString).img")
-          _ = try callGoString {
-            eng.exportHistoryPart(toFile: historyID, mimePrefix: "image/", destPath: dest.path, error: $0)
-          }
-          defer { try? FileManager.default.removeItem(at: dest) }
-          if let imgData = try? Data(contentsOf: dest), let image = UIImage(data: imgData) {
-            DispatchQueue.main.sync {
-              UIPasteboard.general.image = image
-            }
-            appliedHash = KeyboardBridge.sha256Hex(of: imgData)
-            applied = true
-          }
-        } else {
-          let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
-          if let pData = previewJSON.data(using: .utf8),
-             let pObj = try? JSONSerialization.jsonObject(with: pData) as? [String: Any],
-             let text = pObj["text"] as? String,
-             !text.isEmpty {
-            DispatchQueue.main.sync {
-              UIPasteboard.general.string = text
-            }
-            appliedHash = KeyboardBridge.sha256Hex(ofText: text)
-            applied = true
-          }
-        }
-
-        let afterChangeCount: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
-        if !applied {
-          self.reportApplyFailure(eng, token: token, errorCode: "unsupported")
-          reported = true
-          throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"clipboard content could not be applied\"}")
-        }
-
-        self.lastAppliedChangeCount = afterChangeCount
-        self.lastProbedChangeCount = afterChangeCount
-        self.keyboardBridge.recordPasteboardState(changeCount: afterChangeCount, contentSHA256: appliedHash, origin: "applied")
-
-        let reportPayload: [String: Any]
-        if expectedEpoch.isEmpty {
-          reportPayload = [
-            "token": token,
-            "outcome": "applied",
-            "epoch": "",
-            "sequence": "0",
-          ]
-        } else {
-          let nextSeq = self.observationSequence + 1
-          reportPayload = [
-            "token": token,
-            "outcome": "applied",
-            "baseline_lease_id": leaseID,
-            "epoch": expectedEpoch,
-            "sequence": String(nextSeq),
-          ]
-          self.observationSequence = nextSeq
-        }
-        let reportData = try JSONSerialization.data(withJSONObject: reportPayload)
-        try eng.reportApplyResult(String(data: reportData, encoding: .utf8) ?? "{}")
-        reported = true
-        return "{\"applied\":true}"
-      } catch let err as UnicModuleException {
-        throw err
-      } catch {
-        throw UnicModuleException(formatGoError(error))
-      }
+      try self.applyHistoryToClipboard(historyID)
     }.runOnQueue(engineQueue)
 
     AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?) -> String in

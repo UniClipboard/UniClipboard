@@ -17,7 +17,11 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 )
 
-const maxRepresentation = 64 << 20
+const (
+	maxRepresentation = 64 << 20
+	// NSPasteboardContentsCurrentHostOnly, from AppKit's NSPasteboard.h.
+	currentHostOnly = 1 << 0
+)
 
 // Board accesses the system pasteboard without starting a graphical application.
 type Board struct{ name string }
@@ -44,6 +48,17 @@ func New() (*Board, error) {
 
 func changeCount(board objc.ID) uint64 {
 	return uint64(objc.Send[int64](board, objc.RegisterName("changeCount")))
+}
+
+// HasCopyID reports that Read binds the snapshot to a native generation.
+func (*Board) HasCopyID() bool { return true }
+
+func (b *Board) ClipboardGeneration() (generation string) {
+	_ = b.use(func(board objc.ID) error {
+		generation = strconv.FormatUint(changeCount(board), 10)
+		return nil
+	})
+	return generation
 }
 
 func (b *Board) use(work func(objc.ID) error) error {
@@ -288,39 +303,73 @@ func (b *Board) ReadFileImage(copyID string) (png []byte) {
 }
 
 func (b *Board) Write(snapshot clip.Snapshot) error {
-	return b.use(func(board objc.ID) error {
-		items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
-		if len(snapshot.Files) > 0 {
-			for _, file := range snapshot.Files {
-				item := send(objc.ID(objc.GetClass("NSURL")), "fileURLWithPath:", nsString(file.Path))
-				send(items, "addObject:", item)
-			}
-		} else if len(snapshot.Parts) > 0 {
-			item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
-			defer send(item, "release")
-			for _, part := range snapshot.Parts {
-				var typ string
-				for _, format := range contentTypes {
-					if format.format == part.Format {
-						typ = format.types[0]
-						break
-					}
-				}
-				if typ == "" || len(part.Data) > maxRepresentation {
-					return errors.New("unsupported pasteboard representation")
-				}
-				data := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(part.Data)), uint64(len(part.Data)))
-				runtime.KeepAlive(part.Data)
-				if !objc.Send[bool](item, objc.RegisterName("setData:forType:"), data, nsString(typ)) {
-					return errors.New("could not prepare pasteboard representation")
-				}
-			}
+	_, err := b.WriteWithCopyID(snapshot, "")
+	return err
+}
+
+func preparePasteboardItems(snapshot clip.Snapshot) (objc.ID, error) {
+	items := send(objc.ID(objc.GetClass("NSMutableArray")), "array")
+	if len(snapshot.Files) > 0 {
+		for _, file := range snapshot.Files {
+			item := send(objc.ID(objc.GetClass("NSURL")), "fileURLWithPath:", nsString(file.Path))
 			send(items, "addObject:", item)
 		}
-		send(board, "clearContents")
+		return items, nil
+	}
+	if len(snapshot.Parts) == 0 {
+		return items, nil
+	}
+	item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+	defer send(item, "release")
+	for _, part := range snapshot.Parts {
+		var typ string
+		for _, format := range contentTypes {
+			if format.format == part.Format {
+				typ = format.types[0]
+				break
+			}
+		}
+		if typ == "" || len(part.Data) > maxRepresentation {
+			return 0, errors.New("unsupported pasteboard representation")
+		}
+		data := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(part.Data)), uint64(len(part.Data)))
+		runtime.KeepAlive(part.Data)
+		if !objc.Send[bool](item, objc.RegisterName("setData:forType:"), data, nsString(typ)) {
+			return 0, errors.New("could not prepare pasteboard representation")
+		}
+	}
+	send(items, "addObject:", item)
+	return items, nil
+}
+
+// WriteWithCopyID returns the generation assigned by AppKit when the write
+// starts. A nonempty ID with an error means the pasteboard may have changed.
+func (b *Board) WriteWithCopyID(snapshot clip.Snapshot, expected string) (copyID string, err error) {
+	err = b.use(func(board objc.ID) error {
+		prepare := objc.RegisterName("prepareForNewContentsWithOptions:")
+		if !objc.Send[bool](board, objc.RegisterName("respondsToSelector:"), prepare) {
+			return errors.New("local-only pasteboard writing is unavailable")
+		}
+		items, err := preparePasteboardItems(snapshot)
+		if err != nil {
+			return err
+		}
+		before := changeCount(board)
+		if expected != "" && strconv.FormatUint(before, 10) != expected {
+			return errors.New("clipboard changed before write")
+		}
+		generation := uint64(objc.Send[int64](board, prepare, uint64(currentHostOnly)))
+		copyID = strconv.FormatUint(generation, 10)
+		if generation == before || changeCount(board) != generation {
+			return errors.New("clipboard changed before writing prepared contents")
+		}
 		if !snapshot.Empty() && !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
 			return errors.New("could not write pasteboard")
 		}
+		if changeCount(board) != generation {
+			return errors.New("clipboard changed during write")
+		}
 		return nil
 	})
+	return copyID, err
 }

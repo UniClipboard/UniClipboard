@@ -53,9 +53,9 @@ If the workspace reports a collection gap or a trace is incomplete, treat any mi
 
 ## Check which path carried a received item
 
-Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. **Transfer path** shows whether P2P, relay, or both carried the payload. A P2P session can use DERP. The card also shows live or catch-up delivery, bytes per path, and chunk counts and cumulative receive time when available.
+Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The transfer breakdown panel displays a **P2P only**, **Relay only**, or **P2P + relay** badge with a **Live delivery** or **Catch-up delivery** tag (a P2P session can still traverse DERP), alongside a chunk attribution and byte-share bar and side-by-side **Received over P2P** and **Received over relay** cards (chunks, bytes, and **Cumulative time**).
 
-The receive stage time covers the stage as a whole. The per-path times measure work on each path and can overlap. Older traces without path evidence show **Not recorded**.
+When the same chunk arrives via both paths, only the first verified path written to assembly is credited. Plain non-chunked streams show **Chunk count not applicable**, and older traces without path evidence show **Not recorded**. **Receive stage time** in the header covers the stage as a whole and is separate from each path's **Cumulative time**. The allowlisted `receive_transfer` metadata is also available in **Allowed JSON fields** and JSONL exports.
 
 ## Review recorded security blocks
 

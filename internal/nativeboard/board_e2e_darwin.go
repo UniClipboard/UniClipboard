@@ -32,6 +32,24 @@ func (b *Board) ReleaseForE2E() error {
 	})
 }
 
+// WriteConcealedTextForE2E uses the macOS password-copy format on a named pasteboard.
+func (b *Board) WriteConcealedTextForE2E(text string) error {
+	if b.name == "" {
+		return errors.New("refusing to write to the system pasteboard")
+	}
+	return b.use(func(board objc.ID) error {
+		items := send(objc.ID(objc.GetClass("NSArray")), "arrayWithObject:", nsString(text))
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+			return errors.New("could not write concealed text")
+		}
+		if !objc.Send[bool](board, objc.RegisterName("setString:forType:"), nsString(""), nsString("org.nspasteboard.ConcealedType")) {
+			return errors.New("could not write the concealment marker")
+		}
+		return nil
+	})
+}
+
 // WriteFileReferencesForE2E writes Finder-style file reference URLs to a private test pasteboard.
 func (b *Board) WriteFileReferencesForE2E(paths ...string) error {
 	if b.name == "" {

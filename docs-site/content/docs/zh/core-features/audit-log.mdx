@@ -61,9 +61,9 @@ description: 在桌面端查看已记录的剪贴板活动、送达回执和安�
 
 在左侧选择 **策略 / 安全拦截**，查看已记录的拦截事件。
 
-![桌面端审计日志中的策略与安全拦截详情：展示 1Password 复制内容在读取正文前即被宿主阻断](/images/docs/core-features/audit-log-security-block.png)
+![桌面端审计日志中的策略与安全拦截详情，展示一次被拦截的 1Password 复制](/images/docs/core-features/audit-log-security-block.png)
 
-- **捕获前阻断**：此记录表示宿主在读取剪贴板正文前记录了一次阻断。
+- **捕获前阻断**表示宿主已阻止这次复制进入采集流程。如果读取剪贴板前已有 macOS 保密标记，UniClipboard 会跳过正文读取。
 - **处理阶段策略拦截**：启用敏感内容守卫后，如果文本命中已启用的规则，守卫会阻止同步并在时间线中记录原因码。所选守卫模式决定是否保留历史条目。
 
 <Callout type="info">

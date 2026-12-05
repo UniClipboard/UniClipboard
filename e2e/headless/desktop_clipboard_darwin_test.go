@@ -23,6 +23,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
+	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 )
 
@@ -96,15 +97,30 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 				t.Helper()
 				need(t, board.Write(clip.Snapshot{Parts: []clip.Part{{Format: clip.Text, Data: []byte(text)}}}))
 			}
-			write("baseline")
-			need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n"), 0600))
+			if tc.name == "desktop" {
+				need(t, board.WriteConcealedTextForE2E("E2E concealed startup sample"))
+			} else {
+				write("baseline")
+			}
+			const config = `[sync]
+enabled = true
+automatic = true
+[telemetry]
+enabled = false
+[plugins.instances."builtin.security"]
+enabled = true
+[plugins.instances."builtin.security".security]
+mode = "block"
+`
+			need(t, os.WriteFile(filepath.Join(dir, "config.toml"), []byte(config), 0o600))
 			socket := filepath.Join(dir, "u.sock")
 			var args []string
 			if tc.arg != "" {
 				args = append(args, tc.arg)
 			}
 			daemon := exec.CommandContext(ctx, binary, args...)
-			daemon.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket, "UNIC_E2E_NAMED_PASTEBOARD="+name)
+			daemon.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket,
+				"UNIC_E2E_NAMED_PASTEBOARD="+name, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
 			stdin, err := daemon.StdinPipe()
 			need(t, err)
 			log, err := os.OpenFile(filepath.Join(artifacts, tc.name+".log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
@@ -139,6 +155,13 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 				checks = append(checks, "temporary: cannot enable the adapter")
 				return
 			}
+			cfg, err := client.Config(ctx)
+			need(t, err)
+			security := cfg.Config.Plugins.Instances[builtinsecurity.ID].Security
+			if security == nil || security.EffectiveMode() != builtinsecurity.ModeBlock ||
+				!cfg.Config.PluginEnabled(builtinsecurity.ID) || !cfg.Config.Sync.Enabled || !cfg.Config.Sync.Automatic {
+				t.Fatal("expected active block mode and automatic sync")
+			}
 			need(t, client.EnableDesktopClipboard(ctx))
 			need(t, client.EnableDesktopClipboard(ctx))
 			var adapterSession string
@@ -151,6 +174,14 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 			need(t, err)
 			if len(page.Items) != 0 {
 				t.Fatal("startup baseline entered history")
+			}
+			if tc.name == "desktop" {
+				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				need(t, err)
+				if len(audit.Traces) != 0 {
+					t.Fatal("concealed startup baseline recorded a new copy")
+				}
+				checks = append(checks, tc.name+": concealed startup baseline reaches readiness without capture")
 			}
 			checks = append(checks, tc.name+": idempotent enable and exclusive baseline")
 			var pngBytes bytes.Buffer
@@ -214,6 +245,60 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 				return err == nil && len(page.Items) == 4
 			})
 			checks = append(checks, tc.name+": stale receipt rejected and capture continues without echo")
+
+			const text = "E2E concealed sample"
+			need(t, board.WriteConcealedTextForE2E(text))
+			until(t, "concealed copy blocked before capture", func() bool {
+				page, err := client.ListHistory(ctx, "", "")
+				need(t, err)
+				if len(page.Items) != 4 {
+					t.Fatalf("concealed copy entered history with block mode enabled: %d rows, want 4", len(page.Items))
+				}
+				audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+				need(t, err)
+				return len(audit.Traces) == 1 &&
+					audit.Traces[0].PrimaryReason == "concealed_type" &&
+					audit.Traces[0].AttemptCount == 0 &&
+					audit.Traces[0].Stages.Processing == "skipped" &&
+					audit.Traces[0].Stages.Commit == "skipped" &&
+					audit.Traces[0].Stages.Sync == "skipped"
+			})
+			view, err := client.Clipboard(ctx)
+			need(t, err)
+			if view.Text != text {
+				t.Fatal("concealed copy did not remain available for local paste")
+			}
+			checks = append(checks, tc.name+": concealed copy skips processing, history, and sync and remains readable")
+
+			write(text)
+			until(t, "unmarked copy after concealed copy", func() bool {
+				page, err = client.ListHistory(ctx, "", "")
+				return err == nil && len(page.Items) == 5
+			})
+			audit, err := client.ListAuditTraces(ctx, engine.AuditListQuery{Origin: "host_block"})
+			need(t, err)
+			if len(audit.Traces) != 1 {
+				t.Fatalf("expected one trace for the concealed copy, got %d", len(audit.Traces))
+			}
+			checks = append(checks, tc.name+": ordinary capture resumes and the blocked generation has one trace")
+
+			need(t, board.WriteConcealedTextForE2E(text))
+			out, err = client.ApplyDesktopClipboard(ctx, first, false)
+			need(t, err)
+			if out.Failure != "" || out.Mark == "" {
+				t.Fatal("concealed clipboard prevented explicit history application")
+			}
+			got, err = board.Read()
+			need(t, err)
+			if got.Hash() != content.Hash() {
+				t.Fatal("explicit history application returned unexpected content")
+			}
+			page, err = client.ListHistory(ctx, "", "")
+			need(t, err)
+			if len(page.Items) != 5 {
+				t.Fatal("applying history over a concealed copy changed history")
+			}
+			checks = append(checks, tc.name+": explicit history application replaces a concealed copy without adding history")
 		})
 	}
 }

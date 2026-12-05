@@ -32,6 +32,10 @@ type TrackedBoard struct {
 
 func NewTrackedBoard(b Board) *TrackedBoard          { return &TrackedBoard{board: b} }
 func (b *TrackedBoard) Read() (clip.Snapshot, error) { return b.board.Read() }
+func (b *TrackedBoard) ReadForCapture() (clip.Snapshot, string, error) {
+	return readForCapture(b.board)
+}
+
 func (b *TrackedBoard) ClipboardGeneration() string {
 	if source, ok := b.board.(interface{ ClipboardGeneration() string }); ok {
 		return source.ClipboardGeneration()
@@ -115,8 +119,8 @@ func (b *TrackedBoard) Matches(mark string) bool {
 		}
 		return b.ClipboardGeneration() == b.generation
 	}
-	s, err := b.Read()
-	return err == nil && clipboardMark(s) == b.fingerprint
+	s, marker, err := b.ReadForCapture()
+	return err == nil && marker == "" && clipboardMark(s) == b.fingerprint
 }
 
 // Clipboard ownership also includes file paths. clip.Hash intentionally excludes

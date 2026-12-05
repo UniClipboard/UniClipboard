@@ -21,6 +21,7 @@ type cachedAuditDetail struct {
 
 type auditWorkspaceState struct {
 	management             auditManagementState
+	perf                   auditPerfState
 	tabNav                 desktopkit.NavState
 	nav                    desktopkit.NavState
 	search                 string
@@ -101,10 +102,13 @@ func (d *viewState) auditTabValue() string {
 }
 
 func (d *viewState) auditNavValue() string {
-	if d.auditTabValue() == "system" {
+	switch d.auditTabValue() {
+	case "system":
 		return "system"
+	case "perf":
+		return "perf"
 	}
-	if d.audit.nav.Value == "" || d.audit.nav.Value == "system" {
+	if d.audit.nav.Value == "" || d.audit.nav.Value == "system" || d.audit.nav.Value == "perf" {
 		d.audit.nav.Value = "all"
 	}
 	return d.audit.nav.Value
@@ -307,13 +311,17 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 }
 
 func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
+	tab := d.auditTabValue()
 	if d.live != nil {
-		d.live.loadAudit(d, false, "")
-		if !d.audit.detailFailed {
-			d.live.loadAuditDetail(d, d.audit.selectedID, false)
+		if tab == "perf" {
+			d.live.loadAuditPerf(d, false)
+		} else {
+			d.live.loadAudit(d, false, "")
+			if !d.audit.detailFailed {
+				d.live.loadAuditDetail(d, d.audit.selectedID, false)
+			}
 		}
 	}
-	tab := d.auditTabValue()
 	d.auditNavValue()
 	pal := newAuditPalette(k)
 
@@ -326,6 +334,50 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 	compactTB := winW > 0 && winW < 1020
 	if !narrowTB {
 		d.audit.narrowSearchOpen = false
+	}
+
+	const controlH float32 = 30
+	const controlR float32 = 8
+
+	if tab == "perf" {
+		sampleSec := d.audit.perf.data.SampleIntervalMs / 1000
+		if sampleSec <= 0 {
+			sampleSec = 5
+		}
+		subtitle := fmt.Sprintf(d.tr("%d 个进程与插件 · 采样间隔 %ds"), len(d.audit.perf.data.Plugins), sampleSec)
+		if compactTB {
+			subtitle = ""
+		}
+		return workspaceView{
+			props: desktopkit.SplitViewProps{
+				Title:          d.tr("性能统计"),
+				Subtitle:       subtitle,
+				ToolbarLabel:   d.tr("审计日志"),
+				ToolbarLoading: d.auditPerfShowBusy(),
+				Sidebar:        sidebar,
+				Toolbar: func() {
+					d.renderAuditPerfToolbar(c, k, controlH, controlR, narrowTB)
+				},
+			},
+			body: func() {
+				bodyCol := ui.Column(c.Key("audit-body")).Grow(1).MinHeight(0).MinWidth(0).Background(pal.workspaceBg)
+				bodyW := bodyCol.Bounds().W
+				if bodyW <= 0 {
+					switch {
+					case winW >= desktopkit.SidebarOverlayWidth:
+						bodyW = max(winW-270, 320)
+					case winW >= desktopkit.SinglePaneWidth:
+						bodyW = max(winW-56, 320)
+					default:
+						bodyW = winW
+					}
+				}
+				bodyCol.Children(func() {
+					d.renderAuditPerfView(c.Key("audit-perf"), k, pal, bodyW)
+				})
+			},
+			overlay: func() { d.renderAuditManagementDialogs(c.Key("audit-dialogs"), k) },
+		}
 	}
 
 	title := d.tr("复制生命周期追踪")
@@ -341,9 +393,6 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 	if compactTB {
 		subtitle = ""
 	}
-
-	const controlH float32 = 30
-	const controlR float32 = 8
 
 	searchBar := func() {
 		if narrowTB && !d.audit.narrowSearchOpen {
@@ -514,6 +563,7 @@ func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal audi
 			Items: []desktopkit.SidebarNavItem{
 				{ID: "copy", Label: d.tr("复制生命周期"), Icon: desktopkit.IconList},
 				{ID: "system", Label: d.tr("系统与信任"), Icon: desktopkit.IconLock},
+				{ID: "perf", Label: d.tr("性能统计"), Icon: desktopkit.IconQuickPanel},
 			},
 		},
 	}
@@ -546,15 +596,23 @@ func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal audi
 
 	switch {
 	case d.audit.tabNav.Changed():
-		if d.audit.tabNav.Value == "system" {
+		switch d.audit.tabNav.Value {
+		case "system":
 			d.audit.nav.Value = "system"
-		} else if d.audit.nav.Value == "system" || d.audit.nav.Value == "" {
-			d.audit.nav.Value = "all"
+		case "perf":
+			d.audit.nav.Value = "perf"
+			d.refreshAuditPerf()
+		default:
+			if d.audit.nav.Value == "system" || d.audit.nav.Value == "perf" || d.audit.nav.Value == "" {
+				d.audit.nav.Value = "all"
+			}
 		}
 		d.audit.returnTraceID = ""
 		d.audit.detailOpen = false
 		d.selectAuditTrace("")
-		d.refreshAudit(true)
+		if d.audit.tabNav.Value != "perf" {
+			d.refreshAudit(true)
+		}
 	case d.audit.nav.Changed():
 		d.audit.returnTraceID = ""
 		d.audit.detailOpen = false

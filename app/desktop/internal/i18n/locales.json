@@ -13282,5 +13282,341 @@
     "ja": "Finder で表示",
     "pt-BR": "Mostrar no Finder",
     "ru": "Показать в Finder"
+  },
+  "性能统计": {
+    "en": "Performance",
+    "ja": "パフォーマンス",
+    "pt-BR": "Desempenho",
+    "ru": "Производительность"
+  },
+  "插件性能统计": {
+    "en": "Plugin Performance",
+    "ja": "プラグインのパフォーマンス",
+    "pt-BR": "Desempenho de plugins",
+    "ru": "Производительность плагинов"
+  },
+  "%d 个插件 · 采样间隔 %ds": {
+    "en": "%d plugins · %ds interval",
+    "ja": "%d 個のプラグイン · %d秒間隔",
+    "pt-BR": "%d plugins · intervalo de %ds",
+    "ru": "%d плагинов · интервал %d с"
+  },
+  "按运行类型筛选": {
+    "en": "Filter by runtime",
+    "ja": "実行タイプで絞り込み",
+    "pt-BR": "Filtrar por tipo de execução",
+    "ru": "Фильтр по типу запуска"
+  },
+  "全部运行类型": {
+    "en": "All runtimes",
+    "ja": "すべての実行タイプ",
+    "pt-BR": "Todos os tipos",
+    "ru": "Все типы"
+  },
+  "外部独立进程": {
+    "en": "External Process",
+    "ja": "外部プロセス",
+    "pt-BR": "Processo externo",
+    "ru": "Внешний процесс"
+  },
+  "Lua 沙盒": {
+    "en": "Lua Sandbox",
+    "ja": "Lua サンドボックス",
+    "pt-BR": "Sandbox Lua",
+    "ru": "Песочница Lua"
+  },
+  "最近 15 分钟": {
+    "en": "Last 15 minutes",
+    "ja": "過去 15 分",
+    "pt-BR": "Últimos 15 minutos",
+    "ru": "Последние 15 минут"
+  },
+  "最近 1 小时": {
+    "en": "Last 1 hour",
+    "ja": "過去 1 時間",
+    "pt-BR": "Última 1 hora",
+    "ru": "Последний час"
+  },
+  "刷新性能统计": {
+    "en": "Refresh performance metrics",
+    "ja": "パフォーマンス統計を更新",
+    "pt-BR": "Atualizar métricas de desempenho",
+    "ru": "Обновить показатели производительности"
+  },
+  "无法读取插件性能统计数据。请重试。": {
+    "en": "Unable to load plugin performance metrics. Please try again.",
+    "ja": "プラグインのパフォーマンスデータを読み込めません。再試行してください。",
+    "pt-BR": "Não foi possível carregar as métricas de desempenho dos plugins. Tente novamente.",
+    "ru": "Не удалось загрузить статистику производительности плагинов. Повторите попытку."
+  },
+  "暂无插件性能统计数据": {
+    "en": "No plugin performance data yet",
+    "ja": "プラグインのパフォーマンスデータがありません",
+    "pt-BR": "Nenhum dado de desempenho de plugin ainda",
+    "ru": "Нет данных о производительности плагинов"
+  },
+  "启用插件后，系统会自动采样各插件的 CPU 与内存消耗。": {
+    "en": "CPU and memory usage will be sampled automatically once plugins are active.",
+    "ja": "プラグインを有効にすると、CPU とメモリの使用量が自動的にサンプリングされます。",
+    "pt-BR": "O uso de CPU e memória será coletado automaticamente quando houver plugins ativos.",
+    "ru": "Использование CPU и памяти начнёт собираться автоматически после включения плагинов."
+  },
+  "正在采样插件性能数据…": {
+    "en": "Sampling plugin performance…",
+    "ja": "プラグインのパフォーマンスを計測中…",
+    "pt-BR": "Coletando métricas de desempenho…",
+    "ru": "Сбор данных о производительности…"
+  },
+  "插件总 CPU 占用": {
+    "en": "Total Plugin CPU",
+    "ja": "プラグイン合計 CPU",
+    "pt-BR": "CPU total dos plugins",
+    "ru": "Общий CPU плагинов"
+  },
+  "正常": {
+    "en": "Normal",
+    "ja": "正常",
+    "pt-BR": "Normal",
+    "ru": "Норма"
+  },
+  "窗口峰值 %.1f%%": {
+    "en": "Window peak %.1f%%",
+    "ja": "期間ピーク %.1f%%",
+    "pt-BR": "Pico no período %.1f%%",
+    "ru": "Пик за период %.1f%%"
+  },
+  "独立插件总内存": {
+    "en": "External Plugin Memory",
+    "ja": "独立プラグイン合計メモリ",
+    "pt-BR": "Memória de plugins externos",
+    "ru": "Память внешних плагинов"
+  },
+  "窗口峰值 %.1f MB": {
+    "en": "Window peak %.1f MB",
+    "ja": "期間ピーク %.1f MB",
+    "pt-BR": "Pico no período %.1f MB",
+    "ru": "Пик за период %.1f MB"
+  },
+  "CPU 消耗最高": {
+    "en": "Top CPU Plugin",
+    "ja": "CPU 使用率トップ",
+    "pt-BR": "Maior uso de CPU",
+    "ru": "Максимум CPU"
+  },
+  "%.2f%%（占全部 %d%%）": {
+    "en": "%.2f%% (%d%% of total)",
+    "ja": "%.2f%%（全体の %d%%）",
+    "pt-BR": "%.2f%% (%d%% do total)",
+    "ru": "%.2f%% (%d%% от общего)"
+  },
+  "暂无数据": {
+    "en": "No data",
+    "ja": "データなし",
+    "pt-BR": "Sem dados",
+    "ru": "Нет данных"
+  },
+  "内存占用最高": {
+    "en": "Top Memory Plugin",
+    "ja": "メモリ使用量トップ",
+    "pt-BR": "Maior uso de memória",
+    "ru": "Максимум памяти"
+  },
+  "均为共享宿主": {
+    "en": "Shared host only",
+    "ja": "ホスト共有のみ",
+    "pt-BR": "Apenas host compartilhado",
+    "ru": "Только общий хост"
+  },
+  "无独立内存进程": {
+    "en": "No external plugin processes",
+    "ja": "独立メモリプロセスなし",
+    "pt-BR": "Sem processos externos",
+    "ru": "Нет отдельных процессов"
+  },
+  "%.1f MB（峰值 %.1f MB）": {
+    "en": "%.1f MB (peak %.1f MB)",
+    "ja": "%.1f MB（ピーク %.1f MB）",
+    "pt-BR": "%.1f MB (pico %.1f MB)",
+    "ru": "%.1f MB (пик %.1f MB)"
+  },
+  "CPU 占用趋势 (%)": {
+    "en": "CPU Usage Trend (%)",
+    "ja": "CPU 使用率の推移 (%)",
+    "pt-BR": "Tendência de CPU (%)",
+    "ru": "Динамика CPU (%)"
+  },
+  "点击图例聚焦单插件": {
+    "en": "Click legend to focus",
+    "ja": "凡例をクリックして絞り込み",
+    "pt-BR": "Clique na legenda para destacar",
+    "ru": "Нажмите на легенду для фокуса"
+  },
+  "暂无 CPU 采样点": {
+    "en": "No CPU samples yet",
+    "ja": "CPU サンプルがありません",
+    "pt-BR": "Sem amostras de CPU",
+    "ru": "Нет выборок CPU"
+  },
+  "内存占用趋势 (MB)": {
+    "en": "Memory Usage Trend (MB)",
+    "ja": "メモリ使用量の推移 (MB)",
+    "pt-BR": "Tendência de memória (MB)",
+    "ru": "Динамика памяти (MB)"
+  },
+  "仅统计独立进程与 Lua 沙盒": {
+    "en": "External processes & Lua sandboxes",
+    "ja": "独立プロセス・Lua サンドボックスのみ",
+    "pt-BR": "Processos externos e Lua",
+    "ru": "Внешние процессы и Lua"
+  },
+  "当前筛选下均为宿主共享内存的内置插件": {
+    "en": "All matching plugins share host process memory",
+    "ja": "該当するプラグインはすべてホストプロセスとメモリを共有しています",
+    "pt-BR": "Todos os plugins filtrados compartilham a memória do host",
+    "ru": "Все выбранные плагины используют общую память хоста"
+  },
+  "时间 %s": {
+    "en": "Time %s",
+    "ja": "時刻 %s",
+    "pt-BR": "Hora %s",
+    "ru": "Время %s"
+  },
+  "插件资源消耗排行": {
+    "en": "Plugin Resource Ranking",
+    "ja": "プラグイン別リソース消費",
+    "pt-BR": "Ranking de consumo dos plugins",
+    "ru": "Рейтинг потребления плагинов"
+  },
+  "点击列头切换排序": {
+    "en": "Click column header to sort",
+    "ja": "列見出しをクリックして並べ替え",
+    "pt-BR": "Clique no cabeçalho para ordenar",
+    "ru": "Нажмите на столбец для сортировки"
+  },
+  "运行类型": {
+    "en": "Runtime",
+    "ja": "実行タイプ",
+    "pt-BR": "Execução",
+    "ru": "Тип"
+  },
+  "当前 CPU": {
+    "en": "Current CPU",
+    "ja": "現在 CPU",
+    "pt-BR": "CPU atual",
+    "ru": "Текущий CPU"
+  },
+  "峰值 CPU": {
+    "en": "Peak CPU",
+    "ja": "ピーク CPU",
+    "pt-BR": "Pico CPU",
+    "ru": "Пик CPU"
+  },
+  "当前内存": {
+    "en": "Current Memory",
+    "ja": "現在メモリ",
+    "pt-BR": "Memória atual",
+    "ru": "Текущая память"
+  },
+  "峰值内存": {
+    "en": "Peak Memory",
+    "ja": "ピークメモリ",
+    "pt-BR": "Pico memória",
+    "ru": "Пик памяти"
+  },
+  "CPU 走势": {
+    "en": "CPU Trend",
+    "ja": "CPU 推移",
+    "pt-BR": "Tendência",
+    "ru": "Тренд CPU"
+  },
+  "当前筛选条件下没有匹配的插件": {
+    "en": "No plugins match the current filter",
+    "ja": "現在の絞り込み条件に一致するプラグインはありません",
+    "pt-BR": "Nenhum plugin corresponde ao filtro atual",
+    "ru": "Нет плагинов по текущему фильтру"
+  },
+  "共享宿主进程": {
+    "en": "Shared host process",
+    "ja": "ホストプロセス共有",
+    "pt-BR": "Processo host compartilhado",
+    "ru": "Общий процесс хоста"
+  },
+  "独立进程": {
+    "en": "Process",
+    "ja": "独立プロセス",
+    "pt-BR": "Processo",
+    "ru": "Процесс"
+  },
+  "聚焦 %s": {
+    "en": "Focus %s",
+    "ja": "%s にフォーカス",
+    "pt-BR": "Destacar %s",
+    "ru": "Фокус на %s"
+  },
+  "%d 个进程与插件 · 采样间隔 %ds": {
+    "en": "%d processes & plugins · %ds interval",
+    "ja": "%d 個のプロセス・プラグイン · %d秒間隔",
+    "pt-BR": "%d processos e plugins · intervalo de %ds",
+    "ru": "%d процессов и плагинов · интервал %d с"
+  },
+  "核心进程": {
+    "en": "Core",
+    "ja": "コアプロセス",
+    "pt-BR": "Núcleo",
+    "ru": "Ядро"
+  },
+  "unicd 后台服务": {
+    "en": "unicd Service",
+    "ja": "unicd バックグラウンドサービス",
+    "pt-BR": "Serviço unicd",
+    "ru": "Служба unicd"
+  },
+  "GUI 主窗口": {
+    "en": "GUI Window",
+    "ja": "GUI メインウィンドウ",
+    "pt-BR": "Janela GUI",
+    "ru": "Окно GUI"
+  },
+  "Helper 托盘助手": {
+    "en": "Helper Tray",
+    "ja": "Helper トレイアシスタント",
+    "pt-BR": "Auxiliar da bandeja",
+    "ru": "Помощник в трее"
+  },
+  "Quick Panel 快捷面板": {
+    "en": "Quick Panel",
+    "ja": "Quick Panel クイックパネル",
+    "pt-BR": "Painel Rápido",
+    "ru": "Быстрая панель"
+  },
+  "总 CPU 占用": {
+    "en": "Total CPU Usage",
+    "ja": "合計 CPU 使用率",
+    "pt-BR": "Uso total de CPU",
+    "ru": "Общая нагрузка CPU"
+  },
+  "总内存占用": {
+    "en": "Total Memory",
+    "ja": "合計メモリ使用量",
+    "pt-BR": "Memória total",
+    "ru": "Общая память"
+  },
+  "核心进程与独立插件 RSS": {
+    "en": "Core processes & external plugins RSS",
+    "ja": "コアプロセスと独立プラグインの RSS",
+    "pt-BR": "RSS de processos centrais e plugins externos",
+    "ru": "RSS основных процессов и внешних плагинов"
+  },
+  "进程与插件资源消耗排行": {
+    "en": "Process & Plugin Resource Ranking",
+    "ja": "プロセス・プラグイン別リソース消費",
+    "pt-BR": "Ranking de recursos de processos e plugins",
+    "ru": "Рейтинг потребления процессов и плагинов"
+  },
+  "进程 / 插件": {
+    "en": "Process / Plugin",
+    "ja": "プロセス / プラグイン",
+    "pt-BR": "Processo / Plugin",
+    "ru": "Процесс / Плагин"
   }
 }

@@ -298,6 +298,17 @@ func (p *Proxy) onEvent(ctx context.Context, ev plugin.Event) error {
 
 func (p *Proxy) Spec() plugin.Spec { return p.spec.Expected }
 
+// ProcessPID returns the current child process ID when the plugin process is
+// running, or 0 otherwise.
+func (p *Proxy) ProcessPID() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.state != stRunning || p.sess == nil || p.sess.cmd == nil || p.sess.cmd.Process == nil {
+		return 0
+	}
+	return p.sess.cmd.Process.Pid
+}
+
 // ReplacementSource returns the immutable launch description and current
 // configuration. Engine uses these to restart the previous executable if a
 // live update fails. The description and configuration are read-only.

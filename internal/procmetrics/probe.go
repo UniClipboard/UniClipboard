@@ -51,6 +51,26 @@ type Delta struct {
 	ContextSwitchesStatus ProbeStatus
 }
 
+// CPUUtilization returns the fraction of one CPU core consumed over the window
+// (e.g. 0.05 == 5%), returning false when the window is invalid, sleep-jumped,
+// or CPU counters are unavailable.
+func (d Delta) CPUUtilization() (float64, bool) {
+	if !d.HasWindow || d.SleepJumped || d.CPUStatus != StatusOK || d.WindowSeconds <= 0.05 {
+		return 0, false
+	}
+	return d.CPUSeconds / d.WindowSeconds, true
+}
+
+// CPUPercent returns CPU utilization as a percentage (0..100*cores), using the
+// same validity and sleep-jump rules as CPUUtilization.
+func (d Delta) CPUPercent() (float64, bool) {
+	u, ok := d.CPUUtilization()
+	if !ok {
+		return 0, false
+	}
+	return u * 100.0, true
+}
+
 // Sampler computes monotonic resource deltas while guarding against sleep jumps,
 // counter regressions, and disabled-period replay.
 type Sampler struct {
@@ -71,6 +91,26 @@ func NewSamplerWithProbe(fn func() Snapshot) *Sampler {
 		fn = readPlatformSnapshot
 	}
 	return &Sampler{probeFn: fn}
+}
+
+// NewPIDSampler constructs a Sampler targeting the given OS process ID.
+func NewPIDSampler(pid int) *Sampler {
+	return NewSamplerWithProbe(func() Snapshot {
+		return ReadPIDSnapshot(pid)
+	})
+}
+
+// ReadPIDSnapshot reads a point-in-time CPU and memory snapshot for the given
+// OS process ID. Callers should pass a valid positive PID.
+func ReadPIDSnapshot(pid int) Snapshot {
+	if pid <= 0 {
+		return Snapshot{
+			Monotonic:    time.Now(),
+			CPUStatus:    StatusError,
+			MemoryStatus: StatusError,
+		}
+	}
+	return readPlatformPIDSnapshot(pid)
 }
 
 // Reset discards the stored baseline so disabled-period activity is never replayed.
@@ -94,7 +134,12 @@ func (s *Sampler) Prime() {
 // If expectedInterval > 0 and boot time jumped beyond max(3*expectedInterval, mono+10s),
 // SleepJumped is set so callers skip utilization attribution across deep sleep.
 func (s *Sampler) Sample(expectedInterval time.Duration) Delta {
-	snap := s.probeFn()
+	return s.SampleSnapshot(s.probeFn(), expectedInterval)
+}
+
+// SampleSnapshot advances the sampler with a caller-supplied Snapshot using the
+// same monotonic window, sleep-jump, and counter-regression rules as Sample.
+func (s *Sampler) SampleSnapshot(snap Snapshot, expectedInterval time.Duration) Delta {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

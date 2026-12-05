@@ -55,7 +55,9 @@ paths:
   - engine/audit.go
   - engine/audit_evidence.go
   - engine/audit_management.go
+  - engine/plugin_perf.go
   - internal/audit/
+  - internal/procmetrics/
   - plugin/plugin.go
   - internal/store/history.go
   - internal/store/annotations.go
@@ -353,3 +355,11 @@ writes the receipt in one durable catalogue transaction. Pruning and startup
 remove unregistered audit segment files. Queued and late results keep the
 generation of their operation. Export releases each bounded read before
 writing the batch to the client. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+
+Engine also keeps process and plugin performance samples in memory. A tracker
+starts with Engine, samples at five-second intervals, and stops on close.
+`internal/procmetrics` reads operating-system process counters. Processor,
+Action, and Enricher callbacks add per-plugin invocation counts and elapsed
+time. Query responses aggregate recent samples to at most 24 chart points.
+The performance tracker has its own history and lifecycle. See the
+[Engine audit contract](../contracts/engine-contract.md#local-audit).

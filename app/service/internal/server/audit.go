@@ -75,6 +75,51 @@ func auditRoutes(mux *http.ServeMux, b api.Backend) {
 	if management, ok := b.(api.AuditManagementBackend); ok {
 		auditManagementRoutes(mux, management)
 	}
+	if perf, ok := b.(api.AuditPerfBackend); ok {
+		auditPerfRoutes(mux, perf)
+	}
+}
+
+func auditPerfRoutes(mux *http.ServeMux, perf api.AuditPerfBackend) {
+	mux.Handle("GET /v1/audit/perf", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		qs := r.URL.Query()
+		q := engine.AuditPluginPerfQuery{
+			Window:  strings.TrimSpace(qs.Get("window")),
+			Runtime: strings.TrimSpace(qs.Get("runtime")),
+		}
+		res, err := perf.GetAuditPluginPerf(r.Context(), q)
+		if err != nil {
+			fail(w, 500, err)
+			return
+		}
+		if res.Plugins == nil {
+			res.Plugins = []engine.AuditPluginPerfSeries{}
+		}
+		if res.TimestampsMs == nil {
+			res.TimestampsMs = []int64{}
+		}
+		if res.TotalCPUSeries == nil {
+			res.TotalCPUSeries = []float64{}
+		}
+		if res.TotalMemorySeries == nil {
+			res.TotalMemorySeries = []uint64{}
+		}
+		reply(w, 200, res)
+	}), 8))
+	mux.Handle("POST /v1/audit/perf/process", boundedRequests(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Role string `json:"role"`
+			PID  int    `json:"pid"`
+		}
+		if !decodeAuditRequest(w, r, &req) {
+			return
+		}
+		if !perf.RegisterAuditPerfProcess(req.Role, req.PID) {
+			fail(w, http.StatusBadRequest, &api.Error{Message: "invalid process role", Reason: "invalid_argument"})
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}), 8))
 }
 
 func auditQuery(qs url.Values) (engine.AuditListQuery, error) {

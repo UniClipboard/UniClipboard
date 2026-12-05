@@ -46,6 +46,7 @@ type Engine struct {
 	ident             *identity.Identity // unified device identity
 	st                *store.Store
 	audit             *audit.Recorder
+	perf              *pluginPerfTracker
 	auditLastNotifyMs atomic.Int64
 	instLocks         []*dirLock // runtime.lock of each backend instance
 	defName           string
@@ -292,6 +293,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	}
 	e.rvDefault = rv
 	e.syncBackends = append(e.syncBackends, opts.extraBackends...)
+	e.perf = newPluginPerfTracker()
 	endPlugins := startuptrace.Phase(ctx, "plugins_load")
 	if perr := e.loadPlugins(ctx, opts.Plugins); perr != nil {
 		endPlugins(perr)
@@ -299,6 +301,7 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 		return nil, perr
 	}
 	endPlugins(nil)
+	e.perf.start(e)
 	cacheDir := opts.CacheDir
 	if cacheDir == "" {
 		cacheDir = filepath.Join(opts.DataDir, "inbox", "file-cache")
@@ -689,6 +692,9 @@ func (e *Engine) finalize() {
 	e.mu.Unlock()
 	for _, s := range subs {
 		s.finish()
+	}
+	if e.perf != nil {
+		e.perf.stop()
 	}
 	e.closePlugins(context.Background())
 	e.dropContent()

@@ -525,6 +525,22 @@ management has no effect on history content, sync, or the system clipboard.
 See the [pipeline architecture](../architecture/pipeline.md#local-audit-log)
 and [local service contract](local-service-contract.md#local-audit-log).
 
+`GetAuditPluginPerf` returns a local snapshot of process and plugin activity.
+The tracker keeps up to 1,024 samples per record in memory. Each Engine starts
+with an empty history. The regular sampling interval is five seconds. A query
+can collect an extra sample when the previous one is at least two seconds old.
+Time ranges filter the available samples. At the regular interval, the full
+buffer covers about 85 minutes. A query can reduce this span by adding samples.
+The query can return a record's last sample when its time range has no samples
+for that record.
+
+OS process rows use CPU time and memory readings from the platform probe.
+Lua and built-in rows use elapsed time from Processor, Action, and Enricher
+callbacks. That elapsed time includes waits. Totals sum the selected rows, so
+the total can include both in-process elapsed time and its host's CPU time.
+`RegisterHostProcess` associates a local Desktop role with a PID. Removing the
+association stops future probes for that role. Older samples can still appear.
+
 ## Receive admission and temporary startup cleanup
 
 All receive adapters provide the exact byte size of every part before admission.

@@ -3,8 +3,12 @@
 package procmetrics
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -29,25 +33,9 @@ func linuxBootElapsed() time.Duration {
 	return time.Duration(ts.Sec)*time.Second + time.Duration(ts.Nsec)
 }
 
-func readPlatformSnapshot() Snapshot {
-	snap := Snapshot{
-		Monotonic:   time.Now(),
-		BootElapsed: linuxBootElapsed(),
-		GoHeapBytes: GoHeapBytes(),
-	}
-
-	var ru unix.Rusage
-	if err := unix.Getrusage(unix.RUSAGE_SELF, &ru); err != nil {
-		snap.CPUStatus = StatusError
-	} else {
-		snap.CPUTime = float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 +
-			float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
-		snap.CPUStatus = StatusOK
-	}
-
-	statusBytes, statusErr := readProcBounded("/proc/self/status")
-
-	if rollupBytes, err := readProcBounded("/proc/self/smaps_rollup"); err == nil {
+func readLinuxProcCommon(base string, snap *Snapshot) {
+	statusBytes, statusErr := readProcBounded(base + "status")
+	if rollupBytes, err := readProcBounded(base + "smaps_rollup"); err == nil {
 		if pss, ok := ParseProcField(rollupBytes, "Pss", 1024); ok && pss > 0 {
 			snap.MemoryFootprintBytes = pss
 			snap.MemoryStatus = StatusOK
@@ -73,6 +61,51 @@ func readPlatformSnapshot() Snapshot {
 	} else {
 		snap.ContextSwitchesStatus = StatusError
 	}
+}
 
+func readPlatformSnapshot() Snapshot {
+	snap := Snapshot{
+		Monotonic:   time.Now(),
+		BootElapsed: linuxBootElapsed(),
+		GoHeapBytes: GoHeapBytes(),
+	}
+	var ru unix.Rusage
+	if err := unix.Getrusage(unix.RUSAGE_SELF, &ru); err != nil {
+		snap.CPUStatus = StatusError
+	} else {
+		snap.CPUTime = float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 +
+			float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
+		snap.CPUStatus = StatusOK
+	}
+	readLinuxProcCommon("/proc/self/", &snap)
+	return snap
+}
+
+func readPlatformPIDSnapshot(pid int) Snapshot {
+	snap := Snapshot{
+		Monotonic:   time.Now(),
+		BootElapsed: linuxBootElapsed(),
+	}
+	base := fmt.Sprintf("/proc/%d/", pid)
+	if statBytes, err := readProcBounded(base + "stat"); err != nil {
+		snap.CPUStatus = StatusError
+	} else if idx := bytes.LastIndexByte(statBytes, ')'); idx >= 0 && idx+2 < len(statBytes) {
+		fields := strings.Fields(string(statBytes[idx+2:]))
+		if len(fields) > 12 {
+			utime, uerr := strconv.ParseUint(fields[11], 10, 64)
+			stime, serr := strconv.ParseUint(fields[12], 10, 64)
+			if uerr == nil && serr == nil {
+				snap.CPUTime = float64(utime+stime) / 100.0
+				snap.CPUStatus = StatusOK
+			} else {
+				snap.CPUStatus = StatusError
+			}
+		} else {
+			snap.CPUStatus = StatusError
+		}
+	} else {
+		snap.CPUStatus = StatusError
+	}
+	readLinuxProcCommon(base, &snap)
 	return snap
 }

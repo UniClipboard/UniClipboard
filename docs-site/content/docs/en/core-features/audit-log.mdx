@@ -9,7 +9,7 @@ When copying across devices, you may want clear answers to everyday questions: "
 
 ![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
 
-The illustrations on this page use demo data. The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
+The illustrations on this page use demo data and show the sidebar before the **Performance** view was added. The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
 
 ## Trace a clipboard item in 3 steps
 
@@ -69,6 +69,12 @@ Choose **Policy or security blocks** in the left sidebar to inspect recorded blo
 Switch to **System and trust** at the top of the left sidebar to review local trust and management events—including device approvals and revocations, external channel toggles, automatic history cleanup, and audit log clear receipts.
 
 ![Desktop Audit Log System and trust view listing device approvals, enabled channels, and history cleanup events](/images/docs/core-features/audit-log-system-trust-en.png)
+
+## Inspect local performance
+
+In **Audit Log**, select **Performance** in the left sidebar. Use the runtime filter to inspect core processes, independent plugins, Lua plugins, or built-in plugins. Use the charts and table to compare the available activity and memory measurements.
+
+The service keeps recent samples in memory. The time filter selects from those samples, and the history starts over when the service restarts. Lua and built-in plugin activity uses elapsed callback time.
 
 ## Export, retention, and clearing records
 

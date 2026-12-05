@@ -18,6 +18,7 @@ paths:
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
   - app/desktop/internal/quickpanel
+  - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
   - internal/localconfig
   - internal/cloudauth
@@ -119,6 +120,13 @@ sets the audit retention period, and asks for confirmation before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+
+The **Performance** view reads recent in-memory samples from `unicd`.
+The view filters by runtime type and time range and can refresh on demand.
+GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
+every 30 seconds. They request removal at shutdown. Registration runs
+independently of remote telemetry settings.
+See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
 
 ## Main-window decoration
 

@@ -711,6 +711,19 @@ in the previous generation cannot restore cleared records. An older export stops
 before its next batch. Bytes already delivered to a client remain outside the
 clear operation. History and its files use a separate retention policy.
 
+## Local audit performance
+
+| Method and path | Request | Result |
+|---|---|---|
+| `GET /v1/audit/perf` | `window` (`15m`, `1h`, `24h`, `7d`) and `runtime` (`all`, `core`, `proc`, `lua`, `builtin`). Defaults are `1h` and `all`. | `AuditPluginPerfResult` with sample timing, selected totals, and `plugins` rows. |
+| `POST /v1/audit/perf/process` | `{role, pid}` (maximum 4 KiB). Accepts `gui`, `helper`, `tray`, `quick_panel`, and `quick-panel`. A nonpositive `pid` removes the registration. | HTTP 204 on success. HTTP 400 for an invalid body or role. |
+
+The result includes up to 24 timestamps with aligned CPU and memory series.
+Rows carry runtime, last sampled state, activity measurements and any
+available memory readings. The performance snapshot uses data held in memory
+by the current Engine instance. See the [Engine audit contract](engine-contract.md#local-audit)
+for sampling and CPU attribution.
+
 ## Action Cue slot
 
 `unicd` owns the single in-memory Action Cue slot while remaining strictly headless (never spawning GUI processes or opening URLs). Request bodies reject unknown fields and trailing JSON.

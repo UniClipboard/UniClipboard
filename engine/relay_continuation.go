@@ -363,30 +363,32 @@ func (s *relayContinuation) reportProgress(marked []byte, stage ReceiptStage) {
 	})
 }
 
+type continuationP2PStats struct {
+	verifiedBytes int64
+	verifiedTime  time.Duration
+	switchReason  string
+}
+
 // sendP2P sends at most one unacknowledged chunk. Recovery uses the fresh
 // offer's bitmap to resume an existing assembly, even after session replacement.
 func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_ relaySendResult, retErr error) {
 	p2pStarted := time.Now()
-	var (
-		offerDur      time.Duration
-		verifiedBytes int64
-		verifiedTime  time.Duration
-		switchReason  = "none"
-	)
+	var offerDur time.Duration
+	stats := continuationP2PStats{switchReason: "none"}
 	defer func() {
 		logger := s.backend.e.log
 		if logger == nil || !logger.Enabled(ctx, slog.LevelDebug) {
 			return
 		}
 		var bps int64
-		if verifiedBytes > 0 && verifiedTime > 0 {
-			bps = int64(float64(verifiedBytes) / verifiedTime.Seconds())
+		if stats.verifiedBytes > 0 && stats.verifiedTime > 0 {
+			bps = int64(float64(stats.verifiedBytes) / stats.verifiedTime.Seconds())
 		}
 		result := "succeeded"
 		var logErr error
 		if retErr != nil {
 			switch {
-			case switchReason == "slow":
+			case stats.switchReason == "slow":
 				result = "succeeded"
 			case errors.Is(retErr, context.Canceled):
 				result = "cancelled"
@@ -401,23 +403,23 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 			slog.String("total_chunks", strconv.Itoa(s.env.TotalChunks)),
 			slog.String("p2p_chunks", strconv.Itoa(relaycrypto.CountBits(s.remoteHave, s.env.TotalChunks))),
 			slog.String("verified_bps", strconv.FormatInt(bps, 10)),
-			slog.String("switch_reason", switchReason),
+			slog.String("switch_reason", stats.switchReason),
 		}
 		relayclient.LogSendStep(ctx, logger, "p2p_attempt", result, logErr, attrs...)
 	}()
 	if err := s.backend.continuationPolicy(s.plan, s.initial); err != nil {
-		switchReason = "policy"
+		stats.switchReason = "policy"
 		return relaySendResult{state: TargetFailed}, err
 	}
 	if !s.peerReady() {
-		switchReason = "disconnected"
+		stats.switchReason = "disconnected"
 		return relaySendResult{}, newErr(CodeUnavailable, "no eligible peer session")
 	}
 	s.bindReceipt()
 	acks, done, closeAcks, ok := s.bridge.RegisterRelayChunkAckWaiter(s.plan.peerID, s.env.TransferID)
 	defer closeAcks()
 	if !ok || s.sessionEnd != done {
-		switchReason = "disconnected"
+		stats.switchReason = "disconnected"
 		return relaySendResult{}, newErr(CodeUnavailable, "peer session changed before handoff")
 	}
 	offerStarted := time.Now()
@@ -426,9 +428,9 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 	stop()
 	offerDur = time.Since(offerStarted)
 	if err != nil {
-		switchReason = "offer_failed"
+		stats.switchReason = "offer_failed"
 		if errors.Is(err, context.DeadlineExceeded) {
-			switchReason = "timeout"
+			stats.switchReason = "timeout"
 		}
 		if initialAttempt {
 			s.backend.markP2PSlow(s.plan.peerID, s.initial.conn)
@@ -437,7 +439,7 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 	}
 	select {
 	case <-done:
-		switchReason = "disconnected"
+		stats.switchReason = "disconnected"
 		return relaySendResult{}, newErr(CodeUnavailable, "peer session changed during handoff")
 	default:
 	}
@@ -446,35 +448,39 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 		case "discarded", "policy", "permission_denied", "limit_exceeded":
 			return s.receiptResult(ctx, wire.ClipAckDiscarded, RouteP2P)
 		default:
-			switchReason = "offer_refused"
+			stats.switchReason = "offer_refused"
 			return relaySendResult{}, &continuationOfferRefusal{ack.Reason}
 		}
 	}
 	s.offerAccepted = true
 	have, err := relaycrypto.DecodeBitmap(ack.HaveBitmap, s.env.TotalChunks)
 	if err != nil {
-		switchReason = "offer_failed"
+		stats.switchReason = "offer_failed"
 		return relaySendResult{state: TargetFailed}, newErr(CodeUnavailable, "invalid peer handoff bitmap")
 	}
-	for i := 0; i < s.env.TotalChunks; i++ {
+	return s.sendP2PChunks(ctx, initialAttempt, acks, done, have, &stats)
+}
+
+func (s *relayContinuation) sendP2PChunks(ctx context.Context, initialAttempt bool, acks <-chan plugin.RelayChunkAck, done <-chan struct{}, have []byte, stats *continuationP2PStats) (relaySendResult, error) {
+	for i := range s.env.TotalChunks {
 		if relaycrypto.HasBit(have, i) {
 			continue
 		}
 		if err := s.backend.continuationPolicy(s.plan, s.initial); err != nil {
-			switchReason = "policy"
+			stats.switchReason = "policy"
 			return relaySendResult{state: TargetFailed}, err
 		}
 		select {
 		case status := <-s.receipt:
 			return s.receiptResult(ctx, status, RouteP2P)
 		case <-done:
-			switchReason = "disconnected"
+			stats.switchReason = "disconnected"
 			return relaySendResult{}, newErr(CodeUnavailable, "peer session disconnected")
 		default:
 		}
 		ct, err := s.readChunk(i)
 		if err != nil {
-			switchReason = "chunk_failed"
+			stats.switchReason = "chunk_failed"
 			return relaySendResult{state: TargetFailed}, err
 		}
 		started := time.Now()
@@ -483,9 +489,9 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 			return s.receiptResult(ctx, status, RouteP2P)
 		}
 		if err != nil {
-			switchReason = "chunk_failed"
+			stats.switchReason = "chunk_failed"
 			if errors.Is(err, context.DeadlineExceeded) {
-				switchReason = "timeout"
+				stats.switchReason = "timeout"
 				if initialAttempt {
 					s.backend.markP2PSlow(s.plan.peerID, s.initial.conn)
 				}
@@ -498,12 +504,12 @@ func (s *relayContinuation) sendP2P(ctx context.Context, initialAttempt bool) (_
 		relaycrypto.SetBit(have, i)
 		if acknowledged {
 			relaycrypto.SetBit(s.remoteHave, i)
-			verifiedBytes += int64(len(ct) - relaycrypto.GCMTagSize)
-			verifiedTime += time.Since(started)
+			stats.verifiedBytes += int64(len(ct) - relaycrypto.GCMTagSize)
+			stats.verifiedTime += time.Since(started)
 		}
 		s.reportProgress(have, "")
-		if initialAttempt && s.slow(verifiedBytes, verifiedTime) {
-			switchReason = "slow"
+		if initialAttempt && s.slow(stats.verifiedBytes, stats.verifiedTime) {
+			stats.switchReason = "slow"
 			s.backend.markP2PSlow(s.plan.peerID, s.initial.conn)
 			return relaySendResult{}, newErr(CodeUnavailable, "verified peer progress is below the continuation threshold")
 		}
@@ -854,13 +860,17 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 
 	chunksStarted = time.Now()
 	workers = min(relayUploadConcurrency, relayChunks)
+	return relayContinuationUpload{cleanup: true, err: s.uploadMissingChunks(ctx, grants, missing, progress, workers)}
+}
+
+func (s *relayContinuation) uploadMissingChunks(ctx context.Context, grants map[int]*relayclient.ChunkUploadGrant, missing []int, progress chan []byte, workers int) error {
 	firstMissing := missing[0]
 	marked := append([]byte(nil), s.remoteHave...)
 
 	uploadCtx, cancelUpload := context.WithCancel(ctx)
 	defer cancelUpload()
 
-	jobs := make(chan int, relayChunks)
+	jobs := make(chan int, len(missing))
 	for _, idx := range missing {
 		jobs <- idx
 	}
@@ -880,28 +890,13 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 		cancelUpload()
 	}
 
-	for w := 0; w < workers; w++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+	for range workers {
+		wg.Go(func() {
 			for idx := range jobs {
 				if uploadCtx.Err() != nil {
 					return
 				}
-				if err := s.relayPolicy(); err != nil {
-					recordErr(err)
-					return
-				}
-				ct, err := s.readChunk(idx)
-				if err != nil {
-					recordErr(err)
-					return
-				}
-				chunkCtx := uploadCtx
-				if idx == firstMissing {
-					chunkCtx = relayclient.WithLogChunkSuccess(uploadCtx)
-				}
-				if err := s.client.UploadChunk(chunkCtx, plan.route.MailboxID, plan.route.DeliveryToken, s.env.TransferID, idx, ct, grants[idx]); err != nil {
+				if err := s.uploadMissingChunk(uploadCtx, idx, idx == firstMissing, grants[idx]); err != nil {
 					recordErr(err)
 					return
 				}
@@ -915,16 +910,28 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 				progress <- snap
 				mu.Unlock()
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	if firstErr != nil {
-		return relayContinuationUpload{cleanup: true, err: firstErr}
+		return firstErr
 	}
-	if err := ctx.Err(); err != nil {
-		return relayContinuationUpload{cleanup: true, err: err}
+	return ctx.Err()
+}
+
+func (s *relayContinuation) uploadMissingChunk(ctx context.Context, index int, logSuccess bool, grant *relayclient.ChunkUploadGrant) error {
+	if err := s.relayPolicy(); err != nil {
+		return err
 	}
-	return relayContinuationUpload{cleanup: true}
+	ciphertext, err := s.readChunk(index)
+	if err != nil {
+		return err
+	}
+	if logSuccess {
+		ctx = relayclient.WithLogChunkSuccess(ctx)
+	}
+	route := s.plan.route
+	return s.client.UploadChunk(ctx, route.MailboxID, route.DeliveryToken, s.env.TransferID, index, ciphertext, grant)
 }
 
 func (s *relayContinuation) relayPolicy() error {

@@ -1358,21 +1358,16 @@ func (c *Client) PutChunk(ctx context.Context, mailboxID, deliveryToken, transfe
 		}
 	}
 
-	if err := c.uploadToPresignedURL(ctx, effective, ciphertext, logSuccess); err != nil {
-		var re *Error
-		if usedCached && errors.As(err, &re) && (re.Status == http.StatusForbidden || re.Status == http.StatusUnauthorized) {
-			fresh, rerr := c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
-			if rerr != nil {
-				return rerr
-			}
-			if err = c.uploadToPresignedURL(ctx, fresh, ciphertext, logSuccess); err != nil {
-				return err
-			}
-		} else {
-			return err
-		}
+	err := c.uploadToPresignedURL(ctx, effective, ciphertext, logSuccess)
+	var failure *Error
+	if err == nil || !usedCached || !errors.As(err, &failure) || (failure.Status != http.StatusForbidden && failure.Status != http.StatusUnauthorized) {
+		return err
 	}
-	return nil
+	fresh, err := c.RequestChunkUploadURL(ctx, mailboxID, deliveryToken, transferID, index)
+	if err != nil {
+		return err
+	}
+	return c.uploadToPresignedURL(ctx, fresh, ciphertext, logSuccess)
 }
 
 // ListTransfers retrieves unexpired pending transfers for mailboxID.

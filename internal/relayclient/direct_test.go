@@ -74,7 +74,7 @@ func TestCreateTransferDirectFlowAndFallbacks(t *testing.T) {
 			t.Fatal(err)
 		}
 		// Observe capability header via an origin 200 response.
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/relay/mailboxes/mb1/transfers", nil)
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/v1/relay/mailboxes/mb1/transfers", http.NoBody)
 		resp, err := cli.do(req)
 		if err != nil {
 			t.Fatal(err)

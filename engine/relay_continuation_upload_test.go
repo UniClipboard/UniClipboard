@@ -60,7 +60,7 @@ func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
 		switch {
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/transfers"):
 			grants := make([]relayclient.ChunkUploadGrant, totalChunks)
-			for i := 0; i < totalChunks; i++ {
+			for i := range totalChunks {
 				grants[i] = relayclient.ChunkUploadGrant{
 					Index:  i,
 					Method: http.MethodPut,

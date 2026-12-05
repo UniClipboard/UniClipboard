@@ -479,3 +479,120 @@ func TestVideoPreviewLiteSurfaces(t *testing.T) {
 		}
 	}
 }
+
+func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
+	desk := NewPreview(preview.Desktop{
+		Page:     "history",
+		Theme:    "light",
+		Layout:   "grid",
+		Selected: "link-text",
+		Entries: []preview.Entry{
+			{
+				ID:            "link-text",
+				Title:         "https://preview.docs.uniclipboard.app/guide/audit",
+				Text:          "https://preview.docs.uniclipboard.app/guide/audit",
+				Kind:          desktopkit.KindText,
+				Source:        "local",
+				SourceAppName: "Google Chrome",
+				Size:          "64 B",
+				Date:          "今天 09:58",
+				Tags:          []string{"builtin:link"},
+			},
+			{
+				ID:     "vid-sparse",
+				Title:  "ScreenRecording_12-02-2026 10.32.45.mp4",
+				Text:   "ScreenRecording_12-02-2026 10.32.45.mp4",
+				Kind:   desktopkit.KindFile,
+				Source: "M02 Physical",
+				Size:   "1.5 MB",
+				Date:   "今天 09:56",
+			},
+			{
+				ID:     "vid-rich",
+				Title:  "unic-demo-4k.mp4",
+				Text:   "unic-demo-4k.mp4",
+				Kind:   desktopkit.KindFile,
+				Source: "local",
+				Size:   "184.2 MB",
+				Date:   "今天 09:50",
+			},
+			{
+				ID:     "link-no-app",
+				Title:  "https://docs.uniclipboard.app/architecture",
+				Text:   "https://docs.uniclipboard.app/architecture",
+				Kind:   desktopkit.KindText,
+				Source: "local",
+				Size:   "48 B",
+				Date:   "今天 09:45",
+				Tags:   []string{"builtin:link"},
+			},
+		},
+	})
+	desk.d.entries[0].linkPreview = &linkPreviewInfo{
+		siteName:    "preview.docs.uniclipboard.app",
+		title:       "本地审计日志 - UniClipboard",
+		description: "在桌面端查看剪贴板追踪，解读传输回执与设备同步状态。",
+		canonical:   "https://preview.docs.uniclipboard.app/guide/audit",
+	}
+	desk.d.entries[1].videoPreview = &builtinpreview.VideoPreview{
+		Filename:   "ScreenRecording_12-02-2026 10.32.45.mp4",
+		Container:  "MP4",
+		FileCount:  1,
+		VideoCount: 1,
+	}
+	hasAudio := true
+	desk.d.entries[2].videoPreview = &builtinpreview.VideoPreview{
+		Filename:   "unic-demo-4k.mp4",
+		Container:  "MP4",
+		DurationMS: 102000,
+		Width:      3840,
+		Height:     2160,
+		FPS:        60,
+		VideoCodec: "HEVC",
+		AudioCodec: "AAC",
+		HasAudio:   &hasAudio,
+		FileCount:  1,
+		VideoCount: 1,
+	}
+	desk.d.entries[3].linkPreview = &linkPreviewInfo{
+		siteName:    "docs.uniclipboard.app",
+		title:       "系统架构总览",
+		description: "了解 UniClipboard 跨设备同步引擎、插件宿主边界与安全模型。",
+		canonical:   "https://docs.uniclipboard.app/architecture",
+	}
+	desk.d.inspector = false
+
+	for _, theme := range []string{"light", "dark"} {
+		for _, gridSize := range []float64{0, 0.5, 1.0} {
+			desk.d.theme = theme
+			desk.d.gridSize = gridSize
+			tt := ui.NewTesterWith(desk.d.view, 920, 520, ui.TesterOptions{Dark: theme == "dark"})
+			for _, want := range []string{"preview.docs.uniclipboard.app", "本地审计日志 - UniClipboard", "ScreenRecording_12-02-2026 10.32.45.mp4", "MP4", "01:42", "4K"} {
+				if !tt.HasText(want) {
+					t.Fatalf("theme=%s size=%.1f: missing %q; texts=%v", theme, gridSize, want, tt.Texts())
+				}
+			}
+			if snapDir := os.Getenv("UNIC_CARD_POLISH_SNAP_DIR"); snapDir != "" && gridSize == 0.5 {
+				_ = os.MkdirAll(snapDir, 0o755)
+				// Hover the first card so we can inspect the hover quick-action pill alignment too.
+				if rect, ok := tt.Find("本地审计日志 - UniClipboard"); ok {
+					tt.Move(rect.X+10, rect.Y+10)
+					tt.Frame()
+				}
+				img := tt.Image()
+				if img == nil {
+					t.Fatalf("nil image for theme=%s", theme)
+				}
+				f, err := os.Create(filepath.Join(snapDir, "card-polish-"+theme+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, img); err != nil {
+					_ = f.Close()
+					t.Fatal(err)
+				}
+				_ = f.Close()
+			}
+		}
+	}
+}

@@ -12455,6 +12455,12 @@
     "pt-BR": "Rastreamentos da área de transferência",
     "ru": "Трассировки буфера обмена"
   },
+  "复制追踪": {
+    "en": "Clipboard traces",
+    "ja": "クリップボード追跡",
+    "pt-BR": "Rastreamento de cópias",
+    "ru": "Трассировка копирования"
+  },
   "外部渠道 · ": {
     "en": "External channel · ",
     "ja": "外部チャネル · ",
@@ -12778,6 +12784,12 @@
     "ja": "システムと信頼のイベント",
     "pt-BR": "Eventos de sistema e confiança",
     "ru": "События системы и доверия"
+  },
+  "系统与诊断": {
+    "en": "System & diagnostics",
+    "ja": "システムと診断",
+    "pt-BR": "Sistema e diagnóstico",
+    "ru": "Система и диагностика"
   },
   "终结": {
     "en": "End",

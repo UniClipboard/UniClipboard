@@ -269,9 +269,9 @@ func (d *viewState) renderAuditPerfView(c *ui.Context, k desktopkit.Kit, pal aud
 		d.renderAuditBannerBox(c.Key("perf-err"), k, desktopkit.StatusCritical, d.tr("无法读取插件性能统计数据。请重试。"))
 	}
 
-	scroll := k.Scroll(c.Key("perf-scroll")).Grow(1).MinHeight(0).MinWidth(0).Role(ui.RoleRegion).Label(d.tr("插件性能统计"))
+	scroll := k.Scroll(c.Key("perf-scroll")).Grow(1).MinHeight(0).MinWidth(0).Background(pal.cardBg).Role(ui.RoleRegion).Label(d.tr("插件性能统计"))
 	scroll.Children(func() {
-		ui.Column(c.Key("perf-pad")).Padding(16, 18, 22, 18).Gap(14).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c.Key("perf-pad")).Grow(1).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
 			data := d.audit.perf.data
 			if !d.audit.perf.loaded && len(data.Plugins) == 0 {
 				d.renderAuditPerfEmpty(c.Key("empty"), k, pal)
@@ -333,30 +333,34 @@ func (d *viewState) renderAuditPerfKPIRow(
 	c4 := func(cc *ui.Context) { d.renderPerfKPITopMemCard(cc, k, pal, topMem, metas) }
 
 	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).Gap(12).Children(func() {
-			ui.Row(c.Key("r1")).Gap(12).AlignItems(ui.Stretch).Children(func() {
+		ui.Column(c).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+			ui.Row(c.Key("r1")).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 				c1(c.Key("c1"))
+				ui.Box(c.Key("d1")).Width(1).Shrink(0).Background(pal.sep)
 				c2(c.Key("c2"))
 			})
-			ui.Row(c.Key("r2")).Gap(12).AlignItems(ui.Stretch).Children(func() {
+			ui.Row(c.Key("r2")).AlignItems(ui.Stretch).Children(func() {
 				c3(c.Key("c3"))
+				ui.Box(c.Key("d2")).Width(1).Shrink(0).Background(pal.sep)
 				c4(c.Key("c4"))
 			})
 		})
 		return
 	}
 
-	ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		c1(c.Key("c1"))
+		ui.Box(c.Key("d1")).Width(1).Shrink(0).Background(pal.sep)
 		c2(c.Key("c2"))
+		ui.Box(c.Key("d2")).Width(1).Shrink(0).Background(pal.sep)
 		c3(c.Key("c3"))
+		ui.Box(c.Key("d3")).Width(1).Shrink(0).Background(pal.sep)
 		c4(c.Key("c4"))
 	})
 }
 
 func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(13, 14).Gap(6).Radius(11).
-		Background(pal.cardBg).Border(1, pal.cardBorder).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("总 CPU 占用")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			pillText := d.tr("正常")
@@ -371,26 +375,25 @@ func (d *viewState) renderPerfKPICPUCard(c *ui.Context, k desktopkit.Kit, pal au
 				ui.Text(c.Key("t"), pillText).FontSize(10.5).FontWeight(600).TextColor(pillFg).SingleLine()
 			})
 		})
-		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
+		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(6).Children(func() {
 			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Text(c.Key("v"), fmt.Sprintf("%.1f%%", data.TotalCPUPercent)).
 					FontSize(22).FontWeight(700).FontFeatures("tnum").TextColor(k.Color("text-primary")).SingleLine()
 				ui.Text(c.Key("sub"), fmt.Sprintf(d.tr("窗口峰值 %.1f%%"), data.PeakCPUPercent)).
 					FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
 			})
-			renderPerfSparkline(c.Key("spark"), data.TotalCPUSeries, perfHexColor(0x2B7FFF), 86, 28, true, pal.sep)
+			renderPerfSparkline(c.Key("spark"), data.TotalCPUSeries, perfHexColor(0x2B7FFF), 68, 28, true, pal.sep)
 		})
 	})
 }
 
 func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, data engine.AuditPluginPerfResult) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(13, 14).Gap(6).Radius(11).
-		Background(pal.cardBg).Border(1, pal.cardBorder).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("总内存占用")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "RSS").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
-		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(8).Children(func() {
+		ui.Row(c.Key("val-row")).AlignItems(ui.End).Gap(6).Children(func() {
 			ui.Column(c.Key("nums")).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c.Key("vrow")).AlignItems(ui.Baseline).Gap(4).Children(func() {
 					ui.Text(c.Key("v"), fmt.Sprintf("%.1f", bytesToMB(data.TotalMemoryBytes))).
@@ -401,14 +404,13 @@ func (d *viewState) renderPerfKPIMemCard(c *ui.Context, k desktopkit.Kit, pal au
 				ui.Text(c.Key("sub"), fmt.Sprintf(d.tr("窗口峰值 %.1f MB"), bytesToMB(data.PeakMemoryBytes))).
 					FontSize(11).FontFeatures("tnum").TextColor(k.Color("text-tertiary")).SingleLine()
 			})
-			renderPerfSparkline(c.Key("spark"), bytesSeriesToMB(data.TotalMemorySeries), perfHexColor(0x9810FA), 86, 28, true, pal.sep)
+			renderPerfSparkline(c.Key("spark"), bytesSeriesToMB(data.TotalMemorySeries), perfHexColor(0x9810FA), 68, 28, true, pal.sep)
 		})
 	})
 }
 
 func (d *viewState) renderPerfKPITopCPUCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, topCPU *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(13, 14).Gap(6).Radius(11).
-		Background(pal.cardBg).Border(1, pal.cardBorder).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("CPU 消耗最高")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "Top 1").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
@@ -435,8 +437,7 @@ func (d *viewState) renderPerfKPITopCPUCard(c *ui.Context, k desktopkit.Kit, pal
 }
 
 func (d *viewState) renderPerfKPITopMemCard(c *ui.Context, k desktopkit.Kit, pal auditPalette, topMem *engine.AuditPluginPerfSeries, metas map[string]perfSeriesMeta) {
-	ui.Column(c).Grow(1).MinWidth(0).Padding(13, 14).Gap(6).Radius(11).
-		Background(pal.cardBg).Border(1, pal.cardBorder).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Padding(14, 16).Gap(6).Children(func() {
 		ui.Row(c.Key("hdr")).AlignItems(ui.Center).Gap(6).Children(func() {
 			ui.Text(c.Key("lbl"), d.tr("内存占用最高")).FontSize(11.5).TextColor(k.Color("text-secondary")).Grow(1).SingleLine()
 			ui.Text(c.Key("meta"), "Top 1").FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
@@ -517,14 +518,17 @@ func (d *viewState) renderAuditPerfTrendRow(
 	}
 
 	if bodyW > 0 && bodyW < 820 {
-		ui.Column(c).Gap(12).Children(func() {
-			renderCPUCard(c.Key("cpu"))
+		ui.Column(c).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+			ui.Column(c.Key("cpu-wrap")).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
+				renderCPUCard(c.Key("cpu"))
+			})
 			renderMemCard(c.Key("mem"))
 		})
 		return
 	}
-	ui.Row(c).Gap(12).AlignItems(ui.Stretch).Children(func() {
+	ui.Row(c).AlignItems(ui.Stretch).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		renderCPUCard(c.Key("cpu"))
+		ui.Box(c.Key("div")).Width(1).Shrink(0).Background(pal.sep)
 		renderMemCard(c.Key("mem"))
 	})
 }
@@ -538,8 +542,8 @@ func (d *viewState) renderAuditPerfChartCard(
 	timestampsMs []int64,
 	window, emptyHint string,
 ) {
-	ui.Column(c).Grow(1).MinWidth(0).Radius(11).Background(pal.cardBg).Border(1, pal.cardBorder).Children(func() {
-		ui.Row(c.Key("hdr")).Padding(12, 14, 8, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Column(c).Grow(1).MinWidth(0).Children(func() {
+		ui.Row(c.Key("hdr")).Padding(14, 18, 8, 18).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c.Key("t"), title).FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
 			ui.Text(c.Key("m"), meta).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
@@ -549,7 +553,7 @@ func (d *viewState) renderAuditPerfChartCard(
 }
 
 func (d *viewState) renderPerfLegendRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, series []perfChartSeries, emptyHint string) {
-	ui.Row(c).Padding(0, 14, 10, 14).Gap(6).Wrap().Children(func() {
+	ui.Row(c).Padding(0, 18, 10, 18).Gap(6).Wrap().Children(func() {
 		if len(series) == 0 {
 			ui.Text(c.Key("none"), emptyHint).FontSize(11).TextColor(k.Color("text-tertiary"))
 			return
@@ -639,7 +643,7 @@ func (d *viewState) renderAuditPerfMultiChart(
 	timestampsMs []int64,
 	window, unit string,
 ) {
-	wrap := ui.Box(c).Height(perfChartH).Margin(0, 14, 12, 14)
+	wrap := ui.Box(c).Height(perfChartH).Margin(0, 18, 14, 18)
 
 	hoverIdx := -1
 	var hoverX float32
@@ -933,8 +937,8 @@ func (d *viewState) renderAuditPerfTable(
 		}
 	}
 
-	ui.Column(c).Radius(11).Background(pal.cardBg).Border(1, pal.cardBorder).Clip().Children(func() {
-		ui.Row(c.Key("hdr")).Padding(12, 14, 9, 14).AlignItems(ui.Center).Gap(8).Children(func() {
+	ui.Column(c).Children(func() {
+		ui.Row(c.Key("hdr")).Padding(14, 18, 10, 18).AlignItems(ui.Center).Gap(8).Children(func() {
 			ui.Text(c.Key("t"), d.tr("进程与插件资源消耗排行")).FontSize(12.5).FontWeight(600).TextColor(k.Color("text-primary")).Grow(1).SingleLine()
 			ui.Text(c.Key("m"), d.tr("点击列头切换排序")).FontSize(11).TextColor(k.Color("text-tertiary")).SingleLine()
 		})
@@ -942,20 +946,20 @@ func (d *viewState) renderAuditPerfTable(
 		d.renderAuditPerfTableHeader(c.Key("thead"), k, pal, sortCol, asc)
 
 		if len(sorted) == 0 {
-			ui.Row(c.Key("no-rows")).Padding(24, 14).Justify(ui.Center).Children(func() {
+			ui.Row(c.Key("no-rows")).Padding(28, 18).Justify(ui.Center).Children(func() {
 				ui.Text(c.Key("t"), d.tr("当前筛选条件下没有匹配的插件")).FontSize(12).TextColor(k.Color("text-tertiary"))
 			})
 			return
 		}
 
-		for i, p := range sorted {
-			d.renderAuditPerfTableRow(c.Key("row-"+p.ID), k, pal, p, metas[p.ID], maxCPU, maxMem, i < len(sorted)-1)
+		for _, p := range sorted {
+			d.renderAuditPerfTableRow(c.Key("row-"+p.ID), k, pal, p, metas[p.ID], maxCPU, maxMem, true)
 		}
 	})
 }
 
 func (d *viewState) renderAuditPerfTableHeader(c *ui.Context, k desktopkit.Kit, pal auditPalette, sortCol string, asc bool) {
-	ui.Row(c).Padding(9, 14).Gap(10).AlignItems(ui.Center).
+	ui.Row(c).Padding(9, 18).Gap(10).AlignItems(ui.Center).Background(pal.cardSubtleBg).
 		InsetShadow(0, 1, 0, 0, pal.sep).InsetShadow(0, -1, 0, 0, pal.sep).Children(func() {
 		ui.Text(c.Key("h-plug"), d.tr("进程 / 插件")).FontSize(11).FontWeight(600).TextColor(k.Color("text-tertiary")).Grow(1).MinWidth(140).SingleLine()
 		ui.Text(c.Key("h-rt"), d.tr("运行类型")).FontSize(11).FontWeight(600).TextColor(k.Color("text-tertiary")).Width(76).Shrink(0).SingleLine()
@@ -1010,7 +1014,7 @@ func (d *viewState) renderAuditPerfTableRow(
 	maxMem uint64,
 	hasBorder bool,
 ) {
-	row := ui.Row(c).Padding(10, 14).Gap(10).AlignItems(ui.Center)
+	row := ui.Row(c).Padding(10, 18).Gap(10).AlignItems(ui.Center)
 	if hasBorder {
 		row.InsetShadow(0, -1, 0, 0, pal.sep)
 	}

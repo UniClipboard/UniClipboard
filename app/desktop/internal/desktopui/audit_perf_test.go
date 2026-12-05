@@ -91,7 +91,6 @@ func TestAuditPerfSchemeAView(t *testing.T) {
 	for _, theme := range []string{"light", "dark"} {
 		t.Run(theme, func(t *testing.T) {
 			d := newDemo("audit", theme)
-			d.audit.tabNav.Value = "perf"
 			d.audit.nav.Value = "perf"
 			d.audit.perf.loaded = true
 			d.audit.perf.data = sampleAuditPerfData()

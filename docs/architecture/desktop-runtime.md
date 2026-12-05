@@ -114,6 +114,10 @@ The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legac
 Open Audit Log from the Activity Rail. The view queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
+The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
+when the selection changes. Audit Log opens with **All traces** selected.
+Select a trace filter, **System and trust**, or **Performance** from the sidebar.
+Resetting filters in **System and trust** keeps that view selected.
 Trace IDs and structured evidence retain their stored values. The management
 menu exports the selected trace or the current filter results in JSONL or CSV,
 sets the audit retention period, and asks for confirmation before clearing.

@@ -693,17 +693,25 @@ func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
 	}
 	tt.Frame()
 
-	auditHeading, ok := tt.AccessByRole(ui.RoleHeading, "视图")
+	auditHeading, ok := tt.AccessByRole(ui.RoleHeading, "复制追踪")
 	if !ok {
-		t.Fatal("missing audit sidebar heading")
+		t.Fatal("missing audit copy sidebar heading")
 	}
-	auditTabItem, ok := tt.AccessByRole(ui.RoleListItem, "复制生命周期")
+	auditSystemHeading, ok := tt.AccessByRole(ui.RoleHeading, "系统与诊断")
 	if !ok {
-		t.Fatal("missing audit tab sidebar item")
+		t.Fatal("missing audit system sidebar heading")
 	}
 	auditImpactItem, ok := tt.AccessByRole(ui.RoleListItem, "全部追踪")
 	if !ok {
 		t.Fatal("missing audit impact sidebar item")
+	}
+	auditSystemItem, ok := tt.AccessByRole(ui.RoleListItem, "系统与信任")
+	if !ok {
+		t.Fatal("missing audit system sidebar item")
+	}
+	auditPerfItem, ok := tt.AccessByRole(ui.RoleListItem, "性能统计")
+	if !ok {
+		t.Fatal("missing audit perf sidebar item")
 	}
 	clearBtn, ok := tt.AccessByRole(ui.RoleButton, "清空本地审计")
 	if !ok {
@@ -714,16 +722,52 @@ func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
 		t.Fatalf("audit sidebar heading mismatch: audit=(%v,%v) plugins=(%v,%v)",
 			auditHeading.Bounds.X, auditHeading.Bounds.Y, pluginHeading.Bounds.X, pluginHeading.Bounds.Y)
 	}
-	if auditTabItem.Bounds.X != pluginItem.Bounds.X || auditTabItem.Bounds.W != pluginItem.Bounds.W {
-		t.Fatalf("audit tab item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
-			auditTabItem.Bounds.X, auditTabItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	if auditSystemHeading.Bounds.X != pluginHeading.Bounds.X {
+		t.Fatalf("audit system heading x mismatch: audit=%v plugins=%v",
+			auditSystemHeading.Bounds.X, pluginHeading.Bounds.X)
 	}
 	if auditImpactItem.Bounds.X != pluginItem.Bounds.X || auditImpactItem.Bounds.W != pluginItem.Bounds.W {
 		t.Fatalf("audit impact item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
 			auditImpactItem.Bounds.X, auditImpactItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
 	}
+	if auditSystemItem.Bounds.X != pluginItem.Bounds.X || auditSystemItem.Bounds.W != pluginItem.Bounds.W {
+		t.Fatalf("audit system item geometry mismatch: audit=(x=%v,w=%v) plugins=(x=%v,w=%v)",
+			auditSystemItem.Bounds.X, auditSystemItem.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
 	if clearBtn.Bounds.X != pluginItem.Bounds.X || clearBtn.Bounds.W != pluginItem.Bounds.W {
 		t.Fatalf("audit footer button geometry mismatch: footer=(x=%v,w=%v) nav=(x=%v,w=%v)",
 			clearBtn.Bounds.X, clearBtn.Bounds.W, pluginItem.Bounds.X, pluginItem.Bounds.W)
+	}
+
+	// Switching between copy traces, system & trust, and perf keeps all sidebar items mounted at identical bounds.
+	baselineImpactBounds := auditImpactItem.Bounds
+	baselineSystemBounds := auditSystemItem.Bounds
+	baselinePerfBounds := auditPerfItem.Bounds
+	for _, target := range []string{"系统与信任", "性能统计", "发送失败", "全部追踪"} {
+		if err := tt.Click(target); err != nil {
+			t.Fatalf("click audit nav %q: %v", target, err)
+		}
+		tt.Frame()
+		gotImpact, ok := tt.AccessByRole(ui.RoleListItem, "全部追踪")
+		if !ok {
+			t.Fatalf("after switching to %q, missing 全部追踪 item", target)
+		}
+		gotSystem, ok := tt.AccessByRole(ui.RoleListItem, "系统与信任")
+		if !ok {
+			t.Fatalf("after switching to %q, missing 系统与信任 item", target)
+		}
+		gotPerf, ok := tt.AccessByRole(ui.RoleListItem, "性能统计")
+		if !ok {
+			t.Fatalf("after switching to %q, missing 性能统计 item", target)
+		}
+		if gotImpact.Bounds != baselineImpactBounds {
+			t.Fatalf("after switching to %q, 全部追踪 bounds shifted: got %+v want %+v", target, gotImpact.Bounds, baselineImpactBounds)
+		}
+		if gotSystem.Bounds != baselineSystemBounds {
+			t.Fatalf("after switching to %q, 系统与信任 bounds shifted: got %+v want %+v", target, gotSystem.Bounds, baselineSystemBounds)
+		}
+		if gotPerf.Bounds != baselinePerfBounds {
+			t.Fatalf("after switching to %q, 性能统计 bounds shifted: got %+v want %+v", target, gotPerf.Bounds, baselinePerfBounds)
+		}
 	}
 }

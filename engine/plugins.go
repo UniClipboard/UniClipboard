@@ -512,7 +512,10 @@ func (e *Engine) registerPlugin(in PluginInstance, spec plugin.Spec) {
 			}
 		}
 		e.processors = append(e.processors, newStagedPipelineProcessor(spec.ID, spec.ProcessorStage, events, in.OnError == "block_sync", func(ctx context.Context, c *processingContext) error {
-			return p.Process(ctx, processView{c})
+			started := time.Now()
+			err := p.Process(ctx, processView{c})
+			e.perf.recordExec(spec.ID, time.Since(started))
+			return err
 		}))
 	}
 	if o, ok := in.Plugin.(plugin.Observer); ok {
@@ -694,7 +697,12 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 			cue:         cloneActionCueSpec(as.Cue),
 			cueRegex:    cueRegex,
 			timeout:     time.Duration(as.TimeoutMS) * time.Millisecond,
-			run:         func(ctx context.Context, c *actionContext) error { return a.Run(ctx, actionView{c, as.ID}) },
+			run: func(ctx context.Context, c *actionContext) error {
+				started := time.Now()
+				err := a.Run(ctx, actionView{c, as.ID})
+				e.perf.recordExec(spec.ID, time.Since(started))
+				return err
+			},
 		})
 	}
 }

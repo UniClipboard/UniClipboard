@@ -462,6 +462,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		Duration:    time.Since(started),
 	})
 	e.auditRecordEnrichment(task.auditGen, HistoryID(task.historyID), task.pluginID, time.Since(started).Milliseconds(), callErr)
+	e.perf.recordExec(string(task.pluginID), time.Since(started))
 
 	finishNow := historyNow().UnixMilli()
 	if callErr != nil {

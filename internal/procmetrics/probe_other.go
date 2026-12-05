@@ -25,3 +25,12 @@ func readPlatformSnapshot() Snapshot {
 	}
 	return snap
 }
+
+func readPlatformPIDSnapshot(int) Snapshot {
+	return Snapshot{
+		Monotonic:     time.Now(),
+		CPUStatus:     StatusUnsupported,
+		MemoryStatus:  StatusUnsupported,
+		WakeupsStatus: StatusUnsupported,
+	}
+}

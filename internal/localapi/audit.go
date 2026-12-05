@@ -26,12 +26,44 @@ type AuditManagementBackend interface {
 	SetAuditRetention(context.Context, int) error
 }
 
+// AuditPerfBackend is the optional local-service interface for plugin performance statistics.
+type AuditPerfBackend interface {
+	GetAuditPluginPerf(context.Context, engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error)
+	RegisterAuditPerfProcess(role string, pid int) bool
+}
+
 const AuditExportStatusTrailer = "Unic-Audit-Export-Status"
 
 // ListAuditTraces queries paginated local audit traces and collection availability.
 func (c *Client) ListAuditTraces(ctx context.Context, q engine.AuditListQuery) (out engine.AuditListResult, err error) {
 	err = c.do(ctx, "GET", auditQueryPath("/v1/audit/traces", q), nil, &out)
 	return out, err
+}
+
+// GetAuditPluginPerf queries per-plugin CPU and memory statistics for the given window.
+func (c *Client) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQuery) (out engine.AuditPluginPerfResult, err error) {
+	vals := url.Values{}
+	if v := strings.TrimSpace(q.Window); v != "" {
+		vals.Set("window", v)
+	}
+	if v := strings.TrimSpace(q.Runtime); v != "" {
+		vals.Set("runtime", v)
+	}
+	path := "/v1/audit/perf"
+	if encoded := vals.Encode(); encoded != "" {
+		path += "?" + encoded
+	}
+	err = c.do(ctx, "GET", path, nil, &out)
+	return out, err
+}
+
+// RegisterAuditPerfProcess registers or unregisters (pid <= 0) a local desktop
+// process role (gui, helper/tray, quick_panel) with unicd's local performance panel.
+func (c *Client) RegisterAuditPerfProcess(ctx context.Context, role string, pid int) error {
+	return c.do(ctx, "POST", "/v1/audit/perf/process", struct {
+		Role string `json:"role"`
+		PID  int    `json:"pid"`
+	}{Role: role, PID: pid}, nil)
 }
 
 func auditQueryPath(path string, q engine.AuditListQuery) string {

@@ -58,56 +58,83 @@ func initDarwinProbes() {
 	})
 }
 
-func darwinBootElapsed() time.Duration {
-	initDarwinProbes()
-	if darwinInitErr != nil || darwinMachContinuousTime == nil || darwinTimebase.Denom == 0 {
-		return 0
+func darwinTicksToDuration(ticks uint64) time.Duration {
+	if darwinTimebase.Denom == 0 {
+		return time.Duration(ticks)
 	}
-	ticks := darwinMachContinuousTime()
-	// Compute (ticks * numer) / denom safely without uint64 overflow.
 	numer := uint64(darwinTimebase.Numer)
 	denom := uint64(darwinTimebase.Denom)
 	ns := (ticks/denom)*numer + ((ticks%denom)*numer)/denom
 	return time.Duration(ns)
 }
 
-func readPlatformSnapshot() Snapshot {
+func darwinBootElapsed() time.Duration {
+	initDarwinProbes()
+	if darwinInitErr != nil || darwinMachContinuousTime == nil || darwinTimebase.Denom == 0 {
+		return 0
+	}
+	return darwinTicksToDuration(darwinMachContinuousTime())
+}
+
+func readDarwinSnapshot(pid int, self bool) Snapshot {
 	snap := Snapshot{
 		Monotonic:   time.Now(),
 		BootElapsed: darwinBootElapsed(),
-		GoHeapBytes: GoHeapBytes(),
 	}
-
-	var ru unix.Rusage
-	if err := unix.Getrusage(unix.RUSAGE_SELF, &ru); err != nil {
-		snap.CPUStatus = StatusError
-	} else {
-		snap.CPUTime = float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 +
-			float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
-		snap.CPUStatus = StatusOK
+	if self {
+		snap.GoHeapBytes = GoHeapBytes()
+		var ru unix.Rusage
+		if err := unix.Getrusage(unix.RUSAGE_SELF, &ru); err != nil {
+			snap.CPUStatus = StatusError
+		} else {
+			snap.CPUTime = float64(ru.Utime.Sec) + float64(ru.Utime.Usec)/1e6 +
+				float64(ru.Stime.Sec) + float64(ru.Stime.Usec)/1e6
+			snap.CPUStatus = StatusOK
+		}
 	}
 
 	initDarwinProbes()
 	if darwinInitErr != nil || darwinProcPIDRusage == nil {
+		if !self {
+			snap.CPUStatus = StatusError
+		}
 		snap.MemoryStatus = StatusError
 		snap.WakeupsStatus = StatusError
 		return snap
 	}
 
 	var info rusageInfoV0Data
-	rc := darwinProcPIDRusage(int32(os.Getpid()), rusageInfoV0, unsafe.Pointer(&info))
-	if rc != 0 {
+	if rc := darwinProcPIDRusage(int32(pid), rusageInfoV0, unsafe.Pointer(&info)); rc != 0 {
+		if !self {
+			snap.CPUStatus = StatusError
+		}
 		snap.MemoryStatus = StatusError
 		snap.WakeupsStatus = StatusError
 		return snap
 	}
-	if info.PhysFootprint == 0 {
+	if !self {
+		snap.CPUTime = darwinTicksToDuration(info.UserTime).Seconds() + darwinTicksToDuration(info.SystemTime).Seconds()
+		snap.CPUStatus = StatusOK
+	}
+	mem := info.PhysFootprint
+	if !self && mem == 0 {
+		mem = info.ResidentSize
+	}
+	if mem == 0 {
 		snap.MemoryStatus = StatusError
 	} else {
-		snap.MemoryFootprintBytes = info.PhysFootprint
+		snap.MemoryFootprintBytes = mem
 		snap.MemoryStatus = StatusOK
 	}
 	snap.Wakeups = info.InterruptWkups
 	snap.WakeupsStatus = StatusOK
 	return snap
+}
+
+func readPlatformSnapshot() Snapshot {
+	return readDarwinSnapshot(os.Getpid(), true)
+}
+
+func readPlatformPIDSnapshot(pid int) Snapshot {
+	return readDarwinSnapshot(pid, false)
 }

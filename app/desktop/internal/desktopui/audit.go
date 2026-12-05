@@ -21,7 +21,7 @@ type cachedAuditDetail struct {
 
 type auditWorkspaceState struct {
 	management             auditManagementState
-	tabNav                 desktopkit.NavState
+	perf                   auditPerfState
 	nav                    desktopkit.NavState
 	search                 string
 	targetFilter           string
@@ -89,25 +89,22 @@ func (a *auditWorkspaceState) clearDetailCache() {
 	a.detailCacheOrder = nil
 }
 
-func (d *viewState) auditTabValue() string {
-	if d.audit.tabNav.Value == "" {
-		if d.audit.nav.Value == "system" {
-			d.audit.tabNav.Value = "system"
-		} else {
-			d.audit.tabNav.Value = "copy"
-		}
-	}
-	return d.audit.tabNav.Value
-}
-
 func (d *viewState) auditNavValue() string {
-	if d.auditTabValue() == "system" {
-		return "system"
-	}
-	if d.audit.nav.Value == "" || d.audit.nav.Value == "system" {
+	if d.audit.nav.Value == "" {
 		d.audit.nav.Value = "all"
 	}
 	return d.audit.nav.Value
+}
+
+func (d *viewState) auditTabValue() string {
+	switch d.auditNavValue() {
+	case "system":
+		return "system"
+	case "perf":
+		return "perf"
+	default:
+		return "copy"
+	}
 }
 
 func (d *viewState) auditTimeRange() string {
@@ -307,13 +304,17 @@ func (l *liveState) loadAuditDetail(d *viewState, traceID string, force bool) {
 }
 
 func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {
+	tab := d.auditTabValue()
 	if d.live != nil {
-		d.live.loadAudit(d, false, "")
-		if !d.audit.detailFailed {
-			d.live.loadAuditDetail(d, d.audit.selectedID, false)
+		if tab == "perf" {
+			d.live.loadAuditPerf(d, false)
+		} else {
+			d.live.loadAudit(d, false, "")
+			if !d.audit.detailFailed {
+				d.live.loadAuditDetail(d, d.audit.selectedID, false)
+			}
 		}
 	}
-	tab := d.auditTabValue()
 	d.auditNavValue()
 	pal := newAuditPalette(k)
 
@@ -326,6 +327,50 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 	compactTB := winW > 0 && winW < 1020
 	if !narrowTB {
 		d.audit.narrowSearchOpen = false
+	}
+
+	const controlH float32 = 30
+	const controlR float32 = 8
+
+	if tab == "perf" {
+		sampleSec := d.audit.perf.data.SampleIntervalMs / 1000
+		if sampleSec <= 0 {
+			sampleSec = 5
+		}
+		subtitle := fmt.Sprintf(d.tr("%d 个进程与插件 · 采样间隔 %ds"), len(d.audit.perf.data.Plugins), sampleSec)
+		if compactTB {
+			subtitle = ""
+		}
+		return workspaceView{
+			props: desktopkit.SplitViewProps{
+				Title:          d.tr("性能统计"),
+				Subtitle:       subtitle,
+				ToolbarLabel:   d.tr("审计日志"),
+				ToolbarLoading: d.auditPerfShowBusy(),
+				Sidebar:        sidebar,
+				Toolbar: func() {
+					d.renderAuditPerfToolbar(c, k, controlH, controlR, narrowTB)
+				},
+			},
+			body: func() {
+				bodyCol := ui.Column(c.Key("audit-body")).Grow(1).MinHeight(0).MinWidth(0).Background(pal.workspaceBg)
+				bodyW := bodyCol.Bounds().W
+				if bodyW <= 0 {
+					switch {
+					case winW >= desktopkit.SidebarOverlayWidth:
+						bodyW = max(winW-270, 320)
+					case winW >= desktopkit.SinglePaneWidth:
+						bodyW = max(winW-56, 320)
+					default:
+						bodyW = winW
+					}
+				}
+				bodyCol.Children(func() {
+					d.renderAuditPerfView(c.Key("audit-perf"), k, pal, bodyW)
+				})
+			},
+			overlay: func() { d.renderAuditManagementDialogs(c.Key("audit-dialogs"), k) },
+		}
 	}
 
 	title := d.tr("复制生命周期追踪")
@@ -341,9 +386,6 @@ func (d *viewState) auditWorkspace(c *ui.Context, k desktopkit.Kit) workspaceVie
 	if compactTB {
 		subtitle = ""
 	}
-
-	const controlH float32 = 30
-	const controlR float32 = 8
 
 	searchBar := func() {
 		if narrowTB && !d.audit.narrowSearchOpen {
@@ -491,40 +533,30 @@ func (d *viewState) renderAuditToolbarFilters(c *ui.Context, k desktopkit.Kit, c
 		d.refreshAudit(true)
 	}
 
-	hasFilter := d.audit.search != "" || d.audit.targetFilter != "" || d.auditNavValue() != "all" || d.auditTimeRange() != "7d"
+	hasFilter := d.audit.search != "" || d.audit.targetFilter != "" || (d.auditTabValue() == "copy" && d.auditNavValue() != "all") || d.auditTimeRange() != "7d"
 	if hasFilter && k.Button(c.Key("reset"), d.tr("重置"), desktopkit.ButtonProps{
 		Variant: desktopkit.Subtle,
 		Size:    desktopkit.SizeSmall,
 	}).Height(controlH).Radius(controlR).Clicked() {
 		d.audit.search = ""
 		d.audit.targetFilter = ""
-		d.audit.tabNav.Value = "copy"
-		d.audit.nav.Value = "all"
+		if d.auditTabValue() == "copy" {
+			d.audit.nav.Value = "all"
+		}
 		d.audit.timeRange = "7d"
 		d.refreshAudit(true)
 	}
 }
 
 func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal auditPalette) {
+	infoTone := desktopkit.StatusInfo
+	okTone := desktopkit.StatusPositive
+	warnTone := desktopkit.StatusWarning
+	errTone := desktopkit.StatusCritical
 	sections := []desktopkit.SidebarNavSection{
 		{
-			ID:    "sec-persp",
-			Title: d.tr("视图"),
-			State: &d.audit.tabNav,
-			Items: []desktopkit.SidebarNavItem{
-				{ID: "copy", Label: d.tr("复制生命周期"), Icon: desktopkit.IconList},
-				{ID: "system", Label: d.tr("系统与信任"), Icon: desktopkit.IconLock},
-			},
-		},
-	}
-	if d.auditTabValue() == "copy" {
-		infoTone := desktopkit.StatusInfo
-		okTone := desktopkit.StatusPositive
-		warnTone := desktopkit.StatusWarning
-		errTone := desktopkit.StatusCritical
-		sections = append(sections, desktopkit.SidebarNavSection{
-			ID:    "sec-impact",
-			Title: d.tr("按影响面筛选"),
+			ID:    "sec-copy",
+			Title: d.tr("复制追踪"),
 			Items: []desktopkit.SidebarNavItem{
 				{ID: "all", Label: d.tr("全部追踪"), Status: &infoTone},
 				{ID: "synced", Label: d.tr("有传输记录"), Status: &okTone},
@@ -533,7 +565,15 @@ func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal audi
 				{ID: "unknown", Label: d.tr("结果未知"), Status: &warnTone},
 				{ID: "received", Label: d.tr("对端接收"), Status: &infoTone},
 			},
-		})
+		},
+		{
+			ID:    "sec-system",
+			Title: d.tr("系统与诊断"),
+			Items: []desktopkit.SidebarNavItem{
+				{ID: "system", Label: d.tr("系统与信任"), Icon: desktopkit.IconLock},
+				{ID: "perf", Label: d.tr("性能统计"), Icon: desktopkit.IconQuickPanel},
+			},
+		},
 	}
 
 	k.SidebarNav(c, &d.audit.nav, desktopkit.SidebarNavProps{
@@ -544,22 +584,15 @@ func (d *viewState) renderAuditSidebar(c *ui.Context, k desktopkit.Kit, pal audi
 		},
 	}).Grow(1)
 
-	switch {
-	case d.audit.tabNav.Changed():
-		if d.audit.tabNav.Value == "system" {
-			d.audit.nav.Value = "system"
-		} else if d.audit.nav.Value == "system" || d.audit.nav.Value == "" {
-			d.audit.nav.Value = "all"
+	if d.audit.nav.Changed() {
+		d.audit.returnTraceID = ""
+		d.audit.detailOpen = false
+		d.selectAuditTrace("")
+		if d.auditNavValue() == "perf" {
+			d.refreshAuditPerf()
+		} else {
+			d.refreshAudit(true)
 		}
-		d.audit.returnTraceID = ""
-		d.audit.detailOpen = false
-		d.selectAuditTrace("")
-		d.refreshAudit(true)
-	case d.audit.nav.Changed():
-		d.audit.returnTraceID = ""
-		d.audit.detailOpen = false
-		d.selectAuditTrace("")
-		d.refreshAudit(true)
 	}
 }
 

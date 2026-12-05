@@ -4,6 +4,7 @@ package resourcereport
 
 import (
 	"context"
+	"os"
 	"sync"
 	"time"
 
@@ -393,6 +394,16 @@ func (r *Reporter) Close() {
 		defer cancel()
 		_ = r.client.SendResourceSample(ctx, *exitSample)
 	}
+	r.registerPerfPID(context.Background(), 0)
+}
+
+func (r *Reporter) registerPerfPID(parent context.Context, pid int) {
+	if r == nil || r.client == nil || r.role == "" {
+		return
+	}
+	reqCtx, cancel := context.WithTimeout(parent, 500*time.Millisecond)
+	defer cancel()
+	_ = r.client.RegisterAuditPerfProcess(reqCtx, r.role, pid)
 }
 
 func (r *Reporter) isEpochActive(epoch uint64) bool {
@@ -449,10 +460,16 @@ func (r *Reporter) run(ctx context.Context) {
 		arm(true)
 	}
 
+	r.registerPerfPID(ctx, os.Getpid())
+	perfKeepalive := time.NewTicker(30 * time.Second)
+	defer perfKeepalive.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-perfKeepalive.C:
+			r.registerPerfPID(ctx, os.Getpid())
 		case <-r.notify:
 			events, overflow := r.popStateEvents()
 			r.mu.Lock()

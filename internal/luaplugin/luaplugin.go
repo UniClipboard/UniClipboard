@@ -306,6 +306,9 @@ func (b *base) Spec() plugin.Spec {
 	return s
 }
 
+// LuaPlugin identifies this plugin as running inside the Lua VM sandbox.
+func (b *base) LuaPlugin() bool { return true }
+
 // callLocked calls tbl[name](args...) if the method exists. The caller holds mu.
 func (b *base) callLocked(ctx context.Context, name string, args ...lua.LValue) error {
 	if b.dead {

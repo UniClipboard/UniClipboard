@@ -18,6 +18,7 @@ paths:
   - app/desktop/internal/i18n
   - app/desktop/internal/notifications
   - app/desktop/internal/quickpanel
+  - app/desktop/internal/resourcereport
   - app/desktop/cmd/unic-desktop
   - internal/localconfig
   - internal/cloudauth
@@ -113,12 +114,23 @@ The bottom detail ActionDock `...` more menu (`history.actionbar_more` and legac
 Open Audit Log from the Activity Rail. The view queries the service for local
 trace details, related Action traces and collection availability. Workspace,
 timeline, and management labels follow the selected Desktop interface language.
+The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
+when the selection changes. Audit Log opens with **All traces** selected.
+Select a trace filter, **System and trust**, or **Performance** from the sidebar.
+Resetting filters in **System and trust** keeps that view selected.
 Trace IDs and structured evidence retain their stored values. The management
 menu exports the selected trace or the current filter results in JSONL or CSV,
 sets the audit retention period, and asks for confirmation before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).
+
+The **Performance** view reads recent in-memory samples from `unicd`.
+The view filters by runtime type and time range and can refresh on demand.
+GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
+every 30 seconds. They request removal at shutdown. Registration runs
+independently of remote telemetry settings.
+See the [performance API](../contracts/local-service-contract.md#local-audit-performance).
 
 ## Main-window decoration
 

@@ -42,15 +42,16 @@ func fileTimeSeconds(ft windows.Filetime) float64 {
 	return float64(ticks) / 1e7
 }
 
-func readPlatformSnapshot() Snapshot {
+func readWindowsHandleSnapshot(h windows.Handle, self bool) Snapshot {
 	snap := Snapshot{
 		Monotonic:     time.Now(),
 		BootElapsed:   windowsBootElapsed(),
-		GoHeapBytes:   GoHeapBytes(),
 		WakeupsStatus: StatusUnsupported,
 	}
+	if self {
+		snap.GoHeapBytes = GoHeapBytes()
+	}
 
-	h := windows.CurrentProcess()
 	var created, exited, kernel, user windows.Filetime
 	if err := windows.GetProcessTimes(h, &created, &exited, &kernel, &user); err != nil {
 		snap.CPUStatus = StatusError
@@ -81,4 +82,23 @@ func readPlatformSnapshot() Snapshot {
 		snap.MemoryStatus = StatusOK
 	}
 	return snap
+}
+
+func readPlatformSnapshot() Snapshot {
+	return readWindowsHandleSnapshot(windows.CurrentProcess(), true)
+}
+
+func readPlatformPIDSnapshot(pid int) Snapshot {
+	h, err := windows.OpenProcess(windows.PROCESS_QUERY_LIMITED_INFORMATION, false, uint32(pid))
+	if err != nil {
+		return Snapshot{
+			Monotonic:     time.Now(),
+			BootElapsed:   windowsBootElapsed(),
+			CPUStatus:     StatusError,
+			MemoryStatus:  StatusError,
+			WakeupsStatus: StatusUnsupported,
+		}
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	return readWindowsHandleSnapshot(h, false)
 }

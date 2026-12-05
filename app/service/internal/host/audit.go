@@ -30,3 +30,11 @@ func (n *Node) ClearAudit(ctx context.Context) (engine.AuditTraceDetail, error) 
 func (n *Node) SetAuditRetention(ctx context.Context, days int) error {
 	return n.e.SetAuditRetention(ctx, days)
 }
+
+func (n *Node) GetAuditPluginPerf(ctx context.Context, q engine.AuditPluginPerfQuery) (engine.AuditPluginPerfResult, error) {
+	return n.e.GetAuditPluginPerf(ctx, q)
+}
+
+func (n *Node) RegisterAuditPerfProcess(role string, pid int) bool {
+	return n.e.RegisterHostProcess(role, pid)
+}

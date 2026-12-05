@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import type { EngineOperation } from "@/engine/types";
+import { recordSendDeviceUsage } from "./sendDeviceUsage";
 
 export type HistorySendPhase =
   | "idle"
@@ -235,9 +236,10 @@ export function useHistorySend(visible: boolean, historyID?: string) {
 
       try {
         const result = await useEngineStore.getState().resendHistoryItem(historyID, eligible);
+        const opID = result.sync_disposition === "queued" ? result.operation_id : undefined;
+        if (opID) recordSendDeviceUsage(eligible);
         if (session.current !== current) return;
-        if (result.sync_disposition === "queued" && result.operation_id) {
-          const opID = result.operation_id;
+        if (opID) {
           setSlots((prev) => {
             const next = { ...prev };
             for (const id of eligible) {

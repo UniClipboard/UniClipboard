@@ -5,6 +5,7 @@ import { parseEngineError, unicEngineNative } from "@/engine/nativeModule";
 import { useEngineStore } from "@/engine/store";
 import i18n from "@/i18n";
 import { SendSheet } from "./SendSheet";
+import { loadSendDeviceUsage } from "./sendDeviceUsage";
 import { useSendSheetStore } from "./sendSheetStore";
 
 const shareURL = applicationId ? `${applicationId.toLowerCase()}://share` : null;
@@ -14,6 +15,7 @@ export function SendSheetHost() {
   const request = useSendSheetStore((state) => state.queue[0]);
   const finish = useSendSheetStore((state) => state.finish);
   const [closing, setClosing] = useState(false);
+  const [deviceUsageLoaded, setDeviceUsageLoaded] = useState(false);
   const close = useCallback(() => {
     if (request && useSendSheetStore.getState().queue[0] === request) setClosing(true);
   }, [request]);
@@ -25,6 +27,9 @@ export function SendSheetHost() {
   useEffect(() => {
     if (mode !== "live") return;
     let disposed = false;
+    void loadSendDeviceUsage().then(() => {
+      if (!disposed) setDeviceUsageLoaded(true);
+    });
     let running = false;
     let requested = false;
     const syncShareSession = () => {
@@ -87,7 +92,7 @@ export function SendSheetHost() {
 
   return (
     <SendSheet
-      visible={Boolean(request) && !closing}
+      visible={Boolean(request) && !closing && (mode !== "live" || deviceUsageLoaded)}
       targetItem={request?.item}
       initialDraftText={request?.draftText}
       onClose={close}

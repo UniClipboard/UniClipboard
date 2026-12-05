@@ -38,6 +38,7 @@ import { iosAccent, iosColors, iosKindTints, iosSystemHex } from '@/theme/iosDes
 import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import { SendDeviceAvatar } from './SendDeviceAvatar';
+import { recordSendDeviceUsage } from './sendDeviceUsage';
 import { useHistorySend } from './useHistorySend';
 import {
   isDeviceConnected,
@@ -305,6 +306,7 @@ export function SendSheet({
         .commitText(trimmed, targetIds.length > 0 ? targetIds : undefined);
       setDraftText('');
       if (res.operation_id) {
+        recordSendDeviceUsage(targetIds);
         historySend.trackOperation(res.operation_id, effectiveIds);
       } else {
         onClose();
@@ -371,6 +373,7 @@ export function SendSheet({
       const res = await useEngineStore.getState().pickAndCommitFile(targetIds);
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
+          if (targetIds) recordSendDeviceUsage(targetIds);
           const trackIds =
             targetIds && targetIds.length > 0
               ? targetIds

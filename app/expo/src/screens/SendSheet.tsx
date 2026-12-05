@@ -32,6 +32,7 @@ import { showUnavailable } from "@/shell/notice";
 import type { ClipboardItem } from "@/types/clipboard";
 import { formatFileSize } from "@/utils";
 import { SendDeviceAvatar } from "./SendDeviceAvatar";
+import { recordSendDeviceUsage } from "./sendDeviceUsage";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
 import {
   isDeviceConnected,
@@ -161,6 +162,7 @@ export function SendSheet({
         .commitText(trimmed, targetIds.length > 0 ? targetIds : undefined);
       setDraftText("");
       if (res.operation_id) {
+        recordSendDeviceUsage(targetIds);
         const trackIds =
           targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
         historySend.trackOperation(res.operation_id, trackIds);
@@ -229,6 +231,7 @@ export function SendSheet({
       const res = await useEngineStore.getState().pickAndCommitFile(targetIds);
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
+          if (targetIds) recordSendDeviceUsage(targetIds);
           const trackIds =
             targetIds && targetIds.length > 0
               ? targetIds

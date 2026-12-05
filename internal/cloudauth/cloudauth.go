@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/url"
@@ -22,6 +23,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -109,15 +111,17 @@ func (c *DeviceCredential) clone() *DeviceCredential {
 // AccessToken, RefreshToken, and DeviceCredential.Credential are secrets and
 // must never be logged or echoed.
 type Session struct {
-	State             string            `json:"state,omitempty"`
-	CloudURL          string            `json:"cloud_url"`
-	AccessToken       string            `json:"access_token,omitempty"`
-	AccessExpiresAtMs int64             `json:"access_expires_at_ms,omitempty"`
-	RefreshToken      string            `json:"refresh_token,omitempty"`
-	DeviceName        string            `json:"device_name,omitempty"`
-	User              User              `json:"user"`
-	SignedInAtMs      int64             `json:"signed_in_at_ms"`
-	DeviceCredential  *DeviceCredential `json:"device_credential,omitempty"`
+	RelayDiscovery
+	State             string                      `json:"state,omitempty"`
+	CloudURL          string                      `json:"cloud_url"`
+	AccessToken       string                      `json:"access_token,omitempty"`
+	AccessExpiresAtMs int64                       `json:"access_expires_at_ms,omitempty"`
+	RefreshToken      string                      `json:"refresh_token,omitempty"`
+	DeviceName        string                      `json:"device_name,omitempty"`
+	User              User                        `json:"user"`
+	SignedInAtMs      int64                       `json:"signed_in_at_ms"`
+	DeviceCredential  *DeviceCredential           `json:"device_credential,omitempty"`
+	RelayCredentials  map[string]DeviceCredential `json:"relay_credentials,omitempty"`
 }
 
 // EffectiveState returns SessionStateReauthRequired, SessionStateActive, or ""
@@ -136,6 +140,11 @@ func (s Session) EffectiveState() string {
 func (s Session) Clone() Session {
 	cp := s
 	cp.DeviceCredential = s.DeviceCredential.clone()
+	cp.TrustedOrigins = slices.Clone(s.TrustedOrigins)
+	cp.RelayCredentials = maps.Clone(s.RelayCredentials)
+	for origin, credential := range cp.RelayCredentials {
+		cp.RelayCredentials[origin] = *credential.clone()
+	}
 	return cp
 }
 
@@ -166,6 +175,10 @@ func (s Session) HasActiveCredential(now time.Time) bool {
 // NeedsRotation reports whether s has no usable managed credential or has
 // reached Cloud's rotate_after_ms window at now.
 func (s Session) NeedsRotation(now time.Time) bool {
+	if s.current(now) && s.RecommendedOrigin != "" &&
+		(s.DeviceCredential == nil || credentialOrigin(*s.DeviceCredential) != s.RecommendedOrigin) {
+		return true
+	}
 	if !s.HasActiveCredential(now) {
 		return true
 	}
@@ -361,6 +374,8 @@ func LoadSession(profileDir string) (Session, bool, error) {
 		s.AccessExpiresAtMs = 0
 		s.RefreshToken = ""
 		s.DeviceCredential = nil
+		s.RelayCredentials = nil
+		s.RelayDiscovery = RelayDiscovery{}
 		return s, true, nil
 	case SessionStateActive:
 		s.State = SessionStateActive
@@ -400,6 +415,8 @@ func SaveSession(profileDir string, sess Session) error {
 		cp.AccessExpiresAtMs = 0
 		cp.RefreshToken = ""
 		cp.DeviceCredential = nil
+		cp.RelayCredentials = nil
+		cp.RelayDiscovery = RelayDiscovery{}
 	case SessionStateActive:
 		cp.State = SessionStateActive
 		if cp.DeviceCredential != nil {
@@ -590,6 +607,7 @@ func Refresh(ctx context.Context, cli *http.Client, sess Session) (Session, erro
 		}
 	}
 	var out struct {
+		RelayDiscovery
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"`
@@ -598,6 +616,9 @@ func Refresh(ctx context.Context, cli *http.Client, sess Session) (Session, erro
 		return Session{}, errors.New("cloud token refresh returned invalid response")
 	}
 	updated := sess.Clone()
+	if out.TrustedOrigins != nil {
+		updated.RelayDiscovery = out.validated(time.Now())
+	}
 	updated.State = SessionStateActive
 	updated.CloudURL = cloudURL
 	updated.AccessToken = strings.TrimSpace(out.AccessToken)
@@ -664,14 +685,14 @@ func IssueDeviceCredential(ctx context.Context, cli *http.Client, sess Session, 
 		return DeviceCredential{}, cur, err
 	}
 	label := resolveDeviceName(firstNonEmpty(deviceName, cur.DeviceName))
-	cred, apiErr, err := postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label)
+	cred, apiErr, err := postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label, relayCredentialRequest{})
 	if err != nil && apiErr != nil && apiErr.Status == http.StatusUnauthorized && !apiErr.IsAuthoritativeRevocation() && strings.TrimSpace(cur.RefreshToken) != "" {
 		refreshed, rerr := Refresh(ctx, httpCli, cur)
 		if rerr != nil {
 			return DeviceCredential{}, cur, rerr
 		}
 		cur = refreshed
-		cred, _, err = postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label)
+		cred, _, err = postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label, relayCredentialRequest{})
 	}
 	if err != nil {
 		return DeviceCredential{}, cur, err
@@ -775,6 +796,7 @@ func exchangeCode(ctx context.Context, cli *http.Client, cloudURL, code, verifie
 		}
 	}
 	var out struct {
+		RelayDiscovery
 		AccessToken  string `json:"access_token"`
 		RefreshToken string `json:"refresh_token"`
 		ExpiresIn    int64  `json:"expires_in"`
@@ -785,12 +807,13 @@ func exchangeCode(ctx context.Context, cli *http.Client, cloudURL, code, verifie
 	}
 	now := time.Now()
 	sess := Session{
-		State:        SessionStateActive,
-		CloudURL:     cloudURL,
-		AccessToken:  strings.TrimSpace(out.AccessToken),
-		RefreshToken: strings.TrimSpace(out.RefreshToken),
-		DeviceName:   deviceName,
-		SignedInAtMs: now.UnixMilli(),
+		RelayDiscovery: out.validated(now),
+		State:          SessionStateActive,
+		CloudURL:       cloudURL,
+		AccessToken:    strings.TrimSpace(out.AccessToken),
+		RefreshToken:   strings.TrimSpace(out.RefreshToken),
+		DeviceName:     deviceName,
+		SignedInAtMs:   now.UnixMilli(),
 	}
 	if out.ExpiresIn > 0 {
 		sess.AccessExpiresAtMs = now.Add(time.Duration(out.ExpiresIn) * time.Second).UnixMilli()
@@ -801,10 +824,17 @@ func exchangeCode(ctx context.Context, cli *http.Client, cloudURL, code, verifie
 	return sess, nil
 }
 
-func postDeviceCredential(ctx context.Context, cli *http.Client, cloudURL, accessToken, deviceName string) (DeviceCredential, *APIError, error) {
-	payload, err := json.Marshal(map[string]string{
+func postDeviceCredential(ctx context.Context, cli *http.Client, cloudURL, accessToken, deviceName string, target relayCredentialRequest) (DeviceCredential, *APIError, error) {
+	fields := map[string]any{
 		"device_name": deviceName,
-	})
+	}
+	if target.origin != "" {
+		fields["relay_origin"] = target.origin
+	}
+	if target.drain {
+		fields["drain"] = true
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return DeviceCredential{}, nil, err
 	}
@@ -843,6 +873,9 @@ func postDeviceCredential(ctx context.Context, cli *http.Client, cloudURL, acces
 	cred.KeyPrefix = strings.TrimSpace(cred.KeyPrefix)
 	cred.Credential = strings.TrimSpace(cred.Credential)
 	cred.RelayURL = normRelayURL
+	if target.origin != "" && credentialOrigin(cred) != target.origin {
+		return DeviceCredential{}, nil, errors.New("cloud returned a credential for a different relay origin")
+	}
 	return cred, nil, nil
 }
 

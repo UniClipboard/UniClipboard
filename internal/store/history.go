@@ -115,6 +115,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
   device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
 ) WITHOUT ROWID;`), // v2 original-image capability on saved Relay routes (0054)
 	execStep(relayOriginalImagesSchema), // repair profiles that ran step 4 before the capability table was added
+	migrateRelayFleet,
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {

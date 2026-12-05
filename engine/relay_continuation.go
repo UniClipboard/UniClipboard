@@ -108,16 +108,16 @@ func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, 
 	if clip.HedgeEligible() {
 		return relaySendResult{}, false, nil
 	}
-	client, _, limit, ok := e.relay.snapshotClient()
-	if !ok || view.set.total >= limit {
-		return relaySendResult{}, false, nil
-	}
 	device, err := e.st.Device(initial.peerID)
 	if err != nil {
 		return relaySendResult{}, false, nil
 	}
 	route, err := e.st.RelayRoute(initial.peerID)
-	if err != nil || route.MailboxID == "" || route.DeliveryToken == "" || client.ValidatePeerOrigin(route.RelayOrigin) != nil {
+	if err != nil {
+		return relaySendResult{}, false, nil
+	}
+	client, limit, ok := e.relay.outboundClient(parent, route, false)
+	if !ok || view.set.total >= limit {
 		return relaySendResult{}, false, nil
 	}
 	if route.MaxBytes > 0 {
@@ -987,6 +987,13 @@ func (s *relayContinuation) uploadMissing(ctx context.Context, prep *relayclient
 		return relayContinuationUpload{err: err}
 	}
 	plan := s.plan
+	relay := s.backend.e.relay
+	if _, _, official := relay.directory(ctx, false); official {
+		client, _, ok := relay.outboundClient(ctx, plan.route, true)
+		if !ok || client != s.client {
+			return relayContinuationUpload{err: retryable(newErr(CodeUnavailable, "relay route or credential is unavailable"))}
+		}
+	}
 	out, err := s.client.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, s.env, prep)
 	if err != nil {
 		var failure *relayclient.Error
@@ -1137,14 +1144,22 @@ func (s *relayContinuation) relayPolicy() error {
 	if err := s.backend.continuationPolicy(s.plan, s.initial); err != nil {
 		return err
 	}
-	cli, _, maxBytes, active := s.backend.e.relay.snapshotClient()
-	route, err := s.backend.e.st.RelayRoute(s.plan.peerID)
-	// Check the active client and the current route identity before each upload.
-	if !active || cli != s.client || err != nil || route.RelayOrigin != s.plan.route.RelayOrigin ||
-		route.MailboxID != s.plan.route.MailboxID || route.DeliveryToken != s.plan.route.DeliveryToken || route.Epoch != s.plan.route.Epoch {
-		return newErr(CodeUnavailable, "relay route changed during transfer")
+	relay := s.backend.e.relay
+	relay.mu.Lock()
+	active := relay.active && (relay.client == s.client || relay.clients[s.client.Origin()] == s.client)
+	maxBytes := relay.maxBytes
+	relay.mu.Unlock()
+	if !active {
+		return newErr(CodeUnavailable, "relay route is unavailable")
 	}
-	if (route.MaxBytes > 0 && s.env.TotalCiphertextBytes > route.MaxBytes) || s.env.TotalCiphertextBytes > maxBytes {
+	if _, _, official := relay.directory(context.Background(), false); !official {
+		route, err := s.backend.e.st.RelayRoute(s.plan.peerID)
+		if err != nil || route.RelayOrigin != s.plan.route.RelayOrigin || route.MailboxID != s.plan.route.MailboxID ||
+			route.DeliveryToken != s.plan.route.DeliveryToken || route.Epoch != s.plan.route.Epoch {
+			return newErr(CodeUnavailable, "relay route changed during transfer")
+		}
+	}
+	if (s.plan.route.MaxBytes > 0 && s.env.TotalCiphertextBytes > s.plan.route.MaxBytes) || s.env.TotalCiphertextBytes > maxBytes {
 		return newErr(CodeLimitExceeded, "encrypted payload exceeds relay limit")
 	}
 	return nil

@@ -30,6 +30,37 @@ const relayOriginalImagesSchema = `CREATE TABLE IF NOT EXISTS device_relay_origi
   device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
 ) WITHOUT ROWID;`
 
+const relayFleetSchema = `
+ALTER TABLE device_relay_tokens RENAME TO device_relay_tokens_single_origin;
+CREATE TABLE device_relay_tokens (
+  device_id      TEXT NOT NULL REFERENCES devices (id) ON DELETE CASCADE,
+  relay_origin   TEXT NOT NULL,
+  delivery_token TEXT NOT NULL,
+  token_hash     TEXT NOT NULL,
+  epoch          INTEGER NOT NULL DEFAULT 1,
+  created_ms     INTEGER NOT NULL,
+  PRIMARY KEY (device_id, relay_origin)
+) WITHOUT ROWID;
+INSERT INTO device_relay_tokens SELECT * FROM device_relay_tokens_single_origin;
+DROP TABLE device_relay_tokens_single_origin;
+CREATE TABLE relay_official_mailboxes (
+  origin TEXT PRIMARY KEY,
+  stop_after_ms INTEGER NOT NULL
+) WITHOUT ROWID;
+`
+
+func migrateRelayFleet(tx *sql.Tx) error {
+	exists, err := tableExists(tx, "relay_official_mailboxes")
+	if err != nil || exists {
+		return err
+	}
+	if err := ensureColumn(tx, "device_relay_routes", "multi_origin", "INTEGER NOT NULL DEFAULT 0"); err != nil {
+		return err
+	}
+	_, err = tx.Exec(relayFleetSchema)
+	return err
+}
+
 var (
 	ErrRelayRouteNotFound = errors.New("store: no relay route for device")
 	ErrRelayTokenNotFound = errors.New("store: no relay token for device")
@@ -47,6 +78,7 @@ type RelayRoute struct {
 	UpdatedMs        int64
 	OriginalImages   bool
 	OriginalImagesV2 bool
+	MultiOrigin      bool
 }
 
 // RelayToken is the per-peer delivery token this device issued for its own mailbox.
@@ -71,18 +103,27 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
-	_, err = tx.Exec(`INSERT INTO device_relay_routes (device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+	result, err := tx.Exec(`INSERT INTO device_relay_routes (device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms, multi_origin)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(device_id) DO UPDATE SET
 			relay_origin = excluded.relay_origin,
 			mailbox_id = excluded.mailbox_id,
 			delivery_token = excluded.delivery_token,
 			max_bytes = excluded.max_bytes,
 			epoch = excluded.epoch,
-			updated_ms = excluded.updated_ms`,
-		r.DeviceID, r.RelayOrigin, r.MailboxID, r.DeliveryToken, r.MaxBytes, r.Epoch, r.UpdatedMs)
+			updated_ms = excluded.updated_ms,
+			multi_origin = excluded.multi_origin
+		WHERE excluded.updated_ms >= device_relay_routes.updated_ms`,
+		r.DeviceID, r.RelayOrigin, r.MailboxID, r.DeliveryToken, r.MaxBytes, r.Epoch, r.UpdatedMs, r.MultiOrigin)
 	if err != nil {
 		return err
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return tx.Commit()
 	}
 	if r.OriginalImages {
 		_, err = tx.Exec(`INSERT OR IGNORE INTO device_relay_original_images (device_id) VALUES (?)`, r.DeviceID)
@@ -105,11 +146,11 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 
 func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 	var r RelayRoute
-	err := s.db.QueryRow(`SELECT route.device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms,
+	err := s.db.QueryRow(`SELECT route.device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms, multi_origin,
 		EXISTS (SELECT 1 FROM device_relay_original_images AS i WHERE i.device_id = route.device_id),
 		EXISTS (SELECT 1 FROM device_relay_original_images_v2 AS i WHERE i.device_id = route.device_id)
 		FROM device_relay_routes AS route WHERE route.device_id = ?`, deviceID).
-		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.OriginalImages, &r.OriginalImagesV2)
+		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.MultiOrigin, &r.OriginalImages, &r.OriginalImagesV2)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RelayRoute{}, ErrRelayRouteNotFound
 	}
@@ -127,20 +168,15 @@ func (s *Store) UpsertRelayToken(t RelayToken) error {
 	}
 	_, err := s.db.Exec(`INSERT INTO device_relay_tokens (device_id, relay_origin, delivery_token, token_hash, epoch, created_ms)
 		VALUES (?, ?, ?, ?, ?, ?)
-		ON CONFLICT(device_id) DO UPDATE SET
-			relay_origin = excluded.relay_origin,
-			delivery_token = excluded.delivery_token,
-			token_hash = excluded.token_hash,
-			epoch = excluded.epoch,
-			created_ms = excluded.created_ms`,
+		ON CONFLICT(device_id, relay_origin) DO NOTHING`,
 		t.DeviceID, t.RelayOrigin, t.DeliveryToken, t.TokenHash, t.Epoch, t.CreatedMs)
 	return err
 }
 
-func (s *Store) RelayToken(deviceID string) (RelayToken, error) {
+func (s *Store) RelayToken(deviceID, origin string) (RelayToken, error) {
 	var t RelayToken
 	err := s.db.QueryRow(`SELECT device_id, relay_origin, delivery_token, token_hash, epoch, created_ms
-		FROM device_relay_tokens WHERE device_id = ?`, deviceID).
+		FROM device_relay_tokens WHERE device_id = ? AND relay_origin = ?`, deviceID, origin).
 		Scan(&t.DeviceID, &t.RelayOrigin, &t.DeliveryToken, &t.TokenHash, &t.Epoch, &t.CreatedMs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RelayToken{}, ErrRelayTokenNotFound
@@ -148,19 +184,16 @@ func (s *Store) RelayToken(deviceID string) (RelayToken, error) {
 	return t, err
 }
 
-func (s *Store) DeleteRelayToken(deviceID string) (RelayToken, error) {
-	tok, err := s.RelayToken(deviceID)
-	if err != nil {
-		return RelayToken{}, err
-	}
-	if _, err := s.db.Exec(`DELETE FROM device_relay_tokens WHERE device_id = ?`, deviceID); err != nil {
-		return RelayToken{}, err
-	}
-	return tok, nil
+func (s *Store) DeleteRelayTokens(deviceID string) ([]RelayToken, error) {
+	return scanRelayTokens(s.db.Query(`DELETE FROM device_relay_tokens WHERE device_id = ?
+		RETURNING device_id, relay_origin, delivery_token, token_hash, epoch, created_ms`, deviceID))
 }
 
 func (s *Store) RelayTokens() ([]RelayToken, error) {
-	rows, err := s.db.Query(`SELECT device_id, relay_origin, delivery_token, token_hash, epoch, created_ms FROM device_relay_tokens`)
+	return scanRelayTokens(s.db.Query(`SELECT device_id, relay_origin, delivery_token, token_hash, epoch, created_ms FROM device_relay_tokens`))
+}
+
+func scanRelayTokens(rows *sql.Rows, err error) ([]RelayToken, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -174,4 +207,35 @@ func (s *Store) RelayTokens() ([]RelayToken, error) {
 		out = append(out, t)
 	}
 	return out, rows.Err()
+}
+
+func (s *Store) RelayMailboxDrain(origin string, stopAfterMs int64) (int64, error) {
+	var deadline int64
+	err := s.db.QueryRow(`UPDATE relay_official_mailboxes SET stop_after_ms = CASE WHEN stop_after_ms = 0 THEN ? ELSE stop_after_ms END
+		WHERE origin = ? RETURNING stop_after_ms`, stopAfterMs, origin).Scan(&deadline)
+	return deadline, err
+}
+
+func (s *Store) RememberOfficialRelayMailbox(origin string) error {
+	_, err := s.db.Exec(`INSERT INTO relay_official_mailboxes (origin, stop_after_ms) VALUES (?, 0)
+		ON CONFLICT(origin) DO UPDATE SET stop_after_ms = 0 WHERE stop_after_ms != 0`, origin)
+	return err
+}
+
+func (s *Store) OfficialRelayMailboxes() (map[string]int64, error) {
+	rows, err := s.db.Query(`SELECT origin, stop_after_ms FROM relay_official_mailboxes`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	result := make(map[string]int64)
+	for rows.Next() {
+		var origin string
+		var deadline int64
+		if err := rows.Scan(&origin, &deadline); err != nil {
+			return nil, err
+		}
+		result[origin] = deadline
+	}
+	return result, rows.Err()
 }

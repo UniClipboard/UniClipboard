@@ -202,6 +202,15 @@ func (c *mobileCloudRelay) AccessKey(origin string) (string, bool) {
 		return effectiveMobileManualKey(manualKey), true
 	}
 	sess, ok := c.mgr.Current()
+	if ok && c.officialRelayDiscoveryEnabled() {
+		if credential, valid := sess.RelayCredential(normOrigin, c.nowFn()); valid {
+			return credential.Credential, true
+		}
+		if sess.TrustedOrigins != nil && normOrigin == relayclient.DefaultURL {
+			key := effectiveMobileManualKey(manualKey)
+			return key, key != ""
+		}
+	}
 	if ok && sess.HasActiveCredential(c.nowFn()) {
 		expected := mobileOfficialRelayOrigin(sess)
 		if expected != "" && normOrigin == expected {
@@ -235,6 +244,14 @@ func (c *mobileCloudRelay) OnUnauthorized(ctx context.Context, origin, rejectedK
 	if err != nil {
 		c.opMu.Unlock()
 		return false
+	}
+	if c.officialRelayDiscoveryEnabled() && sess.TrustedOrigins != nil {
+		c.opMu.Unlock()
+		rotated := c.mgr.HandleFleetRelayUnauthorized(ctx, normOrigin, rejectedKey)
+		if rotated {
+			c.notify()
+		}
+		return rotated
 	}
 	expected := mobileOfficialRelayOrigin(sess)
 	if sess.DeviceCredential != nil && strings.TrimSpace(sess.DeviceCredential.RelayURL) != "" {
@@ -277,6 +294,38 @@ func (c *mobileCloudRelay) OnUnauthorized(ctx context.Context, origin, rejectedK
 	return true
 }
 
+func (c *mobileCloudRelay) officialRelayDiscoveryEnabled() bool {
+	if c == nil || c.mgr == nil || strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")) != "" {
+		return false
+	}
+	syncEnabled, relayEnabled, rawURL, _ := c.storedConfig()
+	return syncEnabled && relayEnabled && strings.TrimSpace(rawURL) == ""
+}
+
+func (c *mobileCloudRelay) RelayDirectory(ctx context.Context, refresh bool) (string, []string, bool) {
+	if !c.officialRelayDiscoveryEnabled() {
+		return "", nil, false
+	}
+	return c.mgr.RelayDirectory(ctx, refresh)
+}
+
+func (c *mobileCloudRelay) EnsureRelayOrigin(ctx context.Context, origin string) bool {
+	if !c.officialRelayDiscoveryEnabled() {
+		return false
+	}
+	allowed, _ := c.mgr.EnsureRelayCredential(ctx, origin, "")
+	if !allowed && origin == relayclient.DefaultURL {
+		_, allowed = c.AccessKey(origin)
+	}
+	return allowed
+}
+
+func (c *mobileCloudRelay) EnsureDrainingRelayOrigin(ctx context.Context, origin string) {
+	if c.officialRelayDiscoveryEnabled() {
+		_, _ = c.mgr.EnsureDrainingRelayCredential(ctx, origin, "")
+	}
+}
+
 func (c *mobileCloudRelay) shouldDisableOfficialRelay(s engine.Settings, manualKey string) bool {
 	if !c.isOfficialURL(s.Sync.Relay.URL) || !s.Sync.Relay.Enabled || effectiveMobileManualKey(manualKey) != "" {
 		return false
@@ -290,6 +339,9 @@ func (c *mobileCloudRelay) shouldHoldEngineOfficialRelay(s engine.Settings, manu
 		return false
 	}
 	sess, ok := c.mgr.Current()
+	if ok && sess.TrustedOrigins != nil && sess.EffectiveState() == cloudauth.SessionStateActive && strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")) == "" {
+		return false
+	}
 	return !ok || !sess.HasActiveCredential(c.nowFn())
 }
 
@@ -300,7 +352,7 @@ func (c *mobileCloudRelay) applyRelayGuard(s engine.Settings, manualKey string) 
 	if held {
 		out.Sync.Relay.Enabled = false
 	} else if c.isOfficialURL(s.Sync.Relay.URL) && strings.TrimSpace(out.Sync.Relay.URL) == "" {
-		if sess, ok := c.mgr.Current(); ok && sess.HasActiveCredential(c.nowFn()) {
+		if sess, ok := c.mgr.Current(); ok && sess.TrustedOrigins == nil && sess.HasActiveCredential(c.nowFn()) {
 			if origin := mobileOfficialRelayOrigin(sess); origin != "" && origin != relayclient.DefaultURL {
 				out.Sync.Relay.URL = origin
 			}
@@ -426,7 +478,7 @@ func (c *mobileCloudRelay) runRotationLoop(ctx context.Context) {
 			if !official {
 				backoff = 0
 				nextRetryAt = time.Time{}
-				if ok && sess.EffectiveState() == cloudauth.SessionStateActive && sess.DeviceCredential != nil {
+				if ok && sess.EffectiveState() == cloudauth.SessionStateActive && (sess.DeviceCredential != nil || len(sess.RelayCredentials) > 0) {
 					revCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 					_ = c.mgr.ClearDeviceCredential(revCtx)
 					cancel()
@@ -552,7 +604,7 @@ func (c *mobileCloudRelay) desiredEngineURL(s engine.Settings, manualKey string,
 	if envURL := strings.TrimSpace(os.Getenv("UNIC_RELAY_URL")); envURL != "" {
 		return envURL
 	}
-	if c.isOfficialURL(s.Sync.Relay.URL) && ok && sess.HasActiveCredential(now) && !c.shouldHoldEngineOfficialRelay(s, manualKey) {
+	if c.isOfficialURL(s.Sync.Relay.URL) && ok && sess.TrustedOrigins == nil && sess.HasActiveCredential(now) && !c.shouldHoldEngineOfficialRelay(s, manualKey) {
 		if origin := mobileOfficialRelayOrigin(sess); origin != "" && origin != relayclient.DefaultURL {
 			return origin
 		}

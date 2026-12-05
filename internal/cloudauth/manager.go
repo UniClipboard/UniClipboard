@@ -34,11 +34,12 @@ type Manager struct {
 
 	opMu sync.Mutex // serializes lockedfile + Cloud rotation/refresh/revoke operations
 
-	snapMu    sync.RWMutex // never held across I/O or network calls
-	loaded    bool
-	has       bool
-	sess      Session
-	cooldowns map[string]time.Time
+	snapMu           sync.RWMutex // never held across I/O or network calls
+	loaded           bool
+	has              bool
+	sess             Session
+	cooldowns        map[string]time.Time
+	discoveryRetryAt time.Time
 }
 
 // NewManager constructs a Manager for profileDir.
@@ -209,7 +210,7 @@ func (m *Manager) EnsureDeviceCredential(ctx context.Context) (DeviceCredential,
 			return nil
 		}
 		var rerr error
-		cred, sess, revoked, rerr = m.provisionLocked(ctx, cur)
+		cred, sess, revoked, rerr = m.provisionPrimaryLocked(ctx, cur)
 		return rerr
 	})
 	if revoked && m.onRevoked != nil {
@@ -237,7 +238,7 @@ func (m *Manager) RotateIfDue(ctx context.Context) (bool, Session, error) {
 			sess = cur
 			return nil
 		}
-		_, updated, rev, perr := m.provisionLocked(ctx, cur)
+		_, updated, rev, perr := m.provisionPrimaryLocked(ctx, cur)
 		revoked = rev
 		sess = updated
 		if perr == nil {
@@ -275,18 +276,11 @@ func (m *Manager) HandleRelayUnauthorized(ctx context.Context, rejectedKey strin
 			rotated = true
 			return nil
 		}
-		if until, exists := m.cooldowns[rejectedKey]; exists && now.Before(until) {
+		if !m.admitUnauthorizedRetry(rejectedKey, now) {
 			sess = cur
 			return nil
 		}
-		for k, u := range m.cooldowns {
-			if !now.Before(u) {
-				delete(m.cooldowns, k)
-			}
-		}
-		m.cooldowns[rejectedKey] = now.Add(unauthorizedRetryCooldown)
-
-		_, updated, rev, perr := m.provisionLocked(ctx, cur)
+		_, updated, rev, perr := m.provisionLocked(ctx, cur, relayCredentialRequest{primary: true})
 		revoked = rev
 		sess = updated
 		if perr == nil {
@@ -300,6 +294,19 @@ func (m *Manager) HandleRelayUnauthorized(ctx context.Context, rejectedKey strin
 	return rotated, sess, err
 }
 
+func (m *Manager) admitUnauthorizedRetry(rejectedKey string, now time.Time) bool {
+	if now.Before(m.cooldowns[rejectedKey]) {
+		return false
+	}
+	for key, until := range m.cooldowns {
+		if !now.Before(until) {
+			delete(m.cooldowns, key)
+		}
+	}
+	m.cooldowns[rejectedKey] = now.Add(unauthorizedRetryCooldown)
+	return true
+}
+
 // ClearDeviceCredential revokes any active session-bound device credential
 // on Cloud (best-effort) and clears DeviceCredential locally under lock while
 // preserving the signed-in OAuth session.
@@ -310,7 +317,7 @@ func (m *Manager) ClearDeviceCredential(ctx context.Context) error {
 		if lerr != nil || !ok {
 			return lerr
 		}
-		if cur.EffectiveState() != SessionStateActive || cur.DeviceCredential == nil {
+		if cur.EffectiveState() != SessionStateActive || (cur.DeviceCredential == nil && len(cur.RelayCredentials) == 0) {
 			return nil
 		}
 		updated, rev := m.revokeDeviceCredentialLocked(ctx, cur)
@@ -319,6 +326,7 @@ func (m *Manager) ClearDeviceCredential(ctx context.Context) error {
 			return nil
 		}
 		updated.DeviceCredential = nil
+		updated.RelayCredentials = nil
 		return m.saveLocked(updated)
 	})
 	if revoked && m.onRevoked != nil {
@@ -531,7 +539,32 @@ func (m *Manager) revokeDeviceCredentialLocked(ctx context.Context, sess Session
 	return cur, false
 }
 
-func (m *Manager) provisionLocked(ctx context.Context, sess Session) (DeviceCredential, Session, bool, error) {
+func (m *Manager) provisionPrimaryLocked(ctx context.Context, cur Session) (DeviceCredential, Session, bool, error) {
+	target := relayCredentialRequest{primary: true}
+	if cur.TrustedOrigins == nil {
+		cred, updated, revoked, err := m.provisionLocked(ctx, cur, target)
+		var apiErr *APIError
+		if !errors.As(err, &apiErr) || apiErr.Code != "relay_origin_unavailable" {
+			return cred, updated, revoked, err
+		}
+		cur = updated
+	}
+	if !cur.current(m.now()) {
+		var revoked bool
+		var err error
+		cur, revoked, err = m.refreshRelayDiscoveryLocked(ctx, cur)
+		if err != nil {
+			return DeviceCredential{}, cur, revoked, err
+		}
+	}
+	target.origin = cur.RecommendedOrigin
+	if target.origin == "" || !cur.current(m.now()) {
+		return DeviceCredential{}, cur, false, errors.New("no available Cloud-recommended relay")
+	}
+	return m.provisionLocked(ctx, cur, target)
+}
+
+func (m *Manager) provisionLocked(ctx context.Context, sess Session, target relayCredentialRequest) (DeviceCredential, Session, bool, error) {
 	httpCli := clientOrDefault(m.httpCli)
 	cur, rev, err := m.ensureAccessTokenLocked(ctx, httpCli, sess.Clone(), false)
 	if err != nil {
@@ -543,7 +576,7 @@ func (m *Manager) provisionLocked(ctx context.Context, sess Session) (DeviceCred
 		return DeviceCredential{}, cur, false, err
 	}
 	label := resolveDeviceName(firstNonEmpty(m.deviceName(), cur.DeviceName))
-	cred, apiErr, err := postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label)
+	cred, apiErr, err := postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label, target)
 	if err != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
 		if saved, serr := m.markReauthRequiredLocked(cur); serr == nil {
 			return DeviceCredential{}, saved, true, err
@@ -556,7 +589,7 @@ func (m *Manager) provisionLocked(ctx context.Context, sess Session) (DeviceCred
 		if rerr != nil {
 			return DeviceCredential{}, cur, rev, rerr
 		}
-		cred, apiErr, err = postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label)
+		cred, apiErr, err = postDeviceCredential(ctx, httpCli, cloudURL, cur.AccessToken, label, target)
 		if err != nil && apiErr != nil && apiErr.IsAuthoritativeRevocation() {
 			if saved, serr := m.markReauthRequiredLocked(cur); serr == nil {
 				return DeviceCredential{}, saved, true, err
@@ -568,7 +601,7 @@ func (m *Manager) provisionLocked(ctx context.Context, sess Session) (DeviceCred
 		return DeviceCredential{}, cur, false, err
 	}
 	cur.State = SessionStateActive
-	cur.DeviceCredential = cred.clone()
+	cur.setRelayCredential(cred, target.primary)
 	if serr := m.saveLocked(cur); serr != nil {
 		return DeviceCredential{}, cur, false, serr
 	}

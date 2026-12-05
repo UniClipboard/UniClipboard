@@ -215,6 +215,13 @@ public final class UnicEngineModule: Module {
   private var activeMigrationCancel: MobileCancelToken?
   private var pathMonitor: NWPathMonitor?
   private var lastNetworkPathSignature: String?
+  // Touched only on engineQueue.
+  private var networkChangeWorkItem: DispatchWorkItem?
+  private var lastNetworkChangeNotifyUptime: TimeInterval?
+  // A burst of path updates collapses into one trailing notification, and
+  // notifications are spaced out so each full probe/redial can settle.
+  private static let networkChangeDebounce: TimeInterval = 1.5
+  private static let networkChangeMinInterval: TimeInterval = 8
   private var activeMediaPicker: MediaPickerCoordinator?
   private var activeQRScanner: PairingQRScanner?
   private var automaticCapture = true
@@ -939,7 +946,10 @@ public final class UnicEngineModule: Module {
     case .requiresConnection: status = "requires_connection"
     @unknown default: status = "unknown"
     }
+    // Only real transports matter: AWDL/low-latency-WLAN, utun and other
+    // virtual interfaces flap constantly without changing reachability.
     let ifaces = path.availableInterfaces
+      .filter { $0.type == .wifi || $0.type == .cellular || $0.type == .wiredEthernet }
       .map { "\($0.name):\($0.type)" }
       .sorted()
       .joined(separator: ",")
@@ -956,11 +966,31 @@ public final class UnicEngineModule: Module {
         let prev = self.lastNetworkPathSignature
         self.lastNetworkPathSignature = sig
         guard prev != nil, prev != sig else { return }
-        try? self.engine?.notifyNetworkChanged()
+        self.scheduleNetworkChangeNotification()
       }
     }
     monitor.start(queue: DispatchQueue(label: "app.uniclipboard.netmon"))
     pathMonitor = monitor
+  }
+
+  /// Coalesces path changes into at most one engine notification per
+  /// `networkChangeMinInterval`, delivered after a `networkChangeDebounce` quiet
+  /// period. Must run on engineQueue.
+  private func scheduleNetworkChangeNotification() {
+    networkChangeWorkItem?.cancel()
+    var delay = Self.networkChangeDebounce
+    let now = ProcessInfo.processInfo.systemUptime
+    if let last = lastNetworkChangeNotifyUptime {
+      delay = max(delay, last + Self.networkChangeMinInterval - now)
+    }
+    let item = DispatchWorkItem { [weak self] in
+      guard let self = self else { return }
+      self.networkChangeWorkItem = nil
+      self.lastNetworkChangeNotifyUptime = ProcessInfo.processInfo.systemUptime
+      try? self.engine?.notifyNetworkChanged()
+    }
+    networkChangeWorkItem = item
+    engineQueue.asyncAfter(deadline: .now() + delay, execute: item)
   }
 
   private func stopNetworkMonitor() {
@@ -968,6 +998,9 @@ public final class UnicEngineModule: Module {
     pathMonitor = nil
     engineQueue.async { [weak self] in
       self?.lastNetworkPathSignature = nil
+      self?.networkChangeWorkItem?.cancel()
+      self?.networkChangeWorkItem = nil
+      self?.lastNetworkChangeNotifyUptime = nil
     }
   }
 

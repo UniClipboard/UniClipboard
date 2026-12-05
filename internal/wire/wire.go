@@ -31,12 +31,13 @@ const (
 	MaxRelayChunkBytes   = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
 	MaxDeviceInfoControl = 128
 
-	CapClipAck        = "clip_ack"
-	CapRelayProfile   = "relay_profile"
-	CapRelayHandoff   = "relay_handoff"
-	CapRelayChunkAck  = "relay_chunk_ack"
-	CapDeviceInfo     = "device_info"
-	CapEndpointUpdate = "endpoint_update_v1"
+	CapClipAck            = "clip_ack"
+	CapRelayProfile       = "relay_profile"
+	CapRelayHandoff       = "relay_handoff"
+	CapRelayChunkAck      = "relay_chunk_ack"
+	CapRelayChunkProgress = "relay_chunk_progress"
+	CapDeviceInfo         = "device_info"
+	CapEndpointUpdate     = "endpoint_update_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
@@ -47,6 +48,7 @@ const (
 	RelayChunkAckCompleted = "completed"
 	RelayChunkAckDiscarded = "discarded"
 	RelayChunkAckRejected  = "rejected"
+	RelayChunkAckProgress  = "progress"
 )
 
 // Hello opens every connection, in both directions. H is the identity
@@ -199,16 +201,16 @@ type RelayChunkData struct {
 	Size       int64  `json:"size"`
 }
 
-// RelayChunkAck reports the receiver's verified processing result for one
-// RelayChunkData frame on a session where both peers negotiated
-// CapRelayHandoff and CapRelayChunkAck (0040).
+// RelayChunkAck reports processing results on sessions with CapRelayHandoff
+// and CapRelayChunkAck. CapRelayChunkProgress also permits partial body reads.
 type RelayChunkAck struct {
-	T          string `json:"t"` // "relay_chunk_ack"
-	V          int    `json:"v"` // 1
-	TransferID string `json:"transfer_id"`
-	Index      int    `json:"index"`
-	Status     string `json:"status"` // "recorded", "duplicate", "completed", "discarded", or "rejected"
-	HaveBitmap string `json:"have_bitmap,omitempty"`
+	T             string `json:"t"` // "relay_chunk_ack"
+	V             int    `json:"v"` // 1
+	TransferID    string `json:"transfer_id"`
+	Index         int    `json:"index"`
+	Status        string `json:"status"`
+	HaveBitmap    string `json:"have_bitmap,omitempty"`
+	BytesReceived int64  `json:"bytes_received,omitempty"` // partial ciphertext offset for "progress"
 }
 
 // PartMeta announces one blob that follows a Clip message.

@@ -265,6 +265,99 @@ func TestProbeDoesNotKillActiveBodyTransfer(t *testing.T) {
 	}
 }
 
+// A bulk body may legitimately stall up to bodyIdleTimeout; the probe must
+// leave that decision to the body deadline instead of killing the session after
+// a shorter silence.
+func TestProbeKeepsStalledBodyTransferWithinBodyIdleTimeout(t *testing.T) {
+	tr := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+	b, _ := newRunningBackend(t, tr, 100*time.Millisecond)
+
+	cLocal, cRemote := net.Pipe()
+	defer func() { _ = cLocal.Close(); _ = cRemote.Close() }()
+	s := attachTestSession(t, b, "peer-1", cLocal, true)
+
+	if !s.acquireWrite(context.Background()) {
+		t.Fatal("acquireWrite failed")
+	}
+	defer s.releaseWrite()
+	s.bodyActive.Store(true)
+	defer s.bodyActive.Store(false)
+	// Last body byte moved well past the old 5s window but inside the idle timeout.
+	s.lastTxUnixNs.Store(time.Now().Add(-bodyIdleTimeout / 2).UnixNano())
+	s.lastRxUnixNs.Store(time.Now().Add(-bodyIdleTimeout / 2).UnixNano())
+
+	if _, err := s.ping(context.Background()); err != nil {
+		t.Fatalf("ping = %v, want graceful supersede", err)
+	}
+	if s.isDone() {
+		t.Fatal("stalled-but-live body transfer was closed by probe")
+	}
+}
+
+// A sender that finished writing its body and awaits the receipt must not be
+// closed because the busy peer has not answered a probe yet.
+func TestProbeKeepsSessionAwaitingClipAck(t *testing.T) {
+	tr := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+	b, _ := newRunningBackend(t, tr, 100*time.Millisecond)
+
+	cLocal, cRemote := net.Pipe()
+	defer func() { _ = cLocal.Close(); _ = cRemote.Close() }()
+	go func() {
+		buf := make([]byte, 1024)
+		for {
+			if _, err := cRemote.Read(buf); err != nil {
+				return
+			}
+		}
+	}()
+	s := attachTestSession(t, b, "peer-1", cLocal, true)
+	s.sendInFlight.Add(1)
+
+	if _, err := s.ping(context.Background()); err != nil {
+		t.Fatalf("ping = %v, want graceful supersede", err)
+	}
+	if s.isDone() {
+		t.Fatal("session awaiting clip_ack was closed by probe")
+	}
+
+	// Once nothing is in flight the same silent peer is still detected as dead.
+	s.sendInFlight.Add(-1)
+	if _, err := s.ping(context.Background()); err == nil {
+		t.Fatal("ping to silent idle peer succeeded")
+	}
+	if !s.isDone() {
+		t.Fatal("silent idle session was not closed")
+	}
+}
+
+// Waiting for the write slot must not consume the pong wait budget.
+func TestProbePongWaitHasIndependentBudget(t *testing.T) {
+	const budget = 400 * time.Millisecond
+	trA := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+	trB := &probeTransport{path: rpc.LinkPathDirect, probePath: rpc.LinkPathDirect}
+	bA, _ := newRunningBackend(t, trA, budget)
+	bB, _ := newRunningBackend(t, trB, budget)
+
+	cA, cB := net.Pipe()
+	defer func() { _ = cA.Close(); _ = cB.Close() }()
+	sA := attachTestSession(t, bA, "peer-1", cA, true)
+	sB := attachTestSession(t, bB, "peer-1", cB, false)
+
+	// A's write slot is busy for 250ms; B cannot answer before ~500ms.
+	if !sA.acquireWrite(context.Background()) || !sB.acquireWrite(context.Background()) {
+		t.Fatal("acquireWrite failed")
+	}
+	time.AfterFunc(250*time.Millisecond, sA.releaseWrite)
+	time.AfterFunc(500*time.Millisecond, sB.releaseWrite)
+
+	if _, err := sA.ping(context.Background()); err != nil {
+		t.Fatalf("ping = %v, want success within independent pong budget", err)
+	}
+	if sA.isDone() {
+		t.Fatal("healthy session closed by probe")
+	}
+}
+
 func TestDisconnectedPeerSettlesFromConnectingToDisconnected(t *testing.T) {
 	var attempts atomic.Int32
 	tr := &probeTransport{

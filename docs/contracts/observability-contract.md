@@ -220,6 +220,14 @@ The event includes no identifiers, endpoints, keys, tickets, or raw errors.
 
 The built-in peer-session backend also emits `sync.transfer` at local `DEBUG` level for each completed or failed P2P clip transfer. It uses the bounded local log queue even when telemetry is disabled and is excluded from the remote OTLP log bridge. Each entry includes `direction` (`outgoing` or `incoming`), `content_kind` (`text`, `image`, `files`, `mixed`, or `unknown`), `result` (`succeeded`, `failed`, or `cancelled`), `path` (`direct`, `derp`, `peer_relay`, or `unknown`), non-negative integer `declared_bytes`, `transferred_bytes`, `total_ms`, and `body_ms`. Outgoing entries also include `write_slot_ms` (session write-lock wait), `ack_ms` (wait for remote `clip_ack`), and optional `receipt_stage` (`remote_received`, `remote_discarded`, or `local_written`). Failed or cancelled entries include the finite `reason` category from [`internal/syncdiag`](../../internal/syncdiag/record.go). The event includes no identifiers, filenames, endpoints, content, or raw errors.
 
+Engine emits `sync.peer_send` at local `INFO` level. It uses the bounded local log queue and stays outside the remote OTLP log bridge. Each entry carries the backend category, content kind, and `duration_ms` as a non-negative decimal string.
+
+- `stage=queue` measures time from enqueue and reports `started`, `cancelled`, or `superseded`.
+- `stage=route` measures time from the start of the queue worker. It reports the selected `p2p`, `relay`, or `hybrid` route and a finite decision reason, such as `idle_probe_timeout`, `progress_stall`, or `relay_failed`.
+- `stage=first_progress` reports once per target when the sender first observes increasing receiver bytes or a verified commit receipt. It measures time from the start of the queue worker. `reason` is `receiver_bytes` or `remote_receipt`. Chunk continuation can observe increasing ciphertext bytes before a complete chunk is verified. The route can be absent when a queried receipt leaves the delivering route unknown.
+
+Queue, route, and receiver progress logs carry categories and timings without device identifiers, addresses, filenames, paths, credentials, or payloads.
+
 The shared HTTP relay client emits `sync.relay_send` only to local logs. It records failures at `WARN` and successes or cancellations at `DEBUG`. Successful chunk-level steps are recorded for the first chunk only. The bounded local queue controls retention independently of telemetry.
 
 - `relay_step` is `transfer_create`, `transfer_create_http`, `upload_grant`, `storage_url`, `object_put`, `chunk_commit`, or `transfer_cleanup`. The `upload_grant` step covers inline grants and grants requested from Relay. The `storage_url` step checks the grant method and URL before `object_put` performs the request. The `chunk_commit` step reports the separate Relay call made after an accepted PUT.

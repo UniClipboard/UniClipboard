@@ -75,13 +75,14 @@ type RelayHandoffAck struct {
 	WantP2PBitmap string
 }
 
-// RelayChunkAck reports the receiver's verified processing outcome for a
-// single relay chunk pushed over P2P (0040).
+// RelayChunkAck reports a verified processing result or partial body progress
+// for a relay chunk pushed over P2P.
 type RelayChunkAck struct {
-	TransferID string
-	Index      int
-	Status     string
-	HaveBitmap string
+	TransferID    string
+	Index         int
+	Status        string
+	HaveBitmap    string
+	BytesReceived int64 // partial ciphertext offset for "progress"
 }
 
 // PeerRelayHandoffBridge is an optional in-process hook allowing built-in

@@ -30,11 +30,14 @@ type fakePeer struct {
 	lastErr  error
 	lastDec  string
 	hold     chan struct{}
-	purposes []string
-	dialed   rpc.Connect
-	partner  *fakePeer
-	tt       *testing.T
-	connErr  error
+	// afterAuthorize runs once inside the next Send right after authorization,
+	// then fails it with unavailable (a session lost mid-send).
+	afterAuthorize func()
+	purposes       []string
+	dialed         rpc.Connect
+	partner        *fakePeer
+	tt             *testing.T
+	connErr        error
 }
 
 func (f *fakePeer) Spec() plugin.Spec {

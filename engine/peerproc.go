@@ -31,6 +31,7 @@ type peerProcBackend struct {
 
 	supportsRuntimeGeneration bool
 	supportsSendSequence      bool
+	checkSendSession          func(context.Context, string, string) error
 
 	pm   sync.Mutex // serializes pushes and guards the rest
 	rev  uint64

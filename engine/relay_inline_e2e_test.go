@@ -215,12 +215,12 @@ func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSE
 		return raw, false
 	}
 	p.mu.Lock()
-	if p.droppedAnnounceTransfer != "" && p.droppedAnnounceTransfer == ev.TransferID {
+	if p.droppedAnnounceTransfer != "" && ev.TransferID == p.droppedAnnounceTransfer {
 		p.mu.Unlock()
-		// Hide replay for this transfer too, so the receiver must list the mailbox.
+		// Skip the replay while keeping the reconnected stream open for later transfers.
 		return nil, false
 	}
-	drop := p.dropNextAnnounceSSE
+	drop := p.dropNextAnnounceSSE && ev.InlineChunk != ""
 	corrupt := p.corruptNextInlineSSE
 	raceCatchUp := p.raceCatchUpWithAnnounce
 	var listCh chan struct{}
@@ -251,7 +251,7 @@ func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSE
 	}
 
 	if drop {
-		// Close the initial stream before delivering this announcement.
+		// Close the live stream before delivering the inline announcement.
 		return nil, true
 	}
 	if corrupt {
@@ -526,15 +526,15 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-catchup", catchUpText, engine.TargetSent)
 	catchupHistoryID := waitForHistoryText(t, mac, phoneID, catchUpText, 3)
 	waitUntil(t, 5*time.Second, "catch-up ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
-	proxy.mu.Lock()
-	dropped := proxy.droppedAnnounceTransfer != "" && proxy.droppedAnnounceTransfer == proxy.lastInlineTransferID
-	proxy.mu.Unlock()
-	if !dropped {
-		t.Fatal("the catch-up fixture did not drop the inline transfer announcement")
+	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.inlineCreateReqs.Load() != 1 || proxy.chunkDirectGets.Load() != 1 {
+		t.Fatalf("catch-up expected 0 S3 ops, 1 inline create and 1 direct chunk GET; got put=%d get=%d del=%d inline=%d directGet=%d",
+			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.inlineCreateReqs.Load(), proxy.chunkDirectGets.Load())
 	}
-	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.chunkDirectGets.Load() != 1 {
-		t.Fatalf("catch-up expected 0 S3 ops and 1 direct chunk GET; got put=%d get=%d del=%d directGet=%d",
-			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.chunkDirectGets.Load())
+	proxy.mu.Lock()
+	droppedCatchup := proxy.droppedAnnounceTransfer != "" && proxy.droppedAnnounceTransfer == proxy.lastInlineTransferID
+	proxy.mu.Unlock()
+	if !droppedCatchup {
+		t.Fatal("expected the connection to drop before the catch-up transfer announcement")
 	}
 	catchupAudit := verifyInlineReceiveAudit(t, mac, catchupHistoryID, engine.DeliveryCatchup)
 

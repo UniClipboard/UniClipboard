@@ -40,10 +40,11 @@ headless-e2e:
 	UNIC_HEADLESS_E2E=1 UNIC_HEADLESS_ARTIFACTS=$(CURDIR)/.cache/0015-acceptance go test -race ./e2e/headless -v -count=1
 
 .PHONY: real-e2e real-e2e-doctor
+REAL_SUITE ?= sync
 real-e2e:
-	go run ./e2e/real run --lab "$(LAB)" --suite sync
+	go run ./e2e/real run --lab "$(LAB)" --suite "$(REAL_SUITE)"
 real-e2e-doctor:
-	go run ./e2e/real doctor --lab "$(LAB)"
+	go run ./e2e/real doctor --lab "$(LAB)" --suite "$(REAL_SUITE)"
 
 # Nonvisual local TLS acceptance, including production release assembly.
 .PHONY: posthog-e2e

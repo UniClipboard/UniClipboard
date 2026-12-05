@@ -23,4 +23,5 @@ commit-msg:
 pre-push:
   commands:
     verify-commits:
+      use_stdin: true
       run: bash tools/hooks/pre-push.sh

@@ -1,4 +1,4 @@
-// Command real coordinates production CLI tests across local and SSH hosts.
+// Command real coordinates production CLI and native application tests.
 package main
 
 import (
@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -28,7 +29,7 @@ func main() {
 }
 func mainCommand(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: unic-e2e doctor|plan|run --lab FILE [--out DIR] [--source DIR]")
+		return errors.New("usage: unic-e2e doctor|plan|run --lab FILE [--suite sync|ios-sync-latency] [--out DIR] [--source DIR]")
 	}
 	fs := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	if args[0] == "worker" {
@@ -53,8 +54,15 @@ func mainCommand(ctx context.Context, args []string) error {
 	if err := fs.Parse(args[1:]); err != nil {
 		return err
 	}
-	if fs.NArg() != 0 || *labFile == "" || *suite != "sync" {
-		return fmt.Errorf("--lab is required; only suite sync is supported")
+	if fs.NArg() != 0 || *labFile == "" {
+		return errors.New("--lab is required")
+	}
+	switch *suite {
+	case iosLatencySuite:
+		return iosLatencyCommand(ctx, args[0], *labFile, *source, *out, *keepPrivate)
+	case "sync":
+	default:
+		return fmt.Errorf("unknown suite %q", *suite)
 	}
 	cfg, err := readLab(*labFile)
 	if err != nil {
@@ -73,32 +81,11 @@ func mainCommand(ctx context.Context, args []string) error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(map[string]any{"nodes": names, "pairing_edges": pairs, "directed_links": len(names) * (len(names) - 1), "payload_cells": len(payloads(cfg.Suite)), "repetitions": cfg.Suite.Repetitions, "scenarios": cfg.Suite.Scenarios, "executes_hosts": false, "planned_measurements": plannedMeasurements(cfg), "payload_bytes_upper_bound": plannedPayloadBound(cfg), "payload_budget_excludes_setup_and_transport_overhead": true})
 	}
-	id := make([]byte, 16)
-	if _, err = rand.Read(id); err != nil {
-		return err
-	}
-	runID := hex.EncodeToString(id)
-	if *out == "" {
-		*out = filepath.Join(".cache", "real", runID)
-	}
-	absolute, err := filepath.Abs(*out)
+	c, err := newController(args[0], *source, *out, *keepPrivate)
 	if err != nil {
 		return err
 	}
-	if _, err = os.Stat(absolute); !os.IsNotExist(err) {
-		return fmt.Errorf("output directory must not exist")
-	}
-	root, err := filepath.Abs(*source)
-	if err != nil {
-		return err
-	}
-	c := &controller{config: cfg, output: absolute, public: filepath.Join(absolute, "public"), private: filepath.Join(absolute, "private"), source: root}
-	if err = os.MkdirAll(c.public, 0700); err != nil {
-		return err
-	}
-	if err = os.MkdirAll(c.private, 0700); err != nil {
-		return err
-	}
+	c.config = cfg
 	limits := []string{
 		"System clipboard, native rendering, sleep/wake and network switching are not exercised.",
 		"HTML submission uses a test injector through the production local API; other content uses the production CLI.",
@@ -128,21 +115,58 @@ func mainCommand(ctx context.Context, args []string) error {
 			limits[0] = "System clipboard, native rendering, physical OS sleep/wake and physical network interface switching are not exercised; wake-refresh exercises service POST /v1/network/changed and manual connection refresh."
 		}
 	}
-	c.manifest = manifest{Version: 1, RunID: runID, PlannedMeasurements: plannedMeasurements(cfg), PayloadBound: plannedPayloadBound(cfg), Mode: args[0], Status: "running", Started: time.Now().UTC(), Suite: cfg.Suite, SharedHostControl: *allowShared, Limits: limits}
-	c.manifest.KeepPrivate = *keepPrivate
-	if args[0] == "doctor" {
-		c.manifest.PlannedMeasurements = 0
-		c.manifest.PayloadBound = 0
+	c.manifest.Suite = cfg.Suite
+	c.manifest.SharedHostControl = *allowShared
+	c.manifest.Limits = limits
+	if args[0] != "doctor" {
+		c.manifest.PlannedMeasurements = plannedMeasurements(cfg)
+		c.manifest.PayloadBound = plannedPayloadBound(cfg)
+	}
+	return c.execute(ctx, args[0], *allowShared)
+}
+
+func newController(mode, source, output string, keepPrivate bool) (*controller, error) {
+	id := make([]byte, 16)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	runID := hex.EncodeToString(id)
+	if output == "" {
+		output = filepath.Join(".cache", "real", runID)
+	}
+	root, err := filepath.Abs(source)
+	if err != nil {
+		return nil, err
+	}
+	absolute, err := filepath.Abs(output)
+	if err != nil {
+		return nil, err
 	}
 	self, err := os.Executable()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	c.manifest.ControllerSHA, _, err = fileSHA(self)
+	selfSHA, _, err := fileSHA(self)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return c.execute(ctx, args[0], *allowShared)
+	if err := os.MkdirAll(filepath.Dir(absolute), 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(absolute, 0o700); os.IsExist(err) {
+		return nil, errors.New("output directory must not exist")
+	} else if err != nil {
+		return nil, err
+	}
+	c := &controller{output: absolute, public: filepath.Join(absolute, "public"), private: filepath.Join(absolute, "private"), source: root}
+	if err := os.Mkdir(c.public, 0o700); err != nil {
+		return nil, err
+	}
+	if err := os.Mkdir(c.private, 0o700); err != nil {
+		return nil, err
+	}
+	c.manifest = manifest{Version: 1, RunID: runID, Mode: mode, Status: "running", Started: time.Now().UTC(), ControllerSHA: selfSHA, KeepPrivate: keepPrivate}
+	return c, nil
 }
 
 type controller struct {

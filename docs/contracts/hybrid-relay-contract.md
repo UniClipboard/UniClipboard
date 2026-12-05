@@ -306,6 +306,8 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
    - 若超过中转大小上限 → 目标记录失败/跳过原因 `relay_size_exceeded`（自动同步）或返回明确可展示错误（显式发送）；
    - 若无中转路由或中转已禁用 → 维持原有 `no_targets` 行为。
 
+If the [send-time check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection) closes the selected idle session, Engine can start an eligible Relay delivery while P2P reconnects.
+
 ### 4.2 Operation、TargetStatus、进度与入站放弃（对齐 0034）
 
 直接复用 [0034](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md) 落地到 `engine` 与 `/v1/operations` 的进度与回执数据结构，不重复引入平行的进度或阶段字段：
@@ -328,9 +330,9 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 
 ### 4.4 Small online deliveries with releasable Relay quota
 
-**Eligibility and launch.** The built-in peer session must negotiate `relay_hedge_v1` and `clip_ack` in both directions. The Engine requires an active authorized target, enabled Relay, an eligible Relay route and an available work slot. The delivery must contain a single nonempty `text/plain` representation up to 4 KiB or a single nonempty `image/png` representation up to 32 KiB. Other live sends use ordinary P2P. Offline Relay and established large-transfer handoff use their existing routes.
+**Eligibility and launch.** The built-in peer session must negotiate `relay_hedge_v1` and `clip_ack` in both directions. The Engine requires an active authorized target, enabled Relay, an eligible Relay route and an available work slot. The delivery must contain a single nonempty `text/plain` representation up to 4 KiB or a single nonempty `image/png` representation up to 32 KiB. Other online deliveries can use [P2P-to-Relay continuation](#54-p2p-to-relay-continuation) when eligible. Otherwise, they use ordinary P2P.
 
-P2P starts first. A recoverable transport failure or expiration of the lead can start one Relay attempt. A PNG consumption report can postpone the launch within the original operation deadline. Text uses the commit receipt. The Engine caps concurrent hedged sends at four per Engine and caps active hedged receives at 64 logical deliveries. The send job starts a 12 s delivery deadline, subject to its parent deadline. It uses a 350 ms initial lead, 450 ms progress silence interval, and 3 s remaining-time reserve for Relay. These implementation defaults still require physical-device tuning. A Relay rejection leaves eligible P2P running.
+P2P starts first. A recoverable transport failure or 450 ms without receiver progress can start one Relay attempt. Each advancing PNG consumption report restarts the silence interval. Text uses the commit receipt. The Engine caps concurrent hedged sends at four per Engine and caps active hedged receives at 64 logical deliveries. The send job uses a 12 s delivery deadline, subject to its parent deadline. The Relay attempt ends one second before that deadline to leave time for P2P to finish. A Relay timeout or rejection leaves eligible P2P running. These implementation defaults still require physical-device tuning.
 
 **Relay reservation.** Use `POST /v1/relay/mailboxes/{mailbox_id}/reserved-transfers` with the existing Bearer delivery token, projected account credential and signed JSON envelope. The Worker requires active local quota authority, an unexpired envelope within its lifetime limit, and a single chunk of at most 2 MiB plus its 16-byte GCM tag. Existing sender, mailbox and account limits also apply. An unsupported or Cloud-authoritative Worker returns HTTP 404. A paused authority returns HTTP 503 with `Retry-After: 5`. It returns the existing presigned create schema and a length-bound grant for chunk zero. Upload authorization, PUT, commit, download, ACK and DELETE use the existing transfer routes. The online hedge never falls back to a full-charge create or inline create when the reservation path is rejected.
 
@@ -387,14 +389,16 @@ A recorded pre-cancel expires after the maximum transfer lifetime. It applies to
    - 若证据缺失、过期或不足以证明 P2P 更快，或对端未协商 `CapRelayChunkAck`，发送端**不执行主动切换**，继续经 Relay 完成传输。
 4. **Relay 终态失败恢复与切换后反向回落**：
    - 若 Relay 上传发生终态失败（不可恢复错误），只要存在已授权且协商了 `CapRelayHandoff` 的 P2P 会话，Engine 仍可按既有有界恢复规则转由 P2P 补齐剩余分块（不要求主动探测通过）。
+   - An active P2P probe retains its own deadline after an HTTP upload fails. P2P recovery can use the same session and any chunks the receiver confirms during the probe.
    - 若切换至 P2P 后连接中断或推送失败，发送端依据已验证的 `have_bitmap`（含 `relay_handoff_ack` 与 `relay_chunk_ack` 回报的进度）恢复经 HTTP 上传剩余未确认分块，保留所有已落盘分块。
 
 ### 5.2 `wire v1` 能力协商与可选控制帧
 
-保持 `wire.Version == 1`，沿用 [0034](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md) 的 `wire.Hello.Caps` 机制定义三项混合传输可选能力：
+保持 `wire.Version == 1`，沿用 [0034](../decisions/proposed/0034-sync-transfer-progress-and-receipt-ack.md) 的 `wire.Hello.Caps` 机制定义混合传输可选能力：
 - `CapRelayProfile = "relay_profile"`（Phase 1）：启用会话上的 `relay_profile` 路由与投递令牌交换；
 - `CapRelayHandoff = "relay_handoff"`（Phase 2）：启用 `relay_handoff_offer`、`relay_handoff_ack` 与 `relay_chunk_data` 分块接力帧；
 - `CapRelayChunkAck = "relay_chunk_ack"`（0040）：启用接收端单块校验落盘回执帧 `relay_chunk_ack`，为发送端提供 P2P 探测与接力进度实证。
+- `CapRelayChunkProgress = "relay_chunk_progress"` requires both peers to negotiate `relay_handoff` and `relay_chunk_ack`. It enables the optional `progress` status of `relay_chunk_ack`.
 
 对端未声明对应能力时，发送端与接收端均不得发出对应控制帧：未协商 `relay_handoff` 时保持纯 HTTP 或普通 P2P 平滑降级；已协商 `relay_handoff` 但未协商 `relay_chunk_ack` 时，发送端不得因 P2P 建连而主动中断健康运行中的 Relay 传输（仅可在 Relay 终态失败时走恢复路径）。`relay_profile`、`relay_handoff_offer`、`relay_handoff_ack` 与 `relay_chunk_ack` 均经 `internal/session` 的有界异步控制写队列发送，严禁在 `recvLoop` 内持锁阻塞写连接。
 
@@ -464,6 +468,7 @@ A recorded pre-cancel expires after the maximum transfer lifetime. It applies to
      - `"completed"`：该 `(sender_id, transfer_id)` 已完整提交或命中去重，无需继续推送；
      - `"discarded"`：接收端已主动放弃该接收（`DiscardReceive`）；
      - `"rejected"`：索引越界、大小/哈希/AEAD 校验失败、组装不存在或策略/撤销拒绝。
+     - `"progress"` requires `CapRelayChunkProgress`. It reports a strictly increasing `bytes_received` ciphertext offset below the declared chunk size. It carries no `have_bitmap`. The receiver reports actual reads at most once per 200 ms for a chunk and may drop a report when a control or sender queue is occupied. The sender accepts it for the matching in-flight chunk on the authenticated session. It can renew only the P2P inactivity timer. It cannot confirm a chunk, satisfy an elective handoff probe, advance durable transfer progress, or confirm delivery.
    - `have_bitmap`（可选）：在 `status` 为 `"recorded"`、`"duplicate"` 或 `"completed"` 时携带，反映接收端处理完本块后的最新已落盘位图（编码规则同 `relay_handoff_ack`），供发送端实时估算剩余工作量与断线回落集合。
    - 发送时机：接收端在完成该分块的校验与落盘判定（或判定重复/拒绝）后，立即经有界异步控制写队列入队 `relay_chunk_ack`，不等待整笔传输提交或中转 HTTP 清理。
 
@@ -492,10 +497,10 @@ The sender seals the existing plaintext header and all parts into one signed `En
 
 The count is the ceiling of plaintext size divided by chunk size. An exact 1 MiB file has four full chunks and one tail because the plaintext also contains the clip header. A file slightly smaller than 1 MiB can fit in four chunks.
 
-1. Send `relay_handoff_offer` with an all-zero `relay_uploaded_bitmap`. Wait for an accepted offer. Schedule one chunk at a time. A matching `relay_chunk_ack` with status `recorded` and the chunk's bit set proves progress. Use recorded chunks for the continuation bitmap and for the throughput estimate. An authenticated `clip_ack` confirms the outcome.
-2. Start Relay while chunks remain unconfirmed if the P2P transport fails or three seconds pass without new recorded progress. Also switch when at least one chunk is recorded, at least 256 KiB of plaintext remains, verified throughput is below 256 KiB/s, and estimated remaining P2P time exceeds two seconds. Stop scheduling P2P chunks at the switch. One unacknowledged chunk can overlap with Relay and the receiver deduplicates it.
-3. Submit the same envelope to the ordinary `POST /v1/relay/mailboxes/{mailbox_id}/transfers` endpoint. Upload and commit only the missing indices. Relay charges the full `total_ciphertext_bytes` at creation under the existing account and mailbox limits. Partial charging requires a separate server change.
-4. Report `hybrid` when at least one chunk was confirmed over P2P before Relay took over. Report `relay` when Relay took over before the first confirmed chunk. A verified receiver receipt reports `remote_received` or `remote_discarded`. When Relay stores the remaining chunks and the sender receives no receiver receipt, report `relay_stored`. On Relay rejection or failure, attempt bounded P2P recovery with the same envelope and the receiver's current bitmap within the original send deadline. Recovery uses the session's normal body inactivity limit so a slow route can continue after Relay rejects it.
+1. Send `relay_handoff_offer` with an all-zero `relay_uploaded_bitmap`. One writer frames chunks in order and keeps up to two unconfirmed chunks in flight. The sender applies authenticated cumulative verified bitmaps before scheduling further chunks. New verified chunks or negotiated in-flight byte progress renew the three-second inactivity timer. Only newly verified chunks renew the separate 30-second verification budget. An authenticated `clip_ack` confirms the delivery outcome.
+2. Start one Relay attempt if the P2P transport fails, an offer or chunk makes no progress for three seconds, or the verification budget expires. The P2P writer keeps filling its two-chunk window while its session can advance. Relay starts with missing chunks outside that window. Chunks already in the window become eligible for Relay after another inactivity interval or when the P2P window stops. An initial offer or progress stall starts a five-second cooldown for the session. Matching pongs, authenticated progress, and session replacement clear the cooldown. [Send-time liveness check](sync-backend-contract.md#peer-session-liveness-probes-and-link-inspection)
+3. Submit the same envelope to the ordinary `POST /v1/relay/mailboxes/{mailbox_id}/transfers` endpoint. Relay can upload up to three chunks concurrently and checks the latest verified bitmap before starting each upload. Operations already in flight can overlap. The receiver deduplicates both sources in its shared assembly. Relay charges the full `total_ciphertext_bytes` at creation under the existing account and mailbox limits.
+4. A verified receiver receipt ends remaining upload work and reports `remote_received` or `remote_discarded`. A delivery completed through P2P before the sender observes a successful Relay commit can report `p2p` and schedule bounded Relay cleanup after receipt publication. If the HTTP commit response races the peer receipt, the route reflects the sender's observations. A Relay-assisted result retains the route from the start of the Relay attempt. It reports `hybrid` if P2P already confirmed part of the delivery, or `relay` if it had not. Relay storage alone reports `relay_stored` after successful upload completion and at least one successful chunk commit. Relay rejection or timeout ends only that attempt. The active P2P window retains its verification and body I/O budgets. If it loses its session, bounded recovery can resume with the same envelope and a fresh verified bitmap.
 5. When the sender has confirmed the complete chunk set and only the final receipt is missing, repeat the offer to query the result on a surviving or replacement session. The query sends no payload and starts no Relay transfer. The receiver checks the signed envelope and current authorization before replaying its recorded result. The existing deduplication transaction stores the envelope signature with the commit result, so a receiver restart can replay the receipt while the envelope and deduplication record remain valid.
 
 An updated receiver makes no transfer-scoped Relay HTTP requests while an assembly has seen only P2P. The required capabilities predate this behavior. A compatible older receiver can still use its earlier polling and cleanup behavior. A verified Relay announcement, a matching chunk event, an offer with uploaded chunks, or a matching mailbox listing enables HTTP catch-up and Relay cleanup. An incomplete listing can advance a matching active assembly. It cannot create a new assembly. Within the active receiver process, recorded P2P chunks survive a network disconnect until the assembly completes, is cancelled by the receiver, or expires. Receiver restart and Relay reconfiguration clear uncommitted staging. A sparse `relay_stored` receipt confirms that Relay stored the missing chunks. An idle assembly can yield its slot to a waiting Relay transfer after five seconds if it has no P2P-recorded chunks. The envelope expiry bounds recorded staging when the sender disappears before a Relay announcement. A durable commit permits a consumption ACK. The receiver retains a temporary receipt's Relay copy for TTL cleanup.
@@ -517,10 +522,10 @@ An updated receiver makes no transfer-scoped Relay HTTP requests while an assemb
 | `RELAY_UPLOAD_CONCURRENCY` | `3` | 单笔大传输并发上传分块数 |
 | `HANDOFF_MIN_REMAINING_BYTES` | `2 MiB` | 低于此门槛不触发中途接力，直接 HTTP 收尾 |
 | `HANDOFF_PROBE_TIMEOUT` | `3s` | 0040 主动接力单块探测截止时间；每笔 `(transfer_id, peer_id)` 最多 1 次探测、重复开销上限 1 块 |
-| `P2P_CHUNK_STALL_TIMEOUT` | `3s` | Initial P2P time allowed without new recorded chunk progress |
-| `P2P_SLOW_SWITCH_MIN_REMAINING_BYTES` | `256 KiB` | Minimum remaining plaintext for a low-speed switch |
-| `P2P_SLOW_SWITCH_MIN_BPS` | `256 KiB/s` | Verified P2P throughput must be below this value for a low-speed switch |
-| `P2P_SLOW_SWITCH_MIN_ETA` | `2s` | Estimated remaining time must exceed this value for a low-speed switch |
+| `P2P_CHUNK_STALL_TIMEOUT` | `3s` | P2P inactivity budget. New verified chunks or authenticated in-flight byte progress renew it. |
+| P2P chunk verification budget | `30s` | Only newly verified chunks renew this budget. |
+| P2P chunk window | `2` | Maximum unconfirmed chunks during continuation |
+| P2P stall cooldown | `5s` | Applies to the session that reached an offer or chunk progress timeout |
 | Active receive assembly slots | `1` per Engine | An occupied slot can reject a fresh handoff offer with `resource_exhausted`. See [receive buffering](#45-relay-receive-buffer-and-consumption). |
 | `ASSEMBLY_IDLE_TTL` | `10 min` | 超过过期时间或空闲超时立即回收暂存文件与配额 |
 | `INLINE_MAX_CIPHERTEXT_BYTES` | `64 KiB` (`65536`, fixed) | Fixed hard cap for online single-chunk `text/*` inline ciphertext (`EncodeSingleFrame`), advertised via `X-Unic-Relay-Inline-Max-Bytes: 65536` |
@@ -562,6 +567,6 @@ An updated receiver makes no transfer-scoped Relay HTTP requests while an assemb
 
 14. **P2P-to-Relay continuation for medium and large payloads (0042 Phase 2)**.
     - Healthy online P2P for both a 1 MiB file (`256 KiB` chunks) and a multi-megabyte file (`1 MiB` chunks): verify zero Relay HTTP requests (`POST /transfers`, `ListTransfers`, `POST /ack`, `DELETE`) on both sender and receiver, `TransportRoute="p2p"`, and exact SHA-256 match.
-    - Mid-transfer P2P stall or disconnect after verified `relay_chunk_ack{recorded}` chunks land: verify Relay uploads only the missing chunks (at most 1 overlapping in-flight chunk), receiver preserves recorded chunks, commits a single history item with matching SHA-256, cleans up Relay via `POST /ack`, and reports `TransportRoute="hybrid"`.
-    - Sustained low-speed P2P on a four-chunk file near 1 MiB: throttle P2P below `P2P_SLOW_SWITCH_MIN_BPS` so chunk 0 (`256 KiB`) confirms slowly with remaining ETA `> 2s`, and verify Relay takes over only chunks 1–3.
+    - Stall or disconnect after verified `relay_chunk_ack{recorded}` chunks land. Verify Relay uploads only the unconfirmed chunks with up to two overlapping chunks. Verify that the receiver preserves recorded chunks, commits one matching history item, cleans up Relay with `POST /ack`, and reports `TransportRoute="hybrid"`.
+    - Pace P2P below 256 KiB/s while each confirmation advances within three seconds. Verify P2P completes without Relay. Delay the first confirmation and verify that the second chunk starts before it. Drop the first confirmation and verify that a subsequent cumulative bitmap recovers it.
     - Pre-chunk-0 stall/disconnect (`TransportRoute="relay"`), lost final `clip_ack` after all chunks confirmed (result query without Relay upload), unavailable/quota-exhausted Relay falling back to P2P recovery within the deadline, over-limit files (`> effective_relay_max_bytes`) remaining on ordinary streaming P2P, and a receiver WebSocket blip during partial Relay continuation recovered via `pollPending` merge into the active `TransferAssembly`.

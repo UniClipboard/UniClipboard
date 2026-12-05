@@ -118,9 +118,13 @@ The sidebar keeps **Clipboard traces** and **System & diagnostics** visible
 when the selection changes. Audit Log opens with **All traces** selected.
 Select a trace filter, **System and trust**, or **Performance** from the sidebar.
 Resetting filters in **System and trust** keeps that view selected.
-Trace IDs and structured evidence retain their stored values. The management
-menu exports the selected trace or the current filter results in JSONL or CSV,
-sets the audit retention period, and asks for confirmation before clearing.
+Trace IDs and structured evidence retain their stored values.
+The remote receive timeline shows the observed payload route and available
+per-path bytes, chunks, and reception times. Older records show that route
+evidence is unavailable.
+The management menu exports the selected trace or the current filter results
+in JSONL or CSV, sets the audit retention period, and asks for confirmation
+before clearing.
 Desktop owns the save dialog and publishes the destination file after the
 service confirms a complete stream. Clearing invalidates the current view and
 reloads the service snapshot. See the [local audit API](../contracts/local-service-contract.md#local-audit-log).

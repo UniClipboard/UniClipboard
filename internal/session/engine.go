@@ -112,7 +112,7 @@ type Backend struct {
 	relayProvide      func(peerID string) (plugin.RelayProfile, bool)
 	onRelayPeer       func(peerID string, p plugin.RelayProfile)
 	onHandoffOffer    func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
-	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte) plugin.RelayChunkAck
+	onHandoffChunk    func(peerID, transferID string, index int, ciphertext []byte, duration time.Duration) plugin.RelayChunkAck
 	onHandoffPeerUp   func(peerID string, handoffCap, clipAckCap bool)
 	onHandoffPeerDown func(peerID string)
 	deviceInfoProvide func() plugin.DeviceInfo
@@ -198,9 +198,20 @@ func (b *Backend) SetRelayHandoffCallbacks(
 ) {
 	b.mu.Lock()
 	b.onHandoffOffer = onOffer
-	b.onHandoffChunk = onChunk
+	b.onHandoffChunk = nil
+	if onChunk != nil {
+		b.onHandoffChunk = func(peerID, transferID string, index int, ciphertext []byte, _ time.Duration) plugin.RelayChunkAck {
+			return onChunk(peerID, transferID, index, ciphertext)
+		}
+	}
 	b.onHandoffPeerUp = onPeerConnected
 	b.onHandoffPeerDown = onPeerDisconnected
+	b.mu.Unlock()
+}
+
+func (b *Backend) SetTimedRelayHandoffChunkReceiver(onChunk func(string, string, int, []byte, time.Duration) plugin.RelayChunkAck) {
+	b.mu.Lock()
+	b.onHandoffChunk = onChunk
 	b.mu.Unlock()
 }
 
@@ -1583,9 +1594,11 @@ func (s *session) handleRelayChunkData(raw []byte) error {
 		defer func() { s.bodyConn.body = false; _ = s.conn.SetReadDeadline(time.Time{}) }()
 	}
 	buf := make([]byte, msg.Size)
+	started := time.Now()
 	if _, err := io.ReadFull(s.w.Body(msg.Size), buf); err != nil {
 		return err
 	}
+	duration := time.Since(started)
 	s.markRx()
 	if !s.relayHandoffCap {
 		return nil
@@ -1594,7 +1607,7 @@ func (s *session) handleRelayChunkData(raw []byte) error {
 	cb := s.b.onHandoffChunk
 	s.b.mu.Unlock()
 	if cb != nil {
-		ack := cb(s.peerID, msg.TransferID, msg.Index, buf)
+		ack := cb(s.peerID, msg.TransferID, msg.Index, buf, duration)
 		if s.relayChunkAckCap && ack.Status != "" {
 			s.enqueueChunkAck(wire.RelayChunkAck{
 				T:          "relay_chunk_ack",

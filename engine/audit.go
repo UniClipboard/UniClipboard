@@ -65,40 +65,49 @@ type AuditTraceSummary struct {
 	StepCount         int               `json:"step_count,omitempty"`
 }
 
+// AuditReceivePath holds accepted transport body bytes, optional chunk count,
+// and measured cumulative body reception time. Missing timing means unknown.
+type AuditReceivePath = audit.ReceivePath
+
+// AuditReceiveTransfer describes local evidence of the payload path that
+// delivered a received clip. Only contributing paths are present.
+type AuditReceiveTransfer = audit.ReceiveTransfer
+
 // AuditStepMeta is the strictly allowlisted metadata for one audit step.
 type AuditStepMeta struct {
-	ProcessorStage   string   `json:"processor_stage,omitempty"`
-	Persist          *bool    `json:"persist,omitempty"`
-	Sync             *bool    `json:"sync,omitempty"`
-	ExpireSeconds    *int64   `json:"expire_seconds,omitempty"`
-	AddedTags        []string `json:"added_tags,omitempty"`
-	OnErrorPolicy    string   `json:"on_error_policy,omitempty"`
-	Deduplicated     *bool    `json:"deduplicated,omitempty"`
-	TargetID         string   `json:"target_id,omitempty"`
-	TargetKind       string   `json:"target_kind,omitempty"`
-	BackendID        string   `json:"backend_id,omitempty"`
-	BindingID        string   `json:"binding_id,omitempty"`
-	Route            string   `json:"route,omitempty"`
-	RouteOutcome     string   `json:"route_outcome,omitempty"`
-	ReceiptStage     string   `json:"receipt_stage,omitempty"`
-	Disposition      string   `json:"disposition,omitempty"`
-	Trigger          string   `json:"trigger,omitempty"`
-	Replayed         *bool    `json:"replayed,omitempty"`
-	ActionKey        string   `json:"action_key,omitempty"`
-	ExternalEffect   string   `json:"external_effect,omitempty"`
-	ChildTraceID     string   `json:"child_trace_id,omitempty"`
-	ParentTraceID    string   `json:"parent_trace_id,omitempty"`
-	OSMarker         string   `json:"os_marker,omitempty"`
-	SourceAppID      string   `json:"source_app_id,omitempty"`
-	SourceAppName    string   `json:"source_app_name,omitempty"`
-	ContentType      string   `json:"content_type,omitempty"`
-	SizeBytes        *int64   `json:"size_bytes,omitempty"`
-	ItemCount        *int     `json:"item_count,omitempty"`
-	TargetCount      *int     `json:"target_count,omitempty"`
-	ConfirmedCount   *int     `json:"confirmed_count,omitempty"`
-	RelayStoredCount *int     `json:"relay_stored_count,omitempty"`
-	FailedCount      *int     `json:"failed_count,omitempty"`
-	RemovedCount     *int     `json:"removed_count,omitempty"`
+	ProcessorStage   string                `json:"processor_stage,omitempty"`
+	Persist          *bool                 `json:"persist,omitempty"`
+	Sync             *bool                 `json:"sync,omitempty"`
+	ExpireSeconds    *int64                `json:"expire_seconds,omitempty"`
+	AddedTags        []string              `json:"added_tags,omitempty"`
+	OnErrorPolicy    string                `json:"on_error_policy,omitempty"`
+	Deduplicated     *bool                 `json:"deduplicated,omitempty"`
+	TargetID         string                `json:"target_id,omitempty"`
+	TargetKind       string                `json:"target_kind,omitempty"`
+	BackendID        string                `json:"backend_id,omitempty"`
+	BindingID        string                `json:"binding_id,omitempty"`
+	Route            string                `json:"route,omitempty"`
+	RouteOutcome     string                `json:"route_outcome,omitempty"`
+	ReceiptStage     string                `json:"receipt_stage,omitempty"`
+	Disposition      string                `json:"disposition,omitempty"`
+	Trigger          string                `json:"trigger,omitempty"`
+	Replayed         *bool                 `json:"replayed,omitempty"`
+	ActionKey        string                `json:"action_key,omitempty"`
+	ExternalEffect   string                `json:"external_effect,omitempty"`
+	ChildTraceID     string                `json:"child_trace_id,omitempty"`
+	ParentTraceID    string                `json:"parent_trace_id,omitempty"`
+	OSMarker         string                `json:"os_marker,omitempty"`
+	SourceAppID      string                `json:"source_app_id,omitempty"`
+	SourceAppName    string                `json:"source_app_name,omitempty"`
+	ContentType      string                `json:"content_type,omitempty"`
+	SizeBytes        *int64                `json:"size_bytes,omitempty"`
+	ItemCount        *int                  `json:"item_count,omitempty"`
+	TargetCount      *int                  `json:"target_count,omitempty"`
+	ConfirmedCount   *int                  `json:"confirmed_count,omitempty"`
+	RelayStoredCount *int                  `json:"relay_stored_count,omitempty"`
+	FailedCount      *int                  `json:"failed_count,omitempty"`
+	RemovedCount     *int                  `json:"removed_count,omitempty"`
+	ReceiveTransfer  *AuditReceiveTransfer `json:"receive_transfer,omitempty"`
 }
 
 // AuditStep is one ordered step inside an AuditTraceDetail.
@@ -1067,10 +1076,11 @@ func (e *Engine) auditRecordReceive(t receiveTicket, c *contentObj, procRecs []a
 		DurationMs: max(0, nowMs-t.started.UnixMilli()),
 		ActorID:    actor,
 		Meta: &audit.StepMeta{
-			BackendID:   string(t.backend),
-			ContentType: ct,
-			SizeBytes:   &sz,
-			ItemCount:   &cnt,
+			BackendID:       string(t.backend),
+			ContentType:     ct,
+			SizeBytes:       &sz,
+			ItemCount:       &cnt,
+			ReceiveTransfer: t.auditTransfer,
 		},
 	})
 	reason := e.auditRecordProcessing(traceID, procRecs, policy)

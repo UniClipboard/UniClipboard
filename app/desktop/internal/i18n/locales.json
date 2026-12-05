@@ -11279,6 +11279,132 @@
     "pt-BR": "Recebido de outro dispositivo",
     "ru": "Получено с устройства"
   },
+  "传输路径": {
+    "en": "Transfer path",
+    "ja": "転送経路",
+    "pt-BR": "Rota de transferência",
+    "ru": "Маршрут передачи"
+  },
+  "仅 P2P": {
+    "en": "P2P only",
+    "ja": "P2P のみ",
+    "pt-BR": "Somente P2P",
+    "ru": "Только P2P"
+  },
+  "仅中转": {
+    "en": "Relay only",
+    "ja": "中継のみ",
+    "pt-BR": "Somente retransmissão",
+    "ru": "Только ретрансляция"
+  },
+  "P2P + 中转": {
+    "en": "P2P + relay",
+    "ja": "P2P + 中継",
+    "pt-BR": "P2P + retransmissão",
+    "ru": "P2P + ретрансляция"
+  },
+  "未记录": {
+    "en": "Not recorded",
+    "ja": "記録なし",
+    "pt-BR": "Sem registro",
+    "ru": "Нет записи"
+  },
+  "接收方式": {
+    "en": "Delivery mode",
+    "ja": "受信モード",
+    "pt-BR": "Modo de recebimento",
+    "ru": "Режим получения"
+  },
+  "实时接收": {
+    "en": "Live delivery",
+    "ja": "リアルタイム受信",
+    "pt-BR": "Recebimento em tempo real",
+    "ru": "Получение в реальном времени"
+  },
+  "补收": {
+    "en": "Catch-up delivery",
+    "ja": "受信待ちデータの取得",
+    "pt-BR": "Recebimento de itens pendentes",
+    "ru": "Получение из очереди"
+  },
+  "P2P 接收": {
+    "en": "Received over P2P",
+    "ja": "P2P 経由で受信",
+    "pt-BR": "Recebido via P2P",
+    "ru": "Получено по P2P"
+  },
+  "中转接收": {
+    "en": "Received over relay",
+    "ja": "中継経由で受信",
+    "pt-BR": "Recebido via retransmissão",
+    "ru": "Получено через ретранслятор"
+  },
+  "分块不适用": {
+    "en": "Chunk count not applicable",
+    "ja": "ブロック数の対象外",
+    "pt-BR": "Contagem de blocos não aplicável",
+    "ru": "Подсчёт блоков не применяется"
+  },
+  "%d 块": {
+    "en": "Chunks: %d",
+    "ja": "%d ブロック",
+    "pt-BR": "Blocos: %d",
+    "ru": "Блоков: %d"
+  },
+  "累计耗时 %s": {
+    "en": "Cumulative time %s",
+    "ja": "累積時間 %s",
+    "pt-BR": "Tempo acumulado %s",
+    "ru": "Суммарное время %s"
+  },
+  "接收阶段耗时 %s": {
+    "en": "Receive stage time %s",
+    "ja": "受信段階の所要時間 %s",
+    "pt-BR": "Tempo da etapa de recebimento %s",
+    "ru": "Время этапа получения %s"
+  },
+  "共 %d 块": {
+    "en": "%d chunks total",
+    "ja": "合計 %d ブロック",
+    "pt-BR": "Total: %d blocos",
+    "ru": "Всего блоков: %d"
+  },
+  "分块路径归属汇总": {
+    "en": "Chunk attribution summary",
+    "ja": "ブロック経路の内訳",
+    "pt-BR": "Resumo da rota dos blocos",
+    "ru": "Распределение блоков по маршрутам"
+  },
+  "累计耗时": {
+    "en": "Cumulative time",
+    "ja": "累積時間",
+    "pt-BR": "Tempo acumulado",
+    "ru": "Суммарное время"
+  },
+  "普通 P2P 直连流（未启用分块）": {
+    "en": "Plain P2P stream (chunking not used)",
+    "ja": "通常の P2P ストリーム（分割なし）",
+    "pt-BR": "Fluxo P2P direto (sem divisão em blocos)",
+    "ru": "Обычный поток P2P (без разбиения на блоки)"
+  },
+  "普通中转流（未启用分块）": {
+    "en": "Plain relay stream (chunking not used)",
+    "ja": "通常の中継ストリーム（分割なし）",
+    "pt-BR": "Fluxo por retransmissão (sem divisão em blocos)",
+    "ru": "Обычный поток ретрансляции (без разбиения на блоки)"
+  },
+  "旧记录未采集传输路径与分块明细。": {
+    "en": "Transfer path and chunk details were not recorded for this older entry.",
+    "ja": "この古い記録には転送経路とブロック明細が保存されていません。",
+    "pt-BR": "A rota de transferência e os detalhes de blocos não foram registrados neste item antigo.",
+    "ru": "Для этой старой записи маршрут передачи и сведения о блоках не сохранялись."
+  },
+  "ⓘ 归属规则：同一块经两条路径到达时，仅计入最先通过校验并写入组装的路径；各路径累计耗时与顶部「接收阶段耗时」口径独立。": {
+    "en": "ⓘ Attribution: if the same chunk arrives via both paths, only the first verified path written to assembly is credited. Per-path cumulative time is separate from Receive stage time.",
+    "ja": "ⓘ 集計ルール：同じブロックが両経路で届いた場合、検証を最初に通過して組み立てられた経路のみに計上されます。各経路の累積時間は上部の「受信段階の所要時間」とは別集計です。",
+    "pt-BR": "ⓘ Regra de atribuição: se o mesmo bloco chegar pelas duas rotas, apenas a primeira rota validada e gravada na montagem é contabilizada. O tempo acumulado por rota é independente do tempo da etapa de recebimento.",
+    "ru": "ⓘ Правило учёта: если один и тот же блок пришёл по обоим маршрутам, он засчитывается только тому, который первым прошёл проверку и записался в сборку. Суммарное время маршрута учитывается отдельно от времени этапа получения."
+  },
   "审计视图": {
     "en": "Audit views",
     "ja": "監査ビュー",

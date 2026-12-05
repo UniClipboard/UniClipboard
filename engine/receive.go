@@ -46,6 +46,7 @@ type receiveRequest struct {
 	hedgeRoute        uint8
 	relay             *relayReceiveCommit
 	deliveryMode      DeliveryMode
+	auditTransfer     *AuditReceiveTransfer
 	sendSeq           uint64
 	sendIntent        string
 	sourceApplication *sourceapp.Application
@@ -72,6 +73,7 @@ type receivePart struct {
 // orders a user discard against the receive commit under Engine.mu.
 type relayReceiveCommit struct {
 	signature string
+	auditGen  int64
 	discarded atomic.Bool
 	committed bool // guarded by Engine.mu
 }
@@ -127,6 +129,7 @@ type receiveTicket struct {
 	backendPolicy     BackendSyncPolicy
 	admittedPolicy    BackendSyncPolicy
 	auditGen          int64
+	auditTransfer     *AuditReceiveTransfer
 }
 
 func (e *Engine) dedupRecord(k store.DedupKey) store.Dedup {
@@ -299,6 +302,9 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 			fileBytes += p.size
 		}
 	}
+	if req.relay != nil {
+		auditGen = min(auditGen, req.relay.auditGen)
+	}
 	cacheBytes := int64(0)
 	if e.opts.StoreReceivedFile == nil && fileBytes > 0 {
 		fits := e.reserveCachedFiles(fileBytes)
@@ -347,6 +353,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		backendPolicy:     backendPol,
 		admittedPolicy:    pol,
 		auditGen:          auditGen,
+		auditTransfer:     req.auditTransfer,
 	}
 	var once sync.Once
 	var committed receiveResult

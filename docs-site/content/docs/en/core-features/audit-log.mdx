@@ -51,6 +51,12 @@ In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
 </Callout>
 
+## Check which path carried a received item
+
+Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. **Transfer path** shows whether P2P, relay, or both carried the payload. A P2P session can use DERP. The card also shows live or catch-up delivery, bytes per path, and chunk counts and cumulative receive time when available.
+
+The receive stage time covers the stage as a whole. The per-path times measure work on each path and can overlap. Older traces without path evidence show **Not recorded**.
+
 ## Review recorded security blocks
 
 Choose **Policy or security blocks** in the left sidebar to inspect recorded blocks.

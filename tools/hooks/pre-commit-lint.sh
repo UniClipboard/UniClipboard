@@ -7,6 +7,9 @@ cd "$root"
 # when golangci-lint reads the staged diff.
 export GIT_WORK_TREE="$root"
 export GOWORK=off
+# Git can export a relative worktree path to hooks. Preserve the diff base
+# when the linter runs inside a nested Go module.
+export GIT_WORK_TREE="$root"
 args=(run -c "$root/.golangci-strict.yml" --allow-serial-runners)
 if git rev-parse --verify HEAD >/dev/null 2>&1; then
     args+=(--new-from-rev=HEAD)

@@ -13882,5 +13882,287 @@
     "ja": "プロセス / プラグイン",
     "pt-BR": "Processo / Plugin",
     "ru": "Процесс / Плагин"
+  },
+  "请输入 1 至 65535 之间的整数端口号。": {
+    "en": "Enter an integer port number between 1 and 65535.",
+    "ja": "1〜65535 の整数ポート番号を入力してください。",
+    "pt-BR": "Digite uma porta inteira entre 1 e 65535.",
+    "ru": "Введите целое число порта от 1 до 65535."
+  },
+  "1024 以下为系统保留端口，部分系统可能需要管理员权限才能监听。": {
+    "en": "Ports below 1024 are reserved and may require administrator privileges on some systems.",
+    "ja": "1024 未満のポートはシステム予約ポートのため、一部の環境では管理者権限が必要です。",
+    "pt-BR": "Portas abaixo de 1024 são reservadas pelo sistema e podem exigir privilégios de administrador.",
+    "ru": "Порты ниже 1024 зарезервированы системой и могут требовать прав администратора."
+  },
+  "无法打开文档链接": {
+    "en": "Could not open documentation link",
+    "ja": "ドキュメントのリンクを開けませんでした",
+    "pt-BR": "Não foi possível abrir o link da documentação",
+    "ru": "Не удалось открыть ссылку на документацию"
+  },
+  "生成访问令牌失败": {
+    "en": "Failed to generate access token",
+    "ja": "アクセストークンの生成に失敗しました",
+    "pt-BR": "Falha ao gerar o token de acesso",
+    "ru": "Не удалось создать токен доступа"
+  },
+  "已生成新的访问令牌": {
+    "en": "New access token generated",
+    "ja": "新しいアクセストークンを生成しました",
+    "pt-BR": "Novo token de acesso gerado",
+    "ru": "Новый токен доступа создан"
+  },
+  "重新生成访问令牌失败": {
+    "en": "Failed to regenerate access token",
+    "ja": "アクセストークンの再生成に失敗しました",
+    "pt-BR": "Falha ao regenerar o token de acesso",
+    "ru": "Не удалось перевыпустить токен доступа"
+  },
+  "已重新生成访问令牌，旧令牌已失效": {
+    "en": "Access token regenerated; the previous token is now invalid",
+    "ja": "アクセストークンを再生成しました。以前のトークンは無効になりました",
+    "pt-BR": "Token de acesso regenerado; o token anterior foi invalidado",
+    "ru": "Токен доступа перевыпущен; прежний токен больше не действует"
+  },
+  "允许本机程序通过 HTTP 访问剪贴板。所有请求均需携带访问令牌。": {
+    "en": "Let local apps access the clipboard over HTTP. All requests require an access token.",
+    "ja": "このデバイスのアプリに HTTP 経由のクリップボードアクセスを許可します。すべてのリクエストにアクセストークンが必要です。",
+    "pt-BR": "Permite que apps locais acessem a área de transferência por HTTP. Todas as solicitações exigem um token de acesso.",
+    "ru": "Разрешает локальным приложениям доступ к буферу обмена по HTTP. Для всех запросов требуется токен доступа."
+  },
+  "允许本机及同局域网设备通过 HTTP 访问剪贴板。所有请求均需携带访问令牌。": {
+    "en": "Let local and LAN apps access the clipboard over HTTP. All requests require an access token.",
+    "ja": "このデバイスおよび同一 LAN 上のアプリに HTTP 経由のクリップボードアクセスを許可します。すべてのリクエストにアクセストークンが必要です。",
+    "pt-BR": "Permite que apps locais e da mesma rede local acessem a área de transferência por HTTP. Todas as solicitações exigem um token de acesso.",
+    "ru": "Разрешает локальным приложениям и устройствам в локальной сети доступ к буферу обмена по HTTP. Для всех запросов требуется токен доступа."
+  },
+  "允许其他程序通过 HTTP 访问剪贴板。所有请求均需携带访问令牌。": {
+    "en": "Let other apps access the clipboard over HTTP. All requests require an access token.",
+    "ja": "外部アプリに HTTP 経由のクリップボードアクセスを許可します。すべてのリクエストにアクセストークンが必要です。",
+    "pt-BR": "Permite que outros apps acessem a área de transferência por HTTP. Todas as solicitações exigem um token de acesso.",
+    "ru": "Разрешает другим приложениям доступ к буферу обмена по HTTP. Для всех запросов требуется токен доступа."
+  },
+  "监听失败": {
+    "en": "Listen failed",
+    "ja": "待ち受け失敗",
+    "pt-BR": "Falha ao escutar",
+    "ru": "Ошибка прослушивания"
+  },
+  "监听中": {
+    "en": "Listening",
+    "ja": "待ち受け中",
+    "pt-BR": "Escutando",
+    "ru": "Активен"
+  },
+  "读取剪贴板内容并通过 SSE 订阅变更通知。": {
+    "en": "Read clipboard content and subscribe to change events over SSE.",
+    "ja": "クリップボードの内容を読み取り、SSE で変更通知を購読します。",
+    "pt-BR": "Ler o conteúdo da área de transferência e assinar eventos de alteração via SSE.",
+    "ru": "Чтение буфера обмена и подписка на события изменений по SSE."
+  },
+  "写入系统剪贴板或向历史与同步流水线提交内容。": {
+    "en": "Write to the system clipboard or submit content to history and sync.",
+    "ja": "システムクリップボードに書き込むか、履歴・同期パイプラインに送信します。",
+    "pt-BR": "Gravar na área de transferência do sistema ou enviar conteúdo para histórico e sincronização.",
+    "ru": "Запись в системный буфер обмена или отправка содержимого в историю и синхронизацию."
+  },
+  "网络与监听": {
+    "en": "Network & listening",
+    "ja": "ネットワークと待ち受け",
+    "pt-BR": "Rede e escuta",
+    "ru": "Сеть и прослушивание"
+  },
+  "仅监听 127.0.0.1 回环地址，只接受本机程序连接。": {
+    "en": "Listen only on loopback 127.0.0.1 and accept connections from this device.",
+    "ja": "ループバック 127.0.0.1 のみで待ち受け、このデバイスからの接続のみを許可します。",
+    "pt-BR": "Escutar apenas em loopback 127.0.0.1 e aceitar conexões somente deste dispositivo.",
+    "ru": "Прослушивать только loopback 127.0.0.1 и принимать подключения с этого устройства."
+  },
+  "监听所有网络接口（0.0.0.0），允许同一局域网内的其他设备访问。": {
+    "en": "Listen on all network interfaces (0.0.0.0) so devices on the same LAN can connect.",
+    "ja": "すべてのネットワークインターフェース（0.0.0.0）で待ち受け、同一 LAN 上のデバイスからの接続を許可します。",
+    "pt-BR": "Escutar em todas as interfaces de rede (0.0.0.0) para permitir conexões da mesma rede local.",
+    "ru": "Прослушивать все сетевые интерфейсы (0.0.0.0) для подключений из локальной сети."
+  },
+  "局域网可访问": {
+    "en": "LAN accessible",
+    "ja": "LAN からアクセス可能",
+    "pt-BR": "Acessível na rede local",
+    "ru": "Доступно в локальной сети"
+  },
+  "监听范围": {
+    "en": "Listen scope",
+    "ja": "待ち受け範囲",
+    "pt-BR": "Escopo de escuta",
+    "ru": "Область прослушивания"
+  },
+  "仅本机 (127.0.0.1)": {
+    "en": "Local only (127.0.0.1)",
+    "ja": "このデバイスのみ (127.0.0.1)",
+    "pt-BR": "Somente local (127.0.0.1)",
+    "ru": "Только локально (127.0.0.1)"
+  },
+  "局域网 (0.0.0.0)": {
+    "en": "LAN (0.0.0.0)",
+    "ja": "LAN (0.0.0.0)",
+    "pt-BR": "Rede local (0.0.0.0)",
+    "ru": "Локальная сеть (0.0.0.0)"
+  },
+  "安全提示：接口已绑定到 0.0.0.0，同一局域网内的其他设备均可访问此端口。通信使用明文 HTTP，请妥善保管访问令牌，仅在受信任的局域网或内网隧道中使用。": {
+    "en": "Security notice: Bound to 0.0.0.0, allowing other devices on the same LAN to reach this port. Traffic uses unencrypted HTTP—keep your access token safe and use only on trusted networks or private tunnels.",
+    "ja": "セキュリティ注意：0.0.0.0 にバインドされているため、同一 LAN 上の他のデバイスからこのポートへアクセスできます。通信は暗号化されない HTTP のため、アクセストークンを厳重に管理し、信頼できるネットワークでのみ使用してください。",
+    "pt-BR": "Aviso de segurança: vinculado a 0.0.0.0, permitindo que outros dispositivos na mesma rede local acessem esta porta. O tráfego usa HTTP sem criptografia—proteja seu token de acesso e use apenas em redes confiáveis.",
+    "ru": "Предупреждение безопасности: привязка к 0.0.0.0 открывает этот порт другим устройствам в локальной сети. Трафик передаётся по незашифрованному HTTP — храните токен в тайне и используйте только в доверенных сетях."
+  },
+  "自定义 HTTP 端口（1–65535，默认 17420）。保存后自动应用新监听地址。": {
+    "en": "Custom HTTP port (1–65535, default 17420). Changes apply automatically after saving.",
+    "ja": "カスタム HTTP ポート（1–65535、既定値 17420）。保存すると新しい待ち受けアドレスが自動的に適用されます。",
+    "pt-BR": "Porta HTTP personalizada (1–65535, padrão 17420). As alterações são aplicadas automaticamente ao salvar.",
+    "ru": "Пользовательский HTTP-порт (1–65535, по умолчанию 17420). Изменения применяются автоматически после сохранения."
+  },
+  "监听端口": {
+    "en": "Listen port",
+    "ja": "待ち受けポート",
+    "pt-BR": "Porta de escuta",
+    "ru": "Порт прослушивания"
+  },
+  "应用": {
+    "en": "Apply",
+    "ja": "適用",
+    "pt-BR": "Aplicar",
+    "ru": "Применить"
+  },
+  "端口监听失败：无法监听 %s。请检查端口是否已被占用，或更换其他端口号后点击「应用」。": {
+    "en": "Listen failed: could not bind %s. Check whether the port is already in use, or choose another port and click Apply.",
+    "ja": "待ち受けに失敗しました：%s をバインドできません。ポートが使用中でないか確認するか、別のポートに変更して「適用」をクリックしてください。",
+    "pt-BR": "Falha ao escutar: não foi possível vincular %s. Verifique se a porta já está em uso ou escolha outra porta e clique em Aplicar.",
+    "ru": "Ошибка прослушивания: не удалось занять %s. Проверьте, не занят ли порт, или выберите другой и нажмите «Применить»."
+  },
+  "连接与文档": {
+    "en": "Connection & documentation",
+    "ja": "接続とドキュメント",
+    "pt-BR": "Conexão e documentação",
+    "ru": "Подключение и документация"
+  },
+  "查看完整文档 ↗": {
+    "en": "View full docs ↗",
+    "ja": "ドキュメントを見る ↗",
+    "pt-BR": "Ver documentação completa ↗",
+    "ru": "Открыть документацию ↗"
+  },
+  "接口仅提供剪贴板读写与变更订阅；设备配对、历史浏览与配置管理仍通过私有控制套接字进行。": {
+    "en": "This API only covers clipboard read/write and change subscriptions; device pairing, history browsing, and configuration stay on the private control socket.",
+    "ja": "この API はクリップボードの読み書きと変更購読のみを提供します。デバイスのペアリング、履歴閲覧、設定管理は引き続きプライベート制御ソケットで行います。",
+    "pt-BR": "Esta API oferece apenas leitura, gravação e assinatura de alterações; pareamento, histórico e configurações continuam no soquete de controle privado.",
+    "ru": "Этот API поддерживает только чтение, запись и подписку на изменения буфера обмена; сопряжение, история и настройки остаются на приватном управляющем сокете."
+  },
+  "本机 HTTP 监听地址，所有端点以 /ext/v1 开头。": {
+    "en": "Local HTTP endpoint. All routes are served under /ext/v1.",
+    "ja": "ローカル HTTP 待ち受けアドレス。すべてのエンドポイントは /ext/v1 配下です。",
+    "pt-BR": "Endereço HTTP local. Todos os endpoints ficam sob /ext/v1.",
+    "ru": "Локальный HTTP-адрес. Все маршруты доступны по префиксу /ext/v1."
+  },
+  "局域网访问示例：http://%s:%s": {
+    "en": "LAN example: http://%s:%s",
+    "ja": "LAN アクセス例：http://%s:%s",
+    "pt-BR": "Exemplo na rede local: http://%s:%s",
+    "ru": "Пример в локальной сети: http://%s:%s"
+  },
+  "已监听所有网络接口，可使用本机局域网 IP 访问 /ext/v1 端点。": {
+    "en": "Listening on all network interfaces. Connect using this device's LAN IP under /ext/v1.",
+    "ja": "すべてのネットワークインターフェースで待ち受け中です。このデバイスの LAN IP で /ext/v1 にアクセスできます。",
+    "pt-BR": "Escutando em todas as interfaces de rede. Conecte-se usando o IP local deste dispositivo em /ext/v1.",
+    "ru": "Прослушиваются все сетевые интерфейсы. Используйте локальный IP устройства для доступа к /ext/v1."
+  },
+  "复制地址": {
+    "en": "Copy address",
+    "ja": "アドレスをコピー",
+    "pt-BR": "Copiar endereço",
+    "ru": "Копировать адрес"
+  },
+  "外部剪贴板接口文档": {
+    "en": "External clipboard API documentation",
+    "ja": "外部クリップボード API ドキュメント",
+    "pt-BR": "Documentação da API externa da área de transferência",
+    "ru": "Документация внешнего API буфера обмена"
+  },
+  "了解 HTTP 读写端点、SSE 事件订阅、权限模型与 Shell / curl 集成示例。": {
+    "en": "Learn about HTTP read/write routes, SSE event streams, permissions, and shell/curl examples.",
+    "ja": "HTTP 読み書きエンドポイント、SSE イベント購読、権限モデル、curl 連携例を確認できます。",
+    "pt-BR": "Veja endpoints HTTP de leitura/gravação, eventos SSE, permissões e exemplos em Shell / curl.",
+    "ru": "Описание HTTP-маршрутов чтения и записи, событий SSE, прав доступа и примеров с curl."
+  },
+  "打开文档 ↗": {
+    "en": "Open docs ↗",
+    "ja": "ドキュメントを開く ↗",
+    "pt-BR": "Abrir docs ↗",
+    "ru": "Открыть ↗"
+  },
+  "重新生成访问令牌？": {
+    "en": "Regenerate access token?",
+    "ja": "アクセストークンを再生成しますか？",
+    "pt-BR": "Regenerar token de acesso?",
+    "ru": "Перевыпустить токен доступа?"
+  },
+  "生成新令牌后，旧令牌将立即失效，所有使用旧令牌的脚本与 SSE 事件流都会断开连接，需要使用新令牌重新认证。": {
+    "en": "Generating a new token immediately invalidates the current one. Scripts and SSE streams using the old token will disconnect and must re-authenticate.",
+    "ja": "新しいトークンを生成すると、現在のトークンは直ちに無効になります。旧トークンを使用中のスクリプトや SSE ストリームは切断されます。",
+    "pt-BR": "Gerar um novo token invalida imediatamente o atual. Scripts e fluxos SSE que usam o token antigo serão desconectados.",
+    "ru": "Создание нового токена немедленно аннулирует текущий. Скрипты и потоки SSE со старым токеном будут отключены."
+  },
+  "确认重新生成": {
+    "en": "Regenerate",
+    "ja": "再生成する",
+    "pt-BR": "Regenerar",
+    "ru": "Перевыпустить"
+  },
+  "访问令牌": {
+    "en": "Access token",
+    "ja": "アクセストークン",
+    "pt-BR": "Token de acesso",
+    "ru": "Токен доступа"
+  },
+  "已更新": {
+    "en": "Updated",
+    "ja": "更新済み",
+    "pt-BR": "Atualizado",
+    "ru": "Обновлён"
+  },
+  "用于 HTTP Bearer 认证，也可在终端运行 unic api token show 查看。": {
+    "en": "Used for HTTP Bearer auth. Also viewable in a terminal via unic api token show.",
+    "ja": "HTTP Bearer 認証に使用します。ターミナルで unic api token show を実行しても確認できます。",
+    "pt-BR": "Usado para autenticação HTTP Bearer. Também pode ser visto no terminal com unic api token show.",
+    "ru": "Используется для HTTP Bearer-аутентификации. Также доступен в терминале через unic api token show."
+  },
+  "尚未生成访问令牌，生成后可用于 HTTP Bearer 身份认证。": {
+    "en": "No access token generated yet. Generate one to authenticate HTTP Bearer requests.",
+    "ja": "アクセストークンがまだ生成されていません。生成すると HTTP Bearer 認証に使用できます。",
+    "pt-BR": "Nenhum token de acesso gerado ainda. Gere um para autenticar solicitações HTTP Bearer.",
+    "ru": "Токен доступа ещё не создан. Создайте его для HTTP Bearer-аутентификации."
+  },
+  "生成令牌": {
+    "en": "Generate token",
+    "ja": "トークンを生成",
+    "pt-BR": "Gerar token",
+    "ru": "Создать токен"
+  },
+  "显示": {
+    "en": "Show",
+    "ja": "表示",
+    "pt-BR": "Mostrar",
+    "ru": "Показать"
+  },
+  "隐藏": {
+    "en": "Hide",
+    "ja": "隠す",
+    "pt-BR": "Ocultar",
+    "ru": "Скрыть"
+  },
+  "已复制访问令牌": {
+    "en": "Access token copied",
+    "ja": "アクセストークンをコピーしました",
+    "pt-BR": "Token de acesso copiado",
+    "ru": "Токен доступа скопирован"
   }
 }

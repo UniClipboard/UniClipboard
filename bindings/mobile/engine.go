@@ -1418,6 +1418,8 @@ type observeReqDTO struct {
 	Mode         engine.ObserveMode `json:"mode"`
 	LeaseID      engine.LeaseID     `json:"lease_id,omitempty"`
 	AppliedToken engine.ApplyToken  `json:"applied_token,omitempty"`
+	CopyID       string             `json:"copy_id,omitempty"`
+	LocalOnly    bool               `json:"local_only,omitempty"`
 }
 
 // ObserveClipboard reports a baseline or change observation from the host clipboard.
@@ -1436,6 +1438,8 @@ func (m *Engine) ObserveClipboard(reqJSON string) (string, error) {
 		Mode:         dto.Mode,
 		LeaseID:      dto.LeaseID,
 		AppliedToken: dto.AppliedToken,
+		CopyID:       dto.CopyID,
+		LocalOnly:    dto.LocalOnly,
 	})
 	if err != nil {
 		return "", wrapErr(err)
@@ -1443,6 +1447,7 @@ func (m *Engine) ObserveClipboard(reqJSON string) (string, error) {
 	return marshalJSON(map[string]string{
 		"disposition":  string(res.Disposition),
 		"operation_id": string(res.OperationID),
+		"history_id":   string(res.HistoryID),
 	})
 }
 
@@ -1511,6 +1516,7 @@ type applyResultReqDTO struct {
 	BaselineLeaseID engine.LeaseID      `json:"baseline_lease_id,omitempty"`
 	Epoch           string              `json:"epoch,omitempty"`
 	Sequence        json.RawMessage     `json:"sequence,omitempty"`
+	CopyID          string              `json:"copy_id,omitempty"`
 	ErrorCode       string              `json:"error_code,omitempty"`
 }
 
@@ -1530,6 +1536,7 @@ func (m *Engine) ReportApplyResult(reqJSON string) error {
 		BaselineLeaseID: dto.BaselineLeaseID,
 		Epoch:           dto.Epoch,
 		Sequence:        seq,
+		CopyID:          dto.CopyID,
 		ErrorCode:       dto.ErrorCode,
 	}))
 }

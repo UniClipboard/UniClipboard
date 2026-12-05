@@ -30,6 +30,20 @@ func readForCapture(b Board) (clip.Snapshot, string, error) {
 	return snapshot, "", err
 }
 
+// copyIDBoard binds a native write to the generation returned by the platform.
+// A nonempty generation also signals possible modification on write failure.
+type copyIDBoard interface {
+	HasCopyID() bool
+	WriteWithCopyID(clip.Snapshot, string) (string, error)
+}
+
+func writeBoard(b Board, s clip.Snapshot, expected string) (string, error) {
+	if native, ok := b.(copyIDBoard); ok {
+		return native.WriteWithCopyID(s, expected)
+	}
+	return "", b.Write(s)
+}
+
 type Engine interface {
 	ImportContent(context.Context, engine.ContentInput) (engine.ContentHandle, error)
 	RetainContent(context.Context, engine.ContentID) (engine.ContentHandle, error)

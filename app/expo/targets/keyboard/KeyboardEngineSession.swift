@@ -93,7 +93,9 @@ final class KeyboardEngineSession {
   private var pendingFlushes: [PendingFlush] = []
   private var activeSendBatch: ActiveSendBatch?
   private var trustedDeviceOrder: [String] = []
-  private var lastCheckedChangeCount = -1
+  private var clipboardObservation = IOSClipboardObservation()
+  private var lastClipboardVersion: IOSClipboard.Version?
+  private var unconfirmedClipboardWrite: IOSClipboard.UnconfirmedWrite?
   private var selfDeviceName = "iPhone"
   private var deviceNames: [String: String] = [:]
   private var lastHistoryRevision = "0"
@@ -127,6 +129,7 @@ final class KeyboardEngineSession {
     queue.async { [weak self] in
       guard let self else { return }
       self.autoSyncEnabled = autoSyncEnabled
+      if !autoSyncEnabled { self.pendingFlushes.removeAll() }
       self.strings = strings
       if self.engine != nil {
         if autoSyncEnabled {
@@ -226,6 +229,8 @@ final class KeyboardEngineSession {
       // Snapshot already-existing receipts so we only auto-apply items arriving during this active session.
       self.seenReceiptIDs.removeAll()
       self.pendingFlushes.removeAll()
+      self.clipboardObservation = IOSClipboardObservation()
+      self.lastClipboardVersion = nil
       self.activeSendBatch = nil
       self.sendGraceWorkItem?.cancel()
       self.sendGraceWorkItem = nil
@@ -288,6 +293,8 @@ final class KeyboardEngineSession {
       self.sendGraceWorkItem = nil
       self.stopNetworkMonitor()
       self.pendingFlushes.removeAll()
+      self.clipboardObservation = IOSClipboardObservation()
+      self.lastClipboardVersion = nil
       self.activeSendBatch = nil
       self.emitSendBatch(nil)
 
@@ -481,113 +488,99 @@ final class KeyboardEngineSession {
 
   private func captureSystemClipboardIfNeeded() {
     guard let eng = self.engine else { return }
-
-    // Fast path: check changeCount first (never triggers iOS system paste prompt).
-    let quickCC: Int = DispatchQueue.main.sync { UIPasteboard.general.changeCount }
-    if quickCC == lastCheckedChangeCount || store.isChangeCountHandled(quickCC) {
-      return
+    let snapshot = DispatchQueue.main.sync { () -> IOSClipboard.Snapshot? in
+      let board = UIPasteboard.general
+      guard let version = IOSClipboard.version(of: board), version != self.lastClipboardVersion else { return nil }
+      let handling = self.store.pasteboardHandling(for: version)
+      guard handling != .applied, handling != .captured else { return nil }
+      return IOSClipboard.read(board, expected: version)
     }
+    guard let snapshot else { return }
+    let localOnly = unconfirmedClipboardWrite?.includes(snapshot.version) == true ||
+      store.pasteboardHandling(for: snapshot.version) == .unconfirmed
+    captureClipboardSnapshot(eng, snapshot: snapshot, localOnly: localOnly)
+  }
 
-    let pb: (Int, String?, UIImage?) = DispatchQueue.main.sync {
-      let p = UIPasteboard.general
-      let cc = p.changeCount
-      if cc == self.lastCheckedChangeCount || self.store.isChangeCountHandled(cc) {
-        return (cc, nil, nil)
-      }
-      if p.hasStrings {
-        return (cc, p.string, nil)
-      }
-      if p.hasImages {
-        return (cc, nil, p.image)
-      }
-      return (cc, nil, nil)
-    }
-
-    let changeCount = pb.0
-    lastCheckedChangeCount = changeCount
-    if store.isChangeCountHandled(changeCount) {
-      return
-    }
-
-    var leaseID: String?
-    var contentHash = ""
-    var capturedTitle = ""
-
-    if let text = pb.1 {
-      let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-      guard !trimmed.isEmpty, !trimmed.hasPrefix("unic-pair:") else { return }
-      guard text.utf8.count <= Self.maxTextBytes else { return }
-      contentHash = KeyboardSnapshotStore.sha256Hex(ofText: text)
-      if store.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
+  private func captureClipboardSnapshot(_ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, localOnly: Bool) {
+    let leaseID: String?
+    var title = ""
+    do {
+      if let content = snapshot.content {
+        let staged: IOSClipboard.Content
+        switch content {
+        case .text(let text):
+          let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+          guard !trimmed.isEmpty else { return }
+          title = String(trimmed.replacingOccurrences(of: "\n", with: " ").replacingOccurrences(of: "\r", with: " ").prefix(28))
+          staged = content
+        case .image(let image):
+          guard let png = encodeBoundedPNG(from: image) else {
+            emitToast(strings.toastImageTooLarge)
+            return
+          }
+          title = strings.sendClipImageTitle
+          staged = .png(png)
+        case .png(let data):
+          if localOnly && data.count <= Self.maxReceiveImageBytes {
+            staged = content
+          } else {
+            guard let image = UIImage(data: data), let png = encodeBoundedPNG(from: image) else {
+              emitToast(strings.toastImageTooLarge)
+              return
+            }
+            staged = .png(png)
+          }
+          title = strings.sendClipImageTitle
+        }
+        guard let stagedLease = try IOSClipboard.stage(staged, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes) else {
+          return
+        }
+        leaseID = stagedLease
+      } else if snapshot.isEmpty {
+        leaseID = nil
+      } else {
         return
       }
-      let singleLine = trimmed.replacingOccurrences(of: "\r\n", with: " ").replacingOccurrences(of: "\n", with: " ")
-      capturedTitle = String(singleLine.prefix(28))
-      var err: NSError?
-      let hJSON = eng.importText(text, html: "", obsKey: "ios-kb:\(changeCount)", error: &err)
-      if err == nil,
-         let data = hJSON.data(using: .utf8),
-         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        leaseID = obj["lease_id"] as? String
+      defer { if let leaseID { try? eng.releaseContent(leaseID) } }
+      let observation = try clipboardObservation.observe(eng, leaseID: leaseID, version: snapshot.version, localOnly: localOnly)
+      lastClipboardVersion = snapshot.version
+      unconfirmedClipboardWrite = nil
+      store.recordPasteboardState(snapshot.version, handling: .captured)
+
+      if !localOnly,
+         let result = try JSONSerialization.jsonObject(with: Data(observation.utf8)) as? [String: Any],
+         let historyID = result["history_id"] as? String, !historyID.isEmpty,
+         let disposition = result["disposition"] as? String,
+         disposition == "no_targets" || disposition == "submitted" {
+        let operationID = result["operation_id"] as? String
+        startActiveSendBatchLocked(
+          historyID: historyID,
+          clipTitle: title,
+          initialOperationID: operationID.flatMap { $0.isEmpty ? nil : $0 }
+        )
       }
-    } else if let image = pb.2 {
-      guard let pngData = encodeBoundedPNG(from: image) else {
-        emitToast(strings.toastImageTooLarge)
-        return
-      }
-      contentHash = KeyboardSnapshotStore.sha256Hex(of: pngData)
-      if store.shouldSuppressCapture(changeCount: changeCount, contentSHA256: contentHash) {
-        return
-      }
-      capturedTitle = strings.sendClipImageTitle
-      // fileName MUST be empty so Engine stores as clipboard representation (not file attachment).
-      var err: NSError?
-      let hJSON = eng.importBytes("image/png", fileName: "", data: pngData, error: &err)
-      if err == nil,
-         let data = hJSON.data(using: .utf8),
-         let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
-        leaseID = obj["lease_id"] as? String
-      }
-    } else {
-      return
+
+      refreshHistoryLocked(eng, writeSnapshot: true)
+      refreshPeersAndFlush()
+    } catch {
+      // Leave the snapshot eligible for a later read if staging or observation fails.
     }
+  }
 
-    guard let lid = leaseID else { return }
-    defer { try? eng.releaseContent(lid) }
-
-    let reqObj: [String: Any] = [
-      "request_id": "ios-kb-cap-\(UUID().uuidString)",
-      "lease_id": lid,
-    ]
-    guard let reqData = try? JSONSerialization.data(withJSONObject: reqObj),
-          let reqJSON = String(data: reqData, encoding: .utf8) else { return }
-
-    var commitErr: NSError?
-    let subJSON = eng.commitContent(nil, reqJSON: reqJSON, error: &commitErr)
-    guard commitErr == nil else { return }
-
-    store.recordPasteboardState(changeCount: changeCount, contentSHA256: contentHash, origin: "captured")
-
-    var historyID = ""
-    var syncDisposition = ""
-    var operationID = ""
-    if let subData = subJSON.data(using: .utf8),
-       let subObj = try? JSONSerialization.jsonObject(with: subData) as? [String: Any] {
-      historyID = (subObj["history_id"] as? String) ?? ""
-      syncDisposition = (subObj["sync_disposition"] as? String) ?? ""
-      operationID = (subObj["operation_id"] as? String) ?? ""
+  func retainUnconfirmedClipboardWrite(_ snapshot: IOSClipboard.Snapshot?) {
+    queue.async { [weak self] in
+      self?.retainUnconfirmedClipboardWriteLocked(snapshot)
     }
+  }
 
-    if !historyID.isEmpty && (syncDisposition == "no_targets" || syncDisposition == "queued") {
-      startActiveSendBatchLocked(
-        historyID: historyID,
-        clipTitle: capturedTitle,
-        initialOperationID: operationID.isEmpty ? nil : operationID
-      )
+  private func retainUnconfirmedClipboardWriteLocked(_ readback: IOSClipboard.Snapshot?) {
+    let candidate = readback ?? DispatchQueue.main.sync { IOSClipboard.read(UIPasteboard.general) }
+    unconfirmedClipboardWrite = IOSClipboard.UnconfirmedWrite(version: candidate?.version)
+    guard let snapshot = candidate else { return }
+    store.recordPasteboardState(snapshot.version, handling: .unconfirmed)
+    if let eng = engine {
+      captureClipboardSnapshot(eng, snapshot: snapshot, localOnly: true)
     }
-
-    refreshHistoryLocked(eng, writeSnapshot: true)
-    refreshPeersAndFlush()
   }
 
   private func encodeBoundedPNG(from image: UIImage) -> Data? {
@@ -617,6 +610,9 @@ final class KeyboardEngineSession {
   private func handleEngineEvent(_ eventJSON: String, generation: UInt64) {
     queue.async { [weak self] in
       guard let self, self.activeGeneration == generation, self.engine != nil else { return }
+      if eventJSON.contains("\"settings\""), let eng = self.engine, !self.allowsAutomaticFlush(eng) {
+        self.pendingFlushes.removeAll()
+      }
       let devicesChanged = eventJSON.contains("\"devices\"")
       let relayFailed = eventJSON.contains("\"operations\"") && self.pollActiveSendOperationsLocked()
       if devicesChanged || relayFailed {
@@ -865,12 +861,16 @@ final class KeyboardEngineSession {
     emitState(.connected(peerCount: connectedIDs.count))
 
     guard !pendingFlushes.isEmpty else { return }
+    guard allowsAutomaticFlush(eng) else {
+      pendingFlushes.removeAll()
+      return
+    }
     let connectedSet = Set(connectedIDs)
     var updatedActiveBatch = false
     for idx in pendingFlushes.indices {
       let historyID = pendingFlushes[idx].historyID
       var unsent = connectedSet.subtracting(pendingFlushes[idx].dispatchedDeviceIDs)
-      if autoSyncEnabled, var batch = activeSendBatch, batch.historyID == historyID {
+      if var batch = activeSendBatch, batch.historyID == historyID {
         // A relay job can fail before the peer finishes connecting. Give the
         // current capture one more attempt once that peer has a live session.
         let recovery = connectedSet.intersection(batch.failedRelayDeviceIDs)
@@ -908,6 +908,18 @@ final class KeyboardEngineSession {
     }
   }
 
+  private func allowsAutomaticFlush(_ eng: MobileEngine) -> Bool {
+    guard autoSyncEnabled, store.loadPreferences().autoSyncEnabled else { return false }
+    var error: NSError?
+    let state = eng.getState(&error)
+    guard error == nil, let data = state.data(using: .utf8),
+          let result = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let settings = result["settings"] as? [String: Any],
+          let value = settings["value"] as? [String: Any],
+          let sync = value["sync"] as? [String: Any] else { return false }
+    return sync["enabled"] as? Bool == true && sync["automatic"] as? Bool == true
+  }
+
   private func handleIncomingReceivedLocked() {
     guard let eng = self.engine, let cacheDir = store.sharedEngineCacheDir else { return }
     var err: NSError?
@@ -916,93 +928,130 @@ final class KeyboardEngineSession {
           let data = raw.data(using: .utf8),
           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
 
-    // Process oldest-first so if multiple arrive at once, newest wins the system clipboard.
     for entry in list.reversed() {
       if entry["auto_apply_superseded"] as? Bool == true { continue }
       guard let rid = entry["receipt_id"] as? String, !seenReceiptIDs.contains(rid) else { continue }
       seenReceiptIDs.insert(rid)
-
       guard let content = entry["content"] as? [String: Any],
-            let parts = content["parts"] as? [[String: Any]] else { continue }
+            let parts = content["parts"] as? [[String: Any]],
+            let expectedVersion = knownClipboardVersion() else { continue }
 
-      let senderName: String = {
-        if let devID = (entry["peer_id"] as? String) ?? (entry["device_id"] as? String), !devID.isEmpty {
-          return deviceNames[devID] ?? String(devID.prefix(8))
+      do {
+        try clipboardObservation.begin(eng)
+        let begin: [String: Any] = [
+          "receipt_id": rid,
+          "expected_epoch": clipboardObservation.epoch,
+          "expected_sequence": String(clipboardObservation.sequence),
+          "automatic": true,
+        ]
+        let beginData = try JSONSerialization.data(withJSONObject: begin)
+        var beginError: NSError?
+        let ticketJSON = eng.beginApply(String(decoding: beginData, as: UTF8.self), error: &beginError)
+        guard beginError == nil, let data = ticketJSON.data(using: .utf8),
+              let ticket = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = ticket["token"] as? String, let leaseID = ticket["lease_id"] as? String else { continue }
+
+        if let appliedImage = applyReceived(eng, token: token, leaseID: leaseID, parts: parts, cacheDir: cacheDir, expectedVersion: expectedVersion) {
+          let name = (entry["peer_id"] as? String) ?? (entry["device_id"] as? String) ?? ""
+          let sender = name.isEmpty ? strings.remoteDeviceFallback : deviceNames[name] ?? String(name.prefix(8))
+          emitToast(strings.toastReceivedAndCopied(from: sender, isImage: appliedImage))
         }
-        return strings.remoteDeviceFallback
-      }()
-
-      let beginReq = "{\"receipt_id\":\"\(rid)\",\"expected_epoch\":\"\",\"expected_sequence\":\"0\",\"automatic\":true}"
-      var bErr: NSError?
-      let ticketJSON = eng.beginApply(beginReq, error: &bErr)
-      guard bErr == nil,
-            let td = ticketJSON.data(using: .utf8),
-            let ticket = try? JSONSerialization.jsonObject(with: td) as? [String: Any],
-            let token = ticket["token"] as? String,
-            let lid = ticket["lease_id"] as? String else { continue }
-      defer { try? eng.releaseContent(lid) }
-
-      var applied = false
-      var appliedImage = false
-
-      let imgPart = parts.first(where: {
-        ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
-      }) ?? (parts.count == 1 ? parts.first(where: {
-        ($0["kind"] as? String) == "file" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
-      }) : nil)
-
-      if let imgPart,
-         let partID = imgPart["id"] as? String {
-        let declaredSize = (imgPart["size"] as? NSNumber)?.int64Value ?? 0
-        if declaredSize <= Int64(Self.maxReceiveImageBytes) {
-          let dest = cacheDir.appendingPathComponent("kb-recv-\(UUID().uuidString).img")
-          var written: Int64 = 0
-          try? eng.exportPart(toFile: lid, partID: partID, destPath: dest.path, ret0_: &written)
-          defer { try? FileManager.default.removeItem(at: dest) }
-          if let imgData = try? Data(contentsOf: dest),
-             imgData.count <= Self.maxReceiveImageBytes,
-             let image = UIImage(data: imgData) {
-            let afterCC: Int = DispatchQueue.main.sync {
-              UIPasteboard.general.image = image
-              return UIPasteboard.general.changeCount
-            }
-            let hash = KeyboardSnapshotStore.sha256Hex(of: imgData)
-            lastCheckedChangeCount = afterCC
-            store.recordPasteboardState(changeCount: afterCC, contentSHA256: hash, origin: "applied")
-            applied = true
-            appliedImage = true
-          }
-        }
-      } else if let txtPart = parts.first(where: {
-        ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
-      }),
-                let partID = txtPart["id"] as? String {
-        var rErr: NSError?
-        let textJSON = eng.readLeasedText(lid, partID: partID, maxBytes: Self.maxTextBytes, error: &rErr)
-        if rErr == nil,
-           let pd = textJSON.data(using: .utf8),
-           let po = try? JSONSerialization.jsonObject(with: pd) as? [String: Any],
-           let text = po["text"] as? String,
-           !text.isEmpty {
-          let afterCC: Int = DispatchQueue.main.sync {
-            UIPasteboard.general.string = text
-            return UIPasteboard.general.changeCount
-          }
-          let hash = KeyboardSnapshotStore.sha256Hex(ofText: text)
-          lastCheckedChangeCount = afterCC
-          store.recordPasteboardState(changeCount: afterCC, contentSHA256: hash, origin: "applied")
-          applied = true
-        }
-      }
-
-      let outcome = applied ? "applied" : "failed"
-      let reportJSON = "{\"token\":\"\(token)\",\"outcome\":\"\(outcome)\",\"epoch\":\"\",\"sequence\":\"0\"}"
-      try? eng.reportApplyResult(reportJSON)
-
-      if applied {
-        emitToast(strings.toastReceivedAndCopied(from: senderName, isImage: appliedImage))
+      } catch {
+        // The receipt remains visible in history if observation cannot start.
       }
     }
+  }
+
+  private func knownClipboardVersion() -> IOSClipboard.Version? {
+    return DispatchQueue.main.sync {
+      let board = UIPasteboard.general
+      guard let version = IOSClipboard.version(of: board),
+            unconfirmedClipboardWrite?.includes(version) != true else { return nil }
+      let handling = store.pasteboardHandling(for: version)
+      guard handling != .unconfirmed, board.numberOfItems == 0 || version == lastClipboardVersion || handling == .captured || handling == .applied else {
+        return nil
+      }
+      return version
+    }
+  }
+
+  private func receivedClipboardContent(_ eng: MobileEngine, leaseID: String, parts: [[String: Any]], cacheDir: URL) throws -> IOSClipboard.Content? {
+    let image = parts.first(where: {
+      ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
+    }) ?? (parts.count == 1 ? parts.first(where: {
+      ($0["kind"] as? String) == "file" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
+    }) : nil)
+
+    if let image, let partID = image["id"] as? String {
+      guard let size = image["size"] as? NSNumber, size.int64Value <= Int64(Self.maxReceiveImageBytes) else { return nil }
+      let dest = cacheDir.appendingPathComponent("kb-recv-\(UUID().uuidString).img")
+      defer { try? FileManager.default.removeItem(at: dest) }
+      var written: Int64 = 0
+      try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
+      guard written <= Int64(Self.maxReceiveImageBytes) else { return nil }
+      return try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
+    }
+    guard let text = parts.first(where: {
+      ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
+    }), let partID = text["id"] as? String else { return nil }
+    var error: NSError?
+    let textJSON = eng.readLeasedText(leaseID, partID: partID, maxBytes: Self.maxTextBytes, error: &error)
+    if let error { throw error }
+    guard let data = textJSON.data(using: .utf8),
+          let result = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+          let text = result["text"] as? String, !text.isEmpty else { return nil }
+    return .text(text)
+  }
+
+  private func applyReceived(_ eng: MobileEngine, token: String, leaseID: String, parts: [[String: Any]], cacheDir: URL, expectedVersion: IOSClipboard.Version) -> Bool? {
+    defer { try? eng.releaseContent(leaseID) }
+    do {
+      guard let content = try receivedClipboardContent(eng, leaseID: leaseID, parts: parts, cacheDir: cacheDir) else {
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
+        return nil
+      }
+      let result = DispatchQueue.main.sync { () -> IOSClipboard.WriteResult? in
+        let board = UIPasteboard.general
+        guard IOSClipboard.version(of: board) == expectedVersion else { return nil }
+        return IOSClipboard.write(content, to: board, expected: expectedVersion)
+      }
+      switch result {
+      case nil:
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+        if autoSyncEnabled { captureSystemClipboardIfNeeded() }
+      case .unavailable:
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
+      case .unconfirmed(let readback):
+        IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+        retainUnconfirmedClipboardWriteLocked(readback)
+      case .applied(let snapshot):
+        store.recordPasteboardState(snapshot.version, handling: .applied)
+        guard let content = snapshot.content,
+              let baseline = try IOSClipboard.stage(content, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes) else {
+          IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
+          return nil
+        }
+        defer { try? eng.releaseContent(baseline) }
+        let current = DispatchQueue.main.sync { IOSClipboard.version(of: UIPasteboard.general) }
+        guard current == snapshot.version else {
+          IOSClipboardObservation.endApply(eng, token: token, errorCode: "conflict", outcome: "deferred")
+          if current != nil {
+            if autoSyncEnabled { captureSystemClipboardIfNeeded() }
+          } else {
+            retainUnconfirmedClipboardWriteLocked(nil)
+          }
+          return nil
+        }
+        try clipboardObservation.reportApplied(eng, token: token, leaseID: baseline, version: snapshot.version)
+        lastClipboardVersion = snapshot.version
+        unconfirmedClipboardWrite = nil
+        if case .text = content { return false }
+        return true
+      }
+    } catch {
+      IOSClipboardObservation.endApply(eng, token: token, errorCode: "internal", outcome: "failed")
+    }
+    return nil
   }
 
   // MARK: - Live History Loading & Snapshot Mirroring

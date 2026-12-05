@@ -324,12 +324,14 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 
 ### 8.1 本地观察
 
-`Observation{Epoch, Sequence, Mode, LeaseID, AppliedToken}`。宿主每次启动/恢复观察创建新 Epoch（不透明随机 ID），Sequence 从 1 严格递增。Mode 为 baseline/change；首次必须 baseline，且只能在上一个 epoch 停止观察后切换。
+`Observation{Epoch, Sequence, Mode, LeaseID, AppliedToken, CopyID, LocalOnly}`. The host starts a fresh opaque `Epoch` when observation begins or resumes. The first observation uses `Mode=baseline` and `Sequence=1`. Subsequent observations use `Mode=change` and strictly increasing sequences. Stop the previous observer before starting a new epoch.
 
-- baseline 只建立本地内容基线，不发送；空剪贴板以空 LeaseID 表示。恢复不广播挂起期间遗留内容。
-- change 由 SDK 比较规范化内容标识；无变化或清空只更新基线。变更且允许同步时按提交规则创建操作。结果为 `ObservationResult{Disposition, OperationID}`；Disposition 为 baseline/unchanged/empty/echo/submitted/disabled/no_targets。
+- A baseline only records the current clipboard. Use an empty `LeaseID` for an empty clipboard. Restart and resume establish a new baseline before observing changes.
+- `CopyID` is optional, scoped to the epoch, and limited to 128 bytes. Supply it only when a native clipboard snapshot can be associated with a stable copy identity. A nonempty ID that differs from the baseline admits a new copy even when the content matches. With a new sequence, a repeated identical native snapshot shares in-flight work under the same `LocalOnly` policy or returns `unchanged` after completion. An in-flight policy mismatch returns `conflict`. Without an ID, Engine compares the normalized content key. An unchanged observation without an ID preserves the known baseline identity.
+- `LocalOnly=true` is valid on a change without `AppliedToken`. Use it for a readable snapshot whose attribution remains uncertain after an attempted write. Engine runs ordinary capture processing and history policy and skips all dispatch. A nonempty snapshot without a reliable `CopyID` can be retained even when its content matches the baseline. Later trustworthy changes can enter normal dispatch.
+- `ObservationResult{Disposition, OperationID, HistoryID}` identifies the result. Dispositions are `baseline`, `unchanged`, `empty`, `echo`, `submitted`, `local_only`, `preparing`, `disabled`, `no_targets`, and `too_large`. A persisted capture returns its `HistoryID`. A `local_only` result never has an `OperationID`.
 - 同 epoch 的重复 Sequence 与相同参数幂等返回原结果（仅保证最近一次，比较先于租约有效性检查）；更旧序号或重复序号但内容不同报 conflict。序号跳跃允许，但不能据此推导丢失内容。
-- disabled/no_targets 仍推进观察基线，不在重新启用/联网后自动补发。导入失败和观察非法则不推进。
+- `disabled` and `no_targets` still advance the observation baseline. Engine does not replay an observation when settings or connectivity change. An invalid observation or a failed import does not advance the baseline.
 - 去重标识内部沿用 wire 规范；文件同名同大小可能被视为相同，不宣称文件字节校验。显式发送不受这项观察去重限制。
 
 ### 8.2 应用流程
@@ -337,7 +339,7 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 1. 宿主查到接收条目后调用 `BeginApply{ReceiptID, ExpectedEpoch, ExpectedSequence}`。SDK 检查条目、同步策略、能力与当前观察版本，返回 `ApplyTicket{Token, ContentID, LeaseID}`；版本不符报 conflict，禁止用过期请求覆盖较新的本地复制。
 2. 同一宿主实例只能有一个未完成 ticket；并发 BeginApply 报 in_use。ticket 持有独立租约，锁住接收条目不被驱逐；宿主始终串行化应用和观察分发。
 3. 宿主在平台线程写入内容；若平台支持变更计数/来源标记，须检查写入和回读之间是否出现其他复制。无法确认来源的回读不得标记为本次远端应用。
-4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, ErrorCode}`：Outcome 为 applied/failed/deferred。applied 需提供实际写入后回读基线（空剪贴板可为空 LeaseID）和新的观察序号；SDK 原子更新观察基线并完成 ticket，返回后宿主释放回读租约。只有经宿主确认来自本次写入的结果才能推进基线。
+4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, CopyID, ErrorCode}` closes the ticket. For `applied`, the host supplies the actual read-back baseline and new observation sequence. It can also supply the verified `CopyID` of that snapshot. Engine installs the baseline and ends the ticket atomically. Release the read-back lease after the call. A host can only report a verified write as `applied`.
 5. failed/deferred 不推进成功基线；错误只传稳定 code，不传平台原始错误。所有结果结束 ticket 并解锁条目；再次应用必须重新 BeginApply。ticket 租约仍由宿主显式释放，文件继续在剪贴板时必须保留。
 
 Automatic callers set `BeginApply.Automatic=true`. For a receipt with a
@@ -352,7 +354,7 @@ ReportApplyResult 对同 token、相同结果幂等；不同结果或过期代�
 
 挂起、停止、拒绝相应能力或接收策略关闭时，未完成 ticket 失效，已给宿主的租约仍需释放。ticket 不设置隐式超时；宿主必须在退出应用流程时报告 failed/deferred，避免长期占用应用槽位。已实际写入但确认冲突时，不擅自回滚系统剪贴板，宿主重新读取并提交真实观察。
 
-在缺少系统来源标记、无法原子写入并回读的平台，不保证完全消除外部应用竞争；应缩小串行窗口，遇到歧义保留为本地变化，不能吞掉用户新复制。此限制必须进入平台适配测试与说明。
+Keep the write and read-back window short. Attribute the result to this ticket using evidence from the platform write and the current snapshot. An observed generation or transferable marker alone does not prove write ownership. If a completed write cannot be attributed, close the ticket with `deferred` or `failed`, then preserve any readable ambiguous snapshot as a local-only change. Process a verified new copy normally. Native acceptance must exercise competing writes and same-content copies.
 
 CLI“写入并发送”由宿主执行本地写入、回读、建立抑制回传基线，再调用 SubmitContent(explicit)；失败阶段分别呈现。SDK 不提供一个假装跨系统剪贴板和网络原子提交的方法。
 

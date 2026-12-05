@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import ImageIO
 import UIKit
@@ -78,20 +77,6 @@ struct KeyboardPreferences: Equatable, Codable {
   }
 
   static let defaults = KeyboardPreferences(soundEnabled: true, hapticEnabled: true, autoSyncEnabled: true, updatedAtMs: 0)
-}
-
-struct SharedPasteboardState: Codable {
-  let changeCount: Int
-  let contentSHA256: String
-  let origin: String
-  let updatedAtMs: Int64
-
-  enum CodingKeys: String, CodingKey {
-    case changeCount = "change_count"
-    case contentSHA256 = "content_sha256"
-    case origin
-    case updatedAtMs = "updated_at_ms"
-  }
 }
 
 enum KeyboardSnapshotLoadResult {
@@ -349,57 +334,21 @@ final class KeyboardSnapshotStore {
 
   // MARK: - Cross-Process Anti-Loopback Pasteboard State
 
-  static func sha256Hex(of data: Data) -> String {
-    let digest = SHA256.hash(data: data)
-    return digest.map { String(format: "%02x", $0) }.joined()
-  }
-
-  static func sha256Hex(ofText text: String) -> String {
-    return sha256Hex(of: Data(text.utf8))
-  }
-
-  func loadPasteboardState() -> SharedPasteboardState? {
-    guard let url = pasteboardStateURL,
-          let data = try? Data(contentsOf: url),
-          let state = try? JSONDecoder().decode(SharedPasteboardState.self, from: data) else {
-      return nil
+  func pasteboardHandling(for version: IOSClipboard.Version) -> IOSClipboard.Handling? {
+    let state = pasteboardStateURL.flatMap { url in
+      (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(IOSClipboard.State.self, from: $0) }
     }
-    return state
+    return IOSClipboard.State.classify(version, using: state)
   }
 
-  func recordPasteboardState(changeCount: Int, contentSHA256: String, origin: String) {
-    guard let root = rootURL, let url = pasteboardStateURL else { return }
+  func recordPasteboardState(_ version: IOSClipboard.Version, handling: IOSClipboard.Handling) {
+    guard let url = pasteboardStateURL else { return }
     let attrs: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]
-    try? fileManager.createDirectory(at: root, withIntermediateDirectories: true, attributes: attrs)
-    let state = SharedPasteboardState(
-      changeCount: changeCount,
-      contentSHA256: contentSHA256,
-      origin: origin,
-      updatedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
-    )
+    try? fileManager.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true, attributes: attrs)
+    let state = IOSClipboard.State(version: version, handling: handling)
     if let data = try? JSONEncoder().encode(state) {
       try? writeAtomic(data: data, to: url)
     }
-  }
-
-  func isChangeCountHandled(_ changeCount: Int) -> Bool {
-    guard let state = loadPasteboardState() else { return false }
-    return state.changeCount == changeCount
-  }
-
-  func shouldSuppressCapture(changeCount: Int, contentSHA256: String) -> Bool {
-    guard let state = loadPasteboardState() else { return false }
-    if state.changeCount == changeCount {
-      return true
-    }
-    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-    if !contentSHA256.isEmpty,
-       state.origin == "applied",
-       state.contentSHA256 == contentSHA256,
-       nowMs - state.updatedAtMs < 60_000 {
-      return true
-    }
-    return false
   }
 
   // MARK: - Snapshot Writeback (for Fast First Paint & Degraded Mode)

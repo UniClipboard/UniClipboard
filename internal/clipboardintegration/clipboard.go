@@ -29,17 +29,24 @@ type Clipboard struct {
 	// channelName names an external channel for the event log.
 	channelName func(ctx context.Context, id string) string
 
-	mu            sync.Mutex // observation, application and explicit sends take turns
-	epoch         string
-	seq           uint64
-	seen          string // hash of the clipboard as last read
-	seenCopyID    string
-	blockedCopyID string
-	heldPaths     []string
-	held          engine.LeaseID // lease on the received files now on the clipboard
-	tried         map[engine.ReceiptID]bool
-	initialized   bool
-	restores      map[string]*restoreRecord
+	mu             sync.Mutex // observation, application and explicit sends take turns
+	epoch          string
+	seq            uint64
+	seen           string // hash of the clipboard as last read
+	seenCopyID     string
+	blockedCopyID  string
+	uncertainWrite *unconfirmedWrite
+	heldPaths      []string
+	held           engine.LeaseID // lease on the received files now on the clipboard
+	tried          map[engine.ReceiptID]bool
+	initialized    bool
+	restores       map[string]*restoreRecord
+}
+
+type unconfirmedWrite struct {
+	// Set if the native write completed under this generation but its
+	// read-back could not confirm it as the current snapshot.
+	completedCopyID string
 }
 
 func (c *Clipboard) lost(err error) bool {
@@ -98,11 +105,13 @@ func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engine
 }
 
 func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease engine.LeaseID, observe func(context.Context, engine.Observation) (engine.ObservationResult, error)) error {
-	c.epoch, c.seq = "e-"+randID(), 1
-	_, err := observe(ctx, engine.Observation{Epoch: c.epoch, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: lease})
+	epoch := "e-" + randID()
+	_, err := observe(ctx, engine.Observation{Epoch: epoch, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: lease, CopyID: c.copyID(snap)})
 	if err != nil {
+		c.epoch = ""
 		return err
 	}
+	c.epoch, c.seq = epoch, 1
 	c.seen, c.seenCopyID = snap.ObservationHash(), snap.CopyID
 	c.blockedCopyID = ""
 	return nil
@@ -138,6 +147,13 @@ func (c *Clipboard) observeCaptureBlock(ctx context.Context, copyID, marker stri
 	}
 }
 
+func (c *Clipboard) copyID(s clip.Snapshot) string {
+	if native, ok := c.board.(copyIDBoard); ok && native.HasCopyID() {
+		return s.CopyID
+	}
+	return ""
+}
+
 // tick looks at the clipboard once.
 func (c *Clipboard) tick(ctx context.Context) {
 	c.mu.Lock()
@@ -146,7 +162,7 @@ func (c *Clipboard) tick(ctx context.Context) {
 }
 
 func (c *Clipboard) tickLocked(ctx context.Context) {
-	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok && c.epoch != "" {
+	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok && c.epoch != "" && c.uncertainWrite == nil {
 		if generation := source.ClipboardGeneration(); generation != "" && generation == c.seenCopyID {
 			return
 		}
@@ -159,26 +175,42 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		c.observeCaptureBlock(ctx, s.CopyID, marker)
 		return
 	}
+	c.observeSnapshotLocked(ctx, s)
+}
+
+func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) {
 	c.reconcileFiles(ctx, s)
-	if (c.blockedCopyID != "" || c.seen != "" && s.ObservationHash() != c.seen) && !sameHeldPaths(s, c.heldPaths) {
+	if c.held != "" && !sameHeldPaths(s, c.heldPaths) {
 		c.release(c.held)
-		c.held = ""
+		c.held, c.heldPaths = "", nil
 	}
 	c.blockedCopyID = ""
+	copyID := c.copyID(s)
+	if pending := c.uncertainWrite; pending != nil && pending.completedCopyID != "" && copyID != "" && copyID != pending.completedCopyID {
+		// A later stable generation belongs to a separate clipboard change.
+		c.uncertainWrite = nil
+	}
+	localOnly := c.uncertainWrite != nil
 	if c.epoch == "" {
-		if err := c.rebase(ctx, s, "", false); err != nil {
-			c.logf("cannot start observing the clipboard: %v", asCode(err))
+		baseline := s
+		if localOnly {
+			baseline = clip.Snapshot{}
 		}
-		return
+		if err := c.rebase(ctx, baseline, "", false); err != nil {
+			c.logf("cannot start observing the clipboard: %v", asCode(err))
+			return
+		}
+		if !localOnly {
+			return
+		}
 	}
 	h := s.ObservationHash()
 	changed := h != c.seen
 	newCopy := s.CopyID != "" && s.CopyID != c.seenCopyID
-	if !changed && !newCopy {
+	if !changed && !newCopy && !localOnly {
 		return
 	}
-	c.seen, c.seenCopyID = h, s.CopyID
-	if newCopy && len(s.Files) == 1 && !s.Files[0].Directory {
+	if newCopy && !localOnly && len(s.Files) == 1 && !s.Files[0].Directory {
 		source, canRead := c.board.(interface{ ReadFileImage(string) []byte })
 		interest, canAsk := c.e.(interface {
 			WantsClipboardFileImage(context.Context) (bool, error)
@@ -189,7 +221,8 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 			}
 		}
 	}
-	if !changed && len(s.FileImagePNG) == 0 {
+	if !changed && copyID == "" && len(s.FileImagePNG) == 0 && !localOnly {
+		c.seenCopyID = s.CopyID
 		return
 	}
 	lease, err := c.importSnap(ctx, s)
@@ -199,9 +232,14 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 	}
 	defer c.release(lease)
 	c.seq++
-	res, err := c.e.ObserveClipboard(ctx, engine.Observation{Epoch: c.epoch, Sequence: c.seq, Mode: engine.ObserveChange, LeaseID: lease})
+	res, err := c.e.ObserveClipboard(ctx, engine.Observation{
+		Epoch: c.epoch, Sequence: c.seq, Mode: engine.ObserveChange, LeaseID: lease,
+		CopyID: copyID, LocalOnly: localOnly,
+	})
 	switch {
 	case err == nil:
+		c.seen, c.seenCopyID = h, s.CopyID
+		c.uncertainWrite = nil
 		if res.Disposition == engine.DispSubmitted {
 			c.emit(api.Event{Kind: "sent", Info: describe(s)})
 		}
@@ -285,10 +323,9 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	}
 
 	// Pick up whatever the user copied since the last poll first.
-	before, blockedCopyID := c.seen, c.blockedCopyID
+	epoch, sequence, blocked := c.epoch, c.seq, c.blockedCopyID
 	c.tickLocked(ctx) // starts an epoch if there is none, or reports a newer copy
-	if c.epoch == "" || (before != "" && before != c.seen) ||
-		blockedCopyID != c.blockedCopyID {
+	if c.epoch == "" || blocked != c.blockedCopyID || c.uncertainWrite != nil || (epoch != "" && (epoch != c.epoch || sequence != c.seq)) {
 		return
 	}
 	tk, err := c.e.BeginApply(ctx, engine.ApplyRequest{ReceiptID: r.ReceiptID, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq, Automatic: true})
@@ -324,78 +361,110 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 // closed either way). c.mu held.
 func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (clip.Snapshot, bool) {
 	snap, hasFiles, err := c.snapshotOf(ctx, tk)
-	if err == nil {
-		current, marker, readErr := readForCapture(c.board)
-		if readErr != nil || current.ObservationHash() != c.seen ||
-			((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID) {
-			_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"})
-			c.release(tk.LeaseID)
-			if readErr == nil {
-				c.tickLocked(ctx)
-			}
-			return snap, false
-		}
-		err = c.board.Write(snap)
-	}
 	if err != nil {
-		c.logf("write clipboard: %v", asCode(err))
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
+		return snap, false
+	}
+	current, marker, readErr := readForCapture(c.board)
+	expected := c.copyID(current)
+	if readErr != nil || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
+		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID) {
+		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"})
+		c.release(tk.LeaseID)
+		if readErr == nil {
+			c.tickLocked(ctx)
+		}
+		return snap, false
+	}
+	written, writeErr := writeBoard(c.board, snap, expected)
+	if writeErr != nil && written == "" {
+		c.logf("write clipboard: %v", asCode(writeErr))
+		outcome := engine.ApplyOutcomeFailed
+		if expected != "" {
+			outcome = engine.ApplyOutcomeDeferred
+		}
+		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
+		c.release(tk.LeaseID)
+		c.tickLocked(ctx)
 		return snap, false
 	}
 
 	// The system may add representations of its own to what was written; what
 	// is on the clipboard now is the baseline, so that it does not bounce back.
 	back, marker, rerr := readForCapture(c.board)
-	if rerr != nil || marker != "" || !sameWrittenSnapshot(snap, back) {
-		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
-		if hasFiles {
-			c.release(c.held)
-			c.held = tk.LeaseID
+	if writeErr != nil || rerr != nil || marker != "" || !matchesWrittenSnapshot(snap, back, written) {
+		c.endUnverifiedApply(ctx, tk, snap, back, rerr)
+		if marker != "" && rerr == nil {
+			c.observeCaptureBlock(ctx, back.CopyID, marker)
 		} else {
-			c.release(tk.LeaseID)
-		}
-		if rerr == nil {
-			c.tickLocked(ctx)
-		} else {
-			c.epoch = ""
+			c.observeAfterUnverifiedWrite(ctx, back, rerr, written, writeErr)
 		}
 		return snap, false
 	}
+	c.reconcileFiles(ctx, back)
+	c.uncertainWrite = nil
+	// The clipboard can now outlive the ticket, including when reporting fails.
+	old := c.held
+	if hasFiles {
+		c.holdExternalFiles(snap, tk.LeaseID)
+	} else {
+		c.held, c.heldPaths = "", nil
+		defer c.release(tk.LeaseID)
+	}
+	c.release(old)
 	base, err := c.importSnap(ctx, back)
 	if err != nil {
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
-		c.release(tk.LeaseID)
+		c.epoch = ""
 		return snap, false
 	}
 	c.seq++
-	err = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeApplied, BaselineLeaseID: base, Epoch: c.epoch, Sequence: c.seq})
+	err = c.e.ReportApplyResult(ctx, engine.ApplyResult{
+		Token: tk.Token, Outcome: engine.ApplyOutcomeApplied, BaselineLeaseID: base,
+		Epoch: c.epoch, Sequence: c.seq, CopyID: written,
+	})
 	c.release(base)
 	if err != nil {
 		// The user copied something while we wrote, or the engine voided the
 		// ticket. Look at the clipboard as it really is.
-		c.release(tk.LeaseID)
+		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
 		c.epoch = ""
 		return snap, false
 	}
-	if rerr == nil {
-		c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
-		c.blockedCopyID = ""
-	}
-	// Files stay on the clipboard, so their lease is kept until replaced.
-	old := c.held
-	if hasFiles {
-		c.held = tk.LeaseID
-		c.heldPaths = nil
-		for _, f := range snap.Files {
-			c.heldPaths = append(c.heldPaths, f.Path)
-		}
-	} else {
-		c.held = ""
-		c.release(tk.LeaseID)
-	}
-	c.release(old)
+	c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
+	c.blockedCopyID = ""
 	return snap, true
+}
+
+func (c *Clipboard) endUnverifiedApply(ctx context.Context, ticket engine.ApplyTicket, snap, back clip.Snapshot, readErr error) {
+	_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: ticket.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
+	paths := snapshotFilePaths(snap)
+	if len(paths) > 0 && (readErr != nil || sameHeldPaths(back, paths)) {
+		// A partly successful write may still have installed file paths.
+		if readErr == nil {
+			c.reconcileFiles(ctx, back)
+		}
+		old := c.held
+		c.held, c.heldPaths = ticket.LeaseID, paths
+		c.release(old)
+	} else {
+		c.release(ticket.LeaseID)
+	}
+}
+
+func (c *Clipboard) observeAfterUnverifiedWrite(ctx context.Context, back clip.Snapshot, readErr error, written string, writeErr error) {
+	if written != "" {
+		c.uncertainWrite = &unconfirmedWrite{}
+		if writeErr == nil {
+			c.uncertainWrite.completedCopyID = written
+		}
+	}
+	if readErr == nil {
+		c.observeSnapshotLocked(ctx, back)
+	} else if c.uncertainWrite == nil {
+		c.epoch = ""
+	}
 }
 
 // UseHistory puts a stored record on the clipboard. Like received content it
@@ -455,7 +524,7 @@ func (c *Clipboard) useHistory(ctx context.Context, id engine.HistoryID, request
 func (c *Clipboard) applyHistory(ctx context.Context, id engine.HistoryID, syncRestore bool) (engine.RestoreSyncResult, error) {
 	var out engine.RestoreSyncResult
 	c.tickLocked(ctx)
-	if c.epoch == "" {
+	if c.epoch == "" || c.uncertainWrite != nil {
 		return out, &engine.Error{Code: engine.CodeUnavailable, Message: "the clipboard is not available"}
 	}
 	tk, err := c.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{HistoryID: id, UserRestore: syncRestore, ExpectedEpoch: c.epoch, ExpectedSequence: c.seq})
@@ -609,31 +678,44 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 // may retain file content immediately after the platform accepts the write.
 // c.mu is held.
 func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFiles func()) (clip.Snapshot, engine.LeaseID, error) {
-	if err := c.board.Write(s); err != nil {
-		return clip.Snapshot{}, "", err
-	}
-	if retainFiles != nil {
+	written, writeErr := writeBoard(c.board, s, "")
+	if retainFiles != nil && (writeErr == nil || written != "") {
 		retainFiles()
+	}
+	if writeErr != nil && written == "" {
+		return clip.Snapshot{}, "", writeErr
 	}
 	back, marker, err := readForCapture(c.board)
 	if err != nil {
-		c.epoch = ""
+		c.observeAfterUnverifiedWrite(ctx, back, err, written, writeErr)
 		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard read-back failed"}
 	}
-	if marker != "" || !sameWrittenSnapshot(s, back) {
-		c.tickLocked(ctx)
+	if writeErr != nil || marker != "" || !matchesWrittenSnapshot(s, back, written) {
+		if marker != "" {
+			c.observeCaptureBlock(ctx, back.CopyID, marker)
+		} else {
+			c.observeAfterUnverifiedWrite(ctx, back, nil, written, writeErr)
+		}
 		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeConflict, Message: "clipboard changed during copy"}
 	}
+	c.uncertainWrite = nil
 	lease, err := c.importSnap(ctx, back)
+	if err != nil && written != "" {
+		c.epoch = ""
+	}
 	return back, lease, err
 }
 
 func (c *Clipboard) reconcileFiles(ctx context.Context, snap clip.Snapshot) {
+	_ = c.e.ReconcileClipboardFiles(ctx, snapshotFilePaths(snap))
+}
+
+func snapshotFilePaths(snap clip.Snapshot) []string {
 	paths := make([]string, 0, len(snap.Files))
 	for _, file := range snap.Files {
 		paths = append(paths, file.Path)
 	}
-	_ = c.e.ReconcileClipboardFiles(ctx, paths)
+	return paths
 }
 
 func (c *Clipboard) Initialize(ctx context.Context) {
@@ -655,6 +737,10 @@ func (c *Clipboard) Initialize(ctx context.Context) {
 	c.tickLocked(ctx)
 }
 func (c *Clipboard) Ready() bool { c.mu.Lock(); defer c.mu.Unlock(); return c.epoch != "" }
+
+func matchesWrittenSnapshot(want, back clip.Snapshot, copyID string) bool {
+	return (copyID == "" || back.CopyID == copyID) && sameWrittenSnapshot(want, back)
+}
 
 func sameWrittenSnapshot(want, back clip.Snapshot) bool {
 	if len(want.Files) > 0 {

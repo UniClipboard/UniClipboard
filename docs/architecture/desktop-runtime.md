@@ -233,7 +233,7 @@ Desktop keeps link-tagged items as text. The list, grid and selected detail use 
 
 The history list, grid and both detail layouts use stored Smart Preview annotations for verification codes, colors, JSON and QR codes. The verification code detail includes the original message. Color previews use swatches and show HEX, RGB and HSL in detail. JSON previews show the top-level count and a bounded, collapsible field tree. The original JSON text is available in the detail. QR previews keep the image and display the decoded text in detail. The user can select the decoded text or explicitly open an HTTP(S) link. Copy and send use the original history item. Items without an annotation use the normal content presentation.
 
-Web link previews use available artwork as the full-card background in the grid and selected detail. The list uses a compact preview.
+Web link previews use available artwork as the full-card background in the grid and selected detail. The list uses a compact preview. In the grid, enriched links without artwork and video metadata cards use solid tinted backgrounds. The video play emblem retains its hover feedback.
 
 Image preview admission occurs before `HistoryContent` can open or materialize a
 response. Each UI process owns one slot through response close and decode completion.

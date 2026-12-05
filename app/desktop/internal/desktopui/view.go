@@ -216,6 +216,7 @@ type viewState struct {
 	quickShortcutStatus                                                     func() (string, string)
 	retryQuickShortcut                                                      func()
 	live                                                                    *liveState
+	extAPI                                                                  externalAPISettingsState
 	tagEditor                                                               tagEditorState
 	actionResult                                                            actionResultState
 	toasts                                                                  desktopkit.ToastStore

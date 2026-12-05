@@ -89,6 +89,7 @@ type Node struct {
 	externalMu      sync.Mutex
 	externalClosed  bool
 	externalRuntime *externalRuntime
+	externalErr     string
 	external        atomic.Pointer[extapi.Handler]
 
 	dataDir          string
@@ -949,6 +950,7 @@ func (n *Node) decorateConfigState(st config.State) config.State {
 		official := n.cloudRelay.isOfficialMode(st.Config)
 		st.Config.Sync.Relay.OfficialMode = &official
 	}
+	st.Config.ExternalAPI.Listening, st.Config.ExternalAPI.ListenError = n.ExternalAPIStatus()
 	return st
 }
 

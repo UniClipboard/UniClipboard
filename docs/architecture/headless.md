@@ -70,7 +70,7 @@ History restore continues to respect `sync.on_restore`.
 ### External clipboard API
 
 Persistent `unicd` generations can serve the [external clipboard API](../contracts/local-service-contract.md#external-clipboard-api)
-on a dedicated loopback TCP listener. The owner-only control socket remains the
+on a dedicated TCP listener (loopback `127.0.0.1`/`localhost`/`[::1]` by default, or `0.0.0.0` when explicitly configured for trusted LAN access). The owner-only control socket remains the
 management entry point. Desktop Settings > External API and the profile
 configuration control the same listener. The default is disabled. Disabling
 the API closes its listener and active streams and releases its event and

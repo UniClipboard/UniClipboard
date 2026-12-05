@@ -108,7 +108,7 @@ Zero-knowledge end-to-end encrypted temporary HTTP relay settings (completely se
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Enable the external clipboard API for a persistent service |
-| `listen` | `"127.0.0.1:17420"` | Loopback address and port. Use `127.0.0.1`, `localhost`, or `[::1]` |
+| `listen` | `"127.0.0.1:17420"` | Listen address and port (`1–65535`). Supports loopback `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` for trusted LAN access over unencrypted HTTP |
 | `allow_read` | `true` | Allow clipboard reads and event subscriptions |
 | `allow_write` | `true` | Allow clipboard writes and sync submissions |
 

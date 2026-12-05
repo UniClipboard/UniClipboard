@@ -5,11 +5,11 @@ description: Read, write and subscribe to clipboard changes from local programs 
 
 The External Clipboard API lets a program on the same machine use UniClipboard through HTTP. A script can read copied text, an editor can put a snippet on the clipboard, and an automation can listen for a change before fetching the content. A headless service can also expose recent content received from paired devices and submit new content to the sync and history pipeline.
 
-The listener defaults to off and accepts only loopback connections. Each request needs the profile's bearer token. Device pairing, history browsing, configuration management and service control stay on the private control socket.
+The listener defaults to off and accepts only loopback connections (`127.0.0.1:17420`) by default. You can also configure a custom port or bind `0.0.0.0` for trusted LAN access. Each request needs the profile's bearer token. Device pairing, history browsing, configuration management and service control stay on the private control socket.
 
 ## Enable and connect
 
-In Desktop, open **Settings → Sync & Data → External API** and turn on **Enable external API**. The page shows the configured address and separate read and write switches.
+In Desktop, open **Settings → Sync & Data → External API** and turn on **Enable external API**. From this page you can choose the listen scope (`127.0.0.1` local-only or `0.0.0.0` LAN), customize the port, toggle read/write permissions, and generate, reveal, copy, or regenerate the access token.
 
 On a headless machine, [initialize your profile](./installation#initial-setup), then start a persistent service and enable the API.
 
@@ -20,7 +20,7 @@ unic config set external_api.enabled true
 
 Use the same profile for the daemon, the configuration command and the token command. Standalone and Desktop-owned services can host the listener. Temporary CLI services always skip it.
 
-The examples below use a POSIX shell and the default address. Keep the token private. Send it only in an `Authorization: Bearer` header. The API rejects nonempty `Origin` headers and accepts the configured port with a loopback `Host`. Use a script or local backend for browser-based tools that need access.
+The examples below use a POSIX shell and the default address. Keep the token private. Send it only in an `Authorization: Bearer` header. The API always rejects nonempty `Origin` headers; loopback listeners accept only a loopback `Host` with the configured port, while binding `0.0.0.0` accepts any valid `Host` matching the configured port. Use a script or local backend for browser-based tools that need access.
 
 ```sh
 api='http://127.0.0.1:17420/ext/v1'
@@ -34,7 +34,7 @@ api_curl() {
 api_curl "$api/health"
 ```
 
-`unic api token show` prints the token and creates one if needed. Use `unic api token rotate` to issue a new token and disconnect streams using the previous token. After rotation, read the new token before reconnecting. The token lives in the profile's private `external-api.token` file.
+`unic api token show` prints the token and creates one if needed. Use `unic api token rotate` to issue a new token and disconnect streams using the previous token. Desktop users can also generate, reveal, copy, or regenerate the token directly in **Settings → Sync & Data → External API**. After rotation, read the new token before reconnecting. The token lives in the profile's private `external-api.token` file.
 
 ## Endpoints
 
@@ -175,7 +175,7 @@ allow_read = true
 allow_write = true
 ```
 
-Use `127.0.0.1`, `localhost` or `[::1]` with a port from 1 to 65535. The service resolves the configured `localhost` to `127.0.0.1`. For multiple local profiles, assign each enabled listener a different port. Saving changes applies them immediately. Changing the address or permissions restarts the listener and closes open streams.
+Use `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` with a port from 1 to 65535. The service resolves the configured `localhost` to `127.0.0.1`; binding `0.0.0.0` listens on all interfaces for devices on the same LAN (traffic uses unencrypted HTTP—protect your bearer token and use only on trusted networks or private tunnels). For multiple local profiles, assign each enabled listener a different port. Saving changes applies them immediately. Changing the address or permissions restarts the listener and closes open streams.
 
 ```sh
 # Allow a watcher to read and subscribe, and disable writes for this profile
@@ -193,7 +193,7 @@ unic config set external_api.enabled false
 |---|---|
 | Connection refused | Check the address, the selected profile, the persistent service and `external_api.enabled`. If enabling reported an apply error, check whether another process holds the port. |
 | `401` | Refresh the bearer token for this profile. |
-| `403` | Check the requested read or write permission, the loopback `Host` and the `Origin` header. |
+| `403` | Check the requested read or write permission, the `Host` header (must match the configured port, and be loopback when bound to a loopback address), and the `Origin` header. |
 | `409` | Read fresh metadata for a stale `ETag`, or use the original body with the same idempotency key. |
 | `413` or `415` | Check the request size or `Content-Type`. |
 | `429` | Reduce parallel requests or close unused event streams. The listener admits up to four reads, four writes and eight event streams at once. |

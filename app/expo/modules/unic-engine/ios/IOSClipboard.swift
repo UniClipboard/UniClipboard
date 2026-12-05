@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
@@ -7,6 +8,7 @@ import UniformTypeIdentifiers
 // single write and only proves ownership alongside its observed change count.
 enum IOSClipboard {
   private static let markerType = "app.uniclipboard.local-pasteboard-write"
+  private static let uploadImageTypes: [UTType] = [.heic, .heif, .jpeg, .png]
 
   struct Version: Codable, Equatable {
     let changeCount: Int
@@ -66,6 +68,27 @@ enum IOSClipboard {
 
     var hasSupportedType: Bool { metadata.hasStrings || metadata.hasImages }
     var isEmpty: Bool { metadata.isEmpty }
+  }
+
+  struct EncodedImage {
+    let data: Data
+    let declaredType: UTType
+
+    // Check the container without asking ImageIO to render the pixels.
+    var fileType: UTType? {
+      guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+            let identifier = CGImageSourceGetType(source) as String?,
+            let type = UTType(identifier), CGImageSourceGetStatus(source) == .statusComplete else { return nil }
+      if declaredType == .heic || declaredType == .heif {
+        return type == .heic || type == .heif ? type : nil
+      }
+      return type == declaredType ? type : nil
+    }
+  }
+
+  enum UploadImageError: Error {
+    case invalidImage
+    case sizeLimit
   }
 
   enum Handling: String, Codable {
@@ -149,6 +172,58 @@ enum IOSClipboard {
     }
     guard version(of: board) == before else { return nil }
     return Snapshot(version: before, content: content, metadata: metadata)
+  }
+
+  static func readForUpload(_ board: UIPasteboard, expected: Version) -> (snapshot: Snapshot, encodedImage: EncodedImage?)? {
+    guard version(of: board) == expected,
+          let metadata = metadata(of: board), metadata.changeCount == expected.changeCount else { return nil }
+    let content: Content?
+    let encodedImage: EncodedImage?
+    if metadata.hasStrings, let string = board.string, !string.isEmpty {
+      content = .text(string)
+      encodedImage = nil
+    } else {
+      let declaredTypes = board.types
+      var original: EncodedImage?
+      for type in uploadImageTypes where declaredTypes.contains(type.identifier) {
+        if let data = board.data(forPasteboardType: type.identifier), !data.isEmpty {
+          original = EncodedImage(data: data, declaredType: type)
+          break
+        }
+      }
+      encodedImage = original
+      if original == nil, metadata.hasImages, let image = board.image {
+        content = .image(image)
+      } else {
+        content = nil
+      }
+    }
+    guard version(of: board) == expected else { return nil }
+    return (Snapshot(version: expected, content: content, metadata: metadata), encodedImage)
+  }
+
+  static func renderUploadPNG(_ image: UIImage) throws -> Data {
+    let width = image.size.width * image.scale
+    let height = image.size.height * image.scale
+    guard width.isFinite, height.isFinite, width > 0, height > 0 else {
+      throw UploadImageError.invalidImage
+    }
+    // UIKit can decode the source when drawing a thumbnail. Check the source
+    // dimensions as well as limiting the standard-range output bitmap.
+    guard width <= 64_000_000 / height else { throw UploadImageError.sizeLimit }
+    let scale = min(1, 3072 / max(width, height))
+    let size = CGSize(width: max(1, floor(width * scale)), height: max(1, floor(height * scale)))
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 1
+    format.preferredRange = .standard
+    return try autoreleasepool {
+      let data = UIGraphicsImageRenderer(size: size, format: format).pngData { _ in
+        image.draw(in: CGRect(origin: .zero, size: size))
+      }
+      guard !data.isEmpty else { throw UploadImageError.invalidImage }
+      guard Int64(data.count) <= MobileRepresentationImportMaxBytes() else { throw UploadImageError.sizeLimit }
+      return data
+    }
   }
 
   static func write(_ content: Content, to board: UIPasteboard, expected: Version? = nil, expires: Date? = nil) -> WriteResult {

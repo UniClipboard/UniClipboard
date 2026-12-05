@@ -4,13 +4,11 @@ import android.Manifest
 import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.ImageDecoder
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -22,6 +20,7 @@ import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.provider.Settings
 import android.view.WindowManager
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import expo.modules.interfaces.permissions.PermissionsStatus
 import expo.modules.kotlin.Promise
@@ -72,6 +71,7 @@ class UnicEngineModule : Module() {
 
   private data class FileRequest(val promise: Promise, val deviceIdsJSON: String?, val sendSessionID: String?)
   private data class ImageRequest(val promise: Promise, val cameraFile: File? = null)
+  private data class PickerCommit(val start: () -> Unit, val cancel: () -> Unit)
   private data class ExportFile(val source: File, val name: String, val mime: String)
   private data class StagedExport(val directory: File, val files: List<ExportFile>)
   private data class ExportRequest(
@@ -80,7 +80,7 @@ class UnicEngineModule : Module() {
     val resultBuilder: ((Boolean) -> Any)? = null,
   )
 
-  private var pendingPickerCommit: (() -> Unit)? = null
+  private var pendingPickerCommit: PickerCommit? = null
   private var pendingImage: ImageRequest? = null
   private var pendingExport: ExportRequest? = null
 
@@ -310,54 +310,80 @@ class UnicEngineModule : Module() {
     })
   }
 
-  private fun commitPickedImage(uri: Uri): String {
-    val resolver = appContextOrThrow().contentResolver
-    val bitmap = if (Build.VERSION.SDK_INT >= 28) {
-      ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, uri)) { decoder, info, _ ->
-        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-        val scale = minOf(1.0, 4096.0 / maxOf(info.size.width, info.size.height))
-        if (scale < 1) {
-          decoder.setTargetSize(
-            maxOf(1, (info.size.width * scale).toInt()), maxOf(1, (info.size.height * scale).toInt())
-          )
-        }
+  private fun commitPickedFile(
+    uri: Uri,
+    deviceIdsJson: String? = null,
+    sendSessionID: String? = null,
+    cameraFile: File? = null,
+    requireNonEmpty: Boolean = false,
+  ): String {
+    var displayName = cameraFile?.name
+    var fileSize = cameraFile?.length() ?: -1L
+    val mime: String
+    if (cameraFile != null) {
+      if (!cameraFile.isFile || fileSize <= 0) {
+        throw rawCodeException("invalid_argument", "camera returned no image file")
       }
+      mime = "image/jpeg"
     } else {
-      val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-      resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-      if (options.outWidth <= 0 || options.outHeight <= 0) {
-        throw rawCodeException("invalid_argument", "cannot read image")
+      if (uri.scheme != ContentResolver.SCHEME_CONTENT) {
+        throw rawCodeException("invalid_argument", "invalid selected file")
       }
-      options.inJustDecodeBounds = false
-      options.inSampleSize = 1
-      while (maxOf(options.outWidth, options.outHeight) / options.inSampleSize > 4096) {
-        options.inSampleSize *= 2
+      val resolver = appContextOrThrow().contentResolver
+      mime = try {
+        resolver.getType(uri) ?: "application/octet-stream"
+      } catch (_: SecurityException) {
+        throw rawCodeException("permission_denied", "cannot read selected file")
+      } catch (_: Exception) {
+        "application/octet-stream"
       }
-      resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, options) }
-        ?: throw rawCodeException("invalid_argument", "cannot decode image")
-    }
-    val png = File.createTempFile("unic-picked-image-", ".png", appContextOrThrow().cacheDir)
-    try {
       try {
-        png.outputStream().use { output ->
-          if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
-            throw rawCodeException("internal", "cannot encode image")
+        val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+        resolver.query(uri, columns, null, null, null)?.use { cursor ->
+          if (cursor.moveToFirst()) {
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (nameIndex >= 0) displayName = cursor.getString(nameIndex)
+            val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+            if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) fileSize = cursor.getLong(sizeIndex)
           }
         }
-      } finally {
-        bitmap.recycle()
+      } catch (_: SecurityException) {
+        throw rawCodeException("permission_denied", "cannot read selected file")
+      } catch (_: Exception) {
+        // The provider can still grant a readable stream without size metadata.
       }
-      val eng = requireEngine()
-      val lease = JSONObject(eng.importImage(png.canonicalPath)).getString("lease_id")
-      try {
-        val request = JSONObject().put("request_id", "mobile-image-${UUID.randomUUID()}").put("lease_id", lease)
-        return JSONObject().put("cancelled", false)
-          .put("submission", JSONObject(eng.commitContent(request.toString()))).toString()
-      } finally {
-        try { eng.releaseContent(lease) } catch (_: Exception) {}
+    }
+    val providedName = displayName?.takeIf { it.isNotBlank() }
+    val fallback = uri.lastPathSegment?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: "file"
+    val baseName = providedName ?: fallback
+    val extension = when (mime) {
+      "image/heic" -> "heic"
+      "image/heif" -> "heif"
+      "image/jpeg" -> "jpg"
+      else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+    }
+    val name = if ((requireNonEmpty || providedName == null) && extension != null && File(baseName).extension.isEmpty()) {
+      "$baseName.$extension"
+    } else {
+      baseName
+    }
+    val eng = requireEngine()
+    val version = "size:$fileSize;uri:${uri.hashCode()}"
+    val handle = JSONObject(eng.importFileSource(name, mime, uri.toString(), fileSize, version, requireNonEmpty, sendSessionID))
+    val lease = handle.optString("lease_id")
+    if (lease.isEmpty()) throw rawCodeException("internal", "invalid file handle")
+    try {
+      val request = JSONObject()
+        .put("request_id", "mobile-file-${UUID.randomUUID()}")
+        .put("lease_id", lease)
+      if (!deviceIdsJson.isNullOrEmpty()) {
+        val ids = JSONArray(deviceIdsJson)
+        if (ids.length() > 0) request.put("device_ids", ids)
       }
+      return JSONObject().put("cancelled", false)
+        .put("submission", JSONObject(eng.commitContent(request.toString(), sendSessionID))).toString()
     } finally {
-      png.delete()
+      runCatching { eng.releaseContent(lease) }
     }
   }
 
@@ -456,9 +482,15 @@ class UnicEngineModule : Module() {
     }
   }
 
-  private fun launchUiWork(block: () -> Unit) {
+  private fun launchUiWork(onComplete: () -> Unit = {}, block: () -> Unit) {
     pendingUiWork.incrementAndGet()
-    engineScope.launch { block() }.invokeOnCompletion { pendingUiWork.decrementAndGet() }
+    engineScope.launch { block() }.invokeOnCompletion {
+      try {
+        onComplete()
+      } finally {
+        pendingUiWork.decrementAndGet()
+      }
+    }
   }
 
   private inline fun <T> withUiWork(block: () -> T): T {
@@ -483,18 +515,25 @@ class UnicEngineModule : Module() {
     return true
   }
 
-  private fun commitAfterResume(promise: Promise, action: () -> Unit) {
+  private fun commitAfterResume(promise: Promise, cleanup: () -> Unit = {}, action: () -> Unit) {
     val commit = {
-      launchUiWork {
+      launchUiWork(onComplete = cleanup) {
         try {
           action()
         } catch (error: Exception) {
           promise.reject(if (error is CodedException) error else moduleException(error))
         }
       }
-      Unit
     }
-    if (foreground) commit() else pendingPickerCommit = commit
+    if (foreground) {
+      commit()
+    } else {
+      pendingPickerCommit?.cancel?.invoke()
+      pendingPickerCommit = PickerCommit(commit) {
+        cleanup()
+        runCatching { promise.resolve("{\"cancelled\":true}") }
+      }
+    }
   }
 
   private fun takeColdIncomingShare(): Intent? = appContext.currentActivity?.intent?.takeIf {
@@ -675,8 +714,9 @@ class UnicEngineModule : Module() {
           refreshBackgroundStatus()
         }
       }
-      pendingPickerCommit?.invoke()
+      val pickerCommit = pendingPickerCommit
       pendingPickerCommit = null
+      pickerCommit?.start?.invoke()
     }
 
     OnActivityEntersBackground {
@@ -701,6 +741,8 @@ class UnicEngineModule : Module() {
         bridge = null
       }
       pendingImage?.cameraFile?.delete()
+      pendingPickerCommit?.cancel?.invoke()
+      pendingPickerCommit = null
       pendingExport?.staged?.directory?.deleteRecursively()
     }
 
@@ -738,18 +780,18 @@ class UnicEngineModule : Module() {
         REQ_PICK_IMAGE -> {
           val request = pendingImage ?: return@OnActivityResult
           pendingImage = null
-          val uri = request.cameraFile?.let(Uri::fromFile) ?: payload.data?.data
-          if (payload.resultCode != Activity.RESULT_OK || uri == null) {
+          if (payload.resultCode != Activity.RESULT_OK) {
             request.cameraFile?.delete()
             request.promise.resolve("{\"cancelled\":true}")
             return@OnActivityResult
           }
-          commitAfterResume(request.promise) {
-            try {
-              request.promise.resolve(commitPickedImage(uri))
-            } finally {
-              request.cameraFile?.delete()
-            }
+          val uri = request.cameraFile?.let(Uri::fromFile) ?: payload.data?.data
+          if (uri == null) {
+            request.promise.reject(rawCodeException("invalid_argument", "image picker returned no file"))
+            return@OnActivityResult
+          }
+          commitAfterResume(request.promise, cleanup = { request.cameraFile?.delete() }) {
+            request.promise.resolve(commitPickedFile(uri, cameraFile = request.cameraFile, requireNonEmpty = true))
           }
         }
 
@@ -783,51 +825,7 @@ class UnicEngineModule : Module() {
           }
           val uri = payload.data!!.data!!
           commitAfterResume(promise) {
-            try {
-              val eng = requireEngine()
-              val ctx = appContextOrThrow()
-              var displayName = uri.lastPathSegment ?: "file"
-              var fileSize = 0L
-              ctx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                  val nameIdx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                  if (nameIdx >= 0 && !cursor.isNull(nameIdx)) {
-                    displayName = cursor.getString(nameIdx)
-                  }
-                  val sizeIdx = cursor.getColumnIndex(OpenableColumns.SIZE)
-                  if (sizeIdx >= 0 && !cursor.isNull(sizeIdx)) {
-                    fileSize = cursor.getLong(sizeIdx)
-                  }
-                }
-              }
-              val mime = ctx.contentResolver.getType(uri) ?: "application/octet-stream"
-              val version = "size:$fileSize;uri:${uri.hashCode()}"
-              val handleJSON = eng.importFileSource(displayName, mime, uri.toString(), fileSize, version, sendSessionID)
-              val leaseID = JSONObject(handleJSON).optString("lease_id", "")
-              if (leaseID.isEmpty()) {
-                throw rawCodeException("internal", "invalid file handle")
-              }
-              try {
-                val commitReq = JSONObject()
-                  .put("request_id", "mobile-file-${UUID.randomUUID()}")
-                  .put("lease_id", leaseID)
-                if (!deviceIdsJson.isNullOrEmpty()) {
-                  val ids = JSONArray(deviceIdsJson)
-                  if (ids.length() > 0) commitReq.put("device_ids", ids)
-                }
-                val subJSON = eng.commitContent(commitReq.toString(), sendSessionID)
-                val out = JSONObject()
-                  .put("cancelled", false)
-                  .put("submission", JSONObject(subJSON))
-                promise.resolve(out.toString())
-              } finally {
-                try { eng.releaseContent(leaseID) } catch (_: Exception) {}
-              }
-            } catch (ce: CodedException) {
-              promise.reject(ce)
-            } catch (t: Throwable) {
-              promise.reject(moduleException(t))
-            }
+            promise.resolve(commitPickedFile(uri, deviceIdsJson, sendSessionID))
           }
         }
       }

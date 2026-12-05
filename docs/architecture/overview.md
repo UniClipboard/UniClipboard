@@ -384,17 +384,25 @@ only the host's image previews.
 
 The history views obtain file names through short-lived content leases. The
 Android and iOS history views display single PNG and JPEG files with image
-previews. Copy, export, and send continue to use the original file. The mobile
-binding checks the image header against the file extension and limits each
-file preview to 32 MiB and 16 million pixels. File records without an
-eligible preview use the file presentation. The iOS Keyboard Extension
-includes eligible image files in both live history and the shared snapshot.
-It uses the same thumbnail and image-copy limits as other keyboard images.
+previews. The mobile binding checks the image header against the file extension
+and limits each file preview input to 32 MiB and PNG or JPEG previews to
+16 million pixels. For a single HEIC or HEIF file, the history view asks the
+local system decoder for a PNG thumbnail with a longest edge of 1,024 pixels.
+Android uses its decoder on Android 9 and later when it supports the image.
+The binding publishes the validated thumbnail in the private preview cache.
+The file card remains usable if a preview is unavailable. Export and send
+use the original file. The iOS Keyboard Extension includes eligible PNG
+and JPEG files in both live history and the shared snapshot. It uses the same
+thumbnail and image-copy limits as other keyboard images.
 
-The native hosts import camera and photo selections as PNG representations. The
-photo and document exporters stream the saved parts with their original bytes.
-System sharing uses native share sheets. Directory details show up to 200
-entries from the stored snapshot or the direct children of a live reference.
+Photo pickers stream the supplied file bytes through the Engine's existing file
+submission path. iOS requests the current photo representation from the system.
+Android camera capture supplies its JPEG file. The iOS camera uses its file URL
+when available and uses a bounded PNG representation when it supplies pixels.
+These file submissions follow the existing file sync policy. The photo and
+document exporters stream the saved parts with their original bytes. System
+sharing uses native share sheets. Directory details show up to 200 entries from
+the stored snapshot or the direct children of a live reference.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
@@ -453,14 +461,25 @@ after the main screen subscribes and when the application returns to the
 foreground. Auto-push reads eligible new content through the Engine clipboard
 observation pipeline. With Auto-push off, Home offers a manual read. If an
 automatic read cannot obtain the content or the observation fails, Home offers
-the same manual read. Both paths follow the Engine automatic sync policy and
-suppress clipboard writes made by the app or its keyboard. The paste permission
-buttons in onboarding and Settings read and discard the clipboard payload.
-They do not submit it to the Engine.
+the same manual read. The automatic observation pipeline follows the Engine
+automatic sync policy and suppresses clipboard writes made by the app or its
+keyboard. The paste permission buttons in onboarding and Settings read and
+discard the clipboard payload.
 
 The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.
+
+For a manual clipboard upload, iOS reads existing HEIC, HEIF, JPEG, or PNG
+data from the pasteboard. Android reads encoded image data from the clipboard
+URI. The hosts keep the encoded bytes. iOS imports PNG within the Engine
+representation limit as a clipboard image. Android uses a clipboard image
+for PNG within its 32 MiB clipboard read buffer and streams larger images
+when the provider reports their length. Other encoded images use the
+existing file import and file sync policy. Android submits manual uploads
+through its clipboard observation pipeline. When iOS receives only pixels,
+it renders a standard-range PNG with a longest edge of at most 3072 pixels
+and checks the resulting size against the Engine representation limit.
 
 The mobile host detects a system share before it resumes automatic clipboard
 work. Send To holds the share session through import and dismissal. While the

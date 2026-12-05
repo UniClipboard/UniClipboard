@@ -8,7 +8,14 @@ import (
 	"path/filepath"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/wire"
 )
+
+// FileImportMaxBytes is the protocol cap for one file before device limits.
+func FileImportMaxBytes() int64 { return wire.MaxFileBytes }
+
+// RepresentationImportMaxBytes is the protocol cap for one in-memory format.
+func RepresentationImportMaxBytes() int64 { return wire.MaxPartBytes }
 
 // FileStream streams bytes from a host-owned file (e.g., iOS security-scoped URL or Android SAF URI).
 // Returning an empty byte slice with nil error signals io.EOF.

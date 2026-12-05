@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"image"
 	"image/color"
@@ -25,6 +26,7 @@ import (
 )
 
 const payload = "Mobile file export fixture\n"
+const heifPayload = "HEIF payload for the host decoder fixture\n"
 
 type fixture struct {
 	Settings engine.Settings `json:"settings"`
@@ -32,6 +34,8 @@ type fixture struct {
 	Image    string          `json:"image"`
 	PNGFile  string          `json:"png_file"`
 	JPEGFile string          `json:"jpeg_file"`
+	NextJPEG string          `json:"next_jpeg"`
+	HEIFFile string          `json:"heif_file"`
 	BadImage string          `json:"bad_image"`
 	Folder   string          `json:"folder"`
 	Text     string          `json:"text"`
@@ -39,9 +43,64 @@ type fixture struct {
 }
 
 type receipt struct {
-	Checks      []string `json:"checks"`
-	ImageSHA256 string   `json:"image_sha256"`
-	FileSHA256  string   `json:"file_sha256"`
+	Checks            []string `json:"checks"`
+	ImageSHA256       string   `json:"image_sha256"`
+	FileSHA256        string   `json:"file_sha256"`
+	HEIFSHA256        string   `json:"heif_sha256"`
+	HEIFPreviewSHA256 string   `json:"heif_preview_sha256"`
+}
+
+type mediaFile struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+}
+
+type export struct {
+	Directory string      `json:"directory"`
+	Files     []mediaFile `json:"files"`
+}
+
+// fixtureFile uses the same streaming import interface as the native pickers.
+type fixtureFile string
+
+func (f fixtureFile) Size() int64     { return int64(len(f)) }
+func (f fixtureFile) Version() string { return "fixture" }
+func (f fixtureFile) Open() (mobile.FileStream, error) {
+	return fixtureStream{strings.NewReader(string(f))}, nil
+}
+
+type fixtureStream struct{ *strings.Reader }
+
+func (s fixtureStream) ReadChunk(maxBytes int) ([]byte, error) {
+	chunk := make([]byte, min(maxBytes, s.Len()))
+	if len(chunk) == 0 {
+		return nil, nil
+	}
+	_, err := s.Read(chunk)
+	return chunk, err
+}
+
+func (fixtureStream) Close() error { return nil }
+
+// fixturePreview replaces only the native codec. The Go bridge keeps real
+// history leases, file input, cache publication, and export.
+type fixturePreview struct {
+	output []byte
+	calls  int
+}
+
+func (p *fixturePreview) EncodeImagePreview(sourcePath, destinationPath string, maxEdge int) error {
+	p.calls++
+	original, err := os.ReadFile(sourcePath)
+	if err != nil {
+		return err
+	}
+	require(string(original) == heifPayload, "the preview encoder did not get the original bytes")
+	require(maxEdge > 0 && maxEdge <= 1024, "the preview encoder did not get a thumbnail size limit")
+	if p.output == nil {
+		return errors.New("fixture codec unavailable")
+	}
+	return os.WriteFile(destinationPath, p.output, 0o600)
 }
 
 func must[T any](result T, err error) T {
@@ -82,9 +141,13 @@ func pngFixture() []byte {
 	return output.Bytes()
 }
 
-func jpegFixture() []byte {
+func jpegFixture(shade byte) []byte {
 	var output bytes.Buffer
-	check(jpeg.Encode(&output, image.NewGray(image.Rect(0, 0, 3, 2)), nil))
+	img := image.NewGray(image.Rect(0, 0, 3, 2))
+	for index := range img.Pix {
+		img.Pix[index] = shade
+	}
+	check(jpeg.Encode(&output, img, nil))
 	return output.Bytes()
 }
 
@@ -105,6 +168,35 @@ func commit(m *mobile.Engine, request, handleJSON string) string {
 	}))))
 	require(result.HistoryID != "", "commit did not create history")
 	return string(result.HistoryID)
+}
+
+func observeClipboardFiles(m *mobile.Engine) (string, string) {
+	const epoch = "mobile-clipboard-fixture"
+	const version = "1234:1:sample"
+	must(m.ObserveClipboard(encode(map[string]string{
+		"epoch": epoch, "sequence": "1", "mode": "baseline",
+	})))
+	type observationOutput struct {
+		Disposition engine.Disposition `json:"disposition"`
+		HistoryID   string             `json:"history_id"`
+	}
+	observe := func(sequence string, data []byte) observationOutput {
+		handle := decode[engine.ContentHandle](must(m.ImportBytes("image/jpeg", "sample.JPEG", data)))
+		defer func() { _ = m.ReleaseContent(string(handle.LeaseID)) }()
+		copyID := "android-image:" + sha([]byte(version+"\x00img:"+sha(data)))
+		return decode[observationOutput](must(m.ObserveClipboard(encode(map[string]string{
+			"epoch": epoch, "sequence": sequence, "mode": "change", "lease_id": string(handle.LeaseID), "copy_id": copyID,
+		}))))
+	}
+	first, second := jpegFixture(32), jpegFixture(160)
+	require(len(first) == len(second) && !bytes.Equal(first, second), "clipboard JPEG pair needs equal sizes and distinct bytes")
+	original := observe("2", first)
+	require(original.HistoryID != "", "clipboard upload did not retain the file")
+	distinct := observe("3", second)
+	require(distinct.HistoryID != "" && distinct.HistoryID != original.HistoryID, "clipboard upload dropped a different file with the same name and size")
+	repeat := observe("4", second)
+	require(repeat.Disposition == engine.DispUnchanged && repeat.HistoryID == "", "an unchanged clipboard upload created another record")
+	return original.HistoryID, distinct.HistoryID
 }
 
 func writeProfile(dir string) {
@@ -131,12 +223,15 @@ func writeProfile(dir string) {
 	require(err != nil && strings.Contains(err.Error(), `"code":"conflict"`), "stale settings revision was accepted")
 	require(reflect.DeepEqual(settings, saved.Value), "effective settings differ from saved settings")
 
+	firstJPEG, nextJPEG := observeClipboardFiles(m)
 	f := fixture{
 		Settings: saved.Value,
 		File:     commit(m, "m2-file", must(m.ImportBytes("text/plain", "report.txt", []byte(payload)))),
 		Image:    commit(m, "m2-image", must(m.ImportBytes(engine.MimePNG, "", pngFixture()))),
 		PNGFile:  commit(m, "m2-png-file", must(m.ImportBytes("application/octet-stream", "sample.png", pngFixture()))),
-		JPEGFile: commit(m, "m2-jpeg-file", must(m.ImportBytes("image/jpeg", "sample.JPEG", jpegFixture()))),
+		JPEGFile: firstJPEG,
+		NextJPEG: nextJPEG,
+		HEIFFile: commit(m, "m2-heif-file", must(m.ImportFileSource("original.HEIC", "application/octet-stream", true, fixtureFile(heifPayload)))),
 		BadImage: commit(m, "m2-bad-image", must(m.ImportBytes("image/png", "invalid.png", []byte(payload)))),
 		Text:     commit(m, "m2-text", must(m.ImportText("Alpine meadow ribbon", "", ""))),
 		URL:      commit(m, "m2-url", must(m.ImportText("https://example.com/?unic-m02=simulator", "", ""))),
@@ -193,14 +288,6 @@ func verifyProfile(dir string) {
 	meta := decode[[]engine.PartDescriptor](must(m.HistoryFileMetadata(f.File)))
 	require(len(meta) == 1 && meta[0].Name == "report.txt" && meta[0].MIME == "text/plain" &&
 		meta[0].Size == int64(len(payload)), "file metadata differs from original")
-	type mediaFile struct {
-		Name string `json:"name"`
-		Path string `json:"path"`
-	}
-	type export struct {
-		Directory string      `json:"directory"`
-		Files     []mediaFile `json:"files"`
-	}
 	file := decode[export](must(m.StageHistoryExport(f.File, false)))
 	require(len(file.Files) == 1 && file.Files[0].Name == "report.txt", "export did not preserve the filename")
 	fileBytes := must(os.ReadFile(file.Files[0].Path))
@@ -233,7 +320,8 @@ func verifyProfile(dir string) {
 		data                []byte
 	}{
 		{f.PNGFile, "sample.png", ".png", pngFixture()},
-		{f.JPEGFile, "sample.JPEG", ".jpg", jpegFixture()},
+		{f.JPEGFile, "sample.JPEG", ".jpg", jpegFixture(32)},
+		{f.NextJPEG, "sample.JPEG", ".jpg", jpegFixture(160)},
 	} {
 		item := decode[engine.HistoryItem](must(m.GetHistoryItem(fixture.id)))
 		require(item.Kind == engine.HistoryFiles, "preview changed the history kind")
@@ -266,13 +354,44 @@ func verifyProfile(dir string) {
 	check(m.ReconcileHistoryPreviews())
 	require(os.IsNotExist(fileError(preview.Path)), "deleted history left an orphaned preview")
 
+	heifHash, heifPreviewHash := verifyHEIFPreview(m, f.HEIFFile)
 	fmt.Println(encode(receipt{
 		Checks: []string{"settings-conflict", "settings-process-restart", "capabilities", "file-cache-usage",
 			"file-metadata", "file-export-bytes", "photo-export-bytes", "folder-listing", "folder-limit", "preview-cleanup",
 			"image-file-previews", "image-file-originals", "ineligible-preview-fallback", "keyboard-image-file-candidates",
-			"keyboard-pinned-image-file"},
-		FileSHA256: sha(fileBytes), ImageSHA256: sha(imgBytes),
+			"keyboard-pinned-image-file", "heif-preview-bounds", "heif-preview-cache", "heif-original-file",
+			"clipboard-original-file-bytes", "clipboard-same-name-and-size", "clipboard-original-file-deduplication"},
+		FileSHA256: sha(fileBytes), ImageSHA256: sha(imgBytes), HEIFSHA256: heifHash, HEIFPreviewSHA256: heifPreviewHash,
 	}))
+}
+
+func verifyHEIFPreview(m *mobile.Engine, id string) (string, string) {
+	item := decode[engine.HistoryItem](must(m.GetHistoryItem(id)))
+	require(item.Kind == engine.HistoryFiles && len(item.Parts) == 1, "the original photo did not remain a file")
+
+	encoder := &fixturePreview{}
+	_, err := m.ExportHistoryImagePreviewWithEncoder(id, encoder)
+	require(err != nil && !strings.Contains(err.Error(), "fixture codec"), "codec failure was missing or leaked")
+	var oversized bytes.Buffer
+	check(png.Encode(&oversized, image.NewGray(image.Rect(0, 0, 1025, 1))))
+	encoder.output = oversized.Bytes()
+	_, err = m.ExportHistoryImagePreviewWithEncoder(id, encoder)
+	require(err != nil, "an oversized thumbnail was published")
+
+	encoder.output = pngFixture()
+	preview := decode[mediaFile](must(m.ExportHistoryImagePreviewWithEncoder(id, encoder)))
+	previewBytes := must(os.ReadFile(preview.Path))
+	require(filepath.Ext(preview.Path) == ".png" && bytes.Equal(previewBytes, encoder.output), "invalid derived preview")
+	cached := decode[mediaFile](must(m.ExportHistoryImagePreviewWithEncoder(id, encoder)))
+	require(cached.Path == preview.Path && encoder.calls == 3, "cached preview was regenerated")
+
+	check(m.ClearHistoryPreviews())
+	require(os.IsNotExist(fileError(preview.Path)), "clearing previews left the derived PNG")
+	original := decode[export](must(m.StageHistoryExport(id, false)))
+	require(len(original.Files) == 1 && original.Files[0].Name == "original.HEIC", "the original filename changed")
+	originalBytes := must(os.ReadFile(original.Files[0].Path))
+	require(string(originalBytes) == heifPayload, "the original photo bytes changed")
+	return sha(originalBytes), sha(previewBytes)
 }
 
 func fileError(path string) error {

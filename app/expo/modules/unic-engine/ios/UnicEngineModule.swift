@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import Photos
 import PhotosUI
 @preconcurrency import ExpoModulesCore
@@ -171,35 +172,166 @@ private final class DocumentPickerCoordinator: NSObject, UIDocumentPickerDelegat
   }
 }
 
+private struct PickedImageFile: Sendable {
+  enum StagingError: Error { case limitExceeded }
+
+  let directory: URL
+  let url: URL
+  let name: String
+  let type: UTType?
+
+  init(copying source: URL, suggestedName: String? = nil, advertisedType: UTType? = nil) throws {
+    let scoped = source.startAccessingSecurityScopedResource()
+    defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+
+    let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
+    guard values.isRegularFile == true, let size = values.fileSize, size > 0 else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    guard Int64(size) <= MobileFileImportMaxBytes() else { throw StagingError.limitExceeded }
+    let sourceExtension = source.pathExtension
+    let sourceExtensionType = UTType(filenameExtension: sourceExtension)
+    let type = [values.contentType, sourceExtensionType, advertisedType].compactMap { $0 }.first {
+      $0 != .image && $0.conforms(to: .image)
+    }
+    let fileExtension = sourceExtensionType == type && type != nil ? sourceExtension : type?.preferredFilenameExtension ?? ""
+    var name = suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? source.lastPathComponent
+    let nameType = UTType(filenameExtension: (name as NSString).pathExtension)
+    if !fileExtension.isEmpty && nameType != type {
+      if nameType?.conforms(to: .image) == true {
+        name = (name as NSString).deletingPathExtension
+      }
+      name += "." + fileExtension
+    }
+
+    let manager = FileManager.default
+    let directory = manager.temporaryDirectory.appendingPathComponent("unic-picked-\(UUID().uuidString)", isDirectory: true)
+    let url = directory.appendingPathComponent(source.lastPathComponent)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+    do {
+      try manager.copyItem(at: source, to: url)
+      guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+    } catch {
+      try? manager.removeItem(at: directory)
+      throw error
+    }
+    self.directory = directory
+    self.url = url
+    self.name = name
+    self.type = type
+  }
+
+  func remove() {
+    try? FileManager.default.removeItem(at: directory)
+  }
+}
+
+private enum PickedImage: Sendable {
+  case file(PickedImageFile)
+  case cameraPixels(UIImage)
+  case cancelled
+  case unavailable
+  case limitExceeded
+
+  static func staging(_ source: URL, suggestedName: String? = nil, advertisedType: UTType? = nil) -> Self {
+    do {
+      return .file(try PickedImageFile(copying: source, suggestedName: suggestedName, advertisedType: advertisedType))
+    } catch PickedImageFile.StagingError.limitExceeded {
+      return .limitExceeded
+    } catch {
+      return .unavailable
+    }
+  }
+}
+
 private final class MediaPickerCoordinator: NSObject, UIImagePickerControllerDelegate,
   UINavigationControllerDelegate, PHPickerViewControllerDelegate {
-  private let completion: (UIImage?) -> Void
+  private let completion: @MainActor (PickedImage) -> Void
 
-  init(completion: @escaping (UIImage?) -> Void) {
+  init(completion: @escaping @MainActor (PickedImage) -> Void) {
     self.completion = completion
   }
 
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-    picker.dismiss(animated: true) { self.completion(nil) }
+    picker.dismiss(animated: true) { self.completion(.cancelled) }
   }
 
   func imagePickerController(
     _ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
   ) {
-    let image = info[.originalImage] as? UIImage
+    let image: PickedImage
+    if let url = info[.imageURL] as? URL {
+      image = .staging(url)
+    } else if let pixels = info[.originalImage] as? UIImage {
+      image = .cameraPixels(pixels)
+    } else {
+      image = .unavailable
+    }
     picker.dismiss(animated: true) { self.completion(image) }
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated: true) {
       guard let provider = results.first?.itemProvider else {
-        self.completion(nil)
+        self.completion(.cancelled)
         return
       }
-      provider.loadObject(ofClass: UIImage.self) { image, _ in
-        self.completion(image as? UIImage)
+      let imageTypes = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+      guard let type = imageTypes.first(where: { $0.preferredFilenameExtension != nil }) ?? imageTypes.first else {
+        self.completion(.unavailable)
+        return
+      }
+      let name = provider.suggestedName
+      provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+        // The provider removes its temporary file when this callback returns.
+        let image: PickedImage
+        if let url, error == nil {
+          image = .staging(url, suggestedName: name, advertisedType: type)
+        } else {
+          image = .unavailable
+        }
+        DispatchQueue.main.async {
+          self.completion(image)
+        }
       }
     }
+  }
+}
+
+private final class HEIFPreviewEncoder: NSObject, MobileImagePreviewEncoderProtocol, @unchecked Sendable {
+  private enum PreviewError: Error { case unavailable }
+
+  func encodeImagePreview(_ sourcePath: String?, destinationPath: String?, maxEdge: Int) throws {
+    guard let sourcePath, let destinationPath, maxEdge > 0,
+          let source = CGImageSourceCreateWithURL(
+            URL(fileURLWithPath: sourcePath) as CFURL,
+            [kCGImageSourceShouldCache: false] as CFDictionary
+          ),
+          let identifier = CGImageSourceGetType(source) as String?,
+          let type = UTType(identifier),
+          type.conforms(to: .heic) || type.conforms(to: .heif) || identifier == "public.heics",
+          CGImageSourceGetStatus(source) == .statusComplete else {
+      throw PreviewError.unavailable
+    }
+    let primary = CGImageSourceGetPrimaryImageIndex(source)
+    let options = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+      kCGImageSourceShouldCacheImmediately: true,
+    ] as CFDictionary
+    guard let preview = CGImageSourceCreateThumbnailAtIndex(source, primary, options),
+          preview.width <= maxEdge, preview.height <= maxEdge,
+          let destination = CGImageDestinationCreateWithURL(
+            URL(fileURLWithPath: destinationPath) as CFURL,
+            UTType.png.identifier as CFString, 1, nil
+          ) else {
+      throw PreviewError.unavailable
+    }
+    CGImageDestinationAddImage(destination, preview, nil)
+    guard CGImageDestinationFinalize(destination) else { throw PreviewError.unavailable }
   }
 }
 
@@ -386,36 +518,89 @@ public final class UnicEngineModule: Module {
     if !explicit && (handling == .applied || handling == .captured) {
       return #"{"skipped":true,"reason":"self_applied"}"#
     }
-    guard let snapshot = DispatchQueue.main.sync(execute: { IOSClipboard.read(UIPasteboard.general, expected: version) }) else {
+    let capture = DispatchQueue.main.sync { () -> (snapshot: IOSClipboard.Snapshot, encodedImage: IOSClipboard.EncodedImage?)? in
+      let board = UIPasteboard.general
+      if explicit { return IOSClipboard.readForUpload(board, expected: version) }
+      return IOSClipboard.read(board, expected: version).map { ($0, nil) }
+    }
+    guard let capture else {
       return stale
     }
-    self.lastProbedPasteboardMetadata = snapshot.metadata
+    self.lastProbedPasteboardMetadata = capture.snapshot.metadata
     let localOnly = !explicit && (handling == .unconfirmed || self.unconfirmedClipboardWrite?.includes(version) == true)
     return try self.observePasteboardSnapshot(
-      eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly, sendSessionID: sendSessionID,
+      eng, snapshot: capture.snapshot, explicit: explicit, localOnly: localOnly,
+      encodedImage: capture.encodedImage, sendSessionID: sendSessionID
     )
   }
 
+  private func stageEncodedClipboardImage(_ encoded: IOSClipboard.EncodedImage, in eng: MobileEngine, copyID: String) throws -> String? {
+    let size = Int64(encoded.data.count)
+    guard size <= MobileFileImportMaxBytes() else { throw IOSClipboard.UploadImageError.sizeLimit }
+    guard let type = encoded.fileType else { throw IOSClipboard.UploadImageError.invalidImage }
+    if type == .png, size <= MobileRepresentationImportMaxBytes() {
+      return try IOSClipboard.stage(.png(encoded.data), in: eng, copyID: copyID)
+    }
+    guard let mime = type.preferredMIMEType, let suffix = type.preferredFilenameExtension else {
+      throw IOSClipboard.UploadImageError.invalidImage
+    }
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent("unic-clipboard-\(UUID().uuidString)", isDirectory: true)
+    let unavailable = "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard image file could not be staged\"}"
+    do {
+      try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    } catch {
+      throw UnicModuleException(unavailable)
+    }
+    defer { try? files.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("original")
+    do {
+      try encoded.data.write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+    } catch {
+      throw UnicModuleException(unavailable)
+    }
+    let opener = SecurityScopedFileOpener(url: url, fileSize: size, version: copyID)
+    let handle = try callGoString {
+      eng.importFileSource("clipboard.\(suffix)", mime: mime, copyIntoEngine: true, opener: opener, error: $0)
+    }
+    let result = try JSONSerialization.jsonObject(with: Data(handle.utf8)) as? [String: Any]
+    return result?["lease_id"] as? String
+  }
+
   private func observePasteboardSnapshot(
-    _ eng: MobileEngine,
-    snapshot: IOSClipboard.Snapshot,
-    explicit: Bool,
-    localOnly: Bool,
-    sendSessionID: String? = nil,
+    _ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, explicit: Bool, localOnly: Bool,
+    encodedImage: IOSClipboard.EncodedImage? = nil, sendSessionID: String? = nil
   ) throws -> String {
     let version = snapshot.version
     let leaseID: String?
-    if let content = snapshot.content {
-      guard let staged = try IOSClipboard.stage(content, in: eng, copyID: version.copyID) else {
+    do {
+      if explicit, let encodedImage {
+        guard let staged = try stageEncodedClipboardImage(encodedImage, in: eng, copyID: version.copyID) else {
+          return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+        }
+        leaseID = staged
+      } else if let content = snapshot.content {
+        let input: IOSClipboard.Content
+        if explicit, case .image(let image) = content {
+          input = .png(try IOSClipboard.renderUploadPNG(image))
+        } else {
+          input = content
+        }
+        guard let staged = try IOSClipboard.stage(input, in: eng, copyID: version.copyID) else {
+          return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+        }
+        leaseID = staged
+      } else if snapshot.hasSupportedType {
+        return #"{"skipped":true,"reason":"read_unavailable"}"#
+      } else if snapshot.isEmpty && !explicit {
+        leaseID = nil
+      } else {
         return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
       }
-      leaseID = staged
-    } else if snapshot.hasSupportedType {
-      return #"{"skipped":true,"reason":"read_unavailable"}"#
-    } else if snapshot.isEmpty && !explicit {
-      leaseID = nil
-    } else {
-      return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+    } catch IOSClipboard.UploadImageError.invalidImage {
+      throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid clipboard image\"}")
+    } catch IOSClipboard.UploadImageError.sizeLimit {
+      throw UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"clipboard image exceeds the size limit\"}")
     }
     defer { if let leaseID { try? eng.releaseContent(leaseID) } }
     if !explicit && self.isShareSessionActiveLocked() {
@@ -423,6 +608,8 @@ public final class UnicEngineModule: Module {
     }
     let result: String
     if explicit, let leaseID {
+      let current = DispatchQueue.main.sync { IOSClipboard.version(of: UIPasteboard.general) }
+      guard current == version else { return #"{"skipped":true,"reason":"stale"}"# }
       let token = try sendSessionToken(sendSessionID)
       var request: [String: Any] = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
       if token != nil { request["cancel_on_context"] = true }
@@ -1274,7 +1461,62 @@ public final class UnicEngineModule: Module {
     return (URL(fileURLWithPath: dir), files.compactMap { $0["path"].map { URL(fileURLWithPath: $0) } })
   }
 
-  private func commitPickedImage(_ image: UIImage, promise: Promise) {
+  private func commitPickedContent(
+    _ eng: MobileEngine, handleJSON: String, requestID: String,
+    deviceIdsJson: String? = nil, sendToken: MobileCancelToken? = nil
+  ) throws -> String {
+    guard let value = try JSONSerialization.jsonObject(with: Data(handleJSON.utf8)) as? [String: Any],
+          let lease = value["lease_id"] as? String else {
+      throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid content handle\"}")
+    }
+    defer { try? eng.releaseContent(lease) }
+    var request: [String: Any] = ["request_id": requestID, "lease_id": lease]
+    if sendToken != nil { request["cancel_on_context"] = true }
+    if let deviceIdsJson,
+       let ids = try? JSONSerialization.jsonObject(with: Data(deviceIdsJson.utf8)) as? [String],
+       !ids.isEmpty {
+      request["device_ids"] = ids
+    }
+    let requestJSON = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+    let submission = try callGoString { eng.commitContent(sendToken, reqJSON: requestJSON, error: $0) }
+    return "{\"cancelled\":false,\"submission\":\(submission)}"
+  }
+
+  private func commitPickedFile(
+    _ url: URL, staged: PickedImageFile? = nil, deviceIdsJson: String? = nil,
+    sendSessionID: String? = nil, promise: Promise
+  ) {
+    engineQueue.async {
+      defer { staged?.remove() }
+      do {
+        let token = try self.sendSessionToken(sendSessionID)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let eng = try self.requireEngine()
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
+        guard let size = values.fileSize else {
+          throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected file size unavailable\"}")
+        }
+        let fileSize = Int64(size)
+        let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let version = "mtime:\(Int64(mtime * 1000));size:\(fileSize)"
+        let mime = (staged?.type ?? values.contentType)?.preferredMIMEType ?? "application/octet-stream"
+        let name = staged?.name ?? values.name ?? url.lastPathComponent
+        let opener = SecurityScopedFileOpener(url: url, fileSize: fileSize, version: version)
+        let handle = try callGoString { eng.importFileSource(name, mime: mime, copyIntoEngine: true, opener: opener, error: $0) }
+        promise.resolve(try self.commitPickedContent(
+          eng, handleJSON: handle, requestID: "mobile-file-\(UUID().uuidString)",
+          deviceIdsJson: deviceIdsJson, sendToken: token
+        ))
+      } catch let err as UnicModuleException {
+        promise.reject(err)
+      } catch {
+        promise.reject(UnicModuleException(formatGoError(error)))
+      }
+    }
+  }
+
+  private func commitCameraPixels(_ image: UIImage, promise: Promise) {
     engineQueue.async {
       do {
         let eng = try self.requireEngine()
@@ -1291,17 +1533,7 @@ public final class UnicEngineModule: Module {
           throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid image\"}")
         }
         let handle = try callGoString { eng.importBytes("image/png", fileName: "", data: data, error: $0) }
-        guard let value = try JSONSerialization.jsonObject(with: Data(handle.utf8)) as? [String: Any],
-              let lease = value["lease_id"] as? String else {
-          throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid content handle\"}")
-        }
-        defer { try? eng.releaseContent(lease) }
-        let request = try JSONSerialization.data(withJSONObject: [
-          "request_id": "mobile-image-\(UUID())",
-          "lease_id": lease,
-        ])
-        let submission = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: request, as: UTF8.self), error: $0) }
-        promise.resolve("{\"cancelled\":false,\"submission\":\(submission)}")
+        promise.resolve(try self.commitPickedContent(eng, handleJSON: handle, requestID: "mobile-image-\(UUID())"))
       } catch let err as UnicModuleException {
         promise.reject(err)
       } catch {
@@ -1310,6 +1542,7 @@ public final class UnicEngineModule: Module {
     }
   }
 
+  @MainActor
   private func presentImagePicker(camera: Bool, promise: Promise) {
     guard let presenter = presenter(), activeMediaPicker == nil else {
       promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
@@ -1320,13 +1553,23 @@ public final class UnicEngineModule: Module {
       return
     }
     let coordinator = MediaPickerCoordinator { [weak self] image in
-      DispatchQueue.main.async {
-        self?.activeMediaPicker = nil
-        if let self, let image {
-          self.commitPickedImage(image, promise: promise)
-        } else {
-          promise.resolve("{\"cancelled\":true}")
-        }
+      guard let self else {
+        if case .file(let file) = image { file.remove() }
+        promise.resolve("{\"cancelled\":true}")
+        return
+      }
+      self.activeMediaPicker = nil
+      switch image {
+      case .file(let file):
+        self.commitPickedFile(file.url, staged: file, promise: promise)
+      case .cameraPixels(let pixels):
+        self.commitCameraPixels(pixels, promise: promise)
+      case .cancelled:
+        promise.resolve("{\"cancelled\":true}")
+      case .unavailable:
+        promise.reject(UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected image file unavailable\"}"))
+      case .limitExceeded:
+        promise.reject(UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"a file is over the size limit\"}"))
       }
     }
     activeMediaPicker = coordinator
@@ -1339,6 +1582,7 @@ public final class UnicEngineModule: Module {
       var config = PHPickerConfiguration(photoLibrary: .shared())
       config.filter = .images
       config.selectionLimit = 1
+      config.preferredAssetRepresentationMode = .current
       let picker = PHPickerViewController(configuration: config)
       picker.delegate = coordinator
       presenter.present(picker, animated: true)
@@ -2118,7 +2362,7 @@ public final class UnicEngineModule: Module {
 
     AsyncFunction("exportHistoryImagePreview") { (historyID: String) -> String in
       let eng = try self.requireEngine()
-      let json = try callGoString { eng.exportHistoryImagePreview(historyID, error: $0) }
+      let json = try callGoString { eng.exportHistoryImagePreview(withEncoder: historyID, encoder: HEIFPreviewEncoder(), error: $0) }
       var payload = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
       if let path = payload.removeValue(forKey: "path") as? String {
         payload["uri"] = URL(fileURLWithPath: path).absoluteString
@@ -2195,67 +2439,11 @@ public final class UnicEngineModule: Module {
     AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, sessionID: String?, promise: Promise) in
       _ = try self.sendSessionToken(sessionID)
       self.presentDocumentPicker(types: [.item]) { [weak self] urls in
-        guard let self = self else {
+        guard let self, let pickedURL = urls?.first else {
           promise.resolve("{\"cancelled\":true}")
           return
         }
-        guard let pickedURL = urls?.first else {
-          promise.resolve("{\"cancelled\":true}")
-          return
-        }
-        self.engineQueue.async {
-          do {
-            let token = try self.sendSessionToken(sessionID)
-            let didAccess = pickedURL.startAccessingSecurityScopedResource()
-            defer {
-              if didAccess { pickedURL.stopAccessingSecurityScopedResource() }
-            }
-            let eng = try self.requireEngine()
-            let rv = try? pickedURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
-            let fileSize = Int64(rv?.fileSize ?? 0)
-            let mtime = rv?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            let version = "mtime:\(Int64(mtime * 1000));size:\(fileSize)"
-            let mime = rv?.contentType?.preferredMIMEType ?? "application/octet-stream"
-            let displayName = rv?.name ?? pickedURL.lastPathComponent
-
-            let opener = SecurityScopedFileOpener(url: pickedURL, fileSize: fileSize, version: version)
-            let handleJSON = try callGoString {
-              eng.importFileSource(displayName, mime: mime, copyIntoEngine: true, opener: opener, error: $0)
-            }
-            guard let hData = handleJSON.data(using: .utf8),
-                  let hObj = try JSONSerialization.jsonObject(with: hData) as? [String: Any],
-                  let leaseID = hObj["lease_id"] as? String else {
-              throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid file handle\"}")
-            }
-            defer { try? eng.releaseContent(leaseID) }
-
-            var commitReq: [String: Any] = [
-              "request_id": "mobile-file-\(UUID().uuidString)",
-              "lease_id": leaseID,
-            ]
-            if token != nil { commitReq["cancel_on_context"] = true }
-            if let deviceIdsJson = deviceIdsJson,
-               let dData = deviceIdsJson.data(using: .utf8),
-               let ids = try? JSONSerialization.jsonObject(with: dData) as? [String],
-               !ids.isEmpty {
-              commitReq["device_ids"] = ids
-            }
-            let reqData = try JSONSerialization.data(withJSONObject: commitReq)
-            let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-            let subJSON = try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
-            var payload: [String: Any] = ["cancelled": false]
-            if let subData = subJSON.data(using: .utf8),
-               let subObj = try? JSONSerialization.jsonObject(with: subData) {
-              payload["submission"] = subObj
-            }
-            let out = try JSONSerialization.data(withJSONObject: payload)
-            promise.resolve(String(data: out, encoding: .utf8) ?? "{\"cancelled\":false}")
-          } catch let err as UnicModuleException {
-            promise.reject(err)
-          } catch {
-            promise.reject(UnicModuleException(formatGoError(error)))
-          }
-        }
+        self.commitPickedFile(pickedURL, deviceIdsJson: deviceIdsJson, sendSessionID: sessionID, promise: promise)
       }
     }
 

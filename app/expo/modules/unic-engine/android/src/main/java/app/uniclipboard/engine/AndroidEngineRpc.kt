@@ -1,14 +1,22 @@
 package app.uniclipboard.engine
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
+import androidx.annotation.RequiresApi
 import mobile.CancelToken
 import mobile.Engine
 import mobile.FileOpener
 import mobile.FileStream
+import mobile.ImagePreviewEncoder
+import mobile.Mobile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.IOException
+import java.security.MessageDigest
 
 /** Engine operations used by the Android UI without loading the Go binding there. */
 @Suppress("UNUSED_PARAMETER") // The original UI calls pass null for these cancellation tokens.
@@ -45,10 +53,10 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   fun importText(text: String, html: String, observationKey: String, sendSessionID: String? = null): String =
     call("importText", text, html, observationKey, sendSessionID)
 
-  fun importImage(path: String): String = call("importImage", path)
   fun importFileSource(
-    name: String, mime: String, uri: String, size: Long, version: String, sendSessionID: String? = null,
-  ): String = call("importFileSource", name, mime, uri, size, version, sendSessionID)
+    name: String, mime: String, uri: String, size: Long, version: String, requireNonEmpty: Boolean,
+    sendSessionID: String? = null,
+  ): String = call("importFileSource", name, mime, uri, size, version, sendSessionID, requireNonEmpty)
 
   fun releaseContent(leaseID: String) = command("releaseContent", leaseID)
   fun commitContent(requestJSON: String, sendSessionID: String? = null): String =
@@ -140,16 +148,7 @@ internal object AndroidEngineRpc {
       "logoutCloud" -> engine.logoutCloud()
       "deleteCloudAccount" -> engine.deleteCloudAccount()
       "importText" -> engine.importText(args.getString(0), args.getString(1), args.getString(2))
-      "importImage" -> importImage(context, engine, args.getString(0))
-      "importFileSource" -> {
-        val opener = AndroidContentFileOpener(
-          context,
-          Uri.parse(args.getString(2)),
-          args.getLong(3),
-          args.getString(4),
-        )
-        engine.importFileSource(args.getString(0), args.getString(1), true, opener)
-      }
+      "importFileSource" -> importFileSource(context, engine, args)
       "releaseContent" -> command { engine.releaseContent(args.getString(0)) }
       "commitContent" -> engine.commitContent(sendToken, sendRequest(args, sendToken))
       "commitSharedItem" -> engine.commitSharedItem(args.getString(0), args.getString(1))
@@ -164,7 +163,14 @@ internal object AndroidEngineRpc {
       "getHistoryItem" -> engine.getHistoryItem(args.getString(0))
       "readHistoryTextPreview" -> engine.readHistoryTextPreview(args.getString(0), args.getLong(1))
       "readHistoryFullText" -> engine.readHistoryFullText(args.getString(0), args.getLong(1))
-      "exportHistoryImagePreview" -> engine.exportHistoryImagePreview(args.getString(0))
+      "exportHistoryImagePreview" -> {
+        val historyID = args.getString(0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+          engine.exportHistoryImagePreviewWithEncoder(historyID, AndroidHeifPreviewEncoder)
+        } else {
+          engine.exportHistoryImagePreview(historyID)
+        }
+      }
       "updateHistoryItem" -> engine.updateHistoryItem(args.getString(0))
       "deleteHistoryItem" -> command {
         engine.deleteHistoryItem(args.getString(0), args.getString(1))
@@ -204,11 +210,97 @@ internal object AndroidEngineRpc {
     return ""
   }
 
-  private fun importImage(context: Context, engine: Engine, path: String): String {
-    val image = File(path).canonicalFile
-    val cachePrefix = context.cacheDir.canonicalPath + File.separator
-    require(image.path.startsWith(cachePrefix) && image.isFile) { "image staging file is invalid" }
-    return engine.importBytes("image/png", "", image.readBytes())
+  private fun importFileSource(context: Context, engine: Engine, args: JSONArray): String {
+    val name = args.getString(0)
+    val mime = args.getString(1)
+    val uri = Uri.parse(args.getString(2))
+    val minimumSize = if (args.getBoolean(6)) 1L else 0L
+    val size = args.getLong(3).takeIf { it >= minimumSize } ?: runCatching {
+      context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { it.length }
+    }.getOrNull()?.takeIf { it >= minimumSize }
+    val version = args.getString(4)
+    if (size != null) {
+      return engine.importFileSource(name, mime, true, AndroidContentFileOpener(context, uri, size, version))
+    }
+
+    // Some providers supply a stream with no length. Stage it within the same
+    // limits the Engine applies when importing a file of known size.
+    val limits = JSONObject(engine.state).getJSONObject("settings").getJSONObject("value").getJSONObject("limits")
+    val maxBytes = minOf(Mobile.fileImportMaxBytes(), limits.getLong("max_total_bytes"))
+    val staged = try {
+      File.createTempFile("unic-picked-file-", ".tmp", context.cacheDir)
+    } catch (_: IOException) {
+      throw fileImportError("unavailable", "cannot stage selected file")
+    }
+    try {
+      try {
+        val input = context.contentResolver.openInputStream(uri)
+          ?: throw fileImportError("unavailable", "cannot read selected file")
+        input.use { source ->
+          staged.outputStream().use { output ->
+            val buffer = ByteArray(64 * 1024)
+            var remaining = maxBytes
+            while (true) {
+              val count = source.read(buffer)
+              if (count < 0) break
+              if (count == 0) throw IOException("selected file stream made no progress")
+              if (count > remaining) {
+                throw fileImportError("limit_exceeded", "selected file exceeds the import size limit")
+              }
+              output.write(buffer, 0, count)
+              remaining -= count
+            }
+          }
+        }
+      } catch (_: SecurityException) {
+        throw fileImportError("permission_denied", "cannot read selected file")
+      } catch (_: IllegalArgumentException) {
+        throw fileImportError("invalid_argument", "invalid selected file")
+      } catch (_: IOException) {
+        throw fileImportError("unavailable", "cannot stage selected file")
+      }
+      val stagedSize = staged.length()
+      if (stagedSize < minimumSize) throw fileImportError("invalid_argument", "selected image is empty")
+      return engine.importFileSource(
+        name, mime, true, AndroidContentFileOpener(context, Uri.fromFile(staged), stagedSize, version),
+      )
+    } finally {
+      staged.delete()
+    }
+  }
+
+  private fun fileImportError(code: String, message: String): IllegalStateException =
+    IllegalStateException(JSONObject().put("code", code).put("message", message).toString())
+}
+
+/** Decodes just the preview in the Engine owner process. */
+@RequiresApi(Build.VERSION_CODES.P)
+private object AndroidHeifPreviewEncoder : ImagePreviewEncoder {
+  override fun encodeImagePreview(sourcePath: String, destinationPath: String, maxEdge: Long) {
+    require(maxEdge in 1L..Int.MAX_VALUE.toLong()) { "invalid image preview size" }
+    val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(File(sourcePath))) { decoder, info, _ ->
+      require(info.mimeType == "image/heif" || info.mimeType == "image/heic") { "invalid HEIF image" }
+      val width = info.size.width
+      val height = info.size.height
+      require(width > 0 && height > 0) { "invalid HEIF image dimensions" }
+      val longest = maxOf(width, height)
+      if (longest > maxEdge) {
+        decoder.setTargetSize(
+          maxOf(1, (width * maxEdge / longest).toInt()),
+          maxOf(1, (height * maxEdge / longest).toInt()),
+        )
+      }
+      decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+    }
+    try {
+      File(destinationPath).outputStream().use { output ->
+        if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) {
+          throw IOException("cannot encode HEIF preview")
+        }
+      }
+    } finally {
+      bitmap.recycle()
+    }
   }
 }
 
@@ -218,6 +310,7 @@ internal class AndroidContentFileOpener(
   private val uri: Uri,
   private val fileSize: Long,
   private val fileVersion: String,
+  private val digest: MessageDigest? = null,
 ) : FileOpener {
   override fun open(): FileStream {
     val stream = context.contentResolver.openInputStream(uri)
@@ -231,6 +324,7 @@ internal class AndroidContentFileOpener(
         val buffer = ByteArray(size)
         val count = stream.read(buffer, 0, size)
         if (count <= 0) return ByteArray(0)
+        digest?.update(buffer, 0, count)
         return if (count == size) buffer else buffer.copyOf(count)
       }
 

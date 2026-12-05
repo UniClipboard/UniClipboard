@@ -3,6 +3,7 @@ const { PBXBuildFile, PBXFileReference, PBXNativeTarget } = require("@bacons/xco
 
 const KEYBOARD_TARGET_NAME = "UniClipboardKeyboard";
 const FRAMEWORK_REL_PATH = "../modules/unic-engine/ios/Frameworks/UnicCore.xcframework";
+const CLIPBOARD_SOURCE_PATH = "../modules/unic-engine/ios/IOSClipboard.swift";
 
 function appendSetting(current, additions) {
   const list = Array.isArray(current)
@@ -58,6 +59,23 @@ function linkUnicCoreIntoKeyboard(project) {
       fileRef,
     });
     frameworksPhase.props.files.push(buildFile);
+  }
+
+  let clipboardSource = mainGroup.props.children.find(
+    (child) => PBXFileReference.is(child) && child.props.path === CLIPBOARD_SOURCE_PATH,
+  );
+  if (!clipboardSource) {
+    clipboardSource = PBXFileReference.create(project, {
+      lastKnownFileType: "sourcecode.swift",
+      name: "IOSClipboard.swift",
+      path: CLIPBOARD_SOURCE_PATH,
+      sourceTree: "<group>",
+    });
+    mainGroup.props.children.push(clipboardSource);
+  }
+  const sourcesPhase = keyboardTarget.getSourcesBuildPhase();
+  if (!sourcesPhase.getBuildFile(clipboardSource)) {
+    sourcesPhase.props.files.push(PBXBuildFile.create(project, { fileRef: clipboardSource }));
   }
 
   // Ensure @executable_path/../../Frameworks rpath and framework search path on all configs.

@@ -56,9 +56,5 @@ func (c *Clipboard) copyExternal(ctx context.Context, r *Remote, cmd api.Desktop
 }
 
 func (c *Clipboard) holdExternalFiles(s clip.Snapshot, lease engine.LeaseID) {
-	c.held = lease
-	c.heldPaths = make([]string, 0, len(s.Files))
-	for _, file := range s.Files {
-		c.heldPaths = append(c.heldPaths, file.Path)
-	}
+	c.held, c.heldPaths = lease, snapshotFilePaths(s)
 }

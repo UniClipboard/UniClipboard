@@ -1,4 +1,4 @@
-# 0050 — Combined Self-Hosted Relay Deployment and Tailcat Enrollment
+# 0051 — Combined Self-Hosted Relay Deployment and Tailcat Enrollment
 
 - Status: Accepted, implementation in progress
 - Date: 2026-12-05
@@ -44,6 +44,6 @@ The first milestone covers persistent device synchronization. Temporary `unic tr
 
 ## Approved Scope
 
-The maintainer approved implementation of the combined self-hosted scope on 2026-12-05. The affected surfaces are discovery and enrollment in the [hybrid relay contract](../../contracts/hybrid-relay-contract.md), configuration and status in the [local service contract](../../contracts/local-service-contract.md), and the controlled endpoint transition in the [device contract](../../contracts/device-contract.md) and [identity protocol](../../contracts/identity-protocol.md). The acceptance order and failure cases are in the [execution plan](../../exec/0050-self-hosted-relay-tailcat.md).
+The maintainer approved implementation of the combined self-hosted scope on 2026-12-05. The affected surfaces are discovery and enrollment in the [hybrid relay contract](../../contracts/hybrid-relay-contract.md), configuration and status in the [local service contract](../../contracts/local-service-contract.md), and the controlled endpoint transition in the [device contract](../../contracts/device-contract.md) and [identity protocol](../../contracts/identity-protocol.md). The acceptance order and failure cases are in the [execution plan](../../exec/0051-self-hosted-relay-tailcat.md).
 
 The maintainer also approved the [dedicated recovery ticket](../../contracts/identity-protocol.md#47-recovery-for-an-unreachable-endpoint) for an already authorized pair.

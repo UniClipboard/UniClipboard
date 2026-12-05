@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import ImageIO
 import UIKit
@@ -89,20 +88,6 @@ final class KeyboardBridge {
       self.hapticEnabled = try c.decodeIfPresent(Bool.self, forKey: .hapticEnabled) ?? true
       self.autoSyncEnabled = try c.decodeIfPresent(Bool.self, forKey: .autoSyncEnabled) ?? true
       self.updatedAtMs = try c.decodeIfPresent(Int64.self, forKey: .updatedAtMs) ?? 0
-    }
-  }
-
-  struct PasteboardState: Codable {
-    let changeCount: Int
-    let contentSHA256: String
-    let origin: String // "applied" | "captured"
-    let updatedAtMs: Int64
-
-    enum CodingKeys: String, CodingKey {
-      case changeCount = "change_count"
-      case contentSHA256 = "content_sha256"
-      case origin
-      case updatedAtMs = "updated_at_ms"
     }
   }
 
@@ -224,56 +209,23 @@ final class KeyboardBridge {
 
   // MARK: - Cross-Process Anti-Loopback Pasteboard State
 
-  static func sha256Hex(of data: Data) -> String {
-    let digest = SHA256.hash(data: data)
-    return digest.map { String(format: "%02x", $0) }.joined()
-  }
-
-  static func sha256Hex(ofText text: String) -> String {
-    return sha256Hex(of: Data(text.utf8))
-  }
-
-  func loadPasteboardState() -> PasteboardState? {
-    guard let url = pasteboardStateURL,
-          let data = try? Data(contentsOf: url),
-          let state = try? JSONDecoder().decode(PasteboardState.self, from: data) else {
-      return nil
+  func pasteboardState() -> IOSClipboard.State? {
+    pasteboardStateURL.flatMap { url in
+      (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(IOSClipboard.State.self, from: $0) }
     }
-    return state
   }
 
-  func recordPasteboardState(changeCount: Int, contentSHA256: String, origin: String) {
+  func pasteboardHandling(for version: IOSClipboard.Version) -> IOSClipboard.Handling? {
+    IOSClipboard.State.classify(version, using: pasteboardState())
+  }
+
+  func recordPasteboardState(_ version: IOSClipboard.Version, handling: IOSClipboard.Handling) {
     guard let url = pasteboardStateURL else { return }
     _ = try? ensureDirectories()
-    let state = PasteboardState(
-      changeCount: changeCount,
-      contentSHA256: contentSHA256,
-      origin: origin,
-      updatedAtMs: Int64(Date().timeIntervalSince1970 * 1000)
-    )
+    let state = IOSClipboard.State(version: version, handling: handling)
     if let data = try? JSONEncoder().encode(state) {
       try? writeAtomic(data: data, to: url)
     }
-  }
-
-  func isChangeCountHandled(_ changeCount: Int) -> Bool {
-    guard let state = loadPasteboardState() else { return false }
-    return state.changeCount == changeCount
-  }
-
-  func shouldSuppressCapture(changeCount: Int, contentSHA256: String) -> Bool {
-    guard let state = loadPasteboardState() else { return false }
-    if state.changeCount == changeCount {
-      return true
-    }
-    let nowMs = Int64(Date().timeIntervalSince1970 * 1000)
-    if !contentSHA256.isEmpty,
-       state.origin == "applied",
-       state.contentSHA256 == contentSHA256,
-       nowMs - state.updatedAtMs < 60_000 {
-      return true
-    }
-    return false
   }
 
   // MARK: - Pending Keyboard Actions Reconciliation

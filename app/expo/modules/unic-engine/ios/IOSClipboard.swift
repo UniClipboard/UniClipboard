@@ -1,0 +1,250 @@
+import Foundation
+import UIKit
+import UnicCore
+import UniformTypeIdentifiers
+
+// Compiled into the main app and keyboard extension. The marker is local to a
+// single write and only proves ownership alongside its observed change count.
+enum IOSClipboard {
+  private static let markerType = "app.uniclipboard.local-pasteboard-write"
+
+  struct Version: Codable, Equatable {
+    let changeCount: Int
+    let writeID: String?
+
+    var copyID: String { "\(changeCount):\(writeID ?? "")" }
+  }
+
+  struct Metadata: Equatable {
+    let changeCount: Int
+    let hasWriteMarker: Bool
+    let hasStrings: Bool
+    let hasImages: Bool
+    let isEmpty: Bool
+
+    func matches(_ version: Version) -> Bool {
+      changeCount == version.changeCount && hasWriteMarker == (version.writeID != nil)
+    }
+  }
+
+  enum Content {
+    case text(String)
+    case image(UIImage)
+    case png(Data)
+
+    static func receivedImage(_ data: Data) -> Content? {
+      guard let image = UIImage(data: data) else { return nil }
+      if data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
+        return .png(data)
+      }
+      return image.pngData().map(Content.png)
+    }
+
+    fileprivate var item: [String: Any]? {
+      switch self {
+      case .text(let text): return [UTType.utf8PlainText.identifier: text]
+      case .png(let data): return [UTType.png.identifier: data]
+      case .image(let image): return image.pngData().map { [UTType.png.identifier: $0] }
+      }
+    }
+
+    fileprivate func matches(_ item: [String: Any]) -> Bool {
+      switch self {
+      case .text(let text):
+        guard let expected = item[UTType.utf8PlainText.identifier] as? String else { return false }
+        return expected.utf8.elementsEqual(text.utf8)
+      case .png(let data): return (item[UTType.png.identifier] as? Data) == data
+      case .image: return false
+      }
+    }
+  }
+
+  struct Snapshot {
+    let version: Version
+    let content: Content?
+    let metadata: Metadata
+
+    var hasSupportedType: Bool { metadata.hasStrings || metadata.hasImages }
+    var isEmpty: Bool { metadata.isEmpty }
+  }
+
+  enum Handling: String, Codable {
+    case applied, captured, unconfirmed
+  }
+
+  struct State: Codable {
+    let version: Version
+    let handling: Handling
+
+    func handling(for version: Version) -> Handling? {
+      guard self.version == version else { return nil }
+      if handling == .applied && version.writeID == nil { return nil }
+      return handling
+    }
+
+    static func classify(_ version: Version, using state: State?) -> Handling? {
+      if let handling = state?.handling(for: version) { return handling }
+      // A process can stop between setItems and recording its receipt. A
+      // marker with no corresponding recorded write is ambiguous. If its
+      // recorded generation differs, this snapshot is a separate copy.
+      if let writeID = version.writeID, state?.version.writeID != writeID { return .unconfirmed }
+      return nil
+    }
+  }
+
+  enum WriteResult {
+    case unavailable
+    case unconfirmed(Snapshot?)
+    case applied(Snapshot)
+  }
+
+  struct UnconfirmedWrite {
+    // An unstable read cannot identify even the candidate version. In that
+    // case retain the first readable snapshot locally.
+    let version: Version?
+
+    func includes(_ candidate: Version) -> Bool {
+      version == nil || version == candidate
+    }
+  }
+
+  static func version(of board: UIPasteboard) -> Version? {
+    let count = board.changeCount
+    let writeID: String?
+    if board.contains(pasteboardTypes: [markerType]),
+       let data = board.data(forPasteboardType: markerType), data.count == 36,
+       let value = String(data: data, encoding: .utf8), UUID(uuidString: value) != nil {
+      writeID = value
+    } else {
+      writeID = nil
+    }
+    guard board.changeCount == count else { return nil }
+    return Version(changeCount: count, writeID: writeID)
+  }
+
+  static func metadata(of board: UIPasteboard) -> Metadata? {
+    let count = board.changeCount
+    let metadata = Metadata(
+      changeCount: count,
+      hasWriteMarker: board.contains(pasteboardTypes: [markerType]),
+      hasStrings: board.hasStrings,
+      hasImages: board.hasImages,
+      isEmpty: board.numberOfItems == 0
+    )
+    return board.changeCount == count ? metadata : nil
+  }
+
+  static func read(_ board: UIPasteboard, expected: Version? = nil) -> Snapshot? {
+    guard let before = version(of: board), expected == nil || expected == before,
+          let metadata = metadata(of: board), metadata.changeCount == before.changeCount else { return nil }
+    let content: Content?
+    if metadata.hasStrings, let string = board.string, !string.isEmpty {
+      content = .text(string)
+    } else if metadata.hasImages, let png = board.data(forPasteboardType: UTType.png.identifier), UIImage(data: png) != nil {
+      content = .png(png)
+    } else if metadata.hasImages, let image = board.image {
+      content = .image(image)
+    } else {
+      content = nil
+    }
+    guard version(of: board) == before else { return nil }
+    return Snapshot(version: before, content: content, metadata: metadata)
+  }
+
+  static func write(_ content: Content, to board: UIPasteboard, expected: Version? = nil, expires: Date? = nil) -> WriteResult {
+    guard var item = content.item, let before = version(of: board),
+          expected == nil || expected == before else { return .unavailable }
+    let id = UUID().uuidString
+    item[markerType] = Data(id.utf8)
+    var options: [UIPasteboard.OptionsKey: Any] = [.localOnly: true]
+    if let expires { options[.expirationDate] = expires }
+    board.setItems([item], options: options)
+    let snapshot = read(board)
+    guard let snapshot, snapshot.version.writeID == id, before.changeCount < Int.max,
+          snapshot.version.changeCount == before.changeCount + 1,
+          snapshot.content?.matches(item) == true else {
+      return .unconfirmed(snapshot)
+    }
+    return .applied(snapshot)
+  }
+
+  static func stage(_ content: Content, in engine: MobileEngine, copyID: String, maxTextBytes: Int = 4_194_304) throws -> String? {
+    var error: NSError?
+    let raw: String
+    switch content {
+    case .text(let text):
+      guard !text.isEmpty, text.utf8.count <= maxTextBytes,
+            !text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("unic-pair:") else { return nil }
+      raw = engine.importText(text, html: "", obsKey: copyID, error: &error)
+    case .png(let data):
+      raw = engine.importBytes("image/png", fileName: "", data: data, error: &error)
+    case .image(let image):
+      guard let data = image.pngData() else { return nil }
+      raw = engine.importBytes("image/png", fileName: "", data: data, error: &error)
+    }
+    if let error { throw error }
+    let result = try JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any]
+    return result?["lease_id"] as? String
+  }
+}
+
+struct IOSClipboardObservation {
+  private(set) var epoch = ""
+  private(set) var sequence: UInt64 = 0
+  private var requestSequence: UInt64 = 0
+
+  mutating func begin(_ engine: MobileEngine) throws {
+    guard epoch.isEmpty else { return }
+    let epoch = "ios-\(UUID().uuidString)"
+    _ = try send(engine, ["epoch": epoch, "sequence": "1", "mode": "baseline"])
+    self.epoch = epoch
+    sequence = 1
+    requestSequence = 1
+  }
+
+  mutating func observe(_ engine: MobileEngine, leaseID: String?, version: IOSClipboard.Version, localOnly: Bool) throws -> String {
+    try begin(engine)
+    // The Engine can admit an observation before processing reports a failure.
+    // The next observation must use a new sequence even if the call fails.
+    requestSequence += 1
+    let result = try send(engine, [
+      "epoch": epoch,
+      "sequence": String(requestSequence),
+      "mode": "change",
+      "lease_id": leaseID ?? "",
+      "copy_id": version.copyID,
+      "local_only": localOnly,
+    ])
+    sequence = requestSequence
+    return result
+  }
+
+  mutating func reportApplied(_ engine: MobileEngine, token: String, leaseID: String, version: IOSClipboard.Version) throws {
+    requestSequence += 1
+    let payload = [
+      "token": token,
+      "outcome": "applied",
+      "baseline_lease_id": leaseID,
+      "epoch": epoch,
+      "sequence": String(requestSequence),
+      "copy_id": version.copyID,
+    ]
+    let data = try JSONSerialization.data(withJSONObject: payload)
+    try engine.reportApplyResult(String(decoding: data, as: UTF8.self))
+    sequence = requestSequence
+  }
+
+  static func endApply(_ engine: MobileEngine, token: String, errorCode: String, outcome: String) {
+    let payload = ["token": token, "outcome": outcome, "error_code": errorCode, "sequence": "0"]
+    guard let data = try? JSONSerialization.data(withJSONObject: payload) else { return }
+    try? engine.reportApplyResult(String(decoding: data, as: UTF8.self))
+  }
+
+  private func send(_ engine: MobileEngine, _ payload: [String: Any]) throws -> String {
+    let data = try JSONSerialization.data(withJSONObject: payload)
+    var error: NSError?
+    let result = engine.observeClipboard(String(decoding: data, as: UTF8.self), error: &error)
+    if let error { throw error }
+    return result
+  }
+}

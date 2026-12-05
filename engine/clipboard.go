@@ -34,6 +34,12 @@ type Observation struct {
 	Sequence uint64
 	Mode     ObserveMode
 	LeaseID  LeaseID
+	// CopyID identifies a stable native clipboard snapshot within Epoch. Leave
+	// it empty if the host cannot distinguish copies from repeated reads.
+	CopyID string `json:",omitempty"`
+	// LocalOnly retains an ambiguous post-write change under the ordinary
+	// history policy without dispatching it to a sync backend.
+	LocalOnly bool `json:",omitempty"`
 	// AppliedToken marks an observation the host knows is the echo of its own
 	// write for that apply ticket. Never set it just because the time fits.
 	AppliedToken ApplyToken
@@ -48,6 +54,7 @@ const (
 	DispEmpty     Disposition = "empty"     // the clipboard was cleared
 	DispEcho      Disposition = "echo"      // the write of a remote content
 	DispSubmitted Disposition = "submitted"
+	DispLocalOnly Disposition = "local_only"
 	DispPreparing Disposition = "preparing"
 	DispDisabled  Disposition = "disabled" // sync is paused or this content is not enabled
 	DispNoTargets Disposition = "no_targets"
@@ -60,6 +67,7 @@ const (
 type ObservationResult struct {
 	Disposition Disposition
 	OperationID OperationID // set for DispSubmitted
+	HistoryID   HistoryID   `json:",omitempty"` // set for a persisted observation
 }
 
 // ApplyToken identifies one application of received content.
@@ -102,16 +110,18 @@ type ApplyResult struct {
 	BaselineLeaseID LeaseID
 	Epoch           string
 	Sequence        uint64
+	CopyID          string `json:",omitempty"` // verified native copy ID of the read-back baseline
 	ErrorCode       string // a stable code from the host, for failed; no platform text
 }
 
 // ---- state ----
 
 type observation struct {
-	epoch    string
-	seq      uint64
-	baseline string // content id of the clipboard as last seen; "" is empty
-	last     *obsRecord
+	epoch          string
+	seq            uint64
+	baseline       string // content key of the clipboard as last seen; "" is empty
+	baselineCopyID string
+	last           *obsRecord
 }
 
 type obsRecord struct {
@@ -122,6 +132,8 @@ type obsRecord struct {
 	err             *Error
 	done            chan struct{}
 	key             string
+	copyID          string
+	localOnly       bool
 	finished        bool // guarded by Engine.mu
 }
 
@@ -254,7 +266,9 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 		return ObservationResult{}, gerr
 	}
 	defer release()
-	if o.Epoch == "" || len(o.Epoch) > 64 || o.Sequence == 0 || (o.Mode != ObserveBaseline && o.Mode != ObserveChange) || (o.AppliedToken != "" && o.Mode != ObserveChange) {
+	if o.Epoch == "" || len(o.Epoch) > 64 || o.Sequence == 0 || len(o.CopyID) > 128 ||
+		(o.Mode != ObserveBaseline && o.Mode != ObserveChange) ||
+		(o.Mode != ObserveChange && (o.AppliedToken != "" || o.LocalOnly)) || (o.LocalOnly && o.AppliedToken != "") {
 		return ObservationResult{}, newErr(CodeInvalidArgument, "invalid observation")
 	}
 	// Only admission is serialized with application; processing/waiting is not.
@@ -294,7 +308,8 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 }
 
 func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
-	params := sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken)))
+	params := sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
+		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly)))
 	ob := &e.obs
 	if ob.epoch == o.Epoch && ob.last != nil && ob.last.seq == o.Sequence {
 		if ob.last.params != params {
@@ -325,14 +340,19 @@ func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
 		defer e.cs.unref(c)
 	}
 	key := contentKey(c)
-	if ob.last != nil && !ob.last.finished && ob.last.directoryCancel != nil && key != ob.last.key {
+	pending := ob.last != nil && !ob.last.finished
+	pendingDifferent := pending && (ob.last.key != key || (o.CopyID != "" && ob.last.copyID != o.CopyID))
+	if pendingDifferent && ob.last.directoryCancel != nil {
 		ob.last.directoryCancel()
 	}
-	record := &obsRecord{seq: o.Sequence, params: params, done: make(chan struct{}), key: key}
+	record := &obsRecord{seq: o.Sequence, params: params, done: make(chan struct{}), key: key, copyID: o.CopyID, localOnly: o.LocalOnly}
 	finish := func(d Disposition) (*obsRecord, *Error) {
 		record.result = ObservationResult{Disposition: d}
 		record.finished = true
 		e.obs.epoch, e.obs.seq, e.obs.baseline, e.obs.last = o.Epoch, o.Sequence, key, record
+		if d != DispUnchanged || o.CopyID != "" {
+			e.obs.baselineCopyID = o.CopyID
+		}
 		close(record.done)
 		return record, nil
 	}
@@ -347,10 +367,19 @@ func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
 		}
 		return finish(DispEcho)
 	}
-	// Reverting to the successful baseline while a different input is still
-	// processing is a real new copy, not an unchanged clipboard.
-	pendingDifferent := ob.last != nil && !ob.last.finished && ob.last.key != key
-	if key == ob.baseline && !pendingDifferent {
+	// Another report of the same native snapshot shares in-flight work. The
+	// latest sequence is the one retained for idempotent observation retries.
+	if pending && !pendingDifferent && o.CopyID != "" {
+		if o.LocalOnly != ob.last.localOnly {
+			return nil, newErr(CodeConflict, "that copy is already being observed under another policy")
+		}
+		ob.seq, ob.last.seq, ob.last.params = o.Sequence, o.Sequence, params
+		return ob.last, nil
+	}
+	// A new copy or return from an intervening observation can have the same
+	// bytes as the baseline. A local-only change without identity is retained.
+	newCopy := o.CopyID != "" && o.CopyID != ob.baselineCopyID
+	if key == ob.baseline && !pendingDifferent && !newCopy && (!o.LocalOnly || o.CopyID != "") {
 		return finish(DispUnchanged)
 	}
 	if c == nil {
@@ -359,13 +388,18 @@ func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
 		}
 		return finish(DispEmpty)
 	}
-	req := SubmitRequest{RequestID: RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)), LeaseID: o.LeaseID, Origin: OriginClipboard}
+	req := SubmitRequest{
+		RequestID: RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
+		LeaseID:   o.LeaseID,
+		Origin:    OriginClipboard,
+		localOnly: o.LocalOnly,
+	}
 	entry, err := e.startSubmissionLocked(req)
 	if err != nil {
 		return nil, err
 	} // no admission, so this sequence remains retryable
 	sy := e.settings.Value.Sync
-	if directoryReference(c) && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic {
+	if !o.LocalOnly && directoryReference(c) && sy.Enabled && sy.Files && sy.Automatic && sy.Directories.Automatic {
 		record.directoryCancel = entry.cancel
 	}
 	if e.ticket != nil {
@@ -380,21 +414,23 @@ func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
 func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submissionEntry) {
 	defer e.opWG.Done()
 	<-entry.done
-	result := ObservationResult{}
+	result := ObservationResult{HistoryID: entry.history}
 	var failure *Error
 	var resultCode Code
 	legacy := entry.legacyErr()
 	if legacy != nil {
 		resultCode = legacy.Code
 	}
-	switch resultCode {
-	case "":
-		result = ObservationResult{Disposition: DispSubmitted, OperationID: entry.id}
-	case CodeNoTargets:
+	switch {
+	case record.localOnly && entry.err == nil:
+		result.Disposition = DispLocalOnly
+	case resultCode == "":
+		result.Disposition, result.OperationID = DispSubmitted, entry.id
+	case resultCode == CodeNoTargets:
 		result.Disposition = DispNoTargets
-	case CodeSyncDisabled:
+	case resultCode == CodeSyncDisabled:
 		result.Disposition = DispDisabled
-	case CodeLimitExceeded:
+	case resultCode == CodeLimitExceeded:
 		result.Disposition = DispTooLarge
 	default:
 		failure = legacy
@@ -402,7 +438,7 @@ func (e *Engine) finishObservation(epoch string, record *obsRecord, entry *submi
 	e.mu.Lock()
 	record.result, record.err, record.finished = result, failure, true
 	if failure == nil && e.obs.epoch == epoch && e.obs.seq == record.seq && e.obs.last == record && e.life == LifecycleRunning && e.runtime == RuntimeActive {
-		e.obs.baseline = record.key
+		e.obs.baseline, e.obs.baselineCopyID = record.key, record.copyID
 	}
 	close(record.done)
 	e.mu.Unlock()
@@ -585,13 +621,13 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 	default:
 		return newErr(CodeInvalidArgument, "unknown outcome")
 	}
-	if r.Token == "" || len(r.ErrorCode) > 64 {
+	if r.Token == "" || len(r.ErrorCode) > 64 || len(r.CopyID) > 128 || (r.CopyID != "" && r.Outcome != ApplyOutcomeApplied) {
 		return newErr(CodeInvalidArgument, "invalid apply result")
 	}
 	e.obsMu.Lock()
 	defer e.obsMu.Unlock()
 	params := sha256.Sum256([]byte(string(r.Outcome) + "\x00" + string(r.BaselineLeaseID) + "\x00" + r.Epoch + "\x00" +
-		strconv.FormatUint(r.Sequence, 10) + "\x00" + r.ErrorCode))
+		strconv.FormatUint(r.Sequence, 10) + "\x00" + r.ErrorCode + "\x00" + r.CopyID))
 
 	e.mu.Lock()
 	t := e.ticket
@@ -671,7 +707,7 @@ func (e *Engine) ReportApplyResult(ctx context.Context, r ApplyResult) error {
 			return newErr(CodeConflict, "the clipboard changed while the content was being applied")
 		}
 		if observing {
-			e.obs.seq, e.obs.baseline, e.obs.last = r.Sequence, key, nil
+			e.obs.seq, e.obs.baseline, e.obs.baselineCopyID, e.obs.last = r.Sequence, key, r.CopyID, nil
 		}
 		if t.automatic && t.rc != nil && t.rc.PeerID != "" && t.rc.SendSeq > e.lastAutoAppliedSeq[t.rc.PeerID] {
 			if e.lastAutoAppliedSeq == nil {

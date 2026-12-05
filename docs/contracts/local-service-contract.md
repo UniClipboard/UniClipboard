@@ -217,6 +217,9 @@ A write succeeds only after actual read-back and an accepted Engine application 
 Copy writes, establishes a new baseline and submits once, even for unchanged content.
 Automatic capture uses monotonically increasing observation sequences.
 Applied content uses the Engine application ticket and read-back baseline to prevent echo.
+The private adapter can supply a verified `CopyID` in `observe` and `report`.
+An `observe` change marked `LocalOnly` retains the snapshot under the ordinary history policy and skips synchronization.
+These fields have the [Engine observation semantics](engine-contract.md#8-剪贴板观察应用与防回环).
 Only file application leases remain held until the clipboard changes.
 
 Session expiry withdraws Observe/Apply capabilities, fails pending commands, closes an outstanding application,
@@ -231,7 +234,9 @@ On macOS, Windows and Linux, the local Desktop client or Quick Panel uses `POST 
 
 Linux prefers native Wayland when the compositor exposes `wl_seat` and either `ext_data_control_manager_v1` or `zwlr_data_control_manager_v1` version 2 or later. If native Wayland is unavailable, the adapter tries a reachable local X11 display, including XWayland. An XWayland adapter can observe and apply the selection exposed by the compositor's X11 clipboard bridge. Captures in a Wayland session leave the source application unset. If neither backend is usable on Linux, or the Windows session is unsupported, the enable request returns HTTP 501 with reason `clipboard_unsupported` and observation stays unavailable.
 
-Quick Panel uses the owner-only service socket for tracked write and match. Before applying on a standalone service whose daemon adapter is not yet enabled, Quick Panel calls the idempotent `POST /v1/desktop/clipboard/enable` and waits for readiness. The panel then calls `POST /v1/desktop/clipboard/apply` with a history ID and a plain-text flag. The response carries a write mark or a stable failure category. `POST /v1/desktop/clipboard/match` checks the mark immediately before the Desktop sends native paste input. On Windows, marks bind to the native clipboard generation. Clipboard change notifications do not open the clipboard themselves, and the observer skips a generation that already matches its verified baseline. Before native paste input, the match endpoint allows a short bounded wait for an external lock to clear and verifies the generation again. Neither operation records clipboard contents or paste targets.
+On macOS, native adapter writes use AppKit's current-host-only option. The adapter only confirms application when the native write generation and read-back match. A confirmed snapshot can be pasted locally. Universal Clipboard does not carry these writes to other devices.
+
+Quick Panel uses the owner-only service socket for tracked write and match. Before applying on a standalone service whose daemon adapter is not yet enabled, Quick Panel calls the idempotent `POST /v1/desktop/clipboard/enable` and waits for readiness. The panel then calls `POST /v1/desktop/clipboard/apply` with a history ID and a plain-text flag. The response carries a write mark or a stable failure category. `POST /v1/desktop/clipboard/match` checks the mark immediately before the Desktop sends native paste input. On macOS and Windows, marks bind to the native clipboard generation. On Windows, clipboard change notifications do not open the clipboard themselves, and the observer skips a generation that already matches its verified baseline. Before native paste input, the match endpoint allows a short bounded wait for an external lock to clear and verifies the generation again. Neither operation records clipboard contents or paste targets.
 
 ### Explicit application without a native daemon adapter
 

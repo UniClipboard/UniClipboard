@@ -36,6 +36,11 @@ func (b *TrackedBoard) ReadForCapture() (clip.Snapshot, string, error) {
 	return readForCapture(b.board)
 }
 
+func (b *TrackedBoard) HasCopyID() bool {
+	native, ok := b.board.(copyIDBoard)
+	return ok && native.HasCopyID()
+}
+
 func (b *TrackedBoard) ClipboardGeneration() string {
 	if source, ok := b.board.(interface{ ClipboardGeneration() string }); ok {
 		return source.ClipboardGeneration()
@@ -59,19 +64,28 @@ func (b *TrackedBoard) ReadFileImage(copyID string) []byte {
 	return nil
 }
 func (b *TrackedBoard) Write(s clip.Snapshot) error {
-	if err := b.board.Write(s); err != nil {
-		return err
+	_, err := b.WriteWithCopyID(s, "")
+	return err
+}
+
+func (b *TrackedBoard) WriteWithCopyID(s clip.Snapshot, expected string) (string, error) {
+	copyID, err := writeBoard(b.board, s, expected)
+	if err != nil {
+		return copyID, err
 	}
 	b.mu.Lock()
 	b.serial++
-	b.generation = b.ClipboardGeneration()
+	b.generation = copyID
+	if b.generation == "" {
+		b.generation = b.ClipboardGeneration()
+	}
 	b.fingerprint = clipboardMark(s)
 	b.mark = ""
 	if b.fingerprint != "" {
 		b.mark = fmt.Sprintf("%d:%s", b.serial, b.fingerprint)
 	}
 	b.mu.Unlock()
-	return nil
+	return copyID, nil
 }
 func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string, plain bool, applyPlain func(context.Context, string, string) error) (string, error) {
 	b.mu.Lock()

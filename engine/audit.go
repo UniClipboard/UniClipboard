@@ -793,7 +793,7 @@ func (e *Engine) auditRecordTargetRoute(traceID, attemptID string, k targetKey, 
 		Status:     "sending",
 		UpdatedMs:  nowMs,
 	}
-	routeName := "p2p"
+	var routeName string
 	switch route {
 	case RouteRelay:
 		routeName = "relay"

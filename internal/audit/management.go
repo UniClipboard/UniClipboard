@@ -85,7 +85,7 @@ func (s *segmentedStore) clear(ctx context.Context, generation int64) (TraceDeta
 	if err != nil {
 		return TraceDetail{}, err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	for _, query := range []string{`DELETE FROM audit_traces`, `DELETE FROM audit_gaps`} {
 		if _, err := tx.ExecContext(ctx, query); err != nil {
 			return TraceDetail{}, err

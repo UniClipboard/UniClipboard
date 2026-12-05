@@ -141,7 +141,7 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 		RequestID: "req-norm-1",
 		LeaseID:   hNorm.LeaseID,
 	})
-	if err != nil || res1.HistoryID == "" {
+	if err != nil || res1.HistoryID == "" || res1.OperationID == "" {
 		t.Fatalf("CommitContent normal: res=%+v err=%v", res1, err)
 	}
 
@@ -156,22 +156,24 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 
 	// 3b. Intentional retry with a NEW RequestID on the same history appends a second attempt (relay_stored only).
 	sendMode.Store(1)
-	if _, err := e.SendHistory(ctx, SendHistoryRequest{
+	res2, err := e.SendHistory(ctx, SendHistoryRequest{
 		RequestID: "req-retry-2",
 		HistoryID: res1.HistoryID,
 		DeviceIDs: []DeviceID{"peer-alpha"},
-	}); err != nil {
-		t.Fatalf("SendHistory retry: %v", err)
+	})
+	if err != nil || res2.OperationID == "" {
+		t.Fatalf("SendHistory retry: res=%+v err=%v", res2, err)
 	}
 
 	// 3c. Third attempt with local_written only.
 	sendMode.Store(2)
-	if _, err := e.SendHistory(ctx, SendHistoryRequest{
+	res3, err := e.SendHistory(ctx, SendHistoryRequest{
 		RequestID: "req-retry-3",
 		HistoryID: res1.HistoryID,
 		DeviceIDs: []DeviceID{"peer-alpha"},
-	}); err != nil {
-		t.Fatalf("SendHistory local_written: %v", err)
+	})
+	if err != nil || res3.OperationID == "" {
+		t.Fatalf("SendHistory local_written: res=%+v err=%v", res3, err)
 	}
 
 	// 4. Delete history item and verify weak reference survives in audit log.
@@ -214,16 +216,24 @@ func TestAuditPhase1EndToEndAcceptance(t *testing.T) {
 	if len(det.Attempts) != 3 {
 		t.Fatalf("expected 3 attempts (1 initial + 2 retries, replay excluded), got %d", len(det.Attempts))
 	}
+	// Attempts from the same millisecond can appear in either order.
+	targetsByOperation := make(map[OperationID]AuditTarget, len(det.Attempts))
+	for _, attempt := range det.Attempts {
+		if len(attempt.Targets) != 1 {
+			t.Fatalf("expected one target for operation %q, got %d", attempt.OperationID, len(attempt.Targets))
+		}
+		targetsByOperation[OperationID(attempt.OperationID)] = attempt.Targets[0]
+	}
 	// Attempt 1: confirmed relay upload stayed visible even after P2P remote_received!
-	if tg := det.Attempts[0].Targets[0]; tg.ReceiptStage != "remote_received" || tg.P2POutcome != "remote_received" || tg.RelayOutcome != "relay_stored" {
+	if tg := targetsByOperation[res1.OperationID]; tg.ReceiptStage != "remote_received" || tg.P2POutcome != "remote_received" || tg.RelayOutcome != "relay_stored" {
 		t.Fatalf("attempt 0 target mismatch: %+v", tg)
 	}
 	// Attempt 2: relay_stored without remote receipt
-	if tg := det.Attempts[1].Targets[0]; tg.ReceiptStage != "relay_stored" || tg.RelayOutcome != "relay_stored" {
+	if tg := targetsByOperation[res2.OperationID]; tg.ReceiptStage != "relay_stored" || tg.RelayOutcome != "relay_stored" {
 		t.Fatalf("attempt 1 target mismatch: %+v", tg)
 	}
 	// Attempt 3: local_written
-	if tg := det.Attempts[2].Targets[0]; tg.ReceiptStage != "local_written" || tg.P2POutcome != "local_written" {
+	if tg := targetsByOperation[res3.OperationID]; tg.ReceiptStage != "local_written" || tg.P2POutcome != "local_written" {
 		t.Fatalf("attempt 2 target mismatch: %+v", tg)
 	}
 

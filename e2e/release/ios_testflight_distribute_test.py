@@ -113,10 +113,14 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
                 if path == "/v1/apps":
                     return self.respond(200, {"data": [{"id": "app-1", "attributes": {"bundleId": BUNDLE_ID}}]})
                 if path == "/v1/betaGroups":
-                    return self.respond(200, {"data": beta_groups})
+                    if query.get("filter[builds]") == ["ios-build"]:
+                        attached = [g for g in beta_groups if g["id"] in state["attached_groups"]]
+                        return self.respond(200, {"data": attached})
+                    if query.get("filter[app]") == ["app-1"]:
+                        return self.respond(200, {"data": beta_groups})
+                    return self.respond(400, {"errors": [{"status": "400", "detail": f"unexpected betaGroups filter: {query}"}]})
                 if path == "/v1/builds/ios-build/betaGroups":
-                    attached = [g for g in beta_groups if g["id"] in state["attached_groups"]]
-                    return self.respond(200, {"data": attached})
+                    return self.respond(403, {"errors": [{"status": "403", "detail": "GET /v1/builds/{id}/betaGroups is forbidden"}]})
                 if path == "/v1/builds/ios-build/buildBetaDetail":
                     return self.respond(
                         200,

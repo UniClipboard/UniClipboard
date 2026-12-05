@@ -11,20 +11,18 @@ name: Send the seeded image to the paired iOS Simulator
     optional: true
 - extendedWaitUntil:
     visible:
-      id: "history-card-.*"
+      id: "^history-card-[a-f0-9]+$"
     timeout: 30000
 - waitForAnimationToEnd:
     timeout: 3000
-- tapOn:
-    id: "history-card-.*"
-    index: 0
-    retryTapIfNoChange: true
+- longPressOn:
+    id: "^history-card-[a-f0-9]+$"
 - extendedWaitUntil:
     visible:
-      id: detail-quick-sendTo
+      id: history-action-sendTo
     timeout: 15000
 - tapOn:
-    id: detail-quick-sendTo
+    id: history-action-sendTo
 - extendedWaitUntil:
     visible: '.*, (Connected|已连接)$'
     timeout: 30000

@@ -2,7 +2,7 @@
 """Compare image send routes with two isolated iOS Simulators."""
 
 import argparse
-from contextlib import closing, contextmanager, suppress
+from contextlib import ExitStack, closing, contextmanager, suppress
 import csv
 from datetime import datetime
 import hashlib
@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import struct
 import subprocess
+import sys
 import time
 from urllib.request import urlopen
 import zlib
@@ -31,6 +32,10 @@ CASES = {
     "hybrid_paced": (True, 300, "0s"),
     "hybrid_commit_tail": (True, 300, "20.5s"),
 }
+
+
+class CleanupError(RuntimeError):
+    pass
 
 
 def command(args, *, env=None, timeout=90):
@@ -142,9 +147,16 @@ def screenshot(device, path):
 
 
 def terminate_shells(devices):
+    failed = False
     for device in devices:
-        with suppress(OSError, subprocess.TimeoutExpired):
-            subprocess.run(SIMCTL + ["terminate", device, APP_ID], capture_output=True, timeout=12)
+        try:
+            stopped = subprocess.run(SIMCTL + ["terminate", device, APP_ID],
+                                     capture_output=True, text=True, timeout=12)
+            failed |= stopped.returncode != 0 and "found nothing to terminate" not in stopped.stderr
+        except (OSError, subprocess.TimeoutExpired):
+            failed = True
+    if failed:
+        raise CleanupError("could not stop an owned simulator Shell")
 
 
 def run_case(name, args, lab, map_url, png, out):
@@ -170,8 +182,11 @@ def run_case(name, args, lab, map_url, png, out):
         inspect = [lab, "inspect", "--root", receiver, "--sha256", expected["fixture_sha256"]]
         if json.loads(command(inspect, timeout=10))["matched"] != 0:
             raise RuntimeError("receiver history already contains the fixture")
+        launched = []
         try:
+            launched.append(args.receiver)
             sim_launch(args.receiver, receiver, map_url, rate=rate, samples=samples_path)
+            launched.append(args.sender)
             sim_launch(args.sender, sender, map_url)
             wait_for(lambda: all(any(r["msg"] == "engine.started" for r in window_logs(p))
                                  for p in (sender, receiver)), "both simulator Engines", 45)
@@ -219,66 +234,88 @@ def run_case(name, args, lab, map_url, png, out):
             raise
         finally:
             try:
+                terminate_shells(launched)
+            except CleanupError:
+                row["cleanup_failed"] = True
+                raise
+            finally:
                 if "relay" not in row:
                     with suppress(OSError, ValueError):
                         row["relay"] = relay_metrics()
                 with suppress(OSError):
                     row["sender_records"] = window_logs(sender)
                 (out / "receipt.json").write_text(json.dumps(row, indent=2) + "\n")
-            finally:
-                terminate_shells((args.sender, args.receiver))
 
 
 def hashes(directory, files):
     return {str(p): hashlib.sha256((directory / p).read_bytes()).hexdigest() for p in files}
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app", required=True, type=Path)
-    parser.add_argument("--sender", required=True)
-    parser.add_argument("--receiver", required=True)
-    parser.add_argument("--output", required=True, type=Path)
-    parser.add_argument("--case", choices=CASES, action="append")
-    parser.add_argument("--maestro", default=shutil.which("maestro") or "maestro")
-    args = parser.parse_args()
-    args.sender, args.receiver = args.sender.upper(), args.receiver.upper()
-    if args.sender == args.receiver:
-        parser.error("sender and receiver must be different simulators")
-    if args.case and len(args.case) != len(set(args.case)):
-        parser.error("each case must be requested once per output directory")
+def inspect_lab(args):
     args.app = args.app.resolve(strict=True)
     with (args.app / "Info.plist").open("rb") as f:
         info = plistlib.load(f)
-    if info["CFBundleIdentifier"] != APP_ID or info["CFBundleSupportedPlatforms"] != ["iPhoneSimulator"]:
-        parser.error("use the Release iOS Simulator Shell artifact")
+    if info.get("CFBundleIdentifier") != APP_ID or info.get("CFBundleSupportedPlatforms") != ["iPhoneSimulator"]:
+        raise RuntimeError("use the Release iOS Simulator Shell artifact")
     known = json.loads(command(SIMCTL + ["list", "devices", "booted", "-j"]))
-    booted = {d["udid"].upper(): d["name"] for runtime, entries in known["devices"].items()
-              if ".iOS-" in runtime for d in entries if d["state"] == "Booted"}
-    devices = (args.sender.upper(), args.receiver.upper())
-    if any(d not in booted for d in devices):
-        parser.error("use two booted disposable iOS Simulators")
+    booted = {
+        d["udid"].upper(): {
+            "name": d["name"], "uuid": d["udid"].upper(),
+            "runtime": "iOS " + runtime.split(".iOS-", 1)[1].replace("-", "."),
+        }
+        for runtime, entries in known["devices"].items() if ".iOS-" in runtime
+        for d in entries if d["state"] == "Booted" and d.get("isAvailable", True)
+    }
+    if args.sender not in booted or args.receiver not in booted:
+        raise RuntimeError("use two booted disposable iOS Simulators")
+    app_files = (info["CFBundleExecutable"], "main.jsbundle", "Frameworks/UnicCore.framework/UnicCore")
+    return {
+        "devices": {role: booted[getattr(args, role)] for role in ("sender", "receiver")},
+        "xcode_version": command(["xcodebuild", "-version"]).strip(),
+        "app_version": info["CFBundleShortVersionString"],
+        "app": hashes(args.app, app_files),
+    }
+
+
+@contextmanager
+def claim_simulators(devices):
+    import fcntl
+
+    locks = Path.home() / "Library" / "Caches" / "unic-ios-latency"
+    locks.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with ExitStack() as stack:
+        for device in sorted(devices):
+            handle = stack.enter_context((locks / device).open("a"))
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as error:
+                raise RuntimeError("an iOS latency run already owns one of the selected simulators") from error
+        yield
+
+
+def run_matrix(args, manifest):
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=False, mode=0o700)
     png = out / "fixture.png"
-    source = command(["git", "rev-parse", "HEAD"]).strip()
-    app_files = (info["CFBundleExecutable"], "main.jsbundle", "Frameworks/UnicCore.framework/UnicCore")
-    manifest = {"source_head": source, "tracked_go_diff_sha256": hashlib.sha256(
-                    subprocess.check_output(["git", "diff", "--binary", "--", "*.go"], cwd=ROOT)).hexdigest(),
-                "devices": {role: {"name": booted[d], "uuid": d}
-                            for role, d in zip(("sender", "receiver"), devices)},
-                "xcode_version": command(["xcodebuild", "-version"]).strip(),
-                "app_version": info["CFBundleShortVersionString"],
-                "app": hashes(args.app, app_files),
-                "fixture": make_png(png), "cases": {}}
+    manifest.update(fixture=make_png(png), cases={})
+    manifest["source_head"] = args.source_head or command(["git", "rev-parse", "HEAD"]).strip()
+    if not args.source_head:
+        manifest["tracked_go_diff_sha256"] = hashlib.sha256(subprocess.check_output(
+            ["git", "diff", "--binary", "--", "*.go"], cwd=ROOT)).hexdigest()
+    manifest_path = out / "manifest.json"
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     lab, derp_bin = out / "lab", out / "derp"
     for exe, package in ((lab, "./e2e/ios-sync-latency/lab"), (derp_bin, "./e2e/mobile-to-desktop/derp")):
-        command(["go", "build", "-o", exe, package], env=dict(os.environ, GOWORK="off", TMPDIR="/private/tmp"), timeout=120)
-    for device in devices:
+        command(["go", "build", "-mod=readonly", "-buildvcs=false", "-o", exe, package],
+                env=dict(os.environ, GOFLAGS="", CGO_ENABLED="0", GOWORK="off", TMPDIR="/private/tmp"),
+                timeout=120)
+    for device in (args.sender, args.receiver):
         command(SIMCTL + ["install", device, args.app], timeout=90)
         installed = Path(command(SIMCTL + ["get_app_container", device, APP_ID, "app"]).strip())
-        if hashes(installed, app_files) != manifest["app"]:
-            raise RuntimeError(f"installed Shell differs on {booted[device]}")
+        if hashes(installed, manifest["app"]) != manifest["app"]:
+            raise RuntimeError("installed Shell differs from the inspected artifact")
+    manifest["installed_app_verified"] = True
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     derp_ready = out / "derp-ready.json"
     with launch([derp_bin, "--ready", derp_ready], out / "derp.log") as proc:
         map_url = read_ready(proc, derp_ready)["map_url"]
@@ -295,8 +332,11 @@ def main():
             except (OSError, ValueError, RuntimeError, sqlite3.Error, subprocess.SubprocessError) as error:
                 manifest["cases"][name] = {"passed": False, "error": type(error).__name__, "detail": str(error)}
                 print(f"{name}: {error}", flush=True)
+                if isinstance(error, CleanupError):
+                    manifest["cleanup_failed"] = True
+                    raise
             finally:
-                (out / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
+                manifest_path.write_text(json.dumps(manifest, indent=2) + "\n")
     with (out / "cases.csv").open("w", newline="") as f:
         writer = csv.writer(f)
         writer.writerow(["case", "route", "receiver_commit_ms", "remote_receipt_ms"])
@@ -310,6 +350,50 @@ def main():
     (out / "SHA256SUMS").write_text("".join(f"{digest}  {name}\n" for name, digest in hashes(out, files).items()))
     if any(not row["passed"] for row in manifest["cases"].values()):
         raise SystemExit(1)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--list-cases", action="store_true")
+    mode.add_argument("--doctor", action="store_true")
+    parser.add_argument("--app", type=Path)
+    parser.add_argument("--sender")
+    parser.add_argument("--receiver")
+    parser.add_argument("--output", type=Path)
+    parser.add_argument("--source-head", help="source revision supplied by the real E2E controller")
+    parser.add_argument("--case", choices=CASES, action="append")
+    parser.add_argument("--maestro", default=shutil.which("maestro") or "maestro")
+    args = parser.parse_args()
+    if args.list_cases:
+        print(json.dumps(list(CASES)))
+        return
+    if not (args.app and args.sender and args.receiver and (args.doctor or args.output)):
+        parser.error("--app, --sender and --receiver are required, and runs require --output")
+    args.sender, args.receiver = args.sender.upper(), args.receiver.upper()
+    if args.sender == args.receiver:
+        parser.error("sender and receiver must be different simulators")
+    if args.case and len(args.case) != len(set(args.case)):
+        parser.error("each case must be requested once per output directory")
+    if sys.platform != "darwin" or sys.version_info < (3, 11):
+        parser.error("the iOS simulator suite requires macOS and Python 3.11 or newer")
+    try:
+        manifest = inspect_lab(args)
+        if args.doctor:
+            command(["codesign", "--verify", "--deep", "--strict", args.app])
+            manifest["tools"] = {
+                "python": sys.version.split()[0],
+                "go": command(["go", "version"]).strip(),
+                "maestro": command([args.maestro, "--version"]).strip(),
+            }
+            print(json.dumps(manifest))
+            return
+        with claim_simulators((args.sender, args.receiver)):
+            run_matrix(args, manifest)
+    except (KeyError, OSError, RuntimeError, ValueError, subprocess.SubprocessError) as error:
+        parser.exit(1, f"{error}\n")
+    except KeyboardInterrupt:
+        parser.exit(130, "iOS simulator run interrupted\n")
 
 
 if __name__ == "__main__":

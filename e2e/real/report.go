@@ -91,6 +91,7 @@ type targetOutcome struct {
 	Error                    string              `json:"error,omitempty"`
 }
 type manifest struct {
+	IOSLatency             *iosLatencyEvidence     `json:"ios_sync_latency,omitempty"`
 	DirectoryChecks        []directoryCheck        `json:"directory_checks,omitempty"`
 	WakeChecks             []wakeCheck             `json:"wake_checks,omitempty"`
 	BindingPolicyChecks    []bindingPolicyCheck    `json:"binding_policy_checks,omitempty"`
@@ -259,14 +260,17 @@ func (c *controller) report() error {
 	if err := os.WriteFile(filepath.Join(c.public, "report.md"), []byte(text.String()), 0600); err != nil {
 		return err
 	}
-	files := []string{"manifest.json", "report.md", "results.jsonl", "outcomes.jsonl"}
+	return writeChecksums(c.public, []string{"manifest.json", "report.md", "results.jsonl", "outcomes.jsonl"})
+}
+
+func writeChecksums(public string, files []string) error {
 	var sums strings.Builder
 	for _, name := range files {
-		sha, _, err := fileSHA(filepath.Join(c.public, name))
+		sha, _, err := fileSHA(filepath.Join(public, name))
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(&sums, "%s  %s\n", sha, name)
 	}
-	return os.WriteFile(filepath.Join(c.public, "SHA256SUMS"), []byte(sums.String()), 0600)
+	return os.WriteFile(filepath.Join(public, "SHA256SUMS"), []byte(sums.String()), 0o600)
 }

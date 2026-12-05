@@ -1,10 +1,15 @@
 # iOS image send latency
 
-Run the iOS Shell on two dedicated simulators. Maestro sends a synthetic PNG
-from the sender's History screen. The receiver runs its own native Engine and
-writes to a separate profile. The test verifies the sender's authenticated
-`remote_received` audit record and reads the receiver's stored PNG to verify its
-size, SHA-256, and single history entry.
+Run the iOS Shell on two dedicated simulators. Maestro long-presses a synthetic
+PNG in the sender's History and taps Send To. The receiver runs its own native
+Engine and writes to a separate profile. The test verifies the sender's
+authenticated `remote_received` audit record and reads the receiver's stored
+PNG to verify its size, SHA-256, and single history entry.
+
+The [real E2E harness](../real/README.md#ios-simulator-image-send) provides
+lab inventory, preflight, source snapshot, and receipt management for this
+suite. Use the steps below to prepare its App and simulator inputs or run the
+driver directly while investigating an individual case.
 
 ## Run the simulator comparison
 

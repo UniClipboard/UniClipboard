@@ -81,30 +81,35 @@ func readPlatformSnapshot() Snapshot {
 	return snap
 }
 
+func parseLinuxProcStatCPU(statBytes []byte) (float64, bool) {
+	idx := bytes.LastIndexByte(statBytes, ')')
+	if idx < 0 || idx+2 >= len(statBytes) {
+		return 0, false
+	}
+	fields := strings.Fields(string(statBytes[idx+2:]))
+	if len(fields) <= 12 {
+		return 0, false
+	}
+	utime, uerr := strconv.ParseUint(fields[11], 10, 64)
+	stime, serr := strconv.ParseUint(fields[12], 10, 64)
+	if uerr != nil || serr != nil {
+		return 0, false
+	}
+	return float64(utime+stime) / 100.0, true
+}
+
 func readPlatformPIDSnapshot(pid int) Snapshot {
 	snap := Snapshot{
 		Monotonic:   time.Now(),
 		BootElapsed: linuxBootElapsed(),
+		CPUStatus:   StatusError,
 	}
 	base := fmt.Sprintf("/proc/%d/", pid)
-	if statBytes, err := readProcBounded(base + "stat"); err != nil {
-		snap.CPUStatus = StatusError
-	} else if idx := bytes.LastIndexByte(statBytes, ')'); idx >= 0 && idx+2 < len(statBytes) {
-		fields := strings.Fields(string(statBytes[idx+2:]))
-		if len(fields) > 12 {
-			utime, uerr := strconv.ParseUint(fields[11], 10, 64)
-			stime, serr := strconv.ParseUint(fields[12], 10, 64)
-			if uerr == nil && serr == nil {
-				snap.CPUTime = float64(utime+stime) / 100.0
-				snap.CPUStatus = StatusOK
-			} else {
-				snap.CPUStatus = StatusError
-			}
-		} else {
-			snap.CPUStatus = StatusError
+	if statBytes, err := readProcBounded(base + "stat"); err == nil {
+		if cpuSec, ok := parseLinuxProcStatCPU(statBytes); ok {
+			snap.CPUTime = cpuSec
+			snap.CPUStatus = StatusOK
 		}
-	} else {
-		snap.CPUStatus = StatusError
 	}
 	readLinuxProcCommon(base, &snap)
 	return snap

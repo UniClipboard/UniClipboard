@@ -103,6 +103,17 @@ Zero-knowledge end-to-end encrypted temporary HTTP relay settings (completely se
 | `access_key` | `$UNIC_RELAY_ACCESS_KEY`, empty by default | Write-only manual scoped Cloud API key (`uc_ak_...`, with `relay` scope) or self-hosted `X-Unic-Relay-Key`; never stores Cloud-managed `uc_dc_...` device credentials (which stay in `cloud-session.json`), hidden in official UI when `url` is empty, incompatible with legacy unscoped keys, and never echoed or logged |
 | `max_bytes` | `"25MB"` | Maximum payload size per relay transfer; cannot exceed `limits.max_total_bytes` (max 4 GiB) |
 
+## `[external_api]`
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `false` | Enable the external clipboard API for a persistent service |
+| `listen` | `"127.0.0.1:17420"` | Loopback address and port. Use `127.0.0.1`, `localhost`, or `[::1]` |
+| `allow_read` | `true` | Allow clipboard reads and event subscriptions |
+| `allow_write` | `true` | Allow clipboard writes and sync submissions |
+
+Saving the configuration applies these settings to the running service. Temporary CLI services always skip the listener. See [External clipboard API](../cli/headless-deployment#external-clipboard-api).
+
 ## `[history]`
 
 | Key | Default | Description |

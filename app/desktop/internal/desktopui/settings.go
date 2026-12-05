@@ -28,6 +28,7 @@ var settingsSections = []settingsSectionSpec{
 		items: []desktopkit.SidebarNavItem{
 			{ID: "cloud", Label: "云服务", Icon: desktopkit.IconGlobe},
 			{ID: "sync", Label: "同步", Icon: desktopkit.IconRetry},
+			{ID: "external-api", Label: "外部接口", Icon: desktopkit.IconCode},
 			{ID: "storage", Label: "存储与备份", Icon: desktopkit.IconFolder},
 		},
 	},
@@ -253,6 +254,10 @@ func (d *viewState) settingsContent(c *ui.Context, k desktopkit.Kit) {
 			k.SettingsRow(c, desktopkit.SettingsRowProps{Label: d.tr("登录账号"), Description: d.tr("登录后可使用官方中转等云功能。")}, nil, func() {
 				k.Text(c, d.tr("未登录"), desktopkit.TextProps{Tone: desktopkit.ToneSecondary})
 			})
+		})
+	case "external-api":
+		k.SettingsGroup(c.Key("external-api"), desktopkit.SettingsGroupProps{}, func() {
+			d.switchRow(c, k, "external-api-enabled", d.tr("启用外部接口"), d.tr("允许本机程序通过 HTTP 访问剪贴板。请求需要访问令牌。"))
 		})
 	case "sync":
 		group("sync", d.tr("同步行为"), func() {

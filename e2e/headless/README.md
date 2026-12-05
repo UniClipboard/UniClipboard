@@ -54,3 +54,22 @@ Update role handoff through a process fixture. It also checks numbered selection
 localized notes, tamper rejection, and verified transfer across daemon exit.
 The receipt binds source and binary hashes. Native window behavior and
 installation require separate acceptance.
+
+## External HTTP and SSE acceptance
+
+Run the feature-specific production test with:
+
+```sh
+TMPDIR=/private/tmp UNIC_HEADLESS_E2E=1 \
+UNIC_HEADLESS_ARTIFACTS=/private/tmp/unic-external-api \
+go test -race ./e2e/headless -run '^TestProductionExternalAPI$' -count=1 -v
+```
+
+The test builds the production CLI and daemon. It uses isolated profiles,
+loopback sockets, two paired daemons, and the production adapter IPC with a
+synthetic directory clipboard. It covers runtime configuration and lifecycle,
+request security, clipboard representations, file streaming, retry semantics,
+and SSE delivery and replay. The `external-api/manifest.json` and `SHA256SUMS`
+files identify the source and binaries and record the completed checks. The
+process logs and profiles are temporary. Native clipboard and settings-window
+acceptance require a separate interactive session.

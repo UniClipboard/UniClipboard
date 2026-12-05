@@ -103,6 +103,17 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `access_key` | `$UNIC_RELAY_ACCESS_KEY`，默认为空 | 只写字段，用于手工创建的带 `relay` 权限 Cloud API Key（`uc_ak_...`）或自部署实例接入密钥（`X-Unic-Relay-Key`）；绝不存放官方托管设备凭证（`uc_dc_...` 保存在 `cloud-session.json`），官方模式下在桌面端与移动端界面隐藏，不兼容无作用域旧版密钥，且不回显、不入日志与设置备份 |
 | `max_bytes` | `"25MB"` | 单次中转载荷上限，不得超过 `limits.max_total_bytes`（最大 4 GiB） |
 
+## `[external_api]`
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 为常驻服务启用外部剪贴板接口 |
+| `listen` | `"127.0.0.1:17420"` | 回环地址和端口。使用 `127.0.0.1`、`localhost` 或 `[::1]` |
+| `allow_read` | `true` | 允许读取剪贴板及订阅事件 |
+| `allow_write` | `true` | 允许写入剪贴板及提交同步 |
+
+保存后，正在运行的服务立即应用此配置。CLI 临时服务始终跳过监听。参见[外部剪贴板接口](../cli/headless-deployment#外部剪贴板接口)。
+
 ## `[history]`
 
 | 键 | 默认值 | 说明 |

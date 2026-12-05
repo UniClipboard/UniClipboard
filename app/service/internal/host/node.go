@@ -14,8 +14,10 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
@@ -83,6 +85,11 @@ type Node struct {
 	customNet     bool
 	wake          wakeState
 	serviceInfo   func() servicelifecycle.Instance
+
+	externalMu      sync.Mutex
+	externalClosed  bool
+	externalRuntime *externalRuntime
+	external        atomic.Pointer[extapi.Handler]
 
 	dataDir          string
 	luaDir           string
@@ -331,7 +338,9 @@ func (n *Node) Start(ctx context.Context) error {
 	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
+	n.externalMu.Lock()
 	n.runCtx = runCtx
+	n.externalMu.Unlock()
 	n.diagnostics.StartProduct("cli")
 	if n.luaDir != "" {
 		if err := luascripts.Prune(n.luaDir, n.runningPlugins); err != nil {
@@ -361,6 +370,7 @@ func (n *Node) Start(ctx context.Context) error {
 
 // Close stops everything and releases the state directory.
 func (n *Node) Close(ctx context.Context) error {
+	n.closeExternal()
 	n.peer.ExpectStop()
 	n.wake.stop()
 	if n.cancel != nil {
@@ -920,6 +930,7 @@ var _ api.Backend = (*Node)(nil)
 var _ = strings.TrimSpace
 
 func (n *Node) applyConfiguration() error {
+	externalErr := n.ConfigureExternal(n.cfg.Current().ExternalAPI)
 	n.diagnostics.Apply(n.cfg.Current().Observability())
 	n.diagnostics.Logger().Info("config.reloaded")
 	if n.cloudRelay != nil {
@@ -929,7 +940,7 @@ func (n *Node) applyConfiguration() error {
 	if n.cloudRelay != nil {
 		n.cloudRelay.notify()
 	}
-	return err
+	return errors.Join(externalErr, err)
 }
 
 func (n *Node) decorateConfigState(st config.State) config.State {

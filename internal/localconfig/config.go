@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -86,6 +87,27 @@ type Config struct {
 	Plugins       Plugins                 `toml:"plugins" json:"plugins"`
 	History       History                 `toml:"history" json:"history"`
 	FileCache     FileCache               `toml:"file_cache" json:"file_cache"`
+	ExternalAPI   ExternalAPI             `toml:"external_api" json:"external_api"`
+}
+
+// ExternalAPI configures the optional loopback clipboard listener.
+type ExternalAPI struct {
+	Enabled    bool   `toml:"enabled" json:"enabled"`
+	Listen     string `toml:"listen" json:"listen"`
+	AllowRead  bool   `toml:"allow_read" json:"allow_read"`
+	AllowWrite bool   `toml:"allow_write" json:"allow_write"`
+}
+
+func (a ExternalAPI) validate() error {
+	host, port, err := net.SplitHostPort(a.Listen)
+	if err != nil || a.Listen != net.JoinHostPort(host, port) || (host != "127.0.0.1" && host != "::1" && host != "localhost") {
+		return errors.New("external_api.listen: use 127.0.0.1, localhost, or [::1] with a port")
+	}
+	number, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || number == 0 || strconv.FormatUint(number, 10) != port {
+		return errors.New("external_api.listen: use a decimal port from 1 to 65535")
+	}
+	return nil
 }
 
 // Desktop configures the graphical launcher. The service only stores these values.
@@ -529,6 +551,9 @@ func Default() Config {
 		},
 		FileCache: FileCache{MaxBytes: 500 << 20},
 		Plugins:   Plugins{MirrorURL: OfficialPluginMirrorURL},
+		ExternalAPI: ExternalAPI{
+			Listen: "127.0.0.1:17420", AllowRead: true, AllowWrite: true,
+		},
 	}
 }
 
@@ -611,6 +636,9 @@ func (c Config) backendPolicies() map[engine.PluginID]engine.BackendSyncPolicy {
 // uses, so the file and the SDK cannot disagree. Messages never include the
 // offending values of fields that could carry secrets.
 func (c Config) Validate() error {
+	if err := c.ExternalAPI.validate(); err != nil {
+		return err
+	}
 	switch c.Desktop.ColorMode {
 	case "system", "light", "dark":
 	default:
@@ -854,6 +882,13 @@ const Template = `# unic configuration. Saving this file applies it at once.
 
 # Where received files are placed (absolute path). Needs a restart of unicd.
 # inbox = "/Users/me/unic-inbox"
+
+# Opt in to the loopback HTTP API for local clipboard integrations.
+# [external_api]
+# enabled = false
+# listen = "127.0.0.1:17420"
+# allow_read = true
+# allow_write = true
 
 [limits]
 # Sizes are bytes, or strings like "512MB". Applies to transfers that start

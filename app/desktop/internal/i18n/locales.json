@@ -41,6 +41,60 @@
     "pt-BR": "Geral",
     "ru": "Общие"
   },
+  "外部接口": {
+    "en": "External API",
+    "ja": "外部 API",
+    "pt-BR": "API externa",
+    "ru": "Внешний API"
+  },
+  "启用外部接口": {
+    "en": "Enable external API",
+    "ja": "外部 API を有効にする",
+    "pt-BR": "Ativar API externa",
+    "ru": "Включить внешний API"
+  },
+  "允许本机程序通过 HTTP 访问剪贴板。请求需要访问令牌。": {
+    "en": "Let local apps access the clipboard over HTTP. Requests require an access token.",
+    "ja": "このデバイスのアプリに HTTP 経由のクリップボードアクセスを許可します。リクエストにはアクセストークンが必要です。",
+    "pt-BR": "Permite que apps locais acessem a área de transferência por HTTP. As solicitações exigem um token de acesso.",
+    "ru": "Разрешает локальным приложениям доступ к буферу обмена по HTTP. Для запросов нужен токен доступа."
+  },
+  "允许读取剪贴板": {
+    "en": "Allow clipboard reads",
+    "ja": "クリップボードの読み取りを許可",
+    "pt-BR": "Permitir leitura da área de transferência",
+    "ru": "Разрешить чтение буфера обмена"
+  },
+  "读取内容和订阅剪贴板变更。": {
+    "en": "Read content and subscribe to clipboard changes.",
+    "ja": "内容を読み取り、クリップボードの変更を受け取ります。",
+    "pt-BR": "Ler o conteúdo e receber notificações de alteração na área de transferência.",
+    "ru": "Чтение содержимого и подписка на изменения буфера обмена."
+  },
+  "允许写入剪贴板": {
+    "en": "Allow clipboard writes",
+    "ja": "クリップボードへの書き込みを許可",
+    "pt-BR": "Permitir gravação na área de transferência",
+    "ru": "Разрешить запись в буфер обмена"
+  },
+  "写入剪贴板或提交同步。": {
+    "en": "Write to the clipboard or submit content for sync.",
+    "ja": "クリップボードに書き込むか、同期する内容を送信します。",
+    "pt-BR": "Gravar na área de transferência ou enviar conteúdo para sincronização.",
+    "ru": "Запись в буфер обмена или отправка содержимого на синхронизацию."
+  },
+  "接口地址": {
+    "en": "API address",
+    "ja": "API アドレス",
+    "pt-BR": "Endereço da API",
+    "ru": "Адрес API"
+  },
+  "在终端运行 %s 查看访问令牌。": {
+    "en": "Run %s in a terminal to view the access token.",
+    "ja": "アクセストークンを表示するには、ターミナルで %s を実行します。",
+    "pt-BR": "Execute %s em um terminal para ver o token de acesso.",
+    "ru": "Чтобы посмотреть токен доступа, выполните %s в терминале."
+  },
   "外观": {
     "en": "Appearance",
     "ja": "外観",

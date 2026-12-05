@@ -91,6 +91,19 @@ enabled = false
 
 - Exporting local logs does not require the service to be running: `unic dev logs export --output ./unic-logs.tar.gz`. See [Diagnostics](../reference/diagnostics).
 
+## External clipboard API
+
+A persistent `unicd` can serve HTTP requests and SSE clipboard notifications on a loopback address. The listener defaults to off. In Desktop, open **Settings → Sync & Data → External API**. On a headless host with an initialized profile, run these commands.
+
+```sh
+unic daemon start
+unic config set external_api.enabled true
+api_token=$(unic api token show)
+curl -H "Authorization: Bearer $api_token" http://127.0.0.1:17420/ext/v1/health
+```
+
+Use `GET /ext/v1/clipboard?source=received` to read the latest remote receipt on a headless host. Use `PUT /ext/v1/clipboard?mode=sync` to submit content to the sync and history pipeline. Use `GET /ext/v1/events` to subscribe to change notifications. Every request requires the bearer token. Configure read and write permissions independently in [Configuration Reference](../reference/configuration#external_api).
+
 ## Known Limitations
 
 - Whether the service continues running after logging out depends on your service manager.

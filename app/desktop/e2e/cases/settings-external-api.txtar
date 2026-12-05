@@ -1,0 +1,8 @@
+# Case: External API settings through the production service
+# Mode: view
+# Purpose: Verify the independent settings page, opt-in listener and read and write permission controls.
+# Steps: Start a private production service; select External API; enable the listener; change read permission while checking interaction stability; reopen settings; disable the listener.
+# Expected: The listener starts closed, applies the switch immediately, retains permissions across reopening, and closes when switched off. The write switch remains stable during a read permission edit.
+# Forbidden: Native window, browser, personal profile, system clipboard access, network sync, or telemetry upload.
+
+acceptance desktopui settings-external-api

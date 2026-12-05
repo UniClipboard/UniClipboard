@@ -28,6 +28,8 @@ func runCLI(ctx context.Context, c *api.Client, l leaf, args []string) error {
 	short := ctx
 
 	switch l.Name {
+	case "api token show", "api token rotate":
+		return runExternalAPI(ctx, l.Name, args)
 	case "send":
 		return runSubmit(short, c, args)
 	case "dev submission":

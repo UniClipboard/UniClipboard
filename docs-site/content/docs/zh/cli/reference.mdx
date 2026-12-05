@@ -147,6 +147,17 @@ unic config path
 
 键与默认值见[配置参考](../reference/configuration)。
 
+## api
+
+```sh
+unic api token show
+unic api token rotate
+```
+
+使用当前配置目录。`show` 输出访问令牌，首次使用时生成令牌。`rotate` 生成新令牌，并断开使用旧令牌授权的事件流。两个命令都可以在 `unicd` 停止时运行。
+
+配置步骤和请求示例见[外部剪贴板接口](headless-deployment#外部剪贴板接口)。
+
 ## cloud
 
 ```sh
@@ -249,4 +260,4 @@ unic migrate --initialize-empty [--target DIR] [--json]
 unic --version --json
 ```
 
-不启动服务、无需初始化。`unic daemon` 不存在：后台服务是独立程序 `unicd`。
+初始化配置目录前即可运行此命令。使用 `unic daemon start` 启动后台 `unicd` 进程。

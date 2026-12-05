@@ -74,15 +74,24 @@ See the [live binding execution receipt](../exec/desktop-live-data.md) for suppo
 
 ## Action Cue
 
-Helper uses the notification event stream to reconcile the current Cue slot with
-the local service. The on-demand Cue role shows a non-activating window and
-limits pointer input to the visible pill. Helper registers its Cue shortcut only
-for the confirmed visible slot. It releases the shortcut when that slot clears,
-hides, expires, or is replaced. A pointer action can complete after the service
-consumes its slot and broadcasts the clear event. Settings > Shortcuts exposes
-`desktop.cue.*` (including `allow_local_copy`, defaulting to false) and the six
-host-owned Quick Open toggles (`desktop.quick_open.*`), while Settings > Plugins
-excludes host Quick Open from the built-in plugin list.
+Helper uses the notification event stream (`cue.updated`, `cue.cleared`, and
+`operations`) to reconcile the current Cue slot and active inbound receive
+transfers with the local service. The on-demand Cue role shows a non-activating
+44 DIP Floating Pill window and limits pointer input to the visible pill. For
+inbound file/directory transfers or payloads at or above 256 KiB, Cue displays
+live receive progress (source device, content category, determinate/indeterminate
+bar, and byte progress, without exposing filenames or clipboard text) with a
+discard button (`POST /v1/operations/{id}/discard`). On completion, if a
+follow-up Action Cue slot arrives, the same pill briefly shows completion and
+morphs in place (width + cross-fade) into the Action Cue; otherwise it holds the
+completed status briefly and dismisses. Helper registers its Cue shortcut only
+for a confirmed visible Action Cue slot (never during receive progress) and
+releases the shortcut when that slot clears, hides, expires, or is replaced. A
+pointer action can complete after the service consumes its slot and broadcasts
+the clear event. Settings > Shortcuts exposes `desktop.cue.*` (including
+`allow_local_copy`, defaulting to false) and the six host-owned Quick Open
+toggles (`desktop.quick_open.*`), while Settings > Plugins excludes host Quick
+Open from the built-in plugin list.
 
 The single Desktop executable runs Helper as `--role helper`. Helper and the
 previous `tray` role share the profile's kernel lock. On upgrade the new build

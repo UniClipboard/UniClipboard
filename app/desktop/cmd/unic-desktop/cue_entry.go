@@ -17,6 +17,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 	paths "github.com/uniclipboard/unic/internal/localpaths"
@@ -138,9 +139,9 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 
 	c := api.NewClient(socket)
 	fetchCtx, cancelFetch := context.WithTimeout(ctx, 2*time.Second)
-	st, err := c.Cue(fetchCtx)
+	initial := fetchInitialCueState(fetchCtx, c)
 	cancelFetch()
-	if err != nil || st.Slot == nil {
+	if initial.Slot == nil && initial.Receive == nil {
 		return nil
 	}
 
@@ -210,7 +211,7 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			_ = desktopprocess.Call(nctx, dir, desktopprocess.Helper, command, cueIdentity{CueID: id}, nil)
 		})
 	}
-	return cue.RunWindow(ctx, c, settings.Current().Desktop, *st.Slot, signals, func(id string) {
+	return cue.RunWindow(ctx, c, settings.Current().Desktop, initial, signals, func(id string) {
 		old := visible.Swap(id).(string)
 		if old != "" {
 			notify("cue-hidden", old)
@@ -219,4 +220,46 @@ func runCueRoleWithPaths(dir, socket string, settings *config.Manager) error {
 			notify("cue-visible", id)
 		}
 	})
+}
+
+func fetchInitialCueState(ctx context.Context, c *api.Client) cue.InitialState {
+	var initial cue.InitialState
+	if st, err := c.Cue(ctx); err == nil && st.Slot != nil {
+		initial.Slot = st.Slot
+	}
+	ops, err := c.Operations(ctx, api.OperationsFilter{Active: true})
+	if err != nil {
+		return initial
+	}
+	for _, op := range ops {
+		if op.Kind != engine.OperationReceive || !cue.ShouldShowReceiveCue(op.Receive) {
+			continue
+		}
+		peerName := resolvePeerDisplayName(ctx, c, op.Receive.PeerID)
+		if rs, ok := cue.ReceiveSnapshotFromOperation(op, peerName); ok {
+			initial.Receive = &rs
+			break
+		}
+	}
+	return initial
+}
+
+func resolvePeerDisplayName(ctx context.Context, c *api.Client, id engine.DeviceID) string {
+	status, err := c.Status(ctx)
+	if err != nil {
+		return ""
+	}
+	for _, p := range status.Peers {
+		if engine.DeviceID(p.ID) != id {
+			continue
+		}
+		if p.Name != "" {
+			return p.Name
+		}
+		if p.UserName != "" {
+			return p.UserName
+		}
+		return p.ReportedName
+	}
+	return ""
 }

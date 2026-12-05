@@ -24,6 +24,8 @@ flowchart LR
 - **Send & Receipt**. Sending starts after the local commit succeeds. A usable P2P session carries the encrypted send first. When Hybrid Relay is enabled, eligible sends can use it if P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
 - **Receive**: The peer checks payload size, type policy, and available storage before accepting and applying it to the OS clipboard. To prevent sync loops, received items are never automatically re-forwarded.
 
+On macOS and iOS, UniClipboard writes received or restored history content to the system clipboard for pasting on the current device. The iOS keyboard extension follows the same rule. Apple Universal Clipboard excludes these writes. Ordinary copies in other apps can still use Handoff.
+
 ## Cross-Platform Real-Device Demos
 
 Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Linux (Wayland) VM**, **macOS**, **iOS**, and **Android**:

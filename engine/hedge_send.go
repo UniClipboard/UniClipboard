@@ -13,9 +13,8 @@ import (
 )
 
 const (
-	hedgeLead           = 350 * time.Millisecond
 	hedgeSilence        = 450 * time.Millisecond
-	hedgeReserve        = 3 * time.Second
+	hedgeP2PReserve     = time.Second
 	hedgeDeadline       = 12 * time.Second
 	maxOnlineRelaySends = 4
 	maxHedgeQueries     = 6
@@ -33,8 +32,12 @@ type hedgeFrame struct {
 }
 
 type hedgeSend struct {
-	view  string
-	inbox chan hedgeFrame
+	view         string
+	inbox        chan hedgeFrame
+	progressConn string
+	progressSize int64
+	consumed     int64     // guarded by hedgeMu
+	progressAt   time.Time // guarded by hedgeMu
 }
 
 func (b *peerProcBackend) hedgeAuthorized(s session) bool {
@@ -76,11 +79,21 @@ func (b *peerProcBackend) handleHedgeControl(peer, conn string, msg wire.HedgeCo
 	b.hedgeMu.Lock()
 	defer b.hedgeMu.Unlock()
 	d := b.hedgeSends[id]
-	if d != nil && (msg.State == "progress" || d.view == msg.View) {
-		select {
-		case d.inbox <- hedgeFrame{conn, msg}:
-		default:
+	if d == nil {
+		return
+	}
+	if msg.State == "progress" {
+		if conn != d.progressConn || msg.Consumed <= d.consumed || msg.Consumed > d.progressSize {
+			return
 		}
+		d.consumed = msg.Consumed
+		d.progressAt = time.Now()
+	} else if d.view != msg.View {
+		return
+	}
+	select {
+	case d.inbox <- hedgeFrame{conn, msg}:
+	default:
 	}
 }
 
@@ -110,26 +123,26 @@ type hedgeP2PResult struct {
 }
 
 func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispatcher, h backendHost, initial session,
-	v backendView, clip rpc.Clip, k targetKey, queued time.Time) (DiagnosticResult, Code, bool) {
+	v backendView, clip rpc.Clip, k targetKey, queued time.Time, sendLog *peerSendLog) (DiagnosticResult, Code, bool) {
 	e := b.e
 	bridge, ok := b.pb.(hedgeBridge)
 	m := b.wireClipOf(v)
 	if !ok || !m.HedgeEligible() || !b.hedgeAuthorized(initial) {
 		return "", "", false
 	}
-	rv := v
-	rv.devices = []DeviceID{DeviceID(initial.peerID)}
-	rv.filtered = nil
-	plans, _ := b.planRelayFallbacks(rv, nil)
-	if len(plans) != 1 || plans[0].view.set.hash != v.set.hash || !e.startOnlineRelaySend(v.set.c) {
+	plan, eligible := b.relayPlanForPeer(v, initial.peerID)
+	if !eligible || plan.view.set.hash != v.set.hash || !e.startOnlineRelaySend(v.set.c) {
 		return "", "", false
 	}
 	defer e.finishOnlineRelaySend(v.set.c)
-	plan := plans[0]
 	plan.clip.Hedged = true
 	view := plan.clip.HedgeView()
 	id := hedgeIdentity{initial.peerID, clip.WireID}
 	send := &hedgeSend{view: view, inbox: make(chan hedgeFrame, 16)}
+	if m.Parts[0].Name == "image/png" {
+		send.progressConn = initial.conn
+		send.progressSize = v.set.total
+	}
 	b.hedgeMu.Lock()
 	if b.hedgeSends == nil {
 		b.hedgeSends = make(map[hedgeIdentity]*hedgeSend)
@@ -145,12 +158,14 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 	ctx, stop := context.WithTimeout(parent, hedgeDeadline)
 	defer stop()
 	deadline, _ := ctx.Deadline()
+	relayDeadline := deadline.Add(-hedgeP2PReserve)
 	terminal := make(chan struct{})
 	pDone := make(chan hedgeP2PResult, 1)
 	rDone := make(chan bool, 1)
 	var workers sync.WaitGroup
 	var keepStored, preservePossibleCommit bool
 	defer func() { stop(); close(terminal); workers.Wait() }()
+	sendLog.route(ctx, RouteP2P, "small_payload")
 	workers.Go(func() {
 		src := &peerSendSource{b: b, v: v, conn: initial.conn, token: initial.token, h: h, key: k, totalBytes: v.set.total, partCount: len(v.set.parts)}
 		defer src.close()
@@ -158,15 +173,18 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		pDone <- hedgeP2PResult{res.ReceiptStage, err}
 	})
 	started, stored := false, false
-	startRelay := func() {
-		if started || ctx.Err() != nil {
+	startRelay := func(reason string) {
+		if started || ctx.Err() != nil || !time.Now().Before(relayDeadline) {
 			return
 		}
 		started = true
+		sendLog.route(ctx, RouteRelay, reason)
 		workers.Go(func() {
 			var cleanup func()
 			plan.reservationCleanup = func(fn func()) { cleanup = fn }
-			res, err := b.sendViaRelay(ctx, plan, h, queued)
+			relayCtx, cancelRelay := context.WithDeadline(ctx, relayDeadline)
+			res, err := b.sendViaRelay(relayCtx, plan, h, queued)
+			cancelRelay()
 
 			confirmedStored := err == nil && res.receiptStage == ReceiptStageRelayStored
 			rDone <- confirmedStored
@@ -186,6 +204,9 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		if route != "" {
 			h.ReportRoute(k, route)
 		}
+		if receipt == ReceiptStageRemoteReceived {
+			sendLog.firstProgress(ctx, route, "remote_receipt")
+		}
 		h.ReportReceipt(k, state, receipt, err)
 		if state == TargetSent {
 			return "succeeded", "", true
@@ -199,21 +220,21 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 		result, code := diagnosticOutcome(fe)
 		return result, code, true
 	}
-	lead := time.NewTimer(hedgeLead)
+	lead := time.NewTimer(hedgeSilence)
 	defer lead.Stop()
 	poll := time.NewTicker(100 * time.Millisecond)
 	defer poll.Stop()
 	active := initial
 	var nonce string
-	var highest int64
 	var nextQuery time.Time
 	backoff := 200 * time.Millisecond
 	queryCount := 0
 	pFinished, rFinished := false, false
 	for {
+		var frame hedgeFrame
 		select {
 		case <-ctx.Done():
-			if context.Cause(parent) == errPeerSendSuperseded {
+			if errors.Is(context.Cause(parent), errPeerSendSuperseded) {
 				// Both workers observe ctx and publish their results before cleanup.
 				if !pFinished {
 					result := <-pDone
@@ -248,10 +269,20 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 			}
 			return report(TargetFailed, "", "", ctx.Err())
 		case <-lead.C:
-			startRelay()
+			if !started {
+				b.hedgeMu.Lock()
+				lastProgress := send.progressAt
+				b.hedgeMu.Unlock()
+				if remaining := time.Until(lastProgress.Add(hedgeSilence)); remaining > 0 {
+					lead.Reset(remaining)
+				} else {
+					startRelay("progress_stall")
+				}
+			}
+			continue
 		case result := <-pDone:
 			pFinished = true
-			superseded := context.Cause(parent) == errPeerSendSuperseded
+			superseded := errors.Is(context.Cause(parent), errPeerSendSuperseded)
 			if result.err == nil && (ctx.Err() == nil || superseded) && b.hedgeAuthorized(initial) {
 				switch result.stage {
 				case rpc.ReceiptRemoteReceived:
@@ -266,9 +297,11 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 			if result.err != nil && !recoverablePeerSendError(result.err) {
 				return report(TargetFailed, "", "", result.err)
 			}
-			startRelay()
+			startRelay("p2p_failed")
+			continue
 		case stored = <-rDone:
 			rFinished = true
+			continue
 		case now := <-poll.C:
 			if !b.peerDeliveryAuthorized(initial) {
 				return report(TargetFailed, "", "", newErr(CodePermissionDenied, "peer binding no longer allows this transfer"))
@@ -293,38 +326,35 @@ func (b *peerProcBackend) runHedge(parent context.Context, disp plugin.PeerDispa
 				nextQuery = now.Add(backoff)
 				backoff = min(backoff*2, 2*time.Second)
 			}
-		case frame := <-send.inbox:
-			f := frame.msg
-			if frame.conn != active.conn || ctx.Err() != nil || !b.hedgeAuthorized(active) {
+			continue
+		case frame = <-send.inbox:
+		}
+		f := frame.msg
+		if frame.conn != active.conn || ctx.Err() != nil || !b.hedgeAuthorized(active) {
+			continue
+		}
+		if f.State == "progress" {
+			sendLog.firstProgress(ctx, RouteP2P, "receiver_bytes")
+			continue
+		}
+		if f.Nonce == "" {
+			if active.conn != initial.conn {
 				continue
 			}
-			if f.State == "progress" {
-				if !started && active.conn == initial.conn && m.Parts[0].Name == "image/png" && f.Consumed > highest && f.Consumed <= v.set.total {
-					highest = f.Consumed
-					startBy := minTime(time.Now().Add(hedgeSilence), deadline.Add(-hedgeReserve))
-					lead.Reset(time.Until(startBy))
-				}
-				continue
-			}
+		} else if f.Nonce != nonce {
+			continue
+		} else {
+			nonce = ""
+		}
+		switch f.State {
+		case "committed":
+			route := TransportRoute("")
 			if f.Nonce == "" {
-				if active.conn != initial.conn {
-					continue
-				}
-			} else if f.Nonce != nonce {
-				continue
-			} else {
-				nonce = ""
+				route = RouteRelay
 			}
-			switch f.State {
-			case "committed":
-				route := TransportRoute("")
-				if f.Nonce == "" {
-					route = RouteRelay
-				}
-				return report(TargetSent, ReceiptStageRemoteReceived, route, nil)
-			case "discarded":
-				return report(TargetDiscarded, ReceiptStageRemoteDiscarded, "", nil)
-			}
+			return report(TargetSent, ReceiptStageRemoteReceived, route, nil)
+		case "discarded":
+			return report(TargetDiscarded, ReceiptStageRemoteDiscarded, "", nil)
 		}
 	}
 }

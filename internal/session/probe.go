@@ -14,9 +14,13 @@ import (
 )
 
 const (
-	defaultProbeTimeout   = 4 * time.Second
-	discoProbeTimeout     = 3 * time.Second
-	recentActivityWindow  = 5 * time.Second
+	defaultProbeTimeout = 4 * time.Second
+	discoProbeTimeout   = 3 * time.Second
+	sendProbeIdle       = 5 * time.Second
+	sendProbeBudget     = time.Second
+	// recentActivityWindow matches the bulk body idle timeout: a probe must not
+	// kill a transfer before the body deadline itself would.
+	recentActivityWindow  = bodyIdleTimeout
 	connectingGraceWindow = 35 * time.Second
 	maxConnectingAttempts = 2
 	maxProbeConcurrency   = 8
@@ -75,6 +79,55 @@ func (b *Backend) SetLinkStatusChanged(fn func(peerID string)) {
 	b.mu.Unlock()
 }
 
+// SetPeerPongHandler registers an in-process callback for matched probe replies.
+func (b *Backend) SetPeerPongHandler(fn func(peerID, connID string)) {
+	b.mu.Lock()
+	b.onPeerPong = fn
+	b.mu.Unlock()
+}
+
+// CheckSendSession checks an idle session before a queued send starts.
+func (b *Backend) CheckSendSession(ctx context.Context, peerID, connID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	// A send triggered by the connected event can run before that session is
+	// published here. Let normal dispatch wait for publication in that case.
+	if !b.publication.TryRLock() {
+		return nil
+	}
+	b.mu.Lock()
+	s := b.sessions[peerID]
+	b.mu.Unlock()
+	b.publication.RUnlock()
+	if s == nil || s.connID != connID || s.isDone() {
+		return net.ErrClosed
+	}
+	if s.probeProtectedSince(time.Now().Add(-sendProbeIdle)) {
+		return nil
+	}
+	_, err := s.probe(ctx, sendProbeBudget)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil {
+		b.mu.Lock()
+		current := b.sessions[peerID] == s
+		b.mu.Unlock()
+		if current && !s.isDone() {
+			return nil
+		}
+		return net.ErrClosed
+	}
+	if errors.Is(err, net.ErrClosed) {
+		return net.ErrClosed
+	}
+	if reason(err) == "timeout" {
+		return context.DeadlineExceeded
+	}
+	return rpc.NewError(rpc.CodeUnavailable)
+}
+
 func (s *session) acquireWrite(ctx context.Context) bool {
 	if s.wlock == nil {
 		return !s.isDone() && ctx.Err() == nil
@@ -104,15 +157,17 @@ func (s *session) markTx() {
 }
 
 func (s *session) hasRecentBodyProgress(window time.Duration) bool {
-	if !s.bodyActive.Load() {
-		return false
-	}
 	cutoff := time.Now().Add(-window).UnixNano()
-	return s.lastRxUnixNs.Load() >= cutoff || s.lastTxUnixNs.Load() >= cutoff
+	return (s.readingBody.Load() && s.lastRxUnixNs.Load() >= cutoff) ||
+		(s.bodyActive.Load() && s.lastTxUnixNs.Load() >= cutoff)
 }
 
 func (s *session) hasRxSince(since time.Time) bool {
 	return s.lastRxUnixNs.Load() >= since.UnixNano()
+}
+
+func (s *session) probeProtectedSince(since time.Time) bool {
+	return s.hasRxSince(since) || s.hasRecentBodyProgress(recentActivityWindow) || s.sendInFlight.Load() > 0
 }
 
 func (s *session) logProbeOutcome(phase, direction string, start time.Time, err error) {
@@ -179,12 +234,19 @@ func (s *session) handlePong(raw []byte) {
 	ch := s.probes[msg.ID]
 	if ch != nil {
 		delete(s.probes, msg.ID)
-		close(ch)
 	}
 	s.probeMu.Unlock()
 	result := "succeeded"
 	if ch == nil {
 		result = "rejected"
+	} else {
+		s.b.mu.Lock()
+		cb := s.b.onPeerPong
+		s.b.mu.Unlock()
+		if cb != nil {
+			cb(s.peerID, s.connID)
+		}
+		close(ch)
 	}
 	s.b.logConnection("probe_pong_receive", "incoming", result, "unknown", 0)
 }
@@ -194,15 +256,32 @@ func (s *session) handlePong(raw []byte) {
 // closed immediately so the dialer can establish a fresh one. Active bulk body
 // transfers with recent I/O progress are never falsely closed by a probe.
 func (s *session) ping(ctx context.Context) (time.Duration, error) {
+	return s.probe(ctx, 0)
+}
+
+func (s *session) probe(ctx context.Context, totalBudget time.Duration) (time.Duration, error) {
 	if s.isDone() {
 		return 0, net.ErrClosed
 	}
 	budget := s.b.probeBudget()
 	probeStart := time.Now()
-	pctx, cancel := context.WithTimeout(ctx, budget)
-	defer cancel()
+	// Background probes give each phase its own budget. Send-time probes
+	// share one deadline across the writer slot, write and pong wait.
+	phaseDeadline := func() time.Time {
+		if totalBudget > 0 {
+			return probeStart.Add(totalBudget)
+		}
+		return time.Now().Add(budget)
+	}
+	wctx, wcancel := context.WithDeadline(ctx, phaseDeadline())
+	defer wcancel()
 
-	if !s.acquireWrite(pctx) {
+	locked := s.acquireWrite(wctx)
+	if locked && (wctx.Err() != nil || s.isDone()) {
+		s.releaseWrite()
+		locked = false
+	}
+	if !locked {
 		if s.isDone() {
 			s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, net.ErrClosed)
 			return 0, net.ErrClosed
@@ -211,7 +290,7 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 			s.b.logConnection("probe_ping_send", "outgoing", "cancelled", reason(err), time.Since(probeStart))
 			return 0, err
 		}
-		if s.hasRecentBodyProgress(recentActivityWindow) {
+		if s.probeProtectedSince(probeStart) {
 			s.b.mu.Lock()
 			cached := s.link
 			s.b.mu.Unlock()
@@ -238,8 +317,10 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 	}()
 
 	start := time.Now()
-	_ = s.conn.SetWriteDeadline(time.Now().Add(budget))
-	err := s.w.WriteJSON(wire.Ping{T: "ping", ID: id})
+	err := s.conn.SetWriteDeadline(phaseDeadline())
+	if err == nil {
+		err = s.w.WriteJSON(wire.Ping{T: "ping", ID: id})
+	}
 	_ = s.conn.SetWriteDeadline(time.Time{})
 	s.releaseWrite()
 	if err != nil {
@@ -252,6 +333,8 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 	s.markTx()
 	s.logProbeOutcome("probe_ping_send", "outgoing", probeStart, nil)
 
+	pctx, cancel := context.WithDeadline(ctx, phaseDeadline())
+	defer cancel()
 	select {
 	case <-ch:
 		return time.Since(start), nil
@@ -263,9 +346,15 @@ func (s *session) ping(ctx context.Context) (time.Duration, error) {
 		s.b.logConnection("probe_pong_wait", "incoming", "cancelled", reason(err), time.Since(start))
 		return 0, err
 	case <-pctx.Done():
+		if err := ctx.Err(); err != nil {
+			s.b.logConnection("probe_pong_wait", "incoming", "cancelled", reason(err), time.Since(start))
+			return 0, err
+		}
 		// A large incoming body may delay the peer's pong frame; if inbound
 		// traffic progressed during the wait, the session is demonstrably alive.
-		if s.hasRxSince(start) || s.hasRecentBodyProgress(recentActivityWindow) {
+		// A clip still awaiting its receipt is bounded by the ack timeout, and
+		// the peer may be busy ingesting it, so the probe leaves it alone.
+		if s.probeProtectedSince(probeStart) {
 			s.b.mu.Lock()
 			cached := s.link
 			s.b.mu.Unlock()

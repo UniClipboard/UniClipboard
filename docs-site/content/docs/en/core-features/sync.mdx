@@ -11,16 +11,17 @@ UniClipboard (`unic`) syncs your clipboard between devices that are paired and m
 flowchart LR
   A["Copy / Explicit Send"] --> B["Process (tag, decide save/sync)"]
   B --> C["Write to local SQLite history"]
-  C --> D{"Peer online over P2P?"}
-  D -->|Online| E["Tailcat P2P E2EE direct transfer"]
-  D -->|Offline + Relay enabled| F["Zero-wait E2EE temporary relay"]
+  C --> D{"Usable P2P session?"}
+  D -->|Yes| E["Tailcat P2P E2EE transfer"]
+  D -->|No session and Relay enabled| F["E2EE temporary relay"]
+  E -->|Eligible P2P failure or stall| F
   E --> G["Peer commits history and applies to clipboard"]
   F --> G
 ```
 
 - **Processing**: Built-in classifiers and plugins can only add tags (such as `#code`, `#color`, `#file`), set expiration, or block sync—they **never modify the payload**. What you copy is what gets synced.
 - **Commit**: Content is saved to local history first; even if sync is off, no devices are paired, or you are offline, local history is preserved.
-- **Send & Receipt**: Sending starts only after commit succeeds. When an active P2P session exists, data transfers directly end-to-end encrypted; once the peer commits the item to its history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failures are recorded on that item's sync status without infinite retries; incomplete sends are marked as interrupted after a service restart.
+- **Send & Receipt**. Sending starts after the local commit succeeds. A usable P2P session carries the encrypted send first. When Hybrid Relay is enabled, eligible sends can use it if P2P is unavailable, fails, or stalls. Once the peer commits the item to history, it returns a receipt and the detail pane shows `Delivered to X/Y devices`. Failed sends remain in the item's sync status. After a service restart, incomplete sends show as interrupted.
 - **Receive**: The peer checks payload size, type policy, and available storage before accepting and applying it to the OS clipboard. To prevent sync loops, received items are never automatically re-forwarded.
 
 ## Cross-Platform Real-Device Demos
@@ -100,7 +101,7 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard S
 | `sync.files` | `true` | Whether to send and receive files (applies in both directions) |
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
-| `sync.relay.enabled` | `false` | Whether to enable zero-knowledge E2EE temporary relay for zero-wait offline delivery and online P2P disconnect/stall/low-speed continuation (enabled automatically after Cloud sign-in); see [Hybrid Relay & Self-Hosting](./hybrid-relay) |
+| `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
 | `limits.max_file_bytes` | `100MB` | Maximum size per transferred file; larger files can still enter local history |
 
 Each sync backend can also independently configure whether to transfer text, images, and files, as well as an auto-send file size threshold (`plugins.instances.<backend>.sync.auto_file_max_bytes`, where `0` means no extra limit). **Explicit sends are not subject to this auto-send threshold**. See [Configuration Reference](../reference/configuration) for all options.

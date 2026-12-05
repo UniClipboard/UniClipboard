@@ -2073,13 +2073,16 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	} else if inlineMax, known := cli.InlineMaxBytes(); totalChunks == 1 && isTextOnlySendSet(plan.view.set) &&
 		known && inlineMax > 0 && totalCT <= inlineMax {
 		createResp, err = cli.CreateTransferInline(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
+	} else if directMax, known := cli.DirectMaxBytes(); totalChunks == 1 &&
+		known && directMax > 0 && totalCT <= directMax {
+		createResp, err = cli.CreateTransferDirect(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
 	} else {
 		createResp, err = cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
 	}
 	if err != nil {
 		return relaySendResult{}, err
 	}
-	if totalChunks == 1 && createResp.UploadMode == "inline" {
+	if totalChunks == 1 && (createResp.UploadMode == "inline" || createResp.UploadMode == "direct") {
 		h.ReportProgress(plan.key, "", TransferProgress{BytesSent: plan.view.set.total, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})
 		return relaySendResult{state: TargetSent, receiptStage: ReceiptStageRelayStored, route: RouteRelay}, nil
 	}

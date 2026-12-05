@@ -44,6 +44,10 @@ const (
 	InlineCapabilityHeader   = "X-Unic-Relay-Inline-Max-Bytes"
 	InlineSubscriptionHeader = "X-Unic-Relay-Subscription-ID"
 
+	MaxDirectMaxBytes      = SingleChunkThreshold + GCMTagSize // 2 MiB + 16 B cap for 1-RTT edge direct upload
+	DirectContentType      = "application/vnd.unic.relay-direct-v1"
+	DirectCapabilityHeader = "X-Unic-Relay-Direct-Max-Bytes"
+
 	DefaultTTL       = 10 * time.Minute
 	MaxTTL           = 30 * time.Minute
 	MaxClockSkew     = 5 * time.Minute

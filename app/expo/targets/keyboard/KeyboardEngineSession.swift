@@ -83,6 +83,7 @@ final class KeyboardEngineSession {
   private var _isLive = false
   private var engine: MobileEngine?
   private var pathMonitor: NWPathMonitor?
+  private var lastNetworkPathSignature: String?
   private var refreshWorkItem: DispatchWorkItem?
   private var sendGraceWorkItem: DispatchWorkItem?
   private var autoSyncEnabled = true
@@ -436,12 +437,31 @@ final class KeyboardEngineSession {
 
   // MARK: - Network Monitor
 
+  private static func networkPathSignature(_ path: NWPath) -> String {
+    let status: String
+    switch path.status {
+    case .satisfied: status = "satisfied"
+    case .unsatisfied: status = "unsatisfied"
+    case .requiresConnection: status = "requires_connection"
+    @unknown default: status = "unknown"
+    }
+    let ifaces = path.availableInterfaces
+      .map { "\($0.name):\($0.type)" }
+      .sorted()
+      .joined(separator: ",")
+    return "\(status)|\(ifaces)|v4:\(path.supportsIPv4)|v6:\(path.supportsIPv6)"
+  }
+
   private func startNetworkMonitor() {
     guard pathMonitor == nil else { return }
     let monitor = NWPathMonitor()
-    monitor.pathUpdateHandler = { [weak self] _ in
+    monitor.pathUpdateHandler = { [weak self] path in
       guard let self else { return }
+      let sig = Self.networkPathSignature(path)
       self.queue.async {
+        let prev = self.lastNetworkPathSignature
+        self.lastNetworkPathSignature = sig
+        guard prev != nil, prev != sig else { return }
         try? self.engine?.notifyNetworkChanged()
       }
     }
@@ -452,6 +472,9 @@ final class KeyboardEngineSession {
   private func stopNetworkMonitor() {
     pathMonitor?.cancel()
     pathMonitor = nil
+    queue.async { [weak self] in
+      self?.lastNetworkPathSignature = nil
+    }
   }
 
   // MARK: - System Clipboard Auto-Capture & Pre-Connect Flush

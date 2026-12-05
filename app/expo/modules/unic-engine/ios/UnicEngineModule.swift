@@ -214,6 +214,7 @@ public final class UnicEngineModule: Module {
   private var setupSession: MobileMigrationSession?
   private var activeMigrationCancel: MobileCancelToken?
   private var pathMonitor: NWPathMonitor?
+  private var lastNetworkPathSignature: String?
   private var activeMediaPicker: MediaPickerCoordinator?
   private var activeQRScanner: PairingQRScanner?
   private var automaticCapture = true
@@ -930,12 +931,31 @@ public final class UnicEngineModule: Module {
     return outcome
   }
 
+  private static func networkPathSignature(_ path: NWPath) -> String {
+    let status: String
+    switch path.status {
+    case .satisfied: status = "satisfied"
+    case .unsatisfied: status = "unsatisfied"
+    case .requiresConnection: status = "requires_connection"
+    @unknown default: status = "unknown"
+    }
+    let ifaces = path.availableInterfaces
+      .map { "\($0.name):\($0.type)" }
+      .sorted()
+      .joined(separator: ",")
+    return "\(status)|\(ifaces)|v4:\(path.supportsIPv4)|v6:\(path.supportsIPv6)"
+  }
+
   private func startNetworkMonitor() {
     guard pathMonitor == nil else { return }
     let monitor = NWPathMonitor()
-    monitor.pathUpdateHandler = { [weak self] _ in
+    monitor.pathUpdateHandler = { [weak self] path in
       guard let self = self else { return }
+      let sig = Self.networkPathSignature(path)
       self.engineQueue.async {
+        let prev = self.lastNetworkPathSignature
+        self.lastNetworkPathSignature = sig
+        guard prev != nil, prev != sig else { return }
         try? self.engine?.notifyNetworkChanged()
       }
     }
@@ -946,6 +966,9 @@ public final class UnicEngineModule: Module {
   private func stopNetworkMonitor() {
     pathMonitor?.cancel()
     pathMonitor = nil
+    engineQueue.async { [weak self] in
+      self?.lastNetworkPathSignature = nil
+    }
   }
 
   private func stopSecurityScopedSetupURL() {

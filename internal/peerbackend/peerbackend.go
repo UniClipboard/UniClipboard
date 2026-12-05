@@ -59,3 +59,16 @@ var (
 	// or while it was sent.
 	ErrSessionClosed = errors.New("connection closed")
 )
+
+type relaySessionKey struct{}
+
+// WithRelaySession binds Relay frames to the session that registered the
+// delivery's ACK waiters.
+func WithRelaySession(ctx context.Context, done <-chan struct{}) context.Context {
+	return context.WithValue(ctx, relaySessionKey{}, done)
+}
+
+func RelaySessionEnd(ctx context.Context) <-chan struct{} {
+	done, _ := ctx.Value(relaySessionKey{}).(<-chan struct{})
+	return done
+}

@@ -1,17 +1,19 @@
 ---
 paths:
   - e2e/real
+  - e2e/ios-sync-latency
+  - e2e/mobile-to-desktop/derp
   - e2e/twohost/README.md
   - Makefile
   - tools/docscheck
 ---
-# Real-machine CLI testing
+# Real end-to-end testing
 
-The repository provides a node-configured harness for production CLI/service testing across local and SSH hosts.
+The repository provides one harness entry point for CLI and service tests across configured hosts and native image-send tests across two iOS simulators.
 
 ## Current implementation
 
-`e2e/real` builds one Go program with controller and native worker roles. A TOML inventory declares node labels and `local`, `ssh`, or `parallels` (`prlctl`) transport. Operating-system roles are discovered, not encoded in scenarios. OpenSSH supplies host authentication, credentials and jump-host behavior; Parallels nodes use an ephemeral token-authenticated host-bridge socket and local artifact transfer without requiring SSH or shared folders. Remote hosts do not need Go or Python.
+`e2e/real` builds one Go program with controller and native worker roles. In the `sync` suite, a TOML inventory declares node labels and `local`, `ssh`, or `parallels` (`prlctl`) transport. Operating-system roles are discovered, not encoded in scenarios. OpenSSH supplies host authentication, credentials and jump-host behavior; Parallels nodes use an ephemeral token-authenticated host-bridge socket and local artifact transfer without requiring SSH or shared folders. Remote hosts do not need Go or Python.
 
 The controller snapshots tracked repository files and untracked production/harness inputs before building anything. Repository-internal file symlinks are materialized; external links are rejected. Workers and production programs are compiled from the private snapshot with CGO and VCS stamping explicitly disabled. The public manifest binds source hashes and actual artifact hashes. Later edits to the original checkout do not enter an active run.
 
@@ -29,6 +31,22 @@ The worker starts a standalone `unicd`, so CLI commands borrow its service rathe
 
 Native clock exchanges bracket each payload cell. A remote-to-remote sample combines both node clock bounds, timestamp quantization and observed drift. Raw point estimates and bounds remain distinct from controller-monotonic export-verification time. Network route remains unknown unless independently observed.
 
+## iOS simulator acceptance
+
+The `ios-sync-latency` suite uses a strict lab inventory with two distinct,
+booted iOS simulator UUIDs and a prepared Shell bundle. It uses the common
+`plan`, `doctor`, and `run` commands. Device preflight is read-only.
+The controller freezes the runner and Go fixture inputs. The simulator
+runner checks the installed App hashes against the prebuilt input.
+
+Maestro long-presses the image in the sender's history and taps Send To.
+The two embedded Engines use fresh profiles, local DERP, and a controlled
+Relay fixture. The receiver's stored PNG and the sender's authenticated
+receipt determine delivery. The report records both elapsed times and labels
+the endpoints as iOS simulators. Native operation captures and public
+checksums remain available after the controller removes its private directory.
+[iOS lab configuration and replay](../../e2e/real/README.md#ios-simulator-image-send)
+
 ## Directory CLI acceptance
 
 The optional directory payload catalog uses deterministic semantic, 1,024-small-file and 16 MiB fixtures. Production CLI export reconstructs roots in separate indexed containers. The worker independently walks each root and compares root names, relative paths, directories, file sizes and SHA-256. It never treats the received manifest as the expected filesystem oracle.
@@ -37,7 +55,7 @@ The two-node directory failure catalog observes production submission stages and
 
 Exact fixtures, predeclared budgets and remaining native boundaries are in the [directory CLI inventory](../exec/0024-cli-failure-inventory.md). The [operator guide](../../e2e/real/README.md#directory-cli-catalog) defines replay configuration. This catalog does not establish system clipboard copy/paste.
 
-## Invariants
+## CLI and service invariants
 
 - Test code never installs a service or uses a user's normal profile or system clipboard.
 - Every run builds from one frozen source snapshot and verifies deployed program hashes.
@@ -57,6 +75,7 @@ Exact fixtures, predeclared budgets and remaining native boundaries are in the [
 | Path | Responsibility |
 |---|---|
 | `e2e/real/main.go`, `config.go` | Commands, strict inventory, preflight, scenario selection and lifecycle |
+| `e2e/real/ios_latency.go`, `e2e/ios-sync-latency` | Native simulator suite dispatch, fixture setup, Maestro flow and receipt |
 | `e2e/real/source.go` | Snapshot isolation, target builds and source/artifact identity |
 | `e2e/real/transport.go`, `protocol.go` | Local/SSH worker control, deployment and ordered responses |
 | `e2e/real/worker.go` | Owned service, local API/CLI operations, exports and cleanup |
@@ -75,4 +94,4 @@ The documentation checker excludes generated `.cache` trees, as it excludes othe
 
 ## Gaps
 
-Native clipboard, rendering, mobile adapters, concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside this catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual platform/node coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).
+Native system clipboard access, additional mobile scenarios and physical iOS devices remain outside the iOS simulator catalog. Concurrent senders, additional pairing graphs, physical macOS AppKit `NSWorkspaceDidWakeNotification` delivery and physical Wi-Fi switching remain outside the CLI catalog (the optional `wake-refresh` scenario with `transport = "parallels"` exercises real-Tailcat connection refresh, `POST /v1/network/changed` half-open detection, and VM freeze/resume recovery). Abrupt power loss and bounded idle crash detection are not part of cooperative service-stop acceptance. Controller operating systems require separate native acceptance even when their target workers have been verified. Actual CLI platform coverage and retained failures are recorded in the [acceptance receipt](../exec/real-machine-harness.md).

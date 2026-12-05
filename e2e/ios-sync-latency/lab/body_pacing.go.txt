@@ -1,0 +1,52 @@
+// This wire package fixture is injected only by prepare-paced-app.sh.
+package wire
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"time"
+)
+
+func fixturePaceBody(reader io.Reader, size int64) io.Reader {
+	rate, _ := strconv.ParseInt(os.Getenv("UNIC_IOS_LATENCY_BODY_KIB_S"), 10, 64)
+	if rate <= 0 || size < 64<<10 {
+		return reader
+	}
+	return &fixtureBodyReader{
+		reader: reader, size: size, bytesPerSecond: rate << 10,
+		samples: os.Getenv("UNIC_IOS_LATENCY_BODY_SAMPLES"),
+	}
+}
+
+type fixtureBodyReader struct {
+	reader          io.Reader
+	size, read      int64
+	bytesPerSecond  int64
+	samples         string
+	due, lastSample time.Time
+}
+
+func (r *fixtureBodyReader) Read(p []byte) (int, error) {
+	n, err := r.reader.Read(p[:min(len(p), 16<<10)])
+	if n == 0 {
+		return n, err
+	}
+	now := time.Now()
+	if r.due.IsZero() || r.due.Before(now.Add(-100*time.Millisecond)) {
+		r.due = now
+	}
+	r.due = r.due.Add(time.Duration(n) * time.Second / time.Duration(r.bytesPerSecond))
+	time.Sleep(time.Until(r.due))
+	r.read += int64(n)
+	now = time.Now()
+	if r.read == r.size || now.Sub(r.lastSample) >= 150*time.Millisecond {
+		r.lastSample = now
+		if output, openErr := os.OpenFile(r.samples, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); openErr == nil {
+			_, _ = fmt.Fprintf(output, "%d %d %d\n", now.UnixMilli(), r.size, r.read)
+			_ = output.Close()
+		}
+	}
+	return n, err
+}

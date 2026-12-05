@@ -412,19 +412,41 @@ func TestHybridRelay0040PeerWithoutChunkAckCapKeepsRelay(t *testing.T) {
 // Relay failure can still recover over an authorized P2P session with
 // CapRelayHandoff even without CapRelayChunkAck.
 func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
+	testHybridRelay0040TerminalRelayFailure(t, false)
+}
+
+func TestHybridRelay0040TerminalRelayFailureKeepsP2PProbe(t *testing.T) {
+	testHybridRelay0040TerminalRelayFailure(t, true)
+}
+
+func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
+	t.Helper()
 	ctx := context.Background()
 	srv := relayserver.New(relayserver.Config{MaxTransferBytes: 20 << 20})
 
 	var httpPuts atomic.Int32
 	failGate := make(chan struct{})
 	chunk2Reached := make(chan struct{})
-	var reachOnce sync.Once
+	httpStopped := make(chan struct{})
+	var reachOnce, httpOnce sync.Once
+	fail := sync.OnceFunc(func() { close(failGate) })
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/_s3/") {
-			if httpPuts.Add(1) >= 3 {
+			if count := httpPuts.Add(1); count >= 3 {
+				if activeProbe {
+					_, _ = io.Copy(io.Discard, r.Body)
+				}
 				reachOnce.Do(func() { close(chunk2Reached) })
-				<-failGate
-				http.Error(w, "simulated terminal relay storage failure", http.StatusInternalServerError)
+				if activeProbe && count > 3 {
+					<-r.Context().Done()
+					httpOnce.Do(func() { close(httpStopped) })
+					return
+				}
+				select {
+				case <-failGate:
+					http.Error(w, "simulated relay storage timeout", http.StatusGatewayTimeout)
+				case <-r.Context().Done():
+				}
 				return
 			}
 		}
@@ -432,13 +454,29 @@ func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 	})
 	ts := httptest.NewServer(handler)
 	defer func() {
+		fail()
 		srv.Close()
 		ts.Close()
 	}()
 
 	trA, trB := newToggleTransport(), newToggleTransport()
+	probeWriting, releaseProbe := make(chan struct{}), make(chan struct{})
+	release := sync.OnceFunc(func() { close(releaseProbe) })
+	defer release()
+	if activeProbe {
+		var firstWrite atomic.Bool
+		trA.SetWriteHook(func(n int) {
+			if n >= 256<<10 && !firstWrite.Swap(true) {
+				close(probeWriting)
+				select {
+				case <-releaseProbe:
+				case <-time.After(4 * time.Second):
+				}
+			}
+		})
+	}
 	probePlugin := &handoffProbeTestPlugin{Plugin: tailcat.NewOn(trA)}
-	probePlugin.disableChunkAckCap.Store(true)
+	probePlugin.disableChunkAckCap.Store(!activeProbe)
 	a := startRelayTestEngineWithPlugin(t, "PhoneRelayFail", ts.URL, true, 20<<20, probePlugin, engine.Options{})
 	b := startRelayTestEngine(t, "MacRelayFail", ts.URL, true, 20<<20, trB)
 	aID, bID := pairAndConnect(t, a, b)
@@ -482,8 +520,36 @@ func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 		conn, hCap, _, _ := probePlugin.PeerHandoffCaps(bID)
 		return conn && hCap
 	})
-	probePlugin.failNextOffer.Store(true)
-	close(failGate)
+	var probedSessionDone <-chan struct{}
+	if activeProbe {
+		select {
+		case <-probeWriting:
+		case <-time.After(5 * time.Second):
+			t.Fatal("the P2P probe did not start writing a chunk")
+		}
+		_, done, cleanup, ok := probePlugin.RegisterRelayClipAckWaiter(bID, "0123456789abcdef0123456789abcdef")
+		if !ok {
+			t.Fatal("could not observe the probe's authenticated session")
+		}
+		defer cleanup()
+		probedSessionDone = done
+	} else {
+		probePlugin.failNextOffer.Store(true)
+	}
+	fail()
+	if activeProbe {
+		select {
+		case <-httpStopped:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Relay did not stop the sibling uploads after the timeout")
+		}
+		select {
+		case <-probedSessionDone:
+			t.Fatal("Relay timeout closed the active P2P session")
+		case <-time.After(100 * time.Millisecond):
+		}
+		release()
+	}
 
 	waitUntil(t, 15*time.Second, "terminal Relay failure recovers via P2P", func() bool {
 		op, err := a.GetOperation(ctx, opID)
@@ -496,10 +562,17 @@ func TestHybridRelay0040TerminalRelayFailureRecoversViaP2P(t *testing.T) {
 			tg.ReceiptStage == engine.ReceiptStageRemoteReceived
 	})
 
-	if offers := probePlugin.offerCalls.Load(); offers < 2 {
+	if offers := probePlugin.offerCalls.Load(); !activeProbe && offers < 2 {
 		t.Fatalf("expected recovery offer retry after initial unavailable error, got %d offer call(s)", offers)
 	}
 	verifySingleHistoryFileHash(t, ctx, b, aID, wantHash)
+	if activeProbe {
+		select {
+		case <-probedSessionDone:
+			t.Fatal("the probe session did not survive recovery")
+		default:
+		}
+	}
 }
 
 // TestHybridRelay0040ReceiptBeforeRelayCleanup verifies that after Engine

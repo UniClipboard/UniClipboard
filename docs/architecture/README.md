@@ -69,5 +69,5 @@ with full history.
 
 - [Headless service and desktop integration](headless.md): independent distributions, CLI command requirements and temporary service leases, temporary transfer, process ownership and adapter sessions.
 - [Desktop resource benchmark](desktop-benchmark.md): Win/Mac dual-track (`production` vs `interactive`) resource measurement, OS-native memory/attribution semantics, Parallels VM orchestration and regression checks.
-- [Real-machine CLI testing](real-machine-testing.md): node inventories, native workers, multi-host synchronization, timing and evidence.
+- [Real end-to-end testing](real-machine-testing.md): lab inventories, multi-host CLI workers, native iOS simulators, timing, and evidence.
 - [Product builds and CLI releases](releases.md): product identities, immutable npm packages, alpha/stable channels and exact-build promotion.

@@ -1,0 +1,33 @@
+appId: app.uniclipboard.shell
+name: Send the seeded image to the paired iOS Simulator
+---
+- launchApp:
+    stopApp: false
+- tapOn:
+    text: "^(Skip|跳过)$"
+    optional: true
+- tapOn:
+    id: onboarding-telemetry-decline
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "^history-card-[a-f0-9]+$"
+    timeout: 30000
+- waitForAnimationToEnd:
+    timeout: 3000
+- longPressOn:
+    id: "^history-card-[a-f0-9]+$"
+- extendedWaitUntil:
+    visible:
+      id: history-action-sendTo
+    timeout: 15000
+- tapOn:
+    id: history-action-sendTo
+- extendedWaitUntil:
+    visible: '.*, (Connected|已连接)$'
+    timeout: 30000
+- tapOn:
+    id: "send-device-tile-.*"
+- extendedWaitUntil:
+    visible: '.*, (Sent|已发送)$'
+    timeout: 75000

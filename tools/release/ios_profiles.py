@@ -397,7 +397,8 @@ def app_beta_groups(base: str, app_id: str, token: str) -> list[dict]:
 
 
 def build_beta_group_ids(base: str, build_id: str, token: str) -> set[str]:
-    rows, _ = asc_get_all(base, f"/v1/builds/{quote(build_id, safe='')}/betaGroups?limit=200", token)
+    query = urlencode({"filter[builds]": build_id, "limit": 200})
+    rows, _ = asc_get_all(base, f"/v1/betaGroups?{query}", token)
     return {row["id"] for row in rows}
 
 

@@ -4,6 +4,10 @@
 - Date: 2026-12-04
 - Target living docs: [Pipeline architecture](../../architecture/pipeline.md), [hybrid Relay contract](../../contracts/hybrid-relay-contract.md), [sync backend contract](../../contracts/sync-backend-contract.md), and [observability contract](../../contracts/observability-contract.md).
 
+Implementation amendment on 2026-12-05. The continuation sends through a two-chunk window and switches on receiver progress silence or a transport failure. The initial proposal's one-chunk window and fixed throughput trigger are superseded. An idle-session liveness check and a short cooldown support recovery. See the [current continuation contract](../../contracts/hybrid-relay-contract.md#54-p2p-to-relay-continuation).
+
+The latency follow-up amends the switch. Negotiated, increasing receiver offsets can keep the P2P window active before verification of a full chunk. A genuine stall can start one Relay attempt while the P2P window continues. The authenticated commit receipt settles the delivery, with bounded cleanup tracked separately. [Latency reproduction and acceptance](../../../e2e/ios-sync-latency/README.md)
+
 ## Context
 
 The sending Engine selects a route for each target. An eligible active P2P session takes priority at dispatch. Relay starts immediately when there is no eligible active session and Relay admission permits the transfer. A normal P2P send that times out reaches a failed state without starting Relay for that delivery. [Hybrid Relay contract](../../contracts/hybrid-relay-contract.md) · [Sender implementation](../../../engine/peersend.go)

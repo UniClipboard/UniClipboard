@@ -24,8 +24,9 @@ func main() {
 	notes := flag.Bool("notes", false, "Report release notes from the actual mygo update check")
 	owner := flag.Bool("owner", false, "Report production installation update ownership")
 	install := flag.Bool("install", false, "Use the actual mygo installation path")
+	timeout := flag.Duration("timeout", 30*time.Second, "Fixture command deadline")
 	flag.Parse()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), *timeout)
 	defer cancel()
 	if *owner {
 		executable, err := os.Executable()

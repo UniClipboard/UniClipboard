@@ -10,7 +10,7 @@
  * 5. Compact "This device" row at the bottom (tap to copy ID).
  */
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react';
-import { Alert, AppState, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, AppState, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useIsFocused, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import {
@@ -54,6 +54,7 @@ import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
+import { DERPRecoveryPanel, derpRecoveryDevice } from '@/screens/pairing/DERPRecoveryPanel';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
 import { PairingFlowModal } from '@/screens/pairing/PairingFlowModal';
 import { usePairingUIStore } from '@/screens/pairing/pairingStore';
@@ -399,6 +400,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const [scanOpen, setScanOpen] = useState(false);
   const [foreground, setForeground] = useState(AppState.currentState === 'active');
   const [selectedDeviceID, setSelectedDeviceID] = useState<string | null>(null);
+  const [recoveryPeer, setRecoveryPeer] = useState<string | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<EngineCandidate | null>(null);
   const [name, setName] = useState('');
   const [confirmUnpairDevice, setConfirmUnpairDevice] = useState<EngineDevice | null>(null);
@@ -518,6 +520,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
   const onlineCount = trustedDevices.filter((d) => deviceStatusKind(d) === 'connected').length;
   const offlineCount = trustedDevices.length - onlineCount;
   const trusted = trustedDevices.find((d) => d.id === selectedDeviceID);
+  const trustedKey = trusted ? `${trusted.id}:${trusted.fingerprint}` : null;
   const trustedInfoLabel = formatDeviceInfoLabel(trusted, pair);
 
   return (
@@ -743,8 +746,18 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
       </AppBottomSheet>
 
       {/* Polished M3 Device Detail Sheet */}
-      <AppBottomSheet visible={trusted !== undefined} onDismiss={() => setSelectedDeviceID(null)}>
-        {trusted ? (
+      <AppBottomSheet
+        visible={trusted !== undefined}
+        onDismiss={() => {
+          setRecoveryPeer(null);
+          setSelectedDeviceID(null);
+        }}
+      >
+        {trusted && trustedKey === recoveryPeer ? (
+          <ScrollView contentContainerStyle={styles.sheetBody} keyboardShouldPersistTaps="handled">
+            <DERPRecoveryPanel device={trusted} onClose={() => setRecoveryPeer(null)} />
+          </ScrollView>
+        ) : trusted ? (
           <View style={styles.sheetBody}>
             <View style={styles.detailHeader}>
               <DeviceAvatar
@@ -818,6 +831,17 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
               mode="trusted"
               surfaceColor={c.surfaceMid}
             />
+
+            {derpRecoveryDevice(trusted) ? (
+              <AppHost matchContents={{ vertical: true }}>
+                <AppButton
+                  title={t('settingsSync:recovery.title')}
+                  variant="tonal"
+                  fullWidth
+                  onPress={() => setRecoveryPeer(trustedKey)}
+                />
+              </AppHost>
+            ) : null}
 
             <AppHost matchContents={{ vertical: true }}>
               <AppButton

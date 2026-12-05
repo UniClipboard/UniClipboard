@@ -72,6 +72,24 @@ Engine advances the generation before each active runtime, under the exclusive d
 
 For one authenticated device and authorized backend binding, a higher verified generation supersedes a lower active generation. Engine remembers the highest published generation for the binding while the local Engine instance runs. A lower verified generation cannot revive an older connection. The watermark advances only when Engine accepts an authenticated, authorized connection as connected. Equal or unavailable generations use the existing session election and liveness probe. Generation values stay out of public APIs and logs.
 
+### 4.6 Authenticated peer endpoint update
+
+Built-in Tailcat peers must both advertise `endpoint_update_v1` before exchanging `endpoint_update` controls. The controls carry a phase, a positive endpoint generation, the exact candidate address, and an Ed25519 signature. The `unic/peer-endpoint/v1` domain binds the message type, both device IDs, the Tailcat backend and the authenticated session transcript. Engine verifies the current authorized binding and active session when it accepts a control.
+
+The sender first prepares the candidate listener and transmits `prepare`. The receiver dials the candidate's isolated virtual port `7778`. The probe signs the request and response with the same endpoint domain and their distinct message phases. It binds both device IDs, the candidate address hash, its generation, and a fresh 32-byte nonce. The isolated connection never enters the normal pairing or clipboard session. The receiver sends `ready` after a successful probe.
+
+After its peer confirms the proof, the sender persists its active address and generation, enables the candidate's business listener, and sends `commit`. The receiver checks the proof from the current session, commits the endpoint and generation together, refreshes its live state, and sends `ack`. Identical retries are idempotent. A lower generation or conflicting address at the same generation cannot replace the saved endpoint. Ordinary Hello cannot overwrite a verified endpoint. Rollback advertises the retained endpoint with a higher generation. The existing session and retained listener continue to serve peers while the transition proceeds.
+
+### 4.7 Recovery for an unreachable endpoint
+
+When the previous route is unreachable, both operators explicitly confirm the complete existing device-pair fingerprint. The issuer prepares a candidate and exports a five-minute `unic-recovery-v1:` ticket for one already authorized Tailcat peer. The signature in the `unic/peer-endpoint/recovery-ticket/v1` domain binds the issuer and recipient device IDs, exact candidate address, endpoint generation, expiry, and a random token. The exporting Engine keeps only one live grant at a time. Reissuing the ticket replaces that grant. Restart clears the grant and retains the prepared candidate.
+
+The recipient verifies the ticket with the issuer's stored device public key. It checks the selected binding, generation, lifetime, and retained Tailcat public key. A challenge on the isolated candidate port `7778` proves that the recipient holds its existing device key. The issuer checks the live grant and current authorization before committing its candidate. Its signed response proves the same issuer and returns the endpoint proof to the recipient. The challenge and response use the `unic/peer-endpoint/recovery-proof/v1` domain and bind both IDs, generation, candidate address hash, token, and derived nonce. The recipient checks the response and atomically updates the existing binding if the trust and binding revisions still match. An identical retry is idempotent while the grant is live.
+
+The isolated listener never accepts clipboard sessions. Recovery changes the endpoint and its generation while preserving the existing binding, trust, permissions, and history. Ordinary pairing cannot use a recovery ticket. Handle the ticket as a secret. Engine refuses to ingest it as clipboard content.
+
+Recovery and restart can use a distinct candidate when DNS reports that the previous DERP name no longer exists. Explicit addresses on the previous node still count in the overlap check. A DNS timeout or resolver outage does not establish that the old route is separate.
+
 ## 5. 指纹（人工核对）
 
 ```

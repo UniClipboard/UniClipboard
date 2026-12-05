@@ -666,5 +666,25 @@
       "failed": "配对失败",
       "completed": "配对握手已完成"
     }
+  },
+  "recovery": {
+    "title": "恢复 DERP 连接",
+    "instructions": "旧连接地址不可用时，可与此设备交换一次性恢复票据。",
+    "issue": "生成恢复票据",
+    "join": "使用恢复票据",
+    "compare": "与对方设备核对全部 8 组指纹。",
+    "ticket": "恢复票据",
+    "paste": "粘贴完整恢复票据",
+    "confirmIssue": "指纹一致，生成票据",
+    "confirmJoin": "指纹一致，恢复连接",
+    "share": "仅将票据发送给已核对指纹的设备。票据有效至 {{time}}。",
+    "copy": "复制恢复票据",
+    "expired": "恢复票据已过期。请在发出设备上生成新票据。",
+    "identityChanged": "请重新核对所选设备的指纹和信任状态。",
+    "invalid": "请粘贴完整恢复票据。",
+    "issueFailed": "无法生成恢复票据。请检查此设备的托管 DERP 设置。",
+    "joinFailed": "无法恢复连接。请确认对方设备在线，且两台设备都已启用同一个托管 DERP。",
+    "copyFailed": "无法复制恢复票据。",
+    "updated": "已更新此设备的连接地址。"
   }
 }

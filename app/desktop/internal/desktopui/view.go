@@ -207,6 +207,7 @@ type viewState struct {
 	cli                cliInstallState
 	cloud              cloudAccountState
 	relay              relaySettingsState
+	derpRecovery       *derpRecoveryState
 	audit              auditWorkspaceState
 
 	reference                                                               string
@@ -346,6 +347,7 @@ func (d *viewState) view(c *ui.Context) {
 			d.renderWorkspaceShell(c, k)
 		}
 		d.deviceTaskSheet(c.Key("devices"), k)
+		d.derpRecoveryDialog(c.Key("derp-recovery"), k)
 		d.tagSheet(c.Key("tags"), k)
 		d.actionResultDialog(c.Key("action-result"), k)
 		d.confirmDialog(c.Key("confirm"), k)

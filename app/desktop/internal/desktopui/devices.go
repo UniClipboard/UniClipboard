@@ -1481,6 +1481,7 @@ func (d *viewState) trustedDeviceDetail(c *ui.Context, k desktopkit.Kit, v *devi
 		if v.fingerprint != "" {
 			d.fingerprintSectionCard(c.Key("fp-sec"), k, "trusted-"+v.id, d.tr("安全核对（设备指纹）"), d.tr("由双方公钥共同派生，两端应完全一致"), v.fingerprint, fpVisualTrusted)
 		}
+		d.derpRecoveryCard(c.Key("derp-recovery"), k, v)
 	})
 }
 

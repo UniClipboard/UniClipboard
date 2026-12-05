@@ -103,11 +103,35 @@ unic config set sync.relay.max_bytes '"100MB"'
 地址校验按来源严格区分：**Cloud 官方下发地址**强制要求 `https://`（拒绝明文 HTTP）；**用户显式配置的自建 `sync.relay.url` / `UNIC_RELAY_URL`** 解析器允许规范的 `https://` 或 `http://`，且可用于私网/内网部署（本地测试与模拟器回执使用回环 HTTP，公网部署请启用 HTTPS）；**对端在 `relay_profile` 中自报的地址**要求来自已信任设备且与本机当前规范化中转目标完全一致，未知或不一致的源地址一律拒绝。使用自部署实例时，请确保需要互通的设备填写**相同的中转地址**，并在配置完成后至少完成一次 P2P 连接以交换投递路由。
 </Callout>
 
+## 为自建中继启用托管 DERP
+
+请使用在 `/v1/relay/discovery` 声明托管 DERP 的 Relay 构建，以及显示「托管 DERP」的 UniClipboard 客户端。Hyper 为离线设备暂存密文。DERP 在双方在线时转发加密的数据包。两项服务可以独立启用。仅部署 Hyper 时，可关闭托管 DERP。
+
+1. 在两台设备上填写相同的自建 HTTPS「服务地址」和「接入密钥」。填写 Hyper 和发现服务的地址。如果服务使用非默认端口，请带上端口。
+2. 在桌面端「设置 → 同步 → 混合中转」或 iOS、Android「设置 → 高级网络 → 混合中转」中开启「托管 DERP」。如果设置提示需要重启，请在桌面端重启本地服务，或在移动端选择「重启同步引擎」。
+3. 检查当前模式和注册状态。手动配置的 `sync.derp_map_url` 优先。切换到托管 DERP 前，请清除该配置并重启。
+
+无头服务使用以下配置。通过服务宿主的 `UNIC_RELAY_ACCESS_KEY` 或只写配置 `sync.relay.access_key` 提供实例密钥。
+
+```toml
+[sync.relay]
+url = "https://relay.example.com"
+managed_derp = true
+```
+
+保存后重启 `unicd`。如果还需要 Hyper 离线中转，请设置 `sync.relay.enabled = true`。本地状态接口会返回实际的 DERP 模式、注册和迁移状态。
+
+### 切换已配对设备的连接地址
+
+已有配置会继续使用原连接地址。旧路径仍可用时，请保持全局同步开启，并让已配对设备保持在线。在桌面端选择「切换连接地址」，或在移动端选择「切换到托管 DERP」。支持此功能的对端验证新地址后，新地址才会生效。较旧或离线的设备可在旧监听器仍可达时继续使用旧地址。
+
+旧路径仍可达时，在桌面端选择「恢复上一个地址」，或在移动端选择「恢复原连接地址」。旧路径已不可用时，请使用 [DERP 连接恢复](./devices#恢复-derp-连接)。暂存或已启用的端点依赖托管 Relay 时，请保留该服务配置。
+
 ## 信箱通知协议与版本兼容性
 
 两种自部署后端的实时通知协议不同：
 
-- **Docker Compose / Go 容器**：本文所述的 [独立 Go 服务](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134) 使用 SSE。反向代理转发 WebSocket 升级头，并不能把 SSE 上游变成 WebSocket。只使用 WebSocket 的客户端（如 [桌面 Alpha 2.2.0 build 6](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.6/internal/relayclient/client.go#L1549-L1594)）无法从该容器接收实时信箱通知。
+- **Docker Compose / Go 容器**：包含 WebSocket 支持的 Relay 构建同时接受 WebSocket 和 SSE。两种订阅均可补发遗漏事件。较早的 Go 构建（例如[仅支持 SSE 的版本](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134)）需要支持 SSE 的客户端，或升级服务端。
 - **Cloudflare Workers + Durable Objects**：[Worker 实现](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/deploy/cloudflare/src/index.ts#L445-L449) 仅支持 WebSocket；旧客户端的 SSE 订阅会收到 `426 Upgrade Required`。客户端仍填写 `https://relay.example.com`，WebSocket 客户端会通过 `wss://` 订阅。若在支持 WebSocket 的上游前再加反向代理，请保留 [Nginx 的 WebSocket 升级头](https://nginx.org/en/docs/http/websocket.html)，或使用自动处理升级的 [Caddy reverse_proxy](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy)。
 
 以下是按发布标签核对的示例，不是最低版本清单。切换后端前，请核对实际安装的客户端版本。`/healthz` 只验证服务存活；请用匹配的客户端通过公网地址完成一次中转接收，确认实时通知。启动时的 HTTP 信箱查询是独立请求，P2P 直连不受通知协议变更影响。
@@ -172,25 +196,33 @@ HYPER_DEFAULT_TTL=10m
 HYPER_MAX_TTL=30m
 ```
 
-如果不想使用外部云对象存储，可在同机启用内置 MinIO profile（需为 MinIO 单独配置公网 HTTPS 入口并填入 `S3_PUBLIC_ENDPOINT`）：
+如果使用本地对象存储，请从上游源码构建并加载 MinIO 镜像。将 `MINIO_IMAGE` 设为本地镜像标签，再设置 `S3_ENDPOINT` 和客户端可访问的 HTTPS `S3_PUBLIC_ENDPOINT`。然后启用 MinIO profile：
 
 ```bash
-docker compose --profile minio up -d
+docker compose --profile minio up -d --build
 ```
 
 ### 2. 启动并验证健康检查
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 curl --fail http://127.0.0.1:8080/healthz
 # 预期返回：{"service":"hyper-relay","status":"ok","storage":"s3-direct"}
 ```
 
-### 3. 配置 SSE 反向代理
+已发布的镜像较旧时，使用 `--build` 从当前检出的源码构建。
 
-将公网 HTTPS 流量反代至 `127.0.0.1:8080`。Go 容器的 `/v1/relay/mailboxes/{mailbox_id}/events` 返回 SSE 流。以下 **Nginx** 配置关闭该路径的缓冲和缓存，并延长读取超时：
+### 3. 配置反向代理
+
+将公网 HTTPS 流量反代至 `127.0.0.1:8080`。信箱事件路径按客户端和服务端版本使用 WebSocket 或 SSE。以下 **Nginx** 配置转发 WebSocket 升级请求，并关闭 SSE 缓冲：
 
 ```nginx
+# 放在 http 块内
+map $http_upgrade $relay_connection_upgrade {
+    default upgrade;
+    '' '';
+}
+
 server {
     listen 443 ssl http2;
     server_name relay.example.com;
@@ -200,7 +232,8 @@ server {
     location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $relay_connection_upgrade;
         proxy_buffering off;
         proxy_cache off;
         proxy_set_header Host $host;
@@ -227,6 +260,22 @@ relay.example.com {
     }
 }
 ```
+
+### 在一台主机上部署 Hyper 和 DERP
+
+请使用包含 `docker-compose.derp.yml` 和 `docker-compose.combined.yml` 的 Relay 源码版本。单独部署 DERP 需要实例访问密钥和两个域名。一个用于发现和注册，另一个用于 DERP。组合部署还需要上文的 Hyper 存储配置。随附的直连端口配置使用 TCP 443 提供 DERP，TCP 8443 提供 HTTPS 发现和 Hyper，TCP 80 用于 HTTP-01 验证，UDP 3478 用于 STUN。投入使用前，请先在目标主机验证这套配置。
+
+如果 Caddy 已占用 TCP 443，可以在这一端口为两个域名提供服务。为两个域名添加指向同一公网 IP 的仅 DNS 记录。让准入服务、Hyper 和 DERP 后端保持在反向代理的私有侧。在 `127.0.0.1:9443` 等私有 TCP 端口运行明文上游 `derper`，并配置准入失败时拒绝连接。
+
+| 公网域名 | 路径 | 私有上游 |
+| --- | --- | --- |
+| `relay.example.com` | `/v1/relay/discovery`、`/v1/p2p/derpmap.json`、`/v1/p2p/nodes` 及其子路径 | DERP 准入接口 |
+| `relay.example.com` | 其余 Hyper 接口路径 | Hyper |
+| `derp.example.com` | `/derp`、`/derp/probe`、`/generate_204` | 明文 `derper` |
+
+将 Hyper 和准入服务的源地址设为同一个公网 HTTPS Relay 地址。将公布的 DERP 域名设为 `derp.example.com`，端口设为 443。由 Caddy 转发 DERP 的 HTTP 升级请求。准入回调和指标接口保持私有。如果 TCP 80 已由其他服务使用，请为两个 Caddy 站点启用 TLS-ALPN-01，并保持该 Caddy 实例的自动 HTTP 跳转关闭。UDP STUN 需要自己的监听器和防火墙规则。如果省略 STUN，请在准入服务环境中设置 `P2P_STUN_PORT=-1`，使 DERP 映射停止公布 STUN。
+
+请核验公网证书，并在每个已启用的服务上完成实际传输。Hyper 需要确认接收和 ACK 清理。DERP 需要确认强制 DERP 传输和服务端私有转发计数。
 
 ## 自部署方案二：Cloudflare Workers + Durable Objects 一键部署
 

@@ -327,6 +327,7 @@ type DirectorySync struct {
 // (service-resolved relay mode) are non-secret output-only indicators.
 type RelaySync struct {
 	Enabled         bool   `toml:"enabled" json:"enabled"`
+	ManagedDERP     bool   `toml:"managed_derp,omitempty" json:"managed_derp,omitempty"`
 	URL             string `toml:"url" json:"url,omitempty"`
 	AccessKey       string `toml:"access_key,omitempty" json:"-"`
 	AccessKeySet    bool   `toml:"-" json:"access_key_set,omitempty"`
@@ -602,10 +603,11 @@ func (c Config) Settings() engine.Settings {
 		Sync: engine.SyncSettings{
 			Directories: engine.DirectorySyncSettings{Automatic: c.Sync.Directories.Automatic},
 			Relay: engine.RelaySyncSettings{
-				Enabled:   c.Sync.Relay.Enabled,
-				URL:       c.Sync.Relay.URL,
-				AccessKey: c.Sync.Relay.AccessKey,
-				MaxBytes:  int64(c.Sync.Relay.MaxBytes),
+				Enabled:     c.Sync.Relay.Enabled,
+				ManagedDERP: c.Sync.Relay.ManagedDERP,
+				URL:         c.Sync.Relay.URL,
+				AccessKey:   c.Sync.Relay.AccessKey,
+				MaxBytes:    int64(c.Sync.Relay.MaxBytes),
 			},
 			Enabled:       c.Sync.Enabled,
 			Automatic:     c.Sync.Automatic,

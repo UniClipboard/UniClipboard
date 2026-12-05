@@ -82,6 +82,12 @@ func (l *liveState) scheduleWake(d *viewState) {
 			due = expires
 		}
 	}
+	if recovery := d.derpRecovery; recovery != nil && recovery.output.Ticket != "" {
+		expires := time.UnixMilli(recovery.output.ExpiresAtMs)
+		if due.IsZero() || expires.Before(due) {
+			due = expires
+		}
+	}
 	if d.page == "settings" && d.settings.Value == "diagnostics" && !d.diagnostics.busy {
 		if !d.diagnostics.nextRead.IsZero() && (due.IsZero() || d.diagnostics.nextRead.Before(due)) {
 			due = d.diagnostics.nextRead

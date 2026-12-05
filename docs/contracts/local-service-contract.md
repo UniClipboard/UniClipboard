@@ -581,6 +581,27 @@ URL switches. Newer clients decoding older
 service responses where `env_access_key_set` is omitted must default it to `false`
 and never infer service fallback credentials from the client's own environment.
 
+### Managed DERP for self-hosted profiles
+
+Set `sync.relay.managed_derp = true` to enable DERP discovery and enrollment for an explicitly configured self-hosted HTTPS origin. The service uses the existing Relay URL and instance access key. The `sync.relay.enabled` setting controls Hyper delivery independently. A manual `sync.derp_map_url` takes precedence over discovery and enrollment. The managed switch, its URL and key, and the manual map take effect after the service restarts.
+
+`GET /v1/config`, `PUT /v1/config`, and `GET /v1/status` can return a top-level `derp` object. Its `effective_mode` is `public`, `manual`, `managed`, or `unavailable`. Its `enrollment_state` is `disabled`, `pending`, `unsupported`, `registered`, or `failed`. Its `migration_state` is `none`, `required`, `prepared`, `committed`, or `rolled_back`. The optional `error_code` contains a fixed setup or enrollment category. The status describes the running service. Configuration responses include pending restart keys in `restart_required`.
+
+The status contains no credentials, registrations, or Tailcat addresses. An incompatible saved address remains the local listener address and reports `required`. A discovery failure on a fresh profile reports `unavailable` and publishes no pairing address. An existing profile retains its saved listener. The client rejects redirects and sends the instance access key only to the configured HTTPS origin. Map downloads and DERP handshakes carry no instance access key.
+
+`POST /v1/config/derp/transition` starts an explicit endpoint transition. Send `{"rollback":false}` to stage the configured managed endpoint or `{"rollback":true}` to stage the retained previous endpoint. A `200` response returns the current configuration state. A prepared transition still requires confirmation from a supporting, authorized peer. A `409` response reports `restart_required` for a pending settings change or `derp_transition_unavailable` when the running endpoint cannot prepare the request. See the [peer endpoint update contract](identity-protocol.md#46-authenticated-peer-endpoint-update).
+
+An ordinary configuration save returns `409 derp_endpoint_in_use` if disabling managed DERP, changing the origin or map, or clearing the key would make the staged or published endpoint unavailable on restart. Updating the nonempty access key at the same origin still permits a credential rotation.
+
+Use the local recovery endpoints when both upgraded devices are already authorized and the previous route is unreachable. For a private managed DERP, enable the same Relay origin and its valid instance access key on both devices and restart them before exchanging the ticket. Each operator confirms the complete existing device-pair fingerprint before submitting it.
+
+| Method and path | JSON request | Success |
+|---|---|---|
+| `POST /v1/config/derp/recovery/ticket` | `peer_id`, `fingerprint` | `200` with `ticket` and `expires_at_ms`, with `Cache-Control: no-store`. |
+| `POST /v1/config/derp/recovery/join` | `ticket`, `fingerprint` | `204` after the verified endpoint is saved. |
+
+The issuer shares the ticket privately with the selected device. Keep the request and response bodies out of logs and local history. See the [endpoint recovery protocol](identity-protocol.md#47-recovery-for-an-unreachable-endpoint).
+
 ## Explicit CLI migration initialization
 
 CLI and Desktop share one initialization decision for the resolved data directory.

@@ -23,11 +23,31 @@ const credFile = "tailcat.json"
 // credentials are everything that makes this device the same tailcat endpoint
 // after a restart. They are secrets; the address embeds the pre-shared key.
 type credentials struct {
-	Version   int    `json:"version"`
-	ServerKey string `json:"server_key"`
-	PSK       string `json:"psk"`
-	ClientKey string `json:"client_key"`
-	Addr      string `json:"addr,omitempty"` // known after the first Start
+	Version            int               `json:"version"`
+	ServerKey          string            `json:"server_key"`
+	PSK                string            `json:"psk"`
+	ClientKey          string            `json:"client_key"`
+	Addr               string            `json:"addr,omitempty"` // known after the first Start
+	ManagedDERPOrigin  string            `json:"managed_derp_origin,omitempty"`
+	EndpointGeneration int64             `json:"endpoint_generation,omitempty"` // reserved high-water mark
+	PreparedEndpoint   *preparedEndpoint `json:"prepared_endpoint,omitempty"`
+	ActiveEndpoint     *endpointRecord   `json:"active_endpoint,omitempty"`
+	RetainedEndpoint   *preparedEndpoint `json:"retained_endpoint,omitempty"`
+}
+
+type preparedEndpoint struct {
+	Address      string `json:"address"`
+	Origin       string `json:"origin"`
+	RecoveryOnly bool   `json:"recovery_only,omitempty"`
+}
+
+func (p preparedEndpoint) sameRoute(other preparedEndpoint) bool {
+	return p.Address == other.Address && p.Origin == other.Origin
+}
+
+type endpointRecord struct {
+	preparedEndpoint
+	Generation int64 `json:"generation"`
 }
 
 func newCredentials() (credentials, error) {

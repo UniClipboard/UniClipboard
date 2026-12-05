@@ -13,13 +13,14 @@ import (
 const maxPendingDevices = 64
 
 var errTooManyPending = errors.New("too many unapproved devices")
+var errEndpointApprovalRequired = errors.New("changing the known endpoint requires verified recovery")
 
 const tailcatInstance = string(BackendTailcat)
 
 // recordPeer stores a device whose key a backend proved, and its path on the
 // given instance. Nothing becomes trusted: a new device and its binding start
 // pending, a revoked one goes back to pending.
-func (e *Engine) recordPeer(instance string, v peerbackend.Verified) (store.Device, store.Binding, error) {
+func (e *Engine) recordPeer(instance string, v peerbackend.Verified, explicit bool) (store.Device, store.Binding, error) {
 	id := identity.DeviceID(v.PublicKey)
 	prev, perr := e.st.Device(id)
 	known := perr == nil
@@ -57,7 +58,11 @@ func (e *Engine) recordPeer(instance string, v peerbackend.Verified) (store.Devi
 	}
 	changed = changed || pberr != nil || pb.Revision != b.Revision
 	endpoint := b.Endpoint
-	if v.Addr != "" {
+	protectedEndpoint := instance == tailcatInstance && b.State == store.BindingAuthorized && len(b.Endpoint) > 0
+	if protectedEndpoint && explicit && v.Addr != "" && v.Addr != string(b.Endpoint) {
+		return store.Device{}, store.Binding{}, errEndpointApprovalRequired
+	}
+	if v.Addr != "" && b.EndpointGeneration == 0 && !protectedEndpoint {
 		endpoint = []byte(v.Addr)
 	}
 	ticket := b.Ticket || v.Ticket

@@ -186,6 +186,10 @@ func (s *Subscription) Close() error
 
 `Settings` includes the device name, rendezvous URL, transfer limits, global `Sync`, `BackendPolicies`, history cleanup and file-cache settings. Global `Sync` controls enablement, automatic and restore sends, file and directory policy, and introductions. Backend policies contain the per-backend text, image and file switches and automatic file threshold. An empty device name uses the saved default name chosen at creation.
 
+Hosts persist `Sync.Relay.ManagedDERP` as part of the self-hosted Relay settings. The host assembles its built-in network transport from that setting at startup. The Engine provides identity-backed signing for enrollment. The host reports the active endpoint mode and pending restart without returning the instance key or Tailcat address.
+
+`ExportEndpointRecovery(ctx, peerID, fingerprint)` prepares a managed endpoint and returns a sensitive ticket with a five-minute expiry. `JoinEndpointRecovery(ctx, ticket, fingerprint)` verifies the issuer's candidate and updates its existing authorized Tailcat binding. The caller supplies the full confirmed device-pair fingerprint for each operation. Keep the ticket out of logs, events, history, and normal pairing. See the [endpoint recovery protocol](identity-protocol.md#47-recovery-for-an-unreachable-endpoint).
+
 `UpdateSettingsRequest{ExpectedRevision, Value}` 替换完整配置，修订不匹配报 `conflict`；验证失败无字段生效。返回 `SettingsState{Revision, Value}`。名称仅影响之后的握手；端点仅影响之后的新配对码请求；大小限制在新传输开始时取快照。在途传输不追溯。同步开关过滤规则沿用 0002。
 
 DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Options.History`，见历史契约。桌面配置中的 inbox 修改继续显示需重启。文件加载失败信息由桌面配置层持有，不能作为 SDK 配置状态的底层错误直接转发。

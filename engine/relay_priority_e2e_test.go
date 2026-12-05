@@ -128,9 +128,14 @@ func TestExplicitSendPreservesRelayCommitE2E(t *testing.T) {
 			if err := receiver.SetRuntimeState(ctx, engine.RuntimeActive); err != nil {
 				t.Fatal(err)
 			}
+			// The receiver assembles the pending transfers serially. Allow both
+			// receipts to complete before checking the persisted payloads.
+			waitUntil(t, 15*time.Second, "receiver acknowledged both deliveries", func() bool { return relay.ActiveTransferCount() == 0 })
 			waitForHistoryText(t, receiver, senderID, tc.text, 2)
 			waitForHistoryText(t, receiver, senderID, cText, 2)
-			waitUntil(t, 5*time.Second, "receiver acknowledged both deliveries", func() bool { return relay.ActiveTransferCount() == 0 })
+			if got := senderDeletes.Load(); got != 0 {
+				t.Fatalf("sender deleted %d committed transfers, want 0", got)
+			}
 			t.Log("Receiver retained both payloads and consumed both mailbox entries")
 		})
 	}

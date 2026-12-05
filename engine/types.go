@@ -55,6 +55,7 @@ type DirectorySyncSettings struct {
 // fallback used when a target peer's P2P session is offline (0036).
 type RelaySyncSettings struct {
 	Enabled      bool   `json:"enabled"`
+	ManagedDERP  bool   `json:"managed_derp,omitempty"` // host-managed network setting
 	URL          string `json:"url,omitempty"`
 	AccessKey    string `json:"-"`                        // secret: never serialized in State snapshots
 	HasAccessKey bool   `json:"has_access_key,omitempty"` // output-only indicator set in State snapshots
@@ -205,9 +206,8 @@ type PairingCodeState struct {
 	ExpiresAtMs int64 `json:"expires_at_ms,omitempty"`
 }
 
-// SensitiveTicket is a full pairing ticket as text. Whoever holds it can
-// start pairing with this device (which still needs the user's approval on
-// both sides); treat it like a password.
+// SensitiveTicket is a full pairing or endpoint recovery ticket as text.
+// Treat it like a password.
 type SensitiveTicket struct {
 	Ticket      string `json:"ticket"`
 	ExpiresAtMs int64  `json:"expires_at_ms"`

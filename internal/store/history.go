@@ -111,6 +111,9 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	func(tx *sql.Tx) error {
 		return ensureColumn(tx, "sync_dedup", "relay_signature", "TEXT NOT NULL DEFAULT ''")
 	},
+	func(tx *sql.Tx) error {
+		return ensureColumn(tx, "device_bindings", "endpoint_generation", "INTEGER NOT NULL DEFAULT 0")
+	},
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {

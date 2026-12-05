@@ -43,6 +43,7 @@ type inlineE2EProxy struct {
 	rejectInlineStatus      int
 	rejectInlineBody        string
 	dropNextAnnounceSSE     bool
+	droppedAnnounceTransfer string
 	corruptNextInlineSSE    bool
 	raceCatchUpWithAnnounce bool
 	chunkGetDelay           time.Duration
@@ -214,6 +215,11 @@ func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSE
 		return raw, false
 	}
 	p.mu.Lock()
+	if p.droppedAnnounceTransfer != "" && p.droppedAnnounceTransfer == ev.TransferID {
+		p.mu.Unlock()
+		// Hide replay for this transfer too, so the receiver must list the mailbox.
+		return nil, false
+	}
 	drop := p.dropNextAnnounceSSE
 	corrupt := p.corruptNextInlineSSE
 	raceCatchUp := p.raceCatchUpWithAnnounce
@@ -224,6 +230,7 @@ func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSE
 	}
 	if drop {
 		p.dropNextAnnounceSSE = false
+		p.droppedAnnounceTransfer = ev.TransferID
 	}
 	if corrupt {
 		p.corruptNextInlineSSE = false
@@ -244,8 +251,7 @@ func (p *inlineE2EProxy) interceptEventFrame(_ *http.Request, ev relayserver.SSE
 	}
 
 	if drop {
-		// Returning drop=true closes the WebSocket stream on the server before delivering the frame,
-		// forcing receiver reconnect catch-up!
+		// Close the initial stream before delivering this announcement.
 		return nil, true
 	}
 	if corrupt {
@@ -520,6 +526,12 @@ func TestRelayShortTextInlineE2E(t *testing.T) {
 	sendRelayDiagnosticText(t, ctx, phone, macID, "inline-e2e-catchup", catchUpText, engine.TargetSent)
 	catchupHistoryID := waitForHistoryText(t, mac, phoneID, catchUpText, 3)
 	waitUntil(t, 5*time.Second, "catch-up ack cleaned", func() bool { return srv.ActiveTransferCount() == 0 })
+	proxy.mu.Lock()
+	dropped := proxy.droppedAnnounceTransfer != "" && proxy.droppedAnnounceTransfer == proxy.lastInlineTransferID
+	proxy.mu.Unlock()
+	if !dropped {
+		t.Fatal("the catch-up fixture did not drop the inline transfer announcement")
+	}
 	if proxy.s3Puts.Load() != 0 || proxy.s3Gets.Load() != 0 || proxy.s3Deletes.Load() != 0 || proxy.chunkDirectGets.Load() != 1 {
 		t.Fatalf("catch-up expected 0 S3 ops and 1 direct chunk GET; got put=%d get=%d del=%d directGet=%d",
 			proxy.s3Puts.Load(), proxy.s3Gets.Load(), proxy.s3Deletes.Load(), proxy.chunkDirectGets.Load())

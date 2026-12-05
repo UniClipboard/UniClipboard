@@ -48,24 +48,34 @@ func (n *Node) ConfigureExternal(cfg config.ExternalAPI) error {
 	}
 	n.externalMu.Lock()
 	defer n.externalMu.Unlock()
-	if n.runCtx == nil || n.externalClosed || (n.externalRuntime == nil && !cfg.Enabled) {
+	if n.runCtx == nil || n.externalClosed {
 		return nil
 	}
-	if n.externalRuntime != nil && n.externalRuntime.config == cfg {
+	if n.externalRuntime == nil && !cfg.Enabled {
+		n.externalErr = ""
+		return nil
+	}
+	if n.externalRuntime != nil && n.externalRuntime.config == cfg && n.externalErr == "" {
 		return nil
 	}
 	n.stopExternalLocked()
+	n.externalErr = ""
 	if !cfg.Enabled {
 		return nil
 	}
-	return n.startExternalLocked(cfg)
+	err := n.startExternalLocked(cfg)
+	if err != nil {
+		n.externalErr = err.Error()
+	}
+	return err
 }
 
 func (n *Node) startExternalLocked(cfg config.ExternalAPI) error {
 	address, port, err := net.SplitHostPort(cfg.Listen)
-	if err != nil || (address != "127.0.0.1" && address != "::1" && address != "localhost") {
+	if err != nil || (address != "127.0.0.1" && address != "::1" && address != "localhost" && address != "0.0.0.0") {
 		return errors.New("invalid external API listener")
 	}
+	allowAnyHost := address == "0.0.0.0"
 	if address == "localhost" {
 		address = "127.0.0.1"
 	}
@@ -79,6 +89,7 @@ func (n *Node) startExternalLocked(cfg config.ExternalAPI) error {
 		return err
 	}
 	runtime.handler = extapi.New(n, runtime.staging, port, cfg.AllowRead, cfg.AllowWrite, runtime.authenticate)
+	runtime.handler.SetAllowAnyHost(allowAnyHost)
 	runtime.server = &http.Server{
 		Handler: http.HandlerFunc(runtime.serve), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 15 * time.Second,
 		MaxHeaderBytes: 16 << 10, ErrorLog: log.New(io.Discard, "", 0),
@@ -212,6 +223,43 @@ func (n *Node) closeExternal() {
 	defer n.externalMu.Unlock()
 	n.externalClosed = true
 	n.stopExternalLocked()
+}
+
+// ExternalAPIStatus reports whether the external listener is currently active
+// and any sanitized bind/startup error from the last apply attempt.
+func (n *Node) ExternalAPIStatus() (listening bool, errMsg string) {
+	n.externalMu.Lock()
+	defer n.externalMu.Unlock()
+	return n.externalRuntime != nil, n.externalErr
+}
+
+// ExternalAPIToken reads the current bearer token without creating one.
+// If no token has been generated yet, it returns ("", nil).
+func (n *Node) ExternalAPIToken() (string, error) {
+	n.externalMu.Lock()
+	defer n.externalMu.Unlock()
+	token, err := exttoken.Read(n.dataDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return token, err
+}
+
+// EnsureExternalAPIToken returns the existing bearer token or generates one
+// if none exists yet, updating any active listener immediately.
+func (n *Node) EnsureExternalAPIToken() (string, error) {
+	n.externalMu.Lock()
+	defer n.externalMu.Unlock()
+	token, err := exttoken.Update(n.dataDir, false)
+	if err != nil {
+		return "", err
+	}
+	if r := n.externalRuntime; r != nil {
+		r.mu.Lock()
+		r.setTokenLocked(token)
+		r.mu.Unlock()
+	}
+	return token, nil
 }
 
 // RotateExternalAPIToken rotates through the owner-only socket so active event

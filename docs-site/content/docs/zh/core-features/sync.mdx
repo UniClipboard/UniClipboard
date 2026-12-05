@@ -3,7 +3,7 @@ title: 剪贴板同步
 description: 跨电脑（Windows / Linux / macOS）与手机（iOS / Android）的剪贴板同步流水线、实机演示、支持内容类型与常用开关。
 ---
 
-UniClipboard（`unic`）在已配对并互相批准的设备之间同步剪贴板。每次复制都会**先写入本机历史**，再按设置发送给其他设备；网络断开或发送失败**不会撤销本机历史**，收到的内容也**不会再次转发**给第三台设备。
+UniClipboard（`unic`）在已配对并互相批准的设备之间同步剪贴板。通过采集和历史规则的复制会**先写入本机历史**，再按设置同步。网络断开或发送失败**不会撤销本机历史**。收到的内容**不会再次转发**给第三台设备。
 
 ## 一次复制经历什么
 
@@ -40,7 +40,7 @@ flowchart LR
     ![Arch Linux Wayland 虚拟机实机演示：接收来自 Windows-11-PC 的文件与文本并显示已接收](/images/docs/core-features/sync-linux-demo.png)
   </Tab>
   <Tab value="macOS 桌面端">
-    在 macOS 上，每次 `⌘C` 复制都会进入本地历史并同步给其他设备；对端发来的内容自动写入 `NSPasteboard`，直接 `⌘V` 即可粘贴。需要跨历史挑选时，按 `⌘ ⌃ V` 唤出快捷面板即可搜索并粘贴回原应用。
+    在 macOS 上，如果 UniClipboard 在采集时检测到来源应用的保密标记，就会跳过该内容的入库和同步。内容仍可在本机粘贴。对端发来的内容自动写入 `NSPasteboard`，按 `⌘V` 即可粘贴。按 `⌘ ⌃ V` 可打开快捷面板，搜索并粘贴历史内容。
 
     ![桌面端历史列表中的多类型内容与每台目标设备的同步送达状态](/images/docs/core-features/sync-history-status.png)
   </Tab>

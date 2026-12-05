@@ -27,29 +27,36 @@ allow_read = true
 allow_write = true
 ```
 
-The listener accepts `127.0.0.1`, `localhost` or `[::1]` with a decimal port
-from 1 to 65535. `localhost` binds to `127.0.0.1` without name resolution.
+The listener accepts `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` with a
+decimal port from 1 to 65535. `localhost` binds to `127.0.0.1` without name
+resolution; `0.0.0.0` binds all interfaces for trusted LAN access.
 The configuration takes effect immediately for `standalone` and `desktop`
 generations. Changes to the address or permissions restart the listener.
 Disabling it closes existing connections. Binding failure is reported as a
-saved-but-not-applied configuration error. The private control socket remains
-available. A `cli-temporary` generation always skips the listener. When disabled,
-the service allocates no listener, request buffers, event queues, subscriptions,
-file watch, or timers. Explicit token commands still work.
+saved-but-not-applied configuration error (and surfaced on `ConfigState` via
+runtime-only `listening` and `listen_error` fields). The private control socket
+remains available. A `cli-temporary` generation always skips the listener. When
+disabled, the service allocates no listener, request buffers, event queues,
+subscriptions, file watch, or timers. Explicit token commands still work.
 
-Every request requires `Authorization: Bearer <token>`. Accepted Host values
-are `127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>`.
-A nonempty Origin or a different Host returns 403. Responses carry no CORS
+Every request requires `Authorization: Bearer <token>`. On loopback listeners
+(`127.0.0.1`, `localhost`, `[::1]`), accepted Host values are
+`127.0.0.1:<port>`, `localhost:<port>` and `[::1]:<port>`. When explicitly
+bound to `0.0.0.0`, any valid Host matching the configured port is accepted.
+A nonempty Origin or an invalid Host returns 403. Responses carry no CORS
 headers. Query credentials are rejected. Missing or invalid credentials return
 401. Control, history, configuration, plugin, and lifecycle routes stay on the
 private socket. Error bodies expose a fixed `reason` and a generic `error`.
 
 `unic api token show` prints the current token, creating it when needed.
 `unic api token rotate` replaces the 256-bit token atomically and revokes
-existing event streams authorized by the old token. Rotation uses
-`POST /v1/external-api/token/rotate` with the existing owner-only connection
-when the daemon is available. The CLI can rotate the token file directly while
-the daemon is stopped. These commands never start a daemon.
+existing event streams authorized by the old token. Desktop and local clients
+may also manage the token over the owner-only control socket using
+`GET /v1/external-api/token` (read without creating), `POST /v1/external-api/token`
+(read or create), and `POST /v1/external-api/token/rotate` (rotate and revoke
+active streams); all token responses carry `Cache-Control: no-store`. The CLI
+can rotate the token file directly while the daemon is stopped. These commands
+never start a daemon.
 The token is kept in the private profile file `external-api.token`, with mode
 `0600` on Unix and a current-user ACL on Windows. It is
 excluded from configuration, events, logs, telemetry, and diagnostic bundles.

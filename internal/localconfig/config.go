@@ -90,18 +90,22 @@ type Config struct {
 	ExternalAPI   ExternalAPI             `toml:"external_api" json:"external_api"`
 }
 
-// ExternalAPI configures the optional loopback clipboard listener.
+// ExternalAPI configures the optional HTTP clipboard listener.
+// Listening and ListenError are runtime-only status fields populated by the
+// service on ConfigState and never written to config.toml.
 type ExternalAPI struct {
-	Enabled    bool   `toml:"enabled" json:"enabled"`
-	Listen     string `toml:"listen" json:"listen"`
-	AllowRead  bool   `toml:"allow_read" json:"allow_read"`
-	AllowWrite bool   `toml:"allow_write" json:"allow_write"`
+	Enabled     bool   `toml:"enabled" json:"enabled"`
+	Listen      string `toml:"listen" json:"listen"`
+	AllowRead   bool   `toml:"allow_read" json:"allow_read"`
+	AllowWrite  bool   `toml:"allow_write" json:"allow_write"`
+	Listening   bool   `toml:"-" json:"listening,omitempty"`
+	ListenError string `toml:"-" json:"listen_error,omitempty"`
 }
 
 func (a ExternalAPI) validate() error {
 	host, port, err := net.SplitHostPort(a.Listen)
-	if err != nil || a.Listen != net.JoinHostPort(host, port) || (host != "127.0.0.1" && host != "::1" && host != "localhost") {
-		return errors.New("external_api.listen: use 127.0.0.1, localhost, or [::1] with a port")
+	if err != nil || a.Listen != net.JoinHostPort(host, port) || (host != "127.0.0.1" && host != "::1" && host != "localhost" && host != "0.0.0.0") {
+		return errors.New("external_api.listen: use 127.0.0.1, localhost, [::1], or 0.0.0.0 with a port")
 	}
 	number, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || number == 0 || strconv.FormatUint(number, 10) != port {

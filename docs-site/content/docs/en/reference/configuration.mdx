@@ -50,7 +50,7 @@ Desktop settings; the CLI service only persists them.
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |
-| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while the pill is visible; `""` disables keyboard trigger |
+| `cue.shortcut` | `"Space"` | Ephemeral trigger shortcut active only while an Action Cue is visible (inactive during receive progress); `""` disables keyboard trigger |
 | `cue.allow_local_copy` | `false` | Allow eligible plugins to trigger Action Cue on local copies |
 | `quick_open.url` / `reveal` / `file` | `true` | Built-in Quick Open actions: web links, reveal received files/folders, open safe files |
 | `quick_open.app` / `reveal_path` / `email` | `false` | Built-in Quick Open actions: allowlisted app deep links, local absolute path text, email addresses |
@@ -110,7 +110,7 @@ Configure encrypted temporary HTTP delivery and optional managed Tailcat DERP. S
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Enable the external clipboard API for a persistent service |
-| `listen` | `"127.0.0.1:17420"` | Loopback address and port. Use `127.0.0.1`, `localhost`, or `[::1]` |
+| `listen` | `"127.0.0.1:17420"` | Listen address and port (`1–65535`). Supports loopback `127.0.0.1`, `localhost`, `[::1]`, or `0.0.0.0` for trusted LAN access over unencrypted HTTP |
 | `allow_read` | `true` | Allow clipboard reads and event subscriptions |
 | `allow_write` | `true` | Allow clipboard writes and sync submissions |
 

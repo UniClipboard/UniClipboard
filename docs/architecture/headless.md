@@ -72,7 +72,7 @@ History restore continues to respect `sync.on_restore`.
 ### External clipboard API
 
 Persistent `unicd` generations can serve the [external clipboard API](../contracts/local-service-contract.md#external-clipboard-api)
-on a dedicated loopback TCP listener. The owner-only control socket remains the
+on a dedicated TCP listener (loopback `127.0.0.1`/`localhost`/`[::1]` by default, or `0.0.0.0` when explicitly configured for trusted LAN access). The owner-only control socket remains the
 management entry point. Desktop Settings > External API and the profile
 configuration control the same listener. The default is disabled. Disabling
 the API closes its listener and active streams and releases its event and
@@ -90,6 +90,13 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+The macOS adapter checks pasteboard types before reading content for capture. It
+treats `org.nspasteboard.ConcealedType` as a request to keep the copy out of
+history and sync. The adapter observes an empty baseline or change for that
+generation. For a new concealed copy after baseline, the local audit records
+the fixed concealment category without clipboard contents. This check runs in
+the host before the Sensitive Content Guard. Local paste and explicit
+clipboard reads use the system pasteboard.
 A missing adapter is normal. Observe and Apply are `unavailable` until an adapter declares its abilities.
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
@@ -65,7 +66,7 @@ func (c *Coordinator) Observe(ev api.Event) {
 	case "cue.cleared":
 		c.Hidden(ev.Info)
 		c.Wake()
-	case "cue.updated":
+	case "cue.updated", "operations":
 		c.Wake()
 	}
 }
@@ -124,17 +125,17 @@ func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 	read, cancelRead := context.WithTimeout(ctx, time.Second)
 	state, err := c.client.Cue(read)
 	cancelRead()
-	if err != nil || state.Slot == nil {
+	hasSlot := err == nil && state.Slot != nil && time.Now().Before(time.UnixMilli(state.Slot.ExpiresAtMs))
+	if !hasSlot {
+		if c.reconcileReceive(ctx, shown) {
+			return time.Now().Add(2 * time.Second)
+		}
 		c.clearWindow(ctx, shown)
 		return time.Time{}
 	}
 
 	id := state.Slot.CueID
 	expires := time.UnixMilli(state.Slot.ExpiresAtMs)
-	if !time.Now().Before(expires) {
-		c.clearWindow(ctx, shown)
-		return time.Time{}
-	}
 	c.mu.Lock()
 	if c.candidate != id {
 		c.candidate, c.hidden, c.desired = id, false, binding{}
@@ -165,6 +166,37 @@ func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 	c.mu.Unlock()
 	c.queueShortcut()
 	return expires
+}
+
+func (c *Coordinator) reconcileReceive(ctx context.Context, shown *string) bool {
+	readOps, cancelOps := context.WithTimeout(ctx, time.Second)
+	ops, err := c.client.Operations(readOps, api.OperationsFilter{Active: true})
+	cancelOps()
+	if err != nil {
+		return false
+	}
+	hasReceive := false
+	for _, op := range ops {
+		if op.Kind == engine.OperationReceive && cue.ShouldShowReceiveCue(op.Receive) {
+			hasReceive = true
+			break
+		}
+	}
+	if !hasReceive {
+		return false
+	}
+	// Release any previous Action Cue shortcut while showing receive progress.
+	c.mu.Lock()
+	c.candidate, c.hidden, c.desired = "", false, binding{}
+	c.mu.Unlock()
+	c.queueShortcut()
+	*shown = ""
+
+	showCtx, cancelShow := context.WithTimeout(ctx, 2*time.Second)
+	defer cancelShow()
+	var visible Visibility
+	_ = c.show(showCtx, "", &visible)
+	return true
 }
 
 func (c *Coordinator) show(ctx context.Context, cueID string, visible *Visibility) error {

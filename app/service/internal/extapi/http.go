@@ -7,6 +7,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/url"
 	"path"
@@ -35,6 +36,7 @@ type Handler struct {
 	backend      Backend
 	stagingDir   string
 	port         string
+	allowAnyHost bool
 	allowRead    bool
 	allowWrite   bool
 	authenticate func(string) (<-chan struct{}, bool)
@@ -117,12 +119,29 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.routes.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), revocationKey, revoke)))
 }
 
+// SetAllowAnyHost relaxes the loopback-only Host header check when the
+// listener is explicitly bound to 0.0.0.0. Requests must still match the
+// configured port, carry no Origin header, and present a valid bearer token.
+func (h *Handler) SetAllowAnyHost(allow bool) {
+	h.allowAnyHost = allow
+}
+
 func (h *Handler) validHost(host string) bool {
-	switch strings.ToLower(host) {
-	case "127.0.0.1:" + h.port, "localhost:" + h.port, "[::1]:" + h.port:
-		return true
+	if !h.allowAnyHost {
+		switch strings.ToLower(host) {
+		case "127.0.0.1:" + h.port, "localhost:" + h.port, "[::1]:" + h.port:
+			return true
+		}
+		return false
 	}
-	return false
+	if host == "" || strings.ContainsAny(host, " \t\r\n/\\") {
+		return false
+	}
+	name, port, err := net.SplitHostPort(host)
+	if err == nil {
+		return name != "" && port == h.port
+	}
+	return h.port == "80" && !strings.Contains(host, ":")
 }
 
 func hasOrigin(header http.Header) bool {

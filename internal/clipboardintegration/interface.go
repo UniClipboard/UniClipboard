@@ -17,6 +17,19 @@ type Board interface {
 	Read() (clip.Snapshot, error)
 	Write(clip.Snapshot) error
 }
+
+// readForCapture honors a board's privacy markers on observation and write-back.
+// A blocked read supplies the copy ID and marker without clipboard content.
+func readForCapture(b Board) (clip.Snapshot, string, error) {
+	if source, ok := b.(interface {
+		ReadForCapture() (clip.Snapshot, string, error)
+	}); ok {
+		return source.ReadForCapture()
+	}
+	snapshot, err := b.Read()
+	return snapshot, "", err
+}
+
 type Engine interface {
 	ImportContent(context.Context, engine.ContentInput) (engine.ContentHandle, error)
 	RetainContent(context.Context, engine.ContentID) (engine.ContentHandle, error)

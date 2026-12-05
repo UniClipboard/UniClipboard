@@ -114,8 +114,8 @@ func TestProductionExternalAPI(t *testing.T) {
 		t.Fatal("external API was enabled in a default profile")
 	}
 	a.assertOff(t)
-	if _, err := a.command(t, "config", "set", "external_api.listen", `"0.0.0.0:17420"`); err == nil {
-		t.Fatal("non-loopback configuration was accepted")
+	if _, err := a.command(t, "config", "set", "external_api.listen", `"192.0.2.1:17420"`); err == nil {
+		t.Fatal("unsupported non-loopback configuration was accepted")
 	}
 	verifyExternalBindConflict(t, a)
 	a.enable(t)

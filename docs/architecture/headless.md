@@ -88,6 +88,13 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
+The macOS adapter checks pasteboard types before reading content for capture. It
+treats `org.nspasteboard.ConcealedType` as a request to keep the copy out of
+history and sync. The adapter observes an empty baseline or change for that
+generation. For a new concealed copy after baseline, the local audit records
+the fixed concealment category without clipboard contents. This check runs in
+the host before the Sensitive Content Guard. Local paste and explicit
+clipboard reads use the system pasteboard.
 A missing adapter is normal. Observe and Apply are `unavailable` until an adapter declares its abilities.
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.

@@ -142,63 +142,103 @@ func filePaths(board objc.ID) []string {
 	return paths
 }
 
-func (b *Board) Read() (snapshot clip.Snapshot, err error) {
+func readFiles(board objc.ID) (files []clip.File, hasReadableFile bool) {
+	for _, path := range filePaths(board) {
+		path = filepath.Clean(path)
+		file := clip.File{Name: filepath.Base(path), Path: path}
+		if info, err := os.Stat(path); err == nil {
+			file.Size, file.Directory = info.Size(), info.IsDir()
+			if info.IsDir() {
+				hasReadableFile = true
+			} else if f, err := os.Open(path); err == nil {
+				_ = f.Close()
+				hasReadableFile = true
+			}
+		}
+		files = append(files, file)
+	}
+	return files, hasReadableFile
+}
+
+func readParts(board objc.ID, imagesOnly bool) ([]clip.Part, error) {
+	var parts []clip.Part
+	for _, format := range contentTypes {
+		if imagesOnly && format.format != clip.PNG {
+			continue
+		}
+		for _, name := range format.types {
+			typ := nsString(name)
+			data := send(board, "dataForType:", typ)
+			if data == 0 {
+				continue
+			}
+			if format.format == clip.Text && name != format.types[0] {
+				value := send(board, "stringForType:", typ)
+				data = send(value, "dataUsingEncoding:", uint64(4))
+			}
+			if format.format == clip.PNG && name != format.types[0] {
+				rep := send(objc.ID(objc.GetClass("NSBitmapImageRep")), "imageRepWithData:", data)
+				data = send(rep, "representationUsingType:properties:", uint64(4), send(objc.ID(objc.GetClass("NSDictionary")), "dictionary"))
+			}
+			bytes, err := nsBytes(data)
+			if err != nil {
+				return parts, err
+			}
+			if len(bytes) > 0 {
+				parts = append(parts, clip.Part{Format: format.format, Data: bytes})
+				break
+			}
+		}
+	}
+	return parts, nil
+}
+
+func hasConcealedType(board objc.ID) bool {
+	// A producer can add this type to the board itself after writing an item.
+	types := send(board, "types")
+	return objc.Send[bool](types, objc.RegisterName("containsObject:"), nsString("org.nspasteboard.ConcealedType"))
+}
+
+func (b *Board) Read() (clip.Snapshot, error) {
+	snapshot, _, err := b.read(false)
+	return snapshot, err
+}
+
+// ReadForCapture respects the source application's request to keep content out of history.
+func (b *Board) ReadForCapture() (clip.Snapshot, string, error) {
+	snapshot, marker, err := b.read(true)
+	if err != nil {
+		return clip.Snapshot{}, "", err
+	}
+	return snapshot, marker, nil
+}
+
+func (b *Board) read(filterConcealed bool) (snapshot clip.Snapshot, marker string, err error) {
 	err = b.use(func(board objc.ID) error {
 		token := changeCount(board)
-		snapshot.CopyID = strconv.FormatUint(token, 10)
-		hasReadableFile := false
-		for _, path := range filePaths(board) {
-			path = filepath.Clean(path)
-			file := clip.File{Name: filepath.Base(path), Path: path}
-			if info, e := os.Stat(path); e == nil {
-				file.Size, file.Directory = info.Size(), info.IsDir()
-				if info.IsDir() {
-					hasReadableFile = true
-				} else if f, oe := os.Open(path); oe == nil {
-					_ = f.Close()
-					hasReadableFile = true
+		copyID := strconv.FormatUint(token, 10)
+		snapshot.CopyID = copyID
+		concealed := filterConcealed && hasConcealedType(board)
+		if !concealed {
+			files, hasReadableFile := readFiles(board)
+			if hasReadableFile {
+				snapshot.Files = files
+			} else {
+				// Sandboxed apps can place an inaccessible file URL alongside
+				// image data. Read only the image when these are the only files.
+				parts, err := readParts(board, len(files) > 0)
+				snapshot.Parts = parts
+				if err != nil {
+					return err
 				}
 			}
-			snapshot.Files = append(snapshot.Files, file)
-		}
-		imagesOnly := len(snapshot.Files) > 0 && !hasReadableFile
-		if imagesOnly {
-			// Sandboxed apps (e.g. WeChat) may put an inaccessible Container file-url
-			// alongside image data; fall back to image formats without syncing filenames as text.
-			snapshot.Files = nil
-		}
-		if len(snapshot.Files) == 0 {
-			for _, format := range contentTypes {
-				if imagesOnly && format.format != clip.PNG {
-					continue
-				}
-				for _, name := range format.types {
-					typ := nsString(name)
-					data := send(board, "dataForType:", typ)
-					if data == 0 {
-						continue
-					}
-					if format.format == clip.Text && name != format.types[0] {
-						value := send(board, "stringForType:", typ)
-						data = send(value, "dataUsingEncoding:", uint64(4))
-					}
-					if format.format == clip.PNG && name != format.types[0] {
-						rep := send(objc.ID(objc.GetClass("NSBitmapImageRep")), "imageRepWithData:", data)
-						data = send(rep, "representationUsingType:properties:", uint64(4), send(objc.ID(objc.GetClass("NSDictionary")), "dictionary"))
-					}
-					bytes, e := nsBytes(data)
-					if e != nil {
-						return e
-					}
-					if len(bytes) > 0 {
-						snapshot.Parts = append(snapshot.Parts, clip.Part{Format: format.format, Data: bytes})
-						break
-					}
-				}
+			if b.name == "" && !snapshot.Empty() {
+				_, snapshot.SourceApplication = pasteboardSource(board)
 			}
 		}
-		if b.name == "" && !snapshot.Empty() {
-			_, snapshot.SourceApplication = pasteboardSource(board)
+		if concealed || filterConcealed && hasConcealedType(board) {
+			snapshot = clip.Snapshot{CopyID: copyID}
+			marker = "concealed"
 		}
 		if changeCount(board) != token {
 			return errors.New("clipboard changed during read")
@@ -214,7 +254,7 @@ func (b *Board) ReadFileImage(copyID string) (png []byte) {
 	length := objc.RegisterName("length")
 	_ = b.use(func(board objc.ID) error {
 		token := changeCount(board)
-		if strconv.FormatUint(token, 10) != copyID {
+		if strconv.FormatUint(token, 10) != copyID || hasConcealedType(board) {
 			return nil
 		}
 		paths := filePaths(board)
@@ -237,7 +277,7 @@ func (b *Board) ReadFileImage(copyID string) (png []byte) {
 				continue
 			}
 			value, err := nsBytes(data)
-			if err == nil && len(value) > 0 && changeCount(board) == token {
+			if err == nil && len(value) > 0 && !hasConcealedType(board) && changeCount(board) == token {
 				png = value
 				break
 			}

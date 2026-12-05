@@ -37,6 +37,9 @@ named pasteboard and isolated daemon profiles. It checks headless startup,
 explicit Desktop opt-in on an existing standalone generation, duplicate adapter
 rejection, native content transfer, tracked application and lifecycle handoff. The daemon runs as a secondary
 executable in a signed test bundle to verify notification ownership admission.
+It also writes the concealed text format used by Bitwarden. It checks that
+the service skips history and sync for the marked copy, records the local
+block, preserves explicit clipboard access, and resumes ordinary capture.
 The receipt binds source and binary hashes. The general pasteboard and native
 application focus remain outside this test.
 

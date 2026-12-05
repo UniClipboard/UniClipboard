@@ -61,9 +61,9 @@ When the same chunk arrives via both paths, unic credits the first path to verif
 
 Choose **Policy or security blocks** in the left sidebar to inspect recorded blocks.
 
-![Desktop Audit Log security block detail showing a 1Password copy blocked before reading clipboard content](/images/docs/core-features/audit-log-security-block-en.png)
+![Desktop Audit Log security block detail showing a blocked 1Password copy](/images/docs/core-features/audit-log-security-block-en.png)
 
-- **Blocked before capture**: This entry means the host recorded a block before reading the clipboard content.
+- A **Blocked before capture** entry means the host kept the copy out of the capture pipeline. If macOS presents the concealment marker before the clipboard read, UniClipboard skips reading the content.
 - **Blocked by security rules**: When the sensitive content guard is enabled and text matches an enabled rule, the guard blocks sync and records the reason code in the timeline. The selected guard mode determines whether the item remains in history.
 
 <Callout type="info">

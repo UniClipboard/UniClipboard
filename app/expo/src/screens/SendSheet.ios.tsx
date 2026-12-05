@@ -39,6 +39,7 @@ import type { ClipboardItem } from '@/types/clipboard';
 import { formatFileSize } from '@/utils';
 import { SendDeviceAvatar } from './SendDeviceAvatar';
 import { recordSendDeviceUsage } from './sendDeviceUsage';
+import type { SendSession } from './sendSession';
 import { useHistorySend } from './useHistorySend';
 import {
   isDeviceConnected,
@@ -65,12 +66,14 @@ export function SendSheet({
   onDidDismiss,
   targetItem,
   initialDraftText,
+  sendSession,
 }: {
   visible: boolean;
   onClose: () => void;
   onDidDismiss: () => void;
   targetItem?: ClipboardItem | null;
   initialDraftText?: string | null;
+  sendSession?: SendSession;
 }) {
   const { t } = useTranslation();
   const { theme } = useTheme();
@@ -92,7 +95,7 @@ export function SendSheet({
     enterMultiSelect,
     toggleMultiSelect,
   } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, targetItem?.profileHash);
+  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash);
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
   const lastLiveActivitySig = useRef<string | null>(null);
 
@@ -149,7 +152,7 @@ export function SendSheet({
   }, [targetItem, draftText, t]);
 
   useEffect(() => {
-    if (!visible || mode !== 'live') return;
+    if (!visible || sendSession?.closed || mode !== 'live') return;
     const tracked = trustedDevices
       .map((device) => ({
         device,
@@ -226,7 +229,7 @@ export function SendSheet({
       failedCount: failed.length,
       route,
     });
-  }, [visible, mode, trustedDevices, historySend, buildContentSummary, t]);
+  }, [visible, mode, sendSession, trustedDevices, historySend, buildContentSummary, t]);
 
   const errorMessage = (error: unknown) =>
     t(`errors:engine.${parseEngineError(error).code}`, {
@@ -252,6 +255,19 @@ export function SendSheet({
       : t('share:send.title');
 
   const isSending = historySend.busy || composeSubmitting;
+
+  const stopLiveActivity = () => {
+    const phase = lastLiveActivitySig.current?.split('|', 1)[0];
+    if (phase === 'sending' || phase === 'confirming') {
+      lastLiveActivitySig.current = null;
+      void unicEngineNative.endSendLiveActivity();
+    }
+  };
+
+  const dismiss = () => {
+    stopLiveActivity();
+    onClose();
+  };
 
   const startLiveActivityImmediately = (deviceIds: string[]) => {
     const targets = deviceIds
@@ -294,32 +310,33 @@ export function SendSheet({
       Alert.alert(t('share:send.title'), t('share:compose.textHint'));
       return;
     }
-    if (composeSubmitting) return;
+    if (!sendSession || sendSession.closed || composeSubmitting) return;
     setComposeSubmitting(true);
     const effectiveIds = targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
     if (effectiveIds.length > 0) {
       startLiveActivityImmediately(effectiveIds);
     }
     try {
-      const res = await useEngineStore
-        .getState()
-        .commitText(trimmed, targetIds.length > 0 ? targetIds : undefined);
+      const res = await sendSession.run((id) =>
+        useEngineStore.getState().commitText(trimmed, targetIds.length > 0 ? targetIds : undefined, id),
+      );
+      if (!res || sendSession.closed) return;
       setDraftText('');
       if (res.operation_id) {
         recordSendDeviceUsage(targetIds);
         historySend.trackOperation(res.operation_id, effectiveIds);
       } else {
-        onClose();
+        dismiss();
       }
     } catch (err) {
-      Alert.alert(t('home:detail.sendTo'), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t('home:detail.sendTo'), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 
   const handleDirectSend = (deviceIds: string[]) => {
-    if (deviceIds.length === 0) return;
+    if (!sendSession || sendSession.closed || deviceIds.length === 0) return;
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     startLiveActivityImmediately(deviceIds);
     if (targetItem) {
@@ -345,32 +362,37 @@ export function SendSheet({
   };
 
   const handleReadClipboard = async () => {
-    if (isSending) return;
+    if (!sendSession || sendSession.closed || isSending) return;
     setComposeSubmitting(true);
     try {
-      const res = await useEngineStore.getState().readSystemClipboardAndCommit();
+      const res = await sendSession.run((id) =>
+        useEngineStore.getState().readSystemClipboardAndCommit(true, undefined, id),
+      );
+      if (!res || sendSession.closed) return;
       if (res.skipped) {
         Alert.alert(t('share:compose.clipboard'), t('share:compose.emptyClipboard'));
-      } else if (res.operation_id && availableDevices.length > 0) {
-        const ids = availableDevices.map((d) => d.id);
+      } else if (res.operation_id) {
+        const targets = availableDevices.length > 0 ? availableDevices : trustedDevices;
+        const ids = targets.map((d) => d.id);
         startLiveActivityImmediately(ids);
         historySend.trackOperation(res.operation_id, ids);
       } else {
-        onClose();
+        dismiss();
       }
     } catch (err) {
-      Alert.alert(t('share:compose.readClipboard'), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t('share:compose.readClipboard'), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 
   const handlePickFile = async () => {
-    if (isSending) return;
+    if (!sendSession || sendSession.closed || isSending) return;
     setComposeSubmitting(true);
     const targetIds = selectedDeviceIds.length > 0 ? selectedDeviceIds : undefined;
     try {
-      const res = await useEngineStore.getState().pickAndCommitFile(targetIds);
+      const res = await sendSession.run((id) => useEngineStore.getState().pickAndCommitFile(targetIds, id));
+      if (!res || sendSession.closed) return;
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
           if (targetIds) recordSendDeviceUsage(targetIds);
@@ -381,13 +403,13 @@ export function SendSheet({
           startLiveActivityImmediately(trackIds);
           historySend.trackOperation(res.submission.operation_id, trackIds);
         } else {
-          onClose();
+          dismiss();
         }
       }
     } catch (err) {
-      Alert.alert(t('share:compose.sendFile'), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t('share:compose.sendFile'), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 
@@ -412,10 +434,12 @@ export function SendSheet({
     <IosBottomSheet
       standalone
       visible={visible}
-      onDismiss={onClose}
-      onDidDismiss={onDidDismiss}
+      onDismiss={dismiss}
+      onDidDismiss={() => {
+        stopLiveActivity();
+        onDidDismiss();
+      }}
       detents={['large']}
-      interactiveDismissDisabled={isSending}
       backgroundColor={SHEET_BACKGROUND}
     >
       <RNHostView>
@@ -477,8 +501,7 @@ export function SendSheet({
                 testID="send-close"
                 accessibilityRole="button"
                 accessibilityLabel={t('common:action.close')}
-                disabled={!targetItem && isSending}
-                onPress={onClose}
+                onPress={dismiss}
               >
                 <GlassContainer shape="circle" interactive style={styles.circleButton}>
                   <X size={20} color={primaryIconHex} strokeWidth={2.2} />
@@ -509,7 +532,7 @@ export function SendSheet({
               ))}
               <View style={{ marginTop: 'auto' }}>
                 <Pressable
-                  onPress={onClose}
+                  onPress={dismiss}
                   style={[styles.capsuleCta, { backgroundColor: accentInk }]}
                 >
                   <Text style={[styles.capsuleCtaText, { color: onAccentInk }]}>
@@ -811,7 +834,7 @@ export function SendSheet({
                     testID={targetItem ? 'send-resend-item' : 'send-commit-text'}
                     disabled={(!footerDone && !canSubmitMulti) || isSending}
                     onPress={() => {
-                      if (footerDone) onClose();
+                      if (footerDone) dismiss();
                       else handleDirectSend(selectedDeviceIds);
                     }}
                     style={({ pressed }) => [

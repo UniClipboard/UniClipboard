@@ -17,12 +17,18 @@ export function SendSheetHost() {
   const [closing, setClosing] = useState(false);
   const [deviceUsageLoaded, setDeviceUsageLoaded] = useState(false);
   const close = useCallback(() => {
-    if (request && useSendSheetStore.getState().queue[0] === request) setClosing(true);
+    if (!request || useSendSheetStore.getState().queue[0] !== request) return;
+    void request.sendSession.cancel().catch(() => {
+      Alert.alert(i18n.t("share:send.unconfirmed"));
+    });
+    setClosing(true);
   }, [request]);
   const didDismiss = useCallback(() => {
+    if (!request || useSendSheetStore.getState().queue[0] !== request) return;
+    close();
     finish();
     setClosing(false);
-  }, [finish]);
+  }, [close, finish, request]);
 
   useEffect(() => {
     if (mode !== "live") return;
@@ -92,9 +98,11 @@ export function SendSheetHost() {
 
   return (
     <SendSheet
+      key={request?.sendSession.presentationID}
       visible={Boolean(request) && !closing && (mode !== "live" || deviceUsageLoaded)}
       targetItem={request?.item}
       initialDraftText={request?.draftText}
+      sendSession={request?.sendSession}
       onClose={close}
       onDidDismiss={didDismiss}
     />

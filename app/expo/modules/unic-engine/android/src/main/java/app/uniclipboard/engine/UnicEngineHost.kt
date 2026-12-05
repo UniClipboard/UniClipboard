@@ -1006,7 +1006,7 @@ internal object UnicEngineHost {
     overlayController?.suppressLogcatBriefly()
   }
 
-  fun observeCurrentForegroundClipboard(context: Context, explicit: Boolean): String {
+  fun observeCurrentForegroundClipboard(context: Context, explicit: Boolean, sendToken: CancelToken?): String {
     val app = ensureInitialized(context)
     val eng = engine ?: throw IllegalStateException("engine is not initialized")
     if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
@@ -1015,7 +1015,7 @@ internal object UnicEngineHost {
       return "{\"skipped\":true,\"reason\":\"baseline\"}"
     }
     val (snapshot, version) = readAndroidClipboard(app)
-    val result = observeClipSnapshot(app, eng, snapshot, explicit = explicit)
+    val result = observeClipSnapshot(app, eng, snapshot, explicit = explicit, sendToken = sendToken)
     rememberClipboardRead(snapshot, version, result)
     return result
   }
@@ -1053,6 +1053,7 @@ internal object UnicEngineHost {
     snap: AndroidClipSnapshot,
     explicit: Boolean,
     baselineOnly: Boolean = false,
+    sendToken: CancelToken? = null,
   ): String {
     if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
     if (snap is AndroidClipSnapshot.Empty) {
@@ -1081,7 +1082,13 @@ internal object UnicEngineHost {
         .put("sequence", nextSeq.toString())
         .put("mode", "change")
         .put("lease_id", leaseID)
-      val res = eng.observeClipboard(obsReq.toString())
+      val res = if (sendToken == null) {
+        eng.observeClipboard(obsReq.toString())
+      } else {
+        // Cancellation can return after admission. Reserve this sequence even on error.
+        observationSequence = nextSeq
+        eng.observeClipboardWithToken(sendToken, obsReq.toString())
+      }
       observationSequence = nextSeq
       lastObservedFingerprint = fp
       localClipboardChanged = true

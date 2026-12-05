@@ -40,6 +40,9 @@ type Observation struct {
 	// LocalOnly retains an ambiguous post-write change under the ordinary
 	// history policy without dispatching it to a sync backend.
 	LocalOnly bool `json:",omitempty"`
+	// CancelOnContext binds new submission work to the host's cancellation
+	// context. A duplicate observation does not acquire work it did not start.
+	CancelOnContext bool `json:",omitempty"`
 	// AppliedToken marks an observation the host knows is the echo of its own
 	// write for that apply ticket. Never set it just because the time fits.
 	AppliedToken ApplyToken
@@ -275,7 +278,7 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 	e.obsMu.Lock()
 	e.mu.Lock()
 	previous := e.obs.last
-	record, err := e.admitObservationLocked(o)
+	record, err := e.admitObservationLocked(ctx, o)
 	fresh := record != nil && record != previous
 	observationResult := DiagnosticResult("accepted")
 	if record != nil && record.finished {
@@ -307,30 +310,12 @@ func (e *Engine) ObserveClipboard(ctx context.Context, o Observation) (Observati
 	return waitObservation(ctx, record)
 }
 
-func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
+func (e *Engine) admitObservationLocked(ctx context.Context, o Observation) (*obsRecord, *Error) {
 	params := sha256.Sum256([]byte(string(o.Mode) + "\x00" + string(o.LeaseID) + "\x00" + string(o.AppliedToken) +
 		"\x00" + o.CopyID + "\x00" + strconv.FormatBool(o.LocalOnly)))
 	ob := &e.obs
-	if ob.epoch == o.Epoch && ob.last != nil && ob.last.seq == o.Sequence {
-		if ob.last.params != params {
-			return nil, newErr(CodeConflict, "that sequence number was used for another observation")
-		}
-		return ob.last, nil
-	}
-	newEpoch := ob.epoch != o.Epoch
-	switch {
-	case newEpoch && (o.Mode != ObserveBaseline || o.Sequence != 1):
-		return nil, newErr(CodeInvalidArgument, "a new epoch starts with a baseline at sequence 1")
-	case !newEpoch && o.Sequence <= ob.seq:
-		return nil, newErr(CodeConflict, "stale sequence number")
-	case !newEpoch && o.Mode == ObserveBaseline:
-		return nil, newErr(CodeInvalidArgument, "only the first observation of an epoch is a baseline")
-	}
-	if e.life != LifecycleRunning {
-		return nil, newErr(CodeInvalidState, "the engine is not running")
-	}
-	if o.Mode != ObserveBaseline && e.runtime == RuntimeSuspended {
-		return nil, newErr(CodeSuspended, "the host suspended networking; start a new epoch when resuming")
+	if record, err := e.checkObservationLocked(o, params); record != nil || err != nil {
+		return record, err
 	}
 	c, err := e.lookupContent(o.LeaseID, true)
 	if err != nil {
@@ -388,13 +373,45 @@ func (e *Engine) admitObservationLocked(o Observation) (*obsRecord, *Error) {
 		}
 		return finish(DispEmpty)
 	}
+	return e.startObservationSubmissionLocked(ctx, o, c, record)
+}
+
+func (e *Engine) checkObservationLocked(o Observation, params [32]byte) (*obsRecord, *Error) {
+	ob := &e.obs
+	if ob.epoch == o.Epoch && ob.last != nil && ob.last.seq == o.Sequence {
+		if ob.last.params != params {
+			return nil, newErr(CodeConflict, "that sequence number was used for another observation")
+		}
+		return ob.last, nil
+	}
+	newEpoch := ob.epoch != o.Epoch
+	switch {
+	case newEpoch && (o.Mode != ObserveBaseline || o.Sequence != 1):
+		return nil, newErr(CodeInvalidArgument, "a new epoch starts with a baseline at sequence 1")
+	case !newEpoch && o.Sequence <= ob.seq:
+		return nil, newErr(CodeConflict, "stale sequence number")
+	case !newEpoch && o.Mode == ObserveBaseline:
+		return nil, newErr(CodeInvalidArgument, "only the first observation of an epoch is a baseline")
+	case e.life != LifecycleRunning:
+		return nil, newErr(CodeInvalidState, "the engine is not running")
+	case o.Mode != ObserveBaseline && e.runtime == RuntimeSuspended:
+		return nil, newErr(CodeSuspended, "the host suspended networking; start a new epoch when resuming")
+	}
+	return nil, nil
+}
+
+func (e *Engine) startObservationSubmissionLocked(ctx context.Context, o Observation, c *contentObj, record *obsRecord) (*obsRecord, *Error) {
 	req := SubmitRequest{
 		RequestID: RequestID("obs:" + string(e.instance) + ":" + o.Epoch + ":" + strconv.FormatUint(o.Sequence, 10)),
 		LeaseID:   o.LeaseID,
 		Origin:    OriginClipboard,
 		localOnly: o.LocalOnly,
 	}
-	entry, err := e.startSubmissionLocked(req)
+	lifetime := context.Background()
+	if o.CancelOnContext {
+		lifetime = ctx
+	}
+	entry, err := e.startSubmissionLocked(lifetime, req)
 	if err != nil {
 		return nil, err
 	} // no admission, so this sequence remains retryable

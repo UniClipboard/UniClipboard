@@ -533,7 +533,7 @@ func (e *Engine) PreparePlainTextHistory(ctx context.Context, request RequestID,
 func (e *Engine) submitAction(ctx context.Context, req RunActionRequest, act *pipelineAction) (ActionResult, error) {
 	traceCtx := e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
-	entry, err := e.startSubmissionLocked(SubmitRequest{RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx})
+	entry, err := e.startSubmissionLocked(context.Background(), SubmitRequest{RequestID: req.RequestID, action: &actionRun{act: act, source: req.HistoryID}, traceCtx: traceCtx})
 	e.mu.Unlock()
 	if err != nil {
 		return ActionResult{}, err

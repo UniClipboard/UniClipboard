@@ -133,10 +133,10 @@ interface EngineStoreState {
 
   readHistoryFullText: (historyID: string) => Promise<string>;
   saveIncomingShare: (id: string) => Promise<ClipboardItem | null | undefined>;
-  commitText: (text: string, deviceIds?: string[]) => Promise<SubmissionResult>;
-  pickAndCommitFile: (deviceIds?: string[]) => Promise<PickAndCommitFileResult>;
-  resendHistoryItem: (historyID: string, deviceIds: string[]) => Promise<SubmissionResult>;
-  readSystemClipboardAndCommit: (explicit?: boolean, expectedChangeCount?: number) => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
+  commitText: (text: string, deviceIds?: string[], sessionID?: string) => Promise<SubmissionResult>;
+  pickAndCommitFile: (deviceIds?: string[], sessionID?: string) => Promise<PickAndCommitFileResult>;
+  resendHistoryItem: (historyID: string, deviceIds: string[], sessionID?: string) => Promise<SubmissionResult>;
+  readSystemClipboardAndCommit: (explicit?: boolean, expectedChangeCount?: number, sessionID?: string) => Promise<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>;
   applyToClipboard: (historyID: string) => Promise<void>;
   applyReceivedToClipboard: (receiptID: string) => Promise<void>;
   dismissReceived: (receiptID: string) => Promise<void>;
@@ -1207,31 +1207,31 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     return record;
   },
 
-  commitText: async (text, deviceIds) => {
-    const res = await unicEngineNative.commitText(text, deviceIds);
+  commitText: async (text, deviceIds, sessionID) => {
+    const res = await unicEngineNative.commitText(text, deviceIds, sessionID);
     await get().refreshHistory();
     return res;
   },
 
-  pickAndCommitFile: async (deviceIds) => {
-    const res = await unicEngineNative.pickAndCommitFile(deviceIds);
+  pickAndCommitFile: async (deviceIds, sessionID) => {
+    const res = await unicEngineNative.pickAndCommitFile(deviceIds, sessionID);
     if (!res.cancelled) {
       await get().refreshHistory();
     }
     return res;
   },
 
-  resendHistoryItem: async (historyID, deviceIds) => {
+  resendHistoryItem: async (historyID, deviceIds, sessionID) => {
     return unicEngineNative.resendHistoryItem({
       request_id: `mobile-resend-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       history_id: historyID,
       device_ids: deviceIds,
-    });
+    }, sessionID);
   },
 
-  readSystemClipboardAndCommit: async (explicit = true, expectedChangeCount?: number) => {
+  readSystemClipboardAndCommit: async (explicit = true, expectedChangeCount, sessionID) => {
     const hint = get().pendingClipboardHint;
-    const res = await unicEngineNative.readSystemClipboardAndCommit(explicit, expectedChangeCount);
+    const res = await unicEngineNative.readSystemClipboardAndCommit(explicit, expectedChangeCount, sessionID);
     if (hint && (expectedChangeCount === undefined || hint.changeCount === expectedChangeCount) &&
         res.reason !== "read_unavailable" && get().pendingClipboardHint === hint) {
       set({ pendingClipboardHint: null });

@@ -443,6 +443,10 @@ sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the
 counts from when the sheet opened. Connection and relay availability update
 on the existing cards without changing their order.
+The user can dismiss the sheet during preparation, queueing, transfer, or
+confirmation. Dismissal cancels unfinished work submitted by that opening.
+A late file picker or clipboard result cannot start another send from the
+closed sheet. Saved history and completed deliveries keep their results.
 
 When clipboard detection is enabled, the iOS host probes for text or images
 after the main screen subscribes and when the application returns to the

@@ -219,7 +219,7 @@ func TestObservationReversionWhileDifferentInputPending(t *testing.T) {
 	// deterministically after the newer sequence has been accepted.
 	n.e.obsMu.Lock()
 	n.e.mu.Lock()
-	record, failure := n.e.admitObservationLocked(Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
+	record, failure := n.e.admitObservationLocked(bg, Observation{Epoch: host.epoch, Sequence: 3, Mode: ObserveChange, LeaseID: original.LeaseID})
 	n.e.mu.Unlock()
 	n.e.obsMu.Unlock()
 	if failure != nil {

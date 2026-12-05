@@ -1,13 +1,15 @@
 ---
 title: Local Audit Log
-description: Trace how each clipboard item moved on Desktop, verify delivery receipts across devices, confirm sensitive blocks, and manage local audit records.
+description: Review recorded clipboard activity on Desktop, check delivery receipts and security blocks, and manage local audit records.
 ---
 
 When copying across devices, you may want clear answers to everyday questions: "Did that screenshot reach my phone and PC?" "Did unic read the password I copied from my password manager?" "Which device was approved recently?"
 
-**Local Audit Log** is your local activity trail on Desktop. It walks through every recorded step of a clipboard item—from capture and security checks to local history and cross-device sync—while **staying strictly on your device and never storing clipboard content**.
+**Local Audit Log** shows the steps Desktop recorded for a clipboard item, from capture and security checks to local history and cross-device sync. The log stays on your device and excludes clipboard content.
 
 ![Desktop Audit Log workspace showing impact filters on the left, date-grouped traces in the middle, and the 6-stage timeline with per-device delivery receipts on the right](/images/docs/core-features/audit-log-overview-en.png)
+
+The illustrations on this page use demo data. The overview shows a **Synced** badge. Desktop shows **Partial** for the mix of receipts in this example. Check each target's receipt to confirm delivery.
 
 ## Trace a clipboard item in 3 steps
 
@@ -26,7 +28,7 @@ Click the **shield icon** in the Desktop activity rail to open **Audit Log** (wh
 <Step>
 ### Inspect the 6-stage timeline
 
-Select any trace to see its full timeline across 6 stages: **Capture → Processing → Commit → Sync → Use → End**. Click any stage pill in the header ribbon to jump straight to that card.
+Select a trace to see its timeline across six stages: **Capture → Process → Commit → Sync → Use → End**. Click a stage label to expand and highlight its card.
 
 - If the linked clipboard history item still exists, open it from the **Commit** card or click **Resend** in the top-right to start a new transfer.
 - Switch to **Allowed JSON fields** in the detail toolbar whenever you want to inspect or copy the structured fields.
@@ -40,23 +42,23 @@ In the **Sync** stage, unic shows P2P and relay results separately for each targ
 | Receipt status | What it confirms |
 | --- | --- |
 | **Sent locally (confirmation pending)** (`local_written`) | This device finished writing to its local transport. Whether the peer received it is still unconfirmed. |
-| **Stored by Relay (unconfirmed)** (`relay_stored`) | Direct P2P did not complete (for example, the peer was offline or locked), so the encrypted payload was stored temporarily on the relay. Receipt by the peer remains unconfirmed. |
+| **Stored by Relay (unconfirmed)** (`relay_stored`) | The relay temporarily stored the encrypted payload. Receipt by the peer remains unconfirmed. |
 | **Peer confirmed receipt** (`remote_received`) | unic on the peer device acknowledged receipt. This confirms delivery to the app, not that the peer wrote it to its system clipboard or pasted it. |
 
-In the screenshot above, the same 1.8 MB screenshot was sent to multiple targets: `iPhone 16 Pro` completed over direct P2P (**Peer confirmed receipt**), while `Windows Desktop` fell back to relay after a P2P timeout (**Stored by Relay (unconfirmed)**)—so you can tell at a glance which device already has it and which one is still waiting.
+In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16 Pro` over direct P2P. For `Windows Desktop`, P2P timed out and **Stored by Relay (unconfirmed)** confirms only relay storage.
 
 <Callout>
-If the background service restarts mid-flight or a burst of events triggers collection protection, unic keeps your everyday copying responsive, shows a collection-gap notice, and marks unconfirmed steps as **Unknown outcome** rather than guessing.
+If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
 </Callout>
 
-## Verify that passwords and sensitive items were blocked
+## Review recorded security blocks
 
-Choose **Policy or security blocks** in the left sidebar to verify that sensitive copies were stopped before leaving your device:
+Choose **Policy or security blocks** in the left sidebar to inspect recorded blocks.
 
 ![Desktop Audit Log security block detail showing a 1Password copy blocked before reading clipboard content](/images/docs/core-features/audit-log-security-block-en.png)
 
-- **Blocked before reading**: When you copy from an app that marks content as concealed (such as 1Password), unic stops before reading the clipboard body—nothing is saved to history or synced.
-- **Blocked by security rules**: When text matches a security guard rule (such as an API token or private key), processing blocks sync and records the reason code in the timeline.
+- **Blocked before capture**: This entry means the host recorded a block before reading the clipboard content.
+- **Blocked by security rules**: When the sensitive content guard is enabled and text matches an enabled rule, the guard blocks sync and records the reason code in the timeline. The selected guard mode determines whether the item remains in history.
 
 <Callout type="info">
 **Privacy boundary**: The audit log only stores allowlisted metadata such as content type, byte size, source app, policy reason, and delivery outcome. **It never stores clipboard text, file paths, credentials, device addresses, or raw error messages.** Records stay on this device and are excluded from sync, telemetry, and diagnostic bundles.
@@ -70,7 +72,7 @@ Switch to **System and trust** at the top of the left sidebar to review local tr
 
 ## Export, retention, and clearing records
 
-The **Local storage** card at the bottom-left shows current disk usage and retention (click the card to change the retention period), with a quick **Clear local audit log** button right below it.
+The **Local storage** card at the bottom-left shows disk usage and retention. Click the card to change the retention period. To clear records, click **Clear local audit log** below the card and confirm.
 
 Open the **More (`···`)** menu in the top-right toolbar for full management options:
 
@@ -80,7 +82,7 @@ Open the **More (`···`)** menu in the top-right toolbar for full management o
 | **Audit Log Retention…** | Keep records for **7**, **30** (default), or **90 days**. Desktop enforces a **512 MiB** local storage cap and automatically removes the oldest records first. |
 | **Clear Audit Log…** | Permanently delete existing local audit records and leave a single clear receipt. This cannot be undone, and **does not delete your clipboard history**. |
 
-Audit records and clipboard history have independent retention. Even after a history item is deleted or expires, its audit trace remains visible until the audit retention window passes (only the **Resend** button becomes unavailable).
+Audit records and clipboard history have independent retention. An audit trace can remain after its linked history item is deleted or expires. To open the linked item or resend it from the trace, the history item must still exist.
 
 ## Related reading
 

@@ -205,14 +205,16 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
 	}
 
-	// 2. Settings > Plugins: toggling a built-in plugin switch must not flash unrelated "浏览插件市场" button.
+	// 2. Plugins: toggling a built-in plugin switch in the header must not flash unrelated "检查更新" toolbar button.
 	d.page = "plugins"
+	d.pluginSettings.id = "builtin.classify"
+	d.pluginSettings.view = ""
 	d.live.marketplaceLoaded = true
 	tt.Frame()
 
-	marketBefore, ok := tt.AccessByRole(ui.RoleButton, "浏览插件市场")
+	marketBefore, ok := tt.AccessByRole(ui.RoleButton, "检查更新")
 	if !ok {
-		t.Fatal("missing 浏览插件市场 button")
+		t.Fatal("missing 检查更新 button")
 	}
 	pluginsBaseline := cloneRGBA(tt.Image())
 
@@ -225,12 +227,12 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	tt.Frame()
 	pluginsInflight := cloneRGBA(tt.Image())
 
-	marketInflight, ok := tt.AccessByRole(ui.RoleButton, "浏览插件市场")
+	marketInflight, ok := tt.AccessByRole(ui.RoleButton, "检查更新")
 	if !ok || marketInflight.Disabled || marketInflight.Bounds != marketBefore.Bounds {
-		t.Fatalf("浏览插件市场 button flickered during plugin switch: ok=%v disabled=%v bounds=%+v", ok, marketInflight.Disabled, marketInflight.Bounds)
+		t.Fatalf("检查更新 button flickered during plugin switch: ok=%v disabled=%v bounds=%+v", ok, marketInflight.Disabled, marketInflight.Bounds)
 	}
 	if !regionPixelsEqual(pluginsBaseline, pluginsInflight, marketBefore.Bounds) {
-		t.Fatal("浏览插件市场 button pixels flickered during <120ms plugin toggle")
+		t.Fatal("检查更新 button pixels flickered during <120ms plugin toggle")
 	}
 	close(saveGate)
 	waitFor("plugin config save completed", func() bool { return !live.busy })

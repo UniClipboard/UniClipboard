@@ -1,0 +1,267 @@
+package desktopui
+
+import (
+	"encoding/json"
+	"net"
+	"net/http"
+	"path/filepath"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	proof "github.com/uniclipboard/unic/app/desktop/internal/e2eproof"
+	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
+)
+
+// Failure inventory: the detail occludes the compact list, back or Escape exits the workspace,
+// a builtin switch disables Tailcat, an alias starts or cancels a separate replacement,
+// cancelling discards settings, or a successful replacement leaves old fields and revision.
+func scenarioPluginWorkspace(t *testing.T) {
+	const pluginID, aliasID = "fixture.sync", "fixture.office"
+	const syncName, shareName = "Fixture Sync", "Fixture Share"
+	const repository = "https://github.com/example/fixture-sync"
+	var replaced atomic.Bool
+	started := make(chan api.PluginInstallRequest, 3)
+	canceled := make(chan struct{}, 1)
+	finish := make(chan struct{})
+	saved := make(chan api.PluginSettingsEdit, 1)
+	info := func(id string) api.PluginInfo {
+		version := "1.0.0"
+		if replaced.Load() {
+			version = "2.0.0"
+		}
+		return api.PluginInfo{ID: id, ImplementationID: pluginID, Name: syncName, Version: version,
+			Kind: "go", Source: "release", Configured: true, RunningVersion: version,
+			Capabilities: []string{"sync_backend"}, HasSettings: true}
+	}
+	settings := func() api.PluginSettings {
+		if replaced.Load() {
+			return api.PluginSettings{
+				Revision: "new", Values: json.RawMessage(`{"endpoint":""}`),
+				Schema: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"properties":{"endpoint":{"type":"string","title":"New endpoint"}}}`),
+			}
+		}
+		return api.PluginSettings{
+			Revision: "old", Values: json.RawMessage(`{"address":""}`),
+			Schema: json.RawMessage(`{"$schema":"https://json-schema.org/draft/2020-12/schema","x-unic-settings-version":1,"type":"object","additionalProperties":false,"properties":{"address":{"type":"string","title":"Old address"}}}`),
+		}
+	}
+	reply := func(value any) http.HandlerFunc {
+		return func(w http.ResponseWriter, _ *http.Request) {
+			_ = json.NewEncoder(w).Encode(value)
+		}
+	}
+	cfg := config.Default()
+	cfg.Desktop.Language = "zh-CN"
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/status", reply(api.Status{ID: "fixture"}))
+	mux.HandleFunc("GET /v1/config", reply(config.State{Revision: "fixture", Config: cfg}))
+	mux.HandleFunc("GET /v1/history", reply(api.HistoryPage{}))
+	mux.HandleFunc("GET /v1/history/tags", reply([]string{}))
+	mux.HandleFunc("POST /v1/history/search", reply(api.HistorySearchPage{}))
+	mux.HandleFunc("GET /v1/candidates", reply([]api.Candidate{}))
+	mux.HandleFunc("GET /v1/actions", reply([]api.Action{}))
+	mux.HandleFunc("GET /v1/sync-backends", reply([]api.SyncBackendInfo{}))
+	mux.HandleFunc("GET /v1/plugins/marketplace", reply(api.PluginMarketplace{
+		Plugins: []api.MarketplaceEntry{
+			{ID: pluginID, Name: syncName, Repository: repository, Version: "2.0.0", Category: "sync"},
+			{ID: "fixture.share", Name: shareName, Version: "1.0.0", Category: "share"},
+		},
+	}))
+	mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) {
+		reply([]api.PluginInfo{info(pluginID), info(aliasID)})(w, r)
+	})
+	mux.HandleFunc("GET /v1/plugins/{id}/settings", func(w http.ResponseWriter, r *http.Request) {
+		reply(settings())(w, r)
+	})
+	mux.HandleFunc("PUT /v1/plugins/"+aliasID+"/settings", func(w http.ResponseWriter, r *http.Request) {
+		var edit api.PluginSettingsEdit
+		if err := json.NewDecoder(r.Body).Decode(&edit); err != nil || edit.Revision != "new" {
+			w.WriteHeader(http.StatusConflict)
+			reply(api.ErrorBody{Reason: "conflict"})(w, r)
+			return
+		}
+		saved <- edit
+		state := settings()
+		state.Values = edit.Values
+		reply(state)(w, r)
+	})
+	mux.HandleFunc("POST /v1/plugins/install", func(w http.ResponseWriter, r *http.Request) {
+		var req api.PluginInstallRequest
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !req.Replace || req.Repository != repository {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		started <- req
+		select {
+		case <-r.Context().Done():
+			canceled <- struct{}{}
+		case <-finish:
+			replaced.Store(true)
+			reply(info(pluginID))(w, r)
+		}
+	})
+	sock := filepath.Join(t.TempDir(), "unic.sock")
+	listener, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := &http.Server{Handler: mux}
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(func() { _ = server.Close() })
+
+	newView := func(t *testing.T, width, height, zoom int, dark bool) *ui.Tester {
+		t.Helper()
+		desktop := NewDesktop(t.Context(), api.NewClient(sock))
+		t.Cleanup(desktop.Close)
+		desktop.d.zoomStep = zoom
+		desktop.d.language = "zh-CN"
+		view := ui.NewTesterWith(desktop.View, width, height, ui.TesterOptions{
+			Dark: dark, Preferences: ui.Preferences{ReduceMotion: true},
+		})
+		proof.Capture(t, view)
+		return view
+	}
+	for _, dark := range []bool{false, true} {
+		theme := "light"
+		if dark {
+			theme = "dark"
+		}
+		t.Run("compact/"+theme, func(t *testing.T) {
+			view := newView(t, 600, 480, 5, dark)
+			pluginWorkspaceClick(t, view, "切换侧栏")
+			pluginWorkspaceClick(t, view, "插件")
+			waitPluginWorkspace(t, view, "market list", func() bool {
+				_, ok := view.AccessByRole(ui.RoleButton, shareName)
+				return ok
+			})
+			if _, ok := view.AccessByRole(ui.RoleRegion, syncName); ok {
+				t.Error("opening the compact market should show only the card list")
+			}
+			view.Scroll(240, 330, 0, 400)
+			view.Advance(100 * time.Millisecond)
+			pluginWorkspaceClick(t, view, shareName)
+			waitPluginWorkspace(t, view, "share detail", func() bool {
+				_, ok := view.AccessByRole(ui.RoleRegion, shareName)
+				return ok && view.HasText("安装")
+			})
+			pluginWorkspaceClick(t, view, "返回列表")
+			view.Scroll(240, 330, 0, -400)
+			view.Advance(100 * time.Millisecond)
+			pluginWorkspaceClick(t, view, syncName)
+			waitPluginWorkspace(t, view, "sync detail", func() bool {
+				_, ok := view.AccessByRole(ui.RoleRegion, syncName)
+				return ok
+			})
+			view.Key(0, ui.KeyEscape)
+			waitPluginWorkspace(t, view, "market list after Escape", func() bool {
+				_, ok := view.AccessByRole(ui.RoleButton, shareName)
+				return ok
+			})
+		})
+	}
+
+	t.Run("shared-update", func(t *testing.T) {
+		view := newView(t, 1150, 860, 0, false)
+		pluginWorkspaceClick(t, view, "插件")
+		waitPluginWorkspace(t, view, "wide marketplace", func() bool {
+			_, card := view.AccessByRole(ui.RoleButton, shareName)
+			_, detail := view.AccessByRole(ui.RoleRegion, syncName)
+			return card && detail
+		})
+		pluginWorkspaceClick(t, view, "Tailcat 同步")
+		waitPluginWorkspace(t, view, "Tailcat policy", func() bool {
+			_, ok := view.AccessByRole(ui.RoleSwitch, "同步文本")
+			return ok
+		})
+		if _, ok := view.AccessByRole(ui.RoleSwitch, "启用Tailcat 同步"); ok {
+			t.Error("Tailcat exposes an independent enable switch")
+		}
+
+		openInstance := func() {
+			pluginWorkspaceClick(t, view, syncName+" · "+aliasID)
+			waitPluginWorkspace(t, view, "old instance schema", func() bool { return view.HasText("Old address") })
+		}
+		openInstance()
+		pluginWorkspaceClick(t, view, "更新至 v2.0.0")
+		waitPluginWorkspace(t, view, "first update request", func() bool { return len(started) == 1 })
+		pluginWorkspaceClick(t, view, "插件市场")
+		var cancel ui.Rect
+		waitPluginWorkspace(t, view, "shared cancel action in market detail", func() bool {
+			detail, ok := view.AccessByRole(ui.RoleRegion, syncName)
+			if !ok {
+				return false
+			}
+			for _, control := range view.AccessAll() {
+				r := control.Bounds
+				if control.Role == ui.RoleButton && control.Name == "取消更新" &&
+					r.X >= detail.Bounds.X && r.Y >= detail.Bounds.Y && r.Y+r.H <= detail.Bounds.Y+detail.Bounds.H/2 {
+					cancel = r
+					return true
+				}
+			}
+			return false
+		})
+		if view.HasText("更新至 v2.0.0") {
+			t.Fatal("marketplace offers a separate update while an instance update is running")
+		}
+		view.ClickAt(cancel.X+cancel.W/2, cancel.Y+cancel.H/2)
+		waitPluginWorkspace(t, view, "request cancellation", func() bool {
+			return len(canceled) == 1 && view.HasText("更新至 v2.0.0")
+		})
+
+		openInstance()
+		pluginWorkspaceClick(t, view, "更新至 v2.0.0")
+		waitPluginWorkspace(t, view, "replacement request", func() bool { return len(started) == 2 })
+		close(finish)
+		waitPluginWorkspace(t, view, "automatically reloaded replacement schema", func() bool {
+			return view.HasText("New endpoint") && !view.HasText("Old address")
+		})
+		pluginWorkspaceClick(t, view, "前往配置")
+		var endpoint ui.AccessInfo
+		waitPluginWorkspace(t, view, "updated instance schema from the notice", func() bool {
+			var ok bool
+			endpoint, ok = view.AccessByRole(ui.RoleTextField, "New endpoint")
+			return ok && !endpoint.Disabled
+		})
+		view.ClickAt(endpoint.Bounds.X+endpoint.Bounds.W/2, endpoint.Bounds.Y+endpoint.Bounds.H/2)
+		view.Type("fixture-endpoint")
+		waitPluginWorkspace(t, view, "typed endpoint", func() bool {
+			field, ok := view.AccessByRole(ui.RoleTextField, "New endpoint")
+			return ok && field.Value == "fixture-endpoint"
+		})
+		pluginWorkspaceClick(t, view, "保存")
+		waitPluginWorkspace(t, view, "settings saved through the instance", func() bool { return len(saved) == 1 })
+		edit := <-saved
+		if edit.Revision != "new" || string(edit.Values) != `{"endpoint":"fixture-endpoint"}` || len(started) != 2 {
+			t.Fatalf("unexpected accepted settings or update count: values=%s, updates=%d", edit.Values, len(started))
+		}
+	})
+}
+
+func pluginWorkspaceClick(t *testing.T, view *ui.Tester, label string) {
+	t.Helper()
+	if err := view.Click(label); err != nil {
+		t.Fatal(err)
+	}
+	view.Advance(20 * time.Millisecond)
+}
+
+func waitPluginWorkspace(t *testing.T, view *ui.Tester, label string, condition func() bool) {
+	t.Helper()
+	timeout := time.NewTimer(5 * time.Second)
+	defer timeout.Stop()
+	for !condition() {
+		select {
+		case <-t.Context().Done():
+			t.Fatal(t.Context().Err())
+		case <-timeout.C:
+			t.Fatalf("timed out waiting for %s", label)
+		case <-time.After(10 * time.Millisecond):
+			view.Advance(20 * time.Millisecond)
+		}
+	}
+}

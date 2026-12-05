@@ -1,0 +1,8 @@
+# Case: Plugin workspace navigation and shared updates
+# Mode: view
+# Purpose: Keep the plugin marketplace usable at minimum window size and refresh an instance's settings after replacing its implementation.
+# Steps: Open Plugins at 600 by 480 with 150 percent zoom, open two market cards and return to the list. In a wide view inspect Tailcat and an external instance. Cancel the instance update from Marketplace, retry it, and save a field from the replacement schema.
+# Expected: Compact navigation shows one pane, wide navigation keeps both panes, Tailcat retains its sync policy, the implementation shares one update across views, and the instance saves with the replacement settings revision.
+# Forbidden: An inaccessible market card, a Tailcat enable switch, duplicate replacement requests, or a manual refresh to see the replacement schema.
+
+acceptance desktopui plugin-workspace

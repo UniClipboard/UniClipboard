@@ -27,11 +27,15 @@ func (d *viewState) decodePluginImage(data []byte) ui.ImageSource {
 	return bitmap
 }
 
-func (d *viewState) installedPluginCatalog(item api.PluginInfo) (api.MarketplaceEntry, bool) {
+func pluginImplementationID(item api.PluginInfo) string {
 	if item.ImplementationID != "" {
-		return d.marketplaceEntry(item.ImplementationID)
+		return item.ImplementationID
 	}
-	return d.marketplaceEntry(item.ID)
+	return item.ID
+}
+
+func (d *viewState) installedPluginCatalog(item api.PluginInfo) (api.MarketplaceEntry, bool) {
+	return d.marketplaceEntry(pluginImplementationID(item))
 }
 
 func (d *viewState) installedPluginImage(item api.PluginInfo, catalog api.MarketplaceEntry) ui.ImageSource {

@@ -1,0 +1,2052 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · 插件界面重设计原型（Sidebar 直出分类 + 拆分执行顺序与高级设置）</title>
+<style>
+:root {
+  /* Light Theme (BoardUI v2) */
+  --bg-outer: #e7e7eb;
+  --bg-rail: #f0f0f3;
+  --bg-toolbar: #ffffff;
+  --bg-sidebar: #f7f7f9;
+  --bg-canvas: #f5f5f7;
+  --bg-card: #ffffff;
+  --bg-card-hover: #fafafa;
+  --bg-subtle: #f2f2f5;
+  --bg-subtle-hover: #e8e8ed;
+  --bg-input: #ffffff;
+  --bg-active-row: #ffffff;
+  --bg-sheet: #ffffff;
+
+  --sep: #e5e5ea;
+  --card-border: #e4e4e8;
+  --border-btn: #dcdce2;
+  --border-hover: #c5c5ce;
+
+  --text-primary: #111113;
+  --text-secondary: #686870;
+  --text-tertiary: #96969f;
+
+  --accent-50: #eff6ff;
+  --accent-100: #dbeafe;
+  --accent-200: #bfdbfe;
+  --accent-400: #3b82f6;
+  --accent-500: #2563eb;
+  --accent-600: #1d4ed8;
+
+  --green-bg: #dcfce7;
+  --green-fg: #15803d;
+  --green-dot: #22c55e;
+  --purple-bg: #f3e8ff;
+  --purple-fg: #7e22ce;
+  --teal-bg: #ccfbf1;
+  --teal-fg: #0f766e;
+  --amber-bg: #fef3c7;
+  --amber-fg: #b45309;
+  --amber-border: #fde68a;
+  --red-bg: #ffe4e6;
+  --red-fg: #be123c;
+  --red-border: #fecdd3;
+  --emerald-brand: #10b981;
+
+  --sw-off: #d4d4d8;
+  --sw-on: #2563eb;
+  --shadow-window: 0 24px 64px rgba(0, 0, 0, .14), 0 0 0 1px rgba(0, 0, 0, .07);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, .035);
+  --shadow-popover: 0 12px 32px rgba(0, 0, 0, .14), 0 0 0 1px var(--sep);
+  --scrim: rgba(0, 0, 0, .35);
+}
+
+[data-theme="dark"] {
+  /* Dark Theme (matching UniClipboard macOS screenshot) */
+  --bg-outer: #09090b;
+  --bg-rail: #121214;
+  --bg-toolbar: #18181b;
+  --bg-sidebar: #161619;
+  --bg-canvas: #1c1c20;
+  --bg-card: #232328;
+  --bg-card-hover: #29292f;
+  --bg-subtle: #27272d;
+  --bg-subtle-hover: #303038;
+  --bg-input: #1b1b1f;
+  --bg-active-row: #2a2a30;
+  --bg-sheet: #222227;
+
+  --sep: rgba(255, 255, 255, .08);
+  --card-border: rgba(255, 255, 255, .085);
+  --border-btn: rgba(255, 255, 255, .13);
+  --border-hover: rgba(255, 255, 255, .24);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9a9aa3;
+  --text-tertiary: #666670;
+
+  --accent-50: rgba(43, 127, 255, .14);
+  --accent-100: rgba(43, 127, 255, .22);
+  --accent-200: rgba(59, 130, 246, .35);
+  --accent-400: #5aa3ff;
+  --accent-500: #2b7fff;
+  --accent-600: #4da0ff;
+
+  --green-bg: rgba(34, 197, 94, .18);
+  --green-fg: #6ee7b7;
+  --green-dot: #34d399;
+  --purple-bg: rgba(168, 85, 247, .20);
+  --purple-fg: #c084fc;
+  --teal-bg: rgba(20, 184, 166, .18);
+  --teal-fg: #2dd4bf;
+  --amber-bg: rgba(245, 158, 11, .16);
+  --amber-fg: #fbbf24;
+  --amber-border: rgba(245, 158, 11, .28);
+  --red-bg: rgba(244, 63, 94, .18);
+  --red-fg: #fb7185;
+  --red-border: rgba(244, 63, 94, .30);
+  --emerald-brand: #10b981;
+
+  --sw-off: #3f3f46;
+  --sw-on: #2b7fff;
+  --shadow-window: 0 30px 84px rgba(0, 0, 0, .72), 0 0 0 1px rgba(255, 255, 255, .09);
+  --shadow-card: none;
+  --shadow-popover: 0 16px 40px rgba(0, 0, 0, .6), 0 0 0 1px rgba(255, 255, 255, .11);
+  --scrim: rgba(0, 0, 0, .62);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Inter", system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--text-primary);
+  background: var(--bg-outer);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 14px 18px 20px;
+  gap: 12px;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+svg { display: block; flex: none; }
+
+/* ---- Prototype Control Bar ---- */
+.proto-bar {
+  width: 100%;
+  max-width: 1220px;
+  background: var(--bg-toolbar);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 7px 14px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 12px;
+}
+.proto-badge {
+  font-weight: 600;
+  color: var(--accent-600);
+  background: var(--accent-50);
+  border: 1px solid var(--accent-200);
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+.proto-desc { color: var(--text-secondary); }
+.proto-spacer { flex: 1; }
+.proto-pills {
+  display: inline-flex;
+  background: var(--bg-subtle);
+  padding: 2px;
+  border-radius: 8px;
+  border: 1px solid var(--sep);
+  gap: 2px;
+}
+.proto-pills button {
+  border: 0;
+  background: transparent;
+  padding: 3px 10px;
+  border-radius: 6px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  transition: .14s;
+}
+.proto-pills button.active {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .14);
+}
+
+/* ---- macOS App Window ---- */
+.window-stage {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  justify-content: center;
+  align-items: stretch;
+}
+.app-window {
+  width: 1220px;
+  max-width: 100%;
+  height: min(780px, calc(100vh - 86px));
+  min-height: 580px;
+  background: var(--bg-canvas);
+  border-radius: 14px;
+  box-shadow: var(--shadow-window);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  position: relative;
+  transition: width .22s cubic-bezier(.32, .72, 0, 1);
+}
+.app-window.compact { width: 960px; }
+
+/* ---- Top Unified Titlebar ---- */
+.titlebar {
+  height: 48px;
+  flex: none;
+  background: var(--bg-toolbar);
+  border-bottom: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  gap: 12px;
+  user-select: none;
+}
+.traffic-lights { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+.tl { width: 12px; height: 12px; border-radius: 50%; }
+.tl.r { background: #ff5f57; }
+.tl.y { background: #febc2e; }
+.tl.g { background: #28c840; }
+
+.tb-icon-btn {
+  width: 28px; height: 28px;
+  border-radius: 7px; border: 0; background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background .12s, color .12s;
+}
+.tb-icon-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.tb-title-wrap { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.tb-title { font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+.tb-crumb { color: var(--text-tertiary); font-size: 13px; }
+.tb-spacer { flex: 1; }
+.tb-quiet-btn {
+  height: 28px; padding: 0 10px;
+  border-radius: 7px; border: 0; background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex; align-items: center; gap: 6px;
+  font-size: 12.5px; transition: background .12s, color .12s;
+}
+.tb-quiet-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.tb-quiet-btn.spinning svg { animation: spin .75s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ---- Body Split: Activity Rail + Sidebar + Content ---- */
+.workspace-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}
+
+/* Activity Rail */
+.activity-rail {
+  width: 52px;
+  flex: none;
+  background: var(--bg-rail);
+  border-right: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 12px 0;
+  gap: 6px;
+  user-select: none;
+}
+.rail-btn {
+  width: 36px; height: 36px;
+  border-radius: 9px; border: 0; background: transparent;
+  color: var(--text-secondary);
+  display: inline-flex; align-items: center; justify-content: center;
+  position: relative;
+  transition: background .12s, color .12s;
+}
+.rail-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.rail-btn.active {
+  background: var(--bg-active-row);
+  color: var(--accent-400);
+  box-shadow: inset 0 0 0 1px var(--card-border);
+}
+.rail-spacer { flex: 1; }
+
+/* Plugins Sidebar */
+.sidebar {
+  width: 242px;
+  flex: none;
+  background: var(--bg-sidebar);
+  border-right: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  user-select: none;
+  overflow: hidden;
+  transition: width .18s ease, opacity .18s ease;
+}
+.sidebar.collapsed { width: 0; border-right: 0; opacity: 0; pointer-events: none; }
+.sb-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.sb-scroll::-webkit-scrollbar { width: 6px; }
+.sb-scroll::-webkit-scrollbar-thumb { background: rgba(128,128,140,.22); border-radius: 99px; }
+
+.sb-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 9px 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-tertiary);
+  letter-spacing: .02em;
+}
+.sb-section-head:first-child { padding-top: 4px; }
+.sb-section-count {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+
+.sb-item {
+  width: 100%;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 13px;
+  color: var(--text-primary);
+  text-align: left;
+  transition: background .1s, border-color .1s;
+}
+.sb-item:hover { background: var(--bg-subtle); }
+.sb-item.active {
+  background: var(--bg-active-row);
+  border-color: var(--card-border);
+  font-weight: 500;
+}
+.sb-item.muted .sb-label { color: var(--text-secondary); }
+
+/* Primary Marketplace Item at top */
+.sb-item.market-primary {
+  height: 36px;
+  margin-bottom: 2px;
+}
+.sb-item.market-primary.active {
+  background: var(--accent-50);
+  border-color: var(--accent-200);
+  color: var(--accent-600);
+}
+.sb-item.market-primary.active .sb-ico { color: var(--accent-500); }
+
+.sb-ico {
+  width: 18px; height: 18px;
+  border-radius: 5px;
+  display: inline-flex; align-items: center; justify-content: center;
+  color: var(--text-secondary);
+  flex: none;
+}
+.sb-ico.tone-accent { background: var(--accent-50); color: var(--accent-400); }
+.sb-ico.tone-teal { background: var(--teal-bg); color: var(--teal-fg); }
+.sb-ico.tone-purple { background: var(--purple-bg); color: var(--purple-fg); }
+.sb-ico.tone-emerald { background: rgba(16, 185, 129, .2); color: #34d399; }
+.sb-item.muted .sb-ico { opacity: .55; }
+
+.sb-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sb-status-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  flex: none;
+}
+.sb-status-dot.on { background: var(--green-dot); }
+.sb-status-dot.off { background: var(--text-tertiary); opacity: .45; }
+.sb-status-dot.update { background: var(--accent-500); box-shadow: 0 0 0 3px var(--accent-50); }
+
+.sb-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-100);
+  color: var(--accent-600);
+  font-variant-numeric: tabular-nums;
+}
+.sb-empty-hint {
+  padding: 8px 10px;
+  margin: 2px 4px;
+  border-radius: 8px;
+  border: 1px dashed var(--card-border);
+  font-size: 12px;
+  color: var(--text-tertiary);
+  line-height: 1.45;
+}
+.sb-divider {
+  height: 1px;
+  background: var(--sep);
+  margin: 8px 6px 2px;
+}
+
+/* ---- Main Content Canvas ---- */
+.content-pane {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 24px 32px 40px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.content-pane::-webkit-scrollbar { width: 8px; }
+.content-pane::-webkit-scrollbar-thumb { background: rgba(128,128,140,.22); border-radius: 99px; }
+
+.content-inner {
+  width: 100%;
+  max-width: 820px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+/* ---- Restart Notice Banner ---- */
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--amber-border);
+  background: var(--amber-bg);
+  color: var(--amber-fg);
+  font-size: 12.5px;
+}
+.banner.info {
+  border-color: var(--accent-200);
+  background: var(--accent-50);
+  color: var(--accent-600);
+}
+.banner-body { flex: 1; min-width: 0; }
+.banner-title { font-weight: 600; }
+
+/* ---- Common UI Primitives ---- */
+.card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  box-shadow: var(--shadow-card);
+  overflow: hidden;
+}
+.section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  padding: 0 2px;
+}
+.section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+.section-footer {
+  margin-top: 6px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--text-tertiary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--sep);
+}
+.row:last-child { border-bottom: 0; }
+.row-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.row-label { font-size: 13.5px; font-weight: 500; color: var(--text-primary); }
+.row-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.45; }
+.row-ctrl { display: flex; align-items: center; gap: 8px; flex: none; }
+
+/* Tags / Pills */
+.tag {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 2px 7px; border-radius: 6px;
+  font-size: 11px; font-weight: 600; line-height: 1.3;
+  white-space: nowrap;
+}
+.tag.blue { background: var(--accent-100); color: var(--accent-600); }
+.tag.gray { background: var(--bg-subtle); color: var(--text-secondary); }
+.tag.green { background: var(--green-bg); color: var(--green-fg); }
+.tag.amber { background: var(--amber-bg); color: var(--amber-fg); }
+.tag.purple { background: var(--purple-bg); color: var(--purple-fg); }
+.tag.teal { background: var(--teal-bg); color: var(--teal-fg); }
+
+/* Buttons */
+.btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-subtle);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  transition: background .12s, border-color .12s, opacity .12s;
+  white-space: nowrap;
+}
+.btn:hover:not(:disabled) { background: var(--bg-subtle-hover); border-color: var(--border-hover); }
+.btn:disabled { opacity: .42; cursor: not-allowed; }
+.btn.primary {
+  background: var(--accent-500);
+  border-color: transparent;
+  color: #ffffff;
+}
+.btn.primary:hover:not(:disabled) { background: #1d6ef0; }
+.btn.danger {
+  color: var(--red-fg);
+  border-color: var(--red-border);
+  background: transparent;
+}
+.btn.danger:hover:not(:disabled) { background: var(--red-bg); }
+.btn.sm { height: 26px; padding: 0 9px; font-size: 12px; border-radius: 7px; }
+.btn.icon-only { width: 30px; padding: 0; }
+
+/* macOS Switch */
+.switch {
+  width: 38px; height: 22px;
+  border-radius: 999px;
+  border: 0; padding: 2px;
+  background: var(--sw-off);
+  position: relative;
+  transition: background .16s ease;
+  flex: none;
+}
+.switch::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .28);
+  transition: transform .16s cubic-bezier(.32, .72, 0, 1);
+}
+.switch.on { background: var(--sw-on); }
+.switch.on::after { transform: translateX(16px); }
+
+/* Inputs & Selects */
+.input, .select {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border-btn);
+  background: var(--bg-input);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color .14s;
+}
+.input:focus, .select:focus { border-color: var(--accent-500); }
+.search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.search-box svg {
+  position: absolute;
+  left: 10px;
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+.search-box .input {
+  width: 100%;
+  height: 34px;
+  padding-left: 32px;
+  border-radius: 9px;
+}
+
+/* Plugin Icon Tile */
+.icon-tile {
+  width: 44px; height: 44px;
+  border-radius: 12px;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  border: 1px solid transparent;
+}
+.icon-tile.sm { width: 36px; height: 36px; border-radius: 10px; }
+.icon-tile.tone-accent { background: var(--accent-50); border-color: var(--accent-200); color: var(--accent-400); }
+.icon-tile.tone-purple { background: var(--purple-bg); color: var(--purple-fg); }
+.icon-tile.tone-teal { background: var(--teal-bg); color: var(--teal-fg); }
+.icon-tile.tone-emerald { background: rgba(16, 185, 129, .18); color: #34d399; }
+
+/* ---- Entity Header (Plugin Detail) ---- */
+.entity-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 16px;
+  padding: 18px 20px;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+.entity-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+.entity-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.entity-title { font-size: 17px; font-weight: 650; letter-spacing: -.015em; }
+.entity-desc { font-size: 13px; color: var(--text-secondary); line-height: 1.5; }
+.entity-actions { display: flex; align-items: center; gap: 10px; flex: none; padding-top: 2px; }
+
+/* Fact Strip */
+.fact-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--sep);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.fact-cell {
+  background: var(--bg-card);
+  padding: 11px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.fact-label { font-size: 11px; color: var(--text-tertiary); font-weight: 500; }
+.fact-val { font-size: 12.5px; color: var(--text-primary); font-weight: 500; word-break: break-all; }
+.fact-val.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+
+/* ---- Marketplace View ---- */
+.market-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.market-toolbar .search-box { flex: 1; min-width: 220px; }
+.cat-pills {
+  display: inline-flex;
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  padding: 3px;
+  border-radius: 9px;
+  gap: 2px;
+}
+.cat-pills button {
+  border: 0; background: transparent;
+  padding: 4px 11px; border-radius: 6px;
+  font-size: 12px; color: var(--text-secondary);
+  transition: .12s;
+}
+.cat-pills button:hover { color: var(--text-primary); }
+.cat-pills button.active {
+  background: var(--accent-500);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.market-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+@media (max-width: 820px) {
+  .market-grid { grid-template-columns: 1fr; }
+}
+.market-card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 13px;
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
+  transition: border-color .14s, background .14s;
+}
+.market-card:hover { border-color: var(--border-hover); background: var(--bg-card-hover); }
+.mc-top { display: flex; align-items: flex-start; gap: 12px; }
+.mc-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.mc-name-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mc-name { font-size: 14px; font-weight: 600; }
+.mc-sub { font-size: 11.5px; color: var(--text-tertiary); }
+.mc-desc {
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  line-height: 1.48;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 36px;
+}
+.mc-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 10px;
+  border-top: 1px solid var(--sep);
+  gap: 8px;
+}
+.mc-cat { font-size: 11.5px; color: var(--text-tertiary); }
+.mc-actions { display: flex; align-items: center; gap: 6px; }
+
+/* ---- Execution Order Pipeline Visual ---- */
+.pipeline-card {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 13px;
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.pipeline-flow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pipe-node {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: 9px;
+  background: var(--bg-subtle);
+  border: 1px solid var(--card-border);
+  font-size: 12px;
+  font-weight: 500;
+}
+.pipe-num {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--accent-100);
+  color: var(--accent-600);
+  font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.pipe-node.fixed .pipe-num { background: var(--bg-card); color: var(--text-tertiary); }
+.pipe-arrow { color: var(--text-tertiary); font-size: 13px; }
+.pipeline-hint { font-size: 12px; color: var(--text-secondary); }
+
+.order-rank {
+  width: 24px; height: 24px;
+  border-radius: 7px;
+  background: var(--bg-subtle);
+  color: var(--text-secondary);
+  font-size: 12px; font-weight: 600;
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- Disclosure / Technical Details ---- */
+.disclosure-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border: 0;
+  background: transparent;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-secondary);
+}
+.disclosure-btn:hover { background: var(--bg-subtle); color: var(--text-primary); }
+.disclosure-body {
+  padding: 0 16px 14px;
+  border-top: 1px solid var(--sep);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.tech-kv { display: flex; justify-content: space-between; gap: 12px; }
+.tech-kv code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+/* ---- Zero-Config Info Box ---- */
+.zero-config-box {
+  background: var(--bg-card);
+  border: 1px solid var(--card-border);
+  border-radius: 12px;
+  padding: 18px 20px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.zero-config-ico {
+  width: 36px; height: 36px;
+  border-radius: 10px;
+  background: var(--green-bg);
+  color: var(--green-fg);
+  display: inline-flex; align-items: center; justify-content: center;
+  flex: none;
+}
+
+/* ---- Modal & Popover ---- */
+.scrim {
+  position: absolute;
+  inset: 0;
+  background: var(--scrim);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 40;
+  padding: 20px;
+}
+.scrim.open { display: flex; }
+.modal {
+  width: 460px;
+  max-width: 100%;
+  background: var(--bg-sheet);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-popover);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+.modal-head {
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--sep);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.modal-title { font-size: 15px; font-weight: 600; }
+.modal-body {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.field { display: flex; flex-direction: column; gap: 5px; }
+.field label { font-size: 12px; font-weight: 500; color: var(--text-secondary); }
+.field .input { width: 100%; height: 34px; }
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--sep);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Popover menu */
+.more-wrap { position: relative; }
+.popover {
+  position: absolute;
+  top: 34px; right: 0;
+  width: 196px;
+  background: var(--bg-sheet);
+  border: 1px solid var(--card-border);
+  border-radius: 10px;
+  box-shadow: var(--shadow-popover);
+  padding: 4px;
+  display: none;
+  z-index: 30;
+}
+.popover.open { display: flex; flex-direction: column; gap: 2px; }
+.pop-item {
+  width: 100%; height: 30px;
+  padding: 0 10px; border: 0; border-radius: 7px;
+  background: transparent; color: var(--text-primary);
+  display: flex; align-items: center; gap: 8px;
+  font-size: 12.5px; text-align: left;
+}
+.pop-item:hover { background: var(--bg-subtle); }
+
+/* Toast */
+.toast {
+  position: absolute;
+  bottom: 18px;
+  right: 22px;
+  background: var(--bg-sheet);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--shadow-popover);
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  opacity: 0;
+  transform: translateY(8px);
+  pointer-events: none;
+  transition: opacity .18s, transform .18s;
+  z-index: 50;
+}
+.toast.show { opacity: 1; transform: translateY(0); }
+</style>
+</head>
+<body>
+
+<!-- Prototype Controls -->
+<div class="proto-bar">
+  <span class="proto-badge">UI 重设计原型</span>
+  <span class="proto-desc">Sidebar 首位为「插件市场」，直接平铺「内置插件」与「第三方插件」，管理区拆分「执行顺序」与「高级设置」</span>
+  <span class="proto-spacer"></span>
+  <div class="proto-pills" aria-label="窗口宽度">
+    <button id="w-std" class="active" onclick="setWidth('std')">标准宽度</button>
+    <button id="w-compact" onclick="setWidth('compact')">紧凑窗口</button>
+  </div>
+  <div class="proto-pills" aria-label="外观主题">
+    <button id="t-dark" class="active" onclick="setTheme('dark')">深色</button>
+    <button id="t-light" onclick="setTheme('light')">浅色</button>
+  </div>
+</div>
+
+<!-- App Window -->
+<div class="window-stage">
+  <div class="app-window" id="appWindow">
+    <!-- Top Unified Titlebar -->
+    <header class="titlebar">
+      <div class="traffic-lights" aria-hidden="true">
+        <span class="tl r"></span><span class="tl y"></span><span class="tl g"></span>
+      </div>
+      <button class="tb-icon-btn" title="切换侧边栏" onclick="toggleSidebar()">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/></svg>
+      </button>
+      <div class="tb-title-wrap" id="titleWrap"></div>
+      <span class="tb-spacer"></span>
+      <button class="tb-quiet-btn" id="refreshBtn" onclick="checkUpdates()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+        <span id="refreshLabel">检查更新</span>
+      </button>
+      <div class="more-wrap">
+        <button class="tb-icon-btn" title="更多操作" onclick="toggleMoreMenu(event)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>
+        </button>
+        <div class="popover" id="moreMenu">
+          <button class="pop-item" onclick="openManualModal(); closeMoreMenu();">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+            从链接手动安装…
+          </button>
+          <button class="pop-item" onclick="navigate('order'); closeMoreMenu();">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+            调整执行顺序
+          </button>
+          <button class="pop-item" onclick="navigate('advanced'); closeMoreMenu();">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+            高级设置
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace-body">
+      <!-- Left Activity Rail -->
+      <nav class="activity-rail" aria-label="主导航">
+        <button class="rail-btn" title="剪贴板历史" onclick="toast('当前原型聚焦「插件」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>
+        </button>
+        <button class="rail-btn" title="设备" onclick="toast('当前原型聚焦「插件」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="11" rx="2"/><rect x="13" y="9" width="9" height="11" rx="2"/></svg>
+        </button>
+        <button class="rail-btn active" title="插件">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M19.439 7.85c-.049.322.059.648.289.878l1.568 1.568c.47.47.706 1.087.706 1.704s-.235 1.233-.706 1.704l-1.611 1.611a.98.98 0 0 1-.837.276c-.47-.07-.802-.48-.968-.925a2.501 2.501 0 1 0-3.214 3.214c.446.166.855.497.925.968a.979.979 0 0 1-.276.837l-1.61 1.61a2.404 2.404 0 0 1-1.705.707 2.402 2.402 0 0 1-1.704-.706l-1.568-1.568a1.026 1.026 0 0 0-.877-.29c-.493.074-.84.504-1.02.968a2.5 2.5 0 1 1-3.237-3.237c.464-.18.894-.527.967-1.02a1.026 1.026 0 0 0-.289-.877l-1.568-1.568A2.402 2.402 0 0 1 1.998 12c0-.617.236-1.234.706-1.704L4.23 8.77c.24-.24.581-.353.917-.303.515.077.877.528 1.073 1.01a2.5 2.5 0 1 0 3.259-3.259c-.482-.196-.933-.558-1.01-1.073-.05-.336.062-.676.303-.917l1.525-1.525A2.402 2.402 0 0 1 12 1.998c.617 0 1.234.236 1.704.706l1.568 1.568c.23.23.556.338.877.29.493-.074.84-.504 1.02-.968a2.5 2.5 0 1 1 3.237 3.237c-.464.18-.894.527-.967 1.02Z"/></svg>
+        </button>
+        <button class="rail-btn" title="隐私与安全" onclick="toast('当前原型聚焦「插件」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </button>
+        <span class="rail-spacer"></span>
+        <button class="rail-btn" title="设置" onclick="toast('当前原型聚焦「插件」工作区')">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+      </nav>
+
+      <!-- Redesigned Plugins Sidebar -->
+      <aside class="sidebar" id="sidebar" aria-label="插件导航">
+        <div class="sb-scroll" id="sidebarContent"></div>
+      </aside>
+
+      <!-- Main Detail / Workspace Pane -->
+      <main class="content-pane" id="mainPane">
+        <div class="content-inner" id="mainContent"></div>
+      </main>
+    </div>
+
+    <!-- Manual Install Dialog -->
+    <div class="scrim" id="manualModal" onclick="if(event.target===this) closeManualModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="manualTitle">
+        <div class="modal-head">
+          <div class="modal-title" id="manualTitle">从链接手动安装</div>
+          <button class="tb-icon-btn" onclick="closeManualModal()">✕</button>
+        </div>
+        <div class="modal-body">
+          <div style="font-size:12px;color:var(--text-secondary)">
+            推荐优先使用插件市场。手动安装适用于测试未上架插件，请确保来源可信。
+          </div>
+          <div class="field">
+            <label>仓库链接</label>
+            <input class="input" id="manualRepo" placeholder="https://github.com/owner/unic-plugin-slug">
+          </div>
+          <div class="field">
+            <label>版本 Ref（可选）</label>
+            <input class="input" id="manualRef" placeholder="留空使用默认分支">
+          </div>
+          <div class="field">
+            <label>子目录（可选）</label>
+            <input class="input" id="manualPath" placeholder="plugins/example">
+          </div>
+        </div>
+        <div class="modal-foot">
+          <button class="btn" onclick="closeManualModal()">取消</button>
+          <button class="btn primary" onclick="submitManualInstall()">开始安装</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div class="toast" id="toastEl"></div>
+  </div>
+</div>
+
+<script>
+// ---- SVG Icon Library ----
+const ICONS = {
+  globe: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>`,
+  retry: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  shield: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>`,
+  link: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>`,
+  tag: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/><line x1="7" y1="7" x2="7.01" y2="7"/></svg>`,
+  download: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>`,
+  sync: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="11" height="11" rx="2"/><rect x="10" y="8" width="11" height="11" rx="2"/></svg>`,
+  lock: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  wetype: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18V6h6.5a4 4 0 0 1 0 8H7"/><path d="M12 10h6"/></svg>`,
+  order: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="10" y1="6" x2="21" y2="6"/><line x1="10" y1="12" x2="21" y2="12"/><line x1="10" y1="18" x2="21" y2="18"/><polyline points="3 8 5 6 7 8"/><polyline points="3 16 5 18 7 16"/></svg>`,
+  sliders: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`,
+  search: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>`,
+  check: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  trash: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>`,
+  code: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+  sparkles: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3z"/></svg>`
+};
+
+// ---- Prototype State ----
+const state = {
+  route: 'marketplace', // 'marketplace' | 'order' | 'advanced' | plugin.id
+  marketQuery: '',
+  marketCat: 'all',
+  restartRequired: false,
+  techOpen: false,
+  globalOnError: 'continue',
+  mirrorMode: 'official', // 'direct' | 'official' | 'custom'
+  mirrorCustomUrl: '',
+  builtins: [
+    {
+      id: 'builtin.tailcat',
+      name: 'Tailcat 同步',
+      desc: '在已配对设备间点对点同步剪贴板，支持文本、图片、文件与文件夹。',
+      icon: 'retry', tone: 'teal',
+      caps: ['同步后端'], events: '—', stage: 'Sync',
+      enabled: true,
+      settings: { text: true, images: true, files: true, thresholdMB: 50 }
+    },
+    {
+      id: 'builtin.security',
+      name: '敏感内容拦截',
+      desc: '自动识别剪贴板中的密钥、密码管理器内容与敏感文件，默认拦截不入库且不同步。',
+      icon: 'shield', tone: 'purple',
+      caps: ['前置拦截', '自动标注'], events: 'clipboard.captured, clipboard.received', stage: 'Guard',
+      enabled: true,
+      settings: { secrets: true, passwordMgr: true, sensitiveFiles: true, action: 'block_all' }
+    },
+    {
+      id: 'builtin.preview',
+      name: '智能预览',
+      desc: '在本地入库后异步解析网页链接、验证码、颜色色值、JSON 与二维码。',
+      icon: 'link', tone: 'accent',
+      caps: ['异步富化'], events: 'clipboard.saved', stage: 'Enricher',
+      enabled: true,
+      settings: { linkMeta: true, otp: true, color: true, json: true, qr: true }
+    },
+    {
+      id: 'builtin.classify',
+      name: '内容分类',
+      desc: '自动为文本、图片、文件、文件夹和链接添加基础类型标签，方便筛选与检索。',
+      icon: 'tag', tone: 'accent',
+      caps: ['自动标注'], events: 'clipboard.captured, clipboard.received', stage: 'Annotate',
+      enabled: true,
+      settings: { onError: 'inherit', autoLinkTag: true, autoCodeTag: true }
+    },
+    {
+      id: 'builtin.export',
+      name: '导出',
+      desc: '将剪贴板中的图片原样导出为本地图片文件，无需额外配置。',
+      icon: 'download', tone: 'accent',
+      caps: ['动作'], events: '—', stage: 'Action',
+      enabled: true,
+      zeroConfig: true
+    }
+  ],
+  externals: [
+    {
+      id: 'ext.syncclipboard',
+      name: 'SyncClipboard 同步',
+      desc: '通过 SyncClipboard 客户端双向同步文字和图片。需要支持外部渠道授权的 UniClipboard v2 宿主。',
+      version: '0.1.0', latestVersion: '0.1.0', author: 'UniClipboard 官方',
+      official: true, zeroConfig: false, category: 'sync',
+      icon: 'sync', tone: 'teal',
+      caps: ['同步后端'], stage: 'Sync', events: '—',
+      enabled: false,
+      repo: 'github.com/uniclipboard/unic-plugin-syncclipboard',
+      settings: { serverUrl: 'https://sync.example.com', username: 'mark', syncText: true, syncImage: true }
+    },
+    {
+      id: 'ext.wenshushu',
+      name: '文叔叔临时分享',
+      desc: '将选中的文本、图片或文件一键生成约 24 小时有效的临时下载链接。',
+      version: '0.1.1', latestVersion: '0.1.1', author: 'UniClipboard 官方',
+      official: true, zeroConfig: true, category: 'share',
+      icon: 'link', tone: 'purple',
+      caps: ['动作'], stage: 'Action', events: '—',
+      enabled: true,
+      repo: 'github.com/uniclipboard/unic-plugin-wenshushu'
+    },
+    {
+      id: 'ext.wormhole',
+      name: 'Wormhole 临时分享',
+      desc: '生成端到端加密的临时下载链接，接收方打开即下，到期自动销毁。',
+      version: '0.1.0', latestVersion: '0.1.0', author: 'UniClipboard 官方',
+      official: true, zeroConfig: true, category: 'share',
+      icon: 'lock', tone: 'purple',
+      caps: ['动作'], stage: 'Action', events: '—',
+      enabled: true,
+      repo: 'github.com/uniclipboard/unic-plugin-wormhole'
+    },
+    {
+      id: 'ext.wetype',
+      name: '微信输入法剪贴板',
+      desc: '连接微信输入法跨设备剪贴板分组，双向同步文字和图片。',
+      version: '0.1.7', latestVersion: '0.1.8', author: 'mkdir700',
+      official: false, zeroConfig: false, category: 'sync',
+      icon: 'wetype', tone: 'emerald',
+      caps: ['同步后端'], stage: 'Sync', events: '—',
+      enabled: true,
+      repo: 'github.com/mkdir700/unic-plugin-wetype',
+      settings: { paired: true, groupCode: 'WT-••••-89A2', syncText: true, syncImage: true }
+    }
+  ],
+  // Extra marketplace items not yet installed
+  catalogExtras: [
+    {
+      id: 'ext.cleanurl',
+      name: '链接追踪参数清理',
+      desc: '复制网页链接时自动移除 utm_*、spm、fbclid 等追踪参数，保持剪贴板整洁。',
+      version: '0.3.2', author: 'UniClipboard 官方',
+      official: true, zeroConfig: true, category: 'text',
+      icon: 'sparkles', tone: 'accent',
+      caps: ['自动标注'], stage: 'Annotate', events: 'clipboard.captured',
+      repo: 'github.com/uniclipboard/unic-plugin-cleanurl'
+    },
+    {
+      id: 'ext.jsonformat',
+      name: 'JSON 格式化与校验',
+      desc: '右键剪贴板文本一键美化或压缩 JSON，支持自动高亮语法错误位置。',
+      version: '0.2.0', author: 'community-dev',
+      official: false, zeroConfig: true, category: 'text',
+      icon: 'code', tone: 'accent',
+      caps: ['动作'], stage: 'Action', events: '—',
+      repo: 'github.com/community-dev/unic-plugin-json'
+    }
+  ],
+  stageOrders: {
+    guard: ['builtin.security'],
+    annotate: ['builtin.classify'],
+    enricher: ['builtin.preview']
+  }
+};
+
+// ---- Helpers ----
+function allCatalog() {
+  const installedIds = new Set(state.externals.map(x => x.id));
+  const items = [
+    ...state.externals.map(x => ({ ...x, installed: true })),
+    ...state.catalogExtras.filter(x => !installedIds.has(x.id)).map(x => ({ ...x, installed: false, latestVersion: x.version }))
+  ];
+  return items;
+}
+
+function updateCount() {
+  return state.externals.filter(x => x.latestVersion && x.latestVersion !== x.version).length;
+}
+
+function findPlugin(id) {
+  const b = state.builtins.find(x => x.id === id);
+  if (b) return { ...b, isBuiltin: true, ref: b };
+  const e = state.externals.find(x => x.id === id);
+  if (e) return { ...e, isBuiltin: false, ref: e };
+  return null;
+}
+
+function catLabel(cat) {
+  return { all: '全部', sync: '同步', share: '分享', text: '文本处理', organize: '整理' }[cat] || '扩展';
+}
+
+const htmlEntities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+
+function escapeHTML(text) {
+  return text.replace(/[&<>"']/g, character => htmlEntities[character]);
+}
+
+function toast(msg) {
+  const el = document.getElementById('toastEl');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(window._toastTimer);
+  window._toastTimer = setTimeout(() => el.classList.remove('show'), 2400);
+}
+
+// ---- Theme / Layout Controls ----
+function setTheme(theme) {
+  document.documentElement.setAttribute('data-theme', theme);
+  document.getElementById('t-dark').classList.toggle('active', theme === 'dark');
+  document.getElementById('t-light').classList.toggle('active', theme === 'light');
+}
+function setWidth(mode) {
+  document.getElementById('appWindow').classList.toggle('compact', mode === 'compact');
+  document.getElementById('w-std').classList.toggle('active', mode === 'std');
+  document.getElementById('w-compact').classList.toggle('active', mode === 'compact');
+}
+function toggleSidebar() {
+  document.getElementById('sidebar').classList.toggle('collapsed');
+}
+function toggleMoreMenu(e) {
+  e.stopPropagation();
+  document.getElementById('moreMenu').classList.toggle('open');
+}
+function closeMoreMenu() {
+  document.getElementById('moreMenu').classList.remove('open');
+}
+document.addEventListener('click', closeMoreMenu);
+
+function checkUpdates() {
+  const btn = document.getElementById('refreshBtn');
+  const lbl = document.getElementById('refreshLabel');
+  btn.classList.add('spinning');
+  lbl.textContent = '正在检查…';
+  setTimeout(() => {
+    btn.classList.remove('spinning');
+    lbl.textContent = '检查更新';
+    const n = updateCount();
+    toast(n > 0 ? `发现 ${n} 个第三方插件可更新` : '所有插件均为最新版本');
+  }, 650);
+}
+
+function navigate(route) {
+  state.route = route;
+  state.techOpen = false;
+  render();
+  document.getElementById('mainPane').scrollTop = 0;
+}
+
+// ---- Render Titlebar ----
+function renderTitlebar() {
+  const wrap = document.getElementById('titleWrap');
+  let html = '';
+  if (state.route === 'marketplace') {
+    html = `<span class="tb-title">插件市场</span>`;
+  } else if (state.route === 'order') {
+    html = `<span class="tb-crumb">管理 /</span><span class="tb-title">执行顺序</span>`;
+  } else if (state.route === 'advanced') {
+    html = `<span class="tb-crumb">管理 /</span><span class="tb-title">高级设置</span>`;
+  } else {
+    const p = findPlugin(state.route);
+    if (p) {
+      const group = p.isBuiltin ? '内置插件' : '第三方插件';
+      html = `<span class="tb-crumb">${group} /</span><span class="tb-title">${escapeHTML(p.name)}</span>`;
+    } else {
+      html = `<span class="tb-title">插件</span>`;
+    }
+  }
+  wrap.innerHTML = html;
+}
+
+// ---- Render Redesigned Sidebar ----
+function renderSidebar() {
+  const el = document.getElementById('sidebarContent');
+  const upd = updateCount();
+
+  let html = `
+    <!-- 1. 插件市场 (首位) -->
+    <button class="sb-item market-primary ${state.route === 'marketplace' ? 'active' : ''}" onclick="navigate('marketplace')">
+      <span class="sb-ico">${ICONS.globe}</span>
+      <span class="sb-label">插件市场</span>
+      ${upd > 0 ? `<span class="sb-badge" title="${upd} 个可更新">${upd} 更新</span>` : `<span class="sb-section-count">${allCatalog().length}</span>`}
+    </button>
+
+    <!-- 2. 内置插件 (直接列出) -->
+    <div class="sb-section-head">
+      <span>内置插件</span>
+      <span class="sb-section-count">${state.builtins.length}</span>
+    </div>
+    ${state.builtins.map(p => `
+      <button class="sb-item ${state.route === p.id ? 'active' : ''} ${p.enabled ? '' : 'muted'}" onclick="navigate('${p.id}')">
+        <span class="sb-ico tone-${p.tone}">${ICONS[p.icon]}</span>
+        <span class="sb-label">${escapeHTML(p.name)}</span>
+        <span class="sb-status-dot ${p.enabled ? 'on' : 'off'}" title="${p.enabled ? '已启用' : '已停用'}"></span>
+      </button>
+    `).join('')}
+
+    <!-- 3. 第三方插件 (直接列出) -->
+    <div class="sb-section-head">
+      <span>第三方插件</span>
+      <span class="sb-section-count">${state.externals.length}</span>
+    </div>
+    ${state.externals.length === 0 ? `
+      <div class="sb-empty-hint">
+        尚未安装第三方插件，可在上方「插件市场」一键安装。
+      </div>
+    ` : state.externals.map(p => {
+      const hasUpd = p.latestVersion && p.latestVersion !== p.version;
+      return `
+        <button class="sb-item ${state.route === p.id ? 'active' : ''} ${p.enabled ? '' : 'muted'}" onclick="navigate('${p.id}')">
+          <span class="sb-ico tone-${p.tone}">${ICONS[p.icon]}</span>
+          <span class="sb-label">${escapeHTML(p.name)}</span>
+          ${hasUpd
+            ? `<span class="sb-status-dot update" title="可更新至 v${p.latestVersion}"></span>`
+            : `<span class="sb-status-dot ${p.enabled ? 'on' : 'off'}" title="${p.enabled ? '已启用' : '已停用'}"></span>`
+          }
+        </button>
+      `;
+    }).join('')}
+
+    <div class="sb-divider"></div>
+
+    <!-- 4. 管理 (拆分：执行顺序 + 高级设置) -->
+    <div class="sb-section-head">
+      <span>管理</span>
+    </div>
+    <button class="sb-item ${state.route === 'order' ? 'active' : ''}" onclick="navigate('order')">
+      <span class="sb-ico">${ICONS.order}</span>
+      <span class="sb-label">执行顺序</span>
+    </button>
+    <button class="sb-item ${state.route === 'advanced' ? 'active' : ''}" onclick="navigate('advanced')">
+      <span class="sb-ico">${ICONS.sliders}</span>
+      <span class="sb-label">高级设置</span>
+    </button>
+  `;
+
+  el.innerHTML = html;
+}
+
+// ---- Render Main Content ----
+function renderMain() {
+  const el = document.getElementById('mainContent');
+  let html = '';
+
+  if (state.restartRequired) {
+    html += `
+      <div class="banner">
+        <div class="banner-body">
+          <span class="banner-title">部分插件配置已变更</span> · 退出并重启桌面端后生效。
+        </div>
+        <button class="btn sm primary" onclick="state.restartRequired=false; render(); toast('已模拟重启服务，配置已生效')">立即重启</button>
+      </div>
+    `;
+  }
+
+  if (state.route === 'marketplace') {
+    html += renderMarketplace();
+  } else if (state.route === 'order') {
+    html += renderExecutionOrder();
+  } else if (state.route === 'advanced') {
+    html += renderAdvancedSettings();
+  } else {
+    const p = findPlugin(state.route);
+    if (p) {
+      html += p.isBuiltin ? renderBuiltinDetail(p.ref) : renderExternalDetail(p.ref);
+    }
+  }
+
+  el.innerHTML = html;
+}
+
+// ---- 1. Marketplace View ----
+function renderMarketplace() {
+  const catalog = allCatalog();
+  const q = state.marketQuery.trim().toLowerCase();
+  const filtered = catalog.filter(item => {
+    if (state.marketCat !== 'all' && item.category !== state.marketCat) return false;
+    if (q && !(item.name + ' ' + item.desc + ' ' + item.author + ' ' + item.id).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const upd = updateCount();
+
+  return `
+    ${upd > 0 ? `
+      <div class="banner info">
+        <div class="banner-body">
+          <span class="banner-title">有 ${upd} 款已安装插件可更新</span> · 保持扩展为最新版本以获得兼容性与修复。
+        </div>
+        <button class="btn sm primary" onclick="updateAllPlugins()">全部更新</button>
+      </div>
+    ` : ''}
+
+    <div class="market-toolbar">
+      <div class="search-box">
+        ${ICONS.search}
+        <input class="input" placeholder="搜索插件名称、功能或作者…" value="${escapeHTML(state.marketQuery)}" oninput="state.marketQuery=this.value; renderMain();">
+      </div>
+      <div class="cat-pills">
+        ${['all', 'sync', 'share', 'text'].map(c => `
+          <button class="${state.marketCat === c ? 'active' : ''}" onclick="state.marketCat='${c}'; renderMain();">${catLabel(c)}</button>
+        `).join('')}
+      </div>
+    </div>
+
+    <div class="section-head" style="margin-bottom:-6px">
+      <span class="section-title">发现扩展（${filtered.length}）</span>
+      <button class="btn sm" onclick="openManualModal()">从链接手动安装…</button>
+    </div>
+
+    <div class="market-grid">
+      ${filtered.length === 0 ? `
+        <div class="card" style="grid-column:1/-1;padding:28px;text-align:center;color:var(--text-tertiary)">
+          没有匹配「${escapeHTML(state.marketQuery)}」的插件
+        </div>
+      ` : filtered.map(item => {
+        const hasUpd = item.installed && item.latestVersion && item.latestVersion !== item.version;
+        return `
+          <div class="market-card">
+            <div class="mc-top">
+              <div class="icon-tile sm tone-${item.tone}">${ICONS[item.icon]}</div>
+              <div class="mc-info">
+                <div class="mc-name-row">
+                  <span class="mc-name">${escapeHTML(item.name)}</span>
+                  ${item.official ? `<span class="tag blue">官方</span>` : ''}
+                  ${item.zeroConfig ? `<span class="tag gray">免配置</span>` : ''}
+                  ${hasUpd ? `<span class="tag green">v${item.latestVersion} 可用</span>` : ''}
+                </div>
+                <div class="mc-sub">${item.author} · v${item.version}</div>
+              </div>
+            </div>
+            <div class="mc-desc">${escapeHTML(item.desc)}</div>
+            <div class="mc-foot">
+              <span class="mc-cat">${catLabel(item.category)} · ${item.caps.join(' / ')}</span>
+              <div class="mc-actions">
+                ${item.installed ? `
+                  ${hasUpd ? `<button class="btn sm primary" onclick="updatePlugin('${item.id}')">更新</button>` : ''}
+                  <button class="btn sm" onclick="navigate('${item.id}')">管理</button>
+                ` : `
+                  <button class="btn sm primary" onclick="installPlugin('${item.id}')">安装</button>
+                `}
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('')}
+    </div>
+  `;
+}
+
+// ---- 2. Built-in Plugin Detail ----
+function renderBuiltinDetail(p) {
+  let settingsHtml = '';
+
+  if (p.id === 'builtin.tailcat') {
+    settingsHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">同步策略</span></div>
+        <div class="card">
+          ${toggleRow('同步文本', '允许此后端发送和接收文本。', p.settings.text, `toggleBuiltinSetting('${p.id}','text')`)}
+          ${toggleRow('同步图片', '允许此后端发送和接收图片。', p.settings.images, `toggleBuiltinSetting('${p.id}','images')`)}
+          ${toggleRow('同步文件与文件夹', '文件夹作为完整内容传输。自动同步目录仍由全局同步设置控制。', p.settings.files, `toggleBuiltinSetting('${p.id}','files')`)}
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">自动文件传输阈值（MB）</div>
+              <div class="row-desc">0 表示不增加限制。任一文件超限时跳过整次自动发送，主动发送不受限制。</div>
+            </div>
+            <div class="row-ctrl">
+              <input class="input" style="width:92px;text-align:right" type="number" min="0" max="4096" value="${p.settings.thresholdMB}" onchange="updateTailcatThreshold(this.value)">
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (p.id === 'builtin.security') {
+    settingsHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">拦截规则</span></div>
+        <div class="card">
+          ${toggleRow('识别密钥与访问令牌', '匹配常见 API Key、私钥块与高熵 Token，避免意外同步。', p.settings.secrets, `toggleBuiltinSetting('${p.id}','secrets')`)}
+          ${toggleRow('识别密码管理器内容', '自动跳过来自 1Password、Bitwarden、Keychain 等标记的机密剪贴板。', p.settings.passwordMgr, `toggleBuiltinSetting('${p.id}','passwordMgr')`)}
+          ${toggleRow('拦截敏感文件', '阻止 .pem、.key、.env 与 SSH 私钥文件自动入库和同步。', p.settings.sensitiveFiles, `toggleBuiltinSetting('${p.id}','sensitiveFiles')`)}
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">命中敏感内容时</div>
+              <div class="row-desc">修改后立即生效，仍受前置拦截阶段顺序保护。</div>
+            </div>
+            <div class="row-ctrl">
+              <select class="select" onchange="setBuiltinSelect('${p.id}','action',this.value)">
+                <option value="block_all" ${p.settings.action==='block_all'?'selected':''}>拦截不入库且不同步</option>
+                <option value="local_only" ${p.settings.action==='local_only'?'selected':''}>仅本地入库，禁止同步</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (p.id === 'builtin.preview') {
+    settingsHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">富化解析器</span></div>
+        <div class="card">
+          ${toggleRow('网页链接预览', '异步获取链接标题与站点摘要，方便在历史中辨认 URL。', p.settings.linkMeta, `toggleBuiltinSetting('${p.id}','linkMeta')`)}
+          ${toggleRow('验证码识别', '高亮显示短信/邮件验证码并提供一键复制。', p.settings.otp, `toggleBuiltinSetting('${p.id}','otp')`)}
+          ${toggleRow('颜色色块', '识别 HEX / RGB / HSL 颜色字符串并渲染色块预览。', p.settings.color, `toggleBuiltinSetting('${p.id}','color')`)}
+          ${toggleRow('JSON 与二维码', '自动结构化展示 JSON 片段，并识别图片中的二维码内容。', p.settings.json, `toggleBuiltinSetting('${p.id}','json')`)}
+        </div>
+      </div>
+    `;
+  } else if (p.id === 'builtin.classify') {
+    const globalLabel = state.globalOnError === 'block_sync' ? '禁止同步此条目' : '继续处理';
+    settingsHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">分类策略</span></div>
+        <div class="card">
+          ${toggleRow('自动识别链接标签', '为包含 URL 的文本自动添加「链接」分类标签。', p.settings.autoLinkTag, `toggleBuiltinSetting('${p.id}','autoLinkTag')`)}
+          ${toggleRow('自动识别代码片段', '检测多行缩进与常见语法特征，自动添加「代码」标签。', p.settings.autoCodeTag, `toggleBuiltinSetting('${p.id}','autoCodeTag')`)}
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">处理失败时</div>
+              <div class="row-desc">决定该处理器异常时的容错策略，重启后生效。</div>
+            </div>
+            <div class="row-ctrl">
+              <select class="select" onchange="setBuiltinSelect('${p.id}','onError',this.value); state.restartRequired=true; render();">
+                <option value="inherit" ${p.settings.onError==='inherit'?'selected':''}>跟随全局（${globalLabel}）</option>
+                <option value="continue" ${p.settings.onError==='continue'?'selected':''}>继续处理</option>
+                <option value="block_sync" ${p.settings.onError==='block_sync'?'selected':''}>禁止同步此条目</option>
+              </select>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  } else if (p.zeroConfig) {
+    settingsHtml = `
+      <div class="zero-config-box">
+        <div class="zero-config-ico">${ICONS.check}</div>
+        <div class="row-body">
+          <div class="row-label">开箱即用 · 无需配置</div>
+          <div class="row-desc">启用后，在剪贴板历史中右键图片条目即可使用「导出」动作将其原样保存为本地文件。</div>
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="entity-header">
+      <div class="icon-tile tone-${p.tone}">${ICONS[p.icon]}</div>
+      <div class="entity-meta">
+        <div class="entity-title-row">
+          <span class="entity-title">${escapeHTML(p.name)}</span>
+          <span class="tag gray">内置</span>
+          <span class="tag ${p.enabled ? 'green' : 'gray'}">${p.enabled ? '已启用' : '已停用'}</span>
+        </div>
+        <div class="entity-desc">${escapeHTML(p.desc)}</div>
+      </div>
+      ${p.id === 'builtin.tailcat' ? '' : `
+        <div class="entity-actions">
+          <button class="switch ${p.enabled ? 'on' : ''}" role="switch" aria-checked="${p.enabled}" title="启用或停用" onclick="toggleBuiltinEnabled('${p.id}')"></button>
+        </div>
+      `}
+    </div>
+
+    <div class="fact-strip">
+      <div class="fact-cell">
+        <span class="fact-label">能力</span>
+        <span class="fact-val">${p.caps.join(' · ')}</span>
+      </div>
+      <div class="fact-cell">
+        <span class="fact-label">流水线阶段</span>
+        <span class="fact-val">${p.stage}</span>
+      </div>
+      <div class="fact-cell">
+        <span class="fact-label">订阅事件</span>
+        <span class="fact-val mono">${p.events}</span>
+      </div>
+    </div>
+
+    ${settingsHtml}
+  `;
+}
+
+// ---- 3. External Plugin Detail ----
+function renderExternalDetail(p) {
+  const hasUpd = p.latestVersion && p.latestVersion !== p.version;
+  let configHtml = '';
+
+  if (p.zeroConfig) {
+    configHtml = `
+      <div class="zero-config-box">
+        <div class="zero-config-ico">${ICONS.check}</div>
+        <div class="row-body">
+          <div class="row-label">免配置插件</div>
+          <div class="row-desc">此插件无需账号或参数设置。保持启用状态，即可在剪贴板条目的动作菜单中一键触发。</div>
+        </div>
+      </div>
+    `;
+  } else if (p.id === 'ext.syncclipboard') {
+    configHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">连接配置</span></div>
+        <div class="card">
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">服务器地址</div>
+              <div class="row-desc">SyncClipboard WebDAV / HTTP 服务端地址。</div>
+            </div>
+            <div class="row-ctrl">
+              <input class="input" style="width:230px" value="${escapeHTML(p.settings.serverUrl)}" onchange="p_save('${p.id}','serverUrl',this.value)">
+            </div>
+          </div>
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">用户名</div>
+              <div class="row-desc">用于鉴权的账户名，凭据保存在系统钥匙串中。</div>
+            </div>
+            <div class="row-ctrl">
+              <input class="input" style="width:180px" value="${escapeHTML(p.settings.username)}" onchange="p_save('${p.id}','username',this.value)">
+            </div>
+          </div>
+          ${toggleRow('同步文字', '双向同步纯文本剪贴板条目。', p.settings.syncText, `toggleExtSetting('${p.id}','syncText')`)}
+          ${toggleRow('同步图片', '双向同步单张图片剪贴板条目。', p.settings.syncImage, `toggleExtSetting('${p.id}','syncImage')`)}
+        </div>
+      </div>
+    `;
+  } else if (p.id === 'ext.wetype') {
+    configHtml = `
+      <div>
+        <div class="section-head"><span class="section-title">跨设备分组配对</span></div>
+        <div class="card">
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">当前分组状态</div>
+              <div class="row-desc">已绑定微信输入法剪贴板分组 <code style="font-family:monospace">${p.settings.groupCode}</code></div>
+            </div>
+            <div class="row-ctrl">
+              <span class="tag green">已连接</span>
+              <button class="btn sm" onclick="toast('已发起微信输入法重新配对流程')">重新配对</button>
+            </div>
+          </div>
+          ${toggleRow('同步文字', '允许与微信输入法分组双向同步文本。', p.settings.syncText, `toggleExtSetting('${p.id}','syncText')`)}
+          ${toggleRow('同步图片', '将图片转换为兼容格式进行跨设备同步。', p.settings.syncImage, `toggleExtSetting('${p.id}','syncImage')`)}
+        </div>
+      </div>
+    `;
+  }
+
+  return `
+    <div class="entity-header">
+      <div class="icon-tile tone-${p.tone}">${ICONS[p.icon]}</div>
+      <div class="entity-meta">
+        <div class="entity-title-row">
+          <span class="entity-title">${escapeHTML(p.name)}</span>
+          ${p.official ? `<span class="tag blue">官方</span>` : `<span class="tag gray">社区</span>`}
+          ${p.zeroConfig ? `<span class="tag gray">免配置</span>` : ''}
+          <span class="tag ${p.enabled ? 'green' : 'gray'}">${p.enabled ? '已启用' : '已停用'}</span>
+        </div>
+        <div class="entity-desc">${escapeHTML(p.desc)}</div>
+      </div>
+      <div class="entity-actions">
+        ${hasUpd ? `<button class="btn sm primary" onclick="updatePlugin('${p.id}')">更新至 v${p.latestVersion}</button>` : ''}
+        <button class="switch ${p.enabled ? 'on' : ''}" role="switch" aria-checked="${p.enabled}" title="启用或停用" onclick="toggleExternalEnabled('${p.id}')"></button>
+        <button class="btn sm danger icon-only" title="卸载插件" onclick="uninstallPlugin('${p.id}')">${ICONS.trash}</button>
+      </div>
+    </div>
+
+    <div class="fact-strip">
+      <div class="fact-cell">
+        <span class="fact-label">版本</span>
+        <span class="fact-val">v${p.version}${hasUpd ? ` → v${p.latestVersion}` : ''}</span>
+      </div>
+      <div class="fact-cell">
+        <span class="fact-label">作者</span>
+        <span class="fact-val">${p.author}</span>
+      </div>
+      <div class="fact-cell">
+        <span class="fact-label">能力与阶段</span>
+        <span class="fact-val">${p.caps.join(' · ')} (${p.stage})</span>
+      </div>
+    </div>
+
+    ${configHtml}
+
+    <div class="card">
+      <button class="disclosure-btn" onclick="state.techOpen=!state.techOpen; renderMain();">
+        <span>技术信息与版本回滚</span>
+        <span>${state.techOpen ? '收起 ▲' : '展开 ▼'}</span>
+      </button>
+      ${state.techOpen ? `
+        <div class="disclosure-body">
+          <div class="tech-kv"><span>插件 ID</span><code>${p.id}</code></div>
+          <div class="tech-kv"><span>源码仓库</span><code>${escapeHTML(p.repo)}</code></div>
+          <div class="tech-kv"><span>安装来源</span><code>插件市场</code></div>
+          <div style="display:flex;justify-content:flex-end;padding-top:6px">
+            <button class="btn sm" onclick="toast('已回滚至上一个可用版本')">回滚上一版本</button>
+          </div>
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+// ---- 4. Execution Order View (Split out!) ----
+function renderExecutionOrder() {
+  const activeGuard = state.stageOrders.guard.filter(id => findPlugin(id)?.enabled);
+  const activeAnnotate = state.stageOrders.annotate.filter(id => findPlugin(id)?.enabled);
+  const activeEnricher = state.stageOrders.enricher.filter(id => findPlugin(id)?.enabled);
+  const syncList = [
+    ...state.builtins.filter(p => p.stage === 'Sync' && p.enabled),
+    ...state.externals.filter(p => p.stage === 'Sync' && p.enabled)
+  ];
+
+  const renderStage = (stageKey, title, footer, ids, emptyText) => `
+    <div>
+      <div class="section-head"><span class="section-title">${title}</span></div>
+      <div class="card">
+        ${ids.length === 0 ? `
+          <div class="row"><div class="row-desc">${emptyText}</div></div>
+        ` : ids.map((id, idx) => {
+          const p = findPlugin(id);
+          return `
+            <div class="row">
+              <span class="order-rank">${idx + 1}</span>
+              <div class="icon-tile sm tone-${p.tone}" style="width:30px;height:30px;border-radius:8px">${ICONS[p.icon]}</div>
+              <div class="row-body">
+                <div class="row-label">${escapeHTML(p.name)} ${p.isBuiltin ? `<span class="tag gray" style="margin-left:4px">内置</span>` : ''}</div>
+                <div class="row-desc" style="font-family:monospace;font-size:11.5px">${p.id}</div>
+              </div>
+              <div class="row-ctrl">
+                <button class="btn sm" ${idx === 0 ? 'disabled' : ''} onclick="moveStage('${stageKey}', ${idx}, -1)">上移</button>
+                <button class="btn sm" ${idx === ids.length - 1 ? 'disabled' : ''} onclick="moveStage('${stageKey}', ${idx}, 1)">下移</button>
+              </div>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <div class="section-footer">${footer}</div>
+    </div>
+  `;
+
+  return `
+    <div class="pipeline-card">
+      <div class="pipeline-flow">
+        <div class="pipe-node"><span class="pipe-num">1</span>前置拦截 (Guard)</div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node"><span class="pipe-num">2</span>内容处理 (Annotate)</div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node fixed"><span class="pipe-num">3</span>本地保存</div>
+        <span class="pipe-arrow">→</span>
+        <div class="pipe-node fixed"><span class="pipe-num">4</span>同步发送 & 异步富化</div>
+      </div>
+      <div class="pipeline-hint">
+        流水线按固定阶段依次执行。调整顺序仅影响<strong>同一阶段内</strong>的插件先后，修改后需重启桌面端生效。
+      </div>
+    </div>
+
+    ${renderStage('guard', '前置拦截顺序（Guard）', '始终先于常规处理器与所有同步后端运行，用于安全拦截与脱敏。', activeGuard, '当前没有已启用的前置拦截插件')}
+    ${renderStage('annotate', '内容处理顺序（Annotate）', '在前置拦截之后、本地保存之前运行，可为条目补充标签或规范化内容。（可前往插件市场安装「链接追踪参数清理」体验多插件排序）', activeAnnotate, '当前没有已启用的内容处理插件')}
+    ${renderStage('enricher', '异步富化与预览优先级（Enricher）', '在条目保存到本地历史后异步运行，决定预览卡片展示优先级。', activeEnricher, '当前没有已启用的异步富化插件')}
+
+    <div>
+      <div class="section-head"><span class="section-title">同步后端（本地保存后并发派发）</span></div>
+      <div class="card">
+        ${syncList.length === 0 ? `
+          <div class="row"><div class="row-desc">当前没有已启用的同步后端</div></div>
+        ` : syncList.map(p => `
+          <div class="row">
+            <div class="icon-tile sm tone-${p.tone}" style="width:30px;height:30px;border-radius:8px">${ICONS[p.icon]}</div>
+            <div class="row-body">
+              <div class="row-label">${escapeHTML(p.name)}</div>
+              <div class="row-desc" style="font-family:monospace;font-size:11.5px">${p.id}</div>
+            </div>
+            <div class="row-ctrl">
+              <span class="tag gray">并发同步阶段</span>
+            </div>
+          </div>
+        `).join('')}
+      </div>
+      <div class="section-footer">所有同步后端都在拦截与处理完成、本地保存后由引擎统一派发，不参与处理器先后排序。</div>
+    </div>
+  `;
+}
+
+// ---- 5. Advanced Settings View (Split out!) ----
+function renderAdvancedSettings() {
+  return `
+    <div>
+      <div class="section-head"><span class="section-title">异常处理</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="row-body">
+            <div class="row-label">当插件运行出错时</div>
+            <div class="row-desc">全局默认策略，决定处理器异常时是否仍允许该条剪贴板继续同步到其他设备。重启后生效。</div>
+          </div>
+          <div class="row-ctrl">
+            <select class="select" onchange="state.globalOnError=this.value; state.restartRequired=true; render(); toast('已更新全局异常处理策略')">
+              <option value="continue" ${state.globalOnError==='continue'?'selected':''}>继续处理</option>
+              <option value="block_sync" ${state.globalOnError==='block_sync'?'selected':''}>禁止同步此条目</option>
+            </select>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-head"><span class="section-title">插件市场镜像</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="row-body">
+            <div class="row-label">下载源</div>
+            <div class="row-desc">用于加速插件市场目录与安装包下载（官方镜像：plugins.uniclipboard.app）；不可达或未收录时自动回退直连 GitHub。立即生效。</div>
+          </div>
+          <div class="row-ctrl">
+            <select class="select" onchange="state.mirrorMode=this.value; renderMain(); toast('已切换插件市场下载源')">
+              <option value="direct" ${state.mirrorMode==='direct'?'selected':''}>直连 GitHub</option>
+              <option value="official" ${state.mirrorMode==='official'?'selected':''}>官方镜像</option>
+              <option value="custom" ${state.mirrorMode==='custom'?'selected':''}>自定义镜像</option>
+            </select>
+          </div>
+        </div>
+        ${state.mirrorMode === 'custom' ? `
+          <div class="row">
+            <div class="row-body">
+              <div class="row-label">自定义 HTTPS 镜像地址</div>
+              <div class="row-desc">需以 https:// 开头，保存后立即用于目录拉取与下载。</div>
+            </div>
+            <div class="row-ctrl">
+              <input class="input" style="width:240px" placeholder="https://plugins.uniclipboard.app" value="${escapeHTML(state.mirrorCustomUrl)}" oninput="state.mirrorCustomUrl=this.value">
+              <button class="btn primary" onclick="saveCustomMirror()">保存</button>
+            </div>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+
+    <div>
+      <div class="section-head"><span class="section-title">手动安装与开发调试</span></div>
+      <div class="card">
+        <div class="row">
+          <div class="row-body">
+            <div class="row-label">从 Git 仓库链接手动安装</div>
+            <div class="row-desc">从公开 GitHub 仓库安装尚未上架插件市场的扩展。</div>
+          </div>
+          <div class="row-ctrl">
+            <button class="btn" onclick="openManualModal()">从链接安装…</button>
+          </div>
+        </div>
+        <div class="row">
+          <div class="row-body">
+            <div class="row-label">本地插件目录</div>
+            <div class="row-desc" style="font-family:monospace">~/Library/Application Support/UniClipboard/plugins</div>
+          </div>
+          <div class="row-ctrl">
+            <button class="btn" onclick="toast('已在访达中打开插件目录')">在访达中打开</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+// ---- Reusable Row Helper ----
+function toggleRow(label, desc, checked, handler) {
+  return `
+    <div class="row">
+      <div class="row-body">
+        <div class="row-label">${label}</div>
+        <div class="row-desc">${desc}</div>
+      </div>
+      <div class="row-ctrl">
+        <button class="switch ${checked ? 'on' : ''}" role="switch" aria-checked="${checked}" onclick="${handler}"></button>
+      </div>
+    </div>
+  `;
+}
+
+// ---- Actions ----
+function toggleBuiltinEnabled(id) {
+  const p = state.builtins.find(x => x.id === id);
+  if (!p || p.id === 'builtin.tailcat') return;
+  p.enabled = !p.enabled;
+  state.restartRequired = true;
+  render();
+  toast(`${p.name} 已${p.enabled ? '启用' : '停用'}`);
+}
+
+function toggleExternalEnabled(id) {
+  const p = state.externals.find(x => x.id === id);
+  if (!p) return;
+  p.enabled = !p.enabled;
+  render();
+  toast(`${p.name} 已${p.enabled ? '启用' : '停用'}`);
+}
+
+function toggleBuiltinSetting(id, key) {
+  const p = state.builtins.find(x => x.id === id);
+  if (!p) return;
+  p.settings[key] = !p.settings[key];
+  renderMain();
+  toast('设置已保存');
+}
+
+function setBuiltinSelect(id, key, val) {
+  const p = state.builtins.find(x => x.id === id);
+  if (!p) return;
+  p.settings[key] = val;
+  toast('设置已保存');
+}
+
+function updateTailcatThreshold(val) {
+  const p = state.builtins.find(x => x.id === 'builtin.tailcat');
+  const num = Math.max(0, Math.min(4096, parseInt(val || '0', 10)));
+  p.settings.thresholdMB = num;
+  toast(`自动文件传输阈值已更新为 ${num} MB`);
+}
+
+function toggleExtSetting(id, key) {
+  const p = state.externals.find(x => x.id === id);
+  if (!p) return;
+  p.settings[key] = !p.settings[key];
+  renderMain();
+  toast('插件配置已保存');
+}
+
+function p_save(id, key, val) {
+  const p = state.externals.find(x => x.id === id);
+  if (p) p.settings[key] = val;
+  toast('配置已保存');
+}
+
+function installPlugin(id) {
+  const idx = state.catalogExtras.findIndex(x => x.id === id);
+  if (idx === -1) return;
+  const item = state.catalogExtras[idx];
+  const installed = { ...item, latestVersion: item.version, enabled: true };
+  state.externals.push(installed);
+  if (installed.stage === 'Annotate' && !state.stageOrders.annotate.includes(installed.id)) {
+    state.stageOrders.annotate.push(installed.id);
+  }
+  render();
+  toast(`已安装「${item.name}」，已添加到左侧第三方插件列表`);
+}
+
+function uninstallPlugin(id) {
+  const p = state.externals.find(x => x.id === id);
+  if (!p) return;
+  state.externals = state.externals.filter(x => x.id !== id);
+  if (!state.catalogExtras.some(x => x.id === id)) {
+    state.catalogExtras.unshift({ ...p, version: p.latestVersion || p.version });
+  }
+  state.stageOrders.annotate = state.stageOrders.annotate.filter(x => x !== id);
+  state.route = 'marketplace';
+  render();
+  toast(`已卸载「${p.name}」`);
+}
+
+function updatePlugin(id) {
+  const p = state.externals.find(x => x.id === id);
+  if (!p) return;
+  p.version = p.latestVersion;
+  render();
+  toast(`「${p.name}」已更新至 v${p.version}`);
+}
+
+function updateAllPlugins() {
+  state.externals.forEach(p => { if (p.latestVersion) p.version = p.latestVersion; });
+  render();
+  toast('所有插件已更新至最新版本');
+}
+
+function moveStage(stageKey, idx, delta) {
+  const arr = state.stageOrders[stageKey];
+  const target = idx + delta;
+  if (target < 0 || target >= arr.length) return;
+  [arr[idx], arr[target]] = [arr[target], arr[idx]];
+  state.restartRequired = true;
+  render();
+  toast('已调整执行顺序，重启后生效');
+}
+
+function saveCustomMirror() {
+  const url = state.mirrorCustomUrl.trim();
+  if (!url.startsWith('https://')) {
+    toast('请输入有效的 https:// 镜像地址');
+    return;
+  }
+  toast('自定义镜像地址已保存');
+}
+
+function openManualModal() {
+  document.getElementById('manualModal').classList.add('open');
+}
+function closeManualModal() {
+  document.getElementById('manualModal').classList.remove('open');
+}
+function submitManualInstall() {
+  const repo = document.getElementById('manualRepo').value.trim();
+  if (!repo) { toast('请输入仓库链接'); return; }
+  closeManualModal();
+  const slug = repo.split('/').pop() || 'custom-plugin';
+  const id = 'ext.' + slug.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (!state.externals.some(x => x.id === id)) {
+    state.externals.push({
+      id, name: slug, desc: `从 ${repo} 手动安装的第三方插件。`,
+      version: '0.1.0', latestVersion: '0.1.0', author: '手动安装',
+      official: false, zeroConfig: true, category: 'text',
+      icon: 'code', tone: 'accent', caps: ['动作'], stage: 'Action', events: '—',
+      enabled: true, repo
+    });
+  }
+  navigate(id);
+  toast(`已手动安装「${slug}」`);
+}
+
+function render() {
+  renderTitlebar();
+  renderSidebar();
+  renderMain();
+}
+
+render();
+</script>
+</body>
+</html>

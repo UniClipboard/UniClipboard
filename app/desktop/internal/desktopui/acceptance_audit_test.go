@@ -821,18 +821,18 @@ func TestAuditDetailSwitchStabilityAndMotion(t *testing.T) {
 }
 
 func TestAuditSidebarMatchesStandardSidebarGrid(t *testing.T) {
-	d := newDemo("plugins", "dark")
+	d := newDemo("settings", "dark")
 	tt := ui.NewTesterWith(d.view, 1200, 820, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 	tt.Frame()
 
-	pluginHeading, ok := tt.AccessByRole(ui.RoleHeading, "插件")
+	pluginHeading, ok := tt.AccessByRole(ui.RoleHeading, "常规与体验")
 	if !ok {
-		t.Fatal("missing plugins sidebar heading")
+		t.Fatal("missing standard sidebar heading")
 	}
-	pluginItem, ok := tt.AccessByRole(ui.RoleListItem, "插件市场")
+	pluginItem, ok := tt.AccessByRole(ui.RoleListItem, "通用")
 	if !ok {
-		t.Fatal("missing plugins sidebar item")
+		t.Fatal("missing standard sidebar item")
 	}
 
 	if err := tt.Click("审计日志"); err != nil {

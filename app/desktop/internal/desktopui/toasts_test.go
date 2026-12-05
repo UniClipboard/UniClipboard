@@ -181,8 +181,8 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 			role  ui.Role
 			label string
 		}{
-			{ui.RoleButton, "内容分类"},
-			{ui.RoleSwitch, "启用内容分类"},
+			{ui.RoleButton, "检查更新"},
+			{ui.RoleButton, "全部"},
 		} {
 			ctrl, ok := tt.AccessByRole(target.role, target.label)
 			if !ok {
@@ -194,7 +194,7 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		}
 	}
 
-	// 2. Plugin detail view: back button, enable switch, and failure policy select trigger must be clear.
+	// 2. Plugin detail view: enable switch and failure policy select trigger must be clear.
 	d.pluginSettings.id = "builtin.classify"
 	tt := ui.NewTesterWith(screen.View, 1100, 720, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	toastRegion, ok := tt.AccessByRole(ui.RoleRegion, "通知")
@@ -205,7 +205,6 @@ func TestToastClearOfPluginsSettingsControls(t *testing.T) {
 		role  ui.Role
 		label string
 	}{
-		{ui.RoleButton, "返回插件列表"},
 		{ui.RoleSwitch, "启用内容分类"},
 		{ui.RolePopUpButton, "处理失败时"},
 	} {

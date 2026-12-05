@@ -459,20 +459,20 @@ func TestUnicSecuritySchemaFormAndStagedOrderUI(t *testing.T) {
 	// 3. Render staged execution order view: guard appears in its own stage ahead of annotate & sync.
 	desk.d.pluginSettings.id = ""
 	desk.d.pluginSettings.form = nil
-	desk.d.pluginSettings.view = "advanced"
+	desk.d.pluginSettings.view = "order"
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
 	for _, want := range []string{
 		"前置拦截顺序（Guard）",
 		"内容处理顺序（Annotate）",
 		"异步富化与预览优先级（Enricher）",
-		"同步后端（本地保存后执行）",
-		"1. 敏感内容拦截",
-		"1. 内容分类",
-		"2. 第三方标注插件",
+		"同步后端（本地保存后并发派发）",
+		"敏感内容拦截",
+		"内容分类",
+		"第三方标注插件",
 		"第三方同步插件",
 	} {
 		if !ttAdv.HasText(want) {
-			t.Fatalf("expected %q in staged advanced view; texts=%v", want, ttAdv.Texts())
+			t.Fatalf("expected %q in staged order view; texts=%v", want, ttAdv.Texts())
 		}
 	}
 	saveSnap("plugins-advanced-staged-zh-light.png", ttAdv)

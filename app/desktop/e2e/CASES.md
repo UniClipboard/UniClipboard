@@ -39,6 +39,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [interaction-motion](#interaction-motion) | view | Fixed-source 0.98 button press/release, cancellation, selection reversal, in-window popups and Reduce Motion. |
 | [pairing-inline-approval](#pairing-inline-approval) | native | Approve an incoming device from the invitation page of the real Desktop. |
 | [peer-device-info](#peer-device-info) | view | Verify device information, pairing cat coats, live peer updates, and isolated demo fixtures in software-rendered light and dark views. |
+| [plugin-workspace](#plugin-workspace) | view | Keep the plugin marketplace usable at minimum window size and refresh an instance's settings after replacing its implementation. |
 | [production-boundary](#production-boundary) | process | Build independent production and demo commands and verify their dependency and embedded catalogue boundaries. |
 | [quick-panel-contract](#quick-panel-contract) | process | Target session, clipboard application, cancellation and paste-request ordering with OS fixtures. |
 | [quick-panel-screenshots](#quick-panel-screenshots) | view | Quick-panel history, action menu and image-grid compositions in both themes. |
@@ -227,24 +228,25 @@ Forbidden: Fixture settings, unsupported Tailcat disablement, altered global per
 
 ```text
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-wait button 'Tailcat 同步'
-ui-enabled button 'Tailcat 同步'
-ui-click button 'Tailcat 同步'
+ui-wait button 插件
+ui-click button 插件
+ui-enabled listItem 'Tailcat 同步'
+ui-click listItem 'Tailcat 同步'
 ui-wait switch '同步文本'
-plugin-back-in-toolbar
+ui-wait toolbar 'Tailcat 同步'
+ui-absent switch '启用Tailcat 同步'
 screenshot tailcat-defaults
 ui-enabled switch '同步文本'
 ui-click switch '同步文本'
 config-equals plugins.instances.builtin.tailcat.sync.text false
+config-equals plugins.instances.builtin.tailcat.enabled null
+ui-click button 设置
 ui-click listItem 同步
 ui-enabled switch '启用同步'
 ui-click switch 启用同步
 config-equals sync.enabled true
-ui-click listItem 插件
+ui-click button 插件
+ui-click listItem 'Tailcat 同步'
 plugin-probe text policy_filtered
 ui-enabled switch '同步文本'
 ui-click switch '同步文本'
@@ -282,11 +284,13 @@ config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
 connect-policy-peer
 plugin-auto-probe file auto_file_too_large
 plugin-probe large-file queued
+ui-click button 设置
 ui-click listItem 同步
 ui-enabled switch 自动同步目录
 ui-click switch 自动同步目录
 config-equals sync.directories.automatic true
-ui-click listItem 插件
+ui-click button 插件
+ui-click listItem 'Tailcat 同步'
 plugin-auto-probe directory auto_file_too_large
 plugin-probe large-directory queued
 ui-enabled textField '自动文件传输阈值（MB）'
@@ -303,12 +307,12 @@ config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
 screenshot tailcat-saved
 stop-policy-peer
 restart-desktop
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-enabled button 'Tailcat 同步'
-ui-click button 'Tailcat 同步'
+ui-wait button 插件
+ui-click button 插件
+ui-enabled listItem 'Tailcat 同步'
+ui-click listItem 'Tailcat 同步'
+ui-wait switch '同步文本'
+ui-absent switch '启用Tailcat 同步'
 config-equals plugins.instances.builtin.tailcat.sync.auto_file_max_bytes 1048576
 plugin-probe text no_targets
 screenshot tailcat-reopened
@@ -326,15 +330,13 @@ Forbidden: Premature runtime claims, lost settings, missing restart notice, fixt
 
 ```text
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
-plugin-back-in-toolbar
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
+ui-wait toolbar 内容分类
 screenshot classification-toolbar
 ui-enabled switch '启用内容分类'
 ui-click switch 启用内容分类
@@ -350,42 +352,36 @@ ui-click switch 启用内容分类
 config-equals plugins.instances.builtin.classify.enabled false
 ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
 config-equals plugins.instances.builtin.classify.on_error null
-ui-enabled button '返回插件列表'
-ui-click button 返回插件列表
-ui-absent button 返回插件列表
+ui-click listItem '~^插件市场(, [0-9]+)?$'
+ui-wait toolbar 插件市场
 processor-probe enabled
 screenshot processors-pending
 restart-desktop
 processor-probe disabled
 restart-clear
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
 config-equals plugins.instances.builtin.classify.enabled false
 ui-enabled switch '启用内容分类'
 ui-click switch 启用内容分类
 config-equals plugins.instances.builtin.classify.enabled true
-ui-enabled button '返回插件列表'
-ui-click button 返回插件列表
-ui-absent button 返回插件列表
+ui-click listItem '~^插件市场(, [0-9]+)?$'
+ui-wait toolbar 插件市场
 screenshot processors-enable-pending
 restart-desktop
 processor-probe enabled
 restart-clear
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
 screenshot processors-active
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
 ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
 config-equals plugins.instances.builtin.classify.on_error null
 restart-clear
@@ -549,17 +545,15 @@ Forbidden: Tailcat fallback, shared identity stores, personal clipboard use, pro
 start-external
 ui-wait button 插件
 ui-click button 插件
-ui-wait button e2e.tcp
-ui-click button e2e.tcp
+ui-wait listItem e2e.tcp
+ui-click listItem e2e.tcp
 ui-wait textField '实例 ID'
 ui-set textField '实例 ID' e2e.desktop
 ui-enabled button 创建实例
 ui-click button 创建实例
 config-equals plugins.instances.e2e.desktop.implementation '"e2e.tcp"'
-ui-wait button 返回插件列表
-ui-click button 返回插件列表
-ui-wait button e2e.desktop
-ui-click button e2e.desktop
+ui-wait listItem e2e.desktop
+ui-click listItem e2e.desktop
 ui-wait switch 启用
 ui-click switch 启用
 config-equals plugins.instances.e2e.desktop.enabled null
@@ -577,8 +571,8 @@ ui-click switch 启用同步
 config-equals sync.enabled true
 external-policy-check
 ui-click button 插件
-ui-wait button e2e.desktop
-ui-click button e2e.desktop
+ui-wait listItem e2e.desktop
+ui-click listItem e2e.desktop
 ui-wait switch 同步文本
 ui-click switch 同步文本
 config-equals plugins.instances.e2e.desktop.sync.text true
@@ -915,6 +909,20 @@ Forbidden: Native window launch, name-based device icon guessing, category badge
 
 ```text
 acceptance desktopui peer-device-info
+```
+
+## plugin-workspace
+
+Plugin workspace navigation and shared updates
+
+Steps: Open Plugins at 600 by 480 with 150 percent zoom, open two market cards and return to the list. In a wide view inspect Tailcat and an external instance. Cancel the instance update from Marketplace, retry it, and save a field from the replacement schema.
+
+Expected: Compact navigation shows one pane, wide navigation keeps both panes, Tailcat retains its sync policy, the implementation shares one update across views, and the instance saves with the replacement settings revision.
+
+Forbidden: An inaccessible market card, a Tailcat enable switch, duplicate replacement requests, or a manual refresh to see the replacement schema.
+
+```text
+acceptance desktopui plugin-workspace
 ```
 
 ## production-boundary
@@ -2173,9 +2181,8 @@ role-checkpoint initial
 [windows] ui-wait button '最小化'
 screenshot custom-history
 [windows] windows-frame custom-history-os custom
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2197,9 +2204,8 @@ ui-wait listItem 'Windows chrome synthetic history'
 [windows] ui-absent button '关闭'
 screenshot system-history
 [windows] windows-frame system-history-os system
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2218,9 +2224,8 @@ ui-wait listItem 'Windows chrome synthetic history'
 [windows] ui-wait button '最小化'
 screenshot custom-reopened
 [windows] windows-frame custom-reopened-os custom
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2234,12 +2239,11 @@ ui-absent text '部分设置将在下次启动时生效。'
 [windows] windows-frame restored-os custom restored
 [windows] windows-frame minimized-restored-os custom minimized
 
-[windows] ui-click button '切换设置侧栏'
-[windows] ui-wait listItem '插件'
-[windows] ui-click listItem '插件'
-[windows] ui-wait button '内容分类'
-[windows] ui-click button '内容分类'
-[windows] ui-wait button '返回插件列表'
+[windows] ui-click button 插件
+[windows] ui-click button '切换侧栏'
+[windows] ui-wait listItem 内容分类
+[windows] ui-click listItem 内容分类
+[windows] ui-wait switch 启用内容分类
 [windows] ui-wait button '关闭'
 [windows] windows-frame plugin-detail-os custom
 [windows] role-close-gui caption
@@ -2294,9 +2298,8 @@ role-checkpoint initial
 [windows] ui-wait button '最小化'
 screenshot custom-history
 [windows] windows-frame custom-history-os custom
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2318,9 +2321,8 @@ ui-wait listItem 'Windows chrome synthetic history'
 [windows] ui-absent button '关闭'
 screenshot system-history
 [windows] windows-frame system-history-os system
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2339,9 +2341,8 @@ ui-wait listItem 'Windows chrome synthetic history'
 [windows] ui-wait button '最小化'
 screenshot custom-reopened
 [windows] windows-frame custom-reopened-os custom
-ui-click button '切换侧栏'
-ui-wait listItem '设置…'
-ui-click listItem '设置…'
+ui-wait button 设置
+ui-click button 设置
 ui-wait button '切换设置侧栏'
 ui-click button '切换设置侧栏'
 ui-wait listItem '外观'
@@ -2355,12 +2356,11 @@ ui-absent text '部分设置将在下次启动时生效。'
 [windows] windows-frame restored-os custom restored
 [windows] windows-frame minimized-restored-os custom minimized
 
-[windows] ui-click button '切换设置侧栏'
-[windows] ui-wait listItem '插件'
-[windows] ui-click listItem '插件'
-[windows] ui-wait button '内容分类'
-[windows] ui-click button '内容分类'
-[windows] ui-wait button '返回插件列表'
+[windows] ui-click button 插件
+[windows] ui-click button '切换侧栏'
+[windows] ui-wait listItem 内容分类
+[windows] ui-click listItem 内容分类
+[windows] ui-wait switch 启用内容分类
 [windows] ui-wait button '关闭'
 [windows] windows-frame plugin-detail-os custom
 [windows] role-close-gui caption

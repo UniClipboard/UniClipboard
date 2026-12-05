@@ -591,7 +591,7 @@ func TestWorkspacePageTitleAlignment(t *testing.T) {
 	}{
 		{page: "history", title: "全部"},
 		{page: "devices", title: "设备管理"},
-		{page: "plugins", title: "插件"},
+		{page: "plugins", title: "插件市场"},
 		{page: "settings", title: "通用"},
 	}
 

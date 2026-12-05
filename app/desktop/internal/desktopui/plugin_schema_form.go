@@ -130,15 +130,105 @@ func pluginSubtitle(item api.PluginInfo, summary string) string {
 	return "v" + item.Version
 }
 
+func (d *viewState) externalPluginCapsLabel(item api.PluginInfo) string {
+	var parts []string
+	for _, capName := range item.Capabilities {
+		switch capName {
+		case plugin.CapSyncBackend:
+			parts = append(parts, d.tr("同步后端")+" (Sync)")
+		case plugin.CapProcessor:
+			if item.ProcessorStage == plugin.ProcessorStageGuard {
+				parts = append(parts, d.tr("前置拦截")+" (Guard)")
+			} else {
+				parts = append(parts, d.tr("内容处理")+" (Annotate)")
+			}
+		case plugin.CapEnricher:
+			parts = append(parts, d.tr("异步富化")+" (Enricher)")
+		case plugin.CapAction:
+			parts = append(parts, d.tr("动作")+" (Action)")
+		default:
+			parts = append(parts, capName)
+		}
+	}
+	if len(parts) == 0 {
+		return "—"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (d *viewState) externalPluginUpdateButton(c *ui.Context, k desktopkit.Kit, cat api.MarketplaceEntry, title string, updateTask *pluginInstallTask) {
+	if updateTask != nil {
+		cancelLabel := d.tr("取消更新")
+		if updateTask.cancelling {
+			cancelLabel = d.tr("正在取消…")
+		}
+		if k.Button(c.Key("update-cancel"), cancelLabel, desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Busy: updateTask.cancelling, Disabled: updateTask.cancelling}).Clicked() {
+			d.cancelPluginInstall(updateTask.trackID)
+		}
+		k.Button(c.Key("update"), d.tr("正在更新…"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Busy: true, Disabled: true})
+		return
+	}
+	dirty := d.pluginSettings.form != nil && d.pluginSettings.form.isDirty()
+	props := desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy() || dirty}
+	if dirty {
+		props.Tooltip = d.tr("有未保存的更改。")
+	}
+	if k.Button(c.Key("update"), fmt.Sprintf(d.tr("更新至 v%s"), cat.Version), props).Clicked() && !d.live.busy && !dirty {
+		d.updateMarketplacePlugin(cat, title)
+	}
+}
+
+func (d *viewState) externalPluginProcessorPolicy(c *ui.Context, k desktopkit.Kit, item api.PluginInfo, cfg config.Config, isGuard bool) {
+	l := d.live
+	controlFooter := ""
+	if isGuard {
+		controlFooter = d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。")
+	}
+	k.SettingsGroup(c.Key("external-plugin-control"), desktopkit.SettingsGroupProps{Title: d.tr("处理策略"), Footer: controlFooter}, func() {
+		instance := cfg.Plugins.Instances[item.ID]
+		global := d.tr("继续处理")
+		if cfg.Plugins.OnError == "block_sync" {
+			global = d.tr("禁止同步此条目")
+		}
+		policy := instance.OnError
+		if policy == "" {
+			policy = "inherit"
+		}
+		errDesc := d.tr("当此插件运行出错或超时时，决定是否允许该条剪贴板继续同步。重启后生效。")
+		k.SettingsRow(c.Key("external-plugin-on-error"), desktopkit.SettingsRowProps{
+			Label:       d.tr("处理失败时"),
+			Description: errDesc,
+		}, nil, func() {
+			items := []desktopkit.SelectItem{
+				{Value: "inherit", Label: fmt.Sprintf(d.tr("跟随全局（%s）"), global)},
+				{Value: "continue", Label: d.tr("继续处理")},
+				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
+			}
+			ui.Box(c.Key("on-error-box")).Width(220).Children(func() {
+				if k.Select(c, desktopkit.SelectProps{Label: d.tr("处理失败时"), Value: &policy, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
+					instance.OnError = policy
+					if policy == "inherit" {
+						instance.OnError = ""
+					}
+					cfg.Plugins.Instances[item.ID] = instance
+					d.saveLiveConfig(cfg)
+				}
+			})
+		})
+	})
+}
+
 func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item api.PluginInfo, cfg config.Config) {
 	l := d.live
 	p := &d.pluginSettings
-	cat, hasCat := d.marketplaceEntry(item.ID)
+	cat, hasCat := d.installedPluginCatalog(item)
 	title, summary := d.pluginDisplay(item)
 	desc := pluginSubtitle(item, summary)
-	badge := d.tr("已安装")
+	badge := d.tr("社区")
+	badgeColor := desktopkit.TagColor("gray")
 	if hasCat && cat.Official {
 		badge = d.tr("官方")
+		badgeColor = "blue"
 	}
 	stateText, stateTone := d.externalPluginStatus(item)
 	statusColor := desktopkit.TagColor("gray")
@@ -150,85 +240,94 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	}
 	isProcessor := slices.Contains(item.Capabilities, plugin.CapProcessor)
 	isGuard := isProcessor && item.ProcessorStage == plugin.ProcessorStageGuard
-	icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
-	ui.Row(c.Key("external-plugin-header")).Gap(12).AlignItems(ui.Start).Children(func() {
-		pluginIconTile(c.Key("ico"), k, icon, tone, 46, d.installedPluginImage(item, cat))
-		ui.Column(c.Key("meta")).Grow(1).MinWidth(0).Gap(4).Children(func() {
-			ui.Row(c.Key("top")).Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
-				k.Text(c.Key("title"), title, desktopkit.TextProps{Role: desktopkit.RoleTitle, Emphasized: true})
-				if badge != "" {
-					k.Tag(c.Key("badge"), badge, desktopkit.TagProps{Color: "blue"})
-				}
-				if isGuard {
-					k.Tag(c.Key("stage"), d.tr("前置拦截"), desktopkit.TagProps{Color: "purple"})
-				}
-				k.Tag(c.Key("status"), stateText, desktopkit.TagProps{Color: statusColor})
-			})
-			k.Text(c.Key("desc"), desc, secondary)
-		})
-	})
+	isSyncBackend := slices.Contains(item.Capabilities, "sync_backend")
+	canUpdate := d.marketplaceUpdateAvailable(item, cat)
+	updateTask := d.pluginInstallTask(pluginImplementationID(item))
+	updating := updateTask != nil
 
-	controlFooter := ""
-	if isGuard {
-		controlFooter = d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。")
+	icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
+	badges := []pluginHeaderBadge{
+		{text: badge, color: badgeColor},
 	}
-	k.SettingsGroup(c.Key("external-plugin-control"), desktopkit.SettingsGroupProps{Footer: controlFooter}, func() {
-		if item.LiveStart && item.RunningVersion == "" && !item.NeedsSettings {
-			k.SettingsRow(c.Key("external-plugin-enabled"), desktopkit.SettingsRowProps{Label: d.tr("启动")}, nil, func() {
-				if k.Button(c.Key("start"), d.tr("启动"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: l.showBusy()}).Clicked() {
+	if hasCat && cat.ZeroConfig {
+		badges = append(badges, pluginHeaderBadge{text: d.tr("免配置"), color: "gray"})
+	}
+	if isGuard {
+		badges = append(badges, pluginHeaderBadge{text: d.tr("前置拦截"), color: "purple"})
+	}
+	badges = append(badges, pluginHeaderBadge{text: stateText, color: statusColor})
+
+	pluginDetailHeaderCard(
+		c.Key("external-plugin-header"),
+		k,
+		icon,
+		tone,
+		d.installedPluginImage(item, cat),
+		title,
+		desc,
+		badges,
+		func() {
+			if canUpdate || updating {
+				d.externalPluginUpdateButton(c, k, cat, title, updateTask)
+			}
+			if item.LiveStart && item.RunningVersion == "" && !item.NeedsSettings {
+				if k.Button(c.Key("start"), d.tr("启动"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: l.showBusy() || updating}).Clicked() && !updating {
 					d.startExternalPlugin(item.ID)
 				}
-			})
-		} else {
-			on := item.Configured
-			description := ""
-			if !item.LiveStart {
-				description = d.tr("退出并重新启动桌面端后生效。")
-			}
-			k.SettingsRow(c.Key("external-plugin-enabled"), desktopkit.SettingsRowProps{
-				Label:       d.tr("启用"),
-				Description: description,
-			}, nil, func() {
-				if k.Switch(c, &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy()}).Changed() && !l.busy {
+			} else {
+				on := item.Configured
+				if k.Switch(c.Key("header-enable"), &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy() || updating}).Changed() && !l.busy && !updating {
 					d.setExternalPluginEnabled(cfg, item.ID, on)
 				}
-			})
-		}
-		if isProcessor {
-			instance := cfg.Plugins.Instances[item.ID]
-			global := d.tr("继续处理")
-			if cfg.Plugins.OnError == "block_sync" {
-				global = d.tr("禁止同步此条目")
 			}
-			policy := instance.OnError
-			if policy == "" {
-				policy = "inherit"
-			}
-			errDesc := d.tr("当此插件运行出错或超时时，决定是否允许该条剪贴板继续同步。重启后生效。")
-			k.SettingsRow(c.Key("external-plugin-on-error"), desktopkit.SettingsRowProps{
-				Label:       d.tr("处理失败时"),
-				Description: errDesc,
-			}, nil, func() {
-				items := []desktopkit.SelectItem{
-					{Value: "inherit", Label: fmt.Sprintf(d.tr("跟随全局（%s）"), global)},
-					{Value: "continue", Label: d.tr("继续处理")},
-					{Value: "block_sync", Label: d.tr("禁止同步此条目")},
+			if item.Source != "local" {
+				if k.Button(c.Key("uninstall"), "", desktopkit.ButtonProps{
+					Variant:  desktopkit.Destructive,
+					Size:     desktopkit.SizeSmall,
+					Icon:     desktopkit.IconDelete,
+					Label:    d.tr("卸载") + title,
+					Tooltip:  d.tr("卸载"),
+					Disabled: l.showBusy() || updating,
+				}).Clicked() && !l.busy && !updating {
+					p.uninstallOpen = true
+					p.uninstallID = item.ID
+					p.uninstallName = title
 				}
-				ui.Box(c.Key("on-error-box")).Width(220).Children(func() {
-					if k.Select(c, desktopkit.SelectProps{Label: d.tr("处理失败时"), Value: &policy, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
-						instance.OnError = policy
-						if policy == "inherit" {
-							instance.OnError = ""
-						}
-						cfg.Plugins.Instances[item.ID] = instance
-						d.saveLiveConfig(cfg)
-					}
-				})
-			})
-		}
+			}
+		},
+	)
+
+	verVal := "v" + item.Version
+	if item.Version == "" {
+		verVal = "—"
+	} else if canUpdate {
+		verVal = fmt.Sprintf("v%s → v%s", item.Version, cat.Version)
+	}
+	authorVal := "—"
+	if hasCat && cat.Author != "" {
+		authorVal = cat.Author
+	} else if item.Source == "local" {
+		authorVal = d.tr("本地")
+	}
+	capsVal := d.externalPluginCapsLabel(item)
+	pluginFactStrip(c.Key("external-plugin-summary-facts"), k, []pluginFactCell{
+		{label: d.tr("版本"), value: verVal},
+		{label: d.tr("作者"), value: authorVal},
+		{label: d.tr("能力与阶段"), value: capsVal},
 	})
 
-	isSyncBackend := slices.Contains(item.Capabilities, "sync_backend")
+	if isProcessor {
+		d.externalPluginProcessorPolicy(c, k, item, cfg, isGuard)
+	}
+
+	if !item.HasSettings && !isSyncBackend {
+		pluginZeroConfigCard(
+			c.Key("external-zero-config"),
+			k,
+			d.tr("免配置插件"),
+			d.tr("此插件无需账号或参数设置。保持启用状态，即可在剪贴板条目的动作菜单中一键触发。"),
+		)
+	}
 	if len(item.Actions) > 0 {
 		k.SettingsGroup(c.Key("external-plugin-actions"), desktopkit.SettingsGroupProps{Title: d.tr("动作")}, func() {
 			for _, a := range item.Actions {
@@ -282,52 +381,7 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	}
 
 	if item.HasSettings {
-		if p.form == nil {
-			p.form = &pluginSettingsForm{}
-			d.refreshPluginForm(item.ID, p.form, nil)
-		}
-		f := p.form
-		if !f.ready {
-			k.SettingsGroup(c.Key("schema-loading"), desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() {
-				k.SettingsRow(c.Key("retry-row"), desktopkit.SettingsRowProps{
-					Label:       d.tr("未能加载插件设置"),
-					Description: d.tr("点击重试以重新读取当前插件配置。"),
-				}, nil, func() {
-					if k.Button(c.Key("load-plugin-settings"), d.tr("重试"), desktopkit.ButtonProps{Disabled: l.showBusy()}).Clicked() {
-						d.refreshPluginForm(item.ID, f, nil)
-					}
-				})
-			})
-		} else {
-			valid := d.pluginFormTopLevel(c, k, f, &f.schema, f.values)
-			dirty := f.isDirty()
-			ui.Row(c.Key("schema-actions")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).MinWidth(0).Children(func() {
-				ui.Box(c.Key("status")).Grow(1).MinWidth(0).Children(func() {
-					switch {
-					case !valid:
-						k.Text(c.Key("invalid"), d.tr("请修正无效配置项后再保存。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical})
-					case f.state.Restart:
-						k.Text(c.Key("restart"), d.tr("配置已保存，退出并重新启动桌面端后生效。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-					case dirty:
-						k.Text(c.Key("dirty"), d.tr("有未保存的更改。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
-					}
-				})
-				ui.Row(c.Key("buttons")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
-					if k.Button(c.Key("reload-plugin-settings"), d.tr("重新加载"), desktopkit.ButtonProps{Disabled: l.showBusy()}).Clicked() {
-						d.refreshPluginForm(item.ID, f, nil)
-					}
-					if k.Button(c.Key("save-plugin-settings"), d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: !valid || l.showBusy()}).Clicked() && !l.busy {
-						raw, err := json.Marshal(f.values)
-						if err != nil || len(raw) > settings.MaxConfigBytes {
-							f.message = "插件设置超过大小限制。"
-							d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-							return
-						}
-						d.refreshPluginForm(item.ID, f, &api.PluginSettingsEdit{Revision: f.state.Revision, Values: raw})
-					}
-				})
-			})
-		}
+		d.externalPluginSettings(c, k, item, updating)
 	}
 
 	if weType {
@@ -371,7 +425,6 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	}
 
 	if item.HasPrevious || item.Source != "local" {
-		updating := d.pluginInstallTask(item.ID) != nil
 		k.SettingsGroup(c.Key("external-plugin-manage"), desktopkit.SettingsGroupProps{Title: d.tr("管理")}, func() {
 			if item.HasPrevious {
 				k.SettingsRow(c.Key("rollback-row"), desktopkit.SettingsRowProps{
@@ -400,6 +453,59 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 			}
 		})
 	}
+}
+
+func (d *viewState) externalPluginSettings(c *ui.Context, k desktopkit.Kit, item api.PluginInfo, updating bool) {
+	l := d.live
+	p := &d.pluginSettings
+	if p.form == nil && !updating && !l.busy {
+		p.form = &pluginSettingsForm{}
+		d.refreshPluginForm(item.ID, p.form, nil)
+	}
+	f := p.form
+	disabled := updating || l.showBusy()
+	if f == nil || !f.ready {
+		k.SettingsGroup(c.Key("schema-loading"), desktopkit.SettingsGroupProps{Title: d.tr("插件设置")}, func() {
+			k.SettingsRow(c.Key("retry-row"), desktopkit.SettingsRowProps{
+				Label:       d.tr("未能加载插件设置"),
+				Description: d.tr("点击重试以重新读取当前插件配置。"),
+			}, nil, func() {
+				if k.Button(c.Key("load-plugin-settings"), d.tr("重试"), desktopkit.ButtonProps{Disabled: disabled}).Clicked() && f != nil && !updating {
+					d.refreshPluginForm(item.ID, f, nil)
+				}
+			})
+		})
+		return
+	}
+
+	valid := d.pluginFormTopLevel(c, k, f, &f.schema, f.values)
+	dirty := f.isDirty()
+	ui.Row(c.Key("schema-actions")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).MinWidth(0).Children(func() {
+		ui.Box(c.Key("status")).Grow(1).MinWidth(0).Children(func() {
+			switch {
+			case !valid:
+				k.Text(c.Key("invalid"), d.tr("请修正无效配置项后再保存。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical})
+			case f.state.Restart:
+				k.Text(c.Key("restart"), d.tr("配置已保存，退出并重新启动桌面端后生效。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			case dirty:
+				k.Text(c.Key("dirty"), d.tr("有未保存的更改。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
+			}
+		})
+		ui.Row(c.Key("buttons")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+			if k.Button(c.Key("reload-plugin-settings"), d.tr("重新加载"), desktopkit.ButtonProps{Disabled: disabled}).Clicked() && !updating {
+				d.refreshPluginForm(item.ID, f, nil)
+			}
+			if k.Button(c.Key("save-plugin-settings"), d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: !valid || disabled}).Clicked() && !l.busy && !updating {
+				raw, err := json.Marshal(f.values)
+				if err != nil || len(raw) > settings.MaxConfigBytes {
+					f.message = "插件设置超过大小限制。"
+					d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
+					return
+				}
+				d.refreshPluginForm(item.ID, f, &api.PluginSettingsEdit{Revision: f.state.Revision, Values: raw})
+			}
+		})
+	})
 }
 
 func (d *viewState) createPluginInstance(c *ui.Context, k desktopkit.Kit, item api.PluginInfo) {
@@ -439,6 +545,9 @@ func (d *viewState) refreshPluginForm(id string, f *pluginSettingsForm, edit *ap
 		}
 		return func() {
 			l.stopBusy()
+			if d.pluginSettings.form != f || d.pluginSettings.id != id {
+				return
+			}
 			if err == nil {
 				err = f.load(state)
 			}

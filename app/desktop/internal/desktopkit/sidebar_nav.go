@@ -20,6 +20,13 @@ type SidebarNavItem struct {
 	Label     string
 	Icon      IconName
 	IconLabel string
+	// Leading renders a custom leading visual (e.g. a plugin spec icon tile or PNG)
+	// in place of the default monochrome Icon glyph.
+	Leading func()
+	// Muted softens the row label for inactive/disabled entries.
+	Muted bool
+	// Accent gives a primary entry (e.g. Plugin Marketplace) an accented selection tint.
+	Accent bool
 	// Swatch 是智能视图/标签的色点。
 	Swatch TagColor
 	// Count 是已格式化的尾部计数。
@@ -54,7 +61,11 @@ type NavCollapse struct {
 type SidebarNavSection struct {
 	ID    string
 	Title string
-	Items []SidebarNavItem
+	// Count is an optional right-aligned tabular count shown on the section header.
+	Count string
+	// Separator draws a subtle hairline divider above the section.
+	Separator bool
+	Items     []SidebarNavItem
 	// State 可选地为该分区指定独立的选中状态；为空时沿用 SidebarNav 的默认 NavState。
 	State *NavState
 	// Action 是标题上的命令（图标按钮），More 是条目后的链接行。
@@ -172,30 +183,50 @@ func (k Kit) SidebarNavEntry(c *ui.Context, st *NavState, item SidebarNavItem) u
 	row.AccessSelected(selected)
 	hovered := row.Hovered()
 	fg := k.Color("text-primary")
+	if item.Muted && !selected {
+		fg = k.Color("text-secondary")
+	}
 	iconColor := k.Color("foreground-icon-secondary")
 	mute := k.Color("text-secondary")
 	labelStyle := "body-2-regular"
 	countStyle := "caption-1-regular"
 	if selected {
-		// Soft borderless tint in dark mode and elevated white pill in light mode
-		// keep colored tag swatches legible while giving leading icons a restrained accent.
-		row.Background(k.navSelectedFill())
-		if !k.Dark {
-			row.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
+		if item.Accent {
+			if k.Dark {
+				row.Background(k.Color("accent-500").Alpha(.14)).Border(1, k.Color("accent-400").Alpha(.35))
+				fg = k.Color("accent-400")
+				iconColor = k.Color("accent-400")
+			} else {
+				row.Background(k.Color("accent-50")).Border(1, k.Color("accent-200"))
+				fg = k.Color("accent-600")
+				iconColor = k.Color("accent-500")
+			}
+		} else {
+			// Soft borderless tint in dark mode and elevated white pill in light mode
+			// keep colored tag swatches legible while giving leading icons a restrained accent.
+			row.Background(k.navSelectedFill())
+			if !k.Dark {
+				row.Border(1, k.Color("separator-border")).Shadow(0, 1, 2, 0, k.Color("sidebar-selection-shadow"))
+			}
+			if k.Dark {
+				iconColor = k.Color("accent-400")
+			} else {
+				iconColor = k.Color("accent-600")
+			}
 		}
 		labelStyle = "body-2-medium"
 		countStyle = "caption-1-medium"
-		if k.Dark {
-			iconColor = k.Color("accent-400")
-		} else {
-			iconColor = k.Color("accent-600")
-		}
 	} else if hovered {
 		row.Background(k.navHoverFill())
 		iconColor = k.Color("foreground-icon-primary")
 	}
+	if item.Accent {
+		row.Height(34)
+	}
 	row.Children(func() {
 		switch {
+		case item.Leading != nil:
+			item.Leading()
 		case item.Status != nil:
 			box := ui.Row(c).Size(lk.icon, lk.icon).Justify(ui.Center).AlignItems(ui.Center).Shrink(0)
 			box.Children(func() {
@@ -442,14 +473,25 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 	sec := ui.Column(c.Key(s.ID)).Gap(2).Shrink(0)
 
 	sec.Children(func() {
+		if s.Separator {
+			ui.Box(c.Key("sep")).Height(1).Shrink(0).Background(k.Color("separator-border")).Margin(2, lk.padX, 6, lk.padX)
+		}
 		collapsed := s.Collapse != nil && s.Collapse.Collapsed
 		if s.Title != "" || s.Action != nil || s.Collapse != nil {
 			// Inset the trailing edge by 4 DIP less so the centered 14-DIP glyph
 			// inside a 24-DIP action button aligns visually with row counts.
-			head := ui.Row(c).AlignItems(ui.Center).Height(24).Padding(0, lk.padX-4, 0, lk.padX).Gap(4)
+			padRight := lk.padX
+			if s.Action != nil || s.Collapse != nil {
+				padRight = lk.padX - 4
+			}
+			head := ui.Row(c).AlignItems(ui.Center).Height(24).Padding(0, padRight, 0, lk.padX).Gap(4)
 
 			head.Children(func() {
 				k.native().Text(c, s.Title, "caption-2-semibold").TextColor(k.Color("text-tertiary")).SingleLine().Grow(1).Role(ui.RoleHeading).Level(2)
+				if s.Count != "" {
+					ui.Text(c.Key("count"), s.Count).FontSize(11).FontWeight(500).FontFeatures("tnum").
+						TextColor(k.Color("text-tertiary")).SingleLine().Shrink(0).AccessHidden(true)
+				}
 				if s.Collapse != nil {
 					ic := IconChevronDown
 					if collapsed {

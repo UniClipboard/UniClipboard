@@ -147,7 +147,7 @@ func TestPhase2WorkerE2E(t *testing.T) {
 		Name: "fixture", RegionID: 1, HostName: "127.0.0.1", IPv4: "127.0.0.1", IPv6: "none",
 		DERPPort: derpHTTP.Listener.Addr().(*net.TCPAddr).Port, STUNPort: -1, InsecureForTests: true,
 	}}}
-	for _, scenario := range []string{"phase2_healthy_medium", "phase2_slow"} {
+	for _, scenario := range []string{"phase2_healthy_medium", "phase2_worker_stall"} {
 		t.Run(scenario, func(t *testing.T) {
 			row := phase2WorkerReceipt{Scenario: scenario, WorkerBundleSHA256: revision.SHA256, FileBytes: phase2FourChunks}
 			row.ExpectedSHA256 = fmt.Sprintf("%x", sha256.Sum256(phase2File(row.FileBytes, scenario)))
@@ -254,6 +254,7 @@ func runPhase2WorkerCase(t *testing.T, control *http.Client, readyPath string, d
 		return
 	}
 	const missing = 0b1110
+	p2p := row.SenderFinal.Continuation
 	if row.Sender.Route != RouteHybrid || send.Envelope != offers[0] ||
 		send.Creates != 1 || send.Reserved != 0 || send.CreateStatus < 200 || send.CreateStatus >= 300 ||
 		send.PUTs != 3 || send.Commits != 3 || send.PUTIndices != missing || send.CommitIndices != missing ||
@@ -261,7 +262,8 @@ func runPhase2WorkerCase(t *testing.T, control *http.Client, readyPath string, d
 		send.PUTBytes != wantCharge-int64(relaycrypto.MinChunkSize+relaycrypto.GCMTagSize) ||
 		row.After.Cloud.SettledCount != 1 || len(row.After.Cloud.Entries) != 1 ||
 		row.After.Cloud.Entries[0].MonthStart != row.Before.MonthStart ||
-		!slices.Equal(row.SenderFinal.Continuation.ChunkFrames, []int{0}) ||
+		!slices.Equal(p2p.ChunkFrames, []int{0, 1}) || p2p.BodyGapStartedAt == 0 || p2p.BodyGapEndedAt != 0 ||
+		p2p.ChunkBytes != int64(relaycrypto.MinChunkSize+relaycrypto.GCMTagSize) ||
 		!slices.Equal(row.Receiver.Continuation.Recorded, []int{0}) {
 		t.Fatalf("expected sparse continuation and full envelope charge: sender=%+v receiver=%+v", send, recv)
 	}

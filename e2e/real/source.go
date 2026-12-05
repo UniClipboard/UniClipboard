@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -30,7 +31,7 @@ func command(ctx context.Context, dir string, env []string, name string, args ..
 	}
 	return b, nil
 }
-func sourceFiles(ctx context.Context, root string) ([]string, error) {
+func sourceFiles(ctx context.Context, root string, extraPaths []string) ([]string, error) {
 	b, err := command(ctx, root, nil, "git", "ls-files", "-z")
 	if err != nil {
 		return nil, err
@@ -41,7 +42,8 @@ func sourceFiles(ctx context.Context, root string) ([]string, error) {
 			files[f] = true
 		}
 	}
-	b, err = command(ctx, root, nil, "git", "ls-files", "-z", "--others", "--exclude-standard", "--", "engine", "internal", "plugin", "plugins", "app/service", "e2e/real")
+	untracked := []string{"ls-files", "-z", "--others", "--exclude-standard", "--", "engine", "internal", "plugin", "plugins", "app/service", "e2e/real"}
+	b, err = command(ctx, root, nil, "git", append(untracked, extraPaths...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -60,14 +62,14 @@ func sourceFiles(ctx context.Context, root string) ([]string, error) {
 	sort.Strings(out)
 	return out, nil
 }
-func freezeSource(ctx context.Context, root, dest string) (sourceIdentity, error) {
+func freezeSource(ctx context.Context, root, dest string, extraPaths ...string) (sourceIdentity, error) {
 	result := sourceIdentity{Files: map[string]string{}, Links: map[string]string{}}
 	b, err := command(ctx, root, nil, "git", "rev-parse", "HEAD")
 	if err != nil {
 		return result, err
 	}
 	result.Head = strings.TrimSpace(string(b))
-	files, err := sourceFiles(ctx, root)
+	files, err := sourceFiles(ctx, root, extraPaths)
 	if err != nil {
 		return result, err
 	}
@@ -112,20 +114,24 @@ func freezeSource(ctx context.Context, root, dest string) (sourceIdentity, error
 			return result, err
 		}
 	}
-	again, err := sourceFiles(ctx, root)
+	return result, checkSourceInputs(ctx, root, files, result, extraPaths)
+}
+
+func checkSourceInputs(ctx context.Context, root string, files []string, source sourceIdentity, extraPaths []string) error {
+	again, err := sourceFiles(ctx, root, extraPaths)
 	if err != nil || strings.Join(files, "\x00") != strings.Join(again, "\x00") {
-		return result, fmt.Errorf("source_changed_while_snapshotting")
+		return errors.New("source_changed_while_snapshotting")
 	}
-	for name, sha := range result.Files {
+	for name, sha := range source.Files {
 		b, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
 		if sha == "deleted" && os.IsNotExist(err) {
 			continue
 		}
 		if err != nil || digest(b) != sha {
-			return result, fmt.Errorf("source_changed_while_snapshotting")
+			return errors.New("source_changed_while_snapshotting")
 		}
 	}
-	return result, nil
+	return nil
 }
 func checkSnapshot(root string, s sourceIdentity) error {
 	for name, sha := range s.Files {

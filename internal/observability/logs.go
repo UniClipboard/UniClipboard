@@ -67,7 +67,8 @@ func safeRelayAttr(a slog.Attr, receive bool) (slog.Attr, bool) {
 		return a, !receive && len(v) <= 5 && err == nil
 	case "switch_reason":
 		switch v {
-		case "none", "slow", "offer_failed", "offer_refused", "chunk_failed", "disconnected", "timeout", "policy", "high_rtt", "slow_cooldown":
+		case "none", "offer_failed", "offer_refused", "offer_timeout", "chunk_failed", "disconnected", "progress_stall",
+			"verification_timeout", "relay_failed", "policy":
 			return a, !receive
 		}
 	case "http_attempt":
@@ -108,6 +109,34 @@ func safeHangAttr(a slog.Attr) (slog.Attr, bool) {
 	case "goroutines":
 		n, err := strconv.ParseUint(v, 10, 16)
 		return a, err == nil && len(v) <= 5 && n > 0
+	}
+	return slog.Attr{}, false
+}
+
+func safePeerSendAttr(a slog.Attr) (slog.Attr, bool) {
+	if a.Value.Kind() != slog.KindString {
+		return slog.Attr{}, false
+	}
+	v := a.Value.String()
+	switch a.Key {
+	case "backend", "content_kind":
+		return safeAttr(a)
+	case "stage":
+		return a, v == "queue" || v == "route" || v == "first_progress"
+	case "duration_ms":
+		_, err := strconv.ParseUint(v, 10, 63)
+		return a, len(v) <= 19 && err == nil
+	case "result":
+		return a, v == "started" || v == "cancelled" || v == "superseded"
+	case "route":
+		return a, v == "p2p" || v == "relay" || v == "hybrid"
+	case "reason":
+		switch v {
+		case "no_session", "session_lost", "idle_probe_timeout", "stream", "small_payload", "chunk_window",
+			"recent_stall", "progress_stall", "verification_timeout", "offer_failed", "offer_timeout", "chunk_failed", "disconnected",
+			"p2p_failed", "relay_failed", "receiver_bytes", "remote_receipt":
+			return a, true
+		}
 	}
 	return slog.Attr{}, false
 }
@@ -183,13 +212,17 @@ func (h *handler) WithGroup(name string) slog.Handler {
 }
 func (h *handler) Handle(_ context.Context, r slog.Record) error {
 	relayReceive := r.Message == "sync.relay_receive"
-	localOnly := relayReceive || r.Message == "sync.relay_send"
+	relay := relayReceive || r.Message == "sync.relay_send"
+	peerSend := r.Message == "sync.peer_send"
+	localOnly := relay || peerSend
 	if !localOnly && !events[r.Message] {
 		return nil
 	}
 	validate := safeAttr
-	if localOnly {
+	if relay {
 		validate = func(a slog.Attr) (slog.Attr, bool) { return safeRelayAttr(a, relayReceive) }
+	} else if peerSend {
+		validate = safePeerSendAttr
 	} else if r.Message == "service.hang_detected" {
 		validate = safeHangAttr
 	}
@@ -207,7 +240,7 @@ func (h *handler) Handle(_ context.Context, r slog.Record) error {
 			return true
 		})
 	}
-	if localOnly && (fields["relay_code"] != "address_blocked" || fields["result"] != "failed") {
+	if relay && (fields["relay_code"] != "address_blocked" || fields["result"] != "failed") {
 		delete(fields, "blocked_ip")
 	}
 	when := r.Time

@@ -1,10 +1,46 @@
-# Real-machine CLI harness
+# Real end-to-end test harness
 
-Run one test suite against any configured set of macOS, Windows and Linux hosts. The controller uses local processes, OpenSSH, or Parallels Desktop (`prlctl`) to deploy a native Go worker. Workers execute production `unic` and `unicd` in private profiles. Control/deployment traffic stays on local pipes, SSH, or an ephemeral token-authenticated host-bridge socket; clipboard content travels through real unic/tailcat connections.
+Use `plan`, `doctor`, and `run` to exercise installed software with an explicit lab inventory. The default `sync` suite runs the production CLI and service on configured macOS, Windows, and Linux hosts. The [iOS simulator suite](#ios-simulator-image-send) runs the native iOS Shell and its embedded Engine on two simulators.
+
+For `sync`, the controller uses local processes, OpenSSH, or Parallels Desktop (`prlctl`) to deploy a native Go worker. Workers execute production `unic` and `unicd` in private profiles. Control and deployment use local pipes, SSH, or an ephemeral token-authenticated host-bridge socket. Clipboard content travels through unic and Tailcat connections.
 
 See the [three-machine acceptance and retained failures](../../docs/exec/real-machine-harness.md) for executed coverage.
 
-This is the entry point for new physical-host testing. `e2e/twohost` preserves the earlier fixed-host scripts and receipts.
+This is the entry point for physical-host and native simulator testing. `e2e/twohost` preserves the earlier fixed-host scripts and receipts.
+
+## iOS simulator image send
+
+Use an Apple silicon Mac with Xcode, the selected iOS runtime, Go, Python
+3.11 or later, and Maestro. Prepare a signed simulator Shell with the
+[receiver body pacer](../ios-sync-latency/README.md#run-the-simulator-comparison).
+Keep two dedicated iOS simulators booted. Copy
+[`lab.ios.example.toml`](lab.ios.example.toml) to `lab.ios.local.toml` and
+set the sender UUID, receiver UUID, and prepared `.app` location. Relative app
+paths resolve from the lab file. Omit `cases` to run all five cases.
+
+```sh
+go run ./e2e/real plan --suite ios-sync-latency --lab e2e/real/lab.ios.local.toml
+make real-e2e-doctor REAL_SUITE=ios-sync-latency LAB=e2e/real/lab.ios.local.toml
+make real-e2e REAL_SUITE=ios-sync-latency LAB=e2e/real/lab.ios.local.toml
+```
+
+`plan` lists the selected cases. `doctor` checks the tools, bundled Shell,
+and booted devices without installing or launching the App. `run` freezes the
+test inputs, installs the configured App, and verifies the installed
+executable, JavaScript bundle, and embedded Engine hashes. The App is a
+prebuilt input. To choose an output directory, use `go run ./e2e/real run`
+with the same suite and lab flags plus `--out NEW_DIR`. The default is a new
+directory under `.cache/real`.
+
+The suite uses Maestro to send a history image. Each passing case records a
+single matching PNG in the receiver's history and an authenticated sender
+receipt. The public report identifies the endpoints as iOS simulators and
+records the route, Relay activity, and elapsed times to receiver commit and
+sender receipt. Use `shasum -a 256 -c SHA256SUMS` from the run's `public/`
+directory to verify the report and screenshots. `--keep-private` retains the
+fixture profiles and raw runner output for diagnosis. The runner stops its
+Shell processes after each case and leaves the dedicated simulators available
+for another run.
 
 ## Requirements
 
@@ -102,7 +138,7 @@ Raw estimates and lower/upper bounds are retained. Bounds touching zero do not r
 
 ## Artifacts and cleanup
 
-Each run directory has two parts:
+A `sync` run directory has two parts:
 
 - `public/`: `manifest.json`, `results.jsonl`, `outcomes.jsonl`, `report.md`, and `SHA256SUMS`. These contain source/program hashes, run-scoped machine identity hashes, expected and received part hashes, checks, clock bounds, raw timing samples and cleanup results. Per-target outcomes retain completed content checks and failures even if another receiver times out. A failed fanout does not produce a successful all-target latency sample.
 - `private/`: temporary frozen source, built programs, SSH diagnostic output and node workspace/connection inventory. The harness removes it by default after node cleanup and snapshot verification. Use `--keep-private` to retain it for diagnosis. Do not publish it.
@@ -117,7 +153,7 @@ A CI executor can use the same commands when it has the configured SSH credentia
 
 ## Boundaries
 
-This harness exercises headless CLI/service behavior. It does not launch desktop applications or establish native clipboard, rich-text rendering, sleep/wake or network-switch acceptance. Abrupt power loss and idle crash-detection latency are not part of the cooperative service-stop scenario. Concurrent senders and additional graph topologies are not supplied by this first catalog. Android/iOS require future node adapters; they are not SSH desktop targets.
+The `sync` suite exercises headless CLI and service behavior. Its limits include desktop application UI, native clipboard and rich-text rendering, physical sleep/wake, and network switching. The service-stop scenario uses a cooperative shutdown. The `ios-sync-latency` suite covers foreground history sends between two simulators on one Mac.
 
 ## Harness process acceptance
 

@@ -8,9 +8,12 @@
 package tailcat
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"sync"
 
+	"github.com/uniclipboard/unic/internal/managedderp"
 	"github.com/uniclipboard/unic/internal/session"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -24,11 +27,13 @@ const ID = "builtin.tailcat"
 
 // Plugin is the built-in backend.
 type Plugin struct {
-	observer syncdiag.Observer
-	tr       session.Transport // nil: the tailcat transport, created in Init
-	opts     tcnet.Options
-	dir      string
-	b        *session.Backend
+	observer            syncdiag.Observer
+	transportMu         sync.Mutex
+	tr                  session.Transport // nil: the tailcat transport, created in Init
+	opts                tcnet.Options
+	discoverManagedDERP func(context.Context, string, string) (*managedderp.Client, error)
+	dir                 string
+	b                   *session.Backend
 }
 
 // New builds the production backend (tailcat transport).
@@ -40,6 +45,37 @@ func NewWithOptions(opts tcnet.Options) *Plugin { return &Plugin{opts: opts} }
 // NewOn builds the backend on tr. It is how tests supply loopback or
 // fault-injecting networks.
 func NewOn(tr session.Transport) *Plugin { return &Plugin{tr: tr} }
+
+// ConfigureManagedDERP selects the self-hosted origin before Init. An empty
+// origin leaves automatic discovery disabled.
+func (p *Plugin) ConfigureManagedDERP(origin, accessKey string, changed func()) {
+	p.opts.DERPStatusChanged = changed
+	p.opts.DiscoverManagedDERP = nil
+	if origin != "" {
+		p.opts.DiscoverManagedDERP = func(ctx context.Context) (*managedderp.Client, error) {
+			if p.discoverManagedDERP == nil {
+				return nil, errors.New("managed DERP enrollment authority unavailable")
+			}
+			return p.discoverManagedDERP(ctx, origin, accessKey)
+		}
+	}
+}
+
+// SetManagedDERPDiscovery installs the Engine-owned enrollment authority before Init.
+func (p *Plugin) SetManagedDERPDiscovery(discover func(context.Context, string, string) (*managedderp.Client, error)) {
+	p.discoverManagedDERP = discover
+}
+
+// DERPStatus reports safe categories from the current Tailcat transport.
+func (p *Plugin) DERPStatus() tcnet.DERPStatus {
+	p.transportMu.Lock()
+	tr, ok := p.tr.(*tcnet.Transport)
+	p.transportMu.Unlock()
+	if ok {
+		return tr.DERPStatus()
+	}
+	return tcnet.DERPStatus{EffectiveMode: "public", EnrollmentState: "disabled", MigrationState: "none"}
+}
 
 // SupportsPeerRuntimeGeneration enables signed runtime generations through the
 // in-process handshake authority.
@@ -77,7 +113,9 @@ func (p *Plugin) Init(context.Context, plugin.Host, plugin.Config) error {
 			}
 			return errors.New("cannot prepare the network")
 		}
+		p.transportMu.Lock()
 		p.tr = t
+		p.transportMu.Unlock()
 	}
 	p.b = session.New(session.Config{Transport: p.tr, Observer: p.observer})
 	return nil
@@ -206,6 +244,40 @@ func (p *Plugin) ApplyState(ctx context.Context, s rpc.SyncState) error {
 }
 func (p *Plugin) PairingAddress(ctx context.Context, purpose string) (string, error) {
 	return p.b.PairingAddress(ctx, purpose)
+}
+
+// RequestEndpointTransition starts an explicit staged switch or rollback.
+func (p *Plugin) RequestEndpointTransition(ctx context.Context, rollback bool) error {
+	if p.b == nil {
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+	if rollback {
+		return p.b.RollbackEndpointTransition(ctx)
+	}
+	return p.b.BeginEndpointTransition(ctx)
+}
+
+func (p *Plugin) EndpointRecoveryCandidate(ctx context.Context) (string, int64, error) {
+	if p.b == nil {
+		return "", 0, rpc.NewError(rpc.CodeUnavailable)
+	}
+	return p.b.EndpointRecoveryCandidate(ctx)
+}
+
+func (p *Plugin) ExchangeEndpointRecovery(ctx context.Context, ticket wire.EndpointRecoveryTicket, challenge wire.EndpointRecoveryProof) (wire.EndpointRecoveryProof, error) {
+	if p.b == nil {
+		return wire.EndpointRecoveryProof{}, rpc.NewError(rpc.CodeUnavailable)
+	}
+	return p.b.ExchangeEndpointRecovery(ctx, ticket, challenge)
+}
+
+func (p *Plugin) SameEndpointIdentity(previous, candidate string) bool {
+	if p.tr == nil {
+		return false
+	}
+	old, oldErr := p.tr.Binding(previous)
+	next, nextErr := p.tr.Binding(candidate)
+	return oldErr == nil && nextErr == nil && len(old) > 0 && bytes.Equal(old, next)
 }
 func (p *Plugin) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult, error) {
 	return p.b.Connect(ctx, c)

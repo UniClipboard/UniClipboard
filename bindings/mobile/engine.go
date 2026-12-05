@@ -3,6 +3,7 @@ package mobile
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
 	"github.com/uniclipboard/unic/internal/procmetrics"
+	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/tcnet"
 )
@@ -50,6 +52,8 @@ type Engine struct {
 	relayAccessKeyTarget string
 	relayAccessKeyBound  bool
 	cloudRelay           *mobileCloudRelay
+	derpPeer             *tailcat.Plugin
+	startedDERPConfig    [32]byte
 	previewMu            sync.Mutex
 	diagnostics          *mobileDiagnostics
 	resourceMu           sync.RWMutex
@@ -60,6 +64,7 @@ type Engine struct {
 
 	subMu     sync.Mutex
 	sub       *engine.Subscription
+	subSink   EventSink
 	subCancel context.CancelFunc
 	subWG     sync.WaitGroup
 }
@@ -486,6 +491,19 @@ func newEngineWithOptions(configJSON string, peer *tailcat.Plugin, cloudHTTP *ht
 	}
 	m.cloudRelay.setStoredConfig(m.storedSettings, m.relayAccessKey, m.relayAccessKeyTarget, m.relayAccessKeyBound)
 	guardedSettings := m.cloudRelay.applyRelayGuard(m.storedSettings, m.relayAccessKey)
+	m.derpPeer = peer
+	m.startedDERPConfig = derpConfigHash(m.storedSettings.Sync.Relay, manualKey)
+	if m.storedSettings.Sync.Relay.ManagedDERP {
+		origin, valid := canonicalRelayTarget(m.storedSettings.Sync.Relay.URL)
+		if !valid || origin == relayclient.DefaultURL {
+			origin = ""
+		}
+		var changed func()
+		if !cfg.ExtensionMode {
+			changed = m.derpChanged
+		}
+		peer.ConfigureManagedDERP(origin, manualKey, changed)
+	}
 
 	diagnostics := newMobileDiagnostics(dataDir)
 	peer.Observe(diagnostics.controller)
@@ -548,6 +566,7 @@ func (m *Engine) stopSubscription() {
 	sub := m.sub
 	cancel := m.subCancel
 	m.sub = nil
+	m.subSink = nil
 	m.subCancel = nil
 	m.subMu.Unlock()
 	if cancel != nil {
@@ -630,9 +649,94 @@ func (m *Engine) projectSettingsState(st engine.SettingsState) engine.SettingsSt
 	return st
 }
 
-func (m *Engine) projectState(st engine.State) engine.State {
+type mobileState struct {
+	engine.State
+	DERP                *tcnet.DERPStatus `json:"derp,omitempty"`
+	DERPRestartRequired bool              `json:"derp_restart_required,omitempty"`
+}
+
+func derpConfigHash(relay engine.RelaySyncSettings, key string) [32]byte {
+	if !relay.ManagedDERP {
+		return [32]byte{}
+	}
+	return sha256.Sum256([]byte(normalizedRelayTarget(relay.URL) + "\x00" + key))
+}
+
+func (m *Engine) derpRestartRequired() bool {
+	m.settingsMu.Lock()
+	defer m.settingsMu.Unlock()
+	return m.derpRestartRequiredLocked()
+}
+
+func (m *Engine) derpRestartRequiredLocked() bool {
+	if m.derpPeer == nil {
+		return false
+	}
+	relay := m.storedSettings.Sync.Relay
+	key, _ := m.effectiveManualKeyForLocked(relay.URL)
+	return m.startedDERPConfig != derpConfigHash(relay, key)
+}
+
+func (m *Engine) derpChanged() {
+	m.subMu.Lock()
+	sink := m.subSink
+	m.subMu.Unlock()
+	if sink != nil {
+		sink.OnResyncRequired("derp_changed")
+	}
+}
+
+func (m *Engine) projectState(st engine.State) mobileState {
 	st.Settings = m.projectSettingsState(st.Settings)
-	return st
+	out := mobileState{State: st, DERPRestartRequired: m.derpRestartRequired()}
+	if m.derpPeer != nil {
+		status := m.derpPeer.DERPStatus()
+		if status.EffectiveMode != "" {
+			out.DERP = &status
+		}
+	}
+	return out
+}
+
+// RequestDERPTransition explicitly stages a switch or rollback on Mobile.
+func (m *Engine) RequestDERPTransition(rollback bool) error {
+	m.settingsMu.Lock()
+	defer m.settingsMu.Unlock()
+	if m.derpPeer == nil || m.extensionMode || m.derpRestartRequiredLocked() {
+		return wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "restart the engine before changing the DERP endpoint"})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := m.derpPeer.RequestEndpointTransition(ctx, rollback); err != nil {
+		return wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "the DERP endpoint transition is unavailable"})
+	}
+	return nil
+}
+
+// ExportDERPRecovery is an explicit, fingerprint-checked request for a secret.
+func (m *Engine) ExportDERPRecovery(peerID, fingerprint string) (string, error) {
+	m.settingsMu.Lock()
+	defer m.settingsMu.Unlock()
+	if m.extensionMode || m.derpRestartRequiredLocked() {
+		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "restart the engine before creating a DERP recovery ticket"})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ticket, err := m.e.ExportEndpointRecovery(ctx, peerID, fingerprint)
+	if err != nil {
+		return "", wrapErr(err)
+	}
+	return marshalJSON(ticket)
+}
+
+// JoinDERPRecovery uses a dedicated ticket to update an existing binding.
+func (m *Engine) JoinDERPRecovery(ticket, fingerprint string) error {
+	if m.extensionMode || m.derpRestartRequired() {
+		return wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "restart the engine before using a DERP recovery ticket"})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return wrapErr(m.e.JoinEndpointRecovery(ctx, ticket, fingerprint))
 }
 
 // GetState returns the current secret-free State snapshot as JSON.
@@ -723,6 +827,12 @@ func (m *Engine) UpdateSettings(reqJSON string) (string, error) {
 	nextStored.Sync.Relay.URL = strings.TrimSpace(nextStored.Sync.Relay.URL)
 	nextStored.Sync.Relay.AccessKey = ""
 	nextStored.Sync.Relay.HasAccessKey = nextManualBound
+	disablingDERP := prevStored.Sync.Relay.ManagedDERP && !nextStored.Sync.Relay.ManagedDERP
+	clearingKey := prevManualBound && !nextManualBound
+	if m.derpPeer != nil && m.derpPeer.DERPStatus().RetainsManagedEndpoint() && (disablingDERP || urlChanged || clearingKey) {
+		m.settingsMu.Unlock()
+		return "", wrapErr(&engine.Error{Code: engine.CodeConflict, Message: "finish or roll back the DERP endpoint transition before changing its configuration"})
+	}
 
 	if m.cloudRelay != nil && m.cloudRelay.shouldDisableOfficialRelay(nextStored, nextManualKey) {
 		nextStored.Sync.Relay.Enabled = false
@@ -828,6 +938,7 @@ func (m *Engine) Subscribe(sink EventSink) (string, error) {
 	ctx, cancel := context.WithCancel(context.Background())
 	m.subMu.Lock()
 	m.sub = sub
+	m.subSink = sink
 	m.subCancel = cancel
 	m.subWG.Add(1)
 	m.subMu.Unlock()

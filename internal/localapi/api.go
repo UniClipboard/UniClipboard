@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/internal/tcnet"
 	"github.com/uniclipboard/unic/sourceapp"
 
 	"github.com/uniclipboard/unic/engine"
@@ -117,7 +118,8 @@ type Status struct {
 	Name  string       `json:"name"`
 	Peers []PeerStatus `json:"peers"`
 	// Pending are devices waiting for the user to approve them.
-	Pending []PendingPeer `json:"pending"`
+	Pending []PendingPeer     `json:"pending"`
+	DERP    *tcnet.DERPStatus `json:"derp,omitempty"`
 }
 
 // PairResult is the reply of POST /v1/peers.
@@ -455,6 +457,30 @@ func (c *Client) RefreshDevices(ctx context.Context, deviceID string) (st Status
 func (c *Client) Config(ctx context.Context) (st config.State, err error) {
 	err = c.do(ctx, "GET", "/v1/config", nil, &st)
 	return
+}
+
+// BeginDERPTransition requests a staged endpoint switch from the local service.
+func (c *Client) BeginDERPTransition(ctx context.Context, rollback bool) (st config.State, err error) {
+	err = c.do(ctx, "POST", "/v1/config/derp/transition", map[string]bool{"rollback": rollback}, &st)
+	return
+}
+
+// DERPRecoveryTicket is returned only after an explicit, fingerprint-checked
+// request. Treat Ticket as a secret.
+type DERPRecoveryTicket struct {
+	Ticket      string `json:"ticket"`
+	ExpiresAtMs int64  `json:"expires_at_ms"`
+}
+
+func (c *Client) ExportDERPRecovery(ctx context.Context, peerID, fingerprint string) (out DERPRecoveryTicket, err error) {
+	req := map[string]string{"peer_id": peerID, "fingerprint": fingerprint}
+	err = c.do(ctx, "POST", "/v1/config/derp/recovery/ticket", req, &out)
+	return
+}
+
+func (c *Client) JoinDERPRecovery(ctx context.Context, ticket, fingerprint string) error {
+	req := map[string]string{"ticket": ticket, "fingerprint": fingerprint}
+	return c.doWithStatus(ctx, "POST", "/v1/config/derp/recovery/join", req, nil, http.StatusNoContent)
 }
 
 func (c *Client) Pair(ctx context.Context, addr string) (p PairResult, err error) {

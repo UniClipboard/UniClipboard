@@ -4,6 +4,7 @@ paths:
   - app/desktop/cmd/unic-desktop
   - internal/localapi
   - internal/localconfig
+  - internal/managedderp
   - internal/cloudauth
   - internal/relayclient
   - internal/localpaths
@@ -23,6 +24,7 @@ paths:
   - internal/waylandwire
   - internal/webtransfer
   - internal/tcnet/ephemeral.go
+  - internal/tcnet/derp.go
   - engine/transfer.go
   - e2e/headless
   - e2e/cli
@@ -308,5 +310,9 @@ check current channel authorization with the plugin RPC before serving a
 published representation. See the [local service contract](../contracts/local-service-contract.md#local-external-channel-registration).
 
 ## Cloud authentication and managed relay credentials
+
+The headless service can discover an explicitly enabled self-hosted DERP region using the configured Relay origin. Engine signs enrollment with its existing device identity. The Tailcat backend registers the local listener key before startup and the target-specific dialing key before a managed connection. The listener and active dialing keys renew their registrations while in use. Manual DERP maps bypass managed discovery. The service projects the running DERP state through the local configuration and status APIs. The saved listener remains in use when its region differs from the discovered region. See the [managed DERP service contract](../contracts/local-service-contract.md#managed-derp-for-self-hosted-profiles).
+
+The local service also exposes a separate recovery exchange for an existing authorized peer when the old route is unavailable. Both operators confirm the existing fingerprint. The service returns an expiring ticket only from the dedicated export endpoint. See the [managed DERP service contract](../contracts/local-service-contract.md#managed-derp-for-self-hosted-profiles).
 
 `unic cloud login`, `unic cloud status`, and `unic cloud logout` manage the profile's Unic Cloud OAuth session in owner-only `cloud-session.json` (`0600`) without writing managed relay credentials into `config.toml`. `unic cloud login --no-browser` prints the sign-in URL instead of opening the browser, but `unic` still listens on a local loopback callback on the host executing `unic` (so the signing-in browser must be able to reach that loopback listener); automatic relay enablement checks only the saved TOML `sync.relay.url == ""` (not `unicd`'s `UNIC_RELAY_URL`) and turns on `sync.relay.enabled` without enabling global `sync.enabled`. `unic cloud logout` first attempts best-effort remote revocation under a 10s request context when an active session exists (10s bounds the remote calls only; updating Cloud D1 only when Cloud processes the request) and still attempts to remove local `cloud-session.json` even if remote revocation fails, clearing the in-memory snapshot only after file removal succeeds (local lock/read/delete operations can still fail); `--keep-relay` skips only the CLI's write of `sync.relay.enabled = false` (after checking saved TOML `sync.relay.*` fields and the CLI process's `UNIC_RELAY_ACCESS_KEY`), whereas `unicd` evaluates service-host `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KEY` alongside `config.toml` and may still disable official `sync.relay.enabled` once the session file disappears. `unicd` bridges `internal/cloudauth.Manager` to `engine.Options.RelayAuth`, watching `cloud-session.json`, accepting only canonical `https://` relay URLs from authenticated Cloud credential issuance (binding each `uc_dc_` credential strictly to that origin without storing it in `config.toml` and restricting static fallback credentials to explicit `sync.relay.url` / `UNIC_RELAY_URL` targets or the fixed default official entry), proactively rotating `uc_dc_` device credentials at or after `rotate_after_ms` (before expiry under normal conditions) under a cross-process lock (`cloud-session.lock`), persisting rotated single-use refresh tokens before credential issuance, enforcing a 30s per-key cooldown on relay `401` retries, and projecting sanitized host env availability via `GET` / `PUT /v1/config` (`env_access_key_set`). Authoritative Cloud revocation (`401 invalid_grant` / `session_revoked`) transitions the session to `reauth_required` with all local secrets cleared and disables official relay only when no manual or env fallback key is configured (in the target post-cutover architecture, official Relay admits projected `uc_dc_` / `uc_ak_` credentials and shared monthly account balances locally via `POST /_internal/projection` with zero transfer-chain calls to `uc-cloud` and settles usage asynchronously via `POST /api/relay/v2/quota/settle`; pre-cutover `UniClipboard/relay` `d51e721` still consults a configurable 60s positive verification cache). See the [hybrid relay contract](../contracts/hybrid-relay-contract.md#32a-%E5%AE%9E%E4%BE%8B%E5%87%86%E5%85%A5%E6%8E%A7%E5%88%B6%E5%AE%98%E6%96%B9-cloud-api-key-%E4%B8%8E%E8%87%AA%E9%83%A8%E7%BD%B2%E9%98%B2%E7%99%BD%E5%AB%96), [local service contract](../contracts/local-service-contract.md#hybrid-relay-host-status-projection), and [engine contract](../contracts/engine-contract.md#dynamic-relay-admission-credentials-optionsrelayauth).

@@ -122,13 +122,14 @@ type Backend struct {
 
 // runState is one up period of the network.
 type runState struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	mu      sync.Mutex // guards ln
-	ln      net.Listener
-	serving bool                  // guarded by Backend.mu
-	conns   map[net.Conn]struct{} // connections still handshaking
-	wg      sync.WaitGroup
+	ctx      context.Context
+	cancel   context.CancelFunc
+	mu       sync.Mutex // guards ln
+	ln       net.Listener
+	serving  bool                  // guarded by Backend.mu
+	conns    map[net.Conn]struct{} // connections still handshaking
+	wg       sync.WaitGroup
+	endpoint endpointRun
 }
 
 func New(cfg Config) *Backend {
@@ -502,7 +503,8 @@ func (b *Backend) serveRun(r *runState) {
 		r.ln = ln
 		r.mu.Unlock()
 		b.logConnection("listener_start", "incoming", "succeeded", "unknown", time.Since(start))
-		b.acceptLoop(r, ln)
+		b.startEndpointRestore(r)
+		b.acceptLoop(r, ln, "")
 		b.mu.Lock()
 		if b.run == r {
 			r.serving = false
@@ -633,11 +635,18 @@ func (b *Backend) PairingAddress(ctx context.Context, _ string) (string, error) 
 	if b.running() == nil {
 		return "", rpc.NewError(rpc.CodeUnavailable)
 	}
-	addr := b.cfg.Transport.Addr()
+	addr := b.localPairingAddress()
 	if addr == "" {
 		return "", rpc.NewError(rpc.CodeUnavailable)
 	}
 	return addr, nil
+}
+
+func (b *Backend) localPairingAddress() string {
+	if transport, ok := b.cfg.Transport.(endpointTransport); ok {
+		return transport.PairingAddress()
+	}
+	return b.cfg.Transport.Addr()
 }
 
 // Connect makes one connection to c.Address as the Engine's explicit attempt.
@@ -653,7 +662,7 @@ func (b *Backend) Connect(ctx context.Context, c rpc.Connect) (rpc.ConnectResult
 	if b.running() != r {
 		return rpc.ConnectResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
-	if c.Address == b.cfg.Transport.Addr() {
+	if c.Address == b.cfg.Transport.Addr() || c.Address == b.localPairingAddress() {
 		return rpc.ConnectResult{}, rpc.NewError(rpc.CodeInvalidArgument)
 	}
 	conn, err := b.dial(ctx, c.Address)
@@ -714,7 +723,7 @@ type runtimeAuthority interface {
 // handshake exchanges hellos, then identity proofs, then verdicts, with the
 // Engine's authority doing every check. expect is the DeviceID the peer must
 // prove ("" accepts any); attempt is the Engine's explicit attempt, if any.
-func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, outgoing bool, dialed, expect string, attempt *string) (result *hsResult, failure error) {
+func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, outgoing bool, acceptedOrDialed, expect string, attempt *string) (result *hsResult, failure error) {
 	epoch, start := b.epoch(), time.Now()
 	direction := connectionDirection(outgoing)
 	b.logConnection("identity_handshake", direction, "started", "unknown", 0)
@@ -741,9 +750,12 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	defer stop()
 
 	own := b.cfg.Transport.Addr()
+	if !outgoing && acceptedOrDialed != "" {
+		own = acceptedOrDialed
+	}
 	bindAddr, dir := own, "incoming"
 	if outgoing {
-		bindAddr, dir = dialed, "outgoing"
+		bindAddr, dir = acceptedOrDialed, "outgoing"
 	}
 	binding, err := b.cfg.Transport.Binding(bindAddr)
 	if err != nil {
@@ -765,6 +777,60 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	bodyConn := &bodyDeadlineConn{Conn: conn}
 	w := wire.NewConn(bodyConn)
+	localCaps := b.helloCapabilities(auth)
+	localHello := wire.Hello{T: "hello", Version: wire.Version, H: mine, Name: b.selfName(), Addr: own, Caps: localCaps}
+	var h wire.Hello
+	if err := exchangeHandshakeFrame(conn, w, localHello, "hello", &h); err != nil {
+		return nil, err
+	}
+	if h.Version != wire.Version {
+		return nil, ErrProtocol
+	}
+	p, err := exchangeIdentityProof(ctx, auth, conn, w, connID, h.H)
+	if err != nil {
+		return nil, err
+	}
+	peerAddr := h.Addr
+	if outgoing {
+		peerAddr = acceptedOrDialed
+	}
+	cp := peerCheckMessage(connID, dir, peerAddr, attempt, h, p)
+	var dec rpc.PeerDecision
+	var peerGeneration uint64
+	if hasRuntime {
+		dec, peerGeneration, err = runAuth.CheckPeerWithRuntime(ctx, cp)
+	} else {
+		dec, err = auth.CheckPeer(ctx, cp)
+	}
+	if err != nil {
+		return nil, err
+	}
+	local := dec.Decision == "allow"
+	res := &hsResult{peerID: dec.PeerID, decision: dec.Decision}
+	var vd wire.Verdict
+	rerr := exchangeHandshakeFrame(conn, w, wire.Verdict{T: "verdict", OK: local}, "verdict", &vd)
+	var s *session
+	if local && dec.SessionToken != nil {
+		s = b.newAuthenticatedSession(r, bodyConn, w, connID, dec, outgoing, peerGeneration, localCaps, h.Caps)
+	}
+	if rerr != nil {
+		s.abort()
+		return nil, rerr
+	}
+	res.remote = vd.OK
+	if expect != "" && dec.PeerID != expect {
+		s.abort()
+		return nil, rpc.NewError("identity_mismatch")
+	}
+	if s != nil && !vd.OK {
+		s.abort()
+		s = nil
+	}
+	res.sess = s
+	return res, nil
+}
+
+func (b *Backend) helloCapabilities(auth plugin.PeerAuthority) []string {
 	var localCaps []string
 	if !b.cfg.DisableClipAck {
 		localCaps = append(localCaps, wire.CapClipAck)
@@ -790,46 +856,37 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	if hasHedge {
 		localCaps = append(localCaps, wire.CapRelayHedge)
 	}
-	werr := make(chan error, 1)
-	go func() {
-		werr <- w.WriteJSON(wire.Hello{T: "hello", Version: wire.Version, H: mine, Name: b.selfName(), Addr: own, Caps: localCaps})
-	}()
-	var h wire.Hello
-	if err := readTyped(w, "hello", &h); err != nil {
-		return nil, err
+	_, hasEndpointAuthority := auth.(endpointAuthority)
+	_, hasEndpointTransport := b.cfg.Transport.(endpointTransport)
+	if hasEndpointAuthority && hasEndpointTransport {
+		localCaps = append(localCaps, wire.CapEndpointUpdate)
 	}
-	if err := <-werr; err != nil {
-		return nil, fmt.Errorf("handshake: %w", err)
-	}
-	if h.Version != wire.Version {
-		return nil, ErrProtocol
-	}
-	pr, err := auth.IdentityProve(ctx, rpc.IdentityProve{ConnectionID: connID, PeerHello: b64.EncodeToString(h.H)})
+	return localCaps
+}
+
+func exchangeIdentityProof(ctx context.Context, auth plugin.PeerAuthority, conn net.Conn, w *wire.Conn, connID string, peerHello []byte) (wire.Proof, error) {
+	pr, err := auth.IdentityProve(ctx, rpc.IdentityProve{ConnectionID: connID, PeerHello: b64.EncodeToString(peerHello)})
 	if err != nil {
-		return nil, err
+		return wire.Proof{}, err
 	}
 	sig, err := b64.DecodeString(pr.Proof)
 	if err != nil {
-		return nil, rpc.NewError(rpc.CodeInternal)
+		return wire.Proof{}, rpc.NewError(rpc.CodeInternal)
 	}
 	proof := wire.Proof{T: "proof", Sig: sig}
 	if pr.PairProof != nil {
 		if proof.Pair, err = b64.DecodeString(*pr.PairProof); err != nil {
-			return nil, rpc.NewError(rpc.CodeInternal)
+			return wire.Proof{}, rpc.NewError(rpc.CodeInternal)
 		}
 	}
-	go func() { werr <- w.WriteJSON(proof) }()
 	var p wire.Proof
-	if err := readTyped(w, "proof", &p); err != nil {
-		return nil, err
+	if err := exchangeHandshakeFrame(conn, w, proof, "proof", &p); err != nil {
+		return wire.Proof{}, err
 	}
-	if err := <-werr; err != nil {
-		return nil, fmt.Errorf("handshake: %w", err)
-	}
-	peerAddr := h.Addr
-	if outgoing {
-		peerAddr = dialed // what worked is more reliable than what the peer reports
-	}
+	return p, nil
+}
+
+func peerCheckMessage(connID, dir, peerAddr string, attempt *string, h wire.Hello, p wire.Proof) rpc.CheckPeer {
 	if len(peerAddr) > rpc.MaxPeerAddress {
 		peerAddr = ""
 	}
@@ -840,69 +897,60 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 		pp := b64.EncodeToString(p.Pair)
 		cp.PeerPairProof = &pp
 	}
-	var dec rpc.PeerDecision
-	var peerGeneration uint64
-	if hasRuntime {
-		dec, peerGeneration, err = runAuth.CheckPeerWithRuntime(ctx, cp)
-	} else {
-		dec, err = auth.CheckPeer(ctx, cp)
+	return cp
+}
+
+func (b *Backend) newAuthenticatedSession(r *runState, bodyConn *bodyDeadlineConn, w *wire.Conn, connID string, dec rpc.PeerDecision, outgoing bool, peerGeneration uint64, localCaps, remoteCaps []string) *session {
+	capable := func(capability string) bool {
+		return slices.Contains(localCaps, capability) && slices.Contains(remoteCaps, capability)
 	}
-	if err != nil {
-		return nil, err
+	clipAck := capable(wire.CapClipAck)
+	handoff := capable(wire.CapRelayHandoff)
+	s := &session{
+		b: b, r: r, conn: bodyConn.Conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
+		peerRuntimeGeneration: peerGeneration,
+		trustRev:              uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
+		clipAckCap: clipAck, ackQueue: make(chan any, 32),
+		hedgeCap:        clipAck && capable(wire.CapRelayHedge),
+		relayProfileCap: capable(wire.CapRelayProfile), relayWake: make(chan struct{}, 1),
+		relayHandoffCap: handoff, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
+		relayChunkAckCap: handoff && capable(wire.CapRelayChunkAck), chunkAckQueue: make(chan wire.RelayChunkAck, 64),
+		deviceInfoCap: capable(wire.CapDeviceInfo), deviceInfoWake: make(chan struct{}, 1),
+		done: make(chan struct{}), exited: make(chan struct{}),
 	}
-	local := dec.Decision == "allow"
-	res := &hsResult{peerID: dec.PeerID, decision: dec.Decision}
-	go func() { werr <- w.WriteJSON(wire.Verdict{T: "verdict", OK: local}) }()
-	var vd wire.Verdict
-	rerr := readTyped(w, "verdict", &vd)
-	if err := <-werr; err != nil && rerr == nil {
-		rerr = fmt.Errorf("handshake: %w", err)
+	if capable(wire.CapEndpointUpdate) {
+		s.endpoint = newEndpointPeer(r.ctx)
 	}
-	var s *session
-	if local && dec.SessionToken != nil {
-		clipAckCap := !b.cfg.DisableClipAck && slices.Contains(h.Caps, wire.CapClipAck)
-		relayProfileCap := hasRelay && slices.Contains(h.Caps, wire.CapRelayProfile)
-		relayHandoffCap := hasHandoff && slices.Contains(h.Caps, wire.CapRelayHandoff)
-		relayChunkAckCap := relayHandoffCap && !b.cfg.DisableRelayChunkAck && slices.Contains(h.Caps, wire.CapRelayChunkAck)
-		deviceInfoCap := hasDeviceInfo && slices.Contains(h.Caps, wire.CapDeviceInfo)
-		s = &session{
-			b: b, r: r, conn: conn, w: w, bodyConn: bodyConn, connID: connID, token: *dec.SessionToken, peerID: dec.PeerID, outgoing: outgoing,
-			peerRuntimeGeneration: peerGeneration,
-			trustRev:              uint64(dec.TrustRevision), wlock: make(chan struct{}, 1), pongSem: make(chan struct{}, 1),
-			clipAckCap: clipAckCap, ackQueue: make(chan any, 32),
-			hedgeCap:        hasHedge && clipAckCap && slices.Contains(h.Caps, wire.CapRelayHedge),
-			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
-			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
-			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
-			deviceInfoCap: deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
-			done: make(chan struct{}), exited: make(chan struct{}),
-		}
-		bodyConn.lastRxNs = &s.lastRxUnixNs
-		bodyConn.lastTxNs = &s.lastTxUnixNs
-		s.markRx()
-		s.markTx()
-	}
-	if rerr != nil {
-		s.abort()
-		return nil, rerr
-	}
-	res.remote = vd.OK
-	if expect != "" && dec.PeerID != expect {
-		s.abort()
-		return nil, rpc.NewError("identity_mismatch")
-	}
-	if s != nil && !vd.OK {
-		s.abort()
-		s = nil
-	}
-	res.sess = s
-	return res, nil
+	bodyConn.lastRxNs = &s.lastRxUnixNs
+	bodyConn.lastTxNs = &s.lastTxUnixNs
+	s.markRx()
+	s.markTx()
+	return s
 }
 
 func (b *Backend) selfName() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return b.st.DeviceName
+}
+
+func exchangeHandshakeFrame(conn net.Conn, w *wire.Conn, outbound any, want string, inbound any) error {
+	writeResult := make(chan error, 1)
+	go func() { writeResult <- w.WriteJSON(outbound) }()
+	readErr := readTyped(w, want, inbound)
+	if readErr != nil {
+		// Close the failed handshake to unblock the writer before the
+		// caller releases the token or initializes session activity state.
+		_ = conn.Close()
+	}
+	writeErr := <-writeResult
+	if readErr != nil {
+		return readErr
+	}
+	if writeErr != nil {
+		return fmt.Errorf("handshake: %w", writeErr)
+	}
+	return nil
 }
 
 // readTyped reads one control message of the given type into v.
@@ -926,7 +974,7 @@ func randHex(n int) string {
 	return hex.EncodeToString(buf)
 }
 
-func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
+func (b *Backend) acceptLoop(r *runState, ln net.Listener, address string) {
 	start := time.Now()
 	for {
 		conn, err := ln.Accept()
@@ -943,7 +991,7 @@ func (b *Backend) acceptLoop(r *runState, ln net.Listener) {
 		}
 		if !b.spawn(r, func() {
 			defer untrack()
-			res, err := b.handshake(r.ctx, r, conn, false, "", "", nil)
+			res, err := b.handshake(r.ctx, r, conn, false, address, "", nil)
 			if err != nil || res.sess == nil {
 				_ = conn.Close() // failed, pending, rejected or not accepted by the peer
 				return
@@ -1011,6 +1059,7 @@ type session struct {
 	deviceInfoCap      bool
 	deviceInfoWake     chan struct{}
 	deviceInfoAccepted bool
+	endpoint           *endpointPeer
 	link               peerLinkCache // guarded by b.mu
 	done               chan struct{}
 	exited             chan struct{} // closed when serving ended and the Engine was told
@@ -1172,10 +1221,18 @@ func (b *Backend) serve(s *session) {
 	go func() { defer close(introDone); s.introduceLoop() }()
 	ackDone := make(chan struct{})
 	go func() { defer close(ackDone); s.ackLoop() }()
+	var endpointDone chan struct{}
+	if s.endpoint != nil {
+		endpointDone = make(chan struct{})
+		go func() { defer close(endpointDone); s.endpointLoop() }()
+	}
 	err := b.recvLoop(s)
 	s.closeWith(reason(err))
 	<-introDone
 	<-ackDone
+	if endpointDone != nil {
+		<-endpointDone
+	}
 	s.pongWG.Wait()
 	s.handoffWG.Wait()
 	b.endObservation(s)
@@ -2063,6 +2120,10 @@ func (b *Backend) recvLoop(s *session) error {
 		}
 		if typ == wire.HedgeControlType {
 			s.handleHedge(raw)
+			continue
+		}
+		if typ == endpointUpdateType {
+			s.queueEndpointUpdate(raw)
 			continue
 		}
 		if typ == "clip_ack" {

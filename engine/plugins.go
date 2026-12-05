@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/managedderp"
 	"github.com/uniclipboard/unic/internal/pluginproc"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -83,6 +84,19 @@ var (
 
 func invalidPlugin(id, why string) *Error {
 	return newErr(CodeInvalidArgument, fmt.Sprintf("plugin %q: %s", id, why))
+}
+
+func (e *Engine) configureManagedDERP(in PluginInstance) {
+	if !in.Builtin {
+		return
+	}
+	if backend, ok := in.Plugin.(interface {
+		SetManagedDERPDiscovery(func(context.Context, string, string) (*managedderp.Client, error))
+	}); ok {
+		backend.SetManagedDERPDiscovery(func(ctx context.Context, origin, accessKey string) (*managedderp.Client, error) {
+			return managedderp.Discover(ctx, origin, accessKey, e.ident)
+		})
+	}
 }
 
 // loadPlugins validates, initializes and starts each plugin, registering its
@@ -177,6 +191,7 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 					da.SetDir(dir)
 				}
 			}
+			e.configureManagedDERP(in)
 			host := &pluginHost{e: e, id: PluginID(id)}
 			if ierr := in.Plugin.Init(ctx, host, in.Config); ierr != nil {
 				var re *rpc.Error // a stable code is safe to show; free text is not

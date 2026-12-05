@@ -79,6 +79,7 @@ type Engine struct {
 	ops                 opTable
 	code                codeTimer
 	tix                 *liveTicket // the pairing ticket on offer
+	recoveryTicket      *endpointRecoveryGrant
 	rvDefault           *rendezvous.Client
 	rvCache             *rendezvous.Client
 

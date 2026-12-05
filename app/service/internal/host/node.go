@@ -28,6 +28,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/plugins/tailcat"
+	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
 	"github.com/uniclipboard/unic/internal/session"
 	"github.com/uniclipboard/unic/internal/tcnet"
@@ -137,6 +138,13 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	}
 	n := &Node{peer: peer, cfg: o.Settings, dataDir: o.Dir, customNet: o.Transport != nil, serviceInfo: serviceInfo}
 	n.cloudRelay = newCloudRelayController(n, o.Dir, o.Settings)
+	if c.Sync.Relay.ManagedDERP && o.Transport == nil {
+		origin := n.cloudRelay.allowedStaticFallbackOrigin(c)
+		if origin == relayclient.DefaultURL || n.cloudRelay.isOfficialMode(c) {
+			origin = ""
+		}
+		peer.ConfigureManagedDERP(origin, effectiveStaticRelayKey(c), func() { n.hub.emit(api.Event{Kind: "config"}) })
+	}
 	obsOpts.Changed = func() { n.hub.emit(api.Event{Kind: "diagnostics"}) }
 	obsOpts.CLITemporary = serviceInfo().Mode == servicelifecycle.ModeCLITemporary
 	diagnostics := observability.New(obsOpts)
@@ -294,7 +302,23 @@ func Open(ctx context.Context, o Options) (*Node, error) {
 	opened = true
 	n.adapter.init(n)
 	n.clip = &remoteDesktop{n: n}
+	n.cfg.ValidateUpdate = n.validateDERPSettings
 	return n, nil
+}
+
+func (n *Node) validateDERPSettings(old, next config.Config) error {
+	status := n.peer.DERPStatus()
+	if !status.RetainsManagedEndpoint() {
+		return nil
+	}
+	previousOrigin := n.cloudRelay.allowedStaticFallbackOrigin(old)
+	newOrigin := n.cloudRelay.allowedStaticFallbackOrigin(next)
+	disabling := old.Sync.Relay.ManagedDERP && !next.Sync.Relay.ManagedDERP
+	clearingKey := effectiveStaticRelayKey(old) != "" && effectiveStaticRelayKey(next) == ""
+	if disabling || newOrigin != previousOrigin || next.Sync.DERPMapURL != old.Sync.DERPMapURL || clearingKey {
+		return config.ErrManagedDERPInUse
+	}
+	return nil
 }
 
 // toSettings maps the configuration file to engine settings. Environment
@@ -675,7 +699,7 @@ func (n *Node) Status(ctx context.Context) (api.Status, error) {
 	if err != nil {
 		return api.Status{}, apiErr(err, false)
 	}
-	out := api.Status{ID: string(st.Self.ID), Name: st.Self.Name, Peers: []api.PeerStatus{}, Pending: []api.PendingPeer{}}
+	out := api.Status{ID: string(st.Self.ID), Name: st.Self.Name, Peers: []api.PeerStatus{}, Pending: []api.PendingPeer{}, DERP: n.derpStatus()}
 	ps, err := n.e.ListPeers(ctx) // devices and external channels, one list
 	if err != nil {
 		return api.Status{}, apiErr(err, false)
@@ -933,6 +957,7 @@ func (n *Node) applyConfiguration() error {
 }
 
 func (n *Node) decorateConfigState(st config.State) config.State {
+	st.DERP = n.derpStatus()
 	st.Config.Sync.Relay.EnvAccessKeySet = strings.TrimSpace(os.Getenv("UNIC_RELAY_ACCESS_KEY")) != ""
 	if n.cloudRelay != nil {
 		official := n.cloudRelay.isOfficialMode(st.Config)
@@ -941,10 +966,54 @@ func (n *Node) decorateConfigState(st config.State) config.State {
 	return st
 }
 
+func (n *Node) derpStatus() *tcnet.DERPStatus {
+	status := n.peer.DERPStatus()
+	if status.EffectiveMode == "" {
+		return nil
+	}
+	return &status
+}
+
 // ConfigState returns the service's redacted configuration state together with
 // sanitized host-process fallback indicators.
 func (n *Node) ConfigState(context.Context) config.State {
 	return n.decorateConfigState(n.cfg.State())
+}
+
+// BeginDERPTransition requests a staged endpoint switch on the running service.
+func (n *Node) BeginDERPTransition(ctx context.Context, rollback bool) (config.State, error) {
+	err := n.cfg.WithCurrentState(func(state config.State) error {
+		if slices.Contains(state.RestartRequired, "sync.relay.managed_derp") || slices.Contains(state.RestartRequired, "sync.derp_map_url") {
+			return &api.Error{Status: 409, Reason: "restart_required", Message: "restart the service before changing the DERP endpoint"}
+		}
+		if err := n.peer.RequestEndpointTransition(ctx, rollback); err != nil {
+			return &api.Error{Status: 409, Reason: "derp_transition_unavailable", Message: "the DERP endpoint transition is unavailable"}
+		}
+		return nil
+	})
+	if err != nil {
+		return config.State{}, err
+	}
+	return n.decorateConfigState(n.cfg.State()), nil
+}
+
+func (n *Node) ExportDERPRecovery(ctx context.Context, peerID, fingerprint string) (ticket api.DERPRecoveryTicket, err error) {
+	err = n.cfg.WithCurrentState(func(state config.State) error {
+		if slices.Contains(state.RestartRequired, "sync.relay.managed_derp") || slices.Contains(state.RestartRequired, "sync.derp_map_url") {
+			return &api.Error{Status: 409, Reason: "restart_required", Message: "restart the service before creating a DERP recovery ticket"}
+		}
+		out, issueErr := n.e.ExportEndpointRecovery(ctx, peerID, fingerprint)
+		if issueErr != nil {
+			return apiErr(issueErr, false)
+		}
+		ticket = api.DERPRecoveryTicket{Ticket: out.Ticket, ExpiresAtMs: out.ExpiresAtMs}
+		return nil
+	})
+	return ticket, err
+}
+
+func (n *Node) JoinDERPRecovery(ctx context.Context, ticket, fingerprint string) error {
+	return apiErr0(n.e.JoinEndpointRecovery(ctx, ticket, fingerprint))
 }
 
 // AfterConfigReplace reconciles official relay enablement on disk once

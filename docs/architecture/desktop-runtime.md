@@ -323,6 +323,10 @@ written into `config.toml`; visual disabled/busy states across both `liveState` 
 `cloudAccountState` follow the `120ms` `showBusy()` threshold while write handlers
 guard concurrency via `busy`.
 
+The self-hosted HTTPS relay settings include an independent managed DERP switch. Desktop saves the switch through the existing configuration API and shows the service's effective mode, restart requirement, enrollment errors, and endpoint transition state. The explicit switch and rollback controls return the updated service state. Only the DERP controls show pending work for these operations. A manual DERP map takes precedence.
+
+For a trusted device with an authorized Tailcat binding, the device detail can issue or accept a recovery ticket. Both operators confirm the complete existing fingerprint. Desktop keeps the ticket out of normal pairing and uses concealed clipboard export for deliberate copying. See the [endpoint recovery protocol](../contracts/identity-protocol.md#47-recovery-for-an-unreachable-endpoint).
+
 The Cloud and Sync pages show official monthly relay usage for a signed-in
 account. The service projects its effective relay mode through the
 [local configuration API](../contracts/local-service-contract.md#hybrid-relay-host-status-projection).

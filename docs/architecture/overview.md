@@ -259,6 +259,19 @@ dialog when a newer version is available. The dialog shows the installed and
 available versions, release notes when present, and the R2 and GitHub download
 options. About shows the available version and active download progress.
 
+The iOS and Android network settings persist the self-hosted managed DERP
+switch with the Relay origin and its existing write-only key. Each native host
+builds the transport from the saved settings when it starts the Engine. The
+settings page can restart the Engine and request the same staged endpoint
+transition as the headless service. The binding projects effective mode and
+transition state without exposing credentials or addresses.
+
+The iOS and Android device details expose recovery for an existing authorized
+Tailcat peer. Each operator confirms the complete existing fingerprint. The
+app masks the receiving input and clears the displayed ticket when the panel
+closes or the app leaves the foreground. See the [endpoint recovery
+protocol](../contracts/identity-protocol.md#47-recovery-for-an-unreachable-endpoint).
+
 Native builds (`modules/unic-engine`) embed the root Go Engine via
 `bindings/mobile`. iOS links `UnicCore.xcframework` in its native host.
 Android loads `libgojni.so` from `unic-engine.aar` in the private `:sync`

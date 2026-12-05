@@ -62,17 +62,18 @@ type handshake struct {
 // session is a connection the Engine allowed. Step 3 validates connection
 // events against it.
 type session struct {
-	conn      string
-	peerID    string
-	bindingID string
-	token     string
-	outgoing  bool
-	trustRev  uint64
-	gen       uint64
-	seq       uint64 // highest event sequence seen
-	state     string // state reported at seq
-	connected bool
-	ended     time.Time // set once disconnected, replaced or revoked
+	conn       string
+	peerID     string
+	bindingID  string
+	token      string
+	outgoing   bool
+	trustRev   uint64
+	gen        uint64
+	seq        uint64 // highest event sequence seen
+	state      string // state reported at seq
+	connected  bool
+	ended      time.Time // set once disconnected, replaced or revoked
+	transcript [32]byte
 
 	localRuntimeGeneration uint64
 	peerRuntimeGeneration  uint64
@@ -348,12 +349,14 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 	prev, perr := e.st.Device(id)
 	wasRevoked := perr == nil && prev.Trust == store.TrustRevoked
 	v := peerbackend.Verified{PublicKey: h.peer.PK, Name: r.Hello.Name, Addr: r.Hello.Address, Context: []byte{}, Ticket: ticket}
-	d, bd, rerr := e.recordPeer(string(b.id), v)
+	d, bd, rerr := e.recordPeer(string(b.id), v, h.attempt != nil && h.dir == "outgoing")
 	switch {
 	case errors.Is(rerr, errTooManyPending):
 		return rpc.PeerDecision{PeerID: id, Decision: "reject"}, nil
 	case errors.Is(rerr, store.ErrIdentityConflict):
 		return rpc.PeerDecision{}, rpcErr("identity_mismatch")
+	case errors.Is(rerr, errEndpointApprovalRequired):
+		return rpc.PeerDecision{}, rpcErr(rpc.CodeConflict)
 	case rerr != nil:
 		return rpc.PeerDecision{}, rpcErr(rpc.CodeInternal)
 	}
@@ -382,7 +385,7 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 	}
 	b.sess[h.conn] = &session{
 		conn: h.conn, peerID: id, bindingID: bd.ID, token: tok, outgoing: h.dir == "outgoing",
-		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
+		trustRev: rev, gen: gen, transcript: h.t, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
 	}
 	if generation != nil {
 		*generation = peerGeneration

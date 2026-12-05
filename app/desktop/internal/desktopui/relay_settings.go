@@ -347,6 +347,7 @@ func (d *viewState) relaySettingsGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 				})
 			})
 		}
+		d.managedDERPSettings(c, k, cfg)
 
 		if showsOfficialRelayQuota(*cfg) {
 			if d.cloud.signedIn {

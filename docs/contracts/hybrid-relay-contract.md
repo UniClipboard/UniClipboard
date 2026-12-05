@@ -211,6 +211,19 @@ sig          = Ed25519.Sign(sk_sender, "unic/relay-envelope-sig/v1\0" || envelop
        - Internal projection and settlement endpoints reject untrusted callers; logs, metrics, traces, and errors MUST never record secrets, raw keys, `key_hash`, presigned URLs, or clipboard payloads.
    - **Mobile target-bound persistence, startup recovery, and verification boundary**: `bindings/mobile` keeps settings in `mobile-settings.json` (clearing plaintext `access_key` and projecting only redacted `has_access_key`) while storing manual self-hosted keys separately in owner-only `mobile-relay-secret` (`0600`) as target-bound JSON `{"target": "<canonical-url>", "access_key": "..."}`. Each file is replaced independently via temp-file write/sync/rename (`saveRelaySecretAtomic` and `saveSettingsAtomic`); if saving fails, `UpdateSettings` attempts best-effort restoration of the prior secret file and in-memory Engine settings state (ignoring restore errors if recovery writes fail) rather than providing cross-file atomic rollback. On startup, `loadRelaySecretForTarget` admits a persisted key only when its recorded canonical target matches the loaded `sync.relay.url` (or explicit empty target); unattributed legacy records, target mismatches (including preset interrupted dual-write states), or malformed/empty files are rejected and attempted to be removed (healing `has_access_key` to `false` when not proven) before Engine starts. Isolated Go probes and emulator/simulator cold-start flows exercised pre-seeded disk recovery states and runtime URL/key isolation, whereas live mid-write `SIGKILL` process termination, arbitrary filesystem error exhaustive recovery, browser-to-native PKCE callback return, signed App Group / iOS Keyboard Extension handoff, Android background credential renewal, and physical-device two-peer sync remain `NOT_RUN`.
 
+### 3.2b Self-hosted DERP discovery and enrollment
+
+The self-hosted enrollment service exposes these endpoints on the configured HTTPS origin. Hyper and upstream `derper` run independently. The private `derper` callback checks an authenticated DERP node key at connection setup.
+
+| Endpoint | Contract |
+| --- | --- |
+| `GET /v1/relay/discovery` | Returns `version: 1` and the optional `managed_derp` object with `region_id`, `map_path`, and `enrollment_path`. |
+| `GET /v1/p2p/derpmap.json` | Returns a standard DERP map with one stable region in the range 900–999. The map contains no credentials. |
+| `POST /v1/p2p/nodes` | Enrolls `{"node_key":"nodekey:…","role":"listener"}` or a `dialer` key. Returns `200` with an opaque `registration_id` and a UTC RFC 3339 `expires_at`. A signed retry with a fresh nonce preserves the ID for the same active owner, node key, and role. |
+| `DELETE /v1/p2p/nodes/{registration_id}` | Returns `204` when the authenticated owner revokes a registration. Other owners receive `404`. |
+
+Enrollment and revocation require the instance access key and the Owner Auth signature over the exact origin, method, path, and body. The registry persists hashed nonces across restart and caps registrations and request rates per instance and device. A conflicting owner or role receives `409`. A full registry or rate limit returns `429`. A storage failure returns `503` and denies new DERP connections. Revocation, expiry, credential rotation, and allowlist removal take effect on new connections. Existing connections close independently. Enrollment does not authorize clipboard synchronization.
+
 ### 3.3 HTTP API（普通路径 Direct-to-S3 控制面 + 在线短文本内联快路径）
 
 所有控制面端点均基于配置的 `<base_url>`（官方全球统一入口 `https://relay.uniclipboard.app`，保证全球设备、出差或切换代理时 `relay_origin` 与 `mailbox_id` 一致）。在普通传输路径下，密文分块字节流**不经过中转服务**，由客户端凭短时效 AWS SigV4 预签名 URL 直连对象存储（官方实例按传输来源区域自动路由：**中国大陆直传腾讯云 COS，海外直传 Cloudflare R2**，每笔传输持久化其 `storage_profile` 以确保跨区接收与 ACK/TTL 清理命中同一存储桶；自部署支持任意 S3/COS/R2/OSS/MinIO）。对于满足在线短文本条件的单块载荷，改走 [Online Short-Text E2EE Inline Fast Path](#online-short-text-e2ee-inline-fast-path-single-chunk-text)：
@@ -239,6 +252,8 @@ The client accepts at most 8 KiB of grant JSON and retains one grant in memory f
 #### Legacy SSE compatibility
 
 Clients released before the WebSocket migration may subscribe using Server-Sent Events (SSE). A WebSocket-only Relay rejects those subscriptions with HTTP `426 Upgrade Required`. The older client then receives neither live mailbox events nor the catch-up query triggered by a successful subscription, but its startup mailbox listing is a separate HTTP request. The current WebSocket client does not fall back to SSE. This transport requirement does not apply to P2P delivery.
+
+The self-hosted Go Hyper server accepts both transports on the same owner-authenticated `GET /events` path. It preserves SSE event framing and uses the same bounded mailbox history for WebSocket events. A WebSocket client can send text `ping` and receive text `pong`. Both transports support `Last-Event-ID` replay. The Go server delivers chunks through presigned S3 URLs and omits the inline and per-subscription capability headers.
 
 #### Online Short-Text E2EE Inline Fast Path (Single-Chunk `text/*`)
 

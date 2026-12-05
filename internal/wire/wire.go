@@ -31,11 +31,12 @@ const (
 	MaxRelayChunkBytes   = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
 	MaxDeviceInfoControl = 128
 
-	CapClipAck       = "clip_ack"
-	CapRelayProfile  = "relay_profile"
-	CapRelayHandoff  = "relay_handoff"
-	CapRelayChunkAck = "relay_chunk_ack"
-	CapDeviceInfo    = "device_info"
+	CapClipAck        = "clip_ack"
+	CapRelayProfile   = "relay_profile"
+	CapRelayHandoff   = "relay_handoff"
+	CapRelayChunkAck  = "relay_chunk_ack"
+	CapDeviceInfo     = "device_info"
+	CapEndpointUpdate = "endpoint_update_v1"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
@@ -103,6 +104,53 @@ type DeviceInfo struct {
 	T    string `json:"t"` // "device_info"
 	Kind string `json:"kind"`
 	OS   string `json:"os"`
+}
+
+// EndpointUpdate is a signed transition message on an authenticated peer session.
+// Its address must never appear in logs, events or status reports.
+type EndpointUpdate struct {
+	T          string `json:"t"`
+	Phase      string `json:"phase"`
+	Generation int64  `json:"generation"`
+	Address    string `json:"address"`
+	Signature  []byte `json:"signature,omitempty"`
+}
+
+// EndpointProbe mutually authenticates an isolated reverse dial. It carries a
+// hash of the exact candidate address and has no routing or authorization effects.
+type EndpointProbe struct {
+	T           string `json:"t"`
+	Phase       string `json:"phase"`
+	PeerID      string `json:"peer_id"`
+	Generation  int64  `json:"generation"`
+	AddressHash []byte `json:"address_hash"`
+	Nonce       []byte `json:"nonce"`
+	Signature   []byte `json:"signature,omitempty"`
+}
+
+// EndpointRecoveryTicket authorizes a named, existing peer to recover a
+// candidate endpoint. Its address and token must be kept private.
+type EndpointRecoveryTicket struct {
+	Address     string `json:"address"`
+	Generation  int64  `json:"generation"`
+	IssuerID    string `json:"issuer_id"`
+	RecipientID string `json:"recipient_id"`
+	ExpiresMS   int64  `json:"expires_ms"`
+	Token       []byte `json:"token"`
+	Signature   []byte `json:"signature,omitempty"`
+}
+
+// EndpointRecoveryProof is exchanged on the isolated candidate listener.
+type EndpointRecoveryProof struct {
+	T           string `json:"t"`
+	Phase       string `json:"phase"`
+	IssuerID    string `json:"issuer_id"`
+	RecipientID string `json:"recipient_id"`
+	Generation  int64  `json:"generation"`
+	AddressHash []byte `json:"address_hash"`
+	Nonce       []byte `json:"nonce"`
+	Token       []byte `json:"token"`
+	Signature   []byte `json:"signature,omitempty"`
 }
 
 // RelayProfile advertises this device's E2EE HTTP relay mailbox and a

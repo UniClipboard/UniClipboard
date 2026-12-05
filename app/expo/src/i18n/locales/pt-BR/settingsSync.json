@@ -666,5 +666,25 @@
       "failed": "Falha no pareamento",
       "completed": "Verificação do pareamento concluída"
     }
+  },
+  "recovery": {
+    "title": "Recuperar conexão DERP",
+    "instructions": "Troque um bilhete de recuperação de uso único com este dispositivo se o endereço de conexão anterior estiver inacessível.",
+    "issue": "Gerar bilhete de recuperação",
+    "join": "Usar bilhete de recuperação",
+    "compare": "Compare todos os oito grupos da impressão digital com os do outro dispositivo.",
+    "ticket": "Bilhete de recuperação",
+    "paste": "Cole o bilhete de recuperação completo",
+    "confirmIssue": "Confirmar e gerar bilhete",
+    "confirmJoin": "Confirmar e recuperar conexão",
+    "share": "Compartilhe o bilhete somente com o dispositivo verificado. Ele expira às {{time}}.",
+    "copy": "Copiar bilhete de recuperação",
+    "expired": "O bilhete de recuperação expirou. Gere um novo no dispositivo que o emitiu.",
+    "identityChanged": "Verifique novamente a impressão digital e o status de confiança do dispositivo selecionado.",
+    "invalid": "Cole o bilhete de recuperação completo.",
+    "issueFailed": "Não foi possível gerar um bilhete. Verifique as configurações do DERP gerenciado neste dispositivo.",
+    "joinFailed": "Não foi possível recuperar a conexão. Verifique se o outro dispositivo está online e se ambos usam o mesmo relay DERP gerenciado.",
+    "copyFailed": "Não foi possível copiar o bilhete de recuperação.",
+    "updated": "O endereço de conexão deste dispositivo foi atualizado."
   }
 }

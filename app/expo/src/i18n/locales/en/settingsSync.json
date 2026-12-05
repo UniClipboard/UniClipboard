@@ -666,5 +666,25 @@
       "failed": "Pairing failed",
       "completed": "Pairing handshake completed"
     }
+  },
+  "recovery": {
+    "title": "Recover DERP connection",
+    "instructions": "Exchange a one-time recovery ticket with this device if its previous connection address is unreachable.",
+    "issue": "Generate recovery ticket",
+    "join": "Use recovery ticket",
+    "compare": "Compare all eight fingerprint groups with the other device.",
+    "ticket": "Recovery ticket",
+    "paste": "Paste the full recovery ticket",
+    "confirmIssue": "Confirm fingerprint and generate",
+    "confirmJoin": "Confirm fingerprint and recover",
+    "share": "Share this ticket only with the verified device. It expires at {{time}}.",
+    "copy": "Copy recovery ticket",
+    "expired": "The recovery ticket has expired. Generate a new ticket on the device that issued it.",
+    "identityChanged": "Check the selected device’s fingerprint and trust again.",
+    "invalid": "Paste a complete recovery ticket.",
+    "issueFailed": "Could not generate a ticket. Check this device’s managed DERP settings.",
+    "joinFailed": "Could not recover the connection. Check that the other device is online and both devices use the same managed DERP relay.",
+    "copyFailed": "Could not copy the recovery ticket.",
+    "updated": "This device’s connection address has been updated."
   }
 }

@@ -22,6 +22,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { useShallow } from 'zustand/react/shallow';
 
+import { unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
@@ -34,6 +35,7 @@ import type { RootStackParamList } from '@/navigation/AppNavigator.types';
 import { pushSettingsSub } from '@/navigation/settingsSubNavigation';
 import { useCloudStore } from '@/stores/cloudStore';
 import { SettingsSectionItem } from '../SettingsSectionItem';
+import { managedDERPView, setManagedDERP } from '../managedDERP';
 import type { AndroidSettingFieldEdit } from './SettingsFieldDialog';
 import { SettingsHeroCard } from './SettingsHeroCard';
 import { SettingsLeadingIcon } from './SettingsLeadingIcon';
@@ -129,6 +131,7 @@ export const NetworkSection = memo(function NetworkSection({
   const connectedText = t('settings:live.connected', { connected, total: bindings.length });
   const relayReadyText = t('settings:live.relayReadyCount', { ready: relayReady, total: bindings.length });
   const relay = settings?.sync.relay ?? { enabled: false };
+  const derp = managedDERPView(state.snapshot);
   const isOfficialRelay = !relay.url?.trim();
   const relayMaxMB = relay.max_bytes && relay.max_bytes > 0
     ? Math.max(1, Math.round(relay.max_bytes / (1024 * 1024)))
@@ -327,6 +330,39 @@ export const NetworkSection = memo(function NetworkSection({
                   )
                 }
               />
+            ) : null}
+            {derp.visible ? (
+              <>
+                <SettingsSwitchRow
+                  key="relay-managed-derp"
+                  testID="relay-managed-derp"
+                  title={t('settings:live.managedDERP')}
+                  description={t(`settings:live.derpStatus.${derp.status}`)}
+                  value={derp.enabled}
+                  onValueChange={(enabled) => {
+                    if (enabled && !derp.canEnable) {
+                      Alert.alert(t('settings:live.derpNeedsKey'));
+                      return;
+                    }
+                    run(state.updateSettings((old) => setManagedDERP(old, enabled)));
+                  }}
+                />
+                {derp.restart ? (
+                  <SettingsListRow
+                    key="relay-managed-derp-restart"
+                    title={t('settings:live.derpRestart')}
+                    onPress={() => run(useEngineStore.getState().restartForDERP())}
+                  />
+                ) : null}
+                {derp.canSwitch || derp.canRollback || derp.canCancel ? (
+                  <SettingsListRow
+                    key="relay-managed-derp-transition"
+                    title={t(derp.canCancel ? 'common:action.cancel' : derp.canRollback ? 'settings:live.derpRollback' : 'settings:live.derpSwitch')}
+                    onPress={() => run(unicEngineNative.requestDERPTransition(derp.canRollback || derp.canCancel)
+                      .then(() => useEngineStore.getState().refreshSnapshot()))}
+                  />
+                ) : null}
+              </>
             ) : null}
             <SettingsSelectRow
               key="relay-max-bytes"

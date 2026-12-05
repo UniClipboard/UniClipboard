@@ -408,3 +408,18 @@ func (i *Identity) SignRelayEnvelope(bodyAndWrappedCEK []byte) []byte {
 func (i *Identity) SignRelayAuth(authPayload []byte) []byte {
 	return ed25519.Sign(i.priv, cat([]byte("unic/relay-auth/v1\x00"), authPayload))
 }
+
+const endpointDomain = "unic/peer-endpoint/v1\x00"
+
+// SignEndpoint signs authorized endpoint control or probe payloads.
+func (i *Identity) SignEndpoint(payload []byte) []byte {
+	return ed25519.Sign(i.priv, cat([]byte(endpointDomain), payload))
+}
+
+// VerifyEndpoint checks a control or probe signature against a trusted key.
+func VerifyEndpoint(pk, payload, signature []byte) error {
+	if len(pk) != ed25519.PublicKeySize || !ed25519.Verify(pk, cat([]byte(endpointDomain), payload), signature) {
+		return ErrBadProof
+	}
+	return nil
+}

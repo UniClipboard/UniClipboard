@@ -372,6 +372,9 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			if !utf8.Valid(buf) {
 				return ContentHandle{}, newErr(CodeInvalidArgument, "text is not valid UTF-8")
 			}
+			if containsDERPRecoveryTicket(buf) {
+				return ContentHandle{}, newErr(CodePermissionDenied, "an endpoint recovery ticket is private")
+			}
 		case MimePNG:
 			if _, err := png.DecodeConfig(bytes.NewReader(buf)); err != nil {
 				return ContentHandle{}, newErr(CodeInvalidArgument, "the image is not a valid PNG")

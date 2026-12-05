@@ -368,6 +368,9 @@ func (e *Engine) JoinByTicket(ctx context.Context, req JoinTicketRequest) (Opera
 	if req.RequestID == "" {
 		return "", newErr(CodeInvalidArgument, "RequestID is required")
 	}
+	if strings.HasPrefix(strings.TrimSpace(req.Ticket), endpointRecoveryPrefix) {
+		return "", newErr(CodeUnsupported, "use the endpoint recovery action for this ticket")
+	}
 	t, ok := rendezvous.ParseText(req.Ticket)
 	if !ok {
 		return "", newErr(CodeInvalidArgument, "that is not a valid pairing ticket")

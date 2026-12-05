@@ -134,6 +134,9 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   finishCloudLogin(reqJSON: string): Promise<string>;
   ensureCloudRelay(): Promise<string>;
   refreshRelay(): Promise<void>;
+  requestDERPTransition(rollback: boolean): Promise<void>;
+  exportDERPRecovery(peerID: string, fingerprint: string): Promise<string>;
+  joinDERPRecovery(ticket: string, fingerprint: string): Promise<void>;
   logoutCloud(): Promise<string>;
   deleteCloudAccount(): Promise<string>;
   getFileCacheState(): Promise<string>;
@@ -573,6 +576,12 @@ export const unicEngineNative = {
   }) => callJSON<CloudStatusSnapshot>(() => requireMod().finishCloudLogin(JSON.stringify(req))),
   ensureCloudRelay: () => callJSON<CloudStatusSnapshot>(() => requireMod().ensureCloudRelay()),
   refreshRelay: () => callVoid(() => requireMod().refreshRelay()),
+  requestDERPTransition: (rollback: boolean) =>
+    callVoid(() => requireMod().requestDERPTransition(rollback)),
+  exportDERPRecovery: (peerID: string, fingerprint: string) =>
+    callJSON<SensitiveTicket>(() => requireMod().exportDERPRecovery(peerID, fingerprint)),
+  joinDERPRecovery: (ticket: string, fingerprint: string) =>
+    callVoid(() => requireMod().joinDERPRecovery(ticket, fingerprint)),
   logoutCloud: () => callJSON<CloudStatusSnapshot>(() => requireMod().logoutCloud()),
   deleteCloudAccount: () => callJSON<CloudStatusSnapshot>(() => requireMod().deleteCloudAccount()),
 

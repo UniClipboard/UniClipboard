@@ -42,6 +42,10 @@ paths:
   - app/expo/src/screens/ios/devices/IosFingerprintSection.tsx
   - internal/session/engine.go
   - internal/session/probe.go
+  - internal/session/endpoint.go
+  - internal/session/endpoint_probe.go
+  - internal/tcnet/endpoint.go
+  - engine/peerendpoint.go
   - internal/wire/wire.go
   - internal/plugins/tailcat
   - plugin/rpc/identity.go
@@ -155,6 +159,10 @@ The cat can help spot differences when both clients use the same presentation. C
 Engine allocates a durable runtime generation before starting built-in peer sessions. A new Engine instance or an Engine resume advances it. An interface change within an active runtime preserves it.
 
 The built-in backend uses a [verified newer generation](../contracts/identity-protocol.md#authenticated-runtime-generation) to replace the same device's older session without waiting for a probe. Engine still checks the binding and discards the old session grant. Peers with equal or unavailable generations retain the [probe fallback](pipeline.md#current-behavior).
+
+For an explicit DERP endpoint transition, Tailcat keeps the original listener while preparing an isolated candidate. The upgraded peer proves the candidate through an authenticated reverse dial. Engine commits the verified endpoint and its independent generation to the existing binding. The previous listener stays available to peers that still use it. A restart restores committed endpoints, and rollback uses a higher generation. See the [peer endpoint update contract](../contracts/identity-protocol.md#46-authenticated-peer-endpoint-update).
+
+If the original route is unreachable, the Desktop and Mobile device details expose recovery for the existing authorized Tailcat peer. Both operators confirm its existing full fingerprint. Engine verifies the signed recovery exchange over the candidate probe and preserves the authorized binding, permissions, and history. See the [endpoint recovery protocol](../contracts/identity-protocol.md#47-recovery-for-an-unreachable-endpoint).
 
 ## External backend host workflow
 

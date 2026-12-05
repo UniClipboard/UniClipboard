@@ -382,6 +382,7 @@ export interface DirectorySyncSettings {
 
 export interface RelaySyncSettings {
   enabled: boolean;
+  managed_derp?: boolean;
   url?: string;
   has_access_key?: boolean;
   max_bytes?: number;
@@ -488,6 +489,13 @@ export interface EngineStateSnapshot {
   received: ReceivedContent[];
   history_revision: string;
   active_apply?: ActiveApply;
+  derp?: {
+    effective_mode: 'public' | 'manual' | 'managed' | 'unavailable';
+    enrollment_state: 'disabled' | 'pending' | 'unsupported' | 'registered' | 'failed';
+    migration_state: 'none' | 'required' | 'prepared' | 'committed' | 'rolled_back';
+    error_code?: string;
+  };
+  derp_restart_required?: boolean;
 }
 
 export interface ClipboardChangedEvent {

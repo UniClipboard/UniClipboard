@@ -946,8 +946,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 			ToolbarLabel: d.tr("设备管理"),
 			DetailOpen:   &d.deviceDetailOpen,
 			BackLabel:    d.tr("设备"),
-			SidebarWidth: devicesSidebarWidth,
-			Sidebar:      func() { d.devicesSidebar(c.Key("devices-side"), k, true) },
+			Sidebar:      func() { d.devicesSidebar(c.Key("devices-side"), k, true, true) },
 			Toolbar: func() {
 				refreshLabel := d.tr("刷新状态")
 				refreshBusy := d.refreshingDevices && d.refreshingDeviceID == ""
@@ -989,7 +988,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 		body: func() {
 			if singlePane && !d.deviceDetailOpen {
 				d.renaming = false
-				d.devicesSidebar(c.Key("devices-roster"), k, d.sidebarHidden)
+				d.devicesSidebar(c.Key("devices-roster"), k, d.sidebarHidden, false)
 				return
 			}
 			width := logicalW - 36
@@ -997,7 +996,7 @@ func (d *viewState) devicesWorkspace(c *ui.Context, k desktopkit.Kit, leading, t
 				width -= desktopkit.ActivityRailWidth
 			}
 			if !d.sidebarHidden && !d.compact {
-				width -= devicesSidebarWidth
+				width -= desktopkit.ActivitySidebarWidth
 			}
 			k.Scroll(c.Key("device-detail-scroll:"+d.deviceList.Value)).Grow(1).MinHeight(0).MinWidth(0).
 				Padding(20, 24, 32, 24).AlignItems(ui.Center).Background(deviceCanvasBg(k)).

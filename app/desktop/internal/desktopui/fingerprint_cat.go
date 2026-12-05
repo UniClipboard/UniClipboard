@@ -646,10 +646,17 @@ func deviceCatAvatar(c *ui.Context, k desktopkit.Kit, f identity.CatFeatures, ac
 	tileRadius := float32(11)
 	badgeSize := float32(19)
 	iconSize := float32(11)
-	if size >= 48 {
+	badgeOffset := float32(-4)
+	switch {
+	case size >= 48:
 		tileRadius = 13
 		badgeSize = 22
 		iconSize = 12
+	case size <= 30:
+		tileRadius = 8
+		badgeSize = 15
+		iconSize = 9
+		badgeOffset = -3
 	}
 	tileBg, tileBorder := deviceCatTileSurface(k)
 	borderWidth := float32(1)
@@ -674,7 +681,7 @@ func deviceCatAvatar(c *ui.Context, k desktopkit.Kit, f identity.CatFeatures, ac
 			badgeIcon, badgeBg, badgeFg, badgeBorder, dashed := deviceCategoryBadgeStyle(k, kind)
 			const ringPad = float32(2)
 			ringSize := badgeSize + ringPad*2
-			ui.Box(c.Key("badge-ring")).Absolute().Right(-4-ringPad).Bottom(-4-ringPad).
+			ui.Box(c.Key("badge-ring")).Absolute().Right(badgeOffset-ringPad).Bottom(badgeOffset-ringPad).
 				Size(ringSize, ringSize).Radius(ringSize / 2).Padding(ringPad).
 				Background(ringColor).PassThrough().AccessHidden(true).Children(func() {
 				badge := ui.Row(c.Key("badge")).Fill().Radius(badgeSize / 2).

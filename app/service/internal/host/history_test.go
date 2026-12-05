@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -22,7 +23,7 @@ func historyIDs(t *testing.T, h *host) []api.HistoryItem {
 
 func TestCopiesLandInHistoryAndCanBeUsedAgain(t *testing.T) {
 	h := newHost(t, false)
-	settle(h)
+	waitForClipboardBaseline(t, h)
 	h.board.user(text("first"))
 	eventually(t, "first recorded", func() bool { return len(historyIDs(t, h)) == 1 })
 	h.board.user(text("second"))
@@ -81,7 +82,7 @@ func apiStatus(err error) int {
 
 func TestCopiedFileIsRememberedByPathNotCopied(t *testing.T) {
 	h := newHost(t, false)
-	settle(h)
+	waitForClipboardBaseline(t, h)
 	src := filepath.Join(t.TempDir(), "report.txt")
 	_ = os.WriteFile(src, []byte("hello file"), 0o644)
 	h.board.user(clip.Snapshot{Files: []clip.File{{Name: "report.txt", Path: src, Size: 10}}})
@@ -111,9 +112,12 @@ func TestCopiedFileIsRememberedByPathNotCopied(t *testing.T) {
 	}
 }
 
-// settle lets the host take what is on the clipboard now as its baseline; that
-// first look is not a copy and is not recorded.
-func settle(h *host) {
-	h.board.user(text("startup"))
-	time.Sleep(150 * time.Millisecond)
+// Let the local adapter establish its baseline before a test changes the board.
+func waitForClipboardBaseline(t *testing.T, h *host) {
+	t.Helper()
+	clipboard, ok := h.n.clip.(*clipboardintegration.Clipboard)
+	if !ok {
+		t.Fatal("expected a local clipboard adapter")
+	}
+	eventually(t, "clipboard observation baseline", clipboard.Ready)
 }

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"net/http"
 	"net/url"
@@ -72,6 +73,15 @@ func allowedURL(value string) bool {
 	return e == nil && u.User == nil && (u.Scheme == "https" || u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1"))
 }
 
+var errUnsafeUpdateRedirect = errors.New("unsafe update redirect")
+
+func checkUpdateRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) > 5 || !allowedURL(req.URL.String()) {
+		return errUnsafeUpdateRedirect
+	}
+	return nil
+}
+
 func get(ctx context.Context, address string) (io.ReadCloser, error) {
 	if !allowedURL(address) {
 		return nil, errors.New("update URL must use HTTPS")
@@ -81,12 +91,7 @@ func get(ctx context.Context, address string) (io.ReadCloser, error) {
 		return nil, e
 	}
 	req.Header.Set("User-Agent", "UniClipboard/"+releaseinfo.Version)
-	c := http.Client{Timeout: 2 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if len(via) > 5 || !allowedURL(req.URL.String()) {
-			return errors.New("unsafe update redirect")
-		}
-		return nil
-	}}
+	c := http.Client{Timeout: 2 * time.Minute, CheckRedirect: checkUpdateRedirect}
 	r, e := c.Do(req)
 	if e != nil {
 		return nil, e
@@ -194,12 +199,10 @@ func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error
 	if address != a.DownloadURL || a.Size <= 0 {
 		return nil, errors.New("update archive was not selected")
 	}
-	body, e := get(ctx, address)
-	if e != nil {
-		return nil, e
-	}
-	defer func() { _ = body.Close() }()
-	file, e := copyVerified(body, a, s.Key)
+	origin := originFallback(address, s.Base, version, build)
+	file, e := stageVerified(a, s.Key, func(stage *archiveStage) error {
+		return downloadArchive(ctx, stage, address, origin)
+	})
 	if e != nil {
 		return nil, e
 	}
@@ -253,8 +256,55 @@ func (s *Source) Open(ctx context.Context, address string) (io.ReadCloser, error
 	return file, nil
 }
 
+var errArchiveVerification = errors.New("update archive verification failed")
+
 // copyVerified stages the stream and verifies its size, digest and signature.
 func copyVerified(body io.Reader, a Artifact, publicKey string) (*temporaryFile, error) {
+	return stageVerified(a, publicKey, func(stage *archiveStage) error {
+		if _, err := io.Copy(stage, io.LimitReader(body, a.Size+1)); err != nil {
+			return errArchiveVerification
+		}
+		return nil
+	})
+}
+
+type archiveStage struct {
+	file   *temporaryFile
+	digest hash.Hash
+	size   int64
+	limit  int64
+}
+
+func (s *archiveStage) Write(data []byte) (int, error) {
+	if int64(len(data)) > s.limit-s.size {
+		return 0, errArchiveVerification
+	}
+	n, err := s.file.Write(data)
+	_, _ = s.digest.Write(data[:n])
+	s.size += int64(n)
+	if err != nil {
+		return n, errors.New("could not stage update archive")
+	}
+	return n, nil
+}
+
+func (s *archiveStage) reset() error {
+	if s.size == 0 {
+		return nil
+	}
+	if err := s.file.Truncate(0); err != nil {
+		return errors.New("could not reset staged update archive")
+	}
+	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
+		return errors.New("could not reset staged update archive")
+	}
+	s.digest.Reset()
+	s.size = 0
+	return nil
+}
+
+// stageVerified keeps unverified bytes private until the entire archive is verified.
+func stageVerified(a Artifact, publicKey string, fill func(*archiveStage) error) (*temporaryFile, error) {
 	if a.Size <= 0 || a.Size > maxArchive {
 		return nil, errors.New("invalid update archive size")
 	}
@@ -276,15 +326,23 @@ func copyVerified(body io.Reader, a Artifact, publicKey string) (*temporaryFile,
 		return nil, err
 	}
 	staged := &temporaryFile{File: file, dir: dir}
-	hash := sha256.New()
-	n, err := io.Copy(io.MultiWriter(file, hash), io.LimitReader(body, a.Size+1))
-	if err != nil || n != a.Size || hex.EncodeToString(hash.Sum(nil)) != a.SHA256 || !ed25519.Verify(key, hash.Sum(nil), signature) {
-		_ = staged.Close()
-		return nil, errors.New("update archive verification failed")
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		_ = staged.Close()
+	verified := false
+	defer func() {
+		if !verified {
+			_ = staged.Close()
+		}
+	}()
+	stage := &archiveStage{file: staged, digest: sha256.New(), limit: a.Size}
+	if err := fill(stage); err != nil {
 		return nil, err
 	}
+	sum := stage.digest.Sum(nil)
+	if stage.size != a.Size || hex.EncodeToString(sum) != a.SHA256 || !ed25519.Verify(key, sum, signature) {
+		return nil, errArchiveVerification
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	verified = true
 	return staged, nil
 }

@@ -81,6 +81,9 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	var signedSelection atomic.Bool
 	var corrupt atomic.Bool
 	var feedChecks atomic.Int32
+	var archiveRequests atomic.Int32
+	var resumedAtExpectedOffset atomic.Bool
+	cut := len(validBytes) / 2
 	firstCheckStarted := make(chan struct{})
 	releaseFirstCheck := make(chan struct{})
 	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -103,9 +106,16 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 		case "/archive":
 			if corrupt.Load() {
 				_, _ = w.Write(corruptBytes)
-			} else {
-				_, _ = w.Write(validBytes)
+				return
 			}
+			if archiveRequests.Add(1) == 1 {
+				w.Header().Set("Content-Length", fmt.Sprint(len(validBytes)))
+				w.Header().Set("Connection", "close")
+				_, _ = w.Write(validBytes[:cut])
+				return
+			}
+			resumedAtExpectedOffset.Store(r.Header.Get("Range") == fmt.Sprintf("bytes=%d-", cut))
+			http.ServeContent(w, r, "update.tar.gz", time.Time{}, bytes.NewReader(validBytes))
 		default:
 			http.NotFound(w, r)
 		}
@@ -207,6 +217,10 @@ func TestMacOSDaemonUpdate(t *testing.T) {
 	download, err := source.Open(ctx, feed.URL+"/archive")
 	need(t, err)
 	defer func() { _ = download.Close() }()
+	if archiveRequests.Load() != 2 || !resumedAtExpectedOffset.Load() {
+		t.Fatalf("daemon made %d archive requests without resuming at offset %d", archiveRequests.Load(), cut)
+	}
+	checks = append(checks, "daemon resumes the interrupted upstream archive before serving it over local IPC")
 	disable := false
 	_, err = client.SetDesktopUpdatePreferences(ctx, api.DesktopUpdatePreferences{AutoCheckUpdate: &disable, SkipVersion: "2.0.0-build.7"})
 	need(t, err)

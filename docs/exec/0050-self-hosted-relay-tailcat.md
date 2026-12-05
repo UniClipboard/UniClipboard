@@ -1,8 +1,8 @@
-# 0049 — Combined Self-Hosted Relay Execution Plan
+# 0050 — Combined Self-Hosted Relay Execution Plan
 
 - Status: Approved, implementation in progress
 - Scope: `UniClipboard/relay` and the UniClipboard Engine, Desktop, iOS, and Android
-- Decision: [0049](../decisions/proposed/0049-self-hosted-relay-tailcat.md)
+- Decision: [0050](../decisions/proposed/0050-self-hosted-relay-tailcat.md)
 
 ## Evidence at the planning baseline
 

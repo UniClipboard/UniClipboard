@@ -91,6 +91,10 @@ enabled = false
 
 - Exporting local logs does not require the service to be running: `unic dev logs export --output ./unic-logs.tar.gz`. See [Diagnostics](../reference/diagnostics).
 
+## External clipboard API
+
+A persistent `unicd` can provide HTTP clipboard operations and SSE change notifications to local programs. The listener defaults to off. See the [External Clipboard API guide](./external-clipboard-api) to enable the listener, read received content and submit new content on a headless host.
+
 ## Known Limitations
 
 - Whether the service continues running after logging out depends on your service manager.

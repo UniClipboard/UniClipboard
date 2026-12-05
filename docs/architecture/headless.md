@@ -69,6 +69,25 @@ Clipboard ability does not filter headless content reception.
 An Action creates a new item and applies it only when explicitly requested.
 History restore continues to respect `sync.on_restore`.
 
+### External clipboard API
+
+Persistent `unicd` generations can serve the [external clipboard API](../contracts/local-service-contract.md#external-clipboard-api)
+on a dedicated loopback TCP listener. The owner-only control socket remains the
+management entry point. Desktop Settings > External API and the profile
+configuration control the same listener. The default is disabled. Disabling
+the API closes its listener and active streams and releases its event and
+request state. A disabled or CLI-temporary generation starts no external API
+listener, event subscription, timer, or staging work.
+
+With a ready adapter, system reads use the current OS clipboard and system
+writes use the adapter's serialized write and read-back path. Headless reads
+can explicitly select transient Received content. Headless writes can commit
+directly to the Engine. File uploads use bounded temporary storage and are
+imported into Engine-owned content before the request releases staging.
+System file writes retain the imported content for the adapter until the
+clipboard changes. Event delivery projects metadata from the existing
+adapter and receive paths into bounded per-listener replay and subscriber queues.
+
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
 A missing adapter is normal. Observe and Apply are `unavailable` until an adapter declares its abilities.
@@ -171,6 +190,7 @@ configuration, credentials, databases or history. See section 12 of the
 - GUI and quick-panel processes never acquire a second background observer adapter or register a global shortcut. Quick Panel uses macOS daemon on-demand opt-in or bounded `/v1/desktop/panel-apply/*` service coordination on Windows and Linux.
 - `unic-desktop --quick-panel` borrows an already running non-temporary same-profile `unicd` after read-only setup/migration admission; it never implicitly starts `unicd`, `tray`, or `gui`, and dismissing or exiting the panel never stops that `unicd`. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts and its background observer without terminating an independent Quick Panel.
 - CLI and desktop access the service through shared local DTOs and clients.
+- External API requests use a dedicated loopback listener with bearer authentication. Control routes, file paths, and clipboard event payload bytes stay outside that interface.
 - The CLI does not launch a GUI or silently replace system clipboard reads with history reads.
 - A CLI command stops only a temporary generation whose last lease it released. It never stops a standalone or desktop-owned service.
 - The launcher never unlinks a socket or kills a process it did not create and verify.
@@ -195,6 +215,8 @@ configuration, credentials, databases or history. See section 12 of the
 | `internal/nativeboard` | Native desktop clipboard access without the desktop UI toolkit |
 | `app/desktop/internal/quickpanel` | Desktop-only target sessions, adapter-write receipts, native paste and global-shortcut ownership |
 | `app/service/internal/server` | Service-owned HTTP routes and socket listener |
+| `app/service/internal/extapi`, `app/service/internal/exttoken` | External clipboard HTTP and SSE routes, request limits, profile bearer token |
+| `app/service/internal/host/external_api.go` | External listener lifecycle, adapter dispatch, Engine imports and commits |
 | `internal/localapi` | Shared protocol DTOs and clients |
 | `internal/localconfig`, `internal/localpaths` | Shared local configuration and state paths |
 | `app/desktop/internal/lifecycle` | Serialized service acquisition, parent pipe and saved login intent |

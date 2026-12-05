@@ -64,6 +64,8 @@ var catalog = []leaf{
 	{Name: "profile", Requirement: reqLocal, Completion: doneNone},
 
 	{Name: "config path", Requirement: reqLocal, Completion: doneNone},
+	{Name: "api token show", Requirement: reqLocal, Completion: doneNone},
+	{Name: "api token rotate", Requirement: reqLocal, Completion: doneNone},
 	{Name: "cloud login", Requirement: reqLocal, Completion: doneNone},
 	{Name: "cloud status", Requirement: reqLocal, Completion: doneNone},
 	{Name: "cloud logout", Requirement: reqLocal, Completion: doneNone},
@@ -139,6 +141,7 @@ var groupUsage = map[string]string{
 	"history": formatUsageLine(historyUsage),
 	"profile": formatUsageLine(profileUsage),
 	"cloud":   formatUsageLine(cloudUsage),
+	"api":     formatUsageLine(externalAPIUsage),
 }
 
 // classify resolves a command line to its declaration before any service is touched.
@@ -175,7 +178,7 @@ func classify(cmd string, args []string) (leaf, []string, error) {
 		return l, words[n:], nil
 	}
 	switch cmd {
-	case "daemon", "service", "history", "channel", "device", "dev":
+	case "daemon", "service", "history", "channel", "device", "dev", "api":
 		if len(args) == 0 {
 			return leaf{}, nil, usageError(groupUsage[cmd])
 		}
@@ -264,6 +267,7 @@ var helpGroups = []helpGroup{
 		Items: []helpItem{
 			{"profile", "List and inspect local profiles"},
 			{"channel", "Pair and manage external clipboard channels"},
+			{"api", "Manage the external clipboard API token"},
 			{"doctor", "Run diagnostics on the active profile and daemon"},
 			{"completion", "Generate shell completion scripts (bash, zsh, fish)"},
 			{"dev", "Diagnostics, logs, and low-level tools"},

@@ -63,6 +63,11 @@ The independent GUI process uses the production `desktopui` renderer with live s
 Fresh profiles show first-install setup and optional v1 migration before normal runtime startup. Completed setup and established v2 profiles open history directly. There is no recurring unlock flow. The marker, source detection and exclusive migration lifecycle are described in the [live desktop composition](overview.md#live-desktop-composition).
 Settings > Storage > Migrate from v1 reopens the migration flow. The GUI requests a serialized tray pause. The tray closes its quick panel and unregisters its shortcut. It retires the tray-owned adapter on platforms that use one. It stops and waits for its owned service, including the in-service adapter on macOS, before permitting offline import. The pause and shared profile initialization receipt form the migration admission barrier before the GUI shows migration. The receipt preserves the selected import and lets either CLI or Desktop resume it. A marker write failure prevents migration. Cancellation or process exit preserves this pending state; reopening Desktop returns to migration with its selected source. Import completion alone does not complete setup. Explicit entry starts the normal runtime again and persists completion after service readiness. An external target owner blocks import before credential access; it is not automatically stopped by migration.
 General, Sync and Storage controls save through the revision-checked local configuration API.
+The External API page sits directly below Sync in the Sync & Data group.
+It uses the same save API for its enable and read/write switches.
+The page displays the configured loopback endpoint and the CLI token
+command when enabled. The listener is disabled by default and is owned by
+`unicd`. See the [external clipboard API contract](../contracts/local-service-contract.md#external-clipboard-api).
 Saved-but-not-applied failures remain visible. Native login status remains a separate launcher-owned receipt.
 See the [live binding execution receipt](../exec/desktop-live-data.md) for supported operations and gaps.
 `unic-desktop --version --json` reports build identity before configuration, service ownership or UI initialization. See the [release architecture](releases.md).

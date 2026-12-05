@@ -286,6 +286,8 @@ func helpForCommand(name string) (string, bool) {
 		return channelUsage, true
 	case "config":
 		return configUsage, true
+	case "api", "api token", "api token show", "api token rotate":
+		return externalAPIUsage, true
 	case "history", "history help":
 		return historyUsage, true
 	case "plugin":

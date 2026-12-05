@@ -105,6 +105,17 @@ Configure encrypted temporary HTTP delivery and optional managed Tailcat DERP. S
 | `managed_derp` | `false` | Discover and enroll with the configured self-hosted HTTPS Relay. Uses the same instance access key and is independent of `enabled`. Restart the service to apply changes |
 | `max_bytes` | `"25MB"` | Maximum payload size per relay transfer; cannot exceed `limits.max_total_bytes` (max 4 GiB) |
 
+## `[external_api]`
+
+| Key | Default | Description |
+|---|---|---|
+| `enabled` | `false` | Enable the external clipboard API for a persistent service |
+| `listen` | `"127.0.0.1:17420"` | Loopback address and port. Use `127.0.0.1`, `localhost`, or `[::1]` |
+| `allow_read` | `true` | Allow clipboard reads and event subscriptions |
+| `allow_write` | `true` | Allow clipboard writes and sync submissions |
+
+Saving the configuration applies these settings to the running service. Temporary CLI services always skip the listener. See the [External Clipboard API guide](../cli/external-clipboard-api).
+
 ## `[history]`
 
 | Key | Default | Description |

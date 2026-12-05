@@ -105,6 +105,17 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `managed_derp` | `false` | 通过已配置的自建 HTTPS Relay 发现和注册 DERP。复用实例访问密钥，与 `enabled` 独立。修改后需重启服务 |
 | `max_bytes` | `"25MB"` | 单次中转载荷上限，不得超过 `limits.max_total_bytes`（最大 4 GiB） |
 
+## `[external_api]`
+
+| 键 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `false` | 为常驻服务启用外部剪贴板接口 |
+| `listen` | `"127.0.0.1:17420"` | 回环地址和端口。使用 `127.0.0.1`、`localhost` 或 `[::1]` |
+| `allow_read` | `true` | 允许读取剪贴板及订阅事件 |
+| `allow_write` | `true` | 允许写入剪贴板及提交同步 |
+
+保存后，正在运行的服务立即应用此配置。CLI 临时服务始终跳过监听。参见[外部剪贴板接口指南](../cli/external-clipboard-api)。
+
 ## `[history]`
 
 | 键 | 默认值 | 说明 |

@@ -150,6 +150,22 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 	case "appearance":
 		changed = d.liveAppearanceContent(c, k, &cfg)
 
+	case "external-api":
+		k.SettingsGroup(c.Key("external-api"), desktopkit.SettingsGroupProps{}, func() {
+			api := &cfg.ExternalAPI
+			toggle("enabled", d.tr("启用外部接口"), d.tr("允许本机程序通过 HTTP 访问剪贴板。请求需要访问令牌。"), &api.Enabled, false, false)
+			if !api.Enabled {
+				return
+			}
+			toggle("read", d.tr("允许读取剪贴板"), d.tr("读取内容和订阅剪贴板变更。"), &api.AllowRead, false, false)
+			toggle("write", d.tr("允许写入剪贴板"), d.tr("写入剪贴板或提交同步。"), &api.AllowWrite, false, false)
+			k.SettingsRow(c.Key("address"), desktopkit.SettingsRowProps{
+				Label:       d.tr("接口地址"),
+				Description: "http://" + api.Listen,
+			}, nil, nil)
+			settingsNoteRow(c.Key("token"), k, fmt.Sprintf(d.tr("在终端运行 %s 查看访问令牌。"), "unic api token show"))
+		})
+
 	case "diagnostics":
 		d.diagnosticsSettings(c, k, &cfg, &changed)
 

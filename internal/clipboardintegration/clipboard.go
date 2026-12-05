@@ -93,8 +93,12 @@ func (c *Clipboard) rebase(ctx context.Context, snap clip.Snapshot, lease engine
 		lease = l
 		defer c.release(lease)
 	}
+	return c.rebaseWith(ctx, snap, lease, c.e.ObserveClipboard)
+}
+
+func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease engine.LeaseID, observe func(context.Context, engine.Observation) (engine.ObservationResult, error)) error {
 	c.epoch, c.seq = "e-"+randID(), 1
-	_, err := c.e.ObserveClipboard(ctx, engine.Observation{Epoch: c.epoch, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: lease})
+	_, err := observe(ctx, engine.Observation{Epoch: c.epoch, Sequence: 1, Mode: engine.ObserveBaseline, LeaseID: lease})
 	if err != nil {
 		return err
 	}
@@ -136,11 +140,7 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 	if err != nil {
 		return // transient: the owner changed mid-read, or the board is locked
 	}
-	var paths []string
-	for _, f := range s.Files {
-		paths = append(paths, f.Path)
-	}
-	_ = c.e.ReconcileClipboardFiles(ctx, paths)
+	c.reconcileFiles(ctx, s)
 	if c.seen != "" && s.ObservationHash() != c.seen && !sameHeldPaths(s, c.heldPaths) {
 		c.release(c.held)
 		c.held = ""
@@ -550,19 +550,7 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s cl
 func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.board.Write(s); err != nil {
-		return err
-	}
-	back, err := c.board.Read()
-	if err != nil {
-		c.epoch = ""
-		return &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard read-back failed"}
-	}
-	if !sameWrittenSnapshot(s, back) {
-		c.tickLocked(ctx)
-		return &engine.Error{Code: engine.CodeConflict, Message: "clipboard changed during copy"}
-	}
-	lease, err := c.importSnap(ctx, back)
+	back, lease, err := c.writeSnapshot(ctx, s, nil)
 	if err != nil {
 		return err
 	}
@@ -570,11 +558,7 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	// Import the new snapshot before releasing the old clipboard lease: both
 	// snapshots may refer to the same managed file. Rebase hides this write
 	// from polling, so polling cannot release the replaced lease for us.
-	paths := make([]string, 0, len(back.Files))
-	for _, f := range back.Files {
-		paths = append(paths, f.Path)
-	}
-	_ = c.e.ReconcileClipboardFiles(ctx, paths)
+	c.reconcileFiles(ctx, back)
 	if back.ObservationHash() != c.seen {
 		c.release(c.held)
 		c.held = ""
@@ -596,6 +580,37 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 		return err
 	}
 	return nil
+}
+
+// writeSnapshot writes once and imports the verified baseline. The caller
+// may retain file content immediately after the platform accepts the write.
+// c.mu is held.
+func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFiles func()) (clip.Snapshot, engine.LeaseID, error) {
+	if err := c.board.Write(s); err != nil {
+		return clip.Snapshot{}, "", err
+	}
+	if retainFiles != nil {
+		retainFiles()
+	}
+	back, err := c.board.Read()
+	if err != nil {
+		c.epoch = ""
+		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard read-back failed"}
+	}
+	if !sameWrittenSnapshot(s, back) {
+		c.tickLocked(ctx)
+		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeConflict, Message: "clipboard changed during copy"}
+	}
+	lease, err := c.importSnap(ctx, back)
+	return back, lease, err
+}
+
+func (c *Clipboard) reconcileFiles(ctx context.Context, snap clip.Snapshot) {
+	paths := make([]string, 0, len(snap.Files))
+	for _, file := range snap.Files {
+		paths = append(paths, file.Path)
+	}
+	_ = c.e.ReconcileClipboardFiles(ctx, paths)
 }
 
 func (c *Clipboard) Initialize(ctx context.Context) {

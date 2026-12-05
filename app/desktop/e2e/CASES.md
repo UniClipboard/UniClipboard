@@ -53,6 +53,7 @@ Generated from `cases/*.txtar`. Run `make desktop-e2e`; select with `CASE=<id>`.
 | [settings-backup](#settings-backup) | process | Verify portable allowlisting, strict preflight, preview confirmation, revision conflicts and restart persistence. |
 | [settings-cloud-relay](#settings-cloud-relay) | view | Verify official credential origin binding, static fallback isolation, and the host relay mode used by the Desktop quota display. |
 | [settings-diagnostics](#settings-diagnostics) | process | Verify persistent logging, bounded overrides, telemetry controls and safe diagnostic export through production processes. |
+| [settings-external-api](#settings-external-api) | view | Verify the independent settings page, opt-in listener and read and write permission controls. |
 | [settings-notification-refresh](#settings-notification-refresh) | view | Verify the production notification settings layout while permission reads and host actions are pending and after they complete. |
 | [settings-shortcuts](#settings-shortcuts) | process | Exercise the production Desktop binding against a private service with controlled permission-host callbacks. |
 | [settings-storage](#settings-storage) | process | Read the real service cache ledger through the production settings model without scanning or deleting user files. |
@@ -1110,6 +1111,20 @@ Forbidden: A skipped scenario, stale status labeled current, silent conflict ove
 
 ```text
 acceptance desktopui settings-diagnostics
+```
+
+## settings-external-api
+
+External API settings through the production service
+
+Steps: Start a private production service; select External API; enable the listener; change read permission while checking interaction stability; reopen settings; disable the listener.
+
+Expected: The listener starts closed, applies the switch immediately, retains permissions across reopening, and closes when switched off. The write switch remains stable during a read permission edit.
+
+Forbidden: Native window, browser, personal profile, system clipboard access, network sync, or telemetry upload.
+
+```text
+acceptance desktopui settings-external-api
 ```
 
 ## settings-notification-refresh

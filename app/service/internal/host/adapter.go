@@ -228,7 +228,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 	} else {
 		waitedPanelApplied := false
 		switch in.Method {
-		case "capabilities", "observe", "apply", "apply-history", "reconcile":
+		case "capabilities", "observe", "external-observe", "apply", "apply-history", "reconcile":
 			hadPanel := a.panelTx != nil
 			beforeCommits := a.panelCommitSeq
 			if werr := a.waitPanelClearLocked(ctx); werr != nil {
@@ -376,11 +376,14 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 					delete(a.leaseContent, l)
 				}
 			}
-		case "observe":
-			var o engine.Observation
-			if decode(&o) {
+		case "observe", "external-observe":
+			var v api.ExternalClipboardObservation
+			if decode(&v) {
+				o := v.Observation
 				if o.LeaseID != "" && !a.leases[o.LeaseID] {
 					err = adapterError(engine.CodeResourceExpired)
+				} else if in.Method == "external-observe" && o.Mode != engine.ObserveBaseline {
+					err = adapterError(engine.CodeInvalidArgument)
 				} else if waitedPanelApplied && o.Mode == engine.ObserveChange && o.Epoch == a.obsEpoch && a.obsEpoch != "" && a.shouldSuppressPostPanelObserveLocked(o.LeaseID) {
 					// This observation was sampled before or during a panel write that
 					// has since been verified by read-back and committed as the new
@@ -411,6 +414,17 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							a.lastObservedContent = ""
 						} else {
 							a.lastObservedContent = a.leaseContent[mapped.LeaseID]
+						}
+						if a.ready {
+							if in.Method == "external-observe" {
+								out = n.publishExternalSystem(ctx, a.lastObservedContent, "external", v.ClientWriteID)
+							} else {
+								origin := "clipboard"
+								if mapped.Mode == engine.ObserveBaseline {
+									origin = "local"
+								}
+								n.publishExternalSystem(ctx, a.lastObservedContent, origin, "")
+							}
 						}
 					}
 				}
@@ -473,6 +487,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 							} else {
 								a.lastObservedContent = a.leaseContent[mapped.BaselineLeaseID]
 							}
+							n.publishExternalSystem(ctx, a.lastObservedContent, "local", "")
 						}
 						a.notifySlotLocked()
 					}

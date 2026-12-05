@@ -698,6 +698,7 @@ func (n *Node) PanelApplyComplete(ctx context.Context, req api.PanelApplyComplet
 	a.lastPanelPreContent = a.lastObservedContent
 	a.lastPanelPostContent = postContent
 	a.lastObservedContent = postContent
+	n.publishExternalSystem(ctx, postContent, "local", "")
 	if a.session != "" && a.session == tx.observerSession && a.obsEpoch == tx.epoch {
 		a.seqOffset++
 	}

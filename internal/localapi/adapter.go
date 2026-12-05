@@ -38,12 +38,20 @@ type DesktopCommand struct {
 	Snapshot  clip.Snapshot    `json:"snapshot,omitempty"`
 	HistoryID engine.HistoryID `json:"history_id,omitempty"`
 	RequestID string           `json:"request_id,omitempty"`
+	ContentID engine.ContentID `json:"content_id,omitempty"`
 }
 type DesktopResult struct {
 	ID       string                   `json:"id"`
 	Snapshot clip.Snapshot            `json:"snapshot,omitempty"`
 	Restore  engine.RestoreSyncResult `json:"restore"`
+	Sequence uint64                   `json:"sequence,omitempty"`
 	Error    *engine.Error            `json:"error,omitempty"`
+}
+
+// ExternalClipboardObservation is the verified baseline of an API write.
+type ExternalClipboardObservation struct {
+	engine.Observation
+	ClientWriteID string `json:"client_write_id"`
 }
 
 func (c *Client) AdapterCall(ctx context.Context, session, method string, in, out any) error {

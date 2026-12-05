@@ -119,7 +119,9 @@ func TestAuditWorkspaceReadOnlyView(t *testing.T) {
 					t.Fatalf("Activity Rail missing 审计日志 item")
 				}
 			}
-			tt.Click("审计日志")
+			if err := tt.Click("审计日志"); err != nil {
+				t.Fatal(err)
+			}
 			if d.page != "audit" {
 				t.Fatalf("expected page=audit after clicking rail item, got %q", d.page)
 			}

@@ -21,6 +21,11 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 	if closeIconSVG() == nil {
 		t.Fatal("nil close icon svg")
 	}
+	for _, phase := range []ReceivePhase{ReceivePhaseReceiving, ReceivePhaseCompleted, ReceivePhaseFailed} {
+		if receiveStatusIconSVG(phase) == nil {
+			t.Fatalf("nil receive status svg for phase %v", phase)
+		}
+	}
 
 	scenarios := []struct {
 		name  string
@@ -67,6 +72,93 @@ func TestRenderPillAllScenariosAndIcons(t *testing.T) {
 						{Key: "host.open/url", Kind: api.CueActionKindHostOpen, Title: "打开链接", Icon: "globe"},
 						{Key: "qr/show", PluginID: "qr", Title: "生成二维码", Icon: "qr"},
 						{Key: "text/plain", PluginID: "text", Title: "转纯文本", Icon: "text"},
+					},
+				},
+			},
+		},
+		{
+			name: "receive_determinate",
+			state: PillState{
+				AnimTime: 0.4,
+				Receive: &ReceiveSnapshot{
+					OperationID:   "op-det",
+					Phase:         ReceivePhaseReceiving,
+					PeerName:      "MacBook Pro",
+					ContentKind:   "file",
+					FileCount:     1,
+					BytesReceived: 30 << 20,
+					TotalBytes:    48 << 20,
+					Fraction:      0.625,
+				},
+			},
+		},
+		{
+			name: "receive_indeterminate",
+			state: PillState{
+				AnimTime: 0.65,
+				Receive: &ReceiveSnapshot{
+					OperationID:   "op-indet",
+					Phase:         ReceivePhaseReceiving,
+					PeerName:      "iPad",
+					ContentKind:   "file",
+					FileCount:     3,
+					BytesReceived: 2400 * 1024,
+					TotalBytes:    0,
+					Indeterminate: true,
+				},
+			},
+		},
+		{
+			name: "receive_completed",
+			state: PillState{
+				Receive: &ReceiveSnapshot{
+					OperationID:   "op-done",
+					Phase:         ReceivePhaseCompleted,
+					PeerName:      "MacBook Pro",
+					ContentKind:   "file",
+					FileCount:     1,
+					BytesReceived: 48 << 20,
+					TotalBytes:    48 << 20,
+					Fraction:      1,
+				},
+			},
+		},
+		{
+			name: "receive_failed",
+			state: PillState{
+				Receive: &ReceiveSnapshot{
+					OperationID:   "op-fail",
+					Phase:         ReceivePhaseFailed,
+					PeerName:      "MacBook Pro",
+					ContentKind:   "directory",
+					BytesReceived: 55 << 20,
+					TotalBytes:    120 << 20,
+					Fraction:      0.46,
+				},
+			},
+		},
+		{
+			name: "morph_mid",
+			state: PillState{
+				Shortcut: "Space",
+				Progress: 0.96,
+				MorphT:   0.52,
+				PrevRecv: &ReceiveSnapshot{
+					OperationID:   "op-morph",
+					Phase:         ReceivePhaseCompleted,
+					PeerName:      "MacBook Pro",
+					ContentKind:   "file",
+					FileCount:     1,
+					BytesReceived: 48 << 20,
+					TotalBytes:    48 << 20,
+					Fraction:      1,
+				},
+				Slot: &api.CueSlot{
+					CueID:     "cue-morph",
+					HistoryID: "hm",
+					Actions: []api.CueActionItem{
+						{Key: "host.open/file", Kind: api.CueActionKindHostOpen, Title: "打开文件", Icon: "file"},
+						{Key: "host.open/reveal", Kind: api.CueActionKindHostOpen, Title: "访达中显示", Icon: "folder"},
 					},
 				},
 			},

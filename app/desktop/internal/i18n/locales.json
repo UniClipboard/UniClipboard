@@ -9575,6 +9575,78 @@
     "pt-BR": "Recebendo de %s",
     "ru": "Получение от %s"
   },
+  "已接收来自 %s 的文件": {
+    "en": "Received file from %s",
+    "ja": "%s からファイルを受信しました",
+    "pt-BR": "Arquivo recebido de %s",
+    "ru": "Файл получен от %s"
+  },
+  "已接收 %d 个文件（来自 %s）": {
+    "en": "Received %d files from %s",
+    "ja": "%d 件のファイルを受信しました（%s）",
+    "pt-BR": "%d arquivos recebidos de %s",
+    "ru": "Получено %d файлов от %s"
+  },
+  "已接收来自 %s 的文件夹": {
+    "en": "Received folder from %s",
+    "ja": "%s からフォルダを受信しました",
+    "pt-BR": "Pasta recebida de %s",
+    "ru": "Папка получена от %s"
+  },
+  "已接收来自 %s 的图片": {
+    "en": "Received image from %s",
+    "ja": "%s から画像を受信しました",
+    "pt-BR": "Imagem recebida de %s",
+    "ru": "Изображение получено от %s"
+  },
+  "已接收来自 %s 的内容": {
+    "en": "Received from %s",
+    "ja": "%s から受信しました",
+    "pt-BR": "Recebido de %s",
+    "ru": "Получено от %s"
+  },
+  "已接收": {
+    "en": "Received",
+    "ja": "受信完了",
+    "pt-BR": "Recebido",
+    "ru": "Получено"
+  },
+  "已接收 %s": {
+    "en": "Received %s",
+    "ja": "%s 受信済み",
+    "pt-BR": "%s recebidos",
+    "ru": "Получено %s"
+  },
+  "已写入剪贴板": {
+    "en": "Copied to clipboard",
+    "ja": "クリップボードにコピーしました",
+    "pt-BR": "Copiado para a área de transferência",
+    "ru": "Скопировано в буфер обмена"
+  },
+  "%s · 已写入剪贴板": {
+    "en": "%s · Copied to clipboard",
+    "ja": "%s · クリップボードにコピー済み",
+    "pt-BR": "%s · Copiado",
+    "ru": "%s · Скопировано"
+  },
+  "传输中…": {
+    "en": "Transferring…",
+    "ja": "転送中…",
+    "pt-BR": "Transferindo…",
+    "ru": "Передача…"
+  },
+  "接收中断，连接已断开": {
+    "en": "Transfer interrupted",
+    "ja": "受信が中断されました",
+    "pt-BR": "Transferência interrompida",
+    "ru": "Передача прервана"
+  },
+  "失败": {
+    "en": "Failed",
+    "ja": "失敗",
+    "pt-BR": "Falhou",
+    "ru": "Ошибка"
+  },
   "已取消": {
     "en": "Cancelled",
     "ja": "キャンセル済み",

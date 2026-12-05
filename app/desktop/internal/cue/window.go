@@ -6,16 +6,26 @@ import (
 	"encoding/hex"
 	"math"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/i18n"
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
+	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	config "github.com/uniclipboard/unic/internal/localconfig"
 )
+
+// InitialState seeds the Cue window with either an Action Cue slot, an active
+// inbound ReceiveSnapshot, or both.
+type InitialState struct {
+	Slot    *api.CueSlot
+	Receive *ReceiveSnapshot
+}
 
 // Signal is a private IPC request to refresh or clear the Cue window.
 type Signal struct {
@@ -25,28 +35,45 @@ type Signal struct {
 	Shown   chan<- string
 }
 
-// RunWindow displays the current Cue without activating it. Visibility is
-// reported after the native window is shown and the capsule has a layout.
-func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, initial api.CueSlot, signals <-chan Signal, onVisibility func(string)) error {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+type cueWindow struct {
+	ctx          context.Context
+	cancel       context.CancelFunc
+	client       *api.Client
+	cfg          config.Desktop
+	ctrl         *Controller
+	signals      <-chan Signal
+	onVisibility func(string)
 
-	duration := time.Duration(cfg.Cue.DurationOrDefault()) * time.Millisecond
-	expiredSlot := make(chan string, 1)
-	ctrl := NewController(duration, cfg.Cue.Shortcut, func(cueID string) {
-		go func() {
-			kctx, kcancel := context.WithTimeout(ctx, 2*time.Second)
-			defer kcancel()
-			state, err := client.KeepAliveCue(kctx, cueID)
-			if err == nil && state.Slot == nil {
-				select {
-				case expiredSlot <- cueID:
-				case <-ctx.Done():
-				}
-			}
-		}()
-	})
-	ctrl.Update(initial, time.Now())
+	expiredSlot chan string
+	actionDone  chan struct{}
+	opsWake     chan struct{}
+	cueWake     chan struct{}
+
+	peerMu    sync.RWMutex
+	peerNames map[engine.DeviceID]string
+
+	// Main-thread owned UI state.
+	win          *mygo.Window
+	animating    atomic.Bool
+	acting       bool
+	nextSlot     *api.CueSlot
+	refreshReply chan<- string
+	lastBounds   ui.Rect
+	lastWinW     int
+	lastWinH     int
+	currentID    string
+	visibleID    string
+
+	activeReceiveID atomic.Value
+}
+
+// RunWindow displays the current Cue (receive progress and/or action capsule)
+// without activating it. Visibility is reported after the native window is
+// shown and the Action Cue capsule has a layout.
+func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, initial InitialState, signals <-chan Signal, onVisibility func(string)) error {
+	w := newCueWindow(ctx, client, cfg, initial, signals, onVisibility)
+	defer w.cancel()
+	defer w.publish("")
 
 	if runtime.GOOS == "darwin" {
 		mygo.App.SetActivationPolicy(mygo.ActivationPolicyAccessory)
@@ -55,243 +82,561 @@ func RunWindow(ctx context.Context, client *api.Client, cfg config.Desktop, init
 		mygo.Theme.SetSource(mygo.ThemeSource(cfg.ColorMode))
 	}
 
-	// The main thread owns the native window, the active generation, and the
-	// pending display. The ticker reads animating without entering the UI loop.
-	var win *mygo.Window
-	var animating atomic.Bool
-	var acting bool
-	var nextSlot *api.CueSlot
-	var refreshReply chan<- string
-	var lastBounds ui.Rect
-	currentID, visibleID := initial.CueID, ""
-	actionDone := make(chan struct{}, 1)
-	publish := func(id string) {
-		if visibleID != id {
-			visibleID = id
-			onVisibility(id)
-		}
-	}
-	defer publish("")
-	reply := func(id string) {
-		if refreshReply != nil {
-			refreshReply <- id
-			refreshReply = nil
-		}
-	}
-	hide := func() {
-		animating.Store(false)
-		ctrl.SetHovered(false, time.Now())
-		publish("")
-		reply("")
-		lastBounds = ui.Rect{}
-		win.SetInputRegion([]mygo.Rectangle{})
-		win.Hide()
-	}
-	quit := func() {
-		hide()
-		ctrl.Close()
-		win.Close()
-		mygo.App.Quit()
-	}
-	clearCue := func(id string) {
-		if nextSlot != nil && id == nextSlot.CueID {
-			nextSlot = nil
-		}
-		if !acting && id == currentID {
-			quit()
-		}
-	}
+	go w.loadPeers()
+
 	mygo.App.OnWindowAllClosed(func() {
-		animating.Store(false)
-		publish("")
-		reply("")
-		cancel()
+		w.animating.Store(false)
+		w.publish("")
+		w.reply("")
+		w.cancel()
 		mygo.App.Quit()
 	})
+	mygo.App.WhenReady(w.onAppReady)
+	return mygo.App.Run()
+}
 
-	beginAction := func(cueID string, work func()) {
-		if acting || cueID != visibleID || ctx.Err() != nil {
-			return
-		}
-		acting = true
-		hide()
-		go func() {
-			work()
-			actionDone <- struct{}{}
-		}()
+func newCueWindow(ctx context.Context, client *api.Client, cfg config.Desktop, initial InitialState, signals <-chan Signal, onVisibility func(string)) *cueWindow {
+	runCtx, cancel := context.WithCancel(ctx)
+	w := &cueWindow{
+		ctx:          runCtx,
+		cancel:       cancel,
+		client:       client,
+		cfg:          cfg,
+		signals:      signals,
+		onVisibility: onVisibility,
+		expiredSlot:  make(chan string, 1),
+		actionDone:   make(chan struct{}, 1),
+		opsWake:      make(chan struct{}, 1),
+		cueWake:      make(chan struct{}, 1),
+		peerNames:    map[engine.DeviceID]string{},
 	}
-	trigger := func(cueID, actionKey string) {
-		beginAction(cueID, func() {
-			tctx, tcancel := context.WithTimeout(ctx, 15*time.Second)
-			defer tcancel()
-			var b [12]byte
-			_, _ = rand.Read(b[:])
-			res, err := client.TriggerCue(tctx, api.CueTriggerRequest{
-				CueID:     cueID,
-				ActionKey: actionKey,
-				RequestID: "cue-" + hex.EncodeToString(b[:]),
-			})
-			if err == nil && res.Triggered && res.Result != nil {
-				_ = ExecuteActionOutput(res.Result)
+	duration := time.Duration(cfg.Cue.DurationOrDefault()) * time.Millisecond
+	w.ctrl = NewController(duration, cfg.Cue.Shortcut, w.sendKeepAlive)
+
+	now := time.Now()
+	if initial.Receive != nil {
+		w.ctrl.UpdateReceive(*initial.Receive, now)
+		w.activeReceiveID.Store(initial.Receive.OperationID)
+	} else {
+		w.activeReceiveID.Store("")
+	}
+	if initial.Slot != nil {
+		w.ctrl.Update(*initial.Slot, now)
+		w.currentID = initial.Slot.CueID
+	}
+	return w
+}
+
+func (w *cueWindow) sendKeepAlive(cueID string) {
+	go func() {
+		kctx, kcancel := context.WithTimeout(w.ctx, 2*time.Second)
+		defer kcancel()
+		state, err := w.client.KeepAliveCue(kctx, cueID)
+		if err == nil && state.Slot == nil {
+			select {
+			case w.expiredSlot <- cueID:
+			case <-w.ctx.Done():
 			}
-		})
+		}
+	}()
+}
+
+func (w *cueWindow) wake(ch chan struct{}) {
+	select {
+	case ch <- struct{}{}:
+	default:
 	}
-	dismiss := func(cueID string) {
-		beginAction(cueID, func() {
-			dctx, dcancel := context.WithTimeout(ctx, 2*time.Second)
+}
+
+func (w *cueWindow) loadPeers() {
+	pctx, pcancel := context.WithTimeout(w.ctx, time.Second)
+	defer pcancel()
+	st, err := w.client.Status(pctx)
+	if err != nil {
+		return
+	}
+	m := make(map[engine.DeviceID]string, len(st.Peers))
+	for _, p := range st.Peers {
+		name := peerDisplayName(p)
+		if name != "" {
+			m[engine.DeviceID(p.ID)] = name
+		}
+	}
+	w.peerMu.Lock()
+	w.peerNames = m
+	w.peerMu.Unlock()
+}
+
+func (w *cueWindow) resolvePeerName(id engine.DeviceID) string {
+	w.peerMu.RLock()
+	name := w.peerNames[id]
+	w.peerMu.RUnlock()
+	if name != "" {
+		return name
+	}
+	w.loadPeers()
+	w.peerMu.RLock()
+	name = w.peerNames[id]
+	w.peerMu.RUnlock()
+	return name
+}
+
+func peerDisplayName(p api.PeerStatus) string {
+	if p.Name != "" {
+		return p.Name
+	}
+	if p.UserName != "" {
+		return p.UserName
+	}
+	return p.ReportedName
+}
+
+func (w *cueWindow) publish(id string) {
+	if w.visibleID != id {
+		w.visibleID = id
+		w.onVisibility(id)
+	}
+}
+
+func (w *cueWindow) reply(id string) {
+	if w.refreshReply != nil {
+		w.refreshReply <- id
+		w.refreshReply = nil
+	}
+}
+
+func (w *cueWindow) hide() {
+	w.animating.Store(false)
+	w.ctrl.SetHovered(false, time.Now())
+	w.publish("")
+	w.reply("")
+	w.lastBounds = ui.Rect{}
+	if w.win != nil {
+		w.win.SetInputRegion([]mygo.Rectangle{})
+		w.win.Hide()
+	}
+}
+
+func (w *cueWindow) quit() {
+	w.hide()
+	w.ctrl.Close()
+	if w.win != nil {
+		w.win.Close()
+	}
+	mygo.App.Quit()
+}
+
+func (w *cueWindow) clearCue(id string) {
+	if w.nextSlot != nil && id == w.nextSlot.CueID {
+		w.nextSlot = nil
+	}
+	if !w.acting && id != "" && id == w.currentID && w.ctrl.Snapshot().Receive == nil {
+		w.quit()
+	}
+}
+
+func (w *cueWindow) syncWindowBounds(snap PillState) {
+	if w.win == nil {
+		return
+	}
+	width, height := WindowSize(snap)
+	if width == w.lastWinW && height == w.lastWinH {
+		return
+	}
+	w.lastWinW, w.lastWinH = width, height
+	x, y := bottomCenterPosition(width)
+	w.win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: width, Height: height})
+}
+
+func (w *cueWindow) beginAction(cueID string, work func()) {
+	if w.acting || cueID != w.visibleID || w.ctx.Err() != nil {
+		return
+	}
+	w.acting = true
+	w.hide()
+	go func() {
+		work()
+		w.actionDone <- struct{}{}
+	}()
+}
+
+func (w *cueWindow) trigger(cueID, actionKey string) {
+	w.beginAction(cueID, func() {
+		tctx, tcancel := context.WithTimeout(w.ctx, 15*time.Second)
+		defer tcancel()
+		var b [12]byte
+		_, _ = rand.Read(b[:])
+		res, err := w.client.TriggerCue(tctx, api.CueTriggerRequest{
+			CueID:     cueID,
+			ActionKey: actionKey,
+			RequestID: "cue-" + hex.EncodeToString(b[:]),
+		})
+		if err == nil && res.Triggered && res.Result != nil {
+			_ = ExecuteActionOutput(res.Result)
+		}
+	})
+}
+
+func (w *cueWindow) dismiss(cueID string) {
+	if cueID == "" {
+		w.quit()
+		return
+	}
+	w.beginAction(cueID, func() {
+		dctx, dcancel := context.WithTimeout(w.ctx, 2*time.Second)
+		defer dcancel()
+		_ = w.client.DismissCue(dctx, cueID)
+	})
+}
+
+func (w *cueWindow) cancelReceive(opID string) {
+	if w.acting || w.ctx.Err() != nil {
+		return
+	}
+	w.acting = true
+	w.activeReceiveID.Store("")
+	w.ctrl.ClearReceive(opID)
+	w.hide()
+	go func() {
+		if opID != "" {
+			dctx, dcancel := context.WithTimeout(w.ctx, 2*time.Second)
 			defer dcancel()
-			_ = client.DismissCue(dctx, cueID)
-		})
-	}
-
-	present := func(slot *api.CueSlot) {
-		publish("")
-		ctrl.SetHovered(false, time.Now())
-		lastBounds = ui.Rect{}
-		win.SetInputRegion([]mygo.Rectangle{})
-		currentID = slot.CueID
-		ctrl.Update(*slot, time.Now())
-		w, h := WindowSize(ctrl.Snapshot())
-		x, y := bottomCenterPosition(w)
-		win.SetBounds(mygo.Rectangle{X: x, Y: y, Width: w, Height: h})
-		if !win.IsVisible() {
-			win.ShowInactive()
+			_ = w.client.DiscardReceive(dctx, opID)
 		}
-		animating.Store(true)
-		win.Invalidate()
+		w.actionDone <- struct{}{}
+	}()
+}
+
+func (w *cueWindow) presentSlot(slot *api.CueSlot) {
+	if !w.ctrl.Snapshot().IsReceiveMode() {
+		w.publish("")
+		w.ctrl.SetHovered(false, time.Now())
+		w.lastBounds = ui.Rect{}
+		w.win.SetInputRegion([]mygo.Rectangle{})
 	}
+	w.currentID = slot.CueID
+	w.ctrl.Update(*slot, time.Now())
+	w.syncWindowBounds(w.ctrl.Snapshot())
+	if !w.win.IsVisible() {
+		w.win.ShowInactive()
+	}
+	w.animating.Store(true)
+	w.win.Invalidate()
+}
 
-	mygo.App.WhenReady(func() {
-		if ctx.Err() != nil || ctrl.Tick(time.Now()) {
-			mygo.App.Quit()
-			return
-		}
-		w, h := WindowSize(ctrl.Snapshot())
-		x, y := bottomCenterPosition(w)
-		win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
-			Title:             "UniClipboard Cue",
-			Width:             w,
-			Height:            h,
-			X:                 x,
-			Y:                 y,
-			Hidden:            true,
-			Panel:             true,
-			AlwaysOnTop:       true,
-			SkipTaskbar:       true,
-			Transparent:       true,
-			DisableShadow:     true,
-			DisableResize:     true,
-			DisableMove:       true,
-			DisableMinimize:   true,
-			DisableMaximize:   true,
-			DisableFullScreen: true,
-			Content: ui.View(func(c *ui.Context) {
-				RenderPill(c, ctrl.Snapshot(), PillCallbacks{
-					OnTrigger: trigger,
-					OnDismiss: dismiss,
-					OnHover:   func(h bool) { ctrl.SetHovered(h, time.Now()) },
-					onLayout: func(id string, bounds ui.Rect) {
-						if win == nil || acting || id != currentID || !win.IsVisible() || ctx.Err() != nil {
-							return
-						}
-						if bounds != lastBounds {
-							lastBounds = bounds
-							win.SetInputRegion(pillInputRegion(bounds))
-						}
-						publish(id)
-						reply(id)
-					},
-				})
-			}),
-		})
-		win.SetInputRegion([]mygo.Rectangle{})
-		win.ShowInactive()
-		animating.Store(true)
-		win.Invalidate()
+func (w *cueWindow) presentReceive(rs ReceiveSnapshot) {
+	if w.ctrl.Snapshot().Slot != nil && rs.Phase == ReceivePhaseReceiving {
+		w.publish("")
+		w.currentID = ""
+	}
+	w.ctrl.UpdateReceive(rs, time.Now())
+	if rs.Phase == ReceivePhaseReceiving {
+		w.activeReceiveID.Store(rs.OperationID)
+	} else {
+		w.activeReceiveID.Store("")
+	}
+	w.syncWindowBounds(w.ctrl.Snapshot())
+	if !w.win.IsVisible() {
+		w.win.ShowInactive()
+	}
+	w.animating.Store(true)
+	w.win.Invalidate()
+}
 
-		go func() {
-			ticker := time.NewTicker(50 * time.Millisecond)
-			defer ticker.Stop()
-			for {
-				select {
-				case <-ctx.Done():
-					mygo.RunOnMain(quit)
-					return
-				case id := <-expiredSlot:
-					mygo.RunOnMain(func() { clearCue(id) })
-				case <-actionDone:
-					mygo.RunOnMain(func() {
-						if ctx.Err() != nil {
-							return
-						}
-						acting = false
-						slot := nextSlot
-						nextSlot = nil
-						if slot != nil && slot.ExpiresAtMs > time.Now().UnixMilli() {
-							present(slot)
-						} else {
-							quit()
-						}
-					})
-				case sig, ok := <-signals:
-					if !ok {
-						mygo.RunOnMain(quit)
-						return
-					}
-					if sig.Clear {
-						mygo.RunOnMain(func() { clearCue(sig.CueID) })
-						continue
-					}
-					st, err := client.Cue(sig.Context)
-					if err != nil || st.Slot == nil || (sig.CueID != "" && st.Slot.CueID != sig.CueID) {
-						sig.Shown <- ""
-						continue
-					}
-					mygo.RunOnMain(func() {
-						if sig.Context.Err() != nil || st.Slot.ExpiresAtMs <= time.Now().UnixMilli() {
-							sig.Shown <- ""
-							return
-						}
-						if acting {
-							if st.Slot.CueID != currentID {
-								nextSlot = st.Slot
-							}
-							sig.Shown <- ""
-							return
-						}
-						if st.Slot.CueID == visibleID {
-							sig.Shown <- visibleID
-							return
-						}
-						reply("")
-						refreshReply = sig.Shown
-						if st.Slot.CueID != currentID {
-							present(st.Slot)
-						} else {
-							win.Invalidate()
-						}
-					})
-				case <-ticker.C:
-					if !animating.Load() {
-						continue
-					}
-					expired, changed := ctrl.advance(time.Now())
-					if expired {
-						mygo.RunOnMain(func() {
-							if !acting {
-								quit()
-							}
-						})
-					} else if changed {
-						// Invalidate is safe off the UI thread and coalesces queued frames.
-						win.Invalidate()
+func (w *cueWindow) onLayout(id string, bounds ui.Rect) {
+	if w.win == nil || w.acting || !w.win.IsVisible() || w.ctx.Err() != nil {
+		return
+	}
+	if bounds != w.lastBounds {
+		w.lastBounds = bounds
+		w.win.SetInputRegion(pillInputRegion(bounds))
+	}
+	if id != "" && id == w.currentID {
+		w.publish(id)
+		w.reply(id)
+		return
+	}
+	if id == "" {
+		w.reply("")
+	}
+}
+
+func (w *cueWindow) onAppReady() {
+	w.ctrl.SetLanguage(i18n.ResolveLanguage(w.cfg.Language, mygo.App.PreferredLanguages()))
+	if w.ctx.Err() != nil || w.ctrl.Tick(time.Now()) {
+		mygo.App.Quit()
+		return
+	}
+	snap := w.ctrl.Snapshot()
+	width, height := WindowSize(snap)
+	w.lastWinW, w.lastWinH = width, height
+	x, y := bottomCenterPosition(width)
+	w.win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
+		Title:             "UniClipboard Cue",
+		Width:             width,
+		Height:            height,
+		X:                 x,
+		Y:                 y,
+		Hidden:            true,
+		Panel:             true,
+		AlwaysOnTop:       true,
+		SkipTaskbar:       true,
+		Transparent:       true,
+		DisableShadow:     true,
+		DisableResize:     true,
+		DisableMove:       true,
+		DisableMinimize:   true,
+		DisableMaximize:   true,
+		DisableFullScreen: true,
+		Content: ui.View(func(c *ui.Context) {
+			RenderPill(c, w.ctrl.Snapshot(), PillCallbacks{
+				OnTrigger:       w.trigger,
+				OnDismiss:       w.dismiss,
+				OnCancelReceive: w.cancelReceive,
+				OnHover:         func(h bool) { w.ctrl.SetHovered(h, time.Now()) },
+				onLayout:        w.onLayout,
+			})
+		}),
+	})
+	w.win.SetInputRegion([]mygo.Rectangle{})
+	w.win.ShowInactive()
+	w.animating.Store(true)
+	w.win.Invalidate()
+
+	go w.runEventStream()
+	go w.runLoop()
+}
+
+func (w *cueWindow) runEventStream() {
+	for w.ctx.Err() == nil {
+		_ = w.client.Events(w.ctx, func(ev api.Event) {
+			switch ev.Kind {
+			case "operations":
+				w.wake(w.opsWake)
+			case "cue.updated":
+				w.wake(w.cueWake)
+			case "cue.cleared":
+				if ev.Info != "" {
+					select {
+					case w.expiredSlot <- ev.Info:
+					case <-w.ctx.Done():
 					}
 				}
 			}
-		}()
-	})
+		})
+		select {
+		case <-w.ctx.Done():
+			return
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+}
 
-	return mygo.App.Run()
+func (w *cueWindow) reconcileReceive() {
+	tracked, _ := w.activeReceiveID.Load().(string)
+	rctx, rcancel := context.WithTimeout(w.ctx, time.Second)
+	ops, err := w.client.Operations(rctx, api.OperationsFilter{})
+	rcancel()
+	if err != nil {
+		return
+	}
+	target := selectReceiveOperation(ops, tracked)
+	if target == nil {
+		if tracked != "" {
+			w.activeReceiveID.Store("")
+			w.wake(w.cueWake)
+		}
+		return
+	}
+	if target.Receive.State == engine.ReceiveDiscarded {
+		opID := string(target.ID)
+		w.activeReceiveID.Store("")
+		mygo.RunOnMain(func() {
+			w.ctrl.ClearReceive(opID)
+			if w.ctrl.Snapshot().Slot == nil && !w.acting {
+				w.quit()
+			}
+		})
+		return
+	}
+	rs, ok := ReceiveSnapshotFromOperation(*target, w.resolvePeerName(target.Receive.PeerID))
+	if !ok {
+		return
+	}
+	if rs.Phase == ReceivePhaseCompleted {
+		w.wake(w.cueWake)
+	}
+	mygo.RunOnMain(func() {
+		if w.acting || w.ctx.Err() != nil {
+			return
+		}
+		w.presentReceive(rs)
+	})
+}
+
+func selectReceiveOperation(ops []engine.Operation, tracked string) *engine.Operation {
+	var foundTracked, activeOp *engine.Operation
+	for i := range ops {
+		op := &ops[i]
+		if op.Kind != engine.OperationReceive || op.Receive == nil {
+			continue
+		}
+		if tracked != "" && string(op.ID) == tracked {
+			foundTracked = op
+		}
+		if activeOp == nil && ShouldShowReceiveCue(op.Receive) {
+			activeOp = op
+		}
+	}
+	if foundTracked != nil {
+		return foundTracked
+	}
+	return activeOp
+}
+
+func (w *cueWindow) reconcileCue() {
+	cctx, ccancel := context.WithTimeout(w.ctx, time.Second)
+	st, err := w.client.Cue(cctx)
+	ccancel()
+	if err != nil || st.Slot == nil {
+		return
+	}
+	slot := st.Slot
+	mygo.RunOnMain(func() {
+		if w.acting || w.ctx.Err() != nil || slot.ExpiresAtMs <= time.Now().UnixMilli() || slot.CueID == w.visibleID {
+			return
+		}
+		w.presentSlot(slot)
+	})
+}
+
+func (w *cueWindow) handleSignal(sig Signal) {
+	if sig.Clear {
+		mygo.RunOnMain(func() { w.clearCue(sig.CueID) })
+		return
+	}
+	if sig.CueID == "" {
+		w.reconcileReceive()
+	}
+	st, err := w.client.Cue(sig.Context)
+	if err != nil || st.Slot == nil || (sig.CueID != "" && st.Slot.CueID != sig.CueID) {
+		sig.Shown <- ""
+		return
+	}
+	slot := st.Slot
+	mygo.RunOnMain(func() {
+		w.applySignalSlot(sig, slot)
+	})
+}
+
+func (w *cueWindow) applySignalSlot(sig Signal, slot *api.CueSlot) {
+	if sig.Context.Err() != nil || slot.ExpiresAtMs <= time.Now().UnixMilli() {
+		sig.Shown <- ""
+		return
+	}
+	if w.acting {
+		if slot.CueID != w.currentID {
+			w.nextSlot = slot
+		}
+		sig.Shown <- ""
+		return
+	}
+	if slot.CueID == w.visibleID {
+		sig.Shown <- w.visibleID
+		return
+	}
+	w.reply("")
+	w.refreshReply = sig.Shown
+	if slot.CueID != w.currentID {
+		w.presentSlot(slot)
+	} else {
+		w.win.Invalidate()
+	}
+}
+
+func (w *cueWindow) handleActionDone() {
+	if w.ctx.Err() != nil {
+		return
+	}
+	w.acting = false
+	slot := w.nextSlot
+	w.nextSlot = nil
+	if slot != nil && slot.ExpiresAtMs > time.Now().UnixMilli() {
+		w.presentSlot(slot)
+		return
+	}
+	w.quit()
+}
+
+func (w *cueWindow) handleTick(tickCount uint64) {
+	if !w.animating.Load() {
+		return
+	}
+	if !w.ctrl.NeedsFastTick() && tickCount%3 != 0 {
+		return
+	}
+	expired, changed := w.ctrl.advance(time.Now())
+	if expired {
+		mygo.RunOnMain(func() {
+			if !w.acting {
+				w.quit()
+			}
+		})
+		return
+	}
+	if !changed {
+		return
+	}
+	snap := w.ctrl.Snapshot()
+	if snap.IsMorphing() || (snap.Slot != nil && snap.Slot.CueID != w.currentID) {
+		mygo.RunOnMain(func() {
+			if snap.Slot != nil {
+				w.currentID = snap.Slot.CueID
+			}
+			w.syncWindowBounds(snap)
+			w.win.Invalidate()
+		})
+		return
+	}
+	// Invalidate is safe off the UI thread and coalesces queued frames.
+	w.win.Invalidate()
+}
+
+func (w *cueWindow) runLoop() {
+	fastTicker := time.NewTicker(16 * time.Millisecond)
+	opsPollTicker := time.NewTicker(150 * time.Millisecond)
+	defer fastTicker.Stop()
+	defer opsPollTicker.Stop()
+
+	var tickCount uint64
+	for {
+		select {
+		case <-w.ctx.Done():
+			mygo.RunOnMain(w.quit)
+			return
+		case id := <-w.expiredSlot:
+			mygo.RunOnMain(func() { w.clearCue(id) })
+		case <-w.opsWake:
+			w.reconcileReceive()
+		case <-opsPollTicker.C:
+			if tracked, _ := w.activeReceiveID.Load().(string); tracked != "" {
+				w.reconcileReceive()
+			}
+		case <-w.cueWake:
+			w.reconcileCue()
+		case <-w.actionDone:
+			mygo.RunOnMain(w.handleActionDone)
+		case sig, ok := <-w.signals:
+			if !ok {
+				mygo.RunOnMain(w.quit)
+				return
+			}
+			w.handleSignal(sig)
+		case <-fastTicker.C:
+			tickCount++
+			w.handleTick(tickCount)
+		}
+	}
 }
 
 // Native input regions are unions of rectangles. Combine adjacent rows with
@@ -338,9 +683,6 @@ func bottomCenterPosition(winW int) (int, int) {
 	x := wa.X + (wa.Width-winW)/2
 	// Position so the visible 44px pill itself floats 48 DIPs above the bottom
 	// of the work area, accounting for the transparent top shadow padding.
-	y := wa.Y + wa.Height - PillHeight - 48 - ShadowPadTop
-	if y < wa.Y+8 {
-		y = wa.Y + 8
-	}
+	y := max(wa.Y+wa.Height-PillHeight-48-ShadowPadTop, wa.Y+8)
 	return x, y
 }

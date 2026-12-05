@@ -1,0 +1,1238 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>UniClipboard · Cue 接收进度与操作胶囊变形原型</title>
+<style>
+:root {
+  /* Light Theme — BoardUI v2 (1:1 with prototype/cue.html) */
+  --bg-page: #f2f2f5;
+  --bg-window: #ffffff;
+  --bg-subtle: #f4f4f7;
+  --bg-subtle-hover: #e9e9ef;
+
+  --cue-bg: rgba(255, 255, 255, 0.90);
+  --cue-border: rgba(10, 10, 14, 0.10);
+  --cue-highlight: rgba(255, 255, 255, 0.95);
+  --cue-shadow: 0 12px 32px rgba(0, 0, 0, 0.11), 0 2px 6px rgba(0, 0, 0, 0.06);
+
+  --border: rgba(10, 10, 14, 0.08);
+  --border-strong: rgba(10, 10, 14, 0.14);
+
+  --text-primary: #111115;
+  --text-secondary: #62626e;
+  --text-tertiary: #8c8c99;
+
+  --accent-500: #2b7fff;
+  --accent-600: #155dfc;
+  --accent-soft: rgba(43, 127, 255, 0.12);
+  --accent-wash-start: rgba(43, 127, 255, 0.04);
+  --accent-wash-end: rgba(43, 127, 255, 0.11);
+  --track-bg: rgba(10, 10, 14, 0.09);
+
+  --ok-bg: rgba(22, 163, 74, 0.13);
+  --ok-fg: #15803d;
+  --ok-wash: rgba(22, 163, 74, 0.10);
+
+  --err-bg: rgba(220, 38, 38, 0.12);
+  --err-fg: #dc2626;
+
+  --stage-bg: linear-gradient(155deg, #e8ecf4 0%, #dde3ef 48%, #e9e6f0 100%);
+  --stage-app-bg: #ffffff;
+  --stage-app-sidebar: #f6f7f9;
+  --stage-app-line: rgba(10, 10, 14, 0.07);
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+[data-theme="dark"] {
+  --bg-page: #0c0c0e;
+  --bg-window: #18181b;
+  --bg-subtle: #25252a;
+  --bg-subtle-hover: #303037;
+
+  --cue-bg: rgba(30, 30, 35, 0.88);
+  --cue-border: rgba(255, 255, 255, 0.11);
+  --cue-highlight: rgba(255, 255, 255, 0.07);
+  --cue-shadow: 0 16px 40px rgba(0, 0, 0, 0.60), 0 2px 8px rgba(0, 0, 0, 0.36);
+
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+
+  --text-primary: #f4f4f6;
+  --text-secondary: #9b9ba6;
+  --text-tertiary: #71717d;
+
+  --accent-500: #3392ff;
+  --accent-600: #1f74f5;
+  --accent-soft: rgba(51, 146, 255, 0.16);
+  --accent-wash-start: rgba(51, 146, 255, 0.05);
+  --accent-wash-end: rgba(51, 146, 255, 0.14);
+  --track-bg: rgba(255, 255, 255, 0.12);
+
+  --ok-bg: rgba(52, 211, 153, 0.16);
+  --ok-fg: #34d399;
+  --ok-wash: rgba(52, 211, 153, 0.12);
+
+  --err-bg: rgba(248, 113, 113, 0.16);
+  --err-fg: #f87171;
+
+  --stage-bg: linear-gradient(155deg, #13151b 0%, #171a22 50%, #14151c 100%);
+  --stage-app-bg: #1a1b20;
+  --stage-app-sidebar: #14151a;
+  --stage-app-line: rgba(255, 255, 255, 0.06);
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+button {
+  font-family: inherit;
+  font-size: inherit;
+  color: inherit;
+  border: none;
+  background: none;
+  cursor: pointer;
+  padding: 0;
+  outline: none;
+}
+button:focus-visible { box-shadow: 0 0 0 2px var(--accent-500); }
+
+/* Topbar */
+.topbar {
+  background: var(--bg-window);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 24px; height: 24px; border-radius: 7px;
+  background: var(--accent-500); color: #fff;
+  display: grid; place-items: center; font-weight: 700; font-size: 12px;
+}
+.brand-title { font-weight: 600; font-size: 14px; }
+.brand-sub { color: var(--text-secondary); font-size: 12px; }
+
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.seg {
+  display: inline-flex; background: var(--bg-subtle);
+  border: 1px solid var(--border); border-radius: 8px; padding: 2px; gap: 2px;
+}
+.seg button {
+  padding: 5px 10px; border-radius: 6px; font-size: 12px; color: var(--text-secondary);
+  transition: background 140ms ease, color 140ms ease;
+}
+.seg button.active {
+  background: var(--bg-window); color: var(--text-primary); font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.14);
+}
+.ctrl-btn {
+  padding: 6px 11px; border-radius: 8px; background: var(--bg-subtle);
+  border: 1px solid var(--border); font-size: 12px; color: var(--text-primary);
+  transition: background 120ms ease, border-color 120ms ease;
+}
+.ctrl-btn:hover { background: var(--bg-subtle-hover); border-color: var(--border-strong); }
+.ctrl-btn.accent { background: var(--accent-500); border-color: transparent; color: #fff; font-weight: 500; }
+.ctrl-btn.accent:hover { background: var(--accent-600); }
+
+.wrap { max-width: 1060px; margin: 0 auto; padding: 22px 24px 32px; }
+
+/* Desktop Mock Stage */
+.stage {
+  position: relative;
+  height: 480px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--stage-bg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 38px;
+}
+.stage-mock {
+  position: absolute;
+  inset: 24px 42px 58px;
+  border-radius: 12px;
+  background: var(--stage-app-bg);
+  border: 1px solid var(--stage-app-line);
+  display: grid;
+  grid-template-columns: 180px 1fr;
+  overflow: hidden;
+  opacity: 0.80;
+  pointer-events: none;
+}
+.stage-mock-side {
+  background: var(--stage-app-sidebar);
+  border-right: 1px solid var(--stage-app-line);
+  padding: 16px 14px;
+  display: flex; flex-direction: column; gap: 9px;
+}
+.stage-mock-main {
+  padding: 18px 22px;
+  display: flex; flex-direction: column; gap: 11px;
+}
+.mock-line { height: 8px; border-radius: 4px; background: var(--stage-app-line); }
+
+/* Stage Badges */
+.stage-phase-track {
+  position: absolute;
+  top: 16px;
+  left: 16px;
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: var(--cue-bg);
+  border: 1px solid var(--cue-border);
+  backdrop-filter: blur(12px);
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.phase-chip {
+  padding: 2px 7px;
+  border-radius: 5px;
+  transition: background 180ms ease, color 180ms ease;
+}
+.phase-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent-500);
+  font-weight: 600;
+}
+.phase-chip.done {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  font-weight: 500;
+}
+.phase-chip.err {
+  background: var(--err-bg);
+  color: var(--err-fg);
+  font-weight: 600;
+}
+.phase-arrow { opacity: 0.4; font-size: 10px; }
+
+.stage-paused {
+  position: absolute; top: 52px; left: 16px; z-index: 15;
+  padding: 4px 9px; border-radius: 6px;
+  background: var(--cue-bg); border: 1px solid var(--cue-border);
+  color: var(--text-secondary); font-size: 11px;
+  opacity: 0; transition: opacity 140ms ease; pointer-events: none;
+}
+.stage-paused.show { opacity: 1; }
+
+.stage-feedback {
+  position: absolute; top: 16px; right: 16px; z-index: 20;
+  padding: 6px 12px; border-radius: 8px;
+  background: var(--ok-bg); color: var(--ok-fg);
+  border: 1px solid rgba(52, 211, 153, 0.28);
+  font-size: 12px; font-weight: 500;
+  opacity: 0; transform: translateY(-6px);
+  transition: opacity 180ms ease, transform 180ms ease;
+  pointer-events: none;
+}
+.stage-feedback.show { opacity: 1; transform: translateY(0); }
+.stage-feedback.err {
+  background: var(--err-bg);
+  color: var(--err-fg);
+  border-color: rgba(248, 113, 113, 0.28);
+}
+
+/* ============================================================
+   Floating Pill Container (44px, centered, smooth width morph)
+   ============================================================ */
+.cue-slot {
+  position: relative;
+  z-index: 10;
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cue-slot.entering {
+  opacity: 0;
+  transform: translateY(14px) scale(0.95);
+}
+.cue-slot.dismissed {
+  opacity: 0;
+  transform: translateY(14px) scale(0.96);
+  pointer-events: none;
+}
+
+.ico { width: 14px; height: 14px; flex-shrink: 0; display: inline-block; }
+.ico-sm { width: 12px; height: 12px; flex-shrink: 0; display: inline-block; }
+
+.cue {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 5px 6px;
+  gap: 6px;
+  border-radius: 999px;
+  background: var(--cue-bg);
+  backdrop-filter: blur(18px) saturate(140%);
+  -webkit-backdrop-filter: blur(18px) saturate(140%);
+  border: 1px solid var(--cue-border);
+  box-shadow: inset 0 1px 0 var(--cue-highlight), var(--cue-shadow);
+  overflow: hidden;
+  will-change: width;
+  transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1),
+              border-color 220ms ease,
+              box-shadow 220ms ease;
+}
+
+/* Ambient left-to-right progress wash behind capsule content */
+.cue-wash {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  opacity: 1;
+  transition: opacity 280ms ease;
+}
+.cue-wash.hidden { opacity: 0; }
+.cue-wash-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent-wash-start) 0%, var(--accent-wash-end) 100%);
+  transition: width 120ms linear, background 220ms ease;
+}
+.cue-wash.indeterminate .cue-wash-fill {
+  width: 45%;
+  background: linear-gradient(90deg, transparent 0%, var(--accent-wash-end) 50%, transparent 100%);
+  animation: washGlide 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.cue-wash.done .cue-wash-fill {
+  width: 100% !important;
+  background: var(--ok-wash);
+  animation: none;
+}
+.cue-wash.failed .cue-wash-fill {
+  width: 100% !important;
+  background: var(--err-bg);
+  animation: none;
+}
+@keyframes washGlide {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}
+
+/* Morphable Body Slot (left of the persistent 30x30 right close button) */
+.cue-body {
+  position: relative;
+  z-index: 1;
+  height: 32px;
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.cue-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+  will-change: opacity, transform;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1),
+              transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
+              filter 240ms ease;
+}
+.cue-layer.active {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+  pointer-events: auto;
+}
+.cue-layer.exit-up {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+  filter: blur(2px);
+  pointer-events: none;
+}
+.cue-layer.enter-from-below {
+  opacity: 0;
+  transform: translateY(7px) scale(0.98);
+  filter: blur(2px);
+  pointer-events: none;
+  transition: none;
+}
+
+/* ---- Layer 1: Receiving Progress ---- */
+.recv-layer {
+  gap: 9px;
+  padding-right: 4px;
+}
+.recv-badge {
+  position: relative;
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-500);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: background 220ms ease, color 220ms ease, transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.recv-badge.done {
+  background: var(--ok-bg);
+  color: var(--ok-fg);
+  transform: scale(1.04);
+}
+.recv-badge.failed {
+  background: var(--err-bg);
+  color: var(--err-fg);
+}
+.recv-badge svg {
+  width: 15px;
+  height: 15px;
+}
+.recv-badge.receiving svg {
+  animation: arrowNudge 1.35s ease-in-out infinite;
+}
+@keyframes arrowNudge {
+  0%, 100% { transform: translateY(-1px); opacity: 0.9; }
+  50% { transform: translateY(1.5px); opacity: 1; }
+}
+
+.recv-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  min-width: 196px;
+}
+.recv-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  line-height: 1.15;
+}
+.recv-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+.recv-pct {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-500);
+  transition: color 200ms ease;
+}
+.recv-pct.done { color: var(--ok-fg); }
+.recv-pct.failed { color: var(--err-fg); }
+
+.recv-bottom {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 11px;
+}
+.recv-track {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 96px;
+  height: 3.5px;
+  border-radius: 999px;
+  background: var(--track-bg);
+  overflow: hidden;
+}
+.recv-bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: var(--accent-500);
+  transition: width 110ms linear, background 200ms ease;
+}
+.recv-bar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent 0%, rgba(255, 255, 255, 0.45) 50%, transparent 100%);
+  transform: translateX(-100%);
+  animation: barSheen 1.4s ease-in-out infinite;
+}
+.recv-bar.done {
+  background: var(--ok-fg);
+}
+.recv-bar.done::after,
+.recv-bar.failed::after { display: none; }
+.recv-bar.failed { background: var(--err-fg); }
+
+.recv-track.indeterminate .recv-bar {
+  width: 38%;
+  animation: barIndeterminate 1.25s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+.recv-track.indeterminate .recv-bar::after { display: none; }
+
+@keyframes barSheen {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+@keyframes barIndeterminate {
+  0% { left: -40%; width: 34%; }
+  50% { left: 32%; width: 42%; }
+  100% { left: 105%; width: 30%; }
+}
+
+.recv-bytes {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+/* ---- Layer 2: Action Cue (1:1 with prototype/cue.html) ---- */
+.action-layer {
+  gap: 6px;
+}
+.cue .btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 32px;
+  padding: 0 11px 0 12px;
+  border-radius: 999px;
+  background: var(--accent-500);
+  color: #ffffff;
+  font-weight: 500;
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: background 120ms ease, transform 100ms ease;
+}
+.cue .btn-primary:hover { background: var(--accent-600); }
+.cue .btn-primary:active { transform: scale(0.98); }
+.cue .btn-primary .keycap {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.20);
+  border: 1px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+.cue .sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin: 0 2px;
+}
+.cue .btn-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: background 120ms ease;
+}
+.cue .btn-sec:hover { background: var(--bg-subtle-hover); }
+
+/* Persistent Right Close / Cancel / Countdown Ring Button (30x30) */
+.cue .btn-close-ring {
+  position: relative;
+  z-index: 2;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  transition: background 120ms ease, color 120ms ease, transform 100ms ease;
+}
+.cue .btn-close-ring:hover {
+  background: var(--bg-subtle-hover);
+  color: var(--text-primary);
+}
+.cue .btn-close-ring.cancel-mode:hover {
+  background: var(--err-bg);
+  color: var(--err-fg);
+}
+.cue .btn-close-ring:active { transform: scale(0.95); }
+
+.cue .ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 30px;
+  height: 30px;
+  transform: rotate(-90deg);
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+.cue .ring-svg.visible { opacity: 1; }
+.cue .ring-track { fill: none; stroke: var(--border); stroke-width: 1.75; }
+.cue .ring-prog { fill: none; stroke: var(--accent-500); stroke-width: 1.75; stroke-linecap: round; }
+
+/* Interactive Inspector Bar below Stage */
+.inspector {
+  margin-top: 14px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.inspector-group {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+.inspector-group strong { color: var(--text-primary); font-weight: 500; }
+.scrubber {
+  width: 170px;
+  accent-color: var(--accent-500);
+  cursor: pointer;
+}
+.mono-val {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  color: var(--text-primary);
+  min-width: 34px;
+}
+
+.spec-note {
+  margin-top: 12px;
+  padding: 12px 16px;
+  border-radius: 12px;
+  background: var(--bg-window);
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 10px 20px;
+}
+.spec-note strong { color: var(--text-primary); font-weight: 500; }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-mark">U</div>
+    <div>
+      <div class="brand-title">UniClipboard · Cue 接收进度与操作胶囊变形原型</div>
+      <div class="brand-sub">44px Floating Pill 同位无缝变形：接收进度 →（可选）后续操作胶囊</div>
+    </div>
+  </div>
+  <div class="controls">
+    <div class="seg" id="flowSeg">
+      <button data-flow="morph-dual" class="active">接收 → 变形操作胶囊</button>
+      <button data-flow="receive-only">仅接收进度（无后续 Cue）</button>
+      <button data-flow="indeterminate">未知总大小</button>
+      <button data-flow="failed">接收中断</button>
+    </div>
+    <button class="ctrl-btn accent" id="btnReplay">重播演示</button>
+    <button class="ctrl-btn" id="btnNearEnd">直达变形瞬间 (85%)</button>
+    <button class="ctrl-btn" id="btnTheme">切换明/暗</button>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="stage">
+    <div class="stage-mock">
+      <div class="stage-mock-side">
+        <div class="mock-line" style="width:60%; height:10px; margin-bottom:8px;"></div>
+        <div class="mock-line" style="width:78%"></div>
+        <div class="mock-line" style="width:64%"></div>
+        <div class="mock-line" style="width:84%"></div>
+        <div class="mock-line" style="width:52%"></div>
+      </div>
+      <div class="stage-mock-main">
+        <div class="mock-line" style="width:32%; height:11px; margin-bottom:10px;"></div>
+        <div class="mock-line" style="width:88%"></div>
+        <div class="mock-line" style="width:80%"></div>
+        <div class="mock-line" style="width:92%"></div>
+        <div class="mock-line" style="width:66%"></div>
+        <div class="mock-line" style="width:76%; margin-top:14px;"></div>
+        <div class="mock-line" style="width:84%"></div>
+        <div class="mock-line" style="width:54%"></div>
+      </div>
+    </div>
+
+    <!-- Live State Machine Indicator -->
+    <div class="stage-phase-track" id="phaseTrack">
+      <span class="phase-chip" data-p="receiving">1. 接收中</span>
+      <span class="phase-arrow">→</span>
+      <span class="phase-chip" data-p="completed">2. 接收完成</span>
+      <span class="phase-arrow">→</span>
+      <span class="phase-chip" data-p="action">3. 操作胶囊</span>
+    </div>
+
+    <div class="stage-paused" id="pausedBadge">悬停暂停倒计时</div>
+    <div class="stage-feedback" id="feedbackBadge"></div>
+
+    <!-- Persistent Floating Pill -->
+    <div class="cue-slot" id="cueSlot">
+      <div class="cue" id="cuePill">
+        <div class="cue-wash" id="cueWash"><div class="cue-wash-fill" id="cueWashFill"></div></div>
+        <div class="cue-body" id="cueBody">
+          <div class="cue-layer recv-layer active" id="recvLayer"></div>
+          <div class="cue-layer action-layer enter-from-below" id="actionLayer"></div>
+        </div>
+        <button class="btn-close-ring cancel-mode" id="closeBtn" aria-label="放弃接收" title="放弃接收">
+          <svg class="ring-svg" id="ringSvg" viewBox="0 0 30 30">
+            <circle class="ring-track" cx="15" cy="15" r="13"></circle>
+            <circle class="ring-prog" id="ringProg" cx="15" cy="15" r="13"></circle>
+          </svg>
+          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round">
+            <line x1="18" y1="6" x2="6" y2="18"></line>
+            <line x1="6" y1="6" x2="18" y2="18"></line>
+          </svg>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Interactive Inspection Controls -->
+  <div class="inspector">
+    <div class="inspector-group">
+      <strong>后续操作胶囊宽度：</strong>
+      <div class="seg" id="actionVariantSeg">
+        <button data-variant="single">单动作（变窄）</button>
+        <button data-variant="dual" class="active">主 + 1 次要</button>
+        <button data-variant="triple">主 + 2 次要（变宽）</button>
+      </div>
+    </div>
+    <div class="inspector-group">
+      <strong>手动拖动进度：</strong>
+      <input type="range" class="scrubber" id="progressScrubber" min="0" max="100" value="0">
+      <span class="mono-val" id="scrubberVal">0%</span>
+      <button class="ctrl-btn" id="btnTogglePlay">暂停</button>
+    </div>
+  </div>
+
+  <div class="spec-note">
+    <div><strong>1. 同位 44px 胶囊：</strong>接收进度复用现有 44px 全圆角毛玻璃胶囊，不抢焦点、不泄露文件名/正文，仅展示来源设备、内容类别、进度条与字节进度。</div>
+    <div><strong>2. 丝滑变形（有后续 Cue）：</strong>到达 100% 后短暂闪烁绿色「已接收」（280ms），随后胶囊保持居中平滑过渡宽度，内容上下微移交叉淡入为操作胶囊，右侧 30×30 关闭键原地浮现 5s 倒计时环。</div>
+    <div><strong>3. 无后续 Cue 与中断：</strong>若无插件动作，完成后展示「已接收」约 1.1s 后向下轻柔收起；接收中点击右侧 ×（或按 Esc）可放弃接收。</div>
+  </div>
+</main>
+
+<script>
+const ICONS = {
+  download: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><polyline points="7 11 12 16 17 11"/><path d="M5 20h14"/></svg>`,
+  check: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  alert: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+  file: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>`,
+  folder: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+  share: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>`,
+  qr: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3h-3z"/><path d="M20 14v7"/><path d="M14 20h3"/></svg>`,
+  link: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>`
+};
+
+const ACTION_VARIANTS = {
+  single: [
+    { title: '打开文件', icon: 'file', effect: '使用系统默认应用打开已接收文件' }
+  ],
+  dual: [
+    { title: '打开文件', icon: 'file', effect: '使用系统默认应用打开已接收文件' },
+    { title: '访达中显示', icon: 'folder', effect: '在访达中定位已接收文件' }
+  ],
+  triple: [
+    { title: '打开文件', icon: 'file', effect: '使用系统默认应用打开已接收文件' },
+    { title: '访达中显示', icon: 'folder', effect: '在访达中定位已接收文件' },
+    { title: '文叔叔分享', icon: 'share', effect: '上传并复制分享链接' }
+  ]
+};
+
+const FLOWS = {
+  'morph-dual': {
+    title: '正在接收来自 MacBook Pro 的文件',
+    doneTitle: '已接收来自 MacBook Pro 的文件',
+    totalMB: 48.0,
+    indeterminate: false,
+    hasFollowUp: true,
+    failAt: null
+  },
+  'receive-only': {
+    title: '正在接收来自 iPhone 的图片',
+    doneTitle: '已接收来自 iPhone 的图片',
+    totalMB: 12.6,
+    indeterminate: false,
+    hasFollowUp: false,
+    failAt: null
+  },
+  'indeterminate': {
+    title: '正在接收 3 个文件（来自 iPad）',
+    doneTitle: '已接收 3 个文件（来自 iPad）',
+    totalMB: 0,
+    indeterminate: true,
+    hasFollowUp: true,
+    failAt: null
+  },
+  'failed': {
+    title: '正在接收来自 MacBook Pro 的文件夹',
+    doneTitle: '',
+    totalMB: 120.0,
+    indeterminate: false,
+    hasFollowUp: false,
+    failAt: 0.46
+  }
+};
+
+const ACTION_TTL_MS = 5000;
+const RING_CIRC = 2 * Math.PI * 13;
+
+const slotEl = document.getElementById('cueSlot');
+const pillEl = document.getElementById('cuePill');
+const washEl = document.getElementById('cueWash');
+const washFillEl = document.getElementById('cueWashFill');
+const recvLayerEl = document.getElementById('recvLayer');
+const actionLayerEl = document.getElementById('actionLayer');
+const closeBtnEl = document.getElementById('closeBtn');
+const ringSvgEl = document.getElementById('ringSvg');
+const ringProgEl = document.getElementById('ringProg');
+const pausedEl = document.getElementById('pausedBadge');
+const feedbackEl = document.getElementById('feedbackBadge');
+const phaseTrackEl = document.getElementById('phaseTrack');
+const scrubberEl = document.getElementById('progressScrubber');
+const scrubberValEl = document.getElementById('scrubberVal');
+const btnTogglePlay = document.getElementById('btnTogglePlay');
+
+ringProgEl.setAttribute('stroke-dasharray', String(RING_CIRC));
+ringProgEl.setAttribute('stroke-dashoffset', '0');
+
+const state = {
+  flow: 'morph-dual',
+  actionVariant: 'dual',
+  phase: 'receiving', // 'receiving' | 'completed' | 'action' | 'failed' | 'dismissed'
+  progress: 0,        // 0..1
+  indetElapsed: 0,    // ms
+  playing: true,
+  hovered: false,
+  actionRemaining: ACTION_TTL_MS,
+  timers: []
+};
+
+function clearTimers() {
+  state.timers.forEach(clearTimeout);
+  state.timers = [];
+}
+function later(fn, ms) {
+  const id = setTimeout(fn, ms);
+  state.timers.push(id);
+  return id;
+}
+
+function showFeedback(msg, isErr = false) {
+  feedbackEl.textContent = msg;
+  feedbackEl.classList.toggle('err', isErr);
+  feedbackEl.classList.add('show');
+  clearTimeout(feedbackEl._t);
+  feedbackEl._t = setTimeout(() => feedbackEl.classList.remove('show'), 2200);
+}
+
+function updatePhaseTrack() {
+  const flow = FLOWS[state.flow];
+  const chips = phaseTrackEl.querySelectorAll('.phase-chip');
+  const arrows = phaseTrackEl.querySelectorAll('.phase-arrow');
+  // Show/hide 3rd chip depending on flow
+  chips[2].style.display = flow.hasFollowUp ? '' : 'none';
+  arrows[1].style.display = flow.hasFollowUp ? '' : 'none';
+  chips[1].textContent = flow.failAt ? '2. 接收中断' : '2. 接收完成';
+
+  chips.forEach(c => c.classList.remove('active', 'done', 'err'));
+  if (state.phase === 'receiving') {
+    chips[0].classList.add('active');
+  } else if (state.phase === 'completed') {
+    chips[0].classList.add('done');
+    chips[1].classList.add('done');
+  } else if (state.phase === 'failed') {
+    chips[0].classList.add('done');
+    chips[1].classList.add('err');
+  } else if (state.phase === 'action') {
+    chips[0].classList.add('done');
+    chips[1].classList.add('done');
+    chips[2].classList.add('active');
+  }
+}
+
+function renderRecvDOM(mode = 'receiving') {
+  const flow = FLOWS[state.flow];
+  const isDone = mode === 'completed';
+  const isFailed = mode === 'failed';
+  const isIndet = flow.indeterminate && mode === 'receiving';
+
+  const badgeIcon = isDone ? ICONS.check : isFailed ? ICONS.alert : ICONS.download;
+  const badgeClass = isDone ? 'done' : isFailed ? 'failed' : 'receiving';
+  const titleText = isDone ? flow.doneTitle : isFailed ? '接收中断，连接已断开' : flow.title;
+  const pctText = isDone ? '已接收' : isFailed ? '失败' : isIndet ? '传输中…' : `${Math.round(state.progress * 100)}%`;
+  const pctClass = isDone ? 'done' : isFailed ? 'failed' : '';
+
+  let bytesText = '';
+  if (isDone) {
+    bytesText = flow.totalMB > 0 ? `${flow.totalMB.toFixed(1)} MB · 已写入剪贴板` : '已写入剪贴板';
+  } else if (isFailed) {
+    const doneMB = (flow.totalMB * state.progress).toFixed(1);
+    bytesText = `${doneMB} / ${flow.totalMB.toFixed(1)} MB`;
+  } else if (isIndet) {
+    const mb = (state.indetElapsed / 1000 * 1.4).toFixed(1);
+    bytesText = `已接收 ${mb} MB`;
+  } else {
+    const doneMB = (flow.totalMB * state.progress).toFixed(1);
+    bytesText = `${doneMB} / ${flow.totalMB.toFixed(1)} MB`;
+  }
+
+  recvLayerEl.innerHTML = `
+    <div class="recv-badge ${badgeClass}">${badgeIcon}</div>
+    <div class="recv-info">
+      <div class="recv-top">
+        <span class="recv-title">${titleText}</span>
+        <span class="recv-pct ${pctClass}" id="recvPct">${pctText}</span>
+      </div>
+      <div class="recv-bottom">
+        <div class="recv-track ${isIndet ? 'indeterminate' : ''}" id="recvTrack">
+          <div class="recv-bar ${isDone ? 'done' : isFailed ? 'failed' : ''}" id="recvBar" style="width:${isIndet ? '' : Math.round(state.progress * 100) + '%'}"></div>
+        </div>
+        <span class="recv-bytes" id="recvBytes">${bytesText}</span>
+      </div>
+    </div>`;
+}
+
+function renderActionDOM() {
+  const acts = ACTION_VARIANTS[state.actionVariant];
+  const [primary, ...secondary] = acts;
+  const secHTML = secondary.length
+    ? `<span class="sep"></span>` + secondary.map((a, i) =>
+        `<button class="btn-sec" data-act="${i + 1}">${ICONS[a.icon]}<span>${a.title}</span></button>`
+      ).join('')
+    : '';
+  actionLayerEl.innerHTML = `
+    <button class="btn-primary" data-act="0">
+      ${ICONS[primary.icon]}
+      <span>${primary.title}</span>
+      <span class="keycap">Space</span>
+    </button>
+    ${secHTML}`;
+  actionLayerEl.querySelectorAll('[data-act]').forEach(btn => {
+    btn.addEventListener('click', () => triggerAction(Number(btn.dataset.act), false));
+  });
+}
+
+// Compute exact capsule outer width for a given layer so .cue smoothly animates width
+function measurePillWidthFor(layerEl) {
+  // padding-left(6) + layer width + gap(6) + closeBtn(30) + padding-right(6) + border(2)
+  const layerW = Math.ceil(layerEl.getBoundingClientRect().width);
+  return layerW + 6 + 6 + 30 + 6 + 2;
+}
+
+function syncRecvProgressUI() {
+  const flow = FLOWS[state.flow];
+  const pct = Math.round(state.progress * 100);
+  scrubberEl.value = String(pct);
+  scrubberValEl.textContent = flow.indeterminate ? '…' : `${pct}%`;
+
+  if (state.phase !== 'receiving') return;
+  const pctEl = document.getElementById('recvPct');
+  const barEl = document.getElementById('recvBar');
+  const bytesEl = document.getElementById('recvBytes');
+  if (flow.indeterminate) {
+    if (bytesEl) bytesEl.textContent = `已接收 ${(state.indetElapsed / 1000 * 1.4).toFixed(1)} MB`;
+  } else {
+    if (pctEl) pctEl.textContent = `${pct}%`;
+    if (barEl) barEl.style.width = `${pct}%`;
+    if (bytesEl) bytesEl.textContent = `${(flow.totalMB * state.progress).toFixed(1)} / ${flow.totalMB.toFixed(1)} MB`;
+    washFillEl.style.width = `${pct}%`;
+  }
+}
+
+function startDemo(initialProgress = 0) {
+  clearTimers();
+  const flow = FLOWS[state.flow];
+  state.phase = 'receiving';
+  state.progress = initialProgress;
+  state.indetElapsed = initialProgress * 2600;
+  state.playing = true;
+  state.actionRemaining = ACTION_TTL_MS;
+  btnTogglePlay.textContent = '暂停';
+
+  // Reset layers & wash
+  renderRecvDOM('receiving');
+  renderActionDOM();
+
+  recvLayerEl.className = 'cue-layer recv-layer active';
+  actionLayerEl.className = 'cue-layer action-layer enter-from-below';
+
+  washEl.className = 'cue-wash' + (flow.indeterminate ? ' indeterminate' : '');
+  washFillEl.style.width = flow.indeterminate ? '' : `${Math.round(initialProgress * 100)}%`;
+
+  ringSvgEl.classList.remove('visible');
+  closeBtnEl.classList.add('cancel-mode');
+  closeBtnEl.title = '放弃接收';
+  closeBtnEl.setAttribute('aria-label', '放弃接收');
+  pausedEl.classList.remove('show');
+
+  // Set pill width without animating from previous dismissed state
+  pillEl.style.transition = 'none';
+  pillEl.style.width = measurePillWidthFor(recvLayerEl) + 'px';
+  void pillEl.offsetWidth;
+  pillEl.style.transition = '';
+
+  // Soft rise-in animation
+  slotEl.classList.remove('dismissed');
+  slotEl.classList.add('entering');
+  void slotEl.offsetWidth;
+  slotEl.classList.remove('entering');
+
+  syncRecvProgressUI();
+  updatePhaseTrack();
+}
+
+function enterCompleted() {
+  if (state.phase !== 'receiving') return;
+  const flow = FLOWS[state.flow];
+  state.phase = 'completed';
+  state.progress = 1;
+  scrubberEl.value = '100';
+  scrubberValEl.textContent = '100%';
+
+  renderRecvDOM('completed');
+  washEl.className = 'cue-wash done';
+  updatePhaseTrack();
+
+  // Gently adjust width if completed text width differs slightly
+  pillEl.style.width = measurePillWidthFor(recvLayerEl) + 'px';
+
+  if (flow.hasFollowUp) {
+    // Brief green completion beat (300ms), then morph into Action Cue!
+    later(() => morphToActionCue(), 300);
+  } else {
+    // No follow-up Cue: hold "已接收" briefly, then dismiss smoothly
+    later(() => dismiss('接收完成，已写入剪贴板（无后续操作胶囊）'), 1150);
+  }
+}
+
+function morphToActionCue() {
+  if (state.phase !== 'completed') return;
+  state.phase = 'action';
+  state.actionRemaining = ACTION_TTL_MS;
+  ringProgEl.style.strokeDashoffset = '0';
+
+  renderActionDOM();
+  const targetW = measurePillWidthFor(actionLayerEl);
+
+  // Fade out ambient progress wash
+  washEl.classList.add('hidden');
+
+  // Switch close button from cancel-mode to countdown-ring mode
+  closeBtnEl.classList.remove('cancel-mode');
+  closeBtnEl.title = '关闭';
+  closeBtnEl.setAttribute('aria-label', '关闭');
+  ringSvgEl.classList.add('visible');
+
+  // Prepare action layer below, then cross-fade + width morph simultaneously
+  actionLayerEl.className = 'cue-layer action-layer enter-from-below';
+  void actionLayerEl.offsetWidth;
+
+  pillEl.style.width = targetW + 'px';
+  recvLayerEl.className = 'cue-layer recv-layer exit-up';
+  actionLayerEl.className = 'cue-layer action-layer active';
+
+  updatePhaseTrack();
+}
+
+function enterFailed() {
+  if (state.phase !== 'receiving') return;
+  state.phase = 'failed';
+  renderRecvDOM('failed');
+  washEl.className = 'cue-wash failed';
+  pillEl.style.width = measurePillWidthFor(recvLayerEl) + 'px';
+  updatePhaseTrack();
+  showFeedback('传输连接中断，已自动清理临时文件', true);
+  later(() => dismiss(), 2000);
+}
+
+function dismiss(msg, isErr = false) {
+  if (state.phase === 'dismissed') return;
+  clearTimers();
+  state.phase = 'dismissed';
+  slotEl.classList.add('dismissed');
+  pausedEl.classList.remove('show');
+  updatePhaseTrack();
+  if (msg) showFeedback(msg, isErr);
+}
+
+function triggerAction(idx, viaKey) {
+  if (state.phase !== 'action') return;
+  const act = ACTION_VARIANTS[state.actionVariant][idx];
+  if (!act) return;
+  dismiss(`${viaKey ? '快捷键触发' : '点击触发'}「${act.title}」→ ${act.effect}`);
+}
+
+// Close / Cancel button behavior adapts to current phase
+closeBtnEl.addEventListener('click', () => {
+  if (state.phase === 'receiving') {
+    dismiss('已放弃接收（向引擎发送 DiscardReceive）', true);
+  } else {
+    dismiss('已关闭 Cue');
+  }
+});
+
+// Hover pauses 5s countdown in Action Cue phase (matches existing Cue behavior)
+slotEl.addEventListener('mouseenter', () => {
+  state.hovered = true;
+  if (state.phase === 'action') pausedEl.classList.add('show');
+});
+slotEl.addEventListener('mouseleave', () => {
+  state.hovered = false;
+  pausedEl.classList.remove('show');
+});
+
+// Animation Loop
+let lastTs = performance.now();
+function tick(now) {
+  const dt = Math.min(now - lastTs, 80);
+  lastTs = now;
+
+  if (state.phase === 'receiving' && state.playing) {
+    const flow = FLOWS[state.flow];
+    if (flow.indeterminate) {
+      state.indetElapsed += dt;
+      syncRecvProgressUI();
+      if (state.indetElapsed >= 2400) {
+        enterCompleted();
+      }
+    } else {
+      // Smooth realistic transfer curve (~2.8s total)
+      const speed = 0.00034 + 0.00010 * Math.sin(state.progress * Math.PI);
+      state.progress = Math.min(1, state.progress + dt * speed);
+      syncRecvProgressUI();
+      if (flow.failAt && state.progress >= flow.failAt) {
+        enterFailed();
+      } else if (state.progress >= 1) {
+        enterCompleted();
+      }
+    }
+  } else if (state.phase === 'action' && !state.hovered) {
+    state.actionRemaining = Math.max(0, state.actionRemaining - dt);
+    const ratio = state.actionRemaining / ACTION_TTL_MS;
+    ringProgEl.style.strokeDashoffset = String(RING_CIRC * (1 - ratio));
+    if (state.actionRemaining <= 0) {
+      dismiss('5s 倒计时结束，操作胶囊自动收起');
+    }
+  }
+
+  requestAnimationFrame(tick);
+}
+
+// Topbar & Inspector Controls
+document.getElementById('flowSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-flow]');
+  if (!btn) return;
+  state.flow = btn.dataset.flow;
+  document.querySelectorAll('#flowSeg button').forEach(b => b.classList.toggle('active', b === btn));
+  startDemo(0);
+});
+
+document.getElementById('actionVariantSeg').addEventListener('click', (e) => {
+  const btn = e.target.closest('button[data-variant]');
+  if (!btn) return;
+  state.actionVariant = btn.dataset.variant;
+  document.querySelectorAll('#actionVariantSeg button').forEach(b => b.classList.toggle('active', b === btn));
+  if (state.phase === 'action') {
+    renderActionDOM();
+    pillEl.style.width = measurePillWidthFor(actionLayerEl) + 'px';
+  } else {
+    // Replay from 85% so user immediately sees the new morph target width
+    if (!FLOWS[state.flow].hasFollowUp) {
+      state.flow = 'morph-dual';
+      document.querySelectorAll('#flowSeg button').forEach(b => b.classList.toggle('active', b.dataset.flow === 'morph-dual'));
+    }
+    startDemo(0.85);
+  }
+});
+
+document.getElementById('btnReplay').addEventListener('click', () => startDemo(0));
+document.getElementById('btnNearEnd').addEventListener('click', () => {
+  if (FLOWS[state.flow].failAt) {
+    state.flow = 'morph-dual';
+    document.querySelectorAll('#flowSeg button').forEach(b => b.classList.toggle('active', b.dataset.flow === 'morph-dual'));
+  }
+  startDemo(0.85);
+});
+document.getElementById('btnTheme').addEventListener('click', () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+});
+
+btnTogglePlay.addEventListener('click', () => {
+  if (state.phase === 'dismissed') {
+    startDemo(0);
+    return;
+  }
+  state.playing = !state.playing;
+  btnTogglePlay.textContent = state.playing ? '暂停' : '继续';
+});
+
+scrubberEl.addEventListener('input', () => {
+  const v = Number(scrubberEl.value) / 100;
+  if (state.phase !== 'receiving') {
+    startDemo(v);
+  }
+  state.playing = false;
+  btnTogglePlay.textContent = '继续';
+  state.progress = Math.min(0.99, v);
+  syncRecvProgressUI();
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' && state.phase === 'action') {
+    e.preventDefault();
+    triggerAction(0, true);
+  } else if (e.key === 'Escape') {
+    e.preventDefault();
+    if (state.phase === 'receiving') dismiss('Esc 放弃接收', true);
+    else dismiss('Esc 关闭 Cue');
+  } else if (e.key === 'r' || e.key === 'R') {
+    e.preventDefault();
+    startDemo(0);
+  }
+});
+
+startDemo(0);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

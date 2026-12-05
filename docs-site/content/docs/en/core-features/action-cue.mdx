@@ -1,15 +1,15 @@
 ---
 title: Action Cue
-description: A non-activating floating pill at the bottom of the screen that surfaces one-click or one-key follow-up actions for synced links, files, and matching plugin actions.
+description: A non-activating floating pill at the bottom of the screen that displays live receive progress for incoming transfers and morphs into one-click or one-key follow-up actions.
 ---
 
-Action Cue is a lightweight floating capsule in the desktop app (`unic-desktop`). When your clipboard receives a matching item—such as a web link or file synced from another device—a non-activating pill floats near the bottom center of the screen so you can press one key or click once to open the link, reveal or open the file, or run an enabled plugin action. Headless / CLI-only deployments do not show Action Cue.
+Action Cue is a lightweight floating capsule in the desktop app (`unic-desktop`). When receiving files, folders, or larger payloads (`>= 256 KiB`) from another device, the pill floats near the bottom center of the screen to show live transfer progress; when a matching item arrives—such as a web link, file, or plugin-matched entry—the pill appears or morphs seamlessly in place into an action capsule so you can press one key or click once to open the link, reveal or open the file, or run an enabled plugin action. Headless / CLI-only deployments do not show Action Cue.
 
 ![Close-up of the floating Action Cue pill showing the primary action with a Space keycap, a secondary action, and the circular countdown dismiss button](/images/docs/core-features/action-cue-pill.png)
 
 ## Pill Anatomy & Interaction
 
-The capsule uses a compact single-row layout that **shows only action titles and icons—never raw clipboard text or URLs**—and surfaces up to 3 candidate actions at a time:
+In action mode, the capsule uses a compact single-row layout that **shows only action titles and icons—never raw clipboard text or URLs**—and surfaces up to 3 candidate actions at a time:
 
 | Element | Behavior |
 |---|---|
@@ -19,9 +19,17 @@ The capsule uses a compact single-row layout that **shows only action titles and
 
 - **Non-activating & click-through**: Showing the pill never steals keyboard focus from your active app, and the transparent shadow area around the pill passes mouse input through to underlying windows.
 - **Hover to pause**: Hovering over the pill pauses the countdown and keeps the Cue slot alive until you move the pointer away.
-- **Ephemeral shortcut**: The default trigger shortcut (`Space`) is active **only while the pill is visible** and is released immediately once triggered, dismissed, or expired, so normal typing is unaffected.
+- **Ephemeral shortcut**: The default trigger shortcut (`Space`) is active **only while an Action Cue slot is visible (never registered during receive progress)** and is released immediately once triggered, dismissed, or expired, so normal typing is unaffected.
 
 ![Action Cue floating cleanly at the bottom center of a Windows 11 desktop without stealing focus from the foreground window](/images/docs/core-features/action-cue-desktop.png)
+
+## Live Receive Progress & Seamless Morph
+
+When receiving inbound files, folders, or payloads of **256 KiB or larger** from another device, the same 44 px floating pill first displays live transfer progress:
+
+- **Minimal transfer metadata only**: Shows the source device name, content category, progress bar, and received/total bytes (or an indeterminate gliding bar when total size is unknown)—never filenames, file paths, or clipboard text.
+- **Discard mid-transfer**: Clicking the `×` button on the right discards the in-flight transfer and cleans up temporary data.
+- **Seamless transition on completion**: Once received, the pill briefly shows a green completion state. If follow-up actions are available (such as "Open file" / "Reveal in folder" or a plugin action), the same capsule **morphs smoothly in place** into the Action Cue with its 5-second countdown ring; otherwise it auto-dismisses after a brief hold.
 
 ## Built-in Quick Open Actions
 
@@ -75,5 +83,5 @@ See [Configuration](../reference/configuration) for the full reference.
 
 ## Privacy & Ephemeral Process Model
 
-- **Content-free UI and IPC**: The pill displays action titles and icons only—never clipboard text, file paths, or URLs—and IPC notifications carry only an opaque `cue_id`.
+- **Content-free UI and IPC**: Action mode displays action titles and icons only, and receive-progress mode displays source device, content category, and byte progress only—never clipboard text, filenames, file paths, or URLs. Inter-process notifications carry only opaque identifiers.
 - **On-demand window lifecycle**: The Cue window (`unic-desktop --cue`) is launched on demand and exits automatically once triggered, dismissed, or expired so it keeps no idle GUI window around.

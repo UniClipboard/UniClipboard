@@ -219,11 +219,15 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	if unixListener, ok := ln.(*net.UnixListener); ok {
 		unixListener.SetUnlinkOnClose(false)
 	}
+	if err := n.ConfigureExternal(settings.Current().ExternalAPI); err != nil {
+		settings.ApplyFailed(err)
+	}
 	go func() { _ = settings.Watch(ctx) }()
 	endHTTP := observability.StartupPhase(ctx, "http_ready")
 	mux := http.NewServeMux()
 	lifecycle.Register(mux)
 	mux.Handle("/", server.Handler(n, settings))
+	mux.HandleFunc("POST /v1/external-api/token/rotate", rotateExternalAPIToken(n))
 	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle, n.ApplyPlainTextHistory)
 	registerDesktopNotifications(ctx, mux, n, settings, lifecycle)
 	registerDesktopUpdate(ctx, mux, settings, lifecycle, dir, sock)

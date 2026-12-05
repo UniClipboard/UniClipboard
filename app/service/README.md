@@ -25,10 +25,27 @@ Commands that wait for another device (`pair`, `device add`, `dev logs level --f
 `send` waits for its own send to finish and exits 4 when the content was committed but the send was not fully completed.
 
 See [headless architecture](../../docs/architecture/headless.md) and the [local service contract](../../docs/contracts/local-service-contract.md).
+
 The `unic init` command initializes a profile for first use (offering an interactive import/fresh choice when v1 data is detected), and `unic migrate` performs offline v1 history import in-process.
 Run `unic migrate --help` for flags, exit codes, and backup notes.
 Business commands require the selected data directory to be initialized once through CLI or Desktop. JSON and noninteractive invocations receive the same actionable refusal (exit 6, `migration_required`). Help and version remain accessible. A partial import remains pending. A profile initialized before an optional import remains usable. See the [initialization contract](../../docs/contracts/local-service-contract.md#explicit-cli-migration-initialization).
 
+## External clipboard API
+
+The optional HTTP and SSE clipboard endpoint defaults to off. Enable it in
+Desktop Settings > External API or on a persistent daemon:
+
+```sh
+unic init
+unic daemon start
+unic config set external_api.enabled true
+unic api token show
+```
+
+Use the token as a Bearer credential at `http://127.0.0.1:17420/ext/v1/`.
+Set `external_api.allow_read` and `external_api.allow_write` independently.
+`unic api token rotate` replaces the credential and disconnects existing
+event streams. See the [external clipboard API contract](../../docs/contracts/local-service-contract.md#external-clipboard-api).
 
 ## Login startup
 

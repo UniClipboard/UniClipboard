@@ -1,0 +1,202 @@
+---
+title: 外部剪贴板接口
+description: 让本机程序通过 HTTP 读写剪贴板，并通过 SSE 订阅剪贴板变更。
+---
+
+外部接口让同一台机器上的程序通过 HTTP 使用 UniClipboard。脚本可以读取复制的文本，编辑器可以把片段写入剪贴板，自动化程序可以订阅变更并按需读取内容。无头服务也可以提供最近从已配对设备收到的内容，并向同步和历史流水线提交新内容。
+
+监听默认关闭，仅接受回环连接。每个请求都需要当前配置档的访问令牌。设备配对、历史浏览、配置管理和服务控制仍通过私有控制套接字操作。
+
+## 启用和连接
+
+在桌面端打开 **设置 → 同步与数据 → 外部接口**，打开 **启用外部接口**。页面显示已配置的接口地址，以及独立的读取和写入开关。
+
+在无头主机上，[初始化配置档](./installation#首次初始化)，然后启动常驻服务并启用接口。
+
+```sh
+unic daemon start
+unic config set external_api.enabled true
+```
+
+为服务、配置命令和令牌命令使用同一个配置档。独立运行的常驻服务和桌面端启动的常驻服务都可以提供接口。CLI 临时服务始终跳过监听。
+
+以下示例使用 POSIX Shell 和默认地址。请妥善保管令牌，仅通过 `Authorization: Bearer` 请求头发送。接口拒绝非空的 `Origin` 请求头，仅接受指定端口的回环 `Host`。浏览器工具可以通过本机脚本或后端调用此接口。
+
+```sh
+api='http://127.0.0.1:17420/ext/v1'
+token=$(unic api token show)
+
+api_curl() {
+  curl --noproxy '*' --silent --show-error --fail-with-body \
+    -H "Authorization: Bearer $token" "$@"
+}
+
+api_curl "$api/health"
+```
+
+`unic api token show` 输出访问令牌，并在需要时生成令牌。使用 `unic api token rotate` 生成新令牌，并断开使用旧令牌的事件流。轮换后，读取新令牌再重新连接。令牌保存在配置档的私有文件 `external-api.token` 中。
+
+## 接口列表
+
+| 方法和路径 | 权限 | 职责 |
+|---|---|---|
+| `GET /ext/v1/health` | 访问令牌 | 确认接口可用并查询能力 |
+| `GET /ext/v1/clipboard` | 读取 | 查看剪贴板部件，或直接读取文本和 PNG |
+| `GET /ext/v1/clipboard/parts/{index}` | 读取 | 按索引下载一个部件的字节 |
+| `PUT /ext/v1/clipboard` | 写入 | 写入系统剪贴板，或向历史和同步流水线提交内容 |
+| `GET /ext/v1/events` | 读取 | 订阅剪贴板及接收内容的变更通知 |
+
+### 检查接口状态
+
+`GET /health` 返回 `200`，响应示例如下。`read` 和 `write` 表示已配置的权限。`system_clipboard` 表示系统剪贴板适配器是否已就绪。
+
+```json
+{
+  "ok": true,
+  "capabilities": {
+    "read": true,
+    "write": true,
+    "system_clipboard": false
+  }
+}
+```
+
+### 读取剪贴板内容
+
+为 `GET /clipboard` 选择以下来源之一。下载部件的接口也接受相同的来源选项。
+
+| 来源 | 行为 |
+|---|---|
+| `system`（默认） | 读取当前系统剪贴板。适配器未就绪时返回 `503 clipboard_unavailable`。 |
+| `received` | 读取临时接收队列中的最新记录。添加 `ref` 可选择指定记录。队列默认最多保留 32 条记录，每条最多保留 30 分钟。 |
+| `auto` | 适配器就绪时读取系统剪贴板，否则读取临时接收队列。 |
+
+默认 JSON 响应包含实际来源 `source`、序列号 `seq`、接收记录标识 `ref` 和部件列表 `parts`。每个部件包含从零开始的索引 `index`、类型 `kind`、媒体类型 `mime` 和字节数 `size`。文件部件还包含显示名称 `name`。无可用内容时返回 `204 No Content`。
+
+```sh
+# 查看最近收到的远端内容
+api_curl "$api/clipboard?source=received"
+
+# 读取当前系统剪贴板中的纯文本
+api_curl -H 'Accept: text/plain' "$api/clipboard?source=system"
+
+# 保存 PNG 图像
+api_curl -H 'Accept: image/png' --output clipboard.png "$api/clipboard?source=system"
+```
+
+使用 `Accept: application/json` 显式请求元信息。使用 `Accept: text/plain` 或 `Accept: image/png` 直接获取对应格式。请求的格式不可用时返回 `406`。
+
+### 下载单个部件
+
+使用 `GET /clipboard/parts/{index}` 下载 JSON 响应列出的文件、HTML 或其他部件。接口以字节流返回内容，并发送 `Content-Type`、`Content-Length` 和 `Content-Disposition`。由客户端选择保存位置。
+
+```sh
+# 将 RECEIPT_ID 和 0 替换为元信息中的值
+api_curl --output received-part.bin \
+  "$api/clipboard/parts/0?source=received&ref=RECEIPT_ID"
+```
+
+从临时接收队列下载部件时，使用接收记录的 `ref`。新内容到达后，该参数仍选择同一条记录。下载系统剪贴板部件前，运行 `api_curl -i "$api/clipboard?source=system"` 读取元信息。将响应中的 `ETag` 值连同引号复制到部件请求的 `If-Match` 请求头中。剪贴板已变更时，服务返回 `409 clipboard_changed`。重新读取元信息后再下载。
+
+### 写入剪贴板内容
+
+使用 `PUT /clipboard`，并按程序的用途选择写入模式。
+
+| 模式 | 行为 |
+|---|---|
+| `auto`（默认） | 适配器就绪时写入系统剪贴板，否则通过无头流水线提交。 |
+| `system` | 通过活动的适配器写入系统剪贴板。适配器未就绪时返回 `503 clipboard_unavailable`。 |
+| `sync` | 向历史和同步流水线提交内容，保留当前系统剪贴板。 |
+
+同步遵循当前配置档的同步策略。使用 `sync=false` 只提交到本机。历史保留仍遵循配置档的历史策略。
+
+| Content-Type | 请求正文 | 上限 |
+|---|---|---|
+| `text/plain` | UTF-8 文本 | 4 MiB |
+| `application/json` | 一个或多个字段。支持 `text`、`html` 或 Base64 编码的 `png` | 4 MiB |
+| `image/png` | PNG 字节 | 16 MiB |
+| `multipart/form-data` | 一个或多个 `file` 字段 | 64 MiB，最多 20 个文件 |
+
+配置档的内容上限和单文件上限同时生效。使用安全的文件名，避免路径分隔符、路径跳转标记和控制字符。文件以字节传输。对于多部件上传，可在查询参数或表单字段中指定可选的 `mode` 和 `sync`。
+
+```sh
+# 写入桌面剪贴板，且不向其他设备发送
+api_curl -X PUT -H 'Content-Type: text/plain' \
+  --data-binary 'Text from a script' "$api/clipboard?mode=system&sync=false"
+
+# 通过无头流水线提交富文本。每次写入使用新键。
+api_curl -X PUT -H 'Content-Type: application/json' -H 'Idempotency-Key: notes-001' \
+  --data-binary '{"text":"Hello","html":"<p>Hello</p>"}' "$api/clipboard?mode=sync"
+
+# 通过无头流水线提交 PNG
+api_curl -X PUT -H 'Content-Type: image/png' \
+  --data-binary @image.png "$api/clipboard?mode=sync"
+
+# 通过无头流水线上传两个文件
+api_curl -X PUT -F 'file=@report.pdf' -F 'file=@notes.txt' "$api/clipboard?mode=sync"
+```
+
+成功响应包含 `ok`、实际写入模式 `mode`、`seq`、`client_write_id` 和 `sync_disposition`。`queued` 表示同步已排队。`not_requested` 表示结果只在本机。远端接收与应用剪贴板各有独立结果。若系统剪贴板已验证写入，但随后提交失败，响应中的 `sync_disposition` 可以是 `failed`。
+
+需要重试时，为每次逻辑写入选择一个 `Idempotency-Key`，并在重试时复用相同的键、内容和选项。键最多 128 字节。监听器返回该键的首次结果。使用同一键提交不同内容或选项时，返回 `409`。已完成的键在 30 分钟后过期。重启监听器会清除缓存。
+
+### 使用 SSE 订阅变更
+
+```sh
+api_curl --no-buffer "$api/events"
+```
+
+响应类型为 `text/event-stream`。处理以下事件。
+
+| 事件 | 含义 |
+|---|---|
+| `ready` | 事件流已打开。载荷包含当前的 `seq` 和 `capabilities`。 |
+| `clipboard.changed` | 剪贴板或接收内容已变更。载荷包含 `seq`、`source`、`origin`、`kind`、`formats`、`part_count` 和 `timestamp_ms`。接收事件包含记录的 `ref`。通过本接口写入系统剪贴板产生的事件包含 `client_write_id`。 |
+| `resync` | 游标已超出重放范围，或订阅队列已溢出。重新读取当前内容。 |
+
+事件只携带元信息。通过剪贴板读取接口获取正文。使用 `client_write_id` 忽略由当前程序写入产生的通知。读取时使用事件的 `source`。对于接收事件，使用 `source=received` 并传入事件的 `ref`。
+
+记录最后处理的 SSE `id`。重新连接时，在 `Last-Event-ID` 请求头中发送该值。监听器可以重放最近 64 次变更。每个连接最多排队 32 条事件。每 20 秒发送一条注释心跳。
+
+```sh
+# 将 LAST_ID 替换为最后处理的事件 ID
+api_curl --no-buffer -H 'Last-Event-ID: LAST_ID' "$api/events"
+```
+
+## 配置和排查
+
+配置档的 `config.toml` 使用以下默认值。
+
+```toml
+[external_api]
+enabled = false
+listen = "127.0.0.1:17420"
+allow_read = true
+allow_write = true
+```
+
+使用 `127.0.0.1`、`localhost` 或 `[::1]`，并指定 1 到 65535 之间的端口。服务将配置中的 `localhost` 绑定到 `127.0.0.1`。本机运行多个配置档时，为每个启用的监听器分配不同端口。保存后立即生效。修改地址或权限会重启监听器，并关闭现有事件流。
+
+```sh
+# 保留读取和订阅权限，关闭写入权限
+unic config set external_api.allow_read true
+unic config set external_api.allow_write false
+
+# 使用另一个本机端口
+unic config set external_api.listen '"127.0.0.1:17421"'
+
+# 关闭监听
+unic config set external_api.enabled false
+```
+
+| 结果 | 检查项 |
+|---|---|
+| 连接被拒绝 | 检查地址、配置档、常驻服务和 `external_api.enabled`。启用时若出现配置应用失败，检查端口是否已被占用。 |
+| `401` | 重新读取该配置档的访问令牌。 |
+| `403` | 检查对应的读写权限、回环 `Host` 和 `Origin` 请求头。 |
+| `409` | 如果 `ETag` 已过期，重新读取元信息。如果幂等键冲突，使用原始请求正文和同一键重试。 |
+| `413` 或 `415` | 检查请求大小或 `Content-Type`。 |
+| `429` | 降低并发数或关闭闲置事件流。监听器最多同时处理 4 个读请求、4 个写请求和 8 个事件流。 |
+| `503 clipboard_unavailable` | 使用已就绪的桌面适配器执行系统剪贴板操作。在无头主机上，读取使用 `source=received`，写入使用 `mode=sync`。 |
+
+普通读写请求和单个 SSE 帧的写入时限均为 8 秒。

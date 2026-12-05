@@ -97,6 +97,10 @@ enabled = false
 
 - 导出本地日志无需服务运行：`unic dev logs export --output ./unic-logs.tar.gz`。参见[诊断](../reference/diagnostics)。
 
+## 外部剪贴板接口
+
+常驻 `unicd` 可以为本机程序提供 HTTP 剪贴板操作和 SSE 变更通知。监听默认关闭。参见[外部剪贴板接口指南](./external-clipboard-api)，了解如何在无头主机上启用监听、读取收到的内容并提交新内容。
+
 ## 已知限制
 
 - 退出登录会话后服务是否继续运行取决于服务管理器。

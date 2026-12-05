@@ -147,6 +147,17 @@ unic config path
 
 See [Configuration Reference](../reference/configuration) for keys and defaults.
 
+## api
+
+```sh
+unic api token show
+unic api token rotate
+```
+
+Use the selected profile. `show` prints its bearer token and creates it on first use. `rotate` generates a new token and disconnects event streams authorized by the previous token. Both commands work without starting `unicd`.
+
+See the [External Clipboard API guide](./external-clipboard-api) for setup, endpoint details and examples.
+
 ## cloud
 
 ```sh
@@ -249,4 +260,4 @@ See [Diagnostics](../reference/diagnostics).
 unic --version --json
 ```
 
-Does not start the service and requires no initialization. `unic daemon` does not exist: the background service is the standalone `unicd` binary.
+This command works before profile initialization. Use `unic daemon start` to start the background `unicd` process.

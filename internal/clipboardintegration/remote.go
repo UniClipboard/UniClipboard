@@ -155,6 +155,8 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 				result.Snapshot, err = cb.Read(run)
 			case "copy":
 				err = cb.Send(run, cmd.Snapshot)
+			case "external-copy":
+				result.Sequence, err = cb.copyExternal(run, r, cmd)
 			case "apply":
 				err = cb.UseHistory(run, cmd.HistoryID)
 			case "restore":

@@ -1,0 +1,23 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+
+	"github.com/uniclipboard/unic/app/service/internal/host"
+	api "github.com/uniclipboard/unic/internal/localapi"
+)
+
+func rotateExternalAPIToken(n *host.Node) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		token, err := n.RotateExternalAPIToken()
+		if err != nil {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(api.ErrorBody{Error: "cannot rotate external API token", Reason: "unavailable"})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(api.ExternalAPIToken{Token: token})
+	}
+}

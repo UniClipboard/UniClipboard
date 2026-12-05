@@ -982,6 +982,7 @@ type session struct {
 
 	wlock              chan struct{} // buffered(1), serializes wire writes with cancellation support
 	bodyActive         atomic.Bool
+	sendInFlight       atomic.Int32 // outbound clips from first body byte until the receipt settles
 	lastRxUnixNs       atomic.Int64
 	lastTxUnixNs       atomic.Int64
 	reconnectProbe     bool // protected by b.publication
@@ -1970,6 +1971,10 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
 	}
 	writeSlotWait = time.Since(writeSlotStart)
+	// Stays set while awaiting the receipt: the peer may still be ingesting the
+	// body, so a concurrent liveness probe must not mistake that quiet for death.
+	sess.sendInFlight.Add(1)
+	defer sess.sendInFlight.Add(-1)
 	sess.bodyActive.Store(true)
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = true

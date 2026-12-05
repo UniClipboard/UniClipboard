@@ -37,6 +37,11 @@ func (f *fakePeer) Send(ctx context.Context, s rpc.Send, src plugin.SendSource) 
 	if err != nil {
 		return rpc.SendResult{}, err
 	}
+	if h := f.afterAuthorize; h != nil {
+		f.afterAuthorize = nil
+		h()
+		return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
+	}
 	var data [][]byte
 	for i := range s.Clip.Parts {
 		r, err := src.OpenPart(ctx, g.GrantID, i)
@@ -256,4 +261,67 @@ func TestPeerSendQueueDoesNotTakeSessionLock(t *testing.T) {
 		e.opWG.Wait()
 		t.Fatal("stopping engine admitted a new peer send")
 	}
+}
+
+// A duplicate connection that loses the election is closed even under an
+// in-flight body. The sender must resume over the surviving session instead of
+// reporting a failure; the receiver deduplicates by wire ID.
+func TestPeerSendResumesOverSurvivorAfterAuthorizedSessionLost(t *testing.T) {
+	na, nb, fa, fb := allowedPair(t)
+	idA, idB := na.e.ident.DeviceID(), nb.e.ident.DeviceID()
+	da, _ := nb.e.st.Device(idA)
+	if _, err := nb.e.st.TrustDevice(idA, da.Revision); err != nil {
+		t.Fatal(err)
+	}
+	bd, err := nb.e.st.InstanceBinding(idA, "test.peer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := nb.e.st.AuthorizeBinding(bd.ID, bd.Revision); err != nil {
+		t.Fatal(err)
+	}
+	nb.e.syncPeerStates()
+	start(t, na)
+	start(t, nb)
+
+	// The session whose dialer has the smaller device ID wins the election, so
+	// conn-1 is dialed by the larger ID and the later conn-2 by the smaller.
+	low, high := fa, fb
+	if idB < idA {
+		low, high = fb, fa
+	}
+	connect := func(conn string, dialer, listener *fakePeer) (tokA, tokB string) {
+		bind := []byte(conn)
+		dd, ed, dl, el := runHandshake(t, dialer, listener, conn, nil, bind, bind)
+		if ed != nil || el != nil || dd.Decision != "allow" || dl.Decision != "allow" {
+			t.Fatalf("%s: %+v %v / %+v %v", conn, dd, ed, dl, el)
+		}
+		tok := map[*fakePeer]string{dialer: *dd.SessionToken, listener: *dl.SessionToken}
+		for _, f := range []*fakePeer{fa, fb} {
+			if err := f.auth.PeerEvent(bg, rpc.PeerEvent{ConnectionID: conn, SessionToken: tok[f], Sequence: 1, State: "connected", RemoteAccepted: true}); err != nil {
+				t.Fatalf("%s connected: %v", conn, err)
+			}
+		}
+		return tok[fa], tok[fb]
+	}
+	_, tokB1 := connect("conn-1", high, low)
+	fa.peer, fa.peerConn, fa.peerTok = fb, "conn-1", tokB1
+	fa.afterAuthorize = func() {
+		// The peer's own dial wins mid-send and replaces conn-1.
+		_, tokB2 := connect("conn-2", low, high)
+		fa.peer, fa.peerConn, fa.peerTok = fb, "conn-2", tokB2
+	}
+
+	id, err := submit(na.e, importText(t, na.e, "resume over survivor"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := waitSend(t, na.e, id)
+	if len(op.Targets) != 1 || op.Targets[0].State != TargetSent {
+		t.Fatalf("operation: %+v", op)
+	}
+	if got := fa.sends.Load(); got != 2 {
+		t.Fatalf("sends = %d, want 2 (lost attempt + resume)", got)
+	}
+	waitReceived(t, nb.e, 1)
 }

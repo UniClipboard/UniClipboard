@@ -368,10 +368,16 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					}
 					sendOutcome, sendCode = outcome, code
 					e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(started)})
-					if outcome == "failed" {
+					unsent := !src.authorized()
+					next, ok := b.survivor(cur)
+					// A session that lost the duplicate-connection election can end
+					// under an in-flight body. The receiver deduplicates by wire ID,
+					// so an authorized send resumes over the surviving session
+					// instead of surfacing a spurious failure.
+					resumable := !unsent && ok && err != nil && ctx.Err() == nil && attempt < 2 && recoverablePeerSendError(err)
+					if outcome == "failed" && !resumable {
 						e.logPipelineFailure(ctx, "send", outcome, backend, kind, code)
 					}
-					unsent := !src.authorized()
 					src.close()
 					if err == nil {
 						switch res.ReceiptStage {
@@ -388,7 +394,6 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 						h.Report(k, TargetSuperseded, nil)
 						return
 					}
-					next, ok := b.survivor(cur)
 					if unsent && !ok && pv.manual && ctx.Err() == nil && recoverablePeerSendError(err) {
 						// Cancelling the older automatic body can close the P2P
 						// session this explicit send originally selected. Pick the
@@ -407,7 +412,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 							next, ok = b.awaitSurvivor(ctx, cur)
 						}
 					}
-					if !unsent || !ok || attempt >= 2 {
+					if (!unsent && !resumable) || !ok || attempt >= 2 {
 						h.ReportReceipt(k, TargetFailed, "", err)
 						return
 					}

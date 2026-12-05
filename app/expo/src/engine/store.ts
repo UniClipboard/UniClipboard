@@ -396,8 +396,11 @@ async function hydrateHistoryItems(
           // The content can expire between listing and retention.
         }
       }
-      const singleImageFile = item.kind === "files" && item.parts.length === 1 &&
-        files?.length === 1 && /\.(png|jpe?g)$/i.test(files[0].name ?? "");
+      const singleImageFile = (item.kind === "files" || item.kind === "file") && item.parts.length === 1 &&
+        files?.length === 1 && (
+          /\.(png|jpe?g|heic|heif)$/i.test(files[0].name ?? "") ||
+          files[0].mime === "image/heic" || files[0].mime === "image/heif"
+        );
       if (!imagePreview && (item.kind === "image" || singleImageFile) && item.parts.some((p) => p.available)) {
         try {
           imagePreview = await unicEngineNative.exportHistoryImagePreview(item.id);

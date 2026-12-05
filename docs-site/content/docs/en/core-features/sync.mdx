@@ -92,6 +92,8 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 | **Files** | Default per-file limit is **100 MB** (`limits.max_file_bytes`); larger files still enter local history but are not auto-sent |
 | **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
 
+Manual clipboard upload on iOS and Android preserves the encoded image when the clipboard provides it. Images imported as files, including JPEG and HEIC, follow the file sync settings.
+
 ## Common Settings
 
 Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard Sync**, or write them to `config.toml` via `unic config set` (takes effect on save):

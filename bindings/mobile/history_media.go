@@ -24,6 +24,8 @@ const (
 	previewMaxBytes      = 100 << 20
 	filePreviewMaxBytes  = 32 << 20
 	filePreviewMaxPixels = 16_000_000
+	heifThumbnailMaxEdge = 1024
+	heifPreviewStage     = ".heif-preview-"
 	exportMaxAge         = 24 * time.Hour
 )
 
@@ -265,7 +267,17 @@ func pruneExpiredExports(root string) {
 	}
 }
 
+// ImagePreviewEncoder renders a bounded PNG from a host-local HEIF file. It
+// writes the complete thumbnail to destinationPath before returning.
+type ImagePreviewEncoder interface {
+	EncodeImagePreview(sourcePath, destinationPath string, maxEdge int) error
+}
+
 func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
+	return m.ExportHistoryImagePreviewWithEncoder(historyID, nil)
+}
+
+func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder ImagePreviewEncoder) (string, error) {
 	m.previewMu.Lock()
 	defer m.previewMu.Unlock()
 	ctx := context.Background()
@@ -273,7 +285,7 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 	if err != nil {
 		return "", wrapErr(err)
 	}
-	defer m.e.ReleaseContent(ctx, handle.LeaseID)
+	defer func() { _ = m.e.ReleaseContent(ctx, handle.LeaseID) }()
 	for _, part := range handle.Content.Parts {
 		previewMIME := part.MIME
 		isFile := part.Kind == engine.PartFile
@@ -281,10 +293,13 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 			if len(handle.Content.Parts) != 1 {
 				continue
 			}
-			switch strings.ToLower(filepath.Ext(part.Name)) {
-			case ".png":
+			ext := strings.ToLower(filepath.Ext(part.Name))
+			switch {
+			case ext == ".heic", ext == ".heif", part.MIME == "image/heic", part.MIME == "image/heif":
+				return m.exportHEIFPreview(ctx, historyID, handle.LeaseID, part, encoder)
+			case ext == ".png":
 				previewMIME = "image/png"
-			case ".jpg", ".jpeg":
+			case ext == ".jpg", ext == ".jpeg":
 				previewMIME = "image/jpeg"
 			default:
 				continue
@@ -305,7 +320,7 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 				return "", err
 			}
 		}
-		if isFile && !validFileImagePreview(path, previewMIME) {
+		if isFile && !validFileImagePreview(path, previewMIME, filePreviewMaxPixels) {
 			_ = os.Remove(path)
 			return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid image file preview"})
 		}
@@ -317,7 +332,75 @@ func (m *Engine) ExportHistoryImagePreview(historyID string) (string, error) {
 	return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "no image part"})
 }
 
-func validFileImagePreview(path, previewMIME string) bool {
+func (m *Engine) exportHEIFPreview(ctx context.Context, historyID string, leaseID engine.LeaseID, part engine.PartDescriptor, encoder ImagePreviewEncoder) (string, error) {
+	if encoder == nil {
+		return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "HEIF preview is unavailable"})
+	}
+	if part.Size > filePreviewMaxBytes {
+		return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
+	}
+
+	dir := filepath.Join(m.cacheDir, "previews")
+	path := filepath.Join(dir, historyID+".png")
+	size := pngThumbnailBytes(path)
+	if size == 0 {
+		var err error
+		size, err = m.renderHEIFThumbnail(ctx, dir, path, leaseID, part.ID, encoder)
+		if err != nil {
+			return "", err
+		}
+	}
+	now := time.Now()
+	_ = os.Chtimes(path, now, now)
+	part.MIME = engine.MimePNG
+	part.Size = size
+	return marshalJSON(map[string]any{"part": part, "path": path})
+}
+
+func (m *Engine) renderHEIFThumbnail(ctx context.Context, dir, path string, leaseID engine.LeaseID, partID engine.PartID, encoder ImagePreviewEncoder) (int64, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return 0, wrapErr(err)
+	}
+	stage, err := os.MkdirTemp(dir, heifPreviewStage)
+	if err != nil {
+		return 0, wrapErr(err)
+	}
+	defer func() { _ = os.RemoveAll(stage) }()
+
+	source, err := m.e.LocalFilePath(ctx, leaseID, partID)
+	if err != nil {
+		source = filepath.Join(stage, "source.heif")
+		if _, err := m.ExportPartToFile(string(leaseID), string(partID), source); err != nil {
+			return 0, err
+		}
+	}
+	thumbnail := filepath.Join(stage, "thumbnail.png")
+	if err := encoder.EncodeImagePreview(source, thumbnail, heifThumbnailMaxEdge); err != nil {
+		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "could not decode HEIF preview"})
+	}
+	size := pngThumbnailBytes(thumbnail)
+	if size == 0 {
+		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid HEIF preview thumbnail"})
+	}
+	if err := m.prunePreviews(1, size, false); err != nil {
+		return 0, wrapErr(err)
+	}
+	if err := os.Rename(thumbnail, path); err != nil {
+		return 0, wrapErr(err)
+	}
+	return size, nil
+}
+
+func pngThumbnailBytes(path string) int64 {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > filePreviewMaxBytes ||
+		!validFileImagePreview(path, engine.MimePNG, heifThumbnailMaxEdge) {
+		return 0
+	}
+	return info.Size()
+}
+
+func validFileImagePreview(path, previewMIME string, maxEdge int) bool {
 	file, err := os.Open(path)
 	if err != nil {
 		return false
@@ -325,7 +408,8 @@ func validFileImagePreview(path, previewMIME string) bool {
 	config, format, err := image.DecodeConfig(file)
 	_ = file.Close()
 	return err == nil && "image/"+format == previewMIME &&
-		config.Width > 0 && config.Height > 0 && config.Width <= filePreviewMaxPixels/config.Height
+		config.Width > 0 && config.Height > 0 && max(config.Width, config.Height) <= maxEdge &&
+		config.Width <= filePreviewMaxPixels/config.Height
 }
 
 // ReconcileHistoryPreviews removes orphaned previews and stale export staging.
@@ -353,6 +437,12 @@ func (m *Engine) prunePreviews(reserved int, bytes int64, reconcile bool) error 
 	}
 	var files []os.FileInfo
 	for _, entry := range entries {
+		if reconcile && entry.IsDir() && strings.HasPrefix(entry.Name(), heifPreviewStage) {
+			if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
+				return err
+			}
+			continue
+		}
 		info, err := entry.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			continue

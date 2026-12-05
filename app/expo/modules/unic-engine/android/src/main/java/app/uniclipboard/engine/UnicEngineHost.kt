@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.content.BroadcastReceiver
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -23,6 +24,7 @@ import android.os.PowerManager
 import android.provider.OpenableColumns
 import android.system.Os
 import android.util.Log
+import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -37,8 +39,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.NetworkInterface
 import java.net.SocketException
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -66,6 +71,9 @@ internal interface UnicEngineUiListener {
  */
 internal object UnicEngineHost {
   private const val TAG = "UnicEngineHost"
+  private const val MAX_CLIPBOARD_IMAGE_MEMORY_BYTES = 32 * 1024 * 1024
+
+  private data class ManualImageRead(val version: String, val fingerprint: String)
 
   val engineExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "unic-engine-worker").apply { isDaemon = true }
@@ -128,6 +136,7 @@ internal object UnicEngineHost {
   private var observationEpoch: String = ""
   private var observationSequence: Long = 0L
   private var lastObservedFingerprint: String? = null
+  private var lastManualImageRead: ManualImageRead? = null
   private var lastAppliedFingerprint: String? = null
   @Volatile private var observedClipboardVersion: String? = null
   private var localClipboardChanged = false
@@ -1014,7 +1023,11 @@ internal object UnicEngineHost {
       foregroundFocusProvider?.let { syncForegroundClipboard(app, eng, it) }
       return "{\"skipped\":true,\"reason\":\"baseline\"}"
     }
-    val (snapshot, version) = readAndroidClipboard(app)
+    val (snapshot, version) = if (explicit) {
+      readClipboardSource { readAndroidClipboard(app, explicit = true) }
+    } else {
+      readAndroidClipboard(app)
+    }
     val result = observeClipSnapshot(app, eng, snapshot, explicit = explicit, sendToken = sendToken)
     rememberClipboardRead(snapshot, version, result)
     return result
@@ -1059,10 +1072,32 @@ internal object UnicEngineHost {
     if (snap is AndroidClipSnapshot.Empty) {
       return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     }
-    val staged = stageAndroidClipboardSnapshot(eng, ctx, snap)
-      ?: return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
+    val originalImage = if (explicit && !baselineOnly) snap as? AndroidClipSnapshot.ImageUri else null
+    // A queued foreground callback can read the URI already observed by a manual upload.
+    val previousManualImageFingerprint = lastManualImageRead?.takeIf {
+      !explicit && !baselineOnly && isForeground && snap is AndroidClipSnapshot.ImageUri &&
+        snap.version == it.version && observedClipboardVersion == it.version
+    }?.fingerprint
+    val staged = if (originalImage != null) {
+      stageOriginalClipboardImage(eng, ctx, originalImage)
+    } else {
+      stageAndroidClipboardSnapshot(eng, ctx, snap, previousManualImageFingerprint)
+    } ?: return "{\"skipped\":true,\"reason\":\"empty_or_unsupported\"}"
     val (fp, leaseID) = staged
     try {
+      val copyID = if (originalImage != null) {
+        val version = originalImage.version
+        val currentVersion = runCatching {
+          onMainSync {
+            val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.let { androidClipboardVersion(it.primaryClip) }
+          }
+        }.getOrNull()
+        if (version == null || currentVersion != version) {
+          return "{\"skipped\":true,\"reason\":\"stale\"}"
+        }
+        "android-image:${sha256Hex("$version\u0000$fp".toByteArray(Charsets.UTF_8))}"
+      } else null
       if (!explicit && shareSessionActive) return "{\"skipped\":true,\"reason\":\"share_session\"}"
       if (baselineOnly) {
         setObservationBaseline(eng, leaseID)
@@ -1072,7 +1107,7 @@ internal object UnicEngineHost {
       if (fp == lastAppliedFingerprint) {
         return "{\"skipped\":true,\"reason\":\"self_applied\"}"
       }
-      if (!explicit && fp == lastObservedFingerprint) {
+      if (!explicit && (fp == lastObservedFingerprint || fp == previousManualImageFingerprint)) {
         return "{\"skipped\":true,\"reason\":\"unchanged\"}"
       }
       ensureEmptyObservationBaseline(eng)
@@ -1082,6 +1117,7 @@ internal object UnicEngineHost {
         .put("sequence", nextSeq.toString())
         .put("mode", "change")
         .put("lease_id", leaseID)
+      if (copyID != null) obsReq.put("copy_id", copyID)
       val res = if (sendToken == null) {
         eng.observeClipboard(obsReq.toString())
       } else {
@@ -1091,6 +1127,7 @@ internal object UnicEngineHost {
       }
       observationSequence = nextSeq
       lastObservedFingerprint = fp
+      lastManualImageRead = originalImage?.version?.let { ManualImageRead(it, fp) }
       localClipboardChanged = true
       return res
     } finally {
@@ -1670,6 +1707,7 @@ internal object UnicEngineHost {
   private fun rememberClipboardRead(snapshot: AndroidClipSnapshot, version: String?, result: String): Boolean {
     if (version == null) return false
     val reason = JSONObject(result).optString("reason")
+    if (reason == "stale") return false
     if (version == EMPTY_CLIPBOARD_VERSION ||
       (snapshot !is AndroidClipSnapshot.Empty && reason != "empty_or_unsupported" && reason != "share_session")
     ) {
@@ -1680,13 +1718,14 @@ internal object UnicEngineHost {
     return false
   }
 
-  private fun readAndroidClipboard(ctx: Context): Pair<AndroidClipSnapshot, String?> {
+  private fun readAndroidClipboard(ctx: Context, explicit: Boolean = false): Pair<AndroidClipSnapshot, String?> {
     return onMainSync {
       val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
         ?: return@onMainSync AndroidClipSnapshot.Empty to null
       val clip = try {
         cm.primaryClip
-      } catch (_: Exception) {
+      } catch (error: Exception) {
+        if (explicit) throw error
         return@onMainSync AndroidClipSnapshot.Empty to null
       }
       val version = androidClipboardVersion(clip)
@@ -1694,8 +1733,16 @@ internal object UnicEngineHost {
       val item = clip.getItemAt(0)
       val uri = item.uri
       if (uri != null) {
-        val resolvedMime = ctx.contentResolver.getType(uri)
-          ?: (if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else null)
+        val providerMime = ctx.contentResolver.getType(uri)
+        val resolvedMime = if (explicit && (providerMime == null ||
+          providerMime.substringBefore(';').trim().equals("application/octet-stream", ignoreCase = true))
+        ) {
+          (0 until clip.description.mimeTypeCount).firstNotNullOfOrNull { index ->
+            clip.description.getMimeType(index).takeIf { it.startsWith("image/", ignoreCase = true) }
+          }
+        } else {
+          providerMime ?: if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else null
+        }
         if (resolvedMime != null && resolvedMime.startsWith("image/", ignoreCase = true)) {
           return@onMainSync AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase(), version) to version
         }
@@ -1712,6 +1759,7 @@ internal object UnicEngineHost {
     eng: Engine,
     ctx: Context,
     snap: AndroidClipSnapshot,
+    previousManualImageFingerprint: String? = null,
   ): Pair<String, String>? {
     return when (snap) {
       is AndroidClipSnapshot.Empty -> null
@@ -1722,59 +1770,130 @@ internal object UnicEngineHost {
         if (leaseID.isEmpty()) null else Pair(fp, leaseID)
       }
       is AndroidClipSnapshot.StagedImageFile -> {
-        val maxRepBytes = 32 * 1024 * 1024L
         if (!snap.file.exists() || snap.file.length() <= 0L) return null
-        if (snap.file.length() > maxRepBytes) return null
+        if (snap.file.length() > MAX_CLIPBOARD_IMAGE_MEMORY_BYTES) return null
         val rawBytes = snap.file.readBytes()
         stageImageBytes(eng, rawBytes, snap.mime)
       }
       is AndroidClipSnapshot.ImageUri -> {
-        val maxRepBytes = 32 * 1024 * 1024
-        val rawBytes = ctx.contentResolver.openInputStream(snap.uri)?.use { input ->
-          val out = ByteArrayOutputStream()
-          val buf = ByteArray(16384)
-          var total = 0
-          var exceeded = false
-          while (true) {
-            val n = input.read(buf)
-            if (n <= 0) break
-            total += n
-            if (total > maxRepBytes) {
-              exceeded = true
-              break
-            }
-            out.write(buf, 0, n)
-          }
-          if (exceeded) null else out.toByteArray()
-        }
+        val rawBytes = ctx.contentResolver.openInputStream(snap.uri)?.use(::readClipboardImageBytes)
         if (rawBytes == null || rawBytes.isEmpty()) {
-          var displayName = snap.uri.lastPathSegment ?: "clipboard-image.${imageExtensionForMime(snap.mime)}"
-          var fileSize = 0L
-          ctx.contentResolver.query(
-            snap.uri,
-            arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-            null,
-            null,
-            null,
-          )?.use { c ->
-            if (c.moveToFirst()) {
-              val nIdx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-              if (nIdx >= 0 && !c.isNull(nIdx)) displayName = c.getString(nIdx)
-              val sIdx = c.getColumnIndex(OpenableColumns.SIZE)
-              if (sIdx >= 0 && !c.isNull(sIdx)) fileSize = c.getLong(sIdx)
-            }
-          }
+          val (name, size) = clipboardImageFileMetadata(ctx, snap.uri)
+          val displayName = name ?: snap.uri.lastPathSegment ?: "clipboard-image.${imageExtensionForMime(snap.mime)}"
+          val fileSize = size ?: 0L
           if (fileSize <= 0L) return null
-          val fp = "img-uri:${sha256Hex("${snap.uri}:$fileSize".toByteArray(Charsets.UTF_8))}"
-          val opener = AndroidContentFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}")
+          val digest = previousManualImageFingerprint?.let { MessageDigest.getInstance("SHA-256") }
+          val opener = AndroidContentFileOpener(ctx, snap.uri, fileSize, "size:$fileSize;uri:${snap.uri.hashCode()}", digest)
           val handleJSON = eng.importFileSource(displayName, snap.mime, true, opener)
           val leaseID = JSONObject(handleJSON).optString("lease_id", "")
+          val fp = digest?.imageFingerprint()?.takeIf { it == previousManualImageFingerprint }
+            ?: "img-uri:${sha256Hex("${snap.uri}:$fileSize".toByteArray(Charsets.UTF_8))}"
           return if (leaseID.isEmpty()) null else Pair(fp, leaseID)
         }
         stageImageBytes(eng, rawBytes, snap.mime)
       }
     }
   }
+
+  private fun stageOriginalClipboardImage(
+    eng: Engine,
+    ctx: Context,
+    snap: AndroidClipSnapshot.ImageUri,
+  ): Pair<String, String>? {
+    if (snap.uri.scheme != ContentResolver.SCHEME_CONTENT) {
+      throw clipboardSourceError("invalid_argument", "invalid clipboard image source")
+    }
+    val (name, reportedSize) = runCatching { clipboardImageFileMetadata(ctx, snap.uri) }.getOrDefault(null to null)
+    val size = reportedSize?.takeIf { it >= 0L } ?: runCatching {
+      ctx.contentResolver.openAssetFileDescriptor(snap.uri, "r")?.use { it.length }
+    }.getOrNull()?.takeIf { it >= 0L }
+    val mime = when (val provided = snap.mime.substringBefore(';').trim()) {
+      "image/x-png" -> "image/png"
+      "image/jpg" -> "image/jpeg"
+      else -> provided
+    }
+    val fileName = clipboardImageFileName(name, mime)
+    if (size != null && size > MAX_CLIPBOARD_IMAGE_MEMORY_BYTES) {
+      val digest = MessageDigest.getInstance("SHA-256")
+      val opener = AndroidContentFileOpener(ctx, snap.uri, size, "size:$size;uri:${snap.uri.hashCode()}", digest)
+      val leaseID = JSONObject(eng.importFileSource(fileName, mime, true, opener)).optString("lease_id")
+      return if (leaseID.isEmpty()) null else Pair(digest.imageFingerprint(), leaseID)
+    }
+
+    val rawBytes = readClipboardSource {
+      val input = ctx.contentResolver.openInputStream(snap.uri) ?: throw IOException("clipboard image is unavailable")
+      input.use(::readClipboardImageBytes)
+    }
+    if (rawBytes == null) {
+      if (size == null) throw clipboardSourceError("limit_exceeded", "clipboard image size is unknown and exceeds 32 MiB")
+      throw clipboardSourceError("invalid_argument", "clipboard image length changed")
+    }
+    if (rawBytes.isEmpty() || (size != null && rawBytes.size.toLong() != size)) {
+      throw clipboardSourceError("invalid_argument", "clipboard image is empty or has an incorrect length")
+    }
+
+    val fp = "img:${sha256Hex(rawBytes)}"
+    val leaseID = JSONObject(
+      eng.importBytes(mime, if (mime == "image/png") "" else fileName, rawBytes),
+    ).optString("lease_id")
+    return if (leaseID.isEmpty()) null else Pair(fp, leaseID)
+  }
+
+  private fun readClipboardImageBytes(input: InputStream): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val buffer = ByteArray(16 * 1024)
+    while (true) {
+      val count = input.read(buffer)
+      if (count < 0) return out.toByteArray()
+      if (count == 0) throw IOException("clipboard image stream made no progress")
+      if (out.size() + count > MAX_CLIPBOARD_IMAGE_MEMORY_BYTES) return null
+      out.write(buffer, 0, count)
+    }
+  }
+
+  private fun clipboardImageFileMetadata(ctx: Context, uri: Uri): Pair<String?, Long?> {
+    val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
+    return ctx.contentResolver.query(uri, columns, null, null, null)?.use { cursor ->
+      if (!cursor.moveToFirst()) return@use null to null
+      val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+      val sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+      val name = if (nameIndex >= 0 && !cursor.isNull(nameIndex)) cursor.getString(nameIndex) else null
+      val size = if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) cursor.getLong(sizeIndex) else null
+      name to size
+    } ?: (null to null)
+  }
+
+  private fun clipboardImageFileName(displayName: String?, mime: String): String {
+    val name = displayName?.substringAfterLast('/')?.substringAfterLast('\\')?.trim()
+      ?.takeIf { it.isNotEmpty() && it != "." && it != ".." } ?: "clipboard-image"
+    val extension = when (mime) {
+      "image/jpeg" -> "jpg"
+      "image/heic" -> "heic"
+      "image/heif" -> "heif"
+      else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+    }
+    val providedExtension = File(name).extension.lowercase()
+    if (extension == null) return if (providedExtension.isEmpty()) "$name.bin" else name
+    if (providedExtension == extension ||
+      (extension == "jpg" && providedExtension == "jpeg") ||
+      (extension in setOf("heic", "heif") && providedExtension in setOf("heic", "heif"))
+    ) return name
+    return "${name.substringBeforeLast('.').ifBlank { "clipboard-image" }}.$extension"
+  }
+
+  private inline fun <T> readClipboardSource(read: () -> T): T = try {
+    read()
+  } catch (_: SecurityException) {
+    throw clipboardSourceError("permission_denied", "cannot read clipboard content")
+  } catch (_: Exception) {
+    throw clipboardSourceError("unavailable", "cannot read clipboard content")
+  }
+
+  private fun clipboardSourceError(code: String, message: String): IllegalStateException =
+    IllegalStateException(JSONObject().put("code", code).put("message", message).toString())
+
+  private fun MessageDigest.imageFingerprint(): String =
+    "img:" + digest().joinToString("") { "%02x".format(it) }
 
   private fun stageImageBytes(eng: Engine, rawBytes: ByteArray, mime: String): Pair<String, String>? {
     if (rawBytes.isEmpty()) return null

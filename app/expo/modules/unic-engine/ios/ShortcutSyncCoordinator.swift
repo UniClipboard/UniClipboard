@@ -3,6 +3,7 @@ import ImageIO
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
+import os
 
 public struct UnicShortcutDevice: Codable, Sendable, Equatable {
   public let id: String
@@ -100,6 +101,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   private static let maxFileBytes = 25 * 1024 * 1024
   private static let maxImagePixel: CGFloat = 2048
   private static let maxTotalBudgetSeconds: TimeInterval = 14.0
+  private static let closeReserveSeconds: TimeInterval = 5.0
   private static let p2pConnectGraceSeconds: TimeInterval = 5.5
   private static let drainPollSeconds: TimeInterval = 0.2
 
@@ -109,6 +111,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
 
   private let stateLock = NSLock()
   private let syncQueue = DispatchQueue(label: "app.uniclipboard.shortcuts.sync", qos: .userInitiated)
+  private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "ShortcutEngineLifecycle")
+  private var closingBackgroundEngine: MobileEngine?
   private weak var activeModule: UnicEngineModule?
   private var pendingForegroundClipboardSync = false
 
@@ -310,8 +314,10 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     payload: UnicShortcutSyncPayload,
     targetDeviceID: String?,
     allowP2PConnectGrace: Bool,
-    deadline: Date
+    deadline: DispatchTime,
+    isAvailable: () -> Bool = { true }
   ) -> UnicShortcutSyncOutcome {
+    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
     let trustedDevices = self.readTrustedDeviceIDs(engine: engine)
     let explicitIDs: [String]?
     if let requestedID = targetDeviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !requestedID.isEmpty {
@@ -325,6 +331,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
           return UnicShortcutSyncOutcome(status: .failed("import_failed"))
         }
         defer { try? engine.releaseContent(leaseID) }
+        guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
         _ = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: nil)
         return UnicShortcutSyncOutcome(status: .noDevices)
       }
@@ -336,6 +343,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     }
     defer { try? engine.releaseContent(leaseID) }
 
+    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
     guard let commitResult = self.commitLease(engine: engine, leaseID: leaseID, deviceIDs: explicitIDs) else {
       return UnicShortcutSyncOutcome(status: .failed("commit_failed"))
     }
@@ -347,8 +355,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     // If neither P2P nor Hybrid Relay dispatched immediately (e.g., relay disabled & P2P cold-starting),
     // wait briefly for P2P peer connection and issue a single resend.
     if allowP2PConnectGrace && disposition == "no_targets" && !historyID.isEmpty {
-      let graceDeadline = min(deadline, Date().addingTimeInterval(Self.p2pConnectGraceSeconds))
-      while Date() < graceDeadline {
+      let graceDeadline = min(deadline, .now() + Self.p2pConnectGraceSeconds)
+      while isAvailable() && .now() < graceDeadline {
         let connected = self.connectedTrustedDeviceIDs(engine: engine, filter: explicitIDs)
         if !connected.isEmpty {
           if let resend = self.resendHistory(engine: engine, historyID: historyID, deviceIDs: explicitIDs ?? connected) {
@@ -362,10 +370,13 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     }
 
     // Drain active sends (Hybrid Relay HTTPS upload or P2P stream) until completion or deadline.
-    while engine.hasActiveSends() && Date() < deadline {
+    while isAvailable() && .now() < deadline && engine.hasActiveSends() {
       Thread.sleep(forTimeInterval: Self.drainPollSeconds)
     }
 
+    if !isAvailable() && disposition == "queued" {
+      return UnicShortcutSyncOutcome(status: .savedLocally, historyID: historyID.isEmpty ? nil : historyID)
+    }
     if disposition == "queued" || disposition == "sent" || dispatchedTargets > 0 {
       return UnicShortcutSyncOutcome(
         status: .synced,
@@ -382,6 +393,22 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   }
 
   private func runBackgroundSync(payload: UnicShortcutSyncPayload, targetDeviceID: String?) -> UnicShortcutSyncOutcome {
+    guard closingBackgroundEngine == nil else { return UnicShortcutSyncOutcome(status: .busy) }
+    let task = UnicBackgroundTask()
+    let startupToken = MobileNewCancelToken()
+    let requestBudget: @MainActor () -> TimeInterval = {
+      task.begin(name: "unic-shortcut-engine") { startupToken?.cancel() }
+      let remaining = UIApplication.shared.backgroundTimeRemaining
+      return max(0, min(Self.maxTotalBudgetSeconds, remaining - Self.closeReserveSeconds))
+    }
+    let workBudget = Thread.isMainThread
+      ? MainActor.assumeIsolated { requestBudget() }
+      : DispatchQueue.main.sync { requestBudget() }
+    defer { task.end() }
+    let deadline: DispatchTime = .now() + workBudget
+    let isAvailable = { task.isAvailable && .now() < deadline }
+    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
+
     guard let dataDir = mobileDataDirectoryCandidate() else {
       return UnicShortcutSyncOutcome(status: .notInitialized)
     }
@@ -431,6 +458,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     var created: MobileEngine?
     var sawInUse = false
     for attempt in 0..<20 {
+      guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
       var err: NSError?
       if let eng = MobileNewEngine(cfgJSON, &err) {
         created = eng
@@ -450,9 +478,8 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
     guard let eng = created else {
       return UnicShortcutSyncOutcome(status: sawInUse ? .busy : .failed("open_engine_failed"))
     }
-    defer {
-      try? eng.close(nil)
-    }
+    defer { closeBackgroundEngine(eng) }
+    guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
 
     let sink = ShortcutEngineEventBridge { _ in }
     var subErr: NSError?
@@ -461,21 +488,39 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
       return UnicShortcutSyncOutcome(status: .failed("subscribe_failed"))
     }
     do {
+      let cancelStartup = DispatchWorkItem { startupToken?.cancel() }
+      DispatchQueue.global().asyncAfter(deadline: deadline, execute: cancelStartup)
+      defer { cancelStartup.cancel() }
       try eng.setRuntimeState("active")
-      try eng.start(nil)
+      guard isAvailable() else { return UnicShortcutSyncOutcome(status: .busy) }
+      try eng.start(startupToken)
     } catch {
+      if !isAvailable() { return UnicShortcutSyncOutcome(status: .busy) }
       return UnicShortcutSyncOutcome(status: .failed("start_failed"))
     }
 
-    self.publishTrustedDevices(engine: eng)
-    let deadline = Date().addingTimeInterval(Self.maxTotalBudgetSeconds)
+    if isAvailable() { self.publishTrustedDevices(engine: eng) }
     return self.commitAndWait(
       engine: eng,
       payload: payload,
       targetDeviceID: targetDeviceID,
       allowP2PConnectGrace: true,
-      deadline: deadline
+      deadline: deadline,
+      isAvailable: isAvailable
     )
+  }
+
+  private func closeBackgroundEngine(_ eng: MobileEngine) {
+    closingBackgroundEngine = eng
+    let started = DispatchTime.now()
+    do {
+      try eng.close(nil)
+      closingBackgroundEngine = nil
+      let elapsed = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+      Self.lifecycleLog.notice("Shortcut Engine released in \(elapsed, privacy: .public) ms")
+    } catch {
+      Self.lifecycleLog.error("Shortcut Engine release could not be confirmed")
+    }
   }
 
   private static func currentDeviceIdentity() -> (String, String) {

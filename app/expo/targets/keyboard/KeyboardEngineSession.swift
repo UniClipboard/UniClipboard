@@ -1,6 +1,7 @@
 import Foundation
 import ImageIO
 import Network
+import os
 import UIKit
 import UnicCore
 
@@ -71,6 +72,7 @@ final class KeyboardEngineSession {
   private static let thumbnailMaxPixel = 260
   private static let maxPendingFlushItems = 10
   private static let sendOfflineGraceSeconds: TimeInterval = 5.5
+  private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "keyboard-lifecycle")
 
   private static let configureMemoryOnce: Void = {
     MobileConfigureRuntimeMemory(25, 18)
@@ -79,9 +81,14 @@ final class KeyboardEngineSession {
   private let store: KeyboardSnapshotStore
   private let queue = DispatchQueue(label: "app.uniclipboard.keyboard.engine", qos: .userInitiated)
   private let resourceCollector = KeyboardResourceCollector()
-  private let liveLock = NSLock()
+  // View callbacks revoke admission without waiting for work on the Engine queue.
+  private let visibilityLock = NSLock()
+  private var nextGeneration: UInt64 = 0
+  private var visibleGeneration: UInt64?
+  private var startupToken: MobileCancelToken?
   private var _isLive = false
-  private var engine: MobileEngine?
+  private var ownedEngine: MobileEngine?
+  private var activeGeneration: UInt64?
   private var pathMonitor: NWPathMonitor?
   private var lastNetworkPathSignature: String?
   private var refreshWorkItem: DispatchWorkItem?
@@ -98,11 +105,6 @@ final class KeyboardEngineSession {
   private var unconfirmedClipboardWrite: IOSClipboard.UnconfirmedWrite?
   private var selfDeviceName = "iPhone"
   private var deviceNames: [String: String] = [:]
-  private var lastHistoryRevision = "0"
-  private var lastItems: [KeyboardClipItem] = []
-  private var lastKeepThumbs = Set<String>()
-  private var lastKeepImages = Set<String>()
-  private var activeGeneration: UInt64 = 0
 
   var onStateChanged: (@MainActor (ConnectionState) -> Void)?
   var onItemsUpdated: (@MainActor ([KeyboardClipItem]) -> Void)?
@@ -114,20 +116,28 @@ final class KeyboardEngineSession {
   }
 
   var isLive: Bool {
-    liveLock.lock()
-    defer { liveLock.unlock() }
-    return _isLive
+    visibilityLock.withLock { _isLive }
   }
 
-  private func setLive(_ value: Bool) {
-    liveLock.lock()
-    _isLive = value
-    liveLock.unlock()
+  private var engine: MobileEngine? {
+    guard let activeGeneration, isVisible(activeGeneration) else { return nil }
+    return ownedEngine
   }
 
+  private func isVisible(_ generation: UInt64) -> Bool {
+    visibilityLock.withLock { visibleGeneration == generation }
+  }
+
+  @MainActor
   func start(autoSyncEnabled: Bool, strings: KeyboardStrings) {
-    queue.async { [weak self] in
-      guard let self else { return }
+    let gen = visibilityLock.withLock {
+      if let visibleGeneration { return visibleGeneration }
+      nextGeneration &+= 1
+      visibleGeneration = nextGeneration
+      return nextGeneration
+    }
+    queue.async(execute: DispatchWorkItem { [weak self] in
+      guard let self, self.isVisible(gen) else { return }
       self.autoSyncEnabled = autoSyncEnabled
       if !autoSyncEnabled { self.pendingFlushes.removeAll() }
       self.strings = strings
@@ -138,12 +148,15 @@ final class KeyboardEngineSession {
         return
       }
 
-      self.activeGeneration &+= 1
-      let gen = self.activeGeneration
+      // A failed close retains the old instance and blocks a new open.
+      guard self.ownedEngine == nil else {
+        self.emitState(.degraded, generation: gen)
+        return
+      }
 
       guard let dataDir = self.store.sharedEngineDataDir,
             let cacheDir = self.store.sharedEngineCacheDir else {
-        self.emitState(.degraded)
+        self.emitState(.degraded, generation: gen)
         return
       }
 
@@ -151,7 +164,7 @@ final class KeyboardEngineSession {
       // the main app completes first-install setup / v1 migration.
       let dbURL = dataDir.appendingPathComponent("unic.db")
       guard FileManager.default.fileExists(atPath: dbURL.path) else {
-        self.emitState(.degraded)
+        self.emitState(.degraded, generation: gen)
         return
       }
 
@@ -191,7 +204,7 @@ final class KeyboardEngineSession {
       ]
       guard let cfgData = try? JSONSerialization.data(withJSONObject: cfg),
             let cfgJSON = String(data: cfgData, encoding: .utf8) else {
-        self.emitState(.error)
+        self.emitState(.error, generation: gen)
         return
       }
 
@@ -199,7 +212,7 @@ final class KeyboardEngineSession {
       var created: MobileEngine?
       var sawInUse = false
       for attempt in 0..<4 {
-        guard self.activeGeneration == gen else { return }
+        guard self.isVisible(gen) else { return }
         var err: NSError?
         if let eng = MobileNewEngine(cfgJSON, &err) {
           created = eng
@@ -216,13 +229,13 @@ final class KeyboardEngineSession {
         break
       }
 
-      guard self.activeGeneration == gen else {
-        try? created?.close(nil)
+      guard let eng = created else {
+        self.emitState(sawInUse ? .degraded : .error, generation: gen)
         return
       }
-
-      guard let eng = created else {
-        self.emitState(sawInUse ? .degraded : .error)
+      self.ownedEngine = eng
+      guard self.isVisible(gen) else {
+        self.closeOwnedEngine()
         return
       }
 
@@ -241,12 +254,12 @@ final class KeyboardEngineSession {
           self?.handleEngineEvent(eventJSON, generation: gen)
         },
         onResync: { [weak self] _ in
-          self?.queue.async { [weak self] in
-            guard let self, self.activeGeneration == gen else { return }
+          self?.queue.async(execute: DispatchWorkItem { [weak self] in
+            guard let self, self.activeGeneration == gen, self.isVisible(gen) else { return }
             self.scheduleHistoryRefresh(delay: 0.1)
             self.pollActiveSendOperationsLocked()
             self.refreshPeersAndFlush()
-          }
+          })
         }
       )
 
@@ -254,39 +267,74 @@ final class KeyboardEngineSession {
       _ = eng.subscribe(sink, error: &subErr)
       if subErr != nil {
         self.resourceCollector.resetOnSuspension()
-        try? eng.close(nil)
-        self.emitState(.error)
+        self.closeOwnedEngine()
+        self.emitState(.error, generation: gen)
         return
       }
 
+      let token = MobileNewCancelToken()
+      let stillVisible = self.visibilityLock.withLock {
+        guard self.visibleGeneration == gen else { return false }
+        self.startupToken = token
+        return true
+      }
+      guard stillVisible else {
+        self.closeOwnedEngine()
+        return
+      }
+      defer { self.visibilityLock.withLock { self.startupToken = nil } }
       do {
         eng.setHostResourceProvider(self.resourceCollector)
         try eng.setRuntimeState("active")
-        try eng.start(nil)
+        try eng.start(token)
       } catch {
         self.resourceCollector.resetOnSuspension()
-        try? eng.close(nil)
-        self.emitState(.error)
+        self.closeOwnedEngine()
+        self.emitState(.error, generation: gen)
         return
       }
 
-      self.engine = eng
-      self.setLive(true)
-      self.startNetworkMonitor()
+      let isLive = self.visibilityLock.withLock {
+        guard self.visibleGeneration == gen else { return false }
+        self._isLive = true
+        return true
+      }
+      guard isLive else {
+        self.closeOwnedEngine()
+        return
+      }
+      self.activeGeneration = gen
+      self.startNetworkMonitor(generation: gen)
       self.emitState(.connecting)
 
-      self.refreshHistoryLocked(eng, writeSnapshot: true)
+      self.refreshHistoryLocked(eng)
       if self.autoSyncEnabled {
         self.captureSystemClipboardIfNeeded()
       }
       self.refreshPeersAndFlush()
-    }
+    })
   }
 
+  @MainActor
   func stop() {
-    queue.async { [weak self] in
-      guard let self else { return }
-      self.activeGeneration &+= 1
+    let (wasVisible, token) = visibilityLock.withLock {
+      let wasVisible = visibleGeneration != nil
+      visibleGeneration = nil
+      _isLive = false
+      return (wasVisible, startupToken)
+    }
+    guard wasVisible else { return }
+    let process = ProcessInfo.processInfo
+    let activity = process.beginActivity(
+      options: .userInitiatedAllowingIdleSystemSleep,
+      reason: "Release UniClipboard keyboard storage"
+    )
+    token?.cancel()
+
+    queue.async(execute: DispatchWorkItem { [self] in
+      defer { process.endActivity(activity) }
+      let hadActiveEngine = self.activeGeneration != nil
+      self.activeGeneration = nil
       self.refreshWorkItem?.cancel()
       self.refreshWorkItem = nil
       self.sendGraceWorkItem?.cancel()
@@ -298,24 +346,23 @@ final class KeyboardEngineSession {
       self.activeSendBatch = nil
       self.emitSendBatch(nil)
 
-      if let eng = self.engine {
-        if !self.lastItems.isEmpty {
-          self.store.saveSnapshot(
-            items: self.lastItems,
-            historyRevision: self.lastHistoryRevision,
-            selfDeviceName: self.selfDeviceName,
-            keepThumbs: self.lastKeepThumbs,
-            keepImages: self.lastKeepImages
-          )
-        }
-        try? eng.flushResourceSample()
-        self.resourceCollector.resetOnSuspension()
-        try? eng.close(nil)
-        self.engine = nil
-        self.setLive(false)
-      }
+      // The last completed refresh already wrote the snapshot.
+      if hadActiveEngine { self.closeOwnedEngine() }
       self.resourceCollector.resetOnSuspension()
-      self.emitState(.idle)
+      self.emitState(self.ownedEngine == nil ? .idle : .degraded)
+    })
+  }
+
+  private func closeOwnedEngine() {
+    guard let ownedEngine else { return }
+    let started = DispatchTime.now()
+    do {
+      try ownedEngine.close(nil)
+      self.ownedEngine = nil
+      let elapsed = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+      Self.lifecycleLog.notice("Keyboard Engine released in \(elapsed, privacy: .public) ms")
+    } catch {
+      Self.lifecycleLog.error("Engine release unconfirmed")
     }
   }
 
@@ -389,7 +436,7 @@ final class KeyboardEngineSession {
       if self.autoSyncEnabled {
         self.captureSystemClipboardIfNeeded()
       }
-      self.refreshHistoryLocked(eng, writeSnapshot: true)
+      self.refreshHistoryLocked(eng)
       self.refreshPeersAndFlush()
       self.emitToast(self.strings.toastSynced)
     }
@@ -430,7 +477,7 @@ final class KeyboardEngineSession {
       _ = eng.updateHistoryItem(reqStr, error: &updateErr)
       let ok = (updateErr == nil)
       if ok {
-        self.refreshHistoryLocked(eng, writeSnapshot: true)
+        self.refreshHistoryLocked(eng)
       }
       Task { @MainActor in completion(ok) }
     }
@@ -459,17 +506,18 @@ final class KeyboardEngineSession {
     return "\(status)|\(ifaces)|v4:\(path.supportsIPv4)|v6:\(path.supportsIPv6)"
   }
 
-  private func startNetworkMonitor() {
+  private func startNetworkMonitor(generation: UInt64) {
     guard pathMonitor == nil else { return }
     let monitor = NWPathMonitor()
     monitor.pathUpdateHandler = { [weak self] path in
       guard let self else { return }
       let sig = Self.networkPathSignature(path)
       self.queue.async {
+        guard self.isVisible(generation), let engine = self.engine else { return }
         let prev = self.lastNetworkPathSignature
         self.lastNetworkPathSignature = sig
         guard prev != nil, prev != sig else { return }
-        try? self.engine?.notifyNetworkChanged()
+        try? engine.notifyNetworkChanged()
       }
     }
     monitor.start(queue: DispatchQueue(label: "app.uniclipboard.keyboard.netmon"))
@@ -479,23 +527,22 @@ final class KeyboardEngineSession {
   private func stopNetworkMonitor() {
     pathMonitor?.cancel()
     pathMonitor = nil
-    queue.async { [weak self] in
-      self?.lastNetworkPathSignature = nil
-    }
+    lastNetworkPathSignature = nil
   }
 
   // MARK: - System Clipboard Auto-Capture & Pre-Connect Flush
 
   private func captureSystemClipboardIfNeeded() {
-    guard let eng = self.engine else { return }
+    guard let gen = activeGeneration, let eng = self.engine else { return }
     let snapshot = DispatchQueue.main.sync { () -> IOSClipboard.Snapshot? in
+      guard self.isVisible(gen) else { return nil }
       let board = UIPasteboard.general
       guard let version = IOSClipboard.version(of: board), version != self.lastClipboardVersion else { return nil }
       let handling = self.store.pasteboardHandling(for: version)
       guard handling != .applied, handling != .captured else { return nil }
       return IOSClipboard.read(board, expected: version)
     }
-    guard let snapshot else { return }
+    guard let snapshot, isVisible(gen) else { return }
     let localOnly = unconfirmedClipboardWrite?.includes(snapshot.version) == true ||
       store.pasteboardHandling(for: snapshot.version) == .unconfirmed
     captureClipboardSnapshot(eng, snapshot: snapshot, localOnly: localOnly)
@@ -560,7 +607,7 @@ final class KeyboardEngineSession {
         )
       }
 
-      refreshHistoryLocked(eng, writeSnapshot: true)
+      refreshHistoryLocked(eng)
       refreshPeersAndFlush()
     } catch {
       // Leave the snapshot eligible for a later read if staging or observation fails.
@@ -678,9 +725,9 @@ final class KeyboardEngineSession {
 
   private func scheduleSendOfflineGraceLocked(historyID: String) {
     sendGraceWorkItem?.cancel()
-    let gen = activeGeneration
+    guard let gen = activeGeneration else { return }
     let work = DispatchWorkItem { [weak self] in
-      guard let self, self.activeGeneration == gen else { return }
+      guard let self, self.activeGeneration == gen, self.isVisible(gen) else { return }
       guard var batch = self.activeSendBatch, batch.historyID == historyID else { return }
       batch.graceExpired = true
       var changed = false
@@ -868,6 +915,7 @@ final class KeyboardEngineSession {
     let connectedSet = Set(connectedIDs)
     var updatedActiveBatch = false
     for idx in pendingFlushes.indices {
+      guard engine === eng else { return }
       let historyID = pendingFlushes[idx].historyID
       var unsent = connectedSet.subtracting(pendingFlushes[idx].dispatchedDeviceIDs)
       if var batch = activeSendBatch, batch.historyID == historyID {
@@ -929,6 +977,7 @@ final class KeyboardEngineSession {
           let list = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else { return }
 
     for entry in list.reversed() {
+      guard engine === eng else { return }
       if entry["auto_apply_superseded"] as? Bool == true { continue }
       guard let rid = entry["receipt_id"] as? String, !seenReceiptIDs.contains(rid) else { continue }
       seenReceiptIDs.insert(rid)
@@ -1005,12 +1054,17 @@ final class KeyboardEngineSession {
 
   private func applyReceived(_ eng: MobileEngine, token: String, leaseID: String, parts: [[String: Any]], cacheDir: URL, expectedVersion: IOSClipboard.Version) -> Bool? {
     defer { try? eng.releaseContent(leaseID) }
+    guard let gen = activeGeneration, isVisible(gen) else {
+      IOSClipboardObservation.endApply(eng, token: token, errorCode: "unavailable", outcome: "deferred")
+      return nil
+    }
     do {
       guard let content = try receivedClipboardContent(eng, leaseID: leaseID, parts: parts, cacheDir: cacheDir) else {
         IOSClipboardObservation.endApply(eng, token: token, errorCode: "unsupported", outcome: "failed")
         return nil
       }
       let result = DispatchQueue.main.sync { () -> IOSClipboard.WriteResult? in
+        guard self.isVisible(gen) else { return .unavailable }
         let board = UIPasteboard.general
         guard IOSClipboard.version(of: board) == expectedVersion else { return nil }
         return IOSClipboard.write(content, to: board, expected: expectedVersion)
@@ -1058,16 +1112,17 @@ final class KeyboardEngineSession {
 
   private func scheduleHistoryRefresh(delay: TimeInterval) {
     refreshWorkItem?.cancel()
-    let gen = activeGeneration
+    guard let gen = activeGeneration else { return }
     let work = DispatchWorkItem { [weak self] in
       guard let self, self.activeGeneration == gen, let eng = self.engine else { return }
-      self.refreshHistoryLocked(eng, writeSnapshot: true)
+      self.refreshHistoryLocked(eng)
     }
     refreshWorkItem = work
     queue.asyncAfter(deadline: .now() + delay, execute: work)
   }
 
-  private func refreshHistoryLocked(_ eng: MobileEngine, writeSnapshot: Bool) {
+  private func refreshHistoryLocked(_ eng: MobileEngine) {
+    guard engine === eng else { return }
     store.ensureMediaDirs()
     guard let thumbsDir = store.thumbnailsDir, let imgsDir = store.imagesDir else { return }
 
@@ -1135,6 +1190,7 @@ final class KeyboardEngineSession {
     let fm = FileManager.default
 
     for raw in merged {
+      guard engine === eng else { return }
       guard items.count < Self.maxItems,
             let id = raw["id"] as? String,
             let kind = raw["kind"] as? String else { continue }
@@ -1238,20 +1294,14 @@ final class KeyboardEngineSession {
       ))
     }
 
-    lastHistoryRevision = historyRevision
-    lastItems = items
-    lastKeepThumbs = keepThumbs
-    lastKeepImages = keepImages
-
-    if writeSnapshot {
-      store.saveSnapshot(
-        items: items,
-        historyRevision: historyRevision,
-        selfDeviceName: selfDeviceName,
-        keepThumbs: keepThumbs,
-        keepImages: keepImages
-      )
-    }
+    guard engine === eng else { return }
+    store.saveSnapshot(
+      items: items,
+      historyRevision: historyRevision,
+      selfDeviceName: selfDeviceName,
+      keepThumbs: keepThumbs,
+      keepImages: keepImages
+    )
 
     let captured = items
     Task { @MainActor [weak self] in
@@ -1391,9 +1441,11 @@ final class KeyboardEngineSession {
 
   // MARK: - MainActor Emitters
 
-  private func emitState(_ state: ConnectionState) {
+  private func emitState(_ state: ConnectionState, generation: UInt64? = nil) {
+    let gen = generation ?? activeGeneration
     Task { @MainActor [weak self] in
-      self?.onStateChanged?(state)
+      guard let self, self.visibilityLock.withLock({ self.visibleGeneration == gen }) else { return }
+      self.onStateChanged?(state)
     }
   }
 

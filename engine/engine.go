@@ -95,8 +95,9 @@ type Engine struct {
 	// cancels, then takes it exclusively, so nothing commits after it returns.
 	commitGate sync.RWMutex
 
-	stopped  chan struct{} // closed when teardown is complete
-	closedCh chan struct{} // closed when Close is complete
+	stopped      chan struct{} // closed when teardown is complete
+	closedCh     chan struct{} // publishes closeFailure when finalization finishes
+	closeFailure string        // written once before closedCh is closed
 
 	cs                 *contentStore
 	cache              *fileCache
@@ -203,42 +204,48 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	} else if err != nil {
 		return nil, newErr(CodeUnavailable, "cannot lock the data directory")
 	}
-	fail := func(e *Error) (*Engine, error) { lock.release(); return nil, e }
+	fail := func(e *Error) error {
+		_ = lock.release()
+		return e
+	}
 	if err := clearTransientInbox(opts.InboxDir); err != nil {
-		return fail(newErr(CodeUnavailable, "cannot clear temporary content"))
+		return nil, fail(newErr(CodeUnavailable, "cannot clear temporary content"))
 	}
 
 	endStore := startuptrace.Phase(ctx, "store_open")
 	st, err := store.Open(filepath.Join(opts.DataDir, "unic.db"))
 	endStore(err)
 	if err != nil {
-		return fail(newErr(CodeUnavailable, "cannot open the database"))
+		return nil, fail(newErr(CodeUnavailable, "cannot open the database"))
 	}
-	closeAll := func(e *Error) (*Engine, error) { _ = st.Close(); return fail(e) }
+	closeAll := func(e *Error) error {
+		_ = st.Close()
+		return fail(e)
+	}
 
 	_, bytesFloor, storedFloor, floorErr := st.HistoryImportLimits()
 	if floorErr != nil {
-		return closeAll(newErr(CodeUnavailable, "cannot read history capacity"))
+		return nil, closeAll(newErr(CodeUnavailable, "cannot read history capacity"))
 	}
 	if storedFloor > 0 {
 		res.MaxStoredBytes = max(res.MaxStoredBytes, storedFloor)
 		opts.Resources = res
 		base, baseErr := opts.History.withDefaults(res.MaxStoredBytes)
 		if baseErr != nil {
-			return closeAll(baseErr)
+			return nil, closeAll(baseErr)
 		}
 		opts.History.MaxBytes = max(base.MaxBytes, bytesFloor)
 	}
 	hopts, herr2 := opts.History.withDefaults(res.MaxStoredBytes)
 	if herr2 != nil {
-		return closeAll(herr2)
+		return nil, closeAll(herr2)
 	}
 	opts.History = hopts
 	endHistory := startuptrace.Phase(ctx, "history_open")
 	hist, err := openHistory(opts.DataDir, st, hopts)
 	if err != nil {
 		endHistory(err)
-		return closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
+		return nil, closeAll(newErr(CodeUnavailable, "cannot prepare the history"))
 	}
 	hist.cleanup = opts.Settings.History
 	expiredHistory := hist.sweep(st)                   // expired records go before anyone can ask for them
@@ -249,15 +256,15 @@ func New(ctx context.Context, opts Options) (*Engine, error) {
 	ident, err := openDeviceIdentity(opts.DataDir, st)
 	if errors.Is(err, errIdentityMismatch) {
 		endIdentity(newErr(CodeIdentityMismatch, "the device identity does not match this data directory"))
-		return closeAll(newErr(CodeIdentityMismatch, "the device identity does not match this data directory"))
+		return nil, closeAll(newErr(CodeIdentityMismatch, "the device identity does not match this data directory"))
 	} else if err != nil {
 		endIdentity(err)
-		return closeAll(newErr(CodeUnavailable, "cannot open the device identity"))
+		return nil, closeAll(newErr(CodeUnavailable, "cannot open the device identity"))
 	}
 	defName, err := defaultName(st, ident.DeviceID())
 	endIdentity(err)
 	if err != nil {
-		return closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
+		return nil, closeAll(newErr(CodeUnavailable, "cannot read the device identity"))
 	}
 	e := &Engine{
 		instance: InstanceID(randHex(8)), opts: opts, res: res, log: opts.Logger,
@@ -646,6 +653,7 @@ func (e *Engine) Stop(ctx context.Context) error {
 // Close stops the engine and releases the database, the data directory lock
 // and every subscription. Calls made after Close has begun fail with closed.
 // Close is idempotent; if ctx ends first, call it again to keep waiting.
+// Every completed wait reports the same storage and lock release result.
 func (e *Engine) Close(ctx context.Context) error {
 	if ctx == nil {
 		return newErr(CodeInvalidArgument, "nil context")
@@ -661,6 +669,9 @@ func (e *Engine) Close(ctx context.Context) error {
 	}
 	select {
 	case <-e.closedCh:
+		if e.closeFailure != "" {
+			return newErr(CodeUnavailable, e.closeFailure)
+		}
 		return nil
 	case <-ctx.Done():
 		return ctxErr(ctx.Err())
@@ -702,16 +713,23 @@ func (e *Engine) finalize() {
 		_ = e.cache.root.Close()
 	}
 	_ = os.RemoveAll(e.recvDir())
-	if e.audit != nil {
-		_ = e.audit.Close()
-	}
-	_ = e.st.Close()
+	storageErr := errors.Join(e.audit.Close(), e.st.Close())
+	var lockErr error
 	for _, l := range e.instLocks {
-		l.release()
+		lockErr = errors.Join(lockErr, l.release())
 	}
-	e.lock.release()
+	lockErr = errors.Join(lockErr, e.lock.release())
 	e.use.Unlock()
-	e.logf(slog.LevelInfo, "engine closed")
+	switch {
+	case storageErr != nil && lockErr != nil:
+		e.closeFailure = "cannot confirm engine storage closure and lock release"
+	case storageErr != nil:
+		e.closeFailure = "cannot confirm engine storage closure"
+	case lockErr != nil:
+		e.closeFailure = "cannot confirm engine lock release"
+	default:
+		e.logf(slog.LevelInfo, "engine closed")
+	}
 	close(e.closedCh)
 }
 

@@ -297,6 +297,28 @@ resident PSS separately from proportional swap.
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
 Full Access enables image clipboard actions, changes to pins, and live sync.
+The iOS main app and keyboard take turns holding the Engine's App Group data
+directory lock. The main app admits its normal Engine startup when iOS reports
+the app active. It defers a pending initialization until the app becomes active
+again. The keyboard admits startup while its view is visible. Lifecycle
+callbacks revoke the current startup generation before queuing shutdown.
+Engine close attempts storage shutdown before releasing the data directory
+lock. An error in either step leaves release unconfirmed.
+
+The main app reserves background execution time for release and stops draining
+active sends before that reserve. Snapshot refreshes run while the app is
+active. During handoff, a pending refresh checks the short snapshot budget
+between items and before publishing. The last complete snapshot remains
+available if the refresh cannot finish. The keyboard releases its Engine under
+a scoped system activity after its view closes. The Shortcuts background entry
+requests execution time before opening an independent Engine. It leaves time
+for release and keeps its work budget separate from normal foreground startup.
+
+The iOS host records Engine close success or failure in the local system log.
+A host that cannot confirm a close keeps ownership of that instance and stops
+opening replacement instances through the same entry point.
+See the [Engine lifecycle contract](../contracts/engine-contract.md#4-生命周期).
+
 The iOS Keyboard Extension places its dismiss button immediately after Delete
 in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width

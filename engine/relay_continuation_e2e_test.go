@@ -629,6 +629,57 @@ func runPhase2Case(t *testing.T, receipt *json.Encoder, tc phase2Case) {
 	if row.Failure = checkPhase2Case(tc, row); row.Failure != "" {
 		t.Fatal(row.Failure)
 	}
+	row.Receiver.ReceiveAudit = b.ask(t, labCommand{Action: "audit_receive"}).ReceiveAudit
+	if row.Failure = checkPhase2ReceiveAudit(tc, row); row.Failure != "" {
+		t.Fatal(row.Failure)
+	}
+}
+
+func checkPhase2ReceiveAudit(tc phase2Case, row phase2Receipt) string {
+	audit := row.Receiver.ReceiveAudit
+	if audit == nil || audit.Route != string(tc.route) || audit.DeliveryMode != string(DeliveryLive) {
+		return fmt.Sprintf("missing receive audit evidence for %s live delivery: %+v", tc.route, audit)
+	}
+	if tc.chunks == 0 {
+		if audit.Relay != nil || audit.P2P == nil || audit.P2P.Chunks != nil ||
+			audit.P2P.Bytes != int64(tc.size) || audit.P2P.DurationMs == nil || *audit.P2P.DurationMs < 0 {
+			return "ordinary P2P stream audit must report its body bytes and duration without a chunk count"
+		}
+		return ""
+	}
+	envelope := row.SenderWire.Offers[0]
+	p2p := row.ReceiverWire.Recorded
+	if row.ReceiverBeforeRestart != nil {
+		p2p = row.ReceiverBeforeRestart.Recorded
+	}
+	stride := int64(envelope.ChunkSize + relaycrypto.GCMTagSize)
+	for _, path := range []struct {
+		name    string
+		got     *AuditReceivePath
+		indices []int
+	}{
+		{"P2P", audit.P2P, p2p},
+		{"Relay", audit.Relay, row.Relay.GETIndices},
+	} {
+		if len(path.indices) == 0 {
+			if path.got != nil {
+				return path.name + " reported evidence without contributing any chunks"
+			}
+			continue
+		}
+		var size int64
+		for _, i := range path.indices {
+			size += min(stride, envelope.Ciphertext-int64(i)*stride)
+		}
+		if path.got == nil || path.got.Chunks == nil || *path.got.Chunks != len(path.indices) ||
+			path.got.Bytes != size || path.got.DurationMs == nil || *path.got.DurationMs < 0 {
+			return fmt.Sprintf("%s receive audit differs from observed %d chunks and %d body bytes: %+v", path.name, len(path.indices), size, path.got)
+		}
+	}
+	if tc.name == "slow" && *audit.P2P.DurationMs < 100 {
+		return "P2P receive audit omitted the paced read time"
+	}
+	return ""
 }
 
 func checkPhase2Case(tc phase2Case, row phase2Receipt) string {

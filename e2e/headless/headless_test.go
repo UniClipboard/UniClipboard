@@ -394,7 +394,7 @@ on_error = "block_sync"
 	})
 	checks = append(checks, "two production daemons pair with mutual explicit approval")
 	expectedSources := map[string]*engine.SourceApplication{}
-	verify := func(id string, want []byte) {
+	verify := func(id string, want []byte) engine.HistoryID {
 		t.Helper()
 		var receipt engine.ReceivedContent
 		until(t, "headless receipt "+id, func() bool {
@@ -447,10 +447,13 @@ on_error = "block_sync"
 			t.Fatal("export overwrote existing file")
 		}
 		need(t, b.DismissReceived(ctx, string(receipt.ReceiptID)))
+		return receipt.HistoryID
 	}
 	_, e = a.Submit(ctx, api.SubmitInput{RequestID: "text", Snapshot: snapshot("network text")})
 	need(t, e)
-	verify("text", []byte("network text"))
+	receivedText := verify("text", []byte("network text"))
+	verifyReceiveTransferAudit(ctx, t, b, artifacts, receivedText, int64(len("network text")))
+	checks = append(checks, "receiver audit detail and export expose P2P stream evidence")
 	idle, e := b.Cue(ctx)
 	need(t, e)
 	if idle.Slot != nil {

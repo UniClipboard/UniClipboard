@@ -35,6 +35,7 @@ type pendingRecv struct {
 	fileCount int
 	hash      string
 	timer     *time.Timer
+	audit     *AuditReceiveTransfer
 }
 
 // rxState holds the grants of one backend; it has its own lock.
@@ -95,9 +96,17 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		b.e.logPipelineFailure(context.Background(), "receive", outcome, backend, kind, code)
 		return discard, nil
 	}
+	var evidence *AuditReceiveTransfer
+	if b.e.audit != nil {
+		evidence = &AuditReceiveTransfer{
+			Route: string(RouteP2P), DeliveryMode: string(DeliveryLive),
+			P2P: &AuditReceivePath{Bytes: total},
+		}
+	}
 	adm, ok := b.e.admitReceive(receiveRequest{
 		hedgeView: peerbackend.HedgeView(ctx), hedgeRoute: hedgeReceiveP2P,
-		sendSeq: uint64(o.Clip.SendSeq), sendIntent: o.Clip.SendIntent,
+		auditTransfer: evidence,
+		sendSeq:       uint64(o.Clip.SendSeq), sendIntent: o.Clip.SendIntent,
 		sourceApplication: o.Clip.SourceApplication, traceParent: o.Clip.TraceParent, backend: b.id, source: DeviceID(peer), origin: o.Clip.Origin,
 		transfer: o.Clip.WireID, view: o.Clip.Hash, total: total, parts: parts,
 	})
@@ -118,6 +127,7 @@ func (b *peerProcBackend) OpenReceive(ctx context.Context, o rpc.ReceiveOpen) (r
 		kind:      string(kind),
 		fileCount: fileCount,
 		hash:      o.Clip.Hash,
+		audit:     evidence,
 	}
 	pr.timer = time.AfterFunc(rpc.ReceiveOpenTTLMs*time.Millisecond, func() {
 		if b.takeRecv(id) != nil {
@@ -181,7 +191,15 @@ func (b *peerProcBackend) Receive(ctx context.Context, receiveID string, parts p
 		received += delta
 		b.e.updateReceiveProgress(opID, received, partIdx)
 	}
+	var readStarted time.Time
+	if pr.audit != nil {
+		readStarted = time.Now()
+	}
 	snap, dir, err := b.readClip(readCtx, pr, parts, &discarded, onRead)
+	if pr.audit != nil {
+		duration := time.Since(readStarted).Milliseconds()
+		pr.audit.P2P.DurationMs = &duration
+	}
 	if discarded.Load() || errors.Is(err, errReceiveDiscarded) {
 		pr.adm.Fail(errReceiveDiscarded)
 		if dir != "" {

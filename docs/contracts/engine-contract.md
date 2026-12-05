@@ -517,6 +517,9 @@ Service restart invalidates local sessions and content leases.
 
 `ListAuditTraces` reports the current collection availability and filtered
 metadata. `GetAuditTrace` returns ordered evidence and weak related trace IDs.
+For a paired-device receive, `AuditStepMeta.ReceiveTransfer` can contain the
+payload path, delivery mode, and per-path reception measurements. Missing
+values represent unavailable evidence as described in the local service contract.
 Audit applies the same privacy boundary to queries and `ExportAudit`. A host
 application request records a pending step. `ReportApplyResult` records a
 successful write only after it accepts an applied outcome for the current

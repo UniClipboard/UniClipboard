@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -376,7 +377,8 @@ type labReply struct {
 	Hash                                                  string
 	Claims, Slots, Assemblies, Pending, SendWorkers, Temp int
 	AckDropped, Queries, Progress                         int
-	Continuation                                          *phase2Wire `json:",omitempty"`
+	Continuation                                          *phase2Wire           `json:",omitempty"`
+	ReceiveAudit                                          *AuditReceiveTransfer `json:",omitempty"`
 }
 
 type legacyTailcat struct{ *tcplugin.Plugin }
@@ -491,6 +493,8 @@ func TestPhase1EngineNode(t *testing.T) {
 			answer.Ready = phaseSendStatus(ctx, e, OperationID(cmd.Peer), &answer)
 		case "snapshot":
 			answer = phaseSnapshot(t, e)
+		case "audit_receive":
+			answer.ReceiveAudit = phaseReceiveAudit(ctx, t, e)
 		case "unblock":
 			close(phaseActive.Load().release)
 		case "forward_held_create":
@@ -547,6 +551,55 @@ func TestPhase1EngineNode(t *testing.T) {
 		}
 		labMust(t, enc.Encode(answer))
 	}
+}
+
+func phaseReceiveAudit(ctx context.Context, t *testing.T, e *Engine) *AuditReceiveTransfer {
+	t.Helper()
+	labMust(t, e.FlushAudit(ctx))
+	query := AuditListQuery{Origin: "remote"}
+	page, err := e.ListAuditTraces(ctx, query)
+	labMust(t, err)
+	if len(page.Traces) != 1 {
+		t.Fatalf("expected one remote audit trace, got %d", len(page.Traces))
+	}
+	query.TraceID = page.Traces[0].TraceID
+	detail, found, err := e.GetAuditTrace(ctx, query.TraceID)
+	labMust(t, err)
+	if !found {
+		t.Fatal("missing receive trace detail")
+	}
+	find := func(detail AuditTraceDetail) *AuditReceiveTransfer {
+		for _, step := range detail.Steps {
+			if step.Type == "receive.admitted" && step.Meta != nil {
+				return step.Meta.ReceiveTransfer
+			}
+		}
+		return nil
+	}
+	transfer := find(detail)
+	for _, format := range []string{"jsonl", "csv"} {
+		var output bytes.Buffer
+		labMust(t, e.ExportAudit(ctx, format, query, &output))
+		raw := output.Bytes()
+		if format == "csv" {
+			rows, err := csv.NewReader(&output).ReadAll()
+			labMust(t, err)
+			if len(rows) != 2 || len(rows[1]) < 7 || rows[0][6] != "detail_json" {
+				t.Fatal("missing receive trace in CSV export")
+			}
+			raw = []byte(rows[1][6])
+		}
+		var exported AuditTraceDetail
+		labMust(t, json.Unmarshal(raw, &exported))
+		want, err := json.Marshal(transfer)
+		labMust(t, err)
+		got, err := json.Marshal(find(exported))
+		labMust(t, err)
+		if !bytes.Equal(want, got) {
+			t.Fatalf("%s receive transfer evidence differs from the trace detail", format)
+		}
+	}
+	return transfer
 }
 
 func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {

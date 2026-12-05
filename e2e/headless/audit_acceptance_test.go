@@ -20,6 +20,50 @@ import (
 	"github.com/uniclipboard/unic/internal/sqldb"
 )
 
+func verifyReceiveTransferAudit(ctx context.Context, t *testing.T, c *api.Client, artifacts string, id engine.HistoryID, size int64) {
+	t.Helper()
+	query := engine.AuditListQuery{HistoryID: string(id), Origin: "remote"}
+	var detail engine.AuditTraceDetail
+	until(t, "receiver audit detail", func() bool {
+		page, err := c.ListAuditTraces(ctx, query)
+		if err != nil || len(page.Traces) != 1 {
+			return false
+		}
+		detail, err = c.GetAuditTrace(ctx, page.Traces[0].TraceID)
+		return err == nil && len(detail.Steps) > 0
+	})
+	var transfer *engine.AuditReceiveTransfer
+	for _, step := range detail.Steps {
+		if step.Type == "receive.admitted" && step.Meta != nil {
+			transfer = step.Meta.ReceiveTransfer
+			break
+		}
+	}
+	if transfer == nil || transfer.Route != string(engine.RouteP2P) || transfer.DeliveryMode != string(engine.DeliveryLive) ||
+		transfer.Relay != nil || transfer.P2P == nil || transfer.P2P.Bytes != size ||
+		transfer.P2P.Chunks != nil || transfer.P2P.DurationMs == nil {
+		t.Fatalf("missing P2P stream evidence: %+v", transfer)
+	}
+	var export bytes.Buffer
+	need(t, c.ExportAudit(ctx, "jsonl", query, &export))
+	var exported engine.AuditTraceDetail
+	need(t, json.Unmarshal(export.Bytes(), &exported))
+	for _, step := range exported.Steps {
+		if step.Type != "receive.admitted" || step.Meta == nil {
+			continue
+		}
+		want, err := json.Marshal(transfer)
+		need(t, err)
+		got, err := json.Marshal(step.Meta.ReceiveTransfer)
+		need(t, err)
+		if bytes.Equal(want, got) {
+			need(t, os.WriteFile(filepath.Join(artifacts, "audit-receive-transfer.json"), got, 0o600))
+			return
+		}
+	}
+	t.Fatal("receiver audit export omitted P2P stream evidence")
+}
+
 func verifyAuditPhase2(t *testing.T, ctx context.Context, c *api.Client, home, artifacts string, historyID engine.HistoryID, sourceID, actionID string, setupGeneration func(string)) []string {
 	t.Helper()
 	checks := []string{}

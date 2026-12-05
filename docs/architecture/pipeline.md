@@ -336,6 +336,13 @@ data never includes clipboard content, filenames/paths, raw plugin/OS errors,
 credentials or provider URLs, and never enters sync, OTLP, PostHog or diagnostic
 bundles.
 
+For paired-device receives, the audit writer preserves the observed payload
+path and per-path reception evidence in the receive step. The shared chunk
+assembler credits the path that first verifies and stages each chunk. A
+duplicate chunk adds no audit bytes, count, or duration. Ordinary peer streams
+record body bytes and read time. The Desktop timeline and structured export
+read the same local evidence.
+
 An accepted host application report provides local write evidence. Audit keeps
 the application request and result as separate steps. Action invocation and
 completion attach to the source trace. Returning a validated host intent

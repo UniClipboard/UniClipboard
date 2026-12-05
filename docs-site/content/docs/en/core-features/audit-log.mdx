@@ -51,6 +51,12 @@ In the example above, **Peer confirmed receipt** confirms delivery to `iPhone 16
 If the workspace reports a collection gap or a trace is incomplete, treat any missing outcome as unknown.
 </Callout>
 
+## Check which path carried a received item
+
+Choose **Received from peer**, select a trace, and open **Receive · From a remote source**. The panel shows **P2P only**, **Relay only**, or **P2P + relay**, along with **Live delivery** or **Catch-up delivery**. A P2P session can use DERP. The **Received over P2P** and **Received over relay** cards show bytes, chunk counts, and **Cumulative time** when available. For chunked transfers, the panel also shows chunk attribution and byte share by path.
+
+When the same chunk arrives via both paths, unic credits the first path to verify and stage it. Plain streams show **Chunk count not applicable**. Older traces without path evidence show **Not recorded**. **Receive stage time** covers the stage as a whole. The cumulative times measure each path separately and can overlap. The allowlisted `receive_transfer` metadata is also available in **Allowed JSON fields** and JSONL exports.
+
 ## Review recorded security blocks
 
 Choose **Policy or security blocks** in the left sidebar to inspect recorded blocks.

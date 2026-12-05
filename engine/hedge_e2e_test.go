@@ -74,6 +74,16 @@ func (t labNet) Listen(ctx context.Context) (net.Listener, error) {
 	return labListener{l}, nil
 }
 
+func (t labNet) ProbePath(ctx context.Context, conn net.Conn, outgoing bool) string {
+	if p := phaseActive.Load(); p != nil && p.scenario == "phase2_high_rtt" {
+		p.mu.Lock()
+		p.continuation.PathProbes++
+		p.mu.Unlock()
+		return "derp"
+	}
+	return t.Transport.ProbePath(ctx, conn, outgoing)
+}
+
 type labListener struct{ net.Listener }
 
 func (l labListener) Accept() (net.Conn, error) {
@@ -184,7 +194,7 @@ func labStart(t *testing.T, dir, relayURL string, region *tailcfg.DERPRegion, re
 	stdout, err := cmd.StdoutPipe()
 	labMust(t, err)
 	cmd.Stderr = io.Discard
-	if os.Getenv("UNIC_0042_PHASE2_RESULTS") != "" {
+	if os.Getenv("UNIC_0042_PHASE2_RESULTS") != "" || os.Getenv("UNIC_0042_LATENCY_RESULTS") != "" {
 		cmd.Stderr = os.Stderr
 	}
 	labMust(t, cmd.Start())
@@ -239,7 +249,7 @@ func (c *labConn) Write(p []byte) (int, error) {
 	}
 	if c.body > 0 {
 		switch probe.scenario {
-		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "worker_settled", "worker_late_create", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
+		case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "hedge_timeout", "worker_settled", "worker_late_create", "cancel_bare_204", "cancel_503", "cancel_deadline", "cancel_expiry":
 			select {
 			case <-probe.release:
 			case <-c.closed:
@@ -372,6 +382,7 @@ type labReply struct {
 	Route                                                 TransportRoute
 	Code                                                  Code
 	Start, End                                            int64
+	LatencyMs                                             int64
 	History                                               int
 	Hash                                                  string
 	Claims, Slots, Assemblies, Pending, SendWorkers, Temp int
@@ -408,7 +419,11 @@ func TestPhase1EngineNode(t *testing.T) {
 		base.Proxy = nil
 		defer base.CloseIdleConnections()
 		client := &http.Client{Transport: base}
-		cfg := relayclient.Config{BaseURL: os.Getenv("UNIC_0042_RELAY"), HTTPClient: client, SSEClient: client, StorageClient: client}
+		control := client
+		if os.Getenv("UNIC_0042_PHASE2_TIMEOUT") != "" {
+			control = &http.Client{Transport: base, Timeout: 250 * time.Millisecond}
+		}
+		cfg := relayclient.Config{BaseURL: os.Getenv("UNIC_0042_RELAY"), HTTPClient: control, SSEClient: client, StorageClient: client}
 		if ready := os.Getenv("UNIC_0042_WORKER_NODE"); ready != "" {
 			cfg, err = workerRelayConfig(base, ready, os.Getenv("UNIC_0042_WORKER_KEY_FILE"))
 			labMust(t, err)
@@ -529,6 +544,14 @@ func TestPhase1EngineNode(t *testing.T) {
 			for _, b := range e.peerProcs {
 				b.wakePeer(cmd.Peer)
 			}
+		case "probe_peer":
+			for _, b := range e.peerProcs {
+				statuses, _, err := b.probePeers(ctx, []string{cmd.Peer})
+				labMust(t, err)
+				if len(statuses) == 1 {
+					answer.LatencyMs = statuses[0].LatencyMs
+				}
+			}
 		case "discard":
 			e.mu.Lock()
 			var id OperationID
@@ -552,10 +575,16 @@ func TestPhase1EngineNode(t *testing.T) {
 func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 	ctx := context.Background()
 	var input ContentInput
-	if cmd.FileSize > 0 {
+	terminalBudget := hedgeDeadline + 5*time.Second
+	switch {
+	case phase2LatencyScenario(cmd.Scenario):
+		data := phase2LatencyPNG()
+		input = ContentInput{Representations: []RepresentationInput{{MIME: MimePNG, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
+		terminalBudget = 45 * time.Second
+	case cmd.FileSize > 0:
 		data := phase2File(cmd.FileSize, cmd.Scenario)
 		input = ContentInput{Files: []FileInput{{Name: "phase2.bin", Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
-	} else {
+	default:
 		data := labFixture(cmd.MIME)
 		input = ContentInput{Representations: []RepresentationInput{{MIME: cmd.MIME, Size: int64(len(data)), Reader: bytes.NewReader(data)}}}
 	}
@@ -569,7 +598,7 @@ func phaseSend(t *testing.T, e *Engine, cmd labCommand) labReply {
 		t.Fatal("fixture expected a queued target")
 	}
 	out.Operation = res.OperationID
-	labUntil(t, hedgeDeadline+5*time.Second, "terminal send", func() bool {
+	labUntil(t, terminalBudget, "terminal send", func() bool {
 		return phaseSendStatus(ctx, e, res.OperationID, &out)
 	})
 	return out
@@ -640,18 +669,20 @@ type phaseLedger struct {
 	scenario                                                             string
 	nReserved, nLegacy, reserved, settled, released, putSeen, deleteSeen int64
 	charges                                                              map[string]int64
+	createExpired                                                        bool
 	abortHTTP                                                            chan struct{}
 	releasePUT                                                           chan struct{}
 }
 
 type phaseAccounting struct {
 	ReservedCreates, LegacyCreates, Reserved, Settled, Released, PUTSeen, Deletes int64
+	CreateExpired                                                                 bool
 }
 
 func (s *phaseLedger) accounting() phaseAccounting {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return phaseAccounting{s.nReserved, s.nLegacy, s.reserved, s.settled, s.released, s.putSeen, s.deleteSeen}
+	return phaseAccounting{s.nReserved, s.nLegacy, s.reserved, s.settled, s.released, s.putSeen, s.deleteSeen, s.createExpired}
 }
 
 func (s *phaseLedger) reset(name string) {
@@ -660,6 +691,7 @@ func (s *phaseLedger) reset(name string) {
 	s.scenario = name
 	s.nReserved, s.nLegacy, s.reserved, s.settled, s.released, s.putSeen, s.deleteSeen = 0, 0, 0, 0, 0, 0, 0
 	s.charges = map[string]int64{}
+	s.createExpired = false
 	s.releasePUT = make(chan struct{})
 	s.abortHTTP = make(chan struct{})
 }
@@ -676,6 +708,17 @@ func (s *phaseLedger) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		status := map[string]int{"reject_403": 403, "reject_429": 429, "unsupported": 404}[scenario]
 		if status != 0 {
 			w.WriteHeader(status)
+			return
+		}
+		if scenario == "hedge_timeout" {
+			_, _ = io.Copy(io.Discard, io.LimitReader(req.Body, 8192))
+			select {
+			case <-req.Context().Done():
+				s.mu.Lock()
+				s.createExpired = true
+				s.mu.Unlock()
+			case <-abort:
+			}
 			return
 		}
 		data, err := io.ReadAll(io.LimitReader(req.Body, 8192))
@@ -772,6 +815,7 @@ type phaseRow struct {
 	Ledger                                                         phaseAccounting
 	HistoryDelta                                                   int
 	OldSessionClosed, NewSessionAuthorized, Restarted, HadP2PClaim bool
+	SessionContinued                                               bool
 	ConflictRejected, BindingPaused                                bool
 	Unexpected                                                     string
 }
@@ -835,7 +879,7 @@ func TestPhase1EngineE2E(t *testing.T) {
 	labMust(t, err)
 	defer func() { labMust(t, f.Close()) }()
 	enc := json.NewEncoder(f)
-	scenarios := []string{"healthy", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
+	scenarios := []string{"healthy", "png_progress", "png_progress_missing", "hedge_timeout", "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "reject_403", "reject_429", "unsupported", "discard", "replace_receipt", "restart_receipt"}
 	if only := os.Getenv("UNIC_0042_SCENARIO"); only != "" {
 		scenarios = strings.Split(only, ",")
 	}
@@ -843,7 +887,11 @@ func TestPhase1EngineE2E(t *testing.T) {
 		scenarios = []string{"healthy"}
 	}
 	for _, scenario := range scenarios {
-		for _, mime := range []string{MimeText, MimePNG} {
+		formats := []string{MimeText, MimePNG}
+		if workerProgressCase(scenario) {
+			formats = []string{MimePNG}
+		}
+		for _, mime := range formats {
 			labUntil(t, 12*time.Second, "authorized session and route", ready)
 			row := phaseRun(t, a, &b, ledger, scenario, mime, func() labProcess {
 				node, _ := labStart(t, filepath.Join(root, "node-b"), srv.URL, region)
@@ -880,6 +928,12 @@ func phaseRun(t *testing.T, a labProcess, receiver *labProcess, ledger *phaseLed
 	}
 	unblock := func() { a.ask(t, labCommand{Action: "unblock"}) }
 	switch scenario {
+	case "hedge_timeout":
+		if await("Relay create deadline", hedgeDeadline, func() bool { return ledger.accounting().CreateExpired }) {
+			s := a.ask(t, labCommand{Action: "ready", Peer: b.ID})
+			out.SessionContinued = s.Ready && s.Connection == oldA
+		}
+		unblock()
 	case "relay_first", "cancel_reservation", "lost_create", "simultaneous", "duplicate_replay", "conflicting_view", "pause_binding", "discard", "reject_403", "reject_429", "unsupported":
 		out.HadP2PClaim = await("P2P receive claim", 2*time.Second, func() bool { return b.ask(t, labCommand{Action: "snapshot"}).Claims == 1 })
 		switch scenario {
@@ -984,6 +1038,18 @@ func phaseCheck(r phaseRow) string {
 	case "healthy":
 		if r.Ledger.ReservedCreates != 0 || r.Sender.Queries != 0 {
 			return "ordinary P2P created a Relay reservation or queried"
+		}
+	case "hedge_timeout":
+		if !r.Ledger.CreateExpired || !r.SessionContinued || r.Ledger.ReservedCreates != 1 || r.Sender.Route != RouteP2P {
+			return "Relay deadline interrupted the original P2P send"
+		}
+	case "png_progress":
+		if r.Receiver.Progress < 3 || time.Duration(r.Sender.End-r.Sender.Start) <= hedgeSilence || r.Ledger.ReservedCreates != 0 || r.Sender.Route != RouteP2P {
+			return "advancing PNG receive progress did not defer Relay"
+		}
+	case "png_progress_missing":
+		if r.Ledger.ReservedCreates != 1 || r.Sender.Route != RouteRelay {
+			return "missing PNG receive progress did not start Relay"
 		}
 	case "relay_first":
 		if !r.HadP2PClaim || r.Sender.Route != RouteRelay || r.Ledger.Settled <= 0 {

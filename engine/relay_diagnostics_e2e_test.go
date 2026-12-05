@@ -127,6 +127,16 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 		page, err := mac.ListHistory(ctx, engine.ListHistoryRequest{Limit: 10})
 		return err == nil && len(page.Items) == 1
 	})
+	phoneTransport.SetBlocked(false)
+	macTransport.SetBlocked(false)
+	if _, err := phone.RefreshConnections(ctx, macID); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 5*time.Second, "reconnected peer", func() bool {
+		devices, _ := phone.ListDevices(ctx)
+		return len(devices) == 1 && devices[0].Bindings[0].Connection == engine.Connected
+	})
+	sendDiagnosticText(ctx, t, phone, macID, "online", privateContent+"-online", engine.TargetSent, engine.ReceiptStageRemoteReceived)
 
 	flushCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
@@ -199,6 +209,25 @@ func TestRelaySendDiagnosticsE2E(t *testing.T) {
 	}
 	if !prepared || !httpMeasured || !putMeasured || !commitMeasured {
 		t.Errorf("missing local prepare or HTTP timing: prepared=%t http=%t put=%t commit=%t", prepared, httpMeasured, putMeasured, commitMeasured)
+	}
+	peerSends := readRelayDiagnosticArchive(t, archivePath, "sync.peer_send", privateContent, privateURL, privateResponse, macID)
+	var queue, offlineRoute, onlineRoute, firstProgress bool
+	for _, record := range peerSends {
+		if _, err := strconv.ParseUint(record["duration_ms"], 10, 63); err != nil || record["level"] != "INFO" {
+			t.Fatalf("invalid send timing: %v", record)
+		}
+		switch record["stage"] {
+		case "queue":
+			queue = queue || record["result"] == "started"
+		case "route":
+			offlineRoute = offlineRoute || (record["route"] == "relay" && record["reason"] == "no_session")
+			onlineRoute = onlineRoute || (record["route"] == "p2p" && record["reason"] == "small_payload")
+		case "first_progress":
+			firstProgress = firstProgress || (record["route"] == "p2p" && record["reason"] == "remote_receipt")
+		}
+	}
+	if !queue || !offlineRoute || !onlineRoute || !firstProgress {
+		t.Fatalf("missing local queue, route or receiver timing: %v", peerSends)
 	}
 }
 
@@ -388,6 +417,11 @@ func (w *relayDiagnosticStreamWriter) Flush() {
 
 func sendRelayDiagnosticText(t *testing.T, ctx context.Context, sender *engine.Engine, deviceID, label, body string, want engine.TargetState) {
 	t.Helper()
+	sendDiagnosticText(ctx, t, sender, deviceID, label, body, want, engine.ReceiptStageRelayStored)
+}
+
+func sendDiagnosticText(ctx context.Context, t *testing.T, sender *engine.Engine, deviceID, label, body string, want engine.TargetState, wantReceipt engine.ReceiptStage) {
+	t.Helper()
 	lease, err := sender.ImportContent(ctx, engine.ContentInput{Representations: []engine.RepresentationInput{{
 		MIME: engine.MimeText, Size: int64(len(body)), Reader: strings.NewReader(body),
 	}}})
@@ -408,8 +442,8 @@ func sendRelayDiagnosticText(t *testing.T, ctx context.Context, sender *engine.E
 	if op.Targets[0].State != want {
 		t.Fatalf("send %s state = %s, want %s", label, op.Targets[0].State, want)
 	}
-	if want == engine.TargetSent && op.Targets[0].ReceiptStage != engine.ReceiptStageRelayStored {
-		t.Fatalf("send %s receipt = %s", label, op.Targets[0].ReceiptStage)
+	if want == engine.TargetSent && op.Targets[0].ReceiptStage != wantReceipt {
+		t.Fatalf("send %s receipt = %s, want %s", label, op.Targets[0].ReceiptStage, wantReceipt)
 	}
 }
 

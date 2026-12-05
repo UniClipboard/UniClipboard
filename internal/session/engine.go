@@ -29,6 +29,7 @@ import (
 
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/peerbackend"
+	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/syncdiag"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -109,6 +110,7 @@ type Backend struct {
 	dialing           map[string]dialStatus
 	lastChecked       map[string]int64
 	onLinkChange      func(string)
+	onPeerPong        func(peerID, connID string)
 	relayProvide      func(peerID string) (plugin.RelayProfile, bool)
 	onRelayPeer       func(peerID string, p plugin.RelayProfile)
 	onHandoffOffer    func(peerID string, offer plugin.RelayHandoffOffer) plugin.RelayHandoffAck
@@ -240,7 +242,8 @@ func (b *Backend) SendRelayHandoffOffer(ctx context.Context, peerID string, offe
 	b.mu.Lock()
 	s := b.sessions[peerID]
 	b.mu.Unlock()
-	if s == nil || s.isDone() || !s.relayHandoffCap {
+	expected := peerbackend.RelaySessionEnd(ctx)
+	if s == nil || s.isDone() || !s.relayHandoffCap || expected != nil && s.done != expected {
 		return plugin.RelayHandoffAck{}, rpc.NewError(rpc.CodeUnavailable)
 	}
 	ch, cleanup := s.registerHandoffWaiter(offer.TransferID)
@@ -303,11 +306,19 @@ func (b *Backend) SendRelayChunk(ctx context.Context, peerID, transferID string,
 	b.mu.Lock()
 	s := b.sessions[peerID]
 	b.mu.Unlock()
-	if s == nil || s.isDone() || !s.relayHandoffCap {
+	expected := peerbackend.RelaySessionEnd(ctx)
+	if s == nil || s.isDone() || !s.relayHandoffCap || expected != nil && s.done != expected {
 		return rpc.NewError(rpc.CodeUnavailable)
 	}
 	if !s.acquireWrite(ctx) {
 		if ctx.Err() != nil {
+			return rpc.NewError(rpc.CodeCancelled)
+		}
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+	if err := ctx.Err(); err != nil || s.isDone() {
+		s.releaseWrite()
+		if err != nil {
 			return rpc.NewError(rpc.CodeCancelled)
 		}
 		return rpc.NewError(rpc.CodeUnavailable)
@@ -781,7 +792,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	if hasHandoff {
 		localCaps = append(localCaps, wire.CapRelayHandoff)
 		if !b.cfg.DisableRelayChunkAck {
-			localCaps = append(localCaps, wire.CapRelayChunkAck)
+			localCaps = append(localCaps, wire.CapRelayChunkAck, wire.CapRelayChunkProgress)
 		}
 	}
 	if hasDeviceInfo {
@@ -874,7 +885,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayProfileCap: relayProfileCap, relayWake: make(chan struct{}, 1),
 			relayHandoffCap: relayHandoffCap, handoffAckQueue: make(chan wire.RelayHandoffAck, 32),
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
-			deviceInfoCap: deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
+			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
+			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
 			done: make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -981,8 +993,9 @@ type session struct {
 	peerRuntimeGeneration uint64
 
 	wlock              chan struct{} // buffered(1), serializes wire writes with cancellation support
-	bodyActive         atomic.Bool
-	sendInFlight       atomic.Int32 // outbound clips from first body byte until the receipt settles
+	bodyActive         atomic.Bool   // framed writer owns the outgoing body
+	readingBody        atomic.Bool   // receive loop owns the incoming body
+	sendInFlight       atomic.Int32  // outbound clips from first body byte until the receipt settles
 	lastRxUnixNs       atomic.Int64
 	lastTxUnixNs       atomic.Int64
 	reconnectProbe     bool // protected by b.publication
@@ -1006,6 +1019,7 @@ type session struct {
 	handoffAckQueue    chan wire.RelayHandoffAck
 	handoffWG          sync.WaitGroup
 	relayChunkAckCap   bool
+	chunkProgressCap   bool
 	chunkAckMu         sync.Mutex
 	chunkAckWaiters    map[string]chan plugin.RelayChunkAck
 	chunkAckQueue      chan wire.RelayChunkAck
@@ -1577,14 +1591,30 @@ func (s *session) handleRelayChunkData(raw []byte) error {
 	if msg.V != 1 || len(msg.TransferID) != 32 || msg.Index < 0 || msg.Index >= wire.MaxParts || msg.Size <= 0 || msg.Size > wire.MaxRelayChunkBytes {
 		return rpc.NewError(rpc.CodeInvalidArgument)
 	}
-	s.bodyActive.Store(true)
-	defer s.bodyActive.Store(false)
+	s.readingBody.Store(true)
+	defer s.readingBody.Store(false)
 	if s.bodyConn != nil {
 		s.bodyConn.body = true
 		defer func() { s.bodyConn.body = false; _ = s.conn.SetReadDeadline(time.Time{}) }()
 	}
 	buf := make([]byte, msg.Size)
-	if _, err := io.ReadFull(s.w.Body(msg.Size), buf); err != nil {
+	body := s.w.Body(msg.Size)
+	if s.chunkProgressCap && relaycrypto.ValidTransferID(msg.TransferID) {
+		lastProgress := time.Now()
+		obs := &bodyObservation{onBytes: func(received int64) {
+			now := time.Now()
+			if received >= msg.Size || now.Sub(lastProgress) < progressMinInterval {
+				return
+			}
+			lastProgress = now
+			s.enqueueChunkAck(wire.RelayChunkAck{
+				T: "relay_chunk_ack", V: 1, TransferID: msg.TransferID, Index: msg.Index,
+				Status: wire.RelayChunkAckProgress, BytesReceived: received,
+			})
+		}}
+		body = measuredReader{r: body, o: obs}
+	}
+	if _, err := io.ReadFull(body, buf); err != nil {
 		return err
 	}
 	s.markRx()
@@ -1639,6 +1669,10 @@ func (s *session) enqueueChunkAck(ack wire.RelayChunkAck) {
 	if !s.relayChunkAckCap || s.chunkAckQueue == nil || ack.TransferID == "" {
 		return
 	}
+	// The receive loop is the sole producer. Keep queue space for verified ACKs.
+	if ack.Status == wire.RelayChunkAckProgress && len(s.chunkAckQueue) != 0 {
+		return
+	}
 	select {
 	case s.chunkAckQueue <- ack:
 	case <-s.done:
@@ -1656,19 +1690,28 @@ func (s *session) handleRelayChunkAck(raw []byte) {
 	}
 	switch msg.Status {
 	case wire.RelayChunkAckRecorded, wire.RelayChunkAckDuplicate, wire.RelayChunkAckCompleted, wire.RelayChunkAckDiscarded, wire.RelayChunkAckRejected:
+		if msg.BytesReceived != 0 {
+			return
+		}
+	case wire.RelayChunkAckProgress:
+		if !s.chunkProgressCap || !relaycrypto.ValidTransferID(msg.TransferID) || msg.HaveBitmap != "" ||
+			msg.BytesReceived <= 0 || msg.BytesReceived > wire.MaxRelayChunkBytes {
+			return
+		}
 	default:
 		return
 	}
 	s.chunkAckMu.Lock()
 	ch := s.chunkAckWaiters[msg.TransferID]
 	s.chunkAckMu.Unlock()
-	if ch != nil {
+	if ch != nil && (msg.Status != wire.RelayChunkAckProgress || len(ch) == 0) {
 		select {
 		case ch <- plugin.RelayChunkAck{
-			TransferID: msg.TransferID,
-			Index:      msg.Index,
-			Status:     msg.Status,
-			HaveBitmap: msg.HaveBitmap,
+			TransferID:    msg.TransferID,
+			Index:         msg.Index,
+			Status:        msg.Status,
+			HaveBitmap:    msg.HaveBitmap,
+			BytesReceived: msg.BytesReceived,
 		}:
 		default:
 		}
@@ -2142,8 +2185,8 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		return ErrProtocol
 	}
 	// Header waits remain unbounded; only a declared body uses the I/O budget.
-	s.bodyActive.Store(true)
-	defer s.bodyActive.Store(false)
+	s.readingBody.Store(true)
+	defer s.readingBody.Store(false)
 	if s.bodyConn != nil {
 		s.bodyConn.body = true
 		defer func() { s.bodyConn.body = false; _ = s.conn.SetReadDeadline(time.Time{}) }()

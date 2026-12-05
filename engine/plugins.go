@@ -199,6 +199,13 @@ func (e *Engine) loadPlugins(ctx context.Context, list []PluginInstance) (err *E
 				if sequencing, ok := in.Plugin.(interface{ SupportsSendSequence() bool }); ok && in.Builtin {
 					pp.supportsSendSequence = sequencing.SupportsSendSequence()
 				}
+				if probe, ok := in.Plugin.(interface {
+					CheckSendSession(context.Context, string, string) error
+					SetPeerPongHandler(func(string, string))
+				}); ok && in.Builtin {
+					pp.checkSendSession = probe.CheckSendSession
+					probe.SetPeerPongHandler(pp.clearP2PSlow)
+				}
 				if aa, ok := in.Plugin.(plugin.PeerAuthorityAware); ok {
 					aa.SetPeerAuthority(pp)
 				}

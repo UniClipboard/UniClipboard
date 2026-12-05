@@ -20,8 +20,6 @@ import (
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/store"
-	"github.com/uniclipboard/unic/plugin"
-	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
 func TestRelayContinuationParallelUploadAndDiagnostics(t *testing.T) {
@@ -278,101 +276,4 @@ func (w *syncWriter) Write(p []byte) (int, error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.buf.Write(p)
-}
-
-type stubLinkInspector struct {
-	plugin.PeerBackend
-	snaps   map[string]rpc.PeerLinkStatus
-	probeFn func(context.Context, []string) ([]rpc.PeerLinkStatus, error)
-}
-
-func (s *stubLinkInspector) LinkSnapshots() map[string]rpc.PeerLinkStatus {
-	return s.snaps
-}
-
-func (s *stubLinkInspector) ProbePeers(ctx context.Context, ids []string) ([]rpc.PeerLinkStatus, error) {
-	if s.probeFn != nil {
-		return s.probeFn(ctx, ids)
-	}
-	return nil, nil
-}
-
-func TestP2PBypassReason(t *testing.T) {
-	ctx := context.Background()
-	const peerID = "peer-1"
-	nowMs := time.Now().UnixMilli()
-	insp := &stubLinkInspector{snaps: map[string]rpc.PeerLinkStatus{}}
-	b := &peerProcBackend{pb: insp}
-
-	// Low-RTT DERP link: do not bypass.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP,
-		LatencyMs: 50, LastCheckedMs: nowMs,
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c1"}, true); got != "" {
-		t.Fatalf("low-RTT DERP should not bypass, got %q", got)
-	}
-
-	// High-RTT Direct link: do not bypass.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDirect,
-		LatencyMs: 350, LastCheckedMs: nowMs,
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c1"}, true); got != "" {
-		t.Fatalf("direct link should not bypass, got %q", got)
-	}
-
-	// Stale high-RTT DERP link with directAvailable=false: do not bypass.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP,
-		LatencyMs: 350, LastCheckedMs: time.Now().Add(-3 * time.Minute).UnixMilli(),
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c1"}, false); got != "" {
-		t.Fatalf("stale high-RTT DERP without direct upload should not bypass, got %q", got)
-	}
-
-	// Unprobed DERP link with directAvailable=true: slow probe (>200ms) triggers high_rtt and sets cooldown.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP,
-		LatencyMs: 0, LastCheckedMs: 0,
-	}
-	insp.probeFn = func(pctx context.Context, _ []string) ([]rpc.PeerLinkStatus, error) {
-		<-pctx.Done()
-		return nil, nil
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c0"}, true); got != "high_rtt" {
-		t.Fatalf("unprobed slow DERP: got %q, want high_rtt", got)
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c0"}, true); got != "slow_cooldown" {
-		t.Fatalf("subsequent send on same session should hit slow_cooldown, got %q", got)
-	}
-	b.clearP2PSlow(peerID, "c0")
-	insp.probeFn = nil
-
-	// Fresh high-RTT DERP link: bypass with high_rtt.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP,
-		LatencyMs: 340, LastCheckedMs: nowMs,
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c1"}, false); got != "high_rtt" {
-		t.Fatalf("fresh high-RTT DERP: got %q, want high_rtt", got)
-	}
-
-	// Slow cooldown applies only to the same session conn and clears on reconnect or explicit clear.
-	insp.snaps[peerID] = rpc.PeerLinkStatus{
-		PeerID: peerID, State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP,
-		LatencyMs: 40, LastCheckedMs: nowMs,
-	}
-	b.markP2PSlow(peerID, "c1")
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c1"}, false); got != "slow_cooldown" {
-		t.Fatalf("same session during cooldown: got %q, want slow_cooldown", got)
-	}
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c2"}, false); got != "" {
-		t.Fatalf("new session should invalidate cooldown, got %q", got)
-	}
-	b.markP2PSlow(peerID, "c2")
-	b.clearP2PSlow(peerID, "c2")
-	if got := b.p2pBypassReason(ctx, session{peerID: peerID, conn: "c2"}, false); got != "" {
-		t.Fatalf("cleared cooldown should not bypass, got %q", got)
-	}
 }

@@ -261,12 +261,15 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		queued := time.Now()
 		kind := diagnosticKind(pv.set.c)
 		backend := diagnosticBackend(b.id)
+		sendLog := peerSendLog{logger: e.log, backend: backend, kind: kind}
 		emitQueue := func(result DiagnosticResult) {
 			code := Code("")
 			if result == "cancelled" {
 				code = CodeCancelled
 			}
-			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: time.Since(queued)})
+			wait := time.Since(queued)
+			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: wait})
+			sendLog.queue(context.Background(), result, wait)
 		}
 		job := &peerJob{
 			manual:    pv.manual,
@@ -288,6 +291,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					}
 					return
 				}
+				sendLog.started = time.Now()
 				emitQueue("started")
 				h.Report(k, TargetSending, nil)
 				h.ReportProgress(k, "", TransferProgress{BytesSent: 0, TotalBytes: pv.set.total, PartCount: len(pv.set.parts)})
@@ -301,10 +305,31 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				defer func() {
 					endSend(TraceSpanFinish{Result: sendOutcome, Code: sendCode, Backend: backend, ContentKind: kind})
 				}()
+				startSession, relayReason, err := b.preflightSendSession(ctx, s)
+				if err != nil {
+					sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, err)
+					return
+				}
+				if relayReason != "" {
+					b.wakePeer(s.peerID)
+					if plan, ok := b.relayPlanForPeer(pv, s.peerID); ok {
+						sendLog.route(ctx, RouteRelay, relayReason)
+						h.ReportRoute(k, RouteRelay)
+						sendOutcome, sendCode = b.runRelaySend(ctx, plan, h, queued, &sendLog)
+						return
+					}
+					next, ok := b.awaitSurvivor(ctx, s)
+					if !ok {
+						sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, newErr(CodeUnavailable, "peer session did not reconnect"))
+						return
+					}
+					startSession = next
+				}
+				s := startSession
 				targetClip := clip
 				targetClip.TraceParent = e.traceParent(sendSpanCtx)
 				hedgeStarted := time.Now()
-				if outcome, code, ok := b.runHedge(ctx, disp, h, s, pv, targetClip, k, queued); ok {
+				if outcome, code, ok := b.runHedge(ctx, disp, h, s, pv, targetClip, k, queued, &sendLog); ok {
 					sendOutcome, sendCode = outcome, code
 					e.diagnostic(ctx, DiagnosticRecord{Stage: "send", Result: outcome, Backend: backend, ContentKind: kind, Code: code, Duration: time.Since(hedgeStarted)})
 					if outcome == "failed" {
@@ -313,7 +338,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					return
 				}
 				continuationStarted := time.Now()
-				if res, err, handled := b.sendP2PFirst(ctx, s, pv, targetClip.TraceParent, k, h, queued); handled {
+				if res, handled, err := b.sendP2PFirst(ctx, s, pv, targetClip.TraceParent, k, h, queued, &sendLog); handled {
 					if res.route != "" {
 						h.ReportRoute(k, res.route)
 					}
@@ -347,6 +372,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 				// A send that was refused before authorization moves to the
 				// surviving session instead of failing.
 				cur := s
+				sendLog.route(ctx, RouteP2P, "stream")
 				for attempt := 0; ; attempt++ {
 					src := &peerSendSource{b: b, v: pv, conn: cur.conn, token: cur.token, h: h, key: k, totalBytes: pv.set.total, partCount: len(pv.set.parts)}
 					started := time.Now()
@@ -382,6 +408,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					if err == nil {
 						switch res.ReceiptStage {
 						case rpc.ReceiptRemoteReceived:
+							sendLog.firstProgress(ctx, RouteP2P, "remote_receipt")
 							h.ReportReceipt(k, TargetSent, ReceiptStageRemoteReceived, nil)
 						case rpc.ReceiptRemoteDiscarded:
 							h.ReportReceipt(k, TargetDiscarded, ReceiptStageRemoteDiscarded, nil)
@@ -398,14 +425,11 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 						// Cancelling the older automatic body can close the P2P
 						// session this explicit send originally selected. Pick the
 						// current route for the same target before starting its body.
-						relayView := pv
-						relayView.devices = []DeviceID{DeviceID(cur.peerID)}
-						relayView.filtered = nil
-						plans, _ := b.planRelayFallbacks(relayView, nil)
-						if len(plans) == 1 {
+						if plan, ok := b.relayPlanForPeer(pv, cur.peerID); ok {
+							sendLog.route(ctx, RouteRelay, "session_lost")
 							h.ReportRoute(k, RouteRelay)
 							b.wakePeer(cur.peerID)
-							sendOutcome, sendCode = b.runRelaySend(ctx, plans[0], h, queued)
+							sendOutcome, sendCode = b.runRelaySend(ctx, plan, h, queued, &sendLog)
 							return
 						}
 						if attempt == 0 {
@@ -431,12 +455,15 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		queued := time.Now()
 		kind := diagnosticKind(plan.view.set.c)
 		backend := diagnosticBackend(b.id)
+		sendLog := peerSendLog{logger: e.log, backend: backend, kind: kind}
 		emitQueue := func(result DiagnosticResult) {
 			code := Code("")
 			if result == "cancelled" {
 				code = CodeCancelled
 			}
-			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: time.Since(queued)})
+			wait := time.Since(queued)
+			e.diagnostic(context.Background(), DiagnosticRecord{Stage: "send_queue", Result: result, Code: code, Backend: backend, ContentKind: kind, Duration: wait})
+			sendLog.queue(context.Background(), result, wait)
 		}
 		// Immediately kick P2P reconnect in background without blocking relay upload.
 		b.wakePeer(plan.peerID)
@@ -460,10 +487,12 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					}
 					return
 				}
+				sendLog.started = time.Now()
 				emitQueue("started")
 				h.Report(k, TargetSending, nil)
 				h.ReportProgress(k, "", TransferProgress{BytesSent: 0, TotalBytes: plan.view.set.total, PartCount: len(plan.view.set.parts)})
-				b.runRelaySend(ctx, plan, h, queued)
+				sendLog.route(ctx, RouteRelay, "no_session")
+				b.runRelaySend(ctx, plan, h, queued, &sendLog)
 			},
 		}
 		if !b.enqueue(rc, plan.peerID, job) {
@@ -474,7 +503,51 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 	return true, nil
 }
 
-func (b *peerProcBackend) runRelaySend(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (DiagnosticResult, Code) {
+func (b *peerProcBackend) relayPlanForPeer(v backendView, peerID string) (relayPlan, bool) {
+	v.devices = []DeviceID{DeviceID(peerID)}
+	v.filtered = nil
+	plans, _ := b.planRelayFallbacks(v, nil)
+	if len(plans) != 1 {
+		return relayPlan{}, false
+	}
+	return plans[0], true
+}
+
+func (b *peerProcBackend) preflightSendSession(ctx context.Context, s session) (session, string, *Error) {
+	if b.checkSendSession == nil {
+		return s, "", nil
+	}
+	err := b.checkSendSession(ctx, s.peerID, s.conn)
+	switch {
+	case ctx.Err() != nil:
+		return s, "", ctxErr(ctx.Err())
+	case err == nil:
+		return s, "", nil
+	case !b.peerDeliveryAuthorized(s):
+		return s, "", newErr(CodePermissionDenied, "peer binding no longer allows this transfer")
+	case errors.Is(err, context.DeadlineExceeded):
+		return s, "idle_probe_timeout", nil
+	}
+	if next, ok := b.survivor(s); ok {
+		return next, "", nil
+	}
+	return s, "session_lost", nil
+}
+
+func reportPeerSendStartFailure(ctx context.Context, h backendHost, k targetKey, err *Error) (DiagnosticResult, Code) {
+	if errors.Is(context.Cause(ctx), errPeerSendSuperseded) {
+		h.Report(k, TargetSuperseded, nil)
+		return "superseded", ""
+	}
+	if ctx.Err() != nil {
+		h.Report(k, TargetFailed, ctx.Err())
+		return "cancelled", CodeCancelled
+	}
+	h.Report(k, TargetFailed, err)
+	return "failed", err.Code
+}
+
+func (b *peerProcBackend) runRelaySend(ctx context.Context, plan relayPlan, h backendHost, queued time.Time, sendLog *peerSendLog) (DiagnosticResult, Code) {
 	e := b.e
 	started := time.Now()
 	res, err := b.sendViaRelay(ctx, plan, h, queued)
@@ -510,6 +583,9 @@ func (b *peerProcBackend) runRelaySend(ctx context.Context, plan relayPlan, h ba
 		stage := res.receiptStage
 		if stage == "" {
 			stage = ReceiptStageRelayStored
+		}
+		if stage == ReceiptStageRemoteReceived {
+			sendLog.firstProgress(ctx, res.route, "remote_receipt")
 		}
 		h.ReportReceipt(plan.key, state, stage, nil)
 	case outcome == "superseded":

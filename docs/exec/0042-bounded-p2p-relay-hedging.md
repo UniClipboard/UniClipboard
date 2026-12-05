@@ -154,4 +154,38 @@ Healthy P2P made zero Relay transfer requests and used zero quota. When the send
 
 Physical devices, native clipboard application, production Relay, live object storage, and representative shared-uplink latency remain outside this receipt.
 
+## Send-time liveness and confirmed progress acceptance
+
+The process fixtures run two independent Engines over Tailcat and a loopback DERP. They check the reported route, receiver history count, fixture SHA-256, sender receipt, and bounded cleanup. The Worker fixture uses the isolated Relay bundle, SQLite-backed quota ledger, and local object endpoint described above.
+
+Run the local process and integration checks from the repository root on macOS. Use a fresh receipt path. The log archive test also checks the local `INFO` queue, route, and first receiver progress records.
+
+```sh
+receipt_dir=$(mktemp -d /private/tmp/unic-p2p-recovery.XXXXXXXX)
+TMPDIR=/private/tmp GOWORK=off UNIC_0042_E2E_RESULTS="$receipt_dir/phase1.ndjson" \
+  UNIC_0042_PHASE2_RESULTS="$receipt_dir/phase2.ndjson" UNIC_E2E_ARTIFACTS="$receipt_dir" \
+  go test -race -artifacts -outputdir "$receipt_dir" -count=1 -timeout=8m \
+  -run '^Test(Phase1EngineE2E|Phase2ProcessE2E|TailcatConnectedPublicationDeliversEverything|HybridRelay0040.*|RelaySendDiagnosticsE2E)$' \
+  -v ./engine > "$receipt_dir/race.log" 2>&1
+shasum -a 256 "$receipt_dir/phase1.ndjson" "$receipt_dir/phase2.ndjson" "$receipt_dir/race.log"
+```
+
+The original sender failed the new cases for a delayed first chunk ACK, cumulative ACK recovery, continued progress, and idle-session probing. In the first regression run, the send-time probe also waited on session publication. The normal dispatch barrier now handles that race. A later process run showed that the disconnect fixture cut the connection before the first ACK could reach the sender with the two-chunk window. The fixture now waits for the slot opened by chunk zero's ACK and loses the next unconfirmed chunk. The diagnostic fixture now checks the receiver receipt for its online send and the storage receipt for its offline sends.
+
+The reverse-handoff fixture held an active P2P chunk write and returned an HTTP timeout to another upload. An overlay with the original Relay sender closed the active P2P session. The corrected sender completes recovery on that session. The `phase2_worker_stall` Worker case holds the P2P body after the first confirmed chunk and checks sparse upload with full-envelope accounting.
+
+The verified run used Go 1.27.4 on macOS ARM64 and the working tree over `fbc2b200f2b93ae9c65a28ecf60e89334c474720`. The tracked Go diff SHA-256 was `815c64b9b037fb1627fa41086c8fd9bd0f3441a4061642f39a4b932316a3822f`. The added `engine/peersend_log.go` SHA-256 was `bcd288e2beabd711d09c7a4260d21b587cd593bccfd395b90796ecdca26caefc`.
+
+| Race-enabled scenario group | Passed | Receipt SHA-256 |
+| --- | ---: | --- |
+| Small payloads | 32 of 32 | `9f5046cdcaab227599c8c878bb3825f3affda77d0df04144be0795f5dba3e3e3` |
+| File continuation | 25 of 25 | `86f82db8f498a9c33f70f060cfb6ed5f27a1e05064c9128f68789bc38aa2bfa1` |
+| Isolated Worker accounting | 2 of 2 | `de2f2cc862b96761d1fa2f10d0a757256a183f931ca6204f3aab5cb73c6069ec` |
+
+The half-open case reached the sender's Relay receipt in 1,033.3 ms and replaced the session. The session with a measured RTT of 252 ms delivered over P2P with zero Relay requests. The cooldown case first chose Relay, then chose P2P immediately after a matching pong. Text and PNG each completed on the original P2P session after the Relay attempt expired. The local diagnostic archive contained the expected `INFO` records. All six reverse-handoff cases and the connected-publication case passed.
+
+The isolated Worker bundle SHA-256 was `aa140554bf7ce6cd4574d4cfd6952e4ba77f8c6a39eb06c3f9ca48813c590148`. Healthy P2P used zero quota. During the stall, Relay uploaded 785,742 ciphertext bytes and the Worker charged 1,047,902 bytes for the signed envelope. The fixture verified one commit with the expected file hash in each case. It exercised the local transports and ledger. Physical devices, simulators, and production Relay remain outside this run.
+
+The original red process receipt SHA-256 was `90b999ebe08e9de365695e0a84619b01a893c95eac2d34fcb73f6ea60caf1a53`. The reverse-handoff baseline failure log SHA-256 was `3df263ec07eaf8c00486d99e024758341af3e13ed1dd7e6304fa3cbce3d27cf0`.
+
 Docs-Verified: docs/architecture/pipeline.md

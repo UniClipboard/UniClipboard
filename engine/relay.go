@@ -2606,6 +2606,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		// interrupting active HTTP uploads unless verified P2P progress predicts
 		// a shorter completion time (0040).
 		httpCtx, httpCancel := context.WithCancel(ctx)
+		probeParent, stopProbe := context.WithCancel(ctx)
 		var (
 			probeCancelledHTTP atomic.Bool
 			probeMu            sync.Mutex
@@ -2643,7 +2644,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				}
 				probeAttempted = true
 
-				probeCtx, probeCancel := context.WithTimeout(httpCtx, handoffProbeTimeout)
+				probeCtx, probeCancel := context.WithTimeout(probeParent, handoffProbeTimeout)
 				defer probeCancel()
 
 				waitForReplacement := func(waitCtx context.Context) bool {
@@ -3076,7 +3077,13 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		}
 		wg.Wait()
 		httpCancel()
+		if firstErr == nil {
+			stopProbe()
+		}
+		// On HTTP failure, the active probe can finish within its own budget
+		// before recovery reuses the session and the receiver's confirmed chunks.
 		probeWG.Wait()
+		stopProbe()
 
 		probeMu.Lock()
 		pOutcome := probeOutcome

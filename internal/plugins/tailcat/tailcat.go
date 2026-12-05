@@ -115,6 +115,17 @@ func (p *Plugin) SetLinkStatusChanged(fn func(peerID string)) {
 		p.b.SetLinkStatusChanged(fn)
 	}
 }
+func (p *Plugin) SetPeerPongHandler(fn func(peerID, connID string)) {
+	if p.b != nil {
+		p.b.SetPeerPongHandler(fn)
+	}
+}
+func (p *Plugin) CheckSendSession(ctx context.Context, peerID, connID string) error {
+	if p.b == nil {
+		return rpc.NewError(rpc.CodeUnavailable)
+	}
+	return p.b.CheckSendSession(ctx, peerID, connID)
+}
 func (p *Plugin) SetRelayCallbacks(
 	provide func(peerID string) (plugin.RelayProfile, bool),
 	onPeerProfile func(peerID string, prof plugin.RelayProfile),

@@ -13,8 +13,8 @@ func workerProgressCase(scenario string) bool {
 func checkWorkerProgress(r workerRow) string {
 	frames := r.Receiver.Worker.PNGProgress
 	if len(frames) < 3 || frames[0].Consumed < 1024 || frames[0].At < r.Sender.Start ||
-		time.Duration(frames[0].At-r.Sender.Start) >= hedgeLead ||
-		time.Duration(r.Sender.End-r.Sender.Start) <= hedgeLead {
+		time.Duration(frames[0].At-r.Sender.Start) >= hedgeSilence ||
+		time.Duration(r.Sender.End-r.Sender.Start) <= hedgeSilence {
 		return "PNG fixture did not deliver early progress over a slow send"
 	}
 	last := frames[0]

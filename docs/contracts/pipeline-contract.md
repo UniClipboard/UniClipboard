@@ -62,13 +62,20 @@ GetSubmission 的 RequestID 只用于当前实例，不是跨重启恢复凭证�
 
 1. 先校验请求形状、RequestID 保留命名空间与幂等键；同键重试优先于租约和运行条件检查。
 2. 新请求要求 running/active，允许无后端和同步关闭。检查原始内容租约、导入限制和有界请求表容量，取得内部内容引用并创建 processing 记录。此前失败不接纳请求，不产生缓存或处理副作用。
-3. 接纳后以 Engine 工作 context 执行 captured 处理器，按顺序暂存与采纳 patch，再准备最终资源；取消调用者 context 只停止等待，不取消已接纳工作。Stop/挂起取消仍未提交的工作，结果缓存为 failed；不得迟到 commit。
+3. After admission, the Engine context runs captured processors, stages and accepts patches in order, and prepares final resources. Caller cancellation normally stops waiting. A request can opt into cancellation of its admitted work. Stop or suspension cancels uncommitted work, caches a failed result, and prevents a later commit.
 4. persist=true 时，按历史契约原子提交历史、必要淘汰、历史修订与资源引用；同时将提交结果变为 committed。persist=false 时以同一可见提交边界接受最终不可变 Item/Policy，并保留操作期资源。commit 前任何终态失败都为 failed，不产生 committed 通知、历史或发送。
 5. commit 时决定同步是否请求并预留必要操作/调度状态；网络派发只能在 commit 成功后开始。结果、历史与发送任务的对外可见性统一序列化，不允许查询到“同一请求未提交”却已看到发送。
 
 处理器失败按 continue/block_sync 回滚该处理器 patch，本身不必导致 Phase=failed；仍可能成功 commit。自由文本错误、stderr、正文和源文件路径不能进入 SubmissionResult。
 
 commit 成功后不再把网络调度失败作为 CommitContent 的 error 返回；以 SyncDisposition/SyncError 或已创建 Operation 的终态表示。调用者可在 CommitContent 等待中收到 context 超时，此时必须用原 RequestID 查询/重试，不能推断工作失败。提交前后同时发生 Stop 或配置更新时，通过同一序列化提交点确定谁先生效。
+
+Hosts can opt into work cancellation with `CancelOnContext` on explicit commits,
+history sends, and new [clipboard observations](engine-contract.md#81-本地观察).
+The host context can cancel admitted preparation or unfinished dispatch after
+the call returns. A pending peer target leaves its queue without waiting for
+the active target. A cancelled send cannot roll back a committed local item or
+replace a verified terminal receipt.
 
 ## 3. 同步决策
 

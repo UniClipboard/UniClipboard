@@ -134,13 +134,14 @@ final class SendLiveActivityManager {
     dismissTask = nil
     let active = currentActivity
     currentActivity = nil
+    let activities = Activity<SendActivityAttributes>.activities
     lock.unlock()
 
     Task {
       if let active {
         await active.end(nil, dismissalPolicy: .immediate)
       }
-      for activity in Activity<SendActivityAttributes>.activities {
+      for activity in activities where activity.id != active?.id {
         await activity.end(nil, dismissalPolicy: .immediate)
       }
     }

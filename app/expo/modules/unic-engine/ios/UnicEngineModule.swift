@@ -205,6 +205,8 @@ private final class MediaPickerCoordinator: NSObject, UIImagePickerControllerDel
 
 public final class UnicEngineModule: Module {
   private let engineQueue = DispatchQueue(label: "app.uniclipboard.engine", qos: .userInitiated)
+  private let sendSessionLock = NSLock()
+  private var sendSessions: [String: MobileCancelToken]? = [:]
   private let keyboardBridge = KeyboardBridge()
   private let resourceCollector = ResourcePowerCollector()
   private let metricKitSubscriber = MetricKitSubscriber()
@@ -261,6 +263,43 @@ public final class UnicEngineModule: Module {
   private static let cloudLoginForegroundWaitSeconds: TimeInterval = 10
   private static let cloudLoginForegroundTimeoutError =
     "[unic:timeout] {\"code\":\"timeout\",\"message\":\"timed out waiting for the app to return to the foreground\"}"
+  private static let sendSessionClosed =
+    #"[unic:cancelled] {"code":"cancelled","message":"send session is closed"}"#
+
+  private func beginSendSession() throws -> String {
+    guard let token = MobileNewCancelToken() else {
+      throw UnicModuleException(#"[unic:internal] {"code":"internal","message":"could not start send session"}"#)
+    }
+    let id = UUID().uuidString
+    sendSessionLock.lock()
+    defer { sendSessionLock.unlock() }
+    guard sendSessions != nil else { throw UnicModuleException(Self.sendSessionClosed) }
+    sendSessions?[id] = token
+    return id
+  }
+
+  private func sendSessionToken(_ id: String?) throws -> MobileCancelToken? {
+    guard let id else { return nil }
+    sendSessionLock.lock()
+    defer { sendSessionLock.unlock() }
+    guard let token = sendSessions?[id] else { throw UnicModuleException(Self.sendSessionClosed) }
+    return token
+  }
+
+  private func cancelSendSession(_ id: String) {
+    sendSessionLock.lock()
+    let token = sendSessions?.removeValue(forKey: id)
+    sendSessionLock.unlock()
+    token?.cancel()
+  }
+
+  private func destroySendSessions() {
+    sendSessionLock.lock()
+    let tokens = sendSessions?.values
+    sendSessions = nil
+    sendSessionLock.unlock()
+    tokens?.forEach { $0.cancel() }
+  }
 
   private func endBackgroundTaskLocked() {
     self.bgDrainWorkItem?.cancel()
@@ -322,7 +361,13 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func observeCurrentPasteboardChange(_ eng: MobileEngine, explicit: Bool, expectedChangeCount: Int?) throws -> String {
+  private func observeCurrentPasteboardChange(
+    _ eng: MobileEngine,
+    explicit: Bool,
+    expectedChangeCount: Int?,
+    sendSessionID: String?,
+  ) throws -> String {
+    _ = try sendSessionToken(sendSessionID)
     if !explicit && self.isShareSessionActiveLocked() {
       return #"{"skipped":true,"reason":"share_session"}"#
     }
@@ -346,10 +391,18 @@ public final class UnicEngineModule: Module {
     }
     self.lastProbedPasteboardMetadata = snapshot.metadata
     let localOnly = !explicit && (handling == .unconfirmed || self.unconfirmedClipboardWrite?.includes(version) == true)
-    return try self.observePasteboardSnapshot(eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly)
+    return try self.observePasteboardSnapshot(
+      eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly, sendSessionID: sendSessionID,
+    )
   }
 
-  private func observePasteboardSnapshot(_ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, explicit: Bool, localOnly: Bool) throws -> String {
+  private func observePasteboardSnapshot(
+    _ eng: MobileEngine,
+    snapshot: IOSClipboard.Snapshot,
+    explicit: Bool,
+    localOnly: Bool,
+    sendSessionID: String? = nil,
+  ) throws -> String {
     let version = snapshot.version
     let leaseID: String?
     if let content = snapshot.content {
@@ -370,9 +423,11 @@ public final class UnicEngineModule: Module {
     }
     let result: String
     if explicit, let leaseID {
-      let request = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
+      let token = try sendSessionToken(sendSessionID)
+      var request: [String: Any] = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
+      if token != nil { request["cancel_on_context"] = true }
       let data = try JSONSerialization.data(withJSONObject: request)
-      result = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      result = try callGoString { eng.commitContent(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
     } else {
       result = try self.clipboardObservation.observe(eng, leaseID: leaseID, version: version, localOnly: localOnly)
     }
@@ -1368,6 +1423,7 @@ public final class UnicEngineModule: Module {
       guard let self = self else { return }
       UnicShortcutSyncCoordinator.shared.detachModule(self)
       self.activeMigrationCancel?.cancel()
+      self.destroySendSessions()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
       self.stopSecurityScopedSetupURL()
@@ -2101,7 +2157,17 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.countHistorySearches(nil, reqJSON: reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("commitText") { (text: String, deviceIdsJson: String?) -> String in
+    // Session cancellation must run while a submission is waiting on engineQueue.
+    AsyncFunction("beginSendSession") { () -> String in
+      try self.beginSendSession()
+    }
+
+    AsyncFunction("cancelSendSession") { (sessionID: String) in
+      self.cancelSendSession(sessionID)
+    }
+
+    AsyncFunction("commitText") { (text: String, deviceIdsJson: String?, sessionID: String?) -> String in
+      let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
       let handleJSON = try callGoString { eng.importText(text, html: "", obsKey: "", error: $0) }
       guard let hData = handleJSON.data(using: .utf8),
@@ -2114,6 +2180,7 @@ public final class UnicEngineModule: Module {
         "request_id": "mobile-text-\(UUID().uuidString)",
         "lease_id": leaseID,
       ]
+      if token != nil { commitReq["cancel_on_context"] = true }
       if let deviceIdsJson = deviceIdsJson,
          let dData = deviceIdsJson.data(using: .utf8),
          let ids = try? JSONSerialization.jsonObject(with: dData) as? [String],
@@ -2122,10 +2189,11 @@ public final class UnicEngineModule: Module {
       }
       let reqData = try JSONSerialization.data(withJSONObject: commitReq)
       let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-      return try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
+      return try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, promise: Promise) in
+    AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, sessionID: String?, promise: Promise) in
+      _ = try self.sendSessionToken(sessionID)
       self.presentDocumentPicker(types: [.item]) { [weak self] urls in
         guard let self = self else {
           promise.resolve("{\"cancelled\":true}")
@@ -2136,11 +2204,12 @@ public final class UnicEngineModule: Module {
           return
         }
         self.engineQueue.async {
-          let didAccess = pickedURL.startAccessingSecurityScopedResource()
-          defer {
-            if didAccess { pickedURL.stopAccessingSecurityScopedResource() }
-          }
           do {
+            let token = try self.sendSessionToken(sessionID)
+            let didAccess = pickedURL.startAccessingSecurityScopedResource()
+            defer {
+              if didAccess { pickedURL.stopAccessingSecurityScopedResource() }
+            }
             let eng = try self.requireEngine()
             let rv = try? pickedURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
             let fileSize = Int64(rv?.fileSize ?? 0)
@@ -2164,6 +2233,7 @@ public final class UnicEngineModule: Module {
               "request_id": "mobile-file-\(UUID().uuidString)",
               "lease_id": leaseID,
             ]
+            if token != nil { commitReq["cancel_on_context"] = true }
             if let deviceIdsJson = deviceIdsJson,
                let dData = deviceIdsJson.data(using: .utf8),
                let ids = try? JSONSerialization.jsonObject(with: dData) as? [String],
@@ -2172,7 +2242,7 @@ public final class UnicEngineModule: Module {
             }
             let reqData = try JSONSerialization.data(withJSONObject: commitReq)
             let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-            let subJSON = try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
+            let subJSON = try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
             var payload: [String: Any] = ["cancelled": false]
             if let subData = subJSON.data(using: .utf8),
                let subObj = try? JSONSerialization.jsonObject(with: subData) {
@@ -2189,9 +2259,18 @@ public final class UnicEngineModule: Module {
       }
     }
 
-    AsyncFunction("resendHistoryItem") { (reqJSON: String) -> String in
+    AsyncFunction("resendHistoryItem") { (reqJSON: String, sessionID: String?) -> String in
+      let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
-      return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+      guard let token else {
+        return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+      }
+      guard var request = try? JSONSerialization.jsonObject(with: Data(reqJSON.utf8)) as? [String: Any] else {
+        throw UnicModuleException(#"[unic:invalid_argument] {"code":"invalid_argument","message":"invalid resend history request"}"#)
+      }
+      request["cancel_on_context"] = true
+      let data = try JSONSerialization.data(withJSONObject: request)
+      return try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listReceived") { () -> String in
@@ -2217,9 +2296,11 @@ public final class UnicEngineModule: Module {
       try self.applyHistoryToClipboard(historyID)
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?) -> String in
+    AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?, sessionID: String?) -> String in
       let eng = try self.requireEngine()
-      return try self.observeCurrentPasteboardChange(eng, explicit: explicit ?? true, expectedChangeCount: expectedChangeCount)
+      return try self.observeCurrentPasteboardChange(
+        eng, explicit: explicit ?? true, expectedChangeCount: expectedChangeCount, sendSessionID: sessionID,
+      )
     }.runOnQueue(engineQueue)
 
     AsyncFunction("requestClipboardPastePermission") { () in

@@ -1137,7 +1137,7 @@ func (m *Engine) CommitContent(token *CancelToken, reqJSON string) (string, erro
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid commit request json"))
 	}
-	ctx, cancel := withToken(token)
+	ctx, cancel := withSubmissionToken(token, dto.CancelOnContext)
 	defer cancel()
 	var endTrace func(engine.DiagnosticResult, engine.Code)
 	if _, existsErr := m.e.GetSubmission(ctx, dto.RequestID); existsErr != nil {
@@ -1195,7 +1195,7 @@ func (m *Engine) ResendHistoryItem(token *CancelToken, reqJSON string) (string, 
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid resend history request json"))
 	}
-	ctx, cancel := withToken(token)
+	ctx, cancel := withSubmissionToken(token, dto.CancelOnContext)
 	defer cancel()
 	var endTrace func(engine.DiagnosticResult, engine.Code)
 	if _, existsErr := m.e.GetSubmission(ctx, dto.RequestID); existsErr != nil {
@@ -1424,6 +1424,12 @@ type observeReqDTO struct {
 
 // ObserveClipboard reports a baseline or change observation from the host clipboard.
 func (m *Engine) ObserveClipboard(reqJSON string) (string, error) {
+	return m.ObserveClipboardWithToken(nil, reqJSON)
+}
+
+// ObserveClipboardWithToken lets the host cancel work newly admitted by an
+// observation. The token remains active after the binding call returns.
+func (m *Engine) ObserveClipboardWithToken(token *CancelToken, reqJSON string) (string, error) {
 	var dto observeReqDTO
 	if err := json.Unmarshal([]byte(reqJSON), &dto); err != nil {
 		return "", wrapErr(errors.New("invalid observe json"))
@@ -1432,14 +1438,15 @@ func (m *Engine) ObserveClipboard(reqJSON string) (string, error) {
 	if err != nil {
 		return "", wrapErr(errors.New("invalid sequence"))
 	}
-	res, err := m.e.ObserveClipboard(context.Background(), engine.Observation{
-		Epoch:        dto.Epoch,
-		Sequence:     seq,
-		Mode:         dto.Mode,
-		LeaseID:      dto.LeaseID,
-		AppliedToken: dto.AppliedToken,
-		CopyID:       dto.CopyID,
-		LocalOnly:    dto.LocalOnly,
+	res, err := m.e.ObserveClipboard(token.context(), engine.Observation{
+		Epoch:           dto.Epoch,
+		Sequence:        seq,
+		Mode:            dto.Mode,
+		LeaseID:         dto.LeaseID,
+		AppliedToken:    dto.AppliedToken,
+		CopyID:          dto.CopyID,
+		LocalOnly:       dto.LocalOnly,
+		CancelOnContext: token != nil,
 	})
 	if err != nil {
 		return "", wrapErr(err)

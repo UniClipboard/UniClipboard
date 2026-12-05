@@ -24,10 +24,13 @@ import (
 var errPeerSendSuperseded = errors.New("peer send superseded by an explicit send")
 
 type peerJob struct {
-	ctx       context.Context
-	manual    bool
-	run       func(context.Context)
-	supersede func()
+	ctx        context.Context
+	submission context.Context
+	manual     bool
+	unwatch    func()
+	run        func(context.Context)
+	supersede  func()
+	cancelled  func(error)
 }
 
 type peerQueue struct {
@@ -41,6 +44,11 @@ type peerQueue struct {
 // the active automatic send and runs when that send has finished.
 func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) bool {
 	b.queueMu.Lock()
+	if err := j.submissionError(); err != nil {
+		b.queueMu.Unlock()
+		j.cancelled(err)
+		return true
+	}
 	if b.q == nil {
 		b.q = map[string]*peerQueue{}
 	}
@@ -52,12 +60,13 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 	j.ctx = ctx
 	if q.active != nil {
 		old := q.pending
-		if !j.manual && old != nil && old.manual {
+		if !j.manual && old != nil && old.manual && old.submissionError() == nil {
 			b.queueMu.Unlock()
 			j.supersede()
 			return true
 		}
 		q.pending = j
+		b.watchPendingLocked(q, j)
 		cancelActive := j.manual && !q.active.manual
 		cancel := q.cancel
 		b.queueMu.Unlock()
@@ -65,7 +74,7 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 			cancel(errPeerSendSuperseded)
 		}
 		if old != nil {
-			old.supersede()
+			old.replaced()
 		}
 		return true
 	}
@@ -89,6 +98,7 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 			if j == nil {
 				delete(b.q, peer)
 			} else {
+				j.stopWatching()
 				ctx, cancel = context.WithCancelCause(j.ctx)
 				q.active, q.cancel = j, cancel
 			}
@@ -96,6 +106,54 @@ func (b *peerProcBackend) enqueue(ctx context.Context, peer string, j *peerJob) 
 		}
 	}()
 	return true
+}
+
+func (b *peerProcBackend) watchPendingLocked(q *peerQueue, j *peerJob) {
+	if j.submission == nil {
+		return
+	}
+	// The active peer worker already holds a count. Keep cancellation
+	// reporting alive independently if that worker exits first.
+	b.e.opWG.Add(1)
+	unlink := context.AfterFunc(j.submission, func() {
+		defer b.e.opWG.Done()
+		b.queueMu.Lock()
+		waiting := q.pending == j
+		if waiting {
+			q.pending = nil
+		}
+		b.queueMu.Unlock()
+		if waiting {
+			j.cancelled(j.submission.Err())
+		}
+	})
+	j.unwatch = func() {
+		if unlink() {
+			b.e.opWG.Done()
+		}
+	}
+}
+
+func (j *peerJob) submissionError() error {
+	if j.submission == nil {
+		return nil
+	}
+	return j.submission.Err()
+}
+
+func (j *peerJob) stopWatching() {
+	if j.unwatch != nil {
+		j.unwatch()
+	}
+}
+
+func (j *peerJob) replaced() {
+	j.stopWatching()
+	if err := j.submissionError(); err != nil {
+		j.cancelled(err)
+		return
+	}
+	j.supersede()
 }
 
 // startPeerWork admits a background send; it fails once the engine stops.
@@ -272,15 +330,13 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 			sendLog.queue(context.Background(), result, wait)
 		}
 		job := &peerJob{
-			manual:    pv.manual,
-			supersede: func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
+			submission: ctxSubmission,
+			manual:     pv.manual,
+			supersede:  func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
+			cancelled:  func(err error) { h.Report(k, TargetFailed, err); emitQueue("cancelled") },
 			run: func(sendCtx context.Context) {
-				ctx, stop := context.WithCancel(sendCtx)
+				ctx, stop := submissionContext(sendCtx, ctxSubmission)
 				defer stop()
-				if ctxSubmission != nil {
-					unhook := context.AfterFunc(ctxSubmission, stop)
-					defer unhook()
-				}
 				if ctx.Err() != nil {
 					if context.Cause(ctx) == errPeerSendSuperseded {
 						h.Report(k, TargetSuperseded, nil)
@@ -468,15 +524,13 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		// Immediately kick P2P reconnect in background without blocking relay upload.
 		b.wakePeer(plan.peerID)
 		job := &peerJob{
-			manual:    plan.view.manual,
-			supersede: func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
+			submission: ctxSubmission,
+			manual:     plan.view.manual,
+			supersede:  func() { h.Report(k, TargetSuperseded, nil); emitQueue("superseded") },
+			cancelled:  func(err error) { h.Report(k, TargetFailed, err); emitQueue("cancelled") },
 			run: func(sendCtx context.Context) {
-				ctx, stop := context.WithCancel(sendCtx)
+				ctx, stop := submissionContext(sendCtx, ctxSubmission)
 				defer stop()
-				if ctxSubmission != nil {
-					unhook := context.AfterFunc(ctxSubmission, stop)
-					defer unhook()
-				}
 				if ctx.Err() != nil {
 					if context.Cause(ctx) == errPeerSendSuperseded {
 						h.Report(k, TargetSuperseded, nil)

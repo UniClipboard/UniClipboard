@@ -32,6 +32,8 @@ import { showUnavailable } from "@/shell/notice";
 import type { ClipboardItem } from "@/types/clipboard";
 import { formatFileSize } from "@/utils";
 import { SendDeviceAvatar } from "./SendDeviceAvatar";
+import { recordSendDeviceUsage } from "./sendDeviceUsage";
+import type { SendSession } from "./sendSession";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
 import {
   isDeviceConnected,
@@ -49,12 +51,14 @@ export function SendSheet({
   onDidDismiss,
   targetItem,
   initialDraftText,
+  sendSession,
 }: {
   visible: boolean;
   onClose: () => void;
   onDidDismiss: () => void;
   targetItem?: ClipboardItem | null;
   initialDraftText?: string | null;
+  sendSession?: SendSession;
 }) {
   const { t } = useTranslation();
   const errorMessage = (error: unknown) =>
@@ -77,7 +81,7 @@ export function SendSheet({
     exitMultiSelect,
     toggleMultiSelect,
   } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, targetItem?.profileHash);
+  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash);
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
 
   useEffect(() => {
@@ -153,14 +157,16 @@ export function SendSheet({
       Alert.alert(t("share:send.title"), t("share:compose.textHint"));
       return;
     }
-    if (composeSubmitting) return;
+    if (!sendSession || sendSession.closed || composeSubmitting) return;
     setComposeSubmitting(true);
     try {
-      const res = await useEngineStore
-        .getState()
-        .commitText(trimmed, targetIds.length > 0 ? targetIds : undefined);
+      const res = await sendSession.run((id) =>
+        useEngineStore.getState().commitText(trimmed, targetIds.length > 0 ? targetIds : undefined, id),
+      );
+      if (!res || sendSession.closed) return;
       setDraftText("");
       if (res.operation_id) {
+        recordSendDeviceUsage(targetIds);
         const trackIds =
           targetIds.length > 0 ? targetIds : availableDevices.map((d) => d.id);
         historySend.trackOperation(res.operation_id, trackIds);
@@ -168,9 +174,9 @@ export function SendSheet({
         onClose();
       }
     } catch (err) {
-      Alert.alert(t("home:detail.sendTo"), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t("home:detail.sendTo"), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 
@@ -200,35 +206,41 @@ export function SendSheet({
   };
 
   const handleReadClipboard = async () => {
-    if (isSending) return;
+    if (!sendSession || sendSession.closed || isSending) return;
     setComposeSubmitting(true);
     try {
-      const res = await useEngineStore.getState().readSystemClipboardAndCommit();
+      const res = await sendSession.run((id) =>
+        useEngineStore.getState().readSystemClipboardAndCommit(true, undefined, id),
+      );
+      if (!res || sendSession.closed) return;
       if (res.skipped) {
         Alert.alert(t("share:compose.clipboard"), t("share:compose.emptyClipboard"));
-      } else if (res.operation_id && availableDevices.length > 0) {
+      } else if (res.operation_id) {
+        const targets = availableDevices.length > 0 ? availableDevices : trustedDevices;
         historySend.trackOperation(
           res.operation_id,
-          availableDevices.map((d) => d.id),
+          targets.map((d) => d.id),
         );
       } else {
         onClose();
       }
     } catch (err) {
-      Alert.alert(t("share:compose.readClipboard"), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t("share:compose.readClipboard"), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 
   const handlePickFile = async () => {
-    if (isSending) return;
+    if (!sendSession || sendSession.closed || isSending) return;
     setComposeSubmitting(true);
     const targetIds = selectedDeviceIds.length > 0 ? selectedDeviceIds : undefined;
     try {
-      const res = await useEngineStore.getState().pickAndCommitFile(targetIds);
+      const res = await sendSession.run((id) => useEngineStore.getState().pickAndCommitFile(targetIds, id));
+      if (!res || sendSession.closed) return;
       if (!res.cancelled) {
         if (res.submission?.operation_id) {
+          if (targetIds) recordSendDeviceUsage(targetIds);
           const trackIds =
             targetIds && targetIds.length > 0
               ? targetIds
@@ -239,9 +251,9 @@ export function SendSheet({
         }
       }
     } catch (err) {
-      Alert.alert(t("share:compose.sendFile"), errorMessage(err));
+      if (!sendSession.closed) Alert.alert(t("share:compose.sendFile"), errorMessage(err));
     } finally {
-      setComposeSubmitting(false);
+      if (!sendSession.closed) setComposeSubmitting(false);
     }
   };
 

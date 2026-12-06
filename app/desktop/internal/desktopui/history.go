@@ -714,6 +714,13 @@ func (d *viewState) historyCommands(c *ui.Context, k desktopkit.Kit, _ desktopki
 }
 
 func (d *viewState) historyList(c *ui.Context, k desktopkit.Kit, items []entry) {
+	if d.live == nil {
+		key := d.liveQueryKey()
+		if d.nonLiveQueryKey != "" && key != d.nonLiveQueryKey {
+			d.list.ScrollToTop()
+		}
+		d.nonLiveQueryKey = key
+	}
 	groups := []desktopkit.ListGroup{}
 	for _, v := range items {
 		day := strings.Fields(v.date)[0]

@@ -799,3 +799,176 @@ func TestCaptureSmoothSearchEvidence(t *testing.T) {
 		record(28)
 	}
 }
+
+func TestSearchScrollsToTop(t *testing.T) {
+	now := time.Now()
+	day0 := now.UnixMilli()
+	day2 := now.AddDate(0, 0, -2).UnixMilli()
+	day4 := now.AddDate(0, 0, -4).UnixMilli()
+
+	var allHits []api.HistorySearchHit
+	var runHits []api.HistorySearchHit
+	var runSubHits []api.HistorySearchHit
+	addHit := func(id, text string, createdAt int64, matchRun, matchSub bool) {
+		h := api.HistorySearchHit{
+			Item: api.HistoryItem{
+				ID:        id,
+				Kind:      "text",
+				Revision:  1,
+				CreatedAt: createdAt,
+			},
+			Preview: engine.HistorySearchPreview{Text: text},
+		}
+		allHits = append(allHits, h)
+		if matchRun {
+			runHits = append(runHits, h)
+		}
+		if matchSub {
+			runSubHits = append(runSubHits, h)
+		}
+	}
+	// 15 recent items that do not match "run" so the first matching hit sits far
+	// down in the unfiltered list (reproducing the stale-rowOf scroll jump).
+	for i := range 15 {
+		addHit(fmt.Sprintf("recent-%02d", i), fmt.Sprintf("recent note %02d", i), day0-int64(i*1000), false, false)
+	}
+	// 4 matching items on an older date; the first one is the top search hit.
+	for i := range 4 {
+		addHit(fmt.Sprintf("run-d2-%02d", i), fmt.Sprintf("local-runs top %02d", i), day2-int64(i*1000), true, true)
+	}
+	// 22 more matching items on an even older date so the search result list is scrollable.
+	for i := range 22 {
+		addHit(fmt.Sprintf("run-d4-%02d", i), fmt.Sprintf("local-runs older %02d", i), day4-int64(i*1000), true, i%2 == 0)
+	}
+
+	for _, layout := range []string{"list", "grid"} {
+		t.Run(layout, func(t *testing.T) {
+			sock := filepath.Join(t.TempDir(), "s.sock")
+			ln, err := net.Listen("unix", sock)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = ln.Close() }()
+
+			mux := http.NewServeMux()
+			mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(api.Status{ID: "svc-scroll", Name: "TestMac"})
+			})
+			mux.HandleFunc("GET /v1/config", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(config.State{Revision: "rev-1", Config: config.Default()})
+			})
+			mux.HandleFunc("GET /v1/actions", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.Action{}) })
+			mux.HandleFunc("GET /v1/plugins", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.PluginInfo{}) })
+			mux.HandleFunc("GET /v1/sync-backends", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.SyncBackendInfo{}) })
+			mux.HandleFunc("GET /v1/history/tags", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]string{}) })
+			mux.HandleFunc("GET /v1/candidates", func(w http.ResponseWriter, r *http.Request) { _ = json.NewEncoder(w).Encode([]api.Candidate{}) })
+			mux.HandleFunc("GET /v1/history/{id}/content", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"parts": []map[string]any{{"kind": "text", "mime": "text/plain", "text": "body"}}})
+			})
+			mux.HandleFunc("GET /v1/events", func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				<-r.Context().Done()
+			})
+			mux.HandleFunc("POST /v1/history/search/counts", func(w http.ResponseWriter, r *http.Request) {
+				var req engine.HistorySearchCountsRequest
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				_ = json.NewEncoder(w).Encode(map[string]any{"counts": make([]uint64, len(req.Queries))})
+			})
+			mux.HandleFunc("POST /v1/history/search/candidates", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(map[string]any{"candidates": []any{}})
+			})
+			mux.HandleFunc("GET /v1/history", func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewEncoder(w).Encode(api.HistoryPage{Items: []api.HistoryItem{}, Revision: 1})
+			})
+			mux.HandleFunc("POST /v1/history/search", func(w http.ResponseWriter, r *http.Request) {
+				var req engine.HistorySearchRequest
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				hits := allHits
+				if len(req.Query.TextTerms) > 0 {
+					switch req.Query.TextTerms[0] {
+					case "run":
+						hits = runHits
+					case "runs":
+						hits = runSubHits
+					}
+				}
+				_ = json.NewEncoder(w).Encode(api.HistorySearchPage{Hits: hits, HistoryRevision: 1})
+			})
+
+			srv := &http.Server{Handler: mux}
+			go func() { _ = srv.Serve(ln) }()
+			defer func() { _ = srv.Close() }()
+
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			desktop := NewDesktop(ctx, api.NewClient(sock))
+			defer desktop.Close()
+			d := desktop.d
+			d.layout = layout
+
+			tt := ui.NewTesterWith(d.view, 1120, 688, ui.TesterOptions{})
+			spin := func(label string, cond func() bool) {
+				t.Helper()
+				deadline := time.Now().Add(5 * time.Second)
+				for time.Now().Before(deadline) {
+					tt.Frame()
+					if cond() {
+						return
+					}
+					time.Sleep(10 * time.Millisecond)
+				}
+				t.Fatalf("timeout: %s (loaded=%v loading=%v selected=%q entries=%d)",
+					label, d.live.loaded, d.live.loading, d.selected, len(d.entries))
+			}
+
+			// 1. Cold load populates all 41 items; top item is recent-00.
+			spin("cold load", func() bool { return d.live.loaded && !d.live.loading && len(d.entries) == len(allHits) })
+			tt.Frame()
+
+			// 2. Search "run": first hit run-d2-00 was at index 15 in the previous list.
+			// Results must be scrolled to the top so run-d2-00 is immediately visible.
+			setQuery := func(q string) {
+				d.query = q
+				d.search.buffer = q
+				d.search.start = len([]rune(q))
+				d.search.end = d.search.start
+			}
+			setQuery("run")
+			spin("search run", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
+			tt.Frame()
+			tt.Frame()
+			if d.selected != "run-d2-00" {
+				t.Fatalf("selected = %q, want run-d2-00", d.selected)
+			}
+			if first, _ := d.list.VisibleRange(); first != 0 {
+				t.Fatalf("after search run: VisibleRange first = %d, want 0", first)
+			}
+			if !tt.HasText("local-runs top 00") {
+				t.Fatalf("after search run: top hit not visible in viewport, texts=%v", tt.Texts())
+			}
+
+			// 3. Scroll deep into the search results and select a surviving item, then refine to "runs".
+			// Selection stays on run-d4-20 (sameScope continuity), and the list scrolls back to top.
+			d.selectEntry("run-d4-20")
+			d.list.ScrollTo("run-d4-20")
+			tt.Frame()
+			tt.Frame()
+			if first, _ := d.list.VisibleRange(); first == 0 {
+				t.Fatalf("expected list to scroll away from top before refine, got first=%d", first)
+			}
+			setQuery("runs")
+			spin("refine runs", func() bool { return !d.live.loading && d.live.displayedKey == d.liveQueryKey() })
+			tt.Frame()
+			tt.Frame()
+			if d.selected != "run-d4-20" {
+				t.Fatalf("refine selection continuity: selected = %q, want run-d4-20", d.selected)
+			}
+			if first, _ := d.list.VisibleRange(); first != 0 {
+				t.Fatalf("after refine runs: VisibleRange first = %d, want 0", first)
+			}
+			if !tt.HasText("local-runs top 00") {
+				t.Fatalf("after refine runs: top hit not visible in viewport, texts=%v", tt.Texts())
+			}
+		})
+	}
+}

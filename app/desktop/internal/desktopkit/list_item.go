@@ -94,18 +94,23 @@ func (k Kit) runList(c *ui.Context, st *ListState, r listRun) ui.Element {
 	st.list.Label = r.text
 	if !r.multi {
 		st.list.Selection = nil
-		// 单选：*Selected 是唯一选中行；把对外的集合与之对齐。
-		if st.cur < 0 || st.cur >= len(r.ids) || r.ids[st.cur] == "" {
-			st.cur = -1
-			if len(st.ids) > 0 {
-				for id := range st.sel.All() {
-					if row, ok := st.rowOf[id]; ok {
-						st.cur = row
-					}
+	}
+	// 将键盘起点对齐到当前帧的实际行号，避免数据刷新前调用 Select 留下的旧行号错位。
+	if st.cur < 0 || st.cur >= len(r.ids) || r.ids[st.cur] == "" || !st.sel.Has(r.ids[st.cur]) {
+		st.cur = -1
+		if len(st.ids) > 0 {
+			for id := range st.sel.All() {
+				if row, ok := st.rowOf[id]; ok {
+					st.cur = row
+					break
 				}
 			}
 		}
 	}
+	st.applyPendingScroll(func(id string) (int, bool) {
+		row, ok := st.rowOf[id]
+		return row, ok
+	})
 	var restore func()
 	if r.cardMode {
 		restore = k.withCardListTheme(c)

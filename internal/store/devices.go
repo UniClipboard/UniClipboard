@@ -167,6 +167,8 @@ type Binding struct {
 	// a secret). It is routing data, not authorization: changing it does not
 	// change the revision.
 	Endpoint []byte
+	// EndpointGeneration is the highest verified endpoint update for this binding.
+	EndpointGeneration int64
 	// Ticket is true once the device proved it holds a pairing ticket for this
 	// path. It explains where a request came from; it never grants trust.
 	Ticket bool
@@ -409,14 +411,14 @@ func (s *Store) SetDeviceInfo(id, bindingID string, expectedTrustRev uint64, kin
 }
 
 const bindingBase = `id, device_id, instance_id, remote_context, state, sync_enabled, policy_text, policy_images, policy_files, auth_revision, revision, created_ms, updated_ms, last_active_ms, last_error`
-const bindingCols = bindingBase + `, endpoint, ticket`
+const bindingCols = bindingBase + `, endpoint, ticket, endpoint_generation`
 
 func scanBinding(r interface{ Scan(...any) error }) (Binding, error) {
 	var b Binding
 	var en, tk int
 	err := r.Scan(&b.ID, &b.DeviceID, &b.InstanceID, &b.RemoteContext, &b.State, &en,
 		&b.Policy.Text, &b.Policy.Images, &b.Policy.Files, &b.AuthRevision,
-		&b.Revision, &b.CreatedMs, &b.UpdatedMs, &b.LastActiveMs, &b.LastError, &b.Endpoint, &tk)
+		&b.Revision, &b.CreatedMs, &b.UpdatedMs, &b.LastActiveMs, &b.LastError, &b.Endpoint, &tk, &b.EndpointGeneration)
 	b.SyncEnabled, b.Ticket = en != 0, tk != 0
 	b.Policy = b.Policy.Normalized()
 	return b, err
@@ -595,7 +597,10 @@ func (s *Store) SetBindingEndpoint(id string, endpoint []byte, ticket bool) erro
 	if ticket {
 		t = 1
 	}
-	res, err := s.db.Exec(`UPDATE device_bindings SET endpoint=?, ticket = MAX(ticket, ?) WHERE id=?`, endpoint, t, id)
+	res, err := s.db.Exec(`UPDATE device_bindings SET
+		endpoint=CASE WHEN endpoint_generation=0 AND
+			(instance_id<>'builtin.tailcat' OR state<>'authorized' OR length(endpoint)=0) THEN ? ELSE endpoint END,
+		ticket=MAX(ticket, ?) WHERE id=?`, endpoint, t, id)
 	if err != nil {
 		return err
 	}
@@ -603,6 +608,43 @@ func (s *Store) SetBindingEndpoint(id string, endpoint []byte, ticket bool) erro
 		return ErrBindingNotFound
 	}
 	return nil
+}
+
+// CommitBindingEndpoint records a verified route and its generation together.
+// The generation prevents ordinary peer discovery from restoring an older route.
+// A nonzero binding revision ties an explicit recovery to the approved binding.
+func (s *Store) CommitBindingEndpoint(id string, trustRevision uint64, bindingRevision, generation int64, endpoint []byte) (bool, error) {
+	if bindingRevision < 0 || generation <= 0 || len(endpoint) == 0 {
+		return false, ErrBindingConflict
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	var current int64
+	var address []byte
+	err = tx.QueryRow(`SELECT b.endpoint, b.endpoint_generation FROM device_bindings b
+		JOIN devices d ON d.id=b.device_id WHERE b.id=? AND b.state='authorized'
+		AND d.trust='trusted' AND d.revision+b.auth_revision=? AND (?=0 OR b.revision=?)`,
+		id, trustRevision, bindingRevision, bindingRevision).Scan(&address, &current)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, ErrBindingConflict
+	}
+	if err != nil {
+		return false, err
+	}
+	if generation < current || generation == current && bytes.Equal(address, endpoint) {
+		return false, nil
+	}
+	if generation == current {
+		return false, ErrBindingConflict
+	}
+	if _, err = tx.Exec(`UPDATE device_bindings SET endpoint=?, endpoint_generation=? WHERE id=?`, endpoint, generation, id); err != nil {
+		return false, err
+	}
+	err = tx.Commit()
+	return err == nil, err
 }
 
 // InstanceBinding returns the binding of a device to an instance.

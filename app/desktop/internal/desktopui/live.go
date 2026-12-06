@@ -210,6 +210,7 @@ type liveState struct {
 	foregroundLoading                                                                        bool
 	loadingSince, detailLoadingSince, busySince                                              time.Time
 	busyNotice                                                                               string
+	derpBusy                                                                                 string
 	message, readError, cursor, key, displayedKey, displayedScope, lastResultKind, detailKey string
 	nextRefresh                                                                              time.Time
 	pageRetry                                                                                time.Time
@@ -1253,9 +1254,14 @@ func (l *liveState) stopBusy() {
 	l.busy = false
 	l.busySince = time.Time{}
 	l.busyNotice = ""
+	l.derpBusy = ""
 }
 
 func (l *liveState) showBusy() bool {
+	return l.derpBusy == "" && l.showDelayedBusy()
+}
+
+func (l *liveState) showDelayedBusy() bool {
 	if !l.busy {
 		return false
 	}

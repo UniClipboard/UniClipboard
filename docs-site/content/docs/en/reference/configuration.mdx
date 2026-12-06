@@ -92,16 +92,18 @@ Applies to transfers started after the change.
 | `files` | `true` | Globally allow sending and receiving files |
 | `introductions` | `true` | Devices introduce trusted devices to each other; results appear as candidates and still require your approval |
 | `directories.automatic` | `false` | Whether to automatically sync copied folders; when off, copies record a reference only and bundle on manual send |
+| `derp_map_url` | `""` | Manual DERP map URL. Takes precedence over managed DERP and requires a service restart after changes |
 
 ### `[sync.relay]`
 
-Zero-knowledge end-to-end encrypted temporary HTTP relay settings (completely separate from Tailcat P2P / DERP relays). See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
+Configure encrypted temporary HTTP delivery and optional managed Tailcat DERP. See [Hybrid Relay & Self-Hosting](../core-features/hybrid-relay).
 
 | Key | Default | Description |
 |---|---|---|
 | `enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. Cloud sign-in enables it when the saved TOML `url` is empty. Pass `--no-relay` to `unic cloud login` to skip this step. Sign-in preserves the saved `sync.enabled` value. Self-hosted configuration can also enable it. |
 | `url` | `""` (empty) | Empty uses `$UNIC_RELAY_URL` on `unicd` if set, otherwise official hosted mode (`https://relay.uniclipboard.app` or a strict `https://` Cloud-advertised origin kept in memory). Explicit self-hosted URLs (`NormalizeRelayOrigin`) accept canonical `https://` or `http://` and may target a private network (loopback HTTP for local testing; HTTPS recommended publicly). Changing `url` via `PUT /v1/config` (`unic config set`, Desktop UI, or `unic config apply`) drops an omitted previous `access_key`, whereas an `apply` file containing an `access_key` line supplies it explicitly and direct on-disk `config.toml` edits trigger `Reload()` verbatim (clear or replace `access_key` in the same save). `UNIC_RELAY_ACCESS_KEY` env fallback stays independent; `UNIC_CLOUD_URL` has no TOML key |
 | `access_key` | `$UNIC_RELAY_ACCESS_KEY`, empty by default | Write-only manual scoped Cloud API key (`uc_ak_...`, with `relay` scope) or self-hosted `X-Unic-Relay-Key`; never stores Cloud-managed `uc_dc_...` device credentials (which stay in `cloud-session.json`), hidden in official UI when `url` is empty, incompatible with legacy unscoped keys, and never echoed or logged |
+| `managed_derp` | `false` | Discover and enroll with the configured self-hosted HTTPS Relay. Uses the same instance access key and is independent of `enabled`. Restart the service to apply changes |
 | `max_bytes` | `"25MB"` | Maximum payload size per relay transfer; cannot exceed `limits.max_total_bytes` (max 4 GiB) |
 
 ## `[external_api]`

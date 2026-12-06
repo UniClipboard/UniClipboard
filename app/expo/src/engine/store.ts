@@ -127,6 +127,7 @@ interface EngineStoreState {
     options?: { relayAccessKey?: string },
   ) => Promise<void>;
   refreshSnapshot: (reason?: "reopened") => Promise<boolean>;
+  restartForDERP: () => Promise<void>;
   refreshFileCache: () => Promise<void>;
   clearPreviews: () => Promise<void>;
   dismissClipboardHint: () => void;
@@ -475,6 +476,10 @@ async function startLiveEngineAndSubscribe(
     }, 120);
   });
   const subResync = unicEngineNative.addResyncListener((reason) => {
+    if (reason === "derp_changed") {
+      void get().refreshSnapshot();
+      return;
+    }
     void get().refreshAll(reason === "reopened" ? reason : undefined);
   });
   let wasBackgrounded = false;
@@ -1170,6 +1175,25 @@ export const useEngineStore = create<EngineStoreState>((set, get) => ({
     });
     settingsQueue = update.catch(() => {});
     return update;
+  },
+
+  restartForDERP: () => {
+    const restart = settingsQueue.then(async () => {
+      if (!get().snapshot?.derp_restart_required || get().busy) return;
+      set({ busy: true, lastError: null });
+      try {
+        clearNativeListeners();
+        await unicEngineNative.shutdownEngine();
+        await startLiveEngineAndSubscribe(set, get);
+      } catch (error) {
+        set({ lastError: parseEngineError(error) });
+        throw error;
+      } finally {
+        set({ busy: false });
+      }
+    });
+    settingsQueue = restart.catch(() => {});
+    return restart;
   },
 
   clearError: () => set({ lastError: null }),

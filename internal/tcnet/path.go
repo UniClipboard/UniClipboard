@@ -6,6 +6,7 @@ import (
 	"net/netip"
 	"time"
 
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/types/key"
 )
 
@@ -57,29 +58,11 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 	if !t.statusReady || t.statusClosed {
 		return unknown
 	}
-	status := t.srv.Status()
-	if status == nil {
-		return unknown
-	}
 	now := time.Now()
-	paths := make(map[netip.Addr]string, len(status.Peer))
-	for node, p := range status.Peer {
-		ip := tunnelIP(node)
-		if _, duplicate := paths[ip]; duplicate {
-			paths[ip] = "unknown"
-			continue
-		}
-		path := "unknown"
-		if p != nil && p.Active && !p.LastWrite.IsZero() && now.Sub(p.LastWrite) >= 0 && now.Sub(p.LastWrite) <= 30*time.Second {
-			if addr, err := netip.ParseAddrPort(p.CurAddr); err == nil && addr.IsValid() {
-				path = "direct"
-			} else if p.PeerRelay != "" {
-				path = "peer_relay"
-			} else if p.CurAddr == "" && p.Relay != "" {
-				path = "derp"
-			}
-		}
-		paths[ip] = path
+	paths := make(map[netip.Addr]string)
+	addPathObservations(paths, t.srv.Status(), now)
+	if t.candidate != nil && t.candidate.business != nil && !t.candidate.business.closed.Load() {
+		addPathObservations(paths, t.candidate.server.Status(), now)
 	}
 	return func(conn net.Conn, outgoing bool) string {
 		if outgoing {
@@ -97,6 +80,30 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 			return path
 		}
 		return "unknown"
+	}
+}
+
+func addPathObservations(paths map[netip.Addr]string, status *ipnstate.Status, now time.Time) {
+	if status == nil {
+		return
+	}
+	for node, p := range status.Peer {
+		ip := tunnelIP(node)
+		if _, duplicate := paths[ip]; duplicate {
+			paths[ip] = "unknown"
+			continue
+		}
+		path := "unknown"
+		if p != nil && p.Active && !p.LastWrite.IsZero() && now.Sub(p.LastWrite) >= 0 && now.Sub(p.LastWrite) <= 30*time.Second {
+			if addr, err := netip.ParseAddrPort(p.CurAddr); err == nil && addr.IsValid() {
+				path = "direct"
+			} else if p.PeerRelay != "" {
+				path = "peer_relay"
+			} else if p.CurAddr == "" && p.Relay != "" {
+				path = "derp"
+			}
+		}
+		paths[ip] = path
 	}
 }
 

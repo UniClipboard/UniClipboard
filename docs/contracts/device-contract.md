@@ -47,6 +47,10 @@ P2P 证明须绑定双端身份、双方的新鲜挑战、本次协议和会话�
 
 票据的失效、消费、TTL、限速与强制批准原则保留配对码的既有约束；新票据编码、身份核对算法和设备握手替换其旧格式。首次只交付 tailcat，不强迫对象存储实现 P2P 的 PairingAddress/Dial/connected。
 
+An authorized Tailcat binding can change its endpoint through the [authenticated peer endpoint update](identity-protocol.md#46-authenticated-peer-endpoint-update). The new endpoint and its generation persist together. This route change preserves the device record, binding ID, trust, sync permission, and stored history. Older or offline peers can continue to use the previous listener while it is reachable.
+
+If the previous route is unreachable, an upgraded pair can use [endpoint recovery](identity-protocol.md#47-recovery-for-an-unreachable-endpoint). Each operator confirms the complete existing fingerprint for the selected device. The dedicated ticket preserves the device record and authorized binding. Ordinary pairing cannot replace the endpoint of an already authorized Tailcat binding with a different endpoint.
+
 ## 4. 状态、列表与宿主展示
 
 设备列表以 Device 为一行，展开各关联的实例名称、插件实现、关联授权、同步开关、后端可用性、可达性、最近活动、最近成功同步和稳定错误。待批准请求单独标识，不能显示为可同步的已信任设备。

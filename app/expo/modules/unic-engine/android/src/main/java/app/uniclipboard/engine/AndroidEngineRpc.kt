@@ -71,6 +71,9 @@ internal class AndroidEngineClient(private val invoke: (String, JSONArray) -> St
   fun clearHistoryPreviews() = command("clearHistoryPreviews")
   fun reconcileHistoryPreviews() = command("reconcileHistoryPreviews")
   fun refreshRelay() = command("refreshRelay")
+  fun requestDERPTransition(rollback: Boolean) = command("requestDERPTransition", rollback)
+  fun exportDERPRecovery(peerID: String, fingerprint: String): String = call("exportDERPRecovery", peerID, fingerprint)
+  fun joinDERPRecovery(ticket: String, fingerprint: String) = command("joinDERPRecovery", ticket, fingerprint)
   fun historyFileMetadata(historyID: String): String = call("historyFileMetadata", historyID)
   fun listHistoryFolder(historyID: String, limit: Long): String =
     call("listHistoryFolder", historyID, limit)
@@ -156,6 +159,9 @@ internal object AndroidEngineRpc {
       "clearHistoryPreviews" -> command { engine.clearHistoryPreviews() }
       "reconcileHistoryPreviews" -> command { engine.reconcileHistoryPreviews() }
       "refreshRelay" -> command { engine.refreshRelay() }
+      "requestDERPTransition" -> command { engine.requestDERPTransition(args.getBoolean(0)) }
+      "exportDERPRecovery" -> engine.exportDERPRecovery(args.getString(0), args.getString(1))
+      "joinDERPRecovery" -> command { engine.joinDERPRecovery(args.getString(0), args.getString(1)) }
       "historyFileMetadata" -> engine.historyFileMetadata(args.getString(0))
       "listHistoryFolder" -> engine.listHistoryFolder(args.getString(0), args.getLong(1))
       "stageHistoryExport" -> engine.stageHistoryExport(args.getString(0), args.getBoolean(1))

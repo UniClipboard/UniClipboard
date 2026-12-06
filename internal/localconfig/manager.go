@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/internal/plugins/builtinpreview"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
+	"github.com/uniclipboard/unic/internal/tcnet"
 )
 
 const debounce = 150 * time.Millisecond
@@ -41,6 +42,8 @@ type State struct {
 	Error string `json:"error,omitempty"`
 	// RestartRequired lists keys whose new value waits for a restart.
 	RestartRequired []string `json:"restart_required,omitempty"`
+	// DERP is the running service's content-free state, populated by the host.
+	DERP *tcnet.DERPStatus `json:"derp,omitempty"`
 }
 
 // Manager holds the current configuration and reloads it when the file changes.
@@ -60,6 +63,8 @@ type Manager struct {
 	// OnChange, if set before Watch, is called after each reload attempt
 	// (good or bad) with the state after it.
 	OnChange func(old, cur Config, err error)
+	// ValidateUpdate checks host-owned runtime constraints before publishing a save.
+	ValidateUpdate func(old, next Config) error
 }
 
 // Open reads path, creating it from the template first if absent. A file
@@ -110,6 +115,12 @@ func (m *Manager) State() State {
 	if m.cur.Inbox != m.started.Inbox {
 		s.RestartRequired = append(s.RestartRequired, "inbox")
 	}
+	if m.cur.Sync.DERPMapURL != m.started.Sync.DERPMapURL {
+		s.RestartRequired = append(s.RestartRequired, "sync.derp_map_url")
+	}
+	if managedDERPChanged(m.cur.Sync.Relay, m.started.Sync.Relay) {
+		s.RestartRequired = append(s.RestartRequired, "sync.relay.managed_derp")
+	}
 	if m.cur.History.MaxBytes != m.started.History.MaxBytes {
 		s.RestartRequired = append(s.RestartRequired, "history")
 	}
@@ -133,6 +144,11 @@ func (m *Manager) State() State {
 	}
 	slices.Sort(s.RestartRequired)
 	return s
+}
+
+func managedDERPChanged(current, started RelaySync) bool {
+	return current.ManagedDERP != started.ManagedDERP ||
+		(current.ManagedDERP && (current.URL != started.URL || current.AccessKey != started.AccessKey))
 }
 
 // RecordPluginStart accounts for one live enablement in restart reporting.
@@ -173,6 +189,16 @@ func (m *Manager) MarkRestart(key string) {
 // ErrConflict means that the caller must read the configuration again.
 var ErrConflict = errors.New("configuration changed; read it again")
 
+// ErrManagedDERPInUse means a staged or published endpoint needs its settings.
+var ErrManagedDERPInUse = errors.New("finish or roll back the DERP endpoint transition before changing its configuration")
+
+// WithCurrentState serializes a runtime change with configuration writes.
+func (m *Manager) WithCurrentState(action func(State) error) error {
+	m.ioMu.Lock()
+	defer m.ioMu.Unlock()
+	return action(m.State())
+}
+
 func (m *Manager) ApplyFailed(err error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -189,6 +215,9 @@ func (m *Manager) Reload() error {
 	var c Config
 	if err == nil {
 		c, err = Parse(raw)
+	}
+	if err == nil && m.ValidateUpdate != nil {
+		err = m.ValidateUpdate(m.Current(), c)
 	}
 	m.publish(raw, c, err)
 	return err
@@ -253,6 +282,11 @@ func (m *Manager) Replace(revision string, raw []byte) (State, error) {
 			return State{}, errors.New("cannot encode configuration file")
 		}
 		raw = buf.Bytes()
+	}
+	if m.ValidateUpdate != nil {
+		if err := m.ValidateUpdate(m.Current(), c); err != nil {
+			return State{}, err
+		}
 	}
 	f, err := os.CreateTemp(filepath.Dir(m.path), ".unic-config-*")
 	if err != nil {

@@ -83,6 +83,15 @@ The name you assign to a peer device is stored separately from the name it adver
 
 Select a device under **My devices** to open its details. If the device has multiple sync paths, expand the path you want to change. Set the sync direction for text, images, and files in that path. The path shows the channel's automatic file limit. For `builtin.tailcat`, select **Plugin settings** to change the limit. For other channels, see `auto_file_max_bytes` in the [configuration reference](../reference/configuration#plugins). Select **Sync channel status** at the bottom of the sidebar to see channel health and linked devices.
 
+## Recover a DERP connection
+
+Use this flow when an already paired device's old DERP address is unreachable and both devices support managed DERP recovery. Keep global sync enabled. Enable the same private managed Relay on both devices, enter its access key, and restart the local service or Engine before proceeding.
+
+1. Open the existing trusted device's details on both devices. Find the **Recover DERP connection** section on Desktop, or select the row with that name on Mobile.
+2. On the device whose address will change, choose **Generate recovery ticket**. Compare all eight groups of the displayed fingerprint with the other device before confirming.
+3. Share the recovery ticket privately with the other device. It expires after five minutes. On the receiving device, choose **Use recovery ticket**, paste it, and confirm the complete fingerprint again.
+4. Check that the original device reconnects. The verified address updates the existing binding. Its trust, permissions, and local history stay in place. If the ticket expires or its issuer restarts, generate a new ticket.
+
 ## Remove a Device
 
 ```bash

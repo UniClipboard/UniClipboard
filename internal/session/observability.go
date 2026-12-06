@@ -325,6 +325,9 @@ func (s *session) closeWith(why string) {
 		s.ended = time.Now()
 		s.endMu.Unlock()
 		close(s.done)
+		if s.endpoint != nil {
+			s.endpoint.cancel()
+		}
 		_ = s.conn.Close()
 	})
 }

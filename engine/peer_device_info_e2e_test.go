@@ -437,7 +437,27 @@ func TestPeerDeviceInfoE2EApprovalIsolationPersistenceAndUnpair(t *testing.T) {
 	trB2 := newDeviceInfoTestTransport(t)
 	b2 := newDeviceInfoNode(t, dirB, trB2, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
 	start(t, b2)
+	d, ok := listedDevice(b2, a2)
+	if !ok || d.Trust != DeviceTrustTrusted {
+		t.Fatal("the restarting peer must retain its trusted device")
+	}
 	tk2, err := a2.e.ExportPairingTicket(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	replacement, err := b2.e.JoinByTicket(bg, JoinTicketRequest{RequestID: "replace-known-endpoint", Ticket: tk2.Ticket})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitOp(t, b2.e, replacement, PhaseFailed)
+	retained, ok := listedDevice(b2, a2)
+	if !ok || retained.Trust != DeviceTrustTrusted || retained.Revision != d.Revision {
+		t.Fatal("normal pairing must preserve the existing authorized device")
+	}
+	if err := b2.e.UnpairDevice(bg, UnpairDeviceRequest{ID: retained.ID, ExpectedRevision: retained.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	tk2, err = a2.e.ExportPairingTicket(bg)
 	if err != nil {
 		t.Fatal(err)
 	}

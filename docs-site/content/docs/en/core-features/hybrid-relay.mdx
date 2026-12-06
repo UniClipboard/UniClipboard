@@ -103,11 +103,35 @@ You can also provide defaults through `UNIC_RELAY_URL` and `UNIC_RELAY_ACCESS_KE
 URL validation distinguishes three sources: **Cloud-advertised official relay URLs** strictly require `https://` (plain HTTP is rejected); **explicitly configured self-hosted `sync.relay.url` / `UNIC_RELAY_URL`** entries accept canonical `https://` or `http://` and may target a private network (loopback HTTP is used by local test/simulator fixtures; use HTTPS on public networks); and **peer-advertised `relay_profile` addresses** require a trusted peer device and an exact match with this device's current canonical relay target—unknown or mismatched peer origins are rejected. When self-hosting, configure the **same relay URL** on all devices that should sync with each other, and let them connect over P2P at least once to exchange delivery routes.
 </Callout>
 
+## Managed DERP for Self-Hosted Relay
+
+Use a Relay build that advertises managed DERP at `/v1/relay/discovery` and UniClipboard clients that show **Managed DERP**. Hyper stages encrypted data for an offline device. DERP forwards encrypted packets while both devices are online. You can enable either service independently. A Hyper-only deployment continues to work with the DERP switch off.
+
+1. Set the same self-hosted HTTPS **Server URL** and **Access key** on both devices. Enter the Hyper and discovery URL, including a non-default port when used.
+2. Enable **Managed DERP** in **Settings → Sync → Hybrid Relay** on Desktop, or **Settings → Advanced Network → Hybrid Relay** on iOS or Android. When prompted, restart the local service on Desktop or select **Restart sync engine** on Mobile.
+3. Check the active mode and enrollment state. A manual `sync.derp_map_url` takes precedence. Clear it and restart before switching to managed DERP.
+
+On a headless host, use the following settings. Set the instance key with `UNIC_RELAY_ACCESS_KEY` in the `unicd` environment or with the write-only `sync.relay.access_key` setting.
+
+```toml
+[sync.relay]
+url = "https://relay.example.com"
+managed_derp = true
+```
+
+Restart `unicd` after saving. Set `sync.relay.enabled = true` only if you also want Hyper delivery. The service reports the running DERP mode, enrollment, and migration state through its local status API.
+
+### Switch a paired device
+
+Existing profiles keep their saved connection address. While the old route still works, keep global sync enabled and the paired devices online. Select **Switch connection address** on Desktop or **Switch to managed DERP** on Mobile. The new address becomes active after a compatible peer verifies it. An older or offline peer can keep using the previous listener as long as it remains reachable.
+
+While the retained route is still reachable, use **Restore previous address** on Desktop or **Restore previous endpoint** on Mobile. If the previous route is already unavailable, use [endpoint recovery](./devices#recover-a-derp-connection). Keep the managed Relay configuration while it serves a staged or active endpoint.
+
 ## Mailbox Notification Compatibility
 
 The two self-hosted backends use different protocols for live notifications:
 
-- **Docker Compose / Go container**: The [standalone Go server](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134) described here serves SSE. Forwarding WebSocket upgrade headers does not make an SSE upstream WebSocket-capable. WebSocket-only clients, such as [Desktop Alpha 2.2.0 build 6](https://github.com/UniClipboard/UniClipboard/blob/desktop/v2.2.0-build.6/internal/relayclient/client.go#L1549-L1594), cannot receive live mailbox notifications from this container.
+- **Docker Compose / Go container**: Relay builds with WebSocket support accept both WebSocket and SSE and replay missed events through either subscription. Older Go builds, such as the [SSE-only revision](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/internal/hyper/server.go#L1129-L1134), require an SSE-capable client or a server upgrade.
 - **Cloudflare Workers + Durable Objects**: The [Worker implementation](https://github.com/UniClipboard/relay/blob/94d6c5f3a0fda37d1cbfa69f0ca4c0fc436a45f8/deploy/cloudflare/src/index.ts#L445-L449) accepts WebSocket only and returns `426 Upgrade Required` to older SSE clients. Keep the relay URL as `https://relay.example.com`; WebSocket clients subscribe over `wss://`. If you put a reverse proxy in front of a WebSocket-capable upstream, forward the [WebSocket upgrade headers in Nginx](https://nginx.org/en/docs/http/websocket.html) or use [Caddy's automatic upgrades](https://caddyserver.com/docs/caddyfile/directives/reverse_proxy).
 
 These are examples verified against release tags, not minimum supported versions. Check the builds installed on each device before switching backends. `/healthz` checks service health only; use a matching client to verify a live relayed receive through the public endpoint. Startup mailbox listing is a separate HTTP request, and direct P2P is unaffected by the notification protocol.
@@ -136,7 +160,7 @@ Hyper Relay works with any S3-compatible object storage supporting standard AWS 
 
 ## Option 1: Docker Compose (VPS / Cloud VM / NAS)
 
-Recommended for VPS, Tencent Cloud Lighthouse / CVM, Kubernetes, or a NAS with a public reverse proxy. The image (`ghcr.io/uniclipboard/hyper-relay:latest`) is a minimal distroless Go binary with very low memory overhead for long-lived SSE connections and predictable flat-rate hosting.
+Recommended for VPS, Tencent Cloud Lighthouse / CVM, Kubernetes, or a NAS with a public reverse proxy. The image (`ghcr.io/uniclipboard/hyper-relay:latest`) is a minimal distroless Go binary with very low memory overhead for long-lived mailbox connections and predictable flat-rate hosting.
 
 ### 1. Prepare `.env`
 
@@ -172,25 +196,33 @@ HYPER_DEFAULT_TTL=10m
 HYPER_MAX_TTL=30m
 ```
 
-If you prefer not to use external cloud storage, enable the bundled MinIO profile on the same host (expose MinIO over public HTTPS and set `S3_PUBLIC_ENDPOINT`):
+If you prefer not to use external cloud storage, build and load a MinIO image locally from upstream source, set `MINIO_IMAGE` to its local tag, and set `S3_ENDPOINT` and the client-reachable HTTPS `S3_PUBLIC_ENDPOINT`. Then enable the MinIO profile:
 
 ```bash
-docker compose --profile minio up -d
+docker compose --profile minio up -d --build
 ```
 
 ### 2. Start and Verify Health
 
 ```bash
-docker compose up -d
+docker compose up -d --build
 curl --fail http://127.0.0.1:8080/healthz
 # Expected: {"service":"hyper-relay","status":"ok","storage":"s3-direct"}
 ```
 
-### 3. Configure an SSE Reverse Proxy
+Use `--build` to run the code from your checkout when the published image is older.
 
-Terminate TLS in front of `127.0.0.1:8080`. The Go container serves an SSE stream at `/v1/relay/mailboxes/{mailbox_id}/events`. The **Nginx** example below disables buffering and caching on that route and extends the read timeout:
+### 3. Configure the Reverse Proxy
+
+Terminate TLS in front of `127.0.0.1:8080`. The mailbox events route uses WebSocket or SSE according to the client and server versions. The **Nginx** example forwards WebSocket upgrades and disables SSE buffering:
 
 ```nginx
+# http context
+map $http_upgrade $relay_connection_upgrade {
+    default upgrade;
+    '' '';
+}
+
 server {
     listen 443 ssl http2;
     server_name relay.example.com;
@@ -200,7 +232,8 @@ server {
     location ~ ^/v1/relay/mailboxes/[^/]+/events$ {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;
-        proxy_set_header Connection "";
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $relay_connection_upgrade;
         proxy_buffering off;
         proxy_cache off;
         proxy_set_header Host $host;
@@ -227,6 +260,22 @@ relay.example.com {
     }
 }
 ```
+
+### Running Hyper and DERP on one host
+
+Use a Relay source revision that includes `docker-compose.derp.yml` and `docker-compose.combined.yml`. The DERP-only configuration needs an instance access key and two DNS names, one for discovery and registration and one for DERP. Combined deployments also need the Hyper storage settings above. The shipped direct-port configuration uses TCP 443 for DERP, TCP 8443 for HTTPS discovery and Hyper, TCP 80 for its HTTP-01 challenge, and UDP 3478 for STUN. Verify that layout on your host before relying on it.
+
+If Caddy already owns TCP 443, a shared-ingress deployment can serve both names on that port. Configure two DNS-only hostnames for the same public IP. Keep admission, Hyper, and the DERP backend on the private side of the proxy. Run the upstream `derper` in plaintext on a private TCP port such as `127.0.0.1:9443` and keep its admission callback configured to fail closed.
+
+| Public hostname | Paths | Private upstream |
+| --- | --- | --- |
+| `relay.example.com` | `/v1/relay/discovery`, `/v1/p2p/derpmap.json`, `/v1/p2p/nodes` and its subpaths | DERP admission API |
+| `relay.example.com` | Other Hyper API paths | Hyper |
+| `derp.example.com` | `/derp`, `/derp/probe`, `/generate_204` | Plaintext `derper` |
+
+Set both Hyper and admission to the public HTTPS Relay origin. Set the advertised DERP hostname to `derp.example.com` and its port to 443. Let Caddy forward the DERP HTTP upgrade. Keep the admission callback and metrics private. If TCP 80 belongs to another service, configure the new Caddy sites for TLS-ALPN-01 and keep automatic HTTP redirects disabled on that shared instance. UDP STUN needs its own listener and firewall rule. If you omit STUN, set `P2P_STUN_PORT=-1` in the admission service environment so the map does not advertise it.
+
+Verify the public certificate and a real transfer on each enabled service. For Hyper, check receive and ACK cleanup. For DERP, check a forced-DERP transfer and the server's private forwarding counter.
 
 ## Option 2: One-Click Deploy on Cloudflare Workers + Durable Objects
 

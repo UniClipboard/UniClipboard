@@ -4,8 +4,11 @@ set -euo pipefail
 # Locate or install the pinned golangci-lint binary from .golangci-lint-version,
 # then exec it with all arguments.
 
-common_dir=$(git rev-parse --path-format=absolute --git-common-dir)
-root=$(git rev-parse --show-toplevel)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
+# A commit hook exports repository paths for its own working directory.
+# Let the linter discover the same worktree from the selected Go module.
+unset GIT_DIR GIT_WORK_TREE GIT_PREFIX
+common_dir=$(git -C "$root" rev-parse --path-format=absolute --git-common-dir)
 pin=$(cat "$root/.golangci-lint-version")
 version=${pin#v}
 

@@ -14153,6 +14153,246 @@
     "pt-BR": "Token de acesso copiado",
     "ru": "Токен доступа скопирован"
   },
+  "使用自建服务注册设备的 DERP 连接。": {
+    "en": "Register this device for DERP connections on the self-hosted service.",
+    "ja": "セルフホストのサービスに、このデバイスの DERP 接続を登録します。",
+    "pt-BR": "Registre este dispositivo para conexões DERP no serviço auto-hospedado.",
+    "ru": "Зарегистрируйте это устройство для подключений DERP в собственном сервисе."
+  },
+  "当前设置优先使用手动 DERP 映射。": {
+    "en": "The manually configured DERP map takes precedence.",
+    "ja": "手動で設定した DERP マップが優先されます。",
+    "pt-BR": "O mapa DERP configurado manualmente tem prioridade.",
+    "ru": "Приоритет имеет карта DERP, заданная вручную."
+  },
+  "请填写自建 HTTPS 服务地址。": {
+    "en": "Enter the HTTPS URL of your self-hosted service.",
+    "ja": "セルフホストのサービスの HTTPS URL を入力してください。",
+    "pt-BR": "Insira a URL HTTPS do serviço auto-hospedado.",
+    "ru": "Введите HTTPS-адрес собственного сервиса."
+  },
+  "托管 DERP": {
+    "en": "Managed DERP",
+    "ja": "マネージド DERP",
+    "pt-BR": "DERP gerenciado",
+    "ru": "Управляемый DERP"
+  },
+  "公共 DERP": {
+    "en": "Public DERP",
+    "ja": "公開 DERP",
+    "pt-BR": "DERP público",
+    "ru": "Публичный DERP"
+  },
+  "手动配置": {
+    "en": "Manual configuration",
+    "ja": "手動設定",
+    "pt-BR": "Configuração manual",
+    "ru": "Ручная настройка"
+  },
+  "已注册": {
+    "en": "Registered",
+    "ja": "登録済み",
+    "pt-BR": "Registrado",
+    "ru": "Зарегистрировано"
+  },
+  "等待注册": {
+    "en": "Registration pending",
+    "ja": "登録待ち",
+    "pt-BR": "Registro pendente",
+    "ru": "Ожидается регистрация"
+  },
+  "不支持托管 DERP": {
+    "en": "Managed DERP unsupported",
+    "ja": "マネージド DERP 非対応",
+    "pt-BR": "DERP gerenciado incompatível",
+    "ru": "Управляемый DERP не поддерживается"
+  },
+  "DERP 设置失败": {
+    "en": "DERP setup failed",
+    "ja": "DERP の設定に失敗しました",
+    "pt-BR": "Falha na configuração do DERP",
+    "ru": "Не удалось настроить DERP"
+  },
+  "当前 DERP": {
+    "en": "Current DERP",
+    "ja": "現在の DERP",
+    "pt-BR": "DERP atual",
+    "ru": "Текущий DERP"
+  },
+  "请检查接入密钥和设备权限。": {
+    "en": "Check the access key and device permissions.",
+    "ja": "アクセスキーとデバイスの権限を確認してください。",
+    "pt-BR": "Verifique a chave de acesso e as permissões do dispositivo.",
+    "ru": "Проверьте ключ доступа и разрешения устройства."
+  },
+  "请检查中转服务的 TLS 证书。": {
+    "en": "Check the relay service’s TLS certificate.",
+    "ja": "リレーサービスの TLS 証明書を確認してください。",
+    "pt-BR": "Verifique o certificado TLS do serviço de relay.",
+    "ru": "Проверьте сертификат TLS сервиса ретрансляции."
+  },
+  "请检查自建服务的 DERP 配置。": {
+    "en": "Check the DERP configuration on the self-hosted service.",
+    "ja": "セルフホストのサービスの DERP 設定を確認してください。",
+    "pt-BR": "Verifique a configuração do DERP no serviço auto-hospedado.",
+    "ru": "Проверьте настройки DERP в собственном сервисе."
+  },
+  "无法读取或保存此设备的 DERP 凭据。": {
+    "en": "Could not read or save this device’s DERP credentials.",
+    "ja": "このデバイスの DERP 認証情報を読み込めないか、保存できません。",
+    "pt-BR": "Não foi possível ler ou salvar as credenciais DERP deste dispositivo.",
+    "ru": "Не удалось прочитать или сохранить учётные данные DERP этого устройства."
+  },
+  "请检查 DERP 服务是否可达。": {
+    "en": "Check whether the DERP service is reachable.",
+    "ja": "DERP サービスに接続できるか確認してください。",
+    "pt-BR": "Verifique se o serviço DERP está acessível.",
+    "ru": "Проверьте доступность сервиса DERP."
+  },
+  "仍使用原有连接地址。切换时请让已配对设备保持在线。": {
+    "en": "The existing address is still in use. Keep paired devices online during the switch.",
+    "ja": "現在の接続先アドレスを使用しています。切り替え中はペアリング済みのデバイスをオンラインにしてください。",
+    "pt-BR": "O endereço atual continua em uso. Mantenha os dispositivos pareados online durante a troca.",
+    "ru": "По-прежнему используется текущий адрес. Не отключайте сопряжённые устройства во время смены адреса."
+  },
+  "正在验证新地址。原有连接仍可使用。": {
+    "en": "Verifying the new address. Existing connections remain available.",
+    "ja": "新しいアドレスを確認しています。現在の接続は引き続き利用できます。",
+    "pt-BR": "Verificando o novo endereço. As conexões atuais continuam disponíveis.",
+    "ru": "Проверяется новый адрес. Текущие подключения остаются доступны."
+  },
+  "已切换连接地址。可恢复到上一个地址。": {
+    "en": "The connection address has changed. You can restore the previous address.",
+    "ja": "接続先アドレスを切り替えました。以前のアドレスに戻すことができます。",
+    "pt-BR": "O endereço de conexão foi alterado. Você pode restaurar o anterior.",
+    "ru": "Адрес подключения изменён. Можно восстановить предыдущий адрес."
+  },
+  "已恢复原有连接地址。": {
+    "en": "The previous connection address was restored.",
+    "ja": "以前の接続先アドレスに戻しました。",
+    "pt-BR": "O endereço de conexão anterior foi restaurado.",
+    "ru": "Предыдущий адрес подключения восстановлен."
+  },
+  "设备连接地址": {
+    "en": "Device connection address",
+    "ja": "デバイスの接続先アドレス",
+    "pt-BR": "Endereço de conexão do dispositivo",
+    "ru": "Адрес подключения устройства"
+  },
+  "切换连接地址": {
+    "en": "Switch connection address",
+    "ja": "接続先アドレスを切り替える",
+    "pt-BR": "Trocar endereço de conexão",
+    "ru": "Сменить адрес подключения"
+  },
+  "恢复上一个地址": {
+    "en": "Restore previous address",
+    "ja": "以前のアドレスに戻す",
+    "pt-BR": "Restaurar endereço anterior",
+    "ru": "Восстановить предыдущий адрес"
+  },
+  "无法切换连接地址。请确认设备在线后重试。": {
+    "en": "Could not switch the connection address. Check that the devices are online and try again.",
+    "ja": "接続先アドレスを切り替えられませんでした。デバイスがオンラインであることを確認してから、もう一度お試しください。",
+    "pt-BR": "Não foi possível trocar o endereço de conexão. Verifique se os dispositivos estão online e tente novamente.",
+    "ru": "Не удалось сменить адрес подключения. Убедитесь, что устройства в сети, и повторите попытку."
+  },
+  "恢复 DERP 连接": {
+    "en": "Recover DERP connection",
+    "ja": "DERP 接続を復旧",
+    "pt-BR": "Recuperar conexão DERP",
+    "ru": "Восстановить подключение DERP"
+  },
+  "旧地址不可用时，可与此设备交换一次性恢复票据。": {
+    "en": "Exchange a one-time recovery ticket with this device if the previous address is unreachable.",
+    "ja": "以前のアドレスに接続できない場合は、このデバイスと使い捨ての復旧チケットを交換します。",
+    "pt-BR": "Troque um bilhete de recuperação de uso único com este dispositivo se o endereço anterior estiver inacessível.",
+    "ru": "Если прежний адрес недоступен, обменяйтесь с этим устройством одноразовым билетом восстановления."
+  },
+  "生成恢复票据": {
+    "en": "Generate recovery ticket",
+    "ja": "復旧チケットを生成",
+    "pt-BR": "Gerar bilhete de recuperação",
+    "ru": "Создать билет восстановления"
+  },
+  "使用恢复票据": {
+    "en": "Use recovery ticket",
+    "ja": "復旧チケットを使う",
+    "pt-BR": "Usar bilhete de recuperação",
+    "ru": "Использовать билет восстановления"
+  },
+  "请与对方核对下面的完整设备指纹。": {
+    "en": "Compare the complete device fingerprint below with the other device.",
+    "ja": "以下の完全なデバイス指紋を相手のデバイスと照合してください。",
+    "pt-BR": "Compare a impressão digital completa abaixo com a do outro dispositivo.",
+    "ru": "Сравните полный отпечаток ниже с отпечатком на другом устройстве."
+  },
+  "恢复票据已过期。请生成新票据。": {
+    "en": "The recovery ticket has expired. Generate a new ticket.",
+    "ja": "復旧チケットの有効期限が切れました。新しいチケットを生成してください。",
+    "pt-BR": "O bilhete de recuperação expirou. Gere um novo bilhete.",
+    "ru": "Срок действия билета восстановления истёк. Создайте новый билет."
+  },
+  "仅将票据发送给已核对指纹的设备。": {
+    "en": "Send this ticket only to the device whose fingerprint you verified.",
+    "ja": "指紋を確認したデバイスにのみ、このチケットを送ってください。",
+    "pt-BR": "Envie este bilhete somente ao dispositivo cuja impressão digital você verificou.",
+    "ru": "Отправьте билет только на устройство, отпечаток которого вы проверили."
+  },
+  "票据有效至 %s。": {
+    "en": "The ticket expires at %s.",
+    "ja": "チケットの有効期限は %s です。",
+    "pt-BR": "O bilhete expira às %s.",
+    "ru": "Билет действителен до %s."
+  },
+  "无法复制恢复票据。": {
+    "en": "Could not copy the recovery ticket.",
+    "ja": "復旧チケットをコピーできませんでした。",
+    "pt-BR": "Não foi possível copiar o bilhete de recuperação.",
+    "ru": "Не удалось скопировать билет восстановления."
+  },
+  "恢复票据": {
+    "en": "Recovery ticket",
+    "ja": "復旧チケット",
+    "pt-BR": "Bilhete de recuperação",
+    "ru": "Билет восстановления"
+  },
+  "我已核对完整指纹，两台设备上的指纹一致。": {
+    "en": "I checked the complete fingerprint. It matches on both devices.",
+    "ja": "完全な指紋を照合しました。両方のデバイスで一致しています。",
+    "pt-BR": "Comparei a impressão digital completa. Ela é a mesma nos dois dispositivos.",
+    "ru": "Я проверил полный отпечаток. Он совпадает на обоих устройствах."
+  },
+  "恢复票据无效。请粘贴完整票据。": {
+    "en": "The recovery ticket is invalid. Paste the full ticket.",
+    "ja": "復旧チケットが無効です。チケット全体を貼り付けてください。",
+    "pt-BR": "O bilhete de recuperação é inválido. Cole o bilhete completo.",
+    "ru": "Недействительный билет восстановления. Вставьте его полностью."
+  },
+  "无法生成恢复票据。请检查本机的托管 DERP 设置。": {
+    "en": "Could not generate a recovery ticket. Check the managed DERP settings on this device.",
+    "ja": "復旧チケットを生成できませんでした。このデバイスのマネージド DERP 設定を確認してください。",
+    "pt-BR": "Não foi possível gerar um bilhete de recuperação. Verifique as configurações do DERP gerenciado neste dispositivo.",
+    "ru": "Не удалось создать билет восстановления. Проверьте настройки управляемого DERP на этом устройстве."
+  },
+  "已恢复此设备的连接。": {
+    "en": "The connection to this device was recovered.",
+    "ja": "このデバイスへの接続を復旧しました。",
+    "pt-BR": "A conexão com este dispositivo foi recuperada.",
+    "ru": "Подключение к этому устройству восстановлено."
+  },
+  "请重新核对所选设备的指纹和信任状态。": {
+    "en": "Check the selected device’s fingerprint and trust status again.",
+    "ja": "選択したデバイスの指紋と信頼状態を再確認してください。",
+    "pt-BR": "Verifique novamente a impressão digital e o status de confiança do dispositivo selecionado.",
+    "ru": "Повторно проверьте отпечаток и статус доверия выбранного устройства."
+  },
+  "无法恢复连接。请确认对方设备在线，且两台设备都已启用同一个托管 DERP。": {
+    "en": "Could not recover the connection. Check that the other device is online and both devices use the same managed DERP relay.",
+    "ja": "接続を復旧できませんでした。相手のデバイスがオンラインで、両方のデバイスが同じマネージド DERP リレーを使用していることを確認してください。",
+    "pt-BR": "Não foi possível recuperar a conexão. Verifique se o outro dispositivo está online e se ambos usam o mesmo relay DERP gerenciado.",
+    "ru": "Не удалось восстановить подключение. Убедитесь, что другое устройство в сети и оба устройства используют один управляемый ретранслятор DERP."
+  },
   "执行顺序": {
     "en": "Execution Order",
     "ja": "実行順序",

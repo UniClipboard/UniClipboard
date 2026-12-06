@@ -2359,6 +2359,19 @@ public final class UnicEngineModule: Module {
       try self.requireEngine().refreshRelay()
     }.runOnQueue(engineQueue)
 
+    AsyncFunction("requestDERPTransition") { (rollback: Bool) in
+      try self.requireEngine().requestDERPTransition(rollback)
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("exportDERPRecovery") { (peerID: String, fingerprint: String) -> String in
+      let eng = try self.requireEngine()
+      return try callGoString { eng.exportDERPRecovery(peerID, fingerprint: fingerprint, error: $0) }
+    }.runOnQueue(engineQueue)
+
+    AsyncFunction("joinDERPRecovery") { (ticket: String, fingerprint: String) in
+      try self.requireEngine().joinDERPRecovery(ticket, fingerprint: fingerprint)
+    }.runOnQueue(engineQueue)
+
     AsyncFunction("logoutCloud") { () -> String in
       let eng = try self.requireEngine()
       return try callGoString { eng.logoutCloud($0) }

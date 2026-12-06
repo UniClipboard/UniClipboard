@@ -36,6 +36,7 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 	bindingRoutes(mux, b)
 	pluginRoutes(mux, b)
 	channelPairRoute(mux, b)
+	derpRecoveryRoutes(mux, b)
 
 	mux.HandleFunc("GET /v1/status", func(w http.ResponseWriter, r *http.Request) {
 		st, err := b.Status(r.Context())
@@ -119,6 +120,9 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 			if errors.Is(err, config.ErrConflict) {
 				code = 409
 			}
+			if errors.Is(err, config.ErrManagedDERPInUse) {
+				err = &api.Error{Status: 409, Reason: "derp_endpoint_in_use", Message: err.Error()}
+			}
 			fail(w, code, err)
 			return
 		}
@@ -153,6 +157,32 @@ func Handler(b api.Backend, cfg *config.Manager) http.Handler {
 			return
 		}
 		reply(w, 200, cfg.State())
+	})
+	mux.HandleFunc("POST /v1/config/derp/transition", func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Rollback bool `json:"rollback"`
+		}
+		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&req); err != nil || dec.Decode(new(any)) != io.EOF {
+			fail(w, 400, errors.New("invalid DERP transition request"))
+			return
+		}
+		service, ok := b.(interface {
+			BeginDERPTransition(context.Context, bool) (config.State, error)
+		})
+		if !ok {
+			fail(w, 501, errors.New("DERP endpoint transition unavailable"))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+		defer cancel()
+		state, err := service.BeginDERPTransition(ctx, req.Rollback)
+		if err != nil {
+			fail(w, 409, err)
+			return
+		}
+		reply(w, 200, state)
 	})
 
 	mux.HandleFunc("POST /v1/peers", func(w http.ResponseWriter, r *http.Request) {

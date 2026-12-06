@@ -17,99 +17,134 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
-// Run parses all preview options before starting mygo. It never opens a service.
-func Run(args []string) error {
+type demoOptions struct {
+	page, theme, quickState, seedPath string
+	width, height                     int
+	help                              bool
+}
+
+func parseDemoOptions(args []string) (demoOptions, error) {
+	var opt demoOptions
 	flags := flag.NewFlagSet("unic-desktop-demo", flag.ContinueOnError)
-	page := flags.String("page", "history", "history, devices, settings, quick-panel")
-	theme := flags.String("theme", "system", "system, light, dark")
-	quickState := flags.String("quick-state", "history", "history, disconnected, empty")
+	flags.StringVar(&opt.page, "page", "history", "history, devices, settings, quick-panel")
+	flags.StringVar(&opt.theme, "theme", "system", "system, light, dark")
+	flags.StringVar(&opt.quickState, "quick-state", "history", "history, disconnected, empty")
+	flags.StringVar(&opt.seedPath, "seed", "", "optional path to a JSON seed document")
+	flags.IntVar(&opt.width, "width", 1100, "window width in logical pixels")
+	flags.IntVar(&opt.height, "height", 720, "window height in logical pixels")
 	if err := flags.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
-			return nil
+			opt.help = true
+			return opt, nil
 		}
-		return err
+		return opt, err
 	}
 	if flags.NArg() != 0 {
-		return fmt.Errorf("unexpected demo argument: %s", flags.Arg(0))
+		return opt, fmt.Errorf("unexpected demo argument: %s", flags.Arg(0))
 	}
-	if !slices.Contains([]string{"history", "devices", "settings", "quick-panel"}, *page) {
-		return fmt.Errorf("unknown demo page: %s", *page)
+	if !slices.Contains([]string{"history", "devices", "settings", "quick-panel"}, opt.page) {
+		return opt, fmt.Errorf("unknown demo page: %s", opt.page)
 	}
-	if !slices.Contains([]string{"system", "light", "dark"}, *theme) {
-		return fmt.Errorf("unknown demo theme: %s", *theme)
+	if !slices.Contains([]string{"system", "light", "dark"}, opt.theme) {
+		return opt, fmt.Errorf("unknown demo theme: %s", opt.theme)
 	}
-	if !slices.Contains([]string{"history", "disconnected", "empty"}, *quickState) {
-		return fmt.Errorf("unknown quick panel state: %s", *quickState)
+	if !slices.Contains([]string{"history", "disconnected", "empty"}, opt.quickState) {
+		return opt, fmt.Errorf("unknown quick panel state: %s", opt.quickState)
 	}
-	if *page == "quick-panel" {
-		quick := desktopui.NewQuickPreview(fixtures.Quick(*theme, *quickState))
+	if opt.width < 600 || opt.height < 480 {
+		return opt, fmt.Errorf("window size %dx%d must be at least 600x480", opt.width, opt.height)
+	}
+	return opt, nil
+}
+
+// Run parses all preview options before starting mygo. It never opens a service.
+func Run(args []string) error {
+	opt, err := parseDemoOptions(args)
+	if err != nil || opt.help {
+		return err
+	}
+	if opt.theme == "light" || opt.theme == "dark" {
+		mygo.Theme.SetSource(mygo.ThemeSource(opt.theme))
+	}
+	if opt.page == "quick-panel" {
+		quickSeed, err := LoadQuickSeed(opt.seedPath, opt.theme, opt.quickState)
+		if err != nil {
+			return err
+		}
+		quick := desktopui.NewQuickPreview(quickSeed)
 		mygo.App.SetName("unic Quick Panel Demo")
 		mygo.App.WhenReady(func() { quick.Open(mygo.App.Quit) })
 		mygo.App.OnWindowAllClosed(func() {})
 		return mygo.App.Run()
 	}
-	screen := desktopui.NewPreview(fixtures.Desktop(*page, *theme))
+	desktopSeed, err := LoadDesktopSeed(opt.seedPath, opt.page, opt.theme)
+	if err != nil {
+		return err
+	}
+	screen := desktopui.NewPreview(desktopSeed)
 	mygo.App.SetName("unic UI Demo")
-	mygo.App.WhenReady(func() {
-		opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: 1100, Height: 720, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
-		var win *mygo.Window
-		if runtime.GOOS == "linux" {
-			actions := windowchrome.Actions{
-				Minimize: func() { win.Minimize() },
-				ToggleMaximize: func() {
-					if win.IsMaximized() {
-						win.Unmaximize()
-					} else {
-						win.Maximize()
-					}
-					win.Invalidate()
-				},
-				IsMaximized: func() bool { return win != nil && win.IsMaximized() },
-				Close:       func() { win.Close() },
-			}
-			caps := windowchrome.DetectCurrentSessionCaps(false)
-			var leading, trailing func(*ui.Context)
-			if len(caps.StartButtons) > 0 {
-				sb := slices.Clone(caps.StartButtons)
-				leading = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb)
-				}
-			}
-			if len(caps.EndButtons) > 0 {
-				eb := slices.Clone(caps.EndButtons)
-				trailing = func(c *ui.Context) {
-					windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb)
-				}
-			}
-			screen.SetWindowToolbar(false, trailing)
-			screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(c *ui.Context, root ui.Element, scale float32, dark bool) {
-				windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
-			})
-		}
-		systemFrame := runtime.GOOS != "darwin" && runtime.GOOS != "linux"
-		win = windowchrome.NewWindow(opts, systemFrame)
-		var lastCornerRadius float32
-		screen.SetWindowCornerRadius(func() float32 {
-			if win != nil {
-				if live := float32(win.CornerRadius()); live > 0 {
-					lastCornerRadius = live
-					return live
-				}
-			}
-			if lastCornerRadius > 0 {
-				return lastCornerRadius
-			}
-			return windowchrome.WindowCornerRadius(win, systemFrame)
-		})
-		var quick *desktopui.QuickPreview
-		screen.SetQuickPanelOpener(func(theme string) {
-			if quick == nil {
-				quick = desktopui.NewQuickPreview(fixtures.Quick(theme, "history"))
-				quick.Open(func() { quick = nil })
-			} else {
-				quick.Show()
-			}
-		})
-	})
+	mygo.App.WhenReady(func() { openDemoWindow(screen, opt) })
 	return mygo.App.Run()
+}
+
+func openDemoWindow(screen *desktopui.Desktop, opt demoOptions) {
+	opts := mygo.WindowOptions{Title: "unic · " + i18n.Translate("zh-CN", "界面演示"), Width: opt.width, Height: opt.height, UseContentSize: true, MinWidth: 600, MinHeight: 480, Content: ui.View(screen.View)}
+	var win *mygo.Window
+	if runtime.GOOS == "linux" {
+		actions := windowchrome.Actions{
+			Minimize: func() { win.Minimize() },
+			ToggleMaximize: func() {
+				if win.IsMaximized() {
+					win.Unmaximize()
+				} else {
+					win.Maximize()
+				}
+				win.Invalidate()
+			},
+			IsMaximized: func() bool { return win != nil && win.IsMaximized() },
+			Close:       func() { win.Close() },
+		}
+		caps := windowchrome.DetectCurrentSessionCaps(false)
+		var leading, trailing func(*ui.Context)
+		if len(caps.StartButtons) > 0 {
+			sb := slices.Clone(caps.StartButtons)
+			leading = func(c *ui.Context) {
+				windowchrome.ControlsForSide(c, windowchrome.ControlsLeading, actions, "zh-CN", sb)
+			}
+		}
+		if len(caps.EndButtons) > 0 {
+			eb := slices.Clone(caps.EndButtons)
+			trailing = func(c *ui.Context) {
+				windowchrome.ControlsForSide(c, windowchrome.ControlsTrailing, actions, "zh-CN", eb)
+			}
+		}
+		screen.SetWindowToolbar(false, trailing)
+		screen.SetWindowChrome(leading, windowchrome.SideControlsWidth(caps.StartButtons), windowchrome.SideControlsWidth(caps.EndButtons), func(c *ui.Context, root ui.Element, scale float32, dark bool) {
+			windowchrome.DecorateWindowRoot(win, false, c, root, scale, dark)
+		})
+	}
+	systemFrame := runtime.GOOS != "darwin" && runtime.GOOS != "linux"
+	win = windowchrome.NewWindow(opts, systemFrame)
+	var lastCornerRadius float32
+	screen.SetWindowCornerRadius(func() float32 {
+		if win != nil {
+			if live := float32(win.CornerRadius()); live > 0 {
+				lastCornerRadius = live
+				return live
+			}
+		}
+		if lastCornerRadius > 0 {
+			return lastCornerRadius
+		}
+		return windowchrome.WindowCornerRadius(win, systemFrame)
+	})
+	var quick *desktopui.QuickPreview
+	screen.SetQuickPanelOpener(func(theme string) {
+		if quick == nil {
+			quick = desktopui.NewQuickPreview(fixtures.Quick(theme, "history"))
+			quick.Open(func() { quick = nil })
+		} else {
+			quick.Show()
+		}
+	})
 }

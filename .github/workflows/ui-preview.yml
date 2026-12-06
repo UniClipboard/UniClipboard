@@ -1,0 +1,163 @@
+name: AI UI Preview
+
+on:
+  pull_request:
+    paths:
+      - 'app/desktop/**'
+      - 'tools/uipreview/**'
+      - '.github/workflows/ui-preview.yml'
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: Optional PR number to comment on
+        type: string
+        required: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: ui-preview-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+
+      - name: Setup Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install headless display and recording dependencies
+        run: bash app/desktop/e2e/install-ubuntu-deps.sh
+
+      - name: Build preview host and recorder
+        run: |
+          mkdir -p .build/ui-preview/bin
+          go build -tags ui_preview -o .build/ui-preview/bin/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo
+          go build -o .build/ui-preview/bin/recorder ./tools/uipreview/cmd/recorder
+
+      - name: Seed 30 days of synthetic business data
+        run: node tools/uipreview/seed.mjs --out .build/ui-preview/seed.json --days 30
+
+      - name: Analyze git diff and plan interactive scenarios
+        env:
+          UI_PREVIEW_LLM_BASE_URL: ${{ secrets.UI_PREVIEW_LLM_BASE_URL || secrets.CODEX_BASE_URL || secrets.OPENAI_BASE_URL || secrets.DEEPSEEK_BASE_URL }}
+          UI_PREVIEW_LLM_API_KEY: ${{ secrets.UI_PREVIEW_LLM_API_KEY || secrets.CODEX_API_KEY || secrets.OPENAI_API_KEY || secrets.DEEPSEEK_API_KEY }}
+          UI_PREVIEW_LLM_MODEL: ${{ vars.UI_PREVIEW_LLM_MODEL || vars.CODEX_MODEL || '' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          node tools/uipreview/plan.mjs \
+            --base "$BASE_SHA" \
+            --head "$HEAD_SHA" \
+            --out .build/ui-preview/plan.json
+
+      - name: Record 2x screenshots, MP4 and inline GIF previews under Xvfb
+        env:
+          GDK_SCALE: '2'
+          GDK_DPI_SCALE: '1'
+        run: |
+          xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session -- \
+            .build/ui-preview/bin/recorder \
+              -demo-bin .build/ui-preview/bin/unic-desktop-demo \
+              -seed .build/ui-preview/seed.json \
+              -plan .build/ui-preview/plan.json \
+              -out .build/ui-preview/out
+
+      - name: Upload preview artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-preview-${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+          path: |
+            .build/ui-preview/plan.json
+            .build/ui-preview/out/
+          retention-days: 14
+
+      - name: Publish media assets to ui-preview-assets branch
+        id: publish_assets
+        if: >-
+          github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          PR_NUM: ${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
+          SHORT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          BRANCH="ui-preview-assets"
+          SHORT="${SHORT_SHA:0:7}"
+          REL_DIR="pr-${PR_NUM}/${SHORT}"
+          WORKTREE="$(mktemp -d)"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            git fetch origin "$BRANCH" --depth=1
+            git worktree add "$WORKTREE" "origin/$BRANCH"
+            git -C "$WORKTREE" checkout -B "$BRANCH"
+          else
+            git worktree add --orphan -b "$BRANCH" "$WORKTREE"
+            rm -rf "$WORKTREE"/*
+          fi
+
+          # Replace older commits for the same PR to keep asset branch compact.
+          rm -rf "$WORKTREE/pr-${PR_NUM}"
+          mkdir -p "$WORKTREE/$REL_DIR"
+          cp .build/ui-preview/out/*.png .build/ui-preview/out/*.gif .build/ui-preview/out/*.mp4 .build/ui-preview/out/manifest.json "$WORKTREE/$REL_DIR/"
+
+          git -C "$WORKTREE" add "pr-${PR_NUM}"
+          if ! git -C "$WORKTREE" diff --cached --quiet; then
+            git -C "$WORKTREE" commit -m "ui-preview: PR #${PR_NUM} (${SHORT})"
+            git -C "$WORKTREE" push origin "HEAD:refs/heads/${BRANCH}" --force-with-lease
+          fi
+          ASSET_SHA="$(git -C "$WORKTREE" rev-parse HEAD)"
+          git worktree remove --force "$WORKTREE"
+
+          echo "base_url=https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/${ASSET_SHA}/${REL_DIR}" >> "$GITHUB_OUTPUT"
+
+      - name: Render and post sticky PR comment
+        if: >-
+          (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository) ||
+          (github.event_name == 'workflow_dispatch' && inputs.pr_number != '')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr_number }}
+          ASSET_BASE_URL: ${{ steps.publish_assets.outputs.base_url || '' }}
+          ARTIFACT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          set -euo pipefail
+          node tools/uipreview/render-comment.mjs \
+            --manifest .build/ui-preview/out/manifest.json \
+            --out .build/ui-preview/comment.md \
+            --asset-base-url "$ASSET_BASE_URL" \
+            --artifact-url "$ARTIFACT_URL" \
+            --sha "$HEAD_SHA"
+
+          EXISTING_ID="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" --paginate \
+            --jq '.[] | select(.body | contains("<!-- unic-ui-preview -->")) | .id' | head -n 1 || true)"
+
+          if [ -n "$EXISTING_ID" ]; then
+            gh api -X PATCH "repos/${GITHUB_REPOSITORY}/issues/comments/${EXISTING_ID}" \
+              -F body=@.build/ui-preview/comment.md >/dev/null
+            echo "Updated existing UI preview comment #${EXISTING_ID}"
+          else
+            gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/${PR_NUMBER}/comments" \
+              -F body=@.build/ui-preview/comment.md >/dev/null
+            echo "Created new UI preview comment on PR #${PR_NUMBER}"
+          fi

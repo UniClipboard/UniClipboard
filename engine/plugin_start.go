@@ -80,7 +80,7 @@ func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, pol
 		}
 		defer func() {
 			if !published {
-				lock.release()
+				_ = lock.release()
 			}
 		}()
 	}

@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/windows"
@@ -27,8 +28,8 @@ func lockDir(path string) (*dirLock, error) {
 	return &dirLock{f}, nil
 }
 
-func (l *dirLock) release() {
+func (l *dirLock) release() error {
 	ol := new(windows.Overlapped)
-	_ = windows.UnlockFileEx(windows.Handle(l.f.Fd()), 0, 1, 0, ol)
-	_ = l.f.Close()
+	unlockErr := windows.UnlockFileEx(windows.Handle(l.f.Fd()), 0, 1, 0, ol)
+	return errors.Join(unlockErr, l.f.Close())
 }

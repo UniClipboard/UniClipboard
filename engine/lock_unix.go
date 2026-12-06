@@ -3,6 +3,7 @@
 package engine
 
 import (
+	"errors"
 	"os"
 
 	"golang.org/x/sys/unix"
@@ -28,7 +29,7 @@ func lockDir(path string) (*dirLock, error) {
 	return &dirLock{f}, nil
 }
 
-func (l *dirLock) release() {
-	_ = unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
-	_ = l.f.Close()
+func (l *dirLock) release() error {
+	unlockErr := unix.Flock(int(l.f.Fd()), unix.LOCK_UN)
+	return errors.Join(unlockErr, l.f.Close())
 }

@@ -9,6 +9,55 @@ import Security
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
+import os
+
+private enum ForegroundEngineOpen: Error {
+  case deferred
+}
+
+// UIKit may expire the assertion while the Engine queue is busy closing.
+final class UnicBackgroundTask: @unchecked Sendable {
+  private let lock = NSLock()
+  private var identifier: UIBackgroundTaskIdentifier = .invalid
+  private var ended = false
+
+  var isAvailable: Bool {
+    lock.withLock { !ended && identifier != .invalid }
+  }
+
+  @MainActor
+  func begin(name: String, onExpiration: @escaping () -> Void = {}) {
+    let taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+      self?.end()
+      onExpiration()
+    }
+    let endImmediately = lock.withLock {
+      guard !ended else { return true }
+      identifier = taskID
+      return false
+    }
+    if endImmediately && taskID != .invalid {
+      UIApplication.shared.endBackgroundTask(taskID)
+    }
+  }
+
+  func end() {
+    let taskID = lock.withLock {
+      ended = true
+      let taskID = identifier
+      identifier = .invalid
+      return taskID
+    }
+    guard taskID != .invalid else { return }
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(taskID) }
+    } else {
+      DispatchQueue.main.async {
+        UIApplication.shared.endBackgroundTask(taskID)
+      }
+    }
+  }
+}
 
 private final class UnicModuleException: GenericException<String> {
   override var reason: String { param }
@@ -345,8 +394,10 @@ public final class UnicEngineModule: Module {
   private let smoothnessMonitor = SmoothnessMonitor()
   private var keyboardSyncWorkItem: DispatchWorkItem?
   private var engine: MobileEngine?
+  private var closingEngine: MobileEngine?
+  private var pendingEngineInitializations: [(deviceName: String?, promise: Promise)] = []
   private var setupSession: MobileMigrationSession?
-  private var activeMigrationCancel: MobileCancelToken?
+  private var migrationToken: MobileCancelToken?
   private var pathMonitor: NWPathMonitor?
   private var lastNetworkPathSignature: String?
   // Touched only on engineQueue.
@@ -373,16 +424,27 @@ public final class UnicEngineModule: Module {
   private var manualClipboardChangeCount: Int?
   private var shareExitProbePending = false
   private var initialClipboardProbeReady: Bool = false
-  private var isForeground: Bool = true
+  private let foregroundLock = NSLock()
+  private var foregroundGeneration: UInt64 = 0
+  private var foregroundActive = false
+  private var destroyed = false
+  private var startupToken: MobileCancelToken?
+  private var foregroundAdmission: UInt64? {
+    foregroundLock.withLock { foregroundActive && !destroyed ? foregroundGeneration : nil }
+  }
+  private var isForeground: Bool { foregroundAdmission != nil }
   private var diagnosticShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
   private var engineShouldResumeOnForeground: Bool = false
   private var lastInitDeviceName: String?
   private var legacyDataMigrated: Bool = false
-  private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+  private var backgroundTask: UnicBackgroundTask?
   private var bgDrainWorkItem: DispatchWorkItem?
   private static let bgDrainMaxSeconds: TimeInterval = 25
   private static let bgDrainPollSeconds: TimeInterval = 0.35
+  private static let bgCloseReserveSeconds: TimeInterval = 5
+  private static let bgSnapshotBudgetSeconds: TimeInterval = 0.25
+  private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "EngineLifecycle")
 
   private struct PendingCloudLogin {
     let request: String
@@ -433,49 +495,51 @@ public final class UnicEngineModule: Module {
     tokens?.forEach { $0.cancel() }
   }
 
+  private func setForegroundAdmission(_ active: Bool) -> UInt64? {
+    let transition: (UInt64, MobileCancelToken?)? = foregroundLock.withLock {
+      guard !destroyed, foregroundActive != active else { return nil }
+      foregroundGeneration &+= 1
+      foregroundActive = active
+      return (foregroundGeneration, active ? nil : startupToken)
+    }
+    transition?.1?.cancel()
+    return transition?.0
+  }
+
+  private func checkForegroundAdmission(_ generation: UInt64) throws {
+    guard foregroundAdmission == generation else { throw ForegroundEngineOpen.deferred }
+  }
+
   private func endBackgroundTaskLocked() {
     self.bgDrainWorkItem?.cancel()
     self.bgDrainWorkItem = nil
-    let taskID = self.bgTaskID
-    self.bgTaskID = .invalid
-    if taskID != .invalid {
-      DispatchQueue.main.async {
-        UIApplication.shared.endBackgroundTask(taskID)
-      }
-    }
+    self.backgroundTask?.end()
+    self.backgroundTask = nil
   }
 
   private func finishBackgroundReleaseLocked() {
     self.stopPasteboardObserver()
     self.stopNetworkMonitor()
-    if let eng = self.engine {
-      self.keyboardSyncWorkItem?.cancel()
-      self.keyboardSyncWorkItem = nil
-      _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
-      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
-      self.updateHostCapabilities(eng, foreground: false)
-      // Release unic.lock + SQLite + tailcat cleanly before suspension so
-      // the iOS Keyboard Extension can acquire the shared DataDir without 0xdead10cc.
-      self.shutdownEngineInternal(keepResumeIntent: true)
-    }
+    self.shutdownEngineInternal(keepResumeIntent: true)
     self.endBackgroundTaskLocked()
   }
 
-  private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: Date) {
+  private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: DispatchTime) {
     let item = DispatchWorkItem { [weak self] in
       guard let self = self else { return }
       guard !self.isForeground else {
         self.endBackgroundTaskLocked()
         return
       }
-      if self.engine !== eng || !eng.hasActiveSends() || Date() >= deadline {
+      if self.backgroundTask?.isAvailable != true || self.engine !== eng ||
+        .now() >= deadline || !eng.hasActiveSends() {
         self.finishBackgroundReleaseLocked()
         return
       }
       self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
     }
     self.bgDrainWorkItem = item
-    self.engineQueue.asyncAfter(deadline: .now() + Self.bgDrainPollSeconds, execute: item)
+    self.engineQueue.asyncAfter(deadline: min(deadline, .now() + Self.bgDrainPollSeconds), execute: item)
   }
 
   private func updateHostCapabilities(_ eng: MobileEngine, foreground: Bool) {
@@ -1138,9 +1202,20 @@ public final class UnicEngineModule: Module {
   }
 
   private func openEngineInternal(deviceName: String?, retryOnInUse: Bool) throws -> String {
+    guard let generation = foregroundAdmission else { throw ForegroundEngineOpen.deferred }
+    try checkEngineReleased()
     if let existing = self.engine {
       return try callGoString { existing.getState($0) }
     }
+    let token = MobileNewCancelToken()
+    try foregroundLock.withLock {
+      guard foregroundActive && !destroyed && foregroundGeneration == generation else {
+        throw ForegroundEngineOpen.deferred
+      }
+      startupToken = token
+    }
+    defer { foregroundLock.withLock { startupToken = nil } }
+
     let dataDir = try self.dataDirectoryPath()
     let cacheDir = try self.cacheDirectoryPath()
     let (resolvedName, deviceKind): (String, String) = DispatchQueue.main.sync {
@@ -1170,8 +1245,8 @@ public final class UnicEngineModule: Module {
         "write_formats": ["text/plain", "text/html", "image/png"],
         "read_files": true,
         "write_files": true,
-        "observe": self.isForeground ? "permission_required" : "unavailable",
-        "apply": self.isForeground ? "available" : "unavailable",
+        "observe": "permission_required",
+        "apply": "available",
       ],
     ]
     if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
@@ -1189,6 +1264,7 @@ public final class UnicEngineModule: Module {
     var lastErr: NSError?
     let maxAttempts = retryOnInUse ? 30 : 1
     for attempt in 0..<maxAttempts {
+      try checkForegroundAdmission(generation)
       var newErr: NSError?
       if let eng = MobileNewEngine(cfgJSON, &newErr) {
         created = eng
@@ -1203,6 +1279,7 @@ public final class UnicEngineModule: Module {
       break
     }
     guard let eng = created else {
+      try checkForegroundAdmission(generation)
       if let lastErr = lastErr {
         throw UnicModuleException(formatGoError(lastErr))
       }
@@ -1225,12 +1302,21 @@ public final class UnicEngineModule: Module {
       }
     )
     do {
+      try checkForegroundAdmission(generation)
       let snapshotJSON = try callGoString { eng.subscribe(sink, error: $0) }
       eng.setHostResourceProvider(self.resourceCollector)
-      try eng.setRuntimeState(self.isForeground ? "active" : "suspended")
-      try eng.start(nil)
-      self.engine = eng
-      self.resourceCollector.notifyLifecycleTransition(appState: self.isForeground ? "foreground" : "background", engine: nil)
+      try eng.setRuntimeState("active")
+      try checkForegroundAdmission(generation)
+      try eng.start(token)
+      try foregroundLock.withLock {
+        guard foregroundActive && !destroyed && foregroundGeneration == generation else {
+          throw ForegroundEngineOpen.deferred
+        }
+        self.engine = eng
+        self.lastInitDeviceName = resolvedName
+        self.engineShouldResumeOnForeground = true
+      }
+      self.resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: nil)
       var telemetryEnabled = false
       if let tJSON = try? callGoString({ eng.getTelemetryState($0) }),
          let tData = tJSON.data(using: .utf8),
@@ -1239,8 +1325,6 @@ public final class UnicEngineModule: Module {
         telemetryEnabled = cfgEnabled
       }
       self.metricKitSubscriber.attach(engine: eng, queue: self.engineQueue, cacheDir: cacheDir, telemetryEnabled: telemetryEnabled)
-      self.lastInitDeviceName = resolvedName
-      self.engineShouldResumeOnForeground = true
       self.clipboardObservation = IOSClipboardObservation()
       self.startNetworkMonitor()
       self.startPasteboardObserver()
@@ -1251,21 +1335,31 @@ public final class UnicEngineModule: Module {
       }
       let latest = try callGoString { eng.getState($0) }
       return latest.isEmpty ? snapshotJSON : latest
-    } catch let err as UnicModuleException {
-      try? eng.close(nil)
-      throw err
     } catch {
-      try? eng.close(nil)
+      if self.engine === eng {
+        self.shutdownEngineInternal(keepResumeIntent: true)
+      } else {
+        self.closeOwnedEngineLocked(eng)
+      }
+      try checkForegroundAdmission(generation)
+      if let error = error as? UnicModuleException { throw error }
       throw UnicModuleException(formatGoError(error))
     }
   }
 
   private func requireEngine() throws -> MobileEngine {
+    guard isForeground else {
+      throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+    }
     if let eng = engine {
       return eng
     }
-    if isForeground && engineShouldResumeOnForeground {
-      _ = try openEngineInternal(deviceName: lastInitDeviceName, retryOnInUse: true)
+    if engineShouldResumeOnForeground {
+      do {
+        _ = try openEngineInternal(deviceName: lastInitDeviceName, retryOnInUse: true)
+      } catch ForegroundEngineOpen.deferred {
+        throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+      }
       self.sendEvent("onEngineResync", ["reason": "reopened"])
       if let reopened = engine {
         return reopened
@@ -1305,17 +1399,36 @@ public final class UnicEngineModule: Module {
     keyboardSyncWorkItem = nil
     metricKitSubscriber.detachEngine()
     if let eng = engine {
-      try? eng.flushResourceSample()
-      try? eng.close(nil)
       engine = nil
+      closeOwnedEngineLocked(eng)
     }
     resourceCollector.resetOnSuspension()
+  }
+
+  private func closeOwnedEngineLocked(_ eng: MobileEngine) {
+    closingEngine = eng
+    let started = DispatchTime.now()
+    do {
+      try eng.close(nil)
+      closingEngine = nil
+      let elapsed = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+      Self.lifecycleLog.notice("Foreground Engine released in \(elapsed, privacy: .public) ms")
+    } catch {
+      Self.lifecycleLog.error("Foreground Engine release could not be confirmed")
+    }
+  }
+
+  private func checkEngineReleased() throws {
+    guard closingEngine == nil else {
+      throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"engine shutdown could not be confirmed\"}")
+    }
   }
 
   private func scheduleKeyboardSnapshotPublish(delay: TimeInterval = 0.35) {
     keyboardSyncWorkItem?.cancel()
     let work = DispatchWorkItem { [weak self] in
-      guard let self, let eng = self.engine else { return }
+      guard let self, self.isForeground, let eng = self.engine else { return }
+      self.keyboardSyncWorkItem = nil
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
       UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
     }
@@ -1327,15 +1440,19 @@ public final class UnicEngineModule: Module {
     payload: UnicShortcutSyncPayload,
     targetDeviceID: String?
   ) -> UnicShortcutSyncOutcome? {
-    let eng: MobileEngine? = engineQueue.sync { self.engine }
-    guard let eng else { return nil }
-    let deadline = Date().addingTimeInterval(12.0)
+    let activeEngine: (MobileEngine, UInt64)? = engineQueue.sync {
+      guard let eng = self.engine, let generation = self.foregroundAdmission else { return nil }
+      return (eng, generation)
+    }
+    guard let (eng, generation) = activeEngine else { return nil }
+    let deadline: DispatchTime = .now() + 12.0
     let outcome = UnicShortcutSyncCoordinator.shared.commitAndWait(
       engine: eng,
       payload: payload,
       targetDeviceID: targetDeviceID,
       allowP2PConnectGrace: false,
-      deadline: deadline
+      deadline: deadline,
+      isAvailable: { self.foregroundAdmission == generation }
     )
     engineQueue.async { [weak self] in
       self?.scheduleKeyboardSnapshotPublish(delay: 0.25)
@@ -1368,6 +1485,7 @@ public final class UnicEngineModule: Module {
       guard let self = self else { return }
       let sig = Self.networkPathSignature(path)
       self.engineQueue.async {
+        guard self.isForeground else { return }
         let prev = self.lastNetworkPathSignature
         self.lastNetworkPathSignature = sig
         guard prev != nil, prev != sig else { return }
@@ -1389,7 +1507,7 @@ public final class UnicEngineModule: Module {
       delay = max(delay, last + Self.networkChangeMinInterval - now)
     }
     let item = DispatchWorkItem { [weak self] in
-      guard let self = self else { return }
+      guard let self, self.isForeground else { return }
       self.networkChangeWorkItem = nil
       self.lastNetworkChangeNotifyUptime = ProcessInfo.processInfo.systemUptime
       try? self.engine?.notifyNetworkChanged()
@@ -1401,12 +1519,10 @@ public final class UnicEngineModule: Module {
   private func stopNetworkMonitor() {
     pathMonitor?.cancel()
     pathMonitor = nil
-    engineQueue.async { [weak self] in
-      self?.lastNetworkPathSignature = nil
-      self?.networkChangeWorkItem?.cancel()
-      self?.networkChangeWorkItem = nil
-      self?.lastNetworkChangeNotifyUptime = nil
-    }
+    lastNetworkPathSignature = nil
+    networkChangeWorkItem?.cancel()
+    networkChangeWorkItem = nil
+    lastNetworkChangeNotifyUptime = nil
   }
 
   private func stopSecurityScopedSetupURL() {
@@ -1589,6 +1705,115 @@ public final class UnicEngineModule: Module {
     }
   }
 
+  private func resolvePendingEngineInitializationsLocked() {
+    while isForeground, let pending = pendingEngineInitializations.first {
+      UnicStartup.phase("engine")
+      do {
+        let snapshot = try openEngineInternal(deviceName: pending.deviceName, retryOnInUse: true)
+        pendingEngineInitializations.removeFirst()
+        UnicStartup.phase("history")
+        pending.promise.resolve(snapshot)
+      } catch ForegroundEngineOpen.deferred {
+        // Leave startup pending for the next active lifecycle callback.
+        return
+      } catch {
+        pendingEngineInitializations.removeFirst()
+        pending.promise.reject(error)
+      }
+    }
+  }
+
+  private func cancelPendingEngineInitializationsLocked() {
+    let pending = pendingEngineInitializations
+    pendingEngineInitializations.removeAll()
+    for request in pending {
+      request.promise.reject(
+        UnicModuleException("[unic:cancelled] {\"code\":\"cancelled\",\"message\":\"engine startup was cancelled\"}")
+      )
+    }
+  }
+
+  private func appBecameActive() {
+    guard let generation = setForegroundAdmission(true) else { return }
+    engineQueue.async { [self] in
+      guard foregroundAdmission == generation else { return }
+      _ = isShareSessionActiveLocked()
+      endBackgroundTaskLocked()
+      resolvePendingEngineInitializationsLocked()
+      guard foregroundAdmission == generation else { return }
+      let eng: MobileEngine
+      do {
+        eng = try requireEngine()
+      } catch {
+        settlePendingCloudLogin(.failure(error))
+        return
+      }
+      guard foregroundAdmission == generation else { return }
+      resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: eng)
+      startNetworkMonitor()
+      startPasteboardObserver()
+      updateHostCapabilities(eng, foreground: true)
+      try? eng.setRuntimeState("active")
+      if keyboardBridge.drainPendingActions(engine: eng) > 0 {
+        scheduleKeyboardSnapshotPublish(delay: 0.1)
+      } else {
+        scheduleKeyboardSnapshotPublish(delay: 0.4)
+      }
+      probePasteboardIfNeededLocked(consumeShortcutRequest: true)
+      settlePendingCloudLogin(.success(eng))
+      sendEvent("onIncomingShare", [:])
+    }
+  }
+
+  @MainActor
+  private func appEnteredBackground() {
+    guard setForegroundAdmission(false) != nil else { return }
+    let task = UnicBackgroundTask()
+    task.begin(name: "unic-engine-release") { [weak self, weak task] in
+      guard let self, let task else { return }
+      self.engineQueue.async { [self] in
+        guard self.backgroundTask === task else { return }
+        if self.isForeground {
+          self.endBackgroundTaskLocked()
+        } else {
+          self.finishBackgroundReleaseLocked()
+        }
+      }
+    }
+    let remaining = UIApplication.shared.backgroundTimeRemaining
+    let grace = min(Self.bgDrainMaxSeconds, max(0, remaining - Self.bgCloseReserveSeconds))
+    let deadline: DispatchTime = .now() + grace
+    engineQueue.async { [self] in
+      self.endBackgroundTaskLocked()
+      self.localClipboardChanged = false
+      guard !self.isForeground else {
+        task.end()
+        return
+      }
+      self.backgroundTask = task
+      self.resourceCollector.notifyLifecycleTransition(appState: "background", engine: nil)
+      self.clipboardObservation = IOSClipboardObservation()
+      self.stopPasteboardObserver()
+      self.stopNetworkMonitor()
+      let snapshotPending = self.keyboardSyncWorkItem != nil
+      self.keyboardSyncWorkItem?.cancel()
+      self.keyboardSyncWorkItem = nil
+      if snapshotPending, let eng = self.engine {
+        let snapshotDeadline = min(deadline, .now() + Self.bgSnapshotBudgetSeconds)
+        // Preserve the last complete snapshot if the short refresh cannot finish.
+        _ = try? self.keyboardBridge.publishSnapshot(engine: eng, includeMaintenance: false) {
+          task.isAvailable && !self.isForeground && .now() < snapshotDeadline
+        }
+      }
+      if let eng = self.engine, task.isAvailable, .now() < deadline, eng.hasActiveSends() {
+        self.updateHostCapabilities(eng, foreground: false)
+        self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
+        return
+      }
+      self.finishBackgroundReleaseLocked()
+    }
+  }
+
   public func definition() -> ModuleDefinition {
     Name("UnicEngine")
 
@@ -1597,84 +1822,40 @@ public final class UnicEngineModule: Module {
     OnCreate { [weak self] in
       guard let self else { return }
       UnicShortcutSyncCoordinator.shared.attachModule(self)
+      DispatchQueue.main.async { [weak self] in
+        if UIApplication.shared.applicationState == .active {
+          self?.appBecameActive()
+        }
+      }
     }
 
     OnAppBecomesActive { [weak self] in
-      guard let self = self else { return }
-      self.engineQueue.async {
-        if !self.isForeground { self.localClipboardChanged = false }
-        self.isForeground = true
-        _ = self.isShareSessionActiveLocked()
-        self.endBackgroundTaskLocked()
-        let eng: MobileEngine
-        do {
-          eng = try self.requireEngine()
-        } catch {
-          self.settlePendingCloudLogin(.failure(error))
-          return
-        }
-        self.resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: eng)
-        self.startNetworkMonitor()
-        self.startPasteboardObserver()
-        self.updateHostCapabilities(eng, foreground: true)
-        try? eng.setRuntimeState("active")
-        if self.keyboardBridge.drainPendingActions(engine: eng) > 0 {
-          self.scheduleKeyboardSnapshotPublish(delay: 0.1)
-        } else {
-          self.scheduleKeyboardSnapshotPublish(delay: 0.4)
-        }
-        self.probePasteboardIfNeededLocked(consumeShortcutRequest: true)
-        self.settlePendingCloudLogin(.success(eng))
-        self.sendEvent("onIncomingShare", [:])
-      }
+      self?.appBecameActive()
     }
 
     OnAppEntersBackground { [weak self] in
-      guard let self = self else { return }
-      let granted = UIApplication.shared.beginBackgroundTask(withName: "unic-engine-release") { [weak self] in
-        guard let self = self else { return }
-        self.engineQueue.async {
-          if !self.isForeground {
-            self.finishBackgroundReleaseLocked()
-          } else {
-            self.endBackgroundTaskLocked()
-          }
-        }
-      }
-      self.engineQueue.async {
-        self.endBackgroundTaskLocked()
-        self.bgTaskID = granted
-        self.isForeground = false
-        self.resourceCollector.notifyLifecycleTransition(appState: "background", engine: self.engine)
-        self.clipboardObservation = IOSClipboardObservation()
-        self.stopPasteboardObserver()
-        if let eng = self.engine, granted != .invalid, eng.hasActiveSends() {
-          self.keyboardSyncWorkItem?.cancel()
-          self.keyboardSyncWorkItem = nil
-          _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
-          self.updateHostCapabilities(eng, foreground: false)
-          self.scheduleBackgroundDrainPollLocked(
-            eng: eng,
-            deadline: Date().addingTimeInterval(Self.bgDrainMaxSeconds)
-          )
-          return
-        }
-        self.finishBackgroundReleaseLocked()
-      }
+      // Expo delivers this callback synchronously from UIKit's main-thread notification.
+      MainActor.assumeIsolated { self?.appEnteredBackground() }
     }
 
     OnDestroy { [weak self] in
       guard let self = self else { return }
+      let tokens = self.foregroundLock.withLock {
+        self.destroyed = true
+        return (self.startupToken, self.migrationToken)
+      }
+      tokens.0?.cancel()
+      tokens.1?.cancel()
       UnicShortcutSyncCoordinator.shared.detachModule(self)
-      self.activeMigrationCancel?.cancel()
       self.destroySendSessions()
-      self.stopPasteboardObserver()
-      self.stopNetworkMonitor()
-      self.stopSecurityScopedSetupURL()
-      self.setIdleTimerDisabled(false)
-      self.engineQueue.sync {
-        self.endBackgroundTaskLocked()
+      self.engineQueue.async { [self] in
+        self.stopPasteboardObserver()
+        self.stopNetworkMonitor()
+        self.stopSecurityScopedSetupURL()
+        self.setIdleTimerDisabled(false)
+        self.cancelPendingEngineInitializationsLocked()
         self.shutdownEngineInternal()
+        self.endBackgroundTaskLocked()
         self.metricKitSubscriber.detachAndUnregister()
       }
     }
@@ -1745,6 +1926,7 @@ public final class UnicEngineModule: Module {
     AsyncFunction("beginLaterMigration") { () in
       do {
         self.shutdownEngineInternal()
+        try self.checkEngineReleased()
         let sess = try self.ensureSetupSession()
         try sess.beginLaterMigration()
       } catch let err as UnicModuleException {
@@ -1756,14 +1938,18 @@ public final class UnicEngineModule: Module {
 
     AsyncFunction("runSetupMigration") { (passphrase: String?) -> String in
       self.shutdownEngineInternal()
+      try self.checkEngineReleased()
       self.setIdleTimerDisabled(true)
       defer {
         self.setIdleTimerDisabled(false)
-        self.activeMigrationCancel = nil
+        self.foregroundLock.withLock { self.migrationToken = nil }
       }
       let sess = try self.ensureSetupSession()
       let token = MobileNewCancelToken()
-      self.activeMigrationCancel = token
+      self.foregroundLock.withLock {
+        if self.destroyed { token?.cancel() }
+        self.migrationToken = token
+      }
       let pwData: Data? = (passphrase?.isEmpty == false) ? passphrase!.data(using: .utf8) : nil
       let sink = MigrationProgressBridge { [weak self] stage, processed, total in
         self?.sendEvent("onMigrationProgress", [
@@ -1778,7 +1964,8 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("cancelSetupMigration") { () in
-      self.activeMigrationCancel?.cancel()
+      let token = self.foregroundLock.withLock { self.migrationToken }
+      token?.cancel()
     }
 
     AsyncFunction("markSetupComplete") { () in
@@ -1794,11 +1981,13 @@ public final class UnicEngineModule: Module {
 
     // ---- Engine Lifecycle ----
 
-    AsyncFunction("initializeEngine") { (deviceName: String?) -> String in
-      UnicStartup.phase("engine")
-      let snapshot = try self.openEngineInternal(deviceName: deviceName, retryOnInUse: true)
-      UnicStartup.phase("history")
-      return snapshot
+    AsyncFunction("initializeEngine") { (deviceName: String?, promise: Promise) in
+      self.pendingEngineInitializations.append((deviceName, promise))
+      if self.foregroundLock.withLock({ self.destroyed }) {
+        self.cancelPendingEngineInitializationsLocked()
+        return
+      }
+      self.resolvePendingEngineInitializationsLocked()
     }.runOnQueue(engineQueue)
 
     Function("recordStartup") { (marker: String, code: String) in
@@ -1831,11 +2020,13 @@ public final class UnicEngineModule: Module {
     }
 
     AsyncFunction("shutdownEngine") { () in
-      self.endBackgroundTaskLocked()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
       self.clipboardObservation = IOSClipboardObservation()
+      self.cancelPendingEngineInitializationsLocked()
       self.shutdownEngineInternal(keepResumeIntent: false)
+      self.endBackgroundTaskLocked()
+      try self.checkEngineReleased()
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in

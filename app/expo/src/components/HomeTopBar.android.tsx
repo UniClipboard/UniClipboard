@@ -1,6 +1,5 @@
-import { View, Text, TextInput, StyleSheet, Pressable, Keyboard } from 'react-native';
+import { View, Text, TextInput, StyleSheet, Keyboard } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Ionicons from '@expo/vector-icons/Ionicons';
 import { M3IconButton } from './android/M3IconButton';
 import { OverflowMenu, type OverflowMenuItem } from './android/OverflowMenu';
 import type { HistoryLayout } from '@/hooks/useHistoryDisplaySettings';
@@ -12,7 +11,7 @@ import type {
 import { m3Type } from '@/theme/m3Typography';
 
 /**
- * 首页默认态:M3 Search bar。胶囊点按进入搜索,尾部 ⋮ 切换历史显示方式(仅 Compact 布局)。
+ * 首页默认态顶栏：单行标题栏，左侧「剪贴板」，右侧固定为 🔍 搜索与 ⋮ 溢出菜单图标。
  * 设置是底部导航的顶级目的地,不在这里放入口;多选由长按卡片进入。
  */
 export function DefaultTopBar({
@@ -27,29 +26,29 @@ export function DefaultTopBar({
   const layoutItems = useHistoryLayoutMenuItems(historyLayout, onHistoryLayoutChange);
   const menuItems = useReceiveResultsMenuItem(receiveResults, layoutItems);
   return (
-    <View style={s.row}>
-      <View style={[s.searchBar, { backgroundColor: colors.surfaceHigh }]}>
-        <Pressable
-          testID="history-search-open"
-          onPress={onSearch}
-          android_ripple={{ color: colors.fillSecondary as string }}
-          style={s.searchTrigger}
-          accessibilityRole="search"
-          accessibilityLabel={t('a11y.search')}
-        >
-          <Ionicons name="search" size={24} color={colors.textPrimary} />
-          <Text style={[s.hint, { color: colors.textSecondary }]} numberOfLines={1}>
-            {t('topBar.searchPlaceholder')}
-          </Text>
-        </Pressable>
-        {menuItems ? (
-          <OverflowMenu
-            testID="history-layout-menu"
-            title={layoutItems ? t('layout.title', { ns: 'history' }) : undefined}
-            items={menuItems}
-          />
-        ) : null}
-      </View>
+    <View style={s.defaultRow}>
+      <Text
+        accessibilityRole="header"
+        numberOfLines={1}
+        style={[s.title, { color: colors.textPrimary }]}
+      >
+        {t('nav.clipboard')}
+      </Text>
+      <M3IconButton
+        testID="history-search-open"
+        icon="search"
+        accessibilityLabel={t('a11y.search')}
+        onPress={onSearch}
+        iconColor={colors.textPrimary}
+        colors={colors}
+      />
+      {menuItems ? (
+        <OverflowMenu
+          testID="history-layout-menu"
+          title={layoutItems ? t('layout.title', { ns: 'history' }) : undefined}
+          items={menuItems}
+        />
+      ) : null}
     </View>
   );
 }
@@ -191,6 +190,18 @@ export function SelectModeTopBar({
 }
 
 const s = StyleSheet.create({
+  defaultRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    minHeight: 56,
+    marginRight: -12,
+  },
+  title: {
+    flex: 1,
+    fontSize: 20,
+    fontWeight: '500',
+    letterSpacing: 0.15,
+  },
   row: { flexDirection: 'row', alignItems: 'center', minHeight: 64, gap: 4 },
   searchBar: {
     flex: 1,
@@ -201,15 +212,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 4,
     overflow: 'hidden',
   },
-  searchTrigger: {
-    flex: 1,
-    alignSelf: 'stretch',
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 16,
-    paddingLeft: 12,
-  },
-  hint: { ...m3Type.bodyLarge, flexShrink: 1 },
   searchInput: { ...m3Type.bodyLarge, flex: 1, padding: 0, marginLeft: 4 },
   searchWrap: { gap: 4 },
   selectCount: { ...m3Type.titleLarge, flex: 1, marginLeft: 8 },

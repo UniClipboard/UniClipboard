@@ -544,6 +544,9 @@ def stage(args):
                 "LSHasLocalizedDisplayName": True,
                 "LSUIElement": True,
                 "NSHighResolutionCapable": True,
+                "NSLocalNetworkUsageDescription": (
+                    "Discover your devices and sync clipboard content over your local network."
+                ),
                 "NSPrincipalClass": "NSApplication",
             }
             (payload.parent / "Info.plist").write_bytes(plistlib.dumps(info))

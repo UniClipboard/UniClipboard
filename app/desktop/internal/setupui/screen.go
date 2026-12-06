@@ -20,6 +20,27 @@ type completion struct {
 	err    error
 }
 
+// AccessibilityHooks connects optional macOS Accessibility permission guidance
+// to the Setup flow. Leave unset on platforms that do not require Accessibility
+// permission.
+type AccessibilityHooks struct {
+	Check     func() bool
+	OpenGuide func(language string, colors *boardui.ColorTheme, onGranted, onClosed func()) (func(), error)
+	FocusHost func()
+}
+
+type a11yEventKind uint8
+
+const (
+	a11yGranted a11yEventKind = iota + 1
+	a11yClosed
+)
+
+type a11yEvent struct {
+	kind a11yEventKind
+	gen  uint64
+}
+
 // Screen owns view-thread state. Workers publish bounded updates; they never
 // mutate a view model or run application lifecycle actions.
 type Screen struct {
@@ -32,9 +53,20 @@ type Screen struct {
 	results               chan completion
 	progress              chan v1migration.Progress
 	detections            chan detection
+	a11yEvents            chan a11yEvent
+	a11y                  AccessibilityHooks
+	closeGuide            func()
+	guideGen              uint64
+	pendingDiscard        bool
 	closeAfter            func()
 	leadingWindowControls func(*ui.Context)
 	decorateRoot          func(*ui.Context, ui.Element)
+}
+
+// SetAccessibilityHooks configures optional macOS Accessibility permission
+// guidance shown before entering the main Desktop application.
+func (s *Screen) SetAccessibilityHooks(hooks AccessibilityHooks) {
+	s.a11y = hooks
 }
 
 // SetWindowChrome configures optional leading caption controls and root corner/border framing.
@@ -50,7 +82,15 @@ type detection struct {
 }
 
 func New(flow *setupflow.Flow, language string, migrationOnly bool, enter func(bool)) *Screen {
-	s := &Screen{flow: flow, model: Model{Stage: "welcome", Language: language, MigrationOnly: migrationOnly}, enter: enter, results: make(chan completion, 1), progress: make(chan v1migration.Progress, 1), detections: make(chan detection, 1)}
+	s := &Screen{
+		flow:       flow,
+		model:      Model{Stage: "welcome", Language: language, MigrationOnly: migrationOnly},
+		enter:      enter,
+		results:    make(chan completion, 1),
+		progress:   make(chan v1migration.Progress, 1),
+		detections: make(chan detection, 1),
+		a11yEvents: make(chan a11yEvent, 4),
+	}
 	if source := flow.State().Source; source != "" {
 		s.model.Source, s.model.Stage = source, "confirm"
 	} else if migrationOnly || flow.MigrationPending() {
@@ -97,9 +137,76 @@ func (s *Screen) enterApp(discardPending bool) {
 	if s.cancel != nil || s.model.Entering {
 		return
 	}
+	if s.model.Stage != "accessibility" && !s.model.MigrationOnly && s.a11y.Check != nil && !s.a11y.Check() {
+		s.pendingDiscard = discardPending
+		s.fields.Passphrase = ""
+		s.model.Stage = "accessibility"
+		s.model.AccessibilityGranted = false
+		s.model.AccessibilityGuiding = false
+		s.model.Error = ""
+		return
+	}
+	s.finishEnter(discardPending)
+}
+
+func (s *Screen) finishEnter(discardPending bool) {
+	if s.cancel != nil || s.model.Entering {
+		return
+	}
+	s.dismissGuide()
 	s.fields.Passphrase = ""
 	s.model.Entering, s.model.Error = true, ""
 	s.enter(discardPending)
+}
+
+func (s *Screen) startAccessibilityGuide() {
+	if s.model.Entering || s.model.AccessibilityGranted {
+		return
+	}
+	if s.a11y.Check != nil && s.a11y.Check() {
+		s.model.AccessibilityGranted = true
+		s.model.AccessibilityDismissed = false
+		return
+	}
+	if s.a11y.OpenGuide == nil {
+		return
+	}
+	// Replace any lingering guide session cleanly so the user can always retry.
+	s.guideGen++
+	gen := s.guideGen
+	s.dismissGuide()
+	s.toasts.Dismiss("setup-a11y-not-enabled")
+	closeFn, err := s.a11y.OpenGuide(s.model.Language, s.model.Colors, func() {
+		select {
+		case s.a11yEvents <- a11yEvent{kind: a11yGranted, gen: gen}:
+		default:
+		}
+	}, func() {
+		select {
+		case s.a11yEvents <- a11yEvent{kind: a11yClosed, gen: gen}:
+		default:
+		}
+	})
+	if err != nil {
+		s.toasts.Error(i18n.Translate(s.model.Language, "无法打开系统设置，请重试。"), desktopkit.ToastOptions{ID: "setup-a11y-error"})
+		return
+	}
+	s.closeGuide = closeFn
+	s.model.AccessibilityGuiding = true
+	s.model.AccessibilityDismissed = false
+}
+
+func (s *Screen) skipAccessibility() {
+	s.finishEnter(s.pendingDiscard)
+}
+
+func (s *Screen) dismissGuide() {
+	if s.closeGuide != nil {
+		fn := s.closeGuide
+		s.closeGuide = nil
+		s.model.AccessibilityGuiding = false
+		fn()
+	}
 }
 func (s *Screen) SetLanguage(language string) { s.model.Language = language }
 func (s *Screen) EnterFailed(message string) {
@@ -165,6 +272,7 @@ func (s *Screen) stop() {
 // storage resources before the host exits. The host keeps the window alive.
 func (s *Screen) RequestClose(done func()) bool {
 	s.fields.Passphrase = ""
+	s.dismissGuide()
 	if s.cancel == nil {
 		return true
 	}
@@ -183,7 +291,16 @@ func (s *Screen) View(c *ui.Context, windowControls func(*ui.Context)) {
 	Render(c, model, &s.fields, Actions{
 		Begin: s.begin, Redetect: func() { s.detect("") }, Pick: s.pick,
 		Start: func() { s.start(nil) }, Unlock: func() { s.start([]byte(s.fields.Passphrase)) },
-		Stop: s.stop, Enter: func() { s.enterApp(s.model.Stage != "complete") },
+		Stop: s.stop,
+		Enter: func() {
+			if s.model.Stage == "accessibility" {
+				s.finishEnter(s.pendingDiscard)
+				return
+			}
+			s.enterApp(s.model.Stage != "complete")
+		},
+		StartAccessibilityGuide: s.startAccessibilityGuide,
+		SkipAccessibility:       s.skipAccessibility,
 	})
 }
 func (s *Screen) poll() {
@@ -230,6 +347,39 @@ func (s *Screen) poll() {
 			done()
 		}
 	default:
+	}
+	for {
+		select {
+		case ev := <-s.a11yEvents:
+			if ev.gen != s.guideGen {
+				continue
+			}
+			switch ev.kind {
+			case a11yGranted:
+				s.model.AccessibilityGranted = true
+				s.model.AccessibilityGuiding = false
+				s.model.AccessibilityDismissed = false
+				s.toasts.Dismiss("setup-a11y-not-enabled")
+				if s.a11y.FocusHost != nil {
+					s.a11y.FocusHost()
+				}
+			case a11yClosed:
+				s.closeGuide = nil
+				s.model.AccessibilityGuiding = false
+				if !s.model.AccessibilityGranted && s.a11y.Check != nil && s.a11y.Check() {
+					s.model.AccessibilityGranted = true
+					s.model.AccessibilityDismissed = false
+				} else if !s.model.AccessibilityGranted {
+					s.model.AccessibilityDismissed = true
+					s.toasts.Info(i18n.Translate(s.model.Language, "尚未开启辅助功能，可点击重新开启。"), desktopkit.ToastOptions{ID: "setup-a11y-not-enabled"})
+				}
+				if s.a11y.FocusHost != nil {
+					s.a11y.FocusHost()
+				}
+			}
+		default:
+			return
+		}
 	}
 }
 

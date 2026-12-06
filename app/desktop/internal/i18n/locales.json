@@ -14338,5 +14338,215 @@
     "ja": "ポリシー設定",
     "pt-BR": "Configurações de política",
     "ru": "Настройки политики"
+  },
+  "一步完成开启": {
+    "en": "Enable in one step",
+    "ja": "1 ステップで有効化",
+    "pt-BR": "Ative em um passo",
+    "ru": "Включение за один шаг"
+  },
+  "辅助功能": {
+    "en": "Accessibility",
+    "ja": "アクセシビリティ",
+    "pt-BR": "Acessibilidade",
+    "ru": "Универсальный доступ"
+  },
+  "拖到这里": {
+    "en": "Drop here",
+    "ja": "ここにドロップ",
+    "pt-BR": "Solte aqui",
+    "ru": "Перетащите сюда"
+  },
+  "选中历史，直接粘贴": {
+    "en": "Pick from history to paste",
+    "ja": "履歴を選ぶだけで貼り付け",
+    "pt-BR": "Escolha no histórico e cole direto",
+    "ru": "Выберите из истории — и сразу вставьте"
+  },
+  "无需再手动按 ⌘V": {
+    "en": "No need to press ⌘V again",
+    "ja": "⌘V を押し直す必要はありません",
+    "pt-BR": "Sem precisar apertar ⌘V de novo",
+    "ru": "Не нужно снова нажимать ⌘V"
+  },
+  "将自动打开系统设置，拖入 Unic 图标即可": {
+    "en": "System Settings will open — just drag the Unic icon in",
+    "ja": "システム設定が開きます。Unic のアイコンをドラッグするだけです",
+    "pt-BR": "Os Ajustes do Sistema serão abertos — basta arrastar o ícone do Unic",
+    "ru": "Откроются Системные настройки — просто перетащите значок Unic"
+  },
+  "欢迎": {
+    "en": "Welcome",
+    "ja": "ようこそ",
+    "pt-BR": "Boas-vindas",
+    "ru": "Приветствие"
+  },
+  "可选": {
+    "en": "Optional",
+    "ja": "任意",
+    "pt-BR": "Opcional",
+    "ru": "Необязательно"
+  },
+  "开启自动粘贴": {
+    "en": "Enable auto-paste",
+    "ja": "自動貼り付けを有効にする",
+    "pt-BR": "Ativar colagem automática",
+    "ru": "Включить автовставку"
+  },
+  "开启辅助功能后，选中剪贴板记录即可直接粘贴。": {
+    "en": "Allow Accessibility to paste directly when you pick an item.",
+    "ja": "アクセシビリティを許可すると、履歴を選ぶだけで直接貼り付けられます。",
+    "pt-BR": "Permita a Acessibilidade para colar direto ao escolher um item.",
+    "ru": "Разрешите Универсальный доступ, чтобы вставлять записи сразу при выборе."
+  },
+  "已准备就绪": {
+    "en": "You're all set",
+    "ja": "準備が整いました",
+    "pt-BR": "Tudo pronto",
+    "ru": "Всё готово"
+  },
+  "现在按 ⌘⌃V，选中历史记录即可直接粘贴。": {
+    "en": "Press ⌘⌃V and pick any item to paste right away.",
+    "ja": "⌘⌃V を押して履歴を選ぶと、そのまま貼り付けられます。",
+    "pt-BR": "Pressione ⌘⌃V e escolha um item para colar na hora.",
+    "ru": "Нажмите ⌘⌃V и выберите любую запись для мгновенной вставки."
+  },
+  "辅助功能已开启": {
+    "en": "Accessibility enabled",
+    "ja": "アクセシビリティが有効です",
+    "pt-BR": "Acessibilidade ativada",
+    "ru": "Универсальный доступ включён"
+  },
+  "按 ⌘⌃V 选中历史记录即可直接粘贴。": {
+    "en": "Press ⌘⌃V to pick and paste from history.",
+    "ja": "⌘⌃V で履歴を選んでそのまま貼り付けられます。",
+    "pt-BR": "Pressione ⌘⌃V para escolher e colar do histórico.",
+    "ru": "Нажмите ⌘⌃V, чтобы выбрать и вставить из истории."
+  },
+  "一键直接粘贴": {
+    "en": "Paste in one step",
+    "ja": "ワンステップで貼り付け",
+    "pt-BR": "Colagem em um passo",
+    "ru": "Вставка в один шаг"
+  },
+  "按 ⌘⌃V 选中内容，直接上屏": {
+    "en": "Press ⌘⌃V and pick an item to paste immediately",
+    "ja": "⌘⌃V で選ぶとそのまま入力されます",
+    "pt-BR": "Pressione ⌘⌃V e escolha para colar direto",
+    "ru": "Нажмите ⌘⌃V и выберите запись для немедленной вставки"
+  },
+  "拖入图标即开启": {
+    "en": "Drag the icon to allow",
+    "ja": "アイコンをドラッグして許可",
+    "pt-BR": "Arraste o ícone para permitir",
+    "ru": "Перетащите значок для включения"
+  },
+  "跟随系统设置浮窗引导，不用翻找目录": {
+    "en": "A floating guide follows System Settings",
+    "ja": "システム設定に追従するガイドからそのままドラッグできます",
+    "pt-BR": "Um guia flutuante acompanha os Ajustes do Sistema",
+    "ru": "Плавающая подсказка следует за окном настроек"
+  },
+  "仅用于自动粘贴，不读取屏幕内容。": {
+    "en": "Used only for auto-paste. Unic never reads your screen.",
+    "ja": "自動貼り付けにのみ使用し、画面の内容は読み取りません。",
+    "pt-BR": "Usado apenas para colagem automática. O Unic não lê sua tela.",
+    "ru": "Используется только для автовставки. Unic не читает содержимое экрана."
+  },
+  "去开启": {
+    "en": "Enable now",
+    "ja": "設定を開く",
+    "pt-BR": "Ativar agora",
+    "ru": "Включить"
+  },
+  "以后再说": {
+    "en": "Not now",
+    "ja": "あとで",
+    "pt-BR": "Agora não",
+    "ru": "Не сейчас"
+  },
+  "待开启": {
+    "en": "Pending",
+    "ja": "未有効",
+    "pt-BR": "Pendente",
+    "ru": "Ожидание"
+  },
+  "正在返回 Unic…": {
+    "en": "Returning to Unic…",
+    "ja": "Unic に戻っています…",
+    "pt-BR": "Voltando ao Unic…",
+    "ru": "Возврат в Unic…"
+  },
+  "返回 Unic": {
+    "en": "Return to Unic",
+    "ja": "Unic に戻る",
+    "pt-BR": "Voltar ao Unic",
+    "ru": "Вернуться в Unic"
+  },
+  "拖入左侧列表": {
+    "en": "Drag into the list on the left",
+    "ja": "左側のリストにドラッグ",
+    "pt-BR": "Arraste para a lista à esquerda",
+    "ru": "Перетащите в список слева"
+  },
+  "按住拖进左侧": {
+    "en": "Drag left into the list",
+    "ja": "左のリストへドラッグ",
+    "pt-BR": "Arraste para a esquerda",
+    "ru": "Тяните влево в список"
+  },
+  "拖入右侧列表": {
+    "en": "Drag into the list on the right",
+    "ja": "右側のリストにドラッグ",
+    "pt-BR": "Arraste para a lista à direita",
+    "ru": "Перетащите в список справа"
+  },
+  "按住拖进右侧": {
+    "en": "Drag right into the list",
+    "ja": "右のリストへドラッグ",
+    "pt-BR": "Arraste para a direita",
+    "ru": "Тяните вправо в список"
+  },
+  "按住拖入系统设置": {
+    "en": "Drag into System Settings",
+    "ja": "システム設定にドラッグ",
+    "pt-BR": "Arraste para os Ajustes do Sistema",
+    "ru": "Перетащите в Системные настройки"
+  },
+  "松手后验证密码或触控 ID 即可": {
+    "en": "Drop, then confirm with Touch ID or your password",
+    "ja": "ドロップ後、Touch ID またはパスワードで確認します",
+    "pt-BR": "Solte e confirme com o Touch ID ou sua senha",
+    "ru": "Отпустите и подтвердите через Touch ID или пароль"
+  },
+  "也可点左下角 + 添加": {
+    "en": "Or click + in the bottom-left",
+    "ja": "左下の + からも追加できます",
+    "pt-BR": "Ou clique em + no canto inferior esquerdo",
+    "ru": "Или нажмите + внизу слева"
+  },
+  "跳过": {
+    "en": "Skip",
+    "ja": "スキップ",
+    "pt-BR": "Pular",
+    "ru": "Пропустить"
+  },
+  "未开启": {
+    "en": "Not enabled",
+    "ja": "未有効",
+    "pt-BR": "Não ativado",
+    "ru": "Не включено"
+  },
+  "重新开启": {
+    "en": "Try again",
+    "ja": "もう一度開く",
+    "pt-BR": "Tentar novamente",
+    "ru": "Попробовать снова"
+  },
+  "尚未开启辅助功能，可点击重新开启。": {
+    "en": "Accessibility is not enabled yet. Click Try again to reopen the guide.",
+    "ja": "アクセシビリティはまだ有効になっていません。「もう一度開く」から再開できます。",
+    "pt-BR": "A Acessibilidade ainda não foi ativada. Clique em Tentar novamente.",
+    "ru": "Универсальный доступ ещё не включён. Нажмите «Попробовать снова»."
   }
 }

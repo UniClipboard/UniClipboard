@@ -43,6 +43,7 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 	vs = append(vs, checkViewportContainment(geom, ctx, leaves, scrolls, allowVerticalFold)...)
 	vs = append(vs, checkToolbarContainment(geom, ctx, nodes, indexed, overlays)...)
 	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
+	vs = append(vs, checkControlHeights(spec, ctx, leaves)...)
 	vs = append(vs, checkSiblingOverlap(geom, ctx, indexed, overlays, allowVerticalFold)...)
 
 	if hasScene {
@@ -133,6 +134,7 @@ func checkViewportContainment(g GeometrySpec, ctx EvalContext, leaves []ui.Acces
 		if horizOK && vertOK {
 			continue
 		}
+		rect := b
 		vs = append(vs, Violation{
 			SpecID:  "SPEC-GEO-VIEWPORT",
 			Context: ctx,
@@ -140,7 +142,8 @@ func checkViewportContainment(g GeometrySpec, ctx EvalContext, leaves []ui.Acces
 			Details: []string{
 				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f} (right=%.1f, bottom=%.1f)", b.X, b.Y, b.W, b.H, right, bottom),
 			},
-			Hint: "Allow flex shrink, wrap the row, or constrain text width/ellipsis so the control stays inside the viewport.",
+			Hint:      "Allow flex shrink, wrap the row, or constrain text width/ellipsis so the control stays inside the viewport.",
+			Highlight: &rect,
 		})
 	}
 	return vs
@@ -198,6 +201,45 @@ func checkHitTargets(g GeometrySpec, ctx EvalContext, leaves []ui.AccessInfo) []
 		})
 	}
 	return vs
+}
+
+func checkControlHeights(spec *CompiledSpec, ctx EvalContext, leaves []ui.AccessInfo) []Violation {
+	if len(spec.ControlHeightRoles) == 0 || len(spec.Laws.Geometry.AllowedControlHeightsDIP) == 0 {
+		return nil
+	}
+	tol := spec.Laws.Geometry.ControlHeightToleranceDIP
+	allowed := spec.Laws.Geometry.AllowedControlHeightsDIP
+	var vs []Violation
+	for _, n := range leaves {
+		if !spec.ControlHeightRoles[n.Role] || n.Multiline {
+			continue
+		}
+		if heightMatchesAllowed(n.Bounds.H, allowed, tol) {
+			continue
+		}
+		rect := n.Bounds
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-GEO-CONTROL-HEIGHT",
+			Context: ctx,
+			Summary: fmt.Sprintf("Control %s %q height %.1f dip is not in allowed boardui height tokens %v (±%.1f)",
+				RoleName(n.Role), n.Name, n.Bounds.H, allowed, tol),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+			},
+			Hint:      "Use standard boardui control height tokens so single-line inputs/selects do not stretch or squish.",
+			Highlight: &rect,
+		})
+	}
+	return vs
+}
+
+func heightMatchesAllowed(h float32, allowed []float32, tol float32) bool {
+	for _, target := range allowed {
+		if float32(math.Abs(float64(h-target))) <= tol {
+			return true
+		}
+	}
+	return false
 }
 
 func checkSiblingOverlap(g GeometrySpec, ctx EvalContext, leaves []indexedLeaf, overlays []indexedOverlay, allowVerticalFold bool) []Violation {

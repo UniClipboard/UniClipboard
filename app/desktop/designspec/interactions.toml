@@ -1,4 +1,4 @@
-# Declarative interaction stability contracts (anti-flicker / anti-layout-shift).
+# Declarative interaction stability contracts (fast <120ms, slow >=120ms, and resolved first frame).
 # Mirrors the Desktop UI stability rules in app/desktop/AGENTS.md.
 
 version = 1
@@ -12,6 +12,8 @@ forbidden_texts = ["正在处理…"]
 zero_bounds_shift = true
 disabled_unchanged = true
 zero_pixel_diff_outside = true
+slow_window_zero_bounds_shift = true
+resolved_immediate_state = true
 allow_regions = ["target"]
 
 [[interactions]]
@@ -23,6 +25,8 @@ forbidden_texts = ["正在处理…"]
 zero_bounds_shift = true
 disabled_unchanged = true
 zero_pixel_diff_outside = true
+slow_window_zero_bounds_shift = true
+resolved_immediate_state = true
 allow_regions = ["target"]
 
 [[interactions]]
@@ -34,4 +38,6 @@ forbidden_texts = ["正在处理…"]
 zero_bounds_shift = true
 disabled_unchanged = true
 zero_pixel_diff_outside = true
+slow_window_zero_bounds_shift = true
+resolved_immediate_state = true
 allow_regions = ["target"]

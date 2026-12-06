@@ -1,4 +1,4 @@
-# Phase 2 Scene Registry & semantic anchor contracts.
+# Complete Desktop Scene Registry (all main pages, settings sub-tabs, overlay states, and Quick Panel).
 # Anchor name_keys are source Chinese keys translated via d.tr(name_key) per locale.
 
 version = 1
@@ -21,6 +21,14 @@ name_key = "更多动作"
 id = "add_tag"
 role = "button"
 name_key = "添加标签"
+
+[[scenes]]
+id = "history:tag-editor"
+min_interactive_controls = 3
+
+[[scenes]]
+id = "history:send-picker"
+min_interactive_controls = 3
 
 [[scenes]]
 id = "devices"
@@ -47,10 +55,42 @@ id = "language_selector"
 role = "popup_button"
 name_key = "界面语言"
 
+[[scenes.constraints]]
+id = "SPEC-SETTINGS-LANG-BG"
+rule = "interior_color_matches_token"
+target = "language_selector"
+token = "background-primary-default"
+tolerance_rgb = 6
+
 [[scenes]]
 id = "settings:appearance"
 vertical_scroll = true
 min_interactive_controls = 2
+
+[[scenes]]
+id = "settings:shortcuts"
+vertical_scroll = true
+min_interactive_controls = 1
+
+[[scenes]]
+id = "settings:quickPanel"
+vertical_scroll = true
+min_interactive_controls = 1
+
+[[scenes]]
+id = "settings:notifications"
+vertical_scroll = true
+min_interactive_controls = 1
+
+[[scenes]]
+id = "settings:cloud"
+vertical_scroll = true
+min_interactive_controls = 1
+
+[[scenes]]
+id = "settings:external-api"
+vertical_scroll = true
+min_interactive_controls = 1
 
 [[scenes]]
 id = "settings:sync"
@@ -61,6 +101,11 @@ min_interactive_controls = 2
 id = "settings:storage"
 vertical_scroll = true
 min_interactive_controls = 2
+
+[[scenes]]
+id = "settings:about"
+vertical_scroll = true
+min_interactive_controls = 1
 
 [[scenes]]
 id = "quick-panel"

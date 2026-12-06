@@ -712,7 +712,7 @@ func (k Kit) renderDockInlinePicker(c *ui.Context, p ActionDockProps, pickerOpen
 
 func (k Kit) renderDockSheetPicker(c *ui.Context, sheetW float32, p ActionDockProps, st *actionDockState, pickerOpen *bool, filtered []ActionDockTarget, res *ActionDockResult) {
 	onlineCount, _ := countOnlineOffline(p.Targets)
-	sheet := ui.Column(c.Key("pick-sheet")).Width(sheetW).Shrink(0)
+	sheet := ui.Column(c.Key("pick-sheet")).Role(ui.RolePopup).Width(sheetW).Shrink(0)
 	sheet.Children(func() {
 		// Search header
 		head := ui.Row(c.Key("head")).Height(40).Padding(0, 8, 0, 12).Gap(8).
@@ -724,7 +724,7 @@ func (k Kit) renderDockSheetPicker(c *ui.Context, sheetW float32, p ActionDockPr
 				hint = fmt.Sprintf("搜索 %d 台设备…", len(p.Targets))
 			}
 			in := ui.TextInputBase(c.Key("search"), &st.search).Label(hint).Placeholder(hint).
-				Grow(1).MinWidth(0).FontSize(12.5).TextColor(k.Color("text-primary"))
+				Height(28).Grow(1).MinWidth(0).FontSize(12.5).TextColor(k.Color("text-primary"))
 			if in.Submitted() && len(filtered) > 0 && st.activeIndex < len(filtered) {
 				target := filtered[st.activeIndex]
 				if !target.Disabled && !p.SendDisabled {

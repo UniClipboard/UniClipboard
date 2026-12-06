@@ -12,6 +12,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
 // Hard meta-invariants that the declarative spec cannot relax without tripping
@@ -20,6 +22,8 @@ import (
 const (
 	MaxLegalViewportToleranceDIP = 1.0
 	MaxLegalOverlapToleranceDIP  = 1.0
+	MaxLegalHeightToleranceDIP   = 1.0
+	MaxLegalColorToleranceRGB    = 12
 	MinLegalGapDIP               = 0.0
 	MinLegalHitTargetDIP         = 16.0
 	MinLegalFastWindowMS         = 100
@@ -44,12 +48,15 @@ type MatrixSpec struct {
 
 // GeometrySpec defines global geometric invariants.
 type GeometrySpec struct {
-	ViewportToleranceDIP  float32 `toml:"viewport_tolerance_dip"`
-	ContainerToleranceDIP float32 `toml:"container_tolerance_dip"`
-	MinGapDIP             float32 `toml:"min_gap_dip"`
-	OverlapToleranceDIP   float32 `toml:"overlap_tolerance_dip"`
-	MinHitWidthDIP        float32 `toml:"min_hit_width_dip"`
-	MinHitHeightDIP       float32 `toml:"min_hit_height_dip"`
+	ViewportToleranceDIP      float32   `toml:"viewport_tolerance_dip"`
+	ContainerToleranceDIP     float32   `toml:"container_tolerance_dip"`
+	MinGapDIP                 float32   `toml:"min_gap_dip"`
+	OverlapToleranceDIP       float32   `toml:"overlap_tolerance_dip"`
+	MinHitWidthDIP            float32   `toml:"min_hit_width_dip"`
+	MinHitHeightDIP           float32   `toml:"min_hit_height_dip"`
+	ControlHeightRoles        []string  `toml:"control_height_roles"`
+	AllowedControlHeightsDIP  []float32 `toml:"allowed_control_heights_dip"`
+	ControlHeightToleranceDIP float32   `toml:"control_height_tolerance_dip"`
 }
 
 // PixelSpec defines global pixel-probe invariants.
@@ -72,17 +79,19 @@ type LawsFile struct {
 	Pixel      PixelSpec    `toml:"pixel"`
 }
 
-// InteractionSpec defines a fast-window / slow-window stability contract.
+// InteractionSpec defines a fast-window / slow-window / resolved stability contract.
 type InteractionSpec struct {
-	ID                   string   `toml:"id"`
-	Scene                string   `toml:"scene"`
-	Action               string   `toml:"action"`
-	FastWindowMS         int      `toml:"fast_window_ms"`
-	ForbiddenTexts       []string `toml:"forbidden_texts"`
-	ZeroBoundsShift      bool     `toml:"zero_bounds_shift"`
-	DisabledUnchanged    bool     `toml:"disabled_unchanged"`
-	ZeroPixelDiffOutside bool     `toml:"zero_pixel_diff_outside"`
-	AllowRegions         []string `toml:"allow_regions"`
+	ID                        string   `toml:"id"`
+	Scene                     string   `toml:"scene"`
+	Action                    string   `toml:"action"`
+	FastWindowMS              int      `toml:"fast_window_ms"`
+	ForbiddenTexts            []string `toml:"forbidden_texts"`
+	ZeroBoundsShift           bool     `toml:"zero_bounds_shift"`
+	DisabledUnchanged         bool     `toml:"disabled_unchanged"`
+	ZeroPixelDiffOutside      bool     `toml:"zero_pixel_diff_outside"`
+	SlowWindowZeroBoundsShift bool     `toml:"slow_window_zero_bounds_shift"`
+	ResolvedImmediateState    bool     `toml:"resolved_immediate_state"`
+	AllowRegions              []string `toml:"allow_regions"`
 }
 
 // InteractionsFile is the top-level schema for interactions.toml.
@@ -98,11 +107,14 @@ type AnchorSpec struct {
 	NameKey string `toml:"name_key"`
 }
 
-// ConstraintSpec defines a relative topological constraint between scene anchors.
+// ConstraintSpec defines a relative topological or token-color constraint between scene anchors.
 type ConstraintSpec struct {
 	ID           string   `toml:"id"`
-	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order"
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order" | "interior_color_matches_token"
 	Targets      []string `toml:"targets"`
+	Target       string   `toml:"target"`
+	Token        string   `toml:"token"`
+	ToleranceRGB int      `toml:"tolerance_rgb"`
 	Left         string   `toml:"left"`
 	Right        string   `toml:"right"`
 	MinGapDIP    float32  `toml:"min_gap_dip"`
@@ -128,11 +140,12 @@ type ScenesFile struct {
 
 // CompiledSpec is the validated, executable representation of the design spec.
 type CompiledSpec struct {
-	Laws           LawsFile
-	Interactions   []InteractionSpec
-	Scenes         []SceneSpec
-	TextBleedRoles map[ui.Role]bool
-	ContrastRoles  map[ui.Role]bool
+	Laws               LawsFile
+	Interactions       []InteractionSpec
+	Scenes             []SceneSpec
+	ControlHeightRoles map[ui.Role]bool
+	TextBleedRoles     map[ui.Role]bool
+	ContrastRoles      map[ui.Role]bool
 }
 
 // LoadDir loads, parses, compiles, and validates all declarative specs in dir.
@@ -158,6 +171,10 @@ func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*
 	if err := validateLaws(laws); err != nil {
 		return nil, err
 	}
+	heightRoles, err := parseRoleSet("control_height_roles", laws.Geometry.ControlHeightRoles)
+	if err != nil {
+		return nil, err
+	}
 	bleedRoles, err := parseRoleSet("text_bleed_roles", laws.Pixel.TextBleedRoles)
 	if err != nil {
 		return nil, err
@@ -173,11 +190,12 @@ func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*
 		return nil, err
 	}
 	return &CompiledSpec{
-		Laws:           laws,
-		Interactions:   interactions.Interactions,
-		Scenes:         scenes.Scenes,
-		TextBleedRoles: bleedRoles,
-		ContrastRoles:  contrastRoles,
+		Laws:               laws,
+		Interactions:       interactions.Interactions,
+		Scenes:             scenes.Scenes,
+		ControlHeightRoles: heightRoles,
+		TextBleedRoles:     bleedRoles,
+		ContrastRoles:      contrastRoles,
 	}, nil
 }
 
@@ -245,6 +263,14 @@ func validateLaws(laws LawsFile) error {
 	}
 	if g.MinHitWidthDIP < MinLegalHitTargetDIP || g.MinHitHeightDIP < MinLegalHitTargetDIP {
 		return fmt.Errorf("SPEC_TAMPERED: min_hit target (%.1fx%.1f) below legal minimum %.1f", g.MinHitWidthDIP, g.MinHitHeightDIP, MinLegalHitTargetDIP)
+	}
+	if len(g.ControlHeightRoles) > 0 {
+		if len(g.AllowedControlHeightsDIP) == 0 {
+			return errors.New("SPEC_TAMPERED: allowed_control_heights_dip must not be empty when control_height_roles is set")
+		}
+		if g.ControlHeightToleranceDIP < 0 || g.ControlHeightToleranceDIP > MaxLegalHeightToleranceDIP {
+			return fmt.Errorf("SPEC_TAMPERED: control_height_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ControlHeightToleranceDIP, MaxLegalHeightToleranceDIP)
+		}
 	}
 	if laws.Pixel.ContrastEnabled && laws.Pixel.MinContrastRatio < MinLegalContrastRatio {
 		return fmt.Errorf("SPEC_TAMPERED: min_contrast_ratio=%.2f below legal minimum %.2f", laws.Pixel.MinContrastRatio, MinLegalContrastRatio)
@@ -330,6 +356,18 @@ func validateScenes(f ScenesFile) error {
 		for _, a := range sc.Anchors {
 			if _, ok := ParseRole(a.Role); !ok {
 				return fmt.Errorf("scenes.toml: scene %q anchor %q has unknown role %q", sc.ID, a.ID, a.Role)
+			}
+		}
+		validTokens := boardui.ColorTokenNames()
+		for _, c := range sc.Constraints {
+			if c.Rule != "interior_color_matches_token" {
+				continue
+			}
+			if !slices.Contains(validTokens, c.Token) {
+				return fmt.Errorf("scenes.toml: constraint %q references unknown boardui token %q", c.ID, c.Token)
+			}
+			if c.ToleranceRGB < 0 || c.ToleranceRGB > MaxLegalColorToleranceRGB {
+				return fmt.Errorf("SPEC_TAMPERED: constraint %q tolerance_rgb=%d outside legal range [0, %d]", c.ID, c.ToleranceRGB, MaxLegalColorToleranceRGB)
 			}
 		}
 	}

@@ -62,9 +62,14 @@ func TestDesignSpecLaws(t *testing.T) {
 							vs := designspec.EvaluateGeometry(spec, ctx, nodes, translate)
 							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, nodes)...)
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateColorConstraints(spec, ctx, img, nodes, translate)...)
 							if shotDir != "" {
 								safeID := strings.ReplaceAll(sc.ID, ":", "_")
-								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", img)
+								outImg := img
+								if len(vs) > 0 {
+									outImg = designspec.AnnotateImage(img, vs, scale)
+								}
+								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", outImg)
 							}
 							if len(vs) > 0 {
 								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))
@@ -96,8 +101,15 @@ func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport
 	page, subTab, hasSub := strings.Cut(sceneID, ":")
 	d := newDemo(page, theme)
 	d.language = locale
-	if hasSub && page == "settings" {
-		d.settings.Value = subTab
+	if hasSub {
+		switch {
+		case page == "settings":
+			d.settings.Value = subTab
+		case page == "history" && subTab == "tag-editor":
+			d.openTagEditor()
+		case page == "history" && subTab == "send-picker":
+			d.dockPickerOpen = true
+		}
 	}
 	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
 	if scale != 1 {
@@ -164,7 +176,7 @@ func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewSta
 		ctx:         ctx,
 		cancel:      cancel,
 		jobs:        make(chan func(context.Context) func(), 4),
-		results:     make(chan func(), 4),
+		results:     nil,
 		changed:     make(chan struct{}, 1),
 		recovery:    make(chan struct{}, 1),
 		items:       map[string]api.HistoryItem{},
@@ -200,21 +212,31 @@ func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page
 			afterImg := cloneRGBA(tt.Image())
 			afterNodes := tt.AccessAll()
 
+			evalCtx := designspec.EvalContext{
+				Scene:    page,
+				Theme:    theme,
+				Locale:   d.currentLanguage(),
+				Viewport: vp,
+				Scale:    1,
+			}
 			vs := designspec.EvaluateFastWindowStability(designspec.FastWindowInput{
-				Contract: contract,
-				Context: designspec.EvalContext{
-					Scene:    page,
-					Theme:    theme,
-					Locale:   d.currentLanguage(),
-					Viewport: vp,
-					Scale:    1,
-				},
+				Contract:    contract,
+				Context:     evalCtx,
 				BeforeImg:   beforeImg,
 				AfterImg:    afterImg,
 				BeforeNodes: beforeNodes,
 				AfterNodes:  afterNodes,
 				AfterTexts:  tt.Texts(),
 			})
+			// Slow-window phase (>=120ms): busy cues allowed, zero bounds shift or unmount.
+			live.busySince = time.Now().Add(-250 * time.Millisecond)
+			tt.Frame()
+			vs = append(vs, designspec.EvaluateSlowWindowStability(contract, evalCtx, beforeNodes, tt.AccessAll())...)
+			// Resolved first frame: clear busy and verify immediate clean state.
+			live.busy = false
+			live.busySince = time.Time{}
+			tt.Frame()
+			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.showBusy(), "busy cleared")...)
 			if len(vs) > 0 {
 				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}
@@ -264,21 +286,31 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 			afterImg := cloneRGBA(tt.Image())
 			afterNodes := tt.AccessAll()
 
+			evalCtx := designspec.EvalContext{
+				Scene:    "history",
+				Theme:    theme,
+				Locale:   d.currentLanguage(),
+				Viewport: vp,
+				Scale:    1,
+			}
 			vs := designspec.EvaluateFastWindowStability(designspec.FastWindowInput{
-				Contract: contract,
-				Context: designspec.EvalContext{
-					Scene:    "history",
-					Theme:    theme,
-					Locale:   d.currentLanguage(),
-					Viewport: vp,
-					Scale:    1,
-				},
+				Contract:    contract,
+				Context:     evalCtx,
 				BeforeImg:   beforeImg,
 				AfterImg:    afterImg,
 				BeforeNodes: beforeNodes,
 				AfterNodes:  afterNodes,
 				AfterTexts:  tt.Texts(),
 			})
+			// Slow-window phase (>=120ms): busy cues allowed, zero bounds shift or unmount.
+			live.busySince = time.Now().Add(-250 * time.Millisecond)
+			tt.Frame()
+			vs = append(vs, designspec.EvaluateSlowWindowStability(contract, evalCtx, beforeNodes, tt.AccessAll())...)
+			// Resolved first frame: clear busy and confirm immediate state.
+			live.busy = false
+			live.busySince = time.Time{}
+			tt.Frame()
+			vs = append(vs, designspec.EvaluateResolvedFrame(contract, evalCtx, tt.Texts(), !live.showBusy(), "copy completed")...)
 			if len(vs) > 0 {
 				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}

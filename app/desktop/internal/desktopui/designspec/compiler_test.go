@@ -252,6 +252,49 @@ func TestContrastDetectsDarkModeIllegibility(t *testing.T) {
 	}
 }
 
+// TestControlHeightAndTokenColorAndAnnotation verifies SPEC-GEO-CONTROL-HEIGHT,
+// SPEC-PIX-TOKEN-COLOR, and red-box visual annotation on failures.
+func TestControlHeightAndTokenColorAndAnnotation(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	laws.Geometry.ControlHeightRoles = []string{"popup_button"}
+	laws.Geometry.AllowedControlHeightsDIP = []float32{28, 32}
+	laws.Geometry.ControlHeightToleranceDIP = 0.5
+	scenes.Scenes[0].Anchors = []AnchorSpec{{ID: "lang", Role: "popup_button", NameKey: "界面语言"}}
+	scenes.Scenes[0].Constraints = []ConstraintSpec{{
+		ID:           "SPEC-LANG-BG",
+		Rule:         "interior_color_matches_token",
+		Target:       "lang",
+		Token:        "background-primary-default",
+		ToleranceRGB: 2,
+	}}
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ctx := EvalContext{Scene: "history", Theme: "dark", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 200, Height: 80}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		// Stretched 46dip height (not in {28, 32}) + wrong hot-pink background.
+		{Role: ui.RolePopUpButton, Name: "界面语言", Bounds: ui.Rect{X: 10, Y: 10, W: 140, H: 46}},
+	}
+	geoVs := EvaluateGeometry(compiled, ctx, nodes, nil)
+	if len(geoVs) != 1 || geoVs[0].SpecID != "SPEC-GEO-CONTROL-HEIGHT" {
+		t.Fatalf("expected 1 SPEC-GEO-CONTROL-HEIGHT violation, got:\n%s", FormatViolations(geoVs))
+	}
+
+	img := image.NewRGBA(image.Rect(0, 0, 200, 80))
+	fillRect(img, image.Rect(0, 0, 200, 80), color.RGBA{255, 0, 255, 255})
+	colorVs := EvaluateColorConstraints(compiled, ctx, img, nodes, nil)
+	if len(colorVs) != 1 || colorVs[0].SpecID != "SPEC-LANG-BG" {
+		t.Fatalf("expected 1 SPEC-LANG-BG color violation, got:\n%s", FormatViolations(colorVs))
+	}
+
+	annotated := AnnotateImage(img, colorVs, 1)
+	if annotated.RGBAAt(10, 10) != (color.RGBA{R: 239, G: 68, B: 68, A: 255}) {
+		t.Fatalf("expected red annotation outline at (10,10), got %+v", annotated.RGBAAt(10, 10))
+	}
+}
+
 func fillRect(img *image.RGBA, r image.Rectangle, c color.RGBA) {
 	for y := r.Min.Y; y < r.Max.Y; y++ {
 		for x := r.Min.X; x < r.Max.X; x++ {

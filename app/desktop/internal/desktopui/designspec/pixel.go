@@ -8,6 +8,8 @@ import (
 	"slices"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 )
 
 // EvaluateTextBleed probes the inner right margin of labeled controls to catch
@@ -25,12 +27,17 @@ func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nod
 	thresh := spec.Laws.Pixel.TextBleedRGBThreshold
 
 	maxH := float32(ctx.Viewport.Height)
-	for _, n := range nodes {
+	overlays := visibleOverlays(nodes)
+	for i, n := range nodes {
 		if n.Offscreen || n.Name == "" || !spec.TextBleedRoles[n.Role] {
 			continue
 		}
-		// Skip borderless compact inline links (<24dip) and partially scrolled items.
+		// Skip borderless compact inline links (<24dip), partially scrolled items,
+		// and background controls occluded by an open overlay popup/dialog.
 		if n.Bounds.W < 40 || n.Bounds.H < 24 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+			continue
+		}
+		if isOccludedByLaterOverlay(i, n.Bounds, overlays) {
 			continue
 		}
 		if bleedPixels, maxDiff := probeRightInnerEdge(img, n.Bounds, scale, inset, thresh); bleedPixels > 0 {
@@ -91,12 +98,16 @@ func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, node
 	}
 	minRatio := spec.Laws.Pixel.MinContrastRatio
 	maxH := float32(ctx.Viewport.Height)
+	overlays := visibleOverlays(nodes)
 
-	for _, n := range nodes {
+	for i, n := range nodes {
 		if n.Offscreen || n.Disabled || n.Name == "" || !spec.ContrastRoles[n.Role] {
 			continue
 		}
 		if n.Bounds.W < 36 || n.Bounds.H < 20 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+			continue
+		}
+		if isOccludedByLaterOverlay(i, n.Bounds, overlays) {
 			continue
 		}
 		bg, peakFG, ratio := measureControlContrast(img, n.Bounds, scale)
@@ -116,6 +127,17 @@ func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, node
 		})
 	}
 	return vs
+}
+
+func isOccludedByLaterOverlay(idx int, b ui.Rect, overlays []indexedOverlay) bool {
+	cx := b.X + b.W/2
+	cy := b.Y + b.H/2
+	for _, ov := range overlays {
+		if ov.idx > idx && ov.bounds.Contains(cx, cy) {
+			return true
+		}
+	}
+	return false
 }
 
 func measureControlContrast(img *image.RGBA, b ui.Rect, scale float32) (color.RGBA, color.RGBA, float64) {
@@ -165,6 +187,75 @@ func contrastRatio(l1, l2 float64) float64 {
 	return (l1 + 0.05) / (l2 + 0.05)
 }
 
+// EvaluateColorConstraints verifies scene-level interior_color_matches_token
+// rules against live boardui theme tokens (light/dark).
+func EvaluateColorConstraints(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo, translate TranslateFunc) []Violation {
+	sc, ok := spec.SceneByID(ctx.Scene)
+	if !ok || img == nil {
+		return nil
+	}
+	scale := ctx.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	dark := ctx.Theme == "dark"
+	kit := boardui.Kit{Dark: dark}
+	base := kit.Color("background-full")
+
+	anchors := make(map[string]ui.AccessInfo, len(sc.Anchors))
+	for _, a := range sc.Anchors {
+		role, _ := ParseRole(a.Role)
+		wantName := a.NameKey
+		if wantName != "" && translate != nil {
+			wantName = translate(wantName)
+		}
+		if node, found := findAnchor(nodes, role, wantName); found {
+			anchors[a.ID] = node
+		}
+	}
+
+	var vs []Violation
+	for _, c := range sc.Constraints {
+		if c.Rule != "interior_color_matches_token" {
+			continue
+		}
+		target, found := anchors[c.Target]
+		if !found {
+			continue
+		}
+		want := kit.Color(c.Token)
+		if want.A < 255 {
+			want = want.Over(base)
+		}
+		wantRGBA := color.RGBA{R: want.R, G: want.G, B: want.B, A: 255}
+		got := sampleLeadingInterior(img, target.Bounds, scale)
+		diff := maxRGBDiff(wantRGBA, got)
+		if diff <= c.ToleranceRGB {
+			continue
+		}
+		rect := target.Bounds
+		vs = append(vs, Violation{
+			SpecID:  c.ID,
+			Context: ctx,
+			Summary: fmt.Sprintf("Anchor %q interior color rgb(%d,%d,%d) deviates from boardui token %q rgb(%d,%d,%d) by %d > %d",
+				c.Target, got.R, got.G, got.B, c.Token, wantRGBA.R, wantRGBA.G, wantRGBA.B, diff, c.ToleranceRGB),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", target.Bounds.X, target.Bounds.Y, target.Bounds.W, target.Bounds.H),
+			},
+			Hint:      "Bind control background to the semantic boardui color token instead of hardcoded RGB values.",
+			Highlight: &rect,
+		})
+	}
+	return vs
+}
+
+func sampleLeadingInterior(img *image.RGBA, b ui.Rect, scale float32) color.RGBA {
+	rect := img.Bounds()
+	x := clampInt(int(math.Round(float64((b.X+4)*scale))), rect.Min.X, rect.Max.X-1)
+	y := clampInt(int(math.Round(float64((b.Y+b.H/2)*scale))), rect.Min.Y, rect.Max.Y-1)
+	return img.RGBAAt(x, y)
+}
+
 // FastWindowInput holds the before/after frames and semantic snapshots for a
 // fast-window (<120ms) stability evaluation.
 type FastWindowInput struct {
@@ -189,6 +280,74 @@ func EvaluateFastWindowStability(in FastWindowInput) []Violation {
 	vs = append(vs, checkNodeStability(in)...)
 	if in.Contract.ZeroPixelDiffOutside {
 		vs = append(vs, checkOutsidePixelFlicker(in)...)
+	}
+	return vs
+}
+
+// EvaluateSlowWindowStability verifies that once a mutation crosses the >=120ms
+// visual busy threshold, no controls unmount or shift Bounds.
+func EvaluateSlowWindowStability(contract InteractionSpec, ctx EvalContext, beforeNodes, slowNodes []ui.AccessInfo) []Violation {
+	if !contract.SlowWindowZeroBoundsShift {
+		return nil
+	}
+	var vs []Violation
+	slowMap := indexLeafNodes(slowNodes)
+	for _, before := range visibleLeafControls(beforeNodes) {
+		after, ok := slowMap[nodeKey(before)]
+		if !ok {
+			rect := before.Bounds
+			vs = append(vs, Violation{
+				SpecID:    contract.ID,
+				Context:   ctx,
+				Summary:   fmt.Sprintf("Control %s %q unmounted during slow-window (>=%dms)", RoleName(before.Role), before.Name, contract.FastWindowMS),
+				Hint:      "Never skip rendering controls under if !busy; keep placeholders mounted during slow busy states.",
+				Highlight: &rect,
+			})
+			continue
+		}
+		if before.Bounds != after.Bounds {
+			rect := after.Bounds
+			vs = append(vs, Violation{
+				SpecID:  contract.ID,
+				Context: ctx,
+				Summary: fmt.Sprintf("Control %s %q shifted bounds during slow-window (>=%dms)", RoleName(before.Role), before.Name, contract.FastWindowMS),
+				Details: []string{
+					fmt.Sprintf("before={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", before.Bounds.X, before.Bounds.Y, before.Bounds.W, before.Bounds.H),
+					fmt.Sprintf("after ={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", after.Bounds.X, after.Bounds.Y, after.Bounds.W, after.Bounds.H),
+				},
+				Hint:      "Keep control geometry fixed when visual busy cues appear after 120ms.",
+				Highlight: &rect,
+			})
+		}
+	}
+	return vs
+}
+
+// EvaluateResolvedFrame verifies that the first frame after a mutation resolves
+// immediately reflects the expected state with no stale-value gap and no lingering
+// forbidden busy text.
+func EvaluateResolvedFrame(contract InteractionSpec, ctx EvalContext, resolvedTexts []string, stateApplied bool, stateDesc string) []Violation {
+	if !contract.ResolvedImmediateState {
+		return nil
+	}
+	var vs []Violation
+	for _, forbidden := range contract.ForbiddenTexts {
+		if slices.Contains(resolvedTexts, forbidden) {
+			vs = append(vs, Violation{
+				SpecID:  contract.ID,
+				Context: ctx,
+				Summary: fmt.Sprintf("Resolved first frame still shows lingering busy text %q", forbidden),
+				Hint:    "Clear l.busy and apply write-back state atomically before rendering the resolved frame.",
+			})
+		}
+	}
+	if !stateApplied {
+		vs = append(vs, Violation{
+			SpecID:  contract.ID,
+			Context: ctx,
+			Summary: fmt.Sprintf("Resolved first frame did not immediately reflect updated state (%s)", stateDesc),
+			Hint:    "Write back the mutation response in-place before clearing l.busy; never wait for a full background reload.",
+		})
 	}
 	return vs
 }

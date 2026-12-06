@@ -17,7 +17,7 @@ export interface DefaultTopBarProps {
   /** 显式进入多选(iOS「选择」按钮)。Android 由长按进入多选,不渲染此入口。 */
   onSelectMode: () => void;
   /**
-   * 首页历史的显示方式与切换回调(Android 搜索栏尾部 ⋮、iOS 顶栏 ⋯ 的「显示方式」)。
+   * 首页历史的显示方式与切换回调(Android 顶栏 ⋮、iOS 顶栏 ⋯ 的「显示方式」)。
    * 不传则不显示该菜单。
    */
   historyLayout?: HistoryLayout;

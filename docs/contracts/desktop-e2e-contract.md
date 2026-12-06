@@ -10,11 +10,13 @@ Status: implemented in the working tree; execution evidence is recorded in the [
 
 PR CI (`pr-checks.yml`) runs the Desktop smoke suite (`SUITE=smoke`) plus any isolated `app/desktop/e2e/cases/*.txtar` files modified in the PR across two duration-balanced shards on separate hosted runners with fail-fast disabled, a twenty-minute limit per job, and distinct evidence artifacts. Pure sync-transport, relay, web-transfer and mobile-migration `internal/` changes do not trigger Desktop smoke in PR CI. Full acceptance of the entire isolated catalogue runs on six duration-balanced shards (thirty-minute limit per job) in the nightly workflow (`desktop-e2e-nightly.yml`, also callable via `workflow_dispatch` and `workflow_call`), together with the timing report and cross-platform native acceptance matrix (`native-desktop-acceptance.yml`). Each shard keeps the same assertions, source identity, race instrumentation and cleanup requirements. Cases assigned to other shards or outside the selected suite remain NOT_RUN in that shard's report. Full acceptance requires all six shards to pass. The nightly timing report shows the slowest measured case and shard, flags cases at two minutes, and marks cases at three minutes for review. The report measures shard runner time separately from hosted job setup and artifact upload.
 
-The Ubuntu 24.04 CI jobs bound dependency installation to five minutes with up to two APT attempts. Regional
-EC2 Ubuntu archive entries and the runner's existing file-backed mirror list use
-the official HTTPS archive. APT retains package
-signature verification, three retries and thirty-second connection/data timeouts.
-This bootstrap policy preserves the Desktop catalogue and job budget.
+The Ubuntu 24.04 PR smoke and nightly jobs use the same dependency bootstrap
+with a five-minute step limit. It tries the Azure Ubuntu archive first and the
+official Ubuntu archive second if downloading fails. Each mirror has a
+110-second download budget with 12-second APT connection/data timeouts and no
+APT retries. APT still verifies package signatures; installation uses downloaded
+packages without further network requests. The Desktop catalogue and job budgets
+are unchanged.
 Install `fonts-noto-cjk` with the display dependencies so the system font fallback
 can render the Chinese fixture labels absent from the pinned Inter font. Pixel
 alignment checks require real label glyphs; accessibility labels alone do not

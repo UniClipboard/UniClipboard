@@ -1,0 +1,286 @@
+package designspec
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+	"slices"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// EvaluateTextBleed probes the inner right margin of labeled controls to catch
+// text that is clipped or colliding with the control edge under expanded locales.
+func EvaluateTextBleed(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo) []Violation {
+	if !spec.Laws.Pixel.TextBleedEnabled || img == nil {
+		return nil
+	}
+	var vs []Violation
+	scale := ctx.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	inset := spec.Laws.Pixel.TextBleedInsetDIP
+	thresh := spec.Laws.Pixel.TextBleedRGBThreshold
+
+	maxH := float32(ctx.Viewport.Height)
+	for _, n := range nodes {
+		if n.Offscreen || n.Name == "" || !spec.TextBleedRoles[n.Role] {
+			continue
+		}
+		// Skip borderless compact inline links (<24dip) and partially scrolled items.
+		if n.Bounds.W < 40 || n.Bounds.H < 24 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+			continue
+		}
+		if bleedPixels, maxDiff := probeRightInnerEdge(img, n.Bounds, scale, inset, thresh); bleedPixels > 0 {
+			vs = append(vs, Violation{
+				SpecID:  "SPEC-PIX-TEXT-BLEED",
+				Context: ctx,
+				Summary: fmt.Sprintf("Control %s %q has %d glyph pixels colliding with its right inner edge (maxRGBDiff=%d > %d)",
+					RoleName(n.Role), n.Name, bleedPixels, maxDiff, thresh),
+				Details: []string{
+					fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H),
+				},
+				Hint: "Text is clipped or pressed against the control border. Widen the control, enable ellipsis with padding, or shorten the localized label.",
+			})
+		}
+	}
+	return vs
+}
+
+func probeRightInnerEdge(img *image.RGBA, b ui.Rect, scale, insetDIP float32, threshold int) (int, int) {
+	rect := img.Bounds()
+	// Sample background from a safe top-interior pixel (just below top border).
+	bgX := clampInt(int(math.Round(float64((b.X+b.W/2)*scale))), rect.Min.X, rect.Max.X-1)
+	bgY := clampInt(int(math.Round(float64((b.Y+2.5)*scale))), rect.Min.Y, rect.Max.Y-1)
+	bg := img.RGBAAt(bgX, bgY)
+
+	// Probe a 1px vertical line just inside the right border along the vertical
+	// center band [0.42h..0.58h], which stays strictly inside full-pill corners.
+	probeX := clampInt(int(math.Round(float64((b.X+b.W-insetDIP-1.5)*scale))), rect.Min.X, rect.Max.X-1)
+	yStart := clampInt(int(math.Round(float64((b.Y+b.H*0.42)*scale))), rect.Min.Y, rect.Max.Y-1)
+	yEnd := clampInt(int(math.Round(float64((b.Y+b.H*0.58)*scale))), rect.Min.Y, rect.Max.Y-1)
+
+	bleedCount := 0
+	maxDiff := 0
+	for y := yStart; y <= yEnd; y++ {
+		px := img.RGBAAt(probeX, y)
+		d := maxRGBDiff(bg, px)
+		if d > maxDiff {
+			maxDiff = d
+		}
+		if d > threshold {
+			bleedCount++
+		}
+	}
+	return bleedCount, maxDiff
+}
+
+// FastWindowInput holds the before/after frames and semantic snapshots for a
+// fast-window (<120ms) stability evaluation.
+type FastWindowInput struct {
+	Contract     InteractionSpec
+	Context      EvalContext
+	BeforeImg    *image.RGBA
+	AfterImg     *image.RGBA
+	BeforeNodes  []ui.AccessInfo
+	AfterNodes   []ui.AccessInfo
+	AfterTexts   []string
+	AllowedRects []ui.Rect
+	TargetRole   ui.Role
+	TargetName   string
+}
+
+// EvaluateFastWindowStability checks fast-path (<120ms) anti-flicker,
+// zero-bounds-shift, disabled-unchanged, and forbidden-text invariants, and
+// attributes any unexpected pixel diff back to the offending semantic control.
+func EvaluateFastWindowStability(in FastWindowInput) []Violation {
+	var vs []Violation
+	vs = append(vs, checkForbiddenTexts(in)...)
+	vs = append(vs, checkNodeStability(in)...)
+	if in.Contract.ZeroPixelDiffOutside {
+		vs = append(vs, checkOutsidePixelFlicker(in)...)
+	}
+	return vs
+}
+
+func checkForbiddenTexts(in FastWindowInput) []Violation {
+	var vs []Violation
+	for _, forbidden := range in.Contract.ForbiddenTexts {
+		if slices.Contains(in.AfterTexts, forbidden) {
+			vs = append(vs, Violation{
+				SpecID:  in.Contract.ID,
+				Context: in.Context,
+				Summary: fmt.Sprintf("Fast-window (<%dms) flashed forbidden busy text %q", in.Contract.FastWindowMS, forbidden),
+				Hint:    "Gate transient busy labels behind l.showBusy() (>=120ms), never raw l.busy.",
+			})
+		}
+	}
+	return vs
+}
+
+func checkNodeStability(in FastWindowInput) []Violation {
+	var vs []Violation
+	afterMap := indexLeafNodes(in.AfterNodes)
+	for _, before := range visibleLeafControls(in.BeforeNodes) {
+		key := nodeKey(before)
+		after, ok := afterMap[key]
+		if !ok {
+			if in.Contract.ZeroBoundsShift {
+				vs = append(vs, Violation{
+					SpecID:  in.Contract.ID,
+					Context: in.Context,
+					Summary: fmt.Sprintf("Control %s %q unmounted during fast-window (<%dms)", RoleName(before.Role), before.Name, in.Contract.FastWindowMS),
+					Hint:    "Never skip rendering controls under if !busy; keep them mounted so layout does not jump.",
+				})
+			}
+			continue
+		}
+		if in.Contract.ZeroBoundsShift && before.Bounds != after.Bounds {
+			vs = append(vs, Violation{
+				SpecID:  in.Contract.ID,
+				Context: in.Context,
+				Summary: fmt.Sprintf("Control %s %q shifted bounds during fast-window (<%dms)", RoleName(before.Role), before.Name, in.Contract.FastWindowMS),
+				Details: []string{
+					fmt.Sprintf("before={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", before.Bounds.X, before.Bounds.Y, before.Bounds.W, before.Bounds.H),
+					fmt.Sprintf("after ={x:%.1f, y:%.1f, w:%.1f, h:%.1f}", after.Bounds.X, after.Bounds.Y, after.Bounds.W, after.Bounds.H),
+				},
+				Hint: "Keep placeholder geometry fixed during busy/loading states.",
+			})
+		}
+		isTarget := before.Role == in.TargetRole && before.Name == in.TargetName
+		if in.Contract.DisabledUnchanged && !isTarget && before.Disabled != after.Disabled {
+			vs = append(vs, Violation{
+				SpecID:  in.Contract.ID,
+				Context: in.Context,
+				Summary: fmt.Sprintf("Unrelated control %s %q flipped Disabled (%v -> %v) during fast-window (<%dms)",
+					RoleName(before.Role), before.Name, before.Disabled, after.Disabled, in.Contract.FastWindowMS),
+				Hint: "Do not bind Disabled/Opacity directly to raw l.busy; use l.showBusy() (>=120ms).",
+			})
+		}
+	}
+	return vs
+}
+
+func checkOutsidePixelFlicker(in FastWindowInput) []Violation {
+	if in.BeforeImg == nil || in.AfterImg == nil {
+		return nil
+	}
+	scale := in.Context.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	changed, diffBox := diffPixelsOutside(in.BeforeImg, in.AfterImg, in.AllowedRects, scale)
+	if changed == 0 {
+		return nil
+	}
+	details := []string{
+		fmt.Sprintf("diff_bbox={x:%.1f, y:%.1f, w:%.1f, h:%.1f} (%d changed pixels)", diffBox.X, diffBox.Y, diffBox.W, diffBox.H, changed),
+	}
+	if blamed, ok := attributeDiffToControl(diffBox, in.BeforeNodes, in.AfterNodes); ok {
+		details = append(details, blamed)
+	}
+	return []Violation{{
+		SpecID:  in.Contract.ID,
+		Context: in.Context,
+		Summary: fmt.Sprintf("Unexpected pixel flicker outside allowed regions during fast-window (<%dms): %d pixels changed", in.Contract.FastWindowMS, changed),
+		Details: details,
+		Hint:    "Isolate local mutations so unrelated controls do not repaint or flash disabled during <120ms RPCs.",
+	}}
+}
+
+func diffPixelsOutside(before, after *image.RGBA, allowed []ui.Rect, scale float32) (int, ui.Rect) {
+	b := before.Bounds().Intersect(after.Bounds())
+	changed := 0
+	minX, minY := b.Max.X, b.Max.Y
+	maxX, maxY := b.Min.X, b.Min.Y
+
+	for y := b.Min.Y; y < b.Max.Y; y++ {
+		for x := b.Min.X; x < b.Max.X; x++ {
+			if pointInAllowed(float32(x)/scale, float32(y)/scale, allowed) {
+				continue
+			}
+			if before.RGBAAt(x, y) != after.RGBAAt(x, y) {
+				changed++
+				minX = min(minX, x)
+				minY = min(minY, y)
+				maxX = max(maxX, x)
+				maxY = max(maxY, y)
+			}
+		}
+	}
+	if changed == 0 {
+		return 0, ui.Rect{}
+	}
+	return changed, ui.Rect{
+		X: float32(minX) / scale,
+		Y: float32(minY) / scale,
+		W: float32(maxX-minX+1) / scale,
+		H: float32(maxY-minY+1) / scale,
+	}
+}
+
+func attributeDiffToControl(diffBox ui.Rect, beforeNodes, afterNodes []ui.AccessInfo) (string, bool) {
+	afterMap := indexLeafNodes(afterNodes)
+	var best ui.AccessInfo
+	bestArea := float32(0)
+	for _, n := range visibleLeafControls(beforeNodes) {
+		ox, oy := rectIntersection(diffBox, n.Bounds)
+		if ox > 0 && oy > 0 && ox*oy > bestArea {
+			bestArea = ox * oy
+			best = n
+		}
+	}
+	if bestArea == 0 {
+		return "", false
+	}
+	after, hasAfter := afterMap[nodeKey(best)]
+	if hasAfter && best.Disabled != after.Disabled {
+		return fmt.Sprintf("blamed_control: role=%s name=%q (Disabled: %v -> %v)", RoleName(best.Role), best.Name, best.Disabled, after.Disabled), true
+	}
+	return fmt.Sprintf("blamed_control: role=%s name=%q bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f}",
+		RoleName(best.Role), best.Name, best.Bounds.X, best.Bounds.Y, best.Bounds.W, best.Bounds.H), true
+}
+
+func pointInAllowed(x, y float32, allowed []ui.Rect) bool {
+	for _, r := range allowed {
+		if r.Contains(x, y) {
+			return true
+		}
+	}
+	return false
+}
+
+func indexLeafNodes(nodes []ui.AccessInfo) map[string]ui.AccessInfo {
+	m := make(map[string]ui.AccessInfo, len(nodes))
+	for _, n := range visibleLeafControls(nodes) {
+		key := nodeKey(n)
+		if _, exists := m[key]; !exists {
+			m[key] = n
+		}
+	}
+	return m
+}
+
+func nodeKey(n ui.AccessInfo) string {
+	return fmt.Sprintf("%d:%s", n.Role, n.Name)
+}
+
+func maxRGBDiff(a, b color.RGBA) int {
+	dr := absInt(int(a.R) - int(b.R))
+	dg := absInt(int(a.G) - int(b.G))
+	db := absInt(int(a.B) - int(b.B))
+	return max(dr, max(dg, db))
+}
+
+func absInt(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func clampInt(v, lo, hi int) int {
+	return min(max(v, lo), hi)
+}

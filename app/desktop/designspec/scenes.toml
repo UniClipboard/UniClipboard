@@ -1,0 +1,38 @@
+# Phase 1 Scene Registry & semantic anchor contracts.
+# Anchor name_keys are source Chinese keys translated via d.tr(name_key) per locale.
+
+version = 1
+
+[[scenes]]
+id = "history"
+min_interactive_controls = 3
+
+[[scenes.anchors]]
+id = "search_field"
+role = "search"
+name_key = ""
+
+[[scenes.anchors]]
+id = "more_actions"
+role = "menu_button"
+name_key = "更多动作"
+
+[[scenes.anchors]]
+id = "add_tag"
+role = "button"
+name_key = "添加标签"
+
+[[scenes]]
+id = "settings"
+vertical_scroll = true
+min_interactive_controls = 3
+
+[[scenes.anchors]]
+id = "language_selector"
+role = "popup_button"
+name_key = "界面语言"
+
+[[scenes]]
+id = "devices"
+vertical_scroll = true
+min_interactive_controls = 2

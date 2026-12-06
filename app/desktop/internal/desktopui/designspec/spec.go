@@ -1,0 +1,290 @@
+// Package designspec compiles declarative desktop design specifications (TOML)
+// into deterministic geometry, pixel-probe, and interaction-stability assertions
+// executed against mygo/ui.Tester.
+package designspec
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+
+	"github.com/BurntSushi/toml"
+	"github.com/egoist/mygo/ui"
+)
+
+// Hard meta-invariants that the declarative spec cannot relax without tripping
+// SPEC_TAMPERED. This prevents automated agents from loosening tolerances to
+// make failing UI tests pass.
+const (
+	MaxLegalViewportToleranceDIP = 1.0
+	MaxLegalOverlapToleranceDIP  = 1.0
+	MinLegalGapDIP               = 0.0
+	MinLegalHitTargetDIP         = 16.0
+	MinLegalFastWindowMS         = 100
+	MaxLegalNarrowViewportWidth  = 800
+)
+
+// Viewport defines a target window size in DIPs.
+type Viewport struct {
+	Name   string `toml:"name"`
+	Width  int    `toml:"width"`
+	Height int    `toml:"height"`
+}
+
+// MatrixSpec defines the evaluation dimensions expanded by the compiler.
+type MatrixSpec struct {
+	Themes    []string   `toml:"themes"`
+	Scales    []float32  `toml:"scales"`
+	Locales   []string   `toml:"locales"`
+	Viewports []Viewport `toml:"viewports"`
+}
+
+// GeometrySpec defines global geometric invariants.
+type GeometrySpec struct {
+	ViewportToleranceDIP  float32 `toml:"viewport_tolerance_dip"`
+	ContainerToleranceDIP float32 `toml:"container_tolerance_dip"`
+	MinGapDIP             float32 `toml:"min_gap_dip"`
+	OverlapToleranceDIP   float32 `toml:"overlap_tolerance_dip"`
+	MinHitWidthDIP        float32 `toml:"min_hit_width_dip"`
+	MinHitHeightDIP       float32 `toml:"min_hit_height_dip"`
+}
+
+// PixelSpec defines global pixel-probe invariants.
+type PixelSpec struct {
+	TextBleedEnabled      bool     `toml:"text_bleed_enabled"`
+	TextBleedInsetDIP     float32  `toml:"text_bleed_inset_dip"`
+	TextBleedRGBThreshold int      `toml:"text_bleed_rgb_threshold"`
+	TextBleedRoles        []string `toml:"text_bleed_roles"`
+}
+
+// LawsFile is the top-level schema for laws.toml.
+type LawsFile struct {
+	Version  int          `toml:"version"`
+	Matrix   MatrixSpec   `toml:"matrix"`
+	Geometry GeometrySpec `toml:"geometry"`
+	Pixel    PixelSpec    `toml:"pixel"`
+}
+
+// InteractionSpec defines a fast-window / slow-window stability contract.
+type InteractionSpec struct {
+	ID                   string   `toml:"id"`
+	Scene                string   `toml:"scene"`
+	Action               string   `toml:"action"`
+	FastWindowMS         int      `toml:"fast_window_ms"`
+	ForbiddenTexts       []string `toml:"forbidden_texts"`
+	ZeroBoundsShift      bool     `toml:"zero_bounds_shift"`
+	DisabledUnchanged    bool     `toml:"disabled_unchanged"`
+	ZeroPixelDiffOutside bool     `toml:"zero_pixel_diff_outside"`
+	AllowRegions         []string `toml:"allow_regions"`
+}
+
+// InteractionsFile is the top-level schema for interactions.toml.
+type InteractionsFile struct {
+	Version      int               `toml:"version"`
+	Interactions []InteractionSpec `toml:"interactions"`
+}
+
+// AnchorSpec identifies a required semantic control within a scene.
+type AnchorSpec struct {
+	ID      string `toml:"id"`
+	Role    string `toml:"role"`
+	NameKey string `toml:"name_key"`
+}
+
+// ConstraintSpec defines a relative topological constraint between scene anchors.
+type ConstraintSpec struct {
+	ID           string   `toml:"id"`
+	Rule         string   `toml:"rule"` // "align_center_y" | "horizontal_order"
+	Targets      []string `toml:"targets"`
+	Left         string   `toml:"left"`
+	Right        string   `toml:"right"`
+	MinGapDIP    float32  `toml:"min_gap_dip"`
+	ToleranceDIP float32  `toml:"tolerance_dip"`
+}
+
+// SceneSpec defines a registered scene and its structural contract.
+type SceneSpec struct {
+	ID                     string           `toml:"id"`
+	VerticalScroll         bool             `toml:"vertical_scroll"`
+	MinInteractiveControls int              `toml:"min_interactive_controls"`
+	Anchors                []AnchorSpec     `toml:"anchors"`
+	Constraints            []ConstraintSpec `toml:"constraints"`
+}
+
+// ScenesFile is the top-level schema for scenes.toml.
+type ScenesFile struct {
+	Version int         `toml:"version"`
+	Scenes  []SceneSpec `toml:"scenes"`
+}
+
+// CompiledSpec is the validated, executable representation of the design spec.
+type CompiledSpec struct {
+	Laws           LawsFile
+	Interactions   []InteractionSpec
+	Scenes         []SceneSpec
+	TextBleedRoles map[ui.Role]bool
+}
+
+// LoadDir loads, parses, compiles, and validates all declarative specs in dir.
+func LoadDir(dir string) (*CompiledSpec, error) {
+	var laws LawsFile
+	if err := decodeStrictTOML(filepath.Join(dir, "laws.toml"), &laws); err != nil {
+		return nil, fmt.Errorf("load laws.toml: %w", err)
+	}
+	var interactions InteractionsFile
+	if err := decodeStrictTOML(filepath.Join(dir, "interactions.toml"), &interactions); err != nil {
+		return nil, fmt.Errorf("load interactions.toml: %w", err)
+	}
+	var scenes ScenesFile
+	if err := decodeStrictTOML(filepath.Join(dir, "scenes.toml"), &scenes); err != nil {
+		return nil, fmt.Errorf("load scenes.toml: %w", err)
+	}
+	return Compile(laws, interactions, scenes)
+}
+
+// Compile validates raw spec structs against legal meta-invariants and returns
+// a CompiledSpec ready for evaluation.
+func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*CompiledSpec, error) {
+	if err := validateLaws(laws); err != nil {
+		return nil, err
+	}
+	bleedRoles := make(map[ui.Role]bool, len(laws.Pixel.TextBleedRoles))
+	for _, raw := range laws.Pixel.TextBleedRoles {
+		r, ok := ParseRole(raw)
+		if !ok {
+			return nil, fmt.Errorf("laws.toml: unknown text_bleed_roles entry %q", raw)
+		}
+		bleedRoles[r] = true
+	}
+	if err := validateInteractions(interactions); err != nil {
+		return nil, err
+	}
+	if err := validateScenes(scenes); err != nil {
+		return nil, err
+	}
+	return &CompiledSpec{
+		Laws:           laws,
+		Interactions:   interactions.Interactions,
+		Scenes:         scenes.Scenes,
+		TextBleedRoles: bleedRoles,
+	}, nil
+}
+
+// SceneByID returns the registered scene spec by ID.
+func (c *CompiledSpec) SceneByID(id string) (SceneSpec, bool) {
+	for _, s := range c.Scenes {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return SceneSpec{}, false
+}
+
+func decodeStrictTOML(path string, target any) error {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	md, err := toml.Decode(string(raw), target)
+	if err != nil {
+		return err
+	}
+	if undecoded := md.Undecoded(); len(undecoded) > 0 {
+		return fmt.Errorf("unknown keys in %s: %v", filepath.Base(path), undecoded)
+	}
+	return nil
+}
+
+func validateLaws(laws LawsFile) error {
+	if laws.Version != 1 {
+		return fmt.Errorf("SPEC_TAMPERED: unsupported laws.toml version %d", laws.Version)
+	}
+	if err := validateMatrix(laws.Matrix); err != nil {
+		return err
+	}
+	g := laws.Geometry
+	if g.ViewportToleranceDIP < 0 || g.ViewportToleranceDIP > MaxLegalViewportToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: viewport_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ViewportToleranceDIP, MaxLegalViewportToleranceDIP)
+	}
+	if g.ContainerToleranceDIP < 0 || g.ContainerToleranceDIP > MaxLegalViewportToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: container_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ContainerToleranceDIP, MaxLegalViewportToleranceDIP)
+	}
+	if g.OverlapToleranceDIP < 0 || g.OverlapToleranceDIP > MaxLegalOverlapToleranceDIP {
+		return fmt.Errorf("SPEC_TAMPERED: overlap_tolerance_dip=%.2f outside legal range [0, %.2f]", g.OverlapToleranceDIP, MaxLegalOverlapToleranceDIP)
+	}
+	if g.MinGapDIP < MinLegalGapDIP {
+		return fmt.Errorf("SPEC_TAMPERED: min_gap_dip=%.2f below legal minimum %.2f", g.MinGapDIP, MinLegalGapDIP)
+	}
+	if g.MinHitWidthDIP < MinLegalHitTargetDIP || g.MinHitHeightDIP < MinLegalHitTargetDIP {
+		return fmt.Errorf("SPEC_TAMPERED: min_hit target (%.1fx%.1f) below legal minimum %.1f", g.MinHitWidthDIP, g.MinHitHeightDIP, MinLegalHitTargetDIP)
+	}
+	return nil
+}
+
+func validateMatrix(m MatrixSpec) error {
+	if !slices.Contains(m.Themes, "light") || !slices.Contains(m.Themes, "dark") {
+		return errors.New("SPEC_TAMPERED: matrix.themes must include both light and dark")
+	}
+	if len(m.Scales) == 0 {
+		return errors.New("SPEC_TAMPERED: matrix.scales must not be empty")
+	}
+	if !slices.Contains(m.Locales, "ru") && !slices.Contains(m.Locales, "pt-BR") {
+		return errors.New("SPEC_TAMPERED: matrix.locales must include at least one expanded locale (ru or pt-BR)")
+	}
+	hasNarrow := false
+	for _, vp := range m.Viewports {
+		if vp.Width <= 0 || vp.Height <= 0 {
+			return fmt.Errorf("SPEC_TAMPERED: invalid viewport %q (%dx%d)", vp.Name, vp.Width, vp.Height)
+		}
+		if vp.Width <= MaxLegalNarrowViewportWidth {
+			hasNarrow = true
+		}
+	}
+	if !hasNarrow {
+		return fmt.Errorf("SPEC_TAMPERED: matrix.viewports must include a narrow viewport (width <= %d)", MaxLegalNarrowViewportWidth)
+	}
+	return nil
+}
+
+func validateInteractions(f InteractionsFile) error {
+	if f.Version != 1 {
+		return fmt.Errorf("SPEC_TAMPERED: unsupported interactions.toml version %d", f.Version)
+	}
+	if len(f.Interactions) == 0 {
+		return errors.New("SPEC_TAMPERED: interactions.toml must define at least one stability contract")
+	}
+	for _, it := range f.Interactions {
+		if it.ID == "" || it.Scene == "" || it.Action == "" {
+			return fmt.Errorf("SPEC_TAMPERED: interaction missing id/scene/action: %+v", it)
+		}
+		if it.FastWindowMS < MinLegalFastWindowMS {
+			return fmt.Errorf("SPEC_TAMPERED: interaction %s fast_window_ms=%d below legal minimum %d", it.ID, it.FastWindowMS, MinLegalFastWindowMS)
+		}
+		if !it.ZeroBoundsShift || !it.ZeroPixelDiffOutside {
+			return fmt.Errorf("SPEC_TAMPERED: interaction %s must enforce zero_bounds_shift and zero_pixel_diff_outside", it.ID)
+		}
+	}
+	return nil
+}
+
+func validateScenes(f ScenesFile) error {
+	if f.Version != 1 {
+		return fmt.Errorf("SPEC_TAMPERED: unsupported scenes.toml version %d", f.Version)
+	}
+	if len(f.Scenes) == 0 {
+		return errors.New("SPEC_TAMPERED: scenes.toml must register at least one scene")
+	}
+	for _, sc := range f.Scenes {
+		if sc.ID == "" {
+			return errors.New("SPEC_TAMPERED: scene missing id")
+		}
+		for _, a := range sc.Anchors {
+			if _, ok := ParseRole(a.Role); !ok {
+				return fmt.Errorf("scenes.toml: scene %q anchor %q has unknown role %q", sc.ID, a.ID, a.Role)
+			}
+		}
+	}
+	return nil
+}

@@ -1,0 +1,15 @@
+# Declarative interaction stability contracts (anti-flicker / anti-layout-shift).
+# Mirrors the Desktop UI stability rules in app/desktop/AGENTS.md.
+
+version = 1
+
+[[interactions]]
+id = "SPEC-STAB-HISTORY-COPY"
+scene = "history"
+action = "history_copy"
+fast_window_ms = 120
+forbidden_texts = ["正在处理…"]
+zero_bounds_shift = true
+disabled_unchanged = true
+zero_pixel_diff_outside = true
+allow_regions = ["target"]

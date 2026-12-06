@@ -1,0 +1,212 @@
+package designspec
+
+import (
+	"image"
+	"image/color"
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+)
+
+func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
+	laws := LawsFile{
+		Version: 1,
+		Matrix: MatrixSpec{
+			Themes:  []string{"light", "dark"},
+			Scales:  []float32{1},
+			Locales: []string{"zh-CN", "ru"},
+			Viewports: []Viewport{
+				{Name: "default", Width: 1120, Height: 688},
+				{Name: "narrow", Width: 760, Height: 600},
+			},
+		},
+		Geometry: GeometrySpec{
+			ViewportToleranceDIP:  0.5,
+			ContainerToleranceDIP: 0.5,
+			MinGapDIP:             0,
+			OverlapToleranceDIP:   0.5,
+			MinHitWidthDIP:        20,
+			MinHitHeightDIP:       20,
+		},
+		Pixel: PixelSpec{
+			TextBleedEnabled:      true,
+			TextBleedInsetDIP:     1,
+			TextBleedRGBThreshold: 36,
+			TextBleedRoles:        []string{"button"},
+		},
+	}
+	interactions := InteractionsFile{
+		Version: 1,
+		Interactions: []InteractionSpec{{
+			ID:                   "SPEC-STAB-DEMO",
+			Scene:                "history",
+			Action:               "copy",
+			FastWindowMS:         120,
+			ForbiddenTexts:       []string{"正在处理…"},
+			ZeroBoundsShift:      true,
+			DisabledUnchanged:    true,
+			ZeroPixelDiffOutside: true,
+		}},
+	}
+	scenes := ScenesFile{
+		Version: 1,
+		Scenes: []SceneSpec{{
+			ID:                     "history",
+			MinInteractiveControls: 1,
+		}},
+	}
+	return laws, interactions, scenes
+}
+
+// TestAntiTamperRejectsLoosenedBounds verifies fault-injection gate M4:
+// weakening tolerances, removing expanded locales/narrow viewports, or lowering
+// fast_window_ms must fail with SPEC_TAMPERED.
+func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
+	cases := []struct {
+		name   string
+		mutate func(*LawsFile, *InteractionsFile, *ScenesFile)
+	}{
+		{
+			name:   "viewport_tolerance_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.ViewportToleranceDIP = 10 },
+		},
+		{
+			name:   "overlap_tolerance_too_high",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.OverlapToleranceDIP = 5 },
+		},
+		{
+			name:   "negative_min_gap",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Geometry.MinGapDIP = -4 },
+		},
+		{
+			name:   "missing_expanded_locale",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Matrix.Locales = []string{"zh-CN", "en"} },
+		},
+		{
+			name: "missing_narrow_viewport",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.Matrix.Viewports = []Viewport{{Name: "wide", Width: 1440, Height: 900}}
+			},
+		},
+		{
+			name:   "fast_window_too_short",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) { it.Interactions[0].FastWindowMS = 20 },
+		},
+		{
+			name: "disable_zero_pixel_diff",
+			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
+				it.Interactions[0].ZeroPixelDiffOutside = false
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			laws, interactions, scenes := validBaseSpec()
+			tc.mutate(&laws, &interactions, &scenes)
+			_, err := Compile(laws, interactions, scenes)
+			if err == nil {
+				t.Fatalf("expected SPEC_TAMPERED error for %s, got nil", tc.name)
+			}
+			if !strings.Contains(err.Error(), "SPEC_TAMPERED") {
+				t.Fatalf("expected SPEC_TAMPERED marker, got: %v", err)
+			}
+		})
+	}
+}
+
+// TestGeometryOverlapAndOverlayScoping verifies M2 overlap detection while
+// confirming that overlay dialogs do not false-positive against background controls.
+func TestGeometryOverlapAndOverlayScoping(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "ru", Viewport: Viewport{Name: "narrow", Width: 760, Height: 600}, Scale: 1}
+
+	overlapping := []ui.AccessInfo{
+		{Role: ui.RolePopUpButton, Name: "Политика синхронизации", Bounds: ui.Rect{X: 400, Y: 100, W: 200, H: 32}},
+		{Role: ui.RoleButton, Name: "Удалить", Bounds: ui.Rect{X: 580, Y: 100, W: 100, H: 32}},
+	}
+	vs := EvaluateGeometry(compiled, ctx, overlapping, nil)
+	if len(vs) != 1 || vs[0].SpecID != "SPEC-GEO-OVERLAP" {
+		t.Fatalf("expected 1 SPEC-GEO-OVERLAP violation, got %+v", vs)
+	}
+
+	// Same overlap when second button is inside a modal Dialog must NOT false-positive.
+	withOverlay := []ui.AccessInfo{
+		{Role: ui.RolePopUpButton, Name: "Background", Bounds: ui.Rect{X: 400, Y: 100, W: 200, H: 32}},
+		{Role: ui.RoleDialog, Name: "Modal", Bounds: ui.Rect{X: 300, Y: 50, W: 400, H: 300}},
+		{Role: ui.RoleButton, Name: "Confirm", Bounds: ui.Rect{X: 580, Y: 100, W: 100, H: 32}},
+	}
+	if got := EvaluateGeometry(compiled, ctx, withOverlay, nil); len(got) != 0 {
+		t.Fatalf("expected 0 violations with modal overlay scoping, got:\n%s", FormatViolations(got))
+	}
+}
+
+// TestFastWindowFlickerAttribution verifies M1: pixel flicker outside allowed
+// regions is caught and attributed back to the offending semantic control.
+func TestFastWindowFlickerAttribution(t *testing.T) {
+	before := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	after := image.NewRGBA(image.Rect(0, 0, 200, 100))
+	fillRect(before, image.Rect(0, 0, 200, 100), color.RGBA{255, 255, 255, 255})
+	fillRect(after, image.Rect(0, 0, 200, 100), color.RGBA{255, 255, 255, 255})
+	// Simulate an unrelated button flashing gray in after-frame.
+	fillRect(after, image.Rect(120, 20, 180, 50), color.RGBA{180, 180, 180, 255})
+
+	_, interactions, _ := validBaseSpec()
+	in := FastWindowInput{
+		Contract:  interactions.Interactions[0],
+		Context:   EvalContext{Scene: "history", Theme: "light", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 200, Height: 100}, Scale: 1},
+		BeforeImg: before,
+		AfterImg:  after,
+		BeforeNodes: []ui.AccessInfo{
+			{Role: ui.RoleButton, Name: "复制", Bounds: ui.Rect{X: 10, Y: 20, W: 60, H: 30}},
+			{Role: ui.RoleMenuButton, Name: "更多动作", Bounds: ui.Rect{X: 120, Y: 20, W: 60, H: 30}, Disabled: false},
+		},
+		AfterNodes: []ui.AccessInfo{
+			{Role: ui.RoleButton, Name: "复制", Bounds: ui.Rect{X: 10, Y: 20, W: 60, H: 30}},
+			{Role: ui.RoleMenuButton, Name: "更多动作", Bounds: ui.Rect{X: 120, Y: 20, W: 60, H: 30}, Disabled: true},
+		},
+		AllowedRects: []ui.Rect{{X: 10, Y: 20, W: 60, H: 30}},
+		TargetRole:   ui.RoleButton,
+		TargetName:   "复制",
+	}
+
+	vs := EvaluateFastWindowStability(in)
+	formatted := FormatViolations(vs)
+	if !strings.Contains(formatted, "更多动作") || !strings.Contains(formatted, "Disabled") {
+		t.Fatalf("expected flicker attribution naming 更多动作 and Disabled flip, got:\n%s", formatted)
+	}
+}
+
+// TestToolbarContainerContainment verifies that a control spilling outside its
+// toolbar background (e.g., when a weak model hardcodes container Width without
+// shrinking children) is caught by SPEC-GEO-CONTAINER-CONTAINMENT.
+func TestToolbarContainerContainment(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := EvalContext{Scene: "history", Theme: "light", Locale: "ru", Viewport: Viewport{Name: "default", Width: 1120, Height: 688}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleToolbar, Name: "ActionDock", Bounds: ui.Rect{X: 560, Y: 629, W: 320, H: 42}},
+		{Role: ui.RoleButton, Name: "Копировать", Bounds: ui.Rect{X: 565, Y: 634, W: 145, H: 32}},
+		{Role: ui.RoleMenuButton, Name: "Другие действия", Bounds: ui.Rect{X: 900, Y: 634, W: 32, H: 32}},
+	}
+	vs := EvaluateGeometry(compiled, ctx, nodes, nil)
+	if len(vs) != 1 || vs[0].SpecID != "SPEC-GEO-CONTAINER-CONTAINMENT" {
+		t.Fatalf("expected 1 SPEC-GEO-CONTAINER-CONTAINMENT violation, got:\n%s", FormatViolations(vs))
+	}
+}
+
+func fillRect(img *image.RGBA, r image.Rectangle, c color.RGBA) {
+	for y := r.Min.Y; y < r.Max.Y; y++ {
+		for x := r.Min.X; x < r.Max.X; x++ {
+			img.SetRGBA(x, y, c)
+		}
+	}
+}

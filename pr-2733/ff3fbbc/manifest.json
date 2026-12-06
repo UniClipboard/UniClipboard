@@ -1,0 +1,162 @@
+{
+  "generatedAt": "2026-12-06T10:56:52Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "summary": "检测到 14 个桌面端文件变更，已自动编排 2 组核心交互录屏场景。",
+  "changedFiles": [
+    "app/desktop/AGENTS.md",
+    "app/desktop/designspec/interactions.toml",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/designspec/scenes.toml",
+    "app/desktop/internal/desktopkit/actionbar.go",
+    "app/desktop/internal/desktopkit/button_row.go",
+    "app/desktop/internal/desktopkit/sidebar_nav.go",
+    "app/desktop/internal/desktopui/designspec/compiler_test.go",
+    "app/desktop/internal/desktopui/designspec/diagnostic.go",
+    "app/desktop/internal/desktopui/designspec/geometry.go",
+    "app/desktop/internal/desktopui/designspec/pixel.go",
+    "app/desktop/internal/desktopui/designspec/roles.go",
+    "app/desktop/internal/desktopui/designspec/spec.go",
+    "app/desktop/internal/desktopui/designspec_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "BoardUI 通用组件与主题",
+      "reason": "检测到基础组件/色彩令牌变更，需要覆盖浅色与深色主流程"
+    }
+  ],
+  "reviewHints": [
+    "检查列表行高、文字截断与侧边栏对齐是否自然",
+    "观察鼠标移动与点击后的选中态反馈是否清晰、无多余闪烁",
+    "确认浅色/深色主题下的边框、次要文字和徽章对比度"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览、筛选与预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 4.895657581,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-initial.png",
+          "name": "initial",
+          "caption": "历史主界面（浅色）",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-light-02-filtered.png",
+          "name": "filtered",
+          "caption": "标签筛选与详情预览",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "主窗口 30 天历史数据初始视图",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "历史主界面（浅色）",
+          "target": "history-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中历史条目查看详情预览",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对右侧详情排版与元信息",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "按标签筛选历史记录",
+          "target": "工作区",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查筛选后列表密度与对齐",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "标签筛选与详情预览",
+          "target": "history-light-02-filtered.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-dark",
+      "title": "剪贴板历史与侧边栏对比度（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 3.632011527,
+      "mp4": "history-dark.mp4",
+      "gif": "history-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-dark-01-dark-initial.png",
+          "name": "dark-initial",
+          "caption": "历史主界面（深色）",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-dark-02-dark-nav.png",
+          "name": "dark-nav",
+          "caption": "深色模式导航切换后",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "深色模式初始视图",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "历史主界面（深色）",
+          "target": "history-dark-01-dark-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换导航查看深色对比度",
+          "target": "设备, 2",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查深色态边框与文字可读性",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "深色模式导航切换后",
+          "target": "history-dark-02-dark-nav.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

@@ -848,7 +848,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # Windows also offers "Win+V" for the Quick Panel.
 # macOS default: "Cmd+Ctrl+V"
 # quick_panel_double_tap = ""  # off, alt, control, or meta
-# quick_panel_position = "center"  # "center", "cursor", or "caret" (Windows)
+# quick_panel_position = "center"  # "center", "cursor", or "caret" (macOS and Windows)
 # [desktop.shortcuts]
 # "clipboard.search" = ["mod+f"]  # [] disables the binding
 # [desktop.notifications]

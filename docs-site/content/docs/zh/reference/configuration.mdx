@@ -47,6 +47,7 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `update_channel` | `"stable"` | `stable`、`alpha`；下次检查更新时生效 |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`，其它 `"Ctrl+Alt+V"` | 也可为 ``"Ctrl+`"``、`"CmdOrCtrl+Shift+Space"` 或空字符串 |
 | `quick_panel_double_tap` | `""`（关闭） | `alt`、`control`、`meta`：双击该修饰键打开快捷面板 |
+| `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在 macOS 和 Windows 上，分别在屏幕中央、鼠标指针或插入光标附近打开快捷面板 |
 | `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，例如 `"clipboard.search" = ["mod+f"]`；写 `[]` 表示禁用 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |
 | `cue.duration_ms` | `5000` | 未悬停时的停留时长（毫秒），范围 `2000`–`15000` |

@@ -4,6 +4,7 @@ package quickpanel
 
 import (
 	"os"
+	"sync/atomic"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
@@ -21,6 +22,8 @@ type macPlatform struct {
 	setFlags     func(uintptr, uint64)
 	post         func(int32, uintptr)
 	release      func(uintptr)
+
+	placementBusy atomic.Bool
 }
 
 // NewNative creates the host adapter without requesting permissions or showing UI.

@@ -141,6 +141,8 @@ jobs:
       - name: Verify dependencies
         run: go mod verify
       - name: Test with race detector
+        env:
+          UNIC_DESIGNSPEC_FULL: "1"
         run: go test -race -timeout 15m ./...
       - name: Build
         run: |

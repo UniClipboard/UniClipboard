@@ -21,6 +21,15 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 				{Name: "narrow", Width: 760, Height: 600},
 			},
 		},
+		FullMatrix: MatrixSpec{
+			Themes:  []string{"light", "dark"},
+			Scales:  []float32{1, 2},
+			Locales: []string{"zh-CN", "en", "ja", "pt-BR", "ru"},
+			Viewports: []Viewport{
+				{Name: "default", Width: 1120, Height: 688},
+				{Name: "narrow", Width: 760, Height: 600},
+			},
+		},
 		Geometry: GeometrySpec{
 			ViewportToleranceDIP:  0.5,
 			ContainerToleranceDIP: 0.5,
@@ -100,6 +109,20 @@ func TestAntiTamperRejectsLoosenedBounds(t *testing.T) {
 			name: "disable_zero_pixel_diff",
 			mutate: func(_ *LawsFile, it *InteractionsFile, _ *ScenesFile) {
 				it.Interactions[0].ZeroPixelDiffOutside = false
+			},
+		},
+		{
+			name:   "min_contrast_too_low",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.Pixel.MinContrastRatio = 1.5 },
+		},
+		{
+			name:   "full_matrix_missing_2x",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) { l.FullMatrix.Scales = []float32{1} },
+		},
+		{
+			name: "full_matrix_missing_locale",
+			mutate: func(l *LawsFile, _ *InteractionsFile, _ *ScenesFile) {
+				l.FullMatrix.Locales = []string{"zh-CN", "en", "ja", "ru"}
 			},
 		},
 	}

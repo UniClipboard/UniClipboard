@@ -19,6 +19,22 @@ name = "narrow"
 width = 760
 height = 600
 
+# Full CI / acceptance matrix (enabled via UNIC_DESIGNSPEC_FULL=1).
+[full_matrix]
+themes = ["light", "dark"]
+scales = [1, 2]
+locales = ["zh-CN", "en", "ja", "pt-BR", "ru"]
+
+[[full_matrix.viewports]]
+name = "default"
+width = 1120
+height = 688
+
+[[full_matrix.viewports]]
+name = "narrow"
+width = 760
+height = 600
+
 [geometry]
 viewport_tolerance_dip = 0.5
 container_tolerance_dip = 0.5

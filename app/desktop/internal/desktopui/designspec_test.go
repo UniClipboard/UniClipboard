@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"fmt"
 	"image"
 	"image/png"
 	"os"
@@ -30,17 +31,22 @@ func loadDesktopDesignSpec(t *testing.T) *designspec.CompiledSpec {
 func TestDesignSpecLaws(t *testing.T) {
 	spec := loadDesktopDesignSpec(t)
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
+	matrix := spec.Laws.Matrix
+	if os.Getenv("UNIC_DESIGNSPEC_FULL") == "1" && len(spec.Laws.FullMatrix.Themes) > 0 {
+		matrix = spec.Laws.FullMatrix
+	}
 
 	for _, sc := range spec.Scenes {
-		viewports := spec.Laws.Matrix.Viewports
+		viewports := matrix.Viewports
 		if sc.CustomViewport != nil {
 			viewports = []designspec.Viewport{*sc.CustomViewport}
 		}
-		for _, theme := range spec.Laws.Matrix.Themes {
-			for _, locale := range spec.Laws.Matrix.Locales {
+		for _, theme := range matrix.Themes {
+			for _, locale := range matrix.Locales {
 				for _, vp := range viewports {
-					for _, scale := range spec.Laws.Matrix.Scales {
-						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name
+					for _, scale := range matrix.Scales {
+						scaleTag := fmt.Sprintf("%.0fx", scale)
+						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name + "/" + scaleTag
 						t.Run(name, func(t *testing.T) {
 							tt, translate := renderDesignSpecScene(sc.ID, theme, locale, vp, scale)
 
@@ -58,7 +64,7 @@ func TestDesignSpecLaws(t *testing.T) {
 							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							if shotDir != "" {
 								safeID := strings.ReplaceAll(sc.ID, ":", "_")
-								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+".png", img)
+								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+"-"+scaleTag+".png", img)
 							}
 							if len(vs) > 0 {
 								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))

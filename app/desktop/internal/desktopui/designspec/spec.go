@@ -65,10 +65,11 @@ type PixelSpec struct {
 
 // LawsFile is the top-level schema for laws.toml.
 type LawsFile struct {
-	Version  int          `toml:"version"`
-	Matrix   MatrixSpec   `toml:"matrix"`
-	Geometry GeometrySpec `toml:"geometry"`
-	Pixel    PixelSpec    `toml:"pixel"`
+	Version    int          `toml:"version"`
+	Matrix     MatrixSpec   `toml:"matrix"`
+	FullMatrix MatrixSpec   `toml:"full_matrix"`
+	Geometry   GeometrySpec `toml:"geometry"`
+	Pixel      PixelSpec    `toml:"pixel"`
 }
 
 // InteractionSpec defines a fast-window / slow-window stability contract.
@@ -224,6 +225,11 @@ func validateLaws(laws LawsFile) error {
 	if err := validateMatrix(laws.Matrix); err != nil {
 		return err
 	}
+	if len(laws.FullMatrix.Themes) > 0 {
+		if err := validateFullMatrix(laws.FullMatrix); err != nil {
+			return err
+		}
+	}
 	g := laws.Geometry
 	if g.ViewportToleranceDIP < 0 || g.ViewportToleranceDIP > MaxLegalViewportToleranceDIP {
 		return fmt.Errorf("SPEC_TAMPERED: viewport_tolerance_dip=%.2f outside legal range [0, %.2f]", g.ViewportToleranceDIP, MaxLegalViewportToleranceDIP)
@@ -267,6 +273,21 @@ func validateMatrix(m MatrixSpec) error {
 	}
 	if !hasNarrow {
 		return fmt.Errorf("SPEC_TAMPERED: matrix.viewports must include a narrow viewport (width <= %d)", MaxLegalNarrowViewportWidth)
+	}
+	return nil
+}
+
+func validateFullMatrix(m MatrixSpec) error {
+	if err := validateMatrix(m); err != nil {
+		return err
+	}
+	if !slices.Contains(m.Scales, float32(2)) {
+		return errors.New("SPEC_TAMPERED: full_matrix.scales must include 2x HiDPI")
+	}
+	for _, required := range []string{"zh-CN", "en", "ja", "pt-BR", "ru"} {
+		if !slices.Contains(m.Locales, required) {
+			return fmt.Errorf("SPEC_TAMPERED: full_matrix.locales missing required locale %q", required)
+		}
 	}
 	return nil
 }

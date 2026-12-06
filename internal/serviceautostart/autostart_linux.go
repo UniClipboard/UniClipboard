@@ -95,7 +95,7 @@ func install(ctx context.Context, dir, target string) error {
 	if _, err = systemctl(ctx, "show", "--property=Version", "--value"); err != nil {
 		return fmt.Errorf("systemd user manager is unavailable; run this command in a systemd user session: %w", err)
 	}
-	if err = writeEntry(path, unitDefinition(dir, target, unitDescription)); err != nil {
+	if err := writeEntry(path, unitDefinition(dir, target, unitDescription)); err != nil {
 		return err
 	}
 	_, err = systemctl(ctx, "enable", filepath.Base(path))

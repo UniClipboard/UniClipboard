@@ -1,0 +1,2335 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Unic Setup — 辅助功能悬浮拖拽引导原型</title>
+<style>
+  /* ==========================================================================
+     BoardUI v2 Design Tokens (synced with app/desktop/boardui/COLOR-TOKENS.md)
+     ========================================================================== */
+  :root {
+    --accent-50: #EFF6FF;
+    --accent-100: #DBEAFE;
+    --accent-200: #BEDBFF;
+    --accent-400: #3392FF;
+    --accent-500: #2B7FFF;
+    --accent-600: #155DFC;
+    --accent-700: #1447E6;
+
+    --bg-workspace: #FFFFFF;
+    --bg-secondary: #F7F7F9;
+    --bg-inset: #F1F1F5;
+    --bg-card: #FFFFFF;
+    --bg-card-subtle: #F7F7F9;
+    --border-sep: #EAEAEF;
+    --border-card: #E2E2E8;
+    --border-hover: #D4D4D8;
+
+    --text-primary: #111116;
+    --text-sub: #60606C;
+    --text-muted: #7C7C88;
+
+    --accent-soft: #F0F6FF;
+    --accent-edge: #BFD8FF;
+    --accent-ink: #155DFC;
+
+    --ok-bg: #EAF9D0;
+    --ok-fg: #2F5700;
+    --ok-dot: #5EA500;
+    --ok-edge: #C5E88E;
+
+    --warn-bg: #FFFBEB;
+    --warn-pill-bg: #FEF3C7;
+    --warn-fg: #92400E;
+    --warn-dot: #D97706;
+    --warn-edge: #FDE68A;
+
+    /* macOS System Settings (Light) */
+    --mac-win-bg: #F6F6F6;
+    --mac-sidebar-bg: rgba(236, 236, 239, 0.88);
+    --mac-card-bg: #FFFFFF;
+    --mac-card-border: rgba(0, 0, 0, 0.08);
+    --mac-sep: rgba(0, 0, 0, 0.08);
+    --mac-text: #1D1D1F;
+    --mac-text-sub: #6E6E73;
+    --mac-toggle-off: #D2D2D7;
+    --mac-blue: #007AFF;
+    --mac-menubar-bg: rgba(255, 255, 255, 0.72);
+    --mac-menubar-text: #1D1D1F;
+
+    /* Floating companion guide HUD */
+    --hud-bg: rgba(255, 255, 255, 0.90);
+    --hud-border: rgba(17, 17, 22, 0.11);
+    --hud-shadow: 0 22px 50px -12px rgba(17, 24, 39, 0.24), 0 4px 14px rgba(17, 24, 39, 0.08);
+
+    /* Wallpaper */
+    --wallpaper: radial-gradient(circle at 18% 22%, #dbeafe 0%, transparent 48%),
+                 radial-gradient(circle at 82% 78%, #e0e7ff 0%, transparent 50%),
+                 radial-gradient(circle at 75% 18%, #fce7f3 0%, transparent 40%),
+                 linear-gradient(145deg, #eef2ff 0%, #f8fafc 48%, #eff6ff 100%);
+  }
+
+  [data-theme="dark"] {
+    --bg-workspace: #141418;
+    --bg-secondary: #1A1A20;
+    --bg-inset: #1E1E25;
+    --bg-card: #1F1F26;
+    --bg-card-subtle: #1A1A21;
+    --border-sep: rgba(255, 255, 255, 0.085);
+    --border-card: rgba(255, 255, 255, 0.11);
+    --border-hover: rgba(255, 255, 255, 0.20);
+
+    --text-primary: #FAFAFA;
+    --text-sub: #ACAEB8;
+    --text-muted: #868894;
+
+    --accent-soft: rgba(43, 127, 255, 0.16);
+    --accent-edge: rgba(77, 160, 255, 0.36);
+    --accent-ink: #7CB8FF;
+
+    --ok-bg: rgba(94, 165, 0, 0.22);
+    --ok-fg: #A3E635;
+    --ok-dot: #84CC16;
+    --ok-edge: rgba(132, 204, 22, 0.34);
+
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --warn-pill-bg: rgba(245, 158, 11, 0.20);
+    --warn-fg: #FBBF24;
+    --warn-dot: #F59E0B;
+    --warn-edge: rgba(245, 158, 11, 0.28);
+
+    /* macOS System Settings (Dark) */
+    --mac-win-bg: #1E1E22;
+    --mac-sidebar-bg: rgba(34, 34, 39, 0.90);
+    --mac-card-bg: #2A2A2F;
+    --mac-card-border: rgba(255, 255, 255, 0.09);
+    --mac-sep: rgba(255, 255, 255, 0.08);
+    --mac-text: #F5F5F7;
+    --mac-text-sub: #98989D;
+    --mac-toggle-off: #48484A;
+    --mac-blue: #0A84FF;
+    --mac-menubar-bg: rgba(24, 24, 28, 0.76);
+    --mac-menubar-text: #F5F5F7;
+
+    --hud-bg: rgba(28, 29, 36, 0.90);
+    --hud-border: rgba(255, 255, 255, 0.13);
+    --hud-shadow: 0 26px 60px -12px rgba(0, 0, 0, 0.65), 0 4px 16px rgba(0, 0, 0, 0.35);
+
+    --wallpaper: radial-gradient(circle at 18% 22%, rgba(43, 127, 255, 0.22) 0%, transparent 48%),
+                 radial-gradient(circle at 82% 76%, rgba(99, 102, 241, 0.20) 0%, transparent 50%),
+                 radial-gradient(circle at 75% 18%, rgba(236, 72, 153, 0.12) 0%, transparent 42%),
+                 linear-gradient(145deg, #0b0d14 0%, #10121a 52%, #0c101b 100%);
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "PingFang SC", "Helvetica Neue", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    color: var(--text-primary);
+    user-select: none;
+  }
+
+  /* ==========================================================================
+     macOS Desktop Stage
+     ========================================================================== */
+  .desktop {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background: var(--wallpaper);
+    overflow: hidden;
+    transition: background 0.3s ease;
+  }
+
+  /* macOS Menu Bar */
+  .menubar {
+    position: fixed;
+    top: 0; left: 0; right: 0;
+    height: 28px;
+    padding: 0 14px;
+    background: var(--mac-menubar-bg);
+    backdrop-filter: blur(22px);
+    -webkit-backdrop-filter: blur(22px);
+    border-bottom: 1px solid var(--mac-sep);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12.5px;
+    color: var(--mac-menubar-text);
+    z-index: 500;
+  }
+  .menubar-left, .menubar-right {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .menubar-app { font-weight: 600; }
+  .menubar-item { opacity: 0.85; font-size: 12px; }
+  .menubar-unic-tray {
+    width: 16px; height: 16px;
+    border-radius: 4px;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.9;
+  }
+
+  /* ==========================================================================
+     Prototype Control Bar (Bottom floating pill)
+     ========================================================================== */
+  .proto-bar {
+    position: fixed;
+    bottom: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 900;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 8px;
+    border-radius: 14px;
+    background: var(--hud-bg);
+    backdrop-filter: blur(20px);
+    -webkit-backdrop-filter: blur(20px);
+    border: 1px solid var(--hud-border);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
+    font-size: 12px;
+  }
+  .proto-label {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--text-muted);
+    padding: 0 6px;
+    letter-spacing: 0.02em;
+  }
+  .proto-sep {
+    width: 1px;
+    height: 16px;
+    background: var(--border-card);
+    margin: 0 2px;
+  }
+  .proto-btn {
+    appearance: none;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--text-sub);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 10px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
+  .proto-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-inset);
+  }
+  .proto-btn.active {
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    border-color: var(--accent-edge);
+    font-weight: 600;
+  }
+
+  /* ==========================================================================
+     Common macOS Window Chrome
+     ========================================================================== */
+  .traffic-lights {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .tl {
+    width: 12px; height: 12px;
+    border-radius: 50%;
+    border: 0.5px solid rgba(0,0,0,0.14);
+  }
+  .tl.red { background: #FF5F57; }
+  .tl.yellow { background: #FEBC2E; }
+  .tl.green { background: #28C840; }
+  .win-inactive .tl { background: rgba(140, 140, 150, 0.35); border-color: transparent; }
+
+  /* ==========================================================================
+     Window 1: Unic Setup Window (BoardUI v2 Split Layout)
+     ========================================================================== */
+  .setup-window {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 780px;
+    height: 492px;
+    transform: translate(-50%, -52%) scale(1);
+    border-radius: 14px;
+    background: var(--bg-workspace);
+    border: 1px solid var(--hud-border);
+    box-shadow: 0 28px 70px -14px rgba(15, 23, 42, 0.26), 0 4px 16px rgba(15, 23, 42, 0.08);
+    display: flex;
+    overflow: hidden;
+    z-index: 120;
+    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.32s ease, filter 0.32s ease;
+  }
+  .setup-window.tucked {
+    transform: translate(-50%, -50%) scale(0.92);
+    opacity: 0.38;
+    filter: blur(1px);
+    pointer-events: none;
+    z-index: 80;
+  }
+  .setup-window.hidden {
+    opacity: 0;
+    pointer-events: none;
+    transform: translate(-50%, -48%) scale(0.95);
+  }
+
+  /* Left visual stage (matching welcome_stage.go) */
+  .setup-left {
+    width: 332px;
+    flex-shrink: 0;
+    position: relative;
+    padding: 16px 24px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(43, 127, 255, 0.11), transparent 62%),
+      radial-gradient(rgba(140, 146, 165, 0.25) 1px, transparent 1px),
+      linear-gradient(155deg, #F6F7FA 0%, #EFF1F6 100%);
+    background-size: 100% 100%, 20px 20px, 100% 100%;
+    border-right: 1px solid var(--border-sep);
+  }
+  [data-theme="dark"] .setup-left {
+    background:
+      radial-gradient(circle at 50% 42%, rgba(43, 127, 255, 0.16), transparent 62%),
+      radial-gradient(rgba(255, 255, 255, 0.09) 1px, transparent 1px),
+      linear-gradient(155deg, #17181E 0%, #101116 100%);
+    background-size: 100% 100%, 20px 20px, 100% 100%;
+  }
+
+  /* Mini interactive preview inside setup left panel */
+  .stage-preview {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .preview-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    border-radius: 12px;
+    padding: 12px 14px;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.07);
+  }
+  [data-theme="dark"] .preview-card {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.42);
+  }
+  .preview-card.accent-ring {
+    border-color: var(--accent-edge);
+  }
+  .preview-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .preview-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kbd {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-card);
+    color: var(--text-sub);
+  }
+  .flow-demo-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-sep);
+  }
+  .flow-demo-row + .flow-demo-row { margin-top: 6px; }
+  .flow-icon {
+    width: 26px; height: 26px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .flow-icon.ok {
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+  }
+  .flow-text-main {
+    font-size: 11.8px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .flow-text-sub {
+    font-size: 10.5px;
+    color: var(--text-muted);
+    margin-top: 1px;
+  }
+
+  /* Mini drag illustration in left panel */
+  .mini-drag-diagram {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+  }
+  .mini-settings-box {
+    flex: 1;
+    height: 54px;
+    border-radius: 7px;
+    background: var(--bg-inset);
+    border: 1.5px dashed var(--accent-edge);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 10.5px;
+    color: var(--accent-ink);
+    font-weight: 600;
+  }
+  .mini-arrow {
+    color: var(--accent-500);
+    animation: nudgeLeft 1.6s ease-in-out infinite;
+  }
+  @keyframes nudgeLeft {
+    0%, 100% { transform: translateX(3px); opacity: 0.65; }
+    50% { transform: translateX(-3px); opacity: 1; }
+  }
+  .mini-unic-chip {
+    width: 44px; height: 44px;
+    border-radius: 10px;
+    background: #111215;
+    padding: 2px;
+    box-shadow: 0 4px 12px rgba(0,0,0,0.18);
+    flex-shrink: 0;
+  }
+
+  .stage-caption {
+    font-size: 11.5px;
+    color: var(--text-sub);
+    text-align: center;
+    line-height: 1.45;
+  }
+
+  /* Right action panel */
+  .setup-right {
+    flex: 1;
+    padding: 28px 36px 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+  .step-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-bottom: 18px;
+  }
+  .step-crumb {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .step-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--border-hover);
+  }
+  .step-crumb.done .step-dot { background: var(--ok-dot); }
+  .step-crumb.active { color: var(--text-primary); font-weight: 600; }
+  .step-crumb.active .step-dot { background: var(--accent-500); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .brand-logo-box {
+    width: 42px; height: 42px;
+    border-radius: 10px;
+    overflow: hidden;
+    background: #111215;
+    border: 1px solid rgba(255,255,255,0.14);
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.16);
+    flex-shrink: 0;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 8px;
+    border-radius: 11px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .pill-neutral { background: var(--bg-inset); color: var(--text-sub); border: 1px solid var(--border-card); }
+  .pill-info { background: var(--accent-soft); color: var(--accent-ink); border: 1px solid var(--accent-edge); }
+  .pill-ok { background: var(--ok-bg); color: var(--ok-fg); border: 1px solid var(--ok-edge); }
+  .pill-warn { background: var(--warn-pill-bg); color: var(--warn-fg); border: 1px solid var(--warn-edge); }
+  .pill-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .pill-ok .pill-dot { background: var(--ok-dot); }
+  .pill-warn .pill-dot { background: var(--warn-dot); animation: pulseDot 1.6s ease-in-out infinite; }
+  @keyframes pulseDot {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+
+  .setup-heading {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+  .setup-sub {
+    font-size: 13.5px;
+    color: var(--text-sub);
+    line-height: 1.55;
+    margin-top: 8px;
+    margin-bottom: 22px;
+  }
+
+  .benefit-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+  .benefit-item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: var(--bg-card-subtle);
+    border: 1px solid var(--border-card);
+  }
+  .benefit-icon {
+    width: 28px; height: 28px;
+    border-radius: 7px;
+    background: var(--accent-soft);
+    color: var(--accent-ink);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .benefit-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .benefit-desc {
+    font-size: 12px;
+    color: var(--text-sub);
+    margin-top: 1px;
+  }
+
+  .privacy-note {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-bottom: 18px;
+  }
+
+  /* BoardUI Buttons */
+  .btn-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .btn {
+    appearance: none;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    height: 36px;
+    padding: 0 16px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    transition: all 0.14s ease;
+    font-family: inherit;
+  }
+  .btn-primary {
+    background: linear-gradient(180deg, #2B7FFF 0%, #155DFC 100%);
+    color: #FFFFFF;
+    box-shadow: 0 1px 2px rgba(21, 93, 252, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  .btn-primary:hover {
+    background: linear-gradient(180deg, #3392FF 0%, #2B7FFF 100%);
+  }
+  .btn-primary:active {
+    background: linear-gradient(180deg, #155DFC 0%, #1447E6 100%);
+    transform: translateY(0.5px);
+  }
+  .btn-secondary {
+    background: var(--bg-card);
+    color: var(--text-primary);
+    border-color: var(--border-card);
+  }
+  .btn-secondary:hover {
+    background: var(--bg-card-subtle);
+    border-color: var(--border-hover);
+  }
+  .btn-ghost {
+    background: transparent;
+    color: var(--text-sub);
+    padding: 0 10px;
+    font-weight: 500;
+  }
+  .btn-ghost:hover {
+    color: var(--text-primary);
+    background: var(--bg-inset);
+  }
+
+  /* Granted banner inside setup */
+  .granted-card {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 14px;
+    border-radius: 11px;
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-edge);
+    margin-bottom: 16px;
+  }
+  .granted-icon {
+    width: 34px; height: 34px;
+    border-radius: 9px;
+    background: var(--ok-dot);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .granted-title {
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ok-fg);
+  }
+  .granted-desc {
+    font-size: 11.8px;
+    color: var(--ok-fg);
+    opacity: 0.88;
+    margin-top: 2px;
+  }
+
+  /* ==========================================================================
+     Window 2: Simulated macOS System Settings — Privacy & Security > Accessibility
+     ========================================================================== */
+  .mac-settings-win {
+    position: absolute;
+    width: 620px;
+    height: 468px;
+    border-radius: 12px;
+    background: var(--mac-win-bg);
+    border: 1px solid var(--hud-border);
+    box-shadow: 0 28px 72px -12px rgba(0, 0, 0, 0.30), 0 4px 16px rgba(0, 0, 0, 0.12);
+    display: flex;
+    overflow: hidden;
+    z-index: 200;
+    opacity: 0;
+    transform: scale(0.94);
+    pointer-events: none;
+    transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .mac-settings-win.visible {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+  .mac-settings-win.dragging-win {
+    transition: none;
+    box-shadow: 0 34px 80px -10px rgba(0, 0, 0, 0.36), 0 8px 24px rgba(0, 0, 0, 0.16);
+  }
+
+  /* macOS Sidebar */
+  .mac-sidebar {
+    width: 196px;
+    flex-shrink: 0;
+    background: var(--mac-sidebar-bg);
+    backdrop-filter: blur(24px);
+    -webkit-backdrop-filter: blur(24px);
+    border-right: 1px solid var(--mac-sep);
+    display: flex;
+    flex-direction: column;
+  }
+  .mac-sidebar-top {
+    height: 44px;
+    padding: 0 14px;
+    display: flex;
+    align-items: center;
+    cursor: grab;
+  }
+  .mac-sidebar-top:active { cursor: grabbing; }
+  .mac-search {
+    margin: 0 12px 10px;
+    height: 26px;
+    border-radius: 7px;
+    background: rgba(128, 128, 140, 0.14);
+    padding: 0 9px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--mac-text-sub);
+  }
+  .mac-nav {
+    padding: 4px 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+  }
+  .mac-nav-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    font-size: 12.5px;
+    color: var(--mac-text);
+  }
+  .mac-nav-item.active {
+    background: var(--mac-blue);
+    color: #fff;
+    font-weight: 500;
+  }
+  .mac-nav-icon {
+    width: 18px; height: 18px;
+    border-radius: 4.5px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    color: #fff;
+    flex-shrink: 0;
+  }
+
+  /* macOS Main Pane */
+  .mac-main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .mac-titlebar {
+    height: 44px;
+    padding: 0 18px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--mac-sep);
+    cursor: grab;
+    flex-shrink: 0;
+  }
+  .mac-titlebar:active { cursor: grabbing; }
+  .mac-titlebar-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--mac-text);
+  }
+  .mac-drag-hint {
+    font-size: 10.5px;
+    color: var(--mac-text-sub);
+    background: rgba(128, 128, 140, 0.12);
+    padding: 2px 7px;
+    border-radius: 5px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+
+  .mac-body {
+    flex: 1;
+    padding: 16px 20px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow: hidden;
+  }
+  .mac-desc {
+    font-size: 12px;
+    color: var(--mac-text-sub);
+    line-height: 1.45;
+  }
+
+  /* The Drop Target Accessibility List */
+  .mac-app-list-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    border-radius: 10px;
+    background: var(--mac-card-bg);
+    border: 1.5px solid var(--mac-card-border);
+    overflow: hidden;
+    position: relative;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
+  }
+  .mac-app-list-wrap.drop-ready {
+    border-color: var(--mac-blue);
+    box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.18);
+  }
+  .mac-app-list-wrap.drop-over {
+    border-color: var(--mac-blue);
+    box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.28), inset 0 0 0 1px rgba(0, 122, 255, 0.35);
+    background: rgba(0, 122, 255, 0.05);
+  }
+
+  .mac-app-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 2px 0;
+  }
+  .mac-app-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--mac-sep);
+    transition: background 0.2s ease;
+  }
+  .mac-app-row:last-child { border-bottom: none; }
+  .mac-app-row.just-added {
+    animation: rowHighlight 1.2s ease;
+  }
+  @keyframes rowHighlight {
+    0% { background: rgba(43, 127, 255, 0.22); }
+    100% { background: transparent; }
+  }
+  .mac-app-info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .mac-app-ico {
+    width: 26px; height: 26px;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 700;
+    color: #fff;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .mac-app-name {
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--mac-text);
+  }
+  .mac-app-badge {
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--ok-bg);
+    color: var(--ok-fg);
+    margin-left: 6px;
+  }
+
+  /* macOS native switch */
+  .mac-switch {
+    position: relative;
+    width: 34px;
+    height: 19px;
+    border-radius: 10px;
+    background: var(--mac-toggle-off);
+    cursor: pointer;
+    transition: background 0.18s ease;
+    flex-shrink: 0;
+  }
+  .mac-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px; left: 2px;
+    width: 15px; height: 15px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .mac-switch.on {
+    background: var(--mac-blue);
+  }
+  .mac-switch.on::after {
+    transform: translateX(15px);
+  }
+  .mac-switch.pulse-ring {
+    box-shadow: 0 0 0 4px rgba(0, 122, 255, 0.28);
+    animation: switchPulse 1.3s ease-in-out infinite;
+  }
+  @keyframes switchPulse {
+    0%, 100% { box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.35); }
+    50% { box-shadow: 0 0 0 6px rgba(0, 122, 255, 0.14); }
+  }
+
+  /* Drop overlay hint inside the list */
+  .drop-overlay {
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 122, 255, 0.09);
+    backdrop-filter: blur(1.5px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.16s ease;
+  }
+  .mac-app-list-wrap.drop-over .drop-overlay {
+    opacity: 1;
+  }
+  .drop-overlay-pill {
+    padding: 7px 14px;
+    border-radius: 20px;
+    background: var(--mac-blue);
+    color: #fff;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: 0 8px 20px rgba(0, 122, 255, 0.35);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  /* Bottom + / - bar of macOS list */
+  .mac-list-footer {
+    height: 30px;
+    border-top: 1px solid var(--mac-sep);
+    background: rgba(128, 128, 140, 0.04);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px;
+  }
+  .mac-pm-group {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .mac-pm-btn {
+    width: 24px; height: 22px;
+    border: none;
+    background: transparent;
+    color: var(--mac-text);
+    font-size: 15px;
+    border-radius: 5px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .mac-pm-btn:hover { background: rgba(128, 128, 140, 0.15); }
+  .mac-list-footer-hint {
+    font-size: 10.5px;
+    color: var(--mac-text-sub);
+  }
+
+  /* ==========================================================================
+     Window 3: Unic Floating Companion Guide Window (Follows System Settings!)
+     ========================================================================== */
+  .guide-hud {
+    position: absolute;
+    width: 274px;
+    border-radius: 16px;
+    background: var(--hud-bg);
+    backdrop-filter: blur(28px) saturate(160%);
+    -webkit-backdrop-filter: blur(28px) saturate(160%);
+    border: 1px solid var(--hud-border);
+    box-shadow: var(--hud-shadow);
+    z-index: 260;
+    opacity: 0;
+    transform: translateX(14px) scale(0.95);
+    pointer-events: none;
+    transition: opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .guide-hud.visible {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+    pointer-events: auto;
+  }
+
+  /* Directional pointer notch pointing toward System Settings */
+  .guide-notch {
+    position: absolute;
+    top: 142px;
+    width: 12px;
+    height: 12px;
+    background: var(--hud-bg);
+    border-left: 1px solid var(--hud-border);
+    border-bottom: 1px solid var(--hud-border);
+    transform: rotate(45deg);
+    left: -6.5px;
+    transition: left 0.2s ease, right 0.2s ease;
+  }
+  .guide-hud.dock-left .guide-notch {
+    left: auto;
+    right: -6.5px;
+    transform: rotate(-135deg);
+  }
+
+  .guide-header {
+    padding: 12px 14px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid var(--border-sep);
+  }
+  .guide-brand {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+  }
+  .guide-mini-logo {
+    width: 18px; height: 18px;
+    border-radius: 4.5px;
+    overflow: hidden;
+    background: #111215;
+  }
+  .guide-close {
+    width: 22px; height: 22px;
+    border-radius: 6px;
+    border: none;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 14px;
+  }
+  .guide-close:hover {
+    background: var(--bg-inset);
+    color: var(--text-primary);
+  }
+
+  .guide-body {
+    padding: 15px 16px 14px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+  .guide-title {
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-top: 10px;
+    line-height: 1.3;
+  }
+  .guide-desc {
+    font-size: 11.8px;
+    color: var(--text-sub);
+    line-height: 1.48;
+    margin-top: 5px;
+  }
+
+  /* Draggable App Icon Drop-Source Card */
+  .drag-well {
+    width: 100%;
+    margin-top: 14px;
+    padding: 16px 12px 14px;
+    border-radius: 13px;
+    background:
+      radial-gradient(circle at 50% 42%, rgba(43, 127, 255, 0.12), transparent 70%),
+      var(--bg-card-subtle);
+    border: 1.5px dashed var(--accent-edge);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 9px;
+    position: relative;
+    transition: border-color 0.18s ease, background 0.18s ease;
+  }
+  .drag-well.is-dragging {
+    border-color: var(--accent-500);
+    background: var(--accent-soft);
+  }
+
+  .draggable-app-tile {
+    width: 72px;
+    height: 72px;
+    border-radius: 17px;
+    background: #111215;
+    padding: 3px;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    box-shadow: 0 12px 26px rgba(0, 0, 0, 0.24), 0 0 0 4px rgba(43, 127, 255, 0.12);
+    cursor: grab;
+    position: relative;
+    transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, opacity 0.18s ease;
+    touch-action: none;
+  }
+  .draggable-app-tile:hover {
+    transform: translateY(-2px) scale(1.04);
+    box-shadow: 0 16px 32px rgba(43, 127, 255, 0.28), 0 0 0 5px rgba(43, 127, 255, 0.18);
+  }
+  .draggable-app-tile:active {
+    cursor: grabbing;
+    transform: scale(0.96);
+  }
+  .draggable-app-tile.ghosted {
+    opacity: 0.32;
+    transform: scale(0.92);
+    box-shadow: none;
+  }
+  .draggable-app-tile svg {
+    width: 100%;
+    height: 100%;
+    border-radius: 14px;
+    display: block;
+    pointer-events: none;
+  }
+
+  /* Subtle floating direction indicator */
+  .drag-direction-hint {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent-ink);
+  }
+  .guide-hud.dock-left .drag-direction-hint svg {
+    transform: rotate(180deg);
+  }
+  .drag-arrow-anim {
+    animation: dragHintSlide 1.5s ease-in-out infinite;
+  }
+  @keyframes dragHintSlide {
+    0%, 100% { transform: translateX(2px); }
+    50% { transform: translateX(-4px); }
+  }
+  .guide-hud.dock-left .drag-arrow-anim {
+    animation: dragHintSlideRight 1.5s ease-in-out infinite;
+  }
+  @keyframes dragHintSlideRight {
+    0%, 100% { transform: translateX(-2px); }
+    50% { transform: translateX(4px); }
+  }
+
+  .app-filename {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    color: var(--text-muted);
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    padding: 2px 7px;
+    border-radius: 5px;
+  }
+
+  /* Compact step checklist in guide */
+  .guide-steps {
+    width: 100%;
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    text-align: left;
+  }
+  .guide-step-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 11.5px;
+    color: var(--text-sub);
+  }
+  .guide-step-num {
+    width: 18px; height: 18px;
+    border-radius: 50%;
+    background: var(--bg-inset);
+    border: 1px solid var(--border-card);
+    color: var(--text-sub);
+    font-size: 10.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .guide-step-row.active .guide-step-num {
+    background: var(--accent-500);
+    border-color: var(--accent-500);
+    color: #fff;
+  }
+  .guide-step-row.active {
+    color: var(--text-primary);
+    font-weight: 500;
+  }
+  .guide-step-row.done .guide-step-num {
+    background: var(--ok-dot);
+    border-color: var(--ok-dot);
+    color: #fff;
+  }
+
+  .guide-footer {
+    width: 100%;
+    padding: 10px 14px;
+    border-top: 1px solid var(--border-sep);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .guide-link {
+    background: none;
+    border: none;
+    color: var(--accent-ink);
+    font-size: 11px;
+    font-weight: 600;
+    cursor: pointer;
+    padding: 2px 4px;
+    border-radius: 4px;
+  }
+  .guide-link:hover { text-decoration: underline; }
+
+  /* Success state inside HUD */
+  .hud-success-badge {
+    width: 58px; height: 58px;
+    border-radius: 16px;
+    background: var(--ok-bg);
+    border: 1.5px solid var(--ok-edge);
+    color: var(--ok-dot);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-top: 6px;
+    animation: popIn 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  @keyframes popIn {
+    0% { transform: scale(0.6); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+  }
+
+  /* ==========================================================================
+     Floating Drag Ghost (follows cursor during logo drag)
+     ========================================================================== */
+  .drag-ghost {
+    position: fixed;
+    top: 0; left: 0;
+    width: 66px; height: 66px;
+    border-radius: 16px;
+    background: #111215;
+    padding: 3px;
+    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(255, 255, 255, 0.22);
+    pointer-events: none;
+    z-index: 1000;
+    opacity: 0;
+    transform: translate(-999px, -999px);
+  }
+  .drag-ghost.active { opacity: 0.96; }
+  .drag-ghost svg { width: 100%; height: 100%; border-radius: 13px; display: block; }
+  .drag-plus-badge {
+    position: absolute;
+    bottom: -5px;
+    right: -5px;
+    width: 22px; height: 22px;
+    border-radius: 50%;
+    background: #28C840;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px solid #fff;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.28);
+    opacity: 0;
+    transform: scale(0.5);
+    transition: all 0.14s ease;
+  }
+  .drag-ghost.over-target .drag-plus-badge {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* ==========================================================================
+     Simulated macOS Touch ID / Auth Sheet
+     ========================================================================== */
+  .auth-backdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.22);
+    z-index: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s ease;
+  }
+  .auth-backdrop.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .auth-dialog {
+    width: 320px;
+    border-radius: 14px;
+    background: var(--hud-bg);
+    backdrop-filter: blur(28px);
+    -webkit-backdrop-filter: blur(28px);
+    border: 1px solid var(--hud-border);
+    box-shadow: 0 28px 64px rgba(0, 0, 0, 0.35);
+    padding: 20px 20px 16px;
+    text-align: center;
+    transform: scale(0.94);
+    transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .auth-backdrop.visible .auth-dialog { transform: scale(1); }
+  .touchid-ring {
+    width: 48px; height: 48px;
+    border-radius: 50%;
+    margin: 0 auto 12px;
+    background: rgba(255, 59, 48, 0.10);
+    color: #FF3B30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .auth-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text-primary);
+    line-height: 1.35;
+  }
+  .auth-sub {
+    font-size: 11.8px;
+    color: var(--text-sub);
+    margin-top: 5px;
+    margin-bottom: 16px;
+    line-height: 1.45;
+  }
+  .auth-actions {
+    display: flex;
+    gap: 8px;
+  }
+  .auth-actions .btn { flex: 1; height: 32px; font-size: 12.5px; }
+
+  /* ==========================================================================
+     Design & Engineering Spec Drawer
+     ========================================================================== */
+  .spec-drawer {
+    position: fixed;
+    top: 40px;
+    right: 16px;
+    bottom: 72px;
+    width: 360px;
+    border-radius: 14px;
+    background: var(--hud-bg);
+    backdrop-filter: blur(26px);
+    -webkit-backdrop-filter: blur(26px);
+    border: 1px solid var(--hud-border);
+    box-shadow: var(--hud-shadow);
+    z-index: 850;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    transform: translateX(390px);
+    opacity: 0;
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  }
+  .spec-drawer.open {
+    transform: translateX(0);
+    opacity: 1;
+  }
+  .spec-head {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--border-sep);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .spec-content {
+    padding: 14px 16px;
+    overflow-y: auto;
+    font-size: 12px;
+    line-height: 1.6;
+    color: var(--text-sub);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .spec-block h4 {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--text-primary);
+    margin-bottom: 4px;
+  }
+  .spec-block ul {
+    padding-left: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .spec-code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-inset);
+    color: var(--accent-ink);
+  }
+
+  /* Toast */
+  .toast {
+    position: fixed;
+    top: 42px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-16px);
+    padding: 8px 14px;
+    border-radius: 10px;
+    background: var(--bg-card);
+    border: 1px solid var(--border-card);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.16);
+    font-size: 12.5px;
+    font-weight: 500;
+    color: var(--text-primary);
+    z-index: 950;
+    opacity: 0;
+    pointer-events: none;
+    transition: all 0.22s ease;
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .toast.show {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+</style>
+</head>
+<body>
+
+<div class="desktop" id="desktop">
+  <!-- macOS Menu Bar -->
+  <div class="menubar">
+    <div class="menubar-left">
+      <svg width="13" height="15" viewBox="0 0 170 170" fill="currentColor" aria-hidden="true">
+        <path d="M150.37 130.25c-2.45 5.66-5.35 10.87-8.71 15.66-4.58 6.53-8.33 11.05-11.22 13.56-4.48 4.12-9.28 6.23-14.42 6.35-3.69 0-8.14-1.05-13.32-3.18-5.19-2.12-9.97-3.17-14.34-3.17-4.58 0-9.49 1.05-14.75 3.17-5.26 2.13-9.5 3.24-12.74 3.35-4.35.13-9.13-1.9-14.34-6.08-3.69-3.03-7.61-7.82-11.77-14.37-5.93-9.29-10.72-19.99-14.38-32.1-3.66-12.11-5.49-23.62-5.49-34.53 0-13.06 3.24-24.13 9.73-33.21 6.49-9.08 14.78-13.73 24.87-13.95 4.81 0 10.51 1.49 17.11 4.46 6.6 2.97 10.84 4.49 12.74 4.55 1.45 0 6.13-1.74 14.03-5.22 7.9-3.48 14.57-4.92 20-4.33 14.78 1.19 25.88 7.01 33.3 17.47-13.21 8.01-19.72 19.22-19.52 33.63.2 11.23 4.21 20.57 12.03 28.01 3.58 3.41 7.72 6.06 12.42 7.95-1 3.12-2.06 6.15-3.18 9.09zM119.22 31.01c0 8.85-3.23 17.11-9.68 24.78-7.79 9.1-17.22 14.36-27.45 13.53-.14-1.08-.21-2.22-.21-3.41 0-8.49 3.68-17.56 11.03-25.89 3.51-4.01 7.96-7.35 13.34-10.01 5.38-2.65 10.46-4.12 15.25-4.39.15 1.84.22 3.64.22 5.39z"/>
+      </svg>
+      <span class="menubar-app" id="menubarApp">Unic</span>
+      <span class="menubar-item">文件</span>
+      <span class="menubar-item">编辑</span>
+      <span class="menubar-item">窗口</span>
+      <span class="menubar-item">帮助</span>
+    </div>
+    <div class="menubar-right">
+      <span class="menubar-unic-tray" title="Unic 托盘">
+        <svg viewBox="0 0 1254 1254" width="15" height="15"><rect width="1254" height="1254" rx="260" fill="#111"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+      </span>
+      <span class="menubar-item">Wi‑Fi</span>
+      <span class="menubar-item">100%</span>
+      <span class="menubar-item">周日 08:35</span>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toast" id="toast"></div>
+
+  <!-- ========================================================================
+       Window 1: Unic Setup Window (Optional Accessibility Step)
+       ======================================================================== -->
+  <div class="setup-window" id="setupWindow">
+    <!-- Left Visual Panel -->
+    <div class="setup-left">
+      <div class="traffic-lights">
+        <span class="tl red"></span>
+        <span class="tl yellow"></span>
+        <span class="tl green"></span>
+      </div>
+
+      <div class="stage-preview">
+        <!-- Visual-first drag preview -->
+        <div class="preview-card accent-ring" style="padding:16px 14px;">
+          <div class="preview-head" style="margin-bottom:12px;">
+            <span class="preview-title">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+              一步完成开启
+            </span>
+            <span class="kbd">⌘⇧V</span>
+          </div>
+
+          <div class="mini-drag-diagram" style="background:var(--bg-card-subtle);padding:12px;">
+            <div class="mini-settings-box" style="height:64px;">
+              <span>辅助功能</span>
+              <span style="font-size:10px;opacity:.7;font-weight:500;">拖到这里</span>
+            </div>
+            <div class="mini-arrow">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+            </div>
+            <div class="mini-unic-chip" style="width:48px;height:48px;border-radius:11px;">
+              <svg viewBox="0 0 1254 1254" width="44" height="44" style="border-radius:9px;display:block;"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+            </div>
+          </div>
+        </div>
+
+        <div class="flow-demo-row" style="background:var(--bg-card);border-color:var(--border-card);padding:10px 12px;">
+          <div class="flow-icon ok">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+          </div>
+          <div>
+            <div class="flow-text-main">选中历史，直接粘贴</div>
+            <div class="flow-text-sub">无需再手动按 ⌘V</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage-caption">
+        将自动打开系统设置，拖入 Unic 图标即可
+      </div>
+    </div>
+
+    <!-- Right Action Panel -->
+    <div class="setup-right">
+      <div>
+        <div class="step-crumbs">
+          <span class="step-crumb done"><span class="step-dot"></span>欢迎</span>
+          <span>/</span>
+          <span class="step-crumb active" id="crumbPerm"><span class="step-dot"></span>辅助功能</span>
+          <span>/</span>
+          <span class="step-crumb" id="crumbDone"><span class="step-dot"></span>完成</span>
+        </div>
+
+        <div class="brand-row">
+          <div class="brand-logo-box">
+            <svg viewBox="0 0 1254 1254" width="42" height="42"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+          </div>
+          <span class="pill pill-neutral" id="setupStatusPill">
+            可选
+          </span>
+        </div>
+
+        <h1 class="setup-heading" id="setupHeading">开启自动粘贴</h1>
+        <p class="setup-sub" id="setupSub">
+          开启辅助功能后，选中剪贴板记录即可直接粘贴。
+        </p>
+
+        <!-- Dynamic body: either Pending or Granted -->
+        <div id="setupPendingBody">
+          <div class="benefit-list">
+            <div class="benefit-item">
+              <div class="benefit-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="4" rx="1"/></svg>
+              </div>
+              <div>
+                <div class="benefit-title">一键直接粘贴</div>
+                <div class="benefit-desc">按 ⌘⇧V 选中内容，直接上屏</div>
+              </div>
+            </div>
+            <div class="benefit-item">
+              <div class="benefit-icon">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M5 12h14"/><path d="M12 5l7 7-7 7"/></svg>
+              </div>
+              <div>
+                <div class="benefit-title">拖入图标即开启</div>
+                <div class="benefit-desc">跟随系统设置浮窗引导，不用翻找目录</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="privacy-note">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+            仅用于自动粘贴，不读取屏幕内容。
+          </div>
+        </div>
+
+        <div id="setupGrantedBody" style="display:none;">
+          <div class="granted-card">
+            <div class="granted-icon">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+            </div>
+            <div>
+              <div class="granted-title">辅助功能已开启</div>
+              <div class="granted-desc">按 ⌘⇧V 选中历史记录即可直接粘贴。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- CTA Footer -->
+      <div class="btn-row" id="setupPendingActions">
+        <button class="btn btn-primary" id="btnStartGuide">去开启</button>
+        <button class="btn btn-ghost" id="btnSkip">以后再说</button>
+      </div>
+
+      <div class="btn-row" id="setupGrantedActions" style="display:none;">
+        <button class="btn btn-primary" id="btnEnterApp">开始使用</button>
+        <button class="btn btn-ghost" id="btnReplayFromDone">再看一次</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Window 2: Simulated macOS System Settings — Accessibility
+       ======================================================================== -->
+  <div class="mac-settings-win" id="macSettingsWin">
+    <div class="mac-sidebar">
+      <div class="mac-sidebar-top" data-win-drag>
+        <div class="traffic-lights">
+          <span class="tl red" id="macCloseBtn" style="cursor:pointer;" title="关闭系统设置"></span>
+          <span class="tl yellow"></span>
+          <span class="tl green"></span>
+        </div>
+      </div>
+      <div class="mac-search">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+        搜索
+      </div>
+      <div class="mac-nav">
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#007AFF;">Wi</span>无线局域网</div>
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#5856D6;">B</span>蓝牙</div>
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#8E8E93;">⚙</span>通用</div>
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#FF9500;">☀</span>外观</div>
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#34C759;">⌨</span>键盘</div>
+        <div class="mac-nav-item active"><span class="mac-nav-icon" style="background:#0A60FF;">✋</span>隐私与安全性</div>
+        <div class="mac-nav-item"><span class="mac-nav-icon" style="background:#FF3B30;">🔔</span>通知</div>
+      </div>
+    </div>
+
+    <div class="mac-main">
+      <div class="mac-titlebar" data-win-drag>
+        <div class="mac-titlebar-left">
+          <span style="opacity:.45;font-weight:400;">‹</span>
+          <span>辅助功能</span>
+        </div>
+        <span class="mac-drag-hint" title="可拖动此标题栏测试悬浮窗跟随">
+          <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="5 9 2 12 5 15"/><polyline points="9 5 12 2 15 5"/><polyline points="15 19 12 22 9 19"/><polyline points="19 9 22 12 19 15"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="12" y1="2" x2="12" y2="22"/></svg>
+          拖动窗口测试跟随
+        </span>
+      </div>
+
+      <div class="mac-body">
+        <div class="mac-desc">
+          允许以下应用程序控制你的电脑。你可以将应用程序图标直接拖入下方列表，或点击左下角 “+” 添加。
+        </div>
+
+        <div class="mac-app-list-wrap" id="dropTarget">
+          <div class="mac-app-list" id="macAppList">
+            <!-- Populated by JS -->
+          </div>
+          <div class="drop-overlay">
+            <div class="drop-overlay-pill">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+              松开鼠标，将 Unic 添加到辅助功能
+            </div>
+          </div>
+          <div class="mac-list-footer">
+            <div class="mac-pm-group">
+              <button class="mac-pm-btn" id="macAddBtn" title="添加应用">+</button>
+              <button class="mac-pm-btn" title="移除">−</button>
+            </div>
+            <span class="mac-list-footer-hint" id="macFooterHint">可拖入应用图标</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================================================================
+       Window 3: Floating Companion Guide Window (Follows System Settings)
+       ======================================================================== -->
+  <div class="guide-hud" id="guideHud">
+    <div class="guide-notch"></div>
+    <div class="guide-header">
+      <div class="guide-brand">
+        <div class="guide-mini-logo">
+          <svg viewBox="0 0 1254 1254" width="18" height="18"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+        </div>
+        Unic
+      </div>
+      <div style="display:flex;align-items:center;gap:6px;">
+        <span class="pill pill-warn" id="hudStatusPill"><span class="pill-dot"></span>待开启</span>
+        <button class="guide-close" id="hudCloseBtn" title="关闭">×</button>
+      </div>
+    </div>
+
+    <!-- Active drag-guide body -->
+    <div class="guide-body" id="hudDragState">
+      <div class="guide-title" id="hudTitle">拖入左侧列表</div>
+
+      <div class="drag-well" id="dragWell" style="margin-top:12px;">
+        <div class="draggable-app-tile" id="draggableLogo" title="按住拖入左侧列表">
+          <svg viewBox="0 0 1254 1254"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+        </div>
+        <div class="drag-direction-hint" id="dragHintText">
+          <svg class="drag-arrow-anim" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="19" y1="12" x2="5" y2="12"/><polyline points="12 19 5 12 12 5"/></svg>
+          <span id="dragHintLabel">按住拖进左侧</span>
+        </div>
+      </div>
+
+      <div class="guide-desc" id="hudDesc" style="margin-top:11px;">
+        松手后验证密码或触控 ID 即可
+      </div>
+    </div>
+
+    <!-- Already-in-list toggle-only body -->
+    <div class="guide-body" id="hudToggleState" style="display:none;">
+      <div class="guide-title">打开 Unic 开关</div>
+      <div class="drag-well" style="padding:14px 12px;margin-top:12px;">
+        <div style="display:flex;align-items:center;gap:10px;width:100%;background:var(--bg-card);border:1px solid var(--border-card);padding:8px 10px;border-radius:9px;">
+          <div style="width:24px;height:24px;border-radius:6px;overflow:hidden;background:#111;flex-shrink:0;">
+            <svg viewBox="0 0 1254 1254" width="24" height="24"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+          </div>
+          <span style="font-size:12px;font-weight:600;flex:1;text-align:left;">Unic</span>
+          <span class="mac-switch on" style="pointer-events:none;transform:scale(0.88);"></span>
+        </div>
+        <span style="font-size:11px;color:var(--accent-ink);font-weight:600;">← 点开左侧高亮开关</span>
+      </div>
+    </div>
+
+    <!-- Granted celebration body -->
+    <div class="guide-body" id="hudSuccessState" style="display:none;">
+      <div class="hud-success-badge">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>
+      </div>
+      <div class="guide-title">已开启</div>
+      <div class="guide-desc">正在返回 Unic…</div>
+      <button class="btn btn-primary" id="btnHudReturn" style="margin-top:14px;width:100%;height:34px;font-size:12.5px;">返回 Unic</button>
+    </div>
+
+    <div class="guide-footer" id="hudFooter">
+      <span>也可点左下角 + 添加</span>
+      <button class="guide-link" id="btnHudSkip">跳过</button>
+    </div>
+  </div>
+
+  <!-- Floating Drag Ghost -->
+  <div class="drag-ghost" id="dragGhost">
+    <svg viewBox="0 0 1254 1254"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
+    <span class="drag-plus-badge">+</span>
+  </div>
+
+  <!-- Simulated macOS Touch ID Auth Modal -->
+  <div class="auth-backdrop" id="authModal">
+    <div class="auth-dialog">
+      <div class="touchid-ring">
+        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4"/>
+          <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2"/>
+          <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02"/>
+          <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4"/>
+          <path d="M8.65 22c.21-.66.45-1.32.57-2"/>
+          <path d="M14 13.12c0 2.38 0 6.38-1 8.88"/>
+          <path d="M2 16h.01"/>
+          <path d="M21.8 16c.2-2 .131-5.354 0-6"/>
+          <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2"/>
+        </svg>
+      </div>
+      <div class="auth-title">“系统设置”正在尝试修改隐私设置</div>
+      <div class="auth-sub">使用触控 ID 或输入密码，以允许 <b>Unic</b> 控制你的电脑。</div>
+      <div class="auth-actions">
+        <button class="btn btn-secondary" id="authCancel">取消</button>
+        <button class="btn btn-primary" id="authConfirm">使用触控 ID 确认</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Design & Native Implementation Spec Drawer -->
+  <aside class="spec-drawer" id="specDrawer">
+    <div class="spec-head">
+      <span>交互与 macOS 原生实现说明</span>
+      <button class="guide-close" id="specClose">×</button>
+    </div>
+    <div class="spec-content">
+      <div class="spec-block">
+        <h4>1. 触发时机与可选性</h4>
+        <ul>
+          <li>仅在 <span class="spec-code">darwin</span> 且 <span class="spec-code">AXIsProcessTrusted() == false</span> 时展示；已授权或 Win/Linux 自动跳过。</li>
+          <li>属于 Setup 独立可选步骤，点击「暂不开启」立即进入主界面，绝不阻断。</li>
+          <li>绝不在页面加载时自动弹系统授权框；仅在用户主动点击「打开系统设置并引导」后执行。</li>
+        </ul>
+      </div>
+      <div class="spec-block">
+        <h4>2. 悬浮窗跟随系统设置</h4>
+        <ul>
+          <li>打开 URL：<span class="spec-code">x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility</span></li>
+          <li>使用 <span class="spec-code">CGWindowListCopyWindowInfo</span> 轮询 <span class="spec-code">System Settings</span> 窗口矩形（无需辅助功能权限即可读取）。</li>
+          <li>悬浮窗以 <span class="spec-code">NSFloatingWindowLevel</span> 停靠在设置窗口右侧 14px；若右侧屏幕空间不足，自动翻转停靠到左侧（可在原型中拖动设置窗口到右侧边缘体验）。</li>
+          <li>设置窗口关闭或切到其他应用时，悬浮窗自动隐藏或退回 Setup。</li>
+        </ul>
+      </div>
+      <div class="spec-block">
+        <h4>3. 拖拽 Logo 到系统设置</h4>
+        <ul>
+          <li>悬浮窗内的 Logo 视图实现 <span class="spec-code">NSDraggingSource</span>，拖拽载荷提供 <span class="spec-code">NSBundle.mainBundle.bundleURL</span>（即 <span class="spec-code">/Applications/Unic.app</span> 文件 URL）。</li>
+          <li>macOS 辅助功能列表原生接受 <span class="spec-code">.app</span> 文件拖放，用户松手后触发系统 Touch ID / 密码框。</li>
+          <li>非 <span class="spec-code">.app</span> 打包（如开发态裸二进制）自动降级为提示点击左下角 <span class="spec-code">+</span> 手动添加。</li>
+        </ul>
+      </div>
+      <div class="spec-block">
+        <h4>4. 状态轮询与自动收尾</h4>
+        <ul>
+          <li>引导窗显示期间每 600ms 调用 <span class="spec-code">AXIsProcessTrusted()</span>（静默检测，不弹窗）。</li>
+          <li>一旦变为 <span class="spec-code">true</span>，悬浮窗切换为「已开启」状态并在 1.4s 后自动关闭、将焦点带回 Unic Setup。</li>
+        </ul>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Prototype Control Bar -->
+  <div class="proto-bar">
+    <span class="proto-label">原型控制</span>
+    <button class="proto-btn active" data-step="1" id="pStep1">1. Setup 引导页</button>
+    <button class="proto-btn" data-step="2" id="pStep2">2. 悬浮拖拽引导</button>
+    <button class="proto-btn" data-step="3" id="pStep3">3. 已开启完成</button>
+    <span class="proto-sep"></span>
+    <button class="proto-btn" id="pToggleExisting" title="切换演示：列表中已有 Unic 但开关关闭的场景">场景：已有条目未开</button>
+    <button class="proto-btn" id="pTheme">深色模式</button>
+    <button class="proto-btn" id="pSpec">实现说明</button>
+    <button class="proto-btn" id="pReset">重置</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+
+  // State
+  const state = {
+    step: 1, // 1 = setup pending, 2 = system settings + floating guide, 3 = setup granted
+    granted: false,
+    unicInList: false, // true when Unic is already in list (either off or on)
+    theme: 'light',
+    winPos: { x: 0, y: 0 },
+    dockSide: 'right', // 'right' or 'left'
+    autoReturnTimer: null,
+  };
+
+  const baseApps = [
+    { id: 'terminal', name: '终端', color: '#1C1C1E', letter: '>_', enabled: true },
+    { id: 'vscode', name: 'Visual Studio Code', color: '#007ACC', letter: 'VS', enabled: true },
+    { id: 'raycast', name: 'Raycast', color: '#FF6363', letter: 'R', enabled: true },
+  ];
+
+  const setupWindow = $('setupWindow');
+  const macWin = $('macSettingsWin');
+  const guideHud = $('guideHud');
+  const dropTarget = $('dropTarget');
+  const macAppList = $('macAppList');
+  const draggableLogo = $('draggableLogo');
+  const dragWell = $('dragWell');
+  const dragGhost = $('dragGhost');
+  const authModal = $('authModal');
+  const specDrawer = $('specDrawer');
+  const toastEl = $('toast');
+
+  let toastTimer = null;
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove('show'), 2600);
+  }
+
+  function centerSystemSettings() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const winW = 620;
+    const winH = 468;
+    const hudW = 274;
+    const gap = 16;
+    // Center the combined pair (System Settings + Floating Guide) nicely
+    const totalW = winW + gap + hudW;
+    state.winPos.x = Math.max(20, Math.round((vw - totalW) / 2));
+    state.winPos.y = Math.max(46, Math.round((vh - winH) / 2) - 10);
+    applyWindowPositions(false);
+  }
+
+  function applyWindowPositions(smoothHud = true) {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const winW = 620;
+    const winH = 468;
+    const hudW = 274;
+    const gap = 14;
+
+    // Clamp System Settings inside viewport
+    state.winPos.x = Math.max(12, Math.min(vw - winW - 12, state.winPos.x));
+    state.winPos.y = Math.max(36, Math.min(vh - winH - 76, state.winPos.y));
+
+    macWin.style.left = state.winPos.x + 'px';
+    macWin.style.top = state.winPos.y + 'px';
+
+    // Decide whether floating guide docks to the right or flips to the left
+    const spaceRight = vw - (state.winPos.x + winW + gap);
+    const spaceLeft = state.winPos.x - gap;
+    let hudX;
+    if (spaceRight >= hudW + 12 || spaceRight >= spaceLeft) {
+      state.dockSide = 'right';
+      hudX = Math.min(vw - hudW - 10, state.winPos.x + winW + gap);
+      guideHud.classList.remove('dock-left');
+      $('dragHintLabel').textContent = '按住拖进左侧';
+      $('hudTitle').textContent = '拖入左侧列表';
+    } else {
+      state.dockSide = 'left';
+      hudX = Math.max(10, state.winPos.x - hudW - gap);
+      guideHud.classList.add('dock-left');
+      $('dragHintLabel').textContent = '按住拖进右侧';
+      $('hudTitle').textContent = '拖入右侧列表';
+    }
+
+    const hudH = guideHud.offsetHeight || 346;
+    const hudY = Math.max(40, Math.min(vh - hudH - 80, state.winPos.y + Math.round((winH - hudH) / 2)));
+
+    if (smoothHud) {
+      guideHud.style.transition = 'left 0.16s cubic-bezier(0.22, 1, 0.36, 1), top 0.16s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+    } else {
+      guideHud.style.transition = 'opacity 0.28s ease, transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)';
+    }
+    guideHud.style.left = hudX + 'px';
+    guideHud.style.top = hudY + 'px';
+  }
+
+  function renderMacAppList(justAdded = false) {
+    macAppList.innerHTML = '';
+    const items = [...baseApps];
+    if (state.unicInList) {
+      items.unshift({
+        id: 'unic',
+        name: 'Unic',
+        isUnic: true,
+        enabled: state.granted,
+      });
+    }
+
+    items.forEach((app) => {
+      const row = document.createElement('div');
+      row.className = 'mac-app-row' + (justAdded && app.isUnic ? ' just-added' : '');
+
+      const info = document.createElement('div');
+      info.className = 'mac-app-info';
+
+      const ico = document.createElement('div');
+      ico.className = 'mac-app-ico';
+      if (app.isUnic) {
+        ico.style.background = '#111';
+        ico.innerHTML = `<svg viewBox="0 0 1254 1254" width="26" height="26"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>`;
+      } else {
+        ico.style.background = app.color;
+        ico.textContent = app.letter;
+      }
+
+      const name = document.createElement('span');
+      name.className = 'mac-app-name';
+      name.textContent = app.name;
+      if (app.isUnic && app.enabled) {
+        const badge = document.createElement('span');
+        badge.className = 'mac-app-badge';
+        badge.textContent = '已授权';
+        name.appendChild(badge);
+      }
+
+      info.appendChild(ico);
+      info.appendChild(name);
+
+      const sw = document.createElement('div');
+      sw.className = 'mac-switch' + (app.enabled ? ' on' : '');
+      if (app.isUnic && !app.enabled) {
+        sw.classList.add('pulse-ring');
+      }
+      sw.addEventListener('click', () => {
+        if (app.isUnic) {
+          if (!state.granted) {
+            openAuthModal('toggle');
+          } else {
+            state.granted = false;
+            renderMacAppList(false);
+            updateGuideHudBody();
+          }
+        } else {
+          app.enabled = !app.enabled;
+          sw.classList.toggle('on', app.enabled);
+        }
+      });
+
+      row.appendChild(info);
+      row.appendChild(sw);
+      macAppList.appendChild(row);
+    });
+  }
+
+  function updateGuideHudBody() {
+    const pill = $('hudStatusPill');
+    const dragBody = $('hudDragState');
+    const toggleBody = $('hudToggleState');
+    const successBody = $('hudSuccessState');
+    const footer = $('hudFooter');
+
+    if (state.granted) {
+      pill.className = 'pill pill-ok';
+      pill.innerHTML = '<span class="pill-dot"></span>已开启';
+      dragBody.style.display = 'none';
+      toggleBody.style.display = 'none';
+      successBody.style.display = 'flex';
+      footer.style.display = 'none';
+    } else if (state.unicInList) {
+      pill.className = 'pill pill-warn';
+      pill.innerHTML = '<span class="pill-dot"></span>请打开开关';
+      dragBody.style.display = 'none';
+      toggleBody.style.display = 'flex';
+      successBody.style.display = 'none';
+      footer.style.display = 'flex';
+    } else {
+      pill.className = 'pill pill-warn';
+      pill.innerHTML = '<span class="pill-dot"></span>待开启';
+      dragBody.style.display = 'flex';
+      toggleBody.style.display = 'none';
+      successBody.style.display = 'none';
+      footer.style.display = 'flex';
+    }
+  }
+
+  function renderStep() {
+    clearTimeout(state.autoReturnTimer);
+
+    // Update proto bar buttons
+    ['pStep1', 'pStep2', 'pStep3'].forEach((id, idx) => {
+      $(id).classList.toggle('active', state.step === idx + 1);
+    });
+
+    if (state.step === 1) {
+      $('menubarApp').textContent = 'Unic';
+      setupWindow.classList.remove('tucked', 'hidden');
+      macWin.classList.remove('visible');
+      guideHud.classList.remove('visible');
+
+      $('crumbPerm').className = 'step-crumb active';
+      $('crumbDone').className = 'step-crumb';
+      $('setupStatusPill').className = 'pill pill-neutral';
+      $('setupStatusPill').textContent = '可选';
+      $('setupHeading').textContent = '开启自动粘贴';
+      $('setupSub').textContent = '开启辅助功能后，选中剪贴板记录即可直接粘贴。';
+      $('setupPendingBody').style.display = 'block';
+      $('setupGrantedBody').style.display = 'none';
+      $('setupPendingActions').style.display = 'flex';
+      $('setupGrantedActions').style.display = 'none';
+    } else if (state.step === 2) {
+      $('menubarApp').textContent = '系统设置';
+      setupWindow.classList.add('tucked');
+      setupWindow.classList.remove('hidden');
+      renderMacAppList(false);
+      updateGuideHudBody();
+      applyWindowPositions(false);
+      macWin.classList.add('visible');
+      setTimeout(() => {
+        if (state.step === 2) guideHud.classList.add('visible');
+      }, 120);
+    } else if (state.step === 3) {
+      $('menubarApp').textContent = 'Unic';
+      state.granted = true;
+      state.unicInList = true;
+      macWin.classList.remove('visible');
+      guideHud.classList.remove('visible');
+      setupWindow.classList.remove('tucked', 'hidden');
+
+      $('crumbPerm').className = 'step-crumb done';
+      $('crumbDone').className = 'step-crumb active';
+      $('setupStatusPill').className = 'pill pill-ok';
+      $('setupStatusPill').innerHTML = '<span class="pill-dot"></span>已开启';
+      $('setupHeading').textContent = '已准备就绪';
+      $('setupSub').textContent = '现在按 ⌘⇧V，选中历史记录即可直接粘贴。';
+      $('setupPendingBody').style.display = 'none';
+      $('setupGrantedBody').style.display = 'block';
+      $('setupPendingActions').style.display = 'none';
+      $('setupGrantedActions').style.display = 'flex';
+    }
+  }
+
+  // ==========================================================================
+  // Simulated Touch ID Auth Flow
+  // ==========================================================================
+  let pendingAuthReason = null;
+  function openAuthModal(reason) {
+    pendingAuthReason = reason;
+    authModal.classList.add('visible');
+  }
+
+  $('authCancel').addEventListener('click', () => {
+    authModal.classList.remove('visible');
+    showToast('已取消，随时可重新拖入');
+  });
+
+  $('authConfirm').addEventListener('click', () => {
+    authModal.classList.remove('visible');
+    state.unicInList = true;
+    state.granted = true;
+    renderMacAppList(true);
+    updateGuideHudBody();
+    showToast('辅助功能已开启');
+
+    state.autoReturnTimer = setTimeout(() => {
+      if (state.step === 2 && state.granted) {
+        state.step = 3;
+        renderStep();
+      }
+    }, 1500);
+  });
+
+  // ==========================================================================
+  // Real Pointer Drag-and-Drop of Unic Logo → macOS System Settings List
+  // ==========================================================================
+  let logoDragging = false;
+  let overDropZone = false;
+
+  draggableLogo.addEventListener('pointerdown', (e) => {
+    if (state.granted) return;
+    e.preventDefault();
+    logoDragging = true;
+    draggableLogo.setPointerCapture(e.pointerId);
+    draggableLogo.classList.add('ghosted');
+    dragWell.classList.add('is-dragging');
+    dropTarget.classList.add('drop-ready');
+    dragGhost.classList.add('active');
+    moveGhost(e.clientX, e.clientY);
+  });
+
+  draggableLogo.addEventListener('pointermove', (e) => {
+    if (!logoDragging) return;
+    moveGhost(e.clientX, e.clientY);
+    const rect = dropTarget.getBoundingClientRect();
+    const inside = (
+      e.clientX >= rect.left - 12 &&
+      e.clientX <= rect.right + 12 &&
+      e.clientY >= rect.top - 12 &&
+      e.clientY <= rect.bottom + 12
+    );
+    if (inside !== overDropZone) {
+      overDropZone = inside;
+      dropTarget.classList.toggle('drop-over', inside);
+      dragGhost.classList.toggle('over-target', inside);
+    }
+  });
+
+  function finishLogoDrag(e) {
+    if (!logoDragging) return;
+    logoDragging = false;
+    try { draggableLogo.releasePointerCapture(e.pointerId); } catch (_) {}
+    draggableLogo.classList.remove('ghosted');
+    dragWell.classList.remove('is-dragging');
+    dropTarget.classList.remove('drop-ready', 'drop-over');
+    dragGhost.classList.remove('active', 'over-target');
+    dragGhost.style.transform = 'translate(-999px, -999px)';
+
+    if (overDropZone) {
+      overDropZone = false;
+      openAuthModal('drop');
+    }
+  }
+  draggableLogo.addEventListener('pointerup', finishLogoDrag);
+  draggableLogo.addEventListener('pointercancel', finishLogoDrag);
+
+  function moveGhost(x, y) {
+    dragGhost.style.transform = `translate(${Math.round(x - 33)}px, ${Math.round(y - 33)}px)`;
+  }
+
+  // ==========================================================================
+  // Dragging System Settings Window → Floating Companion Guide Follows!
+  // ==========================================================================
+  let winDragging = false;
+  let winOffset = { x: 0, y: 0 };
+
+  document.querySelectorAll('[data-win-drag]').forEach((handle) => {
+    handle.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('.tl')) return;
+      winDragging = true;
+      macWin.classList.add('dragging-win');
+      winOffset.x = e.clientX - state.winPos.x;
+      winOffset.y = e.clientY - state.winPos.y;
+      handle.setPointerCapture(e.pointerId);
+    });
+    handle.addEventListener('pointermove', (e) => {
+      if (!winDragging) return;
+      state.winPos.x = e.clientX - winOffset.x;
+      state.winPos.y = e.clientY - winOffset.y;
+      applyWindowPositions(true);
+    });
+    const endWinDrag = (e) => {
+      if (!winDragging) return;
+      winDragging = false;
+      macWin.classList.remove('dragging-win');
+      try { handle.releasePointerCapture(e.pointerId); } catch (_) {}
+    };
+    handle.addEventListener('pointerup', endWinDrag);
+    handle.addEventListener('pointercancel', endWinDrag);
+  });
+
+  // ==========================================================================
+  // Button Actions
+  // ==========================================================================
+  $('btnStartGuide').addEventListener('click', () => {
+    state.step = 2;
+    centerSystemSettings();
+    renderStep();
+    showToast('已打开系统设置，把 Unic 图标拖进列表即可');
+  });
+
+  $('btnSkip').addEventListener('click', () => {
+    showToast('已跳过，稍后随时可在设置中开启');
+  });
+
+  $('btnEnterApp').addEventListener('click', () => {
+    showToast('正在进入 Unic…');
+  });
+
+  $('btnReplayFromDone').addEventListener('click', () => {
+    state.granted = false;
+    state.unicInList = false;
+    state.step = 1;
+    renderStep();
+  });
+
+  $('macAddBtn').addEventListener('click', () => {
+    if (state.granted) return;
+    openAuthModal('manual_plus');
+  });
+
+  $('macCloseBtn').addEventListener('click', () => {
+    state.step = state.granted ? 3 : 1;
+    renderStep();
+    if (!state.granted) showToast('已关闭系统设置，悬浮引导窗自动收起');
+  });
+
+  $('hudCloseBtn').addEventListener('click', () => {
+    state.step = state.granted ? 3 : 1;
+    renderStep();
+  });
+
+  $('btnHudSkip').addEventListener('click', () => {
+    state.step = 1;
+    renderStep();
+    showToast('已收起引导窗，可随时在「设置 → 快捷键」中重新开启');
+  });
+
+  $('btnHudReturn').addEventListener('click', () => {
+    state.step = 3;
+    renderStep();
+  });
+
+  // Prototype Control Bar
+  $('pStep1').addEventListener('click', () => {
+    state.granted = false;
+    state.step = 1;
+    renderStep();
+  });
+  $('pStep2').addEventListener('click', () => {
+    state.granted = false;
+    state.step = 2;
+    centerSystemSettings();
+    renderStep();
+  });
+  $('pStep3').addEventListener('click', () => {
+    state.step = 3;
+    renderStep();
+  });
+
+  $('pToggleExisting').addEventListener('click', () => {
+    state.granted = false;
+    state.unicInList = !state.unicInList;
+    $('pToggleExisting').classList.toggle('active', state.unicInList);
+    if (state.step !== 2) {
+      state.step = 2;
+      centerSystemSettings();
+    }
+    renderStep();
+    showToast(state.unicInList
+      ? '已切换为「列表中已有 Unic 但开关未打开」场景'
+      : '已切换为「首次安装需拖入 Unic」场景');
+  });
+
+  $('pTheme').addEventListener('click', () => {
+    state.theme = state.theme === 'light' ? 'dark' : 'light';
+    document.documentElement.setAttribute('data-theme', state.theme);
+    $('pTheme').textContent = state.theme === 'dark' ? '浅色模式' : '深色模式';
+    $('pTheme').classList.toggle('active', state.theme === 'dark');
+  });
+
+  $('pSpec').addEventListener('click', () => {
+    const open = specDrawer.classList.toggle('open');
+    $('pSpec').classList.toggle('active', open);
+  });
+  $('specClose').addEventListener('click', () => {
+    specDrawer.classList.remove('open');
+    $('pSpec').classList.remove('active');
+  });
+
+  $('pReset').addEventListener('click', () => {
+    state.granted = false;
+    state.unicInList = false;
+    state.step = 1;
+    $('pToggleExisting').classList.remove('active');
+    centerSystemSettings();
+    renderStep();
+    showToast('已重置原型状态');
+  });
+
+  window.addEventListener('resize', () => {
+    if (state.step === 2) applyWindowPositions(false);
+  });
+
+  // Init
+  centerSystemSettings();
+  renderStep();
+})();
+</script>
+</body>
+</html>

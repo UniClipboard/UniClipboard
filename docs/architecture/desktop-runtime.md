@@ -418,14 +418,18 @@ Desktop updater preferences remain excluded. Exports refuse existing destination
 See the [backup receipt](../exec/desktop-settings-backup.md) for the format,
 allowlist and unexecuted native-file-panel boundaries.
 
-Quick Panel settings passively display the current application's Accessibility
-permission status and provide explicit refresh and System Settings actions.
-macOS uses the existing mygo permissionflow library. Other platforms expose an
-unsupported state for this specific permission switch. Reading never requests
-permission; opening settings never counts as a grant or paste readiness. Reads
-and actions use independent bounded workers with generation/cancellation checks.
-The actual paste owner retains its existing permission checks. See the
-[permission settings receipt](../exec/desktop-settings-shortcuts.md).
+On macOS, first-install setup offers an optional Accessibility step before
+entering Desktop when permission is missing. The step can open a floating guide
+beside System Settings, where the user grants permission. Users can skip the step.
+
+Quick Panel settings display the current application's Accessibility permission
+status and provide Refresh and Open System Settings actions. If permission is
+missing, Open System Settings also opens the guide. When the guide reports a
+grant or closes, Desktop rereads the status. macOS uses mygo permissionflow.
+Other platforms report this permission as unsupported. Reading status never
+requests permission. The paste owner checks permission before use. Reads and
+actions use independent bounded workers with generation and cancellation checks.
+See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 
 | Key | Default | Effect |
 |---|---|---|

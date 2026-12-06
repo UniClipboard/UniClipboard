@@ -15,20 +15,24 @@ import (
 )
 
 type Model struct {
-	Colors                                                  *boardui.ColorTheme
-	Toasts                                                  *desktopkit.ToastStore
-	WindowControls                                          func(*ui.Context)
-	LeadingWindowControls                                   func(*ui.Context)
-	DecorateRoot                                            func(*ui.Context, ui.Element)
-	Stage, Source, Error, Language                          string
-	Detecting, Found, PendingStart, Entering, MigrationOnly bool
-	Progress                                                v1migration.Progress
-	Report                                                  v1migration.Report
+	Colors                                                             *boardui.ColorTheme
+	Toasts                                                             *desktopkit.ToastStore
+	WindowControls                                                     func(*ui.Context)
+	LeadingWindowControls                                              func(*ui.Context)
+	DecorateRoot                                                       func(*ui.Context, ui.Element)
+	Stage, Source, Error, Language                                     string
+	Detecting, Found, PendingStart, Entering, MigrationOnly            bool
+	AccessibilityGranted, AccessibilityGuiding, AccessibilityDismissed bool
+	Progress                                                           v1migration.Progress
+	Report                                                             v1migration.Report
 }
 
 type Fields struct{ Passphrase string }
 
-type Actions struct{ Begin, Redetect, Pick, Start, Unlock, Stop, Enter func() }
+type Actions struct {
+	Begin, Redetect, Pick, Start, Unlock, Stop, Enter func()
+	StartAccessibilityGuide, SkipAccessibility        func()
+}
 
 var brandLogoSVG = sync.OnceValue(func() *ui.SVG {
 	return ui.MustParseSVG(appicons.LogoSVG)
@@ -60,9 +64,12 @@ func Render(c *ui.Context, m Model, fields *Fields, a Actions) {
 	}
 
 	root := k.UiRoot(c, func() {
-		if m.Stage == "welcome" {
+		switch m.Stage {
+		case "welcome":
 			renderWelcome(c, k, m, a, tr, compact, topBand)
-		} else {
+		case "accessibility":
+			renderAccessibility(c, k, m, a, tr, compact, topBand)
+		default:
 			renderMigration(c, k, m, fields, a, tr, compact, topBand)
 		}
 		if m.LeadingWindowControls != nil {

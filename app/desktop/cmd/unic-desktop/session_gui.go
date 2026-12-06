@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopprocess"
 	"github.com/uniclipboard/unic/app/desktop/internal/desktopui"
@@ -92,6 +93,10 @@ func (s *desktopSession) windowCornerRadius() float32 {
 	return windowchrome.WindowCornerRadius(win, s.windowFrame)
 }
 
+// setupAccessibilityCheck can be overridden by the desktop_e2e fixture build
+// so automated E2E runs stay independent of host OS TCC state.
+var setupAccessibilityCheck = setupui.CheckAccessibilityGranted
+
 func (s *desktopSession) showSetup(migrationOnly bool) {
 	s.setup = setupui.New(s.flow, s.currentLanguage(), migrationOnly, func(discardPending bool) {
 		mode := finishSetup
@@ -100,6 +105,41 @@ func (s *desktopSession) showSetup(migrationOnly bool) {
 		}
 		s.startRuntime(mode)
 	})
+	if runtime.GOOS == "darwin" && !migrationOnly {
+		s.setup.SetAccessibilityHooks(setupui.AccessibilityHooks{
+			Check: setupAccessibilityCheck,
+			OpenGuide: func(language string, colors *boardui.ColorTheme, onGranted, onClosed func()) (func(), error) {
+				invalidate := func() {
+					if s.g != nil && s.g.win != nil {
+						s.g.win.Invalidate()
+					}
+				}
+				guide, err := setupui.OpenAccessibilityGuide(setupui.AccessibilityGuideConfig{
+					Language: language,
+					Colors:   colors,
+					OnGranted: func() {
+						onGranted()
+						invalidate()
+					},
+					OnClosed: func() {
+						onClosed()
+						invalidate()
+					},
+				})
+				if err != nil {
+					return nil, err
+				}
+				return guide.Close, nil
+			},
+			FocusHost: func() {
+				if s.g != nil && s.g.win != nil {
+					s.g.win.Show()
+					s.g.win.Focus()
+					s.g.win.Invalidate()
+				}
+			},
+		})
+	}
 	s.setup.SetWindowChrome(s.leadingWindowControls, func(c *ui.Context, root ui.Element) {
 		s.decorateRoot(c, root, 1, c.Theme().Dark)
 	})
@@ -213,7 +253,13 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 			bindBackupActions(screen, s.currentLanguage)
 			bindAuditActions(screen, s.g.c, s.currentLanguage)
-			bindDesktopShortcutPermissions(screen)
+			bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
+				if s.g != nil && s.g.win != nil {
+					s.g.win.Show()
+					s.g.win.Focus()
+					s.g.win.Invalidate()
+				}
+			})
 			bindDesktopNotifications(screen, s.dir)
 			bindCLIInstallActions(screen)
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })

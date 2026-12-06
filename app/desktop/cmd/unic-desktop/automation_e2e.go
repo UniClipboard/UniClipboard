@@ -24,6 +24,9 @@ import (
 )
 
 func init() {
+	if os.Getenv("UNIC_DESKTOP_E2E_ACCESSIBILITY_DENIED") != "1" {
+		setupAccessibilityCheck = func() bool { return true }
+	}
 	profile := os.Getenv("UNIC_DESKTOP_E2E_PROFILE")
 	canonical, err := filepath.EvalSymlinks(profile)
 	role := ""

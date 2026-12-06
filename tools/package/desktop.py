@@ -534,8 +534,8 @@ def stage(args):
                 "CFBundleIdentifier": APP_ID,
                 "CFBundleName": APP_NAME,
                 "CFBundleDevelopmentRegion": "en",
-                # Finder resolves the localized name when this value matches the installed basename.
-                "CFBundleDisplayName": "UniClipboard",
+                # Match the installed basename so Finder displays the localized name.
+                "CFBundleDisplayName": payload.parent.parent.stem,
                 "CFBundleExecutable": "unic-desktop",
                 "CFBundlePackageType": "APPL",
                 "CFBundleShortVersionString": record["version"],
@@ -818,7 +818,7 @@ def package(args):
                 "platform": "linux",
                 "version": m["version"],
                 "release": str(m["build_number"]),
-                "maintainer": "UniClipboard <support@uniclipboard.app>",
+                "maintainer": f"{APP_NAME} <support@uniclipboard.app>",
                 "description": "Cross-device clipboard synchronization",
                 "homepage": "https://uniclipboard.app",
                 "license": "AGPL-3.0-only",
@@ -851,7 +851,7 @@ def package(args):
                 z.writestr("portable.dat", "")
                 z.writestr(
                     "README.txt",
-                    "UniClipboard portable mode stores v2 data in data/ beside these programs. Explicit UNIC_HOME overrides this location. Back up data/ before removal.\n",
+                    "Unic portable mode stores v2 data in data/ beside these programs. Explicit UNIC_HOME overrides this location. Back up data/ before removal.\n",
                 )
         elif kind == "setup.exe":
             # NSIS compiles the native installer; execution is accepted only on Windows.

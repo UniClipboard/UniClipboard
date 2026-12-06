@@ -1,5 +1,5 @@
 name: 问题反馈（中文）
-description: 使用中文反馈 UniClipboard 的问题
+description: 使用中文反馈 Unic 的问题
 title: "[Bug] "
 body:
   - type: input

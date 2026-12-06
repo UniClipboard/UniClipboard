@@ -148,32 +148,47 @@ func scenarioQuickPanel(t *testing.T) {
 				if len(options) < 2 || options[1].dimension != "tag" {
 					t.Fatal("expected a favorite suggestion followed by a tag suggestion")
 				}
+				// Suggestions live in their own upward flyout and must not squeeze the history list.
+				if _, ok := tt.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(options[0])); ok {
+					t.Fatal("suggestion rendered inline inside history panel instead of independent flyout")
+				}
+				sw, sh := p.suggestionFlyoutSize()
+				if sw != qpSuggestFlyoutWidth || sh <= 0 {
+					t.Fatalf("unexpected suggestion flyout size %dx%d", sw, sh)
+				}
+				flyout := ui.NewTesterWith(p.suggestView, sw, sh, ui.TesterOptions{Dark: dark})
 				assertHighlight := func(t *testing.T, active int) {
-					proof.Capture(t, tt)
-					img := tt.Image()
+					flyout.Frame()
+					proof.Capture(t, flyout)
+					img := flyout.Image()
+					var rowY [2]float32
 					for i, option := range options[:2] {
 						label := p.tr("建议：") + p.filterLabel(option)
-						row, ok := tt.AccessByRole(ui.RoleButton, label)
+						row, ok := flyout.AccessByRole(ui.RoleButton, label)
 						if !ok {
 							t.Fatalf("missing suggestion %q", label)
 						}
+						rowY[i] = row.Bounds.Y
 						token := "background-primary-default"
 						if i == active {
 							token = "accent-600"
 						}
 						c := p.colors.Color(dark, token)
 						want := color.RGBA{R: c.R, G: c.G, B: c.B, A: c.A}
-						got := img.RGBAAt(int(row.Bounds.X)+10, int(row.Bounds.Y+row.Bounds.H/2))
+						got := img.RGBAAt(int(row.Bounds.X)+4, int(row.Bounds.Y+row.Bounds.H/2))
 						if got != want {
 							t.Errorf("suggestion %q fill = %v, want %v (%s)", label, got, want, token)
 						}
+					}
+					if rowY[0] <= rowY[1] {
+						t.Errorf("expected bottom-up order (option 0 closer to input): row0.Y=%.1f row1.Y=%.1f", rowY[0], rowY[1])
 					}
 				}
 				if !t.Run("initial", func(t *testing.T) { assertHighlight(t, 0) }) {
 					return
 				}
-				tt.Key(0, ui.KeyDown)
-				t.Run("after-down", func(t *testing.T) { assertHighlight(t, 1) })
+				tt.Key(0, ui.KeyUp)
+				t.Run("after-up", func(t *testing.T) { assertHighlight(t, 1) })
 				tt.Key(0, ui.KeyEnter)
 				if len(p.chips) != 1 || p.chips[0].value != options[1].value {
 					t.Fatal("Enter did not accept the highlighted tag")

@@ -22,7 +22,7 @@ export function cloudStatusLabel(status?: CloudStatusSnapshot | null): string {
   if (email) return email;
   const account = status?.account?.trim();
   if (account) return account;
-  return 'UniClipboard Cloud';
+  return 'Unic Cloud';
 }
 
 export async function clearLegacyCloudSession(): Promise<void> {
@@ -78,7 +78,7 @@ function parseCallbackParams(rawUrl: string): { code?: string; state?: string; e
 }
 
 /**
- * Opens UniClipboard Cloud's browser PKCE authorization flow and returns the
+ * Opens Unic Cloud's browser PKCE authorization flow and returns the
  * temporary authorization grant so the Go Engine host completes token exchange,
  * session storage, and credential provisioning without exposing secrets to JS.
  */
@@ -88,7 +88,7 @@ export async function authorizeCloudLogin(options?: {
 }): Promise<CloudAuthorizationGrant> {
   const explicitUrl = options?.cloudUrl?.trim().replace(/\/+$/, '');
   const baseUrl = explicitUrl || DEFAULT_CLOUD_URL;
-  const deviceName = (options?.deviceName?.trim() || 'UniClipboard Mobile').slice(0, 120);
+  const deviceName = (options?.deviceName?.trim() || 'Unic Mobile').slice(0, 120);
   const redirectUri = getRedirectUri();
   const codeVerifier = bytesToBase64Url(Crypto.getRandomValues(new Uint8Array(32)));
   const state = bytesToBase64Url(Crypto.getRandomValues(new Uint8Array(24)));

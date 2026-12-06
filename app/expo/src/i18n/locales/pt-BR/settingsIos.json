@@ -215,7 +215,7 @@
         "title": "Toque em \"Sempre Permitir\" uma vez",
         "detail": "O iOS pede confirmação apenas na primeira execução; depois o envio ocorre silenciosamente em segundo plano."
       },
-      "relayNote": "Com o Relay Híbrido ativado (UniClipboard Cloud ou servidor próprio), o envio em segundo plano começa imediatamente sem esperar a reconexão P2P."
+      "relayNote": "Com o Relay Híbrido ativado (Unic Cloud ou servidor próprio), o envio em segundo plano começa imediatamente sem esperar a reconexão P2P."
     },
     "triggers": {
       "sectionTitle": "Formas rápidas de acionar",

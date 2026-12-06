@@ -7,6 +7,8 @@ import (
 	"strings"
 
 	"github.com/ebitengine/purego/objc"
+
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 // NamedForE2E targets a private pasteboard in an isolated process test.
@@ -19,6 +21,29 @@ func NamedForE2E(name string) (*Board, error) {
 		b.name = name
 	}
 	return b, err
+}
+
+// CaptureSourceForE2E writes a known source marker to a private pasteboard
+// and runs the same source capture used by the macOS clipboard adapter.
+func (b *Board) CaptureSourceForE2E(identifier string) (source *sourceapp.Application, err error) {
+	if b.name == "" || identifier == "" {
+		return nil, errors.New("source capture fixture requires a named pasteboard and a marker")
+	}
+	err = b.use(func(board objc.ID) error {
+		item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+		defer send(item, "release")
+		if !objc.Send[bool](item, objc.RegisterName("setString:forType:"), nsString(identifier), nsString("org.nspasteboard.source")) {
+			return errors.New("could not set the source marker")
+		}
+		items := send(objc.ID(objc.GetClass("NSArray")), "arrayWithObject:", item)
+		send(board, "clearContents")
+		if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+			return errors.New("could not write the source marker")
+		}
+		_, source = pasteboardSource(board)
+		return nil
+	})
+	return
 }
 
 // ReleaseForE2E removes the named pasteboard after all fixture processes exit.

@@ -234,7 +234,7 @@ export function SettingsScreen() {
           }}
           verticalArrangement={{ spacedBy: 16 }}
         >
-          {/* ── UniClipboard Cloud 账号 ── */}
+          {/* ── Unic Cloud 账号 ── */}
           <SettingsSectionItem
             variant="grouped"
             title={t('settings:live.cloudSection')}

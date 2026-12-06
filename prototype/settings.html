@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · 桌面设置重设计原型（BoardUI v2）</title>
+<title>Unic · 桌面设置重设计原型（BoardUI v2）</title>
 <!--
   Interactive HTML prototype redesigning Desktop Settings for the working-tree changes on this branch:
     - Group A: Diagnostics & Privacy (log levels, 15m debug overrides, telemetry signals, log export/dir)
@@ -790,7 +790,7 @@ svg { display: block; flex: none; }
 <div class="proto-bar">
   <div class="proto-row">
     <div class="proto-title">
-      UniClipboard · 桌面设置重设计原型
+      Unic · 桌面设置重设计原型
       <span class="proto-badge">BoardUI v2</span>
     </div>
     <div class="proto-grp">
@@ -1202,7 +1202,7 @@ function renderGeneral() {
         <div class="s-row">
           <div class="s-row-text">
             <div class="s-row-label">登录时启动</div>
-            <div class="s-row-desc">登录操作系统后自动启动 UniClipboard。</div>
+            <div class="s-row-desc">登录操作系统后自动启动 Unic。</div>
           </div>
           <div class="s-row-ctl">
             <button class="switch ${c.launchAtLogin?'on':''}" onclick="toggleLogin()"></button>
@@ -2000,7 +2000,7 @@ function renderAbout() {
       <div class="app-logo">${IC.clip}</div>
       <div style="flex:1;min-width:180px">
         <div style="display:flex;align-items:center;gap:8px">
-          <span style="font-size:17px;font-weight:700">UniClipboard</span>
+          <span style="font-size:17px;font-weight:700">Unic</span>
           <span class="pill ${ch==='alpha'?'warn':''}">${ch==='alpha'?'Alpha':'Stable'}</span>
         </div>
         <div style="font-size:12px;color:var(--text-secondary);margin-top:2px">版本 ${esc(ab.version)}</div>
@@ -2250,7 +2250,7 @@ function renderDialogs() {
       <div class="modal-scrim">
         <div class="modal">
           <h3>请通过系统包管理器升级</h3>
-          <p>你当前通过 Homebrew 安装了 UniClipboard，请在终端执行以下命令升级：</p>
+          <p>你当前通过 Homebrew 安装了 Unic，请在终端执行以下命令升级：</p>
           <div class="cmd-box">
             <span style="flex:1">brew upgrade --cask uniclipboard</span>
             <button class="btn sm subtle" onclick="S.about.copiedCmd=true;showToast('命令已复制');render()">${S.about.copiedCmd?'已复制':'复制命令'}</button>

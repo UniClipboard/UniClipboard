@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-var coreFormats = []string{MimeText, MimeHTML, MimePNG}
+var coreFormats = []string{MimeText, MimeHTML, MimePNG, MimeTIFF, MimeJPEG}
 
 // clone returns a deep copy, so that callers cannot alter engine state.
 func (s State) clone() State {
@@ -181,7 +181,8 @@ func (e *Engine) capsLocked() Capabilities {
 	}
 	if !e.typeAllowedLocked("images") {
 		why = append(why, "images_disabled")
-		eff.ReadFormats, eff.WriteFormats = without(eff.ReadFormats, MimePNG), without(eff.WriteFormats, MimePNG)
+		eff.ReadFormats = without(eff.ReadFormats, MimePNG, MimeTIFF, MimeJPEG)
+		eff.WriteFormats = without(eff.WriteFormats, MimePNG, MimeTIFF, MimeJPEG)
 	}
 	if !e.typeAllowedLocked("files") {
 		why = append(why, "files_disabled")

@@ -197,11 +197,11 @@ def main():
             receipt["dock"] = "FAIL"
             subprocess.run(["swiftc", snapshot / "app/desktop/e2e/testdata/macos-bundle/dock.swift", "-o", dock_probe], check=True, timeout=60)
             subprocess.run([dock_probe], check=True, timeout=5)
-        bundle = task / "UniClipboard Native Acceptance.app"
+        bundle = task / "Unic Native Acceptance.app"
         macos = bundle / "Contents" / "MacOS"
         macos.mkdir(parents=True)
         identifier = "app.uniclipboard.test.bundle." + uuid.uuid4().hex
-        (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier, "CFBundleName": "UniClipboard Native Acceptance", "CFBundleExecutable": "unic-desktop", "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "CFBundleShortVersionString": "0.0.0", "LSUIElement": True, "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True}))
+        (bundle / "Contents" / "Info.plist").write_bytes(plistlib.dumps({"CFBundleIdentifier": identifier, "CFBundleName": "Unic Native Acceptance", "CFBundleExecutable": "unic-desktop", "CFBundlePackageType": "APPL", "CFBundleVersion": "1", "CFBundleShortVersionString": "0.0.0", "LSUIElement": True, "NSPrincipalClass": "NSApplication", "NSHighResolutionCapable": True}))
         executable = macos / "unic-desktop"
         for name, source_path in [("unic-desktop", "./app/desktop/cmd/unic-desktop"), ("unicd", "./app/service/cmd/unicd")]:
             command = ["go", "build", "-race", "-buildvcs=false", "-o", str(macos / name)]

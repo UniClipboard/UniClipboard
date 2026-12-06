@@ -1,6 +1,6 @@
 # Native BoardUI for mygo
 
-A reusable native Go package for the shared BoardUI Desktop presentation. It has no React, WebView, Tailwind runtime or Node runtime dependency. Production GUI, setup and Quick Panel use this package through application-only desktopkit compositions. The independent demo shares its complete view with the software E2E scenarios. It does not connect to UniClipboard services or the system clipboard.
+A reusable native Go package for the shared BoardUI Desktop presentation. It has no React, WebView, Tailwind runtime or Node runtime dependency. Production GUI, setup and Quick Panel use this package through application-only desktopkit compositions. The independent demo shares its complete view with the software E2E scenarios. It does not connect to Unic services or the system clipboard.
 
 The sole source reference is the [official MIT export](https://github.com/BoardUI/boardui/tree/ec5c5eb3e29c2441be63b9422cd54f411ef23466). Source hash, exact font/icon/dependency identities and notices live in [assets/source-lock.json](assets/source-lock.json). The fixed source's button press scale is 0.98; newer skill rules do not override it.
 

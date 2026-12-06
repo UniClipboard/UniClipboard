@@ -91,6 +91,9 @@ type relayContinuation struct {
 type relayChunkWriteResult struct{ err error }
 
 func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, view backendView, traceParent string, k targetKey, h backendHost, queued time.Time, sendLog *peerSendLog) (relaySendResult, bool, error) {
+	if containsOriginalImage(view.set) {
+		return relaySendResult{}, false, nil
+	}
 	started := time.Now()
 	e := b.e
 	bridge := e.relay.handoffBridge(b.id)

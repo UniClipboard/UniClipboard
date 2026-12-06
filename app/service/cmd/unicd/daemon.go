@@ -230,7 +230,7 @@ func serveDaemon(ctx context.Context, mode servicelifecycle.Mode, cancel context
 	mux.HandleFunc("GET /v1/external-api/token", showExternalAPIToken(n))
 	mux.HandleFunc("POST /v1/external-api/token", ensureExternalAPIToken(n))
 	mux.HandleFunc("POST /v1/external-api/token/rotate", rotateExternalAPIToken(n))
-	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle, n.ApplyPlainTextHistory)
+	waitClipboard := registerDesktopClipboard(ctx, mux, sock, lifecycle, n)
 	registerDesktopNotifications(ctx, mux, n, settings, lifecycle)
 	registerDesktopUpdate(ctx, mux, settings, lifecycle, dir, sock)
 	defer func() {

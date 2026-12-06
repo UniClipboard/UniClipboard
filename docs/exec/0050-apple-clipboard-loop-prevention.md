@@ -69,7 +69,7 @@ Engine framework. It does not launch a simulator.
 
 Use an isolated Mac and iPhone signed into the same Apple Account with Handoff
 enabled. Confirm ordinary Universal Clipboard across both directions as a
-positive control. Explicitly send fixture content through UniClipboard without
+positive control. Explicitly send fixture content through Unic without
 changing the source clipboard. Confirm the destination can paste in a real app
 and the source cannot paste that test content through Universal Clipboard.
 Exercise the main iOS app and keyboard extension independently.

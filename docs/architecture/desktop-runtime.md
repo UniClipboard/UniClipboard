@@ -28,6 +28,9 @@ paths:
   - internal/pairnotice
   - internal/v1migration/shortcuts.go
   - internal/localapi
+  - internal/localcontent/content.go
+  - internal/clipboardintegration
+  - internal/nativeboard/board_darwin.go
   - app/service/internal/server
   - app/service/internal/host
   - app/service/internal/luascripts/icon.go
@@ -40,6 +43,7 @@ paths:
   - internal/servicelaunch
   - internal/servicelifecycle
   - app/service/cmd/unicd/daemon.go
+  - app/service/cmd/unicd/clipboard_desktop.go
   - app/service/cmd/unicd/update.go
   - engine/history.go
   - engine/history_cleanup.go
@@ -485,6 +489,10 @@ The final usage release retires a CLI-temporary service. CLI commands do not sto
 `unic history use` requires an available desktop clipboard adapter; starting a temporary service does not supply that adapter.
 See [headless architecture](headless.md) for acquisition, ownership and adapter requirements.
 
+## macOS clipboard images
+
+The native adapter in `unicd` reads the pasteboard's advertised PNG, TIFF or JPEG representation. TIFF and JPEG stay in their original encoding. The capture path stages their bytes in a private temporary file for the in-process Engine import. History restore and automatic application write the original representation under an Engine application ticket. The adapter verifies the native generation and the bytes it reads back before it advances the observation baseline. The Quick Panel reuses this path for history application. See the [local service contract](../contracts/local-service-contract.md#adapter-session).
+
 ## Restore
 
 `unic history use` accepts a history ID or `@N`.
@@ -642,7 +650,7 @@ The activator (either the tray or the public `unic-desktop --quick-panel` entry)
 
 `unic-desktop --quick-panel` borrows an existing non-temporary same-profile `unicd` after read-only setup/migration admission (`setupflow.CheckAdmission`) and online-tray pause checks; it rejects missing, mismatched, retiring or `cli-temporary` services without launching `unicd`, `tray` or `gui` or creating marker files. From a standalone panel, requesting the main window or Quick Panel settings launches `tray` + `gui` through the standard Desktop startup flow when no tray is online. When a tray borrowing a standalone `unicd` exits on its own (`SIGTERM`), it releases shortcuts. The service retains the enabled adapter and any independent Quick Panel remains running; explicit Quit, lightweight GUI close, service restart and migration pause retain their existing view-retirement rules.
 
-Normal Desktop startup prepares the panel role asynchronously after the service and tray integration are ready. The standby role keeps its IPC endpoint, event loop and settings watcher. Each activation creates a new history view and begins its first-page read before native window creation. The view publishes the first page before fetching supplementary settings, tags and device metadata. The flyout is created on demand. After a completed dismissal, the role cancels the view context and destroys both windows without clearing the system clipboard, leaving applied clipboard contents owned by the daemon or the OS. A local Linux explicit copy can retain its selection source in the windowless panel until ownership ends. It clears the previous view's binding and projected rows after teardown. Paste temporarily hides the windows while the controller completes native focus checks and any guarded reopen. The next opening reads fresh history. See the [standby acceptance plan](../exec/quick-panel-idle-research.md).
+Normal Desktop startup prepares the panel role asynchronously after the service and tray integration are ready. The standby role keeps its IPC endpoint, event loop and settings watcher. Each activation creates a new history view and begins its first-page read before native window creation. The view publishes the first page before fetching supplementary settings, tags and device metadata. Preview and suggestion flyouts are created on demand. The suggestion flyout shares the history view's candidate cache and uses geometry measured by the history window. After a completed dismissal, the role cancels the view context and destroys the history window and its flyouts without clearing the system clipboard, leaving applied clipboard contents owned by the daemon or the OS. A local Linux explicit copy can retain its selection source in the windowless panel until ownership ends. It clears the previous view's binding and projected rows after teardown. Paste temporarily hides the windows while the controller completes native focus checks and any guarded reopen. The next opening reads fresh history. See the [standby acceptance plan](../exec/quick-panel-idle-research.md).
 
 The panel submits bounded interaction measurements to the current profile's
 `unicd`. See [Quick Panel interaction telemetry](observability.md#quick-panel-interaction-telemetry).

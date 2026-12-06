@@ -350,7 +350,7 @@ func (e *Engine) dispatchProcessed(ctx context.Context, req SubmitRequest, hash 
 				set, viewErr = e.imageFileSendSet(ctx, c)
 			}
 		} else if !files || pol.Files {
-			set = buildSendSet(c, pol)
+			set = buildBackendSendSet(c, pol, b.ID() == BackendTailcat)
 		}
 		switch {
 		case viewErr != nil:

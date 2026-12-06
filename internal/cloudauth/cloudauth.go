@@ -1,5 +1,5 @@
 // Package cloudauth implements RFC 8252 loopback OAuth 2.0 + PKCE account login
-// against UniClipboard Cloud (https://cloud.uniclipboard.app), cross-process
+// against Unic Cloud (https://cloud.uniclipboard.app), cross-process
 // session persistence, and managed scoped device relay credentials.
 package cloudauth
 
@@ -30,7 +30,7 @@ import (
 )
 
 const (
-	// DefaultCloudURL is the official UniClipboard Cloud origin.
+	// DefaultCloudURL is the official Unic Cloud origin.
 	DefaultCloudURL = "https://cloud.uniclipboard.app"
 
 	// SessionStateActive indicates the Cloud session holds active tokens.
@@ -59,7 +59,7 @@ type LoginOptions struct {
 	HTTPClient *http.Client
 }
 
-// User holds non-secret profile metadata for the signed-in UniClipboard Cloud user.
+// User holds non-secret profile metadata for the signed-in Unic Cloud user.
 type User struct {
 	ClerkUserID string `json:"clerkUserId,omitempty"`
 	Email       string `json:"email,omitempty"`
@@ -77,7 +77,7 @@ func (u User) DisplayLabel() string {
 	if name != "" {
 		return name
 	}
-	return "UniClipboard Cloud"
+	return "Unic Cloud"
 }
 
 // DeviceCredential holds the Cloud-issued short/medium-lived scoped relay
@@ -105,7 +105,7 @@ func (c *DeviceCredential) clone() *DeviceCredential {
 	return &cp
 }
 
-// Session represents a UniClipboard Cloud account session for one profile.
+// Session represents a Unic Cloud account session for one profile.
 // AccessToken, RefreshToken, and DeviceCredential.Credential are secrets and
 // must never be logged or echoed.
 type Session struct {
@@ -192,7 +192,7 @@ type StatusSnapshot struct {
 }
 
 // RelayUsage holds the secret-free monthly hybrid relay usage snapshot
-// returned by UniClipboard Cloud GET /api/relay/v2/usage, enriched with
+// returned by Unic Cloud GET /api/relay/v2/usage, enriched with
 // locally known device credential limits.
 type RelayUsage struct {
 	Tier             string `json:"tier,omitempty"`
@@ -233,7 +233,7 @@ func (s Session) Status(hasSession bool) StatusSnapshot {
 	return out
 }
 
-// APIError represents an HTTP error returned by UniClipboard Cloud without
+// APIError represents an HTTP error returned by Unic Cloud without
 // exposing raw response bodies or secret material.
 type APIError struct {
 	Status int
@@ -277,7 +277,7 @@ func NormalizeAdvertisedRelayURL(raw string) (string, error) {
 	return norm, nil
 }
 
-// ResolveCloudURL validates and normalizes the target UniClipboard Cloud origin.
+// ResolveCloudURL validates and normalizes the target Unic Cloud origin.
 func ResolveCloudURL(explicit string) (string, error) {
 	raw := strings.TrimSpace(explicit)
 	if raw == "" {
@@ -329,7 +329,7 @@ func SessionLockPath(profileDir string) string {
 	return filepath.Join(profileDir, sessionLockName)
 }
 
-// LoadSession reads a persisted UniClipboard Cloud session from profileDir.
+// LoadSession reads a persisted Unic Cloud session from profileDir.
 // Returns (Session{}, false, nil) when no valid session exists.
 func LoadSession(profileDir string) (Session, bool, error) {
 	if strings.TrimSpace(profileDir) == "" {
@@ -450,7 +450,7 @@ func DeleteSession(profileDir string) error {
 	return nil
 }
 
-// Login runs the RFC 8252 loopback OAuth 2.0 + PKCE flow against UniClipboard
+// Login runs the RFC 8252 loopback OAuth 2.0 + PKCE flow against Unic
 // Cloud and returns the signed-in account Session.
 func Login(ctx context.Context, opts LoginOptions) (Session, error) {
 	cloudURL, err := ResolveCloudURL(opts.CloudURL)
@@ -497,18 +497,18 @@ func Login(ctx context.Context, opts LoginOptions) (Session, error) {
 		}
 		q := r.URL.Query()
 		if errParam := strings.TrimSpace(q.Get("error")); errParam != "" {
-			writeCallbackHTML(w, http.StatusBadRequest, "Authorization failed", "UniClipboard Cloud denied or canceled the request.")
+			writeCallbackHTML(w, http.StatusBadRequest, "Authorization failed", "Unic Cloud denied or canceled the request.")
 			deliver(callbackResult{err: fmt.Errorf("cloud authorization failed: %s", classifyCloudErrorCode(errParam))})
 			return
 		}
 		gotState := q.Get("state")
 		code := strings.TrimSpace(q.Get("code"))
 		if subtle.ConstantTimeCompare([]byte(gotState), []byte(state)) != 1 || code == "" {
-			writeCallbackHTML(w, http.StatusBadRequest, "Invalid callback", "State verification failed. Please retry from UniClipboard.")
+			writeCallbackHTML(w, http.StatusBadRequest, "Invalid callback", "State verification failed. Please retry from Unic.")
 			deliver(callbackResult{err: errors.New("cloud callback state mismatch")})
 			return
 		}
-		writeCallbackHTML(w, http.StatusOK, "Signed in to UniClipboard Cloud", "You can close this tab and return to UniClipboard.")
+		writeCallbackHTML(w, http.StatusOK, "Signed in to Unic Cloud", "You can close this tab and return to Unic.")
 		deliver(callbackResult{code: code})
 	})
 
@@ -1056,7 +1056,7 @@ func resolveDeviceName(raw string) string {
 		}
 	}
 	if deviceName == "" {
-		deviceName = "UniClipboard device"
+		deviceName = "Unic device"
 	}
 	if len(deviceName) > 120 {
 		deviceName = deviceName[:120]

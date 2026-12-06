@@ -5,10 +5,10 @@
 
 ## Context
 
-An ordinary system clipboard write can enter both UniClipboard and Apple
+An ordinary system clipboard write can enter both Unic and Apple
 Universal Clipboard. A received item can return over Universal Clipboard
 after the destination applies it. Reformatting can turn the return into a new
-UniClipboard submission. A content-based suppression window also discards
+Unic submission. A content-based suppression window also discards
 intentional new copies with the same content.
 
 ## Decision

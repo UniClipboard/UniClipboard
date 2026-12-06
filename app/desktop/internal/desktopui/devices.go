@@ -1772,7 +1772,7 @@ func (d *viewState) externalChannelDetail(c *ui.Context, k desktopkit.Kit, id st
 
 		// Controls Card
 		deviceSectionCard(c.Key("controls"), k).Gap(12).Children(func() {
-			deviceSectionHeader(c.Key("head"), k, d.tr("渠道控制"), d.tr("外部渠道无法提供 UniClipboard 设备身份证明，因此没有设备指纹，也不共享设备级信任。"), nil)
+			deviceSectionHeader(c.Key("head"), k, d.tr("渠道控制"), d.tr("外部渠道无法提供 Unic 设备身份证明，因此没有设备指纹，也不共享设备级信任。"), nil)
 			ui.Column(c.Key("box")).Radius(12).Background(deviceInspectorCardBg(k)).
 				Border(1, deviceCardBorder(k)).Clip().Children(func() {
 				ui.Row(c.Key("row-en")).Padding(12, 14).Gap(10).AlignItems(ui.Center).Children(func() {
@@ -2283,7 +2283,7 @@ func (d *viewState) pairingSheetBody(c *ui.Context, k desktopkit.Kit) {
 		switch d.deviceTask {
 		case "invite":
 			ticket := d.inviteMode == "ticket"
-			intro := d.tr("在另一台设备的 UniClipboard 中扫码或输入下方一次性配对码，随后核对指纹即可完成关联。")
+			intro := d.tr("在另一台设备的 Unic 中扫码或输入下方一次性配对码，随后核对指纹即可完成关联。")
 			if ticket {
 				intro = d.tr("使用手机端扫描下方二维码，或复制完整票据到另一台设备，随后核对指纹即可完成关联。")
 			}

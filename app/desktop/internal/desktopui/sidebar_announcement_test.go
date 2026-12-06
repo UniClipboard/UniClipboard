@@ -36,7 +36,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 					{
 						ID:          "v2-release",
 						Severity:    "info",
-						Title:       "UniClipboard 2.0 全新发布",
+						Title:       "Unic 2.0 全新发布",
 						Content:     "探索 2.0 全新功能与体验升级。",
 						ActionURL:   "https://www.uniclipboard.app/blog/v2",
 						PublishedAt: "2026-11-25T00:00:00Z",
@@ -49,7 +49,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				})
 				tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
-				card, ok := tt.AccessByRole(ui.RoleRegion, "UniClipboard 2.0 全新发布")
+				card, ok := tt.AccessByRole(ui.RoleRegion, "Unic 2.0 全新发布")
 				if !ok {
 					t.Fatal("announcement card missing from sidebar")
 				}
@@ -74,7 +74,7 @@ func TestSidebarFlareReleaseAnnouncements(t *testing.T) {
 				if len(dismissedIDs) != 1 || dismissedIDs[0] != "v2-release" {
 					t.Fatalf("dismissedIDs=%v want [v2-release]", dismissedIDs)
 				}
-				if _, ok := tt.AccessByRole(ui.RoleRegion, "UniClipboard 2.0 全新发布"); ok {
+				if _, ok := tt.AccessByRole(ui.RoleRegion, "Unic 2.0 全新发布"); ok {
 					t.Fatal("remote announcement remained visible after CTA click")
 				}
 			})

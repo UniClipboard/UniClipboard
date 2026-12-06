@@ -108,7 +108,7 @@ def publish(args):
                     "tag_name": tag,
                     "target_commitish": m["source_sha"],
                     "name": "Pacman stable repository (x86_64)",
-                    "body": "Signed UniClipboard x86_64 package index.",
+                    "body": "Signed Unic x86_64 package index.",
                     "draft": True,
                     "prerelease": True,
                     "make_latest": "false",

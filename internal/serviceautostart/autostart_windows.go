@@ -47,7 +47,7 @@ switch ($env:UNIC_TASK_OPERATION) {
     'install' {
         $definition = $scheduler.NewTask(0)
         $definition.RegistrationInfo.Source = $owner
-        $definition.RegistrationInfo.Description = 'UniClipboard background service'
+        $definition.RegistrationInfo.Description = 'Unic background service'
         $definition.Principal.UserId = $sid
         $definition.Principal.LogonType = 3
         $definition.Principal.RunLevel = 0

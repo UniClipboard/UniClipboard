@@ -1,4 +1,4 @@
-# 0011 执行记录：本机 UniClipboard v1 历史迁移
+# 0011 执行记录：本机 Unic v1 历史迁移
 
 - 日期：2026-11-08。
 - 工作分支：`feat/v1-history-migration`。
@@ -77,7 +77,7 @@ UNIC_V1_TEST_TARGET="目标目录" go test -v ./app/desktop/internal/host -run '
 
 第一条会实际导入并重复验证目标。默认自动测试不会读取个人目录或钥匙串。临时备份在最终校验通过后清理，固定 Rust 夹具的编译缓存也已清理。
 
-操作命令见[桌面说明](../../app/desktop/README.md#从本机-uniclipboard-v1-迁移)。
+操作命令见[桌面说明](../../app/desktop/README.md#从本机-unic-v1-迁移)。
 
 ## 交付边界
 

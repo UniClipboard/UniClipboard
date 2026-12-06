@@ -1,6 +1,7 @@
 package clipboardintegration
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
 // clipboardHost connects the system clipboard to the engine, following the
@@ -65,10 +67,11 @@ func (c *Clipboard) lost(err error) bool {
 // clipboard: it is not synced, and copying something else afterwards is a real
 // change.
 func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engine.LeaseID, error) {
-	in, err := contentInput(s)
+	in, closeReaders, err := localcontent.InputWithStaging(s)
 	if err != nil {
 		return "", nil
 	}
+	defer closeReaders()
 	h, err := c.e.ImportContent(ctx, in)
 	if err != nil {
 		var ee *engine.Error
@@ -168,6 +171,7 @@ func (c *Clipboard) tickLocked(ctx context.Context) {
 		}
 	}
 	s, marker, err := readForCapture(c.board)
+	defer s.ReleaseOriginalImages()
 	if err != nil {
 		return // transient: the owner changed mid-read, or the board is locked
 	}
@@ -339,7 +343,7 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 		}
 		return
 	}
-	snap, ok := c.writeTicket(ctx, tk)
+	category, ok := c.writeTicket(ctx, tk)
 	if !ok {
 		return
 	}
@@ -352,30 +356,33 @@ func (c *Clipboard) tryApply(ctx context.Context) {
 	} else {
 		who = c.name(ctx, r.PeerID)
 	}
-	c.emit(api.Event{Kind: "received", Peer: who, Info: describe(snap)})
+	c.emit(api.Event{Kind: "received", Peer: who, Info: category})
 }
 
 // writeTicket writes the ticket's content to the clipboard and reports the
 // result with what was read back as baseline, so the write does not bounce
-// back. It returns false if the content could not be applied (the ticket is
-// closed either way). c.mu held.
-func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (clip.Snapshot, bool) {
+// back. It returns the applied content category on success. The ticket is
+// closed either way. c.mu held.
+func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (string, bool) {
 	snap, hasFiles, err := c.snapshotOf(ctx, tk)
+	defer snap.ReleaseOriginalImages()
 	if err != nil {
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
-		return snap, false
+		return "", false
 	}
 	current, marker, readErr := readForCapture(c.board)
 	expected := c.copyID(current)
-	if readErr != nil || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
-		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID) {
+	conflict := readErr != nil || current.ObservationHash() != c.seen || (expected != "" && expected != c.seenCopyID) ||
+		((marker != "" || c.blockedCopyID != "") && current.CopyID != c.blockedCopyID)
+	current.ReleaseOriginalImages()
+	if conflict {
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeDeferred, ErrorCode: "conflict"})
 		c.release(tk.LeaseID)
 		if readErr == nil {
 			c.tickLocked(ctx)
 		}
-		return snap, false
+		return "", false
 	}
 	written, writeErr := writeBoard(c.board, snap, expected)
 	if writeErr != nil && written == "" {
@@ -387,12 +394,13 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (cli
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: outcome, ErrorCode: "write_failed"})
 		c.release(tk.LeaseID)
 		c.tickLocked(ctx)
-		return snap, false
+		return "", false
 	}
 
 	// The system may add representations of its own to what was written; what
 	// is on the clipboard now is the baseline, so that it does not bounce back.
 	back, marker, rerr := readForCapture(c.board)
+	defer back.ReleaseOriginalImages()
 	if writeErr != nil || rerr != nil || marker != "" || !matchesWrittenSnapshot(snap, back, written) {
 		c.endUnverifiedApply(ctx, tk, snap, back, rerr)
 		if marker != "" && rerr == nil {
@@ -400,7 +408,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (cli
 		} else {
 			c.observeAfterUnverifiedWrite(ctx, back, rerr, written, writeErr)
 		}
-		return snap, false
+		return "", false
 	}
 	c.reconcileFiles(ctx, back)
 	c.uncertainWrite = nil
@@ -417,7 +425,7 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (cli
 	if err != nil {
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
 		c.epoch = ""
-		return snap, false
+		return "", false
 	}
 	c.seq++
 	err = c.e.ReportApplyResult(ctx, engine.ApplyResult{
@@ -430,11 +438,11 @@ func (c *Clipboard) writeTicket(ctx context.Context, tk engine.ApplyTicket) (cli
 		// ticket. Look at the clipboard as it really is.
 		_ = c.e.ReportApplyResult(ctx, engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "conflict"})
 		c.epoch = ""
-		return snap, false
+		return "", false
 	}
 	c.seen, c.seenCopyID = back.ObservationHash(), back.CopyID
 	c.blockedCopyID = ""
-	return snap, true
+	return describe(snap), true
 }
 
 func (c *Clipboard) endUnverifiedApply(ctx context.Context, ticket engine.ApplyTicket, snap, back clip.Snapshot, readErr error) {
@@ -626,11 +634,27 @@ func (c *Clipboard) snapshotOf(ctx context.Context, tk engine.ApplyTicket) (s cl
 		return s, true, nil
 	}
 	for _, p := range h.Content.Parts {
+		if clip.IsOriginalImage(p.MIME) {
+			if !supportsOriginalImages(c.board) {
+				continue
+			}
+			part, err := readOriginalImage(ctx, c.e, h.LeaseID, p)
+			if err != nil {
+				s.ReleaseOriginalImages()
+				return clip.Snapshot{}, false, err
+			}
+			s.Parts = append(s.Parts, part)
+			continue
+		}
 		data, err := readPart(ctx, c.e, h.LeaseID, p.ID)
 		if err != nil {
-			return s, false, err
+			s.ReleaseOriginalImages()
+			return clip.Snapshot{}, false, err
 		}
 		s.Parts = append(s.Parts, clip.Part{Format: p.MIME, Data: data})
+	}
+	if s.Empty() {
+		return s, false, &engine.Error{Code: engine.CodeUnsupported, Message: "nothing to write to the clipboard"}
 	}
 	return s, false, nil
 }
@@ -643,6 +667,7 @@ func (c *Clipboard) Send(ctx context.Context, s clip.Snapshot) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	back, lease, err := c.writeSnapshot(ctx, s, nil)
+	defer back.ReleaseOriginalImages()
 	if err != nil {
 		return err
 	}
@@ -687,6 +712,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 	}
 	back, marker, err := readForCapture(c.board)
 	if err != nil {
+		back.ReleaseOriginalImages()
 		c.observeAfterUnverifiedWrite(ctx, back, err, written, writeErr)
 		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard read-back failed"}
 	}
@@ -696,6 +722,7 @@ func (c *Clipboard) writeSnapshot(ctx context.Context, s clip.Snapshot, retainFi
 		} else {
 			c.observeAfterUnverifiedWrite(ctx, back, nil, written, writeErr)
 		}
+		back.ReleaseOriginalImages()
 		return clip.Snapshot{}, "", &engine.Error{Code: engine.CodeConflict, Message: "clipboard changed during copy"}
 	}
 	c.uncertainWrite = nil
@@ -757,7 +784,7 @@ func sameWrittenSnapshot(want, back clip.Snapshot) bool {
 	for _, p := range want.Parts {
 		found := false
 		for _, q := range back.Parts {
-			if p.Format == q.Format && string(p.Data) == string(q.Data) {
+			if p.Format == q.Format && sameRepresentation(p, q) {
 				found = true
 			}
 		}
@@ -766,6 +793,19 @@ func sameWrittenSnapshot(want, back clip.Snapshot) bool {
 		}
 	}
 	return true
+}
+
+func sameRepresentation(want, back clip.Part) bool {
+	if want.Path == "" && back.Path == "" {
+		return bytes.Equal(want.Data, back.Data)
+	}
+	size := func(p clip.Part) int64 {
+		if p.Path != "" {
+			return p.Size
+		}
+		return int64(len(p.Data))
+	}
+	return size(want) == size(back) && clip.ImageDigest(want.Data, want.SHA256) == clip.ImageDigest(back.Data, back.SHA256)
 }
 
 func (c *Clipboard) IgnoreReceipts(ids []engine.ReceiptID) {

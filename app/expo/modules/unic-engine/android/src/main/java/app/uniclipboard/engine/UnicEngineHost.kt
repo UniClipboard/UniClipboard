@@ -1476,7 +1476,7 @@ internal object UnicEngineHost {
       }
       return false
     }
-    val clip = ClipData.newPlainText("UniClipboard", text)
+    val clip = ClipData.newPlainText("Unic", text)
     return writeForegroundClipboard(app, clip, allowWrite)
   }
 
@@ -1493,7 +1493,7 @@ internal object UnicEngineHost {
       }
       return false
     }
-    val clip = ClipData.newUri(app.contentResolver, "UniClipboard", contentUri)
+    val clip = ClipData.newUri(app.contentResolver, "Unic", contentUri)
     return writeForegroundClipboard(app, clip, allowWrite)
   }
 

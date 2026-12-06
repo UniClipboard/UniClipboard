@@ -199,11 +199,13 @@ func (c *processingContext) SetExpire(v time.Duration) error {
 
 func describePipelineItem(id string, c *contentObj, origin pipelineOrigin) pipelineItem {
 	i := pipelineItem{SourceApplication: c.source.Clone(), ID: id, Type: "text", Origin: origin}
+	hasImage := false
 	for _, p := range c.parts {
 		if p.desc.Kind == PartFile {
 			i.Files = append(i.Files, pipelineFile{Name: p.desc.Name, Size: p.desc.Size})
 		} else {
 			i.Formats = append(i.Formats, p.desc.MIME)
+			hasImage = hasImage || isImageRepresentation(p.desc.MIME)
 			if p.desc.MIME == MimeText {
 				if p.data != nil {
 					i.Text = string(p.data)
@@ -217,7 +219,7 @@ func describePipelineItem(id string, c *contentObj, origin pipelineOrigin) pipel
 	}
 	if len(i.Files) != 0 {
 		i.Type = "files"
-	} else if slices.Contains(i.Formats, MimePNG) {
+	} else if hasImage {
 		i.Type = "image"
 	}
 	if directoryReference(c) {

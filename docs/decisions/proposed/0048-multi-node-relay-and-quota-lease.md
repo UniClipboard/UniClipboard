@@ -15,7 +15,7 @@ Two production findings make a single-authority full-snapshot model unsuitable a
 
 ## Decision
 
-Adopt a **Cloud-as-Ledger, Relay-as-Edge-Lease** multi-node architecture across `uc-cloud`, `UniClipboard/relay`, and `UniClipboard` clients:
+Adopt a **Cloud-as-Ledger, Relay-as-Edge-Lease** multi-node architecture across `uc-cloud`, `UniClipboard/relay`, and `Unic` clients:
 
 ### 1. Clear Responsibility Split (`uc-cloud` vs Relay Nodes)
 

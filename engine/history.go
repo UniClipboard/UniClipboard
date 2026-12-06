@@ -21,6 +21,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
@@ -420,6 +421,9 @@ func (e *Engine) persistHistoryMode(ctx context.Context, pc *processedContent, d
 	}
 	for _, p := range c.parts {
 		sp := store.HistoryPart{Kind: "rep", MIME: p.desc.MIME, Size: p.desc.Size}
+		if p.desc.Kind == PartRepresentation && clip.IsOriginalImage(p.desc.MIME) {
+			sp.Version = p.sha256
+		}
 		switch {
 		case p.desc.Kind == PartFile && persistentRef(p) != "":
 			// The host keeps this file: remember where, copy nothing.
@@ -726,6 +730,13 @@ func (e *Engine) loadHistoryContentFor(id HistoryID, send bool) (*contentObj, *E
 			if st.Size() < sp.Size {
 				e.cache.release(c.cached)
 				return nil, newErr(CodeResourceExpired, "the stored content is damaged")
+			}
+			if clip.IsOriginalImage(sp.MIME) {
+				if st.Size() != sp.Size || !validOriginalImageDigest(sp.Version) {
+					e.cache.release(c.cached)
+					return nil, newErr(CodeResourceExpired, "the stored image is damaged")
+				}
+				p.sha256 = sp.Version
 			}
 			p.path = path
 			c.blobs = append(c.blobs, sp.Blob)

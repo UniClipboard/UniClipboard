@@ -35,7 +35,7 @@ func TestFetchMarketplaceRemoteCacheAndFallback(t *testing.T) {
 				{
 					ID:            "unic.wenshushu",
 					Name:          "文叔叔临时分享",
-					Author:        "UniClipboard 官方",
+					Author:        "Unic 官方",
 					Official:      true,
 					Category:      "share",
 					Version:       "0.2.0",

@@ -47,7 +47,12 @@ PlaintextStream = u32_be(len(header_json)) || header_json || part[0].bytes || pa
 
 - `header_json` 为 UTF-8 编码的 `wire.Clip` JSON（含 `t="clip"`、`id=transfer_id`、`origin=sender_device_id`、`ts`、`hash`、`source_application`、`parts[{kind,name,size}]`），最大 `wire.MaxControl`（1 MiB）。
 - The encrypted `header_json` can include `send_seq` as a nonzero unsigned 64-bit number and `send_intent` as `automatic` or `explicit`. Direct, hedged and handoff routes of one dispatch share these values. An omitted sequence means the sender uses arrival order. These fields are authenticated by the encrypted payload and stay inside it. The signed outer envelope and its version remain unchanged.
-- `part[k].bytes` 严格等于 `parts[k].size` 字节，按索引顺序紧接拼接。
+- Concatenate part bodies in order. Their encoded lengths are
+  `parts[k].zstd_bytes` for compressed TIFF or `parts[k].size` otherwise.
+  Original images use the [peer image framing](sync-backend-contract.md#original-image-parts).
+  The sender compresses before chunk encryption. Relay admission and quota
+  use the encoded body and ciphertext. The receiving Engine admits and stages
+  the restored body under its original-size limits. The outer envelope is unchanged.
 - Relay-first and small online Relay sends use the following layout for `PlaintextStream`. [P2P-to-Relay continuation](#54-p2p-to-relay-continuation) uses its own chunk sizes.
   - 总长度 ≤ `SINGLE_CHUNK_THRESHOLD`（默认 **2 MiB**）：`N = 1`，`chunk_size = len(PlaintextStream)`；
   - 总长度 > `SINGLE_CHUNK_THRESHOLD`：`chunk_size = 1048576`（1 MiB），`N = ceil(len(PlaintextStream) / chunk_size)`，上限 `MAX_CHUNKS = 4096`。
@@ -159,6 +164,12 @@ sig          = Ed25519.Sign(sk_sender, "unic/relay-envelope-sig/v1\0" || envelop
   - `delivery_token` 与 `mailbox_id` 属于秘密字段，存入本机受保护数据库，**绝不出现在状态 DTO、事件、日志或错误信息中**。
   - **SSRF and peer-origin validation**: `onPeerRelayProfile` admits a peer-advertised `relay_origin` only when the peer is a `trusted` device and `ValidatePeerOrigin` confirms `NormalizeRelayOrigin(prof.RelayOrigin)` matches this device's active configured canonical relay origin (`cli.Origin()`). Explicitly configured self-hosted origins (`sync.relay.url` / `UNIC_RELAY_URL`) accept canonical `https://` or `http://` and may reside on private networks, whereas unknown/mismatched peer-advertised origins are rejected and presigned object-storage URLs retain strict SSRF/private-IP blocking (unless loopback storage is explicitly enabled for local tests).
   - **撤销联动**：执行 `UnpairDevice` 或 `RemoveBinding` 时，本机立即删除该对端已保存的 `relay_profile`，并向自身中转服务提交 `DELETE /v1/relay/mailboxes/{mailbox_id}/senders/{token_hash}` 吊销其投递令牌（尽力而为；即便网络离线，本机接收验证第 3 步仍会彻底拒绝该设备信封）。
+
+The Engine stores the last authenticated `original_images` negotiation
+with the peer's relay route. The sender rejects original-image delivery to
+a route without this capability. A newly received profile without the
+capability clears its recorded support. Version changes are unknown while
+the target stays offline.
 
 ### 3.2 接收方请求鉴权（Owner Auth）
 
@@ -286,7 +297,12 @@ To eliminate object-storage round-trips (`PUT`/`HEAD`/`COPY`/`GET`/`DELETE`) for
 当 `dispatchProcessed` 针对目标集合中的某台已授权设备 `D` 派发发送视图时：
 
 1. 若 `builtin.tailcat` 存在与 `D` 的有效活跃会话（`connected` 且 `trustRevision` 匹配）→ 优先派发至 P2P。符合 [small online deliveries](#44-small-online-deliveries-with-releasable-relay-quota) 条件的投递可在发送过程中启动中转；Other eligible online deliveries within the encrypted size limit use [P2P-to-Relay continuation](#54-p2p-to-relay-continuation).
-2. 否则，若中转已启用、策略允许、存在有效 `relay_profile` 且视图总字节数 ≤ `effective_relay_max_bytes` → **0 等待启动中转发送**，同时异步调用 P2P 传输的 `WakePeer(D)` 重置退避并立即尝试建连。
+2. Start Relay without waiting when enabled, permitted by policy, and allowed
+   by a valid `relay_profile`. Check the encoded body total against
+   `effective_relay_max_bytes`. Compress TIFF before this check and report
+   `limit_exceeded` if the encoded body exceeds the cap. Wake the P2P
+   transport asynchronously. Original images use ordinary direct delivery
+   while connected and are excluded from online chunk continuation.
 3. 否则：
    - 若超过中转大小上限 → 目标记录失败/跳过原因 `relay_size_exceeded`（自动同步）或返回明确可展示错误（显式发送）；
    - 若无中转路由或中转已禁用 → 维持原有 `no_targets` 行为。

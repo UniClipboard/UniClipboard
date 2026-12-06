@@ -100,7 +100,7 @@ application pasteboard logs. The local test showed the system permission
 prompt and passed all three live flows with the same clipboard command.
 
 The live iOS flow now creates the clipboard item through UIKit in a separate
-simulator fixture app. Maestro returns to UniClipboard, verifies that history
+simulator fixture app. Maestro returns to Unic, verifies that history
 does not contain the item yet, selects Upload clipboard, and checks intake
 and search. The fixture is built into the test output and identified by its
 hash. The workflow retains pasteboard diagnostics and the count of matching

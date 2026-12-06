@@ -756,7 +756,7 @@
 
 <script>
 const I = {
-  brand:'<svg viewBox="0 0 1254 1254" aria-label="UniClipboard"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>',
+  brand:'<svg viewBox="0 0 1254 1254" aria-label="Unic"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>',
   clip:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2.5" width="8" height="4" rx="1.2"/><path d="M16 4.5h2a2 2 0 0 1 2 2V19a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6.5a2 2 0 0 1 2-2h2"/><path d="m9 13.5 2.2 2.2 4.3-4.7"/></svg>',
   folder:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4.2l2 2H19a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   sd:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3h9l4 4v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9 7v3M12 7v3M15 7v3"/></svg>',
@@ -966,7 +966,7 @@ function confirmContent(invalidRow=''){
     <div class="m3-seg-row warn">
       <div class="m3-avatar warn">${I.warn}</div>
       <div class="m3-row-body">
-        <div class="m3-row-title"><b>开始前，请先退出 UniClipboard v1</b></div>
+        <div class="m3-row-title"><b>开始前，请先退出 Unic v1</b></div>
         <div class="m3-row-sub">请先停止旧版后台监听服务或常驻通知。应用不会自动停止旧版。</div>
       </div>
     </div>
@@ -995,7 +995,7 @@ function progressBlock(mode){
 /* ---------- 各状态页面 ---------- */
 const PAGES = {
   'w-detecting': () => welcomePage(`<span class="m3-spin"></span><span>正在检查这台设备上的 v1 数据…</span>`, '', S.pendingStart),
-  'w-found':     () => welcomePage(`${I.check}<span>发现 UniClipboard v1 的数据</span>`, 'found', false),
+  'w-found':     () => welcomePage(`${I.check}<span>发现 Unic v1 的数据</span>`, 'found', false),
   'w-none':      () => welcomePage('', '', false),
   'w-error':     () => welcomePage(
     `<div style="display:flex;align-items:center;gap:6px">${I.warn}<span>无法检查本机 v1 数据</span></div>
@@ -1047,7 +1047,7 @@ const PAGES = {
         <div class="m3-bio-box">
           <div style="font-size:18px;font-weight:500">验证身份</div>
           <div style="font-size:13.5px;color:var(--m3-on-surface-variant);max-width:280px">
-            使用指纹或锁屏凭据解锁 Android Keystore 中的 UniClipboard v1 密钥
+            使用指纹或锁屏凭据解锁 Android Keystore 中的 Unic v1 密钥
           </div>
           <div class="m3-bio-ring">${I.fp}</div>
           <div style="font-size:12.5px;color:var(--m3-on-surface-variant)">请轻触指纹传感器</div>
@@ -1191,7 +1191,7 @@ function welcomePage(detectHtml, chipCls, waiting){
   return `
     <div class="m3-welcome">
       <div class="m3-emblem">${I.brand}</div>
-      <h1>欢迎使用 UniClipboard</h1>
+      <h1>欢迎使用 Unic</h1>
       <p class="slogan">让每一次复制更有用</p>
       ${detectHtml ? `<div class="m3-detect-chip ${chipCls}">${detectHtml}</div>` : '<div style="height:68px"></div>'}
     </div>

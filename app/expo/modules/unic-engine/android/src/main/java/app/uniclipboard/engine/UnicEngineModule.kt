@@ -1095,7 +1095,7 @@ class UnicEngineModule : Module() {
               type = mime
               putExtra(Intent.EXTRA_STREAM, uri)
               putExtra(Intent.EXTRA_SUBJECT, fileName)
-              clipData = ClipData.newRawUri("UniClipboard", uri)
+              clipData = ClipData.newRawUri("Unic", uri)
               addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
             onMainSync {
@@ -1236,7 +1236,7 @@ class UnicEngineModule : Module() {
       val context = appContextOrThrow()
       onMainSync {
         val clipboard = context.getSystemService(ClipboardManager::class.java)
-        val clip = ClipData.newPlainText("UniClipboard", text)
+        val clip = ClipData.newPlainText("Unic", text)
         clip.description.extras = PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
         clipboard.setPrimaryClip(clip)
       }
@@ -1248,7 +1248,7 @@ class UnicEngineModule : Module() {
       remote("markSelfAppliedText", text)
       onMainSync {
         val clipboard = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText("UniClipboard", text))
+        clipboard.setPrimaryClip(ClipData.newPlainText("Unic", text))
       }
     }.runOnQueue(engineScope)
 
@@ -1272,7 +1272,7 @@ class UnicEngineModule : Module() {
             val uri = FileProvider.getUriForFile(activity, "${activity.packageName}.unic.fileprovider", file)
             Intent(MediaStore.ACTION_IMAGE_CAPTURE).apply {
               putExtra(MediaStore.EXTRA_OUTPUT, uri)
-              clipData = ClipData.newRawUri("UniClipboard", uri)
+              clipData = ClipData.newRawUri("Unic", uri)
               addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
           } else if (Build.VERSION.SDK_INT >= 33) {
@@ -1377,7 +1377,7 @@ class UnicEngineModule : Module() {
             if (uris.isNotEmpty()) {
               if (uris.size == 1) putExtra(Intent.EXTRA_STREAM, uris.first())
               else putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
-              clipData = ClipData.newRawUri("UniClipboard", uris.first()).also { clip ->
+              clipData = ClipData.newRawUri("Unic", uris.first()).also { clip ->
                 uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
               }
               addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -127,7 +128,7 @@ func (n *Node) commitExplicit(ctx context.Context, v api.SubmitInput) (result en
 	if err == nil && out.SyncDisposition == engine.SyncQueued {
 		info := "text"
 		for _, p := range v.Snapshot.Parts {
-			if p.Format == "image/png" {
+			if p.Format == clip.PNG || clip.IsOriginalImage(p.Format) {
 				info = "image"
 			}
 		}

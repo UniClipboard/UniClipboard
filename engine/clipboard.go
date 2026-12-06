@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -188,6 +189,10 @@ func hashContentParts(parts []*partRec) string {
 	h := sha256.New()
 	for _, p := range reps {
 		switch {
+		case clip.IsOriginalImage(p.desc.MIME):
+			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.desc.MIME), p.desc.MIME, p.desc.Size)
+			digest := clip.ImageDigest(p.data, p.sha256)
+			h.Write(digest[:])
 		case p.data != nil:
 			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.desc.MIME), p.desc.MIME, len(p.data))
 			h.Write(p.data)
@@ -586,7 +591,7 @@ func (e *Engine) appliable(c *contentObj, sy BackendSyncPolicy) bool {
 			if sy.Files && e.host.WriteFiles {
 				return true
 			}
-		case p.desc.MIME == MimePNG:
+		case isImageRepresentation(p.desc.MIME):
 			if sy.Images && contains(e.host.WriteFormats, p.desc.MIME) {
 				return true
 			}

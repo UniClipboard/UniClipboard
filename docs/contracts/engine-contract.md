@@ -202,7 +202,7 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `HostCapabilities` 包含 `ReadFormats`、`WriteFormats`（MIME 集合）、`ReadFiles`、`WriteFiles`，以及观察与应用状态 `available | permission_required | unavailable | unsupported`。能力描述宿主当前能做什么，不代表远端支持什么。
 
-`Capabilities` 返回宿主声明、核心支持格式和有效交集，以及因配置/挂起导致不可用的原因。初版核心支持 text/plain、text/html、image/png 和普通文件；未知格式返回 `unsupported`。能力变化不改变信任，不清空已收到的内容，也不自动触发系统读写。
+`Capabilities` returns the host declarations, the core formats, their effective intersection, and reasons why configuration or suspension makes a capability unavailable. The core supports `text/plain`, `text/html`, `image/png`, `image/tiff`, `image/jpeg`, and regular files. Unknown formats return `unsupported`. Capability changes preserve trust and received content. They do not trigger system clipboard reads or writes.
 
 Host format and file declarations describe system clipboard integration. They do not restrict `ImportContent`,
 explicit commit, received-content admission, history reads or export. `CoreFormats` describes supported representations;
@@ -252,14 +252,15 @@ Paired device queries include the optional `Device.Info` field (`device_info` in
 
 ### 6.1 输入与描述
 
-`ContentInput` 包含 `Representations[]` 与 `Files[]`。每个内存表示提供 MIME、声明 Size 及 io.Reader。每个文件提供展示 Name、MIME（可缺省为 application/octet-stream）、声明 Size，以及二选一的来源：`Reader`（流，复制进核心）或 `Source`（引用）。`Source` 是宿主实现的 `FileSource{Open(ctx) (io.ReadCloser, FileMeta, error)}`，`FileMeta{Size, Version}`，Version 是宿主给的不透明变更标记（桌面可用修改时间）。两者都给或都不给报 invalid_argument。Reader 由调用者关闭，Import 返回前调用者不得修改或并发读取；SDK 不保留 Reader。公开 API 不接收路径。
+`ContentInput` contains `Representations[]` and `Files[]`. Each representation supplies a MIME type, a declared `Size`, and an `io.Reader`. Each file supplies a display `Name`, a MIME type that defaults to `application/octet-stream`, a declared `Size`, and exactly one of `Reader` or `Source`. Engine copies the stream from `Reader`. A `Source` implements `FileSource{Open(ctx) (io.ReadCloser, FileMeta, error)}`. Its `FileMeta{Size, Version}` uses an opaque version value supplied by the host. Engine returns `invalid_argument` when a file supplies both sources or neither source. The caller owns the reader and does not modify or read it concurrently during import. Engine does not retain the reader. The API does not accept paths.
 
 引用语义：导入时只调用一次 Open 校验大小等于声明值，不读取内容，不计入 MaxStoredBytes。开始传输和 ReadContent 时再次 Open，大小或 Version 与导入时不同、文件已不存在，均以 `source_changed` 失败，不重试、不补发。宿主必须在内容被租约、操作或读取句柄引用期间保持文件可打开。
 
-- 文本和 HTML 是有效 UTF-8；PNG 须为可解码 PNG。一个内容最多包含每种 MIME 一个内存表示，重复 MIME 或空内容报 invalid_argument。不同表示被视为同一内容的替代表示。
+- Text and HTML require valid UTF-8. PNG and JPEG require valid image configuration headers. TIFF requires a valid header and first directory offset. Engine streams TIFF and JPEG into private files and preserves the original MIME and bytes. A content item can contain one representation per MIME type. Duplicate formats and empty content return `invalid_argument`. Different representations are alternatives for the same content.
 - 不遍历文件夹，不接受目录输入。文件名称只用作展示和安全落盘名称，不用作路径；消除目录分隔、`.`、`..` 等路径语义，重复名可存在且 PartID 不同。
 - A regular file may contain zero bytes. A nonempty set of zero-byte files is content and must follow the same receive, history and export path as other files. Empty representations and a snapshot without parts remain invalid.
-- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. Protocol caps are 64 MiB per representation, 2 GiB per file, 4 GiB total and 4096 parts. Import enforces the configured total limit. The configured per-file limit applies when transfer starts, so a larger local source can still be imported.
+- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. The caps are 128 MiB per TIFF or JPEG representation, 64 MiB per other representation, 2 GiB per file, 4 GiB total and 4096 parts. Import enforces the configured total limit and Engine storage budget. The configured per-file limit applies when transfer starts, so a larger local source can still be imported.
+- The Images policy applies to PNG, TIFF, and JPEG. Clipboard writes require the host to declare support for the representation's MIME type. TIFF and JPEG use the paired built-in transport. Legacy plugin backends and plugin-facing format and part lists omit them. The built-in image export action can read these formats through the same content lease.
 - Import 返回 `ContentHandle{Content: ContentDescriptor, LeaseID}`。Descriptor 包含 ID、各 part 的 PartID、Kind（representation/file）、MIME、Name、Size、是否引用（Referenced）和总大小；不含字节、路径和 hash。
 - 文件与表示可同时导入/传输；自动应用沿用桌面“文件优先”规则。宿主不支持的表示可跳过；无任何可应用表示时报告 unsupported，不假装成功。
 
@@ -448,7 +449,12 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 12. **PNG 校验**：只校验文件头和尺寸信息（`png.DecodeConfig`），不做整图解码，避免 64 MiB 图片导入时的内存放大；损坏的像素数据会在应用端暴露。
 13. **清理范围**：`New` 只删除 `InboxDir` 下以 `unic-content-` 开头的目录（数据目录锁保证它们属于已死的实例）。旧的 `clip-*` 由桌面适配在迁移时处理，SDK 不碰，因为 `InboxDir` 可能是用户自己的目录。
 14. **引用的校验**：`FileMeta` 全等比较（大小和 Version）；`Open` 返回不存在或无权限一律报 `source_changed`，其他错误报 `unavailable`，宿主错误文本不转发。
-15. **发送的过滤与限制**：提交时按当前 `Sync` 设置裁剪内容（文本/HTML 属于 Text，PNG 属于 Images，文件属于 Files），裁剪后为空报 `sync_disabled`；哈希按裁剪后的内容计算。大小限制在提交时检查，开始传输时用当时的设置再检查一次，超限或同步已暂停则该目标失败而不是发送。
+15. **Send policy and limits**. Apply the current `Sync` settings to the
+    submitted content. Text and HTML use Text. PNG, JPEG and TIFF use Images.
+    Files use Files. An empty view returns `sync_disabled`. The hash covers
+    the final view. Check limits at submission, then check the current
+    settings again at dispatch. The target fails if its limit is exceeded
+    or sync has paused.
 16. **失败不一定断线**：开始写之前的失败（文件已变化、超限、同步暂停）只让这一次发送失败，连接保持；写了一半的失败会丢弃连接，因为流已不同步。
 17. **操作持有内容**：创建发送操作时增加内容引用，所有目标终态后释放；调用者此后可立即释放租约。没有目标时不创建操作，引用立即归还。
 19. **接收的准入**：会话层读取一份内容之前先问引擎。不在 running/active、无内容、或存储放不下时，该内容被读完丢弃，连接保持。存储不够时先按从旧到新淘汰接收列表中“只有列表持有”的条目；被租约、读取句柄或操作持有的条目淘汰后也不会释放空间，因此不淘汰；仍放不下则丢弃新内容并发 `resource_warning`。

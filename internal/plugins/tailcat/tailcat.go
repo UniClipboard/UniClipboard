@@ -169,6 +169,10 @@ func (p *Plugin) PeerHandoffCaps(peerID string) (connected, handoffCap, clipAckC
 	}
 	return p.b.PeerHandoffCaps(peerID)
 }
+
+func (p *Plugin) SupportsOriginalImages(peerID string) bool {
+	return p.b != nil && p.b.SupportsOriginalImages(peerID)
+}
 func (p *Plugin) RegisterRelayClipAckWaiter(peerID, transferID string) (<-chan string, <-chan struct{}, func(), bool) {
 	if p.b == nil {
 		return nil, nil, func() {}, false

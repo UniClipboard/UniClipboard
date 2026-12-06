@@ -36,6 +36,8 @@ func (b *TrackedBoard) ReadForCapture() (clip.Snapshot, string, error) {
 	return readForCapture(b.board)
 }
 
+func (b *TrackedBoard) SupportsOriginalImages() bool { return supportsOriginalImages(b.board) }
+
 func (b *TrackedBoard) HasCopyID() bool {
 	native, ok := b.board.(copyIDBoard)
 	return ok && native.HasCopyID()
@@ -134,6 +136,7 @@ func (b *TrackedBoard) Matches(mark string) bool {
 		return b.ClipboardGeneration() == b.generation
 	}
 	s, marker, err := b.ReadForCapture()
+	defer s.ReleaseOriginalImages()
 	return err == nil && marker == "" && clipboardMark(s) == b.fingerprint
 }
 

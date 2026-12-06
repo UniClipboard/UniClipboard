@@ -107,7 +107,7 @@ jobs:
         run: |
           export PR_BODY_FILE="$RUNNER_TEMP/cask-pr.md"
           {
-            printf 'Update UniClipboard to %s (build %s).\n\nRelease: https://github.com/UniClipboard/UniClipboard/releases/tag/%s\n\n' \
+            printf 'Update Unic to %s (build %s).\n\nRelease: https://github.com/UniClipboard/UniClipboard/releases/tag/%s\n\n' \
               "$PRODUCT_VERSION" "$PRODUCT_BUILD" "$RELEASE_TAG"
             cat .github/release-notes/homebrew-cask-pr.md
           } > "$PR_BODY_FILE"

@@ -5,7 +5,7 @@
 # 让每一次复制更有用
 
 <p>
-  <strong>Unic（原名 UniClipboard）</strong> 是一款原生、本地优先的剪贴板管理与跨设备同步工具，覆盖 Windows、macOS、Linux、iOS、Android 与终端命令行。<br />
+  <strong>Unic</strong> 是一款原生、本地优先的剪贴板管理与跨设备同步工具，覆盖 Windows、macOS、Linux、iOS、Android 与终端命令行。<br />
   集本地历史搜索、快捷面板、智能预览、插件扩展与端到端直连同步于一体。开箱即用，免登录。
 </p>
 
@@ -133,7 +133,7 @@ unic history list                 # 查看历史
 
 如果发现安全问题，请按 [SECURITY.md](SECURITY.md) 私下报告。
 
-## 从 UniClipboard v1 升级
+## 从 Unic v1 升级
 
 v2 可以导入 v1 的全部历史记录，包括文字、图片、文件和标签。首次打开 v2 时，按照引导操作即可。也可以稍后在 **设置 › 存储 › 从 v1 迁移** 中导入。
 

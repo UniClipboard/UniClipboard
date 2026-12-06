@@ -35,7 +35,7 @@ Trace scope limits preserved from the source capture: the measurements cover one
 
 ### 2.1 `UniClipboard/UniClipboard` Client, Engine, CLI, Desktop, and Mobile Go Suites (`PASS`)
 
-All commands below ran against the isolated `UniClipboard` worktree without modifying business code or touching physical devices / active development processes (`TMPDIR=/private/tmp` keeps `os.OpenRoot` file-cache checks in `engine/file_cache.go` free of macOS `/var -> /private/var` symlinks):
+All commands below ran against the isolated `Unic` worktree without modifying business code or touching physical devices / active development processes (`TMPDIR=/private/tmp` keeps `os.OpenRoot` file-cache checks in `engine/file_cache.go` free of macOS `/var -> /private/var` symlinks):
 
 | Check | Command | Outcome | Coverage |
 |---|---|---|---|

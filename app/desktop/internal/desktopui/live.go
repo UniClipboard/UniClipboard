@@ -183,6 +183,7 @@ type liveState struct {
 	catalogueBase                              map[string][]engine.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
 	catalogue                                  map[string][]engine.HistorySearchCandidate
+	suggestionSourcesRevision                  uint64
 	counts                                     map[string]uint64
 	sidebarCounts                              map[string]uint64
 
@@ -847,6 +848,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					}
 					d.devices = append(d.devices, projectLivePeer(p, implByID))
 				}
+				l.suggestionSourcesRevision++
 				d.pending = nil
 				l.pending = map[string]api.PendingPeer{}
 				for _, p := range status.Pending {
@@ -1661,6 +1663,9 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 		part := -1
 		isHTML := false
 		for i, p := range it.Parts {
+			if it.Kind == "image" && (p.MIME == engine.MimeJPEG || p.MIME == engine.MimeTIFF) && part < 0 {
+				part = i
+			}
 			if (it.Kind == "image" && p.MIME == "image/png") || (it.Kind != "image" && p.MIME == "text/plain") {
 				part = i
 				break
@@ -1685,7 +1690,11 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			break
 		}
 		if it.Kind == "image" {
-			v.picture, v.contentError = readPreviewImage(ctx, r, edge)
+			if r.MIME == engine.MimeJPEG || r.MIME == engine.MimeTIFF {
+				v.picture, v.previewError = readOriginalImagePreview(ctx, r, edge)
+			} else {
+				v.picture, v.contentError = readPreviewImage(ctx, r, edge)
+			}
 			if v.picture != nil {
 				v.image = v.picture.bitmap
 			}

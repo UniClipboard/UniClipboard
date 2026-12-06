@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>unic · 移动端首次使用引导原型（iOS & Android）</title>
 <!--
-  Interactive dual-platform mobile onboarding prototype for UniClipboard v2.
+  Interactive dual-platform mobile onboarding prototype for Unic v2.
   - iOS: iOS 26 Liquid Glass, monochrome ink accent (#15171C / #F4F2EE), systemGroupedBackground,
     20pt inset grouped cards, 28pt SettingsIconTile, 50pt capsule buttons, native alerts & sheets.
   - Android: Material 3 Expressive, baseline + Material You dynamic seeds (baseline / ocean / sage),
@@ -1214,7 +1214,7 @@
   <div class="line">
     <span class="brand-pill">
       <svg viewBox="0 0 1254 1254"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>
-      UniClipboard
+      Unic
     </span>
     <b>移动端首次使用引导原型</b>
 
@@ -1310,7 +1310,7 @@
    ICONS
    ===================================================================== */
 const I = {
-  brand:'<svg viewBox="0 0 1254 1254" aria-label="UniClipboard"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>',
+  brand:'<svg viewBox="0 0 1254 1254" aria-label="Unic"><rect width="1254" height="1254" fill="#000"/><path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/></svg>',
   chevL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>',
   arrowL:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M12 19l-7-7 7-7"/></svg>',
   chevR:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>',
@@ -1435,7 +1435,7 @@ function onEnter(step) {
           return go('pair-code');
         }
         if (mode === 'offline') {
-          S.pairErr = '暂时无法联系到对方设备。请确认另一台设备已打开 UniClipboard 且网络正常。';
+          S.pairErr = '暂时无法联系到对方设备。请确认另一台设备已打开 Unic 且网络正常。';
           return go('pair-code');
         }
         S.hsStage = 2;
@@ -1580,7 +1580,7 @@ function renderIntro() {
               <div><b>清单.pdf</b><span>文件</span></div>
             </div>
           </div>
-          <h1>欢迎使用 UniClipboard</h1>
+          <h1>欢迎使用 Unic</h1>
           <div class="slogan-accent">让每一次复制更有用</div>
           <div class="trust-strip" style="margin-top:20px">
             <span>${I.shield} 无需账号</span>
@@ -2285,7 +2285,7 @@ function renderModal() {
       return `<div class="overlay">
         <div class="m3-dialog">
           <div class="m3-dialog-ic">${I.bell}</div>
-          <h4>允许 UniClipboard 发送通知？</h4>
+          <h4>允许 Unic 发送通知？</h4>
           <p>用于保持后台同步稳定运行。</p>
           <div class="m3-dialog-acts">
             <button class="m3-dlg-btn" data-act="and-notify-allow">允许</button>
@@ -2325,7 +2325,7 @@ function renderModal() {
         <div class="ios-alert">
           <div class="ios-alert-body">
             <h4>需要相机权限</h4>
-            <p>UniClipboard 需要使用相机扫描另一台设备的配对二维码。你也可以改用 6 位配对码。</p>
+            <p>Unic 需要使用相机扫描另一台设备的配对二维码。你也可以改用 6 位配对码。</p>
           </div>
           <div class="ios-alert-acts">
             <button class="strong" data-act="open-code">改用 6 位配对码</button>
@@ -2375,7 +2375,7 @@ function renderModal() {
    ===================================================================== */
 const SPECS = {
   'intro-0': ['1 · 品牌欢迎与本地价值', [
-    '首屏使用统一品牌文案：<b>「欢迎使用 UniClipboard」</b> + <b>「让每一次复制更有用」</b>。',
+    '首屏使用统一品牌文案：<b>「欢迎使用 Unic」</b> + <b>「让每一次复制更有用」</b>。',
     '强调“本地历史即刻可用、无需账号注册、端到端加密”，避免将产品窄化为纯同步工具。',
     '<b>隐私约束</b>：引导期间不读取系统剪贴板、不触发系统粘贴授权弹窗、不后台自动连接。',
     '支持手指左右滑动或点按圆点切换；右上角「跳过」直达主页，零门槛逃生口。',

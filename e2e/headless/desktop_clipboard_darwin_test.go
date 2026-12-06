@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/internal/nativeboard"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestMacOSDaemonClipboard(t *testing.T) {
@@ -50,7 +51,7 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.uniclipboard.e2e.notifications</string>
 <key>CFBundleExecutable</key><string>unic-desktop</string>
-<key>CFBundleName</key><string>UniClipboard E2E</string>
+<key>CFBundleName</key><string>Unic E2E</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>`)
 	need(t, os.WriteFile(filepath.Join(contents, "Info.plist"), plist, 0600))
@@ -62,10 +63,15 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 	}
 	payload, err := os.ReadFile(binary)
 	need(t, err)
-	need(t, os.WriteFile(filepath.Join(programs, "unic-desktop"), payload, 0700))
-	sign := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", bundle)
-	if output, err := sign.CombinedOutput(); err != nil {
-		t.Fatalf("sign fixture: %v\n%s", err, output)
+	desktop := filepath.Join(programs, "unic-desktop")
+	need(t, os.WriteFile(desktop, payload, 0o700))
+	// Sign the nested executables before the bundle. An amd64 Go build may
+	// still be unsigned when it runs under Rosetta.
+	for _, target := range []string{binary, desktop, bundle} {
+		sign := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", target)
+		if output, err := sign.CombinedOutput(); err != nil {
+			t.Fatalf("sign fixture: %v\n%s", err, output)
+		}
 	}
 	payload, err = os.ReadFile(binary)
 	need(t, err)
@@ -77,6 +83,34 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 		need(t, err)
 		need(t, os.WriteFile(filepath.Join(artifacts, "receipt.json"), data, 0600))
 	}()
+
+	t.Run("source_icon", func(t *testing.T) {
+		board, err := nativeboard.NamedForE2E("org.uniclipboard.e2e." + rand.Text())
+		need(t, err)
+		t.Cleanup(func() { _ = board.ReleaseForE2E() })
+		const identifier = "com.apple.finder"
+		source, err := board.CaptureSourceForE2E(identifier)
+		need(t, err)
+		if source == nil || source.Platform != "darwin" || source.Identifier != identifier || source.Attribution != "source_marker" {
+			t.Fatal("wrong application for the private pasteboard's source marker")
+		}
+		if len(source.IconPNG) == 0 || !sourceapp.ValidIcon(source.IconPNG) {
+			t.Fatal("source marker did not produce a valid icon")
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(source.IconPNG))
+		need(t, err)
+		if cfg.Width != 64 || cfg.Height != 64 {
+			t.Fatalf("source icon dimensions are %d by %d, want 64 by 64", cfg.Width, cfg.Height)
+		}
+		checks = append(checks, "private macOS source marker resolves to a bounded 64 by 64 application icon")
+		missing := "org.uniclipboard.e2e.missing." + rand.Text()
+		source, err = board.CaptureSourceForE2E(missing)
+		need(t, err)
+		if source == nil || source.Identifier != missing || len(source.IconPNG) != 0 {
+			t.Fatal("unavailable source icon did not preserve the marked application identity")
+		}
+		checks = append(checks, "an unavailable source icon preserves the marked application identity")
+	})
 
 	for _, tc := range []struct {
 		name string
@@ -120,7 +154,8 @@ mode = "block"
 			}
 			daemon := exec.CommandContext(ctx, binary, args...)
 			daemon.Env = append(os.Environ(), "UNIC_HOME="+dir, "UNIC_SOCK="+socket,
-				"UNIC_E2E_NAMED_PASTEBOARD="+name, "UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
+				"UNIC_E2E_NAMED_PASTEBOARD="+name, "UNIC_E2E_REQUIRE_LOCAL_CLIPBOARD_IMPORT=1",
+				"UNIC_RENDEZVOUS_URL=http://127.0.0.1:1")
 			stdin, err := daemon.StdinPipe()
 			need(t, err)
 			log, err := os.OpenFile(filepath.Join(artifacts, tc.name+".log"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
@@ -192,11 +227,28 @@ mode = "block"
 				{Format: clip.PNG, Data: pngBytes.Bytes()},
 			}}
 			need(t, board.Write(content))
-			until(t, "native clipboard capture", func() bool {
+			until(t, "native clipboard capture with HTTP image import disabled", func() bool {
 				page, err = client.ListHistory(ctx, "", "")
 				return err == nil && len(page.Items) == 1 && len(page.Items[0].Parts) == 3
 			})
 			first := page.Items[0].ID
+			wantHashes := make(map[string][sha256.Size]byte, len(content.Parts))
+			for _, part := range content.Parts {
+				wantHashes[part.Format] = sha256.Sum256(part.Data)
+			}
+			for index, part := range page.Items[0].Parts {
+				want, ok := wantHashes[part.MIME]
+				if !ok {
+					t.Fatal("history returned an unexpected representation")
+				}
+				got := sha256.New()
+				need(t, client.CopyHistoryContent(ctx, first, index, got))
+				if !bytes.Equal(got.Sum(nil), want[:]) {
+					t.Fatal("history stored different representation bytes")
+				}
+				delete(wantHashes, part.MIME)
+			}
+			checks = append(checks, tc.name+": native capture preserves the representation hashes with HTTP image import disabled")
 			path := filepath.Join(dir, "file.txt")
 			need(t, os.WriteFile(path, []byte("hello"), 0600))
 			need(t, board.Write(clip.Snapshot{Files: []clip.File{{Name: "file.txt", Size: 5, Path: path}}}))

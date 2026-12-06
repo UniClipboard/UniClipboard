@@ -86,7 +86,7 @@ func TestFetchMarketplaceWithMirrorAndEnvPrecedence(t *testing.T) {
 				{
 					ID:           "unic.demo",
 					Name:         "Demo",
-					Author:       "UniClipboard",
+					Author:       "Unic",
 					Category:     "text",
 					Version:      ver,
 					Summary:      "Demo plugin",

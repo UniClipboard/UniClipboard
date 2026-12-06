@@ -3,13 +3,13 @@ title: Quick Start
 description: From initial launch and pairing desktops (Windows / Linux / macOS) and phones (iOS / Android) to your first cross-device copy and paste.
 ---
 
-UniClipboard (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux, and macOS desktops** and **iOS and Android phones**. Devices connect directly over your LAN or the internet with no cloud account required; when a phone is offline or suspended in the background, you can optionally enable [Hybrid Relay](../core-features/hybrid-relay) for zero-wait delivery.
+Unic (`unic`) syncs your clipboard end-to-end encrypted across **Windows, Linux, and macOS desktops** and **iOS and Android phones**. Devices connect directly over your LAN or the internet with no cloud account required; when a phone is offline or suspended in the background, you can optionally enable [Hybrid Relay](../core-features/hybrid-relay) for zero-wait delivery.
 
 <Steps>
 <Step>
 ### Install and launch on two devices
 
-Follow [Installation](./install) to run UniClipboard on your computer or phone:
+Follow [Installation](./install) to run Unic on your computer or phone:
 
 - **Desktop (Windows / Linux / macOS)**: On first launch, the initial setup wizard generates your device's local identity key. Click **Get Started** to continue; if v1 data is detected, you can import your old history offline right in the wizard.
 - **Mobile (iOS / Android)**: Opens directly into the main clipboard view with the full sync engine and a local SQLite history database built in.
@@ -74,7 +74,7 @@ Once approved on both sides, copy normally on any device—text, images, and fil
     - Incoming items from other devices are written to the Windows clipboard automatically—just press `Ctrl+V` to paste.
     - Press `Ctrl+Alt+V` (or switch to `Win+V` in **Settings → Quick Panel**) to open the **Quick Panel** and press Enter or `Ctrl+1`–`9` to paste into the active window.
 
-    ![Windows 11 VM demo: UniClipboard Desktop receiving text, image, and release-notes.md from Arch Linux with delivery status](/images/docs/core-features/sync-windows-demo.png)
+    ![Windows 11 VM demo: Unic Desktop receiving text, image, and release-notes.md from Arch Linux with delivery status](/images/docs/core-features/sync-windows-demo.png)
   </Tab>
   <Tab value="Linux">
     - Works on both **X11** and **Wayland** (GNOME, KDE, Sway, Niri, etc.): copied text, images, and files sync automatically; received items are written to X11 `CLIPBOARD` or Wayland clipboard for `Ctrl+V` (`Ctrl+Shift+V` in terminals).
@@ -83,7 +83,7 @@ Once approved on both sides, copy normally on any device—text, images, and fil
     ![Arch Linux Wayland VM demo: exchanging release-notes.md and text with Windows 11](/images/docs/core-features/sync-linux-demo.png)
   </Tab>
   <Tab value="macOS">
-    - Press `⌘C` to copy. UniClipboard records and sends eligible copies according to your settings. Press `⌘V` to paste incoming items. See [Clipboard Sync](../core-features/sync) for how UniClipboard handles confidential copies.
+    - Press `⌘C` to copy. Unic records and sends eligible copies according to your settings. Press `⌘V` to paste incoming items. See [Clipboard Sync](../core-features/sync) for how Unic handles confidential copies.
     - Press `⌘ ⌃ V` to open the **Quick Panel** and press Enter to paste back into your previous app (requires Accessibility permission, or falls back to copying to clipboard).
   </Tab>
   <Tab value="iOS">
@@ -118,7 +118,7 @@ Once approved on both sides, copy normally on any device—text, images, and fil
 
 ## Common Actions
 
-- **Paste anywhere with Quick Panel**: Press `Ctrl+Alt+V` (`⌘ ⌃ V` on macOS) in any app, filter by keyword, `#tag`, `/type`, or `@device`, and press Enter to paste directly into the active window. See [Quick Panel](../core-features/quick-panel).
+- **Paste anywhere with Quick Panel**: Press `Ctrl+Alt+V` (`⌘ ⌃ V` on macOS) in any app. Search by keyword or use a prefix such as `#tag`, `/type`, or `@device`. If suggestions appear, press `Tab` to accept the highlighted filter. Select a history item and press `Enter` to paste into the active window. See [Quick Panel](../core-features/quick-panel).
 
 ![Quick Panel floating above Windows 11 Notepad with Ctrl+1–6 shortcuts and instant paste](/images/docs/core-features/quick-panel-overlay.png)
 

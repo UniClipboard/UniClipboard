@@ -2,6 +2,7 @@ package desktopui
 
 import (
 	"context"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -73,7 +74,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 			name: "wrapped-link-entry",
 			entry: qpEntry{
 				id:     "link-long",
-				title:  "UniClipboard Pull Request #2319: Remove inline status alert component from Desktop quick panel",
+				title:  "Unic Pull Request #2319: Remove inline status alert component from Desktop quick panel",
 				text:   "https://github.com/UniClipboard/UniClipboard/pull/2319/files?diff=split&w=1#diff-quick-panel-window",
 				kind:   "链接",
 				source: "本机",
@@ -464,5 +465,153 @@ func TestQuickPanelSatelliteAnchorClampsOffscreenSelectedRow(t *testing.T) {
 	}
 	if updates == 0 {
 		t.Fatal("expected satellite updates")
+	}
+}
+
+func TestQuickPanelSuggestionFlyoutCompactCaretAnchorAndNoSqueeze(t *testing.T) {
+	p := newQuickDemo("light", "history")
+	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
+	tt.Frame()
+
+	firstRowLabel := p.tr("历史：") + p.rows[0].title
+	beforeRow, ok := tt.AccessByRole(ui.RoleButton, firstRowLabel)
+	if !ok {
+		t.Fatalf("missing initial history row %q", firstRowLabel)
+	}
+
+	// Typing "#" opens the independent suggestion flyout without shifting the history list down.
+	tt.Type("#")
+	afterRow, ok := tt.AccessByRole(ui.RoleButton, firstRowLabel)
+	if !ok {
+		t.Fatalf("missing history row %q after opening suggestions", firstRowLabel)
+	}
+	if afterRow.Bounds.Y != beforeRow.Bounds.Y {
+		t.Fatalf("history row shifted when suggestions opened: before.Y=%.1f after.Y=%.1f", beforeRow.Bounds.Y, afterRow.Bounds.Y)
+	}
+
+	sw, sh := p.suggestionFlyoutSize()
+	if sw != qpSuggestFlyoutWidth || sh <= 0 {
+		t.Fatalf("suggestionFlyoutSize() = %dx%d, want width=%d height>0", sw, sh, qpSuggestFlyoutWidth)
+	}
+	startAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
+	if startAnchor.Y != 0 || startAnchor.Height != qpSearchRowHeight || startAnchor.Width != sw {
+		t.Fatalf("unexpected start anchor %+v", startAnchor)
+	}
+
+	// Render the flyout at default and zoomed text sizes; verify no vertical clipping and bottom-up order.
+	for _, textZoom := range []int{0, 3} {
+		p.textZoom = textZoom
+		w, h := p.suggestionFlyoutSize()
+		flyout := ui.NewTesterWith(p.suggestView, w, h, ui.TesterOptions{Dark: false})
+		flyout.Frame()
+		opts := p.suggestions()
+		if len(opts) < 3 {
+			t.Fatalf("expected at least 3 suggestions for '#', got %d", len(opts))
+		}
+		row0, ok0 := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[0]))
+		row1, ok1 := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[1]))
+		if !ok0 || !ok1 {
+			t.Fatalf("textZoom=%d: missing rendered suggestion rows (ok0=%v ok1=%v)", textZoom, ok0, ok1)
+		}
+		if row0.Bounds.Y <= row1.Bounds.Y {
+			t.Fatalf("textZoom=%d: expected option 0 below option 1 (bottom-up), got row0.Y=%.1f row1.Y=%.1f", textZoom, row0.Bounds.Y, row1.Bounds.Y)
+		}
+		if bottom := row0.Bounds.Y + row0.Bounds.H + qpSuggestPad + qpSatelliteBorder; bottom > float32(h)+1 {
+			t.Fatalf("textZoom=%d: bottom suggestion row clipped: bottom=%.1f > height=%d", textZoom, bottom, h)
+		}
+	}
+	p.textZoom = 0
+
+	// Caret-following anchor moves right as text precedes the prefix, and clamps within the panel.
+	p.query = "API 调试 #"
+	p.queryStart = len([]rune(p.query))
+	p.queryEnd = p.queryStart
+	p.suggestOpen = true
+	tt.Frame()
+	midAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
+	if midAnchor.X <= startAnchor.X {
+		t.Fatalf("expected caret anchor to shift right for %q: start.X=%d mid.X=%d", p.query, startAnchor.X, midAnchor.X)
+	}
+	if midAnchor.X+midAnchor.Width > qpPanelWidth {
+		t.Fatalf("mid caret anchor overflowed panel width: %+v", midAnchor)
+	}
+
+	p.query = strings.Repeat("长前缀文本", 10) + " #"
+	p.queryStart = len([]rune(p.query))
+	p.queryEnd = p.queryStart
+	tt.Frame()
+	clampedAnchor := p.suggestionAnchorBounds(qpPanelWidth, sw)
+	if wantMaxX := qpPanelWidth - sw; clampedAnchor.X != wantMaxX {
+		t.Fatalf("long prefix anchor.X = %d, want clamped %d", clampedAnchor.X, wantMaxX)
+	}
+
+	// Opening the action menu suppresses the suggestion flyout.
+	p.menu = "main"
+	if w, h := p.suggestionFlyoutSize(); w != 0 || h != 0 {
+		t.Fatalf("expected suggestion flyout hidden while menu is open, got %dx%d", w, h)
+	}
+}
+
+func TestQuickPanelSuggestionFlyoutDownwardFallbackDirection(t *testing.T) {
+	parent := mygo.Rectangle{X: 200, Y: 40, Width: qpPanelWidth, Height: qpPanelHeight}
+	anchor := mygo.Rectangle{X: 28, Y: 0, Width: qpSuggestFlyoutWidth, Height: qpSearchRowHeight}
+	if suggestionFlyoutPlacedBelow(parent, anchor, mygo.Rectangle{X: 228, Y: 100, Width: qpSuggestFlyoutWidth, Height: 180}) != true {
+		t.Fatal("expected flyout below anchor to report placed below")
+	}
+	if suggestionFlyoutPlacedBelow(mygo.Rectangle{X: 200, Y: 300, Width: qpPanelWidth, Height: qpPanelHeight}, anchor, mygo.Rectangle{X: 228, Y: 112, Width: qpSuggestFlyoutWidth, Height: 180}) != false {
+		t.Fatal("expected flyout above anchor to report not placed below")
+	}
+	// Unpositioned backend (e.g. Wayland reporting 0,0 for both parent and flyout) must not falsely flip.
+	if suggestionFlyoutPlacedBelow(mygo.Rectangle{Width: qpPanelWidth, Height: qpPanelHeight}, anchor, mygo.Rectangle{Width: qpSuggestFlyoutWidth, Height: 180}) != false {
+		t.Fatal("expected zero-origin flyout not to falsely report placed below")
+	}
+	if suggestionFlyoutPlacedBelow(parent, anchor, mygo.Rectangle{}) != false {
+		t.Fatal("expected empty flyout bounds not to report placed below")
+	}
+
+	p := newQuickDemo("light", "history")
+	tt := ui.NewTesterWith(p.panel, qpPanelWidth, qpPanelHeight, ui.TesterOptions{Dark: false})
+	tt.Frame()
+	tt.Type("#")
+	opts := p.suggestions()
+	if len(opts) <= qpSuggestMaxVisible {
+		t.Fatalf("expected more than %d suggestions for '#' to exercise overflow note, got %d", qpSuggestMaxVisible, len(opts))
+	}
+
+	// Simulate insufficient room above the input so the flyout flips below it.
+	p.suggestBelow = true
+	w, h := p.suggestionFlyoutSize()
+	flyout := ui.NewTesterWith(p.suggestView, w, h, ui.TesterOptions{Dark: false})
+	flyout.Frame()
+
+	row0, ok0 := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[0]))
+	row1, ok1 := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[1]))
+	rowLast, okLast := flyout.AccessByRole(ui.RoleButton, p.tr("建议：")+p.filterLabel(opts[qpSuggestMaxVisible-1]))
+	if !ok0 || !ok1 || !okLast {
+		t.Fatalf("missing rendered suggestion rows in downward mode (ok0=%v ok1=%v okLast=%v)", ok0, ok1, okLast)
+	}
+	if row0.Bounds.Y >= row1.Bounds.Y {
+		t.Fatalf("expected top-to-bottom order when placed below: row0.Y=%.1f row1.Y=%.1f", row0.Bounds.Y, row1.Bounds.Y)
+	}
+	moreText := fmt.Sprintf(p.tr("还有 %d 条"), len(opts)-qpSuggestMaxVisible)
+	moreRect, okMore := flyout.Find(moreText)
+	if !okMore {
+		t.Fatalf("expected overflow note %q in downward flyout, texts=%v", moreText, flyout.Texts())
+	}
+	if moreRect.Y <= rowLast.Bounds.Y {
+		t.Fatalf("expected overflow note below last visible row in downward mode: more.Y=%.1f last.Y=%.1f", moreRect.Y, rowLast.Bounds.Y)
+	}
+
+	// Keyboard navigation follows visual top-to-bottom order when placed below.
+	if p.suggestCursor != 0 {
+		t.Fatalf("initial suggestCursor = %d, want 0", p.suggestCursor)
+	}
+	tt.Key(0, ui.KeyDown)
+	if p.suggestCursor != 1 {
+		t.Fatalf("Down in downward flyout: suggestCursor = %d, want 1", p.suggestCursor)
+	}
+	tt.Key(0, ui.KeyUp)
+	if p.suggestCursor != 0 {
+		t.Fatalf("Up in downward flyout: suggestCursor = %d, want 0", p.suggestCursor)
 	}
 }

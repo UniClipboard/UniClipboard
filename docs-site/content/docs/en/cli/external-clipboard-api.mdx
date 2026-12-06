@@ -3,7 +3,7 @@ title: External Clipboard API
 description: Read, write and subscribe to clipboard changes from local programs over HTTP and Server-Sent Events.
 ---
 
-The External Clipboard API lets a program on the same machine use UniClipboard through HTTP. A script can read copied text, an editor can put a snippet on the clipboard, and an automation can listen for a change before fetching the content. A headless service can also expose recent content received from paired devices and submit new content to the sync and history pipeline.
+The External Clipboard API lets a program on the same machine use Unic through HTTP. A script can read copied text, an editor can put a snippet on the clipboard, and an automation can listen for a change before fetching the content. A headless service can also expose recent content received from paired devices and submit new content to the sync and history pipeline.
 
 The listener defaults to off and accepts only loopback connections (`127.0.0.1:17420`) by default. You can also configure a custom port or bind `0.0.0.0` for trusted LAN access. Each request needs the profile's bearer token. Device pairing, history browsing, configuration management and service control stay on the private control socket.
 

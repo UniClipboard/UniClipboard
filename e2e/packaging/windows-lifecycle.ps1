@@ -13,7 +13,7 @@ if ($IsolatedVMRoot) {
   if ($IsolatedVMRoot -notmatch '^C:\\ProgramData\\UniClipboard-Acceptance-[a-zA-Z0-9-]+$' -or (Test-Path $IsolatedVMRoot)) { throw 'VM acceptance requires a fresh task-owned root.' }
 } elseif ($env:GITHUB_ACTIONS -ne 'true') { throw 'Use only an ephemeral GitHub-hosted runner or an explicitly isolated VM root.' }
 $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\UniClipboard'
-if (Test-Path $key) { throw 'Refuse an existing UniClipboard installation.' }
+if (Test-Path $key) { throw 'Refuse an existing Unic installation.' }
 $work = if ($IsolatedVMRoot) { $IsolatedVMRoot } else { Join-Path $env:RUNNER_TEMP ('unic-install-' + [guid]::NewGuid().ToString('N')) }
 $install = Join-Path $work 'Installation with spaces'
 $profile = Join-Path $work 'profile'

@@ -19,6 +19,7 @@ import (
 type qpEntry struct {
 	highlights                         []engine.HistorySearchRange
 	id, title, text, kind, source, age string
+	previewError                       string
 	tags                               []string
 	favorite, lost                     bool
 }
@@ -27,6 +28,21 @@ type qpFilter struct {
 	start, end                       int
 	replace                          bool
 }
+type qpSuggestionKey struct {
+	query, kind, language string
+	start, end            int
+	favoriteOnly          bool
+	sourcesRevision       uint64
+	live                  *quickLive
+}
+
+type qpSuggestionCache struct {
+	key     qpSuggestionKey
+	chips   []qpFilter
+	options []qpFilter
+	version uint64
+}
+
 type qpAction struct {
 	id, label, shortcut string
 	enabled             bool
@@ -71,6 +87,7 @@ type quickPanelState struct {
 	chips                                          []qpFilter
 	selected, hovered, gridTop                     int
 	visible, keyboard, suggestOpen, suggestFocused bool
+	suggestBelow                                   bool
 	suggestCursor                                  int
 	menu                                           string
 	cursor                                         int
@@ -81,14 +98,17 @@ type quickPanelState struct {
 	now                                            time.Time
 	effects                                        []qpEffect
 	input                                          ui.Handle
-	anchor, listViewport                           ui.Rect
+	anchor, listViewport, searchInputBounds        ui.Rect
 	pointerX, pointerY                             float32
 	pointerKnown                                   bool
 	onUpdate                                       func()
 	panelInvalidate, satelliteInvalidate           func()
+	suggestInvalidate                              func()
 	measureText                                    func(float32, ...ui.Span) (float32, float32)
 	satelliteWidth, satelliteHeight                int
 	satelliteAnchor                                mygo.Rectangle
+	syncSuggestions                                func(mygo.Rectangle, int)
+	suggestionCache                                qpSuggestionCache
 }
 
 func (p *quickPanelState) update() {
@@ -97,6 +117,9 @@ func (p *quickPanelState) update() {
 	}
 	if p.satelliteInvalidate != nil {
 		p.satelliteInvalidate()
+	}
+	if p.suggestInvalidate != nil && p.visible && p.suggestOpen && p.menu == "" {
+		p.suggestInvalidate()
 	}
 	if p.onUpdate != nil {
 		p.onUpdate()
@@ -401,19 +424,43 @@ func (p *quickPanelState) selectRow(at int) {
 	p.update()
 }
 func (p *quickPanelState) suggestions() []qpFilter {
-	if !p.suggestOpen || strings.TrimSpace(p.query) == "" {
+	cache := &p.suggestionCache
+	if !p.suggestOpen || p.query == "" {
+		if cache.key.query != "" {
+			*cache = qpSuggestionCache{version: cache.version}
+		}
 		return nil
 	}
+	key := qpSuggestionKey{
+		query: p.query, kind: p.kind, language: p.language,
+		start: p.queryStart, end: p.queryEnd, favoriteOnly: p.favoriteOnly, live: p.live,
+	}
+	if p.live != nil {
+		key.language = p.live.d.currentLanguage()
+		key.sourcesRevision = p.live.d.live.suggestionSourcesRevision
+	}
+	if key == cache.key && slices.Equal(p.chips, cache.chips) {
+		return cache.options
+	}
+	cache.key = key
+	cache.chips = append(cache.chips[:0], p.chips...)
+	cache.options = p.buildSuggestions()
+	cache.version++
+	return cache.options
+}
+
+type qpCandidate struct {
+	filter       qpFilter
+	matchDim     string
+	matchValue   string
+	displayLabel string
+	rawLabel     string
+}
+
+func (p *quickPanelState) buildSuggestions() []qpFilter {
 	w, ok := p.activePrefixWord()
 	if !ok {
 		return nil
-	}
-	type qpCandidate struct {
-		filter       qpFilter
-		matchDim     string
-		matchValue   string
-		displayLabel string
-		rawLabel     string
 	}
 	var pool []qpCandidate
 	switch w.dimension {
@@ -428,111 +475,9 @@ func (p *quickPanelState) suggestions() []qpFilter {
 			})
 		}
 	case "tag":
-		if !p.favoriteOnly {
-			pool = append(pool, qpCandidate{
-				filter:       qpFilter{dimension: "favorite", value: plugin.TagFavorite, label: "★ " + p.tr("已收藏")},
-				matchDim:     "favorite",
-				matchValue:   plugin.TagFavorite,
-				displayLabel: p.tr("已收藏"),
-				rawLabel:     "已收藏",
-			})
-		}
-		if p.live == nil {
-			for _, item := range [][2]string{
-				{plugin.TagLink, "链接"},
-				{plugin.TagCode, "代码"},
-				{plugin.TagImage, "图片"},
-				{plugin.TagFiles, "文件"},
-				{plugin.TagFolder, "文件夹"},
-				{"工作", "工作"},
-				{"开发", "开发"},
-				{"设计", "设计"},
-			} {
-				val := item[1]
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "tag", value: val, label: "#" + val},
-					matchDim:     "tag",
-					matchValue:   item[0],
-					displayLabel: p.tr(val),
-					rawLabel:     val,
-				})
-			}
-		} else {
-			seen := map[string]bool{}
-			addTag := func(id string) {
-				if id == "" || id == plugin.TagFavorite || seen[id] {
-					return
-				}
-				seen[id] = true
-				lbl := p.live.d.tagLabel(id)
-				raw := lbl
-				if t := p.live.d.tagByID(id); t != nil {
-					raw = t.name
-				}
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "tag", value: id, label: "#" + lbl},
-					matchDim:     "tag",
-					matchValue:   id,
-					displayLabel: lbl,
-					rawLabel:     raw,
-				})
-			}
-			for _, v := range p.live.d.live.catalogue["tag"] {
-				addTag(v.Value)
-			}
-			for _, t := range p.live.d.tags {
-				addTag(t.id)
-			}
-		}
+		pool = p.tagSuggestionCandidates()
 	case "source":
-		if p.live == nil {
-			for _, v := range []string{"本机", "工作电脑", "Linux 工作站", "我的手机"} {
-				matchVal := v
-				if v == "本机" {
-					matchVal = "local"
-				}
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "source", value: v, label: "@" + v},
-					matchDim:     "source",
-					matchValue:   matchVal,
-					displayLabel: p.tr(v),
-					rawLabel:     v,
-				})
-			}
-		} else {
-			seen := map[string]bool{}
-			for _, v := range p.live.d.live.catalogue["source"] {
-				if v.Value == "" || seen[v.Value] {
-					continue
-				}
-				seen[v.Value] = true
-				lbl := v.Label
-				if lbl == "" {
-					lbl = p.live.d.sourceName(v.Value)
-				}
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "source", value: v.Value, label: "@" + lbl},
-					matchDim:     "source",
-					matchValue:   v.Value,
-					displayLabel: lbl,
-					rawLabel:     lbl,
-				})
-			}
-			for _, dev := range p.live.d.devices {
-				if dev.id == "" || seen[dev.id] {
-					continue
-				}
-				seen[dev.id] = true
-				lbl := p.live.d.sourceName(dev.id)
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "source", value: dev.id, label: "@" + lbl},
-					matchDim:     "source",
-					matchValue:   dev.id,
-					displayLabel: lbl,
-					rawLabel:     lbl,
-				})
-			}
-		}
+		pool = p.sourceSuggestionCandidates()
 	case "time":
 		for _, item := range [][2]string{
 			{"today", "今天"},
@@ -554,30 +499,7 @@ func (p *quickPanelState) suggestions() []qpFilter {
 			})
 		}
 	case "extension":
-		if p.live == nil {
-			for _, ext := range []string{"txt", "md", "jpg", "png", "pdf", "ts", "js", "json", "rs", "go"} {
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "extension", value: ext, label: "." + ext, replace: true},
-					matchDim:     "extension",
-					matchValue:   ext,
-					displayLabel: "." + ext,
-					rawLabel:     ext,
-				})
-			}
-		} else {
-			for _, v := range p.live.d.live.catalogue["extension"] {
-				if v.Value == "" {
-					continue
-				}
-				pool = append(pool, qpCandidate{
-					filter:       qpFilter{dimension: "extension", value: v.Value, label: "." + v.Value, replace: true},
-					matchDim:     "extension",
-					matchValue:   v.Value,
-					displayLabel: "." + v.Value,
-					rawLabel:     v.Value,
-				})
-			}
-		}
+		pool = p.extensionSuggestionCandidates()
 	}
 
 	type rankedFilter struct {
@@ -614,6 +536,149 @@ func (p *quickPanelState) suggestions() []qpFilter {
 		result[i] = r.f
 	}
 	return result
+}
+
+func (p *quickPanelState) tagSuggestionCandidates() []qpCandidate {
+	var pool []qpCandidate
+	if !p.favoriteOnly {
+		pool = append(pool, qpCandidate{
+			filter:       qpFilter{dimension: "favorite", value: plugin.TagFavorite, label: "★ " + p.tr("已收藏")},
+			matchDim:     "favorite",
+			matchValue:   plugin.TagFavorite,
+			displayLabel: p.tr("已收藏"),
+			rawLabel:     "已收藏",
+		})
+	}
+	if p.live == nil {
+		for _, item := range [][2]string{
+			{plugin.TagLink, "链接"},
+			{plugin.TagCode, "代码"},
+			{plugin.TagImage, "图片"},
+			{plugin.TagFiles, "文件"},
+			{plugin.TagFolder, "文件夹"},
+			{"工作", "工作"},
+			{"开发", "开发"},
+			{"设计", "设计"},
+		} {
+			val := item[1]
+			pool = append(pool, qpCandidate{
+				filter:       qpFilter{dimension: "tag", value: val, label: "#" + val},
+				matchDim:     "tag",
+				matchValue:   item[0],
+				displayLabel: p.tr(val),
+				rawLabel:     val,
+			})
+		}
+		return pool
+	}
+	seen := map[string]bool{}
+	addTag := func(id string) {
+		if id == "" || id == plugin.TagFavorite || seen[id] {
+			return
+		}
+		seen[id] = true
+		lbl := p.live.d.tagLabel(id)
+		raw := lbl
+		if t := p.live.d.tagByID(id); t != nil {
+			raw = t.name
+		}
+		pool = append(pool, qpCandidate{
+			filter:       qpFilter{dimension: "tag", value: id, label: "#" + lbl},
+			matchDim:     "tag",
+			matchValue:   id,
+			displayLabel: lbl,
+			rawLabel:     raw,
+		})
+	}
+	for _, v := range p.live.d.live.catalogue["tag"] {
+		addTag(v.Value)
+	}
+	for _, t := range p.live.d.tags {
+		addTag(t.id)
+	}
+	return pool
+}
+
+func (p *quickPanelState) sourceSuggestionCandidates() []qpCandidate {
+	var pool []qpCandidate
+	if p.live == nil {
+		for _, v := range []string{"本机", "工作电脑", "Linux 工作站", "我的手机"} {
+			matchVal := v
+			if v == "本机" {
+				matchVal = "local"
+			}
+			pool = append(pool, qpCandidate{
+				filter:       qpFilter{dimension: "source", value: v, label: "@" + v},
+				matchDim:     "source",
+				matchValue:   matchVal,
+				displayLabel: p.tr(v),
+				rawLabel:     v,
+			})
+		}
+		return pool
+	}
+	seen := map[string]bool{}
+	for _, v := range p.live.d.live.catalogue["source"] {
+		if v.Value == "" || seen[v.Value] {
+			continue
+		}
+		seen[v.Value] = true
+		lbl := v.Label
+		if lbl == "" {
+			lbl = p.live.d.sourceName(v.Value)
+		}
+		pool = append(pool, qpCandidate{
+			filter:       qpFilter{dimension: "source", value: v.Value, label: "@" + lbl},
+			matchDim:     "source",
+			matchValue:   v.Value,
+			displayLabel: lbl,
+			rawLabel:     lbl,
+		})
+	}
+	for _, dev := range p.live.d.devices {
+		if dev.id == "" || seen[dev.id] {
+			continue
+		}
+		seen[dev.id] = true
+		lbl := p.live.d.sourceName(dev.id)
+		pool = append(pool, qpCandidate{
+			filter:       qpFilter{dimension: "source", value: dev.id, label: "@" + lbl},
+			matchDim:     "source",
+			matchValue:   dev.id,
+			displayLabel: lbl,
+			rawLabel:     lbl,
+		})
+	}
+	return pool
+}
+
+func (p *quickPanelState) extensionSuggestionCandidates() []qpCandidate {
+	var pool []qpCandidate
+	if p.live == nil {
+		for _, ext := range []string{"txt", "md", "jpg", "png", "pdf", "ts", "js", "json", "rs", "go"} {
+			pool = append(pool, qpCandidate{
+				filter:       qpFilter{dimension: "extension", value: ext, label: "." + ext, replace: true},
+				matchDim:     "extension",
+				matchValue:   ext,
+				displayLabel: "." + ext,
+				rawLabel:     ext,
+			})
+		}
+		return pool
+	}
+	for _, v := range p.live.d.live.catalogue["extension"] {
+		if v.Value == "" {
+			continue
+		}
+		pool = append(pool, qpCandidate{
+			filter:       qpFilter{dimension: "extension", value: v.Value, label: "." + v.Value, replace: true},
+			matchDim:     "extension",
+			matchValue:   v.Value,
+			displayLabel: "." + v.Value,
+			rawLabel:     v.Value,
+		})
+	}
+	return pool
 }
 func (p *quickPanelState) accept(f qpFilter) {
 	if f.dimension == "favorite" {
@@ -879,8 +944,12 @@ func (p *quickPanelState) navigate(down bool) {
 	options := p.suggestions()
 	if len(options) > 0 {
 		p.suggestFocused = true
+		// Upward flyout (bottom-up): index 0 sits at the bottom closest to the input,
+		// so Up moves upward to higher indices and Down moves back toward index 0.
+		// Downward fallback flyout (top-to-bottom): index 0 sits at the top closest to
+		// the input, so Down moves downward to higher indices and Up moves back toward index 0.
 		step := 1
-		if !down {
+		if p.suggestBelow != down {
 			step = -1
 		}
 		p.suggestCursor = (p.suggestCursor + step + len(options)) % len(options)
@@ -958,6 +1027,9 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 	e := p.previewEntry()
 	if p.menu != "" || e == nil || !p.quickHasImagePreview(*e) {
 		return false
+	}
+	if !p.quickImage(*e).showsOriginalSize() || e.previewError != "" {
+		return true
 	}
 	p.actualSize = !p.actualSize
 	p.imagePan = ui.Point{}

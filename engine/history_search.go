@@ -294,6 +294,10 @@ func prepareSearch(it *store.HistoryItem, dir string, budget int64) {
 			ext = strings.ToLower(strings.TrimPrefix(filepath.Ext(p.Name), "."))
 		case p.MIME == MimePNG:
 			ext = "png"
+		case p.MIME == MimeTIFF:
+			ext = "tiff"
+		case p.MIME == MimeJPEG:
+			ext = "jpg"
 		case p.MIME == MimeText || (!hasPlain && p.MIME == MimeHTML):
 			limit := int64(64 << 20)
 			if p.MIME == MimeHTML {

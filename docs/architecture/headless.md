@@ -88,7 +88,13 @@ adapter and receive paths into bounded per-listener replay and subscriber queues
 
 One exclusive adapter generation connects the active native clipboard to the service.
 After Desktop opts in, the daemon establishes a fresh baseline and runs the existing observation/application state machine.
-The macOS adapter checks pasteboard types before reading content for capture. It
+The built-in adapter imports text, HTML, and PNG snapshots without file
+references directly into the service. Both import paths use the same adapter
+session and Engine lease checks. Snapshots with file references use the
+local socket and undergo service-side path validation.
+The macOS adapter draws source application icons directly into a 64 by 64
+sRGB bitmap and encodes it as PNG.
+The adapter checks pasteboard types before reading content for capture. It
 treats `org.nspasteboard.ConcealedType` as a request to keep the copy out of
 history and sync. The adapter observes an empty baseline or change for that
 generation. For a new concealed copy after baseline, the local audit records
@@ -99,6 +105,15 @@ A missing adapter is normal. Observe and Apply are `unavailable` until an adapte
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.
 A local launch key suppresses duplicate startup analytics across ready retries and reconnects. It is not an adapter credential and never enters telemetry.
+
+On macOS, the daemon coalesces history, operation, and clipboard application
+events into one heap page release check after 20 quiet seconds. The check
+requires a physical footprint of at least 40 MiB and at least 8 MiB of free Go
+heap pages. Before collecting, the daemon checks for active Engine send and
+receive operations and pending local submissions. At least one minute
+separates forced collections. The check runs only after activity, and its
+worker stops with the service.
+
 A manual no-argument Desktop launch always opens or activates the GUI. In normal mode, closing it terminates only the GUI process and keeps tray integration running. In lightweight mode, closing it also retires tray and Quick Panel and retains unicd. An open Update window continues running in either mode. An enabled native adapter continues running. Explicit application Quit stops UI roles and only a tray-owned service. A borrowed standalone service survives Quit.
 
 ### Network change and device refresh
@@ -154,7 +169,7 @@ or starting a daemon. Uninitialized commands refuse with exit 6 (`migration_requ
 before service acquisition. Run `unic init` to initialize a fresh profile (when v1 data
 is detected in an interactive terminal, `unic init` offers a 2-choice prompt to import
 v1 history or start fresh; non-interactive callers use `unic init --fresh` or `unic migrate`).
-`unic migrate` imports and verifies UniClipboard v1 history from the default source and
+`unic migrate` imports and verifies Unic v1 history from the default source and
 target when run without arguments; unlock runs read-only before creating `unic.db` or
 writing `pending`, so unlock failure or cancellation never blocks `unic init --fresh`.
 `unic migrate --initialize-empty --json` remains available as an explicit no-source
@@ -318,7 +333,7 @@ Without an explicit `--profile`, `UNIC_HOME` selects the data directory and take
 Without `UNIC_HOME` or `UNIC_PROFILE`, a regular `portable.dat` file beside the resolved executable selects its sibling `data/` directory. A marker symlink or directory is rejected.
 All bundled programs use the same portable resolver. `UNIC_SOCK` remains an explicit socket override when `--profile` is not passed; otherwise the socket remains inside the selected data directory and retains native Unix-socket path limits. `unicd` checks that limit before binding and refuses an overlong path with a message naming both remedies, instead of the kernel's bare `bind: invalid argument`.
 Released executables default to the user configuration directory's `unic/`. Version-`dev` executables default to `unic-development/`.
-Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. The raw development entry retains the separate `UniClipboard Development` runtime name and login key.
+Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. Raw development builds retain the separate `UniClipboard Development` login registration key.
 These paths are separate from v1 data. Program replacement never imports v1 history or credentials automatically.
 
 ## Configured external sync instances

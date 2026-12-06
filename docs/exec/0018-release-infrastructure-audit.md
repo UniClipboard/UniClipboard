@@ -4,7 +4,7 @@
 - Scope: Read-only source inspection and GitHub Actions configuration-name inventory, followed by local design documentation updates.
 - Parent: [0018 execution plan](0018-independent-product-build-and-release.md).
 - Monorepo planning HEAD: `620dc2148`.
-- Verified remote UniClipboard main: `885546c7cf6f6f0d2076104efd1d90d9f73d9744`; local `origin/main` matched this revision. Local `main` differed and was not used as the source authority.
+- Verified remote Unic main: `885546c7cf6f6f0d2076104efd1d90d9f73d9744`; local `origin/main` matched this revision. Local `main` differed and was not used as the source authority.
 - Verified remote FlareRelease main: `19a7e496d01d2588821f574d9eca86dc7e7c2eb7`.
 - Verified remote UniClip main: `f8a0c8fe9b45f0d5fa5b9483f48829ceee2bf282`. Its workflows describe the old mobile repository, not implemented mobile applications in this monorepo.
 - Scope correction from the user: CLI is distributed and managed by npm, requires no FlareRelease registration type, and GitCode implementation is deferred. Mirror findings below describe existing infrastructure only.
@@ -14,7 +14,7 @@ For the 2026-11-20 scope correction, current repository-shared organization inve
 ## 1. Available configuration names
 
 GitHub returned HTTP 403 for organization-wide secret and variable enumeration because the current CLI token lacks the required organization scope.
-Repository-scoped organization-secret enumeration succeeded for both UniClipboard and UniClip. It establishes which organization secrets are shared with each repository.
+Repository-scoped organization-secret enumeration succeeded for both Unic and UniClip. It establishes which organization secrets are shared with each repository.
 No secret values were read. Variable responses were filtered to names; no variable values are retained here.
 Configuration existence does not establish credential validity, target-account access or signing suitability.
 
@@ -23,22 +23,22 @@ Configuration existence does not establish credential validity, target-account a
 | FlareRelease registration and channel API | `FLARE_RELEASE_ACCESS_CLIENT_ID`, `FLARE_RELEASE_ACCESS_CLIENT_SECRET` | Organization secrets shared with both repositories. Reuse the dedicated Access service-token pair. |
 | GitCode release writes | `GITCODE_RELEASE_TOKEN` | Organization secret shared with both repositories. Target authorization still needs destination acceptance. |
 | Release R2 upload | `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN` | Repository secrets present in both repositories. Existing workflows use Wrangler, not build-cache S3 credentials. |
-| Public release base | `UPDATE_SERVER_URL` | UniClipboard repository variable present. Existing workflow uses it to construct artifact URLs. |
+| Public release base | `UPDATE_SERVER_URL` | Unic repository variable present. Existing workflow uses it to construct artifact URLs. |
 | GitCode destination | `GITCODE_OWNER`, `GITCODE_REPO` | Repository variables present in both repositories. Do not assume the old mobile destination equals the desktop destination. |
 | Mirror SSH verification | `MIRROR_SSH_HOST`, `MIRROR_SSH_KNOWN_HOSTS` | Repository variables present in both repositories. Optional `MIRROR_SSH_PORT` was not listed; the desktop Action defaults to port 22. |
-| Current desktop mirror transport | `GITCODE_MIRROR_ACTION_SSH_KEY`, `GITCODE_MIRROR_ACTION_SSH_USER` | Secret and variable respectively in UniClipboard's `mirror` environment. Old `MIRROR_SSH_KEY` also exists but is not the desktop Action key. |
-| macOS signing/notarization candidates | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | UniClipboard repository secrets present and referenced by the old build workflow. Validate certificate identity and export format for the new packaging. |
-| Artifact signatures | `MINISIGN_RELEASE_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | UniClipboard repository secrets present. Choose the signature contract for the new clients; key existence does not make a Tauri updater contract applicable to mygo. |
+| Current desktop mirror transport | `GITCODE_MIRROR_ACTION_SSH_KEY`, `GITCODE_MIRROR_ACTION_SSH_USER` | Secret and variable respectively in Unic's `mirror` environment. Old `MIRROR_SSH_KEY` also exists but is not the desktop Action key. |
+| macOS signing/notarization candidates | `APPLE_CERTIFICATE`, `APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_PASSWORD`, `APPLE_TEAM_ID` | Unic repository secrets present and referenced by the old build workflow. Validate certificate identity and export format for the new packaging. |
+| Artifact signatures | `MINISIGN_RELEASE_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` | Unic repository secrets present. Choose the signature contract for the new clients; key existence does not make a Tauri updater contract applicable to mygo. |
 | Windows signing test | `SIGNPATH_API_TOKEN` | Present only in the inspected `signpath-test` environment. No `signpath-production` environment was listed. |
-| iOS App Store Connect | `ASC_API_ISSUER_ID`, `ASC_API_KEY_ID`, `ASC_API_KEY_P8` | Present in UniClip repository secrets; absent from UniClipboard's inspected repository/shared-organization names. Provision an authorized scope before monorepo iOS release. |
+| iOS App Store Connect | `ASC_API_ISSUER_ID`, `ASC_API_KEY_ID`, `ASC_API_KEY_P8` | Present in UniClip repository secrets; absent from Unic's inspected repository/shared-organization names. Provision an authorized scope before monorepo iOS release. |
 | iOS signing candidates | `DIST_CERT_P12_BASE64`, `DIST_CERT_PASSWORD`, `DEV_CERT_P12_BASE64`, `DEV_CERT_PASSWORD` | Present in UniClip repository secrets. Confirm signing/provisioning and grant the new repository only the required distribution material. |
 
 Both repositories have a `mirror` environment whose deployment branch policy allows only branch `main`.
 Release tags and the current v2 planning branch do not satisfy that policy.
 Preserve the protection and design a trusted invocation; do not inline-call the mirror job from a tag and assume its environment will accept it.
-UniClipboard had no shared organization variables in the repository-scoped query.
+Unic had no shared organization variables in the repository-scoped query.
 
-The main workflow references `WINDOWS_SIGN_BACKEND`, `SIGNPATH_PRODUCTION_POLICY_SLUG` and `SIGNPATH_PRODUCTION_CERT_THUMBPRINT`, but these were absent from the inspected UniClipboard secret/variable scopes.
+The main workflow references `WINDOWS_SIGN_BACKEND`, `SIGNPATH_PRODUCTION_POLICY_SLUG` and `SIGNPATH_PRODUCTION_CERT_THUMBPRINT`, but these were absent from the inspected Unic secret/variable scopes.
 The repository has `ALLOW_UNSIGNED_WINDOWS_ALPHA` and `ALLOW_UNSIGNED_WINDOWS_STABLE` variable names; their values were not read.
 No production Windows signing capability is established by this inventory.
 `MINISIGN_RELEASE_PASSWORD` was also not listed; the existing workflow permits an empty password, so absence alone does not prove signing failure.

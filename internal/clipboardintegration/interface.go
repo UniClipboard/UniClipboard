@@ -30,6 +30,11 @@ func readForCapture(b Board) (clip.Snapshot, string, error) {
 	return snapshot, "", err
 }
 
+func supportsOriginalImages(b Board) bool {
+	images, ok := b.(interface{ SupportsOriginalImages() bool })
+	return ok && images.SupportsOriginalImages()
+}
+
 // copyIDBoard binds a native write to the generation returned by the platform.
 // A nonempty generation also signals possible modification on write failure.
 type copyIDBoard interface {

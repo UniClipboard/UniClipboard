@@ -125,7 +125,7 @@ The race-enabled Engine, store, session, wire, Relay crypto, and Relay client re
 
 Use the unchanged Worker bundle from Relay revision `300407ad487cc0a1b09358edcbff157ded27f226` and Node 22.23.4. The release-path source and dependency lock matched Relay revision `9206be4ded7708f72f4642b1a014cf8b1658b409` at verification. The final Worker bundle SHA-256 was `13564b1a3a3ffffb37beb11c84798c40b495d1e3ffa63ee9b1f4b2263bbf8584`. The bundle contains build-directory path comments, which can change its digest between fixture directories. SQLite-backed Durable Objects and the fixture's SigV4 object endpoint handled real Worker requests. The local TLS fixture originally returned HTTP 426 because it stripped WebSocket upgrade headers. Apply the [fixture bridge patch](../../e2e/syncpath/relay-fixture-websocket.patch) only in an isolated copy. It forwards WebSocket traffic to the loopback Worker while preserving the signed URL and production Worker code.
 
-Run `npm ci --no-audit --no-fund` in the chosen Relay checkout's `deploy/cloudflare` if its dependencies are missing. Then run the following from the UniClipboard repository root. Set `relay_checkout` to the absolute path of the isolated Relay checkout.
+Run `npm ci --no-audit --no-fund` in the chosen Relay checkout's `deploy/cloudflare` if its dependencies are missing. Then run the following from the Unic repository root. Set `relay_checkout` to the absolute path of the isolated Relay checkout.
 
 ```sh
 relay_fixture="$relay_checkout/deploy/cloudflare"

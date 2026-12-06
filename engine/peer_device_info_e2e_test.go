@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"image"
+	"image/jpeg"
 	"io"
 	"net"
 	"slices"
@@ -26,8 +28,9 @@ type wireFrameRecord struct {
 
 type deviceInfoTestTransport struct {
 	*fakeNet
-	stripDeviceInfoCap atomic.Bool
-	dropOwnDeviceInfo  atomic.Bool
+	stripDeviceInfoCap     atomic.Bool
+	stripOriginalImagesCap bool
+	dropOwnDeviceInfo      atomic.Bool
 
 	mu                  sync.Mutex
 	inbound             []wireFrameRecord
@@ -184,10 +187,13 @@ func (c *deviceInfoConn) Read(p []byte) (int, error) {
 		_ = json.Unmarshal(payload, &envelope)
 		c.tr.recordInbound(envelope.T, payload, c.afterVerdict)
 
-		if envelope.T == "hello" && c.tr.stripDeviceInfoCap.Load() {
+		if envelope.T == "hello" && (c.tr.stripDeviceInfoCap.Load() || c.tr.stripOriginalImagesCap) {
 			var h wire.Hello
 			if json.Unmarshal(payload, &h) == nil {
-				h.Caps = slices.DeleteFunc(h.Caps, func(cap string) bool { return cap == wire.CapDeviceInfo })
+				h.Caps = slices.DeleteFunc(h.Caps, func(cap string) bool {
+					return cap == wire.CapDeviceInfo && c.tr.stripDeviceInfoCap.Load() ||
+						cap == wire.CapOriginalImages && c.tr.stripOriginalImagesCap
+				})
 				if rewritten, err := json.Marshal(h); err == nil {
 					payload = rewritten
 					binary.BigEndian.PutUint32(hdr[:], uint32(len(payload)))
@@ -222,6 +228,41 @@ func (c *deviceInfoConn) Read(p []byte) (int, error) {
 	n := copy(p, c.readBuf)
 	c.readBuf = c.readBuf[n:]
 	return n, nil
+}
+
+func TestOriginalImageLegacyPeerE2E(t *testing.T) {
+	trA, trB := newDeviceInfoTestTransport(t), newDeviceInfoTestTransport(t)
+	trA.stripOriginalImagesCap = true
+	a := newDeviceInfoNode(t, t.TempDir(), trA, DeviceInfo{Kind: DeviceKindComputer, OS: DeviceOSMacOS}, nil)
+	b := newDeviceInfoNode(t, t.TempDir(), trB, DeviceInfo{Kind: DeviceKindPhone, OS: DeviceOSAndroid}, nil)
+	start(t, a)
+	start(t, b)
+	pairTwo(t, a, b)
+	var encoded bytes.Buffer
+	if err := jpeg.Encode(&encoded, image.NewGray(image.Rect(0, 0, 16, 16)), nil); err != nil {
+		t.Fatal(err)
+	}
+	handle, err := a.e.ImportContent(bg, ContentInput{Representations: []RepresentationInput{{
+		MIME: MimeJPEG, Size: int64(encoded.Len()), Reader: &encoded,
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = a.e.ReleaseContent(bg, handle.LeaseID) }()
+	id, err := submit(a.e, handle)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := waitSend(t, a.e, id)
+	if len(op.Targets) != 1 || op.Targets[0].State != TargetFailed ||
+		op.Targets[0].Error == nil || op.Targets[0].Error.Code != CodeUnsupported ||
+		op.Targets[0].Error.Message != OriginalImageUpgradeMessage {
+		t.Fatalf("expected explicit unsupported target, got %+v", op.Targets)
+	}
+	if items := received(b.e); len(items) != 0 {
+		t.Fatal("legacy target received an original-image part without negotiation")
+	}
+	deliverTextAndWait(t, a.e, b.e, "legacy-compatible clipboard")
 }
 
 type capturedDeviceInfoCallback struct {

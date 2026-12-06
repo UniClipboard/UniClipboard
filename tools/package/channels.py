@@ -276,7 +276,7 @@ end
                 ".locale.en-US.yaml": dict(
                     common,
                     PackageLocale="en-US",
-                    Publisher="UniClipboard",
+                    Publisher=APP_NAME,
                     PackageName=APP_NAME,
                     License="AGPL-3.0-only",
                     ShortDescription="Cross-device clipboard synchronization",
@@ -300,7 +300,7 @@ end
             put(
                 "chocolatey/uniclipboard.nuspec",
                 f"""<?xml version="1.0"?>
-<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd"><metadata><id>uniclipboard</id><version>{version}.{build}</version><title>{APP_NAME}</title><authors>UniClipboard</authors><description>Cross-device clipboard synchronization</description><tags>clipboard clipboard-manager sync</tags><projectUrl>https://uniclipboard.app</projectUrl><licenseUrl>https://github.com/UniClipboard/UniClipboard/blob/{source}/LICENSE</licenseUrl><requireLicenseAcceptance>false</requireLicenseAcceptance></metadata><files><file src="tools/**" target="tools"/></files></package>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd"><metadata><id>uniclipboard</id><version>{version}.{build}</version><title>{APP_NAME}</title><authors>{APP_NAME}</authors><description>Cross-device clipboard synchronization</description><tags>clipboard clipboard-manager sync</tags><projectUrl>https://uniclipboard.app</projectUrl><licenseUrl>https://github.com/UniClipboard/UniClipboard/blob/{source}/LICENSE</licenseUrl><requireLicenseAcceptance>false</requireLicenseAcceptance></metadata><files><file src="tools/**" target="tools"/></files></package>
 """,
             )
             put(
@@ -321,7 +321,7 @@ Install-ChocolateyPackage -PackageName 'uniclipboard' -FileType 'exe' -SilentArg
 $exe = Join-Path $env:LOCALAPPDATA 'UniClipboard/uninstall.exe'
 if (Test-Path $exe) {
   $process = Start-Process -FilePath $exe -ArgumentList '/S' -Wait -PassThru
-  if ($process.ExitCode -ne 0) { throw 'UniClipboard uninstall failed; quit its owned programs and retry.' }
+  if ($process.ExitCode -ne 0) { throw 'Unic uninstall failed; quit its owned programs and retry.' }
 }
 """,
             )
@@ -447,7 +447,7 @@ rpm2cpio %{{payload}} | cpio -idm
                 )
                 put(
                     "aur/uniclipboard-official-bin/PKGBUILD",
-                    f"""# Maintainer: UniClipboard <release at uniclipboard dot app>
+                    f"""# Maintainer: {APP_NAME} <release at uniclipboard dot app>
 pkgname=uniclipboard-official-bin
 pkgver={version}
 pkgrel={build}

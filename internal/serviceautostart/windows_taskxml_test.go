@@ -7,7 +7,7 @@ func TestParseWindowsTaskXMLValidEnabled(t *testing.T) {
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
   <RegistrationInfo>
     <Source>UniClipboard unicd login</Source>
-    <Description>UniClipboard background service</Description>
+    <Description>Unic background service</Description>
   </RegistrationInfo>
   <Triggers>
     <LogonTrigger>

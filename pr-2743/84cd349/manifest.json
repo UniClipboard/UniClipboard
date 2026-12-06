@@ -1,0 +1,152 @@
+{
+  "generatedAt": "2026-12-06T23:10:54Z",
+  "source": "llm",
+  "model": "gpt-5.6-luna",
+  "summary": "审计详情新增 P2P 传输路径识别与状态视觉区分，支持 UDP 直连、DERP 中继、对等中继及未知路径的标签、颜色和多语言展示。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "历史页审计详情·接收时间线",
+      "reason": "P2P 接收路线、未分块流说明和接收路径卡片会根据实际传输路径显示 UDP 直连、DERP 中继或对等中继，并使用不同状态色。"
+    },
+    {
+      "surface": "历史页审计详情·同步目标路由",
+      "reason": "同步目标的 P2P 路由胶囊新增传输路径文案；DERP 中继由成功色调整为警告色，对等中继使用信息色。"
+    },
+    {
+      "surface": "审计详情国际化文案",
+      "reason": "新增 UDP 直连、DERP 中继、对等中继、路径未知及组合路线等多语言翻译键。"
+    }
+  ],
+  "reviewHints": [
+    "确认浅色主题下 UDP 直连仍呈现成功色，DERP 中继呈现警告色，对等中继呈现信息色，且标签与状态说明不拥挤。",
+    "确认深色主题下 DERP 中继的警告色具有足够对比度，并能清楚区分 P2P 中继与普通中转。",
+    "确认同步目标路由胶囊和接收路径卡片使用一致的传输路径命名，未知路径与历史空路径数据仍能正常降级显示。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-audit-udp-light",
+      "title": "审计接收详情与 UDP 直连路径（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1320,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 2.838284034,
+      "mp4": "history-audit-udp-light.mp4",
+      "gif": "history-audit-udp-light.gif",
+      "screenshots": [
+        {
+          "file": "history-audit-udp-light-01-audit-udp-direct-initial.png",
+          "name": "audit-udp-direct-initial",
+          "caption": "记录浅色主题下审计详情初始状态，检查列表、详情面板和接收路径卡片布局",
+          "width": 2640,
+          "height": 1640
+        },
+        {
+          "file": "history-audit-udp-light-02-audit-udp-direct-detail.png",
+          "name": "audit-udp-direct-detail",
+          "caption": "记录 UDP 直连交互后的关键帧，检查成功色、路径标签和文本截断",
+          "width": 2640,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "停留在历史页的审计详情，展示包含 P2P 接收和同步目标路由的完整初始画面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下审计详情初始状态，检查列表、详情面板和接收路径卡片布局",
+          "target": "history-audit-udp-light-01-audit-udp-direct-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停 UDP 直连相关路径标签，观察标签、状态色和上下文信息",
+          "status": "skipped"
+        },
+        {
+          "action": "observe",
+          "caption": "保持悬停状态，确认 P2P 接收、同步目标路由和未分块流说明中的 UDP 直连文案一致",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录 UDP 直连交互后的关键帧，检查成功色、路径标签和文本截断",
+          "target": "history-audit-udp-light-02-audit-udp-direct-detail.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: role=\"any\" label=\"~UDP 直连|P2P.*UDP\""
+      ]
+    },
+    {
+      "id": "history-audit-derp-dark",
+      "title": "审计接收详情与 DERP 中继路径（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1320,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 3.2121391790000002,
+      "mp4": "history-audit-derp-dark.mp4",
+      "gif": "history-audit-derp-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-audit-derp-dark-01-audit-derp-relay-initial.png",
+          "name": "audit-derp-relay-initial",
+          "caption": "记录深色主题下 DERP 中继初始状态，检查详情区域的整体层级和对比度",
+          "width": 2640,
+          "height": 1640
+        },
+        {
+          "file": "history-audit-derp-dark-02-audit-derp-relay-detail.png",
+          "name": "audit-derp-relay-detail",
+          "caption": "记录 DERP 中继交互后的关键帧，重点检查深色主题下警告色可读性及与普通中转的区分",
+          "width": 2640,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "停留在深色主题的历史审计详情，展示 DERP 中继接收和同步目标状态",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下 DERP 中继初始状态，检查详情区域的整体层级和对比度",
+          "target": "history-audit-derp-dark-01-audit-derp-relay-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停 DERP 中继相关路径标签，观察警告状态色和路径说明",
+          "status": "skipped"
+        },
+        {
+          "action": "observe",
+          "caption": "保持悬停状态，确认仅 P2P、P2P 接收卡片、未分块流及同步目标胶囊均显示 DERP 中继",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录 DERP 中继交互后的关键帧，重点检查深色主题下警告色可读性及与普通中转的区分",
+          "target": "history-audit-derp-dark-02-audit-derp-relay-detail.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: role=\"any\" label=\"~DERP 中继|P2P.*DERP\""
+      ]
+    }
+  ]
+}

@@ -5,6 +5,9 @@ package nativeboard
 import (
 	"bytes"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"image"
 	"image/jpeg"
 	"image/png"
@@ -17,6 +20,8 @@ import (
 
 	"github.com/ebitengine/purego/objc"
 
+	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/localcontent"
 )
 
@@ -108,11 +113,143 @@ func TestReadOrderedImageRepresentations(t *testing.T) {
 		snapshot.ReleaseOriginalImages()
 		t.Fatal("invalid selected JPEG fell through to PNG")
 	}
-	data["public.heic"] = []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")
-	write("public.heic")
+	data["public.heic"] = []byte("invalid-heic")
+	write("public.heic", "public.png")
 	if snapshot, _, err := b.ReadForCapture(); err == nil {
 		snapshot.ReleaseOriginalImages()
-		t.Fatal("unsupported encoded HEIC was treated as empty or converted")
+		t.Fatal("invalid selected HEIC fell through to PNG")
+	}
+}
+
+type nativeOriginalImageReceipt struct {
+	MIME         string `json:"mime"`
+	UTI          string `json:"uti"`
+	Rank         int    `json:"selected_rank"`
+	SourceSHA256 string `json:"source_sha256"`
+	CaptureSHA   string `json:"capture_sha256"`
+	ReadbackSHA  string `json:"readback_sha256"`
+	CopyIDEqual  bool   `json:"copy_id_equal"`
+}
+
+// TestOriginalImageV2NamedPasteboardE2E uses an isolated native pasteboard.
+// It compares source, captured, and native write-back bytes without a GUI app.
+func TestOriginalImageV2NamedPasteboardE2E(t *testing.T) {
+	base := filepath.Join("..", "..", "engine", "testdata", "original-image-v2")
+	pngBytes, err := os.ReadFile(filepath.Join(base, "source.png"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	formats := []struct{ name, mime, uti, file string }{
+		{"GIF", clip.GIF, "com.compuserve.gif", "animation.gif"},
+		{"WebP", clip.WebP, "org.webmproject.webp", "animation.webp"},
+		{"HEIC", clip.HEIC, "public.heic", "still.heic"},
+		{"HEIF", clip.HEIF, "public.heif", "still.heif"},
+	}
+	var receipts []nativeOriginalImageReceipt
+	for _, format := range formats {
+		t.Run(format.name, func(t *testing.T) {
+			b := newTestBoard(t)
+			original, err := os.ReadFile(filepath.Join(base, format.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			originalDigest := sha256.Sum256(original)
+			originalSHA := hex.EncodeToString(originalDigest[:])
+			if err := b.use(func(board objc.ID) error {
+				item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+				defer send(item, "release")
+				for _, offer := range []struct {
+					typ string
+					raw []byte
+				}{{format.uti, original}, {"public.png", pngBytes}} {
+					data := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(offer.raw)), uint64(len(offer.raw)))
+					runtime.KeepAlive(offer.raw)
+					if !objc.Send[bool](item, objc.RegisterName("setData:forType:"), data, nsString(offer.typ)) {
+						t.Fatalf("setData:forType: failed for %s", offer.typ)
+					}
+				}
+				items := send(objc.ID(objc.GetClass("NSArray")), "arrayWithObject:", item)
+				send(board, "clearContents")
+				if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+					t.Fatal("writeObjects failed")
+				}
+				offers, _ := advertisedTypes(board, send(board, "pasteboardItems"))
+				choice := imagecapture.Choose(imagecapture.Request{
+					Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF}, OwnerOrdered: true,
+				})
+				if choice.MIME != format.mime || choice.Rank != 0 {
+					t.Fatalf("native offer choice = %+v, want %s at rank 0", choice, format.mime)
+				}
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			captured, _, err := b.ReadForCapture()
+			if err != nil {
+				t.Fatalf("capture %s: %v", format.mime, err)
+			}
+			defer captured.ReleaseOriginalImages()
+			if len(captured.Parts) != 1 || captured.Parts[0].Format != format.mime || captured.Parts[0].Path == "" {
+				gotFormat, staged := "", false
+				if len(captured.Parts) > 0 {
+					gotFormat, staged = captured.Parts[0].Format, captured.Parts[0].Path != ""
+				}
+				t.Fatalf("capture %s: part count=%d, first MIME=%s, staged=%t", format.mime, len(captured.Parts), gotFormat, staged)
+			}
+			part := captured.Parts[0]
+			capturedBytes, err := os.ReadFile(part.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if part.Size != int64(len(original)) || part.SHA256 != originalSHA || !bytes.Equal(capturedBytes, original) {
+				t.Fatalf("capture %s changed source bytes", format.mime)
+			}
+			copyID, err := b.WriteWithCopyID(captured, captured.CopyID)
+			if err != nil {
+				t.Fatalf("write %s: %v", format.mime, err)
+			}
+			var nativeBytes []byte
+			if err := b.use(func(board objc.ID) error {
+				items := send(board, "pasteboardItems")
+				item := send(items, "objectAtIndex:", uint64(0))
+				data := send(item, "dataForType:", nsString(format.uti))
+				var readErr error
+				nativeBytes, readErr = nsBytesWithin(data, uint64(len(original)))
+				return readErr
+			}); err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(nativeBytes, original) {
+				t.Fatalf("native %s write-back changed bytes", format.mime)
+			}
+			readback, _, err := b.ReadForCapture()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer readback.ReleaseOriginalImages()
+			if readback.CopyID != copyID || len(readback.Parts) != 1 || readback.Parts[0].Format != format.mime || readback.Parts[0].SHA256 != originalSHA {
+				t.Fatalf("read-back %s changed MIME, hash, or copy ID", format.mime)
+			}
+			readbackDigest := sha256.Sum256(nativeBytes)
+			receipts = append(receipts, nativeOriginalImageReceipt{
+				MIME: format.mime, UTI: format.uti, Rank: 0,
+				SourceSHA256: originalSHA, CaptureSHA: part.SHA256,
+				ReadbackSHA: hex.EncodeToString(readbackDigest[:]), CopyIDEqual: true,
+			})
+		})
+	}
+	if t.Failed() {
+		return
+	}
+	raw, err := json.Marshal(receipts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("macOS original image v2 receipt %s", raw)
+	if out := os.Getenv("UNIC_MACOS_ORIGINAL_IMAGE_V2_E2E_RECEIPT"); out != "" {
+		if err := os.WriteFile(out, append(raw, '\n'), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 

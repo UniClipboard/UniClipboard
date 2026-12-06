@@ -101,6 +101,10 @@ var contentTypes = []clipboardFormat{
 	{clip.PNG, []string{"public.png"}},
 	{clip.TIFF, []string{"public.tiff", "NSTIFFPboardType"}},
 	{clip.JPEG, []string{"public.jpeg"}},
+	{clip.WebP, []string{"org.webmproject.webp"}},
+	{clip.GIF, []string{"com.compuserve.gif"}},
+	{clip.HEIC, []string{"public.heic"}},
+	{clip.HEIF, []string{"public.heif"}},
 }
 
 func nsBytes(data objc.ID) ([]byte, error) {
@@ -259,7 +263,7 @@ func readParts(board objc.ID, imagesOnly, stageOriginals bool) ([]clip.Part, err
 	}
 	offers, owners := advertisedTypes(board, items)
 	decision := imagecapture.Choose(imagecapture.Request{
-		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF}, OwnerOrdered: true,
+		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF}, OwnerOrdered: true,
 	})
 	switch decision.Action {
 	case imagecapture.None:

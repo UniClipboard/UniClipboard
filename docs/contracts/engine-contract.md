@@ -348,7 +348,7 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, CopyID, ErrorCode}` closes the ticket. For `applied`, the host supplies the actual read-back baseline and new observation sequence. It can also supply the verified `CopyID` of that snapshot. Engine installs the baseline and ends the ticket atomically. Release the read-back lease after the call. A host can only report a verified write as `applied`.
 5. failed/deferred 不推进成功基线；错误只传稳定 code，不传平台原始错误。所有结果结束 ticket 并解锁条目；再次应用必须重新 BeginApply。ticket 租约仍由宿主显式释放，文件继续在剪贴板时必须保留。
 
-The approved image write-back target requires matching MIME and original bytes in a native clipboard read-back before a host declares byte-preserving `WriteFormats` support. Unsupported formats preserve received/history content and original export; see the [original clipboard image contract](original-image-contract.md). Native routes have not completed this acceptance.
+The approved image write-back target requires matching MIME and original bytes in a native clipboard read-back before a host declares byte-preserving `WriteFormats` support. The native macOS Board passed this check for WebP, GIF, HEIC, and HEIF on an isolated named pasteboard. Other native routes have not completed this acceptance. Unsupported formats preserve received/history content and original export; see the [original clipboard image contract](original-image-contract.md).
 
 Automatic callers set `BeginApply.Automatic=true`. For a receipt with a
 nonzero send sequence, Engine returns `conflict` if a newer receipt from the

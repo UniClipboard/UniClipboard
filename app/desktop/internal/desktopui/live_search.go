@@ -150,6 +150,7 @@ func (l *liveState) loadCatalogue(d *viewState) {
 			l.catalogueComplete = complete
 			l.catalogueBaseSerial = serial
 			l.catalogue = values
+			l.suggestionSourcesRevision++
 			if l.queryOverride == nil && d.search.initialized {
 				d.search.change(d, d.search.start, d.search.end)
 			}

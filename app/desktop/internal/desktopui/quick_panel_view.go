@@ -115,10 +115,6 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 				p.pointerY = y
 			}
 			body.Children(func() {
-				options := p.suggestions()
-				if len(options) > 0 {
-					p.suggestionList(c, a, options)
-				}
 				switch {
 				case len(p.rows) == 0 && qpPending:
 					p.anchor = ui.Rect{}
@@ -180,14 +176,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 			b.OnClick(p.openActions)
 		})
 	})
-	if p.visible && (p.menu != "" || p.previewEntry() != nil) && p.onUpdate != nil {
-		scale := zoomScale(p.windowZoom)
-		bounds := p.satelliteAnchorBounds(int(qpPanelWidth*scale), int(qpPanelHeight*scale))
-		if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight || bounds != p.satelliteAnchor {
-			p.satelliteAnchor = bounds
-			p.onUpdate()
-		}
-	}
+	p.syncFloatingAnchors()
 	// A pending timer can be created by an input action after the prior build.
 	if !p.queryDue.IsZero() {
 		c.After(max(time.Millisecond, p.queryDue.Sub(c.Now())))
@@ -232,6 +221,7 @@ func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 			})
 		}
 		in := ui.TextInputBase(c.Key("search"), &p.query).Label(p.tr("搜索快捷面板")).Placeholder(p.tr("搜索，或输入 # 标签  / 类型  @ 设备  on: 时间")).PlaceholderColor(a.quiet).ReadOnly(p.menu != "").FontSize(15 * zoomScale(p.textZoom)).Height(32).Grow(1).MinWidth(0).AutoFocus()
+		p.searchInputBounds = in.Bounds()
 		p.queryStart, p.queryEnd = in.TextSelection()
 		in.Bind(&p.input).OnChange(func() {
 			if p.menu != "" {
@@ -344,8 +334,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 			}
 			return
 		}
-		if len(p.suggestions()) > 0 && !plain && !keep {
-			options := p.suggestions()
+		if options := p.suggestions(); len(options) > 0 && !plain && !keep {
 			at := 0
 			if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
 				at = p.suggestCursor
@@ -601,50 +590,130 @@ func (p *quickPanelState) selectAndPaste(index int, plain bool) {
 	}
 }
 
-func (p *quickPanelState) suggestionList(c *ui.Context, a qpPalette, options []qpFilter) {
-	heading := func(title, note string) {
-		ui.Row(c).Height(22).PaddingX(8).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, title).FontSize(11 * zoomScale(p.textZoom)).Bold().TextColor(a.quiet)
-			ui.Spacer(c)
-			ui.Text(c, note).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet)
-		})
+func (p *quickPanelState) syncFloatingAnchors() {
+	if !p.visible {
+		return
 	}
-	heading(p.tr("建议"), p.tr("↑↓ 选择 · ⏎/⇥ 接受"))
-	cursor := 0
-	if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
-		cursor = p.suggestCursor
-	}
-	const maxVisible = 5
-	start := max(0, min(cursor-maxVisible+1, max(0, len(options)-maxVisible)))
-	end := min(len(options), start+maxVisible)
-	labels := map[string]string{"favorite": "收藏", "type": "类型", "tag": "标签", "source": "设备", "time": "时间", "extension": "扩展名"}
-	for i := start; i < end; i++ {
-		f := options[i]
-		highlighted := i == cursor
-		colors := a
-		b := ui.ButtonBase(c.Key("suggest-"+f.dimension+f.value)).Label(p.tr("建议：")+p.filterLabel(f)).KeepFocus().Height(30).FillWidth().Padding(0, 8, 0, 6).Radius(7).Row().AlignItems(ui.Center).Gap(8)
-		if highlighted {
-			b.Background(a.suggestionHighlight).TextColor(a.onAccent)
-			colors.quiet, colors.primary, colors.muted = a.onAccent, a.onAccent, ui.Transparent
+	scale := zoomScale(p.windowZoom)
+	panelW := int(qpPanelWidth * scale)
+	panelH := int(qpPanelHeight * scale)
+	if p.onUpdate != nil && (p.menu != "" || p.previewEntry() != nil) {
+		bounds := p.satelliteAnchorBounds(panelW, panelH)
+		if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight || bounds != p.satelliteAnchor {
+			p.satelliteAnchor = bounds
+			p.onUpdate()
 		}
-		b.Children(func() {
-			ui.Column(c).Width(16)
-			ui.Text(c, f.matched).Font("monospace").FontSize(11.5 * zoomScale(p.textZoom)).PaddingX(5).Radius(4).Background(colors.muted).MaxLines(1)
-			ui.Text(c, "→").FontSize(12.5 * zoomScale(p.textZoom)).TextColor(colors.quiet)
-			ui.Text(c, p.tr(labels[f.dimension])).FontSize(12.5 * zoomScale(p.textZoom)).TextColor(colors.quiet)
-			ui.Text(c, p.filterLabel(f)).FontSize(12.5*zoomScale(p.textZoom)).Bold().TextColor(colors.primary).Padding(1, 7).Radius(5).Background(colors.muted).Grow(1).MinWidth(0).MaxLines(1)
-			if highlighted {
-				qpKeycap(c, "⏎", colors)
+	}
+	if p.syncSuggestions != nil {
+		var anchor mygo.Rectangle
+		sw, sh := p.suggestionFlyoutSize()
+		if sh > 0 {
+			anchor = p.suggestionAnchorBounds(panelW, sw)
+		}
+		p.syncSuggestions(anchor, sh)
+	}
+}
+
+func (p *quickPanelState) suggestView(c *ui.Context) {
+	p.renderSuggestions(c, nil)
+}
+
+var qpSuggestDimensionLabels = map[string]string{
+	"favorite":  "收藏",
+	"type":      "类型",
+	"tag":       "标签",
+	"source":    "设备",
+	"time":      "时间",
+	"extension": "扩展名",
+}
+
+func (p *quickPanelState) renderSuggestions(c *ui.Context, win *mygo.Window) {
+	p.suggestInvalidate = c.Invalidate
+	a := p.palette(c)
+	k := desktopkit.Kit{Dark: p.theme == "dark" || (p.theme == "system" && c.Theme().Dark), Colors: p.colors}
+	k.Apply(c)
+	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
+	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, true)
+	root.Children(func() {
+		if p.menu != "" {
+			return
+		}
+		options := p.suggestions()
+		if len(options) == 0 {
+			return
+		}
+		textScale := zoomScale(p.textZoom)
+		rowH := float32(qpSuggestRowHeight) * max(float32(1), textScale)
+		headerH := float32(qpSuggestHeaderHeight) * max(float32(1), textScale)
+		cursor := 0
+		if p.suggestFocused && p.suggestCursor >= 0 && p.suggestCursor < len(options) {
+			cursor = p.suggestCursor
+		}
+		start := max(0, min(cursor-qpSuggestMaxVisible+1, max(0, len(options)-qpSuggestMaxVisible)))
+		end := min(len(options), start+qpSuggestMaxVisible)
+		hidden := len(options) - end
+
+		ui.Column(c.Key("suggest-flyout-body")).Fill().Padding(qpSuggestPad).Gap(qpSuggestRowGap).Children(func() {
+			ui.Row(c.Key("suggest-heading")).Height(headerH).PaddingX(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+				ui.Text(c, p.tr("建议")).FontSize(11 * textScale).Bold().TextColor(a.quiet)
+				ui.Spacer(c)
+				ui.Text(c, "↑↓ · ⏎/⇥").FontSize(11 * textScale).TextColor(a.quiet)
+			})
+			if p.suggestBelow {
+				// Downward fallback flyout: render top-to-bottom so index 0 stays closest to the search input above.
+				for i := start; i < end; i++ {
+					p.renderSuggestionRow(c, a, options[i], i, i == cursor, rowH, textScale)
+				}
+				p.renderSuggestionMore(c, a, hidden, textScale)
 			} else {
-				qpKeycap(c, "⇥", colors)
+				// Default upward flyout: render bottom-up so index 0 sits at the bottom closest to the search input.
+				p.renderSuggestionMore(c, a, hidden, textScale)
+				for i := end - 1; i >= start; i-- {
+					p.renderSuggestionRow(c, a, options[i], i, i == cursor, rowH, textScale)
+				}
 			}
 		})
-		b.OnClick(func() { p.accept(f); p.input.Focus() })
+	})
+}
+
+func (p *quickPanelState) renderSuggestionMore(c *ui.Context, a qpPalette, hidden int, textScale float32) {
+	if hidden <= 0 {
+		return
 	}
-	if hidden := len(options) - end; hidden > 0 {
-		ui.Text(c, fmt.Sprintf(p.tr("还有 %d 条"), hidden)).FontSize(11*zoomScale(p.textZoom)).TextColor(a.quiet).Padding(4, 8)
+	ui.Row(c.Key("suggest-more")).Height(float32(qpSuggestMoreHeight) * max(float32(1), textScale)).PaddingX(8).AlignItems(ui.Center).Shrink(0).Children(func() {
+		ui.Text(c, fmt.Sprintf(p.tr("还有 %d 条"), hidden)).FontSize(11 * textScale).TextColor(a.quiet)
+	})
+}
+
+func (p *quickPanelState) renderSuggestionRow(c *ui.Context, a qpPalette, f qpFilter, idx int, highlighted bool, rowH, textScale float32) {
+	colors := a
+	b := ui.ButtonBase(c.Key("suggest-" + f.dimension + f.value)).Label(p.tr("建议：") + p.filterLabel(f)).KeepFocus().Height(rowH).FillWidth().PaddingX(8).Radius(7).Row().AlignItems(ui.Center).Gap(6).Shrink(0)
+	if highlighted {
+		b.Background(a.suggestionHighlight).TextColor(a.onAccent)
+		colors.quiet, colors.primary, colors.muted = a.onAccent, a.onAccent, ui.Transparent
+	} else if b.Hovered() {
+		b.Background(a.muted)
 	}
-	heading(p.tr("文字匹配"), "")
+	hovered := ui.Local(b, "hover", func() bool { return false })
+	if b.Hovered() {
+		if !*hovered {
+			p.suggestFocused = true
+			p.suggestCursor = idx
+		}
+		*hovered = true
+	} else {
+		*hovered = false
+	}
+	b.Children(func() {
+		ui.Text(c, p.filterLabel(f)).FontSize(12.5*textScale).Bold().TextColor(colors.primary).Padding(1, 7).Radius(5).Background(colors.muted).MaxLines(1)
+		ui.Text(c, p.tr(qpSuggestDimensionLabels[f.dimension])).FontSize(11.5 * textScale).TextColor(colors.quiet).Grow(1).MinWidth(0).MaxLines(1)
+		if highlighted {
+			qpKeycap(c, "⏎", colors)
+		} else {
+			qpKeycap(c, "⇥", colors)
+		}
+	})
+	b.OnClick(func() { p.accept(f); p.input.Focus() })
 }
 func qpMarkedSpans(e qpEntry, query string, selected, staleQuery bool, ink, quiet ui.Color) []ui.Span {
 	text := strings.NewReplacer("\n", " ", "\r", " ").Replace(e.title)

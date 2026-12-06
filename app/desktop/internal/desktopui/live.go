@@ -183,6 +183,7 @@ type liveState struct {
 	catalogueBase                              map[string][]engine.HistorySearchCandidate
 	catalogueComplete                          map[string]bool
 	catalogue                                  map[string][]engine.HistorySearchCandidate
+	suggestionSourcesRevision                  uint64
 	counts                                     map[string]uint64
 	sidebarCounts                              map[string]uint64
 
@@ -847,6 +848,7 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 					}
 					d.devices = append(d.devices, projectLivePeer(p, implByID))
 				}
+				l.suggestionSourcesRevision++
 				d.pending = nil
 				l.pending = map[string]api.PendingPeer{}
 				for _, p := range status.Pending {

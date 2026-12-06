@@ -36,6 +36,15 @@ const (
 	qpSatelliteBodyGap       = 8
 	qpSatelliteFileIconSize  = 24
 	qpSatelliteFileRowGap    = 8
+	qpSearchRowHeight        = 48
+	qpSuggestFlyoutWidth     = 248
+	qpSuggestHeaderHeight    = 22
+	qpSuggestRowHeight       = 30
+	qpSuggestRowGap          = 1
+	qpSuggestPad             = 6
+	qpSuggestMoreHeight      = 22
+	qpSuggestMaxVisible      = 5
+	qpSuggestGap             = 8
 )
 
 func (p *quickPanelState) satelliteSize() (width, height int) {
@@ -205,6 +214,87 @@ func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) myg
 	return mygo.Rectangle{X: 0, Y: y, Width: panelWidth, Height: h}
 }
 
+func (p *quickPanelState) suggestionFlyoutSize() (width, height int) {
+	if p.menu != "" {
+		return 0, 0
+	}
+	count := len(p.suggestions())
+	if count == 0 {
+		return 0, 0
+	}
+	scale := zoomScale(p.windowZoom)
+	textScale := zoomScale(p.textZoom)
+	width = max(1, int(math.Round(float64(qpSuggestFlyoutWidth*scale))))
+	visible := min(count, qpSuggestMaxVisible)
+	rowH := float32(qpSuggestRowHeight) * max(float32(1), textScale)
+	headerH := float32(qpSuggestHeaderHeight) * max(float32(1), textScale)
+	rowsH := float32(visible)*rowH + float32(max(0, visible-1)*qpSuggestRowGap)
+	moreH := float32(0)
+	if count > qpSuggestMaxVisible {
+		moreH = float32(qpSuggestMoreHeight) * max(float32(1), textScale)
+	}
+	// Outer border + padding + header + optional overflow note + visible rows + column gaps.
+	gapCount := 1
+	if moreH > 0 {
+		gapCount = 2
+	}
+	total := float32(2*qpSatelliteBorder+2*qpSuggestPad) + headerH + moreH + rowsH + float32(gapCount*qpSuggestRowGap)
+	height = max(1, int(math.Ceil(float64(total))))
+	return width, height
+}
+
+func (p *quickPanelState) measureSingleLineWidth(text string, size float32) float32 {
+	if text == "" {
+		return 0
+	}
+	if size <= 0 {
+		size = 15
+	}
+	if p.measureText != nil {
+		if w, _ := p.measureText(10000, ui.Span{Text: text, Size: size}); w > 0 {
+			return w
+		}
+	}
+	var w float32
+	for _, r := range text {
+		switch {
+		case r >= 0x1100 && (unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Hangul) || (r >= 0xFF00 && r <= 0xFFEF) || (r >= 0x3000 && r <= 0x303F)):
+			w += size
+		default:
+			w += size * 0.6
+		}
+	}
+	return w
+}
+
+func (p *quickPanelState) suggestionAnchorBounds(panelWidth, flyoutWidth int) mygo.Rectangle {
+	scale := zoomScale(p.windowZoom)
+	baseX := float32(37) * scale
+	if p.searchInputBounds.W > 0 {
+		baseX = p.searchInputBounds.X
+	}
+	var prefixOffset float32
+	if w, ok := p.activePrefixWord(); ok && w.start > 0 {
+		runes := []rune(p.query)
+		if w.start <= len(runes) {
+			prefixOffset = p.measureSingleLineWidth(string(runes[:w.start]), 15*zoomScale(p.textZoom))
+		}
+	}
+	// Nudge slightly left so the compact flyout aligns cleanly over the active prefix character.
+	x := int(math.Round(float64(baseX+prefixOffset))) - 8
+	maxX := max(0, panelWidth-flyoutWidth)
+	x = max(0, min(x, maxX))
+	searchH := max(1, int(math.Round(float64(qpSearchRowHeight*scale))))
+	return mygo.Rectangle{X: x, Y: 0, Width: flyoutWidth, Height: searchH}
+}
+
+func suggestionFlyoutPlacedBelow(parentContent, anchor, flyoutBounds mygo.Rectangle) bool {
+	if flyoutBounds.Height <= 0 || anchor.Height <= 0 {
+		return false
+	}
+	return flyoutBounds.Y >= parentContent.Y+anchor.Y+anchor.Height
+}
+
 func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.Window {
 	p.quit = mygo.App.Quit
 
@@ -232,6 +322,11 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		history.SetPosition(0, 0)
 	}
 	var satellite *mygo.Window
+	var suggestFlyout *mygo.Window
+	var suggestAnchor mygo.Rectangle
+	var suggestHeight int
+	var suggestVersion uint64
+	suggestVisible := false
 	hideSatellite := func() {
 		p.satelliteWidth, p.satelliteHeight = 0, 0
 		p.satelliteAnchor = mygo.Rectangle{}
@@ -239,8 +334,61 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 			satellite.Hide()
 		}
 	}
+	hideSuggestFlyout := func() {
+		if suggestVisible {
+			suggestVisible = false
+			p.suggestBelow = false
+			suggestFlyout.Hide()
+		}
+	}
+	refreshSuggestionDirection := func() {
+		if !suggestVisible {
+			return
+		}
+		below := suggestionFlyoutPlacedBelow(history.ContentBounds(), suggestAnchor, suggestFlyout.Bounds())
+		if below != p.suggestBelow {
+			p.suggestBelow = below
+			suggestFlyout.Invalidate()
+		}
+	}
+	p.syncSuggestions = func(anchor mygo.Rectangle, height int) {
+		if height == 0 {
+			hideSuggestFlyout()
+			return
+		}
+		anchorChanged := anchor != suggestAnchor
+		sizeChanged := anchor.Width != suggestAnchor.Width || height != suggestHeight
+		contentChanged := suggestVersion != p.suggestionCache.version
+		suggestAnchor, suggestHeight, suggestVersion = anchor, height, p.suggestionCache.version
+		if suggestFlyout == nil {
+			suggestFlyout = windowchrome.NewFlyout(mygo.FlyoutOptions{
+				Parent: history, Width: anchor.Width, Height: height, Hidden: true, Focusable: false,
+				Placement: mygo.PlacementTopStart, Gap: qpSuggestGap, Shadow: true,
+				Anchor: anchor, Content: ui.View(func(c *ui.Context) { p.renderSuggestions(c, suggestFlyout) }),
+			})
+			suggestFlyout.OnMove(refreshSuggestionDirection)
+		} else {
+			if anchorChanged {
+				suggestFlyout.SetAnchor(anchor)
+			}
+			if sizeChanged {
+				suggestFlyout.SetSize(anchor.Width, height)
+			}
+		}
+		if contentChanged || !suggestVisible {
+			suggestFlyout.Invalidate()
+		}
+		if !suggestVisible {
+			suggestVisible = true
+			suggestFlyout.ShowInactive()
+			refreshSuggestionDirection()
+		} else if anchorChanged || sizeChanged {
+			refreshSuggestionDirection()
+		}
+	}
 	syncWindow := func() {
 		if !p.visible {
+			hideSuggestFlyout()
 			hideSatellite()
 			history.Hide()
 			return
@@ -251,6 +399,9 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		if p.windowZoom != windowZoom {
 			windowZoom = p.windowZoom
 			history.SetContentSize(panelWidth, panelHeight)
+		}
+		if !p.suggestOpen || p.menu != "" {
+			hideSuggestFlyout()
 		}
 		if p.menu == "" && p.previewEntry() == nil {
 			hideSatellite()
@@ -277,6 +428,9 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 	}
 	p.onUpdate = syncWindow
 	history.OnMove(syncWindow)
+	// mygo places child flyouts before it delivers these parent notifications.
+	history.OnMove(refreshSuggestionDirection)
+	history.OnResize(refreshSuggestionDirection)
 	p.nativeFocused = history.IsFocused
 	ignoreBlurUntil := time.Now().Add(300 * time.Millisecond)
 	history.OnBlur(func() {
@@ -305,6 +459,9 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		p.onUpdate = nil
 		p.panelInvalidate = nil
 		p.satelliteInvalidate = nil
+		p.suggestInvalidate = nil
+		p.syncSuggestions = nil
+		p.suggestionCache = qpSuggestionCache{}
 		p.nativeFocused = nil
 		if closed != nil {
 			closed()

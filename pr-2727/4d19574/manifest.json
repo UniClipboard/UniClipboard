@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T05:25:08Z",
+  "generatedAt": "2026-12-06T05:28:21Z",
   "source": "fallback (llm-error)",
   "model": "deterministic",
   "summary": "检测到 4 个桌面端文件变更，已自动编排 1 组核心交互录屏场景。",
@@ -29,7 +29,7 @@
       "width": 1100,
       "height": 720,
       "pixelScale": 2,
-      "durationSec": 5.505048123,
+      "durationSec": 4.966764371,
       "mp4": "history-light.mp4",
       "gif": "history-light.gif",
       "screenshots": [

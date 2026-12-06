@@ -1,6 +1,7 @@
 package nativeboard
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/ebitengine/purego/objc"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
 const (
@@ -243,48 +245,82 @@ func advertisedImageData(board, items, typ objc.ID) objc.ID {
 
 func readParts(board objc.ID, imagesOnly, stageOriginals bool) ([]clip.Part, error) {
 	var parts []clip.Part
-	var haveImage bool
 	items := send(board, "pasteboardItems")
-	for _, format := range contentTypes {
-		image := format.format == clip.PNG || clip.IsOriginalImage(format.format)
-		if (imagesOnly && !image) || (haveImage && image) {
-			continue
+	if !imagesOnly {
+		for _, format := range contentTypes[:2] {
+			part, _, err := readPasteboardPart(board, items, format, false, false, 0)
+			if err != nil {
+				return parts, err
+			}
+			if part.Format != "" {
+				parts = append(parts, part)
+			}
 		}
-		part, found, err := readPasteboardPart(board, items, format, image, stageOriginals)
+	}
+	offers, owners := advertisedTypes(board, items)
+	decision := imagecapture.Choose(imagecapture.Request{
+		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF}, OwnerOrdered: true,
+	})
+	switch decision.Action {
+	case imagecapture.None:
+		return parts, nil
+	case imagecapture.Reject:
+		return parts, &imagecapture.Error{Code: decision.Code}
+	case imagecapture.ReadEncoded:
+		part, found, err := readPasteboardPart(board, items, clipboardFormat{format: decision.MIME, types: []string{decision.Token}}, true, stageOriginals, owners[decision.Rank])
 		if err != nil {
 			return parts, err
 		}
-		if part.Format != "" {
-			parts = append(parts, part)
+		if !found {
+			return parts, &imagecapture.Error{Code: imagecapture.Unavailable}
 		}
-		haveImage = haveImage || image && found
+		return append(parts, part), nil
 	}
-	return parts, nil
+	return parts, &imagecapture.Error{Code: imagecapture.InvalidArgument}
 }
 
-func readPasteboardPart(board, items objc.ID, format clipboardFormat, image, stageOriginals bool) (clip.Part, bool, error) {
+func advertisedTypes(board, items objc.ID) ([]imagecapture.Offer, []objc.ID) {
+	count := objc.Send[uint64](items, objc.RegisterName("count"))
+	var offers []imagecapture.Offer
+	var owners []objc.ID
+	for i := range count {
+		item := send(items, "objectAtIndex:", i)
+		types := send(item, "types")
+		for j, n := uint64(0), objc.Send[uint64](types, objc.RegisterName("count")); j < n; j++ {
+			offers = append(offers, imagecapture.Offer{Token: goString(send(types, "objectAtIndex:", j))})
+			owners = append(owners, item)
+		}
+	}
+	if count == 0 {
+		types := send(board, "types")
+		for j, n := uint64(0), objc.Send[uint64](types, objc.RegisterName("count")); j < n; j++ {
+			offers = append(offers, imagecapture.Offer{Token: goString(send(types, "objectAtIndex:", j))})
+			owners = append(owners, 0)
+		}
+	}
+	return offers, owners
+}
+
+func readPasteboardPart(board, items objc.ID, format clipboardFormat, image, stageOriginals bool, owner objc.ID) (clip.Part, bool, error) {
+	if image {
+		var data objc.ID
+		if owner != 0 {
+			data = send(owner, "dataForType:", nsString(format.types[0]))
+		} else {
+			data = advertisedImageData(board, items, nsString(format.types[0]))
+		}
+		if data == 0 {
+			return clip.Part{}, false, nil
+		}
+		part, err := readImagePart(format.format, data, stageOriginals)
+		return part, true, err
+	}
 	for i, name := range format.types {
-		data := pasteboardData(board, items, nsString(name), image, format.format == clip.Text && i != 0)
+		data := pasteboardData(board, items, nsString(name), false, format.format == clip.Text && i != 0)
 		if data == 0 {
 			continue
 		}
-		if clip.IsOriginalImage(format.format) && stageOriginals {
-			size := objc.Send[uint64](data, objc.RegisterName("length"))
-			if size == 0 {
-				continue
-			}
-			if size > clip.MaxOriginalImageBytes {
-				// A capture can still observe the snapshot's other representations.
-				return clip.Part{}, true, nil
-			}
-			part, err := stagePasteboardImage(format.format, data, int64(size))
-			return part, true, err
-		}
-		limit := uint64(maxRepresentation)
-		if clip.IsOriginalImage(format.format) {
-			limit = clip.MaxOriginalImageBytes
-		}
-		encoded, err := nsBytesWithin(data, limit)
+		encoded, err := nsBytes(data)
 		if err != nil {
 			return clip.Part{}, true, err
 		}
@@ -293,6 +329,46 @@ func readPasteboardPart(board, items objc.ID, format clipboardFormat, image, sta
 		}
 	}
 	return clip.Part{}, false, nil
+}
+
+func readImagePart(format string, data objc.ID, stageOriginals bool) (clip.Part, error) {
+	if clip.IsOriginalImage(format) && stageOriginals {
+		size := objc.Send[uint64](data, objc.RegisterName("length"))
+		if size == 0 {
+			return clip.Part{}, &imagecapture.Error{Code: imagecapture.InvalidArgument}
+		}
+		if size > clip.MaxOriginalImageBytes {
+			return clip.Part{}, &imagecapture.Error{Code: imagecapture.LimitExceeded}
+		}
+		part, err := stagePasteboardImage(format, data, int64(size))
+		if err != nil {
+			return clip.Part{}, &imagecapture.Error{Code: imagecapture.Unavailable}
+		}
+		staged, err := os.Open(part.Path)
+		if err != nil {
+			_ = os.Remove(part.Path)
+			return clip.Part{}, &imagecapture.Error{Code: imagecapture.Unavailable}
+		}
+		code := imagecapture.Validate(format, staged, int64(size))
+		_ = staged.Close()
+		if code != "" {
+			_ = os.Remove(part.Path)
+			return clip.Part{}, &imagecapture.Error{Code: code}
+		}
+		return part, nil
+	}
+	limit := uint64(maxRepresentation)
+	if clip.IsOriginalImage(format) {
+		limit = clip.MaxOriginalImageBytes
+	}
+	encoded, err := nsBytesWithin(data, limit)
+	if err != nil {
+		return clip.Part{}, &imagecapture.Error{Code: imagecapture.LimitExceeded}
+	}
+	if code := imagecapture.Validate(format, bytes.NewReader(encoded), int64(len(encoded))); code != "" {
+		return clip.Part{}, &imagecapture.Error{Code: code}
+	}
+	return clip.Part{Format: format, Data: encoded}, nil
 }
 
 func pasteboardData(board, items, typ objc.ID, image, convertText bool) objc.ID {

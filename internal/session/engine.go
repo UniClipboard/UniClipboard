@@ -788,7 +788,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	bodyConn := &bodyDeadlineConn{Conn: conn}
 	w := wire.NewConn(bodyConn)
-	localCaps := []string{wire.CapOriginalImages}
+	localCaps := []string{wire.CapOriginalImages, wire.CapOriginalImagesV2}
 	if !b.cfg.DisableClipAck {
 		localCaps = append(localCaps, wire.CapClipAck)
 	}
@@ -899,8 +899,9 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
-			originalImagesCap: slices.Contains(h.Caps, wire.CapOriginalImages),
-			done:              make(chan struct{}), exited: make(chan struct{}),
+			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
+			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
+			done:                make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
 		bodyConn.lastTxNs = &s.lastTxUnixNs
@@ -1005,46 +1006,47 @@ type session struct {
 
 	peerRuntimeGeneration uint64
 
-	wlock              chan struct{} // buffered(1), serializes wire writes with cancellation support
-	bodyActive         atomic.Bool   // framed writer owns the outgoing body
-	readingBody        atomic.Bool   // receive loop owns the incoming body
-	sendInFlight       atomic.Int32  // outbound clips from first body byte until the receipt settles
-	lastRxUnixNs       atomic.Int64
-	lastTxUnixNs       atomic.Int64
-	reconnectProbe     bool // protected by b.publication
-	probeMu            sync.Mutex
-	probes             map[string]chan struct{}
-	pongSem            chan struct{}
-	pongWG             sync.WaitGroup
-	clipAckCap         bool
-	ackMu              sync.Mutex
-	ackWaiters         map[string]chan string
-	ackPending         map[string]chan string
-	earlyAcks          map[string]earlyAckEntry
-	ackQueue           chan any
-	hedgeCap           bool
-	lastHedgeQuery     time.Time // read loop only
-	relayProfileCap    bool
-	relayWake          chan struct{}
-	relayHandoffCap    bool
-	handoffMu          sync.Mutex
-	handoffWaiters     map[string]chan plugin.RelayHandoffAck
-	handoffAckQueue    chan wire.RelayHandoffAck
-	handoffWG          sync.WaitGroup
-	relayChunkAckCap   bool
-	chunkProgressCap   bool
-	chunkAckMu         sync.Mutex
-	chunkAckWaiters    map[string]chan plugin.RelayChunkAck
-	chunkAckQueue      chan wire.RelayChunkAck
-	deviceInfoCap      bool
-	originalImagesCap  bool
-	deviceInfoWake     chan struct{}
-	deviceInfoAccepted bool
-	link               peerLinkCache // guarded by b.mu
-	done               chan struct{}
-	exited             chan struct{} // closed when serving ended and the Engine was told
-	once               sync.Once
-	seq                uint64 // last event sequence sent
+	wlock               chan struct{} // buffered(1), serializes wire writes with cancellation support
+	bodyActive          atomic.Bool   // framed writer owns the outgoing body
+	readingBody         atomic.Bool   // receive loop owns the incoming body
+	sendInFlight        atomic.Int32  // outbound clips from first body byte until the receipt settles
+	lastRxUnixNs        atomic.Int64
+	lastTxUnixNs        atomic.Int64
+	reconnectProbe      bool // protected by b.publication
+	probeMu             sync.Mutex
+	probes              map[string]chan struct{}
+	pongSem             chan struct{}
+	pongWG              sync.WaitGroup
+	clipAckCap          bool
+	ackMu               sync.Mutex
+	ackWaiters          map[string]chan string
+	ackPending          map[string]chan string
+	earlyAcks           map[string]earlyAckEntry
+	ackQueue            chan any
+	hedgeCap            bool
+	lastHedgeQuery      time.Time // read loop only
+	relayProfileCap     bool
+	relayWake           chan struct{}
+	relayHandoffCap     bool
+	handoffMu           sync.Mutex
+	handoffWaiters      map[string]chan plugin.RelayHandoffAck
+	handoffAckQueue     chan wire.RelayHandoffAck
+	handoffWG           sync.WaitGroup
+	relayChunkAckCap    bool
+	chunkProgressCap    bool
+	chunkAckMu          sync.Mutex
+	chunkAckWaiters     map[string]chan plugin.RelayChunkAck
+	chunkAckQueue       chan wire.RelayChunkAck
+	deviceInfoCap       bool
+	originalImagesCap   bool
+	originalImagesV2Cap bool
+	deviceInfoWake      chan struct{}
+	deviceInfoAccepted  bool
+	link                peerLinkCache // guarded by b.mu
+	done                chan struct{}
+	exited              chan struct{} // closed when serving ended and the Engine was told
+	once                sync.Once
+	seq                 uint64 // last event sequence sent
 }
 
 func (s *session) isDone() bool {
@@ -1497,12 +1499,13 @@ func (s *session) handleRelayProfile(raw []byte) {
 	s.b.mu.Unlock()
 	if cb != nil {
 		cb(s.peerID, plugin.RelayProfile{
-			RelayOrigin:    msg.RelayOrigin,
-			MailboxID:      msg.MailboxID,
-			DeliveryToken:  msg.DeliveryToken,
-			MaxBytes:       msg.MaxBytes,
-			Epoch:          msg.Epoch,
-			OriginalImages: s.originalImagesCap,
+			RelayOrigin:      msg.RelayOrigin,
+			MailboxID:        msg.MailboxID,
+			DeliveryToken:    msg.DeliveryToken,
+			MaxBytes:         msg.MaxBytes,
+			Epoch:            msg.Epoch,
+			OriginalImages:   s.originalImagesCap,
+			OriginalImagesV2: s.originalImagesV2Cap,
 		})
 	}
 }
@@ -1937,6 +1940,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		if part.Kind == "representation" && clip.IsOriginalImage(part.MIME) && !sess.originalImagesCap {
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
 		}
+		if part.Kind == "representation" && clip.IsV2OriginalImage(part.MIME) && !sess.originalImagesV2Cap {
+			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
+		}
 	}
 	sendStart := time.Now()
 	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
@@ -2230,6 +2236,9 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		if part.Kind == "image" && !s.originalImagesCap {
 			return ErrProtocol
 		}
+		if part.Kind == "image" && clip.IsV2OriginalImage(part.Name) && !s.originalImagesV2Cap {
+			return ErrProtocol
+		}
 	}
 	// Header waits remain unbounded; only a declared body uses the I/O budget.
 	s.readingBody.Store(true)
@@ -2458,6 +2467,13 @@ func (b *Backend) SupportsOriginalImages(peerID string) bool {
 	defer b.mu.Unlock()
 	s := b.sessions[peerID]
 	return s != nil && !s.isDone() && s.originalImagesCap
+}
+
+func (b *Backend) SupportsOriginalImagesV2(peerID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.sessions[peerID]
+	return s != nil && !s.isDone() && s.originalImagesV2Cap
 }
 
 // kick makes the peer's dialer look again at once.

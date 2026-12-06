@@ -102,6 +102,7 @@ final class KeyboardEngineSession {
   private var trustedDeviceOrder: [String] = []
   private var clipboardObservation = IOSClipboardObservation()
   private var lastClipboardVersion: IOSClipboard.Version?
+  private var lastFailedClipboardVersion: IOSClipboard.Version?
   private var unconfirmedClipboardWrite: IOSClipboard.UnconfirmedWrite?
   private var selfDeviceName = "iPhone"
   private var deviceNames: [String: String] = [:]
@@ -537,10 +538,12 @@ final class KeyboardEngineSession {
     let snapshot = DispatchQueue.main.sync { () -> IOSClipboard.Snapshot? in
       guard self.isVisible(gen) else { return nil }
       let board = UIPasteboard.general
-      guard let version = IOSClipboard.version(of: board), version != self.lastClipboardVersion else { return nil }
+      guard let version = IOSClipboard.version(of: board),
+            version != self.lastClipboardVersion,
+            version != self.lastFailedClipboardVersion else { return nil }
       let handling = self.store.pasteboardHandling(for: version)
       guard handling != .applied, handling != .captured else { return nil }
-      return IOSClipboard.read(board, expected: version)
+      return IOSClipboard.read(board, expected: version, maxImageBytes: Int64(Self.maxCaptureImageBytes))
     }
     guard let snapshot, isVisible(gen) else { return }
     let localOnly = unconfirmedClipboardWrite?.includes(snapshot.version) == true ||
@@ -552,7 +555,23 @@ final class KeyboardEngineSession {
     let leaseID: String?
     var title = ""
     do {
-      if let content = snapshot.content {
+      if let failure = snapshot.captureFailure {
+        if failure == "limit_exceeded" { emitToast(strings.toastImageTooLarge) }
+        lastFailedClipboardVersion = snapshot.version
+        return
+      }
+      if let encoded = snapshot.encodedImage {
+        guard encoded.data.count <= Self.maxCaptureImageBytes else {
+          emitToast(strings.toastImageTooLarge)
+          lastFailedClipboardVersion = snapshot.version
+          return
+        }
+        title = strings.sendClipImageTitle
+        guard let stagedLease = try IOSClipboard.stageEncoded(encoded, in: eng, copyID: snapshot.version.copyID) else {
+          return
+        }
+        leaseID = stagedLease
+      } else if let content = snapshot.content {
         let staged: IOSClipboard.Content
         switch content {
         case .text(let text):
@@ -563,20 +582,18 @@ final class KeyboardEngineSession {
         case .image(let image):
           guard let png = encodeBoundedPNG(from: image) else {
             emitToast(strings.toastImageTooLarge)
+            lastFailedClipboardVersion = snapshot.version
             return
           }
           title = strings.sendClipImageTitle
           staged = .png(png)
         case .png(let data):
-          if localOnly && data.count <= Self.maxReceiveImageBytes {
-            staged = content
-          } else {
-            guard let image = UIImage(data: data), let png = encodeBoundedPNG(from: image) else {
-              emitToast(strings.toastImageTooLarge)
-              return
-            }
-            staged = .png(png)
+          guard data.count <= Self.maxCaptureImageBytes else {
+            emitToast(strings.toastImageTooLarge)
+            lastFailedClipboardVersion = snapshot.version
+            return
           }
+          staged = content
           title = strings.sendClipImageTitle
         }
         guard let stagedLease = try IOSClipboard.stage(staged, in: eng, copyID: snapshot.version.copyID, maxTextBytes: Self.maxTextBytes) else {
@@ -610,7 +627,9 @@ final class KeyboardEngineSession {
       refreshHistoryLocked(eng)
       refreshPeersAndFlush()
     } catch {
-      // Leave the snapshot eligible for a later read if staging or observation fails.
+      // A failed version does not advance the observation baseline or spin on
+      // every keyboard wake. A new clipboard version can be captured.
+      lastFailedClipboardVersion = snapshot.version
     }
   }
 

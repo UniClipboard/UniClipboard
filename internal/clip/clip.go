@@ -19,6 +19,10 @@ const (
 	PNG  = "image/png"
 	TIFF = "image/tiff"
 	JPEG = "image/jpeg"
+	WebP = "image/webp"
+	GIF  = "image/gif"
+	HEIC = "image/heic"
+	HEIF = "image/heif"
 )
 
 // Part is a representation. A staged original image carries a private path,
@@ -34,7 +38,18 @@ type Part struct {
 // MaxOriginalImageBytes limits the decoded transport body, not its pixels.
 const MaxOriginalImageBytes = 128 << 20
 
-func IsOriginalImage(format string) bool { return format == TIFF || format == JPEG }
+func IsV2OriginalImage(format string) bool {
+	switch format {
+	case WebP, GIF, HEIC, HEIF:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsOriginalImage(format string) bool {
+	return format == TIFF || format == JPEG || IsV2OriginalImage(format)
+}
 
 func ImageDigest(data []byte, encoded string) [sha256.Size]byte {
 	if encoded == "" {

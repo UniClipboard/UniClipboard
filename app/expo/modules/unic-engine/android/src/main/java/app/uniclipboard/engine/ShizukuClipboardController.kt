@@ -16,6 +16,7 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import org.json.JSONArray
 import org.json.JSONObject
 import rikka.shizuku.Shizuku
 import java.io.File
@@ -522,11 +523,18 @@ internal class ShizukuClipboardController(
         }
       }
       "image" -> {
-        val mime = obj.optString("mimeType", "image/png").lowercase()
+        val listed = obj.optJSONArray("mimeTypes") ?: JSONArray().put(obj.optString("mimeType", ""))
+        val mimes = (0 until listed.length()).map { listed.optString(it) }
+          .filter { it.startsWith("image/", ignoreCase = true) }
+        if (mimes.isEmpty()) return
+        val mime = mimes.first().lowercase()
         val ext = when {
           mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
           mime.contains("gif") -> "gif"
           mime.contains("webp") -> "webp"
+          mime.contains("heic") -> "heic"
+          mime.contains("heif") -> "heif"
+          mime.contains("tiff") -> "tiff"
           else -> "png"
         }
         val dir = File(appContext.cacheDir, "unic-shizuku-clip").apply { mkdirs() }
@@ -543,7 +551,7 @@ internal class ShizukuClipboardController(
           false
         }
         if (copied && dest.length() > 0L) {
-          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mime, version))
+          onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mimes, version))
         } else {
           runCatching { dest.delete() }
         }

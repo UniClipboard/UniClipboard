@@ -14,6 +14,7 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.Keep
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
@@ -126,15 +127,14 @@ class ClipboardUserService : IClipboardUserService.Stub {
 
     val description = clip.description ?: return ""
     val item = clip.getItemAt(0)
-    val mimeType = if (description.mimeTypeCount > 0) {
-      description.getMimeType(0) ?: "application/octet-stream"
-    } else {
-      "application/octet-stream"
-    }
     val uri = item.uri
+    val mimeTypes = (0 until description.mimeTypeCount).map { description.getMimeType(it) }
+      .plus(uri?.let { runCatching { contentResolver()?.getType(it) }.getOrNull() }.orEmpty())
+      .filter { it.isNotEmpty() }
+    val mimeType = mimeTypes.firstOrNull() ?: "application/octet-stream"
     val type = when {
+      uri != null && mimeTypes.any { it.startsWith("image/", ignoreCase = true) } -> "image"
       mimeType.startsWith("text/") && item.text != null -> "text"
-      mimeType.startsWith("image/") && uri != null -> "image"
       uri != null -> "files"
       item.text != null -> "text"
       else -> "unsupported"
@@ -146,6 +146,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
       if (type != "unsupported") put("content", content)
       put("html", item.htmlText ?: "")
       put("mimeType", mimeType)
+      put("mimeTypes", JSONArray(mimeTypes))
       put("version", androidClipboardVersion(clip))
       if (uri != null) put("displayName", queryDisplayName(uri))
     }.toString()
@@ -159,7 +160,21 @@ class ClipboardUserService : IClipboardUserService.Stub {
 
     return try {
       resolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+        FileOutputStream(destination.fileDescriptor).use { output ->
+          val buffer = ByteArray(64 * 1024)
+          var copied = 0L
+          while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            if (count == 0) return false
+            val remaining = (128L shl 20) + 1L - copied
+            if (remaining <= 0L) break
+            val writable = minOf(count.toLong(), remaining).toInt()
+            output.write(buffer, 0, writable)
+            copied += writable
+            if (copied > (128L shl 20)) break
+          }
+        }
       } ?: return false
       true
     } catch (_: Exception) {

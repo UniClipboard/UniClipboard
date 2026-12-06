@@ -204,6 +204,8 @@ DataDir、InboxDir 和 ResourcePolicy 只在 New 设置；历史扩展另有 `Op
 
 `Capabilities` returns the host declarations, the core formats, their effective intersection, and reasons why configuration or suspension makes a capability unavailable. The core supports `text/plain`, `text/html`, `image/png`, `image/tiff`, `image/jpeg`, and regular files. Unknown formats return `unsupported`. Capability changes preserve trust and received content. They do not trigger system clipboard reads or writes.
 
+The [original clipboard image contract](original-image-contract.md) defines the WebP/GIF/HEIC/HEIF format set and per-route read/write capability rules. These formats are in `CoreFormats`; host declarations include them only after native route acceptance.
+
 Host format and file declarations describe system clipboard integration. They do not restrict `ImportContent`,
 explicit commit, received-content admission, history reads or export. `CoreFormats` describes supported representations;
 the core also supports regular files. A headless host declares no clipboard formats or file abilities and sets
@@ -256,11 +258,12 @@ Paired device queries include the optional `Device.Info` field (`device_info` in
 
 引用语义：导入时只调用一次 Open 校验大小等于声明值，不读取内容，不计入 MaxStoredBytes。开始传输和 ReadContent 时再次 Open，大小或 Version 与导入时不同、文件已不存在，均以 `source_changed` 失败，不重试、不补发。宿主必须在内容被租约、操作或读取句柄引用期间保持文件可打开。
 
-- Text and HTML require valid UTF-8. PNG and JPEG require valid image configuration headers. TIFF requires a valid header and first directory offset. Engine streams TIFF and JPEG into private files and preserves the original MIME and bytes. A content item can contain one representation per MIME type. Duplicate formats and empty content return `invalid_argument`. Different representations are alternatives for the same content.
+- Text and HTML require valid UTF-8. PNG and JPEG require valid image configuration headers. TIFF requires a valid header and first directory offset. WebP, GIF, HEIC, and HEIF require bounded streaming container-structure validation without pixel decoding. Engine streams the six non-PNG image formats into private files and preserves the original MIME and bytes. A content item can contain one representation per MIME type. Duplicate formats and empty content return `invalid_argument`. Different representations are alternatives for the same content.
 - 不遍历文件夹，不接受目录输入。文件名称只用作展示和安全落盘名称，不用作路径；消除目录分隔、`.`、`..` 等路径语义，重复名可存在且 PartID 不同。
 - A regular file may contain zero bytes. A nonempty set of zero-byte files is content and must follow the same receive, history and export path as other files. Empty representations and a snapshot without parts remain invalid.
-- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. The caps are 128 MiB per TIFF or JPEG representation, 64 MiB per other representation, 2 GiB per file, 4 GiB total and 4096 parts. Import enforces the configured total limit and Engine storage budget. The configured per-file limit applies when transfer starts, so a larger local source can still be imported.
-- The Images policy applies to PNG, TIFF, and JPEG. Clipboard writes require the host to declare support for the representation's MIME type. TIFF and JPEG use the paired built-in transport. Legacy plugin backends and plugin-facing format and part lists omit them. The built-in image export action can read these formats through the same content lease.
+- Import reads exactly the declared size and requires end of stream. Short reads, extra bytes and read errors fail. The caps are 128 MiB per JPEG, TIFF, WebP, GIF, HEIC, or HEIF representation, 64 MiB per other representation, 2 GiB per file, 4 GiB total and 4096 parts. Import enforces the configured total limit and Engine storage budget. The configured per-file limit applies when transfer starts, so a larger local source can still be imported.
+- The Images policy applies to PNG, JPEG, TIFF, WebP, GIF, HEIC, and HEIF. Clipboard writes require the host to declare support for the representation's MIME type. JPEG and TIFF use `original_images` paired transport. WebP, GIF, HEIC, and HEIF require `original_images_v2`. Legacy plugin backends and plugin-facing format and part lists omit these original representations. The built-in image export action can read them through the same content lease.
+- The [original clipboard image contract](original-image-contract.md) specifies container validation, file/image distinction, and native capture and write-back boundaries. Container validation checks structure and declared MIME without decoding pixels.
 - Import 返回 `ContentHandle{Content: ContentDescriptor, LeaseID}`。Descriptor 包含 ID、各 part 的 PartID、Kind（representation/file）、MIME、Name、Size、是否引用（Referenced）和总大小；不含字节、路径和 hash。
 - 文件与表示可同时导入/传输；自动应用沿用桌面“文件优先”规则。宿主不支持的表示可跳过；无任何可应用表示时报告 unsupported，不假装成功。
 
@@ -344,6 +347,8 @@ ReleaseContent 按 LeaseID 幂等，释放已知且已释放的租约成功；�
 3. 宿主在平台线程写入内容；若平台支持变更计数/来源标记，须检查写入和回读之间是否出现其他复制。无法确认来源的回读不得标记为本次远端应用。
 4. `ApplyResult{Token, Outcome, BaselineLeaseID, Epoch, Sequence, CopyID, ErrorCode}` closes the ticket. For `applied`, the host supplies the actual read-back baseline and new observation sequence. It can also supply the verified `CopyID` of that snapshot. Engine installs the baseline and ends the ticket atomically. Release the read-back lease after the call. A host can only report a verified write as `applied`.
 5. failed/deferred 不推进成功基线；错误只传稳定 code，不传平台原始错误。所有结果结束 ticket 并解锁条目；再次应用必须重新 BeginApply。ticket 租约仍由宿主显式释放，文件继续在剪贴板时必须保留。
+
+The approved image write-back target requires matching MIME and original bytes in a native clipboard read-back before a host declares byte-preserving `WriteFormats` support. Unsupported formats preserve received/history content and original export; see the [original clipboard image contract](original-image-contract.md). Native routes have not completed this acceptance.
 
 Automatic callers set `BeginApply.Automatic=true`. For a receipt with a
 nonzero send sequence, Engine returns `conflict` if a newer receipt from the
@@ -450,7 +455,8 @@ The numbered notes below record the initial SDK implementation. Use the linked f
 13. **清理范围**：`New` 只删除 `InboxDir` 下以 `unic-content-` 开头的目录（数据目录锁保证它们属于已死的实例）。旧的 `clip-*` 由桌面适配在迁移时处理，SDK 不碰，因为 `InboxDir` 可能是用户自己的目录。
 14. **引用的校验**：`FileMeta` 全等比较（大小和 Version）；`Open` 返回不存在或无权限一律报 `source_changed`，其他错误报 `unavailable`，宿主错误文本不转发。
 15. **Send policy and limits**. Apply the current `Sync` settings to the
-    submitted content. Text and HTML use Text. PNG, JPEG and TIFF use Images.
+    submitted content. Text and HTML use Text. PNG, JPEG, TIFF, WebP, GIF,
+    HEIC, and HEIF use Images.
     Files use Files. An empty view returns `sync_disabled`. The hash covers
     the final view. Check limits at submission, then check the current
     settings again at dispatch. The target fails if its limit is exceeded

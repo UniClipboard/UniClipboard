@@ -346,10 +346,12 @@ internal class OverlayClipboardController(
     val item = clip.getItemAt(0)
     val uri = item.uri
     if (uri != null) {
-      val resolvedMime = context.contentResolver.getType(uri)
-        ?: (if (clip.description.mimeTypeCount > 0) clip.description.getMimeType(0) else null)
-      if (resolvedMime != null && resolvedMime.startsWith("image/", ignoreCase = true)) {
-        return AndroidClipSnapshot.ImageUri(uri, resolvedMime.lowercase(), version)
+      val mimes = (0 until clip.description.mimeTypeCount)
+        .map { index -> clip.description.getMimeType(index) }
+        .plus(runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty())
+        .filter { it.startsWith("image/", ignoreCase = true) }
+      if (mimes.isNotEmpty()) {
+        return AndroidClipSnapshot.ImageUri(uri, mimes, version)
       }
     }
     val text = item.coerceToText(context)?.toString()

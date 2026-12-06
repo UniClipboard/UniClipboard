@@ -160,6 +160,10 @@ const (
 	MimePNG  = "image/png"
 	MimeTIFF = "image/tiff"
 	MimeJPEG = "image/jpeg"
+	MimeWebP = "image/webp"
+	MimeGIF  = "image/gif"
+	MimeHEIC = "image/heic"
+	MimeHEIF = "image/heif"
 )
 
 // HostCapabilities is what the host can do right now. By default nothing.

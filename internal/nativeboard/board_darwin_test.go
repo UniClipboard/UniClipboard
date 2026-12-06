@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/rand"
 	"image"
+	"image/jpeg"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -33,6 +34,86 @@ func newTestBoard(t *testing.T) *Board {
 		})
 	})
 	return b
+}
+
+// This fixture uses an isolated native pasteboard. It verifies encoded bytes
+// and owner order without opening a GUI application or touching the general board.
+func TestReadOrderedImageRepresentations(t *testing.T) {
+	b := newTestBoard(t)
+	img := image.NewRGBA(image.Rect(0, 0, 2, 2))
+	var jpegBytes, pngBytes bytes.Buffer
+	if err := jpeg.Encode(&jpegBytes, img, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(&pngBytes, img); err != nil {
+		t.Fatal(err)
+	}
+	data := map[string][]byte{"public.jpeg": jpegBytes.Bytes(), "public.png": pngBytes.Bytes()}
+	write := func(order ...string) {
+		t.Helper()
+		if err := b.use(func(board objc.ID) error {
+			item := send(send(objc.ID(objc.GetClass("NSPasteboardItem")), "alloc"), "init")
+			defer send(item, "release")
+			for _, typ := range order {
+				raw := data[typ]
+				nsdata := send(objc.ID(objc.GetClass("NSData")), "dataWithBytes:length:", unsafe.Pointer(unsafe.SliceData(raw)), uint64(len(raw)))
+				runtime.KeepAlive(raw)
+				if !objc.Send[bool](item, objc.RegisterName("setData:forType:"), nsdata, nsString(typ)) {
+					t.Fatalf("setData:forType: failed for %s", typ)
+				}
+			}
+			items := send(objc.ID(objc.GetClass("NSArray")), "arrayWithObject:", item)
+			send(board, "clearContents")
+			if !objc.Send[bool](board, objc.RegisterName("writeObjects:"), items) {
+				t.Fatal("writeObjects failed")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		order []string
+		mime  string
+		want  []byte
+	}{
+		{[]string{"public.jpeg", "public.png"}, "image/jpeg", jpegBytes.Bytes()},
+		{[]string{"public.png", "public.jpeg"}, "image/png", pngBytes.Bytes()},
+	} {
+		write(tc.order...)
+		snapshot, _, err := b.ReadForCapture()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(snapshot.Parts) != 1 || snapshot.Parts[0].Format != tc.mime {
+			t.Fatalf("order %v: parts %+v, want one %s", tc.order, snapshot.Parts, tc.mime)
+		}
+		part := snapshot.Parts[0]
+		got := part.Data
+		if part.Path != "" {
+			got, err = os.ReadFile(part.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		snapshot.ReleaseOriginalImages()
+		if !bytes.Equal(got, tc.want) {
+			t.Fatalf("order %v: encoded bytes changed", tc.order)
+		}
+	}
+
+	data["public.jpeg"] = []byte("not-a-jpeg")
+	write("public.jpeg", "public.png")
+	if snapshot, _, err := b.ReadForCapture(); err == nil {
+		snapshot.ReleaseOriginalImages()
+		t.Fatal("invalid selected JPEG fell through to PNG")
+	}
+	data["public.heic"] = []byte("\x00\x00\x00\x10ftypheic\x00\x00\x00\x00")
+	write("public.heic")
+	if snapshot, _, err := b.ReadForCapture(); err == nil {
+		snapshot.ReleaseOriginalImages()
+		t.Fatal("unsupported encoded HEIC was treated as empty or converted")
+	}
 }
 
 func fileReferenceURLString(t *testing.T, path string) string {

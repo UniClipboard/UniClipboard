@@ -165,7 +165,7 @@ func checkSelectedRoots(files []clip.File) error {
 
 func representationInput(p clip.Part, openStaged func(clip.Part) (io.Reader, error)) (engine.RepresentationInput, error) {
 	switch p.Format {
-	case clip.Text, clip.HTML, clip.PNG, clip.TIFF, clip.JPEG:
+	case clip.Text, clip.HTML, clip.PNG, clip.TIFF, clip.JPEG, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF:
 	default:
 		return engine.RepresentationInput{}, nil
 	}

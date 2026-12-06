@@ -12,6 +12,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/localcontent"
 )
@@ -36,6 +37,7 @@ type Clipboard struct {
 	seq            uint64
 	seen           string // hash of the clipboard as last read
 	seenCopyID     string
+	failedCopyID   string // a terminal capture failure for one native generation
 	blockedCopyID  string
 	uncertainWrite *unconfirmedWrite
 	heldPaths      []string
@@ -62,18 +64,22 @@ func (c *Clipboard) lost(err error) bool {
 	return false
 }
 
-// importSnap leases the content of a snapshot. Content the engine cannot carry
-// (a folder, over the size limit, only vendor formats) counts as an empty
-// clipboard: it is not synced, and copying something else afterwards is a real
-// change.
+// importSnap leases the content of a snapshot. A failed image import must not
+// become an empty observation, because that would advance the native baseline.
 func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engine.LeaseID, error) {
 	in, closeReaders, err := localcontent.InputWithStaging(s)
 	if err != nil {
+		if hasImagePart(s) {
+			return "", err
+		}
 		return "", nil
 	}
 	defer closeReaders()
 	h, err := c.e.ImportContent(ctx, in)
 	if err != nil {
+		if hasImagePart(s) {
+			return "", err
+		}
 		var ee *engine.Error
 		if errors.As(err, &ee) {
 			switch ee.Code {
@@ -85,6 +91,15 @@ func (c *Clipboard) importSnap(ctx context.Context, s clip.Snapshot) (engine.Lea
 		return "", err
 	}
 	return h.LeaseID, nil
+}
+
+func hasImagePart(s clip.Snapshot) bool {
+	for _, part := range s.Parts {
+		if part.Format == clip.PNG || clip.IsOriginalImage(part.Format) {
+			return true
+		}
+	}
+	return false
 }
 
 func (c *Clipboard) release(l engine.LeaseID) {
@@ -117,6 +132,7 @@ func (c *Clipboard) rebaseWith(ctx context.Context, snap clip.Snapshot, lease en
 	c.epoch, c.seq = epoch, 1
 	c.seen, c.seenCopyID = snap.ObservationHash(), snap.CopyID
 	c.blockedCopyID = ""
+	c.failedCopyID = ""
 	return nil
 }
 
@@ -165,14 +181,26 @@ func (c *Clipboard) tick(ctx context.Context) {
 }
 
 func (c *Clipboard) tickLocked(ctx context.Context) {
-	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok && c.epoch != "" && c.uncertainWrite == nil {
-		if generation := source.ClipboardGeneration(); generation != "" && generation == c.seenCopyID {
-			return
+	var beforeGeneration string
+	if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok && c.uncertainWrite == nil {
+		beforeGeneration = source.ClipboardGeneration()
+		if beforeGeneration != "" {
+			if beforeGeneration == c.failedCopyID || c.epoch != "" && beforeGeneration == c.seenCopyID {
+				return
+			}
 		}
 	}
 	s, marker, err := readForCapture(c.board)
 	defer s.ReleaseOriginalImages()
 	if err != nil {
+		if captureErr, ok := errors.AsType[*imagecapture.Error](err); ok {
+			if source, ok := c.board.(interface{ ClipboardGeneration() string }); ok {
+				if afterGeneration := source.ClipboardGeneration(); beforeGeneration != "" && beforeGeneration == afterGeneration {
+					c.failedCopyID = afterGeneration
+				}
+			}
+			c.logf("cannot capture clipboard image: %s", captureErr.Code)
+		}
 		return // transient: the owner changed mid-read, or the board is locked
 	}
 	if marker != "" {
@@ -201,6 +229,9 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 			baseline = clip.Snapshot{}
 		}
 		if err := c.rebase(ctx, baseline, "", false); err != nil {
+			if hasImagePart(baseline) {
+				c.failedCopyID = baseline.CopyID
+			}
 			c.logf("cannot start observing the clipboard: %v", asCode(err))
 			return
 		}
@@ -231,6 +262,9 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	}
 	lease, err := c.importSnap(ctx, s)
 	if err != nil {
+		if hasImagePart(s) {
+			c.failedCopyID = s.CopyID
+		}
 		c.logf("cannot read the clipboard into the engine: %v", asCode(err))
 		return
 	}
@@ -243,6 +277,7 @@ func (c *Clipboard) observeSnapshotLocked(ctx context.Context, s clip.Snapshot) 
 	switch {
 	case err == nil:
 		c.seen, c.seenCopyID = h, s.CopyID
+		c.failedCopyID = ""
 		c.uncertainWrite = nil
 		if res.Disposition == engine.DispSubmitted {
 			c.emit(api.Event{Kind: "sent", Info: describe(s)})

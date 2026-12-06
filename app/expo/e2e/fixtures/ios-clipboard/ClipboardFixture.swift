@@ -37,7 +37,11 @@ final class ClipboardFixtureSceneDelegate: UIResponder, UIWindowSceneDelegate {
       status.text = "Clipboard fixture ready"
       return
     }
-    if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
+    if let encoded = UserDefaults.standard.string(forKey: "clipboardImageBase64"),
+       let type = UserDefaults.standard.string(forKey: "clipboardImageType"),
+       let data = Data(base64Encoded: encoded), !data.isEmpty {
+      UIPasteboard.general.setItems([[type: data]], options: [.localOnly: true])
+    } else if let text = UserDefaults.standard.string(forKey: "clipboardText"), !text.isEmpty {
       UIPasteboard.general.string = text
     } else {
       UIPasteboard.general.items = []

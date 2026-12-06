@@ -584,8 +584,7 @@ public final class UnicEngineModule: Module {
     }
     let capture = DispatchQueue.main.sync { () -> (snapshot: IOSClipboard.Snapshot, encodedImage: IOSClipboard.EncodedImage?)? in
       let board = UIPasteboard.general
-      if explicit { return IOSClipboard.readForUpload(board, expected: version) }
-      return IOSClipboard.read(board, expected: version).map { ($0, nil) }
+      return IOSClipboard.readForUpload(board, expected: version)
     }
     guard let capture else {
       return stale
@@ -600,14 +599,6 @@ public final class UnicEngineModule: Module {
 
   private func stageEncodedClipboardImage(_ encoded: IOSClipboard.EncodedImage, in eng: MobileEngine, copyID: String) throws -> String? {
     let size = Int64(encoded.data.count)
-    guard size <= MobileFileImportMaxBytes() else { throw IOSClipboard.UploadImageError.sizeLimit }
-    guard let type = encoded.fileType else { throw IOSClipboard.UploadImageError.invalidImage }
-    if type == .png, size <= MobileRepresentationImportMaxBytes() {
-      return try IOSClipboard.stage(.png(encoded.data), in: eng, copyID: copyID)
-    }
-    guard let mime = type.preferredMIMEType, let suffix = type.preferredFilenameExtension else {
-      throw IOSClipboard.UploadImageError.invalidImage
-    }
     let files = FileManager.default
     let directory = files.temporaryDirectory.appendingPathComponent("unic-clipboard-\(UUID().uuidString)", isDirectory: true)
     let unavailable = "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard image file could not be staged\"}"
@@ -625,7 +616,7 @@ public final class UnicEngineModule: Module {
     }
     let opener = SecurityScopedFileOpener(url: url, fileSize: size, version: copyID)
     let handle = try callGoString {
-      eng.importFileSource("clipboard.\(suffix)", mime: mime, copyIntoEngine: true, opener: opener, error: $0)
+      eng.importRepresentationSource(encoded.mime, obsKey: copyID, maxBytes: size, opener: opener, error: $0)
     }
     let result = try JSONSerialization.jsonObject(with: Data(handle.utf8)) as? [String: Any]
     return result?["lease_id"] as? String
@@ -638,14 +629,22 @@ public final class UnicEngineModule: Module {
     let version = snapshot.version
     let leaseID: String?
     do {
-      if explicit, let encodedImage {
+      if let code = snapshot.captureFailure {
+        switch code {
+        case "limit_exceeded": throw IOSClipboard.UploadImageError.sizeLimit
+        case "unsupported":
+          throw UnicModuleException("[unic:unsupported] {\"code\":\"unsupported\",\"message\":\"unsupported clipboard image\"}")
+        default: throw IOSClipboard.UploadImageError.invalidImage
+        }
+      }
+      if let encodedImage {
         guard let staged = try stageEncodedClipboardImage(encodedImage, in: eng, copyID: version.copyID) else {
           return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
         }
         leaseID = staged
       } else if let content = snapshot.content {
         let input: IOSClipboard.Content
-        if explicit, case .image(let image) = content {
+        if case .image(let image) = content {
           input = .png(try IOSClipboard.renderUploadPNG(image))
         } else {
           input = content

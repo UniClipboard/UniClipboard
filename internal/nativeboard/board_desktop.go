@@ -3,6 +3,7 @@
 package nativeboard
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"golang.design/x/clipboard"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 )
 
 const maxRepresentation = 64 << 20
@@ -37,23 +39,82 @@ func (b *Board) Read() (clip.Snapshot, error) {
 	}
 	out.Files = clipboardFiles(paths)
 	if len(out.Files) == 0 {
-		for _, spec := range desktopFormats {
-			data, err := spec.read(ctx)
-			if errors.Is(err, clipboard.ErrNoData) {
-				continue
-			}
-			if err != nil {
-				return clip.Snapshot{}, err
-			}
-			if len(data) > 0 && len(data) <= maxRepresentation {
-				out.Parts = append(out.Parts, clip.Part{Format: spec.mime, Data: data})
-			}
+		out.Parts, err = readDesktopParts(ctx)
+		if err != nil {
+			return clip.Snapshot{}, err
 		}
 	}
 	if revision != ClipboardOwnerRevision() || generation != b.ClipboardGeneration() {
 		return clip.Snapshot{}, errors.New("clipboard changed during read")
 	}
 	return out, nil
+}
+
+func readDesktopParts(ctx context.Context) ([]clip.Part, error) {
+	var parts []clip.Part
+	for _, spec := range desktopFormats {
+		if spec.mime == clip.PNG {
+			continue
+		}
+		data, err := spec.read(ctx)
+		if errors.Is(err, clipboard.ErrNoData) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(data) > 0 && len(data) <= maxRepresentation {
+			parts = append(parts, clip.Part{Format: spec.mime, Data: data})
+		}
+	}
+	image, err := readDesktopImagePart(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if image != nil {
+		parts = append(parts, *image)
+	}
+	return parts, nil
+}
+
+func readDesktopImagePart(ctx context.Context) (*clip.Part, error) {
+	formats, err := clipboard.Formats(ctx)
+	if err != nil {
+		return nil, err
+	}
+	offers := make([]imagecapture.Offer, 0, len(formats))
+	encoded := make([]clipboard.Format, 0, len(formats))
+	for _, format := range formats {
+		if token := desktopEncodedOffer(format); token != "" {
+			offers = append(offers, imagecapture.Offer{Token: token})
+			encoded = append(encoded, format)
+		}
+	}
+	decision := imagecapture.Choose(imagecapture.Request{
+		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF},
+		BitmapAvailable: desktopBitmapAvailable(formats),
+	})
+	if decision.Action == imagecapture.Reject {
+		return nil, &imagecapture.Error{Code: decision.Code}
+	}
+	if decision.Action == imagecapture.None {
+		return nil, nil
+	}
+	format := clipboard.FmtImage
+	if decision.Action == imagecapture.ReadEncoded {
+		format = encoded[decision.Rank]
+	}
+	data, err := desktopReadImage(ctx, format, decision.MaxBytes)
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(data)) > decision.MaxBytes {
+		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
+	}
+	if code := imagecapture.Validate(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
+		return nil, &imagecapture.Error{Code: code}
+	}
+	return &clip.Part{Format: decision.MIME, Data: data}, nil
 }
 
 func clipboardFiles(paths []string) []clip.File {

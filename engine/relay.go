@@ -496,14 +496,15 @@ func (r *relayCoordinator) onPeerRelayProfile(peerID string, prof plugin.RelayPr
 		return
 	}
 	if err := r.e.st.UpsertRelayRoute(store.RelayRoute{
-		DeviceID:       peerID,
-		RelayOrigin:    normOrigin,
-		MailboxID:      prof.MailboxID,
-		DeliveryToken:  prof.DeliveryToken,
-		MaxBytes:       prof.MaxBytes,
-		Epoch:          prof.Epoch,
-		UpdatedMs:      time.Now().UnixMilli(),
-		OriginalImages: prof.OriginalImages,
+		DeviceID:         peerID,
+		RelayOrigin:      normOrigin,
+		MailboxID:        prof.MailboxID,
+		DeliveryToken:    prof.DeliveryToken,
+		MaxBytes:         prof.MaxBytes,
+		Epoch:            prof.Epoch,
+		UpdatedMs:        time.Now().UnixMilli(),
+		OriginalImages:   prof.OriginalImages,
+		OriginalImagesV2: prof.OriginalImagesV2,
 	}); err != nil {
 		return
 	}
@@ -1946,6 +1947,9 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 		}
 		var rejection *Error
 		if containsOriginalImage(pv.set) && !route.OriginalImages {
+			rejection = unsupportedOriginalImage()
+		}
+		if containsV2OriginalImage(pv.set) && !route.OriginalImagesV2 {
 			rejection = unsupportedOriginalImage()
 		}
 		if rejection == nil && pv.set.total > effMax && !hasTIFF(pv.set) {

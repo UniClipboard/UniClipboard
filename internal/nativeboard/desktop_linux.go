@@ -1,6 +1,8 @@
 package nativeboard
 
 import (
+	"context"
+
 	"golang.design/x/clipboard"
 
 	"github.com/uniclipboard/unic/internal/clip"
@@ -11,6 +13,18 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.Text, format: clipboard.FmtText},
 	{mime: clip.HTML, format: clipboard.Register(clip.HTML)},
 	{mime: clip.PNG, format: clipboard.FmtImage},
+}
+
+// The Wayland backend maps FmtImage only to an explicitly offered image/png
+// MIME and returns the owner's bytes without an encoding conversion.
+func desktopEncodedOffer(format clipboard.Format) string { return format.MIME() }
+
+func desktopBitmapAvailable([]clipboard.Format) bool { return false }
+
+// The dependency currently reads the complete Wayland pipe before this caller
+// can enforce the representation limit. Preserve the working image route.
+func desktopReadImage(ctx context.Context, format clipboard.Format, _ int64) ([]byte, error) {
+	return clipboard.Read(ctx, format)
 }
 
 func New() (*Board, error) {

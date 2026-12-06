@@ -5,11 +5,13 @@ package clipboardintegration
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"io"
 	"time"
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -95,4 +97,12 @@ func readPart(ctx context.Context, e Engine, l engine.LeaseID, p engine.PartID) 
 	return io.ReadAll(r)
 }
 
-func asCode(err error) string { return "unavailable" }
+func asCode(err error) string {
+	if captureErr, ok := errors.AsType[*imagecapture.Error](err); ok {
+		return string(captureErr.Code)
+	}
+	if engineErr, ok := errors.AsType[*engine.Error](err); ok {
+		return string(engineErr.Code)
+	}
+	return "unavailable"
+}

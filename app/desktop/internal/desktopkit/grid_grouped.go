@@ -191,6 +191,7 @@ func (k Kit) GroupedGrid(c *ui.Context, st *ListState, p GroupedGridProps) ui.El
 	for i, it := range p.Items {
 		st.rowOf[it.ID] = i
 	}
+	st.applyPendingSelection()
 	st.list.Selected, st.list.Selection = nil, nil
 	st.list.Key = func(i int) any {
 		if i >= 0 && i < len(keys) {

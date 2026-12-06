@@ -78,7 +78,7 @@ UniClipboard（`unic`）让你在 **Windows、Linux、macOS 电脑**与 **iOS、
   </Tab>
   <Tab value="Linux">
     - 支持 **X11** 与 **Wayland**（GNOME / KDE / Sway / Niri 等）：复制文本、图片或文件后自动进入本机历史并同步；收到的内容会自动写入 X11 `CLIPBOARD` 或 Wayland 剪贴板，按 `Ctrl+V`（终端 `Ctrl+Shift+V`）粘贴。
-    - 按 `Ctrl+Alt+V` 唤出**快捷面板**，选中条目回车即可通过 XTest 或 Wayland 虚拟键盘自动粘贴。
+    - 按 `Ctrl+Alt+V` 唤出**快捷面板**。在 X11 下按回车即可粘贴；在 Wayland 下，自动粘贴取决于当前环境支持的键盘输入方式及权限。具体要求和手动复制方法请参阅[快捷面板](../core-features/quick-panel)。
 
     ![Arch Linux Wayland 虚拟机实机演示：与 Windows 11 互传文件 release-notes.md 与文本](/images/docs/core-features/sync-linux-demo.png)
   </Tab>

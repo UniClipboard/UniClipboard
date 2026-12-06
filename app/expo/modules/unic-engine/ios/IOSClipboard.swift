@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 // single write and only proves ownership alongside its observed change count.
 enum IOSClipboard {
   private static let markerType = "app.uniclipboard.local-pasteboard-write"
-  private static let captureFormats = ["image/png", "image/jpeg", "image/tiff"]
+  private static let captureFormats = ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"]
   private static let maxCaptureImageBytes: Int64 = 32 * 1024 * 1024
 
   struct Version: Codable, Equatable {
@@ -34,12 +34,11 @@ enum IOSClipboard {
     case image(UIImage)
     case png(Data)
 
-    static func receivedImage(_ data: Data) -> Content? {
-      guard let image = UIImage(data: data) else { return nil }
-      if data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]) {
-        return .png(data)
-      }
-      return image.pngData().map(Content.png)
+    static func receivedImage(_ data: Data, mime: String) -> Content? {
+      guard mime == "image/png",
+            data.starts(with: [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+            UIImage(data: data) != nil else { return nil }
+      return .png(data)
     }
 
     fileprivate var item: [String: Any]? {
@@ -159,13 +158,16 @@ enum IOSClipboard {
     var content: Content?
     var encodedImage: EncodedImage?
     var captureFailure: String?
-    if metadata.hasStrings, let string = board.string, !string.isEmpty {
+    let imageOffered = metadata.hasImages || board.types.contains {
+      $0.lowercased().hasPrefix("image/") || UTType($0)?.conforms(to: .image) == true
+    }
+    if !imageOffered, metadata.hasStrings, let string = board.string, !string.isEmpty {
       content = .text(string)
     } else {
       // Keep native indices intact. An unknown image UTI blocks a bitmap
       // fallback when no supported encoded representation is available.
       var offers = board.types.map { ["token": $0] }
-      if board.types.contains(where: { UTType($0)?.conforms(to: .image) == true }) {
+      if imageOffered {
         offers.append(["token": "image/unsupported"])
       }
       let request: [String: Any] = [

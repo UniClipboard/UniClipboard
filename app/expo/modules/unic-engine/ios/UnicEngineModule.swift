@@ -903,14 +903,17 @@ public final class UnicEngineModule: Module {
       }
 
       let payload: IOSClipboard.Content?
-      if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }),
-         let partID = image["id"] as? String {
-        let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
-        let dest = cacheDir.appendingPathComponent("apply-recv-\(UUID().uuidString).img")
-        defer { try? FileManager.default.removeItem(at: dest) }
-        var written: Int64 = 0
-        try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
-        payload = try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
+      if let image = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String)?.hasPrefix("image/") == true) }) {
+        if (image["mime"] as? String) == "image/png", let partID = image["id"] as? String {
+          let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
+          let dest = cacheDir.appendingPathComponent("apply-recv-\(UUID().uuidString).img")
+          defer { try? FileManager.default.removeItem(at: dest) }
+          var written: Int64 = 0
+          try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
+          payload = IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
+        } else {
+          payload = nil
+        }
       } else if let text = parts.first(where: { ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html") }),
                 let partID = text["id"] as? String {
         let textJSON = try callGoString { eng.readLeasedText(leaseID, partID: partID, maxBytes: 4_194_304, error: $0) }
@@ -973,13 +976,19 @@ public final class UnicEngineModule: Module {
       let item = try JSONSerialization.jsonObject(with: Data(itemJSON.utf8)) as? [String: Any]
       let payload: IOSClipboard.Content?
       if item?["kind"] as? String == "image" {
-        let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
-        let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
-        defer { try? FileManager.default.removeItem(at: dest) }
-        _ = try callGoString {
-          eng.exportHistoryPart(toFile: historyID, mimePrefix: "image/", destPath: dest.path, error: $0)
+        let parts = item?["parts"] as? [[String: Any]]
+        let firstImageMIME = parts?.first(where: { (($0["mime"] as? String)?.hasPrefix("image/") == true) })?["mime"] as? String
+        if firstImageMIME == "image/png" {
+          let cacheDir = URL(fileURLWithPath: try self.cacheDirectoryPath(), isDirectory: true)
+          let dest = cacheDir.appendingPathComponent("apply-\(UUID().uuidString).img")
+          defer { try? FileManager.default.removeItem(at: dest) }
+          _ = try callGoString {
+            eng.exportHistoryPart(toFile: historyID, mimePrefix: "image/", destPath: dest.path, error: $0)
+          }
+          payload = IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
+        } else {
+          payload = nil
         }
-        payload = try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
       } else {
         let previewJSON = try callGoString { eng.readHistoryFullText(historyID, maxBytes: 4_194_304, error: $0) }
         let preview = try JSONSerialization.jsonObject(with: Data(previewJSON.utf8)) as? [String: Any]

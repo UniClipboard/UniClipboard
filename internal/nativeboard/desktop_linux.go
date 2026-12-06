@@ -15,6 +15,10 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.FmtImage},
 }
 
+// The Wayland clipboard dependency reads the entire offered pipe before its
+// caller can enforce a bound. Keep the accepted set at its prior limit.
+func desktopImageFormats() []string { return []string{clip.PNG, clip.JPEG, clip.TIFF} }
+
 // The Wayland backend maps FmtImage only to an explicitly offered image/png
 // MIME and returns the owner's bytes without an encoding conversion.
 func desktopEncodedOffer(format clipboard.Format) string { return format.MIME() }

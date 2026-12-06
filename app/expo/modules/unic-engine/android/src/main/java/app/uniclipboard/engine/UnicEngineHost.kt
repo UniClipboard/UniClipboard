@@ -1292,14 +1292,18 @@ internal object UnicEngineHost {
 
       if (imgPart != null) {
         val partID = imgPart.optString("id", "")
-        val mime = imgPart.optString("mime", "image/png")
+        val mime = imgPart.optString("mime", "")
+        if (!mime.equals("image/png", ignoreCase = true)) {
+          reportApplyFailure(eng, token, "unsupported")
+          reported = true
+          throw UnsupportedOperationException("received image MIME cannot be applied to clipboard")
+        }
         val ext = imageExtensionForMime(mime)
         val cacheRoot = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
         val clipDir = File(cacheRoot, "clipboard").apply { mkdirs() }
         val destFile = File(clipDir, "clip-recv-${UUID.randomUUID()}.$ext")
         eng.exportPartToFile(leaseID, partID, destFile.canonicalPath)
-        val imgBytes = destFile.readBytes()
-        val appliedFp = "img:${sha256Hex(imgBytes)}"
+        val appliedFp = fileImageFingerprint(destFile)
         applied = writeImageToClipboardAware(app, destFile, allowWrite)
         if (applied && observedClipboardVersion != null) {
           lastAppliedFingerprint = appliedFp
@@ -1387,21 +1391,33 @@ internal object UnicEngineHost {
       val itemObj = JSONObject(eng.getHistoryItem(historyID))
       val kind = itemObj.optString("kind", "")
       if (kind == "image") {
+        val parts = itemObj.optJSONArray("parts") ?: JSONArray()
+        var imageMime = ""
+        for (i in 0 until parts.length()) {
+          val mime = parts.optJSONObject(i)?.optString("mime", "") ?: ""
+          if (mime.startsWith("image/", ignoreCase = true)) {
+            imageMime = mime
+            break
+          }
+        }
+        if (!imageMime.equals("image/png", ignoreCase = true)) {
+          reportApplyFailure(eng, token, "unsupported")
+          reported = true
+          throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
+        }
         val cacheRoot = resolvedCacheDir ?: File(app.cacheDir, "unic-cache").apply { mkdirs() }.canonicalPath
         val clipDir = File(cacheRoot, "clipboard").apply { mkdirs() }
         val tmpFile = File(clipDir, "clip-${UUID.randomUUID()}.png")
-        val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/", tmpFile.canonicalPath))
-        val mime = expObj.optJSONObject("part")?.optString("mime", "image/png") ?: "image/png"
-        val ext = imageExtensionForMime(mime)
-        val finalFile = if (ext != "png") {
-          val renamed = File(clipDir, "clip-${UUID.randomUUID()}.$ext")
-          if (tmpFile.renameTo(renamed)) renamed else tmpFile
-        } else {
-          tmpFile
+        val expObj = JSONObject(eng.exportHistoryPartToFile(historyID, "image/png", tmpFile.canonicalPath))
+        val exportedMime = expObj.optJSONObject("part")?.optString("mime", "") ?: ""
+        if (!exportedMime.equals("image/png", ignoreCase = true)) {
+          tmpFile.delete()
+          reportApplyFailure(eng, token, "unsupported")
+          reported = true
+          throw UnsupportedOperationException("history image MIME cannot be applied to clipboard")
         }
-        val imgBytes = finalFile.readBytes()
-        appliedFingerprint = "img:${sha256Hex(imgBytes)}"
-        applied = writeImageToClipboardAware(app, finalFile)
+        appliedFingerprint = fileImageFingerprint(tmpFile)
+        applied = writeImageToClipboardAware(app, tmpFile)
         cleanupOldClipboardFiles(clipDir)
       } else {
         val previewJSON = eng.readHistoryFullText(historyID, 4194304L)
@@ -1790,7 +1806,7 @@ internal object UnicEngineHost {
     val offers = JSONArray().apply { mimes.forEach { put(JSONObject().put("token", it)) } }
     val request = JSONObject()
       .put("offers", offers)
-      .put("supported", JSONArray(listOf("image/png", "image/jpeg", "image/tiff")))
+      .put("supported", JSONArray(listOf("image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif")))
       .put("owner_ordered", false)
     val decision = JSONObject(Mobile.decideImageCapture(request.toString()))
     if (decision.optString("action") != "read_encoded") {
@@ -1830,6 +1846,19 @@ internal object UnicEngineHost {
   private fun MessageDigest.imageFingerprint(): String =
     "img:" + digest().joinToString("") { "%02x".format(it) }
 
+  private fun fileImageFingerprint(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.inputStream().use { input ->
+      val buffer = ByteArray(64 * 1024)
+      while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        if (count > 0) digest.update(buffer, 0, count)
+      }
+    }
+    return digest.imageFingerprint()
+  }
+
   private fun reportApplyFailure(eng: Engine, token: String, errorCode: String, outcome: String = "failed") {
     try {
       val payload = JSONObject()
@@ -1851,10 +1880,14 @@ internal object UnicEngineHost {
 
   private fun imageExtensionForMime(mime: String?): String {
     return when (mime?.lowercase()) {
+      "image/png" -> "png"
       "image/jpeg", "image/jpg" -> "jpg"
+      "image/tiff" -> "tiff"
       "image/webp" -> "webp"
       "image/gif" -> "gif"
-      else -> "png"
+      "image/heic" -> "heic"
+      "image/heif" -> "heif"
+      else -> throw UnsupportedOperationException("unsupported clipboard image MIME")
     }
   }
 

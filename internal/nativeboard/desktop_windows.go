@@ -26,6 +26,10 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.Register(clip.PNG), alternate: clipboard.FmtImage},
 }
 
+func desktopImageFormats() []string {
+	return []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF}
+}
+
 // FmtImage reads a Win32 bitmap and synthesizes PNG bytes. Only registered
 // image MIME formats can be treated as encoded clipboard representations.
 func desktopEncodedOffer(format clipboard.Format) string {

@@ -262,7 +262,7 @@ func (c *x11Clipboard) readText(offered map[xproto.Atom]bool) ([]clip.Part, erro
 func (c *x11Clipboard) readImage(offers []imagecapture.Offer, atoms []xproto.Atom) (*clip.Part, error) {
 	// TARGETS exposes offered atoms but does not establish preference order.
 	decision := imagecapture.Choose(imagecapture.Request{
-		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF},
+		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF},
 	})
 	if decision.Action == imagecapture.Reject {
 		return nil, &imagecapture.Error{Code: decision.Code}
@@ -274,7 +274,7 @@ func (c *x11Clipboard) readImage(offers []imagecapture.Offer, atoms []xproto.Ato
 	if err != nil {
 		return nil, err
 	}
-	if code := imagecapture.Validate(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
+	if code := imagecapture.ValidateComplete(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
 		return nil, &imagecapture.Error{Code: code}
 	}
 	return &clip.Part{Format: decision.MIME, Data: data}, nil
@@ -305,12 +305,18 @@ func writeX11Clipboard(s clip.Snapshot) error {
 		add(c.atom("x-special/gnome-copied-files"), []byte("copy\n"+strings.Join(lines, "\n")))
 	} else {
 		for _, part := range s.Parts {
+			matched := false
 			for _, spec := range x11Formats {
 				if spec.mime == part.Format {
+					matched = true
 					for _, target := range spec.targets {
 						add(c.atom(target), part.Data)
 					}
 				}
+			}
+			if !matched {
+				c.conn.Close()
+				return &imagecapture.Error{Code: imagecapture.Unsupported}
 			}
 		}
 	}

@@ -1050,14 +1050,16 @@ final class KeyboardEngineSession {
       ($0["kind"] as? String) == "file" && (($0["mime"] as? String)?.hasPrefix("image/") == true)
     }) : nil)
 
-    if let image, let partID = image["id"] as? String {
+    if let image {
+      guard let partID = image["id"] as? String else { return nil }
+      guard image["mime"] as? String == "image/png" else { return nil }
       guard let size = image["size"] as? NSNumber, size.int64Value <= Int64(Self.maxReceiveImageBytes) else { return nil }
       let dest = cacheDir.appendingPathComponent("kb-recv-\(UUID().uuidString).img")
       defer { try? FileManager.default.removeItem(at: dest) }
       var written: Int64 = 0
       try eng.exportPart(toFile: leaseID, partID: partID, destPath: dest.path, ret0_: &written)
       guard written <= Int64(Self.maxReceiveImageBytes) else { return nil }
-      return try IOSClipboard.Content.receivedImage(Data(contentsOf: dest))
+      return IOSClipboard.Content.receivedImage(try Data(contentsOf: dest), mime: "image/png")
     }
     guard let text = parts.first(where: {
       ($0["kind"] as? String) == "representation" && (($0["mime"] as? String) == "text/plain" || ($0["mime"] as? String) == "text/html")
@@ -1420,6 +1422,8 @@ final class KeyboardEngineSession {
     switch mime.lowercased() {
     case "image/jpeg", "image/jpg": return "jpg"
     case "image/heic": return "heic"
+    case "image/heif": return "heif"
+    case "image/tiff": return "tiff"
     case "image/webp": return "webp"
     case "image/gif": return "gif"
     case "image/png": return "png"

@@ -633,6 +633,8 @@ final class KeyboardBridge {
     switch mime.lowercased() {
     case "image/jpeg", "image/jpg": return "jpg"
     case "image/heic": return "heic"
+    case "image/heif": return "heif"
+    case "image/tiff": return "tiff"
     case "image/webp": return "webp"
     case "image/gif": return "gif"
     case "image/png": return "png"

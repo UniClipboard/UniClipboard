@@ -91,7 +91,7 @@ func readDesktopImagePart(ctx context.Context) (*clip.Part, error) {
 		}
 	}
 	decision := imagecapture.Choose(imagecapture.Request{
-		Offers: offers, Supported: []string{clip.PNG, clip.JPEG, clip.TIFF},
+		Offers: offers, Supported: desktopImageFormats(),
 		BitmapAvailable: desktopBitmapAvailable(formats),
 	})
 	if decision.Action == imagecapture.Reject {
@@ -111,7 +111,7 @@ func readDesktopImagePart(ctx context.Context) (*clip.Part, error) {
 	if int64(len(data)) > decision.MaxBytes {
 		return nil, &imagecapture.Error{Code: imagecapture.LimitExceeded}
 	}
-	if code := imagecapture.Validate(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
+	if code := imagecapture.ValidateComplete(decision.MIME, bytes.NewReader(data), int64(len(data))); code != "" {
 		return nil, &imagecapture.Error{Code: code}
 	}
 	return &clip.Part{Format: decision.MIME, Data: data}, nil
@@ -149,11 +149,16 @@ func (b *Board) Write(s clip.Snapshot) error {
 	}
 	options := make([]clipboard.Option, 0, len(s.Parts))
 	for _, part := range s.Parts {
+		matched := false
 		for _, spec := range desktopFormats {
 			if part.Format == spec.mime {
 				options = spec.appendItems(options, part.Data)
+				matched = true
 				break
 			}
+		}
+		if !matched {
+			return &imagecapture.Error{Code: imagecapture.Unsupported}
 		}
 	}
 	_, err := clipboard.WriteAll(ctx, options...)

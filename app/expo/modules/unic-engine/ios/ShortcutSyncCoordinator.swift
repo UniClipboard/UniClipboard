@@ -571,7 +571,7 @@ public final class UnicShortcutSyncCoordinator: @unchecked Sendable {
   private static func selectedImageMIME(_ token: String) -> String? {
     let request: [String: Any] = [
       "offers": [["token": token]],
-      "supported": ["image/png", "image/jpeg", "image/tiff"],
+      "supported": ["image/png", "image/jpeg", "image/tiff", "image/webp", "image/gif", "image/heic", "image/heif"],
       "owner_ordered": false,
       "bitmap_available": false,
       "host_max_bytes": maxImageBytes,

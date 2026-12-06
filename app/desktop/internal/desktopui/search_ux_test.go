@@ -229,12 +229,18 @@ func TestQuickPanelFavoritesAndFullKeyboardUX(t *testing.T) {
 		if len(opts) < 2 || opts[0].value != "文件" || !p.suggestFocused || p.suggestCursor != 0 {
 			t.Fatalf("#wj expected default-highlighted 文件 first, got focused=%v cursor=%d opts=%+v", p.suggestFocused, p.suggestCursor, opts)
 		}
-		// Down arrow moves inside suggestions (not history list!) to #文件夹.
-		tt.Key(0, ui.KeyDown)
+		// Up arrow moves visually upward inside the bottom-up suggestion flyout (not history list!) to #文件夹.
+		tt.Key(0, ui.KeyUp)
 		if p.suggestCursor != 1 || p.selected != 0 {
-			t.Fatalf("Down did not move within suggestions: suggestCursor=%d selected=%d", p.suggestCursor, p.selected)
+			t.Fatalf("Up did not move within suggestions: suggestCursor=%d selected=%d", p.suggestCursor, p.selected)
 		}
-		// Shift+Tab moves back to previous suggestion without switching content type.
+		// Down arrow moves back toward index 0 (closest to input).
+		tt.Key(0, ui.KeyDown)
+		if p.suggestCursor != 0 || p.selected != 0 {
+			t.Fatalf("Down did not move back toward index 0: suggestCursor=%d selected=%d", p.suggestCursor, p.selected)
+		}
+		// Move up again and verify Shift+Tab moves back to previous suggestion without switching content type.
+		tt.Key(0, ui.KeyUp)
 		tt.Key(ui.Shift, ui.KeyTab)
 		if p.suggestCursor != 0 || p.kind != "" {
 			t.Fatalf("Shift+Tab did not move back in suggestions: suggestCursor=%d kind=%q", p.suggestCursor, p.kind)

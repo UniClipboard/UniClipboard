@@ -664,6 +664,34 @@ func scenarioHistorySearchProcess(t *testing.T) {
 	})
 	requireIDs(engine.HistorySearchQuery{Tags: []string{"favorite"}}, favoriteID)
 	checks = append(checks, "history and Quick Panel favorites use a hidden history tag, survive restart, combine with text filters, and preserve order and user tags")
+
+	// Keep the search buffer and selection unchanged while the service replaces
+	// a tag. A cached list must forget the old tag and show the replacement.
+	favoriteQuick.query = "#acceptance-"
+	favoriteQuick.suggestOpen = true
+	hasSuggestion := func(tag string) bool {
+		return slices.ContainsFunc(favoriteQuick.suggestions(), func(f qpFilter) bool {
+			return f.dimension == "tag" && f.value == tag
+		})
+	}
+	wait("original Quick Panel suggestion", func() bool {
+		favoriteQuick.live.poll(favoriteQuick)
+		return hasSuggestion("acceptance-visible")
+	})
+	favorite, err = client.GetHistory(ctx, favoriteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tags := []string{"favorite", "acceptance-replacement"}
+	if _, err = client.UpdateHistory(ctx, favoriteID, api.HistoryUpdate{Revision: favorite.Revision, Tags: &tags}); err != nil {
+		t.Fatal(err)
+	}
+	wait("updated Quick Panel suggestions for the same query", func() bool {
+		favoriteQuick.live.poll(favoriteQuick)
+		return hasSuggestion("acceptance-replacement") && !hasSuggestion("acceptance-visible")
+	})
+	checks = append(checks, "Quick Panel suggestions reflect a replaced service tag with the same search buffer and selection")
+
 	stop()
 	for _, secret := range []string{"rollback-specific-needle", "hidden-script-secret", "writer-specific-needle", "alpha.txt"} {
 		if strings.Contains(logs.String(), secret) {

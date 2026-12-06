@@ -24,13 +24,13 @@ Shortcuts are registered by the tray process. In normal mode, shortcuts remain a
 
 | Key | Action |
 |---|---|
-| `Enter` | Write the selected item to the clipboard, return to the previous app, and paste |
+| `Enter` | Accept the highlighted suggestion when the suggestion flyout is open. Otherwise, write the selected item to the clipboard, return to the previous app, and paste |
 | `Shift+Enter` | Paste as plain text (strips rich-text formatting); not supported for images, files, or HTML-only items |
 | `Cmd+Enter` / `Ctrl+Enter` | Paste and reopen the panel for pasting multiple items in a row |
 | Copy | Write to the clipboard only, without simulating keystrokes |
-| `Esc` | Close the panel and return focus to the previous app if unic is still in the foreground |
+| `Esc` | Close the suggestion flyout first, then clear active search filters. With neither open nor active, close the panel and return focus to the previous app if unic is still in the foreground |
 
-The panel uses the same service-side search as the main window; see [Search Syntax](../reference/search-syntax).
+Type `#`, `/`, `@`, `on:`, or `ext:` in the search field to open suggestions in a separate flyout when there are matches. Use the arrow keys to highlight a suggestion. Press `Enter` or `Tab` to accept it. The panel uses the same service-side search as the main window. See [Search Syntax](../reference/search-syntax).
 
 Before pasting, the panel checks that the clipboard has not been replaced and, where supported, that the target app is still in the foreground. On Wayland, the panel waits until it loses focus and relies on the compositor to restore focus; it cannot verify the target window directly. If a check fails (for example, focus is lost or permission is missing), the panel does not retry automatically. If the content is already on the clipboard, you can paste it manually. When opened from unic's own window, the panel has no paste target, so only copying is available.
 

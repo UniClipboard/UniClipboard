@@ -1,0 +1,87 @@
+{
+  "generatedAt": "2026-12-06T16:13:55Z",
+  "source": "llm",
+  "model": "gpt-5.6-luna",
+  "summary": "macOS 桌面端首次回到前台时主动触发本地网络访问授权，以保障设备间局域网同步可用。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/gui.go",
+    "app/desktop/cmd/unic-desktop/local_network_darwin.go",
+    "app/desktop/cmd/unic-desktop/local_network_other.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设备管理页",
+      "reason": "本地网络授权直接影响已配对设备、同步通道和局域网 P2P 同步能力。"
+    },
+    {
+      "surface": "桌面窗口前台生命周期",
+      "reason": "窗口首次显示或回到前台时会启动一次 Bonjour 本地网络探测并触发 macOS 系统授权提示。"
+    },
+    {
+      "surface": "macOS 系统权限提示",
+      "reason": "新增 Network.framework Bonjour browse，可能在应用进入前台时展示“本地网络”访问授权弹窗。"
+    }
+  ],
+  "reviewHints": [
+    "确认应用进入前台后能及时出现 macOS“本地网络”授权提示，且不会重复弹出。",
+    "允许授权后检查设备页的同步通道和已配对设备状态不受阻塞，局域网同步入口保持可用。",
+    "拒绝或关闭系统提示时，设备管理页仍能正常展示，不应出现崩溃或持续弹窗。"
+  ],
+  "scenarios": [
+    {
+      "id": "devices-macos-local-network-permission",
+      "title": "设备页与本地网络授权提示",
+      "page": "devices",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 1.945552419,
+      "mp4": "devices-macos-local-network-permission.mp4",
+      "gif": "devices-macos-local-network-permission.gif",
+      "screenshots": [
+        {
+          "file": "devices-macos-local-network-permission-01-local-network-permission-prompt.png",
+          "name": "local-network-permission-prompt",
+          "caption": "记录本地网络授权提示与应用窗口的叠加状态",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "devices-macos-local-network-permission-02-devices-after-network-permission.png",
+          "name": "devices-after-network-permission",
+          "caption": "记录授权完成后设备管理页、同步通道与配对设备区域",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "等待应用窗口进入前台并触发 macOS 本地网络访问授权提示",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录本地网络授权提示与应用窗口的叠加状态",
+          "target": "devices-macos-local-network-permission-01-local-network-permission-prompt.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "允许应用访问本地网络",
+          "status": "skipped"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录授权完成后设备管理页、同步通道与配对设备区域",
+          "target": "devices-macos-local-network-permission-02-devices-after-network-permission.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "element not found: role=\"button\" label=\"~允许|Allow\""
+      ]
+    }
+  ]
+}

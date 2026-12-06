@@ -83,3 +83,70 @@ func scenarioCompositionGroupedListViewportPlaceholders(t *testing.T) {
 		}
 	})
 }
+
+func TestListStateScrollToTopAndDeferredScrollTo(t *testing.T) {
+	t.Run("grouped-list", func(t *testing.T) {
+		var st ListState
+		k := Kit{}
+		items := manyItems(60)
+		groups := []ListGroup{{ID: "g1", Title: "Today", Count: 20}, {ID: "g2", Title: "Yesterday", Count: 40}}
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			k.Apply(c)
+			k.GroupedList(c, &st, GroupedListProps{Label: "H", Groups: groups, Items: items})
+		}, 500, 320, ui.TesterOptions{})
+		tt.Frame()
+
+		// Scroll down to item 50.
+		st.ScrollTo("i50")
+		tt.Frame()
+		tt.Frame()
+		if first, _ := st.VisibleRange(); first == 0 {
+			t.Fatalf("expected list to scroll away from top, first=%d", first)
+		}
+
+		// Replace items with a subset starting at old item i20, then ScrollToTop.
+		items = manyItems(60)[20:45]
+		groups = []ListGroup{{ID: "g2", Title: "Yesterday", Count: 25}}
+		st.ScrollToTop()
+		tt.Frame()
+		tt.Frame()
+		if first, _ := st.VisibleRange(); first != 0 {
+			t.Fatalf("expected ScrollToTop to land at first=0, got %d", first)
+		}
+		if !tt.HasText("Entry 20") {
+			t.Fatalf("expected top item Entry 20 visible after ScrollToTop, texts=%v", tt.Texts())
+		}
+	})
+
+	t.Run("grouped-grid", func(t *testing.T) {
+		var st ListState
+		k := Kit{}
+		items := gridItems(60)
+		groups := []ListGroup{{ID: "g1", Title: "Today", Count: 20}, {ID: "g2", Title: "Yesterday", Count: 40}}
+		tt := ui.NewTesterWith(func(c *ui.Context) {
+			k.Apply(c)
+			k.GroupedGrid(c, &st, GroupedGridProps{Label: "Grid", Groups: groups, Items: items})
+		}, 700, 360, ui.TesterOptions{})
+		tt.Frame()
+
+		// Deferred ScrollTo must work on GroupedGrid using the visual grid row.
+		st.ScrollTo("g50")
+		tt.Frame()
+		tt.Frame()
+		if !tt.HasText("Card 50") {
+			t.Fatalf("expected Card 50 visible after ScrollTo on grid, texts=%v", tt.Texts())
+		}
+
+		items = gridItems(60)[20:45]
+		groups = []ListGroup{{ID: "g2", Title: "Yesterday", Count: 25}}
+		st.ScrollToTop()
+		tt.Frame()
+		tt.Frame()
+		if first, _ := st.VisibleRange(); first != 0 {
+			t.Fatalf("expected grid ScrollToTop to land at first=0, got %d", first)
+		}
+		if !tt.HasText("Card 20") {
+			t.Fatalf("expected top card Card 20 visible after ScrollToTop, texts=%v", tt.Texts())
+		}
+	})
+}

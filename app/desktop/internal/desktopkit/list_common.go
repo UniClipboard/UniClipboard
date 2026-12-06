@@ -49,6 +49,10 @@ type ListState struct {
 	vpTop    int
 	vpReset  string
 	vpReveal string
+
+	// 待生效的滚动命令：在下一帧列表/网格构建完当前帧的行索引后执行，避免使用上一帧的旧 rowOf。
+	pendingScrollTop bool
+	pendingScrollID  string
 }
 
 // ListNav 是窗口化列表请求的翻页方向（HistoryWindowViewport.onNavigate）。
@@ -133,10 +137,33 @@ func (s *ListState) Navigate() ListNav { return s.nav }
 // MoveRequest 返回键盘选择越过已加载窗口边界时请求的方向。
 func (s *ListState) MoveRequest() ListNav { return s.move }
 
-// ScrollTo 把条目 id 滚到可见。
+// ScrollToTop 将列表/网格滚动到最顶部（包含首个分组头）。
+func (s *ListState) ScrollToTop() {
+	s.pendingScrollTop = true
+	s.pendingScrollID = ""
+}
+
+// ScrollTo 把条目 id 滚到可见（在列表/网格构建完当前帧的行索引后执行，同时支持列表和网格）。
 func (s *ListState) ScrollTo(id string) {
-	if r, ok := s.rowOf[id]; ok {
-		s.list.ScrollIntoView(r)
+	if id == "" {
+		return
+	}
+	s.pendingScrollTop = false
+	s.pendingScrollID = id
+}
+
+func (s *ListState) applyPendingScroll(rowOfID func(string) (int, bool)) {
+	if s.pendingScrollTop {
+		s.pendingScrollTop = false
+		s.pendingScrollID = ""
+		s.list.ScrollTo(0, ui.Start)
+		return
+	}
+	if s.pendingScrollID != "" {
+		if r, ok := rowOfID(s.pendingScrollID); ok {
+			s.list.ScrollIntoView(r)
+		}
+		s.pendingScrollID = ""
 	}
 }
 

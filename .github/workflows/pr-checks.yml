@@ -140,20 +140,38 @@ jobs:
           go-version-file: go.mod
       - name: Verify dependencies
         run: go mod verify
-      - name: Install CJK font for desktop designspec pixel tests
+      - &install_cjk_fonts
+        name: Install CJK font for desktop designspec pixel tests
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends fonts-noto-cjk
           fc-cache -f
       - name: Test with race detector
-        env:
-          UNIC_DESIGNSPEC_FULL: "1"
         run: go test -race -timeout 15m ./...
       - name: Build
         run: |
           go build -o unic ./app/service/cmd/unic
           go build -o unicd ./app/service/cmd/unicd
           go build -o unic-desktop ./app/desktop/cmd/unic-desktop
+
+  desktop_designspec:
+    name: Desktop design specification
+    needs: changes
+    if: needs.changes.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - *install_cjk_fonts
+      # Linux Testers register app fonts in shared process state. Give the
+      # expanded matrix its own process and time budget.
+      - name: Test full matrix with race detector
+        env:
+          UNIC_DESIGNSPEC_FULL: "1"
+        run: go test -race -timeout 15m -count=1 -v -run '^TestDesignSpecLaws$' ./app/desktop/internal/desktopui
 
   headless:
     name: Production headless E2E

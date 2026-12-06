@@ -1,0 +1,192 @@
+{
+  "generatedAt": "2026-12-06T18:19:08Z",
+  "source": "llm-grounded",
+  "model": "gpt-5.6-luna",
+  "coverage": "supported",
+  "summary": "本次改动为 unic-desktop-demo 新增审计日志页面入口及离线审计轨迹数据，覆盖本地同步、P2P、Relay、中转接收和混合分块接收详情。",
+  "changedFiles": [
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/fixtures/audit.go",
+    "app/desktop/internal/desktopdemo/fixtures/data.go",
+    "app/desktop/internal/desktopui/preview.go",
+    "app/desktop/internal/desktopui/preview/data.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "审计日志工作区（audit）",
+      "reason": "新增 audit 页面可被 demo 启动，并预置审计记录列表、详情时间线、同步目标路由以及 P2P/Relay 接收传输卡片。"
+    },
+    {
+      "surface": "demo 离线数据初始化",
+      "reason": "preview 初始化时会加载合成 AuditTraceDetail 数据并默认选中首条记录，支持无需真实 unicd IPC 的页面预览。"
+    },
+    {
+      "surface": "demo 页面参数校验",
+      "reason": "命令行 page 参数新增 audit 选项，页面白名单同步更新。"
+    }
+  ],
+  "reviewHints": [
+    "重点查看审计列表与详情选中态是否正确，尤其是首条记录的两个同步目标分别显示 P2P 已应用和 Relay 存储/接收状态。",
+    "切换混合接收、普通 P2P 接收和 Relay catchup 记录，确认时间线、路由标签、分块数量、字节数、耗时及状态色均能正确呈现。"
+  ],
+  "scenarios": [
+    {
+      "id": "audit-light",
+      "title": "审计日志传输路径与接收详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.624824303,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-04-step-7.png",
+          "name": "step-7",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "",
+          "target": "收到远端内容 · 264 B",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-light-03-step-5.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "",
+          "target": "收到远端内容 · 18.6 MB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-light-04-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-dark",
+      "title": "审计日志传输路径与接收详情（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.113362973,
+      "mp4": "audit-dark.mp4",
+      "gif": "audit-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-02-step-4.png",
+          "name": "step-4",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-03-step-6.png",
+          "name": "step-6",
+          "caption": "",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "",
+          "target": "收到远端内容 · 18.6 MB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-dark-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "",
+          "target": "audit-dark-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

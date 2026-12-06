@@ -92,7 +92,9 @@ The built-in adapter imports text, HTML, and PNG snapshots without file
 references directly into the service. Both import paths use the same adapter
 session and Engine lease checks. Snapshots with file references use the
 local socket and undergo service-side path validation.
-The macOS adapter checks pasteboard types before reading content for capture. It
+The macOS adapter draws source application icons directly into a 64 by 64
+sRGB bitmap and encodes it as PNG.
+The adapter checks pasteboard types before reading content for capture. It
 treats `org.nspasteboard.ConcealedType` as a request to keep the copy out of
 history and sync. The adapter observes an empty baseline or change for that
 generation. For a new concealed copy after baseline, the local audit records
@@ -103,6 +105,15 @@ A missing adapter is normal. Observe and Apply are `unavailable` until an adapte
 Generation expiry releases owned leases and disables clipboard command dispatch.
 The adapter session expires after ten seconds without renewal; the client sends heartbeats every two seconds.
 A local launch key suppresses duplicate startup analytics across ready retries and reconnects. It is not an adapter credential and never enters telemetry.
+
+On macOS, the daemon coalesces history, operation, and clipboard application
+events into one heap page release check after 20 quiet seconds. The check
+requires a physical footprint of at least 40 MiB and at least 8 MiB of free Go
+heap pages. Before collecting, the daemon checks for active Engine send and
+receive operations and pending local submissions. At least one minute
+separates forced collections. The check runs only after activity, and its
+worker stops with the service.
+
 A manual no-argument Desktop launch always opens or activates the GUI. In normal mode, closing it terminates only the GUI process and keeps tray integration running. In lightweight mode, closing it also retires tray and Quick Panel and retains unicd. An open Update window continues running in either mode. An enabled native adapter continues running. Explicit application Quit stops UI roles and only a tray-owned service. A borrowed standalone service survives Quit.
 
 ### Network change and device refresh

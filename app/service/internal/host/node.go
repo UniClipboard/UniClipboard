@@ -79,6 +79,7 @@ type Node struct {
 	submissions   submissionState
 	transfers     transferState
 	cue           cueState
+	heapActivity  chan struct{}
 	runCtx        context.Context
 	logf          func(string, ...any)
 	customReceive bool
@@ -349,6 +350,7 @@ func (n *Node) Start(ctx context.Context) error {
 		}
 	}
 	n.wg.Add(4)
+	n.startIdleHeapRelease(runCtx)
 	if n.luaDir != "" && len(n.lua) > 0 {
 		n.wg.Add(1)
 		go func() { defer n.wg.Done(); n.watchLua(runCtx) }()

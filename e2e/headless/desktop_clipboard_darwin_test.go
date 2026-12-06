@@ -25,6 +25,7 @@ import (
 	"github.com/uniclipboard/unic/internal/nativeboard"
 	"github.com/uniclipboard/unic/internal/plugins/builtinsecurity"
 	"github.com/uniclipboard/unic/internal/servicelifecycle"
+	"github.com/uniclipboard/unic/sourceapp"
 )
 
 func TestMacOSDaemonClipboard(t *testing.T) {
@@ -62,10 +63,15 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 	}
 	payload, err := os.ReadFile(binary)
 	need(t, err)
-	need(t, os.WriteFile(filepath.Join(programs, "unic-desktop"), payload, 0700))
-	sign := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", bundle)
-	if output, err := sign.CombinedOutput(); err != nil {
-		t.Fatalf("sign fixture: %v\n%s", err, output)
+	desktop := filepath.Join(programs, "unic-desktop")
+	need(t, os.WriteFile(desktop, payload, 0o700))
+	// Sign the nested executables before the bundle. An amd64 Go build may
+	// still be unsigned when it runs under Rosetta.
+	for _, target := range []string{binary, desktop, bundle} {
+		sign := exec.CommandContext(ctx, "codesign", "--force", "--sign", "-", target)
+		if output, err := sign.CombinedOutput(); err != nil {
+			t.Fatalf("sign fixture: %v\n%s", err, output)
+		}
 	}
 	payload, err = os.ReadFile(binary)
 	need(t, err)
@@ -77,6 +83,34 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 		need(t, err)
 		need(t, os.WriteFile(filepath.Join(artifacts, "receipt.json"), data, 0600))
 	}()
+
+	t.Run("source_icon", func(t *testing.T) {
+		board, err := nativeboard.NamedForE2E("org.uniclipboard.e2e." + rand.Text())
+		need(t, err)
+		t.Cleanup(func() { _ = board.ReleaseForE2E() })
+		const identifier = "com.apple.finder"
+		source, err := board.CaptureSourceForE2E(identifier)
+		need(t, err)
+		if source == nil || source.Platform != "darwin" || source.Identifier != identifier || source.Attribution != "source_marker" {
+			t.Fatal("wrong application for the private pasteboard's source marker")
+		}
+		if len(source.IconPNG) == 0 || !sourceapp.ValidIcon(source.IconPNG) {
+			t.Fatal("source marker did not produce a valid icon")
+		}
+		cfg, err := png.DecodeConfig(bytes.NewReader(source.IconPNG))
+		need(t, err)
+		if cfg.Width != 64 || cfg.Height != 64 {
+			t.Fatalf("source icon dimensions are %d by %d, want 64 by 64", cfg.Width, cfg.Height)
+		}
+		checks = append(checks, "private macOS source marker resolves to a bounded 64 by 64 application icon")
+		missing := "org.uniclipboard.e2e.missing." + rand.Text()
+		source, err = board.CaptureSourceForE2E(missing)
+		need(t, err)
+		if source == nil || source.Identifier != missing || len(source.IconPNG) != 0 {
+			t.Fatal("unavailable source icon did not preserve the marked application identity")
+		}
+		checks = append(checks, "an unavailable source icon preserves the marked application identity")
+	})
 
 	for _, tc := range []struct {
 		name string

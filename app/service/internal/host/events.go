@@ -39,6 +39,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 			if err != nil {
 				break
 			}
+			n.noteHeapActivity(ev.Kind)
 			switch ev.Kind {
 			case engine.EventDevices:
 				if ds, err := n.e.ListDevices(ctx); err == nil {

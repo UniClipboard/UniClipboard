@@ -85,29 +85,68 @@ internal object UnicEngineHost {
   private val mainHandler = Handler(Looper.getMainLooper())
 
   private val androidNetworkInterfaces = AndroidNetworkInterfaces {
-    val snapshot = JSONArray()
+    val byName = LinkedHashMap<String, JSONObject>()
     val interfaces = try {
       NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-    } catch (_: SocketException) {
+    } catch (_: Exception) {
       emptyList()
     }
     for (iface in interfaces) {
-      try {
-        val addresses = iface.interfaceAddresses.mapNotNull { address ->
-          val host = address.address.hostAddress?.substringBefore('%') ?: return@mapNotNull null
-          "$host/${address.networkPrefixLength}"
+      val name = runCatching { iface.name }.getOrNull()?.trim().orEmpty()
+      if (name.isEmpty()) continue
+      val addresses = runCatching {
+        iface.interfaceAddresses.mapNotNull { address ->
+          val host = address.address?.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+          val prefix = address.networkPrefixLength.toInt().let { p ->
+            if (p in 0..128) p else if (address.address is Inet4Address) 32 else 128
+          }
+          "$host/$prefix"
         }
-        snapshot.put(
-          JSONObject()
-            .put("name", iface.name)
-            .put("index", iface.index)
-            .put("mtu", iface.mtu)
-            .put("up", iface.isUp)
-            .put("loopback", iface.isLoopback)
-            .put("addresses", JSONArray(addresses)),
-        )
-      } catch (_: SocketException) {
+      }.getOrDefault(emptyList())
+      val up = runCatching { iface.isUp }.getOrDefault(addresses.isNotEmpty())
+      val loopback = runCatching { iface.isLoopback }.getOrDefault(name == "lo")
+      val mtu = runCatching { iface.mtu }.getOrDefault(1500).let { if (it > 0) it else 1500 }
+      val index = runCatching { iface.index }.getOrDefault(0)
+      byName[name] = JSONObject()
+        .put("name", name)
+        .put("index", index)
+        .put("mtu", mtu)
+        .put("up", up)
+        .put("loopback", loopback)
+        .put("addresses", JSONArray(addresses))
+    }
+    // Supplement from ConnectivityManager.LinkProperties because Android 11+ SELinux
+    // can restrict NetworkInterface queries (e.g. getMTU/isUp) for app UIDs.
+    val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    if (cm != null) {
+      @Suppress("DEPRECATION")
+      val networks = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
+      for (network in networks) {
+        val lp = runCatching { cm.getLinkProperties(network) }.getOrNull() ?: continue
+        val name = lp.interfaceName?.trim().orEmpty()
+        if (name.isEmpty()) continue
+        val lpAddrs = lp.linkAddresses.mapNotNull { la ->
+          val host = la.address?.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+          "$host/${la.prefixLength}"
+        }
+        if (lpAddrs.isEmpty()) continue
+        val existing = byName[name]
+        val existingAddrs = existing?.optJSONArray("addresses")
+        if (existing == null || existingAddrs == null || existingAddrs.length() == 0) {
+          val mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) lp.mtu else 1500
+          byName[name] = JSONObject()
+            .put("name", name)
+            .put("index", existing?.optInt("index", 0) ?: 0)
+            .put("mtu", if (mtu > 0) mtu else 1500)
+            .put("up", true)
+            .put("loopback", false)
+            .put("addresses", JSONArray(lpAddrs))
+        }
       }
+    }
+    val snapshot = JSONArray()
+    for (entry in byName.values) {
+      snapshot.put(entry)
     }
     snapshot.toString()
   }

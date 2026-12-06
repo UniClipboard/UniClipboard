@@ -544,6 +544,7 @@ def stage(args):
                 "LSHasLocalizedDisplayName": True,
                 "LSUIElement": True,
                 "NSHighResolutionCapable": True,
+                "NSBonjourServices": ["_unic._udp"],
                 "NSLocalNetworkUsageDescription": (
                     "Discover your devices and sync clipboard content over your local network."
                 ),

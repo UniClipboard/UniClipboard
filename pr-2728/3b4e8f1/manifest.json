@@ -1,0 +1,93 @@
+{
+  "generatedAt": "2026-12-06T11:00:22Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "summary": "检测到 14 个桌面端文件变更，已自动编排 1 组核心交互录屏场景。",
+  "changedFiles": [
+    "app/desktop/cmd/unic-desktop/automation_e2e.go",
+    "app/desktop/cmd/unic-desktop/session_gui.go",
+    "app/desktop/cmd/unic-desktop/shortcut_permissions.go",
+    "app/desktop/cmd/unic-desktop/shortcut_permissions_test.go",
+    "app/desktop/internal/desktopui/settings_shortcuts.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/setupui/accessibility_guide_darwin.go",
+    "app/desktop/internal/setupui/accessibility_guide_darwin_test.go",
+    "app/desktop/internal/setupui/accessibility_guide_other.go",
+    "app/desktop/internal/setupui/accessibility_guide_view.go",
+    "app/desktop/internal/setupui/accessibility_stage.go",
+    "app/desktop/internal/setupui/accessibility_test.go",
+    "app/desktop/internal/setupui/screen.go",
+    "app/desktop/internal/setupui/view.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置页",
+      "reason": "检测到设置面板、插件或外观配置相关变更"
+    }
+  ],
+  "reviewHints": [
+    "检查列表行高、文字截断与侧边栏对齐是否自然",
+    "观察鼠标移动与点击后的选中态反馈是否清晰、无多余闪烁",
+    "确认浅色/深色主题下的边框、次要文字和徽章对比度"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-light",
+      "title": "设置面板浏览与切换（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 3.296586161,
+      "mp4": "settings-light.mp4",
+      "gif": "settings-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-light-01-initial.png",
+          "name": "initial",
+          "caption": "设置页初始布局",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "settings-light-02-after-tab.png",
+          "name": "after-tab",
+          "caption": "切换分组后的界面",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "打开设置页",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "设置页初始布局",
+          "target": "settings-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换设置分组",
+          "target": "通用",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对分组间距与控件对齐",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "切换分组后的界面",
+          "target": "settings-light-02-after-tab.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

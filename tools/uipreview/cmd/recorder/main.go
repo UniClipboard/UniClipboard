@@ -1,0 +1,462 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"image/png"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"sync"
+	"time"
+)
+
+type previewPlan struct {
+	Source        string         `json:"source"`
+	Model         string         `json:"model"`
+	ChangedFiles  []string       `json:"changedFiles"`
+	Summary       string         `json:"summary"`
+	ImpactedAreas []impactedArea `json:"impactedAreas"`
+	ReviewHints   []string       `json:"reviewHints"`
+	Scenarios     []planScenario `json:"scenarios"`
+}
+
+type impactedArea struct {
+	Surface string `json:"surface"`
+	Reason  string `json:"reason"`
+}
+
+type planScenario struct {
+	ID     string     `json:"id"`
+	Title  string     `json:"title"`
+	Page   string     `json:"page"`
+	Theme  string     `json:"theme"`
+	Width  int        `json:"width"`
+	Height int        `json:"height"`
+	Steps  []planStep `json:"steps"`
+}
+
+type planStep struct {
+	Action  string `json:"action"`
+	Role    string `json:"role,omitempty"`
+	Label   string `json:"label,omitempty"`
+	Text    string `json:"text,omitempty"`
+	Key     string `json:"key,omitempty"`
+	Name    string `json:"name,omitempty"`
+	MS      int    `json:"ms,omitempty"`
+	Caption string `json:"caption,omitempty"`
+}
+
+type manifestOutput struct {
+	GeneratedAt   string            `json:"generatedAt"`
+	Source        string            `json:"source"`
+	Model         string            `json:"model"`
+	Summary       string            `json:"summary"`
+	ChangedFiles  []string          `json:"changedFiles"`
+	ImpactedAreas []impactedArea    `json:"impactedAreas"`
+	ReviewHints   []string          `json:"reviewHints"`
+	Scenarios     []scenarioReceipt `json:"scenarios"`
+}
+
+type scenarioReceipt struct {
+	ID          string              `json:"id"`
+	Title       string              `json:"title"`
+	Page        string              `json:"page"`
+	Theme       string              `json:"theme"`
+	Width       int                 `json:"width"`
+	Height      int                 `json:"height"`
+	PixelScale  float64             `json:"pixelScale"`
+	DurationSec float64             `json:"durationSec"`
+	MP4         string              `json:"mp4"`
+	GIF         string              `json:"gif"`
+	Screenshots []screenshotReceipt `json:"screenshots"`
+	Steps       []stepReceipt       `json:"steps"`
+	Warnings    []string            `json:"warnings,omitempty"`
+}
+
+type screenshotReceipt struct {
+	File    string `json:"file"`
+	Name    string `json:"name"`
+	Caption string `json:"caption"`
+	Width   int    `json:"width"`
+	Height  int    `json:"height"`
+}
+
+type stepReceipt struct {
+	Action  string `json:"action"`
+	Caption string `json:"caption"`
+	Target  string `json:"target,omitempty"`
+	Status  string `json:"status"`
+}
+
+func main() {
+	if err := run(); err != nil {
+		fmt.Fprintf(os.Stderr, "recorder: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run() error {
+	demoBin := flag.String("demo-bin", "", "path to unic-desktop-demo built with -tags ui_preview")
+	seedPath := flag.String("seed", "", "path to seed.json")
+	planPath := flag.String("plan", "", "path to plan.json")
+	outDir := flag.String("out", ".build/ui-preview/out", "output directory for MP4, GIF, PNG and manifest.json")
+	fps := flag.Int("fps", 24, "output MP4 frames per second")
+	captureMs := flag.Int("capture-ms", 100, "window capture polling interval in ms")
+	flag.Parse()
+
+	if *demoBin == "" || *planPath == "" {
+		return errors.New("-demo-bin and -plan are required")
+	}
+	rawPlan, err := os.ReadFile(*planPath)
+	if err != nil {
+		return fmt.Errorf("read plan: %w", err)
+	}
+	var plan previewPlan
+	if err := json.Unmarshal(rawPlan, &plan); err != nil {
+		return fmt.Errorf("parse plan: %w", err)
+	}
+	if err := os.MkdirAll(*outDir, 0o755); err != nil {
+		return fmt.Errorf("mkdir out: %w", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+	defer cancel()
+
+	manifest := manifestOutput{
+		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
+		Source:        plan.Source,
+		Model:         plan.Model,
+		Summary:       plan.Summary,
+		ChangedFiles:  plan.ChangedFiles,
+		ImpactedAreas: plan.ImpactedAreas,
+		ReviewHints:   plan.ReviewHints,
+	}
+
+	for _, sc := range plan.Scenarios {
+		fmt.Printf("[recorder] running scenario %q (%s / %s)\n", sc.ID, sc.Page, sc.Theme)
+		receipt, err := runScenario(ctx, *demoBin, *seedPath, *outDir, sc, *fps, time.Duration(*captureMs)*time.Millisecond)
+		if err != nil {
+			return fmt.Errorf("scenario %q: %w", sc.ID, err)
+		}
+		manifest.Scenarios = append(manifest.Scenarios, receipt)
+	}
+
+	rawManifest, err := json.MarshalIndent(manifest, "", "  ")
+	if err != nil {
+		return fmt.Errorf("marshal manifest: %w", err)
+	}
+	manifestFile := filepath.Join(*outDir, "manifest.json")
+	if err := os.WriteFile(manifestFile, append(rawManifest, '\n'), 0o644); err != nil {
+		return fmt.Errorf("write manifest: %w", err)
+	}
+	fmt.Printf("[recorder] wrote manifest to %s\n", manifestFile)
+	return nil
+}
+
+type scenarioRunner struct {
+	ctx     context.Context
+	client  *autoClient
+	track   *cursorTrack
+	started time.Time
+	outDir  string
+	sc      planScenario
+	receipt *scenarioReceipt
+}
+
+func runScenario(ctx context.Context, demoBin, seedPath, outDir string, sc planScenario, fps int, captureInterval time.Duration) (scenarioReceipt, error) {
+	receipt := scenarioReceipt{
+		ID:     sc.ID,
+		Title:  sc.Title,
+		Page:   sc.Page,
+		Theme:  sc.Theme,
+		Width:  sc.Width,
+		Height: sc.Height,
+	}
+	tmpDir, err := os.MkdirTemp("", "unic-ui-preview-*")
+	if err != nil {
+		return receipt, err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	sockPath := filepath.Join(tmpDir, "automation.sock")
+	cmd, err := startDemoProcess(ctx, demoBin, seedPath, sockPath, sc)
+	if err != nil {
+		return receipt, err
+	}
+	defer stopDemoProcess(cmd)
+
+	client := &autoClient{endpoint: sockPath}
+	if err := client.waitWindow(ctx, 25*time.Second); err != nil {
+		return receipt, err
+	}
+	client.idle(ctx, 2000)
+
+	firstImg, _, err := client.captureImage(ctx)
+	if err != nil {
+		return receipt, fmt.Errorf("initial capture: %w", err)
+	}
+	scale := float64(firstImg.Bounds().Dx()) / float64(sc.Width)
+	if scale < 0.75 || scale > 4.0 {
+		scale = 1.0
+	}
+	receipt.PixelScale = scale
+
+	started := time.Now()
+	track := &cursorTrack{}
+	track.initAt(float64(sc.Width)*0.52, float64(sc.Height)*0.48)
+
+	capLoop := startCaptureLoop(ctx, client, started, captureInterval, rawFrame{At: 0, Img: cloneRGBA(firstImg)})
+	runner := &scenarioRunner{
+		ctx:     ctx,
+		client:  client,
+		track:   track,
+		started: started,
+		outDir:  outDir,
+		sc:      sc,
+		receipt: &receipt,
+	}
+	for idx, step := range sc.Steps {
+		sr, stepErr := runner.executeStep(idx, step)
+		if stepErr != nil {
+			capLoop.stop()
+			return receipt, stepErr
+		}
+		receipt.Steps = append(receipt.Steps, sr)
+	}
+
+	if finalImg, _, capErr := client.captureImage(ctx); capErr == nil {
+		capLoop.appendFrame(rawFrame{At: time.Since(started).Seconds(), Img: cloneRGBA(finalImg)})
+	}
+	snapshot := capLoop.stop()
+	_ = client.sendKey(ctx, "CmdOrCtrl+Q")
+
+	mp4Name := sc.ID + ".mp4"
+	gifName := sc.ID + ".gif"
+	dur, err := encodeRecording(ctx, snapshot, track, scale, fps, filepath.Join(outDir, mp4Name), filepath.Join(outDir, gifName))
+	if err != nil {
+		return receipt, err
+	}
+	ensureFallbackScreenshot(&receipt, outDir, sc.ID, snapshot)
+	receipt.DurationSec = dur
+	receipt.MP4 = mp4Name
+	receipt.GIF = gifName
+	return receipt, nil
+}
+
+func startDemoProcess(ctx context.Context, demoBin, seedPath, sockPath string, sc planScenario) (*exec.Cmd, error) {
+	args := []string{
+		"-page", sc.Page,
+		"-theme", sc.Theme,
+		"-width", strconv.Itoa(sc.Width),
+		"-height", strconv.Itoa(sc.Height),
+	}
+	if seedPath != "" {
+		args = append(args, "-seed", seedPath)
+	}
+	cmd := exec.CommandContext(ctx, demoBin, args...)
+	cmd.Env = append(os.Environ(), "MYGO_AUTOMATION="+sockPath)
+	cmd.Stdout = os.Stdout
+	cmd.Stderr = os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, fmt.Errorf("start demo: %w", err)
+	}
+	return cmd, nil
+}
+
+func stopDemoProcess(cmd *exec.Cmd) {
+	if cmd != nil && cmd.Process != nil {
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	}
+}
+
+type captureLoop struct {
+	mu      sync.Mutex
+	frames  []rawFrame
+	stopCh  chan struct{}
+	doneCh  chan struct{}
+	stopped bool
+}
+
+func startCaptureLoop(ctx context.Context, client *autoClient, started time.Time, interval time.Duration, initial rawFrame) *captureLoop {
+	cl := &captureLoop{
+		frames: []rawFrame{initial},
+		stopCh: make(chan struct{}),
+		doneCh: make(chan struct{}),
+	}
+	go func() {
+		defer close(cl.doneCh)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-cl.stopCh:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				img, _, err := client.captureImage(ctx)
+				if err == nil {
+					cl.appendFrame(rawFrame{At: time.Since(started).Seconds(), Img: cloneRGBA(img)})
+				}
+			}
+		}
+	}()
+	return cl
+}
+
+func (cl *captureLoop) appendFrame(f rawFrame) {
+	cl.mu.Lock()
+	cl.frames = append(cl.frames, f)
+	cl.mu.Unlock()
+}
+
+func (cl *captureLoop) stop() []rawFrame {
+	if !cl.stopped {
+		cl.stopped = true
+		close(cl.stopCh)
+		<-cl.doneCh
+	}
+	cl.mu.Lock()
+	defer cl.mu.Unlock()
+	return append([]rawFrame(nil), cl.frames...)
+}
+
+func (r *scenarioRunner) executeStep(idx int, step planStep) (stepReceipt, error) {
+	sr := stepReceipt{Action: step.Action, Caption: step.Caption}
+	switch step.Action {
+	case "observe":
+		ms := step.MS
+		if ms <= 0 {
+			ms = 700
+		}
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+		sr.Status = "ok"
+		return sr, nil
+	case "screenshot":
+		return r.stepScreenshot(idx, step, sr)
+	case "key":
+		return r.stepKey(step, sr), nil
+	case "hover", "click", "type":
+		return r.stepPointerAction(step, sr), nil
+	default:
+		sr.Status = "skipped"
+		return sr, nil
+	}
+}
+
+func (r *scenarioRunner) stepScreenshot(idx int, step planStep, sr stepReceipt) (stepReceipt, error) {
+	r.client.idle(r.ctx, 800)
+	img, rawPNG, err := r.client.captureImage(r.ctx)
+	if err != nil {
+		sr.Status = "warn"
+		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("screenshot %q failed: %v", step.Name, err))
+		return sr, nil
+	}
+	shotName := step.Name
+	if shotName == "" {
+		shotName = fmt.Sprintf("step-%02d", idx+1)
+	}
+	fileName := fmt.Sprintf("%s-%02d-%s.png", r.sc.ID, len(r.receipt.Screenshots)+1, shotName)
+	if err := os.WriteFile(filepath.Join(r.outDir, fileName), rawPNG, 0o644); err != nil {
+		return sr, err
+	}
+	b := img.Bounds()
+	r.receipt.Screenshots = append(r.receipt.Screenshots, screenshotReceipt{
+		File:    fileName,
+		Name:    shotName,
+		Caption: step.Caption,
+		Width:   b.Dx(),
+		Height:  b.Dy(),
+	})
+	sr.Target = fileName
+	sr.Status = "ok"
+	return sr, nil
+}
+
+func (r *scenarioRunner) stepKey(step planStep, sr stepReceipt) stepReceipt {
+	if err := r.client.sendKey(r.ctx, step.Key); err != nil {
+		sr.Status = "warn"
+		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("key %q failed: %v", step.Key, err))
+		return sr
+	}
+	r.client.idle(r.ctx, 800)
+	time.Sleep(320 * time.Millisecond)
+	sr.Target = step.Key
+	sr.Status = "ok"
+	return sr
+}
+
+func (r *scenarioRunner) stepPointerAction(step planStep, sr stepReceipt) stepReceipt {
+	nodes, err := r.client.tree(r.ctx)
+	if err != nil {
+		sr.Status = "warn"
+		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("tree lookup failed: %v", err))
+		return sr
+	}
+	node, ok := matchNode(nodes, step.Role, step.Label)
+	if !ok {
+		sr.Status = "skipped"
+		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("element not found: role=%q label=%q", step.Role, step.Label))
+		return sr
+	}
+	r.client.scrollIntoView(r.ctx, node.ID)
+	tx := node.Bounds.X + node.Bounds.Width/2
+	ty := node.Bounds.Y + node.Bounds.Height/2
+	const moveDur = 0.36
+	r.track.moveTo(tx, ty, time.Since(r.started).Seconds(), moveDur)
+	time.Sleep(time.Duration(moveDur * float64(time.Second)))
+
+	switch step.Action {
+	case "click":
+		r.track.clickAt(tx, ty, time.Since(r.started).Seconds())
+		if err := r.client.clickAt(r.ctx, tx, ty); err != nil {
+			sr.Status = "warn"
+			r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("click %q failed: %v", node.Label, err))
+			return sr
+		}
+		r.client.idle(r.ctx, 1000)
+		time.Sleep(360 * time.Millisecond)
+		sr.Target = node.Label
+		sr.Status = "ok"
+	case "type":
+		r.track.clickAt(tx, ty, time.Since(r.started).Seconds())
+		_ = r.client.clickAt(r.ctx, tx, ty)
+		if err := r.client.setValue(r.ctx, node.ID, step.Text); err != nil {
+			sr.Status = "warn"
+			r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("type %q failed: %v", node.Label, err))
+			return sr
+		}
+		r.client.idle(r.ctx, 1000)
+		time.Sleep(450 * time.Millisecond)
+		sr.Target = fmt.Sprintf("%s=%q", node.Label, step.Text)
+		sr.Status = "ok"
+	default:
+		time.Sleep(280 * time.Millisecond)
+		sr.Target = node.Label
+		sr.Status = "ok"
+	}
+	return sr
+}
+
+func ensureFallbackScreenshot(receipt *scenarioReceipt, outDir, scenarioID string, snapshot []rawFrame) {
+	if len(receipt.Screenshots) > 0 || len(snapshot) == 0 {
+		return
+	}
+	fallbackName := scenarioID + "-01-final.png"
+	f, err := os.Create(filepath.Join(outDir, fallbackName))
+	if err != nil {
+		return
+	}
+	_ = png.Encode(f, snapshot[len(snapshot)-1].Img)
+	_ = f.Close()
+	b := snapshot[len(snapshot)-1].Img.Bounds()
+	receipt.Screenshots = append(receipt.Screenshots, screenshotReceipt{
+		File: fallbackName, Name: "final", Caption: "最终界面状态", Width: b.Dx(), Height: b.Dy(),
+	})
+}

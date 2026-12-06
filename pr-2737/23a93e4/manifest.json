@@ -1,0 +1,89 @@
+{
+  "generatedAt": "2026-12-06T15:41:39Z",
+  "source": "fallback (empty-diff)",
+  "model": "deterministic",
+  "summary": "未检测到指定范围的 UI diff，已生成默认主窗口交互录屏基线。",
+  "changedFiles": [],
+  "impactedAreas": [
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "默认覆盖桌面端主窗口历史浏览与筛选交互"
+    }
+  ],
+  "reviewHints": [
+    "检查列表行高、文字截断与侧边栏对齐是否自然",
+    "观察鼠标移动与点击后的选中态反馈是否清晰、无多余闪烁",
+    "确认浅色/深色主题下的边框、次要文字和徽章对比度"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览、筛选与预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1100,
+      "height": 720,
+      "pixelScale": 2,
+      "durationSec": 5.128829298,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-initial.png",
+          "name": "initial",
+          "caption": "历史主界面（浅色）",
+          "width": 2200,
+          "height": 1440
+        },
+        {
+          "file": "history-light-02-filtered.png",
+          "name": "filtered",
+          "caption": "标签筛选与详情预览",
+          "width": 2200,
+          "height": 1440
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "主窗口 30 天历史数据初始视图",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "历史主界面（浅色）",
+          "target": "history-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中历史条目查看详情预览",
+          "target": "HTTP 超时与链路追踪中间件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "核对右侧详情排版与元信息",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "按标签筛选历史记录",
+          "target": "工作区",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查筛选后列表密度与对齐",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "标签筛选与详情预览",
+          "target": "history-light-02-filtered.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

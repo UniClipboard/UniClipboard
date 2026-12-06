@@ -54,7 +54,8 @@ jobs:
       - name: Seed 30 days of synthetic business data
         run: node tools/uipreview/seed.mjs --out .build/ui-preview/seed.json --days 30
 
-      - name: Analyze git diff and plan interactive scenarios
+      - name: Analyze git diff, inspect live UI trees, and record previews under Xvfb
+        id: record
         env:
           CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
           CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
@@ -63,23 +64,27 @@ jobs:
           UI_PREVIEW_LLM_MODEL: ${{ vars.UI_PREVIEW_LLM_MODEL || vars.CODEX_MODEL || '' }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || 'HEAD~1' }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-        run: |
-          node tools/uipreview/plan.mjs \
-            --base "$BASE_SHA" \
-            --head "$HEAD_SHA" \
-            --out .build/ui-preview/plan.json
-
-      - name: Record 2x screenshots, MP4 and inline GIF previews under Xvfb
-        env:
           GDK_SCALE: '2'
           GDK_DPI_SCALE: '1'
         run: |
-          xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session -- \
+          set -euo pipefail
+          xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session -- bash -euo pipefail -c '
+            node tools/uipreview/plan.mjs \
+              --base "$BASE_SHA" \
+              --head "$HEAD_SHA" \
+              --recorder-bin .build/ui-preview/bin/recorder \
+              --demo-bin .build/ui-preview/bin/unic-desktop-demo \
+              --seed .build/ui-preview/seed.json \
+              --out .build/ui-preview/plan.json
+
             .build/ui-preview/bin/recorder \
               -demo-bin .build/ui-preview/bin/unic-desktop-demo \
               -seed .build/ui-preview/seed.json \
               -plan .build/ui-preview/plan.json \
               -out .build/ui-preview/out
+          '
+          HAS_SCENARIOS="$(node -e 'const m = JSON.parse(require("fs").readFileSync(".build/ui-preview/out/manifest.json","utf8")); console.log((m.scenarios || []).length > 0 ? "true" : "false")')"
+          echo "has_scenarios=${HAS_SCENARIOS}" >> "$GITHUB_OUTPUT"
 
       - name: Upload preview artifacts
         uses: actions/upload-artifact@v4
@@ -93,8 +98,10 @@ jobs:
       - name: Publish media assets to ui-preview-assets branch
         id: publish_assets
         if: >-
-          github.event_name == 'workflow_dispatch' ||
-          github.event.pull_request.head.repo.full_name == github.repository
+          steps.record.outputs.has_scenarios == 'true' && (
+            github.event_name == 'workflow_dispatch' ||
+            github.event.pull_request.head.repo.full_name == github.repository
+          )
         env:
           PR_NUM: ${{ github.event.pull_request.number || inputs.pr_number || github.run_id }}
           SHORT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}

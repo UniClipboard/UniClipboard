@@ -16,13 +16,15 @@ import (
 )
 
 type previewPlan struct {
-	Source        string         `json:"source"`
-	Model         string         `json:"model"`
-	ChangedFiles  []string       `json:"changedFiles"`
-	Summary       string         `json:"summary"`
-	ImpactedAreas []impactedArea `json:"impactedAreas"`
-	ReviewHints   []string       `json:"reviewHints"`
-	Scenarios     []planScenario `json:"scenarios"`
+	Source            string         `json:"source"`
+	Model             string         `json:"model"`
+	Coverage          string         `json:"coverage,omitempty"`
+	UnsupportedReason string         `json:"unsupportedReason,omitempty"`
+	ChangedFiles      []string       `json:"changedFiles"`
+	Summary           string         `json:"summary"`
+	ImpactedAreas     []impactedArea `json:"impactedAreas"`
+	ReviewHints       []string       `json:"reviewHints"`
+	Scenarios         []planScenario `json:"scenarios"`
 }
 
 type impactedArea struct {
@@ -42,6 +44,7 @@ type planScenario struct {
 
 type planStep struct {
 	Action  string `json:"action"`
+	NodeID  string `json:"nodeId,omitempty"`
 	Role    string `json:"role,omitempty"`
 	Label   string `json:"label,omitempty"`
 	Text    string `json:"text,omitempty"`
@@ -52,14 +55,16 @@ type planStep struct {
 }
 
 type manifestOutput struct {
-	GeneratedAt   string            `json:"generatedAt"`
-	Source        string            `json:"source"`
-	Model         string            `json:"model"`
-	Summary       string            `json:"summary"`
-	ChangedFiles  []string          `json:"changedFiles"`
-	ImpactedAreas []impactedArea    `json:"impactedAreas"`
-	ReviewHints   []string          `json:"reviewHints"`
-	Scenarios     []scenarioReceipt `json:"scenarios"`
+	GeneratedAt       string            `json:"generatedAt"`
+	Source            string            `json:"source"`
+	Model             string            `json:"model"`
+	Coverage          string            `json:"coverage,omitempty"`
+	UnsupportedReason string            `json:"unsupportedReason,omitempty"`
+	Summary           string            `json:"summary"`
+	ChangedFiles      []string          `json:"changedFiles"`
+	ImpactedAreas     []impactedArea    `json:"impactedAreas"`
+	ReviewHints       []string          `json:"reviewHints"`
+	Scenarios         []scenarioReceipt `json:"scenarios"`
 }
 
 type scenarioReceipt struct {
@@ -104,13 +109,26 @@ func run() error {
 	demoBin := flag.String("demo-bin", "", "path to unic-desktop-demo built with -tags ui_preview")
 	seedPath := flag.String("seed", "", "path to seed.json")
 	planPath := flag.String("plan", "", "path to plan.json")
-	outDir := flag.String("out", ".build/ui-preview/out", "output directory for MP4, GIF, PNG and manifest.json")
+	outDir := flag.String("out", ".build/ui-preview/out", "output directory (or output JSON path with -dump-tree)")
 	fps := flag.Int("fps", 24, "output MP4 frames per second")
 	captureMs := flag.Int("capture-ms", 100, "window capture polling interval in ms")
+	dumpTree := flag.Bool("dump-tree", false, "dump live accessibility tree JSON for one page and exit")
+	page := flag.String("page", "history", "page to inspect in -dump-tree mode")
+	theme := flag.String("theme", "light", "theme to inspect in -dump-tree mode")
+	width := flag.Int("width", 1100, "window width in -dump-tree mode")
+	height := flag.Int("height", 720, "window height in -dump-tree mode")
 	flag.Parse()
 
-	if *demoBin == "" || *planPath == "" {
-		return errors.New("-demo-bin and -plan are required")
+	if *demoBin == "" {
+		return errors.New("-demo-bin is required")
+	}
+	if *dumpTree {
+		return runDumpTree(*demoBin, *seedPath, *outDir, planScenario{
+			ID: "dump-tree", Page: *page, Theme: *theme, Width: *width, Height: *height,
+		})
+	}
+	if *planPath == "" {
+		return errors.New("-plan is required unless -dump-tree is set")
 	}
 	rawPlan, err := os.ReadFile(*planPath)
 	if err != nil {
@@ -128,13 +146,15 @@ func run() error {
 	defer cancel()
 
 	manifest := manifestOutput{
-		GeneratedAt:   time.Now().UTC().Format(time.RFC3339),
-		Source:        plan.Source,
-		Model:         plan.Model,
-		Summary:       plan.Summary,
-		ChangedFiles:  plan.ChangedFiles,
-		ImpactedAreas: plan.ImpactedAreas,
-		ReviewHints:   plan.ReviewHints,
+		GeneratedAt:       time.Now().UTC().Format(time.RFC3339),
+		Source:            plan.Source,
+		Model:             plan.Model,
+		Coverage:          plan.Coverage,
+		UnsupportedReason: plan.UnsupportedReason,
+		Summary:           plan.Summary,
+		ChangedFiles:      plan.ChangedFiles,
+		ImpactedAreas:     plan.ImpactedAreas,
+		ReviewHints:       plan.ReviewHints,
 	}
 
 	for _, sc := range plan.Scenarios {
@@ -399,10 +419,10 @@ func (r *scenarioRunner) stepPointerAction(step planStep, sr stepReceipt) stepRe
 		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("tree lookup failed: %v", err))
 		return sr
 	}
-	node, ok := matchNode(nodes, step.Role, step.Label)
+	node, ok := matchNode(nodes, step.NodeID, step.Role, step.Label)
 	if !ok {
-		sr.Status = "skipped"
-		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("element not found: role=%q label=%q", step.Role, step.Label))
+		sr.Status = "failed"
+		r.receipt.Warnings = append(r.receipt.Warnings, fmt.Sprintf("element not found: id=%q role=%q label=%q", step.NodeID, step.Role, step.Label))
 		return sr
 	}
 	r.client.scrollIntoView(r.ctx, node.ID)
@@ -459,4 +479,58 @@ func ensureFallbackScreenshot(receipt *scenarioReceipt, outDir, scenarioID strin
 	receipt.Screenshots = append(receipt.Screenshots, screenshotReceipt{
 		File: fallbackName, Name: "final", Caption: "最终界面状态", Width: b.Dx(), Height: b.Dy(),
 	})
+}
+
+func runDumpTree(demoBin, seedPath, outPath string, sc planScenario) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	tmpDir, err := os.MkdirTemp("", "unic-ui-tree-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmpDir) }()
+
+	sockPath := filepath.Join(tmpDir, "automation.sock")
+	cmd, err := startDemoProcess(ctx, demoBin, seedPath, sockPath, sc)
+	if err != nil {
+		return err
+	}
+	defer stopDemoProcess(cmd)
+
+	client := &autoClient{endpoint: sockPath}
+	if err := client.waitWindow(ctx, 25*time.Second); err != nil {
+		return err
+	}
+	client.idle(ctx, 2000)
+
+	nodes, err := client.tree(ctx)
+	if err != nil {
+		return fmt.Errorf("dump tree: %w", err)
+	}
+	_ = client.sendKey(ctx, "CmdOrCtrl+Q")
+
+	visible := make([]autoNode, 0, len(nodes))
+	for _, n := range nodes {
+		if hasValidBounds(n) && n.Label != "" {
+			visible = append(visible, n)
+		}
+	}
+	payload, err := json.MarshalIndent(map[string]any{
+		"page":   sc.Page,
+		"theme":  sc.Theme,
+		"width":  sc.Width,
+		"height": sc.Height,
+		"nodes":  visible,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(outPath), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(outPath, append(payload, '\n'), 0o644); err != nil {
+		return err
+	}
+	fmt.Printf("[recorder] dumped %d visible labeled nodes (%s/%s) to %s\n", len(visible), sc.Page, sc.Theme, outPath)
+	return nil
 }

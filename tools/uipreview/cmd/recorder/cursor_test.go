@@ -39,22 +39,27 @@ func TestCursorTrackInterpolationAndOverlay(t *testing.T) {
 	}
 }
 
-func TestMatchNodeExactRegexAndFallback(t *testing.T) {
+func TestMatchNodeStrictByIDAndRole(t *testing.T) {
 	t.Parallel()
 	nodes := []autoNode{
 		{ID: "n1", Role: "button", Label: "工作", Bounds: autoBounds{X: 10, Y: 20, Width: 80, Height: 32}},
 		{ID: "n2", Role: "textbox", Label: "搜索剪贴板历史", Bounds: autoBounds{X: 120, Y: 20, Width: 240, Height: 32}},
+		{ID: "n3", Role: "listitem", Label: "近 30 天同步延迟 P95 查询", Bounds: autoBounds{X: 10, Y: 90, Width: 240, Height: 48}},
 	}
-	got, ok := matchNode(nodes, "button", "工作")
+	got, ok := matchNode(nodes, "n1", "", "")
 	if !ok || got.ID != "n1" {
-		t.Fatalf("exact match failed: got %+v ok=%v", got, ok)
+		t.Fatalf("nodeId match failed: got %+v ok=%v", got, ok)
 	}
-	got, ok = matchNode(nodes, "any", "~搜索|Search")
+	got, ok = matchNode(nodes, "", "button", "工作")
+	if !ok || got.ID != "n1" {
+		t.Fatalf("exact role+label match failed: got %+v ok=%v", got, ok)
+	}
+	got, ok = matchNode(nodes, "", "textbox", "~搜索|Search")
 	if !ok || got.ID != "n2" {
 		t.Fatalf("regex match failed: got %+v ok=%v", got, ok)
 	}
-	got, ok = matchNode(nodes, "any", "剪贴板")
-	if !ok || got.ID != "n2" {
-		t.Fatalf("substring fallback failed: got %+v ok=%v", got, ok)
+	// Cross-role match must NOT accidentally click a listitem when looking for a button/tab.
+	if _, ok := matchNode(nodes, "", "button", "~同步"); ok {
+		t.Fatalf("expected cross-role button match for ~同步 to fail, not misclick listitem")
 	}
 }

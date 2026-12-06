@@ -96,6 +96,7 @@ func Desktop(page, theme string) preview.Desktop {
 	d.Candidates = []preview.DeviceCandidate{{ID: "c1", Name: "书房 iMac", Introducer: "工作电脑", BackendID: "builtin.tailcat", Icon: desktopkit.IconDesktop}}
 	d.InviteCode, d.InviteMode = "482-913", "code"
 	classify(&d)
+	d.AuditTraces = AuditTraces()
 	d.Image = Image()
 	d.Reference = Reference
 	d.Quick = Quick(theme, "history")

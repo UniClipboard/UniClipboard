@@ -281,6 +281,8 @@ Each profile has at most one Update role and one native update window. The windo
 
 Desktop loads history in 50-entry cursor pages as the list or grid approaches its loaded end. It retains a 500-entry sliding window, bounded cursor checkpoints and one selected detail outside that window. Scrolling toward an evicted newer page reloads it automatically. Stable item keys retain surviving scroll anchors.
 
+When a replacement query publishes results, the main history list or grid scrolls to the first group header. If the results contain an item that Desktop has requested to reveal, Desktop scrolls that item into view instead.
+
 ### History previews
 
 Desktop keeps link-tagged items as text. The list, grid and selected detail use a valid stored `link_preview.v1` annotation for the link preview. Without an annotation, they show the original text. When enrichment updates an item's revision, Desktop refreshes its cached annotation and assets through the local service while retaining the cached clipboard content. See [history enrichment](pipeline.md#asynchronous-history-enrichment).
@@ -416,14 +418,18 @@ Desktop updater preferences remain excluded. Exports refuse existing destination
 See the [backup receipt](../exec/desktop-settings-backup.md) for the format,
 allowlist and unexecuted native-file-panel boundaries.
 
-Quick Panel settings passively display the current application's Accessibility
-permission status and provide explicit refresh and System Settings actions.
-macOS uses the existing mygo permissionflow library. Other platforms expose an
-unsupported state for this specific permission switch. Reading never requests
-permission; opening settings never counts as a grant or paste readiness. Reads
-and actions use independent bounded workers with generation/cancellation checks.
-The actual paste owner retains its existing permission checks. See the
-[permission settings receipt](../exec/desktop-settings-shortcuts.md).
+On macOS, first-install setup offers an optional Accessibility step before
+entering Desktop when permission is missing. The step can open a floating guide
+beside System Settings, where the user grants permission. Users can skip the step.
+
+Quick Panel settings display the current application's Accessibility permission
+status and provide Refresh and Open System Settings actions. If permission is
+missing, Open System Settings also opens the guide. When the guide reports a
+grant or closes, Desktop rereads the status. macOS uses mygo permissionflow.
+Other platforms report this permission as unsupported. Reading status never
+requests permission. The paste owner checks permission before use. Reads and
+actions use independent bounded workers with generation and cancellation checks.
+See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 
 | Key | Default | Effect |
 |---|---|---|

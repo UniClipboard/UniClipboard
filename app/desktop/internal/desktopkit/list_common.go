@@ -2,6 +2,7 @@ package desktopkit
 
 import (
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ type ListState struct {
 
 	ids   []string       // 当前帧 行号 -> 条目 id（分组头/占位行为 ""）
 	rowOf map[string]int // id -> 行号
+	// Resolve explicit selections again when the next frame builds its row index.
+	pendingSelection []string
 
 	// 本帧事件。
 	changed    bool
@@ -95,17 +98,35 @@ func (s *ListState) Hovered(grid bool) string {
 // Has 报告 id 是否被选中。
 func (s *ListState) Has(id string) bool { return s.sel.Has(id) }
 
-// Select 以 ids 替换选中集合（最后一个成为键盘起点）。不计入 Changed。
+// Select 以 ids 替换选中集合（最后一个已加载的条目成为键盘起点）。不计入 Changed。
 func (s *ListState) Select(ids ...string) {
 	s.sel.Clear()
-	s.cur = -1
 	for _, id := range ids {
 		s.sel.Add(id)
-		if r, ok := s.rowOf[id]; ok {
-			s.cur = r
+	}
+	s.cur = s.selectionRow(ids)
+	clear(s.pendingSelection)
+	s.pendingSelection = append(s.pendingSelection[:0], ids...)
+	s.prevSel = s.selKey()
+}
+
+func (s *ListState) selectionRow(ids []string) int {
+	for _, id := range slices.Backward(ids) {
+		if row, ok := s.rowOf[id]; ok {
+			return row
 		}
 	}
-	s.prevSel = s.selKey()
+	return -1
+}
+
+func (s *ListState) applyPendingSelection() bool {
+	if len(s.pendingSelection) == 0 {
+		return false
+	}
+	s.cur = s.selectionRow(s.pendingSelection)
+	clear(s.pendingSelection)
+	s.pendingSelection = s.pendingSelection[:0]
+	return true
 }
 
 // Changed 报告本帧选中集合是否变化（点击、键盘）。
@@ -220,6 +241,9 @@ func (s *ListState) bind(ids []string, header func(int) bool) {
 		return "\x00row" + strconv.Itoa(i)
 	}
 	s.list.Header = header
+	if s.applyPendingSelection() {
+		s.list.Choose(s.cur)
+	}
 }
 
 // settle 在列表构建后收集事件：选中变化、删除键、末尾。

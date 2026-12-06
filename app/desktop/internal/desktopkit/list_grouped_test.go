@@ -39,6 +39,21 @@ func scenarioCompositionGroupedListGroupsKeysAndWindow(t *testing.T) {
 		if tt.HasText("Entry 150") {
 			t.Fatal("virtual list built an off-screen row")
 		}
+		if err := tt.Click("Entry 0"); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := tt.ClickWith(ui.Cmd, "Entry 2"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := st.Selection(); len(got) != 1 || got[0] != "i0" {
+			t.Fatalf("selection after toggle: %v, want [i0]", got)
+		}
+		tt.Key(0, ui.KeyDown)
+		if got := st.Selection(); len(got) != 1 || got[0] != "i3" {
+			t.Fatalf("Down after toggling off Entry 2: %v, want [i3]", got)
+		}
 		if err := tt.Click("Entry 1"); err != nil {
 			t.Fatal(err)
 		}
@@ -57,6 +72,14 @@ func scenarioCompositionGroupedListGroupsKeysAndWindow(t *testing.T) {
 		}
 		if footer == 0 {
 			t.Fatal("footer not drawn")
+		}
+
+		st.Select("i4")
+		items = items[2:]
+		tt.Frame()
+		tt.Key(0, ui.KeyDown)
+		if got := st.Selection(); len(got) != 1 || got[0] != "i5" {
+			t.Fatalf("Down after moving the programmatically selected row: %v, want [i5]", got)
 		}
 	})
 }

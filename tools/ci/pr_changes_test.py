@@ -410,7 +410,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "build-cli.yml", "check-expo.yml", "check-nix-vendor.yml", "repo-docs-check.yml", "ui-preview.yml"},
         )
 
     def test_pure_desktop_ui_runs_pr_checks_and_codeql(self):
@@ -420,7 +420,7 @@ class WorkflowTriggerMatrixTests(unittest.TestCase):
         ]
         self.assertEqual(
             pr_trigger_workflows(files),
-            {"codeql.yml", "pr-checks.yml", "check-nix-vendor.yml", "repo-docs-check.yml"},
+            {"codeql.yml", "pr-checks.yml", "check-nix-vendor.yml", "repo-docs-check.yml", "ui-preview.yml"},
         )
 
     def test_pure_repo_docs_runs_repo_docs_check_and_codeql(self):

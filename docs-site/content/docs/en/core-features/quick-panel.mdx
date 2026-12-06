@@ -32,7 +32,7 @@ Shortcuts are registered by the tray process. In normal mode, shortcuts remain a
 
 The panel uses the same service-side search as the main window; see [Search Syntax](../reference/search-syntax).
 
-Before pasting, the panel verifies that the target app is still in the foreground and the clipboard has not been replaced. If any step fails (target exited, focus stolen, missing permissions, window switched, etc.), it does not retry pasting automatically; the content may already be on the clipboard for manual pasting. When opened from unic's own window, there is no paste target, so only copying is available.
+Before pasting, the panel checks that the clipboard has not been replaced and, where supported, that the target app is still in the foreground. On Wayland, the panel waits until it loses focus and relies on the compositor to restore focus; it cannot verify the target window directly. If a check fails (for example, focus is lost or permission is missing), the panel does not retry automatically. If the content is already on the clipboard, you can paste it manually. When opened from unic's own window, the panel has no paste target, so only copying is available.
 
 ## Custom Shortcuts
 
@@ -71,7 +71,7 @@ Auto-paste requires granting unic **Accessibility** permission. **Settings > Qui
 No extra permissions required.
 </Tab>
 <Tab value="Linux">
-X11 supports auto-paste. Under Wayland, shortcuts are registered through the system portal, but capturing the target window or simulating keystrokes is not possible—**copy only**, auto-paste is unavailable.
+X11 supports auto-paste. On Wayland, the Quick Panel can also paste automatically if your compositor supports virtual keyboard input, or if your desktop provides keyboard access through the Remote Desktop portal and you grant permission. If neither option is available or you decline permission, choose **Copy** in the panel and paste manually.
 </Tab>
 </Tabs>
 

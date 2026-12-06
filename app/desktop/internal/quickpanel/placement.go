@@ -57,7 +57,8 @@ const (
 )
 
 // PlacementAnchor is ephemeral screen geometry captured before the Quick Panel
-// takes foreground focus. Never log or persist it.
+// takes foreground focus. Logical geometry is already in mygo's screen
+// coordinates. Never log or persist it.
 type PlacementAnchor struct {
 	HasCursor bool
 	Cursor    Point
@@ -91,7 +92,7 @@ func ResolvePlacement(mode string, panelW, panelH int, anchor PlacementAnchor, d
 	switch NormalizePosition(mode) {
 	case PositionCaret:
 		if (anchor.Kind == AnchorCaret || anchor.Kind == AnchorInputControl) && anchor.Rect.Height > 0 {
-			if r, disp, matched := PhysicalRectToDIP(anchor.Rect, anchor.Monitors, displays); matched {
+			if r, disp, matched := placementRectToDIP(anchor, displays); matched {
 				x, y = placeAtCaret(r, panelW, panelH, effectiveWorkArea(disp))
 				return x, y, true
 			}
@@ -126,6 +127,16 @@ func resolveCursorPlacement(panelW, panelH int, anchor PlacementAnchor, displays
 	return resolveCenterPlacement(panelW, panelH, anchor, displays)
 }
 
+func placementRectToDIP(anchor PlacementAnchor, displays []Display) (Rect, Display, bool) {
+	if !anchor.Logical {
+		return PhysicalRectToDIP(anchor.Rect, anchor.Monitors, displays)
+	}
+	// Reject an off-screen anchor instead of snapping it to a nearby display.
+	r := anchor.Rect
+	display, ok := displayContainingPoint(Point{X: r.X, Y: r.Y}, displays)
+	return r, display, ok
+}
+
 func cursorPointToDIP(anchor PlacementAnchor, displays []Display) (Point, Display, bool) {
 	if anchor.Logical {
 		if disp, ok := logicalPointDisplay(anchor.Cursor, displays); ok {
@@ -140,11 +151,8 @@ func logicalPointDisplay(pt Point, displays []Display) (Display, bool) {
 	if len(displays) == 0 {
 		return Display{}, false
 	}
-	for _, d := range displays {
-		if pt.X >= d.Bounds.X && pt.X < d.Bounds.X+d.Bounds.Width &&
-			pt.Y >= d.Bounds.Y && pt.Y < d.Bounds.Y+d.Bounds.Height {
-			return d, true
-		}
+	if d, ok := displayContainingPoint(pt, displays); ok {
+		return d, true
 	}
 	best := displays[0]
 	bestDist := rectPointDistSq(best.Bounds, pt)
@@ -155,6 +163,16 @@ func logicalPointDisplay(pt Point, displays []Display) (Display, bool) {
 		}
 	}
 	return best, true
+}
+
+func displayContainingPoint(pt Point, displays []Display) (Display, bool) {
+	for _, d := range displays {
+		if pt.X >= d.Bounds.X && pt.X < d.Bounds.X+d.Bounds.Width &&
+			pt.Y >= d.Bounds.Y && pt.Y < d.Bounds.Y+d.Bounds.Height {
+			return d, true
+		}
+	}
+	return Display{}, false
 }
 
 func rectPointDistSq(r Rect, pt Point) int64 {

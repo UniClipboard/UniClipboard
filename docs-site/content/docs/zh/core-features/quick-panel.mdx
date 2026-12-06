@@ -53,7 +53,13 @@ quick_panel_double_tap = ""           # off、alt、control 或 meta
 
 `quick_panel_double_tap` 可开启“连按两次修饰键”打开面板，默认关闭；macOS 需要辅助功能权限，Wayland 不支持。完整配置说明见[配置文件](../reference/configuration)。
 
-![桌面端「设置 → 快捷面板」中的快捷键绑定与辅助功能权限状态](/images/docs/core-features/quick-panel-settings.png)
+![Windows 快捷面板设置中的快捷键绑定和弹出位置](/images/docs/core-features/quick-panel-settings.png)
+
+## 弹出位置
+
+在 macOS 和 Windows 上，打开「设置 → 快捷面板 → 显示位置 → 弹出位置」。可选择「屏幕中央」（默认）、「跟随鼠标」或「跟随输入框」。
+
+选择「跟随输入框」后，面板会在插入光标下方打开。下方空间不足时，面板会在上方打开。无法定位插入光标时，面板会尝试使用紧凑输入框，然后回退到鼠标位置。在 macOS 上，定位插入光标或输入框需要辅助功能权限。
 
 ## 平台差异与权限
 

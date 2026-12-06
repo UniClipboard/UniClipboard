@@ -82,20 +82,29 @@ samples only the selected modifier and the presence of other keys while this
 feature is active. macOS requires Accessibility permission. Windows and native
 X11 support the feature. Wayland cannot observe the global modifier gesture.
 
-`desktop.quick_panel_position` selects where the Quick Panel opens on Windows
-(`"center"`, `"cursor"`, or `"caret"`; defaults to `"center"` when omitted).
-`"center"` centers the panel within the work area of the monitor containing the
-captured active window (falling back to the cursor's monitor, then the primary
-monitor). `"cursor"` opens near the mouse pointer with a small anti-hover
-offset, flipping and clamping inside that monitor's work area. `"caret"` probes
-the active text insertion caret while the external target still owns foreground
-focus (`GetGUIThreadInfo`, MSAA `OBJID_CARET`, and bounded-timeout UI
-Automation `TextPattern2::GetCaretRange` / `TextPattern::GetSelection`),
-anchoring below the caret (or flipping above when bottom space is insufficient);
-when exact caret bounds are unavailable, it anchors below a focused compact
-single-line `Edit`/`ComboBox` control, and otherwise falls back to `"cursor"`.
-UI Automation and MSAA probes read only geometry rectangles and never query
-text content, control names, or window titles.
+`desktop.quick_panel_position` selects where the Quick Panel opens on macOS and
+Windows. It accepts `"center"`, `"cursor"`, or `"caret"` and defaults to
+`"center"`. On macOS, `"center"` uses native window centering. On Windows, it
+centers in the work area of the captured window's display, then tries the
+pointer's display and the primary display. `"cursor"` opens near the pointer
+with an offset and stays inside the display's work area.
+
+`"caret"` takes a fresh sample before creating the panel window, while the external
+target still has focus. It places the panel below the text caret, or above it
+when space is limited. If the caret is unavailable, it tries a focused compact
+input control before falling back to the pointer.
+
+- macOS uses a bounded Accessibility query of the captured target. It tries
+  browser text-marker bounds and native text-range bounds. It can approximate
+  a missing insertion rectangle from adjacent character bounds. The query uses
+  Accessibility permission and skips protected input. Placement uses macOS
+  logical screen points and the selected display's work area.
+- Windows uses `GetGUIThreadInfo`, MSAA `OBJID_CARET`, and bounded UI Automation
+  `TextPattern2::GetCaretRange` or `TextPattern::GetSelection`. Its compact
+  input fallback accepts single-line `Edit` and `ComboBox` controls.
+
+Placement probes can read focus identity, control type, range metadata, and
+geometry. They do not query input text, control names, or window titles.
 
 The quick-panel process registers no global shortcuts and acquires no background observer adapter session. It opts in on demand and uses the native adapter in `unicd` for tracked writes and clipboard checks. On Linux sessions where the daemon cannot enable the adapter, explicit copy can still use the local Desktop board under `unicd`'s bounded application protocol. The panel checks its local write mark if it used that path.
 

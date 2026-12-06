@@ -8,9 +8,9 @@ import { unicEngineNative } from '@/engine/nativeModule';
 /** Shown in the ADB guide so users can verify the phone is listed as `device`. */
 export const ADB_DEVICES_COMMAND = 'adb devices';
 
-/** Starts the Shizuku service from a computer (documented by Shizuku). */
+/** Starts the Shizuku service on the attached USB device (skips emulators via `-d`). */
 export const SHIZUKU_START_COMMAND =
-  'adb shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh';
+  'adb -d shell sh /storage/emulated/0/Android/data/moe.shizuku.privileged.api/start.sh';
 
 export type BackgroundClipboardSetupIssue =
   | 'service-unavailable'
@@ -51,7 +51,7 @@ export function getBackgroundClipboardSetupState(
 export function getAdbGrantCommand(status: BackgroundSyncStatus): string {
   return (
     status.authorization.setup_command ??
-    `adb shell pm grant ${status.application_id} android.permission.READ_LOGS`
+    `adb -d shell pm grant ${status.application_id} android.permission.READ_LOGS`
   );
 }
 

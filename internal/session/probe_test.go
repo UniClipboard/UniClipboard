@@ -600,3 +600,45 @@ func TestStaleCancelledDialDoesNotClobberNewDialer(t *testing.T) {
 		t.Fatalf("stale dialer clobbered active dialer's inFlight flag: %+v", ds)
 	}
 }
+
+func TestProbeAndHealActivatesPathProbeOnNetworkChange(t *testing.T) {
+	trA := &probeTransport{path: rpc.LinkPathUnknown, probePath: rpc.LinkPathDirect}
+	trB := &probeTransport{path: rpc.LinkPathDERP, probePath: rpc.LinkPathDERP}
+	bA, _ := newRunningBackend(t, trA, 2*time.Second)
+	bB, _ := newRunningBackend(t, trB, 2*time.Second)
+
+	cA, cB := net.Pipe()
+	t.Cleanup(func() { _ = cA.Close(); _ = cB.Close() })
+	attachTestSession(t, bA, "peer-1", cA, true)
+	attachTestSession(t, bB, "peer-1", cB, false)
+
+	linkChanged := make(chan string, 4)
+	bA.SetLinkStatusChanged(func(peerID string) {
+		select {
+		case linkChanged <- peerID:
+		default:
+		}
+	})
+
+	st := rpc.SyncState{
+		BackendID: "builtin.tailcat", BindingID: "b1", Revision: 2, Runtime: "active",
+		DeviceName: "self", SyncEnabled: true, NetworkGeneration: 2,
+		Peers:    []rpc.StatePeer{{ID: "peer-1", Name: "Peer 1", Address: "addr-1", TrustRevision: 1}},
+		Rejected: []rpc.StateRejected{},
+	}
+	if err := bA.ApplyState(context.Background(), st); err != nil {
+		t.Fatalf("ApplyState: %v", err)
+	}
+
+	deadline := time.After(2 * time.Second)
+	for {
+		if snap := bA.LinkSnapshots()["peer-1"]; snap.Path == rpc.LinkPathDirect {
+			return
+		}
+		select {
+		case <-linkChanged:
+		case <-deadline:
+			t.Fatalf("Path = %q, want %q after NetworkGeneration bump", bA.LinkSnapshots()["peer-1"].Path, rpc.LinkPathDirect)
+		}
+	}
+}

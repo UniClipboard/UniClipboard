@@ -10,4 +10,6 @@
   <string name="unic_background_sync_restart_title">Sincronização em segundo plano parada</string>
   <string name="unic_background_sync_restart_content">Toque para retomar a sincronização</string>
   <string name="unic_background_sync_timeout_content">O Android parou o serviço em segundo plano. Toque para retomar.</string>
+  <string name="unic_shizuku_unavailable_title">Shizuku desconectado</string>
+  <string name="unic_shizuku_unavailable_content">Abra o Unic para reconectar o Shizuku na sincronização em segundo plano.</string>
 </resources>

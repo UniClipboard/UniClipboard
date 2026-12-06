@@ -45,7 +45,9 @@ internal class ShizukuClipboardController(
   companion object {
     private const val TAG = "UnicShizukuClip"
     private const val REQUEST_CODE_PERMISSION = 10086
-    private const val POLL_INTERVAL_MS = 500L
+    private const val ACTIVE_POLL_INTERVAL_MS = 1000L
+    private const val IDLE_POLL_INTERVAL_MS = 2000L
+    private const val IDLE_BACKOFF_AFTER_MS = 30_000L
     private const val BIND_STALE_TIMEOUT_MS = 10_000L
     private const val CONNECT_WAIT_SECONDS = 3L
     private const val INITIAL_RECONNECT_BACKOFF_MS = 1000L
@@ -77,10 +79,12 @@ internal class ShizukuClipboardController(
   @Volatile private var cachedHasPermission = false
   @Volatile private var cachedBgRestricted = false
   @Volatile private var listenersRegistered = false
+  @Volatile private var notifiedUnavailable = false
 
   private var lastStamp = ""
   private var lastSnapshotJson = ""
   private var lastWrittenVersion: String? = null
+  private var lastClipChangeElapsedMs = SystemClock.elapsedRealtime()
 
   private val userServiceArgs: Shizuku.UserServiceArgs by lazy {
     Shizuku.UserServiceArgs(
@@ -89,11 +93,31 @@ internal class ShizukuClipboardController(
       .daemon(false)
       .processNameSuffix("clipboard")
       .debuggable(BuildConfig.DEBUG)
-      .version(4)
+      .version(7)
   }
 
-  private val serviceConnection = object : ServiceConnection {
+  private val bindWatchdogRunnable: Runnable = Runnable {
+    val timedOutMs = synchronized(stateLock) {
+      if (!binding || clipboardService != null) return@Runnable
+      val elapsed = SystemClock.elapsedRealtime() - bindingStartedAtMs
+      binding = false
+      bindingStartedAtMs = 0L
+      connectionLatch.countDown()
+      elapsed
+    }
+    Log.w(TAG, "Shizuku bindUserService watchdog timed out after ${timedOutMs}ms; unbinding")
+    try {
+      Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
+    } catch (_: Exception) {
+    }
+    if (monitoringDesired && hasPermission()) {
+      scheduleReconnect()
+    }
+  }
+
+  private val serviceConnection: ServiceConnection = object : ServiceConnection {
     override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+      workerHandler.removeCallbacks(bindWatchdogRunnable)
       val iface = binder?.let(IClipboardUserService.Stub::asInterface)
       synchronized(stateLock) {
         binding = false
@@ -103,10 +127,15 @@ internal class ShizukuClipboardController(
         reconnectBackoffMs = INITIAL_RECONNECT_BACKOFF_MS
         connectionLatch.countDown()
       }
+      Log.i(
+        TAG,
+        "ClipboardUserService connected (component=${name?.flattenToShortString()}, hasInterface=${iface != null}, monitoringDesired=$monitoringDesired)",
+      )
       workerHandler.post {
         try {
           iface?.init(callerToken)
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+          Log.w(TAG, "ClipboardUserService init failed: ${error.javaClass.simpleName}")
         }
         if (monitoringDesired) {
           seedBaselineFromService(iface)
@@ -117,14 +146,19 @@ internal class ShizukuClipboardController(
     }
 
     override fun onServiceDisconnected(name: ComponentName?) {
+      workerHandler.removeCallbacks(bindWatchdogRunnable)
       synchronized(stateLock) {
         binding = false
         bindingStartedAtMs = 0L
         clipboardService = null
         serviceConnected = false
       }
+      Log.w(
+        TAG,
+        "ClipboardUserService disconnected (component=${name?.flattenToShortString()}, monitoringDesired=$monitoringDesired)",
+      )
       onStateChanged("disconnected")
-      if (monitoringDesired) {
+      if (monitoringDesired && hasPermission()) {
         scheduleReconnect()
       }
     }
@@ -134,6 +168,7 @@ internal class ShizukuClipboardController(
     if (requestCode == REQUEST_CODE_PERMISSION) {
       val granted = result == PackageManager.PERMISSION_GRANTED
       cachedHasPermission = granted
+      Log.i(TAG, "Shizuku permission result: granted=$granted (monitoringDesired=$monitoringDesired)")
       if (granted) {
         workerHandler.post { bindUserServiceInternal() }
       }
@@ -145,26 +180,43 @@ internal class ShizukuClipboardController(
     synchronized(stateLock) {
       reconnectBackoffMs = INITIAL_RECONNECT_BACKOFF_MS
     }
-    if (hasPermission()) {
+    notifiedUnavailable = false
+    val uid = runCatching { Shizuku.getUid() }.getOrDefault(-1)
+    val version = runCatching { Shizuku.getVersion() }.getOrDefault(-1)
+    val granted = hasPermission()
+    Log.i(
+      TAG,
+      "Shizuku binder received (uid=$uid, version=$version, hasPermission=$granted, monitoringDesired=$monitoringDesired)",
+    )
+    if (granted) {
       workerHandler.post { bindUserServiceInternal() }
     }
     onStateChanged("available")
   }
 
   private val binderDeadListener = Shizuku.OnBinderDeadListener {
-    synchronized(stateLock) {
+    workerHandler.removeCallbacks(bindWatchdogRunnable)
+    workerHandler.removeCallbacks(pollRunnable)
+    workerHandler.removeCallbacks(reconnectRunnable)
+    val wasConnected = synchronized(stateLock) {
+      val prev = serviceConnected || clipboardService != null
       clipboardService = null
       serviceConnected = false
       binding = false
       bindingStartedAtMs = 0L
+      connectionLatch.countDown()
+      prev
     }
     cachedHasPermission = false
+    notifiedUnavailable = true
+    Log.w(TAG, "Shizuku binder died (wasConnected=$wasConnected, monitoringDesired=$monitoringDesired)")
     onStateChanged("unavailable")
   }
 
   private val reconnectRunnable = Runnable {
     if (!monitoringDesired) return@Runnable
     if (clipboardService == null && hasPermission()) {
+      Log.i(TAG, "Attempting scheduled Shizuku user service reconnect")
       bindUserServiceInternal()
     }
   }
@@ -178,10 +230,10 @@ internal class ShizukuClipboardController(
       }
       val service = clipboardService
       if (service == null) {
+        // Avoid spin-polling while disconnected or unauthorized; reconnect/binder listeners will resume.
         if (hasPermission()) {
           bindUserServiceInternal()
         }
-        scheduleNextPoll()
         return
       }
 
@@ -193,11 +245,12 @@ internal class ShizukuClipboardController(
           if (stamp.isNotEmpty()) lastStamp = stamp
           if (json.isNotEmpty() && json != lastSnapshotJson) {
             lastSnapshotJson = json
+            lastClipChangeElapsedMs = SystemClock.elapsedRealtime()
             dispatchSnapshot(service, json)
           }
         }
       } catch (_: DeadObjectException) {
-        Log.w(TAG, "Shizuku user service binder died; rebinding")
+        Log.w(TAG, "Shizuku user service binder died during poll; rebinding")
         synchronized(stateLock) {
           clipboardService = null
           serviceConnected = false
@@ -205,7 +258,10 @@ internal class ShizukuClipboardController(
           bindingStartedAtMs = 0L
         }
         onStateChanged("disconnected")
-        scheduleReconnect()
+        if (hasPermission()) {
+          scheduleReconnect()
+        }
+        return
       } catch (error: Exception) {
         Log.w(TAG, "Shizuku poll error: ${error.javaClass.simpleName}")
       }
@@ -222,6 +278,7 @@ internal class ShizukuClipboardController(
       Shizuku.addRequestPermissionResultListener(permissionListener)
       Shizuku.addBinderReceivedListenerSticky(binderReceivedListener)
       Shizuku.addBinderDeadListener(binderDeadListener)
+      Log.i(TAG, "Registered Shizuku listeners (binderAvailable=${isAvailable()})")
     } catch (error: Exception) {
       Log.w(TAG, "Failed to register Shizuku listeners: ${error.javaClass.simpleName}")
     }
@@ -266,10 +323,15 @@ internal class ShizukuClipboardController(
 
   fun requestPermission(): Boolean {
     return try {
-      if (!isAvailable() || Shizuku.isPreV11()) return false
+      if (!isAvailable() || Shizuku.isPreV11()) {
+        Log.w(TAG, "Cannot request Shizuku permission (binderAvailable=${isAvailable()})")
+        return false
+      }
+      Log.i(TAG, "Requesting Shizuku permission")
       Shizuku.requestPermission(REQUEST_CODE_PERMISSION)
       true
-    } catch (_: Exception) {
+    } catch (error: Exception) {
+      Log.w(TAG, "requestPermission failed: ${error.javaClass.simpleName}")
       false
     }
   }
@@ -304,15 +366,35 @@ internal class ShizukuClipboardController(
   fun setScreenInteractive(interactive: Boolean) {
     val becameInteractive = !screenInteractive && interactive
     screenInteractive = interactive
+    if (becameInteractive) {
+      lastClipChangeElapsedMs = SystemClock.elapsedRealtime()
+    }
     workerHandler.post { reconcilePollLoop(immediate = becameInteractive) }
   }
 
   fun startMonitoring() {
     registerListeners()
+    val wasMonitoring = monitoringDesired
     monitoringDesired = true
     workerHandler.post {
-      isBackgroundClipboardRestricted()
-      hasPermission()
+      val restricted = isBackgroundClipboardRestricted()
+      val available = isAvailable()
+      val granted = hasPermission()
+      if (!wasMonitoring || !available || !granted) {
+        Log.i(
+          TAG,
+          "startMonitoring (binderAvailable=$available, hasPermission=$granted, bgRestricted=$restricted, screenInteractive=$screenInteractive, inForeground=$appInForeground, connected=$serviceConnected)",
+        )
+      }
+      if (!available) {
+        if (!notifiedUnavailable) {
+          notifiedUnavailable = true
+          Log.w(TAG, "Shizuku binder unavailable when starting monitoring; waiting for binder delivery")
+          onStateChanged("unavailable")
+        }
+        return@post
+      }
+      notifiedUnavailable = false
       val service = ensureConnectedInternal()
       if (service != null) {
         seedBaselineFromService(service)
@@ -322,10 +404,16 @@ internal class ShizukuClipboardController(
   }
 
   fun stopMonitoring() {
+    val wasMonitoring = monitoringDesired
     monitoringDesired = false
+    notifiedUnavailable = false
+    if (wasMonitoring) {
+      Log.i(TAG, "Stopping Shizuku monitoring")
+    }
     workerHandler.post {
       workerHandler.removeCallbacks(pollRunnable)
       workerHandler.removeCallbacks(reconnectRunnable)
+      workerHandler.removeCallbacks(bindWatchdogRunnable)
       lastStamp = ""
       lastSnapshotJson = ""
     }
@@ -411,15 +499,26 @@ internal class ShizukuClipboardController(
       cachedHasPermission &&
       serviceConnected
 
+  private fun currentPollIntervalMs(): Long {
+    val idleMs = SystemClock.elapsedRealtime() - lastClipChangeElapsedMs
+    return if (idleMs >= IDLE_BACKOFF_AFTER_MS) IDLE_POLL_INTERVAL_MS else ACTIVE_POLL_INTERVAL_MS
+  }
+
   private fun reconcilePollLoop(immediate: Boolean) {
     workerHandler.removeCallbacks(pollRunnable)
     if (!shouldRunPollTick()) return
-    workerHandler.postDelayed(pollRunnable, if (immediate) 150L else POLL_INTERVAL_MS)
+    if (clipboardService == null) {
+      if (hasPermission()) {
+        bindUserServiceInternal()
+      }
+      return
+    }
+    workerHandler.postDelayed(pollRunnable, if (immediate) 150L else currentPollIntervalMs())
   }
 
   private fun scheduleNextPoll() {
-    if (shouldRunPollTick()) {
-      workerHandler.postDelayed(pollRunnable, POLL_INTERVAL_MS)
+    if (shouldRunPollTick() && clipboardService != null) {
+      workerHandler.postDelayed(pollRunnable, currentPollIntervalMs())
     }
   }
 
@@ -429,6 +528,7 @@ internal class ShizukuClipboardController(
       reconnectBackoffMs = (reconnectBackoffMs * 2).coerceAtMost(MAX_RECONNECT_BACKOFF_MS)
       current
     }
+    Log.i(TAG, "Scheduling Shizuku user service reconnect in ${delay}ms")
     workerHandler.removeCallbacks(reconnectRunnable)
     workerHandler.postDelayed(reconnectRunnable, delay)
   }
@@ -454,16 +554,20 @@ internal class ShizukuClipboardController(
       true
     }
     if (!shouldBind) return
+    Log.i(TAG, "Binding ClipboardUserService (version=7)")
+    workerHandler.removeCallbacks(bindWatchdogRunnable)
+    workerHandler.postDelayed(bindWatchdogRunnable, BIND_STALE_TIMEOUT_MS)
     try {
       Shizuku.bindUserService(userServiceArgs, serviceConnection)
     } catch (error: Exception) {
+      workerHandler.removeCallbacks(bindWatchdogRunnable)
       Log.w(TAG, "Shizuku bindUserService failed: ${error.javaClass.simpleName}")
       synchronized(stateLock) {
         binding = false
         bindingStartedAtMs = 0L
         connectionLatch.countDown()
       }
-      if (monitoringDesired) scheduleReconnect()
+      if (monitoringDesired && hasPermission()) scheduleReconnect()
     }
   }
 
@@ -480,6 +584,7 @@ internal class ShizukuClipboardController(
   }
 
   private fun unbindUserServiceInternal() {
+    workerHandler.removeCallbacks(bindWatchdogRunnable)
     val active = synchronized(stateLock) {
       val wasBound = clipboardService != null || binding
       clipboardService = null
@@ -489,6 +594,7 @@ internal class ShizukuClipboardController(
       wasBound
     }
     if (!active) return
+    Log.i(TAG, "Unbinding ClipboardUserService")
     try {
       Shizuku.unbindUserService(userServiceArgs, serviceConnection, true)
     } catch (_: Exception) {
@@ -513,6 +619,7 @@ internal class ShizukuClipboardController(
     val version = obj.optString("version").takeIf { it.isNotEmpty() }
     if (version != null && version == lastWrittenVersion) return
     val type = obj.optString("type", "")
+    Log.d(TAG, "Captured background clipboard via Shizuku (type=$type)")
     when (type) {
       "text" -> {
         val text = obj.optString("content", "")
@@ -539,12 +646,15 @@ internal class ShizukuClipboardController(
           ).use { pfd ->
             service.copyPrimaryClipToFile(pfd)
           }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+          Log.w(TAG, "Shizuku copyPrimaryClipToFile threw ${error.javaClass.simpleName}")
           false
         }
         if (copied && dest.length() > 0L) {
+          Log.d(TAG, "Staged background image via Shizuku (bytes=${dest.length()}, mime=$mime)")
           onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mime, version))
         } else {
+          Log.w(TAG, "Shizuku background image stage failed (copied=$copied, bytes=${dest.length()})")
           runCatching { dest.delete() }
         }
       }

@@ -1,11 +1,14 @@
 package app.uniclipboard.engine
 
 import android.app.Application
+import android.content.AttributionSource
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Context
+import android.content.res.AssetFileDescriptor
 import android.net.Uri
+import android.os.Binder
 import android.os.Build
 import android.os.DeadObjectException
 import android.os.IBinder
@@ -17,6 +20,7 @@ import androidx.annotation.Keep
 import org.json.JSONObject
 import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
+import java.util.concurrent.TimeUnit
 
 /**
  * Privileged Shizuku UserService running in shell UID (2000) to read/write the system clipboard
@@ -38,11 +42,13 @@ class ClipboardUserService : IClipboardUserService.Stub {
   @Keep
   constructor() : super() {
     serviceContext = null
+    Log.i(TAG, "ClipboardUserService created (uid=${android.os.Process.myUid()}, pid=${android.os.Process.myPid()}, hasContext=false)")
   }
 
   @Keep
   constructor(context: Context) : super() {
     serviceContext = context
+    Log.i(TAG, "ClipboardUserService created (uid=${android.os.Process.myUid()}, pid=${android.os.Process.myPid()}, hasContext=true)")
   }
 
   companion object {
@@ -73,6 +79,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
         val stub = Class.forName("android.content.IClipboard\$Stub")
         stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder).also {
           cachedClipboardService = it
+          Log.i(TAG, "Acquired system IClipboard service (refresh=$forceRefresh)")
         }
       } catch (error: Exception) {
         Log.e(TAG, "Failed to obtain clipboard service", error)
@@ -100,13 +107,30 @@ class ClipboardUserService : IClipboardUserService.Stub {
   @Volatile
   private var lastClip: ClipData? = null
 
-  private fun contentResolver(): ContentResolver? =
-    serviceContext?.contentResolver ?: fallbackApplication()?.contentResolver
+  @Volatile
+  private var cachedShellResolver: ContentResolver? = null
+
+  private fun contentResolver(): ContentResolver? {
+    cachedShellResolver?.let { return it }
+    val base = serviceContext ?: fallbackApplication() ?: return null
+    val shellContext = try {
+      base.createPackageContext(PACKAGE_NAME, Context.CONTEXT_IGNORE_SECURITY)
+    } catch (error: Exception) {
+      Log.w(TAG, "createPackageContext($PACKAGE_NAME) failed: ${error.javaClass.simpleName}")
+      base
+    }
+    return shellContext.contentResolver?.also { cachedShellResolver = it }
+  }
 
   override fun init(callerToken: IBinder) {
     try {
-      callerToken.linkToDeath({ destroy() }, 0)
-    } catch (_: Exception) {
+      callerToken.linkToDeath({
+        Log.w(TAG, "Caller process died; destroying ClipboardUserService")
+        destroy()
+      }, 0)
+      Log.i(TAG, "ClipboardUserService linked to caller death")
+    } catch (error: Exception) {
+      Log.w(TAG, "Failed to link caller death: ${error.javaClass.simpleName}")
     }
   }
 
@@ -152,18 +176,148 @@ class ClipboardUserService : IClipboardUserService.Stub {
   }
 
   override fun copyPrimaryClipToFile(destination: ParcelFileDescriptor): Boolean {
-    val clip = lastClip ?: (invokeClipboard("getPrimaryClip") as? ClipData) ?: return false
-    if (clip.itemCount == 0) return false
-    val uri = clip.getItemAt(0).uri ?: return false
-    val resolver = contentResolver() ?: return false
+    val identity = Binder.clearCallingIdentity()
+    try {
+      val clip = lastClip ?: (invokeClipboard("getPrimaryClip") as? ClipData) ?: run {
+        Log.w(TAG, "copyPrimaryClipToFile: clip unavailable")
+        return false
+      }
+      if (clip.itemCount == 0) return false
+      val uri = clip.getItemAt(0).uri ?: return false
 
+      if (copyUriViaExternalProvider(uri, destination)) {
+        return true
+      }
+
+      val resolver = contentResolver()
+      if (resolver != null) {
+        try {
+          val copiedBytes = resolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+          }
+          if (copiedBytes != null && copiedBytes > 0L) {
+            return true
+          }
+        } catch (error: Exception) {
+          Log.w(TAG, "copyPrimaryClipToFile via ContentResolver failed (${error.javaClass.simpleName}); trying content command")
+        }
+      }
+
+      return copyUriViaContentCommand(uri, destination)
+    } finally {
+      Binder.restoreCallingIdentity(identity)
+    }
+  }
+
+  private fun copyUriViaExternalProvider(uri: Uri, destination: ParcelFileDescriptor): Boolean {
+    val authority = uri.authority ?: return false
+    val token = Binder()
+    var am: Any? = null
+    var acquired = false
     return try {
-      resolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+      am = Class.forName("android.app.ActivityManager")
+        .getMethod("getService")
+        .invoke(null) ?: return false
+      val getProviderMethod = am.javaClass.methods.firstOrNull {
+        it.name == "getContentProviderExternal" && it.parameterCount == 4
       } ?: return false
-      true
-    } catch (_: Exception) {
+      val holder = getProviderMethod.invoke(am, authority, 0, token, "*unic*") ?: return false
+      acquired = true
+      val provider = holder.javaClass.getField("provider").get(holder) ?: return false
+
+      val afd = openAssetFileOnProvider(provider, uri) ?: return false
+      val copiedBytes = afd.use { descriptor ->
+        descriptor.createInputStream().use { input ->
+          FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+        }
+      }
+      if (copiedBytes > 0L) {
+        Log.i(TAG, "copyPrimaryClipToFile succeeded via external provider (bytes=$copiedBytes)")
+        true
+      } else {
+        false
+      }
+    } catch (error: Exception) {
+      val cause = (error as? InvocationTargetException)?.cause ?: error
+      Log.w(TAG, "copyPrimaryClipToFile via external provider failed (${cause.javaClass.simpleName})")
       false
+    } finally {
+      if (acquired && am != null) {
+        runCatching {
+          val removeAsUser = am.javaClass.methods.firstOrNull {
+            it.name == "removeContentProviderExternalAsUser" && it.parameterCount == 3
+          }
+          if (removeAsUser != null) {
+            removeAsUser.invoke(am, authority, token, 0)
+          } else {
+            am.javaClass.methods.firstOrNull {
+              it.name == "removeContentProviderExternal" && it.parameterCount == 2
+            }?.invoke(am, authority, token)
+          }
+        }
+      }
+    }
+  }
+
+  private fun openAssetFileOnProvider(provider: Any, uri: Uri): AssetFileDescriptor? {
+    val methods = provider.javaClass.methods.filter { it.name == "openAssetFile" }
+    val attribution = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+      AttributionSource.Builder(android.os.Process.myUid())
+        .setPackageName(PACKAGE_NAME)
+        .build()
+    } else {
+      null
+    }
+    for (method in methods) {
+      val params = method.parameterTypes
+      val args = when {
+        attribution != null && params.size == 4 && AttributionSource::class.java.isAssignableFrom(params[0]) ->
+          arrayOf<Any?>(attribution, uri, "r", null)
+        params.size == 5 && params[0] == String::class.java && params[1] == String::class.java ->
+          arrayOf<Any?>(PACKAGE_NAME, null, uri, "r", null)
+        params.size == 4 && params[0] == String::class.java ->
+          arrayOf<Any?>(PACKAGE_NAME, uri, "r", null)
+        else -> null
+      } ?: continue
+      val result = method.invoke(provider, *args) as? AssetFileDescriptor
+      if (result != null) return result
+    }
+    return null
+  }
+
+  private fun copyUriViaContentCommand(uri: Uri, destination: ParcelFileDescriptor): Boolean {
+    var process: Process? = null
+    return try {
+      process = ProcessBuilder(
+        "/system/bin/content",
+        "read",
+        "--user",
+        "0",
+        "--uri",
+        uri.toString(),
+      ).start()
+      val copiedBytes = process.inputStream.use { input ->
+        FileOutputStream(destination.fileDescriptor).use { output -> input.copyTo(output) }
+      }
+      val exited = process.waitFor(10, TimeUnit.SECONDS)
+      if (!exited) {
+        process.destroyForcibly()
+        Log.w(TAG, "copyPrimaryClipToFile content command timed out")
+        return false
+      }
+      val exitCode = process.exitValue()
+      if (exitCode == 0 && copiedBytes > 0L) {
+        Log.i(TAG, "copyPrimaryClipToFile succeeded via content command (bytes=$copiedBytes)")
+        true
+      } else {
+        Log.w(TAG, "copyPrimaryClipToFile content command failed (exit=$exitCode, bytes=$copiedBytes)")
+        false
+      }
+    } catch (error: Exception) {
+      Log.w(TAG, "copyPrimaryClipToFile content command error: ${error.javaClass.simpleName}")
+      false
+    } finally {
+      process?.destroy()
     }
   }
 
@@ -194,6 +348,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
   }
 
   override fun destroy() {
+    Log.i(TAG, "Destroying ClipboardUserService (pid=${android.os.Process.myPid()})")
     lastClip = null
     cachedClipboardService = null
     System.exit(0)

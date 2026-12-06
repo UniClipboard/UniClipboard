@@ -409,7 +409,7 @@ func (b *Backend) probeAndHeal(s *session) {
 	if err != nil {
 		return
 	}
-	path := b.classifyPath(ctx, s, false)
+	path := b.classifyPath(ctx, s, true)
 	nowMs := time.Now().UnixMilli()
 	rttMs := max(rtt.Milliseconds(), int64(0))
 	if rtt > 0 && rttMs == 0 {

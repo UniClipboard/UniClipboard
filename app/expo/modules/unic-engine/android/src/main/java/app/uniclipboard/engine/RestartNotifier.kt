@@ -15,10 +15,52 @@ import androidx.core.app.NotificationCompat
  */
 internal object RestartNotifier {
   private const val NOTIFY_ID = 8133
+  private const val SHIZUKU_NOTIFY_ID = 8134
+  @Volatile private var shizukuUnavailableShown = false
 
   fun show(
     context: Context,
     @StringRes contentResId: Int = R.string.unic_background_sync_restart_content,
+  ) {
+    postNotification(
+      context = context,
+      notifyId = NOTIFY_ID,
+      requestCode = 10,
+      titleResId = R.string.unic_background_sync_restart_title,
+      contentResId = contentResId,
+    )
+  }
+
+  fun cancel(context: Context) {
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    runCatching { nm.cancel(NOTIFY_ID) }
+  }
+
+  fun showShizukuUnavailable(context: Context) {
+    if (shizukuUnavailableShown) return
+    shizukuUnavailableShown = true
+    postNotification(
+      context = context,
+      notifyId = SHIZUKU_NOTIFY_ID,
+      requestCode = 11,
+      titleResId = R.string.unic_shizuku_unavailable_title,
+      contentResId = R.string.unic_shizuku_unavailable_content,
+    )
+  }
+
+  fun cancelShizukuUnavailable(context: Context) {
+    if (!shizukuUnavailableShown) return
+    shizukuUnavailableShown = false
+    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+    runCatching { nm.cancel(SHIZUKU_NOTIFY_ID) }
+  }
+
+  private fun postNotification(
+    context: Context,
+    notifyId: Int,
+    requestCode: Int,
+    @StringRes titleResId: Int,
+    @StringRes contentResId: Int,
   ) {
     val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -39,13 +81,13 @@ internal object RestartNotifier {
 
     val pendingIntent = PendingIntent.getActivity(
       context,
-      10,
+      requestCode,
       launchIntent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
 
     val notification = NotificationCompat.Builder(context, BackgroundSyncService.RESTART_CHANNEL_ID)
-      .setContentTitle(context.getString(R.string.unic_background_sync_restart_title))
+      .setContentTitle(context.getString(titleResId))
       .setContentText(context.getString(contentResId))
       .setSmallIcon(android.R.drawable.stat_notify_sync)
       .setContentIntent(pendingIntent)
@@ -53,11 +95,6 @@ internal object RestartNotifier {
       .setPriority(NotificationCompat.PRIORITY_HIGH)
       .build()
 
-    runCatching { nm.notify(NOTIFY_ID, notification) }
-  }
-
-  fun cancel(context: Context) {
-    val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-    runCatching { nm.cancel(NOTIFY_ID) }
+    runCatching { nm.notify(notifyId, notification) }
   }
 }

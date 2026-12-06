@@ -35,6 +35,7 @@ class BootRecoveryReceiver : BroadcastReceiver() {
     }
 
     val started = try {
+      Log.i(TAG, "Attempting headless background sync recovery on $action")
       BackgroundSyncService.start(context, headlessRecovery = true)
       true
     } catch (error: RuntimeException) {

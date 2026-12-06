@@ -14,6 +14,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -41,6 +42,7 @@ import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.security.MessageDigest
@@ -129,6 +131,7 @@ internal object UnicEngineHost {
 
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
   private var connectivityManager: ConnectivityManager? = null
+  @Volatile private var lastDefaultRouteSignature: String = ""
   private var clipboardManager: ClipboardManager? = null
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
   private var screenReceiver: BroadcastReceiver? = null
@@ -190,6 +193,15 @@ internal object UnicEngineHost {
       canReadAutomatically = { !shareSessionActive },
       onBackgroundClipCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
       onStateChanged = { state ->
+        if (state == "available" || state == "connected") {
+          RestartNotifier.cancelShizukuUnavailable(app)
+        } else if (state == "unavailable" &&
+          !isForeground &&
+          isBackgroundSyncPermittedNow(app) &&
+          BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU
+        ) {
+          RestartNotifier.showShizukuUnavailable(app)
+        }
         resourceCollector?.recordStateSnapshot()
         engineScope.launch {
           reconcileBackgroundMonitors(app)
@@ -299,6 +311,7 @@ internal object UnicEngineHost {
     if (appContext == null) {
       appContext = rawApp
     }
+    RestartNotifier.cancelShizukuUnavailable(rawApp)
 
     if (BackgroundSyncPrefs.isEffectivelyEnabled(rawApp) && BackgroundSyncPrefs.foregroundNotification(rawApp)) {
       runCatching { BackgroundSyncService.start(rawApp) }
@@ -512,14 +525,15 @@ internal object UnicEngineHost {
       .put(
         "host_capabilities",
         JSONObject()
-          .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
-          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
+          .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
+          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
           .put("read_files", true)
           .put("write_files", true)
           .put("observe", computeObserveCapability(app))
           .put("apply", computeApplyCapability(app)),
       )
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
+    syncAndroidDefaultRoute(app)
     val eng = Mobile.newEngine(cfg.toString())
     resourceCollector?.onEngineStarted()
     resourceCollector?.let { eng.setHostResourceProvider(it) }
@@ -734,7 +748,7 @@ internal object UnicEngineHost {
         obj.put("status", if (overlayGranted) "ready" else "unauthorized")
         obj.put("monitoring_status", if (logsGranted) "ready" else "setup-required")
         if (!logsGranted) {
-          obj.put("setup_command", "adb shell pm grant ${app.packageName} android.permission.READ_LOGS")
+          obj.put("setup_command", "adb -d shell pm grant ${app.packageName} android.permission.READ_LOGS")
         }
       }
       ClipboardAccessMethod.SHIZUKU -> {
@@ -901,8 +915,8 @@ internal object UnicEngineHost {
     val app = ensureInitialized(context)
     val eng = engine ?: return
     val caps = JSONObject()
-      .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
-      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
+      .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
+      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
       .put("read_files", true)
       .put("write_files", true)
       .put("observe", computeObserveCapability(app))
@@ -924,6 +938,7 @@ internal object UnicEngineHost {
     if (!shouldMonitor) {
       overlay.stopAll()
       shizukuController?.stopMonitoring()
+      RestartNotifier.cancelShizukuUnavailable(app)
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
@@ -932,11 +947,13 @@ internal object UnicEngineHost {
     when (BackgroundSyncPrefs.clipboardAccessMethod(app)) {
       ClipboardAccessMethod.OVERLAY_POLLING -> {
         shizukuController?.stopMonitoring()
+        RestartNotifier.cancelShizukuUnavailable(app)
         overlay.stopEventMonitor()
         overlay.startPolling()
       }
       ClipboardAccessMethod.OVERLAY_EVENT -> {
         shizukuController?.stopMonitoring()
+        RestartNotifier.cancelShizukuUnavailable(app)
         overlay.stopPolling()
         overlay.startEventMonitor()
       }
@@ -1526,12 +1543,52 @@ internal object UnicEngineHost {
   // Monitors: Network, PrimaryClipListener, Screen state
   // ---------------------------------------------------------------------------
 
+  private fun syncAndroidDefaultRoute(app: Context): Boolean {
+    val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    var bestScore = -1
+    var bestIfName = ""
+    var bestGateway = ""
+    var bestAddrs = ""
+    @Suppress("DEPRECATION")
+    val candidates = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
+    for (network in candidates) {
+      val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: continue
+      if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+      if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+      val lp = runCatching { cm.getLinkProperties(network) }.getOrNull() ?: continue
+      val ifName = lp.interfaceName?.trim().orEmpty()
+      if (ifName.isEmpty()) continue
+      val score = when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 30
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 20
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 10
+        else -> 1
+      }
+      if (score <= bestScore) continue
+      bestScore = score
+      bestIfName = ifName
+      bestGateway = lp.routes
+        .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+        ?.gateway?.hostAddress.orEmpty()
+      bestAddrs = lp.linkAddresses
+        .mapNotNull { it.address?.hostAddress?.substringBefore('%') }
+        .sorted()
+        .joinToString(",")
+    }
+    runCatching { Mobile.updateAndroidDefaultRoute(bestIfName, bestGateway) }
+    val sig = "$bestIfName|$bestGateway|$bestAddrs"
+    val changed = sig != lastDefaultRouteSignature
+    lastDefaultRouteSignature = sig
+    return changed
+  }
+
   private fun startNetworkMonitor(app: Context) {
     if (networkCallback != null) return
     val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     val cb = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) {
         engineScope.launch {
+          syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
@@ -1541,14 +1598,31 @@ internal object UnicEngineHost {
 
       override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
         engineScope.launch {
+          val routeChanged = syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
+          if (routeChanged) {
+            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          }
+        }
+      }
+
+      override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+        engineScope.launch {
+          val routeChanged = syncAndroidDefaultRoute(app)
+          reconcileRuntimeState(app)
+          reconcileBackgroundMonitors(app)
+          refreshHostCapabilities(app)
+          if (routeChanged) {
+            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          }
         }
       }
 
       override fun onLost(network: Network) {
         engineScope.launch {
+          syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
@@ -1897,10 +1971,15 @@ internal object UnicEngineHost {
 
   private fun stageImageBytes(eng: Engine, rawBytes: ByteArray, mime: String): Pair<String, String>? {
     if (rawBytes.isEmpty()) return null
+    val normalizedMime = when (val clean = mime.substringBefore(';').trim().lowercase()) {
+      "image/x-png" -> "image/png"
+      "image/jpg" -> "image/jpeg"
+      else -> clean
+    }
     val fp = "img:${sha256Hex(rawBytes)}"
-    val leaseID = if (mime == "image/png") {
+    val leaseID = if (normalizedMime == "image/png" || normalizedMime == "image/jpeg" || normalizedMime == "image/tiff") {
       try {
-        JSONObject(eng.importBytes("image/png", "", rawBytes)).optString("lease_id", "")
+        JSONObject(eng.importBytes(normalizedMime, "", rawBytes)).optString("lease_id", "")
       } catch (_: Exception) {
         ""
       }
@@ -1918,8 +1997,8 @@ internal object UnicEngineHost {
         val pngBytes = pngOut.toByteArray()
         JSONObject(eng.importBytes("image/png", "", pngBytes)).optString("lease_id", "")
       } else {
-        val fileName = "clipboard-image.${imageExtensionForMime(mime)}"
-        JSONObject(eng.importBytes(mime, fileName, rawBytes)).optString("lease_id", "")
+        val fileName = "clipboard-image.${imageExtensionForMime(normalizedMime)}"
+        JSONObject(eng.importBytes(normalizedMime, fileName, rawBytes)).optString("lease_id", "")
       }
     }
     return if (finalLease.isEmpty()) null else Pair(fp, finalLease)

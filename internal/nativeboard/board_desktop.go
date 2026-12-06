@@ -28,7 +28,7 @@ func (b *Board) Read() (clip.Snapshot, error) {
 	if b.read != nil {
 		return b.read()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), desktopReadTimeout)
 	defer cancel()
 	revision, app := ClipboardSource()
 	generation := b.ClipboardGeneration()
@@ -78,6 +78,9 @@ func readDesktopParts(ctx context.Context) ([]clip.Part, error) {
 }
 
 func readDesktopImagePart(ctx context.Context) (*clip.Part, error) {
+	if image, handled, err := readNativeDesktopImage(ctx); handled {
+		return image, err
+	}
 	formats, err := clipboard.Formats(ctx)
 	if err != nil {
 		return nil, err

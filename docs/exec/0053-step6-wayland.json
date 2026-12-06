@@ -1,0 +1,71 @@
+{
+  "fixture": "fake_wayland_data_control",
+  "cases": {
+    "empty_image_body": {
+      "error": "invalid_argument"
+    },
+    "empty_selection": {},
+    "exact_host_limit": {
+      "mime": "image/png",
+      "rank": 0,
+      "source_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "read_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456"
+    },
+    "ext_heic": {
+      "mime": "image/heic",
+      "rank": 0,
+      "source_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+      "read_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+    },
+    "ext_heif": {
+      "mime": "image/heif",
+      "rank": 0,
+      "source_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "read_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178"
+    },
+    "ext_jpeg": {
+      "mime": "image/jpeg",
+      "rank": 0,
+      "source_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930",
+      "read_sha256": "ac06cc467dadb59c37582d0a004592b901f075ad7999f1b216c68b725c73d930"
+    },
+    "ext_multi_mime": {
+      "mime": "image/gif",
+      "rank": 3,
+      "source_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+      "read_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+    },
+    "ext_png": {
+      "mime": "image/png",
+      "rank": 0,
+      "source_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "read_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456"
+    },
+    "ext_tiff": {
+      "mime": "image/tiff",
+      "rank": 0,
+      "source_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d",
+      "read_sha256": "c37e17ffad699c434f3e742e63207776cf4eab017efde278d2ee6fde02381b0d"
+    },
+    "stalled_pipe": {
+      "error": "unavailable"
+    },
+    "unknown_length_limit": {
+      "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "error": "limit_exceeded"
+    },
+    "unsupported_image": {
+      "error": "unsupported"
+    },
+    "wrong_container": {
+      "source_sha256": "7fbe3086e4c6aa8998c0d51c7c89622b00b712b7344393e38e38befe67acb456",
+      "error": "invalid_argument"
+    },
+    "zwlr_webp": {
+      "mime": "image/webp",
+      "rank": 0,
+      "source_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+      "read_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+    }
+  }
+}

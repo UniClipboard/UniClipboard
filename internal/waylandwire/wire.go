@@ -1,3 +1,5 @@
+//go:build linux || darwin
+
 // Package waylandwire discovers Wayland globals and sends requests on the user display socket.
 package waylandwire
 
@@ -69,7 +71,7 @@ func (c *Conn) Close() {
 	}
 }
 
-func (c *Conn) Send(objectID uint32, opcode uint16, payload []byte, oob []byte) error {
+func (c *Conn) Send(objectID uint32, opcode uint16, payload, oob []byte) error {
 	size := 8 + len(payload)
 	if size > 0xffff {
 		return errors.New("wayland: message too large")
@@ -100,13 +102,18 @@ func (c *Conn) BindGlobal(regID, name uint32, iface string, version, newID uint3
 }
 
 func (c *Conn) DiscoverGlobals() (map[string]Global, error) {
+	_, globals, err := c.discoverGlobals()
+	return globals, err
+}
+
+func (c *Conn) discoverGlobals() (uint32, map[string]Global, error) {
 	regID := c.AllocateID()
 	syncID := c.AllocateID()
 	if err := c.Send(DisplayID, OpGetRegistry, EncodeU32s(regID), nil); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	if err := c.Send(DisplayID, OpSync, EncodeU32s(syncID), nil); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	globals := map[string]Global{}
 	err := c.readUntilCallback(syncID, func(oid uint32, opcode uint16, payload []byte) {
@@ -116,7 +123,7 @@ func (c *Conn) DiscoverGlobals() (map[string]Global, error) {
 			}
 		}
 	})
-	return globals, err
+	return regID, globals, err
 }
 
 func (c *Conn) Roundtrip() error {

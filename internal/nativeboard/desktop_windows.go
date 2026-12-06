@@ -26,8 +26,14 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.Register(clip.PNG), alternate: clipboard.FmtImage},
 }
 
+const desktopReadTimeout = 2 * time.Second
+
 func desktopImageFormats() []string {
 	return []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF}
+}
+
+func readNativeDesktopImage(context.Context) (*clip.Part, bool, error) {
+	return nil, false, nil
 }
 
 // FmtImage reads a Win32 bitmap and synthesizes PNG bytes. Only registered

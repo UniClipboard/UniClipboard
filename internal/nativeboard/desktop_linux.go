@@ -2,12 +2,16 @@ package nativeboard
 
 import (
 	"context"
+	"time"
 
 	"golang.design/x/clipboard"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/imagecapture"
 	"github.com/uniclipboard/unic/internal/waylandwire"
 )
+
+const desktopReadTimeout = 10 * time.Second
 
 var desktopFormats = []desktopFormat{
 	{mime: clip.Text, format: clipboard.FmtText},
@@ -15,9 +19,21 @@ var desktopFormats = []desktopFormat{
 	{mime: clip.PNG, format: clipboard.FmtImage},
 }
 
-// The Wayland clipboard dependency reads the entire offered pipe before its
-// caller can enforce a bound. Keep the accepted set at its prior limit.
+// The shared desktop format path is not used for Wayland image reads.
 func desktopImageFormats() []string { return []string{clip.PNG, clip.JPEG, clip.TIFF} }
+
+func readNativeDesktopImage(ctx context.Context) (*clip.Part, bool, error) {
+	image, err := waylandwire.ReadImage(ctx, []string{
+		clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF,
+	}, 0)
+	if err != nil {
+		return nil, true, err
+	}
+	if image.MIME == "" {
+		return nil, true, nil
+	}
+	return &clip.Part{Format: image.MIME, Data: image.Data}, true, nil
+}
 
 // The Wayland backend maps FmtImage only to an explicitly offered image/png
 // MIME and returns the owner's bytes without an encoding conversion.
@@ -25,10 +41,10 @@ func desktopEncodedOffer(format clipboard.Format) string { return format.MIME() 
 
 func desktopBitmapAvailable([]clipboard.Format) bool { return false }
 
-// The dependency currently reads the complete Wayland pipe before this caller
-// can enforce the representation limit. Preserve the working image route.
-func desktopReadImage(ctx context.Context, format clipboard.Format, _ int64) ([]byte, error) {
-	return clipboard.Read(ctx, format)
+// Wayland image reads must enter readNativeDesktopImage before the shared
+// format path. Never use the dependency's unbounded receive as a fallback.
+func desktopReadImage(_ context.Context, _ clipboard.Format, _ int64) ([]byte, error) {
+	return nil, &imagecapture.Error{Code: imagecapture.Unsupported}
 }
 
 func New() (*Board, error) {

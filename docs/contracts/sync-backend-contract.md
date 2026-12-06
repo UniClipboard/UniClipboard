@@ -222,6 +222,29 @@ The built-in session reader applies the 30-second body I/O inactivity budget to 
 
 A receive error or aborted batch ends that session instead of draining an unfinished rejected body. The ordinary receive failure path closes file readers and removes unpublished staging; it never publishes a partial directory. Fresh authenticated session recovery remains available. Valid complete batches may still drain intentionally skipped parts under the same blocked-read bound. This prevents a cancelled or disconnected sender from retaining receive staging indefinitely when transport EOF is delayed.
 
+### Original image parts
+
+The built-in peer transport negotiates `original_images` in `wire.Hello.Caps`.
+A target without the capability cannot receive a send view containing a
+JPEG or TIFF representation. The operation reports `unsupported` with an
+upgrade hint for that target. The sender uses the same rule for an offline
+target with a saved Relay route. Legacy PNG parts use the existing format.
+
+The new part uses `kind="image"`, MIME as `name` and the exact original byte
+count as `size`. Supported values are `image/jpeg` and `image/tiff`, up to
+128 MiB before compression and within the receiving Engine's total limit.
+JPEG bodies carry the original bytes. TIFF bodies can carry a Zstandard
+frame with `zstd_bytes` equal to its wire length. The wire cap allows up to
+1 MiB of frame overhead and the frame window is at most 512 KiB. The receiver
+reserves space for the original size and rejects short or oversized output.
+When dropping a part before admission, it skips the encoded size without decoding.
+
+The original-image component of the clip hash uses the existing format
+prefix and original size followed by the binary SHA-256 of the original
+body. The receiver hashes the restored bytes while staging them and
+checks the clip hash before committing. The external plugin RPC retains
+its existing in-memory representation limit and supported formats.
+
 ### Concurrent receive handlers
 
 The RPC reader accepts a receive root before its child requests, but their handlers run concurrently. An admitted child waits for its granted receive root to publish state, bounded by the grant expiry and call cancellation. The proxy then checks both the actual parent ID and receive ID. Handler scheduling cannot turn a valid admitted part into a permission failure. Unknown grants, mismatched parents, duplicate consumption and out-of-order parts remain rejected.

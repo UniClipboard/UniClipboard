@@ -6,7 +6,7 @@
 <title>unic · iOS 键盘扩展 UI 设计方案原型 (4 组发散方案)</title>
 <!--
   Interactive HTML prototype workbench exploring 4 divergent iOS Keyboard Extension
-  UI/UX paradigms for UniClipboard v2 (iOS 26 Liquid Glass + unic monochrome ink).
+  UI/UX paradigms for Unic v2 (iOS 26 Liquid Glass + unic monochrome ink).
   Self-contained, zero external assets. Open directly in any modern browser.
 -->
 <style>
@@ -1089,7 +1089,7 @@
   <div class="brand">
     <div class="brand-mark">U</div>
     <div>
-      <div class="brand-title">UniClipboard · iOS 键盘扩展 UI 方案探索</div>
+      <div class="brand-title">Unic · iOS 键盘扩展 UI 方案探索</div>
       <div class="brand-sub">4 套全新交互范式原型 · 点击键盘卡片可直接输入到模拟对话中</div>
     </div>
   </div>
@@ -1256,7 +1256,7 @@ const SIMULATED_INCOMING = [
     subtitle: "Apple ID 双重认证码", device: "MacBook Pro", time: "刚刚",
   },
   {
-    kind: "url", title: "UniClipboard v2 Release Notes · PR #342",
+    kind: "url", title: "Unic v2 Release Notes · PR #342",
     insertText: "https://github.com/UniClipboard/unic/pull/342",
     domain: "github.com",
     subtitle: "github.com/UniClipboard/unic/pull/342", device: "MacBook Pro", time: "刚刚",
@@ -1360,7 +1360,7 @@ const state = {
   globeOpen: false,
   messages: [
     { from: "them", text: "刚发你的验证码和评审链接收到了吗？直接贴这里就行" },
-    { from: "me", text: "收到，我切 UniClipboard 键盘直接贴给你 👇" },
+    { from: "me", text: "收到，我切 Unic 键盘直接贴给你 👇" },
   ],
 };
 
@@ -1500,7 +1500,7 @@ function renderNonNormalBody(proposalKey) {
       <div class="kb-state-box">
         <div class="kb-state-icon">${ICONS.shield}</div>
         <div class="kb-state-title">需要「允许完全访问」</div>
-        <div class="kb-state-desc">开启后才能在键盘里读取 UniClipboard 同步记录。仅用于本机及你信任的设备间同步。</div>
+        <div class="kb-state-desc">开启后才能在键盘里读取 Unic 同步记录。仅用于本机及你信任的设备间同步。</div>
         <div class="kb-privacy-row">
           <span>• 不上传按键输入</span>
           <span>• 仅读取已同步内容</span>
@@ -1830,7 +1830,7 @@ function renderSystemDock(showGlobePopover = false) {
         <div class="globe-popover">
           <div class="globe-item"><span>简体中文（拼音）</span></div>
           <div class="globe-item"><span>English (US)</span></div>
-          <div class="globe-item selected"><span>UniClipboard Keyboard</span><span>✓</span></div>
+          <div class="globe-item selected"><span>Unic Keyboard</span><span>✓</span></div>
         </div>` : ""}
     </div>`;
 }

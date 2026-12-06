@@ -19,11 +19,13 @@ import (
 const thumbnailMemoryBudget = 32 << 20
 
 // One shared owner follows an image through cache, projections and selection.
-// An edge of zero denotes the original-resolution selected preview.
+// An edge of zero denotes the selected preview tier.
 type historyImage struct {
 	bitmap        *ui.Bitmap
 	width, height int
 	edge          int
+	mediaType     string
+	reduced       bool
 	firstFrame    time.Time
 	released      bool
 }
@@ -31,6 +33,10 @@ type historyImage struct {
 type bitmapPreview struct {
 	source  ui.ImageSource
 	history *historyImage
+}
+
+func (preview bitmapPreview) showsOriginalSize() bool {
+	return preview.history == nil || !preview.history.reduced
 }
 
 func (e entry) bitmapPreview() bitmapPreview {

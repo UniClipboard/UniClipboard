@@ -31,7 +31,8 @@ type entry struct {
 	sourceBackendID                     string
 	syncBackends                        []api.HistoryBackendSync
 	syncTargets                         []api.HistoryTargetSync
-	contentError, syncState             string
+	contentError, previewError          string
+	syncState                           string
 	createdAt                           int64
 	id, title, text, source, date, size string
 	kind                                desktopkit.ContentKind

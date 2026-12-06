@@ -1,7 +1,7 @@
 import ActivityKit
 import Foundation
 
-/// Shared ActivityKit attributes for UniClipboard send progress Live Activities.
+/// Shared ActivityKit attributes for Unic send progress Live Activities.
 /// Keep fields and types strictly identical to the copy in
 /// `modules/unic-engine/ios/SendLiveActivityManager.swift`.
 public struct SendActivityAttributes: ActivityAttributes {

@@ -15,8 +15,8 @@ const rows: Pick<
   { type: "Text", text: "https://uniclipboard.app" },
   {
     type: "Image",
-    text: "UniClipboard.png",
-    dataName: "UniClipboard.png",
+    text: "Unic.png",
+    dataName: "Unic.png",
     size: 128000,
     fileUri: Image.resolveAssetSource(require("../../assets/icon.png")).uri,
   },

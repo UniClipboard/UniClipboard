@@ -322,6 +322,11 @@ func targetErrorText(d *viewState, err *engine.Error) string {
 		return d.tr("源文件已变更或不存在")
 	case engine.CodeLimitExceeded:
 		return d.tr("超出大小限制")
+	case engine.CodeUnsupported:
+		if err.Message == engine.OriginalImageUpgradeMessage {
+			return d.tr("请更新接收设备上的 Unic，以接收原格式图片")
+		}
+		return string(err.Code)
 	default:
 		return string(err.Code)
 	}

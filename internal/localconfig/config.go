@@ -928,7 +928,7 @@ const Template = `# unic configuration. Saving this file applies it at once.
 # automatic = false  # copy records references; explicit send prepares the tree
 
 # Optional zero-knowledge E2EE temporary HTTP relay for offline peer fallback
-# (separate from Tailcat P2P DERP relays). Sign in to UniClipboard Cloud via
+# (separate from Tailcat P2P DERP relays). Sign in to Unic Cloud via
 # "unic cloud login" (or Desktop/Mobile settings) to enable it automatically.
 # [sync.relay]
 # enabled = false

@@ -174,7 +174,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
   }
 
   override fun setPrimaryClipText(text: String, expectedVersion: String?): String? {
-    val clip = ClipData.newPlainText("UniClipboard", text)
+    val clip = ClipData.newPlainText("Unic", text)
     val writeId = clip.markClipboardWrite()
     if (expectedVersion != null && getPrimaryClipVersion() != expectedVersion) return CLIPBOARD_WRITE_CONFLICT
     if (invokeClipboard("setPrimaryClip", clip) == null) return null

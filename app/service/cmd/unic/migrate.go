@@ -23,7 +23,7 @@ import (
 	"github.com/uniclipboard/unic/internal/v1migration"
 )
 
-const migrateUsage = `Import UniClipboard v1 history offline into a v2 profile.
+const migrateUsage = `Import Unic v1 history offline into a v2 profile.
 
 Usage:
   unic migrate [flags]
@@ -62,7 +62,7 @@ type migrateOptions struct {
 	writeState    func(dir string, state climigration.State) error
 }
 
-// runMigration imports local UniClipboard v1 history in-process, without
+// runMigration imports local Unic v1 history in-process, without
 // starting networking or clipboard integration. It returns the exit code:
 // 0 complete, 3 partial, 1 failed, 2 usage.
 func runMigration(args []string, in *os.File, out, errOut io.Writer) int {
@@ -181,7 +181,7 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 		var err error
 		source, err = v1migration.DefaultSource()
 		if err != nil {
-			migrationFailure(opts.jsonMode, opts.errOut, "source_invalid", "Cannot locate UniClipboard v1 data. Run 'unic init' to initialize without v1 data, or specify '--source DIR'.", "unic init")
+			migrationFailure(opts.jsonMode, opts.errOut, "source_invalid", "Cannot locate Unic v1 data. Run 'unic init' to initialize without v1 data, or specify '--source DIR'.", "unic init")
 			return 1
 		}
 	}
@@ -196,7 +196,7 @@ func executeMigration(ctx context.Context, opts migrateOptions) int {
 		errors.As(err, &failure)
 		switch failure.Reason {
 		case "source_invalid":
-			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, "No valid UniClipboard v1 data found. Run 'unic init' to initialize without v1 data, or use 'unic migrate --source DIR' to specify a v1 directory.", "unic init")
+			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, "No valid Unic v1 data found. Run 'unic init' to initialize without v1 data, or use 'unic migrate --source DIR' to specify a v1 directory.", "unic init")
 		case "source_target_overlap":
 			migrationFailure(opts.jsonMode, opts.errOut, failure.Reason, "Source and target must be separate directories.", "unic migrate --help")
 		default:
@@ -342,7 +342,7 @@ func unlockMigrationSource(ctx context.Context, source string, opts migrateOptio
 		_, _ = fmt.Fprintln(opts.errOut, err.Error())
 		const maxPassphraseAttempts = 3
 		for attempt := 1; attempt <= maxPassphraseAttempts; attempt++ {
-			_, _ = fmt.Fprint(opts.errOut, "Old UniClipboard passphrase: ")
+			_, _ = fmt.Fprint(opts.errOut, "Old Unic passphrase: ")
 			password, err = readMigrationPassphrase(ctx, opts.in, true)
 			_, _ = fmt.Fprintln(opts.errOut)
 			if err != nil {
@@ -640,7 +640,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 			return 1
 		}
 		if !sourceAbsentOrEmpty(candidate) {
-			migrationFailure(jsonMode, errOut, "source_present", "found existing UniClipboard v1 data; run 'unic migrate' to import it, or 'unic init --fresh' to start without v1 history.", "unic migrate")
+			migrationFailure(jsonMode, errOut, "source_present", "found existing Unic v1 data; run 'unic migrate' to import it, or 'unic init --fresh' to start without v1 history.", "unic migrate")
 			return 1
 		}
 	}
@@ -677,7 +677,7 @@ func initializeWithoutSource(ctx context.Context, target string, jsonMode bool, 
 	}
 	for _, candidate := range sources {
 		if !sourceAbsentOrEmpty(candidate) {
-			migrationFailure(jsonMode, errOut, "source_present", "found existing UniClipboard v1 data; run 'unic migrate' to import it, or 'unic init --fresh' to start without v1 history.", "unic migrate")
+			migrationFailure(jsonMode, errOut, "source_present", "found existing Unic v1 data; run 'unic migrate' to import it, or 'unic init --fresh' to start without v1 history.", "unic migrate")
 			return 1
 		}
 	}

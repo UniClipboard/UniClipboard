@@ -201,7 +201,7 @@ func (m *Manager) EnsureDeviceCredential(ctx context.Context) (DeviceCredential,
 			return lerr
 		}
 		if !ok || cur.EffectiveState() != SessionStateActive {
-			return errors.New("no active UniClipboard Cloud session")
+			return errors.New("no active Unic Cloud session")
 		}
 		if !cur.NeedsRotation(m.now()) && cur.DeviceCredential != nil {
 			cred = *cur.DeviceCredential.clone()
@@ -343,7 +343,7 @@ func (m *Manager) Logout(ctx context.Context) error {
 	})
 }
 
-// DeleteAccount permanently deletes the signed-in UniClipboard Cloud account
+// DeleteAccount permanently deletes the signed-in Unic Cloud account
 // via POST /api/v1/account/delete with {"confirm":true}. It only removes the
 // local session file after Cloud confirms deletion with HTTP 204. A 401
 // response is never treated as deletion confirmation; instead, standard token
@@ -356,7 +356,7 @@ func (m *Manager) DeleteAccount(ctx context.Context) error {
 			return lerr
 		}
 		if !ok || cur.EffectiveState() != SessionStateActive {
-			return errors.New("no active UniClipboard Cloud session")
+			return errors.New("no active Unic Cloud session")
 		}
 		httpCli := clientOrDefault(m.httpCli)
 		cur, rev, err := m.ensureAccessTokenLocked(ctx, httpCli, cur.Clone(), false)
@@ -400,7 +400,7 @@ func (m *Manager) DeleteAccount(ctx context.Context) error {
 }
 
 // GetRelayUsage fetches the signed-in account's monthly hybrid relay usage
-// from UniClipboard Cloud GET /api/relay/v2/usage, refreshing the OAuth access
+// from Unic Cloud GET /api/relay/v2/usage, refreshing the OAuth access
 // token if needed and handling authoritative session revocation.
 func (m *Manager) GetRelayUsage(ctx context.Context) (RelayUsage, Session, error) {
 	var sess Session
@@ -416,7 +416,7 @@ func (m *Manager) GetRelayUsage(ctx context.Context) (RelayUsage, Session, error
 			}
 			if !ok || cur.EffectiveState() != SessionStateActive ||
 				(sess.EffectiveState() != "" && !sess.SameSignIn(cur)) {
-				return errors.New("no matching active UniClipboard Cloud session")
+				return errors.New("no matching active Unic Cloud session")
 			}
 			if rejected {
 				if cur.AccessToken != sess.AccessToken {
@@ -459,7 +459,7 @@ func (m *Manager) GetRelayUsage(ctx context.Context) (RelayUsage, Session, error
 		return RelayUsage{}, sess, err
 	}
 	if !ok || cur.EffectiveState() != SessionStateActive || !sess.SameSignIn(cur) {
-		return RelayUsage{}, cur, errors.New("UniClipboard Cloud session changed during usage request")
+		return RelayUsage{}, cur, errors.New("the Unic Cloud session changed during the usage request")
 	}
 	if cur.DeviceCredential != nil && cur.DeviceCredential.MaxTransferBytes > 0 {
 		usage.MaxTransferBytes = cur.DeviceCredential.MaxTransferBytes

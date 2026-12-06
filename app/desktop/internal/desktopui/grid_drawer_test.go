@@ -75,8 +75,8 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 			saveSnap(tt, "grid-a1-"+theme)
 
 			// 2. Clicking the Google Chrome link card opens the D1-b floating inset full-height card with M5 motion.
-			if err := tt.Click("UniClipboard"); err != nil {
-				t.Fatalf("click UniClipboard card: %v", err)
+			if err := tt.Click("Unic"); err != nil {
+				t.Fatalf("click Unic card: %v", err)
 			}
 			// Mid-motion frame should still be animating in before 280ms settle.
 			tt.Advance(80 * time.Millisecond)
@@ -130,7 +130,7 @@ func TestGridA1AndGlobalDrawerD1a(t *testing.T) {
 				t.Fatal("drawer remained accessible after clicking close")
 			}
 			tt.Advance(260 * time.Millisecond)
-			if err := tt.Click("UniClipboard"); err != nil {
+			if err := tt.Click("Unic"); err != nil {
 				t.Fatalf("re-click already-selected card: %v", err)
 			}
 			tt.Advance(320 * time.Millisecond)
@@ -353,7 +353,7 @@ func TestListL1HoverHasZeroLayoutJitter(t *testing.T) {
 	tt := ui.NewTesterWith(d.view, 1180, 760, ui.TesterOptions{Dark: true})
 	tt.SetTitleBar(ui.TitleBar{Height: 52, Left: 80})
 
-	labels := []string{"周一产品讨论", "HTTP 服务示例", "UniClipboard", "桌面布局.png", "设计交付 · 3 个文件"}
+	labels := []string{"周一产品讨论", "HTTP 服务示例", "Unic", "桌面布局.png", "设计交付 · 3 个文件"}
 	baseline := make(map[string]ui.Rect, len(labels))
 	for _, lbl := range labels {
 		a, ok := tt.AccessByRole(ui.RoleListItem, lbl)

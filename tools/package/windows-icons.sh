@@ -34,7 +34,7 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "UniClipboard\0"
+      VALUE "CompanyName", "Unic\0"
       VALUE "FileDescription", "Unic\0"
       VALUE "FileVersion", "$ver_str\0"
       VALUE "InternalName", "unic-desktop\0"

@@ -32,7 +32,7 @@ Usage:
 
 Flags:
   --name NAME          Set this device's display name in config.toml
-  --fresh              Start a fresh empty profile even if UniClipboard v1 data is found
+  --fresh              Start a fresh empty profile even if Unic v1 data is found
   --discard-pending    With --fresh, abandon a pending/partial v1 import and unlock the profile
   --json               Output result as JSON
   -h, --help           Show this help
@@ -108,13 +108,13 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 	// Check v1 source presence before mutating target.
 	sources, v1Err := discoverV1Sources()
 	if v1Err != nil && !*fresh {
-		initFailure(*jsonMode, errOut, "source_unknown", "cannot check for UniClipboard v1 data; use `unic migrate --source DIR` or `unic init --fresh`", "unic init --fresh")
+		initFailure(*jsonMode, errOut, "source_unknown", "cannot check for Unic v1 data; use `unic migrate --source DIR` or `unic init --fresh`", "unic init --fresh")
 		return 1
 	}
 	var foundSource string
 	for _, candidate := range sources {
 		if err := v1migration.ValidateDirectories(candidate, target); err != nil {
-			initFailure(*jsonMode, errOut, "source_target_overlap", "profile directory overlaps with UniClipboard v1 data directory", "")
+			initFailure(*jsonMode, errOut, "source_target_overlap", "profile directory overlaps with Unic v1 data directory", "")
 			return 1
 		}
 		if !sourceAbsentOrEmpty(candidate) && foundSource == "" {
@@ -323,7 +323,7 @@ func runInit(args []string, in *os.File, out, errOut io.Writer, defaultJSON bool
 }
 
 func promptInitV1Choice(ctx context.Context, in *os.File, errOut io.Writer, foundSource string) (string, bool) {
-	_, _ = fmt.Fprintf(errOut, "Found existing UniClipboard v1 data at %s\n", foundSource)
+	_, _ = fmt.Fprintf(errOut, "Found existing Unic v1 data at %s\n", foundSource)
 	_, _ = fmt.Fprintln(errOut, "  [1] Import v1 history (recommended)")
 	_, _ = fmt.Fprintln(errOut, "  [2] Start fresh without v1 history")
 	for attempt := 0; attempt < 3; attempt++ {
@@ -416,9 +416,9 @@ func initProbeFailure(jsonMode bool, errOut io.Writer, err error) {
 
 func sourcePresentMessage(jsonMode bool, foundSource string) string {
 	if jsonMode {
-		return "found existing UniClipboard v1 data; run 'unic migrate' to import your v1 history or 'unic init --fresh' to start fresh without v1"
+		return "found existing Unic v1 data; run 'unic migrate' to import your v1 history or 'unic init --fresh' to start fresh without v1"
 	}
-	return fmt.Sprintf("found existing UniClipboard v1 data at %s\n  To import your v1 history:  unic migrate\n  To start fresh without v1:  unic init --fresh", foundSource)
+	return fmt.Sprintf("found existing Unic v1 data at %s\n  To import your v1 history:  unic migrate\n  To start fresh without v1:  unic init --fresh", foundSource)
 }
 
 func initFailure(jsonMode bool, w io.Writer, reason, message, next string) {

@@ -268,7 +268,7 @@ type HistoryPart struct {
 	Inline  []byte
 	Blob    string
 	Ref     string // opaque host reference of a file kept in place; no blob
-	Version string
+	Version string // source version for files or original content digest for TIFF and JPEG
 }
 
 // BackendSync is what is remembered of one backend's part in a commit.

@@ -511,11 +511,12 @@ func testHybridRelay0040TerminalRelayFailure(t *testing.T, activeProbe bool) {
 		t.Fatal("timed out waiting for chunk 3+ PUT")
 	}
 
-	// Bring P2P back online, wait for connected state, then fail Relay PUTs.
+	// Restore one P2P session. A simultaneous dial can legitimately replace
+	// the probe's session independently of the Relay timeout under test.
+	trB.dialBlocked.Store(true)
 	trA.SetBlocked(false)
 	trB.SetBlocked(false)
 	_ = a.NotifyNetworkChanged(ctx)
-	_ = b.NotifyNetworkChanged(ctx)
 	waitUntil(t, 5*time.Second, "p2p reconnected", func() bool {
 		conn, hCap, _, _ := probePlugin.PeerHandoffCaps(bID)
 		return conn && hCap

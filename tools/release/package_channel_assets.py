@@ -48,7 +48,7 @@ def publish(gh, channel, output, manifest, files, upload=None):
             {
                 "tag_name": tag,
                 "target_commitish": m["source_sha"],
-                "name": f"UniClipboard {channel} {identity}",
+                "name": f"Unic {channel} {identity}",
                 "body": f"Package-manager assets for Desktop {identity}.",
                 "draft": True,
                 "prerelease": True,

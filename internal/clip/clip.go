@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"os"
 	"sort"
 
 	"github.com/uniclipboard/unic/sourceapp"
@@ -16,12 +17,32 @@ const (
 	Text = "text/plain"
 	HTML = "text/html"
 	PNG  = "image/png"
+	TIFF = "image/tiff"
+	JPEG = "image/jpeg"
 )
 
-// Part is one in-memory representation (text, HTML, PNG, ...).
+// Part is a representation. A staged original image carries a private path,
+// byte count, and SHA-256 instead of holding its complete body in memory.
 type Part struct {
 	Format string
 	Data   []byte
+	Path   string `json:"-"`
+	Size   int64  `json:"-"`
+	SHA256 string `json:"-"`
+}
+
+// MaxOriginalImageBytes limits the decoded transport body, not its pixels.
+const MaxOriginalImageBytes = 128 << 20
+
+func IsOriginalImage(format string) bool { return format == TIFF || format == JPEG }
+
+func ImageDigest(data []byte, encoded string) [sha256.Size]byte {
+	if encoded == "" {
+		return sha256.Sum256(data)
+	}
+	var digest [sha256.Size]byte
+	_, _ = hex.Decode(digest[:], []byte(encoded))
+	return digest
 }
 
 // File is a file on the clipboard. Path is absolute and local to this device.
@@ -47,6 +68,15 @@ const MaxFileImageBytes = 16 << 20
 // Empty reports whether the snapshot carries nothing.
 func (s Snapshot) Empty() bool { return len(s.Parts) == 0 && len(s.Files) == 0 }
 
+// ReleaseOriginalImages removes the staging files owned by this snapshot.
+func (s Snapshot) ReleaseOriginalImages() {
+	for _, part := range s.Parts {
+		if IsOriginalImage(part.Format) && part.Path != "" {
+			_ = os.Remove(part.Path)
+		}
+	}
+}
+
 // Hash identifies the content: equal content gives an equal hash on every
 // device, which is how echoes are told apart from real changes. Files are
 // identified by name and size, not by content, to keep polling cheap.
@@ -58,6 +88,16 @@ func (s Snapshot) Hash() string {
 	sort.Slice(parts, func(i, j int) bool { return parts[i].Format < parts[j].Format })
 	h := sha256.New()
 	for _, p := range parts {
+		if IsOriginalImage(p.Format) {
+			size := int64(len(p.Data))
+			if p.Path != "" {
+				size = p.Size
+			}
+			_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Format), p.Format, size)
+			digest := ImageDigest(p.Data, p.SHA256)
+			h.Write(digest[:])
+			continue
+		}
 		_, _ = fmt.Fprintf(h, "P%d:%s:%d:", len(p.Format), p.Format, len(p.Data))
 		h.Write(p.Data)
 	}
@@ -78,8 +118,12 @@ func (s Snapshot) Summary() string {
 		return fmt.Sprintf("%d files", len(s.Files))
 	}
 	for _, p := range s.Parts {
-		if p.Format == PNG {
-			return fmt.Sprintf("image (%d bytes)", len(p.Data))
+		if p.Format == PNG || IsOriginalImage(p.Format) {
+			size := int64(len(p.Data))
+			if p.Path != "" {
+				size = p.Size
+			}
+			return fmt.Sprintf("image (%d bytes)", size)
 		}
 	}
 	for _, p := range s.Parts {

@@ -5,7 +5,7 @@
 # Her kopyalamayı daha kullanışlı hale getirin.
 
 <p>
-  <strong>Unic (eski adıyla UniClipboard)</strong>; Windows, macOS, Linux, iOS, Android ve terminal için yerel öncelikli (local-first), yerel bir pano çalışma alanı ve cihazlar arası eşitleme aracıdır.<br />
+  <strong>Unic</strong>; Windows, macOS, Linux, iOS, Android ve terminal için yerel öncelikli (local-first), yerel bir pano çalışma alanı ve cihazlar arası eşitleme aracıdır.<br />
   Hızlı geçmiş araması, Hızlı Panel, akıllı önizlemeler, eklentiler ve şifreli P2P eşitleme. Oturum açmadan kullanmaya başlayabilirsiniz.
 </p>
 
@@ -133,7 +133,7 @@ Tüm komutlar için [CLI rehberine](app/service/README.md) bakın.
 
 Güvenlik sorunlarını [SECURITY.md](SECURITY.md) dosyasında açıklandığı şekilde gizli olarak bildirin.
 
-## UniClipboard v1'den yükseltme
+## Unic v1'den yükseltme
 
 v2 tüm v1 geçmişinizi içe aktarır: metin, görseller, dosyalar ve etiketler. v2'yi ilk açtığınızda çıkan istemi izleyin veya daha sonra **Settings › Storage › Migrate from v1** üzerinden içe aktarın.
 

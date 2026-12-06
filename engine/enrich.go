@@ -370,6 +370,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		return
 	}
 	defer func() { _ = e.ReleaseContent(context.WithoutCancel(callCtx), handle.LeaseID) }()
+	parts := legacyPluginParts(handle.Content.Parts)
 
 	ec := &enrichContext{
 		active:  true,
@@ -378,7 +379,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		tags:    it.Tags,
 		allowed: pe.spec.Annotations,
 	}
-	for _, p := range handle.Content.Parts {
+	for _, p := range parts {
 		ec.parts = append(ec.parts, plugin.ActionPart{MIME: p.MIME, File: p.Kind == PartFile, Name: p.Name, Size: p.Size})
 	}
 	sourceCtx, stopSource := context.WithCancel(callCtx)
@@ -391,7 +392,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		if !ec.active || sourceCtx.Err() != nil {
 			return nil, newErr(CodeResourceExpired, "the enrichment has ended")
 		}
-		if index < 0 || index >= len(handle.Content.Parts) || opened[index] {
+		if index < 0 || index >= len(parts) || opened[index] {
 			return nil, newErr(CodeInvalidArgument, "invalid or reopened enrich part")
 		}
 		if liveReaders >= 4 {
@@ -400,7 +401,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 		opened[index] = true
 		merged, stop := context.WithCancel(sourceCtx)
 		stopReader := context.AfterFunc(readerCtx, stop)
-		rc, rerr := e.ReadContent(merged, handle.LeaseID, handle.Content.Parts[index].ID)
+		rc, rerr := e.ReadContent(merged, handle.LeaseID, parts[index].ID)
 		if rerr != nil {
 			stopReader()
 			stop()
@@ -410,7 +411,7 @@ func (e *Engine) runEnrichment(ctx context.Context, task enrichTask) {
 			return nil, rerr
 		}
 		liveReaders++
-		reader := &actionReader{Reader: rc, ctx: merged, remaining: handle.Content.Parts[index].Size}
+		reader := &actionReader{Reader: rc, ctx: merged, remaining: parts[index].Size}
 		reader.record = func(rerr error) {
 			if merged.Err() != nil {
 				return

@@ -141,7 +141,7 @@ func TestAboutHeaderAndLinks(t *testing.T) {
 		"隐私政策",
 		"使用条款",
 		"关于与维护者",
-		"© 2025 UniClipboard. All rights reserved.",
+		"© 2025 Unic. All rights reserved.",
 	} {
 		if !tt.HasText(want) {
 			t.Fatalf("missing expected About text %q", want)

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · 智能内容插件：视频文件展示面原型（BoardUI）</title>
+<title>Unic · 智能内容插件：视频文件展示面原型（BoardUI）</title>
 <!--
   BoardUI Interactive Prototype: Smart Preview (builtin.preview) — Video File Display Surface (video_preview.v1)
   Covers:
@@ -1125,7 +1125,7 @@ svg { display: block; flex: none; }
     <div class="proto-logo" aria-hidden="true">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 4 20 12 6 20 6 4"/></svg>
     </div>
-    <span>UniClipboard · 智能预览</span>
+    <span>Unic · 智能预览</span>
     <span class="proto-pill">video_preview.v1</span>
   </div>
 
@@ -1565,7 +1565,7 @@ function roundRect(ctx, x, y, w, h, r) {
 function renderScene(ctx, w, h, scene, idx) {
   const t = idx / 5; // 0..1 across 6 storyboard frames
   if (scene === 'desktop-demo') {
-    // Rich macOS-style desktop wallpaper + animated UniClipboard window & Quick Panel
+    // Rich macOS-style desktop wallpaper + animated Unic window & Quick Panel
     const g = ctx.createLinearGradient(0, 0, w, h);
     const hues = [
       ['#0f172a', '#1d4ed8', '#312e81'],
@@ -1593,7 +1593,7 @@ function renderScene(ctx, w, h, scene, idx) {
     ctx.fillRect(0, 0, w, 16);
     ctx.fillStyle = 'rgba(255,255,255,0.85)';
     ctx.font = '600 8px -apple-system, sans-serif';
-    ctx.fillText('UniClipboard   文件   编辑   视图', 10, 11);
+    ctx.fillText('Unic   文件   编辑   视图', 10, 11);
     ctx.fillText('14:26', w - 34, 11);
 
     // Desktop App Window
@@ -1705,7 +1705,7 @@ function renderScene(ctx, w, h, scene, idx) {
 
     // Typed lines progressing per frame
     const lines = [
-      '• 切换至 UniClipboard 键盘',
+      '• 切换至 Unic 键盘',
       '• Mac 端复制文本实时到达',
       '• 图片缩略图秒级刷新',
       '• 点击直接插入当前光标',
@@ -1813,7 +1813,7 @@ function renderScene(ctx, w, h, scene, idx) {
 
     // Bold title typography
     const titles = [
-      ['UniClipboard 2.0', '让每一次复制更有用'],
+      ['Unic 2.0', '让每一次复制更有用'],
       ['P2P + 端到端加密中转', '跨设备秒级直达'],
       ['内置智能预览', '链接 · 验证码 · 颜色 · 视频'],
       ['原生 BoardUI 体验', 'macOS · Windows · Linux'],

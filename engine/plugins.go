@@ -15,7 +15,9 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/pluginproc"
+	"github.com/uniclipboard/unic/internal/plugins/builtinexport"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -687,6 +689,7 @@ func cloneActionCueSpec(cs *plugin.ActionCueSpec) *plugin.ActionCueSpec {
 
 func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 	ap := newActionPlugin(PluginID(spec.ID))
+	_, originalImages := a.(*builtinexport.Plugin)
 	pluginOrder := len(e.actions)
 	for _, as := range spec.Actions {
 		effect := plugin.EffectiveActionEffect(as.Effect)
@@ -699,21 +702,22 @@ func (e *Engine) registerActions(spec plugin.Spec, a plugin.Actor) {
 			cueRegex = regexp.MustCompile(as.Cue.Match.Regex)
 		}
 		e.actions = append(e.actions, &pipelineAction{
-			plugin:      ap,
-			pluginOrder: pluginOrder,
-			id:          as.ID,
-			title:       as.Title,
-			icon:        as.Icon,
-			accepts:     slices.Clone(as.Accepts),
-			effect:      effect,
-			placements:  slices.Clone(as.Placements),
-			postActions: postActions,
-			cue:         cloneActionCueSpec(as.Cue),
-			cueRegex:    cueRegex,
-			timeout:     time.Duration(as.TimeoutMS) * time.Millisecond,
+			plugin:         ap,
+			pluginOrder:    pluginOrder,
+			originalImages: originalImages,
+			id:             as.ID,
+			title:          as.Title,
+			icon:           as.Icon,
+			accepts:        slices.Clone(as.Accepts),
+			effect:         effect,
+			placements:     slices.Clone(as.Placements),
+			postActions:    postActions,
+			cue:            cloneActionCueSpec(as.Cue),
+			cueRegex:       cueRegex,
+			timeout:        time.Duration(as.TimeoutMS) * time.Millisecond,
 			run: func(ctx context.Context, c *actionContext) error {
 				started := time.Now()
-				err := a.Run(ctx, actionView{c, as.ID})
+				err := a.Run(ctx, actionView{c: c, id: as.ID, originalImages: originalImages})
 				e.perf.recordExec(spec.ID, time.Since(started))
 				return err
 			},
@@ -791,12 +795,26 @@ func (e *Engine) RestartPlugin(ctx context.Context, id PluginID) error {
 }
 
 func publicItem(i pipelineItem) plugin.Item {
-	out := plugin.Item{SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: slices.Clone(i.Formats),
+	return pluginItem(i, false)
+}
+
+func pluginItem(i pipelineItem, originalImages bool) plugin.Item {
+	formats := slices.Clone(i.Formats)
+	if !originalImages {
+		formats = slices.DeleteFunc(formats, clip.IsOriginalImage)
+	}
+	out := plugin.Item{SourceApplication: i.SourceApplication.Clone(), ID: i.ID, Type: i.Type, Text: i.Text, Formats: formats,
 		Origin: plugin.Origin{Kind: i.Origin.kind, DeviceID: string(i.Origin.deviceID), PluginID: i.Origin.pluginID}}
 	for _, f := range i.Files {
 		out.Files = append(out.Files, plugin.File{Name: f.Name, Size: f.Size})
 	}
 	return out
+}
+
+func legacyPluginParts(parts []PartDescriptor) []PartDescriptor {
+	return slices.DeleteFunc(parts, func(p PartDescriptor) bool {
+		return p.Kind == PartRepresentation && clip.IsOriginalImage(p.MIME)
+	})
 }
 
 type processView struct{ c *processingContext }
@@ -815,8 +833,9 @@ func (v processView) SetAuditReason(code string)      { v.c.SetAuditReason(code)
 func (v processView) SetExpire(d time.Duration) error { return v.c.SetExpire(d) }
 
 type actionView struct {
-	c  *actionContext
-	id string
+	c              *actionContext
+	id             string
+	originalImages bool
 }
 
 func (v actionView) Parts() []plugin.ActionPart { return v.c.Parts() }
@@ -825,7 +844,7 @@ func (v actionView) OpenPart(ctx context.Context, index int) (io.ReadCloser, err
 }
 
 func (v actionView) Action() string           { return v.id }
-func (v actionView) Item() plugin.Item        { return publicItem(v.c.Item()) }
+func (v actionView) Item() plugin.Item        { return pluginItem(v.c.Item(), v.originalImages) }
 func (v actionView) SetText(s string) error   { return v.c.SetText(s) }
 func (v actionView) OpenURL(u string) error   { return v.c.OpenURL(u) }
 func (v actionView) SetNotice(m string) error { return v.c.SetNotice(m) }

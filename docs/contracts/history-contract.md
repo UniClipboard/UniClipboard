@@ -35,7 +35,7 @@ func (e *Engine) BeginApplyHistory(ctx context.Context, req ApplyHistoryRequest)
 |---|---|
 | ID | HistoryID |
 | Revision | 持久化 uint64，创建为 1；每次有效元数据或同步摘要变更递增，CAS 使用此值 |
-| Kind | `directory_reference` for deferred selections; `directory` for immutable trees; otherwise files take priority over PNG/image and text. |
+| Kind | Use `directory_reference` for deferred selections and `directory` for immutable trees. Otherwise files take priority, then images (PNG, JPEG or TIFF), then text. |
 | Origin | Kind 为 local_system/remote_device/explicit/action/external/migration；DeviceID、PluginID 仅对应来源有值（external 来源的 PluginID 是后端实例，没有 DeviceID）；migration 不关联设备，不含秘密地址 |
 | SourceApplication | Optional application identity, attribution, and bounded cached PNG; see the [source application contract](source-application-contract.md). |
 | CreatedAtMs / UpdatedAtMs | 本机 commit 时间 / 最后一次有效变更时间；迁移例外保留旧库创建/活动时间，普通网络接收不采用远端时间 |
@@ -72,6 +72,8 @@ HistoryRevision 是数据库内持久化的历史集合修订号，每次历史�
 ## 4. 内容读取、更新与删除
 
 GetItem 不分配内容租约。RetainHistoryContent 在单一提交点检查记录存在且未到期，再返回当前实例的 ContentHandle；多个调用各自取得新租约，实例内可复用 ContentID。后续使用已有 ReadContent/LocalFilePath/ReleaseContent。历史持有引用与外部租约分开，ReleaseContent 不删除历史。
+
+History keeps TIFF and JPEG representations in private blobs with their original MIME, byte length, and bytes. Image-only content uses the `image` history kind. Retaining history pins the blob for the lifetime of the content lease and any open reader. Clients read the original bytes through `ReadContent`.
 
 `UpdateItemRequest{ID HistoryID, ExpectedRevision uint64, Tags *[]string, ExpiresAtMs *int64}`：两个可选字段至少给一个；非 nil Tags 替换全部标签（空数组清空）；ExpiresAtMs 为 0 清除期限，为正则必须晚于提交时本机当前时间，负数无效。插件的 SetExpire(duration) 仍从原 commit 起算，管理 API 使用绝对时间。全部字段校验成功且 Revision 一致才原子更新；相同值为成功无变化，不递增修订、不发事件、不改变排序。
 

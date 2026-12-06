@@ -3317,11 +3317,11 @@
     "pt-BR": "Verificando dados da v1 neste computador…",
     "ru": "Проверка данных v1 на этом компьютере…"
   },
-  "发现 UniClipboard v1 的数据": {
-    "en": "UniClipboard v1 data found",
-    "ja": "UniClipboard v1 のデータが見つかりました",
-    "pt-BR": "Dados do UniClipboard v1 encontrados",
-    "ru": "Найдены данные UniClipboard v1"
+  "发现 Unic v1 的数据": {
+    "en": "Unic v1 data found",
+    "ja": "Unic v1 のデータが見つかりました",
+    "pt-BR": "Dados do Unic v1 encontrados",
+    "ru": "Найдены данные Unic v1"
   },
   "手动选择目录": {
     "en": "Choose a folder manually",
@@ -3341,11 +3341,11 @@
     "pt-BR": "Iniciando o aplicativo…",
     "ru": "Запуск приложения…"
   },
-  "从 UniClipboard v1 导入历史": {
-    "en": "Import history from UniClipboard v1",
-    "ja": "UniClipboard v1 から履歴をインポート",
-    "pt-BR": "Importar histórico do UniClipboard v1",
-    "ru": "Импорт истории из UniClipboard v1"
+  "从 Unic v1 导入历史": {
+    "en": "Import history from Unic v1",
+    "ja": "Unic v1 から履歴をインポート",
+    "pt-BR": "Importar histórico do Unic v1",
+    "ru": "Импорт истории из Unic v1"
   },
   "导入后可在历史中直接使用。": {
     "en": "Imported records will be available in history.",
@@ -3413,11 +3413,11 @@
     "pt-BR": "A migração apenas lê os dados da v1. Os dados antigos não serão alterados nem excluídos.",
     "ru": "Перенос только читает данные v1. Старые данные не изменяются и не удаляются."
   },
-  "开始前，请先退出 UniClipboard v1。应用不会自动退出 v1。": {
-    "en": "Quit UniClipboard v1 before starting. This app will not quit v1 for you.",
-    "ja": "開始前に UniClipboard v1 を終了してください。自動的には終了しません。",
-    "pt-BR": "Feche o UniClipboard v1 antes de começar. Este aplicativo não fechará a v1 automaticamente.",
-    "ru": "Перед началом закройте UniClipboard v1. Приложение не закроет v1 автоматически."
+  "开始前，请先退出 Unic v1。应用不会自动退出 v1。": {
+    "en": "Quit Unic v1 before starting. This app will not quit v1 for you.",
+    "ja": "開始前に Unic v1 を終了してください。自動的には終了しません。",
+    "pt-BR": "Feche o Unic v1 antes de começar. Este aplicativo não fechará a v1 automaticamente.",
+    "ru": "Перед началом закройте Unic v1. Приложение не закроет v1 автоматически."
   },
   "另一个 unic 服务正在使用数据目录。请先停止该服务，然后重试。应用不会自动停止它。": {
     "en": "Another unic service is using the data directory. Stop it and retry. This app will not stop it automatically.",
@@ -3485,11 +3485,11 @@
     "pt-BR": "Lendo credenciais do sistema",
     "ru": "Чтение системных учётных данных"
   },
-  "系统可能请求访问 UniClipboard 凭据。请在系统窗口中允许访问。": {
-    "en": "The system may ask to access UniClipboard credentials. Allow access in the system dialog.",
-    "ja": "システムが UniClipboard の認証情報へのアクセスを求める場合があります。システムのダイアログで許可してください。",
-    "pt-BR": "O sistema pode solicitar acesso às credenciais do UniClipboard. Permita o acesso na janela do sistema.",
-    "ru": "Система может запросить доступ к учётным данным UniClipboard. Разрешите доступ в системном окне."
+  "系统可能请求访问 Unic 凭据。请在系统窗口中允许访问。": {
+    "en": "The system may ask to access Unic credentials. Allow access in the system dialog.",
+    "ja": "システムが Unic の認証情報へのアクセスを求める場合があります。システムのダイアログで許可してください。",
+    "pt-BR": "O sistema pode solicitar acesso às credenciais do Unic. Permita o acesso na janela do sistema.",
+    "ru": "Система может запросить доступ к учётным данным Unic. Разрешите доступ в системном окне."
   },
   "正在导入记录": {
     "en": "Importing records",
@@ -4475,9 +4475,9 @@
     "pt-BR": "Válido por 300s · Uso único",
     "ru": "Действует 300 с · Одноразовый"
   },
-  "在另一台设备的 UniClipboard 中输入下方一次性配对码，随后核对指纹即可完成关联。": {
+  "在另一台设备的 Unic 中输入下方一次性配对码，随后核对指纹即可完成关联。": {
     "en": "Enter this one-time code on the other device, then verify fingerprints to finish pairing.",
-    "ja": "別のデバイスの UniClipboard にこのワンタイムコードを入力し、フィンガープリントを確認して関連付けます。",
+    "ja": "別のデバイスの Unic にこのワンタイムコードを入力し、フィンガープリントを確認して関連付けます。",
     "pt-BR": "Digite este código único no outro dispositivo e confirme as impressões digitais para concluir.",
     "ru": "Введите этот одноразовый код на другом устройстве и сверьте отпечатки для завершения."
   },
@@ -5015,11 +5015,11 @@
     "pt-BR": "Nome do canal",
     "ru": "Название канала"
   },
-  "外部渠道无法提供 UniClipboard 设备身份证明，因此没有设备指纹，也不共享设备级信任。": {
-    "en": "External channels do not provide UniClipboard device identity proof, so they have no fingerprint and do not share device-level trust.",
-    "ja": "外部チャネルは UniClipboard のデバイス身元証明を提供しないため、フィンガープリントやデバイスレベルの信頼を共有しません。",
-    "pt-BR": "Canais externos não fornecem prova de identidade UniClipboard; não possuem impressão digital nem confiança de dispositivo.",
-    "ru": "Внешние каналы не подтверждают личность устройства UniClipboard, не имеют отпечатка и не разделяют доверие устройств."
+  "外部渠道无法提供 Unic 设备身份证明，因此没有设备指纹，也不共享设备级信任。": {
+    "en": "External channels do not provide Unic device identity proof, so they have no fingerprint and do not share device-level trust.",
+    "ja": "外部チャネルは Unic のデバイス身元証明を提供しないため、フィンガープリントやデバイスレベルの信頼を共有しません。",
+    "pt-BR": "Canais externos não fornecem prova de identidade Unic; não possuem impressão digital nem confiança de dispositivo.",
+    "ru": "Внешние каналы не подтверждают личность устройства Unic, не имеют отпечатка и не разделяют доверие устройств."
   },
   "渠道控制": {
     "en": "Channel controls",
@@ -6377,11 +6377,11 @@
     "pt-BR": "Sobre e mantenedores",
     "ru": "О проекте и сопровождающих"
   },
-  "© 2025 UniClipboard. All rights reserved.": {
-    "en": "© 2025 UniClipboard. All rights reserved.",
-    "ja": "© 2025 UniClipboard. All rights reserved.",
-    "pt-BR": "© 2025 UniClipboard. Todos os direitos reservados.",
-    "ru": "© 2025 UniClipboard. Все права защищены."
+  "© 2025 Unic. All rights reserved.": {
+    "en": "© 2025 Unic. All rights reserved.",
+    "ja": "© 2025 Unic. All rights reserved.",
+    "pt-BR": "© 2025 Unic. Todos os direitos reservados.",
+    "ru": "© 2025 Unic. Все права защищены."
   },
   "切换到内测版？": {
     "en": "Switch to Alpha?",
@@ -6390,10 +6390,10 @@
     "ru": "Перейти на альфа-канал?"
   },
   "内测版可能包含未充分验证的功能和回归问题。切换后会立即检查内测版更新。": {
-    "en": "Alpha builds may include features and regressions that have not been fully validated. UniClipboard will check the alpha channel immediately after switching.",
+    "en": "Alpha builds may include features and regressions that have not been fully validated. Unic will check the alpha channel immediately after switching.",
     "ja": "アルファ ビルドには、完全に検証されていない機能やリグレッションが含まれている場合があります。切り替え直後にアルファ チャネルの更新を確認します。",
-    "pt-BR": "As versões alpha podem trazer recursos e regressões que ainda não foram totalmente validados. O UniClipboard vai verificar o canal alpha logo após a mudança.",
-    "ru": "Альфа-сборки могут содержать не до конца проверенные функции и регрессии. Сразу после переключения UniClipboard проверит альфа-канал."
+    "pt-BR": "As versões alpha podem trazer recursos e regressões que ainda não foram totalmente validados. O Unic vai verificar o canal alpha logo após a mudança.",
+    "ru": "Альфа-сборки могут содержать не до конца проверенные функции и регрессии. Сразу после переключения Unic проверит альфа-канал."
   },
   "继续切换": {
     "en": "Switch",
@@ -8111,11 +8111,11 @@
     "pt-BR": "Outros dispositivos precisam atualizar para o v2 e parear novamente",
     "ru": "Другие устройства нужно обновить до v2 и подключить заново"
   },
-  "开始前，请先退出 UniClipboard v1。": {
-    "en": "Please quit UniClipboard v1 before starting.",
-    "ja": "開始前に UniClipboard v1 を終了してください。",
-    "pt-BR": "Feche o UniClipboard v1 antes de começar.",
-    "ru": "Перед началом закройте UniClipboard v1."
+  "开始前，请先退出 Unic v1。": {
+    "en": "Please quit Unic v1 before starting.",
+    "ja": "開始前に Unic v1 を終了してください。",
+    "pt-BR": "Feche o Unic v1 antes de começar.",
+    "ru": "Перед началом закройте Unic v1."
   },
   "应用不会自动退出旧版进程；若 v1 仍在运行并回收文件，可能导致个别附件缺失。": {
     "en": "The app will not quit v1 automatically; if v1 is still running, some attachments may be missing.",
@@ -9659,6 +9659,12 @@
     "pt-BR": "Limite de tamanho excedido",
     "ru": "Превышен лимит размера"
   },
+  "请更新接收设备上的 Unic，以接收原格式图片": {
+    "en": "Update Unic on the receiving device to receive images in their original format",
+    "ja": "元の形式の画像を受信するには、受信側の Unic をアップデートしてください",
+    "pt-BR": "Atualize o Unic no dispositivo receptor para receber imagens no formato original",
+    "ru": "Обновите Unic на принимающем устройстве, чтобы получать изображения в исходном формате"
+  },
   "已开启": {
     "en": "On",
     "ja": "オン",
@@ -9803,9 +9809,9 @@
     "pt-BR": "Código QR indisponível",
     "ru": "QR-код недоступен"
   },
-  "在另一台设备的 UniClipboard 中扫码或输入下方一次性配对码，随后核对指纹即可完成关联。": {
+  "在另一台设备的 Unic 中扫码或输入下方一次性配对码，随后核对指纹即可完成关联。": {
     "en": "Scan the QR code or enter this one-time code on the other device, then verify fingerprints to finish pairing.",
-    "ja": "別のデバイスの UniClipboard で QR コードをスキャンするかワンタイムコードを入力し、フィンガープリントを確認して関連付けます。",
+    "ja": "別のデバイスの Unic で QR コードをスキャンするかワンタイムコードを入力し、フィンガープリントを確認して関連付けます。",
     "pt-BR": "Escaneie o código QR ou digite este código único no outro dispositivo e confirme as impressões digitais para concluir.",
     "ru": "Отсканируйте QR-код или введите этот одноразовый код на другом устройстве и сверьте отпечатки для завершения."
   },
@@ -11327,11 +11333,11 @@
     "pt-BR": "A cota mensal é compartilhada entre dispositivos da mesma conta e renovada mensalmente (UTC). Pode haver breve atraso na contabilização. P2P direto não consome cota.",
     "ru": "Месячный лимит общий для всех устройств аккаунта и сбрасывается ежемесячно (UTC). Возможна небольшая задержка учета. Прямая P2P-синхронизация лимит не расходует."
   },
-  "自建中转服务独立于 UniClipboard Cloud 账号与月度配额体系。": {
-    "en": "Self-hosted relay servers are independent of UniClipboard Cloud accounts and monthly quotas.",
-    "ja": "自前リレーサーバーは UniClipboard Cloud のアカウントおよび月間上限とは独立しています。",
-    "pt-BR": "Servidores relay próprios são independentes das contas e cotas mensais do UniClipboard Cloud.",
-    "ru": "Собственный сервер ретрансляции не зависит от аккаунта UniClipboard Cloud и месячных лимитов."
+  "自建中转服务独立于 Unic Cloud 账号与月度配额体系。": {
+    "en": "Self-hosted relay servers are independent of Unic Cloud accounts and monthly quotas.",
+    "ja": "自前リレーサーバーは Unic Cloud のアカウントおよび月間上限とは独立しています。",
+    "pt-BR": "Servidores relay próprios são independentes das contas e cotas mensais do Unic Cloud.",
+    "ru": "Собственный сервер ретрансляции не зависит от аккаунта Unic Cloud и месячных лимитов."
   },
   "本月用量": {
     "en": "Monthly usage",

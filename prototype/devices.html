@@ -2,7 +2,7 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<title>UniClipboard · 设备管理重设计原型（BoardUI v2）</title>
+<title>Unic · 设备管理重设计原型（BoardUI v2）</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <style>
 :root {
@@ -1951,7 +1951,7 @@ function renderInspector() {
         ` : ""}
         <div class="notice info">
           <div class="notice-body">
-            <div class="notice-sub">外部渠道无法提供 UniClipboard 设备身份证明，因此没有设备指纹，也不共享设备级信任。</div>
+            <div class="notice-sub">外部渠道无法提供 Unic 设备身份证明，因此没有设备指纹，也不共享设备级信任。</div>
           </div>
         </div>
         <div class="sec">
@@ -2211,7 +2211,7 @@ function renderTaskSheet() {
         <div class="footnote" style="font-size:12.5px">
           ${targetDev
             ? `在「${esc(deviceDisplayName(targetDev))}」上输入下方配对码或票据，核对指纹后将为其新增此同步路径。`
-            : "在另一台设备的 UniClipboard 中输入下方一次性配对码，随后核对指纹即可完成关联。"}
+            : "在另一台设备的 Unic 中输入下方一次性配对码，随后核对指纹即可完成关联。"}
         </div>
         ${S.inviteMode === "code" ? `
           <div class="code-boxes">

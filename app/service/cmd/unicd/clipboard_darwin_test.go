@@ -79,7 +79,7 @@ func TestDarwinOnDemandClipboardEnableNoPreexistingBroadcast(t *testing.T) {
 	mux := http.NewServeMux()
 	lc.Register(mux)
 	mux.Handle("/", server.Handler(node, settings))
-	waitClip := registerDesktopClipboard(ctx, mux, sock, lc, node.ApplyPlainTextHistory)
+	waitClip := registerDesktopClipboard(ctx, mux, sock, lc, node)
 	srv := &http.Server{Handler: mux}
 	go func() { _ = srv.Serve(ln) }()
 	defer func() {

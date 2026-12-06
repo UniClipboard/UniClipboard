@@ -18,6 +18,11 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 		p.imageDragging = false
 	}
 	img := p.quickImage(e)
+	canShowOriginal := img.showsOriginalSize()
+	if !canShowOriginal {
+		p.actualSize = false
+		p.imageDragging = false
+	}
 	stage := ui.Column(c).FillWidth().Grow(1).MinHeight(0).Clip().Background(a.muted).Label(e.title)
 	bounds := stage.Bounds()
 	width, height := float32(800), float32(500)
@@ -40,7 +45,7 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 			if ev.Button != 0 {
 				return false
 			}
-			if ev.Clicks == 2 {
+			if ev.Clicks == 2 && canShowOriginal {
 				toggle()
 				return true
 			}
@@ -67,7 +72,11 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 	})
 	stage.Children(func() {
 		if img.source == nil {
-			k.ShimmerBox(c.Key("img-preview-skel"), 0).Fill()
+			if e.previewError != "" {
+				ui.Text(c, p.tr(e.previewError)).FontSize(12).TextColor(a.quiet).Padding(14)
+			} else {
+				k.ShimmerBox(c.Key("img-preview-skel"), 0).Fill()
+			}
 			return
 		}
 		if p.actualSize {
@@ -86,6 +95,8 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 				if ext := qpFileExtensionBadge(e); ext != "" {
 					format = ext
 				}
+			} else if img.history != nil && img.history.mediaType != "" {
+				format = strings.ToUpper(strings.TrimPrefix(img.history.mediaType, "image/"))
 			}
 			meta := fmt.Sprintf(p.tr("%.0f × %.0f · PNG · 来自 %s"), width, height, e.source)
 			if format != "PNG" {
@@ -94,11 +105,13 @@ func (p *quickPanelState) imagePreview(c *ui.Context, k desktopkit.Kit, a qpPale
 			ui.Row(c).Absolute().Top(12).Left(12).Padding(5, 8).Radius(6).Background(a.background).Opacity(opacity).Children(func() {
 				ui.Text(c, meta).FontSize(11).TextColor(a.quiet)
 			})
-			label := p.tr("原始尺寸")
-			if p.actualSize {
-				label = p.tr("完整显示")
+			if canShowOriginal {
+				label := p.tr("原始尺寸")
+				if p.actualSize {
+					label = p.tr("完整显示")
+				}
+				ui.ButtonBase(c.Key("zoom")).Label(label).Disabled(opacity <= 0).KeepFocus().Absolute().Right(12).Bottom(12).Height(28).PaddingX(10).Radius(6).Background(a.background).Opacity(opacity).Children(func() { ui.Text(c, label).FontSize(12) }).OnClick(toggle)
 			}
-			ui.ButtonBase(c.Key("zoom")).Label(label).Disabled(opacity <= 0).KeepFocus().Absolute().Right(12).Bottom(12).Height(28).PaddingX(10).Radius(6).Background(a.background).Opacity(opacity).Children(func() { ui.Text(c, label).FontSize(12) }).OnClick(toggle)
 		}
 	})
 	if e.kind == "文件" {

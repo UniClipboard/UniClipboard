@@ -5,7 +5,7 @@
 # Torne cada cópia mais útil.
 
 <p>
-  O <strong>Unic (anteriormente UniClipboard)</strong> é um espaço nativo e local-first para gerenciar sua área de transferência e sincronizar entre dispositivos no Windows, macOS, Linux, iOS, Android e terminal.<br />
+  O <strong>Unic</strong> é um espaço nativo e local-first para gerenciar sua área de transferência e sincronizar entre dispositivos no Windows, macOS, Linux, iOS, Android e terminal.<br />
   Busca rápida no histórico, Painel rápido, prévias inteligentes, plugins e sincronização P2P criptografada — sem conta e sem nuvem.
 </p>
 
@@ -133,7 +133,7 @@ Veja todos os comandos no [guia da CLI](app/service/README.md).
 
 Relate problemas de segurança de forma privada, conforme o [SECURITY.md](SECURITY.md).
 
-## Atualizando do UniClipboard v1
+## Atualizando do Unic v1
 
 O v2 importa todo o seu histórico do v1: texto, imagens, arquivos e etiquetas. Siga o assistente ao abrir o v2 pela primeira vez ou importe depois em **Configurações › Armazenamento › Migrar da v1**.
 

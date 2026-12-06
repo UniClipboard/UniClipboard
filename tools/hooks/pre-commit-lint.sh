@@ -3,6 +3,9 @@ set -euo pipefail
 
 root=$(git rev-parse --show-toplevel)
 cd "$root"
+# Git sets GIT_DIR for the hook. Keep nested Go modules in the same worktree
+# when golangci-lint reads the staged diff.
+export GIT_WORK_TREE="$root"
 export GOWORK=off
 args=(run -c "$root/.golangci-strict.yml" --allow-serial-runners)
 if git rev-parse --verify HEAD >/dev/null 2>&1; then

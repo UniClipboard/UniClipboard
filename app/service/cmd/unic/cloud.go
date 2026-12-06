@@ -17,18 +17,18 @@ import (
 	"github.com/uniclipboard/unic/internal/relayclient"
 )
 
-const cloudUsage = `Sign in to UniClipboard Cloud and manage Cloud-backed features (such as Hybrid Relay).
+const cloudUsage = `Sign in to Unic Cloud and manage Cloud-backed features (such as Hybrid Relay).
 
 Usage:
   unic cloud <command> [flags]
 
 Commands:
-  login                 Sign in to UniClipboard Cloud in the browser and unlock Cloud services
-  status                Show current UniClipboard Cloud account status
-  logout                Sign out of UniClipboard Cloud and clear local session credentials
+  login                 Sign in to Unic Cloud in the browser and unlock Cloud services
+  status                Show current Unic Cloud account status
+  logout                Sign out of Unic Cloud and clear local session credentials
 
 Flags:
-  --cloud-url URL       Override UniClipboard Cloud origin (default $UNIC_CLOUD_URL or https://cloud.uniclipboard.app)
+  --cloud-url URL       Override Unic Cloud origin (default $UNIC_CLOUD_URL or https://cloud.uniclipboard.app)
   --no-browser          Print the sign-in URL instead of launching the system browser (login)
   --no-relay            Sign in to Cloud without automatically enabling Hybrid Relay (login)
   --keep-relay          Keep local Hybrid Relay settings after signing out (logout)
@@ -117,7 +117,7 @@ func runCloudLogin(ctx context.Context, args []string, stdout, stderr io.Writer,
 		HTTPClient: deps.httpClient,
 		OpenBrowser: func(authURL string) error {
 			if noBrowser {
-				_, _ = fmt.Fprintf(stderr, "Open this URL in your browser to sign in to UniClipboard Cloud:\n  %s\n", authURL)
+				_, _ = fmt.Fprintf(stderr, "Open this URL in your browser to sign in to Unic Cloud:\n  %s\n", authURL)
 				return nil
 			}
 			if berr := cloudauth.OpenSystemBrowser(authURL); berr != nil {
@@ -125,7 +125,7 @@ func runCloudLogin(ctx context.Context, args []string, stdout, stderr io.Writer,
 				return nil
 			}
 			if !asJSON {
-				_, _ = fmt.Fprintln(stderr, "Waiting for browser sign-in in UniClipboard Cloud...")
+				_, _ = fmt.Fprintln(stderr, "Waiting for browser sign-in in Unic Cloud...")
 			}
 			return nil
 		},
@@ -191,9 +191,9 @@ func runCloudLogin(ctx context.Context, args []string, stdout, stderr io.Writer,
 		})
 	}
 	if !noRelay && strings.TrimSpace(cur.Sync.Relay.URL) == "" && relayEnabled {
-		_, _ = fmt.Fprintf(stdout, "Signed in to UniClipboard Cloud as %s. Hybrid Relay enabled (%s).\n", status.Account, relayURL)
+		_, _ = fmt.Fprintf(stdout, "Signed in to Unic Cloud as %s. Hybrid Relay enabled (%s).\n", status.Account, relayURL)
 	} else {
-		_, _ = fmt.Fprintf(stdout, "Signed in to UniClipboard Cloud as %s.\n", status.Account)
+		_, _ = fmt.Fprintf(stdout, "Signed in to Unic Cloud as %s.\n", status.Account)
 	}
 	return nil
 }
@@ -219,14 +219,14 @@ func runCloudStatus(args []string, stdout io.Writer, asJSON bool) error {
 	}
 	switch status.State {
 	case cloudauth.SessionStateReauthRequired:
-		_, _ = fmt.Fprintf(stdout, "UniClipboard Cloud session for %s (%s) expired or was revoked. Run `unic cloud login` to sign in again.\n", status.Account, status.CloudURL)
+		_, _ = fmt.Fprintf(stdout, "Unic Cloud session for %s (%s) expired or was revoked. Run `unic cloud login` to sign in again.\n", status.Account, status.CloudURL)
 	case cloudauth.SessionStateActive:
-		_, _ = fmt.Fprintf(stdout, "Signed in to UniClipboard Cloud (%s) as %s\n", status.CloudURL, status.Account)
+		_, _ = fmt.Fprintf(stdout, "Signed in to Unic Cloud (%s) as %s\n", status.CloudURL, status.Account)
 		if status.CredentialPrefix != "" {
 			_, _ = fmt.Fprintf(stdout, "Managed relay credential: %s\n", status.CredentialPrefix)
 		}
 	default:
-		_, _ = fmt.Fprintln(stdout, "Not signed in to UniClipboard Cloud. Run `unic cloud login` to sign in.")
+		_, _ = fmt.Fprintln(stdout, "Not signed in to Unic Cloud. Run `unic cloud login` to sign in.")
 	}
 	return nil
 }
@@ -279,6 +279,6 @@ func runCloudLogout(ctx context.Context, args []string, stdout io.Writer, asJSON
 	if asJSON {
 		return json.NewEncoder(stdout).Encode(map[string]any{"signed_out": true})
 	}
-	_, _ = fmt.Fprintln(stdout, "Signed out of UniClipboard Cloud.")
+	_, _ = fmt.Fprintln(stdout, "Signed out of Unic Cloud.")
 	return nil
 }

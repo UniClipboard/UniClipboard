@@ -1,4 +1,4 @@
-export const appName = 'UniClipboard'
+export const appName = 'Unic'
 export const docsRoute = '/'
 export const docsImageRoute = '/og'
 export const docsContentRoute = '/llms.mdx'

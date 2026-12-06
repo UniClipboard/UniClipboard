@@ -3,8 +3,10 @@
 package nativeboard
 
 import (
+	"bytes"
 	"os"
 	"runtime"
+	"structs"
 	"sync"
 	"unsafe"
 
@@ -131,24 +133,62 @@ func pasteboardSource(board objc.ID) (uint64, *sourceapp.Application) {
 				icon = send(ws, "iconForFile:", path)
 			}
 		}
-		if icon == 0 {
-			return nil
-		}
-		tiff := send(icon, "TIFFRepresentation")
-		rep := send(objc.ID(objc.GetClass("NSBitmapImageRep")), "imageRepWithData:", tiff)
-		if rep == 0 {
-			return nil
-		}
-		data := send(rep, "representationUsingType:properties:", uint64(4), send(objc.ID(objc.GetClass("NSDictionary")), "dictionary"))
-		n := objc.Send[uint64](data, objc.RegisterName("length"))
-		if n == 0 || n > 4<<20 {
-			return nil
-		}
-		p := objc.Send[unsafe.Pointer](data, objc.RegisterName("bytes"))
-		if p == nil {
-			return nil
-		}
-		return SmallPNG(unsafe.Slice((*byte)(p), int(n)))
+		return renderSourceIcon(icon)
 	})
 	return token, a
+}
+
+// sourceIconRect matches the by-value NSRect ABI on both macOS architectures.
+type sourceIconRect struct {
+	_      structs.HostLayout
+	X, Y   float64
+	Width  float64
+	Height float64
+}
+
+// renderSourceIcon runs on the caller's locked OS thread with an autorelease pool.
+func renderSourceIcon(icon objc.ID) []byte {
+	if !objc.Send[bool](icon, objc.RegisterName("isValid")) {
+		return nil
+	}
+	const edge = 64
+	const bytesPerRow = edge * 4
+	rep := send(send(objc.ID(objc.GetClass("NSBitmapImageRep")), "alloc"),
+		"initWithBitmapDataPlanes:pixelsWide:pixelsHigh:bitsPerSample:samplesPerPixel:hasAlpha:isPlanar:colorSpaceName:bytesPerRow:bitsPerPixel:",
+		uintptr(0), int64(edge), int64(edge), int64(8), int64(4), true, false, nsString("NSDeviceRGBColorSpace"), int64(bytesPerRow), int64(32))
+	if rep == 0 {
+		return nil
+	}
+	defer send(rep, "release")
+	colorSpace := send(objc.ID(objc.GetClass("NSColorSpace")), "sRGBColorSpace")
+	bitmap := send(rep, "bitmapImageRepByRetaggingWithColorSpace:", colorSpace)
+	pixels := objc.Send[*byte](bitmap, objc.RegisterName("bitmapData"))
+	if pixels == nil {
+		return nil
+	}
+	clear(unsafe.Slice(pixels, bytesPerRow*edge))
+	graphics := objc.ID(objc.GetClass("NSGraphicsContext"))
+	ctx := send(graphics, "graphicsContextWithBitmapImageRep:", bitmap)
+	if ctx == 0 {
+		return nil
+	}
+	send(graphics, "saveGraphicsState")
+	defer send(graphics, "restoreGraphicsState")
+	send(graphics, "setCurrentContext:", ctx)
+	const highInterpolation = 3
+	send(ctx, "setImageInterpolation:", int64(highInterpolation))
+	// AppKit selects a representation for the destination bitmap.
+	send(icon, "drawInRect:", sourceIconRect{Width: edge, Height: edge})
+
+	const pngFileType = 4
+	data := send(bitmap, "representationUsingType:properties:", uint64(pngFileType), send(objc.ID(objc.GetClass("NSDictionary")), "dictionary"))
+	n := objc.Send[uint64](data, objc.RegisterName("length"))
+	if n == 0 || n > sourceapp.MaxIconBytes {
+		return nil
+	}
+	png := objc.Send[*byte](data, objc.RegisterName("bytes"))
+	if png == nil {
+		return nil
+	}
+	return bytes.Clone(unsafe.Slice(png, int(n)))
 }

@@ -25,7 +25,7 @@ Use the following exact Simplified Chinese product copy:
 
 | Element | Copy |
 |---|---|
-| Heading | 欢迎使用 UniClipboard |
+| Heading | 欢迎使用 Unic |
 | Slogan | 让每一次复制更有用 |
 | Primary action | 开始使用 |
 

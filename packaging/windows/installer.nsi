@@ -18,7 +18,7 @@ VIProductVersion "@VERSION@.@BUILD@"
 VIAddVersionKey "ProductName" "Unic"
 VIAddVersionKey "FileDescription" "Unic installer"
 VIAddVersionKey "FileVersion" "@VERSION@.@BUILD@"
-VIAddVersionKey "LegalCopyright" "UniClipboard Contributors"
+VIAddVersionKey "LegalCopyright" "Unic Contributors"
 
 !define MUI_ICON "@PAYLOAD@/icon.ico"
 !define MUI_UNICON "@PAYLOAD@/icon.ico"

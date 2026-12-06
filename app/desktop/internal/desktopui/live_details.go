@@ -52,6 +52,7 @@ func copyDetail(dst *entry, src entry) {
 	dst.text, dst.image, dst.rich = src.text, src.image, src.rich
 	dst.picture = src.picture
 	dst.contentError, dst.folder = src.contentError, src.folder
+	dst.previewError = src.previewError
 	dst.linkPreview, dst.verificationCode, dst.previewRevision = src.linkPreview, src.verificationCode, src.previewRevision
 	dst.verificationCandidate = src.verificationCandidate
 	dst.colorPreview, dst.jsonPreview, dst.qrPreview = src.colorPreview, src.jsonPreview, src.qrPreview
@@ -104,9 +105,8 @@ func (l *liveState) dropDetail(d *viewState, id string) {
 	l.contentSerial++
 }
 
-// releaseSelectedOriginal drops any cached full-resolution selected image
-// (edge == 0) and cancels in-flight full-resolution reads when leaving the
-// History workspace so non-history pages do not retain a full-size preview.
+// releaseSelectedOriginal drops the selected preview tier (edge == 0) and
+// cancels its reads when leaving the History workspace.
 func (l *liveState) releaseSelectedOriginal(d *viewState) {
 	for id, read := range l.detailReads {
 		if read.edge == 0 {

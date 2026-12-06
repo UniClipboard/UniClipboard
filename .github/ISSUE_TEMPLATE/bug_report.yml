@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with UniClipboard
+description: Report a problem with Unic
 title: "[Bug] "
 body:
   - type: input

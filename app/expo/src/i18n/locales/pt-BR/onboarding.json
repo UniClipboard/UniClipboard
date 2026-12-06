@@ -90,7 +90,7 @@
     },
     "stepBadge": "{{current}} / {{total}} · {{label}}",
     "slides": {
-      "welcomeTitle": "Boas-vindas ao UniClipboard",
+      "welcomeTitle": "Boas-vindas ao Unic",
       "welcomeSlogan": "Torne cada cópia mais útil",
       "badgeNoAccount": "Sem conta",
       "badgeE2ee": "Criptografia ponta a ponta",

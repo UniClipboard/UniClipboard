@@ -155,7 +155,7 @@ An independent native package needs in-window BoardUI-styled popups for visual e
 | Add BoardUI to current `Kit{Skin,Dark}` | One factory and call site vocabulary | Skin-specific internal branches; platform-dependent geometry; only 59 original public methods; native menu routing; press feedback; no complete date/grid/agent suite | Suitable only if accepting approximation. Does not satisfy the requested invariant by itself. |
 | Reusable Go BoardUI package using mygo | Preserves source vocabulary, native behavior, independent versioning and exact style | One explicit product adapter; license/resource ownership; API must be proven on slice | Preferred for high fidelity. Start isolated, do not migrate product pages during library research. |
 
-Proposed smallest package: one native component package, generated resources beside it, and one fixture application. Do not create a separate theme service, virtual DOM or generic event bus. Place the first trial under the desktop boundary. Keep it independent of UniClipboard domain DTOs and internal Kit types so it can be extracted to its final Go module after the slice proves the API. That is one implementation moving to its final distribution location, not concurrent replacement libraries. Decide the publication location before committing substantial library code.
+Proposed smallest package: one native component package, generated resources beside it, and one fixture application. Do not create a separate theme service, virtual DOM or generic event bus. Place the first trial under the desktop boundary. Keep it independent of Unic domain DTOs and internal Kit types so it can be extracted to its final Go module after the slice proves the API. That is one implementation moving to its final distribution location, not concurrent replacement libraries. Decide the publication location before committing substantial library code.
 
 Use a small value factory containing an immutable resolved theme. Methods take `*ui.Context`, typed Props and explicit state; return `ui.Element` or small interaction results. Preserve named BoardUI variants/sizes. Use mygo comparable state keys and stable item IDs. Expose optional selected values explicitly rather than encoding no-selection as a valid first item. Do not mirror React callbacks mechanically or export DOM class strings as a Go styling API.
 
@@ -251,7 +251,7 @@ Public source, downloaded npm dependencies and caches were isolated under ignore
 
 ### Replay the research identity checks
 
-Run from this UniClipboard worktree. These commands retrieve only public source into a separate ignored directory. They do not start a GUI or install a component into the product. They verify the pinned export rather than promising that an unavailable live registry will now succeed.
+Run from this Unic worktree. These commands retrieve only public source into a separate ignored directory. They do not start a GUI or install a component into the product. They verify the pinned export rather than promising that an unavailable live registry will now succeed.
 
 ```sh
 mkdir -p .build/boardui-research-replay

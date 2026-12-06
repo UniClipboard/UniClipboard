@@ -176,7 +176,7 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
 
   signIn: async (options) => {
     if (!isNativeEngineAvailable()) {
-      throw new Error('UniClipboard Engine is unavailable.');
+      throw new Error('Unic Engine is unavailable.');
     }
     if (get().busy) {
       throw new Error('Cloud sign-in is already in progress.');
@@ -208,7 +208,7 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
 
   ensureRelay: async () => {
     if (!isNativeEngineAvailable()) {
-      throw new Error('UniClipboard Engine is unavailable.');
+      throw new Error('Unic Engine is unavailable.');
     }
     if (get().busy) {
       return get().status ?? SIGNED_OUT_STATUS;
@@ -247,7 +247,7 @@ export const useCloudStore = create<CloudStoreState>((set, get) => ({
 
   deleteAccount: async () => {
     if (!isNativeEngineAvailable()) {
-      throw new Error('UniClipboard Engine is unavailable.');
+      throw new Error('Unic Engine is unavailable.');
     }
     if (get().busy) {
       throw new Error('Cloud operation is already in progress.');

@@ -27,6 +27,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/identity"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
@@ -787,7 +788,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	bodyConn := &bodyDeadlineConn{Conn: conn}
 	w := wire.NewConn(bodyConn)
-	var localCaps []string
+	localCaps := []string{wire.CapOriginalImages}
 	if !b.cfg.DisableClipAck {
 		localCaps = append(localCaps, wire.CapClipAck)
 	}
@@ -898,7 +899,8 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			relayChunkAckCap: relayChunkAckCap, chunkAckQueue: make(chan wire.RelayChunkAck, 64),
 			chunkProgressCap: relayChunkAckCap && slices.Contains(h.Caps, wire.CapRelayChunkProgress),
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
-			done: make(chan struct{}), exited: make(chan struct{}),
+			originalImagesCap: slices.Contains(h.Caps, wire.CapOriginalImages),
+			done:              make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
 		bodyConn.lastTxNs = &s.lastTxUnixNs
@@ -1035,6 +1037,7 @@ type session struct {
 	chunkAckWaiters    map[string]chan plugin.RelayChunkAck
 	chunkAckQueue      chan wire.RelayChunkAck
 	deviceInfoCap      bool
+	originalImagesCap  bool
 	deviceInfoWake     chan struct{}
 	deviceInfoAccepted bool
 	link               peerLinkCache // guarded by b.mu
@@ -1494,11 +1497,12 @@ func (s *session) handleRelayProfile(raw []byte) {
 	s.b.mu.Unlock()
 	if cb != nil {
 		cb(s.peerID, plugin.RelayProfile{
-			RelayOrigin:   msg.RelayOrigin,
-			MailboxID:     msg.MailboxID,
-			DeliveryToken: msg.DeliveryToken,
-			MaxBytes:      msg.MaxBytes,
-			Epoch:         msg.Epoch,
+			RelayOrigin:    msg.RelayOrigin,
+			MailboxID:      msg.MailboxID,
+			DeliveryToken:  msg.DeliveryToken,
+			MaxBytes:       msg.MaxBytes,
+			Epoch:          msg.Epoch,
+			OriginalImages: s.originalImagesCap,
 		})
 	}
 }
@@ -1929,6 +1933,11 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if sess.connID != m.ConnectionID || subtle.ConstantTimeCompare([]byte(sess.token), []byte(m.SessionToken)) != 1 {
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeConflict)
 	}
+	for _, part := range m.Clip.Parts {
+		if part.Kind == "representation" && clip.IsOriginalImage(part.MIME) && !sess.originalImagesCap {
+			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
+		}
+	}
 	sendStart := time.Now()
 	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
 	if err != nil {
@@ -1991,11 +2000,13 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		})
 	}()
 	var open []io.Closer
-	defer func() {
+	closeParts := func() {
 		for _, c := range open {
 			_ = c.Close()
 		}
-	}()
+		open = nil
+	}
+	defer closeParts()
 	out := make([]wire.OutPart, len(m.Clip.Parts))
 	var srcErr error
 	for i, p := range m.Clip.Parts {
@@ -2007,6 +2018,23 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		op := wire.OutPart{Size: int64(p.Size), R: &srcReader{r: rc, fail: &srcErr}}
 		if p.Kind == "file" {
 			op.Kind, op.Name = "file", p.Name
+		} else if clip.IsOriginalImage(p.MIME) {
+			op.Kind, op.Name = "image", p.MIME
+			if p.MIME == clip.TIFF {
+				packed, packedSize, packErr := wire.PackTIFF(ctx, "", op.R, op.Size)
+				if packed != nil {
+					open = append(open, packed)
+				}
+				switch {
+				case srcErr != nil:
+					return rpc.SendResult{}, srcErr
+				case ctx.Err() != nil:
+					return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
+				case packErr != nil:
+					return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
+				}
+				op.R, op.PackedSize = packed, packedSize
+			}
 		} else {
 			op.Kind, op.Name = "fmt", p.MIME
 		}
@@ -2049,6 +2077,7 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	// Release the write lock immediately once the body is written so concurrent
 	// bidirectional sends and inbound clip_ack writes can never deadlock.
 	sess.releaseWrite()
+	closeParts()
 	if writeErr != nil {
 		if srcErr != nil {
 			sess.closeWith("io_failure") // the stream may be out of step: start over
@@ -2197,6 +2226,11 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	if m.Hedged && (!s.hedgeCap || !m.HedgeEligible()) {
 		return ErrProtocol
 	}
+	for _, part := range m.Parts {
+		if part.Kind == "image" && !s.originalImagesCap {
+			return ErrProtocol
+		}
+	}
 	// Header waits remain unbounded; only a declared body uses the I/O budget.
 	s.readingBody.Store(true)
 	defer s.readingBody.Store(false)
@@ -2227,7 +2261,7 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		}
 		o.Clip.Parts = append(o.Clip.Parts, cp)
 	}
-	if o.Validate() != nil {
+	if o.ValidateOriginalImages() != nil {
 		return discardAndAck() // malformed for the Engine: read and drop
 	}
 	base := context.Background()
@@ -2323,7 +2357,8 @@ type recvParts struct {
 }
 
 type recvBody struct {
-	r      io.Reader
+	r      *io.LimitedReader
+	reader io.ReadCloser
 	left   int64
 	closed bool
 }
@@ -2332,7 +2367,7 @@ func (b *recvBody) Read(p []byte) (int, error) {
 	if b.closed {
 		return 0, io.ErrClosedPipe
 	}
-	n, err := b.r.Read(p)
+	n, err := b.reader.Read(p)
 	b.left -= int64(n)
 	if err == io.EOF && b.left > 0 {
 		err = io.ErrUnexpectedEOF
@@ -2340,7 +2375,13 @@ func (b *recvBody) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (b *recvBody) Close() error { b.closed = true; return nil }
+func (b *recvBody) Close() error {
+	if b.closed {
+		return nil
+	}
+	b.closed = true
+	return b.reader.Close()
+}
 
 func (p *recvParts) Next(ctx context.Context) (int, io.ReadCloser, error) {
 	if err := p.finishCur(); err != nil {
@@ -2354,12 +2395,17 @@ func (p *recvParts) Next(ctx context.Context) (int, io.ReadCloser, error) {
 	}
 	i := p.next
 	p.next++
-	size := p.m.Parts[i].Size
-	var reader = p.w.Body(size)
+	meta := p.m.Parts[i]
+	var reader = p.w.Body(meta.BodySize())
 	if p.observation != nil {
 		reader = measuredReader{r: reader, o: p.observation}
 	}
-	p.cur = &recvBody{r: reader, left: size}
+	raw := &io.LimitedReader{R: reader, N: meta.BodySize()}
+	body, err := wire.DecodeBody(meta, raw)
+	if err != nil {
+		return 0, nil, err
+	}
+	p.cur = &recvBody{r: raw, reader: body, left: meta.Size}
 	return i, p.cur, nil
 }
 
@@ -2370,9 +2416,9 @@ func (p *recvParts) finishCur() error {
 	}
 	c := p.cur
 	p.cur = nil
-	if c.left > 0 {
-		n, err := io.CopyN(io.Discard, c.r, c.left)
-		c.left -= n
+	_ = c.Close()
+	if c.r.N > 0 {
+		_, err := io.CopyN(io.Discard, c.r, c.r.N)
 		return err
 	}
 	return nil
@@ -2384,7 +2430,7 @@ func (p *recvParts) drain() error {
 		return err
 	}
 	for ; p.next < len(p.m.Parts); p.next++ {
-		n := p.m.Parts[p.next].Size
+		n := p.m.Parts[p.next].BodySize()
 		if _, err := io.CopyN(io.Discard, measuredReader{r: p.w.Body(n), o: p.observation}, n); err != nil {
 			return err
 		}
@@ -2405,6 +2451,13 @@ type dialer struct {
 func (b *Backend) connectedLocked(id string) bool {
 	s := b.sessions[id]
 	return s != nil && !s.isDone()
+}
+
+func (b *Backend) SupportsOriginalImages(peerID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.sessions[peerID]
+	return s != nil && !s.isDone() && s.originalImagesCap
 }
 
 // kick makes the peer's dialer look again at once.

@@ -53,7 +53,7 @@ func TestWindowsResourcesEmbedVersionInfo(t *testing.T) {
 	sig := []byte{0xBD, 0x04, 0xEF, 0xFE} // VS_FIXEDFILEINFO signature 0xFEEF04BD
 	marker := utf16LE("VS_VERSION_INFO")
 	expected := [][2]string{
-		{"CompanyName", "UniClipboard"},
+		{"CompanyName", "Unic"},
 		{"FileDescription", "Unic"},
 		{"InternalName", "unic-desktop"},
 		{"OriginalFilename", "unic-desktop.exe"},

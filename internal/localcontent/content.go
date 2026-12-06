@@ -1,6 +1,7 @@
 package localcontent
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -49,45 +50,62 @@ func (p PathSource) Open(ctx context.Context) (io.ReadCloser, engine.FileMeta, e
 // carry (a folder, a vanished file, only vendor formats).
 var errUnrepresentable = errors.New("clipboard content cannot be synced")
 
-// contentInput converts a clipboard snapshot. Only the formats that travel
-// between devices are kept; files are referenced, not copied.
+// Input converts a clipboard snapshot into readers for supported formats and
+// references to files. Keep the snapshot bytes unchanged until import returns.
 func Input(s clip.Snapshot) (engine.ContentInput, error) {
-	in := engine.ContentInput{ObservationKey: s.CopyID, SourceApplication: s.SourceApplication.Clone(), FileImagePNG: s.FileImagePNG}
-	if len(s.Files) > directory.MaxRoots {
-		return in, &engine.Error{Code: engine.CodeLimitExceeded, Message: "too many selected roots"}
+	return input(s, nil)
+}
+
+// InputWithStaging also opens the private original-image files produced by the
+// native clipboard. Close the readers after the synchronous import returns.
+func InputWithStaging(s clip.Snapshot) (engine.ContentInput, func(), error) {
+	var files []*os.File
+	closeFiles := func() {
+		for _, f := range files {
+			_ = f.Close()
+		}
 	}
-	var selected []string
-	for _, f := range s.Files {
-		path := f.Path
-		if IsDirectoryRef(path) {
-			var ok bool
-			path, ok = DirectoryPath(path)
-			if !ok {
-				return in, errUnrepresentable
-			}
+	in, err := input(s, func(p clip.Part) (io.Reader, error) {
+		if !clip.IsOriginalImage(p.Format) || !filepath.IsAbs(p.Path) || len(p.Data) != 0 ||
+			p.Size <= 0 || p.Size > clip.MaxOriginalImageBytes {
+			return nil, sourceFailure(engine.CodeInvalidArgument)
 		}
-		canonical, err := paths.EvalSymlinks(path)
+		before, err := os.Lstat(p.Path)
+		if err != nil || !before.Mode().IsRegular() || before.Size() != p.Size {
+			return nil, sourceFailure(engine.CodeSourceChanged)
+		}
+		file, err := os.Open(p.Path)
 		if err != nil {
-			return in, errUnrepresentable
+			return nil, sourceFailure(engine.CodeSourceChanged)
 		}
-		for _, old := range selected {
-			if canonical == old || strings.HasPrefix(canonical, old+string(os.PathSeparator)) || strings.HasPrefix(old, canonical+string(os.PathSeparator)) {
-				return in, &engine.Error{Code: engine.CodeInvalidArgument, Message: "selected roots overlap"}
-			}
+		after, err := file.Stat()
+		if err != nil || !os.SameFile(before, after) || after.Size() != p.Size {
+			_ = file.Close()
+			return nil, sourceFailure(engine.CodeSourceChanged)
 		}
-		selected = append(selected, canonical)
+		files = append(files, file)
+		return file, nil
+	})
+	if err != nil {
+		closeFiles()
+	}
+	return in, closeFiles, err
+}
+
+func input(s clip.Snapshot, openStaged func(clip.Part) (io.Reader, error)) (engine.ContentInput, error) {
+	in := engine.ContentInput{ObservationKey: s.CopyID, SourceApplication: s.SourceApplication.Clone(), FileImagePNG: s.FileImagePNG}
+	if err := checkSelectedRoots(s.Files); err != nil {
+		return in, err
 	}
 
 	for _, p := range s.Parts {
-		switch p.Format {
-		case clip.Text, clip.HTML, clip.PNG:
-		default:
-			continue
+		part, err := representationInput(p, openStaged)
+		if err != nil {
+			return in, err
 		}
-		if len(p.Data) == 0 {
-			continue
+		if part.Reader != nil {
+			in.Representations = append(in.Representations, part)
 		}
-		in.Representations = append(in.Representations, engine.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytesReader(p.Data)})
 	}
 	for _, f := range s.Files {
 		if !filepath.IsAbs(f.Path) && !IsDirectoryRef(f.Path) {
@@ -117,4 +135,49 @@ func Input(s clip.Snapshot) (engine.ContentInput, error) {
 	return in, nil
 }
 
-func bytesReader(b []byte) io.Reader { return strings.NewReader(string(b)) }
+func checkSelectedRoots(files []clip.File) error {
+	if len(files) > directory.MaxRoots {
+		return &engine.Error{Code: engine.CodeLimitExceeded, Message: "too many selected roots"}
+	}
+	var selected []string
+	for _, f := range files {
+		path := f.Path
+		if IsDirectoryRef(path) {
+			var ok bool
+			path, ok = DirectoryPath(path)
+			if !ok {
+				return errUnrepresentable
+			}
+		}
+		canonical, err := paths.EvalSymlinks(path)
+		if err != nil {
+			return errUnrepresentable
+		}
+		for _, old := range selected {
+			if canonical == old || strings.HasPrefix(canonical, old+string(os.PathSeparator)) || strings.HasPrefix(old, canonical+string(os.PathSeparator)) {
+				return &engine.Error{Code: engine.CodeInvalidArgument, Message: "selected roots overlap"}
+			}
+		}
+		selected = append(selected, canonical)
+	}
+	return nil
+}
+
+func representationInput(p clip.Part, openStaged func(clip.Part) (io.Reader, error)) (engine.RepresentationInput, error) {
+	switch p.Format {
+	case clip.Text, clip.HTML, clip.PNG, clip.TIFF, clip.JPEG:
+	default:
+		return engine.RepresentationInput{}, nil
+	}
+	if p.Path != "" {
+		if openStaged == nil {
+			return engine.RepresentationInput{}, sourceFailure(engine.CodeInvalidArgument)
+		}
+		reader, err := openStaged(p)
+		return engine.RepresentationInput{MIME: p.Format, Size: p.Size, Reader: reader}, err
+	}
+	if len(p.Data) == 0 {
+		return engine.RepresentationInput{}, nil
+	}
+	return engine.RepresentationInput{MIME: p.Format, Size: int64(len(p.Data)), Reader: bytes.NewReader(p.Data)}, nil
+}

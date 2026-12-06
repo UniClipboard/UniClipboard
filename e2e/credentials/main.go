@@ -114,7 +114,7 @@ func storeSecret(service, account string, value []byte, legacy, replace bool) er
 		attributes["target"] = "default"
 	}
 	properties := map[string]dbus.Variant{
-		"org.freedesktop.Secret.Item.Label":      dbus.MakeVariant("UniClipboard synthetic migration acceptance"),
+		"org.freedesktop.Secret.Item.Label":      dbus.MakeVariant("Unic synthetic migration acceptance"),
 		"org.freedesktop.Secret.Item.Attributes": dbus.MakeVariant(attributes),
 	}
 	secret := struct {

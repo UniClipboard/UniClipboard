@@ -30,6 +30,12 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Folders are not auto-synced by default; send them manually.
 - If using plugins, check whether any has `on_error = "block_sync"`.
 
+## An original image does not arrive or preview
+
+- If the send details ask you to update the receiving device, update Unic on that device and send the original again from history.
+- A TIFF or JPEG clipboard image can be up to 128 MiB before transport compression. An offline transfer also has to fit the relay limit.
+- If the image arrives but the preview is unavailable, export the original from its history entry.
+
 ## A new device never appears
 
 Devices added via pairing code must be approved locally before joining. Run `unic device list` to view pending requests and `unic device approve` to approve them. Pairing requires access to the pairing code service (`rendezvous_url`).

@@ -476,7 +476,7 @@ func (d *viewState) cloudServicesGroup(c *ui.Context, k desktopkit.Kit, cfg *con
 
 	footerText := d.tr("所有登录同一账号的设备共享月度额度，按月（UTC）自动重置；用量统计可能存在短暂结算延迟；设备在线时优先 P2P 直连，不消耗额度。")
 	if customRelay {
-		footerText = d.tr("自建中转服务独立于 UniClipboard Cloud 账号与月度配额体系。")
+		footerText = d.tr("自建中转服务独立于 Unic Cloud 账号与月度配额体系。")
 	}
 
 	k.SettingsGroup(c.Key("cloud-services"), desktopkit.SettingsGroupProps{

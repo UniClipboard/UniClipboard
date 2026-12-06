@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>unic · iOS 键盘扩展最终原型（C1 精简定稿版）</title>
 <!--
-  Finalized C1 iOS Keyboard Extension prototype for UniClipboard v2.
+  Finalized C1 iOS Keyboard Extension prototype for Unic v2.
   Locked decisions:
   - Left 48pt Liquid Glass vertical tool rail (全部 / 置顶 / 链接 / 图片 / 同步)
   - Full-width single-tap cards (Quick-Send / 直发 removed for zero mis-taps & max readability)
@@ -738,7 +738,7 @@
   <div class="brand">
     <div class="brand-mark">C1</div>
     <div>
-      <div class="brand-title">UniClipboard · iOS 键盘扩展定稿原型（C1 · 纯净单点版）</div>
+      <div class="brand-title">Unic · iOS 键盘扩展定稿原型（C1 · 纯净单点版）</div>
       <div class="brand-sub">已移除「直发」按钮 · 整卡全宽单点插入 · 左侧 48pt 液态玻璃工具轨</div>
     </div>
   </div>
@@ -954,7 +954,7 @@ const SIM_INCOMING = [
     device: "MacBook Pro", time: "刚刚",
   },
   {
-    kind: "url", title: "UniClipboard v2 · PR #348 Keyboard Snapshot Store",
+    kind: "url", title: "Unic v2 · PR #348 Keyboard Snapshot Store",
     insertText: "https://github.com/UniClipboard/unic/pull/348",
     fullText: "https://github.com/UniClipboard/unic/pull/348",
     domain: "github.com", device: "MacBook Pro", time: "刚刚",
@@ -979,11 +979,11 @@ const state = {
   spaceScrubbing: false,
   messages: [
     { from: "them", text: "验证码和评审链接发我一下，顺便把刚才那张交互稿也贴进来" },
-    { from: "me", text: "好，我切 UniClipboard 键盘贴给你 👇" },
+    { from: "me", text: "好，我切 Unic 键盘贴给你 👇" },
   ],
   noteBody: "2026-11-26 会议速记：\n• iOS 键盘扩展采用 C1 方案（去除直发按钮）。\n• ",
   safariUrl: "https://linear.app/unic",
-  safariTitle: "UniClipboard · iOS 26 Design Sprint",
+  safariTitle: "Unic · iOS 26 Design Sprint",
 };
 
 let toastTimer = null;
@@ -1163,7 +1163,7 @@ function renderStatePanel() {
       <div class="kb-state-box">
         <div class="kb-state-icon" style="color:var(--tint-orange)">${ICONS.warn}</div>
         <div class="kb-state-title">暂未连接到主 App 快照</div>
-        <div class="kb-state-desc">主 App 可能在后台被系统挂起，点按重试或打开 UniClipboard 即可恢复同步。</div>
+        <div class="kb-state-desc">主 App 可能在后台被系统挂起，点按重试或打开 Unic 即可恢复同步。</div>
         <button class="kb-state-cta" data-action="refresh">重试刷新</button>
       </div>`;
   }
@@ -1435,7 +1435,7 @@ function render() {
               <div class="globe-popover">
                 <div class="globe-item"><span>简体中文（拼音）</span></div>
                 <div class="globe-item"><span>English (US)</span></div>
-                <div class="globe-item selected"><span>UniClipboard Keyboard</span><span>✓</span></div>
+                <div class="globe-item selected"><span>Unic Keyboard</span><span>✓</span></div>
               </div>` : ""}
           </div>
         </div>

@@ -293,6 +293,23 @@ func (b *peerProcBackend) readClip(ctx context.Context, pr *pendingRecv, parts p
 		}
 		tracked := &receiveBodyReader{r: body, discarded: discarded, partIdx: idx, onRead: onRead}
 		p := pr.parts[idx]
+		if p.Kind == "representation" && clip.IsOriginalImage(p.MIME) {
+			if dir == "" {
+				if err = os.MkdirAll(pr.adm.Inbox, 0o700); err == nil {
+					dir, err = os.MkdirTemp(pr.adm.Inbox, "clip-")
+				}
+			}
+			var part clip.Part
+			if err == nil {
+				part, err = wire.StageOriginalImage(dir, p.MIME, int64(p.Size), tracked)
+			}
+			_ = body.Close()
+			if err != nil {
+				return snap, dir, err
+			}
+			snap.Parts = append(snap.Parts, part)
+			continue
+		}
 		if p.Kind == "file" {
 			if dir == "" {
 				if err = os.MkdirAll(pr.adm.Inbox, 0o700); err == nil {
@@ -396,6 +413,15 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 		}
 		if n < 0 || (p.Kind == "file" && (n > wire.MaxFileBytes || n > lim.MaxFileBytes)) {
 			return rpcErr(rpc.CodeLimitExceeded)
+		}
+		if p.Kind == "representation" {
+			maxSize := int64(wire.MaxPartBytes)
+			if clip.IsOriginalImage(p.MIME) {
+				maxSize = clip.MaxOriginalImageBytes
+			}
+			if n > maxSize {
+				return rpcErr(rpc.CodeLimitExceeded)
+			}
 		}
 		total += n
 	}

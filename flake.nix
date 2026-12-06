@@ -1,5 +1,5 @@
 {
-  description = "Unic (UniClipboard) — encrypted peer-to-peer clipboard sync";
+  description = "Unic — encrypted peer-to-peer clipboard sync";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";

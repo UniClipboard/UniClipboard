@@ -7,6 +7,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/service/internal/extapi"
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 )
 
@@ -39,6 +40,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 			if err != nil {
 				break
 			}
+			n.noteHeapActivity(ev.Kind)
 			switch ev.Kind {
 			case engine.EventDevices:
 				if ds, err := n.e.ListDevices(ctx); err == nil {
@@ -70,7 +72,7 @@ func (n *Node) pumpEvents(ctx context.Context) {
 							if p.Kind == engine.PartFile {
 								files++
 							}
-							if p.MIME == engine.MimePNG {
+							if p.MIME == clip.PNG || clip.IsOriginalImage(p.MIME) {
 								info = "image"
 							}
 						}

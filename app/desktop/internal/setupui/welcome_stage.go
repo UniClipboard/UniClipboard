@@ -506,7 +506,7 @@ func renderWelcomeDetectCard(c *ui.Context, k desktopkit.Kit, p setupColors, m M
 			iconTile(c, k, 28, 7, p.okBg, p.okFg, desktopkit.IconPackage, 14)
 			ui.Column(c).Grow(1).MinWidth(0).Gap(3).Children(func() {
 				ui.Row(c).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-					k.Text(c.Key("detected"), tr("发现 UniClipboard v1 的数据"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(12.5)
+					k.Text(c.Key("detected"), tr("发现 Unic v1 的数据"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).FontSize(12.5)
 					statusPill(c.Key("importable"), k, p, pillPositive, tr("可导入"), true)
 				})
 				k.Text(c, tr("点击「开始使用」后可确认导入旧历史，或选择暂不迁移。"), desktopkit.TextProps{Role: desktopkit.RoleCaption}).FontSize(11.5).TextColor(p.textSub)

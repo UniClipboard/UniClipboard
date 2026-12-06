@@ -1,9 +1,9 @@
 ---
 title: Mobile (iOS & Android)
-description: Use UniClipboard on iPhone, iPad, and Android—iOS keyboard live sync, Share Sheet, and Shortcuts, plus Android background clipboard access, media sending, and migration.
+description: Use Unic on iPhone, iPad, and Android—iOS keyboard live sync, Share Sheet, and Shortcuts, plus Android background clipboard access, media sending, and migration.
 ---
 
-The UniClipboard mobile app (iOS and Android) embeds the full sync engine with a local SQLite history database on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted links.
+The Unic mobile app (iOS and Android) embeds the full sync engine with a local SQLite history database on your device, pairing directly with your desktop and CLI devices over end-to-end encrypted links.
 
 ## Key Capabilities
 
@@ -16,13 +16,15 @@ The UniClipboard mobile app (iOS and Android) embeds the full sync engine with a
 
 Photos selected from the photo library keep the file format supplied by the system. The history list can show a thumbnail for a single HEIC or HEIF file if the device can decode it. Sending and exporting use the original file.
 
+On Android, history displays received TIFF clipboard images as image cards. Unic generates a preview when needed. If it cannot preview the image, you can still export the original TIFF.
+
 <Callout type="info">
 The [Plugin Marketplace](../plugins/marketplace) is currently available on Desktop only and is not yet supported on mobile.
 </Callout>
 
 ## iOS Highlights
 
-Because iOS restricts background execution and clipboard access, UniClipboard supports the following workflows:
+Because iOS restricts background execution and clipboard access, Unic supports the following workflows:
 
 ### 1. Paste Without Repeated Prompts (iOS 16+)
 
@@ -75,7 +77,7 @@ Use a version that includes the target device fix, first included in iOS `v3.2.0
 
 1. Keep the receiving device online. On the sending device, copy a unique test string such as `Unic Shortcuts test 01`. Use a new number for each retry.
 2. Run the shortcut in Apple Shortcuts. If the system asks for access to the clipboard, allow it.
-3. Open UniClipboard history on the receiving device. A new entry with the exact test string confirms receipt. The **Synced** message on the sending device can appear once the send is queued. Use the receiving device’s history to confirm delivery.
+3. Open Unic history on the receiving device. A new entry with the exact test string confirms receipt. The **Synced** message on the sending device can appear once the send is queued. Use the receiving device’s history to confirm delivery.
 
 If you see **Target device is unavailable**, check the pairing and select the target again. The fixed version stops the send. If the test string still does not appear, check the device connection or [Hybrid Relay](./hybrid-relay) settings and retry with a new test string.
 

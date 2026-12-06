@@ -26,7 +26,7 @@ trap 'rm -rf "$work"' EXIT
 
 gh auth setup-git --hostname github.com
 git -C "$work" init -q
-git -C "$work" config user.name "UniClipboard Release"
+git -C "$work" config user.name "Unic Release"
 git -C "$work" config user.email "release@uniclipboard.app"
 
 if [[ "$operation" == pr ]]; then

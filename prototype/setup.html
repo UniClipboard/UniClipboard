@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · 首次安装引导与 v1 迁移重设计原型（BoardUI v2）</title>
+<title>Unic · 首次安装引导与 v1 迁移重设计原型（BoardUI v2）</title>
 <!--
   BoardUI v2 Redesign Prototype for Decision 0026 (First-Install Setup & Offline v1 Migration).
   Open directly in any modern browser — zero external dependencies.
@@ -11,7 +11,7 @@
   UX / Architecture Redesign Highlights (aligned with settings.html / devices.html / plugins.html):
     1. Unified BoardUI v2 visual language (3-tier neutral surfaces, hairline borders, #2b7fff/#155dfc accent,
        BoardUI Dialog scale/blur motion, 0.98 button press, authentic macOS top-band traffic lights).
-    2. Editorial Split-Hero Cover Page: pairs UniClipboard's official v2 pixel-cat logo (unic-logo.svg) with an interactive
+    2. Editorial Split-Hero Cover Page: pairs Unic's official v2 pixel-cat logo (unic-logo.svg) with an interactive
        "Living Clipboard" mini-card showcase embodying "让每一次复制更有用", plus a non-intrusive
        v1 Detection Status Card that prepares users before clicking "开始使用" (zero ambush).
     3. BoardUI SplitView Migration Workspace (220px Left Journey Rail + Right Focused Pane):
@@ -1143,7 +1143,7 @@ svg { display: block; flex: none; }
 
 <div class="proto-bar">
   <div class="proto-row">
-    <div class="proto-title">UniClipboard · 首次安装与迁移重设计 <span class="proto-badge">BoardUI v2</span></div>
+    <div class="proto-title">Unic · 首次安装与迁移重设计 <span class="proto-badge">BoardUI v2</span></div>
     <div class="proto-grp"><span class="proto-lbl">主题</span>
       <button class="chip on" data-theme-btn="light">浅色</button>
       <button class="chip" data-theme-btn="dark">深色</button>
@@ -1206,8 +1206,8 @@ svg { display: block; flex: none; }
 <script>
 /* ---------------- Clean BoardUI / Remix-style Icons ---------------- */
 const I = {
-  // Exact official UniClipboard v2 pixel-cat logo from app/desktop/internal/appicons/unic-logo.svg
-  catMark: `<svg viewBox="0 0 1254 1254" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="UniClipboard">
+  // Exact official Unic v2 pixel-cat logo from app/desktop/internal/appicons/unic-logo.svg
+  catMark: `<svg viewBox="0 0 1254 1254" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Unic">
     <rect width="1254" height="1254" fill="#000"/>
     <path fill="#fff" fill-rule="evenodd" d="M313 274H425V336H482V397H537V460H717V397H772V336H829V274H941V590H1006V663H941V725H1067V785H941V843H1006V909H941V874H878V952H376V874H313V909H247V843H313V785H186V725H313V663H247V590H313ZM392 460H457V523H392ZM797 460H862V523H797ZM454 634H521V742H454ZM733 634H801V742H733ZM565 779H689V829H653V875H601V829H565Z"/>
   </svg>`,
@@ -1355,7 +1355,7 @@ function beginImport() {
   go('m-import');
 }
 
-/* ---------------- Page 1: Interactive UniClipboard Product Showcase Cover ---------------- */
+/* ---------------- Page 1: Interactive Unic Product Showcase Cover ---------------- */
 const SCENES = [
   {
     id: 'pipeline',
@@ -1504,7 +1504,7 @@ function renderWelcome(detectState) {
     detectCard = `<div class="detect-card found">
       <div class="dc-ic">${I.check}</div>
       <div class="dc-body">
-        <div class="dc-ttl">发现 UniClipboard v1 的数据 <span class="pill pos"><i class="dot"></i>可导入</span></div>
+        <div class="dc-ttl">发现 Unic v1 的数据 <span class="pill pos"><i class="dot"></i>可导入</span></div>
         <div class="dc-sub">点击「开始使用」后可确认导入旧历史，或选择暂不迁移。</div>
       </div>
     </div>`;
@@ -1534,7 +1534,7 @@ function renderWelcome(detectState) {
 
   return `<div class="welcome-split">
     <div class="welcome-visual ${paused ? 'paused' : ''}" id="welcomeVisual">
-      <div class="stage-brand-bar"><span class="s-ic">${I.catMark}</span><span>UniClipboard v2</span></div>
+      <div class="stage-brand-bar"><span class="s-ic">${I.catMark}</span><span>Unic v2</span></div>
       <div class="scene-viewport" id="sceneViewport">${sc.render()}</div>
       <div class="stage-controls">
         <div class="scene-seg" role="tablist" aria-label="核心能力预览">
@@ -1547,9 +1547,9 @@ function renderWelcome(detectState) {
     <div class="welcome-action">
       <div class="welcome-brand-row">
         <div class="welcome-logo">${I.catMark}</div>
-        <span class="eyebrow">UniClipboard v2</span>
+        <span class="eyebrow">Unic v2</span>
       </div>
-      <h1>欢迎使用 UniClipboard</h1>
+      <h1>欢迎使用 Unic</h1>
       <p class="slogan">让每一次复制更有用</p>
       ${detectCard}
       <div class="welcome-cta-row">
@@ -1740,7 +1740,7 @@ function confirmPage(invalid = false) {
   const body = `
     ${srcCard(invalid)}
     ${scopeCard()}
-    <div class="notice warn">${I.warn}<div><b>开始前，请先退出 UniClipboard v1。</b>应用不会自动退出旧版进程；若 v1 仍在运行并回收文件，可能导致个别附件缺失。</div></div>
+    <div class="notice warn">${I.warn}<div><b>开始前，请先退出 Unic v1。</b>应用不会自动退出旧版进程；若 v1 仍在运行并回收文件，可能导致个别附件缺失。</div></div>
   `;
   const skipBtn = S.entering
     ? `<button class="btn subtle" disabled><span class="spin"></span>正在启动应用…</button>`
@@ -1773,7 +1773,7 @@ function credSystemPage() {
       <div class="focus-ic pulse">${I.key}</div>
       <div>
         <div class="focus-ttl">正在读取系统凭据</div>
-        <div class="focus-sub">操作系统可能弹出钥匙串 / 凭据管理器授权窗口，请求只读访问 UniClipboard v1 项目。请在系统窗口中点击「允许」。</div>
+        <div class="focus-sub">操作系统可能弹出钥匙串 / 凭据管理器授权窗口，请求只读访问 Unic v1 项目。请在系统窗口中点击「允许」。</div>
       </div>
     </div>
     <div class="m-tile">
@@ -1909,7 +1909,7 @@ function resultPage(cfg) {
 
 function historyView(n) {
   const rows = [
-    { kind: '文本', tag: 'blue', txt: 'UniClipboard v2 桌面端首次引导与离线迁移设计笔记', tm: '刚刚', v1: true },
+    { kind: '文本', tag: 'blue', txt: 'Unic v2 桌面端首次引导与离线迁移设计笔记', tm: '刚刚', v1: true },
     { kind: '图片', tag: 'lime', txt: 'boardui-settings-reference@2x.png · 1440 × 900', tm: '12 分钟前', v1: true },
     { kind: '文件', tag: 'orange', txt: 'design-tokens-archive.zip · 4.2 MB', tm: '昨天 21:14', v1: true },
     { kind: '代码', tag: 'purple', txt: 'make desktop-e2e CASE=first-install-setup', tm: '昨天 18:02', v1: true },
@@ -2040,8 +2040,8 @@ const PAGES = {
 /* ---------------- UX & Contract Spec Notes ---------------- */
 const SPEC = {
   'w-detecting': ['封面 · 后台检测中',
-    '左侧舞台重构为可切换的 UniClipboard v2 实景能力工作台：1) Capture→Processing 语义标签流水线与 #/@/ Omnibar；2) 临时分享 / 文本处理 / Lua 插件动作菜单；3) Tailcat 免账号端到端直连拓扑。右侧保持 0026 极简行动区。',
-    ['严格保留 0026 文案：<b>欢迎使用 UniClipboard</b> / <b>让每一次复制更有用</b> / <b>开始使用</b>。',
+    '左侧舞台重构为可切换的 Unic v2 实景能力工作台：1) Capture→Processing 语义标签流水线与 #/@/ Omnibar；2) 临时分享 / 文本处理 / Lua 插件动作菜单；3) Tailcat 免账号端到端直连拓扑。右侧保持 0026 极简行动区。',
+    ['严格保留 0026 文案：<b>欢迎使用 Unic</b> / <b>让每一次复制更有用</b> / <b>开始使用</b>。',
      '后台仅查目录结构，<b>不读剪贴板、不弹系统凭据、不自动导入</b>。',
      '检测期间点击「开始使用」进入等待态，检测完立即分流。']],
   'w-found': ['封面 · 发现 v1 数据',
@@ -2164,7 +2164,7 @@ function render() {
     <div class="sec-lbl">0026 / 0011 契约与行为核对</div>
     <ul>${items.map(i => `<li>${i}</li>`).join('')}</ul>
     <div class="foot">
-      可在顶部切换 <b>780 × 540</b>（推荐分栏）与 <b>640 × 560</b>（现行尺寸响应式适配），或点击封面左栏底部分段器手动预览 3 个 UniClipboard v2 核心能力场景。
+      可在顶部切换 <b>780 × 540</b>（推荐分栏）与 <b>640 × 560</b>（现行尺寸响应式适配），或点击封面左栏底部分段器手动预览 3 个 Unic v2 核心能力场景。
     </div>`;
 
   document.querySelectorAll('#jumps .chip').forEach(c => c.classList.toggle('on', c.dataset.jump === k));

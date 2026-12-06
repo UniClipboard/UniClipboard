@@ -20,6 +20,7 @@ func (c *Clipboard) copyExternal(ctx context.Context, r *Remote, cmd api.Desktop
 	lease := h.LeaseID
 	defer func() { c.release(lease) }()
 	s, hasFiles, err := c.snapshotOf(ctx, engine.ApplyTicket{ContentID: h.Content.ID, LeaseID: lease})
+	defer s.ReleaseOriginalImages()
 	if err != nil {
 		return 0, err
 	}
@@ -32,6 +33,7 @@ func (c *Clipboard) copyExternal(ctx context.Context, r *Remote, cmd api.Desktop
 		}
 	}
 	back, baseline, err := c.writeSnapshot(ctx, s, retainFiles)
+	defer back.ReleaseOriginalImages()
 	if hasFiles && lease == "" {
 		// A write whose acknowledgement is uncertain may have installed the
 		// paths. Keep the new file lease until observation replaces them.

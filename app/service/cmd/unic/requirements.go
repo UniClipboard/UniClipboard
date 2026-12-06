@@ -259,7 +259,7 @@ var helpGroups = []helpGroup{
 			{"device", "Pair, approve, and manage devices"},
 			{"config", "View and update settings"},
 			{"plugin", "Install and manage plugins"},
-			{"migrate", "Import UniClipboard v1 history"},
+			{"migrate", "Import Unic v1 history"},
 		},
 	},
 	{

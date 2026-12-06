@@ -87,7 +87,7 @@ type ReceivedFile struct {
 	Reader io.Reader
 }
 
-// RepresentationInput is an in-memory form of the content (text, HTML, PNG).
+// RepresentationInput supplies one encoded form of the content.
 type RepresentationInput struct {
 	MIME   string
 	Size   int64 // exact number of bytes Reader yields; must be > 0

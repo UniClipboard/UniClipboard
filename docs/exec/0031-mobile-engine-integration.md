@@ -61,7 +61,7 @@ Executed the compiled Release `UniClipboardUIShell.app` against isolated fixture
 
 1. **Fresh clean profile (`fresh-data-v2logo` + empty `empty-v1`)**:
    - Native `MobileOpenSetupFlow` + `DetectSource("")` wrote `fresh-data-v2logo/mobile-setup.json` (`{"complete":false}`).
-   - Rendered Liquid Glass setup welcome screen with the vector v2 pixel-cat `UnicBrandLogo` (`欢迎使用 UniClipboard`, `让每一次复制更有用`, `全新空间已就绪`, primary capsule button `开始使用`, secondary `手动选择旧版目录`). Screenshot: `/private/tmp/unic-mobile-ios-welcome-clean-v2logo.png`.
+   - Rendered the Liquid Glass setup welcome screen with the vector v2 pixel-cat `UnicBrandLogo`, welcome heading, tagline, primary capsule button `开始使用`, and secondary action `手动选择旧版目录`. Screenshot: `/private/tmp/unic-mobile-ios-welcome-clean-v2logo.png`.
 2. **Detected v1 fixture profile (`v1-target-v2logo` + `v1fixture.Build` `v1-src`)**:
    - Native `DetectSource("")` located `vault/keyslot.json` and wrote `v1-target-v2logo/mobile-setup.json` (`{"complete":false,"source":"/private/tmp/unic-sim-fixtures/v1-src"}`).
    - Rendered v1 detected state with the vector v2 pixel-cat `UnicBrandLogo` (`已检测到旧版数据`, `发现可迁移的旧版剪贴板数据`, `/private/tmp/unic-sim-fixtures/v1-src`, `开始迁移`, `选择其他旧版目录`, `暂不迁移`). Screenshot: `/private/tmp/unic-mobile-ios-welcome-detected-v2logo.png`.

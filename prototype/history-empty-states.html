@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · History 空状态与搜索无结果原型（BoardUI v2）</title>
+<title>Unic · History 空状态与搜索无结果原型（BoardUI v2）</title>
 <!--
   BoardUI v2 Interactive Prototype: History Empty States & Search No-Results States.
   Open directly in any modern browser — zero external dependencies.
@@ -1107,7 +1107,7 @@ const IC = {
 const BASE_ENTRIES = [
   { id:'e1', kind:'code', title:'docker compose up -d --build', text:'docker compose -f deploy/docker-compose.prod.yml up -d --build\n# 部署前确认 .env.production 已同步', source:'local', date:'今天 14:22', day:'今天', timeBucket:'today', size:'92 字符', tags:['text'], pinned:true },
   { id:'e2', kind:'text', title:'发布检查清单：v2.0.0-alpha.4 桌面端构建', text:'1. 运行 make docs-check 确认契约与架构页无过期\n2. 验证 macOS / Windows 签名与安装包替换路径\n3. 部署 release workflow 并核对 SHA256SUMS', source:'local', date:'今天 13:45', day:'今天', timeBucket:'today', size:'118 字符', tags:['text'], pinned:true },
-  { id:'e3', kind:'link', title:'UniClipboard Release Notes — deploy pipeline', text:'https://github.com/UniClipboard/uniclipboard/releases/tag/desktop/v2.0.0-build.1', source:'iphone', date:'今天 11:08', day:'今天', timeBucket:'today', size:'80 字符', tags:['text'], pinned:false },
+  { id:'e3', kind:'link', title:'Unic Release Notes — deploy pipeline', text:'https://github.com/UniClipboard/uniclipboard/releases/tag/desktop/v2.0.0-build.1', source:'iphone', date:'今天 11:08', day:'今天', timeBucket:'today', size:'80 字符', tags:['text'], pinned:false },
   { id:'e4', kind:'image', title:'boardui-empty-state-sketch.png', text:'boardui-empty-state-sketch.png · 1440 × 900 · PNG', source:'local', date:'今天 10:19', day:'今天', timeBucket:'today', size:'248 KB', tags:['image'], pinned:false },
   { id:'e5', kind:'code', title:'deploy.sh — 蓝绿发布脚本片段', text:'#!/usr/bin/env bash\nset -euo pipefail\necho "Deploying release $RELEASE_TAG to staging..."\n./scripts/deploy --verify-health', source:'local', date:'昨天 21:14', day:'昨天', timeBucket:'yesterday', size:'136 字符', tags:['text'], pinned:false },
   { id:'e6', kind:'text', title:'docker buildx multi-arch 命令备忘', text:'docker buildx build --platform linux/amd64,linux/arm64 -t ghcr.io/uniclipboard/unicd:latest --push .', source:'iphone', date:'昨天 19:03', day:'昨天', timeBucket:'yesterday', size:'102 字符', tags:['text'], pinned:false },
@@ -1156,7 +1156,7 @@ const FULL_DEVICES = [
 ];
 
 const SAMPLE_CLIPS = [
-  { kind:'text', title:'让每一次复制更有用 — UniClipboard 示例文本', text:'让每一次复制更有用 — 这是一条刚刚捕获的本机剪贴板文本。你可以随时按 ⇧⌘V 唤起快捷面板搜索并粘贴它。', tags:['text'] },
+  { kind:'text', title:'让每一次复制更有用 — Unic 示例文本', text:'让每一次复制更有用 — 这是一条刚刚捕获的本机剪贴板文本。你可以随时按 ⇧⌘V 唤起快捷面板搜索并粘贴它。', tags:['text'] },
   { kind:'link', title:'https://uniclipboard.app/docs/quick-start', text:'https://uniclipboard.app/docs/quick-start', tags:['text'] },
   { kind:'code', title:'go test -race ./...', text:'go test -race ./app/desktop/internal/desktopui/...', tags:['text'] }
 ];

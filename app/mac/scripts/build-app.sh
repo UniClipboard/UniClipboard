@@ -14,7 +14,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.unic.swiftui.preview</string>
 <key>CFBundleName</key><string>Unic</string>
-<key>CFBundleDisplayName</key><string>UniClipboard</string>
+<key>CFBundleDisplayName</key><string>Unic</string>
 <key>CFBundleExecutable</key><string>Unic</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>0.1.0</string>

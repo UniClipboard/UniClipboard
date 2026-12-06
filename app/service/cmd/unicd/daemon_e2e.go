@@ -3,11 +3,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -17,6 +20,7 @@ import (
 	"github.com/uniclipboard/unic/internal/directory"
 
 	"github.com/uniclipboard/unic/app/service/internal/host"
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/clipboardintegration"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/testboard"
@@ -56,6 +60,9 @@ func configureDaemon(o *host.Options) error {
 	return nil
 }
 func daemonTestRoutes(ctx context.Context, mux *http.ServeMux, n *host.Node, sock string) {
+	if os.Getenv("UNIC_E2E_REQUIRE_LOCAL_CLIPBOARD_IMPORT") == "1" {
+		requireLocalClipboardImageImport(mux)
+	}
 	if os.Getenv("UNIC_E2E_DIAGNOSTICS") == "1" {
 		testDiagnosticRoutes(mux, n)
 		syncFixtureRoutes(mux)
@@ -74,6 +81,37 @@ func daemonTestRoutes(ctx context.Context, mux *http.ServeMux, n *host.Node, soc
 			_ = clipboardintegration.RunRemote(ctx, api.NewClient(sock), testboard.Dir(d), nil)
 		}()
 	}
+}
+
+// Reject pure clipboard image imports over HTTP in the named-pasteboard fixture.
+// Other adapter operations, including imports with file references, use the normal handler.
+func requireLocalClipboardImageImport(mux *http.ServeMux) {
+	target := &http.Request{Method: http.MethodPost, URL: &url.URL{Path: "/v1/adapter"}}
+	next, _ := mux.Handler(target)
+	mux.HandleFunc("POST /v1/adapter", func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 96<<20))
+		if err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		var request struct {
+			Method string
+			Value  struct {
+				Parts []struct{ Format string }
+				Files []json.RawMessage
+			}
+		}
+		if json.Unmarshal(body, &request) == nil && request.Method == "import" && len(request.Value.Files) == 0 {
+			for _, part := range request.Value.Parts {
+				if part.Format == clip.PNG {
+					w.WriteHeader(http.StatusBadRequest)
+					return
+				}
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		next.ServeHTTP(w, r)
+	})
 }
 
 func directoryTestRoutes(mux *http.ServeMux, n *host.Node) {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · 插件界面重设计原型（Sidebar 直出分类 + 拆分执行顺序与高级设置）</title>
+<title>Unic · 插件界面重设计原型（Sidebar 直出分类 + 拆分执行顺序与高级设置）</title>
 <style>
 :root {
   /* Light Theme (BoardUI v2) */
@@ -60,7 +60,7 @@
 }
 
 [data-theme="dark"] {
-  /* Dark Theme (matching UniClipboard macOS screenshot) */
+  /* Dark Theme (matching Unic macOS screenshot) */
   --bg-outer: #09090b;
   --bg-rail: #121214;
   --bg-toolbar: #18181b;
@@ -1119,8 +1119,8 @@ const state = {
     {
       id: 'ext.syncclipboard',
       name: 'SyncClipboard 同步',
-      desc: '通过 SyncClipboard 客户端双向同步文字和图片。需要支持外部渠道授权的 UniClipboard v2 宿主。',
-      version: '0.1.0', latestVersion: '0.1.0', author: 'UniClipboard 官方',
+      desc: '通过 SyncClipboard 客户端双向同步文字和图片。需要支持外部渠道授权的 Unic v2 宿主。',
+      version: '0.1.0', latestVersion: '0.1.0', author: 'Unic 官方',
       official: true, zeroConfig: false, category: 'sync',
       icon: 'sync', tone: 'teal',
       caps: ['同步后端'], stage: 'Sync', events: '—',
@@ -1132,7 +1132,7 @@ const state = {
       id: 'ext.wenshushu',
       name: '文叔叔临时分享',
       desc: '将选中的文本、图片或文件一键生成约 24 小时有效的临时下载链接。',
-      version: '0.1.1', latestVersion: '0.1.1', author: 'UniClipboard 官方',
+      version: '0.1.1', latestVersion: '0.1.1', author: 'Unic 官方',
       official: true, zeroConfig: true, category: 'share',
       icon: 'link', tone: 'purple',
       caps: ['动作'], stage: 'Action', events: '—',
@@ -1143,7 +1143,7 @@ const state = {
       id: 'ext.wormhole',
       name: 'Wormhole 临时分享',
       desc: '生成端到端加密的临时下载链接，接收方打开即下，到期自动销毁。',
-      version: '0.1.0', latestVersion: '0.1.0', author: 'UniClipboard 官方',
+      version: '0.1.0', latestVersion: '0.1.0', author: 'Unic 官方',
       official: true, zeroConfig: true, category: 'share',
       icon: 'lock', tone: 'purple',
       caps: ['动作'], stage: 'Action', events: '—',
@@ -1169,7 +1169,7 @@ const state = {
       id: 'ext.cleanurl',
       name: '链接追踪参数清理',
       desc: '复制网页链接时自动移除 utm_*、spm、fbclid 等追踪参数，保持剪贴板整洁。',
-      version: '0.3.2', author: 'UniClipboard 官方',
+      version: '0.3.2', author: 'Unic 官方',
       official: true, zeroConfig: true, category: 'text',
       icon: 'sparkles', tone: 'accent',
       caps: ['自动标注'], stage: 'Annotate', events: 'clipboard.captured',

@@ -1,6 +1,6 @@
 # Mobile clipboard conflict acceptance
 
-Use a booted disposable simulator or emulator with no UniClipboard shell
+Use a booted disposable simulator or emulator with no Unic shell
 installation. This runner uses synthetic text, performs real pairing with
 the local daemon, and declines mobile telemetry. It leaves the installed shell
 and fixture in the disposable device so a first failure can be inspected.

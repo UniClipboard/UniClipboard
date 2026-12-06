@@ -12,10 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
-
-	"github.com/uniclipboard/unic/internal/wire"
 )
 
 // Actions are user-invoked content transformations. Unlike processors they
@@ -128,20 +128,21 @@ func newActionPlugin(id PluginID) *actionPlugin {
 }
 
 type pipelineAction struct {
-	plugin      *actionPlugin
-	pluginOrder int
-	hostOwned   bool
-	id          string
-	title       string
-	icon        string
-	accepts     []string
-	effect      string
-	placements  []string
-	postActions []string
-	cue         *plugin.ActionCueSpec
-	cueRegex    *regexp.Regexp
-	timeout     time.Duration
-	run         func(context.Context, *actionContext) error
+	plugin         *actionPlugin
+	pluginOrder    int
+	hostOwned      bool
+	originalImages bool
+	id             string
+	title          string
+	icon           string
+	accepts        []string
+	effect         string
+	placements     []string
+	postActions    []string
+	cue            *plugin.ActionCueSpec
+	cueRegex       *regexp.Regexp
+	timeout        time.Duration
+	run            func(context.Context, *actionContext) error
 }
 
 func (a *pipelineAction) key() string { return string(a.plugin.id) + "/" + a.id }
@@ -386,6 +387,7 @@ func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 	var matched []*pipelineAction
 	scanned := ""
 	scannedReady := false
+	legacyFormats := slices.DeleteFunc(slices.Clone(in.Formats), clip.IsOriginalImage)
 	for _, a := range actions {
 		if a.cue == nil {
 			continue
@@ -413,7 +415,11 @@ func (e *Engine) MatchCueActions(in CueMatchInput) []CueAction {
 			if m.MaxBytes > 0 && in.SizeBytes > m.MaxBytes {
 				continue
 			}
-			if len(m.MIME) > 0 && !matchesCueMIME(in.Formats, m.MIME) {
+			formats := legacyFormats
+			if a.originalImages {
+				formats = in.Formats
+			}
+			if len(m.MIME) > 0 && !matchesCueMIME(formats, m.MIME) {
 				continue
 			}
 			if a.cueRegex != nil {
@@ -586,9 +592,13 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 		return nil, nil, newErr(CodeResourceExpired, "source unavailable")
 	}
 	defer func() { _ = e.ReleaseContent(context.WithoutCancel(callCtx), handle.LeaseID) }()
+	parts := handle.Content.Parts
+	if !r.act.originalImages {
+		parts = legacyPluginParts(slices.Clone(parts))
+	}
 	effect := r.act.effectiveEffect()
 	ac := &actionContext{active: true, key: r.act.key(), effect: effect, item: item}
-	for _, p := range handle.Content.Parts {
+	for _, p := range parts {
 		ac.parts = append(ac.parts, plugin.ActionPart{MIME: p.MIME, File: p.Kind == PartFile, Name: p.Name, Size: p.Size})
 	}
 	sourceCtx, stopSource := context.WithCancel(callCtx)
@@ -601,7 +611,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 		if !ac.active || sourceCtx.Err() != nil {
 			return nil, newErr(CodeResourceExpired, "the action has ended")
 		}
-		if index < 0 || index >= len(handle.Content.Parts) || opened[index] {
+		if index < 0 || index >= len(parts) || opened[index] {
 			return nil, newErr(CodeInvalidArgument, "invalid or reopened action part")
 		}
 		if liveReaders >= 4 {
@@ -610,7 +620,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 		opened[index] = true
 		merged, stop := context.WithCancel(sourceCtx)
 		stopReader := context.AfterFunc(readerCtx, stop)
-		rc, err := e.ReadContent(merged, handle.LeaseID, handle.Content.Parts[index].ID)
+		rc, err := e.ReadContent(merged, handle.LeaseID, parts[index].ID)
 		if err != nil {
 			stopReader()
 			stop()
@@ -620,7 +630,7 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 			return nil, err
 		}
 		liveReaders++
-		reader := &actionReader{Reader: rc, ctx: merged, remaining: handle.Content.Parts[index].Size}
+		reader := &actionReader{Reader: rc, ctx: merged, remaining: parts[index].Size}
 		reader.record = func(err error) {
 			if merged.Err() != nil {
 				return
@@ -679,14 +689,16 @@ func (r *actionRun) produce(ctx context.Context, e *Engine, rec *actionAudit) (*
 		}
 		return nil, &ActionEffect{Kind: plugin.ActionEffectNotify, Notice: *noticeVal}, nil
 	case plugin.ActionEffectExportFile:
-		if exportVal == nil || plugin.ValidateExportFileSpec(*exportVal) != nil || exportVal.PartIndex >= len(handle.Content.Parts) {
+		if exportVal == nil || plugin.ValidateExportFileSpec(*exportVal) != nil || exportVal.PartIndex >= len(parts) {
 			return nil, nil, newErr(CodeInvalidArgument, "the action produced no valid export_file intent")
 		}
+		partID := parts[exportVal.PartIndex].ID
+		index := slices.IndexFunc(handle.Content.Parts, func(p PartDescriptor) bool { return p.ID == partID })
 		return nil, &ActionEffect{
 			Kind: plugin.ActionEffectExportFile,
 			Export: &ActionExportFile{
 				HistoryID:     r.source,
-				PartIndex:     exportVal.PartIndex,
+				PartIndex:     index,
 				SuggestedName: exportVal.SuggestedName,
 				MIME:          exportVal.MIME,
 			},

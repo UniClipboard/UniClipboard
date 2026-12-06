@@ -35,6 +35,20 @@ func (s *Desktop) SetShortcutPermissionActions(read func(context.Context) (strin
 	s.d.shortcuts = shortcutSettingsState{read: read, open: open, status: "unknown", generation: previous + 1}
 }
 
+// RefreshShortcutPermission schedules a passive re-read of the native
+// permission status on the view thread. Safe to call from any goroutine.
+func (s *Desktop) RefreshShortcutPermission() {
+	l := s.d.live
+	if l == nil || l.ctx.Err() != nil {
+		return
+	}
+	select {
+	case l.results <- func() { s.d.refreshShortcutPermission() }:
+		l.wake()
+	default:
+	}
+}
+
 func (d *viewState) refreshShortcutPermission() {
 	l, s := d.live, &d.shortcuts
 	if l == nil || l.ctx.Err() != nil || s.loading {

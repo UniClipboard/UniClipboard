@@ -38,7 +38,7 @@ export function HomeView({
   const topBar = (
     <HomeTopBarArea
       c={c}
-      topInset={immersive ? c.insets.top : 0}
+      topInset={c.insets.top}
       accessory={search?.topBarAccessory}
       historyLayoutMenu={mode === 'compact'}
     />

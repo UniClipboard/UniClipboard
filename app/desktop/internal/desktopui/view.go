@@ -240,6 +240,7 @@ type viewState struct {
 	page, prevWorkspace, theme, query, kind, source, tag, timeRange, layout string
 	nav, settings, pluginsNav                                               desktopkit.NavState
 	list                                                                    desktopkit.ListState
+	nonLiveQueryKey                                                         string
 	deviceList                                                              desktopkit.SourceState
 	entries                                                                 []entry
 	syncChannels                                                            []syncChannel

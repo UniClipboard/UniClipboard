@@ -191,6 +191,7 @@ func (k Kit) GroupedGrid(c *ui.Context, st *ListState, p GroupedGridProps) ui.El
 	for i, it := range p.Items {
 		st.rowOf[it.ID] = i
 	}
+	st.applyPendingSelection()
 	st.list.Selected, st.list.Selection = nil, nil
 	st.list.Key = func(i int) any {
 		if i >= 0 && i < len(keys) {
@@ -207,6 +208,12 @@ func (k Kit) GroupedGrid(c *ui.Context, st *ListState, p GroupedGridProps) ui.El
 			st.list.ScrollIntoView(g.rowOf[i])
 		}
 	}
+	st.applyPendingScroll(func(id string) (int, bool) {
+		if i, ok := st.rowOf[id]; ok && i >= 0 && i < len(g.rowOf) {
+			return g.rowOf[i], true
+		}
+		return 0, false
+	})
 	if st.cur >= len(p.Items) {
 		st.cur = len(p.Items) - 1
 	}

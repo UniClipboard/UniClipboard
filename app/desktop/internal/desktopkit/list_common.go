@@ -2,6 +2,7 @@ package desktopkit
 
 import (
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -21,6 +22,8 @@ type ListState struct {
 
 	ids   []string       // 当前帧 行号 -> 条目 id（分组头/占位行为 ""）
 	rowOf map[string]int // id -> 行号
+	// Resolve explicit selections again when the next frame builds its row index.
+	pendingSelection []string
 
 	// 本帧事件。
 	changed    bool
@@ -49,6 +52,10 @@ type ListState struct {
 	vpTop    int
 	vpReset  string
 	vpReveal string
+
+	// 待生效的滚动命令：在下一帧列表/网格构建完当前帧的行索引后执行，避免使用上一帧的旧 rowOf。
+	pendingScrollTop bool
+	pendingScrollID  string
 }
 
 // ListNav 是窗口化列表请求的翻页方向（HistoryWindowViewport.onNavigate）。
@@ -91,17 +98,35 @@ func (s *ListState) Hovered(grid bool) string {
 // Has 报告 id 是否被选中。
 func (s *ListState) Has(id string) bool { return s.sel.Has(id) }
 
-// Select 以 ids 替换选中集合（最后一个成为键盘起点）。不计入 Changed。
+// Select 以 ids 替换选中集合（最后一个已加载的条目成为键盘起点）。不计入 Changed。
 func (s *ListState) Select(ids ...string) {
 	s.sel.Clear()
-	s.cur = -1
 	for _, id := range ids {
 		s.sel.Add(id)
-		if r, ok := s.rowOf[id]; ok {
-			s.cur = r
+	}
+	s.cur = s.selectionRow(ids)
+	clear(s.pendingSelection)
+	s.pendingSelection = append(s.pendingSelection[:0], ids...)
+	s.prevSel = s.selKey()
+}
+
+func (s *ListState) selectionRow(ids []string) int {
+	for _, id := range slices.Backward(ids) {
+		if row, ok := s.rowOf[id]; ok {
+			return row
 		}
 	}
-	s.prevSel = s.selKey()
+	return -1
+}
+
+func (s *ListState) applyPendingSelection() bool {
+	if len(s.pendingSelection) == 0 {
+		return false
+	}
+	s.cur = s.selectionRow(s.pendingSelection)
+	clear(s.pendingSelection)
+	s.pendingSelection = s.pendingSelection[:0]
+	return true
 }
 
 // Changed 报告本帧选中集合是否变化（点击、键盘）。
@@ -133,10 +158,33 @@ func (s *ListState) Navigate() ListNav { return s.nav }
 // MoveRequest 返回键盘选择越过已加载窗口边界时请求的方向。
 func (s *ListState) MoveRequest() ListNav { return s.move }
 
-// ScrollTo 把条目 id 滚到可见。
+// ScrollToTop 将列表/网格滚动到最顶部（包含首个分组头）。
+func (s *ListState) ScrollToTop() {
+	s.pendingScrollTop = true
+	s.pendingScrollID = ""
+}
+
+// ScrollTo 把条目 id 滚到可见（在列表/网格构建完当前帧的行索引后执行，同时支持列表和网格）。
 func (s *ListState) ScrollTo(id string) {
-	if r, ok := s.rowOf[id]; ok {
-		s.list.ScrollIntoView(r)
+	if id == "" {
+		return
+	}
+	s.pendingScrollTop = false
+	s.pendingScrollID = id
+}
+
+func (s *ListState) applyPendingScroll(rowOfID func(string) (int, bool)) {
+	if s.pendingScrollTop {
+		s.pendingScrollTop = false
+		s.pendingScrollID = ""
+		s.list.ScrollTo(0, ui.Start)
+		return
+	}
+	if s.pendingScrollID != "" {
+		if r, ok := rowOfID(s.pendingScrollID); ok {
+			s.list.ScrollIntoView(r)
+		}
+		s.pendingScrollID = ""
 	}
 }
 
@@ -193,6 +241,9 @@ func (s *ListState) bind(ids []string, header func(int) bool) {
 		return "\x00row" + strconv.Itoa(i)
 	}
 	s.list.Header = header
+	if s.applyPendingSelection() {
+		s.list.Choose(s.cur)
+	}
 }
 
 // settle 在列表构建后收集事件：选中变化、删除键、末尾。

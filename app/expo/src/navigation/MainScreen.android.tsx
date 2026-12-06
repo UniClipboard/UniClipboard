@@ -156,7 +156,7 @@ export function MainScreen() {
 
   return (
     <Tab.Navigator tabBar={renderTabBar} screenOptions={screenOptions}>
-      <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard'), headerShown: !homeImmersive }}>
+      <Tab.Screen name="Clipboard" options={{ title: t('nav.clipboard'), headerShown: false }}>
         {() => (
           <ClipboardDestination
             navigationBarShown={navigationBarShown}

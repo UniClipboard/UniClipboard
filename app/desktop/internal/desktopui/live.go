@@ -742,12 +742,12 @@ func (l *liveState) loadHistory(d *viewState, more bool) {
 						l.displayedScope = scope
 						l.resultEpoch++
 						if !selectedPending {
+							d.list.ScrollToTop()
 							if len(d.entries) > 0 {
 								if sameScope && prevSelected != "" && slices.ContainsFunc(d.entries, func(e entry) bool { return e.id == prevSelected }) {
 									d.selectEntry(prevSelected)
 								} else {
 									d.selectEntry(d.entries[0].id)
-									d.list.ScrollTo(d.entries[0].id)
 								}
 							} else {
 								d.selectEntry("")

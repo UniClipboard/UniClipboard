@@ -31,6 +31,7 @@ node tools/uipreview/plan.mjs --base origin/main --head HEAD --out .build/ui-pre
 
 | 名称 | 类型 | 说明 |
 |---|---|---|
-| `CODEX_BASE_URL` / `UI_PREVIEW_LLM_BASE_URL` | Secret | OpenAI 兼容 API Base URL（支持 `/chat/completions` 与 `/responses`） |
+| `CODEX_API_ENDPOINT` | Secret | Responses API 完整地址（与仓库发版工作流保持一致，配置后直连 `/responses`） |
 | `CODEX_API_KEY` / `UI_PREVIEW_LLM_API_KEY` | Secret | LLM API Key（缺失时自动降级为确定性剧本） |
-| `UI_PREVIEW_LLM_MODEL` / `CODEX_MODEL` | Variable（可选） | 指定模型名，默认 `gpt-4o-mini` 或 `deepseek-chat` |
+| `UI_PREVIEW_LLM_BASE_URL` / `OPENAI_BASE_URL` / `DEEPSEEK_BASE_URL` | Secret（可选） | 备用 OpenAI 兼容 Base URL |
+| `UI_PREVIEW_LLM_MODEL` / `CODEX_MODEL` | Variable（可选） | 指定模型名，使用 `CODEX_API_ENDPOINT` 时默认 `gpt-5.6-luna` |

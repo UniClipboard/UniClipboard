@@ -65,20 +65,38 @@ function resolveLlmConfig() {
     process.env.OPENAI_API_KEY ||
     process.env.DEEPSEEK_API_KEY ||
     "";
-  const baseUrl = (
+  const rawResponsesEndpoint = (
+    process.env.UI_PREVIEW_LLM_RESPONSES_URL ||
+    process.env.CODEX_API_ENDPOINT ||
+    ""
+  ).trim();
+  const rawBaseUrl = (
     process.env.UI_PREVIEW_LLM_BASE_URL ||
     process.env.CODEX_BASE_URL ||
     process.env.OPENAI_BASE_URL ||
     process.env.DEEPSEEK_BASE_URL ||
     (process.env.DEEPSEEK_API_KEY ? "https://api.deepseek.com/v1" : "https://api.openai.com/v1")
   ).replace(/\/+$/, "");
+
+  let responsesUrl = "";
+  let baseUrl = rawBaseUrl;
+  if (rawResponsesEndpoint) {
+    const cleaned = rawResponsesEndpoint.replace(/\/+$/, "");
+    responsesUrl = cleaned.endsWith("/responses") ? cleaned : `${cleaned}/responses`;
+    baseUrl = cleaned.replace(/\/responses$/, "");
+  } else if (rawBaseUrl.endsWith("/responses")) {
+    responsesUrl = rawBaseUrl;
+    baseUrl = rawBaseUrl.replace(/\/responses$/, "");
+  }
+
   const model =
     process.env.UI_PREVIEW_LLM_MODEL ||
     process.env.CODEX_MODEL ||
     process.env.OPENAI_MODEL ||
     process.env.DEEPSEEK_MODEL ||
-    (baseUrl.includes("deepseek") ? "deepseek-chat" : "gpt-4o-mini");
-  return { apiKey, baseUrl, model };
+    (responsesUrl ? "gpt-5.6-luna" : baseUrl.includes("deepseek") ? "deepseek-chat" : "gpt-4o-mini");
+
+  return { apiKey, baseUrl, responsesUrl, model };
 }
 
 function buildSystemPrompt() {
@@ -137,6 +155,35 @@ function extractJsonObject(text) {
   return JSON.parse(candidate.slice(start, end + 1));
 }
 
+async function callResponsesApi(url, headers, model, systemPrompt, userPrompt) {
+  const resp = await fetch(url, {
+    method: "POST",
+    headers,
+    signal: AbortSignal.timeout(45_000),
+    body: JSON.stringify({
+      model,
+      instructions: systemPrompt,
+      input: userPrompt,
+    }),
+  });
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "");
+    throw new Error(`responses HTTP ${resp.status}: ${body.slice(0, 240)}`);
+  }
+  const data = await resp.json();
+  const outputText =
+    data?.output_text ||
+    data?.output
+      ?.flatMap((item) => item?.content || [])
+      ?.map((part) => part?.text || "")
+      ?.join("\n") ||
+    "";
+  if (!outputText.trim()) {
+    throw new Error("responses API returned empty output");
+  }
+  return extractJsonObject(outputText);
+}
+
 async function callLlm(config, userPrompt) {
   const headers = {
     "Content-Type": "application/json",
@@ -144,7 +191,13 @@ async function callLlm(config, userPrompt) {
   };
   const systemPrompt = buildSystemPrompt();
 
-  // Try OpenAI-compatible /chat/completions first.
+  // When a Responses API endpoint (e.g. CODEX_API_ENDPOINT) is explicitly configured,
+  // call it directly without hitting /chat/completions.
+  if (config.responsesUrl) {
+    return callResponsesApi(config.responsesUrl, headers, config.model, systemPrompt, userPrompt);
+  }
+
+  // Otherwise try OpenAI-compatible /chat/completions first.
   const chatUrl = `${config.baseUrl}/chat/completions`;
   const chatResp = await fetch(chatUrl, {
     method: "POST",
@@ -172,34 +225,8 @@ async function callLlm(config, userPrompt) {
     throw new Error(`chat/completions HTTP ${chatResp.status}: ${body.slice(0, 240)}`);
   }
 
-  // Fallback to OpenAI /responses API (common on Codex endpoints).
-  const responsesUrl = `${config.baseUrl}/responses`;
-  const resp = await fetch(responsesUrl, {
-    method: "POST",
-    headers,
-    signal: AbortSignal.timeout(45_000),
-    body: JSON.stringify({
-      model: config.model,
-      instructions: systemPrompt,
-      input: userPrompt,
-    }),
-  });
-  if (!resp.ok) {
-    const body = await resp.text().catch(() => "");
-    throw new Error(`responses HTTP ${resp.status}: ${body.slice(0, 240)}`);
-  }
-  const data = await resp.json();
-  const outputText =
-    data?.output_text ||
-    data?.output
-      ?.flatMap((item) => item?.content || [])
-      ?.map((part) => part?.text || "")
-      ?.join("\n") ||
-    "";
-  if (!outputText.trim()) {
-    throw new Error("responses API returned empty output");
-  }
-  return extractJsonObject(outputText);
+  // Fallback to OpenAI /responses API.
+  return callResponsesApi(`${config.baseUrl}/responses`, headers, config.model, systemPrompt, userPrompt);
 }
 
 function sanitizeStep(raw, idx) {

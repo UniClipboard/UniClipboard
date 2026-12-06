@@ -56,6 +56,8 @@ jobs:
 
       - name: Analyze git diff and plan interactive scenarios
         env:
+          CODEX_API_ENDPOINT: ${{ secrets.CODEX_API_ENDPOINT }}
+          CODEX_API_KEY: ${{ secrets.CODEX_API_KEY }}
           UI_PREVIEW_LLM_BASE_URL: ${{ secrets.UI_PREVIEW_LLM_BASE_URL || secrets.CODEX_BASE_URL || secrets.OPENAI_BASE_URL || secrets.DEEPSEEK_BASE_URL }}
           UI_PREVIEW_LLM_API_KEY: ${{ secrets.UI_PREVIEW_LLM_API_KEY || secrets.CODEX_API_KEY || secrets.OPENAI_API_KEY || secrets.DEEPSEEK_API_KEY }}
           UI_PREVIEW_LLM_MODEL: ${{ vars.UI_PREVIEW_LLM_MODEL || vars.CODEX_MODEL || '' }}

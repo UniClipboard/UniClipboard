@@ -97,7 +97,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 					ID:            "unic.wenshushu",
 					Name:          "文叔叔临时分享",
 					Icon:          icon,
-					Author:        "UniClipboard 官方",
+					Author:        "Unic 官方",
 					Official:      true,
 					Category:      "share",
 					Version:       "0.1.0",
@@ -384,11 +384,12 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 	}
 
 	// Open Advanced settings and verify the Plugin Marketplace Mirror selector renders.
-	d.pluginSettings.view = "advanced"
-	tt.Advance(20 * time.Millisecond)
-	if !tt.HasText("插件市场镜像") || !tt.HasText("下载源") {
-		t.Fatalf("expected mirror settings group in advanced view, texts=%v", tt.Texts())
+	if err := tt.Click("高级设置"); err != nil {
+		t.Fatalf("click 高级设置: %v", err)
 	}
+	wait("mirror settings group in advanced view", func() bool {
+		return tt.HasText("插件市场镜像") && tt.HasText("下载源")
+	})
 }
 
 func TestPluginMirrorSettingsUI(t *testing.T) {
@@ -602,7 +603,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				{
 					ID:           "unic.wenshushu",
 					Name:         "文叔叔临时分享",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "share",
 					Version:      "0.1.1",
@@ -617,11 +618,11 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				{
 					ID:           "unic.syncclipboard",
 					Name:         "SyncClipboard 同步",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "sync",
 					Version:      "0.1.0",
-					Summary:      "通过 SyncClipboard 客户端双向同步文字和图片。需要支持外部渠道授权的 UniClipboard v2 宿主。",
+					Summary:      "通过 SyncClipboard 客户端双向同步文字和图片。需要支持外部渠道授权的 Unic v2 宿主。",
 					Description:  "为兼容客户端提供文字和图片同步，单条内容上限为 2 MiB。",
 					Highlights:   []string{"独立同步插件", "每个客户端使用独立渠道凭据"},
 					HowTo:        []string{"在兼容宿主上安装插件", "按插件仓库说明配置密钥、启用插件并重启服务"},
@@ -634,7 +635,7 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 					Author:       "mkdir700",
 					Category:     "sync",
 					Version:      "0.1.0",
-					Summary:      "连接微信输入法跨设备剪贴板分组，双向同步文字和图片。需要支持外部渠道配对的 UniClipboard v2 宿主。",
+					Summary:      "连接微信输入法跨设备剪贴板分组，双向同步文字和图片。需要支持外部渠道配对的 Unic v2 宿主。",
 					Description:  "连接微信输入法剪贴板分组。",
 					Highlights:   []string{"跨设备同步"},
 					HowTo:        []string{"安装并启用插件"},
@@ -906,7 +907,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 				{
 					ID:           "unic.syncclipboard",
 					Name:         "SyncClipboard 同步",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "sync",
 					Version:      "0.2.0",
@@ -918,7 +919,7 @@ func TestPluginAsyncInstallCancelAndConfigurableToast(t *testing.T) {
 				{
 					ID:           "unic.wenshushu",
 					Name:         "文叔叔临时分享",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "share",
 					Version:      "0.1.0",
@@ -1185,7 +1186,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 				Tags:       []string{"builtin:text"},
 				Parts:      []api.HistoryPart{{Available: true, Kind: "representation", MIME: "text/plain", Size: 96}},
 			},
-			Preview: engine.HistorySearchPreview{Text: "UniClipboard 异步插件安装方案评审纪要"},
+			Preview: engine.HistorySearchPreview{Text: "Unic 异步插件安装方案评审纪要"},
 		},
 		{
 			Item: api.HistoryItem{
@@ -1230,7 +1231,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 				{
 					ID:           "unic.syncclipboard",
 					Name:         "SyncClipboard 同步",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "sync",
 					Version:      "0.2.0",
@@ -1245,7 +1246,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 				{
 					ID:           "unic.wenshushu",
 					Name:         "文叔叔临时分享",
-					Author:       "UniClipboard 官方",
+					Author:       "Unic 官方",
 					Official:     true,
 					Category:     "share",
 					Version:      "0.1.1",
@@ -1315,7 +1316,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	mux.HandleFunc("GET /v1/history/{id}/content", func(w http.ResponseWriter, r *http.Request) {
 		switch r.PathValue("id") {
 		case "h-1":
-			_, _ = w.Write([]byte("UniClipboard 异步插件安装方案评审纪要\n1. 插件安装异步执行，不阻塞当前页面\n2. 安装完成后通过 Toast 通知，可配置插件提供「前往配置」入口\n3. 安装过程中支持在页内或 Toast 随时取消"))
+			_, _ = w.Write([]byte("Unic 异步插件安装方案评审纪要\n1. 插件安装异步执行，不阻塞当前页面\n2. 安装完成后通过 Toast 通知，可配置插件提供「前往配置」入口\n3. 安装过程中支持在页内或 Toast 随时取消"))
 		default:
 			_, _ = w.Write([]byte("https://github.com/UniClipboard/unic-plugins"))
 		}

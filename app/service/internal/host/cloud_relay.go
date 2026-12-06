@@ -26,7 +26,7 @@ const (
 	cloudCredentialSkew   = 60 * time.Second
 )
 
-// cloudRelayController bridges UniClipboard Cloud managed device credentials
+// cloudRelayController bridges Unic Cloud managed device credentials
 // with Engine.RelayAuthProvider, keeping secrets in cloud-session.json (never
 // writing managed credentials into config.toml), silently rotating before
 // rotate_after_ms, watching cross-process session updates, revoking/clearing on

@@ -215,7 +215,7 @@
         "title": "Tap \"Always Allow\" once",
         "detail": "iOS asks for confirmation only on the first run. After that, it runs silently in the background."
       },
-      "relayNote": "Enabling Hybrid Relay (UniClipboard Cloud or a self-hosted relay) lets background runs upload immediately without waiting for P2P reconnection."
+      "relayNote": "Enabling Hybrid Relay (Unic Cloud or a self-hosted relay) lets background runs upload immediately without waiting for P2P reconnection."
     },
     "triggers": {
       "sectionTitle": "Fast ways to trigger",

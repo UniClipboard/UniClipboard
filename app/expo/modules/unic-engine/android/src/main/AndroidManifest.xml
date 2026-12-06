@@ -14,7 +14,7 @@
   <uses-permission android:name="android.permission.READ_LOGS" />
   <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
-  <!-- Package visibility (Android 11+) so UniClipboard can detect and launch Shizuku. -->
+  <!-- Package visibility (Android 11+) so Unic can detect and launch Shizuku. -->
   <queries>
     <package android:name="moe.shizuku.privileged.api" />
   </queries>

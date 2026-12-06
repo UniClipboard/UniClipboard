@@ -530,7 +530,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 	})
 	desk.d.entries[0].linkPreview = &linkPreviewInfo{
 		siteName:    "preview.docs.uniclipboard.app",
-		title:       "本地审计日志 - UniClipboard",
+		title:       "本地审计日志 - Unic",
 		description: "在桌面端查看剪贴板追踪，解读传输回执与设备同步状态。",
 		canonical:   "https://preview.docs.uniclipboard.app/guide/audit",
 	}
@@ -557,7 +557,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 	desk.d.entries[3].linkPreview = &linkPreviewInfo{
 		siteName:    "docs.uniclipboard.app",
 		title:       "系统架构总览",
-		description: "了解 UniClipboard 跨设备同步引擎、插件宿主边界与安全模型。",
+		description: "了解 Unic 跨设备同步引擎、插件宿主边界与安全模型。",
 		canonical:   "https://docs.uniclipboard.app/architecture",
 	}
 	desk.d.inspector = false
@@ -567,7 +567,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 			desk.d.theme = theme
 			desk.d.gridSize = gridSize
 			tt := ui.NewTesterWith(desk.d.view, 920, 520, ui.TesterOptions{Dark: theme == "dark"})
-			for _, want := range []string{"preview.docs.uniclipboard.app", "本地审计日志 - UniClipboard", "ScreenRecording_12-02-2026 10.32.45.mp4", "MP4", "01:42", "4K"} {
+			for _, want := range []string{"preview.docs.uniclipboard.app", "本地审计日志 - Unic", "ScreenRecording_12-02-2026 10.32.45.mp4", "MP4", "01:42", "4K"} {
 				if !tt.HasText(want) {
 					t.Fatalf("theme=%s size=%.1f: missing %q; texts=%v", theme, gridSize, want, tt.Texts())
 				}
@@ -575,7 +575,7 @@ func TestGridLinkAndSparseVideoCardDisplay(t *testing.T) {
 			if snapDir := os.Getenv("UNIC_CARD_POLISH_SNAP_DIR"); snapDir != "" && gridSize == 0.5 {
 				_ = os.MkdirAll(snapDir, 0o755)
 				// Hover the first card so we can inspect the hover quick-action pill alignment too.
-				if rect, ok := tt.Find("本地审计日志 - UniClipboard"); ok {
+				if rect, ok := tt.Find("本地审计日志 - Unic"); ok {
 					tt.Move(rect.X+10, rect.Y+10)
 					tt.Frame()
 				}

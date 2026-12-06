@@ -319,7 +319,7 @@ export const AboutSection = memo(function AboutSection() {
           icon={ICONS.globe}
           iconTone="muted"
           title={t('settings:ios.about.projectHome')}
-          description="UniClipboard/UniClipboard"
+          description="Unic"
           trailing={{ text: 'GitHub', chevron: true }}
           onPress={() => void openWebLink(PROJECT_HOME)}
         />

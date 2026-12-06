@@ -28,6 +28,9 @@ paths:
   - internal/pairnotice
   - internal/v1migration/shortcuts.go
   - internal/localapi
+  - internal/localcontent/content.go
+  - internal/clipboardintegration
+  - internal/nativeboard/board_darwin.go
   - app/service/internal/server
   - app/service/internal/host
   - app/service/internal/luascripts/icon.go
@@ -40,6 +43,7 @@ paths:
   - internal/servicelaunch
   - internal/servicelifecycle
   - app/service/cmd/unicd/daemon.go
+  - app/service/cmd/unicd/clipboard_desktop.go
   - app/service/cmd/unicd/update.go
   - engine/history.go
   - engine/history_cleanup.go
@@ -484,6 +488,10 @@ The final usage release retires a CLI-temporary service. CLI commands do not sto
 `unic config path` and `unic dev logs export` run without a service.
 `unic history use` requires an available desktop clipboard adapter; starting a temporary service does not supply that adapter.
 See [headless architecture](headless.md) for acquisition, ownership and adapter requirements.
+
+## macOS clipboard images
+
+The native adapter in `unicd` reads the pasteboard's advertised PNG, TIFF or JPEG representation. TIFF and JPEG stay in their original encoding. The capture path stages their bytes in a private temporary file for the in-process Engine import. History restore and automatic application write the original representation under an Engine application ticket. The adapter verifies the native generation and the bytes it reads back before it advances the observation baseline. The Quick Panel reuses this path for history application. See the [local service contract](../contracts/local-service-contract.md#adapter-session).
 
 ## Restore
 

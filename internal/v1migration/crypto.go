@@ -1,4 +1,4 @@
-// Package v1migration reads the frozen UniClipboard v1 disk formats without
+// Package v1migration reads the frozen Unic v1 disk formats without
 // starting its engine or modifying its data or credential store.
 package v1migration
 

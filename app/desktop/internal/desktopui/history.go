@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"mime"
@@ -1222,8 +1223,8 @@ func (d *viewState) detail(c *ui.Context, k desktopkit.Kit) {
 						}
 					}
 					k.PreviewFrame(c, p, func() {
-						if d.live != nil && v.contentError != "" && !d.live.detailBusy {
-							k.Text(c, d.tr(v.contentError), secondary).Padding(20, 24)
+						if message := cmp.Or(v.contentError, v.previewError); d.live != nil && message != "" && !d.live.detailBusy {
+							k.Text(c, d.tr(message), secondary).Padding(20, 24)
 							return
 						}
 						if kind == desktopkit.PreviewImage {
@@ -1510,8 +1511,8 @@ func (d *viewState) gridDetailDrawer(c *ui.Context, k desktopkit.Kit, items []en
 						}
 					}
 					k.PreviewFrame(c, p, func() {
-						if d.live != nil && item.contentError != "" && !d.live.detailBusy {
-							k.Text(c, d.tr(item.contentError), secondary).Padding(18, 20)
+						if message := cmp.Or(item.contentError, item.previewError); d.live != nil && message != "" && !d.live.detailBusy {
+							k.Text(c, d.tr(message), secondary).Padding(18, 20)
 							return
 						}
 						if kind == desktopkit.PreviewImage {

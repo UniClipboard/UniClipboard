@@ -1661,6 +1661,9 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 		part := -1
 		isHTML := false
 		for i, p := range it.Parts {
+			if it.Kind == "image" && (p.MIME == engine.MimeJPEG || p.MIME == engine.MimeTIFF) && part < 0 {
+				part = i
+			}
 			if (it.Kind == "image" && p.MIME == "image/png") || (it.Kind != "image" && p.MIME == "text/plain") {
 				part = i
 				break
@@ -1685,7 +1688,11 @@ func loadSearchEntry(ctx context.Context, client *api.Client, it api.HistoryItem
 			break
 		}
 		if it.Kind == "image" {
-			v.picture, v.contentError = readPreviewImage(ctx, r, edge)
+			if r.MIME == engine.MimeJPEG || r.MIME == engine.MimeTIFF {
+				v.picture, v.previewError = readOriginalImagePreview(ctx, r, edge)
+			} else {
+				v.picture, v.contentError = readPreviewImage(ctx, r, edge)
+			}
 			if v.picture != nil {
 				v.image = v.picture.bitmap
 			}

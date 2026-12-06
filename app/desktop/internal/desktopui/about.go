@@ -384,7 +384,7 @@ func (d *viewState) aboutContent(c *ui.Context, k desktopkit.Kit) {
 				_ = d.openExternalURL(aboutMaintainersURL)
 			}
 		})
-		k.Text(c.Key("copyright"), d.tr("© 2025 UniClipboard. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
+		k.Text(c.Key("copyright"), d.tr("© 2025 Unic. All rights reserved."), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneTertiary})
 	})
 }
 

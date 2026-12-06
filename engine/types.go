@@ -158,6 +158,8 @@ const (
 	MimeText = "text/plain"
 	MimeHTML = "text/html"
 	MimePNG  = "image/png"
+	MimeTIFF = "image/tiff"
+	MimeJPEG = "image/jpeg"
 )
 
 // HostCapabilities is what the host can do right now. By default nothing.

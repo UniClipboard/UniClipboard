@@ -259,7 +259,7 @@ internal class OverlayClipboardController(
       tag = "write-text",
       onError = { latch.countDown() },
       op = { context, done ->
-        val clip = ClipData.newPlainText("UniClipboard", text)
+        val clip = ClipData.newPlainText("Unic", text)
         writeClipWithRetry(context, clip, clip.markClipboardWrite(), 0, allowWrite, onWritten) { ok ->
           success = ok
           done()
@@ -291,7 +291,7 @@ internal class OverlayClipboardController(
       tag = "write-image",
       onError = { latch.countDown() },
       op = { context, done ->
-        val clip = ClipData.newUri(context.contentResolver, "UniClipboard", contentUri)
+        val clip = ClipData.newUri(context.contentResolver, "Unic", contentUri)
         writeClipWithRetry(context, clip, clip.markClipboardWrite(), 0, allowWrite, onWritten) { ok ->
           success = ok
           done()

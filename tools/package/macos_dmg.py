@@ -18,7 +18,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[2]
 
-VOLUME_NAME = "UniClipboard"
+VOLUME_NAME = "Unic"
 DMG_FORMAT = "ULFO"
 WINDOW_X = 220
 WINDOW_Y = 300

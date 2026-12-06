@@ -141,7 +141,7 @@ Implementation, process acceptance, simulator acceptance and iPhone results are 
   - **打开链接**：校验 `http://`/`https://` 后调用 `Linking.openURL`。
   - **保存图片到相册**：导出原图临时文件（保留真实扩展名）→ 写入系统相册（iOS `PHPhotoLibrary` / Android `MediaStore.Images`，妥善处理权限拒绝提示）。
   - **导出/保存文件**：iOS 调 `UIDocumentPickerViewController(forExporting:)`，Android 调 `ACTION_CREATE_DOCUMENT` 流式写入用户选定位置，导出后清理临时文件。
-  - **系统原生分享**：将「发送到（UniClipboard 设备）」与「系统分享（OS Share Sheet）」解耦；系统分享导出临时文件/文本并拉起 `UIActivityViewController` / Android `Intent.ACTION_SEND`（经 `FileProvider`）。
+  - **系统原生分享**：将「发送到（Unic 设备）」与「系统分享（OS Share Sheet）」解耦；系统分享导出临时文件/文本并拉起 `UIActivityViewController` / Android `Intent.ACTION_SEND`（经 `FileProvider`）。
   - **拍照与相册选图**：`handleTakePhoto` 接入原生相机捕获，`handleUploadImage` 接入原生相册选择器（iOS `PHPickerViewController` / Android Photo Picker），保留 `handleUploadFile` 走文档选择器。
   - **分词选词复制**：修复 `useWordPicker.ts` 的 `copySelected`，走防回环纯文本写入系统剪贴板并弹出已复制反馈。
 - [x] **目录只读浏览**：
@@ -262,7 +262,7 @@ configuration, diagnostics, candidate workflows, and remaining activation checks
 #### M5.1 正式产品标识与权限配置（覆盖 G14）
 
 - [ ] 更新 [app/expo/app.json](../../app/expo/app.json)（并移除 `UI Shell` 过渡命名）：
-  - 正式应用名称（`UniClipboard`）、生产 iOS `bundleIdentifier` 与 Android `package`（核对 v1 覆盖升级策略，保持与已有商店应用一致或按 0018/0025 明确定义替换策略）。
+  - 正式应用名称（`Unic`）、生产 iOS `bundleIdentifier` 与 Android `package`（核对 v1 覆盖升级策略，保持与已有商店应用一致或按 0018/0025 明确定义替换策略）。
   - 配置生产 App Group、Keychain Access Group、URL Scheme / Associated Domains。
   - 补全隐私权限声明：iOS `NSLocalNetworkUsageDescription`、`NSPhotoLibraryAddUsageDescription`、`NSPhotoLibraryUsageDescription`、`NSCameraUsageDescription`、`NSFaceIDUsageDescription`；Android 相机/通知/前台服务/网络权限。
   - 版本号与 build number 与 [release/products.toml](../../release/products.toml) 联动（通过构建脚本或 Expo `app.config.ts` 单源读取）。

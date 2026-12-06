@@ -79,7 +79,7 @@ func TestLinkPreviewDetailAndGridCardsRender(t *testing.T) {
 
 	desk := NewPreview(data)
 	desk.d.entries[0].linkPreview = &linkPreviewInfo{
-		siteName:    "UniClipboard Docs",
+		siteName:    "Unic Docs",
 		title:       "异步历史富化能力（Enricher）指南",
 		description: "了解如何基于 OG 封面图构建语义链接卡片与派生搜索索引。",
 		canonical:   "https://docs.unic.example/guide/enricher",

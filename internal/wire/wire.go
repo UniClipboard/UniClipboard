@@ -37,6 +37,7 @@ const (
 	CapRelayChunkAck      = "relay_chunk_ack"
 	CapRelayChunkProgress = "relay_chunk_progress"
 	CapDeviceInfo         = "device_info"
+	CapOriginalImages     = "original_images"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"
@@ -167,9 +168,17 @@ type RelayChunkAck struct {
 
 // PartMeta announces one blob that follows a Clip message.
 type PartMeta struct {
-	Kind string `json:"kind"` // "fmt" or "file"
-	Name string `json:"name"` // format (MIME) or file name
-	Size int64  `json:"size"`
+	Kind       string `json:"kind"` // "fmt", "file", or "image"
+	Name       string `json:"name"` // format (MIME) or file name
+	Size       int64  `json:"size"` // bytes after transport decoding
+	PackedSize int64  `json:"zstd_bytes,omitempty"`
+}
+
+func (p PartMeta) BodySize() int64 {
+	if p.PackedSize > 0 {
+		return p.PackedSize
+	}
+	return p.Size
 }
 
 // Clip announces a clipboard change made on Origin.
@@ -281,10 +290,11 @@ func NewID() string {
 
 // OutPart is one blob of a clip sent from a stream.
 type OutPart struct {
-	Kind string // "fmt" or "file"
-	Name string // format (MIME) or file name
-	Size int64
-	R    io.Reader // yields exactly Size bytes
+	Kind       string
+	Name       string
+	Size       int64
+	PackedSize int64
+	R          io.Reader // yields exactly the encoded body size
 }
 
 // SendStream writes a Clip message followed by the bytes of parts. hash must
@@ -315,7 +325,7 @@ func (c *Conn) SendClipStream(id, origin string, ts int64, hash string, parts []
 
 func (c *Conn) SendClip(m Clip, parts []OutPart, obs *BodyObservation) error {
 	for _, p := range parts {
-		m.Parts = append(m.Parts, PartMeta{Kind: p.Kind, Name: p.Name, Size: p.Size})
+		m.Parts = append(m.Parts, PartMeta{Kind: p.Kind, Name: p.Name, Size: p.Size, PackedSize: p.PackedSize})
 	}
 	if err := m.Validate(); err != nil {
 		return err
@@ -331,7 +341,7 @@ func (c *Conn) SendClip(m Clip, parts []OutPart, obs *BodyObservation) error {
 		if obs != nil {
 			obs.PartIndex = i
 		}
-		if _, err := io.CopyN(dst, p.R, p.Size); err != nil {
+		if _, err := io.CopyN(dst, p.R, m.Parts[i].BodySize()); err != nil {
 			return err
 		}
 	}
@@ -373,14 +383,24 @@ func (m *Clip) Validate() error {
 		if p.Size < 0 {
 			return errors.New("wire: negative part size")
 		}
+		if p.PackedSize != 0 && (p.Kind != "image" || p.Name != clip.TIFF || p.PackedSize < 0 || p.PackedSize > p.Size+maxPackedImageOverhead) {
+			return errors.New("wire: invalid packed image size")
+		}
 		switch p.Kind {
 		case "fmt":
+			if clip.IsOriginalImage(p.Name) {
+				return errors.New("wire: original image requires the image part kind")
+			}
 			if p.Size > MaxPartBytes {
 				return fmt.Errorf("wire: %s is %d bytes, over the limit", p.Name, p.Size)
 			}
 		case "file":
 			if p.Size > MaxFileBytes {
 				return fmt.Errorf("wire: file %s is %d bytes, over the limit", p.Name, p.Size)
+			}
+		case "image":
+			if !clip.IsOriginalImage(p.Name) || p.Size <= 0 || p.Size > clip.MaxOriginalImageBytes {
+				return errors.New("wire: invalid original image")
 			}
 		default:
 			return fmt.Errorf("wire: unknown part kind %q", p.Kind)
@@ -428,7 +448,7 @@ func (c *Conn) Body(n int64) io.Reader { return io.LimitReader(c.r, n) }
 func (c *Conn) Discard(m *Clip) error {
 	var total int64
 	for _, p := range m.Parts {
-		total += p.Size
+		total += p.BodySize()
 	}
 	_, err := io.CopyN(io.Discard, c.r, total)
 	return err
@@ -437,7 +457,13 @@ func (c *Conn) Discard(m *Clip) error {
 // ReceiveClip reads the blobs announced by m. Files are written into a new
 // directory below inbox, which the caller owns and removes when done.
 // On error the stream is no longer usable.
-func (c *Conn) ReceiveClip(m *Clip, inbox string) (s clip.Snapshot, dir string, err error) {
+func (c *Conn) ReceiveClip(m *Clip, inbox string) (clip.Snapshot, string, error) {
+	return ReadClipBody(c.r, m, inbox)
+}
+
+// ReadClipBody stages an admitted clip body from a stream or a decrypted Relay
+// payload. The caller owns the returned directory.
+func ReadClipBody(r io.Reader, m *Clip, inbox string) (s clip.Snapshot, dir string, err error) {
 	s.SourceApplication = m.SourceApplication.Clone()
 	if err = m.Validate(); err != nil {
 		return
@@ -449,22 +475,31 @@ func (c *Conn) ReceiveClip(m *Clip, inbox string) (s clip.Snapshot, dir string, 
 		}
 	}()
 	for _, p := range m.Parts {
-		switch p.Kind {
-		case "fmt":
+		if p.Kind == "fmt" {
 			buf := make([]byte, p.Size)
-			if _, err = io.ReadFull(c.r, buf); err != nil {
+			if _, err = io.ReadFull(r, buf); err != nil {
 				return
 			}
 			s.Parts = append(s.Parts, clip.Part{Format: p.Name, Data: buf})
-		case "file":
-			if dir == "" {
-				if err = os.MkdirAll(inbox, 0o700); err != nil {
-					return
-				}
-				if dir, err = os.MkdirTemp(inbox, "clip-"); err != nil {
-					return
-				}
+			continue
+		}
+		if dir == "" {
+			if err = os.MkdirAll(inbox, 0o700); err != nil {
+				return
 			}
+			if dir, err = os.MkdirTemp(inbox, "clip-"); err != nil {
+				return
+			}
+		}
+		switch p.Kind {
+		case "image":
+			var part clip.Part
+			part, err = ReadOriginalImage(dir, p, r)
+			if err != nil {
+				return
+			}
+			s.Parts = append(s.Parts, part)
+		case "file":
 			name := SafeName(p.Name)
 			// Each file gets its own directory so equal names cannot collide
 			// and the original name is kept for the receiving application.
@@ -474,7 +509,7 @@ func (c *Conn) ReceiveClip(m *Clip, inbox string) (s clip.Snapshot, dir string, 
 				return
 			}
 			path := filepath.Join(sub, name)
-			if err = writeN(path, c.r, p.Size); err != nil {
+			if err = writeN(path, r, p.Size); err != nil {
 				return
 			}
 			s.Files = append(s.Files, clip.File{Name: name, Path: path, Size: p.Size})

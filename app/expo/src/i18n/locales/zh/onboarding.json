@@ -90,7 +90,7 @@
     },
     "stepBadge": "{{current}} / {{total}} · {{label}}",
     "slides": {
-      "welcomeTitle": "欢迎使用 UniClipboard",
+      "welcomeTitle": "欢迎使用 Unic",
       "welcomeSlogan": "让每一次复制更有用",
       "badgeNoAccount": "无需账号",
       "badgeE2ee": "端到端加密",

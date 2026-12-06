@@ -5,6 +5,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/peerbackend"
 	"github.com/uniclipboard/unic/plugin/rpc"
@@ -25,7 +26,7 @@ func syncAllowsPart(p *partRec, sy BackendSyncPolicy) bool {
 	switch {
 	case p.desc.Kind == PartFile || p.desc.MIME == directory.MIME:
 		return sy.Files
-	case p.desc.MIME == MimePNG:
+	case isImageRepresentation(p.desc.MIME):
 		return sy.Images
 	default:
 		return sy.Text
@@ -34,9 +35,13 @@ func syncAllowsPart(p *partRec, sy BackendSyncPolicy) bool {
 
 // buildSendSet applies the sync filters (0002) to a content.
 func buildSendSet(c *contentObj, sy BackendSyncPolicy) sendSet {
+	return buildBackendSendSet(c, sy, true)
+}
+
+func buildBackendSendSet(c *contentObj, sy BackendSyncPolicy, originalImages bool) sendSet {
 	set := sendSet{c: c}
 	for _, p := range c.parts {
-		if !syncAllowsPart(p, sy) {
+		if !syncAllowsPart(p, sy) || (!originalImages && p.desc.Kind == PartRepresentation && clip.IsOriginalImage(p.desc.MIME)) {
 			continue
 		}
 		set.parts = append(set.parts, p)

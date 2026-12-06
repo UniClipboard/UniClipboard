@@ -19,6 +19,7 @@ import (
 type qpEntry struct {
 	highlights                         []engine.HistorySearchRange
 	id, title, text, kind, source, age string
+	previewError                       string
 	tags                               []string
 	favorite, lost                     bool
 }
@@ -958,6 +959,9 @@ func (p *quickPanelState) toggleImageActualSize() bool {
 	e := p.previewEntry()
 	if p.menu != "" || e == nil || !p.quickHasImagePreview(*e) {
 		return false
+	}
+	if !p.quickImage(*e).showsOriginalSize() || e.previewError != "" {
+		return true
 	}
 	p.actualSize = !p.actualSize
 	p.imagePan = ui.Point{}

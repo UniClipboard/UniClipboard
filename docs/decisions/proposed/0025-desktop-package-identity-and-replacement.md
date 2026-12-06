@@ -15,7 +15,7 @@ Desktop and standalone CLI packages also need separate file ownership.
 
 ## Decision
 
-Keep the product name `UniClipboard` and existing channel package identifiers, including the `uniclipboard` base name and existing channel-specific names.
+Keep the product name `Unic` and existing channel package identifiers, including the `uniclipboard` base name and existing channel-specific names.
 Retain the Desktop application identifier `app.uniclipboard.desktop`.
 Within the same distribution channel, v2 replaces the installed v1 program rather than creating a parallel official installation.
 Alpha and stable share the same installation identity. Switching channels replaces the program while preserving v2 data and does not imply an automatic downgrade.

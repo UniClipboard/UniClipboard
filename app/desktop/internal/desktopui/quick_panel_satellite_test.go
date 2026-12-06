@@ -73,7 +73,7 @@ func TestQuickPanelSatelliteSizeFitsWrappedContent(t *testing.T) {
 			name: "wrapped-link-entry",
 			entry: qpEntry{
 				id:     "link-long",
-				title:  "UniClipboard Pull Request #2319: Remove inline status alert component from Desktop quick panel",
+				title:  "Unic Pull Request #2319: Remove inline status alert component from Desktop quick panel",
 				text:   "https://github.com/UniClipboard/UniClipboard/pull/2319/files?diff=split&w=1#diff-quick-panel-window",
 				kind:   "链接",
 				source: "本机",

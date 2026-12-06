@@ -2,7 +2,7 @@
 
 Status: production implementation and software acceptance complete; local delivery only. The old Kit implementation and platform skin selector are removed. Native-platform execution remains NOT_RUN. Final results are appended below and bound by a small machine-readable receipt.
 
-Planning baseline: UniClipboard commit `35b1d56b52e4c5fdb210455fcbac00cd9831d8bf`, branch `feat/boardui-mygo`. BoardUI source remains the official MIT export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. mygo remains `v0.8.4-0.20261108082913-9233663736ca` unless a separately justified change is recorded. The user has authorized one BoardUI presentation across macOS, Windows and Linux, production adoption and removal of the previous shared UI solution. Host OS integration remains native.
+Planning baseline: Unic commit `35b1d56b52e4c5fdb210455fcbac00cd9831d8bf`, branch `feat/boardui-mygo`. BoardUI source remains the official MIT export `ec5c5eb3e29c2441be63b9422cd54f411ef23466`. mygo remains `v0.8.4-0.20261108082913-9233663736ca` unless a separately justified change is recorded. The user has authorized one BoardUI presentation across macOS, Windows and Linux, production adoption and removal of the previous shared UI solution. Host OS integration remains native.
 
 ## Failure inventory before migration
 
@@ -77,7 +77,7 @@ The current native package generates 74 semantic/accent colors per scheme, 52 co
 
 Free source available at the fixed export includes Checkbox/Radio/Switch, Slider, Tabs/Segmented Control, Tooltip/Dropdown, Badge/Chip, Table, Sidebar and several relevant application blocks. Port only required controls before their production use. Newer source-unavailable generic Search Field/Combobox/Modal/Progress names must not be presented as already ported official APIs. Application-specific search, sheets, notices and progress can be honest compositions of inspected public resources and native primitives. Record that distinction in implementation coverage.
 
-Do not confuse the original BoardUI Settings Modal's 871×614 multi-page application with the accepted 480-wide synthetic settings form. Production settings are a UniClipboard composition. Preserve product functionality while adopting the source language; do not claim an untouched official full-page template or a Pro template.
+Do not confuse the original BoardUI Settings Modal's 871×614 multi-page application with the accepted 480-wide synthetic settings form. Production settings are a Unic composition. Preserve product functionality while adopting the source language; do not claim an untouched official full-page template or a Pro template.
 
 ## Native host boundary
 

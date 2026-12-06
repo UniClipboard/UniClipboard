@@ -5,12 +5,139 @@ import (
 	"context"
 	"crypto/rand"
 	"io"
+	"os"
+	"slices"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/relayclient"
 	"github.com/uniclipboard/unic/internal/relaycrypto"
 	"github.com/uniclipboard/unic/internal/wire"
 )
+
+func hasTIFF(set sendSet) bool {
+	return slices.ContainsFunc(set.parts, func(p *partRec) bool {
+		return p.desc.Kind == PartRepresentation && p.desc.MIME == clip.TIFF
+	})
+}
+
+func relayBodySize(message wire.Clip) int64 {
+	var size int64
+	for _, part := range message.Parts {
+		size += part.BodySize()
+	}
+	return size
+}
+
+func (e *Engine) packRelayImages(ctx context.Context, plan relayPlan) (relayPlan, func(), error) {
+	if !hasTIFF(plan.view.set) {
+		return plan, func() {}, nil
+	}
+	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+		return plan, nil, newErr(CodeUnavailable, "cannot stage relay images")
+	}
+	plan.clip.Parts = slices.Clone(plan.clip.Parts)
+	plan.packedImages = make(map[int]io.ReadCloser)
+	cleanup := func() {
+		for _, part := range plan.packedImages {
+			_ = part.Close()
+		}
+	}
+	for i, p := range plan.view.set.parts {
+		if p.desc.Kind != PartRepresentation || p.desc.MIME != clip.TIFF {
+			continue
+		}
+		reader, err := e.openPart(ctx, p)
+		if err != nil {
+			cleanup()
+			return plan, nil, err
+		}
+		packed, size, packErr := wire.PackTIFF(ctx, e.recvDir(), reader, p.desc.Size)
+		_ = reader.Close()
+		if packErr != nil {
+			cleanup()
+			if ctx.Err() != nil {
+				return plan, nil, ctxErr(ctx.Err())
+			}
+			return plan, nil, newErr(CodeUnavailable, "cannot compress relay image")
+		}
+		plan.packedImages[i] = packed
+		plan.clip.Parts[i].PackedSize = size
+	}
+	return plan, cleanup, nil
+}
+
+// relayBodies preserves the existing memory path for ordinary content and
+// stages original-image ciphertext on disk for both relay uploads and handoff.
+type relayBodies struct {
+	memory  [][]byte
+	file    *os.File
+	stride  int64
+	total   int64
+	release func()
+}
+
+func (e *Engine) relayChunkBodies(plan relayPlan, chunkSize, count int, plainTotal int64) (relayBodies, error) {
+	if !containsOriginalImage(plan.view.set) {
+		return relayBodies{memory: make([][]byte, count)}, nil
+	}
+	total := plainTotal + int64(count)*relaycrypto.GCMTagSize
+	if !e.tryReserveStored(total) {
+		return relayBodies{}, newErr(CodeResourceExhausted, "not enough storage to stage relay image")
+	}
+	release := func() {
+		e.cs.mu.Lock()
+		e.cs.stored -= total
+		e.cs.mu.Unlock()
+	}
+	if err := os.MkdirAll(e.recvDir(), 0o700); err != nil {
+		release()
+		return relayBodies{}, newErr(CodeUnavailable, "cannot stage relay image")
+	}
+	file, err := os.CreateTemp(e.recvDir(), "outgoing-relay-image-")
+	if err != nil {
+		release()
+		return relayBodies{}, newErr(CodeUnavailable, "cannot stage relay image")
+	}
+	return relayBodies{file: file, stride: int64(chunkSize) + relaycrypto.GCMTagSize, total: total, release: release}, nil
+}
+
+func (b relayBodies) close() {
+	if b.file != nil {
+		_ = b.file.Close()
+		_ = os.Remove(b.file.Name())
+		b.release()
+	}
+}
+
+func (b relayBodies) size(index int) int64 {
+	if b.file == nil {
+		return int64(len(b.memory[index]))
+	}
+	return min(b.stride, b.total-int64(index)*b.stride)
+}
+
+func (b relayBodies) write(index int, data []byte) error {
+	if b.file == nil {
+		b.memory[index] = data
+		return nil
+	}
+	if _, err := b.file.WriteAt(data, int64(index)*b.stride); err != nil {
+		return newErr(CodeUnavailable, "cannot stage relay image")
+	}
+	return nil
+}
+
+func (b relayBodies) read(index int) ([]byte, error) {
+	if b.file == nil {
+		return b.memory[index], nil
+	}
+	data := make([]byte, b.size(index))
+	if _, err := b.file.ReadAt(data, int64(index)*b.stride); err != nil {
+		return nil, newErr(CodeUnavailable, "cannot read relay image chunk")
+	}
+	return data, nil
+}
 
 // sealRelayPayload opens the committed view before sending any wire bytes and
 // produces the signed manifest for the chosen chunk layout.
@@ -27,6 +154,10 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 	}
 	defer closeAll()
 	for i, p := range plan.view.set.parts {
+		if packed := plan.packedImages[i]; packed != nil {
+			hs[i] = packed
+			continue
+		}
 		if p.data != nil {
 			hs[i] = io.NopCloser(bytes.NewReader(p.data))
 			continue
@@ -41,7 +172,7 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 	}
 	opened := time.Now()
 
-	plainTotal := int64(len(hdrBytes)) + plan.view.set.total
+	plainTotal := int64(len(hdrBytes)) + relayBodySize(plan.clip)
 
 	cek := make([]byte, relaycrypto.CEKSize)
 	if _, err := rand.Read(cek); err != nil {
@@ -56,7 +187,7 @@ func (e *Engine) sealRelayPayload(ctx context.Context, origin string, plan relay
 	readers := make([]io.Reader, 0, 1+len(hs))
 	readers = append(readers, bytes.NewReader(hdrBytes))
 	for i, rc := range hs {
-		readers = append(readers, io.LimitReader(rc, plan.view.set.parts[i].desc.Size))
+		readers = append(readers, io.LimitReader(rc, plan.clip.Parts[i].BodySize()))
 	}
 	seq := io.MultiReader(readers...)
 

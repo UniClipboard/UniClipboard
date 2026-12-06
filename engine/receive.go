@@ -126,6 +126,7 @@ type receiveTicket struct {
 	key               store.DedupKey
 	reserved          int64
 	cacheReserved     int64
+	originalSizes     map[string]int64
 	backendPolicy     BackendSyncPolicy
 	admittedPolicy    BackendSyncPolicy
 	auditGen          int64
@@ -139,14 +140,22 @@ func (e *Engine) dedupRecord(k store.DedupKey) store.Dedup {
 // allowsAny reports whether the policy lets at least one of the parts through.
 func allowsAny(parts []receivePart, pol BackendSyncPolicy) bool {
 	for _, p := range parts {
-		switch {
-		case p.file && pol.Files, !p.file && strings.HasPrefix(p.mime, "image/") && pol.Images,
-			!p.file && p.mime == directory.MIME && pol.Files,
-			!p.file && p.mime != directory.MIME && !strings.HasPrefix(p.mime, "image/") && pol.Text:
+		if receiveAllowsPart(p.file, p.mime, pol) {
 			return true
 		}
 	}
 	return false
+}
+
+func receiveAllowsPart(file bool, mime string, pol BackendSyncPolicy) bool {
+	switch {
+	case file || mime == directory.MIME:
+		return pol.Files
+	case strings.HasPrefix(mime, "image/"):
+		return pol.Images
+	default:
+		return pol.Text
+	}
 }
 
 func receivePartsKind(parts []receivePart) DiagnosticContentKind {
@@ -165,6 +174,101 @@ func receivePartsKind(parts []receivePart) DiagnosticContentKind {
 		}
 	}
 	return kind
+}
+
+// receiveContent keeps parts admitted by the backend policy and takes
+// ownership of the files staged by the trusted peer transport.
+func (e *Engine) receiveContent(ctx context.Context, t receiveTicket, snap clip.Snapshot, dir string, sy BackendSyncPolicy) (*contentObj, *Error) {
+	c := &contentObj{source: t.sourceApplication.Clone(), id: ContentID(e.newID()), dir: dir, refs: 1}
+	next := func() PartID { return PartID("p" + strconv.Itoa(len(c.parts)+1)) }
+	for _, part := range snap.Parts {
+		p := &partRec{data: part.Data, desc: PartDescriptor{ID: next(), Kind: PartRepresentation, MIME: part.Format, Size: int64(len(part.Data))}}
+		if clip.IsOriginalImage(part.Format) {
+			if t.originalSizes[part.Format] == 0 || t.originalSizes[part.Format] != part.Size {
+				return nil, newErr(CodeInvalidArgument, "received image size differs from admission")
+			}
+			delete(t.originalSizes, part.Format)
+			if err := e.validateReceivedOriginal(ctx, dir, part); err != nil {
+				return nil, err
+			}
+			p.data, p.path, p.sha256, p.desc.Size = nil, part.Path, part.SHA256, part.Size
+		}
+		if !receiveAllowsPart(false, part.Format, sy) {
+			continue
+		}
+		c.parts = append(c.parts, p)
+		c.total += p.desc.Size
+	}
+	if len(t.originalSizes) != 0 {
+		return nil, newErr(CodeInvalidArgument, "an admitted original image is missing")
+	}
+	if sy.Files {
+		for _, f := range snap.Files {
+			c.parts = append(c.parts, &partRec{path: f.Path, desc: PartDescriptor{ID: next(), Kind: PartFile, MIME: "application/octet-stream", Name: f.Name, Size: f.Size}})
+			c.total += f.Size
+		}
+	}
+	c.owned = c.total + int64(len(c.source.Encode()))
+	if c.owned > t.reserved {
+		return nil, newErr(CodeLimitExceeded, "received content exceeds its storage reservation")
+	}
+	return c, nil
+}
+
+func (e *Engine) validateReceivedOriginal(ctx context.Context, dir string, part clip.Part) *Error {
+	if len(part.Data) != 0 || part.Size == 0 || !validOriginalImageDigest(part.SHA256) {
+		return newErr(CodeInvalidArgument, "invalid staged original image")
+	}
+	if _, ok := receiveChildPath(e.recvDir(), dir); !ok {
+		return newErr(CodeInvalidArgument, "invalid received image storage")
+	}
+	name, ok := receiveChildPath(dir, part.Path)
+	if !ok {
+		return newErr(CodeInvalidArgument, "invalid received image storage")
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return newErr(CodeUnavailable, "cannot open the received image")
+	}
+	defer func() { _ = root.Close() }()
+	f, err := root.Open(name)
+	if err != nil {
+		return newErr(CodeUnavailable, "cannot open the received image")
+	}
+	defer func() { _ = f.Close() }()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() != part.Size {
+		return newErr(CodeInvalidArgument, "invalid received image storage")
+	}
+	return validateOriginalImage(ctx, f, part.Format, part.Size)
+}
+
+func receiveChildPath(dir, path string) (string, bool) {
+	name, err := filepath.Rel(dir, path)
+	return name, dir != "" && err == nil && name != "." && filepath.IsLocal(name)
+}
+
+// pruneReceiveStaging deletes the receive directory once no part still reads
+// from it. A transient original image keeps its own path until lease release.
+func (c *contentObj) pruneReceiveStaging(files []clip.File) {
+	if c.dir == "" {
+		return
+	}
+	for _, p := range c.parts {
+		if p.desc.Kind != PartRepresentation || !clip.IsOriginalImage(p.desc.MIME) {
+			continue
+		}
+		if _, ok := receiveChildPath(c.dir, p.path); ok {
+			for _, f := range files {
+				if _, ok := receiveChildPath(c.dir, f.Path); ok {
+					_ = os.Remove(f.Path)
+				}
+			}
+			return
+		}
+	}
+	_ = os.RemoveAll(c.dir)
+	c.dir = ""
 }
 
 // admitReceive decides whether an incoming clip is wanted before any byte of
@@ -214,11 +318,21 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		return receiveAdmission{}, receiveRejected
 	}
 	remaining := total
+	var originalSizes map[string]int64
 	for _, p := range req.parts {
 		if p.size < 0 || (!p.file && p.size == 0) || p.size > remaining {
 			return receiveAdmission{}, receiveRejected
 		}
 		remaining -= p.size
+		if !p.file && clip.IsOriginalImage(p.mime) {
+			if req.backend != BackendTailcat || req.channel != "" || req.ephemeral || p.size > clip.MaxOriginalImageBytes || originalSizes[p.mime] != 0 {
+				return receiveAdmission{}, receiveRejected
+			}
+			if originalSizes == nil {
+				originalSizes = make(map[string]int64)
+			}
+			originalSizes[p.mime] = p.size
+		}
 	}
 	if remaining != 0 {
 		return receiveAdmission{}, receiveRejected
@@ -350,6 +464,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		key:               key,
 		reserved:          reservation,
 		cacheReserved:     cacheBytes,
+		originalSizes:     originalSizes,
 		backendPolicy:     backendPol,
 		admittedPolicy:    pol,
 		auditGen:          auditGen,
@@ -398,7 +513,7 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 		},
 		finish: finish,
 	}
-	if shared != nil {
+	if shared != nil || len(originalSizes) != 0 {
 		admission.Complete = func(snap clip.Snapshot, dir string) string {
 			switch finish(snap, dir, true, nil) {
 			case receiveCommittedHistory, receiveCommittedTemporary, receiveAlreadyCommittedHistory, receiveAlreadyProcessed:
@@ -409,6 +524,8 @@ func (e *Engine) admitReceiveWithResult(req receiveRequest) (admission receiveAd
 				return ""
 			}
 		}
+	}
+	if shared != nil {
 		admission.SharedContext = shared.ctx
 		admission.MarkDiscard = func() bool {
 			if shared.committed.Load() {
@@ -503,28 +620,15 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return
 	}
 
-	// Keep what the settings allow (0002): images, other formats ("text"), files.
-	c := &contentObj{source: t.sourceApplication.Clone(), id: ContentID(e.newID()), dir: dir, refs: 1}
-	n := 0
-	next := func() PartID { n++; return PartID("p" + strconv.Itoa(n)) }
-	for _, p := range snap.Parts {
-		if p.Format == directory.MIME && !sy.Files || p.Format != directory.MIME && (strings.HasPrefix(p.Format, "image/") && !sy.Images || !strings.HasPrefix(p.Format, "image/") && !sy.Text) {
-			continue
+	c, buildErr := e.receiveContent(workCtx, t, snap, dir, sy)
+	if buildErr != nil {
+		outcome, code = diagnosticOutcome(buildErr)
+		giveBack(reserved)
+		if dir != "" {
+			_ = os.RemoveAll(dir)
 		}
-		size := int64(len(p.Data))
-		c.parts = append(c.parts, &partRec{data: p.Data, desc: PartDescriptor{ID: next(), Kind: PartRepresentation, MIME: p.Format, Size: size}})
-		c.total += size
+		return
 	}
-	if sy.Files {
-		for _, f := range snap.Files {
-			c.parts = append(c.parts, &partRec{path: f.Path, desc: PartDescriptor{ID: next(), Kind: PartFile, MIME: "application/octet-stream", Name: f.Name, Size: f.Size}})
-			c.total += f.Size
-		}
-	} else if dir != "" {
-		_ = os.RemoveAll(dir)
-		c.dir = ""
-	}
-	c.owned = c.total + int64(len(c.source.Encode()))
 	if err := e.verifyDirectory(workCtx, c); err != nil {
 		outcome, code = diagnosticOutcome(err)
 		giveBack(reserved)
@@ -570,10 +674,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 		return
 	}
 	giveBack(oldOwned - c.owned)
-	if c.dir != "" {
-		_ = os.RemoveAll(c.dir)
-		c.dir = ""
-	}
+	c.pruneReceiveStaging(snap.Files)
 	e.cs.mu.Lock()
 	desc := e.cs.descriptor(c)
 	e.cs.mu.Unlock()
@@ -630,6 +731,7 @@ func (e *Engine) delivered(t receiveTicket, snap clip.Snapshot, dir string, ok b
 			e.auditRecordReceive(t, c, processed.auditRecs, processed.policy, "", perr)
 			return // no half-published entry; the receive fails without a record
 		}
+		c.pruneReceiveStaging(nil)
 	} else if err := e.st.PutDedup(dedup); err != nil {
 		return // the receive is not recorded as done, so it is not delivered either
 	}

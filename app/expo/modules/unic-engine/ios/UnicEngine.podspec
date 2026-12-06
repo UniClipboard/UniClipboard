@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
   s.name           = 'UnicEngine'
   s.version        = '0.1.0'
-  s.summary        = 'In-process Go Engine native Expo module for UniClipboard'
+  s.summary        = 'In-process Go Engine native Expo module for Unic'
   s.description    = 'Bridges UnicEngine.xcframework (Go engine, tailcat, classify, text, v1migration) to Expo Modules.'
   s.license        = 'Proprietary'
   s.author         = 'UniClipboard'

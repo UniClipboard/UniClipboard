@@ -327,7 +327,7 @@ final class KeyboardEngineSession {
     let process = ProcessInfo.processInfo
     let activity = process.beginActivity(
       options: .userInitiatedAllowingIdleSystemSleep,
-      reason: "Release UniClipboard keyboard storage"
+      reason: "Release Unic keyboard storage"
     )
     token?.cancel()
 

@@ -16,6 +16,9 @@ CREATE TABLE IF NOT EXISTS device_relay_routes (
   epoch          INTEGER NOT NULL DEFAULT 1,
   updated_ms     INTEGER NOT NULL
 ) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS device_relay_original_images (
+  device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
+) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS device_relay_tokens (
   device_id      TEXT PRIMARY KEY REFERENCES devices (id) ON DELETE CASCADE,
   relay_origin   TEXT NOT NULL,
@@ -34,13 +37,14 @@ var (
 // RelayRoute is the secret routing information a peer advertised so this device
 // can upload E2EE transfers to its mailbox while P2P is offline.
 type RelayRoute struct {
-	DeviceID      string
-	RelayOrigin   string
-	MailboxID     string
-	DeliveryToken string
-	MaxBytes      int64
-	Epoch         uint64
-	UpdatedMs     int64
+	DeviceID       string
+	RelayOrigin    string
+	MailboxID      string
+	DeliveryToken  string
+	MaxBytes       int64
+	Epoch          uint64
+	UpdatedMs      int64
+	OriginalImages bool
 }
 
 // RelayToken is the per-peer delivery token this device issued for its own mailbox.
@@ -57,7 +61,12 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 	if r.UpdatedMs <= 0 {
 		r.UpdatedMs = time.Now().UnixMilli()
 	}
-	_, err := s.db.Exec(`INSERT INTO device_relay_routes (device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`INSERT INTO device_relay_routes (device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms)
 		VALUES (?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(device_id) DO UPDATE SET
 			relay_origin = excluded.relay_origin,
@@ -67,14 +76,26 @@ func (s *Store) UpsertRelayRoute(r RelayRoute) error {
 			epoch = excluded.epoch,
 			updated_ms = excluded.updated_ms`,
 		r.DeviceID, r.RelayOrigin, r.MailboxID, r.DeliveryToken, r.MaxBytes, r.Epoch, r.UpdatedMs)
-	return err
+	if err != nil {
+		return err
+	}
+	if r.OriginalImages {
+		_, err = tx.Exec(`INSERT OR IGNORE INTO device_relay_original_images (device_id) VALUES (?)`, r.DeviceID)
+	} else {
+		_, err = tx.Exec(`DELETE FROM device_relay_original_images WHERE device_id = ?`, r.DeviceID)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) RelayRoute(deviceID string) (RelayRoute, error) {
 	var r RelayRoute
-	err := s.db.QueryRow(`SELECT device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms
-		FROM device_relay_routes WHERE device_id = ?`, deviceID).
-		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs)
+	err := s.db.QueryRow(`SELECT route.device_id, relay_origin, mailbox_id, delivery_token, max_bytes, epoch, updated_ms,
+		EXISTS (SELECT 1 FROM device_relay_original_images AS i WHERE i.device_id = route.device_id)
+		FROM device_relay_routes AS route WHERE route.device_id = ?`, deviceID).
+		Scan(&r.DeviceID, &r.RelayOrigin, &r.MailboxID, &r.DeliveryToken, &r.MaxBytes, &r.Epoch, &r.UpdatedMs, &r.OriginalImages)
 	if errors.Is(err, sql.ErrNoRows) {
 		return RelayRoute{}, ErrRelayRouteNotFound
 	}

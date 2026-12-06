@@ -97,7 +97,7 @@ curl -sSfL https://golangci-lint.run/install.sh | sh -s -- -b ./bin "$(cat .gola
 The live Desktop binding provides service-backed full-text search in the main history window and Quick Panel. Device pairing requires explicit approval. One-shot directory transfer follows the [directory contract](../../docs/contracts/directory-contract.md), and automatic directory sync defaults off.
 
 
-## 从本机 UniClipboard v1 迁移
+## 从本机 Unic v1 迁移
 
 构建两个入口（迁移是 `unic migrate` 子命令，没有独立程序）：
 
@@ -106,7 +106,7 @@ go build -o .build/unic ./app/service/cmd/unic
 go build -o .build/unicd ./app/service/cmd/unicd
 ```
 
-退出旧 UniClipboard，并停止使用目标目录的 `unicd`。先预检，再迁移：
+退出 v1 应用，并停止使用目标目录的 `unicd`。先预检，再迁移：
 
 ```sh
 .build/unic migrate --dry-run --json

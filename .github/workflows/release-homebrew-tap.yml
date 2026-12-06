@@ -110,4 +110,4 @@ jobs:
             definition=dist/channel/homebrew-tap/uniclipboard.rb=Casks/uniclipboard.rb
           fi
           bash tools/release/package-github.sh push UniClipboard/homebrew-tap \
-            "Release UniClipboard ${PACKAGE_PRODUCT} ${PRODUCT_VERSION}-build.${PRODUCT_BUILD}" "$definition"
+            "Release Unic ${PACKAGE_PRODUCT} ${PRODUCT_VERSION}-build.${PRODUCT_BUILD}" "$definition"

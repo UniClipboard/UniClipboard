@@ -1,6 +1,6 @@
 # Mobile Runtime E2E Verification (`e2e`)
 
-End-to-end verification suite for the mobile UniClipboard app (`app/expo`), built with the `e2e` framework (`e2e@0.24.0` + `@e2e-dev/mobile@0.12.8`) matching the repository's web E2E harness pattern in `origin/v1`.
+End-to-end verification suite for the mobile Unic app (`app/expo`), built with the `e2e` framework (`e2e@0.24.0` + `@e2e-dev/mobile@0.12.8`) matching the repository's web E2E harness pattern in `origin/v1`.
 
 All tests are deterministic (`test` + `screen` + `device` + `expect`) and do not require LLM API keys.
 

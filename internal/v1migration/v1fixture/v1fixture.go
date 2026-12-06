@@ -1,4 +1,4 @@
-// Package v1fixture builds a synthetic UniClipboard v1 profile for migration tests.
+// Package v1fixture builds a synthetic Unic v1 profile for migration tests.
 // It is test support. No release program imports it.
 package v1fixture
 

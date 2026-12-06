@@ -100,7 +100,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
   return (
     <IosSheetPage tabRoot title={t('home:nav.settings')}>
       <IosSheetForm>
-        {/* ── UniClipboard Cloud 账号 ── */}
+        {/* ── Unic Cloud 账号 ── */}
         <Section
           header={<SwiftUIText>{t('settings:live.cloudSection')}</SwiftUIText>}
           footer={<SwiftUIText>{t('settings:live.cloudFooter')}</SwiftUIText>}

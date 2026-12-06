@@ -372,7 +372,7 @@ func (w *cueWindow) onAppReady() {
 	w.lastWinW, w.lastWinH = width, height
 	x, y := bottomCenterPosition(width)
 	w.win = windowchrome.NewFramelessWindow(mygo.WindowOptions{
-		Title:             "UniClipboard Cue",
+		Title:             "Unic Cue",
 		Width:             width,
 		Height:            height,
 		X:                 x,

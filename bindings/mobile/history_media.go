@@ -5,7 +5,7 @@ import (
 	"errors"
 	"image"
 	_ "image/jpeg"
-	_ "image/png"
+	"image/png"
 	"io"
 	"mime"
 	"os"
@@ -16,6 +16,7 @@ import (
 
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/directory"
+	"github.com/uniclipboard/unic/internal/imagepreview"
 	"github.com/uniclipboard/unic/internal/wire"
 )
 
@@ -24,8 +25,7 @@ const (
 	previewMaxBytes      = 100 << 20
 	filePreviewMaxBytes  = 32 << 20
 	filePreviewMaxPixels = 16_000_000
-	heifThumbnailMaxEdge = 1024
-	heifPreviewStage     = ".heif-preview-"
+	imagePreviewStage    = ".image-preview-"
 	exportMaxAge         = 24 * time.Hour
 )
 
@@ -229,7 +229,7 @@ func (m *Engine) StageHistoryExport(historyID string, imagesOnly bool) (string, 
 		if (imagesOnly && !image) || (!image && part.Kind != engine.PartFile) {
 			continue
 		}
-		name := "UniClipboard" + exportExtension(part.MIME)
+		name := "Unic" + exportExtension(part.MIME)
 		if part.Name != "" {
 			name = wire.SafeName(part.Name)
 		}
@@ -296,7 +296,10 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 			ext := strings.ToLower(filepath.Ext(part.Name))
 			switch {
 			case ext == ".heic", ext == ".heif", part.MIME == "image/heic", part.MIME == "image/heif":
-				return m.exportHEIFPreview(ctx, historyID, handle.LeaseID, part, encoder)
+				if encoder == nil {
+					return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "HEIF preview is unavailable"})
+				}
+				return m.exportImageThumbnail(ctx, historyID, handle.LeaseID, part, filePreviewMaxBytes, encoder.EncodeImagePreview)
 			case ext == ".png":
 				previewMIME = "image/png"
 			case ext == ".jpg", ext == ".jpeg":
@@ -306,6 +309,15 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 			}
 		} else if !strings.HasPrefix(previewMIME, "image/") {
 			continue
+		}
+		if previewMIME == engine.MimeTIFF && part.Kind == engine.PartRepresentation {
+			decodeCtx, cancel := context.WithTimeout(ctx, 8*time.Second)
+			result, err := m.exportImageThumbnail(decodeCtx, historyID, handle.LeaseID, part, imagepreview.MaxSourceBytes,
+				func(source, destination string, edge int) error {
+					return renderTIFFThumbnail(decodeCtx, source, destination, edge)
+				})
+			cancel()
+			return result, err
 		}
 		if part.Size > previewMaxBytes || (isFile && part.Size > filePreviewMaxBytes) {
 			return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
@@ -332,11 +344,8 @@ func (m *Engine) ExportHistoryImagePreviewWithEncoder(historyID string, encoder 
 	return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "no image part"})
 }
 
-func (m *Engine) exportHEIFPreview(ctx context.Context, historyID string, leaseID engine.LeaseID, part engine.PartDescriptor, encoder ImagePreviewEncoder) (string, error) {
-	if encoder == nil {
-		return "", wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "HEIF preview is unavailable"})
-	}
-	if part.Size > filePreviewMaxBytes {
+func (m *Engine) exportImageThumbnail(ctx context.Context, historyID string, leaseID engine.LeaseID, part engine.PartDescriptor, sourceLimit int64, encode func(string, string, int) error) (string, error) {
+	if part.Size > sourceLimit {
 		return "", wrapErr(&engine.Error{Code: engine.CodeLimitExceeded, Message: "image exceeds preview cache size"})
 	}
 
@@ -345,7 +354,7 @@ func (m *Engine) exportHEIFPreview(ctx context.Context, historyID string, leaseI
 	size := pngThumbnailBytes(path)
 	if size == 0 {
 		var err error
-		size, err = m.renderHEIFThumbnail(ctx, dir, path, leaseID, part.ID, encoder)
+		size, err = m.renderImageThumbnail(ctx, dir, path, leaseID, part, encode)
 		if err != nil {
 			return "", err
 		}
@@ -357,30 +366,34 @@ func (m *Engine) exportHEIFPreview(ctx context.Context, historyID string, leaseI
 	return marshalJSON(map[string]any{"part": part, "path": path})
 }
 
-func (m *Engine) renderHEIFThumbnail(ctx context.Context, dir, path string, leaseID engine.LeaseID, partID engine.PartID, encoder ImagePreviewEncoder) (int64, error) {
+func (m *Engine) renderImageThumbnail(ctx context.Context, dir, path string, leaseID engine.LeaseID, part engine.PartDescriptor, encode func(string, string, int) error) (int64, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return 0, wrapErr(err)
 	}
-	stage, err := os.MkdirTemp(dir, heifPreviewStage)
+	stage, err := os.MkdirTemp(dir, imagePreviewStage)
 	if err != nil {
 		return 0, wrapErr(err)
 	}
 	defer func() { _ = os.RemoveAll(stage) }()
 
-	source, err := m.e.LocalFilePath(ctx, leaseID, partID)
+	source, err := m.e.LocalFilePath(ctx, leaseID, part.ID)
 	if err != nil {
-		source = filepath.Join(stage, "source.heif")
-		if _, err := m.ExportPartToFile(string(leaseID), string(partID), source); err != nil {
+		ext := ".heif"
+		if part.Kind == engine.PartRepresentation {
+			ext = exportExtension(part.MIME)
+		}
+		source = filepath.Join(stage, "source"+ext)
+		if _, err := m.ExportPartToFile(string(leaseID), string(part.ID), source); err != nil {
 			return 0, err
 		}
 	}
 	thumbnail := filepath.Join(stage, "thumbnail.png")
-	if err := encoder.EncodeImagePreview(source, thumbnail, heifThumbnailMaxEdge); err != nil {
-		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "could not decode HEIF preview"})
+	if err := encode(source, thumbnail, imagepreview.MaxEdge); err != nil {
+		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "could not decode image preview"})
 	}
 	size := pngThumbnailBytes(thumbnail)
 	if size == 0 {
-		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid HEIF preview thumbnail"})
+		return 0, wrapErr(&engine.Error{Code: engine.CodeUnsupported, Message: "invalid image preview thumbnail"})
 	}
 	if err := m.prunePreviews(1, size, false); err != nil {
 		return 0, wrapErr(err)
@@ -391,10 +404,28 @@ func (m *Engine) renderHEIFThumbnail(ctx context.Context, dir, path string, leas
 	return size, nil
 }
 
+func renderTIFFThumbnail(ctx context.Context, source, destination string, edge int) error {
+	input, err := os.Open(source)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = input.Close() }()
+	preview, _, err := imagepreview.Decode(ctx, input, engine.MimeTIFF, edge)
+	if err != nil {
+		return err
+	}
+	output, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	encoder := png.Encoder{CompressionLevel: png.BestSpeed}
+	return errors.Join(encoder.Encode(output, preview), output.Close())
+}
+
 func pngThumbnailBytes(path string) int64 {
 	info, err := os.Lstat(path)
 	if err != nil || !info.Mode().IsRegular() || info.Size() > filePreviewMaxBytes ||
-		!validFileImagePreview(path, engine.MimePNG, heifThumbnailMaxEdge) {
+		!validFileImagePreview(path, engine.MimePNG, imagepreview.MaxEdge) {
 		return 0
 	}
 	return info.Size()
@@ -437,7 +468,7 @@ func (m *Engine) prunePreviews(reserved int, bytes int64, reconcile bool) error 
 	}
 	var files []os.FileInfo
 	for _, entry := range entries {
-		if reconcile && entry.IsDir() && strings.HasPrefix(entry.Name(), heifPreviewStage) {
+		if reconcile && entry.IsDir() && (strings.HasPrefix(entry.Name(), imagePreviewStage) || strings.HasPrefix(entry.Name(), ".heif-preview-")) {
 			if err := os.RemoveAll(filepath.Join(dir, entry.Name())); err != nil {
 				return err
 			}

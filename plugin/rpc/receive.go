@@ -1,5 +1,7 @@
 package rpc
 
+import "github.com/uniclipboard/unic/internal/clip"
+
 // Receive admission for peer_sessions backends (sync-backend-contract §5).
 const (
 	MethodReceiveOpen     = "sync_host.receive_open"
@@ -29,6 +31,16 @@ type ReceiveOpen struct {
 // Validate applies the protocol's hard limits. A clip failing them is not
 // drainable: the backend must close the connection.
 func (r ReceiveOpen) Validate() error {
+	return r.validate(false)
+}
+
+// ValidateOriginalImages is used by the in-process transport after capability
+// negotiation. The external plugin RPC keeps the original representation cap.
+func (r ReceiveOpen) ValidateOriginalImages() error {
+	return r.validate(true)
+}
+
+func (r ReceiveOpen) validate(originalImages bool) error {
 	if !validID(r.ConnectionID) || !hex64Re.MatchString(r.SessionToken) {
 		return NewError(CodeInvalidArgument)
 	}
@@ -40,6 +52,8 @@ func (r ReceiveOpen) Validate() error {
 		limit := uint64(MaxRecvRepBytes)
 		if p.Kind == "file" {
 			limit = MaxRecvFileBytes
+		} else if originalImages && clip.IsOriginalImage(p.MIME) {
+			limit = clip.MaxOriginalImageBytes
 		}
 		sz := uint64(p.Size)
 		if sz > limit || sz > MaxRecvTotalBytes-total {

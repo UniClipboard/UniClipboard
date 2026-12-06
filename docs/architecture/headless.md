@@ -169,7 +169,7 @@ or starting a daemon. Uninitialized commands refuse with exit 6 (`migration_requ
 before service acquisition. Run `unic init` to initialize a fresh profile (when v1 data
 is detected in an interactive terminal, `unic init` offers a 2-choice prompt to import
 v1 history or start fresh; non-interactive callers use `unic init --fresh` or `unic migrate`).
-`unic migrate` imports and verifies UniClipboard v1 history from the default source and
+`unic migrate` imports and verifies Unic v1 history from the default source and
 target when run without arguments; unlock runs read-only before creating `unic.db` or
 writing `pending`, so unlock failure or cancellation never blocks `unic init --fresh`.
 `unic migrate --initialize-empty --json` remains available as an explicit no-source
@@ -333,7 +333,7 @@ Without an explicit `--profile`, `UNIC_HOME` selects the data directory and take
 Without `UNIC_HOME` or `UNIC_PROFILE`, a regular `portable.dat` file beside the resolved executable selects its sibling `data/` directory. A marker symlink or directory is rejected.
 All bundled programs use the same portable resolver. `UNIC_SOCK` remains an explicit socket override when `--profile` is not passed; otherwise the socket remains inside the selected data directory and retains native Unix-socket path limits. `unicd` checks that limit before binding and refuses an overlong path with a message naming both remedies, instead of the kernel's bare `bind: invalid argument`.
 Released executables default to the user configuration directory's `unic/`. Version-`dev` executables default to `unic-development/`.
-Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. The raw development entry retains the separate `UniClipboard Development` runtime name and login key.
+Production Desktop staging sets the runtime display name to `Unic`. Windows and Linux explicitly retain the `UniClipboard` mygo login registration key. macOS uses the existing bundle identifier. Raw development builds retain the separate `UniClipboard Development` login registration key.
 These paths are separate from v1 data. Program replacement never imports v1 history or credentials automatically.
 
 ## Configured external sync instances

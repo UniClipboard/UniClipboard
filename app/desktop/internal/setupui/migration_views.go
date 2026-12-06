@@ -421,7 +421,7 @@ func renderConfirmBody(c *ui.Context, k desktopkit.Kit, p setupColors, m Model, 
 
 	// Block 3: Single high-priority amber pre-flight reminder.
 	setupNoteCard(c.Key("quit-v1"), k, p, noteWarning, desktopkit.IconInfo,
-		tr("开始前，请先退出 UniClipboard v1。"),
+		tr("开始前，请先退出 Unic v1。"),
 		tr("应用不会自动退出旧版进程；若 v1 仍在运行并回收文件，可能导致个别附件缺失。"))
 }
 
@@ -471,7 +471,7 @@ func renderCredentialsBody(c *ui.Context, k desktopkit.Kit, p setupColors, m Mod
 			})
 			ui.Column(c).Grow(1).MinWidth(0).Gap(4).Children(func() {
 				k.Text(c.Key("credentials"), tr("正在读取系统凭据"), desktopkit.TextProps{Role: desktopkit.RoleHeadline, Emphasized: true}).FontSize(14.5)
-				k.Text(c.Key("credential-hint"), tr("系统可能请求访问 UniClipboard 凭据。请在系统窗口中允许访问。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).FontSize(12.2)
+				k.Text(c.Key("credential-hint"), tr("系统可能请求访问 Unic 凭据。请在系统窗口中允许访问。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary}).FontSize(12.2)
 			})
 		})
 		if m.Source != "" {

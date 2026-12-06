@@ -26,7 +26,7 @@ in
 {
   options = {
     programs.uniclipboard = {
-      enable = lib.mkEnableOption "Unic (UniClipboard) desktop application";
+      enable = lib.mkEnableOption "Unic desktop application";
 
       package = lib.mkOption {
         type = lib.types.package;

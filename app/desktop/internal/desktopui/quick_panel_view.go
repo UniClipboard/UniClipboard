@@ -769,6 +769,8 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 			if p.quickHasImagePreview(e) {
 				if img := p.quickImage(e); img.source != nil {
 					img.element(c).Size(24, 16).Radius(3).Fit(ui.Cover)
+				} else if e.previewError != "" {
+					k.Icon(c, desktopkit.IconImage, 14).TextColor(quiet)
 				} else {
 					k.ShimmerBox(c.Key("thumb-skel"), 3).Size(24, 16)
 				}
@@ -853,6 +855,10 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 					b.Children(func() {
 						if img := p.quickImage(e); img.source != nil {
 							img.element(c).Fill().Fit(ui.Cover).Radius(5)
+						} else if e.previewError != "" {
+							ui.Row(c).Fill().AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+								k.Icon(c, desktopkit.IconImage, 24).TextColor(a.quiet)
+							})
 						} else {
 							k.ShimmerBox(c.Key("img-skel"), 5).Fill()
 						}
@@ -943,7 +949,7 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 		}
 		if p.menu == "" && p.quickHasImagePreview(*e) {
 			p.imagePreview(c, k, a, *e)
-			if p.quickImageAvailable(*e) {
+			if p.quickImageAvailable(*e) || e.previewError != "" {
 				p.telemetry.onPreviewReady(e.id)
 			}
 			return

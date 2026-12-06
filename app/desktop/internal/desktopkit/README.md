@@ -1,6 +1,6 @@
 # Desktop BoardUI compositions
 
-This internal package owns UniClipboard-specific layouts and presentation state
+This internal package owns Unic-specific layouts and presentation state
 adapters. It depends on the public `app/desktop/boardui` package and maintained
 mygo behavior primitives. Engine, CLI and service code must not depend on it.
 

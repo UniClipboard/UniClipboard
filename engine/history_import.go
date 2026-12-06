@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin"
@@ -84,11 +85,11 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 	seen := map[string]bool{}
 	for _, rep := range req.Content.Representations {
 		m := strings.ToLower(strings.TrimSpace(rep.MIME))
-		if !contains(coreFormats, m) || seen[m] || rep.Size < 1 || rep.Size > wire.MaxPartBytes || rep.Reader == nil {
+		if !contains(coreFormats, m) || seen[m] || rep.Size < 1 || rep.Size > representationLimit(m) || rep.Reader == nil {
 			return HistoryImportResult{}, newErr(CodeInvalidArgument, "invalid imported representation")
 		}
 		seen[m] = true
-		if m == MimePNG {
+		if isImageRepresentation(m) {
 			it.Kind = string(HistoryImage)
 		}
 		inputs = append(inputs, input{store.HistoryPart{Kind: "rep", MIME: m, Size: rep.Size}, rep.Reader})
@@ -120,7 +121,8 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 			return HistoryImportResult{}, ctxErr(err)
 		}
 		p := in.part
-		if p.Kind == "rep" && p.Size <= historyInlineMax {
+		original := p.Kind == "rep" && clip.IsOriginalImage(p.MIME)
+		if p.Kind == "rep" && p.Size <= historyInlineMax && !original {
 			b := make([]byte, p.Size)
 			if _, readErr := io.ReadFull(ctxReader{ctx, in.reader}, b); readErr != nil {
 				return HistoryImportResult{}, inputErr(ctx, readErr)
@@ -129,35 +131,42 @@ func (e *Engine) ImportHistory(ctx context.Context, req HistoryImportRequest) (H
 				return HistoryImportResult{}, err
 			}
 			p.Inline = b
-		} else {
-			name := randHex(16)
-			dir := filepath.Join(h.dir, name)
-			if os.Mkdir(dir, 0o700) != nil {
-				return HistoryImportResult{}, newErr(CodeUnavailable, "cannot prepare imported content")
-			}
-			written = append(written, name)
-			fname := "data"
-			if p.Kind == "file" {
-				fname = p.Name
-			}
-			path := filepath.Join(dir, fname)
-			if err := e.copyIn(ctx, path, in.reader, p.Size); err != nil {
+			it.Parts = append(it.Parts, p)
+			continue
+		}
+		name := randHex(16)
+		dir := filepath.Join(h.dir, name)
+		if os.Mkdir(dir, 0o700) != nil {
+			return HistoryImportResult{}, newErr(CodeUnavailable, "cannot prepare imported content")
+		}
+		written = append(written, name)
+		fname := "data"
+		if p.Kind == "file" {
+			fname = p.Name
+		}
+		path := filepath.Join(dir, fname)
+		if original {
+			digest, err := e.copyOriginalImage(ctx, path, RepresentationInput{MIME: p.MIME, Size: p.Size, Reader: in.reader})
+			if err != nil {
 				return HistoryImportResult{}, err
 			}
-			f, openErr := os.OpenFile(path, os.O_RDWR, 0)
-			if openErr != nil {
-				return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
-			}
-			syncErr := f.Sync()
-			closeErr := f.Close()
-			if syncErr != nil || closeErr != nil {
-				return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
-			}
-			if syncImportDirectory(dir) != nil {
-				return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
-			}
-			p.Blob = name
+			p.Version = digest
+		} else if err := e.copyIn(ctx, path, in.reader, p.Size); err != nil {
+			return HistoryImportResult{}, err
 		}
+		f, openErr := os.OpenFile(path, os.O_RDWR, 0)
+		if openErr != nil {
+			return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
+		}
+		syncErr := f.Sync()
+		closeErr := f.Close()
+		if syncErr != nil || closeErr != nil {
+			return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
+		}
+		if syncImportDirectory(dir) != nil {
+			return HistoryImportResult{}, newErr(CodeUnavailable, "cannot persist imported content")
+		}
+		p.Blob = name
 		it.Parts = append(it.Parts, p)
 	}
 	if syncImportDirectory(h.dir) != nil {

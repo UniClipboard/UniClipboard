@@ -78,7 +78,7 @@ func TestFetchLinkPreviewWithOGImageAndFavicon(t *testing.T) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			_, _ = w.Write([]byte(`<!doctype html><html><head>
 				<title>Fallback Title</title>
-				<meta property="og:site_name" content="UniClipboard Docs">
+				<meta property="og:site_name" content="Unic Docs">
 				<meta property="og:title" content="异步历史富化设计指南">
 				<meta property="og:description" content="了解 unic 如何通过 enricher 能力安全扩展链接预览与 OCR。">
 				<meta property="og:image" content="/assets/cover.png">
@@ -105,7 +105,7 @@ func TestFetchLinkPreviewWithOGImageAndFavicon(t *testing.T) {
 	if err != nil {
 		t.Fatalf("fetchLinkPreview: %v", err)
 	}
-	if preview.Title != "异步历史富化设计指南" || preview.SiteName != "UniClipboard Docs" {
+	if preview.Title != "异步历史富化设计指南" || preview.SiteName != "Unic Docs" {
 		t.Fatalf("unexpected preview: %+v", preview)
 	}
 	if !strings.Contains(preview.Description, "enricher") {

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>UniClipboard · 桌面端混合中转用量额度原型（BoardUI v2）</title>
+<title>Unic · 桌面端混合中转用量额度原型（BoardUI v2）</title>
 <!--
   High-fidelity interactive HTML prototype for Desktop Hybrid Relay Quota & Usage Display.
   Follows BoardUI v2 visual tokens & structure from:
@@ -516,7 +516,7 @@ svg { display: block; flex: none; }
 <div class="proto-bar">
   <div class="proto-row">
     <div class="proto-title">
-      <span>UniClipboard · 桌面端混合中转用量额度</span>
+      <span>Unic · 桌面端混合中转用量额度</span>
       <span class="proto-badge">BoardUI v2 原型</span>
     </div>
     <div class="proto-grp">
@@ -607,7 +607,7 @@ svg { display: block; flex: none; }
         <div>
           <div class="main-title" id="mainTitle">云服务</div>
         </div>
-        <div class="main-sub" id="mainSub">UniClipboard Cloud · 官方托管中转</div>
+        <div class="main-sub" id="mainSub">Unic Cloud · 官方托管中转</div>
       </header>
       <div class="scroll-body">
         <div class="settings-col" id="settingsRoot"></div>
@@ -760,7 +760,7 @@ function updateSidebar() {
   document.getElementById('mainTitle').textContent = currentPage === 'cloud' ? '云服务' : '同步';
   document.getElementById('mainSub').textContent = sc.selfHosted
     ? `自建中转 · ${sc.relayUrl}`
-    : 'UniClipboard Cloud · 官方托管中转';
+    : 'Unic Cloud · 官方托管中转';
 }
 
 function renderCloudPage(sc) {
@@ -958,7 +958,7 @@ function renderCloudPage(sc) {
       </div>
       <div class="sg-footer">
         ${sc.selfHosted
-          ? '自建中转服务独立于 UniClipboard Cloud 账号与月度配额体系。'
+          ? '自建中转服务独立于 Unic Cloud 账号与月度配额体系。'
           : '额度按月（UTC）自动重置，所有登录同一账号的设备共享；设备在线时优先 P2P 直连，不消耗中转额度。'}
       </div>
     </section>

@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"unicode/utf8"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/wire"
 )
@@ -90,7 +91,8 @@ type partRec struct {
 	cache     string
 	desc      PartDescriptor
 	data      []byte     // representation
-	path      string     // file the engine owns
+	path      string     // file or representation the engine owns
+	sha256    string     // original image digest, in lowercase hexadecimal
 	src       FileSource // file the host keeps
 	meta      FileMeta   // what src reported at import
 }
@@ -251,10 +253,10 @@ func (e *Engine) newID() string { return string(e.instance) + "-" + randHex(8) }
 // foreign reports whether id was made by another instance.
 func (e *Engine) foreign(id string) bool { return !strings.HasPrefix(id, string(e.instance)+"-") }
 
-// ImportContent stores content so it can be sent. Representations are copied
-// into memory; files are copied (Reader) or kept where they are (Source). It
-// returns a lease the caller must release. On any error nothing is left
-// behind.
+// ImportContent stores content so it can be sent. TIFF and JPEG representations
+// are stored in private files. Other representations are copied into memory.
+// Files are copied (Reader) or kept where they are (Source). It returns a lease
+// the caller must release. On any error nothing is left behind.
 func (e *Engine) ImportContent(ctx context.Context, in ContentInput) (ContentHandle, error) {
 	release, gerr := e.enter(ctx)
 	if gerr != nil {
@@ -290,7 +292,7 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 			return ContentHandle{}, newErr(CodeInvalidArgument, "a format appears twice")
 		case r.Reader == nil || r.Size <= 0:
 			return ContentHandle{}, newErr(CodeInvalidArgument, "a representation is empty")
-		case r.Size > wire.MaxPartBytes:
+		case r.Size > representationLimit(m):
 			return ContentHandle{}, newErr(CodeLimitExceeded, "a representation is over the size limit")
 		}
 		seen[m], mimes[i] = true, m
@@ -360,6 +362,15 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 	n := 0
 	nextPart := func() PartID { n++; return PartID(fmt.Sprintf("p%d", n)) }
 	for i, r := range in.Representations {
+		if clip.IsOriginalImage(mimes[i]) {
+			r.MIME = mimes[i]
+			p, err := e.importOriginalImage(ctx, c, nextPart(), r)
+			if err != nil {
+				return ContentHandle{}, err
+			}
+			c.parts = append(c.parts, p)
+			continue
+		}
 		buf := make([]byte, r.Size)
 		if _, err := io.ReadFull(ctxReader{ctx, r.Reader}, buf); err != nil {
 			return ContentHandle{}, inputErr(ctx, err)
@@ -408,15 +419,8 @@ func (e *Engine) importContent(ctx context.Context, in ContentInput) (ContentHan
 				}
 			}
 		} else {
-			if c.dir == "" {
-				if err := os.MkdirAll(e.opts.InboxDir, 0o700); err != nil {
-					return ContentHandle{}, newErr(CodeUnavailable, "cannot create the storage directory")
-				}
-				c.dir = filepath.Join(e.opts.InboxDir, contentDirPrefix+randHex(8))
-				if err := os.Mkdir(c.dir, 0o700); err != nil {
-					c.dir = ""
-					return ContentHandle{}, newErr(CodeUnavailable, "cannot create the storage directory")
-				}
+			if err := e.ensureContentDir(c); err != nil {
+				return ContentHandle{}, err
 			}
 			sub := filepath.Join(c.dir, fmt.Sprintf("f%d", i))
 			if err := os.Mkdir(sub, 0o700); err != nil {

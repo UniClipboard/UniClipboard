@@ -108,7 +108,7 @@ func Complete(dir, outcome string) error {
 type RequiredError struct{}
 
 func (*RequiredError) Error() string {
-	return "profile is not initialized yet; run `unic init` to get started (or `unic migrate` to import UniClipboard v1 history)"
+	return "profile is not initialized yet; run `unic init` to get started (or `unic migrate` to import Unic v1 history)"
 }
 
 // Write publishes one receipt atomically. Callers serialize with the

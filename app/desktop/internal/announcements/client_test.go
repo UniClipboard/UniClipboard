@@ -11,7 +11,7 @@ import (
 func TestFetchAnnouncementsWithActionURL(t *testing.T) {
 	var gotQuery string
 	body := `{"announcements":[` +
-		`{"id":"v2-blog","severity":"info","title":"UniClipboard 2.0","content":"**New** release","actionUrl":"https://www.uniclipboard.app/blog/v2","requireAcknowledgement":false,"publishedAt":"2026-11-25T00:00:00Z","endsAt":null},` +
+		`{"id":"v2-blog","severity":"info","title":"Unic 2.0","content":"**New** release","actionUrl":"https://www.uniclipboard.app/blog/v2","requireAcknowledgement":false,"publishedAt":"2026-11-25T00:00:00Z","endsAt":null},` +
 		`{"id":"maint-1","severity":"warning","title":"Maintenance","content":"Scheduled window","actionUrl":null,"requireAcknowledgement":true,"publishedAt":"2026-11-24T12:00:00Z","endsAt":"2026-11-26T00:00:00Z"}` +
 		`]}`
 	status := http.StatusOK

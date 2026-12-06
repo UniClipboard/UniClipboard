@@ -26,6 +26,6 @@ git add PKGBUILD .SRCINFO
 if git diff --cached --quiet; then
     exit 0
 fi
-git -c user.name="UniClipboard Release" -c user.email=release@uniclipboard.app commit -m "Update to $RELEASE_IDENTITY"
+git -c user.name="Unic Release" -c user.email=release@uniclipboard.app commit -m "Update to $RELEASE_IDENTITY"
 git push origin HEAD:master
 [[ "$(git ls-remote origin refs/heads/master | cut -f1)" == "$(git rev-parse HEAD)" ]]

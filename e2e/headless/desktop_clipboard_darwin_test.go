@@ -51,7 +51,7 @@ func TestMacOSDaemonClipboard(t *testing.T) {
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>org.uniclipboard.e2e.notifications</string>
 <key>CFBundleExecutable</key><string>unic-desktop</string>
-<key>CFBundleName</key><string>UniClipboard E2E</string>
+<key>CFBundleName</key><string>Unic E2E</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 </dict></plist>`)
 	need(t, os.WriteFile(filepath.Join(contents, "Info.plist"), plist, 0600))

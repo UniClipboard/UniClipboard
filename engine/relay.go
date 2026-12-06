@@ -8,7 +8,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -497,13 +496,14 @@ func (r *relayCoordinator) onPeerRelayProfile(peerID string, prof plugin.RelayPr
 		return
 	}
 	if err := r.e.st.UpsertRelayRoute(store.RelayRoute{
-		DeviceID:      peerID,
-		RelayOrigin:   normOrigin,
-		MailboxID:     prof.MailboxID,
-		DeliveryToken: prof.DeliveryToken,
-		MaxBytes:      prof.MaxBytes,
-		Epoch:         prof.Epoch,
-		UpdatedMs:     time.Now().UnixMilli(),
+		DeviceID:       peerID,
+		RelayOrigin:    normOrigin,
+		MailboxID:      prof.MailboxID,
+		DeliveryToken:  prof.DeliveryToken,
+		MaxBytes:       prof.MaxBytes,
+		Epoch:          prof.Epoch,
+		UpdatedMs:      time.Now().UnixMilli(),
+		OriginalImages: prof.OriginalImages,
 	}); err != nil {
 		return
 	}
@@ -1758,7 +1758,8 @@ func (r *relayCoordinator) runAssembly(
 	}
 
 	r.e.receiveDiscardGuard(asm.opID, adm.MarkDiscard)
-	snap, dir, rerr := extractRelaySnapshot(plainReader, clipMsg, r.e.recvDir(), &asm.discarded)
+	body := &receiveBodyReader{r: ctxReader{ctx, plainReader}, discarded: &asm.discarded}
+	snap, dir, rerr := wire.ReadClipBody(body, &clipMsg, r.e.recvDir())
 	if asm.discarded.Load() || errors.Is(rerr, errReceiveDiscarded) {
 		if adm.Discard != nil {
 			adm.Discard()
@@ -1862,64 +1863,6 @@ func (r *relayCoordinator) bestEffortDeleteOwner(cli *relayclient.Client, mailbo
 	_ = cli.DeleteTransferAsOwner(c, r.e.ident, mailboxID, transferID)
 }
 
-func extractRelaySnapshot(r io.Reader, m wire.Clip, inbox string, discarded *atomic.Bool) (s clip.Snapshot, dir string, err error) {
-	s.SourceApplication = m.SourceApplication.Clone()
-	defer func() {
-		if err != nil && dir != "" {
-			_ = os.RemoveAll(dir)
-			dir = ""
-		}
-	}()
-	for _, p := range m.Parts {
-		if discarded != nil && discarded.Load() {
-			return clip.Snapshot{}, dir, errReceiveDiscarded
-		}
-		switch p.Kind {
-		case "fmt":
-			buf := make([]byte, p.Size)
-			if _, err = io.ReadFull(r, buf); err != nil {
-				return
-			}
-			s.Parts = append(s.Parts, clip.Part{Format: p.Name, Data: buf})
-		case "file":
-			if dir == "" {
-				if err = os.MkdirAll(inbox, 0o700); err != nil {
-					return
-				}
-				if dir, err = os.MkdirTemp(inbox, "clip-"); err != nil {
-					return
-				}
-			}
-			name := wire.SafeName(p.Name)
-			sub, merr := os.MkdirTemp(dir, "f-")
-			if merr != nil {
-				err = merr
-				return
-			}
-			path := filepath.Join(sub, name)
-			f, ferr := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
-			if ferr != nil {
-				err = ferr
-				return
-			}
-			_, cerr := io.CopyN(f, r, p.Size)
-			closeErr := f.Close()
-			if cerr != nil {
-				err = cerr
-				return
-			}
-			if closeErr != nil {
-				err = closeErr
-				return
-			}
-			s.Files = append(s.Files, clip.File{Name: name, Path: path, Size: p.Size})
-		default:
-			return clip.Snapshot{}, dir, newErr(CodeInvalidArgument, "unknown part kind")
-		}
-	}
-	return s, dir, nil
-}
-
 // authorizedPeerBackend returns the authorized peer backend ID for trusted senderID.
 func (e *Engine) authorizedPeerBackend(senderID string) (PluginID, bool) {
 	e.mu.Lock()
@@ -1945,6 +1888,8 @@ type relayPlan struct {
 	key                targetKey
 	view               backendView
 	clip               wire.Clip
+	packedImages       map[int]io.ReadCloser
+	rejection          *Error
 }
 
 // planRelayFallbacks finds authorized, sync-enabled offline peers of backend b
@@ -1985,7 +1930,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 			effPol := applyBindingSendPolicy(v.backendPolicy, fromStoreBindingPolicy(bd.Policy))
 			var peerSet sendSet
 			if !files || effPol.Files {
-				peerSet = buildSendSet(v.set.c, effPol)
+				peerSet = buildBackendSendSet(v.set.c, effPol, b.id == BackendTailcat)
 			}
 			if len(peerSet.parts) == 0 {
 				if v.filtered != nil {
@@ -1999,7 +1944,11 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 		if route.MaxBytes > 0 && route.MaxBytes < effMax {
 			effMax = route.MaxBytes
 		}
-		if pv.set.total > effMax {
+		var rejection *Error
+		if containsOriginalImage(pv.set) && !route.OriginalImages {
+			rejection = unsupportedOriginalImage()
+		}
+		if rejection == nil && pv.set.total > effMax && !hasTIFF(pv.set) {
 			if v.manual {
 				sizeErr = newErr(CodeLimitExceeded, "content exceeds relay size limit while peer is offline")
 			}
@@ -2013,6 +1962,7 @@ func (b *peerProcBackend) planRelayFallbacks(v backendView, liveSet map[string]b
 			key:          targetKey{backend: b.id, kind: TargetDevice, id: d.ID},
 			view:         pv,
 			clip:         b.wireClipOf(pv),
+			rejection:    rejection,
 		})
 	}
 	if len(plans) == 0 && sizeErr != nil {
@@ -2037,6 +1987,8 @@ func (b *peerProcBackend) wireClipOf(v backendView) wire.Clip {
 		pm := wire.PartMeta{Size: p.desc.Size}
 		if p.desc.Kind == PartFile {
 			pm.Kind, pm.Name = "file", p.desc.Name
+		} else if clip.IsOriginalImage(p.desc.MIME) {
+			pm.Kind, pm.Name = "image", p.desc.MIME
 		} else {
 			pm.Kind, pm.Name = "fmt", p.desc.MIME
 		}
@@ -2073,6 +2025,9 @@ func isTextOnlySendSet(set sendSet) bool {
 func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h backendHost, queued time.Time) (relaySendResult, error) {
 	started := time.Now()
 	e := b.e
+	if plan.rejection != nil {
+		return relaySendResult{}, plan.rejection
+	}
 	cli, _, _, ok := e.relay.snapshotClient()
 	if !ok {
 		return relaySendResult{}, newErr(CodeUnavailable, "relay is unavailable")
@@ -2100,24 +2055,42 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 	checked := time.Now()
 
+	var cleanupPacked func()
+	plan, cleanupPacked, err = e.packRelayImages(ctx, plan)
+	if err != nil {
+		return relaySendResult{}, err
+	}
+	defer cleanupPacked()
 	hdrBytes, err := relaycrypto.EncodePlaintextHeader(plan.clip)
 	if err != nil {
 		return relaySendResult{}, err
 	}
-	plainTotal := int64(len(hdrBytes)) + plan.view.set.total
+	bodyBytes := relayBodySize(plan.clip)
+	if bodyBytes > plan.effectiveMax {
+		return relaySendResult{}, newErr(CodeLimitExceeded, "content exceeds relay size limit")
+	}
+	plainTotal := int64(len(hdrBytes)) + bodyBytes
 	chunkSize, totalChunks, err := relaycrypto.ChunkParams(plainTotal)
 	if err != nil {
 		return relaySendResult{}, newErr(CodeLimitExceeded, "content too large for relay chunking")
 	}
-	cts := make([][]byte, totalChunks)
-	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, func(index int, ciphertext []byte) error {
-		cts[index] = ciphertext
-		return nil
-	})
+	bodies, err := e.relayChunkBodies(plan, chunkSize, totalChunks, plainTotal)
+	if err != nil {
+		return relaySendResult{}, err
+	}
+	defer bodies.close()
+	env, prep, err := e.sealRelayPayload(ctx, cli.Origin(), plan, hdrBytes, chunkSize, totalChunks, bodies.write)
 	if err != nil {
 		return relaySendResult{}, err
 	}
 	totalCT := env.TotalCiphertextBytes
+	sendChunk := func(ctx context.Context, bridge plugin.PeerRelayHandoffBridge, index int) error {
+		chunk, err := bodies.read(index)
+		if err != nil {
+			return err
+		}
+		return bridge.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, index, chunk)
+	}
 	prep.Queue, prep.Checks = started.Sub(queued), checked.Sub(started)
 	var createResp relayclient.CreateTransferResponse
 	if plan.clip.Hedged {
@@ -2136,10 +2109,14 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		}
 	} else if inlineMax, known := cli.InlineMaxBytes(); totalChunks == 1 && isTextOnlySendSet(plan.view.set) &&
 		known && inlineMax > 0 && totalCT <= inlineMax {
-		createResp, err = cli.CreateTransferInline(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
+		createResp, err = cli.CreateTransferInline(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, bodies.memory[0], prep)
 	} else if directMax, known := cli.DirectMaxBytes(); totalChunks == 1 &&
 		known && directMax > 0 && totalCT <= directMax {
-		createResp, err = cli.CreateTransferDirect(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, cts[0], prep)
+		var chunk []byte
+		chunk, err = bodies.read(0)
+		if err == nil {
+			createResp, err = cli.CreateTransferDirect(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, chunk, prep)
+		}
 	} else {
 		createResp, err = cli.CreateTransfer(ctx, plan.route.MailboxID, plan.route.DeliveryToken, env, prep)
 	}
@@ -2165,7 +2142,11 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	var stateMu sync.Mutex
 	commitAttempted, _ := relaycrypto.NewBitmap(totalChunks)
 	uploadChunk := func(uploadCtx context.Context, idx int) error {
-		if err := cli.PutChunk(uploadCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, cts[idx], grantFor(idx)); err != nil {
+		chunk, err := bodies.read(idx)
+		if err != nil {
+			return err
+		}
+		if err := cli.PutChunk(uploadCtx, plan.route.MailboxID, plan.route.DeliveryToken, plan.clip.ID, idx, chunk, grantFor(idx)); err != nil {
 			return err
 		}
 		if err := uploadCtx.Err(); err != nil {
@@ -2226,7 +2207,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		for i := 0; i < totalChunks; i++ {
 			if !relaycrypto.HasBit(httpUploaded, i) && !relaycrypto.HasBit(remoteHave, i) {
 				idx = append(idx, i)
-				remBytes += int64(len(cts[i]))
+				remBytes += bodies.size(i)
 			}
 		}
 		return idx, remBytes
@@ -2236,7 +2217,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 		var doneCT int64
 		for i := 0; i < totalChunks; i++ {
 			if relaycrypto.HasBit(httpUploaded, i) || relaycrypto.HasBit(remoteHave, i) || relaycrypto.HasBit(p2pSent, i) {
-				doneCT += int64(len(cts[i]))
+				doneCT += bodies.size(i)
 			}
 		}
 		approxPlain := min((doneCT*plan.view.set.total)/max(totalCT, 1), plan.view.set.total)
@@ -2555,7 +2536,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 					cleanupAck()
 					return res, rerr
 				}
-				if cerr := hb.SendRelayChunk(ctx, plan.peerID, plan.clip.ID, idx, cts[idx]); cerr != nil {
+				if cerr := sendChunk(ctx, hb, idx); cerr != nil {
 					drainChunkAcks(chunkAckCh)
 					if done, res, rerr := checkEarlyAck(); done {
 						cleanupChunkAck()
@@ -2862,16 +2843,16 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 						if !relaycrypto.HasBit(wantBM, i) || relaycrypto.HasBit(remoteHave, i) {
 							continue
 						}
-						if fallbackAny < 0 || len(cts[i]) > len(cts[fallbackAny]) {
+						if fallbackAny < 0 || bodies.size(i) > bodies.size(fallbackAny) {
 							fallbackAny = i
 						}
 						if relaycrypto.HasBit(httpUploaded, i) {
 							continue
 						}
-						if fallbackNotUploaded < 0 || len(cts[i]) > len(cts[fallbackNotUploaded]) {
+						if fallbackNotUploaded < 0 || bodies.size(i) > bodies.size(fallbackNotUploaded) {
 							fallbackNotUploaded = i
 						}
-						if !httpInflight[i] && (probeIdx < 0 || len(cts[i]) > len(cts[probeIdx])) {
+						if !httpInflight[i] && (probeIdx < 0 || bodies.size(i) > bodies.size(probeIdx)) {
 							probeIdx = i
 						}
 					}
@@ -2908,7 +2889,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 						}
 
 						probeStart = time.Now()
-						if cerr := hb.SendRelayChunk(probeCtx, plan.peerID, plan.clip.ID, probeIdx, cts[probeIdx]); cerr != nil {
+						if cerr := sendChunk(probeCtx, hb, probeIdx); cerr != nil {
 							cleanupChunkAck()
 							if probeCtx.Err() == nil && offerRetries < maxHandoffOfferRetries && waitForReplacement(probeCtx) {
 								offerRetries++
@@ -2979,13 +2960,13 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 								for i := 0; i < totalChunks; i++ {
 									if i != probeIdx && relaycrypto.HasBit(remoteHave, i) {
 										relayRecvChunks++
-										relayRecvBytes += int64(len(cts[i]))
+										relayRecvBytes += bodies.size(i)
 									}
 								}
 								stateMu.Unlock()
 								return shouldSwitchToP2P(
 									probeDur,
-									int64(len(cts[probeIdx])),
+									bodies.size(probeIdx),
 									len(rIdx),
 									rBytes,
 									batchStart,

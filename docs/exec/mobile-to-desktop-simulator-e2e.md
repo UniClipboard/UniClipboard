@@ -4,7 +4,7 @@ Status: Proposed. This document defines the first mobile-to-Desktop example for 
 
 ## First example
 
-Run two independent pairs in sequence: iOS Simulator to Windows Desktop, then Android Emulator to Windows Desktop. Use a fresh Desktop profile for each pair. Run the native UniClipboard app with its embedded Go Engine on each mobile endpoint. Run the **unmodified production** native Desktop binary and its owned `unicd` (without `-tags desktop_e2e`) in an existing disposable Parallels Windows 11 ARM64 VM.
+Run two independent pairs in sequence: iOS Simulator to Windows Desktop, then Android Emulator to Windows Desktop. Use a fresh Desktop profile for each pair. Run the native Unic app with its embedded Go Engine on each mobile endpoint. Run the **unmodified production** native Desktop binary and its owned `unicd` (without `-tags desktop_e2e`) in an existing disposable Parallels Windows 11 ARM64 VM.
 
 Use the same source snapshot for mobile binaries, mobile bindings, and Desktop binaries. To avoid repeating full Xcode/Gradle builds on every run, the runner may accept pre-built Release mobile artifacts (`.app` / `.apk`) when their embedded or recorded source revision and hashes match the active snapshot.
 

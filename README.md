@@ -5,7 +5,7 @@
 # Make every copy more useful.
 
 <p>
-  <strong>Unic (formerly UniClipboard)</strong> is a native, local-first clipboard workspace and cross-device sync tool for Windows, macOS, Linux, iOS, Android, and the terminal.<br />
+  <strong>Unic</strong> is a native, local-first clipboard workspace and cross-device sync tool for Windows, macOS, Linux, iOS, Android, and the terminal.<br />
   Fast history search, Quick Panel, smart previews, plugins, and encrypted P2P sync. Ready to use without signing in.
 </p>
 
@@ -134,7 +134,7 @@ See the [CLI guide](app/service/README.md) for all commands.
 
 Report security issues privately as described in [SECURITY.md](SECURITY.md).
 
-## Upgrading from UniClipboard v1
+## Upgrading from Unic v1
 
 v2 imports your full v1 history: text, images, files and tags. Follow the prompt the first time you open v2, or import later from **Settings › Storage › Migrate from v1**.
 

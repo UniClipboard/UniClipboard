@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -22,6 +23,20 @@ import (
 // Explicit sends take priority over automatic sends.
 
 var errPeerSendSuperseded = errors.New("peer send superseded by an explicit send")
+
+// OriginalImageUpgradeMessage identifies the upgrade hint on an unsupported
+// original-image target for clients that localize the Engine error.
+const OriginalImageUpgradeMessage = "the receiving device needs a newer version to receive original images"
+
+func containsOriginalImage(set sendSet) bool {
+	return slices.ContainsFunc(set.parts, func(p *partRec) bool {
+		return p.desc.Kind == PartRepresentation && clip.IsOriginalImage(p.desc.MIME)
+	})
+}
+
+func unsupportedOriginalImage() *Error {
+	return newErr(CodeUnsupported, OriginalImageUpgradeMessage)
+}
 
 type peerJob struct {
 	ctx        context.Context
@@ -271,7 +286,7 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 			effPol := applyBindingSendPolicy(v.backendPolicy, b.bindingPolicy(s.peerID))
 			var peerSet sendSet
 			if !files || effPol.Files {
-				peerSet = buildSendSet(v.set.c, effPol)
+				peerSet = buildBackendSendSet(v.set.c, effPol, b.id == BackendTailcat)
 			}
 			if len(peerSet.parts) == 0 {
 				if v.filtered != nil {
@@ -382,6 +397,13 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					startSession = next
 				}
 				s := startSession
+				if containsOriginalImage(pv.set) {
+					caps, supported := b.pb.(interface{ SupportsOriginalImages(string) bool })
+					if !supported || !caps.SupportsOriginalImages(s.peerID) {
+						sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, unsupportedOriginalImage())
+						return
+					}
+				}
 				targetClip := clip
 				targetClip.TraceParent = e.traceParent(sendSpanCtx)
 				hedgeStarted := time.Now()
@@ -433,6 +455,9 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					src := &peerSendSource{b: b, v: pv, conn: cur.conn, token: cur.token, h: h, key: k, totalBytes: pv.set.total, partCount: len(pv.set.parts)}
 					started := time.Now()
 					res, err := b.sendOver(ctx, disp, src, cur, pv, targetClip)
+					if containsOriginalImage(pv.set) && isRPCCode(err, string(CodeUnsupported)) {
+						err = unsupportedOriginalImage()
+					}
 					var outcome DiagnosticResult
 					var code Code
 					switch {

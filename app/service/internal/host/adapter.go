@@ -297,13 +297,7 @@ func (n *Node) AdapterCall(ctx context.Context, in api.AdapterRequest) api.Adapt
 		case "result":
 			var r api.DesktopResult
 			if decode(&r) {
-				ch := a.waiting[r.ID]
-				if ch == nil {
-					err = adapterError(engine.CodeConflict)
-				} else {
-					delete(a.waiting, r.ID)
-					ch <- r
-				}
+				err = a.completeCommandLocked(r)
 			}
 		case "wants-file-image":
 			out, err = n.e.WantsClipboardFileImage(ctx)
@@ -608,6 +602,35 @@ func adapterReplyError(err error) *engine.Error {
 }
 
 type remoteDesktop struct{ n *Node }
+
+// CompleteAdapterRead delivers a built-in adapter read without round-tripping
+// the image through the adapter's JSON request body. It uses the same waiting
+// command and generation checks as an IPC result.
+func (n *Node) CompleteAdapterRead(ctx context.Context, session string, result api.DesktopResult) error {
+	a := &n.adapter
+	ctx, finish, ok := a.startCall(ctx)
+	if !ok {
+		return adapterError(engine.CodeResourceExhausted)
+	}
+	defer finish()
+	if !a.validLocked(session) {
+		return adapterError(engine.CodeResourceExpired)
+	}
+	if ctx.Err() != nil {
+		return adapterError(engine.CodeTimeout)
+	}
+	return a.completeCommandLocked(result)
+}
+
+func (a *adapterState) completeCommandLocked(result api.DesktopResult) error {
+	ch := a.waiting[result.ID]
+	if ch == nil {
+		return adapterError(engine.CodeConflict)
+	}
+	delete(a.waiting, result.ID)
+	ch <- result
+	return nil
+}
 
 func (r *remoteDesktop) Read(ctx context.Context) (clip.Snapshot, error) {
 	o, e := r.n.adapter.command(ctx, api.DesktopCommand{Kind: "read"})

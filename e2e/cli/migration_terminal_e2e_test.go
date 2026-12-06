@@ -54,7 +54,7 @@ func TestMigrationTerminalCancellation(t *testing.T) {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
-	for !strings.Contains(stderr.String(), "Old UniClipboard passphrase:") {
+	for !strings.Contains(stderr.String(), "Old Unic passphrase:") {
 		if time.Now().After(deadline) {
 			_ = cmd.Process.Kill()
 			t.Fatalf("private terminal prompt did not appear: %s", stderr.String())
@@ -179,7 +179,7 @@ func TestMigrationInteractivePTYFlows(t *testing.T) {
 				time.Sleep(15 * time.Millisecond)
 			}
 		}
-		waitPrompt("Old UniClipboard passphrase:")
+		waitPrompt("Old Unic passphrase:")
 		_, _ = master.Write([]byte("wrong-one\n"))
 		waitPrompt("2 attempt(s) remaining")
 		_, _ = master.Write([]byte(fixture.Passphrase + "\n"))
@@ -227,7 +227,7 @@ func TestMigrationInteractivePTYFlows(t *testing.T) {
 		}
 		waitOut("[1] Import v1 history (recommended)")
 		_, _ = master.Write([]byte("1\n"))
-		waitOut("Old UniClipboard passphrase:")
+		waitOut("Old Unic passphrase:")
 		_, _ = master.Write([]byte(fixture.Passphrase + "\n"))
 		if err := cmd.Wait(); err != nil {
 			t.Fatalf("init choice 1 failed: %v\n%s", err, out.String())

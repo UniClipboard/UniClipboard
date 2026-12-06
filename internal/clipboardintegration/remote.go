@@ -15,9 +15,11 @@ type Remote struct {
 	Client      *api.Client
 	Session     string
 	importLocal localImport
+	readResult  localReadResult
 }
 
 type localImport func(context.Context, string, engine.ContentInput) (engine.ContentHandle, error)
+type localReadResult func(context.Context, string, api.DesktopResult) error
 
 func (r *Remote) RecordCaptureBlock(ctx context.Context, rep engine.CaptureBlockReport) (string, error) {
 	if r.Client == nil {
@@ -73,16 +75,16 @@ func (r *Remote) ReadContent(ctx context.Context, l engine.LeaseID, p engine.Par
 
 // RunRemote reconnects with a fresh baseline. Commands with uncertain results are never replayed.
 func RunRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)) error {
-	return runRemote(ctx, c, b, emit, nil, nil)
+	return runRemote(ctx, c, b, emit, nil, nil, nil)
 }
 
 // RunRemoteReady closes ready when the initial baseline and session are ready.
 // The built-in adapter imports data-only snapshots through importLocal.
-func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport) error {
-	return runRemote(ctx, c, b, nil, ready, importLocal)
+func RunRemoteReady(ctx context.Context, c *api.Client, b Board, ready chan<- struct{}, importLocal localImport, readResult localReadResult) error {
+	return runRemote(ctx, c, b, nil, ready, importLocal, readResult)
 }
 
-func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport) error {
+func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event), ready chan<- struct{}, importLocal localImport, readResult localReadResult) error {
 	registration := api.AdapterRegistration{LaunchID: randID()}
 	for ctx.Err() == nil {
 		var session string
@@ -95,8 +97,12 @@ func runRemote(ctx context.Context, c *api.Client, b Board, emit func(api.Event)
 			}
 		}
 		run, stop := context.WithCancel(ctx)
-		r := &Remote{Client: c, Session: session, importLocal: importLocal}
+		r := &Remote{Client: c, Session: session, importLocal: importLocal, readResult: readResult}
 		caps := engine.HostCapabilities{ReadFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, WriteFormats: []string{engine.MimeText, engine.MimeHTML, engine.MimePNG}, ReadFiles: true, WriteFiles: true, Observe: engine.AbilityAvailable, Apply: engine.AbilityAvailable}
+		if importLocal != nil && supportsOriginalImages(b) {
+			caps.ReadFormats = append(caps.ReadFormats, clip.TIFF, clip.JPEG)
+			caps.WriteFormats = append(caps.WriteFormats, clip.TIFF, clip.JPEG)
+		}
 		if err := r.call(run, "capabilities", caps, nil); err != nil {
 			stop()
 			continue
@@ -194,7 +200,12 @@ func (r *Remote) runCommands(ctx context.Context, cb *Clipboard) {
 				result.Error = &engine.Error{Code: engine.CodeUnavailable, Message: "clipboard operation failed"}
 			}
 		}
-		if r.call(ctx, "result", result, nil) != nil {
+		if cmd.Kind == "read" && r.readResult != nil {
+			err = r.readResult(ctx, r.Session, result)
+		} else {
+			err = r.call(ctx, "result", result, nil)
+		}
+		if err != nil {
 			return
 		}
 	}

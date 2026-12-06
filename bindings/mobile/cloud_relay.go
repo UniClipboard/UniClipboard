@@ -704,7 +704,7 @@ func (m *Engine) GetCloudStatus() (string, error) {
 }
 
 // GetCloudRelayUsage fetches the signed-in account's monthly hybrid relay usage
-// from UniClipboard Cloud GET /api/relay/v2/usage and returns it as JSON.
+// from Unic Cloud GET /api/relay/v2/usage and returns it as JSON.
 func (m *Engine) GetCloudRelayUsage() (string, error) {
 	if m == nil || m.cloudRelay == nil || m.cloudRelay.mgr == nil {
 		return "", wrapErr(&engine.Error{Code: engine.CodeUnavailable, Message: "cloud relay controller not initialized"})
@@ -864,7 +864,7 @@ func (m *Engine) LogoutCloud() (string, error) {
 	return marshalJSON(st)
 }
 
-// DeleteCloudAccount permanently deletes the signed-in UniClipboard Cloud
+// DeleteCloudAccount permanently deletes the signed-in Unic Cloud
 // account via POST /api/v1/account/delete, clears local session and managed
 // relay credentials only upon HTTP 204 confirmation, disables official relay
 // when no manual key exists, and returns the updated StatusSnapshot JSON.

@@ -77,6 +77,94 @@ func probeRightInnerEdge(img *image.RGBA, b ui.Rect, scale, insetDIP float32, th
 	return bleedCount, maxDiff
 }
 
+// EvaluateContrast checks WCAG 2.1 luminance contrast between background and
+// peak foreground glyph pixels on enabled labeled controls to catch dark-mode
+// or hardcoded-color legibility drift.
+func EvaluateContrast(spec *CompiledSpec, ctx EvalContext, img *image.RGBA, nodes []ui.AccessInfo) []Violation {
+	if !spec.Laws.Pixel.ContrastEnabled || img == nil {
+		return nil
+	}
+	var vs []Violation
+	scale := ctx.Scale
+	if scale <= 0 {
+		scale = 1
+	}
+	minRatio := spec.Laws.Pixel.MinContrastRatio
+	maxH := float32(ctx.Viewport.Height)
+
+	for _, n := range nodes {
+		if n.Offscreen || n.Disabled || n.Name == "" || !spec.ContrastRoles[n.Role] {
+			continue
+		}
+		if n.Bounds.W < 36 || n.Bounds.H < 20 || n.Bounds.Y < 0 || n.Bounds.Y+n.Bounds.H > maxH {
+			continue
+		}
+		bg, peakFG, ratio := measureControlContrast(img, n.Bounds, scale)
+		if ratio >= minRatio {
+			continue
+		}
+		vs = append(vs, Violation{
+			SpecID:  "SPEC-PIX-CONTRAST",
+			Context: ctx,
+			Summary: fmt.Sprintf("Control %s %q contrast ratio %.2f:1 is below minimum %.2f:1",
+				RoleName(n.Role), n.Name, ratio, minRatio),
+			Details: []string{
+				fmt.Sprintf("bounds={x:%.1f, y:%.1f, w:%.1f, h:%.1f} bg=rgb(%d,%d,%d) fg=rgb(%d,%d,%d)",
+					n.Bounds.X, n.Bounds.Y, n.Bounds.W, n.Bounds.H, bg.R, bg.G, bg.B, peakFG.R, peakFG.G, peakFG.B),
+			},
+			Hint: "Use semantic boardui theme tokens instead of hardcoded light/dark colors so foreground text stays legible in both themes.",
+		})
+	}
+	return vs
+}
+
+func measureControlContrast(img *image.RGBA, b ui.Rect, scale float32) (color.RGBA, color.RGBA, float64) {
+	rect := img.Bounds()
+	// Sample background from a safe top-interior point inside the control.
+	bgX := clampInt(int(math.Round(float64((b.X+b.W/2)*scale))), rect.Min.X, rect.Max.X-1)
+	bgY := clampInt(int(math.Round(float64((b.Y+2.5)*scale))), rect.Min.Y, rect.Max.Y-1)
+	bg := img.RGBAAt(bgX, bgY)
+	bgLum := relativeLuminance(bg)
+
+	// Scan the inner glyph area for the highest-contrast foreground pixel.
+	x0 := clampInt(int(math.Round(float64((b.X+4)*scale))), rect.Min.X, rect.Max.X-1)
+	x1 := clampInt(int(math.Round(float64((b.X+b.W-4)*scale))), rect.Min.X, rect.Max.X-1)
+	y0 := clampInt(int(math.Round(float64((b.Y+4)*scale))), rect.Min.Y, rect.Max.Y-1)
+	y1 := clampInt(int(math.Round(float64((b.Y+b.H-4)*scale))), rect.Min.Y, rect.Max.Y-1)
+
+	bestFG := bg
+	bestRatio := 1.0
+	for y := y0; y <= y1; y++ {
+		for x := x0; x <= x1; x++ {
+			px := img.RGBAAt(x, y)
+			if r := contrastRatio(bgLum, relativeLuminance(px)); r > bestRatio {
+				bestRatio = r
+				bestFG = px
+			}
+		}
+	}
+	return bg, bestFG, bestRatio
+}
+
+func relativeLuminance(c color.RGBA) float64 {
+	return 0.2126*linearizeChannel(c.R) + 0.7152*linearizeChannel(c.G) + 0.0722*linearizeChannel(c.B)
+}
+
+func linearizeChannel(v uint8) float64 {
+	s := float64(v) / 255.0
+	if s <= 0.03928 {
+		return s / 12.92
+	}
+	return math.Pow((s+0.055)/1.055, 2.4)
+}
+
+func contrastRatio(l1, l2 float64) float64 {
+	if l1 < l2 {
+		l1, l2 = l2, l1
+	}
+	return (l1 + 0.05) / (l2 + 0.05)
+}
+
 // FastWindowInput holds the before/after frames and semantic snapshots for a
 // fast-window (<120ms) stability evaluation.
 type FastWindowInput struct {

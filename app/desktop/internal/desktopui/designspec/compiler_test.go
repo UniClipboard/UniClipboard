@@ -34,6 +34,9 @@ func validBaseSpec() (LawsFile, InteractionsFile, ScenesFile) {
 			TextBleedInsetDIP:     1,
 			TextBleedRGBThreshold: 36,
 			TextBleedRoles:        []string{"button"},
+			ContrastEnabled:       true,
+			MinContrastRatio:      3.0,
+			ContrastRoles:         []string{"button"},
 		},
 	}
 	interactions := InteractionsFile{
@@ -200,6 +203,29 @@ func TestToolbarContainerContainment(t *testing.T) {
 	vs := EvaluateGeometry(compiled, ctx, nodes, nil)
 	if len(vs) != 1 || vs[0].SpecID != "SPEC-GEO-CONTAINER-CONTAINMENT" {
 		t.Fatalf("expected 1 SPEC-GEO-CONTAINER-CONTAINMENT violation, got:\n%s", FormatViolations(vs))
+	}
+}
+
+// TestContrastDetectsDarkModeIllegibility verifies M3: low-contrast hardcoded
+// foreground on dark background fails SPEC-PIX-CONTRAST.
+func TestContrastDetectsDarkModeIllegibility(t *testing.T) {
+	laws, interactions, scenes := validBaseSpec()
+	compiled, err := Compile(laws, interactions, scenes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	img := image.NewRGBA(image.Rect(0, 0, 200, 80))
+	fillRect(img, image.Rect(0, 0, 200, 80), color.RGBA{24, 24, 26, 255})
+	// Low-contrast dark gray text (#333) on dark button (#18181a) -> ~1.3:1.
+	fillRect(img, image.Rect(40, 24, 120, 40), color.RGBA{51, 51, 51, 255})
+
+	ctx := EvalContext{Scene: "settings", Theme: "dark", Locale: "zh-CN", Viewport: Viewport{Name: "default", Width: 200, Height: 80}, Scale: 1}
+	nodes := []ui.AccessInfo{
+		{Role: ui.RoleButton, Name: "保存", Bounds: ui.Rect{X: 20, Y: 16, W: 140, H: 32}},
+	}
+	vs := EvaluateContrast(compiled, ctx, img, nodes)
+	if len(vs) != 1 || vs[0].SpecID != "SPEC-PIX-CONTRAST" {
+		t.Fatalf("expected 1 SPEC-PIX-CONTRAST violation, got:\n%s", FormatViolations(vs))
 	}
 }
 

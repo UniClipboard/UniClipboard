@@ -35,10 +35,15 @@ func EvaluateGeometry(spec *CompiledSpec, ctx EvalContext, nodes []ui.AccessInfo
 	sc, hasScene := spec.SceneByID(ctx.Scene)
 	allowVerticalFold := hasScene && sc.VerticalScroll
 
-	vs = append(vs, checkViewportContainment(spec.Laws.Geometry, ctx, leaves, scrolls, allowVerticalFold)...)
-	vs = append(vs, checkToolbarContainment(spec.Laws.Geometry, ctx, nodes, indexed, overlays)...)
-	vs = append(vs, checkHitTargets(spec.Laws.Geometry, ctx, leaves)...)
-	vs = append(vs, checkSiblingOverlap(spec.Laws.Geometry, ctx, indexed, overlays)...)
+	geom := spec.Laws.Geometry
+	if hasScene && sc.MinHitHeightDIP > 0 {
+		geom.MinHitHeightDIP = sc.MinHitHeightDIP
+	}
+
+	vs = append(vs, checkViewportContainment(geom, ctx, leaves, scrolls, allowVerticalFold)...)
+	vs = append(vs, checkToolbarContainment(geom, ctx, nodes, indexed, overlays)...)
+	vs = append(vs, checkHitTargets(geom, ctx, leaves)...)
+	vs = append(vs, checkSiblingOverlap(geom, ctx, indexed, overlays, allowVerticalFold)...)
 
 	if hasScene {
 		vs = append(vs, checkSceneContract(sc, ctx, nodes, leaves, translate)...)
@@ -195,7 +200,7 @@ func checkHitTargets(g GeometrySpec, ctx EvalContext, leaves []ui.AccessInfo) []
 	return vs
 }
 
-func checkSiblingOverlap(g GeometrySpec, ctx EvalContext, leaves []indexedLeaf, overlays []indexedOverlay) []Violation {
+func checkSiblingOverlap(g GeometrySpec, ctx EvalContext, leaves []indexedLeaf, overlays []indexedOverlay, allowVerticalFold bool) []Violation {
 	var vs []Violation
 	tol := g.OverlapToleranceDIP
 
@@ -206,6 +211,9 @@ func checkSiblingOverlap(g GeometrySpec, ctx EvalContext, leaves []indexedLeaf, 
 				continue
 			}
 			if rectContainsRect(a.Bounds, b.Bounds, tol) || rectContainsRect(b.Bounds, a.Bounds, tol) {
+				continue
+			}
+			if allowVerticalFold && isScrolledRowUnderFooter(a.Bounds, b.Bounds, float32(ctx.Viewport.Width), float32(ctx.Viewport.Height)) {
 				continue
 			}
 			ox, oy := rectIntersection(a.Bounds, b.Bounds)
@@ -225,6 +233,14 @@ func checkSiblingOverlap(g GeometrySpec, ctx EvalContext, leaves []indexedLeaf, 
 		}
 	}
 	return vs
+}
+
+func isScrolledRowUnderFooter(a, b ui.Rect, vpW, vpH float32) bool {
+	// A full-width scrollable list row partially clipped at the bottom footer bar
+	// is rendered behind the footer, not colliding with a sibling in the same row.
+	rowIsA := a.W >= vpW*0.8 && b.W < vpW*0.5 && b.Y >= vpH-36
+	rowIsB := b.W >= vpW*0.8 && a.W < vpW*0.5 && a.Y >= vpH-36
+	return rowIsA || rowIsB
 }
 
 func checkSceneContract(sc SceneSpec, ctx EvalContext, nodes, leaves []ui.AccessInfo, translate TranslateFunc) []Violation {

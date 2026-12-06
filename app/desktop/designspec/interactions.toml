@@ -13,3 +13,25 @@ zero_bounds_shift = true
 disabled_unchanged = true
 zero_pixel_diff_outside = true
 allow_regions = ["target"]
+
+[[interactions]]
+id = "SPEC-STAB-DEVICES-TOGGLE"
+scene = "devices"
+action = "devices_sync_toggle"
+fast_window_ms = 120
+forbidden_texts = ["正在处理…"]
+zero_bounds_shift = true
+disabled_unchanged = true
+zero_pixel_diff_outside = true
+allow_regions = ["target"]
+
+[[interactions]]
+id = "SPEC-STAB-SETTINGS-TOGGLE"
+scene = "settings"
+action = "settings_sound_toggle"
+fast_window_ms = 120
+forbidden_texts = ["正在处理…"]
+zero_bounds_shift = true
+disabled_unchanged = true
+zero_pixel_diff_outside = true
+allow_regions = ["target"]

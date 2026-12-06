@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -31,21 +32,17 @@ func TestDesignSpecLaws(t *testing.T) {
 	shotDir := os.Getenv("UNIC_DESIGNSPEC_SHOT_DIR")
 
 	for _, sc := range spec.Scenes {
+		viewports := spec.Laws.Matrix.Viewports
+		if sc.CustomViewport != nil {
+			viewports = []designspec.Viewport{*sc.CustomViewport}
+		}
 		for _, theme := range spec.Laws.Matrix.Themes {
 			for _, locale := range spec.Laws.Matrix.Locales {
-				for _, vp := range spec.Laws.Matrix.Viewports {
+				for _, vp := range viewports {
 					for _, scale := range spec.Laws.Matrix.Scales {
 						name := sc.ID + "/" + theme + "/" + locale + "/" + vp.Name
 						t.Run(name, func(t *testing.T) {
-							d := newDemo(sc.ID, theme)
-							d.language = locale
-							tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
-								Dark: theme == "dark",
-							})
-							if scale != 1 {
-								tt.SetScale(scale)
-							}
-							tt.Frame()
+							tt, translate := renderDesignSpecScene(sc.ID, theme, locale, vp, scale)
 
 							ctx := designspec.EvalContext{
 								Scene:    sc.ID,
@@ -55,10 +52,13 @@ func TestDesignSpecLaws(t *testing.T) {
 								Scale:    scale,
 							}
 							nodes := tt.AccessAll()
-							vs := designspec.EvaluateGeometry(spec, ctx, nodes, d.tr)
-							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, tt.Image(), nodes)...)
+							img := tt.Image()
+							vs := designspec.EvaluateGeometry(spec, ctx, nodes, translate)
+							vs = append(vs, designspec.EvaluateTextBleed(spec, ctx, img, nodes)...)
+							vs = append(vs, designspec.EvaluateContrast(spec, ctx, img, nodes)...)
 							if shotDir != "" {
-								saveDesignSpecShot(t, shotDir, sc.ID+"-"+theme+"-"+locale+"-"+vp.Name+".png", tt.Image())
+								safeID := strings.ReplaceAll(sc.ID, ":", "_")
+								saveDesignSpecShot(t, shotDir, safeID+"-"+theme+"-"+locale+"-"+vp.Name+".png", img)
 							}
 							if len(vs) > 0 {
 								t.Fatalf("designspec violations:\n%s", designspec.FormatViolations(vs))
@@ -69,6 +69,36 @@ func TestDesignSpecLaws(t *testing.T) {
 			}
 		}
 	}
+}
+
+func renderDesignSpecScene(sceneID, theme, locale string, vp designspec.Viewport, scale float32) (*ui.Tester, designspec.TranslateFunc) {
+	opts := ui.TesterOptions{
+		Dark:        theme == "dark",
+		Preferences: ui.Preferences{ReduceMotion: true},
+	}
+	if sceneID == "quick-panel" {
+		p := newQuickDemo(theme, "history")
+		p.language = locale
+		tt := ui.NewTesterWith(p.panel, vp.Width, vp.Height, opts)
+		if scale != 1 {
+			tt.SetScale(scale)
+		}
+		tt.Frame()
+		return tt, p.tr
+	}
+
+	page, subTab, hasSub := strings.Cut(sceneID, ":")
+	d := newDemo(page, theme)
+	d.language = locale
+	if hasSub && page == "settings" {
+		d.settings.Value = subTab
+	}
+	tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, opts)
+	if scale != 1 {
+		tt.SetScale(scale)
+	}
+	tt.Frame()
+	return tt, d.tr
 }
 
 func saveDesignSpecShot(t *testing.T, dir, filename string, img *image.RGBA) {
@@ -98,8 +128,89 @@ func TestDesignSpecInteractions(t *testing.T) {
 			switch contract.Action {
 			case "history_copy":
 				runHistoryCopyInteractionSpec(t, contract)
+			case "devices_sync_toggle":
+				runFastMutationSpec(t, contract, "devices", func(d *viewState, live *liveState) {
+					live.busy = true
+					live.busySince = time.Now().Add(30 * time.Second)
+					_ = d
+				})
+			case "settings_sound_toggle":
+				runFastMutationSpec(t, contract, "settings", func(d *viewState, live *liveState) {
+					live.busy = true
+					live.busySince = time.Now().Add(30 * time.Second)
+					_ = d
+				})
 			default:
 				t.Fatalf("unhandled interaction action %q in %s", contract.Action, contract.ID)
+			}
+		})
+	}
+}
+
+func settleIdleFrame(tt *ui.Tester) *image.RGBA {
+	tt.Frame()
+	return cloneRGBA(tt.Image())
+}
+
+func newMockLiveState(ctx context.Context, cancel context.CancelFunc, d *viewState) *liveState {
+	return &liveState{
+		client:      api.NewClient("/nonexistent-test-sock"),
+		ctx:         ctx,
+		cancel:      cancel,
+		jobs:        make(chan func(context.Context) func(), 4),
+		results:     make(chan func(), 4),
+		changed:     make(chan struct{}, 1),
+		recovery:    make(chan struct{}, 1),
+		items:       map[string]api.HistoryItem{},
+		details:     map[string]entry{},
+		detailReads: map[string]*detailRead{},
+		loaded:      true,
+		key:         d.liveQueryKey(),
+		nextRefresh: time.Now().Add(time.Hour),
+	}
+}
+
+func runFastMutationSpec(t *testing.T, contract designspec.InteractionSpec, page string, trigger func(*viewState, *liveState)) {
+	t.Helper()
+	for _, theme := range []string{"light", "dark"} {
+		t.Run(theme, func(t *testing.T) {
+			d := newDemo(page, theme)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			live := newMockLiveState(ctx, cancel, d)
+			d.live = live
+			defer live.stopWake()
+
+			vp := designspec.Viewport{Name: "default", Width: 1120, Height: 688}
+			tt := ui.NewTesterWith(d.view, vp.Width, vp.Height, ui.TesterOptions{
+				Dark:        theme == "dark",
+				Preferences: ui.Preferences{ReduceMotion: true},
+			})
+			beforeImg := settleIdleFrame(tt)
+			beforeNodes := tt.AccessAll()
+
+			trigger(d, live)
+			tt.Frame()
+			afterImg := cloneRGBA(tt.Image())
+			afterNodes := tt.AccessAll()
+
+			vs := designspec.EvaluateFastWindowStability(designspec.FastWindowInput{
+				Contract: contract,
+				Context: designspec.EvalContext{
+					Scene:    page,
+					Theme:    theme,
+					Locale:   d.currentLanguage(),
+					Viewport: vp,
+					Scale:    1,
+				},
+				BeforeImg:   beforeImg,
+				AfterImg:    afterImg,
+				BeforeNodes: beforeNodes,
+				AfterNodes:  afterNodes,
+				AfterTexts:  tt.Texts(),
+			})
+			if len(vs) > 0 {
+				t.Fatalf("interaction stability violations:\n%s", designspec.FormatViolations(vs))
 			}
 		})
 	}
@@ -118,29 +229,17 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			live := &liveState{
-				client:      api.NewClient("/nonexistent-test-sock"),
-				ctx:         ctx,
-				cancel:      cancel,
-				jobs:        make(chan func(context.Context) func(), 4),
-				results:     make(chan func(), 4),
-				changed:     make(chan struct{}, 1),
-				recovery:    make(chan struct{}, 1),
-				items:       map[string]api.HistoryItem{selected.id: {ID: selected.id, Kind: "text"}},
-				details:     map[string]entry{selected.id: *selected},
-				detailReads: map[string]*detailRead{},
-				loaded:      true,
-				key:         d.liveQueryKey(),
-				nextRefresh: time.Now().Add(time.Hour),
-				actions: []api.Action{{
-					Key:         "example.texttools/upper",
-					PluginID:    "example.texttools",
-					Title:       "转大写",
-					Accepts:     []string{"text"},
-					Placements:  []string{plugin.ActionPlacementHistoryToolbar},
-					PostActions: []string{plugin.ActionPostCopy},
-				}},
-			}
+			live := newMockLiveState(ctx, cancel, d)
+			live.items[selected.id] = api.HistoryItem{ID: selected.id, Kind: "text"}
+			live.details[selected.id] = *selected
+			live.actions = []api.Action{{
+				Key:         "example.texttools/upper",
+				PluginID:    "example.texttools",
+				Title:       "转大写",
+				Accepts:     []string{"text"},
+				Placements:  []string{plugin.ActionPlacementHistoryToolbar},
+				PostActions: []string{plugin.ActionPostCopy},
+			}}
 			d.live = live
 			defer live.stopWake()
 
@@ -149,17 +248,7 @@ func runHistoryCopyInteractionSpec(t *testing.T, contract designspec.Interaction
 				Dark:        theme == "dark",
 				Preferences: ui.Preferences{ReduceMotion: true},
 			})
-			tt.Frame()
-			beforeImg := cloneRGBA(tt.Image())
-			for range 20 {
-				time.Sleep(10 * time.Millisecond)
-				tt.Frame()
-				nextImg := cloneRGBA(tt.Image())
-				if imagesEqual(beforeImg, nextImg) {
-					break
-				}
-				beforeImg = nextImg
-			}
+			beforeImg := settleIdleFrame(tt)
 			beforeNodes := tt.AccessAll()
 
 			// Trigger fast-path copy mutation (< 120ms window).

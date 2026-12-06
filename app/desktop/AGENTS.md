@@ -24,3 +24,4 @@
 - **禁止在 `busy` / `loading` 期间卸载控件**：工具栏按钮、标签移除按钮、卡片快捷操作等在忙碌期间必须保持占位，仅通过 `Disabled` 或回调拦截禁交互，严禁用 `if !busy` 跳过渲染，避免即时模式 Flex/居中布局横向跳动。
 - **内容缓存按内容变化失效，不按元数据 `Revision` 失效**：仅当条目的 `Kind`、`TotalBytes`、`Parts` 变化或旧缓存处于错误态时才调用 `dropDetail` 清理 `l.details`；收藏、标签、同步状态等元数据变更不得清空已加载预览或重复拉取 `/content`。
 - **回归验证**：在任何桌面页面新增或修改交互写操作、开关、策略切换或工具栏控件时，需在单元测试中用 `ui.Tester` 逐帧校验：快路径（`< 120ms`）无关控件像素与 `Disabled` 零闪烁、控件 `Bounds` 零位移、写完成后无旧值空窗帧、并发点击仍被 `l.busy` 拦截，以及元数据变更不触发多余内容请求（参考 `internal/desktopui/copy_stability_test.go` 与 `internal/desktopui/devices_stability_test.go`）。
+- **声明式设计规范门禁（`app/desktop/designspec/`）**：桌面端所有已注册页面与交互稳定性契约由 `app/desktop/designspec/*.toml` 统一声明，并通过 `TestDesignSpecLaws` / `TestDesignSpecInteractions` 在常规 `go test` 中强制校验（覆盖亮/暗双主题、俄语膨胀文案、窄窗、容器包裹、WCAG 对比度与 `<120ms` 防闪灰）。**严禁**在修改业务 UI 时未经审批放宽 `app/desktop/designspec/*.toml` 的容差、删除语种/视口/锚点或跳过 `TestDesignSpec*` 测试。

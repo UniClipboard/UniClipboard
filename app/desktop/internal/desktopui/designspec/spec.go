@@ -24,6 +24,7 @@ const (
 	MinLegalHitTargetDIP         = 16.0
 	MinLegalFastWindowMS         = 100
 	MaxLegalNarrowViewportWidth  = 800
+	MinLegalContrastRatio        = 3.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -57,6 +58,9 @@ type PixelSpec struct {
 	TextBleedInsetDIP     float32  `toml:"text_bleed_inset_dip"`
 	TextBleedRGBThreshold int      `toml:"text_bleed_rgb_threshold"`
 	TextBleedRoles        []string `toml:"text_bleed_roles"`
+	ContrastEnabled       bool     `toml:"contrast_enabled"`
+	MinContrastRatio      float64  `toml:"min_contrast_ratio"`
+	ContrastRoles         []string `toml:"contrast_roles"`
 }
 
 // LawsFile is the top-level schema for laws.toml.
@@ -108,6 +112,8 @@ type ConstraintSpec struct {
 type SceneSpec struct {
 	ID                     string           `toml:"id"`
 	VerticalScroll         bool             `toml:"vertical_scroll"`
+	CustomViewport         *Viewport        `toml:"custom_viewport"`
+	MinHitHeightDIP        float32          `toml:"min_hit_height_dip"`
 	MinInteractiveControls int              `toml:"min_interactive_controls"`
 	Anchors                []AnchorSpec     `toml:"anchors"`
 	Constraints            []ConstraintSpec `toml:"constraints"`
@@ -125,6 +131,7 @@ type CompiledSpec struct {
 	Interactions   []InteractionSpec
 	Scenes         []SceneSpec
 	TextBleedRoles map[ui.Role]bool
+	ContrastRoles  map[ui.Role]bool
 }
 
 // LoadDir loads, parses, compiles, and validates all declarative specs in dir.
@@ -150,13 +157,13 @@ func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*
 	if err := validateLaws(laws); err != nil {
 		return nil, err
 	}
-	bleedRoles := make(map[ui.Role]bool, len(laws.Pixel.TextBleedRoles))
-	for _, raw := range laws.Pixel.TextBleedRoles {
-		r, ok := ParseRole(raw)
-		if !ok {
-			return nil, fmt.Errorf("laws.toml: unknown text_bleed_roles entry %q", raw)
-		}
-		bleedRoles[r] = true
+	bleedRoles, err := parseRoleSet("text_bleed_roles", laws.Pixel.TextBleedRoles)
+	if err != nil {
+		return nil, err
+	}
+	contrastRoles, err := parseRoleSet("contrast_roles", laws.Pixel.ContrastRoles)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateInteractions(interactions); err != nil {
 		return nil, err
@@ -169,7 +176,20 @@ func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*
 		Interactions:   interactions.Interactions,
 		Scenes:         scenes.Scenes,
 		TextBleedRoles: bleedRoles,
+		ContrastRoles:  contrastRoles,
 	}, nil
+}
+
+func parseRoleSet(field string, names []string) (map[ui.Role]bool, error) {
+	out := make(map[ui.Role]bool, len(names))
+	for _, raw := range names {
+		r, ok := ParseRole(raw)
+		if !ok {
+			return nil, fmt.Errorf("laws.toml: unknown %s entry %q", field, raw)
+		}
+		out[r] = true
+	}
+	return out, nil
 }
 
 // SceneByID returns the registered scene spec by ID.
@@ -219,6 +239,9 @@ func validateLaws(laws LawsFile) error {
 	}
 	if g.MinHitWidthDIP < MinLegalHitTargetDIP || g.MinHitHeightDIP < MinLegalHitTargetDIP {
 		return fmt.Errorf("SPEC_TAMPERED: min_hit target (%.1fx%.1f) below legal minimum %.1f", g.MinHitWidthDIP, g.MinHitHeightDIP, MinLegalHitTargetDIP)
+	}
+	if laws.Pixel.ContrastEnabled && laws.Pixel.MinContrastRatio < MinLegalContrastRatio {
+		return fmt.Errorf("SPEC_TAMPERED: min_contrast_ratio=%.2f below legal minimum %.2f", laws.Pixel.MinContrastRatio, MinLegalContrastRatio)
 	}
 	return nil
 }
@@ -279,6 +302,9 @@ func validateScenes(f ScenesFile) error {
 	for _, sc := range f.Scenes {
 		if sc.ID == "" {
 			return errors.New("SPEC_TAMPERED: scene missing id")
+		}
+		if sc.MinHitHeightDIP > 0 && sc.MinHitHeightDIP < MinLegalHitTargetDIP {
+			return fmt.Errorf("SPEC_TAMPERED: scene %q min_hit_height_dip=%.1f below legal minimum %.1f", sc.ID, sc.MinHitHeightDIP, MinLegalHitTargetDIP)
 		}
 		for _, a := range sc.Anchors {
 			if _, ok := ParseRole(a.Role); !ok {

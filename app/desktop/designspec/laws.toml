@@ -1,0 +1,56 @@
+# Global desktop design laws (Single Source of Truth).
+# Compiled and validated by app/desktop/internal/desktopui/designspec.
+# Hard meta-invariants in the Go loader forbid loosening bounds beyond legal limits.
+
+version = 1
+
+[matrix]
+themes = ["light", "dark"]
+scales = [1]
+locales = ["zh-CN", "ru"]
+
+[[matrix.viewports]]
+name = "default"
+width = 1120
+height = 688
+
+[[matrix.viewports]]
+name = "narrow"
+width = 760
+height = 600
+
+# Full CI / acceptance matrix (enabled via UNIC_DESIGNSPEC_FULL=1).
+[full_matrix]
+themes = ["light", "dark"]
+scales = [1, 2]
+locales = ["zh-CN", "en", "ja", "pt-BR", "ru"]
+
+[[full_matrix.viewports]]
+name = "default"
+width = 1120
+height = 688
+
+[[full_matrix.viewports]]
+name = "narrow"
+width = 760
+height = 600
+
+[geometry]
+viewport_tolerance_dip = 0.5
+container_tolerance_dip = 0.5
+min_gap_dip = 0.0
+overlap_tolerance_dip = 0.5
+min_hit_width_dip = 20.0
+min_hit_height_dip = 20.0
+control_height_roles = ["popup_button", "text_field", "search"]
+allowed_control_heights_dip = [24.0, 28.0, 30.0, 32.0, 36.0, 38.0]
+control_height_tolerance_dip = 1.0
+
+[pixel]
+text_bleed_enabled = true
+text_bleed_inset_dip = 1.0
+text_bleed_rgb_threshold = 36
+text_bleed_roles = ["button", "popup_button", "tab"]
+contrast_enabled = true
+min_contrast_ratio = 3.0
+contrast_roles = ["button", "popup_button", "tab"]

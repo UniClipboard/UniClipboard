@@ -541,10 +541,10 @@ func (k Kit) navSection(c *ui.Context, st *NavState, s SidebarNavSection, lk nav
 			more := ui.ButtonBase(c.Key("more")).Label(s.More.Label).Height(26).Shrink(0).Justify(ui.Start).AlignItems(ui.Center).
 				Gap(4).Padding(0, lk.padX, 0, lk.padX+lk.icon+lk.gap).Radius(lk.radius).
 				FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(sidebarRowFocusRingOffset)
-			textColor := k.Color("text-tertiary")
+			textColor := k.Color("text-secondary")
 			if more.Hovered() {
 				more.Background(k.navHoverFill())
-				textColor = k.Color("text-secondary")
+				textColor = k.Color("text-primary")
 			}
 			more.Children(func() {
 				k.native().Text(c, s.More.Label, "caption-1-medium").TextColor(textColor).SingleLine()

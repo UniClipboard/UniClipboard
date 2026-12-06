@@ -1,0 +1,83 @@
+package designspec
+
+import "github.com/egoist/mygo/ui"
+
+var roleByName = map[string]ui.Role{
+	"button":        ui.RoleButton,
+	"menu_button":   ui.RoleMenuButton,
+	"popup_button":  ui.RolePopUpButton,
+	"toggle_button": ui.RoleToggleButton,
+	"switch":        ui.RoleSwitch,
+	"checkbox":      ui.RoleCheckBox,
+	"radio":         ui.RoleRadio,
+	"text_field":    ui.RoleTextField,
+	"search":        ui.RoleSearch,
+	"slider":        ui.RoleSlider,
+	"tab":           ui.RoleTab,
+	"link":          ui.RoleLink,
+	"disclosure":    ui.RoleDisclosure,
+	"combobox":      ui.RoleComboBox,
+	"dialog":        ui.RoleDialog,
+	"alert_dialog":  ui.RoleAlertDialog,
+	"menu":          ui.RoleMenu,
+	"popup":         ui.RolePopup,
+	"toolbar":       ui.RoleToolbar,
+	"heading":       ui.RoleHeading,
+}
+
+var nameByRole = func() map[ui.Role]string {
+	m := make(map[ui.Role]string, len(roleByName))
+	for name, role := range roleByName {
+		m[role] = name
+	}
+	return m
+}()
+
+// ParseRole maps a declarative spec role name to a mygo ui.Role.
+func ParseRole(name string) (ui.Role, bool) {
+	r, ok := roleByName[name]
+	return r, ok
+}
+
+// RoleName returns a human-readable name for a mygo ui.Role.
+func RoleName(r ui.Role) string {
+	if s, ok := nameByRole[r]; ok {
+		return s
+	}
+	return "role_other"
+}
+
+// IsLeafInteractive reports whether r is a leaf interactive control that should
+// participate in sibling overlap, viewport containment, and hit-target checks.
+func IsLeafInteractive(r ui.Role) bool {
+	switch r {
+	case ui.RoleButton,
+		ui.RoleMenuButton,
+		ui.RolePopUpButton,
+		ui.RoleToggleButton,
+		ui.RoleSwitch,
+		ui.RoleCheckBox,
+		ui.RoleRadio,
+		ui.RoleTextField,
+		ui.RoleSearch,
+		ui.RoleSlider,
+		ui.RoleTab,
+		ui.RoleLink,
+		ui.RoleDisclosure,
+		ui.RoleComboBox:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsOverlayContainer reports whether r represents a floating overlay layer
+// whose interior controls should be scoped separately from underlying controls.
+func IsOverlayContainer(r ui.Role) bool {
+	switch r {
+	case ui.RoleDialog, ui.RoleAlertDialog, ui.RoleMenu, ui.RolePopup:
+		return true
+	default:
+		return false
+	}
+}

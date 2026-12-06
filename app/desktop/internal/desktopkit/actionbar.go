@@ -24,7 +24,7 @@ func (k Kit) dockSurface(e ui.Element, radius float32) {
 func (k Kit) ActionBar(c *ui.Context, p ActionBarProps, body func()) ui.Element {
 	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
 	if p.Floating {
-		wrap.Absolute().Left(0).Right(0).Bottom(16).ZIndex(2).PassThrough()
+		wrap.Absolute().Left(0).Right(0).Bottom(16).Padding(0, 8).ZIndex(2).PassThrough()
 	}
 	wrap.Children(func() {
 		dock := ui.Row(c.Key("dock")).Padding(4).Gap(4).AlignItems(ui.Center).Shrink(0)
@@ -216,7 +216,7 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 
 	wrap := ui.Column(c).AlignItems(ui.Center).Gap(8).Shrink(0)
 	if p.Floating {
-		wrap.Absolute().Left(0).Right(0).Bottom(16).ZIndex(2).PassThrough()
+		wrap.Absolute().Left(0).Right(0).Bottom(16).Padding(0, 8).ZIndex(2).PassThrough()
 	}
 	st := ui.Local(wrap, "desktopkit.actiondock.state", func() actionDockState {
 		return actionDockState{}
@@ -308,7 +308,7 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 	}
 
 	wrap.Children(func() {
-		host := ui.Box(c.Key("dock-host")).Shrink(0)
+		host := ui.Box(c.Key("dock-host")).Role(ui.RoleToolbar).MaxWidthPercent(100).MinWidth(0).Shrink(0)
 		shakeX := SnappyErrorShake(host, "dock.shake", p.Transfer.FailedSeq, reduceMotion)
 		if shakeX != 0 {
 			host.Translate(shakeX, 0)
@@ -355,7 +355,7 @@ func (k Kit) ActionDock(c *ui.Context, p ActionDockProps) ActionDockResult {
 
 			// Active content layer strictly above glass-bg; only attach crossfade
 			// transition while actively morphing between phases.
-			layer := ui.Box(c.Key("layer-" + phase + boolTag(useSheet))).ZIndex(1)
+			layer := ui.Box(c.Key("layer-" + phase + boolTag(useSheet))).MaxWidthPercent(100).MinWidth(0).ZIndex(1)
 			if st.morphing {
 				layer.Transition(SnappyMorphTransition(false))
 			}
@@ -456,7 +456,7 @@ func estimateDockBox(phase string, useSheet bool, sheetW float32, p ActionDockPr
 }
 
 func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockState, pickerOpen *bool, res *ActionDockResult) ui.Element {
-	row := ui.Row(c.Key("idle-row")).Height(actionDockPillHeight).Padding(5, 5).Gap(4).AlignItems(ui.Center).Shrink(0)
+	row := ui.Row(c.Key("idle-row")).Height(actionDockPillHeight).MaxWidthPercent(100).MinWidth(0).Padding(5, 5).Gap(4).AlignItems(ui.Center).Shrink(0)
 	row.Children(func() {
 		// 1. Primary Accent Copy Button (fixed min-width to prevent Copy <-> Copied jitter).
 		copyLabel := p.CopyLabel
@@ -519,14 +519,14 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 			wellHover = k.navHoverFill()
 		}
 		well := ui.Row(c.Key("send-well")).Height(32).Padding(2).Gap(1).Radius(16).
-			AlignItems(ui.Center).Shrink(0).Background(wellBg).Border(1, k.Color("separator-border"))
+			AlignItems(ui.Center).Shrink(1).MinWidth(0).Background(wellBg).Border(1, k.Color("separator-border"))
 		well.Children(func() {
 			if quickTarget != nil {
 				qBtn := ui.ButtonBase(c.Key("quick-send")).
 					Label(p.QuickSendPref+quickTarget.Name).
 					Disabled(p.SendDisabled || quickTarget.Disabled).
 					Height(28).Padding(0, 9).Radius(14).Gap(6).
-					AlignItems(ui.Center).Shrink(0).
+					AlignItems(ui.Center).Shrink(1).MinWidth(0).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 				if qBtn.Pressed() {
 					qBtn.Background(k.Color("background-tertiary-hover"))
@@ -537,7 +537,7 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 					k.statusDot(c.Key("dot"), quickTarget.Online)
 					short := truncateDockName(quickTarget.Name, 10)
 					k.native().Text(c.Key("txt"), p.QuickSendPref+short, "body-2-medium").
-						TextColor(k.Color("text-primary")).SingleLine()
+						TextColor(k.Color("text-primary")).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				})
 				if qBtn.Clicked() {
 					res.SendTargetID = quickTarget.ID
@@ -569,14 +569,14 @@ func (k Kit) renderDockIdle(c *ui.Context, p ActionDockProps, st *actionDockStat
 				trig := ui.ButtonBase(c.Key("send-picker")).Role(ui.RoleMenuButton).Label(sendMenuLabel).
 					Disabled(p.SendDisabled || len(p.Targets) == 0).
 					Height(28).Padding(0, 10).Radius(14).Gap(6).
-					AlignItems(ui.Center).Shrink(0).
+					AlignItems(ui.Center).Shrink(1).MinWidth(0).
 					FocusRingColor(k.Color("border-focus-ring")).FocusRingOffset(1)
 				if trig.Hovered() {
 					trig.Background(k.navHoverFill())
 				}
 				trig.Children(func() {
 					k.Icon(c.Key("ico"), IconSend, 14).TextColor(k.Color("text-secondary")).Shrink(0)
-					k.native().Text(c.Key("txt"), sendMenuLabel, "body-2-medium").TextColor(k.Color("text-secondary")).SingleLine()
+					k.native().Text(c.Key("txt"), sendMenuLabel, "body-2-medium").TextColor(k.Color("text-secondary")).SingleLine().Ellipsis("…").Shrink(1).MinWidth(0)
 				})
 				if trig.Clicked() && len(p.Targets) > 0 {
 					*pickerOpen = true
@@ -712,7 +712,7 @@ func (k Kit) renderDockInlinePicker(c *ui.Context, p ActionDockProps, pickerOpen
 
 func (k Kit) renderDockSheetPicker(c *ui.Context, sheetW float32, p ActionDockProps, st *actionDockState, pickerOpen *bool, filtered []ActionDockTarget, res *ActionDockResult) {
 	onlineCount, _ := countOnlineOffline(p.Targets)
-	sheet := ui.Column(c.Key("pick-sheet")).Width(sheetW).Shrink(0)
+	sheet := ui.Column(c.Key("pick-sheet")).Role(ui.RolePopup).Width(sheetW).Shrink(0)
 	sheet.Children(func() {
 		// Search header
 		head := ui.Row(c.Key("head")).Height(40).Padding(0, 8, 0, 12).Gap(8).
@@ -724,7 +724,7 @@ func (k Kit) renderDockSheetPicker(c *ui.Context, sheetW float32, p ActionDockPr
 				hint = fmt.Sprintf("搜索 %d 台设备…", len(p.Targets))
 			}
 			in := ui.TextInputBase(c.Key("search"), &st.search).Label(hint).Placeholder(hint).
-				Grow(1).MinWidth(0).FontSize(12.5).TextColor(k.Color("text-primary"))
+				Height(28).Grow(1).MinWidth(0).FontSize(12.5).TextColor(k.Color("text-primary"))
 			if in.Submitted() && len(filtered) > 0 && st.activeIndex < len(filtered) {
 				target := filtered[st.activeIndex]
 				if !target.Disabled && !p.SendDisabled {

@@ -477,6 +477,8 @@ Path filters keep unrelated changes out of cross-platform build and analysis wor
 
 `tools/ci/pr_changes_test.py` verifies the `pr-checks.yml` job classifier and workflow triggers, including the unfiltered repository documentation check. The trigger matrix covers release-only and mixed changes.
 
+`Test and build` runs the standard Go race suite, which includes the core Desktop design specification matrix and interaction tests. The parallel `Desktop design specification` job runs the full matrix with the race detector in its own process. Both jobs follow the `test` gate and install Noto CJK for glyph fallback in the pixel assertions.
+
 Package process acceptance runs the GitHub and R2 transport replay on the Ubuntu runner with GitHub CLI installed. It uploads the transport receipt with the GitHub release checks. The Linux containers run format construction and package lifecycle checks.
 
 The repository CodeQL workflow runs the `code-quality` query suite for C#, Go, Java, JavaScript/TypeScript, and Python. Go uses autobuild. Buildless Java analysis excludes Kotlin. Review its SARIF results in GitHub Code scanning. Keep GitHub-hosted Code Quality disabled while this workflow is active to avoid duplicate analysis.

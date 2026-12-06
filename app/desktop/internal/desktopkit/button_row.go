@@ -14,7 +14,7 @@ func (k Kit) ButtonRow(c *ui.Context, body func()) ui.Element {
 // RemoveButton is the small "x" control of a tag or search token: a button of its own, named
 // by the caller's label. Read the click with .Clicked().
 func (k Kit) RemoveButton(c *ui.Context, label string) ui.Element {
-	e := ui.ButtonBase(c).Label(label).Tooltip(label).Radius(4)
+	e := ui.ButtonBase(c).Label(label).Tooltip(label).Size(20, 20).Radius(4).Justify(ui.Center).AlignItems(ui.Center)
 
 	op := float32(.7)
 	if e.Hovered() {

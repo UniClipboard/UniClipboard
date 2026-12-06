@@ -120,11 +120,11 @@ func TestBuiltinSecuritySettingsListDetailAndGuardStage(t *testing.T) {
 	}}
 	desk.d.live.config.Config.Plugins.Order = []string{"thirdparty.sync"}
 	desk.d.pluginSettings.id = ""
-	desk.d.pluginSettings.view = "advanced"
+	desk.d.pluginSettings.view = "order"
 	ttAdv := ui.NewTesterWith(desk.View, 1100, 960, ui.TesterOptions{})
-	for _, want := range []string{"前置拦截顺序（Guard）", "1. 敏感内容拦截", "builtin.security", "内容处理顺序（Annotate）", "同步后端（本地保存后执行）", "第三方同步插件"} {
+	for _, want := range []string{"前置拦截顺序（Guard）", "敏感内容拦截", "builtin.security", "内容处理顺序（Annotate）", "同步后端（本地保存后并发派发）", "第三方同步插件"} {
 		if !ttAdv.HasText(want) {
-			t.Fatalf("expected %q in advanced view with builtin.security; texts=%v", want, ttAdv.Texts())
+			t.Fatalf("expected %q in order view with builtin.security; texts=%v", want, ttAdv.Texts())
 		}
 	}
 }

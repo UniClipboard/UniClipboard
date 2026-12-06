@@ -200,10 +200,7 @@ func TestPluginMarketplaceFlowAndZeroConfigStatus(t *testing.T) {
 		return d.live.loaded && d.live.marketplaceLoaded && tt.HasText("插件市场") && tt.HasText("文叔叔临时分享")
 	})
 
-	// Open the Obsidian-style online marketplace view.
-	if err := tt.Click("浏览插件市场"); err != nil {
-		t.Fatalf("click 浏览插件市场: %v", err)
-	}
+	// Marketplace is now the first sidebar item and default view on entering Plugins.
 	wait("marketplace view", func() bool {
 		return d.pluginSettings.view == "marketplace" && tt.HasText("如何使用") && tt.HasText("隐私与安全")
 	})
@@ -503,9 +500,9 @@ func TestPluginMirrorSettingsUI(t *testing.T) {
 	tt.Advance(250 * time.Millisecond)
 	saveShot("01-plugins-more-menu.png")
 
-	// Step 2: Enter "执行顺序与高级设置" and open the mirror source selector.
-	if err := tt.Click("执行顺序与高级设置"); err != nil {
-		t.Fatalf("click 执行顺序与高级设置: %v", err)
+	// Step 2: Enter "高级设置" and open the mirror source selector.
+	if err := tt.Click("高级设置"); err != nil {
+		t.Fatalf("click 高级设置: %v", err)
 	}
 	tt.Advance(250 * time.Millisecond)
 	if !tt.HasText("插件市场镜像") || !tt.HasText("下载源") {
@@ -712,15 +709,15 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 
 			saveShot(tt, "marketplace-"+theme+".png")
 
-			// Verify Area 1 (back button) and Area 2 (refresh button) match history toolbar's 28px quiet neutral style.
-			back, ok := tt.AccessByRole(ui.RoleButton, "返回插件列表")
+			// Verify toolbar buttons ("检查更新" and "更多") match history toolbar's 28px quiet neutral style.
+			more, ok := tt.Access("更多")
 			if !ok {
-				t.Fatal("back button missing")
+				t.Fatal("more button missing")
 			}
-			if back.Bounds.W != 28 || back.Bounds.H != 28 {
-				t.Fatalf("back button bounds=%+v, want 28x28", back.Bounds)
+			if more.Bounds.W != 28 || more.Bounds.H != 28 {
+				t.Fatalf("more button bounds=%+v, want 28x28", more.Bounds)
 			}
-			refresh, ok := tt.AccessByRole(ui.RoleButton, "刷新目录")
+			refresh, ok := tt.AccessByRole(ui.RoleButton, "检查更新")
 			if !ok {
 				t.Fatal("refresh button missing")
 			}
@@ -731,14 +728,14 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 			if !ok {
 				t.Fatal("marketplace toolbar missing")
 			}
-			// Sample background corner of back & refresh buttons at rest: must match toolbar background (no blue ghost fill).
+			// Sample background corner of more & refresh buttons at rest: must match toolbar background (no blue ghost fill).
 			im := tt.Image()
 			tbBg := im.RGBAAt(int(bar.Bounds.X+bar.Bounds.W/2), int(bar.Bounds.Y+4))
 			for _, tc := range []struct {
 				name string
 				r    ui.Rect
 			}{
-				{"back", back.Bounds},
+				{"more", more.Bounds},
 				{"refresh", refresh.Bounds},
 			} {
 				px := im.RGBAAt(int(tc.r.X+2), int(tc.r.Y+2))
@@ -770,9 +767,9 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				}
 			}
 
-			// Click refresh in dark run and verify it triggers refresh=1.
+			// Click refresh ("检查更新") in dark run and verify it triggers refresh=1.
 			if dark {
-				if err := tt.Click("刷新目录"); err != nil {
+				if err := tt.Click("检查更新"); err != nil {
 					t.Fatalf("click refresh: %v", err)
 				}
 				deadline := time.Now().Add(3 * time.Second)
@@ -791,70 +788,69 @@ func TestPluginMarketplaceToolbarAndCardListLayout(t *testing.T) {
 				n := refreshCount
 				mu.Unlock()
 				if n == 0 {
-					t.Fatal("clicking 刷新目录 did not issue refresh=1 request")
+					t.Fatal("clicking 检查更新 did not issue refresh=1 request")
 				}
 			}
 
-			// Navigate back to the Plugins list page via the real back button and verify
-			// titlebar + installed/builtin row subtle icon buttons are 28px quiet neutral controls.
-			if err := tt.Click("返回插件列表"); err != nil {
-				t.Fatalf("click back to plugins: %v", err)
+			// Verify redesigned sidebar lists Marketplace first, then Built-in plugins,
+			// Third-party plugins, and split Execution Order / Advanced Settings.
+			for _, label := range []string{
+				"插件市场, 3",
+				"Tailcat 同步",
+				"敏感内容拦截",
+				"智能预览",
+				"内容分类",
+				"导出",
+				"文叔叔临时分享",
+				"SyncClipboard 同步",
+				"微信输入法剪贴板",
+				"执行顺序",
+				"高级设置",
+			} {
+				if _, ok := tt.AccessByRole(ui.RoleListItem, label); !ok {
+					t.Fatalf("sidebar item %q missing", label)
+				}
+			}
+
+			// Verify sidebar ordering: 插件市场 is above 内置插件, which is above 第三方插件, which is above 执行顺序 / 高级设置.
+			marketItem, _ := tt.AccessByRole(ui.RoleListItem, "插件市场, 3")
+			tailcatItem, _ := tt.AccessByRole(ui.RoleListItem, "Tailcat 同步")
+			wenshuItem, _ := tt.AccessByRole(ui.RoleListItem, "文叔叔临时分享")
+			orderItem, _ := tt.AccessByRole(ui.RoleListItem, "执行顺序")
+			advItem, _ := tt.AccessByRole(ui.RoleListItem, "高级设置")
+			if !(marketItem.Bounds.Y < tailcatItem.Bounds.Y &&
+				tailcatItem.Bounds.Y < wenshuItem.Bounds.Y &&
+				wenshuItem.Bounds.Y < orderItem.Bounds.Y &&
+				orderItem.Bounds.Y < advItem.Bounds.Y) {
+				t.Fatalf("sidebar vertical order unexpected: market=%v tailcat=%v wenshu=%v order=%v adv=%v",
+					marketItem.Bounds.Y, tailcatItem.Bounds.Y, wenshuItem.Bounds.Y, orderItem.Bounds.Y, advItem.Bounds.Y)
+			}
+
+			// Clicking a built-in plugin opens its unified detail header card directly.
+			if err := tt.Click("Tailcat 同步"); err != nil {
+				t.Fatalf("click Tailcat 同步: %v", err)
 			}
 			tt.Advance(20 * time.Millisecond)
-			saveShot(tt, "plugins-list-"+theme+".png")
-
-			listIm := tt.Image()
-			pluginsBar, ok := tt.AccessByRole(ui.RoleToolbar, "插件")
-			if !ok {
-				t.Fatal("plugins toolbar missing")
-			}
-			pluginsBarBg := listIm.RGBAAt(int(pluginsBar.Bounds.X+pluginsBar.Bounds.W/2), int(pluginsBar.Bounds.Y+4))
-			for _, tc := range []struct {
-				name   string
-				square bool
-			}{
-				{"检查更新", false},
-				{"更多", true},
-			} {
-				info, ok := tt.Access(tc.name)
-				if !ok {
-					t.Fatalf("plugins toolbar button %q missing", tc.name)
-				}
-				if info.Bounds.H != 28 || (tc.square && info.Bounds.W != 28) {
-					t.Fatalf("plugins toolbar button %q bounds=%+v, want h=28 square=%v", tc.name, info.Bounds, tc.square)
-				}
-				px := listIm.RGBAAt(int(info.Bounds.X+2), int(info.Bounds.Y+2))
-				diff := absBoardUIChannel(int(px.R)-int(pluginsBarBg.R)) + absBoardUIChannel(int(px.G)-int(pluginsBarBg.G)) + absBoardUIChannel(int(px.B)-int(pluginsBarBg.B))
-				if diff > 12 {
-					t.Fatalf("plugins toolbar button %q corner pixel=%v differs from toolbar bg=%v (diff=%d)", tc.name, px, pluginsBarBg, diff)
-				}
+			if d.pluginSettings.id != "builtin.tailcat" || !tt.HasText("同步策略") || !tt.HasText("流水线阶段") {
+				t.Fatalf("expected Tailcat detail after sidebar click; id=%q texts=%v", d.pluginSettings.id, tt.Texts())
 			}
 
-			rowButtons := []string{
-				"unic.wenshushu",
-				"卸载文叔叔临时分享",
-				"unic.syncclipboard",
-				"卸载SyncClipboard 同步",
-				"mkdir700.wxime",
-				"卸载微信输入法剪贴板",
-				"Tailcat 同步",
-				"内容分类",
+			// Clicking 执行顺序 opens the split execution order view with pipeline stepper.
+			if err := tt.Click("执行顺序"); err != nil {
+				t.Fatalf("click 执行顺序: %v", err)
 			}
-			for _, name := range rowButtons {
-				info, ok := tt.AccessByRole(ui.RoleButton, name)
-				if !ok {
-					t.Fatalf("plugins row button %q missing", name)
-				}
-				if info.Bounds.W != 28 || info.Bounds.H != 28 {
-					t.Fatalf("plugins row button %q bounds=%+v, want 28x28", name, info.Bounds)
-				}
-				// Sample 4 DIP above/left of the button inside the same settings card row.
-				cardBg := listIm.RGBAAt(int(info.Bounds.X-4), int(info.Bounds.Y+info.Bounds.H/2))
-				px := listIm.RGBAAt(int(info.Bounds.X+2), int(info.Bounds.Y+2))
-				diff := absBoardUIChannel(int(px.R)-int(cardBg.R)) + absBoardUIChannel(int(px.G)-int(cardBg.G)) + absBoardUIChannel(int(px.B)-int(cardBg.B))
-				if diff > 12 {
-					t.Fatalf("plugins row button %q corner pixel=%v differs from row card bg=%v (diff=%d); expected transparent rest surface", name, px, cardBg, diff)
-				}
+			tt.Advance(20 * time.Millisecond)
+			if d.pluginSettings.view != "order" || !tt.HasText("前置拦截 (Guard)") {
+				t.Fatalf("expected order view after sidebar click; view=%q", d.pluginSettings.view)
+			}
+
+			// Clicking 高级设置 opens the split advanced settings view.
+			if err := tt.Click("高级设置"); err != nil {
+				t.Fatalf("click 高级设置: %v", err)
+			}
+			tt.Advance(20 * time.Millisecond)
+			if d.pluginSettings.view != "advanced" || !tt.HasText("插件市场镜像") || !tt.HasText("手动安装与开发调试") {
+				t.Fatalf("expected advanced view after sidebar click; view=%q", d.pluginSettings.view)
 			}
 		})
 	}
@@ -1527,10 +1523,7 @@ func TestCaptureAsyncPluginInstallRecording(t *testing.T) {
 	hold(28)
 
 	// Scene 5: Contrast with zero-config plugin (Wenshushu) -> completion toast has no "前往配置"
-	moveAndClick("返回插件列表")
-	wait("plugins list", func() bool { return d.pluginSettings.id == "" && tt.HasText("浏览插件市场") })
-	hold(6)
-	moveAndClick("浏览插件市场")
+	moveAndClick("插件市场")
 	wait("marketplace for wenshushu", func() bool { return d.pluginSettings.view == "marketplace" && tt.HasText("文叔叔临时分享") })
 	moveAndClick("文叔叔临时分享")
 	wait("wenshushu detail selected", func() bool { return d.pluginSettings.marketSelected == "unic.wenshushu" && tt.HasText("安装") })

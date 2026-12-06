@@ -45,22 +45,6 @@ func (d *viewState) smartPreviewSettings(c *ui.Context, k desktopkit.Kit, cfg co
 		d.saveLiveConfig(cfg)
 	}
 
-	k.SettingsGroup(c.Key("plugin-detail-builtin.preview"), desktopkit.SettingsGroupProps{
-		Title: d.tr("智能预览"),
-	}, func() {
-		k.SettingsRow(c.Key("enabled"), desktopkit.SettingsRowProps{
-			Label:       d.tr("启用智能预览"),
-			Description: d.tr("退出并重新启动桌面端后生效。"),
-		}, nil, func() {
-			if k.Switch(c, &enabled, desktopkit.SwitchProps{
-				Label:    d.tr("启用智能预览"),
-				Disabled: busy,
-			}).Changed() {
-				save(enabled, s)
-			}
-		})
-	})
-
 	k.SettingsGroup(c.Key("smart-preview-link"), desktopkit.SettingsGroupProps{
 		Title:  d.tr("网页链接预览"),
 		Footer: d.tr("仅处理整段为单个 HTTP/HTTPS 链接的条目，自动拦截本机与内网地址。重启桌面端后生效。"),

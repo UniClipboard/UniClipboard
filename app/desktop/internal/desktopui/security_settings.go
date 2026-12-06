@@ -71,23 +71,11 @@ func (d *viewState) securityGuardSettings(c *ui.Context, k desktopkit.Kit, cfg c
 		d.saveLiveConfig(cfg)
 	}
 
-	// 1. Enablement & error policy card.
+	// 1. Error policy card (enablement switch lives in the unified Entity Header Card).
 	k.SettingsGroup(c.Key("plugin-detail-builtin.security"), desktopkit.SettingsGroupProps{
-		Title:  d.tr("敏感内容拦截"),
+		Title:  d.tr("策略设置"),
 		Footer: d.tr("此插件运行在前置拦截阶段，始终先于常规处理器与所有同步后端执行。"),
 	}, func() {
-		k.SettingsRow(c.Key("enabled"), desktopkit.SettingsRowProps{
-			Label:       d.tr("启用敏感内容拦截"),
-			Description: d.tr("退出并重新启动桌面端后生效。"),
-		}, nil, func() {
-			if k.Switch(c, &enabled, desktopkit.SwitchProps{
-				Label:    d.tr("启用敏感内容拦截"),
-				Disabled: busy,
-			}).Changed() && !logicBusy {
-				save(enabled, instance.OnError, s)
-			}
-		})
-
 		global := d.tr("继续处理")
 		if cfg.Plugins.OnError == "block_sync" {
 			global = d.tr("禁止同步此条目")

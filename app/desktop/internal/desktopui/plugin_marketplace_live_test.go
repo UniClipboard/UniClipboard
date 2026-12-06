@@ -164,9 +164,6 @@ func TestLiveMarketplacePrebuiltInstallAndDesktopViews(t *testing.T) {
 	})
 	saveShot(tt, "01-plugins-main-fresh.png")
 
-	if err := tt.Click("浏览插件市场"); err != nil {
-		t.Fatalf("click 浏览插件市场: %v", err)
-	}
 	wait("live marketplace view", func() bool {
 		return d.pluginSettings.view == "marketplace" && tt.HasText("如何使用") && tt.HasText("隐私与安全")
 	})

@@ -119,7 +119,11 @@ func (d *viewState) openPluginSettings(instanceID string) {
 	d.page = "plugins"
 	d.renaming = false
 	d.deviceDetailOpen = false
-	d.pluginSettings = builtinPluginSettings{id: instanceID}
+	if instanceID == "" {
+		d.pluginSettings = builtinPluginSettings{view: "marketplace"}
+	} else {
+		d.pluginSettings = builtinPluginSettings{id: instanceID}
+	}
 }
 
 func (d *viewState) settingsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceView {

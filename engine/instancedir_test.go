@@ -18,11 +18,13 @@ func TestInstanceDirPrivateAndLocked(t *testing.T) {
 	if _, _, err := openInstanceDir(dir, "x"); err == nil {
 		t.Fatal("second lock must fail")
 	}
-	l.release()
+	if err := l.release(); err != nil {
+		t.Fatal(err)
+	}
 	if _, l2, err := openInstanceDir(dir, "x"); err != nil {
 		t.Fatal(err)
-	} else {
-		l2.release()
+	} else if err := l2.release(); err != nil {
+		t.Fatal(err)
 	}
 }
 

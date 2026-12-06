@@ -157,7 +157,7 @@ struct SyncContentToUnicIntent: AppIntent {
       case .targetUnavailable: return "目标设备不可用。"
       case .busy: return "Unic 正忙，请稍后重试。"
       case .tooLarge: return "内容过大，超出快捷指令同步限制。"
-      case .savedLocally: return "已保存到 Unic，目标设备当前离线。"
+      case .savedLocally: return "已保存到 Unic，尚未确认送达。"
       case .failed: return "同步失败，请打开 Unic 检查连接状态。"
       }
     }
@@ -168,7 +168,7 @@ struct SyncContentToUnicIntent: AppIntent {
     case .targetUnavailable: return "Target device is unavailable."
     case .busy: return "Unic is busy. Please try again."
     case .tooLarge: return "Content is too large to sync via Shortcuts."
-    case .savedLocally: return "Saved to Unic. Target device is currently offline."
+    case .savedLocally: return "Saved to Unic. Delivery is unconfirmed."
     case .failed: return "Sync failed. Open Unic to check connection status."
     }
   }

@@ -187,14 +187,16 @@ declare class NativeUnicEngineModule extends NativeModule<NativeEvents> {
   listHistoryTags(): Promise<string>;
   searchHistory(reqJSON: string): Promise<string>;
   countHistorySearches(reqJSON: string): Promise<string>;
-  commitText(text: string, deviceIdsJson: string | null): Promise<string>;
-  pickAndCommitFile(deviceIdsJson: string | null): Promise<string>;
-  resendHistoryItem(reqJSON: string): Promise<string>;
+  beginSendSession(): Promise<string>;
+  cancelSendSession(sessionID: string): Promise<void>;
+  commitText(text: string, deviceIdsJson: string | null, sessionID?: string): Promise<string>;
+  pickAndCommitFile(deviceIdsJson: string | null, sessionID?: string): Promise<string>;
+  resendHistoryItem(reqJSON: string, sessionID?: string): Promise<string>;
   listReceived(): Promise<string>;
   dismissReceived(receiptID: string): Promise<void>;
   applyReceivedToClipboard(receiptID: string, automatic?: boolean): Promise<string>;
   applyHistoryToClipboard(historyID: string): Promise<string>;
-  readSystemClipboardAndCommit(explicit?: boolean, expectedChangeCount?: number): Promise<string>;
+  readSystemClipboardAndCommit(explicit?: boolean, expectedChangeCount?: number | null, sessionID?: string): Promise<string>;
   requestClipboardPastePermission(): Promise<void>;
   probeSystemClipboard?(): Promise<void>;
 
@@ -663,14 +665,19 @@ export const unicEngineNative = {
       evaluated_at_ms: raw.evaluated_at_ms,
     };
   },
-  commitText: (text: string, deviceIds?: string[]) =>
+  beginSendSession: () => callString(() => requireMod().beginSendSession()),
+  cancelSendSession: (sessionID: string) => callVoid(() => requireMod().cancelSendSession(sessionID)),
+  commitText: (text: string, deviceIds?: string[], sessionID?: string) =>
     callJSON<SubmissionResult>(() =>
-      requireMod().commitText(text, deviceIds && deviceIds.length > 0 ? JSON.stringify(deviceIds) : null),
+      requireMod().commitText(
+        text, deviceIds && deviceIds.length > 0 ? JSON.stringify(deviceIds) : null, sessionID,
+      ),
     ),
-  pickAndCommitFile: (deviceIds?: string[]) =>
+  pickAndCommitFile: (deviceIds?: string[], sessionID?: string) =>
     callJSON<PickAndCommitFileResult>(() =>
       requireMod().pickAndCommitFile(
         deviceIds && deviceIds.length > 0 ? JSON.stringify(deviceIds) : null,
+        sessionID,
       ),
     ),
   resendHistoryItem: (req: {
@@ -678,7 +685,8 @@ export const unicEngineNative = {
     history_id: string;
     device_ids?: string[];
     backend_ids?: string[];
-  }) => callJSON<SubmissionResult>(() => requireMod().resendHistoryItem(JSON.stringify(req))),
+  }, sessionID?: string) =>
+    callJSON<SubmissionResult>(() => requireMod().resendHistoryItem(JSON.stringify(req), sessionID)),
   listReceived: () => callJSON<ReceivedContent[]>(() => requireMod().listReceived()),
   dismissReceived: (receiptID: string) =>
     callVoid(() => requireMod().dismissReceived(receiptID)),
@@ -686,11 +694,9 @@ export const unicEngineNative = {
     callJSON<{ applied: boolean }>(() => requireMod().applyReceivedToClipboard(receiptID, automatic)),
   applyHistoryToClipboard: (historyID: string) =>
     callJSON<{ applied: boolean }>(() => requireMod().applyHistoryToClipboard(historyID)),
-  readSystemClipboardAndCommit: (explicit = true, expectedChangeCount?: number) =>
+  readSystemClipboardAndCommit: (explicit = true, expectedChangeCount?: number, sessionID?: string) =>
     callJSON<{ skipped?: boolean; reason?: string; disposition?: string; operation_id?: string }>(() =>
-      expectedChangeCount === undefined
-        ? requireMod().readSystemClipboardAndCommit(explicit)
-        : requireMod().readSystemClipboardAndCommit(explicit, expectedChangeCount),
+      requireMod().readSystemClipboardAndCommit(explicit, expectedChangeCount ?? null, sessionID),
     ),
   requestClipboardPastePermission: () =>
     callVoid(() => requireMod().requestClipboardPastePermission()),

@@ -14,6 +14,7 @@ import mobile.Mobile
 import mobile.SecretProvider
 import org.json.JSONArray
 import org.json.JSONObject
+import java.util.UUID
 
 /** Binds the visible UI to the Engine owner without changing the foreground service lifetime. */
 class EngineBridgeService : Service() {
@@ -21,6 +22,7 @@ class EngineBridgeService : Service() {
   @Volatile private var migrationCancel: CancelToken? = null
   private var clientDeath: IBinder.DeathRecipient? = null
   private var migration: MigrationSession? = null
+  private val sendSessions = mutableMapOf<String, CancelToken>()
 
   private val listener = object : UnicEngineUiListener {
     override fun onEngineEvent(eventJSON: String) {
@@ -69,6 +71,8 @@ class EngineBridgeService : Service() {
     clientDeath = null
     client = null
     migrationCancel?.cancel()
+    sendSessions.values.forEach { it.cancel() }
+    sendSessions.clear()
     UnicEngineHost.detachUi(listener)
   }
 
@@ -88,6 +92,9 @@ class EngineBridgeService : Service() {
       checkClient(ui)
       val args = JSONArray(input.text())
       val result = when (method) {
+        // A submission may still occupy the engine dispatcher when the sheet closes.
+        "beginSendSession" -> beginSendSession(ui)
+        "cancelSendSession" -> effect { cancelSendSession(ui, args.getString(0)) }
         "cancelSetupMigration" -> {
           migrationCancel?.cancel()
           ""
@@ -96,7 +103,7 @@ class EngineBridgeService : Service() {
         "getCloudStatus", "getCloudRelayUsage" -> invokeEngine(method, args)
         else -> runBlocking(UnicEngineHost.engineDispatcher) {
           checkClient(ui)
-          dispatch(method, args)
+          dispatch(method, args, sendToken(ui, method, args))
         }
       }
       EngineBridgePayload.create(applicationContext, result)
@@ -125,9 +132,40 @@ class EngineBridgeService : Service() {
   private fun invalidState(message: String): IllegalStateException =
     IllegalStateException(JSONObject().put("code", "invalid_state").put("message", message).toString())
 
-  private fun invokeEngine(method: String, args: JSONArray): String {
+  @Synchronized
+  private fun beginSendSession(ui: IEngineUi): String {
+    checkClient(ui)
+    val id = UUID.randomUUID().toString()
+    sendSessions[id] = Mobile.newCancelToken()
+    return id
+  }
+
+  private fun cancelSendSession(ui: IEngineUi, id: String) {
+    val token = synchronized(this) {
+      checkClient(ui)
+      sendSessions.remove(id)
+    }
+    token?.cancel()
+  }
+
+  private fun sendToken(ui: IEngineUi, method: String, args: JSONArray): CancelToken? {
+    val id = when (method) {
+      "commitContent", "resendHistoryItem", "observeCurrentForegroundClipboard" -> args.nullableString(1)
+      "importText" -> args.nullableString(3)
+      "importFileSource" -> args.nullableString(5)
+      else -> null
+    } ?: return null
+    return synchronized(this) {
+      checkClient(ui)
+      sendSessions[id] ?: throw IllegalStateException(
+        JSONObject().put("code", "cancelled").put("message", "send session is closed").toString(),
+      )
+    }
+  }
+
+  private fun invokeEngine(method: String, args: JSONArray, sendToken: CancelToken? = null): String {
     val engine = UnicEngineHost.engine ?: throw invalidState("engine is not initialized")
-    return AndroidEngineRpc.invoke(applicationContext, engine, method, args)
+    return AndroidEngineRpc.invoke(applicationContext, engine, method, args, sendToken)
   }
 
   private fun setup(args: JSONArray): MigrationSession = migration ?: Mobile.openSetupFlow(
@@ -138,7 +176,7 @@ class EngineBridgeService : Service() {
     migration = it
   }
 
-  private fun dispatch(method: String, args: JSONArray): String {
+  private fun dispatch(method: String, args: JSONArray, sendToken: CancelToken?): String {
     val app = applicationContext
     return when (method) {
       "foreground" -> effect {
@@ -170,7 +208,8 @@ class EngineBridgeService : Service() {
       "beginIncomingShare" -> effect { UnicEngineHost.beginIncomingShare() }
       "finishIncomingShare" -> effect { UnicEngineHost.finishIncomingShare() }
       "setShareSessionActive" -> effect { UnicEngineHost.setShareSessionActive(args.getBoolean(0)) }
-      "observeCurrentForegroundClipboard" -> UnicEngineHost.observeCurrentForegroundClipboard(app, args.getBoolean(0))
+      "observeCurrentForegroundClipboard" ->
+        UnicEngineHost.observeCurrentForegroundClipboard(app, args.getBoolean(0), sendToken)
       "setupState" -> setup(args).state
       "detectSetupSource" -> setup(args).detectSource(args.getString(3))
       "selectSetupSource" -> setup(args).selectSource(args.getString(3))
@@ -187,7 +226,7 @@ class EngineBridgeService : Service() {
       "startupPhase" -> effect { UnicStartup.phase(args.getString(0)) }
       "startupFinish" -> effect { UnicStartup.finish(args.getString(0)) }
       "startupBackground" -> effect { UnicStartup.cancelOnBackground() }
-      else -> invokeEngine(method, args)
+      else -> invokeEngine(method, args, sendToken)
     }
   }
 

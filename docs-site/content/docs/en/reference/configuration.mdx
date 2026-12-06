@@ -47,6 +47,7 @@ Desktop settings; the CLI service only persists them.
 | `update_channel` | `"stable"` | `stable`, `alpha`; takes effect on the next update check |
 | `quick_panel_shortcut` | macOS `"Cmd+Ctrl+V"`, others `"Ctrl+Alt+V"` | Also supports ``"Ctrl+`"``, `"CmdOrCtrl+Shift+Space"`, or an empty string |
 | `quick_panel_double_tap` | `""` (disabled) | `alt`, `control`, `meta`: double-tap this modifier key to open the Quick Panel |
+| `quick_panel_position` | `"center"` | `center`, `cursor`, `caret`: open the Quick Panel at the screen center, mouse pointer, or text cursor on macOS and Windows |
 | `[desktop.shortcuts]` | Built-in shortcuts | Map of action names to key lists, e.g. `"clipboard.search" = ["mod+f"]`; use `[]` to disable |
 | `cue.enabled` | `true` | Enable the desktop [Action Cue](../core-features/action-cue) floating pill |
 | `cue.duration_ms` | `5000` | Auto-dismiss duration in milliseconds when not hovered (`2000`–`15000`) |

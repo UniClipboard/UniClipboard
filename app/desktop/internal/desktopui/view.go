@@ -322,10 +322,16 @@ func (d *viewState) view(c *ui.Context) {
 					if c.ShortcutRepeated() {
 						return
 					}
-					if d.pluginSettings.id != "" {
-						d.pluginSettings.id = ""
-						d.pluginSettings.form = nil
-						d.pluginSettings.channelPair = weTypePairing{}
+					p := &d.pluginSettings
+					if p.id != "" {
+						p.id = ""
+						p.form = nil
+						p.channelPair = weTypePairing{}
+						p.marketDetailOpen = false
+						return
+					}
+					if p.showingMarketplace() && p.marketDetailOpen && w/scale < desktopkit.SinglePaneWidth {
+						p.marketDetailOpen = false
 						return
 					}
 					d.returnToHistory()

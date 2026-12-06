@@ -144,10 +144,10 @@ final class KeyboardViewController: UIInputViewController {
 
   override func viewWillDisappear(_ animated: Bool) {
     super.viewWillDisappear(animated)
+    engineSession.stop()
     stopPasteboardWatch()
     previewOverlay.dismiss()
     sendStatusPill.dismiss(animated: false)
-    engineSession.stop()
   }
 
   override func didReceiveMemoryWarning() {

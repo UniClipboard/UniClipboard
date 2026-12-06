@@ -17,26 +17,19 @@ Go plugins run as standalone processes on your computer. Process isolation is **
 
 ## Desktop Plugin Marketplace
 
-Open the **Plugins** workspace from the left activity rail in the desktop app:
+Open **Plugins** from the left activity rail. The workspace opens in **Plugin Marketplace**.
 
-- The sidebar provides **Installed**, **Plugin Marketplace**, and **Execution order & advanced** views; in **Plugin Marketplace**, you can search by name or browse by category (All, Official Picks, Share & Export, Text Productivity, Smart Organization, Sync Extensions).
-- **Installed** shows two lists: **Installed Plugins** and **Built-in Features**.
-- Click a plugin to view its summary, usage steps, and privacy notes, and to install, enable, configure, update, or uninstall it.
-- Plugins that require no configuration (such as Wenshushu temporary share) do not show an empty settings form.
-- Open **Execution order & advanced** to configure execution order, error handling, and the marketplace download source. Open an installed plugin's details for its source information and rollback options.
-- To install from a link, use **Developer: install manually from URL** at the bottom of the **Plugin Marketplace** list.
+- Search the marketplace or browse by category. Select a card to see its summary, usage steps, privacy notes, and install action. In a narrow window, select **Back to list** to return from the detail.
+- Select a plugin directly under **Built-in plugins** or **Third-Party Plugins** in the sidebar to manage it. Installed plugin details show its settings and available lifecycle actions. Plugins such as Wenshushu temporary share omit the settings form when they need no configuration.
+- Select **Check for updates** in the toolbar to refresh the catalog. Use **Update All** when the marketplace shows available updates, or update one plugin in its details.
+- Use **Execution Order** to arrange plugins within a stage. Use **Advanced Settings** for the global error policy and marketplace download source.
+- To install from a public GitHub repository, choose **Developer: install manually from URL** at the bottom of the marketplace list.
 
 Plugin names and summaries are displayed in your UI language when translations are provided; otherwise they fall back to the marketplace entry name and then the plugin ID.
 
 <Callout type="info">
 The Plugin Marketplace is currently available only on desktop; mobile is not supported yet.
 </Callout>
-
-The following screenshots show an earlier Desktop layout.
-
-![Plugin Marketplace and built-in features in the earlier Desktop Settings layout](/images/docs/plugins/marketplace-overview.png)
-
-![Plugin Marketplace catalog and plugin detail view](/images/docs/plugins/plugin-detail-and-settings.png)
 
 ### Where the Marketplace Registry Comes From
 
@@ -46,9 +39,9 @@ The marketplace reads the static registry from the official mirror by default.
 https://plugins.uniclipboard.app/registry.json
 ```
 
-- The marketplace falls back to GitHub if the mirror request fails. In **Plugins**, open **Execution order & advanced** and use **Download source** to select direct GitHub or a custom mirror.
+- The marketplace falls back to GitHub if the mirror request fails. In **Plugins**, open **Advanced Settings** and use **Download source** to select direct GitHub or a custom mirror.
 - Once fetched and validated, it is cached at `$UNIC_HOME/plugins/marketplace-cache.json` for 15 minutes; manual refresh bypasses the cache TTL.
-- When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. The UI indicates the current source (Remote, Cached, or Built-in).
+- When the network is unavailable or the registry is invalid, unic uses the local cache first (even if expired), then falls back to the built-in official registry. Desktop shows a notice when it falls back.
 - The `UNIC_PLUGIN_REGISTRY_URL` environment variable overrides the registry URL; setting it to empty, `off`, or `none` disables network requests and uses only the built-in registry. Remote URLs must use HTTPS (HTTP is allowed only for local loopback test servers).
 
 Marketplace entries are recommendations only and **never** bypass any installer verification.

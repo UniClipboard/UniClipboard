@@ -288,6 +288,8 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 	p.manualOpen = false
 
 	client := l.client
+	configRevision := l.config.Revision
+	settingsID := p.id
 	go func() {
 		defer installCancel()
 		info, err := client.InstallPlugin(installCtx, req)
@@ -296,7 +298,9 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 		if err == nil {
 			refreshCtx, refreshCancel := context.WithTimeout(l.ctx, 5*time.Second)
 			plugins, _ = client.Plugins(refreshCtx)
-			saved, _ = client.Config(refreshCtx)
+			if req.Enable {
+				saved, _ = client.Config(refreshCtx)
+			}
 			refreshCancel()
 		}
 		apply := func() {
@@ -331,16 +335,15 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 				})
 				return
 			}
-			if plugins != nil {
-				l.externalPlugins = plugins
-			} else if info.ID != "" {
-				if idx := slices.IndexFunc(l.externalPlugins, func(item api.PluginInfo) bool { return item.ID == info.ID }); idx >= 0 {
-					l.externalPlugins[idx] = info
-				} else {
-					l.externalPlugins = append(l.externalPlugins, info)
+			if req.Replace && p.form != nil {
+				selected, ok := d.installedExternalPlugin(p.id)
+				if ok && pluginImplementationID(selected) == pluginImplementationID(info) {
+					// Reload the current instance even if refreshing the plugin list failed.
+					p.form = nil
 				}
 			}
-			if saved.Revision != "" {
+			l.applyPluginInstall(info, plugins)
+			if saved.Revision != "" && !l.busy && l.config.Revision == configRevision {
 				l.config = saved
 			}
 			l.nextRefresh = time.Time{}
@@ -383,6 +386,9 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 			}
 			if pluginConfigurable(info) && info.ID != "" {
 				pluginID := info.ID
+				if instance, ok := d.installedExternalPlugin(settingsID); ok && pluginImplementationID(instance) == pluginImplementationID(info) {
+					pluginID = instance.ID
+				}
 				opts.Duration = pluginConfigToastDuration
 				opts.Actions = []desktopkit.ToastAction{{
 					Label:   d.tr("前往配置"),
@@ -400,6 +406,34 @@ func (d *viewState) installMarketplacePlugin(req api.PluginInstallRequest, displ
 			l.wake()
 		}
 	}()
+}
+
+// An install worker only owns the rows for its implementation. Other workers
+// can finish after this worker reads the plugin list and before it publishes.
+func (l *liveState) applyPluginInstall(info api.PluginInfo, plugins []api.PluginInfo) {
+	if info.ID == "" {
+		return
+	}
+	if plugins == nil {
+		index := slices.IndexFunc(l.externalPlugins, func(item api.PluginInfo) bool { return item.ID == info.ID })
+		if index >= 0 {
+			l.externalPlugins[index] = info
+		} else {
+			l.externalPlugins = append(l.externalPlugins, info)
+		}
+		return
+	}
+
+	implementationID := pluginImplementationID(info)
+	l.externalPlugins = slices.DeleteFunc(l.externalPlugins, func(item api.PluginInfo) bool {
+		return pluginImplementationID(item) == implementationID
+	})
+	for _, item := range plugins {
+		if pluginImplementationID(item) == implementationID {
+			l.externalPlugins = append(l.externalPlugins, item)
+		}
+	}
+	slices.SortFunc(l.externalPlugins, func(a, b api.PluginInfo) int { return strings.Compare(a.ID, b.ID) })
 }
 
 func (d *viewState) uninstallExternalPlugin(id, displayName string) {
@@ -499,8 +533,56 @@ func pluginHowToCard(c *ui.Context, k desktopkit.Kit, steps []string) {
 	})
 }
 
-// pluginsMarketplaceWorkspace renders the Obsidian-style full-bleed 2-column
-// online plugin marketplace (matching prototype/plugins.html).
+func (d *viewState) marketplaceUpdateBanner(c *ui.Context, k desktopkit.Kit) {
+	updCount := d.pluginUpdateCount()
+	if updCount == 0 {
+		return
+	}
+	l := d.live
+	accentBg, accentEdge := deviceAccentSurface(k)
+	accentFg := k.Color("accent-600")
+	if k.Dark {
+		accentFg = k.Color("accent-400")
+	}
+	ui.Row(c).Padding(10, 14).Radius(11).Background(accentBg).Border(1, accentEdge).Gap(10).AlignItems(ui.Center).Children(func() {
+		k.Text(c.Key("msg"), fmt.Sprintf(d.tr("有 %d 款已安装插件可更新"), updCount), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).TextColor(accentFg).Grow(1).MinWidth(0)
+		if k.Button(c.Key("update-all"), d.tr("全部更新"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: l.showBusy()}).Clicked() && !l.busy {
+			d.updateAllMarketplacePlugins()
+		}
+	})
+}
+
+func (d *viewState) marketplaceUpdateAvailable(installed api.PluginInfo, entry api.MarketplaceEntry) bool {
+	if entry.ID == "" || entry.Version == "" {
+		return false
+	}
+	if installed.ID != entry.ID {
+		if implementation, ok := d.installedExternalPlugin(entry.ID); ok {
+			installed = implementation
+		}
+	}
+	return installed.Version != "" && entry.Version != installed.Version && installed.Source != "local"
+}
+
+func (d *viewState) updateMarketplacePlugin(entry api.MarketplaceEntry, name string) {
+	d.installMarketplacePlugin(api.PluginInstallRequest{
+		Repository: entry.Repository,
+		Ref:        entry.Ref,
+		Path:       entry.Path,
+		Build:      entry.BuildFallback,
+		Replace:    true,
+	}, name, entry.ID)
+}
+
+func (d *viewState) updateAllMarketplacePlugins() {
+	for _, entry := range d.live.marketplace.Plugins {
+		if inst, ok := d.installedExternalPlugin(entry.ID); ok && d.marketplaceUpdateAvailable(inst, entry) {
+			name, _ := d.pluginDisplay(inst)
+			d.updateMarketplacePlugin(entry, name)
+		}
+	}
+}
+
 func (d *viewState) pluginsMarketplaceWorkspace(c *ui.Context, k desktopkit.Kit) {
 	l := d.live
 	d.ensureMarketplaceLoaded(false)
@@ -539,11 +621,43 @@ func (d *viewState) pluginsMarketplaceWorkspace(c *ui.Context, k desktopkit.Kit)
 			break
 		}
 	}
-	if selected == nil && len(filtered) > 0 {
-		selected = &filtered[0]
-		p.marketSelected = selected.ID
+	if selected == nil {
+		p.marketDetailOpen = false
+		if len(filtered) > 0 {
+			selected = &filtered[0]
+			p.marketSelected = selected.ID
+		}
 	}
 
+	width, _ := c.Size()
+	singlePane := width/zoomScale(d.zoomStep) < desktopkit.SinglePaneWidth
+	ui.Column(c.Key("marketplace-workspace")).Grow(1).MinHeight(0).MinWidth(0).Children(func() {
+		if singlePane && p.marketDetailOpen && selected != nil {
+			d.marketplaceDetailInspector(c.Key("detail-"+selected.ID), k, *selected, cfg)
+			return
+		}
+
+		d.marketplaceFilters(c, k)
+		ui.Row(c.Key("market-split")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
+			d.marketplaceList(c, k, filtered, p.marketSelected)
+			if !singlePane {
+				ui.Column(c.Key("market-right")).Width(380).Shrink(0).MinHeight(0).
+					Background(deviceInspectorBg(k)).InsetShadow(1, 0, 0, 0, k.Color("separator-border")).Children(func() {
+					if selected == nil {
+						ui.Column(c.Key("no-sel")).Grow(1).Center().Padding(24).Children(func() {
+							k.Text(c, d.tr("无匹配插件"), secondary)
+						})
+						return
+					}
+					d.marketplaceDetailInspector(c.Key("detail-"+selected.ID), k, *selected, cfg)
+				})
+			}
+		})
+	})
+}
+
+func (d *viewState) marketplaceFilters(c *ui.Context, k desktopkit.Kit) {
+	p := &d.pluginSettings
 	cats := []struct{ id, label string }{
 		{"all", "全部"},
 		{"official", "官方推荐"},
@@ -553,89 +667,73 @@ func (d *viewState) pluginsMarketplaceWorkspace(c *ui.Context, k desktopkit.Kit)
 		{"sync", "同步扩展"},
 	}
 
-	ui.Column(c.Key("marketplace-workspace")).Grow(1).MinHeight(0).MinWidth(0).Children(func() {
-		// Top search + category chip bar (white surface + 1px bottom border).
-		ui.Column(c.Key("market-header")).Padding(12, 18, 12, 18).Gap(10).Background(deviceToolbarBg(k)).InsetShadow(0, -1, 0, 0, k.Color("separator-border")).Shrink(0).Children(func() {
-			search := k.SearchField(c.Key("market-search"), desktopkit.SearchFieldProps{
-				Label:       d.tr("搜索插件市场"),
-				Placeholder: d.tr("搜索插件名称、功能或作者"),
-				Value:       &p.marketQuery,
-			})
-			if search.Escaped {
-				p.marketQuery = ""
+	ui.Column(c.Key("market-header")).Padding(12, 18, 12, 18).Gap(10).Background(deviceToolbarBg(k)).InsetShadow(0, -1, 0, 0, k.Color("separator-border")).Shrink(0).Children(func() {
+		search := k.SearchField(c.Key("market-search"), desktopkit.SearchFieldProps{
+			Label:       d.tr("搜索插件市场"),
+			Placeholder: d.tr("搜索插件名称、功能或作者"),
+			Value:       &p.marketQuery,
+		})
+		if search.Escaped {
+			p.marketQuery = ""
+		}
+		ui.Row(c.Key("market-cat-chips")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			accentBg, accentEdge := deviceAccentSurface(k)
+			accentFg := k.Color("accent-600")
+			if k.Dark {
+				accentFg = k.Color("accent-400")
 			}
-			ui.Row(c.Key("market-cat-chips")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
-				accentBg, accentEdge := deviceAccentSurface(k)
-				accentFg := k.Color("accent-600")
-				if k.Dark {
-					accentFg = k.Color("accent-400")
+			for _, cat := range cats {
+				active := p.marketCategory == cat.id
+				bg := deviceCardBg(k)
+				edge := deviceCardBorder(k)
+				fg := k.Color("text-secondary")
+				if active {
+					bg, edge, fg = accentBg, accentEdge, accentFg
 				}
-				for _, cat := range cats {
-					active := p.marketCategory == cat.id
-					bg := deviceCardBg(k)
-					edge := deviceCardBorder(k)
-					fg := k.Color("text-secondary")
-					if active {
-						bg, edge, fg = accentBg, accentEdge, accentFg
-					}
-					chip := ui.ButtonBase(c.Key("chip-"+cat.id)).Label(d.tr(cat.label)).Height(26).Padding(0, 11).Radius(999).Background(bg).Border(1, edge).Center().Children(func() {
-						k.Text(c.Key("l"), d.tr(cat.label), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: active}).TextColor(fg)
+				chip := ui.ButtonBase(c.Key("chip-"+cat.id)).Label(d.tr(cat.label)).Height(26).Padding(0, 11).Radius(999).Background(bg).Border(1, edge).Center().Children(func() {
+					k.Text(c.Key("l"), d.tr(cat.label), desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: active}).TextColor(fg)
+				})
+				if chip.Clicked() {
+					p.marketCategory = cat.id
+				}
+			}
+		})
+	})
+}
+
+func (d *viewState) marketplaceList(c *ui.Context, k desktopkit.Kit, entries []api.MarketplaceEntry, selected string) {
+	l := d.live
+	p := &d.pluginSettings
+	ui.Column(c.Key("market-left")).Grow(1).MinWidth(0).MinHeight(0).Background(deviceCanvasBg(k)).Children(func() {
+		k.Scroll(c.Key("market-cards-scroll")).Role(ui.RoleRegion).Label(d.tr("插件市场")).Grow(1).MinHeight(0).Children(func() {
+			ui.Column(c.Key("market-cards-pad")).Padding(16, 18, 20, 18).Gap(10).MinWidth(0).Children(func() {
+				d.marketplaceUpdateBanner(c.Key("market-update-banner"), k)
+				if len(entries) == 0 {
+					ui.Column(c.Key("market-empty")).Padding(32, 20).Radius(13).Background(deviceCardBg(k)).Border(1, deviceCardBorder(k)).AlignItems(ui.Center).Gap(6).Children(func() {
+						k.Text(c.Key("t"), d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true})
+						k.Text(c.Key("d"), d.tr("尝试更换关键词或切换分类。"), secondary)
 					})
-					if chip.Clicked() {
-						p.marketCategory = cat.id
-					}
+					return
+				}
+				for _, entry := range entries {
+					d.marketplaceCard(c.Key("card-"+entry.ID), k, entry, selected == entry.ID)
 				}
 			})
 		})
 
-		// Master-Detail 2-column body: left L1 card canvas + right 380px white inspector.
-		ui.Row(c.Key("market-split")).Grow(1).MinHeight(0).MinWidth(0).AlignItems(ui.Stretch).Children(func() {
-			// Left Column: L1 neutral canvas with plugin cards + sticky bottom developer footer.
-			ui.Column(c.Key("market-left")).Grow(1).MinWidth(0).MinHeight(0).Background(deviceCanvasBg(k)).Children(func() {
-				k.Scroll(c.Key("market-cards-scroll")).Role(ui.RoleRegion).Label(d.tr("插件市场")).Grow(1).MinHeight(0).Children(func() {
-					ui.Column(c.Key("market-cards-pad")).Padding(16, 18, 20, 18).Gap(10).MinWidth(0).Children(func() {
-						if len(filtered) == 0 {
-							ui.Column(c.Key("market-empty")).Padding(32, 20).Radius(13).Background(deviceCardBg(k)).Border(1, deviceCardBorder(k)).AlignItems(ui.Center).Gap(6).Children(func() {
-								k.Text(c.Key("t"), d.tr("无匹配插件"), desktopkit.TextProps{Emphasized: true})
-								k.Text(c.Key("d"), d.tr("尝试更换关键词或切换分类。"), secondary)
-							})
-							return
-						}
-						// Single-column rectangular card list (one plugin per row).
-						for _, entry := range filtered {
-							d.marketplaceCard(c.Key("card-"+entry.ID), k, entry, selected != nil && selected.ID == entry.ID)
-						}
-					})
-				})
-
-				// Sticky subtle footer on left pane (developer manual install tucked cleanly here).
-				ui.Row(c.Key("market-footer")).Padding(8, 16).Background(deviceToolbarBg(k)).InsetShadow(0, 1, 0, 0, k.Color("separator-border")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Shrink(0).Children(func() {
-					k.Text(c.Key("note"), d.tr("从市场安装的插件都会在本地进行完整性校验。"), footnote)
-					if k.Button(c.Key("market-manual-link"), d.tr("开发者：从链接手动安装"), desktopkit.ButtonProps{Variant: desktopkit.Link, Disabled: l.showBusy()}).Clicked() && !l.busy {
-						p.manualOpen = true
-						p.installError = ""
-					}
-				})
-			})
-
-			// Right Column: 380 DIP pure-white Detail Inspector with 1px left divider.
-			ui.Column(c.Key("market-right")).Width(380).Shrink(0).MinHeight(0).Background(deviceInspectorBg(k)).InsetShadow(1, 0, 0, 0, k.Color("separator-border")).Children(func() {
-				if selected == nil {
-					ui.Column(c.Key("no-sel")).Grow(1).Center().Padding(24).Children(func() {
-						k.Text(c, d.tr("无匹配插件"), secondary)
-					})
-					return
-				}
-				entry := *selected
-				d.marketplaceDetailInspector(c.Key("detail-"+entry.ID), k, entry, cfg)
-			})
+		ui.Row(c.Key("market-footer")).Padding(8, 16).Background(deviceToolbarBg(k)).InsetShadow(0, 1, 0, 0, k.Color("separator-border")).Justify(ui.SpaceBetween).AlignItems(ui.Center).Shrink(0).Children(func() {
+			k.Text(c.Key("note"), d.tr("从市场安装的插件都会在本地进行完整性校验。"), footnote)
+			if k.Button(c.Key("market-manual-link"), d.tr("开发者：从链接手动安装"), desktopkit.ButtonProps{Variant: desktopkit.Link, Disabled: l.showBusy()}).Clicked() && !l.busy {
+				p.manualOpen = true
+				p.installError = ""
+			}
 		})
 	})
 }
 
 func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.MarketplaceEntry, isSelected bool) {
 	inst, isInstalled := d.installedExternalPlugin(entry.ID)
-	canUpdate := isInstalled && entry.Version != "" && entry.Version != inst.Version
+	canUpdate := isInstalled && d.marketplaceUpdateAvailable(inst, entry)
 	installing := d.pluginInstallTask(entry.ID) != nil
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
 
@@ -703,6 +801,7 @@ func (d *viewState) marketplaceCard(c *ui.Context, k desktopkit.Kit, entry api.M
 	})
 	if card.Clicked() {
 		d.pluginSettings.marketSelected = entry.ID
+		d.pluginSettings.marketDetailOpen = true
 		d.pluginSettings.marketTechOpen = false
 	}
 }
@@ -711,7 +810,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 	l := d.live
 	p := &d.pluginSettings
 	inst, isInstalled := d.installedExternalPlugin(entry.ID)
-	canUpdate := isInstalled && entry.Version != "" && entry.Version != inst.Version
+	canUpdate := isInstalled && d.marketplaceUpdateAvailable(inst, entry)
 	installTask := d.pluginInstallTask(entry.ID)
 	installing := installTask != nil
 	icon, tone := pluginPresentationIcon(entry.Category, entry.Capabilities, entry.Icon)
@@ -758,7 +857,7 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 						}, entry.Name, entry.ID)
 					}
 				} else {
-					if canUpdate {
+					if canUpdate || installing {
 						if installing {
 							k.Button(c.Key("m-update"), d.tr("正在更新…"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconUpdate, Busy: true, Disabled: true})
 							cancelLabel := d.tr("取消更新")
@@ -768,14 +867,8 @@ func (d *viewState) marketplaceDetailInspector(c *ui.Context, k desktopkit.Kit, 
 							if k.Button(c.Key("m-update-cancel"), cancelLabel, desktopkit.ButtonProps{Busy: installTask.cancelling, Disabled: installTask.cancelling}).Clicked() {
 								d.cancelPluginInstall(entry.ID)
 							}
-						} else if k.Button(c.Key("m-update"), fmt.Sprintf(d.tr("更新至 v%s"), entry.Version), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconUpdate}).Clicked() {
-							d.installMarketplacePlugin(api.PluginInstallRequest{
-								Repository: entry.Repository,
-								Ref:        entry.Ref,
-								Path:       entry.Path,
-								Build:      entry.BuildFallback,
-								Replace:    true,
-							}, entry.Name, entry.ID)
+						} else if k.Button(c.Key("m-update"), fmt.Sprintf(d.tr("更新至 v%s"), entry.Version), desktopkit.ButtonProps{Variant: desktopkit.Primary, Icon: desktopkit.IconUpdate, Disabled: l.showBusy()}).Clicked() && !l.busy {
+							d.updateMarketplacePlugin(entry, entry.Name)
 						}
 					}
 					if !inst.Configured || inst.LiveStart && inst.RunningVersion == "" && !inst.NeedsSettings {
@@ -904,10 +997,35 @@ func reorderPluginStage(configuredOrder, stageOrder []string, idx, delta int) []
 	return append(next, swapped...)
 }
 
-func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg config.Config) {
-	l := d.live
-	subtleInfoCard(c.Key("order-note"), k, "", d.tr("流水线按固定阶段运行：前置拦截（Guard）→ 内容处理（Annotate）→ 本地保存 → 同步发送。调整顺序仅影响同一阶段内的插件先后。"))
+func (d *viewState) pluginOrderIconTile(c *ui.Context, k desktopkit.Kit, id string) func() {
+	if b, ok := builtinPluginByID(id); ok {
+		return func() {
+			pluginIconTile(c, k, b.icon, b.tone, 30, nil)
+		}
+	}
+	if item, ok := d.installedExternalPlugin(id); ok {
+		cat, _ := d.installedPluginCatalog(item)
+		icon, tone := pluginPresentationIcon(cat.Category, item.Capabilities, item.Icon, cat.Icon)
+		img := d.installedPluginImage(item, cat)
+		return func() {
+			pluginIconTile(c, k, icon, tone, 30, img)
+		}
+	}
+	if cat, ok := d.marketplaceEntry(id); ok {
+		icon, tone := pluginPresentationIcon(cat.Category, cat.Capabilities, cat.Icon)
+		img := d.marketplacePluginImage(cat)
+		return func() {
+			pluginIconTile(c, k, icon, tone, 30, img)
+		}
+	}
+	return nil
+}
 
+type pluginStageLists struct {
+	guard, annotate, enricher, syncBackends []string
+}
+
+func (d *viewState) collectPluginStages(cfg config.Config) pluginStageLists {
 	var guardCandidates, annotateCandidates, enricherCandidates, syncBackends []string
 	// Built-in assembly order matches app/service/internal/host/node.go.
 	if cfg.PluginEnabled(builtinsecurity.ID) {
@@ -922,7 +1040,7 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 	if cfg.PluginEnabled("builtin.tailcat") {
 		syncBackends = append(syncBackends, "builtin.tailcat")
 	}
-	for _, item := range l.externalPlugins {
+	for _, item := range d.live.externalPlugins {
 		if !item.Configured {
 			continue
 		}
@@ -940,122 +1058,155 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 			syncBackends = append(syncBackends, item.ID)
 		}
 	}
-	guardOrder := stageEffectiveOrder(cfg.Plugins.Order, guardCandidates)
-	annotateOrder := stageEffectiveOrder(cfg.Plugins.Order, annotateCandidates)
-	enricherOrder := stageEffectiveOrder(cfg.Plugins.Order, enricherCandidates)
 	slices.Sort(syncBackends)
-
-	nameOf := func(id string) string {
-		for _, b := range builtinPluginEntries {
-			if b.id == id {
-				return d.tr(b.name)
-			}
-		}
-		if item, ok := d.installedExternalPlugin(id); ok {
-			name, _ := d.pluginDisplay(item)
-			return name
-		}
-		if cat, ok := d.marketplaceEntry(id); ok {
-			return cat.Name
-		}
-		return id
+	return pluginStageLists{
+		guard:        stageEffectiveOrder(cfg.Plugins.Order, guardCandidates),
+		annotate:     stageEffectiveOrder(cfg.Plugins.Order, annotateCandidates),
+		enricher:     stageEffectiveOrder(cfg.Plugins.Order, enricherCandidates),
+		syncBackends: syncBackends,
 	}
-	iconOf := func(c *ui.Context, id string) func() {
-		image := d.syncPluginImage(id)
-		if image == nil {
-			return nil
-		}
-		return func() {
-			ui.Image(c.Key("plugin-image"), image).Size(16, 16).Fit(ui.Contain).Shrink(0).AccessHidden(true)
-		}
-	}
+}
 
-	renderStageGroup := func(key, title, footer, emptyText string, stageOrder []string) {
-		k.SettingsGroup(c.Key(key), desktopkit.SettingsGroupProps{Title: d.tr(title), Footer: d.tr(footer)}, func() {
-			if len(stageOrder) == 0 {
-				k.SettingsRow(c.Key("empty"), desktopkit.SettingsRowProps{Label: d.tr(emptyText)}, nil, nil)
-				return
-			}
-			for i, id := range stageOrder {
-				idx := i
-				k.SettingsRow(c.Key("ord-"+id), desktopkit.SettingsRowProps{
-					Label:       fmt.Sprintf("%d. %s", idx+1, nameOf(id)),
-					Description: id,
-				}, iconOf(c.Key("stage-icon-"+id), id), func() {
-					if k.Button(c.Key("up-"+id), d.tr("上移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: idx == 0 || l.showBusy()}).Clicked() && !l.busy {
-						cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, -1)
-						d.saveLiveConfig(cfg)
-					}
-					if k.Button(c.Key("down-"+id), d.tr("下移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Disabled: idx == len(stageOrder)-1 || l.showBusy()}).Clicked() && !l.busy {
-						cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, 1)
-						d.saveLiveConfig(cfg)
-					}
+func (d *viewState) pluginOrderDisplayName(id string) string {
+	if b, ok := builtinPluginByID(id); ok {
+		return d.tr(b.name)
+	}
+	if item, ok := d.installedExternalPlugin(id); ok {
+		name, _ := d.pluginDisplay(item)
+		return name
+	}
+	if cat, ok := d.marketplaceEntry(id); ok {
+		return cat.Name
+	}
+	return id
+}
+
+func (d *viewState) pipelineOverviewCard(c *ui.Context, k desktopkit.Kit) {
+	accentBg, _ := deviceAccentSurface(k)
+	accentFg := k.Color("accent-600")
+	if k.Dark {
+		accentFg = k.Color("accent-400")
+	}
+	pipeSteps := []struct {
+		num   string
+		label string
+		fixed bool
+	}{
+		{"1", d.tr("前置拦截 (Guard)"), false},
+		{"2", d.tr("内容处理 (Annotate)"), false},
+		{"3", d.tr("本地保存"), true},
+		{"4", d.tr("同步发送 & 异步富化"), true},
+	}
+	ui.Column(c).Padding(16, 18).Radius(13).Background(deviceCardBg(k)).Border(1, deviceCardBorder(k)).Gap(12).Children(func() {
+		ui.Row(c.Key("pipeline-flow")).Wrap().Gap(6).AlignItems(ui.Center).Children(func() {
+			for i, step := range pipeSteps {
+				if i > 0 {
+					k.Text(c.Key(fmt.Sprintf("arrow-%d", i)), "→", footnote)
+				}
+				numBg := accentBg
+				numFg := accentFg
+				if step.fixed {
+					numBg = deviceCardBg(k)
+					numFg = k.Color("text-tertiary")
+				}
+				ui.Row(c.Key(fmt.Sprintf("step-%d", i))).Padding(6, 10).Radius(9).Background(deviceInsetBg(k, false)).Border(1, deviceCardBorder(k)).Gap(7).AlignItems(ui.Center).Children(func() {
+					ui.Box(c.Key("n")).Size(18, 18).Radius(9).Background(numBg).Center().Shrink(0).Children(func() {
+						k.Text(c.Key("t"), step.num, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true}).TextColor(numFg)
+					})
+					k.Text(c.Key("lbl"), step.label, desktopkit.TextProps{Role: desktopkit.RoleCaption, Emphasized: true})
 				})
 			}
 		})
-	}
+		k.Text(c.Key("hint"), d.tr("流水线按固定阶段运行：前置拦截（Guard）→ 内容处理（Annotate）→ 本地保存 → 同步发送。调整顺序仅影响同一阶段内的插件先后，修改后需重启桌面端生效。"), secondary)
+	})
+}
 
-	if len(guardOrder) > 0 {
-		renderStageGroup(
+func (d *viewState) renderPluginStageGroup(c *ui.Context, k desktopkit.Kit, cfg config.Config, key, title, footer, emptyText string, stageOrder []string) {
+	l := d.live
+	k.SettingsGroup(c.Key(key), desktopkit.SettingsGroupProps{Title: d.tr(title), Footer: d.tr(footer)}, func() {
+		if len(stageOrder) == 0 {
+			k.SettingsRow(c.Key("empty"), desktopkit.SettingsRowProps{Label: d.tr(emptyText)}, nil, nil)
+			return
+		}
+		for i, id := range stageOrder {
+			idx := i
+			pluginID := id
+			leading := func() {
+				ui.Row(c.Key("rank-ico-" + pluginID)).Gap(10).AlignItems(ui.Center).Shrink(0).Children(func() {
+					ui.Box(c.Key("rank")).Size(24, 24).Radius(7).Background(deviceInsetBg(k, false)).Center().Shrink(0).Children(func() {
+						k.Text(c.Key("n"), strconv.Itoa(idx+1), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary, Emphasized: true})
+					})
+					if tile := d.pluginOrderIconTile(c.Key("tile-"+pluginID), k, pluginID); tile != nil {
+						tile()
+					}
+				})
+			}
+			k.SettingsRow(c.Key("ord-"+pluginID), desktopkit.SettingsRowProps{
+				Label:       d.pluginOrderDisplayName(pluginID),
+				Description: pluginID,
+			}, leading, func() {
+				if k.Button(c.Key("up-"+pluginID), d.tr("上移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: idx == 0 || l.showBusy()}).Clicked() && !l.busy {
+					cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, -1)
+					d.saveLiveConfig(cfg)
+				}
+				if k.Button(c.Key("down-"+pluginID), d.tr("下移"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: idx == len(stageOrder)-1 || l.showBusy()}).Clicked() && !l.busy {
+					cfg.Plugins.Order = reorderPluginStage(cfg.Plugins.Order, stageOrder, idx, 1)
+					d.saveLiveConfig(cfg)
+				}
+			})
+		}
+	})
+}
+
+func (d *viewState) pluginsOrderView(c *ui.Context, k desktopkit.Kit, cfg config.Config) {
+	d.pipelineOverviewCard(c.Key("pipeline-card"), k)
+	stages := d.collectPluginStages(cfg)
+
+	if len(stages.guard) > 0 {
+		d.renderPluginStageGroup(c, k, cfg,
 			"plugin-order-guard",
 			"前置拦截顺序（Guard）",
 			"始终先于常规处理器与所有同步后端运行，修改后重启生效。",
 			"当前没有已启用的前置拦截插件",
-			guardOrder,
+			stages.guard,
 		)
 	}
-	renderStageGroup(
+	d.renderPluginStageGroup(c, k, cfg,
 		"plugin-order-group",
 		"内容处理顺序（Annotate）",
 		"在前置拦截之后、本地保存之前运行，修改后重启生效。",
 		"当前没有已启用的内容处理插件",
-		annotateOrder,
+		stages.annotate,
 	)
-	if len(enricherOrder) > 0 {
-		renderStageGroup(
+	if len(stages.enricher) > 0 {
+		d.renderPluginStageGroup(c, k, cfg,
 			"plugin-order-enricher",
 			"异步富化与预览优先级（Enricher）",
 			"在条目保存到本地历史后异步运行，决定预览卡片展示优先级。",
 			"当前没有已启用的异步富化插件",
-			enricherOrder,
+			stages.enricher,
 		)
 	}
-	if len(syncBackends) > 0 {
+	if len(stages.syncBackends) > 0 {
 		k.SettingsGroup(c.Key("plugin-order-sync"), desktopkit.SettingsGroupProps{
-			Title:  d.tr("同步后端（本地保存后执行）"),
+			Title:  d.tr("同步后端（本地保存后并发派发）"),
 			Footer: d.tr("所有同步后端都在拦截与处理完成、本地保存后由引擎统一派发，不参与处理器先后排序。"),
 		}, func() {
-			for _, id := range syncBackends {
-				k.SettingsRow(c.Key("sync-"+id), desktopkit.SettingsRowProps{
-					Label:       nameOf(id),
-					Description: id,
-				}, iconOf(c.Key("sync-icon-"+id), id), func() {
-					k.Tag(c.Key("tag"), d.tr("同步阶段"), desktopkit.TagProps{Color: "gray"})
+			for _, id := range stages.syncBackends {
+				pluginID := id
+				k.SettingsRow(c.Key("sync-"+pluginID), desktopkit.SettingsRowProps{
+					Label:       d.pluginOrderDisplayName(pluginID),
+					Description: pluginID,
+				}, d.pluginOrderIconTile(c.Key("sync-icon-"+pluginID), k, pluginID), func() {
+					k.Tag(c.Key("tag"), d.tr("并发同步阶段"), desktopkit.TagProps{Color: "gray"})
 				})
 			}
 		})
 	}
+}
 
-	k.SettingsGroup(c.Key("plugin-global-error"), desktopkit.SettingsGroupProps{Title: d.tr("异常处理")}, func() {
-		policy := cfg.Plugins.OnError
-		if policy == "" {
-			policy = "continue"
-		}
-		k.SettingsRow(c.Key("global-on-error"), desktopkit.SettingsRowProps{
-			Label:       d.tr("当插件运行出错时"),
-			Description: d.tr("决定是否允许该条剪贴板继续同步到其他设备。重启后生效。"),
-		}, nil, func() {
-			items := []desktopkit.SelectItem{
-				{Value: "continue", Label: d.tr("继续处理")},
-				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
-			}
-			if k.Select(c.Key("global-on-error-select"), desktopkit.SelectProps{Label: d.tr("当插件运行出错时"), Value: &policy, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
-				cfg.Plugins.OnError = policy
-				d.saveLiveConfig(cfg)
-			}
-		})
-	})
-
+func (d *viewState) pluginMirrorSettingsGroup(c *ui.Context, k desktopkit.Kit, cfg config.Config) {
+	l := d.live
 	p := &d.pluginSettings
 	savedMirror := strings.TrimSpace(cfg.Plugins.MirrorURL)
 	if p.mirrorSynced != savedMirror {
@@ -1084,49 +1235,99 @@ func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg con
 				{Value: "custom", Label: d.tr("自定义镜像")},
 			}
 			if k.Select(c.Key("plugin-mirror-mode"), desktopkit.SelectProps{Label: d.tr("下载源"), Value: &mirrorMode, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
-				p.mirrorError = ""
-				switch mirrorMode {
-				case "direct":
-					p.mirrorCustomOpen = false
-					p.mirrorDraft = ""
-					cfg.Plugins.MirrorURL = ""
-					d.saveLiveConfig(cfg)
-				case "official":
-					p.mirrorCustomOpen = false
-					p.mirrorDraft = config.OfficialPluginMirrorURL
-					cfg.Plugins.MirrorURL = config.OfficialPluginMirrorURL
-					d.saveLiveConfig(cfg)
-				case "custom":
-					p.mirrorCustomOpen = true
-					if p.mirrorDraft == "" || p.mirrorDraft == config.OfficialPluginMirrorURL {
-						p.mirrorDraft = ""
-					}
-				}
+				d.applyPluginMirrorMode(cfg, mirrorMode)
 			}
 		})
 		if mirrorMode == "custom" {
-			ui.Column(c.Key("plugin-mirror-custom")).Padding(10, 14).Gap(8).Children(func() {
-				k.FormField(c.Key("mirror-url-input"), desktopkit.FormFieldProps{
-					Label:       d.tr("镜像地址"),
-					Value:       &p.mirrorDraft,
-					Placeholder: config.OfficialPluginMirrorURL,
-					Error:       p.mirrorError,
-					Disabled:    l.showBusy(),
-				})
-				ui.Row(c.Key("mirror-url-actions")).Justify(ui.End).Gap(8).Children(func() {
-					if k.Button(c.Key("save-mirror"), d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: l.showBusy()}).Clicked() && !l.busy {
-						next := strings.TrimSpace(p.mirrorDraft)
-						if !strings.HasPrefix(next, "https://") {
-							p.mirrorError = d.tr("请输入有效的 HTTPS 镜像地址。")
-							return
-						}
-						p.mirrorError = ""
-						cfg.Plugins.MirrorURL = next
-						d.saveLiveConfig(cfg)
-					}
-				})
-			})
+			d.pluginMirrorCustomForm(c, k, cfg)
 		}
+	})
+}
+
+func (d *viewState) applyPluginMirrorMode(cfg config.Config, mirrorMode string) {
+	p := &d.pluginSettings
+	p.mirrorError = ""
+	switch mirrorMode {
+	case "direct":
+		p.mirrorCustomOpen = false
+		p.mirrorDraft = ""
+		cfg.Plugins.MirrorURL = ""
+		d.saveLiveConfig(cfg)
+	case "official":
+		p.mirrorCustomOpen = false
+		p.mirrorDraft = config.OfficialPluginMirrorURL
+		cfg.Plugins.MirrorURL = config.OfficialPluginMirrorURL
+		d.saveLiveConfig(cfg)
+	case "custom":
+		p.mirrorCustomOpen = true
+		if p.mirrorDraft == "" || p.mirrorDraft == config.OfficialPluginMirrorURL {
+			p.mirrorDraft = ""
+		}
+	}
+}
+
+func (d *viewState) pluginMirrorCustomForm(c *ui.Context, k desktopkit.Kit, cfg config.Config) {
+	l := d.live
+	p := &d.pluginSettings
+	ui.Column(c.Key("plugin-mirror-custom")).Padding(10, 14).Gap(8).Children(func() {
+		k.FormField(c.Key("mirror-url-input"), desktopkit.FormFieldProps{
+			Label:       d.tr("镜像地址"),
+			Value:       &p.mirrorDraft,
+			Placeholder: config.OfficialPluginMirrorURL,
+			Error:       p.mirrorError,
+			Disabled:    l.showBusy(),
+		})
+		ui.Row(c.Key("mirror-url-actions")).Justify(ui.End).Gap(8).Children(func() {
+			if k.Button(c.Key("save-mirror"), d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: l.showBusy()}).Clicked() && !l.busy {
+				next := strings.TrimSpace(p.mirrorDraft)
+				if !strings.HasPrefix(next, "https://") {
+					p.mirrorError = d.tr("请输入有效的 HTTPS 镜像地址。")
+					return
+				}
+				p.mirrorError = ""
+				cfg.Plugins.MirrorURL = next
+				d.saveLiveConfig(cfg)
+			}
+		})
+	})
+}
+
+func (d *viewState) pluginsAdvancedView(c *ui.Context, k desktopkit.Kit, cfg config.Config) {
+	l := d.live
+	p := &d.pluginSettings
+
+	k.SettingsGroup(c.Key("plugin-global-error"), desktopkit.SettingsGroupProps{Title: d.tr("异常处理")}, func() {
+		policy := cfg.Plugins.OnError
+		if policy == "" {
+			policy = "continue"
+		}
+		k.SettingsRow(c.Key("global-on-error"), desktopkit.SettingsRowProps{
+			Label:       d.tr("当插件运行出错时"),
+			Description: d.tr("决定是否允许该条剪贴板继续同步到其他设备。重启后生效。"),
+		}, nil, func() {
+			items := []desktopkit.SelectItem{
+				{Value: "continue", Label: d.tr("继续处理")},
+				{Value: "block_sync", Label: d.tr("禁止同步此条目")},
+			}
+			if k.Select(c.Key("global-on-error-select"), desktopkit.SelectProps{Label: d.tr("当插件运行出错时"), Value: &policy, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
+				cfg.Plugins.OnError = policy
+				d.saveLiveConfig(cfg)
+			}
+		})
+	})
+
+	d.pluginMirrorSettingsGroup(c, k, cfg)
+
+	k.SettingsGroup(c.Key("plugin-dev-group"), desktopkit.SettingsGroupProps{Title: d.tr("手动安装与开发调试")}, func() {
+		k.SettingsRow(c.Key("manual-install-row"), desktopkit.SettingsRowProps{
+			Label:       d.tr("从 Git 仓库链接手动安装"),
+			Description: d.tr("从公开 GitHub 仓库安装尚未上架插件市场的扩展。"),
+		}, nil, func() {
+			if k.Button(c.Key("open-manual-install"), d.tr("从链接安装…"), desktopkit.ButtonProps{Disabled: l.showBusy()}).Clicked() && !l.busy {
+				p.manualOpen = true
+				p.installError = ""
+			}
+		})
 	})
 }
 

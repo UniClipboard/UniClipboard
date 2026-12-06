@@ -198,25 +198,22 @@ jobs:
       - name: Install native display and recording dependencies
         timeout-minutes: 5
         run: |
-          # Regional EC2 package stalls must not consume the Desktop test budget.
-          sudo sed -i -E \
-            's@https?://([a-z0-9-]+\.)?ec2\.archive\.ubuntu\.com/ubuntu@https://archive.ubuntu.com/ubuntu@g' \
-            /etc/apt/sources.list.d/ubuntu.sources
-          if [ -f /etc/apt/apt-mirrors.txt ]; then
-            printf '%s\n' 'https://archive.ubuntu.com/ubuntu' | sudo tee /etc/apt/apt-mirrors.txt
-          fi
-          for attempt in 1 2; do
-            if sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update && \
-               sudo apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y \
-                 ffmpeg xvfb xauth dbus-x11 libgtk-3-0t64 libayatana-appindicator3-1 fonts-noto-cjk; then
+          packages=(ffmpeg xvfb xauth dbus-x11 libgtk-3-0t64 libayatana-appindicator3-1 fonts-noto-cjk)
+          for mirror in https://azure.archive.ubuntu.com/ubuntu https://archive.ubuntu.com/ubuntu; do
+            echo "Downloading Desktop E2E dependencies from $mirror"
+            sudo sed -i -E "s@^URIs:.*@URIs: $mirror@" /etc/apt/sources.list.d/ubuntu.sources
+            # Bound network work per mirror so a stalled download cannot prevent failover.
+            if sudo timeout --kill-after=5s 110s bash -ec '
+              apt_options=(-o Acquire::Retries=0 -o Acquire::http::Timeout=12 -o Acquire::https::Timeout=12)
+              apt-get "${apt_options[@]}" -o APT::Update::Error-Mode=any update
+              apt-get "${apt_options[@]}" install -y --download-only --no-install-recommends "$@"
+            ' apt-download "${packages[@]}"; then
+              sudo apt-get install -y --no-download --no-install-recommends "${packages[@]}"
               exit 0
             fi
-            if [ "$attempt" -eq 2 ]; then
-              exit 1
-            fi
-            echo "::warning::APT dependency bootstrap failed on attempt $attempt; retrying after 10s"
-            sleep 10
+            echo "::warning::Could not download Desktop E2E dependencies from $mirror"
           done
+          exit 1
       - name: Execute the Desktop smoke suite
         env:
           INCLUDE_CASES: ${{ needs.changes.outputs.desktop_e2e_extra_cases }}

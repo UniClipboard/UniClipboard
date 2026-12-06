@@ -114,30 +114,41 @@ func (e *Engine) pruneSubmissionsLocked(now time.Time) {
 	}
 }
 
+func submissionHash(req SubmitRequest) [32]byte {
+	var key string
+	switch {
+	case req.Origin == originAutomatic:
+		return req.automaticHash
+	case req.history != "":
+		key = "history\x00" + string(req.history) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
+	case req.action != nil:
+		key = "action\x00" + req.action.act.key() + "\x00" + string(req.action.source)
+	default:
+		key = "submit\x00" + string(req.LeaseID) + "\x00" + string(req.Origin) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
+		if req.localOnly {
+			key += "\x00local"
+		}
+	}
+	return sha256.Sum256([]byte(key))
+}
+
 // startSubmissionLocked takes an independent reference before launching work.
 // e.mu guards admission against Stop and WaitGroup.Wait. Callers never wait for
 // callbacks while holding this lock (or the observation/application mutex).
-func (e *Engine) startSubmissionLocked(req SubmitRequest) (*submissionEntry, *Error) {
+func (e *Engine) startSubmissionLocked(lifetime context.Context, req SubmitRequest) (*submissionEntry, *Error) {
 	if req.RequestID == "" {
 		return nil, newErr(CodeInvalidArgument, "RequestID is required")
 	}
-	key := "submit\x00" + string(req.LeaseID) + "\x00" + string(req.Origin) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
-	if req.localOnly {
-		key += "\x00local"
-	}
-	if req.action != nil {
-		key = "action\x00" + req.action.act.key() + "\x00" + string(req.action.source)
-	}
-	if req.history != "" {
-		key = "history\x00" + string(req.history) + backendKey(req.BackendIDs) + deviceKey(req.DeviceIDs)
-	}
-	hash := sha256.Sum256([]byte(key))
-	if req.Origin == originAutomatic {
-		hash = req.automaticHash
-	}
+	hash := submissionHash(req)
 	now := time.Now()
 	if old, err := e.findSubmissionLocked(req.RequestID, req.history, hash, now); old != nil || err != nil {
+		if old != nil && old.cancel != nil && lifetime.Done() != nil && req.Origin != OriginClipboard {
+			context.AfterFunc(lifetime, old.cancel)
+		}
 		return old, err
+	}
+	if err := lifetime.Err(); err != nil {
+		return nil, ctxErr(err)
 	}
 	if err := e.needRunningLocked(); err != nil {
 		return nil, err
@@ -159,31 +170,54 @@ func (e *Engine) startSubmissionLocked(req SubmitRequest) (*submissionEntry, *Er
 		c.refs++
 		e.cs.mu.Unlock()
 	}
-	if len(e.submissions) >= e.res.MaxSubmissions {
-		var oldest RequestID
-		for id, entry := range e.submissions {
-			if !entry.finished.IsZero() && (oldest == "" || entry.finished.Before(e.submissions[oldest].finished)) {
-				oldest = id
-			}
+	if !e.makeSubmissionRoomLocked() {
+		if c != nil {
+			e.cs.unref(c)
 		}
-		if oldest == "" {
-			if c != nil {
-				e.cs.unref(c)
-			}
-			return nil, newErr(CodeResourceExhausted, "too many submissions in progress")
-		}
-		delete(e.submissions, oldest)
+		return nil, newErr(CodeResourceExhausted, "too many submissions in progress")
 	}
 	entry := &submissionEntry{started: now, auditGen: e.auditGeneration(), hash: hash, item: ItemID(e.newID()), done: make(chan struct{})}
 	if e.submissions == nil {
 		e.submissions = make(map[RequestID]*submissionEntry)
 	}
 	e.submissions[req.RequestID] = entry
-	workCtx, cancel := context.WithCancel(e.runCtx)
+	workCtx, cancel := submissionContext(e.runCtx, lifetime)
 	entry.cancel = cancel
 	e.opWG.Add(1)
 	go e.runSubmission(workCtx, req, entry, c)
 	return entry, nil
+}
+
+func (e *Engine) makeSubmissionRoomLocked() bool {
+	if len(e.submissions) < e.res.MaxSubmissions {
+		return true
+	}
+	var oldest RequestID
+	for id, entry := range e.submissions {
+		if !entry.finished.IsZero() && (oldest == "" || entry.finished.Before(e.submissions[oldest].finished)) {
+			oldest = id
+		}
+	}
+	if oldest == "" {
+		return false
+	}
+	delete(e.submissions, oldest)
+	return true
+}
+
+func submissionContext(engineCtx, lifetime context.Context) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(engineCtx)
+	if lifetime == nil || lifetime.Done() == nil {
+		return ctx, cancel
+	}
+	unlink := context.AfterFunc(lifetime, cancel)
+	if lifetime.Err() != nil {
+		cancel()
+	}
+	return ctx, func() {
+		unlink()
+		cancel()
+	}
 }
 
 func (e *Engine) findSubmissionLocked(id RequestID, history HistoryID, hash [sha256.Size]byte, now time.Time) (*submissionEntry, *Error) {
@@ -330,6 +364,11 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		}
 		if failure == nil {
 			id, disp, results, syncErr, failure = e.dispatchProcessed(ctx, req, entry.hash, processed, traceID, attemptID)
+			if failure != nil && processed.policy.Persist {
+				// History already committed. Cancellation can still prevent
+				// dispatch, but cannot turn this into a failed local commit.
+				disp, syncErr, failure = SyncFailed, failure, nil
+			}
 			if failure == nil && id == "" && (processed.policy.Persist || req.history != "") {
 				e.auditRecordSyncSkipped(traceID, attemptID, req, disp, syncErr, guardReason)
 			}
@@ -416,7 +455,7 @@ func waitSubmission(ctx context.Context, entry *submissionEntry) (OperationID, e
 func (e *Engine) submit(ctx context.Context, req SubmitRequest) (OperationID, error) {
 	req.traceCtx = e.inheritTrace(context.Background(), ctx)
 	e.mu.Lock()
-	entry, err := e.startSubmissionLocked(req)
+	entry, err := e.startSubmissionLocked(context.Background(), req)
 	e.mu.Unlock()
 	if err != nil {
 		return "", err
@@ -511,14 +550,15 @@ func (e *Engine) SendHistory(ctx context.Context, req SendHistoryRequest) (Submi
 
 func (e *Engine) commitSubmission(ctx context.Context, req SubmitRequest, cancelOnContext bool) (SubmissionResult, error) {
 	req.traceCtx = e.inheritTrace(context.Background(), ctx)
+	lifetime := context.Background()
+	if cancelOnContext {
+		lifetime = ctx
+	}
 	e.mu.Lock()
-	entry, err := e.startSubmissionLocked(req)
+	entry, err := e.startSubmissionLocked(lifetime, req)
 	e.mu.Unlock()
 	if err != nil {
 		return SubmissionResult{}, err
-	}
-	if cancelOnContext && entry.cancel != nil {
-		context.AfterFunc(ctx, entry.cancel)
 	}
 	return waitSubmissionResult(ctx, req.RequestID, entry)
 }

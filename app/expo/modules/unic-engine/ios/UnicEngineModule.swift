@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import ImageIO
 import Photos
 import PhotosUI
 @preconcurrency import ExpoModulesCore
@@ -8,6 +9,55 @@ import Security
 import UIKit
 import UnicCore
 import UniformTypeIdentifiers
+import os
+
+private enum ForegroundEngineOpen: Error {
+  case deferred
+}
+
+// UIKit may expire the assertion while the Engine queue is busy closing.
+final class UnicBackgroundTask: @unchecked Sendable {
+  private let lock = NSLock()
+  private var identifier: UIBackgroundTaskIdentifier = .invalid
+  private var ended = false
+
+  var isAvailable: Bool {
+    lock.withLock { !ended && identifier != .invalid }
+  }
+
+  @MainActor
+  func begin(name: String, onExpiration: @escaping () -> Void = {}) {
+    let taskID = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+      self?.end()
+      onExpiration()
+    }
+    let endImmediately = lock.withLock {
+      guard !ended else { return true }
+      identifier = taskID
+      return false
+    }
+    if endImmediately && taskID != .invalid {
+      UIApplication.shared.endBackgroundTask(taskID)
+    }
+  }
+
+  func end() {
+    let taskID = lock.withLock {
+      ended = true
+      let taskID = identifier
+      identifier = .invalid
+      return taskID
+    }
+    guard taskID != .invalid else { return }
+    if Thread.isMainThread {
+      MainActor.assumeIsolated { UIApplication.shared.endBackgroundTask(taskID) }
+    } else {
+      DispatchQueue.main.async {
+        UIApplication.shared.endBackgroundTask(taskID)
+      }
+    }
+  }
+}
 
 private final class UnicModuleException: GenericException<String> {
   override var reason: String { param }
@@ -171,48 +221,183 @@ private final class DocumentPickerCoordinator: NSObject, UIDocumentPickerDelegat
   }
 }
 
+private struct PickedImageFile: Sendable {
+  enum StagingError: Error { case limitExceeded }
+
+  let directory: URL
+  let url: URL
+  let name: String
+  let type: UTType?
+
+  init(copying source: URL, suggestedName: String? = nil, advertisedType: UTType? = nil) throws {
+    let scoped = source.startAccessingSecurityScopedResource()
+    defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+
+    let values = try source.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey, .contentTypeKey])
+    guard values.isRegularFile == true, let size = values.fileSize, size > 0 else {
+      throw CocoaError(.fileReadCorruptFile)
+    }
+    guard Int64(size) <= MobileFileImportMaxBytes() else { throw StagingError.limitExceeded }
+    let sourceExtension = source.pathExtension
+    let sourceExtensionType = UTType(filenameExtension: sourceExtension)
+    let type = [values.contentType, sourceExtensionType, advertisedType].compactMap { $0 }.first {
+      $0 != .image && $0.conforms(to: .image)
+    }
+    let fileExtension = sourceExtensionType == type && type != nil ? sourceExtension : type?.preferredFilenameExtension ?? ""
+    var name = suggestedName.flatMap { $0.isEmpty ? nil : $0 } ?? source.lastPathComponent
+    let nameType = UTType(filenameExtension: (name as NSString).pathExtension)
+    if !fileExtension.isEmpty && nameType != type {
+      if nameType?.conforms(to: .image) == true {
+        name = (name as NSString).deletingPathExtension
+      }
+      name += "." + fileExtension
+    }
+
+    let manager = FileManager.default
+    let directory = manager.temporaryDirectory.appendingPathComponent("unic-picked-\(UUID().uuidString)", isDirectory: true)
+    let url = directory.appendingPathComponent(source.lastPathComponent)
+    try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+    do {
+      try manager.copyItem(at: source, to: url)
+      guard try url.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else {
+        throw CocoaError(.fileReadCorruptFile)
+      }
+    } catch {
+      try? manager.removeItem(at: directory)
+      throw error
+    }
+    self.directory = directory
+    self.url = url
+    self.name = name
+    self.type = type
+  }
+
+  func remove() {
+    try? FileManager.default.removeItem(at: directory)
+  }
+}
+
+private enum PickedImage: Sendable {
+  case file(PickedImageFile)
+  case cameraPixels(UIImage)
+  case cancelled
+  case unavailable
+  case limitExceeded
+
+  static func staging(_ source: URL, suggestedName: String? = nil, advertisedType: UTType? = nil) -> Self {
+    do {
+      return .file(try PickedImageFile(copying: source, suggestedName: suggestedName, advertisedType: advertisedType))
+    } catch PickedImageFile.StagingError.limitExceeded {
+      return .limitExceeded
+    } catch {
+      return .unavailable
+    }
+  }
+}
+
 private final class MediaPickerCoordinator: NSObject, UIImagePickerControllerDelegate,
   UINavigationControllerDelegate, PHPickerViewControllerDelegate {
-  private let completion: (UIImage?) -> Void
+  private let completion: @MainActor (PickedImage) -> Void
 
-  init(completion: @escaping (UIImage?) -> Void) {
+  init(completion: @escaping @MainActor (PickedImage) -> Void) {
     self.completion = completion
   }
 
   func imagePickerControllerDidCancel(_ picker: UIImagePickerController) {
-    picker.dismiss(animated: true) { self.completion(nil) }
+    picker.dismiss(animated: true) { self.completion(.cancelled) }
   }
 
   func imagePickerController(
     _ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]
   ) {
-    let image = info[.originalImage] as? UIImage
+    let image: PickedImage
+    if let url = info[.imageURL] as? URL {
+      image = .staging(url)
+    } else if let pixels = info[.originalImage] as? UIImage {
+      image = .cameraPixels(pixels)
+    } else {
+      image = .unavailable
+    }
     picker.dismiss(animated: true) { self.completion(image) }
   }
 
   func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
     picker.dismiss(animated: true) {
       guard let provider = results.first?.itemProvider else {
-        self.completion(nil)
+        self.completion(.cancelled)
         return
       }
-      provider.loadObject(ofClass: UIImage.self) { image, _ in
-        self.completion(image as? UIImage)
+      let imageTypes = provider.registeredTypeIdentifiers.compactMap { UTType($0) }.filter { $0.conforms(to: .image) }
+      guard let type = imageTypes.first(where: { $0.preferredFilenameExtension != nil }) ?? imageTypes.first else {
+        self.completion(.unavailable)
+        return
+      }
+      let name = provider.suggestedName
+      provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+        // The provider removes its temporary file when this callback returns.
+        let image: PickedImage
+        if let url, error == nil {
+          image = .staging(url, suggestedName: name, advertisedType: type)
+        } else {
+          image = .unavailable
+        }
+        DispatchQueue.main.async {
+          self.completion(image)
+        }
       }
     }
   }
 }
 
+private final class HEIFPreviewEncoder: NSObject, MobileImagePreviewEncoderProtocol, @unchecked Sendable {
+  private enum PreviewError: Error { case unavailable }
+
+  func encodeImagePreview(_ sourcePath: String?, destinationPath: String?, maxEdge: Int) throws {
+    guard let sourcePath, let destinationPath, maxEdge > 0,
+          let source = CGImageSourceCreateWithURL(
+            URL(fileURLWithPath: sourcePath) as CFURL,
+            [kCGImageSourceShouldCache: false] as CFDictionary
+          ),
+          let identifier = CGImageSourceGetType(source) as String?,
+          let type = UTType(identifier),
+          type.conforms(to: .heic) || type.conforms(to: .heif) || identifier == "public.heics",
+          CGImageSourceGetStatus(source) == .statusComplete else {
+      throw PreviewError.unavailable
+    }
+    let primary = CGImageSourceGetPrimaryImageIndex(source)
+    let options = [
+      kCGImageSourceCreateThumbnailFromImageAlways: true,
+      kCGImageSourceCreateThumbnailWithTransform: true,
+      kCGImageSourceThumbnailMaxPixelSize: maxEdge,
+      kCGImageSourceShouldCacheImmediately: true,
+    ] as CFDictionary
+    guard let preview = CGImageSourceCreateThumbnailAtIndex(source, primary, options),
+          preview.width <= maxEdge, preview.height <= maxEdge,
+          let destination = CGImageDestinationCreateWithURL(
+            URL(fileURLWithPath: destinationPath) as CFURL,
+            UTType.png.identifier as CFString, 1, nil
+          ) else {
+      throw PreviewError.unavailable
+    }
+    CGImageDestinationAddImage(destination, preview, nil)
+    guard CGImageDestinationFinalize(destination) else { throw PreviewError.unavailable }
+  }
+}
+
 public final class UnicEngineModule: Module {
   private let engineQueue = DispatchQueue(label: "app.uniclipboard.engine", qos: .userInitiated)
+  private let sendSessionLock = NSLock()
+  private var sendSessions: [String: MobileCancelToken]? = [:]
   private let keyboardBridge = KeyboardBridge()
   private let resourceCollector = ResourcePowerCollector()
   private let metricKitSubscriber = MetricKitSubscriber()
   private let smoothnessMonitor = SmoothnessMonitor()
   private var keyboardSyncWorkItem: DispatchWorkItem?
   private var engine: MobileEngine?
+  private var closingEngine: MobileEngine?
+  private var pendingEngineInitializations: [(deviceName: String?, promise: Promise)] = []
   private var setupSession: MobileMigrationSession?
-  private var activeMigrationCancel: MobileCancelToken?
+  private var migrationToken: MobileCancelToken?
   private var pathMonitor: NWPathMonitor?
   private var lastNetworkPathSignature: String?
   // Touched only on engineQueue.
@@ -239,16 +424,27 @@ public final class UnicEngineModule: Module {
   private var manualClipboardChangeCount: Int?
   private var shareExitProbePending = false
   private var initialClipboardProbeReady: Bool = false
-  private var isForeground: Bool = true
+  private let foregroundLock = NSLock()
+  private var foregroundGeneration: UInt64 = 0
+  private var foregroundActive = false
+  private var destroyed = false
+  private var startupToken: MobileCancelToken?
+  private var foregroundAdmission: UInt64? {
+    foregroundLock.withLock { foregroundActive && !destroyed ? foregroundGeneration : nil }
+  }
+  private var isForeground: Bool { foregroundAdmission != nil }
   private var diagnosticShareActive = false
   private var pasteboardObserver: NSObjectProtocol?
   private var engineShouldResumeOnForeground: Bool = false
   private var lastInitDeviceName: String?
   private var legacyDataMigrated: Bool = false
-  private var bgTaskID: UIBackgroundTaskIdentifier = .invalid
+  private var backgroundTask: UnicBackgroundTask?
   private var bgDrainWorkItem: DispatchWorkItem?
   private static let bgDrainMaxSeconds: TimeInterval = 25
   private static let bgDrainPollSeconds: TimeInterval = 0.35
+  private static let bgCloseReserveSeconds: TimeInterval = 5
+  private static let bgSnapshotBudgetSeconds: TimeInterval = 0.25
+  private static let lifecycleLog = Logger(subsystem: "app.uniclipboard", category: "EngineLifecycle")
 
   private struct PendingCloudLogin {
     let request: String
@@ -261,50 +457,89 @@ public final class UnicEngineModule: Module {
   private static let cloudLoginForegroundWaitSeconds: TimeInterval = 10
   private static let cloudLoginForegroundTimeoutError =
     "[unic:timeout] {\"code\":\"timeout\",\"message\":\"timed out waiting for the app to return to the foreground\"}"
+  private static let sendSessionClosed =
+    #"[unic:cancelled] {"code":"cancelled","message":"send session is closed"}"#
+
+  private func beginSendSession() throws -> String {
+    guard let token = MobileNewCancelToken() else {
+      throw UnicModuleException(#"[unic:internal] {"code":"internal","message":"could not start send session"}"#)
+    }
+    let id = UUID().uuidString
+    sendSessionLock.lock()
+    defer { sendSessionLock.unlock() }
+    guard sendSessions != nil else { throw UnicModuleException(Self.sendSessionClosed) }
+    sendSessions?[id] = token
+    return id
+  }
+
+  private func sendSessionToken(_ id: String?) throws -> MobileCancelToken? {
+    guard let id else { return nil }
+    sendSessionLock.lock()
+    defer { sendSessionLock.unlock() }
+    guard let token = sendSessions?[id] else { throw UnicModuleException(Self.sendSessionClosed) }
+    return token
+  }
+
+  private func cancelSendSession(_ id: String) {
+    sendSessionLock.lock()
+    let token = sendSessions?.removeValue(forKey: id)
+    sendSessionLock.unlock()
+    token?.cancel()
+  }
+
+  private func destroySendSessions() {
+    sendSessionLock.lock()
+    let tokens = sendSessions?.values
+    sendSessions = nil
+    sendSessionLock.unlock()
+    tokens?.forEach { $0.cancel() }
+  }
+
+  private func setForegroundAdmission(_ active: Bool) -> UInt64? {
+    let transition: (UInt64, MobileCancelToken?)? = foregroundLock.withLock {
+      guard !destroyed, foregroundActive != active else { return nil }
+      foregroundGeneration &+= 1
+      foregroundActive = active
+      return (foregroundGeneration, active ? nil : startupToken)
+    }
+    transition?.1?.cancel()
+    return transition?.0
+  }
+
+  private func checkForegroundAdmission(_ generation: UInt64) throws {
+    guard foregroundAdmission == generation else { throw ForegroundEngineOpen.deferred }
+  }
 
   private func endBackgroundTaskLocked() {
     self.bgDrainWorkItem?.cancel()
     self.bgDrainWorkItem = nil
-    let taskID = self.bgTaskID
-    self.bgTaskID = .invalid
-    if taskID != .invalid {
-      DispatchQueue.main.async {
-        UIApplication.shared.endBackgroundTask(taskID)
-      }
-    }
+    self.backgroundTask?.end()
+    self.backgroundTask = nil
   }
 
   private func finishBackgroundReleaseLocked() {
     self.stopPasteboardObserver()
     self.stopNetworkMonitor()
-    if let eng = self.engine {
-      self.keyboardSyncWorkItem?.cancel()
-      self.keyboardSyncWorkItem = nil
-      _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
-      UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
-      self.updateHostCapabilities(eng, foreground: false)
-      // Release unic.lock + SQLite + tailcat cleanly before suspension so
-      // the iOS Keyboard Extension can acquire the shared DataDir without 0xdead10cc.
-      self.shutdownEngineInternal(keepResumeIntent: true)
-    }
+    self.shutdownEngineInternal(keepResumeIntent: true)
     self.endBackgroundTaskLocked()
   }
 
-  private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: Date) {
+  private func scheduleBackgroundDrainPollLocked(eng: MobileEngine, deadline: DispatchTime) {
     let item = DispatchWorkItem { [weak self] in
       guard let self = self else { return }
       guard !self.isForeground else {
         self.endBackgroundTaskLocked()
         return
       }
-      if self.engine !== eng || !eng.hasActiveSends() || Date() >= deadline {
+      if self.backgroundTask?.isAvailable != true || self.engine !== eng ||
+        .now() >= deadline || !eng.hasActiveSends() {
         self.finishBackgroundReleaseLocked()
         return
       }
       self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
     }
     self.bgDrainWorkItem = item
-    self.engineQueue.asyncAfter(deadline: .now() + Self.bgDrainPollSeconds, execute: item)
+    self.engineQueue.asyncAfter(deadline: min(deadline, .now() + Self.bgDrainPollSeconds), execute: item)
   }
 
   private func updateHostCapabilities(_ eng: MobileEngine, foreground: Bool) {
@@ -322,7 +557,13 @@ public final class UnicEngineModule: Module {
     }
   }
 
-  private func observeCurrentPasteboardChange(_ eng: MobileEngine, explicit: Bool, expectedChangeCount: Int?) throws -> String {
+  private func observeCurrentPasteboardChange(
+    _ eng: MobileEngine,
+    explicit: Bool,
+    expectedChangeCount: Int?,
+    sendSessionID: String?,
+  ) throws -> String {
+    _ = try sendSessionToken(sendSessionID)
     if !explicit && self.isShareSessionActiveLocked() {
       return #"{"skipped":true,"reason":"share_session"}"#
     }
@@ -341,28 +582,89 @@ public final class UnicEngineModule: Module {
     if !explicit && (handling == .applied || handling == .captured) {
       return #"{"skipped":true,"reason":"self_applied"}"#
     }
-    guard let snapshot = DispatchQueue.main.sync(execute: { IOSClipboard.read(UIPasteboard.general, expected: version) }) else {
+    let capture = DispatchQueue.main.sync { () -> (snapshot: IOSClipboard.Snapshot, encodedImage: IOSClipboard.EncodedImage?)? in
+      let board = UIPasteboard.general
+      if explicit { return IOSClipboard.readForUpload(board, expected: version) }
+      return IOSClipboard.read(board, expected: version).map { ($0, nil) }
+    }
+    guard let capture else {
       return stale
     }
-    self.lastProbedPasteboardMetadata = snapshot.metadata
+    self.lastProbedPasteboardMetadata = capture.snapshot.metadata
     let localOnly = !explicit && (handling == .unconfirmed || self.unconfirmedClipboardWrite?.includes(version) == true)
-    return try self.observePasteboardSnapshot(eng, snapshot: snapshot, explicit: explicit, localOnly: localOnly)
+    return try self.observePasteboardSnapshot(
+      eng, snapshot: capture.snapshot, explicit: explicit, localOnly: localOnly,
+      encodedImage: capture.encodedImage, sendSessionID: sendSessionID
+    )
   }
 
-  private func observePasteboardSnapshot(_ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, explicit: Bool, localOnly: Bool) throws -> String {
+  private func stageEncodedClipboardImage(_ encoded: IOSClipboard.EncodedImage, in eng: MobileEngine, copyID: String) throws -> String? {
+    let size = Int64(encoded.data.count)
+    guard size <= MobileFileImportMaxBytes() else { throw IOSClipboard.UploadImageError.sizeLimit }
+    guard let type = encoded.fileType else { throw IOSClipboard.UploadImageError.invalidImage }
+    if type == .png, size <= MobileRepresentationImportMaxBytes() {
+      return try IOSClipboard.stage(.png(encoded.data), in: eng, copyID: copyID)
+    }
+    guard let mime = type.preferredMIMEType, let suffix = type.preferredFilenameExtension else {
+      throw IOSClipboard.UploadImageError.invalidImage
+    }
+    let files = FileManager.default
+    let directory = files.temporaryDirectory.appendingPathComponent("unic-clipboard-\(UUID().uuidString)", isDirectory: true)
+    let unavailable = "[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"clipboard image file could not be staged\"}"
+    do {
+      try files.createDirectory(at: directory, withIntermediateDirectories: false)
+    } catch {
+      throw UnicModuleException(unavailable)
+    }
+    defer { try? files.removeItem(at: directory) }
+    let url = directory.appendingPathComponent("original")
+    do {
+      try encoded.data.write(to: url, options: [.withoutOverwriting, .completeFileProtection])
+    } catch {
+      throw UnicModuleException(unavailable)
+    }
+    let opener = SecurityScopedFileOpener(url: url, fileSize: size, version: copyID)
+    let handle = try callGoString {
+      eng.importFileSource("clipboard.\(suffix)", mime: mime, copyIntoEngine: true, opener: opener, error: $0)
+    }
+    let result = try JSONSerialization.jsonObject(with: Data(handle.utf8)) as? [String: Any]
+    return result?["lease_id"] as? String
+  }
+
+  private func observePasteboardSnapshot(
+    _ eng: MobileEngine, snapshot: IOSClipboard.Snapshot, explicit: Bool, localOnly: Bool,
+    encodedImage: IOSClipboard.EncodedImage? = nil, sendSessionID: String? = nil
+  ) throws -> String {
     let version = snapshot.version
     let leaseID: String?
-    if let content = snapshot.content {
-      guard let staged = try IOSClipboard.stage(content, in: eng, copyID: version.copyID) else {
+    do {
+      if explicit, let encodedImage {
+        guard let staged = try stageEncodedClipboardImage(encodedImage, in: eng, copyID: version.copyID) else {
+          return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+        }
+        leaseID = staged
+      } else if let content = snapshot.content {
+        let input: IOSClipboard.Content
+        if explicit, case .image(let image) = content {
+          input = .png(try IOSClipboard.renderUploadPNG(image))
+        } else {
+          input = content
+        }
+        guard let staged = try IOSClipboard.stage(input, in: eng, copyID: version.copyID) else {
+          return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+        }
+        leaseID = staged
+      } else if snapshot.hasSupportedType {
+        return #"{"skipped":true,"reason":"read_unavailable"}"#
+      } else if snapshot.isEmpty && !explicit {
+        leaseID = nil
+      } else {
         return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
       }
-      leaseID = staged
-    } else if snapshot.hasSupportedType {
-      return #"{"skipped":true,"reason":"read_unavailable"}"#
-    } else if snapshot.isEmpty && !explicit {
-      leaseID = nil
-    } else {
-      return #"{"skipped":true,"reason":"empty_or_unsupported"}"#
+    } catch IOSClipboard.UploadImageError.invalidImage {
+      throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid clipboard image\"}")
+    } catch IOSClipboard.UploadImageError.sizeLimit {
+      throw UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"clipboard image exceeds the size limit\"}")
     }
     defer { if let leaseID { try? eng.releaseContent(leaseID) } }
     if !explicit && self.isShareSessionActiveLocked() {
@@ -370,9 +672,13 @@ public final class UnicEngineModule: Module {
     }
     let result: String
     if explicit, let leaseID {
-      let request = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
+      let current = DispatchQueue.main.sync { IOSClipboard.version(of: UIPasteboard.general) }
+      guard current == version else { return #"{"skipped":true,"reason":"stale"}"# }
+      let token = try sendSessionToken(sendSessionID)
+      var request: [String: Any] = ["request_id": "mobile-clipboard-\(UUID().uuidString)", "lease_id": leaseID]
+      if token != nil { request["cancel_on_context"] = true }
       let data = try JSONSerialization.data(withJSONObject: request)
-      result = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
+      result = try callGoString { eng.commitContent(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
     } else {
       result = try self.clipboardObservation.observe(eng, leaseID: leaseID, version: version, localOnly: localOnly)
     }
@@ -896,9 +1202,20 @@ public final class UnicEngineModule: Module {
   }
 
   private func openEngineInternal(deviceName: String?, retryOnInUse: Bool) throws -> String {
+    guard let generation = foregroundAdmission else { throw ForegroundEngineOpen.deferred }
+    try checkEngineReleased()
     if let existing = self.engine {
       return try callGoString { existing.getState($0) }
     }
+    let token = MobileNewCancelToken()
+    try foregroundLock.withLock {
+      guard foregroundActive && !destroyed && foregroundGeneration == generation else {
+        throw ForegroundEngineOpen.deferred
+      }
+      startupToken = token
+    }
+    defer { foregroundLock.withLock { startupToken = nil } }
+
     let dataDir = try self.dataDirectoryPath()
     let cacheDir = try self.cacheDirectoryPath()
     let (resolvedName, deviceKind): (String, String) = DispatchQueue.main.sync {
@@ -928,8 +1245,8 @@ public final class UnicEngineModule: Module {
         "write_formats": ["text/plain", "text/html", "image/png"],
         "read_files": true,
         "write_files": true,
-        "observe": self.isForeground ? "permission_required" : "unavailable",
-        "apply": self.isForeground ? "available" : "unavailable",
+        "observe": "permission_required",
+        "apply": "available",
       ],
     ]
     if let rawDerp = mobileLaunchOverride("UNIC_TAILCAT_DERP_MAP_URL"),
@@ -947,6 +1264,7 @@ public final class UnicEngineModule: Module {
     var lastErr: NSError?
     let maxAttempts = retryOnInUse ? 30 : 1
     for attempt in 0..<maxAttempts {
+      try checkForegroundAdmission(generation)
       var newErr: NSError?
       if let eng = MobileNewEngine(cfgJSON, &newErr) {
         created = eng
@@ -961,6 +1279,7 @@ public final class UnicEngineModule: Module {
       break
     }
     guard let eng = created else {
+      try checkForegroundAdmission(generation)
       if let lastErr = lastErr {
         throw UnicModuleException(formatGoError(lastErr))
       }
@@ -983,12 +1302,21 @@ public final class UnicEngineModule: Module {
       }
     )
     do {
+      try checkForegroundAdmission(generation)
       let snapshotJSON = try callGoString { eng.subscribe(sink, error: $0) }
       eng.setHostResourceProvider(self.resourceCollector)
-      try eng.setRuntimeState(self.isForeground ? "active" : "suspended")
-      try eng.start(nil)
-      self.engine = eng
-      self.resourceCollector.notifyLifecycleTransition(appState: self.isForeground ? "foreground" : "background", engine: nil)
+      try eng.setRuntimeState("active")
+      try checkForegroundAdmission(generation)
+      try eng.start(token)
+      try foregroundLock.withLock {
+        guard foregroundActive && !destroyed && foregroundGeneration == generation else {
+          throw ForegroundEngineOpen.deferred
+        }
+        self.engine = eng
+        self.lastInitDeviceName = resolvedName
+        self.engineShouldResumeOnForeground = true
+      }
+      self.resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: nil)
       var telemetryEnabled = false
       if let tJSON = try? callGoString({ eng.getTelemetryState($0) }),
          let tData = tJSON.data(using: .utf8),
@@ -997,8 +1325,6 @@ public final class UnicEngineModule: Module {
         telemetryEnabled = cfgEnabled
       }
       self.metricKitSubscriber.attach(engine: eng, queue: self.engineQueue, cacheDir: cacheDir, telemetryEnabled: telemetryEnabled)
-      self.lastInitDeviceName = resolvedName
-      self.engineShouldResumeOnForeground = true
       self.clipboardObservation = IOSClipboardObservation()
       self.startNetworkMonitor()
       self.startPasteboardObserver()
@@ -1009,21 +1335,31 @@ public final class UnicEngineModule: Module {
       }
       let latest = try callGoString { eng.getState($0) }
       return latest.isEmpty ? snapshotJSON : latest
-    } catch let err as UnicModuleException {
-      try? eng.close(nil)
-      throw err
     } catch {
-      try? eng.close(nil)
+      if self.engine === eng {
+        self.shutdownEngineInternal(keepResumeIntent: true)
+      } else {
+        self.closeOwnedEngineLocked(eng)
+      }
+      try checkForegroundAdmission(generation)
+      if let error = error as? UnicModuleException { throw error }
       throw UnicModuleException(formatGoError(error))
     }
   }
 
   private func requireEngine() throws -> MobileEngine {
+    guard isForeground else {
+      throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+    }
     if let eng = engine {
       return eng
     }
-    if isForeground && engineShouldResumeOnForeground {
-      _ = try openEngineInternal(deviceName: lastInitDeviceName, retryOnInUse: true)
+    if engineShouldResumeOnForeground {
+      do {
+        _ = try openEngineInternal(deviceName: lastInitDeviceName, retryOnInUse: true)
+      } catch ForegroundEngineOpen.deferred {
+        throw UnicModuleException("[unic:suspended] {\"code\":\"suspended\",\"message\":\"engine is unavailable in the background\"}")
+      }
       self.sendEvent("onEngineResync", ["reason": "reopened"])
       if let reopened = engine {
         return reopened
@@ -1063,17 +1399,36 @@ public final class UnicEngineModule: Module {
     keyboardSyncWorkItem = nil
     metricKitSubscriber.detachEngine()
     if let eng = engine {
-      try? eng.flushResourceSample()
-      try? eng.close(nil)
       engine = nil
+      closeOwnedEngineLocked(eng)
     }
     resourceCollector.resetOnSuspension()
+  }
+
+  private func closeOwnedEngineLocked(_ eng: MobileEngine) {
+    closingEngine = eng
+    let started = DispatchTime.now()
+    do {
+      try eng.close(nil)
+      closingEngine = nil
+      let elapsed = (DispatchTime.now().uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000
+      Self.lifecycleLog.notice("Foreground Engine released in \(elapsed, privacy: .public) ms")
+    } catch {
+      Self.lifecycleLog.error("Foreground Engine release could not be confirmed")
+    }
+  }
+
+  private func checkEngineReleased() throws {
+    guard closingEngine == nil else {
+      throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"engine shutdown could not be confirmed\"}")
+    }
   }
 
   private func scheduleKeyboardSnapshotPublish(delay: TimeInterval = 0.35) {
     keyboardSyncWorkItem?.cancel()
     let work = DispatchWorkItem { [weak self] in
-      guard let self, let eng = self.engine else { return }
+      guard let self, self.isForeground, let eng = self.engine else { return }
+      self.keyboardSyncWorkItem = nil
       _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
       UnicShortcutSyncCoordinator.shared.publishTrustedDevices(engine: eng)
     }
@@ -1085,15 +1440,19 @@ public final class UnicEngineModule: Module {
     payload: UnicShortcutSyncPayload,
     targetDeviceID: String?
   ) -> UnicShortcutSyncOutcome? {
-    let eng: MobileEngine? = engineQueue.sync { self.engine }
-    guard let eng else { return nil }
-    let deadline = Date().addingTimeInterval(12.0)
+    let activeEngine: (MobileEngine, UInt64)? = engineQueue.sync {
+      guard let eng = self.engine, let generation = self.foregroundAdmission else { return nil }
+      return (eng, generation)
+    }
+    guard let (eng, generation) = activeEngine else { return nil }
+    let deadline: DispatchTime = .now() + 12.0
     let outcome = UnicShortcutSyncCoordinator.shared.commitAndWait(
       engine: eng,
       payload: payload,
       targetDeviceID: targetDeviceID,
       allowP2PConnectGrace: false,
-      deadline: deadline
+      deadline: deadline,
+      isAvailable: { self.foregroundAdmission == generation }
     )
     engineQueue.async { [weak self] in
       self?.scheduleKeyboardSnapshotPublish(delay: 0.25)
@@ -1126,6 +1485,7 @@ public final class UnicEngineModule: Module {
       guard let self = self else { return }
       let sig = Self.networkPathSignature(path)
       self.engineQueue.async {
+        guard self.isForeground else { return }
         let prev = self.lastNetworkPathSignature
         self.lastNetworkPathSignature = sig
         guard prev != nil, prev != sig else { return }
@@ -1147,7 +1507,7 @@ public final class UnicEngineModule: Module {
       delay = max(delay, last + Self.networkChangeMinInterval - now)
     }
     let item = DispatchWorkItem { [weak self] in
-      guard let self = self else { return }
+      guard let self, self.isForeground else { return }
       self.networkChangeWorkItem = nil
       self.lastNetworkChangeNotifyUptime = ProcessInfo.processInfo.systemUptime
       try? self.engine?.notifyNetworkChanged()
@@ -1159,12 +1519,10 @@ public final class UnicEngineModule: Module {
   private func stopNetworkMonitor() {
     pathMonitor?.cancel()
     pathMonitor = nil
-    engineQueue.async { [weak self] in
-      self?.lastNetworkPathSignature = nil
-      self?.networkChangeWorkItem?.cancel()
-      self?.networkChangeWorkItem = nil
-      self?.lastNetworkChangeNotifyUptime = nil
-    }
+    lastNetworkPathSignature = nil
+    networkChangeWorkItem?.cancel()
+    networkChangeWorkItem = nil
+    lastNetworkChangeNotifyUptime = nil
   }
 
   private func stopSecurityScopedSetupURL() {
@@ -1219,7 +1577,62 @@ public final class UnicEngineModule: Module {
     return (URL(fileURLWithPath: dir), files.compactMap { $0["path"].map { URL(fileURLWithPath: $0) } })
   }
 
-  private func commitPickedImage(_ image: UIImage, promise: Promise) {
+  private func commitPickedContent(
+    _ eng: MobileEngine, handleJSON: String, requestID: String,
+    deviceIdsJson: String? = nil, sendToken: MobileCancelToken? = nil
+  ) throws -> String {
+    guard let value = try JSONSerialization.jsonObject(with: Data(handleJSON.utf8)) as? [String: Any],
+          let lease = value["lease_id"] as? String else {
+      throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid content handle\"}")
+    }
+    defer { try? eng.releaseContent(lease) }
+    var request: [String: Any] = ["request_id": requestID, "lease_id": lease]
+    if sendToken != nil { request["cancel_on_context"] = true }
+    if let deviceIdsJson,
+       let ids = try? JSONSerialization.jsonObject(with: Data(deviceIdsJson.utf8)) as? [String],
+       !ids.isEmpty {
+      request["device_ids"] = ids
+    }
+    let requestJSON = String(decoding: try JSONSerialization.data(withJSONObject: request), as: UTF8.self)
+    let submission = try callGoString { eng.commitContent(sendToken, reqJSON: requestJSON, error: $0) }
+    return "{\"cancelled\":false,\"submission\":\(submission)}"
+  }
+
+  private func commitPickedFile(
+    _ url: URL, staged: PickedImageFile? = nil, deviceIdsJson: String? = nil,
+    sendSessionID: String? = nil, promise: Promise
+  ) {
+    engineQueue.async {
+      defer { staged?.remove() }
+      do {
+        let token = try self.sendSessionToken(sendSessionID)
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let eng = try self.requireEngine()
+        let values = try url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
+        guard let size = values.fileSize else {
+          throw UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected file size unavailable\"}")
+        }
+        let fileSize = Int64(size)
+        let mtime = values.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let version = "mtime:\(Int64(mtime * 1000));size:\(fileSize)"
+        let mime = (staged?.type ?? values.contentType)?.preferredMIMEType ?? "application/octet-stream"
+        let name = staged?.name ?? values.name ?? url.lastPathComponent
+        let opener = SecurityScopedFileOpener(url: url, fileSize: fileSize, version: version)
+        let handle = try callGoString { eng.importFileSource(name, mime: mime, copyIntoEngine: true, opener: opener, error: $0) }
+        promise.resolve(try self.commitPickedContent(
+          eng, handleJSON: handle, requestID: "mobile-file-\(UUID().uuidString)",
+          deviceIdsJson: deviceIdsJson, sendToken: token
+        ))
+      } catch let err as UnicModuleException {
+        promise.reject(err)
+      } catch {
+        promise.reject(UnicModuleException(formatGoError(error)))
+      }
+    }
+  }
+
+  private func commitCameraPixels(_ image: UIImage, promise: Promise) {
     engineQueue.async {
       do {
         let eng = try self.requireEngine()
@@ -1236,17 +1649,7 @@ public final class UnicEngineModule: Module {
           throw UnicModuleException("[unic:invalid_argument] {\"code\":\"invalid_argument\",\"message\":\"invalid image\"}")
         }
         let handle = try callGoString { eng.importBytes("image/png", fileName: "", data: data, error: $0) }
-        guard let value = try JSONSerialization.jsonObject(with: Data(handle.utf8)) as? [String: Any],
-              let lease = value["lease_id"] as? String else {
-          throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid content handle\"}")
-        }
-        defer { try? eng.releaseContent(lease) }
-        let request = try JSONSerialization.data(withJSONObject: [
-          "request_id": "mobile-image-\(UUID())",
-          "lease_id": lease,
-        ])
-        let submission = try callGoString { eng.commitContent(nil, reqJSON: String(decoding: request, as: UTF8.self), error: $0) }
-        promise.resolve("{\"cancelled\":false,\"submission\":\(submission)}")
+        promise.resolve(try self.commitPickedContent(eng, handleJSON: handle, requestID: "mobile-image-\(UUID())"))
       } catch let err as UnicModuleException {
         promise.reject(err)
       } catch {
@@ -1255,6 +1658,7 @@ public final class UnicEngineModule: Module {
     }
   }
 
+  @MainActor
   private func presentImagePicker(camera: Bool, promise: Promise) {
     guard let presenter = presenter(), activeMediaPicker == nil else {
       promise.reject(UnicModuleException("[unic:invalid_state] {\"code\":\"invalid_state\",\"message\":\"no available presenter\"}"))
@@ -1265,13 +1669,23 @@ public final class UnicEngineModule: Module {
       return
     }
     let coordinator = MediaPickerCoordinator { [weak self] image in
-      DispatchQueue.main.async {
-        self?.activeMediaPicker = nil
-        if let self, let image {
-          self.commitPickedImage(image, promise: promise)
-        } else {
-          promise.resolve("{\"cancelled\":true}")
-        }
+      guard let self else {
+        if case .file(let file) = image { file.remove() }
+        promise.resolve("{\"cancelled\":true}")
+        return
+      }
+      self.activeMediaPicker = nil
+      switch image {
+      case .file(let file):
+        self.commitPickedFile(file.url, staged: file, promise: promise)
+      case .cameraPixels(let pixels):
+        self.commitCameraPixels(pixels, promise: promise)
+      case .cancelled:
+        promise.resolve("{\"cancelled\":true}")
+      case .unavailable:
+        promise.reject(UnicModuleException("[unic:unavailable] {\"code\":\"unavailable\",\"message\":\"selected image file unavailable\"}"))
+      case .limitExceeded:
+        promise.reject(UnicModuleException("[unic:limit_exceeded] {\"code\":\"limit_exceeded\",\"message\":\"a file is over the size limit\"}"))
       }
     }
     activeMediaPicker = coordinator
@@ -1284,9 +1698,119 @@ public final class UnicEngineModule: Module {
       var config = PHPickerConfiguration(photoLibrary: .shared())
       config.filter = .images
       config.selectionLimit = 1
+      config.preferredAssetRepresentationMode = .current
       let picker = PHPickerViewController(configuration: config)
       picker.delegate = coordinator
       presenter.present(picker, animated: true)
+    }
+  }
+
+  private func resolvePendingEngineInitializationsLocked() {
+    while isForeground, let pending = pendingEngineInitializations.first {
+      UnicStartup.phase("engine")
+      do {
+        let snapshot = try openEngineInternal(deviceName: pending.deviceName, retryOnInUse: true)
+        pendingEngineInitializations.removeFirst()
+        UnicStartup.phase("history")
+        pending.promise.resolve(snapshot)
+      } catch ForegroundEngineOpen.deferred {
+        // Leave startup pending for the next active lifecycle callback.
+        return
+      } catch {
+        pendingEngineInitializations.removeFirst()
+        pending.promise.reject(error)
+      }
+    }
+  }
+
+  private func cancelPendingEngineInitializationsLocked() {
+    let pending = pendingEngineInitializations
+    pendingEngineInitializations.removeAll()
+    for request in pending {
+      request.promise.reject(
+        UnicModuleException("[unic:cancelled] {\"code\":\"cancelled\",\"message\":\"engine startup was cancelled\"}")
+      )
+    }
+  }
+
+  private func appBecameActive() {
+    guard let generation = setForegroundAdmission(true) else { return }
+    engineQueue.async { [self] in
+      guard foregroundAdmission == generation else { return }
+      _ = isShareSessionActiveLocked()
+      endBackgroundTaskLocked()
+      resolvePendingEngineInitializationsLocked()
+      guard foregroundAdmission == generation else { return }
+      let eng: MobileEngine
+      do {
+        eng = try requireEngine()
+      } catch {
+        settlePendingCloudLogin(.failure(error))
+        return
+      }
+      guard foregroundAdmission == generation else { return }
+      resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: eng)
+      startNetworkMonitor()
+      startPasteboardObserver()
+      updateHostCapabilities(eng, foreground: true)
+      try? eng.setRuntimeState("active")
+      if keyboardBridge.drainPendingActions(engine: eng) > 0 {
+        scheduleKeyboardSnapshotPublish(delay: 0.1)
+      } else {
+        scheduleKeyboardSnapshotPublish(delay: 0.4)
+      }
+      probePasteboardIfNeededLocked(consumeShortcutRequest: true)
+      settlePendingCloudLogin(.success(eng))
+      sendEvent("onIncomingShare", [:])
+    }
+  }
+
+  @MainActor
+  private func appEnteredBackground() {
+    guard setForegroundAdmission(false) != nil else { return }
+    let task = UnicBackgroundTask()
+    task.begin(name: "unic-engine-release") { [weak self, weak task] in
+      guard let self, let task else { return }
+      self.engineQueue.async { [self] in
+        guard self.backgroundTask === task else { return }
+        if self.isForeground {
+          self.endBackgroundTaskLocked()
+        } else {
+          self.finishBackgroundReleaseLocked()
+        }
+      }
+    }
+    let remaining = UIApplication.shared.backgroundTimeRemaining
+    let grace = min(Self.bgDrainMaxSeconds, max(0, remaining - Self.bgCloseReserveSeconds))
+    let deadline: DispatchTime = .now() + grace
+    engineQueue.async { [self] in
+      self.endBackgroundTaskLocked()
+      self.localClipboardChanged = false
+      guard !self.isForeground else {
+        task.end()
+        return
+      }
+      self.backgroundTask = task
+      self.resourceCollector.notifyLifecycleTransition(appState: "background", engine: nil)
+      self.clipboardObservation = IOSClipboardObservation()
+      self.stopPasteboardObserver()
+      self.stopNetworkMonitor()
+      let snapshotPending = self.keyboardSyncWorkItem != nil
+      self.keyboardSyncWorkItem?.cancel()
+      self.keyboardSyncWorkItem = nil
+      if snapshotPending, let eng = self.engine {
+        let snapshotDeadline = min(deadline, .now() + Self.bgSnapshotBudgetSeconds)
+        // Preserve the last complete snapshot if the short refresh cannot finish.
+        _ = try? self.keyboardBridge.publishSnapshot(engine: eng, includeMaintenance: false) {
+          task.isAvailable && !self.isForeground && .now() < snapshotDeadline
+        }
+      }
+      if let eng = self.engine, task.isAvailable, .now() < deadline, eng.hasActiveSends() {
+        self.updateHostCapabilities(eng, foreground: false)
+        self.scheduleBackgroundDrainPollLocked(eng: eng, deadline: deadline)
+        return
+      }
+      self.finishBackgroundReleaseLocked()
     }
   }
 
@@ -1298,83 +1822,40 @@ public final class UnicEngineModule: Module {
     OnCreate { [weak self] in
       guard let self else { return }
       UnicShortcutSyncCoordinator.shared.attachModule(self)
+      DispatchQueue.main.async { [weak self] in
+        if UIApplication.shared.applicationState == .active {
+          self?.appBecameActive()
+        }
+      }
     }
 
     OnAppBecomesActive { [weak self] in
-      guard let self = self else { return }
-      self.engineQueue.async {
-        if !self.isForeground { self.localClipboardChanged = false }
-        self.isForeground = true
-        _ = self.isShareSessionActiveLocked()
-        self.endBackgroundTaskLocked()
-        let eng: MobileEngine
-        do {
-          eng = try self.requireEngine()
-        } catch {
-          self.settlePendingCloudLogin(.failure(error))
-          return
-        }
-        self.resourceCollector.notifyLifecycleTransition(appState: "foreground", engine: eng)
-        self.startNetworkMonitor()
-        self.startPasteboardObserver()
-        self.updateHostCapabilities(eng, foreground: true)
-        try? eng.setRuntimeState("active")
-        if self.keyboardBridge.drainPendingActions(engine: eng) > 0 {
-          self.scheduleKeyboardSnapshotPublish(delay: 0.1)
-        } else {
-          self.scheduleKeyboardSnapshotPublish(delay: 0.4)
-        }
-        self.probePasteboardIfNeededLocked(consumeShortcutRequest: true)
-        self.settlePendingCloudLogin(.success(eng))
-        self.sendEvent("onIncomingShare", [:])
-      }
+      self?.appBecameActive()
     }
 
     OnAppEntersBackground { [weak self] in
-      guard let self = self else { return }
-      let granted = UIApplication.shared.beginBackgroundTask(withName: "unic-engine-release") { [weak self] in
-        guard let self = self else { return }
-        self.engineQueue.async {
-          if !self.isForeground {
-            self.finishBackgroundReleaseLocked()
-          } else {
-            self.endBackgroundTaskLocked()
-          }
-        }
-      }
-      self.engineQueue.async {
-        self.endBackgroundTaskLocked()
-        self.bgTaskID = granted
-        self.isForeground = false
-        self.resourceCollector.notifyLifecycleTransition(appState: "background", engine: self.engine)
-        self.clipboardObservation = IOSClipboardObservation()
-        self.stopPasteboardObserver()
-        if let eng = self.engine, granted != .invalid, eng.hasActiveSends() {
-          self.keyboardSyncWorkItem?.cancel()
-          self.keyboardSyncWorkItem = nil
-          _ = try? self.keyboardBridge.publishSnapshot(engine: eng)
-          self.updateHostCapabilities(eng, foreground: false)
-          self.scheduleBackgroundDrainPollLocked(
-            eng: eng,
-            deadline: Date().addingTimeInterval(Self.bgDrainMaxSeconds)
-          )
-          return
-        }
-        self.finishBackgroundReleaseLocked()
-      }
+      // Expo delivers this callback synchronously from UIKit's main-thread notification.
+      MainActor.assumeIsolated { self?.appEnteredBackground() }
     }
 
     OnDestroy { [weak self] in
       guard let self = self else { return }
+      let tokens = self.foregroundLock.withLock {
+        self.destroyed = true
+        return (self.startupToken, self.migrationToken)
+      }
+      tokens.0?.cancel()
+      tokens.1?.cancel()
       UnicShortcutSyncCoordinator.shared.detachModule(self)
-      self.activeMigrationCancel?.cancel()
-      self.stopPasteboardObserver()
-      self.stopNetworkMonitor()
-      self.stopSecurityScopedSetupURL()
-      self.setIdleTimerDisabled(false)
-      self.engineQueue.sync {
-        self.endBackgroundTaskLocked()
+      self.destroySendSessions()
+      self.engineQueue.async { [self] in
+        self.stopPasteboardObserver()
+        self.stopNetworkMonitor()
+        self.stopSecurityScopedSetupURL()
+        self.setIdleTimerDisabled(false)
+        self.cancelPendingEngineInitializationsLocked()
         self.shutdownEngineInternal()
+        self.endBackgroundTaskLocked()
         self.metricKitSubscriber.detachAndUnregister()
       }
     }
@@ -1445,6 +1926,7 @@ public final class UnicEngineModule: Module {
     AsyncFunction("beginLaterMigration") { () in
       do {
         self.shutdownEngineInternal()
+        try self.checkEngineReleased()
         let sess = try self.ensureSetupSession()
         try sess.beginLaterMigration()
       } catch let err as UnicModuleException {
@@ -1456,14 +1938,18 @@ public final class UnicEngineModule: Module {
 
     AsyncFunction("runSetupMigration") { (passphrase: String?) -> String in
       self.shutdownEngineInternal()
+      try self.checkEngineReleased()
       self.setIdleTimerDisabled(true)
       defer {
         self.setIdleTimerDisabled(false)
-        self.activeMigrationCancel = nil
+        self.foregroundLock.withLock { self.migrationToken = nil }
       }
       let sess = try self.ensureSetupSession()
       let token = MobileNewCancelToken()
-      self.activeMigrationCancel = token
+      self.foregroundLock.withLock {
+        if self.destroyed { token?.cancel() }
+        self.migrationToken = token
+      }
       let pwData: Data? = (passphrase?.isEmpty == false) ? passphrase!.data(using: .utf8) : nil
       let sink = MigrationProgressBridge { [weak self] stage, processed, total in
         self?.sendEvent("onMigrationProgress", [
@@ -1478,7 +1964,8 @@ public final class UnicEngineModule: Module {
     }.runOnQueue(engineQueue)
 
     AsyncFunction("cancelSetupMigration") { () in
-      self.activeMigrationCancel?.cancel()
+      let token = self.foregroundLock.withLock { self.migrationToken }
+      token?.cancel()
     }
 
     AsyncFunction("markSetupComplete") { () in
@@ -1494,11 +1981,13 @@ public final class UnicEngineModule: Module {
 
     // ---- Engine Lifecycle ----
 
-    AsyncFunction("initializeEngine") { (deviceName: String?) -> String in
-      UnicStartup.phase("engine")
-      let snapshot = try self.openEngineInternal(deviceName: deviceName, retryOnInUse: true)
-      UnicStartup.phase("history")
-      return snapshot
+    AsyncFunction("initializeEngine") { (deviceName: String?, promise: Promise) in
+      self.pendingEngineInitializations.append((deviceName, promise))
+      if self.foregroundLock.withLock({ self.destroyed }) {
+        self.cancelPendingEngineInitializationsLocked()
+        return
+      }
+      self.resolvePendingEngineInitializationsLocked()
     }.runOnQueue(engineQueue)
 
     Function("recordStartup") { (marker: String, code: String) in
@@ -1531,11 +2020,13 @@ public final class UnicEngineModule: Module {
     }
 
     AsyncFunction("shutdownEngine") { () in
-      self.endBackgroundTaskLocked()
       self.stopPasteboardObserver()
       self.stopNetworkMonitor()
       self.clipboardObservation = IOSClipboardObservation()
+      self.cancelPendingEngineInitializationsLocked()
       self.shutdownEngineInternal(keepResumeIntent: false)
+      self.endBackgroundTaskLocked()
+      try self.checkEngineReleased()
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listIncomingShares") { () -> String in
@@ -2075,7 +2566,7 @@ public final class UnicEngineModule: Module {
 
     AsyncFunction("exportHistoryImagePreview") { (historyID: String) -> String in
       let eng = try self.requireEngine()
-      let json = try callGoString { eng.exportHistoryImagePreview(historyID, error: $0) }
+      let json = try callGoString { eng.exportHistoryImagePreview(withEncoder: historyID, encoder: HEIFPreviewEncoder(), error: $0) }
       var payload = try JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any] ?? [:]
       if let path = payload.removeValue(forKey: "path") as? String {
         payload["uri"] = URL(fileURLWithPath: path).absoluteString
@@ -2114,7 +2605,17 @@ public final class UnicEngineModule: Module {
       return try callGoString { eng.countHistorySearches(nil, reqJSON: reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("commitText") { (text: String, deviceIdsJson: String?) -> String in
+    // Session cancellation must run while a submission is waiting on engineQueue.
+    AsyncFunction("beginSendSession") { () -> String in
+      try self.beginSendSession()
+    }
+
+    AsyncFunction("cancelSendSession") { (sessionID: String) in
+      self.cancelSendSession(sessionID)
+    }
+
+    AsyncFunction("commitText") { (text: String, deviceIdsJson: String?, sessionID: String?) -> String in
+      let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
       let handleJSON = try callGoString { eng.importText(text, html: "", obsKey: "", error: $0) }
       guard let hData = handleJSON.data(using: .utf8),
@@ -2127,6 +2628,7 @@ public final class UnicEngineModule: Module {
         "request_id": "mobile-text-\(UUID().uuidString)",
         "lease_id": leaseID,
       ]
+      if token != nil { commitReq["cancel_on_context"] = true }
       if let deviceIdsJson = deviceIdsJson,
          let dData = deviceIdsJson.data(using: .utf8),
          let ids = try? JSONSerialization.jsonObject(with: dData) as? [String],
@@ -2135,76 +2637,32 @@ public final class UnicEngineModule: Module {
       }
       let reqData = try JSONSerialization.data(withJSONObject: commitReq)
       let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-      return try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
+      return try callGoString { eng.commitContent(token, reqJSON: reqJSON, error: $0) }
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, promise: Promise) in
+    AsyncFunction("pickAndCommitFile") { (deviceIdsJson: String?, sessionID: String?, promise: Promise) in
+      _ = try self.sendSessionToken(sessionID)
       self.presentDocumentPicker(types: [.item]) { [weak self] urls in
-        guard let self = self else {
+        guard let self, let pickedURL = urls?.first else {
           promise.resolve("{\"cancelled\":true}")
           return
         }
-        guard let pickedURL = urls?.first else {
-          promise.resolve("{\"cancelled\":true}")
-          return
-        }
-        self.engineQueue.async {
-          let didAccess = pickedURL.startAccessingSecurityScopedResource()
-          defer {
-            if didAccess { pickedURL.stopAccessingSecurityScopedResource() }
-          }
-          do {
-            let eng = try self.requireEngine()
-            let rv = try? pickedURL.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey, .contentTypeKey, .nameKey])
-            let fileSize = Int64(rv?.fileSize ?? 0)
-            let mtime = rv?.contentModificationDate?.timeIntervalSince1970 ?? 0
-            let version = "mtime:\(Int64(mtime * 1000));size:\(fileSize)"
-            let mime = rv?.contentType?.preferredMIMEType ?? "application/octet-stream"
-            let displayName = rv?.name ?? pickedURL.lastPathComponent
-
-            let opener = SecurityScopedFileOpener(url: pickedURL, fileSize: fileSize, version: version)
-            let handleJSON = try callGoString {
-              eng.importFileSource(displayName, mime: mime, copyIntoEngine: true, opener: opener, error: $0)
-            }
-            guard let hData = handleJSON.data(using: .utf8),
-                  let hObj = try JSONSerialization.jsonObject(with: hData) as? [String: Any],
-                  let leaseID = hObj["lease_id"] as? String else {
-              throw UnicModuleException("[unic:internal] {\"code\":\"internal\",\"message\":\"invalid file handle\"}")
-            }
-            defer { try? eng.releaseContent(leaseID) }
-
-            var commitReq: [String: Any] = [
-              "request_id": "mobile-file-\(UUID().uuidString)",
-              "lease_id": leaseID,
-            ]
-            if let deviceIdsJson = deviceIdsJson,
-               let dData = deviceIdsJson.data(using: .utf8),
-               let ids = try? JSONSerialization.jsonObject(with: dData) as? [String],
-               !ids.isEmpty {
-              commitReq["device_ids"] = ids
-            }
-            let reqData = try JSONSerialization.data(withJSONObject: commitReq)
-            let reqJSON = String(data: reqData, encoding: .utf8) ?? "{}"
-            let subJSON = try callGoString { eng.commitContent(nil, reqJSON: reqJSON, error: $0) }
-            var payload: [String: Any] = ["cancelled": false]
-            if let subData = subJSON.data(using: .utf8),
-               let subObj = try? JSONSerialization.jsonObject(with: subData) {
-              payload["submission"] = subObj
-            }
-            let out = try JSONSerialization.data(withJSONObject: payload)
-            promise.resolve(String(data: out, encoding: .utf8) ?? "{\"cancelled\":false}")
-          } catch let err as UnicModuleException {
-            promise.reject(err)
-          } catch {
-            promise.reject(UnicModuleException(formatGoError(error)))
-          }
-        }
+        self.commitPickedFile(pickedURL, deviceIdsJson: deviceIdsJson, sendSessionID: sessionID, promise: promise)
       }
     }
 
-    AsyncFunction("resendHistoryItem") { (reqJSON: String) -> String in
+    AsyncFunction("resendHistoryItem") { (reqJSON: String, sessionID: String?) -> String in
+      let token = try self.sendSessionToken(sessionID)
       let eng = try self.requireEngine()
-      return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+      guard let token else {
+        return try callGoString { eng.resendHistoryItem(nil, reqJSON: reqJSON, error: $0) }
+      }
+      guard var request = try? JSONSerialization.jsonObject(with: Data(reqJSON.utf8)) as? [String: Any] else {
+        throw UnicModuleException(#"[unic:invalid_argument] {"code":"invalid_argument","message":"invalid resend history request"}"#)
+      }
+      request["cancel_on_context"] = true
+      let data = try JSONSerialization.data(withJSONObject: request)
+      return try callGoString { eng.resendHistoryItem(token, reqJSON: String(decoding: data, as: UTF8.self), error: $0) }
     }.runOnQueue(engineQueue)
 
     AsyncFunction("listReceived") { () -> String in
@@ -2230,9 +2688,11 @@ public final class UnicEngineModule: Module {
       try self.applyHistoryToClipboard(historyID)
     }.runOnQueue(engineQueue)
 
-    AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?) -> String in
+    AsyncFunction("readSystemClipboardAndCommit") { (explicit: Bool?, expectedChangeCount: Int?, sessionID: String?) -> String in
       let eng = try self.requireEngine()
-      return try self.observeCurrentPasteboardChange(eng, explicit: explicit ?? true, expectedChangeCount: expectedChangeCount)
+      return try self.observeCurrentPasteboardChange(
+        eng, explicit: explicit ?? true, expectedChangeCount: expectedChangeCount, sendSessionID: sessionID,
+      )
     }.runOnQueue(engineQueue)
 
     AsyncFunction("requestClipboardPastePermission") { () in

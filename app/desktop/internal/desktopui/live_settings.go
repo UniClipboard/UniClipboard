@@ -16,8 +16,8 @@ import (
 )
 
 // showQuickPanelPositionSetting gates the Quick Panel placement selector to
-// platforms that implement native window placement (currently Windows).
-var showQuickPanelPositionSetting = runtime.GOOS == "windows"
+// platforms that support following a text caret.
+var showQuickPanelPositionSetting = runtime.GOOS == "windows" || runtime.GOOS == "darwin"
 
 func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 	l := d.live

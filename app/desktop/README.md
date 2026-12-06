@@ -127,11 +127,11 @@ go build -o .build/unicd ./app/service/cmd/unicd
 
 ## Built-in plugin settings
 
-Open Settings > Plugins to configure Tailcat content policies and the automatic file threshold. Files and folders share the same backend permission. Policies apply immediately and remain subject to global Sync settings.
+Open **Plugins** from the activity rail and select **Tailcat sync** under **Built-in plugins** to configure content policies and the automatic file threshold. Files and folders share the same backend permission. Policies apply immediately and remain subject to global Sync settings.
 
 Content classification exposes enablement and a processor failure policy. Quit and reopen Desktop to apply these settings. The pending-restart notice remains visible until the startup settings match. Existing history remains unchanged. See [Desktop configuration](../../docs/architecture/desktop-runtime.md#built-in-plugin-management).
 
-In Settings > Plugins > Content classification, select Add rule. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
+Open **Plugins** from the activity rail, select **Content classification** under **Built-in plugins**, and select **Add rule**. Enter a Go regular expression and the tag to apply. Enter a new tag name, an existing custom tag name, or a built-in tag ID such as `builtin:code`. Save the rule and restart the service. When several rules match, each rule contributes its tag. Each device applies its own rules to its local history. See the [TOML equivalent](../../docs/contracts/plugin-contract.md#built-in-content-classification).
 
 Under Default regular expression rules, use the individual switches for Color, Version number, UUID, IPv4 address and File path. These rules start enabled. Each matches the entire text after trimming surrounding whitespace. Restart the service to apply switch changes.
 

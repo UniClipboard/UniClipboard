@@ -53,7 +53,13 @@ quick_panel_double_tap = ""           # off, alt, control, or meta
 
 `quick_panel_double_tap` enables opening the panel by double-tapping a modifier key (off by default; requires Accessibility permission on macOS and is not supported on Wayland). See [Configuration](../reference/configuration) for full details.
 
-![Shortcut bindings and system permission status in Settings → Quick Panel](/images/docs/core-features/quick-panel-settings.png)
+![Quick Panel settings on Windows showing shortcut bindings and popup position](/images/docs/core-features/quick-panel-settings.png)
+
+## Popup position
+
+On macOS and Windows, open **Settings → Quick Panel → Position → Popup position**. Choose **Screen center** (the default), **Follow mouse pointer**, or **Follow text cursor**.
+
+**Follow text cursor** opens the panel below the insertion point, or above it if space is limited. If the insertion point is unavailable, the panel tries a compact input field and then the mouse pointer. On macOS, grant Accessibility permission to locate the insertion point or input field.
 
 ## Platform Differences & Permissions
 

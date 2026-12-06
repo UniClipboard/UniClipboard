@@ -6,15 +6,13 @@
 # Forbidden: Premature runtime claims, lost settings, missing restart notice, fixture-only acceptance or old service residue.
 
 start
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
-plugin-back-in-toolbar
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
+ui-wait toolbar 内容分类
 screenshot classification-toolbar
 ui-enabled switch '启用内容分类'
 ui-click switch 启用内容分类
@@ -30,42 +28,36 @@ ui-click switch 启用内容分类
 config-equals plugins.instances.builtin.classify.enabled false
 ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
 config-equals plugins.instances.builtin.classify.on_error null
-ui-enabled button '返回插件列表'
-ui-click button 返回插件列表
-ui-absent button 返回插件列表
+ui-click listItem '~^插件市场(, [0-9]+)?$'
+ui-wait toolbar 插件市场
 processor-probe enabled
 screenshot processors-pending
 restart-desktop
 processor-probe disabled
 restart-clear
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
 config-equals plugins.instances.builtin.classify.enabled false
 ui-enabled switch '启用内容分类'
 ui-click switch 启用内容分类
 config-equals plugins.instances.builtin.classify.enabled true
-ui-enabled button '返回插件列表'
-ui-click button 返回插件列表
-ui-absent button 返回插件列表
+ui-click listItem '~^插件市场(, [0-9]+)?$'
+ui-wait toolbar 插件市场
 screenshot processors-enable-pending
 restart-desktop
 processor-probe enabled
 restart-clear
-ui-wait listItem 设置…
-ui-click listItem 设置…
-ui-wait listItem 插件
-ui-click listItem 插件
-ui-absent button 文本工具
+ui-wait button 插件
+ui-click button 插件
+ui-absent listItem 文本工具
 screenshot processors-active
-ui-enabled button '内容分类'
-ui-reveal button 内容分类
-ui-click button 内容分类
+ui-enabled listItem '内容分类'
+ui-reveal listItem 内容分类
+ui-click listItem 内容分类
 ui-value popUpButton 处理失败时 '跟随全局（继续处理）'
 config-equals plugins.instances.builtin.classify.on_error null
 restart-clear

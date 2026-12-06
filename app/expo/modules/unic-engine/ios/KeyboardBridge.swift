@@ -282,13 +282,18 @@ final class KeyboardBridge {
   // MARK: - Snapshot Publisher
 
   @discardableResult
-  func publishSnapshot(engine: MobileEngine) throws -> Int {
+  func publishSnapshot(
+    engine: MobileEngine,
+    includeMaintenance: Bool = true,
+    hasTime: () -> Bool = { true }
+  ) throws -> Int {
+    guard hasTime() else { return 0 }
     _ = try ensureDirectories()
     guard let snapURL = snapshotURL, let thumbsDir = thumbnailsDir, let imgsDir = imagesDir else {
       return 0
     }
 
-    _ = drainPendingActions(engine: engine)
+    if includeMaintenance { _ = drainPendingActions(engine: engine) }
 
     // 1. Resolve self device name and remote device name map.
     var selfDeviceName = "iPhone"
@@ -360,6 +365,7 @@ final class KeyboardBridge {
     var imageCount = 0
 
     for raw in merged {
+      guard hasTime() else { return 0 }
       guard items.count < Self.maxItems,
             let id = raw["id"] as? String,
             let kind = raw["kind"] as? String else { continue }
@@ -481,10 +487,14 @@ final class KeyboardBridge {
       selfDeviceName: selfDeviceName,
       items: items
     )
+    guard hasTime() else { return 0 }
     let encoded = try JSONEncoder().encode(snapshot)
+    guard hasTime() else { return 0 }
     try writeAtomic(data: encoded, to: snapURL)
-    pruneOrphans(in: thumbsDir, keeping: keepThumbs)
-    pruneOrphans(in: imgsDir, keeping: keepImages)
+    if includeMaintenance {
+      pruneOrphans(in: thumbsDir, keeping: keepThumbs)
+      pruneOrphans(in: imgsDir, keeping: keepImages)
+    }
     return items.count
   }
 

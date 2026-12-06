@@ -177,7 +177,9 @@ func TestBackendInstanceDirAndLock(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: lock must be released on close: %v", id, err)
 		}
-		l.release()
+		if err := l.release(); err != nil {
+			t.Fatalf("%s: release reopened instance lock: %v", id, err)
+		}
 	}
 
 	own := chanInstance()

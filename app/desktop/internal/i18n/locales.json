@@ -1201,7 +1201,7 @@
   },
   "已接收": {
     "en": "Received",
-    "ja": "受信済み",
+    "ja": "受信完了",
     "pt-BR": "Recebido",
     "ru": "Получено"
   },
@@ -9605,12 +9605,6 @@
     "pt-BR": "Recebido de %s",
     "ru": "Получено от %s"
   },
-  "已接收": {
-    "en": "Received",
-    "ja": "受信完了",
-    "pt-BR": "Recebido",
-    "ru": "Получено"
-  },
   "已接收 %s": {
     "en": "Received %s",
     "ja": "%s 受信済み",
@@ -12719,12 +12713,6 @@
     "pt-BR": "Canal externo · ",
     "ru": "Внешний канал · "
   },
-  "失败": {
-    "en": "Failed",
-    "ja": "失敗",
-    "pt-BR": "Falhou",
-    "ru": "Ошибка"
-  },
   "审计保留": {
     "en": "Audit retention",
     "ja": "監査ログの保持",
@@ -14404,5 +14392,191 @@
     "ja": "接続を復旧できませんでした。相手のデバイスがオンラインで、両方のデバイスが同じマネージド DERP リレーを使用していることを確認してください。",
     "pt-BR": "Não foi possível recuperar a conexão. Verifique se o outro dispositivo está online e se ambos usam o mesmo relay DERP gerenciado.",
     "ru": "Не удалось восстановить подключение. Убедитесь, что другое устройство в сети и оба устройства используют один управляемый ретранслятор DERP."
+  },
+  "执行顺序": {
+    "en": "Execution Order",
+    "ja": "実行順序",
+    "pt-BR": "Ordem de execução",
+    "ru": "Порядок выполнения"
+  },
+  "高级设置": {
+    "en": "Advanced Settings",
+    "ja": "詳細設定",
+    "pt-BR": "Configurações avançadas",
+    "ru": "Дополнительные настройки"
+  },
+  "%d 更新": {
+    "en": "%d update",
+    "ja": "%d 件の更新",
+    "pt-BR": "%d atualização",
+    "ru": "%d обн."
+  },
+  "第三方插件": {
+    "en": "Third-Party Plugins",
+    "ja": "サードパーティプラグイン",
+    "pt-BR": "Plugins de terceiros",
+    "ru": "Сторонние плагины"
+  },
+  "尚未安装第三方插件，可在上方「插件市场」一键安装。": {
+    "en": "No third-party plugins installed yet. Install extensions from the Marketplace above.",
+    "ja": "サードパーティプラグインはまだありません。上の「マーケットプレイス」からワンクリックで追加できます。",
+    "pt-BR": "Nenhum plugin de terceiros instalado. Instale extensões no Marketplace acima.",
+    "ru": "Сторонние плагины не установлены. Установите расширения в Маркете выше."
+  },
+  "流水线阶段": {
+    "en": "Pipeline Stage",
+    "ja": "パイプライン段階",
+    "pt-BR": "Etapa do pipeline",
+    "ru": "Этап конвейера"
+  },
+  "开箱即用 · 无需配置": {
+    "en": "Ready to Use · No Setup Required",
+    "ja": "設定不要ですぐに使えます",
+    "pt-BR": "Pronto para usar · Sem configuração",
+    "ru": "Готово к работе · Настройка не требуется"
+  },
+  "启用后，在剪贴板历史中右键图片条目即可使用「导出」动作将其原样保存为本地文件。": {
+    "en": "When enabled, right-click an image item in clipboard history and choose Export to save it locally.",
+    "ja": "有効にすると、クリップボード履歴の画像項目を右クリックして「書き出し」からそのままローカルに保存できます。",
+    "pt-BR": "Quando ativado, clique com o botão direito em uma imagem no histórico e escolha Exportar para salvá-la localmente.",
+    "ru": "Когда включено, нажмите правой кнопкой по изображению в истории и выберите «Экспорт», чтобы сохранить файл на диск."
+  },
+  "分类策略": {
+    "en": "Classification Policy",
+    "ja": "分類ポリシー",
+    "pt-BR": "Política de classificação",
+    "ru": "Политика классификации"
+  },
+  "有 %d 款已安装插件可更新": {
+    "en": "%d installed plugin updates available",
+    "ja": "%d 件のインストール済みプラグインに更新があります",
+    "pt-BR": "%d atualizações disponíveis para plugins instalados",
+    "ru": "Доступно обновлений для плагинов: %d"
+  },
+  "全部更新": {
+    "en": "Update All",
+    "ja": "すべて更新",
+    "pt-BR": "Atualizar tudo",
+    "ru": "Обновить все"
+  },
+  "前置拦截 (Guard)": {
+    "en": "Guard",
+    "ja": "事前ブロック (Guard)",
+    "pt-BR": "Proteção (Guard)",
+    "ru": "Защита (Guard)"
+  },
+  "内容处理 (Annotate)": {
+    "en": "Annotate",
+    "ja": "コンテンツ処理 (Annotate)",
+    "pt-BR": "Processamento (Annotate)",
+    "ru": "Обработка (Annotate)"
+  },
+  "本地保存": {
+    "en": "Save Locally",
+    "ja": "ローカル保存",
+    "pt-BR": "Salvar localmente",
+    "ru": "Локальное сохранение"
+  },
+  "同步发送 & 异步富化": {
+    "en": "Sync & Enrich",
+    "ja": "同期送信・非同期リッチ化",
+    "pt-BR": "Sincronização e enriquecimento",
+    "ru": "Синхронизация и обогащение"
+  },
+  "流水线按固定阶段运行：前置拦截（Guard）→ 内容处理（Annotate）→ 本地保存 → 同步发送。调整顺序仅影响同一阶段内的插件先后，修改后需重启桌面端生效。": {
+    "en": "The pipeline runs in fixed stages: Guard -> Annotate -> Local Save -> Sync. Reordering only affects plugins within the same stage and takes effect after restart.",
+    "ja": "パイプラインは固定の段階（事前ブロック → コンテンツ処理 → ローカル保存 → 同期送信）で実行されます。順序変更は同一段階内のプラグインにのみ適用され、再起動後に反映されます。",
+    "pt-BR": "O pipeline executa em etapas fixas: Guard -> Annotate -> Salvar localmente -> Sincronizar. A reordenação afeta apenas plugins da mesma etapa e entra em vigor após reiniciar.",
+    "ru": "Конвейер выполняется по фиксированным этапам: Guard -> Annotate -> Локальное сохранение -> Синхронизация. Порядок влияет только на плагины внутри одного этапа и применяется после перезапуска."
+  },
+  "同步后端（本地保存后并发派发）": {
+    "en": "Sync Backends (Dispatched After Local Save)",
+    "ja": "同期バックエンド（ローカル保存後に並列配信）",
+    "pt-BR": "Backends de sincronização (enviados em paralelo após salvar)",
+    "ru": "Бэкенды синхронизации (запускаются параллельно после сохранения)"
+  },
+  "并发同步阶段": {
+    "en": "Parallel Sync Stage",
+    "ja": "並列同期段階",
+    "pt-BR": "Sincronização paralela",
+    "ru": "Параллельная синхронизация"
+  },
+  "手动安装与开发调试": {
+    "en": "Manual Install & Development",
+    "ja": "手動インストールと開発",
+    "pt-BR": "Instalação manual e desenvolvimento",
+    "ru": "Ручная установка и разработка"
+  },
+  "从 Git 仓库链接手动安装": {
+    "en": "Install Manually from Git Repository URL",
+    "ja": "Git リポジトリ URL から手動インストール",
+    "pt-BR": "Instalar manualmente via URL de repositório Git",
+    "ru": "Установить вручную по ссылке на Git-репозиторий"
+  },
+  "从公开 GitHub 仓库安装尚未上架插件市场的扩展。": {
+    "en": "Install extensions outside the marketplace from public GitHub repositories.",
+    "ja": "マーケットプレイスに未掲載の拡張機能を、公開 GitHub リポジトリからインストールします。",
+    "pt-BR": "Instale extensões de repositórios públicos do GitHub que ainda não estão no marketplace.",
+    "ru": "Устанавливайте расширения из публичных репозиториев GitHub, которые ещё не представлены в каталоге."
+  },
+  "从链接安装…": {
+    "en": "Install from URL...",
+    "ja": "URL からインストール…",
+    "pt-BR": "Instalar por URL...",
+    "ru": "Установить по URL…"
+  },
+  "内容处理": {
+    "en": "Processor",
+    "ja": "コンテンツ処理",
+    "pt-BR": "Processamento",
+    "ru": "Обработка"
+  },
+  "社区": {
+    "en": "Community",
+    "ja": "コミュニティ",
+    "pt-BR": "Comunidade",
+    "ru": "Сообщество"
+  },
+  "本地": {
+    "en": "Local",
+    "ja": "ローカル",
+    "pt-BR": "Local",
+    "ru": "Локальный"
+  },
+  "作者": {
+    "en": "Author",
+    "ja": "作成者",
+    "pt-BR": "Autor",
+    "ru": "Автор"
+  },
+  "能力与阶段": {
+    "en": "Capabilities & Stage",
+    "ja": "機能と段階",
+    "pt-BR": "Recursos e etapa",
+    "ru": "Возможности и этап"
+  },
+  "处理策略": {
+    "en": "Processing Policy",
+    "ja": "処理ポリシー",
+    "pt-BR": "Política de processamento",
+    "ru": "Политика обработки"
+  },
+  "免配置插件": {
+    "en": "Zero-Config Plugin",
+    "ja": "設定不要のプラグイン",
+    "pt-BR": "Plugin sem configuração",
+    "ru": "Плагин без настройки"
+  },
+  "此插件无需账号或参数设置。保持启用状态，即可在剪贴板条目的动作菜单中一键触发。": {
+    "en": "No account or configuration needed. Keep it enabled to trigger it directly from any clipboard item action menu.",
+    "ja": "アカウントや設定は不要です。有効にしたまま、クリップボード項目のアクションメニューからすぐに実行できます。",
+    "pt-BR": "Nenhuma conta ou configuração necessária. Mantenha ativado para usar pelo menu de ações do histórico.",
+    "ru": "Учётная запись и настройка не требуются. Держите плагин включённым, чтобы запускать его из меню действий записи."
+  },
+  "策略设置": {
+    "en": "Policy Settings",
+    "ja": "ポリシー設定",
+    "pt-BR": "Configurações de política",
+    "ru": "Настройки политики"
   }
 }

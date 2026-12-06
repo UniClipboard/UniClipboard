@@ -90,7 +90,7 @@ releases the shortcut when that slot clears, hides, expires, or is replaced. A
 pointer action can complete after the service consumes its slot and broadcasts
 the clear event. Settings > Shortcuts exposes `desktop.cue.*` (including
 `allow_local_copy`, defaulting to false) and the six host-owned Quick Open
-toggles (`desktop.quick_open.*`), while Settings > Plugins excludes host Quick
+toggles (`desktop.quick_open.*`), while the Plugins workspace excludes host Quick
 Open from the built-in plugin list.
 
 The single Desktop executable runs Helper as `--role helper`. Helper and the
@@ -101,9 +101,20 @@ Existing resource metrics and crash reports keep the `tray` role label.
 
 ## Built-in plugin management
 
-Settings > Plugins lists Tailcat sync, the Sensitive Content Guard, Smart Preview, and content classification. Plugin details use a compact back icon immediately before the toolbar title. The icon retains the translated “Back to plugins” accessible name and tooltip; the plugin list has no back icon. The detail pages edit the existing configuration through the revision-checked local API. Plugin maps and pointer values are copied before editing; failed writes retain the authoritative service snapshot. A successful save publishes the returned configuration on the view thread before controls accept another write. Saved-but-unapplied and invalid-file states remain visible. The list shows capability tags, the plugin ID, an inline enable switch (Tailcat is fixed on) and a name or ID filter. A detail page has an entity header, and an overview with capability, event and run-state facts.
+Open Plugins from the Activity Rail. Its sidebar links directly to each built-in
+plugin, including Tailcat sync, Sensitive Content Guard, Smart Preview, content
+classification and Export. A detail page shows the plugin name in the toolbar.
+Its header shows status and offers an enable switch for independently
+configurable plugins. The overview shows capabilities, pipeline stage and
+subscribed events.
 
-Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes` backend policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. The automatic threshold uses the selected files' total byte count; explicit sends bypass only that threshold. Global synchronization permissions and automatic-directory intent remain on Settings > Sync. Tailcat stays assembled and cannot be independently disabled or uninstalled.
+The detail pages edit the existing configuration through the revision-checked
+local API. Desktop copies plugin maps and pointer values before editing and
+retains the authoritative service snapshot after a failed write. A successful
+save publishes the returned configuration on the view thread before controls
+accept another write. Saved-but-unapplied and invalid-file states remain visible.
+
+Tailcat exposes its standard `text`, `images`, `files` and `auto_file_max_bytes` backend policies. They apply immediately. The file permission covers files and entire directory snapshots, including empty trees. The automatic threshold uses the selected files' total byte count; explicit sends bypass only that threshold. Global synchronization permissions and automatic-directory intent remain on Settings > Sync. The Tailcat detail limits its controls to these backend policies.
 
 Content classification exposes enablement and a processor failure policy. The dropdown offers inheritance from `plugins.on_error`, explicit continue and explicit block-sync choices. The inherited choice shows the current global policy; the accessible value shows the displayed choice. These settings apply after restarting the service. Quitting and reopening Desktop restarts a tray-owned service. An independently started service requires a separate restart by its owner. The Plugins page shows a pending-restart notice and does not claim the saved intent is already running. Service restart notices across Settings and Devices expose a restart action. The tray closes the graphical views, restarts its owned service, and reopens the main window. If the tray cannot close a view, it returns the error to the requesting window so the user can retry. Reverting to the startup settings clears the restart notice. Existing history is not reprocessed.
 
@@ -113,9 +124,18 @@ The built-in settings are host forms. See the [execution receipt](../exec/deskto
 
 ## External plugin settings
 
-The Plugins page shows a single restart banner at the top when plugin configuration or the selected external plugin's settings require a restart.
+The Plugins workspace shows a single restart notice when plugin configuration
+or the selected external plugin's settings require a restart.
 
-Settings > Plugins lists external plugins discovered by the service. An external plugin detail page shows enablement, pending restart and any form defined by its manifest. The mygo renderer uses the same portable Schema as the service. Password fields show presence and allow replacement or clearing. Save checks the last revision. The service hot-replaces running Lua settings and reports a restart for Go settings. Install and uninstall are CLI operations.
+The Plugins sidebar lists installed external plugins discovered by the service.
+It shows the instance ID alongside the name for additional runtime instances.
+An external plugin detail page shows enablement, pending restart and any form
+defined by its manifest. The mygo renderer uses the same portable Schema as the
+service. Password fields show presence and allow replacement or clearing. Save
+checks the last revision for the selected instance. After a successful update,
+Desktop reloads the selected instance's Schema and revision if that instance
+uses the updated implementation. The service hot-replaces running Lua settings
+and reports a restart for Go settings.
 
 The detail and list names come from the manifest's text for the current UI language, then the marketplace entry, then the plugin ID; the subtitle never repeats the ID. Schema `title`, `description`, `group` and `option_labels` resolve the same way through `x-unic-ui.i18n` (see [plugin contract](../contracts/plugin-contract.md#展示文本与多语言)). Top-level schema fields carry the same inset as a settings row, the instance-creation control is a settings row, and the sync policy caption is the group footer.
 
@@ -740,9 +760,10 @@ Action declaration's execution deadline.
 
 ## Online plugin marketplace
 
-Settings > Plugins opens with an Obsidian-style Plugin Marketplace card above
-the installed third-party plugins and built-in features. `GET /v1/plugins/marketplace`
-reads a static JSON registry from the official mirror by default and falls back
+The Plugins workspace opens in the Plugin Marketplace. Its sidebar also links
+to the built-in plugins, installed third-party plugins, Execution Order and
+Advanced Settings. `GET /v1/plugins/marketplace` reads a static JSON registry
+from the official mirror by default and falls back
 to GitHub. `UNIC_PLUGIN_REGISTRY_URL` overrides the registry and accepts `off`
 for offline bundled mode. The service caches
 validated entries locally under `$UNIC_HOME/plugins/marketplace-cache.json`,
@@ -752,12 +773,14 @@ and [Wormhole](https://github.com/UniClipboard/unic-plugin-wormhole) share
 Actions. The Wormhole link contains the decryption key and follows normal
 Action result history and sync policy.
 
-The marketplace lists one plugin per row beside a detail pane. Each card shows
-the available author, version, category and install status. Cards, the detail
-pane and the featured plugin can show the catalog
+The marketplace lists one plugin per row. Wide windows show the selected
+plugin beside the list. Narrow windows open the list first, show the detail
+when a user selects a card, and provide toolbar navigation back to the list.
+Each card shows the available author, version, category and install status.
+Cards and details can show the catalog
 [icon](../contracts/plugin-contract.md#display-icon) before installation.
 Desktop resolves a shared image for an installed plugin implementation and
-uses it in marketplace views, installed lists, settings, execution order and
+uses it in marketplace views, sidebar entries, settings, execution order and
 installation notices. Sync channel and path rows use the icon of their backend
 instance's implementation. Native device and source application icons retain
 their existing roles.
@@ -767,13 +790,18 @@ transfer toolbar and live delivery detail show plugin icons for external
 targets. Without a live operation, the delivery detail uses persisted
 per-backend summaries when available. These summaries describe the local
 send outcome and do not establish remote receipt.
-Selecting a card updates the detail pane and exposes the selected state to accessibility. The
-marketplace and plugin list use quiet 28-DIP toolbar controls for navigation,
-catalog refresh, update checks and the overflow menu.
+The marketplace exposes the selected card state to accessibility. The Plugins
+workspace uses quiet 28-DIP toolbar controls for update checks and the
+overflow menu.
 
 One-click install and update call `POST /v1/plugins/install`, reusing the
 existing GitHub commit-locked, SHA-256-verified installer
-with a three-minute Desktop worker budget. Eligible active Go plugins switch
+with a three-minute Desktop worker budget. The marketplace, individual plugin
+details and Update All share a single update task per implementation. Any
+instance view for that implementation shows the same progress and can cancel
+the task. Each completed update refreshes that implementation's rows. The
+configuration action from an instance update opens that instance. Eligible
+active Go plugins switch
 versions in the current service. The installed and running versions match
 after the update, and Desktop uses the returned restart state for its notice.
 An invalid replacement leaves the previous version selected and running.
@@ -781,6 +809,7 @@ Uninstall (`DELETE /v1/plugins/{id}`)
 and rollback (`POST /v1/plugins/{id}/rollback`) update the immutable
 installation lock and mark restart required while preserving history and local
 configuration. Zero-config plugins omit empty settings sections and display
-their declared Actions, usage steps and privacy boundary. Execution order
-(`plugins.order`), global `plugins.on_error` policy and manual URL install stay
-under the overflow menu.
+their declared Actions, usage steps and privacy boundary. Execution Order
+edits `plugins.order`. Advanced Settings contains the global `plugins.on_error`
+policy, plugin mirror and manual URL install. The overflow menu also opens
+these pages and the manual install dialog.

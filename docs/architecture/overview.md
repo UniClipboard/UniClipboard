@@ -90,7 +90,27 @@ The main demo keeps its 1100×720 default window and shared history/device/setti
 
 Application-owned Desktop windows are created through `internal/windowchrome`. On Linux, the custom main window, Quick Panel list and its preview and Actions flyout share surface setup and clipping. The panel uses a frameless, fixed-size window. mygo owns the flyout's parent, placement and focus behavior. The Update window uses the system frame.
 
-Sidebar navigation keeps one caller-owned selection. Navigation rows and the full-width More button draw their keyboard focus rings inside their bounds. The scroll viewport preserves all four edges when the control is fully visible. Selected rows use a quiet neutral surface (elevated white with a hairline border in light mode, soft borderless tint in dark mode) with primary labels and an accent leading icon (leaving tag swatches and device dots legible), distinct from the subtle neutral hover wash. A quiet 28-DIP chrome button toggles the sidebar without competing with navigation selection. The main Desktop shell uses a unified 250-DIP single-column `SidebarNav` with a fixed bottom workspace footer (Devices with pending-approval badge, Plugins with update badge, and Settings with shortcut hint and warning dot) separated from the scroll viewport by a hairline divider, keeping workspace switching fixed outside the scroll viewport. Devices, Plugins and Settings place Back with an Esc hint in the sidebar top band. On macOS it sits between the traffic lights and the sidebar toggle. When host caption buttons occupy the leading sidebar band, Back uses the adjacent content toolbar. Clicking Back returns to History. Escape dismisses the active overlay or detail first when that layer handles the key. The scroll body pairs a symmetric 12-DIP leading margin with a 12-DIP trailing lane for the 4-DIP translucent overlay scrollbar so row content and counts stay clear. Navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons (8-DIP circular tag swatches), 2-DIP intra-section gaps, 14-DIP section separation, quiet 24-DIP section commands aligned with row counts, and a label-aligned secondary More row with a subtle trailing chevron. Built-in content tags default off in the sidebar (opt-in from the tag manager) and sidebar tag labels omit redundant `#` prefixes.
+Sidebar navigation keeps one caller-owned selection. Navigation rows and the
+full-width More button draw keyboard focus rings inside their bounds. The scroll
+viewport preserves all four edges when the control is fully visible. Standard
+selected rows use a quiet neutral surface and an accent leading icon. The
+34-DIP marketplace row uses an accent selection surface. Plugin rows can show
+the plugin's own image or glyph.
+
+The main Desktop shell keeps workspace switching in a 58-DIP Activity Rail
+beside a 214-DIP contextual sidebar. Below 540 DIP of zoom-adjusted window
+width, workspace buttons move into the sidebar overlay. The rail shows pending
+device approvals, plugin updates and settings warnings. The quiet 28-DIP
+toolbar button toggles the contextual sidebar. Escape dismisses the active
+overlay or detail before workspace navigation. The plugin marketplace uses
+list and detail navigation below 760 DIP. See [online plugin marketplace](desktop-runtime.md#online-plugin-marketplace).
+
+The sidebar scroll body reserves space for its overlay scrollbar. Standard
+navigation uses 30-DIP rows, 13-DIP `body-2` typography, 16-DIP icons and
+8-DIP tag swatches. Section commands align with row counts. The More row
+uses a trailing chevron. Built-in content tags default off in the sidebar.
+Users can show them from the tag manager. Sidebar tag labels omit redundant
+`#` prefixes.
 
 The history toolbar retains command hit targets, search disclosure and list/grid switching. The search model in `desktopui/search_model.go` handles @ devices, # tags, / types, on: time and ext: extensions; candidates, counts, badges, keyboard completion, literal fallback and caret-preserving edits share the existing filter state. One Escape clears the search text and conditions and dismisses open candidates. Escape in an empty focused search returns focus to the history area in the wide toolbar. In the narrow toolbar, it collapses search and focuses the search trigger. Badge removal resets its dimension; Backspace in an empty query removes the last badge while preserving other dimensions. Native modifiers remain host-specific.
 
@@ -187,7 +207,7 @@ The fixture accepts filters explicitly, combines values with OR within a dimensi
 The standalone fixture never creates an Engine client and records restore/paste/send/open/reveal as simulated effects. The normal Desktop uses the same composition through a separate live-data binding and its native host dispatch; fixture success does not establish those real integrations.
 The standalone entry can start in history, disconnected or empty state with `--quick-state`.
 The daemon-backed Desktop shares the renderer through its live binding. The independently launched demo keeps its isolated fixture data and effects.
-The standalone demo uses isolated fixtures. The production quick-panel role reuses the live history binding from `NewDesktop` and creates its own history window and satellite. It uses the daemon clipboard adapter on macOS and its own clipboard board on Windows and Linux. The running `unicd` coordinates both paths. The tray owns global shortcuts, including the optional Windows Win+V binding. See the [Quick Panel contract](../contracts/desktop-quick-panel-contract.md).
+The standalone demo uses isolated fixtures. The production quick-panel role reuses the live history binding from `NewDesktop` and creates its own history window and satellite. It uses the daemon clipboard adapter on macOS and its own clipboard board on Windows and Linux. The running `unicd` coordinates both paths. The tray owns global shortcuts, including the optional Windows Win+V binding. On macOS and Windows, the panel can open near the text caret. The Desktop host samples the external target before it creates the panel window. The shared placement code uses the display work area to flip and clamp the window. See the [Quick Panel contract](../contracts/desktop-quick-panel-contract.md).
 The [quick panel acceptance guide](../../app/desktop/QUICK-PANEL-DEMO.md) records the source map, reproduction steps, artifact format and differences.
 The explicit `quick-panel-screenshots` export composes separately rendered history and satellite rasters at 2x scale and records source and image hashes.
 View-level E2E verifies mygo input and layout without opening a native app. Native focus, multi-monitor placement, icon/font rendering and one-to-one visual acceptance remain unverified.
@@ -310,6 +330,28 @@ resident PSS separately from proportional swap.
 Without Full Access, the iOS Keyboard Extension reads text and links from the
 local App Group snapshot and inserts them through the active text input.
 Full Access enables image clipboard actions, changes to pins, and live sync.
+The iOS main app and keyboard take turns holding the Engine's App Group data
+directory lock. The main app admits its normal Engine startup when iOS reports
+the app active. It defers a pending initialization until the app becomes active
+again. The keyboard admits startup while its view is visible. Lifecycle
+callbacks revoke the current startup generation before queuing shutdown.
+Engine close attempts storage shutdown before releasing the data directory
+lock. An error in either step leaves release unconfirmed.
+
+The main app reserves background execution time for release and stops draining
+active sends before that reserve. Snapshot refreshes run while the app is
+active. During handoff, a pending refresh checks the short snapshot budget
+between items and before publishing. The last complete snapshot remains
+available if the refresh cannot finish. The keyboard releases its Engine under
+a scoped system activity after its view closes. The Shortcuts background entry
+requests execution time before opening an independent Engine. It leaves time
+for release and keeps its work budget separate from normal foreground startup.
+
+The iOS host records Engine close success or failure in the local system log.
+A host that cannot confirm a close keeps ownership of that instance and stops
+opening replacement instances through the same entry point.
+See the [Engine lifecycle contract](../contracts/engine-contract.md#4-生命周期).
+
 The iOS Keyboard Extension places its dismiss button immediately after Delete
 in the edit row. The dismiss button remains visible when history is empty or
 Full Access is off. The edit row uses an icon-only undo key with the same width
@@ -397,17 +439,25 @@ only the host's image previews.
 
 The history views obtain file names through short-lived content leases. The
 Android and iOS history views display single PNG and JPEG files with image
-previews. Copy, export, and send continue to use the original file. The mobile
-binding checks the image header against the file extension and limits each
-file preview to 32 MiB and 16 million pixels. File records without an
-eligible preview use the file presentation. The iOS Keyboard Extension
-includes eligible image files in both live history and the shared snapshot.
-It uses the same thumbnail and image-copy limits as other keyboard images.
+previews. The mobile binding checks the image header against the file extension
+and limits each file preview input to 32 MiB and PNG or JPEG previews to
+16 million pixels. For a single HEIC or HEIF file, the history view asks the
+local system decoder for a PNG thumbnail with a longest edge of 1,024 pixels.
+Android uses its decoder on Android 9 and later when it supports the image.
+The binding publishes the validated thumbnail in the private preview cache.
+The file card remains usable if a preview is unavailable. Export and send
+use the original file. The iOS Keyboard Extension includes eligible PNG
+and JPEG files in both live history and the shared snapshot. It uses the same
+thumbnail and image-copy limits as other keyboard images.
 
-The native hosts import camera and photo selections as PNG representations. The
-photo and document exporters stream the saved parts with their original bytes.
-System sharing uses native share sheets. Directory details show up to 200
-entries from the stored snapshot or the direct children of a live reference.
+Photo pickers stream the supplied file bytes through the Engine's existing file
+submission path. iOS requests the current photo representation from the system.
+Android camera capture supplies its JPEG file. The iOS camera uses its file URL
+when available and uses a bounded PNG representation when it supplies pixels.
+These file submissions follow the existing file sync policy. The photo and
+document exporters stream the saved parts with their original bytes. System
+sharing uses native share sheets. Directory details show up to 200 entries from
+the stored snapshot or the direct children of a live reference.
 
 The client coalesces Engine events by kind. History, device and status reads
 run independently. Startup, foreground reconciliation and resync refresh all
@@ -451,20 +501,40 @@ requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. Dismissing the sheet keeps the history
 record. Both entry points require an explicit device selection, and sending
 reuses the stored record. The sheet reads transfer status from the Engine.
+Each opening ranks trusted devices by descending local count of explicit
+sends queued from the sheet. Ties use the Engine's device creation order.
+The app saves the counts on this device across restarts. The ranking uses the
+counts from when the sheet opened. Connection and relay availability update
+on the existing cards without changing their order.
+The user can dismiss the sheet during preparation, queueing, transfer, or
+confirmation. Dismissal cancels unfinished work submitted by that opening.
+A late file picker or clipboard result cannot start another send from the
+closed sheet. Saved history and completed deliveries keep their results.
 
 When clipboard detection is enabled, the iOS host probes for text or images
 after the main screen subscribes and when the application returns to the
 foreground. Auto-push reads eligible new content through the Engine clipboard
 observation pipeline. With Auto-push off, Home offers a manual read. If an
 automatic read cannot obtain the content or the observation fails, Home offers
-the same manual read. Both paths follow the Engine automatic sync policy and
-suppress clipboard writes made by the app or its keyboard. The paste permission
-buttons in onboarding and Settings read and discard the clipboard payload.
-They do not submit it to the Engine.
+the same manual read. The automatic observation pipeline follows the Engine
+automatic sync policy and suppresses clipboard writes made by the app or its
+keyboard. The paste permission buttons in onboarding and Settings read and
+discard the clipboard payload.
 
 The Android foreground service keeps the app-owned Engine active
 while the service runs. Clipboard observation still requires the foreground
 conditions reported by the host.
+
+For a manual clipboard upload, iOS reads existing HEIC, HEIF, JPEG, or PNG
+data from the pasteboard. Android reads encoded image data from the clipboard
+URI. The hosts keep the encoded bytes. iOS imports PNG within the Engine
+representation limit as a clipboard image. Android uses a clipboard image
+for PNG within its 32 MiB clipboard read buffer and streams larger images
+when the provider reports their length. Other encoded images use the
+existing file import and file sync policy. Android submits manual uploads
+through its clipboard observation pipeline. When iOS receives only pixels,
+it renders a standard-range PNG with a longest edge of at most 3072 pixels
+and checks the resulting size against the Engine representation limit.
 
 The mobile host detects a system share before it resumes automatic clipboard
 work. Send To holds the share session through import and dismissal. While the

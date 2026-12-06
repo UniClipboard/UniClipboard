@@ -74,7 +74,9 @@ Use the repository Go toolchain, Python 3.10+, ffmpeg and ffprobe. Native cases 
 
 The ordinary runner opens only test-owned windows with synthetic content and a unique profile. It never reads or replaces the user's system clipboard. Explicit guest cases use the task-owned guest clipboard under the requirements above. Do not run two native Desktop acceptance commands against the same physical desktop concurrently.
 
-Recording requires an available H.264 encoder. The recorder uses `libx264`, or `libopenh264` when the distribution supplies it. Each native result records the selected encoder. Recording failure is appended to the original scenario failure.
+The PR smoke workflow limits package downloads separately for each Ubuntu mirror. It installs the downloaded dependencies before starting the tests.
+
+Recording requires an available H.264 encoder. The recorder uses `libx264`, or `libopenh264` when the distribution supplies it. These software encoders require no optional video drivers. Each native result records the selected encoder. Recording failure is appended to the original scenario failure.
 
 ## Add a case
 

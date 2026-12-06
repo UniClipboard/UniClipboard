@@ -591,14 +591,11 @@ func (b *Backend) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	b.mu.Unlock()
 
 	var passiveSnapshot func(net.Conn, bool) string
-	for _, s := range live {
-		if !s.outgoing {
-			if tr, ok := b.cfg.Transport.(interface {
-				PathSnapshot() func(net.Conn, bool) string
-			}); ok {
-				passiveSnapshot = safePathSnapshot(tr)
-			}
-			break
+	if len(live) > 0 {
+		if tr, ok := b.cfg.Transport.(interface {
+			PathSnapshot() func(net.Conn, bool) string
+		}); ok {
+			passiveSnapshot = safePathSnapshot(tr)
 		}
 	}
 
@@ -609,10 +606,14 @@ func (b *Backend) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 		s := live[p.ID]
 		if s != nil && !s.isDone() {
 			path := s.link.path
-			if passiveSnapshot != nil && !s.outgoing {
-				if ppath := safePath(pathFunction(passiveSnapshot), s.conn, false); ppath != "" && ppath != rpc.LinkPathUnknown {
-					path = ppath
-				}
+			var ppath string
+			if passiveSnapshot != nil {
+				ppath = safePath(pathFunction(passiveSnapshot), s.conn, s.outgoing)
+			} else if tr, ok := b.cfg.Transport.(interface{ Path(net.Conn, bool) string }); ok {
+				ppath = safePath(tr, s.conn, s.outgoing)
+			}
+			if rpc.ValidLinkPath(ppath) && ppath != rpc.LinkPathUnknown {
+				path = ppath
 			}
 			out[p.ID] = rpc.PeerLinkStatus{
 				PeerID:        p.ID,

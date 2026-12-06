@@ -148,14 +148,11 @@ func (b *Backend) Collect(epoch uint64) (records []syncdiag.Record, more bool) {
 	}
 	b.mu.Unlock()
 	var snapshot func(net.Conn, bool) string
-	for _, s := range ss {
-		if !s.outgoing {
-			if tr, ok := b.cfg.Transport.(interface {
-				PathSnapshot() func(net.Conn, bool) string
-			}); ok {
-				snapshot = safePathSnapshot(tr)
-			}
-			break
+	if len(ss) > 0 {
+		if tr, ok := b.cfg.Transport.(interface {
+			PathSnapshot() func(net.Conn, bool) string
+		}); ok {
+			snapshot = safePathSnapshot(tr)
 		}
 	}
 	for _, s := range ss {

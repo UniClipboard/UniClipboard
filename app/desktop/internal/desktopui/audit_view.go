@@ -727,7 +727,7 @@ func (d *viewState) renderAuditStageBody(c *ui.Context, k desktopkit.Kit, pal au
 	hasSyncAttempts := stageKey == "sync" && len(det.Attempts) > 0
 	if hasSyncAttempts {
 		for _, att := range det.Attempts {
-			d.renderAuditAttemptBox(c.Key("att-"+att.AttemptID), k, pal, att)
+			d.renderAuditAttemptBox(c.Key("att-"+att.AttemptID), k, pal, att, stageSteps)
 		}
 		ui.Text(c.Key("ev-note"), d.tr("ⓘ 证据边界：remote_received 仅证明对端已接收，不证明对端已写入系统剪贴板或粘贴；relay_stored 表示密文已存中转，对端接收尚未确认。")).
 			FontSize(11).TextColor(k.Color("text-tertiary"))
@@ -800,7 +800,7 @@ func (d *viewState) renderAuditKVGrid(c *ui.Context, k desktopkit.Kit, rows [][2
 	})
 }
 
-func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal auditPalette, att engine.AuditAttempt) {
+func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal auditPalette, att engine.AuditAttempt, stageSteps []engine.AuditStep) {
 	triggerLabel := att.Trigger
 	switch att.Trigger {
 	case "auto", "automatic":
@@ -846,12 +846,13 @@ func (d *viewState) renderAuditAttemptBox(c *ui.Context, k desktopkit.Kit, pal a
 		}
 
 		for i, tg := range att.Targets {
-			d.renderAuditTargetRouteRow(c.Key("tg-"+tg.TargetID+"-"+tg.BackendID), k, pal, tg, i == len(att.Targets)-1)
+			tp := auditTargetTransportPath(stageSteps, att.AttemptID, tg.TargetID, tg.BackendID)
+			d.renderAuditTargetRouteRow(c.Key("tg-"+tg.TargetID+"-"+tg.BackendID), k, pal, tg, tp, i == len(att.Targets)-1)
 		}
 	})
 }
 
-func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, isLast bool) {
+func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, pal auditPalette, tg engine.AuditTarget, transportPath string, isLast bool) {
 	targetName := d.auditTargetName(tg.TargetID)
 
 	row := ui.Column(c).Padding(9, 11).Gap(6)
@@ -872,7 +873,15 @@ func (d *viewState) renderAuditTargetRouteRow(c *ui.Context, k desktopkit.Kit, p
 		// Separate route evidence pills (P2P + Relay shown independently per 0047 §1)
 		ui.Row(c.Key("routes")).Gap(6).Wrap().AlignItems(ui.Center).Children(func() {
 			if tg.P2POutcome != "" {
-				d.renderAuditRoutePill(c.Key("p2p"), k, pal, "P2P", d.auditRouteOutcomeLabel(tg.P2POutcome), routeOutcomeTone(tg.P2POutcome))
+				p2pKind := "P2P"
+				if lbl := d.auditTransportPathLabel(transportPath); lbl != "" {
+					p2pKind = "P2P · " + lbl
+				}
+				p2pTone := routeOutcomeTone(tg.P2POutcome)
+				if transportPath == "derp" && p2pTone == desktopkit.StatusPositive {
+					p2pTone = desktopkit.StatusWarning
+				}
+				d.renderAuditRoutePill(c.Key("p2p"), k, pal, p2pKind, d.auditRouteOutcomeLabel(tg.P2POutcome), p2pTone)
 			}
 			if tg.RelayOutcome != "" {
 				d.renderAuditRoutePill(c.Key("relay"), k, pal, d.tr("中转"), d.auditRouteOutcomeLabel(tg.RelayOutcome), desktopkit.StatusInfo)
@@ -1328,15 +1337,86 @@ func auditReceiveTransfer(steps []engine.AuditStep) *engine.AuditReceiveTransfer
 	return nil
 }
 
+func auditTransportPathTone(path string) desktopkit.StatusTone {
+	switch path {
+	case "derp":
+		return desktopkit.StatusWarning
+	case "peer_relay":
+		return desktopkit.StatusInfo
+	default:
+		return desktopkit.StatusPositive
+	}
+}
+
+func (d *viewState) auditTransportPathLabel(path string) string {
+	switch path {
+	case "direct":
+		return d.tr("UDP 直连")
+	case "derp":
+		return d.tr("DERP 中继")
+	case "peer_relay":
+		return d.tr("对等中继")
+	case "unknown":
+		return d.tr("路径未知")
+	default:
+		return ""
+	}
+}
+
+func auditTargetTransportPath(steps []engine.AuditStep, attemptID, targetID, backendID string) string {
+	var routePath string
+	for _, st := range steps {
+		if st.AttemptID != attemptID || st.Meta == nil || st.Meta.TransportPath == "" {
+			continue
+		}
+		if st.Meta.TargetID != targetID || st.Meta.BackendID != backendID {
+			continue
+		}
+		if st.Type == "sync.target_result" {
+			return st.Meta.TransportPath
+		}
+		if st.Type == "sync.target_route" {
+			routePath = st.Meta.TransportPath
+		}
+	}
+	return routePath
+}
+
+func auditReceiveP2PTransportPath(transfer *engine.AuditReceiveTransfer) string {
+	if transfer == nil || transfer.P2P == nil {
+		return ""
+	}
+	return transfer.P2P.TransportPath
+}
+
 func (d *viewState) auditReceiveRouteLabel(transfer *engine.AuditReceiveTransfer) string {
 	if transfer != nil {
+		tp := auditReceiveP2PTransportPath(transfer)
 		switch transfer.Route {
 		case string(engine.RouteP2P):
-			return d.tr("仅 P2P")
+			switch tp {
+			case "direct":
+				return d.tr("仅 P2P（UDP 直连）")
+			case "derp":
+				return d.tr("仅 P2P（DERP 中继）")
+			case "peer_relay":
+				return d.tr("仅 P2P（对等中继）")
+			default:
+				return d.tr("仅 P2P")
+			}
 		case string(engine.RouteRelay):
 			return d.tr("仅中转")
 		case string(engine.RouteHybrid):
-			return d.tr("P2P + 中转")
+			switch tp {
+			case "direct":
+				return d.tr("P2P（UDP 直连）+ 中转")
+			case "derp":
+				return d.tr("P2P（DERP 中继）+ 中转")
+			case "peer_relay":
+				return d.tr("P2P（对等中继）+ 中转")
+			default:
+				return d.tr("P2P + 中转")
+			}
 		}
 	}
 	return d.tr("未记录")
@@ -1346,7 +1426,7 @@ func auditReceiveRouteColors(k desktopkit.Kit, transfer *engine.AuditReceiveTran
 	if transfer != nil {
 		switch transfer.Route {
 		case string(engine.RouteP2P):
-			bg, fg, dot = auditToneColors(k, desktopkit.StatusPositive)
+			bg, fg, dot = auditToneColors(k, auditTransportPathTone(auditReceiveP2PTransportPath(transfer)))
 			return bg, fg, dot, false
 		case string(engine.RouteRelay):
 			bg, fg, dot = auditToneColors(k, desktopkit.StatusInfo)
@@ -1484,14 +1564,28 @@ func (d *viewState) renderAuditReceiveDeliveryChip(c *ui.Context, k desktopkit.K
 }
 
 func (d *viewState) renderAuditReceiveChunkBar(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
-	p2pBg, p2pFg, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
+	_, _, p2pBar := auditToneColors(k, desktopkit.StatusPositive)
 	relayBg, relayFg, relayBar := auditToneColors(k, desktopkit.StatusInfo)
 	totalBytes := st.totalBytes()
 
 	if !st.chunked {
-		barBg, barFg, label := p2pBg, p2pFg, d.tr("普通 P2P 直连流（未启用分块）")
+		var barBg, barFg ui.Color
+		var label string
 		if transfer.Route == string(engine.RouteRelay) {
 			barBg, barFg, label = relayBg, relayFg, d.tr("普通中转流（未启用分块）")
+		} else {
+			tp := auditReceiveP2PTransportPath(transfer)
+			barBg, barFg, _ = auditToneColors(k, auditTransportPathTone(tp))
+			switch tp {
+			case "direct":
+				label = d.tr("P2P 直连流（UDP，未启用分块）")
+			case "derp":
+				label = d.tr("P2P 中继流（DERP，未启用分块）")
+			case "peer_relay":
+				label = d.tr("P2P 对等中继流（未启用分块）")
+			default:
+				label = d.tr("普通 P2P 流（未启用分块）")
+			}
 		}
 		ui.Row(c).Height(24).Padding(0, 10).Gap(8).AlignItems(ui.Center).Radius(6).
 			Background(barBg).Border(1, barFg.Alpha(0.24)).Children(func() {
@@ -1578,8 +1672,16 @@ func renderGroupedChunkSegment(c *ui.Context, count, total int, label string, bg
 
 func (d *viewState) renderAuditReceivePathCards(c *ui.Context, k desktopkit.Kit, pal auditPalette, transfer *engine.AuditReceiveTransfer, st auditReceiveStats, narrow bool) {
 	totalBytes := st.totalBytes()
+	p2pTitle := d.tr("P2P 接收")
+	p2pTone := desktopkit.StatusPositive
+	if tp := auditReceiveP2PTransportPath(transfer); tp != "" {
+		if lbl := d.auditTransportPathLabel(tp); lbl != "" {
+			p2pTitle = d.tr("P2P 接收") + " · " + lbl
+		}
+		p2pTone = auditTransportPathTone(tp)
+	}
 	renderBoth := func(parent *ui.Context, grow bool) {
-		d.renderAuditReceivePathCard(parent.Key("p2p"), k, pal, d.tr("P2P 接收"), transfer.P2P, desktopkit.StatusPositive, st.chunked, totalBytes, grow)
+		d.renderAuditReceivePathCard(parent.Key("p2p"), k, pal, p2pTitle, transfer.P2P, p2pTone, st.chunked, totalBytes, grow)
 		d.renderAuditReceivePathCard(parent.Key("relay"), k, pal, d.tr("中转接收"), transfer.Relay, desktopkit.StatusInfo, st.chunked, totalBytes, grow)
 	}
 	if narrow {
@@ -1778,6 +1880,9 @@ func (d *viewState) auditSubRowDetails(st engine.AuditStep) (phase, title, desc 
 		}
 		if st.Meta.ActionKey != "" {
 			parts = append(parts, st.Meta.ActionKey)
+		}
+		if lbl := d.auditTransportPathLabel(st.Meta.TransportPath); lbl != "" {
+			parts = append(parts, lbl)
 		}
 		switch st.Meta.ExternalEffect {
 		case "confirmed":

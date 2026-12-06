@@ -6,17 +6,18 @@ import (
 	"net/netip"
 	"time"
 
+	"tailscale.com/ipn/ipnstate"
 	"tailscale.com/types/key"
 )
 
-// Path reduces a passive server snapshot before it leaves this boundary. The
-// pinned tailcat client has no public status API; outgoing sessions are unknown.
-// Server.Status is never called before Start succeeds or concurrently with Close.
+// Path reduces a passive server or client status snapshot before it leaves this
+// boundary. Server.Status is never called before Start succeeds or concurrently
+// with Close; Client.Status returns nil before start or after Close.
 func (t *Transport) Path(conn net.Conn, outgoing bool) string {
 	if outgoing {
-		return "unknown"
+		return clientPath(conn)
 	}
-	return t.PathSnapshot()(conn, outgoing)
+	return t.PathSnapshot()(conn, false)
 }
 
 // ProbePath classifies an active session's transport path for an explicit
@@ -47,19 +48,26 @@ func (t *Transport) ProbePath(ctx context.Context, conn net.Conn, outgoing bool)
 	return "unknown"
 }
 
-// PathSnapshot reads status once per collection, then retains only a private
-// virtual-IP/category mapping. Full status, node keys and raw endpoints never
-// leave this function or enter the observer. Prefix collisions remain unknown.
+// PathSnapshot reads server status once per collection, then retains only a
+// private virtual-IP/category mapping for incoming sessions; outgoing sessions
+// read their own single-peer client status in memory. Full status, node keys
+// and raw endpoints never leave this function or enter the observer. Prefix
+// collisions remain unknown.
 func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
-	unknown := func(net.Conn, bool) string { return "unknown" }
+	fallback := func(conn net.Conn, outgoing bool) string {
+		if outgoing {
+			return clientPath(conn)
+		}
+		return "unknown"
+	}
 	t.statusMu.Lock()
 	defer t.statusMu.Unlock()
 	if !t.statusReady || t.statusClosed {
-		return unknown
+		return fallback
 	}
 	status := t.srv.Status()
 	if status == nil {
-		return unknown
+		return fallback
 	}
 	now := time.Now()
 	paths := make(map[netip.Addr]string, len(status.Peer))
@@ -69,21 +77,11 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 			paths[ip] = "unknown"
 			continue
 		}
-		path := "unknown"
-		if p != nil && p.Active && !p.LastWrite.IsZero() && now.Sub(p.LastWrite) >= 0 && now.Sub(p.LastWrite) <= 30*time.Second {
-			if addr, err := netip.ParseAddrPort(p.CurAddr); err == nil && addr.IsValid() {
-				path = "direct"
-			} else if p.PeerRelay != "" {
-				path = "peer_relay"
-			} else if p.CurAddr == "" && p.Relay != "" {
-				path = "derp"
-			}
-		}
-		paths[ip] = path
+		paths[ip] = classifyPeerStatus(p, now)
 	}
 	return func(conn net.Conn, outgoing bool) string {
 		if outgoing {
-			return "unknown"
+			return clientPath(conn)
 		}
 		host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
 		if err != nil {
@@ -98,6 +96,42 @@ func (t *Transport) PathSnapshot() func(net.Conn, bool) string {
 		}
 		return "unknown"
 	}
+}
+
+func clientPath(conn net.Conn) string {
+	cc, ok := conn.(*clientConn)
+	if !ok || cc == nil || cc.client == nil {
+		return "unknown"
+	}
+	status := cc.client.Status()
+	if status == nil || len(status.Peer) != 1 {
+		return "unknown"
+	}
+	now := time.Now()
+	for _, p := range status.Peer {
+		return classifyPeerStatus(p, now)
+	}
+	return "unknown"
+}
+
+func classifyPeerStatus(p *ipnstate.PeerStatus, now time.Time) string {
+	if p == nil || !p.Active || p.LastWrite.IsZero() {
+		return "unknown"
+	}
+	age := now.Sub(p.LastWrite)
+	if age < 0 || age > 30*time.Second {
+		return "unknown"
+	}
+	if addr, err := netip.ParseAddrPort(p.CurAddr); err == nil && addr.IsValid() {
+		return "direct"
+	}
+	if p.PeerRelay != "" {
+		return "peer_relay"
+	}
+	if p.CurAddr == "" && p.Relay != "" {
+		return "derp"
+	}
+	return "unknown"
 }
 
 // v0.7.0 assigns ULA /48 + the first 80 node-key bits to netstack peers.

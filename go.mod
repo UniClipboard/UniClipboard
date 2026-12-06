@@ -129,3 +129,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+replace github.com/tailscale/tailcat => github.com/UniClipboard/tailcat v0.7.0-unic.1

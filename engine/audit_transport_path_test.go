@@ -1,0 +1,173 @@
+package engine
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/uniclipboard/unic/internal/audit"
+	"github.com/uniclipboard/unic/plugin"
+	"github.com/uniclipboard/unic/plugin/rpc"
+)
+
+type stubTransportPathPeer struct {
+	plugin.PeerBackend
+	snaps map[string]rpc.PeerLinkStatus
+}
+
+func (s *stubTransportPathPeer) LinkSnapshots() map[string]rpc.PeerLinkStatus { return s.snaps }
+func (s *stubTransportPathPeer) ProbePeers(context.Context, []string) ([]rpc.PeerLinkStatus, error) {
+	return nil, nil
+}
+
+func TestAuditTransportPathRecording(t *testing.T) {
+	rec, err := audit.Open(audit.Config{DataDir: t.TempDir()})
+	if err != nil {
+		t.Fatalf("audit.Open: %v", err)
+	}
+	defer func() { _ = rec.Close() }()
+
+	insp := &stubTransportPathPeer{
+		snaps: map[string]rpc.PeerLinkStatus{
+			"peer-direct": {PeerID: "peer-direct", State: rpc.LinkStateConnected, Path: rpc.LinkPathDirect},
+			"peer-derp":   {PeerID: "peer-derp", State: rpc.LinkStateConnected, Path: rpc.LinkPathDERP},
+			"peer-pr":     {PeerID: "peer-pr", State: rpc.LinkStateConnected, Path: rpc.LinkPathPeerRelay},
+			"peer-unk":    {PeerID: "peer-unk", State: rpc.LinkStateConnected, Path: rpc.LinkPathUnknown},
+		},
+	}
+	e := &Engine{
+		audit: rec,
+		peerProcs: []*peerProcBackend{
+			{id: "builtin.tailcat", pb: insp},
+			{id: "ext.noinspect", pb: nil},
+		},
+	}
+
+	tests := []struct {
+		name      string
+		backendID PluginID
+		peerID    string
+		route     TransportRoute
+		want      string
+	}{
+		{name: "direct", backendID: "builtin.tailcat", peerID: "peer-direct", route: RouteP2P, want: "direct"},
+		{name: "derp", backendID: "builtin.tailcat", peerID: "peer-derp", route: RouteP2P, want: "derp"},
+		{name: "peer_relay", backendID: "builtin.tailcat", peerID: "peer-pr", route: RouteHybrid, want: "peer_relay"},
+		{name: "unknown", backendID: "builtin.tailcat", peerID: "peer-unk", route: RouteP2P, want: "unknown"},
+		{name: "cloud_relay_omitted", backendID: "builtin.tailcat", peerID: "peer-derp", route: RouteRelay, want: ""},
+		{name: "non_inspectable_plugin_omitted", backendID: "ext.noinspect", peerID: "peer-direct", route: RouteP2P, want: ""},
+	}
+
+	gen := rec.Generation()
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tid := audit.NewID("trc_")
+			ref := rec.TraceRef(gen, tid)
+			attID := audit.NewID("att_")
+			now := time.Now().UnixMilli()
+			rec.UpsertTrace(audit.TraceSummary{
+				Generation: gen,
+				TraceID:    tid,
+				Kind:       audit.KindCopy,
+				Origin:     "explicit",
+				CreatedMs:  now,
+				UpdatedMs:  now,
+			})
+			k := targetKey{backend: tc.backendID, kind: TargetDevice, id: tc.peerID}
+			cached := e.auditRecordTargetRoute(ref, attID, k, tc.route)
+			e.auditRecordTargetFinal(ref, attID, "op-1", k, TargetStatus{
+				BackendID:      tc.backendID,
+				TargetKind:     TargetDevice,
+				TargetID:       tc.peerID,
+				PeerID:         DeviceID(tc.peerID),
+				State:          TargetSent,
+				ReceiptStage:   ReceiptStageRemoteReceived,
+				TransportRoute: tc.route,
+			}, cached)
+			if err := rec.Flush(context.Background()); err != nil {
+				t.Fatalf("Flush: %v", err)
+			}
+			det, ok, err := rec.GetTrace(context.Background(), tid)
+			if err != nil || !ok {
+				t.Fatalf("GetTrace = (%v, %v), want ok", ok, err)
+			}
+			var gotRoute, gotFinal string
+			for _, st := range det.Steps {
+				if st.Meta == nil {
+					continue
+				}
+				switch st.Type {
+				case audit.StepSyncTargetRoute:
+					gotRoute = st.Meta.TransportPath
+				case audit.StepSyncTargetResult:
+					gotFinal = st.Meta.TransportPath
+				}
+			}
+			if gotRoute != tc.want {
+				t.Fatalf("sync.target_route transport_path = %q, want %q", gotRoute, tc.want)
+			}
+			if gotFinal != tc.want {
+				t.Fatalf("sync.target_result transport_path = %q, want %q", gotFinal, tc.want)
+			}
+		})
+	}
+
+	t.Run("final_falls_back_to_cached_when_session_drops", func(t *testing.T) {
+		tid := audit.NewID("trc_")
+		ref := rec.TraceRef(gen, tid)
+		attID := audit.NewID("att_")
+		now := time.Now().UnixMilli()
+		rec.UpsertTrace(audit.TraceSummary{
+			Generation: gen, TraceID: tid, Kind: audit.KindCopy, Origin: "explicit", CreatedMs: now, UpdatedMs: now,
+		})
+		k := targetKey{backend: "builtin.tailcat", kind: TargetDevice, id: "peer-derp"}
+		cached := e.auditRecordTargetRoute(ref, attID, k, RouteP2P)
+		if cached != "derp" {
+			t.Fatalf("cached = %q, want derp", cached)
+		}
+		// Simulate session disconnecting before final result is recorded.
+		delete(insp.snaps, "peer-derp")
+		e.auditRecordTargetFinal(ref, attID, "op-2", k, TargetStatus{
+			BackendID:      "builtin.tailcat",
+			TargetKind:     TargetDevice,
+			TargetID:       "peer-derp",
+			PeerID:         "peer-derp",
+			State:          TargetFailed,
+			TransportRoute: RouteP2P,
+		}, cached)
+		if err := rec.Flush(context.Background()); err != nil {
+			t.Fatalf("Flush: %v", err)
+		}
+		det, ok, err := rec.GetTrace(context.Background(), tid)
+		if err != nil || !ok {
+			t.Fatalf("GetTrace = (%v, %v), want ok", ok, err)
+		}
+		for _, st := range det.Steps {
+			if st.Type == audit.StepSyncTargetResult {
+				if st.Meta == nil || st.Meta.TransportPath != "derp" {
+					t.Fatalf("expected fallback transport_path=derp, got %+v", st.Meta)
+				}
+				return
+			}
+		}
+		t.Fatal("missing sync.target_result step")
+	})
+
+	t.Run("relay_path_evidence_keeps_known_p2p_path_only", func(t *testing.T) {
+		var p2pEv, relayEv relayPathEvidence
+		p2pEv.recordTransportPath("unknown")
+		p2pEv.recordTransportPath("derp")
+		p2pEv.recordTransportPath("unknown")
+		p2pEv.record(1024, 5*time.Millisecond)
+		relayEv.record(512, 3*time.Millisecond)
+
+		p2pOut := p2pEv.auditPath()
+		if p2pOut == nil || p2pOut.TransportPath != "derp" {
+			t.Fatalf("p2p auditPath = %+v, want transport_path=derp", p2pOut)
+		}
+		relayOut := relayEv.auditPath()
+		if relayOut == nil || relayOut.TransportPath != "" {
+			t.Fatalf("relay auditPath = %+v, want empty transport_path", relayOut)
+		}
+	})
+}

@@ -829,7 +829,15 @@ On a paired-device `receive.admitted` step, optional
 contribute accepted chunks. The P2P path uses the peer session, including
 sessions carried through DERP. `delivery_mode` is `live` or `catchup`.
 Each contributing path has a `p2p` or `relay` object with `bytes` and
-optional `chunks` and `duration_ms`.
+optional `chunks` and `duration_ms`. On the `p2p` path object, optional
+`transport_path` records the finite underlying tunnel classification
+(`direct`, `derp`, `peer_relay`, or `unknown`) when the peer backend supports
+passive link inspection; `relay` objects never carry `transport_path`. On
+`sync.target_route` and `sync.target_result` steps for a paired-device `p2p`
+route, optional `meta.transport_path` carries the same finite enum (omitted
+for Cloud Relay, external channels, or backends without link inspection).
+`transport_path` never contains IP addresses, ports, DERP regions, or node
+identities.
 
 - For chunked transfers, credit the first path to validate and stage each
   chunk. Count its ciphertext body bytes. Exclude duplicate, invalid and

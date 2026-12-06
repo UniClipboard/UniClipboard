@@ -20,6 +20,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/windowchrome"
 )
 
 const (
@@ -144,7 +145,7 @@ func (g *AccessibilityGuide) Close() {
 }
 
 func (g *AccessibilityGuide) createWindow() {
-	win := mygo.NewWindow(mygo.WindowOptions{
+	win := windowchrome.NewFramelessWindow(mygo.WindowOptions{
 		Title:         "Unic",
 		Width:         guidePanelWidth,
 		Height:        guidePanelHeight,

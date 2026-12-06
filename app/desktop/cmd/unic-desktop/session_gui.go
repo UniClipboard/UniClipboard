@@ -253,7 +253,13 @@ func (s *desktopSession) startRuntime(mode runtimeStartMode) {
 			bindDesktopDiagnostics(screen, s.dir, s.g.c, s.currentLanguage)
 			bindBackupActions(screen, s.currentLanguage)
 			bindAuditActions(screen, s.g.c, s.currentLanguage)
-			bindDesktopShortcutPermissions(screen)
+			bindDesktopShortcutPermissions(ctx, screen, s.currentLanguage, func() {
+				if s.g != nil && s.g.win != nil {
+					s.g.win.Show()
+					s.g.win.Focus()
+					s.g.win.Invalidate()
+				}
+			})
 			bindDesktopNotifications(screen, s.dir)
 			bindCLIInstallActions(screen)
 			screen.SetPendingCountChanged(func(n int) { mygo.App.SetBadgeCount(n) })

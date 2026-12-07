@@ -351,6 +351,8 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	canPair := item.Configured && !item.Restart && stateTone == desktopkit.StatusPositive
 	if weType {
 		d.weTypePairingContent(c.Key("wetype"), k, item, stateText, canPair)
+	} else if item.Kind == "go" && isSyncBackend {
+		d.createPluginInstance(c.Key("create-instance"), k, item)
 	}
 	if isSyncBackend {
 		d.syncPluginPolicy(c, k, item.ID, cfg)
@@ -363,9 +365,6 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 
 	if item.HasSettings {
 		d.externalPluginSettings(c, k, item, updating)
-	}
-	if !weType && item.Kind == "go" && isSyncBackend {
-		d.createPluginInstance(c.Key("create-instance"), k, item)
 	}
 
 	if weType {

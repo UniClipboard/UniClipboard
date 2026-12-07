@@ -1,0 +1,236 @@
+{
+  "keyboard": {
+    "title": "Tastatur",
+    "status": {
+      "done": "Fertig",
+      "undetectable": "Kann nicht erkannt werden",
+      "notAdded": "Nicht hinzugefügt",
+      "on": "Ein",
+      "off": "Aus",
+      "notChecked": "Nicht geprüft",
+      "detected": "Erkannt"
+    },
+    "hero": {
+      "title": "Deine Clips überall dort, wo du schreibst",
+      "description": "Mit der Unic-Tastatur kannst du Text und Links aus deinem Zwischenablageverlauf in andere Apps einfügen."
+    },
+    "almostThere": {
+      "title": "Tastatur hinzugefügt",
+      "description": "Du kannst jetzt gespeicherten Text und Links einfügen. Aktiviere „Vollzugriff erlauben“, um zu synchronisieren, während die Tastatur geöffnet ist."
+    },
+    "ready": {
+      "title": "Bereit",
+      "description": "Aktiviert, mit Vollzugriff"
+    },
+    "setup": {
+      "title": "Live-Synchronisierung einrichten · {{done}} von 3",
+      "add": {
+        "title": "Unic-Tastatur hinzufügen",
+        "subtitle": "Einstellungen › Apps › Unic › Tastaturen"
+      },
+      "fullAccess": {
+        "title": "Vollzugriff erlauben",
+        "subtitle": "Zum Einfügen gespeicherten Texts und von Links optional",
+        "path": "Tastaturen › Unic › Vollzugriff erlauben",
+        "readsOnly": "Liest und synchronisiert die Zwischenablage nur, solange die Tastatur geöffnet ist; zeichnet niemals Tastenanschläge auf",
+        "sendsOnly": "Sendet nur an Geräte in deinem Arbeitsbereich",
+        "systemWarning": "iOS zeigt beim Aktivieren einen allgemeinen Warnhinweis an."
+      },
+      "switch": {
+        "title": "Einmal dorthin wechseln",
+        "subtitle": "Damit bestätigst du, dass alles funktioniert",
+        "instructions": "Tippe auf das Eingabefeld, halte dann die Globustaste gedrückt und wähle Unic.",
+        "placeholder": "Tippen, um die Tastatur zu öffnen",
+        "detected": "Erkannt und voller Zugriff erlaubt. Alles erledigt.",
+        "stillOffHint": "Gespeicherte Texte und Links funktionieren auch ohne vollen Zugriff."
+      }
+    },
+    "openSettings": "iOS-Einstellungen öffnen",
+    "openSettingsHint": "iOS erlaubt Apps nicht, Tastaturen für dich hinzuzufügen. Diese Seite wird aktualisiert, wenn du zurückkehrst.",
+    "howToUse": {
+      "title": "Verwendung",
+      "switchTitle": "Tastatur wechseln",
+      "switchDescription": "Halte in einer beliebigen App die Globustaste gedrückt und wähle Unic.",
+      "tryLabel": "Hier ausprobieren",
+      "tryPlaceholder": "Tippen, um die Tastatur zu öffnen"
+    },
+    "sync": {
+      "title": "Live-Synchronisierung",
+      "autoCapture": "System-Zwischenablage automatisch synchronisieren",
+      "footer": "Für die Live-Synchronisierung ist voller Zugriff erforderlich. Solange die Unic-Tastatur geöffnet ist, liest sie automatisch Texte und Bilder aus der System-Zwischenablage und sendet sie an deine Geräte. Eingehende Inhalte aktualisieren die Liste und werden in deine Zwischenablage kopiert. Unic zeichnet niemals Tastatureingaben auf.",
+      "pastePermissionTitle": "Abfragen zum Einfügen vermeiden",
+      "pastePermissionSubtitle": "Einstellungen › Unic › Aus anderen Apps einsetzen › Erlauben"
+    },
+    "feedback": {
+      "title": "Tastenfeedback",
+      "footer": "Änderungen werden wirksam, wenn du die Tastatur das nächste Mal öffnest.",
+      "sound": "Tastenton",
+      "haptic": "Haptisches Feedback"
+    },
+    "systemSettings": {
+      "row": "Tastatureinstellungen in iOS",
+      "footer": "Dort kannst du die Tastatur entfernen oder den vollen Zugriff deaktivieren."
+    }
+  },
+  "share": {
+    "title": "Teilen",
+    "testMessage": "Teilungstest von Unic 👋",
+    "hero": {
+      "title": "Aus jeder App senden",
+      "description": "Teile etwas und wähle Unic. Unic öffnet sich mit dem Inhalt, sodass du auswählen kannst, an welche Geräte er gesendet wird."
+    },
+    "flow": {
+      "tapShare": "Auf „Teilen“ tippen",
+      "pickApp": "Unic auswählen",
+      "chooseDevices": "Geräte auswählen"
+    },
+    "tryButton": "Jetzt ausprobieren",
+    "worksWith": {
+      "title": "Funktioniert mit",
+      "text": "Text",
+      "links": "Links",
+      "images": "Bilder",
+      "files": "Dateien"
+    },
+    "quickAccess": {
+      "title": "Schnellzugriff",
+      "footer": "Du musst nichts aktivieren. Unic ist direkt nach der Installation im Teilen-Menü verfügbar.",
+      "favoritesRow": "Zu Favoriten hinzufügen",
+      "favoritesRowSubtitle": "Unic in der App-Leiste an erster Stelle halten · 4 Schritte"
+    },
+    "guide": {
+      "title": "Zu Favoriten hinzufügen",
+      "progress": "Schritt {{current}} von {{total}}",
+      "back": "Vorheriger Schritt",
+      "close": "Schließen",
+      "next": "Nächster Schritt",
+      "done": "Fertig",
+      "openShareSheet": "Teilen-Menü öffnen",
+      "steps": {
+        "openSheet": {
+          "title": "Beliebiges Teilen-Menü öffnen",
+          "description": "Tippe in einer beliebigen App auf „Teilen“ oder übe unten mit „Teilen-Menü öffnen“ anhand eines Beispiels."
+        },
+        "findMore": {
+          "title": "Zu „Mehr“ scrollen",
+          "description": "Wische die App-Symbole ganz nach links und tippe am Ende auf „Mehr“."
+        },
+        "addFavorite": {
+          "title": "Unic zu Favoriten hinzufügen",
+          "description": "Tippe auf „Bearbeiten“ und dann auf das grüne Plus neben Unic."
+        },
+        "moveToTop": {
+          "title": "An den Anfang verschieben",
+          "description": "Ziehe Unic am Griff über die anderen Apps und tippe dann auf „Fertig“."
+        }
+      },
+      "illustration": {
+        "noteTitle": "Besprechungsnotizen",
+        "noteSubtitle": "Notizen · Reiner Text",
+        "airDrop": "AirDrop",
+        "messages": "Nachrichten",
+        "notes": "Notizen",
+        "reminders": "Erinnerungen",
+        "more": "Mehr",
+        "apps": "Apps",
+        "done": "Fertig",
+        "favorites": "Favoriten",
+        "suggestions": "Vorschläge"
+      }
+    }
+  },
+  "diagnostics": {
+    "title": "Diagnose",
+    "package": {
+      "appVersion": "App-Version",
+      "format": "Dateiformat",
+      "zipArchive": "ZIP-Archiv",
+      "logRange": "Protokollzeitraum",
+      "lastThreeDays": "Letzte 3 Tage",
+      "appLogs": "App-Protokolle",
+      "engineLogs": "Engine-Protokolle",
+      "shareAttempts": "Freigabeversuche",
+      "included": "Enthalten",
+      "footer": "Das ZIP-Archiv enthält bereinigte App-Protokolle, Engine-Protokolle, den App-Status und Aufzeichnungen zu Freigabeversuchen. Inhalte der Zwischenablage und Zugangsdaten sind ausgeschlossen.",
+      "summary": "ZIP-Archiv der letzten 3 Tage, ohne Inhalte der Zwischenablage"
+    },
+    "action": {
+      "generate": "Protokolle exportieren",
+      "sendTo": "Senden an",
+      "preparing": "Wird vorbereitet..."
+    },
+    "error": {
+      "title": "Diagnose konnte nicht erstellt werden",
+      "message": "Bitte versuch es später noch einmal."
+    },
+    "warning": {
+      "engineLogsMissing": "Es wurden keine Engine-Protokolle gefunden. Das Paket enthält daher keine Engine-Daten. Starte Unic neu und exportiere die Protokolle erneut.",
+      "engineLogsUnreadable": "Einige oder alle Engine-Protokolle wurden gefunden, konnten aber nicht gelesen werden. Das Paket ist möglicherweise unvollständig. Starte Unic neu und exportiere die Protokolle erneut.",
+      "engineLogsWrittenNotFound": "Laut Engine wurden Protokolle geschrieben, die Dateien fehlen jedoch auf dem Datenträger. Das Paket ist unvollständig. Starte Unic neu und exportiere die Protokolle erneut.",
+      "networkLogsIncomplete": "Die Netzwerkprotokolle sind möglicherweise unvollständig: Einige Dateien konnten nicht geschrieben, gelesen oder überprüft werden. Es wurden nur die Protokolle dieses Prozesses geschrieben; andere Prozesse wie die Tastatur wurden nicht berücksichtigt."
+    },
+    "capture": {
+      "title": "Detaillierte Diagnose",
+      "start": "Detaillierte Aufzeichnung starten (10 Minuten)",
+      "stop": "Detaillierte Aufzeichnung beenden",
+      "description": "Starte die Aufzeichnung, bevor du das Problem reproduzierst, und exportiere anschließend die Protokolle. Details bleiben bis zu 10 Minuten auf diesem Gerät. Frühere Aktivitäten werden nicht nachträglich erfasst und andere Erweiterungen werden nicht automatisch aktiviert.",
+      "remaining": "Aufzeichnung läuft, noch etwa {{count}} Minuten",
+      "failed": "Die Aktion konnte nicht abgeschlossen werden. Bitte versuch es erneut.",
+      "unavailable": "Nicht verfügbar, bis der Dienst bereit ist."
+    }
+  },
+  "shortcuts": {
+    "title": "Kurzbefehle",
+    "hero": {
+      "title": "Zwischenablage mit einem Tippen synchronisieren",
+      "description": "Übergib deine Zwischenablage über Apple Kurzbefehle an Unic, um sie lautlos im Hintergrund zu synchronisieren – ohne die App zu wechseln und ohne die iOS-Beschränkungen für den Zugriff auf die Zwischenablage."
+    },
+    "flow": {
+      "getClipboard": "Zwischenablage abrufen",
+      "syncToUnic": "Mit Unic synchronisieren",
+      "instantDone": "Lautlos synchronisiert"
+    },
+    "importButton": "Kurzbefehl hinzufügen",
+    "openShortcutsButton": "Kurzbefehle öffnen und erstellen",
+    "openFailedTitle": "Kurzbefehle konnte nicht geöffnet werden",
+    "openFailedBody": "Stelle sicher, dass die Apple-Kurzbefehle-App installiert ist, und öffne sie dann manuell.",
+    "target": {
+      "sectionTitle": "Standardzielgerät",
+      "label": "Synchronisierungsziel",
+      "allDevices": "Alle gekoppelten Geräte",
+      "footer": "Wird verwendet, wenn im Kurzbefehl kein Zielgerät angegeben ist.",
+      "saveFailed": "Standardzielgerät konnte nicht gespeichert werden"
+    },
+    "steps": {
+      "sectionTitle": "In 2 Schritten einrichten",
+      "step1": {
+        "title": "„Zwischenablage abrufen“ hinzufügen",
+        "detail": "Erstelle in Apple Kurzbefehle einen neuen Kurzbefehl und füge die integrierte Aktion „Zwischenablage abrufen“ hinzu."
+      },
+      "step2": {
+        "title": "„Sync to Unic“ hinzufügen",
+        "detail": "Suche nach Unic und füge „Sync to Unic“ hinzu. Die Eingabe wird automatisch mit der Zwischenablage verknüpft (unterstützt Text, Links, Bilder und Dateien)."
+      },
+      "step3": {
+        "title": "Einmal auf „Immer erlauben“ tippen",
+        "detail": "iOS fragt nur beim ersten Ausführen nach einer Bestätigung. Danach läuft der Kurzbefehl lautlos im Hintergrund."
+      },
+      "relayNote": "Wenn du Hybrid Relay aktivierst (Unic Cloud oder ein selbst gehostetes Relay), können im Hintergrund gestartete Synchronisierungen sofort hochladen, ohne auf die erneute P2P-Verbindung zu warten."
+    },
+    "triggers": {
+      "sectionTitle": "Schnell auslösen",
+      "actionButton": {
+        "title": "Aktionstaste",
+        "detail": "Weise den Kurzbefehl unter Einstellungen → Aktionstaste → Kurzbefehl zu, um mit einem Tastendruck zu synchronisieren."
+      },
+      "backTap": {
+        "title": "Auf Rückseite tippen",
+        "detail": "Weise den Kurzbefehl unter Einstellungen → Bedienungshilfen → Tippen → Auf Rückseite tippen zu, um mit zweimaligem Tippen zu synchronisieren."
+      },
+      "controlCenter": {
+        "title": "Kontrollzentrum / Widgets",
+        "detail": "Füge den Kurzbefehl zum Kontrollzentrum oder Home-Bildschirm hinzu, um die aktuelle Zwischenablage mit einem Tippen zu senden."
+      }
+    }
+  }
+}

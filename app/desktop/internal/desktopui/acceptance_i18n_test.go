@@ -30,6 +30,7 @@ func scenarioI18n(t *testing.T) {
 				{"ja", "一般", "ライブラリ", "日本語", "クリップボードのライフサイクルトレース"},
 				{"pt-BR", "Geral", "Biblioteca", "Português (Brasil)", "Rastreamentos da área de transferência"},
 				{"ru", "Общие", "Библиотека", "Русский", "Трассировки буфера обмена"},
+				{"de", "Allgemein", "Bibliothek", "Deutsch", "Ablaufverfolgung der Zwischenablage"},
 			} {
 				t.Run(skin+"/"+theme+"/"+language.code, func(t *testing.T) {
 

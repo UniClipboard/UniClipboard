@@ -3,7 +3,7 @@ import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { openWebLink } from "@/engine/historyActions";
 import { useTheme } from "@/hooks/useTheme";
-import { resolvePreference } from "@/i18n/languages";
+import { getLanguageOptions, resolvePreference } from "@/i18n/languages";
 import { useAppLanguage } from "@/i18n/useAppLanguage";
 import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
 import { useShellStore } from "./store";
@@ -102,13 +102,7 @@ export function useShellSettingGroups(
             title: t("common:language.title"),
             choices: {
               value: preference,
-              options: [
-                { value: "system", label: t("common:language.system") },
-                { value: "zh-CN", label: "简体中文" },
-                { value: "en", label: "English" },
-                { value: "ru", label: "Русский" },
-                { value: "pt-BR", label: "Português" },
-              ],
+              options: getLanguageOptions(t("common:language.system")),
               onChange: (value) => void setLanguage(value as typeof preference),
             },
           },

@@ -8,28 +8,27 @@
  * 无法匹配时回退到 FALLBACK_LANGUAGE。
  */
 import { getLocales } from 'expo-localization';
+import { LANGUAGES, type AppLanguage } from './resources';
 
 /** 应用实际加载翻译资源使用的语言代码 */
-export type AppLanguage = 'zh-CN' | 'en' | 'ru' | 'pt-BR';
+export type { AppLanguage } from './resources';
 
 /** 用户偏好:'system' 跟随系统,其余为显式语言 */
 export type LanguagePreference = 'system' | AppLanguage;
 
 /** 受支持的语言(资源目录以此为准) */
-export const SUPPORTED_LANGUAGES: readonly AppLanguage[] = ['zh-CN', 'en', 'ru', 'pt-BR'] as const;
+export const SUPPORTED_LANGUAGES: readonly AppLanguage[] = LANGUAGES.map(({ value }) => value);
 
 /** 缺失翻译时的回退语言 */
 export const FALLBACK_LANGUAGE: AppLanguage = 'en';
 
-/**
- * 各语言用自身书写系统展示的名称(不翻译,便于用户在任意界面语言下辨认)。
- */
-export const LANGUAGE_NATIVE_NAMES: Record<AppLanguage, string> = {
-  'zh-CN': '简体中文',
-  en: 'English',
-  ru: 'Русский',
-  'pt-BR': 'Português (Brasil)',
-};
+/** 全部设置页面使用相同的语言选项。 */
+export function getLanguageOptions(systemLabel: string): { value: LanguagePreference; label: string }[] {
+  return [
+    { value: 'system', label: systemLabel },
+    ...LANGUAGES.map(({ value, label }) => ({ value, label })),
+  ];
+}
 
 /**
  * 读取系统语言并映射到受支持的 AppLanguage。
@@ -39,10 +38,8 @@ export function resolveDeviceLanguage(): AppLanguage {
   try {
     for (const locale of getLocales()) {
       const code = locale.languageCode?.toLowerCase();
-      if (code === 'zh') return 'zh-CN';
-      if (code === 'en') return 'en';
-      if (code === 'ru') return 'ru';
-      if (code === 'pt') return 'pt-BR';
+      const match = LANGUAGES.find(({ value }) => value.split('-')[0].toLowerCase() === code);
+      if (match) return match.value;
     }
   } catch {
     // getLocales 理论上不会抛,兜底以防 web/异常环境
@@ -57,6 +54,5 @@ export function resolveDeviceLanguage(): AppLanguage {
 export function resolvePreference(
   pref: LanguagePreference | string | null | undefined
 ): AppLanguage {
-  if (pref === 'zh-CN' || pref === 'en' || pref === 'ru' || pref === 'pt-BR') return pref;
-  return resolveDeviceLanguage();
+  return LANGUAGES.find(({ value }) => value === pref)?.value ?? resolveDeviceLanguage();
 }

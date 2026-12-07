@@ -246,7 +246,7 @@ The [system contract](../../docs/contracts/desktop-quick-panel-contract.md) defi
 
 ## Interface languages
 
-Open Settings > General > Interface language to select Simplified Chinese, English, Japanese, Brazilian Portuguese or Russian. The selection saves to `desktop.language` and applies without restarting. When `desktop.language` is unset, the desktop follows the OS preferred languages (falling back to English when none match). The demo keeps language changes in memory. Clipboard content, device names, filenames and user tags remain unchanged.
+Open Settings > General > Interface language to select Simplified Chinese, English, Japanese, Brazilian Portuguese, Russian or German. The selection saves to `desktop.language` and applies without restarting. When `desktop.language` is unset, the desktop follows the OS preferred languages (falling back to English when none match). The demo keeps language changes in memory. Clipboard content, device names, filenames and user tags remain unchanged.
 
 ```toml
 [desktop]

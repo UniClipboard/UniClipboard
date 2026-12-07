@@ -1,0 +1,14 @@
+{
+  "title": "界面演示",
+  "banner": "界面演示 · 未连接 Engine",
+  "unavailable": "此操作尚未接入。不会发送数据，也不会修改系统剪贴板。",
+  "empty": "没有匹配的演示记录",
+  "localOnly": "仅修改本次运行的演示状态。",
+  "reset": "恢复演示记录",
+  "source": "界面来源",
+  "onboarding": "查看引导页",
+  "integration": "系统集成",
+  "disconnected": "未接入",
+  "addConnection": "添加连接",
+  "demoDevices": "演示设备"
+}

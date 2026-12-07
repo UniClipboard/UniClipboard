@@ -1,0 +1,14 @@
+{
+  "title": "Demonstração",
+  "banner": "Demonstração · Engine desconectado",
+  "unavailable": "Esta ação ainda não está integrada. Nenhum dado é enviado e a área de transferência não é alterada.",
+  "empty": "Nenhum registro de demonstração encontrado",
+  "localOnly": "As alterações afetam apenas esta sessão.",
+  "reset": "Restaurar registros de demonstração",
+  "source": "Origem da interface",
+  "onboarding": "Ver introdução",
+  "integration": "Integração do sistema",
+  "disconnected": "Não integrado",
+  "addConnection": "Adicionar conexão",
+  "demoDevices": "Dispositivos de demonstração"
+}

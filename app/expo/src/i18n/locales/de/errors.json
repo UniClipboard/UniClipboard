@@ -1,0 +1,71 @@
+{
+  "file": {
+    "imageOnly": "Nur Bilder können in der Galerie gespeichert werden"
+  },
+  "contentType": {
+    "text": "Text",
+    "image": "Bild",
+    "file": "Datei",
+    "group": "Dateigruppe",
+    "unknown": "Unbekannt"
+  },
+  "contentPlaceholder": {
+    "image": "[Bild]",
+    "file": "[Datei]",
+    "group": "[Dateigruppe]"
+  },
+  "copy": {
+    "copied": "In die Zwischenablage kopiert",
+    "copiedImage": "Bild in die Zwischenablage kopiert",
+    "unsupportedType": "Schnellkopieren wird für diesen Typ nicht unterstützt",
+    "failed": "Kopieren fehlgeschlagen",
+    "textTooLarge": "Der Text ist zu groß, um in die Zwischenablage kopiert zu werden (Systemlimit überschritten)",
+    "failedWithReason": "Kopieren fehlgeschlagen: {{reason}}",
+    "unknownError": "Unbekannter Fehler",
+    "cannotReadFullText": "Der vollständige Text konnte nicht gelesen werden"
+  },
+  "share": {
+    "dialogTitle": "Datei teilen"
+  },
+  "refresh": {
+    "failed": "Aktualisieren fehlgeschlagen"
+  },
+  "connect": {
+    "failed": "Verbindung fehlgeschlagen",
+    "cannotReach": "Verbindung zu anderen Geräten nicht möglich"
+  },
+  "notification": {
+    "uploaded": "Hochgeladen",
+    "downloaded": "Heruntergeladen",
+    "fileDownloaded": "Datei heruntergeladen"
+  },
+  "sync": {
+    "networkErrorQueued": "Netzwerkfehler, zur Warteschlange hinzugefügt: {{error}}"
+  },
+  "upload": {
+    "failedSavedLocal": "Upload fehlgeschlagen; Inhalt lokal gespeichert"
+  },
+  "apk": {
+    "hashMismatch": "APK-Hashprüfung fehlgeschlagen: erwartet {{expected}}, erhalten {{actual}}"
+  },
+  "log": {
+    "noFilesToExport": "Keine Protokolldateien zum Exportieren",
+    "storagePermissionDenied": "Keine Speicherberechtigung erteilt"
+  },
+  "engine": {
+    "invalid_argument": "Kopplungscode oder Ticket überprüfen.",
+    "expired": "Der Kopplungscode oder das Ticket ist abgelaufen.",
+    "not_found": "Das Gerät wurde nicht gefunden.",
+    "timeout": "Zeitüberschreitung bei der Verbindung.",
+    "rate_limited": "Kopplungsanfragen sind vorübergehend eingeschränkt.",
+    "identity_mismatch": "Die Geräteidentität stimmt nicht überein.",
+    "permission_denied": "Berechtigung verweigert.",
+    "unavailable": "Das Gerät oder Netzwerk ist nicht verfügbar.",
+    "protocol_mismatch": "Die Geräte verwenden inkompatible Protokollversionen.",
+    "conflict": "Die Daten wurden geändert. Prüfe sie und versuche es erneut.",
+    "cancelled": "Der Vorgang wurde abgebrochen.",
+    "internal": "Der Vorgang konnte nicht abgeschlossen werden.",
+    "invalid": "Kopplungscode oder Ticket überprüfen.",
+    "resource_expired": "Der Kopplungscode oder das Ticket ist abgelaufen."
+  }
+}

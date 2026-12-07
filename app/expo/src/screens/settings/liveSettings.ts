@@ -8,7 +8,7 @@ import { openWebLink } from "@/engine/historyActions";
 import { useEngineStore } from "@/engine/store";
 import type { EngineSettings } from "@/engine/types";
 import { useTheme } from "@/hooks/useTheme";
-import { resolvePreference } from "@/i18n/languages";
+import { getLanguageOptions, resolvePreference } from "@/i18n/languages";
 import { useAppLanguage } from "@/i18n/useAppLanguage";
 import { cloudStatusLabel } from "@/lib/cloudAuth";
 import { getDesktopInstallDocsUrl } from "@/lib/docsLinks";
@@ -169,13 +169,7 @@ export function useLiveSettingGroups(
         id: "language", title: t("common:language.title"),
         choices: {
           value: preference,
-          options: [
-            { value: "system", label: t("common:language.system") },
-            { value: "zh-CN", label: "简体中文" },
-            { value: "en", label: "English" },
-            { value: "ru", label: "Русский" },
-            { value: "pt-BR", label: "Português" },
-          ],
+          options: getLanguageOptions(t("common:language.system")),
           onChange: (value) => void setLanguage(value as typeof preference),
         },
       },

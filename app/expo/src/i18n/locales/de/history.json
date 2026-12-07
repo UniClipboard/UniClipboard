@@ -1,0 +1,159 @@
+{
+  "transferQueue": {
+    "title": "Übertragungswarteschlange",
+    "empty": "Keine Übertragungsaufgaben",
+    "status": {
+      "pending": "Wartet",
+      "running": "Wird übertragen",
+      "completed": "Abgeschlossen",
+      "failed": "Fehlgeschlagen",
+      "cancelled": "Abgebrochen",
+      "waitForRetry": "Wartet auf erneuten Versuch"
+    }
+  },
+  "filter": {
+    "title": "Filter",
+    "section": {
+      "kind": "Typ",
+      "date": "Datum"
+    },
+    "date": {
+      "all": "Alle",
+      "today": "Heute",
+      "yesterday": "Gestern",
+      "pastWeek": "Letzte 7 Tage"
+    },
+    "chip": {
+      "all": "Alle",
+      "date": "Datum",
+      "kind": "Typ",
+      "source": "Quelle"
+    },
+    "source": {
+      "all": "Alle Quellen",
+      "local": "Dieses Gerät",
+      "remote": "Andere Geräte"
+    }
+  },
+  "kind": {
+    "text": "Text",
+    "url": "Link",
+    "image": "Bild",
+    "file": "Datei",
+    "group": "Archiv"
+  },
+  "time": {
+    "justNow": "Gerade eben",
+    "secondsAgo": "Vor {{n}} s",
+    "minutesAgo": "Vor {{n}} Min.",
+    "hoursAgo": "Vor {{n}} Std.",
+    "daysAgo": "Vor {{n}} Tagen"
+  },
+  "delivery": {
+    "delivered": "Zugestellt",
+    "partial": "{{accepted}} gesendet, {{duplicate}} bereits vorhanden, {{offline}} offline, {{errored}} fehlgeschlagen, {{pending}} ausstehend",
+    "offline": "Gerät offline",
+    "failed": "Senden fehlgeschlagen",
+    "pending": "Wird gesendet"
+  },
+  "wordPicker": {
+    "truncated": "Text zu lang, die ersten {{count}} Zeichen werden angezeigt",
+    "empty": "Kein auswählbarer Text",
+    "granularity": {
+      "word": "Wörter",
+      "char": "Zeichen"
+    },
+    "deselectAll": "Alles abwählen",
+    "placeholder": "Tippen oder wischen, um Text auszuwählen",
+    "copyFailed": "Kopieren fehlgeschlagen",
+    "copied": "In die Zwischenablage kopiert",
+    "hints": {
+      "tap": "Tippen: Wort auswählen",
+      "swipe": "Wischen: mehrere Wörter markieren",
+      "hold": "Gedrückt halten und ziehen: Bereich auswählen"
+    },
+    "noneSelected": "Nichts ausgewählt",
+    "summary": {
+      "words_one": "{{count}} Wort ausgewählt",
+      "words_other": "{{count}} Wörter ausgewählt",
+      "chars_one": "{{count}} Zeichen",
+      "chars_other": "{{count}} Zeichen",
+      "charsOnly_one": "{{count}} Zeichen ausgewählt",
+      "charsOnly_other": "{{count}} Zeichen ausgewählt"
+    },
+    "webSearch": "Im Web suchen",
+    "expandPreview": "Vorschau erweitern",
+    "collapsePreview": "Vorschau reduzieren",
+    "previewTitle": "Vorschau vor dem Kopieren",
+    "editable": "Bearbeitbar",
+    "joinLabel": "Getrennte Auswahlen verbinden",
+    "join": {
+      "original": "Wie im Original",
+      "space": "Mit Leerzeichen",
+      "newline": "Zeilenweise"
+    },
+    "handleStart": "Auswahlbeginn",
+    "handleEnd": "Auswahlende"
+  },
+  "menu": {
+    "copyPlain": "Als reinen Text kopieren",
+    "selectText": "Text auswählen",
+    "openBrowser": "Im Browser öffnen",
+    "saveImage": "Bild speichern",
+    "saveFile": "Datei speichern",
+    "resend": "Erneut senden",
+    "closeMenu": "Menü schließen"
+  },
+  "layout": {
+    "title": "Anzeige",
+    "list": "Liste",
+    "compact": "Kompakte Liste",
+    "grid": "Raster"
+  },
+  "media": {
+    "clipboardChanged": "Neue Inhalte aus der Zwischenablage lesen",
+    "clipboardChangedText": "Neuen Text lesen",
+    "clipboardChangedImage": "Neues Bild lesen",
+    "clipboardChangedSubtitle": "Tippen, um Inhalte aus der Zwischenablage zu lesen",
+    "clipboardReading": "Wird gelesen…",
+    "invalidLink": "Gib einen gültigen HTTP- oder HTTPS-Link ein.",
+    "textTooLong": "Der Text ist für diese Aktion zu lang.",
+    "actionFailed": "Aktion konnte nicht abgeschlossen werden",
+    "saved": "Gespeichert",
+    "folderContents": "Ordnerinhalt",
+    "folderUnavailable": "Ordnerinhalt nicht verfügbar.",
+    "folderLoading": "Ordnerinhalt wird geladen…",
+    "folderEmpty": "Der Ordner ist leer.",
+    "folderTruncated": "Die ersten 200 Einträge werden angezeigt."
+  },
+  "tags": {
+    "pin": "Anheften",
+    "unpin": "Lösen",
+    "edit": "Tags bearbeiten",
+    "name": "Tagname",
+    "add": "Tag hinzufügen",
+    "remove": "„{{tag}}“ entfernen",
+    "filter": "Tags",
+    "all": "Alle Tags"
+  },
+  "receiveQueue": {
+    "title": "Empfangene Inhalte",
+    "autoApply": "Automatisch in die Zwischenablage übernehmen",
+    "empty": "Keine empfangenen Inhalte ausstehend.",
+    "remoteDevice": "Remote-Gerät",
+    "fromSender": "Von {{sender}} · {{time}}",
+    "filesCount": "{{count}} Dateien",
+    "imageContent": "Bild",
+    "textContent": "Text",
+    "clipboardContent": "Inhalt der Zwischenablage",
+    "copyToClipboard": "In die Zwischenablage kopieren",
+    "dismiss": "Ausblenden",
+    "state": {
+      "applied": "In die Zwischenablage kopiert",
+      "applying": "Wird übernommen…",
+      "failed": "Fehlgeschlagen",
+      "deferred": "Zurückgestellt",
+      "pending": "Ausstehend"
+    }
+  }
+}

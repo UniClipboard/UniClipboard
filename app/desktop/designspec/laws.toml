@@ -23,7 +23,7 @@ height = 600
 [full_matrix]
 themes = ["light", "dark"]
 scales = [1, 2]
-locales = ["zh-CN", "en", "ja", "pt-BR", "ru"]
+locales = ["zh-CN", "en", "ja", "pt-BR", "ru", "de"]
 
 [[full_matrix.viewports]]
 name = "default"

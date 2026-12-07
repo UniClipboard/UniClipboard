@@ -1,0 +1,14 @@
+{
+  "title": "UI demo",
+  "banner": "UI demo · Engine disconnected",
+  "unavailable": "This action is not integrated. No data is sent and the system clipboard is not changed.",
+  "empty": "No matching demo records",
+  "localOnly": "Changes affect demo state for this run only.",
+  "reset": "Reset demo history",
+  "source": "UI source",
+  "onboarding": "Preview onboarding",
+  "integration": "System integration",
+  "disconnected": "Not integrated",
+  "addConnection": "Add connection",
+  "demoDevices": "Demo devices"
+}

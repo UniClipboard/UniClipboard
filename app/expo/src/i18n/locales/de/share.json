@@ -1,0 +1,103 @@
+{
+  "receive": {
+    "parsing": "Geteilte Inhalte werden analysiert…",
+    "saving": "Wird gespeichert…",
+    "parseFailed": "Geteilte Inhalte konnten nicht analysiert werden: {{message}}",
+    "noContent": "Keine teilbaren Inhalte",
+    "emptyText": "Der geteilte Text ist leer",
+    "saveFailed": "Speichern fehlgeschlagen"
+  },
+  "processText": {
+    "loading": "Text wird hochgeladen…",
+    "success": "Upload abgeschlossen",
+    "failure": "Upload fehlgeschlagen"
+  },
+  "upload": {
+    "copying": "Datei wird kopiert…",
+    "hashing": "Hash wird berechnet…",
+    "uploading": "Wird hochgeladen…",
+    "recordNotFound": "Eintrag nicht gefunden: {{hash}}"
+  },
+  "serviceRestart": {
+    "restored": "Dienst wiederhergestellt",
+    "failed": "Synchronisierung konnte nicht fortgesetzt werden"
+  },
+  "send": {
+    "title": "Teilen",
+    "empty": "Noch nichts zum Senden",
+    "claimFailed": "Ausstehende Freigaben konnten nicht geladen werden. Bitte versuche es später erneut.",
+    "devices": "An Geräte senden",
+    "noDevices": "Noch keine Geräte",
+    "servers": "An Server senden",
+    "noServers": "Keine Server verfügbar",
+    "sendAll": "Senden",
+    "done": "Fertig",
+    "cancel": "Abbrechen",
+    "retry": "Erneut versuchen",
+    "delete": "Löschen",
+    "deleteConfirmTitle": "Geteilte Inhalte löschen?",
+    "deleteConfirmMessage": "Diese Aktion kann nicht rückgängig gemacht werden.",
+    "sending": "Wird gesendet…",
+    "success": "Gesendet",
+    "failed": "Senden fehlgeschlagen",
+    "notStarted": "Senden wurde nicht gestartet.",
+    "sizeLimitTitle": "Sendelimit überschritten",
+    "sizeLimitMessage": "Öffne Einstellungen → Speicher und erhöhe das Limit pro Datei oder das Limit für die Gesamtgröße der Inhalte. Versuche es dann erneut.",
+    "offlineTitle": "Senden nicht möglich",
+    "offline": "Das Gerät ist offline. Versuche es erneut, sobald es online ist.",
+    "selectHint": "Geräte zum Senden auswählen",
+    "localDevice": "Dieses Gerät",
+    "allDevices": "Alle Geräte",
+    "unconfirmed": "Ergebnis nicht bestätigt. Prüfe die bestehende Übertragung.",
+    "checkExisting": "Bestehende Übertragung prüfen",
+    "multiSelect": "Auswählen",
+    "selectedCount": "{{count}} ausgewählt",
+    "tapToSendHint": "Tippen zum Senden · Gedrückt halten zum Auswählen",
+    "availableSummary": "{{available}}/{{total}} bereit",
+    "allAvailableTitle": "Alle bereiten Geräte ({{count}})",
+    "allAvailableHint": "Direktverbindung bevorzugt, bei Offline-Status über Relay",
+    "noAvailableHint": "Keine Online- oder Relay-bereiten Geräte",
+    "sendAllAvailable": "An alle senden",
+    "sendToCount": "An {{count}} Geräte senden",
+    "sendToCount_one": "An {{count}} Gerät senden",
+    "sendToCount_other": "An {{count}} Geräte senden",
+    "sendingPercent": "Wird gesendet {{percent}}%",
+    "failedRetry": "Fehlgeschlagen · Zum Wiederholen tippen",
+    "backgroundHandoff": "Übertragung läuft im Hintergrund weiter",
+    "cancelTransfer": "Übertragung abbrechen",
+    "tapAgainToCancel": "Zum Abbrechen erneut tippen",
+    "cancelled": "Übertragung abgebrochen",
+    "openPanel": "Sendefenster öffnen",
+    "fabProgressLabel": "Übertragungsfortschritt {{percent}}%, zum Anzeigen der Details tippen",
+    "targetState": {
+      "queued": "In Warteschlange",
+      "preparing": "Wird vorbereitet…",
+      "sending": "Wird gesendet",
+      "confirming": "Warten auf Bestätigung…",
+      "relay_stored": "Auf Relay gespeichert",
+      "success": "Gesendet",
+      "remote_discarded": "Vom anderen Gerät abgebrochen",
+      "failed": "Senden fehlgeschlagen",
+      "unconfirmed": "Zustellung nicht bestätigt"
+    }
+  },
+  "incoming": {
+    "notSaved": "Das Element wurde nicht im Verlauf gespeichert.",
+    "failed": "Geteilte Inhalte konnten nicht verarbeitet werden"
+  },
+  "compose": {
+    "clipboard": "Zwischenablage",
+    "emptyClipboard": "Die Zwischenablage ist leer oder wurde bereits synchronisiert.",
+    "readClipboard": "System-Zwischenablage auslesen",
+    "sendFile": "Datei senden",
+    "sendTitle": "Inhalt der Zwischenablage speichern oder senden",
+    "textHint": "Text zum Speichern oder Senden eingeben…",
+    "targets": "Geräte auswählen. Wenn du keines auswählst, bestimmen die Synchronisierungseinstellungen die Ziele.",
+    "connected": "Verbunden",
+    "relayReady": "Über Relay bereit",
+    "offline": "Offline oder wird verbunden",
+    "noTargets": "Keine gekoppelten Geräte. Der Inhalt wird auf diesem Gerät im Verlauf gespeichert.",
+    "commitText": "Text speichern und senden",
+    "chooseFile": "Datei zum Senden auswählen"
+  }
+}

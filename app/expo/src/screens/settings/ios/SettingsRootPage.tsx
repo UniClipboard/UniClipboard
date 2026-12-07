@@ -9,7 +9,7 @@ import { IosSheetForm, IosSheetPage } from '@/components/ui';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
 import { useAppLanguage } from '@/i18n/useAppLanguage';
-import { resolvePreference } from '@/i18n/languages';
+import { getLanguageOptions, resolvePreference } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
 import { computeRelayQuotaMetrics } from '@/lib/relayQuota';
 import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
@@ -86,13 +86,7 @@ export function SettingsRootPage({ onNavigate }: { onNavigate: (page: IosSetting
     label: t(`settings:appearance.mode.${value === 'auto' ? 'system' : value}`),
   }));
 
-  const languageOptions = [
-    { value: 'system', label: t('common:language.system') },
-    { value: 'zh-CN', label: '简体中文' },
-    { value: 'en', label: 'English' },
-    { value: 'ru', label: 'Русский' },
-    { value: 'pt-BR', label: 'Português' },
-  ];
+  const languageOptions = getLanguageOptions(t('common:language.system'));
 
   const maxHistoryItems = state.settings?.history.max_items ?? 0;
   const desktopInstallUrl = getDesktopInstallDocsUrl(resolvePreference(preference));

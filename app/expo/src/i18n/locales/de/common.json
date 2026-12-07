@@ -1,0 +1,54 @@
+{
+  "appName": "UniClip",
+  "action": {
+    "confirm": "Bestätigen",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "delete": "Löschen",
+    "remove": "Entfernen",
+    "edit": "Bearbeiten",
+    "add": "Hinzufügen",
+    "close": "Schließen",
+    "done": "Fertig",
+    "retry": "Erneut versuchen",
+    "refresh": "Aktualisieren",
+    "copy": "Kopieren",
+    "share": "Teilen",
+    "open": "Öffnen",
+    "back": "Zurück",
+    "next": "Weiter",
+    "ok": "OK",
+    "reset": "Zurücksetzen",
+    "clear": "Leeren",
+    "select": "Auswählen",
+    "selectAll": "Alles auswählen",
+    "deselect": "Auswahl aufheben",
+    "more": "Mehr",
+    "settings": "Einstellungen",
+    "undo": "Rückgängig"
+  },
+  "state": {
+    "loading": "Wird geladen…",
+    "saving": "Wird gespeichert…",
+    "empty": "Hier ist noch nichts",
+    "success": "Erfolgreich",
+    "failed": "Fehlgeschlagen",
+    "enabled": "Aktiviert",
+    "disabled": "Deaktiviert"
+  },
+  "language": {
+    "title": "Sprache",
+    "system": "Systemsprache verwenden"
+  },
+  "configImport": {
+    "rejectedTitle": "Import nicht abgeschlossen",
+    "reason": {
+      "unsupportedFormat": "Die zum Import vorgesehene Konfiguration hat ein nicht unterstütztes Format.",
+      "malformedMarker": "Die Markierung der zum Import vorgesehenen Konfiguration ist ungültig.",
+      "missingRuntimeMembers": "In der zum Import vorgesehenen Konfiguration fehlen erforderliche Daten."
+    },
+    "reexport": "Die zum Import vorgesehenen Daten wurden beibehalten. Der ursprüngliche Bereich bleibt verfügbar. Exportiere das Konfigurationspaket erneut mit der neuen Version auf der Quellinstallation.",
+    "unavailableTitle": "Importstatus nicht verfügbar",
+    "unavailableMessage": "Die App konnte den Status des ausstehenden Imports nicht abrufen. Ob der Import erfolgreich war, ist daher unklar. Du kannst den ursprünglichen Bereich weiter nutzen. Rufe den Status erneut ab."
+  }
+}

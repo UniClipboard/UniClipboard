@@ -1,0 +1,206 @@
+{
+  "title": "Über",
+  "versionLabel": "Version",
+  "update": {
+    "check": "Nach Updates suchen",
+    "checking": "Wird gesucht …",
+    "updateTo": "Auf {{version}} aktualisieren",
+    "upToDate": "Du verwendest die neueste Version",
+    "checkFailed": "Suche nach Updates fehlgeschlagen. Bitte überprüfe deine Netzwerkverbindung.",
+    "available": "Version {{version}} verfügbar"
+  },
+  "autoCheck": {
+    "label": "Automatisch nach Updates suchen"
+  },
+  "updateToBeta": {
+    "label": "Auf Beta-Versionen aktualisieren",
+    "confirmTitle": "Beta-Updates aktivieren?",
+    "description": "Du erhältst Beta-Updates. Außerdem wird sofort nach einer neuen Version gesucht.",
+    "warning": "Beta-Versionen können instabil sein und zu Abstürzen, Synchronisierungsproblemen oder beschädigten bzw. verlorenen Daten führen.",
+    "backup": "Sichere wichtige Daten, bevor du fortfährst. Wenn du diese Option deaktivierst, wird eine installierte Beta-Version nicht auf eine stabile Version zurückgesetzt.",
+    "confirm": "Risiken akzeptieren und aktivieren",
+    "cancel": "Nicht jetzt"
+  },
+  "download": {
+    "newVersionTitle": "Neue Version verfügbar",
+    "latestVersion": "Neueste Version: {{version}}",
+    "currentVersion": "Aktuelle Version: {{version}}",
+    "releaseNotes": "Versionshinweise:\n{{notes}}",
+    "r2": "Herunterladen (empfohlen)",
+    "github": "Von GitHub herunterladen",
+    "downloading": "Wird heruntergeladen: {{percent}}%",
+    "canceled": "Download abgebrochen",
+    "failed": "Download fehlgeschlagen",
+    "noSuitableApk": "Keine passende APK für dieses Gerät gefunden",
+    "needsInstallPermission": "Erlaube in den Einstellungen die Installation unbekannter Apps. Kehre dann zurück und tippe erneut auf „Aktualisieren“."
+  },
+  "cancelDownload": {
+    "title": "Download abbrechen",
+    "message": "Möchtest du den Download wirklich abbrechen?",
+    "confirm": "Download abbrechen",
+    "dismiss": "Weiter herunterladen"
+  },
+  "error": {
+    "saveFailed": "Einstellungen konnten nicht gespeichert werden"
+  },
+  "log": {
+    "title": "Protokolle",
+    "levelLabel": "Protokollstufe",
+    "level": {
+      "debug": "Debug",
+      "info": "Info",
+      "warn": "Warnung",
+      "error": "Fehler"
+    },
+    "setSuccess": "Protokollstufe auf {{level}} gesetzt",
+    "setFailed": "Protokollstufe konnte nicht festgelegt werden",
+    "exportLabel": "Protokolle exportieren",
+    "export": "Exportieren",
+    "exported": "Protokolle gespeichert",
+    "warning": {
+      "engineLogsMissing": "Keine Engine-Protokolle gefunden. Das Diagnosepaket enthält daher keine Engine-Daten. Starte UniClip neu und exportiere erneut.",
+      "engineLogsUnreadable": "Einige oder alle Engine-Protokolle wurden gefunden, konnten aber nicht gelesen werden. Das Paket ist möglicherweise unvollständig. Starte UniClip neu und exportiere erneut.",
+      "engineLogsWrittenNotFound": "Laut Engine wurden Protokolle geschrieben, die Dateien fehlen jedoch auf dem Datenträger. Das Paket ist unvollständig. Starte UniClip neu und exportiere erneut.",
+      "networkLogsIncomplete": "Die Netzwerkprotokolle sind möglicherweise unvollständig: Einige Dateien konnten nicht geschrieben, gelesen oder überprüft werden. Nur dieser Prozess wurde geleert, andere Prozesse wie die Tastatur nicht."
+    },
+    "exportMethodPrompt": "Wähle aus, ob du die Protokolle teilen oder als Datei exportieren möchtest.",
+    "exportFile": "Datei exportieren",
+    "shareFailed": "Protokolle konnten nicht geteilt werden",
+    "exportCanceled": "Export abgebrochen",
+    "exportFailed": "Protokolle konnten nicht exportiert werden",
+    "capture": {
+      "title": "Detaillierte Diagnose",
+      "start": "Detaillierte Aufzeichnung starten (10 Minuten)",
+      "stop": "Detaillierte Aufzeichnung beenden",
+      "description": "Starte die Aufzeichnung, bevor du das Problem reproduzierst, und exportiere anschließend die Protokolle. Die Details bleiben bei einer Aufzeichnung von bis zu 10 Minuten auf diesem Gerät. Frühere Aktivitäten werden nicht nachträglich aufgezeichnet und andere Erweiterungen werden nicht automatisch aktiviert.",
+      "remaining": "Aufzeichnung läuft, noch etwa {{count}} Minuten",
+      "failed": "Aktion konnte nicht abgeschlossen werden. Bitte versuche es erneut.",
+      "unavailable": "Nicht verfügbar, bis der Dienst bereit ist."
+    },
+    "exportDescription": "Teilen oder als Datei speichern",
+    "storageHint": "Protokolldateien können unter „Speicher“ gelöscht werden."
+  },
+  "debug": {
+    "connectionPreview": "Verbindungsbildschirme in der Vorschau anzeigen",
+    "connectionPreviewComputer": "Beispielcomputer",
+    "onboardingPreview": "Willkommenstour in der Vorschau anzeigen",
+    "title": "Debug",
+    "modeLabel": "Debug-Modus",
+    "modeEnabled": "Debug-Modus aktiviert",
+    "modeDisabled": "Debug-Modus deaktiviert",
+    "overlayLabel": "Overlay anzeigen",
+    "overlayDesc": "Ein Overlay einblenden, wenn die Zwischenablage im Hintergrund gelesen wird",
+    "overlayVisibleToast": "Das Overlay wird auch im Hintergrund angezeigt",
+    "overlayHiddenToast": "Overlay ausgeblendet",
+    "urlSchemeLabel": "Aufrufe von URL-Schemas anzeigen",
+    "updateNoLimitLabel": "Unbegrenzt nach Updates suchen",
+    "updateNoLimitDesc": "Wenn diese Option aktiviert ist, sucht die App bei jedem Start statt nur einmal täglich nach Updates.",
+    "deviceTrustPreview": {
+      "label": "Vorschau: Entscheidung zur Gerätebeziehung",
+      "description": "Öffne den echten Dialog mit sicheren Beispieldaten.",
+      "pickerTitle": "Wähle ein Szenario für die Vorschau",
+      "pickerDescription": "Aktionen in der Vorschau bleiben auf diesem Gerät und ändern keine tatsächlichen Gerätebeziehungen.",
+      "unavailable": "Schließe zuerst den laufenden Vorgang zur Gerätebeziehung ab, bevor du eine Vorschau öffnest.",
+      "scenarios": {
+        "standard": "Zwei Optionen verfügbar",
+        "singleChoice": "Nur eine Option verfügbar",
+        "confirmKeepCurrent": "Verbleib in der aktuellen Gruppe bestätigen",
+        "confirmLeaveCurrent": "Austritt aus der aktuellen Gruppe bestätigen",
+        "submitting": "Wird gesendet",
+        "failedRetry": "Fehlgeschlagen, erneuter Versuch möglich",
+        "stateChanged": "Status wurde an anderer Stelle geändert",
+        "longScrollable": "Lange Namen und viele Geräte",
+        "groupChoices": "Aktualisierte Gerätelisten und unbestätigte Mitglieder"
+      }
+    },
+    "connectionSheetPreview": {
+      "label": "Vorschau des Kopplungsdialogs",
+      "description": "Wähle einen Status und öffne den echten Kopplungsdialog.",
+      "pickerTitle": "Wähle einen Status für den Kopplungsdialog",
+      "pickerDescription": "Die Vorschau verwendet isolierte Beispieldaten. Schließe sie, um einen anderen Status auszuwählen. Die Schaltflächen starten keine echte Kopplung und ändern keine Gerätedaten.",
+      "scenarios": {
+        "joinPending": "Beitritt läuft",
+        "joinProcessing": "Wird verarbeitet, Bestätigung steht aus",
+        "joinTakingLonger": "Der Beitritt dauert länger als erwartet",
+        "joinCancelling": "Wird abgebrochen",
+        "joinFailed": "Beitritt fehlgeschlagen",
+        "deviceUpdating": "Gerätestatus im Bereich wird aktualisiert",
+        "deviceRetrying": "Wird später automatisch erneut versucht",
+        "deviceStateRejected": "Handlungsbedarf: Gerätestatus abgelehnt",
+        "deviceRelationshipConflict": "Handlungsbedarf: Konflikt bei der Gerätebeziehung",
+        "deviceSecurityUpdateRejected": "Handlungsbedarf: Gerätesicherheit",
+        "deviceUpgradeRequired": "Handlungsbedarf: Update für ein zugehöriges Gerät",
+        "localIdentityMismatch": "Handlungsbedarf: Lokale Identität stimmt nicht überein",
+        "deviceUpdated": "Gerätestatus im Bereich aktualisiert",
+        "inviterWaiting": "Einladendes Gerät: Wartet auf ein anderes Gerät",
+        "invitationExpired": "Einladendes Gerät: Einladung abgelaufen",
+        "inviterConnected": "Einladende Seite: Gerät verbunden"
+      }
+    },
+    "previewsTitle": "Vorschauen",
+    "previewRows": {
+      "welcomeTour": "Einführungstour",
+      "connectionScreens": "Verbindungsansichten",
+      "connectionSheet": "Kopplungsdialog",
+      "deviceRelationship": "Art der Geräteverknüpfung wählen"
+    },
+    "smsCodeTest": {
+      "label": "Test zur SMS-Code-Erkennung",
+      "title": "Test zur SMS-Code-Erkennung",
+      "description": "Füge einen Beispiel-SMS-Text ein, um zu sehen, welcher Code erkannt würde. Dabei wird nichts kopiert, gespeichert oder synchronisiert. Für den Test wird keine SMS-Berechtigung genutzt.",
+      "inputLabel": "Beispiel-SMS-Text",
+      "run": "Code erkennen",
+      "clear": "Eingabe löschen",
+      "recognized": "Erkannter Code: {{code}}",
+      "none": "Kein Code erkannt",
+      "ambiguous": "Mehrere mögliche Codes, keiner ausgewählt",
+      "copy": "Kopieren",
+      "copied": "In die Zwischenablage kopiert",
+      "copyFailed": "Kopieren fehlgeschlagen"
+    }
+  },
+  "stats": {
+    "title": "Statistiken",
+    "view": "Anzeigen",
+    "copied": "Statistiken kopiert"
+  },
+  "versionValue": "Version {{version}}",
+  "updatesTitle": "Aktualisierungen",
+  "power": {
+    "title": "Akku und Hintergrundaktivität",
+    "period": "Letzte 24 Stunden",
+    "loading": "Wird erfasst …",
+    "unavailable": "Auf diesem Gerät nicht verfügbar.",
+    "collecting": "Noch nicht genügend Daten. Nutze dein Smartphone wie gewohnt und schau später noch einmal nach.",
+    "state": {
+      "foreground": "In der App",
+      "backgroundScreenOn": "Im Hintergrund, Bildschirm an",
+      "backgroundScreenOff": "Im Hintergrund, Bildschirm aus"
+    },
+    "stateDetail": "{{duration}} · CPU {{cpu}} · Netzwerk {{network}}",
+    "unknownValue": "nicht verfügbar",
+    "battery": {
+      "title": "Akkuverbrauch des gesamten Smartphones (nicht nur dieser App)",
+      "ready": "{{change}} % in {{duration}} ohne Ladegerät; einschließlich aller Apps und des Bildschirms",
+      "suspect": "{{change}} % in {{duration}} ohne Ladegerät. Der Ladezähler dieses Smartphones scheint unzuverlässig zu sein, daher wird nur der Prozentwert angezeigt",
+      "collecting": "Das Smartphone muss etwa 10 Minuten vom Ladegerät getrennt sein, damit eine Änderung angezeigt wird",
+      "unavailable": "Dieses Smartphone stellt Apps keine Akkudaten zur Verfügung"
+    },
+    "service": {
+      "title": "Hintergrunddienst",
+      "detail": "Läuft seit {{duration}} · {{events}} Synchronisierungsereignisse"
+    },
+    "gap": "{{duration}} wurde nicht erfasst, weil die App nicht ausgeführt wurde.",
+    "reset": "Statistik zurücksetzen",
+    "resetAction": "Zurücksetzen",
+    "resetDone": "Statistik gelöscht",
+    "resetFailed": "Statistik konnte nicht gelöscht werden",
+    "footer": "Android teilt Apps nicht mit, wie viel Akku sie verbrauchen. Die Akkudaten beziehen sich auf das gesamte Smartphone. CPU- und Netzwerkdaten zeigen die Aktivitäten dieser App, nicht den gemessenen Stromverbrauch. Die Statistik bleibt auf diesem Gerät gespeichert und wird beim Exportieren der Protokolle mit exportiert.",
+    "duration": {
+      "minutes": "{{minutes}} Min.",
+      "hours": "{{hours}} Std. {{minutes}} Min.",
+      "none": "0 Min.",
+      "lessThanMinute": "<1 Min."
+    }
+  }
+}

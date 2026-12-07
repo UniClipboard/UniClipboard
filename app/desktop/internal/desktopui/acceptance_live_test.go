@@ -583,7 +583,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		t.Fatal("config not saved", e)
 	}
 	checks = append(checks, "configuration CAS persists existing settings")
-	for _, language := range []string{"en", "ja", "pt-BR", "ru", "zh-CN"} {
+	for _, language := range []string{"en", "ja", "pt-BR", "ru", "de", "zh-CN"} {
 		cfg = d.live.config.Config
 		cfg.Desktop.Language = language
 		d.saveLiveConfig(cfg)
@@ -607,7 +607,7 @@ func scenarioDesktopLiveData(t *testing.T) {
 		}
 		reopened.Close()
 	}
-	checks = append(checks, "five desktop languages persist through real service and survive desktop reopen")
+	checks = append(checks, "six desktop languages persist through real service and survive desktop reopen")
 	activeLanguage, e := client.Config(ctx)
 	if e != nil {
 		t.Fatal(e)

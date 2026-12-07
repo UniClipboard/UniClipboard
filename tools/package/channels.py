@@ -153,15 +153,56 @@ def render(args):
             intel = asset("darwin-amd64", "dmg")
             arm_url = arm["url"]
             intel_url = intel["url"]
+            cask_name = APP_NAME
+            cask_desc = "Cross-device clipboard synchronization"
+            cask_homepage = "https://uniclipboard.app/"
+            header = (
+                "# typed: strict\n# frozen_string_literal: true\n\n"
+                if channel == "homebrew-cask"
+                else ""
+            )
             if channel == "homebrew-cask" and not args.development:
                 build_text = f"{version}-build.{build}"
-                version_expr = "#{version.before_comma}-build.#{version.after_comma}"
-                if any(build_text not in url for url in (arm_url, intel_url)):
+                version_expr = "#{version.csv.first}-build.#{version.csv.second}"
+                if (
+                    any(url.count(build_text) != 2 for url in (arm_url, intel_url))
+                    or not arm_url.endswith("-darwin-arm64.dmg")
+                    or not intel_url.endswith("-darwin-amd64.dmg")
+                ):
                     raise ValueError(
-                        "official Cask URLs must contain the exact build identity"
+                        "official Cask URLs must match the accepted build identity"
                     )
-                arm_url = arm_url.replace(build_text, version_expr)
-                intel_url = intel_url.replace(build_text, version_expr)
+                cask_url = arm_url.replace(build_text, version_expr).replace(
+                    "-darwin-arm64.dmg", "-darwin-#{arch}.dmg"
+                )
+                if cask_url != intel_url.replace(build_text, version_expr).replace(
+                    "-darwin-amd64.dmg", "-darwin-#{arch}.dmg"
+                ):
+                    raise ValueError("official Cask architecture URLs do not match")
+                download_stanzas = f'''  arch arm: "arm64", intel: "amd64"
+
+  version "{version},{build}"
+  sha256 arm:   "{arm["sha256"]}",
+         intel: "{intel["sha256"]}"
+
+  url "{cask_url}"'''
+                cask_name = "UniClipboard"
+                cask_desc = "Cross-device clipboard syncing tool"
+                cask_homepage = "https://www.uniclipboard.app/"
+                header = ""
+            else:
+                download_stanzas = f'''  version "{version},{build}"
+
+  on_arm do
+    sha256 "{arm["sha256"]}"
+
+    url "{arm_url}"
+  end
+  on_intel do
+    sha256 "{intel["sha256"]}"
+
+    url "{intel_url}"
+  end'''
             if channel == "homebrew-tap" and args.cli_manifest:
                 if sha(args.cli_manifest) != lock:
                     raise ValueError(
@@ -173,24 +214,12 @@ def render(args):
                 )
             put(
                 channel + "/uniclipboard.rb",
-                ("# typed: strict\n# frozen_string_literal: true\n\n" if channel == "homebrew-cask" else "")
-                + f'''cask "uniclipboard" do
-  version "{version},{build}"
+                header + f'''cask "uniclipboard" do
+{download_stanzas}
 
-  on_arm do
-    sha256 "{arm["sha256"]}"
-
-    url "{arm_url}"
-  end
-  on_intel do
-    sha256 "{intel["sha256"]}"
-
-    url "{intel_url}"
-  end
-
-  name "{APP_NAME}"
-  desc "Cross-device clipboard synchronization"
-  homepage "https://uniclipboard.app/"
+  name "{cask_name}"
+  desc "{cask_desc}"
+  homepage "{cask_homepage}"
 
   livecheck do
     url "https://github.com/UniClipboard/UniClipboard"

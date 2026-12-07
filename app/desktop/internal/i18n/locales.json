@@ -2609,6 +2609,12 @@
     "pt-BR": "Não foi possível iniciar o plug-in",
     "ru": "Не удалось запустить плагин"
   },
+  "停用失败": {
+    "en": "Could not stop the plugin",
+    "ja": "プラグインを停止できませんでした",
+    "pt-BR": "Não foi possível parar o plug-in",
+    "ru": "Не удалось остановить плагин"
+  },
   "已安装「%s」。": {
     "en": "Installed %s.",
     "ja": "「%s」をインストールしました。",
@@ -10108,6 +10114,54 @@
     "ja": "未保存の変更があります。",
     "pt-BR": "Há alterações não salvas.",
     "ru": "Есть несохраненные изменения."
+  },
+  "有未保存的更改，点击保存以应用设置。": {
+    "en": "Unsaved changes. Click Save to apply settings.",
+    "ja": "未保存の変更があります。「保存」をクリックして適用してください。",
+    "pt-BR": "Alterações não salvas. Clique em Salvar para aplicar.",
+    "ru": "Есть несохраненные изменения. Нажмите «Сохранить», чтобы применить."
+  },
+  "放弃": {
+    "en": "Discard",
+    "ja": "破棄",
+    "pt-BR": "Descartar",
+    "ru": "Отменить"
+  },
+  "外部渠道已添加": {
+    "en": "External channel added",
+    "ja": "外部チャネルを追加しました",
+    "pt-BR": "Canal externo adicionado",
+    "ru": "Внешний канал добавлен"
+  },
+  "尚未添加外部渠道": {
+    "en": "No external channels yet",
+    "ja": "外部チャネルがまだありません",
+    "pt-BR": "Nenhum canal externo ainda",
+    "ru": "Внешние каналы ещё не добавлены"
+  },
+  "添加外部渠道后，同步管理页才会显示该渠道并开始收发剪贴板内容。": {
+    "en": "Add an external channel to display it on the Sync page and start syncing clipboard items.",
+    "ja": "外部チャネルを追加すると同期ページに表示され、クリップボードの送受信が始まります。",
+    "pt-BR": "Adicione um canal externo para exibi-lo na página de Sincronização e iniciar a sincronização.",
+    "ru": "Добавьте внешний канал, чтобы он появился на странице синхронизации и начал обмен буфером."
+  },
+  "添加外部渠道": {
+    "en": "Add external channel",
+    "ja": "外部チャネルを追加",
+    "pt-BR": "Adicionar canal externo",
+    "ru": "Добавить внешний канал"
+  },
+  "渠道名称需与插件设置中的渠道名称一致。": {
+    "en": "Channel name must match the channel name in plugin settings.",
+    "ja": "チャネル名はプラグイン設定のチャネル名と一致させてください。",
+    "pt-BR": "O nome do canal deve corresponder ao configurado no plug-in.",
+    "ru": "Имя канала должно совпадать с именем канала в настройках плагина."
+  },
+  "添加渠道": {
+    "en": "Add channel",
+    "ja": "チャネルを追加",
+    "pt-BR": "Adicionar canal",
+    "ru": "Добавить канал"
   },
   "常规处理（annotate）": {
     "en": "Standard (annotate)",

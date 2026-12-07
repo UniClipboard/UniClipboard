@@ -18,6 +18,7 @@ const (
 	toastIDApplyError          = "config-apply-error"
 	toastIDLiveMessage         = "live-message"
 	toastIDPluginFeedback      = "plugin-feedback"
+	toastIDPluginUnsaved       = "plugin-unsaved"
 	toastIDPluginInstallPrefix = "plugin-install:"
 	toastIDWeTypePair          = "wetype-pair"
 	toastIDPendingDevices      = "pending-devices"
@@ -172,6 +173,9 @@ func (d *viewState) syncStateToasts() {
 
 	// 6. Active asynchronous plugin installation/update progress toasts.
 	d.syncPluginInstallToasts()
+
+	// 7. Unsaved plugin settings reminder (scoped strictly to the plugin settings page).
+	d.syncPluginUnsavedToast()
 }
 
 func (d *viewState) syncPendingDeviceToast() {

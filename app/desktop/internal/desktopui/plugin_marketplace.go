@@ -199,6 +199,10 @@ func (d *viewState) setExternalPluginEnabled(cfg config.Config, id string, on bo
 		d.startExternalPlugin(id)
 		return
 	}
+	if item, ok := d.installedExternalPlugin(id); !on && ok && item.LiveStart && item.RunningVersion != "" {
+		d.stopExternalPlugin(id)
+		return
+	}
 	cfg.Plugins.Lua = slices.DeleteFunc(slices.Clone(cfg.Plugins.Lua), func(x string) bool { return x == id })
 	cfg.Plugins.Order = slices.DeleteFunc(slices.Clone(cfg.Plugins.Order), func(x string) bool { return x == id })
 	if cfg.Plugins.Instances != nil {
@@ -244,6 +248,34 @@ func (d *viewState) startExternalPlugin(id string) {
 			}
 			if info.NeedsSettings {
 				p.id, p.view, p.form = id, "", nil
+			}
+		}
+	}, 15*time.Second) {
+		l.stopBusy()
+	}
+}
+
+func (d *viewState) stopExternalPlugin(id string) {
+	l := d.live
+	p := &d.pluginSettings
+	if l.busy {
+		return
+	}
+	p.installError = ""
+	p.installNotice = ""
+	l.startBusy("")
+	if !l.enqueueWithin(func(ctx context.Context) func() {
+		info, err := l.client.StopPlugin(ctx, id)
+		return func() {
+			l.stopBusy()
+			l.nextRefresh = time.Time{}
+			if err != nil {
+				p.installError = d.tr("停用失败") + " · " + liveErrorMessage(err)
+				d.toastError(p.installError, desktopkit.ToastOptions{ID: toastIDPluginFeedback})
+				return
+			}
+			if i := slices.IndexFunc(l.externalPlugins, func(item api.PluginInfo) bool { return item.ID == id }); i >= 0 {
+				l.externalPlugins[i] = info
 			}
 		}
 	}, 15*time.Second) {

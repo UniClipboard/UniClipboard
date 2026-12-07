@@ -126,7 +126,10 @@ func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, pol
 		}
 		e.commitLocked(EventCapabilities)
 	} else {
-		e.instLocks = append(e.instLocks, lock)
+		if e.instLocks == nil {
+			e.instLocks = make(map[PluginID]*dirLock)
+		}
+		e.instLocks[id] = lock
 		e.syncBackends = append(e.syncBackends, pb)
 		e.settings.Value.BackendPolicies[id] = policy
 		e.settings.Revision++
@@ -134,6 +137,79 @@ func (e *Engine) StartExternalPlugin(ctx context.Context, in PluginInstance, pol
 		e.commitLocked(EventSettings, EventCapabilities, EventDevices)
 	}
 	published = true
+	return nil
+}
+
+// StopExternalPlugin stops and unregisters a running external Go Action,
+// Enricher, or external-channel backend without restarting the Engine.
+// The caller's commit persists disabled state before the process is closed.
+func (e *Engine) StopExternalPlugin(ctx context.Context, id PluginID, commit func() error) error {
+	e.pluginStartMu.Lock()
+	defer e.pluginStartMu.Unlock()
+	release, gerr := e.enter(ctx)
+	if gerr != nil {
+		return gerr
+	}
+	defer release()
+
+	if commit == nil {
+		return newErr(CodeInvalidArgument, "a configuration commit is required")
+	}
+	e.mu.Lock()
+	running := e.life == LifecycleRunning && !e.stopReq && !e.closing
+	old := e.pluginInstances[id]
+	e.mu.Unlock()
+	if !running {
+		return newErr(CodeInvalidState, "the engine is not running")
+	}
+	if old == nil {
+		return newErr(CodeNotFound, "the plugin is not active")
+	}
+	if _, isProc := old.(interface {
+		ReplacementSource() (pluginproc.Spec, pluginproc.Options, plugin.Config)
+	}); !isProc || !SupportsLivePluginStart(old.Spec()) {
+		return newErr(CodeUnsupported, "this plugin cannot be stopped live")
+	}
+	if err := ctx.Err(); err != nil {
+		return ctxErr(err)
+	}
+	if err := commit(); err != nil {
+		return err
+	}
+
+	var oldBackend *pluginBackend
+	if old.Spec().ExternalChannels {
+		oldBackend = e.channelBackend(id)
+		if oldBackend != nil {
+			oldBackend.preparing.Store(true)
+		}
+	}
+	if oldEnr := e.findEnricher(id); oldEnr != nil {
+		oldEnr.cancelAll()
+	}
+	_ = old.Close(context.WithoutCancel(ctx))
+
+	e.mu.Lock()
+	e.plugins = slices.DeleteFunc(e.plugins, func(p plugin.Plugin) bool { return p == old })
+	delete(e.pluginInstances, id)
+	var lock *dirLock
+	if oldBackend != nil {
+		e.syncBackends = slices.DeleteFunc(e.syncBackends, func(b syncBackend) bool { return b == syncBackend(oldBackend) })
+		delete(e.settings.Value.BackendPolicies, id)
+		e.settings.Revision++
+		lock = e.instLocks[id]
+		delete(e.instLocks, id)
+		e.commitLocked(EventSettings, EventCapabilities, EventDevices)
+	} else {
+		e.actions = slices.DeleteFunc(slices.Clone(e.actions), func(a *pipelineAction) bool { return a.plugin.id == id })
+		e.enrichers = slices.DeleteFunc(e.enrichers, func(pe *pipelineEnricher) bool { return pe.id == id })
+		e.commitLocked(EventCapabilities)
+	}
+	e.mu.Unlock()
+
+	if lock != nil {
+		_ = lock.release()
+	}
 	return nil
 }
 

@@ -209,9 +209,12 @@ func checkCueCapsuleGeometry(prof CueCapsuleProfile, sc CueSceneSpec, ctx EvalCo
 
 func checkCuePillRadius(prof CueCapsuleProfile, ctx EvalContext, raw *image.RGBA, pill ui.Rect, scale float32) []Violation {
 	rect := raw.Bounds()
+	// Sample 4 DIP inside the top corners: strictly outside a 22 DIP full-pill
+	// arc (dist = sqrt(18^2+18^2) = 25.5 > 22), yet strictly inside any R <= 13
+	// rounded-rect regression.
 	corners := [][2]float32{
-		{pill.X + 1, pill.Y + 1},
-		{pill.X + pill.W - 2, pill.Y + 1},
+		{pill.X + 4, pill.Y + 4},
+		{pill.X + pill.W - 5, pill.Y + 4},
 	}
 	var vs []Violation
 	for _, pt := range corners {

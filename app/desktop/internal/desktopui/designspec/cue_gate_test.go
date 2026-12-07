@@ -150,10 +150,10 @@ func TestCueGateFaultInjection(t *testing.T) {
 		assertHasSpecID(t, vs, "SPEC-CUE-CAPSULE-GEOMETRY")
 	})
 
-	// 2. Opaque bounding-box corner pixel -> SPEC-CUE-PILL-RADIUS.
+	// 2. Opaque bounding-box corner pixel (R <= 13 rounded-rect) -> SPEC-CUE-PILL-RADIUS.
 	t.Run("missing_full_pill_radius", func(t *testing.T) {
 		raw := image.NewRGBA(image.Rect(0, 0, 300, 100))
-		raw.SetRGBA(33, 15, color.RGBA{R: 30, G: 30, B: 35, A: 240})
+		raw.SetRGBA(36, 18, color.RGBA{R: 30, G: 30, B: 35, A: 240})
 		vs := EvaluateCueCapsule(CueEvalInput{
 			Spec:    spec,
 			Scene:   sc,

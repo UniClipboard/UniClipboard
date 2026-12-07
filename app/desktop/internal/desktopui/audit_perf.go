@@ -539,18 +539,7 @@ func (d *viewState) renderAuditBackgroundView(
 	bodyW float32,
 ) {
 	history := d.audit.perf.background
-	if d.audit.perf.backgroundLoaded {
-		bg = history.Summary
-		if d.audit.perf.backgroundSelection != "" && d.audit.perf.backgroundSelection != "summary" {
-			for i := range history.Sessions {
-				session := &history.Sessions[i]
-				if perfBackgroundSelectionKey(*session) == d.audit.perf.backgroundSelection {
-					bg = session
-					break
-				}
-			}
-		}
-	}
+	bg = d.selectedAuditBackgroundWindow(bg)
 	ui.Column(c).Padding(16, 18).Gap(12).InsetShadow(0, -1, 0, 0, pal.sep).
 		Role(ui.RoleRegion).Label(d.tr("无 GUI 时的后台性能")).Children(func() {
 		ui.Text(c.Key("title"), d.tr("无 GUI 时的后台性能")).FontSize(15).
@@ -595,37 +584,7 @@ func (d *viewState) renderAuditBackgroundView(
 		ui.Text(c.Key("scope"), d.tr("常驻合计不含 GUI 主窗口和按需进程。")).
 			FontSize(11.5).TextColor(k.Color("text-tertiary"))
 
-		cpuAverage := func(cc *ui.Context) {
-			renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均 CPU"), fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent))
-		}
-		cpuPeak := func(cc *ui.Context) {
-			renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值 CPU"), fmt.Sprintf("%.1f%%", bg.TotalPeakCPUPercent))
-		}
-		memAverage := func(cc *ui.Context) {
-			renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes)))
-		}
-		memPeak := func(cc *ui.Context) {
-			renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalPeakMemoryBytes)))
-		}
-		if bodyW > 0 && bodyW < 820 {
-			ui.Column(c.Key("stats")).Gap(8).Children(func() {
-				ui.Row(c.Key("cpu")).Gap(8).Children(func() {
-					cpuAverage(c.Key("avg"))
-					cpuPeak(c.Key("peak"))
-				})
-				ui.Row(c.Key("mem")).Gap(8).Children(func() {
-					memAverage(c.Key("avg"))
-					memPeak(c.Key("peak"))
-				})
-			})
-		} else {
-			ui.Row(c.Key("stats")).Gap(8).Children(func() {
-				cpuAverage(c.Key("cpu-avg"))
-				cpuPeak(c.Key("cpu-peak"))
-				memAverage(c.Key("mem-avg"))
-				memPeak(c.Key("mem-peak"))
-			})
-		}
+		d.renderAuditBackgroundStats(c.Key("stats"), k, pal, bg, bodyW)
 
 		ui.Text(c.Key("resident-label"), d.tr("后台常驻进程")).FontSize(12).
 			FontWeight(600).TextColor(k.Color("text-secondary"))
@@ -639,6 +598,64 @@ func (d *viewState) renderAuditBackgroundView(
 				d.renderAuditBackgroundProcess(c.Key(fmt.Sprintf("demand-%d", i)), k, pal, p)
 			}
 		}
+	})
+}
+
+func (d *viewState) selectedAuditBackgroundWindow(fallback *engine.AuditBackgroundPerfWindow) *engine.AuditBackgroundPerfWindow {
+	if !d.audit.perf.backgroundLoaded {
+		return fallback
+	}
+	history := d.audit.perf.background
+	selected := d.audit.perf.backgroundSelection
+	if selected == "" || selected == "summary" {
+		return history.Summary
+	}
+	for i := range history.Sessions {
+		session := &history.Sessions[i]
+		if perfBackgroundSelectionKey(*session) == selected {
+			return session
+		}
+	}
+	return history.Summary
+}
+
+func (d *viewState) renderAuditBackgroundStats(
+	c *ui.Context,
+	k desktopkit.Kit,
+	pal auditPalette,
+	bg *engine.AuditBackgroundPerfWindow,
+	bodyW float32,
+) {
+	cpuAverage := func(cc *ui.Context) {
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均 CPU"), fmt.Sprintf("%.1f%%", bg.TotalAvgCPUPercent))
+	}
+	cpuPeak := func(cc *ui.Context) {
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值 CPU"), fmt.Sprintf("%.1f%%", bg.TotalPeakCPUPercent))
+	}
+	memAverage := func(cc *ui.Context) {
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台平均内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalAvgMemoryBytes)))
+	}
+	memPeak := func(cc *ui.Context) {
+		renderAuditBackgroundStat(cc, k, pal, d.tr("后台峰值内存"), fmt.Sprintf("%.1f MB", bytesToMB(bg.TotalPeakMemoryBytes)))
+	}
+	if bodyW > 0 && bodyW < 820 {
+		ui.Column(c).Gap(8).Children(func() {
+			ui.Row(c.Key("cpu")).Gap(8).Children(func() {
+				cpuAverage(c.Key("avg"))
+				cpuPeak(c.Key("peak"))
+			})
+			ui.Row(c.Key("mem")).Gap(8).Children(func() {
+				memAverage(c.Key("avg"))
+				memPeak(c.Key("peak"))
+			})
+		})
+		return
+	}
+	ui.Row(c).Gap(8).Children(func() {
+		cpuAverage(c.Key("cpu-avg"))
+		cpuPeak(c.Key("cpu-peak"))
+		memAverage(c.Key("mem-avg"))
+		memPeak(c.Key("mem-peak"))
 	})
 }
 

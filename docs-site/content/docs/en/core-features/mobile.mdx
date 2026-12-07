@@ -97,16 +97,23 @@ When sending or receiving large images or files on iOS, Unic surfaces live trans
 
 ### Background Auto-Sync
 
-On Android, enable background sending and receiving in **Settings → Background Auto-Sync** and complete the guided system permissions:
+On Android, enable **Background auto-sync** in **Settings → Background** and complete the guided system permissions:
 
 - **Persistent background service notification**: Improves background service stability.
 - **Ignore battery optimizations**: Prevents power-saving modes from interrupting background sync.
 - **Continue background sync on mobile data**: When turned off, background sync runs only on Wi-Fi.
 - **Background download / Background upload**: Independently control background auto-receive and auto-upload directions.
 
-### Background Clipboard Access Methods
+### Background Mode
 
-Android restricts background apps from reading the clipboard directly. Choose the detection method that fits your setup in **Settings → Background Auto-Sync → Background Access Method**:
+Manage how background sync runs under **Settings → Background → Background mode**:
+
+- **Ordinary mode** (default): Uses Android's standard background service for all enabled content types. No root required.
+- **Magisk mode** (optional): For devices that already use Magisk. Setup verifies three prerequisites: installing a compatible **Unic Magisk** module in Magisk, rebooting the device, and setting up and authorizing **Shizuku**. Swiping Unic away from Recents keeps sync running, while Android's **Force stop** pauses sync until you resume it. Both modes share the same local profile, paired devices, and history, so you can return to Ordinary mode at any time without losing data.
+
+### Clipboard Reading Method
+
+Android restricts background apps from reading the clipboard directly. Choose the detection method that fits your setup in **Settings → Background → Clipboard reading method**:
 
 | Method | Experience & Trade-offs | Requirements |
 |---|---|---|

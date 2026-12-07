@@ -1,10 +1,11 @@
 # 0053 · Cross-platform original clipboard image contract
 
-- Status: Accepted on 2026-12-07; implementation and native acceptance pending.
+- Status: Accepted on 2026-12-07; implementation and route-specific native acceptance remain in progress. The Android single-URI MIME rule was clarified by user confirmation on 2026-12-07.
 - Scope: Issue #2738, all clipboard hosts, Engine, built-in peer transport, history, and optional external channels.
 - Extends: 0051, whose accepted scope covers macOS capture and PNG/JPEG/TIFF peer history.
 - Evidence base: source at `75fc4f0559fad4aacc8bb1bf176651f81ed68db9` on 2026-12-07. No native or end-to-end acceptance was run for this proposal.
 - Target contract: [Original clipboard image contract](../../contracts/original-image-contract.md).
+- Clarification (2026-12-07): The user confirmed the rule for a single Android clipboard URI with Provider `image/*` MIME and uncertain producer origin. The current normative rule is in the target contract; the accepted definitions below remain the historical decision text.
 
 ## Problem and evidence
 

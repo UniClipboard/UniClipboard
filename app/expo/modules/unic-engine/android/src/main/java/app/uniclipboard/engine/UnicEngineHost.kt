@@ -71,6 +71,9 @@ internal object UnicEngineHost {
 
   private data class ManualImageRead(val version: String, val fingerprint: String)
 
+  private class ClipboardCaptureFailure(val code: String, message: String) :
+    IllegalStateException(JSONObject().put("code", code).put("message", message).toString())
+
   val engineExecutor = Executors.newSingleThreadExecutor { runnable ->
     Thread(runnable, "unic-engine-worker").apply { isDaemon = true }
   }
@@ -1070,7 +1073,13 @@ internal object UnicEngineHost {
         )
         if (rememberClipboardRead(snapshot, snapshot.version, result)) baselineAfterShare = false
       } catch (error: Exception) {
-        Log.w(TAG, "Background clipboard observe failed: ${error.javaClass.simpleName}")
+        if (snapshot is AndroidClipSnapshot.StagedImageFile) {
+          val code = (error as? ClipboardCaptureFailure)?.code ?: "unavailable"
+          Log.w(TAG, "Background image capture failed: $code")
+          notifyBackgroundSyncStateChanged(app, "capture_failed:$code")
+        } else {
+          Log.w(TAG, "Background clipboard observe failed: ${error.javaClass.simpleName}")
+        }
       } finally {
         if (snapshot is AndroidClipSnapshot.StagedImageFile) {
           runCatching { snapshot.file.delete() }
@@ -1796,9 +1805,12 @@ internal object UnicEngineHost {
       val item = clip.getItemAt(0)
       val uri = item.uri
       if (uri != null) {
-        val mimes = (0 until clip.description.mimeTypeCount)
+        val advertisedMimes = (0 until clip.description.mimeTypeCount)
           .map { index -> clip.description.getMimeType(index) }
-          .plus(runCatching { ctx.contentResolver.getType(uri) }.getOrNull().orEmpty())
+        val providerMime = if (clip.itemCount == 1 && uri.scheme == ContentResolver.SCHEME_CONTENT &&
+          advertisedMimes.none { it.startsWith("image/", ignoreCase = true) }
+        ) runCatching { ctx.contentResolver.getType(uri) }.getOrNull() else null
+        val mimes = advertisedMimes.plus(providerMime.orEmpty())
           .filter { it.startsWith("image/", ignoreCase = true) }
         if (mimes.isNotEmpty()) {
           return@onMainSync AndroidClipSnapshot.ImageUri(uri, mimes, version) to version
@@ -1869,8 +1881,18 @@ internal object UnicEngineHost {
     }
     val mime = decision.getString("mime")
     val maxBytes = decision.getLong("max_bytes")
-    val leaseID = JSONObject(eng.importRepresentationSource(mime, "", maxBytes, opener))
-      .optString("lease_id")
+    val imported = try {
+      eng.importRepresentationSource(mime, "", maxBytes, opener)
+    } catch (error: Exception) {
+      val reported = runCatching { JSONObject(error.message.orEmpty()).optString("code") }.getOrNull()
+      val code = when (reported) {
+        "invalid_argument", "limit_exceeded", "permission_denied", "unsupported",
+        "unavailable", "source_changed" -> reported
+        else -> "unavailable"
+      }
+      throw clipboardSourceError(code, "cannot import clipboard image")
+    }
+    val leaseID = JSONObject(imported).optString("lease_id")
     if (leaseID.isEmpty()) throw clipboardSourceError("unavailable", "cannot import clipboard image")
     return digest.imageFingerprint() to leaseID
   }
@@ -1895,8 +1917,8 @@ internal object UnicEngineHost {
     throw clipboardSourceError("unavailable", "cannot read clipboard content")
   }
 
-  private fun clipboardSourceError(code: String, message: String): IllegalStateException =
-    IllegalStateException(JSONObject().put("code", code).put("message", message).toString())
+  private fun clipboardSourceError(code: String, message: String): ClipboardCaptureFailure =
+    ClipboardCaptureFailure(code, message)
 
   private fun MessageDigest.imageFingerprint(): String =
     "img:" + digest().joinToString("") { "%02x".format(it) }

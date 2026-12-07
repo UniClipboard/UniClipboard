@@ -26,6 +26,7 @@ cp "$source_dir/images/still-alt2.heif" "$assets_dir/"
 cp "$source_dir/images/still-alt3.heif" "$assets_dir/"
 cp "$source_dir/images/still-alt4.heif" "$assets_dir/"
 cp "$source_dir/images/still-alt5.heif" "$assets_dir/"
+cp "$source_dir/images/still-alt6.heif" "$assets_dir/"
 "$build_tools/aapt2" link -o "$output_dir/fixture-unsigned.apk" \
   --manifest "$source_dir/AndroidManifest.xml" -I "$platform" -A "$assets_dir"
 zip -jq "$output_dir/fixture-unsigned.apk" "$output_dir/dex/classes.dex"

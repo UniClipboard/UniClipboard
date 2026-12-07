@@ -3,6 +3,7 @@ package app.uniclipboard.engine
 import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
@@ -346,9 +347,12 @@ internal class OverlayClipboardController(
     val item = clip.getItemAt(0)
     val uri = item.uri
     if (uri != null) {
-      val mimes = (0 until clip.description.mimeTypeCount)
+      val advertisedMimes = (0 until clip.description.mimeTypeCount)
         .map { index -> clip.description.getMimeType(index) }
-        .plus(runCatching { context.contentResolver.getType(uri) }.getOrNull().orEmpty())
+      val providerMime = if (clip.itemCount == 1 && uri.scheme == ContentResolver.SCHEME_CONTENT &&
+        advertisedMimes.none { it.startsWith("image/", ignoreCase = true) }
+      ) runCatching { context.contentResolver.getType(uri) }.getOrNull() else null
+      val mimes = advertisedMimes.plus(providerMime.orEmpty())
         .filter { it.startsWith("image/", ignoreCase = true) }
       if (mimes.isNotEmpty()) {
         return AndroidClipSnapshot.ImageUri(uri, mimes, version)

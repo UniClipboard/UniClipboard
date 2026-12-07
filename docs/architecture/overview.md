@@ -296,8 +296,10 @@ preferences, and the native clipboard controllers. The foreground service and
 boot/SMS receivers run in that process. The foreground service retains its own
 start, pause, and stop lifecycle. A separate, app-private bound service maps
 the Expo native module's requests and events to the existing host and Engine.
-Binder passes large JSON messages through owned file descriptors. Image and
-document bytes use the Android content resolver or app-private files. The UI
+Binder passes large JSON messages through owned file descriptors. Foreground
+image and document bytes use the Android content resolver or app-private files.
+The Shizuku UserService reads its current clipboard URI through a shell-attributed
+Provider Binder and bounds the stream at 128 MiB. The UI
 process owns Activity-only permission and picker flows, and reports window
 focus to the Engine owner. The `:sync` process skips React Native initialization.
 A cold background start enables the selected clipboard monitor. The overlay
@@ -524,11 +526,12 @@ conditions reported by the host.
 For a manual clipboard upload, iOS reads existing HEIC, HEIF, JPEG, or PNG
 data from the pasteboard. Android reads encoded image data from the clipboard
 URI. The hosts keep the encoded bytes. iOS imports PNG within the Engine
-representation limit as a clipboard image. Android uses a clipboard image
-for PNG within its 32 MiB clipboard read buffer and streams larger images
-when the provider reports their length. Other encoded images use the
-existing file import and file sync policy. Android submits manual uploads
-through its clipboard observation pipeline. When iOS receives only pixels,
+representation limit as a clipboard image. Android selects among seven
+advertised image MIME values and streams the selected URI under its format
+limit into an image representation. A single clipboard URI with a Provider
+`image/*` MIME also enters that path when the clip advertises only
+`text/uri-list`; explicit picker and camera files retain File kind. Android
+submits manual uploads through its clipboard observation pipeline. When iOS receives only pixels,
 it renders a standard-range PNG with a longest edge of at most 3072 pixels
 and checks the resulting size against the Engine representation limit.
 

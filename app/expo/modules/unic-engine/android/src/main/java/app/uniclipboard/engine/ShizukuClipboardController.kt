@@ -90,7 +90,7 @@ internal class ShizukuClipboardController(
       .daemon(false)
       .processNameSuffix("clipboard")
       .debuggable(BuildConfig.DEBUG)
-      .version(4)
+      .version(6)
   }
 
   private val serviceConnection = object : ServiceConnection {
@@ -539,21 +539,27 @@ internal class ShizukuClipboardController(
         }
         val dir = File(appContext.cacheDir, "unic-shizuku-clip").apply { mkdirs() }
         val dest = File(dir, "clip_${UUID.randomUUID()}.$ext")
-        val copied = try {
+        val copyStatus = try {
           ParcelFileDescriptor.open(
             dest,
             ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE or
               ParcelFileDescriptor.MODE_READ_WRITE,
           ).use { pfd ->
-            service.copyPrimaryClipToFile(pfd)
+            service.copyPrimaryClipToFile(pfd, version.orEmpty())
           }
         } catch (_: Exception) {
-          false
+          "unavailable"
         }
-        if (copied && dest.length() > 0L) {
+        if (copyStatus == "ok" && dest.length() > 0L) {
           onBackgroundClipCaptured(AndroidClipSnapshot.StagedImageFile(dest, mimes, version))
         } else {
           runCatching { dest.delete() }
+          val failure = when (copyStatus) {
+            "permission_denied", "source_changed", "limit_exceeded", "unsupported", "unavailable" -> copyStatus
+            else -> "unavailable"
+          }
+          Log.w(TAG, "Image capture failed: $failure")
+          onStateChanged("capture_failed:$failure")
         }
       }
     }

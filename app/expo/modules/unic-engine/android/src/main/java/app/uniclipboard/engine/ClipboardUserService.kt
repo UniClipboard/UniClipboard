@@ -5,18 +5,15 @@ import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentResolver
 import android.content.Context
-import android.net.Uri
 import android.os.Build
 import android.os.DeadObjectException
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
-import android.provider.OpenableColumns
 import android.provider.Settings
 import android.util.Log
 import androidx.annotation.Keep
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.FileOutputStream
 import java.lang.reflect.InvocationTargetException
 
 /**
@@ -24,8 +21,8 @@ import java.lang.reflect.InvocationTargetException
  * without an overlay window.
  *
  * Hardening vs v1:
- * - Supports Shizuku 13.x Context-injected constructor alongside no-arg fallback so ContentResolver
- *   remains available inside standalone `app_process`.
+ * - Supports Shizuku 13.x Context-injected constructor alongside no-arg fallback.
+ *   Clipboard image URI bytes use the shell provider Binder, not a UserService ContentResolver.
  * - Clears cached `IClipboard` Binder handle on `DeadObjectException` (e.g. system_server restart)
  *   and re-acquires transparently.
  * - Exposes lightweight `getPrimaryClipStamp()` via `getPrimaryClipDescription` to avoid serializing
@@ -76,7 +73,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
           cachedClipboardService = it
         }
       } catch (error: Exception) {
-        Log.e(TAG, "Failed to obtain clipboard service", error)
+        Log.e(TAG, "Failed to obtain clipboard service: ${error.javaClass.simpleName}")
         cachedClipboardService = null
         null
       }
@@ -91,15 +88,12 @@ class ClipboardUserService : IClipboardUserService.Stub {
           val appGlobals = Class.forName("android.app.AppGlobals")
           appGlobals.getMethod("getInitialApplication").invoke(null) as? Application
         } catch (error: Exception) {
-          Log.e(TAG, "Failed to obtain application context", error)
+          Log.e(TAG, "Failed to obtain application context: ${error.javaClass.simpleName}")
           null
         }
       }
     }
   }
-
-  @Volatile
-  private var lastClip: ClipData? = null
 
   private fun contentResolver(): ContentResolver? =
     serviceContext?.contentResolver ?: fallbackApplication()?.contentResolver
@@ -123,14 +117,16 @@ class ClipboardUserService : IClipboardUserService.Stub {
   override fun getPrimaryClipJson(): String {
     val clip = invokeClipboard("getPrimaryClip") as? ClipData ?: return ""
     if (clip.itemCount == 0) return ""
-    lastClip = clip
-
     val description = clip.description ?: return ""
     val item = clip.getItemAt(0)
     val uri = item.uri
-    val mimeTypes = (0 until description.mimeTypeCount).map { description.getMimeType(it) }
-      .plus(uri?.let { runCatching { contentResolver()?.getType(it) }.getOrNull() }.orEmpty())
-      .filter { it.isNotEmpty() }
+    val advertisedMimes = (0 until description.mimeTypeCount)
+      .map { description.getMimeType(it) }.filter { it.isNotEmpty() }
+    val providerMime = uri?.takeIf {
+      clip.itemCount == 1 && it.scheme == ContentResolver.SCHEME_CONTENT &&
+        advertisedMimes.none { mime -> mime.startsWith("image/", ignoreCase = true) }
+    }?.let { ShizukuUriReader.mimeType(it) }
+    val mimeTypes = advertisedMimes.plus(providerMime.orEmpty()).filter { it.isNotEmpty() }
     val mimeType = mimeTypes.firstOrNull() ?: "application/octet-stream"
     val type = when {
       uri != null && mimeTypes.any { it.startsWith("image/", ignoreCase = true) } -> "image"
@@ -148,38 +144,19 @@ class ClipboardUserService : IClipboardUserService.Stub {
       put("mimeType", mimeType)
       put("mimeTypes", JSONArray(mimeTypes))
       put("version", androidClipboardVersion(clip))
-      if (uri != null) put("displayName", queryDisplayName(uri))
     }.toString()
   }
 
-  override fun copyPrimaryClipToFile(destination: ParcelFileDescriptor): Boolean {
-    val clip = lastClip ?: (invokeClipboard("getPrimaryClip") as? ClipData) ?: return false
-    if (clip.itemCount == 0) return false
-    val uri = clip.getItemAt(0).uri ?: return false
-    val resolver = contentResolver() ?: return false
-
-    return try {
-      resolver.openInputStream(uri)?.use { input ->
-        FileOutputStream(destination.fileDescriptor).use { output ->
-          val buffer = ByteArray(64 * 1024)
-          var copied = 0L
-          while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            if (count == 0) return false
-            val remaining = (128L shl 20) + 1L - copied
-            if (remaining <= 0L) break
-            val writable = minOf(count.toLong(), remaining).toInt()
-            output.write(buffer, 0, writable)
-            copied += writable
-            if (copied > (128L shl 20)) break
-          }
-        }
-      } ?: return false
-      true
-    } catch (_: Exception) {
-      false
-    }
+  override fun copyPrimaryClipToFile(destination: ParcelFileDescriptor, expectedVersion: String): String {
+    if (android.os.Process.myUid() != 2000 || expectedVersion.isEmpty()) return "unavailable"
+    val clip = invokeClipboard("getPrimaryClip") as? ClipData ?: return "unavailable"
+    if (clip.itemCount == 0 || androidClipboardVersion(clip) != expectedVersion) return "source_changed"
+    val uri = clip.getItemAt(0).uri ?: return "unsupported"
+    if (uri.scheme != ContentResolver.SCHEME_CONTENT) return "unsupported"
+    val copied = ShizukuUriReader.copy(uri, destination)
+    if (copied != "ok") return copied
+    val current = invokeClipboard("getPrimaryClip") as? ClipData ?: return "source_changed"
+    return if (androidClipboardVersion(current) == expectedVersion) "ok" else "source_changed"
   }
 
   override fun getPrimaryClipVersion(): String? {
@@ -203,26 +180,14 @@ class ClipboardUserService : IClipboardUserService.Stub {
       Settings.Secure.putInt(resolver, "mi_lab_ai_clipboard_enable", 0) &&
         Settings.Secure.getInt(resolver, "mi_lab_ai_clipboard_enable", 1) == 0
     } catch (error: Exception) {
-      Log.e(TAG, "Failed to disable MIUI smart clipboard restriction", error)
+      Log.e(TAG, "Failed to disable MIUI smart clipboard restriction: ${error.javaClass.simpleName}")
       false
     }
   }
 
   override fun destroy() {
-    lastClip = null
     cachedClipboardService = null
     System.exit(0)
-  }
-
-  private fun queryDisplayName(uri: Uri): String {
-    val resolver = contentResolver() ?: return ""
-    return try {
-      resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-        if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
-      }.orEmpty()
-    } catch (_: Exception) {
-      ""
-    }
   }
 
   private fun invokeClipboard(methodName: String, clipData: ClipData? = null): Any? {
@@ -262,17 +227,9 @@ class ClipboardUserService : IClipboardUserService.Stub {
             cachedClipboardService = null
             break
           }
-          Log.e(
-            TAG,
-            "Failed ${method.name}(${method.parameterTypes.joinToString { it.simpleName }})",
-            cause,
-          )
+          Log.e(TAG, "Failed ${method.name}: ${cause.javaClass.simpleName}")
         } catch (error: Exception) {
-          Log.e(
-            TAG,
-            "Failed ${method.name}(${method.parameterTypes.joinToString { it.simpleName }})",
-            error,
-          )
+          Log.e(TAG, "Failed ${method.name}: ${error.javaClass.simpleName}")
         }
       }
       if (!sawDeadBinder) return null

@@ -42,8 +42,12 @@ public final class ClipboardFixture extends Activity {
             String[] mimes = advertised == null ? new String[]{ImageProvider.mimeFor(image)}
                     : advertised.split(",");
             Uri uri = Uri.parse("content://" + ImageProvider.AUTHORITY + "/" + image);
-            clipboard.setPrimaryClip(new ClipData(
-                    new ClipDescription("Unic E2E synthetic image", mimes), new ClipData.Item(uri)));
+            ClipData value = new ClipData(
+                    new ClipDescription("Unic E2E synthetic image", mimes), new ClipData.Item(uri));
+            if (getIntent().getBooleanExtra("multipleItems", false)) {
+                value.addItem(new ClipData.Item(uri));
+            }
+            clipboard.setPrimaryClip(value);
             written = true;
             status.setText("Clipboard image: " + image);
             return;

@@ -30,6 +30,9 @@ public final class ImageProvider extends ContentProvider {
             case "still-alt3.heif": return "image/heif";
             case "still-alt4.heif": return "image/heif";
             case "still-alt5.heif": return "image/heif";
+            case "still-alt6.heif": return "image/heif";
+            case "denied.heif": return "image/heif";
+            case "oversize.heif": return "image/heif";
             default: throw new IllegalArgumentException("unknown synthetic image");
         }
     }
@@ -76,8 +79,25 @@ public final class ImageProvider extends ContentProvider {
             throws FileNotFoundException {
         if (!"r".equals(mode)) throw new FileNotFoundException("read only");
         String file = name(uri);
+        if ("denied.heif".equals(file)) throw new SecurityException("synthetic denied");
         try {
             ParcelFileDescriptor[] pipe = ParcelFileDescriptor.createPipe();
+            if ("oversize.heif".equals(file)) {
+                new Thread(() -> {
+                    try (OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {
+                        byte[] buffer = new byte[65536];
+                        long remaining = (128L << 20) + 1L;
+                        while (remaining > 0) {
+                            int count = (int) Math.min(buffer.length, remaining);
+                            output.write(buffer, 0, count);
+                            remaining -= count;
+                        }
+                    } catch (IOException ignored) {
+                        try { pipe[1].close(); } catch (IOException alsoIgnored) { }
+                    }
+                }, "synthetic-oversize-image-provider").start();
+                return pipe[0];
+            }
             new Thread(() -> {
                 try (InputStream input = getContext().getAssets().open(file);
                      OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(pipe[1])) {

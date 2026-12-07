@@ -1,0 +1,13 @@
+{
+  "status": "FAIL",
+  "avd": "Unic2738_Image_API24",
+  "api": 24,
+  "device": "emulator-5580",
+  "phase": "e2e_preflight",
+  "command_category": "adb shell su 0 sha256sum installed app APK",
+  "exit_code": 1,
+  "sanitized_stderr": "sha256sum executable unavailable",
+  "result": "No capture case started; Android 7.0 image lacks sha256sum. Harness now hashes root-read bytes on the host.",
+  "app_apk_sha256": "91ab45aeaa16eec8ec4ba623241eb9a081d129bb8efb39cbb96e1490fcf74250",
+  "fixture_apk_sha256": "3f51ba13a578fa41b1a771e8063e05cb682c6b0592f9f8398b3636c3406200cd"
+}

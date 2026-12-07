@@ -33,6 +33,7 @@ CASES = {
     "heif_alt3": ("still-alt3.heif", "image/heif", IMAGES / "still-alt3.heif"),
     "heif_alt4": ("still-alt4.heif", "image/heif", IMAGES / "still-alt4.heif"),
     "heif_alt5": ("still-alt5.heif", "image/heif", IMAGES / "still-alt5.heif"),
+    "heif_alt6": ("still-alt6.heif", "image/heif", IMAGES / "still-alt6.heif"),
 }
 
 

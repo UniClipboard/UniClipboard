@@ -1,6 +1,6 @@
 # Original clipboard image contract
 
-- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Android API 36 foreground capture passed all seven formats, while Overlay polling and event capture each passed one HEIF fixture. Android Shizuku image URI capture failed at the UserService content provider read in that emulator; see the [Android native receipt](../exec/0053-step7-android-native.md). An iOS 26.3 Simulator passed foreground capture of all seven formats and explicit PNG/HEIC upload; see the [iOS native receipt](../exec/0053-step7-ios-native.md). Remaining mobile routes and platform cases still require acceptance.
+- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Android API 36 foreground capture passed all seven formats, Overlay polling and event capture each passed one HEIF fixture, and Shizuku captured a synthetic HEIF URI with byte equality and typed failure terminal cases; see the [Android foreground receipt](../exec/0053-step7-android-native.md) and [Shizuku receipt](../exec/0053-step8-shizuku-provider.md). An iOS 26.3 Simulator passed foreground capture of all seven formats and explicit PNG/HEIC upload; see the [iOS native receipt](../exec/0053-step7-ios-native.md). Remaining mobile routes and platform cases still require acceptance.
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
 - Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their write declarations remain PNG-only. Android and iOS keep conservative declarations pending route-specific acceptance. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
@@ -19,6 +19,19 @@ kind and Files policy even when its MIME starts with `image/`. A separate
 explicit user request can import it as an image representation. A verified
 file MIME is retained; when verification is unavailable, use
 `application/octet-stream`. A filename extension does not establish MIME.
+
+When an Android clipboard has one item carrying a `content://` URI, a Provider
+MIME of `image/*` selects the image representation path, including when `ClipDescription` only
+advertises `text/uri-list`. This MIME establishes an offered encoded image; it
+does not establish whether the producer copied a source file. An explicit
+file-picker, document, camera, or file-transfer entry point remains a File even
+when its verified MIME is `image/*`. If the Provider MIME cannot be resolved
+and the clipboard has no image MIME, the host does not infer an image from a
+filename or URI extension. Classification of third-party file-style clipboard
+URIs is source-dependent and requires native evidence.
+This rule does not define multi-item `ClipData` classification. The current
+Android hosts can examine the first item. No general multi-item classification
+guarantee is claimed here.
 
 A **wire body** may differ from the original bytes only by a declared,
 lossless transport encoding. The receiving Engine restores the original byte
@@ -104,7 +117,7 @@ host paths remain governed by their implemented format declarations.
 | macOS automatic clipboard | One of All | Representation / Images | Chosen MIME | — | Typed failure for selected invalid or oversized bytes |
 | Windows automatic clipboard | One of All if encoded bytes are offered; bitmap input is derived | Representation / Images | Chosen MIME or labeled derived PNG | — | `FmtImage` needs byte-identity proof |
 | Linux X11/Wayland automatic clipboard | One of All if a target supplies encoded bytes | Representation / Images | Chosen MIME | — | Missing target or over-limit is explicit |
-| Android foreground, overlay, Shizuku capture | One of All from an encoded item or image URI; inspect all advertised MIME values | Representation / Images | Chosen MIME | — | Bound unknown length while streaming; no file/PNG fallback |
+| Android foreground, overlay, Shizuku capture | One of All from an encoded item or single image URI; use Provider MIME when no image MIME is advertised for that URI | Representation / Images | Chosen MIME | — | Bound unknown length while streaming; no file/PNG fallback after image selection |
 | iOS foreground and extension capture | One of All when offered; pixel-only input is derived | Representation / Images | Chosen MIME or labeled derived PNG | — | No PNG conversion of offered bytes |
 | Any platform, explicit clipboard upload | Same encoded selection as automatic capture | Representation / Images | Chosen MIME | — | Typed limit, invalid, or unsupported result |
 | iOS Shortcuts image input | One of All when encoded bytes and MIME are supplied | Representation / Images | Chosen MIME | — | Oversized input fails; resize/quality changes need a separate derived action |

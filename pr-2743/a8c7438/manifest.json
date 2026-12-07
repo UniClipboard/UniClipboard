@@ -1,0 +1,166 @@
+{
+  "generatedAt": "2026-12-07T00:34:36Z",
+  "source": "llm",
+  "model": "gpt-5.6-luna",
+  "summary": "审计详情新增并强化 P2P 传输路径展示，可区分 UDP 直连、DERP 中继与对等中继，并在不同路径下使用对应标签、状态色和接收路径卡片。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/acceptance_audit_test.go",
+    "app/desktop/internal/desktopui/audit_view.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/setupui/screen.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "历史页审计详情的远程接收时间线",
+      "reason": "P2P 和混合传输的路由标签、未分块流说明及接收路径卡片会根据实际传输路径显示 UDP 直连、DERP 中继或对等中继。"
+    },
+    {
+      "surface": "历史页审计详情的同步目标路由",
+      "reason": "同步目标的 P2P 路由 pill 新增传输路径后缀，并对 DERP 中继使用警示色、对等中继使用信息色。"
+    },
+    {
+      "surface": "审计详情步骤与多语言文案",
+      "reason": "审计步骤摘要会补充传输路径文案，新增 UDP 直连、DERP 中继、对等中继和路径未知的本地化文本。"
+    }
+  ],
+  "reviewHints": [
+    "确认 UDP 直连、DERP 中继、对等中继的标签在接收时间线、路径卡片和同步目标路由中保持一致。",
+    "重点检查 DERP 中继是否使用警示色、对等中继是否使用信息色，同时确保浅色和深色主题下文字与背景具有足够对比度。",
+    "确认历史兼容数据缺少 TransportPath 时仍回退为普通 P2P 文案，不出现空标签或布局跳动。",
+    "检查混合 P2P + 中转场景中两条路径的状态信息仍清晰可区分。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-audit-transport-light",
+      "title": "审计详情中的 P2P 传输路径标识（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1320,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 4.515561335,
+      "mp4": "history-audit-transport-light.mp4",
+      "gif": "history-audit-transport-light.gif",
+      "screenshots": [
+        {
+          "file": "history-audit-transport-light-01-audit-transport-light-initial.png",
+          "name": "audit-transport-light-initial",
+          "caption": "记录浅色主题下审计详情的初始状态。",
+          "width": 2640,
+          "height": 1640
+        },
+        {
+          "file": "history-audit-transport-light-02-audit-transport-light-paths.png",
+          "name": "audit-transport-light-paths",
+          "caption": "记录浅色主题下 UDP 直连、路径标签和状态色的交互后状态。",
+          "width": 2640,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "展示历史页中已打开的审计详情，确认远程接收时间线和同步目标信息完整可见。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下审计详情的初始状态。",
+          "target": "history-audit-transport-light-01-audit-transport-light-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开一条包含远程同步记录的历史审计详情。",
+          "target": "近 30 天同步延迟 P95 查询",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "停留查看同步目标路由 pill、P2P 接收路径卡片及步骤摘要中的传输路径文案。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下 UDP 直连、路径标签和状态色的交互后状态。",
+          "target": "history-audit-transport-light-02-audit-transport-light-paths.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "检查 UDP 直连标签、P2P 接收标题和同步目标路由 pill 的可读性。",
+          "status": "skipped"
+        }
+      ],
+      "warnings": [
+        "element not found: role=\"any\" label=\"~UDP 直连|P2P.*UDP\""
+      ]
+    },
+    {
+      "id": "history-audit-relay-dark",
+      "title": "审计详情中的中继路径状态色（深色）",
+      "page": "history",
+      "theme": "dark",
+      "width": 1320,
+      "height": 820,
+      "pixelScale": 2,
+      "durationSec": 4.848095744,
+      "mp4": "history-audit-relay-dark.mp4",
+      "gif": "history-audit-relay-dark.gif",
+      "screenshots": [
+        {
+          "file": "history-audit-relay-dark-01-audit-relay-dark-initial.png",
+          "name": "audit-relay-dark-initial",
+          "caption": "记录深色主题下审计详情的初始状态。",
+          "width": 2640,
+          "height": 1640
+        },
+        {
+          "file": "history-audit-relay-dark-02-audit-relay-dark-paths.png",
+          "name": "audit-relay-dark-paths",
+          "caption": "记录深色主题下 DERP 中继警示色、对等中继信息色和混合路径的交互后状态。",
+          "width": 2640,
+          "height": 1640
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "展示深色主题下已打开的审计详情，确认页面背景、卡片和状态 pill 的基础对比度。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下审计详情的初始状态。",
+          "target": "history-audit-relay-dark-01-audit-relay-dark-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开包含 DERP 中继或对等中继结果的远程同步审计记录。",
+          "target": "近 30 天同步延迟 P95 查询",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "停留查看 P2P 中继、对等中继以及混合 P2P 加中转场景的路径标签和状态颜色。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录深色主题下 DERP 中继警示色、对等中继信息色和混合路径的交互后状态。",
+          "target": "history-audit-relay-dark-02-audit-relay-dark-paths.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "检查中继路径文案、路径卡片和 P2P 与中转两条接收路径是否清晰区分。",
+          "status": "skipped"
+        }
+      ],
+      "warnings": [
+        "element not found: role=\"any\" label=\"~DERP 中继|对等中继|P2P.*中继|中转接收\""
+      ]
+    }
+  ]
+}

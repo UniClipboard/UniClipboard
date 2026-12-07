@@ -57,6 +57,14 @@ type ForegroundHandoff interface {
 	ActivateBeforeHide() bool
 }
 
+// DirectPaster is optionally implemented by platforms that can synthesize a
+// paste chord into the current foreground target without waiting for held
+// modifier keys to be released (used when triggered by an intercepted Cmd+V /
+// Ctrl+V in Floating Stack mode).
+type DirectPaster interface {
+	PasteDirect(Target) error
+}
+
 const copiedMessage = "已复制"
 
 type Options struct {

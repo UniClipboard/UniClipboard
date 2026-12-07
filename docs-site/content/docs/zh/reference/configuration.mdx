@@ -49,6 +49,8 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 | `quick_panel_double_tap` | `""`（关闭） | `alt`、`control`、`meta`：双击该修饰键打开快捷面板 |
 | `quick_panel_position` | `"center"` | `center`、`cursor`、`caret`：在 macOS 和 Windows 上，分别在屏幕中央、鼠标指针或插入光标附近打开快捷面板 |
 | `[desktop.shortcuts]` | 内置快捷键 | 动作名到按键列表的映射，例如 `"clipboard.search" = ["mod+f"]`；写 `[]` 表示禁用 |
+| `stack.display_mode` | `"cursor"` | [悬浮模式](../core-features/quick-panel)展示形态：`cursor`（跟随光标堆叠卡片）或 `cue`（底部固定胶囊）；立即生效 |
+| `stack.intercept_paste` | `true` | macOS / Windows 上悬浮队列非空时是否临时接管 `⌘V` / `Ctrl+V` 直接顺序粘贴；空栈或退出自动恢复，立即生效 |
 | `cue.enabled` | `true` | 是否启用桌面端[动作轻提示](../core-features/action-cue)悬浮胶囊 |
 | `cue.duration_ms` | `5000` | 未悬停时的停留时长（毫秒），范围 `2000`–`15000` |
 | `cue.shortcut` | `"Space"` | 动作轻提示可见期间的临时触发快捷键（接收进度期间不生效）；设为空字符串 `""` 可禁用键盘触发 |

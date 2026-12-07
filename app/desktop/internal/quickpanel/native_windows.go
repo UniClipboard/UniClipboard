@@ -162,6 +162,48 @@ func (p *windowsPlatform) Paste(t Target) error {
 	return nil
 }
 
+// PasteDirect synthesizes a Ctrl+V chord directly to target without waiting
+// for a held Ctrl modifier to be released; WH_KEYBOARD_LL ignores LLKHF_INJECTED.
+func (p *windowsPlatform) PasteDirect(t Target) error {
+	if err := p.Check(t); err != nil {
+		return err
+	}
+	hwnd, _, _ := getForeground.Call()
+	if hwnd == 0 || hwnd != t.ID || p.OwnsForeground() {
+		return ErrFocus
+	}
+	ctrlHeld := isAsyncKeyDown(windows.VK_CONTROL) || isAsyncKeyDown(windows.VK_LCONTROL) || isAsyncKeyDown(windows.VK_RCONTROL)
+	if ctrlHeld {
+		var inputs [2]keyboardInput
+		inputs[0] = keyboardInput{kind: keyboardInputKind, key: 'V', extraInfo: panelPasteTag}
+		inputs[1] = keyboardInput{kind: keyboardInputKind, key: 'V', flags: keyboardKeyUp, extraInfo: panelPasteTag}
+		if sendKeyboardInputs(inputs[:]) != 2 {
+			sendKeyboardInputs(inputs[1:])
+			return ErrInput
+		}
+		return nil
+	}
+	var inputs [4]keyboardInput
+	for i, key := range [4]uint16{windows.VK_CONTROL, 'V', 'V', windows.VK_CONTROL} {
+		inputs[i].kind = keyboardInputKind
+		inputs[i].key = key
+		inputs[i].extraInfo = panelPasteTag
+		if i >= 2 {
+			inputs[i].flags = keyboardKeyUp
+		}
+	}
+	if sendKeyboardInputs(inputs[:]) != 4 {
+		sendKeyboardInputs(inputs[2:])
+		return ErrInput
+	}
+	return nil
+}
+
+func isAsyncKeyDown(vk uintptr) bool {
+	state, _, _ := getKeyState.Call(vk)
+	return state&0x8000 != 0
+}
+
 func (*windowsPlatform) modifierSnapshot(modifier string) func() (bool, bool) {
 	keys := map[string][]uintptr{
 		"alt": {0x12, 0xa4, 0xa5}, "control": {0x11, 0xa2, 0xa3}, "meta": {0x5b, 0x5c},

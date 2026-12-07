@@ -51,7 +51,7 @@ Content sent to an external channel enters a third-party service. Available cont
 ## Disabling and Removing
 
 - **Disable**: Immediately stops sending and receiving on the channel and drops in-flight tasks.
-- **Remove**: Stops sync and removes the local channel record. The plugin manages provider credentials.
+- **Remove**: Stops sync and removes the local channel record. If the plugin supplies a default channel, it stays removed across restarts until you explicitly add it again. The plugin manages provider credentials.
 
 A backend plugin declares whether it supports remote exit (`remote_revocation`). When unsupported, removal **takes effect locally only**—this device remains in the third-party group, and you must remove it in the third-party app. Content already sent cannot be recalled.
 

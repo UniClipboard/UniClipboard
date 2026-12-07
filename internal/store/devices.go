@@ -2,6 +2,7 @@ package store
 
 import (
 	"bytes"
+	"crypto/sha256"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -671,6 +672,28 @@ func (s *Store) AddChannel(id, instanceID string, remoteContext []byte, reported
 	return s.ChannelByContext(instanceID, remoteContext)
 }
 
+// EnsureChannel is the automatic registration path. A remove decision and
+// its channel deletion commit together, so a later ensure cannot resurrect it.
+func (s *Store) EnsureChannel(id, instanceID string, remoteContext []byte, reportedName string) (Channel, error) {
+	now := time.Now().UnixMilli()
+	_, err := s.db.Exec(`INSERT OR IGNORE INTO channels (id, instance_id, remote_context, reported_name, revision, created_ms, updated_ms)
+		SELECT ?,?,?,?,1,?,? WHERE NOT EXISTS (SELECT 1 FROM meta WHERE k=?)`,
+		id, instanceID, remoteContext, reportedName, now, now, channelAutoregistrationBlock(instanceID, remoteContext))
+	if err != nil {
+		return Channel{}, err
+	}
+	c, err := s.ChannelByContext(instanceID, remoteContext)
+	if errors.Is(err, ErrChannelNotFound) {
+		return Channel{}, nil
+	}
+	return c, err
+}
+
+// Retain only a digest of the context, never its provider-specific bytes.
+func channelAutoregistrationBlock(instanceID string, remoteContext []byte) string {
+	return fmt.Sprintf("channel.autoregistration.blocked.%s.%x", instanceID, sha256.Sum256(remoteContext))
+}
+
 func (s *Store) ChannelByContext(instanceID string, remoteContext []byte) (Channel, error) {
 	c, err := scanChannel(s.db.QueryRow(`SELECT `+channelCols+` FROM channels WHERE instance_id=? AND remote_context=?`, instanceID, remoteContext))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -754,15 +777,30 @@ func (s *Store) ReportChannel(id string, lastActiveMs int64, lastError string) e
 
 // RemoveChannel deletes the channel and its authorization, by CAS.
 func (s *Store) RemoveChannel(id string, expected int64) error {
-	res, err := s.db.Exec(`DELETE FROM channels WHERE id=? AND revision=?`, id, expected)
+	tx, err := s.db.Begin()
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		if _, err := s.Channel(id); err != nil {
+	defer func() { _ = tx.Rollback() }()
+	var instanceID string
+	var remoteContext []byte
+	err = tx.QueryRow(`DELETE FROM channels WHERE id=? AND revision=? RETURNING instance_id, remote_context`, id, expected).Scan(&instanceID, &remoteContext)
+	if errors.Is(err, sql.ErrNoRows) {
+		var exists int
+		err = tx.QueryRow(`SELECT 1 FROM channels WHERE id=?`, id).Scan(&exists)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrChannelNotFound
+		}
+		if err != nil {
 			return err
 		}
 		return ErrChannelConflict
 	}
-	return nil
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`INSERT OR IGNORE INTO meta (k, v) VALUES (?, x'01')`, channelAutoregistrationBlock(instanceID, remoteContext)); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

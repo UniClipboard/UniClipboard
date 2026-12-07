@@ -113,7 +113,7 @@ func (n *Node) ensureDefaultChannel(ctx context.Context, id string, s luascripts
 	if name == "" || !s.Manifest.ExternalChannels {
 		return
 	}
-	if _, err := n.e.AddChannel(ctx, engine.AddChannelRequest{
+	if err := n.e.EnsureDefaultChannel(ctx, engine.AddChannelRequest{
 		BackendID:     engine.PluginID(id),
 		RemoteContext: []byte("local:" + name),
 		ReportedName:  name,

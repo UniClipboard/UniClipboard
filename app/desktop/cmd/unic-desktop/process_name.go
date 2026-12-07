@@ -14,6 +14,8 @@ func roleProcessName(role desktopprocess.Role) string {
 		return "unic-panel"
 	case desktopprocess.Cue:
 		return "unic-cue"
+	case desktopprocess.Stack:
+		return "unic-stack"
 	case desktopprocess.Update:
 		return "unic-update"
 	default:

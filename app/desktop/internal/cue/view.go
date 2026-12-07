@@ -16,6 +16,15 @@ const (
 	// and prototype/cue-receive-progress.html.
 	PillHeight = 44
 
+	// PrimaryButtonHeight is the 32 DIP full-pill action button height.
+	PrimaryButtonHeight = 32
+
+	// CircularButtonSize is the 30x30 DIP circular badge / dismiss button size.
+	CircularButtonSize = 30
+
+	// DividerHeight is the 1x16 DIP hairline vertical divider height.
+	DividerHeight = 16
+
 	// Transparent stage padding around the pill inside the frameless window so
 	// the dual-layer drop shadow renders smoothly on all OSes without window-edge
 	// clipping or macOS continuous-squircle corner distortion.
@@ -33,92 +42,104 @@ type PillCallbacks struct {
 	onLayout        func(cueID string, bounds ui.Rect)
 }
 
-type cuePalette struct {
-	cueBg           ui.Color
-	cueBorder       ui.Color
-	cueHighlight    ui.Color
-	shadowFar       ui.Color
-	shadowFarY      float32
-	shadowFarBlur   float32
-	shadowNear      ui.Color
-	shadowNearY     float32
-	shadowNearBlr   float32
-	border          ui.Color
-	borderStrong    ui.Color
-	textPrimary     ui.Color
-	textSecondary   ui.Color
-	subtleHover     ui.Color
-	accent500       ui.Color
-	accent600       ui.Color
-	accentSoft      ui.Color
-	accentWashStart ui.Color
-	accentWashEnd   ui.Color
-	trackBg         ui.Color
-	okBg            ui.Color
-	okFg            ui.Color
-	okWash          ui.Color
-	errBg           ui.Color
-	errFg           ui.Color
+// Palette holds the exact Light/Dark Action Cue design tokens from
+// prototype/cue.html and prototype/cue-receive-progress.html so all floating
+// Cue pills (Action Cue, Receive Progress, Floating Stack Cue) share a single
+// source of truth.
+type Palette struct {
+	CueBg           ui.Color
+	CueBorder       ui.Color
+	CueHighlight    ui.Color
+	ShadowFar       ui.Color
+	ShadowFarY      float32
+	ShadowFarBlur   float32
+	ShadowNear      ui.Color
+	ShadowNearY     float32
+	ShadowNearBlur  float32
+	Border          ui.Color
+	BorderStrong    ui.Color
+	TextPrimary     ui.Color
+	TextSecondary   ui.Color
+	SubtleHover     ui.Color
+	Accent500       ui.Color
+	Accent600       ui.Color
+	AccentSoft      ui.Color
+	AccentWashStart ui.Color
+	AccentWashEnd   ui.Color
+	TrackBg         ui.Color
+	OkBg            ui.Color
+	OkFg            ui.Color
+	OkWash          ui.Color
+	ErrBg           ui.Color
+	ErrFg           ui.Color
+	KeycapBg        ui.Color
+	KeycapBorder    ui.Color
 }
 
-// paletteFor mirrors the exact Light/Dark CSS variables in
+// PaletteFor returns the exact Light/Dark Action Cue design tokens mirroring
 // prototype/cue.html and prototype/cue-receive-progress.html.
-func paletteFor(dark bool) cuePalette {
+func PaletteFor(dark bool) Palette {
+	keycapBg := ui.RGBA(255, 255, 255, 0.20)
+	keycapBorder := ui.RGBA(255, 255, 255, 0.26)
 	if dark {
-		return cuePalette{
-			cueBg:           ui.RGBA(30, 30, 35, 0.88),
-			cueBorder:       ui.RGBA(255, 255, 255, 0.11),
-			cueHighlight:    ui.RGBA(255, 255, 255, 0.07),
-			shadowFar:       ui.RGBA(0, 0, 0, 0.60),
-			shadowFarY:      16,
-			shadowFarBlur:   40,
-			shadowNear:      ui.RGBA(0, 0, 0, 0.36),
-			shadowNearY:     2,
-			shadowNearBlr:   8,
-			border:          ui.RGBA(255, 255, 255, 0.08),
-			borderStrong:    ui.RGBA(255, 255, 255, 0.14),
-			textPrimary:     ui.RGB(244, 244, 246),
-			textSecondary:   ui.RGB(155, 155, 166),
-			subtleHover:     ui.RGB(48, 48, 55),
-			accent500:       ui.RGB(51, 146, 255),
-			accent600:       ui.RGB(31, 116, 245),
-			accentSoft:      ui.RGBA(51, 146, 255, 0.16),
-			accentWashStart: ui.RGBA(51, 146, 255, 0.05),
-			accentWashEnd:   ui.RGBA(51, 146, 255, 0.14),
-			trackBg:         ui.RGBA(255, 255, 255, 0.12),
-			okBg:            ui.RGBA(52, 211, 153, 0.16),
-			okFg:            ui.RGB(52, 211, 153),
-			okWash:          ui.RGBA(52, 211, 153, 0.12),
-			errBg:           ui.RGBA(248, 113, 113, 0.16),
-			errFg:           ui.RGB(248, 113, 113),
+		return Palette{
+			CueBg:           ui.RGBA(30, 30, 35, 0.88),
+			CueBorder:       ui.RGBA(255, 255, 255, 0.11),
+			CueHighlight:    ui.RGBA(255, 255, 255, 0.07),
+			ShadowFar:       ui.RGBA(0, 0, 0, 0.60),
+			ShadowFarY:      16,
+			ShadowFarBlur:   40,
+			ShadowNear:      ui.RGBA(0, 0, 0, 0.36),
+			ShadowNearY:     2,
+			ShadowNearBlur:  8,
+			Border:          ui.RGBA(255, 255, 255, 0.08),
+			BorderStrong:    ui.RGBA(255, 255, 255, 0.14),
+			TextPrimary:     ui.RGB(244, 244, 246),
+			TextSecondary:   ui.RGB(155, 155, 166),
+			SubtleHover:     ui.RGB(48, 48, 55),
+			Accent500:       ui.RGB(51, 146, 255),
+			Accent600:       ui.RGB(31, 116, 245),
+			AccentSoft:      ui.RGBA(51, 146, 255, 0.16),
+			AccentWashStart: ui.RGBA(51, 146, 255, 0.05),
+			AccentWashEnd:   ui.RGBA(51, 146, 255, 0.14),
+			TrackBg:         ui.RGBA(255, 255, 255, 0.12),
+			OkBg:            ui.RGBA(52, 211, 153, 0.16),
+			OkFg:            ui.RGB(52, 211, 153),
+			OkWash:          ui.RGBA(52, 211, 153, 0.12),
+			ErrBg:           ui.RGBA(248, 113, 113, 0.16),
+			ErrFg:           ui.RGB(248, 113, 113),
+			KeycapBg:        keycapBg,
+			KeycapBorder:    keycapBorder,
 		}
 	}
-	return cuePalette{
-		cueBg:           ui.RGBA(255, 255, 255, 0.90),
-		cueBorder:       ui.RGBA(10, 10, 14, 0.10),
-		cueHighlight:    ui.RGBA(255, 255, 255, 0.95),
-		shadowFar:       ui.RGBA(0, 0, 0, 0.11),
-		shadowFarY:      12,
-		shadowFarBlur:   32,
-		shadowNear:      ui.RGBA(0, 0, 0, 0.06),
-		shadowNearY:     2,
-		shadowNearBlr:   6,
-		border:          ui.RGBA(10, 10, 14, 0.08),
-		borderStrong:    ui.RGBA(10, 10, 14, 0.14),
-		textPrimary:     ui.RGB(17, 17, 21),
-		textSecondary:   ui.RGB(98, 98, 110),
-		subtleHover:     ui.RGB(233, 233, 239),
-		accent500:       ui.RGB(43, 127, 255),
-		accent600:       ui.RGB(21, 93, 252),
-		accentSoft:      ui.RGBA(43, 127, 255, 0.12),
-		accentWashStart: ui.RGBA(43, 127, 255, 0.04),
-		accentWashEnd:   ui.RGBA(43, 127, 255, 0.11),
-		trackBg:         ui.RGBA(10, 10, 14, 0.09),
-		okBg:            ui.RGBA(22, 163, 74, 0.13),
-		okFg:            ui.RGB(21, 128, 61),
-		okWash:          ui.RGBA(22, 163, 74, 0.10),
-		errBg:           ui.RGBA(220, 38, 38, 0.12),
-		errFg:           ui.RGB(220, 38, 38),
+	return Palette{
+		CueBg:           ui.RGBA(255, 255, 255, 0.90),
+		CueBorder:       ui.RGBA(10, 10, 14, 0.10),
+		CueHighlight:    ui.RGBA(255, 255, 255, 0.95),
+		ShadowFar:       ui.RGBA(0, 0, 0, 0.11),
+		ShadowFarY:      12,
+		ShadowFarBlur:   32,
+		ShadowNear:      ui.RGBA(0, 0, 0, 0.06),
+		ShadowNearY:     2,
+		ShadowNearBlur:  6,
+		Border:          ui.RGBA(10, 10, 14, 0.08),
+		BorderStrong:    ui.RGBA(10, 10, 14, 0.14),
+		TextPrimary:     ui.RGB(17, 17, 21),
+		TextSecondary:   ui.RGB(98, 98, 110),
+		SubtleHover:     ui.RGB(233, 233, 239),
+		Accent500:       ui.RGB(43, 127, 255),
+		Accent600:       ui.RGB(21, 93, 252),
+		AccentSoft:      ui.RGBA(43, 127, 255, 0.12),
+		AccentWashStart: ui.RGBA(43, 127, 255, 0.04),
+		AccentWashEnd:   ui.RGBA(43, 127, 255, 0.11),
+		TrackBg:         ui.RGBA(10, 10, 14, 0.09),
+		OkBg:            ui.RGBA(22, 163, 74, 0.13),
+		OkFg:            ui.RGB(21, 128, 61),
+		OkWash:          ui.RGBA(22, 163, 74, 0.10),
+		ErrBg:           ui.RGBA(220, 38, 38, 0.12),
+		ErrFg:           ui.RGB(220, 38, 38),
+		KeycapBg:        keycapBg,
+		KeycapBorder:    keycapBorder,
 	}
 }
 
@@ -137,7 +158,7 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 	if !hasAction && !hasRecv {
 		return
 	}
-	pal := paletteFor(th.Dark)
+	pal := PaletteFor(th.Dark)
 
 	var pillHovered, childHovered bool
 	morphing := hasAction && state.PrevRecv != nil && state.MorphT < 1
@@ -167,11 +188,11 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 				AlignItems(ui.Center).
 				Shrink(0).
 				Radius(PillHeight/2).
-				Background(pal.cueBg).
-				Border(1, pal.cueBorder).
-				InsetShadow(0, 1, 0, 0, pal.cueHighlight).
-				Shadow(0, pal.shadowFarY, pal.shadowFarBlur, 0, pal.shadowFar).
-				Shadow(0, pal.shadowNearY, pal.shadowNearBlr, 0, pal.shadowNear)
+				Background(pal.CueBg).
+				Border(1, pal.CueBorder).
+				InsetShadow(0, 1, 0, 0, pal.CueHighlight).
+				Shadow(0, pal.ShadowFarY, pal.ShadowFarBlur, 0, pal.ShadowFar).
+				Shadow(0, pal.ShadowNearY, pal.ShadowNearBlur, 0, pal.ShadowNear)
 
 			// Smoothly interpolate outer pill width during receive -> action morph.
 			if morphing {
@@ -257,21 +278,21 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 				}
 				dismissBtn := ui.ButtonBase(c.Key("cue-dismiss")).
 					Label(closeLabel).
-					Size(30, 30).
-					Radius(15).
+					Size(CircularButtonSize, CircularButtonSize).
+					Radius(CircularButtonSize / 2).
 					AlignItems(ui.Center).
 					Justify(ui.Center).
 					Shrink(0).
 					Cursor(ui.CursorPointer)
-				closeInk := pal.textSecondary
+				closeInk := pal.TextSecondary
 				if dismissBtn.Hovered() {
 					childHovered = true
 					if cancelMode {
-						dismissBtn.Background(pal.errBg)
-						closeInk = pal.errFg
+						dismissBtn.Background(pal.ErrBg)
+						closeInk = pal.ErrFg
 					} else {
-						dismissBtn.Background(pal.subtleHover)
-						closeInk = pal.textPrimary
+						dismissBtn.Background(pal.SubtleHover)
+						closeInk = pal.TextPrimary
 					}
 				}
 				if dismissBtn.Pressed() {
@@ -279,8 +300,8 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 				}
 				if ringAlpha > 0.01 {
 					progress := state.Progress
-					trackCol := withAlphaMul(pal.border, ringAlpha)
-					progCol := withAlphaMul(pal.accent500, ringAlpha)
+					trackCol := withAlphaMul(pal.Border, ringAlpha)
+					progCol := withAlphaMul(pal.Accent500, ringAlpha)
 					dismissBtn.DrawOver(func(p *ui.Painter, r ui.Rect) {
 						drawCountdownRing(p, r, progress, trackCol, progCol)
 					})
@@ -320,7 +341,7 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 	}
 }
 
-func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cuePalette, cb PillCallbacks) (hovered bool) {
+func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal Palette, cb PillCallbacks) (hovered bool) {
 	primary := slot.Actions[0]
 	white := ui.RGB(255, 255, 255)
 
@@ -331,19 +352,19 @@ func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cu
 	}
 	primaryBtn := ui.ButtonBase(c.Key("cue-primary-"+primary.Key)).
 		Label(primary.Title).
-		Height(32).
+		Height(PrimaryButtonHeight).
 		Padding(0, rightPad, 0, 12).
 		Gap(7).
-		Radius(16).
+		Radius(PrimaryButtonHeight / 2).
 		AlignItems(ui.Center).
 		Justify(ui.Center).
 		Shrink(0).
 		Cursor(ui.CursorPointer)
 	if primaryBtn.Hovered() {
 		hovered = true
-		primaryBtn.Background(pal.accent600)
+		primaryBtn.Background(pal.Accent600)
 	} else {
-		primaryBtn.Background(pal.accent500)
+		primaryBtn.Background(pal.Accent500)
 	}
 	if primaryBtn.Pressed() {
 		primaryBtn.Scale(0.98, 0.98)
@@ -363,8 +384,8 @@ func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cu
 			ui.Row(c.Key("keycap")).
 				Padding(2, 6, 2, 6).
 				Radius(999).
-				Background(ui.RGBA(255, 255, 255, 0.20)).
-				Border(1, ui.RGBA(255, 255, 255, 0.26)).
+				Background(pal.KeycapBg).
+				Border(1, pal.KeycapBorder).
 				AlignItems(ui.Center).
 				Justify(ui.Center).
 				Shrink(0).
@@ -385,26 +406,26 @@ func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cu
 	// 2. Hairline Vertical Divider (.sep) + up to 2 Ghost Secondary Buttons (.btn-sec)
 	if len(slot.Actions) > 1 {
 		ui.Box(c.Key("cue-divider")).
-			Size(1, 16).
+			Size(1, DividerHeight).
 			Margin(0, 2, 0, 2).
 			Shrink(0).
-			Background(pal.borderStrong)
+			Background(pal.BorderStrong)
 
 		limit := min(len(slot.Actions), 3)
 		for _, act := range slot.Actions[1:limit] {
 			secBtn := ui.ButtonBase(c.Key("cue-sec-"+act.Key)).
 				Label(act.Title).
-				Height(32).
+				Height(PrimaryButtonHeight).
 				Padding(0, 10, 0, 10).
 				Gap(5).
-				Radius(16).
+				Radius(PrimaryButtonHeight / 2).
 				AlignItems(ui.Center).
 				Justify(ui.Center).
 				Shrink(0).
 				Cursor(ui.CursorPointer)
 			if secBtn.Hovered() {
 				hovered = true
-				secBtn.Background(pal.subtleHover)
+				secBtn.Background(pal.SubtleHover)
 			}
 			if secBtn.Pressed() {
 				secBtn.Scale(0.98, 0.98)
@@ -412,13 +433,13 @@ func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cu
 			secBtn.Children(func() {
 				ui.Icon(c.Key("ico"), actionIconSVG(act.Icon)).
 					Size(14, 14).
-					TextColor(pal.textPrimary).
+					TextColor(pal.TextPrimary).
 					Shrink(0).
 					AccessHidden(true)
 				ui.Text(c.Key("lbl"), act.Title).
 					FontSize(12.5).
 					FontWeight(400).
-					TextColor(pal.textPrimary).
+					TextColor(pal.TextPrimary).
 					SingleLine()
 			})
 			if secBtn.Clicked() && cb.OnTrigger != nil {
@@ -429,22 +450,22 @@ func renderActionLayer(c *ui.Context, slot *api.CueSlot, shortcut string, pal cu
 	return hovered
 }
 
-func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animTime float64, pal cuePalette) {
+func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animTime float64, pal Palette) {
 	if recv == nil {
 		return
 	}
-	badgeBg, badgeFg := pal.accentSoft, pal.accent500
-	pctFg := pal.accent500
-	barFg := pal.accent500
+	badgeBg, badgeFg := pal.AccentSoft, pal.Accent500
+	pctFg := pal.Accent500
+	barFg := pal.Accent500
 	switch recv.Phase {
 	case ReceivePhaseCompleted:
-		badgeBg, badgeFg = pal.okBg, pal.okFg
-		pctFg = pal.okFg
-		barFg = pal.okFg
+		badgeBg, badgeFg = pal.OkBg, pal.OkFg
+		pctFg = pal.OkFg
+		barFg = pal.OkFg
 	case ReceivePhaseFailed:
-		badgeBg, badgeFg = pal.errBg, pal.errFg
-		pctFg = pal.errFg
-		barFg = pal.errFg
+		badgeBg, badgeFg = pal.ErrBg, pal.ErrFg
+		pctFg = pal.ErrFg
+		barFg = pal.ErrFg
 	}
 
 	title := formatReceiveTitle(lang, recv)
@@ -452,7 +473,7 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 	bytesText := formatReceiveBytesText(lang, recv)
 
 	ui.Row(c.Key("cue-recv-layer")).
-		Height(32).
+		Height(PrimaryButtonHeight).
 		Gap(9).
 		Padding(0, 4, 0, 0).
 		AlignItems(ui.Center).
@@ -460,8 +481,8 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 		Children(func() {
 			// Left 30x30 circular status badge (.recv-badge)
 			badge := ui.Row(c.Key("cue-recv-badge")).
-				Size(30, 30).
-				Radius(15).
+				Size(CircularButtonSize, CircularButtonSize).
+				Radius(CircularButtonSize / 2).
 				Background(badgeBg).
 				AlignItems(ui.Center).
 				Justify(ui.Center).
@@ -499,7 +520,7 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 							ui.Text(c.Key("cue-recv-title"), title).
 								FontSize(12.5).
 								FontWeight(500).
-								TextColor(pal.textPrimary).
+								TextColor(pal.TextPrimary).
 								SingleLine()
 							ui.Text(c.Key("cue-recv-pct"), pctText).
 								Font("monospace").
@@ -524,7 +545,7 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 								Grow(1).
 								Height(3.5).
 								Radius(2).
-								Background(pal.trackBg).
+								Background(pal.TrackBg).
 								Draw(func(p *ui.Painter, r ui.Rect) {
 									drawProgressBar(p, r, frac, indet, receiving, animTime, barFg)
 								})
@@ -532,7 +553,7 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 								ui.Text(c.Key("cue-recv-bytes"), bytesText).
 									Font("monospace").
 									FontSize(10.5).
-									TextColor(pal.textSecondary).
+									TextColor(pal.TextSecondary).
 									SingleLine()
 							}
 						})
@@ -540,16 +561,16 @@ func renderReceiveLayer(c *ui.Context, lang string, recv *ReceiveSnapshot, animT
 		})
 }
 
-func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha float32, animTime float64, pal cuePalette) {
+func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha float32, animTime float64, pal Palette) {
 	if recv == nil || alpha <= 0.01 {
 		return
 	}
 	p.Clip(r, PillHeight/2, func() {
 		switch recv.Phase {
 		case ReceivePhaseCompleted:
-			p.Fill(r, withAlphaMul(pal.okWash, alpha), 0)
+			p.Fill(r, withAlphaMul(pal.OkWash, alpha), 0)
 		case ReceivePhaseFailed:
-			p.Fill(r, withAlphaMul(pal.errBg, alpha), 0)
+			p.Fill(r, withAlphaMul(pal.ErrBg, alpha), 0)
 		default:
 			if recv.Indeterminate {
 				// Gliding 45% soft highlight band matching @keyframes washGlide (1.5s).
@@ -557,7 +578,7 @@ func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha floa
 				bandW := r.W * 0.45
 				x := r.X - bandW + (r.W+bandW)*cycle
 				band := ui.Rect{X: x, Y: r.Y, W: bandW, H: r.H}
-				mid := withAlphaMul(pal.accentWashEnd, alpha)
+				mid := withAlphaMul(pal.AccentWashEnd, alpha)
 				p.FillGradient(band, ui.LinearGradient{
 					Angle: 90,
 					Stops: []ui.GradientStop{
@@ -575,8 +596,8 @@ func drawAmbientWash(p *ui.Painter, r ui.Rect, recv *ReceiveSnapshot, alpha floa
 			fill := ui.Rect{X: r.X, Y: r.Y, W: w, H: r.H}
 			p.FillGradient(fill, ui.LinearGradient{
 				Angle: 90,
-				From:  withAlphaMul(pal.accentWashStart, alpha),
-				To:    withAlphaMul(pal.accentWashEnd, alpha),
+				From:  withAlphaMul(pal.AccentWashStart, alpha),
+				To:    withAlphaMul(pal.AccentWashEnd, alpha),
 			}, 0)
 		}
 	})

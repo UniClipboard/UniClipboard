@@ -38,11 +38,12 @@ type Coordinator struct {
 	config      func() config.DesktopCue
 	wake        chan struct{}
 
-	mu        sync.Mutex
-	candidate string
-	hidden    bool
-	desired   binding
-	stopped   bool
+	mu         sync.Mutex
+	candidate  string
+	hidden     bool
+	desired    binding
+	stopped    bool
+	suppressed map[string]bool
 
 	queued     atomic.Bool
 	registered binding // mygo main thread only
@@ -69,6 +70,45 @@ func (c *Coordinator) Observe(ev api.Event) {
 	case "cue.updated", "operations":
 		c.Wake()
 	}
+}
+
+// SetSuppressed suppresses Action Cue display and its temporary shortcut while
+// a mutually exclusive host surface (such as Quick Panel or Floating Stack) is
+// active. Clearing all suppression reasons wakes reconciliation automatically.
+func (c *Coordinator) SetSuppressed(reason string, suppressed bool) {
+	if reason == "" {
+		return
+	}
+	c.mu.Lock()
+	if c.suppressed == nil {
+		c.suppressed = map[string]bool{}
+	}
+	changed := false
+	if suppressed {
+		if !c.suppressed[reason] {
+			c.suppressed[reason] = true
+			c.desired = binding{}
+			changed = true
+		}
+	} else if c.suppressed[reason] {
+		delete(c.suppressed, reason)
+		changed = true
+	}
+	c.mu.Unlock()
+	if !changed {
+		return
+	}
+	if suppressed {
+		c.queueShortcut()
+	}
+	c.Wake()
+}
+
+// IsSuppressed reports whether any mutual-exclusion suppression reason is active.
+func (c *Coordinator) IsSuppressed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.suppressed) > 0
 }
 
 // Hidden releases only the shortcut that belongs to the hidden window.
@@ -118,7 +158,7 @@ func (c *Coordinator) Run(ctx context.Context) {
 // window or clear a replacement. Each native binding is tied to the matching ID.
 func (c *Coordinator) reconcile(ctx context.Context, shown *string) time.Time {
 	cfg := c.config()
-	if !cfg.EnabledOrDefault() {
+	if !cfg.EnabledOrDefault() || c.IsSuppressed() {
 		c.clearWindow(ctx, shown)
 		return time.Time{}
 	}
@@ -235,7 +275,7 @@ func (c *Coordinator) clearWindow(ctx context.Context, shown *string) {
 func (c *Coordinator) currentBinding() binding {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.stopped || !time.Now().Before(c.desired.expires) {
+	if c.stopped || len(c.suppressed) > 0 || !time.Now().Before(c.desired.expires) {
 		return binding{}
 	}
 	return c.desired

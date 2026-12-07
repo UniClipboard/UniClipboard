@@ -51,13 +51,34 @@ While multi-select is active, the right-side satellite window expands automatica
 
 - **Reorder**: Drag rows in the right-side queue to reorder them, click **Reverse** to flip the order, or click `×` on a row to remove it.
 - **Merge & Separator**: When at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included), press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip (**Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, or **None**). Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
+- **Launch Floating Stack**: Click **Float** at the bottom of the right-side queue or press `Shift+Enter` (`⇧⏎`) to send the selected items (or an empty queue) straight into Floating Stack for sequential paste; in multi-select mode, press `Cmd+K` / `Ctrl+K` to toggle between **Follow cursor** and **Pinned capsule** on the fly.
 - **Local-Only History**: The merged result is saved as a new local history entry without triggering cross-device sync or Action Cue.
+
+## Floating Stack (Sequential Paste)
+
+Floating Stack lets you collect clipboard items in FIFO order and paste them one by one into target applications—ideal for form filling and multi-field workflows:
+
+- **Two ways to start**:
+  - **Global shortcut**: Press `⌘⌃C` (macOS) or `Ctrl+Alt+Shift+C` (Windows / Linux) to open an empty collecting stack. Each subsequent copy automatically enqueues in order (up to 50 items, with consecutive duplicates ignored). After pasting the final item, the session returns to empty listening; press the toggle shortcut again or `Esc` to exit.
+  - **From Quick Panel multi-select**: Select items in the Quick Panel and press `Shift+Enter` (or click **Float**) to load them in selection order. The session exits automatically once the last item is pasted.
+- **Local-only sequential paste**: Each paste writes only to the local clipboard and dispatches paste to the active app without triggering cross-device sync, and Action Cue pauses automatically while Floating Stack is active.
+- **Two display modes** (pick visually in **Settings > Quick Panel > Floating Stack**, or toggle via `⌘K` in multi-select):
+  - **Follow cursor (default)**: A click-through stack of up to 3 cards with a perched pixel cat smoothly follows your pointer (falls back automatically to the pinned bottom capsule on Wayland or when cursor coordinates are unavailable).
+  - **Pinned capsule (Cue style)**: Anchored at the bottom center of the active screen for keyboard-only `Tab` + paste workflows, with clickable Previous / Next / Paste / Skip / Exit controls.
+- **Temporary system Paste key** (on by default on macOS and Windows): While items are queued, pressing `⌘V` / `Ctrl+V` pastes sequentially and restores native system paste immediately when the queue empties or exits. Turn it off in **Settings > Quick Panel > Floating Stack** (or on Linux) to use only the dedicated paste shortcut (`⌘⌃⇧V` / `Ctrl+Alt+Shift+V`) or the bottom capsule Paste button.
 
 ## Custom Shortcuts
 
-In **Settings > Shortcuts**, you can record one or two key combinations for each action (a two-step chord is valid within 1 second of the first step). In addition to opening the panel, you can bind **Show Main Window** and **Open Favorites in Quick Panel**, both unbound by default. Settings rejects bindings that conflict or share a prefix.
+In **Settings > Shortcuts**, each action supports multiple key bindings (click an existing keycap to edit or remove it, or click `+` to add another; two-step chords stay valid within 1 second of the first step). Global shortcuts include opening the Quick Panel, **Floating Collect / Paste in Order** (default `⌘⌃C` / `Ctrl+Alt+Shift+C`), plus **Show Main Window** and **Open Favorites in Quick Panel** (unbound by default).
 
-If the OS rejects registering a new shortcut, unic keeps the previously active binding, displays the registration result in **Settings > Quick Panel**, and lets you click Retry.
+Temporary session shortcuts live in the **Floating Stack (active session only)** group and unregister automatically when Floating Stack exits (Wayland falls back to the clickable bottom capsule):
+
+- **Previous** (`stack.prev`): defaults to `Shift+←`, `Shift+↑` (registered only while `>= 2` items are queued)
+- **Next** (`stack.next`): defaults to `Shift+→`, `Shift+↓` (registered only while `>= 2` items are queued)
+- **Paste current item** (`stack.paste`): defaults to `⌘⌃⇧V` / `Ctrl+Alt+Shift+V`
+- **Exit Floating Stack** (`stack.exit`): defaults to `Esc`
+
+Settings rejects bindings that conflict or share a prefix within the same scope. If the OS rejects registering a new shortcut, unic keeps the previously active binding, displays the registration result in **Settings > Quick Panel**, and lets you click Retry.
 
 Corresponding options in `config.toml`:
 
@@ -65,6 +86,10 @@ Corresponding options in `config.toml`:
 [desktop]
 quick_panel_shortcut = "Ctrl+Alt+V"   # Default "Cmd+Ctrl+V" on macOS
 quick_panel_double_tap = ""           # off, alt, control, or meta
+
+[desktop.stack]
+display_mode = "cursor"               # "cursor" (follow cursor) or "cue" (pinned capsule)
+intercept_paste = true                # Temporarily use ⌘V / Ctrl+V while queued (macOS / Windows)
 
 [desktop.shortcuts]
 "clipboard.search" = ["mod+f"]        # Empty array [] disables the binding

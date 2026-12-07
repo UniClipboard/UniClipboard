@@ -2,10 +2,14 @@ package host
 
 import (
 	"context"
+	"path/filepath"
 	"testing"
+	"time"
 
+	"github.com/uniclipboard/unic/app/service/internal/luascripts"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -90,4 +94,102 @@ func apiUpdate(st api.Status, id string, auto bool) api.ChannelUpdate {
 		}
 	}
 	panic("no such peer")
+}
+
+// Restart the service over the same database, not just the fixture plugin.
+func TestDefaultChannelRespectsUserChoiceAcrossRestart(t *testing.T) {
+	dir := t.TempDir()
+	closed := make(map[*Node]bool)
+	boot := func() *Node {
+		t.Helper()
+		cfg, err := config.Open(filepath.Join(dir, "config.toml"), t.Logf)
+		if err != nil {
+			t.Fatal(err)
+		}
+		n, err := openDesktop(bg, desktopOptions{
+			Dir: dir, Settings: cfg, Board: &fakeBoard{}, Poll: 10 * time.Millisecond,
+			Logf: t.Logf, Transport: newLoopback(t),
+			Plugins: []engine.PluginInstance{{Plugin: &chanBackend{}}},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			if !closed[n] {
+				_ = n.Close(bg)
+			}
+		})
+		n.runningPlugins = map[string]luascripts.Script{"test.wx": {Manifest: luascripts.Manifest{
+			DefaultChannel: "default", ExternalChannels: true,
+		}}}
+		if err := n.Start(bg); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	closeNode := func(n *Node) {
+		t.Helper()
+		if err := n.Close(bg); err != nil {
+			t.Fatal(err)
+		}
+		closed[n] = true
+	}
+	list := func(n *Node) []api.PeerStatus {
+		t.Helper()
+		st, err := n.Status(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var channels []api.PeerStatus
+		for _, peer := range st.Peers {
+			if peer.Kind == "external" {
+				channels = append(channels, peer)
+			}
+		}
+		return channels
+	}
+
+	n := boot()
+	channels := list(n)
+	if len(channels) != 1 || !channels[0].Enabled || !channels[0].AutoApply {
+		t.Fatalf("first start should create one usable default; got %+v", channels)
+	}
+	initial := channels[0]
+	off := false
+	if _, err := n.UpdateChannel(bg, initial.ID, api.ChannelUpdate{
+		Revision: initial.Revision, Enabled: &off, AutoApply: &off,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	closeNode(n)
+
+	n = boot()
+	channels = list(n)
+	if len(channels) != 1 || channels[0].ID != initial.ID || channels[0].Enabled || channels[0].AutoApply {
+		t.Fatalf("restart changed a disabled channel; got %+v", channels)
+	}
+	if err := n.RemoveChannel(bg, initial.ID, channels[0].Revision); err != nil {
+		t.Fatal(err)
+	}
+	closeNode(n)
+
+	n = boot()
+	if channels = list(n); len(channels) != 0 {
+		t.Fatalf("restart recreated a removed channel; got %+v", channels)
+	}
+	n.ensureDefaultChannel(bg, "test.wx", n.runningPlugins["test.wx"])
+	if channels = list(n); len(channels) != 0 {
+		t.Fatalf("live activation recreated a removed channel; got %+v", channels)
+	}
+	added, err := n.AddChannel(bg, api.ChannelAdd{BackendID: "test.wx", Name: "default"})
+	if err != nil || added.ID == initial.ID || !added.Enabled || !added.AutoApply {
+		t.Fatalf("explicit re-add should restore sync with a new channel ID; got %+v, %v", added, err)
+	}
+	closeNode(n)
+
+	n = boot()
+	channels = list(n)
+	if len(channels) != 1 || channels[0].ID != added.ID || !channels[0].Enabled || !channels[0].AutoApply {
+		t.Fatalf("restart changed explicitly re-added channel; got %+v", channels)
+	}
 }

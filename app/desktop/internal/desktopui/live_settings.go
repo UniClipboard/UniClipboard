@@ -358,6 +358,26 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 				})
 			})
 		}
+		group("floating-stack", d.tr("悬浮模式"), func() {
+			stackMode := cfg.Desktop.Stack.DisplayModeOrDefault()
+			if d.renderStackModeSelector(c.Key("stack-display-mode"), k, &stackMode, l.showBusy(), l.busy) {
+				cfg.Desktop.Stack.DisplayMode = stackMode
+				changed = true
+			}
+			if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+				interceptOn := cfg.Desktop.Stack.InterceptPasteOrDefault()
+				k.SettingsRow(c.Key("stack-intercept-paste"), desktopkit.SettingsRowProps{
+					Label:       d.tr("临时接管系统粘贴键"),
+					Description: d.tr("悬浮队列非空时按 ⌘V / Ctrl+V 直接顺序粘贴，空栈或退出自动恢复；关闭后仅使用专用粘贴键。"),
+				}, nil, func() {
+					if k.Switch(c.Key("stack-intercept-paste-switch"), &interceptOn, desktopkit.SwitchProps{Disabled: l.showBusy()}).Changed() && !l.busy {
+						v := interceptOn
+						cfg.Desktop.Stack.InterceptPaste = &v
+						changed = true
+					}
+				})
+			}
+		})
 		group("action-cue", d.tr("动作轻提示"), func() {
 			cueOn := cfg.Desktop.Cue.EnabledOrDefault()
 			k.SettingsRow(c.Key("cue-enabled"), desktopkit.SettingsRowProps{

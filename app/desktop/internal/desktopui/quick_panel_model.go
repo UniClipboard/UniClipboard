@@ -14,6 +14,7 @@ import (
 	"github.com/uniclipboard/unic/app/desktop/boardui"
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/desktopkeys"
+	config "github.com/uniclipboard/unic/internal/localconfig"
 	"github.com/uniclipboard/unic/plugin"
 )
 
@@ -92,6 +93,7 @@ type quickPanelState struct {
 	multiIDs                                       []string
 	multiEntries                                   map[string]qpEntry
 	mergeSepID                                     string
+	stackDisplayMode                               string
 	mergeBusy                                      bool
 	mergeSince                                     time.Time
 	mergeGen                                       uint64
@@ -118,6 +120,7 @@ type quickPanelState struct {
 	pointerX, pointerY                             float32
 	pointerKnown                                   bool
 	onUpdate                                       func()
+	onStartStack                                   func([]string)
 	panelInvalidate, satelliteInvalidate           func()
 	suggestInvalidate                              func()
 	measureText                                    func(float32, ...ui.Span) (float32, float32)
@@ -824,9 +827,15 @@ func (p *quickPanelState) actions() []qpAction {
 		canMerge, _ := p.mergeEligibility()
 		visualBusy := p.showMergeBusy()
 		canPaste := canMerge && !visualBusy && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
+		stackModeLabel := "悬浮形态：切换到底部固定胶囊"
+		if p.currentStackDisplayMode() == config.StackDisplayCue {
+			stackModeLabel = "悬浮形态：切换到跟随光标"
+		}
 		return []qpAction{
 			{"merge_paste", "合并并粘贴", "⏎", canPaste},
 			{"merge_copy", "合并并复制", p.commandLabel() + "C", canMerge && !visualBusy},
+			{"start_stack", "悬浮", "⇧⏎", !visualBusy},
+			{"toggle_stack_mode", stackModeLabel, "", !visualBusy},
 			{"reverse_multi", "反转已选顺序", "", len(p.multiIDs) >= 2 && !visualBusy},
 			{"clear_multi", "清空已选条目", "Esc", len(p.multiIDs) > 0 && !visualBusy},
 			{"exit_multi", "退出多选模式", "", !visualBusy},
@@ -915,6 +924,14 @@ func (p *quickPanelState) runAction(id string) {
 	case "merge_copy":
 		p.menu = ""
 		p.mergeAndApply(false, false)
+		return
+	case "start_stack":
+		p.menu = ""
+		p.startFloatingStack()
+		return
+	case "toggle_stack_mode":
+		p.menu = ""
+		p.toggleStackDisplayMode()
 		return
 	case "reverse_multi":
 		p.menu = ""

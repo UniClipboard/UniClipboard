@@ -16,6 +16,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/uniclipboard/unic/app/desktop/internal/desktopkit"
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
 	api "github.com/uniclipboard/unic/internal/localapi"
@@ -145,6 +146,50 @@ func TestQuickPanelMultiSelectNonTextDisablesMerge(t *testing.T) {
 	}
 }
 
+func TestQuickPanelMultiSelectStartFloatingStack(t *testing.T) {
+	entries := []qpEntry{
+		{id: "t1", title: "Hello", text: "Hello", kind: "文本", source: "本机", age: "刚刚"},
+		{id: "img1", title: "shot.png", text: "shot.png", kind: "图片", source: "本机", age: "1m"},
+	}
+	var startedIDs []string
+	p := &quickPanelState{
+		theme:   "light",
+		mode:    "history",
+		visible: true,
+		entries: slices.Clone(entries),
+		rows:    slices.Clone(entries),
+		hovered: -1,
+		onStartStack: func(ids []string) {
+			startedIDs = slices.Clone(ids)
+		},
+	}
+
+	// Non-text selection disables merge, but start_stack remains enabled.
+	p.toggleMultiSelect(entries[1])
+	p.toggleMultiSelect(entries[0])
+	p.runAction("start_stack")
+	if !slices.Equal(startedIDs, []string{"img1", "t1"}) {
+		t.Fatalf("startedIDs = %v, want [img1 t1]", startedIDs)
+	}
+	if p.visible || p.inMultiSelect() {
+		t.Fatal("expected panel hidden and multi-select reset after start_stack")
+	}
+
+	// Empty multi-select can also launch Floating Stack directly via Shift+Enter (0 items).
+	startedIDs = nil
+	p.visible = true
+	p.enterMultiSelect()
+	tt := ui.NewTester(p.panel, qpPanelWidth, qpPanelHeight)
+	tt.Frame()
+	tt.Key(ui.Shift, ui.KeyEnter)
+	if len(startedIDs) != 0 {
+		t.Fatalf("expected empty startedIDs, got %v", startedIDs)
+	}
+	if p.visible || p.inMultiSelect() {
+		t.Fatal("expected panel hidden after Shift+Enter start_stack")
+	}
+}
+
 func TestQuickPanelMultiSelectRenderUI(t *testing.T) {
 	entries := []qpEntry{
 		{id: "e1", title: "alice@example.com", text: "alice@example.com", kind: "文本", source: "本机", age: "刚刚"},
@@ -259,6 +304,13 @@ func TestQuickPanelMultiSelectSatelliteCapScrollAndDragReorder(t *testing.T) {
 	}
 	if mergeHdr.Y+mergeHdr.H > float32(hMax) {
 		t.Fatalf("pinned merge operation area overflowed satellite height %d: rect=%+v", hMax, mergeHdr)
+	}
+	stackBtn, ok := sat.Find("悬浮")
+	if !ok {
+		t.Fatal("expected multi-select action bar ('悬浮') in satellite footer")
+	}
+	if stackBtn.Y+stackBtn.H > float32(hMax) {
+		t.Fatalf("satellite action bar overflowed satellite height %d: rect=%+v", hMax, stackBtn)
 	}
 }
 
@@ -1016,4 +1068,109 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 	if p.mergeCommittedID != "h-keep" || p.mergeReqID != "req-keep" {
 		t.Fatalf("addMultiEntry on already-selected item cleared merge state: committed=%q req=%q", p.mergeCommittedID, p.mergeReqID)
 	}
+}
+
+func TestQuickPanelMultiSelectToggleStackDisplayMode(t *testing.T) {
+	entries := []qpEntry{
+		{id: "a", title: "Alpha", text: "Alpha", kind: "文本", source: "本机", age: "刚刚"},
+	}
+	p := &quickPanelState{
+		theme:   "light",
+		mode:    "history",
+		visible: true,
+		entries: slices.Clone(entries),
+		rows:    slices.Clone(entries),
+		hovered: -1,
+	}
+	p.enterMultiSelect()
+
+	findToggleLabel := func() string {
+		for _, a := range p.actions() {
+			if a.id == "toggle_stack_mode" {
+				return a.label
+			}
+		}
+		return ""
+	}
+	if got := findToggleLabel(); got != "悬浮形态：切换到底部固定胶囊" {
+		t.Fatalf("initial toggle label = %q, want 悬浮形态：切换到底部固定胶囊", got)
+	}
+
+	p.runAction("toggle_stack_mode")
+	if p.stackDisplayMode != config.StackDisplayCue {
+		t.Fatalf("after first toggle: stackDisplayMode = %q, want %q", p.stackDisplayMode, config.StackDisplayCue)
+	}
+	if got := findToggleLabel(); got != "悬浮形态：切换到跟随光标" {
+		t.Fatalf("after first toggle label = %q, want 悬浮形态：切换到跟随光标", got)
+	}
+
+	p.runAction("toggle_stack_mode")
+	if p.stackDisplayMode != config.StackDisplayCursor {
+		t.Fatalf("after second toggle: stackDisplayMode = %q, want %q", p.stackDisplayMode, config.StackDisplayCursor)
+	}
+	if got := findToggleLabel(); got != "悬浮形态：切换到底部固定胶囊" {
+		t.Fatalf("after second toggle label = %q, want 悬浮形态：切换到底部固定胶囊", got)
+	}
+}
+
+func TestMergeShortcutBindingMulti(t *testing.T) {
+	base := []string{"shift+arrowleft", "shift+arrowup"}
+	appended := mergeShortcutBinding(base, -1, "shift+p")
+	if !slices.Equal(appended, []string{"shift+arrowleft", "shift+arrowup", "shift+p"}) {
+		t.Fatalf("append = %v", appended)
+	}
+	// Duplicate chord is deduplicated.
+	deduped := mergeShortcutBinding(appended, -1, "shift+arrowleft")
+	if !slices.Equal(deduped, appended) {
+		t.Fatalf("deduped = %v, want %v", deduped, appended)
+	}
+	// Edit specific index replaces only that slot.
+	edited := mergeShortcutBinding(appended, 1, "shift+k")
+	if !slices.Equal(edited, []string{"shift+arrowleft", "shift+k", "shift+p"}) {
+		t.Fatalf("edited = %v", edited)
+	}
+}
+
+func TestStackModeGIFPreviewPlayer(t *testing.T) {
+	var p stackGIFPlayer
+	bmp1, delay1 := p.frame(config.StackDisplayCursor, true)
+	if bmp1 == nil || delay1 <= 0 {
+		t.Fatalf("cursor gif: bmp=%v delay=%v, want non-nil bmp and positive delay", bmp1, delay1)
+	}
+	w, h := bmp1.Size()
+	if w != 640 || h != 360 {
+		t.Fatalf("cursor gif size = %dx%d, want 640x360", w, h)
+	}
+	bmp2, delay2 := p.frame(config.StackDisplayCue, false)
+	if bmp2 == nil || delay2 != 0 {
+		t.Fatalf("cue gif paused: bmp=%v delay=%v, want non-nil bmp and 0 delay", bmp2, delay2)
+	}
+
+	// Render the 2-card visual selector through real viewState + desktopkit.Kit (Light & Dark)
+	// and verify clicking the second card switches display mode to "cue".
+	mode := config.StackDisplayCursor
+	changed := false
+	d := &viewState{}
+	tt := ui.NewTester(func(c *ui.Context) {
+		k := desktopkit.Kit{Dark: false}
+		k.Apply(c)
+		if d.renderStackModeSelector(c.Key("selector"), k, &mode, false, false) {
+			changed = true
+		}
+	}, 640, 360)
+	tt.Frame()
+	if err := tt.Click("底部固定胶囊"); err != nil {
+		t.Fatalf("expected clickable 底部固定胶囊 card: %v", err)
+	}
+	if !changed || mode != config.StackDisplayCue {
+		t.Fatalf("after clicking cue card: changed=%v mode=%q, want true / %q", changed, mode, config.StackDisplayCue)
+	}
+
+	// Also render in Dark mode to verify all Dark-mode BoardUI color tokens.
+	ttDark := ui.NewTester(func(c *ui.Context) {
+		k := desktopkit.Kit{Dark: true}
+		k.Apply(c)
+		d.renderStackModeSelector(c.Key("selector-dark"), k, &mode, false, false)
+	}, 640, 360)
+	ttDark.Frame()
 }

@@ -195,7 +195,7 @@ func (e *Engine) PairChannel(ctx context.Context, req PairChannelRequest) (Chann
 	if b.preparing.Load() {
 		return Channel{}, newErr(CodeUnavailable, "the backend changed during pairing")
 	}
-	return e.addChannel(ctx, AddChannelRequest{BackendID: req.BackendID, RemoteContext: remote, ReportedName: name}, generation)
+	return e.addChannel(ctx, AddChannelRequest{BackendID: req.BackendID, RemoteContext: remote, ReportedName: name}, generation, false)
 }
 
 func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (string, error) {
@@ -227,10 +227,17 @@ func (b *pluginBackend) ResolveChannel(ctx context.Context, remote []byte) (stri
 }
 
 func (e *Engine) AddChannel(ctx context.Context, req AddChannelRequest) (Channel, error) {
-	return e.addChannel(ctx, req, e.auditGeneration())
+	return e.addChannel(ctx, req, e.auditGeneration(), false)
 }
 
-func (e *Engine) addChannel(ctx context.Context, req AddChannelRequest, generation int64) (Channel, error) {
+// EnsureDefaultChannel registers a manifest default unless explicitly removed.
+// A previously disabled channel is left unchanged.
+func (e *Engine) EnsureDefaultChannel(ctx context.Context, req AddChannelRequest) error {
+	_, err := e.addChannel(ctx, req, e.auditGeneration(), true)
+	return err
+}
+
+func (e *Engine) addChannel(ctx context.Context, req AddChannelRequest, generation int64, automatic bool) (Channel, error) {
 	release, gerr := e.historyGate(ctx, true, false)
 	if gerr != nil {
 		return Channel{}, gerr
@@ -243,9 +250,16 @@ func (e *Engine) addChannel(ctx context.Context, req AddChannelRequest, generati
 		return Channel{}, newErr(CodeInvalidArgument, "invalid remote context or name")
 	}
 	id := e.newID()
-	c, err := e.st.AddChannel(id, string(req.BackendID), req.RemoteContext, req.ReportedName)
+	add := e.st.AddChannel
+	if automatic {
+		add = e.st.EnsureChannel
+	}
+	c, err := add(id, string(req.BackendID), req.RemoteContext, req.ReportedName)
 	if err != nil {
 		return Channel{}, channelStoreErr(err)
+	}
+	if c.ID == "" {
+		return Channel{}, nil
 	}
 	if c.ID == id {
 		e.auditChannelChange(generation, audit.StepChannelAdded, c.ID, c.InstanceID)

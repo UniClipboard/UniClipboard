@@ -129,9 +129,10 @@ func (p *quickPanelState) satelliteSize() (width, height int) {
 
 func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, minHeight, maxHeight int) int {
 	headerH := max(float32(38), 20*textScale+18)
+	actionBarH := float32(16) + max(float32(20), 18*textScale) + 6 + 28
 	items := p.multiSelectedEntries()
 	if len(items) == 0 {
-		total := float32(2*qpSatelliteBorder) + headerH + 202
+		total := float32(2*qpSatelliteBorder) + headerH + 172 + actionBarH
 		return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
 	}
 	rowH := max(float32(32), 20*textScale+12)
@@ -149,7 +150,7 @@ func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, min
 	} else {
 		boxContentH = p.measureTextHeight(bodyW, p.tr(reason), "", 12*textScale, 0, float32(maxHeight))
 	}
-	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + chipsH + 7 + boxContentH + 18
+	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + chipsH + 7 + boxContentH + 18 + actionBarH
 	total := float32(2*qpSatelliteBorder) + headerH + queueH + footerH
 	return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
 }

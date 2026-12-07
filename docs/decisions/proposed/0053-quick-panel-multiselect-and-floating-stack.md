@@ -1,6 +1,6 @@
 # 0053 · Quick Panel 多选、内置合并与悬浮收集/顺序粘贴
 
-- 状态：阶段一已实现，阶段二至四待实现
+- 状态：阶段一至三已实现，阶段四跨平台原生验收待完成
 - 日期：2026-12-04
 - 适用平台：Desktop（macOS、Windows、Linux X11 / Wayland）
 - 相关决策：[0033 · Standalone Quick Panel](0033-standalone-quick-panel.md)、[0045 · Action Cue 与 `unic-helper` 角色](0045-plugin-cue-and-helper-role.md)
@@ -75,9 +75,9 @@
 | 操作 | macOS 默认 | Windows / X11 默认 | 说明 |
 |---|---|---|---|
 | 直接进入 / 退出空栈悬浮收集 | `⌘⌃C` | `Ctrl+Alt+Shift+C` | Toggle 开关，0 项可直接进入 |
-| 上一张 / 下一张卡片 | `⌘⌃↑` / `⌘⌃↓` | `Ctrl+Alt+Shift+↑` / `↓` | 仅切换顶层预览，不改焦点与剪贴板 |
+| 上一张 / 下一张卡片 | `⌃⇧↑` / `⌃⇧↓` | `Ctrl+Shift+↑` / `↓` | 仅切换顶层预览，不改焦点与剪贴板 |
 | 粘贴当前顶层卡片 | `⌘⌃⇧V` | `Ctrl+Alt+Shift+V` | 成功派发后移出当前卡片 |
-| 提前退出悬浮会话 | `⌘⌃Esc` | `Ctrl+Alt+Esc` | 立即退出并释放会话快捷键 |
+| 提前退出悬浮会话 | `Esc` | `Esc` | 立即退出并释放会话快捷键 |
 
 - **Wayland 首版策略**：虽然主线已启用 Wayland Layer Shell 定位，但动态增删全局快捷键在部分合成器上会反复触发授权提示，Wayland 首版默认使用可点击底部控制条完成切换、粘贴与退出。
 

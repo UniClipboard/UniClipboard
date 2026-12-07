@@ -31,6 +31,7 @@ type ProcessPanel struct {
 	settings           func() config.Config
 	root               func(string)
 	onVisibility       func(bool)
+	onStartStack       func([]string)
 	telemetry          func(observability.QuickPanelSample)
 	state              *quickPanelState
 	window             *mygo.Window
@@ -94,6 +95,9 @@ func (p *ProcessPanel) SetProfileDir(dir string) {
 func (p *ProcessPanel) SetVisibilityCallback(fn func(bool)) {
 	p.onVisibility = fn
 }
+func (p *ProcessPanel) SetStackCallback(fn func([]string)) {
+	p.onStartStack = fn
+}
 func (p *ProcessPanel) SetTelemetryCallback(fn func(observability.QuickPanelSample)) {
 	p.telemetry = fn
 }
@@ -120,6 +124,7 @@ func (p *ProcessPanel) newOpenState(favorites bool) *quickPanelState {
 	q.favoriteOnly = p.resume.favoriteOnly
 	q.windowZoom, q.textZoom = p.resume.windowZoom, p.resume.textZoom
 	q.pasteFailure = p.resume.pasteFailure
+	q.onStartStack = p.onStartStack
 	if p.resume.merge != nil {
 		q.multiMode = true
 		q.multiIDs = slices.Clone(p.resume.merge.ids)

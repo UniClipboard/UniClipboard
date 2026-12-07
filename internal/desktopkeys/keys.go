@@ -19,9 +19,16 @@ const (
 	TogglePanel    = "global.toggleQuickPanel"
 	ShowMain       = "global.showMainWindow"
 	ShowFavorites  = "global.showFavoritePanel"
+	ToggleStack    = "global.toggleFloatingStack"
 	Window         = "window"
 	History        = "history"
 	Panel          = "panel"
+	Stack          = "stack"
+
+	StackPrev  = "stack.prev"
+	StackNext  = "stack.next"
+	StackPaste = "stack.paste"
+	StackExit  = "stack.exit"
 
 	Settings             = "nav.settings"
 	Sidebar              = "nav.toggleSidebar"
@@ -56,10 +63,17 @@ func buildActionsForPlatform() []Action {
 	if runtime.GOOS == "linux" {
 		sidebar = "ctrl+b"
 	}
+	toggleStack := "ctrl+alt+shift+c"
+	stackPaste := "ctrl+alt+shift+v"
+	if runtime.GOOS == "darwin" {
+		toggleStack = "super+ctrl+c"
+		stackPaste = "super+ctrl+shift+v"
+	}
 	actions := []Action{
 		{TogglePanel, Global, "打开快捷面板", nil},
 		{ShowMain, Global, "打开主窗口", nil},
 		{ShowFavorites, Global, "打开快捷面板并筛选已收藏", nil},
+		{ToggleStack, Global, "悬浮收集 / 顺序粘贴", []string{toggleStack}},
 		{Settings, Window, "切换设置页", []string{"mod+comma"}},
 		{ZoomIn, Window, "放大主界面", []string{"mod+equal", "mod+shift+equal"}},
 		{ZoomOut, Window, "缩小主界面", []string{"mod+minus"}},
@@ -77,6 +91,10 @@ func buildActionsForPlatform() []Action {
 		{PanelFavoritesFilter, Panel, "切换仅看已收藏", []string{"mod+f"}},
 		{PanelActions, Panel, "打开动作菜单", []string{"mod+k"}},
 		{PanelClear, Panel, "清空搜索和筛选", []string{"mod+backspace"}},
+		{StackPrev, Stack, "上一张", []string{"shift+arrowleft", "shift+arrowup"}},
+		{StackNext, Stack, "下一张", []string{"shift+arrowright", "shift+arrowdown"}},
+		{StackPaste, Stack, "粘贴当前项", []string{stackPaste}},
+		{StackExit, Stack, "退出悬浮", []string{"escape"}},
 	}
 	if runtime.GOOS == "linux" {
 		actions = append(actions,
@@ -197,6 +215,9 @@ func Overlap(scope, key, otherScope, otherKey string) bool {
 		return false
 	}
 	if (scope == Panel) != (otherScope == Panel) {
+		return false
+	}
+	if (scope == Stack) != (otherScope == Stack) {
 		return false
 	}
 	return key == otherKey || strings.HasPrefix(key, otherKey+" ") || strings.HasPrefix(otherKey, key+" ")

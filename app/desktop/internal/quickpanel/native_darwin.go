@@ -20,6 +20,7 @@ type macPlatform struct {
 	keyDown      func(int32, uint16) bool
 	create       func(uintptr, uint16, bool) uintptr
 	setFlags     func(uintptr, uint64)
+	setIntField  func(uintptr, uint32, int64)
 	post         func(int32, uintptr)
 	release      func(uintptr)
 
@@ -36,7 +37,7 @@ func NewNative() Platform {
 		{"/System/Library/Frameworks/AppKit.framework/AppKit", nil},
 		{"/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", map[string]any{"AXIsProcessTrusted": &p.trusted}},
 		{"/System/Library/Frameworks/Carbon.framework/Carbon", map[string]any{"IsSecureEventInputEnabled": &p.secure}},
-		{"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", map[string]any{"CGEventSourceFlagsState": &p.flags, "CGEventSourceKeyState": &p.keyDown, "CGEventCreateKeyboardEvent": &p.create, "CGEventSetFlags": &p.setFlags, "CGEventPostToPid": &p.post}},
+		{"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", map[string]any{"CGEventSourceFlagsState": &p.flags, "CGEventSourceKeyState": &p.keyDown, "CGEventCreateKeyboardEvent": &p.create, "CGEventSetFlags": &p.setFlags, "CGEventSetIntegerValueField": &p.setIntField, "CGEventPostToPid": &p.post}},
 		{"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation", map[string]any{"CFRelease": &p.release}},
 	} {
 		handle, err := purego.Dlopen(lib.path, purego.RTLD_NOW|purego.RTLD_GLOBAL)
@@ -183,6 +184,39 @@ func (p *macPlatform) Paste(t Target) error {
 	defer p.release(up)
 	p.setFlags(down, 1<<20)
 	p.setFlags(up, 1<<20)
+	p.setIntField(down, cgEventSourceUserDataField, macPasteMagicTag)
+	p.setIntField(up, cgEventSourceUserDataField, macPasteMagicTag)
+	p.post(int32(t.PID), down)
+	p.post(int32(t.PID), up)
+	return nil
+}
+
+// PasteDirect synthesizes a Cmd+V chord directly to target without waiting for
+// held Cmd modifiers to be released, tagged so our CGEventTap passes it through.
+func (p *macPlatform) PasteDirect(t Target) error {
+	if err := p.Check(t); err != nil {
+		return err
+	}
+	pid, born := macIdentity(macFront())
+	if pid == 0 || p.OwnsForeground() || pid != t.PID || born != t.Born {
+		return ErrFocus
+	}
+	down, up := p.create(0, 9, true), p.create(0, 9, false)
+	if down == 0 || up == 0 {
+		if down != 0 {
+			p.release(down)
+		}
+		if up != 0 {
+			p.release(up)
+		}
+		return ErrInput
+	}
+	defer p.release(down)
+	defer p.release(up)
+	p.setFlags(down, 1<<20)
+	p.setFlags(up, 1<<20)
+	p.setIntField(down, cgEventSourceUserDataField, macPasteMagicTag)
+	p.setIntField(up, cgEventSourceUserDataField, macPasteMagicTag)
 	p.post(int32(t.PID), down)
 	p.post(int32(t.PID), up)
 	return nil

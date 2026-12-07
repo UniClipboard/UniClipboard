@@ -306,7 +306,7 @@ The same Actions run displays the two results. Re-run failed jobs to reuse each 
 
 After a successful Desktop promotion on the default branch, `dispatch-package-releases.yml` dispatches eleven Desktop package workflows and the GitCode mirror. They verify the Desktop job, its promotion receipt and its exact GitHub release asset hashes. A separate dispatch after the CLI publication job starts the Homebrew Tap Formula. Each dispatch checks its own product's publication result, including when the release reuses existing builds. The Tap Cask follows the Desktop promotion. Standalone CLI publication uses npm.
 
-The official Homebrew Cask workflow checks generated style and, for Stable, audits the exact rendered Cask online in a temporary tap. Its livecheck scans GitHub releases for non-draft, non-prerelease numbered Desktop tags only; the result must match the candidate before submission. Chocolatey only pushes with a verified Stable promotion and rechecks the selected Stable feed before push. Alpha generates a preview, not a Community Repository submission.
+The official Homebrew Cask workflow checks generated style and, for Stable, audits the exact rendered Cask online in a temporary tap. It trusts only that generated Cask for the audit and removes the trust on exit. Its livecheck scans GitHub releases for non-draft, non-prerelease numbered Desktop tags only; the result must match the candidate before submission. Chocolatey only pushes with a verified Stable promotion and rechecks the selected Stable feed before push. Alpha generates a preview, not a Community Repository submission.
 
 The joint release summary records both publication results and both dispatch results. On the project repository's default branch, a successful joint release requires both dispatch requests to succeed. Package workflows and registry review continue independently.
 
@@ -317,6 +317,8 @@ The publication destinations are the project Homebrew Tap, Homebrew Cask, Scoop 
 WinGet declares the schema for each manifest type and validates the complete set on Windows before submission. The Chocolatey package declares the required `clipboard`, `clipboard-manager` and `sync` tags. Snap repackages the accepted Debian artifact, excludes its host launcher symlink, and checks the finished archive before upload. The Snap command points directly to the packaged Desktop executable.
 
 The rolling AUR source package uses the CLI lock checked into the default branch source. A nonpublishing workflow run pins a temporary copy of the recipe to the workflow source commit for reproducible verification. Refresh the checked-in lock with an accepted CLI manifest when shared source changes. Desktop staging can acquire a published lock from the exact CLI release tag and verifies the manifest, target packages, and shared-source compatibility. A configured CI build record supplies candidate artifacts for an unpublished lock.
+
+If the rolling source lock is stale during a Stable release, the AUR workflow can publish only `uniclipboard-official-bin` with `publish=true`, `publish_binary=true`, and `binary_only=true`. This path still verifies the accepted binary package and current Stable channel. It does not publish or validate the rolling source package.
 
 ### GitCode release mirroring
 

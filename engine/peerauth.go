@@ -62,17 +62,18 @@ type handshake struct {
 // session is a connection the Engine allowed. Step 3 validates connection
 // events against it.
 type session struct {
-	conn      string
-	peerID    string
-	bindingID string
-	token     string
-	outgoing  bool
-	trustRev  uint64
-	gen       uint64
-	seq       uint64 // highest event sequence seen
-	state     string // state reported at seq
-	connected bool
-	ended     time.Time // set once disconnected, replaced or revoked
+	conn           string
+	peerID         string
+	bindingID      string
+	bindingAuthRev int64
+	token          string
+	outgoing       bool
+	trustRev       uint64
+	gen            uint64
+	seq            uint64 // highest event sequence seen
+	state          string // state reported at seq
+	connected      bool
+	ended          time.Time // set once disconnected, replaced or revoked
 
 	localRuntimeGeneration uint64
 	peerRuntimeGeneration  uint64
@@ -381,7 +382,7 @@ func (b *peerProcBackend) checkPeer(r rpc.CheckPeer, generation *uint64) (rpc.Pe
 		b.sess = map[string]*session{}
 	}
 	b.sess[h.conn] = &session{
-		conn: h.conn, peerID: id, bindingID: bd.ID, token: tok, outgoing: h.dir == "outgoing",
+		conn: h.conn, peerID: id, bindingID: bd.ID, bindingAuthRev: bd.AuthRevision, token: tok, outgoing: h.dir == "outgoing",
 		trustRev: rev, gen: gen, localRuntimeGeneration: h.localRuntimeGeneration, peerRuntimeGeneration: peerGeneration,
 	}
 	if generation != nil {

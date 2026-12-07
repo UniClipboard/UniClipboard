@@ -170,6 +170,28 @@ func (s *session) probeProtectedSince(since time.Time) bool {
 	return s.hasRxSince(since) || s.hasRecentBodyProgress(recentActivityWindow) || s.sendInFlight.Load() > 0
 }
 
+// prepareSend checks an idle or network-invalidated authenticated session
+// before obtaining a content grant. A stale session can then be replaced
+// before any clip is written.
+func (s *session) prepareSend(ctx context.Context) error {
+	cutoff := max(time.Now().Add(-recentActivityWindow).UnixNano(), s.sendProbeAfter.Load())
+	if s.peerRuntimeGeneration != 0 && s.lastRxUnixNs.Load() < cutoff {
+		if _, err := s.ping(ctx); err != nil {
+			if ctx.Err() != nil {
+				return rpc.NewError(rpc.CodeCancelled)
+			}
+			return rpc.NewError(rpc.CodeUnavailable)
+		}
+	}
+	if ctx.Err() != nil {
+		return rpc.NewError(rpc.CodeCancelled)
+	}
+	if s.isDone() {
+		return rpc.NewError(rpc.CodeNotFound)
+	}
+	return nil
+}
+
 func (s *session) logProbeOutcome(phase, direction string, start time.Time, err error) {
 	why := reason(err)
 	result := "succeeded"

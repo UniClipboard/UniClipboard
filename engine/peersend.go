@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/uniclipboard/unic/internal/clip"
+	"github.com/uniclipboard/unic/internal/store"
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
@@ -502,16 +503,18 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 						h.Report(k, TargetSuperseded, nil)
 						return
 					}
-					if unsent && !ok && pv.manual && ctx.Err() == nil && recoverablePeerSendError(err) {
-						// Cancelling the older automatic body can close the P2P
-						// session this explicit send originally selected. Pick the
-						// current route for the same target before starting its body.
-						if plan, ok := b.relayPlanForPeer(pv, cur.peerID); ok {
-							sendLog.route(ctx, RouteRelay, "session_lost")
-							h.ReportRoute(k, RouteRelay)
-							b.wakePeer(cur.peerID)
-							sendOutcome, sendCode = b.runRelaySend(ctx, plan, h, queued, &sendLog)
-							return
+					if unsent && !ok && ctx.Err() == nil && recoverablePeerSendError(err) {
+						if pv.manual {
+							// Cancelling the older automatic body can close the P2P
+							// session this explicit send originally selected. Pick the
+							// current route for the same target before starting its body.
+							if plan, ok := b.relayPlanForPeer(pv, cur.peerID); ok {
+								sendLog.route(ctx, RouteRelay, "session_lost")
+								h.ReportRoute(k, RouteRelay)
+								b.wakePeer(cur.peerID)
+								sendOutcome, sendCode = b.runRelaySend(ctx, plan, h, queued, &sendLog)
+								return
+							}
 						}
 						if attempt == 0 {
 							next, ok = b.awaitSurvivor(ctx, cur)
@@ -689,10 +692,12 @@ func (b *peerProcBackend) sendOver(ctx context.Context, disp plugin.PeerDispatch
 	return disp.Send(ctx, msg, src)
 }
 
-// survivor is the live session that replaced old for the same peer, if any.
+// survivor finds a replacement on the same authorized binding. Device
+// metadata can change the session trust revision without changing the binding.
 func (b *peerProcBackend) survivor(old session) (session, bool) {
 	for _, t := range b.liveTargets() {
-		if t.peerID == old.peerID && t.conn != old.conn {
+		if t.peerID == old.peerID && t.conn != old.conn &&
+			t.bindingID == old.bindingID && t.bindingAuthRev == old.bindingAuthRev {
 			return t, true
 		}
 	}
@@ -706,10 +711,15 @@ func (b *peerProcBackend) awaitSurvivor(ctx context.Context, old session) (sessi
 	wake, unwatch := b.e.relay.watchPeerUp(old.peerID)
 	defer unwatch()
 	b.wakePeer(old.peerID)
-	const reconnectGrace = time.Second
+	const reconnectGrace = 5 * time.Second
 	timer := time.NewTimer(reconnectGrace)
 	defer timer.Stop()
 	for {
+		binding, err := b.e.st.InstanceBinding(old.peerID, string(b.id))
+		if err != nil || binding.ID != old.bindingID || binding.AuthRevision != old.bindingAuthRev ||
+			binding.State != store.BindingAuthorized || !binding.SyncEnabled {
+			return session{}, false
+		}
 		if next, ok := b.survivor(old); ok {
 			return next, true
 		}

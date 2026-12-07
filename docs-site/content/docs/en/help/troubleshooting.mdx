@@ -47,7 +47,7 @@ Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake an
 Recommended setup:
 
 1. **Exclude Unic on Android VPN (recommended)**: Android only allows the active VPN app itself to call `VpnService.protect()`, so Unic cannot bypass a third-party TUN VPN from inside the app. Add **Unic** to the per-app bypass / split-tunnel exclude list in Clash, Mihomo, or v2rayNG, and make sure UDP is not blocked.
-2. **Bypass private LAN subnets**: ensure your desktop and mobile VPN/TUN routes exclude RFC 1918 LAN ranges (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) so peers can exchange direct LAN UDP packets.
+2. **Enable Bypass Private Network / exclude private LAN routes**: in Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding RFC 1918 private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), and ensure desktop VPN/TUN routes also exclude those ranges so peers can exchange direct LAN UDP packets.
 3. **Direct-route DERP and relay domains**: add the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
    ```yaml
    rules:

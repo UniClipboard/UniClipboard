@@ -1,0 +1,96 @@
+{
+  "generatedAt": "2026-12-07T04:40:15Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 6 个桌面端 UI 文件变更，已编排 1 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/activity_rail.go",
+    "app/desktop/internal/desktopui/plugin_marketplace.go",
+    "app/desktop/internal/desktopui/plugin_schema_form.go",
+    "app/desktop/internal/desktopui/plugin_settings.go",
+    "app/desktop/internal/desktopui/toasts.go",
+    "app/desktop/internal/i18n/locales.json"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "插件工作区",
+      "reason": "检测到插件市场或插件设置界面变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "plugins-light",
+      "title": "插件工作区浏览（浅色）",
+      "page": "plugins",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 4.478026714,
+      "mp4": "plugins-light.mp4",
+      "gif": "plugins-light.gif",
+      "screenshots": [
+        {
+          "file": "plugins-light-01-initial.png",
+          "name": "initial",
+          "caption": "插件工作区浏览（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "plugins-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "插件工作区浏览（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 plugins 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "插件工作区浏览（浅色） · 初始态",
+          "target": "plugins-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最大化」",
+          "target": "最大化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "插件工作区浏览（浅色） · 交互后",
+          "target": "plugins-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

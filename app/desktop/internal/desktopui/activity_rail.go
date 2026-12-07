@@ -65,6 +65,7 @@ func (d *viewState) switchWorkspace(target string) {
 		case "plugins":
 			d.pluginSettings.form = nil
 			d.pluginSettings.channelPair = weTypePairing{}
+			d.toasts.Dismiss(toastIDPluginUnsaved)
 		}
 	}
 	if d.deviceTask != "" && target != "devices" {
@@ -398,8 +399,11 @@ func (d *viewState) pluginsWorkspace(c *ui.Context, k desktopkit.Kit) workspaceV
 				}).Grow(1)
 				if d.pluginsNav.Changed() {
 					p.form = nil
+					d.toasts.Dismiss(toastIDPluginUnsaved)
 					p.channelPair = weTypePairing{}
 					p.detailTechOpen = false
+					p.createInstanceOpen = false
+					p.instanceName = ""
 					p.marketDetailOpen = false
 					switch d.pluginsNav.Value {
 					case "marketplace":

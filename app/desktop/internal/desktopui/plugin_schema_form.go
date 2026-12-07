@@ -25,8 +25,10 @@ type pluginSettingsForm struct {
 	schema      settings.Schema
 	values      map[string]any
 	savedValues []byte
+	touched     map[string]bool
 	message     string
 	ready       bool
+	lastValid   bool
 }
 
 func (f *pluginSettingsForm) load(state api.PluginSettings) error {
@@ -43,6 +45,7 @@ func (f *pluginSettingsForm) load(state api.PluginSettings) error {
 	}
 	saved, _ := json.Marshal(values)
 	f.state, f.schema, f.values, f.savedValues, f.ready = state, schema, values, saved, true
+	f.touched = map[string]bool{}
 	f.message = ""
 	return nil
 }
@@ -270,29 +273,9 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 			if canUpdate || updating {
 				d.externalPluginUpdateButton(c, k, cat, title, updateTask)
 			}
-			if item.LiveStart && item.RunningVersion == "" && !item.NeedsSettings {
-				if k.Button(c.Key("start"), d.tr("启动"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Size: desktopkit.SizeSmall, Disabled: l.showBusy() || updating}).Clicked() && !updating {
-					d.startExternalPlugin(item.ID)
-				}
-			} else {
-				on := item.Configured
-				if k.Switch(c.Key("header-enable"), &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy() || updating}).Changed() && !l.busy && !updating {
-					d.setExternalPluginEnabled(cfg, item.ID, on)
-				}
-			}
-			if item.Source != "local" {
-				if k.Button(c.Key("uninstall"), "", desktopkit.ButtonProps{
-					Variant:  desktopkit.Destructive,
-					Size:     desktopkit.SizeSmall,
-					Icon:     desktopkit.IconDelete,
-					Label:    d.tr("卸载") + title,
-					Tooltip:  d.tr("卸载"),
-					Disabled: l.showBusy() || updating,
-				}).Clicked() && !l.busy && !updating {
-					p.uninstallOpen = true
-					p.uninstallID = item.ID
-					p.uninstallName = title
-				}
+			on := item.Configured
+			if k.Switch(c.Key("header-enable"), &on, desktopkit.SwitchProps{Label: d.tr("启用"), Disabled: l.showBusy() || updating}).Changed() && !l.busy && !updating {
+				d.setExternalPluginEnabled(cfg, item.ID, on)
 			}
 		},
 	)
@@ -368,8 +351,6 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 	canPair := item.Configured && !item.Restart && stateTone == desktopkit.StatusPositive
 	if weType {
 		d.weTypePairingContent(c.Key("wetype"), k, item, stateText, canPair)
-	} else if item.Kind == "go" && isSyncBackend {
-		d.createPluginInstance(c.Key("create-instance"), k, item)
 	}
 	if isSyncBackend {
 		d.syncPluginPolicy(c, k, item.ID, cfg)
@@ -382,6 +363,9 @@ func (d *viewState) externalPluginDetail(c *ui.Context, k desktopkit.Kit, item a
 
 	if item.HasSettings {
 		d.externalPluginSettings(c, k, item, updating)
+	}
+	if !weType && item.Kind == "go" && isSyncBackend {
+		d.createPluginInstance(c.Key("create-instance"), k, item)
 	}
 
 	if weType {
@@ -479,11 +463,12 @@ func (d *viewState) externalPluginSettings(c *ui.Context, k desktopkit.Kit, item
 	}
 
 	valid := d.pluginFormTopLevel(c, k, f, &f.schema, f.values)
+	f.lastValid = valid
 	dirty := f.isDirty()
 	ui.Row(c.Key("schema-actions")).AlignItems(ui.Center).Justify(ui.SpaceBetween).Gap(12).MinWidth(0).Children(func() {
 		ui.Box(c.Key("status")).Grow(1).MinWidth(0).Children(func() {
 			switch {
-			case !valid:
+			case !valid && (dirty || len(f.touched) > 0):
 				k.Text(c.Key("invalid"), d.tr("请修正无效配置项后再保存。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneCritical})
 			case f.state.Restart:
 				k.Text(c.Key("restart"), d.tr("配置已保存，退出并重新启动桌面端后生效。"), desktopkit.TextProps{Role: desktopkit.RoleCaption, Tone: desktopkit.ToneSecondary})
@@ -496,21 +481,114 @@ func (d *viewState) externalPluginSettings(c *ui.Context, k desktopkit.Kit, item
 				d.refreshPluginForm(item.ID, f, nil)
 			}
 			if k.Button(c.Key("save-plugin-settings"), d.tr("保存"), desktopkit.ButtonProps{Variant: desktopkit.Primary, Disabled: !valid || disabled}).Clicked() && !l.busy && !updating {
-				raw, err := json.Marshal(f.values)
-				if err != nil || len(raw) > settings.MaxConfigBytes {
-					f.message = "插件设置超过大小限制。"
-					d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
-					return
-				}
-				d.refreshPluginForm(item.ID, f, &api.PluginSettingsEdit{Revision: f.state.Revision, Values: raw})
+				d.savePluginForm(item.ID, f)
 			}
 		})
 	})
 }
 
+func (d *viewState) savePluginForm(id string, f *pluginSettingsForm) {
+	if f == nil || !f.ready || d.live == nil || d.live.busy {
+		return
+	}
+	raw, err := json.Marshal(f.values)
+	if err != nil || len(raw) > settings.MaxConfigBytes {
+		f.message = "插件设置超过大小限制。"
+		d.toastError(d.tr(f.message), desktopkit.ToastOptions{ID: toastIDPluginFeedback})
+		return
+	}
+	d.refreshPluginForm(id, f, &api.PluginSettingsEdit{Revision: f.state.Revision, Values: raw})
+}
+
+func (d *viewState) syncPluginUnsavedToast() {
+	p := &d.pluginSettings
+	onPluginDetail := d.page == "plugins" && p.view == "" && p.id != ""
+	if !onPluginDetail {
+		if p.form != nil {
+			p.form = nil
+		}
+		d.toasts.Dismiss(toastIDPluginUnsaved)
+		return
+	}
+	f := p.form
+	if f == nil || !f.ready || !f.isDirty() {
+		d.toasts.Dismiss(toastIDPluginUnsaved)
+		return
+	}
+	item, ok := d.installedExternalPlugin(p.id)
+	if !ok {
+		d.toasts.Dismiss(toastIDPluginUnsaved)
+		return
+	}
+	updating := d.pluginInstallTask(pluginImplementationID(item)) != nil
+	busy := d.live == nil || d.live.showBusy() || updating
+	id := p.id
+	title := d.tr("有未保存的更改，点击保存以应用设置。")
+	if !f.lastValid {
+		title = d.tr("请修正无效配置项后再保存。")
+	}
+	d.toasts.SyncPersistent(toastIDPluginUnsaved, title, desktopkit.ToastOptions{
+		Status:         desktopkit.ToastInformation,
+		NonDismissible: true,
+		Actions: []desktopkit.ToastAction{
+			{
+				Label:    d.tr("放弃"),
+				Variant:  "secondary",
+				Disabled: busy,
+				OnClick: func() {
+					if d.pluginSettings.form == f && d.pluginSettings.id == id {
+						d.refreshPluginForm(id, f, nil)
+					}
+				},
+			},
+			{
+				Label:    d.tr("保存"),
+				Variant:  "primary",
+				Disabled: !f.lastValid || busy,
+				KeepOpen: true,
+				OnClick: func() {
+					if d.pluginSettings.form == f && d.pluginSettings.id == id && f.lastValid {
+						d.savePluginForm(id, f)
+					}
+				},
+			},
+		},
+	})
+}
+
+func nextSuggestedInstanceID(implID string, existing []api.PluginInfo) string {
+	used := make(map[string]bool, len(existing))
+	for _, it := range existing {
+		used[it.ID] = true
+	}
+	for n := 2; n < 100; n++ {
+		candidate := fmt.Sprintf("%s.%d", implID, n)
+		if !used[candidate] {
+			return candidate
+		}
+	}
+	return implID + ".extra"
+}
+
 func (d *viewState) createPluginInstance(c *ui.Context, k desktopkit.Kit, item api.PluginInfo) {
 	l := d.live
 	p := &d.pluginSettings
+	toggleIcon := desktopkit.IconChevronRight
+	if p.createInstanceOpen {
+		toggleIcon = desktopkit.IconChevronDown
+	}
+	ui.Row(c.Key("create-instance-toggle-row")).AlignItems(ui.Center).Children(func() {
+		if k.Button(c.Key("create-instance-toggle"), d.tr("新增同步实例"), desktopkit.ButtonProps{Variant: desktopkit.Link, Icon: toggleIcon}).Clicked() {
+			p.createInstanceOpen = !p.createInstanceOpen
+			if p.createInstanceOpen && strings.TrimSpace(p.instanceName) == "" {
+				p.instanceName = nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
+			}
+		}
+	})
+	if !p.createInstanceOpen {
+		return
+	}
+	suggested := nextSuggestedInstanceID(item.ImplementationID, l.externalPlugins)
 	k.SettingsGroup(c, desktopkit.SettingsGroupProps{Title: d.tr("新增同步实例")}, func() {
 		k.SettingsRow(c.Key("create-instance-row"), desktopkit.SettingsRowProps{
 			Label:       d.tr("实例 ID"),
@@ -518,10 +596,15 @@ func (d *viewState) createPluginInstance(c *ui.Context, k desktopkit.Kit, item a
 		}, nil, func() {
 			ui.Row(c.Key("create-instance-controls")).Gap(8).AlignItems(ui.Center).Shrink(0).Children(func() {
 				ui.Box(c.Key("instance-id")).Width(200).Children(func() {
-					k.TextField(c, desktopkit.TextFieldProps{Label: d.tr("实例 ID"), Value: &p.instanceName, Placeholder: "example.work", Disabled: l.showBusy()})
+					k.TextField(c, desktopkit.TextFieldProps{Label: d.tr("实例 ID"), Value: &p.instanceName, Placeholder: suggested, Disabled: l.showBusy()})
 				})
-				if k.Button(c.Key("create-instance-btn"), d.tr("创建实例"), desktopkit.ButtonProps{Disabled: l.showBusy() || strings.TrimSpace(p.instanceName) == ""}).Clicked() {
-					in := api.PluginInstanceCreate{ID: strings.TrimSpace(p.instanceName), ImplementationID: item.ImplementationID, Revision: l.config.Revision}
+				targetID := strings.TrimSpace(p.instanceName)
+				if targetID == "" {
+					targetID = suggested
+				}
+				if k.Button(c.Key("create-instance-btn"), d.tr("创建实例"), desktopkit.ButtonProps{Disabled: l.showBusy()}).Clicked() {
+					in := api.PluginInstanceCreate{ID: targetID, ImplementationID: item.ImplementationID, Revision: l.config.Revision}
+					p.instanceName = ""
 					d.mutate(func(ctx context.Context) error { _, err := l.client.CreatePluginInstance(ctx, in); return err }, "实例已创建。请配置并启用。")
 				}
 			})
@@ -655,6 +738,13 @@ func (d *viewState) pluginFormNestedObject(c *ui.Context, k desktopkit.Kit, f *p
 	return valid
 }
 
+func isDirectOptionalText(field *settings.Schema) bool {
+	if field.Type != "string" || len(field.Enum) > 0 {
+		return false
+	}
+	return field.UI == nil || field.UI.Widget == "" || field.UI.Widget == "input"
+}
+
 func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *pluginSettingsForm, parentSchema *settings.Schema, values map[string]any, key string, text settings.Text, parent string) bool {
 	field := parentSchema.Properties[key]
 	path := parent + "/" + strings.ReplaceAll(strings.ReplaceAll(key, "~", "~0"), "/", "~1")
@@ -665,7 +755,21 @@ func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *plugi
 	required := slices.Contains(parentSchema.Required, key)
 	value, present := values[key]
 
-	// Optional unset scalar/block fields render as one clean SettingsRow.
+	// Optional unset single-line text fields render a directly editable TextField
+	// with an "unset" placeholder, keeping values[key] absent until edited.
+	if !field.WriteOnly && !required && !present && isDirectOptionalText(field) {
+		k.SettingsRow(c.Key(path), desktopkit.SettingsRowProps{Label: label, Description: text.Description}, nil, func() {
+			var draft string
+			ui.Box(c.Key("str-box")).Width(220).Children(func() {
+				if k.TextField(c.Key("str"), desktopkit.TextFieldProps{Label: label, Value: &draft, Placeholder: d.tr("未设置"), Disabled: d.live.showBusy()}).Edited {
+					values[key] = draft
+				}
+			})
+		})
+		return true
+	}
+
+	// Optional unset non-text scalar/block fields render as one clean SettingsRow.
 	if !field.WriteOnly && !required && !present {
 		k.SettingsRow(c.Key(path), desktopkit.SettingsRowProps{Label: label, Description: text.Description}, nil, func() {
 			k.Text(c.Key("unset"), d.tr("未设置"), footnote)
@@ -690,13 +794,30 @@ func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *plugi
 
 	if !isBlockSchemaField(field) {
 		ok := true
+		showError := present || f.touched[path]
 		k.SettingsRow(c.Key(path), desktopkit.SettingsRowProps{Label: label, Description: text.Description}, nil, func() {
-			updated, fieldOK := d.pluginInlineControl(c, k, field, value, label, text.OptionLabels)
-			values[key] = updated
+			updated, edited, fieldOK := d.pluginInlineControl(c, k, field, value, label, text.OptionLabels, showError)
+			if edited {
+				if f.touched == nil {
+					f.touched = map[string]bool{}
+				}
+				f.touched[path] = true
+				values[key] = updated
+			} else if present {
+				values[key] = updated
+			}
 			ok = fieldOK
 			if !required {
-				if k.Button(c.Key("unset-btn"), d.tr("移除"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+				if k.Button(c.Key("unset-btn"), "", desktopkit.ButtonProps{
+					Variant:  desktopkit.Subtle,
+					Size:     desktopkit.SizeSmall,
+					Icon:     desktopkit.IconDismiss,
+					Label:    d.tr("移除"),
+					Tooltip:  d.tr("移除"),
+					Disabled: d.live.showBusy(),
+				}).Clicked() {
 					delete(values, key)
+					delete(f.touched, path)
 					ok = true
 				}
 			}
@@ -730,7 +851,14 @@ func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *plugi
 						addClicked = true
 					}
 					if !required {
-						if k.Button(c.Key("unset-btn"), d.tr("移除"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+						if k.Button(c.Key("unset-btn"), "", desktopkit.ButtonProps{
+							Variant:  desktopkit.Subtle,
+							Size:     desktopkit.SizeSmall,
+							Icon:     desktopkit.IconDismiss,
+							Label:    d.tr("移除"),
+							Tooltip:  d.tr("移除"),
+							Disabled: d.live.showBusy(),
+						}).Clicked() {
 							removedOptional = true
 						}
 					}
@@ -791,7 +919,14 @@ func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *plugi
 					}
 				})
 				if !required {
-					if k.Button(c.Key("unset-btn"), d.tr("移除"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+					if k.Button(c.Key("unset-btn"), "", desktopkit.ButtonProps{
+						Variant:  desktopkit.Subtle,
+						Size:     desktopkit.SizeSmall,
+						Icon:     desktopkit.IconDismiss,
+						Label:    d.tr("移除"),
+						Tooltip:  d.tr("移除"),
+						Disabled: d.live.showBusy(),
+					}).Clicked() {
 						removedOptional = true
 					}
 				}
@@ -818,7 +953,14 @@ func (d *viewState) pluginFormProperty(c *ui.Context, k desktopkit.Kit, f *plugi
 					}
 				})
 				if !required {
-					if k.Button(c.Key("unset-btn"), d.tr("移除"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+					if k.Button(c.Key("unset-btn"), "", desktopkit.ButtonProps{
+						Variant:  desktopkit.Subtle,
+						Size:     desktopkit.SizeSmall,
+						Icon:     desktopkit.IconDismiss,
+						Label:    d.tr("移除"),
+						Tooltip:  d.tr("移除"),
+						Disabled: d.live.showBusy(),
+					}).Clicked() {
 						removedOptional = true
 					}
 				}
@@ -881,8 +1023,15 @@ func (d *viewState) pluginSecretField(c *ui.Context, k desktopkit.Kit, f *plugin
 			values[key], edited, value = text, true, text
 		}
 	})
-	if (saved || edited) && !required {
-		if k.Button(c.Key("clear"), d.tr("清除"), desktopkit.ButtonProps{Variant: desktopkit.Subtle, Size: desktopkit.SizeSmall, Disabled: d.live.showBusy()}).Clicked() {
+	if (saved && (!edited || value != nil) || (edited && text != "")) && !required {
+		if k.Button(c.Key("clear"), "", desktopkit.ButtonProps{
+			Variant:  desktopkit.Subtle,
+			Size:     desktopkit.SizeSmall,
+			Icon:     desktopkit.IconDismiss,
+			Label:    d.tr("清除"),
+			Tooltip:  d.tr("清除"),
+			Disabled: d.live.showBusy(),
+		}).Clicked() {
 			values[key], edited, value = nil, true, nil
 		}
 	}
@@ -895,7 +1044,7 @@ func (d *viewState) pluginSecretField(c *ui.Context, k desktopkit.Kit, f *plugin
 	return settings.ValidateField(field, value) == nil
 }
 
-func (d *viewState) pluginInlineControl(c *ui.Context, k desktopkit.Kit, field *settings.Schema, value any, label string, optionLabels []string) (any, bool) {
+func (d *viewState) pluginInlineControl(c *ui.Context, k desktopkit.Kit, field *settings.Schema, value any, label string, optionLabels []string, showError bool) (any, bool, bool) {
 	if len(field.Enum) > 0 {
 		data, _ := json.Marshal(value)
 		selected := string(data)
@@ -909,29 +1058,35 @@ func (d *viewState) pluginInlineControl(c *ui.Context, k desktopkit.Kit, field *
 			}
 			options = append(options, desktopkit.SelectItem{Value: string(option), Label: name})
 		}
+		changed := false
 		ui.Box(c.Key("enum-box")).Width(240).Children(func() {
-			k.Select(c.Key("enum"), desktopkit.SelectProps{Label: label, Value: &selected, Items: options, Disabled: d.live.showBusy()})
+			changed = k.Select(c.Key("enum"), desktopkit.SelectProps{Label: label, Value: &selected, Items: options, Disabled: d.live.showBusy()}).Changed
 		})
 		if parsed, err := settings.DecodeValues([]byte(fmt.Sprintf("{\"value\":%s}", selected))); err == nil {
 			value = parsed["value"]
 		}
-		return value, settings.ValidateField(field, value) == nil
+		return value, changed, settings.ValidateField(field, value) == nil
 	}
 	switch field.Type {
 	case "boolean":
 		checked, _ := value.(bool)
-		k.Switch(c.Key("boolean"), &checked, desktopkit.SwitchProps{Label: label, Disabled: d.live.showBusy()})
-		return checked, true
+		changed := k.Switch(c.Key("boolean"), &checked, desktopkit.SwitchProps{Label: label, Disabled: d.live.showBusy()}).Changed()
+		return checked, changed, true
 	case "integer", "number":
-		num := d.pluginNumberControl(c, k, field, fmt.Sprint(value), label)
-		return num, settings.ValidateField(field, num) == nil
+		orig := fmt.Sprint(value)
+		num := d.pluginNumberControl(c, k, field, orig, label)
+		return num, string(num) != orig, settings.ValidateField(field, num) == nil
 	default:
 		text := fmt.Sprint(value)
-		errMsg := d.pluginFieldError(field, text)
+		errMsg := ""
+		if showError {
+			errMsg = d.pluginFieldError(field, text)
+		}
+		edited := false
 		ui.Box(c.Key("input-box")).Width(220).Children(func() {
-			k.TextField(c.Key("input"), desktopkit.TextFieldProps{Label: label, Value: &text, Error: errMsg, Disabled: d.live.showBusy()})
+			edited = k.TextField(c.Key("input"), desktopkit.TextFieldProps{Label: label, Value: &text, Error: errMsg, Disabled: d.live.showBusy()}).Edited
 		})
-		return text, settings.ValidateField(field, text) == nil
+		return text, edited, settings.ValidateField(field, text) == nil
 	}
 }
 

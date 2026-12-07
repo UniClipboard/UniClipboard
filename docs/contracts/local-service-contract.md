@@ -703,10 +703,13 @@ live update returns the new running version and clears the restart requirement
 for the update. An invalid replacement returns an error and the service
 restores the previous installation and processes. Other installations that
 require activation use the service restart lifecycle.
-For an inactive installed Go Action-only plugin or external-channel backend
-with `live_start: true`, the explicit start route requests activation in the
-current service. It enables the instance, starts the verified process and
-publishes its capabilities when ready. An instance with missing required
+For an inactive installed Go Action-only, Enricher, or external-channel backend
+with `live_start: true`, the explicit start route (`POST /v1/plugins/{id}/start`)
+requests activation in the current service. It enables the instance, starts the
+verified process and publishes its capabilities when ready. The symmetric stop
+route (`POST /v1/plugins/{id}/stop`) persists disablement, closes the running
+subprocess, releases its instance lock, and unregisters its capabilities without
+restarting the service. An instance with missing required
 values returns `needs_settings: true` and activates on the first successful
 settings save. Sending the same start request to the running configured
 version is idempotent. Start failures return an error and publish no runtime.

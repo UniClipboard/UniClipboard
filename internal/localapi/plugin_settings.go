@@ -128,6 +128,11 @@ func (c *Client) StartPlugin(ctx context.Context, id string) (out PluginInfo, er
 	return
 }
 
+func (c *Client) StopPlugin(ctx context.Context, id string) (out PluginInfo, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/plugins/"+url.PathEscape(id)+"/stop", nil, &out)
+	return
+}
+
 func (c *Client) UninstallPlugin(ctx context.Context, id string) error {
 	return c.do(ctx, http.MethodDelete, "/v1/plugins/"+url.PathEscape(id), nil, nil)
 }

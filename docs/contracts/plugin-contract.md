@@ -315,6 +315,13 @@ An installed external Go sync backend with `external_channels = true` may declar
 image file. The field is optional and defaults to false. See the
 [external-channel contract](sync-backend-contract.md#6a-外部渠道-profile0009进程外-rpc-子集已实现).
 
+It may also declare an optional `default_channel = "<name>"` (1..64 UTF-8 bytes,
+no control characters or leading/trailing whitespace). When the instance starts
+(at service startup or live activation), the service idempotently registers the
+local external channel `local:<name>` so single-repository backends such as
+WebDAV work immediately after configuration without requiring manual channel
+registration.
+
 ### Marketplace catalog
 
 The Desktop marketplace and CLI installer default to the official mirror
@@ -483,10 +490,12 @@ of the same implementation use its shared presentation metadata.
 
 首次安装默认不启用；--enable 等价显式 enable，采用清单配置默认值并追加到阶段顺序末尾，不覆盖用户已有配置。启用列表变更按第 3 节在重启时生效。The installed version and its previous version remain immutable. Use `unic plugin rollback ID` to select the previous commit, then restart the service.
 
-Desktop Marketplace offers an explicit Start operation for installed,
-inactive external Go plugins that declare only Action or an external-channel
-object-store backend. Start preserves the service process and registers the
-plugin only after its verified subprocess is ready. If required settings are
+Desktop Marketplace offers explicit Start and Stop operations for installed
+external Go plugins that declare only Action, Enricher (or both), or an
+external-channel object-store backend. Start preserves the service process and
+registers the plugin only after its verified subprocess is ready. Stop persists
+disablement, closes the subprocess, releases its instance directory lock, and
+unregisters its capabilities without restarting the service. If required settings are
 missing, Start records enablement and the first successful settings save
 activates the plugin. A marketplace update replaces active instances of an
 eligible Go implementation in the same service when both versions support the

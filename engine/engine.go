@@ -48,7 +48,7 @@ type Engine struct {
 	audit             *audit.Recorder
 	perf              *pluginPerfTracker
 	auditLastNotifyMs atomic.Int64
-	instLocks         []*dirLock // runtime.lock of each backend instance
+	instLocks         map[PluginID]*dirLock // runtime.lock of each backend instance
 	defName           string
 	localDeviceInfo   DeviceInfo
 

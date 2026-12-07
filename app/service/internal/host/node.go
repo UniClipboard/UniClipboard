@@ -338,6 +338,9 @@ func (n *Node) Start(ctx context.Context) error {
 	if err := n.e.Start(ctx); err != nil {
 		return err
 	}
+	for id, s := range n.runningPlugins {
+		n.ensureDefaultChannel(ctx, id, s)
+	}
 	runCtx, cancel := context.WithCancel(context.Background())
 	n.cancel = cancel
 	n.externalMu.Lock()

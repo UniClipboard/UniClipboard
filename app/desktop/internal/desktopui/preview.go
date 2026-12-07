@@ -113,6 +113,25 @@ func NewPreview(data preview.Desktop) *Desktop {
 	d.tags = append(d.tags, builtinTags()...)
 	d.tagManager.sort = "mostUsed"
 	d.list.Select(d.selected)
+	if len(data.AuditTraces) > 0 {
+		d.audit.loaded = true
+		d.audit.timeRange = "30d"
+		d.audit.availability = engine.AuditAvailability{
+			Status:        "ready",
+			RetentionDays: 30,
+		}
+		for i, det := range data.AuditTraces {
+			d.audit.traces = append(d.audit.traces, det.Trace)
+			d.audit.cacheDetail(det.Trace.TraceID, det, det.Trace.HistoryID != "")
+			if i == 0 {
+				first := det
+				d.audit.selectedID = det.Trace.TraceID
+				d.audit.detail = &first
+				d.audit.detailLoadedID = det.Trace.TraceID
+				d.audit.detailHistoryAvailable = det.Trace.HistoryID != ""
+			}
+		}
+	}
 	return &Desktop{d: d}
 }
 

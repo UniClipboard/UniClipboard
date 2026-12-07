@@ -1,14 +1,17 @@
 #!/usr/bin/env node
-// Analyzes git diff with an OpenAI-compatible LLM (Codex / OpenAI / DeepSeek)
-// to infer UI impact and orchestrate interactive recording scenarios.
-// Automatically falls back to deterministic path-based planning when no API key
-// is available or if the remote call fails.
+// Two-stage Grounded AI UI Preview Planner:
+//   Stage 1 (Triage): Reads git diff and decides whether unic-desktop-demo can
+//     faithfully render the modified UI (coverage: "supported" | "unsupported")
+//     and selects 1-2 target pages/themes.
+//   Stage 2 (Grounded Steps): Launches recorder -dump-tree on each target page
+//     to capture the REAL accessibility tree, then asks the LLM to pick only
+//     real existing nodeId/role/label elements from that tree.
 
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 
-const VALID_PAGES = new Set(["history", "devices", "settings", "quick-panel"]);
+const VALID_PAGES = new Set(["history", "devices", "audit", "plugins", "settings", "quick-panel"]);
 const VALID_THEMES = new Set(["light", "dark"]);
 const VALID_ACTIONS = new Set(["hover", "click", "type", "key", "observe", "screenshot"]);
 
@@ -17,6 +20,9 @@ function parseArgs(argv) {
     base: "",
     head: "HEAD",
     out: ".build/ui-preview/plan.json",
+    recorderBin: "",
+    demoBin: "",
+    seed: "",
     maxDiffChars: 14000,
     noLlm: false,
   };
@@ -25,6 +31,9 @@ function parseArgs(argv) {
     if (token === "--base" && argv[i + 1]) args.base = argv[++i];
     else if (token === "--head" && argv[i + 1]) args.head = argv[++i];
     else if ((token === "--out" || token === "-o") && argv[i + 1]) args.out = argv[++i];
+    else if (token === "--recorder-bin" && argv[i + 1]) args.recorderBin = argv[++i];
+    else if (token === "--demo-bin" && argv[i + 1]) args.demoBin = argv[++i];
+    else if (token === "--seed" && argv[i + 1]) args.seed = argv[++i];
     else if (token === "--max-diff-chars" && argv[i + 1]) {
       args.maxDiffChars = Number.parseInt(argv[++i], 10) || 14000;
     } else if (token === "--no-llm") args.noLlm = true;
@@ -99,50 +108,6 @@ function resolveLlmConfig() {
   return { apiKey, baseUrl, responsesUrl, model };
 }
 
-function buildSystemPrompt() {
-  return [
-    "你是 UniClipboard (unic-desktop, 基于 mygo + BoardUI 的原生桌面端) 的资深 UI/UX 评审与交互编排专家。",
-    "你的任务：阅读本次 PR 的 git diff，准确判断影响了哪些桌面端界面与交互，并输出一份严格的 JSON 录制计划，交给自动化录屏器录制 2x 截图与 MP4 给 Owner 审阅。",
-    "",
-    "可用的页面 (page)：",
-    "- history: 主窗口剪贴板历史（包含侧边栏标签筛选、搜索框、历史列表、右侧详情预览、收藏/复制/标签操作）",
-    "- devices: 设备管理页（包含本机信息、已配对设备、同步通道开关、待审批设备、添加设备/配对码）",
-    "- settings: 设置页（包含外观/主题、快捷键、存储、通知、备份、外部 API、插件市场、诊断）",
-    "- quick-panel: 快捷剪贴板浮窗（紧凑搜索、键盘上下选择、快速预览）",
-    "",
-    "每个 scenario 的 steps 仅允许以下 action：",
-    "- observe: { action: \"observe\", ms: 900, caption: \"...\" } 停留展示当前画面",
-    "- screenshot: { action: \"screenshot\", name: \"ascii-slug\", caption: \"...\" } 保存 2x 关键帧截图",
-    "- hover: { action: \"hover\", role: \"button|textbox|tab|switch|listitem|checkbox|any\", label: \"中文控件文案或~正则\", caption: \"...\" }",
-    "- click: { action: \"click\", role: \"...\", label: \"...\", caption: \"...\" }",
-    "- type: { action: \"type\", role: \"textbox\", label: \"~搜索|Search\", text: \"关键词\", caption: \"...\" }",
-    "- key: { action: \"key\", key: \"Down|Up|Enter|Escape|Tab\", caption: \"...\" }",
-    "",
-    "严格要求：",
-    "1. 只返回合法 JSON 对象，不要包含 markdown 代码块以外的多余说明。",
-    "2. scenarios 数量控制在 1 到 3 个（总录制时长简短紧凑、直击改动点）。如果改动涉及颜色/主题/BoardUI 基础组件，务必同时覆盖 light 与 dark 场景。",
-    "3. 每个 scenario 至少包含 2 个 screenshot（初始态与交互后态）和 3-7 个 steps。",
-    "4. label 尽量使用界面中真实的中文文案（如「设备」「设置」「历史」「工作」「开发」「外观」「深色」「搜索」），或用 ~前缀 的宽容正则（如 \"~搜索\"）。",
-    "5. JSON 结构：",
-    "{",
-    "  \"summary\": \"一句话总结本次改动对 UI 的核心影响\",",
-    "  \"impactedAreas\": [{\"surface\": \"页面/组件名\", \"reason\": \"受影响原因\"}],",
-    "  \"reviewHints\": [\"Owner 重点观察项 1\", \"Owner 重点观察项 2\"],",
-    "  \"scenarios\": [",
-    "    {",
-    "      \"id\": \"history-light\",",
-    "      \"title\": \"历史列表与搜索交互（浅色）\",",
-    "      \"page\": \"history\",",
-    "      \"theme\": \"light\",",
-    "      \"width\": 1100,",
-    "      \"height\": 720,",
-    "      \"steps\": [...]",
-    "    }",
-    "  ]",
-    "}",
-  ].join("\n");
-}
-
 function extractJsonObject(text) {
   const trimmed = text.trim();
   const fenced = trimmed.match(/```(?:json)?\s*([\s\S]*?)```/i);
@@ -184,20 +149,14 @@ async function callResponsesApi(url, headers, model, systemPrompt, userPrompt) {
   return extractJsonObject(outputText);
 }
 
-async function callLlm(config, userPrompt) {
+async function callLlmJson(config, systemPrompt, userPrompt) {
   const headers = {
     "Content-Type": "application/json",
     Authorization: `Bearer ${config.apiKey}`,
   };
-  const systemPrompt = buildSystemPrompt();
-
-  // When a Responses API endpoint (e.g. CODEX_API_ENDPOINT) is explicitly configured,
-  // call it directly without hitting /chat/completions.
   if (config.responsesUrl) {
     return callResponsesApi(config.responsesUrl, headers, config.model, systemPrompt, userPrompt);
   }
-
-  // Otherwise try OpenAI-compatible /chat/completions first.
   const chatUrl = `${config.baseUrl}/chat/completions`;
   const chatResp = await fetch(chatUrl, {
     method: "POST",
@@ -213,7 +172,6 @@ async function callLlm(config, userPrompt) {
       ],
     }),
   });
-
   if (chatResp.ok) {
     const data = await chatResp.json();
     const content = data?.choices?.[0]?.message?.content;
@@ -224,19 +182,112 @@ async function callLlm(config, userPrompt) {
     const body = await chatResp.text().catch(() => "");
     throw new Error(`chat/completions HTTP ${chatResp.status}: ${body.slice(0, 240)}`);
   }
-
-  // Fallback to OpenAI /responses API.
   return callResponsesApi(`${config.baseUrl}/responses`, headers, config.model, systemPrompt, userPrompt);
 }
 
-function sanitizeStep(raw, idx) {
+function buildTriagePrompt() {
+  return [
+    "你是 UniClipboard (unic-desktop) 的资深 UI/UX 评审与预览分诊专家。",
+    "任务：阅读本次 PR 的 git diff，首先严格判断预览宿主 `unic-desktop-demo` **能否真实呈现本次改动**，再选出最直接的 1-2 个录屏目标页面。",
+    "",
+    "`unic-desktop-demo` 当前**仅支持**以下 6 个页面（使用离线合成数据，不含真实 unicd IPC）：",
+    "- history: 剪贴板历史主工作区（侧边栏标签、搜索、列表、右侧详情预览）",
+    "- devices: 设备管理工作区（本机、已配对设备、通道、待审批、候选设备）",
+    "- audit: 审计日志工作区（审计记录列表 + 右侧详情时间线、同步目标路由、P2P/中转接收卡片）",
+    "- plugins: 插件工作区（插件市场与配置视图）",
+    "- settings: 设置工作区（外观、通用、快捷键、存储、备份、诊断、关于）",
+    "- quick-panel: 快捷剪贴板浮窗（紧凑搜索、键盘上下切换）",
+    "",
+    "`unic-desktop-demo` **不支持**（必须诚实返回 coverage: \"unsupported\"）：",
+    "- 首次安装引导向导（setup / onboarding / macOS 辅助功能权限引导）",
+    "- 系统托盘菜单、原生 OS 权限弹窗、纯后台/测试文件/无 UI 变化的改动",
+    "- 需要真实后台服务实时联动才能触发的状态",
+    "",
+    "只返回严格 JSON：",
+    "{",
+    "  \"coverage\": \"supported\" | \"unsupported\",",
+    "  \"unsupportedReason\": \"若 unsupported，简明说明原因；若 supported 留空字符串\",",
+    "  \"summary\": \"一句话总结本次改动对 UI 的核心影响\",",
+    "  \"impactedAreas\": [{\"surface\": \"页面/组件名\", \"reason\": \"受影响原因\"}],",
+    "  \"reviewHints\": [\"Owner 重点观察项 1\", \"Owner 重点观察项 2\"],",
+    "  \"targets\": [",
+    "    {",
+    "      \"id\": \"audit-light\",",
+    "      \"title\": \"审计日志传输路径与接收详情（浅色）\",",
+    "      \"page\": \"audit\",",
+    "      \"theme\": \"light\",",
+    "      \"width\": 1280,",
+    "      \"height\": 780,",
+    "      \"goal\": \"查看多条审计记录详情中的 P2P 与中转传输路径、状态色与时间线\"",
+    "    }",
+    "  ]",
+    "}",
+  ].join("\n");
+}
+
+function buildGroundedStepsPrompt() {
+  return [
+    "你是 UniClipboard (unic-desktop) 的 UI 交互录屏编排专家。",
+    "你将看到目标页面**实际运行时的无障碍树节点清单**（每行格式：`id | role | label | bounds`）。",
+    "请严格基于这份**真实节点清单**，为当前录屏目标编排 4-7 步自然、直击改动点的交互动作。",
+    "",
+    "硬性规则（违反会导致录屏点击错误）：",
+    "1. 任何 `click` / `hover` / `type` 步骤，必须直接引用节点清单里**真实存在**的 `nodeId`、`role` 和 `label`！严禁凭空编造清单里不存在的按钮或文案。",
+    "2. 如果清单里找不到你想点的控件，改为使用清单里真实存在的相近交互（例如切换列表项、切换侧边栏项、按方向键）或只做 `observe` + `screenshot`。",
+    "3. 至少包含 2 个 `screenshot` 步骤（初始态与交互后态）。",
+    "4. 允许的 action：`observe`、`screenshot`、`hover`、`click`、`type`、`key`。",
+    "5. 只返回合法 JSON：`{\"steps\": [...]}`。",
+  ].join("\n");
+}
+
+function dumpLiveTree(args, target, workDir) {
+  if (!args.recorderBin || !args.demoBin) {
+    return null;
+  }
+  const treeFile = join(workDir, `tree-${target.id}.json`);
+  const cmdArgs = [
+    "-dump-tree",
+    "-demo-bin", args.demoBin,
+    "-page", target.page,
+    "-theme", target.theme,
+    "-width", String(target.width),
+    "-height", String(target.height),
+    "-out", treeFile,
+  ];
+  if (args.seed) {
+    cmdArgs.push("-seed", args.seed);
+  }
+  try {
+    execFileSync(args.recorderBin, cmdArgs, {
+      stdio: ["ignore", "inherit", "inherit"],
+      timeout: 55_000,
+    });
+    const parsed = JSON.parse(readFileSync(treeFile, "utf8"));
+    return Array.isArray(parsed?.nodes) ? parsed.nodes : [];
+  } catch (err) {
+    console.warn(`[plan] dump-tree failed for ${target.id}: ${err.message}`);
+    return null;
+  }
+}
+
+function formatNodesForPrompt(nodes) {
+  return nodes
+    .slice(0, 120)
+    .map((n) => {
+      const b = n.bounds || {};
+      const label = String(n.label || "").replace(/\s+/g, " ").slice(0, 60);
+      return `${n.id} | ${n.role} | ${label} | (${Math.round(b.x || 0)},${Math.round(b.y || 0)},${Math.round(b.width || 0)}x${Math.round(b.height || 0)})`;
+    })
+    .join("\n");
+}
+
+function sanitizeGroundedStep(raw, idx, nodeMap) {
   if (!raw || typeof raw !== "object") return null;
   const action = String(raw.action || "").toLowerCase().trim();
   if (!VALID_ACTIONS.has(action)) return null;
-  const caption = String(raw.caption || "").slice(0, 80);
+  const caption = String(raw.caption || "").slice(0, 90);
   if (action === "observe") {
-    const ms = Math.max(300, Math.min(3500, Number(raw.ms) || 800));
-    return { action, ms, caption };
+    return { action, ms: Math.max(300, Math.min(3000, Number(raw.ms) || 800)), caption };
   }
   if (action === "screenshot") {
     const name =
@@ -247,216 +298,191 @@ function sanitizeStep(raw, idx) {
     return { action, name, caption };
   }
   if (action === "key") {
-    const key = String(raw.key || "Down").trim();
-    return { action, key, caption };
+    return { action, key: String(raw.key || "Down").trim(), caption };
   }
-  const role = String(raw.role || "any").trim();
-  const label = String(raw.label || "").trim();
-  if (!label) return null;
-  if (action === "type") {
-    return { action, role, label, text: String(raw.text || "").slice(0, 80), caption };
-  }
-  return { action, role, label, caption };
-}
 
-function sanitizePlan(raw, meta) {
-  const scenarios = Array.isArray(raw?.scenarios) ? raw.scenarios.slice(0, 3) : [];
-  const cleaned = [];
-  for (let i = 0; i < scenarios.length; i += 1) {
-    const sc = scenarios[i];
-    const page = VALID_PAGES.has(sc?.page) ? sc.page : "history";
-    const theme = VALID_THEMES.has(sc?.theme) ? sc.theme : "light";
-    const id =
-      String(sc?.id || `${page}-${theme}-${i + 1}`)
-        .toLowerCase()
-        .replace(/[^a-z0-9-]+/g, "-")
-        .replace(/^-+|-+$/g, "") || `scenario-${i + 1}`;
-    const width = Math.max(760, Math.min(1440, Number(sc?.width) || (page === "quick-panel" ? 680 : 1100)));
-    const height = Math.max(520, Math.min(960, Number(sc?.height) || (page === "quick-panel" ? 560 : 720)));
-    const steps = (Array.isArray(sc?.steps) ? sc.steps : [])
-      .map(sanitizeStep)
-      .filter(Boolean)
-      .slice(0, 12);
-    if (steps.length === 0) continue;
-    if (!steps.some((s) => s.action === "screenshot")) {
-      steps.push({ action: "screenshot", name: "final", caption: "最终界面状态" });
+  // Validate pointer/type steps against live accessibility tree when available.
+  const rawNodeId = String(raw.nodeId || "").trim();
+  const rawRole = String(raw.role || "").trim();
+  const rawLabel = String(raw.label || "").trim();
+
+  if (nodeMap && nodeMap.size > 0) {
+    let matched = rawNodeId ? nodeMap.get(rawNodeId) : null;
+    if (!matched && rawLabel) {
+      for (const n of nodeMap.values()) {
+        if ((!rawRole || rawRole === "any" || n.role === rawRole) && n.label === rawLabel) {
+          matched = n;
+          break;
+        }
+      }
     }
-    cleaned.push({
-      id,
-      title: String(sc?.title || `${page} (${theme})`).slice(0, 80),
-      page,
-      theme,
-      width,
-      height,
-      steps,
-    });
+    if (!matched) {
+      console.warn(`[plan] dropping hallucinated step ${action} (nodeId=${rawNodeId} role=${rawRole} label=${rawLabel})`);
+      return null;
+    }
+    const base = {
+      action,
+      nodeId: matched.id,
+      role: matched.role,
+      label: matched.label,
+      caption,
+    };
+    if (action === "type") {
+      base.text = String(raw.text || "").slice(0, 80);
+    }
+    return base;
   }
-  if (cleaned.length === 0) {
-    throw new Error("LLM produced zero valid scenarios");
-  }
-  return {
-    source: meta.source,
-    model: meta.model,
-    changedFiles: meta.changedFiles,
-    summary: String(raw?.summary || "已根据本次 UI 改动生成交互录屏预览。").slice(0, 240),
-    impactedAreas: Array.isArray(raw?.impactedAreas)
-      ? raw.impactedAreas.slice(0, 6).map((a) => ({
-          surface: String(a?.surface || "Desktop UI").slice(0, 60),
-          reason: String(a?.reason || "").slice(0, 140),
-        }))
-      : [],
-    reviewHints: Array.isArray(raw?.reviewHints)
-      ? raw.reviewHints.slice(0, 5).map((h) => String(h).slice(0, 140))
-      : [],
-    scenarios: cleaned,
-  };
+
+  if (!rawLabel && !rawNodeId) return null;
+  const base = { action, nodeId: rawNodeId, role: rawRole || "any", label: rawLabel, caption };
+  if (action === "type") base.text = String(raw.text || "").slice(0, 80);
+  return base;
 }
 
-function buildFallbackPlan(files, reason) {
-  const joined = files.join("\n").toLowerCase();
-  const touchesQuick = /quick_panel|quickpanel/.test(joined);
-  const touchesDevices = /device|pairing|relay|channel/.test(joined);
-  const touchesSettings = /settings|plugin_marketplace|plugin_schema|security|backup|about/.test(joined);
-  const touchesThemeOrKit = /boardui|desktopkit|color|theme|windowchrome|tokens/.test(joined);
+function buildFallbackStepsFromTree(target, nodes) {
+  const steps = [
+    { action: "observe", ms: 700, caption: `查看 ${target.page} 页面初始界面` },
+    { action: "screenshot", name: "initial", caption: `${target.title} · 初始态` },
+  ];
+  if (target.page === "quick-panel") {
+    steps.push(
+      { action: "key", key: "Down", caption: "键盘向下切换历史条目" },
+      { action: "observe", ms: 600, caption: "检查选中态高亮" },
+      { action: "screenshot", name: "selected", caption: "键盘切换后的状态" },
+    );
+    return steps;
+  }
+  const clickable = (nodes || []).filter(
+    (n) =>
+      ["button", "listitem", "tab", "switch", "checkbox", "row"].includes(String(n.role || "").toLowerCase()) &&
+      n.label &&
+      (n.bounds?.x || 0) > 40,
+  );
+  // Pick up to 2 distinct real interactive elements on the page.
+  const picked = [];
+  for (const n of clickable) {
+    if (picked.length >= 2) break;
+    if (picked.some((p) => p.label === n.label)) continue;
+    picked.push(n);
+  }
+  for (const n of picked) {
+    steps.push(
+      { action: "click", nodeId: n.id, role: n.role, label: n.label, caption: `点击「${n.label.slice(0, 28)}」` },
+      { action: "observe", ms: 700, caption: "观察交互后界面变化" },
+    );
+  }
+  steps.push({ action: "screenshot", name: "after-interaction", caption: `${target.title} · 交互后` });
+  return steps;
+}
 
+function buildFallbackTriage(files, reason) {
+  const nonTestDesktop = files.filter((f) => !f.endsWith("_test.go") && !f.startsWith("app/desktop/e2e/"));
+  const joined = nonTestDesktop.join("\n").toLowerCase();
+
+  // Pure test/e2e or setup-only changes cannot be rendered by unic-desktop-demo.
+  if (nonTestDesktop.length === 0) {
+    return {
+      source: `fallback (${reason})`,
+      model: "deterministic",
+      coverage: "unsupported",
+      unsupportedReason: "本次桌面端改动仅涉及测试或 E2E 用例文件，无直接界面渲染变更，跳过录屏。",
+      summary: "本次 PR 仅包含桌面端测试/E2E 代码变更，跳过无头 UI 录屏。",
+      impactedAreas: [],
+      reviewHints: [],
+      targets: [],
+    };
+  }
+  if (nonTestDesktop.every((f) => /setup|onboarding|accessibility_guide|tray|shortcut_permissions/.test(f.toLowerCase()))) {
+    return {
+      source: `fallback (${reason})`,
+      model: "deterministic",
+      coverage: "unsupported",
+      unsupportedReason: "本次改动属于首次安装向导/系统权限/托盘流程，当前 unic-desktop-demo 预览宿主未包含该流程，已跳过录屏以避免误导。",
+      summary: "检测到向导或原生系统壳层改动，当前离线预览宿主暂不支持录制该流程。",
+      impactedAreas: [{ surface: "Setup / 系统壳层", reason: "超出离线 unic-desktop-demo 覆盖范围" }],
+      reviewHints: [],
+      targets: [],
+    };
+  }
+
+  const targets = [];
   const impactedAreas = [];
-  const scenarios = [];
-
-  if (touchesQuick) {
-    impactedAreas.push({ surface: "Quick Panel", reason: "检测到快捷面板视图或交互代码变更" });
-    scenarios.push({
-      id: "quick-panel-dark",
-      title: "快捷面板键盘浏览与预览（深色）",
-      page: "quick-panel",
-      theme: "dark",
-      width: 680,
-      height: 560,
-      steps: [
-        { action: "observe", ms: 700, caption: "打开快捷面板初始状态" },
-        { action: "screenshot", name: "initial", caption: "快捷面板初始视图" },
-        { action: "key", key: "Down", caption: "键盘向下切换第二条历史" },
-        { action: "observe", ms: 600, caption: "查看代码条目高亮与预览" },
-        { action: "key", key: "Down", caption: "继续向下切换条目" },
-        { action: "observe", ms: 600, caption: "检查选中态与滚动顺滑度" },
-        { action: "screenshot", name: "selected", caption: "键盘切换后的选中态" },
-      ],
-    });
-  }
-
-  if (touchesDevices) {
-    impactedAreas.push({ surface: "设备管理", reason: "检测到设备列表、配对或同步通道相关变更" });
-    scenarios.push({
-      id: "devices-light",
-      title: "设备管理与通道状态（浅色）",
-      page: "devices",
-      theme: "light",
-      width: 1100,
-      height: 720,
-      steps: [
-        { action: "observe", ms: 800, caption: "进入设备管理页" },
-        { action: "screenshot", name: "initial", caption: "设备管理总览" },
-        { action: "hover", role: "any", label: "~工作电脑", caption: "悬停查看已配对设备卡片" },
-        { action: "click", role: "any", label: "~工作电脑", caption: "展开/选中设备详情" },
-        { action: "observe", ms: 800, caption: "检查通道延迟与状态标签" },
-        { action: "screenshot", name: "detail", caption: "设备详情与操作态" },
-      ],
-    });
-  }
-
-  if (touchesSettings) {
-    impactedAreas.push({ surface: "设置页", reason: "检测到设置面板、插件或外观配置相关变更" });
-    scenarios.push({
-      id: "settings-light",
-      title: "设置面板浏览与切换（浅色）",
-      page: "settings",
-      theme: "light",
-      width: 1100,
-      height: 720,
-      steps: [
-        { action: "observe", ms: 800, caption: "打开设置页" },
-        { action: "screenshot", name: "initial", caption: "设置页初始布局" },
-        { action: "click", role: "any", label: "~外观|通用|同步|快捷键", caption: "切换设置分组" },
-        { action: "observe", ms: 800, caption: "核对分组间距与控件对齐" },
-        { action: "screenshot", name: "after-tab", caption: "切换分组后的界面" },
-      ],
-    });
-  }
-
-  if (scenarios.length === 0 || touchesThemeOrKit) {
-    impactedAreas.push({
-      surface: touchesThemeOrKit ? "BoardUI 通用组件与主题" : "剪贴板历史主窗口",
-      reason: touchesThemeOrKit
-        ? "检测到基础组件/色彩令牌变更，需要覆盖浅色与深色主流程"
-        : "默认覆盖桌面端主窗口历史浏览与筛选交互",
-    });
-    scenarios.unshift({
-      id: "history-light",
-      title: "剪贴板历史浏览、筛选与预览（浅色）",
-      page: "history",
-      theme: "light",
-      width: 1100,
-      height: 720,
-      steps: [
-        { action: "observe", ms: 800, caption: "主窗口 30 天历史数据初始视图" },
-        { action: "screenshot", name: "initial", caption: "历史主界面（浅色）" },
-        { action: "click", role: "any", label: "~HTTP 超时|代码|设计交付", caption: "选中历史条目查看详情预览" },
-        { action: "observe", ms: 700, caption: "核对右侧详情排版与元信息" },
-        { action: "click", role: "any", label: "~开发|工作", caption: "按标签筛选历史记录" },
-        { action: "observe", ms: 700, caption: "检查筛选后列表密度与对齐" },
-        { action: "screenshot", name: "filtered", caption: "标签筛选与详情预览" },
-      ],
-    });
-    if (touchesThemeOrKit && scenarios.length < 3) {
-      scenarios.push({
-        id: "history-dark",
-        title: "剪贴板历史与侧边栏对比度（深色）",
-        page: "history",
-        theme: "dark",
-        width: 1100,
-        height: 720,
-        steps: [
-          { action: "observe", ms: 800, caption: "深色模式初始视图" },
-          { action: "screenshot", name: "dark-initial", caption: "历史主界面（深色）" },
-          { action: "click", role: "any", label: "~设备|设置", caption: "切换导航查看深色对比度" },
-          { action: "observe", ms: 800, caption: "检查深色态边框与文字可读性" },
-          { action: "screenshot", name: "dark-nav", caption: "深色模式导航切换后" },
-        ],
-      });
+  if (/audit/.test(joined)) {
+    impactedAreas.push({ surface: "审计日志工作区", reason: "检测到 audit 视图或详情组件变更" });
+    targets.push(
+      { id: "audit-light", title: "审计日志与传输路径详情（浅色）", page: "audit", theme: "light", width: 1280, height: 780, goal: "浏览审计列表并切换多条记录查看传输路径与时间线" },
+      { id: "audit-dark", title: "审计日志与传输路径详情（深色）", page: "audit", theme: "dark", width: 1280, height: 780, goal: "检查深色模式下审计详情卡片与状态色对比度" },
+    );
+  } else if (/quick_panel|quickpanel/.test(joined)) {
+    impactedAreas.push({ surface: "Quick Panel", reason: "检测到快捷面板视图或交互变更" });
+    targets.push({ id: "quick-panel-dark", title: "快捷面板键盘浏览（深色）", page: "quick-panel", theme: "dark", width: 680, height: 560, goal: "检查快捷面板初始列表与键盘切换高亮" });
+  } else if (/device|pairing|relay|channel/.test(joined)) {
+    impactedAreas.push({ surface: "设备管理", reason: "检测到设备列表、配对或通道界面变更" });
+    targets.push({ id: "devices-light", title: "设备管理与通道状态（浅色）", page: "devices", theme: "light", width: 1180, height: 740, goal: "切换已配对设备查看通道状态与延迟" });
+  } else if (/plugin_marketplace|plugin_schema|plugin_settings/.test(joined)) {
+    impactedAreas.push({ surface: "插件工作区", reason: "检测到插件市场或插件设置界面变更" });
+    targets.push({ id: "plugins-light", title: "插件工作区浏览（浅色）", page: "plugins", theme: "light", width: 1180, height: 740, goal: "检查插件工作区布局与控件状态" });
+  } else if (/settings|security|backup|about/.test(joined)) {
+    impactedAreas.push({ surface: "设置页", reason: "检测到设置页面变更" });
+    targets.push({ id: "settings-light", title: "设置面板浏览与切换（浅色）", page: "settings", theme: "light", width: 1180, height: 740, goal: "切换设置分组并检查排版对齐" });
+  } else {
+    impactedAreas.push({ surface: "剪贴板历史主窗口", reason: "检测到桌面端主界面或通用组件变更" });
+    targets.push({ id: "history-light", title: "剪贴板历史浏览与详情预览（浅色）", page: "history", theme: "light", width: 1180, height: 740, goal: "切换历史条目与标签筛选，检查排版与状态反馈" });
+    if (/boardui|desktopkit|color|theme|windowchrome|tokens/.test(joined)) {
+      targets.push({ id: "history-dark", title: "剪贴板历史与侧边栏对比度（深色）", page: "history", theme: "dark", width: 1180, height: 740, goal: "核对深色模式下边框、文字与选中态对比度" });
     }
   }
 
   return {
     source: `fallback (${reason})`,
     model: "deterministic",
-    changedFiles: files,
-    summary:
-      files.length > 0
-        ? `检测到 ${files.length} 个桌面端文件变更，已自动编排 ${scenarios.length} 组核心交互录屏场景。`
-        : "未检测到指定范围的 UI diff，已生成默认主窗口交互录屏基线。",
+    coverage: "supported",
+    unsupportedReason: "",
+    summary: `检测到 ${nonTestDesktop.length} 个桌面端 UI 文件变更，已编排 ${targets.length} 组定向预览场景。`,
     impactedAreas,
     reviewHints: [
-      "检查列表行高、文字截断与侧边栏对齐是否自然",
-      "观察鼠标移动与点击后的选中态反馈是否清晰、无多余闪烁",
-      "确认浅色/深色主题下的边框、次要文字和徽章对比度",
+      "检查受影响页面的布局间距、文字截断与信息层级",
+      "观察点击交互后的选中态与局部刷新是否顺滑无闪烁",
     ],
-    scenarios: scenarios.slice(0, 3),
+    targets: targets.slice(0, 2),
+  };
+}
+
+function sanitizeTarget(raw, idx) {
+  const page = VALID_PAGES.has(raw?.page) ? raw.page : "history";
+  const theme = VALID_THEMES.has(raw?.theme) ? raw.theme : "light";
+  const id =
+    String(raw?.id || `${page}-${theme}-${idx + 1}`)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || `scenario-${idx + 1}`;
+  const width = Math.max(680, Math.min(1440, Number(raw?.width) || (page === "quick-panel" ? 680 : 1200)));
+  const height = Math.max(520, Math.min(960, Number(raw?.height) || (page === "quick-panel" ? 560 : 760)));
+  return {
+    id,
+    title: String(raw?.title || `${page} (${theme})`).slice(0, 80),
+    page,
+    theme,
+    width,
+    height,
+    goal: String(raw?.goal || "").slice(0, 160),
   };
 }
 
 async function main() {
   const args = parseArgs(process.argv);
+  const outPath = resolve(args.out);
+  const workDir = dirname(outPath);
+  mkdirSync(workDir, { recursive: true });
+
   const diff = collectDiff(args.base, args.head, args.maxDiffChars);
   const llm = resolveLlmConfig();
+  const useLlm = !args.noLlm && Boolean(llm.apiKey) && (diff.files.length > 0 || Boolean(diff.patch));
 
-  let plan;
-  if (args.noLlm) {
-    plan = buildFallbackPlan(diff.files, "--no-llm");
-  } else if (!llm.apiKey) {
-    plan = buildFallbackPlan(diff.files, "no-api-key");
-  } else if (diff.files.length === 0 && !diff.patch) {
-    plan = buildFallbackPlan(diff.files, "empty-diff");
-  } else {
-    const userPrompt = [
+  // Stage 1: Triage diff -> supported/unsupported + target pages.
+  let triage;
+  if (useLlm) {
+    const triageUserPrompt = [
       `变更文件 (${diff.files.length}):`,
       diff.files.map((f) => `- ${f}`).join("\n"),
       "",
@@ -467,23 +493,104 @@ async function main() {
       diff.patch || "(empty)",
     ].join("\n");
     try {
-      const raw = await callLlm(llm, userPrompt);
-      plan = sanitizePlan(raw, {
-        source: "llm",
+      const raw = await callLlmJson(llm, buildTriagePrompt(), triageUserPrompt);
+      const coverage = raw?.coverage === "unsupported" ? "unsupported" : "supported";
+      const targets =
+        coverage === "supported" && Array.isArray(raw?.targets)
+          ? raw.targets.slice(0, 2).map(sanitizeTarget)
+          : [];
+      if (coverage === "supported" && targets.length === 0) {
+        throw new Error("triage returned supported with zero targets");
+      }
+      triage = {
+        source: "llm-grounded",
         model: llm.model,
-        changedFiles: diff.files,
-      });
-      console.log(`[plan] LLM (${llm.model}) generated ${plan.scenarios.length} scenario(s)`);
+        coverage,
+        unsupportedReason: String(raw?.unsupportedReason || "").slice(0, 240),
+        summary: String(raw?.summary || "已根据本次 UI 改动生成预览计划。").slice(0, 240),
+        impactedAreas: Array.isArray(raw?.impactedAreas)
+          ? raw.impactedAreas.slice(0, 6).map((a) => ({
+              surface: String(a?.surface || "Desktop UI").slice(0, 60),
+              reason: String(a?.reason || "").slice(0, 140),
+            }))
+          : [],
+        reviewHints: Array.isArray(raw?.reviewHints)
+          ? raw.reviewHints.slice(0, 5).map((h) => String(h).slice(0, 140))
+          : [],
+        targets,
+      };
+      console.log(`[plan] Stage 1 triage (${llm.model}): coverage=${triage.coverage}, targets=${triage.targets.length}`);
     } catch (err) {
-      console.warn(`[plan] LLM planning failed, falling back: ${err.message}`);
-      plan = buildFallbackPlan(diff.files, "llm-error");
+      console.warn(`[plan] Stage 1 LLM triage failed, falling back: ${err.message}`);
+      triage = buildFallbackTriage(diff.files, "llm-error");
     }
+  } else {
+    triage = buildFallbackTriage(diff.files, args.noLlm ? "--no-llm" : !llm.apiKey ? "no-api-key" : "empty-diff");
   }
 
-  const outPath = resolve(args.out);
-  mkdirSync(dirname(outPath), { recursive: true });
+  // Stage 2: For each supported target, dump the live accessibility tree and ground every step to real nodes.
+  const scenarios = [];
+  for (const target of triage.targets) {
+    const liveNodes = dumpLiveTree(args, target, workDir);
+    const nodeMap = new Map((liveNodes || []).map((n) => [n.id, n]));
+    let steps = null;
+
+    if (useLlm && liveNodes && liveNodes.length > 0) {
+      const stepUserPrompt = [
+        `PR 改动摘要：${triage.summary}`,
+        `当前录屏目标：${target.title} (page=${target.page}, theme=${target.theme})`,
+        `具体检查目标：${target.goal}`,
+        "",
+        `页面真实无障碍树节点（共 ${liveNodes.length} 个，只能从这里选 nodeId/role/label）：`,
+        formatNodesForPrompt(liveNodes),
+      ].join("\n");
+      try {
+        const rawSteps = await callLlmJson(llm, buildGroundedStepsPrompt(), stepUserPrompt);
+        const cleaned = (Array.isArray(rawSteps?.steps) ? rawSteps.steps : [])
+          .map((s, i) => sanitizeGroundedStep(s, i, nodeMap))
+          .filter(Boolean)
+          .slice(0, 10);
+        if (cleaned.length > 0) {
+          if (!cleaned.some((s) => s.action === "screenshot")) {
+            cleaned.push({ action: "screenshot", name: "final", caption: "最终界面状态" });
+          }
+          steps = cleaned;
+          console.log(`[plan] Stage 2 grounded ${steps.length} step(s) for ${target.id} from ${liveNodes.length} live nodes`);
+        }
+      } catch (err) {
+        console.warn(`[plan] Stage 2 LLM steps failed for ${target.id}, using tree fallback: ${err.message}`);
+      }
+    }
+
+    if (!steps) {
+      steps = buildFallbackStepsFromTree(target, liveNodes);
+    }
+
+    scenarios.push({
+      id: target.id,
+      title: target.title,
+      page: target.page,
+      theme: target.theme,
+      width: target.width,
+      height: target.height,
+      steps,
+    });
+  }
+
+  const plan = {
+    source: triage.source,
+    model: triage.model,
+    coverage: triage.coverage,
+    unsupportedReason: triage.unsupportedReason,
+    changedFiles: diff.files,
+    summary: triage.summary,
+    impactedAreas: triage.impactedAreas,
+    reviewHints: triage.reviewHints,
+    scenarios,
+  };
+
   writeFileSync(outPath, `${JSON.stringify(plan, null, 2)}\n`, "utf8");
-  console.log(`[plan] wrote ${plan.scenarios.length} scenario(s) (${plan.source}) to ${outPath}`);
+  console.log(`[plan] wrote coverage=${plan.coverage}, scenarios=${plan.scenarios.length} (${plan.source}) to ${outPath}`);
 }
 
 main().catch((err) => {

@@ -72,6 +72,7 @@ type Desktop struct {
 	Pending                                   []PendingDevice
 	Candidates                                []DeviceCandidate
 	Tags                                      []Tag
+	AuditTraces                               []engine.AuditTraceDetail
 	Image                                     ui.ImageSource
 	Quick                                     Quick
 }

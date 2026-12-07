@@ -63,13 +63,30 @@ function renderComment(manifest, opts) {
     lines.push("");
   }
 
+  if (manifest.coverage === "unsupported" || !Array.isArray(manifest.scenarios) || manifest.scenarios.length === 0) {
+    lines.push("### ⏭️ 已跳过自动录屏（避免展示无关画面）");
+    lines.push("");
+    lines.push(
+      `> ${escapeMd(manifest.unsupportedReason || "本次改动超出当前离线 unic-desktop-demo 预览宿主覆盖范围，未强行录制无关页面。")}`,
+    );
+    lines.push("");
+    lines.push("---");
+    lines.push("如需将该页面纳入自动录屏覆盖，可在 `app/desktop/internal/desktopdemo` 补充对应预览入口与合成样本。");
+    return `${lines.join("\n")}\n`;
+  }
+
   for (const sc of manifest.scenarios || []) {
     const scaleLabel = sc.pixelScale >= 1.5 ? `${sc.pixelScale.toFixed(0)}x` : "1x";
+    const failedSteps = (sc.steps || []).filter((st) => st.status === "failed" || st.status === "warn");
     lines.push(`### 🎥 ${escapeMd(sc.title)}`);
     lines.push(
       `页面: \`${sc.page}\` · 主题: \`${sc.theme}\` · 视口: \`${sc.width}×${sc.height}\` (${scaleLabel}) · 时长: \`${Number(sc.durationSec || 0).toFixed(1)}s\``,
     );
     lines.push("");
+    if (failedSteps.length > 0) {
+      lines.push(`> ⚠️ 注意：本场景有 ${failedSteps.length} 步未能严格命中目标控件，已跳过误点以避免展示无关画面。`);
+      lines.push("");
+    }
 
     if (opts.assetBaseUrl) {
       if (sc.gif) {
@@ -110,7 +127,7 @@ function renderComment(manifest, opts) {
       lines.push("| # | 动作 | 目标 | 说明 | 状态 |");
       lines.push("|---|---|---|---|---|");
       sc.steps.forEach((st, i) => {
-        const icon = st.status === "ok" ? "✅" : st.status === "skipped" ? "⏭️" : "⚠️";
+        const icon = st.status === "ok" ? "✅" : st.status === "failed" ? "❌" : st.status === "skipped" ? "⏭️" : "⚠️";
         lines.push(
           `| ${i + 1} | \`${st.action}\` | ${escapeMd(st.target || "-")} | ${escapeMd(st.caption || "-")} | ${icon} |`,
         );

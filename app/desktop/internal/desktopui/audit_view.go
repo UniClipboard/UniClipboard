@@ -935,7 +935,7 @@ func (d *viewState) renderAuditLinkButton(c *ui.Context, k desktopkit.Kit, label
 	if k.Dark {
 		fg = k.Color("accent-400")
 	}
-	btn := ui.Row(c).Role(ui.RoleButton).Label(label).Padding(2, 4).Radius(5).
+	btn := ui.Row(c).Role(ui.RoleButton).Label(label).Padding(3, 6).MinHeight(22).Radius(5).
 		AlignItems(ui.Center).Focusable().Cursor(ui.CursorPointer)
 	if btn.Hovered() {
 		btn.Background(k.Color("accent-500").Alpha(0.10))

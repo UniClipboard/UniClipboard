@@ -178,8 +178,15 @@ func findFirstNode(nodes []autoNode, pred func(autoNode) bool) (autoNode, bool) 
 	return autoNode{}, false
 }
 
-// matchNode locates the best accessible element matching role and label (exact, ~regex, or substring fallback).
-func matchNode(nodes []autoNode, role, label string) (autoNode, bool) {
+// matchNode locates an accessible element strictly by nodeID (preferred) or role + exact/regex label.
+// It deliberately avoids cross-role or loose substring fallbacks that can misclick unrelated list rows.
+func matchNode(nodes []autoNode, nodeID, role, label string) (autoNode, bool) {
+	if id := strings.TrimSpace(nodeID); id != "" {
+		if n, ok := findFirstNode(nodes, func(n autoNode) bool { return n.ID == id }); ok {
+			return n, true
+		}
+	}
+
 	wantRole := strings.ToLower(strings.TrimSpace(role))
 	roleOK := func(n autoNode) bool {
 		return wantRole == "" || wantRole == "any" || wantRole == "*" || strings.EqualFold(n.Role, wantRole)
@@ -191,23 +198,14 @@ func matchNode(nodes []autoNode, role, label string) (autoNode, bool) {
 		re, _ = regexp.Compile("(?i)" + strings.TrimPrefix(label, "~"))
 	}
 	labelOK := func(n autoNode) bool {
+		if label == "" {
+			return false
+		}
 		if isRegex {
 			return re != nil && re.MatchString(n.Label)
 		}
 		return n.Label == label
 	}
 
-	if n, ok := findFirstNode(nodes, func(n autoNode) bool { return roleOK(n) && labelOK(n) }); ok {
-		return n, true
-	}
-	if n, ok := findFirstNode(nodes, labelOK); ok {
-		return n, true
-	}
-	if !isRegex && label != "" {
-		needle := strings.ToLower(label)
-		return findFirstNode(nodes, func(n autoNode) bool {
-			return strings.Contains(strings.ToLower(n.Label), needle)
-		})
-	}
-	return autoNode{}, false
+	return findFirstNode(nodes, func(n autoNode) bool { return roleOK(n) && labelOK(n) })
 }

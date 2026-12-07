@@ -603,14 +603,14 @@ function AndroidPixelCatTile({
     statusText = t(`share:send.targetState.${phase}`);
   }
 
-  // M3 Expressive Shape Morphing + Tonal Containers
+  // M3 Expressive Tonal Containers with Google-style rounded rectangle avatar
   let tileRadius = 24;
   let tileBg: ColorValue = colors.surfaceLowest;
   let tileBorder: ColorValue = "transparent";
   let nameColor: ColorValue = colors.textPrimary;
   let badgeBg: ColorValue = colors.surfaceHigh;
   let badgeFg: ColorValue = colors.textSecondary;
-  let innerRadius = 16; // Squircle at rest
+  let innerRadius = 14;
 
   if (multiSelect && selected) {
     tileRadius = 16;
@@ -619,32 +619,35 @@ function AndroidPixelCatTile({
     nameColor = colors.onAccentContainer;
     badgeBg = colors.fillQuaternary;
     badgeFg = colors.onAccentContainer;
-    innerRadius = 27; // Morphs to circle
+    innerRadius = 16;
   } else if (phase === "success") {
     tileRadius = 20;
     tileBg = colors.successContainer;
     nameColor = colors.onSuccessContainer;
     badgeBg = colors.fillQuaternary;
     badgeFg = colors.onSuccessContainer;
-    innerRadius = 27;
+    innerRadius = 16;
   } else if (phase === "relay_stored") {
     tileRadius = 20;
     tileBg = colors.infoContainer;
     nameColor = colors.onInfoContainer;
     badgeBg = colors.fillQuaternary;
     badgeFg = colors.onInfoContainer;
-    innerRadius = 27;
+    innerRadius = 16;
   } else if (phase === "failed" || phase === "unconfirmed") {
     tileRadius = 16;
     tileBg = colors.errorContainer;
     nameColor = colors.onErrorContainer;
     badgeBg = colors.fillQuaternary;
     badgeFg = colors.onErrorContainer;
-    innerRadius = 14;
+    innerRadius = 12;
   } else if (phase === "sending" || phase === "confirming" || phase === "preparing") {
     tileRadius = 18;
     tileBg = colors.surfaceMid;
   }
+
+  // Concentric outer ring corner radius: (ringSize - innerSize) / 2 - strokeWidth / 2 = 7 - 2 = 5
+  const ringRadius = innerRadius + 5;
 
   const innerBg: ColorValue =
     (multiSelect && selected) || phase !== "idle" ? colors.surfaceLowest : colors.surfaceHigh;
@@ -692,6 +695,7 @@ function AndroidPixelCatTile({
         progress={progress}
         ringSize={66}
         strokeWidth={4}
+        ringBorderRadius={ringRadius}
         innerBorderRadius={innerRadius}
         innerBackgroundColor={innerBg}
         trackColor={colors.surfaceHighest as string}

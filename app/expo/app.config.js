@@ -60,6 +60,7 @@ module.exports = ({ config }) => {
         permissions: [...(config.android.permissions ?? []), "android.permission.CAMERA"],
         blockedPermissions: [
           ...(config.android.blockedPermissions ?? []),
+          "android.permission.RECORD_AUDIO",
           "android.permission.REQUEST_INSTALL_PACKAGES",
         ],
       }),

@@ -127,8 +127,8 @@ unused Google Play Install Referrer dependency from Expo Application. The
 distribution omits Expo Camera and uses existing code and ticket entry for
 pairing. The Engine's Android
 photo action uses the system camera. This distribution delegates app updates
-to F-Droid and has no APK installation permission. It does not configure an
-upload endpoint for telemetry. Local diagnostic capture and export remain available.
+to F-Droid. It omits the APK installation and microphone permissions. Telemetry
+upload is disabled. Local diagnostic capture and export remain available.
 
 The **iOS release** workflow
 runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store

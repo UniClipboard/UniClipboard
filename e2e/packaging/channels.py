@@ -187,6 +187,7 @@ try:
         assert 'arch arm: "arm64", intel: "amd64"' in production_cask
         assert '#{version.csv.first}-build.#{version.csv.second}' in production_cask
         assert 'name "UniClipboard"' in production_cask
+        assert 'dmg"\n  name "UniClipboard"' in production_cask
         assert 'homepage "https://www.uniclipboard.app/"' in production_cask
         assert "# typed: strict" not in production_cask
         for arch in ("arm64", "amd64"):

@@ -218,7 +218,6 @@ def render(args):
                 channel + "/uniclipboard.rb",
                 header + f'''cask "uniclipboard" do
 {download_stanzas}{stanza_gap}
-
   name "{cask_name}"
   desc "{cask_desc}"
   homepage "{cask_homepage}"

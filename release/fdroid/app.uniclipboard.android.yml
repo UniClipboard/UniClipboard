@@ -1,0 +1,62 @@
+Categories:
+  - Connectivity
+License: AGPL-3.0-only
+AuthorName: UniClipboard contributors
+WebSite: https://uniclipboard.app
+SourceCode: https://github.com/UniClipboard/UniClipboard
+IssueTracker: https://github.com/UniClipboard/UniClipboard/issues
+Changelog: https://github.com/UniClipboard/UniClipboard/releases
+
+AutoName: UniClipboard
+
+RepoType: git
+Repo: https://github.com/UniClipboard/UniClipboard.git
+
+Builds:
+  - sudo:
+      - echo 'deb https://deb.debian.org/debian bookworm main' > /etc/apt/sources.list.d/unic-bookworm.list
+      - echo 'deb https://deb.debian.org/debian-security bookworm-security main' >> /etc/apt/sources.list.d/unic-bookworm.list
+      - apt-get update
+      - apt-get install -y --no-install-recommends openjdk-17-jdk-headless
+      - mkdir -p /opt/unic-tools
+      - cd /tmp
+      - curl -fsSLO https://nodejs.org/dist/v22.23.4/node-v22.23.4-linux-x64.tar.gz
+      - echo 'b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406  node-v22.23.4-linux-x64.tar.gz' | sha256sum -c
+      - tar -xzf node-v22.23.4-linux-x64.tar.gz -C /opt/unic-tools
+      - curl -fsSLO https://go.dev/dl/go1.27.3.linux-amd64.tar.gz
+      - echo '65efbc80fdc1fa2cd2631cad5b481777a68e8725f34e89f50fc6ac714e379b40  go1.27.3.linux-amd64.tar.gz' | sha256sum -c
+      - tar -xzf go1.27.3.linux-amd64.tar.gz -C /opt/unic-tools
+      - sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0' 'cmake;3.22.1'
+    rm:
+      - .agents
+      - docs/exec/baselines
+    prebuild:
+      - export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+      - export PATH=/opt/unic-tools/node-v22.23.4-linux-x64/bin:/opt/unic-tools/go/bin:$PATH
+      - bash app/expo/scripts/build-fdroid-android.sh prepare
+      - rm -rf app/expo/node_modules/expo-camera
+      - rm -f app/expo/android/app/debug.keystore
+      - chmod -R u+rwX,go+rX app/expo/android
+    scanignore:
+      - app/expo/node_modules/hermes-compiler/hermesc/linux64-bin/hermesc
+    scandelete:
+      - app/expo/node_modules/@bacons/apple-targets/prebuild-blank.tgz
+      - app/expo/node_modules/@expo/expo-modules-macros-plugin/apple
+      - app/expo/node_modules/expo/template.tgz
+      - app/expo/node_modules/expo-file-system/prebuilds
+      - app/expo/node_modules/expo-font/prebuilds
+      - app/expo/node_modules/expo-modules-core/prebuilds
+      - app/expo/node_modules/fb-dotslash/bin
+      - app/expo/node_modules/hermes-compiler/hermesc/osx-bin
+      - app/expo/node_modules/hermes-compiler/hermesc/win64-bin
+      - app/expo/node_modules/react-native/React/I18n/strings
+      - app/expo/node_modules/zxing-wasm/dist
+    build:
+      - export JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+      - export PATH=/opt/unic-tools/node-v22.23.4-linux-x64/bin:/opt/unic-tools/go/bin:$PATH
+      - bash app/expo/scripts/build-fdroid-android.sh assemble
+    ndk: 27.1.12297006
+    output: app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+AutoUpdateMode: None
+UpdateCheckMode: None

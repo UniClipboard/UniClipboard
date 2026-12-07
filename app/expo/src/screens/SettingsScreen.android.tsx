@@ -31,6 +31,7 @@ import {
   type LanguagePreference,
 } from '@/i18n/languages';
 import { cloudStatusLabel } from '@/lib/cloudAuth';
+import { isFdroidBuild } from '@/lib/distribution';
 import { computeRelayQuotaMetrics } from '@/lib/relayQuota';
 import { getDesktopInstallDocsUrl } from '@/lib/docsLinks';
 import type { RootStackParamList, SettingsSubSection } from '@/navigation/AppNavigator.types';
@@ -449,14 +450,16 @@ export function SettingsScreen() {
 
           {/* ── 其他（对齐原仓库第四组：隐私 / 关于） ── */}
           <SettingsSectionItem variant="grouped" title={t('settings:category.other')}>
-            <HubRow
-              key="privacy"
-              section="privacy"
-              icon={ICONS.privacy}
-              label={t('settings:category.privacy')}
-              summary={t('settings:hub.summary.privacy')}
-              onNavigate={handleNavigate}
-            />
+            {!isFdroidBuild && (
+              <HubRow
+                key="privacy"
+                section="privacy"
+                icon={ICONS.privacy}
+                label={t('settings:category.privacy')}
+                summary={t('settings:hub.summary.privacy')}
+                onNavigate={handleNavigate}
+              />
+            )}
             <HubRow
               key="about"
               section="about"

@@ -52,6 +52,7 @@ import { parseEngineError, unicEngineNative } from '@/engine/nativeModule';
 import { useEngineStore } from '@/engine/store';
 import type { EngineCandidate, EngineDevice } from '@/engine/types';
 import { useTheme } from '@/hooks/useTheme';
+import { isFdroidBuild } from '@/lib/distribution';
 import type { RootStackParamList, SpaceDeviceTarget } from '@/navigation/AppNavigator.types';
 import { DeviceAvatar } from '@/screens/pairing/DeviceAvatar';
 import { FingerprintVerifyPanel } from '@/screens/pairing/FingerprintVerifyPanel';
@@ -219,7 +220,7 @@ function DevicesOverviewHero({
   pairingCode: string | null;
   pairingCodeCountdown: string;
   onReviewPending: () => void;
-  onOpenScan: () => void;
+  onOpenScan?: () => void;
   onOpenCodeSheet: (tab: 'enter' | 'show') => void;
 }) {
   const { t } = useTranslation();
@@ -352,17 +353,21 @@ function DevicesOverviewHero({
 
         <Spacer modifiers={[heightModifier(16)]} />
         <Row verticalAlignment="center" modifiers={[fillMaxWidth()]}>
-          <Box modifiers={[weight(1)]}>
-            <Button
-              modifiers={[fillMaxWidth(), testID('devices-scan')]}
-              onClick={onOpenScan}
-            >
-              <Icon source={ICONS.qr} size={18} tint={colors.onPrimary} />
-              <Spacer modifiers={[widthModifier(6)]} />
-              <ComposeText maxLines={1}>{pair('scanShort')}</ComposeText>
-            </Button>
-          </Box>
-          <Spacer modifiers={[widthModifier(10)]} />
+          {onOpenScan && (
+            <>
+              <Box modifiers={[weight(1)]}>
+                <Button
+                  modifiers={[fillMaxWidth(), testID('devices-scan')]}
+                  onClick={onOpenScan}
+                >
+                  <Icon source={ICONS.qr} size={18} tint={colors.onPrimary} />
+                  <Spacer modifiers={[widthModifier(6)]} />
+                  <ComposeText maxLines={1}>{pair('scanShort')}</ComposeText>
+                </Button>
+              </Box>
+              <Spacer modifiers={[widthModifier(10)]} />
+            </>
+          )}
           <Box modifiers={[weight(1)]}>
             <FilledTonalButton
               modifiers={[fillMaxWidth(), testID('devices-join')]}
@@ -546,7 +551,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
                 usePairingUIStore.getState().openManualApproval(pendingDevices[0].id);
               }
             }}
-            onOpenScan={() => setScanOpen(true)}
+            onOpenScan={isFdroidBuild ? undefined : () => setScanOpen(true)}
             onOpenCodeSheet={(tab) => flow.openCodeSheet(tab)}
           />
 
@@ -651,7 +656,7 @@ export function DevicesScreen(_props: SpaceDeviceTarget) {
         handshakeStageIndex={flow.handshakeStageIndex}
         onSelectTab={flow.selectTab}
         onSubmitInput={flow.submitInput}
-        onSwitchToScan={() => {
+        onSwitchToScan={isFdroidBuild ? undefined : () => {
           flow.close();
           setScanOpen(true);
         }}

@@ -1,0 +1,5 @@
+Sync your clipboard between Android, iOS, Windows, macOS and Linux. Pair your devices with a six-digit code, verify their fingerprints and approve the connection on both devices.
+
+Send text, images and files to your paired devices. Browse and search the clipboard history stored on your device. Device-to-device transfers are end-to-end encrypted. Local history and device-to-device sync work without an account. Optional relay delivery supports offline devices.
+
+Android restricts background clipboard access. Follow the in-app instructions to choose a method supported by your device.

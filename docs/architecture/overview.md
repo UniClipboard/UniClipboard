@@ -232,7 +232,7 @@ CLI command requirements live in `app/service/cmd/unic/requirements.go`. The CLI
 `unic send --to all` or `--to DEVICE` commits and sends to paired devices. Without `--to`, `unic send` creates a temporary code/link transfer. `unic recv` accepts a code, address or link. Device management lives under `unic device`; development commands live under `unic dev`.
 `app/service/internal/host/transfer.go` owns temporary sessions through `internal/tcnet` and `internal/webtransfer`. Engine admits received transfers through `engine/transfer.go`, then uses the receive pipeline without storing a device or channel.
 `internal/observability` exports service telemetry, including tailcat session diagnostics through `internal/syncdiag`; the desktop adapter forwards no analytics identifier.
-The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
+The development archive builder reuses identical headless binaries in the optional desktop archive. The CLI publishes to npm. Desktop, Android, and iOS publish product-specific GitHub Releases. A successful Android stable promotion can submit the same source revision to F-Droid for review. The iOS release also uploads its signed IPA to TestFlight. See the [release architecture](releases.md).
 See [headless service and desktop integration](headless.md) for the process and distribution contract.
 
 Search condition chips can shrink within the available field width. Their values stay on one line and expose the full value in a tooltip. Their remove buttons retain a fixed hit target, including with long tag names.
@@ -379,7 +379,10 @@ The iOS and Android product onboarding ends with an optional telemetry choice.
 Both actions save the choice before entering the app. The settings preview
 shows the same page without changing the saved preference. Settings → Privacy
 can change the choice after onboarding. The consent page opens the iOS privacy
-policy on iOS and shows a local privacy explanation on Android.
+policy on iOS and shows a local privacy explanation on Android. The F-Droid
+Android distribution completes onboarding with uploads disabled and omits the
+consent page and telemetry settings. Its local diagnostic capture and export
+remain available.
 
 Live settings use the Engine's revision-checked settings API. The mobile
 binding saves user-facing Engine settings in `mobile-settings.json` and manual

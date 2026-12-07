@@ -1,0 +1,83 @@
+--- a/android/build.gradle
++++ b/android/build.gradle
+@@ -15,8 +15,6 @@
+ }
+
+ dependencies {
+-  implementation 'com.android.installreferrer:installreferrer:2.2'
+-
+   if (project.findProject(':expo-modules-test-core')) {
+     testImplementation project(':expo-modules-test-core')
+   }
+--- a/android/src/main/java/expo/modules/application/ApplicationModule.kt
++++ b/android/src/main/java/expo/modules/application/ApplicationModule.kt
+@@ -4,11 +4,7 @@
+ import android.content.pm.PackageInfo
+ import android.content.pm.PackageManager
+ import android.os.Build
+-import android.os.RemoteException
+ import android.provider.Settings
+-import com.android.installreferrer.api.InstallReferrerClient
+-import com.android.installreferrer.api.InstallReferrerStateListener
+-import expo.modules.kotlin.Promise
+ import expo.modules.kotlin.exception.CodedException
+ import expo.modules.kotlin.exception.Exceptions
+ import expo.modules.kotlin.modules.Module
+@@ -61,57 +57,6 @@
+         .lastUpdateTime
+         .toDouble()
+     }
+-
+-    AsyncFunction("getInstallReferrerAsync") { promise: Promise ->
+-      val installReferrer = StringBuilder()
+-      var isSettled = false
+-
+-      val referrerClient = InstallReferrerClient.newBuilder(context).build()
+-
+-      referrerClient.startConnection(object : InstallReferrerStateListener {
+-        override fun onInstallReferrerSetupFinished(responseCode: Int) {
+-          if (isSettled) return
+-
+-          when (responseCode) {
+-            InstallReferrerClient.InstallReferrerResponse.OK -> {
+-              // Connection established and response received
+-              try {
+-                val response = referrerClient.installReferrer
+-                installReferrer.append(response.installReferrer)
+-              } catch (e: RemoteException) {
+-                promise.reject("ERR_APPLICATION_INSTALL_REFERRER_REMOTE_EXCEPTION", "RemoteException getting install referrer information. This may happen if the process hosting the remote object is no longer available.", e)
+-                return
+-              } finally {
+-                isSettled = true
+-              }
+-              promise.resolve(installReferrer.toString())
+-            }
+-
+-            InstallReferrerClient.InstallReferrerResponse.FEATURE_NOT_SUPPORTED -> { // API not available in the current Play Store app
+-              isSettled = true
+-              promise.reject("ERR_APPLICATION_INSTALL_REFERRER_UNAVAILABLE", "The current Play Store app doesn't provide the installation referrer API, or the Play Store may not be installed.", null)
+-            }
+-
+-            InstallReferrerClient.InstallReferrerResponse.SERVICE_UNAVAILABLE -> { // Connection could not be established
+-              isSettled = true
+-              promise.reject("ERR_APPLICATION_INSTALL_REFERRER", "General error retrieving the install referrer: response code $responseCode", null)
+-            }
+-
+-            else -> {
+-              isSettled = true
+-              promise.reject("ERR_APPLICATION_INSTALL_REFERRER", "General error retrieving the install referrer: response code $responseCode", null)
+-            }
+-          }
+-          referrerClient.endConnection()
+-        }
+-
+-        override fun onInstallReferrerServiceDisconnected() {
+-          if (isSettled) return
+-          isSettled = true
+-          promise.reject("ERR_APPLICATION_INSTALL_REFERRER_SERVICE_DISCONNECTED", "Connection to install referrer service was lost.", null)
+-        }
+-      })
+-    }
+   }
+
+   private val packageName

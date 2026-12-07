@@ -14,6 +14,7 @@ import { MessageToast } from '@/components/MessageToast.android';
 import { useFloatingNavigationClearance } from '@/components/android/floatingNavigationClearance';
 import { useEngineStore } from '@/engine/store';
 import { useTheme } from '@/hooks/useTheme';
+import { isFdroidBuild } from '@/lib/distribution';
 import type { RootStackParamList } from '@/navigation/AppNavigator.types';
 import { useMessageStore } from '@/stores/messageStore';
 import { MATERIAL_SEED_COLOR } from '@/theme/colors';
@@ -81,7 +82,7 @@ export function SettingsSubScreen() {
             {section === 'background' ? <BackgroundSection /> : null}
             {section === 'clipboard' ? <ClipboardAccessSection /> : null}
             {section === 'diagnostics' ? <DiagnosticsSection /> : null}
-            {section === 'privacy' ? <PrivacySection /> : null}
+            {section === 'privacy' && !isFdroidBuild ? <PrivacySection /> : null}
             {section === 'about' ? <AboutSection /> : null}
             {section === 'developer' ? <DeveloperSection /> : null}
           </LazyColumn>

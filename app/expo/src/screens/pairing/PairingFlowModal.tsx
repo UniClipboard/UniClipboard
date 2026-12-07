@@ -48,7 +48,7 @@ export interface PairingFlowModalProps {
   handshakeStageIndex: number;
   onSelectTab: (tab: PairingFlowTab) => void;
   onSubmitInput: (input: string) => void;
-  onSwitchToScan: () => void;
+  onSwitchToScan?: () => void;
   onRegenerateCode: () => void;
   onCancelCode: () => void;
   onCopyCode: () => void;
@@ -264,10 +264,12 @@ export function PairingFlowModal({
                       {pair(ticketMode ? 'switchToCode' : 'pasteTicket')}
                     </Text>
                   </Pressable>
-                  <Pressable onPress={onSwitchToScan} hitSlop={8} style={s.inlineIconLink}>
-                    <QrCode size={14} color={c.accent as string} />
-                    <Text style={[s.linkText, { color: c.accent }]}>{pair('scanShort')}</Text>
-                  </Pressable>
+                  {onSwitchToScan && (
+                    <Pressable onPress={onSwitchToScan} hitSlop={8} style={s.inlineIconLink}>
+                      <QrCode size={14} color={c.accent as string} />
+                      <Text style={[s.linkText, { color: c.accent }]}>{pair('scanShort')}</Text>
+                    </Pressable>
+                  )}
                 </View>
 
                 {errorMessage ? (

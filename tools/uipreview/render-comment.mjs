@@ -36,14 +36,26 @@ function renderComment(manifest, opts) {
   lines.push(`> ${escapeMd(manifest.summary)}`);
   lines.push("");
 
+  const isFallback = String(manifest.source || "").startsWith("fallback");
+  const engineBadge = isFallback ? `🟡 \`${manifest.source}\`` : `🟢 \`${manifest.source}\` (\`${manifest.model}\`)`;
+  const allSteps = (manifest.scenarios || []).flatMap((sc) => sc.steps || []);
+  const okSteps = allSteps.filter((s) => s.status === "ok").length;
   const metaParts = [
-    `**规划引擎**: \`${manifest.source}\` (\`${manifest.model}\`)`,
+    `**规划引擎**: ${engineBadge}`,
     `**数据基线**: 30 天合成业务数据`,
   ];
+  if (allSteps.length > 0) {
+    const stepBadge = okSteps === allSteps.length ? `✅ ${okSteps}/${allSteps.length}` : `⚠️ ${okSteps}/${allSteps.length}`;
+    metaParts.push(`**步骤命中**: ${stepBadge}`);
+  }
   if (shortSha) metaParts.push(`**提交**: \`${shortSha}\``);
   if (opts.artifactUrl) metaParts.push(`[📦 下载全部原始素材](${opts.artifactUrl})`);
   lines.push(metaParts.join(" · "));
   lines.push("");
+  if (isFallback) {
+    lines.push("> 🟡 本次规划触发了规则降级（未走 LLM），若持续出现请检查 CI `CODEX_API_ENDPOINT` / `CODEX_API_KEY` 配置。");
+    lines.push("");
+  }
 
   if (Array.isArray(manifest.impactedAreas) && manifest.impactedAreas.length > 0) {
     lines.push("### 🎯 AI 识别的受影响界面");

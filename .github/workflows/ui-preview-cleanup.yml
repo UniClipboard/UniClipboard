@@ -1,0 +1,101 @@
+name: Cleanup AI UI Preview Assets
+
+on:
+  schedule:
+    # Weekly on Sunday at 03:17 UTC
+    - cron: '17 3 * * 0'
+  workflow_dispatch:
+    inputs:
+      retention_days:
+        description: Remove assets for closed/merged PRs older than this many days
+        type: string
+        default: '30'
+
+permissions:
+  contents: write
+  pull-requests: read
+
+concurrency:
+  group: ui-preview-assets-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository metadata
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          persist-credentials: true
+
+      - name: Prune stale PR directories from ui-preview-assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RETENTION_DAYS: ${{ inputs.retention_days || '30' }}
+        run: |
+          set -euo pipefail
+          BRANCH="ui-preview-assets"
+          if ! git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null 2>&1; then
+            echo "Branch ${BRANCH} does not exist yet; nothing to clean."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          WORKTREE="$(mktemp -d)"
+          git fetch origin "$BRANCH" --depth=1
+          git worktree add "$WORKTREE" "origin/$BRANCH"
+
+          cutoff_epoch="$(date -u -d "${RETENTION_DAYS} days ago" +%s)"
+          removed=0
+
+          for dir in "$WORKTREE"/pr-*; do
+            [ -d "$dir" ] || continue
+            name="$(basename "$dir")"
+            pr_num="${name#pr-}"
+            if ! [[ "$pr_num" =~ ^[0-9]+$ ]]; then
+              continue
+            fi
+
+            # Look up PR state; non-PR run IDs (404) are pruned after retention_days based on commit time.
+            pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_num}" 2>/dev/null || true)"
+            if [ -n "$pr_json" ]; then
+              state="$(printf '%s' "$pr_json" | jq -r '.state // "open"')"
+              closed_at="$(printf '%s' "$pr_json" | jq -r '.closed_at // ""')"
+              if [ "$state" = "open" ]; then
+                continue
+              fi
+              if [ -n "$closed_at" ]; then
+                closed_epoch="$(date -u -d "$closed_at" +%s)"
+                if [ "$closed_epoch" -gt "$cutoff_epoch" ]; then
+                  continue
+                fi
+              fi
+            else
+              last_epoch="$(git -C "$WORKTREE" log -1 --format=%ct -- "$name" 2>/dev/null || echo 0)"
+              if [ "$last_epoch" -gt "$cutoff_epoch" ]; then
+                continue
+              fi
+            fi
+
+            echo "Removing stale preview assets: ${name}"
+            rm -rf "$dir"
+            removed=$((removed + 1))
+          done
+
+          if [ "$removed" -eq 0 ]; then
+            echo "No stale preview directories found."
+            git worktree remove --force "$WORKTREE"
+            exit 0
+          fi
+
+          # Compact into a single fresh orphan commit so removed binary videos do not linger in history.
+          git -C "$WORKTREE" checkout --orphan "${BRANCH}-clean"
+          git -C "$WORKTREE" add -A
+          git -C "$WORKTREE" commit --allow-empty -m "chore(uipreview): prune ${removed} stale preview asset dir(s)"
+          git -C "$WORKTREE" push origin "HEAD:refs/heads/${BRANCH}" --force
+          git worktree remove --force "$WORKTREE"
+          echo "Pruned ${removed} stale preview asset directories and compacted ${BRANCH}."

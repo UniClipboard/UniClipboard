@@ -9641,6 +9641,12 @@
     "pt-BR": "Transferência interrompida",
     "ru": "Передача прервана"
   },
+  "对端已取消发送": {
+    "en": "Sender cancelled transfer",
+    "ja": "送信元が転送をキャンセルしました",
+    "pt-BR": "Envio cancelado pelo remetente",
+    "ru": "Отправитель отменил передачу"
+  },
   "失败": {
     "en": "Failed",
     "ja": "失敗",

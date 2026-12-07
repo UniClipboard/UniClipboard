@@ -788,7 +788,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	bodyConn := &bodyDeadlineConn{Conn: conn}
 	w := wire.NewConn(bodyConn)
-	localCaps := []string{wire.CapOriginalImages, wire.CapOriginalImagesV2, wire.CapLargeFiles}
+	localCaps := []string{wire.CapOriginalImages, wire.CapOriginalImagesV2, wire.CapLargeFiles, wire.CapClipFramed}
 	if !b.cfg.DisableClipAck {
 		localCaps = append(localCaps, wire.CapClipAck)
 	}
@@ -902,6 +902,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
 			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
+			clipFramedCap:       slices.Contains(h.Caps, wire.CapClipFramed),
 			done:                make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -1043,6 +1044,7 @@ type session struct {
 	originalImagesCap   bool
 	originalImagesV2Cap bool
 	largeFilesCap       bool
+	clipFramedCap       bool
 	deviceInfoWake      chan struct{}
 	deviceInfoAccepted  bool
 	link                peerLinkCache // guarded by b.mu
@@ -2080,12 +2082,13 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = true
 	}
-	stop := context.AfterFunc(ctx, func() { sess.closeWith("cancellation") }) // a cancelled write leaves the stream out of step
-	writeErr := sess.w.SendClip(wire.Clip{T: "clip", ID: m.Clip.WireID, Origin: m.Clip.Origin, TS: int64(m.Clip.AtMs), Hash: m.Clip.Hash,
+	clipMsg := wire.Clip{
+		T: "clip", ID: m.Clip.WireID, Origin: m.Clip.Origin, TS: int64(m.Clip.AtMs), Hash: m.Clip.Hash,
 		SendSeq: uint64(m.Clip.SendSeq), SendIntent: m.Clip.SendIntent,
 		SourceApplication: m.Clip.SourceApplication.Clone(), TraceParent: wire.SanitizeTraceParent(m.Clip.TraceParent),
-		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != ""}, out, &body)
-	stop()
+		Hedged: sess.hedgeCap && peerbackend.HedgeView(ctx) != "",
+	}
+	earlyAckStatus, writeErr := sess.writeClipBody(ctx, clipMsg, out, &body, ackCh)
 	if sess.bodyConn != nil {
 		sess.bodyConn.writingBody = false
 		_ = sess.conn.SetWriteDeadline(time.Time{})
@@ -2095,9 +2098,17 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	// bidirectional sends and inbound clip_ack writes can never deadlock.
 	sess.releaseWrite()
 	closeParts()
+	if earlyAckStatus == wire.ClipAckDiscarded {
+		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded}, nil
+	}
 	if writeErr != nil {
+		if errors.Is(writeErr, wire.ErrClipCancelled) {
+			return rpc.SendResult{}, rpc.NewError(rpc.CodeCancelled)
+		}
 		if srcErr != nil {
-			sess.closeWith("io_failure") // the stream may be out of step: start over
+			if !sess.clipFramedCap {
+				sess.closeWith("io_failure") // legacy unframed stream may be out of step
+			}
 			return rpc.SendResult{}, srcErr
 		}
 		var ne net.Error
@@ -2115,6 +2126,16 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 	}
 	if !sess.clipAckCap {
 		return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptLocalWritten}, nil
+	}
+	if earlyAckStatus != "" {
+		switch earlyAckStatus {
+		case wire.ClipAckReceived:
+			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteReceived}, nil
+		case wire.ClipAckDiscarded:
+			return rpc.SendResult{State: rpc.SendSent, ReceiptStage: rpc.ReceiptRemoteDiscarded}, nil
+		default:
+			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnavailable)
+		}
 	}
 	_ = src.ReportProgress(ctx, rpc.SendProgress{
 		GrantID:    g.GrantID,
@@ -2149,6 +2170,53 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 }
 
 // ---- receiving ----
+
+func (s *session) watchEarlyClipAck(ackCh <-chan string, writeDone <-chan struct{}, onDiscard func()) (*atomic.Value, <-chan struct{}) {
+	var earlyAck atomic.Value
+	if ackCh == nil {
+		return &earlyAck, nil
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		select {
+		case status := <-ackCh:
+			earlyAck.Store(status)
+			if status == wire.ClipAckDiscarded && onDiscard != nil {
+				onDiscard()
+			}
+		case <-writeDone:
+		case <-s.done:
+		}
+	}()
+	return &earlyAck, done
+}
+
+func (s *session) writeClipBody(ctx context.Context, clipMsg wire.Clip, out []wire.OutPart, body *wire.BodyObservation, ackCh <-chan string) (string, error) {
+	writeDone := make(chan struct{})
+	if s.clipFramedCap {
+		sendCtx, cancelSend := context.WithCancel(ctx)
+		earlyAck, watchDone := s.watchEarlyClipAck(ackCh, writeDone, cancelSend)
+		err := s.w.SendClipFramed(sendCtx, clipMsg, out, body)
+		cancelSend()
+		close(writeDone)
+		if watchDone != nil {
+			<-watchDone
+		}
+		status, _ := earlyAck.Load().(string)
+		return status, err
+	}
+	stop := context.AfterFunc(ctx, func() { s.closeWith("cancellation") }) // a cancelled write leaves the stream out of step
+	earlyAck, watchDone := s.watchEarlyClipAck(ackCh, writeDone, func() { s.closeWith("remote_discarded") })
+	err := s.w.SendClip(clipMsg, out, body)
+	close(writeDone)
+	if watchDone != nil {
+		<-watchDone
+	}
+	stop()
+	status, _ := earlyAck.Load().(string)
+	return status, err
+}
 
 func (b *Backend) recvLoop(s *session) error {
 	for {
@@ -2324,24 +2392,34 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		}
 	}
 	parts := &recvParts{w: s.w, m: m, observation: body}
+	if m.Framed {
+		parts.framed = wire.NewFramedClipReader(s.w, len(m.Parts))
+	}
 	result, recvErr := rcv.Receive(ctx, *g.ReceiveID, parts)
 	body.onBytes = nil // discarding unread bytes is not receive progress
 	var drainErr error
+	senderCancelledSynced := false
 	switch {
 	case recvErr != nil:
-		// An aborted batch must not wait for a peer to finish the rejected body.
-		// Returning an error closes the session and releases its readers.
-		drainErr = recvErr
+		if parts.framed != nil && parts.framed.Cancelled() && parts.framed.Synced() {
+			// Sender cleanly terminated a framed clip with ClipFrameCancel: the
+			// stream is still synchronized, so keep the P2P session alive!
+			senderCancelledSynced = true
+		} else {
+			// An aborted batch must not wait for a peer to finish the rejected body.
+			// Returning an error closes the session and releases its readers.
+			drainErr = recvErr
+		}
 	case result == rpc.OutcomeCommit:
 		drainErr = parts.drain()
 		if drainErr == nil {
 			s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckReceived})
 		}
 	case result == rpc.OutcomeDiscard:
+		// Notify the sender immediately so it can abort streaming remaining bytes
+		// without waiting for the entire body to drain first.
+		s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded})
 		drainErr = parts.drain()
-		if drainErr == nil {
-			s.enqueueAck(wire.ClipAck{T: "clip_ack", ID: m.ID, Status: wire.ClipAckDiscarded})
-		}
 	default:
 		drainErr = rpc.NewError(rpc.CodeUnavailable)
 	}
@@ -2349,10 +2427,14 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 	why := ""
 	if recvErr != nil || result != rpc.OutcomeCommit || drainErr != nil {
 		status = "failed"
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || senderCancelledSynced {
 			status = "cancelled"
 		}
-		why = reason(drainErr)
+		if senderCancelledSynced {
+			why = "sender_cancelled"
+		} else {
+			why = reason(drainErr)
+		}
 	}
 	b.emit(syncdiag.Record{Epoch: epoch, Kind: "transfer", Direction: "incoming", Result: status, Declared: size, Bytes: body.bytes, Duration: body.duration(), Path: path})
 	syncdiag.LogTransfer(b.cfg.Observer, syncdiag.Record{
@@ -2375,6 +2457,7 @@ type recvParts struct {
 	observation *bodyObservation
 	w           *wire.Conn
 	m           *wire.Clip
+	framed      *wire.FramedClipReader
 	next        int
 	cur         *recvBody
 }
@@ -2419,7 +2502,12 @@ func (p *recvParts) Next(ctx context.Context) (int, io.ReadCloser, error) {
 	i := p.next
 	p.next++
 	meta := p.m.Parts[i]
-	var reader = p.w.Body(meta.BodySize())
+	var reader io.Reader
+	if p.framed != nil {
+		reader = p.framed.NextPart()
+	} else {
+		reader = p.w.Body(meta.BodySize())
+	}
 	if p.observation != nil {
 		reader = measuredReader{r: reader, o: p.observation}
 	}
@@ -2440,6 +2528,9 @@ func (p *recvParts) finishCur() error {
 	c := p.cur
 	p.cur = nil
 	_ = c.Close()
+	if p.framed != nil {
+		return p.framed.DiscardPart()
+	}
 	if c.r.N > 0 {
 		_, err := io.CopyN(io.Discard, c.r, c.r.N)
 		return err
@@ -2449,6 +2540,13 @@ func (p *recvParts) finishCur() error {
 
 // drain reads and drops every part the Engine did not take.
 func (p *recvParts) drain() error {
+	if p.framed != nil {
+		if p.cur != nil {
+			_ = p.cur.Close()
+			p.cur = nil
+		}
+		return p.framed.DiscardRemaining()
+	}
 	if err := p.finishCur(); err != nil {
 		return err
 	}

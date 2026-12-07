@@ -1,0 +1,2505 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Unic Android · FAB 传输进度与后台交接交互原型</title>
+<style>
+  /* ==========================================================================
+     Material 3 Expressive Tokens (exact match to app/expo/src/theme/colors.android.ts)
+     ========================================================================== */
+  :root {
+    --page-bg: #111016;
+    --page-panel: #191720;
+    --page-panel-border: rgba(255, 255, 255, 0.08);
+    --page-text: #EFEBF5;
+    --page-muted: #A69FB5;
+
+    /* Android M3 Light */
+    --bg: #FEF7FF;
+    --surface: #FEF7FF;
+    --surface-lowest: #FFFFFF;
+    --surface-low: #F7F2FA;
+    --surface-mid: #F3EDF7;
+    --surface-high: #ECE6F0;
+    --surface-highest: #E6E0E9;
+    --accent: #6750A4;
+    --inverse-accent: #D0BCFF;
+    --on-accent: #FFFFFF;
+    --accent-container: #EADDFF;
+    --on-accent-container: #21005D;
+    --secondary-container: #E8DEF8;
+    --on-secondary-container: #1D192B;
+    --text-primary: #1D1B20;
+    --text-secondary: #49454F;
+    --border: #79747E;
+    --separator: #CAC4D0;
+    --inverse-surface: #322F35;
+    --inverse-on-surface: #F5EFF7;
+    --success: #146C2E;
+    --success-container: #C4EFC6;
+    --on-success-container: #002107;
+    --info: #0B57D0;
+    --info-container: #D3E3FD;
+    --on-info-container: #041E49;
+    --error: #B3261E;
+    --error-container: #F9DEDC;
+    --on-error-container: #410E0B;
+    --fill-quat: rgba(29, 27, 32, 0.08);
+    --scrim: rgba(0, 0, 0, 0.32);
+    --shadow-fab: 0 4px 12px rgba(29, 27, 32, 0.16), 0 1px 3px rgba(29, 27, 32, 0.12);
+    --shadow-nav: 0 4px 16px rgba(29, 27, 32, 0.12), 0 1px 4px rgba(29, 27, 32, 0.08);
+    --shadow-card: 0 1px 2px rgba(29, 27, 32, 0.06);
+    --shadow-popover: 0 10px 28px rgba(29, 27, 32, 0.2), 0 2px 6px rgba(29, 27, 32, 0.1);
+  }
+
+  .phone-screen.dark {
+    --bg: #141218;
+    --surface: #141218;
+    --surface-lowest: #0F0D13;
+    --surface-low: #1D1B20;
+    --surface-mid: #211F26;
+    --surface-high: #2B2930;
+    --surface-highest: #36343B;
+    --accent: #D0BCFF;
+    --inverse-accent: #6750A4;
+    --on-accent: #381E72;
+    --accent-container: #4F378B;
+    --on-accent-container: #EADDFF;
+    --secondary-container: #4A4458;
+    --on-secondary-container: #E8DEF8;
+    --text-primary: #E6E0E9;
+    --text-secondary: #CAC4D0;
+    --border: #938F99;
+    --separator: #49454F;
+    --inverse-surface: #E6E0E9;
+    --inverse-on-surface: #322F35;
+    --success: #88D98E;
+    --success-container: #00531D;
+    --on-success-container: #C4EFC6;
+    --info: #A8C7FA;
+    --info-container: #0842A0;
+    --on-info-container: #D3E3FD;
+    --error: #F2B8B5;
+    --error-container: #8C1D18;
+    --on-error-container: #F9DEDC;
+    --fill-quat: rgba(230, 224, 233, 0.1);
+    --scrim: rgba(0, 0, 0, 0.48);
+    --shadow-fab: 0 6px 16px rgba(0, 0, 0, 0.45), 0 2px 4px rgba(0, 0, 0, 0.3);
+    --shadow-nav: 0 6px 18px rgba(0, 0, 0, 0.42);
+    --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.25);
+    --shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.55);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  body {
+    font-family: "Roboto", -apple-system, BlinkMacSystemFont, "PingFang SC", "Noto Sans SC", sans-serif;
+    background: radial-gradient(circle at 20% 10%, #241d35 0%, #111016 55%);
+    color: var(--page-text);
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    overflow-x: hidden;
+  }
+
+  .workspace {
+    display: grid;
+    grid-template-columns: auto minmax(340px, 460px);
+    gap: 32px;
+    align-items: start;
+    max-width: 1000px;
+    width: 100%;
+  }
+
+  @media (max-width: 880px) {
+    .workspace {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+  }
+
+  /* ==========================================================================
+     Pixel Phone Hardware Frame
+     ========================================================================== */
+  .phone-bezel {
+    width: 408px;
+    padding: 10px;
+    border-radius: 48px;
+    background: linear-gradient(145deg, #2d2a36 0%, #19181f 100%);
+    box-shadow:
+      0 30px 70px rgba(0, 0, 0, 0.55),
+      0 0 0 1px rgba(255, 255, 255, 0.12),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.04);
+    position: relative;
+  }
+
+  .phone-screen {
+    width: 388px;
+    height: 800px;
+    border-radius: 38px;
+    background: var(--bg);
+    color: var(--text-primary);
+    position: relative;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+    transition: background-color 0.25s ease, color 0.25s ease;
+    user-select: none;
+  }
+
+  /* Android Status Bar */
+  .status-bar {
+    height: 40px;
+    padding: 12px 24px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+    position: relative;
+    z-index: 5;
+    flex-shrink: 0;
+  }
+
+  .camera-dot {
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #0d0d11;
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    box-shadow: inset 0 0 2px rgba(255, 255, 255, 0.2);
+  }
+
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    opacity: 0.85;
+  }
+
+  /* Top Bar (HomeTopBar.android.tsx) */
+  .top-bar {
+    height: 56px;
+    padding: 0 8px 0 20px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+  }
+
+  .top-bar-title {
+    flex: 1;
+    font-size: 21px;
+    font-weight: 500;
+    letter-spacing: 0.15px;
+    color: var(--text-primary);
+  }
+
+  .m3-icon-btn {
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+  }
+  .m3-icon-btn:hover { background: var(--fill-quat); }
+
+  /* 2-Column Clipboard Grid */
+  .grid-scroll {
+    flex: 1;
+    overflow-y: auto;
+    padding: 4px 14px 116px;
+    scrollbar-width: none;
+  }
+  .grid-scroll::-webkit-scrollbar { display: none; }
+
+  .card-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .clip-card {
+    background: var(--surface-lowest);
+    border-radius: 20px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-shadow: var(--shadow-card);
+    border: 1px solid color-mix(in srgb, var(--separator) 35%, transparent);
+    cursor: pointer;
+    transition: transform 0.15s ease, background-color 0.2s ease, border-color 0.2s ease;
+    position: relative;
+    overflow: hidden;
+  }
+  .clip-card:active { transform: scale(0.97); }
+  .clip-card:hover { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
+
+  .clip-thumb {
+    width: 100%;
+    height: 86px;
+    border-radius: 12px;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .clip-thumb.photo-1 {
+    background: linear-gradient(135deg, #5e72e4 0%, #825ee4 48%, #f56036 100%);
+  }
+  .clip-thumb.photo-2 {
+    background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+  }
+  .clip-thumb.file-box {
+    background: var(--surface-high);
+    color: var(--accent);
+  }
+
+  .clip-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.35;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .clip-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-secondary);
+    margin-top: auto;
+  }
+
+  .clip-send-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 8px;
+    border-radius: 99px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    font-size: 10.5px;
+    font-weight: 600;
+  }
+
+  /* ==========================================================================
+     Floating Navigation Pill (MainNavigationBar.tsx)
+     ========================================================================== */
+  .floating-nav {
+    position: absolute;
+    left: 16px;
+    bottom: 24px;
+    height: 64px;
+    padding: 0 8px;
+    border-radius: 32px;
+    background: var(--surface-mid);
+    box-shadow: var(--shadow-nav);
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    z-index: 12;
+    transition: transform 0.24s cubic-bezier(0.2, 0, 0, 1), opacity 0.2s ease;
+  }
+  .floating-nav.hidden-by-menu {
+    opacity: 0;
+    transform: translateY(20px) scale(0.95);
+    pointer-events: none;
+  }
+
+  .nav-item {
+    height: 48px;
+    padding: 0 16px;
+    border-radius: 24px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: var(--text-secondary);
+    font-size: 10.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+  .nav-item.active {
+    background: var(--secondary-container);
+    color: var(--on-secondary-container);
+    font-weight: 600;
+  }
+
+  /* Gesture Indicator */
+  .gesture-pill {
+    position: absolute;
+    bottom: 7px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text-primary) 28%, transparent);
+    z-index: 60;
+    pointer-events: none;
+  }
+
+  /* ==========================================================================
+     Scrim & M3 Expressive FAB Menu (AddActionsFab.android.tsx)
+     ========================================================================== */
+  .fab-scrim {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 15;
+    transition: opacity 0.22s ease;
+  }
+  .fab-scrim.visible {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .fab-menu {
+    position: absolute;
+    right: 16px;
+    bottom: 92px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 6px;
+    z-index: 21;
+    pointer-events: none;
+  }
+  .fab-menu.open {
+    pointer-events: auto;
+  }
+
+  .fab-menu-item {
+    height: 52px;
+    padding: 0 22px 0 18px;
+    border-radius: 26px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    border: none;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 14.5px;
+    font-weight: 500;
+    box-shadow: var(--shadow-fab);
+    cursor: pointer;
+    opacity: 0;
+    transform: translateY(16px) scale(0.9);
+    transition:
+      opacity 0.2s ease,
+      transform 0.28s cubic-bezier(0.2, 1.15, 0.35, 1),
+      filter 0.15s ease;
+  }
+  .fab-menu-item:hover { filter: brightness(0.96); }
+  .fab-menu-item:active { transform: scale(0.96); }
+
+  .fab-menu.open .fab-menu-item {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  .fab-menu.open .fab-menu-item:nth-child(4) { transition-delay: 0ms; }
+  .fab-menu.open .fab-menu-item:nth-child(3) { transition-delay: 35ms; }
+  .fab-menu.open .fab-menu-item:nth-child(2) { transition-delay: 70ms; }
+  .fab-menu.open .fab-menu-item:nth-child(1) { transition-delay: 105ms; }
+
+  /* ==========================================================================
+     THE ENHANCED ANDROID FAB (Idle / Menu Open / Transfer Progress Avatar Ring)
+     Center-aligned with Floating Nav Pill (bottom: 24 + 64/2 = 56px center)
+     ========================================================================== */
+  .fab-anchor {
+    position: absolute;
+    right: 16px;
+    bottom: 28px; /* 28 + 56/2 = 56px center, matches nav pill 24 + 64/2 = 56px */
+    width: 56px;
+    height: 56px;
+    z-index: 25;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .fab-btn {
+    width: 56px;
+    height: 56px;
+    border-radius: 16px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    border: none;
+    box-shadow: var(--shadow-fab);
+    cursor: pointer;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    transition:
+      width 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
+      height 0.36s cubic-bezier(0.34, 1.45, 0.64, 1),
+      border-radius 0.32s cubic-bezier(0.2, 0, 0, 1),
+      background-color 0.25s ease,
+      transform 0.18s cubic-bezier(0.2, 0, 0, 1),
+      box-shadow 0.25s ease;
+  }
+  .fab-btn:active { transform: scale(0.93); }
+
+  /* State: Menu Open */
+  .fab-btn.menu-open {
+    border-radius: 28px;
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* State: Transferring / Success / Relay / Failed — 保持 M3 圆角矩形而非纯圆 */
+  .fab-btn.transfer-mode {
+    width: 62px;
+    height: 62px;
+    border-radius: 18px;
+    background: var(--surface-lowest);
+    color: var(--text-primary);
+  }
+
+  .fab-btn.phase-success {
+    animation: fabPop 0.45s cubic-bezier(0.2, 1.5, 0.4, 1);
+  }
+  .fab-btn.phase-failed {
+    animation: fabShake 0.42s ease;
+  }
+
+  @keyframes fabPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.12); }
+    100% { transform: scale(1); }
+  }
+  @keyframes fabShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-5px); }
+    45% { transform: translateX(5px); }
+    70% { transform: translateX(-3px); }
+    85% { transform: translateX(3px); }
+  }
+
+  /* Plus Icon Layer */
+  .fab-plus-layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition:
+      transform 0.32s cubic-bezier(0.2, 1.2, 0.4, 1),
+      opacity 0.2s ease;
+  }
+  .fab-btn.menu-open .fab-plus-layer {
+    transform: rotate(45deg);
+  }
+  .fab-btn.transfer-mode .fab-plus-layer {
+    opacity: 0;
+    transform: scale(0.35) rotate(-90deg);
+    pointer-events: none;
+  }
+
+  /* Transfer Progress Ring + Peer Avatar Layer */
+  .fab-transfer-layer {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.45);
+    pointer-events: none;
+    transition:
+      opacity 0.24s ease,
+      transform 0.38s cubic-bezier(0.34, 1.4, 0.64, 1);
+  }
+  .fab-btn.transfer-mode .fab-transfer-layer {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .fab-ring-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+
+  .fab-ring-track {
+    fill: none;
+    stroke: var(--surface-highest);
+    stroke-width: 3.8;
+  }
+
+  .fab-ring-arc {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 3.8;
+    stroke-linecap: round;
+    transition: stroke-dashoffset 0.22s cubic-bezier(0.2, 0, 0, 1), stroke 0.25s ease;
+  }
+
+  .fab-btn.phase-preparing .fab-ring-arc {
+    animation: chasePerimeter 1.25s linear infinite;
+  }
+  @keyframes chasePerimeter {
+    from { stroke-dashoffset: 0; }
+    to { stroke-dashoffset: -204.5; }
+  }
+
+  .fab-avatar-inner {
+    width: 46px;
+    height: 46px;
+    border-radius: 12px;
+    background: var(--surface-high);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: background-color 0.25s ease, transform 0.25s ease;
+  }
+
+  .fab-btn.phase-sending .fab-avatar-inner {
+    animation: subtleBreathe 2.2s ease-in-out infinite;
+  }
+  @keyframes subtleBreathe {
+    0%, 100% { transform: scale(1); }
+    50% { transform: scale(0.95); }
+  }
+
+  /* Bottom-right mini status/device badge on FAB */
+  .fab-corner-badge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 20px;
+    height: 20px;
+    border-radius: 10px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    border: 2px solid var(--surface-lowest);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background-color 0.22s ease, color 0.22s ease, transform 0.25s cubic-bezier(0.34, 1.5, 0.64, 1);
+  }
+
+  /* Top-right multi-peer counter badge */
+  .fab-count-badge {
+    position: absolute;
+    top: -4px;
+    right: -4px;
+    min-width: 20px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--on-accent);
+    border: 2px solid var(--bg);
+    font-size: 10.5px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0;
+    transform: scale(0.5);
+    transition: opacity 0.2s ease, transform 0.28s cubic-bezier(0.34, 1.5, 0.64, 1);
+  }
+  .fab-count-badge.visible {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  /* Soft ripple halo when handoff from SendSheet happens */
+  .fab-handoff-halo {
+    position: absolute;
+    inset: -6px;
+    border-radius: 23px;
+    border: 2.5px solid var(--accent);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .fab-handoff-halo.pulse {
+    animation: handoffPulse 0.75s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  @keyframes handoffPulse {
+    0% { opacity: 0.85; transform: scale(0.82); }
+    100% { opacity: 0; transform: scale(1.42); }
+  }
+
+  /* ==========================================================================
+     Transfer Status Popover Card (Tap FAB while transferring)
+     ========================================================================== */
+  .transfer-popover {
+    position: absolute;
+    right: 16px;
+    left: 16px;
+    bottom: 98px;
+    background: var(--surface-low);
+    border-radius: 26px;
+    padding: 16px;
+    box-shadow: var(--shadow-popover);
+    border: 1px solid color-mix(in srgb, var(--separator) 45%, transparent);
+    z-index: 22;
+    opacity: 0;
+    transform: translateY(18px) scale(0.94);
+    transform-origin: bottom right;
+    pointer-events: none;
+    transition:
+      opacity 0.2s ease,
+      transform 0.28s cubic-bezier(0.2, 1.12, 0.35, 1);
+  }
+  .transfer-popover.open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    pointer-events: auto;
+  }
+
+  .tp-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid color-mix(in srgb, var(--separator) 45%, transparent);
+  }
+  .tp-file-icon {
+    width: 42px;
+    height: 42px;
+    border-radius: 13px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    overflow: hidden;
+  }
+  .tp-file-info { flex: 1; min-width: 0; }
+  .tp-file-name {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tp-file-sub {
+    font-size: 12px;
+    color: var(--text-secondary);
+    margin-top: 2px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tp-peer-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 12px 0;
+    max-height: 200px;
+    overflow-y: auto;
+  }
+
+  .tp-peer-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    background: var(--surface-lowest);
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+
+  .tp-peer-avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 11px;
+    background: var(--surface-high);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .tp-peer-meta { flex: 1; min-width: 0; }
+  .tp-peer-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 5px;
+  }
+  .tp-peer-name {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .tp-peer-status {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .tp-peer-status.success { color: var(--success); }
+  .tp-peer-status.relay { color: var(--info); }
+  .tp-peer-status.failed { color: var(--error); }
+
+  .tp-bar-track {
+    height: 5px;
+    border-radius: 3px;
+    background: var(--surface-highest);
+    overflow: hidden;
+  }
+  .tp-bar-fill {
+    height: 100%;
+    border-radius: 3px;
+    background: var(--accent);
+    transition: width 0.2s linear, background-color 0.25s ease;
+  }
+  .tp-bar-fill.success { background: var(--success); }
+  .tp-bar-fill.relay { background: var(--info); }
+  .tp-bar-fill.failed { background: var(--error); }
+
+  .tp-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding-top: 4px;
+  }
+
+  .m3-btn {
+    height: 38px;
+    padding: 0 14px;
+    border-radius: 19px;
+    border: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    transition: filter 0.15s ease, transform 0.12s ease;
+  }
+  .m3-btn:active { transform: scale(0.96); }
+  .m3-btn.danger-tonal {
+    background: var(--error-container);
+    color: var(--on-error-container);
+  }
+  .m3-btn.tonal {
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+  }
+  .m3-btn.surface-btn {
+    background: var(--surface-high);
+    color: var(--text-primary);
+  }
+  .m3-btn.filled {
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  /* ==========================================================================
+     Snackbar (M3 Inverse Surface above Floating Nav)
+     ========================================================================== */
+  .snackbar {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    bottom: 98px;
+    background: var(--inverse-surface);
+    color: var(--inverse-on-surface);
+    padding: 12px 16px;
+    border-radius: 14px;
+    font-size: 13px;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+    z-index: 30;
+    opacity: 0;
+    transform: translateY(14px);
+    pointer-events: none;
+    transition: opacity 0.22s ease, transform 0.25s cubic-bezier(0.2, 0, 0, 1);
+  }
+  .snackbar.visible {
+    opacity: 1;
+    transform: translateY(0);
+    pointer-events: auto;
+  }
+  .snackbar-action {
+    color: var(--inverse-accent);
+    font-weight: 700;
+    font-size: 12.5px;
+    background: none;
+    border: none;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  /* ==========================================================================
+     SendSheet Bottom Sheet (Faithful to SendSheet.tsx)
+     ========================================================================== */
+  .sheet-backdrop {
+    position: absolute;
+    inset: 0;
+    background: var(--scrim);
+    z-index: 40;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.24s ease;
+  }
+  .sheet-backdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .send-sheet {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 82%;
+    background: var(--surface-low);
+    border-radius: 28px 28px 0 0;
+    z-index: 45;
+    padding: 10px 16px 26px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    transform: translateY(104%);
+    transition: transform 0.32s cubic-bezier(0.2, 0.9, 0.25, 1);
+    box-shadow: 0 -8px 32px rgba(0, 0, 0, 0.22);
+  }
+  .send-sheet.open {
+    transform: translateY(0);
+  }
+
+  .sheet-handle {
+    width: 36px;
+    height: 4px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--border) 55%, transparent);
+    margin: 0 auto 2px;
+    cursor: pointer;
+  }
+
+  .sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sheet-title {
+    font-size: 20px;
+    font-weight: 500;
+    color: var(--text-primary);
+    flex: 1;
+  }
+  .sheet-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .tonal-chip {
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 99px;
+    background: var(--surface-high);
+    color: var(--text-primary);
+    border: none;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-radius 0.2s ease, background-color 0.2s ease, color 0.2s ease;
+  }
+  .tonal-chip.active {
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    border-radius: 12px;
+  }
+
+  .sheet-close-btn {
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    border: none;
+    background: transparent;
+    color: var(--text-secondary);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+  .sheet-close-btn:hover { background: var(--fill-quat); }
+
+  /* Background Continue Hint Banner (Shown when sheet has active transfer) */
+  .bg-continue-banner {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 12px;
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--accent-container) 65%, transparent);
+    color: var(--on-accent-container);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  .bg-continue-banner.visible {
+    display: flex;
+  }
+
+  .preview-card {
+    border-radius: 20px;
+    padding: 10px 12px;
+    background: var(--surface-high);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .preview-thumb {
+    width: 44px;
+    height: 44px;
+    border-radius: 13px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+  }
+
+  .section-header {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    padding: 0 2px;
+  }
+  .section-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--accent);
+  }
+  .section-hint {
+    font-size: 11.5px;
+    color: var(--text-secondary);
+  }
+
+  /* 2-Column Pixel-Cat Device Tile Grid */
+  .device-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    overflow-y: auto;
+    max-height: 310px;
+    padding-bottom: 4px;
+    scrollbar-width: none;
+  }
+  .device-grid::-webkit-scrollbar { display: none; }
+
+  .device-tile {
+    border-radius: 24px;
+    background: var(--surface-lowest);
+    border: 1.5px solid transparent;
+    padding: 14px 10px 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+    position: relative;
+    transition:
+      border-radius 0.22s ease,
+      background-color 0.22s ease,
+      border-color 0.2s ease,
+      transform 0.14s ease;
+  }
+  .device-tile:active { transform: scale(0.97); }
+  .device-tile.selected {
+    border-radius: 16px;
+    background: var(--accent-container);
+    border-color: var(--accent);
+  }
+  .device-tile.sending {
+    border-radius: 18px;
+    background: var(--surface-mid);
+  }
+  .device-tile.success {
+    border-radius: 20px;
+    background: var(--success-container);
+  }
+  .device-tile.relay_stored {
+    border-radius: 20px;
+    background: var(--info-container);
+  }
+  .device-tile.failed {
+    border-radius: 16px;
+    background: var(--error-container);
+  }
+
+  .tile-checkbox {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    width: 20px;
+    height: 20px;
+    border-radius: 6px;
+    border: 2px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .device-tile.selected .tile-checkbox {
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+  }
+
+  .tile-avatar-wrap {
+    width: 66px;
+    height: 66px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .tile-ring-svg {
+    position: absolute;
+    inset: 0;
+  }
+  .tile-avatar-inner {
+    width: 52px;
+    height: 52px;
+    border-radius: 14px;
+    background: var(--surface-high);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    transition: border-radius 0.22s ease, background-color 0.22s ease;
+  }
+  .device-tile.selected .tile-avatar-inner,
+  .device-tile.sending .tile-avatar-inner,
+  .device-tile.success .tile-avatar-inner,
+  .device-tile.relay_stored .tile-avatar-inner,
+  .device-tile.failed .tile-avatar-inner {
+    background: var(--surface-lowest);
+  }
+
+  .tile-corner-badge {
+    position: absolute;
+    right: -2px;
+    bottom: -2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 9px;
+    background: var(--accent-container);
+    color: var(--on-accent-container);
+    border: 2px solid var(--surface-lowest);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .tile-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+    max-width: 100%;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tile-badge {
+    padding: 3px 9px;
+    border-radius: 99px;
+    background: var(--surface-high);
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .device-tile.success .tile-name,
+  .device-tile.success .tile-badge { color: var(--on-success-container); }
+  .device-tile.relay_stored .tile-name,
+  .device-tile.relay_stored .tile-badge { color: var(--on-info-container); }
+  .device-tile.failed .tile-name,
+  .device-tile.failed .tile-badge { color: var(--on-error-container); }
+
+  .broadcast-bar {
+    border-radius: 20px;
+    background: var(--surface-high);
+    padding: 10px 12px 10px 14px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .multi-footer {
+    display: flex;
+    gap: 10px;
+  }
+
+  /* ==========================================================================
+     Right-Side Interactive Control Panel & Spec Guide
+     ========================================================================== */
+  .control-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .panel-card {
+    background: var(--page-panel);
+    border: 1px solid var(--page-panel-border);
+    border-radius: 22px;
+    padding: 20px;
+  }
+
+  .panel-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+
+  .panel-title {
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: -0.2px;
+  }
+
+  .panel-sub {
+    font-size: 13px;
+    color: var(--page-muted);
+    line-height: 1.5;
+  }
+
+  .theme-toggle {
+    display: inline-flex;
+    background: rgba(255, 255, 255, 0.06);
+    border-radius: 99px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .theme-toggle button {
+    border: none;
+    background: transparent;
+    color: var(--page-muted);
+    font-size: 12px;
+    font-weight: 600;
+    padding: 5px 12px;
+    border-radius: 99px;
+    cursor: pointer;
+    transition: all 0.18s ease;
+  }
+  .theme-toggle button.active {
+    background: #6750A4;
+    color: #fff;
+  }
+
+  .section-kicker {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.8px;
+    color: #D0BCFF;
+    margin-bottom: 10px;
+  }
+
+  .scenario-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+
+  .scenario-btn {
+    background: rgba(255, 255, 255, 0.045);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 14px;
+    padding: 11px 12px;
+    color: var(--page-text);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.18s ease, border-color 0.18s ease, transform 0.12s ease;
+  }
+  .scenario-btn:hover {
+    background: rgba(208, 188, 255, 0.1);
+    border-color: rgba(208, 188, 255, 0.35);
+  }
+  .scenario-btn:active { transform: scale(0.98); }
+  .scenario-btn.full { grid-column: 1 / -1; }
+
+  .scenario-btn strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 3px;
+  }
+  .scenario-btn span {
+    display: block;
+    font-size: 11.5px;
+    color: var(--page-muted);
+    line-height: 1.35;
+  }
+
+  /* Scrubber Controls */
+  .scrubber-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 10px;
+  }
+  .scrubber-row input[type="range"] {
+    flex: 1;
+    accent-color: #D0BCFF;
+    cursor: pointer;
+  }
+  .pill-mini {
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--page-text);
+    border-radius: 99px;
+    padding: 5px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .pill-mini.active {
+    background: #6750A4;
+    border-color: #D0BCFF;
+  }
+
+  /* Diff Spec Table */
+  .diff-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .diff-item {
+    background: rgba(255, 255, 255, 0.03);
+    border-radius: 14px;
+    padding: 11px 13px;
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .diff-badge {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 6px;
+    margin-right: 6px;
+  }
+  .diff-badge.new { background: rgba(136, 217, 142, 0.18); color: #88D98E; }
+  .diff-badge.chg { background: rgba(208, 188, 255, 0.2); color: #D0BCFF; }
+  .diff-item p { color: var(--page-muted); margin-top: 4px; }
+
+  .state-pill-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 12px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: rgba(208, 188, 255, 0.08);
+    border: 1px solid rgba(208, 188, 255, 0.2);
+    margin-bottom: 12px;
+  }
+  .state-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #88D98E;
+    display: inline-block;
+    margin-right: 6px;
+  }
+</style>
+</head>
+<body>
+  <div class="workspace">
+    <!-- ==================== LEFT: ANDROID PHONE MOCKUP ==================== -->
+    <div class="phone-bezel">
+      <div class="phone-screen" id="phoneScreen">
+        <!-- Status Bar -->
+        <div class="status-bar">
+          <span>20:54</span>
+          <div class="camera-dot"></div>
+          <div class="status-icons">
+            <span>5G</span>
+            <span>Wi-Fi</span>
+            <span>92%</span>
+          </div>
+        </div>
+
+        <!-- Home Top Bar -->
+        <div class="top-bar">
+          <div class="top-bar-title">剪贴板</div>
+          <button class="m3-icon-btn" title="搜索">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          </button>
+          <button class="m3-icon-btn" title="更多">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="5" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="12" cy="19" r="1.8"/></svg>
+          </button>
+        </div>
+
+        <!-- 2-Column Clipboard History Grid -->
+        <div class="grid-scroll">
+          <div class="card-grid" id="cardGrid"></div>
+        </div>
+
+        <!-- Floating Bottom Navigation Pill (Android) -->
+        <div class="floating-nav" id="floatingNav">
+          <div class="nav-item active">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            <span>剪贴板</span>
+          </div>
+          <div class="nav-item">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="14" height="10" rx="2"/><path d="M2 18h14"/><rect x="16" y="10" width="6" height="10" rx="1.5"/></svg>
+            <span>设备</span>
+          </div>
+          <div class="nav-item">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span>设置</span>
+          </div>
+        </div>
+
+        <!-- Scrim for FAB Menu / Transfer Popover -->
+        <div class="fab-scrim" id="fabScrim"></div>
+
+        <!-- M3 Expressive FAB Add Menu -->
+        <div class="fab-menu" id="fabMenu">
+          <button class="fab-menu-item" data-action="photo">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></svg>
+            <span>拍照上传</span>
+          </button>
+          <button class="fab-menu-item" data-action="image">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>
+            <span>选择图片</span>
+          </button>
+          <button class="fab-menu-item" data-action="file">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>
+            <span>选择文件</span>
+          </button>
+          <button class="fab-menu-item" data-action="clipboard">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/></svg>
+            <span>上传剪贴板</span>
+          </button>
+        </div>
+
+        <!-- Transfer Status Popover (shown when tapping FAB during active/failed transfer) -->
+        <div class="transfer-popover" id="transferPopover">
+          <div class="tp-header">
+            <div class="tp-file-icon" id="tpFileIcon"></div>
+            <div class="tp-file-info">
+              <div class="tp-file-name" id="tpFileName">IMG_2026_Design.png</div>
+              <div class="tp-file-sub" id="tpFileSub">18.4 MB · 传输中 42%</div>
+            </div>
+          </div>
+          <div class="tp-peer-list" id="tpPeerList"></div>
+          <div class="tp-actions" id="tpActions"></div>
+        </div>
+
+        <!-- Snackbar -->
+        <div class="snackbar" id="snackbar">
+          <span id="snackbarText">已转入后台传输</span>
+          <button class="snackbar-action" id="snackbarAction">查看</button>
+        </div>
+
+        <!-- Enhanced FAB Button -->
+        <div class="fab-anchor">
+          <div class="fab-handoff-halo" id="fabHandoffHalo"></div>
+          <button class="fab-btn" id="fabBtn" aria-label="添加内容或查看传输进度">
+            <!-- Idle / Menu Open '+' Icon -->
+            <div class="fab-plus-layer">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+            </div>
+            <!-- Transfer Mode: Outer Rounded-Rect Progress Ring + Peer PixelCat Avatar -->
+            <div class="fab-transfer-layer">
+              <svg class="fab-ring-svg" viewBox="0 0 62 62">
+                <path class="fab-ring-track" id="fabRingTrack" />
+                <path class="fab-ring-arc" id="fabRingArc" />
+              </svg>
+              <div class="fab-avatar-inner" id="fabAvatarInner">
+                <div id="fabCatMount"></div>
+                <div class="fab-corner-badge" id="fabCornerBadge"></div>
+              </div>
+              <div class="fab-count-badge" id="fabCountBadge">×2</div>
+            </div>
+          </button>
+        </div>
+
+        <!-- SendSheet Bottom Sheet -->
+        <div class="sheet-backdrop" id="sheetBackdrop"></div>
+        <div class="send-sheet" id="sendSheet">
+          <div class="sheet-handle" id="sheetHandle" title="下滑关闭面板"></div>
+          <div class="sheet-header">
+            <div class="sheet-title" id="sheetTitle">发送到</div>
+            <div class="sheet-header-actions">
+              <button class="tonal-chip" id="sheetMultiBtn">多选</button>
+              <button class="sheet-close-btn" id="sheetCloseBtn" title="关闭面板（后台继续传输）">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+              </button>
+            </div>
+          </div>
+
+          <div class="bg-continue-banner" id="bgContinueBanner">
+            <span>关闭此面板不会取消传输，将由右下角 FAB 继续展示进度</span>
+            <button class="m3-btn tonal" style="height:28px;padding:0 10px;font-size:11.5px;" id="bannerMinimizeBtn">后台继续</button>
+          </div>
+
+          <div class="preview-card" id="sheetPreviewCard"></div>
+
+          <div class="section-header">
+            <div class="section-label" id="sheetSectionLabel">设备 · 3/4 可用</div>
+            <div class="section-hint" id="sheetSectionHint">轻点设备立即发送</div>
+          </div>
+
+          <div class="device-grid" id="sheetDeviceGrid"></div>
+
+          <div class="broadcast-bar" id="sheetBroadcastBar">
+            <div style="flex:1;min-width:0;">
+              <div style="font-size:13px;font-weight:600;color:var(--text-primary);">全部可用设备 (3)</div>
+              <div style="font-size:11px;color:var(--text-secondary);">同时发送到所有在线与中转设备</div>
+            </div>
+            <button class="m3-btn tonal" id="sheetSendAllBtn" style="height:36px;">全部发送</button>
+          </div>
+
+          <div class="multi-footer" id="sheetMultiFooter" style="display:none;">
+            <button class="m3-btn surface-btn" id="sheetMultiCancel" style="flex:0.85;height:44px;border-radius:22px;">取消</button>
+            <button class="m3-btn filled" id="sheetMultiSend" style="flex:1.5;height:44px;border-radius:22px;">发送到 0 台设备</button>
+          </div>
+        </div>
+
+        <div class="gesture-pill"></div>
+      </div>
+    </div>
+
+    <!-- ==================== RIGHT: INTERACTIVE DEMO CONTROLS & SPEC ==================== -->
+    <div class="control-panel">
+      <div class="panel-card">
+        <div class="panel-title-row">
+          <div class="panel-title">Android FAB 传输进度原型</div>
+          <div class="theme-toggle">
+            <button id="themeLightBtn" class="active">浅色 M3</button>
+            <button id="themeDarkBtn">深色 M3</button>
+          </div>
+        </div>
+        <div class="panel-sub">
+          直接在左侧手机内操作，或使用下方快捷场景体验：<strong>FAB 变身对端像素猫头像 + 外圈进度环</strong>，以及<strong>关闭 SendSheet 改为后台交接给 FAB</strong>。
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="state-pill-bar">
+          <div><span class="state-dot" id="stateDot"></span><strong id="stateSummary">FAB 空闲态（+ 添加按钮）</strong></div>
+          <span id="statePct" style="font-variant-numeric:tabular-nums;color:#D0BCFF;font-weight:700;">—</span>
+        </div>
+
+        <div class="section-kicker">快捷交互场景</div>
+        <div class="scenario-grid">
+          <button class="scenario-btn" id="scFabImage">
+            <strong>1. FAB 上传图片（单设备）</strong>
+            <span>FAB 变形为 MacBook Pro 像素猫 + 进度环</span>
+          </button>
+          <button class="scenario-btn" id="scFabMulti">
+            <strong>2. FAB 上传大文件（多设备）</strong>
+            <span>并发发往 2 台设备，显示 ×2 角标与综合进度</span>
+          </button>
+          <button class="scenario-btn full" id="scOpenSendSheet">
+            <strong>3. 打开「分享 / 发送到」Sheet → 体验关闭后交接给 FAB</strong>
+            <span>点击设备开始传输后，点右上角 × / 遮罩 / 后台继续关闭 Sheet，传输不取消并无缝交接给右下角 FAB</span>
+          </button>
+          <button class="scenario-btn" id="scRelay">
+            <strong>4. 模拟中转暂存（Relay）</strong>
+            <span>完成后蓝色满环 + 云朵徽章，2s 后恢复 +</span>
+          </button>
+          <button class="scenario-btn" id="scFail">
+            <strong>5. 模拟传输失败（Failed）</strong>
+            <span>红色环 + 抖动常驻，点击 FAB 可重试或清除</span>
+          </button>
+        </div>
+
+        <div class="section-kicker" style="margin-top:16px;">进度调试器（逐帧审视动效）</div>
+        <div class="scrubber-row">
+          <button class="pill-mini" id="pauseBtn">暂停</button>
+          <input type="range" id="progressSlider" min="0" max="100" value="0" />
+          <button class="pill-mini" id="speedBtn">1×</button>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="section-kicker">交互变更设计说明</div>
+        <div class="diff-list">
+          <div class="diff-item">
+            <span class="diff-badge new">新增</span><strong>FAB 传输进度态（圆角矩形同心进度环）</strong>
+            <p>上传图片/文件等待传输时，FAB 保持 M3 圆角矩形形态（56dp → 62dp，<code>r=18dp</code>，与左下导航胶囊中心对齐），中央弹出对端 PixelCat 头像（<code>r=12dp</code>），外圈 3.8dp 同心圆角矩形进度轨顺时针绘制进度，与 SendSheet 视觉语言一致。</p>
+          </div>
+          <div class="diff-item">
+            <span class="diff-badge chg">变更</span><strong>关闭 SendSheet 不再取消传输</strong>
+            <p>原逻辑 <code>SendSheetHost.close()</code> 调用 <code>sendSession.cancel()</code>；新方案改为仅关闭 Sheet 并将活跃 <code>operation_id</code> 托管给全局传输状态，由 FAB 接管进度展示。</p>
+          </div>
+          <div class="diff-item">
+            <span class="diff-badge new">新增</span><strong>点击进度态 FAB → 传输控制浮卡</strong>
+            <p>提供显式「取消传输」入口（替代原误关 Sheet 即取消）、各设备明细进度、「重新打开 SendSheet」以及「继续添加内容」快捷入口。</p>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ============================================================================
+   1. Exact PixelCatSvg Renderer (ported from FingerprintCatSvg.tsx)
+   ============================================================================ */
+const CAT_PALETTE = {
+  c: '#e8a45c', d: '#c9803a', i: '#2a2330', p: '#f4a6b7',
+  w: '#ffffff', y: '#f5c518', r: '#e5484d', b: '#3e7bfa',
+  v: '#8e4ec6', k: '#4f4a56', l: '#39343f', q: '#d9d6d2',
+  s: '#b9bdc8', t: '#777e8b', a: '#eed6ae', h: '#b08b63', n: '#6b4a3c',
+};
+const COAT_BASE = [
+  ['k', 'l'], ['c', 'd'], ['k', 'l'], ['w', 'q'],
+  ['s', 't'], ['a', 'h'], ['k', 'l'], ['a', 'h'],
+];
+
+function renderPixelCatSVG(f, size) {
+  const W = 20, H = 18;
+  const g = Array.from({ length: H }, () => Array(W).fill(null));
+  const px = (x, y, c) => { if (x >= 0 && x < W && y >= 0 && y < H) g[y][x] = c; };
+  const rect = (x, y, w, h, c) => { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) px(x + i, y + j, c); };
+  const mirror = (x, y, w, h, c) => { rect(x, y, w, h, c); rect(W - x - w, y, w, h, c); };
+
+  if (f.tail === 0) { rect(16, 5, 2, 12, 'c'); rect(15, 15, 1, 2, 'c'); }
+  else if (f.tail === 1) { rect(15, 14, 5, 2, 'c'); }
+  else if (f.tail === 2) { rect(15, 15, 4, 2, 'c'); rect(18, 11, 2, 5, 'c'); rect(16, 11, 3, 2, 'c'); }
+  else { rect(15, 15, 2, 2, 'c'); }
+
+  rect(5, 12, 10, 6, 'c');
+  rect(5, 17, 10, 1, 'd');
+  rect(4, 4, 12, 8, 'c');
+
+  if (f.ears === 0) {
+    mirror(4, 3, 4, 1, 'c'); mirror(4, 2, 3, 1, 'c'); mirror(4, 1, 2, 1, 'c'); mirror(4, 0, 1, 1, 'c'); mirror(5, 2, 1, 2, 'p');
+  } else if (f.ears === 1) {
+    mirror(5, 0, 2, 1, 'c'); mirror(4, 1, 4, 3, 'c'); mirror(5, 2, 2, 1, 'p');
+  } else if (f.ears === 2) {
+    mirror(4, 3, 4, 1, 'c'); mirror(3, 2, 5, 1, 'c'); mirror(2, 1, 3, 1, 'c'); mirror(2, 2, 1, 1, 'c'); mirror(5, 2, 1, 1, 'p');
+  } else {
+    mirror(4, 0, 1, 1, 'c'); mirror(6, 0, 1, 1, 'c'); mirror(4, 1, 4, 3, 'c'); mirror(5, 2, 2, 1, 'p');
+  }
+
+  const [base, shadow] = COAT_BASE[f.coat];
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const pixel = g[y][x];
+      if (pixel !== 'c' && pixel !== 'd') continue;
+      const isPoint = f.coat === 7 && (y < 4 || x >= 16 || (x === 15 && y >= 12) || y >= 16);
+      g[y][x] = isPoint ? 'n' : pixel === 'c' ? base : shadow;
+    }
+  }
+  if (f.coat === 1) { rect(6, 4, 8, 2, 'd'); rect(5, 14, 10, 1, 'd'); rect(5, 16, 10, 1, 'd'); }
+  else if (f.coat === 2) { rect(4, 9, 12, 3, 'w'); rect(6, 14, 8, 3, 'w'); }
+  else if (f.coat === 3) { rect(4, 4, 5, 5, 'k'); rect(11, 14, 4, 4, 'k'); rect(11, 4, 5, 5, 'c'); rect(5, 12, 4, 6, 'c'); }
+  else if (f.coat === 4) { rect(4, 4, 3, 2, 't'); rect(13, 4, 3, 2, 't'); mirror(5, 14, 3, 2, 't'); }
+  else if (f.coat === 6) { rect(4, 4, 5, 2, 'c'); rect(13, 9, 3, 3, 'c'); rect(5, 12, 4, 6, 'c'); rect(12, 15, 3, 3, 'c'); }
+  else if (f.coat === 7) { rect(5, 5, 10, 7, 'n'); }
+
+  const darkMouth = f.coat === 0 || f.coat === 6 || f.coat === 7;
+  const darkEyes = darkMouth || f.coat === 2;
+  const leftEye = darkEyes || f.coat === 3 ? 'w' : 'i';
+  const rightEye = darkEyes ? 'w' : 'i';
+  const mouth = darkMouth ? 'w' : 'i';
+  const eyeOpen = (x, ink) => { rect(x, 6, 2, 3, ink); px(x, 6, ink === 'w' ? 'i' : 'w'); };
+  const eyeClosed = (x, ink) => { px(x - 1, 6, ink); px(x, 7, ink); px(x + 1, 7, ink); px(x + 2, 6, ink); };
+  if (f.eyes === 0) { eyeOpen(6, leftEye); eyeOpen(12, rightEye); }
+  else if (f.eyes === 1) { rect(5, 7, 4, 1, leftEye); rect(11, 7, 4, 1, rightEye); }
+  else if (f.eyes === 2) { eyeClosed(6, leftEye); eyeClosed(12, rightEye); }
+  else { eyeOpen(6, leftEye); eyeClosed(12, rightEye); }
+
+  rect(9, 8, 2, 1, 'p');
+  if (f.mouth === 0) { px(7, 9, mouth); px(12, 9, mouth); rect(8, 10, 4, 1, mouth); }
+  else if (f.mouth === 1) { rect(8, 9, 4, 3, mouth); rect(9, 11, 2, 1, 'p'); }
+  else if (f.mouth === 2) { px(7, 9, mouth); px(12, 9, mouth); rect(8, 10, 4, 1, mouth); rect(9, 11, 2, 1, 'p'); }
+  else { rect(8, 10, 4, 1, mouth); }
+
+  if (f.accessory === 1) { rect(6, 12, 8, 1, 'r'); rect(9, 13, 2, 2, 'y'); px(9, 13, 'w'); }
+  else if (f.accessory === 2) { rect(5, 12, 10, 2, 'b'); rect(12, 14, 2, 3, 'b'); }
+  else if (f.accessory === 3) { rect(7, 12, 2, 2, 'v'); rect(11, 12, 2, 2, 'v'); rect(9, 12, 2, 2, 'r'); }
+
+  let rects = '';
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const code = g[y][x];
+      if (code && CAT_PALETTE[code]) {
+        rects += `<rect x="${x}" y="${y}" width="1.05" height="1.05" fill="${CAT_PALETTE[code]}"/>`;
+      }
+    }
+  }
+  const h = Math.round((size * 21) / 23);
+  return `<svg width="${size}" height="${h}" viewBox="-1.5 -1.5 23 21" style="display:block;">${rects}</svg>`;
+}
+
+/* ============================================================================
+   2. Data Fixtures
+   ============================================================================ */
+const DEVICES = [
+  {
+    id: 'macbook',
+    name: 'MacBook Pro',
+    kind: 'computer',
+    status: 'connected',
+    cat: { coat: 1, ears: 0, eyes: 0, mouth: 2, tail: 0, accessory: 1 },
+  },
+  {
+    id: 'ipad',
+    name: 'iPad Air',
+    kind: 'tablet',
+    status: 'connected',
+    cat: { coat: 3, ears: 1, eyes: 3, mouth: 0, tail: 2, accessory: 2 },
+  },
+  {
+    id: 'thinkpad',
+    name: 'ThinkPad X1',
+    kind: 'computer',
+    status: 'relay',
+    cat: { coat: 2, ears: 0, eyes: 0, mouth: 0, tail: 1, accessory: 3 },
+  },
+  {
+    id: 'iphone',
+    name: 'iPhone 16 Pro',
+    kind: 'phone',
+    status: 'offline',
+    cat: { coat: 7, ears: 2, eyes: 2, mouth: 3, tail: 3, accessory: 0 },
+  },
+];
+
+const CLIPBOARD_ITEMS = [
+  {
+    id: 'c1',
+    type: 'Image',
+    name: 'IMG_2026_Design.png',
+    size: '18.4 MB',
+    time: '刚刚',
+    thumbClass: 'photo-1',
+  },
+  {
+    id: 'c2',
+    type: 'File',
+    name: 'Release_Notes_v2.zip',
+    size: '42.6 MB',
+    time: '3 分钟前',
+    thumbClass: 'file-box',
+  },
+  {
+    id: 'c3',
+    type: 'Image',
+    name: 'BoardUI_Mockup.webp',
+    size: '6.8 MB',
+    time: '12 分钟前',
+    thumbClass: 'photo-2',
+  },
+  {
+    id: 'c4',
+    type: 'File',
+    name: 'Q4_Architecture.pdf',
+    size: '14.2 MB',
+    time: '1 小时前',
+    thumbClass: 'file-box',
+  },
+];
+
+function deviceKindSvg(kind, size = 10) {
+  if (kind === 'computer') return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M2 20h20"/></svg>`;
+  if (kind === 'tablet') return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M12 18h.01"/></svg>`;
+  return `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></svg>`;
+}
+
+function phaseBadgeSvg(phase) {
+  if (phase === 'success') return `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>`;
+  if (phase === 'relay_stored') return `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`;
+  if (phase === 'failed') return `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="M12 8v5M12 16.5h.01"/></svg>`;
+  return null;
+}
+
+/* ============================================================================
+   3. Application State
+   ============================================================================ */
+const state = {
+  dark: false,
+  fabMenuOpen: false,
+  popoverOpen: false,
+  sheetOpen: false,
+  sheetMulti: false,
+  sheetSelected: new Set(),
+  sheetItem: CLIPBOARD_ITEMS[0],
+
+  // Active background transfer job (shared between SendSheet & FAB!)
+  // job = null | { item, forceOutcome: 'normal'|'relay'|'fail', peers: [{ id, phase, progress, speed }] }
+  job: null,
+  paused: false,
+  speedMult: 1,
+  autoResetTimer: null,
+  snackbarTimer: null,
+};
+
+const FAB_RING_PATH = roundedRectRingPath(62, 3.8, 16.5);
+const TILE_RING_PATH = roundedRectRingPath(66, 4, 19);
+
+function roundedRectRingPath(size, strokeWidth, cornerRadius) {
+  const inset = strokeWidth / 2;
+  const side = size - strokeWidth;
+  const r = Math.max(0, Math.min(cornerRadius, side / 2));
+  const left = inset, top = inset, right = inset + side, bottom = inset + side, midX = size / 2;
+  const d = [
+    `M ${midX} ${top}`,
+    `H ${right - r}`,
+    `A ${r} ${r} 0 0 1 ${right} ${top + r}`,
+    `V ${bottom - r}`,
+    `A ${r} ${r} 0 0 1 ${right - r} ${bottom}`,
+    `H ${left + r}`,
+    `A ${r} ${r} 0 0 1 ${left} ${bottom - r}`,
+    `V ${top + r}`,
+    `A ${r} ${r} 0 0 1 ${left + r} ${top}`,
+    `Z`,
+  ].join(' ');
+  const perimeter = 4 * (side - 2 * r) + 2 * Math.PI * r;
+  return { d, perimeter };
+}
+
+/* ============================================================================
+   4. Transfer Engine Simulation
+   ============================================================================ */
+function startTransfer({ item, deviceIds, forceOutcome = 'normal', fromSheet = false }) {
+  clearTimeout(state.autoResetTimer);
+  state.fabMenuOpen = false;
+
+  const existingPeers = state.job && state.job.item.id === item.id ? state.job.peers : [];
+  const nextPeers = [...existingPeers];
+
+  for (const id of deviceIds) {
+    const idx = nextPeers.findIndex((p) => p.id === id);
+    const dev = DEVICES.find((d) => d.id === id);
+    const entry = {
+      id,
+      phase: 'preparing',
+      progress: 0.08,
+      speed: dev?.status === 'relay' ? '2.4 MB/s' : '8.6 MB/s',
+      forceOutcome: forceOutcome !== 'normal' ? forceOutcome : (dev?.status === 'relay' ? 'relay' : 'normal'),
+    };
+    if (idx >= 0) nextPeers[idx] = entry;
+    else nextPeers.push(entry);
+  }
+
+  state.job = { item, peers: nextPeers };
+  state.paused = false;
+
+  if (!fromSheet) {
+    triggerFabHandoffHalo();
+  }
+  renderAll();
+}
+
+function getAggregateJobState() {
+  if (!state.job || state.job.peers.length === 0) return null;
+  const peers = state.job.peers;
+  const active = peers.filter((p) => ['preparing', 'sending', 'confirming'].includes(p.phase));
+  const failed = peers.filter((p) => p.phase === 'failed');
+  const relay = peers.filter((p) => p.phase === 'relay_stored');
+  const success = peers.filter((p) => p.phase === 'success');
+
+  const avgProgress = peers.reduce((sum, p) => sum + p.progress, 0) / peers.length;
+  let phase = 'sending';
+  if (active.length > 0) {
+    if (active.every((p) => p.phase === 'preparing')) phase = 'preparing';
+    else if (active.every((p) => p.phase === 'confirming')) phase = 'confirming';
+    else phase = 'sending';
+  } else if (failed.length > 0) {
+    phase = 'failed';
+  } else if (relay.length === peers.length) {
+    phase = 'relay_stored';
+  } else if (success.length + relay.length === peers.length) {
+    phase = 'success';
+  }
+
+  // Primary peer shown inside FAB avatar: first active, else first failed, else first
+  const primaryPeer = active[0] || failed[0] || peers[0];
+  const primaryDevice = DEVICES.find((d) => d.id === primaryPeer.id) || DEVICES[0];
+
+  return {
+    phase,
+    progress: avgProgress,
+    primaryDevice,
+    totalCount: peers.length,
+    activeCount: active.length,
+    hasActive: active.length > 0,
+  };
+}
+
+function tickTransfer() {
+  if (!state.job || state.paused) return;
+  let changed = false;
+  let justFinishedAll = false;
+
+  const wasActive = state.job.peers.some((p) => ['preparing', 'sending', 'confirming'].includes(p.phase));
+
+  for (const p of state.job.peers) {
+    if (p.phase === 'preparing') {
+      p.progress += 0.015 * state.speedMult;
+      if (p.progress >= 0.14) p.phase = 'sending';
+      changed = true;
+    } else if (p.phase === 'sending') {
+      const rate = p.id === 'ipad' ? 0.0085 : 0.012;
+      p.progress += rate * state.speedMult;
+      if (p.forceOutcome === 'fail' && p.progress >= 0.58) {
+        p.phase = 'failed';
+        p.progress = 1;
+      } else if (p.progress >= 0.92) {
+        p.progress = 0.92;
+        p.phase = 'confirming';
+      }
+      changed = true;
+    } else if (p.phase === 'confirming') {
+      p.progress += 0.008 * state.speedMult;
+      if (p.progress >= 0.99) {
+        p.progress = 1;
+        p.phase = p.forceOutcome === 'relay' ? 'relay_stored' : 'success';
+      }
+      changed = true;
+    }
+  }
+
+  const nowActive = state.job.peers.some((p) => ['preparing', 'sending', 'confirming'].includes(p.phase));
+  if (wasActive && !nowActive) {
+    justFinishedAll = true;
+  }
+
+  if (changed) {
+    renderAll();
+    if (justFinishedAll) {
+      const agg = getAggregateJobState();
+      if (agg && (agg.phase === 'success' || agg.phase === 'relay_stored')) {
+        if (!state.sheetOpen) {
+          showSnackbar(
+            agg.phase === 'relay_stored'
+              ? `已暂存至中转 · ${agg.primaryDevice.name}`
+              : `已发送至 ${agg.totalCount > 1 ? agg.totalCount + ' 台设备' : agg.primaryDevice.name}`,
+            null
+          );
+        }
+        clearTimeout(state.autoResetTimer);
+        state.autoResetTimer = setTimeout(() => {
+          if (state.job && !state.sheetOpen && !state.popoverOpen) {
+            state.job = null;
+            renderAll();
+          }
+        }, 2200);
+      } else if (agg && agg.phase === 'failed' && !state.sheetOpen) {
+        showSnackbar('传输失败，点击右下角重试', () => {
+          state.popoverOpen = true;
+          renderAll();
+        }, '查看');
+      }
+    }
+  }
+}
+
+setInterval(tickTransfer, 60);
+
+function cancelAllTransfer() {
+  clearTimeout(state.autoResetTimer);
+  state.job = null;
+  state.popoverOpen = false;
+  showSnackbar('已取消传输', null);
+  renderAll();
+}
+
+function retryFailedPeers() {
+  if (!state.job) return;
+  for (const p of state.job.peers) {
+    if (p.phase === 'failed') {
+      p.phase = 'preparing';
+      p.progress = 0.08;
+      p.forceOutcome = 'normal';
+    }
+  }
+  state.paused = false;
+  renderAll();
+}
+
+function closeSendSheet() {
+  if (!state.sheetOpen) return;
+  state.sheetOpen = false;
+  state.sheetMulti = false;
+  state.sheetSelected.clear();
+
+  const agg = getAggregateJobState();
+  if (agg && agg.hasActive) {
+    // KEY NEW BEHAVIOR: Do NOT cancel! Hand off seamlessly to FAB.
+    triggerFabHandoffHalo();
+    showSnackbar('已转入后台传输，右下角继续展示进度', () => {
+      state.popoverOpen = true;
+      renderAll();
+    }, '详情');
+  } else if (agg && (agg.phase === 'success' || agg.phase === 'relay_stored')) {
+    clearTimeout(state.autoResetTimer);
+    state.autoResetTimer = setTimeout(() => {
+      if (!state.sheetOpen && !state.popoverOpen) {
+        state.job = null;
+        renderAll();
+      }
+    }, 1600);
+  }
+  renderAll();
+}
+
+function triggerFabHandoffHalo() {
+  const halo = document.getElementById('fabHandoffHalo');
+  halo.classList.remove('pulse');
+  void halo.offsetWidth;
+  halo.classList.add('pulse');
+}
+
+function showSnackbar(text, onAction, actionLabel = '查看') {
+  const el = document.getElementById('snackbar');
+  const txt = document.getElementById('snackbarText');
+  const btn = document.getElementById('snackbarAction');
+  txt.textContent = text;
+  if (onAction) {
+    btn.style.display = 'inline-block';
+    btn.textContent = actionLabel;
+    btn.onclick = () => {
+      el.classList.remove('visible');
+      onAction();
+    };
+  } else {
+    btn.style.display = 'none';
+  }
+  el.classList.add('visible');
+  clearTimeout(state.snackbarTimer);
+  state.snackbarTimer = setTimeout(() => el.classList.remove('visible'), 3000);
+}
+
+/* ============================================================================
+   5. Rendering
+   ============================================================================ */
+function renderCards() {
+  const grid = document.getElementById('cardGrid');
+  grid.innerHTML = CLIPBOARD_ITEMS.map((item) => {
+    const thumbContent = item.type === 'Image'
+      ? `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,0.9)" stroke-width="1.8"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`
+      : `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
+    return `
+      <div class="clip-card" data-item-id="${item.id}">
+        <div class="clip-thumb ${item.thumbClass}">${thumbContent}</div>
+        <div class="clip-title">${item.name}</div>
+        <div class="clip-meta">
+          <span>${item.size}</span>
+          <span class="clip-send-pill">发送到</span>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('.clip-card').forEach((el) => {
+    el.addEventListener('click', () => {
+      const item = CLIPBOARD_ITEMS.find((c) => c.id === el.dataset.itemId);
+      if (!item) return;
+      state.sheetItem = item;
+      state.sheetOpen = true;
+      state.fabMenuOpen = false;
+      state.popoverOpen = false;
+      renderAll();
+    });
+  });
+}
+
+function renderFab() {
+  const fabBtn = document.getElementById('fabBtn');
+  const fabMenu = document.getElementById('fabMenu');
+  const fabScrim = document.getElementById('fabScrim');
+  const floatingNav = document.getElementById('floatingNav');
+  const arc = document.getElementById('fabRingArc');
+  const catMount = document.getElementById('fabCatMount');
+  const cornerBadge = document.getElementById('fabCornerBadge');
+  const countBadge = document.getElementById('fabCountBadge');
+
+  const agg = getAggregateJobState();
+  const inTransfer = Boolean(agg) && !state.fabMenuOpen;
+
+  fabBtn.classList.toggle('menu-open', state.fabMenuOpen);
+  fabBtn.classList.toggle('transfer-mode', inTransfer);
+  fabBtn.classList.remove('phase-preparing', 'phase-sending', 'phase-confirming', 'phase-success', 'phase-relay_stored', 'phase-failed');
+
+  fabMenu.classList.toggle('open', state.fabMenuOpen);
+  fabScrim.classList.toggle('visible', state.fabMenuOpen || state.popoverOpen);
+  floatingNav.classList.toggle('hidden-by-menu', state.fabMenuOpen);
+
+  if (inTransfer && agg) {
+    fabBtn.classList.add(`phase-${agg.phase}`);
+
+    // Update SVG rounded-rect progress ring
+    const track = document.getElementById('fabRingTrack');
+    if (!track.getAttribute('d')) {
+      track.setAttribute('d', FAB_RING_PATH.d);
+      arc.setAttribute('d', FAB_RING_PATH.d);
+    }
+    const perim = FAB_RING_PATH.perimeter;
+    if (agg.phase === 'preparing') {
+      arc.style.strokeDasharray = `${perim * 0.24} ${perim * 0.76}`;
+      arc.style.strokeDashoffset = '0';
+    } else {
+      arc.style.strokeDasharray = `${perim} ${perim}`;
+      const frac = Math.max(0.05, Math.min(1, agg.progress));
+      arc.style.strokeDashoffset = `${perim * (1 - frac)}`;
+    }
+
+    const style = getComputedStyle(document.getElementById('phoneScreen'));
+    const ringColor =
+      agg.phase === 'success' ? style.getPropertyValue('--success') :
+      agg.phase === 'relay_stored' ? style.getPropertyValue('--info') :
+      agg.phase === 'failed' ? style.getPropertyValue('--error') :
+      style.getPropertyValue('--accent');
+    arc.style.stroke = ringColor;
+
+    // Peer Pixel Cat avatar
+    if (catMount.dataset.catId !== agg.primaryDevice.id) {
+      catMount.innerHTML = renderPixelCatSVG(agg.primaryDevice.cat, 34);
+      catMount.dataset.catId = agg.primaryDevice.id;
+    }
+
+    // Bottom-right corner badge
+    const statusIcon = phaseBadgeSvg(agg.phase);
+    if (statusIcon) {
+      cornerBadge.innerHTML = statusIcon;
+      cornerBadge.style.background = ringColor;
+      cornerBadge.style.color = '#ffffff';
+    } else {
+      cornerBadge.innerHTML = deviceKindSvg(agg.primaryDevice.kind, 10);
+      cornerBadge.style.background = 'var(--accent-container)';
+      cornerBadge.style.color = 'var(--on-accent-container)';
+    }
+
+    // Multi-peer count badge
+    countBadge.textContent = `×${agg.totalCount}`;
+    countBadge.classList.toggle('visible', agg.totalCount > 1);
+  }
+}
+
+function renderPopover() {
+  const pop = document.getElementById('transferPopover');
+  if (!state.job) {
+    state.popoverOpen = false;
+    pop.classList.remove('open');
+    return;
+  }
+  pop.classList.toggle('open', state.popoverOpen);
+  if (!state.popoverOpen) return;
+
+  const agg = getAggregateJobState();
+  const item = state.job.item;
+
+  const iconEl = document.getElementById('tpFileIcon');
+  iconEl.className = `tp-file-icon ${item.type === 'Image' ? item.thumbClass : ''}`;
+  iconEl.innerHTML = item.type === 'Image'
+    ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`
+    : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`;
+
+  document.getElementById('tpFileName').textContent = item.name;
+  const pct = Math.round(agg.progress * 100);
+  const phaseLabel =
+    agg.phase === 'preparing' ? '准备传输…' :
+    agg.phase === 'confirming' ? '等待对端确认…' :
+    agg.phase === 'success' ? '全部送达' :
+    agg.phase === 'relay_stored' ? '已暂存中转' :
+    agg.phase === 'failed' ? '部分或全部失败' :
+    `传输中 ${pct}% · ${state.job.peers[0].speed}`;
+  document.getElementById('tpFileSub').textContent = `${item.size} · ${phaseLabel}`;
+
+  const listEl = document.getElementById('tpPeerList');
+  listEl.innerHTML = state.job.peers.map((p) => {
+    const dev = DEVICES.find((d) => d.id === p.id);
+    const pPct = Math.round(p.progress * 100);
+    const statusClass = p.phase === 'success' ? 'success' : p.phase === 'relay_stored' ? 'relay' : p.phase === 'failed' ? 'failed' : '';
+    const statusTxt =
+      p.phase === 'preparing' ? '准备中…' :
+      p.phase === 'confirming' ? '确认中 92%' :
+      p.phase === 'success' ? '已送达' :
+      p.phase === 'relay_stored' ? '已暂存中转' :
+      p.phase === 'failed' ? '发送失败' :
+      `${pPct}%`;
+    return `
+      <div class="tp-peer-row">
+        <div class="tp-peer-avatar">${renderPixelCatSVG(dev.cat, 26)}</div>
+        <div class="tp-peer-meta">
+          <div class="tp-peer-top">
+            <span class="tp-peer-name">${dev.name}</span>
+            <span class="tp-peer-status ${statusClass}">${statusTxt}</span>
+          </div>
+          <div class="tp-bar-track">
+            <div class="tp-bar-fill ${statusClass}" style="width:${pPct}%"></div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join('');
+
+  const actionsEl = document.getElementById('tpActions');
+  if (agg.phase === 'failed') {
+    actionsEl.innerHTML = `
+      <button class="m3-btn surface-btn" id="tpDismissBtn" style="flex:0.8;">忽略</button>
+      <button class="m3-btn filled" id="tpRetryBtn" style="flex:1.2;">重试失败设备</button>
+    `;
+    document.getElementById('tpDismissBtn').onclick = cancelAllTransfer;
+    document.getElementById('tpRetryBtn').onclick = retryFailedPeers;
+  } else {
+    actionsEl.innerHTML = `
+      <button class="m3-btn danger-tonal" id="tpCancelBtn">取消传输</button>
+      <button class="m3-btn tonal" id="tpOpenSheetBtn" style="flex:1;">打开发送面板</button>
+      <button class="m3-btn surface-btn" id="tpAddBtn" title="继续添加新内容" style="width:38px;padding:0;">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+      </button>
+    `;
+    document.getElementById('tpCancelBtn').onclick = cancelAllTransfer;
+    document.getElementById('tpOpenSheetBtn').onclick = () => {
+      state.popoverOpen = false;
+      state.sheetItem = state.job.item;
+      state.sheetOpen = true;
+      renderAll();
+    };
+    document.getElementById('tpAddBtn').onclick = () => {
+      state.popoverOpen = false;
+      state.fabMenuOpen = true;
+      renderAll();
+    };
+  }
+}
+
+function renderSendSheet() {
+  const backdrop = document.getElementById('sheetBackdrop');
+  const sheet = document.getElementById('sendSheet');
+  backdrop.classList.toggle('open', state.sheetOpen);
+  sheet.classList.toggle('open', state.sheetOpen);
+  if (!state.sheetOpen) return;
+
+  const agg = getAggregateJobState();
+  const hasActiveInSheet = Boolean(agg && agg.hasActive && state.job.item.id === state.sheetItem.id);
+  document.getElementById('bgContinueBanner').classList.toggle('visible', hasActiveInSheet);
+
+  document.getElementById('sheetTitle').textContent = state.sheetMulti
+    ? `已选择 ${state.sheetSelected.size} 台`
+    : '发送到';
+
+  const multiBtn = document.getElementById('sheetMultiBtn');
+  multiBtn.classList.toggle('active', state.sheetMulti);
+  multiBtn.textContent = state.sheetMulti ? '完成' : '多选';
+
+  const item = state.sheetItem;
+  document.getElementById('sheetPreviewCard').innerHTML = `
+    <div class="preview-thumb ${item.type === 'Image' ? item.thumbClass : ''}">
+      ${item.type === 'Image'
+        ? `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg>`
+        : `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>`}
+    </div>
+    <div style="flex:1;min-width:0;">
+      <div style="font-size:14px;font-weight:600;color:var(--text-primary);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${item.name}</div>
+      <div style="font-size:12px;color:var(--text-secondary);margin-top:2px;">${item.type === 'Image' ? '图片' : '文件'} · ${item.size}</div>
+    </div>
+  `;
+
+  document.getElementById('sheetSectionHint').textContent = state.sheetMulti ? '选择目标设备' : '轻点设备立即发送';
+
+  const grid = document.getElementById('sheetDeviceGrid');
+  const style = getComputedStyle(document.getElementById('phoneScreen'));
+  grid.innerHTML = DEVICES.map((dev) => {
+    const slot = state.job && state.job.item.id === item.id
+      ? state.job.peers.find((p) => p.id === dev.id)
+      : null;
+    const phase = slot ? slot.phase : 'idle';
+    const progress = slot ? slot.progress : 0;
+    const selected = state.sheetMulti && state.sheetSelected.has(dev.id);
+    const offline = dev.status === 'offline' && phase === 'idle';
+
+    let statusText = dev.status === 'connected' ? '已连接' : dev.status === 'relay' ? '中转就绪' : '离线';
+    if (phase === 'preparing') statusText = '准备中…';
+    else if (phase === 'sending') statusText = `传输中 ${Math.round(progress * 100)}%`;
+    else if (phase === 'confirming') statusText = '等待确认…';
+    else if (phase === 'success') statusText = '已送达';
+    else if (phase === 'relay_stored') statusText = '已暂存中转';
+    else if (phase === 'failed') statusText = '发送失败 · 重试';
+
+    const ringColor =
+      phase === 'success' ? style.getPropertyValue('--success') :
+      phase === 'relay_stored' ? style.getPropertyValue('--info') :
+      phase === 'failed' ? style.getPropertyValue('--error') :
+      style.getPropertyValue('--accent');
+    const dashOffset = TILE_RING_PATH.perimeter * (1 - progress);
+    const badgeIcon = phaseBadgeSvg(phase);
+
+    const tileStateClass = selected ? 'selected'
+      : phase === 'preparing' || phase === 'sending' || phase === 'confirming' ? 'sending'
+      : phase !== 'idle' ? phase : '';
+
+    return `
+      <div class="device-tile ${tileStateClass}" data-dev-id="${dev.id}" style="opacity:${offline ? 0.54 : 1}">
+        ${state.sheetMulti ? `<div class="tile-checkbox">${selected ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2"><path d="M20 6 9 17l-5-5"/></svg>' : ''}</div>` : ''}
+        <div class="tile-avatar-wrap">
+          <svg class="tile-ring-svg" width="66" height="66" viewBox="0 0 66 66">
+            <path d="${TILE_RING_PATH.d}" stroke="var(--surface-highest)" stroke-width="4" fill="none" />
+            ${phase !== 'idle' ? `<path d="${TILE_RING_PATH.d}" stroke="${ringColor}" stroke-width="4" stroke-linecap="round" stroke-dasharray="${TILE_RING_PATH.perimeter} ${TILE_RING_PATH.perimeter}" stroke-dashoffset="${dashOffset}" fill="none" style="transition:stroke-dashoffset 0.18s linear;" />` : ''}
+          </svg>
+          <div class="tile-avatar-inner">
+            ${renderPixelCatSVG(dev.cat, 37)}
+            <div class="tile-corner-badge" style="${badgeIcon ? `background:${ringColor};color:#fff;` : ''}">
+              ${badgeIcon || deviceKindSvg(dev.kind, 10)}
+            </div>
+          </div>
+        </div>
+        <div class="tile-name">${dev.name}</div>
+        <div class="tile-badge">${statusText}</div>
+      </div>
+    `;
+  }).join('');
+
+  grid.querySelectorAll('.device-tile').forEach((tile) => {
+    tile.addEventListener('click', () => {
+      const id = tile.dataset.devId;
+      if (state.sheetMulti) {
+        if (state.sheetSelected.has(id)) state.sheetSelected.delete(id);
+        else state.sheetSelected.add(id);
+        renderSendSheet();
+        return;
+      }
+      startTransfer({ item: state.sheetItem, deviceIds: [id], fromSheet: true });
+    });
+  });
+
+  document.getElementById('sheetBroadcastBar').style.display = state.sheetMulti ? 'none' : 'flex';
+  const multiFooter = document.getElementById('sheetMultiFooter');
+  multiFooter.style.display = state.sheetMulti ? 'flex' : 'none';
+  const sendBtn = document.getElementById('sheetMultiSend');
+  sendBtn.textContent = `发送到 ${state.sheetSelected.size} 台设备`;
+  sendBtn.disabled = state.sheetSelected.size === 0;
+  sendBtn.style.opacity = state.sheetSelected.size === 0 ? 0.45 : 1;
+}
+
+function renderControlPanelStatus() {
+  const agg = getAggregateJobState();
+  const dot = document.getElementById('stateDot');
+  const summary = document.getElementById('stateSummary');
+  const pctEl = document.getElementById('statePct');
+  const slider = document.getElementById('progressSlider');
+
+  if (!agg) {
+    dot.style.background = '#A69FB5';
+    summary.textContent = state.fabMenuOpen ? 'FAB 展开态（M3 胶囊菜单）' : 'FAB 空闲态（+ 添加按钮）';
+    pctEl.textContent = '—';
+    slider.value = 0;
+    return;
+  }
+
+  const pct = Math.round(agg.progress * 100);
+  slider.value = pct;
+  pctEl.textContent = `${pct}%`;
+
+  const loc = state.sheetOpen ? 'SendSheet 前台' : 'FAB 后台接管';
+  if (agg.phase === 'success') {
+    dot.style.background = '#88D98E';
+    summary.textContent = `传输完成 · ${agg.primaryDevice.name}`;
+  } else if (agg.phase === 'relay_stored') {
+    dot.style.background = '#A8C7FA';
+    summary.textContent = `中转暂存 · ${agg.primaryDevice.name}`;
+  } else if (agg.phase === 'failed') {
+    dot.style.background = '#F2B8B5';
+    summary.textContent = `传输失败 · 等待用户点击重试`;
+  } else {
+    dot.style.background = '#D0BCFF';
+    summary.textContent = `${loc} · ${agg.primaryDevice.name}${agg.totalCount > 1 ? ` 等 ${agg.totalCount} 台` : ''}`;
+  }
+}
+
+function renderAll() {
+  document.getElementById('phoneScreen').classList.toggle('dark', state.dark);
+  renderFab();
+  renderPopover();
+  renderSendSheet();
+  renderControlPanelStatus();
+}
+
+/* ============================================================================
+   6. Event Bindings
+   ============================================================================ */
+document.getElementById('fabBtn').addEventListener('click', () => {
+  const agg = getAggregateJobState();
+  if (state.fabMenuOpen) {
+    state.fabMenuOpen = false;
+  } else if (agg) {
+    state.popoverOpen = !state.popoverOpen;
+  } else {
+    state.fabMenuOpen = true;
+  }
+  renderAll();
+});
+
+document.getElementById('fabScrim').addEventListener('click', () => {
+  state.fabMenuOpen = false;
+  state.popoverOpen = false;
+  renderAll();
+});
+
+document.querySelectorAll('.fab-menu-item').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const action = btn.dataset.action;
+    state.fabMenuOpen = false;
+    if (action === 'photo' || action === 'image') {
+      startTransfer({ item: CLIPBOARD_ITEMS[0], deviceIds: ['macbook'] });
+    } else if (action === 'file') {
+      startTransfer({ item: CLIPBOARD_ITEMS[1], deviceIds: ['macbook', 'ipad'] });
+    } else {
+      showSnackbar('已上传当前系统剪贴板文本', null);
+      renderAll();
+    }
+  });
+});
+
+// SendSheet controls
+document.getElementById('sheetCloseBtn').addEventListener('click', closeSendSheet);
+document.getElementById('sheetHandle').addEventListener('click', closeSendSheet);
+document.getElementById('sheetBackdrop').addEventListener('click', closeSendSheet);
+document.getElementById('bannerMinimizeBtn').addEventListener('click', closeSendSheet);
+
+document.getElementById('sheetMultiBtn').addEventListener('click', () => {
+  state.sheetMulti = !state.sheetMulti;
+  if (!state.sheetMulti) state.sheetSelected.clear();
+  renderSendSheet();
+});
+document.getElementById('sheetMultiCancel').addEventListener('click', () => {
+  state.sheetMulti = false;
+  state.sheetSelected.clear();
+  renderSendSheet();
+});
+document.getElementById('sheetMultiSend').addEventListener('click', () => {
+  if (state.sheetSelected.size === 0) return;
+  const ids = Array.from(state.sheetSelected);
+  state.sheetMulti = false;
+  state.sheetSelected.clear();
+  startTransfer({ item: state.sheetItem, deviceIds: ids, fromSheet: true });
+});
+document.getElementById('sheetSendAllBtn').addEventListener('click', () => {
+  startTransfer({ item: state.sheetItem, deviceIds: ['macbook', 'ipad', 'thinkpad'], fromSheet: true });
+});
+
+// Right-side Demo Scenarios
+document.getElementById('themeLightBtn').addEventListener('click', (e) => {
+  state.dark = false;
+  e.target.classList.add('active');
+  document.getElementById('themeDarkBtn').classList.remove('active');
+  renderAll();
+});
+document.getElementById('themeDarkBtn').addEventListener('click', (e) => {
+  state.dark = true;
+  e.target.classList.add('active');
+  document.getElementById('themeLightBtn').classList.remove('active');
+  renderAll();
+});
+
+document.getElementById('scFabImage').addEventListener('click', () => {
+  state.sheetOpen = false;
+  state.popoverOpen = false;
+  startTransfer({ item: CLIPBOARD_ITEMS[0], deviceIds: ['macbook'] });
+});
+document.getElementById('scFabMulti').addEventListener('click', () => {
+  state.sheetOpen = false;
+  state.popoverOpen = false;
+  startTransfer({ item: CLIPBOARD_ITEMS[1], deviceIds: ['macbook', 'ipad'] });
+});
+document.getElementById('scOpenSendSheet').addEventListener('click', () => {
+  state.fabMenuOpen = false;
+  state.popoverOpen = false;
+  state.sheetItem = CLIPBOARD_ITEMS[0];
+  state.sheetOpen = true;
+  renderAll();
+});
+document.getElementById('scRelay').addEventListener('click', () => {
+  state.sheetOpen = false;
+  state.popoverOpen = false;
+  startTransfer({ item: CLIPBOARD_ITEMS[3], deviceIds: ['thinkpad'], forceOutcome: 'relay' });
+});
+document.getElementById('scFail').addEventListener('click', () => {
+  state.sheetOpen = false;
+  state.popoverOpen = false;
+  startTransfer({ item: CLIPBOARD_ITEMS[1], deviceIds: ['macbook'], forceOutcome: 'fail' });
+});
+
+// Scrubber & Pause & Speed
+document.getElementById('pauseBtn').addEventListener('click', (e) => {
+  state.paused = !state.paused;
+  e.target.classList.toggle('active', state.paused);
+  e.target.textContent = state.paused ? '继续' : '暂停';
+});
+
+document.getElementById('speedBtn').addEventListener('click', (e) => {
+  const speeds = [0.5, 1, 2];
+  const next = speeds[(speeds.indexOf(state.speedMult) + 1) % speeds.length];
+  state.speedMult = next;
+  e.target.textContent = `${next}×`;
+});
+
+document.getElementById('progressSlider').addEventListener('input', (e) => {
+  const val = Number(e.target.value) / 100;
+  if (!state.job) {
+    startTransfer({ item: CLIPBOARD_ITEMS[0], deviceIds: ['macbook'] });
+  }
+  state.paused = true;
+  const pauseBtn = document.getElementById('pauseBtn');
+  pauseBtn.classList.add('active');
+  pauseBtn.textContent = '继续';
+
+  for (const p of state.job.peers) {
+    p.progress = val;
+    if (val < 0.14) p.phase = 'preparing';
+    else if (val < 0.92) p.phase = 'sending';
+    else if (val < 1) p.phase = 'confirming';
+    else p.phase = p.forceOutcome === 'relay' ? 'relay_stored' : 'success';
+  }
+  renderAll();
+});
+
+// Init
+renderCards();
+renderAll();
+</script>
+</body>
+</html>

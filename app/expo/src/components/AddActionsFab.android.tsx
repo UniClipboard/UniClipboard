@@ -1,12 +1,14 @@
-import React, { startTransition, useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, BackHandler } from 'react-native';
+import React, { startTransition, useCallback, useEffect, useMemo, useState } from 'react';
+import { View, Text, Pressable, ScrollView, StyleSheet, BackHandler } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { FileText, Folder, Image as ImageIcon, MonitorSmartphone } from 'lucide-react-native';
 import Animated, {
   Easing,
   interpolateColor,
   useAnimatedStyle,
   useSharedValue,
+  withSequence,
   withSpring,
   withTiming,
   type SharedValue,
@@ -14,8 +16,22 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as Haptics from 'expo-haptics';
+import { useEngineStore } from '@/engine/store';
+import type { EngineDevice } from '@/engine/types';
+import { PixelCatSvg } from '@/screens/pairing/FingerprintCatSvg';
+import { catFeaturesOf, localAvatarCatFeatures } from '@/screens/pairing/fingerprintCat';
+import { SendDeviceAvatar } from '@/screens/SendDeviceAvatar';
+import { useSendSheetStore } from '@/screens/sendSheetStore';
+import { useMessageStore } from '@/stores/messageStore';
+import {
+  summarizeTransferJob,
+  useTransferProgressStore,
+  type ActiveTransferJob,
+  type TransferJobSummary,
+} from '@/stores/transferProgressStore';
 import { m3Type } from '@/theme/m3Typography';
 import type { ColorScheme } from '@/theme/colors';
+import { formatFileSize } from '@/utils';
 import { FAB_SIZE, type AddActionsFabProps } from './AddActionsFab.types';
 
 type Item = {
@@ -30,14 +46,25 @@ const ITEM_HEIGHT = 56;
 const ITEM_GAP = 4;
 /** 收起态 FAB 圆角;展开后圆角增至 FAB_SIZE / 2 成为圆形关闭按钮 */
 const FAB_CORNER = 16;
+/** 传输态 FAB 尺寸与圆角:保持 M3 圆角矩形而非纯圆,居中锚定于原 56dp FAB 中心 */
+const TRANSFER_FAB_SIZE = 62;
+const TRANSFER_FAB_CORNER = 18;
+
+const FALLBACK_PEER_DEVICE: EngineDevice = {
+  id: 'transfer-peer',
+  fingerprint: '',
+  trust: 'trusted',
+  revision: 0,
+  updated_ms: 0,
+};
 
 /**
- * 首页「添加内容」FAB(Android)——M3 Expressive FAB menu。
+ * 首页「添加内容」FAB(Android)——M3 Expressive FAB menu + 传输进度态。
  *
- * 收起态:primaryContainer 底的 56dp FAB(16dp 圆角)。展开态:FAB 变为 primary 底的关闭按钮
- * (+ 旋转成 ×),其上方按次序弹出胶囊形菜单项(图标 + 文字,primaryContainer 底)。
- * 同步不在添加菜单里——下拉刷新已触发同步,与「添加内容」语义无关。
- * 同层浮层实现(非独立 Modal 窗口),FAB 在展开态仍可见可点;硬件返回键优先收起。
+ * - 空闲态:primaryContainer 底的 56dp 圆角方块 FAB(16dp 圆角)。
+ * - 菜单展开态:FAB 变为 primary 底的圆形关闭按钮(+ 旋转成 ×),上方按次序弹出胶囊菜单项。
+ * - 传输进度态:当上传图片/文件或从 SendSheet 后台交接传输时,FAB 保持圆角矩形(62dp, 18dp 圆角),
+ *   中心展示对端设备 PixelCat 头像,外圈同心圆角矩形路径实时绘制进度;点击弹出传输控制浮卡。
  */
 export function AddActionsFab({
   open,
@@ -51,14 +78,32 @@ export function AddActionsFab({
   horizontalInset = 16,
   openSignal,
 }: AddActionsFabProps) {
-  const { t } = useTranslation('home');
+  const { t } = useTranslation(['home', 'share', 'common']);
   const { colors } = theme;
   const insets = useSafeAreaInsets();
   const anchorEnd = anchor === 'end';
   const anchorStyle = anchorEnd ? { right: horizontalInset } : { left: horizontalInset };
+
+  const transferJob = useTransferProgressStore((s) => s.job);
+  const handoffNonce = useTransferProgressStore((s) => s.handoffNonce);
+  const cancelTransfer = useTransferProgressStore((s) => s.cancelTransfer);
+  const dismissTransfer = useTransferProgressStore((s) => s.dismissTransfer);
+  const devices = useEngineStore((s) => s.devices);
+  const sendSheetOpen = useSendSheetStore((s) => s.queue.length > 0);
+
+  const summary = useMemo(
+    () => summarizeTransferJob(transferJob, devices),
+    [transferJob, devices],
+  );
+
   // 本地展开态即刻响应点按;上报父级放进 transition,不必等整页重渲才起动画。
-  // 父级主动收起(如进入详情)时 open 变化再同步回本地
   const [localOpen, setLocalOpen] = useState(open);
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const [popoverMounted, setPopoverMounted] = useState(false);
+  const [cachedPopover, setCachedPopover] = useState<{
+    job: ActiveTransferJob;
+    summary: TransferJobSummary;
+  } | null>(null);
   useEffect(() => {
     setLocalOpen(open);
   }, [open]);
@@ -67,13 +112,61 @@ export function AddActionsFab({
       setLocalOpen(next);
       startTransition(() => onOpenChange(next));
     },
-    [onOpenChange]
+    [onOpenChange],
   );
+
+  // 传输消失时关闭详情浮卡;保留最后一帧数据直到退场动画播完
+  useEffect(() => {
+    if (transferJob && summary) {
+      setCachedPopover({ job: transferJob, summary });
+    } else {
+      setPopoverOpen(false);
+    }
+  }, [transferJob, summary]);
+
+  // 成功或中转暂存终态停留 2s 后自动恢复为 + FAB(若未打开浮卡或 SendSheet)
+  useEffect(() => {
+    if (
+      !summary ||
+      popoverOpen ||
+      sendSheetOpen ||
+      (summary.phase !== 'success' && summary.phase !== 'relay_stored')
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      dismissTransfer();
+    }, 2000);
+    return () => clearTimeout(timer);
+  }, [summary, popoverOpen, sendSheetOpen, dismissTransfer]);
+
+  const inTransferMode = Boolean(summary) && !localOpen;
 
   const [mounted, setMounted] = useState(open);
   const progress = useSharedValue(0);
+  const popoverProgress = useSharedValue(0);
+  const transferProgress = useSharedValue(inTransferMode ? 1 : 0);
+  const handoffHalo = useSharedValue(0);
 
   const unmount = useCallback(() => setMounted(false), []);
+  const unmountPopover = useCallback(() => {
+    setPopoverMounted(false);
+  }, []);
+
+  useEffect(() => {
+    if (popoverOpen && transferJob && summary) {
+      setPopoverMounted(true);
+      popoverProgress.value = withSpring(1, { damping: 22, stiffness: 260, mass: 0.8 });
+    } else if (popoverMounted) {
+      popoverProgress.value = withTiming(
+        0,
+        { duration: 160, easing: Easing.in(Easing.quad) },
+        (finished) => {
+          if (finished) scheduleOnRN(unmountPopover);
+        },
+      );
+    }
+  }, [popoverOpen, transferJob, summary, popoverProgress, unmountPopover]);
 
   useEffect(() => {
     if (openSignal) openSignal.value = localOpen;
@@ -88,7 +181,23 @@ export function AddActionsFab({
     // mounted 不入依赖:开→挂载,关→播完退场再卸载
   }, [localOpen, openSignal, progress, unmount]);
 
-  // 卸载(如进入搜索)时撤销对外的展开信号
+  useEffect(() => {
+    transferProgress.value = withSpring(inTransferMode ? 1 : 0, {
+      damping: 20,
+      stiffness: 240,
+      mass: 0.85,
+    });
+  }, [inTransferMode, transferProgress]);
+
+  useEffect(() => {
+    if (handoffNonce === 0) return;
+    handoffHalo.value = 0;
+    handoffHalo.value = withSequence(
+      withTiming(1, { duration: 480, easing: Easing.out(Easing.cubic) }),
+      withTiming(0, { duration: 180 }),
+    );
+  }, [handoffNonce, handoffHalo]);
+
   useEffect(() => {
     if (!openSignal) return;
     return () => {
@@ -97,24 +206,44 @@ export function AddActionsFab({
   }, [openSignal]);
 
   useEffect(() => {
-    if (!localOpen) return;
+    if (!localOpen && !popoverOpen) return;
     const h = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (popoverOpen) {
+        setPopoverOpen(false);
+        return true;
+      }
       setOpen(false);
       return true;
     });
     return () => h.remove();
-  }, [localOpen, setOpen]);
+  }, [localOpen, popoverOpen, setOpen]);
 
-  // 收起态 primaryContainer 圆角方块 → 展开态 primary 圆形关闭按钮:颜色、圆角、图标色
-  // 都跟随同一 progress,与 + → × 的旋转同步,不在开关瞬间跳变
   const accentContainer = String(colors.accentContainer);
   const accent = String(colors.accent);
-  const fabStyle = useAnimatedStyle(() => ({
-    borderRadius: FAB_CORNER + (FAB_SIZE / 2 - FAB_CORNER) * Math.min(1, progress.value),
-    backgroundColor: interpolateColor(progress.value, [0, 1], [accentContainer, accent]),
-  }));
+  const surfaceLowest = String(colors.surfaceLowest);
+
+  const fabStyle = useAnimatedStyle(() => {
+    const tVal = transferProgress.value;
+    const mVal = Math.min(1, progress.value);
+    const size = FAB_SIZE + (TRANSFER_FAB_SIZE - FAB_SIZE) * tVal;
+    const baseRadius = FAB_CORNER + (FAB_SIZE / 2 - FAB_CORNER) * mVal;
+    const radius = baseRadius + (TRANSFER_FAB_CORNER - baseRadius) * tVal;
+    const menuBg = interpolateColor(mVal, [0, 1], [accentContainer, accent]);
+    const bg = interpolateColor(tVal, [0, 1], [menuBg, surfaceLowest]);
+    return {
+      width: size,
+      height: size,
+      borderRadius: radius,
+      backgroundColor: bg,
+    };
+  });
+
   const fabIconStyle = useAnimatedStyle(() => ({
-    transform: [{ rotate: `${progress.value * 45}deg` }],
+    opacity: 1 - Math.min(1, transferProgress.value * 1.4),
+    transform: [
+      { rotate: `${progress.value * 45}deg` },
+      { scale: 1 - transferProgress.value * 0.5 },
+    ],
   }));
   const closedIconStyle = useAnimatedStyle(() => ({
     opacity: 1 - Math.min(1, progress.value),
@@ -122,41 +251,98 @@ export function AddActionsFab({
   const openIconStyle = useAnimatedStyle(() => ({
     opacity: Math.min(1, progress.value),
   }));
-  const scrimStyle = useAnimatedStyle(() => ({ opacity: progress.value * 0.32 }));
+  const transferLayerStyle = useAnimatedStyle(() => ({
+    opacity: Math.min(1, transferProgress.value * 1.25),
+    transform: [{ scale: 0.6 + transferProgress.value * 0.4 }],
+  }));
+  const haloStyle = useAnimatedStyle(() => ({
+    opacity: handoffHalo.value > 0 ? (1 - handoffHalo.value) * 0.85 : 0,
+    transform: [{ scale: 0.9 + handoffHalo.value * 0.35 }],
+  }));
+  const scrimStyle = useAnimatedStyle(() => ({
+    opacity: Math.max(progress.value, popoverProgress.value) * 0.32,
+  }));
+  const popoverAnimStyle = useAnimatedStyle(() => {
+    const p = popoverProgress.value;
+    return {
+      opacity: Math.min(1, p * 1.15),
+      transform: [
+        { translateY: (1 - p) * 20 },
+        { translateX: (1 - p) * (anchorEnd ? 18 : -18) },
+        { scale: 0.9 + p * 0.1 },
+      ],
+    };
+  });
 
-  const toggleOpen = useCallback(() => {
+  const handleFabPress = useCallback(() => {
     Haptics.performAndroidHapticsAsync(Haptics.AndroidHaptics.Virtual_Key).catch(() => {});
-    setOpen(!localOpen);
-  }, [localOpen, setOpen]);
+    if (localOpen) {
+      setOpen(false);
+    } else if (summary) {
+      setPopoverOpen((prev) => !prev);
+    } else {
+      setOpen(true);
+    }
+  }, [localOpen, setOpen, summary]);
 
   const runItem = useCallback(
     (fn: () => void) => {
       setOpen(false);
-      // 收起动画同时触发系统 picker;Android intent 是新 activity,短延迟即可
       setTimeout(fn, 130);
     },
-    [onOpenChange]
+    [setOpen],
   );
+
+  const handleCancelTransfer = useCallback(() => {
+    setPopoverOpen(false);
+    void cancelTransfer().then(() => {
+      useMessageStore.getState().showMessage(t('share:send.cancelled'), 'info');
+    });
+  }, [cancelTransfer, t]);
+
+  const handleOpenSendSheet = useCallback(() => {
+    if (!transferJob) return;
+    setPopoverOpen(false);
+    if (transferJob.item) {
+      useSendSheetStore.getState().open({ item: transferJob.item });
+    } else if (transferJob.draftText !== undefined) {
+      useSendSheetStore.getState().open({ draftText: transferJob.draftText });
+    }
+  }, [transferJob]);
+
+  const handleOpenAddMenuFromPopover = useCallback(() => {
+    setPopoverOpen(false);
+    setOpen(true);
+  }, [setOpen]);
 
   // 自下而上的视觉顺序:离 FAB 最近的是最常用的「上传剪贴板」
   const items: Item[] = [
-    { key: 'photo', icon: 'camera-outline', label: t('fab.takePhoto'), onPress: onTakePhoto },
-    { key: 'image', icon: 'image-outline', label: t('fab.pickImage'), onPress: onPickImage },
-    { key: 'file', icon: 'document-outline', label: t('fab.pickFile'), onPress: onPickFile },
+    { key: 'photo', icon: 'camera-outline', label: t('home:fab.takePhoto'), onPress: onTakePhoto },
+    { key: 'image', icon: 'image-outline', label: t('home:fab.pickImage'), onPress: onPickImage },
+    { key: 'file', icon: 'document-outline', label: t('home:fab.pickFile'), onPress: onPickFile },
     {
       key: 'clip',
       icon: 'clipboard-outline',
-      label: t('fab.uploadClipboard'),
+      label: t('home:fab.uploadClipboard'),
       onPress: onUploadClipboard,
     },
   ];
 
   const fabBottom = insets.bottom + 12;
   const menuBottom = fabBottom + FAB_SIZE + 8;
+  const popoverBottom = fabBottom + TRANSFER_FAB_SIZE + 10;
+
+  const primaryDevice = summary?.primaryDevice ?? {
+    ...FALLBACK_PEER_DEVICE,
+    id: summary?.primaryDeviceId ?? FALLBACK_PEER_DEVICE.id,
+  };
+
+  const activePopoverData =
+    transferJob && summary ? { job: transferJob, summary } : cachedPopover;
 
   return (
     <>
-      {mounted && (
+      {(mounted || popoverMounted) && (
         <>
           <Animated.View
             style={[StyleSheet.absoluteFill, s.scrim, scrimStyle]}
@@ -164,55 +350,327 @@ export function AddActionsFab({
           />
           <Pressable
             style={[StyleSheet.absoluteFill, s.scrimTouch]}
-            onPress={() => setOpen(false)}
+            onPress={() => {
+              setPopoverOpen(false);
+              if (localOpen) setOpen(false);
+            }}
             accessibilityRole="button"
-            accessibilityLabel={t('a11y.closeMenu')}
+            accessibilityLabel={t('home:a11y.closeMenu')}
           />
-          <View
-            accessibilityRole="menu"
-            style={[
-              s.menu,
-              anchorStyle,
-              { bottom: menuBottom, alignItems: anchorEnd ? 'flex-end' : 'flex-start' },
-            ]}
-            pointerEvents="box-none"
-          >
-            {items.map((item, index) => (
-              <MenuItem
-                key={item.key}
-                item={item}
-                // 越靠近 FAB 越先出现
-                order={items.length - 1 - index}
-                progress={progress}
-                colors={colors}
-                onPress={() => runItem(item.onPress)}
-              />
-            ))}
-          </View>
         </>
       )}
 
-      <Animated.View style={[s.fabWrap, anchorStyle, { bottom: fabBottom }, fabStyle]}>
-        <Pressable
-          testID="home-add-fab"
-          onPress={toggleOpen}
-          android_ripple={{ color: colors.fillSecondary as string }}
-          style={s.fab}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: localOpen }}
-          accessibilityLabel={localOpen ? t('a11y.closeMenu') : t('a11y.addContent')}
+      {mounted && (
+        <View
+          accessibilityRole="menu"
+          style={[
+            s.menu,
+            anchorStyle,
+            { bottom: menuBottom, alignItems: anchorEnd ? 'flex-end' : 'flex-start' },
+          ]}
+          pointerEvents="box-none"
         >
-          <Animated.View style={fabIconStyle}>
-            <Animated.View style={closedIconStyle}>
-              <Ionicons name="add" size={24} color={colors.onAccentContainer} />
+          {items.map((item, index) => (
+            <MenuItem
+              key={item.key}
+              item={item}
+              order={items.length - 1 - index}
+              progress={progress}
+              colors={colors}
+              onPress={() => runItem(item.onPress)}
+            />
+          ))}
+        </View>
+      )}
+
+      {popoverMounted && activePopoverData && (
+        <Animated.View
+          pointerEvents={popoverOpen ? 'auto' : 'none'}
+          style={[
+            s.popoverWrap,
+            { bottom: popoverBottom },
+            popoverAnimStyle,
+          ]}
+        >
+          <TransferPopoverCard
+            job={activePopoverData.job}
+            summary={activePopoverData.summary}
+            colors={colors}
+            onCancel={handleCancelTransfer}
+            onDismiss={() => {
+              setPopoverOpen(false);
+              dismissTransfer();
+            }}
+            onOpenSheet={
+              activePopoverData.job.item || activePopoverData.job.draftText !== undefined
+                ? handleOpenSendSheet
+                : undefined
+            }
+            onAddContent={handleOpenAddMenuFromPopover}
+          />
+        </Animated.View>
+      )}
+
+      <View
+        style={[
+          s.fabAnchor,
+          anchorStyle,
+          { bottom: fabBottom },
+        ]}
+        pointerEvents="box-none"
+      >
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            s.handoffHalo,
+            { borderColor: colors.accent },
+            haloStyle,
+          ]}
+        />
+
+        <Animated.View style={[s.fabWrap, fabStyle]}>
+          <Pressable
+            testID="home-add-fab"
+            onPress={handleFabPress}
+            android_ripple={{ color: colors.fillSecondary as string }}
+            style={s.fab}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: localOpen || popoverOpen }}
+            accessibilityLabel={
+              inTransferMode
+                ? t('share:send.fabProgressLabel', {
+                    percent: Math.round((summary?.progress ?? 0) * 100),
+                  })
+                : localOpen
+                  ? t('home:a11y.closeMenu')
+                  : t('home:a11y.addContent')
+            }
+          >
+            <Animated.View style={[s.centerLayer, fabIconStyle]}>
+              <Animated.View style={closedIconStyle}>
+                <Ionicons name="add" size={24} color={colors.onAccentContainer} />
+              </Animated.View>
+              <Animated.View style={[StyleSheet.absoluteFill, s.centerLayer, openIconStyle]}>
+                <Ionicons name="add" size={24} color={colors.onAccent} />
+              </Animated.View>
             </Animated.View>
-            <Animated.View style={[StyleSheet.absoluteFill, openIconStyle]}>
-              <Ionicons name="add" size={24} color={colors.onAccent} />
-            </Animated.View>
-          </Animated.View>
-        </Pressable>
-      </Animated.View>
+
+            {summary ? (
+              <Animated.View style={[s.centerLayer, transferLayerStyle]} pointerEvents="none">
+                <SendDeviceAvatar
+                  device={primaryDevice}
+                  phase={summary.phase}
+                  progress={summary.progress}
+                  ringSize={TRANSFER_FAB_SIZE}
+                  strokeWidth={3.8}
+                  ringBorderRadius={16.5}
+                  innerBorderRadius={12}
+                  innerBackgroundColor={colors.surfaceHigh}
+                  trackColor={colors.surfaceHighest as string}
+                  activeRingColor={colors.accent as string}
+                  successRingColor={colors.success as string}
+                  relayRingColor={colors.info as string}
+                  failedRingColor={colors.error as string}
+                  badgeBorderColor={colors.surfaceLowest}
+                  badgeIdleBg={colors.accentContainer}
+                  badgeIdleFg={colors.onAccentContainer as string}
+                />
+              </Animated.View>
+            ) : null}
+          </Pressable>
+        </Animated.View>
+
+        {inTransferMode && summary && summary.totalCount > 1 ? (
+          <View
+            pointerEvents="none"
+            testID="home-fab-peer-count"
+            style={[
+              s.countBadge,
+              {
+                backgroundColor: colors.accent,
+                borderColor: colors.background,
+              },
+            ]}
+          >
+            <Text style={[s.countBadgeText, { color: colors.onAccent }]}>
+              ×{summary.totalCount}
+            </Text>
+          </View>
+        ) : null}
+      </View>
     </>
+  );
+}
+
+function TransferPopoverCard({
+  job,
+  summary,
+  colors,
+  onCancel,
+  onDismiss,
+  onOpenSheet,
+  onAddContent,
+}: {
+  job: ActiveTransferJob;
+  summary: TransferJobSummary;
+  colors: ColorScheme;
+  onCancel: () => void;
+  onDismiss: () => void;
+  onOpenSheet?: () => void;
+  onAddContent: () => void;
+}) {
+  const { t } = useTranslation(['share', 'common', 'home']);
+  const Icon = job.kind === 'Image' ? ImageIcon : job.kind === 'Group' ? Folder : FileText;
+  const pct = Math.round(summary.progress * 100);
+  const subtitlePhase =
+    summary.phase === 'sending'
+      ? t('share:send.sendingPercent', { percent: pct })
+      : summary.phase === 'failed'
+        ? t('share:send.failed')
+        : t(`share:send.targetState.${summary.phase}`, { defaultValue: t('share:send.sending') });
+
+  return (
+    <View
+      testID="home-transfer-popover"
+      style={[
+        s.popover,
+        {
+          backgroundColor: colors.surfaceLow,
+          borderColor: colors.separator,
+        },
+      ]}
+    >
+      <View style={[s.popoverHeader, { borderBottomColor: colors.separator }]}>
+        <View style={[s.popoverIconBox, { backgroundColor: colors.accentContainer }]}>
+          <Icon size={18} color={colors.onAccentContainer as string} />
+        </View>
+        <View style={s.popoverMeta}>
+          <Text style={[s.popoverTitle, { color: colors.textPrimary }]} numberOfLines={1}>
+            {job.title}
+          </Text>
+          <Text style={[s.popoverSub, { color: colors.textSecondary }]} numberOfLines={1}>
+            {job.size ? `${formatFileSize(job.size)} · ` : ''}
+            {subtitlePhase}
+          </Text>
+        </View>
+      </View>
+
+      <ScrollView
+        style={s.peerScroll}
+        contentContainerStyle={s.peerList}
+        showsVerticalScrollIndicator={false}
+      >
+        {summary.peers.map((peer) => {
+          const dev = peer.device;
+          const displayName = dev?.name || dev?.reported_name || peer.deviceId.slice(0, 8);
+          const features = dev?.fingerprint
+            ? (catFeaturesOf(dev.fingerprint) ?? localAvatarCatFeatures(peer.deviceId))
+            : localAvatarCatFeatures(peer.deviceId);
+          const peerPct = Math.round(peer.progress * 100);
+          const barColor =
+            peer.phase === 'success'
+              ? colors.success
+              : peer.phase === 'relay_stored'
+                ? colors.info
+                : peer.phase === 'failed' ||
+                    peer.phase === 'unconfirmed' ||
+                    peer.phase === 'remote_discarded'
+                  ? colors.error
+                  : colors.accent;
+          const statusLabel =
+            peer.phase === 'sending'
+              ? `${peerPct}%`
+              : t(`share:send.targetState.${peer.phase}`, {
+                  defaultValue: t('share:send.sending'),
+                });
+          return (
+            <View
+              key={peer.deviceId}
+              style={[s.peerRow, { backgroundColor: colors.surfaceLowest }]}
+            >
+              <View style={[s.peerAvatarBox, { backgroundColor: colors.surfaceHigh }]}>
+                {features ? (
+                  <PixelCatSvg features={features} size={24} />
+                ) : (
+                  <MonitorSmartphone size={18} color={colors.textSecondary as string} />
+                )}
+              </View>
+              <View style={s.peerInfo}>
+                <View style={s.peerTopRow}>
+                  <Text style={[s.peerName, { color: colors.textPrimary }]} numberOfLines={1}>
+                    {displayName}
+                  </Text>
+                  <Text style={[s.peerStatus, { color: barColor }]} numberOfLines={1}>
+                    {statusLabel}
+                  </Text>
+                </View>
+                <View style={[s.progressTrack, { backgroundColor: colors.surfaceHighest }]}>
+                  <View
+                    style={[
+                      s.progressFill,
+                      {
+                        backgroundColor: barColor,
+                        width: `${Math.max(4, Math.min(100, peerPct))}%`,
+                      },
+                    ]}
+                  />
+                </View>
+              </View>
+            </View>
+          );
+        })}
+      </ScrollView>
+
+      <View style={s.popoverActions}>
+        {summary.hasActive ? (
+          <Pressable
+            testID="home-transfer-cancel"
+            onPress={onCancel}
+            android_ripple={{ color: colors.fillTertiary as string }}
+            style={[s.actionBtn, { backgroundColor: colors.errorContainer }]}
+          >
+            <Text style={[s.actionBtnText, { color: colors.onErrorContainer }]}>
+              {t('share:send.cancelTransfer')}
+            </Text>
+          </Pressable>
+        ) : (
+          <Pressable
+            testID="home-transfer-dismiss"
+            onPress={onDismiss}
+            android_ripple={{ color: colors.fillTertiary as string }}
+            style={[s.actionBtn, { backgroundColor: colors.surfaceHigh }]}
+          >
+            <Text style={[s.actionBtnText, { color: colors.textPrimary }]}>
+              {t('common:action.close')}
+            </Text>
+          </Pressable>
+        )}
+
+        {onOpenSheet ? (
+          <Pressable
+            testID="home-transfer-open-sheet"
+            onPress={onOpenSheet}
+            android_ripple={{ color: colors.fillTertiary as string }}
+            style={[s.actionBtn, s.actionBtnGrow, { backgroundColor: colors.accentContainer }]}
+          >
+            <Text style={[s.actionBtnText, { color: colors.onAccentContainer }]}>
+              {t('share:send.openPanel')}
+            </Text>
+          </Pressable>
+        ) : null}
+
+        <Pressable
+          testID="home-transfer-add-more"
+          onPress={onAddContent}
+          android_ripple={{ color: colors.fillTertiary as string }}
+          accessibilityRole="button"
+          accessibilityLabel={t('home:a11y.addContent')}
+          style={[s.actionIconBtn, { backgroundColor: colors.surfaceHigh }]}
+        >
+          <Ionicons name="add" size={20} color={colors.textPrimary} />
+        </Pressable>
+      </View>
+    </View>
   );
 }
 
@@ -281,18 +739,171 @@ const s = StyleSheet.create({
   itemLabel: {
     ...m3Type.titleMedium,
   },
-  fabWrap: {
+  fabAnchor: {
     position: 'absolute',
+    width: FAB_SIZE,
+    height: FAB_SIZE,
+    alignItems: 'center',
+    justifyContent: 'center',
+    zIndex: 20,
+  },
+  handoffHalo: {
+    position: 'absolute',
+    width: TRANSFER_FAB_SIZE + 10,
+    height: TRANSFER_FAB_SIZE + 10,
+    borderRadius: TRANSFER_FAB_CORNER + 5,
+    borderWidth: 2.5,
+  },
+  fabWrap: {
     width: FAB_SIZE,
     height: FAB_SIZE,
     borderRadius: FAB_CORNER,
     overflow: 'hidden',
     elevation: 3,
-    zIndex: 20,
   },
   fab: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
+  },
+  centerLayer: {
+    position: 'absolute',
+    inset: 0,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  countBadge: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    minWidth: 20,
+    height: 20,
+    paddingHorizontal: 5,
+    borderRadius: 10,
+    borderWidth: 2,
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
+  },
+  countBadgeText: {
+    fontSize: 10.5,
+    fontWeight: '700',
+  },
+  popoverWrap: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 22,
+  },
+  popover: {
+    borderRadius: 24,
+    padding: 16,
+    borderWidth: StyleSheet.hairlineWidth,
+    elevation: 6,
+    gap: 12,
+  },
+  popoverHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingBottom: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  popoverIconBox: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  popoverMeta: {
+    flex: 1,
+    minWidth: 0,
+    gap: 2,
+  },
+  popoverTitle: {
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  popoverSub: {
+    fontSize: 12,
+  },
+  peerScroll: {
+    maxHeight: 196,
+  },
+  peerList: {
+    gap: 8,
+  },
+  peerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+  },
+  peerAvatarBox: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  peerInfo: {
+    flex: 1,
+    minWidth: 0,
+    gap: 6,
+  },
+  peerTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  peerName: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  peerStatus: {
+    fontSize: 11.5,
+    fontWeight: '600',
+  },
+  progressTrack: {
+    height: 5,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  progressFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  popoverActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  actionBtn: {
+    height: 38,
+    paddingHorizontal: 14,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  actionBtnGrow: {
+    flex: 1,
+  },
+  actionBtnText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+  },
+  actionIconBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
   },
 });

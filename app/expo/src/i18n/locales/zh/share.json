@@ -61,6 +61,12 @@
     "sendToCount": "发送到 {{count}} 台设备",
     "sendingPercent": "发送中 {{percent}}%",
     "failedRetry": "失败 · 点此重试",
+    "backgroundHandoff": "已转入后台传输，右下角继续展示进度",
+    "cancelTransfer": "取消传输",
+    "tapAgainToCancel": "再次点击取消",
+    "cancelled": "已取消传输",
+    "openPanel": "打开发送面板",
+    "fabProgressLabel": "传输进度 {{percent}}%，点击查看详情",
     "targetState": {
       "queued": "已排队",
       "preparing": "准备发送…",
@@ -68,6 +74,7 @@
       "confirming": "等待设备确认…",
       "relay_stored": "已暂存中转",
       "success": "已发送",
+      "remote_discarded": "对端已取消",
       "failed": "发送失败",
       "unconfirmed": "结果未确认"
     }

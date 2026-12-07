@@ -85,6 +85,7 @@ export function SendSheet({
   const [composeSubmitting, setComposeSubmitting] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [gridContainerWidth, setGridContainerWidth] = useState(0);
+  const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
 
   const {
     trustedDevices,
@@ -352,9 +353,36 @@ export function SendSheet({
       toggleDeviceSelection(device.id);
       return;
     }
-    if (historySend.isDeviceBusy(device.id)) return;
+    if (historySend.isDeviceBusy(device.id)) {
+      if (pendingCancelId === device.id) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        setPendingCancelId(null);
+        void historySend.cancelDevice(device.id);
+      } else {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        setPendingCancelId(device.id);
+      }
+      return;
+    }
+    if (pendingCancelId !== null) setPendingCancelId(null);
     handleDirectSend([device.id]);
   };
+
+  useEffect(() => {
+    if (!visible) {
+      setPendingCancelId(null);
+    }
+  }, [visible]);
+
+  useEffect(() => {
+    if (!pendingCancelId) return;
+    if (multiSelect || !historySend.isDeviceBusy(pendingCancelId)) {
+      setPendingCancelId(null);
+      return;
+    }
+    const timer = setTimeout(() => setPendingCancelId(null), 3500);
+    return () => clearTimeout(timer);
+  }, [pendingCancelId, multiSelect, historySend]);
 
   const handleTileLongPress = (device: EngineDevice) => {
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
@@ -662,6 +690,7 @@ export function SendSheet({
                       const offline = !connected && !relayReady;
                       const phase = historySend.phaseFor(dev.id);
                       const progress = historySend.progressFor(dev.id);
+                      const pendingCancel = pendingCancelId === dev.id && historySend.isDeviceBusy(dev.id);
                       const displayName = dev.name || dev.reported_name || dev.id.slice(0, 8);
 
                       let statusText = t(
@@ -671,7 +700,9 @@ export function SendSheet({
                             ? 'share:compose.relayReady'
                             : 'share:compose.offline',
                       );
-                      if (phase === 'sending') {
+                      if (pendingCancel) {
+                        statusText = t('share:send.tapAgainToCancel');
+                      } else if (phase === 'sending') {
                         statusText = t('share:send.sendingPercent', {
                           percent: Math.round(progress * 100),
                         });
@@ -688,13 +719,18 @@ export function SendSheet({
                           : tertiaryLabel;
 
                       let borderColor: ColorValue = 'transparent';
-                      if (multiSelect && selected) borderColor = accentInk;
+                      if (pendingCancel) borderColor = redColor;
+                      else if (multiSelect && selected) borderColor = accentInk;
                       else if (phase === 'success') borderColor = 'rgba(52, 199, 89, 0.45)';
                       else if (phase === 'relay_stored') borderColor = 'rgba(0, 122, 255, 0.42)';
-                      else if (phase === 'failed') borderColor = 'rgba(255, 59, 48, 0.55)';
+                      else if (phase === 'failed' || phase === 'remote_discarded') {
+                        borderColor = 'rgba(255, 59, 48, 0.55)';
+                      }
 
                       let statusColor: ColorValue = secondaryLabel;
-                      if (
+                      if (pendingCancel) {
+                        statusColor = redColor;
+                      } else if (
                         phase === 'sending' ||
                         phase === 'confirming' ||
                         phase === 'preparing' ||
@@ -704,7 +740,7 @@ export function SendSheet({
                         statusColor = blueColor;
                       } else if (phase === 'success') {
                         statusColor = greenColor;
-                      } else if (phase === 'failed') {
+                      } else if (phase === 'failed' || phase === 'remote_discarded') {
                         statusColor = redColor;
                       }
 
@@ -750,6 +786,7 @@ export function SendSheet({
                             device={dev}
                             phase={phase}
                             progress={progress}
+                            pendingCancel={pendingCancel}
                             ringSize={68}
                             strokeWidth={2.5}
                             innerBackgroundColor={fillQuaternary}

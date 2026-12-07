@@ -33,6 +33,7 @@ import type { ClipboardItem } from "@/types/clipboard";
 import { formatFileSize } from "@/utils";
 import { SendDeviceAvatar } from "./SendDeviceAvatar";
 import { recordSendDeviceUsage } from "./sendDeviceUsage";
+import { HANDS_OFF_TRANSFER_ON_CLOSE } from "./sendSheetClosePolicy";
 import type { SendSession } from "./sendSession";
 import { useHistorySend, type HistorySendPhase } from "./useHistorySend";
 import {
@@ -70,6 +71,7 @@ export function SendSheet({
   const mode = useEngineStore((s) => s.mode);
   const [draftText, setDraftText] = useState("");
   const [composeSubmitting, setComposeSubmitting] = useState(false);
+  const [pendingCancelId, setPendingCancelId] = useState<string | null>(null);
 
   const {
     trustedDevices,
@@ -81,7 +83,12 @@ export function SendSheet({
     exitMultiSelect,
     toggleMultiSelect,
   } = useSendDevices(visible);
-  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash);
+  const historySend = useHistorySend(visible, sendSession, targetItem?.profileHash, {
+    handoffToStore: HANDS_OFF_TRANSFER_ON_CLOSE,
+    item: targetItem,
+    draftText,
+    fallbackTitle: t("share:compose.sendFile"),
+  });
   const imagePreview = useHistoryImagePreview(targetItem ?? null, visible);
 
   useEffect(() => {
@@ -90,8 +97,19 @@ export function SendSheet({
       setComposeSubmitting(false);
     } else {
       setComposeSubmitting(false);
+      setPendingCancelId(null);
     }
   }, [visible, initialDraftText, targetItem?.profileHash]);
+
+  useEffect(() => {
+    if (!pendingCancelId) return;
+    if (multiSelect || !historySend.isDeviceBusy(pendingCancelId)) {
+      setPendingCancelId(null);
+      return;
+    }
+    const timer = setTimeout(() => setPendingCancelId(null), 3500);
+    return () => clearTimeout(timer);
+  }, [pendingCancelId, multiSelect, historySend]);
 
   if (mode !== "live") {
     return (
@@ -196,7 +214,18 @@ export function SendSheet({
       toggleDeviceSelection(device.id);
       return;
     }
-    if (historySend.isDeviceBusy(device.id)) return;
+    if (historySend.isDeviceBusy(device.id)) {
+      if (pendingCancelId === device.id) {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+        setPendingCancelId(null);
+        void historySend.cancelDevice(device.id);
+      } else {
+        void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+        setPendingCancelId(device.id);
+      }
+      return;
+    }
+    if (pendingCancelId !== null) setPendingCancelId(null);
     handleDirectSend([device.id]);
   };
 
@@ -245,7 +274,7 @@ export function SendSheet({
             targetIds && targetIds.length > 0
               ? targetIds
               : availableDevices.map((d) => d.id);
-          historySend.trackOperation(res.submission.operation_id, trackIds);
+          historySend.trackOperation(res.submission.operation_id, trackIds, "File");
         } else {
           onClose();
         }
@@ -447,6 +476,7 @@ export function SendSheet({
                 selected={selectedDeviceIds.includes(dev.id)}
                 phase={historySend.phaseFor(dev.id)}
                 progress={historySend.progressFor(dev.id)}
+                pendingCancel={pendingCancelId === dev.id && historySend.isDeviceBusy(dev.id)}
                 onPress={() => handleTilePress(dev)}
                 onLongPress={() => handleTileLongPress(dev)}
               />
@@ -567,6 +597,7 @@ function AndroidPixelCatTile({
   selected,
   phase,
   progress,
+  pendingCancel = false,
   onPress,
   onLongPress,
 }: {
@@ -575,6 +606,7 @@ function AndroidPixelCatTile({
   selected: boolean;
   phase: HistorySendPhase;
   progress: number;
+  pendingCancel?: boolean;
   onPress: () => void;
   onLongPress: () => void;
 }) {
@@ -593,7 +625,9 @@ function AndroidPixelCatTile({
         ? "share:compose.relayReady"
         : "share:compose.offline",
   );
-  if (phase === "sending") {
+  if (pendingCancel) {
+    statusText = t("share:send.tapAgainToCancel");
+  } else if (phase === "sending") {
     statusText = t("share:send.sendingPercent", {
       percent: Math.round(progress * 100),
     });
@@ -612,7 +646,15 @@ function AndroidPixelCatTile({
   let badgeFg: ColorValue = colors.textSecondary;
   let innerRadius = 14;
 
-  if (multiSelect && selected) {
+  if (pendingCancel) {
+    tileRadius = 16;
+    tileBg = colors.errorContainer;
+    tileBorder = colors.error;
+    nameColor = colors.onErrorContainer;
+    badgeBg = colors.fillQuaternary;
+    badgeFg = colors.onErrorContainer;
+    innerRadius = 12;
+  } else if (multiSelect && selected) {
     tileRadius = 16;
     tileBg = colors.accentContainer;
     tileBorder = colors.accent;
@@ -634,7 +676,7 @@ function AndroidPixelCatTile({
     badgeBg = colors.fillQuaternary;
     badgeFg = colors.onInfoContainer;
     innerRadius = 16;
-  } else if (phase === "failed" || phase === "unconfirmed") {
+  } else if (phase === "failed" || phase === "unconfirmed" || phase === "remote_discarded") {
     tileRadius = 16;
     tileBg = colors.errorContainer;
     nameColor = colors.onErrorContainer;
@@ -693,6 +735,7 @@ function AndroidPixelCatTile({
         device={device}
         phase={phase}
         progress={progress}
+        pendingCancel={pendingCancel}
         ringSize={66}
         strokeWidth={4}
         ringBorderRadius={ringRadius}

@@ -63,6 +63,12 @@
     "sendToCount_other": "Send to {{count}} devices",
     "sendingPercent": "Sending {{percent}}%",
     "failedRetry": "Failed · Tap to retry",
+    "backgroundHandoff": "Transfer continues in background",
+    "cancelTransfer": "Cancel transfer",
+    "tapAgainToCancel": "Tap again to cancel",
+    "cancelled": "Transfer cancelled",
+    "openPanel": "Open send panel",
+    "fabProgressLabel": "Transfer progress {{percent}}%, tap for details",
     "targetState": {
       "queued": "Queued",
       "preparing": "Preparing…",
@@ -70,6 +76,7 @@
       "confirming": "Waiting for confirmation…",
       "relay_stored": "Stored on relay",
       "success": "Sent",
+      "remote_discarded": "Cancelled by peer",
       "failed": "Send failed",
       "unconfirmed": "Delivery unconfirmed"
     }

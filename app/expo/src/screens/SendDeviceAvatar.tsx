@@ -15,6 +15,7 @@ import {
   MonitorSmartphone,
   Smartphone,
   Tablet,
+  X,
 } from "lucide-react-native";
 
 import type { DeviceKind, EngineDevice } from "@/engine/types";
@@ -91,6 +92,8 @@ export interface SendDeviceAvatarProps {
   badgeIdleBg?: ColorValue;
   /** Idle corner badge icon color. */
   badgeIdleFg?: string;
+  /** First tap while sending: show red X confirmation state; second tap cancels. */
+  pendingCancel?: boolean;
 }
 
 export function SendDeviceAvatar({
@@ -110,6 +113,7 @@ export function SendDeviceAvatar({
   badgeBorderColor,
   badgeIdleBg,
   badgeIdleFg,
+  pendingCancel = false,
 }: SendDeviceAvatarProps) {
   const { theme } = useTheme();
   const colors = theme.colors;
@@ -136,7 +140,11 @@ export function SendDeviceAvatar({
   const circumference = roundedRing ? roundedRing.perimeter : 2 * Math.PI * radius;
 
   const targetFraction =
-    phase === "idle" ? 0 : phase === "failed" ? 1 : Math.max(0, Math.min(1, progress));
+    phase === "idle"
+      ? 0
+      : phase === "failed" || phase === "remote_discarded"
+        ? 1
+        : Math.max(0, Math.min(1, progress));
   const animatedProgress = useSharedValue(targetFraction);
 
   useEffect(() => {
@@ -153,12 +161,13 @@ export function SendDeviceAvatar({
     [circumference],
   );
 
-  const ringColor =
-    phase === "success"
+  const ringColor = pendingCancel
+    ? failedRingColor
+    : phase === "success"
       ? successRingColor
       : phase === "relay_stored"
         ? relayRingColor
-        : phase === "failed" || phase === "unconfirmed"
+        : phase === "failed" || phase === "unconfirmed" || phase === "remote_discarded"
           ? failedRingColor
           : activeRingColor;
 
@@ -172,7 +181,11 @@ export function SendDeviceAvatar({
   let cornerFg: string = badgeIdleFg ?? (colors.textSecondary as string);
   let CornerIcon: typeof Check = CategoryGlyph;
 
-  if (phase === "success") {
+  if (pendingCancel || phase === "remote_discarded") {
+    cornerBg = failedRingColor;
+    cornerFg = "#FFFFFF";
+    CornerIcon = X;
+  } else if (phase === "success") {
     cornerBg = successRingColor;
     cornerFg = "#FFFFFF";
     CornerIcon = Check;
@@ -255,7 +268,19 @@ export function SendDeviceAvatar({
           },
         ]}
       >
-        {features ? (
+        {pendingCancel ? (
+          <View
+            style={[
+              styles.cancelOverlay,
+              {
+                borderRadius: resolvedRadius,
+                backgroundColor: failedRingColor,
+              },
+            ]}
+          >
+            <X size={Math.round(innerSize * 0.48)} color="#FFFFFF" strokeWidth={2.8} />
+          </View>
+        ) : features ? (
           <PixelCatSvg features={features} size={Math.round(innerSize * 0.72)} />
         ) : (
           <MonitorSmartphone size={Math.round(innerSize * 0.44)} color={colors.textSecondary} />
@@ -286,6 +311,11 @@ const styles = StyleSheet.create({
     inset: 0,
   },
   inner: {
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelOverlay: {
+    ...StyleSheet.absoluteFill,
     alignItems: "center",
     justifyContent: "center",
   },

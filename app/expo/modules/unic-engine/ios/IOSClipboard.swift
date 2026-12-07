@@ -141,10 +141,16 @@ enum IOSClipboard {
       changeCount: count,
       hasWriteMarker: board.contains(pasteboardTypes: [markerType]),
       hasStrings: board.hasStrings,
-      hasImages: board.hasImages,
+      hasImages: board.hasImages || hasEncodedImageOffer(board),
       isEmpty: board.numberOfItems == 0
     )
     return board.changeCount == count ? metadata : nil
+  }
+
+  private static func hasEncodedImageOffer(_ board: UIPasteboard) -> Bool {
+    board.types.contains {
+      $0.lowercased().hasPrefix("image/") || UTType($0)?.conforms(to: .image) == true
+    }
   }
 
   static func read(_ board: UIPasteboard, expected: Version? = nil, maxImageBytes: Int64 = maxCaptureImageBytes) -> Snapshot? {
@@ -158,9 +164,7 @@ enum IOSClipboard {
     var content: Content?
     var encodedImage: EncodedImage?
     var captureFailure: String?
-    let imageOffered = metadata.hasImages || board.types.contains {
-      $0.lowercased().hasPrefix("image/") || UTType($0)?.conforms(to: .image) == true
-    }
+    let imageOffered = metadata.hasImages
     if !imageOffered, metadata.hasStrings, let string = board.string, !string.isEmpty {
       content = .text(string)
     } else {

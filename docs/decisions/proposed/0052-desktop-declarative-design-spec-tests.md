@@ -58,8 +58,9 @@
 - **写完成首帧（Mutation Resolved）**：立即呈现新状态，禁止出现“忙碌态已结束但界面仍为旧值”的空窗帧。
 - **慢路径窗口（`>= 120ms`）**：允许视觉忙碌态生效，但仍须维持 `zero_bounds_shift`。
 
-#### 2.3 页面结构契约（`scenes/*.yaml`）—— 锁定视觉骨架与语义锚点
-仅声明相对拓扑关系（`align_center_y`、`horizontal_order`、容器包含）、关键 Token 色彩采样（`interior_color_matches_token`，平坦内区 `ΔRGB <= 2`）以及必选语义锚点（`anchors`），禁止写死脆性绝对坐标。
+#### 2.3 页面结构契约（`scenes.toml`）与悬浮 Cue 像素契约（`cues.toml`）—— 锁定视觉骨架与像素对齐
+- 主窗与 Quick Panel 页面通过 `scenes.toml` 声明相对拓扑关系（`align_center_y`、`horizontal_order`、容器包含）、关键 Token 色彩采样（`interior_color_matches_token`）以及必选语义锚点（`anchors`），禁止写死脆性绝对坐标。
+- 所有底部悬浮 Cue 胶囊（Action Cue 单/双/三动作、Receive Progress 四态、Receive→Action Morph、Floating Stack Cue 六态及未来 Cue 扩展）统一收口至 `app/desktop/designspec/cues.toml`，共享 `[capsule_profile]` 单一事实源契约（44 DIP 高度、`PillHeight/2` 圆角、透明舞台与底部阴影尾迹、32/30 DIP 内嵌控件、`1×16` 分隔线、`ΔY ≤ 0.5 DIP`、Backdrop 合成后 `ΔRGB ≤ 2` 色彩采样与 WCAG 对比度）、多连通盒归因的 `zero_pixel_diff_outside` 动态门禁，以及 5 关键帧 Morph 几何连续性门禁。CI 在失败时自动通过 `UNIC_DESIGNSPEC_SHOT_ON_FAIL=1` 输出并上传带红/青框标注的诊断 PNG。
 
 ### 3. 适配 `mygo/ui.Tester` 扁平语义树的核心算法
 

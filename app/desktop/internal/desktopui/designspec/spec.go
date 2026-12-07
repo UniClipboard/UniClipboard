@@ -6,29 +6,42 @@ package designspec
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/app/desktop/boardui"
+	"github.com/uniclipboard/unic/app/desktop/internal/cue"
 )
 
 // Hard meta-invariants that the declarative spec cannot relax without tripping
 // SPEC_TAMPERED. This prevents automated agents from loosening tolerances to
 // make failing UI tests pass.
 const (
-	MaxLegalViewportToleranceDIP = 1.0
-	MaxLegalOverlapToleranceDIP  = 1.0
-	MaxLegalHeightToleranceDIP   = 1.0
-	MaxLegalColorToleranceRGB    = 12
-	MinLegalGapDIP               = 0.0
-	MinLegalHitTargetDIP         = 16.0
-	MinLegalFastWindowMS         = 100
-	MaxLegalNarrowViewportWidth  = 800
-	MinLegalContrastRatio        = 3.0
+	MaxLegalViewportToleranceDIP   = 1.0
+	MaxLegalOverlapToleranceDIP    = 1.0
+	MaxLegalHeightToleranceDIP     = 1.0
+	MaxLegalColorToleranceRGB      = 12
+	MinLegalGapDIP                 = 0.0
+	MinLegalHitTargetDIP           = 16.0
+	MinLegalFastWindowMS           = 100
+	MaxLegalNarrowViewportWidth    = 800
+	MinLegalContrastRatio          = 3.0
+	MaxLegalCueHeightToleranceDIP  = 0.5
+	MaxLegalCueControlToleranceDIP = 0.5
+	MaxLegalCueAlignToleranceDIP   = 0.5
+	MinLegalCueControlGapDIP       = 4.0
+	MaxLegalCueColorToleranceRGB   = 2
+	MaxLegalCueCornerOpaqueAlpha   = 199
+	MaxLegalCueBottomShadowAlpha   = 4
+	MinLegalCueTextContrastRatio   = 4.5
+	MinLegalCueIconContrastRatio   = 3.0
 )
 
 // Viewport defines a target window size in DIPs.
@@ -138,11 +151,93 @@ type ScenesFile struct {
 	Scenes  []SceneSpec `toml:"scenes"`
 }
 
+// CueCapsuleProfile defines the shared 44 DIP floating pill token and geometry
+// contract enforced across all registered Cue surfaces.
+type CueCapsuleProfile struct {
+	PillHeightDIP           float32 `toml:"pill_height_dip"`
+	PillHeightToleranceDIP  float32 `toml:"pill_height_tolerance_dip"`
+	PillMinWidthDIP         float32 `toml:"pill_min_width_dip"`
+	PillMaxWidthDIP         float32 `toml:"pill_max_width_dip"`
+	PrimaryButtonHeightDIP  float32 `toml:"primary_button_height_dip"`
+	CircularButtonSizeDIP   float32 `toml:"circular_button_size_dip"`
+	ControlSizeToleranceDIP float32 `toml:"control_size_tolerance_dip"`
+	DividerWidthDIP         float32 `toml:"divider_width_dip"`
+	DividerHeightDIP        float32 `toml:"divider_height_dip"`
+	AlignCenterYTolerance   float32 `toml:"align_center_y_tolerance_dip"`
+	MinControlGapDIP        float32 `toml:"min_control_gap_dip"`
+	InteriorColorTolRGB     int     `toml:"interior_color_tolerance_rgb"`
+	LightBackdropHex        string  `toml:"light_backdrop_hex"`
+	DarkBackdropHex         string  `toml:"dark_backdrop_hex"`
+	CornerMaxOpaqueAlpha    uint8   `toml:"corner_max_opaque_alpha"`
+	BottomShadowTailMaxA    uint8   `toml:"bottom_shadow_tail_max_alpha"`
+	TextContrastMin         float64 `toml:"text_contrast_min"`
+	IconContrastMin         float64 `toml:"icon_contrast_min"`
+}
+
+// CueControlSpec declares a required interactive control inside a Cue pill.
+type CueControlSpec struct {
+	ID            string `toml:"id"`
+	Role          string `toml:"role"`
+	Kind          string `toml:"kind"` // "primary_pill" | "ghost_pill" | "circular_30"
+	NameKey       string `toml:"name_key"`
+	ColorToken    string `toml:"color_token"`
+	DividerBefore bool   `toml:"divider_before"`
+	Disabled      bool   `toml:"disabled"`
+}
+
+// CueSceneSpec registers a Cue state in the unified pixel-alignment gate.
+type CueSceneSpec struct {
+	ID                     string           `toml:"id"`
+	Family                 string           `toml:"family"`
+	ToolbarNameKey         string           `toml:"toolbar_name_key"`
+	ExpectedWidthDIP       float32          `toml:"expected_width_dip"`
+	PillColorToken         string           `toml:"pill_color_token"`
+	SkipControlAlignY      bool             `toml:"skip_control_align_y"`
+	MinInteractiveControls int              `toml:"min_interactive_controls"`
+	Controls               []CueControlSpec `toml:"controls"`
+}
+
+// CueTransitionSpec declares a zero-pixel-diff-outside dynamic state transition.
+type CueTransitionSpec struct {
+	ID                   string   `toml:"id"`
+	Scene                string   `toml:"scene"`
+	Action               string   `toml:"action"`
+	AllowRegions         []string `toml:"allow_regions"`
+	ZeroBoundsShift      bool     `toml:"zero_bounds_shift"`
+	ZeroPixelDiffOutside bool     `toml:"zero_pixel_diff_outside"`
+}
+
+// CueMorphSpec declares geometric continuity checks across Receive->Action morph keyframes.
+type CueMorphSpec struct {
+	ID                     string    `toml:"id"`
+	Scene                  string    `toml:"scene"`
+	ToolbarNameKey         string    `toml:"toolbar_name_key"`
+	DismissNameKey         string    `toml:"dismiss_name_key"`
+	Keyframes              []float32 `toml:"keyframes"`
+	DismissRightInsetDIP   float32   `toml:"dismiss_right_inset_dip"`
+	DismissRightInsetTolDP float32   `toml:"dismiss_right_inset_tolerance_dip"`
+}
+
+// CuesFile is the top-level schema for cues.toml.
+type CuesFile struct {
+	Version        int                 `toml:"version"`
+	CapsuleProfile CueCapsuleProfile   `toml:"capsule_profile"`
+	Cues           []CueSceneSpec      `toml:"cues"`
+	Transitions    []CueTransitionSpec `toml:"transitions"`
+	Morphs         []CueMorphSpec      `toml:"morphs"`
+}
+
 // CompiledSpec is the validated, executable representation of the design spec.
 type CompiledSpec struct {
 	Laws               LawsFile
 	Interactions       []InteractionSpec
 	Scenes             []SceneSpec
+	CueProfile         CueCapsuleProfile
+	CueScenes          []CueSceneSpec
+	CueTransitions     []CueTransitionSpec
+	CueMorphs          []CueMorphSpec
+	LightCueBackdrop   ui.Color
+	DarkCueBackdrop    ui.Color
 	ControlHeightRoles map[ui.Role]bool
 	TextBleedRoles     map[ui.Role]bool
 	ContrastRoles      map[ui.Role]bool
@@ -162,12 +257,22 @@ func LoadDir(dir string) (*CompiledSpec, error) {
 	if err := decodeStrictTOML(filepath.Join(dir, "scenes.toml"), &scenes); err != nil {
 		return nil, fmt.Errorf("load scenes.toml: %w", err)
 	}
-	return Compile(laws, interactions, scenes)
+	var cues CuesFile
+	if err := decodeStrictTOML(filepath.Join(dir, "cues.toml"), &cues); err != nil {
+		return nil, fmt.Errorf("load cues.toml: %w", err)
+	}
+	return CompileWithCues(laws, interactions, scenes, &cues)
 }
 
 // Compile validates raw spec structs against legal meta-invariants and returns
 // a CompiledSpec ready for evaluation.
 func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*CompiledSpec, error) {
+	return CompileWithCues(laws, interactions, scenes, nil)
+}
+
+// CompileWithCues validates raw spec structs including the optional cues.toml
+// contract against legal meta-invariants.
+func CompileWithCues(laws LawsFile, interactions InteractionsFile, scenes ScenesFile, cues *CuesFile) (*CompiledSpec, error) {
 	if err := validateLaws(laws); err != nil {
 		return nil, err
 	}
@@ -189,14 +294,27 @@ func Compile(laws LawsFile, interactions InteractionsFile, scenes ScenesFile) (*
 	if err := validateScenes(scenes); err != nil {
 		return nil, err
 	}
-	return &CompiledSpec{
+	compiled := &CompiledSpec{
 		Laws:               laws,
 		Interactions:       interactions.Interactions,
 		Scenes:             scenes.Scenes,
 		ControlHeightRoles: heightRoles,
 		TextBleedRoles:     bleedRoles,
 		ContrastRoles:      contrastRoles,
-	}, nil
+	}
+	if cues != nil {
+		lightBg, darkBg, err := validateCues(*cues)
+		if err != nil {
+			return nil, err
+		}
+		compiled.CueProfile = cues.CapsuleProfile
+		compiled.CueScenes = cues.Cues
+		compiled.CueTransitions = cues.Transitions
+		compiled.CueMorphs = cues.Morphs
+		compiled.LightCueBackdrop = lightBg
+		compiled.DarkCueBackdrop = darkBg
+	}
+	return compiled, nil
 }
 
 func parseRoleSet(field string, names []string) (map[ui.Role]bool, error) {
@@ -372,4 +490,157 @@ func validateScenes(f ScenesFile) error {
 		}
 	}
 	return nil
+}
+
+// CueSceneByID returns the registered Cue scene spec by ID.
+func (c *CompiledSpec) CueSceneByID(id string) (CueSceneSpec, bool) {
+	for _, s := range c.CueScenes {
+		if s.ID == id {
+			return s, true
+		}
+	}
+	return CueSceneSpec{}, false
+}
+
+func validateCues(f CuesFile) (ui.Color, ui.Color, error) {
+	if f.Version != 1 {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: unsupported cues.toml version %d", f.Version)
+	}
+	lightBg, darkBg, err := validateCueProfile(f.CapsuleProfile)
+	if err != nil {
+		return ui.Color{}, ui.Color{}, err
+	}
+	if len(f.Cues) == 0 {
+		return ui.Color{}, ui.Color{}, errors.New("SPEC_TAMPERED: cues.toml must register at least one cue scene")
+	}
+	validTokens := cue.ColorTokenNames()
+	seenIDs := make(map[string]bool, len(f.Cues))
+	for _, sc := range f.Cues {
+		if err := validateCueScene(sc, validTokens, seenIDs); err != nil {
+			return ui.Color{}, ui.Color{}, err
+		}
+	}
+	for _, tr := range f.Transitions {
+		if tr.ID == "" || tr.Scene == "" || tr.Action == "" {
+			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition missing id/scene/action: %+v", tr)
+		}
+		if !tr.ZeroBoundsShift || !tr.ZeroPixelDiffOutside {
+			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue transition %s must enforce zero_bounds_shift and zero_pixel_diff_outside", tr.ID)
+		}
+	}
+	for _, m := range f.Morphs {
+		if m.ID == "" || m.Scene == "" || m.ToolbarNameKey == "" || m.DismissNameKey == "" {
+			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph missing required metadata: %+v", m)
+		}
+		if len(m.Keyframes) < 3 {
+			return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: cue morph %s must specify at least 3 keyframes", m.ID)
+		}
+	}
+	return lightBg, darkBg, nil
+}
+
+func validateCueScene(sc CueSceneSpec, validTokens []string, seenIDs map[string]bool) error {
+	if sc.ID == "" || sc.ToolbarNameKey == "" {
+		return fmt.Errorf("SPEC_TAMPERED: cue scene missing id or toolbar_name_key: %+v", sc)
+	}
+	if seenIDs[sc.ID] {
+		return fmt.Errorf("cues.toml: duplicate cue scene id %q", sc.ID)
+	}
+	seenIDs[sc.ID] = true
+	if sc.PillColorToken != "" && !slices.Contains(validTokens, sc.PillColorToken) {
+		return fmt.Errorf("cues.toml: cue %q references unknown cue token %q", sc.ID, sc.PillColorToken)
+	}
+	if sc.MinInteractiveControls < 1 {
+		return fmt.Errorf("SPEC_TAMPERED: cue %q min_interactive_controls=%d must be >= 1", sc.ID, sc.MinInteractiveControls)
+	}
+	for _, ctrl := range sc.Controls {
+		if err := validateCueControl(sc.ID, ctrl, validTokens); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateCueControl(sceneID string, ctrl CueControlSpec, validTokens []string) error {
+	if ctrl.ID == "" || ctrl.NameKey == "" {
+		return fmt.Errorf("cues.toml: cue %q control missing id or name_key: %+v", sceneID, ctrl)
+	}
+	if _, ok := ParseRole(ctrl.Role); !ok {
+		return fmt.Errorf("cues.toml: cue %q control %q has unknown role %q", sceneID, ctrl.ID, ctrl.Role)
+	}
+	switch ctrl.Kind {
+	case "primary_pill", "ghost_pill", "circular_30":
+	default:
+		return fmt.Errorf("cues.toml: cue %q control %q has unknown kind %q", sceneID, ctrl.ID, ctrl.Kind)
+	}
+	if ctrl.ColorToken != "" && !slices.Contains(validTokens, ctrl.ColorToken) {
+		return fmt.Errorf("cues.toml: cue %q control %q references unknown cue token %q", sceneID, ctrl.ID, ctrl.ColorToken)
+	}
+	return nil
+}
+
+func validateCueProfile(p CueCapsuleProfile) (ui.Color, ui.Color, error) {
+	if math.Abs(float64(p.PillHeightDIP-cue.PillHeight)) > 0.01 {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: capsule_profile.pill_height_dip=%.2f must equal cue.PillHeight (%d)", p.PillHeightDIP, cue.PillHeight)
+	}
+	if p.PillHeightToleranceDIP < 0 || p.PillHeightToleranceDIP > MaxLegalCueHeightToleranceDIP {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: pill_height_tolerance_dip=%.2f outside [0, %.2f]", p.PillHeightToleranceDIP, MaxLegalCueHeightToleranceDIP)
+	}
+	if p.PillMinWidthDIP <= 0 || p.PillMaxWidthDIP <= p.PillMinWidthDIP {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: invalid pill width bounds [%.1f, %.1f]", p.PillMinWidthDIP, p.PillMaxWidthDIP)
+	}
+	if math.Abs(float64(p.PrimaryButtonHeightDIP-cue.PrimaryButtonHeight)) > 0.01 {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: primary_button_height_dip=%.2f must equal cue.PrimaryButtonHeight (%d)", p.PrimaryButtonHeightDIP, cue.PrimaryButtonHeight)
+	}
+	if math.Abs(float64(p.CircularButtonSizeDIP-cue.CircularButtonSize)) > 0.01 {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: circular_button_size_dip=%.2f must equal cue.CircularButtonSize (%d)", p.CircularButtonSizeDIP, cue.CircularButtonSize)
+	}
+	if p.ControlSizeToleranceDIP < 0 || p.ControlSizeToleranceDIP > MaxLegalCueControlToleranceDIP {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: control_size_tolerance_dip=%.2f outside [0, %.2f]", p.ControlSizeToleranceDIP, MaxLegalCueControlToleranceDIP)
+	}
+	if math.Abs(float64(p.DividerHeightDIP-cue.DividerHeight)) > 0.01 || p.DividerWidthDIP <= 0 {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: divider size %.1fx%.1f must match 1x%d", p.DividerWidthDIP, p.DividerHeightDIP, cue.DividerHeight)
+	}
+	if p.AlignCenterYTolerance < 0 || p.AlignCenterYTolerance > MaxLegalCueAlignToleranceDIP {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: align_center_y_tolerance_dip=%.2f outside [0, %.2f]", p.AlignCenterYTolerance, MaxLegalCueAlignToleranceDIP)
+	}
+	if p.MinControlGapDIP < MinLegalCueControlGapDIP {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: min_control_gap_dip=%.2f below legal minimum %.2f", p.MinControlGapDIP, MinLegalCueControlGapDIP)
+	}
+	if p.InteriorColorTolRGB < 0 || p.InteriorColorTolRGB > MaxLegalCueColorToleranceRGB {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: interior_color_tolerance_rgb=%d outside [0, %d]", p.InteriorColorTolRGB, MaxLegalCueColorToleranceRGB)
+	}
+	if p.CornerMaxOpaqueAlpha > MaxLegalCueCornerOpaqueAlpha {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: corner_max_opaque_alpha=%d exceeds legal max %d", p.CornerMaxOpaqueAlpha, MaxLegalCueCornerOpaqueAlpha)
+	}
+	if p.BottomShadowTailMaxA > MaxLegalCueBottomShadowAlpha {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: bottom_shadow_tail_max_alpha=%d exceeds legal max %d", p.BottomShadowTailMaxA, MaxLegalCueBottomShadowAlpha)
+	}
+	if p.TextContrastMin < MinLegalCueTextContrastRatio {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: text_contrast_min=%.2f below legal minimum %.2f", p.TextContrastMin, MinLegalCueTextContrastRatio)
+	}
+	if p.IconContrastMin < MinLegalCueIconContrastRatio {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("SPEC_TAMPERED: icon_contrast_min=%.2f below legal minimum %.2f", p.IconContrastMin, MinLegalCueIconContrastRatio)
+	}
+	lightBg, err := parseHexColor(p.LightBackdropHex)
+	if err != nil {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("cues.toml: invalid light_backdrop_hex %q: %w", p.LightBackdropHex, err)
+	}
+	darkBg, err := parseHexColor(p.DarkBackdropHex)
+	if err != nil {
+		return ui.Color{}, ui.Color{}, fmt.Errorf("cues.toml: invalid dark_backdrop_hex %q: %w", p.DarkBackdropHex, err)
+	}
+	return lightBg, darkBg, nil
+}
+
+func parseHexColor(s string) (ui.Color, error) {
+	hex := strings.TrimPrefix(strings.TrimSpace(s), "#")
+	if len(hex) != 6 {
+		return ui.Color{}, errors.New("expected 6-digit hex color")
+	}
+	v, err := strconv.ParseUint(hex, 16, 32)
+	if err != nil {
+		return ui.Color{}, err
+	}
+	return ui.RGB(uint8((v>>16)&0xff), uint8((v>>8)&0xff), uint8(v&0xff)), nil
 }

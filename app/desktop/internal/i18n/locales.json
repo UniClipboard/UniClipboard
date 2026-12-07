@@ -15082,5 +15082,11 @@
     "ja": "画面下部中央に固定され、Tab でフォーカス移動し ⌘V / Ctrl+V で順次貼り付けします。",
     "pt-BR": "Fixada na base da tela; navegue com Tab e cole em sequência com ⌘V / Ctrl+V.",
     "ru": "Закреплена внизу по центру; переключайтесь через Tab и вставляйте по порядку с ⌘V / Ctrl+V."
+  },
+  "快捷操作": {
+    "en": "Quick Actions",
+    "ja": "クイックアクション",
+    "pt-BR": "Ações rápidas",
+    "ru": "Быстрые действия"
   }
 }

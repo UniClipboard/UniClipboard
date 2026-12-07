@@ -22,12 +22,13 @@ type EvalContext struct {
 // Violation is a structured, compiler-style diagnostic intended to be directly
 // actionable by both humans and pure-text coding models.
 type Violation struct {
-	SpecID    string
-	Context   EvalContext
-	Summary   string
-	Details   []string
-	Hint      string
-	Highlight *ui.Rect
+	SpecID         string
+	Context        EvalContext
+	Summary        string
+	Details        []string
+	Hint           string
+	Highlight      *ui.Rect
+	DiffHighlights []ui.Rect
 }
 
 // FormatViolations renders violations as concise compiler diagnostics.
@@ -63,11 +64,14 @@ func AnnotateImage(src *image.RGBA, vs []Violation, scale float32) *image.RGBA {
 	dst := image.NewRGBA(src.Bounds())
 	copy(dst.Pix, src.Pix)
 	red := color.RGBA{R: 239, G: 68, B: 68, A: 255}
+	cyan := color.RGBA{R: 6, G: 182, B: 212, A: 255}
 	for _, v := range vs {
-		if v.Highlight == nil {
-			continue
+		if v.Highlight != nil {
+			drawRectOutline(dst, *v.Highlight, scale, red, 2)
 		}
-		drawRectOutline(dst, *v.Highlight, scale, red, 2)
+		for _, dr := range v.DiffHighlights {
+			drawRectOutline(dst, dr, scale, cyan, 2)
+		}
 	}
 	return dst
 }

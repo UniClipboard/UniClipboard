@@ -143,6 +143,75 @@ func PaletteFor(dark bool) Palette {
 	}
 }
 
+var cueColorTokenNames = []string{
+	"cue.bg",
+	"cue.bg+ok_wash",
+	"cue.bg+err_bg",
+	"cue.border",
+	"cue.border_strong",
+	"cue.accent_500",
+	"cue.accent_600",
+	"cue.subtle_hover",
+	"cue.ok_bg",
+	"cue.err_bg",
+	"cue.text_primary",
+	"cue.text_secondary",
+	"cue.ok_fg",
+	"cue.err_fg",
+}
+
+// ColorTokenNames returns all canonical cue.* design token names exported by
+// PaletteFor for declarative designspec validation.
+func ColorTokenNames() []string {
+	out := make([]string, len(cueColorTokenNames))
+	copy(out, cueColorTokenNames)
+	return out
+}
+
+// CompositeColorToken resolves a canonical cue.* token over backdrop for the
+// given theme, including multi-layer status washes (cue.bg+ok_wash, cue.bg+err_bg).
+func CompositeColorToken(dark bool, name string, backdrop ui.Color) (ui.Color, bool) {
+	pal := PaletteFor(dark)
+	over := func(fg ui.Color) ui.Color {
+		if fg.A < 255 {
+			return fg.Over(backdrop)
+		}
+		return fg
+	}
+	switch name {
+	case "cue.bg":
+		return over(pal.CueBg), true
+	case "cue.bg+ok_wash":
+		return pal.OkWash.Over(over(pal.CueBg)), true
+	case "cue.bg+err_bg":
+		return pal.ErrBg.Over(over(pal.CueBg)), true
+	case "cue.border":
+		return over(pal.CueBorder), true
+	case "cue.border_strong":
+		return pal.BorderStrong.Over(over(pal.CueBg)), true
+	case "cue.accent_500":
+		return over(pal.Accent500), true
+	case "cue.accent_600":
+		return over(pal.Accent600), true
+	case "cue.subtle_hover":
+		return over(pal.SubtleHover), true
+	case "cue.ok_bg":
+		return pal.OkBg.Over(over(pal.CueBg)), true
+	case "cue.err_bg":
+		return pal.ErrBg.Over(over(pal.CueBg)), true
+	case "cue.text_primary":
+		return over(pal.TextPrimary), true
+	case "cue.text_secondary":
+		return over(pal.TextSecondary), true
+	case "cue.ok_fg":
+		return over(pal.OkFg), true
+	case "cue.err_fg":
+		return over(pal.ErrFg), true
+	default:
+		return ui.Color{}, false
+	}
+}
+
 // RenderPill renders the 44 DIP full-radius Floating Pill 1:1 with
 // prototype/cue.html and prototype/cue-receive-progress.html on a transparent
 // shadow-padded window surface. It never renders clipboard text, filenames, or URLs.
@@ -182,6 +251,8 @@ func RenderPill(c *ui.Context, state PillState, cb PillCallbacks) {
 				pillKey = "cue-pill-recv-" + state.Receive.OperationID
 			}
 			pill := ui.Row(c.Key(pillKey)).
+				Role(ui.RoleToolbar).
+				Label(i18n.Translate(state.Language, "快捷操作")).
 				Height(PillHeight).
 				Padding(5, 6, 5, 6).
 				Gap(6).

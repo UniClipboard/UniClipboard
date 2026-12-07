@@ -171,7 +171,17 @@ jobs:
       - name: Test full matrix with race detector
         env:
           UNIC_DESIGNSPEC_FULL: "1"
-        run: go test -race -timeout 15m -count=1 -v -run '^TestDesignSpecLaws$' ./app/desktop/internal/desktopui
+          UNIC_DESIGNSPEC_SHOT_ON_FAIL: "1"
+          UNIC_DESIGNSPEC_SHOT_DIR: ${{ github.workspace }}/.cache/designspec-failures
+        run: go test -race -timeout 15m -count=1 -v -run '^TestDesignSpec' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/designspec
+      - name: Upload annotated failure screenshots
+        uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: desktop-designspec-failures
+          path: .cache/designspec-failures
+          if-no-files-found: ignore
+          retention-days: 7
 
   headless:
     name: Production headless E2E

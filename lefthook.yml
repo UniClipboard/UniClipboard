@@ -14,6 +14,9 @@ pre-commit:
       run: bash tools/hooks/pre-commit-lint.sh
     desktop-i18n:
       run: bash tools/hooks/pre-commit-i18n.sh
+    designspec-schema:
+      glob: "app/desktop/designspec/*.toml"
+      run: TMPDIR=/private/tmp go test -count=1 ./app/desktop/internal/desktopui/designspec
 
 commit-msg:
   commands:

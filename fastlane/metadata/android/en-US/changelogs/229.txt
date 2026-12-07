@@ -1,0 +1,3 @@
+- Send larger files, with higher single-file and total-content limits and an option for unlimited single-file transfers; Android now points you to Storage settings when a limit blocks a send. (#2761)
+- Track active transfers from the Home screen FAB, reopen Send To after minimizing it, and cancel a transfer to an individual device with a two-tap confirmation. (#2768)
+- Android Send To now uses rounded-rectangle device avatars for a clearer, more consistent look. (#2763)

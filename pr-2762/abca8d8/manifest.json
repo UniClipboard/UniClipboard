@@ -1,0 +1,273 @@
+{
+  "generatedAt": "2026-12-07T09:50:22Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "Demo 新增基于合成数据的悬浮提示与 Stack 预览，可直接查看动作提示、接收进度和堆叠内容切换。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/internal/desktopdemo/demo.go",
+    "app/desktop/internal/desktopdemo/overlay.go",
+    "app/desktop/internal/desktopdemo/overlay_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "cue（动作提示）",
+      "reason": "新增独立浮窗预览，展示动作胶囊及多个可选动作。"
+    },
+    {
+      "surface": "receive-cue（接收进度提示）",
+      "reason": "新增模拟文件接收状态的浮窗，展示设备、文件数量与接收进度。"
+    },
+    {
+      "surface": "stack（悬浮 Stack 控制条）",
+      "reason": "新增堆叠预览，并支持上一张、下一张切换当前内容。"
+    },
+    {
+      "surface": "stack-cursor（悬浮 Stack 光标卡片）",
+      "reason": "新增使用合成堆叠数据的光标卡片预览。"
+    }
+  ],
+  "reviewHints": [
+    "检查动作提示与接收进度浮窗的尺寸、透明背景和内容是否完整呈现。",
+    "在 Stack 控制条中连续切换卡片，确认选中内容及序号状态同步更新。"
+  ],
+  "scenarios": [
+    {
+      "id": "cue-light",
+      "title": "动作提示胶囊（浅色）",
+      "page": "cue",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.298216435,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录动作提示胶囊及其主次动作呈现。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录悬停后的动作胶囊状态。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察浅色浮窗中的快捷操作布局与动作层级。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录动作提示胶囊及其主次动作呈现。",
+          "target": "cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“打开链接”，检查动作提示的悬浮反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“生成二维码”，观察次级动作的反馈表现。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停“转纯文本”，补充检查其他动作的提示反馈。",
+          "target": "转纯文本",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录悬停后的动作胶囊状态。",
+          "target": "cue-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条（浅色）",
+      "page": "stack",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.165165646,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "先查看堆叠卡片当前序号与预览内容。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-3.png",
+          "name": "step-3",
+          "caption": "检查序号和预览内容是否随选择更新。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-03-step-5.png",
+          "name": "step-5",
+          "caption": "确认序号与预览内容再次同步变化。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "先查看堆叠卡片当前序号与预览内容。",
+          "target": "stack-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到下一张堆叠卡片。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查序号和预览内容是否随选择更新。",
+          "target": "stack-light-02-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切回上一张堆叠卡片。",
+          "target": "上一张",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "确认序号与预览内容再次同步变化。",
+          "target": "stack-light-03-step-5.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.170082201,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录当前接收进度与设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图留存进度提示和取消按钮的状态。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收提示中的文件数量和来源设备。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录当前接收进度与设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看已接收容量、总容量及放弃接收按钮。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图留存进度提示和取消按钮的状态。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.149323182,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图留存当前 Stack 预览状态。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片的整体布局与堆叠内容。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "继续检查当前项与堆叠卡片的相对位置。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图留存当前 Stack 预览状态。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

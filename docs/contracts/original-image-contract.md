@@ -9,6 +9,12 @@ cutoff uses the Android OS version's initial public release year, starting in
 2020. It does not use a phone model's launch year. Older API 24, 26, and 29
 emulator results are historical diagnostics; see the [support-floor receipt](../exec/0053-android-support-floor.md).
 
+An isolated iOS Simulator verified byte-preserving Keyboard GIF/WebP capture
+and a Shortcuts HEIC import after controlled release of the Keyboard Engine
+lock. Keyboard HEIC capture failed, and Shortcuts input conversion failed for
+the tested custom MIME offers and `public.heif`. These routes do not yet have
+general native acceptance; see the [extension receipt](../exec/0053-step9-ios-extensions.md).
+
 ## 1. Meaning of original bytes
 
 An **offered clipboard image representation** is one encoded byte stream that

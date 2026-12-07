@@ -1,0 +1,187 @@
+{
+  "issue": 2738,
+  "decision": "0053",
+  "date": "2026-12-07",
+  "branch": "inspect-issue-2738",
+  "source_head_at_start": "39dfc2647d32d10525b39dc3c1e4c3df04599dc4",
+  "device": {
+    "name": "Unic 2738 iOS Native 20261207",
+    "os": "iOS 26.3 Simulator",
+    "udid": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "isolated": true
+  },
+  "signed_app": {
+    "path": "/private/tmp/unic2738-ios-group-signed-20261207/UniClipboardUIShell.app",
+    "main_sha256": "1be77c3e754a2c5ee95b0e2ede874dc2e98432421c0c7fba820006c25ea7e61d",
+    "keyboard_sha256": "09f295f18a50c53ef763f62becadb4a9ba5d02cd83eae3e8b61064e87db2ceb6",
+    "share_sha256": "5802a59321818be0ae2775f0662786e8508f4fe4af2568304c5794938b9c7d85",
+    "uniccore_sha256": "81d6cd0a28421446c0489a2cb5e89c9ef2088d1423e2a874e9e0cf7edd9c1054",
+    "app_group": "group.app.uniclipboard.shell.incoming-share"
+  },
+  "fixture": {
+    "app_id": "app.uniclipboard.e2e.clipboard",
+    "source_files": {
+      "gif": {
+        "path": "/Users/mark/.lody/repos/github---uniclipboard---uniclipboard/worktrees/735a1879-2b9c-4115-9ff6-92138b65a658/engine/testdata/original-image-v2/animation.gif",
+        "sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+      },
+      "webp": {
+        "path": "/Users/mark/.lody/repos/github---uniclipboard---uniclipboard/worktrees/735a1879-2b9c-4115-9ff6-92138b65a658/engine/testdata/original-image-v2/animation.webp",
+        "sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+      },
+      "heic": {
+        "path": "/Users/mark/.lody/repos/github---uniclipboard---uniclipboard/worktrees/735a1879-2b9c-4115-9ff6-92138b65a658/engine/testdata/original-image-v2/still.heic",
+        "sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+      },
+      "heif": {
+        "path": "/Users/mark/.lody/repos/github---uniclipboard---uniclipboard/worktrees/735a1879-2b9c-4115-9ff6-92138b65a658/engine/testdata/original-image-v2/still.heif",
+        "sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178"
+      },
+      "png": {
+        "path": "/Users/mark/.lody/repos/github---uniclipboard---uniclipboard/worktrees/735a1879-2b9c-4115-9ff6-92138b65a658/engine/testdata/original-image-v2/source.png",
+        "sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6"
+      }
+    },
+    "public_heif_readback_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+    "observed_injections": [
+      {
+        "route": "keyboard",
+        "type": "image/heic",
+        "change_count": 22,
+        "readback_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+        "history_new_heic": false
+      },
+      {
+        "route": "keyboard",
+        "type": "public.heic",
+        "change_count": 24,
+        "readback_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+        "history_new_heic": false
+      },
+      {
+        "route": "shortcuts",
+        "type": "image/png",
+        "change_count": 23,
+        "readback_sha256": "ae976d82b37cfaa678e6e51ea874b7d96bf4f56f4fddf4c61078a6b126ee63b6",
+        "intent_file": "nil"
+      },
+      {
+        "route": "shortcuts",
+        "type": "public.heif",
+        "change_count": 25,
+        "readback_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+        "has_images": false,
+        "intent_file": "nil"
+      }
+    ]
+  },
+  "history": {
+    "database_path": "/Users/mark/Library/Developer/CoreSimulator/Devices/C1E50402-B1A7-4AD2-961A-2845CE0775B7/data/Containers/Shared/AppGroup/60F897BD-A5CA-40FE-9698-E9DB86875760/Library/Application Support/unic-v2/unic.db",
+    "rows": [
+      {
+        "seq": 10,
+        "kind": "image",
+        "mime": "image/gif",
+        "size": 225,
+        "blob": "763517d69dd3709efbf12616673e8164",
+        "version_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193",
+        "stored_sha256": "5dcd8ff1b5f50b22e905997e06e8495175b529e8ffc8f5ddea5823b4922cd193"
+      },
+      {
+        "seq": 11,
+        "kind": "image",
+        "mime": "image/webp",
+        "size": 250,
+        "blob": "966e4c7c9355d8b62a7bafdd1b5192ae",
+        "version_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+        "stored_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+      },
+      {
+        "seq": 12,
+        "kind": "image",
+        "mime": "image/webp",
+        "size": 250,
+        "blob": "449c7b7678acf75776739c10a1c2f2bd",
+        "version_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e",
+        "stored_sha256": "3bc4e476bd7fc7a376b41e631c8123864b2bd0f422dbad91ea78db115256d50e"
+      },
+      {
+        "seq": 13,
+        "kind": "image",
+        "mime": "image/heic",
+        "size": 496,
+        "blob": "47092c5157633d544e7d16cc919fdf54",
+        "version_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296",
+        "stored_sha256": "e8e6957ff26a95f03f6b691358cf126658a9e907901c73bab5fd690f0b9a2296"
+      }
+    ],
+    "first_keyboard_heic_failure_max_seq": 12,
+    "shortcuts_heic_after_lock_release_seq": 13,
+    "shortcuts_public_heif_failure_max_seq": 13
+  },
+  "routes": {
+    "keyboard_enabled_full_access": "PASS",
+    "keyboard_gif": "PASS",
+    "keyboard_webp": "PASS",
+    "keyboard_heic_image_mime": "FAIL",
+    "keyboard_heic_public_uti": "FAIL",
+    "keyboard_heif": "NOT_RUN",
+    "keyboard_other_formats_and_terminals": "NOT_RUN",
+    "shortcuts_public_heic_first_lock_held": "FAIL",
+    "shortcuts_public_heic_after_controlled_lock_release": "PASS",
+    "shortcuts_image_heic_needs_value": "FAIL",
+    "shortcuts_image_png_needs_value": "FAIL",
+    "shortcuts_public_heif_needs_value": "FAIL",
+    "shortcuts_other_formats_and_terminals": "NOT_RUN",
+    "receive_history_apply": "NOT_RUN",
+    "engine_export_api": "NOT_RUN",
+    "extension_memory_ceiling": "NOT_RUN"
+  },
+  "lock_diagnostic": {
+    "keyboard_process_held_lock_after_switch_to_system_keyboard": true,
+    "flock_before_termination": "LOCK_HELD",
+    "flock_after_isolated_keyboard_termination": "LOCK_FREE",
+    "release_log_search_last_2h": "No Keyboard Engine released or Engine release unconfirmed entry",
+    "precise_cause": "UNRESOLVED"
+  },
+  "screenshots": {
+    "keyboard_gif": {
+      "path": "/private/tmp/unic2738-keyboard-unic-gif.png",
+      "sha256": "1f3ce18c6dac2f148766287b4ed28af193872d809b8c64f250050e413a357544"
+    },
+    "keyboard_heic_first_failure": {
+      "path": "/private/tmp/unic2738-keyboard-heic-after-allow.png",
+      "sha256": "96ef7527fe9ed5b8c3c1c6c2166c3b60783fe0f749d9d60272145059884300dd"
+    },
+    "keyboard_public_heic_failure": {
+      "path": "/private/tmp/unic2738-keyboard-public-heic-first.png",
+      "sha256": "7eb8ba0637237a52e8b6c94162205d3727d1e5463e3a2394090a3118e5294024"
+    },
+    "shortcuts_custom_heic_needs_value": {
+      "path": "/private/tmp/unic2738-shortcuts-run-heic.png",
+      "sha256": "4e8a1a25806bda9dd897ae0aaeb3e72fdfbd4ee0ad61b8cd75ed654cd48e26fb"
+    },
+    "shortcuts_custom_png_needs_value": {
+      "path": "/private/tmp/unic2738-shortcuts-run-png.png",
+      "sha256": "80ec9d8c0e8ef4f3e51135762c74f1b6a3a8f82e0b5b6d910e6f5048c12d1e55"
+    },
+    "shortcuts_public_heic_busy_first": {
+      "path": "/private/tmp/unic2738-shortcuts-public-heic.png",
+      "sha256": "8036e2e9408867df94e971663cdde1a8c123e1e13b9fee7c241c3a4f5d34adbd"
+    },
+    "shortcuts_public_heic_after_lock_release": {
+      "path": "/private/tmp/unic2738-shortcuts-public-heic-after-unlock.png",
+      "sha256": "af1510585a1c024a8c13c0c6adcc288e198b01a7c7654a7223d6e659038f9f83"
+    },
+    "shortcuts_public_heif_needs_value": {
+      "path": "/private/tmp/unic2738-shortcuts-public-heif-result2.png",
+      "sha256": "3aa59d4997942a088146b4241f95b452b6b89bafc2540269a0af81b883e8800b"
+    }
+  },
+  "notes": [
+    "A source/stored SHA match proves byte persistence for the listed rows, not Engine export API behavior.",
+    "No paired destination was configured; Shortcuts HEIC reported saved locally.",
+    "The Shortcuts public.heic PASS required controlled Keyboard process termination after the first busy failure.",
+    "The public.heif fixture reported has_images=false despite a public.heif offer and exact read-back."
+  ]
+}

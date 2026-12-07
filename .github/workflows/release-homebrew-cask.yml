@@ -42,27 +42,37 @@ jobs:
           run-attempt: ${{ inputs.release_run_attempt }}
           channel: homebrew-cask
           publish: ${{ inputs.publish }}
-      - name: Validate the official Cask definition
-        run: brew style dist/channel/homebrew-cask/uniclipboard.rb
-      - name: Audit the generated Stable Cask and check release discovery
-        if: steps.release.outputs.track == 'stable'
+      - name: Validate the official Cask and Stable installation
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
+          HOMEBREW_NO_AUTOREMOVE: '1'
+          HOMEBREW_GITHUB_API_TOKEN: ${{ github.token }}
+          RELEASE_TRACK: ${{ steps.release.outputs.track }}
           EXPECTED_VERSION: ${{ steps.release.outputs.version }},${{ steps.release.outputs.build }}
         run: |
           set -euo pipefail
           tap=uniclipboard/cask-check
           cask="$tap/uniclipboard"
           brew tap-new --no-git "$tap"
-          trap 'brew untrust --cask "$cask" || true; brew untap "$tap"' EXIT
+          trap 'brew uninstall --cask "$cask" >/dev/null 2>&1 || true; brew untrust --cask "$cask" >/dev/null 2>&1 || true; brew untap "$tap"' EXIT
           tap_dir=$(brew --repository "$tap")
           mkdir -p "$tap_dir/Casks"
           cp dist/channel/homebrew-cask/uniclipboard.rb "$tap_dir/Casks/uniclipboard.rb"
+          brew style --cask "$cask"
+          if [[ "$RELEASE_TRACK" != stable ]]; then
+            exit 0
+          fi
           brew trust --cask "$cask"
           brew audit --cask --online "$cask"
           brew livecheck --cask --json "$cask" > "$RUNNER_TEMP/uniclipboard-livecheck.json"
           jq -e --arg version "$EXPECTED_VERSION" \
             'length == 1 and .[0].version.latest == $version' "$RUNNER_TEMP/uniclipboard-livecheck.json"
+          app_dir="$RUNNER_TEMP/uniclipboard-cask-apps"
+          mkdir -p "$app_dir"
+          HOMEBREW_NO_INSTALL_FROM_API=1 brew install --cask "$cask" --appdir="$app_dir"
+          test -d "$app_dir/UniClipboard.app"
+          brew uninstall --cask "$cask"
+          test ! -e "$app_dir/UniClipboard.app"
       - if: ${{ !cancelled() && steps.release.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:

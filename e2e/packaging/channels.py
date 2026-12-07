@@ -149,6 +149,53 @@ try:
             "all publication states remain pending",
             "all definition hashes verified",
         ]
+        production_inputs = temp / "production-inputs"
+        shutil.copytree(inputs, production_inputs)
+        for record_path in production_inputs.rglob("artifacts.json"):
+            record = json.loads(record_path.read_text())
+            record["development"] = False
+            record["source_clean"] = True
+            if record["target"].startswith("darwin-"):
+                arch = record["target"].removeprefix("darwin-")
+                artifact = record["artifacts"][0]
+                old_file = record_path.parent / artifact["file"]
+                new_file = (
+                    record_path.parent
+                    / f"uniclipboard-2.0.0-build.1-darwin-{arch}.dmg"
+                )
+                old_file.rename(new_file)
+                artifact["file"] = new_file.name
+            record_path.write_text(json.dumps(record))
+        production_output = temp / "production-cask"
+        run(
+            [
+                sys.executable,
+                ROOT / "tools/package/channels.py",
+                "--input",
+                production_inputs,
+                "--base-url",
+                "https://github.com/UniClipboard/UniClipboard/releases/download/desktop%2Fv2.0.0-build.1",
+                "--output",
+                production_output,
+                "--channel",
+                "homebrew-cask",
+            ]
+        )
+        production_cask = (
+            production_output / "homebrew-cask/uniclipboard.rb"
+        ).read_text()
+        assert 'arch arm: "arm64", intel: "amd64"' in production_cask
+        assert '#{version.csv.first}-build.#{version.csv.second}' in production_cask
+        assert 'name "UniClipboard"' in production_cask
+        assert 'dmg"\n  name "UniClipboard"' in production_cask
+        assert 'homepage "https://www.uniclipboard.app/"' in production_cask
+        assert "# typed: strict" not in production_cask
+        for arch in ("arm64", "amd64"):
+            record = json.loads(
+                (production_inputs / f"darwin-{arch}/artifacts.json").read_text()
+            )
+            assert record["artifacts"][0]["sha256"] in production_cask
+        report["checks"].append("official Cask production renderer preserves upstream shape")
         problems = []
         cask = output / "homebrew-cask/uniclipboard.rb"
         definition = cask.read_text()

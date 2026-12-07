@@ -1,0 +1,81 @@
+{
+  "generatedAt": "2026-12-07T09:40:54Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "设置页的单文件传输上限改为包含更大容量及“无限制”的选择器，并在备份配置展示中正确显示无限制。",
+  "changedFiles": [
+    "app/desktop/internal/desktopui/live_settings.go",
+    "app/desktop/internal/desktopui/settings_backup.go",
+    "app/desktop/internal/desktopui/settings_stability_test.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "设置 / 文件传输",
+      "reason": "单文件传输上限控件改为下拉选择，新增 1 GB、2 GB 和无限制选项。"
+    },
+    {
+      "surface": "设置 / 备份配置",
+      "reason": "备份配置摘要中的单文件传输上限为 0 时显示“无限制”。"
+    }
+  ],
+  "reviewHints": [
+    "检查单文件传输上限下拉项的标签、当前值及“无限制”状态是否清晰可辨。",
+    "确认备份配置展示无限制时与设置页的表达一致。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-file-limit-light",
+      "title": "文件传输上限设置（浅色）",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.695927187,
+      "mp4": "settings-file-limit-light.mp4",
+      "gif": "settings-file-limit-light.gif",
+      "screenshots": [
+        {
+          "file": "settings-file-limit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录当前浅色设置页状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-file-limit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看存储与备份页面中的单文件上限呈现。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "当前位于通用设置页，先查看设置导航。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前浅色设置页状态。",
+          "target": "settings-file-limit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入存储与备份设置，查找文件传输上限。",
+          "target": "存储与备份",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看存储与备份页面中的单文件上限呈现。",
+          "target": "settings-file-limit-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

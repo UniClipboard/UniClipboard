@@ -129,9 +129,32 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	defer screen.Close()
 	wait("production binding", func() bool { return screen.d.live.loaded && !screen.d.live.loading })
 	d := screen.d
+	navigation := map[string]func(){}
+	for _, id := range []string{desktopkeys.All, desktopkeys.Devices, desktopkeys.Plugins, desktopkeys.Audit, desktopkeys.Favorites} {
+		actionID := id
+		if !d.hasKeyboardAction(actionID) {
+			t.Fatalf("navigation action %s is unavailable", actionID)
+		}
+		navigation[actionID] = func() { d.runKeyboardAction(actionID) }
+	}
+	defaults := shortcutCommands(nil, navigation)
+	for _, step := range []struct{ key, page, library string }{
+		{"mod+1", "history", "all"},
+		{"mod+2", "devices", ""},
+		{"mod+3", "plugins", ""},
+		{"mod+4", "audit", ""},
+		{"mod+shift+f", "history", "pinned"},
+	} {
+		var sequence shortcutSequence
+		if !sequence.take(parseStroke(step.key), defaults) || d.page != step.page ||
+			(step.library != "" && d.nav.Value != step.library) {
+			t.Fatalf("default shortcut %s opened page %q and library %q, expected %q and %q", step.key, d.page, d.nav.Value, step.page, step.library)
+		}
+	}
+	checks = append(checks, "default Command/Ctrl+1/2/3/4 navigates History, Devices, Plugins, and Audit; Command/Ctrl+Shift+F opens Favorites")
 	cfg := d.live.config.Config
 	cfg.Desktop.Shortcuts = map[string][]string{
-		desktopkeys.Search:       {"mod+shift+f mod+s"},
+		desktopkeys.Search:       {"mod+shift+j mod+s"},
 		desktopkeys.Tags:         {},
 		desktopkeys.PanelActions: {"mod+k"},
 		desktopkeys.ShowMain:     {"ctrl+alt+j ctrl+alt+h"},
@@ -153,12 +176,12 @@ func scenarioSettingsShortcuts(t *testing.T) {
 	var ran int
 	bindings := shortcutCommands(saved, map[string]func(){desktopkeys.Search: func() { ran++ }})
 	var sequence shortcutSequence
-	if !sequence.take(parseStroke("mod+shift+f"), bindings) || ran != 0 ||
+	if !sequence.take(parseStroke("mod+shift+j"), bindings) || ran != 0 ||
 		!sequence.take(parseStroke("mod+s"), bindings) || ran != 1 {
 		t.Fatal("persisted two-step shortcut did not dispatch exactly once")
 	}
 	conflict := reopened.d.live.config
-	conflict.Config.Desktop.Shortcuts[desktopkeys.Tags] = []string{"mod+shift+f"}
+	conflict.Config.Desktop.Shortcuts[desktopkeys.Tags] = []string{"mod+shift+j"}
 	raw, err := toml.Marshal(conflict.Config)
 	if err != nil {
 		t.Fatal(err)

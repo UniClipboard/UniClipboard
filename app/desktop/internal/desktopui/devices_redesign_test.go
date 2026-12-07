@@ -457,13 +457,13 @@ func TestDevicesEscapeReturnsToPreviousLayer(t *testing.T) {
 	t.Run("keyboard shortcut entry returns to history", func(t *testing.T) {
 		d := newDemo("history", "light")
 		tt := ui.NewTester(d.view, 1120, 760)
-		tt.Key(ui.Cmd, ui.Key3)
+		tt.Key(ui.Cmd, ui.Key2)
 		if d.page != "devices" {
-			t.Fatalf("Cmd+3 page = %q, want devices", d.page)
+			t.Fatalf("Cmd+2 page = %q, want devices", d.page)
 		}
 		tt.Key(0, ui.KeyEscape)
 		if d.page != "history" {
-			t.Fatalf("Escape after Cmd+3 did not return to history: page=%q", d.page)
+			t.Fatalf("Escape after Cmd+2 did not return to history: page=%q", d.page)
 		}
 	})
 

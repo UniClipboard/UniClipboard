@@ -34,6 +34,12 @@ func (n *Node) Submit(ctx context.Context, v api.SubmitInput) (engine.Submission
 	if v.RequestID == "" || len(v.RequestID) > 128 {
 		return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "request_id is required (at most 128 bytes)"}
 	}
+	if v.LocalOnly && v.DeviceIDs != nil {
+		return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "local_only commit cannot select sync targets"}
+	}
+	if v.LocalOnly && v.HistoryID != "" {
+		return engine.SubmissionResult{}, &api.Error{Status: 400, Reason: "invalid_argument", Message: "local_only commit cannot resend existing history"}
+	}
 	hash := submitDigest(v)
 	s := &n.submissions
 	s.mu.Lock()
@@ -161,6 +167,8 @@ func (n *Node) commitExplicitContent(ctx context.Context, v api.SubmitInput) (en
 		RequestID:       engine.RequestID(v.RequestID),
 		LeaseID:         h.LeaseID,
 		DeviceIDs:       deviceIDs(v.DeviceIDs),
+		LocalOnly:       v.LocalOnly,
+		SuppressCue:     v.SuppressCue,
 	})
 	return out, apiErr0(err)
 }
@@ -224,6 +232,9 @@ func submitDigest(v api.SubmitInput) [32]byte {
 
 	writeString(v.RequestID)
 	writeString(v.HistoryID)
+	writeBool(v.LocalOnly)
+	writeBool(v.SuppressCue)
+	writeBool(v.DeviceIDs != nil)
 	writeUint64(uint64(len(v.DeviceIDs)))
 	for _, id := range v.DeviceIDs {
 		writeString(id)

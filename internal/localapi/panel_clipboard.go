@@ -16,6 +16,7 @@ type PanelApplyBeginRequest struct {
 	RequestID      string         `json:"request_id"`
 	HistoryID      string         `json:"history_id"`
 	Plain          bool           `json:"plain,omitempty"`
+	LocalOnly      bool           `json:"local_only,omitempty"`
 	ObservedBefore *clip.Snapshot `json:"observed_before,omitempty"`
 }
 

@@ -62,6 +62,17 @@ func NewPanelClipboard(profile string, b Board) *PanelClipboard {
 }
 
 func (p *PanelClipboard) Apply(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+	return p.apply(ctx, client, id, plain, false)
+}
+
+func (p *PanelClipboard) ApplyLocalOnly(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+	if plain {
+		return "", ErrPlain
+	}
+	return p.apply(ctx, client, id, false, true)
+}
+
+func (p *PanelClipboard) apply(ctx context.Context, client *api.Client, id string, plain, localOnly bool) (string, error) {
 	if client == nil || p.board == nil || id == "" {
 		return "", ErrClipboard
 	}
@@ -86,6 +97,7 @@ func (p *PanelClipboard) Apply(ctx context.Context, client *api.Client, id strin
 		RequestID:      requestID,
 		HistoryID:      id,
 		Plain:          plain,
+		LocalOnly:      localOnly,
 		ObservedBefore: obsBefore,
 	})
 	if err != nil {

@@ -14632,5 +14632,209 @@
     "ja": "アクセシビリティはまだ有効になっていません。「もう一度開く」から再開できます。",
     "pt-BR": "A Acessibilidade ainda não foi ativada. Clique em Tentar novamente.",
     "ru": "Универсальный доступ ещё не включён. Нажмите «Попробовать снова»."
+  },
+  "多选": {
+    "en": "Select",
+    "ja": "複数選択",
+    "pt-BR": "Selecionar",
+    "ru": "Выбор"
+  },
+  "进入多选模式": {
+    "en": "Enter Multi-Select",
+    "ja": "複数選択モードに入る",
+    "pt-BR": "Entrar na seleção múltipla",
+    "ru": "Режим множественного выбора"
+  },
+  "退出多选": {
+    "en": "Exit Multi-Select",
+    "ja": "選択を終了",
+    "pt-BR": "Sair da seleção",
+    "ru": "Выйти из выбора"
+  },
+  "退出多选模式": {
+    "en": "Exit Multi-Select",
+    "ja": "複数選択モードを終了",
+    "pt-BR": "Sair da seleção múltipla",
+    "ru": "Выйти из множественного выбора"
+  },
+  "清空已选条目": {
+    "en": "Clear Selection",
+    "ja": "選択をクリア",
+    "pt-BR": "Limpar seleção",
+    "ru": "Очистить выбор"
+  },
+  "反转顺序": {
+    "en": "Reverse",
+    "ja": "順序を反転",
+    "pt-BR": "Inverter",
+    "ru": "Обратный порядок"
+  },
+  "反转已选顺序": {
+    "en": "Reverse Selection Order",
+    "ja": "選択順を反転",
+    "pt-BR": "Inverter ordem da seleção",
+    "ru": "Обратить порядок выбора"
+  },
+  "已选 %d 项（按勾选顺序）": {
+    "en": "%d selected (in order)",
+    "ja": "%d 件選択中（選択順）",
+    "pt-BR": "%d selecionados (em ordem)",
+    "ru": "Выбрано: %d (по порядку)"
+  },
+  "共 %d 项": {
+    "en": "%d items",
+    "ja": "計 %d 件",
+    "pt-BR": "%d itens",
+    "ru": "Всего: %d"
+  },
+  "队列顺序与内置合并预览": {
+    "en": "Selection Order & Merge Preview",
+    "ja": "選択順と結合プレビュー",
+    "pt-BR": "Ordem e prévia da mesclagem",
+    "ru": "Порядок и предпросмотр объединения"
+  },
+  "在左侧按顺序勾选记录": {
+    "en": "Select items in order on the left",
+    "ja": "左側から順に項目を選択してください",
+    "pt-BR": "Selecione os itens em ordem à esquerda",
+    "ru": "Выберите записи по порядку слева"
+  },
+  "勾选顺序即合并顺序（① → ② → ③）": {
+    "en": "Selection order sets merge order (① → ② → ③)",
+    "ja": "選択順がそのまま結合順になります（① → ② → ③）",
+    "pt-BR": "A ordem de seleção define a mesclagem (① → ② → ③)",
+    "ru": "Порядок выбора задаёт порядок объединения (① → ② → ③)"
+  },
+  "点击行、%s点击、Shift+↑↓ 或 Space": {
+    "en": "Click, %sClick, Shift+↑↓, or Space",
+    "ja": "クリック、%sクリック、Shift+↑↓、または Space",
+    "pt-BR": "Clique, %sClique, Shift+↑↓ ou Space",
+    "ru": "Клик, %sКлик, Shift+↑↓ или Space"
+  },
+  "合并分隔符": {
+    "en": "Separator",
+    "ja": "区切り文字",
+    "pt-BR": "Separador",
+    "ru": "Разделитель"
+  },
+  "换行": {
+    "en": "Newline",
+    "ja": "改行",
+    "pt-BR": "Nova linha",
+    "ru": "Перенос"
+  },
+  "空行": {
+    "en": "Blank Line",
+    "ja": "空行",
+    "pt-BR": "Linha em branco",
+    "ru": "Пустая строка"
+  },
+  "空格": {
+    "en": "Space",
+    "ja": "スペース",
+    "pt-BR": "Espaço",
+    "ru": "Пробел"
+  },
+  "逗号": {
+    "en": "Comma",
+    "ja": "カンマ",
+    "pt-BR": "Vírgula",
+    "ru": "Запятая"
+  },
+  "制表符": {
+    "en": "Tab",
+    "ja": "タブ",
+    "pt-BR": "Tabulação",
+    "ru": "Табуляция"
+  },
+  "无分隔": {
+    "en": "None",
+    "ja": "なし",
+    "pt-BR": "Nenhum",
+    "ru": "Без разделителя"
+  },
+  "合并粘贴": {
+    "en": "Merge & Paste",
+    "ja": "結合して貼り付け",
+    "pt-BR": "Mesclar e colar",
+    "ru": "Объединить и вставить"
+  },
+  "合并粘贴 (%d)": {
+    "en": "Merge & Paste (%d)",
+    "ja": "結合して貼り付け (%d)",
+    "pt-BR": "Mesclar e colar (%d)",
+    "ru": "Объединить и вставить (%d)"
+  },
+  "合并并粘贴": {
+    "en": "Merge & Paste",
+    "ja": "結合して貼り付け",
+    "pt-BR": "Mesclar e colar",
+    "ru": "Объединить и вставить"
+  },
+  "合并复制": {
+    "en": "Merge & Copy",
+    "ja": "結合してコピー",
+    "pt-BR": "Mesclar e copiar",
+    "ru": "Объединить и скопировать"
+  },
+  "合并并复制": {
+    "en": "Merge & Copy",
+    "ja": "結合してコピー",
+    "pt-BR": "Mesclar e copiar",
+    "ru": "Объединить и скопировать"
+  },
+  "至少选择 2 条文本条目即可按序合并": {
+    "en": "Select at least 2 text items to merge in order",
+    "ja": "テキスト項目を 2 件以上選択すると順に結合できます",
+    "pt-BR": "Selecione ao menos 2 itens de texto para mesclar em ordem",
+    "ru": "Выберите минимум 2 текстовые записи для объединения по порядку"
+  },
+  "所选条目包含图片或文件，不支持文本合并。": {
+    "en": "Selection contains images or files and cannot be merged as text.",
+    "ja": "画像またはファイルが含まれているため、テキスト結合はできません。",
+    "pt-BR": "A seleção contém imagens ou arquivos e não pode ser mesclada como texto.",
+    "ru": "Выбор содержит изображения или файлы и не может быть объединён как текст."
+  },
+  "所选条目包含不可用内容，无法合并。": {
+    "en": "Selection contains unavailable items and cannot be merged.",
+    "ja": "利用できない項目が含まれているため、結合できません。",
+    "pt-BR": "A seleção contém itens indisponíveis e não pode ser mesclada.",
+    "ru": "Выбор содержит недоступные записи и не может быть объединён."
+  },
+  "合并粘贴失败，请重试。": {
+    "en": "Failed to merge and paste. Please try again.",
+    "ja": "結合して貼り付けに失敗しました。もう一度お試しください。",
+    "pt-BR": "Falha ao mesclar e colar. Tente novamente.",
+    "ru": "Не удалось объединить и вставить. Попробуйте ещё раз."
+  },
+  "合并内容超过 16 MiB 上限。": {
+    "en": "Merged content exceeds the 16 MiB limit.",
+    "ja": "結合後の内容が 16 MiB の上限を超えています。",
+    "pt-BR": "O conteúdo mesclado excede o limite de 16 MiB.",
+    "ru": "Объединённый текст превышает лимит 16 МиБ."
+  },
+  "所选条目缺少纯文本表示，无法合并。": {
+    "en": "Selected items lack a plain-text representation and cannot be merged.",
+    "ja": "選択した項目にプレーンテキスト表現がないため結合できません。",
+    "pt-BR": "Os itens selecionados não possuem texto simples e não podem ser mesclados.",
+    "ru": "У выбранных записей нет текстового представления для объединения."
+  },
+  "部分已选条目内容不可用，无法合并。": {
+    "en": "Some selected items are unavailable and cannot be merged.",
+    "ja": "一部の選択項目の内容が利用できないため結合できません。",
+    "pt-BR": "Alguns itens selecionados estão indisponíveis e não podem ser mesclados.",
+    "ru": "Часть выбранных записей недоступна и не может быть объединена."
+  },
+  "合并操作超时，请重试。": {
+    "en": "Merge timed out. Please try again.",
+    "ja": "結合処理がタイムアウトしました。もう一度お試しください。",
+    "pt-BR": "A mesclagem expirou. Tente novamente.",
+    "ru": "Превышено время ожидания объединения. Попробуйте ещё раз."
+  },
+  "已保留已选中的 %d 项，清空筛选即可查看": {
+    "en": "%d selected items kept; clear filters to view them",
+    "ja": "選択中の %d 件を保持しています。フィルターをクリアすると表示されます",
+    "pt-BR": "%d itens selecionados mantidos; limpe os filtros para vê-los",
+    "ru": "Сохранено выбранных записей: %d; очистите фильтры для просмотра"
   }
 }

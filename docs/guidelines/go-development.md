@@ -1,6 +1,6 @@
 # Go 开发规范与常见踩坑清单
 
-本规范汇总 `unic` 仓库在 Go 核心、本地服务、Desktop UI 与测试排障中反复出现的问题与对应硬约束，配合 [lefthook.yml](../../lefthook.yml) 与 [.golangci-strict.yml](../../.golangci-strict.yml) 在每次 `git commit` 时自动卡控。
+本规范汇总 `unic` 仓库在 Go 核心、本地服务、Desktop UI 与测试排障中反复出现的问题与对应硬约束，配合 [lefthook.yml](../../lefthook.yml) 与 [.golangci-strict.yml](../../.golangci-strict.yml) 在每次 `git commit` 时自动卡控。它同时作为三层知识闭环的**第 2 层（长期规范）**：[LESSONS.md](../../LESSONS.md) 中达到 `Seen ≥ 3×`（3 个不同日期）的 Go/测试类教训会晋升至此；若本清单中的规则仍反复被遗漏，则进一步下沉为第 3 层自动化 Guard Test（如 [engine/boundary_test.go](../../engine/boundary_test.go)）、`tools/docscheck` 或 linter 规则。
 
 ## 1. 重构清理与零死代码
 

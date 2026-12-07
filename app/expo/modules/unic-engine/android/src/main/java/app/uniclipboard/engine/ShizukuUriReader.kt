@@ -111,23 +111,15 @@ internal object ShizukuUriReader {
     try {
       val providerInterface = Class.forName("android.content.IContentProvider")
       val cancellation = Class.forName("android.os.ICancellationSignal")
-      val descriptor = when {
-        Build.VERSION.SDK_INT >= 31 -> {
-          val source = AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build()
-          val method = providerInterface.getMethod("openAssetFile", AttributionSource::class.java,
-            Uri::class.java, String::class.java, cancellation)
-          method.invoke(provider, source, providerUri, "r", null)
-        }
-        Build.VERSION.SDK_INT == 30 -> {
-          val method = providerInterface.getMethod("openAssetFile", String::class.java,
-            String::class.java, Uri::class.java, String::class.java, cancellation)
-          method.invoke(provider, SHELL_PACKAGE, null, providerUri, "r", null)
-        }
-        else -> {
-          val method = providerInterface.getMethod("openAssetFile", String::class.java,
-            Uri::class.java, String::class.java, cancellation)
-          method.invoke(provider, SHELL_PACKAGE, providerUri, "r", null)
-        }
+      val descriptor = if (Build.VERSION.SDK_INT >= 31) {
+        val source = AttributionSource.Builder(SHELL_UID).setPackageName(SHELL_PACKAGE).build()
+        val method = providerInterface.getMethod("openAssetFile", AttributionSource::class.java,
+          Uri::class.java, String::class.java, cancellation)
+        method.invoke(provider, source, providerUri, "r", null)
+      } else {
+        val method = providerInterface.getMethod("openAssetFile", String::class.java,
+          String::class.java, Uri::class.java, String::class.java, cancellation)
+        method.invoke(provider, SHELL_PACKAGE, null, providerUri, "r", null)
       } as? AssetFileDescriptor ?: return "unavailable"
       descriptor.use { asset ->
         if (asset.length > MAX_IMAGE_BYTES) return "limit_exceeded"

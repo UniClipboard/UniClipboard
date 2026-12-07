@@ -308,6 +308,10 @@ the selected access method or an explicit permission request needs it.
 Android release builds use R8 to reduce the code mapped by the background
 process.
 
+Android builds require Android 11 (API 30) or newer. The Expo config plugin
+sets this minimum on every Android prebuild. The support cutoff follows the
+Android OS version's initial release year, starting in 2020.
+
 When the foreground service is active, an ordinary Home transition releases
 the stopped Activity's React surface and instance after checking pending
 picker, authorization and other UI-owned work. The UI process exits after

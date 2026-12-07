@@ -4,6 +4,11 @@
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
 - Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their write declarations remain PNG-only. Android and iOS keep conservative declarations pending route-specific acceptance. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
+The Android application requires Android 11 (API 30) or newer. The support
+cutoff uses the Android OS version's initial public release year, starting in
+2020. It does not use a phone model's launch year. Older API 24, 26, and 29
+emulator results are historical diagnostics; see the [support-floor receipt](../exec/0053-android-support-floor.md).
+
 ## 1. Meaning of original bytes
 
 An **offered clipboard image representation** is one encoded byte stream that

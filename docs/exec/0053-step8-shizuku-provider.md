@@ -3,6 +3,8 @@
 - Status: Full synthetic-provider acceptance passed on isolated API 36 and API 30 emulators. Minimum HEIF and denied-provider acceptance passed on API 24, 31, 34, and API 35 with a standard 4K page image. API 29 and 26 have partial passing cases but failed their full or minimum run before the denied-provider result was recorded. The API 35 16K first-install flow failed before Shizuku acceptance. Third-party providers remain unverified.
 - Scope: the Shizuku shell-UID UserService image URI copy. The foreground, explicit, and Overlay paths retain their existing native results.
 
+The current Android support floor is Android 11 (API 30), based on the Android OS version's initial release year. API 24, 26, and 29 results below are historical diagnostics. Their first failures and original receipt statuses remain unchanged; they are outside the current support scope. See the [support-floor receipt](0053-android-support-floor.md).
+
 ## Failure inventory before implementation
 
 1. A UserService `ContentResolver` sends the app package with shell UID and Android rejects the provider open.
@@ -22,7 +24,7 @@ Build the current Android app and an isolated clipboard fixture. On an isolated 
 
 ## Implementation boundary
 
-The shell-UID UserService reads the current `ClipData` item again and rejects a clipboard version change before and after copying. It accepts only a `content://` URI from that item. RikkaW HiddenApi compat 4.4.0 acquires and releases the external provider. The provider call uses the shell package and UID: `openAssetFile` uses an `AttributionSource` on API 31+, package and attribution tag on API 30, and package on API 24–29. A provider `getType` call can supply an image MIME when a single current clipboard item has no advertised image MIME. The user confirmed that a single URI with Provider `image/*` MIME selects image capture; this does not establish producer origin. Native evidence for third-party file-style URIs remains absent.
+The shell-UID UserService reads the current `ClipData` item again and rejects a clipboard version change before and after copying. It accepts only a `content://` URI from that item. RikkaW HiddenApi compat 4.4.0 acquires and releases the external provider. The provider call uses the shell package and UID: `openAssetFile` uses an `AttributionSource` on API 31+ and package and attribution tag on API 30. A provider `getType` call can supply an image MIME when a single current clipboard item has no advertised image MIME. The user confirmed that a single URI with Provider `image/*` MIME selects image capture; this does not establish producer origin. Native evidence for third-party file-style URIs remains absent.
 
 The copy bounds all streams at 128 MiB, checks a declared length, closes the provider and descriptors, and deletes a failed staging file. The controller emits only fixed failure codes. The Engine import boundary maps its JSON error code to the same fixed set. The UserService logs exception classes without messages or stack traces. Release R8 keeps only the two HiddenApi provider methods used through reflection. Its exact missing-framework-class suppressions are scoped to HiddenApi compat 4.4.0; `compileOnly` HiddenApi stubs did not make those classes available to the app's R8 pass.
 

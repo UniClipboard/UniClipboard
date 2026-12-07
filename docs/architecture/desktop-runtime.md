@@ -188,8 +188,9 @@ next sample (including Cue and Stack exit boundaries), and stop at the last
 returned timestamp. They break at unobserved positions. Aggregated historical
 points use separate columns and display their time resolution. Relative `15m`
 and `1h` charts keep the newest 1,024 raw positions; custom and longer ranges
-can aggregate older positions while retaining interval statistics. If a malformed response contains
-decreasing timestamps, the Desktop view uses sample order for positions,
+can aggregate older positions while retaining interval statistics. If a
+malformed response contains decreasing timestamps, the Desktop view uses sample
+order for positions,
 hover, and axis labels instead of drawing a line backward.
 GUI, Helper, and Quick Panel attempt to register their PIDs at startup and
 refresh the registration every 30 seconds. The on-demand Cue and Stack roles
@@ -202,8 +203,8 @@ telemetry settings.
 The view separates current process totals from a GUI-absent background period.
 `unicd` collects background samples after the previous GUI PID becomes
 unreadable to the OS probe. It does not infer GUI absence merely from a missing
-registration at service startup. It persists committed sampled periods in the audit
-segments. The view can select a historical period or show the summary for the
+registration at service startup. It persists committed sampled periods in the
+audit segments. The view can select a historical period or show the summary for the
 selected time range. A period interrupted by a service restart is marked as
 interrupted. The resident total covers
 `unicd`, Helper, and Quick Panel when each is registered and its probe succeeds.

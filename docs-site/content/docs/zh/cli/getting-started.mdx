@@ -30,7 +30,7 @@ unic recv 482913       # 也可以粘贴链接
 <Steps>
 <Step>
 
-在设备 A 的终端中运行 `unic pair`（或 `unic device add`），回车默认生成 6 位配对码与紧凑终端二维码（手机端可直接扫码；如需关闭二维码可加 `--no-qr`）：
+在设备 A 的终端中运行 `unic pair`（或 `unic device add`），回车默认生成 6 位配对码与紧凑终端二维码。如需隐藏二维码，请加 `--no-qr`：
 
 ```sh
 unic pair
@@ -39,7 +39,7 @@ unic pair
 </Step>
 <Step>
 
-在设备 B 上输入该 6 位码（或用手机扫码、或粘贴 `unic-pair:` 完整票据）：
+在设备 B 上输入该 6 位码，或粘贴 `unic-pair:` 完整票据。移动端提供扫码入口时，也可以扫描终端二维码：
 
 ```sh
 unic pair 123456

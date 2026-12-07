@@ -48,7 +48,7 @@ The Local Audit Log is separate from the local diagnostic logs above:
 
 ## Telemetry
 
-Client telemetry is enabled by default, including remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. Product analytics uses a separate random identifier that is not attached to logs or metrics.
+Client telemetry is enabled by default, including remote logs (`warn` and above), metrics, product events, and 1%-sampled traces. Product analytics uses a separate random identifier that is not attached to logs or metrics. The F-Droid build disables telemetry upload and retains local diagnostic export.
 
 ```bash
 unic dev diagnostics telemetry            # View current status of each signal

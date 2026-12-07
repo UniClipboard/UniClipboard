@@ -30,7 +30,7 @@ The receiver can also be `try.uniclipboard.app` in a browser. One-off transfers 
 <Steps>
 <Step>
 
-Run `unic pair` (or `unic device add`) in a terminal on device A and press Enter to display a 6-digit pairing code and a compact terminal QR code (scannable from mobile; pass `--no-qr` to hide it):
+Run `unic pair` (or `unic device add`) in a terminal on device A and press Enter to display a 6-digit pairing code and a compact terminal QR code (pass `--no-qr` to hide the QR code):
 
 ```sh
 unic pair
@@ -39,7 +39,7 @@ unic pair
 </Step>
 <Step>
 
-Enter that 6-digit code on device B (scan the QR on mobile, or pass a full `unic-pair:` ticket):
+Enter that 6-digit code on device B or pass a full `unic-pair:` ticket. If the mobile app offers a scanner, you can also scan the terminal QR code:
 
 ```sh
 unic pair 123456

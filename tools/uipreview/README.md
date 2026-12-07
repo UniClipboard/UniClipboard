@@ -2,12 +2,45 @@
 
 当 PR 修改 `app/desktop/**` 时，[`.github/workflows/ui-preview.yml`](../../.github/workflows/ui-preview.yml) 会自动执行以下闭环：
 
-1. **30 天业务数据灌入（`seed.mjs`）**：生成包含文本、代码、链接、图片、文件、标签、收藏、多设备来源的 30 天合成业务数据（零个人隐私）。
-2. **AI Diff 影响分析与剧本编排（`plan.mjs`）**：读取 `git diff`，调用 OpenAI 兼容接口（优先读取 `UI_PREVIEW_LLM_*` / `CODEX_*` / `OPENAI_*` / `DEEPSEEK_*`），判断受影响的桌面页面、深浅色与 Owner 检查点，生成结构化交互步骤；无 Key 或调用异常时自动降级为按变更路径映射的确定性剧本。
-3. **无头录屏与光标动效合成（`cmd/recorder`）**：在 Ubuntu CI（`Xvfb` + `GDK_SCALE=2`）或本机 macOS 下启动带 `-tags ui_preview` 的 `unic-desktop-demo`，经 `mygo/plugins/automation` Unix socket 读取无障碍树并执行点击/输入/按键，同时以 24 fps 叠画平滑缓动鼠标轨迹与点击涟漪，输出 2x PNG 截图、H.264 MP4 与 PR 内联 GIF。
-4. **回贴 PR 评论（`render-comment.mjs`）**：将素材发布到独立 orphan 分支 `ui-preview-assets`，并在 PR 中维护一条可覆盖更新的置顶预览评论（`<!-- unic-ui-preview -->`）。
+```text
+git diff ─▶ seed.mjs (30天合成数据)
+         ─▶ plan.mjs Stage 1 (LLM 分诊：supported / unsupported + 目标页面)
+         ─▶ recorder -dump-tree (Xvfb 下导出真实多窗口无障碍树)
+         ─▶ plan.mjs Stage 2 (只从真实 nodeId 编排步骤；必要时 -dump-tree-after 续排卫星窗/弹窗)
+         ─▶ recorder (多窗口同框 24fps 录制 + 缓动光标/点击涟漪 + 2x PNG / MP4 / GIF)
+         ─▶ ui-preview-assets 分支托管 + render-comment.mjs 回贴置顶 PR 评论
+```
 
-## 本地一键体验
+## 定位与边界
+
+- **覆盖范围（6 大页面）**：`history`、`devices`、`audit`、`plugins`、`settings`、`quick-panel`（通过离线预览宿主 `unic-desktop-demo` 渲染，约 2 分钟出片，覆盖日常 ~80% UI PR）。
+- **明确不覆盖的流程**：首次安装向导（`setup`）、系统托盘菜单、原生 OS 权限弹窗、需真实 `unicd` IPC 联动的流程。这类改动必须在 Stage 1 诚实返回 `coverage: "unsupported"` 并跳过录屏，交由 `make desktop-e2e` 承接，**宁可不录，绝不硬录无关画面**。
+
+## 常见故障排查矩阵（新会话 / 新维护者速查）
+
+| 现象 | 排查方式 | 根因与修复方向 |
+|---|---|---|
+| 评论显示 `🟡 fallback (llm-error)` | `gh run view <run-id> --log \| grep "\[plan\]"` | 检查 CI Secrets `CODEX_API_ENDPOINT` / `CODEX_API_KEY` 是否有效，以及 `plan.mjs` 的 Responses API 返回解析。 |
+| 录出的视频与 PR 改动无关 | 检查评论顶部 `page` 与 `steps` 表 | 1) 若改动页面未接入 `unic-desktop-demo`，补充预览页面与样本；2) 若属于未覆盖流程（如 `setup`），在 `plan.mjs` Triage Prompt 中明确列为 `unsupported`。 |
+| 某一步标 `❌` 未命中 | 查看 artifact 中的 `plan.json` 与 `tree-*.json` | 确认目标控件是否在初始树中；若是点击后才弹出的弹窗/菜单/卫星窗，检查 Round 2 `-dump-tree-after` 是否触发。 |
+| 弹出卫星窗/浮窗被裁切或拍不到 | 检查 `tree-*-after.json` 中 `windows` 数量 | `recorder` 通过 `captureComposite` 拼合所有 `Visible && Kind=="content"` 窗口并按最大帧建画布；确认新窗口是否使用 `mygo` content/flyout 窗口。 |
+
+## 新增桌面页面时的接入清单
+
+仓库的 `TestPreviewPagesStayInSync`（[`cmd/recorder/contract_test.go`](cmd/recorder/contract_test.go)）会强制校验 `view.go` 工作区、`desktopdemo`、与 `plan.mjs` 的页面清单一致。新增桌面工作区时：
+
+1. 在 `app/desktop/internal/desktopui/preview/data.go` 与 `preview.go` 补充离线预览数据字段。
+2. 在 `app/desktop/internal/desktopdemo/fixtures/` 补充合成样本（严禁真实隐私数据），并在 `desktopdemo/demo.go` 开放 `-page <name>`。
+3. 在 `tools/uipreview/plan.mjs` 的 `VALID_PAGES`、Triage Prompt 与 `buildFallbackTriage` 中登记该页面。
+4. 运行 `TMPDIR=/private/tmp go test -race ./app/desktop/internal/desktopdemo ./tools/uipreview/cmd/recorder` 验证守卫测试通过。
+
+## 品味反馈沉淀闭环
+
+1. Owner 在 PR 预览评论中看视频/截图后，留下一句具体的视觉或交互反馈。
+2. Agent 将其转化为持久化的回归约束：几何/对比度/多语言布局类沉淀进 `app/desktop/designspec/*.toml`（由 `TestDesignSpecLaws` 守卫）；交互防闪烁/状态回写类沉淀进 `app/desktop/internal/desktopui/*_stability_test.go`。
+3. **录屏负责发现新问题，DesignSpec / 单测负责永不复发**。
+
+## 本地一键复现
 
 ```sh
 # 1. 编译预览宿主与录屏器
@@ -15,9 +48,14 @@ mkdir -p .build/ui-preview/bin
 go build -tags ui_preview -o .build/ui-preview/bin/unic-desktop-demo ./app/desktop/cmd/unic-desktop-demo
 go build -o .build/ui-preview/bin/recorder ./tools/uipreview/cmd/recorder
 
-# 2. 生成 30 天合成数据 & 编排剧本
+# 2. 生成 30 天合成数据 & 两阶段编排剧本（含真实无障碍树采样）
 node tools/uipreview/seed.mjs --out .build/ui-preview/seed.json
-node tools/uipreview/plan.mjs --base origin/main --head HEAD --out .build/ui-preview/plan.json
+node tools/uipreview/plan.mjs \
+  --base origin/main --head HEAD \
+  --recorder-bin .build/ui-preview/bin/recorder \
+  --demo-bin .build/ui-preview/bin/unic-desktop-demo \
+  --seed .build/ui-preview/seed.json \
+  --out .build/ui-preview/plan.json
 
 # 3. 录制 2x 截图 + MP4 + GIF（Linux 无头环境前置 xvfb-run -a -s '-screen 0 2560x1600x24' dbus-run-session --）
 .build/ui-preview/bin/recorder \
@@ -27,11 +65,13 @@ node tools/uipreview/plan.mjs --base origin/main --head HEAD --out .build/ui-pre
   -out .build/ui-preview/out
 ```
 
-## CI 环境变量与 Secrets
+## CI 环境变量与自动清理
 
 | 名称 | 类型 | 说明 |
 |---|---|---|
-| `CODEX_API_ENDPOINT` | Secret | Responses API 完整地址（与仓库发版工作流保持一致，配置后直连 `/responses`） |
+| `CODEX_API_ENDPOINT` | Secret | Responses API 完整地址（与仓库发版工作流一致，配置后直连 `/responses`） |
 | `CODEX_API_KEY` / `UI_PREVIEW_LLM_API_KEY` | Secret | LLM API Key（缺失时自动降级为确定性剧本） |
 | `UI_PREVIEW_LLM_BASE_URL` / `OPENAI_BASE_URL` / `DEEPSEEK_BASE_URL` | Secret（可选） | 备用 OpenAI 兼容 Base URL |
 | `UI_PREVIEW_LLM_MODEL` / `CODEX_MODEL` | Variable（可选） | 指定模型名，使用 `CODEX_API_ENDPOINT` 时默认 `gpt-5.6-luna` |
+
+- **素材分支清理**：[`.github/workflows/ui-preview-cleanup.yml`](../../.github/workflows/ui-preview-cleanup.yml) 每周自动清理 `ui-preview-assets` 分支中已关闭/合并超过 30 天的 PR 素材目录并压缩历史，防止仓库体积膨胀。

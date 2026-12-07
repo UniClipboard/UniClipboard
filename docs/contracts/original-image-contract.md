@@ -19,8 +19,12 @@ transition interrupted by the system paste permission alert retained it.
 Shortcuts did not convert the tested custom MIME offers or `public.heif`
 clipboard offer to an `IntentFile`. A separate `Select File -> Sync to Unic`
 control imported a HEIF file as an image representation with equal bytes.
-These routes do not yet have general native
-acceptance; see the [route diagnosis](../exec/0053-step10-ios-route-diagnosis.md).
+An isolated Photos HEIC copy also passed `Get Clipboard -> Sync to Unic` with
+source, history, and stored bytes equal; the clipboard offer itself was not
+independently read back. Real Photos HEIF remains untested because the
+simulator rejected the generated source during media import. These routes do
+not yet have general native acceptance; see the
+[route diagnosis](../exec/0053-step10-ios-route-diagnosis.md).
 
 ## 1. Meaning of original bytes
 

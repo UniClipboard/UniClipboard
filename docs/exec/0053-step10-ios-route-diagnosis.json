@@ -76,12 +76,36 @@
       "fixture_info_plist_sha256": "cd5b318fa2d197ea8ebb9ff9a07e2e71eda9184a5aaf0162c5b4dbeab9b9b1aa",
       "screenshot": "/private/tmp/unic2738-ios-files-fixture/after-select.png",
       "screenshot_sha256": "89bc76c53fcd5dc43364152fdba967863b7d19230a7598b6b59dc41c23916a86"
+    },
+    {
+      "route": "photos_heic_get_clipboard_shortcuts",
+      "status": "PASS",
+      "source_bytes": 30962,
+      "history_seq": 5,
+      "kind": "image",
+      "origin_kind": "explicit",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "source_part_and_blob_sha256": "ce6f5228e0c123414425e7f46cccfd4a945e0288e93308f0b915cf921bb0bea4",
+      "stored_blob_id": "d35f661e5865ce5ae4231555cbb09b12",
+      "clipboard_offer_readback": "NOT_RUN",
+      "first_run_content_prompt": false,
+      "installed_main_binary_sha256": "a8e61a2dd2e47a1d25494a776f19831b8b6f73fdba6c1370630af47f62b2a58c",
+      "first_run_screenshot": "/private/tmp/unic2738-ios-real-source-20261207/shortcuts-photos-heic-first-result.png",
+      "first_run_screenshot_sha256": "b01ffa834f4258be2f3fbee1ef504e3b39c4acd0e50942b22490bac2dd0c1705"
     }
   ],
+  "real_photos_heif_probe": {
+    "status": "NOT_RUN",
+    "generated_source_sha256": "03735962e1d8c0f8a6b5e562b3dbfedd72c095108e08fa6ee26b167ae4497b63",
+    "generation": "sips -s format png step10-debug.heic --out native-source.png; heif-enc -q 90 -o native-source.heif native-source.png",
+    "simctl_addmedia": "FAIL: File type unsupported, NSPOSIXErrorDomain 22"
+  },
   "not_run": [
     "physical_iPhone_permission_and_suspension",
     "main_app_first_run_after_diagnostic_installation",
     "keyboard_other_image_formats_and_limit_terminals",
-    "shortcuts_other_image_formats"
+    "shortcuts_other_image_formats",
+    "real_photos_heif_get_clipboard: simctl addmedia rejected the generated HEIF source"
   ]
 }

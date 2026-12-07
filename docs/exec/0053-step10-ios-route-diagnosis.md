@@ -1,6 +1,6 @@
 # 0053 step 10: iOS Keyboard and Shortcuts route diagnosis
 
-- Status: controlled Keyboard HEIC and Shortcuts HEIF file input passed; the paste-alert lock case and Shortcuts clipboard conversion remain open. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production source change has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
+- Status: controlled Keyboard HEIC, Shortcuts HEIF file input, and real Photos HEIC through Shortcuts passed. The paste-alert lock case and synthetic `public.heif` clipboard conversion remain open; real Photos HEIF is untested. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production source change has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
 - Scope: Keyboard HEIC capture, Keyboard Engine lock release, and Shortcuts encoded-image input. The approved [original-image contract](../contracts/original-image-contract.md) remains unchanged.
 
 ## Failure inventory before implementation
@@ -97,6 +97,26 @@ The success screenshot is
 `89bc76c53fcd5dc43364152fdba967863b7d19230a7598b6b59dc41c23916a86`).
 This controls the AppIntent and Engine import path for HEIF file input. It
 does not make `Get Clipboard` produce an `IntentFile` from `public.heif`.
+
+A follow-up real-source control imported a 30,962-byte HEIC file into Photos
+on the same isolated simulator, used Photos' Copy action, and ran a new
+`Get Clipboard -> Sync to Unic` shortcut once. Shortcuts did not ask for
+`Content`; the AppIntent reported local storage. The Engine history advanced
+from sequence 4 to sequence 5 with `kind=image`, `origin_kind=explicit`,
+`part_kind=rep`, `mime=image/heic`, and 30,962 bytes. The original Photos
+source, history part, and stored blob had the same SHA-256:
+`ce6f5228e0c123414425e7f46cccfd4a945e0288e93308f0b915cf921bb0bea4`.
+The follow-up receipt at
+`/private/tmp/unic2738-ios-real-source-20261207/receipt.json` records the
+installed main executable and first-run screenshot hashes.
+The clipboard offer's type order, change count, and bytes were not
+independently read back; this control proves the AppIntent import result,
+not the exact Photos pasteboard offer. No new paste permission choice occurred.
+
+A decodable HEIF file generated with `heif-enc` was rejected by
+`simctl addmedia` with `File type unsupported`. Photos therefore never
+received that HEIF file. Real Photos HEIF `Get Clipboard` remains `NOT_RUN`;
+the synthetic `public.heif` failure above is a separate result.
 
 ## Reproduce the HEIF file control
 

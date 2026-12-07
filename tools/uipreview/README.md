@@ -13,7 +13,9 @@ git diff ─▶ seed.mjs (30天合成数据)
 
 ## 定位与边界
 
-- **覆盖范围（6 大页面）**：`history`、`devices`、`audit`、`plugins`、`settings`、`quick-panel`（通过离线预览宿主 `unic-desktop-demo` 渲染，约 2 分钟出片，覆盖日常 ~80% UI PR）。
+- **工作区和快捷面板**：`history`、`devices`、`audit`、`plugins`、`settings`、`quick-panel`。
+- **独立浮窗**：`cue`（动作提示和悬停反馈）、`receive-cue`（模拟接收进度）、`stack`（控制条和前后切换）、`stack-cursor`（光标卡片）。对应实现改动会加入录屏目标，LLM 不可用时也一样。
+- **浮窗预览数据**由 `unic-desktop-demo` 在内存中提供。Stack 切换只更改模拟选中项。实际插件动作、传输取消、全局快捷键、指针跟随和跨应用粘贴需要单独执行原生验收。
 - **明确不覆盖的流程**：首次安装向导（`setup`）、系统托盘菜单、原生 OS 权限弹窗、需真实 `unicd` IPC 联动的流程。这类改动必须在 Stage 1 诚实返回 `coverage: "unsupported"` 并跳过录屏，交由 `make desktop-e2e` 承接，**宁可不录，绝不硬录无关画面**。
 
 ## 常见故障排查矩阵（新会话 / 新维护者速查）
@@ -27,7 +29,7 @@ git diff ─▶ seed.mjs (30天合成数据)
 
 ## 新增桌面页面时的接入清单
 
-仓库的 `TestPreviewPagesStayInSync`（[`cmd/recorder/contract_test.go`](cmd/recorder/contract_test.go)）会强制校验 `view.go` 工作区、`desktopdemo`、与 `plan.mjs` 的页面清单一致。新增桌面工作区时：
+仓库的 `TestPreviewPagesStayInSync`（[`cmd/recorder/contract_test.go`](cmd/recorder/contract_test.go)）检查每个 `view.go` 工作区都有预览入口，并确保 `desktopdemo` 与 `plan.mjs` 的完整目标清单一致。新增桌面工作区时：
 
 1. 在 `app/desktop/internal/desktopui/preview/data.go` 与 `preview.go` 补充离线预览数据字段。
 2. 在 `app/desktop/internal/desktopdemo/fixtures/` 补充合成样本（严禁真实隐私数据），并在 `desktopdemo/demo.go` 开放 `-page <name>`。

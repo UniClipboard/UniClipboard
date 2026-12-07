@@ -26,7 +26,7 @@ type demoOptions struct {
 func parseDemoOptions(args []string) (demoOptions, error) {
 	var opt demoOptions
 	flags := flag.NewFlagSet("unic-desktop-demo", flag.ContinueOnError)
-	flags.StringVar(&opt.page, "page", "history", "history, devices, audit, plugins, settings, quick-panel")
+	flags.StringVar(&opt.page, "page", "history", "history, devices, audit, plugins, settings, quick-panel, cue, receive-cue, stack, stack-cursor")
 	flags.StringVar(&opt.theme, "theme", "system", "system, light, dark")
 	flags.StringVar(&opt.quickState, "quick-state", "history", "history, disconnected, empty")
 	flags.StringVar(&opt.seedPath, "seed", "", "optional path to a JSON seed document")
@@ -42,7 +42,7 @@ func parseDemoOptions(args []string) (demoOptions, error) {
 	if flags.NArg() != 0 {
 		return opt, fmt.Errorf("unexpected demo argument: %s", flags.Arg(0))
 	}
-	if !slices.Contains([]string{"history", "devices", "audit", "plugins", "settings", "quick-panel"}, opt.page) {
+	if !slices.Contains([]string{"history", "devices", "audit", "plugins", "settings", "quick-panel", "cue", "receive-cue", "stack", "stack-cursor"}, opt.page) {
 		return opt, fmt.Errorf("unknown demo page: %s", opt.page)
 	}
 	if !slices.Contains([]string{"system", "light", "dark"}, opt.theme) {
@@ -65,6 +65,10 @@ func Run(args []string) error {
 	}
 	if opt.theme == "light" || opt.theme == "dark" {
 		mygo.Theme.SetSource(mygo.ThemeSource(opt.theme))
+	}
+	switch opt.page {
+	case "cue", "receive-cue", "stack", "stack-cursor":
+		return runOverlayPreview(opt.page)
 	}
 	if opt.page == "quick-panel" {
 		quickSeed, err := LoadQuickSeed(opt.seedPath, opt.theme, opt.quickState)

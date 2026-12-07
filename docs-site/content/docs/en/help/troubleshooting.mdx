@@ -41,20 +41,29 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 
 Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake and then upgrades to a direct LAN UDP path. When TUN-mode proxies such as Clash or Mihomo are enabled, two issues commonly occur:
 
-- **Devices appear offline when the proxy node fails**: if `*.ipn.dev` falls through to a catch-all proxy rule (`MATCH`) and the selected proxy node is unreachable, even the initial bootstrap handshake fails.
+- **Devices appear offline when the proxy node fails**: if `*.ipn.dev` or `*.tailscale.com` (DERP map and bootstrap handshake) falls through to a catch-all proxy rule (`MATCH`) on a broken node, or is hijacked by Fake-IP, even the initial bootstrap handshake fails.
 - **Stuck on DERP relay with ~20–150 KB/s throughput**: if direct LAN UDP cannot be established, traffic is relayed through a distant DERP server, causing high RTT (300–500 ms), TCP-over-TCP congestion, and slow or timed-out large file transfers.
 
 Recommended setup:
 
 1. **Exclude Unic on Android VPN (recommended)**: Android only allows the active VPN app itself to call `VpnService.protect()`, so Unic cannot bypass a third-party TUN VPN from inside the app. Add **Unic** to the per-app bypass / split-tunnel exclude list in Clash, Mihomo, or v2rayNG, and make sure UDP is not blocked.
 2. **Enable Bypass Private Network / exclude private LAN routes**: in Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding RFC 1918 private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), and ensure desktop VPN/TUN routes also exclude those ranges so peers can exchange direct LAN UDP packets.
-3. **Direct-route DERP and relay domains**: add the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
+3. **Direct-route DERP and relay domains**: prepend the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
    ```yaml
    rules:
      - DOMAIN-SUFFIX,ipn.dev,DIRECT
+     - DOMAIN-SUFFIX,tailscale.com,DIRECT
      - DOMAIN,relay.uniclipboard.app,DIRECT
    ```
-4. **Verify direct upgrade**: resend a file and check the desktop [Audit Log](../core-features/audit-log) to confirm the transport path switched from **DERP relay** to **UDP direct**.
+4. **Add `fake-ip-filter` when Fake-IP is enabled**: if Clash uses `enhanced-mode: fake-ip`, exclude the same domains so they do not resolve to `198.18.x.x` fake IPs:
+   ```yaml
+   dns:
+     fake-ip-filter:
+       - '+.ipn.dev'
+       - '+.tailscale.com'
+       - 'relay.uniclipboard.app'
+   ```
+5. **Verify direct upgrade**: resend a file and check the desktop [Audit Log](../core-features/audit-log) to confirm the transport path switched from **DERP relay** to **UDP direct**.
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 

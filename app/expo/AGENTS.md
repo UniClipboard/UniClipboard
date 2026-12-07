@@ -1,6 +1,6 @@
 # Expo mobile shell
 
-Read [README.md](README.md) and the
+Read [README.md](README.md), [Expo React Native guidelines](../../docs/guidelines/expo-development.md), and the
 [repository architecture](../../docs/architecture/overview.md) before changes.
 
 - This is one Expo application for Android and iOS. Do not place its generated

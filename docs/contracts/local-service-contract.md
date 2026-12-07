@@ -139,7 +139,7 @@ event frames have an eight-second deadline.
 
 | Method and path | Request | Result |
 |---|---|---|
-| `POST /v1/submissions` | `{request_id,snapshot?,history_id?,device_ids?,async?}` | Engine `SubmissionResult` |
+| `POST /v1/submissions` | `{request_id,snapshot?,history_id?,device_ids?,async?,local_only?,suppress_cue?}` | Engine `SubmissionResult` |
 | `GET /v1/submissions/{request_id}` | None | Current Engine submission result |
 | `GET /v1/capabilities` | None | Engine `Capabilities` |
 | `GET /v1/received` | None | Engine `ReceivedContent[]` |
@@ -155,7 +155,7 @@ No operation interprets newest history as the current system clipboard.
 The caller supplies a nonempty submission `request_id` of at most 128 bytes.
 The service admits at most 1024 explicit request records and expires completed records after 30 minutes.
 The service compares the submitted snapshot digest before importing it again.
-A retry with an identical snapshot returns the first result. A different snapshot conflicts. The host cache hashes the snapshot, history ID and ordered device selection. Changing any of them conflicts. The async wait preference does not change the request identity.
+A retry with an identical snapshot returns the first result. A different snapshot conflicts. The host cache hashes the snapshot, history ID, `local_only`, `suppress_cue`, and ordered device selection. Changing any of them conflicts. The async wait preference does not change the request identity. When `local_only=true`, network dispatch is skipped while local processing and history policy still apply; when `suppress_cue=true`, Action Cue matching is skipped for the committed item (used by host-owned multi-select merge paste).
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.

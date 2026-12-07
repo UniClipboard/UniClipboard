@@ -1,0 +1,3648 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UniClipboard · Quick Panel 多选与顺序粘贴原型</title>
+<style>
+  /* BoardUI v2 Semantic Tokens (aligned with app/desktop/boardui/tokens_gen.go & quick_panel_view.go) */
+  :root {
+    --bg-canvas: #f2f3f6;
+    --bg-primary: #ffffff;
+    --bg-secondary: #f7f7f7;
+    --bg-muted: #ebebeb;       /* a.muted = background-tertiary-default */
+    --bg-hover: #ebebeb;
+    --sep: #ebebeb;            /* a.border = separator-border */
+    --border-strong: #d4d4d4;
+    --border-btn: #ebebeb;
+
+    --text-primary: #0a0a0a;   /* a.foreground */
+    --text-quiet: #737373;     /* a.quiet = text-secondary */
+    --text-tertiary: #a1a1a1;
+    --text-white: #ffffff;
+
+    --accent-50: #eff6ff;
+    --accent-100: #dbeafe;
+    --accent-200: #bedbff;
+    --accent-500: #2b7fff;     /* a.primary */
+    --accent-600: #155dfc;
+
+    --ok-bg: #ecfccb;
+    --ok-fg: #3c6300;
+    --ok-border: #c5e88e;
+    --warn-bg: #fffbeb;
+    --warn-fg: #92400e;
+    --warn-border: #fde68a;
+    --danger-bg: #ffe4e6;
+    --danger-fg: #ab0416;
+    --star: #894b00;           /* status-yellow-text */
+
+    --shadow-win: 0 18px 48px rgba(10, 10, 18, .10), 0 0 0 1px rgba(10, 10, 18, .06);
+    --shadow-qp: 0 22px 60px rgba(10, 10, 18, .18), 0 4px 16px rgba(10, 10, 18, .08), 0 0 0 1px rgba(10, 10, 18, .06);
+    --shadow-sat: 0 18px 46px rgba(10, 10, 18, .16), 0 3px 12px rgba(10, 10, 18, .07), 0 0 0 1px rgba(10, 10, 18, .06);
+    --shadow-hud: 0 16px 38px rgba(10, 10, 18, .18), 0 3px 10px rgba(10, 10, 18, .08);
+    --shadow-hud-under: 0 8px 20px rgba(10, 10, 18, .09);
+    --scrim: rgba(12, 12, 18, .05);
+
+    --spring: cubic-bezier(.22, 1.12, .36, 1);
+    --ease-out: cubic-bezier(.22, 1, .36, 1);
+  }
+
+  [data-theme="dark"] {
+    --bg-canvas: #121212;
+    --bg-primary: #262626;
+    --bg-secondary: #171717;
+    --bg-muted: #38383b;
+    --bg-hover: #38383b;
+    --sep: #333336;
+    --border-strong: #525252;
+    --border-btn: #404040;
+
+    --text-primary: #fafafa;
+    --text-quiet: #9a9aa2;
+    --text-tertiary: #71717a;
+    --text-white: #ffffff;
+
+    --accent-50: rgba(43, 127, 255, .16);
+    --accent-100: rgba(43, 127, 255, .26);
+    --accent-200: rgba(142, 197, 255, .36);
+    --accent-500: #2b7fff;
+    --accent-600: #5aa2ff;
+
+    --ok-bg: rgba(60, 98, 0, .44);
+    --ok-fg: #bbf451;
+    --ok-border: rgba(132, 204, 22, .36);
+    --warn-bg: rgba(137, 75, 0, .30);
+    --warn-fg: #fcd34d;
+    --warn-border: rgba(245, 158, 11, .36);
+    --danger-bg: rgba(163, 0, 54, .36);
+    --danger-fg: #ffa1ad;
+    --star: #f0b100;
+
+    --shadow-win: 0 24px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .08);
+    --shadow-qp: 0 28px 76px rgba(0, 0, 0, .68), 0 4px 18px rgba(0, 0, 0, .42), 0 0 0 1px rgba(255, 255, 255, .09);
+    --shadow-sat: 0 22px 58px rgba(0, 0, 0, .60), 0 4px 14px rgba(0, 0, 0, .35), 0 0 0 1px rgba(255, 255, 255, .09);
+    --shadow-hud: 0 20px 44px rgba(0, 0, 0, .62), 0 4px 12px rgba(0, 0, 0, .36);
+    --shadow-hud-under: 0 10px 24px rgba(0, 0, 0, .44);
+    --scrim: rgba(0, 0, 0, .24);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0;
+    background: var(--bg-canvas);
+    color: var(--text-primary);
+    font: 13px/1.45 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    transition: background .18s ease, color .18s ease;
+    display: flex;
+    flex-direction: column;
+    overflow-x: hidden;
+  }
+  button, input, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  svg { display: block; flex: none; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; }
+
+  /* ---------------- Top Utility Bar ---------------- */
+  .topbar {
+    position: sticky; top: 0; z-index: 60;
+    background: color-mix(in srgb, var(--bg-primary) 92%, transparent);
+    backdrop-filter: blur(12px);
+    border-bottom: 1px solid var(--sep);
+    padding: 8px 18px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  }
+  .brand {
+    display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px;
+    margin-right: 4px;
+  }
+  .brand-mark {
+    width: 22px; height: 22px; border-radius: 6px;
+    background: linear-gradient(180deg, var(--accent-500), var(--accent-600));
+    color: #fff; display: grid; place-items: center; font-size: 11px; font-weight: 700;
+  }
+  .btn {
+    border: 1px solid var(--border-btn);
+    background: var(--bg-primary);
+    color: var(--text-primary);
+    padding: 5px 11px;
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
+    display: inline-flex; align-items: center; gap: 6px;
+    transition: background .12s, border-color .12s, transform .1s var(--ease-out);
+    white-space: nowrap;
+  }
+  .btn:hover:not(:disabled) { background: var(--bg-secondary); border-color: var(--border-strong); }
+  .btn:active:not(:disabled) { transform: scale(.98); }
+  .btn:disabled { opacity: .42; cursor: not-allowed; }
+  .btn.primary {
+    background: var(--accent-500); border-color: var(--accent-500); color: #fff;
+  }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-600); border-color: var(--accent-600); }
+  .btn.danger-soft {
+    background: var(--danger-bg); border-color: transparent; color: var(--danger-fg);
+  }
+  .btn.sm { padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+
+  .topbar-sp { flex: 1; }
+  .state-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    background: var(--bg-secondary); border: 1px solid var(--sep); color: var(--text-quiet);
+    transition: background .18s, border-color .18s, color .18s;
+  }
+  .state-pill.active-qp { background: var(--accent-50); border-color: var(--accent-200); color: var(--accent-600); }
+  .state-pill.active-seq { background: var(--accent-500); border-color: var(--accent-500); color: #fff; }
+  .state-pill.done { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-fg); }
+  .state-dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+  /* Exact Quick Panel Keycap (quick_panel_view.go:36-38) */
+  .keycap {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 4px;
+    background: var(--bg-muted); color: var(--text-quiet);
+    font: 500 10.5px/1 ui-monospace, "SF Mono", Menlo, monospace;
+    flex: none;
+  }
+
+  /* ---------------- Main Workspace Stage ---------------- */
+  .workspace {
+    flex: 1;
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px 18px 88px;
+    gap: 14px;
+  }
+
+  /* Target Application Window */
+  .source-strip {
+    width: 100%;
+    max-width: 820px;
+    background: var(--bg-primary);
+    border: 1px solid var(--sep);
+    border-radius: 12px;
+    padding: 12px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 6px 20px rgba(10, 10, 18, .05);
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  .source-strip.listening {
+    border-color: var(--accent-200);
+    box-shadow: 0 8px 24px rgba(43, 127, 255, .10);
+  }
+  .source-strip-hdr {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12px;
+  }
+  .source-strip-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .source-strip-hint {
+    color: var(--text-quiet);
+    font-size: 11.5px;
+  }
+  .source-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .source-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 9px;
+    border-radius: 8px;
+    border: 1px solid var(--sep);
+    background: var(--bg-secondary);
+    font-size: 12px;
+    color: var(--text-primary);
+    transition: border-color .14s, background .14s, transform .1s var(--ease-out);
+  }
+  .source-chip:hover {
+    border-color: var(--accent-500);
+    background: var(--accent-50);
+  }
+  .source-chip:active {
+    transform: scale(.98);
+  }
+  .source-chip .chip-tag {
+    font-size: 10px;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-muted);
+    color: var(--text-quiet);
+    font-weight: 600;
+  }
+  .source-chip .chip-copy {
+    font-size: 10.5px;
+    color: var(--accent-600);
+    font-weight: 600;
+  }
+  .source-selectable {
+    font-size: 12px;
+    color: var(--text-quiet);
+    background: var(--bg-secondary);
+    border: 1px dashed var(--border-strong);
+    border-radius: 8px;
+    padding: 7px 10px;
+    line-height: 1.5;
+    user-select: text;
+  }
+  .source-selectable strong { color: var(--text-primary); font-weight: 600; }
+
+  .target-win {
+    width: 100%;
+    max-width: 820px;
+    background: var(--bg-primary);
+    border-radius: 12px;
+    box-shadow: var(--shadow-win);
+    overflow: hidden;
+    position: relative;
+  }
+  .target-win.dimmed { pointer-events: none; }
+  .win-chrome {
+    height: 40px;
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--sep);
+    padding: 0 14px;
+    display: flex; align-items: center; gap: 12px;
+  }
+  .lights { display: flex; gap: 7px; }
+  .lights i { width: 11px; height: 11px; border-radius: 50%; display: block; }
+  .lights i:nth-child(1) { background: #ff5f57; }
+  .lights i:nth-child(2) { background: #febc2e; }
+  .lights i:nth-child(3) { background: #28c840; }
+  .win-url {
+    flex: 1; max-width: 440px; height: 24px; border-radius: 6px;
+    background: var(--bg-primary); border: 1px solid var(--sep);
+    display: flex; align-items: center; gap: 6px; padding: 0 10px;
+    font-size: 11.5px; color: var(--text-quiet);
+  }
+  .win-focus-tag {
+    margin-left: auto;
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    background: var(--bg-muted); color: var(--text-quiet);
+    display: inline-flex; align-items: center; gap: 5px;
+  }
+  .win-focus-tag.focused {
+    background: var(--accent-50); color: var(--accent-600); font-weight: 600;
+  }
+
+  .form-shell { padding: 20px 24px 22px; }
+  .form-hdr {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding-bottom: 14px; border-bottom: 1px solid var(--sep); margin-bottom: 16px;
+  }
+  .form-hdr h1 { margin: 0; font-size: 16px; font-weight: 600; }
+  .form-hdr p { margin: 3px 0 0; font-size: 12px; color: var(--text-quiet); }
+
+  .form-grid {
+    display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 16px;
+  }
+  .field-wrap { display: flex; flex-direction: column; gap: 5px; position: relative; }
+  .field-wrap.span-2 { grid-column: 1 / -1; }
+  .field-lbl {
+    display: flex; align-items: center; justify-content: space-between;
+    font-size: 12px; font-weight: 500; color: var(--text-quiet);
+  }
+  .field-badge {
+    font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 4px;
+    opacity: 0; transition: opacity .15s;
+  }
+  .field-badge.target-on { opacity: 1; background: var(--accent-50); color: var(--accent-600); }
+  .field-badge.pasted { opacity: 1; background: var(--ok-bg); color: var(--ok-fg); }
+
+  .f-input, .f-textarea {
+    width: 100%;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-primary);
+    border-radius: 8px;
+    padding: 8px 11px;
+    font-size: 13px;
+    outline: none;
+    transition: border-color .14s, box-shadow .14s, background .14s;
+  }
+  .f-textarea { min-height: 82px; resize: vertical; line-height: 1.5; }
+  .f-input.is-target, .f-textarea.is-target, .attach-slot.is-target {
+    border-color: var(--accent-500);
+    box-shadow: 0 0 0 3px var(--accent-100);
+  }
+  .f-input.flash, .f-textarea.flash, .attach-slot.flash {
+    animation: pasteFlash .48s ease-out;
+  }
+  @keyframes pasteFlash {
+    0% { box-shadow: 0 0 0 4px var(--accent-200); background: var(--accent-50); }
+    100% { box-shadow: 0 0 0 3px var(--accent-100); background: var(--bg-primary); }
+  }
+
+  .attach-slot {
+    border: 1px dashed var(--border-strong);
+    background: var(--bg-secondary);
+    border-radius: 8px;
+    padding: 10px 12px;
+    min-height: 46px;
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    cursor: pointer; outline: none;
+    transition: border-color .14s, box-shadow .14s, background .14s;
+  }
+  .attach-slot:hover { border-color: var(--accent-500); }
+  .attach-empty { font-size: 12px; color: var(--text-tertiary); }
+  .attach-chip {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 8px; border-radius: 6px;
+    background: var(--bg-primary); border: 1px solid var(--sep);
+    font-size: 12px;
+  }
+  .attach-thumb { width: 22px; height: 16px; border-radius: 3px; overflow: hidden; flex: none; }
+
+  .form-foot {
+    margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--sep);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    font-size: 12px; color: var(--text-quiet);
+  }
+
+  /* ---------------- Actual Quick Panel Overlay (380x366 + anchored Flyout Satellite) ---------------- */
+  .qp-scrim {
+    position: fixed; inset: 46px 0 0 0; z-index: 40;
+    background: var(--scrim);
+    display: flex;
+    align-items: flex-start;
+    justify-content: center;
+    padding: 36px 16px;
+    overflow: auto;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .16s var(--ease-out);
+  }
+  .qp-scrim.open {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .qp-stage {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 8px; /* exact mygo.FlyoutOptions{Gap: 8} */
+    max-width: 100%;
+    transform: translateY(-6px) scale(.982);
+    transition: transform .18s var(--spring);
+  }
+  .qp-scrim.open .qp-stage {
+    transform: translateY(0) scale(1);
+  }
+
+  /* Main Quick Panel Window: exact 380 x 366 (quick_panel_window.go:15-16) */
+  .qp-panel {
+    width: 380px;
+    max-width: calc(100vw - 32px);
+    height: 366px;
+    background: var(--bg-primary);
+    border: 1px solid var(--sep);
+    border-radius: 12px;
+    box-shadow: var(--shadow-qp);
+    display: flex; flex-direction: column; overflow: hidden;
+    flex: none;
+    position: relative;
+  }
+
+  /* Search Row: exact 48px, paddingX 14, gap 8 (quick_panel_view.go:188) */
+  .qp-search-row {
+    height: 48px; flex: none;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--sep);
+    display: flex; align-items: center; gap: 8px;
+    position: relative;
+  }
+  .qp-search-icon { color: var(--text-primary); flex: none; }
+  .qp-search-input {
+    border: 0; outline: 0; background: transparent;
+    flex: 1; min-width: 0; height: 32px;
+    font-size: 14.5px;
+    color: var(--text-primary);
+  }
+  .qp-search-input::placeholder { color: var(--text-quiet); font-size: 13px; }
+  .qp-count-lbl {
+    font-size: 12px; color: var(--text-quiet); flex: none; white-space: nowrap;
+  }
+  .qp-fav-btn {
+    height: 24px; padding: 0 6px; border-radius: 6px;
+    border: 0; background: transparent; color: var(--text-quiet);
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: 12.5px; flex: none;
+    transition: background .12s, color .12s;
+  }
+  .qp-fav-btn:hover { background: var(--bg-muted); }
+  .qp-fav-btn.on { background: var(--bg-muted); color: var(--star); }
+  .qp-fav-btn.on span.lbl { color: var(--text-primary); font-size: 11.5px; font-weight: 600; }
+
+  .qp-type-btn {
+    height: 24px; padding: 0 2px; border-radius: 6px;
+    border: 0; background: transparent; color: var(--text-quiet);
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12px; flex: none;
+  }
+  .qp-type-btn:hover { color: var(--text-primary); }
+  .qp-clear-btn {
+    width: 18px; height: 18px; border: 0; background: transparent;
+    color: var(--text-quiet); display: grid; place-items: center;
+    font-size: 16px; line-height: 1; padding: 0; flex: none;
+  }
+  .qp-clear-btn:hover { color: var(--text-primary); }
+
+  /* List area: Padding(6), exact 30px rows (quick_panel_view.go:78,731) */
+  .qp-list {
+    flex: 1; min-height: 0; overflow-y: auto; padding: 6px;
+    display: flex; flex-direction: column; gap: 1px;
+    position: relative;
+  }
+  .qp-list::-webkit-scrollbar { width: 5px; }
+  .qp-list::-webkit-scrollbar-thumb { background: var(--bg-muted); border-radius: 4px; }
+
+  .qp-row {
+    height: 30px; flex: none;
+    padding: 0 10px 0 6px;
+    border-radius: 7px;
+    display: flex; align-items: center; gap: 8px;
+    cursor: pointer; user-select: none;
+    color: var(--text-primary);
+    transition: background .1s ease;
+  }
+  .qp-row.hovered:not(.cursor) { background: var(--bg-muted); }
+  .qp-row.checked:not(.cursor) { background: var(--accent-50); }
+  .qp-row.checked.hovered:not(.cursor) { background: var(--accent-100); }
+  .qp-row.cursor { background: var(--accent-500); color: var(--text-white); }
+  .qp-row.cursor .qp-quiet { color: rgba(255, 255, 255, .78); }
+  .qp-row.cursor .qp-kind-icon { color: rgba(255, 255, 255, .82); }
+  .qp-row.cursor .keycap { background: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .92); }
+  .qp-row.cursor .qp-ext-badge { background: rgba(255, 255, 255, .18); color: rgba(255, 255, 255, .90); }
+  .qp-row.cursor .qp-mark { background: rgba(255, 255, 255, .30); }
+  .qp-row.cursor .qp-link-path { color: rgba(255, 255, 255, .78); }
+
+  /* Smooth multi-select badge reveal */
+  .qp-check-slot {
+    width: 0; opacity: 0; overflow: hidden; flex: none;
+    display: grid; place-items: center;
+    margin-right: -8px;
+    transition: width .16s var(--ease-out), opacity .14s ease, margin-right .16s var(--ease-out);
+  }
+  .qp-panel.in-multi .qp-check-slot {
+    width: 18px; opacity: 1; margin-right: 0;
+  }
+  .qp-order-badge {
+    width: 17px; height: 17px; border-radius: 999px;
+    display: grid; place-items: center;
+    font-size: 10.5px; font-weight: 700;
+    border: 1.5px solid var(--border-strong);
+    color: transparent;
+    background: var(--bg-primary);
+    transition: background .14s, border-color .14s, color .14s, transform .18s var(--spring);
+  }
+  .qp-order-badge.on {
+    background: var(--accent-500); border-color: var(--accent-500); color: #fff;
+    transform: scale(1);
+  }
+  .qp-row.cursor .qp-order-badge { border-color: rgba(255, 255, 255, .70); background: transparent; }
+  .qp-row.cursor .qp-order-badge.on { background: #fff; border-color: #fff; color: var(--accent-600); }
+
+  .qp-icon-slot {
+    width: 24px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .qp-kind-icon { color: var(--text-quiet); }
+  .qp-row-thumb {
+    width: 24px; height: 16px; border-radius: 3px; overflow: hidden; flex: none;
+  }
+  .qp-row-title {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font-size: 13px;
+  }
+  .qp-row-title.code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  .qp-link-host { font-weight: 500; }
+  .qp-link-path { color: var(--text-quiet); }
+  .qp-mark { background: color-mix(in srgb, var(--text-primary) 16%, transparent); border-radius: 3px; padding: 0 1.5px; }
+  .qp-ext-badge {
+    font-size: 10.5px; padding: 1px 5px; border-radius: 4px;
+    background: var(--bg-muted); color: var(--text-quiet); flex: none; line-height: 1.3;
+  }
+  .qp-star { font-size: 12px; color: var(--star); flex: none; line-height: 1; }
+  .qp-row.cursor .qp-star { color: #fef08a; }
+  .qp-quiet { font-size: 11px; color: var(--text-quiet); flex: none; }
+
+  /* Real Quick Panel 3x3 Image Grid (quick_panel_view.go:809-850) */
+  .qp-img-grid {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px; width: 100%;
+  }
+  .qp-img-cell {
+    position: relative; height: 86px; padding: 2px;
+    border-radius: 7px; border: 2px solid var(--sep);
+    overflow: hidden; cursor: pointer; background: var(--bg-primary);
+  }
+  .qp-img-cell.cursor { border-color: var(--accent-500); }
+  .qp-img-cell.checked:not(.cursor) { border-color: var(--accent-200); }
+  .qp-img-cell .cell-inner { width: 100%; height: 100%; border-radius: 5px; overflow: hidden; }
+  .qp-img-cell .cell-kbd { position: absolute; right: 4px; bottom: 4px; }
+  .qp-img-cell .cell-order {
+    position: absolute; left: 5px; top: 5px;
+    width: 18px; height: 18px; border-radius: 999px;
+    background: var(--accent-500); color: #fff;
+    font-size: 10.5px; font-weight: 700; display: grid; place-items: center;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+  }
+
+  .qp-empty {
+    flex: 1; min-height: 220px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    gap: 8px; padding: 20px; text-align: center;
+  }
+  .qp-empty-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+  .qp-empty-hint { font-size: 12px; color: var(--text-quiet); }
+
+  /* Footer: exact 34px single bar (quick_panel_view.go:142-163) + compact multi bar */
+  .qp-foot {
+    border-top: 1px solid var(--sep);
+    background: var(--bg-primary);
+    flex: none;
+  }
+  .qp-foot-single {
+    height: 34px; padding: 0 10px 0 12px;
+    display: flex; align-items: center; gap: 7px; font-size: 12px;
+  }
+  .qp-target-dot {
+    width: 16px; height: 16px; border-radius: 4px;
+    background: var(--text-primary); color: var(--bg-primary);
+    display: grid; place-items: center; font-size: 9px; font-weight: 700; flex: none;
+  }
+  .qp-foot-btn {
+    border: 0; background: transparent; padding: 2px 5px; border-radius: 5px;
+    color: var(--text-quiet); display: inline-flex; align-items: center; gap: 5px;
+    font-size: 12px; flex: none;
+    transition: background .12s, color .12s;
+  }
+  .qp-foot-btn:hover { background: var(--bg-muted); color: var(--text-primary); }
+  .qp-foot-btn.on { background: var(--accent-50); color: var(--accent-600); font-weight: 600; }
+
+  .qp-foot-multi {
+    padding: 7px 10px 8px 12px;
+    display: flex; flex-direction: column; gap: 6px;
+    background: var(--bg-secondary);
+  }
+  .qp-multi-top {
+    display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-quiet);
+  }
+  .qp-multi-acts {
+    display: flex; align-items: center; gap: 6px;
+  }
+  .qp-multi-acts .btn { flex: 1; justify-content: center; height: 28px; padding: 0 8px; }
+
+  /* Actual Satellite Flyout Window (dynamic height & anchored to active row!) */
+  .qp-sat-col {
+    position: relative;
+    width: 400px;
+    max-width: calc(100vw - 32px);
+    min-height: 366px;
+    flex: none;
+  }
+  .qp-satellite {
+    position: relative;
+    width: 400px;
+    max-width: 100%;
+    min-height: 104px;
+    max-height: 440px;
+    background: var(--bg-primary);
+    border: 1px solid var(--sep);
+    border-radius: 12px;
+    box-shadow: var(--shadow-sat);
+    display: flex; flex-direction: column; overflow: hidden;
+    transition: transform .20s var(--ease-out), width .18s var(--ease-out);
+  }
+  .qp-satellite.is-menu { width: 380px; }
+  .qp-satellite.hidden { display: none; }
+
+  /* Single preview layout matches quick_panel_view.go:912-985 */
+  .qp-sat-hdr {
+    padding: 12px 16px 8px 16px;
+    font-size: 11px; color: var(--text-quiet); flex: none;
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .qp-sat-hdr.menu-hdr { padding: 12px; font-weight: 500; }
+  .qp-sat-hdr.multi-hdr {
+    padding: 10px 14px 8px;
+    border-bottom: 1px solid var(--sep);
+  }
+  .qp-sat-body {
+    flex: 1; min-height: 0; overflow-y: auto;
+    padding: 4px 16px 16px 16px;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .qp-sat-body.menu-body { padding: 6px; gap: 2px; }
+  .qp-sat-body.multi-body { padding: 10px 14px 12px; gap: 10px; }
+  .qp-sat-body.img-body { padding: 0; gap: 0; }
+  .qp-sat-body::-webkit-scrollbar { width: 5px; }
+  .qp-sat-body::-webkit-scrollbar-thumb { background: var(--bg-muted); border-radius: 4px; }
+
+  .qp-sat-text { font-size: 14px; line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+  .qp-sat-text.code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 12px; }
+  .qp-sat-link-title { font-size: 14px; font-weight: 600; word-break: break-word; }
+  .qp-sat-link-url { font-size: 12px; color: var(--text-quiet); word-break: break-all; }
+  .qp-sat-file-row { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+
+  /* Full-bleed Image Preview matching quick_panel_image.go */
+  .qp-img-stage {
+    position: relative; width: 100%; height: 280px;
+    background: var(--bg-muted);
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden; cursor: zoom-in;
+  }
+  .qp-img-stage.actual { cursor: zoom-out; }
+  .qp-img-stage svg { transition: transform .22s var(--ease-out); }
+  .qp-img-stage.actual svg { transform: scale(1.45); }
+  .qp-img-overlay {
+    position: absolute; opacity: 0; transition: opacity .14s ease;
+    background: var(--bg-primary); border-radius: 6px;
+    box-shadow: 0 4px 12px rgba(0, 0, 0, .14);
+  }
+  .qp-img-stage:hover .qp-img-overlay { opacity: 1; }
+  .qp-img-meta { top: 12px; left: 12px; padding: 5px 8px; font-size: 11px; color: var(--text-quiet); }
+  .qp-img-zoom {
+    right: 12px; bottom: 12px; height: 28px; padding: 0 10px;
+    border: 0; font-size: 12px; color: var(--text-primary);
+  }
+
+  /* Action Menu inside Satellite matching quick_panel_view.go:931-951 */
+  .qp-menu-row {
+    height: 30px; width: 100%; border: 0; background: transparent;
+    padding: 0 10px; border-radius: 7px;
+    display: flex; align-items: center; gap: 8px; text-align: left;
+    font-size: 13px; color: var(--text-primary);
+  }
+  .qp-menu-row:disabled { opacity: .45; cursor: not-allowed; }
+  .qp-menu-row.active { background: var(--accent-500); color: #fff; }
+  .qp-menu-row.active .keycap { background: rgba(255, 255, 255, .18); color: #fff; }
+  .qp-menu-row span.lbl { flex: 1; }
+  .qp-menu-foot {
+    padding: 10px 12px; font-size: 11px; color: var(--text-quiet); flex: none;
+  }
+
+  /* Multi-select Queue & Built-in Merge Preview inside Satellite */
+  .qp-queue-list { display: flex; flex-direction: column; gap: 4px; }
+  .qp-q-item {
+    display: flex; align-items: center; gap: 7px;
+    padding: 5px 7px; border-radius: 7px;
+    background: var(--bg-secondary); border: 1px solid var(--sep);
+    font-size: 12px;
+  }
+  .qp-q-num {
+    width: 18px; height: 18px; border-radius: 999px;
+    background: var(--accent-500); color: #fff;
+    font-size: 10.5px; font-weight: 700; display: grid; place-items: center; flex: none;
+  }
+  .qp-q-text {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .qp-q-op {
+    border: 0; background: transparent; color: var(--text-quiet);
+    width: 20px; height: 20px; border-radius: 4px; display: grid; place-items: center; font-size: 12px;
+  }
+  .qp-q-op:hover:not(:disabled) { background: var(--bg-muted); color: var(--text-primary); }
+  .qp-q-op:disabled { opacity: .35; cursor: not-allowed; }
+
+  .qp-merge-box {
+    border-top: 1px solid var(--sep); padding-top: 9px;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .qp-sep-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  .qp-sep-chips { display: flex; gap: 4px; flex-wrap: wrap; }
+  .sep-chip {
+    border: 1px solid var(--border-strong); background: var(--bg-primary);
+    padding: 2px 7px; border-radius: 5px; font-size: 11px; color: var(--text-quiet);
+  }
+  .sep-chip.on { background: var(--accent-50); border-color: var(--accent-500); color: var(--accent-600); font-weight: 600; }
+
+  .qp-merge-preview {
+    background: var(--bg-secondary); border: 1px solid var(--sep);
+    border-radius: 8px; padding: 8px 10px;
+    font-size: 12px; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+    max-height: 110px; overflow-y: auto;
+  }
+  .qp-merge-warn {
+    background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn-fg);
+    border-radius: 8px; padding: 8px 10px; font-size: 12px; line-height: 1.45;
+  }
+
+  /* ---------------- Prototype A: Tactile Cursor-Following Stacked Cards ---------------- */
+  .stack-hud, .stack-hud * {
+    pointer-events: none; /* Never block clicking target inputs */
+  }
+  .stack-hud {
+    position: fixed;
+    left: 0; top: 0;
+    width: 286px;
+    z-index: 9999;
+    display: none;
+    will-change: transform;
+  }
+  .stack-hud.open { display: block; }
+
+  .stack-deck {
+    position: relative;
+    width: 286px;
+    perspective: 760px;
+  }
+  .stack-deck.entering {
+    animation: deckEnter .24s var(--spring);
+  }
+  @keyframes deckEnter {
+    0%   { opacity: 0; transform: translate3d(0, 10px, 0) scale(.91); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  }
+
+  /* Under-deck layers that physically respond to card cycling */
+  .stack-under {
+    position: absolute; inset: 0;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow-hud-under);
+    transform-origin: center top;
+    transition: transform .24s var(--spring), opacity .20s ease;
+    will-change: transform, opacity;
+  }
+  .stack-under.layer-2 {
+    transform: translate3d(6px, 8px, 0) scale(.968);
+    opacity: .92;
+    z-index: 2;
+  }
+  .stack-under.layer-3 {
+    transform: translate3d(12px, 16px, 0) scale(.936);
+    opacity: .72;
+    z-index: 1;
+  }
+  .stack-under.layer-2.nudge-next { animation: underNext2 .24s var(--spring); }
+  .stack-under.layer-3.nudge-next { animation: underNext3 .26s var(--spring); }
+  .stack-under.layer-2.nudge-prev { animation: underPrev2 .24s var(--spring); }
+  .stack-under.layer-3.nudge-prev { animation: underPrev3 .26s var(--spring); }
+
+  @keyframes underNext2 {
+    0%   { transform: translate3d(11px, 14px, 0) scale(.942); opacity: .76; }
+    100% { transform: translate3d(6px, 8px, 0) scale(.968); opacity: .92; }
+  }
+  @keyframes underNext3 {
+    0%   { transform: translate3d(16px, 21px, 0) scale(.912); opacity: .45; }
+    100% { transform: translate3d(12px, 16px, 0) scale(.936); opacity: .72; }
+  }
+  @keyframes underPrev2 {
+    0%   { transform: translate3d(2px, 3px, 0) scale(.992); opacity: 1; }
+    100% { transform: translate3d(6px, 8px, 0) scale(.968); opacity: .92; }
+  }
+  @keyframes underPrev3 {
+    0%   { transform: translate3d(8px, 11px, 0) scale(.960); opacity: .88; }
+    100% { transform: translate3d(12px, 16px, 0) scale(.936); opacity: .72; }
+  }
+
+  /* Active top card */
+  .stack-card {
+    position: relative;
+    z-index: 3;
+    background: var(--bg-primary);
+    border: 1px solid var(--accent-500);
+    border-radius: 12px;
+    box-shadow: var(--shadow-hud);
+    overflow: hidden;
+    transform-origin: center center;
+    will-change: transform, opacity;
+  }
+
+  /* Directional switch animations (↑ vs ↓) */
+  .stack-card.in-next {
+    animation: cardInNext .24s var(--spring) both;
+  }
+  .stack-card.in-prev {
+    animation: cardInPrev .24s var(--spring) both;
+  }
+  .stack-card.in-promote {
+    animation: cardPromote .24s var(--spring) both;
+  }
+  .stack-card.bump-down {
+    animation: cardBumpDown .20s var(--spring) both;
+  }
+  .stack-card.bump-up {
+    animation: cardBumpUp .20s var(--spring) both;
+  }
+
+  @keyframes cardInNext {
+    0%   { transform: translate3d(6px, 12px, 0) scale(.955) rotateX(6deg); opacity: .55; }
+    100% { transform: translate3d(0, 0, 0) scale(1) rotateX(0deg); opacity: 1; }
+  }
+  @keyframes cardInPrev {
+    0%   { transform: translate3d(0, -18px, 0) scale(.955) rotateX(-6deg); opacity: .35; }
+    100% { transform: translate3d(0, 0, 0) scale(1) rotateX(0deg); opacity: 1; }
+  }
+  @keyframes cardPromote {
+    0%   { transform: translate3d(6px, 8px, 0) scale(.965); opacity: .78; }
+    100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  }
+  @keyframes cardBumpDown {
+    0%   { transform: translate3d(0, 0, 0); }
+    45%  { transform: translate3d(0, 4px, 0) scale(.99); }
+    100% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  @keyframes cardBumpUp {
+    0%   { transform: translate3d(0, 0, 0); }
+    45%  { transform: translate3d(0, -4px, 0) scale(.99); }
+    100% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+
+  /* Outgoing ghost overlay layer (for fluid switch / paste / skip exit) */
+  .stack-ghost {
+    position: absolute; inset: 0;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 12px;
+    box-shadow: var(--shadow-hud);
+    overflow: hidden;
+    will-change: transform, opacity;
+  }
+  .stack-ghost.out-next {
+    z-index: 5;
+    animation: cardOutNext .21s var(--ease-out) forwards;
+  }
+  .stack-ghost.out-prev {
+    z-index: 2;
+    animation: cardOutPrev .21s var(--ease-out) forwards;
+  }
+  .stack-ghost.out-paste {
+    z-index: 6;
+    border-color: var(--ok-border);
+    animation: cardOutPaste .24s var(--ease-out) forwards;
+  }
+  .stack-ghost.out-skip {
+    z-index: 6;
+    animation: cardOutSkip .22s var(--ease-out) forwards;
+  }
+
+  @keyframes cardOutNext {
+    0%   { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+    100% { transform: translate3d(0, -18px, 0) scale(.94); opacity: 0; }
+  }
+  @keyframes cardOutPrev {
+    0%   { transform: translate3d(0, 0, 0) scale(1); opacity: .95; }
+    100% { transform: translate3d(7px, 11px, 0) scale(.955); opacity: 0; }
+  }
+  @keyframes cardOutPaste {
+    0%   { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+    100% { transform: translate3d(0, -24px, 0) scale(.94); opacity: 0; }
+  }
+  @keyframes cardOutSkip {
+    0%   { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); opacity: 1; }
+    100% { transform: translate3d(28px, 3px, 0) rotate(2.5deg) scale(.95); opacity: 0; }
+  }
+
+  .stack-hdr {
+    padding: 7px 10px;
+    background: var(--accent-50);
+    border-bottom: 1px solid var(--accent-100);
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px;
+  }
+  .stack-ghost.out-paste .stack-hdr {
+    background: var(--ok-bg); border-bottom-color: var(--ok-border);
+  }
+  .stack-idx {
+    padding: 1px 6px; border-radius: 999px;
+    background: var(--accent-500); color: #fff; font-weight: 700; font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .stack-ghost.out-paste .stack-idx { background: var(--ok-fg); }
+  .stack-source-lbl { font-weight: 600; color: var(--accent-600); }
+  .stack-ghost.out-paste .stack-source-lbl { color: var(--ok-fg); }
+  .stack-kind-lbl { margin-left: auto; color: var(--text-quiet); }
+
+  /* Active pill-dot indicator */
+  .stack-dots {
+    display: inline-flex; align-items: center; gap: 3px;
+    margin-left: 2px;
+  }
+  .stack-dots i {
+    width: 5px; height: 5px; border-radius: 999px;
+    background: var(--accent-200);
+    display: block;
+    transition: width .20s var(--spring), background .16s ease;
+  }
+  .stack-dots i.on {
+    width: 13px;
+    background: var(--accent-500);
+  }
+  .stack-pos {
+    font-size: 10.5px; color: var(--accent-600); font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stack-body {
+    padding: 10px 11px;
+    display: flex; align-items: flex-start; gap: 9px;
+    min-height: 44px;
+  }
+  .stack-preview {
+    flex: 1; min-width: 0;
+    font-size: 13px; font-weight: 500; line-height: 1.42;
+    display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    word-break: break-word;
+  }
+  .stack-preview.code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11.5px; }
+
+  .stack-next-peek {
+    padding: 5px 10px;
+    border-top: 1px solid var(--sep);
+    background: var(--bg-secondary);
+    display: flex; align-items: center; gap: 6px;
+    font-size: 11px; color: var(--text-quiet);
+  }
+  .stack-next-peek span.val {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    color: var(--text-primary);
+  }
+  .stack-switch-hint {
+    flex: none;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: var(--bg-muted);
+    color: var(--text-quiet);
+    font-size: 10px;
+    font-weight: 500;
+  }
+
+  .stack-done-pill {
+    background: var(--ok-bg);
+    border: 1px solid var(--ok-border);
+    color: var(--ok-fg);
+    border-radius: 999px;
+    padding: 7px 14px;
+    font-size: 12.5px;
+    font-weight: 600;
+    box-shadow: var(--shadow-hud);
+    display: inline-flex; align-items: center; gap: 6px;
+    animation: donePop .24s var(--spring) both;
+  }
+  @keyframes donePop {
+    0%   { opacity: 0; transform: translate3d(0, 6px, 0) scale(.88); }
+    100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  }
+
+  /* Empty listening floating card & live capture indicator */
+  .live-dot {
+    width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent-500);
+    flex: none;
+    position: relative;
+    display: inline-block;
+  }
+  .live-dot::after {
+    content: "";
+    position: absolute; inset: -3px;
+    border-radius: 50%;
+    border: 1.5px solid var(--accent-500);
+    opacity: .55;
+    animation: livePulse 1.6s ease-out infinite;
+  }
+  @keyframes livePulse {
+    0%   { transform: scale(.75); opacity: .75; }
+    100% { transform: scale(1.75); opacity: 0; }
+  }
+
+  .stack-card.is-empty {
+    border: 1.5px dashed var(--accent-500);
+    background: color-mix(in srgb, var(--bg-primary) 94%, var(--accent-50));
+  }
+  .stack-empty-body {
+    padding: 11px 12px 10px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .stack-empty-title {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--text-primary);
+  }
+  .stack-empty-sub {
+    font-size: 11px;
+    color: var(--text-quiet);
+    line-height: 1.4;
+  }
+  .stack-card.in-push-first {
+    animation: cardPushFirst .26s var(--spring) both;
+  }
+  @keyframes cardPushFirst {
+    0%   { transform: translate3d(0, 8px, 0) scale(.94); opacity: .65; }
+    100% { transform: translate3d(0, 0, 0) scale(1); opacity: 1; }
+  }
+  .stack-under.nudge-push {
+    animation: underPush .26s var(--spring);
+  }
+  @keyframes underPush {
+    0%   { transform: translate3d(16px, 22px, 0) scale(.91); opacity: .35; }
+    100% { opacity: .92; }
+  }
+  .stack-plus-badge {
+    position: absolute;
+    right: 10px;
+    top: -10px;
+    z-index: 8;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--accent-500);
+    color: #fff;
+    font-size: 10.5px;
+    font-weight: 700;
+    box-shadow: 0 4px 12px rgba(43, 127, 255, .36);
+    animation: plusPop .85s var(--ease-out) forwards;
+  }
+  @keyframes plusPop {
+    0%   { opacity: 0; transform: translate3d(0, 8px, 0) scale(.8); }
+    22%  { opacity: 1; transform: translate3d(0, 0, 0) scale(1.04); }
+    72%  { opacity: 1; transform: translate3d(0, -3px, 0) scale(1); }
+    100% { opacity: 0; transform: translate3d(0, -10px, 0) scale(.94); }
+  }
+  .seq-dock-count.is-empty {
+    background: var(--accent-50);
+    color: var(--accent-600);
+    border: 1px solid var(--accent-200);
+  }
+
+  /* ---------------- Perched Pixel Cat Mascot (Inline Crisp Pixel SVG) ---------------- */
+  .pixel-cat-wrap {
+    position: absolute;
+    top: -33px;
+    right: 18px;
+    width: 60px;
+    height: 42px;
+    z-index: 7;
+    pointer-events: none;
+    transform-origin: center 80%;
+  }
+  .pixel-cat-wrap svg {
+    width: 60px;
+    height: 42px;
+    image-rendering: pixelated;
+    shape-rendering: crispEdges;
+    filter: drop-shadow(0 2px 3px rgba(10, 10, 18, .18));
+  }
+  .pixel-cat-wrap.anim-open {
+    animation: catOpenPop .22s var(--spring) both;
+  }
+  .pixel-cat-wrap.anim-chomp {
+    animation: catChompBounce .17s ease-in-out both;
+  }
+  .pixel-cat-wrap.anim-happy {
+    animation: catHappyBob .34s var(--spring) both;
+  }
+  .pixel-cat-wrap.anim-pat {
+    animation: catPatBounce .22s var(--spring) both;
+  }
+  .pixel-cat-wrap.anim-confused {
+    animation: catConfusedShake .28s ease-in-out both;
+  }
+
+  @keyframes catOpenPop {
+    0%   { transform: translate3d(0, 2px, 0) scale(1); }
+    60%  { transform: translate3d(0, -3px, 0) scale(1.06, .97); }
+    100% { transform: translate3d(0, -1px, 0) scale(1.02); }
+  }
+  @keyframes catChompBounce {
+    0%   { transform: translate3d(0, 0, 0) scale(1); }
+    50%  { transform: translate3d(0, 2.5px, 0) scale(1.08, .90); }
+    100% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  @keyframes catHappyBob {
+    0%   { transform: translate3d(0, 1px, 0) scale(1.04, .95); }
+    55%  { transform: translate3d(0, -3px, 0) scale(.98, 1.05); }
+    100% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  @keyframes catPatBounce {
+    0%   { transform: translate3d(0, 0, 0); }
+    45%  { transform: translate3d(0, 3.5px, 0) scale(1.04, .94); }
+    100% { transform: translate3d(0, 0, 0) scale(1); }
+  }
+  @keyframes catConfusedShake {
+    0%   { transform: rotate(0deg); }
+    30%  { transform: rotate(-6deg); }
+    70%  { transform: rotate(5deg); }
+    100% { transform: rotate(0deg); }
+  }
+
+  /* Flying pixel clip-bit arcing into the cat's mouth */
+  .cat-treat {
+    position: absolute;
+    right: 36px;
+    top: -12px;
+    width: 14px;
+    height: 14px;
+    z-index: 9;
+    pointer-events: none;
+    animation: catTreatFly .23s cubic-bezier(.2, .85, .35, 1) forwards;
+  }
+  .cat-treat svg {
+    width: 14px;
+    height: 14px;
+    shape-rendering: crispEdges;
+    filter: drop-shadow(0 2px 4px rgba(43, 127, 255, .35));
+  }
+  @keyframes catTreatFly {
+    0%   { opacity: 0; transform: translate3d(38px, 34px, 0) scale(.65) rotate(-18deg); }
+    25%  { opacity: 1; transform: translate3d(20px, 6px, 0) scale(1.12) rotate(-6deg); }
+    85%  { opacity: 1; transform: translate3d(2px, -3px, 0) scale(.95) rotate(8deg); }
+    100% { opacity: 0; transform: translate3d(-4px, -2px, 0) scale(.35) rotate(14deg); }
+  }
+
+  /* Tiny pixel emotion bubble above the cat (heart / ? / +1) */
+  .cat-fx {
+    position: absolute;
+    right: 6px;
+    top: -48px;
+    z-index: 9;
+    pointer-events: none;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font: 700 10.5px/1.35 ui-monospace, "SF Mono", Menlo, monospace;
+    box-shadow: 0 3px 8px rgba(10, 10, 18, .16);
+    animation: catFxFloat .75s var(--ease-out) forwards;
+  }
+  .cat-fx.heart {
+    background: #ffe4e6;
+    color: #e11d48;
+    border: 1px solid #fecdd3;
+  }
+  .cat-fx.huh {
+    background: var(--warn-bg);
+    color: var(--warn-fg);
+    border: 1px solid var(--warn-border);
+  }
+  @keyframes catFxFloat {
+    0%   { opacity: 0; transform: translate3d(0, 8px, 0) scale(.7); }
+    25%  { opacity: 1; transform: translate3d(0, 0, 0) scale(1.06); }
+    75%  { opacity: 1; transform: translate3d(0, -4px, 0) scale(1); }
+    100% { opacity: 0; transform: translate3d(0, -11px, 0) scale(.92); }
+  }
+
+  /* ---------------- Stationary Action Dock ---------------- */
+  .seq-dock {
+    position: fixed;
+    left: 50%; bottom: 16px;
+    transform: translateX(-50%) translateY(16px);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 55;
+    background: var(--bg-primary);
+    border: 1px solid var(--border-strong);
+    border-radius: 999px;
+    box-shadow: var(--shadow-hud);
+    padding: 6px 8px 6px 14px;
+    display: flex;
+    align-items: center; gap: 8px; flex-wrap: wrap;
+    max-width: calc(100vw - 24px);
+    transition: transform .22s var(--spring), opacity .18s ease;
+  }
+  .seq-dock.open {
+    transform: translateX(-50%) translateY(0);
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .seq-dock-info { font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+  .seq-dock-count {
+    padding: 1px 7px; border-radius: 999px; background: var(--accent-500); color: #fff; font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+  .seq-dock-hint {
+    display: inline-flex; align-items: center; gap: 3px;
+    padding-left: 7px; margin-left: 2px;
+    border-left: 1px solid var(--sep);
+    font-size: 11.5px; font-weight: 500; color: var(--text-quiet);
+    transition: opacity .16s ease;
+  }
+  .seq-dock-hint.muted { opacity: .40; }
+
+  /* Toast */
+  .toast {
+    position: fixed; left: 50%; top: 56px; transform: translateX(-50%) translateY(-6px);
+    z-index: 80;
+    background: var(--text-primary); color: var(--bg-primary);
+    padding: 6px 13px; border-radius: 999px; font-size: 12px; font-weight: 500;
+    box-shadow: var(--shadow-hud);
+    opacity: 0; pointer-events: none;
+    transition: opacity .15s, transform .15s;
+  }
+  .toast.show { opacity: .95; transform: translateX(-50%) translateY(0); }
+
+  @media (max-width: 840px) {
+    .qp-stage { flex-direction: column; align-items: center; }
+    .qp-panel, .qp-sat-col, .qp-satellite { width: min(380px, calc(100vw - 24px)); }
+    .qp-sat-col { min-height: auto; }
+    .qp-satellite { transform: none !important; }
+    .form-grid { grid-template-columns: 1fr; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: .01ms !important;
+      transition-duration: .01ms !important;
+    }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-mark">U</span>
+    <span>Quick Panel 多选与顺序粘贴</span>
+  </div>
+
+  <button class="btn primary" id="btnOpenQP">
+    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="2" y="2.5" width="12" height="11" rx="2"/><path d="M5 6h6M5 9h4"/></svg>
+    <span>打开 Quick Panel</span>
+    <span class="keycap" id="openPanelKbd" style="background:rgba(255,255,255,.22);color:#fff">⌥Space</span>
+  </button>
+
+  <button class="btn" id="btnFloatMode" title="无需选中记录，直接进入空栈悬浮收集模式">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="2.5" width="9" height="8" rx="1.8"/><path d="M5 13h7a2 2 0 0 0 2-2V5.5"/></svg>
+    <span id="floatModeBtnText">直接悬浮收集</span>
+    <span class="keycap" id="floatModeKbd">⌘⌃C</span>
+  </button>
+
+  <button class="btn" id="btnReplay">
+    <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2.5 8a5.5 5.5 0 1 0 1.6-3.9L2.5 5.7"/><path d="M2.5 2.5v3.2h3.2"/></svg>
+    <span>重新体验</span>
+  </button>
+
+  <button class="btn" id="btnTheme">🌙 深色</button>
+
+  <div class="topbar-sp"></div>
+
+  <div class="state-pill" id="statePill">
+    <span class="state-dot"></span>
+    <span id="stateText">Quick Panel · 单选</span>
+  </div>
+</header>
+
+<main class="workspace">
+  <!-- Source Snippets Strip for Live Clipboard Capture into Floating Stack -->
+  <section class="source-strip" id="sourceStrip" aria-label="来源内容与系统剪贴板模拟区">
+    <div class="source-strip-hdr">
+      <div class="source-strip-title">
+        <span class="live-dot" id="sourceLiveDot" style="display:none"></span>
+        <span>来源文档 / 系统剪贴板变化演示</span>
+      </div>
+      <span class="source-strip-hint" id="sourceStripHint">按 <span class="mono" id="floatHintInline">⌘⌃C</span> 直接进入悬浮收集，随后复制的任意内容都会自动入栈</span>
+    </div>
+    <div class="source-chips" id="sourceChips">
+      <button class="source-chip" type="button" data-sim-copy='{"kind":"文本","title":"林知夏","text":"林知夏","source":"本机"}'>
+        <span class="chip-tag">文本</span><span>林知夏</span><span class="chip-copy">+ 复制</span>
+      </button>
+      <button class="source-chip" type="button" data-sim-copy='{"kind":"文本","title":"lin.zhixia@unic.app","text":"lin.zhixia@unic.app","source":"本机"}'>
+        <span class="chip-tag">邮箱</span><span>lin.zhixia@unic.app</span><span class="chip-copy">+ 复制</span>
+      </button>
+      <button class="source-chip" type="button" data-sim-copy='{"kind":"链接","title":"docs.unic.app/quick-panel","text":"https://docs.unic.app/quick-panel","source":"本机"}'>
+        <span class="chip-tag">链接</span><span>docs.unic.app/quick-panel</span><span class="chip-copy">+ 复制</span>
+      </button>
+      <button class="source-chip" type="button" data-sim-copy='{"kind":"代码","title":"unic_live_7b4e91c0d2a8","text":"unic_live_7b4e91c0d2a8","source":"本机"}'>
+        <span class="chip-tag">代码</span><span class="mono">unic_live_7b4e…</span><span class="chip-copy">+ 复制</span>
+      </button>
+      <button class="source-chip" type="button" data-sim-copy='{"kind":"图片","title":"onboarding-flow.png","text":"onboarding-flow.png","width":1280,"height":720,"format":"PNG","source":"iPhone 16"}'>
+        <span class="chip-tag">跨设备同步</span><span>iPhone 截图</span><span class="chip-copy">+ 同步写入</span>
+      </button>
+    </div>
+    <div class="source-selectable">
+      也可直接用鼠标选中此处任意文字并按 <strong id="copyHintInline">⌘C</strong> 测试真实复制入栈：项目代号 <strong>Atlas-2026</strong>，联系邮箱 <strong>ops@unic.app</strong>，审批单号 <strong>REQ-40892</strong>。
+    </div>
+  </section>
+
+  <!-- Target Application Window -->
+  <section class="target-win" id="targetWin" aria-label="目标表单窗口">
+    <div class="win-chrome">
+      <div class="lights"><i></i><i></i><i></i></div>
+      <div class="win-url">
+        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="3" y="7" width="10" height="7" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg>
+        <span>console.example.internal / members / invite</span>
+      </div>
+      <div class="win-focus-tag" id="winFocusTag">目标表单 · 未聚焦</div>
+    </div>
+
+    <div class="form-shell">
+      <div class="form-hdr">
+        <div>
+          <h1>新成员接入与凭证登记</h1>
+          <p>点击任意输入框建立「填表焦点」；顺序粘贴期间可用 <span class="mono">↑ / ↓</span> 切换待粘卡片，<span class="mono" id="pasteHintInline">⌘V</span> 粘贴当前卡</p>
+        </div>
+        <button class="btn sm" id="btnClearForm" type="button">清空表单</button>
+      </div>
+
+      <div class="form-grid">
+        <div class="field-wrap">
+          <div class="field-lbl">
+            <label for="fName">联系人姓名</label>
+            <span class="field-badge" id="badge-fName">填表焦点</span>
+          </div>
+          <input class="f-input target-field" id="fName" data-label="联系人姓名" type="text" placeholder="点击聚焦，准备接收姓名…">
+        </div>
+
+        <div class="field-wrap">
+          <div class="field-lbl">
+            <label for="fEmail">工作邮箱</label>
+            <span class="field-badge" id="badge-fEmail">填表焦点</span>
+          </div>
+          <input class="f-input target-field" id="fEmail" data-label="工作邮箱" type="email" placeholder="点击聚焦，准备接收邮箱…">
+        </div>
+
+        <div class="field-wrap">
+          <div class="field-lbl">
+            <label for="fUrl">接口文档 / 主页</label>
+            <span class="field-badge" id="badge-fUrl">填表焦点</span>
+          </div>
+          <input class="f-input target-field" id="fUrl" data-label="接口文档 / 主页" type="url" placeholder="https://...">
+        </div>
+
+        <div class="field-wrap">
+          <div class="field-lbl">
+            <label for="fToken">访问密钥 / Token</label>
+            <span class="field-badge" id="badge-fToken">填表焦点</span>
+          </div>
+          <input class="f-input mono target-field" id="fToken" data-label="访问密钥 / Token" type="text" placeholder="sk-...">
+        </div>
+
+        <div class="field-wrap span-2">
+          <div class="field-lbl">
+            <label for="fNotes">交接备注 / 多行合并粘贴区</label>
+            <span class="field-badge" id="badge-fNotes">填表焦点</span>
+          </div>
+          <textarea class="f-textarea target-field" id="fNotes" data-label="交接备注" placeholder="适合体验「合并粘贴」一次写入多行，或逐条顺序粘贴…"></textarea>
+        </div>
+
+        <div class="field-wrap span-2">
+          <div class="field-lbl">
+            <span>截图 / 文件附件槽（支持顺序粘贴图片或文件）</span>
+            <span class="field-badge" id="badge-fAttach">填表焦点</span>
+          </div>
+          <div class="attach-slot target-field" id="fAttach" data-label="附件槽" tabindex="0" role="button" aria-label="附件粘贴槽">
+            <span class="attach-empty" id="attachEmpty">点击此处设为焦点，粘贴队列中的图片或文件…</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-foot">
+        <span id="formTargetStatus">当前填表焦点：联系人姓名（点击任意输入框切换）</span>
+        <span id="formPasteCount">已粘贴 0 项</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- Authentic Quick Panel + Anchored Satellite Flyout -->
+<div class="qp-scrim open" id="qpScrim" role="dialog" aria-modal="true" aria-label="Quick Panel">
+  <div class="qp-stage">
+    <!-- Main Quick Panel (exact 380 x 366, matching quick_panel_window.go & quick_panel_view.go) -->
+    <div class="qp-panel" id="qpPanel">
+      <div class="qp-search-row">
+        <svg class="qp-search-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="7" cy="7" r="4.6"/><path d="M10.6 10.6 14 14"/></svg>
+        <input class="qp-search-input" id="qpSearch" type="text" placeholder="搜索，或输入 # 标签  / 类型  @ 设备  on: 时间">
+        <span class="qp-count-lbl" id="qpCountLbl" style="display:none"></span>
+        <button class="qp-fav-btn" id="btnFavFilter" type="button" title="仅看已收藏">
+          <span>★</span>
+          <span class="lbl" id="favFilterLbl" style="display:none">已收藏</span>
+        </button>
+        <button class="qp-type-btn" id="btnTypeFilter" type="button" title="切换类型 (Tab)">
+          <span id="typeFilterLabel">全部</span>
+          <span class="keycap">⇥</span>
+        </button>
+        <button class="qp-clear-btn" id="btnClearFilter" type="button" title="清空筛选" style="display:none">×</button>
+      </div>
+
+      <div class="qp-list" id="qpList"></div>
+
+      <div class="qp-foot" id="qpFoot"></div>
+    </div>
+
+    <!-- Satellite Flyout Window (dynamic height + vertically anchored to active row) -->
+    <div class="qp-sat-col">
+      <div class="qp-satellite" id="qpSatellite">
+        <div class="qp-sat-hdr" id="qpSatHdr"></div>
+        <div class="qp-sat-body" id="qpSatBody"></div>
+        <div class="qp-menu-foot" id="qpSatFoot" style="display:none">↑↓ 选择 · ⏎ 执行 · esc 返回</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Prototype A: Cursor-Following Stacked Cards HUD -->
+<div class="stack-hud" id="stackHud" aria-live="polite"></div>
+
+<!-- Stationary Action Dock -->
+<div class="seq-dock" id="seqDock">
+  <div class="seq-dock-info">
+    <span class="seq-dock-count" id="dockProgress">1/3</span>
+    <span id="dockInfoText">顺序粘贴 · 余 3 项</span>
+    <span class="seq-dock-hint" id="dockSwitchHint"><span class="keycap">↑</span><span class="keycap">↓</span><span>切换</span></span>
+  </div>
+  <button class="btn primary sm" id="btnDockPaste" type="button">
+    <span>粘贴下一条</span>
+    <span class="keycap" id="dockPasteKbd" style="background:rgba(255,255,255,.22);color:#fff">⌘V</span>
+  </button>
+  <button class="btn sm" id="btnDockSkip" type="button">跳过</button>
+  <button class="btn danger-soft sm" id="btnDockExit" type="button">提前退出 <span class="keycap">Esc</span></button>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+(() => {
+  const isMac = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
+  const cmdLabel = isMac ? "⌘" : "Ctrl+";
+  const floatShortcutLabel = isMac ? "⌘⌃C" : "Ctrl+Alt+Shift+C";
+  const seqPasteShortcutLabel = isMac ? "⌘⌃⇧V" : "Ctrl+Alt+Shift+V";
+  const seqExitShortcutLabel = isMac ? "⌘⌃Esc" : "Ctrl+Alt+Esc";
+  const MAX_STACK_ITEMS = 50;
+
+  // Realistic clipboard history dataset aligned with quick_panel_model.go kinds/fields
+  const INITIAL_ITEMS = [
+    {
+      id: "h1",
+      kind: "文本",
+      title: "alice@example.com",
+      text: "alice@example.com",
+      age: "刚刚",
+      source: "MacBook Pro",
+      favorite: true
+    },
+    {
+      id: "h2",
+      kind: "链接",
+      title: "unic.app/docs/api",
+      text: "https://unic.app/docs/api",
+      age: "1m",
+      source: "本机",
+      favorite: false
+    },
+    {
+      id: "h3",
+      kind: "代码",
+      title: "sk-demo-9f3a8c2b1e4d",
+      text: "sk-demo-9f3a8c2b1e4d",
+      age: "2m",
+      source: "本机",
+      favorite: false
+    },
+    {
+      id: "h4",
+      kind: "图片",
+      title: "design-spec-cover.png",
+      text: "design-spec-cover.png",
+      width: 800,
+      height: 600,
+      format: "PNG",
+      age: "4m",
+      source: "iPhone 16",
+      favorite: true
+    },
+    {
+      id: "h5",
+      kind: "文本",
+      title: "Alice Chen",
+      text: "Alice Chen",
+      age: "5m",
+      source: "本机",
+      favorite: false
+    },
+    {
+      id: "h6",
+      kind: "文本",
+      title: "已完成 OAuth 回调白名单配置，请核对测试环境回调地址。",
+      text: "已完成 OAuth 回调白名单配置，请核对测试环境回调地址。",
+      age: "9m",
+      source: "本机",
+      favorite: false
+    },
+    {
+      id: "h7",
+      kind: "文件",
+      title: "release-notes-v2.4.md",
+      text: "release-notes-v2.4.md",
+      age: "14m",
+      source: "Workstation",
+      favorite: false
+    },
+    {
+      id: "h8",
+      kind: "图片",
+      title: "oauth-callback-diagram.png",
+      text: "oauth-callback-diagram.png",
+      width: 1280,
+      height: 720,
+      format: "PNG",
+      age: "18m",
+      source: "本机",
+      favorite: false
+    }
+  ];
+
+  const SEPARATORS = [
+    { id: "nl", label: "换行", value: "\n" },
+    { id: "blank", label: "空行", value: "\n\n" },
+    { id: "space", label: "空格", value: " " },
+    { id: "comma", label: "逗号", value: ", " },
+    { id: "tab", label: "制表符", value: "\t" },
+    { id: "none", label: "无分隔", value: "" }
+  ];
+
+  // Matches quick_panel_model.go:667
+  const KIND_FILTERS = ["", "文本", "图片", "文件"];
+
+  let historyItems = INITIAL_ITEMS.map((it) => ({ ...it }));
+  let nextCapturedSeq = 1;
+
+  const state = {
+    theme: "light",
+    qpOpen: true,
+    multiMode: false,
+    menuOpen: false,
+    menuCursor: 0,
+    query: "",
+    kindFilter: "",
+    favoriteOnly: false,
+    cursor: 0,
+    hovered: -1,
+    keyboard: true,
+    imageActualSize: false,
+    selectedIds: [], // Ordered selection: index+1 is paste order
+    sepId: "nl",
+    activeTargetId: "fName",
+    pastedCount: 0,
+    attachments: [],
+    seq: {
+      active: false,
+      keepAliveOnEmpty: false,
+      remaining: [],
+      activeIdx: 0,
+      total: 0,
+      nextOrder: 1,
+      doneVisible: false,
+      pointerX: window.innerWidth * 0.56,
+      pointerY: window.innerHeight * 0.42,
+      renderX: window.innerWidth * 0.56,
+      renderY: window.innerHeight * 0.42,
+      hasMovedPointer: false,
+      hudInitialized: false
+    }
+  };
+
+  // DOM refs
+  const $ = (id) => document.getElementById(id);
+  const qpScrim = $("qpScrim");
+  const qpPanel = $("qpPanel");
+  const qpSearch = $("qpSearch");
+  const qpCountLbl = $("qpCountLbl");
+  const btnFavFilter = $("btnFavFilter");
+  const favFilterLbl = $("favFilterLbl");
+  const btnTypeFilter = $("btnTypeFilter");
+  const typeFilterLabel = $("typeFilterLabel");
+  const btnClearFilter = $("btnClearFilter");
+  const qpList = $("qpList");
+  const qpFoot = $("qpFoot");
+  const qpSatellite = $("qpSatellite");
+  const qpSatHdr = $("qpSatHdr");
+  const qpSatBody = $("qpSatBody");
+  const qpSatFoot = $("qpSatFoot");
+  const targetWin = $("targetWin");
+  const sourceStrip = $("sourceStrip");
+  const sourceLiveDot = $("sourceLiveDot");
+  const sourceStripHint = $("sourceStripHint");
+  const btnFloatMode = $("btnFloatMode");
+  const floatModeBtnText = $("floatModeBtnText");
+  const winFocusTag = $("winFocusTag");
+  const formTargetStatus = $("formTargetStatus");
+  const formPasteCount = $("formPasteCount");
+  const stackHud = $("stackHud");
+  const seqDock = $("seqDock");
+  const dockProgress = $("dockProgress");
+  const dockInfoText = $("dockInfoText");
+  const dockSwitchHint = $("dockSwitchHint");
+  const btnDockPaste = $("btnDockPaste");
+  const btnDockSkip = $("btnDockSkip");
+  const statePill = $("statePill");
+  const stateText = $("stateText");
+  const toastEl = $("toast");
+
+  $("openPanelKbd").textContent = isMac ? "⌥Space" : "Alt+Space";
+  $("floatModeKbd").textContent = floatShortcutLabel;
+  $("floatHintInline").textContent = floatShortcutLabel;
+  $("copyHintInline").textContent = `${cmdLabel}C`;
+  $("pasteHintInline").textContent = `${seqPasteShortcutLabel} / ${cmdLabel}V`;
+  $("dockPasteKbd").textContent = `${cmdLabel}V`;
+
+  let toastTimer = null;
+  let seqAnimToken = 0;
+  let followRaf = 0;
+
+  function showToast(msg) {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 1800);
+  }
+
+  function escHtml(s) {
+    return String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
+  }
+
+  function thumbSvg(w = 24, h = 16, variant = 0) {
+    const id = `gImg${variant}_${w}_${h}`;
+    if (variant === 1) {
+      return `<svg width="${w}" height="${h}" viewBox="0 0 64 44" xmlns="http://www.w3.org/2000/svg">
+        <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#34d399"/><stop offset="100%" stop-color="#0284c7"/></linearGradient></defs>
+        <rect width="64" height="44" rx="4" fill="url(#${id})"/>
+        <rect x="8" y="10" width="18" height="10" rx="2.5" fill="rgba(255,255,255,.88)"/>
+        <rect x="38" y="22" width="18" height="10" rx="2.5" fill="rgba(255,255,255,.88)"/>
+        <path d="M26 15 H33 V27 H38" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return `<svg width="${w}" height="${h}" viewBox="0 0 64 44" xmlns="http://www.w3.org/2000/svg">
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#60a5fa"/><stop offset="100%" stop-color="#2563eb"/></linearGradient></defs>
+      <rect width="64" height="44" rx="4" fill="url(#${id})"/>
+      <circle cx="48" cy="13" r="5" fill="#fef08a"/>
+      <path d="M0 36 L20 20 L34 31 L46 22 L64 36 L64 44 L0 44 Z" fill="rgba(255,255,255,.35)"/>
+    </svg>`;
+  }
+
+  function kindIconSvg(kind, size = 14) {
+    if (kind === "链接") {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45"><circle cx="8" cy="8" r="5.6"/><path d="M2.6 8h10.8M8 2.4c1.7 1.8 1.7 9.4 0 11.2M8 2.4c-1.7 1.8-1.7 9.4 0 11.2"/></svg>`;
+    }
+    if (kind === "代码") {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 5 2.5 8l3 3M10.5 5l3 3-3 3M9 3.5l-2 9"/></svg>`;
+    }
+    if (kind === "文件") {
+      return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linejoin="round"><path d="M4 2.2h5l3 3v8.6H4z"/><path d="M9 2.2v3h3"/></svg>`;
+    }
+    return `<svg width="${size}" height="${size}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round"><path d="M3 4.5h10M3 8h10M3 11.5h6.5"/></svg>`;
+  }
+
+  function downloadIconSvg() {
+    return `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2.5v7.5M5 7.5 8 10.5 11 7.5M3 13h10"/></svg>`;
+  }
+
+  // ---------------- Perched Pixel Cat (20x14 Crisp Inline SVG) ----------------
+  const CAT_PALETTE = {
+    K: "#262124", // dark outline
+    O: "#f59e0b", // warm orange coat
+    D: "#d97706", // tabby stripe
+    C: "#fffbeb", // cream muzzle & paws
+    P: "#fb7185", // pink inner ears, nose & blush
+    E: "#18181b", // eye pupil
+    W: "#ffffff", // eye glint
+    R: "#9f1239"  // open mouth interior
+  };
+
+  const CAT_FRAMES_GRID = {
+    idle: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOEWOOOOEWOOK..",
+      "....KOOEEOCCOEEOOK..",
+      "..KKKOPOOCPPCOOPOK..",
+      ".KODOKOOOOCCOOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    idleWag: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOEWOOOOEWOOK..",
+      "....KOOEEOCCOEEOOK..",
+      ".KK.KOPOOCPPCOOPOK..",
+      "KODOKKOOOOCCOOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    blink: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOKKOCCOKKOOK..",
+      "..KKKOPOOCPPCOOPOK..",
+      ".KODOKOOOOCCOOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    open: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOEWOOOOEWOOK..",
+      "....KOOEEOKKOEEOOK..",
+      "..KKKOPOKRRRRKOPOK..",
+      ".KODOKOKRRPPRKOOOK..",
+      ".KOOKKOOKKKKKOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    chomp: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOEKOOOOOOKEOK..",
+      "..KKKPPOOCKKCOOPPK..",
+      ".KODOKOOCCCCCCOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    happy: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOKKOOOOKKOOK..",
+      "....KOKOOKOOOKOOKK..",
+      ".KK.KOPOOCPPCOOPOK..",
+      "KODOKKOOOKCCKOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ],
+    pat: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOEEOCCOEEOOK..",
+      "..KKKOPOOCPPCOOPOK..",
+      ".KODOKOOOOCCOOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "...KKKCCCCKKCCCCKK..",
+      "......KKKK..KKKK...."
+    ],
+    confused: [
+      "......KK......KK....",
+      ".....KOPK....KPOK...",
+      ".....KOOOKKKKOOOK...",
+      "....KOOODODODOOOOK..",
+      "....KOOOOOOOOOOOOK..",
+      "....KOOEWOOKKOEOOK..",
+      "....KOOEEOCCOOEOOK..",
+      "..KKKOPOOCPPCOOPOK..",
+      ".KODOKOOOOCCOOOOOK..",
+      ".KOOKKOOOOOOOOOOOK..",
+      "..KKOOOOOOOOOOOOOK..",
+      "...KOOKCCKOOKCCKOK..",
+      "....KKKCCKKKKCCKK...",
+      ".......KK....KK....."
+    ]
+  };
+
+  function buildPixelSvg(grid, palette) {
+    const h = grid.length;
+    const w = grid[0].length;
+    let rects = "";
+    for (let y = 0; y < h; y++) {
+      const row = grid[y];
+      let x = 0;
+      while (x < w) {
+        const ch = row[x];
+        const fill = palette[ch];
+        if (!fill) { x++; continue; }
+        let run = 1;
+        while (x + run < w && row[x + run] === ch) run++;
+        rects += `<rect x="${x}" y="${y}" width="${run}" height="1" fill="${fill}"/>`;
+        x += run;
+      }
+    }
+    return `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">${rects}</svg>`;
+  }
+
+  const CAT_SVGS = Object.fromEntries(
+    Object.entries(CAT_FRAMES_GRID).map(([name, grid]) => [name, buildPixelSvg(grid, CAT_PALETTE)])
+  );
+
+  function treatPixelSvg(kind) {
+    const body = kind === "图片" ? "#10b981" : kind === "代码" ? "#8b5cf6" : "#2b7fff";
+    const hi = kind === "图片" ? "#a7f3d0" : kind === "代码" ? "#ddd6fe" : "#bfdbfe";
+    return `<svg viewBox="0 0 7 7" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
+      <rect x="1" y="0" width="5" height="7" fill="#1f2937"/>
+      <rect x="0" y="1" width="7" height="5" fill="#1f2937"/>
+      <rect x="1" y="1" width="5" height="5" fill="${body}"/>
+      <rect x="2" y="2" width="3" height="1" fill="${hi}"/>
+      <rect x="2" y="4" width="2" height="1" fill="${hi}"/>
+    </svg>`;
+  }
+
+  const catState = {
+    frame: "idle",
+    animCls: "",
+    treatKind: "",
+    fx: null, // { cls: 'heart'|'huh', text: '♥'|'?' }
+    timers: [],
+    idleInterval: 0,
+    idleTick: 0
+  };
+
+  function clearCatTimers() {
+    while (catState.timers.length) clearTimeout(catState.timers.pop());
+  }
+
+  function patchCatDom() {
+    const deck = stackHud.querySelector(".stack-deck");
+    if (!deck) return;
+    const wrap = deck.querySelector(".pixel-cat-wrap");
+    if (wrap) {
+      wrap.className = `pixel-cat-wrap ${catState.animCls}`.trim();
+      wrap.innerHTML = CAT_SVGS[catState.frame] || CAT_SVGS.idle;
+    }
+    const oldTreat = deck.querySelector(".cat-treat");
+    if (oldTreat) oldTreat.remove();
+    if (catState.treatKind) {
+      const t = document.createElement("div");
+      t.className = "cat-treat";
+      t.innerHTML = treatPixelSvg(catState.treatKind);
+      deck.appendChild(t);
+    }
+    const oldFx = deck.querySelector(".cat-fx");
+    if (oldFx) oldFx.remove();
+    if (catState.fx) {
+      const fx = document.createElement("div");
+      fx.className = `cat-fx ${catState.fx.cls}`;
+      fx.textContent = catState.fx.text;
+      deck.appendChild(fx);
+    }
+  }
+
+  function catHtml() {
+    return `
+      <div class="pixel-cat-wrap ${catState.animCls}" aria-hidden="true">
+        ${CAT_SVGS[catState.frame] || CAT_SVGS.idle}
+      </div>
+      ${catState.treatKind ? `<div class="cat-treat" aria-hidden="true">${treatPixelSvg(catState.treatKind)}</div>` : ""}
+      ${catState.fx ? `<div class="cat-fx ${catState.fx.cls}" aria-hidden="true">${escHtml(catState.fx.text)}</div>` : ""}
+    `;
+  }
+
+  function triggerCatAction(action, kind = "文本") {
+    clearCatTimers();
+    catState.treatKind = "";
+    catState.fx = null;
+
+    if (action === "eat") {
+      // Frame 1: mouth wide open + pixel clip-bit arcs into mouth
+      catState.frame = "open";
+      catState.animCls = "anim-open";
+      catState.treatKind = kind;
+      patchCatDom();
+
+      catState.timers.push(setTimeout(() => {
+        catState.treatKind = "";
+        catState.frame = "chomp";
+        catState.animCls = "anim-chomp";
+        patchCatDom();
+      }, 215));
+
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "idle";
+        catState.animCls = "";
+        patchCatDom();
+      }, 370));
+
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "chomp";
+        catState.animCls = "anim-chomp";
+        patchCatDom();
+      }, 460));
+
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "happy";
+        catState.animCls = "anim-happy";
+        catState.fx = { cls: "heart", text: "♥" };
+        patchCatDom();
+      }, 620));
+
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "idle";
+        catState.animCls = "";
+        catState.fx = null;
+        patchCatDom();
+      }, 1350));
+      return;
+    }
+
+    if (action === "pat") {
+      catState.frame = "pat";
+      catState.animCls = "anim-pat";
+      patchCatDom();
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "idle";
+        catState.animCls = "";
+        patchCatDom();
+      }, 300));
+      return;
+    }
+
+    if (action === "confused") {
+      catState.frame = "confused";
+      catState.animCls = "anim-confused";
+      catState.fx = { cls: "huh", text: "?" };
+      patchCatDom();
+      catState.timers.push(setTimeout(() => {
+        catState.frame = "idle";
+        catState.animCls = "";
+        catState.fx = null;
+        patchCatDom();
+      }, 760));
+      return;
+    }
+
+    catState.frame = "idle";
+    catState.animCls = "";
+    patchCatDom();
+  }
+
+  function ensureCatIdleLoop() {
+    if (catState.idleInterval) return;
+    catState.idleInterval = setInterval(() => {
+      if (!state.seq.active) return;
+      if (catState.timers.length > 0) return; // Don't interrupt active eat/pat/confused sequence
+      catState.idleTick += 1;
+      if (catState.idleTick % 4 === 0) {
+        catState.frame = "blink";
+        catState.animCls = "";
+        patchCatDom();
+        setTimeout(() => {
+          if (catState.timers.length === 0 && state.seq.active) {
+            catState.frame = "idle";
+            patchCatDom();
+          }
+        }, 160);
+      } else {
+        catState.frame = catState.idleTick % 2 === 0 ? "idleWag" : "idle";
+        catState.animCls = "";
+        patchCatDom();
+      }
+    }, 950);
+  }
+  ensureCatIdleLoop();
+
+  function fileExtBadge(item) {
+    if (item.kind !== "文件") return "";
+    const dot = item.title.lastIndexOf(".");
+    if (dot <= 0 || dot >= item.title.length - 1) return "文件";
+    return item.title.slice(dot + 1).toUpperCase();
+  }
+
+  function hasActiveFilter() {
+    return state.query.trim() !== "" || state.kindFilter !== "" || state.favoriteOnly;
+  }
+
+  // Matches quick_panel_model.go:196-208 (代码 & 链接 grouped under 文本)
+  function filteredItems() {
+    const q = state.query.trim().toLowerCase();
+    return historyItems.filter((it) => {
+      const normKind = (it.kind === "代码" || it.kind === "链接") ? "文本" : it.kind;
+      if (state.favoriteOnly && !it.favorite) return false;
+      if (state.kindFilter && normKind !== state.kindFilter) return false;
+      if (!q) return true;
+      return it.title.toLowerCase().includes(q) || it.text.toLowerCase().includes(q) || it.kind.includes(q);
+    });
+  }
+
+  function getItemById(id) {
+    return historyItems.find((x) => x.id === id) || null;
+  }
+
+  function selectedItems() {
+    return state.selectedIds.map(getItemById).filter(Boolean);
+  }
+
+  function activeRowIndex(rows) {
+    if (rows.length === 0) return -1;
+    if (!state.keyboard && state.hovered >= 0 && state.hovered < rows.length) return state.hovered;
+    return Math.max(0, Math.min(rows.length - 1, state.cursor));
+  }
+
+  function isMergeEligible(items) {
+    if (items.length < 2) {
+      return { ok: false, reason: "至少选择 2 条文本条目即可按序合并" };
+    }
+    const nonText = items.filter((it) => it.kind === "图片" || it.kind === "文件");
+    if (nonText.length > 0) {
+      return { ok: false, reason: "所选条目包含图片或文件，不支持文本合并，请使用「顺序粘贴」。" };
+    }
+    return { ok: true, reason: "" };
+  }
+
+  function mergedText(items) {
+    const sep = SEPARATORS.find((s) => s.id === state.sepId) || SEPARATORS[0];
+    return items.map((it) => it.text).join(sep.value);
+  }
+
+  function highlightTitleHtml(item) {
+    const q = state.query.trim();
+    const raw = item.title;
+    const mark = (segment) => {
+      if (!q) return escHtml(segment);
+      const lower = segment.toLowerCase();
+      const ql = q.toLowerCase();
+      let out = "";
+      let i = 0;
+      while (i < segment.length) {
+        const at = lower.indexOf(ql, i);
+        if (at < 0) {
+          out += escHtml(segment.slice(i));
+          break;
+        }
+        out += escHtml(segment.slice(i, at));
+        out += `<span class="qp-mark">${escHtml(segment.slice(at, at + q.length))}</span>`;
+        i = at + q.length;
+      }
+      return out;
+    };
+    // Match qpMarkedSpans link host/path styling (quick_panel_view.go:647-654)
+    if (item.kind === "链接") {
+      const slash = raw.indexOf("/");
+      if (slash > 0) {
+        return `<span class="qp-link-host">${mark(raw.slice(0, slash))}</span><span class="qp-link-path">${mark(raw.slice(slash))}</span>`;
+      }
+      return `<span class="qp-link-host">${mark(raw)}</span>`;
+    }
+    return mark(raw);
+  }
+
+  function toggleSelection(id, forceMulti = true) {
+    if (forceMulti) state.multiMode = true;
+    state.menuOpen = false;
+    const idx = state.selectedIds.indexOf(id);
+    if (idx >= 0) state.selectedIds.splice(idx, 1);
+    else state.selectedIds.push(id);
+    render();
+  }
+
+  function moveSelectedOrder(idx, delta) {
+    const next = idx + delta;
+    if (next < 0 || next >= state.selectedIds.length) return;
+    const [item] = state.selectedIds.splice(idx, 1);
+    state.selectedIds.splice(next, 0, item);
+    render();
+  }
+
+  function setActiveTarget(id) {
+    state.activeTargetId = id;
+    renderTargetFocus();
+    if (state.qpOpen) renderQPFoot();
+  }
+
+  function pasteValueIntoTarget(itemOrText, isMerged = false) {
+    const el = $(state.activeTargetId);
+    if (!el) return false;
+
+    if (el.id === "fAttach") {
+      if (typeof itemOrText === "object" && (itemOrText.kind === "图片" || itemOrText.kind === "文件")) {
+        state.attachments.push(itemOrText);
+      } else {
+        const text = typeof itemOrText === "string" ? itemOrText : itemOrText.text;
+        state.attachments.push({ kind: "文本", title: text.slice(0, 28) + (text.length > 28 ? "…" : "") });
+      }
+      renderAttachments();
+    } else {
+      const text = typeof itemOrText === "string" ? itemOrText : itemOrText.text;
+      if (el.tagName === "INPUT" && text.includes("\n")) {
+        el.value = text.replace(/\n+/g, " ");
+      } else {
+        el.value = text;
+      }
+      el.focus();
+    }
+
+    state.pastedCount += 1;
+    formPasteCount.textContent = `已粘贴 ${state.pastedCount} 项`;
+
+    el.classList.remove("flash");
+    void el.offsetWidth;
+    el.classList.add("flash");
+
+    const badge = $("badge-" + el.id);
+    if (badge) {
+      badge.textContent = isMerged ? "已合并填入" : "已粘贴";
+      badge.className = "field-badge pasted";
+      setTimeout(() => renderTargetFocus(), 1100);
+    }
+    return true;
+  }
+
+  function renderAttachments() {
+    const slot = $("fAttach");
+    if (state.attachments.length === 0) {
+      slot.innerHTML = `<span class="attach-empty" id="attachEmpty">点击此处设为焦点，粘贴队列中的图片或文件…</span>`;
+      return;
+    }
+    slot.innerHTML = state.attachments.map((att) => `
+      <span class="attach-chip">
+        ${att.kind === "图片" ? `<span class="attach-thumb">${thumbSvg(22, 16, att.id === "h8" ? 1 : 0)}</span>` : kindIconSvg(att.kind, 13)}
+        <span>${escHtml(att.title)}</span>
+      </span>
+    `).join("");
+  }
+
+  function renderTargetFocus() {
+    const fields = document.querySelectorAll(".target-field");
+    fields.forEach((f) => {
+      const active = !state.qpOpen && f.id === state.activeTargetId;
+      f.classList.toggle("is-target", active);
+      const badge = $("badge-" + f.id);
+      if (badge && !badge.classList.contains("pasted")) {
+        badge.textContent = "填表焦点";
+        badge.className = active ? "field-badge target-on" : "field-badge";
+      }
+    });
+    const cur = $(state.activeTargetId);
+    const lbl = cur ? cur.dataset.label : "未选择";
+    formTargetStatus.textContent = `当前填表焦点：${lbl}（点击任意输入框切换）`;
+    if (state.qpOpen) {
+      winFocusTag.textContent = `目标：${lbl}`;
+      winFocusTag.className = "win-focus-tag";
+    } else {
+      winFocusTag.textContent = `填表焦点：${lbl}`;
+      winFocusTag.className = "win-focus-tag focused";
+    }
+  }
+
+  // ---------------- Quick Panel Actions ----------------
+  function qpActions() {
+    const inMulti = state.multiMode || state.selectedIds.length > 0;
+    const sel = selectedItems();
+    const rows = filteredItems();
+    const active = rows[activeRowIndex(rows)];
+    const target = $(state.activeTargetId);
+    const targetLbl = target ? target.dataset.label : "目标表单";
+
+    if (inMulti) {
+      const mergeCheck = isMergeEligible(sel);
+      return [
+        { id: "seq", label: sel.length > 0 ? `顺序粘贴 (${sel.length})` : "空栈进入悬浮收集", shortcut: "⏎", enabled: true },
+        { id: "merge", label: "内置合并粘贴", shortcut: "⇧⏎", enabled: mergeCheck.ok },
+        { id: "reverse", label: "反转已选顺序", shortcut: "", enabled: sel.length >= 2 },
+        { id: "clearSel", label: "清空已选条目", shortcut: "Esc", enabled: sel.length > 0 },
+        { id: "exitMulti", label: "退出多选模式", shortcut: "", enabled: true }
+      ];
+    }
+
+    return [
+      { id: "paste", label: `粘贴到 ${targetLbl}`, shortcut: "⏎", enabled: Boolean(active) },
+      { id: "floatEmpty", label: "直接进入悬浮收集（0 项）", shortcut: floatShortcutLabel, enabled: true },
+      { id: "multi", label: "进入多选模式", shortcut: "Space", enabled: true },
+      { id: "favorite", label: active && active.favorite ? "取消收藏" : "收藏", shortcut: `${cmdLabel}D`, enabled: Boolean(active) },
+      { id: "copy", label: "复制到剪贴板（演示）", shortcut: `${cmdLabel}C`, enabled: Boolean(active) }
+    ];
+  }
+
+  function runQpMenuAction(id) {
+    state.menuOpen = false;
+    const rows = filteredItems();
+    const active = rows[activeRowIndex(rows)];
+    if (id === "paste" && active) return pasteSingleFromQP(active);
+    if (id === "floatEmpty") return enterFloatingMode([], true);
+    if (id === "multi") {
+      state.multiMode = true;
+      render();
+      qpSearch.focus();
+      return;
+    }
+    if (id === "favorite" && active) {
+      active.favorite = !active.favorite;
+      render();
+      qpSearch.focus();
+      return;
+    }
+    if (id === "copy" && active) {
+      closeQuickPanel();
+      showToast(`已复制（演示）：${active.title}`);
+      return;
+    }
+    if (id === "seq") return startSequentialPaste();
+    if (id === "merge") return performMergePaste();
+    if (id === "reverse") {
+      state.selectedIds.reverse();
+      render();
+      return;
+    }
+    if (id === "clearSel") {
+      state.selectedIds = [];
+      render();
+      return;
+    }
+    if (id === "exitMulti") {
+      state.selectedIds = [];
+      state.multiMode = false;
+      render();
+      qpSearch.focus();
+    }
+  }
+
+  function openQuickPanel() {
+    if (state.seq.active) {
+      exitSequentialPaste(false);
+    } else {
+      seqAnimToken += 1;
+    }
+    state.qpOpen = true;
+    state.menuOpen = false;
+    state.seq.doneVisible = false;
+    render();
+    setTimeout(() => qpSearch.focus(), 20);
+  }
+
+  function closeQuickPanel() {
+    state.qpOpen = false;
+    state.menuOpen = false;
+    render();
+    const cur = $(state.activeTargetId);
+    if (cur) cur.focus();
+  }
+
+  function pasteSingleFromQP(item) {
+    if (!item) return;
+    closeQuickPanel();
+    pasteValueIntoTarget(item, false);
+    showToast(`已粘贴：${item.title}`);
+  }
+
+  function performMergePaste() {
+    const items = selectedItems();
+    const check = isMergeEligible(items);
+    if (!check.ok) {
+      showToast(check.reason);
+      return;
+    }
+    const text = mergedText(items);
+    if (!state.activeTargetId) state.activeTargetId = "fNotes";
+    closeQuickPanel();
+    pasteValueIntoTarget(text, true);
+    showToast(`已按序合并 ${items.length} 项并填入「${$(state.activeTargetId).dataset.label}」`);
+  }
+
+  // ---------------- Sequential Paste Session + Smooth Animations ----------------
+  function computeHudTargetPos() {
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    const rect = stackHud.getBoundingClientRect();
+    const stackExtraX = state.seq.active ? 14 : 0;
+    const stackExtraY = state.seq.active ? 18 : 0;
+    const w = (rect.width || 286) + stackExtraX;
+    const h = (rect.height || 136) + stackExtraY;
+    const gapX = 16;
+    const gapY = 18;
+    const margin = 12;
+
+    let x = state.seq.pointerX + gapX;
+    let y = state.seq.pointerY + gapY;
+    if (x + w > vw - margin) x = state.seq.pointerX - w - 14;
+    if (y + h > vh - margin) y = state.seq.pointerY - h - 14;
+
+    const catTopExtra = state.seq.active ? 42 : 0;
+    x = Math.max(margin, Math.min(vw - w - margin, x));
+    y = Math.max(margin + 46 + catTopExtra, Math.min(vh - h - margin, y));
+    return { x, y };
+  }
+
+  function applyHudTransform(x, y) {
+    stackHud.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+  }
+
+  function snapHudPosition() {
+    if (!state.seq.active && !state.seq.doneVisible) return;
+    const pos = computeHudTargetPos();
+    state.seq.renderX = pos.x;
+    state.seq.renderY = pos.y;
+    state.seq.hudInitialized = true;
+    applyHudTransform(pos.x, pos.y);
+  }
+
+  function scheduleHudFollow() {
+    if (followRaf) return;
+    if (typeof window.requestAnimationFrame !== "function") {
+      snapHudPosition();
+      return;
+    }
+    const tick = () => {
+      followRaf = 0;
+      if (!state.seq.active && !state.seq.doneVisible) return;
+      const target = computeHudTargetPos();
+      if (!state.seq.hudInitialized) {
+        state.seq.renderX = target.x;
+        state.seq.renderY = target.y;
+        state.seq.hudInitialized = true;
+        applyHudTransform(target.x, target.y);
+        return;
+      }
+      const dx = target.x - state.seq.renderX;
+      const dy = target.y - state.seq.renderY;
+      if (Math.abs(dx) < 0.45 && Math.abs(dy) < 0.45) {
+        state.seq.renderX = target.x;
+        state.seq.renderY = target.y;
+        applyHudTransform(target.x, target.y);
+        return;
+      }
+      state.seq.renderX += dx * 0.36;
+      state.seq.renderY += dy * 0.36;
+      applyHudTransform(state.seq.renderX, state.seq.renderY);
+      followRaf = window.requestAnimationFrame(tick);
+    };
+    followRaf = window.requestAnimationFrame(tick);
+  }
+
+  function cardMarkup(item, opts) {
+    const { stepLabel, sourceLabel, dotsHtml, next, remainingCount, kind, liveListening, keepAliveOnEmpty } = opts;
+    return `
+      <div class="stack-hdr">
+        ${liveListening ? `<span class="live-dot" title="正在监听系统剪贴板变化"></span>` : ""}
+        <span class="stack-idx">${escHtml(stepLabel)}</span>
+        <span class="stack-source-lbl">${escHtml(sourceLabel)}</span>
+        ${dotsHtml || ""}
+        <span class="stack-kind-lbl">${escHtml(kind)}</span>
+      </div>
+      <div class="stack-body">
+        ${item.kind === "图片" ? `<div style="border-radius:6px;overflow:hidden;border:1px solid var(--sep);flex:none">${thumbSvg(48, 34, item.id === "h8" || item.title === "onboarding-flow.png" ? 1 : 0)}</div>` : ""}
+        <div class="stack-preview ${item.kind === "代码" ? "code" : ""}">${escHtml(item.title)}</div>
+      </div>
+      ${next ? `
+        <div class="stack-next-peek">
+          <span>随后:</span>
+          <span class="val">${escHtml(next.title)}</span>
+          <span>余 ${remainingCount} 项</span>
+          <span class="stack-switch-hint">↑ ↓ 切换</span>
+        </div>
+      ` : `
+        <div class="stack-next-peek">
+          <span>${keepAliveOnEmpty ? "最后 1 项 · 粘贴后回到空栈继续监听" : "最后 1 项 · 粘贴后自动结束"}</span>
+        </div>
+      `}
+    `;
+  }
+
+  function renderSeqHud(transition = null) {
+    // transition: null | { type: 'enter' | 'next' | 'prev' | 'paste' | 'skip' | 'push' | 'push-first' | 'bump-down' | 'bump-up', outgoing?: item, outgoingMeta?: object }
+    if (!state.seq.active && !state.seq.doneVisible) {
+      stackHud.classList.remove("open");
+      stackHud.innerHTML = "";
+      state.seq.hudInitialized = false;
+      return;
+    }
+
+    stackHud.classList.add("open");
+
+    if (state.seq.doneVisible) {
+      const ghostHtml = transition && transition.outgoing ? `
+        <div class="stack-ghost ${transition.type === "skip" ? "out-skip" : "out-paste"}">
+          ${cardMarkup(transition.outgoing, transition.outgoingMeta)}
+        </div>
+      ` : "";
+      stackHud.innerHTML = `
+        <div class="stack-deck">
+          <div class="stack-done-pill">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5 6.5 12 13 4.5"/></svg>
+            <span>已完成顺序粘贴 (${state.seq.total}/${state.seq.total})</span>
+          </div>
+          ${ghostHtml}
+        </div>
+      `;
+      if (!state.seq.hudInitialized) snapHudPosition();
+      else scheduleHudFollow();
+      return;
+    }
+
+    const rem = state.seq.remaining;
+    const layers = rem.length;
+
+    // Empty Listening State (entered with 0 items or returned to empty after pasting last card)
+    if (layers === 0) {
+      const deckCls = transition && transition.type === "enter" ? "stack-deck entering" : "stack-deck";
+      const ghostHtml = transition && transition.outgoing ? `
+        <div class="stack-ghost ${transition.type === "skip" ? "out-skip" : "out-paste"}">
+          ${cardMarkup(transition.outgoing, transition.outgoingMeta)}
+        </div>
+      ` : "";
+      stackHud.innerHTML = `
+        <div class="${deckCls}">
+          ${catHtml()}
+          <div class="stack-card is-empty">
+            <div class="stack-hdr">
+              <span class="live-dot"></span>
+              <span class="stack-source-lbl">悬浮收集 · 0 项</span>
+              <span class="stack-kind-lbl">监听剪贴板</span>
+            </div>
+            <div class="stack-empty-body">
+              <div class="stack-empty-title">等待复制内容，喂给像素猫…</div>
+              <div class="stack-empty-sub">后续系统剪贴板变化（含跨设备同步）将自动吃进卡片堆叠</div>
+            </div>
+            <div class="stack-next-peek">
+              <span>${escHtml(floatShortcutLabel)} / Esc 退出悬浮</span>
+            </div>
+          </div>
+          ${ghostHtml}
+        </div>
+      `;
+      if (ghostHtml) {
+        const token = seqAnimToken;
+        setTimeout(() => {
+          if (seqAnimToken !== token) return;
+          const ghost = stackHud.querySelector(".stack-ghost");
+          if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+        }, 260);
+      }
+      if (!state.seq.hudInitialized) snapHudPosition();
+      else scheduleHudFollow();
+      return;
+    }
+
+    const activeIdx = Math.max(0, Math.min(layers - 1, state.seq.activeIdx));
+    const top = rem[activeIdx];
+    const next = layers > 1 ? rem[(activeIdx + 1) % layers] : null;
+    const doneCount = Math.max(0, state.seq.total - layers);
+    const stepNum = doneCount + 1;
+
+    const dotsHtml = layers > 1
+      ? (layers <= 7
+        ? `<span class="stack-dots" aria-label="第 ${activeIdx + 1} / ${layers} 张">${rem.map((_, i) => `<i class="${i === activeIdx ? "on" : ""}"></i>`).join("")}</span>`
+        : `<span class="stack-pos">${activeIdx + 1}/${layers}</span>`)
+      : "";
+
+    const deckCls = transition && transition.type === "enter" ? "stack-deck entering" : "stack-deck";
+
+    let cardAnimCls = "";
+    let underAnimCls = "";
+    let ghostHtml = "";
+    let plusBadgeHtml = "";
+
+    if (transition) {
+      if (transition.type === "next") {
+        cardAnimCls = "in-next";
+        underAnimCls = "nudge-next";
+        if (transition.outgoing) {
+          ghostHtml = `<div class="stack-ghost out-next">${cardMarkup(transition.outgoing, transition.outgoingMeta)}</div>`;
+        }
+      } else if (transition.type === "prev") {
+        cardAnimCls = "in-prev";
+        underAnimCls = "nudge-prev";
+        if (transition.outgoing) {
+          ghostHtml = `<div class="stack-ghost out-prev">${cardMarkup(transition.outgoing, transition.outgoingMeta)}</div>`;
+        }
+      } else if (transition.type === "paste" || transition.type === "skip") {
+        cardAnimCls = "in-promote";
+        underAnimCls = "nudge-next";
+        if (transition.outgoing) {
+          const outCls = transition.type === "skip" ? "out-skip" : "out-paste";
+          ghostHtml = `<div class="stack-ghost ${outCls}">${cardMarkup(transition.outgoing, transition.outgoingMeta)}</div>`;
+        }
+      } else if (transition.type === "push-first") {
+        cardAnimCls = "in-push-first";
+        plusBadgeHtml = `<div class="stack-plus-badge">+1 已入栈</div>`;
+      } else if (transition.type === "push") {
+        underAnimCls = "nudge-push";
+        plusBadgeHtml = `<div class="stack-plus-badge">+1 已入栈</div>`;
+      } else if (transition.type === "bump-down") {
+        cardAnimCls = "bump-down";
+      } else if (transition.type === "bump-up") {
+        cardAnimCls = "bump-up";
+      }
+    }
+
+    const topMeta = {
+      stepLabel: `${stepNum}/${state.seq.total}`,
+      sourceLabel: `当前待粘 · #${top.origOrder}`,
+      dotsHtml,
+      next,
+      remainingCount: layers,
+      kind: top.kind,
+      liveListening: true,
+      keepAliveOnEmpty: state.seq.keepAliveOnEmpty
+    };
+
+    stackHud.innerHTML = `
+      <div class="${deckCls}">
+        ${catHtml()}
+        ${layers >= 3 ? `<div class="stack-under layer-3 ${underAnimCls}"></div>` : ""}
+        ${layers >= 2 ? `<div class="stack-under layer-2 ${underAnimCls}"></div>` : ""}
+        <div class="stack-card ${cardAnimCls}">
+          ${cardMarkup(top, topMeta)}
+        </div>
+        ${plusBadgeHtml}
+        ${ghostHtml}
+      </div>
+    `;
+
+    // Clean up transient ghost / badge nodes after transitions complete
+    if (ghostHtml || plusBadgeHtml) {
+      const token = seqAnimToken;
+      setTimeout(() => {
+        if (seqAnimToken !== token) return;
+        const ghost = stackHud.querySelector(".stack-ghost");
+        if (ghost && ghost.parentNode) ghost.parentNode.removeChild(ghost);
+      }, 260);
+      if (plusBadgeHtml) {
+        setTimeout(() => {
+          if (seqAnimToken !== token) return;
+          const badge = stackHud.querySelector(".stack-plus-badge");
+          if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+        }, 900);
+      }
+    }
+
+    if (!state.seq.hudInitialized) snapHudPosition();
+    else scheduleHudFollow();
+  }
+
+  function enterFloatingMode(items = [], keepAliveOnEmpty = true) {
+    seqAnimToken += 1;
+    clearCatTimers();
+    catState.frame = "idle";
+    catState.animCls = "";
+    catState.treatKind = "";
+    catState.fx = null;
+    state.qpOpen = false;
+    state.menuOpen = false;
+    state.seq.active = true;
+    state.seq.keepAliveOnEmpty = keepAliveOnEmpty;
+    state.seq.doneVisible = false;
+    state.seq.remaining = items.map((it, idx) => ({ ...it, origOrder: idx + 1 }));
+    state.seq.activeIdx = 0;
+    state.seq.total = items.length;
+    state.seq.nextOrder = items.length + 1;
+    state.seq.hudInitialized = false;
+
+    if (!state.seq.hasMovedPointer) {
+      const target = $(state.activeTargetId);
+      if (target) {
+        const r = target.getBoundingClientRect();
+        state.seq.pointerX = Math.min(window.innerWidth - 320, r.left + 120);
+        state.seq.pointerY = Math.min(window.innerHeight - 170, r.bottom + 4);
+      }
+    }
+
+    render({ seqTransition: { type: "enter" } });
+    if (items.length === 0) {
+      showToast("已进入悬浮收集模式：接下来的复制将自动加入堆叠卡片");
+    } else {
+      const cur = $(state.activeTargetId);
+      if (cur) cur.focus();
+    }
+  }
+
+  function toggleFloatingMode() {
+    if (state.seq.active) {
+      exitSequentialPaste(true);
+      return;
+    }
+    enterFloatingMode([], true);
+  }
+
+  function startSequentialPaste() {
+    const items = selectedItems();
+    if (items.length === 0) {
+      enterFloatingMode([], true);
+      return;
+    }
+    enterFloatingMode(items, false);
+  }
+
+  function classifyCopiedText(text) {
+    const trimmed = text.trim();
+    if (/^https?:\/\/\S+$/i.test(trimmed)) {
+      return { kind: "链接", title: trimmed.replace(/^https?:\/\//i, "") };
+    }
+    if (/^(sk-|unic_|eyJ|[A-Z]{2,6}-\d+|[\w.-]+\(.*\)|\{[\s\S]*\})/.test(trimmed)) {
+      return { kind: "代码", title: trimmed.split("\n")[0] };
+    }
+    return { kind: "文本", title: trimmed.replace(/\s+/g, " ") };
+  }
+
+  function captureClipboardChange(rawPayload) {
+    const text = (rawPayload.text || "").trim();
+    if (!text) return;
+    const classified = rawPayload.kind ? { kind: rawPayload.kind, title: rawPayload.title || text } : classifyCopiedText(text);
+    const newItem = {
+      id: `cap_${Date.now()}_${nextCapturedSeq++}`,
+      kind: classified.kind,
+      title: classified.title,
+      text: rawPayload.text,
+      width: rawPayload.width,
+      height: rawPayload.height,
+      format: rawPayload.format,
+      age: "刚刚",
+      source: rawPayload.source || "本机",
+      favorite: false
+    };
+
+    // Always record into local clipboard history (normal UniClipboard behavior)
+    historyItems.unshift(newItem);
+
+    if (!state.seq.active) {
+      if (state.qpOpen) render();
+      showToast(`已写入剪贴板历史（按 ${floatShortcutLabel} 可开启悬浮自动入栈）`);
+      return;
+    }
+
+    const rem = state.seq.remaining;
+    if (rem.length >= MAX_STACK_ITEMS) {
+      showToast(`收集队列已达上限 (${MAX_STACK_ITEMS} 条)，停止继续入栈`);
+      return;
+    }
+
+    // Deduplicate consecutive identical tail copy (e.g. accidental double Cmd+C)
+    const tail = rem[rem.length - 1];
+    if (tail && tail.kind === newItem.kind && tail.text === newItem.text) {
+      seqAnimToken += 1;
+      renderSeqHud({ type: "bump-down" });
+      triggerCatAction("confused");
+      showToast("与队尾内容相同，已忽略重复复制");
+      return;
+    }
+
+    const wasEmpty = rem.length === 0;
+    seqAnimToken += 1;
+    rem.push({ ...newItem, origOrder: state.seq.nextOrder++ });
+    state.seq.total += 1;
+    if (wasEmpty) state.seq.activeIdx = 0;
+
+    render({ seqTransition: { type: wasEmpty ? "push-first" : "push" } });
+    triggerCatAction("eat", newItem.kind);
+    const srcTag = newItem.source !== "本机" ? `（来自 ${newItem.source}）` : "";
+    showToast(`已自动加入堆叠 #${rem[rem.length - 1].origOrder}${srcTag}：${newItem.title.slice(0, 22)}`);
+  }
+
+  function switchSequentialCard(delta) {
+    if (!state.seq.active) return;
+    const rem = state.seq.remaining;
+    const len = rem.length;
+    if (len === 0) return;
+
+    seqAnimToken += 1;
+    if (len === 1) {
+      // Tactile micro-nudge when only 1 card remains (no queue/focus/text mutation)
+      renderSeqHud({ type: delta > 0 ? "bump-down" : "bump-up" });
+      return;
+    }
+
+    const prevIdx = Math.max(0, Math.min(len - 1, state.seq.activeIdx));
+    const prevItem = rem[prevIdx];
+    const doneCount = state.seq.total - len;
+    const prevMeta = {
+      stepLabel: `${doneCount + 1}/${state.seq.total}`,
+      sourceLabel: `当前待粘 · #${prevItem.origOrder}`,
+      dotsHtml: "",
+      next: rem[(prevIdx + 1) % len],
+      remainingCount: len,
+      kind: prevItem.kind
+    };
+
+    state.seq.activeIdx = ((prevIdx + delta) % len + len) % len;
+    renderSeqHud({
+      type: delta > 0 ? "next" : "prev",
+      outgoing: prevItem,
+      outgoingMeta: prevMeta
+    });
+    renderSeqDock();
+  }
+
+  function advanceSequentialPaste(skip = false) {
+    if (!state.seq.active) return;
+    const rem = state.seq.remaining;
+    if (rem.length === 0) {
+      showToast("当前悬浮队列为空，复制任意内容即可自动入栈");
+      return;
+    }
+    const idx = Math.max(0, Math.min(rem.length - 1, state.seq.activeIdx));
+    const current = rem[idx];
+    if (!current) return;
+
+    if (!skip) {
+      const target = $(state.activeTargetId);
+      if (!target) {
+        showToast("请先点选一个目标输入框");
+        return;
+      }
+      pasteValueIntoTarget(current, false);
+    }
+
+    const outgoingMeta = {
+      stepLabel: skip ? "已跳过" : "已粘贴",
+      sourceLabel: skip ? `跳过 · #${current.origOrder}` : `已粘出 · #${current.origOrder}`,
+      dotsHtml: "",
+      next: null,
+      remainingCount: rem.length,
+      kind: current.kind,
+      liveListening: false,
+      keepAliveOnEmpty: state.seq.keepAliveOnEmpty
+    };
+
+    const token = ++seqAnimToken;
+    rem.splice(idx, 1);
+
+    if (rem.length === 0) {
+      if (state.seq.keepAliveOnEmpty) {
+        // Return to Empty Listening State and continue watching clipboard
+        state.seq.activeIdx = 0;
+        state.seq.total = 0;
+        state.seq.nextOrder = 1;
+        render({ seqTransition: { type: skip ? "skip" : "paste", outgoing: current, outgoingMeta } });
+        triggerCatAction("pat");
+        showToast("当前队列已清空，已回到空栈继续监听复制");
+      } else {
+        state.seq.active = false;
+        state.seq.activeIdx = 0;
+        state.seq.doneVisible = true;
+        render({ seqTransition: { type: skip ? "skip" : "paste", outgoing: current, outgoingMeta } });
+        setTimeout(() => {
+          if (seqAnimToken !== token) return;
+          state.seq.doneVisible = false;
+          render();
+        }, 1300);
+      }
+    } else {
+      state.seq.activeIdx = idx >= rem.length ? 0 : idx;
+      render({ seqTransition: { type: skip ? "skip" : "paste", outgoing: current, outgoingMeta } });
+      triggerCatAction("pat");
+      if (skip) {
+        const cur = $(state.activeTargetId);
+        if (cur) cur.focus();
+      }
+    }
+  }
+
+  function exitSequentialPaste(toast = true) {
+    seqAnimToken += 1;
+    clearCatTimers();
+    catState.frame = "idle";
+    catState.animCls = "";
+    catState.treatKind = "";
+    catState.fx = null;
+    state.seq.active = false;
+    state.seq.keepAliveOnEmpty = false;
+    state.seq.doneVisible = false;
+    state.seq.remaining = [];
+    state.seq.activeIdx = 0;
+    state.seq.total = 0;
+    state.seq.nextOrder = 1;
+    state.seq.hudInitialized = false;
+    render();
+    if (toast) showToast("已退出悬浮模式");
+  }
+
+  function replayDemo() {
+    seqAnimToken += 1;
+    historyItems = INITIAL_ITEMS.map((it) => ({ ...it }));
+    document.querySelectorAll(".target-field").forEach((el) => {
+      if ("value" in el) el.value = "";
+    });
+    state.attachments = [];
+    state.pastedCount = 0;
+    formPasteCount.textContent = "已粘贴 0 项";
+    renderAttachments();
+
+    state.activeTargetId = "fName";
+    state.query = "";
+    qpSearch.value = "";
+    state.kindFilter = "";
+    state.favoriteOnly = false;
+    state.menuOpen = false;
+    state.multiMode = true;
+    state.selectedIds = [];
+    state.cursor = 0;
+    state.hovered = -1;
+    state.keyboard = true;
+    state.seq.active = false;
+    state.seq.keepAliveOnEmpty = false;
+    state.seq.doneVisible = false;
+    state.seq.remaining = [];
+    state.seq.activeIdx = 0;
+    state.seq.total = 0;
+    state.seq.nextOrder = 1;
+    state.seq.hudInitialized = false;
+    state.qpOpen = true;
+    render();
+    setTimeout(() => qpSearch.focus(), 20);
+    showToast(`已重置演示：可多选条目，或直接按 ${floatShortcutLabel} 空栈进入悬浮收集`);
+  }
+
+  // ---------------- Rendering ----------------
+  function render(opts = {}) {
+    document.documentElement.setAttribute("data-theme", state.theme);
+    $("btnTheme").textContent = state.theme === "dark" ? "☀️ 浅色" : "🌙 深色";
+
+    qpScrim.classList.toggle("open", state.qpOpen);
+    targetWin.classList.toggle("dimmed", state.qpOpen);
+
+    const inMulti = state.multiMode || state.selectedIds.length > 0;
+    qpPanel.classList.toggle("in-multi", inMulti);
+
+    sourceStrip.classList.toggle("listening", state.seq.active);
+    sourceLiveDot.style.display = state.seq.active ? "" : "none";
+    if (state.seq.active) {
+      btnFloatMode.classList.add("danger-soft");
+      floatModeBtnText.textContent = "退出悬浮模式";
+      sourceStripHint.textContent = "正在监听系统剪贴板：点击下方快捷复制或直接选中文字复制，均会自动叠入卡片";
+    } else {
+      btnFloatMode.classList.remove("danger-soft");
+      floatModeBtnText.textContent = "直接悬浮收集";
+      sourceStripHint.innerHTML = `按 <span class="mono">${escHtml(floatShortcutLabel)}</span> 直接进入悬浮收集，随后复制的任意内容都会自动入栈`;
+    }
+
+    if (state.qpOpen) {
+      statePill.className = "state-pill active-qp";
+      stateText.textContent = inMulti ? `Quick Panel · 多选 (${state.selectedIds.length})` : "Quick Panel · 单选";
+    } else if (state.seq.active) {
+      const remLen = state.seq.remaining.length;
+      statePill.className = "state-pill active-seq";
+      if (remLen === 0) {
+        stateText.textContent = "悬浮收集 · 0 项（监听复制中）";
+      } else {
+        const doneCount = Math.max(0, state.seq.total - remLen);
+        const modeLbl = state.seq.keepAliveOnEmpty ? "悬浮收集中" : "顺序粘贴中";
+        stateText.textContent = `${modeLbl} (${doneCount + 1}/${state.seq.total} · 余 ${remLen} 项)`;
+      }
+    } else if (state.seq.doneVisible) {
+      statePill.className = "state-pill done";
+      stateText.textContent = `已完成顺序粘贴 (${state.seq.total}/${state.seq.total})`;
+    } else {
+      statePill.className = "state-pill";
+      stateText.textContent = "待命 · 表单可编辑";
+    }
+
+    const rows = filteredItems();
+    const filterOn = hasActiveFilter();
+    qpCountLbl.style.display = filterOn ? "" : "none";
+    qpCountLbl.textContent = `${rows.length} 条`;
+    btnFavFilter.classList.toggle("on", state.favoriteOnly);
+    favFilterLbl.style.display = state.favoriteOnly ? "" : "none";
+    typeFilterLabel.textContent = state.kindFilter || "全部";
+    btnClearFilter.style.display = filterOn ? "" : "none";
+
+    renderTargetFocus();
+    renderQPList(rows);
+    renderQPFoot();
+    renderQPSatellite(rows);
+    renderSeqHud(opts.seqTransition || null);
+    renderSeqDock();
+  }
+
+  function renderQPList(rows) {
+    if (rows.length === 0) {
+      qpList.innerHTML = `
+        <div class="qp-empty">
+          <div class="qp-empty-title">${state.query ? `没有匹配“${escHtml(state.query)}”的内容` : "没有符合条件的内容"}</div>
+          <div class="qp-empty-hint">${state.selectedIds.length > 0 ? `已保留已选中的 ${state.selectedIds.length} 项，清空筛选即可查看` : "试试其他关键词或筛选条件"}</div>
+        </div>
+      `;
+      return;
+    }
+    if (state.cursor >= rows.length) state.cursor = rows.length - 1;
+    if (state.cursor < 0) state.cursor = 0;
+
+    // Real Quick Panel 3x3 Image Grid when kind === "图片" (quick_panel_view.go:116-118)
+    if (state.kindFilter === "图片") {
+      qpList.innerHTML = `<div class="qp-img-grid">${rows.map((it, i) => {
+        const order = state.selectedIds.indexOf(it.id) + 1;
+        const isCursor = i === state.cursor;
+        return `
+          <div class="qp-img-cell ${isCursor ? "cursor" : ""} ${order > 0 ? "checked" : ""}" data-id="${it.id}" data-idx="${i}">
+            <div class="cell-inner">${thumbSvg(120, 82, it.id === "h8" ? 1 : 0)}</div>
+            ${order > 0 ? `<span class="cell-order">${order}</span>` : ""}
+            ${i < 9 ? `<span class="keycap cell-kbd">${cmdLabel}${i + 1}</span>` : ""}
+          </div>
+        `;
+      }).join("")}</div>`;
+      return;
+    }
+
+    const inMulti = state.multiMode || state.selectedIds.length > 0;
+    qpList.innerHTML = rows.map((it, i) => {
+      const order = state.selectedIds.indexOf(it.id) + 1;
+      const isChecked = order > 0;
+      const isCursor = i === state.cursor;
+      const isHovered = !state.keyboard && i === state.hovered;
+      const ext = fileExtBadge(it);
+      const isRemote = it.source !== "本机";
+      return `
+        <div class="qp-row ${isCursor ? "cursor" : ""} ${isChecked ? "checked" : ""} ${isHovered ? "hovered" : ""}" data-id="${it.id}" data-idx="${i}">
+          <span class="qp-check-slot" data-check="${it.id}" title="勾选/取消">
+            <span class="qp-order-badge ${isChecked ? "on" : ""}">${isChecked ? order : ""}</span>
+          </span>
+          <span class="qp-icon-slot">
+            ${it.kind === "图片"
+              ? `<span class="qp-row-thumb">${thumbSvg(24, 16, it.id === "h8" ? 1 : 0)}</span>`
+              : `<span class="qp-kind-icon">${kindIconSvg(it.kind, 14)}</span>`}
+          </span>
+          <span class="qp-row-title ${it.kind === "代码" ? "code" : ""}">${highlightTitleHtml(it)}</span>
+          ${ext ? `<span class="qp-ext-badge">${escHtml(ext)}</span>` : ""}
+          ${it.favorite ? `<span class="qp-star">★</span>` : ""}
+          ${isRemote ? `<span class="qp-quiet" title="来自 ${escHtml(it.source)}">${downloadIconSvg()}</span>` : ""}
+          <span class="qp-quiet">${escHtml(it.age)}</span>
+          ${!inMulti && i < 9 ? `<span class="keycap">${cmdLabel}${i + 1}</span>` : ""}
+        </div>
+      `;
+    }).join("");
+  }
+
+  function renderQPFoot() {
+    const items = selectedItems();
+    const inMulti = state.multiMode || items.length > 0;
+    if (!inMulti) {
+      const target = $(state.activeTargetId);
+      const lbl = target ? target.dataset.label : "目标表单";
+      qpFoot.innerHTML = `
+        <div class="qp-foot-single">
+          <span class="qp-target-dot">T</span>
+          <span>粘贴到 ${escHtml(lbl)}</span>
+          <span class="keycap">⏎</span>
+          <span style="flex:1"></span>
+          <button class="qp-foot-btn" id="btnMultiToggle" type="button" title="进入多选模式 (${cmdLabel}点击 / Space)">
+            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="2.2" width="11.6" height="11.6" rx="2.5"/><path d="M5 8l2 2 4-4"/></svg>
+            <span>多选</span>
+          </button>
+          <button class="qp-foot-btn ${state.menuOpen ? "on" : ""}" id="btnActionsMenu" type="button">
+            <span>操作</span>
+            <span class="keycap">${cmdLabel}K</span>
+          </button>
+        </div>
+      `;
+      const btnMulti = $("btnMultiToggle");
+      if (btnMulti) btnMulti.onclick = () => { state.multiMode = true; state.menuOpen = false; render(); qpSearch.focus(); };
+      const btnActs = $("btnActionsMenu");
+      if (btnActs) btnActs.onclick = () => { state.menuOpen = !state.menuOpen; state.menuCursor = 0; render(); qpSearch.focus(); };
+      return;
+    }
+
+    const mergeCheck = isMergeEligible(items);
+    qpFoot.innerHTML = `
+      <div class="qp-foot-multi">
+        <div class="qp-multi-top">
+          <span style="font-weight:600;color:var(--text-primary)">已选 ${items.length} 项（按勾选顺序）</span>
+          <span style="flex:1"></span>
+          <button class="qp-foot-btn" id="btnClearSel" type="button">${items.length > 0 ? "清空" : "退出多选"} <span class="keycap">Esc</span></button>
+          <button class="qp-foot-btn ${state.menuOpen ? "on" : ""}" id="btnActionsMenu" type="button">操作 <span class="keycap">${cmdLabel}K</span></button>
+        </div>
+        <div class="qp-multi-acts">
+          <button class="btn primary sm" id="btnStartSeq" type="button">
+            <span>${items.length > 0 ? `顺序粘贴 (${items.length})` : "空栈悬浮收集"}</span>
+            <span class="keycap" style="background:rgba(255,255,255,.22);color:#fff">⏎</span>
+          </button>
+          <button class="btn sm" id="btnMergePaste" type="button" ${!mergeCheck.ok ? "disabled" : ""} title="${escHtml(mergeCheck.reason || "按序合并文本并粘贴")}">
+            <span>合并粘贴</span>
+            <span class="keycap">⇧⏎</span>
+          </button>
+        </div>
+      </div>
+    `;
+
+    const btnClear = $("btnClearSel");
+    if (btnClear) {
+      btnClear.onclick = () => {
+        if (state.selectedIds.length > 0) state.selectedIds = [];
+        else state.multiMode = false;
+        render();
+        qpSearch.focus();
+      };
+    }
+    const btnActs = $("btnActionsMenu");
+    if (btnActs) btnActs.onclick = () => { state.menuOpen = !state.menuOpen; state.menuCursor = 0; render(); qpSearch.focus(); };
+    const btnStart = $("btnStartSeq");
+    if (btnStart) btnStart.onclick = startSequentialPaste;
+    const btnMerge = $("btnMergePaste");
+    if (btnMerge) btnMerge.onclick = performMergePaste;
+  }
+
+  function positionSatelliteAnchor(rows) {
+    const inMulti = state.multiMode || state.selectedIds.length > 0;
+    if (inMulti && !state.menuOpen) {
+      qpSatellite.style.transform = "translate3d(0, 0, 0)";
+      return;
+    }
+    // Anchor vertically near active/hovered row like quick_panel_window.go:192-204
+    const idx = activeRowIndex(rows);
+    let anchorY = 48;
+    if (idx >= 0) {
+      const el = qpList.querySelector(`[data-idx="${idx}"]`);
+      if (el) {
+        const panelRect = qpPanel.getBoundingClientRect();
+        const rowRect = el.getBoundingClientRect();
+        anchorY = Math.max(0, rowRect.top - panelRect.top - 12);
+      } else {
+        anchorY = 48 + idx * 31;
+      }
+    }
+    const satH = qpSatellite.getBoundingClientRect().height || 160;
+    const maxOffset = Math.max(0, 366 - Math.min(satH, 366));
+    const clampedY = Math.max(0, Math.min(maxOffset, anchorY));
+    qpSatellite.style.transform = `translate3d(0, ${Math.round(clampedY)}px, 0)`;
+  }
+
+  function renderQPSatellite(rows) {
+    const items = selectedItems();
+    const inMulti = state.multiMode || items.length > 0;
+
+    // Action Menu inside Satellite (quick_panel_view.go:913-951)
+    if (state.menuOpen) {
+      const acts = qpActions();
+      qpSatellite.className = "qp-satellite is-menu";
+      qpSatHdr.className = "qp-sat-hdr menu-hdr";
+      qpSatHdr.innerHTML = `<span>操作</span>`;
+      qpSatBody.className = "qp-sat-body menu-body";
+      qpSatBody.innerHTML = acts.map((act, i) => `
+        <button class="qp-menu-row ${i === state.menuCursor ? "active" : ""}" data-menu-act="${act.id}" type="button" ${act.enabled ? "" : "disabled"}>
+          <span class="lbl">${escHtml(act.label)}</span>
+          ${act.shortcut ? `<span class="keycap">${escHtml(act.shortcut)}</span>` : ""}
+        </button>
+      `).join("");
+      qpSatFoot.style.display = "";
+      positionSatelliteAnchor(rows);
+      return;
+    }
+
+    qpSatFoot.style.display = "none";
+
+    // Multi-select Queue & Built-in Merge Preview
+    if (inMulti) {
+      qpSatellite.className = "qp-satellite";
+      qpSatHdr.className = "qp-sat-hdr multi-hdr";
+      qpSatHdr.innerHTML = `
+        <span style="font-weight:600;color:var(--text-primary);font-size:12px">队列顺序与内置合并预览</span>
+        <span style="display:inline-flex;align-items:center;gap:8px">
+          ${items.length >= 2 ? `<button class="sep-chip" id="btnReverseOrder" type="button">反转顺序</button>` : ""}
+          <span>共 ${items.length} 项</span>
+        </span>
+      `;
+      const btnRev = $("btnReverseOrder");
+      if (btnRev) {
+        btnRev.onclick = () => { state.selectedIds.reverse(); render(); };
+      }
+
+      qpSatBody.className = "qp-sat-body multi-body";
+      if (items.length === 0) {
+        qpSatBody.innerHTML = `
+          <div class="qp-empty" style="min-height:170px">
+            <div class="qp-empty-title" style="font-size:13.5px">在左侧按顺序勾选记录</div>
+            <div class="qp-empty-hint">勾选顺序即粘贴顺序（① → ② → ③）</div>
+            <div class="qp-empty-hint">点击行、${cmdLabel}点击、Shift+↑↓ 或 <span class="keycap">Space</span></div>
+          </div>
+        `;
+        positionSatelliteAnchor(rows);
+        return;
+      }
+
+      const queueHtml = items.map((it, idx) => `
+        <div class="qp-q-item">
+          <span class="qp-q-num">${idx + 1}</span>
+          <span class="qp-q-text ${it.kind === "代码" ? "mono" : ""}">${escHtml(it.title)}</span>
+          <button class="qp-q-op" data-move="${idx}:-1" title="上移" ${idx === 0 ? "disabled" : ""}>↑</button>
+          <button class="qp-q-op" data-move="${idx}:1" title="下移" ${idx === items.length - 1 ? "disabled" : ""}>↓</button>
+          <button class="qp-q-op" data-remove="${it.id}" title="移除">×</button>
+        </div>
+      `).join("");
+
+      const mergeCheck = isMergeEligible(items);
+      const sepChipsHtml = SEPARATORS.map((s) => `
+        <button class="sep-chip ${s.id === state.sepId ? "on" : ""}" data-sep="${s.id}" type="button">${escHtml(s.label)}</button>
+      `).join("");
+
+      qpSatBody.innerHTML = `
+        <div class="qp-queue-list">${queueHtml}</div>
+        <div class="qp-merge-box">
+          <div class="qp-sep-row">
+            <span style="font-size:11.5px;font-weight:600;color:var(--text-quiet)">合并分隔符 <span class="keycap">⌥S</span></span>
+            <div class="qp-sep-chips">${sepChipsHtml}</div>
+          </div>
+          ${mergeCheck.ok
+            ? `<div class="qp-merge-preview">${escHtml(mergedText(items))}</div>`
+            : `<div class="qp-merge-warn">${escHtml(mergeCheck.reason)}</div>`
+          }
+        </div>
+      `;
+      positionSatelliteAnchor(rows);
+      return;
+    }
+
+    // Authentic Single-Item Satellite Preview (quick_panel_view.go:904-985 & quick_panel_image.go)
+    const active = rows[activeRowIndex(rows)];
+    if (!active) {
+      qpSatellite.className = "qp-satellite hidden";
+      return;
+    }
+    qpSatellite.className = "qp-satellite";
+
+    if (active.kind === "图片") {
+      qpSatHdr.style.display = "none";
+      qpSatBody.className = "qp-sat-body img-body";
+      qpSatBody.innerHTML = `
+        <div class="qp-img-stage ${state.imageActualSize ? "actual" : ""}" id="qpImgStage">
+          ${thumbSvg(360, 240, active.id === "h8" ? 1 : 0)}
+          <div class="qp-img-overlay qp-img-meta">${active.width} × ${active.height} · ${active.format} · 来自 ${escHtml(active.source)}</div>
+          <button class="qp-img-overlay qp-img-zoom" id="btnImgZoom" type="button">${state.imageActualSize ? "完整显示" : "原始尺寸"}</button>
+        </div>
+      `;
+      const btnZoom = $("btnImgZoom");
+      if (btnZoom) btnZoom.onclick = (e) => { e.stopPropagation(); state.imageActualSize = !state.imageActualSize; renderQPSatellite(filteredItems()); };
+      const stage = $("qpImgStage");
+      if (stage) stage.ondblclick = () => { state.imageActualSize = !state.imageActualSize; renderQPSatellite(filteredItems()); };
+      positionSatelliteAnchor(rows);
+      return;
+    }
+
+    qpSatHdr.style.display = "";
+    qpSatHdr.className = "qp-sat-hdr";
+    qpSatHdr.innerHTML = `<span>${escHtml(active.kind)} · ${escHtml(active.age)} · 来自 ${escHtml(active.source)}</span>`;
+    qpSatBody.className = "qp-sat-body";
+
+    if (active.kind === "链接") {
+      qpSatBody.innerHTML = `
+        <div class="qp-sat-link-title">${escHtml(active.title)}</div>
+        <div class="qp-sat-link-url">${escHtml(active.text)}</div>
+      `;
+    } else if (active.kind === "文件") {
+      qpSatBody.innerHTML = `
+        <div class="qp-sat-file-row">
+          ${kindIconSvg("文件", 24)}
+          <span>${escHtml(active.text)}</span>
+        </div>
+      `;
+    } else {
+      qpSatBody.innerHTML = `<div class="qp-sat-text ${active.kind === "代码" ? "code" : ""}">${escHtml(active.text)}</div>`;
+    }
+    positionSatelliteAnchor(rows);
+  }
+
+  function renderSeqDock() {
+    seqDock.classList.toggle("open", state.seq.active);
+    if (state.seq.active) {
+      const len = state.seq.remaining.length;
+      if (len === 0) {
+        dockProgress.textContent = "0 项";
+        dockProgress.classList.add("is-empty");
+        dockInfoText.textContent = "悬浮收集 · 等待复制自动入栈";
+        dockSwitchHint.classList.add("muted");
+        btnDockPaste.disabled = true;
+        btnDockSkip.disabled = true;
+      } else {
+        const doneCount = Math.max(0, state.seq.total - len);
+        dockProgress.textContent = `${doneCount + 1}/${state.seq.total}`;
+        dockProgress.classList.remove("is-empty");
+        dockInfoText.textContent = `${state.seq.keepAliveOnEmpty ? "悬浮收集" : "顺序粘贴"} · 余 ${len} 项`;
+        dockSwitchHint.classList.toggle("muted", len <= 1);
+        btnDockPaste.disabled = false;
+        btnDockSkip.disabled = false;
+      }
+    }
+  }
+
+  // ---------------- Event Wiring ----------------
+  $("btnOpenQP").onclick = openQuickPanel;
+  btnFloatMode.onclick = toggleFloatingMode;
+  $("btnReplay").onclick = replayDemo;
+  $("sourceChips").addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-sim-copy]");
+    if (!chip) return;
+    try {
+      const payload = JSON.parse(chip.dataset.simCopy);
+      captureClipboardChange(payload);
+    } catch (_) {}
+  });
+
+  // Real browser copy event -> auto-push into floating stack when active
+  window.addEventListener("copy", () => {
+    let copied = "";
+    const activeEl = document.activeElement;
+    if (activeEl && (activeEl.tagName === "INPUT" || activeEl.tagName === "TEXTAREA")) {
+      const start = activeEl.selectionStart;
+      const end = activeEl.selectionEnd;
+      if (typeof start === "number" && typeof end === "number" && end > start) {
+        copied = activeEl.value.slice(start, end);
+      }
+    }
+    if (!copied && window.getSelection) {
+      copied = String(window.getSelection() || "");
+    }
+    if (copied.trim()) {
+      captureClipboardChange({ text: copied, source: "本机" });
+    }
+  });
+  $("btnTheme").onclick = () => {
+    state.theme = state.theme === "dark" ? "light" : "dark";
+    render();
+  };
+  $("btnClearForm").onclick = () => {
+    document.querySelectorAll(".target-field").forEach((el) => {
+      if ("value" in el) el.value = "";
+    });
+    state.attachments = [];
+    state.pastedCount = 0;
+    formPasteCount.textContent = "已粘贴 0 项";
+    renderAttachments();
+    showToast("已清空目标表单");
+  };
+
+  btnFavFilter.onclick = () => {
+    state.favoriteOnly = !state.favoriteOnly;
+    state.cursor = 0;
+    state.hovered = -1;
+    render();
+    qpSearch.focus();
+  };
+
+  btnTypeFilter.onclick = () => {
+    const idx = KIND_FILTERS.indexOf(state.kindFilter);
+    state.kindFilter = KIND_FILTERS[(idx + 1) % KIND_FILTERS.length];
+    state.cursor = 0;
+    state.hovered = -1;
+    render();
+    qpSearch.focus();
+  };
+
+  btnClearFilter.onclick = () => {
+    state.query = "";
+    qpSearch.value = "";
+    state.kindFilter = "";
+    state.favoriteOnly = false;
+    state.cursor = 0;
+    state.hovered = -1;
+    render();
+    qpSearch.focus();
+  };
+
+  qpSearch.addEventListener("input", () => {
+    state.query = qpSearch.value;
+    state.cursor = 0;
+    state.hovered = -1;
+    state.keyboard = true;
+    state.menuOpen = false;
+    render();
+  });
+
+  // Pointer hover mirrors real Quick Panel (hover updates preview without hijacking keyboard cursor)
+  qpList.addEventListener("mousemove", (e) => {
+    const row = e.target.closest("[data-idx]");
+    if (!row) return;
+    const idx = Number(row.dataset.idx);
+    if (!state.keyboard && state.hovered === idx) return;
+    state.keyboard = false;
+    state.hovered = idx;
+    state.imageActualSize = false;
+    const rows = filteredItems();
+    renderQPList(rows);
+    renderQPSatellite(rows);
+  });
+
+  qpList.addEventListener("mouseleave", () => {
+    if (state.hovered !== -1) {
+      state.hovered = -1;
+      const rows = filteredItems();
+      renderQPList(rows);
+      renderQPSatellite(rows);
+    }
+  });
+
+  qpList.addEventListener("click", (e) => {
+    const row = e.target.closest("[data-id]");
+    if (!row) return;
+    const id = row.dataset.id;
+    const idx = Number(row.dataset.idx);
+    state.cursor = idx;
+    state.menuOpen = false;
+
+    const clickedCheck = Boolean(e.target.closest("[data-check]"));
+    const modPressed = e.metaKey || e.ctrlKey;
+
+    if (clickedCheck || modPressed || state.multiMode || state.selectedIds.length > 0) {
+      toggleSelection(id, true);
+      qpSearch.focus();
+      return;
+    }
+
+    if (e.shiftKey) {
+      const rows = filteredItems();
+      for (let k = 0; k <= idx; k++) {
+        if (!state.selectedIds.includes(rows[k].id)) {
+          state.selectedIds.push(rows[k].id);
+        }
+      }
+      state.multiMode = true;
+      render();
+      qpSearch.focus();
+      return;
+    }
+
+    pasteSingleFromQP(getItemById(id));
+  });
+
+  qpList.addEventListener("contextmenu", (e) => {
+    const row = e.target.closest("[data-idx]");
+    if (!row) return;
+    e.preventDefault();
+    state.cursor = Number(row.dataset.idx);
+    state.menuOpen = true;
+    state.menuCursor = 0;
+    render();
+  });
+
+  qpSatBody.addEventListener("click", (e) => {
+    const menuBtn = e.target.closest("[data-menu-act]");
+    if (menuBtn) {
+      runQpMenuAction(menuBtn.dataset.menuAct);
+      return;
+    }
+    const sepBtn = e.target.closest("[data-sep]");
+    if (sepBtn) {
+      state.sepId = sepBtn.dataset.sep;
+      renderQPSatellite(filteredItems());
+      return;
+    }
+    const rmBtn = e.target.closest("[data-remove]");
+    if (rmBtn) {
+      toggleSelection(rmBtn.dataset.remove, true);
+      return;
+    }
+    const mvBtn = e.target.closest("[data-move]");
+    if (mvBtn) {
+      const [idxStr, deltaStr] = mvBtn.dataset.move.split(":");
+      moveSelectedOrder(Number(idxStr), Number(deltaStr));
+    }
+  });
+
+  qpScrim.addEventListener("click", (e) => {
+    if (e.target === qpScrim) closeQuickPanel();
+  });
+
+  document.querySelectorAll(".target-field").forEach((el) => {
+    el.addEventListener("focus", () => setActiveTarget(el.id));
+    el.addEventListener("mousedown", () => setActiveTarget(el.id));
+  });
+
+  $("btnDockPaste").onclick = () => advanceSequentialPaste(false);
+  $("btnDockSkip").onclick = () => advanceSequentialPaste(true);
+  $("btnDockExit").onclick = () => exitSequentialPaste(true);
+
+  window.addEventListener("pointermove", (e) => {
+    state.seq.pointerX = e.clientX;
+    state.seq.pointerY = e.clientY;
+    state.seq.hasMovedPointer = true;
+    if (state.seq.active || state.seq.doneVisible) {
+      scheduleHudFollow();
+    }
+  }, { passive: true });
+
+  window.addEventListener("resize", () => {
+    if (state.seq.active || state.seq.doneVisible) snapHudPosition();
+    if (state.qpOpen) positionSatelliteAnchor(filteredItems());
+  });
+
+  // Page-local keyboard handling (never touches OS clipboard or global hotkeys)
+  window.addEventListener("keydown", (e) => {
+    // Preserve IME composition semantics everywhere
+    if (e.isComposing || e.keyCode === 229) return;
+
+    const key = e.key.toLowerCase();
+
+    // Direct shortcut to enter / exit Floating Stack Mode (even with 0 selected items)
+    // macOS: Cmd+Ctrl+C ; Windows/Linux: Ctrl+Alt+Shift+C (also Alt+C fallback)
+    const isFloatShortcut =
+      (isMac && e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && key === "c") ||
+      (!isMac && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && key === "c") ||
+      (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey && key === "c");
+    if (isFloatShortcut) {
+      e.preventDefault();
+      toggleFloatingMode();
+      return;
+    }
+
+    // Open / close Quick Panel inside page via Option/Alt+Space
+    if (e.altKey && e.code === "Space") {
+      e.preventDefault();
+      if (state.qpOpen) closeQuickPanel();
+      else openQuickPanel();
+      return;
+    }
+
+    // Active Floating / Sequential Paste session
+    if (state.seq.active) {
+      const noMods = !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey;
+      const isSwitchMod =
+        (isMac && e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey) ||
+        (!isMac && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey);
+      if ((noMods || isSwitchMod) && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+        e.preventDefault();
+        switchSequentialCard(e.key === "ArrowDown" ? 1 : -1);
+        return;
+      }
+      const isDedicatedPaste =
+        (isMac && e.metaKey && e.ctrlKey && e.shiftKey && !e.altKey && key === "v") ||
+        (!isMac && e.ctrlKey && e.altKey && e.shiftKey && !e.metaKey && key === "v");
+      const isPlainPaste = (e.metaKey || e.ctrlKey) && !(e.metaKey && e.ctrlKey) && !e.altKey && !e.shiftKey && key === "v";
+      if (isDedicatedPaste || isPlainPaste) {
+        e.preventDefault();
+        advanceSequentialPaste(false);
+        return;
+      }
+      const isDedicatedExit =
+        (isMac && e.metaKey && e.ctrlKey && !e.altKey && !e.shiftKey && e.key === "Escape") ||
+        (!isMac && e.ctrlKey && e.altKey && !e.metaKey && !e.shiftKey && e.key === "Escape");
+      if ((noMods && e.key === "Escape") || isDedicatedExit) {
+        e.preventDefault();
+        exitSequentialPaste(true);
+        return;
+      }
+      return;
+    }
+
+    if (!state.qpOpen) return;
+
+    // Action menu open inside Quick Panel satellite
+    if (state.menuOpen) {
+      const acts = qpActions();
+      if ((e.metaKey || e.ctrlKey) && key === "k") {
+        e.preventDefault();
+        state.menuOpen = false;
+        render();
+        return;
+      }
+      if (e.key === "Escape") {
+        e.preventDefault();
+        state.menuOpen = false;
+        render();
+        return;
+      }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault();
+        if (acts.length > 0) {
+          const d = e.key === "ArrowDown" ? 1 : -1;
+          state.menuCursor = (state.menuCursor + d + acts.length) % acts.length;
+          render();
+        }
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const act = acts[state.menuCursor];
+        if (act && act.enabled) runQpMenuAction(act.id);
+        return;
+      }
+      return;
+    }
+
+    const rows = filteredItems();
+
+    if ((e.metaKey || e.ctrlKey) && key === "k") {
+      e.preventDefault();
+      state.menuOpen = true;
+      state.menuCursor = 0;
+      render();
+      return;
+    }
+
+    if (e.key === "Escape") {
+      e.preventDefault();
+      if (state.selectedIds.length > 0) {
+        state.selectedIds = [];
+        render();
+      } else if (state.multiMode) {
+        state.multiMode = false;
+        render();
+      } else {
+        closeQuickPanel();
+      }
+      return;
+    }
+
+    if (e.key === "Tab") {
+      e.preventDefault();
+      const idx = KIND_FILTERS.indexOf(state.kindFilter);
+      const step = e.shiftKey ? -1 : 1;
+      state.kindFilter = KIND_FILTERS[(idx + step + KIND_FILTERS.length) % KIND_FILTERS.length];
+      state.cursor = 0;
+      state.hovered = -1;
+      render();
+      return;
+    }
+
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (rows.length === 0) return;
+      state.keyboard = true;
+      state.hovered = -1;
+      state.imageActualSize = false;
+      const delta = e.key === "ArrowDown" ? 1 : -1;
+      if (e.shiftKey) {
+        const cur = rows[state.cursor];
+        if (cur && !state.selectedIds.includes(cur.id)) {
+          state.selectedIds.push(cur.id);
+        }
+        state.cursor = Math.max(0, Math.min(rows.length - 1, state.cursor + delta));
+        const nxt = rows[state.cursor];
+        if (nxt && !state.selectedIds.includes(nxt.id)) {
+          state.selectedIds.push(nxt.id);
+        }
+        state.multiMode = true;
+      } else {
+        state.cursor = (state.cursor + delta + rows.length) % rows.length;
+      }
+      render();
+      const activeRow = qpList.querySelector(".cursor");
+      if (activeRow) activeRow.scrollIntoView({ block: "nearest" });
+      return;
+    }
+
+    if (e.code === "Space" && (state.query === "" || document.activeElement !== qpSearch)) {
+      e.preventDefault();
+      const cur = rows[state.cursor];
+      if (cur) toggleSelection(cur.id, true);
+      return;
+    }
+
+    if (e.altKey && key === "s" && (state.multiMode || state.selectedIds.length > 0)) {
+      e.preventDefault();
+      const idx = SEPARATORS.findIndex((s) => s.id === state.sepId);
+      state.sepId = SEPARATORS[(idx + 1) % SEPARATORS.length].id;
+      renderQPSatellite(rows);
+      return;
+    }
+
+    if (e.key === "Enter") {
+      e.preventDefault();
+      if (state.selectedIds.length > 0) {
+        if (e.shiftKey) performMergePaste();
+        else startSequentialPaste();
+      } else if (state.multiMode) {
+        enterFloatingMode([], true);
+      } else if (rows[state.cursor]) {
+        pasteSingleFromQP(rows[state.cursor]);
+      }
+      return;
+    }
+
+    if ((e.metaKey || e.ctrlKey) && /^[1-9]$/.test(e.key) && !state.multiMode && state.selectedIds.length === 0) {
+      const idx = Number(e.key) - 1;
+      if (rows[idx]) {
+        e.preventDefault();
+        pasteSingleFromQP(rows[idx]);
+      }
+    }
+  });
+
+  render();
+  setTimeout(() => qpSearch.focus(), 20);
+})();
+</script>
+</body>
+</html>

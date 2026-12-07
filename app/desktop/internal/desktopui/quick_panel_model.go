@@ -53,6 +53,7 @@ type qpEffect struct {
 	Action   string
 	Entry    string
 	Target   string `json:",omitempty"`
+	Text     string `json:",omitempty"`
 	Plain    bool   `json:",omitempty"`
 	KeepOpen bool   `json:",omitempty"`
 }
@@ -82,6 +83,14 @@ type quickPanelState struct {
 
 	theme, mode, query, kind                       string
 	favoriteOnly                                   bool
+	multiMode                                      bool
+	listBrowsing                                   bool
+	suppressSpaceText                              bool
+	suppressSpaceQuery                             string
+	multiIDs                                       []string
+	multiEntries                                   map[string]qpEntry
+	mergeSepID                                     string
+	mergeBusy                                      bool
 	queryStart, queryEnd                           int
 	entries, rows                                  []qpEntry
 	chips                                          []qpFilter
@@ -160,6 +169,7 @@ func (p *quickPanelState) literalQuery() string {
 }
 
 func (p *quickPanelState) queryChanged() {
+	p.listBrowsing = false
 	p.suggestOpen = true
 	if opts := p.suggestions(); len(opts) > 0 {
 		p.suggestFocused = true
@@ -801,6 +811,18 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 	p.update()
 }
 func (p *quickPanelState) actions() []qpAction {
+	if p.inMultiSelect() {
+		canMerge, _ := p.mergeEligibility()
+		busy := p.mergeBusy || (p.live != nil && (p.live.d.live.busy || (p.live.system != nil && p.live.system.Busy)))
+		canPaste := canMerge && !busy && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
+		return []qpAction{
+			{"merge_paste", "合并并粘贴", "⏎", canPaste},
+			{"merge_copy", "合并并复制", p.commandLabel() + "C", canMerge && !busy},
+			{"reverse_multi", "反转已选顺序", "", len(p.multiIDs) >= 2 && !busy},
+			{"clear_multi", "清空已选条目", "Esc", len(p.multiIDs) > 0 && !busy},
+			{"exit_multi", "退出多选模式", "", !busy},
+		}
+	}
 	e := p.active()
 	if p.live != nil {
 		available := e != nil && !p.live.d.live.busy && (p.live.system == nil || !p.live.system.Busy)
@@ -815,6 +837,7 @@ func (p *quickPanelState) actions() []qpAction {
 			{"plain", "纯文本粘贴", "⇧⏎", canPaste && (e.kind == "文本" || e.kind == "富文本")},
 			{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", canPaste},
 			{"copy", "复制到剪贴板", p.commandLabel() + "C", available},
+			{"enter_multi", "进入多选模式", "Space", !p.live.d.live.busy},
 			{"favorite", favorite, shortcutHint(overrides, desktopkeys.PanelFavorite), available},
 			{"delete", "删除", p.commandLabel() + "⇧⌫", available},
 			{"main", "打开主窗口", p.commandLabel() + "⇧O", true},
@@ -832,7 +855,7 @@ func (p *quickPanelState) actions() []qpAction {
 	if e.kind == "文本" || e.kind == "富文本" || e.kind == "代码" || e.kind == "链接" {
 		rows = append(rows, qpAction{"plain", "粘贴为纯文本", "⇧⏎", usable})
 	}
-	rows = append(rows, qpAction{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", usable}, qpAction{"copy", "只复制", p.commandLabel() + "C", usable})
+	rows = append(rows, qpAction{"keep", "粘贴并保持面板", p.commandLabel() + "⏎", usable}, qpAction{"copy", "只复制", p.commandLabel() + "C", usable}, qpAction{"enter_multi", "进入多选模式", "Space", true})
 	if e.kind == "文件" {
 		rows = append(rows, qpAction{"paths", "粘贴文件路径", "", usable})
 	}
@@ -850,7 +873,7 @@ func (p *quickPanelState) actions() []qpAction {
 }
 func (p *quickPanelState) openActions() {
 	p.input.Focus()
-	if p.active() == nil || !p.queryDue.IsZero() {
+	if (!p.inMultiSelect() && p.active() == nil) || !p.queryDue.IsZero() {
 		return
 	}
 	if p.menu != "" {
@@ -872,6 +895,31 @@ func (p *quickPanelState) openActions() {
 	p.update()
 }
 func (p *quickPanelState) runAction(id string) {
+	switch id {
+	case "enter_multi":
+		p.enterMultiSelect()
+		return
+	case "merge_paste":
+		p.menu = ""
+		p.mergeAndApply(true, false)
+		return
+	case "merge_copy":
+		p.menu = ""
+		p.mergeAndApply(false, false)
+		return
+	case "reverse_multi":
+		p.menu = ""
+		p.reverseMultiSelect()
+		return
+	case "clear_multi":
+		p.menu = ""
+		p.clearMultiSelection()
+		return
+	case "exit_multi":
+		p.menu = ""
+		p.exitMultiSelect()
+		return
+	}
 	if p.live != nil {
 		p.liveAction(id)
 		return
@@ -975,6 +1023,7 @@ func (p *quickPanelState) navigate(down bool) {
 	if !down {
 		step = -step
 	}
+	p.listBrowsing = true
 	p.selectRow(p.selected + step)
 }
 
@@ -989,6 +1038,7 @@ func (p *quickPanelState) pageNavigate(down bool) {
 	if !down {
 		step = -step
 	}
+	p.listBrowsing = true
 	p.selectRow(p.selected + step)
 }
 
@@ -1051,6 +1101,10 @@ func (p *quickPanelState) escape() {
 		p.suggestFocused = false
 	case p.hasActiveFilter():
 		p.clear()
+	case len(p.multiIDs) > 0:
+		p.clearMultiSelection()
+	case p.multiMode:
+		p.exitMultiSelect()
 	default:
 		if p.live != nil && p.live.system != nil {
 			p.live.system.Dismiss(true)

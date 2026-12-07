@@ -2,6 +2,11 @@ package desktopui
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
 	"slices"
 	"strings"
 	"time"
@@ -10,6 +15,7 @@ import (
 
 	"github.com/uniclipboard/unic/app/desktop/internal/quickpanel"
 	"github.com/uniclipboard/unic/engine"
+	"github.com/uniclipboard/unic/internal/clip"
 	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/plugin"
 )
@@ -20,12 +26,13 @@ type quickLive struct {
 	seen, contentSeen uint64
 	resetSelection    bool
 	root              func(string)
+	mergeDone         chan func()
 }
 
 func newLiveQuick(ctx context.Context, client *api.Client, theme string, root func(string)) *quickPanelState {
 	p := &quickPanelState{theme: theme, mode: "history", visible: true, hovered: -1, keyboard: true}
 	desktop := NewDesktop(ctx, client)
-	p.live = &quickLive{d: desktop.d, root: root}
+	p.live = &quickLive{d: desktop.d, root: root, mergeDone: make(chan func(), 4)}
 	p.live.d.live.queryOverride = func() engine.HistorySearchQuery { return p.searchQuery() }
 	return p
 }
@@ -85,6 +92,17 @@ func (p *quickPanelState) searchQuery() engine.HistorySearchQuery {
 	return q
 }
 func (q *quickLive) poll(p *quickPanelState) {
+	if q.mergeDone != nil {
+		for {
+			select {
+			case fn := <-q.mergeDone:
+				fn()
+			default:
+				goto drained
+			}
+		}
+	}
+drained:
 	d := q.d
 	l := d.live
 	// The existing 300 ms editor debounce remains authoritative.
@@ -127,6 +145,7 @@ func (q *quickLive) poll(p *quickPanelState) {
 			p.entries = append(p.entries, qpEntry{highlights: v.highlights, id: v.id, title: d.entryTitle(v), text: text, kind: kind, source: d.sourceName(v.source), age: d.displayDate(v.date), tags: slices.Clone(v.tags), favorite: v.pinned, lost: v.contentError != "", previewError: v.previewError})
 		}
 		p.rows = slices.Clone(p.entries)
+		p.refreshMultiEntriesCache()
 		p.selected = 0
 		if old != "" {
 			for i, v := range p.rows {
@@ -290,4 +309,110 @@ func (s *Desktop) OpenQuickPanel() {
 	if s.d.openQuickPanel != nil {
 		s.d.openQuickPanel()
 	}
+}
+
+func qpTextPartIndex(it api.HistoryItem) int {
+	for i, part := range it.Parts {
+		if part.MIME == engine.MimeText {
+			return i
+		}
+	}
+	return 0
+}
+
+func qpMergeRequestID() string {
+	var raw [8]byte
+	_, _ = rand.Read(raw[:])
+	return "qp-merge-" + hex.EncodeToString(raw[:])
+}
+
+func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, ids []string, partIndex map[string]int, sep string) (string, error) {
+	const maxMergedBytes = 16 << 20
+	parts := make([]string, 0, len(ids))
+	totalBytes := 0
+	for _, id := range ids {
+		rc, err := client.HistoryContent(ctx, id, partIndex[id])
+		if err != nil {
+			return "", fmt.Errorf("read %s: %w", id, err)
+		}
+		raw, err := io.ReadAll(io.LimitReader(rc, maxMergedBytes-int64(totalBytes)+1))
+		_ = rc.Close()
+		if err != nil {
+			return "", fmt.Errorf("read body %s: %w", id, err)
+		}
+		totalBytes += len(raw)
+		if totalBytes > maxMergedBytes {
+			return "", errors.New("merged content exceeds limit")
+		}
+		parts = append(parts, string(raw))
+	}
+
+	merged := strings.Join(parts, sep)
+	res, err := client.Submit(ctx, api.SubmitInput{
+		RequestID:   qpMergeRequestID(),
+		LocalOnly:   true,
+		SuppressCue: true,
+		Snapshot: clip.Snapshot{
+			Parts: []clip.Part{{Format: engine.MimeText, Data: []byte(merged)}},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if res.Error != nil {
+		return "", res.Error
+	}
+	if res.HistoryID == "" {
+		return "", errors.New("merged commit returned empty history id")
+	}
+	return string(res.HistoryID), nil
+}
+
+func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
+	q := p.live
+	if q == nil || p.mergeBusy || q.d.live.busy || q.system == nil || q.system.Busy {
+		return
+	}
+	if paste && !q.system.CanPaste {
+		paste = false
+	}
+	ids := slices.Clone(p.multiIDs)
+	if len(ids) < 2 {
+		return
+	}
+	partIndex := make(map[string]int, len(ids))
+	for _, id := range ids {
+		partIndex[id] = qpTextPartIndex(q.d.live.items[id])
+	}
+	sep := p.mergeSeparator().value
+	client := q.d.live.client
+	baseCtx := q.d.live.ctx
+	p.mergeBusy = true
+	p.pasteFailure = ""
+	p.update()
+
+	go func() {
+		callCtx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
+		defer cancel()
+
+		historyID, mergeErr := fetchAndSubmitMergedText(callCtx, client, ids, partIndex, sep)
+		if q.mergeDone == nil {
+			return
+		}
+		q.mergeDone <- func() {
+			p.mergeBusy = false
+			if mergeErr != nil {
+				p.pasteFailure = "合并粘贴失败，请重试。"
+				p.update()
+				return
+			}
+			p.menu = ""
+			if !keep {
+				p.resetMultiSelect()
+			}
+			_ = q.system.Start(historyID, true, paste, keep)
+			p.update()
+		}
+		q.d.live.wake()
+	}()
 }

@@ -14,10 +14,12 @@ import (
 )
 
 type SubmitInput struct {
-	HistoryID string        `json:"history_id,omitempty"`
-	Async     bool          `json:"async,omitempty"`
-	RequestID string        `json:"request_id"`
-	Snapshot  clip.Snapshot `json:"snapshot"`
+	HistoryID   string        `json:"history_id,omitempty"`
+	Async       bool          `json:"async,omitempty"`
+	LocalOnly   bool          `json:"local_only,omitempty"`
+	SuppressCue bool          `json:"suppress_cue,omitempty"`
+	RequestID   string        `json:"request_id"`
+	Snapshot    clip.Snapshot `json:"snapshot"`
 	// DeviceIDs limits the send to these paired devices; nil sends to all.
 	DeviceIDs []string `json:"device_ids,omitempty"`
 }

@@ -34,6 +34,25 @@ Type `#`, `/`, `@`, `on:`, or `ext:` in the search field to open suggestions in 
 
 Before pasting, the panel checks that the clipboard has not been replaced and, where supported, that the target app is still in the foreground. On Wayland, the panel waits until it loses focus and relies on the compositor to restore focus; it cannot verify the target window directly. If a check fails (for example, focus is lost or permission is missing), the panel does not retry automatically. If the content is already on the clipboard, you can paste it manually. When opened from unic's own window, the panel has no paste target, so only copying is available.
 
+## Multi-Select & Text Merge
+
+The Quick Panel supports ordered multi-select (① → ② → ③) while preserving your selection across search and filter changes:
+
+| Action | Behavior |
+|---|---|
+| `Space` | Toggle selection on the highlighted row when the search box is empty or after navigating rows (`↑`/`↓`, `Ctrl+N`/`P`, `PageUp`/`PageDown`, `Home`/`End`); typing automatically restores normal space input |
+| `Shift+Space` | Toggle selection on the highlighted row unconditionally, even while typing a search query |
+| `Shift+↑` / `Shift+↓` | Extend multi-select across adjacent rows |
+| `Cmd+Click` / `Ctrl+Click` or click **Select** | Enter multi-select and toggle the clicked item |
+| `Cmd+1`–`9` / `Ctrl+1`–`9` (in multi-select) | Toggle items 1–9 in the visible list or image grid instead of pasting immediately |
+| `Esc` (layered) | Dismiss suggestions → clear search/filters (keeping selection) → clear selection → exit multi-select → close the panel |
+
+While multi-select is active, the right-side satellite window expands automatically as you add items (scrolling only the queue once it reaches its height cap) with the merge controls pinned at the bottom:
+
+- **Reorder**: Drag rows in the right-side queue to reorder them, click **Reverse** to flip the order, or click `×` on a row to remove it.
+- **Merge & Separator**: When at least 2 selected items are all text, rich text, code, or links (disabled if images or files are included), press `Alt+S` (`⌥S` on macOS) or click a **Separator** chip (**Newline**, **Blank Line**, **Space**, **Comma**, **Tab**, or **None**). Press `Enter` for **Merge & Paste**, or `Cmd+C` / `Ctrl+C` for **Merge & Copy**.
+- **Local-Only History**: The merged result is saved as a new local history entry without triggering cross-device sync or Action Cue.
+
 ## Custom Shortcuts
 
 In **Settings > Shortcuts**, you can record one or two key combinations for each action (a two-step chord is valid within 1 second of the first step). In addition to opening the panel, you can bind **Show Main Window** and **Open Favorites in Quick Panel**, both unbound by default. Settings rejects bindings that conflict or share a prefix.

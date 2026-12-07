@@ -5,6 +5,7 @@ import (
 	"math"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -153,28 +154,40 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 					Role(ui.RoleAlert).FontSize(11*zoomScale(p.textZoom)).FillWidth().Padding(5, 12).Shrink(0)
 			}
 		}
-		ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
-			ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
-			ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
-			shortcut := "⏎"
-			if p.live != nil && (p.live.system == nil || !p.live.system.CanPaste) {
-				shortcut = p.commandLabel() + "C"
-			}
-			qpKeycap(c, shortcut, a)
-			ui.Spacer(c)
-			b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
-			b.Children(func() {
-				ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
-				hint := p.commandLabel() + "K"
-				if p.live != nil {
-					hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+		if p.inMultiSelect() {
+			p.renderMultiFooter(c, a)
+		} else {
+			ui.Row(c).Height(34).Shrink(0).Padding(0, 10, 0, 12).BorderWidth(1, 0, 0, 0).BorderColor(a.border).AlignItems(ui.Center).Gap(7).Children(func() {
+				ui.Row(c).Size(16, 16).Radius(4).Background(a.foreground).AlignItems(ui.Center).Justify(ui.Center).Children(func() { ui.Text(c, "T").FontSize(9 * zoomScale(p.textZoom)).TextColor(a.background) })
+				ui.Text(c, p.pasteTargetLabel()).FontSize(12 * zoomScale(p.textZoom))
+				shortcut := "⏎"
+				if p.live != nil && (p.live.system == nil || !p.live.system.CanPaste) {
+					shortcut = p.commandLabel() + "C"
 				}
-				if hint != "" {
-					qpKeycap(c, hint, a)
+				qpKeycap(c, shortcut, a)
+				ui.Spacer(c)
+				multiBtn := ui.ButtonBase(c.Key("multi-toggle")).Label(p.tr("多选")).KeepFocus().Row().Gap(4).AlignItems(ui.Center).Padding(2, 5).Radius(5)
+				if multiBtn.Hovered() {
+					multiBtn.Background(a.muted)
 				}
+				multiBtn.Children(func() {
+					ui.Text(c, p.tr("多选")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
+				})
+				multiBtn.OnClick(func() { p.enterMultiSelect(); p.input.Focus() })
+				b := ui.ButtonBase(c.Key("actions")).Label(p.tr("操作")).KeepFocus().Row().Gap(6).AlignItems(ui.Center)
+				b.Children(func() {
+					ui.Text(c, p.tr("操作")).FontSize(12 * zoomScale(p.textZoom)).TextColor(a.quiet)
+					hint := p.commandLabel() + "K"
+					if p.live != nil {
+						hint = shortcutHint(p.live.d.live.config.Config.Desktop.Shortcuts, desktopkeys.PanelActions)
+					}
+					if hint != "" {
+						qpKeycap(c, hint, a)
+					}
+				})
+				b.OnClick(p.openActions)
 			})
-			b.OnClick(p.openActions)
-		})
+		}
 	})
 	p.syncFloatingAnchors()
 	// A pending timer can be created by an input action after the prior build.
@@ -227,9 +240,47 @@ func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 			if p.menu != "" {
 				return
 			}
+			if p.suppressSpaceText {
+				p.suppressSpaceText = false
+				if p.query != p.suppressSpaceQuery {
+					p.query = p.suppressSpaceQuery
+					p.update()
+					return
+				}
+			}
 			p.queryStart = len([]rune(p.query))
 			p.queryEnd = p.queryStart
 			p.queryChanged()
+		})
+		in.HandleInput(func(ev ui.InputEvent) bool {
+			if !p.visible || p.menu != "" {
+				return false
+			}
+			switch ev.Kind {
+			case ui.InputKeyUp:
+				if ev.Key == ui.KeySpace {
+					p.suppressSpaceText = false
+				}
+				return false
+			case ui.InputKeyDown:
+				p.suppressSpaceText = false
+				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
+					if ev.Mods == ui.Shift || (ev.Mods == 0 && p.canSpaceToggleMulti()) {
+						if e := p.active(); e != nil {
+							p.suppressSpaceText = true
+							p.suppressSpaceQuery = p.query
+							p.toggleMultiSelect(*e)
+							return true
+						}
+						if ev.Mods == ui.Shift {
+							p.suppressSpaceText = true
+							p.suppressSpaceQuery = p.query
+							return true
+						}
+					}
+				}
+			}
+			return false
 		})
 		p.bindKeys(c, in)
 		if p.hasActiveFilter() {
@@ -342,11 +393,16 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 			p.accept(options[at])
 			return
 		}
-		if len(p.rows) == 0 && !plain && !keep {
+		if len(p.rows) == 0 && !plain && !keep && !p.inMultiSelect() {
 			options := p.relaxations()
 			if len(options) > 0 {
 				p.relax(options[min(p.relaxCursor, len(options)-1)].dimension)
 			}
+			return
+		}
+		if p.inMultiSelect() {
+			p.menu = ""
+			p.mergeAndApply(true, keep)
 			return
 		}
 		p.menu = ""
@@ -363,6 +419,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		if right && at%3 < 2 {
 			at++
 		}
+		p.listBrowsing = true
 		p.selectRow(at)
 	}
 	selStart, selEnd := in.TextSelection()
@@ -439,20 +496,30 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 					return true
 				}
 			case key.Mods == command && key.Key == ui.KeyV:
+				if p.inMultiSelect() {
+					p.mergeAndApply(true, false)
+					return true
+				}
 				p.restore(true, false, false)
 				p.update()
 				return true
 			case key.Mods == (command|ui.Shift) && key.Key == ui.KeyV:
+				if p.inMultiSelect() {
+					p.mergeAndApply(true, false)
+					return true
+				}
 				p.restore(true, true, false)
 				p.update()
 				return true
 			case key.Mods == 0 && key.Key == ui.KeyHome:
 				if len(p.rows) > 0 {
+					p.listBrowsing = true
 					p.selectRow(0)
 					return true
 				}
 			case key.Mods == 0 && key.Key == ui.KeyEnd:
 				if len(p.rows) > 0 {
+					p.listBrowsing = true
 					p.selectRow(len(p.rows) - 1)
 					return true
 				}
@@ -463,6 +530,10 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		}
 		if key.Mods == command && key.Key == ui.KeyC {
 			if selStart == selEnd {
+				if p.inMultiSelect() {
+					p.mergeAndApply(false, false)
+					return true
+				}
 				p.restore(false, false, false)
 				p.update()
 				return true
@@ -483,6 +554,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		if !taken {
 			fn := handlers[binding{key.Mods, key.Key}]
 			if fn == nil {
+				p.listBrowsing = false
 				return false
 			}
 			fn()
@@ -498,27 +570,50 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 	bind(ui.Shift, ui.KeyTab, func() { p.tab(true) })
 	bind(0, ui.KeyUp, func() { p.navigate(false) })
 	bind(0, ui.KeyDown, func() { p.navigate(true) })
+	bind(ui.Shift, ui.KeyUp, func() {
+		step := -1
+		if p.kind == "图片" {
+			step = -3
+		}
+		p.extendMultiSelect(step)
+	})
+	bind(ui.Shift, ui.KeyDown, func() {
+		step := 1
+		if p.kind == "图片" {
+			step = 3
+		}
+		p.extendMultiSelect(step)
+	})
+	bind(ui.Alt, ui.KeyS, func() {
+		if p.inMultiSelect() {
+			p.cycleMergeSeparator()
+		}
+	})
 	bind(ui.Ctrl, ui.KeyN, func() { p.navigate(true) })
 	bind(ui.Ctrl, ui.KeyP, func() { p.navigate(false) })
 	bind(0, ui.KeyPageUp, func() { p.pageNavigate(false) })
 	bind(0, ui.KeyPageDown, func() { p.pageNavigate(true) })
 	bind(ui.Alt, ui.KeyHome, func() {
 		if len(p.rows) > 0 {
+			p.listBrowsing = true
 			p.selectRow(0)
 		}
 	})
 	bind(ui.Alt, ui.KeyEnd, func() {
 		if len(p.rows) > 0 {
+			p.listBrowsing = true
 			p.selectRow(len(p.rows) - 1)
 		}
 	})
 	bind(command, ui.KeyHome, func() {
 		if len(p.rows) > 0 {
+			p.listBrowsing = true
 			p.selectRow(0)
 		}
 	})
 	bind(command, ui.KeyEnd, func() {
 		if len(p.rows) > 0 {
+			p.listBrowsing = true
 			p.selectRow(len(p.rows) - 1)
 		}
 	})
@@ -586,6 +681,10 @@ func (p *quickPanelState) selectAndPaste(index int, plain bool) {
 	}
 	if index < len(p.rows) {
 		p.selectRow(index)
+		if p.inMultiSelect() {
+			p.toggleMultiSelect(p.rows[index])
+			return
+		}
 		p.restore(true, plain, false)
 	}
 }
@@ -597,7 +696,7 @@ func (p *quickPanelState) syncFloatingAnchors() {
 	scale := zoomScale(p.windowZoom)
 	panelW := int(qpPanelWidth * scale)
 	panelH := int(qpPanelHeight * scale)
-	if p.onUpdate != nil && (p.menu != "" || p.previewEntry() != nil) {
+	if p.onUpdate != nil && (p.menu != "" || p.inMultiSelect() || p.previewEntry() != nil) {
 		bounds := p.satelliteAnchorBounds(panelW, panelH)
 		if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight || bounds != p.satelliteAnchor {
 			p.satelliteAnchor = bounds
@@ -822,6 +921,9 @@ func qpFileExtensionBadge(e qpEntry) string {
 
 func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette, i int, e qpEntry, staleQuery bool) ui.Element {
 	selected := i == p.selected && !p.suggestFocused
+	inMulti := p.inMultiSelect()
+	order := p.multiOrder(e.id)
+	checked := order > 0
 	ink, quiet := a.foreground, a.quiet
 	if selected {
 		ink = a.white
@@ -830,10 +932,31 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 	b := ui.ButtonBase(c).Label(p.tr("历史：")+e.title).KeepFocus().FillWidth().Height(30).Shrink(0).Padding(0, 10, 0, 6).Radius(7).Row().Gap(8).AlignItems(ui.Center).TextColor(ink)
 	if selected {
 		b.Background(a.primary)
+	} else if checked {
+		b.Background(a.primary.Alpha(.12))
 	} else if b.Hovered() && !p.keyboard {
 		b.Background(a.muted)
 	}
 	b.Children(func() {
+		if inMulti {
+			badge := ui.Row(c.Key("order")).Size(18, 18).Radius(9).Shrink(0).AlignItems(ui.Center).Justify(ui.Center)
+			switch {
+			case checked && selected:
+				badge.Background(a.white)
+				badge.Children(func() {
+					ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.primary)
+				})
+			case checked:
+				badge.Background(a.primary)
+				badge.Children(func() {
+					ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.white)
+				})
+			case selected:
+				badge.Border(1.5, a.white.Alpha(.72))
+			default:
+				badge.Border(1.5, a.quiet.Alpha(.55)).Background(a.background)
+			}
+		}
 		ui.Row(c).Width(24).Shrink(0).Justify(ui.Center).Children(func() {
 			if p.quickHasImagePreview(e) {
 				if img := p.quickImage(e); img.source != nil {
@@ -890,7 +1013,19 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 		}
 	}
 	mods := b.ClickModifiers()
-	b.OnClick(func() { p.selectRow(i); p.restore(true, mods&ui.Shift != 0, false) })
+	command := ui.Cmd
+	if runtime.GOOS != "darwin" {
+		command = ui.Ctrl
+	}
+	b.OnClick(func() {
+		p.selectRow(i)
+		if p.inMultiSelect() || mods&command != 0 {
+			p.toggleMultiSelect(e)
+			p.input.Focus()
+			return
+		}
+		p.restore(true, mods&ui.Shift != 0, false)
+	})
 	if b.RightClicked() {
 		p.selectRow(i)
 		p.openActions()
@@ -917,9 +1052,12 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 						continue
 					}
 					e := p.rows[at]
+					order := p.multiOrder(e.id)
 					b := ui.ButtonBase(c.Key(e.id)).Label(p.tr("图片：")+e.title).KeepFocus().Grow(1).MinWidth(0).Height(86).Padding(2).Radius(7).Border(2, a.border).Clip()
 					if at == p.selected {
 						b.BorderColor(a.primary)
+					} else if order > 0 {
+						b.BorderColor(a.primary.Alpha(.55))
 					}
 					b.Children(func() {
 						if img := p.quickImage(e); img.source != nil {
@@ -931,7 +1069,12 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 						} else {
 							k.ShimmerBox(c.Key("img-skel"), 5).Fill()
 						}
-						ui.Row(c).Absolute().Right(4).Bottom(4).Children(func() { qpKeycap(c, p.commandLabel()+fmt.Sprint(row*3+col+1), a) })
+						if order > 0 {
+							ui.Row(c.Key("img-order")).Absolute().Left(5).Top(5).Size(18, 18).Radius(9).Background(a.primary).AlignItems(ui.Center).Justify(ui.Center).Children(func() {
+								ui.Text(c, strconv.Itoa(order)).FontSize(10.5 * zoomScale(p.textZoom)).Bold().TextColor(a.white)
+							})
+						}
+						ui.Row(c).Absolute().Right(4).Bottom(4).Children(func() { qpKeycap(c, p.commandLabel()+strconv.Itoa(row*3+col+1), a) })
 					})
 					if b.Hovered() && !p.keyboard && p.menu == "" && p.hovered != at {
 						p.hovered = at
@@ -944,7 +1087,19 @@ func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette
 						}
 					}
 					mods := b.ClickModifiers()
-					b.OnClick(func() { p.selectRow(at); p.restore(true, mods&ui.Shift != 0, false) })
+					command := ui.Cmd
+					if runtime.GOOS != "darwin" {
+						command = ui.Ctrl
+					}
+					b.OnClick(func() {
+						p.selectRow(at)
+						if p.inMultiSelect() || mods&command != 0 {
+							p.toggleMultiSelect(e)
+							p.input.Focus()
+							return
+						}
+						p.restore(true, mods&ui.Shift != 0, false)
+					})
 					if b.RightClicked() {
 						p.selectRow(at)
 						p.openActions()
@@ -964,10 +1119,18 @@ func (p *quickPanelState) emptyView(c *ui.Context, a qpPalette) {
 		title = p.tr(p.live.d.live.readError)
 	} else if p.query != "" {
 		title = p.tr("没有匹配“") + p.query + p.tr("”的内容")
-		hint = p.tr("试试其他关键词或筛选条件")
+		if len(p.multiIDs) > 0 {
+			hint = fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
+		} else {
+			hint = p.tr("试试其他关键词或筛选条件")
+		}
 	} else if p.hasActiveFilter() {
 		title = p.tr("没有符合条件的内容")
-		hint = p.tr("试试其他关键词或筛选条件")
+		if len(p.multiIDs) > 0 {
+			hint = fmt.Sprintf(p.tr("已保留已选中的 %d 项，清空筛选即可查看"), len(p.multiIDs))
+		} else {
+			hint = p.tr("试试其他关键词或筛选条件")
+		}
 	}
 	ui.Column(c).FillWidth().MinHeight(220).Gap(10).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 		ui.Text(c, title).Role(ui.RoleHeading).FontSize(15 * zoomScale(p.textZoom)).Bold()
@@ -1012,8 +1175,12 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 	root := ui.Column(c).Fill().Background(a.background).TextColor(a.foreground)
 	windowchrome.DecorateFloatingRoot(win, c, root, a.border, k.Dark, true)
 	root.Children(func() {
+		if p.menu == "" && p.inMultiSelect() {
+			p.renderMultiSatellite(c, k, a)
+			return
+		}
 		e := p.previewEntry()
-		if e == nil {
+		if p.menu == "" && e == nil {
 			return
 		}
 		if p.menu == "" && p.quickHasImagePreview(*e) {
@@ -1026,12 +1193,11 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 		if p.menu == "" {
 			p.telemetry.onPreviewReady(e.id)
 		}
-		title := p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
-		if p.menu != "" {
-			title = p.tr("操作")
-			if p.menu == "devices" {
-				title = p.tr("发送到")
-			}
+		title := p.tr("操作")
+		if p.menu == "devices" {
+			title = p.tr("发送到")
+		} else if p.menu == "" && e != nil {
+			title = p.tr(e.kind) + " · " + e.age + p.tr(" · 来自 ") + e.source
 		}
 		header := ui.Text(c, title).FontSize(11 * zoomScale(p.textZoom)).TextColor(a.quiet).Shrink(0)
 		if p.menu != "" {
@@ -1039,11 +1205,15 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 		} else {
 			header.Padding(qpSatelliteHeaderPadTop, qpSatelliteHeaderPadSide, qpSatelliteHeaderPadBot, qpSatelliteHeaderPadSide)
 		}
-		if p.lastPreviewID != e.id {
-			p.lastPreviewID = e.id
-			p.satelliteScroll.Y = 0
+		scrollKey := "menu"
+		if e != nil {
+			scrollKey = e.id
+			if p.lastPreviewID != e.id {
+				p.lastPreviewID = e.id
+				p.satelliteScroll.Y = 0
+			}
 		}
-		scroll := k.Scroll(c.Key("satellite-scroll-" + p.menu + "-" + e.id)).TrackScroll(&p.satelliteScroll).Grow(1).MinHeight(0)
+		scroll := k.Scroll(c.Key("satellite-scroll-" + p.menu + "-" + scrollKey)).TrackScroll(&p.satelliteScroll).Grow(1).MinHeight(0)
 		scroll.Children(func() {
 			if p.menu != "" {
 				ui.Column(c).FillWidth().Padding(qpSatelliteMenuListPad).Gap(qpSatelliteMenuRowGap).Children(func() {
@@ -1101,7 +1271,7 @@ func (p *quickPanelState) renderSatellite(c *ui.Context, win *mygo.Window) {
 			ui.Text(c, p.tr("↑↓ 选择 · ⏎ 执行 · esc 返回")).FontSize(11*zoomScale(p.textZoom)).TextColor(a.quiet).Padding(10, 12).Shrink(0)
 		}
 	})
-	if p.visible && (p.menu != "" || p.previewEntry() != nil) && p.onUpdate != nil {
+	if p.visible && (p.menu != "" || p.inMultiSelect() || p.previewEntry() != nil) && p.onUpdate != nil {
 		if w, h := p.satelliteSize(); w != p.satelliteWidth || h != p.satelliteHeight {
 			p.onUpdate()
 		}

@@ -354,7 +354,9 @@ func (e *Engine) runSubmission(ctx context.Context, req SubmitRequest, entry *su
 		}
 		if failure == nil && processed.policy.Persist {
 			e.enqueueCommitEnrichment(entry.auditGen, string(historyID), string(historyKindOf(processed.item.Type)), processed.policy.Tags)
-			e.publishCue(historyID, processed)
+			if !req.suppressCue {
+				e.publishCue(historyID, processed)
+			}
 		}
 		if req.action != nil && failure == nil && historyID != "" && traceID != "" {
 			committedActionTrace = traceID
@@ -490,7 +492,7 @@ func (e *Engine) CommitContent(ctx context.Context, req CommitRequest) (Submissi
 	if derr != nil {
 		return SubmissionResult{}, derr
 	}
-	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs, localOnly: req.LocalOnly}, req.CancelOnContext)
+	return e.commitSubmission(ctx, SubmitRequest{RequestID: req.RequestID, LeaseID: req.LeaseID, Origin: OriginExplicit, BackendIDs: ids, DeviceIDs: devs, localOnly: req.LocalOnly, suppressCue: req.SuppressCue}, req.CancelOnContext)
 }
 
 // CommitAutomaticText processes a host capture without changing clipboard state.

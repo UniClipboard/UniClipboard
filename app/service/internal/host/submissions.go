@@ -161,6 +161,8 @@ func (n *Node) commitExplicitContent(ctx context.Context, v api.SubmitInput) (en
 		RequestID:       engine.RequestID(v.RequestID),
 		LeaseID:         h.LeaseID,
 		DeviceIDs:       deviceIDs(v.DeviceIDs),
+		LocalOnly:       v.LocalOnly,
+		SuppressCue:     v.SuppressCue,
 	})
 	return out, apiErr0(err)
 }
@@ -224,6 +226,8 @@ func submitDigest(v api.SubmitInput) [32]byte {
 
 	writeString(v.RequestID)
 	writeString(v.HistoryID)
+	writeBool(v.LocalOnly)
+	writeBool(v.SuppressCue)
 	writeUint64(uint64(len(v.DeviceIDs)))
 	for _, id := range v.DeviceIDs {
 		writeString(id)

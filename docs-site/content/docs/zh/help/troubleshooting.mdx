@@ -41,20 +41,29 @@ description: 常见错误的原因与处理方法。
 
 设备间同步会先通过 DERP（`*.ipn.dev`）完成引导握手，再自动升级为局域网 UDP 直连。开启 Clash、Mihomo 等 TUN 模式代理时，常见以下现象：
 
-- **节点故障导致直接显示离线**：若 `*.ipn.dev` 命中了代理兜底规则（`MATCH`）且当前代理节点不可用，连初始握手都无法完成，设备会直接显示离线。
+- **节点故障导致直接显示离线**：若 `*.ipn.dev` 或 `*.tailscale.com`（DERP 节点表与引导握手）命中了代理兜底规则（`MATCH`）且当前代理节点不可用，或被 Fake-IP 异常劫持，连初始握手都无法完成，设备会直接显示离线。
 - **一直走 DERP 中继导致速率只有几十到一百多 KB/s**：如果局域网直连未建立，流量会被转发到海外 DERP 节点，叠加 300–500 ms 延迟与 TCP-over-TCP 拥塞，传大文件或图片会明显变慢甚至超时。
 
 建议排查与配置：
 
 1. **Android 端优先配置分应用绕过（最稳）**：由于 Android 的 `VpnService` 仅允许 VPN 应用自身保护套接字，Unic 无法在应用内绕过第三方 TUN VPN。请在 Clash / Mihomo / v2rayNG 等代理软件的「访问控制 / 分应用代理」中将 **Unic** 加入**绕过名单**，并确认代理未阻断 UDP。
 2. **开启绕过私有网络 / 放行局域网网段**：在 Android 端 Clash 或同类代理软件的网络/VPN 设置中，务必开启 **绕过私有网络 / 绕过局域网**（排除私有局域网路由 `192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`），桌面端 TUN 路由同样需要排除上述网段，让两端可以直接互通局域网 UDP。
-3. **直连 DERP 与中转域名**：在 Clash 规则中将以下域名设为 `DIRECT`，避免引导与中转流量绕行慢速节点：
+3. **直连 DERP 与中转域名**：在 Clash 规则最前面将以下域名设为 `DIRECT`，避免引导与中转流量绕行慢速或失效节点：
    ```yaml
    rules:
      - DOMAIN-SUFFIX,ipn.dev,DIRECT
+     - DOMAIN-SUFFIX,tailscale.com,DIRECT
      - DOMAIN,relay.uniclipboard.app,DIRECT
    ```
-4. **验证是否已升到直连**：配置完成后重新发送一次，可在桌面端[审计日志](../core-features/audit-log)中查看传输路径是否已从 **DERP 中继** 变为 **UDP 直连**。
+4. **开启 Fake-IP 时配置 `fake-ip-filter`**：若 Clash 启用了 `enhanced-mode: fake-ip`，请将上述域名加入过滤列表，避免返回 `198.18.x.x` 假 IP 导致建连失败：
+   ```yaml
+   dns:
+     fake-ip-filter:
+       - '+.ipn.dev'
+       - '+.tailscale.com'
+       - 'relay.uniclipboard.app'
+   ```
+5. **验证是否已升到直连**：配置完成后重新发送一次，可在桌面端[审计日志](../core-features/audit-log)中查看传输路径是否已从 **DERP 中继** 变为 **UDP 直连**。
 
 ## macOS 15+ 上同一局域网无法直连（本地网络权限）
 

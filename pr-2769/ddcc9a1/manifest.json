@@ -1,0 +1,408 @@
+{
+  "generatedAt": "2026-12-07T14:53:28Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 8 个桌面端 UI 文件变更，已编排 6 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/cmd/unic-desktop/cue_entry.go",
+    "app/desktop/cmd/unic-desktop/roles_fixture_e2e.go",
+    "app/desktop/cmd/unic-desktop/stack_entry.go",
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/acceptance_audit_perf_clock_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_persistence_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_pulses_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_shared_cap_test.go",
+    "app/desktop/e2e/acceptance_audit_perf_test.go",
+    "app/desktop/e2e/acceptance_test.go",
+    "app/desktop/e2e/cases/audit-perf-clock-rollback.txtar",
+    "app/desktop/e2e/cases/audit-perf-cue-background.txtar",
+    "app/desktop/e2e/cases/audit-perf-persistence.txtar",
+    "app/desktop/e2e/cases/audit-perf-pulses-fifo.txtar",
+    "app/desktop/e2e/cases/audit-perf-shared-cap.txtar",
+    "app/desktop/e2e/cases/audit-perf-view.txtar",
+    "app/desktop/internal/desktopui/acceptance_audit_perf_view_test.go",
+    "app/desktop/internal/desktopui/acceptance_test.go",
+    "app/desktop/internal/desktopui/audit_management.go",
+    "app/desktop/internal/desktopui/audit_perf.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/resourcereport/report.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "动作提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "接收进度提示",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 控制条",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "悬浮 Stack 光标卡片",
+      "reason": "检测到对应浮窗实现变更"
+    },
+    {
+      "surface": "审计日志工作区",
+      "reason": "检测到 audit 视图或详情组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "cue-light",
+      "title": "动作提示",
+      "page": "cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 3.295405779,
+      "mp4": "cue-light.mp4",
+      "gif": "cue-light.gif",
+      "screenshots": [
+        {
+          "file": "cue-light-01-step-3.png",
+          "name": "step-3",
+          "caption": "截图记录主动作的悬停状态。",
+          "width": 1036,
+          "height": 200
+        },
+        {
+          "file": "cue-light-02-step-6.png",
+          "name": "step-6",
+          "caption": "截图记录关闭按钮及动作胶囊的反馈状态。",
+          "width": 1036,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察动作提示浮窗及快捷操作胶囊布局。",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停主动作“打开链接”，检查高亮反馈。",
+          "target": "打开链接",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录主动作的悬停状态。",
+          "target": "cue-light-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停次要动作“生成二维码”，检查反馈样式。",
+          "target": "生成二维码",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "悬停关闭按钮，检查其独立反馈。",
+          "target": "关闭",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录关闭按钮及动作胶囊的反馈状态。",
+          "target": "cue-light-02-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "receive-cue-light",
+      "title": "接收进度提示",
+      "page": "receive-cue",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.168574681,
+      "mp4": "receive-cue-light.mp4",
+      "gif": "receive-cue-light.gif",
+      "screenshots": [
+        {
+          "file": "receive-cue-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录接收提示与设备信息。",
+          "width": 934,
+          "height": 200
+        },
+        {
+          "file": "receive-cue-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图记录进度、数据量和放弃接收按钮。",
+          "width": 934,
+          "height": 200
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察接收提示中的文件数量和来源设备。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录接收提示与设备信息。",
+          "target": "receive-cue-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "查看接收进度和已传输的数据量。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录进度、数据量和放弃接收按钮。",
+          "target": "receive-cue-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-light",
+      "title": "悬浮 Stack 控制条",
+      "page": "stack",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 2.144341507,
+      "mp4": "stack-light.mp4",
+      "gif": "stack-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-light-01-step-1.png",
+          "name": "step-1",
+          "caption": "记录当前 Stack 卡片与序号。",
+          "width": 1208,
+          "height": 248
+        },
+        {
+          "file": "stack-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图确认切换后的 Stack 预览内容。",
+          "width": 1208,
+          "height": 248
+        }
+      ],
+      "steps": [
+        {
+          "action": "screenshot",
+          "caption": "记录当前 Stack 卡片与序号。",
+          "target": "stack-light-01-step-1.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击下一张切换卡片。",
+          "target": "下一张",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查序号及预览标题是否随选择更新。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图确认切换后的 Stack 预览内容。",
+          "target": "stack-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "stack-cursor-light",
+      "title": "悬浮 Stack 光标卡片",
+      "page": "stack-cursor",
+      "theme": "light",
+      "width": 1200,
+      "height": 760,
+      "pixelScale": 2,
+      "durationSec": 1.3478481,
+      "mp4": "stack-cursor-light.mp4",
+      "gif": "stack-cursor-light.gif",
+      "screenshots": [
+        {
+          "file": "stack-cursor-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "width": 612,
+          "height": 340
+        },
+        {
+          "file": "stack-cursor-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "截图检查悬停状态下的堆叠卡片和猫咪位置。",
+          "width": 612,
+          "height": 340
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察悬浮 Stack 卡片的整体布局与当前项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录卡片、当前项和猫咪的位置。",
+          "target": "stack-cursor-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查悬停状态下的堆叠卡片和猫咪位置。",
+          "target": "stack-cursor-light-02-step-4.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-light",
+      "title": "审计日志与传输路径详情（浅色）",
+      "page": "audit",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.350676104,
+      "mp4": "audit-light.mp4",
+      "gif": "audit-light.gif",
+      "screenshots": [
+        {
+          "file": "audit-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "呈现当前记录的传输路径与阶段时间线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "查看该记录对应的来源信息和传输时间线。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "展示第二条记录的传输路径与详情。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看审计列表与当前追踪详情。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "呈现当前记录的传输路径与阶段时间线。",
+          "target": "audit-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到 418 KB 的远端接收记录。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "查看该记录对应的来源信息和传输时间线。",
+          "target": "audit-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "再切换到另一条远端接收记录。",
+          "target": "收到远端内容 · 264 B",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "展示第二条记录的传输路径与详情。",
+          "target": "audit-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "audit-dark",
+      "title": "审计日志与传输路径详情（深色）",
+      "page": "audit",
+      "theme": "dark",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 3.886967946,
+      "mp4": "audit-dark.mp4",
+      "gif": "audit-dark.gif",
+      "screenshots": [
+        {
+          "file": "audit-dark-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录详情卡片、阶段信息与状态色的整体对比。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "audit-dark-02-step-5.png",
+          "name": "step-5",
+          "caption": "记录切换后的详情卡片与传输状态对比效果。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "先观察当前深色审计详情页与所选追踪。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录详情卡片、阶段信息与状态色的整体对比。",
+          "target": "audit-dark-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "hover",
+          "caption": "查看处理阶段的完成状态色与卡片背景对比。",
+          "target": "已完成",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到远端接收追踪，检查传输路径详情中的状态色。",
+          "target": "收到远端内容 · 418.0 KB",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换后的详情卡片与传输状态对比效果。",
+          "target": "audit-dark-02-step-5.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

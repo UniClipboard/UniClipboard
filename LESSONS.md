@@ -24,4 +24,38 @@ Rules:
 
 ## Active Lessons
 
-<!-- No active lessons yet. Nightly review (.agents/skills/knowledge-loop/SKILL.md) appends entries here. -->
+### L-001: Update Nix `vendorHash` whenever Go dependencies change
+- **Rule**: Whenever modifying `go.mod` or `go.sum`, update `vendorHash` in both `nix/package.nix` and `nix/unic.nix` in the same commit.
+- **Why**: Bumping or adding Go modules invalidates the vendored dependency hash and breaks the Nix CI check after push.
+- **Evidence**: `7ae3db242` (2026-12-07, `Review-Source: ci`) — Nix `vendorHash` in `nix/package.nix` and `nix/unic.nix` was not updated after bumping `tailcat` to `v0.7.0-unic.2`
+- **Seen**: 1× (2026-12-07)
+
+### L-002: Persist a removal tombstone atomically when auto-registering defaults
+- **Rule**: When startup or live plugin activation auto-registers default resources (such as default channels), persist an explicit removal decision atomically in the same transaction as user deletion so reconciliation never recreates a user-removed item.
+- **Why**: Treating an absent row as never registered causes startup or live activation to silently undo explicit user deletions.
+- **Evidence**: `55d4ad4e7` (2026-12-07, `Review-Source: coderabbit`) — default channel auto-registration recreated explicitly removed channels until removal was persisted atomically with deletion
+- **Seen**: 1× (2026-12-07)
+
+### L-003: Preserve `nil` vs empty slice `[]` in JSON APIs with distinct semantics
+- **Rule**: When a JSON slice field distinguishes omitted/`nil` (e.g., default/broadcast) from an explicit empty slice `[]` (e.g., no targets / local-only), do not use a plain `[]T` with `json:"...,omitempty"`; use `*[]T` or custom `MarshalJSON`.
+- **Why**: Go's `encoding/json` omits both `nil` and non-nil empty slices under `omitempty`, silently converting an explicit empty list into the default broadcast path.
+- **Evidence**: `7535fff53` (2026-12-07, PR #2745 review) — `localapi.SubmitInput.DeviceIDs` with `omitempty` dropped explicit empty `[]`, bypassing local-only validation
+- **Seen**: 1× (2026-12-07)
+
+### L-004: Guard async Desktop UI callbacks against stage or session transitions
+- **Rule**: Before mutating Desktop UI state or applying clipboard actions from an asynchronous callback, verify that the screen stage or panel session token is still current and discard stale completions.
+- **Why**: Late async completions arriving after the user advances a setup stage or closes a Quick Panel session overwrite active state or apply unintended actions.
+- **Evidence**: `a8c743886` (2026-12-07) — late async v1 detection result overwrote setup `Stage` after entering the accessibility step; `bbb283d8a` (2026-12-07, PR #2745 review) — async merged text could apply after the Quick Panel session ended
+- **Seen**: 1× (2026-12-07)
+
+### L-005: Keep primary collapsible toggles reachable above the 720px fold in Desktop UI
+- **Rule**: Place primary interactive toggles and entry controls above long dynamic schema forms (within the default 720px Desktop E2E viewport) so users and `ui-click` E2E steps can reach them without offscreen misses.
+- **Why**: Rendering a collapsed toggle below an expanded settings form pushes it past Y=720 in the default test window, breaking E2E click reachability and discoverability.
+- **Evidence**: `8d37cd309` (2026-12-07, `Review-Source: ci`) — collapsed new-instance toggle rendered offscreen at Y=832 in a 720px window, causing `external-sync-workflow` `ui-click` failure
+- **Seen**: 1× (2026-12-07)
+
+### L-006: Retry `WinError 32` on Windows temp-dir cleanup after binary execution
+- **Rule**: In Windows smoke or release scripts that execute a freshly unpacked `.exe` inside a temporary directory, wrap cleanup in a bounded retry loop for `WinError 32` (sharing violation) instead of relying on immediate `TemporaryDirectory` teardown.
+- **Why**: Windows OS handle release or AV scanning briefly locks a recently exited executable, causing deterministic cleanup failures right after a passing smoke check.
+- **Evidence**: `06006daed` (2026-12-07, `Review-Source: ci`) — Windows ARM64 CLI smoke cleanup hit `WinError 32` while deleting the just-exited `unic.exe`
+- **Seen**: 1× (2026-12-07)

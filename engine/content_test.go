@@ -149,7 +149,7 @@ func TestImportValidation(t *testing.T) {
 		"no source":       {ContentInput{Files: []FileInput{{Name: "a", Size: 1}}}, CodeInvalidArgument},
 		"both sources":    {ContentInput{Files: []FileInput{{Name: "a", Size: 1, Reader: strings.NewReader("a"), Source: pathSource{"x"}}}}, CodeInvalidArgument},
 		"negative size":   {ContentInput{Files: []FileInput{{Name: "a", Size: -1, Reader: strings.NewReader("")}}}, CodeInvalidArgument},
-		"over file limit": {ContentInput{Files: []FileInput{{Name: "a", Size: 3 << 30, Reader: strings.NewReader("")}}}, CodeLimitExceeded},
+		"over file limit": {ContentInput{Files: []FileInput{{Name: "a", Size: 5 << 30, Reader: strings.NewReader("")}}}, CodeLimitExceeded},
 		"reader fails":    {ContentInput{Files: []FileInput{{Name: "a", Size: 5, Reader: io.MultiReader(strings.NewReader("ab"), errReader{})}}}, CodeInvalidArgument},
 	}
 	for name, c := range cases {

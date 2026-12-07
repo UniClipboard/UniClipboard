@@ -179,9 +179,29 @@ func (d *viewState) liveSettingsContent(c *ui.Context, k desktopkit.Kit) {
 			}
 		})
 		group("limits", d.tr("文件传输"), func() {
-			n := int(cfg.Limits.MaxFileBytes / (1 << 20))
-			number("limit", d.tr("单文件传输上限"), d.tr("双向限制单个文件的最大传输大小。"), &n, []int{10, 50, 100, 500}, "MB", false, false)
-			cfg.Limits.MaxFileBytes = config.Size(n) * (1 << 20)
+			label := d.tr("单文件传输上限")
+			k.SettingsRow(c.Key("limit"), desktopkit.SettingsRowProps{Label: label, Description: d.tr("双向限制单个文件的最大传输大小。")}, nil, func() {
+				presets := []int64{10 << 20, 50 << 20, 100 << 20, 500 << 20, 1 << 30, 2 << 30, 0}
+				items := make([]desktopkit.SelectItem, 0, len(presets)+1)
+				for _, size := range presets {
+					text := strings.Replace(humanBytes(size), ".0 ", " ", 1)
+					if size == 0 {
+						text = d.tr("无限制")
+					}
+					items = append(items, desktopkit.SelectItem{Value: strconv.FormatInt(size, 10), Label: text})
+				}
+				current := int64(cfg.Limits.MaxFileBytes)
+				value := strconv.FormatInt(current, 10)
+				if !slices.Contains(presets, current) {
+					items = append(items, desktopkit.SelectItem{Value: value, Label: value + " B"})
+				}
+				if k.Select(c, desktopkit.SelectProps{Label: label, Value: &value, Items: items, Disabled: l.showBusy()}).Changed && !l.busy {
+					if size, err := strconv.ParseInt(value, 10, 64); err == nil {
+						cfg.Limits.MaxFileBytes = config.Size(size)
+						changed = true
+					}
+				}
+			})
 		})
 		d.relaySettingsGroup(c, k, &cfg, &changed)
 

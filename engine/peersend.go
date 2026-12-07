@@ -404,6 +404,10 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 					startSession = next
 				}
 				s := startSession
+				if b.id == BackendTailcat && pv.set.hasLargeFile() && !b.peerSupportsLargeFiles(s.peerID) {
+					sendOutcome, sendCode = reportPeerSendStartFailure(ctx, h, k, newErr(CodeLimitExceeded, "the receiving device needs an update for files over 2 GiB"))
+					return
+				}
 				if containsOriginalImage(pv.set) {
 					caps, supported := b.pb.(interface{ SupportsOriginalImages(string) bool })
 					if !supported || !caps.SupportsOriginalImages(s.peerID) {
@@ -596,6 +600,11 @@ func (b *peerProcBackend) Submit(ctx context.Context, v backendView, h backendHo
 		}
 	}
 	return true, nil
+}
+
+func (b *peerProcBackend) peerSupportsLargeFiles(peerID string) bool {
+	caps, ok := b.pb.(interface{ SupportsLargeFiles(string) bool })
+	return ok && caps.SupportsLargeFiles(peerID)
 }
 
 func (b *peerProcBackend) relayPlanForPeer(v backendView, peerID string) (relayPlan, bool) {

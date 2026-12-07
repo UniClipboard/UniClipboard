@@ -20,7 +20,7 @@ description: 关于 Unic v2 同步、数据、隐私与迁移的常见问题。
 默认会自动同步文本、图片和文件。以下情况不会：
 
 - 关闭了 `sync.enabled` 或 `sync.automatic`；
-- 文件超过 `limits.max_file_bytes`（默认 100 MB）或 `auto_file_max_bytes`；
+- 文件超过 `limits.max_file_bytes`（默认 1 GiB）或该同步后端的 `auto_file_max_bytes`；
 - 复制的是文件夹（默认不自动同步，需要手动发送）；
 - 插件设置了 `block_sync` 并失败。
 

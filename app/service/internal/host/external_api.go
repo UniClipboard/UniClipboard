@@ -295,7 +295,7 @@ func (n *Node) ExternalSystemSnapshot(ctx context.Context) (clip.Snapshot, error
 func (n *Node) ExternalWrite(ctx context.Context, input engine.ContentInput, mode string, syncEnabled bool, id engine.RequestID) (engine.SyncDisposition, uint64, error) {
 	maxFile := int64(n.cfg.Current().Limits.MaxFileBytes)
 	for _, file := range input.Files {
-		if file.Size > maxFile {
+		if maxFile > 0 && file.Size > maxFile {
 			return "", 0, adapterError(engine.CodeLimitExceeded)
 		}
 	}

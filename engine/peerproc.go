@@ -150,7 +150,7 @@ func (b *peerProcBackend) snapshot() (rpc.SyncState, error) {
 		SyncEnabled:       set.Sync.Enabled,
 		Introduce:         set.Sync.Introductions,
 		Policy:            rpc.BackendPolicy{Text: pol.Text, Images: pol.Images, Files: pol.Files, AutoFileMaxBytes: rpc.U64(max(pol.AutoFileMaxBytes, 0))},
-		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(set.Limits.MaxFileBytes, 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
+		Limits:            rpc.StateLimits{MaxFileBytes: rpc.U64(max(set.Limits.fileByteLimit(), 0)), MaxTotalBytes: rpc.U64(max(set.Limits.MaxTotalBytes, 0))},
 		NetworkGeneration: rpc.U64(gen),
 		Peers:             []rpc.StatePeer{}, Rejected: []rpc.StateRejected{},
 	}

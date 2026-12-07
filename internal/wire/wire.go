@@ -25,8 +25,9 @@ const (
 	Version              = 1
 	MaxControl           = 1 << 20  // largest JSON control message
 	MaxPartBytes         = 64 << 20 // in-memory format (text, HTML, PNG), same cap as mygo
-	MaxFileBytes         = 2 << 30  // one file
 	MaxTotal             = 4 << 30  // whole clipboard message
+	MaxFileBytes         = MaxTotal
+	LegacyMaxFileBytes   = 2 << 30
 	MaxParts             = 4096
 	MaxRelayChunkBytes   = (4 << 20) + 64 // max chunk size (4 MiB) + AEAD tag headroom
 	MaxDeviceInfoControl = 128
@@ -39,6 +40,7 @@ const (
 	CapDeviceInfo         = "device_info"
 	CapOriginalImages     = "original_images"
 	CapOriginalImagesV2   = "original_images_v2"
+	CapLargeFiles         = "large_files"
 
 	ClipAckReceived  = "received"
 	ClipAckDiscarded = "discarded"

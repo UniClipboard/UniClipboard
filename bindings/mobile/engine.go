@@ -162,9 +162,6 @@ func loadSettingsOrDefault(path string, cfg engineConfigDTO) (engine.Settings, e
 	if err == nil {
 		saved := def
 		if uerr := json.Unmarshal(raw, &saved); uerr == nil {
-			if saved.Limits.MaxFileBytes == 0 {
-				saved.Limits.MaxFileBytes = def.Limits.MaxFileBytes
-			}
 			if saved.Limits.MaxTotalBytes == 0 {
 				saved.Limits.MaxTotalBytes = def.Limits.MaxTotalBytes
 			}

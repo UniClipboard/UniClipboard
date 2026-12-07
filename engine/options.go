@@ -141,7 +141,7 @@ func DefaultSettings() Settings {
 	return Settings{
 		FileCache: FileCacheSettings{MaxBytes: 500 << 20},
 		History:   HistoryCleanupSettings{AutoCleanup: true, RetentionDays: 180, ExcludedTags: []string{plugin.TagFavorite}},
-		Limits:    Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: wire.MaxTotal},
+		Limits:    Limits{MaxFileBytes: 1 << 30, MaxTotalBytes: wire.MaxTotal},
 		Sync:      SyncSettings{Enabled: true, Automatic: true, Files: true, Introductions: true},
 	}
 }
@@ -189,11 +189,11 @@ func (s Settings) validate() *Error {
 	}
 	for _, p := range s.BackendPolicies {
 		if p.AutoFileMaxBytes < 0 || p.AutoFileMaxBytes > wire.MaxFileBytes {
-			return errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (2GiB)", int64(wire.MaxFileBytes))
+			return errf(CodeInvalidArgument, "auto_file_max_bytes: must be between 0 and %d bytes (4GiB)", int64(wire.MaxFileBytes))
 		}
 	}
-	if f := s.Limits.MaxFileBytes; f <= 0 || f > wire.MaxFileBytes {
-		return errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 1 byte and %d bytes (2GiB)", int64(wire.MaxFileBytes))
+	if f := s.Limits.MaxFileBytes; f < 0 || f > wire.MaxFileBytes {
+		return errf(CodeInvalidArgument, "limits.max_file_bytes: must be between 0 (no separate limit) and %d bytes (4GiB)", int64(wire.MaxFileBytes))
 	}
 	if t := s.Limits.MaxTotalBytes; t <= 0 || t > wire.MaxTotal {
 		return errf(CodeInvalidArgument, "limits.max_total_bytes: must be between 1 byte and %d bytes (4GiB)", int64(wire.MaxTotal))

@@ -351,6 +351,9 @@ func (d *viewState) backupDisplayValue(key, value string) string {
 	}
 	switch key {
 	case "history.max_bytes", "file_cache.max_bytes", "limits.max_file_bytes", "limits.max_total_bytes":
+		if key == "limits.max_file_bytes" && value == "0" {
+			return d.tr("无限制")
+		}
 		if size, err := strconv.ParseInt(value, 10, 64); err == nil {
 			return humanBytes(size)
 		}

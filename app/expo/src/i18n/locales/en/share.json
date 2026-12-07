@@ -41,6 +41,8 @@
     "success": "Sent",
     "failed": "Send failed",
     "notStarted": "Sending did not start.",
+    "sizeLimitTitle": "Send size limit exceeded",
+    "sizeLimitMessage": "Go to Settings → Storage and raise the Single-file limit or Total content limit, then try again.",
     "offlineTitle": "Can't send",
     "offline": "The device is offline. Try again when it is online.",
     "selectHint": "Choose devices to send to",

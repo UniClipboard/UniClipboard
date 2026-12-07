@@ -289,7 +289,7 @@ func TestSettingsCompareAndSwap(t *testing.T) {
 	// One bad field keeps the whole previous value.
 	bad := got.Value
 	bad.DeviceName = "Other"
-	bad.Limits.MaxFileBytes = 0
+	bad.Limits.MaxFileBytes = -1
 	if _, err := n.e.UpdateSettings(bg, UpdateSettingsRequest{ExpectedRevision: got.Revision, Value: bad}); code(err) != CodeInvalidArgument {
 		t.Fatalf("invalid update: %v", err)
 	}

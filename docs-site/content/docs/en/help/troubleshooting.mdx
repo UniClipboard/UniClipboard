@@ -26,7 +26,8 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - Confirm both devices appear in `unic status` and are connected.
 - Check `sync.enabled`, `sync.automatic`, and `sync.files`.
 - Check the built-in sync type switches under `[plugins.instances."builtin.tailcat".sync]`.
-- Check whether the file exceeds `limits.max_file_bytes` (default 100 MB) or `auto_file_max_bytes`; when exceeded, auto-sync skips the entire copy, though manual send still works.
+- Check `limits.max_file_bytes` (default 1 GiB) on both devices. It applies to both manual and automatic sends. If only the backend's `auto_file_max_bytes` is exceeded, send manually.
+- If mobile shows **Send size limit exceeded**, check **Settings → Storage → Single-file limit** and **Total content limit** before retrying. For direct file transfers over 2 GiB, see [Sync settings](../core-features/sync).
 - Folders are not auto-synced by default; send them manually.
 - If using plugins, check whether any has `on_error = "block_sync"`.
 

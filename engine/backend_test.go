@@ -315,7 +315,7 @@ func TestBackendPoliciesAreEffectiveValidatedAndHotUpdated(t *testing.T) {
 		"unknown":  func(v *Settings) { v.BackendPolicies["nope"] = DefaultBackendPolicy() },
 		"negative": func(v *Settings) { v.BackendPolicies["test.a"] = BackendSyncPolicy{Text: true, AutoFileMaxBytes: -1} },
 		"huge": func(v *Settings) {
-			v.BackendPolicies["test.a"] = BackendSyncPolicy{Text: true, AutoFileMaxBytes: 3 << 30}
+			v.BackendPolicies["test.a"] = BackendSyncPolicy{Text: true, AutoFileMaxBytes: 5 << 30}
 		},
 	} {
 		cur := state(t, n.e).Settings

@@ -9,10 +9,10 @@ const (
 	MethodPeerReceivePart = "sync_host.receive_part"
 
 	MaxRecvRepBytes   = 64 << 20 // one in-memory representation
-	MaxRecvFileBytes  = 2 << 30  // one file
 	MaxRecvTotalBytes = 4 << 30  // whole clip
-	MaxOpenReceives   = 32       // granted and not yet finished, per binding
-	ReceiveOpenTTLMs  = 10_000   // a receive_id must be consumed within this
+	MaxRecvFileBytes  = MaxRecvTotalBytes
+	MaxOpenReceives   = 32     // granted and not yet finished, per binding
+	ReceiveOpenTTLMs  = 10_000 // a receive_id must be consumed within this
 
 	DecisionAccept  = "accept"
 	DecisionDiscard = "discard"

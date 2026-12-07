@@ -11,7 +11,7 @@ import java.io.IOException
 import java.util.UUID
 
 private const val MAX_SHARE_ITEMS = 64
-private const val MAX_SHARE_BYTES = 256L * 1024 * 1024
+private const val MAX_SHARE_BYTES = 4L * 1024 * 1024 * 1024
 private const val MAX_SHARE_TEXT = 256 * 1024
 
 internal class IncomingShare(private val context: Context) {

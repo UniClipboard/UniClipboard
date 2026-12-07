@@ -41,6 +41,8 @@
     "success": "发送成功",
     "failed": "发送失败",
     "notStarted": "发送未开始。",
+    "sizeLimitTitle": "超过发送大小上限",
+    "sizeLimitMessage": "请前往「设置 → 存储」，调高「单文件上限」或「内容总量上限」后重试。",
     "offlineTitle": "无法发送",
     "offline": "设备不在线，请在设备上线后重试",
     "selectHint": "选择要发送的设备",

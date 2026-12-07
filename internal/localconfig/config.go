@@ -31,7 +31,7 @@ import (
 
 // Hard caps of the wire protocol; limits in the file cannot exceed them.
 const (
-	HardMaxFile  = 2 << 30
+	HardMaxFile  = HardMaxTotal
 	HardMaxTotal = 4 << 30
 	// HardMaxHistory is the engine's default total storage budget, which
 	// history's own budget must fit in.
@@ -562,7 +562,8 @@ func IsValidTrayIcon(style string) bool {
 
 // Default returns the configuration used for keys the file leaves out.
 func Default() Config {
-	cleanup := engine.DefaultSettings().History
+	defaults := engine.DefaultSettings()
+	cleanup := defaults.History
 	return Config{
 		Desktop: Desktop{
 			ColorMode:          "system",
@@ -577,7 +578,7 @@ func Default() Config {
 			},
 		},
 		Logging: observability.Default().Logging, Telemetry: observability.Default().Telemetry,
-		Limits: Limits{MaxFileBytes: 100 << 20, MaxTotalBytes: HardMaxTotal},
+		Limits: Limits{MaxFileBytes: Size(defaults.Limits.MaxFileBytes), MaxTotalBytes: HardMaxTotal},
 		Sync:   Sync{Enabled: true, Automatic: true, Files: true, Introductions: true},
 		History: History{
 			AutoCleanup: cleanup.AutoCleanup, RetentionDays: cleanup.RetentionDays, MaxItems: cleanup.MaxItems,
@@ -931,8 +932,9 @@ const Template = `# unic configuration. Saving this file applies it at once.
 
 [limits]
 # Sizes are bytes, or strings like "512MB". Applies to transfers that start
-# after the change. Cannot exceed 2GiB per file / 4GiB per clipboard.
-# max_file_bytes = "100MB"
+# after the change. Use 0 for no separate per-file limit. Clipboard contents
+# remain capped at 4GiB.
+# max_file_bytes = "1GiB"
 # max_total_bytes = "4GiB"
 
 [history]

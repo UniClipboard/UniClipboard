@@ -19,6 +19,17 @@ func TestParseDefaultsAndValues(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(c, Default()) {
 		t.Fatalf("empty file: %+v, %v", c, err)
 	}
+	if got := c.Settings().Limits.MaxFileBytes; got != 1<<30 {
+		t.Fatalf("default file limit = %d, want 1 GiB", got)
+	}
+	atCap, err := Parse([]byte("[limits]\nmax_file_bytes = \"2GiB\""))
+	if err != nil || atCap.Settings().Limits.MaxFileBytes != 2<<30 {
+		t.Fatalf("2 GiB file limit = %d, err = %v", atCap.Settings().Limits.MaxFileBytes, err)
+	}
+	unlimited, err := Parse([]byte("[limits]\nmax_file_bytes = 0"))
+	if err != nil || unlimited.Settings().Limits.MaxFileBytes != 0 || unlimited.Settings().Limits.MaxTotalBytes != 4<<30 {
+		t.Fatalf("unlimited file limit: %+v, %v", unlimited.Limits, err)
+	}
 	c, err = Parse([]byte(`
 device_name = "laptop"
 [limits]
@@ -145,13 +156,13 @@ func TestParseRejects(t *testing.T) {
 		"syntax":              `device_name = `,
 		"bad url":             `rendezvous_url = "ftp://x"`,
 		"relative":            `inbox = "rel/dir"`,
-		"over hard cap":       "[limits]\nmax_file_bytes = \"3GiB\"",
+		"over hard cap":       "[limits]\nmax_file_bytes = \"5GiB\"",
 		"zero":                "[limits]\nmax_total_bytes = 0",
 		"bad size":            "[limits]\nmax_file_bytes = \"lots\"",
 		"wrong type":          "[sync]\nenabled = \"yes\"",
 		"old sync key":        "[sync]\ntext = false",
 		"other plugin":        "[plugins.instances.\"example.webdav\".sync]\ntext = false",
-		"bad threshold":       "[plugins.instances.\"builtin.tailcat\".sync]\nauto_file_max_bytes = \"3GiB\"",
+		"bad threshold":       "[plugins.instances.\"builtin.tailcat\".sync]\nauto_file_max_bytes = \"5GiB\"",
 		"text sync":           "[plugins.instances.\"builtin.text\".sync]\ntext = false",
 		"negative history":    "[history]\nmax_items = -1",
 		"history size":        "[history]\nmax_bytes = \"9GiB\"",

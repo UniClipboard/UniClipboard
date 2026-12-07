@@ -419,7 +419,7 @@ func checkClipLimits(parts []rpc.ClipPart, e *Engine) error {
 		if p.MIME == directory.ReferenceMIME || (p.MIME == directory.MIME && (n <= 0 || n > directory.MaxManifest)) {
 			return rpcErr(rpc.CodeInvalidArgument)
 		}
-		if n < 0 || (p.Kind == "file" && (n > wire.MaxFileBytes || n > lim.MaxFileBytes)) {
+		if n < 0 || (p.Kind == "file" && (n > wire.MaxFileBytes || n > lim.fileByteLimit())) {
 			return rpcErr(rpc.CodeLimitExceeded)
 		}
 		if p.Kind == "representation" {

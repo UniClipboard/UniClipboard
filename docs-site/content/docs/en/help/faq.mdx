@@ -20,7 +20,7 @@ Everything is stored in the local data directory (history database, local audit 
 Text, images, and files sync automatically by default. They will not sync when:
 
 - `sync.enabled` or `sync.automatic` is disabled;
-- A file exceeds `limits.max_file_bytes` (default 100 MB) or `auto_file_max_bytes`;
+- A file exceeds `limits.max_file_bytes` (default 1 GiB) or the backend's `auto_file_max_bytes`;
 - A folder is copied (not auto-synced by default; must be sent manually);
 - A plugin with `block_sync` fails.
 

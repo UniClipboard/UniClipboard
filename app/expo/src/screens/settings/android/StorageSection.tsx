@@ -48,9 +48,9 @@ const BAR_GAP = 3;
 const MB = 1024 * 1024;
 const GB = 1024 * MB;
 
-const CACHE_CAP_OPTIONS = [50 * MB, 200 * MB, 500 * MB, 1 * GB, 2 * GB];
-const MAX_FILE_OPTIONS = [10 * MB, 50 * MB, 100 * MB, 250 * MB, 500 * MB, 1 * GB];
-const MAX_TOTAL_OPTIONS = [500 * MB, 1 * GB, 2 * GB, 4 * GB, 8 * GB, 16 * GB];
+const CACHE_CAP_OPTIONS = [50 * MB, 200 * MB, 500 * MB, 1 * GB, 2 * GB, 4 * GB];
+const MAX_FILE_OPTIONS = [10 * MB, 50 * MB, 100 * MB, 250 * MB, 500 * MB, 1 * GB, 2 * GB, 0];
+const MAX_TOTAL_OPTIONS = [500 * MB, 1 * GB, 2 * GB, 4 * GB];
 
 function withCurrentBytes(presets: number[], current: number): number[] {
   return presets.includes(current) ? presets : [...presets, current].sort((a, b) => a - b);
@@ -221,7 +221,7 @@ export const StorageSection = memo(function StorageSection() {
     (bytes) => ({ value: String(bytes), label: formatCleanBytes(bytes) })
   );
   const maxFileOptions = withCurrentBytes(MAX_FILE_OPTIONS, settings.limits.max_file_bytes).map(
-    (bytes) => ({ value: String(bytes), label: formatCleanBytes(bytes) })
+    (bytes) => ({ value: String(bytes), label: bytes === 0 ? t('settings:live.unlimited') : formatCleanBytes(bytes) })
   );
   const maxTotalOptions = withCurrentBytes(MAX_TOTAL_OPTIONS, settings.limits.max_total_bytes).map(
     (bytes) => ({ value: String(bytes), label: formatCleanBytes(bytes) })

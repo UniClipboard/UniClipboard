@@ -81,7 +81,7 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 
 | 键 | 默认值 | 上限 |
 |---|---|---|
-| `max_file_bytes` | `"100MB"` | 单个文件 2 GiB |
+| `max_file_bytes` | `"1GiB"` | 单个文件最大 4 GiB。设为 `0` 时只按内容总量和存储配额限制文件大小。 |
 | `max_total_bytes` | `"4GiB"` | 单次剪贴板 4 GiB |
 
 ## `[sync]`
@@ -169,7 +169,7 @@ unic config apply ./my-config.toml    # 用整个文件替换配置
 text = true      # 文本、HTML 等非图片格式
 images = true
 files = true
-auto_file_max_bytes = "100MB"  # 自动同步时超过此大小的文件不发送（整次复制都不发送）；手动发送不受限；0 = 不额外限制
+auto_file_max_bytes = "100MB"  # 有文件超过此大小时跳过整次自动发送。手动发送仍受 limits.max_file_bytes 和 limits.max_total_bytes 约束。0 表示不额外限制。
 
 # 内置分类器：给新内容添加 builtin:text/image/files/folder/link 等标签
 [plugins.instances."builtin.classify"]

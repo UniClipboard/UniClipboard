@@ -81,7 +81,7 @@ Applies to transfers started after the change.
 
 | Key | Default | Maximum |
 |---|---|---|
-| `max_file_bytes` | `"100MB"` | 2 GiB per file |
+| `max_file_bytes` | `"1GiB"` | 4 GiB per file. Use `0` to apply only the content total and storage limits. |
 | `max_total_bytes` | `"4GiB"` | 4 GiB per clipboard item |
 
 ## `[sync]`
@@ -169,7 +169,7 @@ Built-in plugin settings:
 text = true      # Plain text, HTML, and other non-image formats
 images = true
 files = true
-auto_file_max_bytes = "100MB"  # Files larger than this are not auto-synced (the whole copy is skipped); manual send is unrestricted; 0 = no extra limit
+auto_file_max_bytes = "100MB"  # Skip the entire automatic send if a file is larger. Manual sends still obey limits.max_file_bytes and limits.max_total_bytes. 0 = no extra limit.
 
 # Built-in classifier: adds tags such as builtin:text/image/files/folder/link to new items
 [plugins.instances."builtin.classify"]

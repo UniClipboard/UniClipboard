@@ -155,7 +155,7 @@ func (e *Engine) prepareDirectory(ctx context.Context, c *contentObj, entry *sub
 		}
 		v := directory.Entry{Root: root, Path: entry.Path, Directory: entry.Directory, Size: entry.Size}
 		if !entry.Directory {
-			if len(in.Files) >= directory.MaxFiles || entry.Size > settings.Limits.MaxFileBytes || entry.Size < 0 {
+			if len(in.Files) >= directory.MaxFiles || entry.Size > settings.Limits.fileByteLimit() || entry.Size < 0 {
 				return newErr(CodeLimitExceeded, "directory file limit exceeded")
 			}
 			total += entry.Size

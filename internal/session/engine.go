@@ -788,7 +788,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 	}
 	bodyConn := &bodyDeadlineConn{Conn: conn}
 	w := wire.NewConn(bodyConn)
-	localCaps := []string{wire.CapOriginalImages, wire.CapOriginalImagesV2}
+	localCaps := []string{wire.CapOriginalImages, wire.CapOriginalImagesV2, wire.CapLargeFiles}
 	if !b.cfg.DisableClipAck {
 		localCaps = append(localCaps, wire.CapClipAck)
 	}
@@ -901,6 +901,7 @@ func (b *Backend) handshake(parent context.Context, r *runState, conn net.Conn, 
 			deviceInfoCap:    deviceInfoCap, deviceInfoWake: make(chan struct{}, 1),
 			originalImagesCap:   slices.Contains(h.Caps, wire.CapOriginalImages),
 			originalImagesV2Cap: slices.Contains(h.Caps, wire.CapOriginalImages) && slices.Contains(h.Caps, wire.CapOriginalImagesV2),
+			largeFilesCap:       slices.Contains(h.Caps, wire.CapLargeFiles),
 			done:                make(chan struct{}), exited: make(chan struct{}),
 		}
 		bodyConn.lastRxNs = &s.lastRxUnixNs
@@ -1041,6 +1042,7 @@ type session struct {
 	deviceInfoCap       bool
 	originalImagesCap   bool
 	originalImagesV2Cap bool
+	largeFilesCap       bool
 	deviceInfoWake      chan struct{}
 	deviceInfoAccepted  bool
 	link                peerLinkCache // guarded by b.mu
@@ -1940,6 +1942,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 		return rpc.SendResult{}, rpc.NewError(rpc.CodeConflict)
 	}
 	for _, part := range m.Clip.Parts {
+		if part.Kind == "file" && part.Size > wire.LegacyMaxFileBytes && !sess.largeFilesCap {
+			return rpc.SendResult{}, rpc.NewError(rpc.CodeLimitExceeded)
+		}
 		if part.Kind == "representation" && clip.IsOriginalImage(part.MIME) && !sess.originalImagesCap {
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
 		}
@@ -2239,6 +2244,9 @@ func (b *Backend) receive(s *session, m *wire.Clip) error {
 		return ErrProtocol
 	}
 	for _, part := range m.Parts {
+		if part.Kind == "file" && part.Size > wire.LegacyMaxFileBytes && !s.largeFilesCap {
+			return ErrProtocol
+		}
 		if part.Kind == "image" && !s.originalImagesCap {
 			return ErrProtocol
 		}
@@ -2480,6 +2488,13 @@ func (b *Backend) SupportsOriginalImagesV2(peerID string) bool {
 	defer b.mu.Unlock()
 	s := b.sessions[peerID]
 	return s != nil && !s.isDone() && s.originalImagesV2Cap
+}
+
+func (b *Backend) SupportsLargeFiles(peerID string) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	s := b.sessions[peerID]
+	return s != nil && !s.isDone() && s.largeFilesCap
 }
 
 // kick makes the peer's dialer look again at once.

@@ -110,7 +110,7 @@ clip 包含 wire_id/origin/at_ms/hash 和按原 wire 顺序排列的 parts。par
 
 ## 5. 接收准入、流与交付
 
-后端从可信 connected 会话读到 clip header 后，在读正文之前调用 receive_open，提交会话绑定与完整 clip 元数据。Engine 校验身份、生命周期、全局开关、本后端类型策略、跨后端传输身份、part 数/总字节和每项限制，先取得跨后端去重占位再预留完整声明大小；允许接收的最大 part 数仍 4096、内存单表示 64 MiB、单文件 2 GiB、总计 4 GiB。无符号大小转 int64 前检查，求和检测溢出。
+后端从可信 connected 会话读到 clip header 后，在读正文之前调用 receive_open，提交会话绑定与完整 clip 元数据。Engine 校验身份、生命周期、全局开关、本后端类型策略、跨后端传输身份、part 数/总字节和每项限制，先取得跨后端去重占位再预留完整声明大小。最大 part 数为 4096，普通内存表示最大 64 MiB，内容总计最大 4 GiB，单个文件可占满总量。无符号大小转 int64 前检查，求和检测溢出。
 
 不满足用户策略、当前限额或容量但 header 仍符合协议硬边界时，返回 discard/null；后端按声明长度读完丢弃，保持连接。身份已撤销、畸形/超协议硬上限的头不授予 drain 权限，关闭连接。不能用“为了保持连接”来接收无界长度。
 
@@ -204,7 +204,9 @@ provider code and group context out of public status and error text.
 The effective backend file policy is `Settings.Sync.Files && BackendSyncPolicy.Files`.
 External peer backends receive this effective policy in `SyncState.Policy.Files`; protocol version remains 1.
 Engine still checks file permission and receive limits at admission.
-The 100 MB default file limit applies to manual, automatic, and restore transfers.
+The 1 GiB default file limit applies to manual, automatic, and restore transfers.
+Zero disables the separate file limit. The configured content total and resource quotas still apply.
+The backend state publishes the configured total as the effective file limit when the separate limit is disabled.
 Default-cache reservations do not apply to custom receive files. All receives still obey transient resource limits.
 See [desktop runtime](../architecture/desktop-runtime.md).
 
@@ -256,6 +258,10 @@ routes reject these four MIME values when the peer lacks v2. The receiver
 rejects an unnegotiated v2 image part. These parts carry their original bytes
 without TIFF packing. PNG/JPEG/TIFF compatibility remains. The wire rules are in the
 [original clipboard image contract](original-image-contract.md#5-peer-and-external-channel-boundary).
+
+### Files over 2 GiB
+
+The built-in P2P transport advertises `large_files` in `wire.Hello.Caps` without changing wire version or body framing. File sends and P2P handoffs over 2 GiB require the peer to advertise the capability. A live legacy P2P target fails with `limit_exceeded` before content authorization or body writes. An incoming `clip` header with a file above 2 GiB from a peer without that capability closes the session. The receiving Engine still checks its own configured file and total limits. Relay keeps its separate payload cap and uses the same Engine receive limits when reading the envelope. A legacy Relay recipient may reject a large file.
 
 ### Concurrent receive handlers
 

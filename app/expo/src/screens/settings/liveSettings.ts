@@ -245,7 +245,9 @@ export function useLiveSettingGroups(
       ...(["max_file_bytes", "max_total_bytes"] as const).map((key) => field(
         key, t(`settings:live.${key}`), settings.limits[key],
         (value) => (old) => ({ ...old, limits: { ...old.limits, [key]: integer(value) } }),
-        formatFileSize(settings.limits[key]),
+        settings.limits[key] === 0 && key === "max_file_bytes"
+          ? t("settings:live.unlimited")
+          : formatFileSize(settings.limits[key]),
       )),
       field("file-cache-limit", t("settings:live.cacheLimit"), settings.file_cache.max_bytes,
         (value) => (old) => ({ ...old, file_cache: { max_bytes: integer(value) } }),

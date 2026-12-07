@@ -80,6 +80,7 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
         self.beta_groups = [
             {"id": "grp-internal", "type": "betaGroups", "attributes": {"name": "Internal Team", "isInternalGroup": True}},
             {"id": "grp-external", "type": "betaGroups", "attributes": {"name": "Public Beta", "isInternalGroup": False}},
+            {"id": "grp-external-2", "type": "betaGroups", "attributes": {"name": "Public Beta 2", "isInternalGroup": False}},
         ]
 
         state = self.state
@@ -260,16 +261,8 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
         self.assertEqual(self.state["submissions_posted"], [])
         self.assertEqual(receipt["attached_beta_group_ids"], ["grp-internal"])
 
-    def test_same_version_already_approved_attaches_directly_without_review(self):
-        # Even if a different version is in review, an already-approved version attaches directly.
-        self.state["active_builds"].append({
-            "id": "other-version-build",
-            "version": "3.3.0",
-            "build_number": "260",
-            "train_id": "train-330",
-            "sub_id": "sub-330",
-            "review_state": "IN_REVIEW",
-        })
+    def test_same_version_approval_does_not_activate_an_unsubmitted_build(self):
+        # An older approved build does not make this build available to external testers.
         self.state["approved_builds"].append({
             "id": "approved-320-build",
             "version": VERSION,
@@ -277,11 +270,11 @@ class TestFlightDistributeE2ETest(unittest.TestCase):
             "train_id": "train-320",
             "sub_id": "sub-248",
         })
-        receipt = self.run_cli("Public Beta")
-        self.assertEqual(receipt["status"], "distributed")
-        self.assertEqual(receipt["review_status"], "not_needed_version_approved")
-        self.assertEqual(self.state["groups_posted"], [["grp-external"]])
-        self.assertEqual(self.state["submissions_posted"], [])
+        receipt = self.run_cli("Internal Team, Public Beta, Public Beta 2")
+        self.assertEqual(receipt["status"], "waiting_for_review")
+        self.assertEqual(receipt["review_status"], "submitted")
+        self.assertEqual(self.state["groups_posted"], [["grp-internal"], ["grp-external", "grp-external-2"]])
+        self.assertEqual(self.state["submissions_posted"], ["ios-build"])
 
     def test_409_race_condition_defers_cleanly(self):
         self.state["race_409_build"] = {

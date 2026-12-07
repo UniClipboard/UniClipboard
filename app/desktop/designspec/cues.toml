@@ -1,0 +1,276 @@
+# Unified Pixel-Level Cue UI Alignment Contract (Single Source of Truth).
+# Compiled and validated by app/desktop/internal/desktopui/designspec.
+# Hard meta-invariants in the Go loader forbid loosening tolerances or pill geometry.
+
+version = 1
+
+[capsule_profile]
+pill_height_dip = 44.0
+pill_height_tolerance_dip = 0.5
+pill_min_width_dip = 180.0
+pill_max_width_dip = 640.0
+primary_button_height_dip = 32.0
+circular_button_size_dip = 30.0
+control_size_tolerance_dip = 0.5
+divider_width_dip = 1.0
+divider_height_dip = 16.0
+align_center_y_tolerance_dip = 0.5
+min_control_gap_dip = 4.0
+interior_color_tolerance_rgb = 2
+light_backdrop_hex = "#e3e8f2"
+dark_backdrop_hex = "#161922"
+corner_max_opaque_alpha = 179
+bottom_shadow_tail_max_alpha = 2
+text_contrast_min = 4.5
+icon_contrast_min = 3.0
+
+# ---------------------------------------------------------------------------
+# Action Cue (8 states: single / dual / triple / receive x4 / morph mid)
+# ---------------------------------------------------------------------------
+
+[[cues]]
+id = "action-cue:single"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg"
+min_interactive_controls = 2
+controls = [
+  { id = "primary", role = "button", kind = "primary_pill", name_key = "打开链接", color_token = "cue.accent_500" },
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:dual"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg"
+min_interactive_controls = 3
+controls = [
+  { id = "primary", role = "button", kind = "primary_pill", name_key = "打开链接", color_token = "cue.accent_500" },
+  { id = "sec_1", role = "button", kind = "ghost_pill", name_key = "文叔叔分享", divider_before = true },
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:triple"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg"
+min_interactive_controls = 4
+controls = [
+  { id = "primary", role = "button", kind = "primary_pill", name_key = "打开链接", color_token = "cue.accent_500" },
+  { id = "sec_1", role = "button", kind = "ghost_pill", name_key = "生成二维码", divider_before = true },
+  { id = "sec_2", role = "button", kind = "ghost_pill", name_key = "转纯文本" },
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:receive-determinate"
+family = "action"
+toolbar_name_key = "快捷操作"
+# Ambient progress gradient covers left portion; right interior stays cue.bg.
+pill_color_token = "cue.bg"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "放弃接收" },
+]
+
+[[cues]]
+id = "action-cue:receive-indeterminate"
+family = "action"
+toolbar_name_key = "快捷操作"
+# Gliding ambient wash band moves across pill; skip flat interior token check.
+pill_color_token = ""
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "放弃接收" },
+]
+
+[[cues]]
+id = "action-cue:receive-completed"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg+ok_wash"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:receive-failed"
+family = "action"
+toolbar_name_key = "快捷操作"
+pill_color_token = "cue.bg+err_bg"
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+[[cues]]
+id = "action-cue:morph-mid"
+family = "action"
+toolbar_name_key = "快捷操作"
+# Mid-morph cross-fades ambient wash and translates inner buttons vertically.
+pill_color_token = ""
+skip_control_align_y = true
+min_interactive_controls = 1
+controls = [
+  { id = "dismiss", role = "button", kind = "circular_30", name_key = "关闭" },
+]
+
+# ---------------------------------------------------------------------------
+# Floating Stack Cue (6 states: empty / single / active / full / error / completed)
+# ---------------------------------------------------------------------------
+
+[[cues]]
+id = "stack-cue:empty"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg"
+min_interactive_controls = 3
+controls = [
+  { id = "paste", role = "button", kind = "primary_pill", name_key = "粘贴", disabled = true },
+  { id = "skip", role = "button", kind = "ghost_pill", name_key = "跳过", disabled = true },
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出", divider_before = true },
+]
+
+[[cues]]
+id = "stack-cue:single"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg"
+min_interactive_controls = 3
+controls = [
+  { id = "paste", role = "button", kind = "primary_pill", name_key = "粘贴", color_token = "cue.accent_500" },
+  { id = "skip", role = "button", kind = "ghost_pill", name_key = "跳过" },
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出", divider_before = true },
+]
+
+[[cues]]
+id = "stack-cue:active"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg"
+min_interactive_controls = 5
+controls = [
+  { id = "prev", role = "button", kind = "circular_30", name_key = "上一张", divider_before = true },
+  { id = "next", role = "button", kind = "circular_30", name_key = "下一张" },
+  { id = "paste", role = "button", kind = "primary_pill", name_key = "粘贴", color_token = "cue.accent_500" },
+  { id = "skip", role = "button", kind = "ghost_pill", name_key = "跳过" },
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出", divider_before = true },
+]
+
+[[cues]]
+id = "stack-cue:full"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg"
+min_interactive_controls = 5
+controls = [
+  { id = "prev", role = "button", kind = "circular_30", name_key = "上一张", divider_before = true },
+  { id = "next", role = "button", kind = "circular_30", name_key = "下一张" },
+  { id = "paste", role = "button", kind = "primary_pill", name_key = "粘贴", color_token = "cue.accent_500" },
+  { id = "skip", role = "button", kind = "ghost_pill", name_key = "跳过" },
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出", divider_before = true },
+]
+
+[[cues]]
+id = "stack-cue:error"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg+err_bg"
+min_interactive_controls = 3
+controls = [
+  { id = "paste", role = "button", kind = "primary_pill", name_key = "粘贴", color_token = "cue.accent_500" },
+  { id = "skip", role = "button", kind = "ghost_pill", name_key = "跳过" },
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出", divider_before = true },
+]
+
+[[cues]]
+id = "stack-cue:completed"
+family = "stack"
+toolbar_name_key = "悬浮模式"
+expected_width_dip = 540.0
+pill_color_token = "cue.bg+ok_wash"
+min_interactive_controls = 1
+controls = [
+  { id = "exit", role = "button", kind = "circular_30", name_key = "退出" },
+]
+
+# ---------------------------------------------------------------------------
+# Dynamic Zero-Diff Outside Changed Regions Contracts
+# ---------------------------------------------------------------------------
+
+[[transitions]]
+id = "SPEC-CUE-DYN-ACTION-COUNTDOWN"
+scene = "action-cue:dual"
+action = "action_countdown_tick"
+allow_regions = ["dismiss"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-ACTION-HOVER-PRIMARY"
+scene = "action-cue:dual"
+action = "action_hover_primary"
+allow_regions = ["primary"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-ACTION-HOVER-DISMISS"
+scene = "action-cue:dual"
+action = "action_hover_dismiss"
+allow_regions = ["dismiss"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-RECEIVE-PROGRESS"
+scene = "action-cue:receive-determinate"
+action = "receive_progress_step"
+allow_regions = ["left_of_dismiss"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-STACK-INDEX-NEXT"
+scene = "stack-cue:active"
+action = "stack_index_next"
+allow_regions = ["left_of_prev"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-STACK-CAT-MOOD"
+scene = "stack-cue:active"
+action = "stack_cat_mood"
+allow_regions = ["cat_perch"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+[[transitions]]
+id = "SPEC-CUE-DYN-STACK-HOVER-PASTE"
+scene = "stack-cue:active"
+action = "stack_hover_paste"
+allow_regions = ["paste"]
+zero_bounds_shift = true
+zero_pixel_diff_outside = true
+
+# ---------------------------------------------------------------------------
+# Morph Keyframe Geometric Continuity Contracts
+# ---------------------------------------------------------------------------
+
+[[morphs]]
+id = "SPEC-CUE-MORPH-RECEIVE-TO-ACTION"
+scene = "action-cue:morph"
+toolbar_name_key = "快捷操作"
+dismiss_name_key = "关闭"
+keyframes = [0.0, 0.25, 0.52, 0.78, 1.0]
+dismiss_right_inset_dip = 6.0
+dismiss_right_inset_tolerance_dip = 1.5

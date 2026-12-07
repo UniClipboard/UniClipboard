@@ -116,7 +116,7 @@ transfer-e2e:
 	rg -q '^--- PASS: TestCLI ' .cache/0022/transfer.run.log
 
 # Canonical Desktop acceptance: catalogue, real processes, native window evidence.
-.PHONY: desktop-e2e desktop-e2e-list desktop-e2e-doctor desktop-designspec-full
+.PHONY: desktop-e2e desktop-e2e-list desktop-e2e-doctor desktop-designspec-full desktop-cue-gate desktop-cue-shots
 desktop-e2e:
 	python3 app/desktop/e2e/run.py run $(if $(SUITE),--suite "$(SUITE)") $(if $(INCLUDE_CASES),--include-cases "$(INCLUDE_CASES)") $(if $(CASE),--case "$(CASE)") $(if $(SHARD),--shard "$(SHARD)") $(if $(GUEST),--guest "$(GUEST)") $(if $(CONTROL),--control-dir "$(CONTROL)")
 desktop-e2e-list:
@@ -124,7 +124,11 @@ desktop-e2e-list:
 desktop-e2e-doctor:
 	python3 app/desktop/e2e/run.py doctor $(if $(SUITE),--suite "$(SUITE)") $(if $(CASE),--case "$(CASE)")
 desktop-designspec-full:
-	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -run TestDesignSpec ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/designspec
+	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -run '^TestDesignSpec' ./app/desktop/internal/desktopui ./app/desktop/internal/desktopui/designspec
+desktop-cue-gate:
+	UNIC_DESIGNSPEC_FULL=1 TMPDIR=/private/tmp go test -race -count=1 -v -run '^TestDesignSpecCue' ./app/desktop/internal/desktopui
+desktop-cue-shots:
+	UNIC_DESIGNSPEC_FULL=1 UNIC_DESIGNSPEC_SHOT_DIR=$(CURDIR)/.cache/cue-shots TMPDIR=/private/tmp go test -count=1 -run '^TestDesignSpecCueAlignment$$' ./app/desktop/internal/desktopui
 
 # Production trace processes, private local TLS receiver, no GUI or clipboard.
 .PHONY: traces-e2e

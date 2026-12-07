@@ -1,0 +1,87 @@
+{
+  "schema": "0053-step10-ios-route-diagnosis-v1",
+  "date": "2026-12-07",
+  "source_head": "1c3fffd35d2b883c1c3e57cb538a845b055ddef2",
+  "device": {
+    "name": "Unic 2738 iOS Native 20261207",
+    "udid": "C1E50402-B1A7-4AD2-961A-2845CE0775B7",
+    "runtime": "iOS 26.3 Simulator"
+  },
+  "first_failures": [
+    {
+      "route": "keyboard_heic_capture_and_lock_handoff",
+      "status": "FAIL",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T051901867835Z/receipt.json"
+    },
+    {
+      "route": "keyboard_gif_capture_and_lock_handoff",
+      "status": "FAIL",
+      "receipt": "/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T052148396405Z/receipt.json"
+    },
+    {
+      "route": "shortcuts_heif_select_file_initial",
+      "status": "NOT_RUN",
+      "reason": "The Files picker had no exposed local document provider",
+      "screenshot": "/private/tmp/unic2738-ios-keyboard-diagnostic/file-picker-browse.png"
+    }
+  ],
+  "controlled_results": [
+    {
+      "route": "keyboard_heic_capture_after_explicit_paste_permission",
+      "status": "PASS",
+      "source_bytes": 30962,
+      "history_seq": 1,
+      "kind": "image",
+      "part_kind": "rep",
+      "mime": "image/heic",
+      "source_part_and_blob_sha256": "ce6f5228e0c123414425e7f46cccfd4a945e0288e93308f0b915cf921bb0bea4",
+      "keyboard_binary_sha256": "c41b746f5e23e61c2d2c684651a9df60b68ae26b9f57a8d64e689a991e479e47",
+      "setup_limit": "The diagnostic installation used a new isolated App Group database initialized by a Go Engine host"
+    },
+    {
+      "route": "normal_system_keyboard_switch",
+      "status": "PASS",
+      "engine_close": "succeeded within four milliseconds",
+      "flock_after_switch": "FREE",
+      "lifecycle_log": "/private/tmp/unic2738-ios-keyboard-diagnostic/step10-lifecycle-notification-probe.log",
+      "lifecycle_log_sha256": "e3891bf372e0e2a1a5e15d9640601b953159496b4c10c327c7f8b7d7519fe518",
+      "keyboard_binary_sha256": "b1cbbe02f9301af0989091d7cc235c6bbb3578a714f78aa371314bb46941e6e8"
+    },
+    {
+      "route": "paste_alert_interrupted_keyboard_transition",
+      "status": "FAIL",
+      "flock_after_transition": "HELD",
+      "observed_view_exit_or_app_scene_notification": false,
+      "note": "The callback boundary is observed; no production fix is established"
+    },
+    {
+      "route": "shortcuts_get_clipboard_public_heif",
+      "status": "FAIL",
+      "observed": "Shortcuts requested a Content value before AppIntent.perform",
+      "content_graph": "empty item",
+      "screenshot": "/private/tmp/unic2738-ios-keyboard-diagnostic/shortcut-content-graph-second-result.png"
+    },
+    {
+      "route": "shortcuts_select_file_heif",
+      "status": "PASS",
+      "source_bytes": 496,
+      "source_fixture": "app/expo/e2e/fixtures/ios-clipboard/issue2738-still.heif",
+      "history_seq": 4,
+      "kind": "image",
+      "origin_kind": "explicit",
+      "part_kind": "rep",
+      "mime": "image/heif",
+      "source_part_and_blob_sha256": "4ab29d3bba5b9d57071be43cf83f0cc836caef29ba4519ea8bc5db52cdd10178",
+      "fixture_binary_sha256": "86acfabab2d47bcb3081b777d927ba3e7d61f6e93f86ac021d47484b7172e638",
+      "fixture_info_plist_sha256": "cd5b318fa2d197ea8ebb9ff9a07e2e71eda9184a5aaf0162c5b4dbeab9b9b1aa",
+      "screenshot": "/private/tmp/unic2738-ios-files-fixture/after-select.png",
+      "screenshot_sha256": "89bc76c53fcd5dc43364152fdba967863b7d19230a7598b6b59dc41c23916a86"
+    }
+  ],
+  "not_run": [
+    "physical_iPhone_permission_and_suspension",
+    "main_app_first_run_after_diagnostic_installation",
+    "keyboard_other_image_formats_and_limit_terminals",
+    "shortcuts_other_image_formats"
+  ]
+}

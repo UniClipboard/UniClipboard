@@ -11,9 +11,16 @@ emulator results are historical diagnostics; see the [support-floor receipt](../
 
 An isolated iOS Simulator verified byte-preserving Keyboard GIF/WebP capture
 and a Shortcuts HEIC import after controlled release of the Keyboard Engine
-lock. Keyboard HEIC capture failed, and Shortcuts input conversion failed for
-the tested custom MIME offers and `public.heif`. These routes do not yet have
-general native acceptance; see the [extension receipt](../exec/0053-step9-ios-extensions.md).
+lock. The first Keyboard HEIC and lock-handoff runs failed; see the
+[extension receipt](../exec/0053-step9-ios-extensions.md). A later controlled
+Keyboard HEIC run preserved its source bytes after explicit paste permission.
+A normal switch to the system keyboard released the Engine lock, while a
+transition interrupted by the system paste permission alert retained it.
+Shortcuts did not convert the tested custom MIME offers or `public.heif`
+clipboard offer to an `IntentFile`. A separate `Select File -> Sync to Unic`
+control imported a HEIF file as an image representation with equal bytes.
+These routes do not yet have general native
+acceptance; see the [route diagnosis](../exec/0053-step10-ios-route-diagnosis.md).
 
 ## 1. Meaning of original bytes
 

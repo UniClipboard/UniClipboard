@@ -1,0 +1,186 @@
+{
+  "generatedAt": "2026-12-07T23:42:10Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "新增德语界面语言，设置页可选择德语并即时应用，影响各工作区的界面文案与布局。",
+  "changedFiles": [
+    "app/desktop/README.md",
+    "app/desktop/designspec/laws.toml",
+    "app/desktop/e2e/cases/i18n.txtar",
+    "app/desktop/internal/desktopui/acceptance_i18n_test.go",
+    "app/desktop/internal/desktopui/acceptance_live_test.go",
+    "app/desktop/internal/desktopui/i18n.go",
+    "app/desktop/internal/i18n/locales.json",
+    "app/desktop/internal/i18n/resolve.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "settings",
+      "reason": "新增德语选项及对应的设置文案，是切换和观察新语言的直接入口。"
+    },
+    {
+      "surface": "history",
+      "reason": "剪贴板历史工作区的导航、筛选和详情界面新增德语翻译，可观察长文案对布局的影响。"
+    }
+  ],
+  "reviewHints": [
+    "在设置页确认德语选项可见、切换后立即生效，且语言名称与文案正确。",
+    "检查德语较长的导航与控件文案是否造成截断、溢出或布局错位。"
+  ],
+  "scenarios": [
+    {
+      "id": "settings-german",
+      "title": "设置中的德语界面语言",
+      "page": "settings",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.581268398,
+      "mp4": "settings-german.mp4",
+      "gif": "settings-german.gif",
+      "screenshots": [
+        {
+          "file": "settings-german-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录切换前的通用设置布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "settings-german-02-step-7.png",
+          "name": "step-7",
+          "caption": "截图记录切换后的设置页面。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看当前通用设置页面与语言选项。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录切换前的通用设置布局。",
+          "target": "settings-german-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "进入通用设置。",
+          "target": "通用",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开界面语言选项，查找 Deutsch。",
+          "target": "界面语言",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选择 Deutsch，检查界面语言即时切换。",
+          "target": "Deutsch",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察德语界面应用后的设置文案与布局。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图记录切换后的设置页面。",
+          "target": "settings-german-02-step-7.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "history-german",
+      "title": "德语剪贴板历史工作区",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 5.713006614,
+      "mp4": "history-german.mp4",
+      "gif": "history-german.gif",
+      "screenshots": [
+        {
+          "file": "history-german-01-step-3.png",
+          "name": "step-3",
+          "caption": "截图检查长标题与内容在列表和详情布局中的显示效果。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-german-02-step-6.png",
+          "name": "step-6",
+          "caption": "记录当前导航、筛选栏和长文本历史列表的布局。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-german-03-step-8.png",
+          "name": "step-8",
+          "caption": "截图查看网格视图中的历史条目与详情区域。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "观察当前工作区的导航、筛选入口和历史列表文案。",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "选中较长标题的历史记录，查看详情区域如何呈现。",
+          "target": "剪贴板历史搜索防抖阈值调整说明（D-2）",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图检查长标题与内容在列表和详情布局中的显示效果。",
+          "target": "history-german-01-step-3.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开筛选条件，检查筛选菜单中的界面文案。",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "检查当前历史工作区及筛选操作后的界面状态。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录当前导航、筛选栏和长文本历史列表的布局。",
+          "target": "history-german-02-step-6.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "切换到网格视图，观察长文本条目的布局变化。",
+          "target": "网格",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "截图查看网格视图中的历史条目与详情区域。",
+          "target": "history-german-03-step-8.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

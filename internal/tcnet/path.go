@@ -26,7 +26,11 @@ func (t *Transport) Path(conn net.Conn, outgoing bool) string {
 // a finite category before leaving tcnet so raw endpoints and regions never leak.
 func (t *Transport) ProbePath(ctx context.Context, conn net.Conn, outgoing bool) string {
 	if !outgoing {
-		return t.Path(conn, false)
+		path := t.Path(conn, false)
+		if path == "derp" {
+			t.advertiseServerEndpoints()
+		}
+		return path
 	}
 	cc, ok := conn.(*clientConn)
 	if !ok || cc == nil || cc.client == nil {
@@ -46,6 +50,16 @@ func (t *Transport) ProbePath(ctx context.Context, conn net.Conn, outgoing bool)
 		return "derp"
 	}
 	return "unknown"
+}
+
+func (t *Transport) advertiseServerEndpoints() {
+	t.statusMu.Lock()
+	ready := t.statusReady && !t.statusClosed && t.srv != nil
+	srv := t.srv
+	t.statusMu.Unlock()
+	if ready {
+		srv.AdvertiseEndpoints()
+	}
 }
 
 // PathSnapshot reads server status once per collection, then retains only a

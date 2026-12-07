@@ -57,3 +57,14 @@ Yes. The iOS and Android apps embed the same sync engine as desktop, with local 
 ## Can iOS Shortcuts sync a HEIF image from the clipboard?
 
 Not yet. `Get Clipboard → Sync to Unic` currently does not support HEIF clipboard images. Use `Select File → Sync to Unic` in Shortcuts and choose the original HEIF file. This file route preserves the original image bytes. This limitation applies only to HEIF clipboard input through iOS Shortcuts.
+
+## Why is LAN file transfer very slow (especially from Android)?
+
+The most common cause is a **TUN-mode VPN or proxy (such as Clash, Mihomo, or v2rayNG)** intercepting LAN UDP packets, which prevents direct P2P upgrade and forces traffic over a distant DERP relay (typically 300+ ms RTT and ~100 KB/s throughput).
+
+Because Android only allows the active VPN app itself to call `VpnService.protect()`, Unic cannot bypass a third-party VPN from inside the app. Fix it with either option:
+
+1. **Recommended on Android**: Add **Unic** to the VPN app's **per-app bypass / split-tunnel exclude list**.
+2. **Enable Bypass Private Network (exclude private LAN routes)**: In Clash or similar Android VPN/proxy apps, enable **Bypass Private Network / Bypass LAN** (excluding private LAN routes `192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`), and direct-route `*.ipn.dev` and `relay.uniclipboard.app`.
+
+You can confirm the connection upgraded to **UDP direct** in the desktop [Audit Log](../core-features/audit-log). For full steps (including macOS Local Network privacy), see [Troubleshooting](./troubleshooting#slow-lan-sync-stuck-on-derp-relay-or-offline-with-clash--vpn-enabled).

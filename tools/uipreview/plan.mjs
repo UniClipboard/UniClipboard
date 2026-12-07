@@ -225,26 +225,30 @@ function buildTriagePrompt() {
   ].join("\n");
 }
 
-function buildGroundedStepsPrompt() {
+function buildGroundedStepsPrompt(isFollowup) {
   return [
     "你是 UniClipboard (unic-desktop) 的 UI 交互录屏编排专家。",
-    "你将看到目标页面**实际运行时的无障碍树节点清单**（每行格式：`id | role | label | bounds`）。",
-    "请严格基于这份**真实节点清单**，为当前录屏目标编排 4-7 步自然、直击改动点的交互动作。",
+    "你将看到目标页面**实际运行时的无障碍树节点清单**（每行格式：`win=<窗口ID> | id | role | label | bounds`）。",
+    isFollowup
+      ? "这是**第一轮操作执行后**的最新多窗口无障碍树（可能已弹出卫星窗/菜单/弹窗，表现为新的 `win=` ID）。请仅编排**后续追加**的 2-5 步动作（例如在卫星窗中切换分隔符、点击合并操作、观察效果并截图），不要重复第一轮已经做过的步骤。"
+      : "请严格基于这份**真实节点清单**，为当前录屏目标编排 4-7 步自然、直击改动点的交互动作。如果你的步骤会打开新弹窗、二级菜单或 Quick Panel 卫星窗（例如点击「操作」或选中多条记录后弹出卫星窗），请返回 `\"needsFollowup\": true`，系统会在执行完这一轮后重新抓取包含卫星窗的新无障碍树供你续排。",
     "",
     "硬性规则（违反会导致录屏点击错误）：",
     "1. 任何 `click` / `hover` / `type` 步骤，必须直接引用节点清单里**真实存在**的 `nodeId`、`role` 和 `label`！严禁凭空编造清单里不存在的按钮或文案。",
     "2. 如果清单里找不到你想点的控件，改为使用清单里真实存在的相近交互（例如切换列表项、切换侧边栏项、按方向键）或只做 `observe` + `screenshot`。",
-    "3. 至少包含 2 个 `screenshot` 步骤（初始态与交互后态）。",
+    "3. 每轮至少包含 1 个 `screenshot` 步骤，并为每个步骤写简短中文 `caption` 说明。",
     "4. 允许的 action：`observe`、`screenshot`、`hover`、`click`、`type`、`key`。",
-    "5. 只返回合法 JSON：`{\"steps\": [...]}`。",
+    isFollowup
+      ? "5. 只返回合法 JSON：`{\"steps\": [...]}`。"
+      : "5. 只返回合法 JSON：`{\"needsFollowup\": true|false, \"steps\": [...]}`。",
   ].join("\n");
 }
 
-function dumpLiveTree(args, target, workDir) {
+function dumpLiveTree(args, target, workDir, preSteps = null, suffix = "") {
   if (!args.recorderBin || !args.demoBin) {
     return null;
   }
-  const treeFile = join(workDir, `tree-${target.id}.json`);
+  const treeFile = join(workDir, `tree-${target.id}${suffix}.json`);
   const cmdArgs = [
     "-dump-tree",
     "-demo-bin", args.demoBin,
@@ -257,26 +261,35 @@ function dumpLiveTree(args, target, workDir) {
   if (args.seed) {
     cmdArgs.push("-seed", args.seed);
   }
+  if (Array.isArray(preSteps) && preSteps.length > 0) {
+    const preFile = join(workDir, `presteps-${target.id}${suffix}.json`);
+    writeFileSync(preFile, `${JSON.stringify(preSteps, null, 2)}\n`, "utf8");
+    cmdArgs.push("-dump-tree-after", preFile);
+  }
   try {
     execFileSync(args.recorderBin, cmdArgs, {
       stdio: ["ignore", "inherit", "inherit"],
-      timeout: 55_000,
+      timeout: 65_000,
     });
     const parsed = JSON.parse(readFileSync(treeFile, "utf8"));
-    return Array.isArray(parsed?.nodes) ? parsed.nodes : [];
+    return {
+      nodes: Array.isArray(parsed?.nodes) ? parsed.nodes : [],
+      windows: Array.isArray(parsed?.windows) ? parsed.windows : [],
+    };
   } catch (err) {
-    console.warn(`[plan] dump-tree failed for ${target.id}: ${err.message}`);
+    console.warn(`[plan] dump-tree failed for ${target.id}${suffix}: ${err.message}`);
     return null;
   }
 }
 
 function formatNodesForPrompt(nodes) {
   return nodes
-    .slice(0, 120)
+    .slice(0, 140)
     .map((n) => {
       const b = n.bounds || {};
       const label = String(n.label || "").replace(/\s+/g, " ").slice(0, 60);
-      return `${n.id} | ${n.role} | ${label} | (${Math.round(b.x || 0)},${Math.round(b.y || 0)},${Math.round(b.width || 0)}x${Math.round(b.height || 0)})`;
+      const win = n.windowId ? `win=${n.windowId}` : "win=1";
+      return `${win} | ${n.id} | ${n.role} | ${label} | (${Math.round(b.x || 0)},${Math.round(b.y || 0)},${Math.round(b.width || 0)}x${Math.round(b.height || 0)})`;
     })
     .join("\n");
 }
@@ -529,11 +542,15 @@ async function main() {
   }
 
   // Stage 2: For each supported target, dump the live accessibility tree and ground every step to real nodes.
+  // If Round 1 opens a secondary window/flyout/dialog (e.g. Quick Panel satellite), run a post-interaction
+  // dump-tree-after pass so Round 2 can inspect and click inside the newly opened window.
   const scenarios = [];
   for (const target of triage.targets) {
-    const liveNodes = dumpLiveTree(args, target, workDir);
+    const initialDump = dumpLiveTree(args, target, workDir);
+    const liveNodes = initialDump?.nodes || null;
     const nodeMap = new Map((liveNodes || []).map((n) => [n.id, n]));
     let steps = null;
+    let needsFollowup = false;
 
     if (useLlm && liveNodes && liveNodes.length > 0) {
       const stepUserPrompt = [
@@ -545,25 +562,61 @@ async function main() {
         formatNodesForPrompt(liveNodes),
       ].join("\n");
       try {
-        const rawSteps = await callLlmJson(llm, buildGroundedStepsPrompt(), stepUserPrompt);
+        const rawSteps = await callLlmJson(llm, buildGroundedStepsPrompt(false), stepUserPrompt);
+        needsFollowup = Boolean(rawSteps?.needsFollowup) || target.page === "quick-panel";
         const cleaned = (Array.isArray(rawSteps?.steps) ? rawSteps.steps : [])
           .map((s, i) => sanitizeGroundedStep(s, i, nodeMap))
           .filter(Boolean)
           .slice(0, 10);
         if (cleaned.length > 0) {
-          if (!cleaned.some((s) => s.action === "screenshot")) {
-            cleaned.push({ action: "screenshot", name: "final", caption: "最终界面状态" });
-          }
           steps = cleaned;
-          console.log(`[plan] Stage 2 grounded ${steps.length} step(s) for ${target.id} from ${liveNodes.length} live nodes`);
+          console.log(
+            `[plan] Stage 2 Round 1 grounded ${steps.length} step(s) for ${target.id} (needsFollowup=${needsFollowup})`,
+          );
         }
       } catch (err) {
-        console.warn(`[plan] Stage 2 LLM steps failed for ${target.id}, using tree fallback: ${err.message}`);
+        console.warn(`[plan] Stage 2 Round 1 LLM steps failed for ${target.id}, using tree fallback: ${err.message}`);
       }
     }
 
     if (!steps) {
       steps = buildFallbackStepsFromTree(target, liveNodes);
+    }
+
+    // Round 2: Re-dump multi-window live tree after Round 1 steps when follow-up is requested.
+    if (useLlm && needsFollowup && steps.some((s) => s.action === "click" || s.action === "key" || s.action === "type")) {
+      const postDump = dumpLiveTree(args, target, workDir, steps, "-after");
+      const postNodes = postDump?.nodes || [];
+      if (postNodes.length > 0) {
+        const postNodeMap = new Map(postNodes.map((n) => [n.id, n]));
+        const followupPrompt = [
+          `PR 改动摘要：${triage.summary}`,
+          `当前录屏目标：${target.title} (page=${target.page}, theme=${target.theme})`,
+          `具体检查目标：${target.goal}`,
+          `第一轮已执行动作：${steps.map((s) => `${s.action}(${s.label || s.key || s.name || ""})`).join(" → ")}`,
+          `当前可见窗口数：${(postDump?.windows || []).length}`,
+          "",
+          `执行第一轮后的最新多窗口无障碍树（共 ${postNodes.length} 个节点，注意新出现的 win=2 卫星窗/弹窗控件）：`,
+          formatNodesForPrompt(postNodes),
+        ].join("\n");
+        try {
+          const rawFollow = await callLlmJson(llm, buildGroundedStepsPrompt(true), followupPrompt);
+          const extra = (Array.isArray(rawFollow?.steps) ? rawFollow.steps : [])
+            .map((s, i) => sanitizeGroundedStep(s, steps.length + i, postNodeMap))
+            .filter(Boolean)
+            .slice(0, 6);
+          if (extra.length > 0) {
+            steps = [...steps, ...extra];
+            console.log(`[plan] Stage 2 Round 2 appended ${extra.length} follow-up step(s) for ${target.id}`);
+          }
+        } catch (err) {
+          console.warn(`[plan] Stage 2 Round 2 failed for ${target.id}: ${err.message}`);
+        }
+      }
+    }
+
+    if (!steps.some((s) => s.action === "screenshot")) {
+      steps.push({ action: "screenshot", name: "final", caption: "最终界面状态" });
     }
 
     scenarios.push({

@@ -1,0 +1,91 @@
+{
+  "generatedAt": "2026-12-07T08:03:49Z",
+  "source": "fallback (llm-error)",
+  "model": "deterministic",
+  "coverage": "supported",
+  "summary": "检测到 1 个桌面端 UI 文件变更，已编排 1 组定向预览场景。",
+  "changedFiles": [
+    "app/desktop/internal/board/board.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "剪贴板历史主窗口",
+      "reason": "检测到桌面端主界面或通用组件变更"
+    }
+  ],
+  "reviewHints": [
+    "检查受影响页面的布局间距、文字截断与信息层级",
+    "观察点击交互后的选中态与局部刷新是否顺滑无闪烁"
+  ],
+  "scenarios": [
+    {
+      "id": "history-light",
+      "title": "剪贴板历史浏览与详情预览（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1180,
+      "height": 740,
+      "pixelScale": 2,
+      "durationSec": 5.101089307,
+      "mp4": "history-light.mp4",
+      "gif": "history-light.gif",
+      "screenshots": [
+        {
+          "file": "history-light-01-initial.png",
+          "name": "initial",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 初始态",
+          "width": 2360,
+          "height": 1480
+        },
+        {
+          "file": "history-light-02-after-interaction.png",
+          "name": "after-interaction",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 交互后",
+          "width": 2360,
+          "height": 1480
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看 history 页面初始界面",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 初始态",
+          "target": "history-light-01-initial.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「筛选条件」",
+          "target": "筛选条件",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "点击「最小化」",
+          "target": "最小化",
+          "status": "ok"
+        },
+        {
+          "action": "observe",
+          "caption": "观察交互后界面变化",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "剪贴板历史浏览与详情预览（浅色） · 交互后",
+          "target": "history-light-02-after-interaction.png",
+          "status": "ok"
+        }
+      ]
+    }
+  ]
+}

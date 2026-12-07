@@ -19,9 +19,16 @@ func TestSafeName(t *testing.T) {
 }
 
 func TestValidateLimits(t *testing.T) {
+	for _, size := range []int64{LegacyMaxFileBytes + 1, MaxTotal} {
+		m := Clip{Parts: []PartMeta{{Kind: "file", Name: "large.bin", Size: size}}}
+		if err := m.Validate(); err != nil {
+			t.Fatalf("file of %d bytes should fit: %v", size, err)
+		}
+	}
 	for _, m := range []Clip{
 		{Parts: []PartMeta{{Kind: "fmt", Name: "x", Size: MaxPartBytes + 1}}},
 		{Parts: []PartMeta{{Kind: "file", Name: "x", Size: MaxFileBytes + 1}}},
+		{Parts: []PartMeta{{Kind: "file", Name: "x", Size: MaxTotal}, {Kind: "file", Name: "y", Size: 1}}},
 		{Parts: []PartMeta{{Kind: "fmt", Name: "x", Size: -1}}},
 		{Parts: []PartMeta{{Kind: "weird", Name: "x"}}},
 	} {

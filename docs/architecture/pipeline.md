@@ -225,7 +225,7 @@ import, and it does not change clean-install or Desktop policy.
 
 `sync.automatic=false` suppresses clipboard-origin dispatch after local commit.
 `sync.files` restricts file policy in both directions.
-`limits.max_file_bytes` defaults to 100 MB and bounds transfer; source references can still enter local history.
+`limits.max_file_bytes` defaults to 1 GiB. Zero leaves the content total and storage quotas to bound the file. Source references can still enter local history. A built-in P2P peer must advertise large-file support before it can receive a file over 2 GiB.
 History preserves processor sync prohibition for later restore sends.
 Received files use the default-cache ledger or a user-managed external reference.
 The per-device cache quota applies only to default-cache payloads.

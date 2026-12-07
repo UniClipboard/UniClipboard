@@ -91,7 +91,7 @@ type relayContinuation struct {
 type relayChunkWriteResult struct{ err error }
 
 func (b *peerProcBackend) sendP2PFirst(parent context.Context, initial session, view backendView, traceParent string, k targetKey, h backendHost, queued time.Time, sendLog *peerSendLog) (relaySendResult, bool, error) {
-	if containsOriginalImage(view.set) {
+	if containsOriginalImage(view.set) || (view.set.hasLargeFile() && !b.peerSupportsLargeFiles(initial.peerID)) {
 		return relaySendResult{}, false, nil
 	}
 	started := time.Now()
@@ -655,7 +655,8 @@ func (s *relayContinuation) markWindowProgress(ctx context.Context, w *continuat
 
 func (s *relayContinuation) peerReady() bool {
 	connected, handoff, clipAck, chunkAck := s.bridge.PeerHandoffCaps(s.plan.peerID)
-	return connected && handoff && clipAck && chunkAck
+	return connected && handoff && clipAck && chunkAck &&
+		(!s.plan.view.set.hasLargeFile() || s.backend.peerSupportsLargeFiles(s.plan.peerID))
 }
 
 func (s *relayContinuation) waitReceipt(ctx context.Context) (relaySendResult, error) {

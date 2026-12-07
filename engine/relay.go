@@ -2249,6 +2249,10 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 	}
 
 	hb, _ := b.pb.(plugin.PeerRelayHandoffBridge)
+	largeFile := plan.view.set.hasLargeFile()
+	supportsHandoffContents := func() bool {
+		return !largeFile || b.peerSupportsLargeFiles(plan.peerID)
+	}
 	canElectiveProbe := func(remCount int, remBytes int64) bool {
 		if hb == nil || switches >= maxHandoffSwitches {
 			return false
@@ -2257,14 +2261,14 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 			return false
 		}
 		connected, handoffCap, _, chunkAckCap := hb.PeerHandoffCaps(plan.peerID)
-		return connected && handoffCap && chunkAckCap
+		return connected && handoffCap && chunkAckCap && supportsHandoffContents()
 	}
 	canRecoveryHandoff := func() bool {
 		if hb == nil || switches >= maxHandoffSwitches {
 			return false
 		}
 		connected, handoffCap, _, _ := hb.PeerHandoffCaps(plan.peerID)
-		return connected && handoffCap
+		return connected && handoffCap && supportsHandoffContents()
 	}
 
 	mergeRemoteHaveLocked := func(bmStr string) {
@@ -2326,7 +2330,7 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				return false
 			}
 			conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID)
-			return conn && hCap && (!requireChunkAck || cCap)
+			return conn && hCap && (!requireChunkAck || cCap) && supportsHandoffContents()
 		}
 		if ready() {
 			return true
@@ -2708,25 +2712,25 @@ func (b *peerProcBackend) sendViaRelay(ctx context.Context, plan relayPlan, h ba
 				defer probeCancel()
 
 				waitForReplacement := func(waitCtx context.Context) bool {
-					if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+					if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap && supportsHandoffContents() {
 						return true
 					}
 					grace := time.NewTimer(handoffOfferReplaceGrace)
 					defer grace.Stop()
 					for {
-						if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+						if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap && supportsHandoffContents() {
 							return true
 						}
 						select {
 						case <-wakeCh:
-							if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap {
+							if conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID); conn && hCap && cCap && supportsHandoffContents() {
 								return true
 							}
 						case <-waitCtx.Done():
 							return false
 						case <-grace.C:
 							conn, hCap, _, cCap := hb.PeerHandoffCaps(plan.peerID)
-							return conn && hCap && cCap
+							return conn && hCap && cCap && supportsHandoffContents()
 						}
 					}
 				}

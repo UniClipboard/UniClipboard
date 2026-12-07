@@ -37,11 +37,18 @@ const (
 
 // ---- settings ----
 
-// Limits bound what is sent and accepted. They cannot exceed the wire limits
-// (2 GiB per file, 4 GiB per clipboard).
+// Limits bound what is sent and accepted within the 4 GiB protocol total.
+// A zero MaxFileBytes removes the separate limit on each file.
 type Limits struct {
 	MaxFileBytes  int64 `json:"max_file_bytes"`
 	MaxTotalBytes int64 `json:"max_total_bytes"`
+}
+
+func (lim Limits) fileByteLimit() int64 {
+	if lim.MaxFileBytes == 0 {
+		return lim.MaxTotalBytes
+	}
+	return lim.MaxFileBytes
 }
 
 // SyncSettings is the one global switch for content sync. Enabled=false keeps

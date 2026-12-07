@@ -3,7 +3,6 @@ package desktopui
 import (
 	"context"
 	"encoding/json"
-	"io"
 	"net"
 	"net/http"
 	"os"
@@ -13,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/BurntSushi/toml"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/uniclipboard/unic/engine"
@@ -53,15 +51,21 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	})
 	mux.HandleFunc("PUT /v1/config", func(w http.ResponseWriter, r *http.Request) {
 		saveCalls.Add(1)
-		raw, _ := io.ReadAll(r.Body)
+		var request struct {
+			TOML string `json:"toml"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
 		mu.Lock()
 		gate := saveGate
 		mu.Unlock()
 		if gate != nil {
 			<-gate
 		}
-		var next config.Config
-		if err := toml.Unmarshal(raw, &next); err != nil {
+		next, err := config.Parse([]byte(request.TOML))
+		if err != nil {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
@@ -203,6 +207,43 @@ func TestSettingsAndPluginsAvoidFastBusyFlicker(t *testing.T) {
 	waitFor("sync config save completed", func() bool { return !live.busy })
 	if saveCalls.Load() != 1 {
 		t.Fatalf("expected 1 PUT /v1/config call, got %d", saveCalls.Load())
+	}
+
+	siblingBefore, ok = tt.AccessByRole(ui.RoleSwitch, "同步文件")
+	if !ok {
+		t.Fatal("missing sibling file sync switch")
+	}
+	limitBaseline := cloneRGBA(tt.Image())
+	limit, ok := tt.AccessByRole(ui.RolePopUpButton, "单文件传输上限")
+	if !ok || limit.Value != "1 GB" {
+		t.Fatalf("default file limit control = %+v", limit)
+	}
+	mu.Lock()
+	saveGate = make(chan struct{})
+	mu.Unlock()
+	tt.Press(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
+	tt.Release(limit.Bounds.X+limit.Bounds.W/2, limit.Bounds.Y+limit.Bounds.H/2)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyDown)
+	tt.Key(0, ui.KeyEnter)
+	live.busySince = time.Now().Add(5 * time.Second)
+	tt.Frame()
+	limit, ok = tt.AccessByRole(ui.RolePopUpButton, "单文件传输上限")
+	if !ok || limit.Value != "无限制" || limit.Disabled || live.config.Config.Limits.MaxFileBytes != 0 {
+		t.Fatalf("unlimited file size did not update in place: %+v", limit)
+	}
+	sibling, ok := tt.AccessByRole(ui.RoleSwitch, "同步文件")
+	if !ok || sibling.Disabled || sibling.Bounds != siblingBefore.Bounds ||
+		!regionPixelsEqual(limitBaseline, tt.Image(), siblingBefore.Bounds) {
+		t.Fatalf("file sync switch flickered during file-limit save: %+v", sibling)
+	}
+	close(saveGate)
+	waitFor("unlimited file limit saved", func() bool { return !live.busy })
+	mu.Lock()
+	savedFileLimit := curCfg.Limits.MaxFileBytes
+	mu.Unlock()
+	if savedFileLimit != 0 || saveCalls.Load() != 2 {
+		t.Fatalf("saved file limit = %d, save calls = %d", savedFileLimit, saveCalls.Load())
 	}
 
 	// 2. Plugins: toggling a built-in plugin switch in the header must not flash unrelated "检查更新" toolbar button.

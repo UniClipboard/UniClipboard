@@ -26,7 +26,8 @@ description: 常见错误的原因与处理方法。
 - 确认双方都在 `unic status` 的设备列表中并处于连接状态。
 - 检查 `sync.enabled`、`sync.automatic`、`sync.files`。
 - 检查内置同步的类型开关 `[plugins.instances."builtin.tailcat".sync]`。
-- 文件是否超过 `limits.max_file_bytes`（默认 100 MB）或 `auto_file_max_bytes`；超限时自动同步会跳过整次复制，可以手动发送。
+- 检查两台设备的 `limits.max_file_bytes`（默认 1 GiB），它同时适用于手动和自动发送。若仅超过同步后端的 `auto_file_max_bytes`，可手动发送。
+- 移动端提示 **超过发送大小上限** 时，请前往 **设置 → 存储** 检查 **单文件上限** 和 **内容总量上限**，再重试。直连发送超过 2 GiB 的文件请参阅[同步设置](../core-features/sync)。
 - 文件夹默认不自动同步，请手动发送。
 - 若使用了插件，检查其 `on_error` 是否为 `block_sync`。
 

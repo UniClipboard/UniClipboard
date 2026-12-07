@@ -8,6 +8,7 @@ import (
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/directory"
 	"github.com/uniclipboard/unic/internal/peerbackend"
+	"github.com/uniclipboard/unic/internal/wire"
 	"github.com/uniclipboard/unic/plugin/rpc"
 )
 
@@ -20,6 +21,18 @@ type sendSet struct {
 	parts []*partRec
 	hash  string
 	total int64
+}
+
+func (s sendSet) hasLargeFile() bool {
+	if s.total <= wire.LegacyMaxFileBytes {
+		return false
+	}
+	for _, part := range s.parts {
+		if part.desc.Kind == PartFile && part.desc.Size > wire.LegacyMaxFileBytes {
+			return true
+		}
+	}
+	return false
 }
 
 func syncAllowsPart(p *partRec, sy BackendSyncPolicy) bool {
@@ -78,7 +91,7 @@ func checkLimits(set sendSet, lim Limits) *Error {
 		return newErr(CodeLimitExceeded, "the content is over the configured size limit")
 	}
 	for _, p := range set.parts {
-		if p.desc.Kind == PartFile && p.desc.Size > lim.MaxFileBytes {
+		if p.desc.Kind == PartFile && p.desc.Size > lim.fileByteLimit() {
 			return newErr(CodeLimitExceeded, "a file is over the configured size limit")
 		}
 	}

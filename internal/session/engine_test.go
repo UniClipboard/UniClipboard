@@ -158,6 +158,21 @@ func (s stubSendSource) OpenPart(context.Context, string, int) (io.ReadCloser, e
 }
 func (s stubSendSource) ReportProgress(context.Context, rpc.SendProgress) error { return nil }
 
+func TestSendLargeFileRequiresPeerCapability(t *testing.T) {
+	backend := New(Config{})
+	backend.sessions["peer"] = &session{connID: "conn", token: "token", done: make(chan struct{})}
+	_, err := backend.Send(context.Background(), rpc.Send{
+		PeerID: "peer", ConnectionID: "conn", SessionToken: "token",
+		Clip: rpc.Clip{Parts: []rpc.ClipPart{
+			{Kind: "file", Size: wire.LegacyMaxFileBytes + 1},
+		}},
+	}, nil)
+	var rpcErr *rpc.Error
+	if !errors.As(err, &rpcErr) || rpcErr.Code != rpc.CodeLimitExceeded {
+		t.Fatalf("send to legacy peer = %v, want limit_exceeded before opening the file", err)
+	}
+}
+
 type recordingObserver struct {
 	mu      sync.Mutex
 	records []syncdiag.Record

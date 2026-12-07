@@ -2,7 +2,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 final class ShareViewController: UIViewController {
-  private static let maxBytes = 256 * 1024 * 1024
+  private static let maxBytes = 4 * 1024 * 1024 * 1024
 
   override func viewDidLoad() {
     super.viewDidLoad()

@@ -352,6 +352,7 @@ export interface SubmissionResult {
   history_id?: string;
   phase: string;
   sync_disposition?: string;
+  sync_error?: EngineErrorPayload;
   operation_id?: string;
 }
 

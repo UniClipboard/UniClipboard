@@ -224,6 +224,9 @@ export function useHistorySend(visible: boolean, sendSession?: SendSession, hist
       const eligible = deviceIds.filter((id) => !ACTIVE_PHASES.has(phaseFor(id)));
       if (eligible.length === 0) return;
 
+      const showSizeLimit = () =>
+        Alert.alert(t("share:send.sizeLimitTitle"), t("share:send.sizeLimitMessage"));
+
       setSlots((prev) => {
         const next = { ...prev };
         for (const id of eligible) {
@@ -255,6 +258,10 @@ export function useHistorySend(visible: boolean, sendSession?: SendSession, hist
             }
             return next;
           });
+          if (result.sync_error?.code === "limit_exceeded") {
+            showSizeLimit();
+            return;
+          }
           const detail =
             result.sync_disposition === "no_targets"
               ? t("share:send.offline")
@@ -272,9 +279,14 @@ export function useHistorySend(visible: boolean, sendSession?: SendSession, hist
           }
           return next;
         });
+        const { code } = parseEngineError(error);
+        if (code === "limit_exceeded") {
+          showSizeLimit();
+          return;
+        }
         Alert.alert(
           t("share:send.failed"),
-          t(`errors:engine.${parseEngineError(error).code}`, {
+          t(`errors:engine.${code}`, {
             defaultValue: t("errors:engine.internal"),
           }),
         );

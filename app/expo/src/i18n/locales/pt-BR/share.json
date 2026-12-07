@@ -41,6 +41,8 @@
     "success": "Enviado",
     "failed": "Falha no envio",
     "notStarted": "O envio não começou.",
+    "sizeLimitTitle": "Limite de tamanho para envio excedido",
+    "sizeLimitMessage": "Acesse Configurações → Armazenamento e aumente o Limite por arquivo ou o Limite de conteúdo total. Depois, tente novamente.",
     "offlineTitle": "Não foi possível enviar",
     "offline": "O dispositivo está offline. Tente novamente quando ele estiver online.",
     "selectHint": "Escolha os dispositivos de destino",

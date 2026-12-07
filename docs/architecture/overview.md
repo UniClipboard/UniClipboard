@@ -488,6 +488,7 @@ History tags use revision-checked updates and Engine tag queries.
 Android SAF copies the selected v1 backup to private cache before passing
 it to the existing migration session. Android share intents and the iOS
 Share Extension stage items for import in the main application.
+Android and iOS each cap pending share payloads at 4 GiB and keep separate item-count limits.
 The iOS Share Extension declares support for movies shared from Photos and
 stages them through the existing file import path.
 The iOS extension uses the provider's suggested file name when available.
@@ -506,6 +507,9 @@ requesting network dispatch. Once saved, the item opens in the same device
 send sheet as the history action. Dismissing the sheet keeps the history
 record. Both entry points require an explicit device selection, and sending
 reuses the stored record. The sheet reads transfer status from the Engine.
+When local dispatch rejects the send for exceeding a size limit, the sheet
+directs the user to Settings → Storage to adjust the single-file or total
+content limit.
 Each opening ranks trusted devices by descending local count of explicit
 sends queued from the sheet. Ties use the Engine's device creation order.
 The app saves the counts on this device across restarts. The ranking uses the

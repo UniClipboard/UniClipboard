@@ -89,7 +89,7 @@ Here is how clipboard sync looks in practice across **Windows 11 VM**, **Arch Li
 |---|---|
 | **Text / Rich Text** | Plain text and text with HTML; synced automatically in both directions by default |
 | **Images** | Use the image sync policy and sync automatically by default |
-| **Files** | Default per-file limit is **100 MB** (`limits.max_file_bytes`); larger files still enter local history but are not auto-sent |
+| **Files** | Default per-file transfer limit is **1 GiB** (`limits.max_file_bytes`). Larger files can still enter local history. |
 | **Folders** | **Not synced automatically** by default (only a source reference is recorded locally); send explicitly, see [Folders](#folders) |
 
 When you copy an image on macOS, Unic can keep the original PNG, JPEG, TIFF, WebP, GIF, HEIC, or HEIF bytes if the source app provides an encoded representation. The limit is 64 MiB for PNG and 128 MiB for each other format. TIFF can be compressed without loss during transfer. The receiving device must support the corresponding original-image capability; update it if the send status asks for an update. Unic keeps the selected original bytes in local history for you to send again.
@@ -108,7 +108,11 @@ Change these in Desktop **Settings → Sync**, Mobile **Settings → Clipboard S
 | `sync.on_restore` | `false` | Whether restoring an item from history sends it to other devices again |
 | `sync.directories.automatic` | `false` | Whether copying a folder automatically prepares and sends a snapshot |
 | `sync.relay.enabled` | `false` | Enables zero-knowledge temporary relay for immediate offline sends and eligible online P2P failures or stalls. [Hybrid Relay & Self-Hosting](./hybrid-relay) explains Cloud sign-in and self-hosting. |
-| `limits.max_file_bytes` | `100MB` | Maximum size per transferred file; larger files can still enter local history |
+| `limits.max_file_bytes` | `1GiB` | Maximum size per transferred file in either direction. On mobile, set it under **Settings → Storage → Single-file limit**. |
+
+Choose **2 GB** or **Unlimited** under **Settings → Sync → Maximum file size** on Desktop or **Settings → Storage → Single-file limit** on mobile. **Unlimited** removes the separate file limit. Each transfer is still subject to the configured content total, the 4 GiB protocol total, and receive storage.
+
+The legacy direct protocol supports files up to 2 GiB, subject to both devices' configured limits. For larger direct transfers, update Unic on both devices. If the receiving device lacks large-file support, the sender stops before sending the file. Check the receiving device's file cache quota if it uses the default receive location. Relay has its own payload limit.
 
 Each sync backend can also independently configure whether to transfer text, images, and files, as well as an auto-send file size threshold (`plugins.instances.<backend>.sync.auto_file_max_bytes`, where `0` means no extra limit). **Explicit sends are not subject to this auto-send threshold**. See [Configuration Reference](../reference/configuration) for all options.
 

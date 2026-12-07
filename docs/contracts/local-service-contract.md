@@ -105,7 +105,7 @@ receipt or application.
 | `image/png` | PNG bytes | 16 MiB |
 | `multipart/form-data` | One or more `file` fields, optional `mode` and `sync` fields | 64 MiB and 20 files |
 
-The Engine content and per-file limits also apply. Filenames containing path
+The Engine content and any configured per-file limit also apply. A zero per-file setting keeps the separate HTTP body limit in force. Filenames containing path
 separators, traversal markers or control characters are rejected.
 Multipart staging is removed when the request finishes or the listener stops.
 Listener startup clears staging left by an interrupted enabled generation.

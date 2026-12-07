@@ -462,7 +462,7 @@ See the [permission settings receipt](../exec/desktop-settings-shortcuts.md).
 | `sync.relay.access_key` | Empty | Write-only manual scoped Cloud API key (`uc_ak_...`) or self-hosted `X-Unic-Relay-Key`; hidden in official UI when `url` is empty, cleared on URL change when omitted, and never returned in status or backups. |
 | `sync.relay.max_bytes` | `"25MB"` | Per-transfer relay payload cap; larger items transfer only over direct P2P. |
 | `inbox` | Empty | Empty selects the default file cache. An absolute custom directory selects user-managed receives after restart. |
-| `limits.max_file_bytes` | `"100MB"` | Bound each file transfer in both directions. The boundary is inclusive. |
+| `limits.max_file_bytes` | `"1GiB"` | Bound each file in paired sync in either direction. Zero removes the separate file cap. The content total and storage quotas still apply. |
 | `file_cache.max_bytes` | `"500MB"` | Bound default-cache file bytes and pending file reservations. |
 | `history.auto_cleanup` | `true` | Enable unified history and managed-file cleanup. |
 | `history.retention_days` | `180` | Age from record creation; 0 disables the age limit. Applies to existing records. |

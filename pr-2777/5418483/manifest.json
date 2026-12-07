@@ -1,0 +1,165 @@
+{
+  "generatedAt": "2026-12-07T21:53:03Z",
+  "source": "llm-grounded",
+  "model": "gpt-6-luna",
+  "coverage": "supported",
+  "summary": "默认键盘快捷键现在可切换到历史、设备、插件和审计工作区，并可打开收藏列表。",
+  "changedFiles": [
+    "app/desktop/e2e/CASES.md",
+    "app/desktop/e2e/cases/settings-shortcuts.txtar",
+    "app/desktop/internal/desktopui/acceptance_settings_shortcuts_process_test.go",
+    "app/desktop/internal/desktopui/devices_redesign_test.go",
+    "app/desktop/internal/desktopui/keyboard_bindings.go"
+  ],
+  "impactedAreas": [
+    {
+      "surface": "history",
+      "reason": "Command/Ctrl+1 打开全部历史，Command/Ctrl+Shift+F 打开收藏列表。"
+    },
+    {
+      "surface": "devices",
+      "reason": "Command/Ctrl+2 切换到设备工作区，原快捷键测试也已更新。"
+    },
+    {
+      "surface": "plugins",
+      "reason": "Command/Ctrl+3 切换到插件工作区。"
+    },
+    {
+      "surface": "audit",
+      "reason": "Command/Ctrl+4 切换到审计工作区。"
+    }
+  ],
+  "reviewHints": [
+    "逐一触发快捷键，确认工作区和历史子视图均切换正确。",
+    "确认从其他工作区使用历史或收藏快捷键时会返回历史工作区，且设备页 Escape 返回行为未退化。"
+  ],
+  "scenarios": [
+    {
+      "id": "history-shortcuts-light",
+      "title": "快捷键切换历史与收藏（浅色）",
+      "page": "history",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 4.800542354,
+      "mp4": "history-shortcuts-light.mp4",
+      "gif": "history-shortcuts-light.gif",
+      "screenshots": [
+        {
+          "file": "history-shortcuts-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录全部历史页面与侧边栏导航状态。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-shortcuts-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "记录收藏列表内容及导航选中反馈。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "history-shortcuts-light-03-step-6.png",
+          "name": "step-6",
+          "caption": "记录返回全部历史后的页面与导航状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "确认当前处于历史工作区的全部项目列表。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录全部历史页面与侧边栏导航状态。",
+          "target": "history-shortcuts-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "打开收藏列表，查看切换后的页面状态。",
+          "target": "已收藏, 2",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录收藏列表内容及导航选中反馈。",
+          "target": "history-shortcuts-light-02-step-4.png",
+          "status": "ok"
+        },
+        {
+          "action": "click",
+          "caption": "返回全部历史，确认可再次切换。",
+          "target": "全部项目, 41",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录返回全部历史后的页面与导航状态。",
+          "target": "history-shortcuts-light-03-step-6.png",
+          "status": "ok"
+        }
+      ]
+    },
+    {
+      "id": "devices-shortcut-light",
+      "title": "快捷键切换设备工作区（浅色）",
+      "page": "devices",
+      "theme": "light",
+      "width": 1280,
+      "height": 780,
+      "pixelScale": 2,
+      "durationSec": 2.4672999,
+      "mp4": "devices-shortcut-light.mp4",
+      "gif": "devices-shortcut-light.gif",
+      "screenshots": [
+        {
+          "file": "devices-shortcut-light-01-step-2.png",
+          "name": "step-2",
+          "caption": "记录浅色主题下设备管理页面的初始呈现。",
+          "width": 2560,
+          "height": 1560
+        },
+        {
+          "file": "devices-shortcut-light-02-step-4.png",
+          "name": "step-4",
+          "caption": "检查快捷键导航后的设备工作区页面状态。",
+          "width": 2560,
+          "height": 1560
+        }
+      ],
+      "steps": [
+        {
+          "action": "observe",
+          "caption": "查看设备工作区及当前选中的设备详情。",
+          "status": "ok"
+        },
+        {
+          "action": "screenshot",
+          "caption": "记录浅色主题下设备管理页面的初始呈现。",
+          "target": "devices-shortcut-light-01-step-2.png",
+          "status": "ok"
+        },
+        {
+          "action": "key",
+          "caption": "使用默认快捷键导航到设备工作区。",
+          "status": "warn"
+        },
+        {
+          "action": "screenshot",
+          "caption": "检查快捷键导航后的设备工作区页面状态。",
+          "target": "devices-shortcut-light-02-step-4.png",
+          "status": "ok"
+        }
+      ],
+      "warnings": [
+        "key \"快捷键切换到设备工作区\" failed: automation invalid_request: event 0: accelerator: unknown key \"快捷键切换到设备工作区\" in \"快捷键切换到设备工作区\""
+      ]
+    }
+  ]
+}

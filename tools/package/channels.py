@@ -156,6 +156,7 @@ def render(args):
             cask_name = APP_NAME
             cask_desc = "Cross-device clipboard synchronization"
             cask_homepage = "https://uniclipboard.app/"
+            stanza_gap = "\n"
             header = (
                 "# typed: strict\n# frozen_string_literal: true\n\n"
                 if channel == "homebrew-cask"
@@ -190,6 +191,7 @@ def render(args):
                 cask_desc = "Cross-device clipboard syncing tool"
                 cask_homepage = "https://www.uniclipboard.app/"
                 header = ""
+                stanza_gap = ""
             else:
                 download_stanzas = f'''  version "{version},{build}"
 
@@ -215,7 +217,7 @@ def render(args):
             put(
                 channel + "/uniclipboard.rb",
                 header + f'''cask "uniclipboard" do
-{download_stanzas}
+{download_stanzas}{stanza_gap}
 
   name "{cask_name}"
   desc "{cask_desc}"

@@ -1,6 +1,7 @@
 package app.uniclipboard.engine
 
 import android.app.Application
+import android.content.AttributionSource
 import android.content.ClipData
 import android.content.ClipDescription
 import android.content.ContentResolver
@@ -36,11 +37,13 @@ class ClipboardUserService : IClipboardUserService.Stub {
   @Keep
   constructor() : super() {
     serviceContext = null
+    Log.i(TAG, "ClipboardUserService created (uid=${android.os.Process.myUid()}, pid=${android.os.Process.myPid()}, hasContext=false)")
   }
 
   @Keep
   constructor(context: Context) : super() {
     serviceContext = context
+    Log.i(TAG, "ClipboardUserService created (uid=${android.os.Process.myUid()}, pid=${android.os.Process.myPid()}, hasContext=true)")
   }
 
   companion object {
@@ -71,6 +74,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
         val stub = Class.forName("android.content.IClipboard\$Stub")
         stub.getMethod("asInterface", IBinder::class.java).invoke(null, binder).also {
           cachedClipboardService = it
+          Log.i(TAG, "Acquired system IClipboard service (refresh=$forceRefresh)")
         }
       } catch (error: Exception) {
         Log.e(TAG, "Failed to obtain clipboard service: ${error.javaClass.simpleName}")
@@ -95,13 +99,30 @@ class ClipboardUserService : IClipboardUserService.Stub {
     }
   }
 
-  private fun contentResolver(): ContentResolver? =
-    serviceContext?.contentResolver ?: fallbackApplication()?.contentResolver
+  @Volatile
+  private var cachedShellResolver: ContentResolver? = null
+
+  private fun contentResolver(): ContentResolver? {
+    cachedShellResolver?.let { return it }
+    val base = serviceContext ?: fallbackApplication() ?: return null
+    val shellContext = try {
+      base.createPackageContext(PACKAGE_NAME, Context.CONTEXT_IGNORE_SECURITY)
+    } catch (error: Exception) {
+      Log.w(TAG, "createPackageContext($PACKAGE_NAME) failed: ${error.javaClass.simpleName}")
+      base
+    }
+    return shellContext.contentResolver?.also { cachedShellResolver = it }
+  }
 
   override fun init(callerToken: IBinder) {
     try {
-      callerToken.linkToDeath({ destroy() }, 0)
-    } catch (_: Exception) {
+      callerToken.linkToDeath({
+        Log.w(TAG, "Caller process died; destroying ClipboardUserService")
+        destroy()
+      }, 0)
+      Log.i(TAG, "ClipboardUserService linked to caller death")
+    } catch (error: Exception) {
+      Log.w(TAG, "Failed to link caller death: ${error.javaClass.simpleName}")
     }
   }
 
@@ -186,6 +207,7 @@ class ClipboardUserService : IClipboardUserService.Stub {
   }
 
   override fun destroy() {
+    Log.i(TAG, "Destroying ClipboardUserService (pid=${android.os.Process.myPid()})")
     cachedClipboardService = null
     System.exit(0)
   }

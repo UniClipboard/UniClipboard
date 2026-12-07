@@ -359,9 +359,10 @@ func SanitizeToken(s string, maxBytes int) string {
 
 // ReceivePath records the payload credited to one contributing route.
 type ReceivePath struct {
-	Chunks     *int   `json:"chunks,omitempty"`
-	Bytes      int64  `json:"bytes"`
-	DurationMs *int64 `json:"duration_ms,omitempty"`
+	Chunks        *int   `json:"chunks,omitempty"`
+	Bytes         int64  `json:"bytes"`
+	DurationMs    *int64 `json:"duration_ms,omitempty"`
+	TransportPath string `json:"transport_path,omitempty"` // direct | derp | peer_relay | unknown (P2P only)
 }
 
 // ReceiveTransfer records the payload paths observed by the local receiver.
@@ -382,6 +383,16 @@ func (t *ReceiveTransfer) sanitized() *ReceiveTransfer {
 	if clean.Route == "" {
 		return nil
 	}
+	if t.P2P != nil {
+		p := *t.P2P
+		p.TransportPath = sanitizeEnum(p.TransportPath, "direct", "derp", "peer_relay", "unknown")
+		clean.P2P = &p
+	}
+	if t.Relay != nil {
+		r := *t.Relay
+		r.TransportPath = ""
+		clean.Relay = &r
+	}
 	return &clean
 }
 
@@ -399,7 +410,8 @@ type StepMeta struct {
 	TargetKind       string           `json:"target_kind,omitempty"` // device | channel | repository | provider
 	BackendID        string           `json:"backend_id,omitempty"`
 	BindingID        string           `json:"binding_id,omitempty"`
-	Route            string           `json:"route,omitempty"` // p2p | relay | channel
+	Route            string           `json:"route,omitempty"`          // p2p | relay | channel
+	TransportPath    string           `json:"transport_path,omitempty"` // direct | derp | peer_relay | unknown
 	RouteOutcome     string           `json:"route_outcome,omitempty"`
 	ReceiptStage     string           `json:"receipt_stage,omitempty"`
 	Disposition      string           `json:"disposition,omitempty"`
@@ -441,6 +453,7 @@ func (m StepMeta) Encode(maxBytes int) (encoded string, truncated bool) {
 		BackendID:        SanitizeToken(m.BackendID, MaxIDBytes),
 		BindingID:        SanitizeToken(m.BindingID, MaxIDBytes),
 		Route:            sanitizeEnum(m.Route, "p2p", "relay", "channel"),
+		TransportPath:    sanitizeEnum(m.TransportPath, "direct", "derp", "peer_relay", "unknown"),
 		RouteOutcome:     SanitizeToken(m.RouteOutcome, 32),
 		ReceiptStage:     SanitizeToken(m.ReceiptStage, 32),
 		Disposition:      SanitizeToken(m.Disposition, 32),

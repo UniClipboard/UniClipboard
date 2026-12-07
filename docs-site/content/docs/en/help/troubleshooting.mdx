@@ -36,6 +36,34 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 - A TIFF or JPEG clipboard image can be up to 128 MiB before transport compression. An offline transfer also has to fit the relay limit.
 - If the image arrives but the preview is unavailable, export the original from its history entry.
 
+## Slow LAN sync, stuck on DERP relay, or offline with Clash / VPN enabled
+
+Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake and then upgrades to a direct LAN UDP path. When TUN-mode proxies such as Clash or Mihomo are enabled, two issues commonly occur:
+
+- **Devices appear offline when the proxy node fails**: if `*.ipn.dev` falls through to a catch-all proxy rule (`MATCH`) and the selected proxy node is unreachable, even the initial bootstrap handshake fails.
+- **Throughput drops to ~20–40 KB/s over relay**: if direct LAN UDP cannot be established, traffic is proxied through a distant DERP server on both ends, causing high RTT (300–500 ms) and TCP-over-TCP congestion.
+
+Recommended setup:
+
+1. **Bypass private LAN subnets**: ensure your VPN/TUN routes bypass RFC 1918 LAN ranges (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) so peers can exchange direct LAN UDP packets.
+2. **Direct-route DERP and relay domains**: add the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
+   ```yaml
+   rules:
+     - DOMAIN-SUFFIX,ipn.dev,DIRECT
+     - DOMAIN,relay.uniclipboard.app,DIRECT
+   ```
+3. **Exclude Unic on mobile VPN**: on Android, you can also add **Unic** to Clash's per-app bypass list so local discovery and direct UDP bypass the VPN tunnel.
+
+## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
+
+macOS 15 (Sequoia) and later strictly enforce Local Network privacy for `.app` bundles and their child processes (`unicd`). If permission is not granted, the kernel silently drops LAN UDP packets, forcing sync onto a DERP relay (typically >300 ms RTT) even on the same Wi-Fi network with VPN disabled.
+
+To fix this:
+
+1. Open **System Settings → Privacy & Security → Local Network** and make sure **Unic** / **UniClipboard** is enabled.
+2. If you upgraded from v1 or an earlier build, macOS may keep multiple **Unic** / **UniClipboard** entries for older executable paths—enable **all** of them.
+3. Open the Unic main window once so macOS associates Local Network access with the current app bundle, then refresh device connections to confirm the path upgrades to direct LAN.
+
 ## A new device never appears
 
 Devices added via pairing code must be approved locally before joining. Run `unic device list` to view pending requests and `unic device approve` to approve them. Pairing requires access to the pairing code service (`rendezvous_url`).

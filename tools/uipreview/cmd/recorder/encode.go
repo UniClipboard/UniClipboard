@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"image/draw"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -32,9 +33,10 @@ func detectH264Encoder(ctx context.Context) (string, error) {
 	return "", errors.New("ffmpeg lacks both libx264 and libopenh264")
 }
 
-// encodeRecording resamples timestamped frames at fixed fps, composites the cursor track,
-// writes an H.264 MP4 and a lightweight inline-friendly GIF preview.
-func encodeRecording(ctx context.Context, frames []rawFrame, track *cursorTrack, scale float64, fps int, mp4Path, gifPath string) (float64, error) {
+// encodeRecording resamples timestamped frames at fixed fps on a canvas sized to the largest
+// captured frame (so multi-window Flyout/satellite appearances are never clipped), composites
+// the cursor track, and writes an H.264 MP4 plus an inline-friendly GIF preview.
+func encodeRecording(ctx context.Context, frames []rawFrame, track *cursorTrack, scale float64, fps int, dark bool, mp4Path, gifPath string) (float64, error) {
 	if len(frames) == 0 {
 		return 0, errors.New("no frames captured")
 	}
@@ -43,27 +45,30 @@ func encodeRecording(ctx context.Context, frames []rawFrame, track *cursorTrack,
 		return 0, err
 	}
 
-	b := frames[0].Img.Bounds()
-	w, h := b.Dx(), b.Dy()
+	maxW, maxH := 0, 0
+	for _, f := range frames {
+		b := f.Img.Bounds()
+		maxW = max(maxW, b.Dx())
+		maxH = max(maxH, b.Dy())
+	}
 	// H.264 yuv420p requires even dimensions.
-	evenW, evenH := (w+1)/2*2, (h+1)/2*2
+	evenW, evenH := (maxW+1)/2*2, (maxH+1)/2*2
 
 	totalDur := frames[len(frames)-1].At + 0.5
 	if totalDur < 1.2 {
 		totalDur = 1.2
 	}
 	totalFrames := int(totalDur * float64(fps))
+	bg := &image.Uniform{C: backdropColor(dark)}
 
-	vf := fmt.Sprintf("pad=%d:%d:(ow-iw)/2:(oh-ih)/2", evenW, evenH)
 	cmd := exec.CommandContext(ctx,
 		"ffmpeg", "-v", "error", "-y",
 		"-f", "rawvideo",
 		"-pix_fmt", "rgba",
-		"-s", fmt.Sprintf("%dx%d", w, h),
+		"-s", fmt.Sprintf("%dx%d", evenW, evenH),
 		"-r", strconv.Itoa(fps),
 		"-i", "pipe:0",
 		"-an",
-		"-vf", vf,
 		"-c:v", encoder,
 		"-pix_fmt", "yuv420p",
 		"-movflags", "+faststart",
@@ -85,15 +90,12 @@ func encodeRecording(ctx context.Context, frames []rawFrame, track *cursorTrack,
 		for srcIdx+1 < len(frames) && frames[srcIdx+1].At <= t {
 			srcIdx++
 		}
-		frameImg := cloneRGBA(frames[srcIdx].Img)
-		// Normalize size if window changed dimensions mid-recording.
-		if frameImg.Bounds().Dx() != w || frameImg.Bounds().Dy() != h {
-			padded := image.NewRGBA(image.Rect(0, 0, w, h))
-			copy(padded.Pix, frameImg.Pix[:min(len(padded.Pix), len(frameImg.Pix))])
-			frameImg = padded
-		}
-		track.renderOverlay(frameImg, t, scale)
-		if _, err := stdin.Write(frameImg.Pix); err != nil {
+		src := frames[srcIdx].Img
+		canvas := image.NewRGBA(image.Rect(0, 0, evenW, evenH))
+		draw.Draw(canvas, canvas.Bounds(), bg, image.Point{}, draw.Src)
+		draw.Draw(canvas, src.Bounds(), src, src.Bounds().Min, draw.Over)
+		track.renderOverlay(canvas, t, scale)
+		if _, err := stdin.Write(canvas.Pix); err != nil {
 			_ = stdin.Close()
 			_ = cmd.Wait()
 			return 0, fmt.Errorf("write frame %d: %w (%s)", i, err, stderr.String())
@@ -104,11 +106,11 @@ func encodeRecording(ctx context.Context, frames []rawFrame, track *cursorTrack,
 		return 0, fmt.Errorf("ffmpeg mp4 failed: %w (%s)", err, stderr.String())
 	}
 
-	// Generate a crisp inline GIF (12fps, max 840px wide) from the MP4 for GitHub PR comments.
+	// Generate a crisp inline GIF (12fps, max 880px wide) from the MP4 for GitHub PR comments.
 	if gifPath != "" {
 		gifCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		defer cancel()
-		gifFilter := "fps=12,scale='min(840,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3"
+		gifFilter := "fps=12,scale='min(880,iw)':-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=128:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=3"
 		gifCmd := exec.CommandContext(gifCtx,
 			"ffmpeg", "-v", "error", "-y",
 			"-i", mp4Path,

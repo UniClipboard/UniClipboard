@@ -1012,6 +1012,7 @@ type session struct {
 	sendInFlight        atomic.Int32  // outbound clips from first body byte until the receipt settles
 	lastRxUnixNs        atomic.Int64
 	lastTxUnixNs        atomic.Int64
+	sendProbeAfter      atomic.Int64
 	reconnectProbe      bool // protected by b.publication
 	probeMu             sync.Mutex
 	probes              map[string]chan struct{}
@@ -1160,6 +1161,8 @@ func (b *Backend) establish(r *runState, s *session) bool {
 	replaced := b.sessions[s.peerID]
 	s.introWake = make(chan struct{}, 1)
 	s.publishedAt = now
+	// The verified handshake itself provides an inbound liveness sample.
+	s.lastRxUnixNs.Store(now.UnixNano())
 	b.sessions[s.peerID] = s
 	delete(b.dialing, s.peerID)
 	s.observation = sessionObservation{epoch: epoch, started: now, observed: now}
@@ -1944,6 +1947,9 @@ func (b *Backend) Send(ctx context.Context, m rpc.Send, src plugin.SendSource) (
 			return rpc.SendResult{}, rpc.NewError(rpc.CodeUnsupported)
 		}
 	}
+	if err := sess.prepareSend(ctx); err != nil {
+		return rpc.SendResult{}, err
+	}
 	sendStart := time.Now()
 	g, err := src.Authorize(ctx, rpc.Authorize{DispatchID: m.DispatchID, ContentHandle: m.ContentHandle, ConnectionID: m.ConnectionID, SessionToken: m.SessionToken})
 	if err != nil {
@@ -2513,16 +2519,17 @@ func (b *Backend) reconcile() {
 	}
 	genChanged := uint64(st.NetworkGeneration) != b.gen
 	b.gen = uint64(st.NetworkGeneration)
+	now := time.Now()
 	var drop []*session
 	var probeLive []*session
 	for id, s := range b.sessions {
 		if p, ok := want[id]; !ok || uint64(p.TrustRevision) != s.trustRev {
 			drop = append(drop, s)
 		} else if genChanged && !s.isDone() {
+			s.sendProbeAfter.Store(now.UnixNano())
 			probeLive = append(probeLive, s)
 		}
 	}
-	now := time.Now()
 	for id, d := range b.dialers {
 		p, ok := want[id]
 		if !ok || p.Address != d.addr || (genChanged && !b.connectedLocked(id)) {

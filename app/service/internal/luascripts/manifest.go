@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/uniclipboard/unic/plugin"
 	"github.com/uniclipboard/unic/plugin/settings"
@@ -45,6 +46,14 @@ func (m Manifest) validate(installed bool) error {
 	}
 	if m.ImageFilesAsImages && (m.Kind != "go" || !m.ExternalChannels || !slices.Contains(m.Capabilities, plugin.CapSyncBackend)) {
 		return errors.New("image file projection requires an external Go sync backend")
+	}
+	if m.DefaultChannel != "" {
+		if m.Kind != "go" || !m.ExternalChannels || !slices.Contains(m.Capabilities, plugin.CapSyncBackend) {
+			return errors.New("default channel requires an external Go sync backend")
+		}
+		if len(m.DefaultChannel) > 64 || strings.TrimSpace(m.DefaultChannel) != m.DefaultChannel || !utf8.ValidString(m.DefaultChannel) || strings.IndexFunc(m.DefaultChannel, unicode.IsControl) >= 0 {
+			return errors.New("invalid default channel name")
+		}
 	}
 	switch m.ProcessorStage {
 	case "", plugin.ProcessorStageGuard, plugin.ProcessorStageAnnotate:

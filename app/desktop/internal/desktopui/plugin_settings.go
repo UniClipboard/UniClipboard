@@ -29,6 +29,7 @@ type builtinPluginSettings struct {
 	marketDetailOpen                        bool
 	marketTechOpen                          bool
 	detailTechOpen                          bool
+	createInstanceOpen                      bool
 	installNotice                           string
 	installError                            string
 	manualOpen                              bool

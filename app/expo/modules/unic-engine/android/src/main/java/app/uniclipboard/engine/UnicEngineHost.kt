@@ -13,6 +13,7 @@ import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.ConnectivityManager
+import android.net.LinkProperties
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -37,6 +38,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
+import java.net.Inet4Address
 import java.net.NetworkInterface
 import java.net.SocketException
 import java.security.MessageDigest
@@ -82,29 +84,68 @@ internal object UnicEngineHost {
   private val mainHandler = Handler(Looper.getMainLooper())
 
   private val androidNetworkInterfaces = AndroidNetworkInterfaces {
-    val snapshot = JSONArray()
+    val byName = LinkedHashMap<String, JSONObject>()
     val interfaces = try {
       NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
-    } catch (_: SocketException) {
+    } catch (_: Exception) {
       emptyList()
     }
     for (iface in interfaces) {
-      try {
-        val addresses = iface.interfaceAddresses.mapNotNull { address ->
-          val host = address.address.hostAddress?.substringBefore('%') ?: return@mapNotNull null
-          "$host/${address.networkPrefixLength}"
+      val name = runCatching { iface.name }.getOrNull()?.trim().orEmpty()
+      if (name.isEmpty()) continue
+      val addresses = runCatching {
+        iface.interfaceAddresses.mapNotNull { address ->
+          val host = address.address?.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+          val prefix = address.networkPrefixLength.toInt().let { p ->
+            if (p in 0..128) p else if (address.address is Inet4Address) 32 else 128
+          }
+          "$host/$prefix"
         }
-        snapshot.put(
-          JSONObject()
-            .put("name", iface.name)
-            .put("index", iface.index)
-            .put("mtu", iface.mtu)
-            .put("up", iface.isUp)
-            .put("loopback", iface.isLoopback)
-            .put("addresses", JSONArray(addresses)),
-        )
-      } catch (_: SocketException) {
+      }.getOrDefault(emptyList())
+      val up = runCatching { iface.isUp }.getOrDefault(addresses.isNotEmpty())
+      val loopback = runCatching { iface.isLoopback }.getOrDefault(name == "lo")
+      val mtu = runCatching { iface.mtu }.getOrDefault(1500).let { if (it > 0) it else 1500 }
+      val index = runCatching { iface.index }.getOrDefault(0)
+      byName[name] = JSONObject()
+        .put("name", name)
+        .put("index", index)
+        .put("mtu", mtu)
+        .put("up", up)
+        .put("loopback", loopback)
+        .put("addresses", JSONArray(addresses))
+    }
+    // Supplement from ConnectivityManager.LinkProperties because Android 11+ SELinux
+    // can restrict NetworkInterface queries (e.g. getMTU/isUp) for app UIDs.
+    val cm = appContext?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+    if (cm != null) {
+      @Suppress("DEPRECATION")
+      val networks = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
+      for (network in networks) {
+        val lp = runCatching { cm.getLinkProperties(network) }.getOrNull() ?: continue
+        val name = lp.interfaceName?.trim().orEmpty()
+        if (name.isEmpty()) continue
+        val lpAddrs = lp.linkAddresses.mapNotNull { la ->
+          val host = la.address?.hostAddress?.substringBefore('%') ?: return@mapNotNull null
+          "$host/${la.prefixLength}"
+        }
+        if (lpAddrs.isEmpty()) continue
+        val existing = byName[name]
+        val existingAddrs = existing?.optJSONArray("addresses")
+        if (existing == null || existingAddrs == null || existingAddrs.length() == 0) {
+          val mtu = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) lp.mtu else 1500
+          byName[name] = JSONObject()
+            .put("name", name)
+            .put("index", existing?.optInt("index", 0) ?: 0)
+            .put("mtu", if (mtu > 0) mtu else 1500)
+            .put("up", true)
+            .put("loopback", false)
+            .put("addresses", JSONArray(lpAddrs))
+        }
       }
+    }
+    val snapshot = JSONArray()
+    for (entry in byName.values) {
+      snapshot.put(entry)
     }
     snapshot.toString()
   }
@@ -128,6 +169,7 @@ internal object UnicEngineHost {
 
   private var networkCallback: ConnectivityManager.NetworkCallback? = null
   private var connectivityManager: ConnectivityManager? = null
+  @Volatile private var lastDefaultRouteSignature: String = ""
   private var clipboardManager: ClipboardManager? = null
   private var clipListener: ClipboardManager.OnPrimaryClipChangedListener? = null
   private var screenReceiver: BroadcastReceiver? = null
@@ -193,6 +235,15 @@ internal object UnicEngineHost {
       canReadAutomatically = { !shareSessionActive },
       onBackgroundClipCaptured = { snapshot -> handleBackgroundClipCaptured(app, snapshot) },
       onStateChanged = { state ->
+        if (state == "available" || state == "connected") {
+          RestartNotifier.cancelShizukuUnavailable(app)
+        } else if (state == "unavailable" &&
+          !isForeground &&
+          isBackgroundSyncPermittedNow(app) &&
+          BackgroundSyncPrefs.clipboardAccessMethod(app) == ClipboardAccessMethod.SHIZUKU
+        ) {
+          RestartNotifier.showShizukuUnavailable(app)
+        }
         resourceCollector?.recordStateSnapshot()
         engineScope.launch {
           reconcileBackgroundMonitors(app)
@@ -303,6 +354,7 @@ internal object UnicEngineHost {
     if (appContext == null) {
       appContext = rawApp
     }
+    RestartNotifier.cancelShizukuUnavailable(rawApp)
 
     if (BackgroundSyncPrefs.isEffectivelyEnabled(rawApp) && BackgroundSyncPrefs.foregroundNotification(rawApp)) {
       runCatching { BackgroundSyncService.start(rawApp) }
@@ -535,13 +587,14 @@ internal object UnicEngineHost {
         "host_capabilities",
         JSONObject()
           .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
-          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
+          .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
           .put("read_files", true)
           .put("write_files", true)
           .put("observe", computeObserveCapability(app))
           .put("apply", computeApplyCapability(app)),
       )
     Mobile.registerAndroidNetworkInterfaces(androidNetworkInterfaces)
+    syncAndroidDefaultRoute(app)
     val eng = Mobile.newEngine(cfg.toString())
     resourceCollector?.onEngineStarted()
     resourceCollector?.let { eng.setHostResourceProvider(it) }
@@ -756,7 +809,7 @@ internal object UnicEngineHost {
         obj.put("status", if (overlayGranted) "ready" else "unauthorized")
         obj.put("monitoring_status", if (logsGranted) "ready" else "setup-required")
         if (!logsGranted) {
-          obj.put("setup_command", "adb shell pm grant ${app.packageName} android.permission.READ_LOGS")
+          obj.put("setup_command", "adb -d shell pm grant ${app.packageName} android.permission.READ_LOGS")
         }
       }
       ClipboardAccessMethod.SHIZUKU -> {
@@ -924,7 +977,7 @@ internal object UnicEngineHost {
     val eng = engine ?: return
     val caps = JSONObject()
       .put("read_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg", "image/tiff")))
-      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png")))
+      .put("write_formats", JSONArray(listOf("text/plain", "text/html", "image/png", "image/jpeg")))
       .put("read_files", true)
       .put("write_files", true)
       .put("observe", computeObserveCapability(app))
@@ -946,6 +999,7 @@ internal object UnicEngineHost {
     if (!shouldMonitor) {
       overlay.stopAll()
       shizukuController?.stopMonitoring()
+      RestartNotifier.cancelShizukuUnavailable(app)
       resourceCollector?.recordStateSnapshot()
       resourceCollector?.onStateTransition(engine)
       return
@@ -954,11 +1008,13 @@ internal object UnicEngineHost {
     when (BackgroundSyncPrefs.clipboardAccessMethod(app)) {
       ClipboardAccessMethod.OVERLAY_POLLING -> {
         shizukuController?.stopMonitoring()
+        RestartNotifier.cancelShizukuUnavailable(app)
         overlay.stopEventMonitor()
         overlay.startPolling()
       }
       ClipboardAccessMethod.OVERLAY_EVENT -> {
         shizukuController?.stopMonitoring()
+        RestartNotifier.cancelShizukuUnavailable(app)
         overlay.stopPolling()
         overlay.startEventMonitor()
       }
@@ -1595,12 +1651,52 @@ internal object UnicEngineHost {
   // Monitors: Network, PrimaryClipListener, Screen state
   // ---------------------------------------------------------------------------
 
+  private fun syncAndroidDefaultRoute(app: Context): Boolean {
+    val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+    var bestScore = -1
+    var bestIfName = ""
+    var bestGateway = ""
+    var bestAddrs = ""
+    @Suppress("DEPRECATION")
+    val candidates = runCatching { cm.allNetworks.toList() }.getOrDefault(emptyList())
+    for (network in candidates) {
+      val caps = runCatching { cm.getNetworkCapabilities(network) }.getOrNull() ?: continue
+      if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue
+      if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue
+      val lp = runCatching { cm.getLinkProperties(network) }.getOrNull() ?: continue
+      val ifName = lp.interfaceName?.trim().orEmpty()
+      if (ifName.isEmpty()) continue
+      val score = when {
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 30
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 20
+        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 10
+        else -> 1
+      }
+      if (score <= bestScore) continue
+      bestScore = score
+      bestIfName = ifName
+      bestGateway = lp.routes
+        .firstOrNull { it.isDefaultRoute && it.gateway is Inet4Address }
+        ?.gateway?.hostAddress.orEmpty()
+      bestAddrs = lp.linkAddresses
+        .mapNotNull { it.address?.hostAddress?.substringBefore('%') }
+        .sorted()
+        .joinToString(",")
+    }
+    runCatching { Mobile.updateAndroidDefaultRoute(bestIfName, bestGateway) }
+    val sig = "$bestIfName|$bestGateway|$bestAddrs"
+    val changed = sig != lastDefaultRouteSignature
+    lastDefaultRouteSignature = sig
+    return changed
+  }
+
   private fun startNetworkMonitor(app: Context) {
     if (networkCallback != null) return
     val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
     val cb = object : ConnectivityManager.NetworkCallback() {
       override fun onAvailable(network: Network) {
         engineScope.launch {
+          syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
@@ -1610,14 +1706,31 @@ internal object UnicEngineHost {
 
       override fun onCapabilitiesChanged(network: Network, networkCapabilities: NetworkCapabilities) {
         engineScope.launch {
+          val routeChanged = syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)
+          if (routeChanged) {
+            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          }
+        }
+      }
+
+      override fun onLinkPropertiesChanged(network: Network, linkProperties: LinkProperties) {
+        engineScope.launch {
+          val routeChanged = syncAndroidDefaultRoute(app)
+          reconcileRuntimeState(app)
+          reconcileBackgroundMonitors(app)
+          refreshHostCapabilities(app)
+          if (routeChanged) {
+            try { engine?.notifyNetworkChanged() } catch (_: Exception) {}
+          }
         }
       }
 
       override fun onLost(network: Network) {
         engineScope.launch {
+          syncAndroidDefaultRoute(app)
           reconcileRuntimeState(app)
           reconcileBackgroundMonitors(app)
           refreshHostCapabilities(app)

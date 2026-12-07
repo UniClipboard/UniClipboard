@@ -49,6 +49,7 @@ type Manifest struct {
 	Package            string               `toml:"package"`
 	TransportKind      string               `toml:"transport_kind"`
 	ImageFilesAsImages bool                 `toml:"image_files_as_images"`
+	DefaultChannel     string               `toml:"default_channel"`
 	ExternalChannels   bool                 `toml:"external_channels"`
 	RemoteRevocation   bool                 `toml:"remote_revocation"`
 	Actions            []plugin.ActionSpec  `toml:"actions"`

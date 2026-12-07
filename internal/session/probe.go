@@ -170,6 +170,28 @@ func (s *session) probeProtectedSince(since time.Time) bool {
 	return s.hasRxSince(since) || s.hasRecentBodyProgress(recentActivityWindow) || s.sendInFlight.Load() > 0
 }
 
+// prepareSend checks an idle or network-invalidated authenticated session
+// before obtaining a content grant. A stale session can then be replaced
+// before any clip is written.
+func (s *session) prepareSend(ctx context.Context) error {
+	cutoff := max(time.Now().Add(-recentActivityWindow).UnixNano(), s.sendProbeAfter.Load())
+	if s.peerRuntimeGeneration != 0 && s.lastRxUnixNs.Load() < cutoff {
+		if _, err := s.ping(ctx); err != nil {
+			if ctx.Err() != nil {
+				return rpc.NewError(rpc.CodeCancelled)
+			}
+			return rpc.NewError(rpc.CodeUnavailable)
+		}
+	}
+	if ctx.Err() != nil {
+		return rpc.NewError(rpc.CodeCancelled)
+	}
+	if s.isDone() {
+		return rpc.NewError(rpc.CodeNotFound)
+	}
+	return nil
+}
+
 func (s *session) logProbeOutcome(phase, direction string, start time.Time, err error) {
 	why := reason(err)
 	result := "succeeded"
@@ -409,7 +431,7 @@ func (b *Backend) probeAndHeal(s *session) {
 	if err != nil {
 		return
 	}
-	path := b.classifyPath(ctx, s, false)
+	path := b.classifyPath(ctx, s, true)
 	nowMs := time.Now().UnixMilli()
 	rttMs := max(rtt.Milliseconds(), int64(0))
 	if rtt > 0 && rttMs == 0 {
@@ -591,14 +613,11 @@ func (b *Backend) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 	b.mu.Unlock()
 
 	var passiveSnapshot func(net.Conn, bool) string
-	for _, s := range live {
-		if !s.outgoing {
-			if tr, ok := b.cfg.Transport.(interface {
-				PathSnapshot() func(net.Conn, bool) string
-			}); ok {
-				passiveSnapshot = safePathSnapshot(tr)
-			}
-			break
+	if len(live) > 0 {
+		if tr, ok := b.cfg.Transport.(interface {
+			PathSnapshot() func(net.Conn, bool) string
+		}); ok {
+			passiveSnapshot = safePathSnapshot(tr)
 		}
 	}
 
@@ -609,10 +628,14 @@ func (b *Backend) LinkSnapshots() map[string]rpc.PeerLinkStatus {
 		s := live[p.ID]
 		if s != nil && !s.isDone() {
 			path := s.link.path
-			if passiveSnapshot != nil && !s.outgoing {
-				if ppath := safePath(pathFunction(passiveSnapshot), s.conn, false); ppath != "" && ppath != rpc.LinkPathUnknown {
-					path = ppath
-				}
+			var ppath string
+			if passiveSnapshot != nil {
+				ppath = safePath(pathFunction(passiveSnapshot), s.conn, s.outgoing)
+			} else if tr, ok := b.cfg.Transport.(interface{ Path(net.Conn, bool) string }); ok {
+				ppath = safePath(tr, s.conn, s.outgoing)
+			}
+			if rpc.ValidLinkPath(ppath) && ppath != rpc.LinkPathUnknown {
+				path = ppath
 			}
 			out[p.ID] = rpc.PeerLinkStatus{
 				PeerID:        p.ID,

@@ -109,9 +109,10 @@ type relayAssembly struct {
 const unknownReceiveDuration time.Duration = -1
 
 type relayPathEvidence struct {
-	chunks   int
-	bytes    int64
-	duration time.Duration
+	chunks        int
+	bytes         int64
+	duration      time.Duration
+	transportPath string
 }
 
 func (p *relayPathEvidence) record(size int, duration time.Duration) {
@@ -124,11 +125,20 @@ func (p *relayPathEvidence) record(size int, duration time.Duration) {
 	}
 }
 
+func (p *relayPathEvidence) recordTransportPath(path string) {
+	if path == "" {
+		return
+	}
+	if isKnownTransportPath(path) || p.transportPath == "" {
+		p.transportPath = path
+	}
+}
+
 func (p relayPathEvidence) auditPath() *AuditReceivePath {
 	if p.chunks == 0 {
 		return nil
 	}
-	path := &AuditReceivePath{Chunks: &p.chunks, Bytes: p.bytes}
+	path := &AuditReceivePath{Chunks: &p.chunks, Bytes: p.bytes, TransportPath: p.transportPath}
 	if p.duration >= 0 {
 		ms := p.duration.Milliseconds()
 		path.DurationMs = &ms
@@ -1119,6 +1129,7 @@ func (a *relayAssembly) writeChunkWithBitmap(idx int, ct []byte, viaP2P bool, re
 		evidence := &a.relayEvidence
 		if viaP2P {
 			evidence = &a.p2pEvidence
+			evidence.recordTransportPath(a.r.e.peerTransportPath("", a.senderID))
 		}
 		evidence.record(len(ct), readDuration)
 	}

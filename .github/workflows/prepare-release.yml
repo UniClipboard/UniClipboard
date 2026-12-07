@@ -279,6 +279,15 @@ jobs:
             --version "$VERSION" \
             --build-number "$BUILD_NUMBER"
 
+      - name: Generate F-Droid changelogs
+        if: needs.prepare.outputs.channel == 'stable' && (needs.prepare.outputs.platform == 'android' || needs.prepare.outputs.platform == 'mobile')
+        run: |
+          python3 tools/release/prepare_release.py write-fdroid-changelog \
+            --version "$VERSION" \
+            --build-number "$BUILD_NUMBER"
+          git add "fastlane/metadata/android/en-US/changelogs/${BUILD_NUMBER}.txt" \
+            "fastlane/metadata/android/zh-CN/changelogs/${BUILD_NUMBER}.txt"
+
       - name: Commit changelog changes
         if: env.CODEX_API_KEY != ''
         run: |

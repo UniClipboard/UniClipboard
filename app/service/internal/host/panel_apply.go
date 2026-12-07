@@ -344,6 +344,54 @@ func (a *adapterState) prunePanelRestoresLocked(now time.Time) {
 	}
 }
 
+func (n *Node) reservePanelRestoreLocked(ctx context.Context, a *adapterState, req api.PanelApplyBeginRequest, info *servicelifecycle.Instance) (replay *api.PanelApplyGrant, reserved bool, err error) {
+	for {
+		a.prunePanelRestoresLocked(time.Now())
+		old := a.panelRestores[req.RequestID]
+		if old == nil {
+			if len(a.panelRestores) >= 1024 {
+				return nil, false, &api.Error{Status: 429, Reason: "resource_exhausted", Message: "restore request cache is full"}
+			}
+			a.panelRestores[req.RequestID] = &panelRestoreRecord{
+				historyID: req.HistoryID,
+				at:        time.Now(),
+				inFlight:  true,
+				done:      make(chan struct{}),
+			}
+			return nil, true, nil
+		}
+		if old.historyID != req.HistoryID {
+			return nil, false, &api.Error{Status: 409, Reason: "conflict", Message: "request_id already names another history item"}
+		}
+		if old.inFlight {
+			done := old.done
+			a.mu.Unlock()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				a.mu.Lock()
+				return nil, false, &api.Error{Status: 409, Reason: "in_use", Message: "restore request is already in progress"}
+			}
+			a.mu.Lock()
+			updated, cerr := n.checkPanelService(req.Profile, req.ServiceID, false)
+			if cerr != nil {
+				return nil, false, cerr
+			}
+			*info = updated
+			continue
+		}
+		if old.err != nil {
+			return nil, false, old.err
+		}
+		res := old.result
+		return &api.PanelApplyGrant{
+			ServiceID: info.ID,
+			Replayed:  true,
+			Restore:   &res,
+		}, false, nil
+	}
+}
+
 func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginRequest) (api.PanelApplyGrant, error) {
 	var out api.PanelApplyGrant
 	info, err := n.checkPanelService(req.Profile, req.ServiceID, false)
@@ -352,6 +400,9 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 	}
 	if req.RequestID == "" || len(req.RequestID) > 128 || req.HistoryID == "" {
 		return out, &api.Error{Status: 400, Reason: "invalid_argument", Message: "request_id (1..128 bytes) and history_id are required"}
+	}
+	if req.LocalOnly && req.Plain {
+		return out, &api.Error{Status: 400, Reason: "invalid_argument", Message: "local_only cannot be combined with plain"}
 	}
 
 	targetHistoryID := engine.HistoryID(req.HistoryID)
@@ -375,52 +426,17 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		return out, err
 	}
 
+	userRestore := !req.Plain && !req.LocalOnly
 	reservedRestore := false
-	if !req.Plain {
-		for {
-			a.prunePanelRestoresLocked(time.Now())
-			if old := a.panelRestores[req.RequestID]; old != nil {
-				if old.historyID != req.HistoryID {
-					return out, &api.Error{Status: 409, Reason: "conflict", Message: "request_id already names another history item"}
-				}
-				if old.inFlight {
-					done := old.done
-					a.mu.Unlock()
-					select {
-					case <-done:
-					case <-ctx.Done():
-						a.mu.Lock()
-						return out, &api.Error{Status: 409, Reason: "in_use", Message: "restore request is already in progress"}
-					}
-					a.mu.Lock()
-					info, err = n.checkPanelService(req.Profile, req.ServiceID, false)
-					if err != nil {
-						return out, err
-					}
-					continue
-				}
-				if old.err != nil {
-					return out, old.err
-				}
-				res := old.result
-				return api.PanelApplyGrant{
-					ServiceID: info.ID,
-					Replayed:  true,
-					Restore:   &res,
-				}, nil
-			}
-			if len(a.panelRestores) >= 1024 {
-				return out, &api.Error{Status: 429, Reason: "resource_exhausted", Message: "restore request cache is full"}
-			}
-			a.panelRestores[req.RequestID] = &panelRestoreRecord{
-				historyID: req.HistoryID,
-				at:        time.Now(),
-				inFlight:  true,
-				done:      make(chan struct{}),
-			}
-			reservedRestore = true
-			break
+	if userRestore {
+		replay, reserved, rerr := n.reservePanelRestoreLocked(ctx, a, req, &info)
+		if rerr != nil {
+			return out, rerr
 		}
+		if replay != nil {
+			return *replay, nil
+		}
+		reservedRestore = reserved
 	}
 	releaseRestoreOnErr := func() {
 		if reservedRestore {
@@ -497,7 +513,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 
 	tk, berr := n.e.BeginApplyHistory(ctx, engine.ApplyHistoryRequest{
 		HistoryID:        targetHistoryID,
-		UserRestore:      !req.Plain,
+		UserRestore:      userRestore,
 		ExpectedEpoch:    ep,
 		ExpectedSequence: expectedSeq,
 	})
@@ -513,7 +529,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 	}
 
 	var syncLease engine.LeaseID
-	if !req.Plain {
+	if userRestore {
 		held, rerr := n.e.RetainContent(ctx, tk.ContentID)
 		if rerr != nil {
 			_ = n.e.ReportApplyResult(context.Background(), engine.ApplyResult{Token: tk.Token, Outcome: engine.ApplyOutcomeFailed, ErrorCode: "unavailable"})
@@ -564,7 +580,7 @@ func (n *Node) PanelApplyBegin(ctx context.Context, req api.PanelApplyBeginReque
 		lease:           tk.LeaseID,
 		syncLease:       syncLease,
 		epoch:           ep,
-		userRestore:     !req.Plain,
+		userRestore:     userRestore,
 		hasFiles:        hasFiles,
 		filePaths:       filePaths,
 		withObserver:    withObserver,

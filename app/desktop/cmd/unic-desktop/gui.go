@@ -358,7 +358,10 @@ func runGUI(settings *config.Manager) error {
 		}
 		g.win = windowchrome.NewWindow(opts, session.windowFrame)
 		updateWindowMainFocused(dir, g.win)
-		g.win.OnShow(func() { reporter.SetAppState("foreground") })
+		g.win.OnShow(func() {
+			reporter.SetAppState("foreground")
+			requestLocalNetworkAccess()
+		})
 		g.win.OnHide(func() { reporter.SetAppState("background") })
 		switch runtime.GOOS {
 		case "windows":

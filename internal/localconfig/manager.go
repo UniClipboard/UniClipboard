@@ -157,6 +157,25 @@ func (m *Manager) RecordPluginStart(id string) {
 	}
 }
 
+// RecordPluginStop accounts for one live disablement in restart reporting.
+func (m *Manager) RecordPluginStop(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if slices.Contains(m.cur.Plugins.Order, id) {
+		return
+	}
+	m.started.Plugins.Order = slices.DeleteFunc(slices.Clone(m.started.Plugins.Order), func(x string) bool { return x == id })
+	m.started.Plugins.Instances = maps.Clone(m.started.Plugins.Instances)
+	if in, ok := m.cur.Plugins.Instances[id]; ok {
+		if m.started.Plugins.Instances == nil {
+			m.started.Plugins.Instances = make(map[string]Instance)
+		}
+		m.started.Plugins.Instances[id] = in
+	} else {
+		delete(m.started.Plugins.Instances, id)
+	}
+}
+
 // MarkRestart records that a change the host cannot apply live is waiting
 // for a restart.
 func (m *Manager) MarkRestart(key string) {

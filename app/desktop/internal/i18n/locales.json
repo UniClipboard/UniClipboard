@@ -2609,6 +2609,12 @@
     "pt-BR": "Não foi possível iniciar o plug-in",
     "ru": "Не удалось запустить плагин"
   },
+  "停用失败": {
+    "en": "Could not stop the plugin",
+    "ja": "プラグインを停止できませんでした",
+    "pt-BR": "Não foi possível parar o plug-in",
+    "ru": "Не удалось остановить плагин"
+  },
   "已安装「%s」。": {
     "en": "Installed %s.",
     "ja": "「%s」をインストールしました。",
@@ -10109,6 +10115,54 @@
     "pt-BR": "Há alterações não salvas.",
     "ru": "Есть несохраненные изменения."
   },
+  "有未保存的更改，点击保存以应用设置。": {
+    "en": "Unsaved changes. Click Save to apply settings.",
+    "ja": "未保存の変更があります。「保存」をクリックして適用してください。",
+    "pt-BR": "Alterações não salvas. Clique em Salvar para aplicar.",
+    "ru": "Есть несохраненные изменения. Нажмите «Сохранить», чтобы применить."
+  },
+  "放弃": {
+    "en": "Discard",
+    "ja": "破棄",
+    "pt-BR": "Descartar",
+    "ru": "Отменить"
+  },
+  "外部渠道已添加": {
+    "en": "External channel added",
+    "ja": "外部チャネルを追加しました",
+    "pt-BR": "Canal externo adicionado",
+    "ru": "Внешний канал добавлен"
+  },
+  "尚未添加外部渠道": {
+    "en": "No external channels yet",
+    "ja": "外部チャネルがまだありません",
+    "pt-BR": "Nenhum canal externo ainda",
+    "ru": "Внешние каналы ещё не добавлены"
+  },
+  "添加外部渠道后，同步管理页才会显示该渠道并开始收发剪贴板内容。": {
+    "en": "Add an external channel to display it on the Sync page and start syncing clipboard items.",
+    "ja": "外部チャネルを追加すると同期ページに表示され、クリップボードの送受信が始まります。",
+    "pt-BR": "Adicione um canal externo para exibi-lo na página de Sincronização e iniciar a sincronização.",
+    "ru": "Добавьте внешний канал, чтобы он появился на странице синхронизации и начал обмен буфером."
+  },
+  "添加外部渠道": {
+    "en": "Add external channel",
+    "ja": "外部チャネルを追加",
+    "pt-BR": "Adicionar canal externo",
+    "ru": "Добавить внешний канал"
+  },
+  "渠道名称需与插件设置中的渠道名称一致。": {
+    "en": "Channel name must match the channel name in plugin settings.",
+    "ja": "チャネル名はプラグイン設定のチャネル名と一致させてください。",
+    "pt-BR": "O nome do canal deve corresponder ao configurado no plug-in.",
+    "ru": "Имя канала должно совпадать с именем канала в настройках плагина."
+  },
+  "添加渠道": {
+    "en": "Add channel",
+    "ja": "チャネルを追加",
+    "pt-BR": "Adicionar canal",
+    "ru": "Добавить канал"
+  },
   "常规处理（annotate）": {
     "en": "Standard (annotate)",
     "ja": "標準処理（annotate）",
@@ -11411,11 +11465,53 @@
     "pt-BR": "Rota de transferência",
     "ru": "Маршрут передачи"
   },
+  "UDP 直连": {
+    "en": "UDP direct",
+    "ja": "UDP 直接接続",
+    "pt-BR": "UDP direto",
+    "ru": "Прямой UDP"
+  },
+  "DERP 中继": {
+    "en": "DERP relay",
+    "ja": "DERP 中継",
+    "pt-BR": "Relay DERP",
+    "ru": "Ретранслятор DERP"
+  },
+  "对等中继": {
+    "en": "Peer relay",
+    "ja": "ピア中継",
+    "pt-BR": "Retransmissão por par",
+    "ru": "Ретрансляция через узел"
+  },
+  "路径未知": {
+    "en": "Unknown path",
+    "ja": "経路不明",
+    "pt-BR": "Rota desconhecida",
+    "ru": "Неизвестный маршрут"
+  },
   "仅 P2P": {
     "en": "P2P only",
     "ja": "P2P のみ",
     "pt-BR": "Somente P2P",
     "ru": "Только P2P"
+  },
+  "仅 P2P（UDP 直连）": {
+    "en": "P2P only (UDP direct)",
+    "ja": "P2P のみ（UDP 直接接続）",
+    "pt-BR": "Somente P2P (UDP direto)",
+    "ru": "Только P2P (прямой UDP)"
+  },
+  "仅 P2P（DERP 中继）": {
+    "en": "P2P only (DERP relay)",
+    "ja": "P2P のみ（DERP 中継）",
+    "pt-BR": "Somente P2P (relay DERP)",
+    "ru": "Только P2P (ретранслятор DERP)"
+  },
+  "仅 P2P（对等中继）": {
+    "en": "P2P only (peer relay)",
+    "ja": "P2P のみ（ピア中継）",
+    "pt-BR": "Somente P2P (retransmissão por par)",
+    "ru": "Только P2P (ретрансляция через узел)"
   },
   "仅中转": {
     "en": "Relay only",
@@ -11428,6 +11524,24 @@
     "ja": "P2P + 中継",
     "pt-BR": "P2P + retransmissão",
     "ru": "P2P + ретрансляция"
+  },
+  "P2P（UDP 直连）+ 中转": {
+    "en": "P2P (UDP direct) + relay",
+    "ja": "P2P（UDP 直接接続）+ 中継",
+    "pt-BR": "P2P (UDP direto) + retransmissão",
+    "ru": "P2P (прямой UDP) + ретрансляция"
+  },
+  "P2P（DERP 中继）+ 中转": {
+    "en": "P2P (DERP relay) + relay",
+    "ja": "P2P（DERP 中継）+ 中継",
+    "pt-BR": "P2P (relay DERP) + retransmissão",
+    "ru": "P2P (ретранслятор DERP) + ретрансляция"
+  },
+  "P2P（对等中继）+ 中转": {
+    "en": "P2P (peer relay) + relay",
+    "ja": "P2P（ピア中継）+ 中継",
+    "pt-BR": "P2P (retransmissão por par) + retransmissão",
+    "ru": "P2P (ретрансляция через узел) + ретрансляция"
   },
   "未记录": {
     "en": "Not recorded",
@@ -11507,11 +11621,29 @@
     "pt-BR": "Tempo acumulado",
     "ru": "Суммарное время"
   },
-  "普通 P2P 直连流（未启用分块）": {
+  "普通 P2P 流（未启用分块）": {
     "en": "Plain P2P stream (chunking not used)",
     "ja": "通常の P2P ストリーム（分割なし）",
-    "pt-BR": "Fluxo P2P direto (sem divisão em blocos)",
+    "pt-BR": "Fluxo P2P comum (sem divisão em blocos)",
     "ru": "Обычный поток P2P (без разбиения на блоки)"
+  },
+  "P2P 直连流（UDP，未启用分块）": {
+    "en": "Direct P2P stream (UDP, chunking not used)",
+    "ja": "P2P 直接ストリーム（UDP、分割なし）",
+    "pt-BR": "Fluxo P2P direto (UDP, sem divisão em blocos)",
+    "ru": "Прямой поток P2P (UDP, без разбиения на блоки)"
+  },
+  "P2P 中继流（DERP，未启用分块）": {
+    "en": "Relayed P2P stream (DERP, chunking not used)",
+    "ja": "P2P 中継ストリーム（DERP、分割なし）",
+    "pt-BR": "Fluxo P2P via relay (DERP, sem divisão em blocos)",
+    "ru": "Поток P2P через ретранслятор (DERP, без разбиения на блоки)"
+  },
+  "P2P 对等中继流（未启用分块）": {
+    "en": "Peer-relayed P2P stream (chunking not used)",
+    "ja": "ピア中継 P2P ストリーム（分割なし）",
+    "pt-BR": "Fluxo P2P via retransmissão por par (sem divisão em blocos)",
+    "ru": "Поток P2P через узел-ретранслятор (без разбиения на блоки)"
   },
   "普通中转流（未启用分块）": {
     "en": "Plain relay stream (chunking not used)",
@@ -14554,5 +14686,209 @@
     "ja": "アクセシビリティはまだ有効になっていません。「もう一度開く」から再開できます。",
     "pt-BR": "A Acessibilidade ainda não foi ativada. Clique em Tentar novamente.",
     "ru": "Универсальный доступ ещё не включён. Нажмите «Попробовать снова»."
+  },
+  "多选": {
+    "en": "Select",
+    "ja": "複数選択",
+    "pt-BR": "Selecionar",
+    "ru": "Выбор"
+  },
+  "进入多选模式": {
+    "en": "Enter Multi-Select",
+    "ja": "複数選択モードに入る",
+    "pt-BR": "Entrar na seleção múltipla",
+    "ru": "Режим множественного выбора"
+  },
+  "退出多选": {
+    "en": "Exit Multi-Select",
+    "ja": "選択を終了",
+    "pt-BR": "Sair da seleção",
+    "ru": "Выйти из выбора"
+  },
+  "退出多选模式": {
+    "en": "Exit Multi-Select",
+    "ja": "複数選択モードを終了",
+    "pt-BR": "Sair da seleção múltipla",
+    "ru": "Выйти из множественного выбора"
+  },
+  "清空已选条目": {
+    "en": "Clear Selection",
+    "ja": "選択をクリア",
+    "pt-BR": "Limpar seleção",
+    "ru": "Очистить выбор"
+  },
+  "反转顺序": {
+    "en": "Reverse",
+    "ja": "順序を反転",
+    "pt-BR": "Inverter",
+    "ru": "Обратный порядок"
+  },
+  "反转已选顺序": {
+    "en": "Reverse Selection Order",
+    "ja": "選択順を反転",
+    "pt-BR": "Inverter ordem da seleção",
+    "ru": "Обратить порядок выбора"
+  },
+  "已选 %d 项（按勾选顺序）": {
+    "en": "%d selected (in order)",
+    "ja": "%d 件選択中（選択順）",
+    "pt-BR": "%d selecionados (em ordem)",
+    "ru": "Выбрано: %d (по порядку)"
+  },
+  "共 %d 项": {
+    "en": "%d items",
+    "ja": "計 %d 件",
+    "pt-BR": "%d itens",
+    "ru": "Всего: %d"
+  },
+  "队列顺序与内置合并预览": {
+    "en": "Selection Order & Merge Preview",
+    "ja": "選択順と結合プレビュー",
+    "pt-BR": "Ordem e prévia da mesclagem",
+    "ru": "Порядок и предпросмотр объединения"
+  },
+  "在左侧按顺序勾选记录": {
+    "en": "Select items in order on the left",
+    "ja": "左側から順に項目を選択してください",
+    "pt-BR": "Selecione os itens em ordem à esquerda",
+    "ru": "Выберите записи по порядку слева"
+  },
+  "勾选顺序即合并顺序（① → ② → ③）": {
+    "en": "Selection order sets merge order (① → ② → ③)",
+    "ja": "選択順がそのまま結合順になります（① → ② → ③）",
+    "pt-BR": "A ordem de seleção define a mesclagem (① → ② → ③)",
+    "ru": "Порядок выбора задаёт порядок объединения (① → ② → ③)"
+  },
+  "点击行、%s点击、Shift+↑↓ 或 Space": {
+    "en": "Click, %sClick, Shift+↑↓, or Space",
+    "ja": "クリック、%sクリック、Shift+↑↓、または Space",
+    "pt-BR": "Clique, %sClique, Shift+↑↓ ou Space",
+    "ru": "Клик, %sКлик, Shift+↑↓ или Space"
+  },
+  "合并分隔符": {
+    "en": "Separator",
+    "ja": "区切り文字",
+    "pt-BR": "Separador",
+    "ru": "Разделитель"
+  },
+  "换行": {
+    "en": "Newline",
+    "ja": "改行",
+    "pt-BR": "Nova linha",
+    "ru": "Перенос"
+  },
+  "空行": {
+    "en": "Blank Line",
+    "ja": "空行",
+    "pt-BR": "Linha em branco",
+    "ru": "Пустая строка"
+  },
+  "空格": {
+    "en": "Space",
+    "ja": "スペース",
+    "pt-BR": "Espaço",
+    "ru": "Пробел"
+  },
+  "逗号": {
+    "en": "Comma",
+    "ja": "カンマ",
+    "pt-BR": "Vírgula",
+    "ru": "Запятая"
+  },
+  "制表符": {
+    "en": "Tab",
+    "ja": "タブ",
+    "pt-BR": "Tabulação",
+    "ru": "Табуляция"
+  },
+  "无分隔": {
+    "en": "None",
+    "ja": "なし",
+    "pt-BR": "Nenhum",
+    "ru": "Без разделителя"
+  },
+  "合并粘贴": {
+    "en": "Merge & Paste",
+    "ja": "結合して貼り付け",
+    "pt-BR": "Mesclar e colar",
+    "ru": "Объединить и вставить"
+  },
+  "合并粘贴 (%d)": {
+    "en": "Merge & Paste (%d)",
+    "ja": "結合して貼り付け (%d)",
+    "pt-BR": "Mesclar e colar (%d)",
+    "ru": "Объединить и вставить (%d)"
+  },
+  "合并并粘贴": {
+    "en": "Merge & Paste",
+    "ja": "結合して貼り付け",
+    "pt-BR": "Mesclar e colar",
+    "ru": "Объединить и вставить"
+  },
+  "合并复制": {
+    "en": "Merge & Copy",
+    "ja": "結合してコピー",
+    "pt-BR": "Mesclar e copiar",
+    "ru": "Объединить и скопировать"
+  },
+  "合并并复制": {
+    "en": "Merge & Copy",
+    "ja": "結合してコピー",
+    "pt-BR": "Mesclar e copiar",
+    "ru": "Объединить и скопировать"
+  },
+  "至少选择 2 条文本条目即可按序合并": {
+    "en": "Select at least 2 text items to merge in order",
+    "ja": "テキスト項目を 2 件以上選択すると順に結合できます",
+    "pt-BR": "Selecione ao menos 2 itens de texto para mesclar em ordem",
+    "ru": "Выберите минимум 2 текстовые записи для объединения по порядку"
+  },
+  "所选条目包含图片或文件，不支持文本合并。": {
+    "en": "Selection contains images or files and cannot be merged as text.",
+    "ja": "画像またはファイルが含まれているため、テキスト結合はできません。",
+    "pt-BR": "A seleção contém imagens ou arquivos e não pode ser mesclada como texto.",
+    "ru": "Выбор содержит изображения или файлы и не может быть объединён как текст."
+  },
+  "所选条目包含不可用内容，无法合并。": {
+    "en": "Selection contains unavailable items and cannot be merged.",
+    "ja": "利用できない項目が含まれているため、結合できません。",
+    "pt-BR": "A seleção contém itens indisponíveis e não pode ser mesclada.",
+    "ru": "Выбор содержит недоступные записи и не может быть объединён."
+  },
+  "合并粘贴失败，请重试。": {
+    "en": "Failed to merge and paste. Please try again.",
+    "ja": "結合して貼り付けに失敗しました。もう一度お試しください。",
+    "pt-BR": "Falha ao mesclar e colar. Tente novamente.",
+    "ru": "Не удалось объединить и вставить. Попробуйте ещё раз."
+  },
+  "合并内容超过 16 MiB 上限。": {
+    "en": "Merged content exceeds the 16 MiB limit.",
+    "ja": "結合後の内容が 16 MiB の上限を超えています。",
+    "pt-BR": "O conteúdo mesclado excede o limite de 16 MiB.",
+    "ru": "Объединённый текст превышает лимит 16 МиБ."
+  },
+  "所选条目缺少纯文本表示，无法合并。": {
+    "en": "Selected items lack a plain-text representation and cannot be merged.",
+    "ja": "選択した項目にプレーンテキスト表現がないため結合できません。",
+    "pt-BR": "Os itens selecionados não possuem texto simples e não podem ser mesclados.",
+    "ru": "У выбранных записей нет текстового представления для объединения."
+  },
+  "部分已选条目内容不可用，无法合并。": {
+    "en": "Some selected items are unavailable and cannot be merged.",
+    "ja": "一部の選択項目の内容が利用できないため結合できません。",
+    "pt-BR": "Alguns itens selecionados estão indisponíveis e não podem ser mesclados.",
+    "ru": "Часть выбранных записей недоступна и не может быть объединена."
+  },
+  "合并操作超时，请重试。": {
+    "en": "Merge timed out. Please try again.",
+    "ja": "結合処理がタイムアウトしました。もう一度お試しください。",
+    "pt-BR": "A mesclagem expirou. Tente novamente.",
+    "ru": "Превышено время ожидания объединения. Попробуйте ещё раз."
+  },
+  "已保留已选中的 %d 项，清空筛选即可查看": {
+    "en": "%d selected items kept; clear filters to view them",
+    "ja": "選択中の %d 件を保持しています。フィルターをクリアすると表示されます",
+    "pt-BR": "%d itens selecionados mantidos; limpe os filtros para vê-los",
+    "ru": "Сохранено выбранных записей: %d; очистите фильтры для просмотра"
   }
 }

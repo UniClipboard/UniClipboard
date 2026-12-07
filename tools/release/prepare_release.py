@@ -37,6 +37,7 @@ PLACEHOLDER_MARKERS = (
     "No CLI artifacts found for this release.",
 )
 MAX_NOTE_CHARS = 4000
+MAX_FDROID_NOTE_CHARS = 500
 
 
 def parse_version(raw):
@@ -575,6 +576,51 @@ def cmd_validate_changelog(args):
     validate_changelogs(args.repo_root, args.platform, version, build_number)
 
 
+def fdroid_note(body, path):
+    lines = [line.strip() for line in body.splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    if not lines:
+        raise ValueError(f"changelog file {path} has no F-Droid release notes")
+
+    # Preserve whole entries where possible. Reserve one character for the
+    # final newline so the complete Fastlane file fits the limit.
+    limit = MAX_FDROID_NOTE_CHARS - 1
+    first = lines[0]
+    if len(first) > limit:
+        return first[:limit - 1].rstrip() + "…\n"
+    result = first
+    for line in lines[1:]:
+        if len(result) + 1 + len(line) > limit:
+            break
+        result += "\n" + line
+    return result + "\n"
+
+
+def cmd_write_fdroid_changelog(args):
+    version = parse_version(args.version)
+    if not re.fullmatch(BUILD_RE, args.build_number):
+        raise ValueError(f"invalid Android build number {args.build_number!r}")
+    build_number = int(args.build_number)
+    root = Path(args.repo_root)
+    metadata = root / "fastlane/metadata/android"
+    pending = []
+    for locale, relative in zip(
+        ("en-US", "zh-CN"), changelog_paths("android", version, build_number), strict=True
+    ):
+        source = root / relative
+        body = assert_finalized_markdown(source, version, build_number, "android")
+        target = metadata / locale / "changelogs" / f"{build_number}.txt"
+        if target.exists():
+            custom = target.read_text(encoding="utf-8")
+            if not custom.strip() or len(custom) > MAX_FDROID_NOTE_CHARS:
+                raise ValueError(f"F-Droid changelog {target} must have 1–{MAX_FDROID_NOTE_CHARS} characters")
+        else:
+            pending.append((target, fdroid_note(body, source)))
+    for target, note in pending:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(note, encoding="utf-8", newline="\n")
+
+
 def cmd_render_prompt(args):
     version = parse_version(args.version)
     build_number = int(args.build_number)
@@ -746,6 +792,11 @@ def main():
     p.add_argument("--build-number", required=True)
     p.add_argument("--repo-root", default=str(ROOT))
 
+    p = sub.add_parser("write-fdroid-changelog")
+    p.add_argument("--version", required=True)
+    p.add_argument("--build-number", required=True)
+    p.add_argument("--repo-root", default=str(ROOT))
+
     p = sub.add_parser("render-prompt")
     p.add_argument("--template", default=str(ROOT / ".github/prompts/prepare-release-changelog.codex.md"))
     p.add_argument("--platform", choices=CHANGELOG_PLATFORMS, required=True)
@@ -772,6 +823,7 @@ def main():
         "bump": cmd_bump,
         "init-changelog": cmd_init_changelog,
         "validate-changelog": cmd_validate_changelog,
+        "write-fdroid-changelog": cmd_write_fdroid_changelog,
         "render-prompt": cmd_render_prompt,
         "parse-branch": cmd_parse_branch,
     }

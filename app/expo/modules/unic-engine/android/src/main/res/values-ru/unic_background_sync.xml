@@ -10,4 +10,6 @@
   <string name="unic_background_sync_restart_title">Фоновая синхронизация остановлена</string>
   <string name="unic_background_sync_restart_content">Нажмите, чтобы возобновить синхронизацию</string>
   <string name="unic_background_sync_timeout_content">Android остановил фоновую службу. Нажмите, чтобы возобновить.</string>
+  <string name="unic_shizuku_unavailable_title">Shizuku отключён</string>
+  <string name="unic_shizuku_unavailable_content">Откройте Unic, чтобы переподключить Shizuku для фоновой синхронизации.</string>
 </resources>

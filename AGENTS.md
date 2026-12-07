@@ -8,12 +8,13 @@
 
 | 类别 | 统一入口 | 用途 |
 |---|---|---|
+| **短期教训（必读）** | [LESSONS.md](LESSONS.md) | 近期高频 Agent 错题本（`Seen ≥ 3×` 晋升至长期规范，动手前必读） |
 | **架构（活文档）** | [docs/architecture/README.md](docs/architecture/README.md) | 系统现状、不变量与代码地图（唯一叙述性事实源） |
 | **接口与协议契约** | [docs/contracts/README.md](docs/contracts/README.md) | Engine、流水线、历史、插件 RPC、同步/中转、本地服务、UI 与可观测性精确规格 |
 | **设计决策台账** | [docs/decisions/README.md](docs/decisions/README.md) | `proposed/` 进行中决策索引与文档落地/归档生命周期 |
-| **Go 开发规范与排坑** | [docs/guidelines/go-development.md](docs/guidelines/go-development.md) | Go 最佳实践、常见踩坑、macOS `TMPDIR=/private/tmp` 测试说明与门禁 |
+| **开发规范与排坑** | [Go 规范](docs/guidelines/go-development.md) · [Expo RN 规范](docs/guidelines/expo-development.md) | 各端最佳实践、常见踩坑、测试说明与第 2 层知识沉淀落点 |
 | **各端应用指令** | `app/<平台>/AGENTS.md` | 桌面、服务、移动端各自专属约定（改对应端时必读） |
-| **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) | S/M/L 角色编排与决策落地归档流程 |
+| **开发闭环与文档维护** | [dev-loop](.agents/skills/dev-loop/SKILL.md) · [maintain-docs](.agents/skills/maintain-docs/SKILL.md) · [knowledge-loop](.agents/skills/knowledge-loop/SKILL.md) | S/M/L 角色编排、决策落地归档与每夜复盘知识闭环 |
 
 ## 常用命令
 
@@ -44,4 +45,5 @@
 - **活文档同步与 PR 前检**：改动行为须同次更新对应架构页/契约，按[架构页校验流程](docs/architecture/README.md#verification)记录 `Docs-Verified` 尾注，并运行 `go run ./tools/docscheck`；Push/PR 前完成 [documentation preflight](CONTRIBUTING.md#submit-a-change)；每次创建 PR（含 Draft）前必须触发 [docs-site-reviewer](.agents/agents/docs-site-reviewer.md) 按 [pre-pr-docs-site-check](.agents/rules/pre-pr-docs-site-check.md) 处置。
 - **E2E 失败与验证纪律**：E2E 失败须保留首次现场并限制重试次数；重试通过也须记录原始失败与未解根因，未确认无关前不得放行。
 - **多语言与图片交付**：Desktop 翻译（`app/desktop/internal/i18n/locales.json`）须采用目标语言平台标准术语而非直译；Lody 对话中向用户展示图片须用 `lody_upload` 内联上传。
+- **评审修复提交纪律**：响应 CodeRabbit、人工 Review、Verifier 或 CI 的修复提交必须单主题、写明具体根因（禁止空泛 `address review comments`），并附 `Review-Source: <coderabbit|human|verifier|ci>` 与 `Review-Issue: <根因>` 尾注（由 `commit-msg` 钩子校验），以便每夜复盘归档。
 - **决策落地与归档**：已实现决策按 [maintain-docs](.agents/skills/maintain-docs/SKILL.md) 流程同步到活文档，再归档。新决策在 [决策台账](docs/decisions/README.md) 登记。

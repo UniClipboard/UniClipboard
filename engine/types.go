@@ -308,6 +308,7 @@ const (
 type SubmitRequest struct {
 	restored      bool
 	localOnly     bool
+	suppressCue   bool
 	automaticHash [32]byte
 	history       HistoryID // set by SendHistory only
 	RequestID     RequestID
@@ -591,6 +592,9 @@ type CommitRequest struct {
 	// LocalOnly skips network dispatch for this commit. Target selections must
 	// be nil. Local processing and history policies still apply.
 	LocalOnly bool
+	// SuppressCue skips Action Cue matching for this commit (e.g. host-owned
+	// multi-select merge paste that saves merged output as local history).
+	SuppressCue bool
 }
 
 // AutomaticTextRequest submits one host-observed text value outside the clipboard.

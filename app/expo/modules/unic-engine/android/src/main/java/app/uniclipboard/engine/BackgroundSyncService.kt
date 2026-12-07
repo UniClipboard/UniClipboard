@@ -39,12 +39,14 @@ class BackgroundSyncService : Service() {
 
   override fun onCreate() {
     super.onCreate()
+    Log.i(TAG, "BackgroundSyncService created (pid=${android.os.Process.myPid()})")
     UnicStartup.noteBackgroundEntry()
     createNotificationChannels()
   }
 
   override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
     val action = intent?.action
+    Log.i(TAG, "onStartCommand (action=${action ?: "null"}, flags=$flags, startId=$startId, running=$running)")
     when (action) {
       ACTION_STOP -> {
         stoppedByUser = true
@@ -145,6 +147,7 @@ class BackgroundSyncService : Service() {
 
   override fun onDestroy() {
     val wasRunning = running
+    Log.i(TAG, "BackgroundSyncService destroyed (wasRunning=$wasRunning, stoppedByUser=$stoppedByUser)")
     updateRunning(false)
     if (!stoppedByUser && wasRunning) {
       Log.w(TAG, "Service destroyed unexpectedly; posting restart notification")
@@ -167,6 +170,7 @@ class BackgroundSyncService : Service() {
       } else {
         startForeground(NOTIFICATION_ID, notification)
       }
+      Log.i(TAG, "BackgroundSyncService entered foreground (notificationId=$NOTIFICATION_ID)")
       true
     } catch (error: RuntimeException) {
       Log.w(TAG, "startForeground refused: ${error.javaClass.simpleName}")

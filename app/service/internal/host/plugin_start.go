@@ -2,6 +2,7 @@ package host
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -101,7 +102,73 @@ func (n *Node) activatePluginLocked(ctx context.Context, s luascripts.Script, id
 	n.runningPlugins[id] = s
 	n.runningPluginsMu.Unlock()
 	n.pluginRevisions[id] = *revision
+	n.ensureDefaultChannel(ctx, id, s)
 	n.cfg.RecordPluginStart(id)
+	n.hub.emit(api.Event{Kind: "config"})
+	return nil
+}
+
+func (n *Node) ensureDefaultChannel(ctx context.Context, id string, s luascripts.Script) {
+	name := s.Manifest.DefaultChannel
+	if name == "" || !s.Manifest.ExternalChannels {
+		return
+	}
+	if _, err := n.e.AddChannel(ctx, engine.AddChannelRequest{
+		BackendID:     engine.PluginID(id),
+		RemoteContext: []byte("local:" + name),
+		ReportedName:  name,
+	}); err != nil {
+		n.logf("default channel registration failed for %s", id)
+	}
+}
+
+func (n *Node) StopPlugin(ctx context.Context, id string) (api.PluginInfo, error) {
+	n.pluginMu.Lock()
+	defer n.pluginMu.Unlock()
+	if err := n.stopInstalledPluginLocked(ctx, id); err != nil {
+		return api.PluginInfo{}, err
+	}
+	for _, item := range n.pluginsLocked() {
+		if item.ID == id {
+			return item, nil
+		}
+	}
+	return api.PluginInfo{}, &api.Error{Status: 404, Reason: "not_found", Message: "plugin not found"}
+}
+
+func (n *Node) stopInstalledPluginLocked(ctx context.Context, id string) error {
+	if n.luaDir == "" || !luascripts.ValidID(id) {
+		return &api.Error{Status: 404, Reason: "not_found", Message: "plugin not found"}
+	}
+	cfg := n.cfg.Current()
+	found, _ := luascripts.Scan(n.luaDir)
+	s, err := luascripts.ResolveInstance(found, cfg.PluginImplementation(id), id)
+	if err != nil {
+		return &api.Error{Status: 404, Reason: "not_found", Message: "plugin not found"}
+	}
+	if !canStartLive(s) {
+		return &api.Error{Status: 400, Reason: "unsupported", Message: "this plugin cannot be stopped live"}
+	}
+	disable := func() error {
+		return n.setPluginEnabledLocked(id, false)
+	}
+	if _, active := n.runningPlugins[id]; active {
+		if err := n.e.StopExternalPlugin(ctx, engine.PluginID(id), disable); err != nil {
+			if apiErr, ok := errors.AsType[*api.Error](err); ok {
+				return apiErr
+			}
+			return apiErr0(err)
+		}
+		n.runningPluginsMu.Lock()
+		delete(n.runningPlugins, id)
+		n.runningPluginsMu.Unlock()
+		delete(n.pluginRevisions, id)
+	} else {
+		if err := disable(); err != nil {
+			return err
+		}
+	}
+	n.cfg.RecordPluginStop(id)
 	n.hub.emit(api.Event{Kind: "config"})
 	return nil
 }

@@ -113,7 +113,7 @@ CREATE INDEX sync_dedup_created ON sync_dedup (created_ms);
 	},
 	execStep(`CREATE TABLE IF NOT EXISTS device_relay_original_images_v2 (
   device_id TEXT PRIMARY KEY REFERENCES device_relay_routes (device_id) ON DELETE CASCADE
-) WITHOUT ROWID;`), // v2 original-image capability on saved Relay routes (0053)
+) WITHOUT ROWID;`), // v2 original-image capability on saved Relay routes (0054)
 }
 
 func tableExists(tx *sql.Tx, table string) (bool, error) {

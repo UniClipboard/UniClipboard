@@ -406,7 +406,7 @@ func (c *Client) doWithStatus(ctx context.Context, method, path string, in, out 
 		if e.Error == "" {
 			e.Error = resp.Status
 		}
-		return &Error{Message: e.Error, Reason: e.Reason}
+		return &Error{Status: resp.StatusCode, Message: e.Error, Reason: e.Reason}
 	}
 	if out != nil {
 		return json.NewDecoder(resp.Body).Decode(out)

@@ -1051,17 +1051,37 @@ func enableDesktopClipboard(ctx context.Context, client *api.Client) error {
 }
 
 func (r daemonClipboard) Apply(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+	return r.apply(ctx, client, id, plain, false)
+}
+
+func (r daemonClipboard) ApplyLocalOnly(ctx context.Context, client *api.Client, id string, plain bool) (string, error) {
+	return r.apply(ctx, client, id, plain, true)
+}
+
+func (r daemonClipboard) apply(ctx context.Context, client *api.Client, id string, plain, localOnly bool) (string, error) {
 	if err := r.daemon.EnableDesktopClipboard(ctx); err != nil {
 		if r.fallback != nil && api.ReasonOf(err) == api.ReasonClipboardUnsupported {
-			mark, err := r.fallback.Apply(ctx, client, id, plain)
-			if err != nil {
-				return "", err
+			var mark string
+			var ferr error
+			if localOnly {
+				mark, ferr = r.fallback.ApplyLocalOnly(ctx, client, id, plain)
+			} else {
+				mark, ferr = r.fallback.Apply(ctx, client, id, plain)
+			}
+			if ferr != nil {
+				return "", ferr
 			}
 			return "local:" + mark, nil
 		}
 		return "", quickpanel.ErrClipboard
 	}
-	out, err := r.daemon.ApplyDesktopClipboard(ctx, id, plain)
+	var out api.ClipboardApplication
+	var err error
+	if localOnly {
+		out, err = r.daemon.ApplyDesktopClipboardLocalOnly(ctx, id, plain)
+	} else {
+		out, err = r.daemon.ApplyDesktopClipboard(ctx, id, plain)
+	}
 	if err == nil {
 		err = quickpanel.FailureFromCode(out.Failure)
 	}

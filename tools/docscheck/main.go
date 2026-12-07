@@ -5,7 +5,8 @@
 //   - relative markdown links that do not resolve (archive files are exempt);
 //   - architecture pages without valid front matter (paths exist, verification baseline exists);
 //   - archived decisions without a "落地" line linking existing live docs;
-//   - decision files missing from the ledger in docs/decisions/README.md.
+//   - decision files missing from the ledger in docs/decisions/README.md;
+//   - CLAUDE.md missing @AGENTS.md / @LESSONS.md mounts, or LESSONS.md entries violating format, capacity, or Seen >= 3x promotion rules.
 //
 // Warnings (errors with -strict):
 //   - an architecture page whose code paths changed since its verification baseline.
@@ -52,6 +53,7 @@ func main() {
 	checkLinks()
 	checkArchitecture(*pr, *push)
 	checkDecisions()
+	checkLessons()
 
 	sort.Strings(errs)
 	sort.Strings(warns)

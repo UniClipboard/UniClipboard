@@ -37,7 +37,7 @@ See [Local Audit Log](./audit-log) for the Desktop walkthrough and examples of t
 
 ## Telemetry & Diagnostics
 
-unic enables four diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% root sampling), and product analytics events.
+unic enables four diagnostic upload signals by default: logs, metrics, sampled traces (fixed 1% root sampling), and product analytics events. The F-Droid build disables diagnostic uploads.
 
 - Uploaded payloads pass through an allowlist filter and **never include clipboard content**, device addresses, or tickets—only resource attributes such as service name/version, OS type, and architecture.
 - Product analytics uses a separate random identifier unrelated to your device identity; disabling and re-enabling analytics rotates this identifier. No user profiling or GeoIP processing is performed.

@@ -1,6 +1,6 @@
 # 0053 step 10: iOS Keyboard and Shortcuts route diagnosis
 
-- Status: controlled Keyboard HEIC, Shortcuts HEIF file input, and real Photos HEIC through Shortcuts passed. The first Keyboard lock-handoff failure remains unexplained. A later paste-alert probe did not complete a keyboard switch and cannot establish its cause. Synthetic `public.heif` clipboard conversion remains unsupported; real Photos HEIF is untested. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production Keyboard source fix has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
+- Status: controlled Keyboard HEIC, Shortcuts HEIF file input, and real Photos HEIC through Shortcuts passed. The first Keyboard lock-handoff failure remains unexplained; further root-cause work is deferred. A later paste-alert probe did not complete a keyboard switch and cannot establish its cause. Synthetic `public.heif` clipboard conversion remains unsupported; real Photos HEIF is untested. The first native failures and exact build identity are preserved in [step 9](0053-step9-ios-extensions.md). No production Keyboard source fix has passed the gate below. The [machine receipt](0053-step10-ios-route-diagnosis.json) records the later native results.
 - Scope: Keyboard HEIC capture, Keyboard Engine lock release, and Shortcuts encoded-image input. The approved [original-image contract](../contracts/original-image-contract.md) remains unchanged.
 
 ## Failure inventory before implementation
@@ -32,8 +32,8 @@ SHA-256 values. With the Unic keyboard visible, neither added a history row in
 `/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T051901867835Z/receipt.json`;
 the GIF receipt is
 `/private/tmp/unic2738-ios-keyboard-diagnostic/run-20261207T052148396405Z/receipt.json`.
-Each run retains its first screenshots and process sample. The original failure
-is not overwritten by the later controlled runs.
+The first screenshots and process sample were retained during diagnosis. The
+original failure was not overwritten by the later controlled runs.
 
 A temporary diagnostic build logged Keyboard view callbacks and Engine close
 stages. The first signed Keyboard executable SHA-256 was
@@ -113,14 +113,14 @@ the pasteboard while the Engine is open. If that call waits during paste
 permission handling, the close queued behind it cannot run. The first process
 sample does not confirm that this wait occurred; log entry and exit around
 this call on the next diagnostic build.
-The next diagnostic build must record callback entry, queue admission,
-queue execution, close result, and lock state on one fresh-permission handoff.
-If callback entry is missing, a queue-only fix cannot solve it; avoid a
-long-lived exclusive Engine lock in the Keyboard or add a verified independent
-exit signal. If callback entry occurs but close is delayed, move close ahead
-of normal queue work and await a bounded release confirmation before reporting
-handoff. Verify the chosen fix on the first permission prompt and an ordinary
-switch, without process termination or a later retry masking the first failure.
+Further lock root-cause work is deferred. Do not claim general Keyboard lock
+handoff acceptance from the normal switch. If this investigation resumes,
+record callback entry, queue admission, queue execution, close result, and
+lock state on one fresh-permission handoff. If callback entry is missing, a
+queue-only fix cannot solve it; avoid a long-lived exclusive Engine lock in
+the Keyboard or add a verified independent exit signal. If callback entry
+occurs but close is delayed, move close ahead of normal queue work and await
+a bounded release confirmation before reporting handoff.
 
 Shortcuts' `Get Clipboard -> View Content Graph` showed an empty item for the
 synthetic `public.heif` clipboard offer. Its screenshot is
@@ -193,6 +193,12 @@ history, and screenshot identities for this run. This control tests the file
 entry point; use the clipboard route separately to test Shortcuts conversion.
 
 ## Verification boundary
+
+Local `/private/tmp/` screenshots, logs, and simulator state referenced above
+were removed during workspace closure. The committed machine receipt keeps
+their recorded hashes and observations, but these local files are no longer
+available for direct inspection. Reproduce a native run to obtain new visual
+evidence.
 
 The controlled HEIC capture used an Engine database initialized by a Go host
 after diagnostic app installation replaced the prior App Group container. The

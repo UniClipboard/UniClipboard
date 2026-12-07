@@ -79,8 +79,9 @@ type ClipboardApplication struct {
 }
 
 type ClipboardApplicationRequest struct {
-	ID    string `json:"id"`
-	Plain bool   `json:"plain"`
+	ID        string `json:"id"`
+	Plain     bool   `json:"plain"`
+	LocalOnly bool   `json:"local_only,omitempty"`
 }
 
 const ReasonClipboardUnsupported = "clipboard_unsupported"
@@ -91,6 +92,11 @@ func (c *Client) EnableDesktopClipboard(ctx context.Context) error {
 
 func (c *Client) ApplyDesktopClipboard(ctx context.Context, id string, plain bool) (out ClipboardApplication, err error) {
 	err = c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/apply", ClipboardApplicationRequest{ID: id, Plain: plain}, &out)
+	return
+}
+
+func (c *Client) ApplyDesktopClipboardLocalOnly(ctx context.Context, id string, plain bool) (out ClipboardApplication, err error) {
+	err = c.do(ctx, http.MethodPost, "/v1/desktop/clipboard/apply", ClipboardApplicationRequest{ID: id, Plain: plain, LocalOnly: true}, &out)
 	return
 }
 

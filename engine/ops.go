@@ -32,6 +32,7 @@ type opEntry struct {
 	traceID           string
 	attemptID         string
 	lastProgressEvent time.Time
+	targetPaths       map[targetKey]string
 }
 
 type opTable struct {

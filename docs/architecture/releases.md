@@ -52,6 +52,10 @@ paths:
   - .github/workflows/promote.yml
   - .github/workflows/check-expo.yml
   - .github/workflows/release-android.yml
+  - app/expo/scripts/build-fdroid-android.sh
+  - .github/workflows/submit-fdroid.yml
+  - tools/release/fdroid_submit.py
+  - release/fdroid/app.uniclipboard.android.yml
   - .github/workflows/release-ios.yml
   - .github/workflows/prepare-ios-appstore-notes.yml
   - .github/workflows/submit-ios-appstore.yml
@@ -107,6 +111,27 @@ build use the English and Simplified Chinese bodies from the Android Markdown
 files at the APK candidate's source commit. GitHub preserves Markdown formatting
 on the release page and links to both source files. FlareRelease and the generated
 `android-notes.json` attachment use the bodies with section-heading markers removed.
+
+The F-Droid build uses the production Android package ID and the version from
+`release/products.toml`. Run `bash app/expo/scripts/build-fdroid-android.sh`
+with the Node version in `app/expo/.nvmrc`, JDK 17, Python 3.11 or later,
+Android SDK Platform 36, Build Tools 36.0.0, and NDK 27.1.12297006 installed
+under `ANDROID_HOME`. The script supports separate `prepare` and `assemble`
+phases so the packager can scan the prepared source tree before compilation.
+Use the Gradle version from the generated wrapper properties when the packager
+removes the wrapper itself.
+The build compiles the Go binding from source and produces an unsigned
+`arm64-v8a` APK at `app/expo/android/app/build/outputs/apk/release/app-release-unsigned.apk`.
+
+`EXPO_PUBLIC_UNIC_FDROID=1` selects the F-Droid Android distribution in
+the Expo config, Metro, and the mobile binding build. Preparation selects
+Expo module sources, removes legacy local Maven declarations, and removes the
+unused Google Play Install Referrer dependency from Expo Application. The
+distribution omits Expo Camera and uses existing code and ticket entry for
+pairing. The Engine's Android
+photo action uses the system camera. This distribution delegates app updates
+to F-Droid. It omits the APK installation and microphone permissions. Telemetry
+upload is disabled. Local diagnostic capture and export remain available.
 
 The **iOS release** workflow
 runs on `xcode-27` (Xcode 27.2, iOS 27.2 SDK), fetches and validates the active App Store
@@ -182,6 +207,40 @@ declares `group.app.uniclipboard.UniClipboard` alongside its
 `.incoming-share` group. Real Store in-place update behavior, Android upload
 certificate lineage, and iOS production provisioning still require verification
 before rollout.
+
+### F-Droid submission
+
+For stable Android and joint mobile release PRs, **Prepare Release** generates
+the English and Simplified Chinese Fastlane changelogs for the assigned Android
+build number. It preserves existing valid notes for that build and limits each
+new note to 500 characters.
+
+After the Android stable delivery job succeeds with promotion enabled,
+**Android release** invokes **Submit Android release to F-Droid**. The submitter
+verifies the public GitHub Release, its production APK candidate record, and the
+tag's source commit. It loads the build recipe from that exact commit. The
+recipe pins Node, Go, and the Android toolchain. Update the template when the
+build's toolchain or source preparation changes. Carry any shared build-step
+fixes from F-Droid review back to this template before the next stable release.
+
+In GitHub repository settings, create an environment named `fdroid` and restrict
+it to the default branch (`main`). Set the environment variable
+`FDROID_GITLAB_FORK_ID` to the numeric project ID of a public fork of
+`fdroid/fdroiddata`. Set the environment secret `FDROID_GITLAB_TOKEN` to an
+`api` token for an account with permission to create branches in the fork and
+open merge requests against the official project. The automatic job skips when
+both settings are absent.
+
+The submitter uses the official project's default branch as its baseline.
+It opens a GitLab merge request for the first build or adds the new build to
+the existing package metadata while preserving review changes. The first
+merge request is titled `New app: UniClipboard`. F-Droid owns the build,
+review, signing, and index publication. The workflow summary records the merge
+request URL. An open or merged request for the same revision is reused. An
+earlier open submission must finish review before a newer build can be
+submitted. After resolving it or configuring credentials, use the
+**Submit Android release to F-Droid** workflow on `main` with the published
+Android stable tag to retry without republishing the Android release.
 
 ### Prepare Release and automatic merge dispatch
 

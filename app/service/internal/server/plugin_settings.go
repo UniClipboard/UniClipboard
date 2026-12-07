@@ -101,6 +101,21 @@ func pluginRoutes(mux *http.ServeMux, backend api.Backend) {
 		}
 		reply(w, 200, out)
 	})
+	mux.HandleFunc("POST /v1/plugins/{id}/stop", func(w http.ResponseWriter, r *http.Request) {
+		sb, ok := backend.(interface {
+			StopPlugin(context.Context, string) (api.PluginInfo, error)
+		})
+		if !ok {
+			fail(w, 400, &api.Error{Reason: "unsupported", Message: "live plugin stop unavailable"})
+			return
+		}
+		out, err := sb.StopPlugin(r.Context(), r.PathValue("id"))
+		if err != nil {
+			fail(w, 400, err)
+			return
+		}
+		reply(w, 200, out)
+	})
 	mux.HandleFunc("DELETE /v1/plugins/{id}", func(w http.ResponseWriter, r *http.Request) {
 		ub, ok := backend.(interface {
 			UninstallPlugin(context.Context, string) error

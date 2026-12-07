@@ -299,7 +299,10 @@ func (e *Engine) backendDir(id string) (string, *Error) {
 		}
 		return "", newErr(CodeUnavailable, "cannot prepare the backend directory")
 	}
-	e.instLocks = append(e.instLocks, lock)
+	if e.instLocks == nil {
+		e.instLocks = make(map[PluginID]*dirLock)
+	}
+	e.instLocks[PluginID(id)] = lock
 	return dir, nil
 }
 

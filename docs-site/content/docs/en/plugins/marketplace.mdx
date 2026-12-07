@@ -54,9 +54,9 @@ Both the marketplace and the CLI use the same installer. The installer downloads
 2. Lua plugins download the script directly and check its syntax.
 3. Go plugins prefer downloading the prebuilt archive for the current OS and architecture and verifying its SHA-256 checksum. If no matching prebuilt archive exists, installation fails by default; only when you explicitly choose "Build from source" (`--build` on the CLI) will it build using the local Go toolchain. Checksum mismatches or corrupted archives fail immediately and never fall back to source builds.
 4. All downloads and builds happen in a temporary directory and are swapped in atomically only after all checks pass; on failure, the existing version and configuration are preserved.
-5. **Newly installed plugins are disabled by default**. Enabling, disabling, uninstalling, and rolling back take effect after restarting the `unicd` service.
+5. **Newly installed plugins are disabled by default**. For other plugins, CLI `enable`/`disable`, uninstalling, and rolling back take effect after restarting the `unicd` service.
 
-Desktop offers a **Start** action for eligible Go plugins. This includes Action-only plugins, history enrichers, plugins combining Actions and enrichment, and external-channel backends. If required settings are missing, the first valid settings save starts the plugin.
+For eligible Go plugins (Action-only plugins, history enrichers, plugins combining Actions and enrichment, and external-channel backends), toggling the enable/disable switch in Desktop **starts and stops the plugin live** in the current service process without restarting `unicd`. If required settings are missing, the first valid settings save starts the plugin automatically.
 
 The Marketplace can update an active plugin in the current service process when both versions support the same live-start capability class. If the update fails, the service restores the previous version. The plugin details show whether a restart is required.
 

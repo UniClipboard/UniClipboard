@@ -66,8 +66,47 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime},
 			},
 			want: []string{
-				"仅 P2P", "普通 P2P 直连流（未启用分块）",
+				"仅 P2P", "普通 P2P 流（未启用分块）",
 				"分块不适用", "512 B", "245 ms", "未使用",
+			},
+		},
+		{
+			name:  "ordinary_stream_udp_direct",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "direct"},
+			},
+			want: []string{
+				"仅 P2P（UDP 直连）", "P2P 直连流（UDP，未启用分块）",
+				"P2P 接收 · UDP 直连", "512 B", "245 ms",
+			},
+		},
+		{
+			name:  "ordinary_stream_derp_relay",
+			theme: "dark",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteP2P), DeliveryMode: string(engine.DeliveryLive),
+				P2P: &engine.AuditReceivePath{Bytes: 512, DurationMs: &p2pTime, TransportPath: "derp"},
+			},
+			want: []string{
+				"仅 P2P（DERP 中继）", "P2P 中继流（DERP，未启用分块）",
+				"P2P 接收 · DERP 中继", "512 B", "245 ms",
+			},
+		},
+		{
+			name:  "hybrid_with_peer_relay",
+			theme: "light",
+			width: 1320,
+			transfer: &engine.AuditReceiveTransfer{
+				Route: string(engine.RouteHybrid), DeliveryMode: string(engine.DeliveryLive),
+				P2P:   &engine.AuditReceivePath{Chunks: &p2pChunks, Bytes: 2048, DurationMs: &p2pTime, TransportPath: "peer_relay"},
+				Relay: &engine.AuditReceivePath{Chunks: &relayChunks, Bytes: 1024, DurationMs: &relayTime},
+			},
+			want: []string{
+				"P2P（对等中继）+ 中转", "P2P 接收 · 对等中继", "中转接收",
 			},
 		},
 		{
@@ -159,6 +198,94 @@ func TestAuditRemoteReceiveTimeline(t *testing.T) {
 				if !tt.HasText(want) {
 					t.Errorf("receive timeline missing %q", want)
 				}
+			}
+		})
+	}
+}
+
+func TestAuditSyncTargetTransportPathPills(t *testing.T) {
+	shotDir := os.Getenv("UNIC_AUDIT_SCREENSHOT_DIR")
+	for _, tc := range []struct {
+		name          string
+		transportPath string
+		wantPrefix    string
+	}{
+		{name: "udp_direct", transportPath: "direct", wantPrefix: "P2P · UDP 直连"},
+		{name: "derp_relay", transportPath: "derp", wantPrefix: "P2P · DERP 中继"},
+		{name: "peer_relay", transportPath: "peer_relay", wantPrefix: "P2P · 对等中继"},
+		{name: "unknown", transportPath: "unknown", wantPrefix: "P2P · 路径未知"},
+		{name: "legacy_empty", transportPath: "", wantPrefix: "P2P"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			d := newDemo("history", "light")
+			d.page = "audit"
+			trace := engine.AuditTraceSummary{
+				TraceID: "trc_sync", Kind: "copy", Origin: "local_system", EntryType: "observe",
+				ContentType: "text", SizeBytes: 128, Impact: "synced",
+				Stages: engine.AuditStageSummary{
+					Capture: "ok", Processing: "ok", Commit: "ok", Sync: "ok", Use: "unavailable", End: "active",
+				},
+			}
+			d.audit.loaded = true
+			d.audit.traces = []engine.AuditTraceSummary{trace}
+			d.audit.selectedID = trace.TraceID
+			d.audit.detailLoadedID = trace.TraceID
+			d.audit.detailOpen = true
+			d.audit.detail = &engine.AuditTraceDetail{
+				Trace: trace,
+				Steps: []engine.AuditStep{
+					{
+						Seq: 1, Stage: "sync", Type: "sync.target_route", Status: "in_flight",
+						AttemptID: "att_1",
+						Meta: &engine.AuditStepMeta{
+							TargetID: "dev-1", BackendID: "builtin.tailcat", Route: "p2p", TransportPath: "unknown",
+						},
+					},
+					{
+						Seq: 2, Stage: "sync", Type: "sync.target_result", Status: "ok",
+						AttemptID: "att_1",
+						Meta: &engine.AuditStepMeta{
+							TargetID: "dev-1", BackendID: "builtin.tailcat", Route: "p2p", TransportPath: tc.transportPath,
+						},
+					},
+				},
+				Attempts: []engine.AuditAttempt{{
+					AttemptID:   "att_1",
+					Trigger:     "auto",
+					Disposition: "queued",
+					Targets: []engine.AuditTarget{{
+						TargetID:     "dev-1",
+						TargetKind:   "device",
+						BackendID:    "builtin.tailcat",
+						Status:       "sent",
+						ReceiptStage: "remote_received",
+						P2POutcome:   "remote_received",
+					}},
+				}},
+			}
+			if tc.transportPath == "" {
+				d.audit.detail.Steps[0].Meta.TransportPath = ""
+			}
+			tt := ui.NewTesterWith(d.view, 1320, 820, ui.TesterOptions{})
+			tt.Frame()
+			if shotDir != "" {
+				if err := os.MkdirAll(shotDir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				f, err := os.Create(filepath.Join(shotDir, "sync-"+tc.name+".png"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := png.Encode(f, tt.Image()); err != nil {
+					_ = f.Close()
+					t.Fatal(err)
+				}
+				if err := f.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if !tt.HasText(tc.wantPrefix) {
+				t.Errorf("sync target pill missing %q", tc.wantPrefix)
 			}
 		})
 	}

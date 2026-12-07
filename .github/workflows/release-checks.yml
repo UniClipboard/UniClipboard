@@ -8,6 +8,7 @@ name: Release checks
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/android_release.py'
+      - 'tools/release/fdroid_submit.py'
       - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
@@ -17,6 +18,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
+      - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
       - 'e2e/release/ios_testflight_distribute_test.py'
       - 'e2e/release/ios_appstore_changelog_test.py'
@@ -26,6 +28,7 @@ name: Release checks
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
+      - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
@@ -42,6 +45,7 @@ name: Release checks
       - 'tools/release/release.py'
       - 'tools/release/mobile.py'
       - 'tools/release/android_release.py'
+      - 'tools/release/fdroid_submit.py'
       - 'tools/release/gitcode_mirror.py'
       - 'tools/release/ios_profiles.py'
       - 'tools/release/ios_appstore_changelog.py'
@@ -51,6 +55,7 @@ name: Release checks
       - 'tools/ci/validate_release.py'
       - 'e2e/release/prepare_release_test.py'
       - 'e2e/release/mobile_delivery_test.py'
+      - 'e2e/release/fdroid_submission.py'
       - 'e2e/release/ios_testflight_notes.py'
       - 'e2e/release/ios_testflight_distribute_test.py'
       - 'e2e/release/ios_appstore_changelog_test.py'
@@ -60,6 +65,7 @@ name: Release checks
       - '.github/workflows/prepare-release.yml'
       - '.github/workflows/release-on-merge.yml'
       - '.github/workflows/release-android.yml'
+      - '.github/workflows/submit-fdroid.yml'
       - '.github/workflows/release-ios.yml'
       - '.github/workflows/prepare-ios-appstore-notes.yml'
       - '.github/workflows/submit-ios-appstore.yml'
@@ -101,6 +107,10 @@ jobs:
         run: |
           python3 -m pip install -r tools/release/requirements.txt
           python3 e2e/release/mobile_delivery_test.py --output "$RUNNER_TEMP/mobile-delivery-e2e"
+      - name: Test F-Droid submission against a local forge
+        run: |
+          python3 -m pip install --disable-pip-version-check ruamel.yaml==0.18.16
+          python3 -B e2e/release/fdroid_submission.py --receipt "$RUNNER_TEMP/fdroid-submission-e2e.json"
       - name: Test TestFlight notes delivery
         run: python3 e2e/release/ios_testflight_notes.py --receipt "$RUNNER_TEMP/ios-testflight-notes-e2e.json"
       - name: Test TestFlight Beta distribution and review rules
@@ -117,6 +127,7 @@ jobs:
           name: mobile-release-e2e-attempt-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/mobile-delivery-e2e/
+            ${{ runner.temp }}/fdroid-submission-e2e.json
             ${{ runner.temp }}/ios-testflight-notes-e2e*.json
           if-no-files-found: ignore
       - name: Test GitCode mirror tooling

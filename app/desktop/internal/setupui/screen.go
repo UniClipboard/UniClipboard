@@ -307,6 +307,9 @@ func (s *Screen) poll() {
 	select {
 	case d := <-s.detections:
 		s.model.Detecting, s.model.Source, s.model.Found = false, d.source, d.found
+		if s.model.Stage == "accessibility" {
+			break
+		}
 		if d.err != nil {
 			s.model.Error = "无法检查 v1 数据。请重试或手动选择目录。"
 			if s.model.Stage != "welcome" {

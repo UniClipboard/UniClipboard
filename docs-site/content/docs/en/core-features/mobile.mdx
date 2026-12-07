@@ -9,9 +9,9 @@ The Unic mobile app (iOS and Android) embeds the full sync engine with a local S
 
 - **Local History & Search**: Browse synced and locally saved text, links, images, files, and directories (up to 200 entries in the directory viewer) with keyword search, tag filters, and multi-selection.
 - **Send Directly**: Tap the `+` menu to take a photo with the camera, pick images from your photo library, or choose files from the system document picker.
-- **Device Pairing & Verification**: Generate or enter 6-digit pairing codes, scan QR codes, and verify fingerprints before approving devices.
+- **Device Pairing & Verification**: Generate or enter 6-digit pairing codes and verify fingerprints before approving devices. Scan a QR code when the app offers a scanner.
 - **Export & Share**: Export images and files from history details, open `http(s)` links, or invoke the system share sheet.
-- **Storage & Diagnostics**: Manage cache limits, clear local image preview caches, or import v1 history under **Settings → Storage**; control telemetry and export redacted local diagnostic logs under **Settings → Diagnostic logs**.
+- **Storage & Diagnostics**: Manage cache limits, clear local image preview caches, or import v1 history under **Settings → Storage**; export redacted local diagnostic logs under **Settings → Diagnostic logs**. Telemetry controls are available in builds that support telemetry.
 - **Cloud & Hybrid Relay**: Sign in to Unic Cloud at the top of **Settings** for zero-wait, zero-knowledge E2EE temporary relay, or configure a self-hosted relay URL under **Settings → Advanced Network → Hybrid Relay**. See [Hybrid Relay & Self-Hosting](./hybrid-relay).
 
 Photos selected from the photo library keep the file format supplied by the system. The history list can show a thumbnail for a single HEIC or HEIF file if the device can decode it. Sending and exporting use the original file.
@@ -105,6 +105,8 @@ Android restricts background apps from reading the clipboard directly. Choose th
 ### In-App Updates
 
 Android APK builds installed from GitHub Releases include a built-in updater under **Settings → About** that checks `stable` / `alpha` channel metadata, verifies the downloaded APK's SHA-256 digest natively, and launches the system installer.
+
+The F-Droid build uses 6-digit pairing codes and leaves app updates to F-Droid. It keeps local diagnostic export available and disables telemetry upload.
 
 ## Background Suspension & Offline Delivery
 

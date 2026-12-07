@@ -7,9 +7,14 @@ BIN_DIR="$BINDINGS_DIR/.bin"
 
 PLATFORM="${UNIC_MOBILE_RELEASE_PLATFORM:-all}"
 VARIANT="${UNIC_MOBILE_VARIANT:-test}"
+FDROID="${EXPO_PUBLIC_UNIC_FDROID:-0}"
 
 case "$PLATFORM" in all|ios|android) ;; *) echo 'error: invalid mobile platform' >&2; exit 1 ;; esac
 case "$VARIANT" in test|production) ;; *) echo 'error: invalid mobile variant' >&2; exit 1 ;; esac
+if [[ $FDROID == 1 && ( $VARIANT != production || $PLATFORM != android ) ]]; then
+  echo 'error: F-Droid requires production Android configuration' >&2
+  exit 1
+fi
 
 LDFLAGS='-s -w'
 if [[ $VARIANT == production ]]; then
@@ -22,7 +27,7 @@ if [[ $VARIANT == production ]]; then
   LDFLAGS+=" -X $obs.ProductVersion=$version"
   host=${UNIC_POSTHOG_HOST:-}
   token=${UNIC_POSTHOG_PROJECT_TOKEN:-}
-  if [[ -n $host || -n $token ]]; then
+  if [[ $FDROID != 1 && ( -n $host || -n $token ) ]]; then
     if [[ ( $host != https://us.i.posthog.com && $host != https://eu.i.posthog.com ) || ! $token =~ ^phc_[A-Za-z0-9_-]+$ ]]; then
       echo 'error: expected a PostHog Cloud host and ingestion-only project token' >&2
       exit 1

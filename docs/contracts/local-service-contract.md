@@ -139,7 +139,7 @@ event frames have an eight-second deadline.
 
 | Method and path | Request | Result |
 |---|---|---|
-| `POST /v1/submissions` | `{request_id,snapshot?,history_id?,device_ids?,async?}` | Engine `SubmissionResult` |
+| `POST /v1/submissions` | `{request_id,snapshot?,history_id?,device_ids?,async?,local_only?,suppress_cue?}` | Engine `SubmissionResult` |
 | `GET /v1/submissions/{request_id}` | None | Current Engine submission result |
 | `GET /v1/capabilities` | None | Engine `Capabilities` |
 | `GET /v1/received` | None | Engine `ReceivedContent[]` |
@@ -155,7 +155,7 @@ No operation interprets newest history as the current system clipboard.
 The caller supplies a nonempty submission `request_id` of at most 128 bytes.
 The service admits at most 1024 explicit request records and expires completed records after 30 minutes.
 The service compares the submitted snapshot digest before importing it again.
-A retry with an identical snapshot returns the first result. A different snapshot conflicts. The host cache hashes the snapshot, history ID and ordered device selection. Changing any of them conflicts. The async wait preference does not change the request identity.
+A retry with an identical snapshot returns the first result. A different snapshot conflicts. The host cache hashes the snapshot, history ID, `local_only`, `suppress_cue`, presence/order of `device_ids` (distinguishing omitted from empty `[]`), and ordered device selection. Changing any of them conflicts. The async wait preference does not change the request identity. When `local_only=true`, network dispatch is skipped while local processing and history policy still apply; `local_only=true` is mutually exclusive with `device_ids` (whether empty or non-empty) and `history_id` and is rejected with `400 invalid_argument` before admission. When `suppress_cue=true`, Action Cue matching is skipped for the committed item (used by host-owned multi-select merge paste). Similarly, `POST /v1/desktop/clipboard/apply` and `POST /v1/desktop/panel-apply/begin` accept optional `local_only=true` to apply an already-committed history item to the local clipboard without triggering restore-sync; `local_only=true` is mutually exclusive with `plain=true` and is rejected with `400 invalid_argument` before any history or clipboard side effect.
 Client disconnection does not cancel admitted processing. Service shutdown cancels the waiting host operation.
 The CLI prints a generated key to stderr before sending. Scripts that require retry control supply `--request-id`.
 The request cache and Engine operation handles do not survive a service restart.
@@ -248,13 +248,14 @@ When a Linux desktop session cannot enable a daemon adapter, the GUI and Quick P
 
 | Method and path | Body limit | Request | Result |
 |---|---|---|---|
-| `POST /v1/desktop/panel-apply/begin` | 96 MiB | `{profile, service_id?, request_id, history_id, plain, observed_before?}` | `{service_id, epoch, token, snapshot, has_files}` |
+| `POST /v1/desktop/panel-apply/begin` | 96 MiB | `{profile, service_id?, request_id, history_id, plain, local_only?, observed_before?}` | `{service_id, epoch, token, snapshot, has_files}` |
 | `POST /v1/desktop/panel-apply/complete` | 96 MiB | `{profile, service_id, request_id, token, outcome, read_back?, error_code?}` | `{applied, restore?}` |
 | `POST /v1/desktop/panel-apply/release` | 4 KiB | `{profile, service_id, token, current_paths?}` | `{ok:true}` |
 
 1. **Identity and generation binding**: `profile` must equal the service's canonical state directory. When `service_id` is supplied (optional on `begin`, required on `complete` and `release`), it must match the live `servicelifecycle` generation ID. A `cli-temporary` or `retiring` service rejects `begin` and `complete` with HTTP 409 (`unavailable` / `conflict`). `request_id` is required and bounded to 1..128 bytes.
 2. **Idempotency and plain-text transformation**:
-   - When `plain` is false, the service reuses the 1024-entry, 30-minute restore request cache (a conflicting `history_id` for the same `request_id` returns `conflict`) and marks `UserRestore: true`.
+   - When `plain` is false and `local_only` is false, the service reuses the 1024-entry, 30-minute restore request cache (a conflicting `history_id` for the same `request_id` returns `conflict`) and marks `UserRestore: true`.
+   - When `local_only` is true (`plain` must be false; combining `local_only=true` with `plain=true` returns `400 invalid_argument`), the service skips the restore request cache and marks `UserRestore: false`.
    - When `plain` is true, the service verifies that `history_id` contains a `text/plain` representation before preparing the result. Missing plain text returns `plain` without modifying history or the clipboard. The service uses a deterministic request key to create an `origin=action` record with the existing `builtin.text` provenance. It applies the result with `UserRestore: false`. The plain paste command is available independently of installed plugins.
 3. **Single in-flight application and observation baseline**:
    - Panel applications share the Engine's single application slot (`e.ticket`) and are serialized with background adapter observations and applications. An abandoned panel transaction expires after 8 seconds and is automatically reported as `failed`, freeing the slot and any non-held lease.
@@ -702,10 +703,13 @@ live update returns the new running version and clears the restart requirement
 for the update. An invalid replacement returns an error and the service
 restores the previous installation and processes. Other installations that
 require activation use the service restart lifecycle.
-For an inactive installed Go Action-only plugin or external-channel backend
-with `live_start: true`, the explicit start route requests activation in the
-current service. It enables the instance, starts the verified process and
-publishes its capabilities when ready. An instance with missing required
+For an inactive installed Go Action-only, Enricher, or external-channel backend
+with `live_start: true`, the explicit start route (`POST /v1/plugins/{id}/start`)
+requests activation in the current service. It enables the instance, starts the
+verified process and publishes its capabilities when ready. The symmetric stop
+route (`POST /v1/plugins/{id}/stop`) persists disablement, closes the running
+subprocess, releases its instance lock, and unregisters its capabilities without
+restarting the service. An instance with missing required
 values returns `needs_settings: true` and activates on the first successful
 settings save. Sending the same start request to the running configured
 version is idempotent. Start failures return an error and publish no runtime.
@@ -829,7 +833,15 @@ On a paired-device `receive.admitted` step, optional
 contribute accepted chunks. The P2P path uses the peer session, including
 sessions carried through DERP. `delivery_mode` is `live` or `catchup`.
 Each contributing path has a `p2p` or `relay` object with `bytes` and
-optional `chunks` and `duration_ms`.
+optional `chunks` and `duration_ms`. On the `p2p` path object, optional
+`transport_path` records the finite underlying tunnel classification
+(`direct`, `derp`, `peer_relay`, or `unknown`) when the peer backend supports
+passive link inspection; `relay` objects never carry `transport_path`. On
+`sync.target_route` and `sync.target_result` steps for a paired-device `p2p`
+route, optional `meta.transport_path` carries the same finite enum (omitted
+for Cloud Relay, external channels, or backends without link inspection).
+`transport_path` never contains IP addresses, ports, DERP regions, or node
+identities.
 
 - For chunked transfers, credit the first path to validate and stage each
   chunk. Count its ciphertext body bytes. Exclude duplicate, invalid and

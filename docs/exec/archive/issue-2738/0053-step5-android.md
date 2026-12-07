@@ -1,7 +1,7 @@
 # 0053 step 5: Android encoded clipboard image capture
 
 - Source baseline: `db3269e7e` on `inspect-issue-2738`.
-- Approved contract: [original clipboard images](../contracts/original-image-contract.md).
+- Approved contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: Android foreground automatic and explicit clipboard capture, Overlay, and Shizuku routes that use the shared `stageClipboardImage` decision. Image files selected from camera, photo picker, or documents retain File kind and Files policy.
 - Status: shared Android capture candidate and image extension mapping implemented. Kotlin compilation, Android AAR build, Go binding E2E, and Expo bundle verification passed; native device acceptance remains pending.
 

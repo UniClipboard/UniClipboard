@@ -1,7 +1,7 @@
 # 0053 step 3: original image admission and peer transfer
 
 - Source baseline: `75fc4f0559fad4aacc8bb1bf176651f81ed68db9` on `inspect-issue-2738`, with uncommitted step 1 and step 2 work preserved.
-- Approved contract: [original clipboard images](../contracts/original-image-contract.md).
+- Approved contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Status: Engine admission, history/export, direct peer transfer, and offline Relay transfer implemented and locally verified. Native clipboard acceptance is pending.
 
 ## Failure inventory recorded before implementation
@@ -47,11 +47,11 @@ External plugin RPC and native write-back declarations remain unchanged.
 Run from the repository root:
 
 ```sh
-UNIC_ORIGINAL_IMAGE_V2_E2E_RECEIPT="$PWD/docs/exec/0053-step3-engine-peer.json" \
+UNIC_ORIGINAL_IMAGE_V2_E2E_RECEIPT="$PWD/docs/exec/archive/issue-2738/0053-step3-engine-peer.json" \
   TMPDIR=/private/tmp go test -race -count=1 \
   -run 'TestOriginalImageV2DirectAndRelayE2E|TestOriginalImageV2LegacyPeerE2E' ./engine -v
 cd bindings && GOWORK=off TMPDIR=/private/tmp go run ./e2e/image-capture
-cd .. && UNIC_ORIGINAL_IMAGE_V2_DB_RECEIPT="$PWD/docs/exec/0053-step3-db-upgrade.json" \
+cd .. && UNIC_ORIGINAL_IMAGE_V2_DB_RECEIPT="$PWD/docs/exec/archive/issue-2738/0053-step3-db-upgrade.json" \
   TMPDIR=/private/tmp go run ./e2e/original-image-v2-db
 ```
 

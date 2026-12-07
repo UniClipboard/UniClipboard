@@ -1,7 +1,7 @@
 # 0053 step 5: iOS encoded image capture and safe write-back boundary
 
 - Source baseline: `db3269e7e` on `inspect-issue-2738`.
-- Approved contract: [original clipboard images](../contracts/original-image-contract.md).
+- Approved contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: foreground, explicit clipboard upload, Keyboard Extension, and Shortcuts image selection; no new native write-back claim.
 - Status: source changes complete; native runtime acceptance pending.
 

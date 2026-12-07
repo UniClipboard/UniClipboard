@@ -1,7 +1,7 @@
 # 0053 step 6: bounded Wayland image offers
 
 - Baseline: `8915a8d5d` on `inspect-issue-2738`.
-- Contract: [original clipboard images](../contracts/original-image-contract.md).
+- Contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: a single data-control connection for image offer enumeration, one
   selected MIME, and a bounded pipe receive. Text, files, and writes retain
   the existing clipboard dependency.
@@ -57,8 +57,8 @@ requested MIME, and exactly one receive request per selected offer.
 Run from the repository root:
 
 ```sh
-TMPDIR=/private/tmp go run ./e2e/waylandimage > docs/exec/0053-step6-wayland.json
-TMPDIR=/private/tmp go run -race ./e2e/waylandimage | cmp - docs/exec/0053-step6-wayland.json
+TMPDIR=/private/tmp go run ./e2e/waylandimage > docs/exec/archive/issue-2738/0053-step6-wayland.json
+TMPDIR=/private/tmp go run -race ./e2e/waylandimage | cmp - docs/exec/archive/issue-2738/0053-step6-wayland.json
 GOOS=linux GOARCH=amd64 go build ./...
 GOOS=windows GOARCH=amd64 go build ./...
 GOOS=linux GOARCH=amd64 golangci-lint run -c .golangci-strict.yml --new-from-rev=HEAD ./internal/waylandwire/... ./internal/nativeboard/... ./e2e/waylandimage/...

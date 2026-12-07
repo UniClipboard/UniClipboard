@@ -6,7 +6,7 @@
 - Evidence base: source at `75fc4f0559fad4aacc8bb1bf176651f81ed68db9` on 2026-12-07. No native or end-to-end acceptance was run for this proposal.
 - Target contract: [Original clipboard image contract](../../contracts/original-image-contract.md).
 - Clarification (2026-12-07): The user confirmed the rule for a single Android clipboard URI with Provider `image/*` MIME and uncertain producer origin. The current normative rule is in the target contract; the accepted definitions below remain the historical decision text.
-- Integration note (2026-12-07): This decision became 0054 because `main` assigned 0053 to the Quick Panel decision. Existing `docs/exec/0053-*` receipts retain their historical names and hashes.
+- Integration note (2026-12-07): This decision became 0054 because `main` assigned 0053 to the Quick Panel decision. Existing `docs/exec/archive/issue-2738/0053-*` receipts retain their historical names and hashes.
 
 ## Problem and evidence
 

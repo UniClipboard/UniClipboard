@@ -1,6 +1,6 @@
 # 0053 step 7: Android native clipboard image acceptance
 
-- Decision: [original clipboard images](../contracts/original-image-contract.md).
+- Decision: [original clipboard images](../../../contracts/original-image-contract.md).
 - Environment: isolated `Unic2738_Image_API36`, Android API 36, `emulator-5580`. No physical device was used.
 - Source identity: base commit `c81014efefb32ad3671866e92e3e9cf0249c05f3` plus the dirty Android file hashes in the [machine receipt](0053-step7-android-native.json).
 - Final tested APK SHA-256: `7898e126ccb4a44f19143216aff321b33c44bd7e4bbfb6894489cfd9a0984dcc`.

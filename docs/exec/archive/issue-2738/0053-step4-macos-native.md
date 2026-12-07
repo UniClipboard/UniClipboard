@@ -1,7 +1,7 @@
 # 0053 step 4: macOS named-pasteboard image bytes
 
 - Source baseline: `f723ca662bea8d1dd8e514b3adf62402096a6e91` on `inspect-issue-2738`.
-- Approved contract: [original clipboard images](../contracts/original-image-contract.md).
+- Approved contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: WebP, GIF, HEIC, and HEIF on the native macOS `Board` through an isolated named `NSPasteboard`.
 - Status: macOS native Board named-pasteboard capture and write-back passed; cross-application and other-platform acceptance remain open.
 
@@ -45,7 +45,7 @@ GUI Board does not claim this native adapter capability.
 Run from the repository root:
 
 ```sh
-UNIC_MACOS_ORIGINAL_IMAGE_V2_E2E_RECEIPT="$PWD/docs/exec/0053-step4-macos-named-board.json" \
+UNIC_MACOS_ORIGINAL_IMAGE_V2_E2E_RECEIPT="$PWD/docs/exec/archive/issue-2738/0053-step4-macos-named-board.json" \
   TMPDIR=/private/tmp go test -race -count=1 \
   -run '^TestOriginalImageV2NamedPasteboardE2E$|^TestReadOrderedImageRepresentations$' \
   ./internal/nativeboard -v

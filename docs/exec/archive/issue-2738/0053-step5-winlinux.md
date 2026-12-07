@@ -1,7 +1,7 @@
 # 0053 step 5: Windows and Linux encoded-image capture
 
 - Source baseline: `db3269e7e` on `inspect-issue-2738`.
-- Approved contract: [original clipboard images](../contracts/original-image-contract.md).
+- Approved contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: explicitly advertised WebP, GIF, HEIC, and HEIF clipboard bytes on Windows and Linux X11. Wayland remains conservative until its pipe is bounded before reading.
 - Status: Windows registered MIME and X11 TARGETS capture paths updated; Wayland keeps the prior accepted set until its dependency has a bounded pre-read path.
 

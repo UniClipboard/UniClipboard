@@ -3,7 +3,7 @@
 - Source baseline: `81bb65366471cf64136440a53f5d4d17aced7064` on `inspect-issue-2738`; the iOS source correction was uncommitted at build time. Its exact SHA-256 is in the [machine receipt](0053-step7-ios-native.json).
 - Device: isolated iPhone 17 Pro, iOS 26.3 Simulator, UDID `C1E50402-B1A7-4AD2-961A-2845CE0775B7`. No physical device or pre-existing simulator was used.
 - App: `app.uniclipboard.shell`, Debug simulator build. Fixture: `app.uniclipboard.e2e.clipboard`.
-- Contract: [original clipboard images](../contracts/original-image-contract.md).
+- Contract: [original clipboard images](../../../contracts/original-image-contract.md).
 
 ## First failures and correction
 

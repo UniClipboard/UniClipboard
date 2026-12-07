@@ -1,18 +1,18 @@
 # Original clipboard image contract
 
-- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Android API 36 foreground capture passed all seven formats, Overlay polling and event capture each passed one HEIF fixture, and Shizuku captured a synthetic HEIF URI with byte equality and typed failure terminal cases; see the [Android foreground receipt](../exec/0053-step7-android-native.md) and [Shizuku receipt](../exec/0053-step8-shizuku-provider.md). An iOS 26.3 Simulator passed foreground capture of all seven formats and explicit PNG/HEIC upload; see the [iOS native receipt](../exec/0053-step7-ios-native.md). Remaining mobile routes and platform cases still require acceptance.
+- Status: approved target for issue #2738. Engine admission, history, export, and built-in peer transfer support all seven representations. The native macOS Board supports WebP, GIF, HEIC, and HEIF capture and byte-preserving write-back in an isolated named-pasteboard fixture. Isolated native Linux X11 and Wayland services captured, committed, and exported all seven MIME values with equal hashes. A Windows VM captured all seven registered MIME values through its native Board. Android API 36 foreground capture passed all seven formats, Overlay polling and event capture each passed one HEIF fixture, and Shizuku captured a synthetic HEIF URI with byte equality and typed failure terminal cases; see the [Android foreground receipt](../exec/archive/issue-2738/0053-step7-android-native.md) and [Shizuku receipt](../exec/archive/issue-2738/0053-step8-shizuku-provider.md). An iOS 26.3 Simulator passed foreground capture of all seven formats and explicit PNG/HEIC upload; see the [iOS native receipt](../exec/archive/issue-2738/0053-step7-ios-native.md). Remaining mobile routes and platform cases still require acceptance.
 - Scope: clipboard capture and explicit upload, imported image files, Engine content, built-in peer transfer, history/export, native write-back, and optional external channels.
 - Current implementation: the seven MIME values below are Engine image representations. WebP, GIF, HEIC, and HEIF use disk-backed import and `original_images_v2` peer negotiation. macOS declares read and write support for its accepted native Board. Windows and Linux declare read support for their accepted native paths; their write declarations remain PNG-only. Android and iOS keep conservative declarations pending route-specific acceptance. See the [Engine contract](engine-contract.md#61-输入与描述) and [built-in peer rules](sync-backend-contract.md#original-image-parts).
 
 The Android application requires Android 11 (API 30) or newer. The support
 cutoff uses the Android OS version's initial public release year, starting in
 2020. It does not use a phone model's launch year. Older API 24, 26, and 29
-emulator results are historical diagnostics; see the [support-floor receipt](../exec/0053-android-support-floor.md).
+emulator results are historical diagnostics; see the [support-floor receipt](../exec/archive/issue-2738/0053-android-support-floor.md).
 
 An isolated iOS Simulator verified byte-preserving Keyboard GIF/WebP capture
 and a Shortcuts HEIC import after controlled release of the Keyboard Engine
 lock. The first Keyboard HEIC and lock-handoff runs failed; see the
-[extension receipt](../exec/0053-step9-ios-extensions.md). A later controlled
+[extension receipt](../exec/archive/issue-2738/0053-step9-ios-extensions.md). A later controlled
 Keyboard HEIC run preserved its source bytes after explicit paste permission.
 A normal switch to the system keyboard released the Engine lock. The first
 read-only handoff run showed the system keyboard while the lock remained held.
@@ -28,7 +28,7 @@ source, history, and stored bytes equal; the clipboard offer itself was not
 independently read back. Real Photos HEIF remains untested because the
 simulator rejected the generated source during media import. These routes do
 not yet have general native acceptance; see the
-[route diagnosis](../exec/0053-step10-ios-route-diagnosis.md).
+[route diagnosis](../exec/archive/issue-2738/0053-step10-ios-route-diagnosis.md).
 
 ## 1. Meaning of original bytes
 

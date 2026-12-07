@@ -19,7 +19,7 @@ the first failure, the exact server and binary identity, and any unrun route.
 
 ## Implementation and environment
 
-The fixture is [e2e/linuximage/main.go](../../e2e/linuximage/main.go). It
+The fixture is [e2e/linuximage/main.go](../../../../e2e/linuximage/main.go). It
 publishes synthetic PNG and JPEG bytes, a minimal TIFF container, and the
 checked-in GIF, WebP, HEIC, and HEIF files. X11 uses an external `xclip` owner
 on an isolated Xvfb server. Wayland uses a clipboard-library owner on a
@@ -62,8 +62,8 @@ process creates its own display and private `UNIC_HOME`; it cleans them up at
 exit. The fixture's standard output is the machine-readable receipt.
 
 ```sh
-docker run --rm -v "$PWD:/src:ro" -v /private/tmp/unic2738-linuximage:/probe:ro -v /private/tmp/unic2738-unicd:/unicd:ro unic-worktree-clipboard-e2e:local sh -lc 'Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & server=$!; trap "kill $server 2>/dev/null || true" EXIT; sleep 1; env -u WAYLAND_DISPLAY DISPLAY=:99 UNIC2738_DAEMON=/unicd /probe x11 /src/engine/testdata/original-image-v2' > docs/exec/0053-step7-linux-x11.json
-docker run --rm -v "$PWD:/src:ro" -v /private/tmp/unic2738-linuximage:/probe:ro -v /private/tmp/unic2738-unicd:/unicd:ro unic-worktree-clipboard-weston:local sh -lc 'mkdir -p /tmp/unic2738-runtime; chmod 700 /tmp/unic2738-runtime; printf "default_border pixel 1\n" >/tmp/unic2738-sway.conf; XDG_RUNTIME_DIR=/tmp/unic2738-runtime WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/unic2738-sway.conf >/tmp/sway.log 2>&1 & server=$!; trap "kill $server 2>/dev/null || true" EXIT; sleep 2; env -u DISPLAY XDG_RUNTIME_DIR=/tmp/unic2738-runtime WAYLAND_DISPLAY=wayland-1 UNIC2738_DAEMON=/unicd /probe wayland /src/engine/testdata/original-image-v2' > docs/exec/0053-step7-linux-wayland.json
+docker run --rm -v "$PWD:/src:ro" -v /private/tmp/unic2738-linuximage:/probe:ro -v /private/tmp/unic2738-unicd:/unicd:ro unic-worktree-clipboard-e2e:local sh -lc 'Xvfb :99 -screen 0 1280x800x24 -nolisten tcp >/tmp/xvfb.log 2>&1 & server=$!; trap "kill $server 2>/dev/null || true" EXIT; sleep 1; env -u WAYLAND_DISPLAY DISPLAY=:99 UNIC2738_DAEMON=/unicd /probe x11 /src/engine/testdata/original-image-v2' > docs/exec/archive/issue-2738/0053-step7-linux-x11.json
+docker run --rm -v "$PWD:/src:ro" -v /private/tmp/unic2738-linuximage:/probe:ro -v /private/tmp/unic2738-unicd:/unicd:ro unic-worktree-clipboard-weston:local sh -lc 'mkdir -p /tmp/unic2738-runtime; chmod 700 /tmp/unic2738-runtime; printf "default_border pixel 1\n" >/tmp/unic2738-sway.conf; XDG_RUNTIME_DIR=/tmp/unic2738-runtime WLR_BACKENDS=headless WLR_RENDERER=pixman WLR_LIBINPUT_NO_DEVICES=1 sway -c /tmp/unic2738-sway.conf >/tmp/sway.log 2>&1 & server=$!; trap "kill $server 2>/dev/null || true" EXIT; sleep 2; env -u DISPLAY XDG_RUNTIME_DIR=/tmp/unic2738-runtime WAYLAND_DISPLAY=wayland-1 UNIC2738_DAEMON=/unicd /probe wayland /src/engine/testdata/original-image-v2' > docs/exec/archive/issue-2738/0053-step7-linux-wayland.json
 ```
 
 Both modes passed eight scenarios: seven valid MIME values and one invalid

@@ -2,7 +2,7 @@
 
 - Source: `b1c333aeef4294e85ed3308ac3fca6f8cf6630ba` on `inspect-issue-2738`, plus the uncommitted fixture change with source SHA-256 `361225dc7ded0a8f0d4978a244c1433a39420b7b5df10fb528ac6b752003039b`.
 - Target: Parallels Windows 11 ARM64 VM `{32affa85-5174-4d5b-ab6b-903a06d7fa9b}`; native interactive user session 1.
-- Contract: [original clipboard images](../contracts/original-image-contract.md).
+- Contract: [original clipboard images](../../../contracts/original-image-contract.md).
 - Scope: real Windows clipboard offers from synthetic inputs; this run does not establish third-party application format names.
 
 ## Failure inventory before the fixture

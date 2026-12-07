@@ -316,15 +316,18 @@ func TestQuickPanelMultiSelectSpaceAndSearchInteraction(t *testing.T) {
 		t.Fatalf("after KeyDown + Space: query = %q, want %q", p.query, "nginx ")
 	}
 
-	// 4. Moving text caret with Left exits listBrowsing; Shift+Space still toggles unconditionally.
+	// 4. Moving text caret with Left exits listBrowsing; Shift+Space still toggles unconditionally,
+	// including when search text is selected (queryStart != queryEnd).
 	tt.Key(0, ui.KeyLeft)
 	if p.listBrowsing {
 		t.Fatal("expected KeyLeft to exit listBrowsing")
 	}
+	p.queryStart, p.queryEnd = 0, len([]rune(p.query))
 	tt.Key(ui.Shift, ui.KeySpace)
 	if !slices.Equal(p.multiIDs, []string{"e1"}) {
-		t.Fatalf("after Shift+Space: multiIDs = %v, want [e1] (e2 toggled off)", p.multiIDs)
+		t.Fatalf("after Shift+Space with text selection: multiIDs = %v, want [e1] (e2 toggled off)", p.multiIDs)
 	}
+	p.queryStart, p.queryEnd = len([]rune(p.query)), len([]rune(p.query))
 
 	// 5. In multi-select mode, Cmd+1 / Ctrl+1 toggles row 0 instead of pasting and closing.
 	cmd := ui.Cmd
@@ -985,18 +988,32 @@ func TestQuickPanelMultiSelectImageGridScrollsTwoRows(t *testing.T) {
 		rows[i] = qpEntry{id: "img-" + string(rune('a'+i)), title: "img", kind: "图片", source: "本机"}
 	}
 	p := &quickPanelState{
-		theme:     "light",
-		mode:      "history",
-		kind:      "图片",
-		visible:   true,
-		multiMode: true,
-		entries:   rows,
-		rows:      rows,
-		hovered:   -1,
+		theme:   "light",
+		mode:    "history",
+		kind:    "图片",
+		visible: true,
+		entries: rows,
+		rows:    rows,
+		hovered: -1,
 	}
-	// In multi-select, only 2 rows (indices 0..5) are visible; moving to index 6 (row 2) must scroll gridTop to 1.
+	// Starting in 3-row single-select at index 6 (row 2, gridTop=0), entering multi-select
+	// must clamp gridTop to 1 so the active item stays inside the 2-row viewport.
 	p.selectRow(6)
+	if p.gridTop != 0 {
+		t.Fatalf("single-select 3-row image grid: selectRow(6) gridTop = %d, want 0", p.gridTop)
+	}
+	p.enterMultiSelect()
 	if p.gridTop != 1 {
-		t.Fatalf("multi-select 2-row image grid: selectRow(6) gridTop = %d, want 1", p.gridTop)
+		t.Fatalf("enterMultiSelect on row 2: gridTop = %d, want 1", p.gridTop)
+	}
+
+	// Re-adding an already-selected entry must not clear mergeCommittedID or mergeReqID.
+	p.toggleMultiSelect(rows[0])
+	p.toggleMultiSelect(rows[1])
+	p.mergeReqID = "req-keep"
+	p.mergeCommittedID = "h-keep"
+	p.addMultiEntry(rows[0])
+	if p.mergeCommittedID != "h-keep" || p.mergeReqID != "req-keep" {
+		t.Fatalf("addMultiEntry on already-selected item cleared merge state: committed=%q req=%q", p.mergeCommittedID, p.mergeReqID)
 	}
 }

@@ -382,7 +382,7 @@ func resolveUnconfirmedMerge(ctx context.Context, client *api.Client, reqID stri
 	sub, err := client.Submission(ctx, reqID)
 	if err != nil {
 		var apiErr *api.Error
-		if errors.As(err, &apiErr) && apiErr.Status == 404 {
+		if api.ReasonOf(err) == string(engine.CodeNotFound) || (errors.As(err, &apiErr) && apiErr.Status == 404) {
 			return "", reqID, false, nil
 		}
 		return "", reqID, true, err

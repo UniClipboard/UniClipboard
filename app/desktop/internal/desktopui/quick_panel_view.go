@@ -286,8 +286,8 @@ func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 					p.cycleMergeSeparator()
 					return true
 				}
-				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 && p.queryStart == p.queryEnd {
-					if ev.Mods == ui.Shift || (ev.Mods == 0 && p.canSpaceToggleMulti()) {
+				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
+					if ev.Mods == ui.Shift || (ev.Mods == 0 && p.queryStart == p.queryEnd && p.canSpaceToggleMulti()) {
 						if e := p.active(); e != nil {
 							p.suppressSpaceText = true
 							p.suppressSpaceQuery = p.query

@@ -123,11 +123,27 @@ func (p *quickPanelState) showMergeBusy() bool {
 	return p.live != nil && p.live.d.live.showBusy()
 }
 
+func (p *quickPanelState) clampGridTopForSelection() {
+	if p.kind != "图片" || len(p.rows) == 0 {
+		return
+	}
+	visRows := p.imageGridVisibleRows()
+	row := p.selected / 3
+	if row < p.gridTop {
+		p.gridTop = row
+	}
+	if row >= p.gridTop+visRows {
+		p.gridTop = row - visRows + 1
+	}
+	p.gridTop = min(p.gridTop, max(0, (len(p.rows)+2)/3-visRows))
+}
+
 func (p *quickPanelState) enterMultiSelect() {
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
 	p.pasteFailure = ""
+	p.clampGridTopForSelection()
 	p.update()
 }
 
@@ -147,22 +163,24 @@ func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
 		p.multiIDs = append(p.multiIDs, e.id)
 		p.multiEntries[e.id] = e
 	}
+	p.clampGridTopForSelection()
 	p.update()
 }
 
 func (p *quickPanelState) addMultiEntry(e qpEntry) {
-	p.invalidateMerge()
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
-	p.pasteFailure = ""
 	if p.multiEntries == nil {
 		p.multiEntries = map[string]qpEntry{}
 	}
 	if !slices.Contains(p.multiIDs, e.id) {
+		p.invalidateMerge()
+		p.pasteFailure = ""
 		p.multiIDs = append(p.multiIDs, e.id)
 	}
 	p.multiEntries[e.id] = e
+	p.clampGridTopForSelection()
 }
 
 func (p *quickPanelState) extendMultiSelect(delta int) {

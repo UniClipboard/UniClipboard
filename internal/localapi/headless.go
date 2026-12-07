@@ -23,6 +23,34 @@ type SubmitInput struct {
 	// DeviceIDs limits the send to these paired devices; nil sends to all.
 	DeviceIDs []string `json:"device_ids,omitempty"`
 }
+
+// MarshalJSON preserves the distinction between nil DeviceIDs (omitted, send to
+// all paired devices) and a non-nil empty slice (explicit "device_ids": []).
+func (in SubmitInput) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		HistoryID   string        `json:"history_id,omitempty"`
+		Async       bool          `json:"async,omitempty"`
+		LocalOnly   bool          `json:"local_only,omitempty"`
+		SuppressCue bool          `json:"suppress_cue,omitempty"`
+		RequestID   string        `json:"request_id"`
+		Snapshot    clip.Snapshot `json:"snapshot"`
+		DeviceIDs   *[]string     `json:"device_ids,omitempty"`
+	}
+	w := wire{
+		HistoryID:   in.HistoryID,
+		Async:       in.Async,
+		LocalOnly:   in.LocalOnly,
+		SuppressCue: in.SuppressCue,
+		RequestID:   in.RequestID,
+		Snapshot:    in.Snapshot,
+	}
+	if in.DeviceIDs != nil {
+		ids := in.DeviceIDs
+		w.DeviceIDs = &ids
+	}
+	return json.Marshal(w)
+}
+
 type ActionInput struct {
 	CancelOnContext bool   `json:"cancel_on_context,omitempty"`
 	RequestID       string `json:"request_id"`

@@ -438,17 +438,7 @@ func (p *quickPanelState) selectRow(at int) {
 	p.hovered = -1
 	p.keyboard = true
 	p.suggestFocused = false
-	if p.kind == "图片" {
-		visRows := p.imageGridVisibleRows()
-		row := p.selected / 3
-		if row < p.gridTop {
-			p.gridTop = row
-		}
-		if row >= p.gridTop+visRows {
-			p.gridTop = row - visRows + 1
-		}
-		p.gridTop = min(p.gridTop, max(0, (len(p.rows)+2)/3-visRows))
-	}
+	p.clampGridTopForSelection()
 	p.schedulePreview()
 	p.update()
 }

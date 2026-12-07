@@ -248,13 +248,14 @@ When a Linux desktop session cannot enable a daemon adapter, the GUI and Quick P
 
 | Method and path | Body limit | Request | Result |
 |---|---|---|---|
-| `POST /v1/desktop/panel-apply/begin` | 96 MiB | `{profile, service_id?, request_id, history_id, plain, observed_before?}` | `{service_id, epoch, token, snapshot, has_files}` |
+| `POST /v1/desktop/panel-apply/begin` | 96 MiB | `{profile, service_id?, request_id, history_id, plain, local_only?, observed_before?}` | `{service_id, epoch, token, snapshot, has_files}` |
 | `POST /v1/desktop/panel-apply/complete` | 96 MiB | `{profile, service_id, request_id, token, outcome, read_back?, error_code?}` | `{applied, restore?}` |
 | `POST /v1/desktop/panel-apply/release` | 4 KiB | `{profile, service_id, token, current_paths?}` | `{ok:true}` |
 
 1. **Identity and generation binding**: `profile` must equal the service's canonical state directory. When `service_id` is supplied (optional on `begin`, required on `complete` and `release`), it must match the live `servicelifecycle` generation ID. A `cli-temporary` or `retiring` service rejects `begin` and `complete` with HTTP 409 (`unavailable` / `conflict`). `request_id` is required and bounded to 1..128 bytes.
 2. **Idempotency and plain-text transformation**:
-   - When `plain` is false, the service reuses the 1024-entry, 30-minute restore request cache (a conflicting `history_id` for the same `request_id` returns `conflict`) and marks `UserRestore: true`.
+   - When `plain` is false and `local_only` is false, the service reuses the 1024-entry, 30-minute restore request cache (a conflicting `history_id` for the same `request_id` returns `conflict`) and marks `UserRestore: true`.
+   - When `local_only` is true (`plain` must be false; combining `local_only=true` with `plain=true` returns `400 invalid_argument`), the service skips the restore request cache and marks `UserRestore: false`.
    - When `plain` is true, the service verifies that `history_id` contains a `text/plain` representation before preparing the result. Missing plain text returns `plain` without modifying history or the clipboard. The service uses a deterministic request key to create an `origin=action` record with the existing `builtin.text` provenance. It applies the result with `UserRestore: false`. The plain paste command is available independently of installed plugins.
 3. **Single in-flight application and observation baseline**:
    - Panel applications share the Engine's single application slot (`e.ticket`) and are serialized with background adapter observations and applications. An abandoned panel transaction expires after 8 seconds and is automatically reported as `failed`, freeing the slot and any non-held lease.

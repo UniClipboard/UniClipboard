@@ -90,6 +90,18 @@ func TestDesktopClipboardApplyLocalOnlyHTTP(t *testing.T) {
 		t.Fatalf("EnableDesktopClipboard: %v", err)
 	}
 
+	// Empty non-nil DeviceIDs slice must serialize as "device_ids":[] over HTTP and be rejected with LocalOnly=true.
+	if _, err := client.Submit(ctx, api.SubmitInput{
+		RequestID: "http-merge-empty-devs",
+		LocalOnly: true,
+		DeviceIDs: []string{},
+		Snapshot: clip.Snapshot{
+			Parts: []clip.Part{{Format: engine.MimeText, Data: []byte("blocked")}},
+		},
+	}); api.ReasonOf(err) != "invalid_argument" {
+		t.Fatalf("HTTP Submit(LocalOnly=true, DeviceIDs=[]): err=%v, want invalid_argument", err)
+	}
+
 	sub, err := client.Submit(ctx, api.SubmitInput{
 		RequestID:   "http-merge-1",
 		LocalOnly:   true,

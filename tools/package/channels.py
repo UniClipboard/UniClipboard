@@ -162,7 +162,8 @@ def render(args):
                 )
             put(
                 channel + "/uniclipboard.rb",
-                f'''cask "uniclipboard" do
+                ("# typed: strict\n# frozen_string_literal: true\n\n" if channel == "homebrew-cask" else "")
+                + f'''cask "uniclipboard" do
   version "{version},{build}"
 
   on_arm do

@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 
@@ -94,6 +95,34 @@ func (p *quickPanelState) refreshMultiEntriesCache() {
 	}
 }
 
+func (p *quickPanelState) invalidateMerge() {
+	p.mergeGen++
+	if p.mergeCancel != nil {
+		p.mergeCancel()
+		p.mergeCancel = nil
+	}
+	if p.live != nil && p.live.system != nil && p.live.system.Busy {
+		p.live.system.Cancel()
+	}
+	p.mergeBusy = false
+	p.mergeSince = time.Time{}
+	p.mergeReqKey = ""
+	p.mergeReqID = ""
+	p.mergeReqUnconfirmed = false
+	p.mergeCommittedID = ""
+}
+
+func (p *quickPanelState) mergeSelectionKey() string {
+	return p.mergeSeparator().id + "\x00" + strings.Join(p.multiIDs, "\x00")
+}
+
+func (p *quickPanelState) showMergeBusy() bool {
+	if p.mergeBusy && !p.mergeSince.IsZero() && !p.now.IsZero() && !p.now.Before(p.mergeSince.Add(foregroundLoadingIndicatorDelay)) {
+		return true
+	}
+	return p.live != nil && p.live.d.live.showBusy()
+}
+
 func (p *quickPanelState) enterMultiSelect() {
 	p.multiMode = true
 	p.listBrowsing = true
@@ -103,6 +132,7 @@ func (p *quickPanelState) enterMultiSelect() {
 }
 
 func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
+	p.invalidateMerge()
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
@@ -121,6 +151,7 @@ func (p *quickPanelState) toggleMultiSelect(e qpEntry) {
 }
 
 func (p *quickPanelState) addMultiEntry(e qpEntry) {
+	p.invalidateMerge()
 	p.multiMode = true
 	p.listBrowsing = true
 	p.menu = ""
@@ -135,7 +166,7 @@ func (p *quickPanelState) addMultiEntry(e qpEntry) {
 }
 
 func (p *quickPanelState) extendMultiSelect(delta int) {
-	if len(p.rows) == 0 {
+	if len(p.rows) == 0 || p.menu != "" || len(p.suggestions()) > 0 {
 		return
 	}
 	if cur := p.selected; cur >= 0 && cur < len(p.rows) {
@@ -154,6 +185,7 @@ func (p *quickPanelState) moveMultiSelect(idx, delta int) {
 	if idx < 0 || idx >= len(p.multiIDs) || next < 0 || next >= len(p.multiIDs) {
 		return
 	}
+	p.invalidateMerge()
 	p.multiIDs[idx], p.multiIDs[next] = p.multiIDs[next], p.multiIDs[idx]
 	p.pasteFailure = ""
 	p.update()
@@ -164,6 +196,7 @@ func (p *quickPanelState) reorderMultiSelect(fromID string, toIdx int) {
 	if fromIdx < 0 || toIdx < 0 || toIdx >= len(p.multiIDs) || fromIdx == toIdx {
 		return
 	}
+	p.invalidateMerge()
 	p.multiIDs = slices.Delete(p.multiIDs, fromIdx, fromIdx+1)
 	p.multiIDs = slices.Insert(p.multiIDs, toIdx, fromID)
 	p.pasteFailure = ""
@@ -171,6 +204,7 @@ func (p *quickPanelState) reorderMultiSelect(fromID string, toIdx int) {
 }
 
 func (p *quickPanelState) removeMultiSelect(id string) {
+	p.invalidateMerge()
 	if idx := slices.Index(p.multiIDs, id); idx >= 0 {
 		p.multiIDs = slices.Delete(p.multiIDs, idx, idx+1)
 	}
@@ -185,12 +219,14 @@ func (p *quickPanelState) reverseMultiSelect() {
 	if len(p.multiIDs) < 2 {
 		return
 	}
+	p.invalidateMerge()
 	slices.Reverse(p.multiIDs)
 	p.pasteFailure = ""
 	p.update()
 }
 
 func (p *quickPanelState) clearMultiSelection() {
+	p.invalidateMerge()
 	p.multiIDs = nil
 	p.multiEntries = nil
 	p.pasteFailure = ""
@@ -198,6 +234,7 @@ func (p *quickPanelState) clearMultiSelection() {
 }
 
 func (p *quickPanelState) exitMultiSelect() {
+	p.invalidateMerge()
 	p.multiMode = false
 	p.listBrowsing = false
 	p.multiIDs = nil
@@ -208,11 +245,11 @@ func (p *quickPanelState) exitMultiSelect() {
 }
 
 func (p *quickPanelState) resetMultiSelect() {
+	p.invalidateMerge()
 	p.multiMode = false
 	p.listBrowsing = false
 	p.multiIDs = nil
 	p.multiEntries = nil
-	p.mergeBusy = false
 	p.pasteFailure = ""
 }
 
@@ -228,8 +265,12 @@ func (p *quickPanelState) mergeSeparator() qpMergeSeparator {
 func (p *quickPanelState) setMergeSeparator(id string) {
 	for _, s := range qpMergeSeparators {
 		if s.id == id {
-			p.mergeSepID = id
-			p.update()
+			if p.mergeSepID != id {
+				p.invalidateMerge()
+				p.mergeSepID = id
+				p.pasteFailure = ""
+				p.update()
+			}
 			return
 		}
 	}
@@ -238,11 +279,14 @@ func (p *quickPanelState) setMergeSeparator(id string) {
 func (p *quickPanelState) cycleMergeSeparator() {
 	cur := p.mergeSeparator().id
 	for i, s := range qpMergeSeparators {
-		if s.id == cur {
-			p.mergeSepID = qpMergeSeparators[(i+1)%len(qpMergeSeparators)].id
-			p.update()
-			return
+		if s.id != cur {
+			continue
 		}
+		p.invalidateMerge()
+		p.mergeSepID = qpMergeSeparators[(i+1)%len(qpMergeSeparators)].id
+		p.pasteFailure = ""
+		p.update()
+		return
 	}
 }
 
@@ -266,6 +310,13 @@ func (p *quickPanelState) mergeEligibility() (bool, string) {
 		}
 		if !qpIsTextMergeableKind(e.kind) {
 			return false, "所选条目包含图片或文件，不支持文本合并。"
+		}
+		if p.live != nil {
+			if it, ok := p.live.d.live.items[e.id]; ok && len(it.Parts) > 0 {
+				if _, okPlain := qpFindPlainTextPart(it); !okPlain {
+					return false, "所选条目缺少纯文本表示，无法合并。"
+				}
+			}
 		}
 	}
 	return true, ""

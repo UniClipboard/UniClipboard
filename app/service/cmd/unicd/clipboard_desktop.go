@@ -79,9 +79,24 @@ func registerDesktopClipboard(ctx context.Context, mux *http.ServeMux, socket st
 			http.Error(w, "invalid clipboard request", http.StatusBadRequest)
 			return
 		}
+		if req.LocalOnly && req.Plain {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(api.ErrorBody{
+				Error:  "local_only cannot be combined with plain",
+				Reason: "invalid_argument",
+			})
+			return
+		}
 		out := api.ClipboardApplication{Failure: "clipboard"}
 		if tracked := getBoard(); tracked != nil {
-			mark, err := tracked.Apply(r.Context(), client, req.ID, req.Plain, n.ApplyPlainTextHistory)
+			var mark string
+			var err error
+			if req.LocalOnly {
+				mark, err = tracked.ApplyLocalOnly(r.Context(), client, req.ID, req.Plain, n.ApplyPlainTextHistory, n.UseHistoryLocal)
+			} else {
+				mark, err = tracked.Apply(r.Context(), client, req.ID, req.Plain, n.ApplyPlainTextHistory)
+			}
 			switch {
 			case err == nil:
 				out = api.ClipboardApplication{Mark: mark}

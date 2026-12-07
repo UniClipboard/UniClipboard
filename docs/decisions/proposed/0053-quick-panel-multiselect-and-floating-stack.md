@@ -5,12 +5,11 @@
 - 适用平台：Desktop（macOS、Windows、Linux X11 / Wayland）
 - 相关决策：[0033 · Standalone Quick Panel](0033-standalone-quick-panel.md)、[0045 · Action Cue 与 `unic-helper` 角色](0045-plugin-cue-and-helper-role.md)
 - 相关议题：[#2450](https://github.com/UniClipboard/UniClipboard/issues/2450)（原 [#2452](https://github.com/UniClipboard/UniClipboard/issues/2452) 已被 0045 引入的 `unic-helper` 架构取代）
-- 交互原型：[quick-panel-sequential-paste.html](../../../prototype/quick-panel-sequential-paste.html)
 - 落地目标：[Desktop runtime](../../architecture/desktop-runtime.md)、[Quick Panel contract](../../contracts/desktop-quick-panel-contract.md)、[local service contract](../../contracts/local-service-contract.md)
 
 ## 摘要
 
-已采纳，待实现；Quick Panel 宿主内置有序多选、调序与文本合并粘贴（存为 `origin=action` 新历史，不反向触发 Cue），不扩展单条插件 Action 契约；对齐 0045 `unic-helper` 协调 + 按需浮窗架构，支持空栈快捷键直入（`⌘⌃C` / `Ctrl+Alt+Shift+C`）、订阅 `unicd` 已持久化历史事件 FIFO 自动入栈（继承安全拦截与防回环）、空栈进入粘空回空栈继续监听、悬浮期与 Quick Panel 可见期自动抑制 Action Cue、光标旁点击穿透堆叠卡片与趴顶像素猫微交互、专用会话快捷键及底部控制条回退；原型见 `prototype/quick-panel-sequential-paste.html`。
+已采纳，阶段一已实现；Quick Panel 宿主内置有序多选、调序与文本合并粘贴（以 `explicit` + `local_only` + `suppress_cue` 存为新本机历史，并经本地应用路径跳过恢复同步与 Cue），不扩展单条插件 Action 契约；对齐 0045 `unic-helper` 协调 + 按需浮窗架构，支持空栈快捷键直入（`⌘⌃C` / `Ctrl+Alt+Shift+C`）、订阅 `unicd` 已持久化历史事件 FIFO 自动入栈（继承安全拦截与防回环）、空栈进入粘空回空栈继续监听、悬浮期与 Quick Panel 可见期自动抑制 Action Cue、光标旁点击穿透堆叠卡片与趴顶像素猫微交互、专用会话快捷键及底部控制条回退。
 
 ## 背景
 
@@ -32,9 +31,9 @@
 
 - **有序多选**：在现有列表与图片 3×3 宫格中显示勾选序号（① → ② → ③），勾选顺序即默认顺序；搜索词或类型/收藏筛选变化时保留已选集合。
 - **右侧卫星预览窗**：多选态下随条目数自动增高至上限并固定底部合并操作区（仅队列区滚动），支持拖拽调整队列顺序、反转顺序与移除，并提供内置文本合并预览与常用分隔符（换行、空行、空格、逗号、制表符、无分隔）。
-- **类型约束**：仅当所选条目全部为文本/链接/代码时允许内置合并粘贴；包含图片或文件时禁用合并并提示改用顺序粘贴。
+- **类型约束**：仅当所选条目全部为文本/富文本/链接/代码且具备 `text/plain` 表示时允许内置合并粘贴；包含图片、文件或无纯文本表示时禁用合并并提示。
 - **历史、同步与 Cue 防误触语义**：
-  - 合并粘贴生成的内容保存为一条新的本机历史，其来源标记为 `origin=action`（或显式跳过 Cue），避免合并文本内含链接/规则时反向触发 Action Cue。
+  - 合并粘贴生成的内容通过 `POST /v1/submissions`（`local_only=true`、`suppress_cue=true`，`origin=explicit`）保存为一条新的本机历史，不触发跨设备同步，也不反向触发 Action Cue；随后以 `local_only=true` 直接应用该纯文本 `HistoryID`（不再二次生成纯文本历史，也不触发恢复同步）。
   - 顺序粘贴每次仅将当前卡片写入本机剪贴板并派发粘贴，**不触发**跨设备同步。
 
 ### 3. 统一悬浮收集与顺序粘贴会话（Floating Stack）
@@ -94,7 +93,7 @@
 
 ## 分阶段交付与验收边界
 
-1. **阶段一 · 多选与内置合并粘贴**：Quick Panel 列表/图片宫格有序多选、搜索保选、右侧队列调序与分隔符合并预览、读取完整内容合并粘贴并保存 `origin=action` 新历史（不反向触发 Cue）。
+1. **阶段一 · 多选与内置合并粘贴**：Quick Panel 列表/图片宫格有序多选、搜索保选、右侧队列调序与分隔符合并预览、读取完整内容合并粘贴并保存 `origin=explicit`（`local_only=true`、`suppress_cue=true`）新本机历史（不触发跨设备同步、恢复同步或 Cue）。
 2. **阶段二 · `unic-helper` 悬浮会话协调与自动入栈**：空栈快捷键直入与多选启动、复用 `/v1/events` 自动入栈（含 `builtin.security` 过滤、防回环与队尾去重）、悬浮期与 Quick Panel 可见期抑制 Action Cue、会话临时快捷键动态注册/释放、粘空回空栈监听。
 3. **阶段三 · 按需悬浮卡片、像素猫微交互与底部控制条回退**：复用 `0045` 透明无焦点浮窗与穿透基础设施实现光标旁堆叠卡片、趴顶 `20×14` 像素猫动画与三级落点底部控制条回退。
 4. **跨平台原生验收**：分别在 macOS、Windows、Linux X11 与 Wayland 上验证真实目标应用粘贴结果、与 Action Cue 互斥无冲突、自写防回环、点击穿透、多屏边缘避让、快捷键释放与控制条回退路径。

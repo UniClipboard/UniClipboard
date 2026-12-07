@@ -85,6 +85,7 @@ type Controller struct {
 	generation           uint64
 	cancel               context.CancelFunc
 	activeAction         *actionTelemetry
+	onComplete           func(bool)
 	Busy, CanPaste, Sent bool
 	TargetName, Message  string
 }
@@ -185,6 +186,7 @@ func (c *Controller) invalidate() {
 	if c.activeAction != nil && !c.activeAction.done {
 		c.finishActionTelemetry(context.Canceled)
 	}
+	c.onComplete = nil
 	c.Busy = false
 	c.Sent = false
 }
@@ -228,6 +230,83 @@ func (c *Controller) Dismiss(restore bool) {
 	c.changed()
 }
 func (c *Controller) Start(id string, plain, paste, keep bool) error {
+	return c.start(id, plain, paste, keep, false, nil)
+}
+
+func (c *Controller) StartLocalOnly(id string, plain, paste, keep bool, onComplete func(succeeded bool)) error {
+	if plain {
+		return ErrPlain
+	}
+	return c.start(id, false, paste, keep, true, onComplete)
+}
+
+// Cancel invalidates any in-flight clipboard apply or paste dispatch without
+// hiding the panel or changing focus.
+func (c *Controller) Cancel() {
+	if !c.Busy && c.cancel == nil && c.onComplete == nil {
+		return
+	}
+	c.invalidate()
+	c.changed()
+}
+
+func (c *Controller) applyClipboard(ctx context.Context, id string, plain, localOnly bool) (string, error) {
+	if localOnly {
+		if plain {
+			return "", ErrPlain
+		}
+		localClip, ok := c.options.Clipboard.(interface {
+			ApplyLocalOnly(context.Context, *api.Client, string, bool) (string, error)
+		})
+		if !ok {
+			return "", ErrClipboard
+		}
+		return localClip.ApplyLocalOnly(ctx, c.options.Client, id, false)
+	}
+	return c.options.Clipboard.Apply(ctx, c.options.Client, id, plain)
+}
+
+func (c *Controller) handleApplied(ctx context.Context, generation uint64, mark string, err error, paste, keep bool) {
+	if generation != c.generation || ctx.Err() != nil {
+		if generation == c.generation {
+			c.finish(ctx.Err(), false)
+		}
+		return
+	}
+	if err != nil {
+		c.finish(err, false)
+		return
+	}
+	if !paste {
+		c.finish(nil, false)
+		if !keep {
+			c.Dismiss(true)
+		}
+		return
+	}
+	if !c.options.Platform.OwnsForeground() {
+		c.finish(ErrFocus, false)
+		return
+	}
+	handoff, ok := c.options.Platform.(ForegroundHandoff)
+	activateFirst := ok && handoff.ActivateBeforeHide()
+	if !activateFirst {
+		c.visible(false)
+	}
+	if err = c.options.Platform.Activate(c.target); err != nil {
+		c.finish(err, false)
+		return
+	}
+	if activateFirst {
+		c.visible(false)
+	}
+	if c.activeAction != nil {
+		c.activeAction.focusReturnStart = time.Now()
+	}
+	c.await(generation, mark, time.Now().Add(time.Second), keep)
+}
+
+func (c *Controller) start(id string, plain, paste, keep, localOnly bool, onComplete func(bool)) error {
 	kind := actionKind(plain, paste, keep)
 	if c.Busy {
 		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: "failed", Reason: "busy"})
@@ -240,22 +319,7 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 	c.Sent = false
 	c.Message = ""
 	if paste {
-		if !c.CanPaste {
-			err := c.captureErr
-			if err == nil {
-				err = ErrTarget
-			}
-			c.Message = message(err)
-			result, reason := actionErrorTelemetry(err)
-			c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
-			c.changed()
-			return err
-		}
-		if err := c.options.Platform.Check(c.target); err != nil {
-			c.Message = message(err)
-			result, reason := actionErrorTelemetry(err)
-			c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
-			c.changed()
+		if err := c.checkPasteTarget(kind); err != nil {
 			return err
 		}
 	}
@@ -269,6 +333,7 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 	ctx, cancel := context.WithTimeout(c.options.Context, timeout)
 	c.cancel = cancel
 	c.activeAction = &actionTelemetry{kind: kind, startedAt: time.Now()}
+	c.onComplete = onComplete
 	c.Busy = true
 	c.changed()
 	go func() {
@@ -277,68 +342,64 @@ func (c *Controller) Start(id string, plain, paste, keep bool) error {
 			err  error
 		)
 		if paste && hasPreparer {
-			prepStart := time.Now()
-			err = preparer.PreparePaste(ctx)
-			prepSec := time.Since(prepStart).Seconds()
-			res := actionSuccessResult(kind)
-			if err != nil {
-				res, _ = actionErrorTelemetry(err)
-			}
-			c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "prepare", Result: res, DurationSeconds: &prepSec})
+			err = c.runPrepareStage(ctx, kind, preparer)
 		}
 		if err == nil {
-			applyStart := time.Now()
-			applyCtx, applyCancel := context.WithTimeout(ctx, 10*time.Second)
-			mark, err = c.options.Clipboard.Apply(applyCtx, c.options.Client, id, plain)
-			applyCancel()
-			applySec := time.Since(applyStart).Seconds()
-			res := actionSuccessResult(kind)
-			if err != nil {
-				res, _ = actionErrorTelemetry(err)
-			}
-			c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "apply", Result: res, DurationSeconds: &applySec})
+			mark, err = c.runApplyStage(ctx, kind, id, plain, localOnly)
 		}
 		c.options.Dispatch(func() {
-			if generation != c.generation || ctx.Err() != nil {
-				if generation == c.generation {
-					c.finish(ctx.Err(), false)
-				}
-				return
-			}
-			if err != nil {
-				c.finish(err, false)
-				return
-			}
-			if !paste {
-				c.finish(nil, false)
-				if !keep {
-					c.Dismiss(true)
-				}
-				return
-			}
-			if !c.options.Platform.OwnsForeground() {
-				c.finish(ErrFocus, false)
-				return
-			}
-			handoff, ok := c.options.Platform.(ForegroundHandoff)
-			activateFirst := ok && handoff.ActivateBeforeHide()
-			if !activateFirst {
-				c.visible(false)
-			}
-			if err = c.options.Platform.Activate(c.target); err != nil {
-				c.finish(err, false)
-				return
-			}
-			if activateFirst {
-				c.visible(false)
-			}
-			if c.activeAction != nil {
-				c.activeAction.focusReturnStart = time.Now()
-			}
-			c.await(generation, mark, time.Now().Add(time.Second), keep)
+			c.handleApplied(ctx, generation, mark, err, paste, keep)
 		})
 	}()
 	return nil
+}
+
+func (c *Controller) checkPasteTarget(kind string) error {
+	if !c.CanPaste {
+		err := c.captureErr
+		if err == nil {
+			err = ErrTarget
+		}
+		c.Message = message(err)
+		result, reason := actionErrorTelemetry(err)
+		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
+		c.changed()
+		return err
+	}
+	if err := c.options.Platform.Check(c.target); err != nil {
+		c.Message = message(err)
+		result, reason := actionErrorTelemetry(err)
+		c.emit(observability.QuickPanelSample{Event: "action_result", Kind: kind, Result: result, Reason: reason})
+		c.changed()
+		return err
+	}
+	return nil
+}
+
+func (c *Controller) runPrepareStage(ctx context.Context, kind string, preparer PastePreparer) error {
+	prepStart := time.Now()
+	err := preparer.PreparePaste(ctx)
+	prepSec := time.Since(prepStart).Seconds()
+	res := actionSuccessResult(kind)
+	if err != nil {
+		res, _ = actionErrorTelemetry(err)
+	}
+	c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "prepare", Result: res, DurationSeconds: &prepSec})
+	return err
+}
+
+func (c *Controller) runApplyStage(ctx context.Context, kind, id string, plain, localOnly bool) (string, error) {
+	applyStart := time.Now()
+	applyCtx, applyCancel := context.WithTimeout(ctx, 10*time.Second)
+	mark, err := c.applyClipboard(applyCtx, id, plain, localOnly)
+	applyCancel()
+	applySec := time.Since(applyStart).Seconds()
+	res := actionSuccessResult(kind)
+	if err != nil {
+		res, _ = actionErrorTelemetry(err)
+	}
+	c.emit(observability.QuickPanelSample{Event: "action_duration", Kind: kind, Stage: "apply", Result: res, DurationSeconds: &applySec})
+	return mark, err
 }
 func (c *Controller) await(generation uint64, mark string, deadline time.Time, keep bool) {
 	if generation != c.generation {
@@ -398,6 +459,8 @@ func (c *Controller) finish(err error, sent bool) {
 		c.cancel = nil
 	}
 	c.finishActionTelemetry(err)
+	done := c.onComplete
+	c.onComplete = nil
 	c.Busy = false
 	c.Sent = sent
 	if err != nil {
@@ -406,6 +469,9 @@ func (c *Controller) finish(err error, sent bool) {
 		c.Message = "已发送粘贴指令"
 	} else {
 		c.Message = copiedMessage
+	}
+	if done != nil {
+		done(err == nil)
 	}
 	c.changed()
 }

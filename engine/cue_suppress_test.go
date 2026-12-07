@@ -61,4 +61,33 @@ func TestCommitContentSuppressCueSkipsOnCueMatch(t *testing.T) {
 	if got := matches.Load(); got != 1 {
 		t.Fatalf("OnCueMatch called %d times with SuppressCue=false, want 1", got)
 	}
+
+	// Changing SuppressCue for the same RequestID + LeaseID must conflict.
+	h, err := e.ImportContent(ctx, ContentInput{
+		Representations: []RepresentationInput{{
+			MIME:   MimeText,
+			Size:   int64(len("same-body")),
+			Reader: strings.NewReader("same-body"),
+		}},
+	})
+	if err != nil {
+		t.Fatalf("ImportContent: %v", err)
+	}
+	defer func() { _ = e.ReleaseContent(ctx, h.LeaseID) }()
+	if _, err := e.CommitContent(ctx, CommitRequest{
+		RequestID:   "same-req-suppress",
+		LeaseID:     h.LeaseID,
+		LocalOnly:   true,
+		SuppressCue: true,
+	}); err != nil {
+		t.Fatalf("first CommitContent: %v", err)
+	}
+	if _, err := e.CommitContent(ctx, CommitRequest{
+		RequestID:   "same-req-suppress",
+		LeaseID:     h.LeaseID,
+		LocalOnly:   true,
+		SuppressCue: false,
+	}); code(err) != CodeConflict {
+		t.Fatalf("changing SuppressCue on same RequestID got err=%v, want CodeConflict", err)
+	}
 }

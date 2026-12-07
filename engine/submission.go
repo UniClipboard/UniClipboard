@@ -128,6 +128,9 @@ func submissionHash(req SubmitRequest) [32]byte {
 		if req.localOnly {
 			key += "\x00local"
 		}
+		if req.suppressCue {
+			key += "\x00nocue"
+		}
 	}
 	return sha256.Sum256([]byte(key))
 }

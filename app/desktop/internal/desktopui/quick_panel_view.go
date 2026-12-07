@@ -130,7 +130,7 @@ func (p *quickPanelState) renderPanel(c *ui.Context, win *mygo.Window) {
 					p.emptyView(c, a)
 				case p.kind == "图片":
 					p.imageGrid(c, k, a)
-					first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+8)
+					first, last = p.gridTop*3, min(len(p.rows)-1, p.gridTop*3+p.imageGridVisibleRows()*3-1)
 				default:
 					for i, e := range p.rows {
 						row := p.resultRow(c.Key(e.id), k, a, i, e, qpPending).Bounds()
@@ -252,8 +252,23 @@ func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 			p.queryEnd = p.queryStart
 			p.queryChanged()
 		})
+		in.ObserveInput(func(ev ui.InputEvent) {
+			if !p.visible {
+				return
+			}
+			switch ev.Kind {
+			case ui.InputCompose:
+				p.composing = ev.Text != ""
+			case ui.InputText:
+				p.composing = false
+			case ui.InputKeyDown:
+				if ev.Key == ui.KeyEscape {
+					p.composing = false
+				}
+			}
+		})
 		in.HandleInput(func(ev ui.InputEvent) bool {
-			if !p.visible || p.menu != "" {
+			if !p.visible {
 				return false
 			}
 			switch ev.Kind {
@@ -264,7 +279,14 @@ func (p *quickPanelState) searchRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 				return false
 			case ui.InputKeyDown:
 				p.suppressSpaceText = false
-				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 {
+				if p.menu != "" || p.composing || ev.Repeat {
+					return false
+				}
+				if ev.Mods == ui.Alt && ev.Key == ui.KeyS && p.inMultiSelect() && len(p.suggestions()) == 0 {
+					p.cycleMergeSeparator()
+					return true
+				}
+				if ev.Key == ui.KeySpace && len(p.suggestions()) == 0 && p.queryStart == p.queryEnd {
 					if ev.Mods == ui.Shift || (ev.Mods == 0 && p.canSpaceToggleMulti()) {
 						if e := p.active(); e != nil {
 							p.suppressSpaceText = true
@@ -459,6 +481,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 					p.update()
 				}
 			case key.Mods == command && key.Key == ui.KeyQ:
+				p.invalidateMerge()
 				if p.live != nil && p.live.system != nil {
 					p.live.system.Dismiss(true)
 				}
@@ -525,6 +548,12 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 				}
 			case key.Mods == 0 && (key.Key == ui.KeyLeft || key.Key == ui.KeyRight) && p.kind == "图片":
 				stepGridHorizontal(key.Key == ui.KeyRight)
+				return true
+			}
+		}
+		if p.inMultiSelect() && selStart == selEnd && (before == "" || p.listBrowsing) && len(p.suggestions()) == 0 {
+			if (key.Mods == command || key.Mods == (command|ui.Shift)) && key.Key == ui.KeyV {
+				p.mergeAndApply(true, false)
 				return true
 			}
 		}
@@ -668,6 +697,7 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		}
 	}
 	c.OnWindowShortcut(command, ui.KeyQ, func() {
+		p.invalidateMerge()
 		if p.live != nil && p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}
@@ -675,8 +705,19 @@ func (p *quickPanelState) bindKeys(c *ui.Context, in ui.Element) {
 		p.update()
 	})
 }
+
+func (p *quickPanelState) imageGridVisibleRows() int {
+	if p.inMultiSelect() {
+		return 2
+	}
+	return 3
+}
+
 func (p *quickPanelState) selectAndPaste(index int, plain bool) {
 	if p.kind == "图片" {
+		if index >= p.imageGridVisibleRows()*3 {
+			return
+		}
 		index += p.gridTop * 3
 	}
 	if index < len(p.rows) {
@@ -1033,17 +1074,18 @@ func (p *quickPanelState) resultRow(c *ui.Context, k desktopkit.Kit, a qpPalette
 	return b
 }
 func (p *quickPanelState) imageGrid(c *ui.Context, k desktopkit.Kit, a qpPalette) {
+	visRows := p.imageGridVisibleRows()
 	grid := ui.Column(c.Key("image-wall")).FillWidth().HandleInput(func(ev ui.InputEvent) bool {
 		if ev.Kind != ui.InputScroll {
 			return false
 		}
 		rows := int(math.Round(float64(ev.DY) / 30))
-		p.gridTop = max(0, min(p.gridTop+rows, max(0, (len(p.rows)+2)/3-3)))
+		p.gridTop = max(0, min(p.gridTop+rows, max(0, (len(p.rows)+2)/3-visRows)))
 		p.update()
 		return true
 	})
 	grid.Children(func() {
-		for row := 0; row < 3; row++ {
+		for row := range visRows {
 			ui.Row(c.Key(row)).FillWidth().Height(90).Gap(4).Children(func() {
 				for col := 0; col < 3; col++ {
 					at := p.gridTop*3 + row*3 + col

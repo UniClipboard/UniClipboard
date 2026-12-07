@@ -14807,6 +14807,30 @@
     "pt-BR": "Falha ao mesclar e colar. Tente novamente.",
     "ru": "Не удалось объединить и вставить. Попробуйте ещё раз."
   },
+  "合并内容超过 16 MiB 上限。": {
+    "en": "Merged content exceeds the 16 MiB limit.",
+    "ja": "結合後の内容が 16 MiB の上限を超えています。",
+    "pt-BR": "O conteúdo mesclado excede o limite de 16 MiB.",
+    "ru": "Объединённый текст превышает лимит 16 МиБ."
+  },
+  "所选条目缺少纯文本表示，无法合并。": {
+    "en": "Selected items lack a plain-text representation and cannot be merged.",
+    "ja": "選択した項目にプレーンテキスト表現がないため結合できません。",
+    "pt-BR": "Os itens selecionados não possuem texto simples e não podem ser mesclados.",
+    "ru": "У выбранных записей нет текстового представления для объединения."
+  },
+  "部分已选条目内容不可用，无法合并。": {
+    "en": "Some selected items are unavailable and cannot be merged.",
+    "ja": "一部の選択項目の内容が利用できないため結合できません。",
+    "pt-BR": "Alguns itens selecionados estão indisponíveis e não podem ser mesclados.",
+    "ru": "Часть выбранных записей недоступна и не может быть объединена."
+  },
+  "合并操作超时，请重试。": {
+    "en": "Merge timed out. Please try again.",
+    "ja": "結合処理がタイムアウトしました。もう一度お試しください。",
+    "pt-BR": "A mesclagem expirou. Tente novamente.",
+    "ru": "Превышено время ожидания объединения. Попробуйте ещё раз."
+  },
   "已保留已选中的 %d 项，清空筛选即可查看": {
     "en": "%d selected items kept; clear filters to view them",
     "ja": "選択中の %d 件を保持しています。フィルターをクリアすると表示されます",

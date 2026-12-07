@@ -138,6 +138,10 @@ func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, min
 	queueH := float32(20) + float32(len(items))*rowH + float32(max(0, len(items)-1))*4
 
 	bodyW := max(float32(1), float32(width)-2*qpSatelliteBorder-28-22)
+	chipAreaW := max(float32(1), float32(width)-2*qpSatelliteBorder-28)
+	sepRows := p.measureSeparatorChipRows(chipAreaW, textScale)
+	chipRowH := max(float32(24), 24*textScale)
+	chipsH := float32(sepRows)*chipRowH + float32(max(0, sepRows-1))*4
 	var boxContentH float32
 	if canMerge, reason := p.mergeEligibility(); canMerge {
 		maxPreviewH := 4 * max(float32(17), 12*textScale*1.45)
@@ -145,9 +149,27 @@ func (p *quickPanelState) multiSatelliteHeight(width int, textScale float32, min
 	} else {
 		boxContentH = p.measureTextHeight(bodyW, p.tr(reason), "", 12*textScale, 0, float32(maxHeight))
 	}
-	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + max(float32(24), 24*textScale) + 7 + boxContentH + 18
+	footerH := float32(23) + max(float32(18), 18*textScale) + 7 + chipsH + 7 + boxContentH + 18
 	total := float32(2*qpSatelliteBorder) + headerH + queueH + footerH
 	return max(minHeight, min(maxHeight, int(math.Ceil(float64(total)))))
+}
+
+func (p *quickPanelState) measureSeparatorChipRows(maxWidth, textScale float32) int {
+	rows := 1
+	lineW := float32(0)
+	for _, sep := range qpMergeSeparators {
+		chipW := p.measureSingleLineWidth(p.tr(sep.label), 11*textScale) + 16
+		if lineW > 0 && lineW+4+chipW > maxWidth {
+			rows++
+			lineW = chipW
+		} else {
+			if lineW > 0 {
+				lineW += 4
+			}
+			lineW += chipW
+		}
+	}
+	return rows
 }
 
 func (p *quickPanelState) measureTextHeight(width float32, text, font string, size float32, weight int, maxHeight float32) float32 {
@@ -241,6 +263,13 @@ func (p *quickPanelState) satelliteAnchorBounds(panelWidth, panelHeight int) myg
 	maxY := max(0, panelHeight-h)
 	y := max(0, min(int(math.Round(float64(anchor.Y))), maxY))
 	return mygo.Rectangle{X: 0, Y: y, Width: panelWidth, Height: h}
+}
+
+func (p *quickPanelState) satellitePlacement() mygo.Placement {
+	if p.menu == "" && p.inMultiSelect() {
+		return mygo.PlacementRightStart
+	}
+	return mygo.PlacementRight
 }
 
 func (p *quickPanelState) suggestionFlyoutSize() (width, height int) {
@@ -351,6 +380,7 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		history.SetPosition(0, 0)
 	}
 	var satellite *mygo.Window
+	var satellitePlacement mygo.Placement
 	var suggestFlyout *mygo.Window
 	var suggestAnchor mygo.Rectangle
 	var suggestHeight int
@@ -442,10 +472,16 @@ func openQuickWindow(p *quickPanelState, pos *mygo.Point, closed func()) *mygo.W
 		// within the visible panel bounds and never overlaps horizontally.
 		bounds := p.satelliteAnchorBounds(panelWidth, panelHeight)
 		p.satelliteAnchor = bounds
+		placement := p.satellitePlacement()
+		if satellite != nil && satellitePlacement != placement {
+			satellite.Destroy()
+			satellite = nil
+		}
 		if satellite == nil {
+			satellitePlacement = placement
 			satellite = windowchrome.NewFlyout(mygo.FlyoutOptions{
 				Parent: history, Width: width, Height: height, Hidden: true, Focusable: false,
-				Placement: mygo.PlacementRight, Gap: 8, Shadow: true,
+				Placement: placement, Gap: 8, Shadow: true,
 				Anchor: bounds, Content: ui.View(func(c *ui.Context) { p.renderSatellite(c, satellite) }),
 			})
 		} else {

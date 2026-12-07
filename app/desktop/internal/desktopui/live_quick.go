@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"slices"
 	"strings"
 	"time"
@@ -92,7 +93,7 @@ func (p *quickPanelState) searchQuery() engine.HistorySearchQuery {
 	return q
 }
 func (q *quickLive) poll(p *quickPanelState) {
-	if q.mergeDone != nil {
+	if !p.isBlurPending() && q.mergeDone != nil {
 		for {
 			select {
 			case fn := <-q.mergeDone:
@@ -311,13 +312,30 @@ func (s *Desktop) OpenQuickPanel() {
 	}
 }
 
-func qpTextPartIndex(it api.HistoryItem) int {
+var (
+	errMergeTooLarge    = errors.New("merged content exceeds limit")
+	errMergeNoPlainText = errors.New("history item has no plain-text representation")
+	errMergeUnavailable = errors.New("history item content unavailable")
+)
+
+func qpIsPlainTextMIME(raw string) bool {
+	if raw == "" {
+		return false
+	}
+	media, _, err := mime.ParseMediaType(raw)
+	if err != nil {
+		return strings.EqualFold(strings.TrimSpace(raw), engine.MimeText)
+	}
+	return strings.EqualFold(media, engine.MimeText)
+}
+
+func qpFindPlainTextPart(it api.HistoryItem) (int, bool) {
 	for i, part := range it.Parts {
-		if part.MIME == engine.MimeText {
-			return i
+		if qpIsPlainTextMIME(part.MIME) {
+			return i, true
 		}
 	}
-	return 0
+	return -1, false
 }
 
 func qpMergeRequestID() string {
@@ -326,30 +344,137 @@ func qpMergeRequestID() string {
 	return "qp-merge-" + hex.EncodeToString(raw[:])
 }
 
-func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, ids []string, partIndex map[string]int, sep string) (string, error) {
+func qpMergeFailureMessage(err error) string {
+	switch {
+	case errors.Is(err, errMergeTooLarge):
+		return "合并内容超过 16 MiB 上限。"
+	case errors.Is(err, errMergeNoPlainText):
+		return "所选条目缺少纯文本表示，无法合并。"
+	case errors.Is(err, errMergeUnavailable):
+		return "部分已选条目内容不可用，无法合并。"
+	case errors.Is(err, context.DeadlineExceeded):
+		return "合并操作超时，请重试。"
+	default:
+		return "合并粘贴失败，请重试。"
+	}
+}
+
+func resolvePlainTextPart(ctx context.Context, client *api.Client, id string, cached map[string]api.HistoryItem) (int, error) {
+	it, ok := cached[id]
+	if !ok || len(it.Parts) == 0 {
+		fetched, err := client.GetHistory(ctx, id)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return -1, err
+			}
+			return -1, fmt.Errorf("%w: %w", errMergeUnavailable, err)
+		}
+		it = fetched
+	}
+	idx, ok := qpFindPlainTextPart(it)
+	if !ok {
+		return -1, errMergeNoPlainText
+	}
+	return idx, nil
+}
+
+func resolveUnconfirmedMerge(ctx context.Context, client *api.Client, reqID string) (historyID, nextReqID string, stillUnconfirmed bool, err error) {
+	sub, err := client.Submission(ctx, reqID)
+	if err != nil {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Status == 404 {
+			return "", reqID, false, nil
+		}
+		return "", reqID, true, err
+	}
+	switch sub.Phase {
+	case engine.SubmissionCommitted:
+		if sub.HistoryID != "" {
+			return string(sub.HistoryID), reqID, false, nil
+		}
+	case engine.SubmissionFailed:
+		return "", qpMergeRequestID(), false, nil
+	}
+	return "", reqID, false, nil
+}
+
+func isUnconfirmedSubmitError(err error) bool {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	if api.ReasonOf(err) == string(engine.CodeTimeout) {
+		return true
+	}
+	var apiErr *api.Error
+	return !errors.As(err, &apiErr)
+}
+
+func readMergedTextParts(ctx context.Context, client *api.Client, ids []string, cached map[string]api.HistoryItem, sep string) (string, error) {
 	const maxMergedBytes = 16 << 20
+	sepBytes := max(0, len(ids)-1) * len(sep)
+	if sepBytes > maxMergedBytes {
+		return "", errMergeTooLarge
+	}
+	budget := maxMergedBytes - sepBytes
+
 	parts := make([]string, 0, len(ids))
 	totalBytes := 0
 	for _, id := range ids {
-		rc, err := client.HistoryContent(ctx, id, partIndex[id])
-		if err != nil {
-			return "", fmt.Errorf("read %s: %w", id, err)
+		if err := ctx.Err(); err != nil {
+			return "", err
 		}
-		raw, err := io.ReadAll(io.LimitReader(rc, maxMergedBytes-int64(totalBytes)+1))
+		partIdx, err := resolvePlainTextPart(ctx, client, id, cached)
+		if err != nil {
+			return "", err
+		}
+		rc, err := client.HistoryContent(ctx, id, partIdx)
+		if err != nil {
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return "", err
+			}
+			return "", fmt.Errorf("%w: %w", errMergeUnavailable, err)
+		}
+		if rc.MIME != "" && !qpIsPlainTextMIME(rc.MIME) {
+			_ = rc.Close()
+			return "", errMergeNoPlainText
+		}
+		raw, err := io.ReadAll(io.LimitReader(rc, int64(budget-totalBytes)+1))
 		_ = rc.Close()
 		if err != nil {
-			return "", fmt.Errorf("read body %s: %w", id, err)
+			if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+				return "", err
+			}
+			return "", fmt.Errorf("%w: %w", errMergeUnavailable, err)
 		}
 		totalBytes += len(raw)
-		if totalBytes > maxMergedBytes {
-			return "", errors.New("merged content exceeds limit")
+		if totalBytes > budget {
+			return "", errMergeTooLarge
 		}
 		parts = append(parts, string(raw))
 	}
+	return strings.Join(parts, sep), nil
+}
 
-	merged := strings.Join(parts, sep)
+func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, reqID string, unconfirmed bool, ids []string, cached map[string]api.HistoryItem, sep string) (historyID, nextReqID string, nextUnconfirmed bool, err error) {
+	if unconfirmed && reqID != "" {
+		historyID, reqID, nextUnconfirmed, err = resolveUnconfirmedMerge(ctx, client, reqID)
+		if err != nil || historyID != "" {
+			return historyID, reqID, nextUnconfirmed, err
+		}
+	}
+	if reqID == "" {
+		reqID = qpMergeRequestID()
+	}
+
+	merged, err := readMergedTextParts(ctx, client, ids, cached, sep)
+	if err != nil {
+		return "", reqID, false, err
+	}
+	if err := ctx.Err(); err != nil {
+		return "", reqID, false, err
+	}
 	res, err := client.Submit(ctx, api.SubmitInput{
-		RequestID:   qpMergeRequestID(),
+		RequestID:   reqID,
 		LocalOnly:   true,
 		SuppressCue: true,
 		Snapshot: clip.Snapshot{
@@ -357,15 +482,44 @@ func fetchAndSubmitMergedText(ctx context.Context, client *api.Client, ids []str
 		},
 	})
 	if err != nil {
-		return "", err
+		if errors.Is(err, context.Canceled) {
+			return "", reqID, false, err
+		}
+		if isUnconfirmedSubmitError(err) {
+			return "", reqID, true, err
+		}
+		return "", "", false, err
 	}
 	if res.Error != nil {
-		return "", res.Error
+		return "", "", false, res.Error
+	}
+	if res.Phase == engine.SubmissionFailed {
+		return "", "", false, errors.New("merged commit failed")
 	}
 	if res.HistoryID == "" {
-		return "", errors.New("merged commit returned empty history id")
+		return "", reqID, true, errors.New("merged commit returned empty history id")
 	}
-	return string(res.HistoryID), nil
+	return string(res.HistoryID), reqID, false, nil
+}
+
+func (p *quickPanelState) startMergedApply(historyID string, paste, keep bool, gen uint64) {
+	q := p.live
+	if q == nil || q.system == nil || !p.visible || p.mergeGen != gen {
+		return
+	}
+	err := q.system.StartLocalOnly(historyID, false, paste, keep, func(succeeded bool) {
+		if succeeded && !keep && p.mergeGen == gen {
+			p.resetMultiSelect()
+			p.update()
+		}
+	})
+	if err != nil {
+		p.pasteFailure = q.system.FailureMessage()
+		p.update()
+		return
+	}
+	p.menu = ""
+	p.update()
 }
 
 func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
@@ -374,45 +528,88 @@ func (p *quickPanelState) liveMergeAndApply(paste, keep bool) {
 		return
 	}
 	if paste && !q.system.CanPaste {
-		paste = false
+		p.pasteFailure = q.system.FailureMessage()
+		if p.pasteFailure == "" {
+			p.pasteFailure = "未找到原应用。请从其他应用使用全局快捷键打开面板。"
+		}
+		p.update()
+		return
 	}
 	ids := slices.Clone(p.multiIDs)
 	if len(ids) < 2 {
 		return
 	}
-	partIndex := make(map[string]int, len(ids))
-	for _, id := range ids {
-		partIndex[id] = qpTextPartIndex(q.d.live.items[id])
+
+	selKey := p.mergeSelectionKey()
+	if p.mergeReqKey != selKey {
+		p.mergeReqKey = selKey
+		p.mergeReqID = qpMergeRequestID()
+		p.mergeReqUnconfirmed = false
+		p.mergeCommittedID = ""
 	}
+	if p.mergeReqID == "" {
+		p.mergeReqID = qpMergeRequestID()
+	}
+	gen := p.mergeGen
+	if p.mergeCommittedID != "" {
+		p.pasteFailure = ""
+		p.startMergedApply(p.mergeCommittedID, paste, keep, gen)
+		return
+	}
+
+	cached := make(map[string]api.HistoryItem, len(ids))
+	for _, id := range ids {
+		if it, ok := q.d.live.items[id]; ok {
+			cached[id] = it
+		}
+	}
+	reqID := p.mergeReqID
+	unconfirmed := p.mergeReqUnconfirmed
 	sep := p.mergeSeparator().value
 	client := q.d.live.client
 	baseCtx := q.d.live.ctx
+	mergeCtx, cancel := context.WithCancel(baseCtx)
+	p.mergeCancel = cancel
 	p.mergeBusy = true
+	p.mergeSince = p.now
+	if p.mergeSince.IsZero() {
+		p.mergeSince = time.Now()
+	}
 	p.pasteFailure = ""
 	p.update()
 
 	go func() {
-		callCtx, cancel := context.WithTimeout(baseCtx, 15*time.Second)
-		defer cancel()
+		callCtx, timeoutCancel := context.WithTimeout(mergeCtx, 15*time.Second)
+		defer timeoutCancel()
 
-		historyID, mergeErr := fetchAndSubmitMergedText(callCtx, client, ids, partIndex, sep)
-		if q.mergeDone == nil {
+		historyID, nextReqID, nextUnconfirmed, mergeErr := fetchAndSubmitMergedText(callCtx, client, reqID, unconfirmed, ids, cached, sep)
+		if q.mergeDone == nil || mergeCtx.Err() != nil {
+			cancel()
 			return
 		}
-		q.mergeDone <- func() {
+		fn := func() {
+			defer cancel()
+			if p.mergeGen != gen || !p.visible || mergeCtx.Err() != nil {
+				return
+			}
+			p.mergeCancel = nil
 			p.mergeBusy = false
+			p.mergeSince = time.Time{}
+			p.mergeReqID = nextReqID
+			p.mergeReqUnconfirmed = nextUnconfirmed
 			if mergeErr != nil {
-				p.pasteFailure = "合并粘贴失败，请重试。"
+				p.pasteFailure = qpMergeFailureMessage(mergeErr)
 				p.update()
 				return
 			}
-			p.menu = ""
-			if !keep {
-				p.resetMultiSelect()
-			}
-			_ = q.system.Start(historyID, true, paste, keep)
-			p.update()
+			p.mergeCommittedID = historyID
+			p.startMergedApply(historyID, paste, keep, gen)
 		}
-		q.d.live.wake()
+		select {
+		case q.mergeDone <- fn:
+			q.d.live.wake()
+		case <-mergeCtx.Done():
+			cancel()
+		}
 	}()
 }

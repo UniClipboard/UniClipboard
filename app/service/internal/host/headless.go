@@ -184,6 +184,18 @@ func (n *Node) checkPlainTextHistory(ctx context.Context, source engine.HistoryI
 	return &api.Error{Status: 400, Reason: "plain", Message: "history item has no plain-text representation"}
 }
 
+// UseHistoryLocal applies a stored history item to the daemon clipboard
+// without triggering restore-sync.
+func (n *Node) UseHistoryLocal(ctx context.Context, id string) error {
+	if err := n.checkActionApply(ctx); err != nil {
+		return err
+	}
+	if err := n.clip.UseHistory(ctx, engine.HistoryID(id)); err != nil {
+		return clipboardintegration.ErrClipboard
+	}
+	return nil
+}
+
 // ApplyPlainTextHistory runs the tracked daemon clipboard's plain-paste command.
 func (n *Node) ApplyPlainTextHistory(ctx context.Context, request, source string) error {
 	if err := n.checkPlainTextHistory(ctx, engine.HistoryID(source)); err != nil {

@@ -90,6 +90,17 @@ func (b *TrackedBoard) WriteWithCopyID(s clip.Snapshot, expected string) (string
 	return copyID, nil
 }
 func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string, plain bool, applyPlain func(context.Context, string, string) error) (string, error) {
+	return b.applyWithOptions(ctx, client, id, plain, false, applyPlain, nil)
+}
+
+func (b *TrackedBoard) ApplyLocalOnly(ctx context.Context, client *api.Client, id string, plain bool, applyPlain func(context.Context, string, string) error, applyLocal func(context.Context, string) error) (string, error) {
+	return b.applyWithOptions(ctx, client, id, plain, true, applyPlain, applyLocal)
+}
+
+func (b *TrackedBoard) applyWithOptions(ctx context.Context, client *api.Client, id string, plain, localOnly bool, applyPlain func(context.Context, string, string) error, applyLocal func(context.Context, string) error) (string, error) {
+	if localOnly && plain {
+		return "", &api.Error{Status: 400, Reason: "invalid_argument", Message: "local_only cannot be combined with plain"}
+	}
 	b.mu.Lock()
 	before := b.serial
 	b.mu.Unlock()
@@ -98,14 +109,22 @@ func (b *TrackedBoard) Apply(ctx context.Context, client *api.Client, id string,
 		return "", err
 	}
 	request := "quick-" + hex.EncodeToString(requestBytes[:])
-	if plain {
+	switch {
+	case localOnly:
+		if applyLocal == nil {
+			return "", ErrClipboard
+		}
+		if err := applyLocal(ctx, id); err != nil {
+			return "", err
+		}
+	case plain:
 		if err := applyPlain(ctx, request, id); err != nil {
 			if api.ReasonOf(err) == "plain" {
 				return "", ErrPlain
 			}
 			return "", err
 		}
-	} else {
+	default:
 		if _, err := client.RestoreHistory(ctx, id, request); err != nil {
 			return "", err
 		}

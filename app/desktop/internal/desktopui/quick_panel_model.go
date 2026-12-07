@@ -1,6 +1,7 @@
 package desktopui
 
 import (
+	"context"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -85,12 +86,18 @@ type quickPanelState struct {
 	favoriteOnly                                   bool
 	multiMode                                      bool
 	listBrowsing                                   bool
+	composing                                      bool
 	suppressSpaceText                              bool
 	suppressSpaceQuery                             string
 	multiIDs                                       []string
 	multiEntries                                   map[string]qpEntry
 	mergeSepID                                     string
 	mergeBusy                                      bool
+	mergeSince                                     time.Time
+	mergeGen                                       uint64
+	mergeCancel                                    context.CancelFunc
+	mergeReqKey, mergeReqID, mergeCommittedID      string
+	mergeReqUnconfirmed                            bool
 	queryStart, queryEnd                           int
 	entries, rows                                  []qpEntry
 	chips                                          []qpFilter
@@ -185,11 +192,11 @@ func (p *quickPanelState) queryChanged() {
 	p.queryDue = p.now.Add(300 * time.Millisecond)
 	p.update()
 }
+func (p *quickPanelState) isBlurPending() bool {
+	return !p.blurDue.IsZero() && !p.now.IsZero() && p.now.Before(p.blurDue)
+}
+
 func (p *quickPanelState) tick(c *ui.Context) {
-	if p.live != nil {
-		p.live.d.live.bindWake(c)
-		p.live.poll(p)
-	}
 	p.now = c.Now()
 	if !p.blurDue.IsZero() {
 		if p.now.Before(p.blurDue) {
@@ -198,6 +205,7 @@ func (p *quickPanelState) tick(c *ui.Context) {
 			p.blurDue = time.Time{}
 			if p.nativeFocused != nil && !p.nativeFocused() {
 				if p.visible {
+					p.invalidateMerge()
 					p.telemetry.setOutcome("dismissed_blur")
 					if p.live != nil && p.live.system != nil {
 						p.live.system.Dismiss(false)
@@ -206,6 +214,16 @@ func (p *quickPanelState) tick(c *ui.Context) {
 					p.update()
 				}
 			}
+		}
+	}
+	if p.live != nil {
+		p.live.d.live.bindWake(c)
+		p.live.poll(p)
+	}
+	if p.mergeBusy && !p.mergeSince.IsZero() {
+		showAt := p.mergeSince.Add(foregroundLoadingIndicatorDelay)
+		if p.now.Before(showAt) {
+			c.After(showAt.Sub(p.now))
 		}
 	}
 	if !p.queryDue.IsZero() {
@@ -421,14 +439,15 @@ func (p *quickPanelState) selectRow(at int) {
 	p.keyboard = true
 	p.suggestFocused = false
 	if p.kind == "图片" {
+		visRows := p.imageGridVisibleRows()
 		row := p.selected / 3
 		if row < p.gridTop {
 			p.gridTop = row
 		}
-		if row >= p.gridTop+3 {
-			p.gridTop = row - 2
+		if row >= p.gridTop+visRows {
+			p.gridTop = row - visRows + 1
 		}
-		p.gridTop = min(p.gridTop, max(0, (len(p.rows)+2)/3-3))
+		p.gridTop = min(p.gridTop, max(0, (len(p.rows)+2)/3-visRows))
 	}
 	p.schedulePreview()
 	p.update()
@@ -813,14 +832,14 @@ func (p *quickPanelState) restore(paste, plain, keep bool) {
 func (p *quickPanelState) actions() []qpAction {
 	if p.inMultiSelect() {
 		canMerge, _ := p.mergeEligibility()
-		busy := p.mergeBusy || (p.live != nil && (p.live.d.live.busy || (p.live.system != nil && p.live.system.Busy)))
-		canPaste := canMerge && !busy && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
+		visualBusy := p.showMergeBusy()
+		canPaste := canMerge && !visualBusy && (p.live == nil || (p.live.system != nil && p.live.system.CanPaste))
 		return []qpAction{
 			{"merge_paste", "合并并粘贴", "⏎", canPaste},
-			{"merge_copy", "合并并复制", p.commandLabel() + "C", canMerge && !busy},
-			{"reverse_multi", "反转已选顺序", "", len(p.multiIDs) >= 2 && !busy},
-			{"clear_multi", "清空已选条目", "Esc", len(p.multiIDs) > 0 && !busy},
-			{"exit_multi", "退出多选模式", "", !busy},
+			{"merge_copy", "合并并复制", p.commandLabel() + "C", canMerge && !visualBusy},
+			{"reverse_multi", "反转已选顺序", "", len(p.multiIDs) >= 2 && !visualBusy},
+			{"clear_multi", "清空已选条目", "Esc", len(p.multiIDs) > 0 && !visualBusy},
+			{"exit_multi", "退出多选模式", "", !visualBusy},
 		}
 	}
 	e := p.active()
@@ -1106,6 +1125,7 @@ func (p *quickPanelState) escape() {
 	case p.multiMode:
 		p.exitMultiSelect()
 	default:
+		p.invalidateMerge()
 		if p.live != nil && p.live.system != nil {
 			p.live.system.Dismiss(true)
 		}

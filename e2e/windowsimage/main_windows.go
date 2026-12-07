@@ -18,7 +18,9 @@ import (
 	"image/png"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"golang.design/x/clipboard"
@@ -26,6 +28,7 @@ import (
 	"github.com/uniclipboard/unic/engine"
 	"github.com/uniclipboard/unic/internal/clip"
 	"github.com/uniclipboard/unic/internal/imagecapture"
+	api "github.com/uniclipboard/unic/internal/localapi"
 	"github.com/uniclipboard/unic/internal/nativeboard"
 )
 
@@ -42,21 +45,39 @@ type result struct {
 }
 
 type receipt struct {
-	Fixture string   `json:"fixture"`
-	Cases   []result `json:"cases"`
-	Failure string   `json:"failure,omitempty"`
+	Fixture      string   `json:"fixture"`
+	BinarySHA256 string   `json:"binary_sha256"`
+	DaemonSHA256 string   `json:"daemon_sha256,omitempty"`
+	ReadFormats  []string `json:"read_formats,omitempty"`
+	WriteFormats []string `json:"write_formats,omitempty"`
+	Cases        []result `json:"cases"`
+	Failure      string   `json:"failure,omitempty"`
 }
 
 func main() {
 	fixtureDir := flag.String("fixtures", "", "directory with original-image-v2 fixtures")
+	daemon := flag.String("daemon", "", "isolated unicd executable for native host capability acceptance")
 	flag.Parse()
 	out := receipt{Fixture: "windows_native_registered_mime"}
+	self, err := os.Executable()
+	if err == nil {
+		var body []byte
+		body, err = os.ReadFile(self)
+		if err == nil {
+			out.BinarySHA256 = digest(body)
+		}
+	}
+	if err != nil {
+		out.Failure = fmt.Sprintf("hash fixture executable: %v", err)
+		write(out)
+		os.Exit(2)
+	}
 	if *fixtureDir == "" {
 		out.Failure = "fixtures directory is required"
 		write(out)
 		os.Exit(2)
 	}
-	if err := run(*fixtureDir, &out); err != nil {
+	if err := run(*fixtureDir, *daemon, &out); err != nil {
 		out.Failure = err.Error()
 		write(out)
 		os.Exit(1)
@@ -70,12 +91,17 @@ func write(v receipt) {
 	_ = enc.Encode(v)
 }
 
-func run(fixtures string, out *receipt) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+func run(fixtures, daemon string, out *receipt) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
 	defer cancel()
 	board, err := nativeboard.New()
 	if err != nil {
 		return fmt.Errorf("interactive native board unavailable: %w", err)
+	}
+	if daemon != "" {
+		if err := checkCapabilities(ctx, daemon, out); err != nil {
+			return err
+		}
 	}
 	dataDir, err := os.MkdirTemp("", "unic-2738-windows-image-")
 	if err != nil {
@@ -149,6 +175,75 @@ func run(fixtures string, out *receipt) error {
 	out.Cases = append(out.Cases, result{Name: "unsupported_write", ErrorCode: string(imagecapture.Unsupported), Status: "PASS"})
 	if err := checkBitmap(ctx, board, eng, pngBytes, out); err != nil {
 		return err
+	}
+	return nil
+}
+
+func checkCapabilities(ctx context.Context, daemon string, out *receipt) error {
+	body, err := os.ReadFile(daemon)
+	if err != nil {
+		return fmt.Errorf("read daemon: %w", err)
+	}
+	out.DaemonSHA256 = digest(body)
+	root, err := os.MkdirTemp("", "unic2738-win-caps-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(root) }()
+	if err := os.WriteFile(filepath.Join(root, "config.toml"), []byte("[sync]\nenabled = false\n[telemetry]\nenabled = false\n"), 0o600); err != nil {
+		return err
+	}
+	socket := filepath.Join(root, "u.sock")
+	log, err := os.Create(filepath.Join(root, "unicd.log"))
+	if err != nil {
+		return err
+	}
+	defer func() { _ = log.Close() }()
+	cmd := exec.CommandContext(ctx, daemon)
+	cmd.Env = append(os.Environ(), "UNIC_HOME="+root, "UNIC_SOCK="+socket)
+	cmd.Stdout, cmd.Stderr = log, log
+	if err := cmd.Start(); err != nil {
+		return fmt.Errorf("start isolated daemon: %w", err)
+	}
+	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
+	client := api.NewClient(socket)
+	var ready bool
+	for range 100 {
+		request, cancel := context.WithTimeout(ctx, time.Second)
+		_, err = client.Service(request)
+		cancel()
+		if err == nil {
+			ready = true
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if !ready {
+		return fmt.Errorf("isolated daemon did not start: %w", err)
+	}
+	request, cancel := context.WithTimeout(ctx, 20*time.Second)
+	err = client.EnableDesktopClipboard(request)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("enable native clipboard adapter: %w", err)
+	}
+	request, cancel = context.WithTimeout(ctx, 5*time.Second)
+	caps, err := client.Capabilities(request)
+	cancel()
+	if err != nil {
+		return fmt.Errorf("read native capabilities: %w", err)
+	}
+	out.ReadFormats, out.WriteFormats = caps.Host.ReadFormats, caps.Host.WriteFormats
+	for _, mime := range []string{clip.PNG, clip.JPEG, clip.TIFF, clip.WebP, clip.GIF, clip.HEIC, clip.HEIF} {
+		if !slices.Contains(out.ReadFormats, mime) {
+			return fmt.Errorf("native read capability missing: %s", mime)
+		}
+		if mime != clip.PNG && slices.Contains(out.WriteFormats, mime) {
+			return fmt.Errorf("unverified native write capability claimed: %s", mime)
+		}
+	}
+	if !slices.Contains(out.WriteFormats, clip.PNG) {
+		return errors.New("native PNG write capability missing")
 	}
 	return nil
 }

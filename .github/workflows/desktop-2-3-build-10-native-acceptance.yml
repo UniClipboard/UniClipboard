@@ -1,0 +1,78 @@
+name: Desktop 2.3.0 build 10 published package acceptance
+on:
+  push:
+    branches: [ci/desktop-2-3-build-10-native-acceptance]
+permissions:
+  contents: read
+jobs:
+  native:
+    name: ${{ matrix.target }} / ${{ matrix.scope }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-15, target: darwin-arm64, scope: desktop}
+          - {runner: macos-15-intel, target: darwin-amd64, scope: desktop}
+          - {runner: windows-2025, target: windows-amd64, scope: desktop}
+          - {runner: windows-11-arm, target: windows-arm64, scope: desktop}
+          - {runner: ubuntu-24.04, target: linux-amd64, scope: desktop}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64, scope: desktop}
+          - {runner: ubuntu-24.04, target: linux-amd64, scope: rpm}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64, scope: rpm}
+          - {runner: ubuntu-24.04, target: linux-amd64, scope: archlinux}
+          - {runner: ubuntu-24.04-arm, target: linux-arm64, scope: archlinux}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - uses: actions/setup-go@v6
+        if: matrix.scope == 'desktop' && runner.os != 'macOS'
+        with:
+          go-version-file: go.mod
+      - name: Download and verify the exact public artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ matrix.target }}
+          SCOPE: ${{ matrix.scope }}
+        run: python .github/acceptance/published-desktop.py download "$TARGET" "$SCOPE"
+      - name: Install Linux desktop test dependencies
+        if: runner.os == 'Linux' && matrix.scope == 'desktop'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libayatana-appindicator3-1 libfuse2t64 xvfb xauth dbus-x11 openbox xdotool imagemagick
+      - name: Compile the native window probe before package launch
+        if: runner.os == 'macOS'
+        run: swiftc .github/acceptance/mac-window.swift -o "$RUNNER_TEMP/unic-published-window"
+      - name: Run native package and window checks
+        if: matrix.scope == 'desktop'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            xvfb-run -a -s '-screen 0 1600x1000x24' dbus-run-session -- bash -c "
+              openbox >/tmp/unic-openbox.log 2>&1 &
+              exec python .github/acceptance/published-desktop.py test '$TARGET' desktop"
+          else
+            python .github/acceptance/published-desktop.py test "$TARGET" desktop
+          fi
+      - name: Run package checks in the matching Linux distribution
+        if: matrix.scope != 'desktop'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+          SCOPE: ${{ matrix.scope }}
+        run: bash .github/acceptance/linux-distribution.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: desktop-2.3.0-build.10-${{ matrix.target }}-${{ matrix.scope }}-attempt-${{ github.run_attempt }}
+          path: .published-desktop-evidence
+          if-no-files-found: error
+          include-hidden-files: true

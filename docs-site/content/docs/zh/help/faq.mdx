@@ -57,3 +57,14 @@ unic config set sync.enabled false
 ## iOS 快捷指令能从剪贴板同步 HEIF 图片吗？
 
 暂时不能。`获取剪贴板 → Sync to Unic` 目前不支持 HEIF 剪贴板图片。请在快捷指令中使用 `选择文件 → Sync to Unic`，选择原始 HEIF 文件。这个文件入口会保留原始图片字节。此限制只针对 iOS 快捷指令的 HEIF 剪贴板输入。
+
+## 同一局域网内传文件（尤其是 Android 端）为什么很慢？
+
+常见原因是设备开启了 **Clash / Mihomo / v2rayNG 等 VPN（TUN 模式）**，导致局域网 UDP 直连被拦截，连接退化到海外 DERP 中继（延迟通常 300 ms 以上，速率可能只有百 KB/s 级别）。
+
+由于 Android 系统限制，只有 VPN 应用自身可以调用 `VpnService.protect()` 放行套接字，Unic 无法在应用内绕过第三方 VPN。请按以下任一方式配置：
+
+1. **推荐（Android 最稳）**：在 Clash 等代理应用的 **访问控制 / 分应用代理** 中，将 **Unic** 加入**绕过（直连）应用名单**。
+2. **备选**：在代理应用的 TUN 设置中开启 **绕过局域网（排除 `192.168.0.0/16`、`10.0.0.0/8`、`172.16.0.0/12`）**，并在规则中直连 `*.ipn.dev` 与 `relay.uniclipboard.app`。
+
+配置完成后，可在桌面端[审计日志](../core-features/audit-log)中确认传输路径已变为 **UDP 直连**。更多排查步骤（含 macOS 本地网络权限）见[故障排查](./troubleshooting#局域网内同步很慢一直走-derp-中继或开启-clash--vpn-后显示离线)。

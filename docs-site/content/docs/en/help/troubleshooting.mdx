@@ -42,18 +42,19 @@ Dry runs (`--dry-run`), partial completions, or failures do not unlock the direc
 Peer-to-peer sync uses DERP (`*.ipn.dev`) for the initial bootstrap handshake and then upgrades to a direct LAN UDP path. When TUN-mode proxies such as Clash or Mihomo are enabled, two issues commonly occur:
 
 - **Devices appear offline when the proxy node fails**: if `*.ipn.dev` falls through to a catch-all proxy rule (`MATCH`) and the selected proxy node is unreachable, even the initial bootstrap handshake fails.
-- **Throughput drops to ~20–40 KB/s over relay**: if direct LAN UDP cannot be established, traffic is proxied through a distant DERP server on both ends, causing high RTT (300–500 ms) and TCP-over-TCP congestion.
+- **Stuck on DERP relay with ~20–150 KB/s throughput**: if direct LAN UDP cannot be established, traffic is relayed through a distant DERP server, causing high RTT (300–500 ms), TCP-over-TCP congestion, and slow or timed-out large file transfers.
 
 Recommended setup:
 
-1. **Bypass private LAN subnets**: ensure your VPN/TUN routes bypass RFC 1918 LAN ranges (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) so peers can exchange direct LAN UDP packets.
-2. **Direct-route DERP and relay domains**: add the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
+1. **Exclude Unic on Android VPN (recommended)**: Android only allows the active VPN app itself to call `VpnService.protect()`, so Unic cannot bypass a third-party TUN VPN from inside the app. Add **Unic** to the per-app bypass / split-tunnel exclude list in Clash, Mihomo, or v2rayNG, and make sure UDP is not blocked.
+2. **Bypass private LAN subnets**: ensure your desktop and mobile VPN/TUN routes exclude RFC 1918 LAN ranges (`192.168.0.0/16`, `10.0.0.0/8`, `172.16.0.0/12`) so peers can exchange direct LAN UDP packets.
+3. **Direct-route DERP and relay domains**: add the following rules in Clash so bootstrap and relay connections do not traverse slow or broken proxy nodes:
    ```yaml
    rules:
      - DOMAIN-SUFFIX,ipn.dev,DIRECT
      - DOMAIN,relay.uniclipboard.app,DIRECT
    ```
-3. **Exclude Unic on mobile VPN**: on Android, you can also add **Unic** to Clash's per-app bypass list so local discovery and direct UDP bypass the VPN tunnel.
+4. **Verify direct upgrade**: resend a file and check the desktop [Audit Log](../core-features/audit-log) to confirm the transport path switched from **DERP relay** to **UDP direct**.
 
 ## Cannot establish LAN direct connection on macOS 15+ (Local Network privacy)
 
@@ -63,7 +64,7 @@ To fix this:
 
 1. Open **System Settings → Privacy & Security → Local Network** and make sure **Unic** / **UniClipboard** is enabled.
 2. If you upgraded from v1 or an earlier build, macOS may keep multiple **Unic** / **UniClipboard** entries for older executable paths—enable **all** of them.
-3. Open the Unic main window once so macOS associates Local Network access with the current app bundle, then refresh device connections to confirm the path upgrades to direct LAN.
+3. Open the Unic main window once so macOS associates Local Network access with the current app bundle, then use **Refresh Status** or **Check Connection** on the Devices page to confirm the path upgrades to direct LAN.
 
 ## A new device never appears
 
